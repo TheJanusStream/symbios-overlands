@@ -95,6 +95,8 @@ pub fn offload(job: GenJob) -> Task<GenResult> {
 #[cfg(target_arch = "wasm32")]
 mod worker;
 
+mod bundle_version;
+
 /// Census of in-flight offloaded jobs (#1143).
 ///
 /// The problem this exists to solve is that a job which never answers is

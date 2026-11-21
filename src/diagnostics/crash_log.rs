@@ -396,9 +396,12 @@ mod wasm {
                 info.location().map(|l| (l.file(), l.line())),
             );
             write_terminal_record(crate::diagnostics::event::CRASH_MARKER_SEQ, reason.clone());
-            #[cfg(not(webgl2))]
             if super::is_graphics_failure(&reason) {
+                #[cfg(not(webgl2))]
                 note_webgpu_failure();
+                // A sign-in mid-exchange dies with this page: the next load's
+                // form says it was the graphics (#1719).
+                crate::oauth::wasm::note_sign_in_graphics_failure();
             }
             show_card(super::fatal_card_copy(&reason), &reason);
             prev(info);
@@ -486,8 +489,9 @@ mod wasm {
     /// for panics. The WebGPU bundle meets more of them than the WebGL2 one:
     /// the browser validates every call itself, and its own shader compiler
     /// judges the WGSL. This handler writes the terminal record, notes a
-    /// WebGPU failure for the next load, raises the card, and then quits as
-    /// Bevy's did.
+    /// WebGPU failure for the next load, marks a sign-in that was
+    /// mid-exchange so the next load's form can say why it is gone (#1719),
+    /// raises the card, and then quits as Bevy's did.
     pub fn on_render_error(
         error: &bevy::render::error_handler::RenderError,
         main_world: &mut World,
@@ -498,6 +502,9 @@ mod wasm {
             write_terminal_record(crate::diagnostics::event::CRASH_MARKER_SEQ, reason.clone());
             #[cfg(not(webgl2))]
             note_webgpu_failure();
+            // The card's reload finds a sign-in that was mid-exchange gone:
+            // the mark lets its form say why (#1719).
+            crate::oauth::wasm::note_sign_in_graphics_failure();
             show_card(super::render_error_copy(), &reason);
         }
         main_world.write_message(AppExit::error());

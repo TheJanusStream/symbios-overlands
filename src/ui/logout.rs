@@ -685,6 +685,47 @@ mod tests {
         }
     }
 
+    /// A sign-in that succeeds takes whatever the form last said off it - an
+    /// interrupted sign-in's notice above all (#1719), which is set on a load
+    /// that may still resume an older session, or be offered one, and would
+    /// otherwise wait on the form for the next Log out. It clears in place:
+    /// a world without the resource gains none, which the teardown diff above
+    /// relies on.
+    #[test]
+    fn a_sign_in_that_succeeds_takes_the_last_error_off_the_form() {
+        use crate::ui::login::LoginError;
+
+        let install = |world: &mut World| {
+            let mut next_state = NextState::<AppState>::default();
+            with_commands(world, |commands| {
+                crate::ui::login::complete::install_completed_session(
+                    commands,
+                    &mut next_state,
+                    completed_session(),
+                    Some(&RelayHost("relay.test".into())),
+                );
+            });
+        };
+
+        let mut world = World::new();
+        world.insert_resource(LoginError(Some(
+            crate::oauth::GRAPHICS_FAILED_NOTICE.to_string(),
+        )));
+        install(&mut world);
+        assert_eq!(
+            world.resource::<LoginError>().0,
+            None,
+            "the notice outlived the sign-in"
+        );
+
+        let mut bare = World::new();
+        install(&mut bare);
+        assert!(
+            bare.get_resource::<LoginError>().is_none(),
+            "the install inserted a LoginError the world did not have"
+        );
+    }
+
     /// The deliberate exceptions: resources the login path installs whose
     /// value is a claim about this PROCESS, not about who is logged in, so
     /// tearing them down at logout would be the bug rather than the fix.

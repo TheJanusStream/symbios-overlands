@@ -27,10 +27,12 @@
 //! freed bridge to the urgent lane first, so an audio bake waits at most one
 //! in-flight job even mid-flood.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::VecDeque;
 
 use gen_jobs::{GenJob, GenResult};
+
+use super::bundle_version;
 use gloo_worker::Spawnable;
 use gloo_worker::oneshot::OneshotBridge;
 
@@ -111,15 +113,59 @@ fn is_urgent(job: &GenJob) -> bool {
 /// emits `OffloadTaskTimeout` for it. The `WorkerSpawnFailed` variant remains
 /// unemitted - its delete-or-keep decision belongs to the dead-variant sweep.
 ///
-/// `gloo-worker` defaults (`as_module = true`, `with_loader = false`) match a
-/// `wasm-bindgen --target web` build: it generates the worker bootstrap and
-/// imports `gen-worker.js` as an ES module. Messages use
+/// The worker starts from the app's own module ([`versioned_loader`]), which
+/// imports `gen-worker.js` and hands it `gen-worker_bg.wasm`, both carrying
+/// this build's sha (#1918); `with_loader(true)` tells gloo-worker the URL is
+/// that module. Should the module not be made, gloo's own starter takes the
+/// bare names, as every worker did before. Messages use
 /// [`gen_worker::MsgpackCodec`] (not gloo's default Bincode, which can't decode
 /// the audio cores' internally-tagged enums).
 fn spawn_worker() -> Bridge {
-    gen_worker::GenWorker::spawner()
-        .encoding::<gen_worker::MsgpackCodec>()
-        .spawn("./gen-worker.js")
+    let spawner = gen_worker::GenWorker::spawner().encoding::<gen_worker::MsgpackCodec>();
+    match versioned_loader() {
+        Some(loader) => spawner.with_loader(true).spawn(&loader),
+        None => spawner.spawn(bundle_version::WORKER_GLUE),
+    }
+}
+
+thread_local! {
+    /// The `blob:` URL of the module every gen-worker starts from: made on
+    /// the first spawn and kept for the page's life, `None` if it could not
+    /// be made.
+    static LOADER: OnceCell<Option<String>> = const { OnceCell::new() };
+}
+
+/// The module a gen-worker starts from, as a `blob:` URL
+/// ([`bundle_version::loader_source`] has why the app writes it). Made once:
+/// one URL serves every spawn, as the glue and wasm it names are the same.
+fn versioned_loader() -> Option<String> {
+    LOADER.with(|loader| {
+        loader
+            .get_or_init(|| {
+                let made = make_loader();
+                if made.is_none() {
+                    bevy::log::warn!(
+                        "could not make the gen-worker's versioned starter; \
+                         workers start from the bare file names (#1918)"
+                    );
+                }
+                made
+            })
+            .clone()
+    })
+}
+
+fn make_loader() -> Option<String> {
+    let page = web_sys::window()?.location().href().ok()?;
+    let (glue, wasm) = bundle_version::worker_files(crate::build_info::git_sha());
+    let glue = web_sys::Url::new_with_base(&glue, &page).ok()?.href();
+    let wasm = web_sys::Url::new_with_base(&wasm, &page).ok()?.href();
+    let source = bundle_version::loader_source(&glue, &wasm);
+    let parts = js_sys::Array::of1(&wasm_bindgen::JsValue::from_str(&source));
+    let options = web_sys::BlobPropertyBag::new();
+    options.set_type("text/javascript");
+    let blob = web_sys::Blob::new_with_str_sequence_and_options(&parts, &options).ok()?;
+    web_sys::Url::create_object_url_with_blob(&blob).ok()
 }
 
 /// Take a warm worker, spawn one (under the cap), or wait in the lane for a

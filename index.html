@@ -192,9 +192,22 @@
         // fail the same way on every one. A lost device's card (#1720,
         // watchDeviceLoss below) opens a new tab instead, which lands here
         // the same way: the tab that lost it may draw nothing again.
+        //
+        // Every bundle URL carries the build's git sha as `?v=<sha>` (#1918).
+        // GitHub Pages serves these files with a short max-age and a normal
+        // reload revalidates only this page, so after a deploy a browser
+        // asking for the same names ran a mix of cached old files and new
+        // ones - a world that half-loaded until a forced reload. The deploy
+        // writes the sha into BUILD_SHA ("Assemble Site" in deploy.yml); the
+        // app versions the gen-worker's files the same way, from the sha it
+        // was built with. Left empty, as on a local build, the names stay
+        // bare. The app's assets/ - its shaders among them - are not
+        // versioned yet (#1955).
+        const BUILD_SHA = '';
+        const VERSION = BUILD_SHA ? '?v=' + BUILD_SHA : '';
         const BUNDLES = {
-            webgl2: { js: './symbios-overlands.js', wasm: './symbios-overlands_bg.wasm' },
-            webgpu: { js: './symbios-overlands-webgpu.js', wasm: './symbios-overlands-webgpu_bg.wasm' },
+            webgl2: { js: './symbios-overlands.js' + VERSION, wasm: './symbios-overlands_bg.wasm' + VERSION },
+            webgpu: { js: './symbios-overlands-webgpu.js' + VERSION, wasm: './symbios-overlands-webgpu_bg.wasm' + VERSION },
         };
         const RENDERER_KEY = 'overlands.renderer';
         const WEBGPU_FAILED_KEY = 'overlands.webgpu-failed';
@@ -342,6 +355,21 @@
         const DEVICE_LOST_HINT = 'This tab can no longer draw. Open Symbios Overlands in a new tab to continue with WebGL 2 instead. The technical details below are worth including if you report it.';
         let leaving = false;
         addEventListener('pagehide', () => { leaving = true; });
+        // A sign-in whose code exchange was under way dies with this tab, and
+        // the address no longer holds the code (#1719). The app marks the
+        // exchange in this tab's sessionStorage and the next load's sign-in
+        // form says why it has to be done again; the new tab the card opens
+        // starts with a copy of that storage. The app's own handlers say the
+        // graphics failed on the mark; a device lost while the tab draws no
+        // more frames only this page sees, so it says so here.
+        const INTERRUPTED_SIGN_IN_KEY = 'symbios_overlands_interrupted_sign_in';
+        function noteSignInGraphicsFailure() {
+            try {
+                if (sessionStorage.getItem(INTERRUPTED_SIGN_IN_KEY) === 'exchanging') {
+                    sessionStorage.setItem(INTERRUPTED_SIGN_IN_KEY, 'graphics');
+                }
+            } catch { /* storage switched off: the form just says less */ }
+        }
         function watchDeviceLoss() {
             if (typeof GPUAdapter === 'undefined') return;
             const requestDevice = GPUAdapter.prototype.requestDevice;
@@ -349,6 +377,7 @@
                 const device = await requestDevice.apply(this, args);
                 device.lost.then(info => {
                     if (leaving || info.reason === 'destroyed') return;
+                    noteSignInGraphicsFailure();
                     const raised = window.__overlandsShowError(WEBGPU_FAILED_LEAD, DEVICE_LOST_HINT,
                         'The WebGPU device was lost (' + info.reason + '): ' + info.message);
                     if (!raised) return;

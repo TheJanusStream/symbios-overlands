@@ -4,8 +4,10 @@
 #   scripts/gate.sh                run what the tree has not yet passed
 #   scripts/gate.sh --patched      the same against ../symbios-avatar and
 #                                  ../bevy_symbios_avatar, Cargo.lock put back after.
-#                                  All but `cargo deny`, which cannot see a patch and
-#                                  would pin the lockfile back on the registry
+#                                  Built from copies in target/gate/siblings of what
+#                                  `cargo package` would hold (#1830). All but `cargo
+#                                  deny`, which cannot see a patch and would pin the
+#                                  lockfile back on the registry
 #   scripts/gate.sh --worker       also build the worker and check its deploy budget
 #   scripts/gate.sh --force        run every step, passed or not
 #   scripts/gate.sh --published    after a bump to crates that have just been published:
@@ -142,7 +144,8 @@ tested_key() {
 }
 
 # Whether the crates Cargo.lock names hold, file for file, what the siblings here hold.
-# A file only a sibling has is one the package left out: `cargo publish` built without it.
+# A file only a sibling has is one the package left out. `cargo publish` built without it,
+# and so did --patched, which builds from copies of the package (#1830).
 matches_siblings() {
     local sibling name version found
     for sibling in "${siblings[@]}"; do
@@ -185,8 +188,32 @@ if [ "$patched" = 1 ]; then
             exit 2
         fi
     done
-    config=(--config "patch.crates-io.symbios-avatar.path=\"$parent/symbios-avatar\""
-            --config "patch.crates-io.bevy_symbios_avatar.path=\"$parent/bevy_symbios_avatar\"")
+    # What the build reads of a sibling is a copy of what `cargo package` would hold, so a
+    # test cannot read a file the published crate leaves out (#1830). The keys still read
+    # the checkouts. The same mtimes, or cargo would rebuild an unchanged sibling.
+    copies=$gate/siblings
+    echo "gate: --patched builds the siblings from copies of what cargo would package, in $copies: edits go to the checkouts"
+    # The checkouts as they are copied. The keys read them only after the lockfile is
+    # settled, so an edit in between would be vouched for and never built: checked below.
+    copied_from=$(for sibling in "${siblings[@]}"; do tree_of "$sibling"; done | sha256sum)
+    for sibling in "${siblings[@]}"; do
+        name=${sibling##*/}
+        if ! (cd "$sibling" && cargo package --list --allow-dirty) \
+            > "$logs/package-$name.list" 2> "$logs/package-$name.log"; then
+            echo "gate: cargo package --list failed in $sibling, see $logs/package-$name.log" >&2
+            exit 2
+        fi
+        rm -rf "$copies/$name.new" && mkdir -p "$copies/$name.new" || exit 2
+        # Some names it lists are made at packaging, Cargo.toml.orig among them.
+        (cd "$sibling" && while IFS= read -r file; do
+            [ -f "$file" ] && printf '%s\0' "$file"
+        done | xargs -0 -r cp -p --parents -t "$root/$copies/$name.new") \
+            < "$logs/package-$name.list" || exit 2
+        find "$copies/$name.new" -type f -exec chmod a-w {} + || exit 2
+        rm -rf "$copies/$name" && mv "$copies/$name.new" "$copies/$name" || exit 2
+    done
+    config=(--config "patch.crates-io.symbios-avatar.path=\"$root/$copies/symbios-avatar\""
+            --config "patch.crates-io.bevy_symbios_avatar.path=\"$root/$copies/bevy_symbios_avatar\"")
     cp -p Cargo.lock "$kept" || exit 2
     cargo update -p symbios-avatar -p bevy_symbios_avatar "${config[@]}" > "$logs/update.log" 2>&1
     # A patch whose version does not match is silently ignored (CLAUDE.md, rule 3).
@@ -212,6 +239,13 @@ fingerprint=$(print_of)
 
 # Taken now: what a --patched run vouches for is what it started on.
 if [ "$patched" = 1 ]; then
+    # Edits from here on fail the run at its end; one between the copies and the
+    # fingerprint would only reach the keys, so the copies must still be of these trees.
+    if [ "$(for sibling in "${siblings[@]}"; do tree_of "$sibling"; done | sha256sum)" \
+        != "$copied_from" ]; then
+        echo "gate: a sibling changed while --patched copied it: run again" >&2
+        exit 2
+    fi
     tested=$(tested_key)
 fi
 

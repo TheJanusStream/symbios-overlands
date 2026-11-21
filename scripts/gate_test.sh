@@ -46,8 +46,20 @@ STUB
 args="$*"
 echo "$args" >> "$STUB/calls"
 if [ -n "${STUB_RULE:-}" ]; then eval "$STUB_RULE"; fi
+# A patch that names no package fails, as cargo's would.
+for arg in "$@"; do
+    case $arg in
+        patch.crates-io.*.path=*)
+            dir=${arg#*.path=}; dir=${dir#\"}; dir=${dir%\"}
+            [ -f "$dir/Cargo.toml" ] || { echo "error: no Cargo.toml in $dir" >&2; exit 101; } ;;
+    esac
+done
 case "$args" in
     -V) echo cargo stub ;;
+    'package --list --allow-dirty')
+        # As cargo's: what git would see, Cargo.lock though ignored, and two made at packaging.
+        { git ls-files -co --exclude-standard; [ -f Cargo.lock ] && echo Cargo.lock
+          echo Cargo.toml.orig; echo .cargo_vcs_info.json; } | LC_ALL=C sort -u ;;
     'nextest --version') echo nextest stub ;;
     update*)
         awk -v RS= -v ORS='\n\n' '/name = "(symbios-avatar|bevy_symbios_avatar)"/ { gsub(/\nsource = [^\n]*/, "") } { print }' \
@@ -324,6 +336,72 @@ case_published_with_a_copy_git_does_not_hold_runs_the_tests() {
     gate --published
     code_is 0; said 'not a git checkout'
     called "$suite"
+}
+case_patched_builds_from_copies_not_the_checkouts() {
+    gate --patched
+    code_is 0; said 'copies of what cargo would package'
+    called 'patch.crates-io.symbios-avatar.path="[^"]*/target/gate/siblings/symbios-avatar"'
+    called 'patch.crates-io.bevy_symbios_avatar.path="[^"]*/target/gate/siblings/bevy_symbios_avatar"'
+    not_called "path=\"$w/sib/"
+}
+case_patched_copies_only_what_cargo_would_package() {
+    local sib=$w/sib/symbios-avatar copy=$w/repo/target/gate/siblings/symbios-avatar
+    mkdir -p "$sib/tests/golden" "$sib/assets"
+    echo 'tests/golden/' >> "$sib/.gitignore"
+    echo golden > "$sib/tests/golden/a.bin"
+    echo clips > "$sib/assets/clips.bin"
+    echo lock > "$sib/Cargo.lock"
+    gate --patched
+    code_is 0
+    [ -e "$copy/tests/golden/a.bin" ] && wrong "the copy holds a file the package leaves out"
+    [ -e "$copy/.git" ] && wrong "the copy holds .git"
+    for file in assets/clips.bin src/lib.rs docs/a.md Cargo.toml .gitignore Cargo.lock; do
+        cmp -s "$sib/$file" "$copy/$file" || wrong "the copy does not hold $file as listed"
+    done
+    [ -n "$(find "$copy" -type f -perm /222)" ] && wrong "the copy can be written"
+}
+case_patched_skips_listed_names_not_on_disk() {
+    local copy=$w/repo/target/gate/siblings/bevy_symbios_avatar
+    gate --patched
+    code_is 0
+    [ -f "$copy/src/lib.rs" ] || wrong "the copy was not made"
+    [ -e "$copy/Cargo.toml.orig" ] && wrong "the copy holds a name made at packaging"
+    [ -e "$copy/.cargo_vcs_info.json" ] && wrong "the copy holds a name made at packaging"
+}
+case_patched_stops_when_cargo_cannot_list_a_package() {
+    cp -p "$w/repo/Cargo.lock" "$w/lock"
+    STUB_RULE='case "$args.$PWD" in "package --list"*bevy_symbios_avatar) echo "error: no manifest" >&2; exit 101 ;; esac' \
+        gate --patched
+    code_is 2; said 'cargo package --list failed in .*bevy_symbios_avatar'; not_said '^gate: passed'
+    not_called '^update'; not_called "$suite"
+    grep -qs 'no manifest' "$w/repo/target/gate/logs/package-bevy_symbios_avatar.log" \
+        || wrong "the error is not in the log"
+    cmp -s "$w/lock" "$w/repo/Cargo.lock" || wrong "the lock was not put back"
+}
+case_a_second_patched_run_refreshes_the_copies() {
+    local sib=$w/sib/symbios-avatar copy=$w/repo/target/gate/siblings/symbios-avatar
+    touch -d '2020-01-02 03:04:05.123456789' "$sib/src/lib.rs"
+    echo more > "$sib/docs/b.md"
+    gate --patched; code_is 0
+    [ -f "$copy/docs/b.md" ] || wrong "the first run did not copy docs/b.md"
+    echo 'docs/b.md' >> "$sib/.gitignore"
+    gate --patched; code_is 0
+    [ -e "$copy/docs/b.md" ] && wrong "a file that left the package stayed in the copy"
+    [ "$(stat -c %y "$copy/src/lib.rs" 2>&1)" = "$(stat -c %y "$sib/src/lib.rs")" ] \
+        || wrong "an unchanged file has a new time in the copy"
+}
+# An edit to a sibling after its copy is made and before the run's keys are read would be
+# vouched for and never built, and a later --published would skip the tests on it.
+case_a_sibling_edited_while_it_is_copied_is_not_vouched_for() {
+    local sib=$w/sib/symbios-avatar
+    cp -p "$w/repo/Cargo.lock" "$w/lock"
+    STUB_RULE='case "$args" in update*) echo "pub fn edited() {}" >> "'"$sib"'/src/lib.rs" ;; esac' \
+        gate --patched
+    code_is 2; said 'a sibling changed while --patched copied it'; not_said '^gate: passed'
+    not_called "$suite"
+    ls "$w/repo/target/gate/passed" 2>/dev/null | grep -q '^published-' \
+        && wrong "recorded a published key for source it never built"
+    cmp -s "$w/lock" "$w/repo/Cargo.lock" || wrong "the lock was not put back"
 }
 
 out=$(mktemp -d) || exit 2

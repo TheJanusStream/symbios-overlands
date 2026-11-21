@@ -150,8 +150,10 @@ jobs:
             --out-name ${{ matrix.out_name }} \
             --no-typescript \
             target/wasm32-unknown-unknown/deploy/symbios-overlands.wasm
-          # The off-thread generation worker the app spawns via gloo-worker as
-          # "./gen-worker.js" (sits beside the app JS in ./dist).
+          # The off-thread generation worker the app spawns via gloo-worker
+          # (sits beside the app JS in ./dist). The app asks for both of its
+          # files with the build's sha as ?v= (src/offload/bundle_version.rs,
+          # #1918), so they keep these names.
           if [ "${{ matrix.renderer }}" = webgl2 ]; then
             wasm-bindgen --out-dir ./dist --target web \
               --out-name gen-worker \
@@ -212,9 +214,35 @@ jobs:
       # missing: a printed size per artifact. `du -sh ./dist` is dominated
       # by 16.7 MB of CJK fonts and could not have shown any of this.
 
+      # The page's bundle URLs carry this build's git sha (#1918): index.html
+      # holds `BUILD_SHA` empty, and this step writes in the sha build.rs
+      # stamps into the app (the same command, on a checkout of the same
+      # commit), so every deploy's bundle files are URLs no browser cache has.
+      # A page that did not take the stamp would load the bare names after
+      # every deploy - the half-loaded world of #1918 - so the step fails
+      # instead; the stamp and its count match the whole line, so a copy of
+      # it in a comment cannot stand in for it. So does a wasm-bindgen
+      # snippet: the glue would import it by a relative URL the version does
+      # not reach. (assets/ is still fetched by plain names: #1955.)
       - name: Assemble Site
         run: |
+          set -euo pipefail
+          sha=$(git rev-parse --short HEAD)
+          if ! [[ "$sha" =~ ^[0-9a-f]{7,40}$ ]]; then
+            echo "::error::'$sha' is not a git sha to version the bundle URLs by (#1918)"
+            exit 1
+          fi
           cp index.html ./dist/
+          sed -i -E "s/^([[:space:]]*)const BUILD_SHA = '';\$/\1const BUILD_SHA = '$sha';/" ./dist/index.html
+          stamped=$(grep -cE "^[[:space:]]*const BUILD_SHA = '$sha';\$" ./dist/index.html || true)
+          if [ "$stamped" != 1 ]; then
+            echo "::error::index.html took the build sha $sha on $stamped lines, not 1 (#1918)"
+            exit 1
+          fi
+          if [ -e ./dist/snippets ]; then
+            echo "::error::dist/snippets exists: the glue imports it by a URL without the build's ?v= (#1918)"
+            exit 1
+          fi
           cp -r assets ./dist/
           cp assets/client-metadata.json ./dist/
 

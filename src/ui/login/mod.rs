@@ -768,6 +768,9 @@ pub fn login_ui(
                         for e in complete_tasks.iter() {
                             commands.entity(e).despawn();
                         }
+                        // Ended on purpose: nothing for a later load to
+                        // explain (#1719).
+                        crate::oauth::end_sign_in_exchange();
                         commands.insert_resource(LoginError(None));
                     }
                 } else if redirecting {

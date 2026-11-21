@@ -48,6 +48,8 @@ pub fn poll_complete_auth_task(
             continue;
         };
         commands.entity(entity).despawn();
+        // Answered either way: no interrupted sign-in left to explain (#1719).
+        crate::oauth::end_sign_in_exchange();
         match result {
             Ok(completed) => match (expired.as_deref_mut(), sinks.take()) {
                 (Some(expired), Some(sinks)) => {
@@ -99,6 +101,20 @@ pub(crate) fn install_completed_session(
         spawn_yaw_deg,
     } = completed;
     info!("Authenticated as {} ({})", session.handle, session.did);
+    // Signed in, so no earlier failure stands: the form must not show it
+    // again at the next Log out (#1719). An interrupted sign-in's notice is
+    // set on a load that may still resume an older session, or be offered
+    // one, and nothing else took the words off. Cleared in place, not
+    // inserted, so a world without the resource gains none here; and only
+    // when set, since a mutable borrow alone marks it changed.
+    commands.queue(|world: &mut World| {
+        if world
+            .get_resource::<LoginError>()
+            .is_some_and(|e| e.0.is_some())
+        {
+            world.resource_mut::<LoginError>().0 = None;
+        }
+    });
     // The boot params have now done their job (#1230 f19). `AppState::Login`
     // is re-entered by the loading screen's abort and by Log out, and until
     // this marker existed both landed on a form that auto-submitted the same
@@ -199,8 +215,14 @@ pub(super) fn spawn_complete_task(
                     relay_host: pending.relay_host.clone(),
                     target_did: pending.target_did.clone(),
                 };
-                if let Err(e) = oauth::wasm::save_persisted(&blob) {
-                    warn!("save_persisted: {e}");
+                match oauth::wasm::save_persisted(&blob) {
+                    // Saved and claimed by this tab: a page lost from here on
+                    // is resumed on its next load (offered, in a tab copied
+                    // from it), so no sign-in is lost and the mark goes now -
+                    // not when the result is polled, which takes a frame a
+                    // tab out of frames never gets (#1719).
+                    Ok(()) => oauth::wasm::end_sign_in_exchange(),
+                    Err(e) => warn!("save_persisted: {e}"),
                 }
             }
 

@@ -42,6 +42,10 @@ pub fn check_wasm_callback(
     // remove is a no-op and the pair are ordering-independent that way.
     commands.remove_resource::<oauth::AuthHandoffPending>();
     let params = oauth::wasm::read_callback_params();
+    // A sign-in the last load in this tab lost mid-exchange (#1719): read
+    // and cleared here once, whatever this load turns out to be, and told
+    // only on a plain load - a callback brings news of its own.
+    let interrupted = oauth::wasm::interrupted_sign_in_notice();
     if let Some(msg) = params.error_message() {
         warn!("OAuth callback returned an error redirect: {msg}");
         oauth::wasm::scrub_url();
@@ -50,6 +54,15 @@ pub fn check_wasm_callback(
         return;
     }
     let Some(code) = params.code else {
+        // A mark still standing means that exchange never saved its session
+        // (saving takes the mark), so a session this load resumes or offers
+        // is an older one, not the lost sign-in: the notice stands, and a
+        // sign-in that succeeds takes it off the form
+        // (`install_completed_session`).
+        if let Some(notice) = interrupted {
+            info!("The last load in this tab lost a sign-in mid-exchange: {notice}");
+            login_error.0 = Some(notice.to_string());
+        }
         return;
     };
     oauth::wasm::scrub_url();
@@ -64,6 +77,9 @@ pub fn check_wasm_callback(
         return;
     };
     commands.insert_resource(RelayHost(pending.relay_host.clone()));
+    // From here the code and the pending login live only in this page: if
+    // it dies before the exchange answers, the mark tells the next load.
+    oauth::wasm::start_sign_in_exchange();
     spawn_complete_task(&mut commands, oauth_client.0.clone(), pending, code);
 }
 

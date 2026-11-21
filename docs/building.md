@@ -183,11 +183,14 @@ database that moves overnight.
 
 `--patched` runs against `../symbios-avatar` and `../bevy_symbios_avatar` and puts
 `Cargo.lock` back, on everything but `cargo deny`, which cannot see a patch and would pin
-the lockfile back on the registry; `--worker` also builds the worker and checks it
-against its budget in `deploy.yml`; `--force` runs everything. After a bump to crates
-that have just been published, `--published` compares their packages with the siblings
-file for file and, where a `--patched` run passed on that very source and this tree, runs
-the checks but not the tests or the doc gate again; anywhere else it runs the lot.
+the lockfile back on the registry. It builds them from read-only copies in
+`target/gate/siblings/` holding what `cargo package --list` names, so a test cannot read a
+file the published crate leaves out (#1830); edits go to the checkouts. `--worker` also
+builds the worker and checks it against its budget in `deploy.yml`; `--force` runs
+everything. After a bump to crates that have just been published, `--published` compares
+their packages with the siblings file for file and, where a `--patched` run passed on that
+very source and this tree, runs the checks but not the tests or the doc gate again;
+anywhere else it runs the lot.
 
 It says `gate: passed` only when every step it owes has reported a pass and nothing it
 read has changed under it, so a lane that dies or an edit during a run reads as a

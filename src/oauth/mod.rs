@@ -56,6 +56,7 @@
 mod auth_flow;
 pub mod capped_fetch;
 mod discovery;
+mod interrupted_sign_in;
 #[cfg(not(target_arch = "wasm32"))]
 mod native_server;
 mod refresh;
@@ -81,6 +82,11 @@ pub use discovery::{CLIENT_METADATA_URL, WASM_REDIRECT_URI};
 pub use discovery::{NATIVE_CALLBACK_PORT, native_redirect_uri};
 pub use discovery::{RELAY_SERVICE_LXM, granular_scope};
 pub use discovery::{client_metadata, discover_auth_server};
+pub use interrupted_sign_in::{
+    GRAPHICS_FAILED_NOTICE, INTERRUPTED_NOTICE, SIGN_IN_EXCHANGING, SIGN_IN_GRAPHICS_FAILED,
+    sign_in_exchange_ended, sign_in_exchange_started, sign_in_graphics_failed,
+    take_interrupted_sign_in,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use native_server::{
     NativeCallbackOutcome, NativeCallbackReceiver, NativeCallbackServerHandle,
@@ -117,6 +123,17 @@ pub fn remember_room(room_did: &str) {
     }
     #[cfg(not(target_arch = "wasm32"))]
     let _ = room_did;
+}
+
+/// The sign-in's code exchange has ended - signed in, refused or cancelled -
+/// so a later load in this tab has no interrupted sign-in to explain (#1719,
+/// [`sign_in_exchange_ended`]).
+///
+/// Target-neutral so the login systems can call it without a `cfg` of their
+/// own; native keeps no mark, so this is a no-op there.
+pub fn end_sign_in_exchange() {
+    #[cfg(target_arch = "wasm32")]
+    wasm::end_sign_in_exchange();
 }
 
 /// In-flight OAuth authorization state persisted between the `authorize()`
@@ -182,6 +199,14 @@ pub const LAST_SESSION_KEY: &str = "symbios_overlands_last_session";
 /// hold two accounts: each one restores the account it signed in as, not
 /// the one that signed in most recently.
 pub const TAB_SESSION_KEY: &str = "symbios_overlands_tab_session";
+
+/// `sessionStorage` key marking a sign-in whose code exchange was under way
+/// in this tab, and whether the graphics failed while it was (#1719,
+/// `interrupted_sign_in`). Per tab, like [`TAB_SESSION_KEY`], so the load
+/// after a crash in the same tab - or the new tab the lost-device card opens,
+/// which starts with a copy of this one's `sessionStorage` - can say why the
+/// visitor has to sign in again. index.html writes it too.
+pub const INTERRUPTED_SIGN_IN_KEY: &str = "symbios_overlands_interrupted_sign_in";
 
 /// The `localStorage` key holding `did`'s saved session (#1408).
 pub fn account_session_key(did: &str) -> String {
@@ -292,8 +317,8 @@ pub struct NativeAuthUrl(pub String);
 #[cfg(test)]
 mod tests {
     use super::{
-        LAST_SESSION_KEY, PERSISTED_SESSION_KEY, SESSION_STORAGE_KEY, TAB_SESSION_KEY,
-        account_session_key,
+        INTERRUPTED_SIGN_IN_KEY, LAST_SESSION_KEY, PERSISTED_SESSION_KEY, SESSION_STORAGE_KEY,
+        TAB_SESSION_KEY, account_session_key,
     };
 
     /// THE SEQUENCE (#1229 f2): a visitor is onboarded through a friend's
@@ -381,6 +406,7 @@ mod tests {
             PERSISTED_SESSION_KEY.to_string(),
             LAST_SESSION_KEY.to_string(),
             TAB_SESSION_KEY.to_string(),
+            INTERRUPTED_SIGN_IN_KEY.to_string(),
             account_session_key("did:plc:alice"),
         ];
         for key in &keys {

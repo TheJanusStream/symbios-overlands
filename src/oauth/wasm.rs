@@ -47,6 +47,30 @@ pub fn take_pending() -> Option<PendingAuth> {
     serde_json::from_str(&raw).ok()
 }
 
+/// Mark a code exchange under way in this tab (#1719): the rule is
+/// `super::interrupted_sign_in`, this tab's `sessionStorage` its store.
+pub fn start_sign_in_exchange() {
+    super::sign_in_exchange_started(&BrowserStore(session_storage()));
+}
+
+/// The exchange has ended; see [`super::end_sign_in_exchange`].
+pub fn end_sign_in_exchange() {
+    super::sign_in_exchange_ended(&BrowserStore(session_storage()));
+}
+
+/// The graphics failed: say so on an exchange under way in this tab (#1719).
+/// Called from the renderer's error handler and the panic hook, so it only
+/// touches storage, which both already do.
+pub fn note_sign_in_graphics_failure() {
+    super::sign_in_graphics_failed(&BrowserStore(session_storage()));
+}
+
+/// What the sign-in form should say about a sign-in the last load in this
+/// tab lost, if anything. Read once (#1719).
+pub fn interrupted_sign_in_notice() -> Option<&'static str> {
+    super::take_interrupted_sign_in(&BrowserStore(session_storage()))
+}
+
 /// Parse the recognised OAuth callback parameters (`code`, `state`,
 /// `error`, `error_description`) out of the current URL's query string.
 /// Returns an all-`None` [`CallbackParams`] on a bare page load.
