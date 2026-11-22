@@ -16,18 +16,15 @@
 //!
 //! The Session tab (#837 - the honest remainder after
 //! the toolbar's account chip took identity / logout / Copy Landmark
-//! Link) holds the session-debug tools: a native-only wireframe-mode
-//! checkbox (skipped on the web, where `POLYGON_MODE_LINE` is
-//! unavailable), the session-log export controls, a demoted debug peer
-//! roster (DIDs + copy buttons - People owns presence and mutes), and
-//! the scrolling event log. This module also hosts
+//! Link) holds the session-debug tools: the session-log export controls,
+//! a demoted debug peer roster (DIDs + copy buttons - People owns presence
+//! and mutes), and the scrolling event log. (The wireframe view it held
+//! moved to Settings, #1956.) This module also hosts
 //! [`landmark_link_button`], the share-your-spot button the account
 //! chip renders (bundles the current room DID + player position + yaw
 //! into a URL the WASM build opens directly and the native build
 //! accepts as `--did=… --pos=… --rot=…`).
 
-#[cfg(not(target_arch = "wasm32"))]
-use bevy::pbr::wireframe::WireframeConfig;
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 
@@ -42,8 +39,8 @@ use crate::state::RemotePeer;
 /// tabs (C-4) draw the per-subsystem health cards over the shared metrics
 /// registry + anomaly badges; Session (#837 - né "Identity", before the
 /// toolbar's account chip absorbed identity/logout/share) keeps the
-/// session-debug remainder: wireframe toggle, log export, a demoted peer
-/// roster, and the event log. Default is Overview - the health summary,
+/// session-debug remainder: log export, a demoted peer roster, and the
+/// event log. Default is Overview - the health summary,
 /// not a legacy-parity drawer.
 ///
 /// A `Resource` (not a window-local) since #835, so the toolbar's anomaly
@@ -634,8 +631,7 @@ fn fmt_bytes(bytes: f64) -> String {
 
 /// Process-memory readout - native RSS or the wasm linear-memory size, cfg-split
 /// (scraped from different sources), with a GRAY "unavailable" fallback when the
-/// gauge has no sample yet (mirroring the native-only wireframe gate's absence
-/// handling).
+/// gauge has no sample yet.
 fn memory_readout(ui: &mut egui::Ui, metrics: &MetricsRegistry, invariants: &InvariantRegistry) {
     let (label, name) = (MEMORY_ROW_LABEL, MEMORY_ROW_METRIC);
     ui.horizontal(|ui| {
@@ -769,19 +765,6 @@ fn distro_hover(d: &Distro) -> String {
     )
 }
 
-/// One subsystem health card: a titled `egui::Frame` wrapping a 3-column grid of
-/// `(label, value, anomaly badge)` rows. `rows` is `(label, value, metric_id)` -
-/// the metric id keys the badge via [`METRIC_RULE_TABLE`] (C-6); a metric with no
-/// mapped rule simply draws no dot.
-/// What the native wireframe toggle does, and that it is a debug view
-/// (#1274 f191). It is a persistent GLOBAL render mode reachable only from
-/// one tab of one panel, and nothing outside that checkbox reflected it - a
-/// user who ticked it to see what it did was left with a world drawn in wire
-/// and no indication of why.
-#[cfg(not(target_arch = "wasm32"))]
-const WIREFRAME_HINT: &str = "Draw every surface as wire - a render-debug view. Untick to go back to \
-     normal. Nothing else changes, and it stays on until you untick it.";
-
 /// The memory row's label and metric, cfg-split at the source they are
 /// scraped from - the native process RSS and the wasm linear-memory size are
 /// different numbers with different meanings, so they are different gauges.
@@ -860,6 +843,10 @@ fn row_note(metric: &str) -> Option<&'static str> {
     }
 }
 
+/// One subsystem health card: a titled `egui::Frame` wrapping a 3-column grid of
+/// `(label, value, anomaly badge)` rows. `rows` is `(label, value, metric_id)` -
+/// the metric id keys the badge via [`METRIC_RULE_TABLE`] (C-6); a metric with no
+/// mapped rule simply draws no dot.
 fn health_card(
     ui: &mut egui::Ui,
     invariants: &InvariantRegistry,
@@ -1618,34 +1605,17 @@ pub(crate) struct PeerRow {
 const SESSION_LOG_MIN_HEIGHT: f32 = 80.0;
 
 /// The Session tab (#837) - the honest remainder after the account chip (#835)
-/// absorbed identity / logout / Copy Landmark Link: render-debug toggles, log
-/// export, a demoted debug roster, and the event log.
-///
-/// `wireframe` is the caller's LOCAL copy of `WireframeConfig.global`, not the
-/// resource: a `&mut` through the `ResMut` marks it changed on every frame the
-/// tab is drawn, which is the #879 hazard this file documents seventy lines
-/// further up (#1274 f177).
+/// absorbed identity / logout / Copy Landmark Link: log export, a demoted
+/// debug roster, and the event log. Its render-debug toggle, the wireframe
+/// view, moved to Settings (#1956).
 fn render_session_tab(
     ui: &mut egui::Ui,
     peers: &[PeerRow],
     session_log: &SessionLog,
     identity: &SessionIdentity,
     export: &mut LogExportDeps<'_>,
-    #[cfg(not(target_arch = "wasm32"))] wireframe: &mut bool,
 ) {
     render_session_identity(ui, identity, export.clipboard);
-
-    // Render-debug toggles. Wireframe is native-only because the
-    // wgpu POLYGON_MODE_LINE feature is native-only - neither WebGL2
-    // nor a browser's WebGPU has it; the plugin is registered with the
-    // same cfg in lib.rs.
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        ui.label("Render");
-        ui.checkbox(wireframe, "Wireframe mode")
-            .on_hover_text(WIREFRAME_HINT);
-        ui.separator();
-    }
 
     // Session-log export: on-disk path + Copy (native) / Download button
     // (wasm), so the same NDJSON the analyzer reads is one click away.
@@ -1798,9 +1768,6 @@ pub fn diagnostics_ui(
     time: Res<Time>,
     mut audio_muted: ResMut<crate::audio_mute::AudioMuted>,
     room_did: Option<Res<crate::state::CurrentRoomDid>>,
-    // Native-only: the wireframe plugin (and the resource it inserts) is
-    // skipped on WASM so this parameter only exists off-web.
-    #[cfg(not(target_arch = "wasm32"))] mut wireframe: ResMut<WireframeConfig>,
 ) {
     // Only for the tab that draws them: both of these allocate a handful of
     // Strings, and doing it on the other four tabs is per-frame work for a
@@ -1818,12 +1785,6 @@ pub fn diagnostics_ui(
     } else {
         Vec::new()
     };
-    // Guarded-dirty (#879) for the wireframe toggle too (#1274 f177): a
-    // `&mut` through the `ResMut` marks `WireframeConfig` changed on every
-    // frame the tab is open, and Bevy re-runs `wireframe_config_changed`
-    // - and re-uploads the global material - on each of them.
-    #[cfg(not(target_arch = "wasm32"))]
-    let mut wireframe_on = wireframe.global;
     let identity = on_session_tab.then(|| SessionIdentity {
         build: crate::diagnostics::snapshot::build_info(),
         session_start_wall_ms: session_log.session_start_wall_ms(),
@@ -1926,15 +1887,7 @@ pub fn diagnostics_ui(
                     // `on_session_tab` decided both of these, and this
                     // block only runs on that tab.
                     let Some(identity) = &identity else { return };
-                    render_session_tab(
-                        ui,
-                        &peer_rows,
-                        &session_log,
-                        identity,
-                        &mut export,
-                        #[cfg(not(target_arch = "wasm32"))]
-                        &mut wireframe_on,
-                    );
+                    render_session_tab(ui, &peer_rows, &session_log, identity, &mut export);
                 });
         });
     if let Some(response) = response {
@@ -1945,10 +1898,6 @@ pub fn diagnostics_ui(
     }
     if panels.diagnostics && !open {
         panels.diagnostics = false;
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    if wireframe.global != wireframe_on {
-        wireframe.global = wireframe_on;
     }
 }
 
@@ -2474,8 +2423,6 @@ mod tests {
             toasts: &mut toasts,
             now: 1.0,
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        let mut wireframe = false;
         let _ = drawn_height(280.0, 600.0, |ui| {
             render_session_tab(
                 ui,
@@ -2487,8 +2434,6 @@ mod tests {
                     world_did: None,
                 },
                 &mut export,
-                #[cfg(not(target_arch = "wasm32"))]
-                &mut wireframe,
             )
         });
         let drawn = LOG_ROWS_DRAWN.with(|c| c.get());
@@ -2647,8 +2592,6 @@ mod tests {
                 toasts: &mut toasts,
                 now: 1.0,
             };
-            #[cfg(not(target_arch = "wasm32"))]
-            let mut wireframe = false;
             drawn_height(280.0, viewport_h, |ui| {
                 render_session_tab(
                     ui,
@@ -2660,8 +2603,6 @@ mod tests {
                         world_did: None,
                     },
                     &mut export,
-                    #[cfg(not(target_arch = "wasm32"))]
-                    &mut wireframe,
                 )
             })
         }

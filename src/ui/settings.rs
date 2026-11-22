@@ -6,7 +6,9 @@
 //! master mute, the mute list, the window layout) - is kept per account on
 //! this machine by `crate::prefs` (#820, #1407), except the Login screen
 //! section, which edits the machine's [`LoginScreenSettings`]: that screen
-//! is shared by every account. The theme pick reaches egui via
+//! is shared by every account. And except the desktop build's wireframe
+//! view (#1956), a render-debug toggle on Bevy's `WireframeConfig` that
+//! lasts the run and is saved nowhere. The theme pick reaches egui via
 //! `theme::sync_theme_from_settings` → `theme::apply_theme_on_change`,
 //! so a click recolors the whole UI the same frame. Writes go through
 //! `bypass_change_detection` with an explicit `set_changed` on real
@@ -43,6 +45,13 @@ pub fn settings_ui(
     // away, and a one-frame flash is indistinguishable from nothing
     // having happened.
     mut layout_reset: Local<bool>,
+    // The wireframe view (#1956). Desktop only: the wireframe plugin, and
+    // the resource it inserts, is skipped on the web, where neither WebGL2
+    // nor a browser's WebGPU has `POLYGON_MODE_LINE`. An `Option` so that an
+    // app without the plugin draws the window without the row.
+    #[cfg(not(target_arch = "wasm32"))] mut wireframe: Option<
+        ResMut<bevy::pbr::wireframe::WireframeConfig>,
+    >,
 ) {
     if !panels.settings {
         // Closing the window ends the statement it was making.
@@ -57,6 +66,12 @@ pub fn settings_ui(
     // `ResMut` would mark UiPanels changed every frame, starving the
     // prefs save debounce - local copy in, write back only on close.
     let mut open = panels.settings;
+    // Guarded-dirty (#879) for the wireframe toggle too (#1274 f177): a
+    // `&mut` through the `ResMut` marks `WireframeConfig` changed on every
+    // frame the window is open, and Bevy re-runs `wireframe_config_changed`
+    // - and re-uploads the global material - on each of them.
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut wireframe_on = wireframe.as_ref().map(|config| config.global);
     let (pos, size) = chrome.place(crate::ui::layout::UiWindow::Settings, ctx);
     let screen = chrome.available_rect(ctx);
     let response = egui::Window::new("Settings")
@@ -265,6 +280,16 @@ pub fn settings_ui(
 
                 ui.add_space(8.0);
                 ui.separator();
+                // #1956: the wireframe view, here since the owner looked for
+                // it and could not find it on the Diagnostics panel's Session
+                // tab. Desktop only - the section is absent on the web.
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(on) = wireframe_on.as_mut() {
+                    ui.strong("Rendering");
+                    wireframe_row(ui, on);
+                    ui.add_space(8.0);
+                    ui.separator();
+                }
                 ui.strong("Network");
                 // Outcome-first, like the Camera options above it (#1224
                 // f334). Three of the four content words in the old text -
@@ -499,6 +524,29 @@ pub fn settings_ui(
     if panels.settings && !open {
         panels.settings = false;
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let (Some(config), Some(on)) = (wireframe.as_mut(), wireframe_on)
+        && config.global != on
+    {
+        config.global = on;
+    }
+}
+
+/// What the wireframe toggle does, and that it is a debug view (#1274 f191),
+/// for a run only: nothing saves `WireframeConfig`, so the next start draws
+/// normally.
+#[cfg(not(target_arch = "wasm32"))]
+const WIREFRAME_HINT: &str = "Draw every surface as wire - a render-debug view. Untick to go back to \
+     normal. Nothing else changes; it stays on until you untick it, and the next start draws \
+     normally.";
+
+/// The Rendering section's row (#1956): `on` is the caller's local copy of
+/// `WireframeConfig.global`, written back only when it changed. The toolbar
+/// shows a Wireframe chip while it is on, which turns it off (#1274 f191).
+#[cfg(not(target_arch = "wasm32"))]
+fn wireframe_row(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
+    ui.checkbox(on, "Wireframe mode")
+        .on_hover_text(WIREFRAME_HINT)
 }
 
 /// The ground-cover draw distance's slider (#1480): the grid's stops from
@@ -609,6 +657,95 @@ mod tests {
 
     use super::*;
     use crate::config::draw_distance::{DEFAULT_M, MAX_M, UNLIMITED_M};
+
+    /// The wireframe row (#1956) is a checkbox found by its name, as a person
+    /// finds it by eye - through AccessKit on the first frame - and a click on
+    /// it, pressed on the second and let go on the third, turns the view on.
+    /// That the window draws the row, and where, is the next test's.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_wireframe_row_is_a_checkbox_that_a_click_turns_on() {
+        use bevy_egui::egui::accesskit::{Node, Role};
+
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let press = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let named =
+            |node: &Node| node.role() == Role::CheckBox && node.label() == Some("Wireframe mode");
+        let mut on = false;
+        let mut at = None;
+        for frame in 0..4 {
+            let events = match (frame, at) {
+                (1, Some(pos)) => vec![egui::Event::PointerMoved(pos), press(pos, true)],
+                (2, Some(pos)) => vec![press(pos, false)],
+                _ => Vec::new(),
+            };
+            let output = ctx.run_headless(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    wireframe_row(ui, &mut on);
+                },
+            );
+            if frame == 0 {
+                let update = output
+                    .platform_output
+                    .accesskit_update
+                    .expect("AccessKit is on");
+                at = update
+                    .nodes
+                    .iter()
+                    .find(|(_, node)| named(node))
+                    .and_then(|(_, node)| node.bounds())
+                    .map(|b| {
+                        egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)
+                    });
+            }
+        }
+        assert!(
+            at.is_some(),
+            "the row drew no checkbox named Wireframe mode"
+        );
+        assert!(on, "a click on the checkbox left the wireframe view off");
+    }
+
+    /// The Settings window draws the wireframe row in its own Rendering
+    /// section, between Draw distance and Network (#1956): the owner looked
+    /// for the view and could not find it, so where it sits is the thing to
+    /// hold. Read off the window's own source, in the way the panel-flag lint
+    /// reads it, because the window is a Bevy system the test above cannot
+    /// reach.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn settings_draws_the_wireframe_row_between_draw_distance_and_network() {
+        let source = include_str!("settings.rs");
+        let window = source
+            .split("#[cfg(test)]")
+            .next()
+            .expect("the module's code comes before its tests");
+        let at = |needle: &str| {
+            window
+                .find(needle)
+                .unwrap_or_else(|| panic!("settings_ui no longer has `{needle}`"))
+        };
+        let order = [
+            at(r#"ui.strong("Draw distance")"#),
+            at(r#"ui.strong("Rendering")"#),
+            at("wireframe_row(ui, on)"),
+            at(r#"ui.strong("Network")"#),
+        ];
+        assert!(
+            order.windows(2).all(|pair| pair[0] < pair[1]),
+            "the wireframe row is not drawn in Rendering between Draw distance and Network: {order:?}"
+        );
+    }
 
     /// Draw the slider once over `value`, with no input at all.
     fn show(value: f32) -> (f32, bool) {

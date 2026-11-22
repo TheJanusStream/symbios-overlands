@@ -323,8 +323,8 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
     // Native-only: the wireframe plugin depends on wgpu's
     // POLYGON_MODE_LINE, a native-only feature - a browser has no line
     // polygon mode under WebGL2 or WebGPU - so both web builds (#1670)
-    // omit the plugin entirely. The diagnostics wireframe checkbox is
-    // gated under the same cfg.
+    // omit the plugin entirely. The Settings window's wireframe checkbox
+    // (#1956) is gated under the same cfg.
     #[cfg(not(target_arch = "wasm32"))]
     app.add_plugins(WireframePlugin::default());
     // wasm-only: preventDefault the browser's Ctrl+S/Cmd+S save dialog so

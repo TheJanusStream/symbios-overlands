@@ -828,12 +828,13 @@ pub fn toolbar_ui(
                         );
                     }
                 }
-                // Wireframe mode is a persistent GLOBAL render mode that
-                // can only be entered from one tab of one panel, and
-                // nothing outside that checkbox reflected it (#1274 f191)
-                // - a user who ticked it to see what it did was left with
-                // a world drawn in wire and no way back except remembering
-                // where the checkbox was. Shown only while it is on, and
+                // Wireframe mode is a GLOBAL render mode entered from one
+                // row of one window - Settings since #1956, one tab of the
+                // Diagnostics panel before - and nothing outside that
+                // checkbox reflected it (#1274 f191): a user who ticked it
+                // to see what it did was left with a world drawn in wire
+                // and no way back except remembering where the checkbox
+                // was. Shown only while it is on, and
                 // never folded into the `…` menu, for the same reason the
                 // anomaly dot is not: a mode you cannot see the cause of
                 // must not be able to hide.
