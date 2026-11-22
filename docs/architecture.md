@@ -724,6 +724,12 @@ generation cores shared with the wasm Web Worker.
   platform-routed `offload()` dispatcher (native `AsyncComputeTaskPool` / wasm
   Web Worker), the serialisable `GenJob` definitions, and the slim no-Bevy
   worker crate that runs them off the main thread on the web.
+- [`src/web_assets/`](../src/web_assets/) - the web build's default asset
+  source (#1958). It fetches only the files under `assets/`, from the list
+  `build.rs` writes for wasm32, so neither the asset server's `.meta` checks
+  nor the WESL loader's import guesses reach the server, and it asks again,
+  with growing waits, when the server or the network fails rather than
+  answers. Native builds read the folder from disk.
 - [`src/render_tool/`](../src/render_tool/) +
   [`src/bin/render.rs`](../src/bin/render.rs) - a native-only headless tool:
   contact-sheet renders through the real spawn path (`--avatar` - vehicle seeds

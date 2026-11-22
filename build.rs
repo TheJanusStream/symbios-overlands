@@ -20,8 +20,20 @@
 //! part is not optional. Without it the WebGL2 bundle would build the other
 //! arms and fail in its first frames, and every `cfg(webgl2)` would raise
 //! `unexpected_cfgs`, an error under CI's `-D warnings`.
+//!
+//! `asset_manifest.rs` (wasm32 only, #1958) lists every file under `assets/`
+//! for the web build's asset reader (`src/web_assets`), which answers "not
+//! found" for any other path without asking the server. Written for wasm32
+//! alone, the one target that reads it, so editing a shader recompiles no
+//! native build; the web build re-runs this when `assets/` changes.
 
+use std::path::Path;
 use std::process::Command;
+
+// The folder walk the web build's list is made by, shared with the crate's
+// tests so the rule is tested where it runs.
+#[path = "src/web_assets/walk.rs"]
+mod walk;
 
 fn main() {
     println!("cargo:rerun-if-env-changed=SYMBIOS_STAMP_SHA");
@@ -62,4 +74,20 @@ fn main() {
     if wasm && !webgpu {
         println!("cargo:rustc-cfg=webgl2");
     }
+    if wasm {
+        write_asset_manifest();
+    }
+}
+
+/// `$OUT_DIR/asset_manifest.rs`: the files under `assets/` as a Rust slice of
+/// paths relative to it, which `src/web_assets/reader.rs` includes.
+fn write_asset_manifest() {
+    println!("cargo:rerun-if-changed=assets");
+    let files = walk::shipped_files(Path::new("assets"))
+        .unwrap_or_else(|e| panic!("listing assets/ for the web build: {e}"));
+    let list: Vec<String> = files.iter().map(|file| format!("{file:?}")).collect();
+    let out_dir = std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR for a build script");
+    let out = Path::new(&out_dir).join("asset_manifest.rs");
+    std::fs::write(&out, format!("&[{}]\n", list.join(", ")))
+        .unwrap_or_else(|e| panic!("writing {}: {e}", out.display()));
 }

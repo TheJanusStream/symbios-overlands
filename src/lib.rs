@@ -110,6 +110,7 @@ pub mod urban;
 pub mod water;
 pub mod weather;
 pub mod weathered;
+mod web_assets;
 pub mod wind;
 pub mod world_builder;
 pub mod world_digest;
@@ -310,6 +311,15 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
     // hollowed out by a handler installed process-wide.
     #[cfg(not(debug_assertions))]
     app.set_error_handler(bevy::ecs::error::error);
+    // The web build reads its assets through `web_assets` (#1958): only what
+    // the deploy ships, and again when the server failed rather than
+    // answered. Before `DefaultPlugins`, because `AssetPlugin` builds the
+    // asset sources registered by then and keeps a default one it finds.
+    #[cfg(target_arch = "wasm32")]
+    app.register_asset_source(
+        bevy::asset::io::AssetSourceId::Default,
+        web_assets::default_source(),
+    );
     app.insert_resource(ClearColor(Color::srgba(fc[0], fc[1], fc[2], fc[3])))
         .add_plugins(client_default_plugins(&shell))
         // The plugin's automatic primary-context pick is turned off by
