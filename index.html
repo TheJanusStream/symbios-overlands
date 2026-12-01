@@ -201,8 +201,8 @@
         // writes the sha into BUILD_SHA ("Assemble Site" in deploy.yml); the
         // app versions the gen-worker's files the same way, from the sha it
         // was built with. Left empty, as on a local build, the names stay
-        // bare. The app's assets/ - its shaders among them - are not
-        // versioned yet (#1955).
+        // bare. The app's assets/ - its shaders among them - carry the same
+        // version, added by the app's web asset reader (#1955).
         const BUILD_SHA = '';
         const VERSION = BUILD_SHA ? '?v=' + BUILD_SHA : '';
         const BUNDLES = {

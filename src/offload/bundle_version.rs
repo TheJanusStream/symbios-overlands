@@ -13,8 +13,9 @@
 //! the deploy writes in (deploy.yml, "Assemble Site"). The app versions the
 //! gen-worker's two from the sha it was built with
 //! ([`crate::build_info::git_sha`], stamped by the same deploy). An unstamped
-//! build - every local one - keeps the bare names. The app's runtime assets
-//! (`assets/`, its shaders among them) are not versioned yet: #1955.
+//! build - every local one - keeps the bare names. The web asset reader
+//! versions the app's runtime assets (`assets/`, its shaders among them) by
+//! the same [`version_query`] (`web_assets::version`, #1955).
 //!
 //! A query rather than files named by their sha: GitHub Pages serves the
 //! current file whatever the query, so a page left running across a deploy
@@ -42,7 +43,7 @@ pub(super) const WORKER_WASM: &str = "./gen-worker_bg.wasm";
 /// Only hex digits go into a URL: `"unknown"`, what an unstamped build says,
 /// and anything else leave the names bare.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
-pub(super) fn version_query(sha: &str) -> String {
+pub(crate) fn version_query(sha: &str) -> String {
     if !sha.is_empty() && sha.bytes().all(|b| b.is_ascii_hexdigit()) {
         format!("?v={sha}")
     } else {

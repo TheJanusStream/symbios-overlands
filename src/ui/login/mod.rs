@@ -31,8 +31,11 @@
 //!   DID → handle lookup that names the destination, the infrastructure
 //!   override warning, and the copy for the confirmation card that
 //!   replaced the first-frame auto-submit.
+//! * [`boot_order`] - the order of a web load's two sign-in one-shots, the
+//!   callback before the resume (#1960).
 
 mod begin;
+mod boot_order;
 // `pub(crate)`: `install_completed_session` is the login half of the
 // session-scoped resource pair `logout::session_scoped_resources!`
 // declares, and the drift test guarding that pair runs it directly (#1140).
@@ -58,6 +61,7 @@ pub mod validation;
 mod wasm_resume;
 
 pub use begin::poll_begin_auth_task;
+pub use boot_order::{BootDecision, BootDecisionOrder};
 pub use complete::poll_complete_auth_task;
 pub use entry::{DestinationLabel, OfferedSession, ResumeIdentity, resolve_boot_destination};
 #[cfg(not(target_arch = "wasm32"))]

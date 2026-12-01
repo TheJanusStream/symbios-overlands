@@ -25,6 +25,7 @@ pub fn check_wasm_callback(
     oauth_client: Res<OauthClientRes>,
     existing: Query<&CompleteAuthTask>,
     mut login_error: ResMut<LoginError>,
+    mut resume: ResMut<ResumeLatch>,
     mut ran: Local<bool>,
 ) {
     if *ran || !existing.is_empty() {
@@ -81,6 +82,12 @@ pub fn check_wasm_callback(
     // it dies before the exchange answers, the mark tells the next load.
     oauth::wasm::start_sign_in_exchange();
     spawn_complete_task(&mut commands, oauth_client.0.clone(), pending, code);
+    // This load is a sign-in, so the tab's saved session is not resumed
+    // behind it (#1960) - not even when the exchange fails, which would
+    // otherwise sign the tab back in as the old account over the error, or
+    // clear its saved session. The Retry button re-arms the resume on
+    // purpose.
+    resume.spent = true;
 }
 
 /// In-flight task that rebuilds an `AtprotoSession` from a persisted blob,
@@ -147,6 +154,11 @@ pub fn check_wasm_resume(
     boot: Option<Res<BootParams>>,
     mut latch: ResMut<ResumeLatch>,
 ) {
+    // A callback that starts an exchange also spends this latch (#1960);
+    // `existing_complete` then holds for a task spawned before this load's
+    // decision, and it sees one spawned this very frame because
+    // `super::BootDecision` runs the callback first and Bevy flushes its
+    // commands in between.
     if latch.spent
         || existing_session.is_some()
         || !existing_complete.is_empty()

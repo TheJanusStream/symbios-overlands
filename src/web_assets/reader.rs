@@ -36,21 +36,27 @@ struct ShippedAssetReader {
 
 impl ShippedAssetReader {
     fn new() -> Self {
+        // `?v=<sha>` on a stamped build, so a deploy's assets are URLs no
+        // cache has seen (#1955).
+        let version = crate::offload::version_query(crate::build_info::git_sha());
         Self {
-            http: HttpWasmAssetReader::new(ASSET_ROOT),
+            http: HttpWasmAssetReader::new(ASSET_ROOT)
+                .with_request_mapper(move |path| super::version::versioned(path, &version)),
             shipped: ShippedAssets::new(SHIPPED),
         }
     }
 
-    /// The error Bevy's reader gives a file the server lacks, for a file
-    /// never asked for.
+    /// "Not found", for a file never asked for. Bevy's reader names the URL it
+    /// fetched in its own, the build's `?v=` included; this names the bare
+    /// path, which no caller matches on.
     fn not_found(path: &Path) -> AssetReaderError {
         AssetReaderError::NotFound(Path::new(ASSET_ROOT).join(path))
     }
 }
 
-/// Wait `delay` on the browser's clock.
-async fn sleep(delay: Duration) {
+/// Wait `delay` on the browser's clock. Also the CJK face's waits between
+/// attempts (`ui::fonts`, #1959).
+pub(crate) async fn sleep(delay: Duration) {
     let millis = u32::try_from(delay.as_millis()).unwrap_or(u32::MAX);
     gloo_timers::future::TimeoutFuture::new(millis).await;
 }

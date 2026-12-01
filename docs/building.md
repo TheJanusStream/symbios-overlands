@@ -141,6 +141,37 @@ standing breakage - but if a deploy starts producing glue that fails at
 `init`, check that pair first, and bump the workflow literal to whatever a
 fresh local resolve puts in `Cargo.lock`.
 
+### Checking the live site after a deploy
+
+The `smoke` job in `deploy.yml` runs after every deploy (#1963): on 2026-11-22
+the live world stopped drawing and only a person looking noticed (#1958).
+`scripts/smoke_check.mjs` (plain node 24, no npm packages) waits until the live
+`index.html` carries the commit's `BUILD_SHA`, then loads the site in headless
+Chrome over CDP, WebGL2 on SwiftShader, in real time. It fails on an HTTP
+status of 400 or more or a failed load under the site, a console error or an
+`ERROR` log line, a wasm panic, a wgpu or pipeline validation error, an
+`assets/` request without the build's `?v=` (#1955), or a login backdrop that
+is not drawn. Another host's failure - the login page's Bluesky feed - is
+counted in the summary, not failed. The backdrop is judged by pixels: distinct
+colours a row in the screen's margins around the login UI, after averaging
+4x4 blocks, against a threshold calibrated on separate loads of the healthy
+site and of the site with its shaders blocked; the script's header has the
+numbers. WebGPU rendering is not covered: the WebGPU bundle's two files are
+only fetched and must answer 200. What the run wrote (`log.txt`,
+`summary.txt`, `chrome-stderr.txt` and the last screenshot) is the run's
+`smoke-<attempt>` artifact. Re-running a smoke job after a newer deploy has
+landed waits for the old build and fails on it, by design. By hand, against
+any base URL:
+
+```bash
+node scripts/smoke_check.mjs --self-test   # PNG decode, colour count, sha and ?v= checks
+node scripts/smoke_check.mjs --chrome /usr/bin/chromium --out exports/smoke
+#   --url <base>                  another site than the live one
+#   --sha <sha>                   wait until that build is live first
+#   --expect-version <sha>        every assets/ request must carry ?v=<sha>
+#   --block '*/assets/shaders/*'  the negative control: the world undrawn, so the check fails
+```
+
 ## Working against a sibling crate
 
 Every `symbios-*` dependency is a published crates.io version, the avatar pair

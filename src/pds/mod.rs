@@ -295,3 +295,29 @@ pub use types::{
 pub use xrpc::{
     DidDocument, DidService, FetchError, resolve_did_handle, resolve_handle, resolve_pds,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::WRITTEN_COLLECTIONS;
+
+    /// The by-hand usage count (#1964) reads exactly the collections the app
+    /// writes: one added here cannot slip past it, and one retired here is
+    /// not counted on.
+    #[test]
+    fn the_usage_count_reads_every_written_collection() {
+        let script = include_str!("../../scripts/usage_count.mjs");
+        let block = script
+            .split_once("const COLLECTIONS = [")
+            .and_then(|(_, rest)| rest.split_once("];"))
+            .expect("scripts/usage_count.mjs has no `const COLLECTIONS = [...]`")
+            .0;
+        let counted: std::collections::BTreeSet<&str> =
+            block.split('\'').skip(1).step_by(2).collect();
+        let written: std::collections::BTreeSet<&str> =
+            WRITTEN_COLLECTIONS.iter().copied().collect();
+        assert_eq!(
+            counted, written,
+            "scripts/usage_count.mjs and WRITTEN_COLLECTIONS disagree"
+        );
+    }
+}

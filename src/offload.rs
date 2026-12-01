@@ -96,6 +96,9 @@ pub fn offload(job: GenJob) -> Task<GenResult> {
 mod worker;
 
 mod bundle_version;
+// The web asset reader versions `assets/` by the same rule (#1955).
+#[cfg_attr(not(target_arch = "wasm32"), allow(unused_imports))]
+pub(crate) use bundle_version::version_query;
 
 /// Census of in-flight offloaded jobs (#1143).
 ///

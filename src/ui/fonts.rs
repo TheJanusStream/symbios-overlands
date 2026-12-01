@@ -61,6 +61,10 @@
 //! is ~48 MB of assets for a papercut; the choice is recorded in
 //! `assets/fonts/README.md` so it stays a decision (#1262 f373).
 
+use std::path::Path;
+use std::sync::Arc;
+
+use bevy::asset::io::AssetReaderError;
 use bevy::prelude::*;
 use bevy::tasks::Task;
 use bevy_egui::{EguiContexts, egui};
@@ -82,10 +86,12 @@ const CJK_FONT_ASSET_PATH: &str = "assets/fonts/NotoSansCJKsc-Regular.otf";
 #[cfg(target_arch = "wasm32")]
 const CJK_FETCH_TIMEOUT_SECS: u64 = 180;
 
-/// Lazy-CJK state machine. At most one fetch per session; `Failed` is
-/// terminal (a retry loop against a missing asset would just spam the
-/// network/log - the operator fixes the deploy and the next session
-/// picks it up).
+/// Lazy-CJK state machine. At most one fetch per session. Inside that fetch
+/// a server or network failure is asked again, by the shipped-asset rules
+/// (#1958, #1959); `Failed` is what is left - an answer about the file, the
+/// retries or the 180 s cap spent, no URL to ask, or no egui context to
+/// install into - and terminal: the operator fixes the deploy and the next
+/// session picks it up.
 #[derive(Default)]
 pub enum CjkStatus {
     /// No CJK text seen yet - nothing loaded.
@@ -621,19 +627,8 @@ fn spawn_cjk_load() -> Task<Result<Vec<u8>, String>> {
     {
         pool.spawn(async move {
             let url = cjk_font_url().ok_or_else(|| "could not resolve the font URL".to_string())?;
-            let fetch = async {
-                let resp = reqwest::get(&url)
-                    .await
-                    .map_err(|e| format!("fetch {url}: {e}"))?;
-                if !resp.status().is_success() {
-                    return Err(format!("fetch {url}: HTTP {}", resp.status()));
-                }
-                let bytes = resp
-                    .bytes()
-                    .await
-                    .map_err(|e| format!("read font body: {e}"))?;
-                Ok(bytes.to_vec())
-            };
+            // The cap covers every attempt and every wait between them.
+            let fetch = load_cjk_with_retries(|| fetch_cjk_once(&url), crate::web_assets::sleep);
             let timeout = async {
                 gloo_timers::future::TimeoutFuture::new((CJK_FETCH_TIMEOUT_SECS * 1000) as u32)
                     .await;
@@ -655,6 +650,58 @@ fn cjk_font_url() -> Option<String> {
     let path = location.pathname().ok()?;
     let dir = path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
     Some(format!("{origin}{dir}/{CJK_FONT_ASSET_PATH}"))
+}
+
+/// The CJK face through the shipped-asset retry (#1959): a `5xx`, `408`,
+/// `429`, a fetch that failed before any answer, or a body that broke off
+/// mid-download is asked again, the waits doubling from 250 ms over six
+/// attempts ([`crate::web_assets::retrying`]); an answer about the file
+/// stands. Before it, one Pages `503` cost the
+/// session its CJK face. Target-neutral so the native suite drives it with a
+/// scripted server; only the wasm load calls it.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+async fn load_cjk_with_retries<Attempt, Fetch, Sleep, Wait>(
+    attempt: Attempt,
+    sleep: Sleep,
+) -> Result<Vec<u8>, String>
+where
+    Attempt: FnMut() -> Fetch,
+    Fetch: std::future::Future<Output = Result<Vec<u8>, AssetReaderError>>,
+    Sleep: FnMut(std::time::Duration) -> Wait,
+    Wait: std::future::Future<Output = ()>,
+{
+    crate::web_assets::retrying(Path::new(CJK_FONT_ASSET_PATH), attempt, sleep)
+        .await
+        .map_err(|e| format!("fetch {CJK_FONT_ASSET_PATH}: {e}"))
+}
+
+/// What a status from the font's host says, read as Bevy's web reader reads
+/// it: `200` is the face, `403` and `404` say it is missing, and any other
+/// status - a `206` or `204` among them, whose bytes are not a whole face -
+/// goes to [`load_cjk_with_retries`] to judge.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn cjk_answer(status: u16) -> Result<(), AssetReaderError> {
+    match status {
+        200 => Ok(()),
+        403 | 404 => Err(AssetReaderError::NotFound(CJK_FONT_ASSET_PATH.into())),
+        status => Err(AssetReaderError::HttpError(status)),
+    }
+}
+
+/// A fetch that failed before any answer, or a body that broke off
+/// mid-download: the retry asks again.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+fn cjk_network_failure(error: impl std::fmt::Display) -> AssetReaderError {
+    AssetReaderError::Io(Arc::new(std::io::Error::other(error.to_string())))
+}
+
+/// One attempt at the CJK face.
+#[cfg(target_arch = "wasm32")]
+async fn fetch_cjk_once(url: &str) -> Result<Vec<u8>, AssetReaderError> {
+    let resp = reqwest::get(url).await.map_err(cjk_network_failure)?;
+    cjk_answer(resp.status().as_u16())?;
+    let bytes = resp.bytes().await.map_err(cjk_network_failure)?;
+    Ok(bytes.to_vec())
 }
 
 /// Drain the finished load and swap in the CJK-extended font set.
@@ -690,6 +737,85 @@ pub fn poll_cjk_fetch(mut contexts: EguiContexts, mut cjk: ResMut<CjkFonts>) {
             );
             cjk.status = CjkStatus::Failed;
         }
+    }
+}
+
+#[cfg(test)]
+mod cjk_retry_tests {
+    use std::cell::{Cell, RefCell};
+    use std::collections::VecDeque;
+
+    use super::*;
+
+    type Attempt = Result<Vec<u8>, AssetReaderError>;
+
+    /// Drive [`load_cjk_with_retries`] through a scripted host: what it gave
+    /// back and how many attempts it made.
+    fn load_through(script: Vec<Attempt>) -> (Result<Vec<u8>, String>, u32) {
+        let script = RefCell::new(VecDeque::from(script));
+        let attempts = Cell::new(0);
+        let outcome = futures_lite::future::block_on(load_cjk_with_retries(
+            || {
+                attempts.set(attempts.get() + 1);
+                let next = script.borrow_mut().pop_front();
+                std::future::ready(next.expect("asked once more than the script answers"))
+            },
+            |_| std::future::ready(()),
+        ));
+        (outcome, attempts.get())
+    }
+
+    fn status(code: u16) -> Attempt {
+        cjk_answer(code).map(|()| Vec::new())
+    }
+
+    /// #1959: a Pages `503` used to cost the session its CJK face.
+    #[test]
+    fn a_server_error_on_the_cjk_face_is_asked_again() {
+        let (outcome, attempts) = load_through(vec![status(503), Ok(vec![1, 2, 3])]);
+        assert_eq!(outcome, Ok(vec![1, 2, 3]));
+        assert_eq!(attempts, 2);
+    }
+
+    #[test]
+    fn a_fetch_that_never_answered_is_asked_again() {
+        let failed = Err(cjk_network_failure("connection reset"));
+        let (outcome, attempts) = load_through(vec![failed, Ok(vec![7])]);
+        assert_eq!(outcome, Ok(vec![7]));
+        assert_eq!(attempts, 2);
+    }
+
+    #[test]
+    fn a_missing_cjk_face_fails_at_once() {
+        let (outcome, attempts) = load_through(vec![status(404)]);
+        assert!(
+            outcome
+                .as_ref()
+                .is_err_and(|e| e.contains(CJK_FONT_ASSET_PATH)),
+            "{outcome:?}"
+        );
+        assert_eq!(attempts, 1);
+    }
+
+    #[test]
+    fn the_font_hosts_answers_read_like_the_asset_readers() {
+        assert!(cjk_answer(200).is_ok());
+        assert!(matches!(
+            cjk_answer(404),
+            Err(AssetReaderError::NotFound(_))
+        ));
+        assert!(matches!(
+            cjk_answer(403),
+            Err(AssetReaderError::NotFound(_))
+        ));
+        assert!(matches!(
+            cjk_answer(503),
+            Err(AssetReaderError::HttpError(503))
+        ));
+        // Not a whole face and not a server failure: it fails at once.
+        let (outcome, attempts) = load_through(vec![status(206)]);
+        assert!(outcome.is_err(), "{outcome:?}");
+        assert_eq!(attempts, 1);
     }
 }
 

@@ -601,6 +601,10 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 ui::toolbar::mirror_orbit_hold,
             ),
         )
+        // The web load's sign-in callback runs before its saved-session
+        // resume, so the resume sees a code exchange started that frame
+        // (#1960).
+        .add_plugins(ui::login::BootDecisionOrder)
         .add_systems(
             Update,
             (
@@ -608,9 +612,9 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 ui::login::poll_complete_auth_task,
                 ui::login::poll_login_feed_fetch,
                 #[cfg(target_arch = "wasm32")]
-                ui::login::check_wasm_callback,
+                ui::login::check_wasm_callback.in_set(ui::login::BootDecision::Callback),
                 #[cfg(target_arch = "wasm32")]
-                ui::login::check_wasm_resume,
+                ui::login::check_wasm_resume.in_set(ui::login::BootDecision::Resume),
                 #[cfg(target_arch = "wasm32")]
                 ui::login::poll_resume_task,
                 #[cfg(not(target_arch = "wasm32"))]

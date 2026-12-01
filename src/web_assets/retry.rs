@@ -56,7 +56,7 @@ pub(super) fn backoff(failed: u32) -> Option<Duration> {
 /// Run `attempt` until it succeeds, fails with an answer about the file, or
 /// the budget is spent, waiting through `sleep` between attempts. `path`
 /// names the file in the log.
-pub(super) async fn retrying<T, Attempt, Fetch, Sleep, Wait>(
+pub(crate) async fn retrying<T, Attempt, Fetch, Sleep, Wait>(
     path: &Path,
     mut attempt: Attempt,
     mut sleep: Sleep,

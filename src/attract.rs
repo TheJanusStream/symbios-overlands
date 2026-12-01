@@ -385,4 +385,20 @@ mod tests {
             .expect("three seeds in four draw their own");
         assert_eq!(demo_world_after(own).0, format!("did:attract:{own:x}"));
     }
+
+    /// The post-deploy check (#1963, scripts/smoke_check.mjs) waits for the
+    /// seeding line this module logs before it judges the backdrop, so
+    /// rewording that line would turn every deploy red.
+    #[test]
+    fn the_post_deploy_check_waits_for_the_seeding_line_logged_here() {
+        let wanted = include_str!("../scripts/smoke_check.mjs")
+            .split_once("const SEEDING_LINE = '")
+            .and_then(|(_, rest)| rest.split_once('\''))
+            .expect("scripts/smoke_check.mjs has no SEEDING_LINE")
+            .0;
+        assert!(
+            include_str!("attract.rs").contains(&format!("info!(\"{wanted} {{demo_did}}\")")),
+            "attract.rs no longer logs `{wanted} ...`, which scripts/smoke_check.mjs waits for"
+        );
+    }
 }

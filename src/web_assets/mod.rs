@@ -20,6 +20,9 @@
 //!   with `walk::shipped_files` - the folder deploy.yml copies beside the page.
 //! - A file it does ship is asked for again when the server or the network
 //!   failed rather than answered ([`retry`]).
+//! - Every file it asks for carries the build's version, `?v=<sha>` on a
+//!   stamped build, so a deploy's assets are URLs no cache has seen
+//!   ([`version`], #1955).
 //!
 //! Native builds read the folder from disk as before. Target-neutral apart from
 //! the reader, so the native suite tests the rules.
@@ -30,6 +33,8 @@
 mod retry;
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 mod shipped;
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+mod version;
 
 #[cfg(target_arch = "wasm32")]
 mod reader;
@@ -37,4 +42,7 @@ mod reader;
 mod walk;
 
 #[cfg(target_arch = "wasm32")]
-pub(crate) use reader::default_source;
+pub(crate) use reader::{default_source, sleep};
+// The CJK face is fetched outside the asset server and asks again by the same
+// rules (`ui::fonts`, #1959).
+pub(crate) use retry::retrying;

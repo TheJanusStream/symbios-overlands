@@ -223,7 +223,8 @@ jobs:
       # instead; the stamp and its count match the whole line, so a copy of
       # it in a comment cannot stand in for it. So does a wasm-bindgen
       # snippet: the glue would import it by a relative URL the version does
-      # not reach. (assets/ is still fetched by plain names: #1955.)
+      # not reach. The app's own assets/ fetches carry the same ?v= since #1955
+      # (src/web_assets/version.rs), all but the CJK face.
       - name: Assemble Site
         run: |
           set -euo pipefail
@@ -403,3 +404,52 @@ jobs:
         uses: actions/deploy-pages@v4
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
+
+  # The live site, checked after every deploy (#1963). On 2026-11-22 the
+  # deployed world stopped drawing because Pages answered missing-file probes
+  # with random 503s (#1958), and only the owner's eyes noticed. This waits
+  # until the live index.html carries this commit's BUILD_SHA, then loads it
+  # in the runner's Chrome, headless, WebGL2 on SwiftShader, in real time, and
+  # fails on a response >= 400 from the site, a console error, a wasm panic,
+  # a pipeline validation error, an asset fetched without this build's ?v=
+  # (#1955), a WebGPU bundle file missing, or a login backdrop that is not
+  # drawn. scripts/smoke_check.mjs has the criteria and their calibration.
+  # A job of its own after `deploy`, which keeps its shape: a red check says
+  # the live site is broken, not that the deploy failed. A re-run after a
+  # newer deploy has landed waits for this commit's build and fails on it, by
+  # design: the site no longer serves it. `--no-sandbox` because Ubuntu
+  # 24.04's AppArmor can refuse Chrome's user-namespace sandbox; the browser
+  # loads only this site and the hosts its page calls.
+  smoke:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Check the live site
+        run: |
+          node scripts/smoke_check.mjs \
+            --chrome "$(command -v google-chrome)" \
+            --url https://thejanusstream.github.io/symbios-overlands/ \
+            --sha "${{ github.sha }}" \
+            --expect-version "${{ github.sha }}" \
+            --no-sandbox \
+            --out smoke
+
+      # log.txt, summary.txt and the last screenshot, read with the log.
+      - name: Upload the check's output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-${{ github.run_attempt }}
+          path: smoke
+          retention-days: 14
