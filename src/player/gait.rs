@@ -426,10 +426,14 @@ fn local_gait_mode(
 /// once one of its preset markers lands, remote peers once their avatar record
 /// resolves to a preset with an idle profile. Runs every frame; the `Without`
 /// filter makes the steady state a no-op.
+///
+/// The local body's gait is seeded from the account's DID, or from a guest's
+/// visit (#1967) - a guest walks too. With neither (the login screen) the
+/// local player waits.
 #[allow(clippy::type_complexity)]
 pub(super) fn attach_gait_animation(
     mut commands: Commands,
-    session: Option<Res<bevy_symbios_multiuser::auth::AtprotoSession>>,
+    seed: crate::guest::LocalSeed,
     locals: Query<
         (
             Entity,
@@ -442,14 +446,16 @@ pub(super) fn attach_gait_animation(
     >,
     remotes: Query<(Entity, &RemotePeer), Without<GaitAnimation>>,
 ) {
-    if let Some(session) = session.as_deref() {
+    if let Some(did) = seed.did() {
         for (entity, human, boat, airship, skiff) in &locals {
             let Some(mode) = local_gait_mode(human, boat, airship, skiff) else {
                 continue;
             };
+            // Plain `insert`: the local body's only despawner is logout, in
+            // the state-transition schedule (#1410's local-player rule).
             commands
                 .entity(entity)
-                .insert(GaitAnimation::for_did(&session.did, mode));
+                .insert(GaitAnimation::for_did(did, mode));
         }
     }
     for (entity, peer) in &remotes {
@@ -821,6 +827,45 @@ mod tests {
 
     fn anim_mode(mode: GaitMode) -> GaitAnimation {
         GaitAnimation::for_did("did:plc:gait-test", mode)
+    }
+
+    /// The phase salt of the gait the attach system gives a local person's
+    /// body, or `None` when it gives none - signed in as `account`, on a
+    /// guest visit as `guest`.
+    fn local_gait_salt(account: Option<&str>, guest: Option<&str>) -> Option<f32> {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        if let Some(did) = account {
+            world.insert_resource(crate::player::visuals::signed_in(did));
+        }
+        if let Some(did) = guest {
+            world.insert_resource(crate::guest::GuestVisit::new(did.to_owned()));
+        }
+        let body = world.spawn((LocalPlayer, HumanoidPreset)).id();
+        world
+            .run_system_once(attach_gait_animation)
+            .expect("the attach runs");
+        world.get::<GaitAnimation>(body).map(|gait| gait.salt)
+    }
+
+    /// **A guest's body walks** (#1967): the local gait attached only with a
+    /// session, so a guest's seeded person stood rigid; it is seeded from the
+    /// visit's identifier now. The account's gait is exactly the one it was,
+    /// and with neither the body still waits.
+    #[test]
+    fn the_gait_attaches_to_a_guests_body() {
+        let visit = crate::guest::guest_did(11);
+        assert_eq!(
+            local_gait_salt(None, Some(&visit)),
+            Some(GaitAnimation::for_did(&visit, GaitMode::Humanoid).salt),
+            "a guest's body took no gait, or not the visit's"
+        );
+        assert_eq!(
+            local_gait_salt(Some("did:plc:alice"), Some(&visit)),
+            Some(GaitAnimation::for_did("did:plc:alice", GaitMode::Humanoid).salt),
+            "an account's gait moved"
+        );
+        assert_eq!(local_gait_salt(None, None), None);
     }
 
     /// A lean of `reach` degrees, fully over at 10 m/s.

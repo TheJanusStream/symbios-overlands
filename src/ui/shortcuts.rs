@@ -281,6 +281,8 @@ struct ShortcutGate {
     /// The audio pop-out's editor took the last egui pass's keyboard, so
     /// its own history owns the undo chord (#1333).
     audio_editor_keys: bool,
+    /// A guest visit stands (#1967): no chat to open and nothing to save.
+    guest: bool,
 }
 
 impl ShortcutGate {
@@ -304,15 +306,23 @@ impl ShortcutGate {
     /// unsaved-edits dialog got a Chat window opened behind it with the
     /// focus moved into its input, while the modal still blocked the
     /// pointer.
+    ///
+    /// Never for a guest (#1967): a guest is alone in the world and has no
+    /// account to speak as, so the key does nothing rather than open a
+    /// composer that cannot send.
     fn allows_enter(self) -> bool {
-        !self.modal_open && !self.text_focus
+        !self.modal_open && !self.text_focus && !self.guest
     }
 
     /// Ctrl+S. Deliberately NOT gated on text focus: `TextEdit` ignores
     /// the chord, and a save requested from inside a name field is a save
     /// the user meant.
+    ///
+    /// Never for a guest (#1967): nothing a guest does is saved, and the
+    /// chord's "open the editor to save" branch would open an editor a guest
+    /// has no business in.
     fn allows_save(self) -> bool {
-        !self.modal_open
+        !self.modal_open && !self.guest
     }
 
     /// Ctrl+Z / Ctrl+Y. Gated on text focus because `TextEdit` owns those
@@ -581,6 +591,8 @@ pub fn global_shortcuts(
     players: Query<&Transform, With<crate::state::LocalPlayer>>,
     // V: the eyes and back (#1745).
     mut first_person: ResMut<crate::camera::FirstPerson>,
+    // Enter and Ctrl+S stand down for a guest (#1967).
+    guest: Option<Res<crate::guest::GuestVisit>>,
 ) {
     // Guarded so the every-frame system doesn't flag the resource
     // changed while nothing is pending.
@@ -598,6 +610,7 @@ pub fn global_shortcuts(
         // Read without touching change detection: this is a question about
         // the last egui pass, not an edit.
         audio_editor_keys: esc.audio_editor_keys(),
+        guest: guest.is_some(),
     };
 
     // ── Esc: the back-out ladder ─────────────────────────────────────
@@ -1048,6 +1061,7 @@ mod tests {
         text_focus: false,
         popup_open: false,
         audio_editor_keys: false,
+        guest: false,
     };
 
     /// **Esc frees mouse look's pointer before the selection and the
@@ -1198,6 +1212,7 @@ mod tests {
             text_focus: true,
             popup_open: false,
             audio_editor_keys: false,
+            guest: false,
         };
         assert!(typing.allows_save());
         // The plain keys still stand down, or typing "s" would publish and
@@ -1223,6 +1238,7 @@ mod tests {
             text_focus: false,
             popup_open: false,
             audio_editor_keys: false,
+            guest: false,
         };
         assert!(!modal.allows_esc());
         assert!(!modal.allows_enter());
@@ -1243,11 +1259,31 @@ mod tests {
             text_focus: false,
             popup_open: true,
             audio_editor_keys: false,
+            guest: false,
         };
         assert!(!menu.allows_esc());
         assert!(menu.allows_enter());
         assert!(menu.allows_save());
         assert!(menu.allows_undo());
+    }
+
+    /// **Enter and Ctrl+S do nothing for a guest** (#1967): Enter would open
+    /// a chat composer for somebody who cannot speak, and Ctrl+S would toast
+    /// "Nothing to save" or open an editor to save into an account that does
+    /// not exist. The rest of the keyboard - Esc's ladder, F, V, undo - is
+    /// the guest's as anyone's.
+    #[test]
+    fn enter_and_the_save_chord_stand_down_for_a_guest() {
+        let guest = ShortcutGate {
+            guest: true,
+            ..NOTHING_IN_THE_WAY
+        };
+        assert!(!guest.allows_enter());
+        assert!(!guest.allows_save());
+        assert!(guest.allows_esc());
+        assert!(guest.allows_undo());
+        assert!(NOTHING_IN_THE_WAY.allows_enter());
+        assert!(NOTHING_IN_THE_WAY.allows_save());
     }
 
     /// #1236. The ladder's whole contract in one place: one step per

@@ -103,11 +103,18 @@ pub fn record_session_snapshot(
     boot: Res<BootParams>,
     session: Option<Res<bevy_symbios_multiuser::auth::AtprotoSession>>,
     relay: Option<Res<crate::state::RelayHost>>,
+    guest: Option<Res<crate::guest::GuestVisit>>,
     time: Res<Time>,
 ) {
     let did = session.as_ref().map(|s| s.did.as_str());
     let relay = relay.as_ref().map(|r| r.0.as_str());
-    let payload = build_startup_snapshot(SnapshotPhase::Session, &boot, did, relay);
+    let mut payload = build_startup_snapshot(SnapshotPhase::Session, &boot, did, relay);
+    // A guest's load has no DID to key the log to (#1967); it says so
+    // instead of reading as a load nobody started. The visit's own
+    // identifier is a seed, not an identity, and is not recorded.
+    if let EventPayload::StartupSnapshot(info) = &mut payload {
+        info.guest = guest.is_some();
+    }
     log.record(time.elapsed_secs_f64(), Severity::Info, payload);
 }
 
@@ -186,6 +193,50 @@ mod tests {
         assert!(matches!(first.payload, EventPayload::StartupSnapshot(_)));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// **A guest's load is recorded as a guest's** (#1967): its session
+    /// snapshot has no DID by construction, and without the marker it read
+    /// as a load nobody had started. A signed-in load writes exactly what it
+    /// wrote before - the field is left out of its line.
+    #[test]
+    fn a_guests_load_is_recorded_as_a_guest() {
+        use bevy::ecs::system::RunSystemOnce;
+        let snapshot = |guest: bool| {
+            let mut world = World::new();
+            world.init_resource::<SessionLog>();
+            world.init_resource::<BootParams>();
+            world.init_resource::<Time>();
+            if guest {
+                world.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(9)));
+            }
+            world
+                .run_system_once(record_session_snapshot)
+                .expect("the snapshot records");
+            let log = world.resource::<SessionLog>();
+            let event = log.iter().last().expect("a snapshot").clone();
+            let EventPayload::StartupSnapshot(info) = &event.payload else {
+                panic!("not a snapshot: {:?}", event.payload);
+            };
+            (
+                (**info).clone(),
+                event.payload.short_line(),
+                serde_json::to_string(&event).expect("writes"),
+            )
+        };
+        let (info, line, json) = snapshot(true);
+        assert!(info.guest);
+        assert_eq!(info.session_did, None);
+        assert!(line.ends_with(" - guest"), "{line}");
+        assert!(json.contains("\"guest\":true"), "{json}");
+        assert!(
+            !json.contains("did:guest:"),
+            "the visit's seed was logged: {json}"
+        );
+        let (info, line, json) = snapshot(false);
+        assert!(!info.guest);
+        assert!(!line.contains("guest"), "{line}");
+        assert!(!json.contains("guest"), "a signed-in line changed: {json}");
     }
 
     #[test]

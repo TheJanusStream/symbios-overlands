@@ -245,6 +245,24 @@ pub fn reset_login_ui_latch(
     };
 }
 
+/// `OnEnter(Login)`: put the loading gate's refusal on the card (#1967) - a
+/// guest whose world could not be opened lands here, by the abort's own
+/// teardown, and reads why. The refusal is the domain's
+/// ([`crate::loading::LoadingRefused`]); the card's error is this layer's.
+/// Taken once: the resource is dropped, so a later visit to the form does
+/// not show it again.
+pub(crate) fn show_loading_refusal(
+    mut commands: Commands,
+    refused: Option<Res<crate::loading::LoadingRefused>>,
+    mut login_error: ResMut<LoginError>,
+) {
+    let Some(refused) = refused else {
+        return;
+    };
+    login_error.0 = Some(refused.0.clone());
+    commands.remove_resource::<crate::loading::LoadingRefused>();
+}
+
 /// Native-only bundle of the loopback-listener resources [`login_ui`]
 /// needs for the browser-waiting state (#847): presence of the receiver
 /// marks the stretch between browser launch and callback, the server

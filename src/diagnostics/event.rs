@@ -143,6 +143,12 @@ pub struct StartupInfo {
     pub relay: Option<String>,
     /// The authenticated session DID - `None` in the `Boot` phase snapshot.
     pub session_did: Option<String>,
+    /// A guest's visit (#1967): set on the `Session` snapshot of a load with
+    /// no account behind it, where `session_did` is `None` by construction.
+    /// Defaulted and left out when false, so every log written before it
+    /// reads as it did.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub guest: bool,
 }
 
 /// The payload of a [`SessionEvent`]. Internally tagged (`"kind": "…"`) so each
@@ -787,7 +793,11 @@ impl EventPayload {
                 s.session_did
                     .as_deref()
                     .map(|d| format!(" - {d}"))
-                    .unwrap_or_default()
+                    .unwrap_or_else(|| if s.guest {
+                        " - guest".into()
+                    } else {
+                        String::new()
+                    })
             ),
             SessionSegmentReset { reason } => format!("session segment reset ({reason})"),
             SessionEnd { reason } => format!("session end ({reason})"),
@@ -1421,6 +1431,7 @@ mod tests {
                 pds: Some("https://pds.example".into()),
                 relay: None,
                 session_did: Some("did:plc:me".into()),
+                guest: false,
             })),
             EventPayload::SessionEnd {
                 reason: "app_exit".into(),

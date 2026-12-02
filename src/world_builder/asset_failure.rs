@@ -431,19 +431,21 @@ impl AssetRetryRequests {
 ///
 /// Written through `bypass_change_detection`: a preference re-stamped every
 /// frame would mark both caches changed every frame and defeat every
-/// `Changed<...>` reader (#879's guarded-dirty rule).
+/// `Changed<...>` reader (#879's guarded-dirty rule). Stamped every frame, so
+/// a change to the setting or to a guest's visit lands on the next one.
+///
+/// The value is [`crate::guest::effective_external`]: a guest's visit decides
+/// for a guest (#1967), whatever the saved setting says.
 pub fn stamp_asset_policy(
     settings: bevy::prelude::Res<crate::state::LocalSettings>,
+    guest: Option<bevy::prelude::Res<crate::guest::GuestVisit>>,
     mut images: bevy::prelude::ResMut<super::image_cache::BlobImageCache>,
     mut audio: bevy::prelude::ResMut<super::audio_resolver::BlobAudioCache>,
 ) {
     use bevy::ecs::change_detection::DetectChangesMut;
-    images
-        .bypass_change_detection()
-        .stamp_external(settings.load_external_assets);
-    audio
-        .bypass_change_detection()
-        .stamp_external(settings.load_external_assets);
+    let allow = crate::guest::effective_external(&settings, guest.as_deref());
+    images.bypass_change_detection().stamp_external(allow);
+    audio.bypass_change_detection().stamp_external(allow);
 }
 
 /// Drain the retry queue: drop each named failure so the next request
@@ -648,5 +650,104 @@ mod tests {
             );
             assert!(!reason.tag().is_empty(), "{reason:?} has no log tag");
         }
+    }
+
+    /// **A guest's caches refuse other people's hosts while the saved
+    /// setting says yes** (#1967). The setting defaults to on, and the stamp
+    /// used to read it alone - so a guest fetched every sign, sound and
+    /// texture a world's owner pointed at another website. The stamp follows
+    /// the visit: off by default, on when the visit says so, and the
+    /// signed-in viewer's setting otherwise.
+    #[test]
+    fn a_default_guest_is_stamped_off_while_the_setting_says_on() {
+        use super::super::audio_resolver::BlobAudioCache;
+        use super::super::image_cache::BlobImageCache;
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = bevy::prelude::World::new();
+        world.init_resource::<crate::state::LocalSettings>();
+        world.init_resource::<BlobImageCache>();
+        world.init_resource::<BlobAudioCache>();
+        let stamped = |world: &mut bevy::prelude::World| {
+            world
+                .run_system_once(stamp_asset_policy)
+                .expect("the stamp runs");
+            (
+                world.resource::<BlobImageCache>().allows_external(),
+                world.resource::<BlobAudioCache>().allows_external(),
+            )
+        };
+        assert!(
+            world
+                .resource::<crate::state::LocalSettings>()
+                .load_external_assets
+        );
+        assert_eq!(stamped(&mut world), (true, true), "the signed-in setting");
+        world.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(5)));
+        assert_eq!(stamped(&mut world), (false, false), "a default guest");
+        // The visit's switch is read on the next stamp, as a setting is.
+        world
+            .resource_mut::<crate::guest::GuestVisit>()
+            .external_media = true;
+        assert_eq!(stamped(&mut world), (true, true), "a guest who chose it");
+        world.remove_resource::<crate::guest::GuestVisit>();
+        world
+            .resource_mut::<crate::state::LocalSettings>()
+            .load_external_assets = false;
+        assert_eq!(stamped(&mut world), (false, false), "the setting, off");
+    }
+
+    /// **A refused external ambient still opens the gate** (#1967, #1248
+    /// f298): a guest's world whose soundtrack sits on another website
+    /// publishes "no soundtrack" at once, so the loading gate - which waits on
+    /// `AmbientHandle` existing - does not wait forever, and nothing is asked
+    /// of that host.
+    #[test]
+    fn a_guests_refused_external_ambient_publishes_its_absence() {
+        use super::super::audio_resolver::{
+            AudioReferenceKey, AudioReferenceTarget, BlobAudioCache, BlobAudioTask,
+            request_blob_audio,
+        };
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = bevy::prelude::World::new();
+        world.init_resource::<crate::state::LocalSettings>();
+        world.init_resource::<super::super::image_cache::BlobImageCache>();
+        world.init_resource::<BlobAudioCache>();
+        world.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(6)));
+        world
+            .run_system_once(stamp_asset_policy)
+            .expect("the stamp runs");
+        let reference = crate::pds::SovereignAssetReference::Url {
+            url: "https://elsewhere.test/bed.ogg".into(),
+        };
+        world
+            .run_system_once(
+                move |mut commands: bevy::prelude::Commands,
+                      mut cache: bevy::prelude::ResMut<BlobAudioCache>| {
+                    request_blob_audio(
+                        &mut commands,
+                        &mut cache,
+                        &reference,
+                        AudioReferenceTarget::AmbientHandle,
+                    );
+                },
+            )
+            .expect("the request runs");
+        assert_eq!(
+            world
+                .get_resource::<crate::loading::AmbientHandle>()
+                .map(|h| h.0.is_none()),
+            Some(true),
+            "the gate was left waiting on the soundtrack"
+        );
+        let key = AudioReferenceKey::from_reference(&crate::pds::SovereignAssetReference::Url {
+            url: "https://elsewhere.test/bed.ogg".into(),
+        })
+        .expect("a fetchable reference");
+        assert_eq!(world.resource::<BlobAudioCache>().status(&key), None);
+        assert_eq!(
+            world.query::<&BlobAudioTask>().iter(&world).count(),
+            0,
+            "the host was asked"
+        );
     }
 }

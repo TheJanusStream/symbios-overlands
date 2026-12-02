@@ -511,7 +511,7 @@ mod sweep {
         for dir in ["src/ui", "src/editor_gizmo"] {
             for path in rust_sources_under(dir) {
                 let text = std::fs::read_to_string(&path).expect("a source file reads");
-                let code = code_only(non_test_source(&text));
+                let code = code_only(&non_test_source(&text));
                 let file = path
                     .strip_prefix(root)
                     .expect("under the crate")

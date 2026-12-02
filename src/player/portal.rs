@@ -248,7 +248,13 @@ pub(super) fn poll_portal_travel_tasks(
     mut current_did: Option<ResMut<CurrentRoomDid>>,
     mut chat: ResMut<crate::state::ChatHistory>,
     mut session_log: ResMut<SessionLog>,
-    relay_host: Option<Res<crate::state::RelayHost>>,
+    // Paired in one tuple because this system is at Bevy's 16-parameter
+    // ceiling: the relay to reconnect to, and whether a guest is travelling
+    // (#1967), who reconnects to nothing.
+    (relay_host, guest): (
+        Option<Res<crate::state::RelayHost>>,
+        Option<Res<crate::guest::GuestVisit>>,
+    ),
     peers: Query<Entity, With<RemotePeer>>,
     mut players: Query<
         (
@@ -430,7 +436,14 @@ pub(super) fn poll_portal_travel_tasks(
         commands.remove_resource::<bevy_symbios_multiuser::prelude::SymbiosMultiuserConfig<
             crate::protocol::OverlandsMessage,
         >>();
-        if let Some(host) = relay_host.as_deref() {
+        // A guest meets nobody (#1967): nothing installs `RelayHost` for a
+        // guest, so this is already a no-op for one - and stays one, explicitly,
+        // should a relay host ever outlive the account that set it, because a
+        // socket opened here is the guest announcing itself to everyone in the
+        // destination world.
+        if guest.is_none()
+            && let Some(host) = relay_host.as_deref()
+        {
             commands.insert_resource(bevy_symbios_multiuser::prelude::SymbiosMultiuserConfig::<
                 crate::protocol::OverlandsMessage,
             > {
@@ -873,6 +886,75 @@ mod tests {
                 vec![super::super::FacingSet(turned, Some(12.0_f32.to_radians()))]
             );
         }
+    }
+
+    /// Whether a portal travel that lands in `did:plc:alice`'s saved world
+    /// leaves a relay config behind, with a relay host standing - a
+    /// guest's (`guest`) or an account's.
+    fn arrival_leaves_a_relay_config(guest: bool) -> bool {
+        bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default);
+        let mut world = World::new();
+        world.insert_resource(TravelingTo {
+            target_did: "did:plc:alice".into(),
+            target_pos: None,
+            target_label: None,
+            phase: TravelPhase::Fetching,
+        });
+        world.insert_resource(crate::state::RelayHost("relay.test".into()));
+        if guest {
+            world.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(14)));
+        }
+        world.init_resource::<crate::state::ChatHistory>();
+        world.init_resource::<SessionLog>();
+        world.init_resource::<Time>();
+        world.init_resource::<crate::notify::Toasts>();
+        world.init_resource::<crate::avatar::BskyProfileCache>();
+        world.init_resource::<crate::state::RoomWriteSignals>();
+        world.init_resource::<crate::world_builder::image_cache::BlobImageCache>();
+        let record = RoomRecord::default_for_did("did:plc:alice");
+        let task = bevy::tasks::IoTaskPool::get().spawn(async move { Ok(Some(record)) });
+        // `IoTaskPool::spawn` hands the answer to a real executor, so a poll
+        // could race it: wait for the answer itself, by the clock rather than
+        // by a count of polls, so one poll is the arrival.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !task.is_finished() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the answer never came"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        world.spawn(PortalTravelTask {
+            task,
+            target_did: "did:plc:alice".into(),
+        });
+        world
+            .run_system_cached(poll_portal_travel_tasks)
+            .expect("the poll runs");
+        assert_eq!(
+            world.resource::<TravelingTo>().phase,
+            TravelPhase::Building,
+            "the travel never landed"
+        );
+        world.contains_resource::<bevy_symbios_multiuser::prelude::SymbiosMultiuserConfig<
+            crate::protocol::OverlandsMessage,
+        >>()
+    }
+
+    /// **A guest's portal arrival opens no socket** (#1967), even with a relay
+    /// host standing - which nothing installs for a guest, and which this
+    /// guard keeps harmless should one ever outlive the account that set it.
+    /// An account's arrival reconnects to the destination's room as before.
+    #[test]
+    fn a_guests_portal_arrival_leaves_no_relay_config() {
+        assert!(
+            arrival_leaves_a_relay_config(false),
+            "the premise: an account reconnects"
+        );
+        assert!(
+            !arrival_leaves_a_relay_config(true),
+            "a guest's arrival opened a socket"
+        );
     }
 
     /// The gate is for the second half only. A fetch still in flight is

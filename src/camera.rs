@@ -1658,7 +1658,7 @@ mod tests {
         for path in crate::ui::fonts::glyph_coverage_tests::rust_sources_under("src") {
             let source = std::fs::read_to_string(&path).expect("source readable");
             let code = crate::ui::fonts::glyph_coverage_tests::non_test_source(&source);
-            for query in query_types(code) {
+            for query in query_types(&code) {
                 // RE-POINTED, not lowered (#1300). The sites used to
                 // spell `With<Camera3d>` out; clippy's `type_complexity`
                 // pushed them behind `IsWorldCamera`, so keying only on
@@ -1813,7 +1813,7 @@ mod tests {
                 continue;
             }
             let source = std::fs::read_to_string(&path).expect("source readable");
-            let code = code_only(non_test_source(&source));
+            let code = code_only(&non_test_source(&source));
             for bundle in camera_bundles(&code) {
                 seen += 1;
                 if !bundle.contains("TONEMAPPING") {

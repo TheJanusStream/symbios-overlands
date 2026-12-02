@@ -49,8 +49,15 @@ pub(super) fn start_texture_tasks(
     mut session_log: ResMut<crate::diagnostics::SessionLog>,
     mut layer_status: ResMut<ReferencedLayerStatus>,
     mut splat_state: ResMut<TerrainSplatState>,
-    settings: Res<crate::state::LocalSettings>,
+    // The external-media policy: the saved setting, or a guest's visit,
+    // which decides for a guest (#1967). Paired to stay inside clippy's
+    // argument bound.
+    (settings, guest): (
+        Res<crate::state::LocalSettings>,
+        Option<Res<crate::guest::GuestVisit>>,
+    ),
 ) {
+    let allow_external = crate::guest::effective_external(&settings, guest.as_deref());
     let mat = crate::pds::find_terrain_config(&record.0)
         .map(|c| c.material.clone())
         .unwrap_or_default();
@@ -100,7 +107,7 @@ pub(super) fn start_texture_tasks(
                 source,
                 texture_size,
                 spawned_at,
-                settings.load_external_assets,
+                allow_external,
             );
         }
     }

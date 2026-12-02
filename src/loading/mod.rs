@@ -132,6 +132,34 @@ use crate::terrain;
 #[derive(Resource)]
 pub struct AbortLoading;
 
+/// Why the loading gate itself turned a load back (#1967), when the player
+/// did not click the abort: the sentence the sign-in card shows next.
+///
+/// Raised by the record poll for a guest whose world could not be opened
+/// ([`crate::guest::refused_world`]). A domain resource rather than a write
+/// to the login card's error, which is the ui layer's: the card takes the
+/// sentence on its `OnEnter(Login)` edge and drops this. Not session-scoped
+/// on purpose - it has to outlive the abort's own teardown, which is a
+/// logout - and the only edge that can follow it is that one.
+#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LoadingRefused(pub(crate) String);
+
+/// Turn a [`LoadingRefused`] into the abort the button raises (#1967), in
+/// `PostUpdate` like the button's own click: the next `Update` then runs
+/// [`abort_loading_to_login`] and both shared teardowns that watch
+/// [`AbortLoading`] together and once. Raised from inside `Update`'s
+/// loading chain instead, the flag would land at a sync point the logout
+/// teardown is unordered against, which could then run on two frames.
+pub(crate) fn raise_abort_on_refusal(
+    mut commands: Commands,
+    refused: Option<Res<LoadingRefused>>,
+    abort: Option<Res<AbortLoading>>,
+) {
+    if refused.is_some() && abort.is_none() {
+        commands.insert_resource(AbortLoading);
+    }
+}
+
 /// Escape hatch from a stuck loading screen (#849): tear down everything
 /// the `Loading` pass has built or dispatched so far and return to the
 /// login form. Before this, the only exit from a dead PDS was killing
@@ -149,6 +177,7 @@ pub struct AbortLoading;
 pub(crate) fn abort_loading_to_login(
     mut commands: Commands,
     abort: Option<Res<AbortLoading>>,
+    refused: Option<Res<LoadingRefused>>,
     mut next_state: ResMut<NextState<AppState>>,
     in_flight: Query<
         Entity,
@@ -171,7 +200,11 @@ pub(crate) fn abort_loading_to_login(
     // frame, and an auto-inserted sync point could otherwise apply the
     // removal before that system runs. [`clear_abort_flag`] drops it on
     // the `OnEnter(Login)` edge this abort sets in motion.
-    info!("Loading aborted by user - returning to login");
+    if refused.is_some() {
+        info!("Loading refused for a guest - returning to login");
+    } else {
+        info!("Loading aborted by user - returning to login");
+    }
     // Dropping a task entity drops its Task, which cancels the async
     // work (and on wasm aborts the underlying browser fetch).
     for e in in_flight.iter() {

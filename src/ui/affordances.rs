@@ -474,7 +474,7 @@ mod tests {
         /// reason. Takes RAW source and does its own comment/literal
         /// blanking, so the controls below exercise the real thing.
         fn silent_disabled_controls(source: &str) -> Vec<usize> {
-            let code = code_only(non_test_source(source));
+            let code = code_only(&non_test_source(source));
             let bytes = code.as_bytes();
             let mut out = Vec::new();
             let mut at = 0usize;

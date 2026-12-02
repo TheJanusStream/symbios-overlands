@@ -262,10 +262,13 @@ pub fn play_contact_audio(
     live_voices: Query<(), With<ContactAudioVoice>>,
     mut commands: Commands,
     settings: Res<crate::state::LocalSettings>,
+    // A guest's visit decides its external media (#1967).
+    guest: Option<Res<crate::guest::GuestVisit>>,
 ) {
     if registry.audio.is_empty() {
         return;
     }
+    let allow_external = crate::guest::effective_external(&settings, guest.as_deref());
     // Contact cues are effects too (#1221 f308): the app-wide `AudioMuted`
     // silences everything including your own room's ambience, and a visitor
     // who only wants a stranger's cues to stop had nothing between the two.
@@ -293,8 +296,8 @@ pub fn play_contact_audio(
                 continue; // Unknown / empty source - nothing to play.
             };
             // The viewer declined to talk to hosts other people chose
-            // (#1248 f298).
-            if clip_key.is_external() && !settings.load_external_assets {
+            // (#1248 f298), or is a guest whose visit has it off (#1967).
+            if clip_key.is_external() && !allow_external {
                 continue;
             }
 
@@ -605,5 +608,86 @@ mod tests {
         }
         // Different inputs generally differ (not a constant).
         assert!(hash_unit(1, 2, 3) != hash_unit(4, 5, 6));
+    }
+
+    /// How many cue voices one water entry starts, for a world whose splash
+    /// sound sits on another website and is already in the cache - so a
+    /// cue that gets past the external-media check plays at once, and no
+    /// host is asked anything either way.
+    fn voices_for_a_web_cue(guest: bool) -> usize {
+        use crate::pds::{
+            AudioParams, ContactEffectKind, ContactEffectRecord, ContactPhaseKind,
+            ContactSurfaceKind, Fp,
+        };
+        use bevy::ecs::system::RunSystemOnce;
+        let url = "https://elsewhere.test/splash.ogg";
+        let mut effects = crate::pds::default_contact_effects();
+        effects.recipes.push(ContactEffectRecord {
+            name: "splash_sfx".into(),
+            surface: ContactSurfaceKind::Water,
+            phase: ContactPhaseKind::Enter,
+            min_speed: Fp(1.0),
+            min_intensity: Fp(0.0),
+            cooldown: Fp(0.0),
+            enabled: true,
+            effect: ContactEffectKind::AudioCue {
+                audio: AudioParams {
+                    source: AudioClipSource::Url { url: url.into() },
+                    volume: Fp(0.5),
+                    volume_per_speed: Fp(0.0),
+                    pitch: Fp(1.0),
+                    pitch_jitter: Fp(0.0),
+                    spatial: false,
+                },
+            },
+        });
+        let mut world = World::new();
+        world.insert_resource(ContactRecipeRegistry::from_effects(&effects));
+        world.insert_resource(AvatarContacts {
+            samples: vec![super::super::contact::ContactSample {
+                avatar: Entity::PLACEHOLDER,
+                world_pos: Vec3::ZERO,
+                world_vel: Vec3::new(3.0, 0.0, 0.0),
+                footprint_radius: 0.5,
+                surface: super::super::contact::SurfaceContact::Water {
+                    plane_idx: 0,
+                    depth: 1.0,
+                    flow_dir: Vec2::ZERO,
+                    surface_y: 0.0,
+                },
+                intensity: 0.5,
+                phase: super::super::contact::ContactPhase::Enter,
+            }],
+        });
+        let mut cache = AudioClipCache::default();
+        cache.insert_bounded(
+            AudioClipKey::Url(url.into()),
+            AudioClipEntry::Ready(Handle::default()),
+        );
+        world.insert_resource(cache);
+        world.init_resource::<AudioCueState>();
+        world.init_resource::<Time>();
+        world.init_resource::<crate::state::LocalSettings>();
+        if guest {
+            world.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(2)));
+        }
+        world
+            .run_system_once(play_contact_audio)
+            .expect("the cue channel runs");
+        world
+            .query_filtered::<(), With<ContactAudioVoice>>()
+            .iter(&world)
+            .count()
+    }
+
+    /// **A guest's contact cues stay off other people's hosts** (#1967):
+    /// the cue channel read the saved setting directly, which is on by
+    /// default, so a guest's splash played a sound from wherever the
+    /// world's owner pointed. It follows the visit now; a signed-in viewer
+    /// hears it as before.
+    #[test]
+    fn a_guests_contact_cue_from_another_website_stays_silent() {
+        assert_eq!(voices_for_a_web_cue(false), 1, "the premise: it plays");
+        assert_eq!(voices_for_a_web_cue(true), 0, "a guest heard it");
     }
 }

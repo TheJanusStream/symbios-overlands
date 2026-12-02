@@ -2105,7 +2105,7 @@ mod tests {
         )
         .expect("this file is readable");
         let source = crate::ui::fonts::glyph_coverage_tests::non_test_source(&source);
-        let found = record_assignments(source);
+        let found = record_assignments(&source);
         assert!(
             found.len() >= 3,
             "the scan found {} record assignments - it has gone blind (the seed \

@@ -315,6 +315,30 @@ impl<R: LoadedRecord> RecordFetchTask<R> {
     pub(crate) fn attempt(&self) -> u32 {
         self.attempt
     }
+
+    /// A fetch for `did` at `attempt` whose answer is already `result`, so a
+    /// test drives the poll's arms without a network. Returned only once the
+    /// pool has run the answer - waited for by the clock, not by a count of
+    /// polls - so the next poll is the one that resolves it.
+    #[cfg(test)]
+    pub(crate) fn answered(did: &str, attempt: u32, result: Result<Option<R>, FetchError>) -> Self {
+        let task = bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default)
+            .spawn(async move { result });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !task.is_finished() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the answer never came"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        Self {
+            did: did.to_owned(),
+            task,
+            attempt,
+            spawned_at: 0.0,
+        }
+    }
 }
 
 /// In-flight retry timer for a record fetch. The backoff sleep is
@@ -387,6 +411,9 @@ pub(crate) fn spawn_record_fetch<R: LoadedRecord>(
 /// - Any other failure (DNS timeout, 5xx, DID-resolution hiccup) is
 ///   retried with exponential backoff up to [`LoadedRecord::MAX_ATTEMPTS`],
 ///   after which it is treated as unrecoverable.
+/// - For a guest, an unrecoverable ROOM installs nothing (#1967): the load
+///   is turned back to the sign-in card with [`refuse_guest`]'s sentence,
+///   instead of a generated world presented as the owner's.
 pub(crate) fn poll_record_task<R: LoadedRecord>(
     mut commands: Commands,
     mut tasks: Query<(Entity, &mut RecordFetchTask<R>)>,
@@ -394,10 +421,16 @@ pub(crate) fn poll_record_task<R: LoadedRecord>(
     time: Res<Time>,
     mut metrics: ResMut<crate::diagnostics::MetricsRegistry>,
     mut outcomes: ResMut<RecordFetchOutcomes>,
-    // #1232 f28: a 404 means "not built yet", and whose it is decides
-    // whether that is a first login or a stranger's empty repo.
-    session: Option<Res<bevy_symbios_multiuser::auth::AtprotoSession>>,
+    // Who is loading, paired to stay inside clippy's argument bound. #1232
+    // f28: a 404 means "not built yet", and whose it is decides whether that
+    // is a first login or a stranger's empty repo. #1967: a guest's failed
+    // world turns the load back.
+    (session, guest): (
+        Option<Res<bevy_symbios_multiuser::auth::AtprotoSession>>,
+        Option<Res<crate::guest::GuestVisit>>,
+    ),
 ) {
+    let guest = guest.is_some();
     for (entity, mut task) in tasks.iter_mut() {
         let Some(result) =
             futures_lite::future::block_on(futures_lite::future::poll_once(&mut task.task))
@@ -447,6 +480,9 @@ pub(crate) fn poll_record_task<R: LoadedRecord>(
                     crate::pds::xrpc::decode_for_log(&msg)
                 );
                 outcomes.set(R::RECORD_KIND, FetchStatus::DecodeError);
+                if refuse_guest::<R>(&mut commands, guest, FetchStatus::DecodeError) {
+                    continue;
+                }
                 R::on_unrecoverable(&mut commands, RecoveryCause::Decode, msg);
                 R::default_for(&did)
             }
@@ -473,6 +509,9 @@ pub(crate) fn poll_record_task<R: LoadedRecord>(
                     did
                 );
                 outcomes.set(R::RECORD_KIND, FetchStatus::NoSuchIdentity);
+                if refuse_guest::<R>(&mut commands, guest, FetchStatus::NoSuchIdentity) {
+                    continue;
+                }
                 // Unreachable, not Decode: an identity that does not
                 // resolve leaves the stored record unread, so nothing
                 // that destroys it may be offered.
@@ -506,6 +545,9 @@ pub(crate) fn poll_record_task<R: LoadedRecord>(
                         R::MAX_ATTEMPTS,
                     );
                     outcomes.set(R::RECORD_KIND, status);
+                    if refuse_guest::<R>(&mut commands, guest, status) {
+                        continue;
+                    }
                     // `Display`, not `Debug` (#1230 f22). This string is
                     // rendered verbatim in the recovery banner and the
                     // overwrite-confirm sentence; `DidResolutionFailed` is
@@ -576,6 +618,30 @@ pub(crate) fn poll_record_task<R: LoadedRecord>(
         crate::diagnostics::samplers::record_fetch_latency_secs(&mut metrics, now - spawned_at);
         record.install(&mut commands);
     }
+}
+
+/// Turn a guest's load back instead of installing a fallback (#1967), when
+/// the record is the ROOM and `status` is a failure
+/// ([`crate::guest::refused_world`]). Returns whether it did; the caller then
+/// installs nothing - no default world, and no recovery marker, whose banner
+/// offers a guest an overwrite it could never make.
+///
+/// The avatar and the stash never reach here for a guest: they are installed
+/// on the gate's entry frame, not fetched.
+fn refuse_guest<R: LoadedRecord>(
+    commands: &mut Commands,
+    guest: bool,
+    status: FetchStatus,
+) -> bool {
+    if !guest || R::RECORD_KIND != RecordKind::Room {
+        return false;
+    }
+    let Some(sentence) = crate::guest::refused_world(status) else {
+        return false;
+    };
+    warn!("A guest's world could not be opened ({status:?}) - returning to the sign-in screen");
+    commands.insert_resource(super::LoadingRefused(sentence.to_owned()));
+    true
 }
 
 /// Fire any retry markers whose backoff has elapsed. Runs on Bevy's main

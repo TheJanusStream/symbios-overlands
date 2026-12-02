@@ -327,6 +327,7 @@ pub(crate) fn cleanup_on_logout(
         mut prim_material,
         mut egui_textures,
         mut portal_names,
+        guest,
     ): (
         ResMut<crate::diagnostics::SessionLog>,
         ResMut<crate::diagnostics::MetricsRegistry>,
@@ -343,6 +344,9 @@ pub(crate) fn cleanup_on_logout(
         // Likewise (#1231 f27) - this system is at the 16-parameter
         // ceiling, and the portal-name map is one more thing to forget.
         ResMut<crate::ui::travel::WorldNames>,
+        // Likewise (#1967): whether the teardown ends a guest's visit,
+        // which must leave this tab's saved sign-in alone.
+        Option<Res<crate::guest::GuestVisit>>,
     ),
     mut avatar_cache: ResMut<PeerAvatarCache>,
     mut bsky_cache: ResMut<BskyProfileCache>,
@@ -475,8 +479,16 @@ pub(crate) fn cleanup_on_logout(
     // Drop the persisted session blob so the next page load lands back
     // on the login screen instead of silently restoring the stale
     // identity. WASM-only: native sessions aren't persisted today.
-    #[cfg(target_arch = "wasm32")]
-    crate::oauth::wasm::clear_persisted();
+    //
+    // Not at the end of a guest's visit (#1967). A guest signed nobody in,
+    // but this tab can still name an account: a resume that timed out keeps
+    // the blob and the tab's pointer on purpose, for its Retry. Forgetting
+    // "this tab's" session then deletes that account's saved sign-in from
+    // the shared store, for every tab.
+    if forgets_this_tabs_sign_in(guest.as_deref()) {
+        #[cfg(target_arch = "wasm32")]
+        crate::oauth::wasm::clear_persisted();
+    }
 
     // Reset in-memory buffers so the next session starts fresh. Whole
     // resource, not just `messages`: `unread` drove the toolbar badge into
@@ -558,6 +570,13 @@ pub(crate) fn cleanup_on_logout(
     // logout - its retained `Handle<Image>`s are the dominant texture memory the
     // next session would inherit. Re-insert a fresh one to release them (#625).
     commands.insert_resource(crate::world_builder::fresh_texture_cache());
+}
+
+/// Whether a teardown forgets this tab's saved sign-in (#1967): every one
+/// does, except the end of a guest's visit, which signed nobody in. Pure, so
+/// the rule is tested natively; the forgetting itself runs only on the web.
+fn forgets_this_tabs_sign_in(guest: Option<&crate::guest::GuestVisit>) -> bool {
+    guest.is_none()
 }
 
 #[cfg(test)]
@@ -866,6 +885,36 @@ mod tests {
             "a relay config"
         );
         assert!(!world.contains_resource::<RelayHost>(), "a relay host");
+    }
+
+    /// The end of a guest's visit keeps this tab's saved sign-in (#1967),
+    /// and every other teardown forgets it, as before.
+    #[test]
+    fn the_end_of_a_visit_keeps_this_tabs_saved_sign_in() {
+        assert!(forgets_this_tabs_sign_in(None), "a sign-out forgets it");
+        let visit = crate::guest::GuestVisit::new(crate::guest::guest_did(1));
+        assert!(!forgets_this_tabs_sign_in(Some(&visit)), "a visit keeps it");
+    }
+
+    /// The web's forgetting sits behind that rule (#1967). No test runs on
+    /// wasm, so the source is the witness: the teardown's one call to
+    /// `clear_persisted` is inside the block the rule opens.
+    #[test]
+    fn the_teardown_forgets_the_tabs_sign_in_only_through_the_rule() {
+        let source = include_str!("logout.rs");
+        let production = &source[..source
+            .find("\n#[cfg(test)]\nmod tests")
+            .expect("the test module")];
+        let call = "crate::oauth::wasm::clear_persisted();";
+        assert_eq!(production.matches(call).count(), 1, "one forgetting");
+        let at = production.find(call).expect("the call");
+        let guard = production[..at]
+            .rfind("if forgets_this_tabs_sign_in(guest.as_deref()) {")
+            .expect("the rule guards the forgetting");
+        assert!(
+            !production[guard..at].contains('}'),
+            "the call sits inside the rule's block"
+        );
     }
 
     /// A sign-in that succeeds takes whatever the form last said off it - an

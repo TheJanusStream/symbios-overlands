@@ -488,6 +488,276 @@ mod tests {
         assert!(!app.world().contains_resource::<LiveInventoryRecord>());
     }
 
+    /// An App with the room's half of the loading gate as `crate::run`
+    /// registers it - the abort, the room poll and the completion check,
+    /// chained, the refusal's escalation in `PostUpdate`, and the sign-in
+    /// card's `OnEnter(Login)` edge - plus the real logout teardown
+    /// (`LogoutPlugin`), which an abort runs. Everything else the gate waits
+    /// on stands already, so the room's answer alone decides where it goes.
+    fn room_answer_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin));
+        app.init_state::<crate::state::AppState>();
+        app.init_resource::<super::super::fetch::RecordFetchOutcomes>()
+            .init_resource::<crate::diagnostics::SessionLog>()
+            .init_resource::<crate::diagnostics::MetricsRegistry>()
+            .init_resource::<crate::ui::login::LoginError>();
+        app.add_systems(
+            Update,
+            (
+                super::super::abort_loading_to_login,
+                super::super::poll_record_task::<RoomRecord>,
+                super::super::check_loading_complete,
+            )
+                .chain()
+                .run_if(in_state(crate::state::AppState::Loading)),
+        )
+        .add_systems(
+            PostUpdate,
+            super::super::raise_abort_on_refusal.run_if(in_state(crate::state::AppState::Loading)),
+        )
+        .add_systems(
+            OnEnter(crate::state::AppState::Login),
+            (
+                super::super::clear_abort_flag,
+                crate::ui::login::show_loading_refusal,
+            ),
+        );
+        // The logout teardown and what it takes.
+        app.add_plugins(crate::ui::logout::LogoutPlugin)
+            .init_resource::<crate::state::ChatHistory>()
+            .init_resource::<crate::world_builder::ShapeMeshCache>()
+            .init_resource::<crate::world_builder::ShapeMaterialCache>()
+            .init_resource::<crate::world_builder::LSystemMeshCache>()
+            .init_resource::<crate::world_builder::LSystemMaterialCache>()
+            .init_resource::<crate::world_builder::prim_cache::PrimMeshCache>()
+            .init_resource::<crate::world_builder::prim_cache::PrimMaterialCache>()
+            .init_resource::<bevy_egui::EguiUserTextures>()
+            .init_resource::<crate::ui::travel::WorldNames>()
+            .init_resource::<crate::network::PeerAvatarCache>()
+            .init_resource::<crate::avatar::BskyProfileCache>()
+            .init_resource::<crate::world_builder::image_cache::BlobImageCache>()
+            .init_resource::<crate::state::PendingOutgoingOffers>()
+            .init_resource::<crate::world_builder::spatial_audio::BakedAudioCache>()
+            .init_resource::<bevy_symbios_shape::cache::ShapeMeshCache>()
+            .init_resource::<super::super::PlayingAmbient>();
+        // What the gate waits on besides the room.
+        app.insert_resource(crate::terrain::FinishedHeightMap(
+            bevy_symbios_ground::HeightMap::new(8, 8, 1.0),
+            None,
+        ));
+        app.insert_resource(super::super::AmbientHandle(None));
+        app.insert_resource(crate::world_builder::WorldCompiled);
+        let avatar = AvatarRecord::default_for_did("did:plc:visitor");
+        app.insert_resource(LiveAvatarRecord(avatar.clone()));
+        app.insert_resource(StoredAvatarRecord(avatar));
+        app.insert_resource(LiveInventoryRecord(InventoryRecord::default()));
+        app.insert_resource(StoredInventoryRecord(InventoryRecord::default()));
+        app
+    }
+
+    /// Where the gate ends when `did:plc:bob`'s room fetch, at `attempt`,
+    /// answers `answer`: the state after a few frames, and whether any of
+    /// them was `InGame`.
+    fn answer_the_room(
+        app: &mut App,
+        attempt: u32,
+        answer: Result<Option<RoomRecord>, FetchError>,
+    ) -> (crate::state::AppState, bool) {
+        app.world_mut()
+            .resource_mut::<NextState<crate::state::AppState>>()
+            .set(crate::state::AppState::Loading);
+        app.update();
+        assert_eq!(state(app), crate::state::AppState::Loading);
+        app.world_mut().spawn(
+            super::super::fetch::RecordFetchTask::<RoomRecord>::answered(
+                "did:plc:bob",
+                attempt,
+                answer,
+            ),
+        );
+        let mut reached_the_world = false;
+        for _ in 0..6 {
+            app.update();
+            reached_the_world |= state(app) == crate::state::AppState::InGame;
+        }
+        (state(app), reached_the_world)
+    }
+
+    /// The three ways a room fetch fails, each with the attempt that makes
+    /// it terminal.
+    fn failures() -> [(crate::diagnostics::event::FetchStatus, u32, FetchError); 3] {
+        use crate::diagnostics::event::FetchStatus;
+        [
+            (
+                FetchStatus::Exhausted,
+                MAX_RECORD_FETCH_ATTEMPTS,
+                FetchError::Network("connection refused".into()),
+            ),
+            (
+                FetchStatus::DecodeError,
+                0,
+                FetchError::Decode("an unknown field".into()),
+            ),
+            (FetchStatus::NoSuchIdentity, 0, FetchError::NoSuchIdentity),
+        ]
+    }
+
+    /// **A guest whose world fails to load goes back to the sign-in card,
+    /// told why** (#1967), for each of the three failures. A signed-in
+    /// visitor is shown the owner's generated default under a recovery
+    /// banner; for a guest that default would stand as the owner's world,
+    /// and the banner offers an overwrite it could never make. So nothing is
+    /// installed - no default world, no recovery marker - the load is turned
+    /// back by the loading screen's own abort, and the sentence survives
+    /// that abort's logout teardown onto the card. Nothing of the visit is
+    /// left for a later sign-in.
+    #[test]
+    fn a_guests_failed_world_goes_back_to_the_sign_in_card_told_why() {
+        for (status, attempt, error) in failures() {
+            let mut app = room_answer_app();
+            app.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(15)));
+            let (ended, reached_the_world) = answer_the_room(&mut app, attempt, Err(error));
+            let world = app.world();
+            assert_eq!(ended, crate::state::AppState::Login, "{status:?}");
+            assert!(!reached_the_world, "{status:?} showed a world");
+            assert_eq!(
+                world
+                    .resource::<crate::ui::login::LoginError>()
+                    .0
+                    .as_deref(),
+                crate::guest::refused_world(status),
+                "{status:?} reached the card without its sentence"
+            );
+            assert!(
+                world.get_resource::<LiveRoomRecord>().is_none(),
+                "{status:?}"
+            );
+            assert!(
+                world.get_resource::<StoredRoomRecord>().is_none(),
+                "{status:?}"
+            );
+            assert!(
+                world.get_resource::<RoomRecordRecovery>().is_none(),
+                "{status:?}"
+            );
+            assert!(
+                world
+                    .get_resource::<super::super::LoadingRefused>()
+                    .is_none(),
+                "{status:?}: the refusal outlived the card"
+            );
+            assert!(world.get_resource::<super::super::AbortLoading>().is_none());
+            assert!(
+                world.get_resource::<crate::guest::GuestVisit>().is_none(),
+                "{status:?}: the visit outlived the abort"
+            );
+        }
+    }
+
+    /// **The refusal's teardown runs once** (#1967). The abort flag is raised
+    /// in `PostUpdate`, where the loading screen's own button raises it, so
+    /// it meets the logout teardown on one frame. The witness is a field the
+    /// teardown resets, read after each frame: set again after every reset, it
+    /// is reset on exactly one frame on the way to the sign-in card. A
+    /// teardown that also fires on a later frame - a second registration on
+    /// the state's exit edge, say - resets it on two.
+    #[test]
+    fn a_guests_refusal_runs_the_logout_teardown_once() {
+        const SENTINEL: usize = 7;
+        let (status, attempt, error) = failures().into_iter().next().expect("a failure");
+        let mut app = room_answer_app();
+        app.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(17)));
+        app.world_mut()
+            .resource_mut::<NextState<crate::state::AppState>>()
+            .set(crate::state::AppState::Loading);
+        app.update();
+        app.world_mut().spawn(
+            super::super::fetch::RecordFetchTask::<RoomRecord>::answered(
+                "did:plc:bob",
+                attempt,
+                Err(error),
+            ),
+        );
+        app.world_mut()
+            .resource_mut::<crate::state::ChatHistory>()
+            .unread = SENTINEL;
+        let mut teardowns = 0;
+        for _ in 0..8 {
+            app.update();
+            let mut chat = app.world_mut().resource_mut::<crate::state::ChatHistory>();
+            if chat.unread != SENTINEL {
+                teardowns += 1;
+                chat.unread = SENTINEL;
+            }
+        }
+        assert_eq!(state(&app), crate::state::AppState::Login, "{status:?}");
+        assert_eq!(
+            teardowns, 1,
+            "{status:?}: the teardown ran {teardowns} times"
+        );
+    }
+
+    /// No saved world is not a failure (owner decision 1 of 2026-12-01): a
+    /// guest visiting an account that has not built one walks into its
+    /// generated default, as everyone does - with no sentence on any card.
+    #[test]
+    fn a_guest_visiting_an_unbuilt_world_walks_into_its_generated_default() {
+        let mut app = room_answer_app();
+        app.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(16)));
+        let (ended, _) = answer_the_room(&mut app, 0, Ok(None));
+        let world = app.world();
+        assert_eq!(ended, crate::state::AppState::InGame);
+        let mut want = RoomRecord::default_for_did("did:plc:bob");
+        want.sanitize();
+        assert_eq!(
+            serde_json::to_value(&world.resource::<LiveRoomRecord>().0).expect("writes"),
+            serde_json::to_value(&want).expect("writes")
+        );
+        assert_eq!(world.resource::<crate::ui::login::LoginError>().0, None);
+        assert!(
+            world
+                .get_resource::<super::super::LoadingRefused>()
+                .is_none()
+        );
+        assert!(world.get_resource::<RoomRecordRecovery>().is_none());
+    }
+
+    /// The signed-in control: the same three failures fall back exactly as
+    /// before - the generated default, Live and Stored, under the recovery
+    /// marker, and on into the world.
+    #[test]
+    fn a_signed_in_visitors_failed_world_still_falls_back_to_the_default() {
+        for (status, attempt, error) in failures() {
+            let mut app = room_answer_app();
+            app.insert_resource(crate::player::visuals::signed_in("did:plc:alice"));
+            let (ended, _) = answer_the_room(&mut app, attempt, Err(error));
+            let world = app.world();
+            assert_eq!(ended, crate::state::AppState::InGame, "{status:?}");
+            let mut want = RoomRecord::default_for_did("did:plc:bob");
+            want.sanitize();
+            assert_eq!(
+                serde_json::to_value(&world.resource::<LiveRoomRecord>().0).expect("writes"),
+                serde_json::to_value(&want).expect("writes"),
+                "{status:?}"
+            );
+            assert!(
+                world.get_resource::<StoredRoomRecord>().is_some(),
+                "{status:?}"
+            );
+            assert!(
+                world.get_resource::<RoomRecordRecovery>().is_some(),
+                "{status:?}"
+            );
+            assert_eq!(world.resource::<crate::ui::login::LoginError>().0, None);
+            assert!(
+                world
+                    .get_resource::<super::super::LoadingRefused>()
+                    .is_none()
+            );
+        }
+    }
+
     /// The owner's horse as an older client wrote it back: its fitted
     /// preset with the shape it could not read dropped, decoded here as a
     /// peer decodes the published record.

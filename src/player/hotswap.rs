@@ -5,7 +5,6 @@
 
 use avian3d::prelude::*;
 use bevy::prelude::*;
-use bevy_symbios_multiuser::auth::AtprotoSession;
 
 use crate::config::rover as cfg;
 use crate::pds::AvatarRecord;
@@ -182,13 +181,15 @@ pub(super) fn apply_local_locomotion_rebuild(
     sensors: Query<Entity, With<Sensor>>,
     orphan_visuals: Query<Entity, (With<AvatarVisualPrim>, Without<ChildOf>)>,
     live: Res<LiveAvatarRecord>,
-    session: Option<Res<AtprotoSession>>,
+    // Whose DID seeds the body's lights: the account's, or a guest's
+    // visit (#1967), so a respawn re-seeds them as the first spawn did.
+    seed: crate::guest::LocalSeed,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut avatar_deps: visuals::AvatarSpawnDeps,
 ) {
-    let owner = session.as_deref().map(|s| s.did.as_str());
+    let owner = seed.did();
     for (entity, children, built, pose) in players.iter() {
         // Stood on the ground it stood on (#1898): centred where the old
         // chassis was, a person's capsule rebuilt from a helicopter's box
@@ -277,7 +278,9 @@ pub(super) fn rebuild_local_visuals(
         (With<LocalPlayer>, Without<NeedsLocomotionRebuild>),
     >,
     orphan_visuals: Query<Entity, (With<AvatarVisualPrim>, Without<ChildOf>)>,
-    session: Option<Res<AtprotoSession>>,
+    // Whose DID seeds the body's lights: the account's, or a guest's
+    // visit (#1967), so a respawn re-seeds them as the first spawn did.
+    seed: crate::guest::LocalSeed,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
@@ -286,7 +289,7 @@ pub(super) fn rebuild_local_visuals(
     if !live.is_changed() {
         return;
     }
-    let owner = session.as_deref().map(|s| s.did.as_str());
+    let owner = seed.did();
     let live_body = live.0.body.sans_attachments();
     for (entity, children, applied) in players.iter() {
         // Attachment-only edits, and rigged-to-rigged body edits, owe no
@@ -578,6 +581,8 @@ mod tests {
         Owner(&'a str),
         /// Another's, seeing a peer who announced this DID.
         Peer(&'a str),
+        /// A guest's own, on a visit under this identifier (#1967).
+        Guest(&'a str),
     }
 
     /// The seeds of the lights `record`'s body spawns on `client`, sorted,
@@ -596,8 +601,13 @@ mod tests {
             app.world_mut().spawn_empty();
         }
         let chassis = match client {
-            Client::Owner(did) => {
-                app.insert_resource(crate::player::visuals::signed_in(did));
+            Client::Owner(_) | Client::Guest(_) => {
+                if let Client::Owner(did) = client {
+                    app.insert_resource(crate::player::visuals::signed_in(did));
+                }
+                if let Client::Guest(did) = client {
+                    app.insert_resource(crate::guest::GuestVisit::new(did.to_owned()));
+                }
                 app.insert_resource(LiveAvatarRecord(record.clone()));
                 let chassis = app
                     .world_mut()
@@ -669,6 +679,21 @@ mod tests {
             other.iter().all(|seed| !own.contains(seed)),
             "two players' craft built alike share a seed: {own:?} {other:?}"
         );
+    }
+
+    /// **A guest's body is re-lit as it was first lit** (#1967): a local
+    /// respawn seeded the lights from the session alone, so a guest's lights
+    /// lost their owner on the first rebuild and fell back to the chassis's
+    /// own number. They are seeded from the visit's identifier, exactly as a
+    /// peer would seed a body announced under it.
+    #[test]
+    fn a_guests_respawned_lights_are_seeded_from_the_visit() {
+        let record = a_lit_roadster();
+        let visit = crate::guest::guest_did(12);
+        let (own, _) = seeds_drawn(&record, Client::Guest(&visit), 0);
+        let (seen, _) = seeds_drawn(&record, Client::Peer(&visit), 9);
+        assert!(own.len() >= 2, "the premise: its lights, {own:?}");
+        assert_eq!(own, seen, "a guest's lights are not the visit's");
     }
 
     /// The respawn decision (#1104), case by case: a fresh chassis paints;

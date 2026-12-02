@@ -100,6 +100,7 @@ pub fn build_startup_snapshot(
         pds: boot.pds.clone(),
         relay,
         session_did: session_did.map(str::to_string),
+        guest: false,
     }))
 }
 

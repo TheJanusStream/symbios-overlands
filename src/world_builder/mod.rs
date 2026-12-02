@@ -599,9 +599,6 @@ impl Plugin for WorldBuilderPlugin {
                     // The editor's "Retry now" (#1247): drops a settled
                     // failure so the next request re-attempts it.
                     asset_failure::apply_asset_retries,
-                    // The viewer's external-asset preference (#1248 f298),
-                    // published where the request path can read it.
-                    asset_failure::stamp_asset_policy,
                     spatial_audio::poll_spatial_audio_tasks,
                     // Offloaded surface bakes (#807) - populated only on wasm
                     // (native dispatches through the upstream patch system);
@@ -614,6 +611,14 @@ impl Plugin for WorldBuilderPlugin {
                     // asset fetches on the login screen.
                     .run_if(crate::attract::world_pipeline_active),
             )
+            // The viewer's external-asset preference (#1248 f298), published
+            // where the request path can read it. In `PreUpdate` and in every
+            // state (#1967), so every request this frame - the room compile,
+            // the loading gate's ambient bed, a sign's image - reads the
+            // policy as it stands this frame. Unordered in `Update`, a guest's
+            // first frames read the stamp the login screen left, which is the
+            // account setting's "on".
+            .add_systems(PreUpdate, asset_failure::stamp_asset_policy)
             // Audio-reference resolver poll runs in Loading too - the
             // loading gate's ambient-bake path dispatches Referenced
             // fetches before InGame is entered, and the gate would

@@ -188,6 +188,42 @@ struct WornHit {
     part: Option<Vec<usize>>,
 }
 
+/// What a click into the scene may reach: the room's objects, and the
+/// player's own body with what it wears.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SceneReach {
+    /// Ground and room objects: their owner only.
+    pub(super) room: bool,
+    /// The player's own body, its parts and its worn props (#824, #1097).
+    pub(super) avatar: bool,
+}
+
+/// Who reaches what by clicking into the scene - the one answer the
+/// right-click menu's detector, its renderer and the left-click picker share.
+///
+/// Room editing is the room owner's. The own body is open in any world,
+/// because "Select part" and the worn-prop entries edit the player's OWN
+/// avatar (#824). A guest reaches neither (#1967): its body is a seeded
+/// person nobody else sees and nothing saves, and the avatar entries are the
+/// editing doors open to a non-owner - Select part, Save to inventory, Wear
+/// from inventory, and the pick that opens the Avatar editor on a part.
+pub(super) fn scene_reach(
+    session_did: Option<&str>,
+    room_did: Option<&str>,
+    guest: bool,
+) -> SceneReach {
+    if guest {
+        return SceneReach {
+            room: false,
+            avatar: false,
+        };
+    }
+    SceneReach {
+        room: matches!((session_did, room_did), (Some(s), Some(r)) if s == r),
+        avatar: true,
+    }
+}
+
 /// The avatar-side hits the detector looks for (#1097), bundled to stay
 /// under Bevy's 16-parameter system ceiling.
 #[derive(bevy::ecs::system::SystemParam)]
@@ -255,6 +291,7 @@ pub(super) fn detect_scene_right_click(
     gizmo_targets: Query<&GizmoTarget>,
     session: Option<Res<AtprotoSession>>,
     room_did: Option<Res<CurrentRoomDid>>,
+    guest: Option<Res<crate::guest::GuestVisit>>,
     mut pick: super::ScenePick,
     prim_markers: Query<&PrimMarker>,
     placement_markers: Query<&PlacementMarker>,
@@ -306,11 +343,18 @@ pub(super) fn detect_scene_right_click(
     }
     // Room editing is owner-only, but "Select part" on one's OWN avatar
     // is not (#824) - so ownership no longer gates the raycast, only
-    // which hits may open the menu (checked after the walk below).
-    let owns_room = matches!(
-        (session.as_deref(), room_did.as_deref()),
-        (Some(s), Some(r)) if s.did == r.0
+    // which hits may open the menu (checked after the walk below). A guest
+    // reaches nothing (#1967), so its click opens no menu at all.
+    let reach = scene_reach(
+        session.as_deref().map(|s| s.did.as_str()),
+        room_did.as_deref().map(|r| r.0.as_str()),
+        guest.is_some(),
     );
+    if !reach.room && !reach.avatar {
+        menu.open = false;
+        return;
+    }
+    let owns_room = reach.room;
 
     let Some(cursor) = cursor_now else {
         return;
@@ -408,6 +452,11 @@ pub(super) fn detect_scene_right_click(
         picked_placement = None;
         is_terrain = false;
     }
+    if !reach.avatar {
+        picked_avatar = None;
+        picked_worn = None;
+        own_body = false;
+    }
     if picked_prim.is_none()
         && picked_placement.is_none()
         && picked_avatar.is_none()
@@ -447,6 +496,7 @@ pub(super) fn scene_context_menu_ui(
     mut live_avatar: Option<ResMut<LiveAvatarRecord>>,
     session: Option<Res<AtprotoSession>>,
     room_did: Option<Res<CurrentRoomDid>>,
+    guest: Option<Res<crate::guest::GuestVisit>>,
     mut undo_labels: ResMut<crate::ui::undo::PendingUndoLabels>,
     mut toasts: ResMut<crate::notify::Toasts>,
     time: Res<Time>,
@@ -460,13 +510,16 @@ pub(super) fn scene_context_menu_ui(
     // part" targets the user's OWN avatar, so an avatar hit keeps the menu
     // alive without ownership (#824) - every room entry below additionally
     // keys on `room_available`. The worn-prop and own-body entries (#1097)
-    // are avatar hits too.
-    let owns_room = matches!(
-        (session.as_deref(), room_did.as_deref()),
-        (Some(s), Some(r)) if s.did == r.0
+    // are avatar hits too - and reach nothing for a guest (#1967), re-checked
+    // here for the same reason the ownership is.
+    let reach = scene_reach(
+        session.as_deref().map(|s| s.did.as_str()),
+        room_did.as_deref().map(|r| r.0.as_str()),
+        guest.is_some(),
     );
-    let room_available = owns_room && room.is_some();
-    let avatar_hit = menu.avatar_prim.is_some() || menu.worn.is_some() || menu.own_body;
+    let room_available = reach.room && room.is_some();
+    let avatar_hit =
+        reach.avatar && (menu.avatar_prim.is_some() || menu.worn.is_some() || menu.own_body);
     if !room_available && !avatar_hit {
         menu.open = false;
         return;
@@ -1215,6 +1268,80 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
+    /// **A guest reaches nothing by clicking into the scene** (#1967): no
+    /// room object (it owns no room) and no part of its own body - Select
+    /// part, Save to inventory and Wear from inventory are editing doors,
+    /// and the Avatar editor's pick is another. Signed in, the answer is as
+    /// it was: the own body anywhere, the room for its owner.
+    #[test]
+    fn a_guest_reaches_nothing_in_the_scene() {
+        let nothing = SceneReach {
+            room: false,
+            avatar: false,
+        };
+        assert_eq!(scene_reach(None, Some("did:plc:bob"), true), nothing);
+        assert_eq!(scene_reach(None, None, true), nothing);
+        // Should a session ever stand beside a visit, the visit still wins.
+        assert_eq!(
+            scene_reach(Some("did:plc:bob"), Some("did:plc:bob"), true),
+            nothing
+        );
+        assert_eq!(
+            scene_reach(Some("did:plc:bob"), Some("did:plc:bob"), false),
+            SceneReach {
+                room: true,
+                avatar: true,
+            },
+            "the owner at home"
+        );
+        assert_eq!(
+            scene_reach(Some("did:plc:alice"), Some("did:plc:bob"), false),
+            SceneReach {
+                room: false,
+                avatar: true,
+            },
+            "a visitor's own body"
+        );
+    }
+
+    /// The three systems a scene click passes through all ask
+    /// [`scene_reach`], with the visit - the menu's detector, its renderer
+    /// (the security boundary, re-checked as ownership is) and the picker.
+    /// None of the three can run headless (each takes an egui context and the
+    /// scene's ray casts), so the table above is only worth what this
+    /// wiring is.
+    #[test]
+    fn every_scene_click_path_asks_who_reaches_what() {
+        let body = |source: &'static str, name: &str| -> &'static str {
+            let start = source
+                .find(&format!("fn {name}("))
+                .unwrap_or_else(|| panic!("{name} is gone"));
+            let end = source[start..]
+                .find("\n}\n")
+                .map_or(source.len(), |at| start + at);
+            &source[start..end]
+        };
+        let menu = include_str!("context_menu.rs");
+        let picker = include_str!("mod.rs");
+        for (source, name) in [
+            (menu, "detect_scene_right_click"),
+            (menu, "scene_context_menu_ui"),
+            (picker, "pick_on_scene_click"),
+        ] {
+            let body = body(source, name);
+            assert!(
+                body.contains("scene_reach(") && body.contains("guest.is_some()"),
+                "{name} does not ask scene_reach with the visit"
+            );
+            // Asking is not obeying: each path gates both of its halves on
+            // the answer, or a renderer could compute it and still offer the
+            // avatar entries on `avatar_prim` alone.
+            for half in ["reach.room", "reach.avatar"] {
+                assert!(body.contains(half), "{name} ignores {half}");
+            }
+        }
+    }
+
     /// #1296. THE REGRESSION, stated in the terms that made it invisible: an
     /// orbit under a locked pointer moves the view without the cursor
     /// position changing by one pixel. The old test compared the press and
@@ -1631,7 +1758,7 @@ mod tests {
                 .join("src/editor_gizmo/context_menu.rs"),
         )
         .expect("this file is readable");
-        let [avatar, world] = tally(crate::ui::fonts::glyph_coverage_tests::non_test_source(
+        let [avatar, world] = tally(&crate::ui::fonts::glyph_coverage_tests::non_test_source(
             &source,
         ));
         // A floor, so a scan that stops matching cannot pass by finding

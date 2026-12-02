@@ -503,6 +503,8 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 ui::login::reset_login_ui_latch,
                 ui::login::start_login_feed_fetch,
                 loading::clear_abort_flag,
+                // A guest's world that could not be opened says why (#1967).
+                ui::login::show_loading_refusal,
             ),
         )
         .init_resource::<ui::room::RoomEditorState>()
@@ -694,6 +696,13 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
             )
                 .chain()
                 .run_if(in_state(AppState::Loading)),
+        )
+        // A guest's world that could not be opened turns the load back
+        // (#1967): the refusal the poll above raises becomes the abort flag
+        // here, where the loading screen's own button raises it.
+        .add_systems(
+            PostUpdate,
+            loading::raise_abort_on_refusal.run_if(in_state(AppState::Loading)),
         )
         // The in-place record re-read (#1230 f33). An exhausted fetch used to
         // leave the owner with only the destructive direction - publish the

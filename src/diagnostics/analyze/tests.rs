@@ -80,6 +80,7 @@ fn startup_info(session_did: Option<&str>) -> EventPayload {
         pds: None,
         relay: None,
         session_did: session_did.map(str::to_string),
+        guest: false,
     }))
 }
 

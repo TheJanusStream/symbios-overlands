@@ -519,4 +519,75 @@ mod tests {
             "normal base level must carry the flat-up tangent normal"
         );
     }
+
+    /// Layer 0 of `did`'s generated world names an image on another
+    /// website, already resolved at the layer's size - so a dispatch that
+    /// gets past the external-media check reuses it at once (it writes the
+    /// handles into the splat state) and asks no host anything.
+    fn a_world_with_a_resolved_web_layer() -> (bevy::prelude::World, Handle<Image>) {
+        use crate::pds::{GeneratorKind, SovereignTextureConfig};
+        bevy::tasks::AsyncComputeTaskPool::get_or_init(bevy::tasks::TaskPool::default);
+        bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default);
+        let source = SovereignAssetReference::Url {
+            url: "https://elsewhere.test/ground.png".into(),
+        };
+        let mut record = crate::pds::RoomRecord::default_for_did("did:plc:bob");
+        let terrain = record
+            .generators
+            .values_mut()
+            .find_map(|g| match &mut g.kind {
+                GeneratorKind::Terrain(cfg) => Some(cfg),
+                _ => None,
+            })
+            .expect("a generated world has terrain");
+        // Small, so the four procedural bakes beside the fetch are cheap.
+        terrain.material.texture_size = 16;
+        terrain.material.layers[0] = SovereignTextureConfig::Referenced {
+            source: source.clone(),
+        };
+        let albedo = Handle::<Image>::default();
+        let mut status = ReferencedLayerStatus::default();
+        status.layers[0] = Some(LayerFetch::Ready {
+            source,
+            texture_size: 16,
+            albedo: albedo.clone(),
+            normal: Handle::default(),
+        });
+        let mut world = bevy::prelude::World::new();
+        world.insert_resource(crate::state::LiveRoomRecord(record));
+        world.insert_resource(status);
+        world.init_resource::<Time>();
+        world.init_resource::<crate::diagnostics::SessionLog>();
+        world.init_resource::<TerrainSplatState>();
+        world.init_resource::<crate::state::LocalSettings>();
+        (world, albedo)
+    }
+
+    /// **A guest's terrain does not reach another website for its ground**
+    /// (#1967): the splat dispatch follows the visit, not the saved setting,
+    /// which is on by default. The signed-in control reaches the same layer
+    /// as it always has.
+    #[test]
+    fn a_guests_terrain_leaves_a_web_layer_on_its_placeholder() {
+        use bevy::ecs::system::RunSystemOnce;
+        let (mut world, albedo) = a_world_with_a_resolved_web_layer();
+        world
+            .run_system_once(super::super::splat::start_texture_tasks)
+            .expect("the dispatch runs");
+        assert_eq!(
+            world.resource::<TerrainSplatState>().layer_albedo[0].as_ref(),
+            Some(&albedo),
+            "the premise: a signed-in viewer reaches the layer"
+        );
+        let (mut world, _) = a_world_with_a_resolved_web_layer();
+        world.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(8)));
+        world
+            .run_system_once(super::super::splat::start_texture_tasks)
+            .expect("the dispatch runs");
+        assert_eq!(
+            world.resource::<TerrainSplatState>().layer_albedo[0],
+            None,
+            "a guest's ground came from another website"
+        );
+    }
 }

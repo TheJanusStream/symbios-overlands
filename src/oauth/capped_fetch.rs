@@ -346,8 +346,8 @@ mod tests {
 
         // Split needles: a scan that bans a string is itself a file
         // containing that string, and this one found its own line first
-        // time out. `non_test_source` does not save it - that helper cuts
-        // at `#[cfg(test)]`, and this module is gated
+        // time out. `non_test_source` does not save it - that helper blanks
+        // the modules under `#[cfg(test)]`, and this module is gated
         // `#[cfg(all(test, not(target_arch = "wasm32")))]`, which does not
         // match, so the scan reads its own test module.
         let session_new = concat!("OAuthSession", "::new(");
@@ -356,7 +356,7 @@ mod tests {
         // The production constructions, by file. A count alone is a
         // weak control here: `refresh.rs`'s scripted-transport tests are
         // gated `#[cfg(all(test, …))]` too, so `non_test_source` does not
-        // cut them and their two `with_fetch_handler` calls would satisfy a
+        // blank them and their two `with_fetch_handler` calls would satisfy a
         // bare threshold on their own.
         let must_cap = [
             "src/oauth/mod.rs",            // the shared OAuthClient

@@ -40,6 +40,9 @@ pub struct AssetCaches<'w> {
     layers: bevy::prelude::Res<'w, ReferencedLayerStatus>,
     retries: bevy::prelude::ResMut<'w, AssetRetryRequests>,
     settings: bevy::prelude::Res<'w, crate::state::LocalSettings>,
+    /// A guest's visit decides its external media (#1967), so a field
+    /// explains the same silence the caches keep.
+    guest: Option<bevy::prelude::Res<'w, crate::guest::GuestVisit>>,
 }
 
 impl AssetCaches<'_> {
@@ -52,7 +55,7 @@ impl AssetCaches<'_> {
             layers: &self.layers,
             retries: &mut self.retries,
             now,
-            allow_external: self.settings.load_external_assets,
+            allow_external: crate::guest::effective_external(&self.settings, self.guest.as_deref()),
             world_parts: true,
         }
     }
@@ -441,5 +444,29 @@ mod tests {
         let text = status.failure().expect("failed").status_line(0.0);
         assert!(text.contains("404"), "{text}");
         assert!(text.contains("will not be retried"), "{text}");
+    }
+
+    /// **A field explains a guest's silence as the caches keep it** (#1967):
+    /// the panel's "blocked" answer follows the visit, so the Avatar editor -
+    /// open to a guest until A3 closes it - does not report an image as
+    /// loading that the guest's caches will never ask for.
+    #[test]
+    fn the_asset_panel_follows_a_guests_visit() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = bevy::prelude::World::new();
+        world.init_resource::<BlobImageCache>();
+        world.init_resource::<BlobAudioCache>();
+        world.init_resource::<AudioClipCache>();
+        world.init_resource::<ReferencedLayerStatus>();
+        world.init_resource::<AssetRetryRequests>();
+        world.init_resource::<crate::state::LocalSettings>();
+        let allows = |world: &mut bevy::prelude::World| {
+            world
+                .run_system_once(|mut caches: AssetCaches| caches.panel(0.0).allow_external)
+                .expect("the panel builds")
+        };
+        assert!(allows(&mut world), "the premise: the setting is on");
+        world.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(1)));
+        assert!(!allows(&mut world), "a guest's panel read the setting");
     }
 }

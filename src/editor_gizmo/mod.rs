@@ -636,13 +636,16 @@ fn pick_on_scene_click(
     parents: Query<&ChildOf>,
     mut room_state: ResMut<RoomEditorState>,
     mut avatar_state: ResMut<AvatarEditorState>,
-    (mut blob_ctx, blob_proxies, global_tfs, avatar_prims, worn_props, part_prims): (
+    (mut blob_ctx, blob_proxies, global_tfs, avatar_prims, worn_props, part_prims, guest): (
         ResMut<blob::BlobEditContext>,
         Query<&blob::proxy::BlobElementProxy>,
         Query<&GlobalTransform>,
         Query<&AvatarVisualPrim>,
         Query<&crate::player::attachments::LocalAttachment>,
         Query<&AttachmentPrim>,
+        // A guest picks nothing on its own body (#1967); rides in the tuple
+        // for the parameter ceiling.
+        Option<Res<crate::guest::GuestVisit>>,
     ),
     (mut face_pick, face_groups, meshes, time, sets, copy_views, copy_tags): (
         ResMut<face_pick::FacePick>,
@@ -760,7 +763,16 @@ fn pick_on_scene_click(
     //
     // "Open" includes collapsed, so each pick expands the window it lands in
     // (#1395): the editor drops a selection on a pass its body did not run.
-    if panels.avatar {
+    //
+    // Who may pick here, and who may pick in the room below, is the scene
+    // menu's own answer (`context_menu::scene_reach`): a guest picks neither
+    // (#1967), whatever the Avatar window's saved flag says.
+    let reach = context_menu::scene_reach(
+        session.as_deref().map(|s| s.did.as_str()),
+        room_did.as_deref().map(|r| r.0.as_str()),
+        guest.is_some(),
+    );
+    if panels.avatar && reach.avatar {
         let mut cursor_entity = hit_entity;
         // A part of a worn prop (#1098) is the deepest marker on the path;
         // it wins only while that prop's PARTS editor is open - otherwise
@@ -822,11 +834,7 @@ fn pick_on_scene_click(
     // longer gates the pick (#824): a hit from a non-pickable tab
     // switches to the matching tab, exactly like the right-click menu's
     // Select entries always did.
-    let owns_room = matches!(
-        (session.as_deref(), room_did.as_deref()),
-        (Some(s), Some(r)) if s.did == r.0
-    );
-    if !(panels.world_editor && owns_room) {
+    if !(panels.world_editor && reach.room) {
         if room_state.has_selection() && !face_pick.is_armed() {
             room_state.clear_selection();
         }

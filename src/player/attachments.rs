@@ -266,7 +266,9 @@ pub(super) fn sync_rigged_attachments(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut deps: AvatarSpawnDeps,
-    session: Option<Res<bevy_symbios_multiuser::auth::AtprotoSession>>,
+    // Whose DID seeds the local body's worn lights: the account's, or a
+    // guest's visit (#1967).
+    seed: crate::guest::LocalSeed,
 ) {
     // Any sweep below removes a prop from under the record's feet, so the
     // dressed latches stop describing the world and every root is re-derived
@@ -303,7 +305,7 @@ pub(super) fn sync_rigged_attachments(
         // keeps whatever it wears until it goes.
         // And whose DID seeds its props' lights (#1924).
         let (desired, source_changed, owner) = if locals.contains(chassis) {
-            let owner = session.as_deref().map(|s| s.did.as_str());
+            let owner = seed.did();
             match live.as_ref() {
                 Some(live) => (Some(dressed_by(&live.0)), live.is_changed(), owner),
                 None => (None, false, owner),
@@ -1200,6 +1202,8 @@ pub(super) mod tests {
         Owner(&'a str),
         /// Another's, seeing a peer who announced this DID.
         Peer(&'a str),
+        /// A guest's own, on a visit under this identifier (#1967).
+        Guest(&'a str),
     }
 
     /// The seed of the light of the ship's lantern a person wears, dressed
@@ -1227,8 +1231,13 @@ pub(super) mod tests {
             bevy::prelude::GlobalTransform::default(),
         );
         let chassis = match wearer {
-            Wearer::Owner(did) => {
-                app.insert_resource(crate::player::visuals::signed_in(did));
+            Wearer::Owner(_) | Wearer::Guest(_) => {
+                if let Wearer::Owner(did) = wearer {
+                    app.insert_resource(crate::player::visuals::signed_in(did));
+                }
+                if let Wearer::Guest(did) = wearer {
+                    app.insert_resource(crate::guest::GuestVisit::new(did.to_owned()));
+                }
                 app.insert_resource(crate::state::LiveAvatarRecord(record));
                 app.world_mut()
                     .spawn((crate::state::LocalPlayer, place))
@@ -1298,6 +1307,18 @@ pub(super) mod tests {
         assert_eq!(own, seen, "her lantern on her client and a peer's");
         let other = worn_light_seed(Wearer::Peer("did:plc:bob"), 0);
         assert_ne!(own, other, "two players' lanterns");
+    }
+
+    /// **A guest's worn lamp is seeded from the visit** (#1967): the worn
+    /// prop's light owner was the session's DID alone, so a guest's lantern
+    /// had no owner and took the prop's own name for a seed. It flickers as
+    /// a peer would see a body announced under the visit's identifier.
+    #[test]
+    fn a_guests_worn_lamp_is_seeded_from_the_visit() {
+        let visit = crate::guest::guest_did(13);
+        let own = worn_light_seed(Wearer::Guest(&visit), 0);
+        let seen = worn_light_seed(Wearer::Peer(&visit), 9);
+        assert_eq!(own, seen, "a guest's lantern is not the visit's");
     }
 
     /// #1135: a body already dressed as its record says latches, so the

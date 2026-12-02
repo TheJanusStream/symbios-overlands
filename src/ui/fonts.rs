@@ -1080,6 +1080,9 @@ pub(crate) mod glyph_coverage_tests {
         // #1839: a world item's refusals and its summary's kind label are
         // toasted and drawn verbatim by the Inventory and the World Editor.
         "src/pds/inventory/world.rs",
+        // #1967: `guest::refused_world` is the sign-in card's sentence when
+        // a guest's world could not be opened.
+        "src/guest.rs",
     ];
 
     /// Non-ASCII glyphs drawn by the sculpting sections the Body tab HOSTS
@@ -1404,18 +1407,19 @@ pub(crate) mod glyph_coverage_tests {
         out
     }
 
-    /// `source` up to its first `#[cfg(test)]`, which is where every file
-    /// in this crate puts its tests.
+    /// `source` with its test modules blanked: from a column-0
+    /// `#[cfg(test)]` whose next line declares a module, through that
+    /// module's closing brace (or the `;` of an out-of-line `mod name;`),
+    /// every line is emptied. Everything else is kept - production code
+    /// after a mid-file test module included - and every line keeps its
+    /// number.
     ///
     /// Needed because a scan that bans a string is itself a file
     /// containing that string - both scans below found their own needles
     /// before this existed. Test code draws no widgets and ships no copy,
-    /// so cutting it is not a compromise. An item-level `#[cfg(test)]`
-    /// earlier in a file would truncate the scan early: that costs
-    /// coverage, never a false pass, which is the same trade the literal
-    /// lexer makes.
-    pub(crate) fn non_test_source(source: &str) -> &str {
-        // The cut is at the `#[cfg(test)]` that introduces the test
+    /// so blanking it is not a compromise.
+    pub(crate) fn non_test_source(source: &str) -> std::borrow::Cow<'_, str> {
+        // The blank starts at the `#[cfg(test)]` that introduces a test
         // MODULE, not at the first one in the file.
         //
         // It used to be the first one, on the reasoning that an attribute
@@ -1434,23 +1438,78 @@ pub(crate) mod glyph_coverage_tests {
         // the guard count fell by one when a fourth such item was added.
         // That floor is the only reason this was visible at all.
         //
-        // The `starts_with` arm is for a source that is nothing but tests:
-        // no file in the tree looks like that, but a caller's synthetic
-        // control does, and a helper that answers wrongly on the simplest
-        // input is a helper nobody can write a control for.
-        if source.starts_with("#[cfg(test)]") && opens_a_module(source, "#[cfg(test)]".len()) {
-            return "";
-        }
-        let mut from = 0;
-        while let Some(at) = source[from..].find("\n#[cfg(test)]") {
-            let at = from + at;
-            let after = at + "\n#[cfg(test)]".len();
-            if opens_a_module(source, after) {
-                return &source[..at];
+        // And the blank ends where that module ends (#1967). It used to run
+        // to the end of the file, on the reasoning that the test module is
+        // the last thing in it. Twelve files said otherwise, silently again:
+        // `player/mod.rs` declares `#[cfg(test)] mod air_fleet;` at line 79,
+        // `ui/login/mod.rs` keeps `mirror_login_activity` after its test
+        // module, `network/lifecycle.rs` its `liveness` - and every scan
+        // built on this helper read none of what followed.
+        //
+        // Braces are counted on `code_only`'s output, so one inside a
+        // string, a char or a comment does not count; that output keeps
+        // every newline, so its line numbers are the source's. A source
+        // that is nothing but tests comes back as empty lines: no file in
+        // the tree looks like that, but a caller's synthetic control does.
+        let code = code_only(source);
+        let code_lines: Vec<&str> = code.split('\n').collect();
+        let mut blank = vec![false; code_lines.len()];
+        let mut line = 0;
+        while line < code_lines.len() {
+            let opens = code_lines[line].starts_with("#[cfg(test)]")
+                && code_lines
+                    .get(line + 1)
+                    .is_some_and(|next| declares_a_module(next));
+            if !opens {
+                line += 1;
+                continue;
             }
-            from = after;
+            let end = test_module_end(&code_lines, line + 1);
+            blank[line..=end].fill(true);
+            line = end + 1;
         }
-        source
+        if !blank.contains(&true) {
+            return std::borrow::Cow::Borrowed(source);
+        }
+        let mut kept = String::with_capacity(source.len());
+        for (n, text) in source.split('\n').enumerate() {
+            if n > 0 {
+                kept.push('\n');
+            }
+            if !blank.get(n).copied().unwrap_or(false) {
+                kept.push_str(text);
+            }
+        }
+        std::borrow::Cow::Owned(kept)
+    }
+
+    /// The last line of the test module declared on `mod_line` of
+    /// `code_lines` (`code_only`'s output, split into lines): the line its
+    /// braces close on, the declaration itself for an out-of-line
+    /// `mod name;`, or the last line of the file for braces that never
+    /// close - the rest of the file goes, which is what the old cut did.
+    fn test_module_end(code_lines: &[&str], mod_line: usize) -> usize {
+        let mut depth = 0usize;
+        let mut opened = false;
+        for (n, line) in code_lines.iter().enumerate().skip(mod_line) {
+            for c in line.chars() {
+                match c {
+                    '{' => {
+                        depth += 1;
+                        opened = true;
+                    }
+                    '}' => depth = depth.saturating_sub(1),
+                    _ => {}
+                }
+                if opened && depth == 0 {
+                    return n;
+                }
+            }
+            if !opened && line.trim_end().ends_with(';') {
+                return n;
+            }
+        }
+        code_lines.len().saturating_sub(1)
     }
 
     /// `source` with every comment and string/char literal blanked to
@@ -1554,17 +1613,15 @@ pub(crate) mod glyph_coverage_tests {
         out
     }
 
-    /// Whether the line after `at` declares a module - the shape that
-    /// makes a `#[cfg(test)]` the file's test module rather than one
-    /// test-only item among the production code.
-    fn opens_a_module(source: &str, at: usize) -> bool {
-        source[at..].lines().nth(1).is_some_and(|line| {
-            let line = line.trim_start();
-            line.starts_with("mod ")
-                || line.starts_with("pub mod ")
-                || line.starts_with("pub(crate) mod ")
-                || line.starts_with("pub(super) mod ")
-        })
+    /// Whether `line` declares a module - the shape that makes the
+    /// `#[cfg(test)]` above it a test module rather than one test-only
+    /// item among the production code.
+    fn declares_a_module(line: &str) -> bool {
+        let line = line.trim_start();
+        line.starts_with("mod ")
+            || line.starts_with("pub mod ")
+            || line.starts_with("pub(crate) mod ")
+            || line.starts_with("pub(super) mod ")
     }
 
     /// Whether `line` constructs a numeric widget the raw way, ignoring
@@ -2046,7 +2103,7 @@ pub(crate) mod glyph_coverage_tests {
                 continue;
             }
             let source = std::fs::read_to_string(&path).expect("source is readable");
-            for (line, _) in raw_text_fields(non_test_source(&source)) {
+            for (line, _) in raw_text_fields(&non_test_source(&source)) {
                 raw.push(format!("{}:{line}", short(&path)));
             }
         }
@@ -2221,14 +2278,14 @@ pub(crate) mod glyph_coverage_tests {
         for path in sources {
             let source = std::fs::read_to_string(&path).expect("source is readable");
             let code = non_test_source(&source);
-            for line in direct_panel_opens(code) {
+            for line in direct_panel_opens(&code) {
                 faults.push(format!(
                     "{}:{line}: `&mut panels.…` hands the resource to a widget; take a \
                      local copy and write back on the closing edge",
                     short(&path)
                 ));
             }
-            for (line, field, rhs) in panel_flag_writes(code) {
+            for (line, field, rhs) in panel_flag_writes(&code) {
                 if rhs != "true" && rhs != "false" {
                     faults.push(format!(
                         "{}:{line}: `panels.{field} = {rhs};` writes a non-literal - if \
@@ -2237,7 +2294,7 @@ pub(crate) mod glyph_coverage_tests {
                     ));
                 }
             }
-            for (line, local, field) in panel_flag_bindings(code) {
+            for (line, local, field) in panel_flag_bindings(&code) {
                 let guard = format!("if panels.{field} && !{local}");
                 if code.contains(&guard) {
                     guards_seen += 1;
@@ -2437,8 +2494,8 @@ pub(crate) mod glyph_coverage_tests {
         for path in sources {
             let source = std::fs::read_to_string(&path).expect("source is readable");
             let code = non_test_source(&source);
-            let params = res_mut_params(code);
-            for (line, param) in resource_fields_handed_to_widgets(code, &params) {
+            let params = res_mut_params(&code);
+            for (line, param) in resource_fields_handed_to_widgets(&code, &params) {
                 faults.push(format!(
                     "{}:{line}: hands a widget `&mut {param}.…` straight through a \
                      ResMut - copy it into a local and write back on a change",
@@ -2483,7 +2540,7 @@ pub(crate) mod glyph_coverage_tests {
         let mut drift = Vec::new();
         for path in sources {
             let source = std::fs::read_to_string(&path).expect("source is readable");
-            for literal in string_literals(non_test_source(&source)) {
+            for literal in string_literals(&non_test_source(&source)) {
                 if let Some(wrong) = us_spelling(&literal) {
                     drift.push(format!("{}: {wrong:?} in {literal:?}", short(&path)));
                 }
@@ -2573,7 +2630,7 @@ pub(crate) mod glyph_coverage_tests {
     /// over its own subject's identifier name.
     fn copy_literals(path: &std::path::Path) -> Vec<String> {
         let source = std::fs::read_to_string(path).expect("source is readable");
-        string_literals(&without_log_macros(non_test_source(&source)))
+        string_literals(&without_log_macros(&non_test_source(&source)))
             .into_iter()
             .filter(|l| is_ui_copy(l))
             .map(|l| without_placeholders(&l))
@@ -2981,6 +3038,41 @@ pub(crate) mod glyph_coverage_tests {
                 .map(|at| with_a_test_only_item[..at].contains("also kept")),
             Some(false),
             "cutting at the FIRST attribute is what lost it"
+        );
+
+        // And the blank ends with the module (#1967): an out-of-line test
+        // module, or an inline one mid-file, used to end the scan for the
+        // rest of the file. A brace inside a string does not close the
+        // module early, and every line keeps its number.
+        let with_mid_file_test_modules = concat!(
+            "fn a() {}\n",
+            "#[cfg(test)]\n",
+            "mod air_fleet;\n",
+            "fn b() { \"after a declaration\" }\n",
+            "#[cfg(test)]\n",
+            "mod inline {\n",
+            "    fn t() { let s = \"}\"; \"cut\" }\n",
+            "}\n",
+            "fn c() { \"after an inline module\" }\n",
+        );
+        let kept = non_test_source(with_mid_file_test_modules);
+        assert!(kept.contains("after a declaration"), "{kept:?}");
+        assert!(kept.contains("after an inline module"), "{kept:?}");
+        assert!(!kept.contains("air_fleet"), "the declaration goes");
+        assert!(!kept.contains("\"cut\""), "and the inline module");
+        assert_eq!(
+            kept.lines()
+                .position(|l| l.contains("after an inline module")),
+            Some(8),
+            "line numbers still point at the source"
+        );
+        // The control: the old rule's cut, at the first test module.
+        assert_eq!(
+            with_mid_file_test_modules
+                .find("\n#[cfg(test)]")
+                .map(|at| with_mid_file_test_modules[..at].contains("after a declaration")),
+            Some(false),
+            "cutting at the first module is what lost it"
         );
 
         // A lifetime does not open a char literal, and a char literal
