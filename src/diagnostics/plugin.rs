@@ -178,6 +178,7 @@ mod tests {
                 relay: None,
                 autosubmit: false,
                 source: crate::boot_params::BootSource::Cli,
+                guest: false,
             })
             .insert_resource(DiagDirOverride(Some(dir.clone())))
             .add_plugins(DiagnosticsPlugin);

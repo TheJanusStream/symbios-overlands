@@ -23,6 +23,14 @@
 //! installer that starts a visit sits beside the sign-in's, in the login
 //! layer; the loading gate's two per-player records come from
 //! [`guest_avatar`] and an empty stash while a visit stands.
+//!
+//! **Who may be visited** (#1969): anyone, unless the world's owner has asked
+//! apps not to show their account to people who are not signed in -
+//! [`admission`] over the labels [`fetch_profile_labels`] reads from the
+//! owner's public profile (or, when the AppView has none,
+//! [`fetch_pds_profile_labels`] from their own profile record), failing
+//! closed when it cannot read them. [`opt_out_check`] is that chain, run by
+//! the sign-in card's door and by a guest's portal travel alike.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -163,9 +171,696 @@ pub fn refused_world(status: FetchStatus) -> Option<&'static str> {
     }
 }
 
+/// The label an account sets on itself to ask apps not to show it to people
+/// who are not signed in (#1969, owner decision 2 of 2026-12-01): Bluesky's
+/// logged-out visibility setting, a global label value any account may
+/// self-apply and any app showing content without a sign-in is asked to
+/// honour.
+pub const NO_UNAUTHENTICATED: &str = "!no-unauthenticated";
+
+/// One label on an account's public profile, as the AppView's
+/// `app.bsky.actor.getProfile` lists it under `labels`. Only the two fields
+/// admission reads are kept; the rest of a label (its source, subject,
+/// signature, timestamps) decides nothing here.
+#[derive(serde::Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProfileLabel {
+    /// The label's value, such as [`NO_UNAUTHENTICATED`].
+    pub val: String,
+    /// `true` when the label NEGATES an earlier one of the same value - a
+    /// withdrawal, so it counts as not set. Absent means `false`.
+    #[serde(default)]
+    pub neg: Option<bool>,
+}
+
+impl ProfileLabel {
+    /// Whether this label asks for what its value says: not a negation.
+    fn applies(&self) -> bool {
+        self.neg != Some(true)
+    }
+}
+
+/// Why a visit without signing in was not started (#1969), each with the
+/// sentence the sign-in card shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GuestRefusal {
+    /// The owner asked apps not to show their account to people who are
+    /// not signed in ([`NO_UNAUTHENTICATED`]).
+    OptedOut,
+    /// Whether the owner asked that could not be learnt: the network, a
+    /// timeout, a server error or an answer that would not read. Refused
+    /// rather than assumed: an owner who asked must never be shown anyway
+    /// because a check failed.
+    Unchecked,
+    /// The owning account is deactivated.
+    Deactivated,
+    /// The owning account has been taken down: by its host, or by the
+    /// AppView's own moderation.
+    Suspended,
+}
+
+impl GuestRefusal {
+    /// What the sign-in card says. None of these carries a needle
+    /// `friendly_login_error` would swap for a sign-in sentence.
+    pub fn sentence(self) -> &'static str {
+        match self {
+            Self::OptedOut => {
+                "The owner of this world has asked apps not to show their account to \
+                 people who are not signed in, so the world opens only after signing in."
+            }
+            Self::Unchecked => {
+                "Overlands could not check whether this world is open to guests, so it \
+                 was not opened. Try again in a moment."
+            }
+            Self::Deactivated => {
+                "The account that owns this world is deactivated, so the world cannot be \
+                 visited."
+            }
+            Self::Suspended => {
+                "The account that owns this world has been suspended, so the world cannot \
+                 be visited."
+            }
+        }
+    }
+}
+
+/// Whether a guest may open a world whose owner's profile carries `labels`
+/// (#1969). The ONLY rule is the owner's opt-out: any account may be
+/// visited, saved world or not (owner decision 1 of 2026-12-01), unless a
+/// label says [`NO_UNAUTHENTICATED`] and does not negate it.
+pub fn admission(labels: &[ProfileLabel]) -> Result<(), GuestRefusal> {
+    if labels
+        .iter()
+        .any(|label| label.val == NO_UNAUTHENTICATED && label.applies())
+    {
+        return Err(GuestRefusal::OptedOut);
+    }
+    Ok(())
+}
+
+/// Byte cap on a profile body. A profile view is a few kilobytes - a
+/// description of at most 2,560 bytes and a label list - so a quarter of a
+/// megabyte is generous, and a hostile or broken answer cannot pin more. The
+/// owner's own profile record, read from their PDS, is smaller still.
+const MAX_PROFILE_BODY_BYTES: usize = 256 * 1024;
+
+/// The public AppView's profile method, read without a session, as
+/// `avatar::fetch_avatar_bytes` reads it for a profile picture.
+const PROFILE_URL: &str = "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile";
+
+/// The collection of an account's profile record, read from its PDS when
+/// the AppView has no profile for it.
+const PROFILE_COLLECTION: &str = "app.bsky.actor.profile";
+
+/// The `$type` of the label list a record carries on itself.
+const SELF_LABELS_TYPE: &str = "com.atproto.label.defs#selfLabels";
+
+/// What the public AppView said about an owner's profile (#1969): its labels,
+/// or that it has no such profile - which is not an answer about the labels,
+/// so the owner's own PDS is asked next ([`opt_out_check`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AppViewProfile {
+    /// The profile view, with the labels it lists (none is an empty list).
+    Labels(Vec<ProfileLabel>),
+    /// The AppView answered `400 InvalidRequest "Profile not found"`.
+    NotFound,
+}
+
+/// What the public profile answer means for admission (#1969): the labels
+/// to judge, a definite "no such profile", or the refusal. Pure, so the
+/// fail-closed table is testable without a network.
+///
+/// `status` is `None` when no answer came at all (transport failure,
+/// timeout); `body` is `None` when it could not be read under its cap. The
+/// AppView answers a failure with the XRPC error envelope
+/// `{"error": "...", "message": "..."}`:
+///
+/// - `AccountDeactivated` and `AccountTakedown` refuse, saying which;
+/// - status 400 with `"error": "InvalidRequest"` and
+///   `"message": "Profile not found"` is [`AppViewProfile::NotFound`], and
+///   only that exact answer is;
+/// - anything else - a server error, a rate limit, another refusal, a body
+///   that does not read - fails closed as [`GuestRefusal::Unchecked`].
+pub(crate) fn classify_profile_answer(
+    status: Option<u16>,
+    body: Option<&[u8]>,
+) -> Result<AppViewProfile, GuestRefusal> {
+    #[derive(serde::Deserialize)]
+    struct ProfileView {
+        #[serde(default)]
+        labels: Vec<ProfileLabel>,
+    }
+    let Some(status) = status else {
+        return Err(GuestRefusal::Unchecked);
+    };
+    let body = body.ok_or(GuestRefusal::Unchecked)?;
+    if (200..300).contains(&status) {
+        return serde_json::from_slice::<ProfileView>(body)
+            .map(|view| AppViewProfile::Labels(view.labels))
+            .map_err(|_| GuestRefusal::Unchecked);
+    }
+    if !(400..500).contains(&status) {
+        return Err(GuestRefusal::Unchecked);
+    }
+    let envelope = read_error_envelope(body).ok_or(GuestRefusal::Unchecked)?;
+    match envelope.error.as_deref() {
+        Some("AccountDeactivated") => Err(GuestRefusal::Deactivated),
+        Some("AccountTakedown") => Err(GuestRefusal::Suspended),
+        Some("InvalidRequest")
+            if status == 400 && envelope.message.as_deref() == Some("Profile not found") =>
+        {
+            Ok(AppViewProfile::NotFound)
+        }
+        _ => Err(GuestRefusal::Unchecked),
+    }
+}
+
+/// What the owner's PDS said about their profile record (#1969), asked when
+/// the AppView has no profile: the labels the record carries on itself, or
+/// the refusal. Pure, like [`classify_profile_answer`].
+///
+/// - A record whose `value` has no `labels` carries none.
+/// - `labels` must be a `com.atproto.label.defs#selfLabels` object whose
+///   `values` each name a `val`; any other shape fails closed.
+/// - `400` with `"error": "RecordNotFound"` is an account with no profile
+///   record, so no label.
+/// - Anything else fails closed as [`GuestRefusal::Unchecked`].
+pub(crate) fn classify_pds_profile_answer(
+    status: Option<u16>,
+    body: Option<&[u8]>,
+) -> Result<Vec<ProfileLabel>, GuestRefusal> {
+    let Some(status) = status else {
+        return Err(GuestRefusal::Unchecked);
+    };
+    let body = body.ok_or(GuestRefusal::Unchecked)?;
+    if (200..300).contains(&status) {
+        let record: serde_json::Value =
+            serde_json::from_slice(body).map_err(|_| GuestRefusal::Unchecked)?;
+        let value = record
+            .get("value")
+            .and_then(serde_json::Value::as_object)
+            .ok_or(GuestRefusal::Unchecked)?;
+        let Some(labels) = value.get("labels") else {
+            return Ok(Vec::new());
+        };
+        return self_labels(labels).ok_or(GuestRefusal::Unchecked);
+    }
+    if status == 400
+        && read_error_envelope(body).is_some_and(|e| e.error.as_deref() == Some("RecordNotFound"))
+    {
+        return Ok(Vec::new());
+    }
+    Err(GuestRefusal::Unchecked)
+}
+
+/// The values of a `selfLabels` object, or `None` for any other shape.
+fn self_labels(labels: &serde_json::Value) -> Option<Vec<ProfileLabel>> {
+    let labels = labels.as_object()?;
+    if labels.get("$type")?.as_str()? != SELF_LABELS_TYPE {
+        return None;
+    }
+    labels
+        .get("values")?
+        .as_array()?
+        .iter()
+        .map(|entry| {
+            Some(ProfileLabel {
+                val: entry.get("val")?.as_str()?.to_string(),
+                neg: None,
+            })
+        })
+        .collect()
+}
+
+/// The XRPC error envelope, read leniently: either field may be absent.
+#[derive(serde::Deserialize)]
+struct ErrorEnvelope {
+    #[serde(default)]
+    error: Option<String>,
+    #[serde(default)]
+    message: Option<String>,
+}
+
+fn read_error_envelope(body: &[u8]) -> Option<ErrorEnvelope> {
+    serde_json::from_slice(body).ok()
+}
+
+/// GET `url` and read the status and the body under the profile caps
+/// ([`MAX_PROFILE_BODY_BYTES`] for a success, the shared error cap
+/// otherwise). `(None, None)` when no answer came.
+async fn get_capped(client: &reqwest::Client, url: url::Url) -> (Option<u16>, Option<Vec<u8>>) {
+    use crate::pds::xrpc::{MAX_ERROR_BODY_BYTES, read_capped_body};
+    let Ok(resp) = client.get(url).send().await else {
+        return (None, None);
+    };
+    let status = resp.status();
+    let cap = if status.is_success() {
+        MAX_PROFILE_BODY_BYTES
+    } else {
+        MAX_ERROR_BODY_BYTES
+    };
+    let body = if resp.content_length().is_some_and(|len| len as usize > cap) {
+        None
+    } else {
+        read_capped_body(resp, cap).await
+    };
+    (Some(status.as_u16()), body)
+}
+
+/// The labels on `did`'s public profile (#1969), read from the public
+/// AppView without a session, or why the visit is refused
+/// ([`classify_profile_answer`]).
+///
+/// An identifier of a method the network cannot resolve has no profile
+/// anywhere, so no request is made: it counts as no labels, and the world
+/// fetch refuses it as naming nobody. Bounded like every fetch, here rather
+/// than by the caller: the client's own timeouts on native, `run_or` on the
+/// web (a timeout is [`GuestRefusal::Unchecked`]), and the body read under a
+/// cap.
+pub async fn fetch_profile_labels(did: String) -> Result<AppViewProfile, GuestRefusal> {
+    if !crate::pds::xrpc::is_resolvable_did(&did) {
+        return Ok(AppViewProfile::Labels(Vec::new()));
+    }
+    let read = async move {
+        let url = url::Url::parse_with_params(PROFILE_URL, [("actor", did.as_str())])
+            .map_err(|_| GuestRefusal::Unchecked)?;
+        let client = crate::config::http::default_client();
+        let (status, body) = get_capped(&client, url).await;
+        classify_profile_answer(status, body.as_deref())
+    };
+    crate::config::http::run_or(read, Err(GuestRefusal::Unchecked)).await
+}
+
+/// The labels `did`'s own profile record carries on itself (#1969), read
+/// from the owner's PDS with `com.atproto.repo.getRecord` - asked only when
+/// the AppView has no profile for them ([`classify_pds_profile_answer`]).
+///
+/// The PDS is found the way the world fetch finds it
+/// ([`resolve_pds_outcome`](crate::pds::xrpc::resolve_pds_outcome)): a DID
+/// that definitively resolves to nobody carries no label (the world fetch
+/// then refuses it as naming nobody); one that could not be resolved right
+/// now fails closed. Bounded here by `run_or`, the query encoded, the body
+/// read under a cap.
+pub async fn fetch_pds_profile_labels(did: String) -> Result<Vec<ProfileLabel>, GuestRefusal> {
+    use crate::pds::xrpc::{FetchError, resolve_pds_outcome};
+    let read = async move {
+        let client = crate::config::http::default_client();
+        let pds = match resolve_pds_outcome(&client, &did).await {
+            Ok(pds) => pds,
+            Err(FetchError::NoSuchIdentity) => return Ok(Vec::new()),
+            Err(_) => return Err(GuestRefusal::Unchecked),
+        };
+        let url = url::Url::parse_with_params(
+            &format!("{pds}/xrpc/com.atproto.repo.getRecord"),
+            [
+                ("repo", did.as_str()),
+                ("collection", PROFILE_COLLECTION),
+                ("rkey", "self"),
+            ],
+        )
+        .map_err(|_| GuestRefusal::Unchecked)?;
+        let (status, body) = get_capped(&client, url).await;
+        classify_pds_profile_answer(status, body.as_deref())
+    };
+    crate::config::http::run_or(read, Err(GuestRefusal::Unchecked)).await
+}
+
+/// **The opt-out check** (#1969), shared by the door and by portal travel,
+/// over injected fetchers so its order is testable without a network: the
+/// AppView's labels; on its "Profile not found", the owner's PDS profile
+/// record; then [`admission`]. Any fetch that cannot answer has already
+/// failed closed as [`GuestRefusal::Unchecked`].
+pub async fn opt_out_check<A, AF, P, PF>(
+    did: String,
+    appview: A,
+    pds: P,
+) -> Result<(), GuestRefusal>
+where
+    A: FnOnce(String) -> AF,
+    AF: std::future::Future<Output = Result<AppViewProfile, GuestRefusal>>,
+    P: FnOnce(String) -> PF,
+    PF: std::future::Future<Output = Result<Vec<ProfileLabel>, GuestRefusal>>,
+{
+    let labels = match appview(did.clone()).await? {
+        AppViewProfile::Labels(labels) => labels,
+        AppViewProfile::NotFound => pds(did).await?,
+    };
+    admission(&labels)
+}
+
+/// [`opt_out_check`] over the network: the public AppView, then the owner's
+/// PDS.
+pub async fn open_to_guests(did: String) -> Result<(), GuestRefusal> {
+    opt_out_check(did, fetch_profile_labels, fetch_pds_profile_labels).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **The opt-out read fails closed** (#1969, the main session's decision
+    /// within owner decision 2). Only a readable profile or a definite "not
+    /// found" lets the visit go on to admission; a deactivated or suspended
+    /// account is refused by name, and every answer that says nothing - no
+    /// answer, a server error, a rate limit, an unreadable body, another
+    /// refusal - refuses with the try-again sentence, so an owner who opted
+    /// out is never shown because a check failed.
+    #[test]
+    fn the_profile_answer_admits_only_what_it_can_read() {
+        let label = |val: &str, neg: Option<bool>| ProfileLabel {
+            val: val.into(),
+            neg,
+        };
+        let opted = br#"{"did":"did:plc:a","handle":"a.test","labels":[{"src":"did:plc:a","uri":"at://did:plc:a/app.bsky.actor.profile/self","val":"!no-unauthenticated","cts":"2026-01-01T00:00:00Z"}]}"#;
+        let negated = br#"{"did":"did:plc:a","labels":[{"val":"!no-unauthenticated","neg":true}]}"#;
+        type Want = Result<AppViewProfile, GuestRefusal>;
+        let labels = |list: Vec<ProfileLabel>| Ok(AppViewProfile::Labels(list));
+        type Row<'a> = (Option<u16>, Option<&'a [u8]>, Want);
+        let table: &[Row] = &[
+            // A readable profile: its labels, or none.
+            (
+                Some(200),
+                Some(opted),
+                labels(vec![label(NO_UNAUTHENTICATED, None)]),
+            ),
+            (
+                Some(200),
+                Some(negated),
+                labels(vec![label(NO_UNAUTHENTICATED, Some(true))]),
+            ),
+            (Some(200), Some(br#"{"did":"did:plc:a"}"#), labels(Vec::new())),
+            (Some(200), Some(br#"{"labels":[]}"#), labels(Vec::new())),
+            // Only the exact "no such profile" answer sends the check on to
+            // the owner's PDS (L2): status 400, InvalidRequest, that message.
+            (
+                Some(400),
+                Some(br#"{"error":"InvalidRequest","message":"Profile not found"}"#),
+                Ok(AppViewProfile::NotFound),
+            ),
+            (
+                Some(404),
+                Some(br#"{"error":"InvalidRequest","message":"Profile not found"}"#),
+                Err(GuestRefusal::Unchecked),
+            ),
+            (
+                Some(404),
+                Some(br#"{"message":"Profile not found"}"#),
+                Err(GuestRefusal::Unchecked),
+            ),
+            (
+                Some(400),
+                Some(br#"{"message":"Profile not found"}"#),
+                Err(GuestRefusal::Unchecked),
+            ),
+            (
+                Some(400),
+                Some(br#"{"error":"NotFound","message":"Profile not found"}"#),
+                Err(GuestRefusal::Unchecked),
+            ),
+            // The account is gone from view: refused by name.
+            (
+                Some(400),
+                Some(br#"{"error":"AccountDeactivated","message":"Account is deactivated"}"#),
+                Err(GuestRefusal::Deactivated),
+            ),
+            (
+                Some(400),
+                Some(br#"{"error":"AccountTakedown","message":"Account has been suspended"}"#),
+                Err(GuestRefusal::Suspended),
+            ),
+            // Everything that says nothing fails closed.
+            (None, None, Err(GuestRefusal::Unchecked)),
+            (Some(200), None, Err(GuestRefusal::Unchecked)),
+            (Some(200), Some(b"<html>"), Err(GuestRefusal::Unchecked)),
+            (
+                Some(200),
+                Some(br#"{"labels":"nope"}"#),
+                Err(GuestRefusal::Unchecked),
+            ),
+            (
+                Some(500),
+                Some(br#"{"error":"InternalServerError"}"#),
+                Err(GuestRefusal::Unchecked),
+            ),
+            (Some(502), Some(b"Bad Gateway"), Err(GuestRefusal::Unchecked)),
+            (
+                Some(503),
+                Some(br#"{"message":"Profile not found"}"#),
+                Err(GuestRefusal::Unchecked),
+            ),
+            (
+                Some(429),
+                Some(br#"{"error":"RateLimitExceeded","message":"Rate Limit Exceeded"}"#),
+                Err(GuestRefusal::Unchecked),
+            ),
+            (
+                Some(400),
+                Some(br#"{"error":"InvalidRequest","message":"Error: actor must be a valid did or a handle"}"#),
+                Err(GuestRefusal::Unchecked),
+            ),
+            (Some(400), None, Err(GuestRefusal::Unchecked)),
+            (Some(400), Some(b"not json"), Err(GuestRefusal::Unchecked)),
+            (Some(301), Some(b""), Err(GuestRefusal::Unchecked)),
+        ];
+        for (status, body, want) in table {
+            assert_eq!(
+                &classify_profile_answer(*status, *body),
+                want,
+                "status {status:?} body {:?}",
+                body.map(String::from_utf8_lossy)
+            );
+        }
+    }
+
+    /// Every refusal has its own sentence for the sign-in card, shown as
+    /// given: none may carry a needle `friendly_login_error` would swap for
+    /// a sign-in sentence or a field `error_field` would focus, none may
+    /// speak the wire's words, and none may say "timed out after", which
+    /// would offer a web tab's saved session a Retry beside it.
+    #[test]
+    fn each_refusal_says_its_own_sentence_in_the_cards_words() {
+        let all = [
+            GuestRefusal::OptedOut,
+            GuestRefusal::Unchecked,
+            GuestRefusal::Deactivated,
+            GuestRefusal::Suspended,
+        ];
+        let mut said: Vec<&str> = all.iter().map(|r| r.sentence()).collect();
+        for sentence in &said {
+            assert_eq!(
+                crate::ui::login::friendly_login_error(sentence),
+                (sentence.to_string(), None),
+                "rewritten on the card: {sentence}"
+            );
+            assert_eq!(
+                crate::ui::login::error_field(sentence),
+                crate::ui::login::ErrorField::None,
+                "{sentence}"
+            );
+            for word in [
+                "PDS",
+                "record",
+                "room",
+                "fetch",
+                "DID",
+                "label",
+                "logged",
+                "timed out after",
+            ] {
+                assert!(!sentence.contains(word), "says {word}: {sentence}");
+            }
+            assert!(sentence.contains("world"), "{sentence}");
+        }
+        said.sort_unstable();
+        said.dedup();
+        assert_eq!(said.len(), all.len(), "two refusals share a sentence");
+    }
+
+    /// **The owner's PDS answers only in its own words** (#1969). Asked when
+    /// the AppView has no profile: a record's self-labels are read, a record
+    /// without labels or no record at all (`RecordNotFound`) carries none,
+    /// and every other shape or answer fails closed.
+    #[test]
+    fn the_pds_profile_answer_reads_self_labels_and_fails_closed_otherwise() {
+        let opted = br#"{"uri":"at://did:plc:a/app.bsky.actor.profile/self","value":{"$type":"app.bsky.actor.profile","displayName":"A","labels":{"$type":"com.atproto.label.defs#selfLabels","values":[{"val":"!no-unauthenticated"}]}}}"#;
+        let opted_label = vec![ProfileLabel {
+            val: NO_UNAUTHENTICATED.into(),
+            neg: None,
+        }];
+        type Want = Result<Vec<ProfileLabel>, GuestRefusal>;
+        type Row<'a> = (Option<u16>, Option<&'a [u8]>, Want);
+        let table: &[Row] = &[
+            (Some(200), Some(opted), Ok(opted_label)),
+            (
+                Some(200),
+                Some(br#"{"value":{"displayName":"A"}}"#),
+                Ok(Vec::new()),
+            ),
+            (
+                Some(200),
+                Some(br#"{"value":{"labels":{"$type":"com.atproto.label.defs#selfLabels","values":[]}}}"#),
+                Ok(Vec::new()),
+            ),
+            (
+                Some(400),
+                Some(br#"{"error":"RecordNotFound","message":"Could not locate record"}"#),
+                Ok(Vec::new()),
+            ),
+            // Any other shape of `labels` fails closed.
+            (
+                Some(200),
+                Some(br#"{"value":{"labels":[{"val":"!no-unauthenticated"}]}}"#),
+                Err(GuestRefusal::Unchecked),
+            ),
+            (
+                Some(200),
+                Some(br#"{"value":{"labels":{"values":[{"val":"!no-unauthenticated"}]}}}"#),
+                Err(GuestRefusal::Unchecked),
+            ),
+            (
+                Some(200),
+                Some(br#"{"value":{"labels":{"$type":"com.example#other","values":[]}}}"#),
+                Err(GuestRefusal::Unchecked),
+            ),
+            (
+                Some(200),
+                Some(br#"{"value":{"labels":{"$type":"com.atproto.label.defs#selfLabels","values":[{"value":"x"}]}}}"#),
+                Err(GuestRefusal::Unchecked),
+            ),
+            (
+                Some(200),
+                Some(br#"{"value":{"labels":null}}"#),
+                Err(GuestRefusal::Unchecked),
+            ),
+            (Some(200), Some(br#"{"uri":"x"}"#), Err(GuestRefusal::Unchecked)),
+            (Some(200), Some(b"<html>"), Err(GuestRefusal::Unchecked)),
+            // Every other answer fails closed.
+            (None, None, Err(GuestRefusal::Unchecked)),
+            (Some(200), None, Err(GuestRefusal::Unchecked)),
+            (
+                Some(404),
+                Some(br#"{"error":"RecordNotFound"}"#),
+                Err(GuestRefusal::Unchecked),
+            ),
+            (
+                Some(400),
+                Some(br#"{"error":"InvalidRequest","message":"RecordNotFound"}"#),
+                Err(GuestRefusal::Unchecked),
+            ),
+            (
+                Some(500),
+                Some(br#"{"error":"InternalServerError"}"#),
+                Err(GuestRefusal::Unchecked),
+            ),
+        ];
+        for (status, body, want) in table {
+            assert_eq!(
+                &classify_pds_profile_answer(*status, *body),
+                want,
+                "status {status:?} body {:?}",
+                body.map(String::from_utf8_lossy)
+            );
+        }
+    }
+
+    /// **The opt-out check reads the labels, falls back to the owner's PDS
+    /// only on "Profile not found", and lets [`admission`] decide** (#1969).
+    /// Over fakes, each case says which fetchers ran: the PDS is never asked
+    /// when the AppView answered, and a refusal from either is final.
+    #[test]
+    fn the_opt_out_check_reads_the_labels_then_admission_decides() {
+        use std::cell::Cell;
+        let opted = || {
+            vec![ProfileLabel {
+                val: NO_UNAUTHENTICATED.into(),
+                neg: None,
+            }]
+        };
+        let negated = || {
+            vec![ProfileLabel {
+                val: NO_UNAUTHENTICATED.into(),
+                neg: Some(true),
+            }]
+        };
+        type AppViewAnswer = Result<AppViewProfile, GuestRefusal>;
+        type PdsAnswer = Result<Vec<ProfileLabel>, GuestRefusal>;
+        type Case = (
+            &'static str,
+            AppViewAnswer,
+            Option<PdsAnswer>,
+            Result<(), GuestRefusal>,
+        );
+        let cases: Vec<Case> = vec![
+            (
+                "opted out",
+                Ok(AppViewProfile::Labels(opted())),
+                None,
+                Err(GuestRefusal::OptedOut),
+            ),
+            (
+                "negated",
+                Ok(AppViewProfile::Labels(negated())),
+                None,
+                Ok(()),
+            ),
+            (
+                "no labels",
+                Ok(AppViewProfile::Labels(Vec::new())),
+                None,
+                Ok(()),
+            ),
+            (
+                "unchecked",
+                Err(GuestRefusal::Unchecked),
+                None,
+                Err(GuestRefusal::Unchecked),
+            ),
+            (
+                "not found, then the PDS profile carries the label",
+                Ok(AppViewProfile::NotFound),
+                Some(Ok(opted())),
+                Err(GuestRefusal::OptedOut),
+            ),
+            (
+                "not found, then RecordNotFound",
+                Ok(AppViewProfile::NotFound),
+                Some(Ok(Vec::new())),
+                Ok(()),
+            ),
+            (
+                "not found, then the PDS cannot answer",
+                Ok(AppViewProfile::NotFound),
+                Some(Err(GuestRefusal::Unchecked)),
+                Err(GuestRefusal::Unchecked),
+            ),
+        ];
+        for (case, appview_answer, pds_answer, want) in cases {
+            let appview_asked = Cell::new(None::<String>);
+            let pds_asked = Cell::new(None::<String>);
+            let pds_reply = pds_answer.clone().unwrap_or(Ok(Vec::new()));
+            let got = futures_lite::future::block_on(opt_out_check(
+                "did:plc:owner".into(),
+                |did| {
+                    appview_asked.set(Some(did));
+                    async { appview_answer }
+                },
+                |did| {
+                    pds_asked.set(Some(did));
+                    async { pds_reply }
+                },
+            ));
+            assert_eq!(got, want, "{case}");
+            assert_eq!(
+                appview_asked.take().as_deref(),
+                Some("did:plc:owner"),
+                "{case}"
+            );
+            assert_eq!(
+                pds_asked.take().is_some(),
+                pds_answer.is_some(),
+                "{case}: the PDS was asked when it should not be, or not when it should"
+            );
+        }
+    }
 
     /// **A guest's external media follows the visit, never the saved
     /// setting** (#1967). The setting defaults to on, so a guest who read it

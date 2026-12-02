@@ -33,6 +33,9 @@
 //!   replaced the first-frame auto-submit.
 //! * [`boot_order`] - the order of a web load's two sign-in one-shots, the
 //!   callback before the resume (#1960).
+//! * [`guest`] - the door (#1969): "Visit @alice's world" on a link's card,
+//!   "Visit without signing in" on the plain form, and the preflight task
+//!   that admits a visit without an account or says why not.
 
 mod begin;
 mod boot_order;
@@ -42,6 +45,7 @@ mod boot_order;
 pub(crate) mod complete;
 pub mod entry;
 mod errors;
+mod guest;
 // #1214: the expired-session sentence is needed in-game too - a publish
 // whose token refresh came back `invalid_grant` used to render the raw
 // Rust error chain as its primary feedback.
@@ -64,6 +68,7 @@ pub use begin::poll_begin_auth_task;
 pub use boot_order::{BootDecision, BootDecisionOrder};
 pub use complete::poll_complete_auth_task;
 pub use entry::{DestinationLabel, OfferedSession, ResumeIdentity, resolve_boot_destination};
+pub use guest::{cancel_guest_begin_tasks, poll_guest_begin_task};
 #[cfg(not(target_arch = "wasm32"))]
 pub use native_callback::poll_native_callback;
 pub use posts::{LoginPostFeed, poll_login_feed_fetch, start_login_feed_fetch};
@@ -298,18 +303,26 @@ pub struct WasmResumeState<'w, 's> {
     offer: Option<Res<'w, entry::OfferedSession>>,
 }
 
-/// The two things the login card needs that are neither form state nor a
-/// task, bundled because `login_ui` sits one parameter under Bevy's 16-param
-/// `IntoSystem` ceiling and #1227 and #1234 both wanted that slot.
+/// The things the login card needs beside its form state and its sign-in
+/// tasks, bundled because `login_ui` sits one parameter under Bevy's
+/// 16-param `IntoSystem` ceiling and #1227 and #1234 both wanted that slot.
 ///
 /// `label` is the verified name for a landmark link's destination (#1227
 /// f250), `clipboard` is where "Copy login URL" reports what it actually
-/// did (#1234 f8), and `settings` carries the login screen's own theme
-/// picker (#1276 f39) - unrelated to each other, related only in that none
-/// justifies the last free slot on its own.
+/// did (#1234 f8), `settings` carries the login screen's own theme picker
+/// (#1276 f39), and `guest_tasks`, `visit` and `next_state` are the door's
+/// preflight in flight and its hand-over (#1969): unrelated to each other,
+/// related only in that none justifies the last free slot on its own.
 #[derive(SystemParam)]
-pub struct LoginCardDeps<'w> {
+pub struct LoginCardDeps<'w, 's> {
     label: Res<'w, entry::DestinationLabel>,
+    /// A visit without signing in being checked (#1969): the card shows that
+    /// it is checking, with a Cancel, instead of the form's buttons.
+    guest_tasks: Query<'w, 's, Entity, With<guest::GuestBeginTask>>,
+    /// A visit already installed, and a state change already asked for: the
+    /// frame after an admitted preflight lands, which is not idle (#1969).
+    visit: Option<Res<'w, crate::guest::GuestVisit>>,
+    next_state: Res<'w, NextState<crate::state::AppState>>,
     /// Native-only: "Copy login URL" is the fallback for a browser that
     /// would not open, and wasm has no such failure to recover from - the
     /// tab IS the browser.
@@ -518,7 +531,21 @@ pub fn login_ui(
                 let waiting = native.receiver.is_some();
                 #[cfg(target_arch = "wasm32")]
                 let waiting = !wasm.resume_tasks.is_empty();
-                let idle = !redirecting && !completing && !waiting;
+                // Any of the three is a sign-in that will install an account
+                // when it lands, so the door stays shut while one runs
+                // (#1969): landing during a visit, it would install that
+                // account over the visit.
+                let sign_in_in_flight = redirecting || completing || waiting;
+                // The fourth busy state: a visit without signing in is being
+                // checked (#1969).
+                let visiting = !card.guest_tasks.is_empty();
+                // The frame after an admitted preflight: the task is gone,
+                // but the visit is installed and the move to Loading is
+                // pending. Drawing the buttons then would let a press start
+                // a sign-in on top of the visit.
+                let handing_over = card.visit.is_some()
+                    || !matches!(*card.next_state, NextState::Unchanged);
+                let idle = guest::card_idle(sign_in_in_flight, visiting, handing_over);
 
                 // This browser has a saved session and this tab has signed
                 // in as nobody (#1408): OFFER it, above the form, rather
@@ -669,13 +696,13 @@ pub fn login_ui(
                 }
 
                 // Enter-to-submit (#848): a field that just lost focus to the
-                // Enter key reads as "I'm done typing - go".
-                let mut enter_submitted = false;
-                let mut track_enter = |resp: &egui::Response| {
-                    if resp.lost_focus() && resp.ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        enter_submitted = true;
-                    }
+                // Enter key reads as "I'm done typing - go". Which field
+                // decides what it presses (#1969): see `guest::enter_presses`.
+                let enter_on = |resp: &egui::Response| {
+                    resp.lost_focus() && resp.ctx.input(|i| i.key_pressed(egui::Key::Enter))
                 };
+                let mut enter_in_destination = false;
+                let mut enter_in_advanced = false;
 
                 ui.label(egui::RichText::new("Destination").strong());
                 let dest_resp = crate::ui::affordances::text_edit(
@@ -684,7 +711,7 @@ pub fn login_ui(
                         .hint_text("@friend.bsky.social - blank for your own world")
                         .desired_width(f32::INFINITY),
                 );
-                track_enter(&dest_resp);
+                enter_in_destination |= enter_on(&dest_resp);
                 if !latch.focused {
                     dest_resp.request_focus();
                     latch.focused = true;
@@ -726,7 +753,7 @@ pub fn login_ui(
                                 pds.request_focus();
                                 latch.error_focus = None;
                             }
-                            track_enter(&pds);
+                            enter_in_advanced |= enter_on(&pds);
                         });
                         ui.horizontal(|ui| {
                             ui.label("P2P Relay Host:");
@@ -735,47 +762,99 @@ pub fn login_ui(
                                 relay.request_focus();
                                 latch.error_focus = None;
                             }
-                            track_enter(&relay);
+                            enter_in_advanced |= enter_on(&relay);
                         });
                     });
 
                 ui.add_space(8.0);
 
+                // The door (#1969). While the field still names the world a
+                // link chose, the card leads with visiting it - one click,
+                // and the stranger the link was sent to is in (owner decision
+                // 3); signing in is the second button. Otherwise the sign-in
+                // leads, and "Visit without signing in" stands beside it,
+                // going wherever the field says. A link that names an
+                // account server or a relay leads with the sign-in, which
+                // is the only thing that reads them.
+                let link_name = matches!(plan, crate::boot_params::EntryPlan::Confirm)
+                    .then_some(boot_did)
+                    .flatten()
+                    .filter(|did| guest::same_destination(&form.target_did, did))
+                    .and(destination_name.as_deref());
+                let link_signs_in = boot
+                    .as_deref()
+                    .is_some_and(|b| b.pds.is_some() || b.relay.is_some());
+                let buttons = guest::card_buttons(link_name, link_signs_in);
+                let door = guest::door(&form.target_did, sign_in_in_flight);
+                let enter = guest::enter_presses(
+                    buttons[0].0,
+                    enter_in_destination,
+                    enter_in_advanced,
+                );
+
                 let mut begin_now = false;
+                let mut visit_now = false;
                 if idle {
-                    // Primary call to action - full card width, oversized,
-                    // and filled with the identity accent (#855, teal - was
-                    // a one-off green) so it reads as *the* thing to do on
-                    // the login screen rather than a peer of the text fields.
-                    // The button says whose world it enters when a link
-                    // chose one (#1227 f250): "Enter @alice's overland". The
-                    // decision a link recipient has to make is about a
-                    // person, and the old label named neither.
-                    let enter = ui.add_sized(
-                        [ui.available_width(), cfg::ENTER_BUTTON_HEIGHT],
-                        egui::Button::new(
-                            egui::RichText::new(entry::enter_button_label(
-                                matches!(plan, crate::boot_params::EntryPlan::Confirm)
-                                    .then_some(destination_name.as_deref())
-                                    .flatten(),
-                            ))
-                            .size(cfg::ENTER_BUTTON_TEXT_SIZE)
-                            .strong()
-                            .color(theme.0.accent_fill_text),
-                        )
-                        .fill(theme.0.accent_fill),
-                    );
-                    if enter.clicked() || enter_submitted {
-                        begin_now = true;
+                    // The primary call to action - full card width, oversized,
+                    // and filled with the identity accent (#855, teal - was a
+                    // one-off green) so it reads as *the* thing to do on the
+                    // login screen rather than a peer of the text fields - and
+                    // the second choice under it. Enter-to-submit (#848)
+                    // presses the primary from Destination, and the sign-in
+                    // from an Advanced field (`guest::enter_presses`).
+                    for (index, (action, label)) in buttons.iter().enumerate() {
+                        let primary = index == 0;
+                        if !primary {
+                            ui.add_space(4.0);
+                        }
+                        let pressed = match action {
+                            guest::CardAction::SignIn => {
+                                card_button(ui, label, primary, &theme.0).clicked()
+                            }
+                            guest::CardAction::Visit => {
+                                door_button(ui, label, primary, None, &theme.0).clicked()
+                            }
+                        } || enter == Some(*action);
+                        match action {
+                            guest::CardAction::SignIn => begin_now |= pressed,
+                            guest::CardAction::Visit => visit_now |= pressed,
+                        }
                     }
                     // Auto-submit, now only where a human at this machine
                     // typed the destination themselves and has not already
-                    // spent it (`entry_plan`). Still latched on
-                    // `latch.autosubmitted` so we never double-fire if the
-                    // form re-renders before the `BeginAuthTask` spawns.
-                    if matches!(plan, crate::boot_params::EntryPlan::Auto) {
-                        begin_now = true;
-                        latch.autosubmitted = true;
+                    // spent it (`entry_plan`): `--did` signs in, `--did
+                    // --guest` visits. A link never gets here. Still latched
+                    // on `latch.autosubmitted` so we never double-fire if the
+                    // form re-renders before the task spawns.
+                    match plan {
+                        crate::boot_params::EntryPlan::Auto => {
+                            begin_now = true;
+                            latch.autosubmitted = true;
+                        }
+                        crate::boot_params::EntryPlan::AutoGuest => {
+                            visit_now = true;
+                            latch.autosubmitted = true;
+                        }
+                        crate::boot_params::EntryPlan::Idle
+                        | crate::boot_params::EntryPlan::Confirm => {}
+                    }
+                } else if visiting || handing_over {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(guest::CHECKING_LINE);
+                    });
+                    // No Cancel once the visit is handing over: it has
+                    // started, and the screen is going.
+                    if visiting && ui.button("Cancel").clicked() {
+                        // Dropping the task stops it on native; on the web
+                        // the requests behind it run to their end anyway.
+                        // Discarding is still safe: the answer has nowhere
+                        // to land, because only the poll of a live task
+                        // starts a visit, and this one is despawned.
+                        for e in card.guest_tasks.iter() {
+                            commands.entity(e).despawn();
+                        }
+                        commands.insert_resource(LoginError(None));
                     }
                 } else if completing {
                     ui.horizontal(|ui| {
@@ -920,6 +999,42 @@ pub fn login_ui(
                         }
                     }
                 }
+                // The door stays in view while a sign-in runs, shut, saying
+                // why (#1969): a web resume landing during a visit would
+                // install its account over the visit, and so would any other
+                // sign-in.
+                if sign_in_in_flight
+                    && let Some((_, label)) = buttons
+                        .iter()
+                        .find(|(action, _)| *action == guest::CardAction::Visit)
+                {
+                    ui.add_space(4.0);
+                    door_button(
+                        ui,
+                        label,
+                        false,
+                        guest::door_greyed(sign_in_in_flight),
+                        &theme.0,
+                    );
+                }
+                // A visit without signing in (#1969): the door's own answer
+                // decides, and a press it refused - a click, Enter, or the
+                // shell's `--guest` - puts the reason on the card's error
+                // line. No relay host is set: a guest has none.
+                if visit_now {
+                    match door.clone() {
+                        Err(reason) => {
+                            commands.insert_resource(LoginError(Some(reason.to_string())));
+                        }
+                        Ok(destination) => {
+                            commands.insert_resource(LoginError(None));
+                            let (pos, yaw) =
+                                guest::visit_pose(boot.as_deref(), &form.target_did);
+                            info!("Guest visit: checking destination={destination:?}");
+                            guest::spawn_guest_begin_task(&mut commands, destination, pos, yaw);
+                        }
+                    }
+                }
                 // Validate at the form (#848) so a blank relay or typo'd
                 // destination fails right here with a readable message,
                 // instead of minutes later deep in the pipeline.
@@ -1009,8 +1124,10 @@ pub fn login_ui(
                     // whole OAuth dance - consent page, wasm bundle reload -
                     // to reach the same call. With the saved session still in
                     // hand, re-arming the one-shot re-runs just the resume.
+                    // Only while idle (#1969): a Retry during a preflight
+                    // would start a resume that lands over the visit.
                     #[cfg(target_arch = "wasm32")]
-                    if errors::resume_retry_offered(err, has_persisted) {
+                    if idle && errors::resume_retry_offered(err, has_persisted) {
                         ui.add_space(4.0);
                         if ui
                             .button("Retry")
@@ -1281,6 +1398,52 @@ fn card_frame(theme: &crate::ui::theme::Theme) -> egui::Frame {
         })
 }
 
+/// One of the card's two buttons (#1969): the primary oversized, full width
+/// and filled with the identity accent, the second plain and full width.
+fn card_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    primary: bool,
+    theme: &crate::ui::theme::Theme,
+) -> egui::Response {
+    use crate::config::ui::login as cfg;
+    if primary {
+        ui.add_sized(
+            [ui.available_width(), cfg::ENTER_BUTTON_HEIGHT],
+            egui::Button::new(
+                egui::RichText::new(label)
+                    .size(cfg::ENTER_BUTTON_TEXT_SIZE)
+                    .strong()
+                    .color(theme.accent_fill_text),
+            )
+            .fill(theme.accent_fill),
+        )
+    } else {
+        ui.add_sized(
+            [ui.available_width(), cfg::SECONDARY_BUTTON_HEIGHT],
+            egui::Button::new(label),
+        )
+    }
+}
+
+/// The door's button (#1969): [`card_button`], greyed with `greyed` on its
+/// hover - only while a sign-in runs ([`guest::door_greyed`]). What the
+/// Destination field says never greys it: a press it cannot act on says why
+/// on the card's error line.
+fn door_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    primary: bool,
+    greyed: Option<&'static str>,
+    theme: &crate::ui::theme::Theme,
+) -> egui::Response {
+    ui.add_enabled_ui(greyed.is_none(), |ui| {
+        card_button(ui, label, primary, theme)
+    })
+    .inner
+    .on_disabled_hover_text(greyed.unwrap_or_default())
+}
+
 /// #1258 f237: the login hero is the only screen a user meets before
 /// they can reach the theme picker, so its text owes AA on whatever is
 /// behind it - and what is behind it is one of two things, the attract
@@ -1427,6 +1590,30 @@ mod wasm_path_guards {
         );
     }
 
+    /// **No resume starts over a visit being checked** (#1969, L7). Both
+    /// halves are wasm-only and so invisible to the rest of the suite: the
+    /// one-shot waits, unspent, while a preflight exists, and the card's
+    /// Retry is offered only while the card is idle.
+    #[test]
+    fn no_resume_starts_while_the_doors_preflight_runs() {
+        let body = body_of(include_str!("wasm_resume.rs"), "pub fn check_wasm_resume(");
+        let (before_spend, _) = body
+            .split_once("latch.spent = true;")
+            .expect("the one-shot spends its latch");
+        let waits = before_spend
+            .split_once("if !guest_tasks.is_empty() {")
+            .expect("check_wasm_resume no longer waits for the door's preflight")
+            .1
+            .trim_start();
+        assert!(waits.starts_with("return;"), "it waits by returning early");
+        assert!(body.contains("With<super::guest::GuestBeginTask>"));
+        let card = body_of(include_str!("mod.rs"), "pub fn login_ui(");
+        assert!(
+            card.contains("if idle && errors::resume_retry_offered("),
+            "the Retry is offered outside idle"
+        );
+    }
+
     /// THE SEQUENCE (#1408): a second tab, opened to run a second account.
     /// It is OFFERED the account the browser used last rather than signed
     /// into it, so the tab that is already running keeps its session.
@@ -1478,38 +1665,122 @@ mod wasm_path_guards {
 
 #[cfg(test)]
 mod readme_promise_tests {
-    /// THE SEQUENCE (#1233 f267): a friend hands somebody a landmark link
-    /// and quotes the README at them - "anyone can drop into a specific
-    /// spot in someone else's world". They click it and are asked to
-    /// authorise an app against a Bluesky account they do not have.
-    ///
-    /// There is no unauthenticated path and this issue does not add one:
-    /// `AppState::Loading` is entered solely from
-    /// `install_completed_session`, and every gate task fetches against an
-    /// authenticated session. (Since #1966 `complete::install_guest_visit`
-    /// enters it too and the gate installs a guest's records, but nothing
-    /// calls the installer until the door, #1969, which replaces this test.)
-    /// The README's own login section says as much
-    /// three paragraphs earlier, so the two claims disagreed with each
-    /// other - and the recipient is by definition the person least
-    /// invested in the product, which is the worst order to learn a
-    /// requirement in.
-    ///
-    /// Guarded here rather than left as prose because prose is what drifted.
-    #[test]
-    fn the_readme_does_not_promise_a_guest_path_the_app_has_no_door_for() {
-        let readme = include_str!("../../../README.md");
-        let sentence = readme
-            .split("Shareable landmark links")
-            .nth(1)
+    //! The README's promises about visiting without an account, each tied to
+    //! the code that keeps it (#1233 f267, turned round by #1969).
+    //!
+    //! Until the door existed the README had to say a landmark link needed
+    //! an account: a friend quoted "anyone can drop into a specific spot in
+    //! someone else's world" at somebody, who clicked it and was asked to
+    //! authorise an app against a Bluesky account they did not have. Now the
+    //! link opens without one, and the README says so - which is only true
+    //! while the card's code reaches the preflight and the preflight reaches
+    //! the guest installer. Guarded here because prose is what drifted.
+
+    use crate::ui::fonts::glyph_coverage_tests::code_only;
+
+    const README: &str = include_str!("../../../README.md");
+
+    /// The body of the top-level `fn` whose signature starts with `head`,
+    /// comments and literals blanked: what the function DOES, not what its
+    /// comments say it does.
+    fn code_of(source: &str, head: &str) -> String {
+        let body = source
+            .split_once(head)
+            .unwrap_or_else(|| panic!("no `{head}` any more"))
+            .1
+            .split_once("\n}\n")
+            .expect("a brace-balanced body")
+            .0;
+        code_only(body)
+    }
+
+    /// The landmark-link paragraph from its "Shareable landmark links" on.
+    fn landmark_paragraph() -> &'static str {
+        README
+            .split_once("Shareable landmark links")
             .expect("the landmark-link sentence is still in the README")
-            .split('.')
+            .1
+            .split("\n\n")
             .next()
-            .expect("its first sentence");
+            .expect("its paragraph")
+    }
+
+    /// (a) **The link opens without an account, and the code says so too.**
+    /// The landmark sentence promises it; the card's `login_ui` spawns the
+    /// door's preflight (in code, not in a comment), the preflight is a
+    /// `GuestBeginTask`, and its poll starts the visit through
+    /// `install_guest_visit` - the installer that brings no identity.
+    #[test]
+    fn the_readme_promises_a_link_opens_without_an_account_and_the_card_has_the_door() {
+        let paragraph = landmark_paragraph()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let sentence = paragraph.split('.').next().expect("its first sentence");
         assert!(
-            sentence.contains("ATProto account"),
-            "the link requires an account and the sentence has to say so: \
-             {sentence}"
+            sentence.contains("without an account"),
+            "the landmark sentence must say the link opens without an account: {sentence}"
+        );
+        assert!(
+            !sentence.contains("ATProto account"),
+            "the landmark sentence still says an account is needed: {sentence}"
+        );
+
+        let card = code_of(include_str!("mod.rs"), "pub fn login_ui(");
+        assert!(
+            card.contains("guest::spawn_guest_begin_task("),
+            "login_ui no longer spawns the door's preflight"
+        );
+        let guest = include_str!("guest.rs");
+        assert!(
+            code_of(guest, "pub(crate) fn spawn_guest_begin_task(")
+                .contains("commands.spawn(GuestBeginTask("),
+            "the preflight is no longer a GuestBeginTask"
+        );
+        assert!(
+            code_of(guest, "pub fn poll_guest_begin_task(").contains("install_guest_visit("),
+            "the preflight's poll no longer starts the visit through install_guest_visit"
+        );
+    }
+
+    /// (b) **The README names the limits**: a guest walks alone, nothing is
+    /// saved, outside pictures and sounds stay off unless switched on for
+    /// the visit, and an owner who opted out is not open. "Alone" and
+    /// "nothing saved" are true by construction - the guest installer brings
+    /// no session and no relay - and A1's test pins that construction, so it
+    /// must still exist for the sentence to stand.
+    #[test]
+    fn the_readme_names_a_guests_limits_and_the_installer_test_backs_them() {
+        // One space between words: the README wraps its lines anywhere.
+        let paragraph = landmark_paragraph()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        for (needle, limit) in [
+            ("walks alone", "a guest meets nobody"),
+            (
+                "nothing they build or change is saved",
+                "a guest saves nothing",
+            ),
+            (
+                "Settings for the visit",
+                "outside media is off unless switched on",
+            ),
+            ("not open to guests", "an owner who opted out is closed"),
+        ] {
+            assert!(
+                paragraph.contains(needle),
+                "the README no longer says {limit} ({needle:?}): {paragraph}"
+            );
+        }
+        let logout = include_str!("../logout.rs");
+        let backing = logout
+            .split_once("fn the_guest_installer_installs_no_identity_and_no_relay()")
+            .expect("A1's no-identity, no-relay test is gone, and the README's limits with it")
+            .0;
+        assert!(
+            backing.trim_end().ends_with("#[test]"),
+            "A1's no-identity, no-relay test is no longer a test"
         );
     }
 }
@@ -1528,15 +1799,20 @@ mod readme_promise_tests {
 ///
 /// `PreUpdate`, unconditionally, and guarded (#879). With no latch at
 /// all (a harness that never entered `Login`) the flag reads `false`.
+///
+/// A visit's preflight counts as a flight too (#1969): the screen hands
+/// over to `Loading` when it lands, so a backdrop seeded behind it would be
+/// built only to be thrown away.
 pub fn mirror_login_activity(
     begin: Query<(), With<BeginAuthTask>>,
     complete: Query<(), With<CompleteAuthTask>>,
     #[cfg(target_arch = "wasm32")] resume: Query<(), With<ResumeAuthTask>>,
+    visit: Query<(), With<guest::GuestBeginTask>>,
     latch: Option<Res<LoginUiLatch>>,
     mut activity: ResMut<crate::attract::LoginActivity>,
 ) {
     #[allow(unused_mut)]
-    let mut auth_in_flight = !begin.is_empty() || !complete.is_empty();
+    let mut auth_in_flight = !begin.is_empty() || !complete.is_empty() || !visit.is_empty();
     #[cfg(target_arch = "wasm32")]
     {
         auth_in_flight |= !resume.is_empty();
@@ -1671,6 +1947,19 @@ mod login_activity_tests {
             "a code-to-token exchange is in flight"
         );
         app.world_mut().despawn(complete);
+        assert!(!mirrored(&mut app).auth_in_flight, "and it releases");
+
+        // A visit's preflight (#1969): the screen hands over when it lands,
+        // so the backdrop must not be seeded behind it.
+        let visit = app
+            .world_mut()
+            .spawn(guest::GuestBeginTask::pending(pool()))
+            .id();
+        assert!(
+            mirrored(&mut app).auth_in_flight,
+            "a visit without signing in is being checked"
+        );
+        app.world_mut().despawn(visit);
         assert!(!mirrored(&mut app).auth_in_flight, "and it releases");
 
         // The third marker is the persisted-session resume, whose type

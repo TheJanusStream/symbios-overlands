@@ -3,7 +3,8 @@
 > A free and open creative virtual world. Build yours, then walk into your friends'.
 
 🌍 **[Enter the Overlands (Live Browser / WASM Demo)](https://thejanusstream.github.io/symbios-overlands)** -
-sign in with the Bluesky account you already have.
+walk into anyone's world from a link, no account needed, or sign in with the
+Bluesky account you already have to build, chat and be seen.
 
 > 🚧 Prototype in active development
 
@@ -29,9 +30,10 @@ land, its houses and its beasts are all recipes.
 - **A doorway from your friends'.** Every world grows a gateway. Step into it
   and it shows you the owner's friends' worlds; walk out into one of them.
   There is no server to join and no loading screen between worlds.
-- **Free.** Open source, and nothing to sign up for: sign in with your
-  Bluesky account, or any account on the same open network, and the app
-  never sees your password. A world is a small recipe your own computer
+- **Free.** Open source, and nothing to sign up for: a link to a world opens
+  without an account, and to build your own you sign in with your Bluesky
+  account, or any account on the same open network, and the app never sees
+  your password. A world is a small recipe your own computer
   grows into terrain, buildings, plants and sound, which is why there are no
   world servers to pay for or lose, why a world loads in seconds, and why
   editing one feels like gardening rather than uploading.
@@ -161,8 +163,12 @@ and stepping into it lists the room owner's mutual follows, so you can walk out
 of a stranger's world into their friends' worlds without ever typing a DID. A
 monument next to the gate carries the owner's profile picture, so you always
 know whose ground you are standing on. Shareable landmark links bundle a
-destination, position and heading into a URL so anyone with an ATProto account
-can drop into a specific spot in someone else's world.
+destination, position and heading into a URL so anyone can drop into a specific
+spot in someone else's world as a guest, without an account. A guest walks
+alone, nothing they build or change is saved, and pictures and sounds from
+other websites stay off unless they switch them on in Settings for the visit. An owner who
+turns on Bluesky's setting that asks apps not to show their account to
+logged-out users is not open to guests.
 
 **Contact brings it to life.** Every avatar is classified against the surface
 beneath it each frame, and the contact drives a stack of effects: water wakes,

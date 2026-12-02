@@ -3296,6 +3296,10 @@ pub(crate) mod ui {
         /// Button label text size (px) - larger than body text to
         /// match the enlarged hit area.
         pub const ENTER_BUTTON_TEXT_SIZE: f32 = 18.0;
+        /// Height (px) of the card's second, full-width button (#1969):
+        /// "Visit without signing in" or, on a link's card, "Sign in to
+        /// enter". A comfortable target, plainly below the primary.
+        pub const SECONDARY_BUTTON_HEIGHT: f32 = 30.0;
 
         /// Content width (px) of the login card. On viewports too narrow
         /// to hold it plus [`EDGE_PAD`], the card shrinks to fit.

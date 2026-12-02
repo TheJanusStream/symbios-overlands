@@ -7,6 +7,7 @@ use bevy::prelude::*;
 
 use crate::diagnostics::SessionLog;
 use crate::diagnostics::event::EventPayload;
+use crate::guest::GuestRefusal;
 use crate::pds::{FetchError, RoomRecord, fetch_room_record};
 use crate::state::{
     CurrentRoomDid, LiveRoomRecord, LocalPlayer, RemotePeer, RoomRecordRecovery, TravelPhase,
@@ -24,12 +25,49 @@ use crate::world_builder::PortalMarker;
 /// really does resolve inside the NEXT session.
 #[derive(Component)]
 pub struct PortalTravelTask {
-    pub(super) task: bevy::tasks::Task<Result<Option<RoomRecord>, FetchError>>,
+    pub(super) task: bevy::tasks::Task<TravelOutcome>,
     /// The DID this fetch was dispatched for. [`poll_portal_travel_tasks`]
     /// refuses a result whose target does not match the travel that is
     /// actually pending, so a task outliving its own `TravelingTo` can
     /// never install a room nobody asked for.
     target_did: String,
+}
+
+/// What a travel task brings back (#1969): the destination's record fetch,
+/// or - for a guest only - the owner's refusal, learnt before any fetch.
+pub(super) type TravelOutcome = Result<Result<Option<RoomRecord>, FetchError>, GuestRefusal>;
+
+/// The travel's async work (#1969): for a guest, the shared opt-out check
+/// first ([`crate::guest::open_to_guests`] in production), and only if the
+/// owner is open to guests the record fetch; a signed-in traveller goes
+/// straight to the fetch and is never checked. Generic over both, so the
+/// order is testable without a network.
+pub(super) async fn travel_outcome<C, CF, F, FF>(
+    target_did: String,
+    guest: bool,
+    check: C,
+    fetch: F,
+) -> TravelOutcome
+where
+    C: FnOnce(String) -> CF,
+    CF: std::future::Future<Output = Result<(), GuestRefusal>>,
+    F: FnOnce(String) -> FF,
+    FF: std::future::Future<Output = Result<Option<RoomRecord>, FetchError>>,
+{
+    if guest {
+        check(target_did.clone()).await?;
+    }
+    Ok(fetch(target_did).await)
+}
+
+/// Record the room a travel landed in for the next load's resume (#1229 f2),
+/// unless a guest travelled (#1969): a guest has no saved session of its
+/// own, and writing one would point a signed-in session of this browser at
+/// wherever the visit went.
+pub(super) fn remember_travelled_room(guest: bool, target_did: &str, remember: impl FnOnce(&str)) {
+    if !guest {
+        remember(target_did);
+    }
 }
 
 /// Suppresses portal interactions for a brief window after a successful
@@ -187,6 +225,10 @@ pub(super) fn handle_portal_interaction(
 /// unsaved-edits guard once any dirty-record question is settled.
 /// `target_pos: None` (#745) arrives at the destination record's
 /// `default_landing` - see [`TravelingTo`].
+///
+/// `guest` is whether a guest travels (#1969): then the task asks first
+/// whether the destination's owner is open to guests, by the same check the
+/// sign-in card's door runs, and fetches nothing if not.
 pub(crate) fn begin_portal_travel(
     commands: &mut Commands,
     session_log: &mut SessionLog,
@@ -194,6 +236,7 @@ pub(crate) fn begin_portal_travel(
     target_did: String,
     target_label: Option<String>,
     target_pos: Option<Vec3>,
+    guest: bool,
 ) {
     // The `[Timeline]` has rendered "portal → did" since the analyzer was
     // written, and docs/diagnostics.md promises it - but nothing emitted it,
@@ -222,19 +265,24 @@ pub(crate) fn begin_portal_travel(
     // `lib::spawn_avatar_record_fetch`). wasm32 has no tokio; the
     // browser's JS runtime backs `fetch`, so the bare future works.
     let fetch_did = target_did.clone();
-    let task = pool.spawn(async move {
-        let fut = async {
-            let client = crate::config::http::default_client();
-            fetch_room_record(&client, &fetch_did).await
-        };
-        crate::config::http::run_or(
-            fut,
-            Err(crate::pds::FetchError::Network(
-                crate::config::http::timed_out("portal room fetch"),
-            )),
-        )
-        .await
-    });
+    let task = pool.spawn(travel_outcome(
+        fetch_did,
+        guest,
+        crate::guest::open_to_guests,
+        |fetch_did| async move {
+            let fut = async {
+                let client = crate::config::http::default_client();
+                fetch_room_record(&client, &fetch_did).await
+            };
+            crate::config::http::run_or(
+                fut,
+                Err(crate::pds::FetchError::Network(
+                    crate::config::http::timed_out("portal room fetch"),
+                )),
+            )
+            .await
+        },
+    ));
     commands.spawn(PortalTravelTask { task, target_did });
 }
 
@@ -303,6 +351,29 @@ pub(super) fn poll_portal_travel_tasks(
         // "Save". Mirrors the loading-pipeline policy in
         // `loading::poll_room_record_task`.
         let elapsed = time.elapsed_secs_f64();
+        // A guest's travel the destination's owner is not open to (#1969):
+        // nothing was fetched, so nothing is installed - the room, its
+        // stored copy and the room DID stay the world the guest is in. The
+        // travel ends as a failed fetch does, with the refusal's own words.
+        let result = match result {
+            Ok(fetched) => fetched,
+            Err(refusal) => {
+                session_log.warn(
+                    elapsed,
+                    EventPayload::PortalTravelFailed {
+                        target_did: travel_data.target_did.clone(),
+                        reason: format!("not open to guests: {refusal:?}"),
+                    },
+                );
+                info!("Portal travel refused for a guest: {refusal:?}");
+                toasts.error(refusal.sentence(), elapsed);
+                commands.remove_resource::<TravelingTo>();
+                commands.insert_resource(PortalCooldown {
+                    until_secs: elapsed + PORTAL_COOLDOWN_SECS,
+                });
+                continue;
+            }
+        };
         let mut new_record = match result {
             // Owner has saved a record - install it. A clean install also
             // clears any recovery banner a previous room raised (#840):
@@ -426,7 +497,11 @@ pub(super) fn poll_portal_travel_tasks(
         // silently teleported anyone who had travelled back to their
         // login-time room - and a visitor onboarded through a friend's
         // landmark link was returned to that friend's world forever.
-        crate::oauth::remember_room(&travel_data.target_did);
+        remember_travelled_room(
+            guest.is_some(),
+            &travel_data.target_did,
+            crate::oauth::remember_room,
+        );
         // A same-owner record held for the room being left (#1203) is a
         // question about a world this session is no longer in.
         commands.remove_resource::<crate::state::OtherSessionRoom>();
@@ -912,7 +987,7 @@ mod tests {
         world.init_resource::<crate::state::RoomWriteSignals>();
         world.init_resource::<crate::world_builder::image_cache::BlobImageCache>();
         let record = RoomRecord::default_for_did("did:plc:alice");
-        let task = bevy::tasks::IoTaskPool::get().spawn(async move { Ok(Some(record)) });
+        let task = bevy::tasks::IoTaskPool::get().spawn(async move { Ok(Ok(Some(record))) });
         // `IoTaskPool::spawn` hands the answer to a real executor, so a poll
         // could race it: wait for the answer itself, by the clock rather than
         // by a count of polls, so one poll is the arrival.
@@ -965,5 +1040,154 @@ mod tests {
         world.resource_mut::<TravelingTo>().phase = TravelPhase::Fetching;
         run_gate(&mut world);
         assert!(world.contains_resource::<TravelingTo>());
+    }
+
+    /// The world a guest stands in before a portal travel, with a finished
+    /// travel task carrying `outcome` for `did:plc:bob`.
+    fn guest_travel_world(outcome: TravelOutcome) -> World {
+        bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default);
+        let mut world = World::new();
+        world.insert_resource(TravelingTo {
+            target_did: "did:plc:bob".into(),
+            target_pos: None,
+            target_label: None,
+            phase: TravelPhase::Fetching,
+        });
+        world.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(7)));
+        let home = RoomRecord::default_for_did("did:plc:alice");
+        world.insert_resource(LiveRoomRecord(home.clone()));
+        world.insert_resource(crate::state::StoredRoomRecord(home));
+        world.insert_resource(CurrentRoomDid("did:plc:alice".into()));
+        world.init_resource::<crate::state::ChatHistory>();
+        world.init_resource::<SessionLog>();
+        world.init_resource::<Time>();
+        world.init_resource::<crate::notify::Toasts>();
+        world.init_resource::<crate::avatar::BskyProfileCache>();
+        world.init_resource::<crate::state::RoomWriteSignals>();
+        world.init_resource::<crate::world_builder::image_cache::BlobImageCache>();
+        let task = bevy::tasks::IoTaskPool::get().spawn(async move { outcome });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !task.is_finished() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the answer never came"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        world.spawn(PortalTravelTask {
+            task,
+            target_did: "did:plc:bob".into(),
+        });
+        world
+    }
+
+    /// **A guest's refused travel changes nothing but ends the travel**
+    /// (#1969). The owner of the destination is not open to guests: the
+    /// room, its stored copy and the room DID stay the world the guest is
+    /// in, the refusal is toasted in its own words, the travel ends with a
+    /// cooldown as a failed fetch does, and the log says why.
+    #[test]
+    fn a_guests_refused_travel_leaves_the_room_and_toasts_the_refusal() {
+        let mut world = guest_travel_world(Err(GuestRefusal::OptedOut));
+        let before = serde_json::to_value(&world.resource::<LiveRoomRecord>().0).expect("json");
+        world
+            .run_system_cached(poll_portal_travel_tasks)
+            .expect("the poll runs");
+        assert!(
+            !world.contains_resource::<TravelingTo>(),
+            "the travel stayed"
+        );
+        assert!(world.contains_resource::<PortalCooldown>(), "no cooldown");
+        assert_eq!(world.resource::<CurrentRoomDid>().0, "did:plc:alice");
+        assert_eq!(
+            serde_json::to_value(&world.resource::<LiveRoomRecord>().0).expect("json"),
+            before,
+            "the live room changed"
+        );
+        assert_eq!(
+            serde_json::to_value(&world.resource::<crate::state::StoredRoomRecord>().0)
+                .expect("json"),
+            before,
+            "the stored room changed"
+        );
+        let shown: Vec<String> = world
+            .resource::<crate::notify::Toasts>()
+            .shown()
+            .iter()
+            .map(|(_, text)| (*text).to_owned())
+            .collect();
+        assert_eq!(shown, vec![GuestRefusal::OptedOut.sentence().to_string()]);
+        assert!(
+            world.resource::<SessionLog>().iter().any(|event| matches!(
+                &event.payload,
+                EventPayload::PortalTravelFailed { target_did, reason }
+                    if target_did == "did:plc:bob" && reason.contains("OptedOut")
+            )),
+            "no PortalTravelFailed with the reason"
+        );
+    }
+
+    /// The premise of the test above: the same world with an admitted
+    /// travel does change the room DID, so the refusal is what kept it.
+    #[test]
+    fn a_guests_admitted_travel_lands() {
+        let record = RoomRecord::default_for_did("did:plc:bob");
+        let mut world = guest_travel_world(Ok(Ok(Some(record))));
+        world
+            .run_system_cached(poll_portal_travel_tasks)
+            .expect("the poll runs");
+        assert_eq!(world.resource::<CurrentRoomDid>().0, "did:plc:bob");
+    }
+
+    /// **Only a guest is checked, and before anything is fetched** (#1969).
+    /// A refused guest fetches nothing; an admitted one fetches; a
+    /// signed-in traveller is never checked at all.
+    #[test]
+    fn only_a_guests_travel_runs_the_opt_out_check_and_before_the_fetch() {
+        use std::cell::Cell;
+        let run = |guest: bool, verdict: Result<(), GuestRefusal>| {
+            let checked = Cell::new(false);
+            let fetched = Cell::new(false);
+            let outcome = futures_lite::future::block_on(travel_outcome(
+                "did:plc:bob".into(),
+                guest,
+                |did| {
+                    assert_eq!(did, "did:plc:bob");
+                    checked.set(true);
+                    async move { verdict }
+                },
+                |did| {
+                    assert_eq!(did, "did:plc:bob");
+                    fetched.set(true);
+                    async { Ok(None) }
+                },
+            ));
+            (outcome.map(|_| ()), checked.get(), fetched.get())
+        };
+        assert_eq!(
+            run(true, Err(GuestRefusal::OptedOut)),
+            (Err(GuestRefusal::OptedOut), true, false)
+        );
+        assert_eq!(run(true, Ok(())), (Ok(()), true, true));
+        assert_eq!(
+            run(false, Err(GuestRefusal::OptedOut)),
+            (Ok(()), false, true),
+            "a signed-in traveller was checked"
+        );
+    }
+
+    /// **A guest's travel is not remembered as the browser's resume room**
+    /// (#1969): only a signed-in traveller's is.
+    #[test]
+    fn only_a_signed_in_travel_is_remembered_for_the_next_load() {
+        use std::cell::RefCell;
+        let remembered = RefCell::new(Vec::new());
+        remember_travelled_room(true, "did:plc:guestwent", |did| {
+            remembered.borrow_mut().push(did.to_string())
+        });
+        remember_travelled_room(false, "did:plc:accountwent", |did| {
+            remembered.borrow_mut().push(did.to_string())
+        });
+        assert_eq!(remembered.into_inner(), vec!["did:plc:accountwent"]);
     }
 }

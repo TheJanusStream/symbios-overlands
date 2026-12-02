@@ -315,18 +315,6 @@ pub fn destination_line(name: &str, resolving: bool) -> String {
     }
 }
 
-/// The primary button's label once a destination is named (#1227 f250).
-///
-/// The button used to say "Enter the Overlands" for every destination,
-/// which is true and useless: the one thing a link recipient needs to
-/// decide is whose world they are about to authorise into.
-pub fn enter_button_label(name: Option<&str>) -> String {
-    match name {
-        Some(name) => format!("Enter {name}'s world"),
-        None => String::from("Enter the Overlands"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -549,15 +537,11 @@ mod tests {
         assert!(relay_only.contains("relay.evil.example"));
     }
 
-    /// The button says whose world it enters - the one thing a link
-    /// recipient needs in order to decide.
+    /// The card's lead line says whose world the link goes to - the one
+    /// thing a link recipient needs in order to decide. (Its primary button
+    /// says it too, "Visit @alice's world" since #1969: `guest::card_buttons`.)
     #[test]
-    fn the_button_says_where_it_goes() {
-        assert_eq!(enter_button_label(None), "Enter the Overlands");
-        assert_eq!(
-            enter_button_label(Some("@alice.bsky.social")),
-            "Enter @alice.bsky.social's world"
-        );
+    fn the_card_says_where_it_goes() {
         assert!(destination_line("@alice.bsky.social", false).contains("@alice.bsky.social"));
         assert!(destination_line("did:plc:z72i7hd…", true).contains("checking who that is"));
     }

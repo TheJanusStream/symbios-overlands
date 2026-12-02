@@ -2882,6 +2882,66 @@ pub(crate) mod glyph_coverage_tests {
         );
     }
 
+    /// The word for somebody in a world without an account, if it drifted
+    /// (#1969, owner decision 9 of the guest plan: "guest").
+    fn stray_guest_noun(literal: &str) -> Option<&'static str> {
+        [
+            "anonymous",
+            "anonymously",
+            "unauthenticated",
+            "logged-out",
+            "spectator",
+            "spectators",
+            "spectating",
+            "lurker",
+            "lurkers",
+        ]
+        .into_iter()
+        .any(|word| has_word(literal, word))
+        .then_some("somebody in a world without an account is a \"guest\"")
+    }
+
+    /// **A visit without an account has one name, "guest"** (#1969, the
+    /// scan A3 left to the door). The chip says "Guest", the door says
+    /// "Visit without signing in"; nothing on any surface may call the same
+    /// person anonymous, logged-out or a spectator. An account's own state,
+    /// logged in or logged out, is not a name for anybody and is not scanned
+    /// (L8). The door's two files
+    /// must be among the sources every vocabulary scan walks, so their
+    /// copy answers to all of them.
+    #[test]
+    fn ui_copy_calls_somebody_without_an_account_a_guest() {
+        assert!(stray_guest_noun("Browse anonymously").is_some());
+        assert!(stray_guest_noun("A logged-out visitor - nothing is saved").is_some());
+        assert!(
+            stray_guest_noun("You are logged in as @alice.bsky.social").is_none(),
+            "an account's own state is not a name for a guest"
+        );
+        assert!(stray_guest_noun("You have logged out of @alice.bsky.social").is_none());
+        assert!(stray_guest_noun("Spectator mode").is_some());
+        assert!(stray_guest_noun("Visit without signing in").is_none());
+        assert!(stray_guest_noun("Guest at @alice.bsky.social").is_none());
+        assert!(stray_guest_noun("Sign in to build, chat and be seen").is_none());
+        assert!(
+            stray_guest_noun("Log out").is_none(),
+            "the account's own way out is not about a guest"
+        );
+
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let walked = ui_copy_sources();
+        for door in ["src/guest.rs", "src/ui/login/guest.rs"] {
+            assert!(
+                walked.contains(&root.join(door)),
+                "{door} is not walked by the vocabulary scans"
+            );
+        }
+
+        assert_no_drift(
+            stray_guest_noun,
+            "UI copy calling somebody without an account something other than a \"guest\"",
+        );
+    }
+
     /// Every anomaly rule's two sentences are UI copy, so they answer to
     /// the same vocabulary the rest of the app does (#1271 f409).
     ///

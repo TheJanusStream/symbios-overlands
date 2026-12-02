@@ -144,6 +144,9 @@ impl ResumeLatch {
 ///   under it (owner decision 2026-09-22).
 /// * A bad blob (deserialise failure) is silently dropped, so the
 ///   worst-case behaviour is "show the login form anyway."
+///
+/// Waits, unspent, while the door's preflight runs (#1969): a resume that
+/// lands during a visit installs its account over the visit.
 #[allow(clippy::too_many_arguments)]
 pub fn check_wasm_resume(
     mut commands: Commands,
@@ -153,7 +156,13 @@ pub fn check_wasm_resume(
     existing_session: Option<Res<AtprotoSession>>,
     boot: Option<Res<BootParams>>,
     mut latch: ResMut<ResumeLatch>,
+    guest_tasks: Query<(), With<super::guest::GuestBeginTask>>,
 ) {
+    // Not while a visit without signing in is being checked (#1969), and
+    // without spending the latch, so the decision is made once it ends.
+    if !guest_tasks.is_empty() {
+        return;
+    }
     // A callback that starts an exchange also spends this latch (#1960);
     // `existing_complete` then holds for a task spawned before this load's
     // decision, and it sees one spawned this very frame because

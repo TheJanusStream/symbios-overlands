@@ -4,9 +4,11 @@
 //! drawn locally for it, and it must never be taken for an account - no
 //! lookup is made for it, and nothing that checks a DID's shape passes it on.
 //! Its body is a seeded person, whatever family its seed would roll for an
-//! account.
+//! account. Who may be visited is the owner's opt-out label alone (#1969).
 
-use symbios_overlands::guest::{guest_avatar, guest_did};
+use symbios_overlands::guest::{
+    GuestRefusal, NO_UNAUTHENTICATED, ProfileLabel, admission, guest_avatar, guest_did,
+};
 use symbios_overlands::pds::avatar::LocomotionConfig;
 use symbios_overlands::pds::xrpc::{is_did_syntax, is_resolvable_did};
 use symbios_overlands::seeded_defaults::{ChassisFamily, fnv1a_64};
@@ -75,4 +77,45 @@ fn the_guest_avatar_is_a_deterministic_humanoid() {
         other_families > 0,
         "the premise: some of these seeds roll another family for an account"
     );
+}
+
+/// **Admission is the owner's opt-out label and nothing else** (#1969, owner
+/// decisions 1 and 2): a profile with `!no-unauthenticated` set refuses a
+/// guest; a negated one (`neg: true`) counts as not set; other labels, an
+/// empty list and near misses of the value admit - whether or not the owner
+/// has a saved world is no part of it.
+#[test]
+fn admission_refuses_only_the_owners_opt_out_label() {
+    let label = |val: &str, neg: Option<bool>| ProfileLabel {
+        val: val.into(),
+        neg,
+    };
+    let refused = Err(GuestRefusal::OptedOut);
+    let table: Vec<(Vec<ProfileLabel>, Result<(), GuestRefusal>)> = vec![
+        (vec![], Ok(())),
+        (vec![label(NO_UNAUTHENTICATED, None)], refused),
+        (vec![label(NO_UNAUTHENTICATED, Some(false))], refused),
+        (vec![label(NO_UNAUTHENTICATED, Some(true))], Ok(())),
+        (vec![label("porn", None), label("!hide", None)], Ok(())),
+        (
+            vec![label("porn", None), label(NO_UNAUTHENTICATED, None)],
+            refused,
+        ),
+        // A withdrawal beside a standing label: the standing one still asks.
+        (
+            vec![
+                label(NO_UNAUTHENTICATED, Some(true)),
+                label(NO_UNAUTHENTICATED, None),
+            ],
+            refused,
+        ),
+        // Near misses are other values.
+        (vec![label("no-unauthenticated", None)], Ok(())),
+        (vec![label("!No-Unauthenticated", None)], Ok(())),
+        (vec![label(" !no-unauthenticated", None)], Ok(())),
+    ];
+    for (labels, want) in table {
+        assert_eq!(admission(&labels), want, "{labels:?}");
+    }
+    assert_eq!(NO_UNAUTHENTICATED, "!no-unauthenticated");
 }

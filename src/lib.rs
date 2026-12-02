@@ -565,6 +565,14 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
             Update,
             ui::login::resolve_boot_destination.run_if(in_state(AppState::Login)),
         )
+        // The door's preflight (#1969): a visit without signing in, admitted
+        // into `Loading` or refused onto the card. Only on the sign-in
+        // screen, and a preflight still running when it goes is dropped.
+        .add_systems(
+            Update,
+            ui::login::poll_guest_begin_task.run_if(in_state(AppState::Login)),
+        )
+        .add_systems(OnExit(AppState::Login), ui::login::cancel_guest_begin_tasks)
         .add_systems(
             EguiPrimaryContextPass,
             (

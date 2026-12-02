@@ -76,6 +76,11 @@ pub struct BootParams {
     pub autosubmit: bool,
     /// Which door the params came through ([`BootSource`]).
     pub source: BootSource,
+    /// Native `--guest` (#1969): visit the `--did` world without signing in.
+    /// Only the shell can set it - a URL has no such key, and
+    /// [`entry_plan`] reads it only for [`BootSource::Cli`] - because a
+    /// link never presses anything for the person it was sent to (#1227).
+    pub guest: bool,
 }
 
 /// What the login form should do about a destination it was handed
@@ -94,6 +99,9 @@ pub enum EntryPlan {
     Confirm,
     /// Submit without asking.
     Auto,
+    /// Visit without signing in, without asking (#1969): native
+    /// `--did X --guest`, typed at this machine's shell.
+    AutoGuest,
 }
 
 /// Set once this session's boot params have actually carried somebody into
@@ -131,6 +139,12 @@ pub struct BootEntrySpent;
 /// in the same query string as the destination, and they were rendered
 /// inside a collapsed fold. A link that repoints a stranger's
 /// infrastructure must not be able to spend their click for them.
+///
+/// `--guest` (#1969) turns the shell's [`EntryPlan::Auto`] into
+/// [`EntryPlan::AutoGuest`] under exactly the same conditions, the override
+/// rule included: an override says the person meant to sign in somewhere,
+/// so the card asks. A link's `guest` is never read - nothing a URL carries
+/// presses a button.
 pub fn entry_plan(params: &BootParams, spent: bool, has_persisted: bool) -> EntryPlan {
     if !params.autosubmit {
         return EntryPlan::Idle;
@@ -140,7 +154,11 @@ pub fn entry_plan(params: &BootParams, spent: bool, has_persisted: bool) -> Entr
     }
     let overrides_infrastructure = params.pds.is_some() || params.relay.is_some();
     if params.source == BootSource::Cli && !spent && !overrides_infrastructure {
-        return EntryPlan::Auto;
+        return if params.guest {
+            EntryPlan::AutoGuest
+        } else {
+            EntryPlan::Auto
+        };
     }
     // Everything else still NAMES the destination and pre-fills the form -
     // a spent link is one click from a retry, which is what #1230 f19 asked
@@ -376,11 +394,18 @@ fn take_stashed_params() -> Option<BootParams> {
 }
 
 /// Native build: parse argv via clap. The CLI flags mirror the WASM URL
-/// query keys 1:1 so a landmark link can be hand-translated.
+/// query keys 1:1 so a landmark link can be hand-translated; `--guest` is
+/// the one flag a link has no key for (#1969).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn detect() -> BootParams {
     use clap::Parser;
-    let args = CliArgs::parse();
+    params_from_cli(CliArgs::parse())
+}
+
+/// [`BootParams`] from parsed argv. Split from [`detect`] so the flags'
+/// meaning is testable without the process's own arguments.
+#[cfg(not(target_arch = "wasm32"))]
+fn params_from_cli(args: CliArgs) -> BootParams {
     let mut params = BootParams {
         source: BootSource::Cli,
         ..BootParams::default()
@@ -401,6 +426,9 @@ pub fn detect() -> BootParams {
     if let Some(relay) = args.relay.and_then(non_empty) {
         params.relay = Some(relay);
     }
+    // A visit needs a world to visit: clap refuses `--guest` without
+    // `--did`, and a blank `--did` names none either.
+    params.guest = args.guest && params.target_did.is_some();
     params
 }
 
@@ -463,6 +491,10 @@ struct CliArgs {
     /// Override the relay host (e.g. `relay.example.com`).
     #[arg(long, value_name = "HOST")]
     relay: Option<String>,
+    /// Visit the `--did` world without signing in, as a guest: walk alone,
+    /// nothing you build or change is saved.
+    #[arg(long, requires = "did")]
+    guest: bool,
 }
 
 // ────────────────────────────────────────────────────────────────────────
@@ -758,6 +790,36 @@ mod landmark_link_tests {
         assert_eq!(restored.target_pos.and_then(|p| p.y), None);
     }
 
+    /// **A web link never visits by itself** (#1969, #1227): `guest=` is no
+    /// key of ours, so a link carrying it parses as the same link without
+    /// it - a card that asks - and a stashed copy brings none back.
+    #[test]
+    fn a_web_guest_parameter_has_no_effect() {
+        for query in [
+            "did=did%3Aplc%3Afriend&guest=1",
+            "did=did%3Aplc%3Afriend&guest=true",
+            "guest&did=did%3Aplc%3Afriend",
+        ] {
+            let parsed = parse_query(query);
+            assert!(!parsed.params.guest, "{query}");
+            assert_eq!(parsed.params.source, BootSource::Link);
+            assert_eq!(
+                entry_plan(&parsed.params, false, false),
+                EntryPlan::Confirm,
+                "{query}: a link asks"
+            );
+            let restored = parse_query(&encode_our_params(&parsed.params)).params;
+            assert!(!restored.guest, "{query}: the stash");
+        }
+        // Even a link whose params somehow said guest is never pressed:
+        // `entry_plan` reads `guest` for the shell only.
+        let forged = BootParams {
+            guest: true,
+            ..parse_query("did=did%3Aplc%3Afriend").params
+        };
+        assert_eq!(entry_plan(&forged, false, false), EntryPlan::Confirm);
+    }
+
     /// Nothing to stash stays nothing - an empty encode must not write a
     /// stash that a later plain visit would read back as a destination.
     #[test]
@@ -869,6 +931,54 @@ mod tests {
         assert!(link.contains("did=did%3Aplc%3Aabc"), "link was: {link}");
         assert!(link.contains("pos=10.00,5.00,-3.00"), "link was: {link}");
         assert!(link.contains("rot=90.0"), "link was: {link}");
+    }
+
+    /// `--guest` (#1969): the shell's visit without signing in. It needs a
+    /// `--did` (clap refuses it alone), it marks the params a guest's, and
+    /// the plan is `AutoGuest` exactly where `--did` alone would be `Auto`:
+    /// unspent, no override. Spent (#1230 f19) or with an override (#1227
+    /// f294) the card asks instead, from either flag set.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_guest_flag_needs_a_did_and_visits_only_where_did_would_sign_in() {
+        use clap::Parser;
+        let parse = |argv: &[&str]| {
+            CliArgs::try_parse_from(
+                std::iter::once("symbios-overlands").chain(argv.iter().copied()),
+            )
+        };
+        let err = parse(&["--guest"]).expect_err("--guest without --did");
+        assert_eq!(err.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+
+        let guest =
+            params_from_cli(parse(&["--did", "did:plc:friend", "--guest"]).expect("parses"));
+        assert!(guest.guest);
+        assert_eq!(guest.source, BootSource::Cli);
+        assert_eq!(guest.target_did.as_deref(), Some("did:plc:friend"));
+        assert_eq!(entry_plan(&guest, false, false), EntryPlan::AutoGuest);
+        assert_eq!(
+            entry_plan(&guest, true, false),
+            EntryPlan::Confirm,
+            "a spent --guest is never re-fired"
+        );
+        let with_relay = params_from_cli(
+            parse(&["--did=did:plc:friend", "--guest", "--relay=relay.example"]).expect("parses"),
+        );
+        assert_eq!(entry_plan(&with_relay, false, false), EntryPlan::Confirm);
+
+        let plain = params_from_cli(parse(&["--did", "did:plc:friend"]).expect("parses"));
+        assert!(!plain.guest);
+        assert_eq!(entry_plan(&plain, false, false), EntryPlan::Auto);
+        assert_eq!(entry_plan(&plain, true, false), EntryPlan::Confirm);
+
+        // A blank --did names no world, so there is nothing to visit.
+        let blank = params_from_cli(parse(&["--did", " ", "--guest"]).expect("parses"));
+        assert!(!blank.guest);
+        assert_eq!(entry_plan(&blank, false, false), EntryPlan::Idle);
+
+        let none = params_from_cli(parse(&[]).expect("parses"));
+        assert!(!none.guest);
+        assert_eq!(entry_plan(&none, false, false), EntryPlan::Idle);
     }
 
     #[test]

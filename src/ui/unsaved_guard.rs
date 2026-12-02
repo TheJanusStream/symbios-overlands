@@ -533,8 +533,12 @@ pub fn unsaved_guard_ui(
     // Portal hops are milestone events the analyzer's timeline renders
     // (#1144); this is where a travel is actually committed.
     mut session_log: ResMut<crate::diagnostics::SessionLog>,
+    // Whether a guest is travelling (#1969): a guest's portal travel asks
+    // the destination's owner first, as the sign-in card's door does.
+    visit: Option<Res<crate::guest::GuestVisit>>,
 ) {
     let now = time.elapsed_secs_f64();
+    let guest = visit.is_some();
     let owns_room = match (session.as_deref(), current_room.as_deref()) {
         (Some(session), Some(room)) => session.did == room.0,
         _ => false,
@@ -566,6 +570,7 @@ pub fn unsaved_guard_ui(
                     &mut next_state,
                     &mut session_log,
                     now,
+                    guest,
                 );
                 return;
             } else {
@@ -592,6 +597,7 @@ pub fn unsaved_guard_ui(
                     &mut next_state,
                     &mut session_log,
                     now,
+                    guest,
                 );
                 return;
             }
@@ -687,6 +693,7 @@ pub fn unsaved_guard_ui(
                         &mut next_state,
                         &mut session_log,
                         now,
+                        guest,
                     );
                 }
             });
@@ -812,6 +819,7 @@ pub fn unsaved_guard_ui(
                         &mut next_state,
                         &mut session_log,
                         now,
+                        guest,
                     );
                 }
             });
@@ -833,6 +841,7 @@ fn proceed(
     next_state: &mut NextState<AppState>,
     session_log: &mut crate::diagnostics::SessionLog,
     now: f64,
+    guest: bool,
 ) {
     match action {
         GuardedAction::PortalTravel {
@@ -848,6 +857,7 @@ fn proceed(
                 target_did.clone(),
                 target_label.clone(),
                 *target_pos,
+                guest,
             );
         }
         GuardedAction::Logout => {

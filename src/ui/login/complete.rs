@@ -150,15 +150,10 @@ pub(crate) fn install_completed_session(
 /// answers nothing about the account, and signing in from the guest view
 /// still wants it.
 ///
+/// Called by the door's preflight, `guest::poll_guest_begin_task` (#1969),
+/// once the visit is admitted.
+///
 /// [`GuestVisit`]: crate::guest::GuestVisit
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the door that starts a visit is slice A4 (#1969); this expectation \
-                  fails the build the day it lands, so it cannot outlive its reason"
-    )
-)]
 pub(crate) fn install_guest_visit(
     commands: &mut Commands,
     next_state: &mut NextState<AppState>,

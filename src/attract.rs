@@ -90,8 +90,9 @@ pub struct AttractReroll;
 #[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoginActivity {
     /// An authorization round-trip is in flight: the PAR + `authorize`
-    /// initiation, the code → token exchange, or (wasm) the
-    /// persisted-session resume.
+    /// initiation, the code → token exchange, (wasm) the persisted-session
+    /// resume, or a visit's preflight (#1969) - anything that hands the
+    /// screen over to `Loading` when it lands.
     pub auth_in_flight: bool,
     /// The boot params' auto-submit has already fired this Login entry -
     /// what `boot_params::entry_plan` needs to tell an armed plan from a
@@ -143,10 +144,13 @@ pub fn start_attract_scene(
     // longer submits itself, so `autosubmit && !autosubmitted` is now a
     // state the form sits in indefinitely - reading it as "about to fire"
     // would suppress the backdrop for the whole login.
+    //
+    // The shell's `--did X --guest` (#1969) fires the same way, into a
+    // visit's preflight instead of a sign-in.
     if let Some(boot) = boot.as_deref()
         && matches!(
             crate::boot_params::entry_plan(boot, activity.autosubmitted, false),
-            crate::boot_params::EntryPlan::Auto
+            crate::boot_params::EntryPlan::Auto | crate::boot_params::EntryPlan::AutoGuest
         )
     {
         return;
@@ -384,6 +388,48 @@ mod tests {
             .find(|ms| draws(*ms) == SourceKind::Procedural)
             .expect("three seeds in four draw their own");
         assert_eq!(demo_world_after(own).0, format!("did:attract:{own:x}"));
+    }
+
+    /// **An armed `--guest` holds the backdrop off like an armed `--did`**
+    /// (#1969). The shell's visit fires on the first idle frame and hands
+    /// the screen over, so a demo world seeded then would be built only to
+    /// be thrown away; once it has fired (and maybe failed back to the
+    /// form) the screen is idle and the backdrop comes.
+    #[test]
+    fn an_armed_guest_visit_holds_the_backdrop_like_an_armed_sign_in() {
+        use bevy::ecs::system::RunSystemOnce;
+        for guest in [false, true] {
+            let mut app = App::new();
+            app.init_resource::<LoginActivity>();
+            app.insert_resource(LoginScreenSettings {
+                world_backdrop: true,
+                ..LoginScreenSettings::default()
+            });
+            app.insert_resource(crate::boot_params::BootParams {
+                target_did: Some("did:plc:friend".into()),
+                autosubmit: true,
+                source: crate::boot_params::BootSource::Cli,
+                guest,
+                ..Default::default()
+            });
+            app.world_mut()
+                .run_system_once(start_attract_scene)
+                .expect("the backdrop start runs");
+            assert!(
+                !app.world().contains_resource::<AttractScene>(),
+                "guest {guest}: seeded behind an armed entry"
+            );
+            app.world_mut()
+                .resource_mut::<LoginActivity>()
+                .autosubmitted = true;
+            app.world_mut()
+                .run_system_once(start_attract_scene)
+                .expect("the backdrop start runs");
+            assert!(
+                app.world().contains_resource::<AttractScene>(),
+                "guest {guest}: no backdrop once the entry has fired"
+            );
+        }
     }
 
     /// The post-deploy check (#1963, scripts/smoke_check.mjs) waits for the
