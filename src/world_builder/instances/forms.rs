@@ -121,6 +121,14 @@ impl Forms {
         }
     }
 
+    /// Drop every form (#1976): the outside-media policy switched, and a
+    /// form's near parts carry materials that were painted - or left
+    /// blank - under the policy before. A build still drawing from one
+    /// keeps it alive until it is taken down.
+    pub(super) fn clear(&mut self) {
+        self.held.clear();
+    }
+
     /// The forms kept under `key`, if any.
     pub(super) fn get(&mut self, key: u64) -> Option<Arc<Form>> {
         self.clock += 1;

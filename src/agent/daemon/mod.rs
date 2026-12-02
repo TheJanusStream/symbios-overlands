@@ -273,6 +273,19 @@ fn wear_the_airplane(
 }
 
 /// `@handle (did)`, or the bare DID when the admin was named by one.
+/// Refuse what a held agent cannot do: on a journey it is travelling; in a
+/// world rebuilt where it stands (#1976) it is going nowhere, and is told
+/// the one reason every surface gives for that.
+fn refuse_while_held(world: &World) -> Result<(), String> {
+    match world.get_resource::<crate::state::TravelingTo>() {
+        None => Ok(()),
+        Some(held) if held.phase == crate::state::TravelPhase::Rebuilding => {
+            Err(crate::state::WORLD_REBUILDING_REASON.to_owned())
+        }
+        Some(_) => Err("the agent is travelling".to_owned()),
+    }
+}
+
 fn admin_name(admin: &Admin) -> String {
     match &admin.handle {
         Some(handle) => format!("@{handle} ({})", admin.did),
@@ -429,6 +442,32 @@ fn hundredths3(point: Vec3) -> [f64; 3] {
 
 #[cfg(test)]
 mod tests {
+    /// #1976: a held agent is refused with the reason that is true - a
+    /// journey is travelling, a world rebuilt where it stands is not.
+    #[test]
+    fn a_held_agent_is_told_why() {
+        use crate::state::{TravelPhase, TravelingTo};
+        let mut world = bevy::prelude::World::new();
+        assert_eq!(super::refuse_while_held(&world), Ok(()));
+        let mut marker = TravelingTo {
+            target_did: "did:plc:home".into(),
+            target_pos: None,
+            target_label: None,
+            phase: TravelPhase::Rebuilding,
+        };
+        world.insert_resource(marker.clone());
+        assert_eq!(
+            super::refuse_while_held(&world),
+            Err(crate::state::WORLD_REBUILDING_REASON.to_owned())
+        );
+        marker.phase = TravelPhase::Building;
+        world.insert_resource(marker);
+        assert_eq!(
+            super::refuse_while_held(&world),
+            Err("the agent is travelling".to_owned())
+        );
+    }
+
     use super::*;
 
     /// THE CASE: `status` printed `facing: [-0.15000000596046448, ...]`

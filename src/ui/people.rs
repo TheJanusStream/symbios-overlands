@@ -146,7 +146,7 @@ const OLDER_BUILD: &str =
 pub fn visit_block_reason(
     peer: &RemotePeer,
     already_here: bool,
-    traveling: bool,
+    traveling: Option<crate::state::TravelPhase>,
     guarded: bool,
 ) -> Option<&'static str> {
     if peer.did.is_none() {
@@ -158,8 +158,12 @@ pub fn visit_block_reason(
     if peer.muted {
         return Some("You've muted this person.");
     }
-    if traveling {
-        return Some("You're already travelling somewhere.");
+    match traveling {
+        Some(crate::state::TravelPhase::Rebuilding) => {
+            return Some(crate::state::WORLD_REBUILDING_REASON);
+        }
+        Some(_) => return Some("You're already travelling somewhere."),
+        None => {}
     }
     if guarded {
         return Some("Finish or discard your unsaved edits first.");
@@ -599,7 +603,7 @@ pub fn people_ui(
                                     let visit_blocked = visit_block_reason(
                                         &peer,
                                         already_here,
-                                        deps.traveling.is_some(),
+                                        deps.traveling.as_deref().map(|t| t.phase),
                                         deps.guard.is_some(),
                                     );
                                     let visit = ui
@@ -1728,33 +1732,39 @@ mod gate_tests {
     /// screen.
     #[test]
     fn every_reason_visit_is_unavailable_has_a_sentence() {
+        use crate::state::TravelPhase;
         let them = peer(Some("did:plc:them"), false);
-        assert_eq!(visit_block_reason(&them, false, false, false), None);
+        assert_eq!(visit_block_reason(&them, false, None, false), None);
 
         assert!(
-            visit_block_reason(&them, true, false, false)
+            visit_block_reason(&them, true, None, false)
                 .expect("blocked")
                 .contains("already in their world")
         );
         assert!(
-            visit_block_reason(&them, false, true, false)
+            visit_block_reason(&them, false, Some(TravelPhase::Fetching), false)
                 .expect("blocked")
                 .contains("travelling")
         );
         assert!(
-            visit_block_reason(&them, false, false, true)
+            visit_block_reason(&them, false, None, true)
                 .expect("blocked")
                 .contains("unsaved")
         );
         assert!(
-            visit_block_reason(&peer(Some("did:plc:them"), true), false, false, false)
+            visit_block_reason(&peer(Some("did:plc:them"), true), false, None, false)
                 .expect("blocked")
                 .contains("muted")
         );
         assert!(
-            visit_block_reason(&peer(None, false), false, false, false)
+            visit_block_reason(&peer(None, false), false, None, false)
                 .expect("blocked")
                 .contains("identifying")
+        );
+        // #1976: a world rebuilt where the player stands is no journey.
+        assert_eq!(
+            visit_block_reason(&them, false, Some(TravelPhase::Rebuilding), false),
+            Some(crate::state::WORLD_REBUILDING_REASON)
         );
     }
 }

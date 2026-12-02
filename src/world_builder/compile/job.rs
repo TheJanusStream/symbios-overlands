@@ -71,6 +71,42 @@ pub struct CompiledWorld {
     pub(super) placed: Vec<Option<String>>,
 }
 
+/// A request to build the shown world again from scratch, from the live
+/// record as it stands (#1976).
+///
+/// The compile replans on a change of the live record or the heightmap. A
+/// switch of the outside-media policy is neither, and stamping
+/// `LiveRoomRecord` to fake one would reach every other reader of that
+/// stamp: the undo capture, the peer broadcast, the ambient settle window,
+/// the terrain, roads, lots, grass and instance followers, the editors.
+/// So the compile ORs this into its record change instead, and resets
+/// [`CompiledWorld`] as it takes it: every unit is planned anew, which is a
+/// full rebuild - the flat `RoomEntity` sweep and every placement queued.
+///
+/// Written only by `world_builder::media_rebuild`; taken by
+/// `compile_room_record`, which writes it only on the frame it is pending.
+#[derive(Resource, Default, Debug)]
+pub struct ReplanRequest {
+    pending: bool,
+}
+
+impl ReplanRequest {
+    /// Ask for a full rebuild on the compile's next run.
+    pub(crate) fn request(&mut self) {
+        self.pending = true;
+    }
+
+    /// Whether a rebuild is asked for and not yet taken.
+    pub(crate) fn is_pending(&self) -> bool {
+        self.pending
+    }
+
+    /// Take the request: `true` once per request.
+    pub(super) fn take(&mut self) -> bool {
+        std::mem::take(&mut self.pending)
+    }
+}
+
 /// The in-flight sliced compile job, if any. At most one exists; a
 /// record change while a job is active re-plans the queue against the
 /// units committed so far (the in-progress unit is aborted and

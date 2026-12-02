@@ -189,6 +189,13 @@ impl InstanceBuilds {
         (shared.given.0, shared.given.1, shared.cut)
     }
 
+    /// Let go of every baked form (#1976), so the sets the next compile
+    /// spawns bake theirs again, with their materials built under the
+    /// outside-media policy now standing.
+    pub(crate) fn forget_forms(&mut self) {
+        self.forms.clear();
+    }
+
     /// Whether every set the room has spawned is drawn: what a renderer
     /// waits for before it takes its picture.
     pub(crate) fn is_idle(&self) -> bool {
@@ -1245,6 +1252,39 @@ mod tests {
                 .count()
         });
         assert_eq!(hidden, 0, "no template grown again");
+        run_to_idle(&mut app);
+        assert_eq!(app.world().resource::<InstanceBuilds>().forms.len(), 1);
+    }
+
+    /// #1976: forms let go because the outside-media policy switched are
+    /// baked again by the set the rebuild spawns - a form holds its parts'
+    /// materials, and one baked under the policy before would show what the
+    /// switch now refuses, or leave blank what it now allows.
+    #[test]
+    fn a_set_respawned_after_its_forms_are_forgotten_bakes_again() {
+        let mut app = instances_app(vec![vec![InstanceCopy::at(0.0, 0.0, 0.0)]]);
+        let first = anchor(&mut app, 0);
+        run_to_idle(&mut app);
+        assert_eq!(app.world().resource::<InstanceBuilds>().forms.len(), 1);
+        app.world_mut()
+            .resource_mut::<InstanceBuilds>()
+            .forget_forms();
+        assert_eq!(app.world().resource::<InstanceBuilds>().forms.len(), 0);
+        app.world_mut().entity_mut(first).despawn();
+        app.update();
+        let second = anchor(&mut app, 0);
+        app.update();
+        let world = app.world_mut();
+        let hidden = world.get::<Children>(second).map_or(0, |children| {
+            children
+                .iter()
+                .filter(|child| world.get::<Visibility>(*child) == Some(&Visibility::Hidden))
+                .count()
+        });
+        assert!(
+            hidden > 0,
+            "the set drew from a form baked before the switch"
+        );
         run_to_idle(&mut app);
         assert_eq!(app.world().resource::<InstanceBuilds>().forms.len(), 1);
     }

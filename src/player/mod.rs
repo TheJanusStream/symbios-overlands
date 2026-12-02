@@ -117,6 +117,7 @@ pub use portal::PortalContact;
 pub use portal::PortalCooldown;
 pub use portal::PortalTravelTask;
 pub(crate) use portal::begin_portal_travel;
+pub(crate) use portal::end_journey_unarrived;
 pub use preset::{
     AirplanePreset, CarPreset, HelicopterPreset, HoverBoatPreset, HumanoidPreset, VehicleChassis,
 };
@@ -759,6 +760,68 @@ fn avatar_visuals_row_selected(hold: Res<RigHold>) -> bool {
 #[derive(Component)]
 pub(super) struct VisualsEditFreeze;
 
+/// What the chassis was doing the moment a world rebuild began to hold it
+/// (#1976), handed back when the hold lets go.
+///
+/// The hold is the travel freeze ([`freeze_local_avatar_while_editing`]),
+/// which clears the body's momentum - right for an arrival, which lands at
+/// the destination at rest, and wrong for a world built again around a
+/// player who has gone nowhere: an airplane let go at no speed falls out of
+/// the sky. So `world_builder::media_rebuild` puts this on the chassis as
+/// the hold begins, and the release gives the body its momentum back.
+///
+/// Given back only by the hold that kept it: the rebuild's gate marks it
+/// [`Self::release`]d as it lets go, and the freeze hands it back on that
+/// release alone, to the chassis it was kept for. A journey taking the
+/// marker over lands at rest and drops it, as does a release that finds the
+/// body still held by something else (a gizmo) or a body that has become
+/// another vehicle meanwhile.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct HeldMomentum {
+    pub(crate) linear: Vec3,
+    pub(crate) angular: Vec3,
+    /// The locomotion the body had ([`crate::pds::LocomotionConfig::kind_tag`]).
+    chassis: Option<&'static str>,
+    /// Whether the rebuild's hold has let go.
+    released: bool,
+}
+
+impl HeldMomentum {
+    pub(crate) fn new(linear: Vec3, angular: Vec3, chassis: Option<&'static str>) -> Self {
+        Self {
+            linear,
+            angular,
+            chassis,
+            released: false,
+        }
+    }
+
+    /// The rebuild's hold has let go: hand the momentum back on the release.
+    pub(crate) fn release(&mut self) {
+        if !self.released {
+            self.released = true;
+        }
+    }
+
+    /// Whether the rebuild's hold has let go.
+    #[cfg(test)]
+    pub(crate) fn released(&self) -> bool {
+        self.released
+    }
+}
+
+/// Drop every kept momentum on the local player: a journey lands at rest
+/// (#1976). Queued by `portal::begin_portal_travel`.
+pub(crate) fn drop_held_momentum(world: &mut World) {
+    let held: Vec<Entity> = world
+        .query_filtered::<Entity, (With<LocalPlayer>, With<HeldMomentum>)>()
+        .iter(world)
+        .collect();
+    for entity in held {
+        world.entity_mut(entity).remove::<HeldMomentum>();
+    }
+}
+
 /// Hold the local player's chassis frozen while a gizmo is aimed at the
 /// avatar or at something it wears ([`RigHold::still`]), and while a
 /// portal travel is in flight: the body takes avian's `RigidBodyDisabled`
@@ -816,6 +879,8 @@ fn freeze_local_avatar_while_editing(
     mut commands: Commands,
     hold: Res<RigHold>,
     traveling: Option<Res<crate::state::TravelingTo>>,
+    // The vehicle now, which kept momentum must still belong to (#1976).
+    live: Option<Res<crate::state::LiveAvatarRecord>>,
     mut q: Query<
         (
             Entity,
@@ -823,6 +888,7 @@ fn freeze_local_avatar_while_editing(
             &mut AngularVelocity,
             Has<VisualsEditFreeze>,
             Has<RigidBodyDisabled>,
+            Option<&HeldMomentum>,
         ),
         (With<LocalPlayer>, With<RigidBody>),
     >,
@@ -832,7 +898,18 @@ fn freeze_local_avatar_while_editing(
     // leave the chassis loose under gravity/physics, so aircraft sagged
     // and boats drifted through the fetch. Same freeze/release either way.
     let held = hold.still || traveling.is_some();
-    for (entity, mut lin, mut ang, frozen, disabled) in q.iter_mut() {
+    // A journey holds the body now: it lands at rest, whatever a rebuild's
+    // hold kept (#1976) - the unsaved-edits guard may start one over it.
+    let journey = traveling
+        .as_deref()
+        .is_some_and(|t| t.phase != crate::state::TravelPhase::Rebuilding);
+    let chassis = live.as_deref().map(|live| live.0.locomotion.kind_tag());
+    for (entity, mut lin, mut ang, frozen, disabled, momentum) in q.iter_mut() {
+        // Kept momentum the rebuild let go of while a gizmo still holds the
+        // body is not the body's any more by the time the gizmo lets go.
+        if momentum.is_some_and(|m| journey || (m.released && hold.still)) {
+            commands.entity(entity).try_remove::<HeldMomentum>();
+        }
         if held {
             if lin.0 != Vec3::ZERO {
                 lin.0 = Vec3::ZERO;
@@ -846,9 +923,19 @@ fn freeze_local_avatar_while_editing(
                     .try_insert((VisualsEditFreeze, RigidBodyDisabled));
             }
         } else if frozen {
+            // A world rebuilt around the player (#1976): it goes on as it
+            // was going when the hold began - given back by the rebuild's
+            // own release, to the vehicle it was kept for.
+            if let Some(momentum) = momentum
+                && momentum.released
+                && momentum.chassis == chassis
+            {
+                lin.0 = momentum.linear;
+                ang.0 = momentum.angular;
+            }
             commands
                 .entity(entity)
-                .try_remove::<(RigidBodyDisabled, VisualsEditFreeze)>();
+                .try_remove::<(RigidBodyDisabled, VisualsEditFreeze, HeldMomentum)>();
             commands.queue(move |world: &mut World| rejoin_broad_phase(world, entity));
         }
     }
@@ -1183,6 +1270,148 @@ mod freeze_tests {
             .iter()
             .copied()
             .collect()
+    }
+
+    const LINEAR: Vec3 = Vec3::new(0.0, 1.5, 42.0);
+    const ANGULAR: Vec3 = Vec3::new(0.0, 0.3, 0.0);
+
+    /// A moving body holding `momentum`, frozen by a rebuild's marker.
+    fn rebuild_held(momentum: HeldMomentum) -> (World, Entity) {
+        let mut world = World::new();
+        world.init_resource::<RigHold>();
+        let body = world
+            .spawn((
+                LocalPlayer,
+                RigidBody::Dynamic,
+                LinearVelocity(LINEAR),
+                AngularVelocity(ANGULAR),
+                momentum,
+            ))
+            .id();
+        world.insert_resource(rebuild_marker(crate::state::TravelPhase::Rebuilding));
+        run_freeze(&mut world);
+        let held = world.entity(body);
+        assert!(
+            held.contains::<RigidBodyDisabled>(),
+            "the rebuild did not hold"
+        );
+        assert_eq!(held.get::<LinearVelocity>().map(|v| v.0), Some(Vec3::ZERO));
+        (world, body)
+    }
+
+    fn rebuild_marker(phase: crate::state::TravelPhase) -> crate::state::TravelingTo {
+        crate::state::TravelingTo {
+            target_did: "did:plc:home".into(),
+            target_pos: None,
+            target_label: None,
+            phase,
+        }
+    }
+
+    fn run_freeze(world: &mut World) {
+        world
+            .run_system_once(freeze_local_avatar_while_editing)
+            .expect("the freeze runs");
+    }
+
+    /// The rebuild's gate lets go: the marker goes, the momentum is its own.
+    fn let_go(world: &mut World, body: Entity) {
+        world.remove_resource::<crate::state::TravelingTo>();
+        if let Some(mut momentum) = world.get_mut::<HeldMomentum>(body) {
+            momentum.release();
+        }
+    }
+
+    /// What the body moves with after the freeze runs again, and whether it
+    /// still keeps a momentum.
+    fn after_release(world: &mut World, body: Entity) -> (Vec3, Vec3, bool, bool) {
+        run_freeze(world);
+        let at = world.entity(body);
+        (
+            at.get::<LinearVelocity>().map_or(Vec3::NAN, |v| v.0),
+            at.get::<AngularVelocity>().map_or(Vec3::NAN, |v| v.0),
+            at.contains::<RigidBodyDisabled>(),
+            at.contains::<HeldMomentum>(),
+        )
+    }
+
+    /// #1976: a world rebuilt around the player holds the body as a journey
+    /// does, and its own release gives the body the momentum it had when
+    /// the hold began - an airplane held in the air flies on rather than
+    /// stalling from a standstill. The kept momentum goes with the hold.
+    #[test]
+    fn a_rebuild_hold_gives_the_body_back_its_momentum() {
+        let (mut world, body) = rebuild_held(HeldMomentum::new(LINEAR, ANGULAR, None));
+        let_go(&mut world, body);
+        assert_eq!(
+            after_release(&mut world, body),
+            (LINEAR, ANGULAR, false, false)
+        );
+    }
+
+    /// #1976: the momentum is handed back only by the rebuild's own release.
+    /// The unsaved-edits guard starting a journey over the rebuild's marker
+    /// lands at rest; a gizmo still holding the body when the rebuild lets
+    /// go leaves it at rest when the gizmo does; and a body that became
+    /// another vehicle meanwhile is not given the old one's momentum.
+    #[test]
+    fn only_the_rebuilds_own_release_gives_the_momentum_back() {
+        // A journey takes the marker over, and lands.
+        let (mut world, body) = rebuild_held(HeldMomentum::new(LINEAR, ANGULAR, None));
+        world.insert_resource(rebuild_marker(crate::state::TravelPhase::Fetching));
+        run_freeze(&mut world);
+        assert!(
+            !world.entity(body).contains::<HeldMomentum>(),
+            "a journey kept it"
+        );
+        world.remove_resource::<crate::state::TravelingTo>();
+        assert_eq!(
+            after_release(&mut world, body),
+            (Vec3::ZERO, Vec3::ZERO, false, false)
+        );
+
+        // A gizmo outlasts the rebuild's hold.
+        let (mut world, body) = rebuild_held(HeldMomentum::new(LINEAR, ANGULAR, None));
+        world.resource_mut::<RigHold>().still = true;
+        let_go(&mut world, body);
+        assert_eq!(
+            after_release(&mut world, body),
+            (Vec3::ZERO, Vec3::ZERO, true, false),
+            "the gizmo's hold kept the rebuild's momentum"
+        );
+        world.resource_mut::<RigHold>().still = false;
+        assert_eq!(
+            after_release(&mut world, body),
+            (Vec3::ZERO, Vec3::ZERO, false, false)
+        );
+
+        // The vehicle changed in place while held.
+        let record = crate::pds::avatar::AvatarRecord::default_for_did("did:plc:momentum");
+        let now = record.locomotion.kind_tag();
+        let (mut world, body) =
+            rebuild_held(HeldMomentum::new(LINEAR, ANGULAR, Some("another vehicle")));
+        world.insert_resource(crate::state::LiveAvatarRecord(record));
+        assert_ne!(now, "another vehicle");
+        let_go(&mut world, body);
+        assert_eq!(
+            after_release(&mut world, body),
+            (Vec3::ZERO, Vec3::ZERO, false, false),
+            "another vehicle was given the old one's momentum"
+        );
+    }
+
+    /// #1976: a journey lands at rest - starting one drops any kept momentum
+    /// on the local player, and on it alone.
+    #[test]
+    fn a_journey_drops_kept_momentum() {
+        let mut world = World::new();
+        let player = world
+            .spawn((LocalPlayer, HeldMomentum::new(LINEAR, ANGULAR, None)))
+            .id();
+        let other = world.spawn(HeldMomentum::new(LINEAR, ANGULAR, None)).id();
+        drop_held_momentum(&mut world);
+        assert!(!world.entity(player).contains::<HeldMomentum>());
+        assert!(world.entity(other).contains::<HeldMomentum>());
     }
 
     /// A gizmo on a worn prop (the visuals row is NOT selected, so the walk

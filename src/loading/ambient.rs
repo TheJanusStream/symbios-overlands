@@ -543,6 +543,29 @@ impl AmbientSettle {
     fn rebake_ready(&self) -> bool {
         self.remaining <= 0.0 && self.audio_remaining <= 0.0
     }
+
+    /// Start the shared quiet window over for a rebuild of the world on
+    /// screen (#1976): the rebuild's compile is the stall the window keeps a
+    /// new bed's onset out of, and it stamps no record change that would
+    /// arm it.
+    pub(crate) fn arm_for_rebuild(&mut self) {
+        self.remaining = AMBIENT_SETTLE_SECS;
+    }
+
+    /// Time left on the shared quiet window.
+    #[cfg(test)]
+    pub(crate) fn remaining(&self) -> f32 {
+        self.remaining
+    }
+
+    /// Both windows drained, as in a session long settled.
+    #[cfg(test)]
+    pub(crate) fn drained() -> Self {
+        Self {
+            remaining: 0.0,
+            audio_remaining: 0.0,
+        }
+    }
 }
 
 /// Arm the settle countdown on `InGame` entry so the first ambient start
@@ -598,6 +621,22 @@ pub(crate) fn tick_ambient_settle(
 /// a single time.
 #[derive(Resource, Default)]
 pub(crate) struct AmbientRebakePending(Option<crate::pds::SovereignAudioConfig>);
+
+impl AmbientRebakePending {
+    /// Dispatch `audio` again at the next settled frame though the record
+    /// did not change: the outside-media policy did (#1976), and a
+    /// soundtrack on another website is fetched - or refused - only when
+    /// the bed is dispatched. The quiet windows still apply.
+    pub(crate) fn request(&mut self, audio: crate::pds::SovereignAudioConfig) {
+        self.0 = Some(audio);
+    }
+
+    /// The config waiting for its dispatch, if any.
+    #[cfg(test)]
+    pub(crate) fn waiting(&self) -> Option<&crate::pds::SovereignAudioConfig> {
+        self.0.as_ref()
+    }
+}
 
 /// Routes through the same [`dispatch_ambient_config`] core as
 /// [`start_ambient_bake`] but is driven by `LiveRoomRecord`'s change tick

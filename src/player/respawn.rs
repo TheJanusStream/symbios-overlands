@@ -312,14 +312,18 @@ impl PlayerMoveRequest {
 ///
 /// Ordered most-fundamental-first, so the reason names the thing the user
 /// has to resolve rather than whichever check happened to run first.
-pub fn return_to_spawn_blocked(terrain_ready: bool, traveling: bool) -> Option<&'static str> {
+pub fn return_to_spawn_blocked(
+    terrain_ready: bool,
+    traveling: Option<crate::state::TravelPhase>,
+) -> Option<&'static str> {
     if !terrain_ready {
         return Some("The ground is still being built.");
     }
-    if traveling {
-        return Some("You're already travelling somewhere.");
+    match traveling {
+        Some(crate::state::TravelPhase::Rebuilding) => Some(crate::state::WORLD_REBUILDING_REASON),
+        Some(_) => Some("You're already travelling somewhere."),
+        None => None,
     }
-    None
 }
 
 /// How far from a framed object the player is put down (#1244 f148), on
@@ -378,7 +382,9 @@ pub(super) fn apply_player_move(
     // Taken whatever happens: a request the world cannot serve must not
     // fire the instant it can, minutes later and somewhere else.
     let now = time.elapsed_secs_f64();
-    if let Some(reason) = return_to_spawn_blocked(hm_res.is_some(), traveling.is_some()) {
+    if let Some(reason) =
+        return_to_spawn_blocked(hm_res.is_some(), traveling.as_deref().map(|t| t.phase))
+    {
         toasts.warn(reason, now);
         return;
     }
@@ -862,14 +868,20 @@ mod tests {
     /// to resolve rather than whichever check ran first.
     #[test]
     fn return_to_spawn_names_the_most_fundamental_blocker() {
-        assert_eq!(return_to_spawn_blocked(true, false), None);
+        use crate::state::TravelPhase;
+        assert_eq!(return_to_spawn_blocked(true, None), None);
         assert_eq!(
-            return_to_spawn_blocked(false, true),
+            return_to_spawn_blocked(false, Some(TravelPhase::Fetching)),
             Some("The ground is still being built.")
         );
         assert_eq!(
-            return_to_spawn_blocked(true, true),
+            return_to_spawn_blocked(true, Some(TravelPhase::Building)),
             Some("You're already travelling somewhere.")
+        );
+        // #1976: a world rebuilt where the player stands is no journey.
+        assert_eq!(
+            return_to_spawn_blocked(true, Some(TravelPhase::Rebuilding)),
+            Some(crate::state::WORLD_REBUILDING_REASON)
         );
     }
 

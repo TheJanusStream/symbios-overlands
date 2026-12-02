@@ -354,6 +354,11 @@ pub struct BlobImageCache {
     /// it is no fetch, and it is redrawn in place for the next world.
     world_banner: Option<Handle<Image>>,
     banner_waiting: Vec<PaintTarget>,
+    /// Whether anything has asked for a picture at a web address since the
+    /// last [`Self::clear`] or [`Self::forget_asked_external`], allowed or
+    /// refused (#1976): what tells a switch of outside media whether the
+    /// world on screen has anything the switch could change.
+    asked_external: bool,
 }
 
 /// Manual, because `allow_external` must default to TRUE (#1248 f298).
@@ -372,6 +377,7 @@ impl Default for BlobImageCache {
             allow_external: true,
             world_banner: None,
             banner_waiting: Vec::new(),
+            asked_external: false,
         }
     }
 }
@@ -382,6 +388,19 @@ impl BlobImageCache {
         self.insert_order.clear();
         self.decoded_bytes = 0;
         self.banner_waiting.clear();
+        self.asked_external = false;
+    }
+
+    /// Whether a picture at a web address was asked for since the last
+    /// clear, allowed or refused (#1976).
+    pub fn asked_external(&self) -> bool {
+        self.asked_external
+    }
+
+    /// Start counting web-address requests afresh: a rebuild asks again for
+    /// everything the world shows (#1976).
+    pub fn forget_asked_external(&mut self) {
+        self.asked_external = false;
     }
 
     /// The world's banner image, once [`crate::banner`] has handed it in.
@@ -595,6 +614,10 @@ pub fn request_blob_image_filtered(
         source: source_key,
         filter,
     };
+    if key.source.is_external() {
+        // Whether the policy could change what this world shows (#1976).
+        cache.asked_external = true;
+    }
     // The viewer declined to talk to hosts other people chose (#1248 f298).
     // No entry is written: nothing failed, and the editor reports
     // `AssetStatus::Blocked` from the preference itself, so flipping the
@@ -692,6 +715,22 @@ pub fn poll_blob_image_tasks(
                 result
             }
         };
+
+        // Outside media switched off while this fetch was out (#1976): the
+        // bytes come from a host the viewer no longer allows, and nothing
+        // that waited on them is painted - the world rebuilt under the
+        // switch asked again and was refused. The entry goes with them, so
+        // switching back on asks afresh.
+        if task.key.source.is_external() && !cache.allow_external {
+            commands.entity(entity).despawn();
+            if matches!(
+                cache.by_source.get(&task.key),
+                Some(BlobImageEntry::Pending(_))
+            ) {
+                cache.remove(&task.key);
+            }
+            continue;
+        }
 
         // A failed fetch costs nothing to retire, so it is settled below
         // regardless of the budget; only a body that needs decoding waits.
@@ -1157,6 +1196,45 @@ mod budget_tests {
         .init_resource::<Time>()
         .add_systems(Update, poll_blob_image_tasks);
         app
+    }
+
+    /// #1976: a fetch out when outside media is switched off lands on a
+    /// viewer who no longer allows its host. Nothing is decoded or painted,
+    /// and its entry goes, so switching back on asks afresh rather than
+    /// waiting on a fetch that was dropped; a source from the identity
+    /// infrastructure lands as before.
+    #[test]
+    fn an_outside_picture_landing_after_the_switch_went_off_is_dropped() {
+        let mut app = harness();
+        spawn_arrived(&mut app, key(1));
+        let blob = BlobImageKey {
+            source: SignSourceKey::AtprotoBlob {
+                did: "did:plc:owner".into(),
+                cid: "bafy".into(),
+            },
+            filter: SamplerFilter::Linear,
+        };
+        spawn_arrived(&mut app, blob.clone());
+        app.world_mut()
+            .resource_mut::<BlobImageCache>()
+            .stamp_external(false);
+        drain_tasks(&mut app);
+
+        let cache = app.world().resource::<BlobImageCache>();
+        assert_eq!(
+            cache.status(&key(1)),
+            None,
+            "the dropped fetch kept its entry"
+        );
+        assert_eq!(
+            cache.status(&blob),
+            Some(crate::world_builder::asset_failure::AssetStatus::Ready)
+        );
+        assert_eq!(
+            app.world().resource::<Assets<Image>>().len(),
+            1,
+            "the outside picture was decoded"
+        );
     }
 
     /// Spawn a task entity whose fetch has already FAILED, so the test

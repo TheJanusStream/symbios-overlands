@@ -142,6 +142,10 @@ pub struct BlobAudioCache {
     /// The viewer's `LocalSettings::load_external_assets`, stamped by
     /// `asset_failure::stamp_asset_policy` (#1248 f298).
     allow_external: bool,
+    /// Whether anything has asked for a sound at a web address since the
+    /// last [`Self::clear`] or [`Self::forget_asked_external`], allowed or
+    /// refused (#1976) - the image cache's twin.
+    asked_external: bool,
 }
 
 /// Manual for the same reason as [`super::image_cache::BlobImageCache`]'s:
@@ -153,6 +157,7 @@ impl Default for BlobAudioCache {
             insert_order: VecDeque::new(),
             now: 0.0,
             allow_external: true,
+            asked_external: false,
         }
     }
 }
@@ -161,6 +166,19 @@ impl BlobAudioCache {
     pub fn clear(&mut self) {
         self.by_source.clear();
         self.insert_order.clear();
+        self.asked_external = false;
+    }
+
+    /// Whether a sound at a web address was asked for since the last clear,
+    /// allowed or refused (#1976).
+    pub fn asked_external(&self) -> bool {
+        self.asked_external
+    }
+
+    /// Start counting web-address requests afresh: a rebuild asks again for
+    /// everything the world plays (#1976).
+    pub fn forget_asked_external(&mut self) {
+        self.asked_external = false;
     }
 
     /// Insert `entry` for `key`, evicting the oldest if at capacity.
@@ -259,6 +277,10 @@ pub fn request_blob_audio(
     let Some(key) = AudioReferenceKey::from_reference(reference) else {
         return;
     };
+    if key.is_external() {
+        // Whether the policy could change what this world plays (#1976).
+        cache.asked_external = true;
+    }
     // The viewer declined to talk to hosts other people chose (#1248 f298).
     // An ambient target still has to publish its absence or the loading gate
     // waits forever - but silently, because nothing failed.
@@ -346,6 +368,25 @@ pub fn poll_blob_audio_tasks(
             continue;
         };
         commands.entity(entity).despawn();
+
+        // Outside media switched off while this fetch was out (#1976):
+        // nothing that waited on it is given the clip - a soundtrack would
+        // otherwise start under the switch that refused it. A soundtrack
+        // still publishes its absence, as a refused one does, or a loading
+        // gate waiting on it would wait for ever. The entry goes too, so
+        // switching back on asks afresh.
+        if task.key.is_external() && !cache.allow_external {
+            if let Some(AudioReferenceEntry::Pending(list)) = cache.by_source.get(&task.key) {
+                let soundtrack = list
+                    .iter()
+                    .any(|target| matches!(target, AudioReferenceTarget::AmbientHandle));
+                if soundtrack {
+                    commands.insert_resource(crate::loading::AmbientHandle(None));
+                }
+                cache.remove(&task.key);
+            }
+            continue;
+        }
 
         // Take the pending list while leaving the entry's FIFO slot in
         // place - promotion preserves the original position (matches
@@ -690,6 +731,53 @@ mod tests {
         assert_eq!(
             app.world().resource::<crate::loading::AmbientHandle>().0,
             Some(ready)
+        );
+    }
+
+    /// #1976: a clip out when outside media is switched off lands on a
+    /// viewer who no longer allows its host. No voice is given it and the
+    /// soundtrack does not start - but the soundtrack publishes its silence,
+    /// as a refused one does, so the bed stops and a loading gate does not
+    /// wait for ever; the entry goes, so switching back on asks afresh.
+    #[test]
+    fn an_outside_clip_landing_after_the_switch_went_off_is_dropped() {
+        let mut app = harness();
+        let key = url_key("https://example.test/bed.wav");
+        let mut wav = Vec::new();
+        {
+            let spec = hound::WavSpec {
+                channels: 1,
+                sample_rate: 22_050,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            };
+            let mut writer =
+                hound::WavWriter::new(std::io::Cursor::new(&mut wav), spec).expect("a WAV writer");
+            for s in [0i16, 900, -900, 0] {
+                writer.write_sample(s).expect("a sample");
+            }
+            writer.finalize().expect("a finished WAV");
+        }
+        let construct = fetched(&mut app, &key, wav);
+        app.world_mut()
+            .resource_mut::<BlobAudioCache>()
+            .stamp_external(false);
+        drain(&mut app);
+
+        assert_eq!(app.world().resource::<BlobAudioCache>().status(&key), None);
+        assert!(
+            app.world()
+                .get::<super::super::voice_budget::LoopingVoice>(construct)
+                .is_none(),
+            "a construct was given a clip the viewer refuses"
+        );
+        assert_eq!(app.world().resource::<Assets<AudioSource>>().len(), 0);
+        assert_eq!(
+            app.world()
+                .get_resource::<crate::loading::AmbientHandle>()
+                .map(|handle| handle.0.is_none()),
+            Some(true),
+            "the soundtrack did not publish its silence"
         );
     }
 

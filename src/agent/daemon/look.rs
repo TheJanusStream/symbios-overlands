@@ -53,9 +53,7 @@ use crate::config::agent::{
 use crate::interaction::locomotion::{locomotion_reach, locomotion_total_height};
 use crate::pds::avatar::RiggedKind;
 use crate::player::RiggedRoot;
-use crate::state::{
-    AppState, CurrentRoomDid, LiveAvatarRecord, LocalPlayer, LocalSettings, TravelingTo,
-};
+use crate::state::{AppState, CurrentRoomDid, LiveAvatarRecord, LocalPlayer, LocalSettings};
 use crate::terrain::FinishedHeightMap;
 use crate::world_builder::compile::CompileJob;
 
@@ -124,9 +122,7 @@ fn aim(world: &mut World, spec: &LookSpec) -> Result<Shot, String> {
     if *world.resource::<State<AppState>>().get() != AppState::InGame {
         return Err("the agent is not in a world yet".to_owned());
     }
-    if world.contains_resource::<TravelingTo>() {
-        return Err("the agent is travelling".to_owned());
-    }
+    super::refuse_while_held(world)?;
     let (player, body) = world
         .query_filtered::<(Entity, &GlobalTransform), With<LocalPlayer>>()
         .iter(world)

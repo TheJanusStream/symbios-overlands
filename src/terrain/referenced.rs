@@ -90,6 +90,35 @@ impl ReferencedLayerStatus {
         false
     }
 
+    /// Forget every layer still marked as fetching (#1976): for when its
+    /// fetch is despawned unanswered. A layer left `Pending` is never asked
+    /// for again - the next dispatch takes it for a fetch still in flight -
+    /// so switching outside media back on would never fetch it.
+    pub(super) fn forget_pending(&mut self) {
+        for layer in &mut self.layers {
+            if matches!(layer, Some(LayerFetch::Pending { .. })) {
+                *layer = None;
+            }
+        }
+    }
+
+    /// Mark layer `idx` as fetching `source`, as a dispatch whose fetch is
+    /// still out leaves it.
+    #[cfg(test)]
+    pub(super) fn mark_pending(&mut self, idx: usize, source: SovereignAssetReference) {
+        self.layers[idx] = Some(LayerFetch::Pending { source });
+    }
+
+    /// Forget layer `idx`'s fetch of `source`, where it is still marked as
+    /// fetching it: the fetch landed under a policy that refuses it (#1976).
+    fn forget_fetch(&mut self, idx: usize, source: &SovereignAssetReference) {
+        if let Some(layer) = self.layers.get_mut(idx)
+            && matches!(layer, Some(LayerFetch::Pending { source: s }) if s == source)
+        {
+            *layer = None;
+        }
+    }
+
     /// Every layer index that is currently failed, for the terrain panel's
     /// summary line.
     pub fn failed_layers(&self) -> impl Iterator<Item = (usize, &AssetFailure)> {
@@ -157,6 +186,9 @@ pub(super) fn spawn_splat_layer_fetch(
             } if *size == texture_size => {
                 state.layer_albedo[layer_idx] = Some(albedo.clone());
                 state.layer_normal[layer_idx] = Some(normal.clone());
+                // The placeholder bake dispatched beside it lands later and
+                // must not take the slot back (#1976).
+                state.referenced[layer_idx] = true;
                 state.applied = false;
                 return;
             }
@@ -233,6 +265,7 @@ enum SplatFetchRequest {
 /// resolved albedo handle overrides [`TerrainSplatState::layer_albedo`]
 /// for the layer index, and `state.applied` is flipped to `false` so
 /// the next `apply_splat_textures` tick rebuilds the array atlas.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn poll_splat_layer_fetches(
     mut commands: Commands,
     mut tasks: Query<(Entity, &mut PendingSplatLayerFetch)>,
@@ -241,9 +274,15 @@ pub(super) fn poll_splat_layer_fetches(
     mut images: ResMut<Assets<Image>>,
     time: Res<Time>,
     mut report: AssetReport,
+    // The external-media policy, as the dispatch reads it (#1967).
+    (settings, guest): (
+        Res<crate::state::LocalSettings>,
+        Option<Res<crate::guest::GuestVisit>>,
+    ),
 ) {
     let now = time.elapsed_secs_f64();
     let mut reporter = report.at(now);
+    let allow_external = crate::guest::effective_external(&settings, guest.as_deref());
     for (entity, mut pending) in tasks.iter_mut() {
         let Some(result) =
             futures_lite::future::block_on(futures_lite::future::poll_once(&mut pending.task))
@@ -251,6 +290,14 @@ pub(super) fn poll_splat_layer_fetches(
             continue;
         };
         commands.entity(entity).despawn();
+
+        // Outside media switched off while this fetch was out (#1976): the
+        // layer keeps its procedural placeholder, as a refused one does, and
+        // is not marked fetching any more, so switching back on asks again.
+        if matches!(pending.source, SovereignAssetReference::Url { .. }) && !allow_external {
+            status.forget_fetch(pending.layer_idx, &pending.source);
+            continue;
+        }
 
         // The procedural placeholder stays in place either way - but the
         // owner is now told, because a plausible dirt surface standing in
@@ -279,6 +326,9 @@ pub(super) fn poll_splat_layer_fetches(
         // v0.1.0 trade for explicit-asset support.
         state.layer_albedo[pending.layer_idx] = Some(handles.albedo.clone());
         state.layer_normal[pending.layer_idx] = Some(handles.normal.clone());
+        // A placeholder bake still to land must not take the slot back
+        // (#1976).
+        state.referenced[pending.layer_idx] = true;
         status.layers[pending.layer_idx] = Some(LayerFetch::Ready {
             source: pending.source.clone(),
             texture_size: pending.texture_size,
@@ -561,6 +611,113 @@ mod tests {
         world.init_resource::<TerrainSplatState>();
         world.init_resource::<crate::state::LocalSettings>();
         (world, albedo)
+    }
+
+    /// **A web layer's own image outlasts its placeholder** (#1976): the
+    /// dispatch reuses the resolved image at once and bakes a procedural
+    /// placeholder beside it, as it does for every layer. The bake lands
+    /// later and used to take the slot back, so a ground repainted with its
+    /// web layer already resolved - a switch of outside media back on, an
+    /// owner's recolour - showed the placeholder until the next repaint.
+    #[test]
+    fn a_reused_web_layer_outlasts_its_placeholder_bake() {
+        use bevy::ecs::system::RunSystemOnce;
+        let (mut world, albedo) = a_world_with_a_resolved_web_layer();
+        world.init_resource::<Assets<Image>>();
+        world.init_resource::<crate::diagnostics::MetricsRegistry>();
+        world
+            .run_system_once(super::super::splat::start_texture_tasks)
+            .expect("the dispatch runs");
+        assert_eq!(
+            world.resource::<TerrainSplatState>().layer_albedo[0].as_ref(),
+            Some(&albedo),
+            "the premise: the resolved image is reused"
+        );
+        let mut bakes = world.query::<&super::super::splat::SplatTexTask>();
+        for _ in 0..20_000 {
+            if bakes.iter(&world).next().is_none() {
+                break;
+            }
+            world
+                .run_system_once(super::super::splat::collect_texture_results)
+                .expect("the collection runs");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(
+            bakes.iter(&world).next().is_none(),
+            "the bakes never landed"
+        );
+        let state = world.resource::<TerrainSplatState>();
+        assert_eq!(
+            state.layer_albedo[0].as_ref(),
+            Some(&albedo),
+            "the placeholder bake took the web layer's slot"
+        );
+        assert!(
+            state.layer_albedo[1..].iter().all(Option::is_some),
+            "the procedural layers did not land"
+        );
+    }
+
+    /// **A ground layer landing after outside media went off is dropped**
+    /// (#1976): the fetch was out when the switch went off, and the repaint
+    /// that followed left the layer on its placeholder. Landing, it would
+    /// take the slot and mark it its own, and the web layer would stick
+    /// under "off". It lands on nothing, and the layer is no longer marked
+    /// as fetching, so switching back on asks again; under "on" the same
+    /// landing paints the layer.
+    #[test]
+    fn a_web_layer_landing_after_the_switch_went_off_is_dropped() {
+        use bevy::ecs::system::RunSystemOnce;
+        let source = SovereignAssetReference::Url {
+            url: "offline:ground.png".into(),
+        };
+        for allow in [false, true] {
+            bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default);
+            let mut world = bevy::prelude::World::new();
+            let mut status = ReferencedLayerStatus::default();
+            status.mark_pending(0, source.clone());
+            world.insert_resource(status);
+            world.init_resource::<TerrainSplatState>();
+            world.init_resource::<Assets<Image>>();
+            world.init_resource::<Time>();
+            world.insert_resource(crate::state::LocalSettings {
+                load_external_assets: allow,
+                ..Default::default()
+            });
+            let bytes = tiny_png(16, 16);
+            let task = bevy::tasks::IoTaskPool::get().spawn(async move { Ok(bytes) });
+            world.spawn(PendingSplatLayerFetch {
+                layer_idx: 0,
+                texture_size: 16,
+                task,
+                source: source.clone(),
+                previous: None,
+            });
+            let mut out = world.query::<&PendingSplatLayerFetch>();
+            for _ in 0..20_000 {
+                if out.iter(&world).next().is_none() {
+                    break;
+                }
+                world
+                    .run_system_once(poll_splat_layer_fetches)
+                    .expect("the poll runs");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            assert!(out.iter(&world).next().is_none(), "the fetch never landed");
+            let state = world.resource::<TerrainSplatState>();
+            let status = world.resource::<ReferencedLayerStatus>().status(0, &source);
+            if allow {
+                assert!(state.layer_albedo[0].is_some() && state.referenced[0]);
+                assert_eq!(status, Some(AssetStatus::Ready));
+            } else {
+                assert!(
+                    state.layer_albedo[0].is_none() && !state.referenced[0],
+                    "the web layer took its slot under off"
+                );
+                assert_eq!(status, None, "the layer is still marked as fetching");
+            }
+        }
     }
 
     /// **A guest's terrain does not reach another website for its ground**

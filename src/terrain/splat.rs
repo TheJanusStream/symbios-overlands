@@ -300,6 +300,11 @@ pub(super) fn collect_texture_results(
         // the two splat arrays - so skip the GPU upload entirely and keep
         // `Image::data` resident for that read. `apply_splat_textures` drops
         // them once the arrays are built.
+        // A slot a `Referenced` layer's own image already fills keeps it
+        // (#1976): this bake was only its placeholder.
+        if state.referenced[pending.index] {
+            continue;
+        }
         let handles = map_to_images_with_usages(map, RenderAssetUsages::MAIN_WORLD, &mut images);
         state.layer_albedo[pending.index] = Some(handles.albedo);
         state.layer_normal[pending.index] = Some(handles.normal);
@@ -955,6 +960,9 @@ pub(super) fn free_referenced_splat_sources(
     if state.applied && pending.is_empty() && state.layer_albedo.iter().any(Option::is_some) {
         state.layer_albedo = Default::default();
         state.layer_normal = Default::default();
+        // The images are gone, so no slot holds one to keep (#1976): a later
+        // dispatch marks what it reuses again.
+        state.referenced = Default::default();
     }
 }
 

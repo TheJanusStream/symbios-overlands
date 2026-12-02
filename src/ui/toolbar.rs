@@ -570,7 +570,7 @@ impl AccountChip<'_, '_> {
         return_to_spawn_item(
             ui,
             self.terrain.is_some(),
-            self.traveling.is_some(),
+            self.traveling.as_deref().map(|t| t.phase),
             &mut self.return_to_spawn,
         )
     }
@@ -586,7 +586,7 @@ impl AccountChip<'_, '_> {
 fn return_to_spawn_item(
     ui: &mut egui::Ui,
     has_terrain: bool,
-    traveling: bool,
+    traveling: Option<crate::state::TravelPhase>,
     request: &mut ResMut<crate::player::PlayerMoveRequest>,
 ) -> bool {
     let stuck_blocked = crate::player::return_to_spawn_blocked(has_terrain, traveling);
@@ -954,7 +954,7 @@ pub fn toolbar_ui(
                         // gateway home row and the People *Visit* button.
                         let home_blocked = crate::ui::travel::home_travel_blocked(
                             owns_room,
-                            chip.traveling.is_some(),
+                            chip.traveling.as_deref().map(|t| t.phase),
                             chip.guard.is_some(),
                         );
                         let go_home = ui

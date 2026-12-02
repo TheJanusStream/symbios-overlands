@@ -253,6 +253,9 @@ pub(crate) fn begin_portal_travel(
         target_label,
         phase: TravelPhase::Fetching,
     });
+    // A journey lands at rest: momentum a rebuild's hold kept for the body
+    // it may be taking over is not handed back (#1976).
+    commands.queue(super::drop_held_momentum);
 
     let pool = bevy::tasks::IoTaskPool::get();
     // `reqwest` spawns internal timer/IO futures the moment it issues
@@ -286,7 +289,28 @@ pub(crate) fn begin_portal_travel(
     commands.spawn(PortalTravelTask { task, target_did });
 }
 
-#[allow(clippy::too_many_arguments)]
+/// End a journey that never arrived - refused, failed or cancelled - with
+/// the player still in the world they set out from.
+///
+/// The marker usually just goes. But a rebuild of that world may be under
+/// way (#1976) - its compile not done, so `WorldCompiled` absent - and the
+/// journey's marker was what held the player through it: dropping it would
+/// let them loose among colliders not yet spawned again. Then the marker
+/// becomes the rebuild's own, naming the world they are in, and the
+/// rebuild's gate lets them go.
+pub(crate) fn end_journey_unarrived(commands: &mut Commands, compiled: bool, room: Option<&str>) {
+    match room {
+        Some(room) if !compiled => commands.insert_resource(TravelingTo {
+            target_did: room.to_owned(),
+            target_pos: None,
+            target_label: None,
+            phase: TravelPhase::Rebuilding,
+        }),
+        _ => commands.remove_resource::<TravelingTo>(),
+    }
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn poll_portal_travel_tasks(
     mut commands: Commands,
     mut tasks: Query<(Entity, &mut PortalTravelTask)>,
@@ -299,9 +323,12 @@ pub(super) fn poll_portal_travel_tasks(
     // Paired in one tuple because this system is at Bevy's 16-parameter
     // ceiling: the relay to reconnect to, and whether a guest is travelling
     // (#1967), who reconnects to nothing.
-    (relay_host, guest): (
+    // And whether a rebuild of the world being left is under way (#1976),
+    // which a journey ending where it began must go on holding for.
+    (relay_host, guest, compiled): (
         Option<Res<crate::state::RelayHost>>,
         Option<Res<crate::guest::GuestVisit>>,
+        Option<Res<crate::world_builder::WorldCompiled>>,
     ),
     peers: Query<Entity, With<RemotePeer>>,
     mut players: Query<
@@ -321,7 +348,13 @@ pub(super) fn poll_portal_travel_tasks(
     // Cleared when the swap lands (#1204): the cache's own contract is
     // "cleared on room transitions" so a self-updating `DidPfp` source is
     // re-fetched in the next world, and logout was its only clear site.
-    mut blob_image_cache: ResMut<crate::world_builder::image_cache::BlobImageCache>,
+    // The audio cache only forgets that the world left asked for a sound at
+    // a web address (#1976); its clips are content-addressed and kept.
+    // `Option`: the app that travels without sound need not register it.
+    (mut blob_image_cache, mut blob_audio_cache): (
+        ResMut<crate::world_builder::image_cache::BlobImageCache>,
+        Option<ResMut<crate::world_builder::audio_resolver::BlobAudioCache>>,
+    ),
 ) {
     for (entity, mut task) in tasks.iter_mut() {
         let Some(result) = bevy::tasks::futures_lite::future::block_on(
@@ -367,7 +400,11 @@ pub(super) fn poll_portal_travel_tasks(
                 );
                 info!("Portal travel refused for a guest: {refusal:?}");
                 toasts.error(refusal.sentence(), elapsed);
-                commands.remove_resource::<TravelingTo>();
+                end_journey_unarrived(
+                    &mut commands,
+                    compiled.is_some(),
+                    current_did.as_deref().map(|room| room.0.as_str()),
+                );
                 commands.insert_resource(PortalCooldown {
                     until_secs: elapsed + PORTAL_COOLDOWN_SECS,
                 });
@@ -460,7 +497,11 @@ pub(super) fn poll_portal_travel_tasks(
                     ),
                     elapsed,
                 );
-                commands.remove_resource::<TravelingTo>();
+                end_journey_unarrived(
+                    &mut commands,
+                    compiled.is_some(),
+                    current_did.as_deref().map(|room| room.0.as_str()),
+                );
                 // Brief cooldown so the player isn't immediately
                 // re-pulled into the same failing fetch by their own
                 // collision overlap with the source portal.
@@ -506,6 +547,9 @@ pub(super) fn poll_portal_travel_tasks(
         // question about a world this session is no longer in.
         commands.remove_resource::<crate::state::OtherSessionRoom>();
         blob_image_cache.clear();
+        if let Some(audio) = blob_audio_cache.as_mut() {
+            audio.bypass_change_detection().forget_asked_external();
+        }
 
         // 3. Hot-swap the WebRTC Socket
         commands.remove_resource::<bevy_symbios_multiuser::prelude::SymbiosMultiuserConfig<
@@ -648,7 +692,7 @@ pub(super) fn poll_portal_travel_tasks(
 /// config does not produce - and a gateway hop with a drop-pin landing
 /// arrives at a literal `y = 0.0`, so the one arrival that got no lift was
 /// the one most likely to need it.
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub(super) fn release_travel_on_arrival(
     mut commands: Commands,
     traveling: Option<Res<TravelingTo>>,
@@ -670,12 +714,24 @@ pub(super) fn release_travel_on_arrival(
         ),
         With<LocalPlayer>,
     >,
+    // A world built again where the player stands (#1976).
+    mut rebuild: crate::world_builder::media_rebuild::RebuildGate,
 ) {
     let Some(traveling) = traveling.as_deref() else {
         return;
     };
-    if traveling.phase != TravelPhase::Building {
-        return;
+    match traveling.phase {
+        TravelPhase::Fetching => return,
+        TravelPhase::Building => {}
+        // Nothing moved the player, so nothing lands them: no heightmap is
+        // waited for - the rebuild regenerates no ground - and no snap or
+        // set-down follows. The rebuild's own gate waits for the compile
+        // and the instance sets, and a craft held in the air goes on flying
+        // from where it was held.
+        TravelPhase::Rebuilding => {
+            rebuild.release_when_built(&mut commands);
+            return;
+        }
     }
     let (Some(heightmap), Some(_)) = (heightmap.as_deref(), compiled.as_deref()) else {
         return;
@@ -818,6 +874,127 @@ mod tests {
             "the fall the arrival pose implied must not be carried into the \
              new world"
         );
+    }
+
+    /// #1976: a world built again where the player stands is held behind
+    /// the same gate - and released where it holds them: a rotorcraft aloft
+    /// is not set down, a player above the ground is not stood on it, and
+    /// the body is told its kept momentum is its own again. The gate waits
+    /// for the compile (a frame old, so the last anchors' instance sets have
+    /// started; the sets themselves are waited for in
+    /// `media_rebuild::tests::the_hold_waits_for_the_instance_sets`), asks
+    /// for no heightmap - a rebuild regenerates no ground - and lets go at
+    /// the deadline whatever stands.
+    #[test]
+    fn a_rebuild_releases_the_player_where_they_were_held() {
+        use crate::world_builder::media_rebuild::{MediaRebuildState, REBUILD_HOLD_DEADLINE_SECS};
+        let record =
+            crate::pds::avatar::AvatarRecord::default_for_did("did:plc:agentofflineair222222222");
+        // No heightmap at all.
+        let mut world = arriving(60.0, false, false);
+        world.resource_mut::<TravelingTo>().phase = TravelPhase::Rebuilding;
+        world.insert_resource(crate::state::LiveAvatarRecord(record));
+        world.insert_resource(MediaRebuildState::sent_at(0.0));
+        world.init_resource::<Time>();
+        let player = world
+            .query_filtered::<Entity, With<LocalPlayer>>()
+            .single(&world)
+            .expect("the local player");
+        world.entity_mut(player).insert((
+            super::super::helicopter::RotorLift::aloft(),
+            super::super::HeldMomentum::new(Vec3::Z, Vec3::ZERO, None),
+        ));
+        run_gate(&mut world);
+        assert!(
+            world.contains_resource::<TravelingTo>(),
+            "released before the world was built again"
+        );
+
+        world.insert_resource(WorldCompiled);
+        run_gate(&mut world);
+        assert!(
+            world.contains_resource::<TravelingTo>(),
+            "released the frame the compile ended"
+        );
+        run_gate(&mut world);
+        assert!(!world.contains_resource::<TravelingTo>(), "never released");
+        let at = world.entity(player);
+        assert_eq!(
+            at.get::<super::super::helicopter::RotorLift>(),
+            Some(&super::super::helicopter::RotorLift::aloft()),
+            "set down by a rebuild"
+        );
+        assert_eq!(
+            at.get::<Position>().map(|p| p.0),
+            Some(Vec3::new(0.0, 60.0, 0.0))
+        );
+        assert_eq!(
+            at.get::<LinearVelocity>().map(|v| v.0),
+            Some(Vec3::new(0.0, -12.0, 0.0)),
+            "the gate touched the body a rebuild held"
+        );
+        assert!(
+            at.get::<super::super::HeldMomentum>()
+                .is_some_and(|m| m.released()),
+            "the kept momentum was not handed back"
+        );
+        assert_eq!(world.resource::<MediaRebuildState>().rebuilding(), None);
+
+        // A rebuild that never finishes lets go at the deadline.
+        let mut world = arriving(60.0, false, false);
+        world.resource_mut::<TravelingTo>().phase = TravelPhase::Rebuilding;
+        world.insert_resource(MediaRebuildState::sent_at(
+            -REBUILD_HOLD_DEADLINE_SECS - 1.0,
+        ));
+        world.init_resource::<Time>();
+        run_gate(&mut world);
+        assert!(
+            !world.contains_resource::<TravelingTo>(),
+            "held past the deadline"
+        );
+    }
+
+    /// #1976: a journey that ends without arriving while a rebuild of the
+    /// world it set out from is under way (`WorldCompiled` absent) leaves
+    /// the player held for that rebuild, by its own marker on the world they
+    /// are in; with no rebuild under way the marker just goes.
+    #[test]
+    fn a_journey_ended_mid_rebuild_keeps_the_rebuilds_hold() {
+        use bevy::ecs::system::RunSystemOnce;
+        let journey = |world: &mut World| {
+            world.insert_resource(TravelingTo {
+                target_did: "did:plc:alice".into(),
+                target_pos: None,
+                target_label: Some("@alice.bsky.social".into()),
+                phase: TravelPhase::Fetching,
+            });
+        };
+        for compiled in [false, true] {
+            let mut world = World::new();
+            journey(&mut world);
+            world
+                .run_system_once(move |mut commands: Commands| {
+                    end_journey_unarrived(&mut commands, compiled, Some("did:plc:home"));
+                })
+                .expect("the end runs");
+            let marker = world.get_resource::<TravelingTo>();
+            if compiled {
+                assert!(
+                    marker.is_none(),
+                    "a journey ended with no rebuild kept its marker"
+                );
+            } else {
+                let marker = marker.expect("the rebuild's hold was dropped");
+                assert_eq!(
+                    (
+                        marker.phase,
+                        marker.target_did.as_str(),
+                        marker.target_label.as_deref()
+                    ),
+                    (TravelPhase::Rebuilding, "did:plc:home", None)
+                );
+            }
+        }
     }
 
     /// A rotorcraft that flew into the gateway arrives SET DOWN (#1612): it
@@ -1058,6 +1235,8 @@ mod tests {
         world.insert_resource(LiveRoomRecord(home.clone()));
         world.insert_resource(crate::state::StoredRoomRecord(home));
         world.insert_resource(CurrentRoomDid("did:plc:alice".into()));
+        // Built: a journey ended here leaves no rebuild's hold behind (#1976).
+        world.insert_resource(WorldCompiled);
         world.init_resource::<crate::state::ChatHistory>();
         world.init_resource::<SessionLog>();
         world.init_resource::<Time>();

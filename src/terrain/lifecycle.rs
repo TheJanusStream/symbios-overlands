@@ -97,6 +97,46 @@ pub(super) fn cleanup_terrain(
     commands.remove_resource::<TerrainSurfaceQuery>();
 }
 
+/// A request to bake and lay the ground's splat again over the standing
+/// heightmap, with no record change (#1976): the outside-media policy
+/// switched, and a `Referenced` layer on another website is fetched - or
+/// refused - only when the layers are dispatched.
+///
+/// Inserted by `world_builder::media_rebuild` for a terrain with such a
+/// layer, taken by [`repaint_ground_on_request`].
+#[derive(Resource)]
+pub(crate) struct RepaintGround;
+
+/// Take a [`RepaintGround`] request: the repaint arm of
+/// [`maybe_regenerate_terrain`] (#1743), and one step more.
+///
+/// The ground stands - its heightfield collider, its roads, lots and ground
+/// cover - and only the four layers bake and lay again: a layer's image
+/// fetched under the policy now standing, and refused under it with the
+/// procedural placeholder in its place. The bakes and fetches in flight
+/// are dropped as the repaint drops them, and so is the `Pending` mark such
+/// a fetch left on its layer, which would otherwise keep the next dispatch
+/// from ever asking for it again.
+pub(super) fn repaint_ground_on_request(
+    mut commands: Commands,
+    pending_textures: Query<Entity, With<TextureLayerIndex>>,
+    pending_splat_refs: Query<Entity, With<PendingSplatLayerFetch>>,
+    mut splat_state: ResMut<TerrainSplatState>,
+    mut layer_status: ResMut<super::referenced::ReferencedLayerStatus>,
+) {
+    commands.remove_resource::<RepaintGround>();
+    for e in &pending_textures {
+        commands.entity(e).try_despawn();
+    }
+    for e in &pending_splat_refs {
+        commands.entity(e).try_despawn();
+    }
+    layer_status.forget_pending();
+    commands.remove_resource::<TextureTasksStarted>();
+    *splat_state = TerrainSplatState::default();
+    info!("Outside media switched - baking the splat again over the standing ground");
+}
+
 /// Watch the active room record for terrain-config changes. When the owner
 /// edits grid size, noise params, erosion, or any other field that shapes
 /// the ground, despawn the existing heightfield, drop the cached heightmap /
@@ -492,6 +532,70 @@ mod tests {
             "the new colour never reached the ground"
         );
         assert_eq!(after[1..], before[1..], "the other layers are as they were");
+    }
+
+    /// #1976: outside media switched, and the ground lays its splat again
+    /// over the heightmap that stands - no heightmap job, the same heightmap
+    /// and material - with the bakes dispatched afresh. A layer left marked
+    /// as fetching by a fetch the repaint drops is forgotten, or the next
+    /// dispatch would take it for a fetch still out and never ask again.
+    #[test]
+    fn a_repaint_request_lays_the_splat_again_over_the_standing_ground() {
+        let mut app = live_app(world());
+        app.add_systems(
+            Update,
+            super::repaint_ground_on_request
+                .run_if(resource_exists::<super::RepaintGround>)
+                .before(splat::start_texture_tasks),
+        );
+        until_applied(&mut app, |_| {});
+        let material = app.world().resource::<SplatMaterialHandle>().0.clone();
+        let ground = app
+            .world()
+            .get_resource_change_ticks::<FinishedHeightMap>()
+            .expect("the heightmap")
+            .added;
+        let web = crate::pds::SovereignAssetReference::Url {
+            url: "offline:ground.png".into(),
+        };
+        app.world_mut()
+            .resource_mut::<super::super::referenced::ReferencedLayerStatus>()
+            .mark_pending(3, web.clone());
+
+        let dispatched = |app: &App| {
+            app.world()
+                .get_resource_change_ticks::<TextureTasksStarted>()
+                .map(|ticks| ticks.added)
+        };
+        let first = dispatched(&app).expect("the first dispatch");
+
+        app.insert_resource(super::RepaintGround);
+        app.update();
+        {
+            let world = app.world();
+            assert!(!world.contains_resource::<super::RepaintGround>());
+            assert!(
+                dispatched(&app).is_some_and(|again| again != first),
+                "the bakes were not dispatched again"
+            );
+            assert_eq!(
+                world
+                    .resource::<super::super::referenced::ReferencedLayerStatus>()
+                    .status(3, &web),
+                None,
+                "a dropped fetch's mark blocks the layer"
+            );
+        }
+        let mut stood = true;
+        until_applied(&mut app, |app| {
+            let world = app.world();
+            stood &= !world.contains_resource::<TerrainTask>()
+                && world
+                    .get_resource_change_ticks::<FinishedHeightMap>()
+                    .is_some_and(|ticks| ticks.added == ground);
+        });
+        assert!(stood, "the repaint built the ground again");
+        assert_eq!(app.world().resource::<SplatMaterialHandle>().0, material);
     }
 
     /// #1743: an edit that can move the ground still builds it again.

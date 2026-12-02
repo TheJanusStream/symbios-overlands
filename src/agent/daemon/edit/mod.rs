@@ -49,7 +49,7 @@ use crate::pds::avatar::avatar_is_dirty;
 use crate::pds::{AvatarRecord, RoomRecord};
 use crate::state::{
     AppState, CurrentRoomDid, LiveAvatarRecord, LiveInventoryRecord, LiveRoomRecord,
-    StoredAvatarRecord, StoredInventoryRecord, StoredRoomRecord, TravelingTo, records_differ,
+    StoredAvatarRecord, StoredInventoryRecord, StoredRoomRecord, records_differ,
 };
 use crate::ui::avatar::{AvatarEditorState, PublishAvatarTask};
 use crate::ui::inventory::PublishInventoryTask;
@@ -169,9 +169,7 @@ fn in_world(world: &World) -> Result<(), String> {
     if *world.resource::<State<AppState>>().get() != AppState::InGame {
         return Err("the agent is not in a world yet".to_owned());
     }
-    if world.contains_resource::<TravelingTo>() {
-        return Err("the agent is travelling".to_owned());
-    }
+    super::refuse_while_held(world)?;
     Ok(())
 }
 

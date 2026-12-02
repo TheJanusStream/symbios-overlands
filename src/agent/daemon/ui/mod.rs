@@ -51,7 +51,7 @@ use bevy_egui::egui::accesskit::NodeId;
 use bevy_egui::{EguiContext, EguiFullOutput, EguiInput, EguiOutput, PrimaryEguiContext, egui};
 use serde_json::{Value, json};
 
-use crate::state::{AppState, LiveAvatarRecord, LiveInventoryRecord, LiveRoomRecord, TravelingTo};
+use crate::state::{AppState, LiveAvatarRecord, LiveInventoryRecord, LiveRoomRecord};
 use crate::ui::layout::UiWindow;
 use crate::ui::shortcuts::window_title;
 use crate::ui::toolbar::UiPanels;
@@ -105,9 +105,7 @@ fn start(
     if *world.resource::<State<AppState>>().get() != AppState::InGame {
         return Err("the agent is not in a world yet".to_owned());
     }
-    if world.contains_resource::<TravelingTo>() {
-        return Err("the agent is travelling".to_owned());
-    }
+    super::refuse_while_held(world)?;
     let ctx = primary_context(world).ok_or("the interface is not up yet")?;
     let wants_picture = matches!(
         request,

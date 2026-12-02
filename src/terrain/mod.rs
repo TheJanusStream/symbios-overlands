@@ -54,6 +54,7 @@ mod heightmap;
 pub(crate) use heightmap::heightmap_params;
 pub(crate) use heightmap::heightmap_params_as_derived;
 mod lifecycle;
+pub(crate) use lifecycle::RepaintGround;
 mod lots;
 mod paths;
 pub(crate) use paths::drawn as track_drawn;
@@ -406,6 +407,14 @@ struct TerrainSplatState {
     layer_albedo: [Option<Handle<Image>>; 4],
     layer_normal: [Option<Handle<Image>>; 4],
     applied: bool,
+    /// The slots a `Referenced` layer's own image fills (#1976): reused at
+    /// dispatch, or landed by its fetch. A `Referenced` layer is baked as a
+    /// procedural placeholder too, and the bake lands when it lands - after
+    /// a reused image always, after a fast fetch sometimes - so without this
+    /// the placeholder overwrote the image it stands in for, and the ground
+    /// was laid with the placeholder. `collect_texture_results` leaves a
+    /// marked slot alone.
+    referenced: [bool; 4],
 }
 
 impl TerrainSplatState {
@@ -689,6 +698,14 @@ impl Plugin for TerrainPlugin {
                     // A geodata region's terrain (#1584): fetched and
                     // decoded, then landed as the task below.
                     geo::poll_geo_terrain.run_if(resource_exists::<geo::GeoTerrainJob>),
+                    // The outside-media rebuild's repaint (#1976), before
+                    // the dispatch with the sync point the ordering inserts,
+                    // so the layers go out again the frame it is asked for -
+                    // and a dispatch this frame is never left standing
+                    // beside the repaint's own.
+                    lifecycle::repaint_ground_on_request
+                        .run_if(resource_exists::<lifecycle::RepaintGround>)
+                        .before(splat::start_texture_tasks),
                     splat::start_texture_tasks.run_if(
                         resource_exists::<LiveRoomRecord>
                             .and_then(not(resource_exists::<TextureTasksStarted>)),

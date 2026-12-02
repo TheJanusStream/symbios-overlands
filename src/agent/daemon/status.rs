@@ -54,6 +54,17 @@ impl Pose {
     }
 }
 
+/// Where a journey is taking the agent: a journey's destination only. A
+/// world rebuilt where the agent stands (#1976) is held behind the same
+/// marker but is no journey - it names the world the agent is already in,
+/// which `room_did` reports - so it reads as no travel at all.
+fn travelling_to(world: &World) -> Option<String> {
+    world
+        .get_resource::<TravelingTo>()
+        .filter(|t| t.phase != crate::state::TravelPhase::Rebuilding)
+        .map(|t| t.target_did.clone())
+}
+
 /// The whole status object.
 pub(super) fn snapshot(world: &mut World) -> Value {
     let pose = local_pose(world);
@@ -67,7 +78,7 @@ pub(super) fn snapshot(world: &mut World) -> Value {
         "admin": admin.as_ref().map(Admin::to_json),
         "chat": chat_heard(admin.as_ref()),
         "room_did": world.get_resource::<CurrentRoomDid>().map(|room| room.0.clone()),
-        "travelling_to": world.get_resource::<TravelingTo>().map(|t| t.target_did.clone()),
+        "travelling_to": travelling_to(world),
         "link": world.get_resource::<crate::network::LinkState>().map(|l| link_word(l.phase())),
         "locomotion": world
             .get_resource::<LiveAvatarRecord>()
@@ -405,6 +416,28 @@ fn link_word(phase: LinkPhase) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    /// #1976: a world rebuilt where the agent stands is not reported as a
+    /// journey to the world it is in; a journey still is.
+    #[test]
+    fn a_rebuild_in_place_is_not_travelling() {
+        use crate::state::{TravelPhase, TravelingTo};
+        use bevy::prelude::*;
+        let mut world = World::new();
+        assert_eq!(super::travelling_to(&world), None);
+        let mut marker = TravelingTo {
+            target_did: "did:plc:home".into(),
+            target_pos: None,
+            target_label: None,
+            phase: TravelPhase::Rebuilding,
+        };
+        world.insert_resource(marker.clone());
+        assert_eq!(super::travelling_to(&world), None);
+        marker.phase = TravelPhase::Fetching;
+        marker.target_did = "did:plc:bob".into();
+        world.insert_resource(marker);
+        assert_eq!(super::travelling_to(&world).as_deref(), Some("did:plc:bob"));
+    }
+
     /// #1861: `status.flight` names a winged body's mode and stamina, and is
     /// null for a body that does not fly.
     #[test]

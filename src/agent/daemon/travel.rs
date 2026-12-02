@@ -38,6 +38,9 @@ pub(super) fn travel(
         return Err("the agent is not in a world yet".to_owned());
     }
     if let Some(trip) = world.get_resource::<TravelingTo>() {
+        if trip.phase == crate::state::TravelPhase::Rebuilding {
+            return Err(crate::state::WORLD_REBUILDING_REASON.to_owned());
+        }
         return Err(format!(
             "the agent is already travelling to {}",
             trip.target_did
@@ -102,6 +105,9 @@ pub(super) fn record_travel(
     sink: Res<EventSink>,
 ) {
     match (traveling.as_deref(), underway.as_ref()) {
+        // A world built again where the agent stands (#1976) holds it behind
+        // the same marker, but goes nowhere: no trip, so no arrival.
+        (Some(trip), None) if trip.phase == crate::state::TravelPhase::Rebuilding => {}
         (Some(trip), None) => *underway = Some(trip.target_did.clone()),
         (None, Some(target)) => {
             let target = target.clone();
@@ -233,6 +239,22 @@ mod tests {
             "{:?}",
             kinds(&log)
         );
+    }
+
+    /// #1976: a world built again where the agent stands is held behind the
+    /// travel marker, naming the world it is in - and is no trip: neither an
+    /// arrival nor a failure is told.
+    #[test]
+    fn a_world_rebuilt_in_place_is_no_trip() {
+        let (mut app, log) = app();
+        let mut rebuild = trip("did:plc:home");
+        rebuild.phase = crate::state::TravelPhase::Rebuilding;
+        app.world_mut().insert_resource(rebuild);
+        app.update();
+        app.world_mut().remove_resource::<TravelingTo>();
+        app.update();
+
+        assert!(kinds(&log).is_empty(), "{:?}", kinds(&log));
     }
 
     #[test]

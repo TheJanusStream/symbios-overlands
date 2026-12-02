@@ -378,6 +378,7 @@ pub fn settings_ui(
                             .checkbox(&mut s.load_external_assets, EXTERNAL_MEDIA_LABEL)
                             .on_hover_text(external_media_hover(s.load_external_assets))
                             .changed();
+                        ui.small(MEDIA_REBUILD_NOTE);
                     }
                 }
 
@@ -601,13 +602,22 @@ const GUEST_THEME_NOTE: &str = "Applies immediately; kept on this device, as the
 /// theme and the size.
 const GUEST_KEPT_NOTE: &str = "Kept for this visit only.";
 
-/// Under a guest's external-media switch (#1968). The switch is stamped
-/// into every request from the next frame, but a world asks for its
-/// pictures, its sounds and its ground textures once, as it is built, and a
-/// refused one leaves nothing behind to ask again - so what this world has
-/// already loaded or left out stays as it is until another world is built.
-const GUEST_MEDIA_NOTE: &str = "For this visit only. Pictures and sounds this world has already \
-     loaded or left out stay that way until you enter another world.";
+/// Under a guest's external-media switch (#1968). A world asks for its
+/// pictures, its sounds and its ground textures once, as it is built, so a
+/// switch rebuilds the world on screen (`world_builder::media_rebuild`,
+/// #1976): what was refused is asked for, and what was shown is taken down.
+/// Settings is drawn only in a world, so "the world you are in" always
+/// names one.
+const GUEST_MEDIA_NOTE: &str = "For this visit only. Changing it rebuilds the world you are in, \
+     so it takes effect at once.";
+
+/// Under a signed-in viewer's external-media switch (#1976): the same
+/// rebuild, without the guest's "for this visit only". What people wear is
+/// not rebuilt - a worn item asks for its pictures as it is put on - so the
+/// note says when it follows. A guest's note need not: a guest meets nobody,
+/// and the default body wears nothing from the web.
+const MEDIA_REBUILD_NOTE: &str =
+    "Changing it rebuilds the world you are in. Wearables follow the next time they are put on.";
 
 /// A guest's external-media switch, written only on a real change (#1968):
 /// a `&mut` through the `ResMut` stamps the visit's change tick on access
@@ -1052,7 +1062,15 @@ mod tests {
             }
             assert!(!note.contains("account on this device"), "{note}");
         }
-        assert!(GUEST_MEDIA_NOTE.contains("another world"));
+        // The switch applies at once, by rebuilding the world (#1976) -
+        // for a guest and a signed-in viewer alike.
+        for note in [GUEST_MEDIA_NOTE, MEDIA_REBUILD_NOTE] {
+            assert!(note.contains("rebuilds the world you are in"), "{note}");
+            assert!(!note.contains("another world"), "{note}");
+        }
+        assert!(!MEDIA_REBUILD_NOTE.contains("this visit"));
+        // Worn things are not rebuilt, and are Wearables (t10).
+        assert!(MEDIA_REBUILD_NOTE.contains("Wearables follow"));
     }
 
     /// Draw the slider once over `value`, with no input at all.

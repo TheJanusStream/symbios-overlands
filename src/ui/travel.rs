@@ -50,6 +50,8 @@ pub(crate) fn travel_headline(phase: TravelPhase, name: &str) -> String {
     match phase {
         TravelPhase::Fetching => format!("Traveling to {name}'s world…"),
         TravelPhase::Building => format!("Building {name}'s world…"),
+        // The outside-media switch (#1976): no journey, the same world.
+        TravelPhase::Rebuilding => format!("Rebuilding {name}'s world…"),
     }
 }
 
@@ -57,12 +59,23 @@ pub(crate) fn travel_headline(phase: TravelPhase, name: &str) -> String {
 /// are going, a spinner, and how long the journey has been running. The
 /// `Local` start stamp arms on the rising edge and clears when the
 /// travel resolves either way.
+#[allow(clippy::too_many_arguments)]
 pub fn travel_overlay_ui(
     mut contexts: EguiContexts,
     mut commands: Commands,
     traveling: Option<Res<TravelingTo>>,
     tasks: Query<Entity, With<crate::player::PortalTravelTask>>,
     profile_cache: Res<BskyProfileCache>,
+    // The verified handles of the worlds this session knows (#1976): a
+    // rebuild in place carries no label of its own, and the world being
+    // rebuilt is the one the account chip already names this way.
+    world_names: Res<WorldNames>,
+    // Whether a rebuild of this world is under way, and which world it is
+    // (#1976): a cancelled journey goes on holding the player for it.
+    (compiled, room): (
+        Option<Res<crate::world_builder::WorldCompiled>>,
+        Option<Res<crate::state::CurrentRoomDid>>,
+    ),
     time: Res<Time>,
     mut started_at: Local<Option<f64>>,
 ) {
@@ -82,7 +95,10 @@ pub fn travel_overlay_ui(
     // they left - and the destination materialised around them over
     // several seconds. Freezing them there without a veil would only trade
     // a moving underground camera for a still one.
-    if traveling.phase == TravelPhase::Building {
+    if matches!(
+        traveling.phase,
+        TravelPhase::Building | TravelPhase::Rebuilding
+    ) {
         let theme = crate::ui::theme::current(ctx);
         ctx.layer_painter(egui::LayerId::background()).rect_filled(
             ctx.viewport_rect(),
@@ -94,7 +110,10 @@ pub fn travel_overlay_ui(
     let destination = travel_label(
         &profile_cache,
         &traveling.target_did,
-        traveling.target_label.as_deref(),
+        traveling
+            .target_label
+            .as_deref()
+            .or_else(|| world_names.get(&traveling.target_did)),
     );
     egui::Window::new("travel-overlay")
         .title_bar(false)
@@ -132,7 +151,11 @@ pub fn travel_overlay_ui(
                         for entity in tasks.iter() {
                             commands.entity(entity).despawn();
                         }
-                        commands.remove_resource::<TravelingTo>();
+                        crate::player::end_journey_unarrived(
+                            &mut commands,
+                            compiled.is_some(),
+                            room.as_deref().map(|room| room.0.as_str()),
+                        );
                         // The same brief cooldown the failure arm sets, so
                         // the portal the player is still standing in does
                         // not immediately pull them back through.
@@ -144,8 +167,9 @@ pub fn travel_overlay_ui(
                 // Nothing to cancel: the record is installed and the world
                 // being left no longer exists. Saying what the wait is for
                 // is all that is owed, and it is what the loading screen
-                // says for the same work.
-                TravelPhase::Building => {
+                // says for the same work - a rebuild in place (#1976) is the
+                // same work.
+                TravelPhase::Building | TravelPhase::Rebuilding => {
                     ui.label(
                         egui::RichText::new("Terrain and props - this can pause for a moment.")
                             .small()
@@ -172,14 +196,16 @@ pub fn travel_overlay_ui(
 /// perfectly good thing to say out loud.
 pub fn home_travel_blocked(
     already_home: bool,
-    traveling: bool,
+    traveling: Option<TravelPhase>,
     guard_open: bool,
 ) -> Option<&'static str> {
     if already_home {
         return Some("You are already in your own world");
     }
-    if traveling {
-        return Some("Finish or cancel the current travel first");
+    match traveling {
+        Some(TravelPhase::Rebuilding) => return Some(crate::state::WORLD_REBUILDING_REASON),
+        Some(_) => return Some("Finish or cancel the current travel first"),
+        None => {}
     }
     if guard_open {
         return Some("Answer the unsaved-edits prompt first");
@@ -457,22 +483,27 @@ mod tests {
     /// guards as destructive.
     #[test]
     fn the_route_home_says_why_it_is_unavailable_rather_than_vanishing() {
-        assert_eq!(home_travel_blocked(false, false, false), None);
+        assert_eq!(home_travel_blocked(false, None, false), None);
         // The most useful reason of the three: standing in your own world
         // is the one state with no cue anywhere else on screen.
         assert!(
-            home_travel_blocked(true, false, false)
+            home_travel_blocked(true, None, false)
                 .expect("already home")
                 .contains("already"),
         );
-        assert!(home_travel_blocked(false, true, false).is_some());
-        assert!(home_travel_blocked(false, false, true).is_some());
+        assert!(home_travel_blocked(false, Some(TravelPhase::Fetching), false).is_some());
+        assert!(home_travel_blocked(false, None, true).is_some());
         // Ordered most-fundamental-first, like `wear_blocked_reason`: an
         // owner standing at home mid-travel is told the thing that will
         // still be true when the travel ends.
         assert_eq!(
-            home_travel_blocked(true, true, true),
-            home_travel_blocked(true, false, false)
+            home_travel_blocked(true, Some(TravelPhase::Building), true),
+            home_travel_blocked(true, None, false)
+        );
+        // #1976: a world rebuilt where the player stands is no journey.
+        assert_eq!(
+            home_travel_blocked(false, Some(TravelPhase::Rebuilding), false),
+            Some(crate::state::WORLD_REBUILDING_REASON)
         );
     }
 
@@ -483,10 +514,15 @@ mod tests {
     fn the_overlay_names_the_half_of_the_journey_it_is_in() {
         let fetching = travel_headline(TravelPhase::Fetching, "@alice.bsky.social");
         let building = travel_headline(TravelPhase::Building, "@alice.bsky.social");
+        // #1976: the world built again where the player stands is no
+        // journey, and does not read as one.
+        let rebuilding = travel_headline(TravelPhase::Rebuilding, "@alice.bsky.social");
         assert!(fetching.contains("Traveling to"), "{fetching}");
         assert!(building.contains("Building"), "{building}");
+        assert!(rebuilding.contains("Rebuilding"), "{rebuilding}");
+        assert!(!rebuilding.contains("Traveling"), "{rebuilding}");
         assert_ne!(fetching, building);
-        for line in [&fetching, &building] {
+        for line in [&fetching, &building, &rebuilding] {
             assert!(line.contains("@alice.bsky.social"), "{line}");
         }
     }

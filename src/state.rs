@@ -348,7 +348,18 @@ pub enum TravelPhase {
     /// regenerating and the world is compiling a time-slice at a time.
     /// Nothing to cancel - the world being left no longer exists.
     Building,
+    /// No journey: the world being shown is built again where it stands,
+    /// because the outside-media policy switched (#1976). The same wait as
+    /// [`Self::Building`] behind the same veil and the same hold, released
+    /// by the same gate - but the player has not moved, so the release
+    /// leaves them where they are: no landing, and nothing set down.
+    Rebuilding,
 }
+
+/// Why something a held player cannot do is unavailable while the world is
+/// rebuilt where they stand (#1976): one reason, on every surface that would
+/// otherwise say the player is travelling - which they are not.
+pub const WORLD_REBUILDING_REASON: &str = "The world is being rebuilt - a moment.";
 
 /// Inserted when the player touches an inter-room portal. Freezes local
 /// movement and triggers an async fetch of the target room record while

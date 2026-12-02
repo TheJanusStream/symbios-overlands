@@ -469,9 +469,7 @@ fn begin(world: &mut World, aim: Aim, run: bool) -> Result<(Started, Vec3), Stri
     if *world.resource::<State<AppState>>().get() != AppState::InGame {
         return Err("the agent is not in a world yet".to_owned());
     }
-    if world.contains_resource::<TravelingTo>() {
-        return Err("the agent is travelling".to_owned());
-    }
+    super::refuse_while_held(world)?;
     let locomotion = &world
         .get_resource::<LiveAvatarRecord>()
         .ok_or("the agent has no body yet")?

@@ -91,6 +91,8 @@
 //! * [`draw_distance`] - the player's ground-cover draw distance (#1480):
 //!   small scattered copies sized once per generator and cut by distance
 //!   with a zero-margin `VisibilityRange`, kept on the setting and the fog.
+//! * [`media_rebuild`] - the shown world built again when the outside-media
+//!   policy switches (#1976), the player held behind the arrival gate.
 
 pub mod asset_failure;
 pub(crate) mod audio_probe;
@@ -109,6 +111,7 @@ pub mod light;
 // pure `build_lsystem_geometry` to count spawn-time L-system expansion.
 pub(crate) mod lsystem;
 mod material;
+pub(crate) mod media_rebuild;
 pub mod particles;
 pub mod portal;
 mod prim;
@@ -548,6 +551,8 @@ impl Plugin for WorldBuilderPlugin {
             .init_resource::<bevy_symbios_shape::cache::ShapeMeshCache>()
             .init_resource::<compile::CompiledWorld>()
             .init_resource::<compile::CompileJob>()
+            .init_resource::<compile::ReplanRequest>()
+            .init_resource::<media_rebuild::MediaRebuildState>()
             .init_resource::<WaterSurfaces>()
             .init_resource::<image_cache::BlobImageCache>()
             .init_resource::<audio_resolver::BlobAudioCache>()
@@ -619,6 +624,19 @@ impl Plugin for WorldBuilderPlugin {
             // first frames read the stamp the login screen left, which is the
             // account setting's "on".
             .add_systems(PreUpdate, asset_failure::stamp_asset_policy)
+            // The shown world built again when that policy switches (#1976).
+            // Before the compile, so the gate's `WorldCompiled` is taken down
+            // before a compile finishing this frame could put it back.
+            .add_systems(
+                Update,
+                media_rebuild::rebuild_on_media_policy_change
+                    .before(compile::compile_room_record)
+                    .run_if(in_state(AppState::InGame)),
+            )
+            .add_systems(
+                OnExit(AppState::InGame),
+                media_rebuild::forget_built_media_policy,
+            )
             // Audio-reference resolver poll runs in Loading too - the
             // loading gate's ambient-bake path dispatches Referenced
             // fetches before InGame is entered, and the gate would

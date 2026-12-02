@@ -73,13 +73,37 @@ pub(crate) fn compile_room_record(
     current_room: Option<Res<CurrentRoomDid>>,
     mut blob_image_cache: ResMut<BlobImageCache>,
     mut blob_audio_cache: ResMut<super::super::audio_resolver::BlobAudioCache>,
-    mut water_surfaces: ResMut<WaterSurfaces>,
+    // The world's water, and a full rebuild asked for without a record
+    // change (#1976) - paired for Bevy's sixteen. `Option` for the headless
+    // embedders, which never ask for one.
+    (mut water_surfaces, mut replan): (
+        ResMut<WaterSurfaces>,
+        Option<ResMut<super::job::ReplanRequest>>,
+    ),
 ) {
     let Some(record) = record else {
         return;
     };
     let heightmap_changed = heightmap.as_ref().is_some_and(|h| h.is_changed());
-    let record_changed = record.is_changed();
+    // A rebuild of the shown world under the record as it stands (#1976):
+    // planned as a record change, from an empty `CompiledWorld`, so every
+    // unit is built anew - and `LiveRoomRecord` is left unstamped, which
+    // keeps the undo capture, the broadcast, the ambient settle window and
+    // every other reader of that stamp out of it. Written only on the frame
+    // it is pending (#1338).
+    let replan_requested = match replan.as_mut() {
+        Some(request) if request.is_pending() => request.take(),
+        _ => false,
+    };
+    if replan_requested {
+        // A job in flight is dropped with it: everything it spawned goes in
+        // the full sweep below, mid-build unit and all, and a fresh job
+        // starts its spawn budget and its cache touch-sets from nothing -
+        // carried over, the budget would count the world twice.
+        *generator_caches.world = CompiledWorld::default();
+        *generator_caches.job = CompileJob::default();
+    }
+    let record_changed = record.is_changed() || replan_requested;
     if !record_changed && !heightmap_changed && generator_caches.job.0.is_none() {
         return;
     }
@@ -1334,6 +1358,67 @@ mod tests {
             );
         }
         assert!(anchors_after[3].is_some(), "appended unit must compile");
+    }
+
+    /// #1976: a replan request builds every unit again from nothing - every
+    /// anchor new, every old member gone - without stamping the record,
+    /// whose stamp the undo capture, the peer broadcast and the ambient
+    /// settle window read as an edit; and a frame with no request after it
+    /// builds nothing.
+    #[test]
+    fn a_replan_request_rebuilds_every_unit_without_stamping_the_record() {
+        let mut app = compile_app(test_record(3));
+        app.init_resource::<super::super::job::ReplanRequest>();
+        settle(&mut app);
+        let anchors_before = unit_anchors(&app);
+        let members_before = unit_members(&mut app);
+        let stamped = app
+            .world()
+            .get_resource_change_ticks::<LiveRoomRecord>()
+            .expect("the record")
+            .changed;
+
+        app.world_mut()
+            .resource_mut::<super::super::job::ReplanRequest>()
+            .request();
+        settle(&mut app);
+
+        assert!(
+            !app.world()
+                .resource::<super::super::job::ReplanRequest>()
+                .is_pending(),
+            "the request was not taken"
+        );
+        let anchors_after = unit_anchors(&app);
+        assert_eq!(anchors_after.len(), 3);
+        for (before, after) in anchors_before.iter().zip(&anchors_after) {
+            assert!(after.is_some(), "a unit was not built again");
+            assert_ne!(before, after, "a unit was kept, not built again");
+        }
+        for (entity, index) in &members_before {
+            assert!(
+                app.world().get_entity(*entity).is_err(),
+                "unit {index} kept a member from before the replan"
+            );
+        }
+        assert_eq!(
+            app.world()
+                .get_resource_change_ticks::<LiveRoomRecord>()
+                .expect("the record")
+                .changed,
+            stamped,
+            "the replan stamped LiveRoomRecord"
+        );
+
+        let anchors_settled = unit_anchors(&app);
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(
+            unit_anchors(&app),
+            anchors_settled,
+            "it rebuilt again unasked"
+        );
     }
 
     #[test]

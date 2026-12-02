@@ -64,7 +64,7 @@ pub(crate) use dispatch::{is_node_of, synthetic_cache_key};
 pub(crate) use environment::EnvironmentPreview;
 pub(crate) use environment::apply_environment_state;
 pub(super) use executor::compile_room_record;
-pub use job::{CompileJob, CompiledWorld};
+pub use job::{CompileJob, CompiledWorld, ReplanRequest};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use scatter::ScatterPreview;
 pub(crate) use spawn_ctx::MAX_ROOM_ENTITIES;
