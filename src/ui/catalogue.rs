@@ -700,10 +700,14 @@ pub(crate) fn catalogue_ui(
     // Load into my world (#1841): the live world, the World Editor's view
     // of it, the loads in flight and the rebuild announcement.
     mut worlds: WorldSurface,
+    // A guest browses (#1968): nothing is dragged out, and Wear and Load
+    // into my world refuse with a guest's reason.
+    guest: Option<Res<crate::guest::GuestVisit>>,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else {
         return;
     };
+    let guest = guest.is_some();
 
     // Guarded-dirty (#879, generalised by #1274 f177): the search field and
     // the mode combo below take `&mut` fields of this resource, and
@@ -802,7 +806,12 @@ pub(crate) fn catalogue_ui(
                                         // source (#832) - the natural gesture
                                         // used to do nothing; the only handle
                                         // was buried below the detail grid.
-                                        .allow_drag_and_drop(true)
+                                        //
+                                        // Not for a guest (#1968): the
+                                        // Catalogue is browse-only for one,
+                                        // and a guest can neither place nor
+                                        // give.
+                                        .allow_drag_and_drop(drags_out(guest))
                                         .show(ui, |builder| render_nodes(builder, nodes));
                                 for action in actions {
                                     match action {
@@ -829,7 +838,7 @@ pub(crate) fn catalogue_ui(
                                             {
                                                 continue;
                                             }
-                                            if drag_placeable(slug) {
+                                            if drag_arms(guest, slug) {
                                                 browser.selected = Some(slug.to_string());
                                                 browser.picked_at = time.elapsed_secs_f64();
                                                 pending_drop.generator_name =
@@ -901,6 +910,7 @@ pub(crate) fn catalogue_ui(
                                     &mut wear,
                                     &worlds,
                                     session.as_deref(),
+                                    guest,
                                     room_did.as_deref().map(|room| room.0.as_str()),
                                     time.elapsed_secs_f64(),
                                 );
@@ -919,16 +929,18 @@ pub(crate) fn catalogue_ui(
                     .load_confirm
                     .request(title, body, "Load", entry.slug);
             }
+            // Loaded only into an account's own world: with no session there
+            // is no player to load it for, and the empty identifier this
+            // passed for one is gone (#1968). A guest's Load is disabled, so
+            // only a confirmation the session left behind lands here.
             if let Some(slug) = browser.load_confirm.show(ui.ctx(), "catalogue-load-world")
                 && let Some(entry) = world_by_slug(slug)
+                && let Some(player) = session.as_deref()
             {
                 let now = time.elapsed_secs_f64();
                 let loaded = load_world_entry(
                     entry,
-                    session
-                        .as_deref()
-                        .map(|s| s.did.as_str())
-                        .unwrap_or_default(),
+                    &player.did,
                     !worlds.loads.is_empty(),
                     room_did.as_deref().map(|room| room.0.as_str()),
                     worlds.live_room.as_mut().map(|live| live.reborrow()),
@@ -1045,6 +1057,20 @@ fn drag_placeable(slug: &str) -> bool {
     by_slug(slug).is_some_and(|e| is_drop_placeable(&e.build("")))
 }
 
+/// Whether the tree lets a row be dragged out of it at all (#1968): never
+/// for a guest, for whom the Catalogue is browse-only - a guest can
+/// neither place nor give.
+fn drags_out(guest: bool) -> bool {
+    !guest
+}
+
+/// Whether a row dragged out of the tree arms the drop bus for this player
+/// (#1968): a placeable item's row, for anyone the tree lets drag. Pure, so
+/// the guest's drag ban is tested without a drag.
+fn drag_arms(guest: bool, slug: &str) -> bool {
+    drags_out(guest) && drag_placeable(slug)
+}
+
 /// The detail panel for the selection: an item's, an avatar's (#1840), a
 /// world's (#1841), or the prompt to pick one. Returns the world entry
 /// whose Load into my world was clicked, for the confirmation.
@@ -1057,6 +1083,7 @@ fn detail_panel(
     wear: &mut crate::ui::inventory::WearSurface,
     worlds: &WorldSurface,
     session: Option<&bevy_symbios_multiuser::auth::AtprotoSession>,
+    guest: bool,
     room_did: Option<&str>,
     now: f64,
 ) -> Option<&'static WorldEntry> {
@@ -1068,6 +1095,7 @@ fn detail_panel(
             &mut wear.toasts,
             worlds,
             session,
+            guest,
             room_did,
             now,
         );
@@ -1085,7 +1113,16 @@ fn detail_panel(
             now,
         );
     } else if let Some(entry) = selected.and_then(avatar_by_slug) {
-        avatar_detail(ui, entry, preview, live_inventory, wear, session, now);
+        avatar_detail(
+            ui,
+            entry,
+            preview,
+            live_inventory,
+            wear,
+            session,
+            guest,
+            now,
+        );
     } else {
         ui.add_space(8.0);
         ui.label(
@@ -1388,9 +1425,21 @@ pub(crate) fn avatar_copy_blocked(
     crate::ui::avatar::save_to_inventory_blocked_reason(&built.record, inventory)
 }
 
+/// Why a guest cannot Wear an avatar entry (#1968): no try-on in this
+/// version (the owner's default 8 of 2026-12-01), and the body is the one
+/// the visit seeded.
+pub(crate) const GUEST_WEAR: &str =
+    "A guest keeps the body this visit gave them - sign in to wear an avatar.";
+
+/// Why a guest cannot Load a world entry into their world (#1968): a guest
+/// has none.
+pub(crate) const GUEST_LOAD: &str =
+    "A guest has no world of their own to load it into - sign in to have one.";
+
 /// An avatar entry's detail (#1840): its picture - or why there is none -
 /// what it is, and the Wear and Copy to inventory row. Selecting the entry
 /// is what builds it; every later frame reads the entry's cache.
+#[allow(clippy::too_many_arguments)]
 fn avatar_detail(
     ui: &mut egui::Ui,
     entry: &'static AvatarEntry,
@@ -1398,6 +1447,7 @@ fn avatar_detail(
     live_inventory: Option<&mut ResMut<crate::state::LiveInventoryRecord>>,
     wear: &mut crate::ui::inventory::WearSurface,
     session: Option<&bevy_symbios_multiuser::auth::AtprotoSession>,
+    guest: bool,
     now: f64,
 ) {
     let weak = crate::ui::theme::current(ui.ctx()).text_weak;
@@ -1456,10 +1506,17 @@ fn avatar_detail(
 
     // Reads through `as_ref` - deref_mut would count as an edit every frame
     // the panel is open (the guarded-dirty rule).
-    let wear_blocked = avatar_wear_blocked(
-        entry,
-        wear.live_avatar.as_ref().map(|live| &live.as_ref().0),
-    );
+    // A guest's body is the visit's (#1968), loaded and wearable as far as
+    // the record goes - so the guest's reason is asked first, not left to
+    // the record's.
+    let wear_blocked = if guest {
+        Some(GUEST_WEAR.to_owned())
+    } else {
+        avatar_wear_blocked(
+            entry,
+            wear.live_avatar.as_ref().map(|live| &live.as_ref().0),
+        )
+    };
     let copy_blocked = avatar_copy_blocked(
         entry,
         session.is_some(),
@@ -1855,16 +1912,22 @@ fn world_detail_panel(
     toasts: &mut crate::notify::Toasts,
     worlds: &WorldSurface,
     session: Option<&bevy_symbios_multiuser::auth::AtprotoSession>,
+    guest: bool,
     room_did: Option<&str>,
     now: f64,
 ) -> Option<&'static WorldEntry> {
     let did = session.map(|s| s.did.as_str());
     let owns_world = did.is_some() && did == room_did;
-    let load_blocked = world_entry_load_blocked(
-        owns_world,
-        !worlds.loads.is_empty(),
-        worlds.live_room.is_some(),
-    );
+    // A guest is told they have no world (#1968), not "go home first".
+    let load_blocked = if guest {
+        Some(GUEST_LOAD)
+    } else {
+        world_entry_load_blocked(
+            owns_world,
+            !worlds.loads.is_empty(),
+            worlds.live_room.is_some(),
+        )
+    };
     let parts_granted = session.is_some_and(|s| {
         crate::pds::inventory::world::grant_covers_parts(&s.session.token_set().scope)
     });
@@ -2618,6 +2681,34 @@ mod tests {
         );
     }
 
+    /// **A guest drags nothing out of the Catalogue** (#1968): the tree
+    /// offers no drag to a guest, and a row a guest did drag would arm
+    /// nothing, placeable or not - while an account's placeable rows arm the
+    /// drop bus as they always have, the control. An avatar or a world row
+    /// arms it for nobody.
+    #[test]
+    fn a_guest_drags_nothing_out_of_the_catalogue() {
+        assert!(drags_out(false), "an account drags rows out");
+        assert!(!drags_out(true), "a guest's tree offers a drag");
+        let placeable: Vec<&str> = ENTRIES
+            .iter()
+            .map(|e| e.slug())
+            .filter(|slug| drag_placeable(slug))
+            .collect();
+        assert!(!placeable.is_empty(), "the premise: some item is placeable");
+        for slug in &placeable {
+            assert!(drag_arms(false, slug), "{slug} for an account");
+            assert!(!drag_arms(true, slug), "{slug} armed a guest's drop");
+        }
+        for slug in AVATARS
+            .iter()
+            .map(|e| e.slug)
+            .chain(WORLDS.iter().map(|e| e.slug))
+        {
+            assert!(!drag_arms(false, slug) && !drag_arms(true, slug), "{slug}");
+        }
+    }
+
     /// Every reason Wear and Copy to inventory are disabled is one these
     /// answer, in S1's words.
     #[test]
@@ -3266,6 +3357,133 @@ mod tests {
             before,
             "browsing marks neither the live world nor the editor changed"
         );
+    }
+
+    /// What the REAL `catalogue_ui` says after thirty frames with `slug`
+    /// selected, for somebody standing in another's world with no session
+    /// and the body a guest's visit gives - a guest's when `guest`, and the
+    /// same stand-in with no visit as the control. Read off the AccessKit
+    /// tree, as a person reads the window, because the reasons under the
+    /// buttons sit below the detail pane's fold: each widget's text, and
+    /// whether it is enabled.
+    fn said_for_the_visitors_body(slug: &str, guest: bool) -> Vec<(String, bool)> {
+        use crate::state::{CurrentRoomDid, LiveAvatarRecord, LiveRoomRecord};
+        use crate::ui::toolbar::UiPanels;
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world_app = World::new();
+        world_app.init_resource::<bevy_egui::EguiUserTextures>();
+        let context = world_app
+            .spawn((
+                bevy_egui::EguiContext::default(),
+                bevy_egui::PrimaryEguiContext,
+            ))
+            .id();
+        let ctx = world_app
+            .get_mut::<bevy_egui::EguiContext>(context)
+            .expect("the context entity just spawned")
+            .get_mut()
+            .clone();
+        ctx.enable_accesskit();
+        world_app.insert_resource(UiPanels {
+            catalogue: true,
+            ..Default::default()
+        });
+        world_app.init_resource::<crate::ui::layout::WindowLayout>();
+        world_app.init_resource::<crate::ui::layout::LiveWindowRects>();
+        world_app.init_resource::<crate::ui::layout::PanelFreeRect>();
+        world_app.init_resource::<bevy::diagnostic::FrameCount>();
+        world_app.init_resource::<PendingGeneratorDrop>();
+        world_app.init_resource::<crate::ui::avatar::AvatarEditorState>();
+        world_app.init_resource::<crate::ui::undo::PendingUndoLabels>();
+        world_app.init_resource::<crate::notify::Toasts>();
+        world_app.insert_resource(Time::<()>::default());
+        let did = crate::guest::guest_did(21);
+        world_app.insert_resource(LiveAvatarRecord(crate::guest::guest_avatar(&did)));
+        world_app.insert_resource(CurrentRoomDid(String::from(OWNER)));
+        world_app.insert_resource(LiveRoomRecord(crate::pds::RoomRecord::default_for_did(
+            OWNER,
+        )));
+        if guest {
+            world_app.insert_resource(crate::guest::GuestVisit::new(did));
+        }
+        let mut browser = CatalogueBrowser::default();
+        browser.select_for_test(Some(slug), 1.0);
+        world_app.insert_resource(browser);
+        let mut said = Vec::new();
+        for frame in 0..30 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 720.0),
+                )),
+                time: Some(f64::from(frame) / 60.0),
+                ..Default::default()
+            };
+            let output = ctx.run_headless(input, |_| {
+                world_app
+                    .run_system_once(catalogue_ui)
+                    .expect("the catalogue window draws");
+            });
+            if let Some(update) = output.platform_output.accesskit_update {
+                said = update
+                    .nodes
+                    .iter()
+                    .filter(|(_, node)| node.role() != egui::accesskit::Role::TextRun)
+                    .filter_map(|(_, node)| {
+                        let text = node.label().or(node.value())?;
+                        Some((text.to_string(), !node.is_disabled()))
+                    })
+                    .collect();
+            }
+        }
+        said
+    }
+
+    /// **The Catalogue is browse-only for a guest** (#1968), drawn by the
+    /// real window: Wear refuses a guest with a guest's reason although the
+    /// visit's body is one an avatar could be worn on (the control, with no
+    /// visit, has Wear armed); Load into my world tells a guest they have no
+    /// world rather than to go home first; and Copy to inventory keeps the
+    /// signed-out reason, which is true of a guest as written.
+    #[test]
+    fn a_guest_browses_the_catalogue_and_is_told_why_it_cannot_keep() {
+        let says = |said: &[(String, bool)], text: &str| said.iter().any(|(t, _)| t == text);
+        let live = |said: &[(String, bool)], text: &str| {
+            said.iter()
+                .find(|(t, _)| t == text)
+                .map(|(_, enabled)| *enabled)
+                .unwrap_or_else(|| panic!("no {text}: {said:?}"))
+        };
+
+        let control = said_for_the_visitors_body("avatar_beast_dog", false);
+        assert!(
+            live(&control, "Wear"),
+            "the premise: the visit's body could wear it: {control:?}"
+        );
+        assert!(
+            !control.iter().any(|(t, _)| t.starts_with("Wear: ")),
+            "{control:?}"
+        );
+        let said = said_for_the_visitors_body("avatar_beast_dog", true);
+        assert!(!live(&said, "Wear"), "a guest's Wear is armed");
+        assert!(says(&said, &format!("Wear: {GUEST_WEAR}")), "{said:?}");
+        assert!(!live(&said, "Copy to inventory"), "a guest's Copy is armed");
+        assert!(says(&said, "Copy: Sign in to own items."), "{said:?}");
+
+        let go_home = crate::ui::inventory::world::world_load_blocked_reason(false, false).unwrap();
+        let control = said_for_the_visitors_body("worlds_pirate", false);
+        assert!(
+            says(&control, &format!("Load: {go_home}")),
+            "the premise: a visitor is sent home: {control:?}"
+        );
+        let said = said_for_the_visitors_body("worlds_pirate", true);
+        assert!(
+            !live(&said, "Load into my world"),
+            "a guest's Load is armed"
+        );
+        assert!(says(&said, &format!("Load: {GUEST_LOAD}")), "{said:?}");
+        assert!(!said.iter().any(|(t, _)| t.contains("go home")), "{said:?}");
     }
 
     const OWNER: &str = "did:plc:catalogue-owner";

@@ -8,7 +8,10 @@
 //! section, which edits the machine's [`LoginScreenSettings`]: that screen
 //! is shared by every account. And except the desktop build's wireframe
 //! view (#1956), a render-debug toggle on Bevy's `WireframeConfig` that
-//! lasts the run and is saved nowhere. The theme pick reaches egui via
+//! lasts the run and is saved nowhere. A guest (#1968) has no account to
+//! keep a set for: the window says so at its head, and its external-media
+//! checkbox is the visit's own switch on [`crate::guest::GuestVisit`]. The
+//! theme pick reaches egui via
 //! `theme::sync_theme_from_settings` → `theme::apply_theme_on_change`,
 //! so a click recolors the whole UI the same frame. Writes go through
 //! `bypass_change_detection` with an explicit `set_changed` on real
@@ -52,6 +55,10 @@ pub fn settings_ui(
     #[cfg(not(target_arch = "wasm32"))] mut wireframe: Option<
         ResMut<bevy::pbr::wireframe::WireframeConfig>,
     >,
+    // A guest's visit (#1968): its external-media switch is the one the
+    // Privacy checkbox shows and writes for a guest, and the notes say how
+    // long a guest's settings last.
+    mut guest: Option<ResMut<crate::guest::GuestVisit>>,
 ) {
     if !panels.settings {
         // Closing the window ends the statement it was making.
@@ -91,7 +98,12 @@ pub fn settings_ui(
                 // identical data forever. Only a real interaction dirties.
                 let s = settings.bypass_change_detection();
                 let mut dirty = false;
+                let is_guest = guest.is_some();
 
+                if is_guest {
+                    ui.label(GUEST_SETTINGS_NOTE);
+                    ui.add_space(8.0);
+                }
                 ui.strong("Theme");
                 ui.horizontal(|ui| {
                     for pref in [UserTheme::Dark, UserTheme::Light, UserTheme::HighContrast] {
@@ -100,7 +112,11 @@ pub fn settings_ui(
                             .changed();
                     }
                 });
-                ui.small("Applies immediately; remembered for this account on this device.");
+                ui.small(if is_guest {
+                    GUEST_THEME_NOTE
+                } else {
+                    "Applies immediately; remembered for this account on this device."
+                });
 
                 ui.add_space(8.0);
                 // The other half of the accessibility surface (#1259 f239).
@@ -339,21 +355,31 @@ pub fn settings_ui(
                 // and defaulting off would make every visited world worse
                 // without the visitor knowing why. Being able to see and change
                 // it is the fix; hiding it was the defect.
-                dirty |= ui
-                    .checkbox(
-                        &mut s.load_external_assets,
-                        "Load images and sounds from outside Bluesky",
-                    )
-                    .on_hover_text(if s.load_external_assets {
-                        "On: worlds can show pictures and play sounds stored anywhere \
-                     on the web. Whoever built the world chooses the address, and \
-                     loading it tells that address you are here."
-                    } else {
-                        "Off: only pictures and sounds stored in Bluesky are loaded. \
-                     Anything a world points at elsewhere is left blank, and the \
-                     editor says so."
-                    })
-                    .changed();
+                //
+                // A guest's switch is the visit's (#1968, owner decision 4 of
+                // 2026-12-01): shown and written on the `GuestVisit`, never
+                // in `LocalSettings`, which is the Login screen's set and
+                // defaults to on. Copied out, handed to the widget, and
+                // written back only on a real change (#879).
+                match guest.as_mut() {
+                    Some(visit) => {
+                        let mut on = visit.external_media;
+                        if ui
+                            .checkbox(&mut on, EXTERNAL_MEDIA_LABEL)
+                            .on_hover_text(external_media_hover(on))
+                            .changed()
+                        {
+                            set_visit_external_media(visit, on);
+                        }
+                        ui.small(GUEST_MEDIA_NOTE);
+                    }
+                    None => {
+                        dirty |= ui
+                            .checkbox(&mut s.load_external_assets, EXTERNAL_MEDIA_LABEL)
+                            .on_hover_text(external_media_hover(s.load_external_assets))
+                            .changed();
+                    }
+                }
 
                 ui.add_space(8.0);
                 ui.separator();
@@ -391,7 +417,11 @@ pub fn settings_ui(
                 {
                     audio_muted.0 = muted;
                 }
-                ui.small("Remembered for this account on this device.");
+                ui.small(if is_guest {
+                    GUEST_KEPT_NOTE
+                } else {
+                    "Remembered for this account on this device."
+                });
 
                 ui.add_space(8.0);
                 ui.separator();
@@ -529,6 +559,65 @@ pub fn settings_ui(
         && config.global != on
     {
         config.global = on;
+    }
+}
+
+/// The Privacy checkbox's label, one for an account and a guest alike.
+const EXTERNAL_MEDIA_LABEL: &str = "Load images and sounds from outside Bluesky";
+
+/// What the Privacy checkbox does, as it now stands.
+fn external_media_hover(on: bool) -> &'static str {
+    if on {
+        "On: worlds can show pictures and play sounds stored anywhere \
+         on the web. Whoever built the world chooses the address, and \
+         loading it tells that address you are here."
+    } else {
+        "Off: only pictures and sounds stored in Bluesky are loaded. \
+         Anything a world points at elsewhere is left blank, and the \
+         editor says so."
+    }
+}
+
+/// How long a guest's settings last (#1968), at the head of the window.
+///
+/// Measured, not assumed: with nobody signed in, `prefs` keeps no account
+/// set, and `mirror_login_screen_settings` carries only the theme and the
+/// interface size into the machine's slot, beside the Login screen section,
+/// which is the machine's already. Everything else is the visit's: when the
+/// visit ends `follow_session_prefs` puts the login screen's set back, the
+/// way an account's sign-out does, and a reload on the web or a new start
+/// on the desktop begins from that set too; the external-media switch lives
+/// on the visit itself. "For this visit only" is the one wording true on
+/// both targets - "until you close Overlands" was false on the web, where a
+/// reload drops it. The section is named by its own heading in this window.
+const GUEST_SETTINGS_NOTE: &str = "As a guest, only the theme, the interface size and the \
+     Login screen section are kept on this device. Everything else here lasts for this visit \
+     only - and signing in brings your account's own settings.";
+
+/// The theme line for a guest (#1968): kept, as the Login screen's.
+const GUEST_THEME_NOTE: &str = "Applies immediately; kept on this device, as the Login screen's.";
+
+/// The audio line for a guest (#1968): the visit's, like everything but the
+/// theme and the size.
+const GUEST_KEPT_NOTE: &str = "Kept for this visit only.";
+
+/// Under a guest's external-media switch (#1968). The switch is stamped
+/// into every request from the next frame, but a world asks for its
+/// pictures, its sounds and its ground textures once, as it is built, and a
+/// refused one leaves nothing behind to ask again - so what this world has
+/// already loaded or left out stays as it is until another world is built.
+const GUEST_MEDIA_NOTE: &str = "For this visit only. Pictures and sounds this world has already \
+     loaded or left out stay that way until you enter another world.";
+
+/// A guest's external-media switch, written only on a real change (#1968):
+/// a `&mut` through the `ResMut` stamps the visit's change tick on access
+/// whether or not anything is written (#1338).
+fn set_visit_external_media(
+    visit: &mut impl std::ops::DerefMut<Target = crate::guest::GuestVisit>,
+    on: bool,
+) {
+    if visit.external_media != on {
+        visit.external_media = on;
     }
 }
 
@@ -745,6 +834,225 @@ mod tests {
             order.windows(2).all(|pair| pair[0] < pair[1]),
             "the wireframe row is not drawn in Rendering between Draw distance and Network: {order:?}"
         );
+    }
+
+    /// The real `settings_ui` over the real prefs layer and an in-memory
+    /// store, for a guest or for nobody signed in: click the Privacy
+    /// checkbox once, through AccessKit as a person's click lands, and let
+    /// every debounced save fire. Returns the app, the store, and
+    /// `LocalSettings`' change tick from before the window first drew.
+    fn click_external_media(
+        guest: bool,
+    ) -> (
+        App,
+        crate::prefs::PrefsStore,
+        bevy::ecs::change_detection::Tick,
+    ) {
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy_egui::egui::accesskit::{Action, ActionRequest, Role, TreeId};
+
+        let store = crate::prefs::PrefsStore::memory();
+        let mut app = App::new();
+        app.insert_resource(store.clone())
+            .init_resource::<Time>()
+            .add_plugins(crate::prefs::PrefsPlugin);
+        app.update();
+        app.world_mut().resource_mut::<UiPanels>().settings = true;
+        app.init_resource::<bevy_egui::EguiUserTextures>()
+            .init_resource::<crate::ui::layout::LiveWindowRects>()
+            .init_resource::<crate::ui::layout::PanelFreeRect>()
+            .init_resource::<bevy::diagnostic::FrameCount>()
+            .init_resource::<crate::avatar::BskyProfileCache>()
+            .init_resource::<crate::boot_params::ClipboardQueue>()
+            .init_resource::<crate::diagnostics::SessionLog>();
+        if guest {
+            app.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(11)));
+        }
+        let context = app
+            .world_mut()
+            .spawn((
+                bevy_egui::EguiContext::default(),
+                bevy_egui::PrimaryEguiContext,
+            ))
+            .id();
+        let ctx = app
+            .world_mut()
+            .get_mut::<bevy_egui::EguiContext>(context)
+            .expect("the context entity just spawned")
+            .get_mut()
+            .clone();
+        ctx.enable_accesskit();
+        let settings_tick = |app: &App| {
+            app.world()
+                .get_resource_change_ticks::<LocalSettings>()
+                .expect("the settings")
+                .changed
+        };
+        let before = settings_tick(&app);
+        let mut target = None;
+        for frame in 0..8 {
+            // A screen tall enough to hold the whole window: the click is
+            // aimed at a node, but a node outside the body's clip is not
+            // what a person clicks.
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 4000.0),
+                )),
+                time: Some(f64::from(frame) / 60.0),
+                // Not on a new window's first, sizing frame (egui 0.35).
+                events: match (frame, target) {
+                    (3, Some(node)) => vec![egui::Event::AccessKitActionRequest(ActionRequest {
+                        action: Action::Click,
+                        target_tree: TreeId::ROOT,
+                        target_node: node,
+                        data: None,
+                    })],
+                    _ => Vec::new(),
+                },
+                ..Default::default()
+            };
+            let world = app.world_mut();
+            let output = ctx.run_headless(input, |_| {
+                world.run_system_once(settings_ui).expect("Settings draws");
+            });
+            if let Some(update) = output.platform_output.accesskit_update {
+                target = target.or_else(|| {
+                    update
+                        .nodes
+                        .iter()
+                        .find(|(_, node)| {
+                            node.role() == Role::CheckBox
+                                && node.label() == Some(EXTERNAL_MEDIA_LABEL)
+                        })
+                        .map(|(id, _)| *id)
+                });
+            }
+            app.update();
+        }
+        assert!(target.is_some(), "Settings drew no external-media checkbox");
+        // Every debounced save fires.
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs(10));
+        app.update();
+        (app, store, before)
+    }
+
+    /// The keys an in-memory prefs store holds.
+    fn stored_keys(store: &crate::prefs::PrefsStore) -> Vec<String> {
+        match store {
+            crate::prefs::PrefsStore::Memory(map) => {
+                map.lock().expect("the store").keys().cloned().collect()
+            }
+            #[allow(unreachable_patterns)]
+            _ => unreachable!("a memory store"),
+        }
+    }
+
+    /// **A guest's external-media switch is the visit's** (#1968): the click
+    /// lands on `GuestVisit.external_media`, leaves `LocalSettings` - value
+    /// and change tick - as it was, and no prefs slot is written for an
+    /// account, the guest's identifier least of all. With nobody's visit
+    /// standing, the same click writes `LocalSettings` as it always has:
+    /// the control that the click lands at all.
+    #[test]
+    fn a_guests_media_switch_lands_on_the_visit_and_nowhere_else() {
+        let (app, _, _) = click_external_media(false);
+        assert!(
+            !app.world().resource::<LocalSettings>().load_external_assets,
+            "the premise: the click reaches the checkbox"
+        );
+
+        let (app, store, before) = click_external_media(true);
+        assert!(
+            app.world()
+                .resource::<crate::guest::GuestVisit>()
+                .external_media,
+            "the guest's click did not reach the visit"
+        );
+        let settings = app.world().resource::<LocalSettings>();
+        assert!(
+            settings.load_external_assets,
+            "the guest's click wrote the Login screen's setting"
+        );
+        assert_eq!(
+            app.world()
+                .get_resource_change_ticks::<LocalSettings>()
+                .expect("the settings")
+                .changed,
+            before,
+            "the guest's click stamped LocalSettings"
+        );
+        let keys = stored_keys(&store);
+        assert!(
+            keys.iter().all(|key| !key.contains("did:")),
+            "a prefs slot was minted for an identifier: {keys:?}"
+        );
+    }
+
+    /// The visit's switch is written only on a real change (#1338): the
+    /// same value leaves its change tick alone, a new one moves it.
+    #[test]
+    fn the_visits_switch_is_written_only_on_a_change() {
+        let mut world = World::new();
+        world.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(3)));
+        world.clear_trackers();
+        let tick = |world: &World| {
+            world
+                .get_resource_change_ticks::<crate::guest::GuestVisit>()
+                .expect("the visit")
+                .changed
+        };
+        let before = tick(&world);
+        world.increment_change_tick();
+        set_visit_external_media(&mut world.resource_mut::<crate::guest::GuestVisit>(), false);
+        assert_eq!(tick(&world), before, "an unchanged value stamped the visit");
+        world.increment_change_tick();
+        set_visit_external_media(&mut world.resource_mut::<crate::guest::GuestVisit>(), true);
+        assert_ne!(tick(&world), before);
+        assert!(world.resource::<crate::guest::GuestVisit>().external_media);
+    }
+
+    /// What a guest is told about how long their settings last, and what
+    /// the switch does in the world they stand in (#1968): the claims the
+    /// prefs layer and the asset pipeline make true, in the words a guest
+    /// reads.
+    ///
+    /// True on both targets: nothing promises a setting lasts "until you
+    /// close Overlands", which a reload on the web disproves - the visit is
+    /// what they last for, and its end puts the login screen's set back
+    /// (`prefs::tests::a_guests_visit_ending_puts_the_login_screens_set_back`).
+    /// And one place has one name: the machine's section is called by the
+    /// heading this window draws over it, never "the sign-in screen".
+    #[test]
+    fn a_guest_is_told_what_is_kept_and_when_the_switch_applies() {
+        for kept in ["theme", "interface size", "Login screen", "this visit only"] {
+            assert!(GUEST_SETTINGS_NOTE.contains(kept), "{kept}");
+        }
+        assert!(GUEST_KEPT_NOTE.contains("this visit only"));
+        assert!(GUEST_MEDIA_NOTE.contains("this visit only"));
+        let heading = "Login screen";
+        assert!(
+            include_str!("settings.rs").contains(&format!("ui.strong(\"{heading}\")")),
+            "the section's heading is no longer {heading:?}"
+        );
+        for note in [
+            GUEST_SETTINGS_NOTE,
+            GUEST_THEME_NOTE,
+            GUEST_KEPT_NOTE,
+            GUEST_MEDIA_NOTE,
+        ] {
+            for false_on_the_web in ["close Overlands", "until you close"] {
+                assert!(!note.contains(false_on_the_web), "{note}");
+            }
+            assert!(!note.contains("sign-in screen"), "a second name: {note}");
+            if note.contains("screen") {
+                assert!(note.contains(heading), "{note}");
+            }
+            assert!(!note.contains("account on this device"), "{note}");
+        }
+        assert!(GUEST_MEDIA_NOTE.contains("another world"));
     }
 
     /// Draw the slider once over `value`, with no input at all.

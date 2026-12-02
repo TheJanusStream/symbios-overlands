@@ -200,6 +200,11 @@ const LEAVING: Refusal = Refusal {
     instead: Some("`agent travel <player>` goes, refused over unsaved edits unless told"),
 };
 
+const ENDING_A_VISIT: Refusal = Refusal {
+    why: "it ends a guest's visit and goes to the sign-in screen",
+    instead: Some("`agent stop` ends the agent"),
+};
+
 const LOGGING_OUT: Refusal = Refusal {
     why: "logging out revokes the saved session the agent runs on",
     instead: Some("`agent stop` ends the agent and keeps the session"),
@@ -306,6 +311,24 @@ const REFUSED: &[Refused] = &[
         window: None,
         label: "Travel to my world",
         refusal: LEAVING,
+    },
+    // The guest chip's two ways out and the guest's loading exit (#1968).
+    // Drawn only for a guest, which the agent never is; refused by label
+    // besides, like the account chip's Log out.
+    Refused {
+        window: None,
+        label: "Sign in to build, chat and be seen",
+        refusal: ENDING_A_VISIT,
+    },
+    Refused {
+        window: None,
+        label: "Leave",
+        refusal: ENDING_A_VISIT,
+    },
+    Refused {
+        window: None,
+        label: "Back to the sign-in screen",
+        refusal: ENDING_A_VISIT,
     },
     // The unsaved-edits guard's answers. The guard is one of the game's own
     // dialogs, never the agent's; named so that no path to them opens.
@@ -475,10 +498,13 @@ mod sweep {
         ("src/ui/settings.rs", "set_peer_mute(", 1),
         // The toolbar, which the agent never works: Log out, Travel to my
         // world, Feedback - refused by label besides. (The Controls window
-        // drawn in the same file has none of them.)
-        ("src/ui/toolbar.rs", "GuardedAction::Logout", 1),
+        // drawn in the same file has none of them.) The guest chip (#1968)
+        // adds its own Feedback and its two ways out, Sign in to build, chat
+        // and be seen and Leave - drawn only for a guest, which the agent
+        // never is, and refused by label besides.
+        ("src/ui/toolbar.rs", "GuardedAction::Logout", 3),
         ("src/ui/toolbar.rs", "GuardedAction::PortalTravel", 1),
-        ("src/ui/toolbar.rs", "external_link_button(", 1),
+        ("src/ui/toolbar.rs", "external_link_button(", 2),
         // Refused windows: Chat (its Mute menu), Diagnostics (its copies),
         // the gateway picker (its Go buttons).
         ("src/ui/chat.rs", "set_peer_mute(", 1),

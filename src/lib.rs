@@ -759,15 +759,24 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 // highlights its roster row in the same frame.
                 ui::nametag::peer_nametags_ui,
                 ui::diagnostics::diagnostics_ui,
-                ui::chat::chat_ui,
-                ui::people::people_ui,
+                // A window `panel_refusal` refuses does not run (#1968): a
+                // guest's Chat, People, Avatar and Inventory stay off screen
+                // whatever sets their flags, and the Avatar editor's
+                // live-body edits are closed with it.
+                ui::chat::chat_ui.run_if(ui::toolbar::panel_allowed(ui::layout::UiWindow::Chat)),
+                ui::people::people_ui
+                    .run_if(ui::toolbar::panel_allowed(ui::layout::UiWindow::People)),
                 // Not where offers are answered by something no person
-                // sees drawn - the agent client (#1423).
+                // sees drawn - the agent client (#1423). Nor for a guest
+                // (#1968): a gift lands in, or is held for, the Inventory.
                 ui::people::incoming_offer_ui
-                    .run_if(not(resource_exists::<ui::people::OffersAnsweredElsewhere>)),
-                ui::avatar::avatar_ui,
+                    .run_if(not(resource_exists::<ui::people::OffersAnsweredElsewhere>))
+                    .run_if(ui::toolbar::panel_allowed(ui::layout::UiWindow::Inventory)),
+                ui::avatar::avatar_ui
+                    .run_if(ui::toolbar::panel_allowed(ui::layout::UiWindow::Avatar)),
                 ui::room::room_admin_ui,
-                ui::inventory::inventory_ui,
+                ui::inventory::inventory_ui
+                    .run_if(ui::toolbar::panel_allowed(ui::layout::UiWindow::Inventory)),
                 ui::catalogue::catalogue_ui,
                 ui::settings::settings_ui,
                 ui::toolbar::controls_hint_ui,

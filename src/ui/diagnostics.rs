@@ -1461,13 +1461,21 @@ fn render_log_export_controls(
     }
 }
 
+/// Why Copy Landmark Link is greyed: there is no body yet to say where you
+/// are standing. Named so the toolbar's menus can paint it, where the
+/// button's own hover shows nothing (#1336, #1968).
+pub(crate) const LANDMARK_LINK_WAITING: &str = "Available once your avatar has finished appearing - \
+     the link records where you are standing.";
+
 /// "Copy Landmark Link" - emits a shareable URL pointing at the WASM
 /// build with the local player's current room DID, exact world position,
 /// and yaw in degrees. Visible to visitors as well as owners (any player
 /// in the room can share where they are); returns whether the button was
 /// clicked so the caller can close its menu.
 ///
-/// **The toolbar's account chip is the only call site** (#835). This
+/// **The toolbar's chip menus are the only callers** (#835), the account
+/// chip's and since #1968 the guest chip's, both through one call site
+/// (`AccountChip::world_block`). This
 /// comment used to claim the Diagnostics Session tab drew it too; #1274
 /// f192 rewrote that tab around `SessionIdentity` and left the sentence
 /// standing, and #1276 f47's own value refuter is what caught it - the
@@ -1490,10 +1498,7 @@ pub(crate) fn landmark_link_button(
     let clicked = ui
         .add_enabled(player_tf.is_some(), egui::Button::new("Copy Landmark Link"))
         .on_hover_text("Copy a link that drops a visitor exactly where you are standing")
-        .on_disabled_hover_text(
-            "Available once your avatar has finished appearing - the link \
-             records where you are standing.",
-        )
+        .on_disabled_hover_text(LANDMARK_LINK_WAITING)
         .clicked();
     if clicked && let Some(tf) = player_tf {
         // Every locomotion preset's yaw is in the chassis transform - the

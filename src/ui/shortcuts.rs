@@ -152,13 +152,25 @@ pub fn resolve_save_chord(
     if let Some(kind) = front_most {
         return SaveChord::Save(kind);
     }
-    [EditorKind::World, EditorKind::Avatar, EditorKind::Inventory]
+    EditorKind::ALL
         .into_iter()
         .find(|kind| dirty(*kind))
         .map_or(SaveChord::NothingToSave, SaveChord::OpenAndSave)
 }
 
+/// Whether any editor the save and undo chords work in may open at all,
+/// by the one panel policy (#1968): what Ctrl+S asks before it fires, and
+/// what the Controls sheet asks before it lists Ctrl+S and Ctrl+Z.
+pub(crate) fn an_editor_may_open(guest: bool) -> bool {
+    EditorKind::ALL
+        .iter()
+        .any(|kind| crate::ui::toolbar::panel_refusal(kind.window(), guest).is_none())
+}
+
 impl EditorKind {
+    /// Every editor, in the order the save chord resolves them.
+    const ALL: [Self; 3] = [Self::World, Self::Avatar, Self::Inventory];
+
     /// The toolbar window that hosts this editor's Save row.
     fn window(self) -> UiWindow {
         match self {
@@ -281,7 +293,9 @@ struct ShortcutGate {
     /// The audio pop-out's editor took the last egui pass's keyboard, so
     /// its own history owns the undo chord (#1333).
     audio_editor_keys: bool,
-    /// A guest visit stands (#1967): no chat to open and nothing to save.
+    /// A guest visit stands (#1967). Which panels that closes is not this
+    /// gate's to say: it asks [`panel_refusal`](crate::ui::toolbar::panel_refusal),
+    /// the one policy the toolbar's toggles ask too (#1968).
     guest: bool,
 }
 
@@ -307,22 +321,30 @@ impl ShortcutGate {
     /// focus moved into its input, while the modal still blocked the
     /// pointer.
     ///
-    /// Never for a guest (#1967): a guest is alone in the world and has no
-    /// account to speak as, so the key does nothing rather than open a
-    /// composer that cannot send.
+    /// Never while the Chat panel is refused (#1967, #1968) - for a guest,
+    /// who is alone in the world and has no account to speak as - so the
+    /// key does nothing rather than open a composer that cannot send.
     fn allows_enter(self) -> bool {
-        !self.modal_open && !self.text_focus && !self.guest
+        !self.modal_open && !self.text_focus && self.opens(UiWindow::Chat)
     }
 
     /// Ctrl+S. Deliberately NOT gated on text focus: `TextEdit` ignores
     /// the chord, and a save requested from inside a name field is a save
     /// the user meant.
     ///
-    /// Never for a guest (#1967): nothing a guest does is saved, and the
-    /// chord's "open the editor to save" branch would open an editor a guest
-    /// has no business in.
+    /// Never while every editor it could save from is refused (#1967,
+    /// #1968) - for a guest, nothing of whose is saved, and whom the chord's
+    /// "open the editor to save" branch would hand an editor a guest has no
+    /// business in. The branch itself also skips any one refused editor
+    /// ([`Self::opens`]), so a rule that one day closes only some of them
+    /// holds there too.
     fn allows_save(self) -> bool {
-        !self.modal_open && !self.guest
+        !self.modal_open && an_editor_may_open(self.guest)
+    }
+
+    /// Whether `window` may open at all, by the one panel policy (#1968).
+    fn opens(self, window: UiWindow) -> bool {
+        crate::ui::toolbar::panel_refusal(window, self.guest).is_none()
     }
 
     /// Ctrl+Z / Ctrl+Y. Gated on text focus because `TextEdit` owns those
@@ -591,7 +613,8 @@ pub fn global_shortcuts(
     players: Query<&Transform, With<crate::state::LocalPlayer>>,
     // V: the eyes and back (#1745).
     mut first_person: ResMut<crate::camera::FirstPerson>,
-    // Enter and Ctrl+S stand down for a guest (#1967).
+    // Enter and Ctrl+S ask the panel policy, which refuses a guest their
+    // panels (#1967, #1968).
     guest: Option<Res<crate::guest::GuestVisit>>,
 ) {
     // Guarded so the every-frame system doesn't flag the resource
@@ -729,11 +752,14 @@ pub fn global_shortcuts(
             (UiWindow::Inventory, EditorKind::Inventory, panels.inventory),
         ]
         .into_iter()
-        .filter(|(_, kind, open)| *open && dirty.dirty(*kind))
+        .filter(|(_, kind, open)| *open && dirty.dirty(*kind) && gate.opens(kind.window()))
         .map(|(w, kind, _)| (window_area_id(w), kind))
         .collect();
         let now = time.elapsed_secs_f64();
-        match resolve_save_chord(topmost(ctx, &candidates), |kind| dirty.dirty(kind)) {
+        // An editor the panel policy refuses is neither saved nor opened to
+        // save (#1968), whatever its record says.
+        let savable = |kind: EditorKind| dirty.dirty(kind) && gate.opens(kind.window());
+        match resolve_save_chord(topmost(ctx, &candidates), savable) {
             SaveChord::Save(kind) => {
                 publish.request(kind);
                 expand_window(ctx, kind.window());
@@ -1284,6 +1310,57 @@ mod tests {
         assert!(guest.allows_undo());
         assert!(NOTHING_IN_THE_WAY.allows_enter());
         assert!(NOTHING_IN_THE_WAY.allows_save());
+    }
+
+    /// **The keyboard's panel opens ask the one panel policy** (#1968):
+    /// Enter opens Chat exactly when `panel_refusal` lets Chat open, and
+    /// Ctrl+S may fire exactly when some editor it saves from may open - so
+    /// a guest's Enter and Ctrl+S are refused by the rule the toolbar's
+    /// toggles follow, and an account's are what they were.
+    #[test]
+    fn the_keyboard_opens_ask_the_panel_policy() {
+        use crate::ui::toolbar::panel_refusal;
+        for guest in [false, true] {
+            let gate = ShortcutGate {
+                guest,
+                ..NOTHING_IN_THE_WAY
+            };
+            assert_eq!(
+                gate.allows_enter(),
+                panel_refusal(UiWindow::Chat, guest).is_none(),
+                "Enter, guest {guest}"
+            );
+            assert_eq!(
+                gate.allows_save(),
+                EditorKind::ALL
+                    .iter()
+                    .any(|kind| panel_refusal(kind.window(), guest).is_none()),
+                "Ctrl+S, guest {guest}"
+            );
+            for kind in EditorKind::ALL {
+                assert_eq!(
+                    gate.opens(kind.window()),
+                    panel_refusal(kind.window(), guest).is_none(),
+                    "{kind:?}, guest {guest}"
+                );
+            }
+        }
+        // What that comes to: a guest's keys stand down, an account's fire.
+        let guest = ShortcutGate {
+            guest: true,
+            ..NOTHING_IN_THE_WAY
+        };
+        assert!(!guest.allows_enter() && !guest.allows_save());
+        assert!(NOTHING_IN_THE_WAY.allows_enter() && NOTHING_IN_THE_WAY.allows_save());
+        // The save branch's per-editor filter turns a dirty record into
+        // nothing to save, not into an open-and-save of a refused editor.
+        let savable = |kind: EditorKind| guest.opens(kind.window());
+        assert_eq!(resolve_save_chord(None, savable), SaveChord::NothingToSave);
+        let savable = |kind: EditorKind| NOTHING_IN_THE_WAY.opens(kind.window());
+        assert_eq!(
+            resolve_save_chord(None, savable),
+            SaveChord::OpenAndSave(EditorKind::World)
+        );
     }
 
     /// #1236. The ladder's whole contract in one place: one step per

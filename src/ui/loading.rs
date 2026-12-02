@@ -20,6 +20,11 @@
 //! backoff window, and "Back to login" aborts the whole pass via
 //! [`crate::loading::AbortLoading`] - before #849 a dead PDS could only
 //! be escaped by killing the app.
+//!
+//! A guest (#1968) loads the same gate under a guest's words
+//! ([`loading_copy`]): the first row reads "This world's recipe", the body
+//! row "Your visitor", there is no inventory row, and the escape hatch goes
+//! back to the sign-in screen.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -51,6 +56,67 @@ const GATE_WARN_SECS: f64 = 15.0;
 /// promised a one-click retry instead.
 const ABORT_BUTTON_LABEL: &str = "Cancel and log out";
 const ABORT_BUTTON_NOTE: &str = "You'll need to sign in again.";
+
+/// A guest's escape hatch (#1968). A guest has no sign-in to lose - the
+/// teardown keeps this tab's saved one (`logout::forgets_this_tabs_sign_in`)
+/// and revokes nothing - so it is named for where it goes, and carries no
+/// note about signing in again.
+const GUEST_ABORT_BUTTON_LABEL: &str = "Back to the sign-in screen";
+
+/// What the loading screen says that depends on who is loading (#1968): the
+/// per-player rows' names, and the escape hatch. Pure, so the guest's and
+/// the account's copy are tested side by side.
+#[derive(Debug, PartialEq, Eq)]
+struct LoadingCopy {
+    /// The world record's row: an account's, as it has always read, or "This
+    /// world's" for a guest, who has no world of their own to call theirs.
+    room_row: &'static str,
+    /// The avatar row: an account's own avatar, or the body a guest's visit
+    /// is given.
+    avatar_row: &'static str,
+    /// The inventory row, or `None` for a guest, who owns none - their
+    /// stash is installed empty, and a row that turns green over nothing
+    /// says nothing.
+    inventory_row: Option<&'static str>,
+    /// The escape hatch's label.
+    abort_label: &'static str,
+    /// What the escape hatch costs, or `None` when it costs nothing.
+    abort_note: Option<&'static str>,
+    /// What a record server that keeps failing leads to, and the way out.
+    retry_note: String,
+}
+
+fn loading_copy(guest: bool) -> LoadingCopy {
+    if guest {
+        LoadingCopy {
+            room_row: "This world's recipe",
+            avatar_row: "Your visitor",
+            inventory_row: None,
+            abort_label: GUEST_ABORT_BUTTON_LABEL,
+            abort_note: None,
+            // A guest's world fetch that runs out of retries goes back to
+            // the sign-in screen (#1967), never on to a generated default.
+            retry_note: format!(
+                "The server that keeps this world is not answering - if it stays down, you \
+                 go back to the sign-in screen in a few minutes. \"{GUEST_ABORT_BUTTON_LABEL}\" \
+                 leaves now."
+            ),
+        }
+    } else {
+        LoadingCopy {
+            room_row: "Your world's recipe",
+            avatar_row: "Your avatar",
+            inventory_row: Some("Your inventory"),
+            abort_label: ABORT_BUTTON_LABEL,
+            abort_note: Some(ABORT_BUTTON_NOTE),
+            retry_note: String::from(
+                "A record server is unreachable - if it stays down, loading \
+                 continues with a default in a few minutes. \"Back to login\" \
+                 leaves now.",
+            ),
+        }
+    }
+}
 
 /// Row-block width. Wide enough that a retrying row (spinner + label +
 /// countdown + "Retry now") stays on one line - the old 340 px wrapped
@@ -341,11 +407,14 @@ pub fn loading_ui(
     // ladder's last rung elides the identifier instead of printing it
     // whole.
     profiles: Option<Res<crate::avatar::BskyProfileCache>>,
+    // A guest's rows and exit say a guest's words (#1968).
+    guest: Option<Res<crate::guest::GuestVisit>>,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else {
         return;
     };
     let now = time.elapsed_secs_f64();
+    let copy = loading_copy(guest.is_some());
 
     let room_status = record_row::<RoomRecord>(
         gate.live_room.is_some(),
@@ -495,11 +564,7 @@ pub fn loading_ui(
                 // State the eventual outcome so a long retry crawl isn't
                 // open-ended dread: the budget is finite and the fallback
                 // is a playable default (#849).
-                ui.weak(
-                    "A record server is unreachable - if it stays down, loading \
-                     continues with a default in a few minutes. \"Back to login\" \
-                     leaves now.",
-                );
+                ui.weak(copy.retry_note.as_str());
             }
             ui.add_space(12.0);
             // Fixed-width child so the rows left-align with each other
@@ -507,7 +572,7 @@ pub fn loading_ui(
             // everything below the recipe row waits on it.
             ui.allocate_ui(egui::vec2(ROWS_WIDTH, 0.0), |ui| {
                 ui.vertical(|ui| {
-                    if draw_row(ui, "Your world's recipe", room_status) == RowAction::RetryNow {
+                    if draw_row(ui, copy.room_row, room_status) == RowAction::RetryNow {
                         retry_now::<RoomRecord>(&mut commands, &rows.room_retries, now);
                     }
                     if draw_row(ui, "Shaping the landscape", terrain_status)
@@ -517,10 +582,12 @@ pub fn loading_ui(
                         // start condition it blocks re-fires next frame.
                         commands.remove_resource::<crate::terrain::TerrainGenFailed>();
                     }
-                    if draw_row(ui, "Your avatar", avatar_status) == RowAction::RetryNow {
+                    if draw_row(ui, copy.avatar_row, avatar_status) == RowAction::RetryNow {
                         retry_now::<AvatarRecord>(&mut commands, &rows.avatar_retries, now);
                     }
-                    if draw_row(ui, "Your inventory", inventory_status) == RowAction::RetryNow {
+                    if let Some(label) = copy.inventory_row
+                        && draw_row(ui, label, inventory_status) == RowAction::RetryNow
+                    {
                         retry_now::<InventoryRecord>(&mut commands, &rows.inventory_retries, now);
                     }
                     draw_row(ui, "Composing the soundtrack", ambient_status);
@@ -548,10 +615,12 @@ pub fn loading_ui(
             // one-click retry and delivered a full re-authentication, to a
             // user who is by definition already frustrated. The teardown is
             // correct; only the promise was wrong.
-            if ui.button(ABORT_BUTTON_LABEL).clicked() {
+            if ui.button(copy.abort_label).clicked() {
                 commands.insert_resource(crate::loading::AbortLoading);
             }
-            ui.weak(egui::RichText::new(ABORT_BUTTON_NOTE).small());
+            if let Some(note) = copy.abort_note {
+                ui.weak(egui::RichText::new(note).small());
+            }
         });
     });
 }
@@ -579,6 +648,136 @@ mod tests {
             ABORT_BUTTON_NOTE.to_lowercase().contains("sign in again"),
             "{ABORT_BUTTON_NOTE} does not state the cost"
         );
+    }
+
+    /// The text one frame of the REAL `loading_ui` paints, for a guest's
+    /// visit or an account's, both loading `did:plc:host`'s world.
+    fn painted_loading_screen(guest: bool) -> Vec<String> {
+        use crate::ui::headless::Headless as _;
+        use bevy::ecs::system::RunSystemOnce;
+        fn texts(shape: &egui::Shape, out: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(text) => out.push(text.galley.text().to_string()),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| texts(s, out)),
+                _ => {}
+            }
+        }
+        let mut world = World::new();
+        world.init_resource::<bevy_egui::EguiUserTextures>();
+        let context = world
+            .spawn((
+                bevy_egui::EguiContext::default(),
+                bevy_egui::PrimaryEguiContext,
+            ))
+            .id();
+        let ctx = world
+            .get_mut::<bevy_egui::EguiContext>(context)
+            .expect("the context entity just spawned")
+            .get_mut()
+            .clone();
+        world.init_resource::<RecordFetchOutcomes>();
+        world.init_resource::<Time>();
+        world.init_resource::<LoadingClock>();
+        world.insert_resource(CurrentRoomDid(String::from("did:plc:host")));
+        if guest {
+            world.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(4)));
+        } else {
+            world.insert_resource(crate::ui::room::placement_focus_tests::session(
+                "did:plc:visitor",
+            ));
+        }
+        let mut painted = Vec::new();
+        for frame in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280.0, 720.0),
+                )),
+                time: Some(f64::from(frame) / 60.0),
+                ..Default::default()
+            };
+            let output = ctx.run_headless(input, |_| {
+                world
+                    .run_system_once(loading_ui)
+                    .expect("the loading screen draws");
+            });
+            painted.clear();
+            output
+                .shapes
+                .iter()
+                .for_each(|clipped| texts(&clipped.shape, &mut painted));
+        }
+        painted
+    }
+
+    /// **The world row names whose world it is** (#1968): drawn by the real
+    /// `loading_ui`, a guest's first row reads "This world's recipe" - a
+    /// guest has no world of their own - and an account's still reads
+    /// "Your world's recipe", as it always has.
+    #[test]
+    fn a_guests_world_row_names_this_world_and_an_accounts_is_unchanged() {
+        let account = painted_loading_screen(false);
+        assert!(
+            account.iter().any(|t| t == "Your world's recipe"),
+            "{account:?}"
+        );
+        assert!(!account.iter().any(|t| t == "This world's recipe"));
+
+        let guest = painted_loading_screen(true);
+        assert!(
+            guest.iter().any(|t| t == "This world's recipe"),
+            "{guest:?}"
+        );
+        assert!(
+            !guest.iter().any(|t| t.contains("Your world")),
+            "a guest is told the world is theirs: {guest:?}"
+        );
+        assert_eq!(loading_copy(false).room_row, "Your world's recipe");
+        assert_eq!(loading_copy(true).room_row, "This world's recipe");
+    }
+
+    /// **A guest's loading screen says a guest's words** (#1968), beside an
+    /// account's, which stay exactly as they were: the body row is "Your
+    /// visitor", there is no inventory row for somebody who owns none, and
+    /// the escape hatch goes back to the sign-in screen with no note about
+    /// signing in again - a guest has no sign-in to lose. A guest's long
+    /// retry leads back to the sign-in screen, never on to a default world
+    /// (#1967), and names the button it really has.
+    #[test]
+    fn a_guest_loads_under_a_guests_rows_and_exit() {
+        let account = loading_copy(false);
+        assert_eq!(account.avatar_row, "Your avatar");
+        assert_eq!(account.inventory_row, Some("Your inventory"));
+        assert_eq!(account.abort_label, ABORT_BUTTON_LABEL);
+        assert_eq!(account.abort_note, Some(ABORT_BUTTON_NOTE));
+        assert!(account.retry_note.contains("continues with a default"));
+
+        let guest = loading_copy(true);
+        assert_eq!(guest.avatar_row, "Your visitor");
+        assert_eq!(guest.inventory_row, None);
+        assert_eq!(guest.abort_label, "Back to the sign-in screen");
+        assert_eq!(guest.abort_note, None);
+        assert!(
+            !guest.abort_label.to_lowercase().contains("log out"),
+            "a guest has nothing to log out of"
+        );
+        assert!(
+            guest.retry_note.contains("sign-in screen"),
+            "{}",
+            guest.retry_note
+        );
+        assert!(
+            guest.retry_note.contains(GUEST_ABORT_BUTTON_LABEL),
+            "{}",
+            guest.retry_note
+        );
+        for word in ["default", "record", "login", "log out", "sign in again"] {
+            assert!(
+                !guest.retry_note.contains(word),
+                "a guest's retry note says {word}: {}",
+                guest.retry_note
+            );
+        }
     }
 
     #[test]

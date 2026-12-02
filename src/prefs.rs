@@ -21,7 +21,8 @@
 //! The live resources always hold ONE set: the signed-in account's, or,
 //! while nobody is signed in, defaults under the login screen's theme and
 //! size. [`follow_session_prefs`] swaps them when the session's DID
-//! changes. It writes the outgoing account's set to that account's slot
+//! changes, and puts the login screen's back when a guest's visit ends
+//! (#1968). It writes the outgoing account's set to that account's slot
 //! FIRST, so a change made a moment before logout can never be saved under
 //! the next account, and only then installs the incoming one.
 //! [`PrefsOwner`] records whose set is live, and every save is addressed
@@ -758,16 +759,35 @@ pub fn load_prefs_at_startup(mut commands: Commands, store: Res<PrefsStore>) {
 /// the wrong account - the #1223 f292 defect in general form. Which is
 /// also why logout no longer resets the mute list itself: that ran first
 /// and would have saved an empty list here.
+///
+/// A guest's visit ending is a way out too (#1968). A guest holds no
+/// session, so to the DID alone a visit is the login screen's set from end
+/// to end, and what the guest changed - an unmuted soundtrack, the panels,
+/// the settings - would stay live on the login screen, which is always
+/// silent, and be the next visit's start. So the visit going away takes the
+/// path an account's going away takes: nothing is saved, as the visit has no
+/// slot, and the login screen's set is installed. `visit_seen` is the visit
+/// that stood on the last frame.
+#[allow(clippy::too_many_arguments)]
 pub fn follow_session_prefs(
     session: Option<Res<AtprotoSession>>,
+    guest: Option<Res<crate::guest::GuestVisit>>,
     mut owner: ResMut<PrefsOwner>,
     store: Res<PrefsStore>,
     login: Res<LoginScreenSettings>,
     mut legacy_mutes: ResMut<LegacyMutedDids>,
     mut live: LivePrefs,
+    mut visit_seen: Local<Option<String>>,
 ) {
+    let visit = guest.as_deref().map(|visit| visit.did.as_str());
+    let visit_ended = visit_seen
+        .as_deref()
+        .is_some_and(|seen| Some(seen) != visit);
+    if visit_seen.as_deref() != visit {
+        *visit_seen = visit.map(str::to_owned);
+    }
     let signed_in = session.as_deref().map(|session| session.did.as_str());
-    if signed_in == owner.0.as_deref() {
+    if signed_in == owner.0.as_deref() && !visit_ended {
         return;
     }
     if let Some(outgoing) = owner.0.as_deref() {
@@ -1752,6 +1772,125 @@ mod tests {
         assert!(
             app.world().resource::<AudioMuted>().0,
             "and the absent audio key left the session muted"
+        );
+    }
+
+    /// The keys an in-memory store holds.
+    fn stored_keys(store: &PrefsStore) -> Vec<String> {
+        match store {
+            PrefsStore::Memory(map) => map.lock().expect("the store").keys().cloned().collect(),
+            #[allow(unreachable_patterns)]
+            _ => unreachable!("a memory store"),
+        }
+    }
+
+    /// **A guest's visit ending puts the login screen's set back** (#1968),
+    /// the way an account's sign-out does. A visit that unmutes, opens and
+    /// closes panels and changes a setting leaves none of it live once it
+    /// ends: the login screen is silent again (`audio_mute`: it has no mute
+    /// control), and the next visit in the same run starts from the login
+    /// screen's set, not from the last visitor's. The theme a guest picks is
+    /// the login screen's own, as Settings tells a guest it is, so that one
+    /// stays. Nothing is saved for an account, and no slot is minted for the
+    /// visit's `did:guest:` identifier.
+    #[test]
+    fn a_guests_visit_ending_puts_the_login_screens_set_back() {
+        let store = PrefsStore::memory();
+        let mut app = prefs_app(&store);
+        let login_panels = app.world().resource::<UiPanels>().clone();
+        assert!(
+            app.world().resource::<AudioMuted>().0,
+            "the premise: the login screen is silent"
+        );
+
+        let visit = |app: &mut App, ms: i64| {
+            app.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(ms)));
+            app.update();
+        };
+        let leave = |app: &mut App| {
+            app.world_mut()
+                .remove_resource::<crate::guest::GuestVisit>();
+            app.update();
+        };
+
+        visit(&mut app, 1);
+        app.world_mut().resource_mut::<AudioMuted>().0 = false;
+        {
+            let mut settings = app.world_mut().resource_mut::<LocalSettings>();
+            settings.show_peer_nametags = false;
+            settings.orthographic_camera = true;
+            settings.theme = UserTheme::Light;
+        }
+        {
+            let mut panels = app.world_mut().resource_mut::<UiPanels>();
+            panels.controls = false;
+            panels.controls_seen = true;
+            panels.catalogue = true;
+        }
+        settle(&mut app);
+        assert!(
+            !app.world().resource::<AudioMuted>().0,
+            "the premise: the visit's unmute stands while the visit does"
+        );
+
+        leave(&mut app);
+        let login = app.world().resource::<LoginScreenSettings>().clone();
+        assert_eq!(login.theme, UserTheme::Light, "the guest's theme is kept");
+        let expected = login_screen_local_settings(&login);
+        assert_eq!(
+            *app.world().resource::<AudioMuted>(),
+            AudioMuted(true),
+            "the login screen is silent again"
+        );
+        assert_eq!(*app.world().resource::<LocalSettings>(), expected);
+        assert_eq!(*app.world().resource::<UiPanels>(), login_panels);
+
+        // The next visit starts from the login screen's set.
+        visit(&mut app, 2);
+        assert_eq!(*app.world().resource::<AudioMuted>(), AudioMuted(true));
+        assert_eq!(*app.world().resource::<LocalSettings>(), expected);
+        assert_eq!(
+            *app.world().resource::<UiPanels>(),
+            login_panels,
+            "the second visit opens the Controls sheet like the first"
+        );
+        settle(&mut app);
+        leave(&mut app);
+        settle(&mut app);
+
+        let keys = stored_keys(&store);
+        assert!(
+            keys.iter()
+                .all(|key| !key.starts_with(ACCOUNT_KEY_PREFIX) && !key.contains("did:")),
+            "a visit saved to an account slot: {keys:?}"
+        );
+        assert_eq!(app.world().resource::<PrefsOwner>().0, None);
+    }
+
+    /// The control for the test above: an account's sign-out, the path a
+    /// visit's end now follows, saves the account and leaves the same
+    /// login screen's set and mute behind.
+    #[test]
+    fn an_accounts_sign_out_leaves_the_set_a_visits_end_leaves() {
+        let store = PrefsStore::memory();
+        let mut app = prefs_app(&store);
+        let login_panels = app.world().resource::<UiPanels>().clone();
+        sign_in(&mut app, ALICE);
+        app.world_mut().resource_mut::<AudioMuted>().0 = false;
+        app.world_mut()
+            .resource_mut::<LocalSettings>()
+            .show_peer_nametags = false;
+        sign_out(&mut app);
+        let login = app.world().resource::<LoginScreenSettings>().clone();
+        assert_eq!(*app.world().resource::<AudioMuted>(), AudioMuted(true));
+        assert_eq!(
+            *app.world().resource::<LocalSettings>(),
+            login_screen_local_settings(&login)
+        );
+        assert_eq!(*app.world().resource::<UiPanels>(), login_panels);
+        assert_eq!(
+            account_slot(&store, ALICE).audio.map(|a| a.muted),
+            Some(false)
         );
     }
 }

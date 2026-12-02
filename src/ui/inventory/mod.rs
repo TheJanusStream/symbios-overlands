@@ -373,17 +373,24 @@ pub struct PeerDropTarget {
 /// peers present (#846). Peer drop targets exist ONLY as rendered People
 /// rows - with the window closed (the default) a drag had nothing to
 /// land on and a visitor's release was a silent no-op. Rising-edge only,
-/// so closing People mid-drag is respected.
+/// so closing People mid-drag is respected. Never a window the panel policy
+/// refuses (#1968): a guest has no People window to open.
 pub fn open_people_for_gift_drag(
     pending: Res<PendingGeneratorDrop>,
     peers: Query<(), With<crate::state::RemotePeer>>,
     mut panels: ResMut<crate::ui::toolbar::UiPanels>,
     mut was_armed: Local<bool>,
+    guest: Option<Res<crate::guest::GuestVisit>>,
 ) {
     let armed = pending.generator_name.is_some();
     let rising = armed && !*was_armed;
     *was_armed = armed;
-    if rising && !peers.is_empty() && !panels.people {
+    if rising
+        && !peers.is_empty()
+        && !panels.people
+        && crate::ui::toolbar::panel_refusal(crate::ui::layout::UiWindow::People, guest.is_some())
+            .is_none()
+    {
         panels.people = true;
     }
 }
@@ -2193,5 +2200,56 @@ mod search_tests {
         assert_ne!(empty_state(true), empty_state(false));
         assert!(empty_state(true).contains("Catalogue"));
         assert!(empty_state(false).contains("search"));
+    }
+}
+
+#[cfg(test)]
+mod gift_drag_tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    /// Whether arming a drag with a peer present opens People - for a guest
+    /// or for an account.
+    fn arming_opens_people(guest: bool) -> bool {
+        let mut world = World::new();
+        world.init_resource::<crate::ui::toolbar::UiPanels>();
+        world.init_resource::<PendingGeneratorDrop>();
+        world.spawn(crate::state::RemotePeer {
+            // A `PeerId` wraps a `Uuid`, which deserializes from its
+            // hyphenated string form - no need to name the `uuid` crate.
+            peer_id: serde_json::from_value(serde_json::Value::String(String::from(
+                "00000000-0000-0000-0000-000000000001",
+            )))
+            .expect("valid uuid"),
+            did: None,
+            handle: None,
+            muted: false,
+            avatar: None,
+            build: None,
+            connected_at: 0.0,
+        });
+        if guest {
+            world.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(2)));
+        }
+        world
+            .run_system_once(open_people_for_gift_drag)
+            .expect("the opener runs");
+        world.resource_mut::<PendingGeneratorDrop>().generator_name = Some("bench".into());
+        world
+            .run_system_once(open_people_for_gift_drag)
+            .expect("the opener runs");
+        world.resource::<crate::ui::toolbar::UiPanels>().people
+    }
+
+    /// **The gift drag's automatic open asks the panel policy** (#1968): an
+    /// account's drag opens People as #846 made it, and a guest's - whom the
+    /// policy refuses People - opens nothing, peers or not.
+    #[test]
+    fn the_gift_drag_opens_people_only_where_the_policy_allows_it() {
+        assert!(
+            arming_opens_people(false),
+            "the premise: an account's drag opens it"
+        );
+        assert!(!arming_opens_people(true), "a guest's drag opened People");
     }
 }
