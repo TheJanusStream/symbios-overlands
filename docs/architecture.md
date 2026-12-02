@@ -77,14 +77,14 @@ fails the whole save, and measuring at plan time is what lets the owner be told
 which record is too big instead of watching an opaque rejection. The peer path is chunked rather than refused: a reliable
 payload over ~48 KiB is split under WebRTC's 64 KiB SCTP whole-message ceiling
 and reassembled on the far side, with the same 900 KiB backstop above which the
-broadcast is dropped and counted. A world past that backstop reaches its guests
-by its saves instead: while its live updates are refused, the owner's client
-announces each save (`RoomRecordsPublished`) - and tells a newcomer whose join
-push was refused - and a guest fetches the saved world from the owner's PDS, at
-most once every ten seconds
+broadcast is dropped and counted. A world past that backstop reaches its
+signed-in visitors by its saves instead: while its live updates are refused,
+the owner's client announces each save (`RoomRecordsPublished`) - and tells a
+newcomer whose join push was refused - and a signed-in visitor fetches the
+saved world from the owner's PDS, at most once every ten seconds
 ([`network::room_refresh`](../src/network/room_refresh.rs), #1499). Never while
-the live updates go out: a guest then holds the owner's live state, which can be
-newer than a save just landing.
+the live updates go out: a signed-in visitor then holds the owner's live
+state, which can be newer than a save just landing.
 
 ## State machine and the loading gate
 
@@ -94,14 +94,197 @@ avatar-record / inventory-record PDS fetches, the seeded ambient-audio bake,
 *and* the room compile itself - before entering `InGame`, so a slow round-trip
 can't leave the world half-loaded or silent, and the browser build's long
 synchronous world build stays behind the loading screen instead of freezing the
-first visible frame.
+first visible frame. A guest's avatar and inventory are not fetched: they are
+installed on the gate's first frame ([below](#visits-without-an-account)).
 
 `Login` is not idle, though. With the login-world backdrop enabled (the
 default) an `AttractScene` marker widens the terrain and world-builder system
 groups into it, so the login screen orbits a genuine seeded overland - a demo
-record from a per-visit random DID, compiled by the very same path, re-rollable
-from a **New world** button and torn down on the way out. See
+record from a random `did:attract:` DID, compiled by the very same path,
+re-rollable from a **New world** button and torn down on the way out. See
 [`attract.rs`](../src/attract.rs).
+
+## Visits without an account
+
+**The word.** Here and in the UI a **guest** is somebody in a world without
+an account (#1962): nothing they build or change is saved, and they meet
+nobody. Where this document means a signed-in person in someone else's
+world, it says "signed-in visitor". Older comments across the crate still
+call that person a guest - in `protocol.rs`, `config.rs`, `src/network/` and
+`ui/room/publish.rs`, for example, and `diagnostics/event.rs` uses both
+meanings. The UI uses "guest" in the new meaning only, but only one half of
+that is scanned:
+`ui::fonts::glyph_coverage_tests::ui_copy_calls_somebody_without_an_account_a_guest`
+fails UI copy that calls a guest anything else (anonymous, logged-out,
+spectator), and nothing scans for "guest" used of a signed-in visitor.
+
+**The guest model** ([`guest.rs`](../src/guest.rs)). A guest holds no
+`AtprotoSession`. A `GuestVisit` resource stands instead, with two fields:
+`did`, a per-visit `did:guest:<16 hex>` identifier (`guest_did`, from the
+wall-clock millisecond) that seeds what is drawn locally and is never sent or
+looked up - it fails `is_resolvable_did` and `is_did_syntax`, like the
+backdrop's `did:attract:` - and `external_media`, the visit's own switch for
+pictures and sounds from other websites. The guest's body is
+`guest_avatar(did)`: a person seeded from that identifier, whatever family the
+seed would roll for an account. The gait and the lights an account's DID seeds
+take the visit's identifier instead (`local_seed_did`, `LocalSeed`).
+`GuestVisit` is session-scoped, so the logout teardown takes it
+(`every_resource_the_guest_installer_installs_is_torn_down`). That teardown
+leaves the web's saved sign-in alone while a `GuestVisit` stands
+(`forgets_this_tabs_sign_in` in [`ui/logout.rs`](../src/ui/logout.rs)): a
+resume that timed out keeps its blob for Retry, and forgetting "this tab's"
+session would delete that account's sign-in from every tab.
+
+**Arrival.** Two installers lead into `Loading`, both in
+[`complete.rs`](../src/ui/login/complete.rs) and both through the shared
+`install_arrival`: `install_completed_session` for a sign-in,
+`install_guest_visit` for a guest. The arrival half clears the card's error,
+inserts `BootEntrySpent` (the boot destination has been used, #1230 f19),
+removes a guest's `GuestSignIn`, sets `CurrentRoomDid`, hands the spawn pose
+on and moves to `Loading`; only the sign-in remembers the world for a reload.
+`install_guest_visit` inserts the `GuestVisit` and removes any `RelayHost`,
+`AtprotoSession`, `OauthRefreshCtx`, `TokenSourceRes` and
+`SymbiosMultiuserConfig` an earlier attempt left standing
+(`the_guest_installer_installs_no_identity_and_no_relay` for what it inserts,
+`a_visit_clears_the_identity_and_relay_an_earlier_attempt_left` for what it
+removes); a sign-in removes the `GuestVisit`
+(`signing_in_ends_a_guest_visit`). At the gate, `install_guest_records` puts
+the seeded person and an empty inventory in place of the two fetches
+(`a_guest_reaches_the_world_through_the_loading_gate`). The world is fetched
+as for anyone, and needs no session: an account with no saved world opens its
+generated default, while a fetch that fails (`guest::refused_world`: retries
+spent, a record this build cannot read, no such account) raises
+`LoadingRefused` and sends the guest back to the sign-in card with the reason
+instead of a generated world shown as the owner's
+(`a_guests_failed_world_goes_back_to_the_sign_in_card_told_why`). Native
+`--did X --guest` is `EntryPlan::AutoGuest`: on a fresh start without `--pds`
+or `--relay` the card presses the door for the person at the shell. A link
+never presses anything (#1227); see [`boot_params.rs`](../src/boot_params.rs).
+
+**The door** ([`ui/login/guest.rs`](../src/ui/login/guest.rs), #1969). A link's
+card offers "Visit @alice's world"; the plain form offers "Visit without
+signing in". A press reads the Destination field through `door` - the sign-in
+form's own `validate_destination`, a DID only in resolvable syntax, a blank
+field refused with a reason - and spawns a `GuestBeginTask`: an `@handle` is
+resolved to its DID, the owner's opt-out is checked, and
+`poll_guest_begin_task` starts the visit through `install_guest_visit` or puts
+the refusal on the card. The door is shut while a sign-in is in flight, a web
+tab's resume included; the preflight counts as login activity, so no backdrop
+is seeded behind it, and leaving `Login` drops it.
+
+**The opt-out.** An owner whose profile carries Bluesky's self-label
+`!no-unauthenticated` is not open to guests. `guest::open_to_guests` reads the
+profile's labels from the public AppView's `getProfile`, without a session
+(`fetch_profile_labels`). Only the AppView's exact
+`400 InvalidRequest "Profile not found"` sends it on to the owner's own
+`app.bsky.actor.profile/self` record on their PDS, whose `selfLabels` it reads
+(`fetch_pds_profile_labels`). Then `admission` refuses that label unless it is
+a negation. The order lives in `opt_out_check`, which runs over injected
+fetchers so it is tested without a network. The read fails closed: no answer,
+a timeout, a server error or a body that does not read is
+`GuestRefusal::Unchecked`, and a deactivated or suspended account is refused
+by name (`the_profile_answer_admits_only_what_it_can_read`,
+`the_opt_out_check_reads_the_labels_then_admission_decides`). Three answers
+carry no label instead: a DID method the network cannot resolve (no request is
+made), a DID whose PDS lookup finds nobody, and the PDS's `400 RecordNotFound`
+(an account with no profile record). The first two name nobody, and the world
+fetch then refuses them as no such account. The check over the network guards
+the first four places below; the last two read the labels that arrive with the
+answer they already fetch, through `hidden_from_guests` (`admission`'s rule,
+and labels that do not read count as opted out):
+
+- the door's preflight;
+- portal travel: for a guest only, `travel_outcome` checks before fetching,
+  and `guest_stop` ends a refused journey with a toast and the guest's world
+  untouched - as it does a world a guest cannot open (unreadable, or no such
+  account); a guest's hop that lands is not remembered for a reload
+  (`remember_travelled_room`);
+- the portal's name: a guest's approached portal is checked before its handle
+  is looked up, and a refusal goes into the `WorldNames` hidden set, so the
+  approach prompt and the travel overlay name nobody
+  ([`ui/travel.rs`](../src/ui/travel.rs));
+- a link's card (#1977): for the confirmation plan, `resolve_boot_destination`
+  checks the owner before any name is looked up (`OwnerCheck`); a refused
+  owner is not named, and an opted-out, deactivated or suspended one leaves
+  only the sign-in;
+- the gateway list: `social.rs` marks a mutual `opted_out`, and `gateway_rows`
+  leaves those rows out of a guest's list - and the font loader's script scan
+  (`fonts.rs`, `detect_script_needs`) skips their names, which a guest is never
+  shown;
+- profile pictures: `avatar::fetch_avatar_bytes(did, for_guest)` fetches no
+  picture and keeps no handle for such an account, `for_guest` stamped into the
+  image cache.
+
+**What a guest cannot do.** Save anything: every save path needs the session,
+and a guest has none. Because none stands, no production system may take it as
+a bare `Res`, which would panic on a guest's first frame
+(`no_production_system_takes_the_session_unconditionally`; the render tool's
+one read is sanctioned). Meet anybody: nothing installs a relay config for a
+guest, and a portal arrival opens no socket for one
+(`a_guests_portal_arrival_leaves_no_relay_config`). With no relay, a guest
+gets none of the live edits or save notices above, and sees the world as it
+was saved when it was fetched, without refreshes. Reach a web address the
+world names, while the visit's switch is off (below). On top of that, a click
+into the scene reaches neither the world nor the guest's own body
+(`scene_reach`), Enter-to-chat and Ctrl+S stand down, and
+`toolbar::panel_refusal` keeps Chat, People, Avatar, Inventory and the World
+Editor closed with a reason; the Catalogue opens browse-only. A guest has no
+preferences slot: the visit starts from the login screen's set, and when it
+ends that set is installed again, so only what belongs to the login screen
+itself (its theme, interface size and backdrop) keeps a guest's change
+(`a_guests_visit_ending_puts_the_login_screens_set_back`).
+
+**Outside media.** `guest::effective_external` is the one policy: the visit's
+`external_media` for a guest - off at the start of every visit, switched in
+Settings for that visit - and the saved `LocalSettings.load_external_assets`
+otherwise. `stamp_asset_policy` stamps it into the image and audio caches
+every frame in `PreUpdate`; the ground's web layers, contact sounds and the
+editors' asset status line read it too. Only a bare web address is held back:
+blobs and profile pictures come through the identity infrastructure. A world
+asks for its media once, as it is built, so a change while `InGame` builds the
+shown world again
+([`media_rebuild.rs`](../src/world_builder/media_rebuild.rs), #1976), for a
+guest and a signed-in viewer alike. `MediaRebuildState` keeps the policy the
+world was built under (adopted on the first `InGame` frame, forgotten on
+leaving). On a change in a world that asked for anything at a web address, the
+player is held - a `TravelingTo` in `TravelPhase::Rebuilding`, the body's
+velocity kept in `HeldMomentum`; during a journey the journey's own marker
+holds them instead and lands them at rest - and once the body is frozen a
+`ReplanRequest` compiles the world afresh without stamping `LiveRoomRecord`,
+with the part material caches emptied and the soundtrack and the ground
+dispatched again where they are on another website. `rebuild_settled` lets the
+hold go once the compile is done, a frame old, with no replan left to take and
+every instance set drawn, or after `REBUILD_HOLD_DEADLINE_SECS` (60 s); the
+player stays where they stand and gets the momentum back. Meanwhile People's
+Visit, Return to spawn, Travel to my world and the agent refuse with
+`WORLD_REBUILDING_REASON`. Wearables are not rebuilt: they follow the policy
+the next time they are put on.
+
+**Signing in from a visit** (#1971). The guest chip's "Sign in to build, chat
+and be seen" inserts `GuestSignIn { room_did, pos, yaw_deg }` - the pose Copy
+Landmark Link writes, `boot_params::landmark_pose` - and leaves along Leave's
+path. It is not session-scoped, so it outlives the visit's teardown, and
+`ui::logout::tests::only_the_listed_sites_add_or_remove_a_guests_sign_in_spot`
+names every site that touches it: the guest chip adds it; `install_arrival`
+removes it, for either installer; the unsaved-edits guard removes it when the
+guest declines to leave; the web card's "Continue as", clicked while the field
+names another world, removes it at the click. While it stands the field is
+pre-filled with the guest's world and the plan is `Idle` (`entry::card_plan`):
+no link card, no owner check, nothing submitted by itself. `entry_pose` (in
+[`ui/login/guest.rs`](../src/ui/login/guest.rs)) carries the spot into the
+sign-in's `PendingAuth` target, or into a new visit, while the field still
+names that world - and, for everyone, a link's pose reaches `PendingAuth` only
+while the field still names the link's world. `entry::resume_override` gives a
+web tab's "Continue as" the same world and spot. The Destination field has a
+stable `id_salt`: the return note above it comes and goes with the field's
+text, and would otherwise shift its automatic id and drop its focus mid-word.
+The account that signs in may be a bigger body than the guest's person, so an
+explicit spawn height is floored at the ground plus that body's set-down
+(`player::spawn::spawn_pose`, #1978). On the web `GuestSignIn` lives in memory
+only and the spot crosses the OAuth redirect in `PendingAuth`, so it survives
+only a completed sign-in: after a denial at the authorization server or a
+reload the guest's world is gone, and the card shows what the tab was opened
+on instead (#1979, open).
 
 ## Compute offload
 
@@ -331,7 +514,8 @@ catalogue, and a layered ambient soundtrack → the result *is* a `RoomRecord`,
 identical on every peer that derives it. Authored values always win; the
 derivers only fill what's unset.
 
-**Load:** OAuth session → PDS record fetches (room / avatar / inventory, with
+**Load:** OAuth session (or a guest visit, which fetches the room alone) → PDS
+record fetches (room / avatar / inventory, with
 capped retry; an avatar wearing a rigged body resolves its wardrobe and
 attachment records in the same pass) run alongside heightmap generation and the
 ambient bake → the world compiler (`src/world_builder/`) walks the record's
@@ -398,7 +582,11 @@ generation cores shared with the wasm Web Worker.
   shell far (#1643) - the cross-compile geometry / material caches, the
   source-keyed
   [image cache](../src/world_builder/image_cache.rs) shared by
-  signs / portals / particles, and [spin](../src/world_builder/spin.rs) - the
+  signs / portals / particles, the
+  [media rebuild](../src/world_builder/media_rebuild.rs) that builds the shown
+  world again when the policy for pictures and sounds from other websites
+  changes (#1976, [above](#visits-without-an-account)),
+  and [spin](../src/world_builder/spin.rs) - the
   turn each client gives a node whose record says it turns (a windmill's
   sails, a wheel rolling with its vehicle, a flag streaming in the room's
   wind), and the slide and swell it gives one that moves along an axis or
@@ -698,12 +886,21 @@ generation cores shared with the wasm Web Worker.
 - [`src/loading/`](../src/loading/), [`src/state.rs`](../src/state.rs),
   [`src/boot_params.rs`](../src/boot_params.rs),
   [`src/attract.rs`](../src/attract.rs),
-  [`src/logout.rs`](../src/logout.rs) - state-machine plumbing (with the
+  [`src/ui/logout.rs`](../src/ui/logout.rs) - state-machine plumbing (with the
   generic per-record fetch/retry pipeline and the per-task loading screen),
-  shared resources, landmark-link parsing, the attract-mode login backdrop -
-  which widens the world-pipeline gate into `Login` so the login screen orbits
-  a genuine seeded overland compiled through the real pipeline, re-rollable and
-  torn down on the way into `Loading` - and the on-logout cache teardown.
+  shared resources, landmark-link parsing and the entry plans, the
+  attract-mode login backdrop - which widens the world-pipeline gate into
+  `Login` so the login screen orbits a genuine seeded overland compiled
+  through the real pipeline, re-rollable and torn down on the way into
+  `Loading` - and the on-logout cache teardown.
+- [`src/guest.rs`](../src/guest.rs),
+  [`src/ui/login/guest.rs`](../src/ui/login/guest.rs) - visits without an
+  account ([above](#visits-without-an-account)): the domain half (`GuestVisit`,
+  the guest's seeded body, the outside-media policy, the opt-out check and
+  `GuestSignIn`), outside `src/ui` so the world and the player may read it, and
+  the door on the sign-in card (`GuestBeginTask`, the link card's buttons and
+  `entry_pose`). Integration tests in
+  [`tests/guest_visit.rs`](../tests/guest_visit.rs).
 - [`src/config.rs`](../src/config.rs) - centralised tuneable constants
   (lighting, fog, locomotion physics, terrain, splat layers, textures,
   vegetation wind, contact-effect pools, networking, HTTP timeouts, UI

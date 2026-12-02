@@ -81,10 +81,11 @@ cargo run --profile test-release -- --did=alice.bsky.social --guest
 
 A guest walks alone and nothing they build or change is saved; a world whose
 owner asked apps not to show their account to logged-out users stays closed.
-Like `--did` alone, the flag enters by itself only on a fresh start without
-`--pds` or `--relay`; with either, or back on the sign-in screen after leaving,
-the card asks first. A web link has no such key: a link's card always waits for a
-click.
+Pictures and sounds a world takes from other websites stay off until switched
+on in Settings, for that visit only. Like `--did` alone, the flag enters by
+itself only on a fresh start without `--pds` or `--relay`; with either, or
+back on the sign-in screen after leaving, the card asks first. A web link has
+no such key: a link's card always waits for a click.
 
 ## WebAssembly
 

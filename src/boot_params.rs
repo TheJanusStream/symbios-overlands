@@ -1,17 +1,41 @@
 //! Boot-time parameters supplied via WASM URL query string or native CLI.
 //!
-//! Picks up an optional destination DID, target spawn position, target spawn
-//! yaw, and PDS/relay overrides at app startup. The login UI pre-fills its
-//! form from this resource and - when a `did` is supplied - auto-submits, so
-//! a shared landmark link drops the recipient straight into the linked
-//! overland at the linked pose. See [`build_landmark_link`] for the inverse
-//! used by the Diagnostics "Copy Landmark Link" button.
+//! Picks up an optional destination, target spawn position, target spawn
+//! yaw, and PDS/relay overrides at app startup, plus native `--guest`. The
+//! login UI pre-fills its form from this resource; what it then does is
+//! [`entry_plan`]'s decision, one [`EntryPlan`]:
+//!
+//! - [`EntryPlan::Idle`] - the ordinary form: no destination, or a web tab
+//!   with a saved session to resume or to offer. A resume applies the
+//!   destination itself; an offer's "Continue as" does.
+//! - [`EntryPlan::Confirm`] - the card names the destination and waits for a
+//!   click, to sign in or to visit without signing in. Every link that names
+//!   a destination gets this, on a tab with no saved session (#1227): a
+//!   `?did=` was written by somebody else, so a URL never submits itself. So
+//!   does a shell `--did` beside a `--pds` / `--relay` override (#1227
+//!   f294), or once the boot destination has been used (#1230 f19): this
+//!   process has carried somebody into a world on it ([`BootEntrySpent`],
+//!   never cleared), or this visit to the form has already pressed for it
+//!   ([`LoginUiLatch::autosubmitted`](crate::ui::login::LoginUiLatch::autosubmitted)).
+//! - [`EntryPlan::Auto`] - sign in without asking: an unspent shell `--did`
+//!   with no override, typed by the person at this machine.
+//! - [`EntryPlan::AutoGuest`] - the same with `--guest`: visit the `--did`
+//!   world without signing in (#1969). A URL has no such key.
+//!
+//! A guest signing in from a visit (#1971) keeps the card at `Idle`
+//! whatever these params say ([`card_plan`](crate::ui::login::entry::card_plan)).
+//! See [`build_landmark_link`] for the inverse used by the Copy Landmark
+//! Link button, and [`landmark_pose`], the pose both that link and a guest's
+//! sign-in take from the body.
 //!
 //! On WASM, [`detect`] reads `window.location.search`, parses our params,
 //! and scrubs them from the URL bar (preserving `?code=&state=` when an
-//! OAuth callback is concurrently in flight) so a subsequent reload does
-//! not re-apply the boot params or stray into the URL we shipped to the
-//! authorization server. On native it parses `argv` via clap.
+//! OAuth callback is concurrently in flight) so they do not stray into the
+//! URL we ship to the authorization server. A copy is stashed in the tab's
+//! `sessionStorage` for the rest of the tab's life and read back by a load
+//! whose URL carries none of ours - the OAuth return leg, and every reload -
+//! so a denied sign-in still knows where the link pointed, and every reload
+//! replays the link (#1981). On native it parses `argv` via clap.
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -94,7 +118,10 @@ pub struct BootParams {
 /// alone, which said yes to all four.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryPlan {
-    /// Ordinary form. No destination, or one that has already been used.
+    /// Ordinary form. No destination, or a web tab with a saved session to
+    /// resume or to offer, which applies the destination itself. (The card
+    /// also stays here while a guest signs in from a visit, whatever the
+    /// params say: [`card_plan`](crate::ui::login::entry::card_plan).)
     Idle,
     /// Pre-fill and *name* the destination, but the click is the user's.
     Confirm,
@@ -112,26 +139,35 @@ pub enum EntryPlan {
 /// [`crate::ui::login::LoginUiLatch`]: that latch is reset on
 /// `OnEnter(AppState::Login)` so a re-entry behaves like a fresh page
 /// load, which is exactly what made the loading screen's abort and Log out
-/// re-fire the same flow. Inserted by
-/// [`crate::ui::login::complete::install_completed_session`], never
-/// removed - a logout tears the session down, not the fact that this
-/// process has already spent the link it was started with.
+/// re-fire the same flow. Inserted by the arrival half both installers
+/// share, so by a sign-in
+/// ([`install_completed_session`](crate::ui::login::complete::install_completed_session))
+/// and by a visit without signing in
+/// ([`install_guest_visit`](crate::ui::login::complete::install_guest_visit))
+/// alike, and never removed - a logout tears the session down, not the fact
+/// that this process has already spent the link it was started with.
 #[derive(Resource, Default, Debug)]
 pub struct BootEntrySpent;
 
 /// Decide [`EntryPlan`] (#1227 f250/f294, #1230 f19).
 ///
-/// * `spent` - this session has already carried somebody into a world on
-///   these params. Set when a login completes and never cleared, because
-///   `AppState::Login` is re-entered by the loading screen's abort and by
-///   Log out, and re-firing the flow there was the entire defect in
-///   #1230 f19: for a link visitor both escape hatches led straight back
-///   into the load they were escaping, so killing the app was the only
-///   exit - and Log out did not log out, because the browser bounced off
-///   a live IdP session back into the same world.
-/// * `has_persisted` - wasm has a saved session; the resume path applies
-///   the `did=` override itself and auto-submitting on top would spawn
-///   two competing auth tasks.
+/// * `spent` - the boot destination has been used: this process has
+///   carried somebody into a world on it ([`BootEntrySpent`], set when a
+///   sign-in or a guest's visit arrives and never cleared), or this visit to
+///   the form has already pressed for it
+///   ([`LoginUiLatch::autosubmitted`](crate::ui::login::LoginUiLatch::autosubmitted),
+///   which starts from [`BootEntrySpent`] on every entry to the form).
+///   `BootEntrySpent` is never cleared, because `AppState::Login` is
+///   re-entered by the loading screen's abort and by Log out, and re-firing
+///   the flow there was the entire defect in #1230 f19: for a link visitor
+///   both escape hatches led straight back into the load they were
+///   escaping, so killing the app was the only exit - and Log out did not
+///   log out, because the browser bounced off a live IdP session back into
+///   the same world.
+/// * `has_persisted` - wasm has a saved session to resume or to offer; the
+///   resume path, or the offer's "Continue as", applies the `did=` override
+///   itself, and auto-submitting on top would spawn two competing auth
+///   tasks or answer the offer's question for the person.
 ///
 /// A `pds=` or `relay=` override never auto-submits, whatever the source
 /// (#1227 f294). Those two parameters choose the OAuth authorization

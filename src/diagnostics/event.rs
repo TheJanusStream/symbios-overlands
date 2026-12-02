@@ -855,7 +855,7 @@ impl EventPayload {
             } => {
                 format!(
                     "⚠ {message_kind} broadcast dropped: {bytes} B over the {ceiling_bytes} B \
-                     reliable-payload ceiling (guest did not receive it)"
+                     reliable-payload ceiling (no peer received it)"
                 )
             }
             RoomRecoveryBannerRaised { reason } => format!("room recovery banner ({reason})"),

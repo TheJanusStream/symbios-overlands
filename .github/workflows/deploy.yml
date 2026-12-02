@@ -171,6 +171,11 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-24.04
+    # The Pages artifact this job uploads, for the `pages` job below (#1980).
+    # Evaluated when this job ends, so it names this job's own attempt; a
+    # re-run of `pages` alone reads it from the attempt that uploaded.
+    outputs:
+      pages_artifact: github-pages-${{ github.run_attempt }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -392,7 +397,8 @@ jobs:
       # failed deploy added a second `github-pages` and deploy-pages refused
       # the run for good ("Multiple artifacts named github-pages"). The
       # bundles above keep their names: a re-run of this job alone still
-      # finds the build legs' halves.
+      # finds the build legs' halves. The name is the job's
+      # `pages_artifact` output.
       - name: Upload Pages artifact
         id: deployment
         uses: actions/upload-pages-artifact@v3
@@ -400,10 +406,21 @@ jobs:
           path: ./dist
           name: github-pages-${{ github.run_attempt }}
 
+  # deploy-pages in a job of its own (#1980). Run as the step right after the
+  # upload, it asked for the run's artifacts a fraction of a second after the
+  # upload finished, and the listing did not hold the new one yet: the deploy
+  # of 8bdb4b8a failed with "No artifacts named github-pages-1" beside "Found
+  # 2 artifact(s)" (actions/deploy-pages#451). A job starts seconds later. A
+  # failure here is re-run alone: the artifact name comes from `deploy`'s
+  # output, so the re-run deploys the artifact that attempt uploaded.
+  pages:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    steps:
       - name: Deploy to GitHub Pages
         uses: actions/deploy-pages@v4
         with:
-          artifact_name: github-pages-${{ github.run_attempt }}
+          artifact_name: ${{ needs.deploy.outputs.pages_artifact }}
 
   # The live site, checked after every deploy (#1963). On 2026-11-22 the
   # deployed world stopped drawing because Pages answered missing-file probes
@@ -414,7 +431,7 @@ jobs:
   # a pipeline validation error, an asset fetched without this build's ?v=
   # (#1955), a WebGPU bundle file missing, or a login backdrop that is not
   # drawn. scripts/smoke_check.mjs has the criteria and their calibration.
-  # A job of its own after `deploy`, which keeps its shape: a red check says
+  # A job of its own after `pages`, which keeps its shape: a red check says
   # the live site is broken, not that the deploy failed. A re-run after a
   # newer deploy has landed waits for this commit's build and fails on it, by
   # design: the site no longer serves it. `--no-sandbox` because Ubuntu
@@ -426,7 +443,7 @@ jobs:
   # pixels, the same CSS layout), a capture may take 120 s, and the backdrop
   # 900 s.
   smoke:
-    needs: deploy
+    needs: pages
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:

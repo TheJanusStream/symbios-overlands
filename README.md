@@ -166,8 +166,9 @@ know whose ground you are standing on. Shareable landmark links bundle a
 destination, position and heading into a URL so anyone can drop into a specific
 spot in someone else's world as a guest, without an account. A guest walks
 alone, nothing they build or change is saved, and pictures and sounds from
-other websites stay off unless they switch them on in Settings for the visit. An owner who
-turns on Bluesky's setting that asks apps not to show their account to
+other websites stay off unless they switch them on in Settings for the visit.
+A guest who signs in from the visit comes back to where they were. An owner
+who turns on Bluesky's setting that asks apps not to show their account to
 logged-out users is not open to guests.
 
 **Contact brings it to life.** Every avatar is classified against the surface
@@ -190,8 +191,9 @@ grows around its spawn.
 
 - [docs/architecture.md](docs/architecture.md) - how it's put together: the
   engine stack, the `symbios` procedural ecosystem, protocol safety, the
-  loading gate, compute offload, per-face materials and UV projection, the two
-  avatar body kinds, data flow, and the full module map.
+  loading gate, visits without an account, compute offload, per-face
+  materials and UV projection, the two avatar body kinds, data flow, and the
+  full module map.
 - [docs/building.md](docs/building.md) - building & running (native + WASM),
   tests, and the headless render/analysis tooling.
 - [docs/diagnostics.md](docs/diagnostics.md) - the session log, the in-game

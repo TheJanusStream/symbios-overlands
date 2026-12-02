@@ -921,9 +921,10 @@ fn live_sync_gauge(ui: &mut egui::Ui, bytes: Option<usize>) {
     };
     ui.label(egui::RichText::new(text).color(color).small())
         .on_hover_text(format!(
-            "Your unsaved edits reach guests as one peer-to-peer message \
-             carrying the whole room. Past {} that message is refused and \
-             guests keep seeing your last saved version until you save again. \
+            "Your unsaved edits reach your visitors as one peer-to-peer \
+             message carrying the whole world. Past {} that message is \
+             refused and they keep seeing your last saved version until you \
+             save again. \
              This is a separate limit from the record size beside \"Save\", \
              which measures the largest single record a save writes.",
             crate::pds::record_size::human_bytes(CEILING),

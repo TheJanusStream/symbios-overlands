@@ -365,7 +365,7 @@ pub(crate) fn warn_once_on_refusal(
                 toasts.warn(
                     format!(
                         "Live sync paused - your {subject} is {}, over the {} peer-sync \
-                         limit. Guests see your last saved version until you trim it.",
+                         limit. Everyone else sees your last saved version until you trim it.",
                         human_bytes(bytes),
                         human_bytes(config::network::MAX_RELIABLE_PAYLOAD_BYTES),
                     ),
