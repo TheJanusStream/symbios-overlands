@@ -884,6 +884,12 @@ fn close(action: &GuardedAction, commands: &mut Commands, time: &Time) {
             until_secs: time.elapsed_secs_f64() + DECLINE_COOLDOWN_SECS,
         });
     }
+    // A guest who chose to sign in and then stayed after all (#1971): the
+    // spot the chip remembered belongs to a sign-in that is not happening,
+    // and a later Leave must not open the card on it.
+    if matches!(action, GuardedAction::Logout) {
+        commands.remove_resource::<crate::guest::GuestSignIn>();
+    }
     commands.remove_resource::<UnsavedGuard>();
 }
 
@@ -1059,6 +1065,88 @@ mod tests {
 
         assert!(travel_discard_line(&GuardedAction::Logout).contains("Logging out"));
         assert!(travel_discard_line(&GuardedAction::Quit).contains("Quitting"));
+    }
+
+    /// **A guest's sign-in passes the guard with its spot** (#1971). The
+    /// guest chip's sign-in raises the guard with `Logout`, as Leave does;
+    /// proceeding opens the sign-in screen and lets the remembered
+    /// [`GuestSignIn`](crate::guest::GuestSignIn) stand for the card to
+    /// read. The end-of-visit teardown keeps it too
+    /// (`logout::tests::a_guests_sign_in_outlives_the_end_of_the_visit`).
+    #[test]
+    fn a_guests_sign_in_passes_the_guard_with_its_spot() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.init_resource::<NextState<AppState>>();
+        world.insert_resource(crate::diagnostics::SessionLog::default());
+        let remembered = crate::guest::GuestSignIn::at(
+            "did:plc:host",
+            Some(&Transform::from_xyz(1.0, 2.0, 3.0)),
+        );
+        world.insert_resource(remembered.clone());
+        world.insert_resource(UnsavedGuard::new(GuardedAction::Logout));
+        world
+            .run_system_once(
+                |mut commands: Commands,
+                 mut next: ResMut<NextState<AppState>>,
+                 mut log: ResMut<crate::diagnostics::SessionLog>| {
+                    proceed(
+                        &GuardedAction::Logout,
+                        &mut commands,
+                        &mut next,
+                        &mut log,
+                        0.0,
+                        true,
+                    );
+                },
+            )
+            .expect("the guard proceeds");
+        assert!(
+            matches!(
+                world.resource::<NextState<AppState>>(),
+                NextState::Pending(AppState::Login)
+            ),
+            "the sign-in did not open the sign-in screen"
+        );
+        assert!(!world.contains_resource::<UnsavedGuard>());
+        assert_eq!(
+            world.get_resource::<crate::guest::GuestSignIn>(),
+            Some(&remembered)
+        );
+    }
+
+    /// **A declined leave lets a guest's sign-in spot go** (#1971). The
+    /// guest chip's sign-in raises the guard with `Logout`; declining it
+    /// keeps the guest in the world, so the remembered spot goes too, and a
+    /// later Leave opens the plain card. A decline with no spot standing, or
+    /// a declined portal travel, leaves nothing different behind.
+    #[test]
+    fn a_declined_leave_lets_a_guests_sign_in_spot_go() {
+        use bevy::ecs::system::RunSystemOnce;
+        let decline = |action: GuardedAction, spot: bool| {
+            let mut world = World::new();
+            world.init_resource::<Time>();
+            if spot {
+                world.insert_resource(crate::guest::GuestSignIn::at("did:plc:host", None));
+            }
+            world.insert_resource(UnsavedGuard::new(action.clone()));
+            world
+                .run_system_once(move |mut commands: Commands, time: Res<Time>| {
+                    close(&action, &mut commands, &time);
+                })
+                .expect("the guard closes");
+            assert!(!world.contains_resource::<UnsavedGuard>());
+            world.contains_resource::<crate::guest::GuestSignIn>()
+        };
+        assert!(
+            !decline(GuardedAction::Logout, true),
+            "the spot outlived a declined leave"
+        );
+        assert!(!decline(GuardedAction::Logout, false));
+        assert!(
+            decline(travel(), true),
+            "a declined portal took a guest's sign-in spot"
+        );
     }
 
     /// The other half of f29: only a walked-into portal leaves an overlap

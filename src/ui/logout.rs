@@ -847,6 +847,179 @@ mod tests {
         );
     }
 
+    /// **An arrival takes a guest's remembered sign-in spot off** (#1971).
+    /// The guest chip's sign-in leaves [`GuestSignIn`](crate::guest::GuestSignIn)
+    /// for the card; once a sign-in has arrived - fresh, or "Continue as" -
+    /// or a new visit was chosen, a later Log out must not reopen the card
+    /// on that old spot. Both installers take it off (through their shared
+    /// arrival), and it fails with that removal taken out.
+    #[test]
+    fn both_installers_take_a_guests_sign_in_spot_off() {
+        let spot = || crate::guest::GuestSignIn::at("did:plc:host", None);
+        let mut world = World::new();
+        world.insert_resource(spot());
+        let mut next_state = NextState::<AppState>::default();
+        with_commands(&mut world, |commands| {
+            crate::ui::login::complete::install_completed_session(
+                commands,
+                &mut next_state,
+                completed_session(),
+                Some(&RelayHost("relay.test".into())),
+            );
+        });
+        assert!(
+            !world.contains_resource::<crate::guest::GuestSignIn>(),
+            "the remembered spot outlived the sign-in"
+        );
+
+        let mut world = World::new();
+        world.insert_resource(spot());
+        with_commands(&mut world, |commands| {
+            crate::ui::login::complete::install_guest_visit(
+                commands,
+                &mut next_state,
+                "did:plc:bob".into(),
+                None,
+                None,
+            );
+        });
+        assert!(
+            !world.contains_resource::<crate::guest::GuestSignIn>(),
+            "the remembered spot outlived a new visit"
+        );
+    }
+
+    /// **A guest's sign-in spot outlives the end of the visit** (#1971). The
+    /// guest chip leaves it and then ends the visit along Leave's path, so
+    /// `cleanup_on_logout`'s teardown at `OnExit(InGame)` runs between the
+    /// click and the card that reads it: listing it in
+    /// `session_scoped_resources!` would empty the card. Neither installer's
+    /// drift test sees it (neither installs it), so this one holds the line.
+    #[test]
+    fn a_guests_sign_in_outlives_the_end_of_the_visit() {
+        let name = std::any::type_name::<crate::guest::GuestSignIn>();
+        assert!(
+            !session_scoped_resource_names().contains(&name),
+            "{name} is torn down at the end of the visit, before the card reads it"
+        );
+        let mut world = World::new();
+        world.insert_resource(crate::guest::GuestSignIn::at("did:plc:host", None));
+        with_commands(&mut world, remove_session_scoped_resources);
+        assert!(world.contains_resource::<crate::guest::GuestSignIn>());
+    }
+
+    /// **Only the listed sites add or remove a guest's sign-in spot**
+    /// (#1971). Every non-test line under `src/` that names `GuestSignIn`
+    /// beside a resource write - `insert_resource`, `init_resource`,
+    /// `remove_resource`, `take`, `resource_mut`, `get_resource_mut` - is one
+    /// of four, each in the function it belongs to: the guest chip puts it
+    /// in; the installers' shared arrival, the guard's declined leave and a
+    /// "Continue as" whose field names another world take it off. So a
+    /// sign-in that fails or is cancelled - at the form, during the
+    /// exchange, on the native loopback, or a resume that fails - leaves it,
+    /// and the card stays filled in for the next try. A line that breaks
+    /// after its opening parenthesis or turbofish is read with the next.
+    #[test]
+    fn only_the_listed_sites_add_or_remove_a_guests_sign_in_spot() {
+        use crate::ui::fonts::glyph_coverage_tests::{
+            code_only, non_test_source, rust_sources_under,
+        };
+        const VERBS: &[&str] = &[
+            "insert_resource",
+            "init_resource",
+            "remove_resource",
+            "resource_mut",
+            "get_resource_mut",
+            ".take(",
+            "take::<",
+        ];
+        const LISTED: &[(&str, &str, &str)] = &[
+            (
+                "src/ui/toolbar.rs",
+                "fn guest_chip(",
+                "commands.insert_resource::<crate::guest::GuestSignIn>(sign_in);",
+            ),
+            (
+                "src/ui/login/complete.rs",
+                "fn install_arrival(",
+                "commands.remove_resource::<crate::guest::GuestSignIn>();",
+            ),
+            (
+                "src/ui/unsaved_guard.rs",
+                "fn close(",
+                "commands.remove_resource::<crate::guest::GuestSignIn>();",
+            ),
+            (
+                "src/ui/login/mod.rs",
+                "pub fn login_ui(",
+                "commands.remove_resource::<crate::guest::GuestSignIn>();",
+            ),
+        ];
+        let root = env!("CARGO_MANIFEST_DIR");
+        let mut found: Vec<(String, String, String)> = Vec::new();
+        for path in rust_sources_under("src") {
+            let source = std::fs::read_to_string(&path).expect("source readable");
+            let code = code_only(&non_test_source(&source));
+            let rel = path
+                .strip_prefix(root)
+                .expect("under the crate")
+                .display()
+                .to_string();
+            let lines: Vec<&str> = code.lines().collect();
+            let mut enclosing = String::new();
+            // `non_test_source` cannot blank a test module holding a raw
+            // string (`code_only` does not lex them - this file's own
+            // `completed_session` is one), so a `#[test]` function is
+            // skipped by its attribute as well.
+            let mut in_test = false;
+            let mut previous = "";
+            for (i, line) in lines.iter().enumerate() {
+                let trimmed = line.trim();
+                if let Some(at) = trimmed.find("fn ")
+                    && trimmed[..at].split_whitespace().all(|w| {
+                        matches!(w, "pub" | "pub(crate)" | "pub(super)" | "async" | "const")
+                    })
+                {
+                    enclosing =
+                        trimmed[..=trimmed.find('(').unwrap_or(trimmed.len() - 1)].to_string();
+                    in_test = previous == "#[test]";
+                }
+                if !trimmed.is_empty() {
+                    previous = trimmed;
+                }
+                if in_test || !VERBS.iter().any(|verb| trimmed.contains(verb)) {
+                    continue;
+                }
+                let mut statement = trimmed.to_string();
+                if (trimmed.ends_with('(') || trimmed.ends_with("::<"))
+                    && let Some(next) = lines.get(i + 1)
+                {
+                    statement.push_str(next.trim());
+                }
+                if statement.contains("GuestSignIn") {
+                    found.push((rel.clone(), enclosing.clone(), statement));
+                }
+            }
+        }
+        for site in &found {
+            assert!(
+                LISTED.iter().any(|(file, func, line)| site.0 == *file
+                    && site.1 == *func
+                    && site.2 == *line),
+                "an unlisted write of the guest's sign-in spot: {site:?}"
+            );
+        }
+        for (file, func, line) in LISTED {
+            assert!(
+                found
+                    .iter()
+                    .any(|site| site.0 == *file && site.1 == *func && site.2 == *line),
+                "a listed site is gone or moved: {file} {func} {line}"
+            );
+        }
+        assert_eq!(found.len(), LISTED.len(), "{found:#?}");
+    }
+
     /// A visit leaves nothing of an account standing (#1966). A sign-in that
     /// failed or was cancelled on the form, or a web resume whose refresh
     /// token had expired, leaves a `RelayHost` behind - here the whole

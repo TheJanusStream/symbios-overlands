@@ -189,7 +189,8 @@ pub(crate) fn install_guest_visit(
 }
 
 /// The arrival half both installers share: the form's last error taken off,
-/// the boot destination spent, the current room set (and remembered for a
+/// the boot destination spent, a guest's remembered sign-in spot taken off,
+/// the current room set (and remembered for a
 /// reload when `remember`), the spawn pose handed forward, and `Loading`.
 fn install_arrival(
     commands: &mut Commands,
@@ -222,6 +223,11 @@ fn install_arrival(
     // The destination itself is kept: the field stays pre-filled, so a
     // deliberate retry is still one click.
     commands.insert_resource(crate::boot_params::BootEntrySpent);
+    // A guest's sign-in has arrived, or a new visit was chosen (#1971):
+    // either way the spot the guest chip remembered has done its job, and a
+    // later Log out must not reopen the card on it. Only an arrival takes it
+    // off - a failed or cancelled sign-in keeps the card filled in.
+    commands.remove_resource::<crate::guest::GuestSignIn>();
     commands.insert_resource(CurrentRoomDid(room_did.clone()));
     // Where a reload should come back to (#1229 f2). On the resume path
     // this is where a landmark link's in-memory `did=` override becomes

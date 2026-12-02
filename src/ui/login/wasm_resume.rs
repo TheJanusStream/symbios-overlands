@@ -157,6 +157,9 @@ pub fn check_wasm_resume(
     boot: Option<Res<BootParams>>,
     mut latch: ResMut<ResumeLatch>,
     guest_tasks: Query<(), With<super::guest::GuestBeginTask>>,
+    // A guest signing in from a visit (#1971): "Continue as" from that card
+    // brings them back to the spot, as a fresh sign-in does.
+    guest_sign_in: Option<Res<crate::guest::GuestSignIn>>,
 ) {
     // Not while a visit without signing in is being checked (#1969), and
     // without spending the latch, so the decision is made once it ends.
@@ -199,12 +202,10 @@ pub fn check_wasm_resume(
     // applied in-memory here; `install_completed_session` writes it back
     // once the resume actually lands somebody in that world (#1229 f2), so
     // the blob records where the user IS rather than where they first
-    // signed in.
-    let (boot_did, boot_pos, boot_yaw) = boot
-        .as_deref()
-        .map(|b| (b.target_did.clone(), b.target_pos, b.target_yaw_deg))
-        .unwrap_or((None, None, None));
-    if let Some(did) = boot_did {
+    // signed in. A guest's sign-in wins over both, world and spot (#1971).
+    let (override_did, override_pos, override_yaw) =
+        super::entry::resume_override(boot.as_deref(), guest_sign_in.as_deref());
+    if let Some(did) = override_did {
         blob.target_did = did;
     }
     info!("Resuming persisted session for {}", blob.handle);
@@ -220,8 +221,8 @@ pub fn check_wasm_resume(
         &mut commands,
         oauth_client.0.clone(),
         blob,
-        boot_pos,
-        boot_yaw,
+        override_pos,
+        override_yaw,
     );
 }
 

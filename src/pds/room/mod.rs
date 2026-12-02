@@ -630,10 +630,11 @@ pub struct DefaultLanding {
     /// Ground-plane landing position `(x, z)`, world-centred like every
     /// placement translation.
     pub pos: Fp2,
-    /// Explicit landing height. `None` (the wire default) resolves the
-    /// height from the terrain heightmap at `(x, z)` - the drop-pin form
-    /// landmark links use - so the common case survives terrain edits
-    /// without the owner re-aiming the pose.
+    /// Explicit landing height, raised at spawn to what the arriving body
+    /// needs over the ground where it is lower (#1978). `None` (the wire
+    /// default) resolves the height from the terrain heightmap at `(x, z)` -
+    /// the drop-pin form landmark links use - so the common case survives
+    /// terrain edits without the owner re-aiming the pose.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub y: Option<Fp>,
     /// Facing, in degrees, counter-clockwise seen from above: 0 faces −Z,

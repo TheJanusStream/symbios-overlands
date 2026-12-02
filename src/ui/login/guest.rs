@@ -179,13 +179,51 @@ pub(crate) const DEACTIVATED_LINE: &str = "The account that owns this world is d
 pub(crate) const SUSPENDED_LINE: &str = "The account that owns this world has been suspended.";
 
 /// The frame's second line, under a lead that names the destination or
-/// says it could not be checked.
-pub(crate) const FRAME_NOTE: &str =
-    "A link chose this destination. Clear the field below to go to your own world instead.";
+/// says it could not be checked. Written for a visitor who is not signed in
+/// (#1971, from A4's review): their own world is reached only by signing
+/// in, and the card may well lead with the visit, so it says both halves.
+pub(crate) const FRAME_NOTE: &str = "A link chose this destination. Change the field below to go somewhere else, or clear it and sign in to go to your own world.";
 
 /// The frame's second line under a refusal (#1977): the destination is not
 /// one the card describes, so only the way elsewhere stays.
 pub(crate) const FRAME_NOTE_CLOSED: &str = "Clear the field below to go to your own world instead.";
+
+/// What a guest's sign-in card says while its field still names the world
+/// the guest signed in from (#1971), when the guest's spot is remembered.
+/// Not "this spot": the screen behind the card is the login backdrop's
+/// world, not the one the guest left.
+pub(crate) const SIGN_IN_RETURN_SPOT: &str = "Signing in brings you back to where you were.";
+
+/// The same, when the guest had no body yet and only the world is
+/// remembered.
+pub(crate) const SIGN_IN_RETURN_WORLD: &str =
+    "Signing in brings you back to the world you were visiting.";
+
+/// Whether "Continue as" on a guest's sign-in card lets the guest's spot go
+/// first (#1971): a guest's sign-in stands and the field no longer names its
+/// world, by the test the note and [`entry_pose`] go by. The restored session
+/// then lands as it did before a guest could sign in from a visit - on a
+/// link's world, or the saved session's own ([`super::entry::resume_override`]).
+///
+/// Read only by the web card's "Continue as" (a native build has no saved
+/// session to offer), so the native build does not call it.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn continue_drops_sign_in(sign_in: Option<&crate::guest::GuestSignIn>, field: &str) -> bool {
+    sign_in.is_some_and(|s| !same_destination(field, &s.room_did))
+}
+
+/// The guest's sign-in card's note (#1971), or `None` once the field names
+/// another world - by the same test [`entry_pose`] carries the spot by.
+pub fn sign_in_note(sign_in: &crate::guest::GuestSignIn, field: &str) -> Option<&'static str> {
+    if !same_destination(field, &sign_in.room_did) {
+        return None;
+    }
+    Some(if sign_in.pos.is_some() {
+        SIGN_IN_RETURN_SPOT
+    } else {
+        SIGN_IN_RETURN_WORLD
+    })
+}
 
 /// The door on a link's card when the owner could not be checked (#1977):
 /// it names nobody, and a press runs the preflight, which checks again.
@@ -319,6 +357,44 @@ pub fn visit_pose(boot: Option<&BootParams>, field: &str) -> (Option<TargetPos>,
             (boot.target_pos, boot.target_yaw_deg)
         }
         _ => (None, None),
+    }
+}
+
+/// The spawn pose a sign-in or a visit from the card carries (#1971).
+///
+/// While a guest is signing in from a visit, only the guest's own spot
+/// counts, and only while the field still names that world by
+/// [`same_destination`] against its DID - the same test the card's return
+/// note is drawn by ([`sign_in_note`]), so the note shows exactly while the
+/// spot is carried. A field cleared, edited to somewhere else, or holding the
+/// owner's handle instead of the DID carries no pose: the boot params' pose
+/// is spent by then, and a shell `--pos` or a `?pos=` with no world must not
+/// come back over it.
+///
+/// Otherwise the link's (or the shell's), while the field still names the
+/// destination it came with ([`visit_pose`]); else a shell `--pos` that
+/// named no world, while the field is blank - "my own world, here". A field
+/// cleared or edited to somewhere else lands where that world lands anybody.
+pub fn entry_pose(
+    boot: Option<&BootParams>,
+    guest_sign_in: Option<&crate::guest::GuestSignIn>,
+    field: &str,
+) -> (Option<TargetPos>, Option<f32>) {
+    if let Some(s) = guest_sign_in {
+        return if same_destination(field, &s.room_did) {
+            (s.pos, s.yaw_deg)
+        } else {
+            (None, None)
+        };
+    }
+    match boot {
+        Some(b)
+            if b.target_did.is_none()
+                && validation::validate_destination(field) == Ok(Destination::Home) =>
+        {
+            (b.target_pos, b.target_yaw_deg)
+        }
+        _ => visit_pose(boot, field),
     }
 }
 
@@ -749,7 +825,7 @@ mod tests {
             let (lead, _) = link_card(open, name, false);
             assert_eq!(
                 frame_note(&lead),
-                "A link chose this destination. Clear the field below to go to your own world instead.",
+                "A link chose this destination. Change the field below to go somewhere else, or clear it and sign in to go to your own world.",
                 "{open:?}"
             );
         }
@@ -832,6 +908,183 @@ mod tests {
         assert_eq!(visit_pose(Some(&boot), "bob.bsky.social"), (None, None));
         assert_eq!(visit_pose(Some(&boot), ""), (None, None));
         assert_eq!(visit_pose(None, "alice.bsky.social"), (None, None));
+    }
+
+    /// **The spot a sign-in or a visit from the card carries** (#1971):
+    /// a guest's own spot while the field names the world they signed in
+    /// from by its DID, and nothing else while a guest signs in; without
+    /// one, the link's while the field names the link's, a shell `--pos`
+    /// with no world while it is blank - and nothing once it is cleared or
+    /// edited to somewhere else. This is what reaches `PendingAuth`. The
+    /// card's note goes by the same test.
+    #[test]
+    fn the_entry_pose_follows_the_field() {
+        let link_pos = TargetPos {
+            x: 1.0,
+            y: None,
+            z: 2.0,
+        };
+        let guest_pos = TargetPos {
+            x: -5.0,
+            y: Some(12.0),
+            z: 7.5,
+        };
+        let boot = BootParams {
+            target_did: Some("did:plc:link".into()),
+            target_pos: Some(link_pos),
+            target_yaw_deg: Some(90.0),
+            autosubmit: true,
+            ..BootParams::default()
+        };
+        let spot = crate::guest::GuestSignIn {
+            room_did: "did:plc:host".into(),
+            pos: Some(guest_pos),
+            yaw_deg: Some(-30.0),
+        };
+        let here = (Some(guest_pos), Some(-30.0));
+        let linked = (Some(link_pos), Some(90.0));
+        let none = (None, None);
+        type Row<'a> = (
+            &'a str,
+            Option<&'a BootParams>,
+            Option<&'a crate::guest::GuestSignIn>,
+            &'a str,
+            (Option<TargetPos>, Option<f32>),
+        );
+        let table: &[Row] = &[
+            // Boot only.
+            (
+                "boot, field names it",
+                Some(&boot),
+                None,
+                "did:plc:link",
+                linked,
+            ),
+            (
+                "boot, field edited",
+                Some(&boot),
+                None,
+                "did:plc:other",
+                none,
+            ),
+            ("boot, field cleared", Some(&boot), None, "", none),
+            // A guest's sign-in only.
+            (
+                "guest, field names it",
+                None,
+                Some(&spot),
+                "did:plc:host",
+                here,
+            ),
+            (
+                "guest, spelt apart",
+                None,
+                Some(&spot),
+                " did:plc:host ",
+                here,
+            ),
+            (
+                "guest, field edited",
+                None,
+                Some(&spot),
+                "did:plc:other",
+                none,
+            ),
+            ("guest, field cleared", None, Some(&spot), "", none),
+            // Both: the guest's world wins, and the link's pose is spent.
+            (
+                "both, guest's world",
+                Some(&boot),
+                Some(&spot),
+                "did:plc:host",
+                here,
+            ),
+            (
+                "both, link's world",
+                Some(&boot),
+                Some(&spot),
+                "did:plc:link",
+                none,
+            ),
+            // The owner's handle in place of the DID names the world to a
+            // person, but not by `same_destination`: no pose - and no note,
+            // the card and the pose going by the one test.
+            (
+                "guest, field holds the handle",
+                Some(&boot),
+                Some(&spot),
+                "@host.bsky.social",
+                none,
+            ),
+            (
+                "both, field edited",
+                Some(&boot),
+                Some(&spot),
+                "did:plc:other",
+                none,
+            ),
+            ("both, field cleared", Some(&boot), Some(&spot), "", none),
+            ("neither", None, None, "did:plc:host", none),
+        ];
+        for (case, boot, sign_in, field, want) in table {
+            assert_eq!(entry_pose(*boot, *sign_in, field), *want, "{case}");
+        }
+        // A shell `--pos` that named no world means the person's own world,
+        // here - while the field is blank, as it always reached a sign-in.
+        let own = BootParams {
+            target_did: None,
+            source: crate::boot_params::BootSource::Cli,
+            ..boot.clone()
+        };
+        assert_eq!(entry_pose(Some(&own), None, ""), linked);
+        assert_eq!(entry_pose(Some(&own), None, "did:plc:other"), none);
+        assert_eq!(entry_pose(Some(&own), Some(&spot), "did:plc:host"), here);
+        // ...but not once a guest signs in: a spent `--pos` (or a `?pos=`
+        // with no world) does not come back over a blank field.
+        assert_eq!(entry_pose(Some(&own), Some(&spot), ""), none);
+        assert_eq!(entry_pose(Some(&own), Some(&spot), "did:plc:other"), none);
+        // The note goes by the same test as the pose.
+        assert_eq!(sign_in_note(&spot, "@host.bsky.social"), None);
+        assert_eq!(sign_in_note(&spot, ""), None);
+        assert_eq!(sign_in_note(&spot, "did:plc:other"), None);
+        assert_eq!(
+            sign_in_note(&spot, " did:plc:host "),
+            Some(SIGN_IN_RETURN_SPOT)
+        );
+        // A guest with no body yet: the world alone.
+        let bodiless = crate::guest::GuestSignIn::at("did:plc:host", None);
+        assert_eq!(
+            entry_pose(Some(&boot), Some(&bodiless), "did:plc:host"),
+            none
+        );
+        assert_eq!(
+            sign_in_note(&bodiless, "did:plc:host"),
+            Some(SIGN_IN_RETURN_WORLD)
+        );
+        assert_eq!(
+            SIGN_IN_RETURN_SPOT,
+            "Signing in brings you back to where you were."
+        );
+        assert_eq!(
+            SIGN_IN_RETURN_WORLD,
+            "Signing in brings you back to the world you were visiting."
+        );
+    }
+
+    /// **"Continue as" follows the field** (#1971): it lets a guest's spot
+    /// go first exactly when the field no longer names the guest's world -
+    /// edited, cleared, or holding the owner's handle - and never without a
+    /// guest's sign-in standing.
+    #[test]
+    fn continue_follows_the_field() {
+        let spot = crate::guest::GuestSignIn::at("did:plc:host", None);
+        assert!(!continue_drops_sign_in(Some(&spot), "did:plc:host"));
+        assert!(!continue_drops_sign_in(Some(&spot), " did:plc:host "));
+        assert!(continue_drops_sign_in(Some(&spot), "did:plc:other"));
+        assert!(continue_drops_sign_in(Some(&spot), ""));
+        assert!(continue_drops_sign_in(Some(&spot), "@host.bsky.social"));
+        assert!(!continue_drops_sign_in(None, "did:plc:other"));
+        assert!(!continue_drops_sign_in(None, ""));
     }
 
     /// An App with the poll registered on the sign-in screen, as `run` has

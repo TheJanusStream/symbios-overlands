@@ -67,7 +67,8 @@ cargo run --profile test-release -- \
 ```
 
 `--pos` takes `x,z` - height resolved from the heightmap at spawn - or `x,y,z`
-for an exact drop; `--rot` is the spawn yaw in degrees. `--pds` wants a URL and
+for a drop at that height, raised to what the arriving body needs where it would
+sink into the ground; `--rot` is the spawn yaw in degrees. `--pds` wants a URL and
 `--relay` a bare host. `--did` alone is enough to drop into someone else's
 overland.
 

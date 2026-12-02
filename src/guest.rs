@@ -66,6 +66,54 @@ impl GuestVisit {
     }
 }
 
+/// A guest who chose to sign in, and the spot to come back to (#1971).
+///
+/// Inserted by the guest chip's "Sign in to build, chat and be seen" just
+/// before the visit ends along Leave's path, so the login card can name the
+/// world the guest was in and carry the pose through the sign-in. Removed by
+/// both installers - a completed sign-in has arrived, and a new visit is a
+/// new choice - by the unsaved-edits guard when the guest declines to leave
+/// after all, and by "Continue as" once the field names another world. A
+/// failed or cancelled sign-in keeps it, so the card stays filled in for the
+/// next try. `logout::tests::only_the_listed_sites_add_or_remove_a_guests_sign_in_spot`
+/// holds that list.
+///
+/// Deliberately NOT one of `logout::session_scoped_resources!`: the
+/// teardown at the end of the visit runs between the click and the card, and
+/// would take it before the card reads it.
+///
+/// In memory only. A web reload before the sign-in leaves loses it; the
+/// pose then rides in `PendingAuth` across the redirect itself.
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct GuestSignIn {
+    /// The world the guest was visiting.
+    pub room_did: String,
+    /// Where the guest stood, when a body was there to read.
+    pub pos: Option<crate::boot_params::TargetPos>,
+    /// Which way the guest faced, in degrees.
+    pub yaw_deg: Option<f32>,
+}
+
+impl GuestSignIn {
+    /// The sign-in for a guest in `room_did` whose body stands at `body`
+    /// (`None` while there is no body yet: the world alone is remembered).
+    /// The pose is [`landmark_pose`](crate::boot_params::landmark_pose), the
+    /// one Copy Landmark Link writes, so both name the same spot. A guest is
+    /// always a person (owner decision 3 of 2026-12-01), standing upright.
+    pub fn at(room_did: &str, body: Option<&Transform>) -> Self {
+        let pose = body.map(crate::boot_params::landmark_pose);
+        Self {
+            room_did: room_did.to_owned(),
+            pos: pose.map(|(p, _)| crate::boot_params::TargetPos {
+                x: p.x,
+                y: Some(p.y),
+                z: p.z,
+            }),
+            yaw_deg: pose.map(|(_, yaw)| yaw),
+        }
+    }
+}
+
 /// The guest identifier for the wall-clock millisecond `ms`: `did:guest:`
 /// and sixteen hex digits, so two visits a millisecond apart are two bodies.
 pub fn guest_did(ms: i64) -> String {
@@ -542,6 +590,40 @@ pub async fn open_to_guests(did: String) -> Result<(), GuestRefusal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **A guest's sign-in remembers the spot a landmark link would name**
+    /// (#1971). The pose is the person's translation and heading, as
+    /// [`landmark_pose`](crate::boot_params::landmark_pose) reads them, and a
+    /// guest with no body yet is remembered by world alone.
+    #[test]
+    fn a_guests_sign_in_takes_the_landmark_pose() {
+        let tf = Transform::from_xyz(12.5, 3.25, -40.0)
+            .with_rotation(Quat::from_rotation_y(135f32.to_radians()));
+        let s = GuestSignIn::at("did:plc:world", Some(&tf));
+        assert_eq!(s.room_did, "did:plc:world");
+        assert_eq!(
+            s.pos,
+            Some(crate::boot_params::TargetPos {
+                x: 12.5,
+                y: Some(3.25),
+                z: -40.0,
+            })
+        );
+        let (link_pos, link_yaw) = crate::boot_params::landmark_pose(&tf);
+        assert_eq!(s.yaw_deg, Some(link_yaw));
+        assert_eq!(link_pos, tf.translation);
+        assert!((link_yaw - 135.0).abs() < 1e-3, "yaw {link_yaw}");
+
+        let bodiless = GuestSignIn::at("did:plc:world", None);
+        assert_eq!(
+            bodiless,
+            GuestSignIn {
+                room_did: "did:plc:world".into(),
+                pos: None,
+                yaw_deg: None,
+            }
+        );
+    }
 
     /// **The opt-out read fails closed** (#1969, the main session's decision
     /// within owner decision 2). Only a readable profile or a definite "not

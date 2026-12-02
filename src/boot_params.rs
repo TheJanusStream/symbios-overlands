@@ -33,7 +33,8 @@ pub const LANDMARK_BASE_URL: &str = "https://thejanusstream.github.io/symbios-ov
 pub struct TargetPos {
     pub x: f32,
     /// `None` → resolve height from the heightmap at spawn time;
-    /// `Some(y)` → use this y exactly.
+    /// `Some(y)` → this y, raised to what the arriving body needs over the
+    /// ground where it is lower (#1978, `player::spawn::spawn_pose`).
     pub y: Option<f32>,
     pub z: f32,
 }
@@ -208,6 +209,24 @@ pub fn parse_pos(s: &str) -> Option<TargetPos> {
 pub fn parse_yaw_deg(s: &str) -> Option<f32> {
     let v: f32 = s.trim().parse().ok()?;
     v.is_finite().then_some(v)
+}
+
+/// Where a body stands and which way it faces, as a landmark link writes it:
+/// the transform's translation, and its yaw in degrees.
+///
+/// Every locomotion preset's yaw is in the chassis transform - the humanoid
+/// walk controller slerps a person's chassis rotation toward the movement
+/// direction (the rigid-body solver keeps the capsule axis-aligned via
+/// `LockedAxes`), a beast lying along its capsule is turned by the solver
+/// about Y (#1802), and the vehicle presets are torque-driven, so their
+/// chassis rotation already matches the visual yaw. Shared by Copy Landmark
+/// Link and a guest's sign-in (#1971), so the spot a guest is brought back to
+/// is the spot a link from the same place would name.
+pub fn landmark_pose(tf: &Transform) -> (Vec3, f32) {
+    (
+        tf.translation,
+        tf.rotation.to_euler(EulerRot::YXZ).0.to_degrees(),
+    )
 }
 
 /// Build the landmark URL for `(did, pos, yaw_deg)`. The output is a
@@ -478,7 +497,7 @@ struct CliArgs {
     /// Destination DID (omit for your home overland).
     #[arg(long)]
     did: Option<String>,
-    /// Spawn position: `x,z` (height from heightmap) or `x,y,z` (exact).
+    /// Spawn position: `x,z` (height from heightmap) or `x,y,z` (that height, or higher where the body would sink into the ground).
     #[arg(long, value_name = "X,Z|X,Y,Z")]
     pos: Option<String>,
     /// Spawn yaw in degrees, counter-clockwise seen from above (0 faces -Z;
@@ -832,6 +851,22 @@ mod landmark_link_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **A landmark's yaw is the chassis heading alone** (#1971): a craft
+    /// pitched on a slope and rolled keeps its heading, not a pitch-polluted
+    /// one, and the position is the translation as it stands.
+    #[test]
+    fn a_landmark_pose_is_the_translation_and_the_heading() {
+        let tf = Transform::from_xyz(12.5, 3.25, -40.0).with_rotation(Quat::from_euler(
+            EulerRot::YXZ,
+            135f32.to_radians(),
+            20f32.to_radians(),
+            5f32.to_radians(),
+        ));
+        let (pos, yaw) = landmark_pose(&tf);
+        assert_eq!(pos, Vec3::new(12.5, 3.25, -40.0));
+        assert!((yaw - 135.0).abs() < 1e-3, "yaw {yaw}");
+    }
 
     /// **A copy the clipboard refused says so, and hands the text back**
     /// (#1141).

@@ -28,7 +28,7 @@
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 
-use crate::boot_params::{ClipboardQueue, build_landmark_link};
+use crate::boot_params::{ClipboardQueue, build_landmark_link, landmark_pose};
 use crate::diagnostics::anomaly::{InvariantRegistry, RuleId};
 use crate::diagnostics::event::{Severity, Subsystem};
 use crate::diagnostics::{Distro, MetricsRegistry, SessionLog, names};
@@ -1501,15 +1501,10 @@ pub(crate) fn landmark_link_button(
         .on_disabled_hover_text(LANDMARK_LINK_WAITING)
         .clicked();
     if clicked && let Some(tf) = player_tf {
-        // Every locomotion preset's yaw is in the chassis transform - the
-        // humanoid walk controller slerps a person's chassis rotation
-        // toward the movement direction (the rigid-body solver keeps the
-        // capsule axis-aligned via `LockedAxes`), a beast lying along its
-        // capsule is turned by the solver about Y (#1802), and the vehicle
-        // presets are torque-driven, so their chassis rotation already
-        // matches the visual yaw.
-        let yaw_deg = tf.rotation.to_euler(EulerRot::YXZ).0.to_degrees();
-        let link = build_landmark_link(room_did, tf.translation, yaw_deg);
+        // `landmark_pose` says why the chassis transform holds every
+        // preset's yaw; a guest's sign-in takes its spot from the same call.
+        let (pos, yaw_deg) = landmark_pose(&tf);
+        let link = build_landmark_link(room_did, pos, yaw_deg);
         clipboard.copy(&link, &format!("Copied: {link}"));
     }
     clicked

@@ -346,6 +346,9 @@ pub struct LoginCardDeps<'w, 's> {
     /// the login screen is on screen. `no_widget_writes_straight_through_a_
     /// resmut` sees a bundled `ResMut` since #1276 f39 and will say so.
     settings: ResMut<'w, crate::state::LocalSettings>,
+    /// A guest who chose to sign in from a visit (#1971): the world to fill
+    /// the field with, and the spot the sign-in brings them back to.
+    guest_sign_in: Option<Res<'w, crate::guest::GuestSignIn>>,
 }
 
 #[derive(Clone)]
@@ -418,6 +421,12 @@ pub fn login_ui(
             if let Some(relay) = &boot.relay {
                 form.relay_host = relay.clone();
             }
+        }
+        // A guest signing in from a visit (#1971): the world they were in,
+        // ahead of the link the tab was opened on - that link has had its
+        // turn, and this is where the guest chose to come back to.
+        if let Some(sign_in) = card.guest_sign_in.as_deref() {
+            form.target_did = sign_in.room_did.clone();
         }
         latch.prefilled = true;
     }
@@ -582,6 +591,15 @@ pub fn login_ui(
                     if take.clicked() {
                         oauth::wasm::claim_session(&offer.did);
                         commands.remove_resource::<entry::OfferedSession>();
+                        // The guest's spot rides "Continue as" only while the
+                        // field still names the guest's world (#1971), as it
+                        // rides a fresh sign-in.
+                        if guest::continue_drops_sign_in(
+                            card.guest_sign_in.as_deref(),
+                            &form.target_did,
+                        ) {
+                            commands.remove_resource::<crate::guest::GuestSignIn>();
+                        }
                         wasm.latch.rearm();
                     }
                     if ui
@@ -646,12 +664,15 @@ pub fn login_ui(
                     .get_or_insert_with(oauth::wasm::has_saved_session);
                 #[cfg(not(target_arch = "wasm32"))]
                 let has_persisted = false;
-                let plan = boot
-                    .as_deref()
-                    .map(|b| {
-                        crate::boot_params::entry_plan(b, latch.autosubmitted, has_persisted)
-                    })
-                    .unwrap_or(crate::boot_params::EntryPlan::Idle);
+                // A guest signing in from a visit makes the plan Idle (#1971):
+                // the sign-in leads, no link is named or checked, and
+                // nothing submits by itself.
+                let plan = entry::card_plan(
+                    boot.as_deref(),
+                    card.guest_sign_in.is_some(),
+                    latch.autosubmitted,
+                    has_persisted,
+                );
                 let boot_did = boot.as_deref().and_then(|b| b.target_did.as_deref());
                 // The link's destination, named - and named through the same
                 // ladder the roster row and the chat author tag use, so the
@@ -687,6 +708,18 @@ pub fn login_ui(
                     link_frame(ui, &text, guest::frame_note(&lead), &theme.0);
                     ui.add_space(8.0);
                 }
+                // A guest signing in from a visit is told where the sign-in
+                // brings them (#1971) - while the field still names that
+                // world, which is exactly while `guest::entry_pose` carries
+                // the spot.
+                if let Some(note) = card
+                    .guest_sign_in
+                    .as_deref()
+                    .and_then(|sign_in| guest::sign_in_note(sign_in, &form.target_did))
+                {
+                    return_note(ui, note, &theme.0);
+                    ui.add_space(8.0);
+                }
                 // The security half (#1227 f294). `pds=` and `relay=` arrive
                 // in the same query string as the destination and are used
                 // verbatim - the first becomes the authorization server the
@@ -710,9 +743,16 @@ pub fn login_ui(
                 let mut enter_in_advanced = false;
 
                 ui.label(egui::RichText::new("Destination").strong());
+                // A stable id (#1971): the field's auto id counts the widgets
+                // drawn above it, and the guest's return note above comes
+                // and goes with the field's own text - so the first edit that
+                // hid it moved the field to a new id, and egui dropped its
+                // focus mid-word. Nothing above the Advanced fields changes
+                // while one of them has focus, so they keep their auto ids.
                 let dest_resp = crate::ui::affordances::text_edit(
                     ui,
                     egui::TextEdit::singleline(&mut form.target_did)
+                        .id_salt("login-destination")
                         .hint_text("@friend.bsky.social - blank for your own world")
                         .desired_width(f32::INFINITY),
                 );
@@ -1018,8 +1058,13 @@ pub fn login_ui(
                         }
                         Ok(destination) => {
                             commands.insert_resource(LoginError(None));
-                            let (pos, yaw) =
-                                guest::visit_pose(boot.as_deref(), &form.target_did);
+                            // From a guest's sign-in card, a visit to the
+                            // same world goes back to the same spot (#1971).
+                            let (pos, yaw) = guest::entry_pose(
+                                boot.as_deref(),
+                                card.guest_sign_in.as_deref(),
+                                &form.target_did,
+                            );
                             info!("Guest visit: checking destination={destination:?}");
                             guest::spawn_guest_begin_task(&mut commands, destination, pos, yaw);
                         }
@@ -1040,8 +1085,14 @@ pub fn login_ui(
                             // what runs is what the user sees.
                             form.pds = validated.pds_url.clone();
                             form.relay_host = validated.relay_host.clone();
-                            let boot_pos = boot.as_deref().and_then(|b| b.target_pos);
-                            let boot_yaw = boot.as_deref().and_then(|b| b.target_yaw_deg);
+                            // The spot a guest signs in from, or the
+                            // link's - each while the field still names its
+                            // world (#1971).
+                            let (entry_pos, entry_yaw) = guest::entry_pose(
+                                boot.as_deref(),
+                                card.guest_sign_in.as_deref(),
+                                &form.target_did,
+                            );
                             info!(
                                 "OAuth begin: pds={} relay={} destination={:?}",
                                 validated.pds_url, validated.relay_host, validated.destination
@@ -1077,11 +1128,11 @@ pub fn login_ui(
                                         &target_did,
                                     )
                                     .await?;
-                                    // Carry the URL/CLI spawn pose across the OAuth
+                                    // Carry the spawn pose across the OAuth
                                     // redirect - the AS strips our query params, so
                                     // this is the only path that survives.
-                                    pending.target_pos = boot_pos;
-                                    pending.target_yaw_deg = boot_yaw;
+                                    pending.target_pos = entry_pos;
+                                    pending.target_yaw_deg = entry_yaw;
                                     Ok::<_, String>((auth_url, pending))
                                 };
                                 crate::config::http::run_or(
@@ -1401,6 +1452,17 @@ fn link_frame(ui: &mut egui::Ui, lead: &str, note: &str, theme: &crate::ui::them
         });
 }
 
+/// The note on a guest's sign-in card (#1971), in the link frame's look.
+fn return_note(ui: &mut egui::Ui, note: &str, theme: &crate::ui::theme::Theme) {
+    egui::Frame::new()
+        .fill(theme.chart_fill)
+        .corner_radius(6.0)
+        .inner_margin(8.0)
+        .show(ui, |ui| {
+            ui.label(egui::RichText::new(note).color(theme.text_strong));
+        });
+}
+
 /// The idle card's buttons, primary first (#1969, #1977), and which was
 /// pressed: a click, or Enter where [`guest::enter_presses`] sends it.
 /// `(sign in, visit)`.
@@ -1669,6 +1731,93 @@ mod wasm_path_guards {
         assert!(
             card.contains("if idle && errors::resume_retry_offered("),
             "the Retry is offered outside idle"
+        );
+    }
+
+    /// **The spot rides every way in from a guest's sign-in card** (#1971).
+    /// A fresh sign-in puts `guest::entry_pose` into `PendingAuth` - on the
+    /// web the only thing that survives the redirect, on native what the
+    /// loopback exchange lands with - and a visit from the card takes the
+    /// same pose; "Continue as" lays `entry::resume_override` over the
+    /// saved session, so the restored session lands on the guest's world and
+    /// spot - once its click has let the spot go where the field names
+    /// another world. The resume half is wasm-only and so invisible to the
+    /// rest of the suite.
+    #[test]
+    fn a_guests_spot_rides_every_way_in() {
+        let card = crate::ui::fonts::glyph_coverage_tests::code_only(body_of(
+            include_str!("mod.rs"),
+            "pub fn login_ui(",
+        ));
+        let begin = card
+            .split_once("if begin_now {")
+            .expect("the card begins a sign-in")
+            .1;
+        let pose = begin
+            .split_once("let (entry_pos, entry_yaw) = guest::entry_pose(")
+            .expect("the sign-in no longer takes its pose from entry_pose")
+            .1
+            .split_once(");")
+            .expect("a closed call")
+            .0;
+        assert!(pose.contains("card.guest_sign_in.as_deref()"), "{pose}");
+        assert!(begin.contains("pending.target_pos = entry_pos;"));
+        assert!(begin.contains("pending.target_yaw_deg = entry_yaw;"));
+        let visit = card
+            .split_once("if visit_now {")
+            .expect("the card begins a visit")
+            .1
+            .split_once("if begin_now {")
+            .expect("before the sign-in")
+            .0;
+        assert!(
+            visit.contains("guest::entry_pose(") && visit.contains("card.guest_sign_in.as_deref()"),
+            "a visit from the card no longer takes the guest's spot"
+        );
+        assert!(!card.contains("visit_pose("), "a second pose rule");
+
+        // "Continue as" lets the guest's spot go first once the field names
+        // another world, by the pure decision a native test pins
+        // (`guest::tests::continue_follows_the_field`).
+        let take = card
+            .split_once("if take.clicked() {")
+            .expect("the Continue button is wired in the card")
+            .1
+            .split_once("wasm.latch.rearm()")
+            .expect("and re-arms the resume")
+            .0;
+        let drops = take
+            .split_once("if guest::continue_drops_sign_in(")
+            .expect("Continue no longer asks whether the field still names the guest's world")
+            .1;
+        assert!(
+            drops.contains("card.guest_sign_in.as_deref()") && drops.contains("&form.target_did"),
+            "{drops}"
+        );
+        assert!(
+            drops.contains("commands.remove_resource::<crate::guest::GuestSignIn>();"),
+            "{drops}"
+        );
+
+        let resume = crate::ui::fonts::glyph_coverage_tests::code_only(body_of(
+            include_str!("wasm_resume.rs"),
+            "pub fn check_wasm_resume(",
+        ));
+        assert!(resume.contains("guest_sign_in: Option<Res<crate::guest::GuestSignIn>>"));
+        assert!(
+            resume.contains(
+                "super::entry::resume_override(boot.as_deref(), guest_sign_in.as_deref())"
+            ),
+            "the resume no longer lays the guest's spot over the blob"
+        );
+        assert!(resume.contains("blob.target_did = did;"));
+        let spawn = resume
+            .split_once("spawn_resume_task(")
+            .expect("the resume spawns its task")
+            .1;
+        assert!(
+            spawn.contains("override_pos,") && spawn.contains("override_yaw,"),
+            "the resume does not land on the override's pose"
         );
     }
 
@@ -2310,5 +2459,390 @@ mod hero_copy {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod guest_sign_in_card_tests {
+    //! The card a guest's sign-in opens (#1971): one frame of the REAL
+    //! `login_ui` at a time, beside the REAL destination lookup, read back
+    //! from the painted text and the AccessKit tree. Every DID here is
+    //! locally minted (`did:attract:`), so neither a visit's preflight nor
+    //! the owner check sends a request anywhere.
+    use super::guest;
+    use crate::boot_params::{BootParams, BootSource, TargetPos};
+    use crate::ui::headless::Headless as _;
+    use bevy::prelude::*;
+    use bevy_egui::egui;
+
+    /// The link the tab was opened on.
+    const LINK: &str = "did:attract:link";
+    /// The world the guest was visiting.
+    const HOST: &str = "did:attract:host";
+
+    /// A landmark link to [`LINK`]: its card is a Confirm card, whose owner
+    /// the lookup checks.
+    fn link_boot() -> BootParams {
+        BootParams {
+            target_did: Some(LINK.into()),
+            target_pos: Some(TargetPos {
+                x: 9.0,
+                y: None,
+                z: 9.0,
+            }),
+            target_yaw_deg: Some(180.0),
+            autosubmit: true,
+            source: BootSource::Link,
+            ..BootParams::default()
+        }
+    }
+
+    /// A shell `--did <LINK> --guest`, not yet spent: its card visits by
+    /// itself (`EntryPlan::AutoGuest`).
+    fn shell_visit_boot() -> BootParams {
+        BootParams {
+            source: BootSource::Cli,
+            guest: true,
+            ..link_boot()
+        }
+    }
+
+    /// A sign-in screen on `boot`, with `sign_in` when a guest chose to sign
+    /// in from a visit.
+    struct Card {
+        world: World,
+        ctx: egui::Context,
+        frame: u32,
+        /// The card, registered once so its `Local` form lives across
+        /// frames as it does in the app.
+        card: bevy::ecs::system::SystemId,
+        /// The destination lookup, which runs beside it in the app.
+        lookup: bevy::ecs::system::SystemId,
+    }
+
+    impl Card {
+        fn new(boot: BootParams, sign_in: Option<crate::guest::GuestSignIn>) -> Self {
+            bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default);
+            let mut world = World::new();
+            world.init_resource::<bevy_egui::EguiUserTextures>();
+            let context = world
+                .spawn((
+                    bevy_egui::EguiContext::default(),
+                    bevy_egui::PrimaryEguiContext,
+                ))
+                .id();
+            let ctx = world
+                .get_mut::<bevy_egui::EguiContext>(context)
+                .expect("the context entity just spawned")
+                .get_mut()
+                .clone();
+            ctx.enable_accesskit();
+            world.init_resource::<super::LoginUiLatch>();
+            world.init_resource::<super::LoginError>();
+            world.init_resource::<crate::oauth::OauthClientRes>();
+            world.init_resource::<super::LoginPostFeed>();
+            world.init_resource::<crate::ui::theme::CurrentTheme>();
+            world.init_resource::<super::entry::DestinationLabel>();
+            world.init_resource::<NextState<crate::state::AppState>>();
+            world.init_resource::<crate::boot_params::ClipboardQueue>();
+            world.init_resource::<crate::state::LocalSettings>();
+            world.insert_resource(boot);
+            if let Some(sign_in) = sign_in {
+                world.insert_resource(sign_in);
+            }
+            let card = world.register_system(super::login_ui);
+            let lookup = world.register_system(super::entry::resolve_boot_destination);
+            Self {
+                world,
+                ctx,
+                frame: 0,
+                card,
+                lookup,
+            }
+        }
+
+        /// One frame with `events`: the painted text and the buttons' labels,
+        /// top to bottom.
+        fn frame(&mut self, events: Vec<egui::Event>) -> (Vec<String>, Vec<String>) {
+            fn texts_of(shape: &egui::Shape, out: &mut Vec<String>) {
+                match shape {
+                    egui::Shape::Text(text) => out.push(text.galley.text().to_string()),
+                    egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| texts_of(s, out)),
+                    _ => {}
+                }
+            }
+            self.world.run_system(self.lookup).expect("the lookup runs");
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1600.0, 1000.0),
+                )),
+                time: Some(f64::from(self.frame) / 60.0),
+                events,
+                ..Default::default()
+            };
+            self.frame += 1;
+            let world = &mut self.world;
+            let card = self.card;
+            let output = self.ctx.run_headless(input, |_| {
+                world.run_system(card).expect("the card draws");
+            });
+            let mut painted = Vec::new();
+            for clipped in &output.shapes {
+                texts_of(&clipped.shape, &mut painted);
+            }
+            let mut buttons: Vec<(f64, String)> = output
+                .platform_output
+                .accesskit_update
+                .map(|update| {
+                    update
+                        .nodes
+                        .iter()
+                        .filter(|(_, node)| node.role() == egui::accesskit::Role::Button)
+                        .filter_map(|(_, node)| {
+                            Some((node.bounds()?.y0, node.label()?.to_string()))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            buttons.sort_by(|a, b| a.0.total_cmp(&b.0));
+            (
+                painted,
+                buttons.into_iter().map(|(_, label)| label).collect(),
+            )
+        }
+
+        /// A few frames with nothing pressed; the last one's painted text and
+        /// buttons.
+        fn settle(&mut self) -> (Vec<String>, Vec<String>) {
+            let mut last = self.frame(Vec::new());
+            for _ in 0..2 {
+                last = self.frame(Vec::new());
+            }
+            last
+        }
+
+        /// Whether anything was started: a sign-in, a visit's preflight.
+        fn started(&mut self) -> bool {
+            let mut begin = self
+                .world
+                .query_filtered::<(), With<super::BeginAuthTask>>();
+            let mut visit = self
+                .world
+                .query_filtered::<(), With<guest::GuestBeginTask>>();
+            begin.iter(&self.world).count() + visit.iter(&self.world).count() > 0
+        }
+
+        /// The destination the lookup last took up.
+        fn looked_up(&self) -> &str {
+            &self.world.resource::<super::entry::DestinationLabel>().did
+        }
+    }
+
+    fn here() -> crate::guest::GuestSignIn {
+        crate::guest::GuestSignIn {
+            room_did: HOST.into(),
+            pos: Some(TargetPos {
+                x: 1.0,
+                y: Some(2.0),
+                z: 3.0,
+            }),
+            yaw_deg: Some(45.0),
+        }
+    }
+
+    fn key(key: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// **A guest's sign-in card leads with the sign-in and says it comes
+    /// back** (#1971). Opened on a tab a landmark link started, the card
+    /// fills the field with the guest's world, not the link's; says
+    /// "Signing in brings you back to where you were."; shows no link
+    /// sentence and names no link; leads with the sign-in with the door
+    /// beside it; and the lookup running beside it neither checks nor looks
+    /// up the link (it does both for the same tab without the sign-in,
+    /// `the_same_tab_without_a_guests_sign_in_shows_the_links_card`).
+    /// Editing the field to another world takes the note away, as it takes
+    /// the spot (`guest::entry_pose`).
+    #[test]
+    fn a_guests_sign_in_card_leads_with_the_sign_in_and_says_it_comes_back() {
+        let mut card = Card::new(link_boot(), Some(here()));
+        let (painted, buttons) = card.settle();
+        assert!(
+            painted.iter().any(|t| t == HOST),
+            "the field does not name the guest's world: {painted:?}"
+        );
+        assert!(!painted.iter().any(|t| t.contains(LINK)), "{painted:?}");
+        assert!(
+            painted
+                .iter()
+                .any(|t| t == "Signing in brings you back to where you were."),
+            "{painted:?}"
+        );
+        for link in ["A link chose", "You're heading to", "could not check"] {
+            assert!(
+                !painted.iter().any(|t| t.contains(link)),
+                "{link}: {painted:?}"
+            );
+        }
+        assert_eq!(
+            buttons
+                .iter()
+                .filter(|b| *b == "Enter the Overlands" || *b == "Visit without signing in")
+                .collect::<Vec<_>>(),
+            ["Enter the Overlands", "Visit without signing in"]
+        );
+        assert_ne!(card.looked_up(), LINK, "the link was looked up");
+        assert_eq!(
+            card.world
+                .resource::<super::entry::DestinationLabel>()
+                .check,
+            super::entry::OwnerCheck::NotAsked
+        );
+
+        // Somewhere else: select the field's text and type another world.
+        let events = vec![
+            egui::Event::Key {
+                key: egui::Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            },
+            egui::Event::Text("did:attract:other".into()),
+        ];
+        let _ = card.frame(events);
+        let (painted, _) = card.settle();
+        assert!(
+            painted.iter().any(|t| t == "did:attract:other"),
+            "the edit did not land: {painted:?}"
+        );
+        assert!(
+            !painted
+                .iter()
+                .any(|t| t.starts_with("Signing in brings you back")),
+            "{painted:?}"
+        );
+        assert!(!card.started());
+    }
+
+    /// **A guest's sign-in card starts nothing by itself** (#1971), over a
+    /// tab whose own card would: a shell `--did --guest` not yet spent
+    /// presses the visit by itself on the plain card (the control below),
+    /// and on the guest's sign-in card waits for a press.
+    ///
+    /// Read from the card's own auto-submit latch and its error line, not
+    /// only from a started task: any DID the door would let through is one
+    /// the preflight looks up over the network, so the boot names a locally
+    /// minted world the door refuses - the press still happens, latches,
+    /// and says why on the error line, with nothing sent anywhere.
+    #[test]
+    fn a_guests_sign_in_card_starts_nothing_by_itself() {
+        let mut card = Card::new(shell_visit_boot(), Some(here()));
+        let _ = card.settle();
+        assert!(
+            !card.world.resource::<super::LoginUiLatch>().autosubmitted,
+            "the guest's card pressed a button by itself"
+        );
+        assert!(card.world.resource::<super::LoginError>().0.is_none());
+        assert!(!card.started(), "the guest's card started something");
+
+        let mut plain = Card::new(shell_visit_boot(), None);
+        let _ = plain.settle();
+        assert!(
+            plain.world.resource::<super::LoginUiLatch>().autosubmitted,
+            "the control: the shell's card presses the visit by itself"
+        );
+        assert_eq!(
+            plain.world.resource::<super::LoginError>().0.as_deref(),
+            Some(guest::NOT_A_DESTINATION),
+            "the control: the door refused the local world it pressed"
+        );
+    }
+
+    /// **Typing in the field keeps its focus while the note comes and
+    /// goes** (#1971). The note above the field follows the field's own
+    /// text, so the first Backspace in the pre-filled world hides it; the
+    /// field must keep its focus through that - and through typing the world
+    /// back in, which shows the note again - or the next keystroke goes
+    /// nowhere until a click.
+    #[test]
+    fn the_field_keeps_its_focus_while_the_note_comes_and_goes() {
+        let mut card = Card::new(link_boot(), Some(here()));
+        let _ = card.settle();
+        let typed = |card: &mut Card, events: Vec<egui::Event>, want: &str, note: bool| {
+            let _ = card.frame(events);
+            let (painted, _) = card.frame(Vec::new());
+            assert!(
+                painted.iter().any(|t| t == want),
+                "the field does not read {want:?}: {painted:?}"
+            );
+            assert_eq!(
+                painted
+                    .iter()
+                    .any(|t| t.starts_with("Signing in brings you back")),
+                note,
+                "{painted:?}"
+            );
+        };
+        // The Backspace hides the note.
+        typed(
+            &mut card,
+            vec![key(egui::Key::Backspace)],
+            "did:attract:hos",
+            false,
+        );
+        // The next keystroke still lands.
+        typed(
+            &mut card,
+            vec![egui::Event::Text("x".into())],
+            "did:attract:hosx",
+            false,
+        );
+        // Typing the world back in shows the note again...
+        typed(
+            &mut card,
+            vec![key(egui::Key::Backspace)],
+            "did:attract:hos",
+            false,
+        );
+        typed(&mut card, vec![egui::Event::Text("t".into())], HOST, true);
+        // ...and one more keystroke still lands.
+        typed(
+            &mut card,
+            vec![egui::Event::Text("2".into())],
+            "did:attract:host2",
+            false,
+        );
+    }
+
+    /// The premise: the same tab without a guest's sign-in shows the link's
+    /// card, sentence and all, and no return note - and the lookup beside
+    /// it takes the link up.
+    #[test]
+    fn the_same_tab_without_a_guests_sign_in_shows_the_links_card() {
+        let mut card = Card::new(link_boot(), None);
+        let (painted, _) = card.settle();
+        assert!(
+            painted
+                .iter()
+                .any(|t| t.contains("A link chose this destination")),
+            "{painted:?}"
+        );
+        assert!(
+            !painted
+                .iter()
+                .any(|t| t.starts_with("Signing in brings you back")),
+            "{painted:?}"
+        );
+        assert_eq!(card.looked_up(), LINK, "the control: the lookup ran");
+        assert!(!card.started());
     }
 }

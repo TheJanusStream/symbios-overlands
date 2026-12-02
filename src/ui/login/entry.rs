@@ -260,6 +260,55 @@ pub fn resume_destination(own_did: &str, target_did: &str) -> Option<String> {
     Some(target_did.to_owned())
 }
 
+/// What the card does with the boot params (#1227 f250, #1230 f19), given
+/// whether a guest is signing in from a visit (#1971).
+///
+/// A guest's sign-in leads, whatever the link the tab was opened on would
+/// say: the card names no link and asks no owner about it, and never
+/// submits by itself - [`EntryPlan::Idle`]. Otherwise it is
+/// [`entry_plan`](crate::boot_params::entry_plan)'s answer, and `Idle` with
+/// no boot params. Read by `login_ui` and [`resolve_boot_destination`]
+/// alike, so the card and its lookup agree.
+///
+/// [`EntryPlan::Idle`]: crate::boot_params::EntryPlan::Idle
+pub fn card_plan(
+    boot: Option<&crate::boot_params::BootParams>,
+    guest_sign_in: bool,
+    spent: bool,
+    has_persisted: bool,
+) -> crate::boot_params::EntryPlan {
+    match boot {
+        Some(boot) if !guest_sign_in => crate::boot_params::entry_plan(boot, spent, has_persisted),
+        _ => crate::boot_params::EntryPlan::Idle,
+    }
+}
+
+/// Where a saved session restored from this card lands, and how
+/// (#1229 f2, #1971): `(destination, pos, yaw)` to lay over the blob.
+///
+/// A guest's sign-in wins, world and spot together - "Continue as @alice"
+/// from the card a visit's sign-in opened brings the guest back where they
+/// stood, as a fresh sign-in does. The card's click lets the guest's sign-in
+/// go first when the field no longer names that world
+/// ([`super::guest::continue_drops_sign_in`]), so by the time this runs a
+/// standing one is one the field still names. Otherwise the boot params, as
+/// a landmark link has always overridden the blob's remembered world. `None`
+/// leaves the blob's world.
+pub fn resume_override(
+    boot: Option<&crate::boot_params::BootParams>,
+    guest_sign_in: Option<&crate::guest::GuestSignIn>,
+) -> (
+    Option<String>,
+    Option<crate::boot_params::TargetPos>,
+    Option<f32>,
+) {
+    match (guest_sign_in, boot) {
+        (Some(s), _) => (Some(s.room_did.clone()), s.pos, s.yaw_deg),
+        (None, Some(b)) => (b.target_did.clone(), b.target_pos, b.target_yaw_deg),
+        (None, None) => (None, None, None),
+    }
+}
+
 /// The line shown while a saved session is being restored (#1229 f10).
 ///
 /// Through [`PeerLabel`] like every other name on this screen, and it
@@ -390,6 +439,10 @@ where
 /// ([`name_destination`]), and for an owner who is not open to guests no
 /// name is looked up at all. A handle link is checked too, on the DID its
 /// handle resolves to; it is not otherwise looked up.
+///
+/// A guest signing in from a visit (#1971) gets no link card, so no check,
+/// and the link the tab was opened on is not looked up ([`card_plan`]).
+#[allow(clippy::too_many_arguments)]
 pub fn resolve_boot_destination(
     mut commands: Commands,
     boot: Option<Res<crate::boot_params::BootParams>>,
@@ -398,6 +451,7 @@ pub fn resolve_boot_destination(
     mut label: ResMut<DestinationLabel>,
     mut tasks: Query<(Entity, &mut ResolveDestinationTask)>,
     card: CardBusy,
+    guest_sign_in: Option<Res<crate::guest::GuestSignIn>>,
 ) {
     for (entity, mut task) in tasks.iter_mut() {
         let Some(result) =
@@ -428,16 +482,22 @@ pub fn resolve_boot_destination(
     // The card's own decision first (`login_ui`), from the same latch. On
     // the web the saved-session answer is learnt by the card's first frame;
     // until then nothing is started.
+    // A guest signing in from a visit makes it Idle (#1971): no link card,
+    // so no owner check for it.
     let confirm = match boot.as_deref() {
-        Some(boot) => {
+        Some(_) => {
             #[cfg(target_arch = "wasm32")]
             let Some(has_persisted) = latch.persisted else {
                 return;
             };
             #[cfg(not(target_arch = "wasm32"))]
             let has_persisted = false;
-            crate::boot_params::entry_plan(boot, latch.autosubmitted, has_persisted)
-                == crate::boot_params::EntryPlan::Confirm
+            card_plan(
+                boot.as_deref(),
+                guest_sign_in.is_some(),
+                latch.autosubmitted,
+                has_persisted,
+            ) == crate::boot_params::EntryPlan::Confirm
         }
         None => false,
     };
@@ -463,11 +523,19 @@ pub fn resolve_boot_destination(
         // has already had the link's `did=` override applied, so it IS the
         // effective destination, and the card that names it is the same
         // card the link visitor reads. One lookup, one label, either way.
+        //
+        // A guest signing in from a visit (#1971) has its own world in hand
+        // and the card names it nowhere but a resume's line, which the
+        // resume's target - the guest's world, `resume_override` - already
+        // covers: the link the tab was opened on is not looked up.
         let resume_did = resume
             .as_deref()
             .and_then(|r| resume_destination(&r.did, &r.target_did));
-        let Some(did) = resume_did.or_else(|| boot.as_deref().and_then(|b| b.target_did.clone()))
-        else {
+        let boot_did = boot
+            .as_deref()
+            .and_then(|b| b.target_did.clone())
+            .filter(|_| guest_sign_in.is_none());
+        let Some(did) = resume_did.or(boot_did) else {
             return;
         };
         (did, false)
@@ -990,6 +1058,111 @@ mod tests {
             OwnerCheck::Answered(Ok(())),
             "the card left after the sign-in was not checked"
         );
+    }
+
+    /// **A guest's sign-in leads, over any link** (#1971). The card a
+    /// visit's sign-in opens never submits by itself and never shows a
+    /// link's confirmation, whatever link the tab was opened on - a link, a
+    /// shell `--did` not yet spent, a `--did --guest`; without one, the
+    /// plan is `entry_plan`'s as before.
+    #[test]
+    fn a_guests_sign_in_card_is_idle_over_any_link() {
+        let cli = BootParams {
+            source: BootSource::Cli,
+            ..link(Some("did:plc:friend"))
+        };
+        let cli_guest = BootParams {
+            guest: true,
+            ..cli.clone()
+        };
+        for boot in [link(Some("did:plc:friend")), cli.clone(), cli_guest.clone()] {
+            for spent in [false, true] {
+                assert_eq!(
+                    card_plan(Some(&boot), true, spent, false),
+                    EntryPlan::Idle,
+                    "{boot:?} spent={spent}"
+                );
+                assert_eq!(
+                    card_plan(Some(&boot), false, spent, false),
+                    entry_plan(&boot, spent, false),
+                    "{boot:?} spent={spent}"
+                );
+            }
+        }
+        assert_eq!(card_plan(None, true, false, false), EntryPlan::Idle);
+        assert_eq!(card_plan(None, false, false, false), EntryPlan::Idle);
+        // The controls the rows above lean on.
+        assert_eq!(card_plan(Some(&cli), false, false, false), EntryPlan::Auto);
+        assert_eq!(
+            card_plan(Some(&cli_guest), false, false, false),
+            EntryPlan::AutoGuest
+        );
+    }
+
+    /// **"Continue as" from a guest's sign-in card brings the guest back**
+    /// (#1971). What the restored session lands on: the guest's world and
+    /// spot, over a link's; a link's, as before, without one; the blob's
+    /// own world with neither.
+    #[test]
+    fn a_resume_from_a_guests_sign_in_lands_on_the_guests_spot() {
+        let spot = crate::guest::GuestSignIn {
+            room_did: "did:plc:host".into(),
+            pos: Some(crate::boot_params::TargetPos {
+                x: 1.0,
+                y: Some(2.0),
+                z: 3.0,
+            }),
+            yaw_deg: Some(45.0),
+        };
+        let landmark = BootParams {
+            target_pos: Some(crate::boot_params::TargetPos {
+                x: 9.0,
+                y: None,
+                z: 9.0,
+            }),
+            target_yaw_deg: Some(180.0),
+            ..link(Some("did:plc:friend"))
+        };
+        assert_eq!(
+            resume_override(Some(&landmark), Some(&spot)),
+            (Some("did:plc:host".into()), spot.pos, Some(45.0))
+        );
+        assert_eq!(
+            resume_override(None, Some(&spot)),
+            (Some("did:plc:host".into()), spot.pos, Some(45.0))
+        );
+        assert_eq!(
+            resume_override(Some(&landmark), None),
+            (
+                Some("did:plc:friend".into()),
+                landmark.target_pos,
+                Some(180.0)
+            )
+        );
+        assert_eq!(resume_override(None, None), (None, None, None));
+        // A bodiless sign-in still names its world, and lays no pose over
+        // the link's.
+        let bodiless = crate::guest::GuestSignIn::at("did:plc:host", None);
+        assert_eq!(
+            resume_override(Some(&landmark), Some(&bodiless)),
+            (Some("did:plc:host".into()), None, None)
+        );
+    }
+
+    /// **A guest's sign-in card asks no owner about the link** (#1971). The
+    /// tab was opened on a link whose card would be checked
+    /// (`the_check_runs_for_a_links_card_only`); once a guest signs in from a
+    /// visit, the card is not that link's, and neither its check nor its
+    /// name is looked up.
+    #[test]
+    fn a_guests_sign_in_card_looks_up_nothing_about_the_link() {
+        let did = "did:attract:demo";
+        let mut app = lookup_app(Some(link(Some(did))));
+        app.insert_resource(crate::guest::GuestSignIn::at("did:attract:host", None));
+        settle(&mut app);
+        let label = app.world().resource::<DestinationLabel>();
+        assert_eq!(label.check, OwnerCheck::NotAsked);
+        assert_ne!(label.did, did, "the link was looked up");
     }
 
     /// **A failed resume's leftover identity does not skip the check**

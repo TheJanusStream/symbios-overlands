@@ -131,10 +131,15 @@ pub(super) fn spawn_pose(
     // chassis aimed at -Z while still resting flush on the slope.
     let yaw = pose_yaw_deg.map(spawn_facing).unwrap_or(Quat::IDENTITY);
     let rotation = tilt * yaw;
-    // y override (`pos=x,y,z`) bypasses the heightmap sample; the drop-pin
-    // form (`pos=x,z`) keeps the heightmap-resolved height.
+    // An explicit height (`pos=x,y,z`, or a landing's `y`) is kept where it
+    // stands over what this body needs, and raised to it where it does not
+    // (#1978): a link made from a smaller body - a person, a skiff - names
+    // a height that would set an airplane on its gear, or a tall airship,
+    // down inside the ground. The floor is the one
+    // `hotswap::snap_above_ground` already gives a portal arrival. The
+    // drop-pin form (`pos=x,z`) takes the heightmap-resolved height.
     let oy = match pose_pos.and_then(|p| p.y) {
-        Some(y) => y,
+        Some(y) => y.max(ground_y + set_down),
         // As high as the body needs: an airship published before #1657 has
         // a box reaching its slung gondola (#1612).
         None => ground_y + set_down,
@@ -223,6 +228,31 @@ mod tests {
     /// The way a pose faces, as the orbit's yaw counts it.
     fn facing_yaw(pose: &SpawnPose) -> f32 {
         crate::camera::yaw_behind(pose.transform.rotation).expect("a level facing")
+    }
+
+    /// **An explicit height never sets a body down inside the ground**
+    /// (#1978). A height under what this body needs over the ground rises
+    /// to it - a link made from a person's spot, arriving as a tall body -
+    /// a height above it is kept, and the drop-pin form is set down over
+    /// the ground as before.
+    #[test]
+    fn an_explicit_height_is_raised_to_what_the_body_needs() {
+        let ground = flat();
+        let at = |y: Option<f32>| PendingSpawnPlacement {
+            pos: Some(crate::boot_params::TargetPos { x: 2.0, y, z: 2.0 }),
+            yaw_deg: None,
+        };
+        // Ground 4 m up; this body needs its origin 3 m over it.
+        let sunk = spawn_pose(Some(&at(Some(5.0))), None, &ground, 3.0);
+        assert_eq!(sunk.transform.translation, Vec3::new(2.0, 7.0, 2.0));
+        let under = spawn_pose(Some(&at(Some(-20.0))), None, &ground, 3.0);
+        assert_eq!(under.transform.translation.y, 7.0);
+        let high = spawn_pose(Some(&at(Some(30.0))), None, &ground, 3.0);
+        assert_eq!(high.transform.translation, Vec3::new(2.0, 30.0, 2.0));
+        let exact = spawn_pose(Some(&at(Some(7.0))), None, &ground, 3.0);
+        assert_eq!(exact.transform.translation.y, 7.0);
+        let pin = spawn_pose(Some(&at(None)), None, &ground, 3.0);
+        assert_eq!(pin.transform.translation, Vec3::new(2.0, 7.0, 2.0));
     }
 
     /// A world's landing chooses the facing (#1785): the body stands at it,

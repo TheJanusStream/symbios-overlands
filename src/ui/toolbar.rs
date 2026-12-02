@@ -554,6 +554,17 @@ impl AccountChip<'_, '_> {
         copied
     }
 
+    /// What a guest's sign-in remembers (#1971): the world in hand and the
+    /// body's pose, read exactly as [`Self::world_block`]'s Copy Landmark
+    /// Link reads it, so the spot the guest comes back to is the spot a link
+    /// copied from the same place would name. `None` with no world yet: the
+    /// sign-in then starts from the plain card.
+    fn guest_sign_in(&self) -> Option<crate::guest::GuestSignIn> {
+        let room = self.current_room.as_deref()?;
+        let player_tf = self.local_player.single().ok().copied();
+        Some(crate::guest::GuestSignIn::at(&room.0, player_tf.as_ref()))
+    }
+
     /// Whose world this is, through [`travel_label`](crate::network::presence::travel_label),
     /// or `None` with no world yet.
     fn owner_label(&self) -> Option<String> {
@@ -647,11 +658,12 @@ const GUEST_CHIP_HOVER: &str = "You are a guest - nothing you build or change in
 /// so the reasons wrap under them instead.
 const CHIP_MENU_MAX_WIDTH: f32 = 260.0;
 
-/// What the guest chip's sign-in item does until a guest can sign in from
-/// where they stand (#1971): it ends the visit, the way Leave does, and the
-/// sign-in screen is where that lands. Painted under the item, since a
-/// menu shows no hover (#1336).
-const GUEST_SIGN_IN_NOTE: &str = "Ends this visit and opens the sign-in screen.";
+/// What the guest chip's sign-in item does (#1971): it ends the visit the
+/// way Leave does, and the sign-in screen it opens brings the guest back to
+/// where they stand. Painted under the item, since a menu shows no hover
+/// (#1336).
+const GUEST_SIGN_IN_NOTE: &str =
+    "Opens the sign-in screen - signing in brings you back to this spot.";
 
 /// The guest chip (#1968), in the account chip's place: `guest_chip_label`
 /// on the bar, and a menu with the world line and its link, Return to
@@ -685,8 +697,14 @@ fn guest_chip(ui: &mut egui::Ui, chip: &mut AccountChip, commands: &mut Commands
         }
         ui.separator();
         if ui.button("Sign in to build, chat and be seen").clicked() {
-            // Until #1971 carries the visit through the sign-in, signing in
-            // starts from the sign-in screen, which ending the visit opens.
+            // #1971: remember the world and the spot - the pose Copy
+            // Landmark Link writes - then end the visit along Leave's path,
+            // so the teardown at the end of the visit runs as for Leave. The
+            // sign-in screen reads the remembered spot and the sign-in
+            // carries it to the arrival.
+            if let Some(sign_in) = chip.guest_sign_in() {
+                commands.insert_resource::<crate::guest::GuestSignIn>(sign_in);
+            }
             commands.insert_resource(UnsavedGuard::new(GuardedAction::Logout));
             ui.close();
         }
@@ -3403,6 +3421,86 @@ mod tests {
             "{:?}",
             guard.action
         );
+    }
+
+    /// **A guest's sign-in remembers the spot and ends the visit as Leave
+    /// does** (#1971). Clicking "Sign in to build, chat and be seen" puts
+    /// [`GuestSignIn`](crate::guest::GuestSignIn) in the world with the
+    /// world in hand and the pose Copy Landmark Link writes, and raises the same
+    /// unsaved-edits guard with `Logout` that Leave raises, whose proceed
+    /// opens the sign-in screen
+    /// (`unsaved_guard::tests::a_guests_sign_in_passes_the_guard_with_its_spot`).
+    /// The menu paints what the item now does.
+    #[test]
+    fn a_guests_sign_in_remembers_the_spot_and_leaves_as_leave_does() {
+        let mut bar = Bar::new(true);
+        let tf = Transform::from_xyz(-7.0, 41.5, 230.25)
+            .with_rotation(Quat::from_rotation_y((-60f32).to_radians()));
+        bar.world.spawn((tf, LocalPlayer));
+        let _ = bar.frame(Vec::new());
+        let (chip, _) = bar.find("Guest").expect("the guest chip");
+        let _ = bar.frame(vec![click(chip)]);
+        let mut painted = Vec::new();
+        for _ in 0..3 {
+            painted = bar.frame(Vec::new()).1;
+        }
+        assert!(
+            painted.iter().any(|t| t.contains(GUEST_SIGN_IN_NOTE)),
+            "{painted:?}"
+        );
+        assert!(!bar.world.contains_resource::<crate::guest::GuestSignIn>());
+        let (sign_in, _) = bar
+            .find("Sign in to build, chat and be seen")
+            .expect("the sign-in item is in the open menu");
+        let _ = bar.frame(vec![click(sign_in)]);
+        let remembered = bar
+            .world
+            .get_resource::<crate::guest::GuestSignIn>()
+            .expect("the sign-in remembered the spot")
+            .clone();
+        let (pos, yaw) = crate::boot_params::landmark_pose(&tf);
+        assert_eq!(
+            remembered,
+            crate::guest::GuestSignIn {
+                room_did: "did:plc:host".into(),
+                pos: Some(crate::boot_params::TargetPos {
+                    x: pos.x,
+                    y: Some(pos.y),
+                    z: pos.z,
+                }),
+                yaw_deg: Some(yaw),
+            }
+        );
+        assert!((yaw + 60.0).abs() < 1e-3, "yaw {yaw}");
+        let guard = bar
+            .world
+            .get_resource::<UnsavedGuard>()
+            .expect("the sign-in raised the guard");
+        assert!(
+            matches!(guard.action, GuardedAction::Logout),
+            "{:?}",
+            guard.action
+        );
+    }
+
+    /// The sign-in note says the guest comes back, and Leave says nothing of
+    /// the kind: only the sign-in remembers the spot (#1971).
+    #[test]
+    fn leave_remembers_no_spot() {
+        let mut bar = Bar::new(true);
+        bar.world
+            .spawn((Transform::from_xyz(1.0, 2.0, 3.0), LocalPlayer));
+        let _ = bar.frame(Vec::new());
+        let (chip, _) = bar.find("Guest").expect("the guest chip");
+        let _ = bar.frame(vec![click(chip)]);
+        for _ in 0..3 {
+            let _ = bar.frame(Vec::new());
+        }
+        let (leave, _) = bar.find("Leave").expect("Leave is in the open menu");
+        let _ = bar.frame(vec![click(leave)]);
+        assert!(bar.world.contains_resource::<UnsavedGuard>());
+        assert!(!bar.world.contains_resource::<crate::guest::GuestSignIn>());
+        assert!(GUEST_SIGN_IN_NOTE.contains("back to this spot"));
     }
 
     /// **The guest chip claims only what a guest never keeps** (#1968).

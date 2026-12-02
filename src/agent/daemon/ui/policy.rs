@@ -512,7 +512,7 @@ mod sweep {
         ("src/ui/gateway.rs", "GuardedAction::PortalTravel", 2),
         // The unsaved-edits dialog - the game's own, never the agent's -
         // and the portal's raising of it, which no control does.
-        ("src/ui/unsaved_guard.rs", "GuardedAction::Logout", 9),
+        ("src/ui/unsaved_guard.rs", "GuardedAction::Logout", 10),
         ("src/ui/unsaved_guard.rs", "GuardedAction::PortalTravel", 7),
         ("src/ui/unsaved_guard.rs", "begin_portal_travel(", 1),
         ("src/ui/unsaved_guard.rs", "spawn_publish_avatar_task(", 1),
