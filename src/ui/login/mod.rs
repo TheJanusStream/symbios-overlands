@@ -1468,7 +1468,10 @@ mod readme_promise_tests {
     /// There is no unauthenticated path and this issue does not add one:
     /// `AppState::Loading` is entered solely from
     /// `install_completed_session`, and every gate task fetches against an
-    /// authenticated session. The README's own login section says as much
+    /// authenticated session. (Since #1966 `complete::install_guest_visit`
+    /// enters it too and the gate installs a guest's records, but nothing
+    /// calls the installer until the door, #1969, which replaces this test.)
+    /// The README's own login section says as much
     /// three paragraphs earlier, so the two claims disagreed with each
     /// other - and the recipient is by definition the person least
     /// invested in the product, which is the worst order to learn a

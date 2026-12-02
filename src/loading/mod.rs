@@ -56,9 +56,7 @@ pub use ambient::{AmbientHandle, AmbientPlayer, AmbientResolveFailed};
 pub(crate) use ambient::ambient_bake_job;
 pub(crate) use ambient::{AMBIENT_PATCH_SAMPLE_RATE, AMBIENT_PATCH_SECS};
 pub(crate) use fetch::{fire_pending_record_retries, poll_record_task};
-pub(crate) use records::{
-    start_avatar_record_fetch, start_inventory_record_fetch, start_room_record_fetch,
-};
+pub(crate) use records::{local_record_starts, start_room_record_fetch};
 
 use bevy::prelude::*;
 

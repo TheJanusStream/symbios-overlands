@@ -16,6 +16,8 @@
 //! the PDS - the recovery markers are what stop the next routine publish
 //! from clobbering it (#840). A later clean fetch clears them.
 
+use bevy::ecs::schedule::ScheduleConfigs;
+use bevy::ecs::system::ScheduleSystem;
 use bevy::prelude::*;
 use bevy::tasks::Task;
 
@@ -206,10 +208,64 @@ pub(crate) fn start_room_record_fetch(
     );
 }
 
+/// The `OnEnter(AppState::Loading)` systems that bring in the local player's
+/// two records, registered by `crate::run` and by the gate's own test from
+/// this one place:
+///
+/// - for an account, the avatar and inventory fetches from its PDS;
+/// - for a guest ([`crate::guest::is_guest`]), [`install_guest_records`]
+///   instead - a guest has no repo to fetch from (#1966).
+///
+/// Both run after [`super::reset_fetch_outcomes`], with its insert applied:
+/// the guest's outcomes are written on the entry frame itself, and the reset
+/// landing after them would wipe them.
+pub(crate) fn local_record_starts() -> ScheduleConfigs<ScheduleSystem> {
+    (
+        super::reset_fetch_outcomes,
+        (
+            install_guest_records.run_if(crate::guest::is_guest),
+            (start_avatar_record_fetch, start_inventory_record_fetch)
+                .run_if(not(crate::guest::is_guest)),
+        ),
+    )
+        .chain()
+        .into_configs()
+}
+
+/// A guest's two per-player records, installed on the loading gate's entry
+/// frame as a fetch would install them (#1966): the guest's seeded person
+/// ([`crate::guest::guest_avatar`]) and an empty stash, Live and Stored
+/// alike, each recorded as a clean outcome - a green row on the loading
+/// screen, and no stale recovery marker left standing.
+pub(crate) fn install_guest_records(
+    mut commands: Commands,
+    guest: Res<crate::guest::GuestVisit>,
+    mut outcomes: ResMut<super::fetch::RecordFetchOutcomes>,
+) {
+    install_guest_record(
+        &mut commands,
+        &mut outcomes,
+        crate::guest::guest_avatar(&guest.did),
+    );
+    install_guest_record(&mut commands, &mut outcomes, InventoryRecord::default());
+}
+
+fn install_guest_record<R: LoadedRecord>(
+    commands: &mut Commands,
+    outcomes: &mut super::fetch::RecordFetchOutcomes,
+    record: R,
+) {
+    outcomes.set(R::RECORD_KIND, crate::diagnostics::event::FetchStatus::Ok);
+    R::clear_recovery(commands);
+    record.install(commands);
+}
+
 /// Kick off the async `getRecord` fetch for the local player's avatar.
 /// Silently no-ops if the user never logged in (session absent), in
 /// which case [`super::check_loading_complete`] will also refuse to
-/// advance - we never reach Loading without a session in normal flow.
+/// advance - we never reach Loading without a session or a guest visit
+/// in normal flow, and a guest's records come from
+/// [`install_guest_records`] instead.
 pub(crate) fn start_avatar_record_fetch(
     mut commands: Commands,
     session: Option<Res<bevy_symbios_multiuser::auth::AtprotoSession>>,
@@ -269,7 +325,168 @@ mod tests {
     use crate::pds::avatar::LocomotionPreset;
     use crate::pds::avatar::ResolvedRig;
     use crate::pds::{HumanoidParams, LocomotionConfig};
+    use bevy::ecs::system::RunSystemOnce;
     use symbios_avatar::plan::Family;
+
+    /// An App with the loading gate's per-player starts as `crate::run`
+    /// registers them ([`local_record_starts`]) and its completion check, the
+    /// rest of what the gate waits on stubbed: the heightmap, the room's two
+    /// copies (its fetch is the network's, and public for a guest), the
+    /// ambient bed and the compiled world.
+    fn gate_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin));
+        app.init_state::<crate::state::AppState>();
+        // As `crate::run` has it: app-lifetime, and replaced on every entry.
+        app.init_resource::<super::super::fetch::RecordFetchOutcomes>();
+        app.add_systems(
+            OnEnter(crate::state::AppState::Loading),
+            local_record_starts(),
+        );
+        app.add_systems(
+            Update,
+            super::super::check_loading_complete.run_if(in_state(crate::state::AppState::Loading)),
+        );
+        let room = RoomRecord::default_for_did("did:plc:bob");
+        app.insert_resource(crate::terrain::FinishedHeightMap(
+            bevy_symbios_ground::HeightMap::new(8, 8, 1.0),
+            None,
+        ));
+        app.insert_resource(StoredRoomRecord(room.clone()));
+        app.insert_resource(LiveRoomRecord(room));
+        app.insert_resource(super::super::AmbientHandle(None));
+        app.insert_resource(crate::world_builder::WorldCompiled);
+        app
+    }
+
+    fn state(app: &App) -> crate::state::AppState {
+        app.world()
+            .resource::<State<crate::state::AppState>>()
+            .get()
+            .clone()
+    }
+
+    /// **A guest reaches the world** (#1966). Without a session the avatar and
+    /// inventory starts return early and the gate waits forever on the two
+    /// per-player records; a guest's are installed on the entry frame - its
+    /// seeded person and an empty stash, Live and Stored - and recorded as
+    /// clean outcomes that the entry's own outcome reset does not wipe.
+    #[test]
+    fn a_guest_reaches_the_world_through_the_loading_gate() {
+        let mut app = gate_app();
+        app.world_mut()
+            .run_system_once(
+                |mut commands: Commands, mut next: ResMut<NextState<crate::state::AppState>>| {
+                    crate::ui::login::complete::install_guest_visit(
+                        &mut commands,
+                        &mut next,
+                        "did:plc:bob".into(),
+                        None,
+                        None,
+                    );
+                },
+            )
+            .expect("the installer runs");
+        for _ in 0..4 {
+            app.update();
+        }
+        assert_eq!(state(&app), crate::state::AppState::InGame);
+        let did = app
+            .world()
+            .resource::<crate::guest::GuestVisit>()
+            .did
+            .clone();
+        let mut want = crate::guest::guest_avatar(&did);
+        settle_installed(&mut want);
+        assert_eq!(app.world().resource::<LiveAvatarRecord>().0, want);
+        assert_eq!(app.world().resource::<StoredAvatarRecord>().0, want);
+        assert!(
+            app.world()
+                .resource::<LiveInventoryRecord>()
+                .0
+                .generators
+                .is_empty()
+        );
+        assert!(
+            app.world()
+                .resource::<StoredInventoryRecord>()
+                .0
+                .generators
+                .is_empty()
+        );
+        let outcomes = app
+            .world()
+            .resource::<super::super::fetch::RecordFetchOutcomes>();
+        assert_eq!(
+            outcomes.avatar,
+            Some(crate::diagnostics::event::FetchStatus::Ok)
+        );
+        assert_eq!(
+            outcomes.inventory,
+            Some(crate::diagnostics::event::FetchStatus::Ok)
+        );
+        assert_eq!(
+            fetch_tasks::<AvatarRecord>(&mut app),
+            0,
+            "the avatar fetch started for a guest"
+        );
+        assert_eq!(
+            fetch_tasks::<InventoryRecord>(&mut app),
+            0,
+            "the inventory fetch started for a guest"
+        );
+    }
+
+    /// How many fetches of `R` are in flight.
+    fn fetch_tasks<R: LoadedRecord>(app: &mut App) -> usize {
+        let world = app.world_mut();
+        world
+            .query::<&super::super::fetch::RecordFetchTask<R>>()
+            .iter(world)
+            .count()
+    }
+
+    /// The signed-in branch (#1966): with a session the entry starts the
+    /// avatar and inventory fetches and installs nothing itself, so a run
+    /// condition flipped on the chain cannot hang every signed-in load
+    /// unnoticed. A `did:key` has no document to fetch, so the tasks start
+    /// and no request is made.
+    #[test]
+    fn a_signed_in_entry_starts_both_fetches_and_installs_nothing_itself() {
+        let mut app = gate_app();
+        app.insert_resource(crate::player::visuals::signed_in(
+            "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        ));
+        app.world_mut()
+            .resource_mut::<NextState<crate::state::AppState>>()
+            .set(crate::state::AppState::Loading);
+        app.update();
+        assert_eq!(fetch_tasks::<AvatarRecord>(&mut app), 1);
+        assert_eq!(fetch_tasks::<InventoryRecord>(&mut app), 1);
+        assert!(!app.world().contains_resource::<LiveAvatarRecord>());
+        assert!(!app.world().contains_resource::<LiveInventoryRecord>());
+        let outcomes = app
+            .world()
+            .resource::<super::super::fetch::RecordFetchOutcomes>();
+        assert_eq!(outcomes.avatar, None);
+        assert_eq!(outcomes.inventory, None);
+    }
+
+    /// The control: with neither a session nor a guest visit the gate still
+    /// waits, as it always has - nothing stands in for the missing records.
+    #[test]
+    fn with_neither_a_session_nor_a_guest_the_gate_still_waits() {
+        let mut app = gate_app();
+        app.world_mut()
+            .resource_mut::<NextState<crate::state::AppState>>()
+            .set(crate::state::AppState::Loading);
+        for _ in 0..4 {
+            app.update();
+        }
+        assert_eq!(state(&app), crate::state::AppState::Loading);
+        assert!(!app.world().contains_resource::<LiveAvatarRecord>());
+        assert!(!app.world().contains_resource::<LiveInventoryRecord>());
+    }
 
     /// The owner's horse as an older client wrote it back: its fitted
     /// preset with the shape it could not read dropped, decoded here as a

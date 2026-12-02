@@ -159,9 +159,11 @@ site and of the site with its shaders blocked; the script's header has the
 numbers. WebGPU rendering is not covered: the WebGPU bundle's two files are
 only fetched and must answer 200. What the run wrote (`log.txt`,
 `summary.txt`, `chrome-stderr.txt` and the last screenshot) is the run's
-`smoke-<attempt>` artifact. Re-running a smoke job after a newer deploy has
-landed waits for the old build and fails on it, by design. By hand, against
-any base URL:
+`smoke-<attempt>` artifact. CI passes `--device-scale 0.5 --shot-timeout 120
+--timeout 900`: the runner renders in software on 4 vCPUs, and at full size
+it never finished a screenshot once the world began to build. Re-running a
+smoke job after a newer deploy has landed waits for the old build and fails on
+it, by design. By hand, against any base URL:
 
 ```bash
 node scripts/smoke_check.mjs --self-test   # PNG decode, colour count, sha and ?v= checks

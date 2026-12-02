@@ -46,7 +46,8 @@
 //     in one bucket wherever the edge falls.
 // - A colour counts in a row once it covers MIN_PIXELS of its (averaged)
 //   pixels, so a stray edge cannot make up a count.
-// The check passes on the first screenshot at COLOUR_THRESHOLD or over.
+// The check passes on the first screenshot at the threshold (thresholdFor)
+// or over.
 //
 // Calibration, 2026-12-01: local Chromium 149 headless on SwiftShader, the
 // live site at build 5a3793c, every screenshot saved from nine loads (204).
@@ -64,9 +65,22 @@
 //   blocked, 120 s, some props drawn:       1.01 to 1.14
 //   any load, before the world builds:      1.01 to 1.11
 // so the threshold of 3.2 is 2.8 times the blocked loads' worst and 2.85
-// times under the plainest healthy shot. The backdrop is a different world on
-// every visit, so a red check on this line alone wants a look at last.png
-// before anything else.
+// times under the plainest healthy shot.
+//
+// At device scale 0.5 (CI), the same probe on 640x400 shots, build 60e885d:
+//   healthy, a world with wind turbines:    8.96 to 9.79 (lowest 8.81)
+//   healthy, CPU throttled 4x:             10.38 to 11.95 (lowest 10.32)
+//   healthy, 4 CPUs, throttled 6x:          6.90 to 7.22 (lowest 6.60)
+//   `*/assets/shaders/*` blocked, 300 s:    1.00 at every shift (51 shots)
+// Fewer pixels make a world read plainer (the scale-1 shots above, halved,
+// put the grassland at 6.67), so scale 0.5 has its own threshold, 2.6: 2.6
+// times the blocked load and 2.54 times under the plainest healthy shot,
+// where 3.2 would leave that shot only 2.06 times over. The egui login UI does
+// not keep its CSS layout at scale 0.5 - it draws at half its share of the
+// screen, around the centre - so the margins stay clear of it.
+//
+// The backdrop is a different world on every visit, so a red check on this
+// line alone wants a look at last.png before anything else.
 //
 // Usage:
 //   node scripts/smoke_check.mjs --chrome <binary> [options]
@@ -95,6 +109,16 @@
 //                            control: the world undrawn like #1958.
 //   --no-sandbox             pass --no-sandbox to the browser (CI runners).
 //   --keep-shots             keep every screenshot, not only the last.
+//   --device-scale <f>       the page's devicePixelRatio (default 1). The page
+//                            stays 1280x800 CSS px; the app renders, and the
+//                            screenshot holds, f*f of the pixels. CI passes
+//                            0.5: software rendering on 4 vCPUs could not draw
+//                            and capture 1280x800 in time.
+//   --shot-timeout <s>       how long one screenshot may take (default 30). A
+//                            capture still running then is waited for, not
+//                            asked for again, and counted as timed out.
+//   --cpu-throttle <r>       slow the page's CPU r times (default 1): a local
+//                            stand-in for a slow runner.
 //
 // Exit status: 0 when the page passed, 1 on any failure, one line printed per
 // failure.
@@ -118,8 +142,10 @@ const BLOCK = 4;
 const QUANT_BITS = 7;
 // A colour counts in a row once it covers this many of the row's pixels.
 const MIN_PIXELS = 2;
-// Colours a row, on average, that mean "drawn": see the calibration above.
+// Colours a row, on average, that mean "drawn", at device scale 1 and below
+// it: see the calibration above. Only scales 1 and 0.5 are calibrated.
 const COLOUR_THRESHOLD = 3.2;
+const COLOUR_THRESHOLD_SMALL = 2.6;
 const SHOT_EVERY_MS = 5000;
 
 // ---------------------------------------------------------------------------
@@ -295,7 +321,8 @@ export function rowColours({ width, height, rgba }, rects, bits = QUANT_BITS, mi
 }
 
 /**
- * The screen outside the login UI at 1280x800: a strip down each side edge, a
+ * The screen outside the login UI at 1280x800 CSS px, as fractions of the
+ * screenshot so they hold at any device scale: a strip down each side edge, a
  * band across the top and one along the bottom, clear of the hero (462-817 x
  * 96-216 px), the login card (217-650 x 240-555), the dev-updates card
  * (673-1066 x 240-707) and the reroll buttons (1163-1264 x 723-784).
@@ -306,6 +333,11 @@ export const BACKDROP_RECTS = [
   { x0: 0.0, y0: 0.0, x1: 1.0, y1: 0.11 },
   { x0: 0.0, y0: 0.9, x1: 0.88, y1: 1.0 },
 ];
+
+/** The backdrop threshold at a device scale (calibrated at 1 and 0.5). */
+export function thresholdFor(scale) {
+  return scale < 1 ? COLOUR_THRESHOLD_SMALL : COLOUR_THRESHOLD;
+}
 
 /** The backdrop measure: colours a row in `rects` after a BLOCK x BLOCK average. */
 export function backdropScore(img, rects = BACKDROP_RECTS) {
@@ -505,6 +537,7 @@ function selfTest() {
   check('and 1 a row with the buckets shifted', backdropScore(lumps, all) === 1);
   // The shift is chosen per channel: a wide spread keeps its count.
   check('a channel the shift cannot merge keeps its colours', rowColours(img, right, 7, 5) === 5);
+  check('scale 1 keeps the threshold of 3.2, scale 0.5 takes 2.6', thresholdFor(1) === 3.2 && thresholdFor(0.5) === 2.6);
   check('a picture no rect crosses counts 0', rowColours(img, [{ x0: 0, y0: 0, x1: 0, y1: 1 }]) === 0);
 
   // The sha prefix match.
@@ -556,6 +589,9 @@ async function main() {
       block: { type: 'string', multiple: true, default: [] },
       'no-sandbox': { type: 'boolean', default: false },
       'keep-shots': { type: 'boolean', default: false },
+      'device-scale': { type: 'string', default: '1' },
+      'shot-timeout': { type: 'string', default: '30' },
+      'cpu-throttle': { type: 'string', default: '1' },
     },
   });
   if (opt['self-test']) return selfTest();
@@ -574,6 +610,14 @@ async function main() {
     return 1;
   }
   const base = new URL(opt.url.endsWith('/') ? opt.url : `${opt.url}/`).href;
+  const scale = Number(opt['device-scale']);
+  const shotTimeout = Number(opt['shot-timeout']) * 1000;
+  const throttle = Number(opt['cpu-throttle']);
+  if (!(scale > 0 && scale <= 4) || !(shotTimeout > 0) || !(throttle >= 1)) {
+    console.error('smoke_check: --device-scale must be in (0, 4], --shot-timeout over 0, --cpu-throttle 1 or more');
+    return 1;
+  }
+  const threshold = thresholdFor(scale);
   const waitTimeout = Number(opt['wait-timeout']) * 1000;
   const timeout = Number(opt.timeout) * 1000;
   const minMs = Number(opt['min-seconds']) * 1000;
@@ -916,7 +960,9 @@ async function main() {
   await enableTarget(undefined);
   // The viewport, exactly: a headless window's chrome eats into its size, by
   // an amount that differs between builds.
-  await send('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
+  await send('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: HEIGHT, deviceScaleFactor: scale, mobile: false });
+  if (throttle > 1) await send('Emulation.setCPUThrottlingRate', { rate: throttle });
+  note(`device scale ${scale} (screenshots ${Math.round(WIDTH * scale)}x${Math.round(HEIGHT * scale)}), threshold ${threshold}, shot timeout ${opt['shot-timeout']} s${throttle > 1 ? `, CPU throttled ${throttle}x` : ''}`);
   await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
   if (blocked.length) note(`blocked: ${blocked.join(' ')}`);
   const pageUrl = new URL(`${base}?${fresh()}`);
@@ -927,23 +973,44 @@ async function main() {
   if (nav.errorText || nav.error) fail('load', `navigation: ${nav.errorText ?? JSON.stringify(nav.error)}`);
 
   // 4. Watch: screenshots once seeding has started, until the backdrop counts
-  // as drawn and min-seconds have passed, or the timeout.
+  // as drawn and min-seconds have passed, or the timeout. One capture at a
+  // time: one that outlives --shot-timeout is counted and waited for further,
+  // since asking again would only queue behind it, and its picture is used
+  // whenever it arrives.
   let drawnAt = null;
   let best = 0;
   let shots = 0;
   let lastShot = null;
+  let capture = null; // { promise, startedAt }
+  let shotTimeouts = 0;
+  const shotMs = [];
   const counts = [];
   while (!chromeExited) {
     const now = Date.now();
     if (drawnAt !== null && now - navAt >= minMs) break;
     if (drawnAt === null && now - navAt >= timeout) break;
-    await sleep(seedingAt === null ? 1000 : SHOT_EVERY_MS);
-    if (seedingAt === null) continue;
-    const res = await Promise.race([send('Page.captureScreenshot', { format: 'png' }), sleep(30000).then(() => null)]);
-    if (!res?.data) {
-      log('[shot] no screenshot within 30 s');
+    if (seedingAt === null) {
+      await sleep(1000);
       continue;
     }
+    if (!capture) {
+      await sleep(SHOT_EVERY_MS);
+      capture = { promise: send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true }), startedAt: Date.now() };
+    }
+    const left = Math.max(1000, Math.min(shotTimeout, timeout - (Date.now() - navAt) + 1000));
+    const res = await Promise.race([capture.promise, sleep(left).then(() => undefined)]);
+    if (res === undefined) {
+      shotTimeouts += 1;
+      log(`[shot] still capturing after ${((Date.now() - capture.startedAt) / 1000).toFixed(1)} s (timeout ${shotTimeouts})`);
+      continue;
+    }
+    const took = Date.now() - capture.startedAt;
+    capture = null;
+    if (!res?.data) {
+      log(`[shot] capture failed after ${(took / 1000).toFixed(1)} s: ${JSON.stringify(res?.error ?? res)}`);
+      continue;
+    }
+    shotMs.push(took);
     shots += 1;
     lastShot = Buffer.from(res.data, 'base64');
     if (opt['keep-shots']) writeFileSync(join(opt.out, `shot-${String(shots).padStart(3, '0')}.png`), lastShot);
@@ -955,19 +1022,24 @@ async function main() {
     }
     counts.push(n);
     best = Math.max(best, n);
-    log(`[shot] ${shots}: ${n} colours a row outside the login UI`);
-    if (drawnAt === null && n >= COLOUR_THRESHOLD) {
+    log(`[shot] ${shots}: ${n} colours a row outside the login UI, captured in ${(took / 1000).toFixed(1)} s`);
+    if (drawnAt === null && n >= threshold) {
       drawnAt = Date.now();
-      note(`backdrop drawn ${((drawnAt - navAt) / 1000).toFixed(1)} s after navigation (${n} colours a row, threshold ${COLOUR_THRESHOLD})`);
+      note(`backdrop drawn ${((drawnAt - navAt) / 1000).toFixed(1)} s after navigation (${n} colours a row, threshold ${threshold})`);
     }
   }
+  const secs = (ms) => (ms / 1000).toFixed(1);
+  note(
+    `captures: ${shots} done, ${shotTimeouts} timed out (${opt['shot-timeout']} s)` +
+      (shotMs.length ? `; took ${shotMs.map(secs).join(' ')} s` : ''),
+  );
   if (chromeExited) fail('browser', 'the browser exited during the check');
   if (seedingAt === null) fail('backdrop', `the app never logged "${SEEDING_LINE}" within ${opt.timeout} s`);
   else if (drawnAt === null) {
     fail(
       'backdrop',
       `not drawn within ${opt.timeout} s: at most ${best} colours a row outside the login UI, threshold ` +
-        `${COLOUR_THRESHOLD}; look at last.png in ${opt.out} (on CI: the smoke-<attempt> artifact)`,
+        `${threshold}; look at last.png in ${opt.out} (on CI: the smoke-<attempt> artifact)`,
     );
   }
   if (lastShot) writeFileSync(join(opt.out, 'last.png'), lastShot);

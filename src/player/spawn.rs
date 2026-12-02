@@ -24,6 +24,7 @@ pub(super) fn spawn_local_player(
     mut avatar_deps: visuals::AvatarSpawnDeps,
     mut facing_set: MessageWriter<super::FacingSet>,
     session: Option<Res<bevy_symbios_multiuser::auth::AtprotoSession>>,
+    guest: Option<Res<crate::guest::GuestVisit>>,
 ) {
     let mut pose = spawn_pose(
         placement.as_deref(),
@@ -60,8 +61,9 @@ pub(super) fn spawn_local_player(
         &mut images,
         &mut avatar_deps,
         true,
-        // Its lights are seeded by whose body it is (#1924).
-        session.as_deref().map(|s| s.did.as_str()),
+        // Its lights are seeded by whose body it is (#1924) - a guest's by
+        // its visit (#1966).
+        crate::guest::local_seed_did(session.as_deref(), guest.as_deref()),
     );
     // What was just painted (#1104), so the first record edit compares
     // against it instead of respawning unconditionally.

@@ -356,6 +356,15 @@ pub fn build_for_seed(seed: u64) -> (RecordBody, LocomotionConfig) {
     build_seeded(seed, None)
 }
 
+/// The seeded person for `seed`, whatever family the seed itself would roll:
+/// the engine body [`RecordBody::rigged_seeded`] resolves for it and the
+/// on-foot preset fitted to that body. What [`build_seeded`] draws for a seed
+/// whose family is the person, and what a guest walks in whatever its seed
+/// (`crate::guest::guest_avatar`, humanoid only by the owner's default).
+pub fn build_humanoid_for_seed(seed: u64) -> (RecordBody, LocomotionConfig) {
+    (RecordBody::rigged_seeded(seed), humanoid_locomotion(seed))
+}
+
 /// The one assembly path, with the livery override [`build_in_livery`] needs
 /// threaded through it.
 fn build_seeded(seed: u64, livery: Option<usize>) -> (RecordBody, LocomotionConfig) {
@@ -365,7 +374,7 @@ fn build_seeded(seed: u64, livery: Option<usize>) -> (RecordBody, LocomotionConf
     // landmark, and no sanitiser pass to owe - the engine record IS the
     // body, and the skinned build happens at spawn (#1057).
     if family == ChassisFamily::Humanoid {
-        return (RecordBody::rigged_seeded(seed), humanoid_locomotion(seed));
+        return build_humanoid_for_seed(seed);
     }
     if family == ChassisFamily::Beast {
         return (RecordBody::beast_seeded(seed), beast_locomotion(seed));

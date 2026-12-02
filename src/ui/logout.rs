@@ -108,6 +108,9 @@ session_scoped_resources! {
     TokenSourceRes,
     SymbiosMultiuserConfig<OverlandsMessage>,
     RelayHost,
+    // A guest's visit (#1966): the per-visit identifier its body is seeded
+    // from. The next visitor is somebody else.
+    crate::guest::GuestVisit,
     // Which overland this session was visiting, and the arrival pose the
     // login handed forward. `PendingSpawnPlacement` is normally consumed by
     // `player::spawn`, but a logout from the loading screen (#849) never
@@ -683,6 +686,186 @@ mod tests {
                  reason it is a fact about the process rather than the session"
             );
         }
+    }
+
+    /// What the guest installer adds to an empty world, by type name.
+    fn guest_install_set() -> Vec<String> {
+        let mut world = World::new();
+        let before: Vec<String> = resource_names(&world);
+        let mut next_state = NextState::<AppState>::default();
+        with_commands(&mut world, |commands| {
+            crate::ui::login::complete::install_guest_visit(
+                commands,
+                &mut next_state,
+                "did:plc:bob".into(),
+                Some(crate::boot_params::TargetPos {
+                    x: 1.0,
+                    y: None,
+                    z: 2.0,
+                }),
+                Some(90.0),
+            );
+        });
+        assert!(
+            matches!(next_state, NextState::Pending(AppState::Loading)),
+            "the guest installer did not move on to Loading"
+        );
+        resource_names(&world)
+            .into_iter()
+            .filter(|name| !before.contains(name))
+            .collect()
+    }
+
+    /// The guest's twin of the drift test above (#1966): every resource a
+    /// visit installs is torn down when it ends, through the same list a
+    /// signed-in session's teardown is generated from. It fails with
+    /// `GuestVisit` left out of `session_scoped_resources!`.
+    #[test]
+    fn every_resource_the_guest_installer_installs_is_torn_down() {
+        let installed = guest_install_set();
+        assert!(
+            installed.contains(&std::any::type_name::<crate::guest::GuestVisit>().to_string()),
+            "the guest installer did not install the visit - the test is measuring the wrong thing"
+        );
+        let torn_down = session_scoped_resource_names();
+        for name in installed {
+            if outlives_a_session(&name).is_some() {
+                continue;
+            }
+            assert!(
+                torn_down.contains(&name.as_str()),
+                "the guest installer installs {name} but logout never removes it; add it to \
+                 `session_scoped_resources!`, or to `OUTLIVES_A_SESSION` with the \
+                 reason it is a fact about the process rather than the session"
+            );
+        }
+    }
+
+    /// A guest holds no identity and no relay (#1966): the installer inserts
+    /// none of the five resources a signed-in session's identity and socket
+    /// are made of, so no save path has a session to write with and the
+    /// relay has no config to open a socket from. It inserts exactly the
+    /// visit and the arrival - the closed list is what makes the absence a
+    /// claim rather than an accident of what was checked.
+    #[test]
+    fn the_guest_installer_installs_no_identity_and_no_relay() {
+        let installed = guest_install_set();
+        for absent in [
+            std::any::type_name::<AtprotoSession>(),
+            std::any::type_name::<OauthRefreshCtx>(),
+            std::any::type_name::<TokenSourceRes>(),
+            std::any::type_name::<SymbiosMultiuserConfig<OverlandsMessage>>(),
+            std::any::type_name::<RelayHost>(),
+        ] {
+            assert!(
+                !installed.iter().any(|name| name == absent),
+                "the guest installer installed {absent}"
+            );
+        }
+        let mut installed = installed;
+        installed.sort();
+        let mut want = vec![
+            std::any::type_name::<crate::guest::GuestVisit>().to_string(),
+            std::any::type_name::<crate::boot_params::BootEntrySpent>().to_string(),
+            std::any::type_name::<CurrentRoomDid>().to_string(),
+            std::any::type_name::<crate::state::PendingSpawnPlacement>().to_string(),
+        ];
+        want.sort();
+        assert_eq!(installed, want, "the guest installer's set moved");
+    }
+
+    /// A visit answers nothing about the account a tab was offered (#1966),
+    /// unlike a sign-in: "Continue as @alice" still stands under the guest
+    /// view, where signing in still wants it.
+    #[test]
+    fn a_guest_visit_leaves_the_offer_the_tab_was_shown() {
+        let mut world = World::new();
+        world.insert_resource(crate::ui::login::OfferedSession {
+            did: "did:plc:alice".into(),
+            handle: "alice.test".into(),
+        });
+        let mut next_state = NextState::<AppState>::default();
+        with_commands(&mut world, |commands| {
+            crate::ui::login::complete::install_guest_visit(
+                commands,
+                &mut next_state,
+                "did:plc:bob".into(),
+                None,
+                None,
+            );
+        });
+        assert!(
+            world.contains_resource::<crate::ui::login::OfferedSession>(),
+            "a guest visit dropped the offer"
+        );
+    }
+
+    /// Signing in ends a guest visit (#1966). While `GuestVisit` stands the
+    /// loading gate installs the guest's seeded body and empty stash instead
+    /// of fetching the account's, so a visit left under a session would greet
+    /// the account with a stranger's body - and Save would publish it.
+    #[test]
+    fn signing_in_ends_a_guest_visit() {
+        let mut world = World::new();
+        world.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(1)));
+        let mut next_state = NextState::<AppState>::default();
+        with_commands(&mut world, |commands| {
+            crate::ui::login::complete::install_completed_session(
+                commands,
+                &mut next_state,
+                completed_session(),
+                Some(&RelayHost("relay.test".into())),
+            );
+        });
+        assert!(
+            !world.contains_resource::<crate::guest::GuestVisit>(),
+            "the guest visit outlived the sign-in"
+        );
+    }
+
+    /// A visit leaves nothing of an account standing (#1966). A sign-in that
+    /// failed or was cancelled on the form, or a web resume whose refresh
+    /// token had expired, leaves a `RelayHost` behind - here the whole
+    /// identity and relay set, the worst case - and a portal hop would build
+    /// a relay config from it. The installer clears all five; it fails with
+    /// any of its removals taken out.
+    #[test]
+    fn a_visit_clears_the_identity_and_relay_an_earlier_attempt_left() {
+        let mut world = World::new();
+        let mut next_state = NextState::<AppState>::default();
+        with_commands(&mut world, |commands| {
+            crate::ui::login::complete::install_completed_session(
+                commands,
+                &mut next_state,
+                completed_session(),
+                Some(&RelayHost("relay.test".into())),
+            );
+        });
+        world.insert_resource(RelayHost("relay.test".into()));
+        with_commands(&mut world, |commands| {
+            crate::ui::login::complete::install_guest_visit(
+                commands,
+                &mut next_state,
+                "did:plc:bob".into(),
+                None,
+                None,
+            );
+        });
+        assert!(world.contains_resource::<crate::guest::GuestVisit>());
+        assert!(!world.contains_resource::<AtprotoSession>(), "a session");
+        assert!(
+            !world.contains_resource::<OauthRefreshCtx>(),
+            "a refresh ctx"
+        );
+        assert!(
+            !world.contains_resource::<TokenSourceRes>(),
+            "a token source"
+        );
+        assert!(
+            !world.contains_resource::<SymbiosMultiuserConfig<OverlandsMessage>>(),
+            "a relay config"
+        );
+        assert!(!world.contains_resource::<RelayHost>(), "a relay host");
     }
 
     /// A sign-in that succeeds takes whatever the form last said off it - an

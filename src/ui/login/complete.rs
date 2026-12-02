@@ -2,6 +2,8 @@
 //! token round-trip - and installs the resulting session resources.
 //! Shared installer [`install_completed_session`] is also called by the
 //! WASM resume path so the two pipelines never drift on the post-auth step.
+//! [`install_guest_visit`] is the other way into `Loading` (#1966): a visit
+//! without an account, sharing only the arrival half ([`install_arrival`]).
 
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -101,7 +103,108 @@ pub(crate) fn install_completed_session(
         spawn_yaw_deg,
     } = completed;
     info!("Authenticated as {} ({})", session.handle, session.did);
-    // Signed in, so no earlier failure stands: the form must not show it
+    // This tab has an account now, so it has nothing left to be offered
+    // (#1408). Dropped here rather than at logout because the offer would
+    // otherwise outlive the sign-in that answered it, and the account it
+    // names may be signed out by then - leaving the login screen a
+    // "Continue as @alice" button that does nothing at all.
+    commands.remove_resource::<super::entry::OfferedSession>();
+    // Signed in, so no guest visit stands (#1966): the loading gate takes the
+    // guest's body and stash instead of the account's while one does.
+    commands.remove_resource::<crate::guest::GuestVisit>();
+    let relay_url = format!(
+        "wss://{}/overlands/{}",
+        relay_host.map(|r| r.0.as_str()).unwrap_or(""),
+        room_did
+    );
+    // A signed-in arrival is where a reload comes back to.
+    install_arrival(
+        commands,
+        next_state,
+        room_did,
+        spawn_pos,
+        spawn_yaw_deg,
+        true,
+    );
+    commands.insert_resource(session);
+    commands.insert_resource(refresh_ctx);
+
+    let source = TokenSource::new(Some(service_token));
+    commands.insert_resource(TokenSourceRes(source));
+
+    commands.insert_resource(SymbiosMultiuserConfig::<OverlandsMessage> {
+        room_url: relay_url,
+        ice_servers: crate::config::network::ice_servers(),
+        _marker: PhantomData,
+    });
+}
+
+/// Start a guest visit (#1966): the per-visit [`GuestVisit`] and the arrival,
+/// and nothing else. No identity and no relay are installed - no
+/// `AtprotoSession`, `OauthRefreshCtx`, `TokenSourceRes`,
+/// `SymbiosMultiuserConfig` or `RelayHost` - and any of them an earlier
+/// attempt left standing is removed, so nothing a guest does can be saved and
+/// nobody is met, by construction.
+///
+/// The offer a tab was shown ("Continue as @alice") is left standing: a visit
+/// answers nothing about the account, and signing in from the guest view
+/// still wants it.
+///
+/// [`GuestVisit`]: crate::guest::GuestVisit
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the door that starts a visit is slice A4 (#1969); this expectation \
+                  fails the build the day it lands, so it cannot outlive its reason"
+    )
+)]
+pub(crate) fn install_guest_visit(
+    commands: &mut Commands,
+    next_state: &mut NextState<AppState>,
+    room_did: String,
+    spawn_pos: Option<crate::boot_params::TargetPos>,
+    spawn_yaw_deg: Option<f32>,
+) {
+    let did = crate::guest::guest_did(chrono::Utc::now().timestamp_millis());
+    info!("Visiting {room_did} as a guest ({did})");
+    // A sign-in that failed or was cancelled on the form, or a web resume
+    // whose refresh token had expired, leaves a `RelayHost` standing, and a
+    // portal hop would build a relay config from it. A visit carries nothing
+    // of an account; a later sign-in installs all five anew.
+    commands.remove_resource::<RelayHost>();
+    commands.remove_resource::<AtprotoSession>();
+    commands.remove_resource::<oauth::OauthRefreshCtx>();
+    commands.remove_resource::<TokenSourceRes>();
+    commands.remove_resource::<SymbiosMultiuserConfig<OverlandsMessage>>();
+    commands.insert_resource(crate::guest::GuestVisit::new(did));
+    // Not remembered (`remember = false`): a guest has no account, so it has
+    // no saved session to keep a reload destination in - a guest's reload
+    // replays the tab's boot stash instead. And `oauth::remember_room`
+    // rewrites the saved session of whichever account this tab last named,
+    // so a visit would otherwise move that account's way back.
+    install_arrival(
+        commands,
+        next_state,
+        room_did,
+        spawn_pos,
+        spawn_yaw_deg,
+        false,
+    );
+}
+
+/// The arrival half both installers share: the form's last error taken off,
+/// the boot destination spent, the current room set (and remembered for a
+/// reload when `remember`), the spawn pose handed forward, and `Loading`.
+fn install_arrival(
+    commands: &mut Commands,
+    next_state: &mut NextState<AppState>,
+    room_did: String,
+    spawn_pos: Option<crate::boot_params::TargetPos>,
+    spawn_yaw_deg: Option<f32>,
+    remember: bool,
+) {
+    // Arrived, so no earlier failure stands: the form must not show it
     // again at the next Log out (#1719). An interrupted sign-in's notice is
     // set on a load that may still resume an older session, or be offered
     // one, and nothing else took the words off. Cleared in place, not
@@ -124,31 +227,15 @@ pub(crate) fn install_completed_session(
     // The destination itself is kept: the field stays pre-filled, so a
     // deliberate retry is still one click.
     commands.insert_resource(crate::boot_params::BootEntrySpent);
-    // This tab has an account now, so it has nothing left to be offered
-    // (#1408). Dropped here rather than at logout because the offer would
-    // otherwise outlive the sign-in that answered it, and the account it
-    // names may be signed out by then - leaving the login screen a
-    // "Continue as @alice" button that does nothing at all.
-    commands.remove_resource::<super::entry::OfferedSession>();
     commands.insert_resource(CurrentRoomDid(room_did.clone()));
     // Where a reload should come back to (#1229 f2). On the resume path
     // this is where a landmark link's in-memory `did=` override becomes
     // the persisted destination: the link chose this world, the user
     // accepted it, and "reload puts me back where I was" is the promise
     // the field's own doc makes.
-    oauth::remember_room(&room_did);
-    commands.insert_resource(session);
-    commands.insert_resource(refresh_ctx);
-
-    let source = TokenSource::new(Some(service_token));
-    commands.insert_resource(TokenSourceRes(source));
-
-    let host = relay_host.map(|r| r.0.as_str()).unwrap_or("");
-    commands.insert_resource(SymbiosMultiuserConfig::<OverlandsMessage> {
-        room_url: format!("wss://{}/overlands/{}", host, room_did),
-        ice_servers: crate::config::network::ice_servers(),
-        _marker: PhantomData,
-    });
+    if remember {
+        oauth::remember_room(&room_did);
+    }
 
     if spawn_pos.is_some() || spawn_yaw_deg.is_some() {
         commands.insert_resource(PendingSpawnPlacement {

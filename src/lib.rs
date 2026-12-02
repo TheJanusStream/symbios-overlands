@@ -84,6 +84,7 @@ pub mod editor_gizmo;
 pub mod geodata;
 pub mod grass;
 pub mod ground_cover;
+pub mod guest;
 pub mod interaction;
 pub mod item_preview;
 pub mod loading;
@@ -653,10 +654,10 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
             (
                 diagnostics::plugin::record_session_snapshot,
                 loading::reset_ambient_bake_state,
-                loading::reset_fetch_outcomes,
                 loading::start_room_record_fetch,
-                loading::start_avatar_record_fetch,
-                loading::start_inventory_record_fetch,
+                // The outcome reset, then the local player's avatar and
+                // stash: fetched for an account, installed for a guest.
+                loading::local_record_starts(),
             ),
         )
         .add_systems(

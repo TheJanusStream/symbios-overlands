@@ -18,7 +18,7 @@
 //! and what the data server holds (#1845) in `com.atproto.repo.applyWrites`
 //! batches - one record per item (#696).
 //! The stash is loaded during `AppState::Loading`
-//! (see [`crate::loading::start_inventory_record_fetch`]) so a freshly-logged-in
+//! (see [`crate::loading::local_record_starts`]) so a freshly-logged-in
 //! owner always sees the previously-saved items the moment they land in-game.
 //!
 //! `InventoryRecord` does not derive `PartialEq` (the underlying `Generator`

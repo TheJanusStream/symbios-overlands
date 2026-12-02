@@ -419,11 +419,16 @@ jobs:
   # newer deploy has landed waits for this commit's build and fails on it, by
   # design: the site no longer serves it. `--no-sandbox` because Ubuntu
   # 24.04's AppArmor can refuse Chrome's user-namespace sandbox; the browser
-  # loads only this site and the hosts its page calls.
+  # loads only this site and the hosts its page calls. The runner draws in
+  # software on 4 vCPUs: at 1280x800 its first run (Chrome 158) took a frame
+  # every 2.2 s and never finished a screenshot within 30 s after the world
+  # began to build. So the page renders at device scale 0.5 (a quarter of the
+  # pixels, the same CSS layout), a capture may take 120 s, and the backdrop
+  # 900 s.
   smoke:
     needs: deploy
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -443,6 +448,9 @@ jobs:
             --sha "${{ github.sha }}" \
             --expect-version "${{ github.sha }}" \
             --no-sandbox \
+            --device-scale 0.5 \
+            --shot-timeout 120 \
+            --timeout 900 \
             --out smoke
 
       # log.txt, summary.txt and the last screenshot, read with the log.
