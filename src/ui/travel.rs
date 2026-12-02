@@ -26,6 +26,7 @@ use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 
 use crate::avatar::BskyProfileCache;
+use crate::guest::GuestVisit;
 use crate::network::presence::travel_label;
 use crate::state::{CurrentRoomDid, LocalPlayer, TravelPhase, TravelingTo};
 use crate::ui::unsaved_guard::{GuardedAction, TravelVia, UnsavedGuard};
@@ -55,11 +56,22 @@ pub(crate) fn travel_headline(phase: TravelPhase, name: &str) -> String {
     }
 }
 
+/// [`travel_headline`] for a destination named to nobody (#1970): a guest's
+/// travel to a world whose owner asked apps not to show their account to
+/// people who are not signed in. No name, no identifier.
+pub(crate) fn unnamed_travel_headline(phase: TravelPhase) -> &'static str {
+    match phase {
+        TravelPhase::Fetching => "Traveling to another world…",
+        TravelPhase::Building => "Building another world…",
+        TravelPhase::Rebuilding => "Rebuilding this world…",
+    }
+}
+
 /// Always-on-top in-flight card while [`TravelingTo`] exists: where we
 /// are going, a spinner, and how long the journey has been running. The
 /// `Local` start stamp arms on the rising edge and clears when the
 /// travel resolves either way.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn travel_overlay_ui(
     mut contexts: EguiContexts,
     mut commands: Commands,
@@ -72,9 +84,12 @@ pub fn travel_overlay_ui(
     world_names: Res<WorldNames>,
     // Whether a rebuild of this world is under way, and which world it is
     // (#1976): a cancelled journey goes on holding the player for it.
-    (compiled, room): (
+    // And whether a guest travels (#1970), who is not told the name of a
+    // world whose owner is not open to guests.
+    (compiled, room, guest): (
         Option<Res<crate::world_builder::WorldCompiled>>,
         Option<Res<crate::state::CurrentRoomDid>>,
+        Option<Res<GuestVisit>>,
     ),
     time: Res<Time>,
     mut started_at: Local<Option<f64>>,
@@ -107,14 +122,19 @@ pub fn travel_overlay_ui(
         );
     }
 
-    let destination = travel_label(
-        &profile_cache,
-        &traveling.target_did,
-        traveling
-            .target_label
-            .as_deref()
-            .or_else(|| world_names.get(&traveling.target_did)),
-    );
+    let headline = if guest.is_some() && world_names.hidden_for_guest(&traveling.target_did) {
+        unnamed_travel_headline(traveling.phase).to_owned()
+    } else {
+        let destination = travel_label(
+            &profile_cache,
+            &traveling.target_did,
+            traveling
+                .target_label
+                .as_deref()
+                .or_else(|| world_names.get(&traveling.target_did)),
+        );
+        travel_headline(traveling.phase, &destination)
+    };
     egui::Window::new("travel-overlay")
         .title_bar(false)
         .resizable(false)
@@ -127,11 +147,7 @@ pub fn travel_overlay_ui(
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(format!(
-                    "{} ({:.0}s)",
-                    travel_headline(traveling.phase, &destination),
-                    (now - started).max(0.0)
-                ));
+                ui.label(format!("{headline} ({:.0}s)", (now - started).max(0.0)));
             });
             match traveling.phase {
                 // A fetch can outlast a minute - `fetch_room_record`
@@ -233,9 +249,18 @@ pub fn home_travel_blocked(
 /// [`crate::ui::login::entry::resolve_boot_destination`] settles: retrying
 /// in a loop against somebody else's directory service is not a thing a
 /// prompt should do.
+///
+/// **A guest is not told the name of a world whose owner is not open to
+/// guests** (#1970). A guest's lookup for a portal runs the opt-out check
+/// first ([`crate::guest::open_to_guests`], the door's and the portal's own,
+/// failing closed); a refusal looks no name up and marks the world hidden
+/// instead, so [`Self::get`] stays `None` for it and the prompt and the
+/// overlay name nobody.
 #[derive(Resource, Default)]
 pub struct WorldNames {
     names: std::collections::HashMap<String, Option<String>>,
+    /// Worlds a guest's lookup found closed to guests (#1970).
+    hidden_for_guest: std::collections::HashSet<String>,
 }
 
 /// How many worlds one session will name. A room's portals are authored by
@@ -250,23 +275,109 @@ impl WorldNames {
         self.names.get(did).and_then(Option::as_deref)
     }
 
+    /// Whether a guest's lookup found `did`'s owner not open to guests
+    /// (#1970): its world is named to nobody.
+    pub fn hidden_for_guest(&self, did: &str) -> bool {
+        self.hidden_for_guest.contains(did)
+    }
+
     fn asked(&self, did: &str) -> bool {
         self.names.contains_key(did)
+    }
+
+    /// Settle one lookup's answer.
+    fn settle(&mut self, did: String, answer: WorldNameAnswer) {
+        match answer {
+            WorldNameAnswer::Named(name) => {
+                self.names.insert(did, name);
+            }
+            WorldNameAnswer::HiddenForGuest => {
+                self.names.insert(did.clone(), None);
+                self.hidden_for_guest.insert(did);
+            }
+        }
     }
 
     /// Forget every answer. Called on logout for the reason
     /// [`BskyProfileCache`] is: these are DID-keyed lookups this account's
     /// session went and made, about rooms the next account may never see.
+    /// The worlds hidden from a guest go with them (#1970).
     pub fn clear(&mut self) {
         self.names.clear();
+        self.hidden_for_guest.clear();
     }
 }
 
+/// What one world-name lookup learnt (#1970).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum WorldNameAnswer {
+    /// The verified handle, or `None` when the lookup failed.
+    Named(Option<String>),
+    /// The world's owner is not open to guests, or that could not be
+    /// checked: a guest is told no name, and none was looked up.
+    HiddenForGuest,
+}
+
+/// One world-name lookup (#1970): with `check_guest`, the opt-out `check`
+/// first ([`crate::guest::open_to_guests`] in production), and on a
+/// refusal no name is looked up; otherwise, or once admitted, the verified
+/// `resolve` ([`crate::pds::resolve_did_handle`], #1231 f27). Generic over
+/// both, so the order is testable without a network.
+pub(crate) async fn world_name<C, CF, R, RF>(
+    did: String,
+    check_guest: bool,
+    check: C,
+    resolve: R,
+) -> WorldNameAnswer
+where
+    C: FnOnce(String) -> CF,
+    CF: std::future::Future<Output = Result<(), crate::guest::GuestRefusal>>,
+    R: FnOnce(String) -> RF,
+    RF: std::future::Future<Output = Option<String>>,
+{
+    if check_guest && check(did.clone()).await.is_err() {
+        return WorldNameAnswer::HiddenForGuest;
+    }
+    WorldNameAnswer::Named(resolve(did).await)
+}
+
+/// Which worlds to name this frame, each with whether a guest's opt-out
+/// check runs first (#1970): the room the player stands in, never checked -
+/// a guest standing in it was already admitted at the door or the portal -
+/// and the portal being approached, checked for a guest.
+pub(crate) fn lookups_wanted(
+    current_room: Option<&str>,
+    approached_portal: Option<&str>,
+    guest: bool,
+) -> Vec<(String, bool)> {
+    current_room
+        .map(|room| (room.to_owned(), false))
+        .into_iter()
+        .chain(approached_portal.map(|did| (did.to_owned(), guest)))
+        .collect()
+}
+
 /// In-flight DID → verified handle lookup for a portal destination.
+///
+/// `pub(crate)` for the logout sweep (`ui::logout::SessionTasks`): a lookup
+/// started in one session must not settle in the next, where a guest could
+/// be told a name its own check would have kept back (#1970).
 #[derive(Component)]
 pub struct ResolvePortalNameTask {
     did: String,
-    task: bevy::tasks::Task<Option<String>>,
+    task: bevy::tasks::Task<WorldNameAnswer>,
+}
+
+#[cfg(test)]
+impl ResolvePortalNameTask {
+    /// A lookup for `did` that settles with `answer` once the pool runs it.
+    pub(crate) fn settling(did: &str, answer: WorldNameAnswer) -> Self {
+        let pool = bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default);
+        Self {
+            did: did.to_owned(),
+            task: pool.spawn(async move { answer }),
+        }
+    }
 }
 
 /// Name the worlds the player can see the names of: the one they are
@@ -296,6 +407,7 @@ pub fn resolve_world_names(
     current_room: Option<Res<CurrentRoomDid>>,
     mut names: ResMut<WorldNames>,
     mut tasks: Query<(Entity, &mut ResolvePortalNameTask)>,
+    guest: Option<Res<GuestVisit>>,
 ) {
     for (entity, mut task) in tasks.iter_mut() {
         let Some(result) =
@@ -306,24 +418,23 @@ pub fn resolve_world_names(
         commands.entity(entity).despawn();
         // Overwrites the `None` placed at spawn time; a failure leaves it,
         // which is what stops the retry.
-        names.names.insert(task.did.clone(), result);
+        names.settle(task.did.clone(), result);
     }
 
     // The room first, and NOT gated on the player query: the chip shows the
     // room name from the moment the world is entered, and on a travel the
     // local player is parked and may not be spawned yet.
-    if let Some(room) = current_room.as_deref() {
-        ask(&mut commands, &mut names, room.0.clone());
+    let approached = players
+        .single()
+        .ok()
+        .and_then(|tf| nearest_portal_did(&portals, current_room.as_deref(), tf.translation()));
+    for (did, check_guest) in lookups_wanted(
+        current_room.as_deref().map(|room| room.0.as_str()),
+        approached.as_deref(),
+        guest.is_some(),
+    ) {
+        ask(&mut commands, &mut names, did, check_guest);
     }
-
-    let Ok(player_tf) = players.single() else {
-        return;
-    };
-    let Some(did) = nearest_portal_did(&portals, current_room.as_deref(), player_tf.translation())
-    else {
-        return;
-    };
-    ask(&mut commands, &mut names, did);
 }
 
 /// Start one DID → verified handle lookup, unless this session already
@@ -332,7 +443,10 @@ pub fn resolve_world_names(
 /// Marked asked at SPAWN time, not at completion: the caller runs every
 /// frame the player stands near a portal or stands in a world, so a
 /// completion-time mark would spawn one task per frame for the whole wait.
-fn ask(commands: &mut Commands, names: &mut WorldNames, did: String) {
+///
+/// `check_guest`: a guest's lookup, which asks first whether the owner is
+/// open to guests ([`world_name`], #1970).
+fn ask(commands: &mut Commands, names: &mut WorldNames, did: String, check_guest: bool) {
     if names.asked(&did) || !did.starts_with("did:") || names.names.len() >= MAX_WORLD_NAMES {
         return;
     }
@@ -342,13 +456,18 @@ fn ask(commands: &mut Commands, names: &mut WorldNames, did: String) {
     }
     names.names.insert(did.clone(), None);
     let lookup_did = did.clone();
-    let task = bevy::tasks::IoTaskPool::get().spawn(async move {
-        let fut = async {
-            let client = crate::config::http::default_client();
-            crate::pds::resolve_did_handle(&client, &lookup_did).await
-        };
-        crate::config::http::run_or(fut, None).await
-    });
+    let task = bevy::tasks::IoTaskPool::get().spawn(world_name(
+        lookup_did,
+        check_guest,
+        crate::guest::open_to_guests,
+        |lookup_did| async move {
+            let fut = async {
+                let client = crate::config::http::default_client();
+                crate::pds::resolve_did_handle(&client, &lookup_did).await
+            };
+            crate::config::http::run_or(fut, None).await
+        },
+    ));
     commands.spawn(ResolvePortalNameTask { did, task });
 }
 
@@ -423,6 +542,7 @@ pub fn portal_prompt_ui(
     // A gateway underfoot outranks a portal nearby (#1261 f35) - see the
     // gate below.
     gateway_dismissed: Option<Res<crate::ui::gateway::GatewayDismissed>>,
+    guest: Option<Res<GuestVisit>>,
 ) {
     if traveling.is_some() || guard.is_some() {
         return;
@@ -458,16 +578,28 @@ pub fn portal_prompt_ui(
     // ladder's next rung (#1231 f27). A portal carries a DID and nothing
     // else, so this is the one travel surface with no label to carry.
     let destination = travel_label(&profile_cache, &target_did, names.get(&target_did));
+    let text = portal_prompt_text(
+        &destination,
+        guest.is_some() && names.hidden_for_guest(&target_did),
+    );
     egui::Window::new("portal-prompt")
         .title_bar(false)
         .resizable(false)
         .interactable(false)
         .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -24.0])
         .show(ctx, |ui| {
-            ui.label(format!(
-                "Portal to {destination}'s world - keep walking to travel"
-            ));
+            ui.label(text);
         });
+}
+
+/// What the portal approach prompt says (#1970): the destination's name,
+/// or - for a guest, at a world whose owner is not open to guests - that
+/// it opens only after signing in, naming nobody.
+pub(crate) fn portal_prompt_text(name: &str, hidden_for_guest: bool) -> String {
+    if hidden_for_guest {
+        return String::from("This portal leads to a world that opens only after signing in.");
+    }
+    format!("Portal to {name}'s world - keep walking to travel")
 }
 
 #[cfg(test)]
@@ -505,6 +637,150 @@ mod tests {
             home_travel_blocked(false, Some(TravelPhase::Rebuilding), false),
             Some(crate::state::WORLD_REBUILDING_REASON)
         );
+    }
+
+    /// **The prompt names nobody to a guest at a world closed to guests**
+    /// (#1970): it says the world opens after signing in. Anybody else, and
+    /// a guest at an open world, is told the name as before; the overlay's
+    /// unnamed headline carries no name either.
+    #[test]
+    fn the_portal_prompt_names_nobody_at_a_world_closed_to_guests() {
+        assert_eq!(
+            portal_prompt_text("@bob.example", true),
+            "This portal leads to a world that opens only after signing in."
+        );
+        assert_eq!(
+            portal_prompt_text("@bob.example", false),
+            "Portal to @bob.example's world - keep walking to travel"
+        );
+        for phase in [
+            TravelPhase::Fetching,
+            TravelPhase::Building,
+            TravelPhase::Rebuilding,
+        ] {
+            let line = unnamed_travel_headline(phase);
+            assert!(!line.contains('@') && !line.contains("did:"), "{line}");
+        }
+        assert_eq!(
+            unnamed_travel_headline(TravelPhase::Fetching),
+            "Traveling to another world…"
+        );
+    }
+
+    /// **A guest's lookup asks the owner first, and a refusal looks no
+    /// name up** (#1970): opted out, or not checkable, is hidden. An
+    /// admitted guest, and a signed-in viewer (never checked), get the
+    /// verified name.
+    #[test]
+    fn a_guests_world_name_lookup_runs_the_opt_out_check_first() {
+        use crate::guest::GuestRefusal;
+        use std::cell::Cell;
+        let run = |check_guest: bool, verdict: Result<(), GuestRefusal>| {
+            let checked = Cell::new(false);
+            let resolved = Cell::new(false);
+            let answer = futures_lite::future::block_on(world_name(
+                "did:plc:bob".into(),
+                check_guest,
+                |did| {
+                    assert_eq!(did, "did:plc:bob");
+                    checked.set(true);
+                    async move { verdict }
+                },
+                |did| {
+                    assert_eq!(did, "did:plc:bob");
+                    resolved.set(true);
+                    async { Some(String::from("bob.example")) }
+                },
+            ));
+            (answer, checked.get(), resolved.get())
+        };
+        let named = WorldNameAnswer::Named(Some("bob.example".into()));
+        assert_eq!(
+            run(true, Err(GuestRefusal::OptedOut)),
+            (WorldNameAnswer::HiddenForGuest, true, false)
+        );
+        assert_eq!(
+            run(true, Err(GuestRefusal::Unchecked)),
+            (WorldNameAnswer::HiddenForGuest, true, false),
+            "a check that could not answer fails closed"
+        );
+        assert_eq!(run(true, Ok(())), (named.clone(), true, true));
+        assert_eq!(
+            run(false, Err(GuestRefusal::OptedOut)),
+            (named, false, true),
+            "a signed-in viewer was checked"
+        );
+    }
+
+    /// **The room the player stands in is never checked; the approached
+    /// portal is, for a guest only** (#1970). A guest in a world was
+    /// admitted to it at the door or the portal.
+    #[test]
+    fn only_a_guests_approached_portal_is_checked_never_the_room() {
+        assert_eq!(
+            lookups_wanted(Some("did:plc:alice"), Some("did:plc:bob"), true),
+            vec![
+                ("did:plc:alice".to_string(), false),
+                ("did:plc:bob".to_string(), true)
+            ]
+        );
+        assert_eq!(
+            lookups_wanted(Some("did:plc:alice"), Some("did:plc:bob"), false),
+            vec![
+                ("did:plc:alice".to_string(), false),
+                ("did:plc:bob".to_string(), false)
+            ]
+        );
+        assert_eq!(
+            lookups_wanted(Some("did:plc:alice"), None, true),
+            vec![("did:plc:alice".to_string(), false)]
+        );
+        assert_eq!(
+            lookups_wanted(None, Some("did:plc:bob"), true),
+            vec![("did:plc:bob".to_string(), true)]
+        );
+    }
+
+    /// Settle one finished lookup through the real system, with no room
+    /// and no player, so nothing new is asked.
+    fn settled(answer: WorldNameAnswer, guest: bool) -> WorldNames {
+        let mut world = World::new();
+        world.init_resource::<WorldNames>();
+        if guest {
+            world.insert_resource(GuestVisit::new(crate::guest::guest_did(3)));
+        }
+        let lookup = ResolvePortalNameTask::settling("did:plc:bob", answer);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !lookup.task.is_finished() {
+            assert!(std::time::Instant::now() < deadline, "never settled");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        world.spawn(lookup);
+        world
+            .run_system_cached(resolve_world_names)
+            .expect("the system runs");
+        world.remove_resource::<WorldNames>().expect("names")
+    }
+
+    /// **A world closed to guests is hidden, with no name; an open one is
+    /// named** (#1970), and logout forgets both.
+    #[test]
+    fn an_opted_out_portal_target_is_hidden_for_a_guest_and_named_otherwise() {
+        let mut hidden = settled(WorldNameAnswer::HiddenForGuest, true);
+        assert!(hidden.hidden_for_guest("did:plc:bob"));
+        assert_eq!(hidden.get("did:plc:bob"), None);
+        assert!(
+            hidden.asked("did:plc:bob"),
+            "a hidden world is not asked again"
+        );
+
+        let named = settled(WorldNameAnswer::Named(Some("bob.example".into())), false);
+        assert!(!named.hidden_for_guest("did:plc:bob"));
+        assert_eq!(named.get("did:plc:bob"), Some("bob.example"));
+
+        hidden.clear();
+        assert!(!hidden.hidden_for_guest("did:plc:bob"));
+        assert!(!hidden.asked("did:plc:bob"));
     }
 
     /// #1231 f20. The two halves of a journey are two different waits and

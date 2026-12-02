@@ -59,6 +59,9 @@ pub enum AssetFetchError {
     NoStorage,
     /// A `DidPfp` source for an account with no profile picture set.
     NoPicture,
+    /// A `DidPfp` source, fetched for a guest, for an account that asked
+    /// apps not to show it to people who are not signed in (#1970).
+    HiddenFromGuests,
     /// Bytes arrived and are not a file this client can decode.
     Undecodable,
     /// An image whose declared frame is past the decode caps - refused
@@ -87,6 +90,7 @@ impl AssetFetchError {
             Self::HttpStatus(code) => (400..500).contains(code) && !matches!(code, 408 | 425 | 429),
             Self::TooLarge { .. }
             | Self::NoPicture
+            | Self::HiddenFromGuests
             | Self::Undecodable
             | Self::ImageTooBig { .. } => true,
             Self::Unreachable | Self::ReadFailed | Self::NoStorage | Self::TimedOut => false,
@@ -112,6 +116,7 @@ impl AssetFetchError {
             Self::ReadFailed => "the download stopped part-way.".to_string(),
             Self::NoStorage => "that account's storage could not be found.".to_string(),
             Self::NoPicture => "that account has no profile picture.".to_string(),
+            Self::HiddenFromGuests => "that account asked not to be shown to guests.".to_string(),
             Self::Undecodable => "the file is not in a format this client can read.".to_string(),
             Self::ImageTooBig { width, height } => format!(
                 "the image is {width}×{height}, past the {}×{} limit.",
@@ -132,6 +137,7 @@ impl AssetFetchError {
             Self::ReadFailed => "read_failed".to_string(),
             Self::NoStorage => "no_storage".to_string(),
             Self::NoPicture => "no_picture".to_string(),
+            Self::HiddenFromGuests => "hidden_from_guests".to_string(),
             Self::Undecodable => "undecodable".to_string(),
             Self::ImageTooBig { width, height } => format!("image_{width}x{height}"),
             Self::TimedOut => "timed_out".to_string(),
@@ -446,6 +452,10 @@ pub fn stamp_asset_policy(
     let allow = crate::guest::effective_external(&settings, guest.as_deref());
     images.bypass_change_detection().stamp_external(allow);
     audio.bypass_change_detection().stamp_external(allow);
+    // And whose eyes a profile picture is for (#1970).
+    images
+        .bypass_change_detection()
+        .stamp_guest(guest.is_some());
 }
 
 /// Drain the retry queue: drop each named failure so the next request
@@ -630,6 +640,7 @@ mod tests {
             AssetFetchError::ReadFailed,
             AssetFetchError::NoStorage,
             AssetFetchError::NoPicture,
+            AssetFetchError::HiddenFromGuests,
             AssetFetchError::Undecodable,
             AssetFetchError::ImageTooBig {
                 width: 30_000,
@@ -650,6 +661,33 @@ mod tests {
             );
             assert!(!reason.tag().is_empty(), "{reason:?} has no log tag");
         }
+    }
+
+    /// **The image cache knows when it fetches for a guest** (#1970), so a
+    /// sign's or a portal's profile picture of an account that asked not to
+    /// be shown to people who are not signed in is left out for a guest
+    /// only. Stamped in `PreUpdate` with the external-media policy, so a
+    /// visit's first compile already reads it.
+    #[test]
+    fn the_image_cache_is_stamped_with_whose_eyes_it_fetches_for() {
+        use super::super::audio_resolver::BlobAudioCache;
+        use super::super::image_cache::BlobImageCache;
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = bevy::prelude::World::new();
+        world.init_resource::<crate::state::LocalSettings>();
+        world.init_resource::<BlobImageCache>();
+        world.init_resource::<BlobAudioCache>();
+        let stamped = |world: &mut bevy::prelude::World| {
+            world
+                .run_system_once(stamp_asset_policy)
+                .expect("the stamp runs");
+            world.resource::<BlobImageCache>().fetches_for_guest()
+        };
+        assert!(!stamped(&mut world), "a signed-in viewer");
+        world.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(8)));
+        assert!(stamped(&mut world), "a guest");
+        world.remove_resource::<crate::guest::GuestVisit>();
+        assert!(!stamped(&mut world), "the visit ended");
     }
 
     /// **A guest's caches refuse other people's hosts while the saved

@@ -441,6 +441,28 @@ fn take_drawn_sighting(ctx: &egui::Context) -> DrawnSighting {
 /// pressed Send and it became a message. The draft lives on this same
 /// resource ([`crate::state::ChatHistory::draft`], #1140), so it was one
 /// line away the entire time.
+/// The text of every mutuals listing that can be drawn: each entry's
+/// handle and display name - except, for a `guest`, the accounts the
+/// gateway leaves out of a guest's list (#1970). A name that is never shown
+/// must not fetch a font or raise a toast about its script.
+fn mutual_sources(
+    mutuals: &crate::social::MutualsCache,
+    guest: bool,
+) -> impl Iterator<Item = &str> {
+    mutuals
+        .by_owner
+        .values()
+        .filter_map(|cached| match &cached.state {
+            crate::social::MutualsState::Ready(list) => Some(list.mutuals.iter()),
+            _ => None,
+        })
+        .flatten()
+        .filter(move |entry| !(guest && entry.opted_out))
+        .flat_map(|entry| {
+            std::iter::once(entry.handle.as_str()).chain(entry.display_name.as_deref())
+        })
+}
+
 fn chat_sources(chat: &crate::state::ChatHistory) -> impl Iterator<Item = &str> {
     std::iter::once(chat.draft.as_str()).chain(
         chat.messages
@@ -480,6 +502,7 @@ pub fn detect_script_needs(
     offer: Option<Res<crate::state::IncomingOfferDialog>>,
     inventory: Option<Res<crate::state::LiveInventoryRecord>>,
     changed_peers: Query<&crate::state::RemotePeer, Changed<crate::state::RemotePeer>>,
+    guest: Option<Res<crate::guest::GuestVisit>>,
 ) {
     let want_cjk = matches!(cjk.status, CjkStatus::Dormant);
 
@@ -514,15 +537,8 @@ pub fn detect_script_needs(
             }
         }
         if mutuals.is_changed() {
-            for cached in mutuals.by_owner.values() {
-                if let crate::social::MutualsState::Ready(list) = &cached.state {
-                    for entry in &list.mutuals {
-                        see(&entry.handle);
-                        if let Some(name) = &entry.display_name {
-                            see(name);
-                        }
-                    }
-                }
+            for text in mutual_sources(&mutuals, guest.is_some()) {
+                see(text);
             }
         }
         if let Some(offer) = offer.as_ref().filter(|o| o.is_changed()) {
@@ -737,6 +753,49 @@ pub fn poll_cjk_fetch(mut contexts: EguiContexts, mut cjk: ResMut<CjkFonts>) {
             );
             cjk.status = CjkStatus::Failed;
         }
+    }
+}
+
+#[cfg(test)]
+mod mutual_source_tests {
+    use super::*;
+
+    /// **A guest's script detection skips the mutuals a guest is not
+    /// shown** (#1970): no font download or script toast for a name that
+    /// never reaches the screen. A signed-in viewer's detection reads them
+    /// all, as before.
+    #[test]
+    fn a_guest_does_not_scan_the_names_it_is_not_shown() {
+        let entry =
+            |did: &str, handle: &str, name: &str, opted_out: bool| crate::social::MutualEntry {
+                did: did.into(),
+                handle: handle.into(),
+                display_name: Some(name.into()),
+                opted_out,
+            };
+        let mut cache = crate::social::MutualsCache::default();
+        cache.by_owner.insert(
+            "did:plc:owner".into(),
+            crate::social::CachedMutuals {
+                at_secs: 0.0,
+                state: crate::social::MutualsState::Ready(crate::social::MutualsList {
+                    mutuals: vec![
+                        entry("did:plc:amy", "amy.example", "Amy", false),
+                        entry("did:plc:kei", "kei.example", "\u{5e73}\u{5ca1}", true),
+                    ],
+                    truncated: false,
+                }),
+            },
+        );
+        let guest: Vec<&str> = mutual_sources(&cache, true).collect();
+        assert_eq!(guest, vec!["amy.example", "Amy"]);
+        let signed_in: Vec<&str> = mutual_sources(&cache, false).collect();
+        assert_eq!(
+            signed_in,
+            vec!["amy.example", "Amy", "kei.example", "\u{5e73}\u{5ca1}"]
+        );
+        assert!(!guest.iter().any(|text| needs_cjk(text)));
+        assert!(signed_in.iter().any(|text| needs_cjk(text)));
     }
 }
 

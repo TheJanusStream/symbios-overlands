@@ -240,14 +240,24 @@ pub struct LoginUiLatch {
 /// the only exit. Once [`crate::boot_params::BootEntrySpent`] exists the
 /// latch comes back already fired, so the form pre-fills (a retry is still
 /// one click) and stays put.
+///
+/// It also forgets a link card's Unchecked answer (#1977), so the owner is
+/// asked again on this visit to the form rather than left unanswerable for
+/// the rest of the process. A definite answer stays.
 pub fn reset_login_ui_latch(
     mut latch: ResMut<LoginUiLatch>,
     spent: Option<Res<crate::boot_params::BootEntrySpent>>,
+    label: Option<ResMut<entry::DestinationLabel>>,
 ) {
     *latch = LoginUiLatch {
         autosubmitted: spent.is_some(),
         ..LoginUiLatch::default()
     };
+    if let Some(mut label) = label
+        && label.check == entry::OwnerCheck::Answered(Err(crate::guest::GuestRefusal::Unchecked))
+    {
+        label.check = entry::OwnerCheck::NotAsked;
+    }
 }
 
 /// `OnEnter(Login)`: put the loading gate's refusal on the card (#1967) - a
@@ -646,8 +656,17 @@ pub fn login_ui(
                 // The link's destination, named - and named through the same
                 // ladder the roster row and the chat author tag use, so the
                 // stranger reads "@alice.bsky.social" here and recognises it
-                // everywhere afterwards.
-                let destination_name = boot_did.map(|did| card.label.name(did));
+                // everywhere afterwards. The verified handle only once the
+                // owner is known to be open to guests (#1977): until then,
+                // only what the link carries. Held under the form's own
+                // reading of the link, as the lookup holds it.
+                let link_key = boot_did
+                    .map(|raw| entry::destination_key(raw).unwrap_or_else(|| raw.to_string()));
+                let destination_name = link_key.as_deref().map(|key| card.label.link_name(key));
+                let owner_check = link_key
+                    .as_deref()
+                    .map(|key| card.label.check_for(key))
+                    .unwrap_or_default();
                 let overrides = boot
                     .as_deref()
                     .and_then(|b| entry::override_warning(b.pds.as_deref(), b.relay.as_deref()));
@@ -657,29 +676,15 @@ pub fn login_ui(
                 // definition somebody who has never seen this app; they were
                 // being sent to an OAuth consent screen before being told
                 // whose world the link points at or what the app is.
+                //
+                // An owner who is not open to guests is not named at all
+                // (#1977): the lead says so instead (`guest::link_card`).
                 if matches!(plan, crate::boot_params::EntryPlan::Confirm)
-                    && let (Some(did), Some(name)) = (boot_did, destination_name.as_deref())
+                    && let (Some(key), Some(name)) = (link_key.as_deref(), destination_name.as_deref())
                 {
-                    egui::Frame::new()
-                        .fill(theme.0.chart_fill)
-                        .corner_radius(6.0)
-                        .inner_margin(8.0)
-                        .show(ui, |ui| {
-                            ui.label(
-                                egui::RichText::new(entry::destination_line(
-                                    name,
-                                    card.label.is_resolving(did),
-                                ))
-                                .color(theme.0.text_strong),
-                            );
-                            ui.label(
-                                egui::RichText::new(
-                                    "A link chose this destination. Clear the field below to go to your own world instead.",
-                                )
-                                .small()
-                                .color(theme.0.text_weak),
-                            );
-                        });
+                    let (lead, _) = guest::link_card(owner_check, None, false);
+                    let text = guest::lead_text(&lead, name, card.label.is_resolving(key));
+                    link_frame(ui, &text, guest::frame_note(&lead), &theme.0);
                     ui.add_space(8.0);
                 }
                 // The security half (#1227 f294). `pds=` and `relay=` arrive
@@ -784,7 +789,7 @@ pub fn login_ui(
                 let link_signs_in = boot
                     .as_deref()
                     .is_some_and(|b| b.pds.is_some() || b.relay.is_some());
-                let buttons = guest::card_buttons(link_name, link_signs_in);
+                let (_, buttons) = guest::link_card(owner_check, link_name, link_signs_in);
                 let door = guest::door(&form.target_did, sign_in_in_flight);
                 let enter = guest::enter_presses(
                     buttons[0].0,
@@ -802,24 +807,9 @@ pub fn login_ui(
                     // the second choice under it. Enter-to-submit (#848)
                     // presses the primary from Destination, and the sign-in
                     // from an Advanced field (`guest::enter_presses`).
-                    for (index, (action, label)) in buttons.iter().enumerate() {
-                        let primary = index == 0;
-                        if !primary {
-                            ui.add_space(4.0);
-                        }
-                        let pressed = match action {
-                            guest::CardAction::SignIn => {
-                                card_button(ui, label, primary, &theme.0).clicked()
-                            }
-                            guest::CardAction::Visit => {
-                                door_button(ui, label, primary, None, &theme.0).clicked()
-                            }
-                        } || enter == Some(*action);
-                        match action {
-                            guest::CardAction::SignIn => begin_now |= pressed,
-                            guest::CardAction::Visit => visit_now |= pressed,
-                        }
-                    }
+                    let (sign_in, visit) = card_buttons_ui(ui, &buttons, enter, &theme.0);
+                    begin_now |= sign_in;
+                    visit_now |= visit;
                     // Auto-submit, now only where a human at this machine
                     // typed the destination themselves and has not already
                     // spent it (`entry_plan`): `--did` signs in, `--did
@@ -1398,6 +1388,52 @@ fn card_frame(theme: &crate::ui::theme::Theme) -> egui::Frame {
         })
 }
 
+/// The link's confirmation frame (#1227 f250): its lead line, then `note`,
+/// how to go elsewhere instead ([`guest::frame_note`]).
+fn link_frame(ui: &mut egui::Ui, lead: &str, note: &str, theme: &crate::ui::theme::Theme) {
+    egui::Frame::new()
+        .fill(theme.chart_fill)
+        .corner_radius(6.0)
+        .inner_margin(8.0)
+        .show(ui, |ui| {
+            ui.label(egui::RichText::new(lead).color(theme.text_strong));
+            ui.label(egui::RichText::new(note).small().color(theme.text_weak));
+        });
+}
+
+/// The idle card's buttons, primary first (#1969, #1977), and which was
+/// pressed: a click, or Enter where [`guest::enter_presses`] sends it.
+/// `(sign in, visit)`.
+fn card_buttons_ui(
+    ui: &mut egui::Ui,
+    buttons: &[(guest::CardAction, String)],
+    enter: Option<guest::CardAction>,
+    theme: &crate::ui::theme::Theme,
+) -> (bool, bool) {
+    let (mut sign_in, mut visit) = (false, false);
+    for (index, (action, label)) in buttons.iter().enumerate() {
+        let primary = index == 0;
+        if !primary {
+            ui.add_space(4.0);
+        }
+        // Each button under its action's own id (#1977): when a link card's
+        // answer swaps "Visit ..." for "Sign in to enter" in the same slot, a
+        // press begun on one cannot complete on the other.
+        let clicked = ui
+            .push_id(action, |ui| match action {
+                guest::CardAction::SignIn => card_button(ui, label, primary, theme).clicked(),
+                guest::CardAction::Visit => door_button(ui, label, primary, None, theme).clicked(),
+            })
+            .inner;
+        let pressed = clicked || enter == Some(*action);
+        match action {
+            guest::CardAction::SignIn => sign_in |= pressed,
+            guest::CardAction::Visit => visit |= pressed,
+        }
+    }
+    (sign_in, visit)
+}
+
 /// One of the card's two buttons (#1969): the primary oversized, full width
 /// and filled with the identity accent, the second plain and full width.
 fn card_button(
@@ -1590,6 +1626,28 @@ mod wasm_path_guards {
         );
     }
 
+    /// **The link card names through `link_name`** (#1977, L5): the
+    /// stretch of `login_ui` that names a link's destination - its frame
+    /// and its buttons - reads the label through `link_name`, which shows a
+    /// verified handle only for an admitted owner, and never through `name`,
+    /// which shows it regardless.
+    #[test]
+    fn the_link_card_names_its_destination_through_link_name() {
+        let body = crate::ui::fonts::glyph_coverage_tests::code_only(body_of(
+            include_str!("mod.rs"),
+            "pub fn login_ui(",
+        ));
+        let confirm = body
+            .split_once("let link_key")
+            .expect("login_ui keys the link's destination")
+            .1
+            .split_once("guest::enter_presses(")
+            .expect("and then decides what Enter presses")
+            .0;
+        assert!(confirm.contains("card.label.link_name("), "{confirm}");
+        assert!(!confirm.contains("card.label.name("), "{confirm}");
+    }
+
     /// **No resume starts over a visit being checked** (#1969, L7). Both
     /// halves are wasm-only and so invisible to the rest of the suite: the
     /// one-shot waits, unspent, while a preflight exists, and the card's
@@ -1660,6 +1718,187 @@ mod wasm_path_guards {
             take.contains("latch.rearm()"),
             "and must re-arm the one-shot that does the restoring"
         );
+    }
+}
+
+#[cfg(test)]
+mod link_card_paint_tests {
+    //! What a link's card PAINTS for each answer of the owner's opt-out
+    //! check (#1977): one frame of the card's own frame and buttons, read
+    //! back from the painted text and the AccessKit tree.
+    use super::entry::OwnerCheck;
+    use super::guest;
+    use super::{card_buttons_ui, link_frame};
+    use crate::guest::GuestRefusal;
+    use crate::ui::headless::Headless as _;
+    use bevy_egui::egui;
+
+    /// The link's DID, whose handle `alice.bsky.social` the lookup verified.
+    const LINK_DID: &str = "did:plc:z72i7hdynmk6r22z27h6tvur";
+
+    /// One frame of a link card for `check`, the link naming [`LINK_DID`]
+    /// and the label holding its verified handle, named as `login_ui` names
+    /// it (`DestinationLabel::link_name`): the painted texts and the
+    /// AccessKit button labels.
+    fn paint(check: OwnerCheck) -> (Vec<String>, Vec<String>) {
+        let label = super::entry::DestinationLabel {
+            did: LINK_DID.into(),
+            state: super::entry::LabelState::Named("alice.bsky.social".into()),
+            check,
+        };
+        let name = label.link_name(LINK_DID);
+        let (lead, _) = guest::link_card(check, None, false);
+        let (_, buttons) = guest::link_card(check, Some(&name), false);
+        let note = guest::frame_note(&lead);
+        let lead = guest::lead_text(&lead, &name, label.is_resolving(LINK_DID));
+        let theme = crate::ui::theme::Theme::dark();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(480.0, 400.0),
+            )),
+            ..Default::default()
+        };
+        let output = ctx.run_headless(input, |ui| {
+            link_frame(ui, &lead, note, &theme);
+            card_buttons_ui(ui, &buttons, None, &theme);
+        });
+        fn texts_of(shape: &egui::Shape, out: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(text) => out.push(text.galley.text().to_string()),
+                egui::Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        texts_of(shape, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut painted = Vec::new();
+        for clipped in &output.shapes {
+            texts_of(&clipped.shape, &mut painted);
+        }
+        // Top to bottom: the tree's own order is not the drawing order.
+        let mut named_buttons: Vec<(f64, String)> = output
+            .platform_output
+            .accesskit_update
+            .map(|update| {
+                update
+                    .nodes
+                    .iter()
+                    .filter(|(_, node)| node.role() == egui::accesskit::Role::Button)
+                    .filter_map(|(_, node)| Some((node.bounds()?.y0, node.label()?.to_string())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        named_buttons.sort_by(|a, b| a.0.total_cmp(&b.0));
+        (
+            painted,
+            named_buttons.into_iter().map(|(_, label)| label).collect(),
+        )
+    }
+
+    /// **An opted-out owner's link card names nobody** (#1977): neither the
+    /// handle nor any resolved name is painted or announced, the line says
+    /// the world opens only after signing in, and the one button is the
+    /// sign-in.
+    #[test]
+    fn an_opted_out_link_card_names_nobody_and_offers_only_the_sign_in() {
+        let (painted, buttons) = paint(OwnerCheck::Answered(Err(GuestRefusal::OptedOut)));
+        for text in painted.iter().chain(&buttons) {
+            assert!(!text.contains("alice"), "named the owner: {text}");
+        }
+        assert!(
+            painted
+                .iter()
+                .any(|t| t == "A link to a world that opens only after signing in."),
+            "{painted:?}"
+        );
+        assert_eq!(buttons, vec!["Sign in to enter".to_string()]);
+    }
+
+    /// The premise: an admitted owner's card names them, as before.
+    #[test]
+    fn an_admitted_link_card_names_the_owner() {
+        let (painted, buttons) = paint(OwnerCheck::Answered(Ok(())));
+        assert!(
+            painted
+                .iter()
+                .any(|t| t == "You're heading to @alice.bsky.social's world."),
+            "{painted:?}"
+        );
+        assert_eq!(
+            buttons,
+            vec![
+                "Visit @alice.bsky.social's world".to_string(),
+                "Sign in to enter".to_string()
+            ]
+        );
+    }
+
+    /// **An owner who could not be checked keeps a door that names nobody**
+    /// (#1977): "Visit this world", whose press runs the preflight that
+    /// checks again, beside the sign-in.
+    #[test]
+    fn an_unchecked_link_card_keeps_visit_this_world() {
+        let (painted, buttons) = paint(OwnerCheck::Answered(Err(GuestRefusal::Unchecked)));
+        for text in painted.iter().chain(&buttons) {
+            assert!(!text.contains("alice"), "named the owner: {text}");
+        }
+        assert_eq!(
+            buttons,
+            vec![
+                "Visit this world".to_string(),
+                "Sign in to enter".to_string()
+            ]
+        );
+    }
+
+    /// **While the check runs the card names nobody beyond the link**
+    /// (#1977, L5): the pending lead and the door carry only the link's own
+    /// DID, though the label already holds a verified handle.
+    #[test]
+    fn a_pending_link_card_names_nobody_beyond_what_the_link_carries() {
+        let (painted, buttons) = paint(OwnerCheck::Checking);
+        for text in painted.iter().chain(&buttons) {
+            assert!(!text.contains("alice"), "named the owner: {text}");
+        }
+        assert!(
+            painted
+                .iter()
+                .any(|t| t == "You're heading to did:plc:z72i7hdy… - checking who that is…"),
+            "{painted:?}"
+        );
+        assert_eq!(buttons[0], "Visit did:plc:z72i7hdy…'s world");
+    }
+
+    /// A deactivated or suspended owner's card says so in its own words,
+    /// names nobody, and offers only the sign-in.
+    #[test]
+    fn a_gone_owners_link_card_says_why_and_offers_only_the_sign_in() {
+        for (gone, line) in [
+            (
+                GuestRefusal::Deactivated,
+                "The account that owns this world is deactivated.",
+            ),
+            (
+                GuestRefusal::Suspended,
+                "The account that owns this world has been suspended.",
+            ),
+        ] {
+            let (painted, buttons) = paint(OwnerCheck::Answered(Err(gone)));
+            assert!(painted.iter().any(|t| t == line), "{painted:?}");
+            assert!(
+                !painted
+                    .iter()
+                    .any(|t| t.contains("A link chose this destination")),
+                "{painted:?}"
+            );
+            assert!(!painted.iter().any(|t| t.contains("alice")), "{painted:?}");
+            assert_eq!(buttons, vec!["Sign in to enter".to_string()], "{gone:?}");
+        }
     }
 }
 
@@ -1832,6 +2071,43 @@ pub fn mirror_login_activity(
 mod entry_latch_tests {
     use super::*;
     use crate::boot_params::BootEntrySpent;
+
+    /// **An Unchecked answer is asked again on the next visit to the form**
+    /// (#1977, L4); a definite one stays.
+    #[test]
+    fn entering_the_sign_in_screen_forgets_only_an_unchecked_answer() {
+        use crate::guest::GuestRefusal;
+        for (held, want) in [
+            (
+                entry::OwnerCheck::Answered(Err(GuestRefusal::Unchecked)),
+                entry::OwnerCheck::NotAsked,
+            ),
+            (
+                entry::OwnerCheck::Answered(Err(GuestRefusal::OptedOut)),
+                entry::OwnerCheck::Answered(Err(GuestRefusal::OptedOut)),
+            ),
+            (
+                entry::OwnerCheck::Answered(Ok(())),
+                entry::OwnerCheck::Answered(Ok(())),
+            ),
+        ] {
+            let mut world = World::new();
+            world.init_resource::<LoginUiLatch>();
+            world.insert_resource(entry::DestinationLabel {
+                did: "did:plc:owner".into(),
+                state: entry::LabelState::Unnamed,
+                check: held,
+            });
+            world
+                .run_system_cached(reset_login_ui_latch)
+                .expect("the reset runs");
+            assert_eq!(
+                world.resource::<entry::DestinationLabel>().check,
+                want,
+                "{held:?}"
+            );
+        }
+    }
 
     fn latch_after_entering_login(spent: bool) -> LoginUiLatch {
         let mut world = World::new();

@@ -18,7 +18,8 @@ use bevy_egui::{EguiContexts, egui};
 use bevy_symbios_multiuser::auth::AtprotoSession;
 
 use crate::avatar::BskyProfileCache;
-use crate::social::{MutualsCache, MutualsState, request_mutuals};
+use crate::guest::GuestVisit;
+use crate::social::{MutualEntry, MutualsCache, MutualsState, request_mutuals};
 use crate::state::{CurrentRoomDid, LocalPlayer, TravelingTo};
 use crate::ui::avatar::draw_avatar_icon;
 use crate::ui::chat::AVATAR_ICON_PX;
@@ -55,6 +56,59 @@ pub struct GatewayDestinationTask {
     /// f27) - they wrote the name, so it is the name they will recognise.
     typed: String,
     task: bevy::tasks::Task<Result<String, String>>,
+}
+
+/// The mutuals the picker lists, and how many a guest is not shown (#1970).
+#[derive(Debug, PartialEq)]
+pub(crate) struct GatewayRows<'a> {
+    /// The rows, in the list's own order.
+    pub rows: Vec<&'a MutualEntry>,
+    /// Accounts left out of a guest's list because they asked apps not to
+    /// show them to people who are not signed in, counted before the search
+    /// filter so the note and the empty state do not move as the guest
+    /// types. Always 0 for a signed-in viewer.
+    pub hidden_from_guest: usize,
+}
+
+/// Which mutuals the picker lists (#1970): every one but the world's owner
+/// and the viewer (both have rows of their own), narrowed by the search
+/// `query` on handle or display name - and, for a `guest`, without the
+/// accounts that asked not to be shown to people who are not signed in.
+/// Bluesky's logged-out visibility setting asks apps not to SHOW such an
+/// account, so even its handle in a list breaks it; a signed-in viewer's
+/// list is unchanged. The portal's opt-out check still refuses a travel to
+/// one that slips past ([`crate::guest::open_to_guests`]).
+pub(crate) fn gateway_rows<'a>(
+    mutuals: &'a [MutualEntry],
+    owner_did: &str,
+    self_did: Option<&str>,
+    query: &str,
+    guest: bool,
+) -> GatewayRows<'a> {
+    let query = query.to_lowercase();
+    let mut hidden_from_guest = 0;
+    let rows = mutuals
+        .iter()
+        // The owner's own room and your home row are already covered;
+        // drop them from the list.
+        .filter(|m| m.did != owner_did && Some(m.did.as_str()) != self_did)
+        .filter(|m| {
+            let hide = guest && m.opted_out;
+            hidden_from_guest += usize::from(hide);
+            !hide
+        })
+        .filter(|m| {
+            query.is_empty()
+                || m.handle.to_lowercase().contains(&query)
+                || m.display_name
+                    .as_deref()
+                    .is_some_and(|n| n.to_lowercase().contains(&query))
+        })
+        .collect();
+    GatewayRows {
+        rows,
+        hidden_from_guest,
+    }
 }
 
 /// Present after the user closed the picker while still standing in the
@@ -136,6 +190,7 @@ pub fn gateway_picker_ui(
     mut mutuals: ResMut<MutualsCache>,
     current_room: Option<Res<CurrentRoomDid>>,
     session: Option<Res<AtprotoSession>>,
+    guest: Option<Res<GuestVisit>>,
     profile_cache: Res<BskyProfileCache>,
     time: Res<Time>,
     resolve_tasks: Query<(), With<GatewayDestinationTask>>,
@@ -287,37 +342,42 @@ pub fn gateway_picker_ui(
                     });
                 }
                 Some(MutualsState::Ready(list)) => {
-                    let query = picker.search.to_lowercase();
                     let self_did = session.as_deref().map(|s| s.did.as_str());
-                    let rows: Vec<_> = list
-                        .mutuals
-                        .iter()
-                        // The owner's own room and your home row are
-                        // already covered; drop them from the list.
-                        .filter(|m| m.did != owner_did && Some(m.did.as_str()) != self_did)
-                        .filter(|m| {
-                            query.is_empty()
-                                || m.handle.to_lowercase().contains(&query)
-                                || m.display_name
-                                    .as_deref()
-                                    .is_some_and(|n| n.to_lowercase().contains(&query))
-                        })
-                        .collect();
+                    let GatewayRows {
+                        rows,
+                        hidden_from_guest,
+                    } = gateway_rows(
+                        &list.mutuals,
+                        &owner_did,
+                        self_did,
+                        &picker.search,
+                        guest.is_some(),
+                    );
                     if list.truncated {
                         ui.small("Large following - list may be incomplete.");
                     }
+                    // The list a guest sees is shorter than the owner's
+                    // mutuals, and says so rather than passing for all of
+                    // them (#1970). Who was left out is the one thing it
+                    // must not say.
+                    if hidden_from_guest > 0 {
+                        ui.small(GUEST_HIDDEN_NOTE);
+                    }
                     if rows.is_empty() {
-                        // Both empty states name the rule (#1232 f24). The
+                        // Every empty state names the rule (#1232 f24). The
                         // reachable set here is a function of somebody
                         // else's follow graph, which is not a thing a
                         // visitor can be expected to infer from "No
                         // matches." - and the row above is the way out.
-                        ui.label(if query.is_empty() {
-                            "This world's owner has no mutual follows yet - \
-                             enter a handle above to go somewhere."
-                        } else {
+                        ui.label(if !picker.search.is_empty() {
                             "No mutual follows match that filter - enter a \
                              handle above to go somewhere else."
+                        } else if hidden_from_guest > 0 {
+                            "None of this world's owner's mutual follows can be \
+                             shown to guests - enter a handle above to go somewhere."
+                        } else {
+                            "This world's owner has no mutual follows yet - \
+                             enter a handle above to go somewhere."
                         });
                     }
                     // Scale the list cap with the screen instead of a
@@ -443,6 +503,11 @@ pub fn gateway_picker_ui(
     }
 }
 
+/// The note under a guest's mutuals list when accounts were left out of it
+/// (#1970).
+const GUEST_HIDDEN_NOTE: &str =
+    "Accounts that asked not to be shown to guests, or could not be checked, are left out.";
+
 /// Drain a finished destination lookup into the same guard flow every
 /// other travel takes (#1232 f24).
 ///
@@ -529,6 +594,104 @@ mod tests {
         // travel to nowhere.
         assert!(validate_destination("not a handle").is_err());
         assert_eq!(validate_destination("   "), Ok(Destination::Home));
+    }
+
+    fn mutual(did: &str, handle: &str, name: Option<&str>, opted_out: bool) -> MutualEntry {
+        MutualEntry {
+            did: did.into(),
+            handle: handle.into(),
+            display_name: name.map(str::to_owned),
+            opted_out,
+        }
+    }
+
+    fn dids(rows: &GatewayRows<'_>) -> Vec<String> {
+        rows.rows.iter().map(|m| m.did.clone()).collect()
+    }
+
+    /// **A guest's list leaves out the accounts that asked not to be shown
+    /// to people who are not signed in; a signed-in viewer's does not**
+    /// (#1970). Bluesky's logged-out visibility setting asks apps not to
+    /// SHOW such an account, and a row is its handle, name and picture.
+    #[test]
+    fn a_guest_is_not_shown_the_accounts_that_opted_out() {
+        let list = vec![
+            mutual("did:plc:amy", "amy.example", Some("Amy"), false),
+            mutual("did:plc:bob", "bob.example", Some("Bob"), true),
+            mutual("did:plc:cat", "cat.example", None, false),
+        ];
+        let guest = gateway_rows(&list, "did:plc:owner", None, "", true);
+        assert_eq!(dids(&guest), vec!["did:plc:amy", "did:plc:cat"]);
+        assert_eq!(guest.hidden_from_guest, 1);
+
+        let signed_in = gateway_rows(&list, "did:plc:owner", Some("did:plc:me"), "", false);
+        assert_eq!(
+            dids(&signed_in),
+            vec!["did:plc:amy", "did:plc:bob", "did:plc:cat"],
+            "a signed-in viewer's list changed"
+        );
+        assert_eq!(signed_in.hidden_from_guest, 0);
+
+        // A search cannot bring a hidden account back, by handle or name,
+        // and the count does not move as the guest types.
+        for query in ["bob", "BOB.example", "Bob"] {
+            let searched = gateway_rows(&list, "did:plc:owner", None, query, true);
+            assert!(searched.rows.is_empty(), "{query}");
+            assert_eq!(searched.hidden_from_guest, 1, "{query}");
+        }
+        assert_eq!(
+            dids(&gateway_rows(
+                &list,
+                "did:plc:owner",
+                Some("did:plc:me"),
+                "Bob",
+                false
+            )),
+            vec!["did:plc:bob"]
+        );
+    }
+
+    /// The rules the filter already held still hold, for both viewers: the
+    /// world's owner and the viewer have rows of their own and are not
+    /// listed, and the search matches handle or display name, ignoring
+    /// case. An owner or self that opted out is not counted as hidden: it
+    /// was never going to be a row.
+    #[test]
+    fn the_owner_self_and_search_rules_hold_for_every_viewer() {
+        let list = vec![
+            mutual("did:plc:owner", "owner.example", None, true),
+            mutual("did:plc:me", "me.example", None, false),
+            mutual("did:plc:amy", "amy.example", Some("Amy Pond"), false),
+            mutual("did:plc:zed", "zed.example", None, false),
+        ];
+        for guest in [false, true] {
+            let me = (!guest).then_some("did:plc:me");
+            let all = gateway_rows(&list, "did:plc:owner", me, "", guest);
+            let expected: Vec<&str> = if guest {
+                // A guest has no account, so nobody in the list is "self".
+                vec!["did:plc:me", "did:plc:amy", "did:plc:zed"]
+            } else {
+                vec!["did:plc:amy", "did:plc:zed"]
+            };
+            assert_eq!(dids(&all), expected, "guest {guest}");
+            assert_eq!(all.hidden_from_guest, 0, "guest {guest}");
+            assert_eq!(
+                dids(&gateway_rows(&list, "did:plc:owner", me, "POND", guest)),
+                vec!["did:plc:amy"],
+                "a display name matches, any case (guest {guest})"
+            );
+            assert_eq!(
+                dids(&gateway_rows(&list, "did:plc:owner", me, "zed.ex", guest)),
+                vec!["did:plc:zed"],
+                "a handle matches (guest {guest})"
+            );
+            assert!(
+                gateway_rows(&list, "did:plc:owner", me, "owner", guest)
+                    .rows
+                    .is_empty(),
+                "the owner is never a row (guest {guest})"
+            );
+        }
     }
 
     /// And a lookup that fails says so in English. This row shares a

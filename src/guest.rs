@@ -257,6 +257,32 @@ pub fn admission(labels: &[ProfileLabel]) -> Result<(), GuestRefusal> {
     Ok(())
 }
 
+/// Serde default for a profile view's `labels` (#1970): a profile with no
+/// `labels` key carries none.
+pub(crate) fn no_labels() -> Option<Vec<ProfileLabel>> {
+    Some(Vec::new())
+}
+
+/// Serde `deserialize_with` for a profile view's `labels` (#1970), for the
+/// accounts a guest is shown other than a world's owner: the list, or `None`
+/// when it is there and does not read as one. One odd label must not fail
+/// the whole answer it sits in - a page of mutuals, a profile picture - for
+/// every viewer; [`hidden_from_guests`] counts `None` as opted out.
+pub(crate) fn lenient_labels<'de, D>(deserializer: D) -> Result<Option<Vec<ProfileLabel>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).ok())
+}
+
+/// Whether an account whose profile carries `labels` must not be shown to a
+/// guest (#1970): [`admission`]'s rule, failing closed on labels that did
+/// not read ([`lenient_labels`]).
+pub(crate) fn hidden_from_guests(labels: Option<&[ProfileLabel]>) -> bool {
+    labels.is_none_or(|labels| admission(labels).is_err())
+}
+
 /// Byte cap on a profile body. A profile view is a few kilobytes - a
 /// description of at most 2,560 bytes and a label list - so a quarter of a
 /// megabyte is generous, and a hostile or broken answer cannot pin more. The

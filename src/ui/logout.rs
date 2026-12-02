@@ -275,6 +275,10 @@ pub(crate) struct SessionTasks<'w, 's> {
     mutuals: Query<'w, 's, Entity, With<crate::social::MutualsFetchTask>>,
     blob_audio: Query<'w, 's, Entity, With<crate::world_builder::audio_resolver::BlobAudioTask>>,
     blob_image: Query<'w, 's, Entity, With<crate::world_builder::image_cache::BlobImageTask>>,
+    /// A world-name lookup (#1970): it would settle in the next session's
+    /// `WorldNames`, where a guest could be told a name its own check would
+    /// have kept back.
+    world_names: Query<'w, 's, Entity, With<crate::ui::travel::ResolvePortalNameTask>>,
 }
 
 impl SessionTasks<'_, '_> {
@@ -289,7 +293,8 @@ impl SessionTasks<'_, '_> {
             .chain(self.gift_world.iter())
             .chain(self.mutuals.iter())
             .chain(self.blob_audio.iter())
-            .chain(self.blob_image.iter());
+            .chain(self.blob_image.iter())
+            .chain(self.world_names.iter());
         for entity in all {
             commands.entity(entity).try_despawn();
         }
@@ -1065,6 +1070,12 @@ mod tests {
             >()),
             previous: None,
         });
+        // A world-name lookup (#1970): settling in the next session, it
+        // could tell a guest a name its own check would have kept back.
+        world.spawn(crate::ui::travel::ResolvePortalNameTask::settling(
+            "did:plc:bob",
+            crate::ui::travel::WorldNameAnswer::Named(Some("bob.example".into())),
+        ));
         // Only the task entities - `World::new()` seeds bookkeeping
         // entities of its own.
         fn in_flight(world: &mut World) -> usize {
@@ -1075,14 +1086,15 @@ mod tests {
                     With<crate::ui::avatar::PublishAvatarTask>,
                     With<crate::ui::inventory::PublishInventoryTask>,
                     With<crate::world_builder::audio_resolver::BlobAudioTask>,
+                    With<crate::ui::travel::ResolvePortalNameTask>,
                 )>>()
                 .iter(world)
                 .count()
         }
         assert_eq!(
             in_flight(&mut world),
-            5,
-            "precondition: five in-flight tasks"
+            6,
+            "precondition: six in-flight tasks"
         );
 
         world

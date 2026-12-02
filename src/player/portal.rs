@@ -60,6 +60,56 @@ where
     Ok(fetch(target_did).await)
 }
 
+/// Where a guest's journey stops before any world is installed: the
+/// sentence its toast says and the reason the session log records, or the
+/// fetch to go on with.
+///
+/// Two kinds of stop, both for a guest only:
+///
+/// - the destination's owner is not open to guests (#1969), learnt before
+///   anything was fetched;
+/// - the fetch failed in a way the loading gate turns a guest away for
+///   ([`crate::guest::refused_world`], #1970): a record this build cannot
+///   read, or no such account. A signed-in traveller is shown the owner's
+///   default world under a recovery banner for the first; a guest cannot
+///   act on that banner, and the default would stand in front of them as
+///   the owner's world. A failure that leaves its question open (the
+///   network, the account's server) already ends every traveller's journey
+///   with the "walk into the portal again" toast, and stays that way.
+///
+/// No saved world is not a stop: the generated default is that account's
+/// world as everyone sees it (owner decision 1 of 2026-12-01).
+pub(super) fn guest_stop(
+    outcome: TravelOutcome,
+    guest: bool,
+) -> Result<Result<Option<RoomRecord>, FetchError>, (&'static str, String)> {
+    use crate::diagnostics::event::FetchStatus;
+    let fetched = match outcome {
+        Ok(fetched) => fetched,
+        Err(refusal) => {
+            return Err((
+                refusal.sentence(),
+                format!("not open to guests: {refusal:?}"),
+            ));
+        }
+    };
+    let status = match &fetched {
+        Err(FetchError::Decode(_)) => FetchStatus::DecodeError,
+        Err(FetchError::NoSuchIdentity) => FetchStatus::NoSuchIdentity,
+        _ => return Ok(fetched),
+    };
+    match crate::guest::refused_world(status) {
+        Some(sentence) if guest => {
+            let err = fetched
+                .err()
+                .map(|err| format!("{err:?}"))
+                .unwrap_or_default();
+            Err((sentence, format!("world refused to a guest: {err}")))
+        }
+        _ => Ok(fetched),
+    }
+}
+
 /// Record the room a travel landed in for the next load's resume (#1229 f2),
 /// unless a guest travelled (#1969): a guest has no saved session of its
 /// own, and writing one would point a signed-in session of this browser at
@@ -384,22 +434,24 @@ pub(super) fn poll_portal_travel_tasks(
         // "Save". Mirrors the loading-pipeline policy in
         // `loading::poll_room_record_task`.
         let elapsed = time.elapsed_secs_f64();
-        // A guest's travel the destination's owner is not open to (#1969):
-        // nothing was fetched, so nothing is installed - the room, its
-        // stored copy and the room DID stay the world the guest is in. The
-        // travel ends as a failed fetch does, with the refusal's own words.
-        let result = match result {
+        // A guest's travel the destination's owner is not open to (#1969),
+        // or whose world could not be opened (#1970, [`guest_stop`]):
+        // nothing is installed - the room, its stored copy and the room DID
+        // stay the world the guest is in, and no recovery banner is raised
+        // for a world the guest never entered. The travel ends as a failed
+        // fetch does, with the refusal's own words.
+        let result = match guest_stop(result, guest.is_some()) {
             Ok(fetched) => fetched,
-            Err(refusal) => {
+            Err((sentence, reason)) => {
+                info!("Portal travel refused for a guest: {reason}");
                 session_log.warn(
                     elapsed,
                     EventPayload::PortalTravelFailed {
                         target_did: travel_data.target_did.clone(),
-                        reason: format!("not open to guests: {refusal:?}"),
+                        reason,
                     },
                 );
-                info!("Portal travel refused for a guest: {refusal:?}");
-                toasts.error(refusal.sentence(), elapsed);
+                toasts.error(sentence, elapsed);
                 end_journey_unarrived(
                     &mut commands,
                     compiled.is_some(),
@@ -1222,6 +1274,12 @@ mod tests {
     /// The world a guest stands in before a portal travel, with a finished
     /// travel task carrying `outcome` for `did:plc:bob`.
     fn guest_travel_world(outcome: TravelOutcome) -> World {
+        travel_world(outcome, true)
+    }
+
+    /// The same world for a guest or, with `guest` false, a signed-in
+    /// traveller.
+    fn travel_world(outcome: TravelOutcome, guest: bool) -> World {
         bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default);
         let mut world = World::new();
         world.insert_resource(TravelingTo {
@@ -1230,7 +1288,9 @@ mod tests {
             target_label: None,
             phase: TravelPhase::Fetching,
         });
-        world.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(7)));
+        if guest {
+            world.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(7)));
+        }
         let home = RoomRecord::default_for_did("did:plc:alice");
         world.insert_resource(LiveRoomRecord(home.clone()));
         world.insert_resource(crate::state::StoredRoomRecord(home));
@@ -1304,6 +1364,175 @@ mod tests {
             )),
             "no PortalTravelFailed with the reason"
         );
+    }
+
+    /// The toasts a world has shown, oldest first.
+    fn toasts_of(world: &World) -> Vec<String> {
+        world
+            .resource::<crate::notify::Toasts>()
+            .shown()
+            .iter()
+            .map(|(_, text)| (*text).to_owned())
+            .collect()
+    }
+
+    /// **A guest's portal to a world this build cannot read is refused**
+    /// (#1970). A signed-in traveller is shown the owner's default world
+    /// under a recovery banner; a guest cannot act on that banner, and the
+    /// default would stand in front of them as the owner's world. So the
+    /// room, its stored copy and the room DID stay the world the guest is
+    /// in, no banner is raised, the loading gate's own sentence is toasted,
+    /// and the journey ends with a cooldown.
+    #[test]
+    fn a_guests_portal_to_an_unreadable_world_is_refused_and_changes_nothing() {
+        let mut world = guest_travel_world(Ok(Err(FetchError::Decode(
+            "invalid type: string \"the owners words\"".into(),
+        ))));
+        let before = serde_json::to_value(&world.resource::<LiveRoomRecord>().0).expect("json");
+        world
+            .run_system_cached(poll_portal_travel_tasks)
+            .expect("the poll runs");
+        assert!(
+            !world.contains_resource::<TravelingTo>(),
+            "the travel stayed"
+        );
+        assert!(world.contains_resource::<PortalCooldown>(), "no cooldown");
+        assert!(
+            !world.contains_resource::<RoomRecordRecovery>(),
+            "a recovery banner was raised for a guest"
+        );
+        assert_eq!(world.resource::<CurrentRoomDid>().0, "did:plc:alice");
+        assert_eq!(
+            serde_json::to_value(&world.resource::<LiveRoomRecord>().0).expect("json"),
+            before,
+            "the live room changed"
+        );
+        assert_eq!(
+            serde_json::to_value(&world.resource::<crate::state::StoredRoomRecord>().0)
+                .expect("json"),
+            before,
+            "the stored room changed"
+        );
+        let sentence =
+            crate::guest::refused_world(crate::diagnostics::event::FetchStatus::DecodeError)
+                .expect("a decode error turns a guest away");
+        assert_eq!(toasts_of(&world), vec![sentence.to_string()]);
+        let log = world.resource::<SessionLog>();
+        assert!(
+            log.iter().any(|event| matches!(
+                &event.payload,
+                EventPayload::PortalTravelFailed { target_did, .. } if target_did == "did:plc:bob"
+            )),
+            "no PortalTravelFailed"
+        );
+        assert!(
+            !log.iter().any(|event| matches!(
+                &event.payload,
+                EventPayload::RoomRecoveryBannerRaised { .. }
+            )),
+            "the log says a banner was raised"
+        );
+        // The record is its owner's words, and the decoder's message quotes
+        // them (#1432): the reason the log keeps names its size, not them.
+        let reasons: Vec<&str> = log
+            .iter()
+            .filter_map(|event| match &event.payload {
+                EventPayload::PortalTravelFailed { reason, .. } => Some(reason.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(reasons.len(), 1, "{reasons:?}");
+        assert!(
+            !reasons[0].contains("invalid type") && !reasons[0].contains("owners words"),
+            "the owner's words reached the log: {}",
+            reasons[0]
+        );
+    }
+
+    /// The premise of the test above: a signed-in traveller through the
+    /// same portal still gets the owner's default world and the recovery
+    /// banner, as before #1970.
+    #[test]
+    fn a_signed_in_portal_to_an_unreadable_world_still_opens_the_default() {
+        let mut world = travel_world(Ok(Err(FetchError::Decode("bad".into()))), false);
+        world
+            .run_system_cached(poll_portal_travel_tasks)
+            .expect("the poll runs");
+        assert_eq!(world.resource::<CurrentRoomDid>().0, "did:plc:bob");
+        let mut default = RoomRecord::default_for_did("did:plc:bob");
+        default.sanitize();
+        assert_eq!(
+            serde_json::to_value(&world.resource::<LiveRoomRecord>().0).expect("json"),
+            serde_json::to_value(&default).expect("json"),
+            "not the owner's default world"
+        );
+        let recovery = world
+            .get_resource::<RoomRecordRecovery>()
+            .expect("the recovery banner");
+        assert_eq!(recovery.cause, crate::state::RecoveryCause::Decode);
+        assert_eq!(world.resource::<TravelingTo>().phase, TravelPhase::Building);
+    }
+
+    /// **A guest's portal to an account that does not exist says so** in
+    /// the loading gate's words (#1970), not "walk into the portal again to
+    /// retry", which no retry can make true. A signed-in traveller's toast
+    /// is unchanged. Both journeys end where they began.
+    #[test]
+    fn a_guests_portal_to_no_such_account_says_there_is_none() {
+        let mut guest = guest_travel_world(Ok(Err(FetchError::NoSuchIdentity)));
+        guest
+            .run_system_cached(poll_portal_travel_tasks)
+            .expect("the poll runs");
+        let sentence =
+            crate::guest::refused_world(crate::diagnostics::event::FetchStatus::NoSuchIdentity)
+                .expect("no such account turns a guest away");
+        assert_eq!(toasts_of(&guest), vec![sentence.to_string()]);
+        assert!(!guest.contains_resource::<TravelingTo>());
+        assert!(guest.contains_resource::<PortalCooldown>());
+        assert_eq!(guest.resource::<CurrentRoomDid>().0, "did:plc:alice");
+
+        let mut signed_in = travel_world(Ok(Err(FetchError::NoSuchIdentity)), false);
+        signed_in
+            .run_system_cached(poll_portal_travel_tasks)
+            .expect("the poll runs");
+        let shown = toasts_of(&signed_in);
+        assert_eq!(shown.len(), 1, "{shown:?}");
+        assert!(
+            shown[0].contains("walk into the portal again to retry"),
+            "{shown:?}"
+        );
+        assert!(!signed_in.contains_resource::<TravelingTo>());
+        assert_eq!(signed_in.resource::<CurrentRoomDid>().0, "did:plc:alice");
+    }
+
+    /// Which outcomes stop a guest's journey, and that none stops a
+    /// signed-in traveller's: the table [`guest_stop`] is, beside the poll
+    /// tests above. A failure that leaves its question open, and no saved
+    /// world, go on for both.
+    #[test]
+    fn only_a_refusal_or_a_world_that_cannot_be_opened_stops_a_guest() {
+        let stops = |outcome: TravelOutcome, guest: bool| guest_stop(outcome, guest).is_err();
+        assert!(stops(Err(GuestRefusal::OptedOut), true));
+        assert!(stops(Ok(Err(FetchError::Decode("x".into()))), true));
+        assert!(stops(Ok(Err(FetchError::NoSuchIdentity)), true));
+        let open_questions: [fn() -> FetchError; 3] = [
+            || FetchError::Network("dns".into()),
+            || FetchError::PdsError(503),
+            || FetchError::DidResolutionFailed,
+        ];
+        for open in open_questions {
+            assert!(!stops(Ok(Err(open())), true), "{:?}", open());
+        }
+        assert!(
+            !stops(Ok(Ok(None)), true),
+            "no saved world opens the default"
+        );
+        assert!(!stops(
+            Ok(Ok(Some(RoomRecord::default_for_did("did:plc:bob")))),
+            true
+        ));
+        assert!(!stops(Ok(Err(FetchError::Decode("x".into()))), false));
+        assert!(!stops(Ok(Err(FetchError::NoSuchIdentity)), false));
     }
 
     /// The premise of the test above: the same world with an admitted

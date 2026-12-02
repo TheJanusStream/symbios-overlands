@@ -140,6 +140,10 @@ pub struct AvatarFetchResult {
     /// whose `getProfile` hiccuped once at join time was nameless for the
     /// rest of the session.
     pub failed: bool,
+    /// The account asked apps not to show it to people who are not signed
+    /// in, and the fetch was asked on a guest's behalf (#1970): no picture
+    /// was fetched and no handle is carried.
+    pub hidden_from_guests: bool,
 }
 
 impl AvatarFetchResult {
@@ -315,7 +319,9 @@ fn spawn_avatar_task(commands: &mut Commands, entity: Entity, did: String) {
     let pool = bevy::tasks::IoTaskPool::get();
     let did_for_fetch = did.clone();
     let task = pool.spawn(async move {
-        let fut = fetch_avatar_bytes(did_for_fetch);
+        // A peer is somebody a signed-in viewer meets: a guest meets nobody
+        // (#1967), and its own profile is not fetched, so nothing is hidden.
+        let fut = fetch_avatar_bytes(did_for_fetch, false);
         // A timeout is a failure, not an empty profile (#1217 f326).
         crate::config::http::run_or(fut, AvatarFetchResult::failed()).await
     });
@@ -483,9 +489,22 @@ fn decode_and_cache_avatar(
 struct BskyProfile {
     avatar: Option<String>,
     handle: Option<String>,
+    /// Read for the one label a guest's view honours (#1970).
+    #[serde(
+        default = "crate::guest::no_labels",
+        deserialize_with = "crate::guest::lenient_labels"
+    )]
+    labels: Option<Vec<crate::guest::ProfileLabel>>,
 }
 
-pub(crate) async fn fetch_avatar_bytes(did: String) -> AvatarFetchResult {
+/// Fetch `did`'s profile and its picture from the public AppView.
+///
+/// `for_guest` is whether the picture is for a guest's eyes (#1970): then an
+/// account that asked apps not to show it to people who are not signed in -
+/// by [`crate::guest::admission`]'s rule, read off the same answer - gets no
+/// picture fetched and no handle carried, only
+/// [`AvatarFetchResult::hidden_from_guests`].
+pub(crate) async fn fetch_avatar_bytes(did: String, for_guest: bool) -> AvatarFetchResult {
     let mut out = AvatarFetchResult::default();
     // Owner monuments and portals ask for their room owner's PFP, and the
     // login backdrop's demo world owns itself under a synthetic
@@ -513,12 +532,22 @@ pub(crate) async fn fetch_avatar_bytes(did: String) -> AvatarFetchResult {
     let Ok(profile) = resp.json::<BskyProfile>().await else {
         return AvatarFetchResult::failed();
     };
+    if hidden_for(&profile, for_guest) {
+        out.hidden_from_guests = true;
+        return out;
+    }
     out.handle = profile.handle;
 
     if let Some(avatar_url) = profile.avatar {
         out.bytes = fetch_image_bytes(&client, &did, &avatar_url).await;
     }
     out
+}
+
+/// Whether `profile` is kept from the viewer: only for a guest, and only
+/// for an account [`crate::guest::hidden_from_guests`] says so of (#1970).
+fn hidden_for(profile: &BskyProfile, for_guest: bool) -> bool {
+    for_guest && crate::guest::hidden_from_guests(profile.labels.as_deref())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -565,6 +594,55 @@ async fn fetch_image_bytes(
 
 #[cfg(target_arch = "wasm32")]
 use crate::pds::resolve_pds;
+
+#[cfg(test)]
+mod guest_picture_tests {
+    use super::*;
+
+    /// **A profile is kept from a guest's eyes when it opted out** (#1970),
+    /// read off the same `getProfile` answer the picture comes from: the
+    /// opt-out label applies unless negated, unreadable labels fail closed,
+    /// and a signed-in viewer is never kept from anything.
+    #[test]
+    fn a_guest_is_not_shown_the_picture_of_an_account_that_opted_out() {
+        let profile = |labels: serde_json::Value| -> BskyProfile {
+            let mut body = serde_json::json!({
+                "did": "did:plc:bob",
+                "handle": "bob.example",
+                "avatar": "https://cdn.example/img/avatar/plain/did:plc:bob/bafk@jpeg",
+            });
+            if !labels.is_null() {
+                body["labels"] = labels;
+            }
+            serde_json::from_value(body).expect("a profile reads")
+        };
+        let label = |neg: Option<bool>| {
+            let mut l = serde_json::json!({
+                "src": "did:plc:bob",
+                "uri": "at://did:plc:bob/app.bsky.actor.profile/self",
+                "val": crate::guest::NO_UNAUTHENTICATED,
+                "cts": "2026-12-01T00:00:00Z",
+            });
+            if let Some(neg) = neg {
+                l["neg"] = neg.into();
+            }
+            l
+        };
+        let opted = profile(serde_json::json!([label(None)]));
+        let withdrawn = profile(serde_json::json!([label(Some(true))]));
+        let plain = profile(serde_json::Value::Null);
+        let odd = profile(serde_json::json!("not a list"));
+
+        assert!(hidden_for(&opted, true));
+        assert!(!hidden_for(&withdrawn, true));
+        assert!(!hidden_for(&plain, true));
+        assert!(hidden_for(&odd, true), "unreadable labels fail closed");
+        for signed_in in [&opted, &withdrawn, &plain, &odd] {
+            assert!(!hidden_for(signed_in, false));
+        }
+        assert_eq!(plain.handle.as_deref(), Some("bob.example"));
+    }
+}
 
 #[cfg(test)]
 mod profile_cache_tests {

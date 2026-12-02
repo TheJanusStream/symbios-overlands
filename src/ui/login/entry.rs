@@ -30,6 +30,10 @@
 //!   naming ladder ([`PeerLabel`]) rather than inventing a sixth.
 //! * [`override_warning`] - the sentence shown above a force-opened
 //!   Advanced fold when the link brought infrastructure with it.
+//! * [`OwnerCheck`] (#1977) - whether the link's owner is open to guests,
+//!   asked in the same task before any name is looked up, so the card of a
+//!   person who is not signed in never names an owner who asked apps not to
+//!   show their account to logged-out visitors.
 //!
 //! The decision itself - ask, submit, or do nothing - is
 //! [`crate::boot_params::entry_plan`], beside the params it reads.
@@ -51,6 +55,25 @@ pub enum LabelState {
     Unnamed,
 }
 
+/// Whether a link's destination is open to guests (#1977): the shared
+/// opt-out check ([`crate::guest::open_to_guests`]), asked for a link's
+/// confirmation card only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum OwnerCheck {
+    /// Not asked for this destination: the card is not a link's
+    /// confirmation (a plain form, a shell `--did` about to submit itself,
+    /// a saved session being resumed), or it is one but not idle yet - a
+    /// sign-in or a visit's preflight is running, and the check waits for
+    /// the card to come back. An Unchecked answer also returns here on every
+    /// visit to the sign-in screen, so it is asked again.
+    #[default]
+    NotAsked,
+    /// Asked, and the answer is in flight.
+    Checking,
+    /// Answered: open to guests, or why not.
+    Answered(Result<(), crate::guest::GuestRefusal>),
+}
+
 /// The verified name for the boot destination, if it has one (#1227 f250).
 ///
 /// A resource rather than a `Local` for the reason [`super::LoginError`]
@@ -58,11 +81,14 @@ pub enum LabelState {
 /// different systems, and a `Local` would give each its own copy.
 #[derive(Resource, Default)]
 pub struct DestinationLabel {
-    /// The DID the answer is about. An empty string means "no lookup has
+    /// The destination the answer is about: a DID, or for a link that
+    /// names a handle, the handle. An empty string means "no lookup has
     /// been started", which is also how a destination the user edits by
     /// hand invalidates the previous answer.
     pub did: String,
     pub state: LabelState,
+    /// The owner's opt-out, for a link's card (#1977).
+    pub check: OwnerCheck,
 }
 
 impl DestinationLabel {
@@ -84,8 +110,74 @@ impl DestinationLabel {
 
     /// Whether a lookup for `did` is still outstanding - the card says
     /// "checking who that is" rather than settling on the DID too early.
+    /// An opt-out check in flight counts (#1977).
     pub fn is_resolving(&self, did: &str) -> bool {
-        self.did != did || self.state == LabelState::Resolving
+        self.did != did || self.state == LabelState::Resolving || self.check == OwnerCheck::Checking
+    }
+
+    /// The opt-out answer for `did`, or [`OwnerCheck::NotAsked`] when the
+    /// answer held is about another destination.
+    pub fn check_for(&self, did: &str) -> OwnerCheck {
+        if self.did == did {
+            self.check
+        } else {
+            OwnerCheck::NotAsked
+        }
+    }
+
+    /// The name a link's card may print for `did` (#1977): the verified
+    /// handle only once the owner is known to be open to guests, and until
+    /// then only what the link itself carries, through the same ladder. A
+    /// link that names a handle carries the handle itself, so it is printed
+    /// in full, as a handle, before and after the answer.
+    pub fn link_name(&self, did: &str) -> String {
+        if !did.starts_with("did:") {
+            return PeerLabel::new(Some(did), None).addressed();
+        }
+        match self.check_for(did) {
+            OwnerCheck::Answered(Ok(())) => self.name(did),
+            _ => PeerLabel::new(None, Some(did)).addressed(),
+        }
+    }
+}
+
+/// The key a link's destination is held under (#1977): the form's own
+/// reading of it ([`super::validation::validate_destination`]) - a handle
+/// without its `@` and lowercased, or a DID - or `None` for blank or
+/// unreadable text. The label and the card both use it, so
+/// `@Alice.Bsky.Social` and `alice.bsky.social` are the same destination.
+pub fn destination_key(raw: &str) -> Option<String> {
+    use super::validation::{Destination, validate_destination};
+    match validate_destination(raw) {
+        Ok(Destination::Handle(handle)) => Some(handle),
+        Ok(Destination::Did(did)) => Some(did),
+        Ok(Destination::Home) | Err(_) => None,
+    }
+}
+
+/// Whether the sign-in card is busy (#1977): a sign-in in flight (its begin
+/// task, its code exchange, the native loopback wait, a web resume) or a
+/// visit's preflight. A link card's opt-out check is started only while
+/// none is, so a `--did` boot's own flow sends no second request, and a
+/// sign-in that is stopped comes back to a checked card.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct CardBusy<'w, 's> {
+    begin: Query<'w, 's, (), With<super::BeginAuthTask>>,
+    complete: Query<'w, 's, (), With<super::CompleteAuthTask>>,
+    visit: Query<'w, 's, (), With<super::guest::GuestBeginTask>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    native: Option<Res<'w, crate::oauth::NativeCallbackReceiver>>,
+    #[cfg(target_arch = "wasm32")]
+    resume: Query<'w, 's, (), With<super::ResumeAuthTask>>,
+}
+
+impl CardBusy<'_, '_> {
+    fn busy(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        let waiting = self.native.is_some();
+        #[cfg(target_arch = "wasm32")]
+        let waiting = !self.resume.is_empty();
+        !self.begin.is_empty() || !self.complete.is_empty() || !self.visit.is_empty() || waiting
     }
 }
 
@@ -205,11 +297,79 @@ fn resume_name(handle: &str) -> Option<String> {
     (!handle.trim().is_empty()).then(|| PeerLabel::new(Some(handle.trim()), None).addressed())
 }
 
-/// In-flight DID → handle lookup for the boot destination.
+/// In-flight DID → handle lookup for the boot destination, with the
+/// owner's opt-out check before it when the card is a link's (#1977).
 #[derive(Component)]
 pub struct ResolveDestinationTask {
     did: String,
-    task: bevy::tasks::Task<Option<String>>,
+    task: bevy::tasks::Task<DestinationAnswer>,
+}
+
+/// What one destination lookup learnt (#1977).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DestinationAnswer {
+    /// The opt-out answer, or `None` when it was not asked.
+    pub(crate) check: Option<Result<(), crate::guest::GuestRefusal>>,
+    /// The verified handle, or `None`: the lookup failed, was not needed
+    /// (a handle, an unresolvable DID), or was not made because the owner
+    /// is not open to guests.
+    pub(crate) name: Option<String>,
+}
+
+/// One destination lookup (#1977), over injected steps so the order is
+/// testable without a network.
+///
+/// With `check_owner`, the owner's opt-out `check` runs FIRST
+/// ([`crate::guest::open_to_guests`] in production) - for a link naming a
+/// handle, on the DID `to_did` resolves it to - and on any refusal no name
+/// is looked up at all. Otherwise, or once admitted, a DID is named by the
+/// verified `resolve` ([`crate::pds::resolve_did_handle`]); a handle is
+/// already the link's own text and is not looked up.
+pub(crate) async fn name_destination<H, HF, C, CF, R, RF>(
+    destination: String,
+    check_owner: bool,
+    to_did: H,
+    check: C,
+    resolve: R,
+) -> DestinationAnswer
+where
+    H: FnOnce(String) -> HF,
+    HF: std::future::Future<Output = Result<String, String>>,
+    C: FnOnce(String) -> CF,
+    CF: std::future::Future<Output = Result<(), crate::guest::GuestRefusal>>,
+    R: FnOnce(String) -> RF,
+    RF: std::future::Future<Output = Option<String>>,
+{
+    let is_did = destination.starts_with("did:");
+    let check_answer = if check_owner {
+        let owner = if is_did {
+            Ok(destination.clone())
+        } else {
+            to_did(destination.clone()).await
+        };
+        let answer = match owner {
+            Ok(did) => check(did).await,
+            Err(_) => Err(crate::guest::GuestRefusal::Unchecked),
+        };
+        if let Err(refusal) = answer {
+            return DestinationAnswer {
+                check: Some(Err(refusal)),
+                name: None,
+            };
+        }
+        Some(Ok(()))
+    } else {
+        None
+    };
+    let name = if is_did && crate::pds::xrpc::is_resolvable_did(&destination) {
+        resolve(destination).await
+    } else {
+        None
+    };
+    DestinationAnswer {
+        check: check_answer,
+        name,
+    }
 }
 
 /// Start (and finish) the one lookup that names the link's destination.
@@ -222,12 +382,22 @@ pub struct ResolveDestinationTask {
 /// Skipped entirely for a destination with no `did:` prefix - the form also
 /// accepts an `@handle`, which is already a name and needs no lookup - and
 /// for a DID method the network cannot resolve.
+///
+/// **A link's card asks the owner first** (#1977). When the card is a
+/// link's confirmation ([`crate::boot_params::EntryPlan::Confirm`], which
+/// is also a shell `--did` once spent or under an override), the same task
+/// runs the shared opt-out check before any name is looked up
+/// ([`name_destination`]), and for an owner who is not open to guests no
+/// name is looked up at all. A handle link is checked too, on the DID its
+/// handle resolves to; it is not otherwise looked up.
 pub fn resolve_boot_destination(
     mut commands: Commands,
     boot: Option<Res<crate::boot_params::BootParams>>,
     resume: Option<Res<ResumeIdentity>>,
+    latch: Res<super::LoginUiLatch>,
     mut label: ResMut<DestinationLabel>,
     mut tasks: Query<(Entity, &mut ResolveDestinationTask)>,
+    card: CardBusy,
 ) {
     for (entity, mut task) in tasks.iter_mut() {
         let Some(result) =
@@ -241,41 +411,108 @@ pub fn resolve_boot_destination(
             // somebody else now.
             continue;
         }
-        label.state = match result {
+        match result.check {
+            Some(check) => label.check = OwnerCheck::Answered(check),
+            // A lookup that did not check lands only where no check was
+            // asked: a check's own answer, refusal and all, is the one
+            // that settles a link's card.
+            None if label.check != OwnerCheck::NotAsked => continue,
+            None => {}
+        }
+        label.state = match result.name {
             Some(handle) => LabelState::Named(handle),
             None => LabelState::Unnamed,
         };
     }
 
-    // A resume in flight owns the destination (#1229 f10): its blob has
-    // already had the link's `did=` override applied, so it IS the
-    // effective destination, and the card that names it is the same card
-    // the link visitor reads. One lookup, one label, either way.
-    let resume_did = resume
-        .as_deref()
-        .and_then(|r| resume_destination(&r.did, &r.target_did));
-    let Some(did) = resume_did.or_else(|| boot.as_deref().and_then(|b| b.target_did.clone()))
-    else {
-        return;
+    // The card's own decision first (`login_ui`), from the same latch. On
+    // the web the saved-session answer is learnt by the card's first frame;
+    // until then nothing is started.
+    let confirm = match boot.as_deref() {
+        Some(boot) => {
+            #[cfg(target_arch = "wasm32")]
+            let Some(has_persisted) = latch.persisted else {
+                return;
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            let has_persisted = false;
+            crate::boot_params::entry_plan(boot, latch.autosubmitted, has_persisted)
+                == crate::boot_params::EntryPlan::Confirm
+        }
+        None => false,
     };
-    if !did.starts_with("did:") || label.did == did {
+    // A link's card is about the link's destination, and its owner is
+    // asked first (#1977). No resume can be in flight under Confirm - a
+    // saved session makes the plan Idle - so a `ResumeIdentity` left over
+    // from one that failed says nothing about this card. The check waits
+    // while the card is busy.
+    let (did, check_owner) = if confirm {
+        if card.busy() {
+            return;
+        }
+        let Some(did) = boot
+            .as_deref()
+            .and_then(|b| b.target_did.as_deref())
+            .and_then(destination_key)
+        else {
+            return;
+        };
+        (did, true)
+    } else {
+        // A resume in flight owns the destination (#1229 f10): its blob
+        // has already had the link's `did=` override applied, so it IS the
+        // effective destination, and the card that names it is the same
+        // card the link visitor reads. One lookup, one label, either way.
+        let resume_did = resume
+            .as_deref()
+            .and_then(|r| resume_destination(&r.did, &r.target_did));
+        let Some(did) = resume_did.or_else(|| boot.as_deref().and_then(|b| b.target_did.clone()))
+        else {
+            return;
+        };
+        (did, false)
+    };
+    if label.did == did && !(check_owner && label.check == OwnerCheck::NotAsked) {
         return;
     }
-    if !crate::pds::xrpc::is_resolvable_did(&did) {
-        label.did = did;
-        label.state = LabelState::Unnamed;
-        return;
+    if !check_owner {
+        if !did.starts_with("did:") {
+            return;
+        }
+        if !crate::pds::xrpc::is_resolvable_did(&did) {
+            label.did = did;
+            label.state = LabelState::Unnamed;
+            label.check = OwnerCheck::NotAsked;
+            return;
+        }
     }
     label.did = did.clone();
     label.state = LabelState::Resolving;
-    let lookup_did = did.clone();
-    let task = bevy::tasks::IoTaskPool::get().spawn(async move {
-        let fut = async {
-            let client = crate::config::http::default_client();
-            crate::pds::resolve_did_handle(&client, &lookup_did).await
-        };
-        crate::config::http::run_or(fut, None).await
-    });
+    label.check = if check_owner {
+        OwnerCheck::Checking
+    } else {
+        OwnerCheck::NotAsked
+    };
+    let destination = did.clone();
+    let task = bevy::tasks::IoTaskPool::get().spawn(name_destination(
+        destination,
+        check_owner,
+        |handle| async move {
+            let fut = async {
+                let client = crate::config::http::default_client();
+                crate::pds::resolve_handle(&client, &handle).await
+            };
+            crate::config::http::run_or(fut, Err(String::new())).await
+        },
+        crate::guest::open_to_guests,
+        |lookup_did| async move {
+            let fut = async {
+                let client = crate::config::http::default_client();
+                crate::pds::resolve_did_handle(&client, &lookup_did).await
+            };
+            crate::config::http::run_or(fut, None).await
+        },
+    ));
     commands.spawn(ResolveDestinationTask { did, task });
 }
 
@@ -535,6 +772,276 @@ mod tests {
         assert!(!pds_only.contains("relay"));
         let relay_only = override_warning(None, Some("relay.evil.example")).expect("relay");
         assert!(relay_only.contains("relay.evil.example"));
+    }
+
+    /// What one lookup ran, over fakes: (to_did, check, resolve) in order.
+    fn run_lookup(
+        destination: &str,
+        check_owner: bool,
+        verdict: Result<(), crate::guest::GuestRefusal>,
+    ) -> (DestinationAnswer, Vec<String>) {
+        use std::cell::RefCell;
+        let ran = RefCell::new(Vec::new());
+        let answer = futures_lite::future::block_on(name_destination(
+            destination.to_string(),
+            check_owner,
+            |handle| {
+                ran.borrow_mut().push(format!("to_did {handle}"));
+                async { Ok::<_, String>("did:plc:owner".to_string()) }
+            },
+            |did| {
+                ran.borrow_mut().push(format!("check {did}"));
+                async move { verdict }
+            },
+            |did| {
+                ran.borrow_mut().push(format!("resolve {did}"));
+                async { Some("alice.bsky.social".to_string()) }
+            },
+        ));
+        (answer, ran.into_inner())
+    }
+
+    /// **A link's card asks the owner before it looks up a name** (#1977).
+    /// Admitted, the name is looked up after the check; refused for any
+    /// reason, no name is looked up at all; a handle link is checked on the
+    /// DID it resolves to and is not otherwise looked up; and a card that is
+    /// not a link's confirmation is not checked.
+    #[test]
+    fn a_links_lookup_checks_the_owner_first_and_names_no_refused_owner() {
+        use crate::guest::GuestRefusal;
+        let did = "did:plc:z72i7hdynmk6r22z27h6tvur";
+        let (answer, ran) = run_lookup(did, true, Ok(()));
+        assert_eq!(
+            answer,
+            DestinationAnswer {
+                check: Some(Ok(())),
+                name: Some("alice.bsky.social".into())
+            }
+        );
+        assert_eq!(ran, vec![format!("check {did}"), format!("resolve {did}")]);
+
+        for refusal in [
+            GuestRefusal::OptedOut,
+            GuestRefusal::Unchecked,
+            GuestRefusal::Deactivated,
+            GuestRefusal::Suspended,
+        ] {
+            let (answer, ran) = run_lookup(did, true, Err(refusal));
+            assert_eq!(
+                answer,
+                DestinationAnswer {
+                    check: Some(Err(refusal)),
+                    name: None
+                },
+                "{refusal:?}"
+            );
+            assert_eq!(
+                ran,
+                vec![format!("check {did}")],
+                "{refusal:?}: a name was looked up"
+            );
+        }
+
+        let (answer, ran) = run_lookup("alice.bsky.social", true, Err(GuestRefusal::OptedOut));
+        assert_eq!(answer.check, Some(Err(GuestRefusal::OptedOut)));
+        assert_eq!(answer.name, None);
+        assert_eq!(ran, vec!["to_did alice.bsky.social", "check did:plc:owner"]);
+        let (answer, ran) = run_lookup("alice.bsky.social", true, Ok(()));
+        assert_eq!((answer.check, answer.name), (Some(Ok(())), None));
+        assert_eq!(ran, vec!["to_did alice.bsky.social", "check did:plc:owner"]);
+
+        let (answer, ran) = run_lookup(did, false, Err(GuestRefusal::OptedOut));
+        assert_eq!(
+            answer.check, None,
+            "a card that is not a link's was checked"
+        );
+        assert_eq!(ran, vec![format!("resolve {did}")]);
+    }
+
+    /// A handle that does not resolve leaves the owner unchecked, and the
+    /// card fails closed on the name.
+    #[test]
+    fn a_handle_that_does_not_resolve_is_unchecked() {
+        let answer = futures_lite::future::block_on(name_destination(
+            "nobody.test".into(),
+            true,
+            |_| async { Err::<String, _>("no such handle".to_string()) },
+            |_| async { panic!("checked without a DID") },
+            |_| async { panic!("looked up a name") },
+        ));
+        assert_eq!(
+            answer.check,
+            Some(Err(crate::guest::GuestRefusal::Unchecked))
+        );
+        assert_eq!(answer.name, None);
+    }
+
+    /// The name a link's card may print (#1977): the verified handle only
+    /// once the owner is admitted; before that, and after any refusal, only
+    /// what the link carries.
+    #[test]
+    fn a_links_card_prints_the_verified_handle_only_for_an_admitted_owner() {
+        let did = "did:plc:z72i7hdynmk6";
+        let mut label = DestinationLabel {
+            did: did.into(),
+            state: LabelState::Named("alice.bsky.social".into()),
+            check: OwnerCheck::Checking,
+        };
+        assert_eq!(label.link_name(did), "did:plc:z72i7hdy…");
+        assert!(label.is_resolving(did), "a check in flight is pending");
+        label.check = OwnerCheck::Answered(Err(crate::guest::GuestRefusal::OptedOut));
+        assert_eq!(label.link_name(did), "did:plc:z72i7hdy…");
+        label.check = OwnerCheck::NotAsked;
+        assert_eq!(label.link_name(did), "did:plc:z72i7hdy…");
+        label.check = OwnerCheck::Answered(Ok(()));
+        assert_eq!(label.link_name(did), "@alice.bsky.social");
+        assert_eq!(label.check_for("did:plc:other"), OwnerCheck::NotAsked);
+    }
+
+    /// An App with the lookup system on the sign-in screen's resources.
+    fn lookup_app(boot: Option<BootParams>) -> App {
+        bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default);
+        let mut app = App::new();
+        app.init_resource::<DestinationLabel>();
+        app.init_resource::<super::super::LoginUiLatch>();
+        if let Some(boot) = boot {
+            app.insert_resource(boot);
+        }
+        app.add_systems(Update, resolve_boot_destination);
+        app
+    }
+
+    /// Run the lookup until its task has landed (by the clock).
+    fn settle(app: &mut App) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            app.update();
+            let world = app.world_mut();
+            let mut tasks = world.query::<&ResolveDestinationTask>();
+            if tasks.iter(world).count() == 0 {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the lookup never landed"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    /// **The check runs for a link's card only** (#1977). A link's
+    /// confirmation asks it (a locally-minted DID, so no request leaves the
+    /// machine, and it is admitted); a shell `--did` about to submit itself
+    /// does not, and neither does a form with no destination.
+    #[test]
+    fn the_check_runs_for_a_links_card_only() {
+        let did = "did:attract:demo";
+        let mut app = lookup_app(Some(link(Some(did))));
+        settle(&mut app);
+        let label = app.world().resource::<DestinationLabel>();
+        assert_eq!(label.check_for(did), OwnerCheck::Answered(Ok(())));
+
+        let cli = BootParams {
+            source: BootSource::Cli,
+            ..link(Some(did))
+        };
+        let mut app = lookup_app(Some(cli));
+        settle(&mut app);
+        let label = app.world().resource::<DestinationLabel>();
+        assert_eq!(label.did, did);
+        assert_eq!(label.check, OwnerCheck::NotAsked, "a self-submitting --did");
+
+        let mut app = lookup_app(None);
+        settle(&mut app);
+        assert_eq!(
+            app.world().resource::<DestinationLabel>().check,
+            OwnerCheck::NotAsked
+        );
+
+        // After a shell `--did` has submitted itself (L2): the card is a
+        // Confirm card now, but its own sign-in is running, so nothing is
+        // asked; once the sign-in is gone - stopped, or failed - the card
+        // that is left is checked.
+        let cli = BootParams {
+            source: BootSource::Cli,
+            ..link(Some(did))
+        };
+        let mut app = lookup_app(Some(cli));
+        app.world_mut()
+            .resource_mut::<super::super::LoginUiLatch>()
+            .autosubmitted = true;
+        let pool = bevy::tasks::IoTaskPool::get();
+        let sign_in = app
+            .world_mut()
+            .spawn(super::super::BeginAuthTask(
+                pool.spawn(std::future::pending()),
+            ))
+            .id();
+        settle(&mut app);
+        assert_eq!(
+            app.world().resource::<DestinationLabel>().check,
+            OwnerCheck::NotAsked,
+            "checked while the --did's own sign-in ran"
+        );
+        app.world_mut().despawn(sign_in);
+        settle(&mut app);
+        assert_eq!(
+            app.world().resource::<DestinationLabel>().check_for(did),
+            OwnerCheck::Answered(Ok(())),
+            "the card left after the sign-in was not checked"
+        );
+    }
+
+    /// **A failed resume's leftover identity does not skip the check**
+    /// (#1977, M1). A link opened in a browser holding an expired saved
+    /// session: the resume fails, its `ResumeIdentity` stays, and the card
+    /// becomes the link's Confirm card - which is checked, on the link's
+    /// destination, whatever the leftover says.
+    #[test]
+    fn a_confirm_card_with_a_leftover_resume_identity_is_checked() {
+        let did = "did:attract:linked";
+        let mut app = lookup_app(Some(link(Some(did))));
+        app.insert_resource(ResumeIdentity {
+            handle: "me.test".into(),
+            did: "did:attract:me".into(),
+            target_did: "did:attract:stale".into(),
+        });
+        settle(&mut app);
+        let label = app.world().resource::<DestinationLabel>();
+        assert_eq!(label.did, did, "the card named the stale resume's world");
+        assert_eq!(label.check, OwnerCheck::Answered(Ok(())));
+    }
+
+    /// **A handle link is read the way the form reads it** (#1977, L1, L6):
+    /// `@Alice.Bsky.Social` is the destination `alice.bsky.social`, the
+    /// check resolves that, and the card prints it in full as a handle,
+    /// before the answer and after an admission.
+    #[test]
+    fn a_handle_link_is_normalised_and_printed_in_full() {
+        assert_eq!(
+            destination_key("@Alice.Bsky.Social").as_deref(),
+            Some("alice.bsky.social")
+        );
+        assert_eq!(
+            destination_key(" did:plc:abc ").as_deref(),
+            Some("did:plc:abc")
+        );
+        assert_eq!(destination_key(""), None);
+        assert_eq!(destination_key("alice"), None);
+        let key = destination_key("@Alice.Bsky.Social").expect("a handle");
+        let (_, ran) = run_lookup(&key, true, Ok(()));
+        assert_eq!(ran, vec!["to_did alice.bsky.social", "check did:plc:owner"]);
+
+        let long = "an-extremely-long-vanity-domain.example.com";
+        for check in [OwnerCheck::Checking, OwnerCheck::Answered(Ok(()))] {
+            let label = DestinationLabel {
+                did: key.clone(),
+                state: LabelState::Unnamed,
+                check,
+            };
+            assert_eq!(label.link_name(&key), "@alice.bsky.social", "{check:?}");
+            assert_eq!(label.link_name(long), format!("@{long}"), "clipped");
+        }
     }
 
     /// The card's lead line says whose world the link goes to - the one

@@ -347,6 +347,12 @@ pub struct BlobImageCache {
     /// where the decision is made, because the decision is made inside the
     /// world compiler's unit builders, which have no `SystemParam` list.
     allow_external: bool,
+    /// Whether the viewer is a guest (#1970), stamped the same way: a
+    /// [`SignSource::DidPfp`] fetched for a guest leaves out the picture of
+    /// an account that asked apps not to show it to people who are not
+    /// signed in. Default false; a guest's visit is stamped before its
+    /// world's first compile, as `allow_external` is.
+    for_guest: bool,
     /// The world's banner (#1783), drawn by [`crate::banner`]: what every
     /// [`SignSource::WorldBanner`] request paints, never fetched. Handed in
     /// once, when the image exists ([`Self::set_world_banner`]); a request
@@ -375,6 +381,7 @@ impl Default for BlobImageCache {
             decoded_bytes: 0,
             now: 0.0,
             allow_external: true,
+            for_guest: false,
             world_banner: None,
             banner_waiting: Vec::new(),
             asked_external: false,
@@ -437,6 +444,17 @@ impl BlobImageCache {
     /// [`Self::allow_external`].
     pub fn stamp_external(&mut self, allow: bool) {
         self.allow_external = allow;
+    }
+
+    /// Publish whether the viewer is a guest. See [`Self::for_guest`].
+    pub fn stamp_guest(&mut self, guest: bool) {
+        self.for_guest = guest;
+    }
+
+    /// Whether a profile picture is fetched for a guest's eyes.
+    #[cfg(test)]
+    pub(crate) fn fetches_for_guest(&self) -> bool {
+        self.for_guest
     }
 
     /// Whether this cache will follow a bare web address right now.
@@ -570,6 +588,9 @@ pub struct BlobImageTask {
     /// next [`AssetFailure::after`] so the wait keeps doubling instead of
     /// restarting at the base every time (#1247).
     pub previous: Option<AssetFailure>,
+    /// Whether this fetch is for a guest's eyes (#1970,
+    /// [`BlobImageCache::for_guest`]), as handed to the fetch itself.
+    pub for_guest: bool,
 }
 
 /// Resolve a [`SignSource`] to a `Handle<Image>` painting on the
@@ -651,16 +672,22 @@ pub fn request_blob_image_filtered(
     };
 
     cache.insert_bounded(key.clone(), BlobImageEntry::Pending(vec![into.target()]));
-    spawn_image_fetch(commands, key, previous);
+    spawn_image_fetch(commands, key, previous, cache.for_guest);
 }
 
 /// Spawn the `IoTaskPool` fetch for `key`, carrying `previous` so the poll
-/// system can continue an existing doubling rather than restarting it.
-fn spawn_image_fetch(commands: &mut Commands, key: BlobImageKey, previous: Option<AssetFailure>) {
+/// system can continue an existing doubling rather than restarting it, and
+/// `for_guest` ([`BlobImageCache::for_guest`]) into the fetch.
+fn spawn_image_fetch(
+    commands: &mut Commands,
+    key: BlobImageKey,
+    previous: Option<AssetFailure>,
+    for_guest: bool,
+) {
     let pool = IoTaskPool::get();
     let source_for_task = key.source.clone();
     let task = pool.spawn(async move {
-        let fut = fetch_bytes_for(source_for_task);
+        let fut = fetch_bytes_for(source_for_task, for_guest);
         crate::config::http::run_or(fut, Err(AssetFetchError::TimedOut)).await
     });
     commands.spawn(BlobImageTask {
@@ -668,6 +695,7 @@ fn spawn_image_fetch(commands: &mut Commands, key: BlobImageKey, previous: Optio
         task,
         fetched: None,
         previous,
+        for_guest,
     });
 }
 
@@ -844,11 +872,17 @@ fn record_image_failure(
     now: f64,
 ) {
     let failure = AssetFailure::after(task.previous.as_ref(), reason, now);
-    reporter.record(
-        super::asset_failure::AssetClass::Image,
-        &task.key.source.describe(),
-        reason,
-    );
+    // A picture kept from a guest (#1970) is the account's wish, not a
+    // fault: like a refused outside host, it is not counted or logged as a
+    // failed fetch, so nothing reads it as one. The entry stays, so it is
+    // never asked for again.
+    if reason != AssetFetchError::HiddenFromGuests {
+        reporter.record(
+            super::asset_failure::AssetClass::Image,
+            &task.key.source.describe(),
+            reason,
+        );
+    }
     cache.insert_bounded(task.key.clone(), BlobImageEntry::Failed(failure));
 }
 
@@ -856,8 +890,10 @@ fn record_image_failure(
 /// the URL directly, `AtprotoBlob` resolves the DID's PDS and calls
 /// `getBlob`, `DidPfp` calls `app.bsky.actor.getProfile` and follows
 /// the avatar URL the way `crate::avatar::fetch_avatar_bytes` already
-/// does for the Portal top face.
-async fn fetch_bytes_for(key: SignSourceKey) -> super::blob_fetch::FetchedBytes {
+/// does for the Portal top face - leaving out, for a guest (`for_guest`),
+/// the picture of an account that asked not to be shown to people who are
+/// not signed in (#1970).
+async fn fetch_bytes_for(key: SignSourceKey, for_guest: bool) -> super::blob_fetch::FetchedBytes {
     let client = crate::config::http::default_client();
     match key {
         SignSourceKey::Url(url) => {
@@ -870,18 +906,24 @@ async fn fetch_bytes_for(key: SignSourceKey) -> super::blob_fetch::FetchedBytes 
             // Reuse the existing pfp fetcher rather than reimplementing the
             // bsky/atproto fork - `fetch_avatar_bytes` already handles the
             // wasm-vs-native CDN/CORS split.
-            let result = crate::avatar::fetch_avatar_bytes(did).await;
-            match result.bytes {
-                Some(bytes) => Ok(bytes),
-                // `failed` is the flag #1217 f326 added for exactly this
-                // distinction: an account with no picture is not a broken
-                // fetch, and telling the owner to check their URL when the
-                // account simply has no avatar would send them hunting for
-                // a fault that is not there.
-                None if result.failed => Err(AssetFetchError::Unreachable),
-                None => Err(AssetFetchError::NoPicture),
-            }
+            pfp_bytes(crate::avatar::fetch_avatar_bytes(did, for_guest).await)
         }
+    }
+}
+
+/// What a profile-picture fetch means for the sign or portal waiting on it.
+fn pfp_bytes(result: crate::avatar::AvatarFetchResult) -> super::blob_fetch::FetchedBytes {
+    match result.bytes {
+        Some(bytes) => Ok(bytes),
+        // Kept from a guest (#1970): not a fault, and nothing to retry.
+        None if result.hidden_from_guests => Err(AssetFetchError::HiddenFromGuests),
+        // `failed` is the flag #1217 f326 added for exactly this
+        // distinction: an account with no picture is not a broken
+        // fetch, and telling the owner to check their URL when the
+        // account simply has no avatar would send them hunting for
+        // a fault that is not there.
+        None if result.failed => Err(AssetFetchError::Unreachable),
+        None => Err(AssetFetchError::NoPicture),
     }
 }
 
@@ -1176,6 +1218,7 @@ mod budget_tests {
             task,
             fetched: Some(tiny_png()),
             previous: None,
+            for_guest: false,
         });
     }
 
@@ -1250,6 +1293,7 @@ mod budget_tests {
             task,
             fetched: None,
             previous: None,
+            for_guest: false,
         });
     }
 
@@ -1300,6 +1344,112 @@ mod budget_tests {
             .query::<&BlobImageTask>()
             .iter(app.world())
             .count()
+    }
+
+    /// **A profile picture kept from a guest is its own failure** (#1970):
+    /// not "no picture" and not "unreachable", never asked for again however
+    /// long the guest stays, and not counted or logged as a failed fetch -
+    /// the account asked, which is no fault for the replay rules to count.
+    #[test]
+    fn a_picture_kept_from_a_guest_is_not_painted_retried_or_reported() {
+        use crate::avatar::AvatarFetchResult;
+        let hidden = AvatarFetchResult {
+            hidden_from_guests: true,
+            ..AvatarFetchResult::default()
+        };
+        assert_eq!(pfp_bytes(hidden), Err(AssetFetchError::HiddenFromGuests));
+        assert_eq!(
+            pfp_bytes(AvatarFetchResult::default()),
+            Err(AssetFetchError::NoPicture)
+        );
+        assert_eq!(
+            pfp_bytes(AvatarFetchResult::failed()),
+            Err(AssetFetchError::Unreachable)
+        );
+        let pictured = AvatarFetchResult {
+            bytes: Some(vec![1, 2, 3]),
+            ..AvatarFetchResult::default()
+        };
+        assert_eq!(pfp_bytes(pictured), Ok(vec![1, 2, 3]));
+
+        let pfp = BlobImageKey {
+            source: SignSourceKey::DidPfp("did:attract:bob".into()),
+            filter: SamplerFilter::Linear,
+        };
+        let failed_fetches = |app: &App| {
+            app.world()
+                .resource::<crate::diagnostics::SessionLog>()
+                .iter()
+                .filter(|event| {
+                    matches!(
+                        event.payload,
+                        crate::diagnostics::event::EventPayload::AssetFetchFailed { .. }
+                    )
+                })
+                .count()
+        };
+        let mut app = harness();
+        app.init_resource::<crate::diagnostics::SessionLog>();
+        spawn_failed(&mut app, pfp.clone(), AssetFetchError::HiddenFromGuests);
+        drain_tasks(&mut app);
+        let reason = app
+            .world()
+            .resource::<BlobImageCache>()
+            .status(&pfp)
+            .and_then(|status| status.failure().map(|failure| failure.reason))
+            .expect("the entry stays, carrying the reason");
+        assert_eq!(reason, AssetFetchError::HiddenFromGuests);
+        assert_eq!(failed_fetches(&app), 0, "a kept-back picture was logged");
+        // Past every backoff: nothing asks again.
+        app.world_mut()
+            .resource_mut::<BlobImageCache>()
+            .stamp_now(1.0e9);
+        assert_eq!(
+            request_and_count_tasks(
+                &mut app,
+                SignSource::DidPfp {
+                    did: "did:attract:bob".into()
+                }
+            ),
+            0,
+            "a kept-back picture was asked for again"
+        );
+
+        // The control: a real failure through the same path is logged.
+        spawn_failed(&mut app, key(0), AssetFetchError::Unreachable);
+        drain_tasks(&mut app);
+        assert_eq!(failed_fetches(&app), 1, "the control was not logged");
+    }
+
+    /// **The guest stamp reaches the fetch** (#1970): a guest's request
+    /// spawns its task for a guest's eyes, a signed-in viewer's does not.
+    /// The DID is a synthetic one, which the fetch answers without a
+    /// network.
+    #[test]
+    fn a_guests_picture_request_is_fetched_for_a_guest() {
+        for guest in [false, true] {
+            let mut app = harness();
+            app.world_mut()
+                .resource_mut::<BlobImageCache>()
+                .stamp_guest(guest);
+            assert_eq!(
+                request_and_count_tasks(
+                    &mut app,
+                    SignSource::DidPfp {
+                        did: "did:attract:bob".into()
+                    }
+                ),
+                1
+            );
+            let carried: Vec<bool> = app
+                .world_mut()
+                .query::<&BlobImageTask>()
+                .iter(app.world())
+                .map(|task| task.for_guest)
+                .collect();
+            assert_eq!(carried, vec![guest]);
+            drain_tasks(&mut app);
+        }
     }
 
     /// The #1246 sequence: a Sign whose host answers 404.

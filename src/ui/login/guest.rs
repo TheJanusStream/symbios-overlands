@@ -41,12 +41,22 @@ pub struct GuestAdmitted {
 /// The admitted visit, or the sentence the card shows instead.
 type GuestOutcome = Result<GuestAdmitted, String>;
 
+/// What the owner's opt-out check said during a preflight, and about which
+/// destination (#1977): the destination as the form reads it (a handle or a
+/// DID, [`super::entry::destination_key`]'s spelling), and the answer.
+/// `None` when the check never ran - a handle that did not resolve.
+type OwnerAnswer = Option<(String, Result<(), GuestRefusal>)>;
+
+/// A preflight's result: the outcome, and the owner's answer for the card's
+/// label ([`poll_guest_begin_task`]).
+type Preflighted = (GuestOutcome, OwnerAnswer);
+
 /// The preflight of a visit without signing in, in flight (#1969). While one
 /// exists the card shows that it is checking, and the login screen's world
 /// backdrop is held off ([`super::mirror_login_activity`] counts it), since
 /// the screen is about to hand over.
 #[derive(Component)]
-pub struct GuestBeginTask(bevy::tasks::Task<GuestOutcome>);
+pub struct GuestBeginTask(bevy::tasks::Task<Preflighted>);
 
 #[cfg(test)]
 impl GuestBeginTask {
@@ -118,8 +128,9 @@ pub fn card_idle(sign_in_in_flight: bool, visiting: bool, handing_over: bool) ->
     !sign_in_in_flight && !visiting && !handing_over
 }
 
-/// What a button on the card does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a button on the card does. Hashed into each button's egui id, so
+/// a press on one never lands on the other when the card swaps them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CardAction {
     /// Start a sign-in.
     SignIn,
@@ -138,17 +149,130 @@ pub enum CardAction {
 pub fn card_buttons(link_name: Option<&str>, link_signs_in: bool) -> [(CardAction, String); 2] {
     match link_name {
         Some(name) if link_signs_in => [
-            (CardAction::SignIn, String::from("Sign in to enter")),
+            (CardAction::SignIn, String::from(SIGN_IN_TO_ENTER)),
             (CardAction::Visit, format!("Visit {name}'s world")),
         ],
         Some(name) => [
             (CardAction::Visit, format!("Visit {name}'s world")),
-            (CardAction::SignIn, String::from("Sign in to enter")),
+            (CardAction::SignIn, String::from(SIGN_IN_TO_ENTER)),
         ],
         None => [
             (CardAction::SignIn, String::from("Enter the Overlands")),
             (CardAction::Visit, String::from("Visit without signing in")),
         ],
+    }
+}
+
+/// The line a link's card leads with for an owner who asked apps not to
+/// show their account to logged-out visitors (#1977): it names nobody.
+pub(crate) const OPTED_OUT_LINE: &str = "A link to a world that opens only after signing in.";
+
+/// The line a link's card leads with when whether the owner is open to
+/// guests could not be checked (#1977): no resolved name is shown.
+pub(crate) const UNCHECKED_LINE: &str =
+    "Overlands could not check whether this world is open to guests.";
+
+/// The card's own lines for an owner whose account is gone from view
+/// (#1977). Not the door's sentences, which end "cannot be visited" - above
+/// a "Sign in to enter" that would contradict itself.
+pub(crate) const DEACTIVATED_LINE: &str = "The account that owns this world is deactivated.";
+pub(crate) const SUSPENDED_LINE: &str = "The account that owns this world has been suspended.";
+
+/// The frame's second line, under a lead that names the destination or
+/// says it could not be checked.
+pub(crate) const FRAME_NOTE: &str =
+    "A link chose this destination. Clear the field below to go to your own world instead.";
+
+/// The frame's second line under a refusal (#1977): the destination is not
+/// one the card describes, so only the way elsewhere stays.
+pub(crate) const FRAME_NOTE_CLOSED: &str = "Clear the field below to go to your own world instead.";
+
+/// The door on a link's card when the owner could not be checked (#1977):
+/// it names nobody, and a press runs the preflight, which checks again.
+pub(crate) const VISIT_THIS_WORLD: &str = "Visit this world";
+
+/// The sign-in button on a link's card.
+const SIGN_IN_TO_ENTER: &str = "Sign in to enter";
+
+/// How a link's card leads (#1977).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CardLead {
+    /// The card may name the destination, as it always has
+    /// ([`super::entry::destination_line`]).
+    Named,
+    /// The card names nobody and says this instead: the owner could not
+    /// be checked.
+    Line(&'static str),
+    /// The card names nobody and says this instead: the owner refused, and
+    /// only the sign-in stands.
+    Closed(&'static str),
+}
+
+/// The frame's second line under `lead` (#1977).
+pub fn frame_note(lead: &CardLead) -> &'static str {
+    match lead {
+        CardLead::Named | CardLead::Line(_) => FRAME_NOTE,
+        CardLead::Closed(_) => FRAME_NOTE_CLOSED,
+    }
+}
+
+/// What a link's confirmation card shows, by the owner's opt-out check
+/// (#1977, owner decision of 2026-12-02): how it leads, and its buttons,
+/// primary first. Pure, so each answer's card is testable on its own.
+///
+/// `link_name` is as for [`card_buttons`]: the link's name while the
+/// Destination field still names the link's destination, `None` once it
+/// names another - the plain form, whatever the check said.
+///
+/// - Not answered yet: the card's pending state, as before the check.
+/// - Admitted: as before the check.
+/// - The owner opted out: no name, [`OPTED_OUT_LINE`], and only the sign-in.
+/// - Deactivated or suspended: no name, the card's own line for it
+///   ([`DEACTIVATED_LINE`], [`SUSPENDED_LINE`]), and only the sign-in.
+/// - Not checkable: no name, [`UNCHECKED_LINE`], and a door that names
+///   nobody, [`VISIT_THIS_WORLD`], beside the sign-in.
+pub fn link_card(
+    check: super::entry::OwnerCheck,
+    link_name: Option<&str>,
+    link_signs_in: bool,
+) -> (CardLead, Vec<(CardAction, String)>) {
+    use super::entry::OwnerCheck;
+    let lead = match check {
+        OwnerCheck::NotAsked | OwnerCheck::Checking | OwnerCheck::Answered(Ok(())) => {
+            CardLead::Named
+        }
+        OwnerCheck::Answered(Err(GuestRefusal::OptedOut)) => CardLead::Closed(OPTED_OUT_LINE),
+        OwnerCheck::Answered(Err(GuestRefusal::Deactivated)) => CardLead::Closed(DEACTIVATED_LINE),
+        OwnerCheck::Answered(Err(GuestRefusal::Suspended)) => CardLead::Closed(SUSPENDED_LINE),
+        OwnerCheck::Answered(Err(GuestRefusal::Unchecked)) => CardLead::Line(UNCHECKED_LINE),
+    };
+    let Some(name) = link_name else {
+        return (lead, card_buttons(None, link_signs_in).to_vec());
+    };
+    let sign_in = (CardAction::SignIn, String::from(SIGN_IN_TO_ENTER));
+    let buttons = match check {
+        OwnerCheck::NotAsked | OwnerCheck::Checking | OwnerCheck::Answered(Ok(())) => {
+            card_buttons(Some(name), link_signs_in).to_vec()
+        }
+        OwnerCheck::Answered(Err(GuestRefusal::Unchecked)) => {
+            let visit = (CardAction::Visit, String::from(VISIT_THIS_WORLD));
+            if link_signs_in {
+                vec![sign_in, visit]
+            } else {
+                vec![visit, sign_in]
+            }
+        }
+        OwnerCheck::Answered(Err(_)) => vec![sign_in],
+    };
+    (lead, buttons)
+}
+
+/// The text of a link card's lead line (#1977): the destination named,
+/// when the card may name it, or the line that names nobody.
+pub fn lead_text(lead: &CardLead, name: &str, resolving: bool) -> String {
+    match lead {
+        CardLead::Named => super::entry::destination_line(name, resolving),
+        CardLead::Line(line) | CardLead::Closed(line) => (*line).to_string(),
     }
 }
 
@@ -249,18 +373,32 @@ pub(crate) fn spawn_guest_begin_task(
     spawn_pos: Option<TargetPos>,
     spawn_yaw_deg: Option<f32>,
 ) {
+    let key = match &destination {
+        Destination::Handle(handle) => handle.clone(),
+        Destination::Did(did) => did.clone(),
+        Destination::Home => String::new(),
+    };
     let task = bevy::tasks::IoTaskPool::get().spawn(async move {
-        let room_did = preflight(
-            destination,
-            resolve_destination_handle,
-            crate::guest::open_to_guests,
-        )
-        .await?;
-        Ok(GuestAdmitted {
+        // The owner's answer, kept for the link card's label (#1977).
+        let answer = std::sync::Mutex::new(None);
+        let outcome = preflight(destination, resolve_destination_handle, |did| {
+            let answer = &answer;
+            async move {
+                let said = crate::guest::open_to_guests(did).await;
+                if let Ok(mut slot) = answer.lock() {
+                    *slot = Some(said);
+                }
+                said
+            }
+        })
+        .await
+        .map(|room_did| GuestAdmitted {
             room_did,
             spawn_pos,
             spawn_yaw_deg,
-        })
+        });
+        let said = answer.into_inner().ok().flatten();
+        (outcome, said.map(|said| (key, said)))
     });
     commands.spawn(GuestBeginTask(task));
 }
@@ -269,19 +407,32 @@ pub(crate) fn spawn_guest_begin_task(
 /// through [`install_guest_visit`] - the visit and the arrival, no identity
 /// and no relay - and a refused one puts its sentence on the card and
 /// leaves nothing behind, still on the sign-in screen.
+///
+/// The owner's answer is written to the link card's label when it is about
+/// the link's destination (#1977), so a "Visit this world" press the owner
+/// refuses turns the card into that refusal's card.
 pub fn poll_guest_begin_task(
     mut commands: Commands,
     mut tasks: Query<(Entity, &mut GuestBeginTask)>,
     mut next_state: ResMut<NextState<AppState>>,
     mut login_error: ResMut<LoginError>,
+    mut label: Option<ResMut<super::entry::DestinationLabel>>,
 ) {
     for (entity, mut task) in &mut tasks {
-        let Some(result) =
+        let Some((result, owner)) =
             futures_lite::future::block_on(futures_lite::future::poll_once(&mut task.0))
         else {
             continue;
         };
         commands.entity(entity).despawn();
+        if let (Some((key, said)), Some(label)) = (owner, label.as_deref_mut())
+            && label.did == key
+        {
+            label.check = super::entry::OwnerCheck::Answered(said);
+            if said.is_err() {
+                label.state = super::entry::LabelState::Unnamed;
+            }
+        }
         match result {
             Ok(admitted) => install_guest_visit(
                 &mut commands,
@@ -522,6 +673,136 @@ mod tests {
         );
     }
 
+    /// **A link's card follows the owner's check** (#1977, owner decision
+    /// of 2026-12-02). Admitted, or not answered yet, is the card as before;
+    /// an owner who opted out is named nowhere and only the sign-in stands;
+    /// a deactivated or suspended one says so with only the sign-in; one
+    /// that could not be checked is named nowhere but keeps a door that
+    /// names nobody. Once the field names another destination it is the
+    /// plain form, and a link that signs in somewhere leads with the
+    /// sign-in.
+    #[test]
+    fn a_links_card_follows_the_owners_check() {
+        use super::super::entry::OwnerCheck;
+        let name = Some("@alice.bsky.social");
+        let visit = |label: &str| (CardAction::Visit, label.to_string());
+        let sign_in = (CardAction::SignIn, String::from("Sign in to enter"));
+        for pending in [
+            OwnerCheck::NotAsked,
+            OwnerCheck::Checking,
+            OwnerCheck::Answered(Ok(())),
+        ] {
+            assert_eq!(
+                link_card(pending, name, false),
+                (CardLead::Named, card_buttons(name, false).to_vec()),
+                "{pending:?}"
+            );
+        }
+        assert_eq!(
+            link_card(
+                OwnerCheck::Answered(Err(GuestRefusal::OptedOut)),
+                name,
+                false
+            ),
+            (CardLead::Closed(OPTED_OUT_LINE), vec![sign_in.clone()])
+        );
+        // The card's own lines, never the door's "cannot be visited" above
+        // a "Sign in to enter" (M2).
+        for (gone, line) in [
+            (GuestRefusal::Deactivated, DEACTIVATED_LINE),
+            (GuestRefusal::Suspended, SUSPENDED_LINE),
+        ] {
+            assert_eq!(
+                link_card(OwnerCheck::Answered(Err(gone)), name, false),
+                (CardLead::Closed(line), vec![sign_in.clone()]),
+                "{gone:?}"
+            );
+            assert!(!line.contains("cannot be visited"), "{line}");
+        }
+        assert_eq!(
+            DEACTIVATED_LINE,
+            "The account that owns this world is deactivated."
+        );
+        assert_eq!(
+            SUSPENDED_LINE,
+            "The account that owns this world has been suspended."
+        );
+        // Under a refusal the frame drops "A link chose this destination."
+        // and keeps the way elsewhere (L7); the rest keep the whole line.
+        for refused in [
+            GuestRefusal::OptedOut,
+            GuestRefusal::Deactivated,
+            GuestRefusal::Suspended,
+        ] {
+            let (lead, _) = link_card(OwnerCheck::Answered(Err(refused)), name, false);
+            assert_eq!(
+                frame_note(&lead),
+                "Clear the field below to go to your own world instead.",
+                "{refused:?}"
+            );
+        }
+        for open in [
+            OwnerCheck::Answered(Ok(())),
+            OwnerCheck::Checking,
+            OwnerCheck::Answered(Err(GuestRefusal::Unchecked)),
+        ] {
+            let (lead, _) = link_card(open, name, false);
+            assert_eq!(
+                frame_note(&lead),
+                "A link chose this destination. Clear the field below to go to your own world instead.",
+                "{open:?}"
+            );
+        }
+        let unchecked = OwnerCheck::Answered(Err(GuestRefusal::Unchecked));
+        assert_eq!(
+            UNCHECKED_LINE,
+            "Overlands could not check whether this world is open to guests."
+        );
+        assert_eq!(
+            link_card(unchecked, name, false),
+            (
+                CardLead::Line(UNCHECKED_LINE),
+                vec![visit(VISIT_THIS_WORLD), sign_in.clone()]
+            )
+        );
+        assert_eq!(
+            link_card(unchecked, name, true).1,
+            vec![sign_in.clone(), visit(VISIT_THIS_WORLD)],
+            "a link that signs in somewhere leads with the sign-in"
+        );
+        // No refusal's card names anybody, in its lead or its buttons.
+        for refusal in [
+            GuestRefusal::OptedOut,
+            GuestRefusal::Unchecked,
+            GuestRefusal::Deactivated,
+            GuestRefusal::Suspended,
+        ] {
+            let (lead, buttons) = link_card(OwnerCheck::Answered(Err(refusal)), name, false);
+            let text = lead_text(&lead, "@alice.bsky.social", false);
+            assert!(!text.contains("alice"), "{refusal:?}: {text}");
+            for (_, label) in &buttons {
+                assert!(!label.contains("alice"), "{refusal:?}: {label}");
+            }
+            // With no door, Enter signs in.
+            if !buttons
+                .iter()
+                .any(|(action, _)| *action == CardAction::Visit)
+            {
+                assert_eq!(
+                    enter_presses(buttons[0].0, true, false),
+                    Some(CardAction::SignIn),
+                    "{refusal:?}"
+                );
+            }
+            // An edited field is the plain form, whatever the check said.
+            assert_eq!(
+                link_card(OwnerCheck::Answered(Err(refusal)), None, false).1,
+                card_buttons(None, false).to_vec(),
+                "{refusal:?}"
+            );
+        }
+    }
+
     /// The link's name and pose belong to the link's destination: they stay
     /// while the field still names it, however it is spelt, and go the
     /// moment it names somewhere else.
@@ -570,8 +851,13 @@ mod tests {
 
     /// A finished task with `outcome`, spawned into `app`.
     fn spawn_finished(app: &mut App, outcome: GuestOutcome) {
+        spawn_finished_with(app, outcome, None);
+    }
+
+    /// [`spawn_finished`], with the owner's answer the preflight learnt.
+    fn spawn_finished_with(app: &mut App, outcome: GuestOutcome, owner: OwnerAnswer) {
         let pool = bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default);
-        let task = pool.spawn(async move { outcome });
+        let task = pool.spawn(async move { (outcome, owner) });
         let give_up_at = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while !task.is_finished() && std::time::Instant::now() < give_up_at {
             std::thread::yield_now();
@@ -642,6 +928,44 @@ mod tests {
                 .contains_resource::<crate::state::CurrentRoomDid>()
         );
         assert_eq!(app.world().resource::<LoginError>().0, Some(refusal));
+    }
+
+    /// **A refused press turns the link card into the refused card**
+    /// (#1977, L4): the preflight's answer for the link's own destination
+    /// is written to the label, so a "Visit this world" the owner refuses
+    /// leaves the opted-out card behind, not the Unchecked one. An answer
+    /// about another destination is not borrowed.
+    #[test]
+    fn a_preflights_answer_for_the_links_destination_settles_the_card() {
+        use super::super::entry::{DestinationLabel, LabelState, OwnerCheck};
+        let did = "did:plc:abcdefghijklmnopqrstuvwx";
+        for (key, want) in [
+            (did, OwnerCheck::Answered(Err(GuestRefusal::OptedOut))),
+            (
+                "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+                OwnerCheck::Answered(Err(GuestRefusal::Unchecked)),
+            ),
+        ] {
+            let mut app = poll_app();
+            app.insert_resource(DestinationLabel {
+                did: did.into(),
+                state: LabelState::Unnamed,
+                check: OwnerCheck::Answered(Err(GuestRefusal::Unchecked)),
+            });
+            let sentence = GuestRefusal::OptedOut.sentence().to_string();
+            spawn_finished_with(
+                &mut app,
+                Err(sentence.clone()),
+                Some((key.to_string(), Err(GuestRefusal::OptedOut))),
+            );
+            app.update();
+            assert_eq!(
+                app.world().resource::<DestinationLabel>().check,
+                want,
+                "{key}"
+            );
+            assert_eq!(app.world().resource::<LoginError>().0, Some(sentence));
+        }
     }
 
     /// A preflight still running when the sign-in screen goes is dropped,

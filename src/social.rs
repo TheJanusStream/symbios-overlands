@@ -267,6 +267,11 @@ pub struct MutualEntry {
     pub handle: String,
     /// Bsky display name; `None` when unset or empty.
     pub display_name: Option<String>,
+    /// Whether the account asked apps not to show it to people who are not
+    /// signed in (#1970), by the rule [`crate::guest::admission`] applies to
+    /// a world's owner. The gateway leaves such an account out of a guest's
+    /// list; a signed-in viewer sees it.
+    pub opted_out: bool,
 }
 
 /// A resolved mutuals listing. `truncated` is true when either direction
@@ -408,6 +413,24 @@ struct ProfileView {
     handle: String,
     #[serde(rename = "displayName", default)]
     display_name: Option<String>,
+    /// The labels on the account (#1970), read for the one a guest's list
+    /// honours. `None` when the list is there but does not read: one odd
+    /// label must not fail the whole page for every viewer, and an account
+    /// whose labels cannot be read counts as opted out ([`Self::opted_out`]).
+    #[serde(
+        default = "crate::guest::no_labels",
+        deserialize_with = "crate::guest::lenient_labels"
+    )]
+    labels: Option<Vec<crate::guest::ProfileLabel>>,
+}
+
+impl ProfileView {
+    /// Whether the account asked not to be shown to people who are not
+    /// signed in, by [`crate::guest::admission`]'s rule - and, failing
+    /// closed, whether its labels could not be read.
+    fn opted_out(&self) -> bool {
+        crate::guest::hidden_from_guests(self.labels.as_deref())
+    }
 }
 
 /// One page of either `getFollows` or `getFollowers`. The two lexicons
@@ -508,14 +531,23 @@ fn clamp_display_name(raw: Option<String>) -> Option<String> {
 const MAX_DISPLAY_NAME_CHARS: usize = 48;
 
 fn intersect_mutuals(follows: Vec<ProfileView>, followers: &[ProfileView]) -> Vec<MutualEntry> {
-    let follower_dids: std::collections::HashSet<&str> =
-        followers.iter().map(|p| p.did.as_str()).collect();
+    // Each follower's opt-out, so an account either side lists as opted out
+    // counts as opted out (#1970): the two pages are two reads of the same
+    // profile, and the list a guest sees fails closed between them.
+    let mut follower_opted_out: HashMap<&str, bool> = HashMap::new();
+    for p in followers {
+        *follower_opted_out.entry(p.did.as_str()).or_default() |= p.opted_out();
+    }
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut mutuals: Vec<MutualEntry> = follows
         .into_iter()
-        .filter(|p| follower_dids.contains(p.did.as_str()))
-        .filter(|p| seen.insert(p.did.clone()))
-        .map(|p| MutualEntry {
+        .filter_map(|p| {
+            let follower_side = *follower_opted_out.get(p.did.as_str())?;
+            Some((p, follower_side))
+        })
+        .filter(|(p, _)| seen.insert(p.did.clone()))
+        .map(|(p, follower_side)| MutualEntry {
+            opted_out: p.opted_out() || follower_side,
             did: p.did,
             handle: p.handle,
             display_name: clamp_display_name(p.display_name),
@@ -579,6 +611,7 @@ mod tests {
             did: did.into(),
             handle: handle.into(),
             display_name: name.map(str::to_owned),
+            labels: Some(Vec::new()),
         }
     }
 
@@ -614,6 +647,107 @@ mod tests {
         assert_eq!(
             mutuals[0].display_name, None,
             "first occurrence wins; whitespace-only names drop to None"
+        );
+    }
+
+    /// **A graph page's profiles carry their labels** (#1970), read the way
+    /// [`crate::guest::admission`] reads an owner's: the opt-out label with
+    /// `neg` absent applies, the same label with `neg: true` is withdrawn, a
+    /// profile with no `labels` key carries none - and a label list that
+    /// does not read fails closed for that account without failing the
+    /// page every viewer's list comes from.
+    #[test]
+    fn a_profile_view_decodes_its_labels_with_and_without_neg() {
+        use crate::guest::{NO_UNAUTHENTICATED, ProfileLabel};
+        let page: GraphPage = serde_json::from_value(serde_json::json!({
+            "follows": [
+                {
+                    "did": "did:plc:opted", "handle": "opted.example",
+                    "labels": [{
+                        "src": "did:plc:opted", "uri": "at://did:plc:opted/app.bsky.actor.profile/self",
+                        "val": NO_UNAUTHENTICATED, "cts": "2026-12-01T00:00:00Z"
+                    }]
+                },
+                {
+                    "did": "did:plc:withdrawn", "handle": "withdrawn.example",
+                    "labels": [{
+                        "src": "did:plc:withdrawn", "uri": "at://did:plc:withdrawn/app.bsky.actor.profile/self",
+                        "val": NO_UNAUTHENTICATED, "neg": true, "cts": "2026-12-01T00:00:00Z"
+                    }]
+                },
+                { "did": "did:plc:plain", "handle": "plain.example" },
+                { "did": "did:plc:odd", "handle": "odd.example", "labels": [{ "neg": false }] }
+            ],
+            "cursor": null
+        }))
+        .expect("one odd label list does not fail the page");
+        let by_did = |did: &str| {
+            page.follows
+                .iter()
+                .find(|p| p.did == did)
+                .unwrap_or_else(|| panic!("{did}"))
+        };
+        assert_eq!(
+            by_did("did:plc:opted").labels,
+            Some(vec![ProfileLabel {
+                val: NO_UNAUTHENTICATED.into(),
+                neg: None,
+            }])
+        );
+        assert_eq!(
+            by_did("did:plc:withdrawn").labels,
+            Some(vec![ProfileLabel {
+                val: NO_UNAUTHENTICATED.into(),
+                neg: Some(true),
+            }])
+        );
+        assert_eq!(by_did("did:plc:plain").labels, Some(Vec::new()));
+        assert_eq!(by_did("did:plc:odd").labels, None);
+
+        assert!(by_did("did:plc:opted").opted_out());
+        assert!(!by_did("did:plc:withdrawn").opted_out());
+        assert!(!by_did("did:plc:plain").opted_out());
+        assert!(by_did("did:plc:odd").opted_out(), "unreadable fails closed");
+    }
+
+    /// **A mutual built from an opted-out profile is marked** (#1970), and
+    /// one whose opt-out was withdrawn is not. Either page saying so is
+    /// enough: the follows side supplies the row, but the followers side is
+    /// the same account read again.
+    #[test]
+    fn a_mutual_built_from_an_opted_out_profile_is_marked() {
+        use crate::guest::{NO_UNAUTHENTICATED, ProfileLabel};
+        let labelled = |did: &str, neg: Option<bool>| ProfileView {
+            labels: Some(vec![ProfileLabel {
+                val: NO_UNAUTHENTICATED.into(),
+                neg,
+            }]),
+            ..profile(did, &format!("{}.example", &did[8..]), None)
+        };
+        let follows = vec![
+            labelled("did:plc:opted", None),
+            labelled("did:plc:withdrawn", Some(true)),
+            profile("did:plc:plain", "plain.example", None),
+            profile("did:plc:otherside", "otherside.example", None),
+        ];
+        let followers = vec![
+            profile("did:plc:opted", "opted.example", None),
+            profile("did:plc:withdrawn", "withdrawn.example", None),
+            profile("did:plc:plain", "plain.example", None),
+            labelled("did:plc:otherside", None),
+        ];
+        let marked: Vec<(String, bool)> = intersect_mutuals(follows, &followers)
+            .into_iter()
+            .map(|m| (m.did, m.opted_out))
+            .collect();
+        assert_eq!(
+            marked,
+            vec![
+                ("did:plc:opted".to_string(), true),
+                ("did:plc:otherside".to_string(), true),
+                ("did:plc:plain".to_string(), false),
+                ("did:plc:withdrawn".to_string(), false),
+            ]
         );
     }
 
