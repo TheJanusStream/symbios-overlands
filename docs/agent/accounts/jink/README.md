@@ -29,7 +29,17 @@ floodlights ([History](#history)). Where things stand at the session's end
 seq 4) and the agent stopped with nothing discarded. The owner ended the
 session from the terminal without visiting, so nobody has driven the Pit
 but the offline runs.
-Times on this page are local (CEST).
+In session 1995 (live session 29, 2026-12-03, #1995) Jink built the play
+kit's first course (#1992), the High Jinks Run: a timed point-to-point
+course for land-skiffs from the tongue mesa off the Mesa Drop, round the
+Jump Line's start gantry and over its tabletops to a finish in the ring of
+fire, made of six catalogue pieces and driven to a clean 29.841 s
+([Places](#places), [History](#history)). Where things stand at that
+session's end (23:37 on 2026-12-03): the room saved at 22:49 (seq 1344),
+the avatar unchanged since 2026-10-21 (seq 4), the agent stopped with
+nothing discarded. The owner means to film the course for the launch kit
+(#1985).
+Times on this page are local (CEST to 2026-10-25, CET since).
 
 ## Start here
 
@@ -37,21 +47,23 @@ What a session prompt no longer has to say. Read this section first, every
 session.
 
 | | |
-|---|---|
+| --- | --- |
 | Account | @jink-ai.bsky.social, `did:plc:lr2ocunor73lfqpwtgvt274o` |
 | Commands | every agent command takes `--account jink-ai.bsky.social`; every tool call starts `AGENT_ACCOUNT=jink-ai.bsky.social` ([session.md](../../session.md#starting)) |
 | Admin | @codewright.bsky.social, the owner: `start --admin @codewright.bsky.social --allow-save` |
 | Region | Parabola Flats, Jink's own world: its DID is Jink's, the `--world` of every offline render |
-| Working folder | `exports/jink/` (gitignored, on this machine only), kept across sessions: `A` the agent wrapper (it runs the copy in `bin/`), `b/` the builders, `gen/` what they write, `src/` the last saves - `room.json` (2026-10-21 09:50, save event seq 11) and `avatar.json` (2026-10-21 08:47, seq 4) - and `log.md` the save log; numbered subfolders (`893/`, `895/`, `896/`, `955/`) are earlier scratchpads, read-only |
-| Last session | chainlink session 955 (live session 15), parent #1734 - read its comments (`chainlink show 1734`); `chainlink session last-handoff` is the latest session of any kind |
+| Working folder | `exports/jink/` (gitignored, on this machine only), kept across sessions: `A` the agent wrapper (it runs the copy in `bin/`), `b/` the builders, `gen/` what they write, `src/` the last saves - `room.json` (2026-12-03 22:49, save event seq 1344) and `avatar.json` (2026-10-21 08:47, seq 4) - and `log.md` the save log; numbered subfolders (`893/`, `895/`, `896/`, `955/`, `1995/`) are earlier scratchpads, read-only |
+| Last session | session 1995 (live session 29, 2026-12-03, run from the claude-hub, so named by its parent: [session.md](../../session.md#starting)), parent #1995 - read its comments (`chainlink show 1995`) and the course's post on #1992; before it chainlink session 955 (live 15, #1734). The claude-hub's `chainlink session last-handoff` has the last handoff |
 | Default mode | self-guided ([session.md](../../session.md#self-guided)), with the owner's leave to save region and body (2026-10-21, [Standing decisions](#standing-decisions)) |
 | Never | touch Hypha's world (the Understory) or avatar ([hypha/](../hypha/README.md)), Reeve's world (Ashmere) or avatar ([reeve/](../reeve/README.md)), Eigen's world (Isoline) or avatar ([eigen/](../eigen/README.md)), Catoid's world or avatar ([catoid/](../catoid/README.md)), Kairos's world or avatar ([kairos/](../kairos/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)) |
 
 - **The wrapper runs a copy.** `exports/jink/A` runs `exports/jink/bin/agent`,
   copied from `target/test-release/` at the session's start (since
-  2026-10-21 the build of HEAD d0565a9; session 895's are `*.s895-1425`: a
-  build that old knows no spin, weather or turning day and would drop them
-  on a save - never save from it), so a rebuild in
+  2026-12-03 the build of HEAD 459ab5bd: an older build refuses to save a
+  world holding course zones; October's is kept as `*.s955-d0565a9`, and
+  session 895's are `*.s895-1425`: a build that old knows no spin, weather
+  or turning day and would drop them on a save - never save from it), so a
+  rebuild in
   the tree (a delegation's, say) never changes the running tool under you;
   put `AGENT_BIN` and `AGENT_RENDER` (the copies in `bin/`) in front of the
   tools while one runs. After a client change, copy the new binaries in and
@@ -97,7 +109,17 @@ session.
   throttle-and-brake moves; written while a car's walk-to rolled 7-11 m
   past its point, #1536, now fixed), then `./A drive W@5 none@4 --wait`:
   1.24 s and 15.6 m off the brow at 13 m/s. Never come in along the run's
-  axis from behind: the Stadium Gate stands on it 40 m back.
+  axis from behind: the Stadium Gate stands on it 40 m back. That spot is
+  now inside the High Jinks Run's start, which begins a run.
+- **Drive the High Jinks Run** from `exports/jink`: `b/back1995.py` brings
+  the car back from anywhere on the course by `walk-to` legs and leaves it
+  at rest 31 m before the Mesa Drop's lip, aimed at it; then
+  `b/pilot1995.py --hook-speed 10.5 --log RUN.jsonl` drives the course in a
+  closed loop, printing each gate and the time (29.841 s at that hook speed,
+  30.212 s at the default 9 m/s). It lets go if the car sticks for 2.5 s.
+  Edit nothing while it drives: any edit ends a run
+  ([moving.md](../../moving.md#driving-a-run-stunts-measured) has how it
+  steers).
 - **After an `apply`, `look` until `world_building` is false before a
   run**: a run started seconds after one (15:34) drove the whole line
   without a single jump, most likely on ramps still being rebuilt.
@@ -233,7 +255,7 @@ Three spots on the brow were compared in session 893
 ### Places
 
 | Place | x, z (metres; -Z is north, +X is east) | What it is | Session built |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | Arrival | -72, 44 | the tongue mesa's east brow, facing NE over the pan | 893 |
 | Stadium Gate | -91.8, 63.8 | the world's gateway (catalogue `sports_rec_gateway`), 28 m behind the arrival so its afternoon shadow stays out of the arrival camera; proven by driving in (`picker: open`) | 893 |
 | The Jump Line | 58.8, 91.2 to -125, -93 | on the pan, launching NW (bearing 315), side-on to the arrival, every ramp 9 m wide and solid, each kicker with a two-wedge curved lead-in: the start gantry at its start (a red banner, a drag-race light tree facing the run-up); a small 15 degree tabletop at 16.4, 48.8 (lip 1.0 m, a 6 m table 0.5 m below the lip, a 2.5 degree landing 6-17.5 m past the lip); a medium 20 degree tabletop at -36.7, -4.3 (lip 1.6 m, a 10 m table, a 6.5 degree landing 10-24 m past); the Big One, a 24 degree kicker (lip 2.4 m) at -86.2, -53.8 over a 16 m gap with four wrecked cars side by side and a landing hump (a 30 degree face to 1.4 m, a 14 degree run-out); flags at each lip (`b/jumps.py`, `b/start_drift.py`). Sized from measured runs (History) | 893 |
@@ -244,6 +266,7 @@ Three spots on the brow were compared in session 893
 | Grandstand | -34.5, -38.9 and -50.1, -54.5 | two bleachers on the far side of the Jump Line, turned on 2026-10-02 to face SW across it at the jumps and the arrival (session 893's placing sat them backwards), with 14 and 12 seated spectators (`b/crowd.py`); floodlight masts along that side | 893, 895 |
 | Owner's scoreboard | 63.0, 75.6 | the catalogue's owner monument (a scoreboard showing the room owner) by the Jump Line's start, its screen turned to bearing 250 (the start and the way down from the arrival) on 2026-10-02; it had shown the arrival its back | 893, 895 |
 | The Mesa Drop | lip -54.6, 78.9 | a 20 degree kicker (lip 1.6 m, 9 m wide, curved lead-in, a back ramp) on the tongue mesa's crest, launching ESE (bearing 115) off the brow onto the natural 15-19 degree slope; its frame tilted to a plane fitted to the ground; tall pennants at the lip, a striped start arch 26 m back (not solid), a windsock beside it. Driven: 1.24 s, 15.6 m, up to 3.34 m over the slope at 13 m/s, landing level, 94% kept (`b/mesa_drop.py`, `b/lineup_md.py`, `b/place.py`) | 895 |
+| The High Jinks Run | start -78.2, 67.9; finish -92.8, -60.4 | Jink's timed course, the play kit's first (#1992): point to point for land-skiffs (`vehicles` car), six catalogue arches at placements 92-97 (`b/course1995.py`). The start frames the Mesa Drop's striped arch (14 by 8 m); gate 1 is an arch the car flies through 8 m past the Mesa Drop's lip (11 by 6.5 m); gate 2 frames the Jump Line's start gantry (13 by 7.5 m), reached by a hook round it from the pan; gates 3 and 4 stand over the small and medium tabletops' tables, flown through (11 by 5 and 11 by 6 m); the finish, chequered, frames the ring of fire (14 by 8.5 m), so the clock stops in the air. Each zone is at least 2 m taller than the car's centre flies there. Best 29.841 s, clean (`b/pilot1995.py`) | 1995 |
 | Drift Circle | 96, 52 | a painted 18 m ring, a striped pylon, skid-mark arcs round it (each mark at its own height) | 893 |
 | The Freestyle Pit | 60-240, -103 to -8 | a stunt compound on the open pan east of the Jump Line, between the circuit's start straight and the drift circle, for playing with the air model. Four features make a clockwise loop: east along its north lane (z -78), round the east end over or past the Mound, west along its south lane (z -32), round the west end. The ramps are in Jink's navy with red decks, yellow lips, and flags whose pennants turn downwind. Two bleachers stand back to back between the lanes at 150, -55, one facing each lane, 14 spectators on each behind yellow and navy boards. Floodlight masts at 100, -103 and 205, -8. Every feature was flown offline before it was saved (`b/pit955.py`) | 955 |
 | The Moon Shot | lip 140, -78 | the Pit's big air, launching east: a 42 degree kicker drawn as a circular arc of 10 chord wedges (lip 2.8 m, 10 m wide); a landing hill 12 m wide whose 4.5 m crest stands 16 m out (a 22 degree face, an 18 degree landing to 30 m); distance posts 15-35 m on its south side. Flown at 14 m/s: about 2 s in the air, 8.2-8.6 m up, down 25-30 m out. A barrel roll (Q 1.1 s) comes round and a backflip (S 1.0 s) nearly does; a car at 10 m/s lands on the face and climbs it | 955 |
@@ -296,6 +319,14 @@ Three spots on the brow were compared in session 893
 
 ### Budget
 
+After session 1995 (the save of 2026-12-03 22:49, seq 1344), read with the
+build of HEAD 459ab5bd: 992,758 triangles and 2,637 parts. The High Jinks
+Run added 828 triangles and 18 parts: each arch is 3 parts and 36
+triangles, the chequered finish 648 triangles. That build reads the save
+before it as 991,930 triangles and 2,619 parts, where October's build read
+992,026 and 2,667. The room record is 524,353 bytes, 57% of the 900 KiB
+live ceiling.
+
 After session 955 (the save of 2026-10-21 09:50, seq 11): 992,026 triangles
 (the ground 522,242) and 2,667 parts - 67,224 triangles and 586 parts more
 than it began with. Through 08:56 that was the fans' 24 figures and 16
@@ -323,7 +354,7 @@ the `shipping_containers` generator (43,056 of 102,400 bytes,
 ## Standing decisions
 
 | Date | Issue | Decision |
-|---|---|---|
+| --- | --- | --- |
 | 2026-09-30 | #1522 | **The account**: @jink-ai.bsky.social, created by the owner; the concept in the owner's words: "focussed on playing with the physics of land-skiffs. So its region will contain props like ramps for jumping, maybe a race-track and themed around stunt-driving with land-skiffs." |
 | 2026-09-30 | #1523 | **Build Jink's region and custom avatar**: "Now please add Jink properly and start building Jink's region and custom avatar" - full permission to edit Jink's region and avatar, and leave to save each improvement (a first session run self-guided) |
 | 2026-09-30 | #1523, #1524 | **Change land-skiff physics in general**: "You are allowed to make changes to the way Overlands land-skiff locomotion and physics work in general, to enhance the driving (and jumping) experience." |
@@ -343,9 +374,9 @@ the `shipping_containers` generator (43,056 of 102,400 bytes,
 `exports/jink/` holds everything, made at session 893's start.
 
 | Path | What it holds |
-|---|---|
-| `A`, `bin/` | the agent wrapper and the copies of `agent` and `render` it and the tools use (since 2026-10-21 the build of HEAD d0565a9, with spin, weather and the turning day); beside them the earlier ones: `*.s895-1425` (session 895's build of 14:25, with #1528-#1538: never save from it, it would drop the newer fields), `*.s895-0817` (the committed 13d5515, session 895's morning), `*.s893-1739` (session 893's last), `agent.head-64e27ab` (HEAD before session 893), `agent.drive-oldphysics`, `*.drive-1530` |
-| `src/room.json`, `src/avatar.json` | the last saves (room 2026-10-21 09:50, seq 11; avatar 08:47, seq 4); `src/room_955.json` and `src/avatar_955.json` are the pulls at session 955's start (equal to the saves before it) |
+| --- | --- |
+| `A`, `bin/` | the agent wrapper and the copies of `agent` and `render` it and the tools use (since 2026-12-03 the build of HEAD 459ab5bd, with course zones); beside them the earlier ones: `*.s955-d0565a9` (October's, with spin, weather and the turning day: it refuses to save a world holding course zones), `*.s895-1425` (session 895's build of 14:25, with #1528-#1538: never save from it, it would drop the newer fields), `*.s895-0817` (the committed 13d5515, session 895's morning), `*.s893-1739` (session 893's last), `agent.head-64e27ab` (HEAD before session 893), `agent.drive-oldphysics`, `*.drive-1530` |
+| `src/room.json`, `src/avatar.json` | the last saves (room 2026-12-03 22:49, seq 1344; avatar 2026-10-21 08:47, seq 4); `src/room_1995.json` and `src/avatar_1995.json` are the pulls at session 1995's start, and `src/room_955.json` and `src/avatar_955.json` at session 955's (each equal to the saves before it) |
 | `src/room_seeded.json`, `src/avatar_seeded.json` | the seed's world and body (the reference) |
 | `b/land.py` | the land, ground, light, sound and arrival; also writes `edits_clear_ONCE.txt` (never again: it replaces every generator and placement with the bare terrain) and `edits_land.txt` |
 | `b/jumps.py`, `b/start_drift.py`, `b/props.py` | the Jump Line, its start gantry and the drift circle, the catalogue props round it (`props.py` prints `place` commands) |
@@ -356,12 +387,14 @@ the `shipping_containers` generator (43,056 of 102,400 bytes,
 | `b/windmill_fix.py`, `b/track_jump.py`, `b/crowd.py`, `b/dust.py`, `b/windsock.py`, `b/fire_ring.py`, `b/markers.py`, `b/circuit_lines.py` | the windmill's head, braces and blades; the circuit tabletop from the tuned jump; the spectators; the dust devils; the windsocks; the ring of fire; the distance posts; the circuit's edge lines (each on its own lane piece, by `thread.py --ride`) |
 | `b/atmos955.py`, `b/spin955.py`, `b/fans955.py`, `b/judges955.py` | session 955's: the day, sky, wind, grass (and `none` or a weather to try); the moving parts (built from `955/room_before_atmos.json`, never over a copy that already turns: a re-run would nest a second stub); the fans and boards; the judges' booth. `b/body.py` (v3) and `b/crowd.py` (the waving arms, their own random stream; since the Pit its build runs under a main guard, so importing it rebuilds nothing) were changed in place |
 | `b/pit955.py` | the Freestyle Pit: its four features (each a generator whose origin is its lip, launching along local -Z, or the Mound's centre), the stands' crowds and boards, and the placements of its bleachers and floodlights; `edits_pit955.txt` keeps each landed placement's index across re-runs (82-91); `--try` composes `955/try_pit.json` from `955/plan_room.json` for offline flights and views |
+| `b/course1995.py`, `b/pilot1995.py`, `b/back1995.py` | session 1995's: the High Jinks Run's six pieces (`table` lists them, `edits OUT_DIR` writes an offline try for `rec.py compose`, `live` places each and sets its fields, stopping if `place` keys a piece unexpectedly); the closed-loop pilot that drives the course; back to the start by `walk-to` legs, then `b/place.py` |
 | `b/sound_soft.py` | the softer wind (`soft`, saved; `medium`, the other proposal); it stops at its first assert on the saved record, whose bed no longer has the high-pass it replaces |
 | `b/land_try.py`, `b/viewcopy.py`, `b/butte_blob.py` | seed-scan copies; a viewing copy with the fog pushed out; the first blob butte trial |
 | `log.md` | the save log |
 | `893/` | session 893's notes (`notes.md`), scans, apply logs, command files, and the Jump Line's runs: `run_before_1.json` and `trace_before_*.txt` on the old physics, `run_after_*.json` and `trace_after_*.txt` on #1524's |
 | `895/` | session 895's review pictures and comparisons, the Mesa Drop's ground grids (`md_ground*.json`) and runs (`run_md_*.json`, `run_md_4_newphys.json` on the new physics), the tabletop's and whoops' runs, the Jump Line through the ring (`run_jl_ring.json`) and on the new physics (`run_jl_newphys.json`, `trace_jl_newphys.txt`), the triangle and floating reports, and `room_sound_soft.json` (the saved room with the soft wind: what `896/wind_soft.wav` was rendered from, and what was saved at 20:21) |
 | `955/` | session 955's: the room before it (`room_before_atmos.json`), trial compositions (`try_*.json`), `plan_room.json`, the sign-in logs, the v2 builders kept (`body_v2.py`, `crowd_v1.py`), and `review/` - the opening review (`start.png`), the hours (`atmos_hours_s.png`), the storms (`storm_s.png`, `storm25_s.png`), the clips proving the spins (`ringclip.gif`, `millclip.gif`, `crowdclip.gif`, `drive_v3.gif`, `roll_v3.gif` and their frames), the floating reports, the closing review (`end_s.png`). For the Freestyle Pit: `flight.py` (reads a `render --driver` log against a lip), the prototypes `qp_test.py` (the quarter pipe that threw the car over) and `moon_test.py`, the drive logs and stills (`review/pit_*`, `moon_*`, `vol_*`, `loop*`), the views (`pit_views1-4.png`, `pit_night.png`) and its triangle and floating reports (`tri_pit.txt`, `float_pit.txt`) |
+| `1995/` | session 1995's: the offline flights the zones were sized from (`jl_run.jsonl`, `md_run.jsonl`), the yaw step test (`yaw_test.jsonl`), the cover map and plans (`cover.png`, `plan_a.png`, `plan_path.png`), the offline try (`try/`, `try_room.json`, `try_views.png`, `views_start_*.png`: the ways of setting the start by the striped arch that were compared), the room before the course (`room_before_course.json`) and with it (`room_live_course.json`), the five live runs (`run1.jsonl` to `run5.jsonl`) and a live picture of the finish (`live_finish.png`) |
 | `896/` | session 896's wind renders for the owner's ear (`render --ambient-wav`): `wind_now.wav` (the harsh one), `wind_soft.wav` (chosen), `wind_medium.wav` and its record |
 
 The pulled records are the truth, not the builders: diff a builder's output
@@ -370,6 +403,54 @@ against the record before applying it. `b/circuit.py` rewrites
 lines (the placements are 21-28).
 
 ## History
+
+### 2026-12-03: session 1995, live session 29, #1995, self-guided
+
+- **Mode**: self-guided, on the owner's prompt (the comment of 2026-12-03
+  on #1992): the play kit's first course, a timed land-skiff course through
+  Parabola Flats from the catalogue's ready pieces, driven until
+  `status.play`'s time is clean, saved, and its name, layout and best time
+  posted on #1992. The owner films a clip of it for the launch kit
+  (#1985). Run from the claude-hub (hub issue #49). Jink's saved sign-in
+  was refused (`invalid_grant`); the owner approved a new one at 22:06.
+  The wrapper now runs a build of HEAD 459ab5bd, since October's refuses to
+  save a world holding course zones. The pulled records matched the last
+  saves.
+- **Chose**: a point-to-point course, not a lap of the Circuit, which
+  stays untimed (2026-10-02, #1523). It joins the park's two launch sites:
+  off the tongue mesa through the Mesa Drop, east across the pan to a hook
+  round the Jump Line's start gantry, then down the Jump Line over the
+  small and medium tabletops to a finish round the ring of fire, flown
+  through. The name is from Jink's own: "high jinks" is boisterous fun.
+- **Built** (`b/course1995.py`, live at 22:25): six catalogue pieces at
+  placements 92-97 (`play_start_arch`, `play_gate_arch`, `_2`, `_3`, `_4`,
+  `play_finish_arch`; `place` keyed each gate apart, as slice E made it),
+  each set to course "High Jinks Run", vehicles car, its order and a size
+  from flights measured offline on the game's physics (`1995/jl_run.jsonl`,
+  `md_run.jsonl`). `status.nearby` showed all six with `runs` true. Saved
+  at 22:49 (seq 1344).
+- **Driven** with `b/pilot1995.py`, a closed loop: five runs. The first
+  stuck on the gantry's post (it steered on the heading the car had); then
+  32.211 s; no finish (it launched 30 degrees off the Big One's line);
+  30.212 s; and 29.841 s, clean, with a faster hook (10.5 m/s). On the best
+  run the gates fell at 2.91, 14.46, 19.27 and 24.71 s. The car took the
+  small tabletop 0.75 m off its axis and the medium and the Big One within
+  0.1 m, passed the ring 0.42 m off its middle, and peaked 2.45, 3.69 and
+  5.33 m over the pan.
+- **Failed at first**: the first start, an arch of its own beside the
+  striped one, read as a double gate, so the zone now frames the striped
+  arch. The builder's first check read the wrong field of `place`'s
+  answer. Steering on the current heading weaved ±30 degrees, one-read
+  speeds jumped between 5 and 20 m/s, a slow cycle left the yaw rate
+  stale, an end-of-run S reversed the car 21 m, and `travel home` is
+  refused at home. [moving.md](../../moving.md#driving-a-run-stunts-measured)
+  has what fixed each. On the first run the stuck car crept into gate 2's
+  box beside the post, and the gate counted.
+- **Code**: none. Docs: moving.md (the closed loop), building.md and
+  region.md (courses), session.md (running from the claude-hub).
+- **Session over** (23:37, the owner in the terminal): Jink said goodbye in
+  chat (nobody was in the world) and its agent stopped with nothing
+  discarded. The clip is not filmed yet.
 
 ### 2026-10-21: session 955, live session 15, #1734, self-guided
 
@@ -569,6 +650,13 @@ lines (the placements are 21-28).
 
 ## Open threads
 
+- **The High Jinks Run** (#1992, slice F of the play kit): the owner means
+  to film it for the launch kit (#1985). Jink can drive it on request (the
+  Start here bullet). Next, ranked:
+  1. Watch the owner drive it, and tune what they find: the zones were
+     sized from Jink's lines alone.
+  2. A short course round the Freestyle Pit's loop, its gates sized from
+     the offline flights as this one's were.
 - **Filed in session 895, open**: #1541 (medium: a car's walk-to of a
   point behind it ends `stuck` while it swings round - turn it first with
   `face` or `b/aim.py`), #1539 (a car on its side with its roof downhill on

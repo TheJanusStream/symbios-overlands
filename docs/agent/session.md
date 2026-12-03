@@ -35,6 +35,13 @@ folder, `exports/<name>/` (the page's "Working folder" row).
    (`chainlink session work <parent>` moves it back). The chainlink
    session's number (`chainlink session status`) is THE session number:
    875 and 880 were no live sessions, and 879 once wrote itself down as 880.
+   **Run from the owner's claude-hub** (their setup since 2026-11-21), the
+   chainlink session and its focus issue are the hub's, as its CLAUDE.md
+   says, and this tracker takes only `create`, `comment`, `close`, `show`,
+   `list` and `milestone`, each run as `( cd <repo> && chainlink ... )`.
+   Open the parent with `chainlink create "Live session N: ..." -l agent`
+   and use its number as the session number: live session 29 (Jink's) was
+   session 1995, parent #1995.
 2. **The build.** `cargo build --profile test-release --bin agent --bin
    render` in the background; a first build takes about 8 minutes, so read
    meanwhile. Never plain `--release` ([../../CLAUDE.md](../../CLAUDE.md)).

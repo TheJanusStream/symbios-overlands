@@ -215,6 +215,33 @@ the hang time, do not guess it.
   so press a trick's key in the air. A landing's grip swings the car's path
   onto the heading it lands on, at a cost in speed
   ([region.md](region.md#ramps-and-jumps-for-wheels), the hip).
+- **A course with bends needs a closed loop.** `drive` holds its keys
+  blind, and a new `drive` replaces the one under way, so read `status`,
+  choose the keys and send a short segment, over and over. Jink's
+  `exports/jink/b/pilot1995.py` drove the High Jinks Run that way, about
+  16 reads a second, to a clean 29.841 s (live session 29). Its first three
+  runs failed, and taught this:
+  - **Steering is a yaw torque, not a wheel angle.** At 13 m/s, D tapped
+    for 0.16 s turned the car 3.5 degrees while held and 16 more after it
+    was let go. D held built the turn to about 85 deg/s, and the car turned
+    25 degrees more after it was let go (`exports/jink/1995/yaw_test.jsonl`).
+    Steer on the heading the car will settle at: its heading plus its yaw
+    rate times about 0.38 s, with taps sized to the error. Steering on the
+    heading it had weaved ±30 degrees and stuck the car on a gantry's post.
+  - **Read speed over a window.** `status` reads a pose the daemon moves 30
+    times a second, so the difference between two reads jumped between 5
+    and 20 m/s at a steady 12; over 0.3 s it holds. Brake only on two reads
+    running over the speed you want.
+  - **One straight W across each jump**, sent on the ground at the
+    kicker's toe: W/S/A/D count in the air only when pressed with no wheel
+    down, so a fresh segment in the air can press W anew and nose the car
+    in. A hold begun while the car still turned at 35 deg/s launched it 30
+    degrees off the line.
+  - **S drives backwards once the car stops**: an end-of-run S reversed
+    the car 21 m. Send S only while it still moves.
+  - **There is no teleport home**: `travel home` in your own world is
+    refused ("the agent is already in that world"). Go back by `walk-to`
+    legs and line up again (`b/back1995.py`).
 
 ## Bodies that are not feet
 

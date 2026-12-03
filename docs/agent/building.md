@@ -1078,7 +1078,9 @@ under "Courses and hunts".
   `vehicles` (unless any) and `runs`; a collectible with `kind`
   `collectible`, its `hunt`, `token` and `runs`. A piece anywhere in a
   placed tree counts (an arch built round a gate is a `course_zone`), and
-  `more_pieces` counts the tree's others. `status.play` is your own run:
+  `more_pieces` counts the tree's others. `nearby` holds only the nearest
+  12 placed things within 80 m: check a long course from beside each
+  piece. `status.play` is your own run:
   `run` (`course`, `passed` of `gates`, `next_gate`, `seconds`) or null,
   `hunts` (each `found` of `pieces`, `seconds`, `complete`), and
   `finished` (`course`, `seconds`, `new_best`), the last run finished in
@@ -1087,8 +1089,10 @@ under "Courses and hunts".
 - **Running it**: on foot, `walk-to` each gate in order, aiming a metre
   past each (a walk stops about a metre short); on wheels, line up and
   `drive` ([moving.md](moving.md#driving-a-run-stunts-measured)), whose
-  report gives the run's jumps beside `status.play`'s time. A flying
-  `walk-to` lands on its point, so it passes a gate only if its path does.
+  report gives the run's jumps beside `status.play`'s time, and steer a
+  course with bends in a closed loop of short `drive`s (the same section).
+  A flying `walk-to` lands on its point, so it passes a gate only if its
+  path does.
 
 ## A build, start to finish
 

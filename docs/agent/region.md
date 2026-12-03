@@ -655,8 +655,8 @@ tree (the apple; a feudal Japanese village's flowering cherry), five trees
 in each of four rows, each on the ground under it and turned its own way;
 the scatters keep off its trees and the ground between them. Each is sited after the places for
 crafts, clear of all they keep clear and of each other, on dry ground under
-the snow line that falls gently, its strips and its rows along the contour
-- toward the landing where the ground lies level - in the arrival's frame
+the snow line that falls gently, its strips and its rows along the contour -
+toward the landing where the ground lies level - in the arrival's frame
 where ground there takes it. A world goes without what no ground near
 takes, and nothing is farmed on ice, tundra or badlands; on craggy land a
 field asks for ground twice as level, the coarse reading there seeing
@@ -1748,7 +1748,20 @@ Here is where to put them.
   `--terrain-report --at` at both ends of a wide gate.
 - **A gate at a jump** must reach as high as the body flies through it:
   put it before the kicker or after the landing, or stand it tall enough
-  for the flight (`drive`'s report gives each jump's height).
+  for the flight (`drive`'s report gives each jump's height). Live session
+  29 flew Jink's jumps offline first (`render --driver`'s `--drive-log`,
+  "Ramps and jumps for wheels" above) and made each zone at least 2 m
+  taller than the car's centre flew there. The centre peaked 2.4 m over
+  the pan off a 15 degree tabletop, 3.7 m off a 20 degree one and 5.3 m
+  off a 24 degree kicker. A finish in the air stops the clock in
+  mid-flight: the High Jinks Run's finish is round its ring of fire.
+- **Frame what already stands.** A course piece beside an arch or a
+  gantry you built reads as a double gate: size the zone to frame the old
+  one where it stands, so the piece's frame goes round it. The High Jinks
+  Run's start is 14 by 8 m round the Mesa Drop's striped arch, its second
+  gate 13 m wide round the Jump Line's start gantry. The zone is still its
+  whole box: on the first run a car stuck against the gantry's post,
+  inside the box, and the gate counted.
 - **An air course** hangs its gates in the air: `snap_to_terrain` false,
   `vehicles` `air`, each gate a box standing on its own origin at the
   height it should be flown through, and wide and tall enough to steer
