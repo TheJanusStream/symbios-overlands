@@ -422,6 +422,8 @@ pub(super) fn lift_player_above_new_ground(
         ),
         With<LocalPlayer>,
     >,
+    // The play kit's count of moves the body did not make itself (#1988).
+    relocations: Option<ResMut<super::BodyRelocations>>,
 ) {
     let Some(hm_res) = hm_res else {
         return;
@@ -439,6 +441,7 @@ pub(super) fn lift_player_above_new_ground(
     // Raised out of ground that rose under it, it is set down (#1612),
     // an airplane's throttle closed with it (#1615).
     if snap_above_ground(&hm_res, clearance, &mut pos, &mut lin_vel, &mut ang_vel) {
+        super::respawn::note_relocation(relocations);
         super::helicopter::set_down(lift);
         super::airplane::set_down(throttle);
         super::flight::set_down(flight);

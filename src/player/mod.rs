@@ -122,7 +122,9 @@ pub use preset::{
     AirplanePreset, CarPreset, HelicopterPreset, HoverBoatPreset, HumanoidPreset, VehicleChassis,
 };
 pub(crate) use respawn::LandingWait;
-pub use respawn::{FacingSet, PlayerMove, PlayerMoveRequest, go_to_pose, return_to_spawn_blocked};
+pub use respawn::{
+    BodyRelocations, FacingSet, PlayerMove, PlayerMoveRequest, go_to_pose, return_to_spawn_blocked,
+};
 pub(crate) use rigged::InFirstPerson;
 pub use rigged::RiggedBuildFailed;
 pub(crate) use rigged::RiggedRoot;

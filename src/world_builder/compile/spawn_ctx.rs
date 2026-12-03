@@ -92,6 +92,9 @@ pub struct GeneratorCaches<'w> {
     /// [`draw_distance`](super::super::draw_distance). `Option` for the
     /// embedders `metrics` names: without the resource nothing is cut.
     pub(crate) draw_cuts: Option<Res<'w, DrawDistanceCuts>>,
+    /// The play pieces' shared look assets (#1988). `Option` for the
+    /// embedders `metrics` names: without it the pieces run undrawn.
+    pub(crate) play_looks: Option<ResMut<'w, crate::play::looks::LookAssets>>,
 }
 
 /// Hard ceiling on the number of `spawn_generator` calls a single
@@ -352,6 +355,15 @@ pub struct SpawnCtx<'a, 'wc, 'sc, 'wq, 'sq> {
     /// [`Self::frame`] is known. Set by the dispatch for a Water child
     /// alone, and cleared after it.
     pub(crate) water_floor: Option<f32>,
+    /// Which play pieces run (#1988): the roster of the record a room
+    /// compile is building, made once a plan. `None` outside a room compile
+    /// (an avatar's tree, an item preview), where no piece runs - and an
+    /// instance set's template never asks, being in `avatar_mode`.
+    pub(crate) play_roster: Option<&'a crate::play::PlayRoster>,
+    /// The play pieces' shared look assets (#1988). `None` where the app
+    /// keeps none (a headless embedder that did not register the looks):
+    /// the pieces then run undrawn.
+    pub(crate) play_looks: Option<&'a mut crate::play::looks::LookAssets>,
 }
 
 impl<'a> SpawnCtx<'a, '_, '_, '_, '_> {

@@ -656,6 +656,9 @@ pub(super) fn sync_chassis(
         Option<SpatialQuery>,
     )>,
     sensors: Query<Entity, With<Sensor>>,
+    // The play kit's count of moves the body did not make itself (#1988):
+    // a re-seat lifts it.
+    relocations: Option<ResMut<super::BodyRelocations>>,
 ) {
     let locomotion = &live.0.locomotion;
     let Some(mut spec) = chassis_spec(locomotion) else {
@@ -718,6 +721,7 @@ pub(super) fn sync_chassis(
         // starts in the terrain falls through it.
         if let (Some(y), Some((mut position, _))) = (seat, pose) {
             position.y = y;
+            super::respawn::note_relocation(relocations);
         }
         *collider = spec.shape.collider();
         // As avian's own collider update computes them in its step.

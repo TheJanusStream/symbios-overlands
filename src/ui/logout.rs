@@ -190,6 +190,15 @@ session_scoped_resources! {
     // The photo in hand (#1973) - its frame, pixels and preview texture -
     // goes with it.
     crate::ui::photo::PhotoShot,
+    // The play kit (#1988): the visitor's run, hunts and found tokens, what
+    // the HUD reads of them, and the two counts the runtime watches - the
+    // body's moves it did not make itself, and the world's rebuilds. The
+    // runtime installs its three again on the next world's entry, and the
+    // compile makes its count again on its next plan.
+    crate::play::runtime::PlayState,
+    crate::play::PlayProgress,
+    crate::player::BodyRelocations,
+    crate::world_builder::WorldRebuilds,
 }
 
 /// Reset the two editor windows' cross-frame state and sweep any in-flight

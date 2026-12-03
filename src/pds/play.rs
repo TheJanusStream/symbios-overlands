@@ -7,8 +7,15 @@
 //! belongs to a hunt. A course and a hunt are not records of their own: they
 //! are the zones that share one `course` name, and the collectibles that
 //! share one `hunt` name, in the same world. What a client does with them
-//! (sensors, runs, the clock, the count) is slice B's; this module is only
-//! the record.
+//! (detection, runs, the clock, the count, the default looks) is
+//! [`crate::play`]'s (#1988); this module is only the record.
+//!
+//! **Only a placement of its own runs.** A piece runs when its tree is
+//! placed by an `Absolute` placement (`play::roster`); a scattered, gridded
+//! or instanced copy is inert. A set drawn merged (an instance set) goes
+//! further and drops every nested play piece from its tree, as it drops
+//! portals and gateways, and resets a root piece's params to their default
+//! (`world_builder::instances::strip_for_distance`).
 //!
 //! **Field enums are plain lower-case strings on the wire**
 //! (`"role":"gate"`), as `WaterRelation` and `PropMeshType` are strings
@@ -134,12 +141,14 @@ impl<'de> Deserialize<'de> for UnknownFields {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ZoneShape {
-    /// A box `size` metres across (X wide, Y tall, Z deep), centred on the
-    /// node's origin.
+    /// A box `size` metres across (X wide, Y tall, Z deep), standing on the
+    /// node's origin: from it up to its height, centred across X and Z, so
+    /// a zone placed on the ground stands on it.
     #[default]
     Box,
-    /// An upright cylinder (along the node's Y): `size[0]` is its diameter
-    /// and `size[1]` its height. `size[2]` is held equal to `size[0]` by
+    /// An upright cylinder (along the node's Y), standing on the node's
+    /// origin as a box does: `size[0]` is its diameter and `size[1]` its
+    /// height. `size[2]` is held equal to `size[0]` by
     /// the sanitiser, so a cylinder has one spelling on the wire.
     Cylinder,
     #[serde(other, skip_serializing)]
@@ -227,8 +236,10 @@ impl ZoneVehicles {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ZoneLook {
-    /// A default frame drawn to the zone's size: an arch for a start or a
-    /// finish, a ring for a gate. The default.
+    /// A default frame drawn to the zone's size, standing on posts: an
+    /// arch with a green beam for a start, an amber arch for a gate, an
+    /// arch with a chequered beam for a finish; a cylinder's is a hoop at
+    /// its top on posts. The default.
     #[default]
     Frame,
     /// Nothing but the node's own children (the zone is invisible if it
@@ -400,8 +411,9 @@ impl ZoneParams {
 
 /// The body of a
 /// [`GeneratorKind::Collectible`](super::generator::GeneratorKind::Collectible):
-/// a token that belongs to one hunt. Every member reads leniently, as a
-/// zone's do.
+/// a token that belongs to one hunt, floating a metre above the node's
+/// origin (so a piece placed on the ground floats at a walker's chest).
+/// Every member reads leniently, as a zone's do.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct CollectibleParams {
     /// The hunt this piece belongs to: a short name its pieces share, at

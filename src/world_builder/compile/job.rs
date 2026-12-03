@@ -135,6 +135,14 @@ impl CompileJob {
         Some((job.units_built, job.units_built + remaining))
     }
 
+    /// Whether a compile is in flight: the world is still being built, and
+    /// some of what the record places may not stand yet. The play kit
+    /// detects nothing meanwhile (#1988): a hunt could complete short of
+    /// its pieces still to come, a course be run past gates not yet there.
+    pub fn is_running(&self) -> bool {
+        self.0.is_some()
+    }
+
     /// A job running, with nothing left to build: for a test of what waits
     /// on a compile.
     #[cfg(test)]
@@ -201,6 +209,9 @@ pub(super) struct ActiveJob {
     /// replan recomputes it, and the record cannot change between plans
     /// without triggering one.
     pub(super) room_water: crate::water::bodies::RoomWater,
+    /// Which play pieces run (#1988), made at plan time with the
+    /// fingerprints that carry it, and replaced by every replan.
+    pub(super) play_roster: std::sync::Arc<crate::play::PlayRoster>,
     /// What every scatter keeps off (#1776,
     /// [`structure_exclusions`](super::scatter::structure_exclusions)),
     /// walked once a plan when its first scatter starts: a replan - which a
@@ -232,6 +243,7 @@ impl ActiveJob {
             skipped_units: 0,
             skipped_from: None,
             room_water,
+            play_roster: Default::default(),
             keep_off: None,
             copy: Default::default(),
             work: Duration::ZERO,
@@ -349,10 +361,19 @@ pub(super) struct FingerprintPass {
     /// its orchard's trees and its hamlet's houses - `Value::Null` for a
     /// world with none.
     kept_off: Option<serde_json::Value>,
+    /// Which play pieces run (#1988), whose slice for a placement joins its
+    /// fingerprint: the roster is a function of the whole record, so a
+    /// course added before a placement can make that placement's zones
+    /// inert though its own entry did not change.
+    play: std::sync::Arc<crate::play::PlayRoster>,
 }
 
 impl FingerprintPass {
-    pub(super) fn new(record: &RoomRecord, room_water: &crate::water::bodies::RoomWater) -> Self {
+    pub(super) fn new(
+        record: &RoomRecord,
+        room_water: &crate::water::bodies::RoomWater,
+        play: &std::sync::Arc<crate::play::PlayRoster>,
+    ) -> Self {
         // Only what the keep-outs read: where each seeded structure's record
         // stands it, how wide its ground and its craft's room past it
         // (#1798), and whether it is the landmark a
@@ -447,16 +468,21 @@ impl FingerprintPass {
                 });
                 serde_json::to_value((&structures, landing, paths, &orchards, &houses)).ok()
             },
+            play: play.clone(),
         }
     }
 }
 
 /// Routed through `serde_json::to_value` so any `HashMap`-backed field
 /// serialises key-sorted (`Value::Object` is BTreeMap-backed; the
-/// `preserve_order` feature is off). `None` on serialisation failure -
-/// the planner treats that as "always rebuild".
+/// `preserve_order` feature is off). `None` when a whole-record input could
+/// not be read (the water line, the terrain, what the scatters keep off) -
+/// the planner treats that as "always rebuild". A placement or generator a
+/// newer client wrote, which refuses to serialise by design, is keyed by
+/// [`refusing_value`] and [`generator_value`] instead.
 pub(super) fn unit_fingerprint(
     record: &RoomRecord,
+    index: usize,
     placement: &Placement,
     pass: &FingerprintPass,
 ) -> Option<String> {
@@ -497,8 +523,14 @@ pub(super) fn unit_fingerprint(
         }
         _ => {}
     }
+    // The play pieces this placement runs (#1988), only where it runs any:
+    // every other unit's fingerprint stays as it was.
+    let play = pass.play.unit(index);
+    if !play.is_empty() {
+        extras.insert("play".into(), serde_json::to_value(play).ok()?);
+    }
 
-    let mut placement_value = serde_json::to_value(placement).ok()?;
+    let mut placement_value = refusing_value(placement);
     // An instance set's copies are followed by its build in place (#1644):
     // what they are is no part of the unit the compile builds.
     if matches!(placement, Placement::Instances { .. })
@@ -518,9 +550,10 @@ pub(super) fn unit_fingerprint(
         ) => {
             let mut land = generator.clone();
             land.kind = crate::pds::GeneratorKind::Terrain(terrain.land());
-            serde_json::to_value(&land).ok()?
+            generator_value(&land)
         }
-        _ => serde_json::to_value(generator).ok()?,
+        Some(generator) => generator_value(generator),
+        None => serde_json::Value::Null,
     };
     let v = serde_json::json!({
         "placement": placement_value,
@@ -529,6 +562,43 @@ pub(super) fn unit_fingerprint(
         "extras": extras,
     });
     Some(v.to_string())
+}
+
+/// A value's part of a fingerprint: its JSON, or, where it refuses to
+/// serialise, its `Debug` form.
+///
+/// Content a newer client wrote refuses by design (#1111): an unknown
+/// placement, kind or value reads as its `Unknown` arm, and an unknown field
+/// on a play piece is kept by name, and none of them can be written back.
+/// Such a unit's fingerprint used to be `None` - "always rebuild" - so every
+/// plan rebuilt it, and since #1988 every rebuild ends the play kit's runs
+/// and resets its hunts: one newer gate in a world, and an edit to its sky
+/// ended every visitor's run. Its `Debug` form carries every field it was
+/// read with, so it changes when anything this build draws of it does, and
+/// what a newer client changed inside an `Unknown` is nothing this build
+/// draws. Never JSON-shaped like the serialisable form: a `Debug` string
+/// cannot collide with an object.
+fn refusing_value<T: serde::Serialize + std::fmt::Debug>(value: &T) -> serde_json::Value {
+    serde_json::to_value(value).unwrap_or_else(|_| serde_json::Value::String(format!("{value:?}")))
+}
+
+/// A generator tree's part of a fingerprint: its JSON, or, for a tree that
+/// refuses to serialise (see [`refusing_value`]), the tree node by node -
+/// each node's JSON without its children, or, for the node that refuses,
+/// its `Debug` form - so the nodes that serialise stay key-sorted and only
+/// the refusing node itself is printed. A refusing node's own `HashMap`s
+/// (an L-system's or a shape's materials) print in a per-copy order, so a
+/// fresh copy of the record (a broadcast, a refresh) can rebuild that unit
+/// once, as an edit would.
+fn generator_value(generator: &crate::pds::Generator) -> serde_json::Value {
+    serde_json::to_value(generator).unwrap_or_else(|_| {
+        let mut node = generator.clone();
+        node.children = Vec::new();
+        serde_json::Value::Array(vec![
+            refusing_value(&node),
+            generator.children.iter().map(generator_value).collect(),
+        ])
+    })
 }
 
 #[cfg(test)]
@@ -594,11 +664,13 @@ mod tests {
             &crate::water::bodies::RoomWater::sea_alone(super::super::water::room_water_level(
                 record,
             )),
+            &std::sync::Arc::new(crate::play::PlayRoster::of(record)),
         );
         record
             .placements
             .iter()
-            .map(|p| unit_fingerprint(record, p, &pass))
+            .enumerate()
+            .map(|(index, p)| unit_fingerprint(record, index, p, &pass))
             .collect()
     }
 
@@ -856,5 +928,91 @@ mod tests {
                 assert_eq!(after[i], before[i]);
             }
         }
+    }
+
+    /// #1988 critic M1: content a newer client wrote - a zone with a field
+    /// this build does not know, a kind it does not know, the same zone
+    /// nested under a known node, a placement it does not know - refuses to
+    /// serialise by design, and its unit's fingerprint was `None`, which
+    /// rebuilt it on every plan and so ended the play kit's runs on every
+    /// edit. Each is keyed now: alike for a fresh copy of the record, and
+    /// changed by what this build draws of it.
+    #[test]
+    fn content_a_newer_client_wrote_is_keyed_not_rebuilt_every_plan() {
+        use crate::play::roster::tests::{absolute, record};
+        let parse = |json: serde_json::Value| -> crate::pds::Generator {
+            serde_json::from_value(json).expect("a generator")
+        };
+        let newer = || {
+            let zone = parse(serde_json::json!({
+                "$type": "network.symbios.gen.zone",
+                "size": [60000, 40000, 20000],
+                "course": "loop",
+                "laps": 3,
+            }));
+            let mut parent = crate::pds::Generator::default_cuboid();
+            parent
+                .children
+                .push(crate::pds::Generator::default_cuboid());
+            parent.children.push(zone.clone());
+            let unknown_placement: crate::pds::Placement = serde_json::from_value(
+                serde_json::json!({"$type": "network.symbios.place.from_the_future", "n": 1}),
+            )
+            .expect("an unknown placement reads");
+            record(
+                vec![
+                    ("zone", zone),
+                    (
+                        "kind",
+                        parse(serde_json::json!({
+                            "$type": "network.symbios.gen.from_the_future",
+                            "glow": 2,
+                        })),
+                    ),
+                    ("parent", parent),
+                ],
+                vec![
+                    absolute("zone"),
+                    absolute("kind"),
+                    absolute("parent"),
+                    unknown_placement,
+                ],
+            )
+        };
+        let mut world = newer();
+        for name in ["zone", "kind", "parent"] {
+            assert!(
+                serde_json::to_value(&world.generators[name]).is_err(),
+                "{name} refuses to serialise, as the fallback is for"
+            );
+        }
+        assert!(serde_json::to_value(&world.placements[3]).is_err());
+
+        let keyed = fingerprints(&world);
+        assert!(keyed.iter().all(Option::is_some), "{keyed:?}");
+        assert_eq!(fingerprints(&newer()), keyed, "a fresh copy keys alike");
+
+        // What this build draws of them still rebuilds them: the zone moved,
+        // and the nested zone moved under its known parent.
+        world
+            .generators
+            .get_mut("zone")
+            .expect("the zone")
+            .transform
+            .translation
+            .0[0] += 1.0;
+        world
+            .generators
+            .get_mut("parent")
+            .expect("the parent")
+            .children[1]
+            .transform
+            .translation
+            .0[1] += 1.0;
+        let moved = fingerprints(&world);
+        assert_ne!(moved[0], keyed[0], "the moved zone");
+        assert_eq!(moved[1], keyed[1], "the unknown kind, untouched");
+        assert_ne!(moved[2], keyed[2], "the parent of the moved zone");
+        assert_eq!(moved[3], keyed[3], "the unknown placement, untouched");
     }
 }

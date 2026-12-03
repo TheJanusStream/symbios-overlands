@@ -36,8 +36,8 @@
 //! World Editor can pick one ([`InstanceBuilds::pick`]) and move it.
 //!
 //! A set draws its generator's geometry and nothing else: its sounds,
-//! spins, slides, swells, lights, particles, signs, portals and gateways
-//! are left out
+//! spins, slides, swells, lights, particles, signs, portals, gateways and
+//! nested play pieces are left out
 //! ([`strip_for_distance`]), as a merged part has no transform of its own
 //! to turn or emit from. Those are placed as placements of their own.
 //!
@@ -295,12 +295,27 @@ pub(crate) fn ray_box_distance(
 /// light is drawn from a node of its own), and
 /// every node that is no geometry to see - particles, signs, portals,
 /// gateways, and any water, terrain or road a tree should not carry.
+///
+/// A nested play piece (#1988) - a zone or a collectible below the root -
+/// goes too, as a portal or a gateway does: a copy of a set never runs (the
+/// play kit runs only placements of their own, `play::roster`), and a merged
+/// copy draws no look. A play piece at the ROOT stays, as the anchor of its
+/// children's geometry, but its params are reset to their default: a copy
+/// reads nothing of them, and a piece a newer client wrote (an unknown field
+/// or value, which refuses to serialise) would otherwise stop
+/// [`build::Build::new`] serialising the tree to key its forms, and draw
+/// the set not at all.
 pub(crate) fn strip_for_distance(tree: &mut Generator) {
     tree.audio = SovereignAudioConfig::None;
     tree.spin = None;
     tree.slide = None;
     tree.swell = None;
     tree.light = None;
+    match &mut tree.kind {
+        GeneratorKind::Zone(params) => *params = Default::default(),
+        GeneratorKind::Collectible(params) => *params = Default::default(),
+        _ => {}
+    }
     tree.children.retain(|child| kept_afar(&child.kind));
     for child in &mut tree.children {
         strip_for_distance(child);
@@ -1323,6 +1338,41 @@ mod tests {
         app.world_mut().entity_mut(first).despawn();
         app.update();
         assert_eq!(app.world().resource::<InstanceBuilds>().builds.len(), 1);
+    }
+
+    /// #1988 (critic L3): a play piece below the root goes, and one AT the
+    /// root keeps its geometry children but drops its params - so a piece a
+    /// newer client wrote, which refuses to serialise, still lets the tree
+    /// serialise to key its forms.
+    #[test]
+    fn a_tree_drawn_merged_drops_nested_play_pieces_and_resets_a_root_one() {
+        let newer = |json: &str| -> Generator { serde_json::from_str(json).expect("decodes") };
+        let mut zone =
+            newer(r#"{"$type":"network.symbios.gen.zone","course":"Loop","role":"gate","laps":3}"#);
+        assert!(
+            serde_json::to_string(&zone).is_err(),
+            "a newer zone refuses"
+        );
+        zone.children.push(Generator::default_cuboid());
+        zone.children.push(newer(
+            r#"{"$type":"network.symbios.gen.collectible","hunt":"Coins","token":"star"}"#,
+        ));
+        strip_for_distance(&mut zone);
+        assert!(
+            matches!(&zone.kind, GeneratorKind::Zone(params) if *params == Default::default()),
+            "the root's params are reset"
+        );
+        assert_eq!(zone.children.len(), 1, "the cube stays, the token goes");
+        assert!(serde_json::to_string(&zone).is_ok(), "the tree serialises");
+
+        let mut coin =
+            newer(r#"{"$type":"network.symbios.gen.collectible","hunt":"Coins","spark":1}"#);
+        assert!(
+            serde_json::to_string(&coin).is_err(),
+            "a newer coin refuses"
+        );
+        strip_for_distance(&mut coin);
+        assert!(serde_json::to_string(&coin).is_ok(), "the coin serialises");
     }
 
     /// #1921: a copy drawn merged draws no light, at its root or below.

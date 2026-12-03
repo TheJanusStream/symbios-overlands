@@ -182,6 +182,8 @@ pub(super) fn handle_portal_interaction(
     contact: Option<Res<PortalContact>>,
     cooldown: Option<Res<PortalCooldown>>,
     time: Res<Time>,
+    // The play kit's count of moves the body did not make itself (#1988).
+    mut relocations: Option<ResMut<super::BodyRelocations>>,
 ) {
     // Guard against re-entry: once a travel task is in flight, the player
     // keeps coasting through the portal collider for several frames. Without
@@ -235,6 +237,9 @@ pub(super) fn handle_portal_interaction(
             // at its next step, after them.
             tf.translation = portal.target_pos;
             pos.0 = portal.target_pos;
+            if let Some(relocations) = relocations.as_deref_mut() {
+                relocations.bump();
+            }
             lv.0 = Vec3::ZERO;
             av.0 = Vec3::ZERO;
             // Engage the cooldown so a portal whose target_pos lies

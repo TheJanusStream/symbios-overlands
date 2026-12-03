@@ -219,6 +219,8 @@ pub fn register_headless_spawn(app: &mut App) {
     crate::banner::register(app);
     // Authored lights (#1921), so a render lights the world as the game does.
     light::register(app);
+    // The play pieces' looks (#1988), drawn as the game draws them.
+    crate::play::looks::register(app);
 }
 
 /// Register the room-compile systems themselves - the half of
@@ -325,6 +327,36 @@ impl PlacementUnit {
 /// next login waits again.
 #[derive(Resource)]
 pub struct WorldCompiled;
+
+/// How many times the room compile has planned a rebuild of the shown
+/// world, in part or whole (#1988): the first build, every edit that
+/// changed a placement's fingerprint, a removal, a new heightmap, a media
+/// rebuild. Bumped by the compile's planner when its plan builds or tears
+/// down anything; an edit that rebuilds nothing (an environment tweak) does
+/// not count.
+///
+/// The play kit's signal that the world was built again: a course run ends
+/// without a time and the hunts reset on a new count. A count rather than a
+/// change tick, because `LiveRoomRecord` is stamped by any `deref_mut`, and
+/// a marker re-inserted at the end of every job would also stamp on a job
+/// that rebuilt nothing.
+///
+/// Session-scoped (`ui::logout::session_scoped_resources!`); the planner
+/// makes it again on its next count.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WorldRebuilds(u64);
+
+impl WorldRebuilds {
+    /// The count so far.
+    pub fn count(&self) -> u64 {
+        self.0
+    }
+
+    /// One more rebuild planned.
+    pub(crate) fn bump(&mut self) {
+        self.0 = self.0.wrapping_add(1);
+    }
+}
 
 /// The placement the World Editor has in focus, or `None` (#1297 step 4).
 ///
@@ -670,6 +702,9 @@ impl Plugin for WorldBuilderPlugin {
         crate::banner::register(app);
         // Authored lights (#1921): the nearest drawn, faded in and out.
         light::register(app);
+        // The play pieces' looks (#1988): their shared assets, and the
+        // tokens' turn and bob.
+        crate::play::looks::register(app);
     }
 }
 

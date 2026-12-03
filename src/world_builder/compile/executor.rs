@@ -148,6 +148,8 @@ pub(crate) fn compile_room_record(
     // Cached at plan time (#673) so the per-frame slices don't re-scan
     // every generator; a record change replans before it could go stale.
     let room_water = job.room_water.clone();
+    // Likewise the play roster (#1988), an `Arc` shared with the job.
+    let play_roster = job.play_roster.clone();
 
     {
         let mut ctx = SpawnCtx {
@@ -204,6 +206,9 @@ pub(crate) fn compile_room_record(
             // Set per placement by `dispatch_top_level` (#1949).
             frame: None,
             water_floor: None,
+            // Which play pieces run, made at plan time with the job (#1988).
+            play_roster: Some(&play_roster),
+            play_looks: generator_caches.play_looks.as_deref_mut(),
         };
 
         loop {
@@ -450,7 +455,8 @@ fn plan_job(
     // lakes or Berlin's own bodies - feeds both the fingerprints below
     // and (via the job) `start_unit`'s dry-land walk during the execute
     // slices.
-    let fp_pass = FingerprintPass::new(record, &room_water);
+    let play_roster = std::sync::Arc::new(crate::play::PlayRoster::of(record));
+    let fp_pass = FingerprintPass::new(record, &room_water, &play_roster);
 
     let len = record.placements.len();
     // Full when the heightmap was swapped (every snapped transform
@@ -493,7 +499,7 @@ fn plan_job(
         for (index, placement) in record.placements.iter().enumerate() {
             queue.push_back(QueuedUnit {
                 index,
-                fingerprint: unit_fingerprint(record, placement, &fp_pass),
+                fingerprint: unit_fingerprint(record, index, placement, &fp_pass),
             });
         }
     } else {
@@ -505,7 +511,7 @@ fn plan_job(
             world.units.resize_with(len, CompiledUnit::default);
         }
         for (index, placement) in record.placements.iter().enumerate() {
-            let fingerprint = unit_fingerprint(record, placement, &fp_pass);
+            let fingerprint = unit_fingerprint(record, index, placement, &fp_pass);
             if fingerprint.is_some() && world.units[index].fingerprint == fingerprint {
                 continue;
             }
@@ -594,6 +600,17 @@ fn plan_job(
     }
     world.placed = placed_now;
 
+    // The world is built again, in part or whole (#1988): the play kit's
+    // runs end and its hunts reset on this count, not on a change tick of
+    // the record that an edit building nothing would stamp too. Queued, so
+    // the resource is made if a logout removed it.
+    if full || !queue.is_empty() || !retired.is_empty() {
+        commands.queue(|ecs: &mut World| {
+            ecs.get_resource_or_init::<super::super::WorldRebuilds>()
+                .bump();
+        });
+    }
+
     match job.0.as_mut() {
         // Replan of an in-flight job: the fresh diff already covers
         // everything the old queue still owed (uncommitted units have a
@@ -605,11 +622,16 @@ fn plan_job(
             active.queue = queue;
             active.full |= full;
             active.room_water = room_water;
+            active.play_roster = play_roster;
             // What the record now keeps off is walked anew (#1776).
             active.keep_off = None;
         }
         None if queue.is_empty() => {}
-        None => job.0 = Some(ActiveJob::new(queue, full, room_water)),
+        None => {
+            let mut active = ActiveJob::new(queue, full, room_water);
+            active.play_roster = play_roster;
+            job.0 = Some(active);
+        }
     }
 }
 
@@ -1262,6 +1284,157 @@ mod tests {
             .iter(app.world())
             .map(|(e, u)| (e, u.0))
             .collect()
+    }
+
+    /// #1988: the dispatch gives a running play piece its marker and its
+    /// default look, and leaves an inert one (a scattered copy, a zone with
+    /// no course) the bare anchor it was; a zone whose look is `none` runs
+    /// with no frame. Each marker sits on the node the roster names.
+    #[test]
+    fn running_play_pieces_get_markers_and_looks_and_inert_ones_stay_bare() {
+        use crate::pds::{ZoneLook, ZoneRole};
+        use crate::play::roster::tests::{absolute, record, scatter, token, zone};
+        use crate::play::{PlayPiece, PlayRoster, PlayZone};
+        let with = |mut generator: Generator, edit: &dyn Fn(&mut crate::pds::ZoneParams)| {
+            if let GeneratorKind::Zone(params) = &mut generator.kind {
+                edit(params);
+            }
+            generator
+        };
+        let mut start = with(zone("loop"), &|p| p.role = ZoneRole::Start);
+        start.children.push(Generator::default_cuboid());
+        start.children.push(token("gold"));
+        let bare = with(zone("loop"), &|p| p.look = ZoneLook::None);
+        let record = record(
+            vec![
+                ("start", start),
+                ("coin", token("gold")),
+                ("bare", bare),
+                ("inert", zone("")),
+            ],
+            vec![
+                absolute("start"),
+                absolute("coin"),
+                scatter("coin"),
+                absolute("bare"),
+                absolute("inert"),
+            ],
+        );
+        let roster = PlayRoster::of(&record);
+        let mut app = compile_app(record);
+        app.init_resource::<crate::play::looks::LookAssets>();
+        settle(&mut app);
+
+        let world = app.world_mut();
+        let mut nodes = world.query::<(
+            &crate::world_builder::PrimMarker,
+            &PlacementUnit,
+            Option<&PlayZone>,
+            Option<&PlayPiece>,
+            Option<&Children>,
+        )>();
+        let mut seen = Vec::new();
+        for (marker, unit, zone, piece, children) in nodes.iter(world) {
+            if unit.0 == 2 {
+                continue;
+            }
+            let kind = match (&marker.generator_ref[..], marker.path.as_slice()) {
+                ("start", []) | ("coin", []) | ("bare", []) | ("inert", []) => "root",
+                ("start", [1]) => "nested coin",
+                _ => continue,
+            };
+            let active = roster.is_active(unit.0, &marker.path);
+            assert_eq!(
+                active,
+                zone.is_some() || piece.is_some(),
+                "{} {:?} of unit {}: the marker follows the roster",
+                marker.generator_ref,
+                marker.path,
+                unit.0
+            );
+            let looks = children.map_or(0, |children| {
+                children
+                    .iter()
+                    .filter(|child| world.get::<Mesh3d>(*child).is_some())
+                    .count()
+            });
+            seen.push((marker.generator_ref.clone(), kind, unit.0, active, looks));
+        }
+        seen.sort();
+        assert_eq!(
+            seen,
+            vec![
+                ("bare".into(), "root", 3, true, 0),
+                ("coin".into(), "root", 1, true, 1),
+                ("inert".into(), "root", 4, false, 0),
+                ("start".into(), "nested coin", 0, true, 1),
+                // An arch's two posts and beam, and the cube hung below.
+                ("start".into(), "root", 0, true, 4),
+            ]
+        );
+        // The scattered coins (unit 2): bare anchors, every one.
+        let mut copies = world.query::<(&PlacementUnit, Option<&PlayPiece>)>();
+        let scattered: Vec<bool> = copies
+            .iter(world)
+            .filter(|(unit, _)| unit.0 == 2)
+            .map(|(_, piece)| piece.is_some())
+            .collect();
+        assert!(!scattered.is_empty() && scattered.iter().all(|piece| !piece));
+
+        // The play kit's rebuild signal: the first build counts, a record
+        // change that rebuilds nothing does not, a removal does.
+        let rebuilds = |app: &App| {
+            app.world()
+                .resource::<crate::world_builder::WorldRebuilds>()
+                .count()
+        };
+        assert_eq!(rebuilds(&app), 1, "the first build counts");
+        app.world_mut()
+            .resource_mut::<LiveRoomRecord>()
+            .set_changed();
+        settle(&mut app);
+        assert_eq!(rebuilds(&app), 1, "a plan that rebuilds nothing");
+        app.world_mut()
+            .resource_mut::<LiveRoomRecord>()
+            .0
+            .placements
+            .pop();
+        settle(&mut app);
+        assert_eq!(rebuilds(&app), 2, "a removal counts");
+    }
+
+    /// #1988 critic M1: a world holding a piece a newer client wrote (here a
+    /// zone with a field this build does not know) counts no rebuild for a
+    /// plan that rebuilds nothing. Its unit's fingerprint was `None`, so
+    /// every stamp of the record - an edit to the sky, a peer's edit far
+    /// away - rebuilt it and ended every visitor's run.
+    #[test]
+    fn a_newer_clients_piece_counts_no_rebuild_for_a_plan_that_builds_nothing() {
+        use crate::play::roster::tests::{absolute, record};
+        let newer: Generator = serde_json::from_value(serde_json::json!({
+            "$type": "network.symbios.gen.zone",
+            "course": "loop",
+            "laps": 3,
+        }))
+        .expect("a newer zone reads");
+        let mut app = compile_app(record(
+            vec![("box", Generator::default_cuboid()), ("newer", newer)],
+            vec![absolute("box"), absolute("newer")],
+        ));
+        settle(&mut app);
+        let rebuilds = |app: &App| {
+            app.world()
+                .resource::<crate::world_builder::WorldRebuilds>()
+                .count()
+        };
+        assert_eq!(rebuilds(&app), 1, "the first build counts");
+        for _ in 0..3 {
+            app.world_mut()
+                .resource_mut::<LiveRoomRecord>()
+                .set_changed();
+            settle(&mut app);
+        }
+        assert_eq!(rebuilds(&app), 1, "three plans that rebuild nothing");
     }
 
     /// #1686: a room's parts are drawn under the weather - every mesh the

@@ -94,6 +94,7 @@ pub mod oauth;
 pub mod offload;
 pub mod pds;
 pub mod photo;
+pub mod play;
 pub mod player;
 pub mod prefs;
 pub mod protocol;
@@ -443,6 +444,9 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
         // the metrics registry + ECS state each second and routes rule fires
         // into the session log + GUI badges.
         .add_plugins(diagnostics::anomaly::AnomalyPlugin)
+        // Courses and hunts for the local visitor (#1988): here, where the
+        // local player runs - the game and the agent daemon alike.
+        .add_plugins(play::PlayPlugin)
         .init_resource::<ChatHistory>()
         .init_resource::<LocalSettings>()
         // One publish-status resource per editable record - never

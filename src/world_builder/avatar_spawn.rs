@@ -255,6 +255,10 @@ pub(crate) fn spawn_detached_tree(
         // and its water is drawn and not registered.
         frame: None,
         water_floor: None,
+        // No play piece runs in a detached tree (#1988): an avatar's, what
+        // it wears, an instance set's template, an item preview.
+        play_roster: None,
+        play_looks: None,
     };
     let root = spawn_generator(&mut ctx, tree, cache_key, &[], transform, Some(parent));
     (root, entities_spawned)

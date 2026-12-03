@@ -39,8 +39,11 @@
 //!
 //! # Who weathers
 //!
-//! Every material the world builder makes is a [`WeatheredMaterial`], one
-//! type through every spawn path and cache. Its `weathers` key says whether
+//! Every part material the world builder makes is a [`WeatheredMaterial`],
+//! one type through every spawn path and cache. (Its markers are plain
+//! `StandardMaterial`s and take no weather, their colours being signals: a
+//! sign's panel, a portal's and a gateway's glow, the play kit's frames and
+//! tokens, #1988.) Its `weathers` key says whether
 //! the weather is drawn on it: on for the room's parts and instance sets,
 //! off for avatars, what they wear and ride, and item previews, which draw
 //! exactly as a plain `StandardMaterial` (the shader compiles without the

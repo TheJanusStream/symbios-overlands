@@ -1,0 +1,447 @@
+//! The play runtime in a Bevy app (#1988): a synthetic local body's
+//! `Position` moved through zone and token entities over fixed steps, as
+//! avian would leave it after each step. The schedule is run by hand, one
+//! fixed step at a time, so every count is exact.
+
+use avian3d::prelude::{LinearVelocity, Position, RigidBodyDisabled};
+use bevy::ecs::message::Messages;
+use bevy::prelude::*;
+
+use super::geometry::ZoneVolume;
+use super::runtime::{PlayState, step_play};
+use super::*;
+use crate::pds::{ZoneShape, ZoneVehicles};
+use crate::player::{BodyRelocations, CarPreset, HumanoidPreset};
+use crate::state::{CurrentRoomDid, LocalPlayer, TravelPhase, TravelingTo};
+use crate::world_builder::WorldRebuilds;
+
+const HZ: f64 = 64.0;
+const DT: f64 = 1.0 / HZ;
+
+/// The app: the runtime alone, in `FixedPostUpdate`, in a world entered.
+fn app() -> App {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<PlayEvent>()
+        .insert_resource(Time::<Fixed>::from_hz(HZ))
+        .insert_resource(CurrentRoomDid("did:plc:world".into()))
+        .init_resource::<PlayState>()
+        .init_resource::<PlayProgress>()
+        .init_resource::<BodyRelocations>()
+        .init_resource::<WorldRebuilds>()
+        .add_systems(FixedPostUpdate, step_play);
+    app
+}
+
+/// Where a walker's centre goes: a metre above the ground the zones stand
+/// on and the tokens float a metre over.
+const BODY_Y: f32 = 1.0;
+
+/// A box zone 6 m wide, 4 m tall and 2 m deep across the +z path at `z`.
+fn zone(app: &mut App, role: ZoneRole, order: u32, z: f32, vehicles: ZoneVehicles) -> Entity {
+    app.world_mut()
+        .spawn((
+            PlayZone {
+                course: "loop".into(),
+                role,
+                order,
+                vehicles,
+                volume: ZoneVolume {
+                    shape: ZoneShape::Box,
+                    size: Vec3::new(6.0, 4.0, 2.0),
+                },
+            },
+            GlobalTransform::from_translation(Vec3::new(0.0, 0.0, z)),
+            Visibility::Inherited,
+        ))
+        .id()
+}
+
+/// The course of the run tests: a start at z 0, a gate at 10, a finish at
+/// 20; each entered at its near face, one metre before its centre.
+fn course(app: &mut App) {
+    zone(app, ZoneRole::Start, 0, 0.0, ZoneVehicles::Foot);
+    zone(app, ZoneRole::Gate, 1, 10.0, ZoneVehicles::Any);
+    zone(app, ZoneRole::Finish, 0, 20.0, ZoneVehicles::Any);
+}
+
+/// A collectible's node at `z` with its token as a child, as the dispatch
+/// draws one, and a second child beside it (a pedestal); returns the node.
+fn token(app: &mut App, hunt: &str, z: f32) -> Entity {
+    let world = app.world_mut();
+    let mesh = world
+        .spawn((looks::TokenMotion { phase: 0.0 }, Visibility::Inherited))
+        .id();
+    let pedestal = world.spawn(Visibility::Inherited).id();
+    world
+        .spawn((
+            PlayPiece { hunt: hunt.into() },
+            GlobalTransform::from_translation(Vec3::new(0.0, 0.0, z)),
+            Visibility::Inherited,
+        ))
+        .add_children(&[mesh, pedestal])
+        .id()
+}
+
+/// A piece's children: its token first, then its pedestal.
+fn parts(app: &App, piece: Entity) -> [Entity; 2] {
+    let children = app.world().get::<Children>(piece).expect("a piece's parts");
+    [children[0], children[1]]
+}
+
+fn visibility(app: &App, entity: Entity) -> Visibility {
+    *app.world().get::<Visibility>(entity).expect("a visibility")
+}
+
+fn body(app: &mut App, z: f32) -> Entity {
+    app.world_mut()
+        .spawn((
+            LocalPlayer,
+            HumanoidPreset,
+            Position(Vec3::new(0.0, BODY_Y, z)),
+            LinearVelocity::ZERO,
+        ))
+        .id()
+}
+
+/// One fixed step with the body moved to `z` by its own motion: its
+/// velocity explains the move exactly.
+fn walk_to(app: &mut App, body: Entity, z: f32) {
+    let mut entity = app.world_mut().entity_mut(body);
+    let from = entity.get::<Position>().expect("a body").0;
+    let to = Vec3::new(0.0, BODY_Y, z);
+    entity.insert((Position(to), LinearVelocity((to - from) / DT as f32)));
+    app.world_mut().run_schedule(FixedPostUpdate);
+}
+
+/// One fixed step with the body set down at `z` and no velocity: a move
+/// it did not make itself.
+fn set_down(app: &mut App, body: Entity, z: f32) {
+    app.world_mut()
+        .entity_mut(body)
+        .insert((Position(Vec3::new(0.0, BODY_Y, z)), LinearVelocity::ZERO));
+    app.world_mut().run_schedule(FixedPostUpdate);
+}
+
+/// One fixed step where the body does not move.
+fn hold(app: &mut App) {
+    app.world_mut().run_schedule(FixedPostUpdate);
+}
+
+/// Walk from `from` to `to` in half-metre steps (32 m/s), either way,
+/// each position computed afresh so no rounding builds up.
+fn walk(app: &mut App, body: Entity, from: f32, to: f32) {
+    let stride = 0.5_f32.copysign(to - from);
+    let steps = ((to - from) / stride).round() as i32;
+    for k in 1..=steps {
+        walk_to(app, body, from + stride * k as f32);
+    }
+}
+
+fn events(app: &mut App) -> Vec<PlayEvent> {
+    app.world_mut()
+        .resource_mut::<Messages<PlayEvent>>()
+        .drain()
+        .collect()
+}
+
+fn finished(events: &[PlayEvent]) -> Option<f64> {
+    events.iter().find_map(|event| match event {
+        PlayEvent::RunFinished { seconds, .. } => Some(*seconds),
+        _ => None,
+    })
+}
+
+fn abandoned(events: &[PlayEvent]) -> Option<AbandonReason> {
+    events.iter().find_map(|event| match event {
+        PlayEvent::RunAbandoned { reason, .. } => Some(*reason),
+        _ => None,
+    })
+}
+
+fn started(events: &[PlayEvent]) -> bool {
+    events
+        .iter()
+        .any(|event| matches!(event, PlayEvent::RunStarted { .. }))
+}
+
+/// A body walked through start, gate and finish runs the course, timed
+/// from the start's face to the finish's to the sub-step.
+#[test]
+fn a_body_walked_through_the_course_runs_it_against_the_clock() {
+    let mut app = app();
+    course(&mut app);
+    let body = body(&mut app, -5.2);
+    hold(&mut app);
+    walk(&mut app, body, -5.2, 0.3);
+    let so_far = events(&mut app);
+    assert!(started(&so_far), "{so_far:?}");
+    let run = app.world().resource::<PlayProgress>().run.clone();
+    assert_eq!(run.map(|run| (run.passed, run.gates)), Some((0, 1)));
+    walk(&mut app, body, 0.3, 25.3);
+    let rest = events(&mut app);
+    assert!(
+        rest.iter()
+            .any(|event| matches!(event, PlayEvent::GatePassed { passed: 1, .. })),
+        "{rest:?}"
+    );
+    // From z -1 to z 19 at 0.5 m a step: 40 steps.
+    let seconds = finished(&rest).expect("the run finished");
+    assert!((seconds - 40.0 * DT).abs() < 1e-4, "{seconds}");
+    assert_eq!(app.world().resource::<PlayProgress>().run, None);
+}
+
+/// A body that is not one the start admits is refused, and runs nothing.
+#[test]
+fn a_car_at_a_foot_start_is_refused() {
+    let mut app = app();
+    course(&mut app);
+    let body = body(&mut app, -5.2);
+    app.world_mut()
+        .entity_mut(body)
+        .remove::<HumanoidPreset>()
+        .insert(CarPreset);
+    hold(&mut app);
+    walk(&mut app, body, -5.2, 25.3);
+    let events = events(&mut app);
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            PlayEvent::RunRefused {
+                allowed: ZoneVehicles::Foot,
+                ..
+            }
+        )),
+        "{events:?}"
+    );
+    assert!(!started(&events) && finished(&events).is_none());
+}
+
+/// Frozen steps do not count: the clock reads the steps walked alone.
+#[test]
+fn steps_frozen_are_not_on_the_clock() {
+    let mut app = app();
+    course(&mut app);
+    let body = body(&mut app, -5.2);
+    hold(&mut app);
+    walk(&mut app, body, -5.2, 5.3);
+    app.world_mut().entity_mut(body).insert(RigidBodyDisabled);
+    for _ in 0..100 {
+        hold(&mut app);
+    }
+    app.world_mut()
+        .entity_mut(body)
+        .remove::<RigidBodyDisabled>();
+    walk(&mut app, body, 5.3, 25.3);
+    let seconds = finished(&events(&mut app)).expect("the run finished");
+    assert!((seconds - 40.0 * DT).abs() < 1e-4, "{seconds}");
+}
+
+/// A frozen body moved by hand past the slide allowance was relocated.
+#[test]
+fn a_frozen_body_moved_by_hand_ends_the_run() {
+    let mut app = app();
+    course(&mut app);
+    let body = body(&mut app, -5.2);
+    hold(&mut app);
+    walk(&mut app, body, -5.2, 5.3);
+    app.world_mut().entity_mut(body).insert(RigidBodyDisabled);
+    hold(&mut app);
+    set_down(&mut app, body, 5.6);
+    assert_eq!(abandoned(&events(&mut app)), None, "0.3 m is within it");
+    set_down(&mut app, body, 7.0);
+    assert_eq!(abandoned(&events(&mut app)), Some(AbandonReason::Relocated));
+}
+
+/// Each way a run ends without a time, and none of them ends a hunt but a
+/// rebuild.
+#[test]
+fn a_relocation_a_journey_and_a_rebuild_end_the_run() {
+    // The explicit count: a respawn set the body down a short way on.
+    let mut app = app();
+    course(&mut app);
+    let body = body(&mut app, -5.2);
+    hold(&mut app);
+    walk(&mut app, body, -5.2, 5.3);
+    events(&mut app);
+    app.world_mut().resource_mut::<BodyRelocations>().bump();
+    walk_to(&mut app, body, 5.8);
+    assert_eq!(abandoned(&events(&mut app)), Some(AbandonReason::Relocated));
+
+    // The backstop: ten metres in a step its velocity does not explain -
+    // set down inside the gate, which is seeded, not passed.
+    let mut app = self::app();
+    course(&mut app);
+    let body = self::body(&mut app, -5.2);
+    hold(&mut app);
+    walk(&mut app, body, -5.2, 0.3);
+    events(&mut app);
+    set_down(&mut app, body, 10.0);
+    let now = events(&mut app);
+    assert_eq!(abandoned(&now), Some(AbandonReason::Relocated));
+    assert!(
+        !now.iter()
+            .any(|event| matches!(event, PlayEvent::GatePassed { .. })),
+        "{now:?}"
+    );
+    // Walking on out of the gate enters nothing.
+    walk(&mut app, body, 10.0, 12.0);
+    assert!(events(&mut app).is_empty());
+
+    // A journey.
+    let mut app = self::app();
+    course(&mut app);
+    let body = self::body(&mut app, -5.2);
+    hold(&mut app);
+    walk(&mut app, body, -5.2, 0.3);
+    events(&mut app);
+    app.insert_resource(TravelingTo {
+        target_did: "did:plc:elsewhere".into(),
+        target_pos: None,
+        target_label: None,
+        phase: TravelPhase::Fetching,
+    });
+    hold(&mut app);
+    assert_eq!(abandoned(&events(&mut app)), Some(AbandonReason::Travel));
+
+    // A rebuild.
+    let mut app = self::app();
+    course(&mut app);
+    let body = self::body(&mut app, -5.2);
+    hold(&mut app);
+    walk(&mut app, body, -5.2, 0.3);
+    events(&mut app);
+    app.world_mut().resource_mut::<WorldRebuilds>().bump();
+    walk_to(&mut app, body, 0.8);
+    assert_eq!(
+        abandoned(&events(&mut app)),
+        Some(AbandonReason::WorldRebuilt)
+    );
+
+    // Another world.
+    let mut app = self::app();
+    course(&mut app);
+    let body = self::body(&mut app, -5.2);
+    hold(&mut app);
+    walk(&mut app, body, -5.2, 0.3);
+    events(&mut app);
+    app.insert_resource(CurrentRoomDid("did:plc:elsewhere".into()));
+    walk_to(&mut app, body, 0.8);
+    assert_eq!(abandoned(&events(&mut app)), Some(AbandonReason::LeftWorld));
+}
+
+/// A body spawned inside a start starts nothing until it leaves and comes
+/// back.
+#[test]
+fn a_body_spawned_inside_the_start_starts_nothing() {
+    let mut app = app();
+    course(&mut app);
+    let body = body(&mut app, 0.0);
+    hold(&mut app);
+    walk(&mut app, body, 0.0, 0.5);
+    assert!(!started(&events(&mut app)));
+    walk(&mut app, body, 0.5, 3.0);
+    walk(&mut app, body, 3.0, 0.0);
+    assert!(started(&events(&mut app)));
+}
+
+/// Tokens touched are found and hidden, the hunt completes with its time;
+/// a relocation leaves the hunt be and a rebuild resets it. Only the token
+/// hides (critic M2): the piece's node and what else it carries stand as
+/// built, so nothing under it is left solid, sounding or running unseen.
+#[test]
+fn a_hunt_counts_hides_and_resets_only_on_a_rebuild() {
+    let mut app = app();
+    let first = token(&mut app, "gold", 5.0);
+    let second = token(&mut app, "gold", 15.0);
+    token(&mut app, "seeds", 100.0);
+    let body = body(&mut app, -5.1);
+    hold(&mut app);
+    walk(&mut app, body, -5.1, 25.4);
+    let found = events(&mut app);
+    let seconds = found
+        .iter()
+        .find_map(|event| match event {
+            PlayEvent::HuntCompleted { hunt, seconds } if hunt == "gold" => Some(*seconds),
+            _ => None,
+        })
+        .expect("the gold hunt completed");
+    // Reach 0.7 m (no collider box): touched at z 4.3 and 14.3, 0.8 of a step in each time: 20 steps.
+    assert!((seconds - 20.0 * DT).abs() < 1e-4, "{seconds}");
+    for piece in [first, second] {
+        let [mesh, pedestal] = parts(&app, piece);
+        assert_eq!(visibility(&app, mesh), Visibility::Hidden, "the token");
+        assert_eq!(visibility(&app, piece), Visibility::Inherited, "the node");
+        assert_eq!(visibility(&app, pedestal), Visibility::Inherited);
+    }
+    let progress = app.world().resource::<PlayProgress>().hunts.clone();
+    assert_eq!(progress.len(), 2, "both hunts are listed: {progress:?}");
+    assert!(progress[0].complete && progress[0].found == 2);
+    assert_eq!((progress[1].found, progress[1].pieces), (0, 1));
+
+    // A relocation back past the tokens: nothing is found again, nothing
+    // forgotten.
+    app.world_mut().resource_mut::<BodyRelocations>().bump();
+    set_down(&mut app, body, -5.1);
+    walk(&mut app, body, -5.1, 25.4);
+    let again = events(&mut app);
+    assert!(
+        !again
+            .iter()
+            .any(|event| matches!(event, PlayEvent::PieceFound { .. })),
+        "{again:?}"
+    );
+    assert_eq!(app.world().resource::<PlayProgress>().hunts[0].found, 2);
+
+    // A rebuild: the tokens come back and the hunt starts over.
+    app.world_mut().resource_mut::<WorldRebuilds>().bump();
+    hold(&mut app);
+    assert_eq!(
+        visibility(&app, parts(&app, first)[0]),
+        Visibility::Inherited
+    );
+    assert_eq!(app.world().resource::<PlayProgress>().hunts[0].found, 0);
+    walk(&mut app, body, 25.4, 10.4);
+    assert!(
+        events(&mut app)
+            .iter()
+            .any(|event| matches!(event, PlayEvent::PieceFound { found: 1, .. })),
+        "the second token is found again"
+    );
+}
+
+/// Critic L1: while the world is still building nothing is detected or
+/// counted, so a hunt cannot complete short of pieces still to come, nor a
+/// course be run past gates not yet there; the first step after the build
+/// seeds where the body stands, and play goes on from there.
+#[test]
+fn nothing_is_detected_while_the_world_is_still_building() {
+    use crate::world_builder::compile::CompileJob;
+    let mut app = app();
+    app.insert_resource(CompileJob::running());
+    course(&mut app);
+    let coin = token(&mut app, "gold", 5.0);
+    let body = body(&mut app, -5.1);
+    hold(&mut app);
+    walk(&mut app, body, -5.1, 25.4);
+    let building = events(&mut app);
+    assert!(building.is_empty(), "{building:?}");
+    assert_eq!(
+        visibility(&app, parts(&app, coin)[0]),
+        Visibility::Inherited
+    );
+
+    // Built: the way back finds the coin, the way out runs the course.
+    app.insert_resource(CompileJob::default());
+    hold(&mut app);
+    walk(&mut app, body, 25.4, -5.1);
+    walk(&mut app, body, -5.1, 25.4);
+    let built = events(&mut app);
+    assert!(
+        built
+            .iter()
+            .any(|event| matches!(event, PlayEvent::HuntCompleted { .. })),
+        "{built:?}"
+    );
+    assert!(finished(&built).is_some(), "{built:?}");
+}

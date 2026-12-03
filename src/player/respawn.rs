@@ -234,6 +234,39 @@ pub enum PlayerMove {
 #[derive(Resource, Default)]
 pub struct PlayerMoveRequest(Option<PlayerMove>);
 
+/// How many times the local body has been moved other than by its own
+/// motion (#1988): a respawn, a return to spawn, a go-to, a portal within the
+/// world, the lift out of ground that rose under it, the re-seat of a
+/// reshaped collider on the ground it stood on. Every site that writes
+/// the local body's `Position` discontinuously bumps it, and the play kit
+/// ends a course run without a time on a new count (`play::runtime`, which
+/// also keeps a backstop for a move no site bumps for).
+///
+/// Session-scoped (`ui::logout::session_scoped_resources!`): installed by
+/// the play kit when the visitor enters a world. A site finding it absent
+/// bumps nothing, as no run can be going without it.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BodyRelocations(u64);
+
+impl BodyRelocations {
+    /// The count so far.
+    pub fn count(&self) -> u64 {
+        self.0
+    }
+
+    /// The body was moved.
+    pub fn bump(&mut self) {
+        self.0 = self.0.wrapping_add(1);
+    }
+}
+
+/// Bump the relocation count where the app keeps one.
+pub(crate) fn note_relocation(relocations: Option<ResMut<'_, BodyRelocations>>) {
+    if let Some(mut relocations) = relocations {
+        relocations.bump();
+    }
+}
+
 /// The local body was set down facing a new way (#1750) - a gateway's landing,
 /// or the world's own on a return to the spawn or a fall's recovery. Looking
 /// out of the eyes on foot, the walk turns the body to where the eyes look, so
@@ -375,6 +408,7 @@ pub(super) fn apply_player_move(
     mut session_log: ResMut<crate::diagnostics::SessionLog>,
     mut toasts: ResMut<crate::notify::Toasts>,
     mut facing_set: MessageWriter<FacingSet>,
+    relocations: Option<ResMut<BodyRelocations>>,
 ) {
     let Some(what) = request.0.take() else {
         return;
@@ -424,6 +458,7 @@ pub(super) fn apply_player_move(
         }
     };
     pos.0 = destination;
+    note_relocation(relocations);
     lin_vel.0 = Vec3::ZERO;
     ang_vel.0 = Vec3::ZERO;
     super::helicopter::set_down(lift);
@@ -466,6 +501,7 @@ pub(super) fn respawn_if_fallen(
     mut recent_respawns: ResMut<crate::diagnostics::anomaly::RecentRespawns>,
     mut toasts: ResMut<crate::notify::Toasts>,
     mut facing_set: MessageWriter<FacingSet>,
+    relocations: Option<ResMut<BodyRelocations>>,
 ) {
     let Ok((entity, mut pos, mut rot, mut lin_vel, mut ang_vel, lift, (throttle, flight))) =
         query.single_mut()
@@ -504,6 +540,7 @@ pub(super) fn respawn_if_fallen(
     });
     let pose = set_down(recovery_pose(&hm_res, landing, clearance), live.as_deref());
     pos.0 = pose.pos;
+    note_relocation(relocations);
     rot.0 = pose.rot;
     if let Some(landing) = &landing {
         facing_set.write(FacingSet::at(pose.rot, landing));
@@ -662,6 +699,51 @@ mod tests {
             assert_eq!(
                 said,
                 vec![FacingSet(set_down, Some(14f32.to_radians()))],
+                "fall {fall}"
+            );
+        }
+    }
+
+    /// **A recovery is a relocation** (#1988): a return to the spawn and a
+    /// fall's recovery each bump [`BodyRelocations`], so the play kit ends a
+    /// course run the body did not move itself out of.
+    #[test]
+    fn a_recovery_bumps_the_relocation_count() {
+        use bevy::ecs::system::RunSystemOnce;
+        for fall in [false, true] {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .add_message::<FacingSet>()
+                .init_resource::<crate::diagnostics::SessionLog>()
+                .init_resource::<crate::diagnostics::MetricsRegistry>()
+                .init_resource::<crate::diagnostics::anomaly::RecentRespawns>()
+                .init_resource::<crate::notify::Toasts>()
+                .init_resource::<BodyRelocations>()
+                .insert_resource(LiveRoomRecord(crate::pds::RoomRecord::default()))
+                .insert_resource(crate::terrain::FinishedHeightMap(
+                    bevy_symbios_ground::HeightMap::new(33, 33, 2.0),
+                    None,
+                ))
+                .insert_resource(PlayerMoveRequest(
+                    (!fall).then_some(PlayerMove::ReturnToSpawn),
+                ));
+            let at = Vec3::Y * if fall { -100.0 } else { 0.0 };
+            app.world_mut().spawn((
+                LocalPlayer,
+                Position(at),
+                Rotation::default(),
+                LinearVelocity::default(),
+                AngularVelocity::default(),
+            ));
+            let ran = if fall {
+                app.world_mut().run_system_once(respawn_if_fallen)
+            } else {
+                app.world_mut().run_system_once(apply_player_move)
+            };
+            ran.expect("the recovery runs");
+            assert_eq!(
+                app.world().resource::<BodyRelocations>().count(),
+                1,
                 "fall {fall}"
             );
         }
