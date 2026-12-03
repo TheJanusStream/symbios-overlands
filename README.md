@@ -169,7 +169,11 @@ alone, nothing they build or change is saved, and pictures and sounds from
 other websites stay off unless they switch them on in Settings for the visit.
 A guest who signs in from the visit comes back to where they were. An owner
 who turns on Bluesky's setting that asks apps not to show their account to
-logged-out users is not open to guests.
+logged-out users is not open to guests. Choose "Take a photo" in your account
+menu, or a guest's, and the interface steps aside for a framed picture of the
+view, captioned with the world's name; it saves as a JPEG in your Pictures
+folder (the settings folder when there is none) or downloads in the browser,
+with the spot's landmark link beside it to copy.
 
 **Contact brings it to life.** Every avatar is classified against the surface
 beneath it each frame, and the contact drives a stack of effects: water wakes,

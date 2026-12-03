@@ -361,6 +361,20 @@ pub enum TravelPhase {
 /// otherwise say the player is travelling - which they are not.
 pub const WORLD_REBUILDING_REASON: &str = "The world is being rebuilt - a moment.";
 
+/// Whether photo mode is on (#1972, #1973), in any of its states: framing,
+/// the shutter, developing or the preview.
+///
+/// Read by `editor_gizmo`'s two scene pickers, so a click into the world
+/// picks nothing and opens no scene menu while a photo is in hand, and by
+/// `player`'s freeze, which holds the body - an airborne craft included,
+/// with its momentum kept for the release - for the whole of photo mode.
+///
+/// Written once a frame in `PreUpdate` by `ui::photo::mirror_photo_mode`
+/// from the ui layer's photo mode - the `player::RigHold` shape of #1158.
+/// Default `false`: a frame with no mirror picks and moves as before.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PhotoModeOn(pub bool);
+
 /// Inserted when the player touches an inter-room portal. Freezes local
 /// movement and triggers an async fetch of the target room record while
 /// keeping the player in AppState::InGame.

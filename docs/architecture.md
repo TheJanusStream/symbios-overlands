@@ -775,6 +775,20 @@ generation cores shared with the wasm Web Worker.
   prompt), and the bounded [undo/redo ring](../src/ui/undo/) - 32 whole-record
   clones, labelled, shared by the world and avatar editors on Ctrl+Z /
   Ctrl+Shift+Z.
+  [Photo mode](../src/ui/photo.rs) (#1972-#1974) hides that whole surface
+  without touching a panel's open flag: every in-game egui registration sits
+  in the `InGameUi` set, configured once to skip while `photo_hides_ui`, and a
+  scan fails a registration left outside it. It runs Framing (a viewfinder
+  card with its caption, Take and Cancel), Shutter (the card alone, captured
+  by `Screenshot::primary_window()`), Developing (on the compute pool) and
+  Preview (the interface back, the photo in a window with Save, Copy link,
+  Take another and Discard). The body and anything it rides hold still for
+  all of it and get their momentum back on leaving; a journey ends it in any
+  state, a rebuild in any state before the Preview, and a dialog that comes
+  up ends Framing, all through one `dialog_waiting` predicate that also
+  refuses the entry. A capture that does not show the card's paper where it
+  was drawn (a blank frame during a resize) is reported as not captured, and
+  a desktop Save, once clicked, finishes even through Discard or logout.
 - [`src/oauth/`](../src/oauth/) - ATProto OAuth 2.0 + DPoP (WASM redirect /
   native loopback), token refresh, and the periodically-refreshed relay
   service-auth token that underwrites the relay-signed session map. On the web
@@ -901,6 +915,20 @@ generation cores shared with the wasm Web Worker.
   the door on the sign-in card (`GuestBeginTask`, the link card's buttons and
   `entry_pose`). Integration tests in
   [`tests/guest_visit.rs`](../tests/guest_visit.rs).
+- [`src/photo.rs`](../src/photo.rs),
+  [`src/ui/photo.rs`](../src/ui/photo.rs) - the photo card. The pure half
+  turns a captured frame into a JPEG (`develop`: the card's crop in physical
+  pixels, the four 8-bit swapchain formats, downscale only to a 2000 px long
+  side, quality steps and then sizes guessed from the bytes over until it is
+  at most 1,000,000 bytes, pausing between tries on the web, where it runs on
+  the page's thread), and names its spot link (`photo_landmark`, the camera's
+  heading), its file (`photo_file_name`) and, on the desktop, its folder
+  (`photos_dir_from`: your Pictures folder - `XDG_PICTURES_DIR` first on
+  Linux - or the settings folder when there is none). The UI half is photo mode itself, its
+  caption (the owner named by verified handle only, never for an owner who
+  asks apps not to show them to logged-out users) and the save: a file
+  written on the IO pool on the desktop, `download_bytes` on the web.
+  Integration tests in [`tests/photo_card.rs`](../tests/photo_card.rs).
 - [`src/config.rs`](../src/config.rs) - centralised tuneable constants
   (lighting, fog, locomotion physics, terrain, splat layers, textures,
   vegetation wind, contact-effect pools, networking, HTTP timeouts, UI

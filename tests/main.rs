@@ -59,6 +59,7 @@ mod open_union_unknown;
 mod particle_generator;
 mod pds_records;
 mod pds_sanitize;
+mod photo_card;
 mod prim_wire;
 mod publish_snapshot;
 mod shader_compose;

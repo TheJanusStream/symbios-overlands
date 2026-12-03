@@ -510,13 +510,18 @@ pub fn poll_guest_begin_task(
             }
         }
         match result {
-            Ok(admitted) => install_guest_visit(
-                &mut commands,
-                &mut next_state,
-                admitted.room_did,
-                admitted.spawn_pos,
-                admitted.spawn_yaw_deg,
-            ),
+            Ok(admitted) => {
+                // The check just read the owner's labels and found them
+                // open: a photo there asks no second time (#1973).
+                crate::guest::seed_admitted_owner(&mut commands, &admitted.room_did);
+                install_guest_visit(
+                    &mut commands,
+                    &mut next_state,
+                    admitted.room_did,
+                    admitted.spawn_pos,
+                    admitted.spawn_yaw_deg,
+                )
+            }
             Err(sentence) => {
                 info!("A visit without signing in was not started: {sentence}");
                 login_error.0 = Some(sentence);

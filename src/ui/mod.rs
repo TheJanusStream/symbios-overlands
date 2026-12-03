@@ -81,6 +81,9 @@
 //! * [`undo`]         - bounded whole-record undo/redo rings for the room
 //!   and avatar editors (#862), captured off the editors' existing commit
 //!   ticks in `PostUpdate`.
+//! * [`photo`]        - photo mode (#1972): the in-game interface's set
+//!   ([`photo::InGameUi`]) steps aside and a viewfinder frames the world
+//!   as a card with its caption.
 //! * [`perf`]         - the per-frame costs that scaled with authored
 //!   content (#1270) and the rule the guards on them follow: count the
 //!   work, do not time it. Holds `LiveValueCache`, the tick-and-flag
@@ -108,6 +111,7 @@ pub mod num;
 pub mod other_session;
 pub mod people;
 pub mod perf;
+pub mod photo;
 pub mod reauth;
 pub mod room;
 pub mod settings;
@@ -261,6 +265,7 @@ mod tests {
             "ui::confirm::mirror_attention_held",
             "ui::catalogue::mirror_preview_request",
             "ui::toolbar::mirror_orbit_hold",
+            "ui::photo::mirror_photo_mode",
         ] {
             assert!(
                 lib.lines().any(|line| code(line).contains(mirror)),

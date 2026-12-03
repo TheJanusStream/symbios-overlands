@@ -2171,6 +2171,52 @@ mod readme_promise_tests {
             "A1's no-identity, no-relay test is no longer a test"
         );
     }
+
+    /// (c) **The photo sentence names a menu entry that exists** (#1974).
+    /// The README tells a reader to choose "Take a photo" in the account
+    /// menu or a guest's; that is only true while the sentence quotes the
+    /// entry's own label and both chips' menus draw it - in code, not in a
+    /// comment - through the one `photo_item`, which shows that label.
+    #[test]
+    fn the_readme_photo_sentence_names_the_menu_entry_both_chips_draw() {
+        let entry = crate::ui::photo::TAKE_A_PHOTO;
+        let paragraph = landmark_paragraph()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let quoted = format!("\"{entry}\"");
+        let sentence = paragraph
+            .split(". ")
+            .find(|s| s.contains(&quoted))
+            .unwrap_or_else(|| panic!("no README sentence quotes the menu entry {quoted}"));
+        for needle in ["account menu", "guest's"] {
+            assert!(
+                sentence.contains(needle),
+                "the photo sentence no longer says where the entry is ({needle:?}): {sentence}"
+            );
+        }
+
+        let toolbar = include_str!("../toolbar.rs");
+        // A method: its body ends at the first close brace at its own indent.
+        let item = toolbar
+            .split_once("    fn photo_item(")
+            .expect("no `photo_item` any more")
+            .1
+            .split_once("\n    }\n")
+            .expect("a brace-balanced method")
+            .0;
+        assert!(
+            code_only(item).contains("photo::TAKE_A_PHOTO"),
+            "photo_item no longer shows the entry's label"
+        );
+        for chip in ["fn guest_chip(", "pub fn toolbar_ui("] {
+            let body = code_of(toolbar, chip);
+            assert!(
+                body.contains(".photo_item("),
+                "`{chip}` no longer draws the photo entry"
+            );
+        }
+    }
 }
 
 /// Publish [`crate::attract::LoginActivity`] from this frame's task

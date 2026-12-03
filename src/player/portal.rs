@@ -463,6 +463,12 @@ pub(super) fn poll_portal_travel_tasks(
                 continue;
             }
         };
+        // A guest's travel got this far only past the opt-out check, which
+        // read the owner's labels and found them open: a photo there asks no
+        // second time (#1973).
+        if guest.is_some() {
+            crate::guest::seed_admitted_owner(&mut commands, &travel_data.target_did);
+        }
         let mut new_record = match result {
             // Owner has saved a record - install it. A clean install also
             // clears any recovery banner a previous room raised (#840):

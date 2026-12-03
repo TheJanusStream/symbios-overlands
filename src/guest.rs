@@ -558,11 +558,32 @@ pub async fn fetch_pds_profile_labels(did: String) -> Result<Vec<ProfileLabel>, 
     crate::config::http::run_or(read, Err(GuestRefusal::Unchecked)).await
 }
 
-/// **The opt-out check** (#1969), shared by the door and by portal travel,
-/// over injected fetchers so its order is testable without a network: the
-/// AppView's labels; on its "Profile not found", the owner's PDS profile
-/// record; then [`admission`]. Any fetch that cannot answer has already
-/// failed closed as [`GuestRefusal::Unchecked`].
+/// **The label chain** (#1969), the one way a profile's labels are read
+/// without a session, over injected fetchers so its order is testable
+/// without a network: the AppView's labels; on its "Profile not found", the
+/// owner's PDS profile record. Any fetch that cannot answer has already
+/// failed closed as [`GuestRefusal::Unchecked`]. Shared by the opt-out check
+/// ([`opt_out_check`]), which admits a visit by it, and the photo card's
+/// read ([`read_profile_labels`]), which judges the labels itself.
+pub async fn labels_chain<A, AF, P, PF>(
+    did: String,
+    appview: A,
+    pds: P,
+) -> Result<Vec<ProfileLabel>, GuestRefusal>
+where
+    A: FnOnce(String) -> AF,
+    AF: std::future::Future<Output = Result<AppViewProfile, GuestRefusal>>,
+    P: FnOnce(String) -> PF,
+    PF: std::future::Future<Output = Result<Vec<ProfileLabel>, GuestRefusal>>,
+{
+    match appview(did.clone()).await? {
+        AppViewProfile::Labels(labels) => Ok(labels),
+        AppViewProfile::NotFound => pds(did).await,
+    }
+}
+
+/// **The opt-out check** (#1969), shared by the door and by portal travel:
+/// the [`labels_chain`], then [`admission`].
 pub async fn opt_out_check<A, AF, P, PF>(
     did: String,
     appview: A,
@@ -574,17 +595,143 @@ where
     P: FnOnce(String) -> PF,
     PF: std::future::Future<Output = Result<Vec<ProfileLabel>, GuestRefusal>>,
 {
-    let labels = match appview(did.clone()).await? {
-        AppViewProfile::Labels(labels) => labels,
-        AppViewProfile::NotFound => pds(did).await?,
-    };
-    admission(&labels)
+    admission(&labels_chain(did, appview, pds).await?)
 }
 
 /// [`opt_out_check`] over the network: the public AppView, then the owner's
 /// PDS.
 pub async fn open_to_guests(did: String) -> Result<(), GuestRefusal> {
     opt_out_check(did, fetch_profile_labels, fetch_pds_profile_labels).await
+}
+
+/// The labels on `did`'s profile, read along the [`labels_chain`], or
+/// `None` when they could not be read - which [`hidden_from_guests`] counts
+/// as opted out. For a surface that judges the labels itself rather than
+/// admitting a visit: the photo card's caption (#1972), which names a
+/// world's owner only when they have not asked to be kept from people who
+/// are not signed in.
+pub async fn read_profile_labels<A, AF, P, PF>(
+    did: String,
+    appview: A,
+    pds: P,
+) -> Option<Vec<ProfileLabel>>
+where
+    A: FnOnce(String) -> AF,
+    AF: std::future::Future<Output = Result<AppViewProfile, GuestRefusal>>,
+    P: FnOnce(String) -> PF,
+    PF: std::future::Future<Output = Result<Vec<ProfileLabel>, GuestRefusal>>,
+{
+    labels_chain(did, appview, pds).await.ok()
+}
+
+/// [`read_profile_labels`] over the network: the public AppView, then the
+/// owner's PDS.
+pub async fn profile_labels(did: String) -> Option<Vec<ProfileLabel>> {
+    read_profile_labels(did, fetch_profile_labels, fetch_pds_profile_labels).await
+}
+
+/// How many worlds' owners one session keeps the labels of, bounded like
+/// `ui::travel::WorldNames`.
+pub const MAX_OWNER_LABELS: usize = 64;
+
+/// Where the read of one world owner's labels stands (#1972, #1973).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OwnerLabelRead {
+    /// Asked, not answered yet. `retry` when this is the one second try a
+    /// failed read gets.
+    Pending { retry: bool },
+    /// The labels, as read - or, for a world a guest was admitted into, the
+    /// admission's own answer that the owner is open ([`OwnerLabels::admit`]).
+    Read(Vec<ProfileLabel>),
+    /// The read could not be answered. `retried` once the second try has
+    /// failed too: then no more are made this session.
+    Failed { retried: bool },
+}
+
+/// The profile labels of the worlds' owners this session has needed them
+/// for (#1972), keyed by the world's DID: the photo card names an owner only
+/// when these say they have not opted out ([`hidden_from_guests`]). Read on
+/// demand when photo mode opens in a world, or seeded by a guest's admission
+/// into it, which has just read them ([`Self::admit`]). Domain-owned, so the
+/// door (`ui::login`) and portal travel (`player::portal`) can seed it
+/// without importing the photo card. Reset at logout.
+#[derive(Resource, Default, Debug)]
+pub struct OwnerLabels {
+    reads: std::collections::HashMap<String, OwnerLabelRead>,
+}
+
+impl OwnerLabels {
+    /// Where the read for `did`'s owner stands; `None` when never asked.
+    pub fn read(&self, did: &str) -> Option<&OwnerLabelRead> {
+        self.reads.get(did)
+    }
+
+    /// The labels read for `did`'s owner, or `None` - unread, failed or
+    /// still running, which the caption counts as opted out.
+    pub fn labels(&self, did: &str) -> Option<&[ProfileLabel]> {
+        match self.reads.get(did) {
+            Some(OwnerLabelRead::Read(labels)) => Some(labels),
+            _ => None,
+        }
+    }
+
+    /// Whether the read for `did` is still running.
+    pub fn pending(&self, did: &str) -> bool {
+        matches!(self.reads.get(did), Some(OwnerLabelRead::Pending { .. }))
+    }
+
+    /// A guest was just admitted into `did`'s world (#1969): the opt-out
+    /// check read the owner's labels and found them open, so a photo there
+    /// asks no second time (#1973 L3). Within the bound. The admission's
+    /// answer always goes in, over any earlier read, pending, settled or
+    /// failed: it is the freshest word on the owner's labels there is.
+    pub fn admit(&mut self, did: &str) {
+        if self.reads.len() >= MAX_OWNER_LABELS && !self.reads.contains_key(did) {
+            return;
+        }
+        self.reads
+            .insert(did.to_owned(), OwnerLabelRead::Read(Vec::new()));
+    }
+
+    /// Whether a read for `did` should start now, and if so marks it
+    /// pending: never asked (within the bound), or failed once and this is
+    /// a fresh entry into the viewfinder (`entering`), which earns the one
+    /// retry. Returns whether the start is the retry, or `None` for no
+    /// start.
+    pub fn begin(&mut self, did: &str, entering: bool) -> Option<bool> {
+        let retry = match self.reads.get(did) {
+            None if self.reads.len() < MAX_OWNER_LABELS => false,
+            Some(OwnerLabelRead::Failed { retried: false }) if entering => true,
+            _ => return None,
+        };
+        self.reads
+            .insert(did.to_owned(), OwnerLabelRead::Pending { retry });
+        Some(retry)
+    }
+
+    /// A read for `did` settled: `Some` labels, or `None` for a failure.
+    pub fn settle(&mut self, did: &str, labels: Option<Vec<ProfileLabel>>) {
+        let retried = matches!(
+            self.reads.get(did),
+            Some(OwnerLabelRead::Pending { retry: true })
+        );
+        let read = match labels {
+            Some(labels) => OwnerLabelRead::Read(labels),
+            None => OwnerLabelRead::Failed { retried },
+        };
+        self.reads.insert(did.to_owned(), read);
+    }
+}
+
+/// Seed [`OwnerLabels`] with a guest's admission into `did`'s world
+/// (#1973 L3), from wherever the admission landed - the door's poll or
+/// portal travel's - without either holding the resource: a queued write,
+/// applied with the frame's other commands.
+pub fn seed_admitted_owner(commands: &mut Commands, did: &str) {
+    let did = did.to_owned();
+    commands.queue(move |world: &mut World| {
+        world.get_resource_or_init::<OwnerLabels>().admit(&did);
+    });
 }
 
 #[cfg(test)]
@@ -967,6 +1114,88 @@ mod tests {
                 pds_answer.is_some(),
                 "{case}: the PDS was asked when it should not be, or not when it should"
             );
+        }
+    }
+
+    /// **The photo card's label read follows the same chain and fails
+    /// closed** (#1972): the AppView's labels as they are, the owner's PDS
+    /// record only on "Profile not found", and `None` for any read that did
+    /// not answer - which [`hidden_from_guests`] counts as opted out, so an
+    /// owner whose labels could not be read is never named on a photo.
+    #[test]
+    fn the_photo_label_read_falls_back_once_and_fails_closed() {
+        let opted = || {
+            vec![ProfileLabel {
+                val: NO_UNAUTHENTICATED.into(),
+                neg: None,
+            }]
+        };
+        type Case = (
+            &'static str,
+            Result<AppViewProfile, GuestRefusal>,
+            Result<Vec<ProfileLabel>, GuestRefusal>,
+            Option<Vec<ProfileLabel>>,
+            bool,
+        );
+        let cases: Vec<Case> = vec![
+            (
+                "the AppView's labels",
+                Ok(AppViewProfile::Labels(opted())),
+                Ok(Vec::new()),
+                Some(opted()),
+                true,
+            ),
+            (
+                "no labels",
+                Ok(AppViewProfile::Labels(Vec::new())),
+                Ok(opted()),
+                Some(Vec::new()),
+                false,
+            ),
+            (
+                "the AppView could not answer",
+                Err(GuestRefusal::Unchecked),
+                Ok(Vec::new()),
+                None,
+                true,
+            ),
+            (
+                "a suspended account",
+                Err(GuestRefusal::Suspended),
+                Ok(Vec::new()),
+                None,
+                true,
+            ),
+            (
+                "not found, then the PDS record's own label",
+                Ok(AppViewProfile::NotFound),
+                Ok(opted()),
+                Some(opted()),
+                true,
+            ),
+            (
+                "not found, then no label",
+                Ok(AppViewProfile::NotFound),
+                Ok(Vec::new()),
+                Some(Vec::new()),
+                false,
+            ),
+            (
+                "not found, then the PDS could not answer",
+                Ok(AppViewProfile::NotFound),
+                Err(GuestRefusal::Unchecked),
+                None,
+                true,
+            ),
+        ];
+        for (case, appview, pds, want, hidden) in cases {
+            let got = futures_lite::future::block_on(read_profile_labels(
+                "did:plc:owner".into(),
+                |_| async { appview },
+                |_| async { pds },
+            ));
+            assert_eq!(got, want, "{case}");
+            assert_eq!(hidden_from_guests(got.as_deref()), hidden, "{case}");
         }
     }
 

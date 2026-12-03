@@ -704,29 +704,41 @@ pub fn drain_clipboard_outcomes(
 // File download (WASM)
 // ────────────────────────────────────────────────────────────────────────
 
-/// Trigger a browser "save file" download of `contents` under `filename`
-/// (WASM only - native builds write the same data straight to disk). Wraps the
-/// string in an in-memory `Blob`, mints an object URL, wires it to a hidden
-/// `<a download>`, and synthesises a click - the standard "export to file" web
-/// idiom, and the download-log counterpart to [`write_to_clipboard`]. Must be
-/// called from a user-gesture handler (an egui button click qualifies). The
-/// object URL is revoked on a *deferred* timer, not synchronously: the browser
-/// reads the blob on a task scheduled after `click()` returns, so an immediate
-/// revoke can tear the `blob:` URL down before its bytes are read and produce an
-/// empty file (Firefox bug 1282407 - the same reason FileSaver.js defers it).
+/// Trigger a browser "save file" download of the text `contents` under
+/// `filename` (WASM only): [`download_bytes`] over its UTF-8 bytes, which is
+/// what a string part of a `Blob` is.
 #[cfg(target_arch = "wasm32")]
 pub fn download_text_file(filename: &str, mime: &str, contents: &str) -> Result<(), String> {
+    download_bytes(filename, mime, contents.as_bytes())
+}
+
+/// Trigger a browser "save file" download of `bytes` under `filename`, typed
+/// `mime` (WASM only - native builds write the same data straight to disk):
+/// the diagnostics log's text and the photo card's JPEG (#1974). Wraps the
+/// bytes in an in-memory `Blob` (one `Uint8Array` part), mints an object URL,
+/// wires it to a hidden `<a download>`, and synthesises a click - the
+/// standard "export to file" web idiom, and the download-log counterpart to
+/// [`write_to_clipboard`]. Must be called from a user-gesture handler (an
+/// egui button click qualifies). The object URL is revoked on a *deferred*
+/// timer, not synchronously: the browser reads the blob on a task scheduled
+/// after `click()` returns, so an immediate revoke can tear the `blob:` URL
+/// down before its bytes are read and produce an empty file (Firefox bug
+/// 1282407 - the same reason FileSaver.js defers it).
+#[cfg(target_arch = "wasm32")]
+pub fn download_bytes(filename: &str, mime: &str, bytes: &[u8]) -> Result<(), String> {
     use wasm_bindgen::JsCast;
 
     let window = web_sys::window().ok_or_else(|| "no window".to_string())?;
     let document = window.document().ok_or_else(|| "no document".to_string())?;
 
-    // Blob from a single string part, tagged with a text MIME so a browser that
-    // ignores the `download` hint still treats it as text rather than binary.
-    let parts = js_sys::Array::of1(&wasm_bindgen::JsValue::from_str(contents));
+    // Blob from a single byte part, tagged with its MIME so a browser that
+    // ignores the `download` hint still treats it as what it is. The
+    // `Uint8Array` is a copy in JS memory, so the bytes outlive this call.
+    let part = js_sys::Uint8Array::from(bytes);
+    let parts = js_sys::Array::of1(&part);
     let opts = web_sys::BlobPropertyBag::new();
     opts.set_type(mime);
-    let blob = web_sys::Blob::new_with_str_sequence_and_options(&parts, &opts)
+    let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &opts)
         .map_err(|_| "blob create failed".to_string())?;
     let url = web_sys::Url::create_object_url_with_blob(&blob)
         .map_err(|_| "object URL create failed".to_string())?;

@@ -93,6 +93,7 @@ pub mod notify;
 pub mod oauth;
 pub mod offload;
 pub mod pds;
+pub mod photo;
 pub mod player;
 pub mod prefs;
 pub mod protocol;
@@ -551,7 +552,9 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
             PostUpdate,
             (
                 ui::nametag::measure_peer_nametags,
-                ui::nametag::draw_focused_peer_highlight,
+                // Not over a photo (#1972): the box names nobody, but it is
+                // the interface's, and a stale hover would frame a body.
+                ui::nametag::draw_focused_peer_highlight.run_if(not(ui::photo::photo_hides_ui)),
             )
                 .after(bevy::transform::TransformSystems::Propagate)
                 .before(bevy_egui::EguiPostUpdateSet::EndPass)
@@ -610,6 +613,9 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 // The camera's hold at the orbit while the Avatar editor is
                 // open (#1745), read by its first-person switch in PostUpdate.
                 ui::toolbar::mirror_orbit_hold,
+                // Whether a photo is being framed (#1972), for the scene
+                // pickers in `editor_gizmo`.
+                ui::photo::mirror_photo_mode,
             ),
         )
         // The web load's sign-in callback runs before its saved-session
@@ -796,11 +802,8 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 ui::travel::portal_prompt_ui,
                 // The world's name and banner as a visitor arrives (#1783).
                 ui::world_title::world_title_ui,
-                // Clipboard writes report their outcome asynchronously on
-                // wasm (#1141), so the toast for a copy is raised here -
-                // after every window that could have started one, and
-                // before the toast surface draws.
-                boot_params::drain_clipboard_outcomes,
+                // The photo in hand (#1973), in its window, while previewing.
+                ui::photo::photo_preview_ui.run_if(ui::photo::photo_previewing),
                 // Mouse look's crosshair (#1754), on the Foreground order.
                 ui::crosshair::crosshair_ui,
                 // Last in the chain AND on the egui Foreground order, so
@@ -808,6 +811,47 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 ui::toast::toast_ui,
             )
                 .chain()
+                // The in-game interface (#1972): `InGame`, and not while a
+                // photo is being framed. Every in-game egui system joins
+                // this set (`ui::photo` tests hold it so).
+                .in_set(ui::photo::InGameUi),
+        )
+        // Clipboard writes report their outcome asynchronously on wasm
+        // (#1141): the toast for a copy is raised here, outside the in-game
+        // set, so a copy's outcome is not held back while photo mode hides
+        // the interface (#1973). `Update`: the toast surface draws later in
+        // the frame.
+        .add_systems(
+            Update,
+            boot_params::drain_clipboard_outcomes.run_if(in_state(AppState::InGame)),
+        )
+        // Photo mode (#1972, #1973, #1974): the viewfinder, drawn instead of
+        // the set above; the frame-after-entry tidy, the end when something
+        // calls the person away, the owner's labels, the toasts' hold, the
+        // darkroom and the photo's tidy.
+        .init_resource::<guest::OwnerLabels>()
+        .init_resource::<state::PhotoModeOn>()
+        .add_systems(
+            EguiPrimaryContextPass,
+            ui::photo::viewfinder_ui
+                .run_if(in_state(AppState::InGame))
+                .run_if(ui::photo::photo_hides_ui),
+        )
+        .add_systems(
+            Update,
+            (
+                ui::photo::begin_framing
+                    .run_if(resource_exists_and_changed::<ui::photo::PhotoMode>),
+                ui::photo::end_photo_mode_when_called_away,
+                ui::photo::read_owner_labels,
+                ui::photo::hold_toasts_while_hidden,
+                (
+                    ui::photo::start_developing,
+                    ui::photo::poll_developing,
+                    ui::photo::tidy_photo_shot,
+                )
+                    .chain(),
+            )
                 .run_if(in_state(AppState::InGame)),
         )
         // The approach prompt's name lookup (#1231 f27), out of the render
@@ -835,7 +879,7 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
         .add_systems(
             EguiPrimaryContextPass,
             ui::unsaved_guard::unsaved_guard_ui
-                .run_if(in_state(AppState::InGame))
+                .in_set(ui::photo::InGameUi)
                 .run_if(resource_exists::<ui::unsaved_guard::UnsavedGuard>),
         )
         // The third door out of an expired session (#1214): the other two
@@ -844,7 +888,7 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
         .add_systems(
             EguiPrimaryContextPass,
             ui::reauth::reauth_modal
-                .run_if(in_state(AppState::InGame))
+                .in_set(ui::photo::InGameUi)
                 .run_if(resource_exists::<ui::reauth::SessionExpired>),
         )
         // The owner's other session changed the world under unpublished
@@ -852,7 +896,7 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
         .add_systems(
             EguiPrimaryContextPass,
             ui::other_session::other_session_room_ui
-                .run_if(in_state(AppState::InGame))
+                .in_set(ui::photo::InGameUi)
                 .run_if(resource_exists::<state::OtherSessionRoom>),
         )
         // Global keyboard shortcuts (#836): Esc back-out ladder,
@@ -904,7 +948,7 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
         // swim/wade key remap all had NO surface anywhere.
         .add_systems(
             EguiPrimaryContextPass,
-            ui::modes::movement_mode_ui.run_if(in_state(AppState::InGame)),
+            ui::modes::movement_mode_ui.in_set(ui::photo::InGameUi),
         )
         // Gateway destination picker (#748): the zone watcher opens/closes
         // the picker from the player's sensor overlap, the window renders
@@ -916,7 +960,7 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
         .add_systems(
             EguiPrimaryContextPass,
             ui::gateway::gateway_picker_ui
-                .run_if(in_state(AppState::InGame))
+                .in_set(ui::photo::InGameUi)
                 .run_if(resource_exists::<ui::gateway::GatewayPicker>),
         )
         // Re-open chip while standing in a dismissed gateway zone (#842):
@@ -925,7 +969,7 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
         .add_systems(
             EguiPrimaryContextPass,
             ui::gateway::gateway_reopen_chip_ui
-                .run_if(in_state(AppState::InGame))
+                .in_set(ui::photo::InGameUi)
                 .run_if(resource_exists::<ui::gateway::GatewayDismissed>),
         )
         .add_systems(
@@ -969,6 +1013,16 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 sky_light::update_sky_light.after(drawn_environment::DrawEnvironmentSet),
             ),
         );
+    // The in-game interface's set (#1972), configured once: `InGame`, and not
+    // while a photo is being framed.
+    ui::photo::configure_in_game_ui(app);
+    // A photo written to disk says so when it lands (#1974), even after the
+    // photo was discarded; the web's download starts inside the Save click.
+    #[cfg(not(target_arch = "wasm32"))]
+    app.add_systems(
+        Update,
+        ui::photo::poll_photo_saves.run_if(in_state(AppState::InGame)),
+    );
     // The room at its hour (#1677) and under its weather (#1678), which the
     // sky, the sun, the sky light and what falls all read.
     drawn_environment::register(app);

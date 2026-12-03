@@ -566,11 +566,13 @@ impl Plugin for EditorGizmoPlugin {
             // `InGame` - the arm must not survive a trip through Login
             // either, and the check is two branches on one bool.
             .add_systems(Update, face_pick::disarm_unbacked_face_pick)
+            // In the in-game interface's set (#1972): `InGame` only, and
+            // not while a photo is being framed.
             .add_systems(
                 EguiPrimaryContextPass,
                 context_menu::scene_context_menu_ui
                     .before(crate::ui::room::room_admin_ui)
-                    .run_if(in_state(AppState::InGame)),
+                    .in_set(crate::ui::photo::InGameUi),
             )
             .add_systems(
                 OnExit(AppState::InGame),
@@ -674,6 +676,7 @@ fn pick_on_scene_click(
         .iter()
         .any(|t| t.is_focused() || t.is_active());
     if !press_picks(
+        pick.framing(),
         pick.mouse_look_waiting(),
         pick.pointer_captured(),
         ctx.is_pointer_over_egui(),
@@ -1103,6 +1106,9 @@ pub(super) struct ScenePick<'w, 's> {
     copies: Query<'w, 's, &'static crate::world_builder::instances::InstanceCopyOf>,
     /// Whether mouse look holds the pointer (#1754).
     first_person: Option<Res<'w, crate::camera::FirstPerson>>,
+    /// Whether photo mode is on (#1972, #1973), in any of its states,
+    /// mirrored out of the ui layer's photo mode.
+    framing: Option<Res<'w, crate::state::PhotoModeOn>>,
 }
 
 /// Whether a left press picks. A click on the toolbar or any editor window
@@ -1112,9 +1118,19 @@ pub(super) struct ScenePick<'w, 's> {
 /// pointer (#1754) the click is the world's, aimed at the crosshair: egui
 /// hears no pointer, and a gizmo's hover is the hidden pointer's, whose press
 /// [`drag::withhold_the_selecting_press`] withholds. The click that takes the
-/// pointer back (`waiting`) does only that.
-fn press_picks(waiting: bool, captured: bool, over_egui: bool, on_gizmo: bool) -> bool {
-    !waiting && (captured || !(over_egui || on_gizmo))
+/// pointer back (`waiting`) does only that. While photo mode is on
+/// (`framing`, #1972) no click picks: while framing the editors' windows are
+/// hidden but their flags stand, and a pick would put a gizmo in the
+/// picture; with the preview up the body is held, and nothing is edited
+/// until the photo is done (#1973).
+fn press_picks(
+    framing: bool,
+    waiting: bool,
+    captured: bool,
+    over_egui: bool,
+    on_gizmo: bool,
+) -> bool {
+    !framing && !waiting && (captured || !(over_egui || on_gizmo))
 }
 
 /// Where a pick is aimed in a window of `window` logical size (#1754): at the
@@ -1141,6 +1157,11 @@ impl ScenePick<'_, '_> {
         self.first_person
             .as_deref()
             .is_some_and(crate::camera::FirstPerson::mouse_look_captured)
+    }
+
+    /// Whether photo mode is on (#1972): the scene takes no clicks.
+    pub(super) fn framing(&self) -> bool {
+        self.framing.as_deref().is_some_and(|framing| framing.0)
     }
 
     /// Whether mouse look waits for a click on the world to take the pointer
@@ -1327,21 +1348,50 @@ mod pick_tests {
     /// does not pick, one into the world does.
     #[test]
     fn under_mouse_look_a_click_is_the_worlds() {
-        // waiting, captured, over egui, on a gizmo.
+        // framing, waiting, captured, over egui, on a gizmo.
         assert!(
-            press_picks(false, false, false, false),
+            press_picks(false, false, false, false, false),
             "control: the world"
         );
-        assert!(!press_picks(false, false, true, false), "control: a window");
-        assert!(!press_picks(false, false, false, true), "control: a handle");
         assert!(
-            press_picks(false, true, true, true),
+            !press_picks(false, false, false, true, false),
+            "control: a window"
+        );
+        assert!(
+            !press_picks(false, false, false, false, true),
+            "control: a handle"
+        );
+        assert!(
+            press_picks(false, false, true, true, true),
             "held: egui's last sight of the pointer and the hidden pointer's hover count for nothing"
         );
         assert!(
-            !press_picks(true, false, false, false),
+            !press_picks(false, true, false, false, false),
             "the click that takes the pointer back"
         );
+    }
+
+    /// **While a photo is being framed no click picks** (#1972), whatever
+    /// else holds: a click straight into the world, one under mouse look,
+    /// one the pointer's return would otherwise have been. The controls are
+    /// the same presses with framing off.
+    #[test]
+    fn framing_a_photo_picks_nothing() {
+        for waiting in [false, true] {
+            for captured in [false, true] {
+                for over_egui in [false, true] {
+                    for on_gizmo in [false, true] {
+                        assert!(
+                            !press_picks(true, waiting, captured, over_egui, on_gizmo),
+                            "framing picked: waiting {waiting}, captured {captured}, \
+                             over egui {over_egui}, on a gizmo {on_gizmo}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(press_picks(false, false, false, false, false));
+        assert!(press_picks(false, false, true, false, false));
     }
 
     /// #1590, #1644: the owner's own content keeps a click from every

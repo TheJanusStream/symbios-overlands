@@ -313,15 +313,19 @@ pub(super) fn detect_scene_right_click(
     // no backlog that could leak into the next gesture.
     menu.drag.moved(mouse_motion.delta);
 
+    // Framing a photo (#1972): a menu left open behind the viewfinder goes,
+    // so it does not come back with the interface.
+    if pick.framing() && menu.open {
+        menu.open = false;
+    }
+
     if !mouse.just_released(MouseButton::Right) {
         return;
     }
     if !menu.drag.release() {
         return;
     }
-    // Mouse look holds the pointer (#1754): a right-click there is a look, and
-    // a menu nobody can point at would only wait for Esc.
-    if pick.pointer_captured() {
+    if !menu_may_open(pick.framing(), pick.pointer_captured()) {
         return;
     }
 
@@ -1257,6 +1261,16 @@ fn delete_placement(record: &mut RoomRecord, index: usize) -> bool {
     true
 }
 
+/// Whether a clean right-click into the world may open the scene menu. Not
+/// while photo mode is on (`framing`, #1972): the interface is hidden or a
+/// photo is in hand, and the menu would open behind the viewfinder or the
+/// preview. Not while mouse look holds the pointer (`captured`, #1754): a
+/// right-click there is a look, and a menu nobody can point at would only
+/// wait for Esc.
+fn menu_may_open(framing: bool, captured: bool) -> bool {
+    !framing && !captured
+}
+
 /// Reset the menu on leaving gameplay (portal, logout) so a stale open flag
 /// can't resurrect the menu in the next room.
 pub(super) fn close_scene_context_menu(mut menu: ResMut<SceneContextMenu>) {
@@ -1267,6 +1281,16 @@ pub(super) fn close_scene_context_menu(mut menu: ResMut<SceneContextMenu>) {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    /// **No scene menu opens while a photo is being framed** (#1972), nor
+    /// under mouse look (#1754); a free pointer outside photo mode opens it.
+    #[test]
+    fn the_scene_menu_stays_shut_while_framing() {
+        assert!(menu_may_open(false, false), "control: the free pointer");
+        assert!(!menu_may_open(true, false));
+        assert!(!menu_may_open(true, true));
+        assert!(!menu_may_open(false, true));
+    }
 
     /// **A guest reaches nothing by clicking into the scene** (#1967): no
     /// room object (it owns no room) and no part of its own body - Select

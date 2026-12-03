@@ -493,6 +493,11 @@ pub struct AccountChip<'w, 's> {
     /// account chip's place and the connection chip's, and the panel
     /// toggles ask [`panel_refusal`].
     guest: Option<Res<'w, crate::guest::GuestVisit>>,
+    /// #1972, #1973: "Take a photo" waits while one is in hand, and under
+    /// any dialog photo mode would hide - the rest of the dialogs beside the
+    /// journey, the guard and the expired session above.
+    photo: Option<Res<'w, crate::ui::photo::PhotoMode>>,
+    dialogs: crate::ui::photo::OtherDialogs<'w>,
 }
 
 impl AccountChip<'_, '_> {
@@ -576,6 +581,47 @@ impl AccountChip<'_, '_> {
         ))
     }
 
+    /// "Take a photo" (#1972), under Copy Landmark Link in both chips' menus
+    /// (owner decision 14: a guest takes photos too). Refused while anything
+    /// waits for an answer - a journey or a rebuild, a dialog, the gateway's
+    /// list ([`crate::ui::photo::dialog_waiting`], the predicate that also
+    /// ends framing when one comes up) - while a photo is in hand, and before
+    /// the body has spawned ([`crate::ui::photo::entry_refusal`]); the reason
+    /// painted, since no hover shows inside an open menu (#1336). Nothing
+    /// without a world. Returns whether photo mode was started, so the caller
+    /// closes its menu.
+    fn photo_item(&self, ui: &mut egui::Ui, commands: &mut Commands) -> bool {
+        if self.current_room.is_none() {
+            return false;
+        }
+        let waiting = crate::ui::photo::dialog_waiting(self.dialogs.facts(
+            self.traveling.as_deref(),
+            self.guard.is_some(),
+            self.expired.as_deref(),
+            crate::ui::confirm::modal_is_open(ui.ctx()),
+        ));
+        let refusal = crate::ui::photo::entry_refusal(
+            waiting,
+            self.photo.is_some(),
+            self.local_player.single().is_ok(),
+        );
+        let take = ui
+            .add_enabled(
+                refusal.is_none(),
+                egui::Button::new(crate::ui::photo::TAKE_A_PHOTO),
+            )
+            .on_hover_text(crate::ui::photo::TAKE_A_PHOTO_HOVER)
+            .on_disabled_hover_text(refusal.unwrap_or_default());
+        if let Some(reason) = refusal {
+            menu_reason(ui, reason);
+        }
+        if take.clicked() {
+            commands.insert_resource(crate::ui::photo::PhotoMode::Framing);
+            return true;
+        }
+        false
+    }
+
     /// [`return_to_spawn_item`] for this chip's menu.
     fn unstuck_item(&mut self, ui: &mut egui::Ui) -> bool {
         return_to_spawn_item(
@@ -645,8 +691,8 @@ const GUEST_CHIP_NOTE: &str =
 /// The guest chip's hover (#1968): [`GUEST_CHIP_NOTE`]'s claim, then what
 /// the menu holds.
 const GUEST_CHIP_HOVER: &str = "You are a guest - nothing you build or change in this world is \
-     saved, and nobody else sees you. This world's link, Return to spawn, Feedback, sign in or \
-     leave.";
+     saved, and nobody else sees you. This world's link, a photo, Return to spawn, Feedback, sign \
+     in or leave.";
 
 /// The widest either chip's menu grows (#1968), in points. A popup menu is
 /// an auto-sized `egui::Area`, which offers its content the width it
@@ -666,8 +712,9 @@ const GUEST_SIGN_IN_NOTE: &str =
     "Opens the sign-in screen - signing in brings you back to this spot.";
 
 /// The guest chip (#1968), in the account chip's place: `guest_chip_label`
-/// on the bar, and a menu with the world line and its link, Return to
-/// spawn, Feedback, the way to sign in, and Leave. Both of the last two end
+/// on the bar, and a menu with the world line and its link, Take a photo
+/// (#1972), Return to spawn, Feedback, the way to sign in, and Leave. Both of
+/// the last two end
 /// the visit through the unsaved-edits guard, as Log out does; a guest has
 /// nothing to save, so the guard passes straight through.
 fn guest_chip(ui: &mut egui::Ui, chip: &mut AccountChip, commands: &mut Commands) {
@@ -677,6 +724,9 @@ fn guest_chip(ui: &mut egui::Ui, chip: &mut AccountChip, commands: &mut Commands
         ui.label(egui::RichText::new("Visiting as a guest").strong());
         menu_reason(ui, GUEST_CHIP_NOTE);
         if chip.world_block(ui, false) {
+            ui.close();
+        }
+        if chip.photo_item(ui, commands) {
             ui.close();
         }
         ui.separator();
@@ -956,6 +1006,9 @@ pub fn toolbar_ui(
                         if chip.world_block(ui, owns_room) {
                             ui.close();
                         }
+                        if chip.photo_item(ui, &mut commands) {
+                            ui.close();
+                        }
                         ui.separator();
                         if chip.unstuck_item(ui) {
                             ui.close();
@@ -1045,7 +1098,7 @@ pub fn toolbar_ui(
                     })
                     .response
                     .on_hover_text(format!(
-                        "@{} - identity, share your spot, send feedback, log out",
+                        "@{} - identity, share your spot, take a photo, send feedback, log out",
                         handle
                     ));
                 }
@@ -3481,6 +3534,111 @@ mod tests {
             "{:?}",
             guard.action
         );
+    }
+
+    /// **"Take a photo" is in both chips' menus, and says why it waits**
+    /// (#1972, owner decision 14 for the guest's). Drawn by the real bar and
+    /// read off the open menu: before the body has spawned, while travelling,
+    /// while the world is rebuilt and under the unsaved-edits dialog the entry
+    /// is disabled with its reason painted - a menu shows no hover (#1336) -
+    /// and with nothing in the way a click starts photo mode.
+    #[test]
+    fn both_chip_menus_offer_a_photo_and_paint_why_it_waits() {
+        use crate::state::{TravelPhase, TravelingTo};
+        fn open_menu(bar: &mut Bar, chip_label: &str) -> (Vec<AkNode>, Vec<String>) {
+            let _ = bar.frame(Vec::new());
+            let (chip, _) = bar.find(chip_label).expect("the chip");
+            let _ = bar.frame(vec![click(chip)]);
+            let mut last = (Vec::new(), Vec::new());
+            for _ in 0..3 {
+                last = bar.frame(Vec::new());
+            }
+            last
+        }
+        let photo = crate::ui::photo::TAKE_A_PHOTO;
+        let travelling = |phase| TravelingTo {
+            target_did: "did:plc:elsewhere".into(),
+            target_pos: None,
+            target_label: None,
+            phase,
+        };
+        for guest in [true, false] {
+            let chip_label = if guest { "Guest" } else { "@alice" };
+
+            // No body yet.
+            let mut bar = Bar::new(guest);
+            let (nodes, painted) = open_menu(&mut bar, chip_label);
+            assert!(!enabled(&nodes, photo), "guest {guest}: live with no body");
+            assert!(
+                painted.iter().any(|t| t == crate::ui::photo::NO_BODY_YET),
+                "guest {guest}: {painted:?}"
+            );
+
+            // A body, and each thing in the way.
+            for (what, why, setup) in [
+                (
+                    "travelling",
+                    "Not while travelling",
+                    Box::new(move |world: &mut World| {
+                        world.insert_resource(travelling(TravelPhase::Fetching));
+                    }) as Box<dyn Fn(&mut World)>,
+                ),
+                (
+                    "rebuilding",
+                    crate::state::WORLD_REBUILDING_REASON,
+                    Box::new(move |world: &mut World| {
+                        world.insert_resource(travelling(TravelPhase::Rebuilding));
+                    }),
+                ),
+                (
+                    "under the dialog",
+                    "Answer the open dialog first",
+                    Box::new(move |world: &mut World| {
+                        world.insert_resource(UnsavedGuard::new(GuardedAction::Logout));
+                    }),
+                ),
+                (
+                    "with the gateway's list open",
+                    "Close the gateway's list",
+                    Box::new(move |world: &mut World| {
+                        world.insert_resource(crate::ui::gateway::GatewayPicker::default());
+                    }),
+                ),
+                (
+                    "with a photo in hand",
+                    "A photo is already in hand",
+                    Box::new(move |world: &mut World| {
+                        world.insert_resource(crate::ui::photo::PhotoMode::Preview);
+                    }),
+                ),
+            ] {
+                let mut bar = Bar::new(guest);
+                bar.world
+                    .spawn((Transform::from_xyz(1.0, 2.0, 3.0), LocalPlayer));
+                setup(&mut bar.world);
+                let (nodes, painted) = open_menu(&mut bar, chip_label);
+                assert!(!enabled(&nodes, photo), "guest {guest}: live while {what}");
+                assert!(
+                    painted.iter().any(|t| t.starts_with(why)),
+                    "guest {guest}, {what}: {painted:?}"
+                );
+            }
+
+            // Nothing in the way: a click starts photo mode.
+            let mut bar = Bar::new(guest);
+            bar.world
+                .spawn((Transform::from_xyz(1.0, 2.0, 3.0), LocalPlayer));
+            let (nodes, _) = open_menu(&mut bar, chip_label);
+            assert!(enabled(&nodes, photo), "guest {guest}");
+            assert!(!bar.world.contains_resource::<crate::ui::photo::PhotoMode>());
+            let (take, _) = bar.find(photo).expect("the entry is in the open menu");
+            let _ = bar.frame(vec![click(take)]);
+            assert_eq!(
+                bar.world.get_resource::<crate::ui::photo::PhotoMode>(),
+                Some(&crate::ui::photo::PhotoMode::Framing),
+                "guest {guest}: the click did not start photo mode"
+            );
+        }
     }
 
     /// The sign-in note says the guest comes back, and Leave says nothing of

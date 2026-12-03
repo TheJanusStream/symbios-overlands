@@ -399,7 +399,17 @@ mod tests {
         }
         assert!(!holds_others_words("portal-prompt"));
         assert!(readable("Audio Editor - Soundtrack"));
-        for refused in ["Chat", "Diagnostics", "Gateway", "travel-overlay", ""] {
+        // The photo card's preview (#1973) is off the list: its Save writes
+        // the operator's disk or starts a download, and its copies write the
+        // operator's clipboard.
+        for refused in [
+            "Chat",
+            "Diagnostics",
+            "Gateway",
+            "travel-overlay",
+            crate::ui::photo::PREVIEW_TITLE,
+            "",
+        ] {
             assert!(!readable(refused), "{refused}");
         }
     }
@@ -431,9 +441,9 @@ mod tests {
 
 /// The refusal list is held complete from the source (#1424): every call in
 /// the interface that saves, deletes a saved record, opens a browser,
-/// writes the clipboard, travels, logs out or mutes is counted per file, and
-/// a count that moves fails this test until someone has looked at the new
-/// call and put its control on the list above - or its window on the
+/// writes the clipboard or a file, travels, logs out or mutes is counted per
+/// file, and a count that moves fails this test until someone has looked at
+/// the new call and put its control on the list above - or its window on the
 /// refused ones - and updated the count.
 #[cfg(test)]
 mod sweep {
@@ -457,6 +467,9 @@ mod sweep {
         ("travels", "GuardedAction::PortalTravel"),
         ("travels", "begin_portal_travel("),
         ("mutes", "set_peer_mute("),
+        ("writes a file", "save_photo("),
+        ("writes a file", "download_bytes("),
+        ("writes a file", "download_text_file("),
     ];
 
     /// Every such call, file by file, as of #1424, and the control behind
@@ -505,10 +518,12 @@ mod sweep {
         ("src/ui/toolbar.rs", "GuardedAction::Logout", 3),
         ("src/ui/toolbar.rs", "GuardedAction::PortalTravel", 1),
         ("src/ui/toolbar.rs", "external_link_button(", 2),
-        // Refused windows: Chat (its Mute menu), Diagnostics (its copies),
-        // the gateway picker (its Go buttons).
+        // Refused windows: Chat (its Mute menu), Diagnostics (its copies
+        // and, on the web, its two report downloads), the gateway picker
+        // (its Go buttons).
         ("src/ui/chat.rs", "set_peer_mute(", 1),
         ("src/ui/diagnostics.rs", ".copy(", 4),
+        ("src/ui/diagnostics.rs", "download_text_file(", 2),
         ("src/ui/gateway.rs", "GuardedAction::PortalTravel", 2),
         // The unsaved-edits dialog - the game's own, never the agent's -
         // and the portal's raising of it, which no control does.
@@ -523,6 +538,14 @@ mod sweep {
         ),
         ("src/ui/unsaved_guard.rs", "spawn_room_publish_task(", 1),
         ("src/ui/travel.rs", "GuardedAction::PortalTravel", 1),
+        // The photo card (#1973, #1974): photo mode starts only from the
+        // toolbar's chip menus, which the agent never works, and its preview
+        // window ("Photo") is off the readable list, so neither is read or
+        // worked. Its Copy link and Copy path, its Save (the definition and
+        // the call) and the web download inside it.
+        ("src/ui/photo.rs", ".copy(", 2),
+        ("src/ui/photo.rs", "save_photo(", 2),
+        ("src/ui/photo.rs", "download_bytes(", 1),
         // The login screen: never the agent's.
         ("src/ui/login/begin.rs", "webbrowser::open", 1),
         ("src/ui/login/mod.rs", ".copy(", 1),
@@ -579,8 +602,8 @@ mod sweep {
             new.is_empty() && gone.is_empty(),
             "the interface's calls with an outside effect moved.\n  new or changed: {new:#?}\n  \
              no longer there: {gone:#?}\nA control the agent can reach that saves, deletes a \
-             saved record, opens a browser, writes the clipboard, travels, logs out or mutes \
-             must be on the refusal list in src/agent/daemon/ui/policy.rs (or its window \
+             saved record, opens a browser, writes the clipboard or a file, travels, logs out \
+             or mutes must be on the refusal list in src/agent/daemon/ui/policy.rs (or its window \
              refused); then update KNOWN."
         );
     }

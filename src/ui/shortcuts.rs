@@ -6,7 +6,8 @@
 //!
 //! * **Esc - back-out ladder.** One step per press, first applicable
 //!   wins, and the rungs are [`esc_step`] - pure, so the order is
-//!   testable without an egui context: abort an active gizmo drag
+//!   testable without an egui context: leave photo mode (#1972), whose
+//!   viewfinder hides everything the other rungs act on → abort an active gizmo drag
 //!   (handled where it always was, in `editor_gizmo::drag`) → step out of
 //!   blob-element editing (handled in `editor_gizmo::blob`) → disarm an
 //!   armed drag-to-place → clear the ordinary editor selection
@@ -297,6 +298,14 @@ struct ShortcutGate {
     /// gate's to say: it asks [`panel_refusal`](crate::ui::toolbar::panel_refusal),
     /// the one policy the toolbar's toggles ask too (#1968).
     guest: bool,
+    /// A photo is being framed (#1972): the interface is hidden, so no
+    /// chord may open, save, undo or move anything behind the viewfinder.
+    /// Esc leaves photo mode ([`EscStep::LeavePhoto`]); the view key still
+    /// works, since choosing the view is part of framing. Not in the
+    /// Preview, which draws the interface again: there the chords work as
+    /// they do anywhere (`ui::photo::photo_mode_hides_ui`). Esc's own rung
+    /// asks whether photo mode is on in any state.
+    framing: bool,
 }
 
 impl ShortcutGate {
@@ -325,7 +334,7 @@ impl ShortcutGate {
     /// who is alone in the world and has no account to speak as - so the
     /// key does nothing rather than open a composer that cannot send.
     fn allows_enter(self) -> bool {
-        !self.modal_open && !self.text_focus && self.opens(UiWindow::Chat)
+        !self.modal_open && !self.text_focus && !self.framing && self.opens(UiWindow::Chat)
     }
 
     /// Ctrl+S. Deliberately NOT gated on text focus: `TextEdit` ignores
@@ -339,7 +348,7 @@ impl ShortcutGate {
     /// ([`Self::opens`]), so a rule that one day closes only some of them
     /// holds there too.
     fn allows_save(self) -> bool {
-        !self.modal_open && an_editor_may_open(self.guest)
+        !self.modal_open && !self.framing && an_editor_may_open(self.guest)
     }
 
     /// Whether `window` may open at all, by the one panel policy (#1968).
@@ -356,7 +365,13 @@ impl ShortcutGate {
     /// here: without the gate the one press both walked the editor's
     /// history and reverted the room record behind it (#1333).
     fn allows_undo(self) -> bool {
-        !self.modal_open && !self.text_focus && !self.audio_editor_keys
+        !self.modal_open && !self.text_focus && !self.audio_editor_keys && !self.framing
+    }
+
+    /// F, go to the selection: Esc's gate, and never while framing (#1972),
+    /// where nothing is selected and the person is holding still.
+    fn allows_go_to(self) -> bool {
+        self.allows_esc() && !self.framing
     }
 }
 
@@ -371,6 +386,9 @@ impl ShortcutGate {
 /// which is the only way this ladder is checkable at all.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum EscStep {
+    /// Leave photo mode (#1972), before anything else: the interface the
+    /// other rungs act on is hidden while a photo is framed.
+    LeavePhoto,
     /// Abort the active gizmo drag. Owned by `editor_gizmo::drag`
     /// (PostUpdate, later this same frame) - the ladder stands down.
     GizmoDrag,
@@ -403,6 +421,8 @@ pub enum EscStep {
 /// Everything the ladder can see this frame, as data (#1236).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct EscFacts {
+    /// Photo mode is on (#1972).
+    pub photo: bool,
     /// Mouse look holds the pointer (#1754).
     pub mouse_look: bool,
     /// A `GizmoTarget` reports an active drag.
@@ -430,7 +450,9 @@ pub struct EscFacts {
 /// The back-out ladder, pure. First applicable rung wins; [`EscStep::Window`]
 /// is the floor, and with nothing open at all it closes nothing.
 pub fn esc_step(facts: EscFacts) -> EscStep {
-    if facts.gizmo_dragging {
+    if facts.photo {
+        EscStep::LeavePhoto
+    } else if facts.gizmo_dragging {
         EscStep::GizmoDrag
     } else if facts.blob_element {
         EscStep::BlobElement
@@ -467,6 +489,8 @@ pub struct EscLadder<'w, 's> {
     audio_requests: MessageWriter<'w, bevy_symbios_audio::ui::MonitorRequest>,
     picker: Option<Res<'w, crate::ui::gateway::GatewayPicker>>,
     pending_drop: ResMut<'w, crate::ui::inventory::PendingGeneratorDrop>,
+    /// Photo mode (#1972): its own rung, and the gate's `framing`.
+    photo: Option<Res<'w, crate::ui::photo::PhotoMode>>,
 }
 
 impl EscLadder<'_, '_> {
@@ -487,6 +511,7 @@ impl EscLadder<'_, '_> {
     /// Read the ladder's world state into [`EscFacts`].
     fn facts(&self) -> EscFacts {
         EscFacts {
+            photo: self.photo.is_some(),
             // Filled in by `global_shortcuts`, which holds the camera's view.
             mouse_look: false,
             gizmo_dragging: self.gizmo_dragging(),
@@ -634,6 +659,7 @@ pub fn global_shortcuts(
         // the last egui pass, not an edit.
         audio_editor_keys: esc.audio_editor_keys(),
         guest: guest.is_some(),
+        framing: crate::ui::photo::photo_mode_hides_ui(esc.photo.as_deref()),
     };
 
     // ── Esc: the back-out ladder ─────────────────────────────────────
@@ -644,6 +670,10 @@ pub fn global_shortcuts(
             ..esc.facts()
         };
         match esc_step(facts) {
+            EscStep::LeavePhoto => {
+                esc.commands
+                    .remove_resource::<crate::ui::photo::PhotoMode>();
+            }
             EscStep::FreePointer => first_person.release_mouse_look(),
             // Owned elsewhere (`editor_gizmo::drag` / `::blob`, PostUpdate,
             // later this same frame); doing nothing here lets them consume
@@ -791,7 +821,7 @@ pub fn global_shortcuts(
     // Unmodified, and not on the movement letters. The camera is pinned
     // to the chassis every frame, so there is no "look at" to bind - the
     // only way to bring an off-screen selection into view is to go to it.
-    if keyboard.just_pressed(KeyCode::KeyF) && gate.allows_esc() {
+    if keyboard.just_pressed(KeyCode::KeyF) && gate.allows_go_to() {
         let now = time.elapsed_secs_f64();
         match (focus.centre, players.single().ok()) {
             (Some(centre), Some(player)) => {
@@ -1088,6 +1118,7 @@ mod tests {
         popup_open: false,
         audio_editor_keys: false,
         guest: false,
+        framing: false,
     };
 
     /// **Esc frees mouse look's pointer before the selection and the
@@ -1239,6 +1270,7 @@ mod tests {
             popup_open: false,
             audio_editor_keys: false,
             guest: false,
+            framing: false,
         };
         assert!(typing.allows_save());
         // The plain keys still stand down, or typing "s" would publish and
@@ -1265,6 +1297,7 @@ mod tests {
             popup_open: false,
             audio_editor_keys: false,
             guest: false,
+            framing: false,
         };
         assert!(!modal.allows_esc());
         assert!(!modal.allows_enter());
@@ -1286,6 +1319,7 @@ mod tests {
             popup_open: true,
             audio_editor_keys: false,
             guest: false,
+            framing: false,
         };
         assert!(!menu.allows_esc());
         assert!(menu.allows_enter());
@@ -1310,6 +1344,89 @@ mod tests {
         assert!(guest.allows_undo());
         assert!(NOTHING_IN_THE_WAY.allows_enter());
         assert!(NOTHING_IN_THE_WAY.allows_save());
+    }
+
+    /// **While a photo is framed the chords stand down** (#1972): the
+    /// interface is hidden, so Enter would open Chat behind the viewfinder
+    /// (and set a panel flag prefs would save), Ctrl+S would open an editor
+    /// to save from, Ctrl+Z would change the world out of sight and F would
+    /// walk a body that is holding still. Esc stays live - it is the way out
+    /// - and so does the view key, which is part of framing.
+    #[test]
+    fn the_chords_stand_down_while_a_photo_is_framed() {
+        let framing = ShortcutGate {
+            framing: true,
+            ..NOTHING_IN_THE_WAY
+        };
+        assert!(framing.allows_esc());
+        assert!(!framing.allows_enter());
+        assert!(!framing.allows_save());
+        assert!(!framing.allows_undo());
+        assert!(!framing.allows_go_to());
+        assert!(
+            NOTHING_IN_THE_WAY.allows_go_to(),
+            "control: F works otherwise"
+        );
+    }
+
+    /// **The chords stand down only while the interface is hidden**
+    /// (#1973 L6): in Framing, the Shutter and Developing; in the Preview,
+    /// which draws the interface, Enter, Ctrl+S, Ctrl+Z and F work again.
+    #[test]
+    fn the_chords_work_again_in_the_photo_preview() {
+        use crate::ui::photo::{PhotoMode, photo_mode_hides_ui};
+        for (mode, framing) in [
+            (None, false),
+            (Some(PhotoMode::Framing), true),
+            (Some(PhotoMode::Shutter), true),
+            (Some(PhotoMode::Developing), true),
+            (Some(PhotoMode::Preview), false),
+        ] {
+            assert_eq!(photo_mode_hides_ui(mode.as_ref()), framing, "{mode:?}");
+        }
+        let gate_source = include_str!("shortcuts.rs")
+            .split_once("let gate = ShortcutGate {")
+            .expect("the gate is built")
+            .1
+            .split_once("};")
+            .expect("its fields")
+            .0;
+        assert!(
+            crate::ui::fonts::glyph_coverage_tests::code_only(gate_source)
+                .contains("framing: crate::ui::photo::photo_mode_hides_ui("),
+            "the gate's framing is no longer whether photo mode hides the interface"
+        );
+    }
+
+    /// **In photo mode Esc leaves photo mode first** (#1972), whatever else
+    /// is standing: a selection, the pointer under mouse look, an open
+    /// window. One press, one step - the next press is the ladder's as
+    /// before.
+    #[test]
+    fn esc_leaves_photo_mode_before_every_other_rung() {
+        let framing = EscFacts {
+            photo: true,
+            mouse_look: true,
+            has_selection: true,
+            audio_popout: true,
+            gateway_picker: true,
+            ..Default::default()
+        };
+        assert_eq!(esc_step(framing), EscStep::LeavePhoto);
+        assert_eq!(
+            esc_step(EscFacts {
+                photo: false,
+                ..framing
+            }),
+            EscStep::FreePointer
+        );
+        assert_eq!(
+            esc_step(EscFacts {
+                photo: true,
+                ..Default::default()
+            }),
+            EscStep::LeavePhoto
+        );
     }
 
     /// **The keyboard's panel opens ask the one panel policy** (#1968):
@@ -1371,6 +1488,7 @@ mod tests {
     #[test]
     fn the_esc_ladder_takes_exactly_one_step_from_the_top() {
         let everything = EscFacts {
+            photo: true,
             mouse_look: true,
             gizmo_dragging: true,
             blob_element: true,
@@ -1381,6 +1499,8 @@ mod tests {
             gateway_picker: true,
         };
         let mut facts = everything;
+        assert_eq!(esc_step(facts), EscStep::LeavePhoto);
+        facts.photo = false;
         assert_eq!(esc_step(facts), EscStep::GizmoDrag);
         facts.gizmo_dragging = false;
         assert_eq!(esc_step(facts), EscStep::BlobElement);

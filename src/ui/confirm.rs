@@ -126,18 +126,27 @@ pub fn popup_is_open(ctx: &egui::Context) -> bool {
 /// headless build (the render tool) has no dialogs but could still be
 /// handed a guard.
 ///
+/// Photo mode (#1972) is ORed in here too: framing a picture holds the body
+/// and frees the pointer the way a dialog does, and the player still reads
+/// the one resource it owns.
+///
 /// Guarded (#879): an every-frame `ResMut` write would mark the resource
 /// changed on every frame of the app's life.
 pub fn mirror_attention_held(
     mut contexts: bevy_egui::EguiContexts,
     guard: Option<Res<crate::ui::unsaved_guard::UnsavedGuard>>,
+    photo: Option<Res<crate::ui::photo::PhotoMode>>,
     mut held: ResMut<crate::player::AttentionHeld>,
 ) {
     let modal_open = match contexts.ctx_mut() {
         Ok(ctx) => modal_is_open(ctx),
         Err(_) => false,
     };
-    let now = crate::player::attention_is_held(modal_open, guard.is_some());
+    let now = crate::player::attention_is_held(
+        modal_open,
+        guard.is_some(),
+        crate::ui::photo::photo_holds_attention(photo.as_deref()),
+    );
     if held.0 != now {
         held.0 = now;
     }
@@ -767,7 +776,7 @@ mod tests {
         // registration went missing, which is the failure
         // `ui::tests::the_mirrored_consumers_do_not_import_the_ui_layer`
         // exists to catch - but only after it had frozen them.
-        assert!(!attention_is_held(false, false));
+        assert!(!attention_is_held(false, false, false));
         assert!(!mirrored(&mut world), "nothing is holding attention");
 
         // Source one: a buttons-only confirm, invisible to the other gate.
@@ -781,7 +790,7 @@ mod tests {
             "precondition: the OTHER gate cannot see a buttons-only dialog"
         );
         assert!(modal_is_open(&ctx));
-        assert!(attention_is_held(true, false));
+        assert!(attention_is_held(true, false, false));
         assert!(
             mirrored(&mut world),
             "a buttons-only dialog must reach the drive systems"
@@ -804,7 +813,7 @@ mod tests {
             !modal_is_open(&ctx),
             "precondition: the guard leaves no egui stamp"
         );
-        assert!(attention_is_held(false, true));
+        assert!(attention_is_held(false, true, false));
         assert!(mirrored(&mut world), "the guard is a modal too");
 
         world.remove_resource::<UnsavedGuard>();
@@ -814,7 +823,19 @@ mod tests {
         );
 
         // Both at once is still one answer.
-        assert!(attention_is_held(true, true));
+        assert!(attention_is_held(true, true, false));
+
+        // Source three (#1972): framing a photo, no dialog anywhere. The
+        // body holds still and mouse look lets the pointer go - and gets
+        // both back when the viewfinder closes.
+        world.insert_resource(crate::ui::photo::PhotoMode::Framing);
+        assert!(attention_is_held(false, false, true));
+        assert!(mirrored(&mut world), "framing a photo holds attention");
+        world.remove_resource::<crate::ui::photo::PhotoMode>();
+        assert!(
+            !mirrored(&mut world),
+            "leaving photo mode gives movement back"
+        );
     }
 
     /// #1241 f164, the structural half, widened by #1297 group 3:

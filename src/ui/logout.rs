@@ -184,6 +184,12 @@ session_scoped_resources! {
     // The last compile's budget-stop report (#1211) is about a world that
     // is being despawned.
     crate::world_builder::WorldCompileTruncated,
+    // Photo mode (#1972) ends when the person leaves the world: the next
+    // arrival must not open behind a viewfinder with its interface hidden.
+    crate::ui::photo::PhotoMode,
+    // The photo in hand (#1973) - its frame, pixels and preview texture -
+    // goes with it.
+    crate::ui::photo::PhotoShot,
 }
 
 /// Reset the two editor windows' cross-frame state and sweep any in-flight
@@ -279,6 +285,18 @@ pub(crate) struct SessionTasks<'w, 's> {
     /// `WorldNames`, where a guest could be told a name its own check would
     /// have kept back.
     world_names: Query<'w, 's, Entity, With<crate::ui::travel::ResolvePortalNameTask>>,
+    /// A photographed world's owner's label read (#1972): it would settle in
+    /// the next session's `OwnerLabels`.
+    owner_labels: Query<'w, 's, Entity, With<crate::ui::photo::OwnerLabelsTask>>,
+    /// A photo being developed (#1973): it would land in the next
+    /// session's photo mode.
+    developing: Query<'w, 's, Entity, With<crate::ui::photo::DevelopTask>>,
+    /// The report of a photo being written to disk (#1974): dropped with
+    /// the session, since its toast would name a world left behind. The
+    /// write itself is detached and finishes (#1973 L3): a Save that was
+    /// clicked keeps its file.
+    #[cfg(not(target_arch = "wasm32"))]
+    photo_saves: Query<'w, 's, Entity, With<crate::ui::photo::PhotoSaveTask>>,
 }
 
 impl SessionTasks<'_, '_> {
@@ -294,8 +312,14 @@ impl SessionTasks<'_, '_> {
             .chain(self.mutuals.iter())
             .chain(self.blob_audio.iter())
             .chain(self.blob_image.iter())
-            .chain(self.world_names.iter());
+            .chain(self.world_names.iter())
+            .chain(self.owner_labels.iter())
+            .chain(self.developing.iter());
         for entity in all {
+            commands.entity(entity).try_despawn();
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        for entity in self.photo_saves.iter() {
             commands.entity(entity).try_despawn();
         }
     }
@@ -440,6 +464,9 @@ pub(crate) fn cleanup_on_logout(
     remove_session_scoped_resources(&mut commands);
     commands.insert_resource(crate::world_builder::compile::CompiledWorld::default());
     commands.insert_resource(crate::world_builder::compile::CompileJob::default());
+    // The photographed owners' labels (#1972), forgotten with the session
+    // that read them, as `WorldNames` is.
+    commands.insert_resource(crate::guest::OwnerLabels::default());
 
     // Reset (don't remove - these are app-lifetime `init_resource`s, so
     // a missing one would panic the next editor frame) every per-record
@@ -1249,6 +1276,10 @@ mod tests {
             "did:plc:bob",
             crate::ui::travel::WorldNameAnswer::Named(Some("bob.example".into())),
         ));
+        // A photographed owner's label read (#1972).
+        world.spawn(crate::ui::photo::OwnerLabelsTask::pending("did:plc:bob"));
+        // A photo being developed (#1973).
+        world.spawn(crate::ui::photo::DevelopTask::pending());
         // Only the task entities - `World::new()` seeds bookkeeping
         // entities of its own.
         fn in_flight(world: &mut World) -> usize {
@@ -1260,14 +1291,16 @@ mod tests {
                     With<crate::ui::inventory::PublishInventoryTask>,
                     With<crate::world_builder::audio_resolver::BlobAudioTask>,
                     With<crate::ui::travel::ResolvePortalNameTask>,
+                    With<crate::ui::photo::OwnerLabelsTask>,
+                    With<crate::ui::photo::DevelopTask>,
                 )>>()
                 .iter(world)
                 .count()
         }
         assert_eq!(
             in_flight(&mut world),
-            6,
-            "precondition: six in-flight tasks"
+            8,
+            "precondition: eight in-flight tasks"
         );
 
         world
@@ -1278,6 +1311,23 @@ mod tests {
             in_flight(&mut world),
             0,
             "an in-flight write or fetch must not outlive the session that started it"
+        );
+    }
+
+    /// **Photo mode ends when the person leaves the world** (#1972): the
+    /// session teardown at `OnExit(InGame)` - and at an aborted load - drops
+    /// it, so the next arrival does not open behind a viewfinder with its
+    /// interface hidden.
+    #[test]
+    fn leaving_the_world_ends_photo_mode() {
+        let mut world = World::new();
+        world.insert_resource(crate::ui::photo::PhotoMode::Preview);
+        world.insert_resource(crate::ui::photo::PhotoShot::new());
+        with_commands(&mut world, remove_session_scoped_resources);
+        assert!(!world.contains_resource::<crate::ui::photo::PhotoMode>());
+        assert!(
+            !world.contains_resource::<crate::ui::photo::PhotoShot>(),
+            "the photo in hand outlived the session"
         );
     }
 

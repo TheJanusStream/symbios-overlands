@@ -180,11 +180,19 @@ pub struct AttentionHeld(pub bool);
 /// click while W kept walking the avatar into a portal, stacking a second
 /// modal behind the first.
 ///
+/// Photo mode (#1972) holds it too, though no dialog is up: the drive
+/// systems stand down, a portal is not touched, and mouse look gives the
+/// pointer back for the viewfinder's own controls. The camera still turns
+/// and zooms. The body itself is held by the freeze
+/// ([`freeze_local_avatar_while_editing`], fed `state::PhotoModeOn`), which
+/// also stops what no drive moves - gravity, a craft's glide - and keeps the
+/// momentum to give back (#1973).
+///
 /// Pure, and shared by the mirror that writes the resource and the test
 /// that asserts it, so the two read one sentence rather than two copies
 /// of an `||`.
-pub(crate) fn attention_is_held(modal_open: bool, guard_present: bool) -> bool {
-    modal_open || guard_present
+pub(crate) fn attention_is_held(modal_open: bool, guard_present: bool, framing: bool) -> bool {
+    modal_open || guard_present || framing
 }
 
 /// Run condition: something owns attention, so the drive systems stand
@@ -784,6 +792,12 @@ pub(crate) struct HeldMomentum {
     chassis: Option<&'static str>,
     /// Whether the rebuild's hold has let go.
     released: bool,
+    /// Kept by photo mode's hold (#1973), which lets go when photo mode
+    /// ends rather than by marking it released: the freeze gives it back on
+    /// the first frame nothing holds the body. A rebuild starting under it
+    /// leaves it be (`try_insert_if_new`), and gives it back by its own
+    /// release.
+    photo: bool,
 }
 
 impl HeldMomentum {
@@ -793,7 +807,23 @@ impl HeldMomentum {
             angular,
             chassis,
             released: false,
+            photo: false,
         }
+    }
+
+    /// What photo mode's hold keeps (#1973): handed back when nothing holds
+    /// the body any more.
+    fn kept_by_photo(linear: Vec3, angular: Vec3, chassis: Option<&'static str>) -> Self {
+        Self {
+            photo: true,
+            ..Self::new(linear, angular, chassis)
+        }
+    }
+
+    /// Whether the body may have this momentum back now that no hold
+    /// stands: the rebuild let go of it, or photo mode kept it.
+    fn given_back(&self) -> bool {
+        self.released || self.photo
     }
 
     /// The rebuild's hold has let go: hand the momentum back on the release.
@@ -823,8 +853,10 @@ pub(crate) fn drop_held_momentum(world: &mut World) {
 }
 
 /// Hold the local player's chassis frozen while a gizmo is aimed at the
-/// avatar or at something it wears ([`RigHold::still`]), and while a
-/// portal travel is in flight: the body takes avian's `RigidBodyDisabled`
+/// avatar or at something it wears ([`RigHold::still`]), while a portal
+/// travel is in flight, and while photo mode is on (#1973, which keeps the
+/// body's momentum in a [`HeldMomentum`] to hand back when photo mode
+/// ends): the body takes avian's `RigidBodyDisabled`
 /// until the selection releases. Freezing the chassis (rather than just
 /// gating the drive systems) stops the passive movers too - suspension,
 /// buoyancy, gravity/falling, slope creep - so the avatar holds its exact
@@ -879,6 +911,9 @@ fn freeze_local_avatar_while_editing(
     mut commands: Commands,
     hold: Res<RigHold>,
     traveling: Option<Res<crate::state::TravelingTo>>,
+    // Photo mode, in any state (#1973): the body holds its pose and keeps
+    // its momentum for the release.
+    photo: Option<Res<crate::state::PhotoModeOn>>,
     // The vehicle now, which kept momentum must still belong to (#1976).
     live: Option<Res<crate::state::LiveAvatarRecord>>,
     mut q: Query<
@@ -897,7 +932,8 @@ fn freeze_local_avatar_while_editing(
     // flight (#842): travel suppresses the drive systems but used to
     // leave the chassis loose under gravity/physics, so aircraft sagged
     // and boats drifted through the fetch. Same freeze/release either way.
-    let held = hold.still || traveling.is_some();
+    let photo = photo.is_some_and(|photo| photo.0);
+    let held = hold.still || traveling.is_some() || photo;
     // A journey holds the body now: it lands at rest, whatever a rebuild's
     // hold kept (#1976) - the unsaved-edits guard may start one over it.
     let journey = traveling
@@ -905,12 +941,22 @@ fn freeze_local_avatar_while_editing(
         .is_some_and(|t| t.phase != crate::state::TravelPhase::Rebuilding);
     let chassis = live.as_deref().map(|live| live.0.locomotion.kind_tag());
     for (entity, mut lin, mut ang, frozen, disabled, momentum) in q.iter_mut() {
-        // Kept momentum the rebuild let go of while a gizmo still holds the
-        // body is not the body's any more by the time the gizmo lets go.
-        if momentum.is_some_and(|m| journey || (m.released && hold.still)) {
+        // Kept momentum the rebuild let go of - or photo mode keeps - while a
+        // gizmo holds the body is not the body's any more by the time the
+        // gizmo lets go: the body was moved by hand meanwhile (#1976; a
+        // gizmo aimed in photo mode's Preview, #1973).
+        if momentum.is_some_and(|m| journey || (m.given_back() && hold.still)) {
             commands.entity(entity).try_remove::<HeldMomentum>();
         }
         if held {
+            // Photo mode takes hold of a moving body (#1973): what it was
+            // doing is kept, so an airplane framed in flight flies on when
+            // the photo is done rather than falling from a standstill.
+            if photo && !frozen && momentum.is_none() && !journey {
+                commands
+                    .entity(entity)
+                    .try_insert(HeldMomentum::kept_by_photo(lin.0, ang.0, chassis));
+            }
             if lin.0 != Vec3::ZERO {
                 lin.0 = Vec3::ZERO;
             }
@@ -927,7 +973,7 @@ fn freeze_local_avatar_while_editing(
             // was going when the hold began - given back by the rebuild's
             // own release, to the vehicle it was kept for.
             if let Some(momentum) = momentum
-                && momentum.released
+                && momentum.given_back()
                 && momentum.chassis == chassis
             {
                 lin.0 = momentum.linear;
@@ -1346,6 +1392,124 @@ mod freeze_tests {
         assert_eq!(
             after_release(&mut world, body),
             (LINEAR, ANGULAR, false, false)
+        );
+    }
+
+    /// **Photo mode holds an airplane in flight and lets it fly on**
+    /// (#1973 A4): the body is frozen for the whole of photo mode - out of
+    /// the solver, so neither its drive nor gravity moves it - and the
+    /// momentum it had is kept and handed back the frame photo mode ends,
+    /// to the airplane it was kept for.
+    #[test]
+    fn photo_mode_holds_an_airplane_in_flight_and_gives_its_momentum_back() {
+        let mut record = crate::pds::avatar::AvatarRecord::default_for_did("did:plc:pilot");
+        record.locomotion = crate::pds::avatar::LocomotionConfig::Airplane(Box::default());
+        let airplane = record.locomotion.kind_tag();
+        let mut world = World::new();
+        world.init_resource::<RigHold>();
+        world.insert_resource(crate::state::LiveAvatarRecord(record));
+        world.insert_resource(crate::state::PhotoModeOn(false));
+        let body = world
+            .spawn((
+                LocalPlayer,
+                RigidBody::Dynamic,
+                Transform::from_xyz(0.0, 120.0, 0.0),
+                LinearVelocity(LINEAR),
+                AngularVelocity(ANGULAR),
+            ))
+            .id();
+        run_freeze(&mut world);
+        assert!(
+            !world.entity(body).contains::<RigidBodyDisabled>(),
+            "control: nothing holds the airplane"
+        );
+
+        world.insert_resource(crate::state::PhotoModeOn(true));
+        run_freeze(&mut world);
+        let held = world.entity(body);
+        assert!(held.contains::<RigidBodyDisabled>() && held.contains::<VisualsEditFreeze>());
+        assert_eq!(held.get::<LinearVelocity>().map(|v| v.0), Some(Vec3::ZERO));
+        assert_eq!(
+            held.get::<HeldMomentum>().copied(),
+            Some(HeldMomentum::kept_by_photo(LINEAR, ANGULAR, Some(airplane)))
+        );
+        // Frames in photo mode change nothing kept.
+        run_freeze(&mut world);
+        assert_eq!(
+            world.entity(body).get::<HeldMomentum>().copied(),
+            Some(HeldMomentum::kept_by_photo(LINEAR, ANGULAR, Some(airplane)))
+        );
+
+        world.insert_resource(crate::state::PhotoModeOn(false));
+        assert_eq!(
+            after_release(&mut world, body),
+            (LINEAR, ANGULAR, false, false),
+            "the airplane did not fly on as it was flying"
+        );
+    }
+
+    /// A gizmo taking hold of the body in photo mode's Preview lets go of
+    /// what photo mode kept (#1973 L5): the body was moved by hand, so it
+    /// is let go at rest, as after a rebuild's hold (#1976).
+    #[test]
+    fn a_gizmo_held_in_photo_mode_lets_the_kept_momentum_go() {
+        let mut world = World::new();
+        world.init_resource::<RigHold>();
+        world.insert_resource(crate::state::PhotoModeOn(true));
+        let body = world
+            .spawn((
+                LocalPlayer,
+                RigidBody::Dynamic,
+                LinearVelocity(LINEAR),
+                AngularVelocity(ANGULAR),
+            ))
+            .id();
+        run_freeze(&mut world);
+        assert!(world.entity(body).contains::<HeldMomentum>());
+        world.resource_mut::<RigHold>().still = true;
+        run_freeze(&mut world);
+        assert!(
+            !world.entity(body).contains::<HeldMomentum>(),
+            "a gizmo's hold kept photo mode's momentum"
+        );
+        run_freeze(&mut world);
+        assert!(
+            !world.entity(body).contains::<HeldMomentum>(),
+            "photo mode took the held body's momentum again"
+        );
+        world.insert_resource(crate::state::PhotoModeOn(false));
+        world.resource_mut::<RigHold>().still = false;
+        assert_eq!(
+            after_release(&mut world, body),
+            (Vec3::ZERO, Vec3::ZERO, false, false)
+        );
+    }
+
+    /// A journey starting over photo mode's hold lands at rest (#1973): the
+    /// kept momentum belongs to the place the photo was taken.
+    #[test]
+    fn a_journey_over_photo_mode_lands_at_rest() {
+        let mut world = World::new();
+        world.init_resource::<RigHold>();
+        world.insert_resource(crate::state::PhotoModeOn(true));
+        let body = world
+            .spawn((
+                LocalPlayer,
+                RigidBody::Dynamic,
+                LinearVelocity(LINEAR),
+                AngularVelocity(ANGULAR),
+            ))
+            .id();
+        run_freeze(&mut world);
+        assert!(world.entity(body).contains::<HeldMomentum>());
+        world.insert_resource(crate::state::PhotoModeOn(false));
+        world.insert_resource(rebuild_marker(crate::state::TravelPhase::Fetching));
+        run_freeze(&mut world);
+        assert!(!world.entity(body).contains::<HeldMomentum>());
+        world.remove_resource::<crate::state::TravelingTo>();
+        assert_eq!(
+            after_release(&mut world, body),
+            (Vec3::ZERO, Vec3::ZERO, false, false)
         );
     }
 

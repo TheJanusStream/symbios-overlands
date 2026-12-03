@@ -271,10 +271,13 @@ impl HoldArm<'_, '_> {
             .live
             .as_deref()
             .map(|live| live.0.locomotion.kind_tag());
+        // Not over a momentum photo mode already keeps (#1973): that body
+        // is frozen at no speed now, and what it was doing is the kept one,
+        // which this rebuild's release gives back.
         for (entity, linear, angular, _, _) in &self.players {
             commands
                 .entity(entity)
-                .try_insert(HeldMomentum::new(linear.0, angular.0, chassis));
+                .try_insert_if_new(HeldMomentum::new(linear.0, angular.0, chassis));
         }
         true
     }

@@ -160,6 +160,17 @@ impl Toasts {
         self.queue.last().map(|t| t.repeats)
     }
 
+    /// Push every toast's expiry back by `secs` (#1973): photo mode hides
+    /// the stack, and a toast raised - or still showing - while it is hidden
+    /// keeps the time it had left for when the interface returns, rather
+    /// than expiring unseen. Called once a frame while hidden, with the
+    /// frame's time.
+    pub(crate) fn hold(&mut self, secs: f64) {
+        for toast in &mut self.queue {
+            toast.expires_at += secs;
+        }
+    }
+
     pub(crate) fn prune(&mut self, now: f64) {
         self.queue.retain(|t| t.expires_at > now);
     }
@@ -195,6 +206,47 @@ impl Toasts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **A held toast keeps its time for when it can be seen** (#1973): a
+    /// toast showing as photo mode hides the stack, and one raised while it
+    /// is hidden, each have the time they had left when the stack returns;
+    /// unheld, the same toasts expire.
+    #[test]
+    fn a_held_toast_keeps_its_time_for_when_it_can_be_seen() {
+        let mut toasts = Toasts::default();
+        toasts.info("showing", 0.0);
+        // The stack hides one second in; the photo takes ten seconds, the
+        // frames ticking the hold as they pass.
+        let hidden_at = 1.0;
+        let mut now = hidden_at;
+        toasts.info("raised while hidden", 4.0);
+        while now < hidden_at + 10.0 {
+            toasts.hold(0.5);
+            now += 0.5;
+        }
+        toasts.prune(now);
+        assert_eq!(
+            toasts.shown().len(),
+            2,
+            "a toast expired while it could not be seen"
+        );
+        // The first has the DURATION - 1 seconds it had left as the stack
+        // hid; the second, raised while hidden, has more than that.
+        toasts.prune(now + cfg::DURATION_SECS - hidden_at - 0.01);
+        assert_eq!(toasts.shown().len(), 2);
+        toasts.prune(now + cfg::DURATION_SECS - hidden_at + 0.01);
+        assert_eq!(
+            toasts.shown(),
+            vec![(ToastKind::Info, "raised while hidden")]
+        );
+
+        // Control: unheld, both are gone by then.
+        let mut unheld = Toasts::default();
+        unheld.info("showing", 0.0);
+        unheld.info("raised while hidden", 4.0);
+        unheld.prune(hidden_at + 10.0 + cfg::DURATION_SECS);
+        assert!(unheld.is_empty());
+    }
 
     /// #1205: a toast quoting a record-supplied name is bounded at push,
     /// so nothing written into a record can cover the screen from the
