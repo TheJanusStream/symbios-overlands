@@ -11,6 +11,10 @@
 //! posts, in its role's colour. `look: none`, or a look this build does not
 //! know, draws no frame; the node's own children draw either way. Bars
 //! thicken gently with the zone, from [`MIN_BAR_M`] to [`MAX_BAR_M`].
+//! Each part carries its built paint ([`FramePaint`]), so a run can dim a
+//! passed gate and light the next for the visitor running it
+//! ([`super::shade`], with [`Paint::shaded_material`]'s variants), and put
+//! the built material back when the run ends.
 //!
 //! **A token**, about 0.7 m tall, floats with its centre [`TOKEN_HOVER_M`]
 //! above the node's origin (a piece set on the ground floats at a walker's
@@ -107,6 +111,67 @@ impl Paint {
         }
     }
 }
+
+impl Paint {
+    /// The paint's material in `shade`: as built, dimmed (a gate already
+    /// passed), or glowing (the gate or finish to make for). Plain like the
+    /// built one and without weather (#1686): a passed gate's dimness and a
+    /// next gate's glow are signals too.
+    ///
+    /// - **Dim**: the colour drained two thirds of the way to its own grey
+    ///   and darkened to [`DIM_LEVEL`] of it, matte, with no glow; lit by
+    ///   the scene like any other surface.
+    /// - **Glow**: the colour as built, lit from within - a start's green
+    ///   or a gate's amber in its own colour at [`GLOW_COLOURED`], the
+    ///   neutral paints (posts, a finish's hoops, its chequered beam) in a
+    ///   warm gold, [`GLOW_GOLD`], at [`GLOW_NEUTRAL`].
+    pub fn shaded_material(self, shade: super::shade::Shade) -> StandardMaterial {
+        use super::shade::Shade;
+        let built = self.material();
+        match shade {
+            Shade::AsBuilt => built,
+            Shade::Dim => {
+                let c = built.base_color.to_srgba();
+                let grey = (c.red + c.green + c.blue) / 3.0;
+                let drain = |v: f32| (v + (grey - v) * DIM_DRAIN) * DIM_LEVEL;
+                StandardMaterial {
+                    base_color: Color::srgb(drain(c.red), drain(c.green), drain(c.blue)),
+                    emissive: LinearRgba::BLACK,
+                    perceptual_roughness: 0.9,
+                    ..default()
+                }
+            }
+            Shade::Glow => {
+                let (glow, strength) = match self {
+                    Paint::Start | Paint::Gate => (built.base_color, GLOW_COLOURED),
+                    _ => (GLOW_GOLD, GLOW_NEUTRAL),
+                };
+                StandardMaterial {
+                    emissive: LinearRgba::from(glow) * strength,
+                    ..built
+                }
+            }
+        }
+    }
+}
+
+/// How far a dimmed paint is drained toward its own grey (0 to 1).
+pub const DIM_DRAIN: f32 = 0.65;
+/// How bright a dimmed paint is, as a share of the drained colour.
+pub const DIM_LEVEL: f32 = 0.45;
+/// How strongly a coloured paint (a start's green, a gate's amber) glows in
+/// its own colour, as an emissive multiple of it.
+pub const GLOW_COLOURED: f32 = 4.0;
+/// The warm gold the neutral paints glow in.
+pub const GLOW_GOLD: Color = Color::srgb(1.0, 0.82, 0.4);
+/// How strongly the neutral paints glow in [`GLOW_GOLD`].
+pub const GLOW_NEUTRAL: f32 = 2.0;
+
+/// A frame part's paint as built, which the glow and dim
+/// ([`super::shade`]) re-paint from. On every part entity of a zone's frame,
+/// a direct child of the zone's node.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FramePaint(pub Paint);
 
 /// Which shared mesh a frame part draws.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -247,6 +312,9 @@ pub struct LookAssets {
     /// By column count (2 to 40).
     chequers: HashMap<u32, Handle<Mesh>>,
     paints: HashMap<Paint, Handle<StandardMaterial>>,
+    /// The dimmed and glowing variants of each paint, made on first use
+    /// (at most two per paint).
+    shaded: HashMap<(Paint, super::shade::Shade), Handle<StandardMaterial>>,
     /// By token and its tint on the wire's grid.
     tokens: HashMap<(CollectibleToken, [i32; 3]), Handle<StandardMaterial>>,
 }
@@ -289,6 +357,24 @@ impl LookAssets {
         self.paints
             .entry(paint)
             .or_insert_with(|| materials.add(paint.material()))
+            .clone()
+    }
+
+    /// The material `paint` is drawn in under `shade`: the shared built
+    /// one for [`Shade::AsBuilt`](super::shade::Shade::AsBuilt), else its
+    /// shared variant.
+    pub(crate) fn shaded(
+        &mut self,
+        paint: Paint,
+        shade: super::shade::Shade,
+        materials: &mut Assets<StandardMaterial>,
+    ) -> Handle<StandardMaterial> {
+        if shade == super::shade::Shade::AsBuilt {
+            return self.paint(paint, materials);
+        }
+        self.shaded
+            .entry((paint, shade))
+            .or_insert_with(|| materials.add(paint.shaded_material(shade)))
             .clone()
     }
 
@@ -525,7 +611,12 @@ pub(crate) fn spawn_zone(
             let mesh = looks.mesh(part.piece, ctx.meshes);
             let material = looks.paint(part.paint, ctx.std_materials);
             ctx.commands
-                .spawn((Mesh3d(mesh), MeshMaterial3d(material), part.transform))
+                .spawn((
+                    Mesh3d(mesh),
+                    MeshMaterial3d(material),
+                    part.transform,
+                    FramePaint(part.paint),
+                ))
                 .id()
         })
         .collect();

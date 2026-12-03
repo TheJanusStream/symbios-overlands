@@ -362,7 +362,11 @@ fn a_hunt_counts_hides_and_resets_only_on_a_rebuild() {
     let seconds = found
         .iter()
         .find_map(|event| match event {
-            PlayEvent::HuntCompleted { hunt, seconds } if hunt == "gold" => Some(*seconds),
+            PlayEvent::HuntCompleted {
+                hunt,
+                seconds,
+                pieces: 2,
+            } if hunt == "gold" => Some(*seconds),
             _ => None,
         })
         .expect("the gold hunt completed");
@@ -444,4 +448,118 @@ fn nothing_is_detected_while_the_world_is_still_building() {
         "{built:?}"
     );
     assert!(finished(&built).is_some(), "{built:?}");
+}
+
+/// A framed zone of `course`: its node with two frame parts, each painted
+/// as the looks paint them (built material, `FramePaint`); returns the node
+/// and its parts.
+fn framed_zone(
+    app: &mut App,
+    course: &str,
+    role: ZoneRole,
+    order: u32,
+    z: f32,
+) -> (Entity, [Entity; 2]) {
+    let paint = match role {
+        ZoneRole::Gate => looks::Paint::Gate,
+        ZoneRole::Start => looks::Paint::Start,
+        _ => looks::Paint::Chequer,
+    };
+    let world = app.world_mut();
+    let built = world.resource_scope(|world, mut looks: Mut<looks::LookAssets>| {
+        let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
+        looks.shaded(paint, shade::Shade::AsBuilt, &mut materials)
+    });
+    let parts = [(); 2].map(|_| {
+        world
+            .spawn((looks::FramePaint(paint), MeshMaterial3d(built.clone())))
+            .id()
+    });
+    let node = world
+        .spawn((
+            PlayZone {
+                course: course.into(),
+                role,
+                order,
+                vehicles: ZoneVehicles::Any,
+                volume: ZoneVolume {
+                    shape: ZoneShape::Box,
+                    size: Vec3::new(6.0, 4.0, 2.0),
+                },
+            },
+            GlobalTransform::from_translation(Vec3::new(0.0, 0.0, z)),
+            Visibility::Inherited,
+        ))
+        .add_children(&parts)
+        .id();
+    (node, parts)
+}
+
+fn material(app: &App, part: Entity) -> Handle<StandardMaterial> {
+    app.world()
+        .get::<MeshMaterial3d<StandardMaterial>>(part)
+        .expect("a part's material")
+        .0
+        .clone()
+}
+
+/// The glow and the dim on a walked course (#1989): the next gate glows,
+/// a passed gate dims and the finish glows once it is next; the start,
+/// another course's gate and every frame after the finish are as built.
+/// Only the frame parts change, and only for the running course.
+#[test]
+fn the_next_gate_glows_a_passed_one_dims_and_all_come_back() {
+    let mut app = app();
+    app.init_resource::<looks::LookAssets>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .add_systems(Update, shade::shade_zones);
+    let (_, start) = framed_zone(&mut app, "loop", ZoneRole::Start, 0, 0.0);
+    let (_, gate) = framed_zone(&mut app, "loop", ZoneRole::Gate, 1, 10.0);
+    let (_, finish) = framed_zone(&mut app, "loop", ZoneRole::Finish, 0, 20.0);
+    let (_, other) = framed_zone(&mut app, "dash", ZoneRole::Gate, 1, 10.0);
+    let built = |app: &App, parts: [Entity; 2]| parts.map(|part| material(app, part));
+    let (start_built, gate_built, finish_built, other_built) = (
+        built(&app, start),
+        built(&app, gate),
+        built(&app, finish),
+        built(&app, other),
+    );
+    let body = body(&mut app, -5.2);
+    hold(&mut app);
+    app.world_mut().run_schedule(Update);
+    assert_eq!(built(&app, gate), gate_built, "no run: as built");
+
+    walk(&mut app, body, -5.2, 0.3);
+    app.world_mut().run_schedule(Update);
+    let glowing = built(&app, gate);
+    assert_ne!(glowing, gate_built, "the next gate glows");
+    assert_eq!(glowing[0], glowing[1], "both its parts");
+    let glow = app
+        .world()
+        .resource::<Assets<StandardMaterial>>()
+        .get(&glowing[0])
+        .expect("the glow's material")
+        .emissive;
+    assert!(glow.red > 1.0, "{glow:?}");
+    assert_eq!(built(&app, finish), finish_built, "the finish is not next");
+    assert_eq!(built(&app, start), start_built);
+    assert_eq!(built(&app, other), other_built, "another course's gate");
+
+    walk(&mut app, body, 0.3, 12.0);
+    app.world_mut().run_schedule(Update);
+    let dimmed = built(&app, gate);
+    assert!(
+        dimmed != gate_built && dimmed != glowing,
+        "the passed gate dims"
+    );
+    assert_ne!(built(&app, finish), finish_built, "the finish glows");
+    assert_eq!(built(&app, other), other_built);
+
+    walk(&mut app, body, 12.0, 25.3);
+    assert!(finished(&events(&mut app)).is_some());
+    app.world_mut().run_schedule(Update);
+    assert_eq!(built(&app, gate), gate_built, "back as built");
+    assert_eq!(built(&app, finish), finish_built);
+    assert_eq!(built(&app, start), start_built);
+    assert_eq!(built(&app, other), other_built);
 }

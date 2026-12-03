@@ -204,6 +204,7 @@ mod tests {
             PlayEvent::HuntCompleted {
                 hunt: String::new(),
                 seconds: 0.0,
+                pieces: 2,
             },
             PlayEvent::RunRefused {
                 course: String::new(),

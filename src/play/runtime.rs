@@ -123,12 +123,14 @@ pub struct PlayState {
     hunts: HuntBook,
 }
 
-/// Insert the runtime's resources if they are missing: on entering a world.
+/// Insert the runtime's resources if they are missing, and the run panel's
+/// held results: on entering a world.
 /// `init_resource` keeps a state that is already there, so a second
 /// `InGame` entry without a logout between keeps the runs going.
 pub(super) fn install(mut commands: Commands) {
     commands.init_resource::<PlayState>();
     commands.init_resource::<PlayProgress>();
+    commands.init_resource::<super::hud::PanelHold>();
     commands.init_resource::<BodyRelocations>();
 }
 

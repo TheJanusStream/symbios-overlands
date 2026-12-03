@@ -66,6 +66,7 @@ impl HuntBook {
             events.push(PlayEvent::HuntCompleted {
                 hunt: hunt.to_owned(),
                 seconds: *steps * dt,
+                pieces,
             });
         }
     }

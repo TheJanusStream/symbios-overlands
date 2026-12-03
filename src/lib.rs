@@ -831,6 +831,9 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 ui::photo::photo_preview_ui.run_if(ui::photo::photo_previewing),
                 // Mouse look's crosshair (#1754), on the Foreground order.
                 ui::crosshair::crosshair_ui,
+                // The play kit's run panel (#1989), top-left under the
+                // toolbar, on the Background order beneath every window.
+                ui::play_panel::play_panel_ui,
                 // Last in the chain AND on the egui Foreground order, so
                 // toasts paint above every floating window (#819).
                 ui::toast::toast_ui,

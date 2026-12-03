@@ -18,6 +18,9 @@
 //! | The hunts and theirs | [`hunt`] |
 //! | The per-step system that drives both | [`runtime`] |
 //! | One-shot sounds | [`sound`] |
+//! | Toasts, held results and the run panel's lines (slice C) | [`hud`] |
+//! | Best times per course and hunt, kept in the account's prefs | [`best`] |
+//! | The next gate's glow and the passed gates' dim | [`shade`] |
 //!
 //! **The world builder's half.** The compile builds a [`PlayRoster`] once
 //! a plan and the dispatch asks it, by the placement index and node path it
@@ -32,18 +35,28 @@
 //! ([`runtime::step_play`]), the body's centre path over the step is tested
 //! against each running zone's volume and each running token's pickup
 //! sphere; the entries feed the run and the hunts, which emit
-//! [`PlayEvent`]s and keep [`PlayProgress`] for the HUD (slice C) to read.
+//! [`PlayEvent`]s and keep [`PlayProgress`] for the HUD to read.
+//!
+//! **The visitor's half** (slice C). Each frame [`hud::record_results`]
+//! weighs a finished run or a completed hunt against the visitor's
+//! [`best::BestTimes`], holds it on the run panel and toasts it;
+//! [`shade::shade_zones`] re-paints the running course's frames when the
+//! run moves on; the run panel itself (`ui::play_panel`) draws
+//! [`hud::panel_lines`].
 //!
 //! The runtime runs where the local player does: the game, and the agent
 //! daemon, which shares the game's app (`build_client_app`). The render tool
 //! draws the looks through the same dispatch and runs nothing.
 
+pub mod best;
 pub mod geometry;
+pub mod hud;
 pub mod hunt;
 pub mod looks;
 pub mod roster;
 pub mod run;
 pub mod runtime;
+pub mod shade;
 mod sound;
 
 #[cfg(test)]
@@ -61,8 +74,10 @@ pub use run::Chassis;
 /// Marks the node entity of a zone that runs, and carries what the runtime
 /// reads of it: its course, role and order, the bodies it admits, and its
 /// volume in the node's own frame. The node's `GlobalTransform` places the
-/// volume in the world.
+/// volume in the world. It brings the shade its frame was last painted in
+/// ([`shade::ZoneShaded`]).
 #[derive(Component, Clone, Debug, PartialEq)]
+#[require(shade::ZoneShaded)]
 pub struct PlayZone {
     /// The course it belongs to.
     pub course: String,
@@ -132,8 +147,13 @@ pub enum PlayEvent {
         found: u32,
         pieces: u32,
     },
-    /// The last piece of `hunt` was found, `seconds` after the first.
-    HuntCompleted { hunt: String, seconds: f64 },
+    /// The last of the `pieces` of `hunt` was found, `seconds` after the
+    /// first. A one-piece hunt is complete at its only find, in no time.
+    HuntCompleted {
+        hunt: String,
+        seconds: f64,
+        pieces: u32,
+    },
 }
 
 /// The run going, as the HUD shows it.
@@ -145,6 +165,10 @@ pub struct RunProgress {
     pub passed: u32,
     /// Gates in the course.
     pub gates: u32,
+    /// The order of the gate to pass next (any zone of that order passes
+    /// it), or `None` once every gate is passed and the finish is next.
+    /// What the glow reads ([`shade`]).
+    pub next_gate: Option<u32>,
     /// Seconds on the clock.
     pub seconds: f64,
 }
@@ -185,6 +209,8 @@ impl Plugin for PlayPlugin {
     fn build(&self, app: &mut App) {
         use crate::state::AppState;
         app.add_message::<PlayEvent>()
+            // The prefs layer registers it too, and installs the account's.
+            .init_resource::<best::BestTimes>()
             .add_systems(OnEnter(AppState::InGame), runtime::install)
             .add_systems(
                 FixedPostUpdate,
@@ -195,6 +221,10 @@ impl Plugin for PlayPlugin {
                     .run_if(in_state(AppState::InGame))
                     .run_if(resource_exists::<runtime::PlayState>),
             )
-            .add_systems(Update, sound::play_cues.run_if(in_state(AppState::InGame)));
+            .add_systems(
+                Update,
+                (sound::play_cues, hud::record_results, shade::shade_zones)
+                    .run_if(in_state(AppState::InGame)),
+            );
     }
 }

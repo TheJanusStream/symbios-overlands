@@ -199,6 +199,11 @@ session_scoped_resources! {
     crate::play::PlayProgress,
     crate::player::BodyRelocations,
     crate::world_builder::WorldRebuilds,
+    // The run panel's held results (#1989): a finish or a completed hunt
+    // shown for a few seconds must not greet the next session. The best
+    // times themselves are the account's prefs, which `prefs` swaps, and
+    // are deliberately not here.
+    crate::play::hud::PanelHold,
 }
 
 /// Reset the two editor windows' cross-frame state and sweep any in-flight
@@ -1397,6 +1402,22 @@ mod tests {
         );
     }
 
+    /// **A result held on the run panel ends with the session** (#1989): a
+    /// finish shown a moment before logout does not greet the next arrival.
+    /// The best times are the account's and stay for `prefs` to swap.
+    #[test]
+    fn leaving_the_world_drops_the_run_panels_held_results() {
+        let mut world = World::new();
+        world.insert_resource(crate::play::hud::PanelHold::default());
+        world.insert_resource(crate::play::best::BestTimes::default());
+        with_commands(&mut world, remove_session_scoped_resources);
+        assert!(!world.contains_resource::<crate::play::hud::PanelHold>());
+        assert!(
+            world.contains_resource::<crate::play::best::BestTimes>(),
+            "the account's bests are the prefs layer's to swap"
+        );
+    }
+
     /// The travel half of #1140. Sequence: walk into a portal, let the
     /// destination fetch start, and log out from the toolbar before it
     /// lands. `TravelingTo` was removed only inside
@@ -1567,6 +1588,7 @@ mod tests {
             "MutedDids",
             "GizmoFramePref",
             "AudioMuted",
+            "BestTimes",
             "LoginScreenSettings",
             "PrefsOwner",
         ] {

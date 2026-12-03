@@ -81,6 +81,9 @@
 //! * [`undo`]         - bounded whole-record undo/redo rings for the room
 //!   and avatar editors (#862), captured off the editors' existing commit
 //!   ticks in `PostUpdate`.
+//! * [`play_panel`]   - the run panel (#1989): a course run's clock, gates
+//!   and best, a finish's result, the hunts under way - drawn from
+//!   [`crate::play::hud::panel_lines`] in the top-left corner.
 //! * [`photo`]        - photo mode (#1972): the in-game interface's set
 //!   ([`photo::InGameUi`]) steps aside and a viewfinder frames the world
 //!   as a card with its caption.
@@ -112,6 +115,7 @@ pub mod other_session;
 pub mod people;
 pub mod perf;
 pub mod photo;
+pub mod play_panel;
 pub mod reauth;
 pub mod room;
 pub mod settings;

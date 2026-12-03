@@ -8,6 +8,12 @@
 //! they say nothing about the world, so they live in local files (native)
 //! / `localStorage` (wasm).
 //!
+//! The account's best times on the courses and hunts it has run
+//! ([`BestTimes`], #1989) ride here too: local by the owner's decision of
+//! 2026-12-03, until times get a collection of their own in the player's
+//! repository (a later group). They are the one field with a cap, as they
+//! grow with every world visited.
+//!
 //! ## Whose settings (#1407)
 //!
 //! Every account that signs in on this machine keeps its own set, under its
@@ -83,6 +89,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::audio_mute::AudioMuted;
 use crate::editor_gizmo::GizmoFramePref;
+use crate::play::best::BestTimes;
 use crate::state::{LocalSettings, LoginScreenSettings, MutedDids};
 use crate::ui::layout::WindowLayout;
 use crate::ui::toolbar::UiPanels;
@@ -159,6 +166,11 @@ pub struct AccountPrefs {
     /// `false` unsilences a session.
     #[serde(default)]
     pub audio: Option<AudioPrefs>,
+    /// The best time on each course and each hunt this account has run
+    /// (#1989): whole milliseconds, keyed by the world's DID and the name,
+    /// capped per board (`play::best`). Written only on a real new best.
+    #[serde(default)]
+    pub best_times: Option<BestTimes>,
 }
 
 impl AccountPrefs {
@@ -170,6 +182,7 @@ impl AccountPrefs {
         muted: &MutedDids,
         gizmo: &GizmoFramePref,
         audio: &AudioMuted,
+        best_times: &BestTimes,
     ) -> Self {
         Self {
             panels: Some(panels.clone()),
@@ -178,6 +191,7 @@ impl AccountPrefs {
             muted: Some(muted.clone()),
             gizmo: Some(gizmo.into()),
             audio: Some(audio.into()),
+            best_times: Some(best_times.clone()),
         }
     }
 }
@@ -288,6 +302,8 @@ fn seed_account(
             .map(MutedDids),
         gizmo: legacy.and_then(|l| l.gizmo.clone()),
         audio: legacy.and_then(|l| l.audio),
+        // The old shared file predates best times.
+        best_times: None,
     }
 }
 
@@ -620,6 +636,7 @@ pub struct LivePrefs<'w> {
     muted: ResMut<'w, MutedDids>,
     gizmo: ResMut<'w, GizmoFramePref>,
     audio: ResMut<'w, AudioMuted>,
+    best_times: ResMut<'w, BestTimes>,
 }
 
 impl LivePrefs<'_> {
@@ -631,6 +648,7 @@ impl LivePrefs<'_> {
             &self.muted,
             &self.gizmo,
             &self.audio,
+            &self.best_times,
         )
     }
 
@@ -668,6 +686,10 @@ impl LivePrefs<'_> {
                 .map(AudioMuted::from)
                 .unwrap_or_default(),
         );
+        // None for the login screen and a guest's visit: a visit's bests
+        // start empty and end with it.
+        self.best_times
+            .set_if_neq(prefs.best_times.clone().unwrap_or_default());
     }
 }
 
@@ -702,6 +724,7 @@ impl Plugin for PrefsPlugin {
             .init_resource::<MutedDids>()
             .init_resource::<GizmoFramePref>()
             .init_resource::<AudioMuted>()
+            .init_resource::<BestTimes>()
             // Restore at startup, then follow the session and persist
             // (debounced) whenever something changes. Every AppState: a
             // session appears in `Login`, leaves on the way out of `InGame`
@@ -791,15 +814,17 @@ pub fn follow_session_prefs(
         return;
     }
     if let Some(outgoing) = owner.0.as_deref() {
-        store.save(Slot::Account(outgoing), &live.capture());
+        save_account(&store, outgoing, live.capture());
     }
     match signed_in {
         None => live.install(&AccountPrefs::default(), &login),
         Some(did) => {
             let mut prefs = store
                 .load::<AccountPrefs>(Slot::Account(did))
-                .unwrap_or_else(|| {
-                    seed_account(
+                .unwrap_or_else(|| AccountPrefs {
+                    // A slot started over keeps the times it earned.
+                    best_times: stored_bests(&store, did),
+                    ..seed_account(
                         store.load::<LegacyPrefs>(Slot::Legacy).as_ref(),
                         did,
                         &login,
@@ -813,7 +838,7 @@ pub fn follow_session_prefs(
                 // One-time and not repeatable, so both halves are written
                 // now rather than a debounce later: a quit in between would
                 // hand the list to whoever signed in next.
-                store.save(Slot::Account(did), &prefs);
+                save_account(&store, did, prefs.clone());
                 store.save(Slot::Machine, &MachinePrefs::capture(&login, &legacy_mutes));
             }
             live.install(&prefs, &login);
@@ -915,6 +940,9 @@ pub fn save_prefs_when_changed(
     // write back only on a real click - so this ticks on a toggle and
     // never merely because a panel that shows it is open.
     audio: Res<AudioMuted>,
+    // Guarded-dirty at the source (#1989): `play::hud::record_results`
+    // borrows the bests bypassed and ticks them only on a new best.
+    best_times: Res<BestTimes>,
     login: Res<LoginScreenSettings>,
     legacy_mutes: Res<LegacyMutedDids>,
     time: Res<Time>,
@@ -926,7 +954,8 @@ pub fn save_prefs_when_changed(
             || windows.is_changed()
             || muted.is_changed()
             || gizmo.is_changed()
-            || audio.is_changed());
+            || audio.is_changed()
+            || best_times.is_changed());
     let machine = login.is_changed() || legacy_mutes.is_changed();
     debounce.account |= account;
     debounce.machine |= machine;
@@ -945,11 +974,50 @@ pub fn save_prefs_when_changed(
     if std::mem::take(&mut debounce.account)
         && let Some(did) = owner.0.as_deref()
     {
-        store.save(
-            Slot::Account(did),
-            &AccountPrefs::capture(&panels, &settings, &windows, &muted, &gizmo, &audio),
+        save_account(
+            &store,
+            did,
+            AccountPrefs::capture(
+                &panels,
+                &settings,
+                &windows,
+                &muted,
+                &gizmo,
+                &audio,
+                &best_times,
+            ),
         );
     }
+}
+
+/// Write `prefs` to `did`'s slot with the best times the slot already
+/// holds merged in (#1989 critic M1). Every other field is this session's,
+/// last writer wins, as settings are; but a best only ever improves, and
+/// a second session of the same account (#1203) - another tab, another
+/// instance - holds the copy it loaded at sign-in: written whole, its
+/// logout or its next moved window would erase a best the first session
+/// set since. The slot's bests are read alone and leniently, so a slot
+/// whose other fields no longer parse still gives its bests up.
+fn save_account(store: &PrefsStore, did: &str, mut prefs: AccountPrefs) {
+    if let Some(stored) = stored_bests(store, did) {
+        let live = prefs.best_times.take().unwrap_or_default();
+        prefs.best_times = Some(BestTimes::merged(&stored, &live));
+    }
+    store.save(Slot::Account(did), &prefs);
+}
+
+/// The best times `did`'s slot holds, read alone: serde skips every other
+/// field, and [`BestTimes`] reads leniently, so a slot that no longer
+/// parses as a whole - and is started over - still gives up its bests.
+fn stored_bests(store: &PrefsStore, did: &str) -> Option<BestTimes> {
+    #[derive(Deserialize)]
+    struct StoredBests {
+        #[serde(default)]
+        best_times: Option<BestTimes>,
+    }
+    store
+        .load::<StoredBests>(Slot::Account(did))
+        .and_then(|slot| slot.best_times)
 }
 
 #[cfg(test)]
@@ -1515,6 +1583,22 @@ mod tests {
             muted: Some(muted),
             gizmo: Some(gizmo),
             audio: Some(AudioPrefs { muted: false }),
+            best_times: Some({
+                let mut bests = BestTimes::default();
+                bests.record(
+                    crate::play::best::Board::Course,
+                    "did:plc:world",
+                    "Dune Loop",
+                    83_412,
+                );
+                bests.record(
+                    crate::play::best::Board::Hunt,
+                    "did:plc:world",
+                    "Gold",
+                    121_337,
+                );
+                bests
+            }),
         };
         let json = serde_json::to_string(&prefs).unwrap();
         let back: AccountPrefs = serde_json::from_str(&json).unwrap();
@@ -1891,6 +1975,213 @@ mod tests {
         assert_eq!(
             account_slot(&store, ALICE).audio.map(|a| a.muted),
             Some(false)
+        );
+    }
+
+    fn record_best(app: &mut App, name: &str, ms: u32) {
+        let mut bests = app.world_mut().resource_mut::<BestTimes>();
+        bests.record(crate::play::best::Board::Course, "did:plc:world", name, ms);
+    }
+
+    fn bests_of(prefs: &AccountPrefs) -> Option<u32> {
+        course_best(prefs, "Dune Loop")
+    }
+
+    /// **Best times are the account's** (#1989): saved to its slot, swapped
+    /// out when another account signs in and back when it returns, and a
+    /// slot written before them loads with none.
+    #[test]
+    fn best_times_follow_the_account() {
+        let store = PrefsStore::memory();
+        let mut app = prefs_app(&store);
+        sign_in(&mut app, ALICE);
+        record_best(&mut app, "Dune Loop", 83_412);
+        settle(&mut app);
+        assert_eq!(bests_of(&account_slot(&store, ALICE)), Some(83_412));
+
+        sign_in(&mut app, BOB);
+        assert_eq!(
+            *app.world().resource::<BestTimes>(),
+            BestTimes::default(),
+            "Bob starts with none of Alice's"
+        );
+        record_best(&mut app, "Dune Loop", 90_000);
+        sign_in(&mut app, ALICE);
+        assert_eq!(
+            app.world().resource::<BestTimes>().best(
+                crate::play::best::Board::Course,
+                "did:plc:world",
+                "Dune Loop"
+            ),
+            Some(83_412)
+        );
+        assert_eq!(
+            bests_of(&account_slot(&store, BOB)),
+            Some(90_000),
+            "Bob's was saved on the way out"
+        );
+
+        let old: AccountPrefs =
+            serde_json::from_str(r#"{"audio": {"muted": false}}"#).expect("loads");
+        assert_eq!(old.best_times, None);
+    }
+
+    /// **A guest's bests last the visit** (#1989): kept in memory while it
+    /// stands, never written, and gone when it ends.
+    #[test]
+    fn a_guests_best_times_last_the_visit_and_are_never_written() {
+        let store = PrefsStore::memory();
+        let mut app = prefs_app(&store);
+        app.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(1)));
+        app.update();
+        record_best(&mut app, "Dune Loop", 83_412);
+        settle(&mut app);
+        assert_eq!(
+            app.world().resource::<BestTimes>().courses.len(),
+            1,
+            "kept for the visit"
+        );
+        assert!(
+            stored_keys(&store)
+                .iter()
+                .all(|key| !key.starts_with(ACCOUNT_KEY_PREFIX)),
+            "nothing written for a guest: {:?}",
+            stored_keys(&store)
+        );
+        app.world_mut()
+            .remove_resource::<crate::guest::GuestVisit>();
+        app.update();
+        assert_eq!(*app.world().resource::<BestTimes>(), BestTimes::default());
+        // Signing in afterwards (#1979: the visit ends on the way to the
+        // sign-in card) brings the account's own, which is none.
+        sign_in(&mut app, CAROL);
+        assert_eq!(*app.world().resource::<BestTimes>(), BestTimes::default());
+    }
+
+    fn course_best(prefs: &AccountPrefs, name: &str) -> Option<u32> {
+        prefs
+            .best_times
+            .as_ref()?
+            .best(crate::play::best::Board::Course, "did:plc:world", name)
+    }
+
+    /// **A second session of one account never erases a best** (#1989
+    /// critic M1). Two copies signed in as one account (#1203) each load the
+    /// slot at sign-in. The first sets a best and saves it; the second, which
+    /// never saw it, then writes its own set - for a panel it opened, on
+    /// logout - and once put its stale copy of the bests over the slot. A
+    /// best only improves, so every account write merges what the slot
+    /// holds: nothing either copy set is lost, the faster of two times for
+    /// one course stands, and settings stay last-writer-wins.
+    #[test]
+    fn a_second_session_of_one_account_never_erases_a_best() {
+        let store = PrefsStore::memory();
+        let mut first = prefs_app(&store);
+        let mut second = prefs_app(&store);
+        sign_in(&mut first, ALICE);
+        sign_in(&mut second, ALICE);
+
+        record_best(&mut first, "Dune Loop", 83_412);
+        settle(&mut first);
+        assert_eq!(
+            course_best(&account_slot(&store, ALICE), "Dune Loop"),
+            Some(83_412)
+        );
+
+        second.world_mut().resource_mut::<UiPanels>().people = true;
+        settle(&mut second);
+        assert_eq!(
+            course_best(&account_slot(&store, ALICE), "Dune Loop"),
+            Some(83_412),
+            "the other copy's save for a panel kept the best"
+        );
+
+        record_best(&mut second, "Dune Loop", 90_000);
+        record_best(&mut second, "Ridge Run", 61_000);
+        settle(&mut second);
+        sign_out(&mut second);
+        let slot = account_slot(&store, ALICE);
+        assert_eq!(
+            course_best(&slot, "Dune Loop"),
+            Some(83_412),
+            "the faster stands"
+        );
+        assert_eq!(course_best(&slot, "Ridge Run"), Some(61_000));
+        assert!(slot.panels.is_some_and(|p| p.people));
+
+        // The first copy, which never saw Ridge Run, saves again.
+        first.world_mut().resource_mut::<UiPanels>().chat = true;
+        settle(&mut first);
+        let slot = account_slot(&store, ALICE);
+        assert_eq!(course_best(&slot, "Ridge Run"), Some(61_000));
+        assert_eq!(course_best(&slot, "Dune Loop"), Some(83_412));
+    }
+
+    /// **One odd best-time entry costs only itself** (#1989 critic M2). A
+    /// slot whose bests hold a negative, an oversized, a fractional or a
+    /// missing time - a hand edit, or a later build that widens an entry -
+    /// once failed to parse whole, so sign-in started the account over: the
+    /// mute list was dropped live, the soundtrack fell silent again, and the
+    /// next save wrote the seed over the slot for good. Now the slot loads,
+    /// the entries that read are kept, and a slot that does fail whole for
+    /// another reason still gives its bests up to the account started over.
+    #[test]
+    fn an_odd_best_time_entry_costs_only_itself() {
+        let store = PrefsStore::memory();
+        store
+            .write(
+                Slot::Account(ALICE),
+                r#"{"muted":["did:plc:troll"],"audio":{"muted":false},"best_times":{"courses":[
+                    {"world":"did:plc:world","name":"Dune Loop","ms":83412},
+                    {"world":"did:plc:world","name":"Below","ms":-1},
+                    {"world":"did:plc:world","name":"Untimed"}]}}"#,
+            )
+            .unwrap();
+        let mut app = prefs_app(&store);
+        sign_in(&mut app, ALICE);
+        assert!(
+            app.world()
+                .resource::<MutedDids>()
+                .0
+                .contains("did:plc:troll")
+        );
+        assert_eq!(*app.world().resource::<AudioMuted>(), AudioMuted(false));
+        assert_eq!(app.world().resource::<BestTimes>().courses.len(), 1);
+
+        record_best(&mut app, "Ridge Run", 61_000);
+        settle(&mut app);
+        let slot = account_slot(&store, ALICE);
+        assert!(
+            slot.muted
+                .as_ref()
+                .is_some_and(|m| m.0.contains("did:plc:troll"))
+        );
+        assert_eq!(slot.audio.map(|a| a.muted), Some(false));
+        assert_eq!(course_best(&slot, "Dune Loop"), Some(83_412));
+        assert_eq!(course_best(&slot, "Ridge Run"), Some(61_000));
+        assert_eq!(course_best(&slot, "Below"), None);
+
+        // A slot that fails whole is started over, its bests kept.
+        store
+            .write(
+                Slot::Account(BOB),
+                r#"{"muted":5,"best_times":{"courses":[
+                    {"world":"did:plc:world","name":"Dune Loop","ms":70000}]}}"#,
+            )
+            .unwrap();
+        sign_in(&mut app, BOB);
+        assert_eq!(
+            app.world().resource::<BestTimes>().best(
+                crate::play::best::Board::Course,
+                "did:plc:world",
+                "Dune Loop"
+            ),
+            Some(70_000)
+        );
+        settle(&mut app);
+        assert_eq!(
+            course_best(&account_slot(&store, BOB), "Dune Loop"),
+            Some(70_000)
         );
     }
 }

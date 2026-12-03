@@ -321,6 +321,7 @@ impl RunMachine {
             course: run.course.clone(),
             passed: shape.map_or(0, |shape| shape.passed_count(run.passed)),
             gates: shape.map_or(0, CourseShape::gate_count),
+            next_gate: shape.and_then(|shape| shape.next_gate(run.passed)),
             seconds: run.steps.max(0.0) * dt,
         })
     }
@@ -455,6 +456,33 @@ mod tests {
         assert_eq!(bench.machine.course(), None);
     }
 
+    /// The progress names the gate to pass next by its order, so the glow
+    /// lights every zone of that order; once the last gate is passed the
+    /// finish is next.
+    #[test]
+    fn the_progress_names_the_next_gate_then_the_finish() {
+        let mut bench = Bench::new();
+        let next = |bench: &Bench| {
+            bench
+                .machine
+                .progress(&bench.courses, DT)
+                .expect("a run")
+                .next_gate
+        };
+        bench.step(vec![start(0.0)]);
+        assert_eq!(next(&bench), Some(1));
+        bench.step(vec![gate(1, 0.0)]);
+        assert_eq!(next(&bench), Some(2));
+        bench.step(vec![gate(2, 0.0)]);
+        assert_eq!(next(&bench), Some(5), "the gap is skipped");
+        bench.step(vec![gate(5, 0.0)]);
+        assert_eq!(next(&bench), None, "the finish is next");
+        // A course without gates heads for its finish from the start.
+        bench.step(vec![finish(0.0)]);
+        bench.step(vec![entry("dash", ZoneRole::Start, 1, 0.0)]);
+        assert_eq!(next(&bench), None);
+    }
+
     #[test]
     fn a_gate_out_of_order_is_ignored() {
         let mut bench = Bench::new();
@@ -499,6 +527,7 @@ mod tests {
         );
         let progress = bench.machine.progress(&bench.courses, DT).expect("a run");
         assert_eq!(progress.passed, 0);
+        assert_eq!(progress.next_gate, Some(1), "gate 1 is next again");
         assert!((progress.seconds - 1.5 * DT).abs() < 1e-9, "{progress:?}");
     }
 
