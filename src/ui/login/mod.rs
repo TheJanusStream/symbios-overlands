@@ -36,6 +36,9 @@
 //! * [`guest`] - the door (#1969): "Visit @alice's world" on a link's card,
 //!   "Visit without signing in" on the plain form, and the preflight task
 //!   that admits a visit without an account or says why not.
+//! * [`worlds`] - the door's worlds to visit (#1984): the agents' regions
+//!   under the plain form's buttons, each one press to a visit, shown only
+//!   when the owner's labels, read once per showing, say they may be.
 
 mod begin;
 mod boot_order;
@@ -63,6 +66,7 @@ mod posts;
 pub mod validation;
 #[cfg(target_arch = "wasm32")]
 mod wasm_resume;
+mod worlds;
 
 pub use begin::poll_begin_auth_task;
 pub use boot_order::{BootDecision, BootDecisionOrder};
@@ -76,6 +80,7 @@ pub use posts::{LoginPostFeed, poll_login_feed_fetch, start_login_feed_fetch};
 pub use wasm_resume::{
     ResumeAuthTask, ResumeLatch, check_wasm_callback, check_wasm_resume, poll_resume_task,
 };
+pub use worlds::{DoorWorlds, forget_door_worlds, poll_door_worlds_read, start_door_worlds_read};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -320,8 +325,9 @@ pub struct WasmResumeState<'w, 's> {
 /// `label` is the verified name for a landmark link's destination (#1227
 /// f250), `clipboard` is where "Copy login URL" reports what it actually
 /// did (#1234 f8), `settings` carries the login screen's own theme picker
-/// (#1276 f39), and `guest_tasks`, `visit` and `next_state` are the door's
-/// preflight in flight and its hand-over (#1969): unrelated to each other,
+/// (#1276 f39), `guest_tasks`, `visit` and `next_state` are the door's
+/// preflight in flight and its hand-over (#1969), and `worlds` is the door's
+/// worlds to visit (#1984): unrelated to each other,
 /// related only in that none justifies the last free slot on its own.
 #[derive(SystemParam)]
 pub struct LoginCardDeps<'w, 's> {
@@ -349,6 +355,9 @@ pub struct LoginCardDeps<'w, 's> {
     /// A guest who chose to sign in from a visit (#1971): the world to fill
     /// the field with, and the spot the sign-in brings them back to.
     guest_sign_in: Option<Res<'w, crate::guest::GuestSignIn>>,
+    /// The door's worlds to visit (#1984): whether the card has wanted them
+    /// this showing, and the ones the owner's labels let it show.
+    worlds: ResMut<'w, worlds::DoorWorlds>,
 }
 
 #[derive(Clone)]
@@ -538,6 +547,12 @@ pub fn login_ui(
     let login_resp = egui::Area::new(egui::Id::new("login-card"))
         .fixed_pos(egui::pos2(login_x, cards_top))
         .show(&ctx, |ui| {
+            // How far egui slid the card up this frame, as it does when the
+            // card was taller than the room below `cards_top`. The worlds
+            // list measures its room from where the card was placed, not
+            // from where it slid to, so a slide cannot feed a taller list
+            // (#1984).
+            let slide = (cards_top - ui.max_rect().top()).max(0.0);
             card_frame(&theme.0).show(ui, |ui| {
                 ui.set_width(login_w);
                 let redirecting = !begin_tasks.is_empty();
@@ -599,6 +614,7 @@ pub fn login_ui(
                             &form.target_did,
                         ) {
                             commands.remove_resource::<crate::guest::GuestSignIn>();
+                            crate::guest::forget_sign_in_spot();
                         }
                         wasm.latch.rearm();
                     }
@@ -692,6 +708,10 @@ pub fn login_ui(
                     .as_deref()
                     .and_then(|b| entry::override_warning(b.pds.as_deref(), b.relay.as_deref()));
 
+                // A link's card: the frame below is drawn, and the door's
+                // worlds to visit never are (#1984).
+                let link_card = matches!(plan, crate::boot_params::EntryPlan::Confirm)
+                    && link_key.is_some();
                 // The confirmation card that replaced the first-frame
                 // auto-submit (#1227 f250). A landmark link's recipient is by
                 // definition somebody who has never seen this app; they were
@@ -1183,6 +1203,64 @@ pub fn login_ui(
                     }
                 }
 
+                // The door's worlds to visit (#1984): where the plain form
+                // offers "Visit without signing in", greyed by that button's
+                // rule. Below the buttons and the error line, so its arrival -
+                // the frame the labels' read answers - moves none of the
+                // form's buttons under the pointer. The card asks for the
+                // read here; `worlds::start_door_worlds_read` makes it, once
+                // per showing, and nothing is drawn until it has answered.
+                let offers_plain_door = buttons.iter().any(|(action, label)| {
+                    *action == guest::CardAction::Visit && label == guest::VISIT_WITHOUT_SIGNING_IN
+                });
+                // Not while a page load's own sign-in runs on the web - the
+                // silent resume of a saved session (`waiting`) or the return
+                // from the authorization server (`completing`): nobody chose
+                // the door there, and the list would flash in greyed under
+                // "Resuming as…" and ask the AppView on every signed-in
+                // reload. A sign-in this card started keeps it greyed, as it
+                // keeps the door.
+                let page_load_sign_in = cfg!(target_arch = "wasm32") && (waiting || completing);
+                let section = if page_load_sign_in {
+                    worlds::WorldsSection::Hidden
+                } else {
+                    worlds::worlds_section(link_card, offers_plain_door, idle, sign_in_in_flight)
+                };
+                if section != worlds::WorldsSection::Hidden {
+                    if !card.worlds.wanted() {
+                        card.worlds.want();
+                    }
+                    let greyed = match section {
+                        worlds::WorldsSection::Greyed(reason) => Some(reason),
+                        worlds::WorldsSection::Open | worlds::WorldsSection::Hidden => None,
+                    };
+                    // Its share of the screen, and never past the room the
+                    // card's foot needs above the screen's bottom edge.
+                    let cap = screen.height() * cfg::WORLDS_MAX_HEIGHT_FRAC;
+                    let lowest =
+                        screen.bottom() - cfg::EDGE_PAD - cfg::WORLDS_FOOTER_RESERVE - slide;
+                    if let Some(did) =
+                        worlds_ui(ui, card.worlds.shown(), greyed, cap, lowest, &theme.0)
+                    {
+                        match worlds::world_press(did, sign_in_in_flight) {
+                            Err(reason) => {
+                                commands.insert_resource(LoginError(Some(reason.to_string())));
+                            }
+                            Ok(destination) => {
+                                commands.insert_resource(LoginError(None));
+                                info!("Guest visit from the door's worlds: checking {did}");
+                                // The world's own arrival: no pose.
+                                guest::spawn_guest_begin_task(
+                                    &mut commands,
+                                    destination,
+                                    None,
+                                    None,
+                                );
+                            }
+                        }
+                    }
+                }
+
                 // A visitor without an ATProto account needs a path (#848);
                 // account creation lives with Bluesky, not us.
                 ui.add_space(8.0);
@@ -1494,6 +1572,110 @@ fn card_buttons_ui(
         }
     }
     (sign_in, visit)
+}
+
+/// The door's worlds to visit (#1984), when any may be shown: the heading,
+/// the line saying who built them, and one full-width row per world - its
+/// name, "by @handle", and its line - in a scroll area held to `max_h`, so
+/// the card never runs off a short screen. Every row greyed, with `greyed`
+/// on its hover, while that is `Some`. The DID of the row pressed.
+fn worlds_ui(
+    ui: &mut egui::Ui,
+    shown: &[worlds::ShownWorld],
+    greyed: Option<&'static str>,
+    cap: f32,
+    lowest: f32,
+    theme: &crate::ui::theme::Theme,
+) -> Option<&'static str> {
+    use crate::config::ui::login as cfg;
+    if shown.is_empty() {
+        return None;
+    }
+    // Too little room for two rows, even with the card sliding into the gap
+    // under the title, and the section is not drawn at all: a short screen
+    // keeps the form, its foot and the title clear, as before the list.
+    let rows_room = lowest - ui.next_widget_position().y - cfg::WORLDS_HEAD_HEIGHT;
+    if rows_room < cfg::WORLDS_MIN_HEIGHT - cfg::WORLDS_OVERRUN {
+        return None;
+    }
+    let mut pressed = None;
+    ui.add_space(8.0);
+    ui.separator();
+    ui.label(egui::RichText::new(worlds::HEADING).strong());
+    ui.label(
+        egui::RichText::new(worlds::AGENT_LINE)
+            .small()
+            .color(theme.text_weak),
+    );
+    ui.add_space(4.0);
+    // At most `cap`, and ending no lower than `lowest`, measured where the
+    // list starts: below that the card's foot - the Display row above all -
+    // needs the room (#1984). Never fewer than two rows (the check above).
+    let max_h = cap
+        .min(lowest - ui.next_widget_position().y)
+        .max(cfg::WORLDS_MIN_HEIGHT);
+    egui::ScrollArea::vertical()
+        .id_salt("door-worlds")
+        .max_height(max_h)
+        // As the feed card's (#898): inside an auto-sized `Area` the offered
+        // height is a placeholder, so the floor is the real budget; a list
+        // shorter than it still shrinks to fit.
+        .min_scrolled_height(max_h)
+        .show(ui, |ui| {
+            // Justified and left-aligned: each row is the card's width, its
+            // text starting at the left edge.
+            ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
+                for world in shown {
+                    let mut job = egui::text::LayoutJob::default();
+                    let style = ui.style().clone();
+                    for (text, append) in [
+                        (
+                            egui::RichText::new(world.name)
+                                .strong()
+                                .color(theme.text_strong),
+                            "  ",
+                        ),
+                        (
+                            egui::RichText::new(world.by_line())
+                                .small()
+                                .color(theme.text_weak),
+                            "\n",
+                        ),
+                        (egui::RichText::new(world.line).small(), ""),
+                    ] {
+                        text.append_to(
+                            &mut job,
+                            &style,
+                            egui::FontSelection::Default,
+                            egui::Align::Min,
+                        );
+                        if !append.is_empty() {
+                            egui::RichText::new(append).small().append_to(
+                                &mut job,
+                                &style,
+                                egui::FontSelection::Default,
+                                egui::Align::Min,
+                            );
+                        }
+                    }
+                    let clicked = ui
+                        .push_id(("door-world", world.did), |ui| {
+                            ui.add_enabled_ui(greyed.is_none(), |ui| {
+                                ui.add(egui::Button::new(job).wrap())
+                            })
+                            .inner
+                            .on_disabled_hover_text(greyed.unwrap_or_default())
+                            .clicked()
+                        })
+                        .inner;
+                    if clicked {
+                        pressed = Some(world.did);
+                    }
+                    ui.add_space(2.0);
+                }
+            });
+        });
+    pressed
 }
 
 /// One of the card's two buttons (#1969): the primary oversized, full width
@@ -2647,6 +2829,8 @@ mod guest_sign_in_card_tests {
         card: bevy::ecs::system::SystemId,
         /// The destination lookup, which runs beside it in the app.
         lookup: bevy::ecs::system::SystemId,
+        /// The screen the card is drawn on, in points.
+        screen: egui::Vec2,
     }
 
     impl Card {
@@ -2675,6 +2859,10 @@ mod guest_sign_in_card_tests {
             world.init_resource::<NextState<crate::state::AppState>>();
             world.init_resource::<crate::boot_params::ClipboardQueue>();
             world.init_resource::<crate::state::LocalSettings>();
+            // Never read here: the start system that would ask the AppView
+            // is not run, so the card's worlds stay unasked unless a test
+            // settles them.
+            world.init_resource::<super::worlds::DoorWorlds>();
             world.insert_resource(boot);
             if let Some(sign_in) = sign_in {
                 world.insert_resource(sign_in);
@@ -2687,12 +2875,26 @@ mod guest_sign_in_card_tests {
                 frame: 0,
                 card,
                 lookup,
+                screen: egui::vec2(1600.0, 1000.0),
             }
         }
 
         /// One frame with `events`: the painted text and the buttons' labels,
         /// top to bottom.
         fn frame(&mut self, events: Vec<egui::Event>) -> (Vec<String>, Vec<String>) {
+            let (painted, buttons) = self.frame_with_nodes(events);
+            (
+                painted,
+                buttons.into_iter().map(|(label, _, _)| label).collect(),
+            )
+        }
+
+        /// [`Self::frame`], each button with its centre and whether it is
+        /// disabled.
+        fn frame_with_nodes(
+            &mut self,
+            events: Vec<egui::Event>,
+        ) -> (Vec<String>, Vec<(String, egui::Pos2, bool)>) {
             fn texts_of(shape: &egui::Shape, out: &mut Vec<String>) {
                 match shape {
                     egui::Shape::Text(text) => out.push(text.galley.text().to_string()),
@@ -2702,10 +2904,7 @@ mod guest_sign_in_card_tests {
             }
             self.world.run_system(self.lookup).expect("the lookup runs");
             let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1600.0, 1000.0),
-                )),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.screen)),
                 time: Some(f64::from(self.frame) / 60.0),
                 events,
                 ..Default::default()
@@ -2720,7 +2919,7 @@ mod guest_sign_in_card_tests {
             for clipped in &output.shapes {
                 texts_of(&clipped.shape, &mut painted);
             }
-            let mut buttons: Vec<(f64, String)> = output
+            let mut buttons: Vec<(f64, String, egui::Pos2, bool)> = output
                 .platform_output
                 .accesskit_update
                 .map(|update| {
@@ -2729,7 +2928,16 @@ mod guest_sign_in_card_tests {
                         .iter()
                         .filter(|(_, node)| node.role() == egui::accesskit::Role::Button)
                         .filter_map(|(_, node)| {
-                            Some((node.bounds()?.y0, node.label()?.to_string()))
+                            let b = node.bounds()?;
+                            Some((
+                                b.y0,
+                                node.label()?.to_string(),
+                                egui::pos2(
+                                    ((b.x0 + b.x1) / 2.0) as f32,
+                                    ((b.y0 + b.y1) / 2.0) as f32,
+                                ),
+                                node.is_disabled(),
+                            ))
                         })
                         .collect()
                 })
@@ -2737,7 +2945,10 @@ mod guest_sign_in_card_tests {
             buttons.sort_by(|a, b| a.0.total_cmp(&b.0));
             (
                 painted,
-                buttons.into_iter().map(|(_, label)| label).collect(),
+                buttons
+                    .into_iter()
+                    .map(|(_, label, at, disabled)| (label, at, disabled))
+                    .collect(),
             )
         }
 
@@ -2973,5 +3184,268 @@ mod guest_sign_in_card_tests {
         );
         assert_eq!(card.looked_up(), LINK, "the control: the lookup ran");
         assert!(!card.started());
+    }
+
+    /// A world on the door's list whose owner is locally minted, so the
+    /// preflight a press starts sends no request.
+    fn test_world() -> super::worlds::ShownWorld {
+        super::worlds::ShownWorld {
+            name: "Test Meadow",
+            line: "A meadow that exists only in this test.",
+            did: "did:attract:meadow",
+            handle: "meadow-ai.bsky.social".into(),
+        }
+    }
+
+    /// A card on `boot` whose worlds' read has answered with [`test_world`].
+    fn card_with_worlds(boot: BootParams) -> Card {
+        let mut card = Card::new(boot, None);
+        card.world
+            .insert_resource(super::worlds::DoorWorlds::settled(vec![test_world()]));
+        card
+    }
+
+    /// The row's button: its label, centre and whether it is disabled.
+    fn world_row(card: &mut Card) -> Option<(String, egui::Pos2, bool)> {
+        let (_, buttons) = card.frame_with_nodes(Vec::new());
+        buttons
+            .into_iter()
+            .find(|(label, _, _)| label.contains("Test Meadow"))
+    }
+
+    fn press(pos: egui::Pos2, pressed: bool) -> egui::Event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// The whole roster, as the read would show it.
+    fn roster_worlds() -> Vec<super::worlds::ShownWorld> {
+        super::worlds::ROSTER
+            .iter()
+            .map(|world| super::worlds::ShownWorld {
+                name: world.name,
+                line: world.line,
+                did: world.did,
+                handle: "someone-ai.bsky.social".into(),
+            })
+            .collect()
+    }
+
+    /// **The worlds list keeps the card on the screen and off the title**
+    /// (#1984): with the whole roster listed, the list takes the room left
+    /// above the card's foot - which holds the Display row, the only way to
+    /// high contrast before signing in (#1276 f39) - and scrolls; it keeps
+    /// two rows on a laptop's short browser window, all seven on a tall
+    /// screen, and on a shorter screen still it is left out. Never does the
+    /// card run past the screen's edge or slide up over the title.
+    #[test]
+    fn the_worlds_list_keeps_the_card_on_screen_and_off_the_title() {
+        for (w, h, least_rows) in [
+            (1366.0, 650.0, 2),
+            (1440.0, 760.0, 3),
+            (1600.0, 1000.0, 7),
+            (1280.0, 600.0, 0),
+        ] {
+            let mut card = Card::new(BootParams::default(), None);
+            card.screen = egui::vec2(w, h);
+            card.world
+                .insert_resource(super::worlds::DoorWorlds::settled(roster_worlds()));
+            let _ = card.settle();
+            let (painted, _) = card.frame(Vec::new());
+            let (_, buttons) = card.frame_with_nodes(Vec::new());
+            let rect = |id: &str| {
+                card.ctx
+                    .memory(|m| m.area_rect(egui::Id::new(id)))
+                    .expect("laid out")
+            };
+            let (login, hero) = (rect("login-card"), rect("login-hero"));
+            assert!(
+                login.bottom() <= h,
+                "{w}x{h}: the card ends at {:.0}",
+                login.bottom()
+            );
+            assert!(
+                login.top() >= hero.bottom(),
+                "{w}x{h}: the card ({:.0}) covers the title (to {:.0})",
+                login.top(),
+                hero.bottom()
+            );
+            assert!(
+                buttons
+                    .iter()
+                    .any(|(label, at, _)| label == "High contrast" && at.y < h),
+                "{w}x{h}: no Display row on the screen"
+            );
+            let display = buttons
+                .iter()
+                .find(|(label, _, _)| label == "High contrast")
+                .map(|(_, at, _)| at.y)
+                .expect("the Display row");
+            // A row is in view when its centre sits above the list's foot,
+            // which lies about 70 px above the Display row's centre: the
+            // separator and the "New here?" row come between.
+            let rows = buttons
+                .iter()
+                .filter(|(label, _, _)| label.contains(" by @"))
+                .collect::<Vec<_>>();
+            let in_view = rows
+                .iter()
+                .filter(|(_, at, _)| at.y < display - 68.0)
+                .count();
+            if least_rows == 0 {
+                assert!(rows.is_empty(), "{w}x{h}: {} rows drawn", rows.len());
+                assert!(
+                    !painted.iter().any(|t| t == super::worlds::HEADING),
+                    "{w}x{h}: the heading drawn without its rows"
+                );
+            } else {
+                assert!(
+                    in_view >= least_rows,
+                    "{w}x{h}: {in_view} rows in view, wanted {least_rows}"
+                );
+            }
+        }
+    }
+
+    /// **The plain form lists the worlds to visit, below its buttons**
+    /// (#1984): the heading, the line saying who built them, and a row
+    /// naming the world, its owner's verified handle as "by @handle" and its
+    /// line - drawn under "Visit without signing in", so it moves neither
+    /// button. The card asks for the read the first frame it would show it.
+    #[test]
+    fn the_plain_form_lists_the_worlds_to_visit_below_its_buttons() {
+        let mut unasked = Card::new(BootParams::default(), None);
+        let (painted, _) = unasked.settle();
+        assert!(
+            unasked
+                .world
+                .resource::<super::worlds::DoorWorlds>()
+                .wanted(),
+            "the plain form did not ask for the read"
+        );
+        assert!(
+            !painted.iter().any(|t| t == super::worlds::HEADING),
+            "nothing is drawn before the read answers: {painted:?}"
+        );
+
+        let mut card = card_with_worlds(BootParams::default());
+        let (painted, buttons) = card.settle();
+        for text in [super::worlds::HEADING, super::worlds::AGENT_LINE] {
+            assert!(painted.iter().any(|t| t == text), "{text}: {painted:?}");
+        }
+        let row = buttons
+            .iter()
+            .position(|b| b.contains("Test Meadow"))
+            .unwrap_or_else(|| panic!("no row: {buttons:?}"));
+        assert!(
+            buttons[row].contains("by @meadow-ai.bsky.social"),
+            "{buttons:?}"
+        );
+        assert!(buttons[row].contains("A meadow that exists only in this test."));
+        let door = buttons
+            .iter()
+            .position(|b| b == "Visit without signing in")
+            .expect("the plain door");
+        assert!(door < row, "the list is not below the buttons: {buttons:?}");
+        assert!(
+            !world_row(&mut card).expect("the row").2,
+            "greyed while idle"
+        );
+    }
+
+    /// **A link's card has no worlds to visit** (#1984): its door is the
+    /// link's, one click, and the list is neither drawn nor read for it.
+    #[test]
+    fn a_links_card_has_no_worlds_to_visit() {
+        let mut card = Card::new(link_boot(), None);
+        card.world
+            .insert_resource(super::worlds::DoorWorlds::default());
+        let (painted, buttons) = card.settle();
+        assert!(
+            !painted.iter().any(|t| t == super::worlds::HEADING),
+            "{painted:?}"
+        );
+        assert!(
+            !card.world.resource::<super::worlds::DoorWorlds>().wanted(),
+            "a link's card asked for the read"
+        );
+        let mut settled = card_with_worlds(link_boot());
+        let (painted, buttons_settled) = settled.settle();
+        assert!(
+            !painted.iter().any(|t| t == super::worlds::HEADING),
+            "{painted:?}"
+        );
+        for list in [&buttons, &buttons_settled] {
+            assert!(!list.iter().any(|b| b.contains("Test Meadow")), "{list:?}");
+        }
+    }
+
+    /// **The rows are greyed while a sign-in runs** (#1984), by the door's
+    /// own rule, and a press on one starts nothing.
+    #[test]
+    fn the_worlds_are_greyed_while_a_sign_in_runs() {
+        let mut card = card_with_worlds(BootParams::default());
+        let pool = bevy::tasks::IoTaskPool::get();
+        card.world.spawn(super::BeginAuthTask(
+            pool.spawn(std::future::pending::<super::BeginOutcome>()),
+        ));
+        let _ = card.settle();
+        let (_, at, disabled) = world_row(&mut card).expect("the row stays in view");
+        assert!(disabled, "the row is pressable while a sign-in runs");
+        let _ = card.frame(vec![egui::Event::PointerMoved(at)]);
+        let _ = card.frame(vec![press(at, true)]);
+        let _ = card.frame(vec![press(at, false)]);
+        let mut visits = card
+            .world
+            .query_filtered::<(), With<guest::GuestBeginTask>>();
+        assert_eq!(
+            visits.iter(&card.world).count(),
+            0,
+            "a greyed row started a visit"
+        );
+    }
+
+    /// **One press on a row starts a visit to that world through the
+    /// door's preflight** (#1984): a `GuestBeginTask`, which - the owner's
+    /// opt-out read and admitted - installs the visit into that world's DID,
+    /// with no pose.
+    #[test]
+    fn a_press_on_a_world_visits_it_through_the_preflight() {
+        let mut card = card_with_worlds(BootParams::default());
+        let _ = card.settle();
+        let (_, at, _) = world_row(&mut card).expect("the row");
+        let _ = card.frame(vec![egui::Event::PointerMoved(at)]);
+        let _ = card.frame(vec![press(at, true)]);
+        let _ = card.frame(vec![press(at, false)]);
+        assert!(card.started(), "the press started nothing");
+
+        let poll = card.world.register_system(guest::poll_guest_begin_task);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !card
+            .world
+            .contains_resource::<crate::state::CurrentRoomDid>()
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the preflight never landed"
+            );
+            card.world.run_system(poll).expect("the poll runs");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(
+            card.world.resource::<crate::state::CurrentRoomDid>().0,
+            "did:attract:meadow"
+        );
+        assert!(card.world.contains_resource::<crate::guest::GuestVisit>());
+        assert!(
+            !card
+                .world
+                .contains_resource::<crate::state::PendingSpawnPlacement>(),
+            "a world on the list lands where it lands anybody"
+        );
     }
 }

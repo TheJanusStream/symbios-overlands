@@ -191,6 +191,15 @@ impl KeyValue for BrowserStore {
     }
 }
 
+/// This tab's `sessionStorage` as a [`KeyValue`], for the policies outside
+/// this module that keep something per tab: the boot stash
+/// (`boot_params::BOOT_STASH_KEY`, #1981) and a guest's sign-in spot
+/// (`guest::GUEST_SIGN_IN_KEY`, #1979). Their rules are written against
+/// [`KeyValue`] so the tests reach them; this is the browser's half.
+pub(crate) fn tab_store() -> impl KeyValue {
+    BrowserStore(session_storage())
+}
+
 /// Run `f` against this tab's view of the browser's session storage: its
 /// own `sessionStorage` and the `localStorage` every tab shares.
 ///

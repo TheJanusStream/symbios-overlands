@@ -32,10 +32,13 @@
 //! and scrubs them from the URL bar (preserving `?code=&state=` when an
 //! OAuth callback is concurrently in flight) so they do not stray into the
 //! URL we ship to the authorization server. A copy is stashed in the tab's
-//! `sessionStorage` for the rest of the tab's life and read back by a load
-//! whose URL carries none of ours - the OAuth return leg, and every reload -
-//! so a denied sign-in still knows where the link pointed, and every reload
-//! replays the link (#1981). On native it parses `argv` via clap.
+//! `sessionStorage` and read back by a load whose URL carries none of ours
+//! ([`boot_from_query`]) - the OAuth return leg, or a reload - so a denied
+//! sign-in still knows where the link pointed. The tab's first arrival in a
+//! world spends the stash and takes any of our params left in the address
+//! bar ([`spend_boot_link`], #1981): from then on a reload replays nothing,
+//! so a signed-in reload resumes where the person is and a guest's reload
+//! opens the plain form. On native it parses `argv` via clap.
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -386,18 +389,140 @@ pub fn encode_our_params(params: &BootParams) -> String {
 /// `sessionStorage` key the landmark is stashed under across the OAuth
 /// redirect. Session-scoped by design: the round trip stays in one tab, and
 /// a stash that outlived the tab would resurrect somebody else's
-/// destination on a later visit.
-#[cfg(target_arch = "wasm32")]
-const BOOT_STASH_KEY: &str = "overlands_boot_params";
+/// destination on a later visit. Spent - removed - at the tab's first
+/// arrival in a world ([`spend_boot_link`], #1981).
+///
+/// Defined on every target although only the wasm build writes it, so the
+/// namespacing test over every key the app writes to browser storage
+/// (`oauth::tests::every_key_the_app_writes_to_browser_storage_is_distinct`)
+/// can name it: the suite has no wasm runner.
+pub const BOOT_STASH_KEY: &str = "overlands_boot_params";
 
-/// Read the URL query string and pop our params into a `BootParams`. Strips
-/// the consumed params from the URL bar in a single `history.replaceState`
+/// What a page load boots with (#1227 f250, #1981), from its query string
+/// and this tab's store. Pure over [`KeyValue`](crate::oauth::KeyValue), so
+/// the stash's whole life is testable without a browser; [`detect`] is this
+/// over the address bar and `sessionStorage`.
+///
+/// - The URL carries some of ours: a link was opened. Its params are
+///   stashed for the rest of the tab's life - until the first arrival spends
+///   them ([`spend_boot_stash`]) - and a guest's remembered sign-in spot from
+///   before it is forgotten: a link opened in the tab is a new choice of
+///   where to go, as a new visit is (#1979). A link none of whose params
+///   reads (`?did=`) removes the stash instead, so an earlier link's
+///   unspent stash cannot answer for it on a later load.
+/// - It carries none: a plain visit, or a load the authorization server sent
+///   back, whose query string is its own. The stash answers if it is still
+///   there - the OAuth return leg before any arrival, where it is what lets
+///   a denied sign-in say where it had been going. A spent stash is gone, so
+///   a reload after an arrival boots with nothing: no link card, and no
+///   override over a resume (`ui::login::entry::resume_override`).
+pub fn boot_from_query(query: &str, tab: &dyn crate::oauth::KeyValue) -> ParsedQuery {
+    let parsed = parse_query(query);
+    if parsed.had_our_param {
+        let encoded = encode_our_params(&parsed.params);
+        if encoded.is_empty() {
+            tab.remove(BOOT_STASH_KEY);
+        } else {
+            tab.set(BOOT_STASH_KEY, &encoded);
+        }
+        crate::guest::remove_sign_in_spot(tab);
+        return parsed;
+    }
+    match stashed_params(tab) {
+        Some(params) => ParsedQuery { params, ..parsed },
+        None => parsed,
+    }
+}
+
+/// The stash read back, when there is one that names anything of ours.
+/// Left in place: only an arrival spends it ([`spend_boot_stash`]), so the
+/// OAuth return leg after a denial still finds it.
+fn stashed_params(tab: &dyn crate::oauth::KeyValue) -> Option<BootParams> {
+    let encoded = tab.get(BOOT_STASH_KEY)?;
+    let parsed = parse_query(&encoded);
+    parsed.had_our_param.then_some(parsed.params)
+}
+
+/// Spend this tab's boot stash (#1981): the link it holds has carried
+/// somebody into a world, so no later load of the tab - a reload, the OAuth
+/// return leg of a later sign-in - may replay it. Removed rather than
+/// flagged: a spent stash and none at all mean the same to
+/// [`boot_from_query`], and a link opened in the tab afterwards writes a
+/// fresh one.
+pub fn spend_boot_stash(tab: &dyn crate::oauth::KeyValue) {
+    tab.remove(BOOT_STASH_KEY);
+}
+
+/// `query` without the params this app owns (`did`, `pos`, `rot`, `pds`,
+/// `relay`), every other pair kept in order - or `None` when it carries none
+/// of ours, so there is nothing to rewrite (#1981).
+pub fn query_without_ours(query: &str) -> Option<String> {
+    const OURS: [&str; 5] = ["did", "pos", "rot", "pds", "relay"];
+    let pairs: Vec<(String, String)> = url::form_urlencoded::parse(query.as_bytes())
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    if !pairs.iter().any(|(k, _)| OURS.contains(&k.as_str())) {
+        return None;
+    }
+    let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+    for (k, v) in pairs.iter().filter(|(k, _)| !OURS.contains(&k.as_str())) {
+        serializer.append_pair(k, v);
+    }
+    Some(serializer.finish())
+}
+
+/// The boot link has done its job (#1981): called by the arrival both
+/// installers share (`ui::login::complete::install_arrival`), beside
+/// [`BootEntrySpent`], which says the same for this process. On the web the
+/// tab's stash is spent ([`spend_boot_stash`]) and the address bar loses any
+/// of our params still in it ([`query_without_ours`], with
+/// `history.replaceState`), so a reload resumes where the person is, or
+/// lands a guest on the plain form, rather than replaying the link. Native
+/// has neither: `argv` is read once per process, and `BootEntrySpent` already
+/// keeps it from acting twice.
+pub fn spend_boot_link() {
+    #[cfg(target_arch = "wasm32")]
+    {
+        spend_boot_stash(&crate::oauth::wasm::tab_store());
+        scrub_address_after_arrival();
+    }
+}
+
+/// Rewrite the address bar without our params, on the page's own path, if
+/// it still carries any (#1981). Same origin by construction, so the
+/// browser accepts it wherever the page is served.
+#[cfg(target_arch = "wasm32")]
+fn scrub_address_after_arrival() {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let location = window.location();
+    let search = location.search().unwrap_or_default();
+    let Some(query) = query_without_ours(search.trim_start_matches('?')) else {
+        return;
+    };
+    let path = location.pathname().unwrap_or_default();
+    let hash = location.hash().unwrap_or_default();
+    let target = if query.is_empty() {
+        format!("{path}{hash}")
+    } else {
+        format!("{path}?{query}{hash}")
+    };
+    if let Ok(history) = window.history() {
+        let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&target));
+    }
+}
+
+/// Read the URL query string and pop our params into a `BootParams`
+/// ([`boot_from_query`] over this tab's `sessionStorage`). Strips the
+/// consumed params from the URL bar in a single `history.replaceState`
 /// call, leaving any `code=` / `state=` intact for `check_wasm_callback`.
 ///
 /// When the URL carries none of ours, the tab's stash is consulted: that is
 /// the OAuth return leg, where the authorization server has replaced our
 /// query string with its own and a denied login would otherwise land on a
-/// blank form (#1227 f250).
+/// blank form (#1227 f250). After the tab's first arrival there is none
+/// (#1981).
 #[cfg(target_arch = "wasm32")]
 pub fn detect() -> BootParams {
     let Some(window) = web_sys::window() else {
@@ -405,47 +530,11 @@ pub fn detect() -> BootParams {
     };
     let search = window.location().search().unwrap_or_default();
     let query = search.trim_start_matches('?');
-    let parsed = parse_query(query);
-
+    let parsed = boot_from_query(query, &crate::oauth::wasm::tab_store());
     if parsed.had_our_param {
-        stash_our_params(&parsed.params);
         scrub_our_params(query, parsed.had_oauth_passthrough);
-        return parsed.params;
     }
-    // No landmark in the URL. Either a plain visit (the stash is empty and
-    // this is a no-op) or the OAuth return leg, where restoring it is what
-    // lets a denied login say where it had been going.
-    match take_stashed_params() {
-        Some(stashed) => stashed,
-        None => parsed.params,
-    }
-}
-
-/// Write the landmark into `sessionStorage` before the URL bar loses it.
-#[cfg(target_arch = "wasm32")]
-fn stash_our_params(params: &BootParams) {
-    let encoded = encode_our_params(params);
-    if encoded.is_empty() {
-        return;
-    }
-    if let Some(window) = web_sys::window()
-        && let Ok(Some(storage)) = window.session_storage()
-    {
-        let _ = storage.set_item(BOOT_STASH_KEY, &encoded);
-    }
-}
-
-/// Read the stash back. Left in place rather than removed: the wasm app can
-/// re-run `detect` (the boot handoff path reads it before the App exists),
-/// and a stash that vanished on first read would leave the second caller
-/// with nothing. It dies with the tab either way.
-#[cfg(target_arch = "wasm32")]
-fn take_stashed_params() -> Option<BootParams> {
-    let window = web_sys::window()?;
-    let storage = window.session_storage().ok()??;
-    let encoded = storage.get_item(BOOT_STASH_KEY).ok()??;
-    let parsed = parse_query(&encoded);
-    parsed.had_our_param.then_some(parsed.params)
+    parsed.params
 }
 
 /// Native build: parse argv via clap. The CLI flags mirror the WASM URL
@@ -1070,5 +1159,192 @@ mod tests {
         assert!(!p.is_any());
         p.target_yaw_deg = Some(0.0);
         assert!(p.is_any());
+    }
+}
+
+#[cfg(test)]
+mod boot_stash_tests {
+    //! The tab's boot stash across loads (#1981), and where it meets a
+    //! guest's kept sign-in spot (#1979): over a map standing in for one
+    //! tab's `sessionStorage`, each "load" a fresh [`boot_from_query`].
+    use super::*;
+    use crate::oauth::KeyValue;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    #[derive(Default)]
+    struct Tab(RefCell<HashMap<String, String>>);
+
+    impl KeyValue for Tab {
+        fn get(&self, key: &str) -> Option<String> {
+            self.0.borrow().get(key).cloned()
+        }
+        fn set(&self, key: &str, value: &str) {
+            self.0.borrow_mut().insert(key.into(), value.into());
+        }
+        fn remove(&self, key: &str) {
+            self.0.borrow_mut().remove(key);
+        }
+    }
+
+    const LINK: &str = "did=did%3Aplc%3Afriend&pos=1.00,2.00,3.00&rot=90.0";
+
+    /// **A link none of whose params reads replaces the stash with nothing**
+    /// (#1981): link A's sign-in was refused, so its stash is unspent; the
+    /// person then loads `?did=`. That load gets the plain form, and so must
+    /// its reload and its sign-in's return leg - not link A's card.
+    #[test]
+    fn a_link_that_reads_as_nothing_removes_an_unspent_stash() {
+        let tab = Tab::default();
+        boot_from_query(LINK, &tab);
+        let empty = boot_from_query("did=", &tab);
+        assert!(empty.had_our_param, "the control: `did=` is ours");
+        assert!(!empty.params.is_any(), "{:?}", empty.params);
+        assert_eq!(tab.get(BOOT_STASH_KEY), None, "link A's stash is gone");
+        let reload = boot_from_query("", &tab);
+        assert!(!reload.params.is_any(), "{:?}", reload.params);
+    }
+
+    /// **Before any arrival the stash still names the link** (#1227 f250):
+    /// the load the authorization server sends back after a denial carries
+    /// its own query, none of ours, and still boots with the link's world
+    /// and pose - a Confirm card naming it.
+    #[test]
+    fn before_any_arrival_the_return_leg_still_knows_the_link() {
+        let tab = Tab::default();
+        let opened = boot_from_query(LINK, &tab);
+        assert!(opened.had_our_param);
+        let back = boot_from_query("error=access_denied&state=xyz", &tab);
+        assert!(
+            !back.had_our_param,
+            "nothing of ours to scrub on the return leg"
+        );
+        assert_eq!(back.params.target_did.as_deref(), Some("did:plc:friend"));
+        assert_eq!(back.params.target_yaw_deg, Some(90.0));
+        assert!(back.params.autosubmit);
+        assert_eq!(
+            crate::ui::login::entry::card_plan(Some(&back.params), false, false, false),
+            EntryPlan::Confirm
+        );
+    }
+
+    /// **The first arrival spends the stash** (#1981): a later load of the
+    /// tab - a reload - boots with nothing, so its card is the plain form
+    /// rather than the link's, and a saved session's resume is not
+    /// overridden to the link's world and pose (`resume_override` leaves the
+    /// blob's world, where the person is). The same tab before the arrival
+    /// replays the link, which is the defect.
+    #[test]
+    fn the_first_arrival_spends_the_stash_and_a_reload_replays_nothing() {
+        let tab = Tab::default();
+        boot_from_query(LINK, &tab);
+        let before = boot_from_query("", &tab);
+        assert_eq!(
+            crate::ui::login::entry::resume_override(Some(&before.params), None).0,
+            Some("did:plc:friend".into()),
+            "the control: unspent, a reload replays the link"
+        );
+
+        spend_boot_stash(&tab);
+        assert_eq!(tab.get(BOOT_STASH_KEY), None);
+        let reload = boot_from_query("", &tab);
+        assert!(!reload.params.is_any(), "{:?}", reload.params);
+        assert_eq!(
+            crate::ui::login::entry::card_plan(Some(&reload.params), false, false, false),
+            EntryPlan::Idle,
+            "a guest's reload lands on the plain form, not the link's card"
+        );
+        assert_eq!(
+            crate::ui::login::entry::resume_override(Some(&reload.params), None),
+            (None, None, None),
+            "a signed-in reload resumes where the person is"
+        );
+        // A link opened in the tab afterwards is a new stash, unspent.
+        boot_from_query("did=did%3Aplc%3Aother", &tab);
+        let again = boot_from_query("", &tab);
+        assert_eq!(again.params.target_did.as_deref(), Some("did:plc:other"));
+    }
+
+    /// **The arrival spends the link** (#1981): the arrival both installers
+    /// share calls [`spend_boot_link`] beside `BootEntrySpent`. The browser
+    /// half cannot run here (#1147), so the call is pinned in the source.
+    #[test]
+    fn the_shared_arrival_spends_the_boot_link() {
+        let source = include_str!("ui/login/complete.rs");
+        let body = source
+            .split_once("fn install_arrival(")
+            .and_then(|(_, rest)| rest.split_once("\n}\n"))
+            .map(|(body, _)| body)
+            .expect("install_arrival is there");
+        let spent = body
+            .find("crate::boot_params::spend_boot_link();")
+            .expect("the arrival no longer spends the boot link");
+        let marker = body
+            .find("commands.insert_resource(crate::boot_params::BootEntrySpent);")
+            .expect("the arrival no longer marks the process spent");
+        assert!(marker < spent, "spent together, the process first");
+    }
+
+    /// **A guest's spot comes back on a reload after the stash is spent**
+    /// (#1979 with #1981): a tab opened on a link, the visit arrived (the
+    /// stash spent), the guest pressed the chip's sign-in (the spot kept),
+    /// then reloaded or cancelled on the consent page. The load boots with no
+    /// link, and the kept spot gives the card the guest's world and spot - a
+    /// resume over it lands there too.
+    #[test]
+    fn a_guests_spot_survives_a_reload_after_the_stash_is_spent() {
+        let tab = Tab::default();
+        boot_from_query(LINK, &tab);
+        spend_boot_stash(&tab);
+        let spot = crate::guest::GuestSignIn {
+            room_did: "did:plc:host".into(),
+            pos: Some(TargetPos {
+                x: 4.0,
+                y: Some(5.0),
+                z: 6.0,
+            }),
+            yaw_deg: Some(30.0),
+        };
+        crate::guest::write_sign_in_spot(&tab, &spot, 1_000_000);
+
+        let reload = boot_from_query("", &tab);
+        assert!(!reload.params.is_any());
+        let kept = crate::guest::read_sign_in_spot(&tab, 1_000_000 + 60_000);
+        assert_eq!(kept.as_ref(), Some(&spot));
+        assert_eq!(
+            crate::ui::login::entry::card_plan(Some(&reload.params), kept.is_some(), false, false),
+            EntryPlan::Idle
+        );
+        assert_eq!(
+            crate::ui::login::entry::resume_override(Some(&reload.params), kept.as_ref()),
+            (Some("did:plc:host".into()), spot.pos, spot.yaw_deg)
+        );
+    }
+
+    /// **A link opened in the tab forgets a kept spot** (#1979): it is a new
+    /// choice of where to go, as a new visit is. A load the authorization
+    /// server sent back, carrying none of ours, keeps it.
+    #[test]
+    fn a_new_link_forgets_a_kept_spot_and_the_return_leg_keeps_it() {
+        let tab = Tab::default();
+        let spot = crate::guest::GuestSignIn::at("did:plc:host", None);
+        crate::guest::write_sign_in_spot(&tab, &spot, 0);
+        boot_from_query("code=abc&state=xyz", &tab);
+        assert_eq!(crate::guest::read_sign_in_spot(&tab, 1), Some(spot));
+        boot_from_query(LINK, &tab);
+        assert_eq!(tab.get(crate::guest::GUEST_SIGN_IN_KEY), None);
+    }
+
+    /// The address bar after an arrival keeps everything that is not ours,
+    /// and is left alone when it carries nothing of ours (#1981).
+    #[test]
+    fn the_address_after_an_arrival_loses_only_our_params() {
+        assert_eq!(query_without_ours(""), None);
+        assert_eq!(query_without_ours("utm_source=x"), None);
+        assert_eq!(query_without_ours(LINK), Some(String::new()));
+        assert_eq!(
+            query_without_ours("utm_source=x&did=did%3Aplc%3Aa&pds=h&lang=de"),
+            Some("utm_source=x&lang=de".into())
+        );
     }
 }

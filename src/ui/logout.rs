@@ -936,16 +936,24 @@ mod tests {
     }
 
     /// **Only the listed sites add or remove a guest's sign-in spot**
-    /// (#1971). Every non-test line under `src/` that names `GuestSignIn`
-    /// beside a resource write - `insert_resource`, `init_resource`,
-    /// `remove_resource`, `take`, `resource_mut`, `get_resource_mut` - is one
-    /// of four, each in the function it belongs to: the guest chip puts it
-    /// in; the installers' shared arrival, the guard's declined leave and a
-    /// "Continue as" whose field names another world take it off. So a
+    /// (#1971, #1979). Every non-test line under `src/` that names
+    /// `GuestSignIn` beside a resource write - `insert_resource`,
+    /// `init_resource`, `remove_resource`, `take`, `resource_mut`,
+    /// `get_resource_mut` - is one of five, each in the function it belongs
+    /// to: the guest chip puts it in, and so does the web boot from the tab's
+    /// kept copy; the installers' shared arrival, the guard's declined leave
+    /// and a "Continue as" whose field names another world take it off. So a
     /// sign-in that fails or is cancelled - at the form, during the
     /// exchange, on the native loopback, or a resume that fails - leaves it,
     /// and the card stays filled in for the next try. A line that breaks
     /// after its opening parenthesis or turbofish is read with the next.
+    ///
+    /// The tab's kept copy (#1979) is held to the same sites: every call of
+    /// a `*sign_in_spot*` function outside `guest.rs` is listed too - the
+    /// chip's write beside its insert, a forget beside each of the three
+    /// removals, the boot's read beside its insert - plus one with no
+    /// resource beside it, a link opened in the tab forgetting the copy
+    /// before the boot reads it (`boot_params::boot_from_query`).
     #[test]
     fn only_the_listed_sites_add_or_remove_a_guests_sign_in_spot() {
         use crate::ui::fonts::glyph_coverage_tests::{
@@ -981,6 +989,42 @@ mod tests {
                 "pub fn login_ui(",
                 "commands.remove_resource::<crate::guest::GuestSignIn>();",
             ),
+            (
+                "src/lib.rs",
+                "pub(crate) fn build_client_app(",
+                "app.insert_resource::<guest::GuestSignIn>(sign_in);",
+            ),
+            // The tab's kept copy (#1979), beside each of the above.
+            (
+                "src/ui/toolbar.rs",
+                "fn guest_chip(",
+                "crate::guest::store_sign_in_spot(&sign_in);",
+            ),
+            (
+                "src/ui/login/complete.rs",
+                "fn install_arrival(",
+                "crate::guest::forget_sign_in_spot();",
+            ),
+            (
+                "src/ui/unsaved_guard.rs",
+                "fn close(",
+                "crate::guest::forget_sign_in_spot();",
+            ),
+            (
+                "src/ui/login/mod.rs",
+                "pub fn login_ui(",
+                "crate::guest::forget_sign_in_spot();",
+            ),
+            (
+                "src/lib.rs",
+                "pub(crate) fn build_client_app(",
+                "if let Some(sign_in) = guest::sign_in_spot_on_boot() {",
+            ),
+            (
+                "src/boot_params.rs",
+                "pub fn boot_from_query(",
+                "crate::guest::remove_sign_in_spot(tab);",
+            ),
         ];
         let root = env!("CARGO_MANIFEST_DIR");
         let mut found: Vec<(String, String, String)> = Vec::new();
@@ -1007,14 +1051,27 @@ mod tests {
                         matches!(w, "pub" | "pub(crate)" | "pub(super)" | "async" | "const")
                     })
                 {
-                    enclosing =
-                        trimmed[..=trimmed.find('(').unwrap_or(trimmed.len() - 1)].to_string();
+                    // The parenthesis after the name, not `pub(crate)`'s.
+                    let open = trimmed[at..]
+                        .find('(')
+                        .map_or(trimmed.len() - 1, |offset| at + offset);
+                    enclosing = trimmed[..=open].to_string();
                     in_test = previous == "#[test]";
                 }
                 if !trimmed.is_empty() {
                     previous = trimmed;
                 }
-                if in_test || !VERBS.iter().any(|verb| trimmed.contains(verb)) {
+                if in_test {
+                    continue;
+                }
+                // A call of the kept copy's functions, outside the module
+                // that defines them (#1979).
+                let defines = trimmed.starts_with("pub fn ") || trimmed.starts_with("fn ");
+                if rel != "src/guest.rs" && !defines && trimmed.contains("sign_in_spot") {
+                    found.push((rel.clone(), enclosing.clone(), trimmed.to_string()));
+                    continue;
+                }
+                if !VERBS.iter().any(|verb| trimmed.contains(verb)) {
                     continue;
                 }
                 let mut statement = trimmed.to_string();

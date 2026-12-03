@@ -175,7 +175,8 @@ pub(crate) fn install_guest_visit(
     commands.insert_resource(crate::guest::GuestVisit::new(did));
     // Not remembered (`remember = false`): a guest has no account, so it has
     // no saved session to keep a reload destination in - a guest's reload
-    // replays the tab's boot stash instead. And `oauth::remember_room`
+    // opens the plain form, the arrival having spent the tab's boot stash
+    // (#1981). And `oauth::remember_room`
     // rewrites the saved session of whichever account this tab last named,
     // so a visit would otherwise move that account's way back.
     install_arrival(
@@ -223,11 +224,18 @@ fn install_arrival(
     // The destination itself is kept: the field stays pre-filled, so a
     // deliberate retry is still one click.
     commands.insert_resource(crate::boot_params::BootEntrySpent);
+    // The same for the tab (#1981): on the web its boot stash is spent and
+    // the address bar loses our params, so a reload resumes where the person
+    // is - or opens the plain form for a guest - instead of replaying the
+    // link. Before this arrival the stash still answers the OAuth return leg.
+    crate::boot_params::spend_boot_link();
     // A guest's sign-in has arrived, or a new visit was chosen (#1971):
     // either way the spot the guest chip remembered has done its job, and a
     // later Log out must not reopen the card on it. Only an arrival takes it
-    // off - a failed or cancelled sign-in keeps the card filled in.
+    // off - a failed or cancelled sign-in keeps the card filled in - and the
+    // tab's kept copy goes with it (#1979).
     commands.remove_resource::<crate::guest::GuestSignIn>();
+    crate::guest::forget_sign_in_spot();
     commands.insert_resource(CurrentRoomDid(room_did.clone()));
     // Where a reload should come back to (#1229 f2). On the resume path
     // this is where a landmark link's in-memory `did=` override becomes

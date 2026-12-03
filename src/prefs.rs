@@ -107,13 +107,13 @@ const SAVE_MAX_LATENCY_SECS: f64 = 5.0;
 /// `localStorage` key of the machine's slot (#1407), and the in-memory
 /// store's, which borrows the browser's names. Namespaced like the OAuth
 /// session blob's key so the origin's storage stays legible in devtools.
-const MACHINE_KEY: &str = "symbios_overlands_machine_prefs_v1";
+pub(crate) const MACHINE_KEY: &str = "symbios_overlands_machine_prefs_v1";
 
 /// Prefix of an account's `localStorage` key; the DID follows verbatim.
-const ACCOUNT_KEY_PREFIX: &str = "symbios_overlands_account_prefs_v1:";
+pub(crate) const ACCOUNT_KEY_PREFIX: &str = "symbios_overlands_account_prefs_v1:";
 
 /// The pre-#1407 shared blob's key. Read, never written.
-const LEGACY_KEY: &str = "symbios_overlands_prefs_v1";
+pub(crate) const LEGACY_KEY: &str = "symbios_overlands_prefs_v1";
 
 // ---------------------------------------------------------------------
 // Persisted shapes.

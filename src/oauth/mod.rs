@@ -422,4 +422,61 @@ mod tests {
             "two accounts sharing a slot is the defect #1408 exists to fix"
         );
     }
+
+    /// **Every key the app writes to browser storage is its own and
+    /// distinct** (#1979, #1981): the OAuth keys above, the boot stash and a
+    /// guest's kept sign-in spot (`sessionStorage`, per tab), the preferences
+    /// slots and the diagnostics tail (`localStorage`). Browser storage is one
+    /// flat map per origin, so each key carries one of the app's own
+    /// prefixes, no two collide, and no key is an account slot's prefix plus
+    /// something. A key added without joining this list is a key nothing
+    /// checks.
+    #[test]
+    fn every_key_the_app_writes_to_browser_storage_is_distinct() {
+        const OURS: [&str; 3] = ["symbios_overlands_", "overlands_", "symbios.diag."];
+        let keys = [
+            SESSION_STORAGE_KEY.to_string(),
+            PERSISTED_SESSION_KEY.to_string(),
+            LAST_SESSION_KEY.to_string(),
+            TAB_SESSION_KEY.to_string(),
+            INTERRUPTED_SIGN_IN_KEY.to_string(),
+            account_session_key("did:plc:alice"),
+            crate::boot_params::BOOT_STASH_KEY.to_string(),
+            crate::guest::GUEST_SIGN_IN_KEY.to_string(),
+            crate::prefs::MACHINE_KEY.to_string(),
+            crate::prefs::LEGACY_KEY.to_string(),
+            format!("{}did:plc:alice", crate::prefs::ACCOUNT_KEY_PREFIX),
+            crate::diagnostics::crash_log::CURRENT_KEY.to_string(),
+            crate::diagnostics::crash_log::PREVIOUS_KEY.to_string(),
+        ];
+        for key in &keys {
+            assert!(
+                OURS.iter().any(|prefix| key.starts_with(prefix)),
+                "{key} is not ours"
+            );
+        }
+        let mut unique: Vec<&String> = keys.iter().collect();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), keys.len(), "two keys collide: {keys:?}");
+        for prefix in [
+            super::ACCOUNT_SESSION_KEY_PREFIX,
+            crate::prefs::ACCOUNT_KEY_PREFIX,
+        ] {
+            let slots = keys.iter().filter(|key| key.starts_with(prefix)).count();
+            assert_eq!(
+                slots, 1,
+                "a fixed key reads as an account slot under {prefix}"
+            );
+        }
+        // The two per-tab keys of the boot sit side by side (#1979).
+        assert_eq!(
+            crate::guest::GUEST_SIGN_IN_KEY
+                .split_once('_')
+                .map(|(p, _)| p),
+            crate::boot_params::BOOT_STASH_KEY
+                .split_once('_')
+                .map(|(p, _)| p)
+        );
+    }
 }

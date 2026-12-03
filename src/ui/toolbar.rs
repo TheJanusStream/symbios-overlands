@@ -751,8 +751,11 @@ fn guest_chip(ui: &mut egui::Ui, chip: &mut AccountChip, commands: &mut Commands
             // Landmark Link writes - then end the visit along Leave's path,
             // so the teardown at the end of the visit runs as for Leave. The
             // sign-in screen reads the remembered spot and the sign-in
-            // carries it to the arrival.
+            // carries it to the arrival. On the web the tab keeps it too, so
+            // a Cancel on the consent page or a reload comes back to it
+            // (#1979).
             if let Some(sign_in) = chip.guest_sign_in() {
+                crate::guest::store_sign_in_spot(&sign_in);
                 commands.insert_resource::<crate::guest::GuestSignIn>(sign_in);
             }
             commands.insert_resource(UnsavedGuard::new(GuardedAction::Logout));

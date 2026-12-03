@@ -140,8 +140,18 @@ session would delete that account's sign-in from every tab.
 `install_arrival`: `install_completed_session` for a sign-in,
 `install_guest_visit` for a guest. The arrival half clears the card's error,
 inserts `BootEntrySpent` (the boot destination has been used, #1230 f19),
-removes a guest's `GuestSignIn`, sets `CurrentRoomDid`, hands the spawn pose
-on and moves to `Loading`; only the sign-in remembers the world for a reload.
+spends the tab's boot stash and takes our params out of the address bar on
+the web (`boot_params::spend_boot_link`, #1981), removes a guest's
+`GuestSignIn` and the tab's kept copy of it, sets `CurrentRoomDid`, hands the
+spawn pose on and moves to `Loading`; only the sign-in remembers the world for
+a reload. So after a tab's first arrival a reload replays no link: a signed-in
+reload resumes where the person is, with no `entry::resume_override` to the
+link's world, and a guest's reload opens the plain form. Before it, the stash
+(`overlands_boot_params`, read by `boot_from_query`) still tells the OAuth
+return leg after a denial where the link pointed
+(`the_first_arrival_spends_the_stash_and_a_reload_replays_nothing`). A link
+none of whose params reads (`?did=`) removes the stash, so an earlier link's
+unspent stash cannot answer for it.
 `install_guest_visit` inserts the `GuestVisit` and removes any `RelayHost`,
 `AtprotoSession`, `OauthRefreshCtx`, `TokenSourceRes` and
 `SymbiosMultiuserConfig` an earlier attempt left standing
@@ -172,6 +182,23 @@ the refusal on the card. The door is shut while a sign-in is in flight, a web
 tab's resume included; the preflight counts as login activity, so no backdrop
 is seeded behind it, and leaving `Login` drops it.
 
+**Worlds to visit** ([`ui/login/worlds.rs`](../src/ui/login/worlds.rs), #1984).
+Under the plain form's buttons and its error line, exactly where it offers
+"Visit without signing in" and greyed by that button's rule (`worlds_section`),
+the card lists a compiled-in roster: for now the regions of the owner's agents,
+each row the world's name, "by @handle" and one line, under a heading line
+saying AI agents built them. One press runs the door's own preflight for that
+world's DID with no pose. A link's card never shows it. The website's `worlds`
+array is the other copy of six of its entries. The list takes its share of the
+screen but never the room the card's foot needs (the Display row is the only
+way to high contrast before signing in), measured from where the card was
+placed, and scrolls; a screen too short for two rows leaves the section out,
+so the card never slides over the title (`WORLDS_FOOTER_RESERVE`,
+`WORLDS_OVERRUN`, `the_worlds_list_keeps_the_card_on_screen_and_off_the_title`).
+On the web it is not drawn while a page load's own sign-in runs - a saved
+session's resume or the return from the authorization server - so a signed-in
+reload asks nothing.
+
 **The opt-out.** An owner whose profile carries Bluesky's self-label
 `!no-unauthenticated` is not open to guests. `guest::open_to_guests` reads the
 profile's labels from the public AppView's `getProfile`, without a session
@@ -189,9 +216,9 @@ carry no label instead: a DID method the network cannot resolve (no request is
 made), a DID whose PDS lookup finds nobody, and the PDS's `400 RecordNotFound`
 (an account with no profile record). The first two name nobody, and the world
 fetch then refuses them as no such account. The check over the network guards
-the first four places below; the last two read the labels that arrive with the
-answer they already fetch, through `hidden_from_guests` (`admission`'s rule,
-and labels that do not read count as opted out):
+the first four places below; the last three read the labels that arrive with
+the answer they already fetch, through `hidden_from_guests` (`admission`'s
+rule, and labels that do not read count as opted out, with no PDS fallback):
 
 - the door's preflight;
 - portal travel: for a guest only, `travel_outcome` checks before fetching,
@@ -213,7 +240,13 @@ and labels that do not read count as opted out):
   shown;
 - profile pictures: `avatar::fetch_avatar_bytes(did, for_guest)` fetches no
   picture and keeps no handle for such an account, `for_guest` stamped into the
-  image cache.
+  image cache;
+- the door's worlds to visit (#1984): one batched AppView read per showing of
+  the sign-in screen (`guest::fetch_guest_profiles`, `getProfiles`), started
+  the first frame the list would show, and `worlds::judge` shows an entry only
+  when the read answered, listed the account, its labels read and do not opt
+  out, and its handle verified (not `handle.invalid`); until the answer, and
+  for a read that failed, nothing is drawn.
 
 **What a guest cannot do.** Save anything: every save path needs the session,
 and a guest has none. Because none stands, no production system may take it as
@@ -280,11 +313,20 @@ stable `id_salt`: the return note above it comes and goes with the field's
 text, and would otherwise shift its automatic id and drop its focus mid-word.
 The account that signs in may be a bigger body than the guest's person, so an
 explicit spawn height is floored at the ground plus that body's set-down
-(`player::spawn::spawn_pose`, #1978). On the web `GuestSignIn` lives in memory
-only and the spot crosses the OAuth redirect in `PendingAuth`, so it survives
-only a completed sign-in: after a denial at the authorization server or a
-reload the guest's world is gone, and the card shows what the tab was opened
-on instead (#1979, open).
+(`player::spawn::spawn_pose`, #1978). On the web the tab keeps a copy too
+(#1979): the chip's press writes `GuestSignIn` with a timestamp into
+`sessionStorage` (`overlands_guest_sign_in`, `guest::store_sign_in_spot`), the
+boot reads it back into the resource (`guest::sign_in_spot_on_boot`) when it is
+no older than `SIGN_IN_SPOT_TTL_MS` (thirty minutes: a sign-in round trip with
+room to spare, but not a copy of the tab made later by Duplicate Tab or a
+restored session, both of which copy `sessionStorage`) and stamped no more than
+a minute ahead of the clock (`SIGN_IN_SPOT_CLOCK_SKEW_MS`), and every removal of
+the resource forgets it (the same site-list test holds both). A link opened
+in the tab forgets it too, as a new choice of where to go
+(`boot_params::boot_from_query`). So a Cancel on the consent page, or a reload
+before signing in, brings back the card on the guest's world and spot, even
+though the arrival spent the boot stash; nothing is submitted by itself
+(#1227). Native keeps the resource in memory across a sign-in.
 
 ## Compute offload
 

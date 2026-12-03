@@ -889,6 +889,7 @@ fn close(action: &GuardedAction, commands: &mut Commands, time: &Time) {
     // and a later Leave must not open the card on it.
     if matches!(action, GuardedAction::Logout) {
         commands.remove_resource::<crate::guest::GuestSignIn>();
+        crate::guest::forget_sign_in_spot();
     }
     commands.remove_resource::<UnsavedGuard>();
 }

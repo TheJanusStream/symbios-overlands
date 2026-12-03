@@ -30,7 +30,12 @@
 //! owner's public profile (or, when the AppView has none,
 //! [`fetch_pds_profile_labels`] from their own profile record), failing
 //! closed when it cannot read them. [`opt_out_check`] is that chain, run by
-//! the sign-in card's door and by a guest's portal travel alike.
+//! the sign-in card's door and by a guest's portal travel alike. A surface
+//! that names accounts to somebody not signed in without admitting a visit
+//! judges the labels that come with its own answer instead, through
+//! [`hidden_from_guests`]: the gateway list, profile pictures, and the
+//! door's worlds to visit, read in one batch by [`fetch_guest_profiles`]
+//! (#1984).
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -82,9 +87,16 @@ impl GuestVisit {
 /// teardown at the end of the visit runs between the click and the card, and
 /// would take it before the card reads it.
 ///
-/// In memory only. A web reload before the sign-in leaves loses it; the
-/// pose then rides in `PendingAuth` across the redirect itself.
-#[derive(Resource, Clone, Debug, PartialEq)]
+/// On the web it is kept in this tab's `sessionStorage` too
+/// ([`GUEST_SIGN_IN_KEY`], #1979), written beside the chip's insert
+/// ([`store_sign_in_spot`]), read back into the resource at boot
+/// ([`read_sign_in_spot`], within [`SIGN_IN_SPOT_TTL_MS`]) and forgotten
+/// beside every removal ([`forget_sign_in_spot`]) - so a Cancel on the consent
+/// page, or a reload before the sign-in, comes back to the card on the
+/// guest's world and spot rather than the tab's link. Nothing is submitted
+/// by itself either way (#1227). Native keeps it in memory, which outlives
+/// a sign-in there.
+#[derive(Resource, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GuestSignIn {
     /// The world the guest was visiting.
     pub room_did: String,
@@ -112,6 +124,114 @@ impl GuestSignIn {
             yaw_deg: pose.map(|(_, yaw)| yaw),
         }
     }
+}
+
+/// `sessionStorage` key a guest's sign-in spot is kept under on the web
+/// (#1979), beside the boot stash
+/// ([`BOOT_STASH_KEY`](crate::boot_params::BOOT_STASH_KEY)). Per tab, so a
+/// sign-in started in one tab never fills another's card - except a copy of
+/// the tab (Duplicate Tab, a restored session), which starts with this
+/// tab's `sessionStorage`; [`SIGN_IN_SPOT_TTL_MS`] is what keeps an old
+/// copy from applying. Defined on every target for the namespacing test
+/// over every key the app writes.
+pub const GUEST_SIGN_IN_KEY: &str = "overlands_guest_sign_in";
+
+/// How long a kept sign-in spot applies after the chip's press (#1979):
+/// thirty minutes.
+///
+/// A sign-in round trip takes minutes, not seconds: the consent page, a
+/// password manager or a typed password, a second factor, perhaps a reset
+/// in another tab - and the Cancel or the reload this key exists for can
+/// come at any point of it, or after the guest has read the card for a
+/// while. Half an hour covers that with room to spare. It is short enough
+/// that a copy of the tab taken later - Duplicate Tab, or the browser
+/// restoring yesterday's session, both of which copy `sessionStorage` -
+/// finds the spot expired and opens the plain form, rather than a card
+/// naming a world the person left long ago.
+pub const SIGN_IN_SPOT_TTL_MS: i64 = 30 * 60 * 1000;
+
+/// How far a kept sign-in spot's stamp may lie ahead of the clock and still
+/// apply (#1979): a minute. The stamp and the check read the same clock, and
+/// it can step back between the press and the reload - an NTP correction, a
+/// laptop waking - so a second's step must not cost the guest their spot. A
+/// stamp further ahead is not one this tab wrote, and does not apply.
+pub const SIGN_IN_SPOT_CLOCK_SKEW_MS: i64 = 60 * 1000;
+
+/// A [`GuestSignIn`] as kept in [`GUEST_SIGN_IN_KEY`]: the spot, and the
+/// wall-clock millisecond it was kept at.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct StoredSignIn {
+    #[serde(flatten)]
+    sign_in: GuestSignIn,
+    saved_at_ms: i64,
+}
+
+/// Keep `sign_in` in `tab`, stamped `now_ms` (#1979).
+pub fn write_sign_in_spot(tab: &dyn crate::oauth::KeyValue, sign_in: &GuestSignIn, now_ms: i64) {
+    let stored = StoredSignIn {
+        sign_in: sign_in.clone(),
+        saved_at_ms: now_ms,
+    };
+    if let Ok(json) = serde_json::to_string(&stored) {
+        tab.set(GUEST_SIGN_IN_KEY, &json);
+    }
+}
+
+/// The spot kept in `tab`, when it was kept no longer than
+/// [`SIGN_IN_SPOT_TTL_MS`] before `now_ms` (#1979). One that has expired,
+/// was stamped more than [`SIGN_IN_SPOT_CLOCK_SKEW_MS`] later than now, names
+/// no world or does not read is removed, so it cannot apply on a later load
+/// either. The age is a checked difference: a stamp from no clock (a
+/// hand-edited value at either end of `i64`) is one that does not read.
+pub fn read_sign_in_spot(tab: &dyn crate::oauth::KeyValue, now_ms: i64) -> Option<GuestSignIn> {
+    let raw = tab.get(GUEST_SIGN_IN_KEY)?;
+    let fresh = serde_json::from_str::<StoredSignIn>(&raw)
+        .ok()
+        .filter(|stored| {
+            now_ms.checked_sub(stored.saved_at_ms).is_some_and(|age| {
+                (-SIGN_IN_SPOT_CLOCK_SKEW_MS..=SIGN_IN_SPOT_TTL_MS).contains(&age)
+            })
+        })
+        .filter(|stored| !stored.sign_in.room_did.trim().is_empty());
+    if fresh.is_none() {
+        remove_sign_in_spot(tab);
+    }
+    fresh.map(|stored| stored.sign_in)
+}
+
+/// Remove the spot kept in `tab` (#1979).
+pub fn remove_sign_in_spot(tab: &dyn crate::oauth::KeyValue) {
+    tab.remove(GUEST_SIGN_IN_KEY);
+}
+
+/// Keep `sign_in` in this tab's `sessionStorage` (#1979), beside the
+/// guest chip's insert of the resource. A no-op on native, which keeps the
+/// resource itself across a sign-in.
+pub fn store_sign_in_spot(sign_in: &GuestSignIn) {
+    #[cfg(target_arch = "wasm32")]
+    write_sign_in_spot(
+        &crate::oauth::wasm::tab_store(),
+        sign_in,
+        chrono::Utc::now().timestamp_millis(),
+    );
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = sign_in;
+}
+
+/// Forget the spot kept in this tab's `sessionStorage` (#1979), beside each
+/// removal of the resource. A no-op on native.
+pub fn forget_sign_in_spot() {
+    #[cfg(target_arch = "wasm32")]
+    remove_sign_in_spot(&crate::oauth::wasm::tab_store());
+}
+
+/// The spot this tab kept, read once at boot into the resource (#1979).
+#[cfg(target_arch = "wasm32")]
+pub fn sign_in_spot_on_boot() -> Option<GuestSignIn> {
+    read_sign_in_spot(
+        &crate::oauth::wasm::tab_store(),
+        chrono::Utc::now().timestamp_millis(),
+    )
 }
 
 /// The guest identifier for the wall-clock millisecond `ms`: `did:guest:`
@@ -482,13 +602,22 @@ fn read_error_envelope(body: &[u8]) -> Option<ErrorEnvelope> {
 /// ([`MAX_PROFILE_BODY_BYTES`] for a success, the shared error cap
 /// otherwise). `(None, None)` when no answer came.
 async fn get_capped(client: &reqwest::Client, url: url::Url) -> (Option<u16>, Option<Vec<u8>>) {
+    get_capped_under(client, url, MAX_PROFILE_BODY_BYTES).await
+}
+
+/// [`get_capped`] with `success_cap` for a successful body.
+async fn get_capped_under(
+    client: &reqwest::Client,
+    url: url::Url,
+    success_cap: usize,
+) -> (Option<u16>, Option<Vec<u8>>) {
     use crate::pds::xrpc::{MAX_ERROR_BODY_BYTES, read_capped_body};
     let Ok(resp) = client.get(url).send().await else {
         return (None, None);
     };
     let status = resp.status();
     let cap = if status.is_success() {
-        MAX_PROFILE_BODY_BYTES
+        success_cap
     } else {
         MAX_ERROR_BODY_BYTES
     };
@@ -628,6 +757,78 @@ where
 /// owner's PDS.
 pub async fn profile_labels(did: String) -> Option<Vec<ProfileLabel>> {
     read_profile_labels(did, fetch_profile_labels, fetch_pds_profile_labels).await
+}
+
+/// The public AppView's batched profile method (#1984): up to
+/// [`MAX_PROFILES_PER_READ`] accounts in one request, without a session.
+const PROFILES_URL: &str = "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfiles";
+
+/// The most accounts `getProfiles` takes in one request.
+pub const MAX_PROFILES_PER_READ: usize = 25;
+
+/// Byte cap on a batched profile body: [`MAX_PROFILES_PER_READ`] profiles at
+/// the single profile's cap would be generous many times over, so a quarter
+/// of that is still far more than a real answer needs.
+const MAX_PROFILES_BODY_BYTES: usize = MAX_PROFILES_PER_READ * MAX_PROFILE_BODY_BYTES / 4;
+
+/// One account as a batched profile read lists it (#1984): who, the handle
+/// the AppView verified for it (`handle.invalid` when it could not), and its
+/// labels - `None` when they are there and do not read, which
+/// [`hidden_from_guests`] counts as opted out.
+#[derive(serde::Deserialize, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct GuestProfile {
+    pub did: String,
+    pub handle: String,
+    #[serde(default = "no_labels", deserialize_with = "lenient_labels")]
+    pub labels: Option<Vec<ProfileLabel>>,
+}
+
+/// What a `getProfiles` answer lists, or `None` when it is not an answer to
+/// read (#1984): no answer, a status other than success, or a body that is
+/// not a profile list. Each profile is read on its own, so one that does not
+/// read is left out - and an account left out of the answer is one the
+/// caller cannot show, failing closed - while the rest still count. Pure.
+pub(crate) fn classify_profiles_answer(
+    status: Option<u16>,
+    body: Option<&[u8]>,
+) -> Option<Vec<GuestProfile>> {
+    #[derive(serde::Deserialize)]
+    struct Profiles {
+        profiles: Vec<serde_json::Value>,
+    }
+    if !(200..300).contains(&status?) {
+        return None;
+    }
+    let profiles = serde_json::from_slice::<Profiles>(body?).ok()?.profiles;
+    Some(
+        profiles
+            .into_iter()
+            .filter_map(|profile| serde_json::from_value(profile).ok())
+            .collect(),
+    )
+}
+
+/// The profiles of `dids` from the public AppView in one request (#1984),
+/// or `None` when the read failed - every account then unshown. Bounded like
+/// [`fetch_profile_labels`]: `run_or`, and the body read under a cap. At
+/// most [`MAX_PROFILES_PER_READ`] are asked for; any past that are not.
+///
+/// The AppView only: a surface that judges the labels arriving with its own
+/// answer reads no owner's PDS, like the gateway list (#1970).
+pub(crate) async fn fetch_guest_profiles(dids: Vec<String>) -> Option<Vec<GuestProfile>> {
+    let read = async move {
+        let url = url::Url::parse_with_params(
+            PROFILES_URL,
+            dids.iter()
+                .take(MAX_PROFILES_PER_READ)
+                .map(|did| ("actors", did.as_str())),
+        )
+        .ok()?;
+        let client = crate::config::http::default_client();
+        let (status, body) = get_capped_under(&client, url, MAX_PROFILES_BODY_BYTES).await;
+        classify_profiles_answer(status, body.as_deref())
+    };
+    crate::config::http::run_or(read, None).await
 }
 
 /// How many worlds' owners one session keeps the labels of, bounded like
@@ -1449,5 +1650,157 @@ mod tests {
     #[test]
     fn a_visit_starts_with_external_media_off() {
         assert!(!GuestVisit::new(guest_did(1)).external_media);
+    }
+}
+
+#[cfg(test)]
+mod kept_sign_in_tests {
+    //! A guest's sign-in spot kept in the tab (#1979) and the door's batched
+    //! profile read (#1984), over a map standing in for `sessionStorage` and
+    //! canned answers.
+    use super::*;
+    use crate::oauth::KeyValue;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+
+    #[derive(Default)]
+    struct Tab(RefCell<HashMap<String, String>>);
+
+    impl KeyValue for Tab {
+        fn get(&self, key: &str) -> Option<String> {
+            self.0.borrow().get(key).cloned()
+        }
+        fn set(&self, key: &str, value: &str) {
+            self.0.borrow_mut().insert(key.into(), value.into());
+        }
+        fn remove(&self, key: &str) {
+            self.0.borrow_mut().remove(key);
+        }
+    }
+
+    fn spot() -> GuestSignIn {
+        GuestSignIn {
+            room_did: "did:plc:host".into(),
+            pos: Some(crate::boot_params::TargetPos {
+                x: 1.5,
+                y: Some(-2.0),
+                z: 3.25,
+            }),
+            yaw_deg: Some(270.0),
+        }
+    }
+
+    /// **A kept spot is read back within its expiry, and only then**
+    /// (#1979): the world and pose come back whole up to
+    /// [`SIGN_IN_SPOT_TTL_MS`] after the press, and through a clock that
+    /// stepped back by up to [`SIGN_IN_SPOT_CLOCK_SKEW_MS`]; past the expiry -
+    /// an old copy of the tab - or stamped further in the future, or stamped
+    /// so far off that its age does not fit an `i64`, it does not apply and is
+    /// removed, so no later load reads it either.
+    #[test]
+    fn a_kept_spot_is_read_back_within_its_expiry_and_ignored_after_it() {
+        let saved = 1_700_000_000_000_i64;
+        let tab = Tab::default();
+        write_sign_in_spot(&tab, &spot(), saved);
+        assert_eq!(read_sign_in_spot(&tab, saved), Some(spot()));
+        assert_eq!(read_sign_in_spot(&tab, saved + 5 * 60 * 1000), Some(spot()));
+        assert_eq!(
+            read_sign_in_spot(&tab, saved + SIGN_IN_SPOT_TTL_MS),
+            Some(spot()),
+            "still read, and left in place, within the expiry"
+        );
+        assert_eq!(
+            read_sign_in_spot(&tab, saved + SIGN_IN_SPOT_TTL_MS + 1),
+            None
+        );
+        assert_eq!(
+            tab.get(GUEST_SIGN_IN_KEY),
+            None,
+            "an expired spot is removed"
+        );
+
+        write_sign_in_spot(&tab, &spot(), saved);
+        assert_eq!(
+            read_sign_in_spot(&tab, saved - SIGN_IN_SPOT_CLOCK_SKEW_MS),
+            Some(spot()),
+            "a clock that stepped back by a minute keeps the spot"
+        );
+        assert_eq!(
+            read_sign_in_spot(&tab, saved - SIGN_IN_SPOT_CLOCK_SKEW_MS - 1),
+            None,
+            "stamped further in the future"
+        );
+        assert_eq!(tab.get(GUEST_SIGN_IN_KEY), None);
+
+        write_sign_in_spot(&tab, &spot(), i64::MIN);
+        assert_eq!(
+            read_sign_in_spot(&tab, saved),
+            None,
+            "an age that does not fit is no age, and no panic"
+        );
+        assert_eq!(tab.get(GUEST_SIGN_IN_KEY), None);
+
+        let bodiless = GuestSignIn::at("did:plc:host", None);
+        write_sign_in_spot(&tab, &bodiless, saved);
+        assert_eq!(read_sign_in_spot(&tab, saved + 1), Some(bodiless));
+    }
+
+    /// A kept spot that does not read, or names no world, is removed rather
+    /// than applied; removing one leaves nothing behind.
+    #[test]
+    fn an_unreadable_kept_spot_is_removed() {
+        let tab = Tab::default();
+        for junk in [
+            "",
+            "{",
+            "{\"room_did\":\"did:plc:x\"}",
+            "{\"room_did\":\" \",\"pos\":null,\"yaw_deg\":null,\"saved_at_ms\":0}",
+        ] {
+            tab.set(GUEST_SIGN_IN_KEY, junk);
+            assert_eq!(read_sign_in_spot(&tab, 1), None, "{junk:?}");
+            assert_eq!(tab.get(GUEST_SIGN_IN_KEY), None, "{junk:?}");
+        }
+        write_sign_in_spot(&tab, &spot(), 0);
+        remove_sign_in_spot(&tab);
+        assert_eq!(read_sign_in_spot(&tab, 1), None);
+    }
+
+    /// **The batched profile answer is read profile by profile** (#1984):
+    /// each listed account with its handle and labels; a profile that does
+    /// not read is left out while the rest count; odd labels read as `None`
+    /// (opted out); and anything but a successful profile list - no answer,
+    /// an error status, a body that is not one - is no answer.
+    #[test]
+    fn the_batched_profile_answer_is_read_profile_by_profile() {
+        let body = br#"{"profiles":[
+            {"did":"did:plc:a","handle":"a-ai.bsky.social","labels":[]},
+            {"did":"did:plc:b","handle":"b-ai.bsky.social",
+             "labels":[{"val":"!no-unauthenticated","src":"did:plc:b"}]},
+            {"did":"did:plc:c","handle":"handle.invalid"},
+            {"did":"did:plc:d","handle":"d-ai.bsky.social","labels":"odd"},
+            {"handle":"no-did.bsky.social"}
+        ]}"#;
+        let read = classify_profiles_answer(Some(200), Some(body)).expect("an answer");
+        assert_eq!(read.len(), 4, "the profile with no DID is left out");
+        assert_eq!(read[0].labels.as_deref(), Some(&[][..]));
+        assert!(hidden_from_guests(read[1].labels.as_deref()));
+        assert_eq!(read[2].handle, "handle.invalid");
+        assert_eq!(
+            read[2].labels.as_deref(),
+            Some(&[][..]),
+            "no labels key, none"
+        );
+        assert_eq!(read[3].labels, None, "labels that do not read");
+        assert!(hidden_from_guests(read[3].labels.as_deref()));
+
+        assert_eq!(classify_profiles_answer(None, None), None);
+        assert_eq!(classify_profiles_answer(Some(200), None), None);
+        assert_eq!(classify_profiles_answer(Some(500), Some(body)), None);
+        assert_eq!(
+            classify_profiles_answer(Some(400), Some(br#"{"error":"InvalidRequest"}"#)),
+            None
+        );
+        assert_eq!(classify_profiles_answer(Some(200), Some(b"not json")), None);
+        assert_eq!(classify_profiles_answer(Some(200), Some(b"{}")), None);
     }
 }

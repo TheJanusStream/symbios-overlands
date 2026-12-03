@@ -68,12 +68,15 @@ const SNAPSHOT_BUDGET_BYTES: usize = 600_000;
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 const EVENT_BUDGET_BYTES: usize = MAX_PERSIST_BYTES - SNAPSHOT_BUDGET_BYTES;
 
-/// `localStorage` key the running session persists its tail under.
-#[cfg(target_arch = "wasm32")]
-const CURRENT_KEY: &str = "symbios.diag.session_tail";
+/// `localStorage` key the running session persists its tail under. Defined
+/// on every target, though only the web writes it, so the test over every
+/// key the app writes to browser storage can name it
+/// (`oauth::tests::every_key_the_app_writes_to_browser_storage_is_distinct`).
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) const CURRENT_KEY: &str = "symbios.diag.session_tail";
 /// `localStorage` key the previous session's tail is parked under at boot.
-#[cfg(target_arch = "wasm32")]
-const PREVIOUS_KEY: &str = "symbios.diag.session_tail.prev";
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) const PREVIOUS_KEY: &str = "symbios.diag.session_tail.prev";
 
 /// The session's rolling NDJSON tail: one serialized event per entry, held in
 /// two independently-evicting queues - real events and metric snapshots - so

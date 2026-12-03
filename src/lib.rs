@@ -394,6 +394,14 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
         {
             app.insert_resource(oauth::AuthHandoffPending);
         }
+        // A guest who pressed the chip's sign-in and then cancelled on the
+        // consent page, or reloaded (#1979): the card comes back on the
+        // world and spot the tab kept, within its expiry. Read after
+        // `boot_params::detect()`, which forgets it when a new link was
+        // opened in the tab.
+        if let Some(sign_in) = guest::sign_in_spot_on_boot() {
+            app.insert_resource::<guest::GuestSignIn>(sign_in);
+        }
     }
     app.add_plugins(player::GamePhysics)
         // BootParams must be resident before DiagnosticsPlugin::build reads it
@@ -576,6 +584,19 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
             ui::login::poll_guest_begin_task.run_if(in_state(AppState::Login)),
         )
         .add_systems(OnExit(AppState::Login), ui::login::cancel_guest_begin_tasks)
+        // The door's worlds to visit (#1984): the owner's labels read once
+        // the card wants the list, once per showing, and forgotten when the
+        // sign-in screen goes.
+        .init_resource::<ui::login::DoorWorlds>()
+        .add_systems(
+            Update,
+            (
+                ui::login::start_door_worlds_read,
+                ui::login::poll_door_worlds_read,
+            )
+                .run_if(in_state(AppState::Login)),
+        )
+        .add_systems(OnExit(AppState::Login), ui::login::forget_door_worlds)
         .add_systems(
             EguiPrimaryContextPass,
             (

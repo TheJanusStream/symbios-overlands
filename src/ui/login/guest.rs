@@ -9,6 +9,10 @@
 //! presses it for the person at the shell ([`EntryPlan::AutoGuest`]); a link
 //! never presses anything.
 //!
+//! Under the plain form's buttons, the worlds to visit
+//! ([`super::worlds`], #1984) start the same preflight for a world's DID,
+//! one press each.
+//!
 //! A press spawns a [`GuestBeginTask`], the preflight: the field is read by
 //! [`validation::validate_destination`] (through [`door`]), an `@handle` is
 //! resolved to its DID, and the shared opt-out check
@@ -158,10 +162,14 @@ pub fn card_buttons(link_name: Option<&str>, link_signs_in: bool) -> [(CardActio
         ],
         None => [
             (CardAction::SignIn, String::from("Enter the Overlands")),
-            (CardAction::Visit, String::from("Visit without signing in")),
+            (CardAction::Visit, String::from(VISIT_WITHOUT_SIGNING_IN)),
         ],
     }
 }
+
+/// The plain form's door (#1969). The worlds to visit show exactly where it
+/// does ([`super::worlds::worlds_section`], #1984).
+pub(crate) const VISIT_WITHOUT_SIGNING_IN: &str = "Visit without signing in";
 
 /// The line a link's card leads with for an owner who asked apps not to
 /// show their account to logged-out visitors (#1977): it names nobody.

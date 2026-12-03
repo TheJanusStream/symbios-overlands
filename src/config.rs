@@ -3324,6 +3324,31 @@ pub(crate) mod ui {
         /// screen height, so the pair reads as one balanced composition
         /// instead of a short card beside an arbitrarily tall one.
         pub const FEED_MAX_HEIGHT_FRAC: f32 = 0.48;
+        /// Cap on the door's worlds to visit (#1984), as a fraction of
+        /// screen height: past it the list scrolls. The room left above the
+        /// card's foot caps it too ([`WORLDS_FOOTER_RESERVE`]).
+        pub const WORLDS_MAX_HEIGHT_FRAC: f32 = 0.3;
+        /// The worlds list's least height (px): two rows (a row is 32 px with
+        /// the default fonts). A screen with less room leaves the section
+        /// out ([`WORLDS_OVERRUN`]).
+        pub const WORLDS_MIN_HEIGHT: f32 = 64.0;
+        /// The worlds section's head (px) above its rows: the gap, the rule,
+        /// the heading and the line under it (about 50 px with the default
+        /// fonts).
+        pub const WORLDS_HEAD_HEIGHT: f32 = 52.0;
+        /// How far the worlds list's two rows may run past the room left
+        /// for them (px). The card's bottom pad ([`EDGE_PAD`]) and the gap
+        /// under the title ([`CARD_GUTTER`]) take the overrun, so the card
+        /// never covers the title; with less room still the section is left
+        /// out (#1984).
+        pub const WORLDS_OVERRUN: f32 = 40.0;
+        /// The room (px) the login card keeps under the worlds list for its
+        /// foot: the "New here?" row, the Display row - the only way to high
+        /// contrast before signing in (#1276 f39) - the note under it and the
+        /// card's margin (about 120 px with the default fonts). The list
+        /// never grows into it, so a short screen scrolls the list rather
+        /// than push the theme picker off the screen (#1984).
+        pub const WORLDS_FOOTER_RESERVE: f32 = 130.0;
         /// Minimum breathing room (px) between any card edge and the
         /// screen edge on cramped viewports.
         pub const EDGE_PAD: f32 = 16.0;

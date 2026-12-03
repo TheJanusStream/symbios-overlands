@@ -121,6 +121,74 @@
             white-space: pre-wrap;
             word-break: break-word;
         }
+
+        /* The phone card (#1983), raised in place of the download on a
+           touch-only device. It scrolls on its own: the page does not. */
+        #phone-card {
+            position: absolute;
+            inset: 0;
+            overflow-y: auto;
+            box-sizing: border-box;
+            padding: 24px 20px 32px;
+            color: #eee;
+            font-family: system-ui, sans-serif;
+            font-size: 17px;
+            line-height: 1.45;
+            text-align: center;
+        }
+
+        #phone-card .wordmark {
+            margin: 8px 0 16px;
+        }
+
+        #phone-card img {
+            display: block;
+            width: 100%;
+            max-width: 480px;
+            height: auto;
+            aspect-ratio: 16 / 9;
+            object-fit: cover;
+            margin: 0 auto 16px;
+            border-radius: 6px;
+            background: #2a2a2a;
+        }
+
+        #phone-card p {
+            max-width: 30em;
+            margin: 0 auto 12px;
+        }
+
+        #phone-card .hint {
+            color: #aaa;
+            font-size: 15px;
+        }
+
+        #phone-card button {
+            display: block;
+            width: 100%;
+            max-width: 320px;
+            min-height: 48px;
+            margin: 14px auto 0;
+            font: inherit;
+            font-weight: 600;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            background: #40bec8;
+            color: #080808;
+        }
+
+        #phone-card button.secondary {
+            background: transparent;
+            color: #48c7d0;
+            border: 1px solid #3a6f74;
+        }
+
+        #phone-card a {
+            display: inline-block;
+            margin-top: 22px;
+            color: #48c7d0;
+        }
     </style>
     <script>
         // Browser autoplay policy: an AudioContext starts suspended and may
@@ -173,6 +241,20 @@
             <summary>Technical details</summary>
             <pre id="load-error-detail"></pre>
         </details>
+    </div>
+    <!-- A phone's way in (#1983): see phoneCardWanted below. -->
+    <div id="phone-card" hidden>
+        <div class="wordmark">SYMBIOS&nbsp;OVERLANDS</div>
+        <img id="phone-card-picture" width="1920" height="1080"
+            alt="A world in Symbios Overlands: the still pool at the heart of the Understory in gentle rain, glowing threads along its shore">
+        <p id="phone-card-lead" aria-live="polite">Symbios Overlands is a free 3D world you build and visit in your
+            browser.</p>
+        <p id="phone-card-hint" class="hint">It is made for a computer with a keyboard and mouse, and it downloads
+            about 20 MB before it starts. Open this page on a computer to start.</p>
+        <button id="phone-card-share">Copy link</button>
+        <p id="phone-card-copied" class="hint" hidden></p>
+        <button id="phone-card-anyway" class="secondary">Try it here anyway</button>
+        <a href="https://thejanusstream.github.io/">What is Symbios Overlands?</a>
     </div>
     <script type="module">
         // Which bundle this browser gets (#1670): the WebGPU one where the
@@ -483,7 +565,142 @@
                 showError(e);
             }
         }
-        run();
+
+        // A phone's way in (#1983). Everything above starts the bundle
+        // download on any device, and a phone has neither the keyboard nor the
+        // mouse the game is played with: there is no touch walking (touch only
+        // turns the camera, camera/first_person.rs). So a touch-only device -
+        // no hover and a coarse pointer, which is how phones and tablets
+        // without a mouse answer, where a laptop with a touch screen still
+        // hovers - gets a card in place of the download: what the link opens,
+        // that the game wants a computer, a way to pass the link on, and a way
+        // to try anyway. The try is kept in this tab's sessionStorage, so the
+        // sign-in's return leg and every reload go straight in, and the
+        // authorization server's return (state= with code= or, refused, with
+        // error=) never shows the card. Headless Chromium,
+        // which the post-deploy check drives (scripts/smoke_check.mjs), answers
+        // hover: none but pointer: none, not coarse (measured with Chromium 149
+        // on 2026-12-03), so it never sees the card.
+        //
+        // "About 20 MB" is the deploy's gzip budget for either bundle
+        // (deploy.yml, "check ... 20000000"), which a deployed bundle never
+        // passes. The picture is the website's header poster
+        // (TheJanusStream.github.io, static/overlands/); should it move, the
+        // card goes on without a picture.
+        const PHONE_CARD_KEY = 'overlands.phone-card';
+        const PHONE_CARD_PICTURE = 'https://thejanusstream.github.io/overlands/hero-pool-poster.webp';
+        const ABOUT = 'Symbios Overlands, a free 3D world you build and visit in your browser.';
+        const NEEDS_A_COMPUTER = 'It is made for a computer with a keyboard and mouse, and it downloads about 20 MB before it starts.';
+
+        function phoneCardWanted() {
+            if (!matchMedia('(hover: none) and (pointer: coarse)').matches) return false;
+            const query = new URLSearchParams(location.search);
+            if (query.has('state') && (query.has('code') || query.has('error'))) return false;
+            try {
+                return sessionStorage.getItem(PHONE_CARD_KEY) !== 'tried';
+            } catch {
+                // Storage switched off: nothing can be kept, so ask each load.
+                return true;
+            }
+        }
+
+        // The world's owner is named only when the public AppView's own answer
+        // says they are open to people who are not signed in: the guest opt-out
+        // rule of #1962 (src/guest.rs `admission` and `hidden_from_guests`),
+        // failing closed. A label `!no-unauthenticated` that is not a negation
+        // hides the name, and so do labels that do not read as a list of
+        // labels, a handle that did not verify, an answer about another
+        // account, and any failure. The card asks nothing of the owner's own
+        // server, so an account the AppView does not know stays unnamed where
+        // the link's card in the app would go on to ask it.
+        const PROFILE_URL = 'https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile';
+        const DID_SHAPE = /^did:(plc:[a-z2-7]{24}|web:[A-Za-z0-9.%-]+)$/;
+        const HANDLE_SHAPE = /^[A-Za-z0-9.-]{1,253}$/;
+        async function openOwnerHandle(did) {
+            try {
+                const response = await fetch(PROFILE_URL + '?actor=' + encodeURIComponent(did),
+                    { signal: AbortSignal.timeout(5000) });
+                if (!response.ok) return null;
+                const profile = await response.json();
+                if (!profile || profile.did !== did) return null;
+                const labels = profile.labels === undefined ? [] : profile.labels;
+                if (!Array.isArray(labels)) return null;
+                for (const label of labels) {
+                    if (!label || typeof label.val !== 'string') return null;
+                    const neg = label.neg;
+                    if (neg !== undefined && neg !== null && typeof neg !== 'boolean') return null;
+                    if (label.val === '!no-unauthenticated' && neg !== true) return null;
+                }
+                const handle = profile.handle;
+                if (typeof handle !== 'string' || handle === 'handle.invalid' || !HANDLE_SHAPE.test(handle)) {
+                    return null;
+                }
+                return handle;
+            } catch {
+                return null;
+            }
+        }
+
+        function showPhoneCard() {
+            const loading = document.getElementById('loading');
+            const card = document.getElementById('phone-card');
+            const lead = document.getElementById('phone-card-lead');
+            const hint = document.getElementById('phone-card-hint');
+            const picture = document.getElementById('phone-card-picture');
+            const share = document.getElementById('phone-card-share');
+            const copied = document.getElementById('phone-card-copied');
+            loading.style.display = 'none';
+            picture.addEventListener('error', () => picture.remove());
+            picture.src = PHONE_CARD_PICTURE;
+
+            // An empty did= names no world: the plain card.
+            const did = new URLSearchParams(location.search).get('did');
+            if (did) {
+                lead.textContent = 'This link opens a world in ' + ABOUT;
+                hint.textContent = NEEDS_A_COMPUTER + ' Open this link on a computer to walk in.';
+                if (DID_SHAPE.test(did)) {
+                    openOwnerHandle(did).then(handle => {
+                        if (handle && !card.hidden) {
+                            lead.textContent = 'This link opens @' + handle + "'s world in " + ABOUT;
+                        }
+                    });
+                }
+            }
+
+            // On a phone the share sheet is the way to send the link to a
+            // computer; where there is none, the link is copied, or shown to
+            // copy by hand when the clipboard refuses.
+            const link = location.href;
+            if (navigator.share) {
+                share.textContent = 'Share this link';
+                share.addEventListener('click', () => {
+                    navigator.share({ title: document.title, url: link }).catch(() => { /* closed */ });
+                });
+            } else {
+                share.addEventListener('click', async () => {
+                    try {
+                        await navigator.clipboard.writeText(link);
+                        copied.textContent = 'Link copied.';
+                    } catch {
+                        copied.textContent = link;
+                    }
+                    copied.hidden = false;
+                });
+            }
+
+            document.getElementById('phone-card-anyway').addEventListener('click', () => {
+                try {
+                    sessionStorage.setItem(PHONE_CARD_KEY, 'tried');
+                } catch { /* not kept: this load still goes on */ }
+                card.hidden = true;
+                loading.style.display = '';
+                run();
+            }, { once: true });
+            card.hidden = false;
+        }
+
+        if (phoneCardWanted()) showPhoneCard();
+        else run();
     </script>
 </body>
 
