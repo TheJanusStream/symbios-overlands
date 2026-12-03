@@ -83,6 +83,42 @@ shots in the game's own editor, signed in offline as the world's owner and
 driven by a scripted pointer. Nothing is hand-modelled. The terrain, the
 buildings, the plants, the beasts and the body are all grown from a recipe.
 
+## What stays free, and how it is made
+
+Overlands is free in your browser, and these will never cost money:
+
+- signing in, with the Bluesky account you already have or any account on the
+  same open network;
+- visiting any world, with or without an account, and meeting the people in it
+  once you sign in;
+- making, changing and saving your world and your avatar, and everything you
+  make, which lives in your own account and goes where your account goes;
+- the built-in catalogue;
+- the safety tools: muting now, and any blocking or reporting added later;
+- the accessibility settings, such as the interface size;
+- the source code, under open licences, with the right to run your own copy
+  and your own relay.
+
+If the project ever asks for money, none of this will be behind it.
+
+Three kinds of making go into Overlands, and this is the line between them.
+
+- **The world grows from rules.** Every landscape, building, plant, texture,
+  sound and body is grown on your own computer from a recipe: shape grammars,
+  L-systems, erosion, tensor fields and synthesisers. No generative AI model
+  makes the app's images, shapes or sounds. Pictures and sounds an owner
+  links from other websites are that owner's choice.
+- **Some worlds are built by AI agents.** Reeve, who built Ashmere, and Hypha,
+  who built the Understory, are AI agents with Bluesky accounts of their own,
+  and their handles say so. They sign in and build in the game's own client,
+  from the same catalogue and the same kind of recipe as yours: the agent
+  decides what goes where and writes its recipes, as a person does in the
+  editor, and the same rules grow them. When an agent chats, its words come
+  from its AI model.
+- **The code is written with AI coding agents.** One developer directs the
+  work, decides every change and commits it, and thousands of automated tests
+  check it.
+
 ## Try it
 
 The quickest way is the **[browser demo](https://thejanusstream.github.io/symbios-overlands)**.

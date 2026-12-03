@@ -2053,8 +2053,9 @@ mod link_card_paint_tests {
 
 #[cfg(test)]
 mod readme_promise_tests {
-    //! The README's promises about visiting without an account, each tied to
-    //! the code that keeps it (#1233 f267, turned round by #1969).
+    //! The README's promises, each tied to the code that keeps it: visiting
+    //! without an account (#1233 f267, turned round by #1969), the photo
+    //! entry (#1974), and that no generative AI model is in the app (#1965).
     //!
     //! Until the door existed the README had to say a landmark link needed
     //! an account: a friend quoted "anyone can drop into a specific spot in
@@ -2216,6 +2217,88 @@ mod readme_promise_tests {
                 "`{chip}` no longer draws the photo entry"
             );
         }
+    }
+
+    /// Libraries that run AI models, by exact crate name: the frameworks and
+    /// runtimes that can run a generative model, and the bindings to the
+    /// common local language and speech engines.
+    const INFERENCE_CRATES: &[&str] = &[
+        "burn",
+        "candle-core",
+        "kalosm",
+        "llm",
+        "mistralrs",
+        "onnxruntime",
+        "ort",
+        "rten",
+        "rust-bert",
+        "tch",
+        "tensorflow",
+        "torch-sys",
+        "tract-core",
+        "whisper-rs",
+        "wonnx",
+    ];
+
+    /// The same, by family prefix, for the ones that come in many crates.
+    const INFERENCE_FAMILIES: &[&str] = &[
+        "burn-",
+        "candle-",
+        "llama-cpp",
+        "llama_cpp",
+        "mistralrs-",
+        "ort-",
+        "tract-",
+    ];
+
+    /// (d) **No AI model runs in the app** (#1965). The README says no
+    /// generative AI model makes the app's images, shapes or sounds; that
+    /// stays true while no library that runs AI models is in the build.
+    /// `Cargo.lock` is the whole workspace's resolution - every member, every
+    /// feature, every target - so a crate on the lists above anywhere in it
+    /// fails here, until someone has read the README's "What stays free, and
+    /// how it is made" and kept the crate out or changed what the README
+    /// says. Cargo.lock is not tracked; cargo writes it before it builds any
+    /// test.
+    #[test]
+    fn the_readme_says_no_generative_ai_and_no_inference_crate_is_in_the_build() {
+        // One space between words: the README wraps its lines anywhere.
+        let readme = README.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            readme.contains("No generative AI model makes the app's images, shapes or sounds."),
+            "the README no longer says that no generative AI model makes what the app shows: \
+             change this test with it"
+        );
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock");
+        let lock =
+            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let names: Vec<&str> = lock
+            .lines()
+            .filter_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"'))
+            .collect();
+        // The whole tree, not a fragment of it: Overlands resolves to hundreds.
+        assert!(
+            names.len() > 300,
+            "{} read as {} packages",
+            path.display(),
+            names.len()
+        );
+        let found: Vec<&str> = names
+            .into_iter()
+            .filter(|name| {
+                INFERENCE_CRATES.contains(name)
+                    || INFERENCE_FAMILIES
+                        .iter()
+                        .any(|family| name.starts_with(*family))
+            })
+            .collect();
+        assert!(
+            found.is_empty(),
+            "a library that runs AI models is in the build: {found:?}. The README promises \
+             that no generative AI model makes the app's images, shapes or sounds - keep the \
+             crate out, or change the README's \"What stays free, and how it is made\" and \
+             this test together"
+        );
     }
 }
 
