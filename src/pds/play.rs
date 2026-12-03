@@ -234,7 +234,8 @@ impl ZoneVehicles {
 ///
 /// An `Unknown` look (a style a newer client added) draws nothing of its
 /// own, as [`ZoneLook::None`] does; the zone itself still works, since how
-/// it looks does not change what it does.
+/// it looks does not change what it does. A build from before
+/// [`ZoneLook::Ring`] (#1991) reads `"ring"` so.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ZoneLook {
@@ -247,6 +248,12 @@ pub enum ZoneLook {
     /// Nothing but the node's own children (the zone is invisible if it
     /// has none).
     None,
+    /// A hoop inside the volume, for flying or driving through (#1991): a
+    /// box's stands upright across its width and height, through the
+    /// middle of its depth, as wide as the smaller of the two; a
+    /// cylinder's lies level round its rim at half its height. Green for
+    /// a start, amber for a gate, light and dark segments for a finish.
+    Ring,
     #[serde(other, skip_serializing)]
     Unknown,
 }
@@ -257,9 +264,10 @@ impl ZoneLook {
         *self == Self::default()
     }
 
-    /// Whether this build draws its default frame for the zone.
-    pub fn draws_frame(&self) -> bool {
-        *self == Self::Frame
+    /// Whether this build draws a look of its own for the zone: a frame or
+    /// a ring, not `None` or a look it does not know.
+    pub fn draws_look(&self) -> bool {
+        matches!(self, Self::Frame | Self::Ring)
     }
 }
 
@@ -371,7 +379,8 @@ pub struct ZoneParams {
     /// Which bodies may run the course. Default any, left off the wire.
     #[serde(default, skip_serializing_if = "ZoneVehicles::is_default")]
     pub vehicles: ZoneVehicles,
-    /// The default frame, or nothing. Default frame, left off the wire.
+    /// The default frame, a ring, or nothing. Default frame, left off the
+    /// wire.
     #[serde(default, skip_serializing_if = "ZoneLook::is_default")]
     pub look: ZoneLook,
     /// Fields this build does not know: empty unless a newer client (or a

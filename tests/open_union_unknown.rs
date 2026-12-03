@@ -395,8 +395,8 @@ fn the_play_kit_tags_are_known() {
 /// A value a newer client adds to one of the play kit's string enums - a
 /// shape, a role, a body class, a look, a token - does not fail the record:
 /// it decodes as that enum's `Unknown`, the piece is inert (an unknown look
-/// only draws no frame), the sanitiser keeps it, and like every `Unknown`
-/// it refuses to be written back (#1111).
+/// only draws no frame or ring), the sanitiser keeps it, and like every
+/// `Unknown` it refuses to be written back (#1111).
 #[test]
 fn an_unknown_value_inside_a_play_piece_is_inert() {
     use symbios_overlands::pds::{
@@ -434,7 +434,7 @@ fn an_unknown_value_inside_a_play_piece_is_inert() {
         !zone("look").is_inert(),
         "a look does not change what it does"
     );
-    assert!(!zone("look").look.draws_frame());
+    assert!(!zone("look").look.draws_look());
     let GeneratorKind::Collectible(piece) = &room.generators["token"].kind else {
         panic!("the token stays a collectible");
     };

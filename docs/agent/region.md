@@ -1754,11 +1754,15 @@ Here is where to put them.
   height it should be flown through, and wide and tall enough to steer
   through - a body on its feet that can fly counts as air. A zone may be
   50 m a side; a fast body is caught however thin the zone, since each
-  step's whole path is tested.
+  step's whole path is tested. `look` `ring` draws a gate as a hoop to
+  fly through (the catalogue's `play_gate_ring`, 8 m across); the zone is
+  still its whole box, so a body that passes the hoop's corners inside the
+  box passes the gate too.
 - **Start and finish**: a course with gates may share one spot for its
   start and finish (a circuit: the finish records the lap, then the start
-  begins the next); a course with no gates must keep them apart, or every
-  run times about 0 s.
+  begins the next; the catalogue's `play_lap_arch` is one); a course with
+  no gates must keep them apart, or every run times about 0 s (one
+  volume alone: a step out and back in counts as a lap).
 - **Hunts reward looking**: tokens float 1 m above their origin, so one
   placed on the ground floats at a walker's chest. Put them where visitors
   explore - behind a landmark, on a ledge reached by a ramp, under a

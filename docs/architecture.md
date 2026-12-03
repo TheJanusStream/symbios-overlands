@@ -635,6 +635,27 @@ generation cores shared with the wasm Web Worker.
   breathes its size (a bobbing buoy, a conveyor's crates, a pulsing cap,
   #1935), all three written by one component off one clock and held at the
   authored pose while an editor has a selection.
+- [`src/play/`](../src/play/), [`src/pds/play.rs`](../src/pds/play.rs) - the
+  play kit (Group 30, #1986): courses and hunts. Two record kinds, a course
+  zone (a start, a gate in order or a finish, with its course's name, the
+  bodies it admits and its look) and a collectible (a token of a named
+  hunt), sanitised like every kind and refusing a save that would drop a
+  newer client's field. `src/play/` runs them on each visitor's own
+  computer, nothing over the relay: the roster of pieces that run (only
+  those placed on their own, capped per world), their looks drawn by the
+  world builder's dispatch (an arch, a ring or a token,
+  [`looks.rs`](../src/play/looks.rs)), detection as geometry over the body's
+  swept path each physics step, the course and hunt state machines and
+  their clock in physics steps, the glow and the dim on the course being
+  run, best times kept per account ([`best.rs`](../src/play/best.rs)), the
+  run panel's lines ([`hud.rs`](../src/play/hud.rs)) and the World Editor's
+  course and hunt check ([`check.rs`](../src/play/check.rs)). The run panel
+  itself is [`src/ui/play_panel.rs`](../src/ui/play_panel.rs), the zone and
+  token panels with their checks
+  [`src/ui/room/generators/play.rs`](../src/ui/room/generators/play.rs),
+  and the volumes the World Editor draws round every zone
+  [`src/editor_gizmo/zones.rs`](../src/editor_gizmo/zones.rs). Ready pieces
+  are in the catalogue's [`play`](../src/catalogue/items/play/) folder.
 - [`src/ground_cover/`](../src/ground_cover/) - what the ground offers
   whatever grows on it (#1674): the terrain's height as a GPU texture, the
   splat weight map shared with the ground's material, and a cover mask of

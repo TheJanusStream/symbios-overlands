@@ -13,7 +13,7 @@
 //!   from being saved: no start, no finish, a course past the per-world cap
 //!   ([`MAX_COURSES_PER_WORLD`]), a piece holding a field or a value this
 //!   build does not know (which stops the save, #1111, and makes the piece
-//!   do nothing - but an unknown look alone only draws no frame), a piece
+//!   do nothing - but an unknown look alone only draws no frame or ring), a piece
 //!   with no course or hunt name. The panel says "Ready to run." only
 //!   without one.
 //! - **Warnings** name what runs but likely not as the author means: a gap
@@ -416,7 +416,7 @@ fn unknown_finding(subject: &str, what: &str, inert: bool) -> Finding {
     let effect = if inert {
         "it does nothing here"
     } else {
-        "it runs, but draws no frame here"
+        "it runs, but draws no frame or ring here"
     };
     Finding::problem(format!(
         "{subject} holds {what} this build does not know (misspelt, or written by a newer \
@@ -663,8 +663,8 @@ fn course_findings(
     }
     if !unknown_look.is_empty() {
         report.findings.push(Finding::problem(format!(
-            "{} of this course {} a look value this build does not know: {} no frame here, \
-             and the world cannot be saved until it is fixed.",
+            "{} of this course {} a look value this build does not know: {} no frame or ring \
+             here, and the world cannot be saved until it is fixed.",
             zone_count(unknown_look.len()),
             if unknown_look.len() == 1 {
                 "holds"
@@ -723,9 +723,10 @@ fn course_findings(
         })
     {
         report.findings.push(Finding::warning(
-            "The start and the finish overlap, and the course has no gates: entering the start \
-             begins a run and the finish ends it at once, for a time of about 0 s. Move them \
-             apart, or add a gate between them.",
+            "The start and the finish overlap, and the course has no gates, so a run ends almost \
+             as soon as it begins: entering the start begins a run and the finish ends it at \
+             once - or, where the two are one volume, a step out and back in counts as a lap. \
+             Move them apart, or add a gate between them.",
         ));
     }
 }
@@ -894,6 +895,15 @@ pub fn check_collectible(record: &RoomRecord, at: &PieceAt) -> PlayReport {
     report
 }
 
+/// Whether `generator`'s tree holds a course gate: a zone of the role Gate
+/// at its root or anywhere under it (#1991). Such a tree is never shared
+/// between placements by a drop or by the agent's `place`, because a gate's
+/// order is its generator's (see [`renumber_gates`]).
+pub fn holds_a_course_gate(generator: &Generator) -> bool {
+    matches!(&generator.kind, GeneratorKind::Zone(zone) if zone.role == ZoneRole::Gate)
+        || generator.children.iter().any(holds_a_course_gate)
+}
+
 /// Number the gates of `course` 1, 2, 3 and on in their current order,
 /// closing the gaps and giving each repeat a place of its own: the zone
 /// panel's renumber helper. Whether anything changed.
@@ -905,6 +915,11 @@ pub fn check_collectible(record: &RoomRecord, at: &PieceAt) -> PlayReport {
 /// compile meets them in (placements in record order, each tree depth
 /// first). A zone not placed on its own runs nothing and keeps its order.
 /// Past [`MAX_GATE_ORDER`] gates the rest share the last order.
+///
+/// Two placements of ONE gate generator are one gate at one order, so this
+/// cannot set them apart: that is why a drop of a gate piece and the
+/// agent's `place` of one each copy in a generator of its own
+/// ([`holds_a_course_gate`], #1991).
 pub fn renumber_gates(record: &mut RoomRecord, course: &str) -> bool {
     if course.is_empty() {
         return false;
@@ -1376,7 +1391,7 @@ mod tests {
             texts(&own, Severity::Problem)
                 .iter()
                 .any(|t| t.contains("a look value this build does not know")
-                    && t.contains("it runs, but draws no frame here")),
+                    && t.contains("it runs, but draws no frame or ring here")),
             "{own:#?}"
         );
         assert_eq!(own.summary.as_deref(), Some("1 start, 2 gates, 1 finish"));
@@ -1384,7 +1399,8 @@ mod tests {
         assert!(
             texts(&other, Severity::Problem).contains(
                 &"1 zone of this course holds a look value this build does not know: `g2` runs \
-                  but draws no frame here, and the world cannot be saved until it is fixed."
+                  but draws no frame or ring here, and the world cannot be saved until it is \
+                  fixed."
             ),
             "{other:#?}"
         );

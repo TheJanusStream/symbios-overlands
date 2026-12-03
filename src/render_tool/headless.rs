@@ -885,6 +885,18 @@ pub(super) fn setup(
                 false,
                 Some(LightOwner::default()),
             );
+            // A play piece's frame, ring or token (#1991), which the
+            // avatar path above never draws: as the item preview shows it.
+            if let Some(looks) = deps.caches.play_looks.as_deref_mut() {
+                crate::play::looks::picture_looks(
+                    &mut commands,
+                    chassis,
+                    generator,
+                    looks,
+                    &mut meshes,
+                    &mut materials,
+                );
+            }
         }
         Subject::Lineup(variants) => {
             spawn_sun(&mut commands, job.play.is_some());

@@ -288,13 +288,15 @@ pub(super) fn place(
         clearance,
     } = find(world, &record, what, inventory_only)?;
     // A drop's keying: a tree the world holds under the name, or under a
-    // suffix of it, is shared; one that differs is never overwritten.
-    let (key, added) = match generator {
-        None => (what.to_owned(), false),
+    // suffix of it, is shared; one that differs is never overwritten; a
+    // course gate is never shared (#1991).
+    let (key, added, gate) = match generator {
+        None => (what.to_owned(), false, false),
         Some(generator) => {
             if !is_drop_placeable(&generator) {
                 return Err(format!("{what} is not something that can stand in a world"));
             }
+            let gate = crate::play::check::holds_a_course_gate(&generator);
             let generator = settled(what, generator);
             let key = crate::ui::inventory::choose_room_generator_key(
                 &record.generators,
@@ -311,7 +313,7 @@ pub(super) fn place(
                 }
                 record.generators.insert(key.clone(), generator);
             }
-            (key, added)
+            (key, added, gate)
         }
     };
     let point = match at {
@@ -344,7 +346,7 @@ pub(super) fn place(
         },
     });
     if from != "world" {
-        if let Some(adjusted) = keyed_apart(what, &key) {
+        if let Some(adjusted) = keyed_apart(what, &key, gate) {
             answer["adjusted"] = json!(adjusted);
         }
     } else if let Some(differs) = inventory_differs(world, what) {
@@ -373,6 +375,13 @@ struct Found {
 
 /// Look `what` up for [`place`]: the world's things, then the inventory's,
 /// then the catalogue - or, `inventory_only`, the inventory alone.
+///
+/// A course gate the world already stands under the name is the exception
+/// (#1991): when the name is also an inventory item or a catalogue piece,
+/// that is copied in afresh and keyed apart, as a drop of it is, because a
+/// gate's order is its generator's and a second placement of the world's
+/// would be the same gate. A gate the world holds but no longer stands
+/// still goes back by its name.
 fn find(
     world: &World,
     record: &RoomRecord,
@@ -385,7 +394,19 @@ fn find(
     if inventory_only {
         return from_inventory(inventory.ok_or_else(super::inventory::not_loaded)?, what);
     }
-    if record.generators.contains_key(what) {
+    let copied_afresh = |held: &Generator| {
+        crate::play::check::holds_a_course_gate(held)
+            && record.placements.iter().any(|placement| {
+                matches!(placement, Placement::Absolute { generator_ref, .. } if generator_ref == what)
+            })
+            && (inventory.is_some_and(|inventory| inventory.has_name(what))
+                || by_slug(what).is_some())
+    };
+    if record
+        .generators
+        .get(what)
+        .is_some_and(|held| !copied_afresh(held))
+    {
         return Ok(Found {
             from: "world",
             generator: None,
@@ -507,7 +528,9 @@ fn past_the_ceiling(what: &str, key: &str, generator: &Generator) -> Option<Stri
 /// What a placement of `what` kept as `key` says about the key, if the two
 /// differ: the world holds a different tree under the name, so this one
 /// was keyed apart, as a drop keys it - or the sanitiser cleaned the name.
-fn keyed_apart(what: &str, key: &str) -> Option<String> {
+/// A course `gate` is keyed apart from every other copy (#1991), so its
+/// answer says how to give it its own place in the course.
+fn keyed_apart(what: &str, key: &str, gate: bool) -> Option<String> {
     use crate::pds::{limits::MAX_GENERATOR_NAME_CHARS, sanitize::names::with_suffix};
     if key == what {
         return None;
@@ -515,6 +538,13 @@ fn keyed_apart(what: &str, key: &str) -> Option<String> {
     let clean = with_suffix(what, "", MAX_GENERATOR_NAME_CHARS);
     Some(if key == clean {
         format!("the name is kept as {key:?}, as the world's record keeps names")
+    } else if gate {
+        let pointer = format!("/generators/{}", key.replace('~', "~0").replace('/', "~1"));
+        format!(
+            "a course gate is a thing of its own each time it is placed, so this one is kept \
+             as {key:?}: set its `order` to give it its own place in the course (for a gate \
+             piece, `agent room set {pointer}/order N`)"
+        )
     } else {
         format!(
             "the world already holds a different thing called {clean:?}, so this one is kept \
@@ -905,6 +935,65 @@ mod tests {
         let unknown = place(app.world_mut(), "no_such_thing_anywhere", None, None, false);
         let why = unknown.expect_err("refused");
         assert!(why.contains("agent catalogue"), "{why}");
+    }
+
+    /// #1991: a gate piece placed three times is three gates, each copied
+    /// in as a generator of its own - a gate's order is its generator's, so
+    /// one generator placed twice would be one gate - and each takes an
+    /// order of its own. A gate the world holds but no longer stands goes
+    /// back by its name, and a token still shares one generator.
+    #[test]
+    fn each_place_of_a_gate_piece_is_a_gate_of_its_own() {
+        let (mut app, _) = app_in(AGENT);
+        let gate = "play_gate_arch";
+        let mut names = Vec::new();
+        for along in [20.0, 40.0, 60.0] {
+            let placed =
+                place(app.world_mut(), gate, Some([0.0, along]), None, false).expect("placed");
+            assert_eq!(placed["placed"]["from"], "catalogue");
+            if !names.is_empty() {
+                let adjusted = placed["adjusted"].as_str().expect("the answer says why");
+                assert!(adjusted.contains("/order N"), "{adjusted}");
+            }
+            names.push(
+                placed["placed"]["name"]
+                    .as_str()
+                    .expect("a name")
+                    .to_owned(),
+            );
+        }
+        assert_eq!(names, [gate, "play_gate_arch_2", "play_gate_arch_3"]);
+        super::super::json::room_set(
+            app.world_mut(),
+            "/generators/play_gate_arch_2/order",
+            json!(2),
+        )
+        .expect("the order is set");
+        let order = |app: &App, name: &str| match &record(app).generators[name].kind {
+            GeneratorKind::Zone(zone) => zone.order,
+            other => panic!("{name} is {other:?}"),
+        };
+        assert_eq!(
+            [gate, "play_gate_arch_2", "play_gate_arch_3"].map(|name| order(&app, name)),
+            [1, 2, 1]
+        );
+
+        // Its placement removed, the first gate goes back by its name.
+        app.world_mut()
+            .resource_mut::<LiveRoomRecord>()
+            .0
+            .placements
+            .retain(|placement| generator_ref(placement) != Some(gate));
+        let back = place(app.world_mut(), gate, Some([0.0, 80.0]), None, false).expect("placed");
+        assert_eq!(back["placed"]["from"], "world");
+        assert_eq!(back["placed"]["name"], gate);
+
+        // A token still shares one generator.
+        place(app.world_mut(), "play_coin", Some([5.0, 5.0]), None, false).expect("placed");
+        let again =
+            place(app.world_mut(), "play_coin", Some([6.0, 5.0]), None, false).expect("placed");
+        assert_eq!(again["placed"]["from"], "world");
+        assert_eq!(again["placed"]["name"], "play_coin");
     }
 
     /// With no point, a thing lands ahead of the agent, clear of its body

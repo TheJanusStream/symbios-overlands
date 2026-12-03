@@ -158,6 +158,19 @@
 //! the same avatar mode as a tree, with no attachment markers. The layer
 //! reaches the joints `spawn_avatar` makes and the props hung under them by
 //! the same propagation.
+//!
+//! ## A play piece is pictured as a world draws it
+//!
+//! A course zone or a collectible (#1991) draws nothing of its own on the
+//! spawn path: its frame, ring or token is the look the world builder adds
+//! for a piece that runs, and in `avatar_mode` nothing runs, so a gate on
+//! the stage would be an empty picture. After the tree is spawned the
+//! restage stands each piece's look where its node stands, from the same
+//! pure parts and shared meshes the world uses
+//! ([`crate::play::looks::picture_looks`]). It adds no runtime marker, so
+//! nothing on the stage is detected, glows or dims; a token turns and bobs
+//! as it does in a world. The render tool's catalogue subject and its sizes
+//! draw it the same way.
 
 use bevy::app::Propagate;
 use bevy::asset::RenderAssetUsages;
@@ -845,6 +858,17 @@ pub(crate) fn restage_preview(
         // player, not only the picture.
         None,
     );
+    // The play pieces' looks (#1991): see the module header.
+    if let Some(looks) = deps.caches.play_looks.as_deref_mut() {
+        crate::play::looks::picture_looks(
+            &mut commands,
+            stage,
+            &generator,
+            looks,
+            &mut meshes,
+            &mut materials,
+        );
+    }
 
     preview.stage = Some(stage);
     preview.staged = Some(subject);
@@ -2390,6 +2414,70 @@ mod body_tests {
                     < body_placement(&world_box).translation.distance(centre),
                 "box {half}: no nearer than the world box around it"
             );
+        }
+    }
+
+    /// **A play piece is pictured as a world draws it** (#1991): the gate
+    /// ring by its one amber hoop, standing at half its height over the
+    /// stage, the Lap arch by its finish's chequered arch alone (its start
+    /// draws nothing), a coin by its turning token - each on the stage's
+    /// layer, and none carrying what the runtime finds a piece by.
+    #[test]
+    fn a_play_piece_is_pictured_with_its_frame_ring_or_token() {
+        use crate::play::looks::{FramePaint, LookAssets, Paint, TokenMotion};
+        let mut app = stage_app();
+        app.init_resource::<LookAssets>();
+        for (slug, paints, tokens) in [
+            ("play_gate_ring", vec![Paint::Gate], 0),
+            (
+                "play_lap_arch",
+                vec![Paint::Post, Paint::Post, Paint::Chequer],
+                0,
+            ),
+            ("play_coin", vec![], 1),
+        ] {
+            let subject = PreviewSubject::Catalogue(slug.into());
+            ask(&mut app, Some(subject.clone()));
+            frame(&mut app);
+            assert_eq!(preview(&app).staged(), Some(&subject), "{slug}");
+            let world = app.world();
+            let stage = preview(&app).stage.expect("a tree on the stage");
+            let all = tree_of(world, stage);
+            let drawn: Vec<Entity> = all
+                .iter()
+                .copied()
+                .filter(|e| world.get::<Mesh3d>(*e).is_some())
+                .collect();
+            let got: Vec<Paint> = drawn
+                .iter()
+                .filter_map(|e| world.get::<FramePaint>(*e))
+                .map(|paint| paint.0)
+                .collect();
+            assert_eq!(got, paints, "{slug}");
+            let turning = drawn
+                .iter()
+                .filter(|e| world.get::<TokenMotion>(**e).is_some())
+                .count();
+            assert_eq!(turning, tokens, "{slug}");
+            assert_eq!(drawn.len(), paints.len() + tokens, "{slug}: nothing else");
+            let layer = RenderLayers::layer(PREVIEW_LAYER);
+            for &entity in &all {
+                let e = world.entity(entity);
+                assert_eq!(e.get::<RenderLayers>(), Some(&layer), "{slug}");
+                assert!(!e.contains::<crate::play::PlayZone>(), "{slug}: a zone");
+                assert!(!e.contains::<crate::play::PlayPiece>(), "{slug}: a piece");
+                assert!(!e.contains::<crate::world_builder::RoomEntity>(), "{slug}");
+            }
+            if slug == "play_gate_ring" {
+                let at = world
+                    .get::<GlobalTransform>(drawn[0])
+                    .expect("placed")
+                    .translation();
+                assert!(
+                    at.abs_diff_eq(STAGE_ORIGIN + Vec3::new(0.0, 4.0, 0.0), 1e-3),
+                    "the hoop stands at half the zone's height: {at}"
+                );
+            }
         }
     }
 }

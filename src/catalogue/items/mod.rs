@@ -1,6 +1,6 @@
 //! Catalogue item registry. Entries live in per-theme subfolders
 //! (`ancient`, `medieval`, …) for structures and per-role subfolders
-//! (`plants`, `patterns`, `tools`) for everything else. Adding a new
+//! (`plants`, `patterns`, `tools`, `play`) for everything else. Adding a new
 //! entry is three steps: drop the file in the right subfolder, declare
 //! it in that subfolder's `mod.rs`, and append `&path::Type` to
 //! [`ENTRIES`].
@@ -34,6 +34,7 @@ pub mod nordic;
 pub mod patterns;
 pub mod pirate;
 pub mod plants;
+pub mod play;
 pub mod post_apoc;
 pub mod roadside;
 pub mod rural_farmland;
@@ -719,6 +720,17 @@ pub const ENTRIES: &[&dyn CatalogueEntry] = &[
     &attachments::leg_band::LegBand,
     &attachments::saddle_pad::SaddlePad,
     &attachments::satchel::Satchel,
+    // The play kit's ready pieces (#1991) - course zones and hunt tokens,
+    // themeless Tools no seeded world draws. Kept last, in this order, by
+    // `play::tests`.
+    &play::start_arch::StartArch,
+    &play::gate_arch::GateArch,
+    &play::gate_ring::GateRing,
+    &play::finish_arch::FinishArch,
+    &play::lap_arch::LapArch,
+    &play::coin::Coin,
+    &play::seed::Seed,
+    &play::gem::Gem,
 ];
 
 /// Resolve a slug to its entry. Returns `None` if the slug doesn't

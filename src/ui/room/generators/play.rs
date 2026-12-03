@@ -100,13 +100,19 @@ const VEHICLES: [(ZoneVehicles, &str, &str); 5] = [
 ];
 
 /// The looks, as the panel offers them.
-const LOOKS: [(ZoneLook, &str, &str); 2] = [
+const LOOKS: [(ZoneLook, &str, &str); 3] = [
     (
         ZoneLook::Frame,
         "Frame",
         "A frame drawn to the zone's size: an arch with a green beam for a start, an amber \
          arch for a gate, an arch with a chequered beam for a finish; a hoop on posts for a \
          cylinder.",
+    ),
+    (
+        ZoneLook::Ring,
+        "Ring",
+        "A ring inside the zone, to fly or drive through: upright across a box, level round a \
+         cylinder's rim. Green for a start, amber for a gate, light and dark for a finish.",
     ),
     (
         ZoneLook::None,
@@ -381,7 +387,7 @@ pub(super) fn draw_zone_editor(
         undo_label,
     );
     if params.look == ZoneLook::Unknown {
-        unrecognised_value_line(ui, "look", Some("it draws no frame"));
+        unrecognised_value_line(ui, "look", Some("it draws no frame or ring"));
     }
 }
 
@@ -719,6 +725,7 @@ mod tests {
             "Boat",
             "Air",
             "Frame",
+            "Ring",
             "None",
             "Renumber gates",
         ] {
@@ -765,6 +772,37 @@ mod tests {
         let drawn = pass(&ctx, &mut source, &mut selection, Vec::new());
         assert!(drawn.has_text("A start or a finish has no place in the gate order."));
         assert!(!drawn.nodes.iter().any(|(_, _, l)| l == "Renumber gates"));
+    }
+
+    /// The Look row's Ring (#1991): a click sets it, names the edit and
+    /// marks the record edited; a second click on it does nothing (#879).
+    #[test]
+    fn a_ring_click_writes_only_a_change() {
+        let mut record = course_with_a_gap();
+        let ctx = context();
+        let mut selection = select("g3");
+        {
+            let mut source = RoomTreeSource::new(&mut record);
+            let drawn = opened(&ctx, &mut source, &mut selection, ZONE_SETTINGS);
+            let ring = drawn.find(Role::Button, "Ring");
+            let set = pass(&ctx, &mut source, &mut selection, click(ring));
+            assert!(set.dirty);
+            assert_eq!(set.label.as_deref(), Some("zone look Ring"));
+        }
+        assert_eq!(zone_params(&record, "g3").look, ZoneLook::Ring);
+        let before = serde_json::to_value(&record).expect("the record serialises");
+        {
+            let mut source = RoomTreeSource::new(&mut record);
+            let drawn = pass(&ctx, &mut source, &mut selection, Vec::new());
+            assert!(!drawn.dirty);
+            let ring = drawn.find(Role::Button, "Ring");
+            let same = pass(&ctx, &mut source, &mut selection, click(ring));
+            assert!(!same.dirty, "the look already set is no edit");
+        }
+        assert_eq!(
+            serde_json::to_value(&record).expect("the record serialises"),
+            before
+        );
     }
 
     /// The renumber closes the course's gap across the world's items, as

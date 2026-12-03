@@ -16,6 +16,22 @@
 //! ([`super::shade`], with [`Paint::shaded_material`]'s variants), and put
 //! the built material back when the run ends.
 //!
+//! **A zone's ring** (`look: ring`, #1991) is a hoop for flying or driving
+//! through, drawn with the frame's parts and paints, so it glows and dims
+//! as an arch does ([`ring_parts`]). Unlike a frame it lies wholly inside
+//! the volume, touching its sides at most: a box's stands upright across
+//! its width and height through the middle of its depth, as wide as the
+//! smaller of the two and centred at half the height; a cylinder's lies
+//! level round its rim at half the height. Its tube is half a bar, no
+//! thicker than the volume leaves room for. A start's is green, a gate's
+//! amber, and a finish's alternates light and dark segments, which meet
+//! end to end with no face between them.
+//!
+//! **A picture of a tree** that is no world - the item preview and the
+//! render tool's catalogue subject (#1991) - spawns the tree through the
+//! avatar path, where no piece runs and so none draws a look;
+//! [`picture_looks`] then stands each piece's look where its node stands.
+//!
 //! **A token**, about 0.7 m tall, floats with its centre [`TOKEN_HOVER_M`]
 //! above the node's origin (a piece set on the ground floats at a walker's
 //! chest, where a car's body reaches it too): a coin is
@@ -44,7 +60,10 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 
-use crate::pds::{CollectibleParams, CollectibleToken, ZoneParams, ZoneRole, ZoneShape};
+use crate::pds::{
+    CollectibleParams, CollectibleToken, Generator, GeneratorKind, ZoneLook, ZoneParams, ZoneRole,
+    ZoneShape,
+};
 use crate::world_builder::compile::SpawnCtx;
 use crate::world_builder::{PlacementUnit, RoomEntity};
 
@@ -84,9 +103,9 @@ pub enum Paint {
     Gate,
     /// An arch's posts.
     Post,
-    /// A finish cylinder's hoops.
+    /// A finish cylinder's hoops, a finish ring's light segments.
     FinishLight,
-    /// A finish cylinder's posts.
+    /// A finish cylinder's posts, a finish ring's dark segments.
     FinishDark,
     /// A finish arch's beam: white under the chequered mesh's vertex
     /// colours.
@@ -179,8 +198,14 @@ pub enum Piece {
     /// The unit cube, scaled to the bar.
     Cube,
     /// A hoop of major radius 1 whose tube is this share of it, scaled to
-    /// the cylinder's radius.
+    /// the cylinder's or the ring's radius. It lies level (its axis is Y);
+    /// a part's rotation stands it up.
     Hoop(f32),
+    /// One of `segments` equal arcs of such a hoop (the tube's share, the
+    /// count), from angle 0 round the axis; a part's rotation turns it to
+    /// its place in the ring. Open at both ends, so arcs laid end to end
+    /// make a whole hoop with no face between them.
+    Arc(f32, u32),
     /// A chequered beam of this many columns over two rows, in a unit box
     /// per cell, scaled to the beam.
     Chequer(u32),
@@ -212,6 +237,87 @@ pub fn frame_parts(role: ZoneRole, shape: ZoneShape, size: Vec3) -> Vec<FramePar
     parts
 }
 
+/// The parts a zone of `look`, `role`, `shape` and `size` draws: its frame
+/// ([`frame_parts`]), its ring ([`ring_parts`]), or none for `None` and a
+/// look this build does not know.
+pub fn look_parts(look: ZoneLook, role: ZoneRole, shape: ZoneShape, size: Vec3) -> Vec<FramePart> {
+    match look {
+        ZoneLook::Frame => frame_parts(role, shape, size),
+        ZoneLook::Ring => ring_parts(role, shape, size),
+        ZoneLook::None | ZoneLook::Unknown => Vec::new(),
+    }
+}
+
+/// The parts of the ring of a zone of `role`, `shape` and `size` (see the
+/// module docs): one hoop, or for a finish an even count of arcs, light
+/// and dark by turns. A pure function of the three, as [`frame_parts`] is.
+///
+/// Inside the volume: the hoop's outer edge is the smaller of the box's
+/// half width and half height (the cylinder's radius), and the tube's
+/// share of the hoop is rounded down onto the shared meshes' grid, so
+/// rounding can only thin it.
+///
+/// Unlike an arch, which has nothing along its foot, a box no taller than
+/// it is wide puts the hoop's lowest point on the node's origin. Stood on
+/// the ground, the ring touches it there and, on a slope, dips a little
+/// into it beside that point (#1991 critic L3, accepted): a ring is for
+/// flying through, set above the ground, and an arch is the gate for a
+/// slope.
+pub fn ring_parts(role: ZoneRole, shape: ZoneShape, size: Vec3) -> Vec<FramePart> {
+    let centre = Vec3::new(0.0, size.y * 0.5, 0.0);
+    // The hoop's outer radius, the room across its tube (a box's depth, a
+    // cylinder's height), and how it is turned: a level hoop's axis is Y,
+    // an upright one's Z.
+    let (outer, across, turn) = match shape {
+        ZoneShape::Cylinder => (size.x * 0.5, size.y, Quat::IDENTITY),
+        _ => (
+            size.x.min(size.y) * 0.5,
+            size.z,
+            Quat::from_rotation_x(FRAC_PI_2),
+        ),
+    };
+    let tube = (bar_thickness(size) * 0.5)
+        .min(across * 0.5)
+        .min(outer * 0.25);
+    let share = ((tube / (outer - tube)) * HOOP_GRID).floor().max(1.0) / HOOP_GRID;
+    let radius = outer / (1.0 + share);
+    let hoop = |paint, piece, rotation| FramePart {
+        paint,
+        piece,
+        transform: Transform::from_translation(centre)
+            .with_rotation(rotation)
+            .with_scale(Vec3::splat(radius)),
+    };
+    match role {
+        ZoneRole::Finish => {
+            // Segments about six tube widths long, an even count so the
+            // light and dark alternate all the way round.
+            let segments = (((TAU * radius / (tube * 12.0)) * 0.5).round() as u32 * 2).clamp(8, 32);
+            let step = TAU / segments as f32;
+            (0..segments)
+                .map(|i| {
+                    let paint = if i.is_multiple_of(2) {
+                        Paint::FinishLight
+                    } else {
+                        Paint::FinishDark
+                    };
+                    hoop(
+                        paint,
+                        Piece::Arc(share, segments),
+                        turn * Quat::from_rotation_y(i as f32 * step),
+                    )
+                })
+                .collect()
+        }
+        ZoneRole::Start => vec![hoop(Paint::Start, Piece::Hoop(share), turn)],
+        _ => vec![hoop(Paint::Gate, Piece::Hoop(share), turn)],
+    }
+}
+
+/// The grid a hoop's tube share is held to (1/256), so a few shared meshes
+/// serve every cylinder and ring.
+const HOOP_GRID: f32 = 256.0;
+
 /// [`frame_parts`] round the volume's centre.
 fn frame_parts_centred(role: ZoneRole, shape: ZoneShape, size: Vec3) -> Vec<FramePart> {
     let bar = bar_thickness(size);
@@ -231,10 +337,10 @@ fn frame_parts_centred(role: ZoneRole, shape: ZoneShape, size: Vec3) -> Vec<Fram
             };
             // The tube's share of a unit hoop, on a 1/256 grid so a few
             // shared meshes serve every cylinder.
-            let share = ((bar * 0.5 / radius.max(1e-3)).min(0.5) * 256.0)
+            let share = ((bar * 0.5 / radius.max(1e-3)).min(0.5) * HOOP_GRID)
                 .round()
                 .max(1.0)
-                / 256.0;
+                / HOOP_GRID;
             // The top hoop alone: one at the foot would lie along the
             // ground and cut into a slope.
             let mut parts = vec![FramePart {
@@ -309,6 +415,8 @@ pub struct LookAssets {
     gem: Option<Handle<Mesh>>,
     /// By the tube's share on its 1/256 grid.
     hoops: HashMap<u32, Handle<Mesh>>,
+    /// By the tube's share on its grid and the ring's segment count.
+    arcs: HashMap<(u32, u32), Handle<Mesh>>,
     /// By column count (2 to 40).
     chequers: HashMap<u32, Handle<Mesh>>,
     paints: HashMap<Paint, Handle<StandardMaterial>>,
@@ -328,7 +436,7 @@ impl LookAssets {
                 .clone(),
             Piece::Hoop(share) => self
                 .hoops
-                .entry((share * 256.0).round() as u32)
+                .entry((share * HOOP_GRID).round() as u32)
                 .or_insert_with(|| {
                     meshes.add(
                         Torus {
@@ -340,6 +448,11 @@ impl LookAssets {
                         .major_resolution(40),
                     )
                 })
+                .clone(),
+            Piece::Arc(share, segments) => self
+                .arcs
+                .entry(((share * HOOP_GRID).round() as u32, segments))
+                .or_insert_with(|| meshes.add(arc_mesh(share, segments)))
                 .clone(),
             Piece::Chequer(columns) => self
                 .chequers
@@ -456,6 +569,23 @@ fn token_material(params: &CollectibleParams) -> StandardMaterial {
             }
         }
     }
+}
+
+/// One of `segments` equal arcs of a hoop of major radius 1 whose tube is
+/// `share` of it, from angle 0 round Y: at least as fine round the hoop as
+/// a whole hoop's 40 steps (the steps per arc round up), and open at both
+/// ends.
+fn arc_mesh(share: f32, segments: u32) -> Mesh {
+    Mesh::from(
+        Torus {
+            minor_radius: share,
+            major_radius: 1.0,
+        }
+        .mesh()
+        .minor_resolution(10)
+        .major_resolution(40_u32.div_ceil(segments.max(1)).max(2) as usize)
+        .angle_range(0.0..=TAU / segments.max(1) as f32),
+    )
 }
 
 /// A beam of `columns` by two unit cells, centred on the origin, chequered
@@ -575,8 +705,8 @@ fn runs(ctx: &SpawnCtx<'_, '_, '_, '_, '_>, path: &[usize]) -> bool {
             .is_some_and(|roster| roster.is_active(ctx.placement_index, path))
 }
 
-/// Spawn a zone's node: a running zone carries its [`PlayZone`] marker and,
-/// unless its look says otherwise, its frame; an inert one is the bare node
+/// Spawn a zone's node: a running zone carries its [`PlayZone`] marker and
+/// the parts its look draws, a frame or a ring; an inert one is the bare node
 /// its children hang from. Every zone node of a room, running or not,
 /// carries its [`ZoneOutline`](super::outline::ZoneOutline) for the World
 /// Editor.
@@ -618,28 +748,10 @@ pub(crate) fn spawn_zone(
             size,
         },
     });
-    let Some(looks) = ctx.play_looks.as_deref_mut() else {
-        return node;
-    };
-    if !params.look.draws_frame() {
-        return node;
+    if let Some(looks) = ctx.play_looks.as_deref_mut() {
+        let parts = spawn_look_parts(ctx.commands, looks, ctx.meshes, ctx.std_materials, params);
+        ctx.commands.entity(node).add_children(&parts);
     }
-    let parts: Vec<Entity> = frame_parts(params.role, params.shape, size)
-        .into_iter()
-        .map(|part| {
-            let mesh = looks.mesh(part.piece, ctx.meshes);
-            let material = looks.paint(part.paint, ctx.std_materials);
-            ctx.commands
-                .spawn((
-                    Mesh3d(mesh),
-                    MeshMaterial3d(material),
-                    part.transform,
-                    FramePaint(part.paint),
-                ))
-                .id()
-        })
-        .collect();
-    ctx.commands.entity(node).add_children(&parts);
     node
 }
 
@@ -658,28 +770,156 @@ pub(crate) fn spawn_collectible(
     ctx.commands.entity(node).insert(PlayPiece {
         hunt: params.hunt.clone(),
     });
-    let Some(looks) = ctx.play_looks.as_deref_mut() else {
-        return node;
-    };
-    let mesh = looks.token_mesh(params.token, ctx.meshes);
-    let material = looks.token_material(params, ctx.std_materials);
+    if let Some(looks) = ctx.play_looks.as_deref_mut() {
+        let phase = token_phase(ctx.placement_index, path);
+        let token = spawn_token(
+            ctx.commands,
+            looks,
+            ctx.meshes,
+            ctx.std_materials,
+            params,
+            phase,
+        );
+        ctx.commands.entity(node).add_child(token);
+    }
+    node
+}
+
+/// Spawn the parts a zone's look draws ([`look_parts`]), each in its built
+/// paint and carrying it ([`FramePaint`]), for the caller to hang under the
+/// zone's node: the glow and the dim re-paint a zone's direct children.
+pub(crate) fn spawn_look_parts(
+    commands: &mut Commands,
+    looks: &mut LookAssets,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    params: &ZoneParams,
+) -> Vec<Entity> {
+    let size = Vec3::from_array(params.size.0);
+    look_parts(params.look, params.role, params.shape, size)
+        .into_iter()
+        .map(|part| {
+            let mesh = looks.mesh(part.piece, meshes);
+            let material = looks.paint(part.paint, materials);
+            commands
+                .spawn((
+                    Mesh3d(mesh),
+                    MeshMaterial3d(material),
+                    part.transform,
+                    FramePaint(part.paint),
+                ))
+                .id()
+        })
+        .collect()
+}
+
+/// Spawn a collectible's token, turning and bobbing from `phase`, for the
+/// caller to hang under the piece's node.
+pub(crate) fn spawn_token(
+    commands: &mut Commands,
+    looks: &mut LookAssets,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    params: &CollectibleParams,
+    phase: f32,
+) -> Entity {
+    let mesh = looks.token_mesh(params.token, meshes);
+    let material = looks.token_material(params, materials);
     let scale = match params.token {
         CollectibleToken::Seed => Vec3::new(0.24, TOKEN_HEIGHT_M * 0.5, 0.24),
         _ => Vec3::ONE,
     };
-    let token = ctx
-        .commands
+    commands
         .spawn((
             Mesh3d(mesh),
             MeshMaterial3d(material),
             Transform::from_translation(Vec3::Y * TOKEN_HOVER_M).with_scale(scale),
-            TokenMotion {
-                phase: token_phase(ctx.placement_index, path),
-            },
+            TokenMotion { phase },
         ))
-        .id();
-    ctx.commands.entity(node).add_child(token);
-    node
+        .id()
+}
+
+/// Draw the look of every play piece in `generator`'s tree, for a picture
+/// of the tree that is no world (#1991): the item preview, the render
+/// tool's catalogue subject and its sizes. The tree is spawned through the
+/// avatar path, where no piece runs and none draws a look; this stands each
+/// look where its node stands, under `parent` - the entity the tree's root
+/// hangs from - through a bare entity per node on the way down, each at the
+/// node's own pose, so the poses compose exactly as the spawn path's do.
+///
+/// A piece draws here what a world draws for it once it runs: a zone its
+/// frame or ring, a collectible its token. One a world leaves inert (no
+/// course or hunt, a value this build does not know) draws nothing here
+/// either; the runtime's marker is never added, so nothing here is
+/// detected, glows or dims.
+pub(crate) fn picture_looks(
+    commands: &mut Commands,
+    parent: Entity,
+    generator: &Generator,
+    looks: &mut LookAssets,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) {
+    fn holds_piece(node: &Generator) -> bool {
+        matches!(
+            node.kind,
+            GeneratorKind::Zone(_) | GeneratorKind::Collectible(_)
+        ) || node.children.iter().any(holds_piece)
+    }
+    struct Picture<'a, 'w, 's> {
+        commands: &'a mut Commands<'w, 's>,
+        looks: &'a mut LookAssets,
+        meshes: &'a mut Assets<Mesh>,
+        materials: &'a mut Assets<StandardMaterial>,
+    }
+    fn node(
+        at: &mut Picture<'_, '_, '_>,
+        parent: Entity,
+        generator: &Generator,
+        path: &mut Vec<usize>,
+    ) {
+        // A node the world never spawns draws nothing, nor anything under
+        // it (the roster's own rule: a road network, an unknown kind, ...).
+        if !super::roster::spawns(&generator.kind, path.is_empty()) || !holds_piece(generator) {
+            return;
+        }
+        let holder = at
+            .commands
+            .spawn((Transform::from(&generator.transform), Visibility::default()))
+            .id();
+        // Hung as the spawn path hangs a node (`add_child`), before its own
+        // children exist.
+        at.commands.entity(parent).add_child(holder);
+        let drawn = match &generator.kind {
+            GeneratorKind::Zone(params) if !params.is_inert() => {
+                spawn_look_parts(at.commands, at.looks, at.meshes, at.materials, params)
+            }
+            GeneratorKind::Collectible(params) if !params.is_inert() => {
+                vec![spawn_token(
+                    at.commands,
+                    at.looks,
+                    at.meshes,
+                    at.materials,
+                    params,
+                    token_phase(0, path),
+                )]
+            }
+            _ => Vec::new(),
+        };
+        at.commands.entity(holder).add_children(&drawn);
+        for (i, child) in generator.children.iter().enumerate() {
+            path.push(i);
+            node(at, holder, child, path);
+            path.pop();
+        }
+    }
+    let mut at = Picture {
+        commands,
+        looks,
+        meshes,
+        materials,
+    };
+    node(&mut at, parent, generator, &mut Vec::new());
 }
 
 #[cfg(test)]
@@ -702,7 +942,7 @@ mod tests {
                         Piece::Chequer(columns) => {
                             part.transform.scale * Vec3::new(columns as f32 * 0.5, 1.0, 0.5)
                         }
-                        Piece::Hoop(_) => {
+                        Piece::Hoop(_) | Piece::Arc(..) => {
                             Vec3::new(part.transform.scale.x, 0.0, part.transform.scale.z)
                         }
                     };
@@ -773,6 +1013,203 @@ mod tests {
         }
     }
 
+    /// The sizes the ring tests sweep: the default zone, the Gate ring's,
+    /// the smallest and the largest the sanitiser allows, and lopsided ones
+    /// (a thin wall, a tall post, a wide flat slab).
+    const RING_SIZES: [[f32; 3]; 7] = [
+        [6.0, 4.0, 2.0],
+        [8.0, 8.0, 2.0],
+        [0.25, 0.25, 0.25],
+        [50.0, 50.0, 50.0],
+        [50.0, 50.0, 0.25],
+        [2.0, 10.0, 3.0],
+        [50.0, 1.0, 50.0],
+    ];
+
+    /// A hoop or arc part's tube share, and the box round it in the
+    /// node's frame: the hoop's own plane reaches its major radius plus the
+    /// tube along any line in it, its axis the tube alone (an arc is part
+    /// of the hoop, so it lies inside the same box).
+    fn hoop_box(part: &FramePart) -> (f32, Vec3, Vec3) {
+        let share = match part.piece {
+            Piece::Hoop(share) | Piece::Arc(share, _) => share,
+            other => panic!("not a hoop: {other:?}"),
+        };
+        let radius = part.transform.scale.x;
+        let rotation = part.transform.rotation;
+        let (u, axis, v) = (rotation * Vec3::X, rotation * Vec3::Y, rotation * Vec3::Z);
+        let reach = |e: Vec3| {
+            radius * (1.0 + share) * (u.dot(e).powi(2) + v.dot(e).powi(2)).sqrt()
+                + radius * share * axis.dot(e).abs()
+        };
+        let half = Vec3::new(reach(Vec3::X), reach(Vec3::Y), reach(Vec3::Z));
+        let at = part.transform.translation;
+        (share, at - half, at + half)
+    }
+
+    /// A ring lies wholly inside its zone's volume, at every size, and is
+    /// as wide as the volume lets it be: a box's touches the nearer of its
+    /// sides and its top or foot, a cylinder's its rim.
+    #[test]
+    fn a_ring_lies_inside_its_zone() {
+        let tolerance = 1e-4;
+        for size in RING_SIZES.map(Vec3::from_array) {
+            for role in [ZoneRole::Start, ZoneRole::Gate, ZoneRole::Finish] {
+                for shape in [ZoneShape::Box, ZoneShape::Cylinder] {
+                    // A cylinder's depth is its diameter (the sanitiser's).
+                    let size = match shape {
+                        ZoneShape::Cylinder => Vec3::new(size.x, size.y, size.x),
+                        _ => size,
+                    };
+                    let parts = ring_parts(role, shape, size);
+                    assert!(!parts.is_empty(), "{role:?} {shape:?} {size}");
+                    for part in &parts {
+                        let (share, lo, hi) = hoop_box(part);
+                        let what = format!("{role:?} {shape:?} {size}: {lo} {hi}");
+                        assert!(lo.y >= -tolerance && hi.y <= size.y + tolerance, "{what}");
+                        match shape {
+                            ZoneShape::Cylinder => {
+                                let rim = part.transform.scale.x * (1.0 + share);
+                                assert!(rim <= size.x * 0.5 + tolerance, "{what}");
+                                assert!((rim - size.x * 0.5).abs() < size.x * 0.01, "{what}");
+                            }
+                            _ => {
+                                assert!(lo.x >= -size.x * 0.5 - tolerance, "{what}");
+                                assert!(hi.x <= size.x * 0.5 + tolerance, "{what}");
+                                assert!(lo.z >= -size.z * 0.5 - tolerance, "{what}");
+                                assert!(hi.z <= size.z * 0.5 + tolerance, "{what}");
+                                let outer = size.x.min(size.y) * 0.5;
+                                let edge = part.transform.scale.x * (1.0 + share);
+                                assert!((edge - outer).abs() < outer * 0.01, "{what}");
+                            }
+                        }
+                        assert!(
+                            share * part.transform.scale.x * 2.0 <= bar_thickness(size) + tolerance,
+                            "{what}: the tube is no thicker than a bar"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// A box's ring stands upright across the zone (its axis along the
+    /// zone's depth) through the middle of it at half height; a cylinder's
+    /// lies level at half height.
+    #[test]
+    fn a_box_ring_stands_upright_and_a_cylinders_lies_level() {
+        let size = Vec3::new(8.0, 8.0, 2.0);
+        for (shape, axis) in [(ZoneShape::Box, Vec3::Z), (ZoneShape::Cylinder, Vec3::Y)] {
+            for part in ring_parts(ZoneRole::Gate, shape, size) {
+                let up = part.transform.rotation * Vec3::Y;
+                assert!(up.abs_diff_eq(axis, 1e-5), "{shape:?}: {up}");
+                assert_eq!(part.transform.translation, Vec3::new(0.0, 4.0, 0.0));
+            }
+        }
+    }
+
+    /// A start's ring is one green hoop, a gate's one amber hoop, and a
+    /// finish's an even count of arcs, light and dark by turns, turned a
+    /// segment apart so they meet end to end.
+    #[test]
+    fn a_ring_is_painted_by_its_role() {
+        let size = Vec3::new(8.0, 8.0, 2.0);
+        for (role, paint) in [
+            (ZoneRole::Start, Paint::Start),
+            (ZoneRole::Gate, Paint::Gate),
+        ] {
+            let parts = ring_parts(role, ZoneShape::Box, size);
+            assert_eq!(parts.len(), 1, "{role:?}");
+            assert_eq!(parts[0].paint, paint);
+            assert!(matches!(parts[0].piece, Piece::Hoop(_)));
+        }
+        for shape in [ZoneShape::Box, ZoneShape::Cylinder] {
+            let finish = ring_parts(ZoneRole::Finish, shape, size);
+            let n = finish.len();
+            assert!(n >= 8 && n.is_multiple_of(2), "{shape:?}: {n} segments");
+            for (i, part) in finish.iter().enumerate() {
+                assert_eq!(part.piece, Piece::Arc(hoop_box(part).0, n as u32));
+                let want = if i % 2 == 0 {
+                    Paint::FinishLight
+                } else {
+                    Paint::FinishDark
+                };
+                assert_eq!(part.paint, want, "{shape:?} segment {i}");
+            }
+        }
+        // An unknown role draws as a gate, as its frame does.
+        assert_eq!(
+            ring_parts(ZoneRole::Unknown, ZoneShape::Box, size)[0].paint,
+            Paint::Gate
+        );
+    }
+
+    /// A finish ring's arcs, as their meshes are drawn and their parts
+    /// turn them, tile the hoop: each spans one segment's angle, and their
+    /// middles stand a segment apart all the way round - no gap, and no
+    /// two arcs over one stretch of tube (which would z-fight).
+    #[test]
+    fn a_finish_rings_arcs_tile_the_hoop() {
+        let parts = ring_parts(
+            ZoneRole::Finish,
+            ZoneShape::Cylinder,
+            Vec3::new(8.0, 4.0, 8.0),
+        );
+        let Piece::Arc(share, segments) = parts[0].piece else {
+            panic!("a finish ring is arcs");
+        };
+        let step = TAU / segments as f32;
+        let mesh = arc_mesh(share, segments);
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(points)) =
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            panic!("an arc has positions");
+        };
+        let wrap = |a: f32| a.rem_euclid(TAU);
+        let mut middles = Vec::new();
+        for part in &parts {
+            // Level, so the part's rotation turns it about Y alone.
+            let angle = |p: Vec3| {
+                let p = part.transform.rotation * p;
+                wrap(p.z.atan2(p.x))
+            };
+            let middle = angle(Vec3::new((step * 0.5).cos(), 0.0, (step * 0.5).sin()));
+            for p in points {
+                let off = wrap(angle(Vec3::from_array(*p)) - middle + TAU * 0.5) - TAU * 0.5;
+                assert!(
+                    off.abs() <= step * 0.5 + 1e-4,
+                    "a vertex {off} off its middle"
+                );
+            }
+            middles.push(middle);
+        }
+        middles.sort_by(f32::total_cmp);
+        for pair in middles.windows(2) {
+            assert!((pair[1] - pair[0] - step).abs() < 1e-4, "{middles:?}");
+        }
+        assert!((wrap(middles[0] - middles[middles.len() - 1]) - step).abs() < 1e-4);
+    }
+
+    /// Which parts each look draws: a frame's, a ring's, or none.
+    #[test]
+    fn each_look_draws_its_own_parts() {
+        let size = Vec3::new(6.0, 4.0, 2.0);
+        for role in [ZoneRole::Start, ZoneRole::Gate, ZoneRole::Finish] {
+            for shape in [ZoneShape::Box, ZoneShape::Cylinder] {
+                assert_eq!(
+                    look_parts(ZoneLook::Frame, role, shape, size),
+                    frame_parts(role, shape, size)
+                );
+                assert_eq!(
+                    look_parts(ZoneLook::Ring, role, shape, size),
+                    ring_parts(role, shape, size)
+                );
+                assert!(look_parts(ZoneLook::None, role, shape, size).is_empty());
+                assert!(look_parts(ZoneLook::Unknown, role, shape, size).is_empty());
+            }
+        }
+    }
+
     #[test]
     fn bars_thicken_gently_and_within_bounds() {
         assert_eq!(bar_thickness(Vec3::splat(0.25)), MIN_BAR_M);
@@ -800,6 +1237,52 @@ mod tests {
         assert!(beam.attribute(Mesh::ATTRIBUTE_COLOR).is_some());
         let gem = octahedron(0.25, 0.35);
         assert_eq!(gem.count_vertices(), 24);
+        let arc = arc_mesh(0.05, 10);
+        assert_eq!(arc.count_vertices(), (4 + 1) * (10 + 1));
+        // 14 arcs take 3 steps each, 42 round the hoop: rounded up, never
+        // the 28 a rounded-down 2 would give.
+        assert_eq!(arc_mesh(0.05, 14).count_vertices(), (3 + 1) * (10 + 1));
         assert!(gem.attribute(Mesh::ATTRIBUTE_NORMAL).is_some());
+    }
+
+    /// A piece hung under a node the world never spawns - a road network,
+    /// an unknown kind - is not pictured, as a world draws nothing there;
+    /// the same piece at the root is (#1991 critic L1).
+    #[test]
+    fn a_piece_under_a_node_the_world_never_spawns_is_not_pictured() {
+        use bevy::ecs::world::CommandQueue;
+        let gate = Generator::from_kind(GeneratorKind::Zone(crate::pds::ZoneParams {
+            course: "loop".to_owned(),
+            ..Default::default()
+        }));
+        let pictured = |tree: &Generator| {
+            let mut world = World::new();
+            let parent = world.spawn(Transform::default()).id();
+            let mut looks = LookAssets::default();
+            let mut meshes = Assets::<Mesh>::default();
+            let mut materials = Assets::<StandardMaterial>::default();
+            let mut queue = CommandQueue::default();
+            {
+                let mut commands = Commands::new(&mut queue, &world);
+                picture_looks(
+                    &mut commands,
+                    parent,
+                    tree,
+                    &mut looks,
+                    &mut meshes,
+                    &mut materials,
+                );
+            }
+            queue.apply(&mut world);
+            world.query::<&Mesh3d>().iter(&world).count()
+        };
+        assert!(pictured(&gate) > 0, "a zone at the root is pictured");
+        for mut holder in [
+            Generator::from_kind(GeneratorKind::RoadNetwork(Default::default())),
+            Generator::from_kind(GeneratorKind::Unknown),
+        ] {
+            holder.children.push(gate.clone());
+            assert_eq!(pictured(&holder), 0, "{:?}", holder.kind);
+        }
     }
 }

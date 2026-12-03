@@ -1290,7 +1290,8 @@ mod tests {
     /// default look, and leaves an inert one (a scattered copy, a zone with
     /// no course) the bare anchor it was, but for a zone's World Editor
     /// outline (#1990, the test below); a zone whose look is `none` runs
-    /// with no frame. Each marker sits on the node the roster names.
+    /// with no frame, and one whose look is `ring` with its one hoop
+    /// (#1991). Each marker sits on the node the roster names.
     #[test]
     fn running_play_pieces_get_markers_and_looks_and_inert_ones_stay_bare() {
         use crate::pds::{ZoneLook, ZoneRole};
@@ -1306,12 +1307,14 @@ mod tests {
         start.children.push(Generator::default_cuboid());
         start.children.push(token("gold"));
         let bare = with(zone("loop"), &|p| p.look = ZoneLook::None);
+        let ring = with(zone("loop"), &|p| p.look = ZoneLook::Ring);
         let record = record(
             vec![
                 ("start", start),
                 ("coin", token("gold")),
                 ("bare", bare),
                 ("inert", zone("")),
+                ("ring", ring),
             ],
             vec![
                 absolute("start"),
@@ -1319,6 +1322,7 @@ mod tests {
                 scatter("coin"),
                 absolute("bare"),
                 absolute("inert"),
+                absolute("ring"),
             ],
         );
         let roster = PlayRoster::of(&record);
@@ -1340,7 +1344,9 @@ mod tests {
                 continue;
             }
             let kind = match (&marker.generator_ref[..], marker.path.as_slice()) {
-                ("start", []) | ("coin", []) | ("bare", []) | ("inert", []) => "root",
+                ("start", []) | ("coin", []) | ("bare", []) | ("inert", []) | ("ring", []) => {
+                    "root"
+                }
                 ("start", [1]) => "nested coin",
                 _ => continue,
             };
@@ -1368,11 +1374,23 @@ mod tests {
                 ("bare".into(), "root", 3, true, 0),
                 ("coin".into(), "root", 1, true, 1),
                 ("inert".into(), "root", 4, false, 0),
+                // The ring's one amber hoop.
+                ("ring".into(), "root", 5, true, 1),
                 ("start".into(), "nested coin", 0, true, 1),
                 // An arch's two posts and beam, and the cube hung below.
                 ("start".into(), "root", 0, true, 4),
             ]
         );
+        // The ring's hoop carries its built paint, for the glow and the dim.
+        let mut zones = world.query::<(&crate::world_builder::PrimMarker, &Children)>();
+        let ring_paints: Vec<crate::play::looks::Paint> = zones
+            .iter(world)
+            .filter(|(marker, _)| marker.generator_ref == "ring" && marker.path.is_empty())
+            .flat_map(|(_, children)| children.iter())
+            .filter_map(|child| world.get::<crate::play::looks::FramePaint>(child))
+            .map(|paint| paint.0)
+            .collect();
+        assert_eq!(ring_paints, vec![crate::play::looks::Paint::Gate]);
         // The scattered coins (unit 2): bare anchors, every one.
         let mut copies = world.query::<(&PlacementUnit, Option<&PlayPiece>)>();
         let scattered: Vec<bool> = copies

@@ -853,7 +853,8 @@ fn settlement_member(generator_ref: &str) -> bool {
 
 /// The craft and the ground of the catalogue entry `name` names, where it
 /// serves a craft that takes room: its slug, or its slug with the `_2`,
-/// `_3`, ... a drop beside a different generator of that name is given
+/// `_3`, ... a drop beside a different generator of that name is given, as
+/// is every drop of a course gate after the first
 /// (`ui::inventory::drop::choose_room_generator_key`).
 fn craft_entry_named(name: &str) -> Option<(crate::catalogue::Craft, f32)> {
     let unsuffixed = name

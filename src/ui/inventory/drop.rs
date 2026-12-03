@@ -494,6 +494,13 @@ pub(crate) fn send_gift_offer(
 /// Equality is checked through `serde_json::to_value` because `Generator`
 /// doesn't derive `PartialEq` - same pattern the inventory's dirty diff uses.
 ///
+/// A blueprint holding a course gate never shares (#1991): a gate's order
+/// is its generator's, so two placements of one gate generator are one gate
+/// at one order - alternatives, not a sequence - and the World Editor's
+/// "Renumber gates", which numbers each node once, cannot set them apart.
+/// Each drop of a gate is keyed a generator of its own instead (`_2`, `_3`,
+/// …), ready to be numbered.
+///
 /// Crate-visible for the agent's `place` (#1422, #1855), which is a drop
 /// with no mouse - of a catalogue entry or an inventory thing - and keys
 /// what it places by this same rule.
@@ -503,8 +510,10 @@ pub(crate) fn choose_room_generator_key(
     new_gen: &Generator,
 ) -> String {
     use crate::pds::{limits::MAX_GENERATOR_NAME_CHARS, sanitize::names::with_suffix};
-    let same =
-        |held: &Generator| serde_json::to_value(held).ok() == serde_json::to_value(new_gen).ok();
+    let shares = !crate::play::check::holds_a_course_gate(new_gen);
+    let same = |held: &Generator| {
+        shares && serde_json::to_value(held).ok() == serde_json::to_value(new_gen).ok()
+    };
     // The name as the sanitiser keeps it (#1717): a raw name free here can
     // be cleaned onto a part's after this check, and the drop lost.
     let name = with_suffix(inventory_name, "", MAX_GENERATOR_NAME_CHARS);
@@ -936,5 +945,53 @@ mod place_drop_tests {
             "Cottage_3",
             "a third, different tree still gets a key of its own"
         );
+    }
+
+    /// #1991: every drop of a course gate is keyed a generator of its own,
+    /// so "Renumber gates" can give each its place - one gate generator
+    /// placed twice is one gate. Every other piece still shares: a token
+    /// placed twelve times is twelve pieces, and a lap arch has no order.
+    #[test]
+    fn each_drop_of_a_course_gate_keys_a_generator_of_its_own() {
+        use crate::catalogue::CatalogueEntry;
+        use crate::catalogue::items::play::{
+            coin::Coin, gate_arch::GateArch, gate_ring::GateRing, lap_arch::LapArch,
+        };
+        let mut existing: HashMap<String, Generator> = HashMap::new();
+        let keep = |existing: &mut HashMap<String, Generator>, slug: &str, tree: Generator| {
+            let key = choose_room_generator_key(existing, slug, &tree);
+            existing.insert(key.clone(), tree);
+            key
+        };
+        for (slug, gate) in [
+            ("play_gate_arch", GateArch.build("")),
+            ("play_gate_ring", GateRing.build("")),
+        ] {
+            let keys: Vec<String> = (0..3)
+                .map(|_| keep(&mut existing, slug, gate.clone()))
+                .collect();
+            assert_eq!(
+                keys,
+                [slug.to_owned(), format!("{slug}_2"), format!("{slug}_3")],
+                "each {slug} is a gate of its own"
+            );
+        }
+        // A gate under another part counts too.
+        let kind = crate::ui::room::construct::make_default_for_kind;
+        let mut carrier = Generator::from_kind(kind("Cuboid"));
+        carrier.children.push(GateArch.build(""));
+        let first = keep(&mut existing, "carrier", carrier.clone());
+        assert_ne!(keep(&mut existing, "carrier", carrier), first);
+        for (slug, piece) in [
+            ("play_coin", Coin.build("")),
+            ("play_lap_arch", LapArch.build("")),
+        ] {
+            let first = keep(&mut existing, slug, piece.clone());
+            assert_eq!(
+                keep(&mut existing, slug, piece),
+                first,
+                "{slug} still shares"
+            );
+        }
     }
 }

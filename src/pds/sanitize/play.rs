@@ -188,7 +188,7 @@ mod tests {
             ..live
         };
         assert!(!unknown_look.is_inert());
-        assert!(!unknown_look.look.draws_frame());
+        assert!(!unknown_look.look.draws_look());
     }
 
     /// A room holding hostile play pieces, sanitised, is what every peer

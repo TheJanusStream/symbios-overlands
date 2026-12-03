@@ -14,7 +14,9 @@ kept only once saved ([saving.md](saving.md)).
   `A room set /generators/<name> '<json>'`, then `A place <name> --at X Z
   --yaw D`. `place` takes a generator already in the record by its name.
   Every placement of one generator shares it: editing the generator changes
-  every copy, and a catalogue entry placed twice is one generator.
+  every copy, and a catalogue entry placed twice is one generator - unless
+  it holds a course gate, which gets a generator of its own each time (see
+  "Courses and hunts").
 - **A thing in your inventory** (#1855) - a gift you accepted, a build you
   stashed: `A place "<item name>" --at X Z --yaw D`, the name exactly as
   `A inventory` lists it. It lands as a drop from the Inventory window
@@ -982,8 +984,14 @@ under "Courses and hunts".
   (default), `foot`, `car`, `boat` or `air`; only the start a run begins
   at is read. `look` is `frame` (default: an arch on posts drawn to the
   zone, a green beam for a start, amber for a gate, chequered for a finish;
-  a hoop on posts for a cylinder) or `none` (only the zone's own children
-  show). Children decorate it, as on any part.
+  a hoop on posts for a cylinder), `ring` (a hoop inside the zone to fly or
+  drive through: upright across a box, as wide as the smaller of its width
+  and height, through the middle of its depth; level round a cylinder's rim
+  at half its height; green, amber, or light and dark segments for a
+  finish; on the ground a box's ring touches it at its lowest point and
+  dips into a slope there, so hang rings above the ground and use arches
+  on a slope) or `none` (only the zone's own children show). Children
+  decorate it, as on any part.
 - **A collectible**, `network.symbios.gen.collectible`: a token floating
   1 m above its origin, turning and bobbing. `hunt` is the name its pieces
   share (at most 32 characters; none does nothing); `token` is `coin`
@@ -1001,6 +1009,23 @@ under "Courses and hunts".
    "token": "seed"}
   ```
 
+- **Ready pieces** are in the catalogue (`A catalogue course`, `A catalogue
+  hunt`): `play_start_arch`, `play_gate_arch` and `play_finish_arch` (6 by 4
+  by 2 m arches), `play_gate_ring` (a gate drawn as a ring, 8 by 8 by 2 m,
+  for flying through), `play_lap_arch` (a finish and a start in one volume,
+  for a circuit: each pass after the gates records the lap and starts the
+  next; it needs at least one gate), and the tokens `play_coin`, `play_seed`
+  and `play_gem`. Every zone is in the course `Course` and every token in
+  the hunt `Hunt`, so they run as soon as they are placed. `A place <slug>`
+  stands one. A slug placed twice is one generator, but **each `place` of a
+  gate piece makes a generator of its own** - `play_gate_arch`, then
+  `play_gate_arch_2`, `play_gate_arch_3` - because a gate's order is its
+  generator's. They all start at order 1, alternatives rather than a
+  sequence, until each gets its place: `A room set
+  /generators/play_gate_arch_2/order 2`, and so on. Tokens share one
+  generator, and that is fine: placed twelve times, it is twelve pieces.
+  `render --catalogue <slug>` draws a piece's frame, ring or token as a
+  world does.
 - **Only a placement of its own runs a piece**: `place` makes one. A
   scattered, gridded or instance-set copy runs nothing, and neither does a
   piece in an item that is not placed. A world runs its first 8 course names
@@ -1019,7 +1044,9 @@ under "Courses and hunts".
   Entering the start again starts the run again; entering the finish
   before the last gate does nothing. **A course with no gates whose start
   and finish overlap times about 0 s**: entering the start begins a run
-  and the finish ends it at once. Keep them apart, or put a gate between.
+  and the finish ends it at once - or, where the two are one volume (a
+  lone `play_lap_arch`), a step out and back in counts as a lap. Keep them
+  apart, or put a gate between.
 - **Which body counts**: `foot` is people and four-legged bodies that
   cannot fly; `air` is the helicopter, the airship, the aeroplane and **any
   body on its feet that can fly, even while it walks** (`status.flight` is

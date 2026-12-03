@@ -218,6 +218,14 @@ cues. People gesture, too, with nothing to learn: say hello in chat and your
 avatar waves - there is no slash-command vocabulary, just four gestures the
 keywords of ordinary conversation reach for.
 
+**Something to do once you arrive.** An owner can lay a timed course through
+their world - a start, gates passed in order, a finish, on foot, on wheels or
+in the air - or hide coins, seeds and gems for a hunt, from the World Editor
+or with ready pieces from the Catalogue. Every visitor runs them on their own
+computer, the next gate glowing ahead of them, against a clock that counts the
+physics' own steps, and keeps their best times in their account; a guest's
+best times come with them when they sign in.
+
 **Persistence and gifting.** Inventories live on your PDS. Stash a custom-tuned
 palm or a whole house you built, carry it across the network, and drag it onto
 a peer's row in the People panel to gift it. A built-in Catalogue ships a

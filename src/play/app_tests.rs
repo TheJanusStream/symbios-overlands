@@ -619,3 +619,189 @@ fn the_next_gate_glows_a_passed_one_dims_and_all_come_back() {
     assert_eq!(built(&app, start), start_built);
     assert_eq!(built(&app, other), other_built);
 }
+
+/// A zone of `course` with a ring (#1991), its parts spawned by the looks'
+/// own spawn, as the dispatch spawns them for a running zone, hung under
+/// its node; returns the node and its parts.
+fn ringed_zone(
+    app: &mut App,
+    course: &str,
+    role: ZoneRole,
+    order: u32,
+    z: f32,
+) -> (Entity, Vec<Entity>) {
+    use bevy::ecs::system::RunSystemOnce;
+    let params = crate::pds::ZoneParams {
+        role,
+        order,
+        course: course.into(),
+        look: crate::pds::ZoneLook::Ring,
+        size: crate::pds::Fp3([6.0, 4.0, 2.0]),
+        ..Default::default()
+    };
+    let parts = app
+        .world_mut()
+        .run_system_once(
+            move |mut commands: Commands,
+                  mut looks: ResMut<looks::LookAssets>,
+                  mut meshes: ResMut<Assets<Mesh>>,
+                  mut materials: ResMut<Assets<StandardMaterial>>| {
+                looks::spawn_look_parts(
+                    &mut commands,
+                    &mut looks,
+                    &mut meshes,
+                    &mut materials,
+                    &params,
+                )
+            },
+        )
+        .expect("the parts spawn");
+    let node = app
+        .world_mut()
+        .spawn((
+            PlayZone {
+                course: course.into(),
+                role,
+                order,
+                vehicles: ZoneVehicles::Any,
+                volume: ZoneVolume {
+                    shape: ZoneShape::Box,
+                    size: Vec3::new(6.0, 4.0, 2.0),
+                },
+            },
+            GlobalTransform::from_translation(Vec3::new(0.0, 0.0, z)),
+            Visibility::Inherited,
+        ))
+        .add_children(&parts)
+        .id();
+    (node, parts)
+}
+
+/// A ring is drawn with the frame's parts (#1991): each carries its built
+/// paint, so the next gate's ring glows, a passed one dims, a finish's
+/// light and dark segments glow once it is next, and all come back as
+/// built when the run ends - as an arch's do.
+#[test]
+fn a_rings_parts_glow_and_dim_as_an_arch_does() {
+    let mut app = app();
+    app.init_resource::<looks::LookAssets>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .init_resource::<Assets<Mesh>>()
+        .add_systems(Update, shade::shade_zones);
+    framed_zone(&mut app, "loop", ZoneRole::Start, 0, 0.0);
+    let (_, gate) = ringed_zone(&mut app, "loop", ZoneRole::Gate, 1, 10.0);
+    let (_, finish) = ringed_zone(&mut app, "loop", ZoneRole::Finish, 0, 20.0);
+    let paints = |parts: &[Entity]| -> Vec<looks::Paint> {
+        parts
+            .iter()
+            .map(|part| {
+                app.world()
+                    .get::<looks::FramePaint>(*part)
+                    .expect("a paint")
+                    .0
+            })
+            .collect()
+    };
+    assert_eq!(paints(&gate), vec![looks::Paint::Gate], "one amber hoop");
+    let finish_paints = paints(&finish);
+    assert!(finish_paints.len() >= 8, "{finish_paints:?}");
+    assert!(finish_paints.contains(&looks::Paint::FinishLight));
+    assert!(finish_paints.contains(&looks::Paint::FinishDark));
+    let built = |app: &App, parts: &[Entity]| -> Vec<Handle<StandardMaterial>> {
+        parts.iter().map(|part| material(app, *part)).collect()
+    };
+    let (gate_built, finish_built) = (built(&app, &gate), built(&app, &finish));
+
+    let body = body(&mut app, -5.2);
+    hold(&mut app);
+    walk(&mut app, body, -5.2, 0.3);
+    app.world_mut().run_schedule(Update);
+    let glowing = built(&app, &gate);
+    assert_ne!(glowing, gate_built, "the next gate's ring glows");
+    assert_eq!(built(&app, &finish), finish_built, "the finish is not next");
+
+    walk(&mut app, body, 0.3, 12.0);
+    app.world_mut().run_schedule(Update);
+    let dimmed = built(&app, &gate);
+    assert!(
+        dimmed != gate_built && dimmed != glowing,
+        "the passed ring dims"
+    );
+    let lit = built(&app, &finish);
+    assert!(
+        lit.iter().zip(&finish_built).all(|(now, was)| now != was),
+        "every segment of the finish's ring glows"
+    );
+
+    walk(&mut app, body, 12.0, 25.3);
+    assert!(finished(&events(&mut app)).is_some());
+    app.world_mut().run_schedule(Update);
+    assert_eq!(built(&app, &gate), gate_built, "back as built");
+    assert_eq!(built(&app, &finish), finish_built);
+}
+
+/// The Lap arch (#1991): a finish and a start in one volume, as the
+/// catalogue piece builds them (a start child at the finish's own pose),
+/// with a gate out along the way. Every crossing of the arch enters both
+/// at the same instant, and the runtime takes the finish first: the first
+/// crossing starts the run (no run to finish), and each later one, after
+/// the gate, records the lap and starts the next.
+#[test]
+fn a_lap_arch_records_each_lap_and_starts_the_next() {
+    let mut app = app();
+    let arch = GlobalTransform::from_translation(Vec3::ZERO);
+    // The child's world pose as the hierarchy makes it: the parent's times
+    // its own identity, bit for bit the parent's.
+    let child = arch * GlobalTransform::IDENTITY;
+    assert_eq!(arch, child);
+    for (role, at) in [(ZoneRole::Finish, arch), (ZoneRole::Start, child)] {
+        app.world_mut().spawn((
+            PlayZone {
+                course: "loop".into(),
+                role,
+                order: 1,
+                vehicles: ZoneVehicles::Any,
+                volume: ZoneVolume {
+                    shape: ZoneShape::Box,
+                    size: Vec3::new(6.0, 4.0, 2.0),
+                },
+            },
+            at,
+            Visibility::Inherited,
+        ));
+    }
+    zone(&mut app, ZoneRole::Gate, 1, 10.0, ZoneVehicles::Any);
+    let body = body(&mut app, -5.2);
+    hold(&mut app);
+
+    // Out through the arch to the gate: the run starts, the gate passes.
+    walk(&mut app, body, -5.2, 12.0);
+    let out = events(&mut app);
+    assert!(
+        matches!(out.first(), Some(PlayEvent::RunStarted { .. })),
+        "{out:?}"
+    );
+    assert!(finished(&out).is_none(), "{out:?}");
+    assert!(
+        out.iter()
+            .any(|event| matches!(event, PlayEvent::GatePassed { .. })),
+        "{out:?}"
+    );
+
+    // Back through the arch: the lap is recorded, then the next one starts.
+    walk(&mut app, body, 12.0, -5.2);
+    let back = events(&mut app);
+    let finish_at = back
+        .iter()
+        .position(|event| matches!(event, PlayEvent::RunFinished { .. }))
+        .unwrap_or_else(|| panic!("the lap is recorded: {back:?}"));
+    let start_at = back
+        .iter()
+        .position(|event| matches!(event, PlayEvent::RunStarted { .. }))
+        .unwrap_or_else(|| panic!("the next lap starts: {back:?}"));
+    assert!(finish_at < start_at, "{back:?}");
+    assert!(
+        finished(&back).is_some_and(|seconds| seconds > 0.1),
+        "{back:?}"
+    );
+}

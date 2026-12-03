@@ -708,6 +708,45 @@ fn play_pieces_with_every_field_set_round_trip() {
     assert_eq!(back.generators.get("finish"), Some(&gate));
 }
 
+/// The ring look (#1991) is the string `"ring"` and reads back as itself,
+/// beside `"none"`; the frame, the default, stays off the wire, so a world
+/// that names no ring writes the bytes it wrote before the ring existed.
+#[test]
+fn a_zones_ring_look_round_trips_and_the_frame_stays_off_the_wire() {
+    use symbios_overlands::pds::{ZoneLook, ZoneParams};
+    for (look, wire) in [
+        (
+            ZoneLook::Ring,
+            r#"{"$type":"network.symbios.gen.zone","size":[80000,80000,20000],"course":"Sky","look":"ring"}"#,
+        ),
+        (
+            ZoneLook::None,
+            r#"{"$type":"network.symbios.gen.zone","size":[80000,80000,20000],"course":"Sky","look":"none"}"#,
+        ),
+        (
+            ZoneLook::Frame,
+            r#"{"$type":"network.symbios.gen.zone","size":[80000,80000,20000],"course":"Sky"}"#,
+        ),
+    ] {
+        let zone = GeneratorKind::Zone(ZoneParams {
+            size: Fp3([8.0, 8.0, 2.0]),
+            course: "Sky".into(),
+            look,
+            ..ZoneParams::default()
+        });
+        assert_eq!(
+            serde_json::to_string(&zone).expect("writes"),
+            wire,
+            "{look:?}"
+        );
+        assert_eq!(
+            serde_json::from_str::<GeneratorKind>(wire).expect("reads"),
+            zone,
+            "{look:?}"
+        );
+    }
+}
+
 /// Defaults stay off the wire, unambiguously: a default zone writes only
 /// its size, a default collectible nothing but its tag, and both read back
 /// as the defaults - as does a bare tag with no size at all.

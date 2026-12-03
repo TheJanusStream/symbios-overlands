@@ -242,6 +242,18 @@ fn spawn_entries(
             false,
             None,
         );
+        // A play piece's frame, ring or token (#1991), as the turntable
+        // draws it, so its box is the one a picture of it shows.
+        if let Some(looks) = deps.caches.play_looks.as_deref_mut() {
+            crate::play::looks::picture_looks(
+                &mut commands,
+                root,
+                &generator,
+                looks,
+                &mut meshes,
+                &mut materials,
+            );
+        }
     }
 }
 
