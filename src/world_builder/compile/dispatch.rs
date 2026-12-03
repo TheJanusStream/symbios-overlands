@@ -353,6 +353,18 @@ fn spawn_node(
         GeneratorKind::Gateway { size } => Some(
             crate::world_builder::gateway::spawn_gateway_entity(ctx, size, transform),
         ),
+        // The play kit's pieces (#1987) spawn inert for now: an anchor at
+        // the node's pose for its children (decoration) to hang from, and
+        // nothing of their own - no sensor, no frame, no token until the
+        // runs come (#1988). In avatar mode (an instance set's template)
+        // the anchor is not the room's to sweep, as a primitive's is not.
+        GeneratorKind::Zone(_) | GeneratorKind::Collectible(_) => {
+            let mut anchor = ctx.commands.spawn((transform, Visibility::default()));
+            if !ctx.avatar_mode {
+                anchor.insert((RoomEntity, PlacementUnit(ctx.placement_index)));
+            }
+            Some(anchor.id())
+        }
         crate::for_each_primitive!(pattern {}) => {
             Some(spawn_primitive_entity(ctx, &generator.kind, transform))
         }

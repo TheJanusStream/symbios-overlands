@@ -316,6 +316,8 @@ fn kept_afar(kind: &GeneratorKind) -> bool {
             | GeneratorKind::RoadNetwork(_)
             | GeneratorKind::Portal { .. }
             | GeneratorKind::Gateway { .. }
+            | GeneratorKind::Zone(_)
+            | GeneratorKind::Collectible(_)
             | GeneratorKind::ParticleSystem(_)
             | GeneratorKind::Sign { .. }
             | GeneratorKind::Unknown

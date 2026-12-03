@@ -15,8 +15,8 @@
 //! Per-domain impls live in the sibling modules - [`transform`],
 //! [`material`], [`terrain`] (with its [`grass`] group, #1700), [`water`],
 //! [`sign`], [`particles`], [`primitive`], [`contact_effects`], [`spin`],
-//! [`slide`] and [`swell`] (#1935) and [`light`] (a node's light source,
-//! #1921) - with
+//! [`slide`] and [`swell`] (#1935), [`light`] (a node's light source,
+//! #1921) and [`play`] (the play kit's zones and collectibles, #1987) - with
 //! [`common`] holding
 //! shared clamp helpers (NaN-finite checks, allow-list filters) and
 //! [`limits`] holding every numeric bound as a `pub const` so callers
@@ -37,6 +37,7 @@ mod material;
 pub mod names;
 mod particles;
 mod paths;
+mod play;
 mod primitive;
 mod sign;
 pub(crate) use sign::{is_fetchable_endpoint, is_fetchable_reference, refusal_reason};
@@ -268,6 +269,8 @@ pub fn sanitize_kind_with(kind: &mut GeneratorKind, max_dim: f32) {
                 *axis = common::clamp_finite(*axis, 0.25, 50.0, 2.5);
             }
         }
+        GeneratorKind::Zone(zone) => zone.sanitize(),
+        GeneratorKind::Collectible(piece) => piece.sanitize(),
         crate::for_each_primitive!(pattern {}) => sanitize_primitive(kind, max_dim),
         GeneratorKind::Water { surface } => sanitize_water(surface),
         GeneratorKind::RoadNetwork(config) => sanitize_road(config),
@@ -472,7 +475,8 @@ pub fn sanitize_generator(generator: &mut Generator) {
 /// Avatar-specific sanitiser. Reuses [`sanitize_generator_node`]'s
 /// depth, total-node, and per-kind clamps, then walks the tree and
 /// rewrites every kind that is forbidden inside an avatar's visual
-/// subtree (Terrain, Water, Portal) into a default cuboid.
+/// subtree (Terrain, Water, Portal, Gateway, Zone, Collectible) into a
+/// default cuboid.
 ///
 /// Terrain / Water / Portal are excluded by design. Terrain owns the
 /// world heightmap; allowing it inside an avatar would either spawn a
@@ -481,7 +485,10 @@ pub fn sanitize_generator(generator: &mut Generator) {
 /// space - meaningless on a vehicle. Portal would let an avatar carry
 /// a moving travel target into another peer's space, which is both
 /// abusive (drag a stranger through your portal) and confusing (the
-/// portal moves with the player).
+/// portal moves with the player). Gateway shares Portal's reason, and the
+/// play kit's Zone and Collectible (#1987) are excluded too: a body must
+/// never carry a course's gate or a hunt's token into another world. Each
+/// is rewritten to a default cuboid, its children kept.
 ///
 /// Primitives + LSystem + Shape all round-trip; the avatar spawn path
 /// (`world_builder::avatar_spawn::spawn_avatar_visuals_subtree`)
@@ -572,13 +579,17 @@ pub fn accumulated_scale(node: &Generator) -> f32 {
 
 fn enforce_avatar_kinds(node: &mut Generator) {
     // Gateway shares Portal's exclusion rationale: an avatar carrying a
-    // travel zone into someone else's space is the same abuse shape.
+    // travel zone into someone else's space is the same abuse shape. The
+    // play kit's zone and collectible (#1987) likewise: an avatar must never
+    // carry a course's gate or a hunt's token into another world.
     if matches!(
         &node.kind,
         GeneratorKind::Terrain(_)
             | GeneratorKind::Water { .. }
             | GeneratorKind::Portal { .. }
             | GeneratorKind::Gateway { .. }
+            | GeneratorKind::Zone(_)
+            | GeneratorKind::Collectible(_)
     ) {
         node.kind = GeneratorKind::default_cuboid();
     }

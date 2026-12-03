@@ -341,3 +341,171 @@ fn scatter_bounds_remains_deliberately_closed() {
     let result: Result<ScatterBounds, _> = serde_json::from_str(r#"{ "type": "galaxy" }"#);
     assert!(result.is_err());
 }
+
+// ---------------------------------------------------------------------------
+// The play kit (#1987): two tags the open union knows, and string enums
+// below them that stay open too.
+// ---------------------------------------------------------------------------
+
+/// The two play-kit tags decode as their kinds, not as `Unknown` - a client
+/// built before them decodes them as `Unknown` instead, the stand-in below
+/// showing how, and so refuses to save or broadcast the room (#1111).
+#[test]
+fn the_play_kit_tags_are_known() {
+    let json = r#"{
+        "$type": "network.symbios.overlands.room",
+        "environment": {},
+        "generators": {
+            "start": { "$type": "network.symbios.gen.zone", "role": "start", "course": "Loop" },
+            "coin": { "$type": "network.symbios.gen.collectible", "hunt": "Coins" }
+        },
+        "placements": [],
+        "traits": {}
+    }"#;
+    let room: RoomRecord = serde_json::from_str(json).expect("decodes");
+    assert!(matches!(
+        room.generators["start"].kind,
+        GeneratorKind::Zone(_)
+    ));
+    assert!(matches!(
+        room.generators["coin"].kind,
+        GeneratorKind::Collectible(_)
+    ));
+    assert!(serde_json::to_string(&room).is_ok(), "and writes back");
+
+    /// The kind union as a build before #1987 declares it, in short.
+    #[derive(serde::Deserialize, Debug)]
+    #[serde(tag = "$type")]
+    enum OldKind {
+        #[serde(rename = "network.symbios.gen.gateway")]
+        Gateway {},
+        #[serde(other)]
+        Unknown,
+    }
+    for tag in [
+        "network.symbios.gen.zone",
+        "network.symbios.gen.collectible",
+    ] {
+        let old: OldKind = serde_json::from_value(serde_json::json!({ "$type": tag }))
+            .expect("an old build decodes the tag");
+        assert!(matches!(old, OldKind::Unknown), "{tag}: {old:?}");
+    }
+}
+
+/// A value a newer client adds to one of the play kit's string enums - a
+/// shape, a role, a body class, a look, a token - does not fail the record:
+/// it decodes as that enum's `Unknown`, the piece is inert (an unknown look
+/// only draws no frame), the sanitiser keeps it, and like every `Unknown`
+/// it refuses to be written back (#1111).
+#[test]
+fn an_unknown_value_inside_a_play_piece_is_inert() {
+    use symbios_overlands::pds::{
+        CollectibleToken, ZoneLook, ZoneRole, ZoneShape, ZoneVehicles, sanitize_generator,
+    };
+    let json = r#"{
+        "$type": "network.symbios.overlands.room",
+        "environment": {},
+        "generators": {
+            "shape": { "$type": "network.symbios.gen.zone", "course": "A", "shape": "torus" },
+            "role": { "$type": "network.symbios.gen.zone", "course": "A", "role": "lap" },
+            "body": { "$type": "network.symbios.gen.zone", "course": "A", "vehicles": "submarine" },
+            "look": { "$type": "network.symbios.gen.zone", "course": "A", "look": "neon" },
+            "token": { "$type": "network.symbios.gen.collectible", "hunt": "B", "token": "star" }
+        },
+        "placements": [],
+        "traits": {}
+    }"#;
+    let mut room: RoomRecord = serde_json::from_str(json).expect("an unknown value decodes");
+    for generator in room.generators.values_mut() {
+        sanitize_generator(generator);
+    }
+    let zone = |key: &str| match &room.generators[key].kind {
+        GeneratorKind::Zone(zone) => zone.clone(),
+        other => panic!("{key} stays a zone: {other:?}"),
+    };
+    assert_eq!(zone("shape").shape, ZoneShape::Unknown);
+    assert_eq!(zone("role").role, ZoneRole::Unknown);
+    assert_eq!(zone("body").vehicles, ZoneVehicles::Unknown);
+    assert_eq!(zone("look").look, ZoneLook::Unknown);
+    for key in ["shape", "role", "body"] {
+        assert!(zone(key).is_inert(), "{key}");
+    }
+    assert!(
+        !zone("look").is_inert(),
+        "a look does not change what it does"
+    );
+    assert!(!zone("look").look.draws_frame());
+    let GeneratorKind::Collectible(piece) = &room.generators["token"].kind else {
+        panic!("the token stays a collectible");
+    };
+    assert_eq!(piece.token, CollectibleToken::Unknown);
+    assert!(piece.is_inert());
+
+    for (key, generator) in &room.generators {
+        assert!(
+            serde_json::to_string(generator).is_err(),
+            "{key}: an unknown value is not written back"
+        );
+    }
+    assert!(serde_json::to_string(&room).is_err());
+}
+
+/// #1987, critic M2. A field a play piece's build does not know - a newer
+/// client's `laps` on a zone, a misspelt `corse` - is not dropped when the
+/// record is written back, as an unknown optional field elsewhere is: the
+/// piece keeps its name, is inert, the sanitiser keeps it, and the record
+/// refuses to be written, with a sentence that names the field. The members
+/// the generator itself knows (a transform, children) stay the generator's,
+/// never taken for unknown fields.
+#[test]
+fn an_unknown_field_on_a_play_piece_refuses_the_write_back() {
+    use symbios_overlands::pds::record_size::wire_ready;
+    use symbios_overlands::pds::{Generator, ZoneParams, sanitize_generator};
+
+    let mut zone = Generator::from_kind(GeneratorKind::Zone(ZoneParams {
+        course: "Loop".into(),
+        ..ZoneParams::default()
+    }));
+    zone.transform.translation.0 = [3.0, 1.0, -2.0];
+    zone.children
+        .push(Generator::from_kind(GeneratorKind::default_cuboid()));
+    let mut wire = serde_json::to_value(&zone).expect("a known zone writes");
+    let known: Generator = serde_json::from_value(wire.clone()).expect("reads");
+    assert_eq!(
+        known, zone,
+        "a generator's own members are not unknown fields"
+    );
+
+    wire["laps"] = 3.into();
+    wire["corse"] = "Loop".into();
+    let mut newer: Generator = serde_json::from_value(wire).expect("an unknown field decodes");
+    sanitize_generator(&mut newer);
+    let GeneratorKind::Zone(params) = &newer.kind else {
+        panic!("it stays a zone");
+    };
+    assert_eq!(params.unknown.names(), ["corse", "laps"]);
+    assert!(params.is_inert(), "never a guess at what `laps` means");
+    assert_eq!(newer.transform, zone.transform);
+    assert_eq!(newer.children, zone.children);
+    let error = serde_json::to_string(&newer)
+        .expect_err("not written back")
+        .to_string();
+    assert!(error.contains("cannot be serialized"), "{error}");
+    assert!(error.contains("`corse`, `laps`"), "{error}");
+
+    let piece: Generator = serde_json::from_value(serde_json::json!({
+        "$type": "network.symbios.gen.collectible", "hunt": "Coins", "glint": 2
+    }))
+    .expect("decodes");
+    let GeneratorKind::Collectible(params) = &piece.kind else {
+        panic!("it stays a collectible");
+    };
+    assert_eq!(params.unknown.names(), ["glint"]);
+    assert!(params.is_inert());
+
+    let mut room = RoomRecord::default_for_did("did:plc:unknown-field");
+    room.generators.insert("start".into(), newer);
+    room.generators.insert("coin".into(), piece);
+    let refusal = wire_ready(&room, "room").expect_err("the room refuses to save");
+    assert!(refusal.contains("newer version"), "{refusal}");
+}

@@ -328,6 +328,10 @@ pub(super) fn thing_kind(generator: &Generator) -> Option<&'static str> {
     Some(match generator.kind {
         GeneratorKind::Sign { .. } => "sign",
         GeneratorKind::LSystem { .. } => "plant",
+        // The play kit's pieces (#1987), by their own word: neither is a
+        // structure to walk round.
+        GeneratorKind::Zone(_) => "zone",
+        GeneratorKind::Collectible(_) => "collectible",
         _ => "structure",
     })
 }

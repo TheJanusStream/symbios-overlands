@@ -16,6 +16,7 @@
 //! and its own `children` list is cleared at sanitisation time).
 
 use super::instances::{GrammarParams, InstanceCopy, InstanceSolid, InstanceVariant};
+use super::play::{CollectibleParams, ZoneParams};
 use super::prim::PropMeshType;
 use super::terrain::SovereignTerrainConfig;
 use super::texture::SovereignMaterialSettings;
@@ -1827,6 +1828,29 @@ pub enum GeneratorKind {
         size: Fp3,
     },
 
+    /// Play kit (#1987): a volume with a role in a course - its start, one
+    /// of its gates in order, or its finish - named by a `course` its
+    /// pieces share. See [`ZoneParams`] for the fields and what an unknown
+    /// value in one does. Like [`GeneratorKind::Portal`] it may carry
+    /// children for decoration; it is never part of an avatar (the
+    /// sanitiser turns it into a plain box there).
+    ///
+    /// A new kind rather than a field on every generator on purpose: a
+    /// client predating it decodes it as [`GeneratorKind::Unknown`] and so
+    /// refuses to save or broadcast the record (#1111) - loud, not lossy -
+    /// where an unknown optional field would be dropped silently by an old
+    /// client's save, erasing the owner's course.
+    #[serde(rename = "network.symbios.gen.zone")]
+    Zone(ZoneParams),
+
+    /// Play kit (#1987): a token that belongs to a hunt, named by a `hunt`
+    /// its pieces share. See [`CollectibleParams`]. Like a zone it may
+    /// carry children, is turned into a plain box in an avatar, and a
+    /// client predating it decodes it as [`GeneratorKind::Unknown`] and
+    /// refuses to save or broadcast the record (#1111).
+    #[serde(rename = "network.symbios.gen.collectible")]
+    Collectible(CollectibleParams),
+
     #[serde(rename = "network.symbios.gen.lsystem")]
     LSystem {
         source_code: String,
@@ -2559,6 +2583,8 @@ impl GeneratorKind {
             GeneratorKind::RoadNetwork(_) => "RoadNetwork",
             GeneratorKind::Portal { .. } => "Portal",
             GeneratorKind::Gateway { .. } => "Gateway",
+            GeneratorKind::Zone(_) => "Zone",
+            GeneratorKind::Collectible(_) => "Collectible",
             GeneratorKind::LSystem { .. } => "LSystem",
             GeneratorKind::Shape { .. } => "Shape",
             GeneratorKind::Cuboid { .. } => "Cuboid",
@@ -2602,6 +2628,8 @@ impl GeneratorKind {
             "RoadNetwork" => "Roads",
             "Portal" => "Portal",
             "Gateway" => "Gateway",
+            "Zone" => "Course zone",
+            "Collectible" => "Collectible",
             "LSystem" => "Plant",
             "Shape" => "Shape grammar",
             "Cuboid" => "Box",
@@ -2642,6 +2670,8 @@ impl GeneratorKind {
             "RoadNetwork" => "Streets and junctions, with buildings along them",
             "Portal" => "A doorway to somebody else's world",
             "Gateway" => "A doorway to the people you and the owner both follow",
+            "Zone" => "A course's start, gate or finish",
+            "Collectible" => "A token to find in a hunt - a coin, a seed or a gem",
             "LSystem" => "A tree, vine or shrub grown from a grammar",
             "Shape" => "A structure grown by rules - split, repeat, taper",
             "Cuboid" => "A box",

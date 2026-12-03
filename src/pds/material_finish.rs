@@ -121,6 +121,10 @@ pub(crate) fn node_materials_mut(kind: &mut GeneratorKind) -> Vec<&mut Sovereign
         | GeneratorKind::RoadNetwork(_)
         | GeneratorKind::Portal { .. }
         | GeneratorKind::Gateway { .. }
+        // A collectible's tint is the token's colour, not a weathered
+        // surface, and neither play piece carries a material (#1987).
+        | GeneratorKind::Zone(_)
+        | GeneratorKind::Collectible(_)
         | GeneratorKind::ParticleSystem(..)
         | GeneratorKind::Unknown => Vec::new(),
     }

@@ -2044,6 +2044,11 @@ fn draw_generator_detail(
         GeneratorKind::Gateway { size } => kind_section(ui, salt, title, false, |ui| {
             draw_gateway_editor(ui, size, dirty)
         }),
+        // The play kit's pieces (#1987) have no panel of their own yet
+        // (#1990); a record built elsewhere, by an agent, still opens here.
+        GeneratorKind::Zone(_) | GeneratorKind::Collectible(_) => {
+            ui.weak("No settings here yet - edit this piece in the Raw JSON tab.");
+        }
         GeneratorKind::Cuboid { size, common, .. } => {
             kind_section(ui, salt, title, face_opened, |ui| {
                 draw_primitive_cuboid(ui, size, edit!(common))

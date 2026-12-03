@@ -79,6 +79,42 @@ impl RawJsonBuffer {
             self.reseed(record);
         }
     }
+
+    /// The Parse button: read the text into `pending`, sanitised, and
+    /// re-seed from it. `false`, with the text kept and the reason shown,
+    /// when the text does not read or reads into a record that could not
+    /// be saved.
+    fn parse_into(&mut self, pending: &mut RoomRecord) -> bool {
+        let mut parsed = match serde_json::from_str::<RoomRecord>(&self.text) {
+            Ok(parsed) => parsed,
+            Err(e) => {
+                self.error = Some(format!("Invalid JSON schema: {e}"));
+                return false;
+            }
+        };
+        // Enforce the same bounds the network-ingress path applies - the
+        // raw JSON tab otherwise lets the owner bypass `sanitize()` and
+        // hand a 2 GiB grid_size or unbounded L-system iterations straight
+        // to the world compiler.
+        parsed.sanitize();
+        // A value or a field this build does not know reads in (as an
+        // `Unknown`, or as a play piece's unknown field) but is never
+        // written out (#1111). Taken into the record, a typo would make
+        // the world unsavable, and the save would blame a newer version
+        // for it (#1987): the text stays, and says why.
+        if let Err(e) = serde_json::to_vec(&parsed) {
+            self.error = Some(format!(
+                "Not parsed: something in this text is not known to this build (a misspelt \
+                 value or field name?), so the record could not be saved with it. ({e})"
+            ));
+            return false;
+        }
+        *pending = parsed;
+        // The record is now what was typed (modulo sanitize): re-seed so
+        // the buffer reads clean and shows what the sanitiser kept.
+        self.reseed(pending);
+        true
+    }
 }
 
 /// The one-line statement of the wire convention (#1212, finding 57). The
@@ -150,25 +186,10 @@ pub(super) fn draw_raw_tab(
             .add_enabled(edited, egui::Button::new("Parse into pending record"))
             .on_disabled_hover_text("The text matches the record - nothing to parse")
             .clicked()
+            && raw.parse_into(pending)
         {
-            match serde_json::from_str::<RoomRecord>(&raw.text) {
-                Ok(mut parsed) => {
-                    // Enforce the same bounds the network-ingress path
-                    // applies - the raw JSON tab otherwise lets the owner
-                    // bypass `sanitize()` and hand a 2 GiB grid_size or
-                    // unbounded L-system iterations straight to the world
-                    // compiler.
-                    parsed.sanitize();
-                    *pending = parsed;
-                    *dirty = true;
-                    label.set("raw JSON parse");
-                    // The record is now what was typed (modulo sanitize):
-                    // re-seed so the buffer reads clean and shows what the
-                    // sanitiser kept.
-                    raw.reseed(pending);
-                }
-                Err(e) => raw.error = Some(format!("Invalid JSON schema: {e}")),
-            }
+            *dirty = true;
+            label.set("raw JSON parse");
         }
         let discard = if edited {
             "Discard edits and refresh"
@@ -226,6 +247,58 @@ mod tests {
         raw.reseed(&other);
         assert!(!raw.is_edited());
         assert!(!raw.stale);
+    }
+
+    /// #1987, critic M1. A typo in a play piece's value (`"gaet"`) reads in
+    /// as `Unknown`, and one in a field name (`"corse"`) as an unknown
+    /// field; neither can be written back. Parse used to take such a record
+    /// in, and the save then refused it as "made by a newer version". Now
+    /// Parse refuses: the record stays as it was, the text stays as typed,
+    /// and the tab says what is wrong. The corrected text parses.
+    #[test]
+    fn a_parse_the_record_could_not_save_keeps_the_text() {
+        let record = record();
+        let mut pending = record.clone();
+        let mut raw = RawJsonBuffer::default();
+        raw.ensure_seeded(&pending);
+        let with_start = |start: serde_json::Value| {
+            let mut doc: serde_json::Value =
+                serde_json::from_str(&RawJsonBuffer::serialise(&record)).unwrap();
+            doc["generators"]["start"] = start;
+            serde_json::to_string_pretty(&doc).unwrap()
+        };
+
+        for (typed, named) in [
+            (
+                serde_json::json!({ "$type": "network.symbios.gen.zone", "course": "Loop", "role": "gaet" }),
+                "ZoneRole::Unknown",
+            ),
+            (
+                serde_json::json!({ "$type": "network.symbios.gen.zone", "corse": "Loop" }),
+                "`corse`",
+            ),
+        ] {
+            raw.text = with_start(typed);
+            let text = raw.text.clone();
+            assert!(!raw.parse_into(&mut pending), "{named}: refused");
+            assert_eq!(
+                RawJsonBuffer::serialise(&pending),
+                RawJsonBuffer::serialise(&record),
+                "{named}: the record is untouched"
+            );
+            assert_eq!(raw.text, text, "{named}: the text stays as typed");
+            let error = raw.error.clone().unwrap_or_default();
+            assert!(error.contains("not known to this build"), "{error}");
+            assert!(error.contains(named), "{error}");
+        }
+
+        raw.text = with_start(
+            serde_json::json!({ "$type": "network.symbios.gen.zone", "course": "Loop", "role": "start" }),
+        );
+        assert!(raw.parse_into(&mut pending), "{:?}", raw.error);
+        assert!(raw.error.is_none());
+        assert!(!raw.is_edited(), "re-seeded from the parsed record");
+        assert!(pending.generators.contains_key("start"));
     }
 
     /// The convention the tab states (finding 57): the ×10 000 integer

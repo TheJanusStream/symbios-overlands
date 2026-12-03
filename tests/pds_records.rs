@@ -643,3 +643,134 @@ fn assert_no_float_numbers(value: &serde_json::Value, path: &mut Vec<String>) {
         serde_json::Value::String(_) | serde_json::Value::Bool(_) | serde_json::Value::Null => {}
     }
 }
+
+// ---------------------------------------------------------------------------
+// The play kit's pieces (#1987)
+// ---------------------------------------------------------------------------
+
+/// A zone and a collectible with every field set write exactly these
+/// bytes - every enum a lower-case string, every number fixed-point - and
+/// read back as themselves.
+#[test]
+fn play_pieces_with_every_field_set_round_trip() {
+    use symbios_overlands::pds::{
+        CollectibleParams, CollectibleToken, Generator, ZoneLook, ZoneParams, ZoneRole, ZoneShape,
+        ZoneVehicles,
+    };
+    let zone = GeneratorKind::Zone(ZoneParams {
+        shape: ZoneShape::Cylinder,
+        size: Fp3([8.0, 3.5, 8.0]),
+        role: ZoneRole::Finish,
+        order: 7,
+        course: "Ridge run".into(),
+        vehicles: ZoneVehicles::Car,
+        look: ZoneLook::None,
+        ..ZoneParams::default()
+    });
+    let wire = serde_json::to_string(&zone).expect("writes");
+    assert_eq!(
+        wire,
+        r#"{"$type":"network.symbios.gen.zone","shape":"cylinder","size":[80000,35000,80000],"role":"finish","order":7,"course":"Ridge run","vehicles":"car","look":"none"}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<GeneratorKind>(&wire).expect("reads"),
+        zone
+    );
+
+    let piece = GeneratorKind::Collectible(CollectibleParams {
+        hunt: "Seeds of Purlieu".into(),
+        token: CollectibleToken::Seed,
+        tint: Fp3([0.2, 0.9, 0.4]),
+        ..CollectibleParams::default()
+    });
+    let wire = serde_json::to_string(&piece).expect("writes");
+    assert_eq!(
+        wire,
+        r#"{"$type":"network.symbios.gen.collectible","hunt":"Seeds of Purlieu","token":"seed","tint":[2000,9000,4000]}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<GeneratorKind>(&wire).expect("reads"),
+        piece
+    );
+
+    // As a node with decoration, inside a whole room, with no float.
+    let mut record = RoomRecord::default_for_did(TEST_DID);
+    let mut gate = Generator::from_kind(zone);
+    gate.children
+        .push(Generator::from_kind(GeneratorKind::default_cuboid()));
+    record.generators.insert("finish".into(), gate.clone());
+    record
+        .generators
+        .insert("seed".into(), Generator::from_kind(piece));
+    assert_no_floats(&record);
+    let back: RoomRecord =
+        serde_json::from_str(&serde_json::to_string(&record).expect("writes")).expect("reads");
+    assert_eq!(back.generators.get("finish"), Some(&gate));
+}
+
+/// Defaults stay off the wire, unambiguously: a default zone writes only
+/// its size, a default collectible nothing but its tag, and both read back
+/// as the defaults - as does a bare tag with no size at all.
+#[test]
+fn play_pieces_at_their_defaults_write_almost_nothing() {
+    use symbios_overlands::pds::{CollectibleParams, ZoneParams};
+    let zone = GeneratorKind::Zone(ZoneParams::default());
+    let wire = serde_json::to_string(&zone).expect("writes");
+    assert_eq!(
+        wire,
+        r#"{"$type":"network.symbios.gen.zone","size":[60000,40000,20000]}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<GeneratorKind>(&wire).expect("reads"),
+        zone
+    );
+    assert_eq!(
+        serde_json::from_str::<GeneratorKind>(r#"{"$type":"network.symbios.gen.zone"}"#)
+            .expect("a bare zone reads"),
+        zone
+    );
+
+    let piece = GeneratorKind::Collectible(CollectibleParams::default());
+    let wire = serde_json::to_string(&piece).expect("writes");
+    assert_eq!(wire, r#"{"$type":"network.symbios.gen.collectible"}"#);
+    assert_eq!(
+        serde_json::from_str::<GeneratorKind>(&wire).expect("reads"),
+        piece
+    );
+}
+
+/// #1987, critics L1 and L2. A gate order a `u32` cannot hold reads - wide,
+/// then saturating, as every wire number has since #1119 - for the
+/// sanitiser to clamp, so a negative or huge one never loses the record. A
+/// tint a hair off white writes as white does: not at all.
+#[test]
+fn a_gate_order_reads_wide_and_a_near_white_tint_elides() {
+    use symbios_overlands::pds::{CollectibleParams, Generator, limits, sanitize_generator};
+    for (order, read, held) in [
+        (-5_i64, 0_u32, 1_u32),
+        (5_000_000_000, u32::MAX, limits::MAX_GATE_ORDER),
+        (7, 7, 7),
+    ] {
+        let json = serde_json::json!({ "$type": "network.symbios.gen.zone", "order": order });
+        let kind: GeneratorKind = serde_json::from_value(json).expect("the order reads");
+        let GeneratorKind::Zone(zone) = &kind else {
+            panic!("a zone");
+        };
+        assert_eq!(zone.order, read, "{order} as read");
+        let mut generator = Generator::from_kind(kind);
+        sanitize_generator(&mut generator);
+        let GeneratorKind::Zone(zone) = &generator.kind else {
+            panic!("still a zone");
+        };
+        assert_eq!(zone.order, held, "{order} as held");
+    }
+
+    let piece = GeneratorKind::Collectible(CollectibleParams {
+        tint: Fp3([0.999_99, 1.0, 1.0]),
+        ..CollectibleParams::default()
+    });
+    assert_eq!(
+        serde_json::to_string(&piece).expect("writes"),
+        r#"{"$type":"network.symbios.gen.collectible"}"#
+    );
+}

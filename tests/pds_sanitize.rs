@@ -1443,3 +1443,116 @@ fn a_slide_or_swell_with_no_terms_is_written_as_none() {
         "a room's ceiling on a part's size"
     );
 }
+
+// ---------------------------------------------------------------------------
+// The play kit's pieces (#1987)
+// ---------------------------------------------------------------------------
+
+/// A hostile zone and collectible, as a room carries them: every field held
+/// to its bound, a cylinder given one spelling, names cleaned and cut, and a
+/// second pass the fixed point.
+#[test]
+fn play_pieces_are_clamped_and_settle() {
+    use symbios_overlands::pds::{
+        CollectibleParams, CollectibleToken, ZoneLook, ZoneParams, ZoneRole, ZoneShape,
+        ZoneVehicles,
+    };
+    let mut r = RoomRecord::default_for_did(TEST_DID);
+    r.generators.insert(
+        "gate".into(),
+        Generator::from_kind(GeneratorKind::Zone(ZoneParams {
+            shape: ZoneShape::Cylinder,
+            size: Fp3([f32::INFINITY, -4.0, 1.0]),
+            role: ZoneRole::Gate,
+            order: 0,
+            course: format!("\u{202D}{}\u{0007}", "Rennbahn ".repeat(10)),
+            vehicles: ZoneVehicles::Foot,
+            look: ZoneLook::Frame,
+            ..ZoneParams::default()
+        })),
+    );
+    r.generators.insert(
+        "coin".into(),
+        Generator::from_kind(GeneratorKind::Collectible(CollectibleParams {
+            hunt: "\u{200B}\u{200E}".into(),
+            token: CollectibleToken::Coin,
+            tint: Fp3([-1.0, f32::NAN, 0.5]),
+            ..CollectibleParams::default()
+        })),
+    );
+    r.sanitize();
+
+    let GeneratorKind::Zone(zone) = &r.generators["gate"].kind else {
+        panic!("a zone stays a zone");
+    };
+    assert_eq!(
+        zone.size,
+        Fp3([6.0, limits::MIN_ZONE_SIDE_M, 6.0]),
+        "a non-finite side takes its default, a negative one the floor, a \
+         cylinder's depth its diameter"
+    );
+    assert_eq!(zone.order, 1);
+    assert_eq!(zone.course.chars().count(), limits::MAX_PLAY_NAME_CHARS);
+    assert!(zone.course.starts_with("Rennbahn"), "{:?}", zone.course);
+    assert!(!zone.course.ends_with(' '), "{:?}", zone.course);
+
+    let GeneratorKind::Collectible(piece) = &r.generators["coin"].kind else {
+        panic!("a collectible stays a collectible");
+    };
+    assert_eq!(piece.hunt, "", "nothing visible is no hunt");
+    assert!(piece.is_inert());
+    assert_eq!(piece.tint, Fp3([0.0, 1.0, 0.5]));
+
+    let once = r.generators.clone();
+    r.sanitize();
+    assert_eq!(r.generators, once, "a second pass changes nothing");
+}
+
+/// The avatar rule: a body never carries a course's gate or a hunt's token
+/// into another world. Both become plain boxes, their decoration kept;
+/// room content keeps them.
+#[test]
+fn play_pieces_become_plain_boxes_in_an_avatar() {
+    use symbios_overlands::pds::{CollectibleParams, ZoneParams, sanitize_avatar_visuals};
+    let mut zone = Generator::from_kind(GeneratorKind::Zone(ZoneParams {
+        course: "Loop".into(),
+        ..ZoneParams::default()
+    }));
+    zone.children
+        .push(Generator::from_kind(GeneratorKind::Collectible(
+            CollectibleParams {
+                hunt: "Coins".into(),
+                ..CollectibleParams::default()
+            },
+        )));
+    zone.children[0]
+        .children
+        .push(Generator::from_kind(GeneratorKind::Sphere {
+            radius: Fp(0.5),
+            resolution: 3,
+            common: PrimCommon::default(),
+        }));
+
+    let mut room = zone.clone();
+    sanitize_generator(&mut room);
+    assert!(matches!(room.kind, GeneratorKind::Zone(_)));
+    assert!(matches!(
+        room.children[0].kind,
+        GeneratorKind::Collectible(_)
+    ));
+
+    let mut avatar = zone;
+    sanitize_avatar_visuals(&mut avatar);
+    assert!(matches!(avatar.kind, GeneratorKind::Cuboid { .. }));
+    assert!(matches!(
+        avatar.children[0].kind,
+        GeneratorKind::Cuboid { .. }
+    ));
+    assert!(
+        matches!(
+            avatar.children[0].children[0].kind,
+            GeneratorKind::Sphere { .. }
+        ),
+        "the decoration under them is kept"
+    );
+}

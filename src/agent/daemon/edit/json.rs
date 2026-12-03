@@ -394,9 +394,11 @@ pub(super) fn unreadable<T: serde::de::DeserializeOwned>(
 }
 
 /// A set that read but cannot be written back (#1457): the only thing that
-/// changed is the value set at `pointer`, so the fault is in it. A `kind`
-/// or `$type` this build does not know reads in as `Unknown`, which is never
-/// written out - serde's own sentence names the enum, never the place.
+/// changed is the value set at `pointer`, so the fault is in it. A `kind`,
+/// `$type` or string value (a play piece's `"role": "gaet"`, #1987) this
+/// build does not know reads in as `Unknown`, which is never written out -
+/// serde's own sentence names the enum, never the place. A play piece's
+/// unknown field brings its own sentence, which names the field.
 fn unwritable(error: &str, pointer: &str) -> String {
     let place = if pointer.is_empty() {
         "the record set".to_owned()
@@ -405,8 +407,8 @@ fn unwritable(error: &str, pointer: &str) -> String {
     };
     if error.contains("Unknown cannot be serialized") {
         format!(
-            "{error}: {place} holds a `kind` or `$type` this build does not know, which reads in \
-             as Unknown and cannot be written out"
+            "{error}: {place} holds a `kind`, `$type` or value this build does not know \
+             (misspelt?), which reads in as Unknown and cannot be written out"
         )
     } else {
         format!("{error} (in {place})")

@@ -605,3 +605,36 @@ pub const LIGHT_FLASH_DEPTH: f32 = 0.1;
 /// [`LIGHT_FLASH_DEPTH`]. A shimmer that flashes moves coupled, so the two
 /// parts are never both at three a second.
 pub const MAX_LIGHT_FLASHES_HZ: f32 = 3.0;
+
+/// The play kit (#1987). A course or a hunt name, in characters: the same
+/// short place-name cap a world's name has ([`MAX_WORLD_NAME_CHARS`]), as a
+/// HUD shows it beside the clock. Trimmed and cleaned of invisible
+/// characters as every name is ([`super::names::clean_name`]); an empty one
+/// is kept and means the piece belongs to no course or hunt.
+pub const MAX_PLAY_NAME_CHARS: usize = 32;
+/// The last place a course's gate may take: gates run from 1 to this. A
+/// longer course is several courses.
+pub const MAX_GATE_ORDER: u32 = 32;
+/// The smallest and the largest a zone may be along each axis (m): a
+/// gateway's interaction-zone bounds, the closest kind (a portal's own
+/// volume is fixed). 50 m spans a wide road's finish line or an air
+/// course's ring; 0.25 m is a doorway's depth. A node's own scale can
+/// still grow or shrink it, as it can a gateway's.
+pub const MIN_ZONE_SIDE_M: f32 = 0.25;
+pub const MAX_ZONE_SIDE_M: f32 = 50.0;
+/// The most courses a world runs. **Not enforced by the sanitiser**, which
+/// keeps every zone: a zone's weight depends on how it is placed, and the
+/// sanitiser does not count placements. Slice B (#1988) enforces it at
+/// runtime: a client honours only zones placed once, by an absolute
+/// placement (a scatter, a grid or an instance set would multiply a gate),
+/// and of those only the first this many distinct course names in record
+/// order; the rest are inert.
+pub const MAX_COURSES_PER_WORLD: usize = 8;
+/// The most collectibles a world runs, all hunts together. **Not enforced
+/// by the sanitiser**, as with [`MAX_COURSES_PER_WORLD`]: slice B (#1988)
+/// honours only collectibles placed once, by an absolute placement (a
+/// scatter, a grid or an instance set would multiply a token), and of those
+/// only the first this many in record order; the rest are inert. A
+/// placement weighs about 214 B in the room's manifest, so 120 of them are
+/// about 25 KiB of the record's budget.
+pub const MAX_COLLECTIBLES_PER_WORLD: usize = 120;
