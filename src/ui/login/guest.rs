@@ -953,6 +953,7 @@ mod tests {
             room_did: "did:plc:host".into(),
             pos: Some(guest_pos),
             yaw_deg: Some(-30.0),
+            best_times: crate::play::best::BestTimes::default(),
         };
         let here = (Some(guest_pos), Some(-30.0));
         let linked = (Some(link_pos), Some(90.0));

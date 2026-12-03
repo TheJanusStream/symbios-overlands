@@ -12,6 +12,9 @@
 //! record puts them (a placement kept out of the water is moved to dry land).
 //! A walk into one of them ends `stuck`; this is how the agent sees it coming.
 //! A thing's name is its world owner's words, so it says whose (`named_by`).
+//! A course's start, gate or finish (`course_zone`) and a hunt's token
+//! (`collectible`) are listed too, with their course or hunt (#1990); `play`
+//! says how the agent's own run and hunts stand.
 //!
 //! `editing` says whether the world the agent stands in is its own to edit,
 //! whether it may save at all, which of its records hold unsaved edits or a
@@ -26,7 +29,10 @@ use serde_json::{Value, json};
 
 use crate::config::agent::{NEARBY_MAX, NEARBY_RADIUS_M};
 use crate::network::{LinkPhase, PeerResolve};
-use crate::pds::{Generator, GeneratorKind, LocomotionConfig, Placement};
+use crate::pds::{
+    CollectibleToken, Generator, GeneratorKind, LocomotionConfig, Placement, ZoneRole, ZoneVehicles,
+};
+use crate::play::PlayRoster;
 use crate::state::{
     AppState, CurrentRoomDid, LiveAvatarRecord, LiveRoomRecord, LocalPlayer, RemotePeer,
     TravelingTo,
@@ -92,6 +98,7 @@ pub(super) fn snapshot(world: &mut World) -> Value {
         "peers": peers(world, pose.as_ref(), admin.as_ref()),
         "nearby": nearby(world, pose.as_ref()),
         "zone": zone(world),
+        "play": play(world),
         "editing": super::edit::describe(world),
         "gifts": super::gifts::describe(world),
         "interface": super::ui::describe(world),
@@ -199,19 +206,26 @@ fn nearby(world: &mut World, pose: Option<&Pose>) -> Vec<Value> {
     let Some(record) = world.get_resource::<LiveRoomRecord>() else {
         return Vec::new();
     };
+    // Which play pieces this build runs, as the world was compiled (#1990).
+    let roster = PlayRoster::of(&record.0);
     // Named by placement index, which is what a drawn placement is tagged
     // with; `None` for what is not a thing to walk into.
-    let named: Vec<Option<(String, &'static str)>> = record
+    type Named = (String, &'static str, Option<serde_json::Map<String, Value>>);
+    let named: Vec<Option<Named>> = record
         .0
         .placements
         .iter()
-        .map(|placement| match placement {
-            Placement::Absolute { generator_ref, .. } => record
-                .0
-                .generators
-                .get(generator_ref)
-                .and_then(thing_kind)
-                .map(|kind| (generator_ref.clone(), kind)),
+        .enumerate()
+        .map(|(index, placement)| match placement {
+            Placement::Absolute { generator_ref, .. } => {
+                let generator = record.0.generators.get(generator_ref)?;
+                let kind = thing_kind(generator)?;
+                Some((
+                    generator_ref.clone(),
+                    kind,
+                    play_fields(generator, &roster, index),
+                ))
+            }
             _ => None,
         })
         .collect();
@@ -222,25 +236,26 @@ fn nearby(world: &mut World, pose: Option<&Pose>) -> Vec<Value> {
     let mut things: Vec<(f32, Value)> = query
         .iter(world)
         .filter_map(|(marker, transform)| {
-            let (name, kind) = named.get(marker.0)?.as_ref()?;
+            let (name, kind, play) = named.get(marker.0)?.as_ref()?;
             let position = transform.translation();
             let distance = position.distance(pose.position);
             if distance > NEARBY_RADIUS_M {
                 return None;
             }
             let (ahead, right) = pose.frame_of(position);
-            Some((
-                distance,
-                json!({
-                    "name": name,
-                    "named_by": named_by,
-                    "kind": kind,
-                    "position": hundredths3(position),
-                    "distance_m": hundredths(distance),
-                    "ahead_m": hundredths(ahead),
-                    "right_m": hundredths(right),
-                }),
-            ))
+            let mut thing = json!({
+                "name": name,
+                "named_by": named_by,
+                "kind": kind,
+                "position": hundredths3(position),
+                "distance_m": hundredths(distance),
+                "ahead_m": hundredths(ahead),
+                "right_m": hundredths(right),
+            });
+            for (key, value) in play.iter().flatten() {
+                thing[key] = value.clone();
+            }
+            Some((distance, thing))
         })
         .collect();
     things.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -306,7 +321,11 @@ fn zone(world: &mut World) -> Value {
 ///
 /// A way out is looked for through the whole tree, not just its root: the
 /// seeded social gateway is a structure whose gateway zone is one of its
-/// nodes, and a catalogue building can carry a portal the same way.
+/// nodes, and a catalogue building can carry a portal the same way. So are
+/// the play kit's pieces (#1990), after the ways out: an arch built round a
+/// course's gate is a `course_zone`, a pedestal carrying a hunt's token a
+/// `collectible`. The word is not `zone`, which `status.zone` already holds
+/// for the gateway or portal the agent stands in.
 pub(super) fn thing_kind(generator: &Generator) -> Option<&'static str> {
     match &generator.kind {
         GeneratorKind::Terrain(_)
@@ -325,14 +344,152 @@ pub(super) fn thing_kind(generator: &Generator) -> Option<&'static str> {
     }) {
         return Some("portal");
     }
+    if holds(generator, &|kind| matches!(kind, GeneratorKind::Zone(_))) {
+        return Some("course_zone");
+    }
+    if holds(generator, &|kind| {
+        matches!(kind, GeneratorKind::Collectible(_))
+    }) {
+        return Some("collectible");
+    }
     Some(match generator.kind {
         GeneratorKind::Sign { .. } => "sign",
         GeneratorKind::LSystem { .. } => "plant",
-        // The play kit's pieces (#1987), by their own word: neither is a
-        // structure to walk round.
-        GeneratorKind::Zone(_) => "zone",
-        GeneratorKind::Collectible(_) => "collectible",
         _ => "structure",
+    })
+}
+
+/// The play pieces of a tree placed by placement `index`, for its `nearby`
+/// entry (#1990), or `None` when it holds none. The first piece met (depth
+/// first, as the world's roster meets them) is told in fields of its own -
+/// a course zone's `role`, `course`, `order` (a gate's only) and `vehicles`
+/// (when not every body), a collectible's `hunt` and `token` - with `runs`,
+/// whether this build runs it (it does not without a name, past the
+/// world's 8 courses or 120 collectibles, or holding what this build does
+/// not know); `more_pieces` counts the tree's others, when it has others.
+fn play_fields(
+    generator: &Generator,
+    roster: &PlayRoster,
+    index: usize,
+) -> Option<serde_json::Map<String, Value>> {
+    fn walk<'a>(
+        node: &'a Generator,
+        path: &mut Vec<usize>,
+        out: &mut Vec<(Vec<usize>, &'a GeneratorKind)>,
+    ) {
+        if matches!(
+            node.kind,
+            GeneratorKind::Zone(_) | GeneratorKind::Collectible(_)
+        ) {
+            out.push((path.clone(), &node.kind));
+        }
+        for (i, child) in node.children.iter().enumerate() {
+            path.push(i);
+            walk(child, path, out);
+            path.pop();
+        }
+    }
+    let mut pieces = Vec::new();
+    walk(generator, &mut Vec::new(), &mut pieces);
+    let (path, kind) = pieces.first()?;
+    let mut fields = serde_json::Map::new();
+    match kind {
+        GeneratorKind::Zone(params) => {
+            fields.insert("role".into(), json!(role_word(params.role)));
+            fields.insert("course".into(), json!(params.course));
+            if params.role == ZoneRole::Gate {
+                fields.insert("order".into(), json!(params.order));
+            }
+            if params.vehicles != ZoneVehicles::Any {
+                fields.insert("vehicles".into(), json!(vehicles_word(params.vehicles)));
+            }
+        }
+        GeneratorKind::Collectible(params) => {
+            fields.insert("hunt".into(), json!(params.hunt));
+            fields.insert("token".into(), json!(token_word(params.token)));
+        }
+        _ => {}
+    }
+    fields.insert("runs".into(), json!(roster.is_active(index, path)));
+    if pieces.len() > 1 {
+        fields.insert("more_pieces".into(), json!(pieces.len() - 1));
+    }
+    Some(fields)
+}
+
+/// A zone's role, as the record spells it.
+fn role_word(role: ZoneRole) -> &'static str {
+    match role {
+        ZoneRole::Start => "start",
+        ZoneRole::Gate => "gate",
+        ZoneRole::Finish => "finish",
+        ZoneRole::Unknown => "unknown",
+    }
+}
+
+/// The bodies a zone admits, as the record spells them.
+fn vehicles_word(vehicles: ZoneVehicles) -> &'static str {
+    match vehicles {
+        ZoneVehicles::Any => "any",
+        ZoneVehicles::Foot => "foot",
+        ZoneVehicles::Car => "car",
+        ZoneVehicles::Boat => "boat",
+        ZoneVehicles::Air => "air",
+        ZoneVehicles::Unknown => "unknown",
+    }
+}
+
+/// A collectible's token, as the record spells it.
+fn token_word(token: CollectibleToken) -> &'static str {
+    match token {
+        CollectibleToken::Coin => "coin",
+        CollectibleToken::Seed => "seed",
+        CollectibleToken::Gem => "gem",
+        CollectibleToken::Unknown => "unknown",
+    }
+}
+
+/// The agent's own course run and hunts in this world (#1990), as the run
+/// panel shows them, or `null` outside a world: `run`, the course being run
+/// (`course`, `passed` gates of `gates`, `next_gate` - the order to pass
+/// next, `null` once the finish is next - and `seconds` on the clock) or
+/// `null`; `hunts`, each hunt standing in the world with `found` of its
+/// `pieces`, its `seconds` from the first find and whether it is
+/// `complete`; and `finished`, the last run finished in this world, kept
+/// until the next finish or a new world (after the panel has stopped
+/// showing it), with `new_best` (`null` where no best is kept). A run's
+/// clock counts the physics' own steps, so a stutter neither costs nor
+/// gains it.
+fn play(world: &World) -> Value {
+    let Some(progress) = world.get_resource::<crate::play::PlayProgress>() else {
+        return Value::Null;
+    };
+    let finished = world
+        .get_resource::<crate::play::hud::PanelHold>()
+        .and_then(|hold| hold.finish.as_ref())
+        .map(|held| {
+            json!({
+                "course": held.name,
+                "seconds": f64::from(held.ms) / 1000.0,
+                "new_best": held.outcome.map(crate::play::best::BestOutcome::is_new_best),
+            })
+        });
+    json!({
+        "run": progress.run.as_ref().map(|run| json!({
+            "course": run.course,
+            "passed": run.passed,
+            "gates": run.gates,
+            "next_gate": run.next_gate,
+            "seconds": hundredths(run.seconds as f32),
+        })),
+        "hunts": progress.hunts.iter().map(|hunt| json!({
+            "hunt": hunt.hunt,
+            "found": hunt.found,
+            "pieces": hunt.pieces,
+            "seconds": hundredths(hunt.seconds as f32),
+            "complete": hunt.complete,
+        })).collect::<Vec<_>>(),
+        "finished": finished,
     })
 }
 
@@ -767,6 +924,145 @@ mod tests {
         assert!(
             nearby.iter().all(|t| t["named_by"] == "did:plc:nearby"),
             "every name says whose it is: {nearby:?}"
+        );
+    }
+
+    /// #1990, from the slice A critic: the play kit's pieces are listed under
+    /// words of their own - never `zone`, which `status.zone` holds - with
+    /// their course or hunt, found anywhere in a placed tree, and whether
+    /// this build runs them.
+    #[test]
+    fn nearby_names_course_zones_and_collectibles_with_their_course_and_hunt() {
+        use crate::pds::{CollectibleParams, ZoneParams};
+        use crate::play::roster::tests::{absolute, record, token};
+        let gate = Generator::from_kind(GeneratorKind::Zone(ZoneParams {
+            course: "ridge".into(),
+            role: ZoneRole::Gate,
+            order: 3,
+            vehicles: ZoneVehicles::Car,
+            ..Default::default()
+        }));
+        // An arch round a start, two pieces deep, and a pedestal with two
+        // tokens.
+        let mut arch = Generator::default_cuboid();
+        let mut post = Generator::default_cuboid();
+        post.children
+            .push(Generator::from_kind(GeneratorKind::Zone(ZoneParams {
+                course: "ridge".into(),
+                role: ZoneRole::Start,
+                ..Default::default()
+            })));
+        arch.children.push(post);
+        let mut pedestal = Generator::default_cuboid();
+        pedestal.children.push(token("gold"));
+        pedestal
+            .children
+            .push(Generator::from_kind(GeneratorKind::Collectible(
+                CollectibleParams {
+                    hunt: "gold".into(),
+                    token: CollectibleToken::Gem,
+                    ..Default::default()
+                },
+            )));
+        let unnamed = token("");
+        let record = record(
+            vec![
+                ("gate", gate),
+                ("arch", arch),
+                ("pedestal", pedestal),
+                ("unnamed", unnamed),
+            ],
+            vec![
+                absolute("gate"),
+                absolute("arch"),
+                absolute("pedestal"),
+                absolute("unnamed"),
+            ],
+        );
+        let mut world = World::new();
+        world.insert_resource(State::new(AppState::InGame));
+        world.insert_resource(LiveRoomRecord(record));
+        world.spawn((
+            LocalPlayer,
+            GlobalTransform::from(Transform::from_xyz(0.0, 0.0, 0.0).looking_to(Vec3::Z, Vec3::Y)),
+        ));
+        for index in 0..4 {
+            world.spawn((
+                PlacementMarker(index),
+                GlobalTransform::from(Transform::from_xyz(0.0, 0.0, 5.0 + index as f32)),
+            ));
+        }
+
+        let nearby = snapshot(&mut world)["nearby"].clone();
+
+        assert_eq!(
+            nearby[0],
+            json!({
+                "name": "gate", "named_by": null, "kind": "course_zone",
+                "role": "gate", "course": "ridge", "order": 3, "vehicles": "car", "runs": true,
+                "position": [0.0, 0.0, 5.0], "distance_m": 5.0, "ahead_m": 5.0, "right_m": 0.0,
+            })
+        );
+        assert_eq!(nearby[1]["kind"], "course_zone", "found two parts deep");
+        assert_eq!(nearby[1]["role"], "start");
+        assert!(
+            nearby[1]["order"].is_null(),
+            "a start has no order: {}",
+            nearby[1]
+        );
+        assert!(nearby[1]["vehicles"].is_null(), "any body is left out");
+        assert_eq!(nearby[2]["kind"], "collectible");
+        assert_eq!(nearby[2]["hunt"], "gold");
+        assert_eq!(nearby[2]["token"], "coin");
+        assert_eq!(nearby[2]["more_pieces"], 1);
+        assert_eq!(nearby[3]["kind"], "collectible");
+        assert_eq!(nearby[3]["runs"], false, "a piece of no hunt runs nothing");
+    }
+
+    /// #1990: `status.play` reads the run panel's own state - the run going,
+    /// the hunts, the last finish while it is held - and is `null` outside a
+    /// world.
+    #[test]
+    fn play_reports_the_run_the_hunts_and_the_last_finish() {
+        use crate::play::hud::{Held, PanelHold};
+        use crate::play::{HuntProgress, PlayProgress, RunProgress};
+        let mut world = World::new();
+        world.insert_resource(State::new(AppState::InGame));
+        assert!(snapshot(&mut world)["play"].is_null());
+        world.insert_resource(PlayProgress {
+            run: Some(RunProgress {
+                course: "ridge".into(),
+                passed: 2,
+                gates: 4,
+                next_gate: Some(3),
+                seconds: 12.345,
+            }),
+            hunts: vec![HuntProgress {
+                hunt: "gold".into(),
+                found: 4,
+                pieces: 12,
+                seconds: 30.0,
+                complete: false,
+            }],
+        });
+        world.insert_resource(PanelHold {
+            finish: Some(Held {
+                name: "dash".into(),
+                ms: 41_230,
+                outcome: Some(crate::play::best::BestOutcome::NotBetter { best: 40_000 }),
+                until: 0.0,
+            }),
+            hunts: Vec::new(),
+        });
+        assert_eq!(
+            snapshot(&mut world)["play"],
+            json!({
+                "run": {"course": "ridge", "passed": 2, "gates": 4, "next_gate": 3,
+                        "seconds": 12.35},
+                "hunts": [{"hunt": "gold", "found": 4, "pieces": 12, "seconds": 30.0,
+                           "complete": false}],
+                "finished": {"course": "dash", "seconds": 41.23, "new_best": false},
+            })
         );
     }
 

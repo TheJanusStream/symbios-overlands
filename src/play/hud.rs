@@ -41,8 +41,9 @@ use super::{AbandonReason, PlayEvent, PlayProgress};
 /// (s): the toast's own life, so the two leave together.
 pub const RESULT_HOLD_SECS: f64 = crate::config::ui::toast::DURATION_SECS;
 
-/// What a guest is told after a finish: their times last only the visit.
-/// The owner's wording (plan section 4).
+/// What a guest is told after a finish: their times last only the visit,
+/// unless they sign in from it, which carries them into the account
+/// (#1994). The owner's wording (plan section 4).
 pub const GUEST_NOTE: &str = "Sign in to keep your best time";
 
 /// A time as the panel and the toasts write it, `m:ss.cc`: minutes, then
@@ -110,7 +111,19 @@ pub fn toast_for(event: &PlayEvent, outcome: Option<BestOutcome>) -> Option<(Toa
                 verdict(outcome)
             ),
         ),
-        PlayEvent::RunRefused { course, allowed } => (
+        // A winged body on its feet is refused at a foot start (#1993):
+        // say why, as it is on foot.
+        PlayEvent::RunRefused {
+            course,
+            allowed: ZoneVehicles::Foot,
+            winged: true,
+        } => (
+            ToastKind::Warn,
+            format!("{course} can only be run on foot - a winged body counts as flying"),
+        ),
+        PlayEvent::RunRefused {
+            course, allowed, ..
+        } => (
             ToastKind::Warn,
             match admitted(*allowed) {
                 Some(bodies) => format!("{course} can only be run {bodies}"),
@@ -153,7 +166,10 @@ pub struct Held {
 }
 
 /// The results the run panel is holding: the last run finished and the
-/// hunts completed, each until its hold ends.
+/// hunts completed, each shown until its hold ends. The last finish itself
+/// stays until the next one or a new world, after the panel has let it go:
+/// an agent's `status.play` reads it (#1990 critic L6), and a drive that
+/// ends a few seconds past the finish must still find its time.
 ///
 /// Session-scoped (`ui::logout::session_scoped_resources!`): installed with
 /// the runtime's own on entering a world, removed at logout, so a result
@@ -167,11 +183,9 @@ pub struct PanelHold {
 }
 
 impl PanelHold {
-    /// Drop every result whose hold has ended by `now`.
+    /// Drop every hunt whose hold has ended by `now`; the last finish stays
+    /// (see the type's docs), shown only while `until` is ahead.
     fn prune(&mut self, now: f64) {
-        if self.finish.as_ref().is_some_and(|held| held.until <= now) {
-            self.finish = None;
-        }
         self.hunts.retain(|held| held.until > now);
     }
 
@@ -519,19 +533,31 @@ mod tests {
             ),
             Some((ToastKind::Info, "Run started: Dune Loop".into()))
         );
-        let refused = |allowed| {
+        let refused_body = |allowed, winged| {
             text(
                 &PlayEvent::RunRefused {
                     course: "Dune Loop".into(),
                     allowed,
+                    winged,
                 },
                 None,
             )
             .map(|(_, text)| text)
         };
+        let refused = |allowed| refused_body(allowed, false);
         assert_eq!(
             refused(ZoneVehicles::Foot).as_deref(),
             Some("Dune Loop can only be run on foot")
+        );
+        // A winged body is on foot, so it is told why (#1993); at any other
+        // start the plain sentence says enough.
+        assert_eq!(
+            refused_body(ZoneVehicles::Foot, true).as_deref(),
+            Some("Dune Loop can only be run on foot - a winged body counts as flying")
+        );
+        assert_eq!(
+            refused_body(ZoneVehicles::Car, true).as_deref(),
+            Some("Dune Loop can only be run by car")
         );
         assert_eq!(
             refused(ZoneVehicles::Car).as_deref(),
@@ -903,6 +929,32 @@ mod tests {
                 .resource::<BestTimes>()
                 .best(Board::Course, W, "Dune Loop"),
             Some(80_000)
+        );
+    }
+
+    /// The last finish outlives its hold, for `status.play` (critic L6),
+    /// while the panel shows it no longer; a held hunt goes when its hold
+    /// ends.
+    #[test]
+    fn the_last_finish_outlives_its_hold() {
+        let mut hold = PanelHold {
+            finish: Some(held("Dune Loop", 83_412, Some(BestOutcome::First))),
+            hunts: vec![held("Gold", 45_200, None)],
+        };
+        hold.prune(7.0);
+        assert!(hold.finish.is_some());
+        assert!(hold.hunts.is_empty());
+        assert!(!hold.holds_anything(7.0));
+        assert!(
+            panel_lines(
+                &PlayProgress::default(),
+                &hold,
+                &BestTimes::default(),
+                Some(W),
+                true,
+                7.0
+            )
+            .is_empty()
         );
     }
 

@@ -1377,7 +1377,11 @@ the body stands in, from what the body touches - the contacts the game's own
 zone watchers read - and for a gateway whether the game has its list of
 destinations up (`picker`: `open`, `dismissed` or `not_open`; the agent never
 reads the list): walking into a gateway it built and reading `open` is how
-the agent knows it works (#1452).
+the agent knows it works (#1452). The play kit's pieces are in
+`status.nearby` as `course_zone` and `collectible` - never `zone`, which is
+the field above - with their course or hunt, found anywhere in a placed tree,
+and `status.play` is the agent's own course run and hunts as the run panel
+shows them (#1990; docs/agent/building.md, "Courses and hunts").
 `--stand-in` (offline only) takes another identity's seeded world and body -
 `did:plc:agentofflinecar22222222e` is a roadster,
 `did:plc:agentofflineboat2222222d` a steam tug,

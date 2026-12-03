@@ -42,10 +42,13 @@
 //! * [`slide`] and [`swell`] - every node's Slide and Swell sections: how
 //!   it moves along an axis and how its size breathes (#1936).
 //! * [`light`] - every node's Light section: the light it gives off.
+//! * [`play`] - the play kit's course zone and collectible panels, and the
+//!   check of a zone's course or a collectible's hunt under them (#1990).
 
 mod detail;
 mod light;
 mod particles;
+pub(crate) mod play;
 mod primitive;
 mod reparent;
 mod sign;
@@ -287,6 +290,21 @@ pub(crate) trait GeneratorTreeSource {
     /// built.
     fn water_layer(&self, _id: &GenNodeId) -> Option<WaterLayer> {
         None
+    }
+    /// What the play kit knows of the world of the node `id` (#1990), for a
+    /// course zone or a collectible: the course or hunt names the world's
+    /// pieces carry, for the panel's picker, and the check of its course or
+    /// hunt ([`crate::play::check`]). `None` for any other node, and for a
+    /// source with no world - the avatar editors, which offer neither kind.
+    fn play_facts(&self, _id: &GenNodeId) -> Option<play::PlayFacts> {
+        None
+    }
+    /// Renumber the gates of `course` across the source's whole world
+    /// ([`crate::play::check::renumber_gates`]), for the zone panel's
+    /// helper. Whether anything changed; a source with no world has no
+    /// course and changes nothing.
+    fn renumber_gates(&mut self, _course: &str) -> bool {
+        false
     }
 }
 
@@ -611,6 +629,29 @@ impl GeneratorTreeSource for RoomTreeSource<'_> {
             .geo_source
             .as_ref()
             .is_some_and(|source| source.berlin_square().is_some())
+    }
+    fn play_facts(&self, id: &GenNodeId) -> Option<play::PlayFacts> {
+        use crate::pds::GeneratorKind;
+        use crate::play::check;
+        let mut node = self.record.generators.get(&id.root)?;
+        for &i in &id.path {
+            node = node.children.get(i)?;
+        }
+        let at = check::PieceAt::new(id.root.clone(), id.path.clone());
+        match node.kind {
+            GeneratorKind::Zone(_) => Some(play::PlayFacts {
+                names: check::course_names(self.record),
+                report: check::check_zone(self.record, &at, self.ground.map(|ground| &ground.0)),
+            }),
+            GeneratorKind::Collectible(_) => Some(play::PlayFacts {
+                names: check::hunt_names(self.record),
+                report: check::check_collectible(self.record, &at),
+            }),
+            _ => None,
+        }
+    }
+    fn renumber_gates(&mut self, course: &str) -> bool {
+        crate::play::check::renumber_gates(self.record, course)
     }
     fn water_layer(&self, id: &GenNodeId) -> Option<WaterLayer> {
         use crate::pds::GeneratorKind;

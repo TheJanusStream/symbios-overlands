@@ -577,7 +577,9 @@ fn runs(ctx: &SpawnCtx<'_, '_, '_, '_, '_>, path: &[usize]) -> bool {
 
 /// Spawn a zone's node: a running zone carries its [`PlayZone`] marker and,
 /// unless its look says otherwise, its frame; an inert one is the bare node
-/// its children hang from.
+/// its children hang from. Every zone node of a room, running or not,
+/// carries its [`ZoneOutline`](super::outline::ZoneOutline) for the World
+/// Editor.
 pub(crate) fn spawn_zone(
     ctx: &mut SpawnCtx<'_, '_, '_, '_, '_>,
     params: &ZoneParams,
@@ -585,10 +587,27 @@ pub(crate) fn spawn_zone(
     transform: Transform,
 ) -> Entity {
     let node = spawn_node(ctx, transform);
-    if !runs(ctx, path) {
+    let size = Vec3::from_array(params.size.0);
+    let running = runs(ctx, path);
+    // Every zone of a room, running or not, is drawn as a volume while the
+    // World Editor is open (#1990): an inert zone draws no frame, and would
+    // otherwise be nowhere to be seen.
+    if !ctx.avatar_mode {
+        ctx.commands
+            .entity(node)
+            .insert(super::outline::ZoneOutline {
+                volume: ZoneVolume {
+                    shape: params.shape,
+                    size,
+                },
+                role: params.role,
+                order: params.order,
+                runs: running,
+            });
+    }
+    if !running {
         return node;
     }
-    let size = Vec3::from_array(params.size.0);
     ctx.commands.entity(node).insert(PlayZone {
         course: params.course.clone(),
         role: params.role,

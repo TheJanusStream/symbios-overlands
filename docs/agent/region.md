@@ -1723,6 +1723,53 @@ ramp is solid.
   ground at all: over a curve whose v squared over r stays under g, the car
   follows the surface.
 
+## Courses and hunts
+
+A course is a start, gates and a finish laid through the land; a hunt is
+tokens hidden round it. Their fields, what ends a run and how `status`
+reports them are in [building.md](building.md), under "Courses and hunts".
+Here is where to put them.
+
+- **One item per piece, placed on its own.** Set a start, each gate, the
+  finish and a token each as a generator (`/generators/ridge_start`,
+  `ridge_g1`, ...) and `place` each where it stands: only a placement of its
+  own runs a piece, and a scatter of tokens runs none of them. One token
+  generator placed twelve times is twelve pieces of its hunt. Each
+  placement weighs about 214 B in the manifest ("The record's budget"
+  above): a 32-gate course is about 7 KB, a 120-piece hunt about 26 KB.
+- **Turn each gate across the line.** A box zone's width is its X: yaw a
+  gate so its X runs across the way the run goes, and its 2 m depth (Z)
+  along it.
+- **A zone snaps at its origin only**, and stands level from there: on a
+  slope its downhill side hangs above the ground and its uphill side is
+  buried. The body's centre is what enters, about 1 m up on foot and a
+  little less in a car, so on a slope make the zone taller by the drop
+  across its width - a 6 m gate on a 14 degree slope by 1.5 m. Read
+  `--terrain-report --at` at both ends of a wide gate.
+- **A gate at a jump** must reach as high as the body flies through it:
+  put it before the kicker or after the landing, or stand it tall enough
+  for the flight (`drive`'s report gives each jump's height).
+- **An air course** hangs its gates in the air: `snap_to_terrain` false,
+  `vehicles` `air`, each gate a box standing on its own origin at the
+  height it should be flown through, and wide and tall enough to steer
+  through - a body on its feet that can fly counts as air. A zone may be
+  50 m a side; a fast body is caught however thin the zone, since each
+  step's whole path is tested.
+- **Start and finish**: a course with gates may share one spot for its
+  start and finish (a circuit: the finish records the lap, then the start
+  begins the next); a course with no gates must keep them apart, or every
+  run times about 0 s.
+- **Hunts reward looking**: tokens float 1 m above their origin, so one
+  placed on the ground floats at a walker's chest. Put them where visitors
+  explore - behind a landmark, on a ledge reached by a ramp, under a
+  bridge - not in a line, and say nothing about where. A hunt of one piece
+  is found but never timed; a hunt's clock runs from the first find to the
+  last.
+- **Prove it by running it**: `look` until `world_building` is false, then
+  walk or drive the course and read `status.play` (any edit made during a
+  run ends it and empties every hunt's count). The World Editor's Course
+  check, under a selected zone, names what is missing before you run.
+
 ## Working fast
 
 Keep every step a script and chain them in one command that regenerates
@@ -2218,8 +2265,8 @@ built this way; its builder is `exports/eigen/b/city.py`.
 `/geo_source` is `{dataset: "berlin", min_e, min_n, size_m}`: a square of
 Berlin in whole metres of EPSG:25833 (ETRS89 / UTM 33N), its south-west
 corner and side. With it, the ground is the city's own terrain at real scale
-and real altitude, the whole square at street level to its edge (a Kiez,
-#1637): the heightmap keeps `base_terrain`'s `grid_size`, its points spaced
+and real altitude, the whole square at street level to its edge (a
+Kiez, #1637): the heightmap keeps `base_terrain`'s `grid_size`, its points spaced
 to span the square, and `cell_scale` and the height fields are no longer
 read. Heights are metres above sea level, 26-123 m. `room set /geo_source
 null` goes back to the generated ground; the square's seeded `kiez_` sets

@@ -21,6 +21,8 @@
 //! | Toasts, held results and the run panel's lines (slice C) | [`hud`] |
 //! | Best times per course and hunt, kept in the account's prefs | [`best`] |
 //! | The next gate's glow and the passed gates' dim | [`shade`] |
+//! | The World Editor's course and hunt checks, and the gate renumber (slice D) | [`check`] |
+//! | What the World Editor's overlay draws of each zone (slice D) | [`outline`] |
 //!
 //! **The world builder's half.** The compile builds a [`PlayRoster`] once
 //! a plan and the dispatch asks it, by the placement index and node path it
@@ -29,7 +31,9 @@
 //! entities; an inert one (a scattered, gridded or instanced copy, a piece
 //! past the per-world limits, one a newer client wrote, any piece of an
 //! avatar's or an instance set's template) stays the bare anchor slice A
-//! spawned. Neither has a collider: detection is geometric.
+//! spawned. Neither has a collider: detection is geometric. Every zone node
+//! of a room, running or not, also carries its [`outline::ZoneOutline`],
+//! which the World Editor draws (slice D).
 //!
 //! **The runtime's half.** Each fixed physics step, after avian's own
 //! ([`runtime::step_play`]), the body's centre path over the step is tested
@@ -49,10 +53,12 @@
 //! draws the looks through the same dispatch and runs nothing.
 
 pub mod best;
+pub mod check;
 pub mod geometry;
 pub mod hud;
 pub mod hunt;
 pub mod looks;
+pub mod outline;
 pub mod roster;
 pub mod run;
 pub mod runtime;
@@ -134,10 +140,13 @@ pub enum PlayEvent {
         course: String,
         reason: AbandonReason,
     },
-    /// The start admits only `allowed` bodies, and this is not one.
+    /// The start admits only `allowed` bodies, and this is not one;
+    /// `winged` when it is a winged body on its feet, which counts as air
+    /// (#1993).
     RunRefused {
         course: String,
         allowed: ZoneVehicles,
+        winged: bool,
     },
     /// The finish was entered with `gates_left` gates still to pass.
     FinishTooEarly { course: String, gates_left: u32 },

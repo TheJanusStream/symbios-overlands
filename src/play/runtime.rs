@@ -63,10 +63,11 @@ use avian3d::prelude::{Collider, LinearVelocity, Position, RigidBodyDisabled, Si
 use bevy::math::Affine3A;
 use bevy::prelude::*;
 
+use crate::pds::LocomotionConfig;
 use crate::player::{
     AirplanePreset, BodyRelocations, CarPreset, HelicopterPreset, HoverBoatPreset, HumanoidPreset,
 };
-use crate::state::{CurrentRoomDid, LocalPlayer, TravelPhase, TravelingTo};
+use crate::state::{CurrentRoomDid, LiveAvatarRecord, LocalPlayer, TravelPhase, TravelingTo};
 use crate::world_builder::WorldRebuilds;
 use crate::world_builder::compile::CompileJob;
 
@@ -219,7 +220,8 @@ impl Detector {
     }
 }
 
-/// The local body's chassis, from its preset marker.
+/// The local body's chassis, from its preset marker; an on-foot body whose
+/// record flies (`winged`) is [`Chassis::Winged`] (#1993).
 type PresetFlags = (
     Has<HumanoidPreset>,
     Has<CarPreset>,
@@ -230,9 +232,14 @@ type PresetFlags = (
 
 fn chassis_of(
     (humanoid, car, boat, helicopter, airplane): (bool, bool, bool, bool, bool),
+    winged: bool,
 ) -> Option<Chassis> {
     if humanoid {
-        Some(Chassis::Humanoid)
+        Some(if winged {
+            Chassis::Winged
+        } else {
+            Chassis::Humanoid
+        })
     } else if car {
         Some(Chassis::Car)
     } else if boat {
@@ -322,8 +329,12 @@ pub(crate) fn step_play(
     zones: Query<(Entity, &PlayZone, &GlobalTransform)>,
     pieces: Query<(Entity, &PlayPiece, &GlobalTransform)>,
     tokens: Tokens,
+    live: Option<Res<LiveAvatarRecord>>,
 ) {
     let state = &mut *state;
+    let winged = live.as_deref().is_some_and(
+        |live| matches!(&live.0.locomotion, LocomotionConfig::Humanoid(on_foot) if on_foot.flies()),
+    );
     let dt = around.time.timestep().as_secs_f64();
     let mut events = Vec::new();
 
@@ -432,7 +443,7 @@ pub(crate) fn step_play(
             state.run.step(
                 &courses,
                 &mut detected.entries,
-                chassis_of(presets),
+                chassis_of(presets, winged),
                 dt,
                 &mut events,
             );
@@ -618,13 +629,18 @@ mod tests {
     #[test]
     fn the_chassis_is_read_off_the_preset() {
         assert_eq!(
-            chassis_of((true, false, false, false, false)),
+            chassis_of((true, false, false, false, false), false),
             Some(Chassis::Humanoid)
         );
         assert_eq!(
-            chassis_of((false, false, false, false, true)),
+            chassis_of((true, false, false, false, false), true),
+            Some(Chassis::Winged),
+            "an on-foot body that flies counts as air (#1993)"
+        );
+        assert_eq!(
+            chassis_of((false, false, false, false, true), false),
             Some(Chassis::Airplane)
         );
-        assert_eq!(chassis_of((false, false, false, false, false)), None);
+        assert_eq!(chassis_of((false, false, false, false, false), true), None);
     }
 }

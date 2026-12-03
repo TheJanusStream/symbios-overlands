@@ -135,9 +135,11 @@ pub(super) fn apply_kind_change(node: &mut Generator, kind_tag: &'static str) {
 }
 
 /// Kind tags eligible at the **root** of a room generator tree: every
-/// primitive plus LSystem / Shape / Portal / Terrain. Water is excluded
-/// (child-only). Terrain *is* offered at root - promoting an existing root
-/// to Terrain turns the named generator into a region blueprint.
+/// primitive plus LSystem / Shape / Portal / Terrain, and the play kit's
+/// course zone and collectible (#1990), which run only where an absolute
+/// placement stands them. Water is excluded (child-only). Terrain *is*
+/// offered at root - promoting an existing root to Terrain turns the named
+/// generator into a region blueprint.
 pub(crate) const ROOM_ROOT_KINDS: &[&str] = &[
     "Cuboid",
     "Sphere",
@@ -160,11 +162,14 @@ pub(crate) const ROOM_ROOT_KINDS: &[&str] = &[
     "LSystem",
     "Shape",
     "Portal",
+    "Zone",
+    "Collectible",
     "Terrain",
 ];
 
 /// Kind tags eligible as a **child** anywhere in a room generator tree:
-/// every primitive plus LSystem / Shape / Portal / Water / RoadNetwork.
+/// every primitive plus LSystem / Shape / Portal / Gateway / the play kit's
+/// zone and collectible (#1990) / Water / RoadNetwork.
 /// Terrain is excluded (root-only). RoadNetwork is only *meaningful* as a
 /// Terrain child (the terrain plugin reads it there) but, like Water, is
 /// offered as a generic child - misplacement simply grows no roads.
@@ -191,15 +196,19 @@ pub(super) const ROOM_CHILD_KINDS: &[&str] = &[
     "Shape",
     "Portal",
     "Gateway",
+    "Zone",
+    "Collectible",
     "Water",
     "RoadNetwork",
 ];
 
 /// Kind tags eligible at every position inside an avatar visuals tree:
-/// primitives + LSystem + Shape. Terrain / Water / Portal are excluded
-/// (see [`crate::pds::sanitize_avatar_visuals`] for the rationale on
-/// each), and the sanitiser overwrites any record that smuggles them
-/// in to a default cuboid.
+/// primitives + LSystem + Shape. Terrain / Water / Portal / Gateway and
+/// the play kit's zone and collectible are excluded (see
+/// [`crate::pds::sanitize_avatar_visuals`] for the rationale on each: an
+/// avatar must never carry a way out, a course's gate or a hunt's token
+/// into another world), and the sanitiser overwrites any record that
+/// smuggles them in to a default cuboid.
 pub(crate) const AVATAR_KINDS: &[&str] = &[
     "Cuboid",
     "Sphere",
@@ -237,6 +246,10 @@ pub(crate) fn make_default_for_kind(kind: &str) -> GeneratorKind {
         "Gateway" => GeneratorKind::Gateway {
             size: Fp3([2.5, 3.0, 2.5]),
         },
+        // The record's own defaults (#1987): a 6 x 4 x 2 m gate of no
+        // course, which does nothing until its panel names one.
+        "Zone" => GeneratorKind::Zone(Default::default()),
+        "Collectible" => GeneratorKind::Collectible(Default::default()),
         "Terrain" => GeneratorKind::Terrain(Default::default()),
         "Water" => GeneratorKind::Water {
             surface: WaterSurface::default(),
@@ -531,6 +544,34 @@ mod kind_change_tests {
             panic!("Shape makes a grammar");
         };
         assert!(!grammar_source.trim().is_empty() && !materials.is_empty());
+    }
+
+    /// #1990: the play kit's two kinds are offered in a world, at the root
+    /// and as a part, and never on an avatar (whose sanitiser turns them
+    /// into plain boxes, `enforce_avatar_kinds`), so a body cannot carry a
+    /// course's gate or a hunt's token into another world.
+    #[test]
+    fn the_play_kinds_are_offered_in_a_world_and_never_on_an_avatar() {
+        for tag in ["Zone", "Collectible"] {
+            assert!(ROOM_ROOT_KINDS.contains(&tag), "{tag} at a root");
+            assert!(ROOM_CHILD_KINDS.contains(&tag), "{tag} as a part");
+            assert!(!AVATAR_KINDS.contains(&tag), "{tag} never on an avatar");
+        }
+        let mut visuals = Generator::default_cuboid();
+        visuals
+            .children
+            .push(Generator::from_kind(make_default_for_kind("Zone")));
+        visuals
+            .children
+            .push(Generator::from_kind(make_default_for_kind("Collectible")));
+        crate::pds::sanitize_avatar_visuals(&mut visuals);
+        assert!(
+            visuals
+                .children
+                .iter()
+                .all(|child| child.kind.kind_tag() == "Cuboid"),
+            "an avatar's play pieces become boxes"
+        );
     }
 
     /// The one genuinely lossy switch used to strand the children in the

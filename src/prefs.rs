@@ -783,6 +783,10 @@ pub fn load_prefs_at_startup(mut commands: Commands, store: Res<PrefsStore>) {
 /// also why logout no longer resets the mute list itself: that ran first
 /// and would have saved an empty list here.
 ///
+/// A guest who signed in from a visit brings its bests (#1994): the
+/// signed-in arrival hands them over as [`CarriedBests`], and they are kept
+/// against the account's own at the faster of each and written at once.
+///
 /// A guest's visit ending is a way out too (#1968). A guest holds no
 /// session, so to the DID alone a visit is the login screen's set from end
 /// to end, and what the guest changed - an unmuted soundtrack, the panels,
@@ -801,6 +805,8 @@ pub fn follow_session_prefs(
     mut legacy_mutes: ResMut<LegacyMutedDids>,
     mut live: LivePrefs,
     mut visit_seen: Local<Option<String>>,
+    carried: Option<Res<CarriedBests>>,
+    mut commands: Commands,
 ) {
     let visit = guest.as_deref().map(|visit| visit.did.as_str());
     let visit_ended = visit_seen
@@ -840,6 +846,19 @@ pub fn follow_session_prefs(
                 // hand the list to whoever signed in next.
                 save_account(&store, did, prefs.clone());
                 store.save(Slot::Machine, &MachinePrefs::capture(&login, &legacy_mutes));
+            }
+            // Written now as well: the spot that carried them is gone, so a
+            // quit before the debounce would lose them for good. Only the
+            // account they were carried to takes them; any sign-in ends them
+            // (#1990 critic L5: a failed "Continue as" must not hand them to
+            // whoever signs in next).
+            if let Some(carried) = carried.as_deref() {
+                if carried.to == did {
+                    let own = prefs.best_times.take().unwrap_or_default();
+                    prefs.best_times = Some(BestTimes::merged(&own, &carried.bests));
+                    save_account(&store, did, prefs.clone());
+                }
+                commands.remove_resource::<CarriedBests>();
             }
             live.install(&prefs, &login);
         }
@@ -988,6 +1007,39 @@ pub fn save_prefs_when_changed(
             ),
         );
     }
+}
+
+/// A guest's visit bests on their way into the account that signed in from
+/// the visit (#1994): put in by [`carry_guest_bests`] at the signed-in
+/// arrival, or at a "Continue as" that lets the spot go, and taken by
+/// [`follow_session_prefs`] at the next sign-in - merged when that is the
+/// account `to` names, dropped when it is another. A new guest visit drops
+/// it too (`ui::login::complete::install_guest_visit`).
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct CarriedBests {
+    /// The visit's bests.
+    pub bests: BestTimes,
+    /// The account they go to (its DID).
+    pub to: String,
+}
+
+/// Hand the bests a guest's sign-in spot carries to the prefs layer
+/// (#1994), as [`CarriedBests`] for the account `to`. Queued by the
+/// signed-in arrival, and by a "Continue as" that lets the spot go, each
+/// BEFORE its removal of the spot, so it reads the spot while it stands. A
+/// spot with no bests, or none at all, hands nothing.
+pub(crate) fn carry_guest_bests(world: &mut World, to: &str) {
+    let Some(bests) = world
+        .get_resource::<crate::guest::GuestSignIn>()
+        .map(|spot| spot.best_times.clone())
+        .filter(|bests| !bests.is_empty())
+    else {
+        return;
+    };
+    world.insert_resource(CarriedBests {
+        bests,
+        to: to.to_owned(),
+    });
 }
 
 /// Write `prefs` to `did`'s slot with the best times the slot already
@@ -2052,8 +2104,9 @@ mod tests {
             .remove_resource::<crate::guest::GuestVisit>();
         app.update();
         assert_eq!(*app.world().resource::<BestTimes>(), BestTimes::default());
-        // Signing in afterwards (#1979: the visit ends on the way to the
-        // sign-in card) brings the account's own, which is none.
+        // Signing in afterwards brings the account's own, which is none: a
+        // visit's bests reach an account only through the guest chip's
+        // sign-in (#1994, `a_guests_visit_bests_go_to_the_account_that_signs_in`).
         sign_in(&mut app, CAROL);
         assert_eq!(*app.world().resource::<BestTimes>(), BestTimes::default());
     }
@@ -2063,6 +2116,87 @@ mod tests {
             .best_times
             .as_ref()?
             .best(crate::play::best::Board::Course, "did:plc:world", name)
+    }
+
+    /// **A guest's visit bests go to the account the guest signs in as**
+    /// (#1994, the owner's decision on the slice C critic's L5). The
+    /// signed-in arrival hands them over as [`CarriedBests`]; each is kept
+    /// against the account's own at the faster of the two, written at once
+    /// rather than a debounce later, and the hand-over is taken off.
+    #[test]
+    fn a_guests_visit_bests_go_to_the_account_that_signs_in() {
+        use crate::play::best::Board;
+        let store = PrefsStore::memory();
+        let mut app = prefs_app(&store);
+        sign_in(&mut app, ALICE);
+        record_best(&mut app, "Dune Loop", 80_000);
+        settle(&mut app);
+        sign_out(&mut app);
+
+        let mut visit = BestTimes::default();
+        visit.record(Board::Course, "did:plc:world", "Dune Loop", 85_000);
+        visit.record(Board::Course, "did:plc:world", "Ridge Run", 61_000);
+        // Carried to Bob, then Carol signs in: dropped, not hers (critic L5).
+        app.insert_resource(CarriedBests {
+            bests: visit.clone(),
+            to: BOB.into(),
+        });
+        sign_in(&mut app, CAROL);
+        assert!(!app.world().contains_resource::<CarriedBests>());
+        assert_eq!(*app.world().resource::<BestTimes>(), BestTimes::default());
+        sign_out(&mut app);
+
+        app.insert_resource(CarriedBests {
+            bests: visit,
+            to: ALICE.into(),
+        });
+        sign_in(&mut app, ALICE);
+        let slot = account_slot(&store, ALICE);
+        assert_eq!(
+            course_best(&slot, "Dune Loop"),
+            Some(80_000),
+            "her own faster time stands"
+        );
+        assert_eq!(
+            course_best(&slot, "Ridge Run"),
+            Some(61_000),
+            "written at once"
+        );
+        assert_eq!(
+            app.world()
+                .resource::<BestTimes>()
+                .best(Board::Course, "did:plc:world", "Ridge Run"),
+            Some(61_000)
+        );
+        assert!(!app.world().contains_resource::<CarriedBests>());
+    }
+
+    /// The hand-over reads the guest's sign-in spot (#1994): its bests, when
+    /// it has any; nothing for a spot without them or for no spot.
+    #[test]
+    fn the_hand_over_takes_only_a_spot_with_bests() {
+        let mut world = World::new();
+        carry_guest_bests(&mut world, ALICE);
+        assert!(!world.contains_resource::<CarriedBests>(), "no spot");
+        world.insert_resource(crate::guest::GuestSignIn::at("did:plc:host", None));
+        carry_guest_bests(&mut world, ALICE);
+        assert!(!world.contains_resource::<CarriedBests>(), "no bests");
+        let mut spot = crate::guest::GuestSignIn::at("did:plc:host", None);
+        spot.best_times.record(
+            crate::play::best::Board::Hunt,
+            "did:plc:host",
+            "Gold",
+            45_200,
+        );
+        world.insert_resource(spot.clone());
+        carry_guest_bests(&mut world, ALICE);
+        assert_eq!(
+            world.get_resource::<CarriedBests>(),
+            Some(&CarriedBests {
+                bests: spot.best_times,
+                to: ALICE.into()
+            })
+        );
     }
 
     /// **A second session of one account never erases a best** (#1989

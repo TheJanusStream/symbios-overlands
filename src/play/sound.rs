@@ -209,6 +209,7 @@ mod tests {
             PlayEvent::RunRefused {
                 course: String::new(),
                 allowed: ZoneVehicles::Car,
+                winged: false,
             },
         ]
         .iter()

@@ -498,6 +498,10 @@ pub struct AccountChip<'w, 's> {
     /// journey, the guard and the expired session above.
     photo: Option<Res<'w, crate::ui::photo::PhotoMode>>,
     dialogs: crate::ui::photo::OtherDialogs<'w>,
+    /// #1994: the visit's best times, which a guest's sign-in carries into
+    /// the account. The struct's sixteenth field, Bevy's ceiling for one:
+    /// a seventeenth needs a nested bundle.
+    best_times: Option<Res<'w, crate::play::best::BestTimes>>,
 }
 
 impl AccountChip<'_, '_> {
@@ -564,10 +568,17 @@ impl AccountChip<'_, '_> {
     /// Link reads it, so the spot the guest comes back to is the spot a link
     /// copied from the same place would name. `None` with no world yet: the
     /// sign-in then starts from the plain card.
+    ///
+    /// It carries the visit's best times too (#1994), read here at the press
+    /// because the visit ends on the way to the card and takes them with it.
     fn guest_sign_in(&self) -> Option<crate::guest::GuestSignIn> {
         let room = self.current_room.as_deref()?;
         let player_tf = self.local_player.single().ok().copied();
-        Some(crate::guest::GuestSignIn::at(&room.0, player_tf.as_ref()))
+        let mut sign_in = crate::guest::GuestSignIn::at(&room.0, player_tf.as_ref());
+        if let Some(bests) = self.best_times.as_deref() {
+            sign_in.best_times = bests.clone();
+        }
+        Some(sign_in)
     }
 
     /// Whose world this is, through [`travel_label`](crate::network::presence::travel_label),
@@ -3493,6 +3504,15 @@ mod tests {
         let tf = Transform::from_xyz(-7.0, 41.5, 230.25)
             .with_rotation(Quat::from_rotation_y((-60f32).to_radians()));
         bar.world.spawn((tf, LocalPlayer));
+        // The visit's bests ride along (#1994).
+        let mut bests = crate::play::best::BestTimes::default();
+        bests.record(
+            crate::play::best::Board::Course,
+            "did:plc:host",
+            "Dune Loop",
+            83_412,
+        );
+        bar.world.insert_resource(bests.clone());
         let _ = bar.frame(Vec::new());
         let (chip, _) = bar.find("Guest").expect("the guest chip");
         let _ = bar.frame(vec![click(chip)]);
@@ -3525,6 +3545,7 @@ mod tests {
                     z: pos.z,
                 }),
                 yaw_deg: Some(yaw),
+                best_times: bests,
             }
         );
         assert!((yaw + 60.0).abs() < 1e-3, "yaw {yaw}");

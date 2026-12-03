@@ -191,6 +191,11 @@ pub fn millis(seconds: f64) -> u32 {
 }
 
 impl BestTimes {
+    /// Whether no best is kept on either board.
+    pub fn is_empty(&self) -> bool {
+        self.courses.is_empty() && self.hunts.is_empty()
+    }
+
     /// The bests a slot holds, read leniently (see the module docs): what
     /// cannot be used is dropped entry by entry, never the whole set, and
     /// each board comes back with one entry per world and name and no more

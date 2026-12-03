@@ -79,6 +79,9 @@
 //! * [`copy`] - one copy of an instance set (#1644): picked by its collider
 //!   or baked box, moved through a proxy that carries its set's marker,
 //!   its drag written into the copy.
+//! * [`zones`] - the play kit's zone volumes (#1990): each zone node's
+//!   volume, role and gate order, drawn from [`crate::play::outline`]'s
+//!   pure lines behind the same edit gate as the selection boxes.
 
 mod blob;
 mod commit;
@@ -97,6 +100,7 @@ pub(crate) use commit::append_sibling_at_path;
 pub(crate) use commit::write_transform_into_placement;
 pub(crate) use highlight::subtree_world_bounds;
 mod sync;
+mod zones;
 
 pub use blob::BlobEditContext;
 pub use face_pick::FacePick;
@@ -446,7 +450,7 @@ pub fn publish_gizmo_focus(
 
 /// The editor's in-scene overlay lines: the selection wire boxes, the
 /// copy-drag ghost and "+", the face-pick highlight and the placement
-/// visualiser (#1243 f147).
+/// visualiser (#1243 f147), and the play kit's zone volumes (#1990).
 ///
 /// Their own group solely so they can carry a NEGATIVE depth bias. Every
 /// one of them is drawn with Bevy's immediate-mode [`Gizmos`], nothing in
@@ -537,6 +541,15 @@ impl Plugin for EditorGizmoPlugin {
                     publish_gizmo_focus,
                 )
                     .chain()
+                    .run_if(in_state(AppState::InGame)),
+            )
+            // The play kit's zones as volumes with their order (#1990), while
+            // the World Editor is open on the owner's world: after the
+            // propagation, as the selection boxes.
+            .add_systems(
+                PostUpdate,
+                zones::draw_zone_volumes
+                    .after(TransformSystems::Propagate)
                     .run_if(in_state(AppState::InGame)),
             )
             // A left-click into the open 3D scene either PICKS the object under

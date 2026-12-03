@@ -194,6 +194,12 @@ pub(super) fn draw_detail_panel(
     let berlin_ground = source.ground_is_berlin();
     // And what a terrain water layer draws (#1760).
     let water_layer = source.water_layer(&id);
+    // And what the play kit knows of this node's world, for a course zone
+    // or a collectible (#1990): the names its kind carries there, and the
+    // check of its course or hunt.
+    let play_facts = source.play_facts(&id);
+    // What its panel asks of the tree once the node is let go.
+    let mut play_request = None;
     // And why a light on this node draws nowhere, if it does not (#1922):
     // water at a root is no place the world draws.
     let light_refusal = if is_root && kind_tag == "Water" {
@@ -343,7 +349,9 @@ pub(super) fn draw_detail_panel(
                         SourceFacts {
                             seed_note: seed_note.as_deref(),
                             berlin_ground,
+                            play: play_facts.as_ref(),
                         },
+                        &mut play_request,
                     );
                 });
 
@@ -427,6 +435,14 @@ pub(super) fn draw_detail_panel(
                     dirty,
                 );
             });
+    }
+    // The renumber reaches every gate of the course, in any item: done
+    // through the source, with the node let go (#1990). One undo entry.
+    if let Some(super::play::PlayRequest::RenumberGates(course)) = play_request
+        && source.renumber_gates(&course)
+    {
+        undo_label.set(format!("renumber the gates of {course}"));
+        *dirty = true;
     }
 }
 
@@ -1877,10 +1893,12 @@ fn kind_section(
 
 /// What the tree's source says about the node being drawn, resolved before
 /// the node is borrowed: why a grammar's seed draws nothing in this tree
-/// (#1573), and whether its terrain shapes Berlin's ground (#1642).
+/// (#1573), whether its terrain shapes Berlin's ground (#1642), and what
+/// the play kit knows of a course zone's or a collectible's world (#1990).
 struct SourceFacts<'a> {
     seed_note: Option<&'a str>,
     berlin_ground: bool,
+    play: Option<&'a super::play::PlayFacts>,
 }
 
 /// Per-kind variant detail editor - a thin dispatch: every arm is a
@@ -1915,6 +1933,9 @@ fn draw_generator_detail(
     // or terrain layer (#1246).
     assets: &mut super::super::assets::AssetPanel<'_>,
     facts: SourceFacts<'_>,
+    // What a play piece's panel asks of the tree once the node is let go
+    // (#1990): the gate renumber, which reaches beyond this node.
+    play_request: &mut Option<super::play::PlayRequest>,
 ) {
     // Snapshot taken before the match's mutable borrow: the per-face panel
     // (#960) needs the WHOLE kind - which faces the current cut state emits,
@@ -2044,10 +2065,44 @@ fn draw_generator_detail(
         GeneratorKind::Gateway { size } => kind_section(ui, salt, title, false, |ui| {
             draw_gateway_editor(ui, size, dirty)
         }),
-        // The play kit's pieces (#1987) have no panel of their own yet
-        // (#1990); a record built elsewhere, by an agent, still opens here.
-        GeneratorKind::Zone(_) | GeneratorKind::Collectible(_) => {
-            ui.weak("No settings here yet - edit this piece in the Raw JSON tab.");
+        // The play kit's pieces (#1990): their settings fold as a flat
+        // kind's do, and the check of their course or hunt stands under
+        // them, open, where a problem cannot hide in a collapsed section.
+        GeneratorKind::Zone(params) => {
+            kind_section(ui, salt, title, false, |ui| {
+                super::play::draw_zone_editor(
+                    ui,
+                    salt,
+                    params,
+                    facts.play,
+                    dirty,
+                    undo_label,
+                    play_request,
+                )
+            });
+            if let Some(play) = facts.play {
+                super::play::draw_play_report(
+                    ui,
+                    super::play::COURSE_CHECK,
+                    super::play::COURSE_READY,
+                    &play.report,
+                );
+            }
+        }
+        GeneratorKind::Collectible(params) => {
+            kind_section(ui, salt, title, false, |ui| {
+                super::play::draw_collectible_editor(
+                    ui, salt, params, facts.play, dirty, undo_label,
+                )
+            });
+            if let Some(play) = facts.play {
+                super::play::draw_play_report(
+                    ui,
+                    super::play::HUNT_CHECK,
+                    super::play::HUNT_READY,
+                    &play.report,
+                );
+            }
         }
         GeneratorKind::Cuboid { size, common, .. } => {
             kind_section(ui, salt, title, face_opened, |ui| {

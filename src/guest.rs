@@ -104,6 +104,16 @@ pub struct GuestSignIn {
     pub pos: Option<crate::boot_params::TargetPos>,
     /// Which way the guest faced, in degrees.
     pub yaw_deg: Option<f32>,
+    /// The best times the visit set (#1994), read off the visit at the
+    /// chip's press: the signed-in arrival hands them to the prefs layer,
+    /// which keeps each against the account's own at the faster of the two -
+    /// what the panel's "Sign in to keep your best time" promises. Empty,
+    /// and left off the tab's copy, for a visit that set none.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::play::best::BestTimes::is_empty"
+    )]
+    pub best_times: crate::play::best::BestTimes,
 }
 
 impl GuestSignIn {
@@ -122,6 +132,7 @@ impl GuestSignIn {
                 z: p.z,
             }),
             yaw_deg: pose.map(|(_, yaw)| yaw),
+            best_times: crate::play::best::BestTimes::default(),
         }
     }
 }
@@ -969,6 +980,7 @@ mod tests {
                 room_did: "did:plc:world".into(),
                 pos: None,
                 yaw_deg: None,
+                best_times: crate::play::best::BestTimes::default(),
             }
         );
     }
@@ -1687,7 +1699,34 @@ mod kept_sign_in_tests {
                 z: 3.25,
             }),
             yaw_deg: Some(270.0),
+            best_times: crate::play::best::BestTimes::default(),
         }
+    }
+
+    /// **The tab's copy carries the visit's bests** (#1994), so a sign-in
+    /// that reloads the page - the OAuth round trip on the web - still hands
+    /// them to the account. A visit that set none writes no key at all, and
+    /// a copy kept before the field reads with none.
+    #[test]
+    fn a_kept_spot_carries_the_visits_bests() {
+        use crate::play::best::{BestTimes, Board};
+        let saved = 1_700_000_000_000_i64;
+        let tab = Tab::default();
+        let mut with_bests = spot();
+        with_bests
+            .best_times
+            .record(Board::Course, "did:plc:host", "Dune Loop", 83_412);
+        with_bests
+            .best_times
+            .record(Board::Hunt, "did:plc:host", "Gold", 45_200);
+        write_sign_in_spot(&tab, &with_bests, saved);
+        assert_eq!(read_sign_in_spot(&tab, saved + 1), Some(with_bests));
+
+        write_sign_in_spot(&tab, &spot(), saved);
+        let raw = tab.get(GUEST_SIGN_IN_KEY).expect("kept");
+        assert!(!raw.contains("best_times"), "{raw}");
+        assert_eq!(read_sign_in_spot(&tab, saved + 1), Some(spot()));
+        assert_eq!(spot().best_times, BestTimes::default());
     }
 
     /// **A kept spot is read back within its expiry, and only then**

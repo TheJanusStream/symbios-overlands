@@ -961,6 +961,108 @@ side walls moved 2 cm in from the back wall's ends, and `neon_kiosk`'s
 awning strip and screen frame
 (`exports/eigen/edits_catfix956.txt` and `edits_catfix956b.txt`).
 
+## Courses and hunts
+
+A course (a start, gates passed in order, a finish, a clock) and a hunt
+(tokens to find, a count) are two kinds of piece, set with `room set` and
+placed with `place` like any other (Group 30). Every visitor runs them on
+their own computer: nothing goes to the other players, a token one visitor
+finds stays for everyone else, and best times are kept in each visitor's
+own settings. Where to lay them in the land is in [region.md](region.md),
+under "Courses and hunts".
+
+- **A course zone**, `network.symbios.gen.zone`: a volume with a role.
+  `role` is `start`, `gate` (the default, left off the wire) or `finish`;
+  `order` is a gate's place, 1 to 32 (default 1); `course` is the name its
+  start, gates and finish share, at most 32 characters - a zone with none
+  does nothing. `shape` is `box` (default) or `cylinder`; `size` is always
+  written, in ten-thousandths: width, height and depth (a cylinder's
+  diameter, height and diameter again), each 0.25 to 50 m, default
+  `[60000, 40000, 20000]`. `vehicles` says who may run the course: `any`
+  (default), `foot`, `car`, `boat` or `air`; only the start a run begins
+  at is read. `look` is `frame` (default: an arch on posts drawn to the
+  zone, a green beam for a start, amber for a gate, chequered for a finish;
+  a hoop on posts for a cylinder) or `none` (only the zone's own children
+  show). Children decorate it, as on any part.
+- **A collectible**, `network.symbios.gen.collectible`: a token floating
+  1 m above its origin, turning and bobbing. `hunt` is the name its pieces
+  share (at most 32 characters; none does nothing); `token` is `coin`
+  (default), `seed` or `gem`; `tint` multiplies the token's colours (sRGB,
+  default white `[10000, 10000, 10000]`).
+
+  ```json
+  {"$type": "network.symbios.gen.zone", "role": "start", "course": "Ridge run",
+   "size": [80000, 40000, 20000], "vehicles": "car"}
+  {"$type": "network.symbios.gen.zone", "order": 2, "course": "Ridge run",
+   "size": [80000, 40000, 20000]}
+  {"$type": "network.symbios.gen.zone", "role": "finish", "course": "Ridge run",
+   "size": [80000, 40000, 20000]}
+  {"$type": "network.symbios.gen.collectible", "hunt": "Lost seeds",
+   "token": "seed"}
+  ```
+
+- **Only a placement of its own runs a piece**: `place` makes one. A
+  scattered, gridded or instance-set copy runs nothing, and neither does a
+  piece in an item that is not placed. A world runs its first 8 course names
+  and its first 120 collectibles, met in the order its placements are
+  listed; later ones do nothing.
+- **A zone stands on its origin**, from it up to its height, centred across
+  its width and depth: placed on the ground (`snap_to_terrain`, the default)
+  it stands on the ground. A body enters a zone with its centre, about 1 m
+  up for a walker, so a zone on the ground under about 1.2 m tall is never
+  entered on foot or by a car. A gate at a jump must reach as high as the
+  body flies there.
+- **Gates count in order.** A run passes the gate whose order is next and
+  ignores the others; two gates of one order are alternatives (a run passes
+  whichever it reaches first) and a missing order is skipped; the World
+  Editor warns about both, and its Renumber gates button closes them.
+  Entering the start again starts the run again; entering the finish
+  before the last gate does nothing. **A course with no gates whose start
+  and finish overlap times about 0 s**: entering the start begins a run
+  and the finish ends it at once. Keep them apart, or put a gate between.
+- **Which body counts**: `foot` is people and four-legged bodies that
+  cannot fly; `air` is the helicopter, the airship, the aeroplane and **any
+  body on its feet that can fly, even while it walks** (`status.flight` is
+  not null), which could otherwise fly over a foot course; `car` is the car
+  and the skiff; `boat` the hover boat. A body the start does not admit is
+  told which bodies may run it.
+- **A run ends without a time** on travel, a respawn or a go-to, a portal
+  within the world, a body swap, and **any edit to the world**: every
+  `room set` or `place` that rebuilds anything ends a run and empties every
+  hunt's count. Nothing is detected while the world is still building, so
+  `look` until `world_building` is false before a run. Photo mode and
+  dialogs pause the clock. The clock counts the physics' own steps, so a
+  stutter neither costs nor gains time.
+- **A field or a value this build does not know refuses the write**: a
+  misspelt `"corse"` or `"role": "begin"` makes `room set` refuse the whole
+  piece (a newer version's field would be dropped by a save otherwise).
+  Spell them exactly as above.
+- **The World Editor checks a course**: select a zone and its panel lists
+  under Course check what is missing or wrong - no start, no finish, a gap
+  or a repeat in the gate order, a zone too thin to enter, a start on its
+  finish, a zone not placed on its own, fields this build does not know.
+  A collectible's Hunt check counts its hunt's pieces. `ui show "World
+  Editor"` reads both. While the World Editor is open on your world, every
+  zone is drawn as a volume with START, GATE n or FINISH over it, grey with
+  (OFF) for one that runs nothing.
+- **`status` sees them.** `status.nearby[]` lists a placed course zone with
+  `kind` `course_zone` (never `zone`: `status.zone` is the gateway or
+  portal you stand in) and its `role`, `course`, `order` (a gate's only),
+  `vehicles` (unless any) and `runs`; a collectible with `kind`
+  `collectible`, its `hunt`, `token` and `runs`. A piece anywhere in a
+  placed tree counts (an arch built round a gate is a `course_zone`), and
+  `more_pieces` counts the tree's others. `status.play` is your own run:
+  `run` (`course`, `passed` of `gates`, `next_gate`, `seconds`) or null,
+  `hunts` (each `found` of `pieces`, `seconds`, `complete`), and
+  `finished` (`course`, `seconds`, `new_best`), the last run finished in
+  this world, kept until the next finish. The toasts say the same for 6 s;
+  `ui` reads them.
+- **Running it**: on foot, `walk-to` each gate in order, aiming a metre
+  past each (a walk stops about a metre short); on wheels, line up and
+  `drive` ([moving.md](moving.md#driving-a-run-stunts-measured)), whose
+  report gives the run's jumps beside `status.play`'s time. A flying
+  `walk-to` lands on its point, so it passes a gate only if its path does.
+
 ## A build, start to finish
 
 1. Look at what the build should suit - the admin's avatar, the place

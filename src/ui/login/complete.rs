@@ -117,6 +117,11 @@ pub(crate) fn install_completed_session(
         relay_host.map(|r| r.0.as_str()).unwrap_or(""),
         room_did
     );
+    // A guest who signed in from a visit brings its best times (#1994):
+    // handed to the prefs layer, for this account, before the arrival takes
+    // the spot off.
+    let to = session.did.clone();
+    commands.queue(move |world: &mut World| crate::prefs::carry_guest_bests(world, &to));
     // A signed-in arrival is where a reload comes back to.
     install_arrival(
         commands,
@@ -172,6 +177,9 @@ pub(crate) fn install_guest_visit(
     commands.remove_resource::<oauth::OauthRefreshCtx>();
     commands.remove_resource::<TokenSourceRes>();
     commands.remove_resource::<SymbiosMultiuserConfig<OverlandsMessage>>();
+    // A visit carries nothing of an account's - nor an earlier visit's bests
+    // left by a "Continue as" whose resume failed (#1990 critic L5).
+    commands.remove_resource::<crate::prefs::CarriedBests>();
     commands.insert_resource(crate::guest::GuestVisit::new(did));
     // Not remembered (`remember = false`): a guest has no account, so it has
     // no saved session to keep a reload destination in - a guest's reload

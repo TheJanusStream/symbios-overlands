@@ -930,6 +930,63 @@ mod tests {
         );
     }
 
+    /// **A signed-in arrival hands a guest's visit bests on before it takes
+    /// the spot off** (#1994): the prefs layer finds them as
+    /// [`CarriedBests`](crate::prefs::CarriedBests). A new visit hands
+    /// nothing on: a guest's times last the visit.
+    #[test]
+    fn a_signed_in_arrival_hands_the_visits_bests_on() {
+        let spot = || {
+            let mut spot = crate::guest::GuestSignIn::at("did:plc:host", None);
+            spot.best_times.record(
+                crate::play::best::Board::Course,
+                "did:plc:host",
+                "Dune Loop",
+                83_412,
+            );
+            spot
+        };
+        let mut world = World::new();
+        world.insert_resource(spot());
+        let mut next_state = NextState::<AppState>::default();
+        with_commands(&mut world, |commands| {
+            crate::ui::login::complete::install_completed_session(
+                commands,
+                &mut next_state,
+                completed_session(),
+                Some(&RelayHost("relay.test".into())),
+            );
+        });
+        assert!(!world.contains_resource::<crate::guest::GuestSignIn>());
+        assert_eq!(
+            world.get_resource::<crate::prefs::CarriedBests>(),
+            Some(&crate::prefs::CarriedBests {
+                bests: spot().best_times,
+                to: "did:plc:alice".into(),
+            }),
+            "carried to the account that arrived"
+        );
+
+        // A new visit hands nothing on, and drops what an earlier one left
+        // (critic L5).
+        let mut world = World::new();
+        world.insert_resource(spot());
+        world.insert_resource(crate::prefs::CarriedBests {
+            bests: spot().best_times,
+            to: "did:plc:alice".into(),
+        });
+        with_commands(&mut world, |commands| {
+            crate::ui::login::complete::install_guest_visit(
+                commands,
+                &mut next_state,
+                "did:plc:bob".into(),
+                None,
+                None,
+            );
+        });
+        assert!(!world.contains_resource::<crate::prefs::CarriedBests>());
+    }
+
     /// **A guest's sign-in spot outlives the end of the visit** (#1971). The
     /// guest chip leaves it and then ends the visit along Leave's path, so
     /// `cleanup_on_logout`'s teardown at `OnExit(InGame)` runs between the

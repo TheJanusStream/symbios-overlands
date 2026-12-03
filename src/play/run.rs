@@ -53,8 +53,14 @@ use super::{AbandonReason, PlayEvent, RunProgress};
 /// The body the local player has, as the five locomotions are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Chassis {
-    /// On foot: people, beasts and winged bodies.
+    /// On foot, without wings: people and beasts.
     Humanoid,
+    /// On foot with wings: a body whose record carries a flight section
+    /// (#1861) walks, and takes to the air whenever it likes, so a course
+    /// counts it as air whatever it is doing at the start (#1993, the
+    /// owner's decision of 2026-12-03): a foot course could otherwise be
+    /// flown over.
+    Winged,
     /// Wheels: the car and the skiff.
     Car,
     /// The hover boat.
@@ -74,7 +80,10 @@ impl Chassis {
             ZoneVehicles::Foot => self == Chassis::Humanoid,
             ZoneVehicles::Car => self == Chassis::Car,
             ZoneVehicles::Boat => self == Chassis::HoverBoat,
-            ZoneVehicles::Air => matches!(self, Chassis::Helicopter | Chassis::Airplane),
+            ZoneVehicles::Air => matches!(
+                self,
+                Chassis::Helicopter | Chassis::Airplane | Chassis::Winged
+            ),
             ZoneVehicles::Unknown => false,
         }
     }
@@ -286,6 +295,7 @@ impl RunMachine {
             events.push(PlayEvent::RunRefused {
                 course: entry.course.clone(),
                 allowed: entry.vehicles,
+                winged: chassis == Some(Chassis::Winged),
             });
             return;
         };
@@ -560,15 +570,21 @@ mod tests {
             bench.step(vec![cars_only.clone()]),
             vec![PlayEvent::RunRefused {
                 course: "loop".into(),
-                allowed: ZoneVehicles::Car
+                allowed: ZoneVehicles::Car,
+                winged: false,
             }]
         );
         assert_eq!(bench.machine.course(), None);
         bench.chassis = Some(Chassis::Car);
         assert_eq!(bench.step(vec![cars_only]).len(), 1, "a car may run it");
-        // Air admits both flying bodies.
+        // Air admits every flying body, a winged one on its feet too
+        // (#1993), and foot admits no winged body.
         assert!(Chassis::Helicopter.allowed_by(ZoneVehicles::Air));
         assert!(Chassis::Airplane.allowed_by(ZoneVehicles::Air));
+        assert!(Chassis::Winged.allowed_by(ZoneVehicles::Air));
+        assert!(Chassis::Winged.allowed_by(ZoneVehicles::Any));
+        assert!(!Chassis::Winged.allowed_by(ZoneVehicles::Foot));
+        assert!(!Chassis::Humanoid.allowed_by(ZoneVehicles::Air));
         assert!(!Chassis::HoverBoat.allowed_by(ZoneVehicles::Air));
         assert!(Chassis::HoverBoat.allowed_by(ZoneVehicles::Boat));
         assert!(Chassis::Humanoid.allowed_by(ZoneVehicles::Foot));

@@ -217,6 +217,62 @@ fn a_car_at_a_foot_start_is_refused() {
     assert!(!started(&events) && finished(&events).is_none());
 }
 
+/// A winged body counts as air for courses (#1993, the owner's decision):
+/// walking, it is still refused at a foot start, and told why, and it runs
+/// an air course on its feet. The record decides, read through
+/// `LiveAvatarRecord`; a record that stops flying makes the body a walker
+/// again, which ends a run going as a body swap does.
+#[test]
+fn a_winged_body_runs_air_courses_not_foot_ones() {
+    let winged = || {
+        let mut record = crate::pds::AvatarRecord::default_for_seed(1);
+        let on_foot = crate::pds::HumanoidParams {
+            flight: Some(crate::pds::FlightParams::default()),
+            ..Default::default()
+        };
+        record.locomotion = crate::pds::LocomotionConfig::Humanoid(Box::new(on_foot));
+        crate::state::LiveAvatarRecord(record)
+    };
+    let mut foot = app();
+    foot.insert_resource(winged());
+    course(&mut foot);
+    let walker = body(&mut foot, -5.2);
+    hold(&mut foot);
+    walk(&mut foot, walker, -5.2, 25.3);
+    let seen = events(&mut foot);
+    assert!(
+        seen.iter().any(|event| matches!(
+            event,
+            PlayEvent::RunRefused {
+                allowed: ZoneVehicles::Foot,
+                winged: true,
+                ..
+            }
+        )),
+        "{seen:?}"
+    );
+    assert!(!started(&seen));
+
+    let mut air = app();
+    air.insert_resource(winged());
+    zone(&mut air, ZoneRole::Start, 0, 0.0, ZoneVehicles::Air);
+    zone(&mut air, ZoneRole::Gate, 1, 10.0, ZoneVehicles::Any);
+    zone(&mut air, ZoneRole::Finish, 0, 20.0, ZoneVehicles::Any);
+    let walker = body(&mut air, -5.2);
+    hold(&mut air);
+    walk(&mut air, walker, -5.2, 5.0);
+    assert!(started(&events(&mut air)), "an air course admits it");
+    // The record stops flying mid-run: a walker now, the run ends.
+    let mut live = air
+        .world_mut()
+        .resource_mut::<crate::state::LiveAvatarRecord>();
+    if let crate::pds::LocomotionConfig::Humanoid(on_foot) = &mut live.0.locomotion {
+        on_foot.flight = None;
+    }
+    walk(&mut air, walker, 5.0, 6.0);
+    assert_eq!(abandoned(&events(&mut air)), Some(AbandonReason::BodySwap));
+}
+
 /// Frozen steps do not count: the clock reads the steps walked alone.
 #[test]
 fn steps_frozen_are_not_on_the_clock() {

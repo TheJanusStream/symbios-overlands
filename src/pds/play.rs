@@ -209,13 +209,15 @@ pub enum ZoneVehicles {
     /// Every body. The default.
     #[default]
     Any,
-    /// On foot (the humanoid locomotion).
+    /// On foot (the humanoid locomotion), without wings: a body whose
+    /// record flies counts as air (#1993).
     Foot,
     /// Wheels: the car and the skiff.
     Car,
     /// The hover boat.
     Boat,
-    /// Flight: the helicopter, the airship and the aeroplane.
+    /// Flight: the helicopter, the airship, the aeroplane, and a winged
+    /// body on foot, which can take to the air at will (#1993).
     Air,
     #[serde(other, skip_serializing)]
     Unknown,

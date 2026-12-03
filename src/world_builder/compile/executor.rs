@@ -1288,7 +1288,8 @@ mod tests {
 
     /// #1988: the dispatch gives a running play piece its marker and its
     /// default look, and leaves an inert one (a scattered copy, a zone with
-    /// no course) the bare anchor it was; a zone whose look is `none` runs
+    /// no course) the bare anchor it was, but for a zone's World Editor
+    /// outline (#1990, the test below); a zone whose look is `none` runs
     /// with no frame. Each marker sits on the node the roster names.
     #[test]
     fn running_play_pieces_get_markers_and_looks_and_inert_ones_stay_bare() {
@@ -1401,6 +1402,49 @@ mod tests {
             .pop();
         settle(&mut app);
         assert_eq!(rebuilds(&app), 2, "a removal counts");
+    }
+
+    /// #1990: every zone node of a room carries its outline for the World
+    /// Editor - a running one, one with no course and a scattered copy alike,
+    /// each saying whether it runs - and a collectible none.
+    #[test]
+    fn every_zone_node_carries_its_outline_running_or_not() {
+        use crate::pds::ZoneRole;
+        use crate::play::outline::ZoneOutline;
+        use crate::play::roster::tests::{absolute, record, scatter, token, zone};
+        let mut gate = zone("loop");
+        if let GeneratorKind::Zone(params) = &mut gate.kind {
+            params.order = 4;
+        }
+        let record = record(
+            vec![("gate", gate), ("inert", zone("")), ("coin", token("gold"))],
+            vec![
+                absolute("gate"),
+                absolute("inert"),
+                scatter("gate"),
+                absolute("coin"),
+            ],
+        );
+        let mut app = compile_app(record);
+        app.init_resource::<crate::play::looks::LookAssets>();
+        settle(&mut app);
+        let world = app.world_mut();
+        let mut outlines = world.query::<(&PlacementUnit, &ZoneOutline)>();
+        let mut seen: Vec<(usize, bool)> = outlines
+            .iter(world)
+            .map(|(unit, outline)| {
+                assert_eq!(outline.role, ZoneRole::Gate);
+                assert_eq!(outline.volume.size, Vec3::new(6.0, 4.0, 2.0));
+                (unit.0, outline.runs)
+            })
+            .collect();
+        seen.sort();
+        seen.dedup();
+        assert_eq!(
+            seen,
+            vec![(0, true), (1, false), (2, false)],
+            "the placed gate runs; the nameless zone and the scattered copies do not"
+        );
     }
 
     /// #1988 critic M1: a world holding a piece a newer client wrote (here a

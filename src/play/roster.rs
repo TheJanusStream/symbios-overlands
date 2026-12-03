@@ -143,7 +143,7 @@ impl PlayRoster {
 /// refusals of [`spawn_generator`](crate::world_builder::compile::spawn_generator)'s
 /// dispatch, mirrored: a terrain anywhere but at a root, water at a root,
 /// a road network, and a kind this build does not know.
-fn spawns(kind: &GeneratorKind, root: bool) -> bool {
+pub(crate) fn spawns(kind: &GeneratorKind, root: bool) -> bool {
     match kind {
         GeneratorKind::Terrain(_) => root,
         GeneratorKind::Water { .. } => !root,
