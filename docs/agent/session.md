@@ -77,8 +77,8 @@ folder, `exports/<name>/` (the page's "Working folder" row).
      a change to the record (a new field), `cargo build --profile
      test-release --bin agent` before the first edit. The daemon holds the
      record in its own build's types, so an older client takes a new field
-     in, keeps nothing of it and saves the record without it (live 28,
-     #1950's `shimmer_rate`); the gate builds no binaries.
+     in, keeps nothing of it and saves the record without it (live
+     28, #1950's `shimmer_rate`); the gate builds no binaries.
    - Start every tool call with `AGENT_ACCOUNT=<handle>`: the scripts in
      [tools/](tools/README.md) add it to each agent command they run, and
      with more than one session saved here, a command without its account
@@ -88,7 +88,9 @@ folder, `exports/<name>/` (the page's "Working folder" row).
      of agent>` while one rebuilds the client), so the tools never run a
      half-built binary.
    - A direct `agent` or `render` call needs `BEVY_ASSET_ROOT=<repo>`; the
-     tools set it themselves.
+     tools set it themselves. Without it a world shot draws only the sky
+     (and particles), while `--terrain-report` and `--plan` still work:
+     it cost live session 30 two shots and four tries to find why.
 6. **Into the world.** `A start --admin @codewright.bsky.social
    --allow-save`, as "Start here" says; poll `A status` until `result.state`
    is `in_world`. If `start` says the saved sign-in expired or was refused,

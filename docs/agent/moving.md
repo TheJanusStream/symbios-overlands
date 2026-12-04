@@ -120,6 +120,18 @@ too.
   leg from the stuck spot stuck with it (Atrium, live session 25). Round a
   round thing in 8 or more points: four at 90 degrees cut chords inside it
   (a lap at radius 5.7 dips to 4.0 midway, inside a 4.2 m fountain basin).
+- **Check each leg against the parts on its line**, children and all, set
+  in the world - not only the placements' origins, which `near.py` reads:
+  the straight line from Purlieu's landing into the Lee's lean-to ran
+  through a trough and a nest, and the checked route round them went in
+  by the open front (exports/catoid/b/low.py does it from a record; live
+  session 30). A 30-leg walk planned that way arrived on every leg.
+- **Thread a narrow gap from its axis.** A walk ends about a metre short
+  of its point but close to the line it walked, so first stop on the
+  gap's axis well out, then walk through to a point past it: Catoid
+  threaded the Long Wall's 0.6 m creep (0.34 m of cat) from a stop 16 m
+  out on its axis, within 8 cm of the line each time, and went through a
+  burrow tube and a hollow log's bore the same way (live session 30).
 - **A person does not step up 11 cm.** Strata's park pavilion, its deck 11
   cm over the lawn, stopped the live capsule at its edge though the
   builder's check allowed steps to 0.15 m; lowered to 3 cm over the lawn,

@@ -82,7 +82,8 @@ experiments:
   `room get` to edit a world you have published). It is compiled as the
   game compiles it: terrain, textures, scatters, grass, water, sky, clouds
   and fog.
-- Always pass `BEVY_ASSET_ROOT=<repo>`, as for the agent.
+- Always pass `BEVY_ASSET_ROOT=<repo>`, as for the agent: without it a
+  world shot is all sky, the ground and every part undrawn.
 - It draws what a visitor with default settings sees, and that includes
   the ground-cover draw distance (#1480): ferns, grass, moss and reeds more
   than 150 m from the camera are not drawn. Judge ground cover from where

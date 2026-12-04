@@ -782,8 +782,8 @@ Cross-theme, Monument). In the World Editor: Environment, Name and banner.
   2,800 reeds at 4 triangles each, `clumping` 0.55) turned the flats into a
   reed margin. The pool's first reed scatter, banded -0.6..+3.5 m, had
   spread its 120 reeds up the whole bank instead.
-- **The water mirrors no trees.** Its shader reflects the sky - since
-  #1672 the sky's colours, overhead hazing into the fog at the horizon,
+- **The water mirrors no trees.** Its shader reflects the sky -
+  since #1672 the sky's colours, overhead hazing into the fog at the horizon,
   though not its sun, moon, stars or clouds - more of it the flatter you
   look; never the scene (no screen-space reflections). Still water under a
   grey sky is a grey sheet whatever its settings: the sky's own colour in
@@ -803,8 +803,8 @@ Cross-theme, Monument). In the World Editor: Environment, Name and banner.
   not only `fog_color`: a seeded world's green pair kept Ashmere's sky and
   distance teal after `fog_color` was set blue-grey. Set all three.
 - Mood is mostly fog and sky: `fog_visibility` in metres, `fog_color`,
-  `fog_sun_color` (the glow toward the sun) and `fog_sun_exponent`. Since
-  #1671 the sky is `sky_color` overhead, hazing into the fog toward the
+  `fog_sun_color` (the glow toward the sun) and `fog_sun_exponent`.
+  Since #1671 the sky is `sky_color` overhead, hazing into the fog toward the
   horizon, which keeps the colour the fog gave it - a hazier room has a
   milkier sky - with the sun's disc and halo where `sun_position` points.
   `sun_position` is where the light comes from (its angle above the horizon
@@ -1091,8 +1091,8 @@ A forest is a few generators and a scatter placement each:
   ring wider than about half the card's width falls apart into sub-clumps.
   The catalogue's grass tufts (green, dry and shore), reed clump, fern
   clump and fern are these lathes now, its moss patch your BlobGroup
-  cushion and its lichen patch that cushion flattened to a crust (#1711,
-  #1715): an unsaved seeded world that grows them grows these. The Understory went from about 48,700 parts
+  cushion and its lichen patch that cushion flattened to a crust
+  (#1711, #1715): an unsaved seeded world that grows them grows these. The Understory went from about 48,700 parts
   (estimated from the record's structure at the session's start) to 38,579
   measured (`--triangle-report` counts `parts` since #1479) while gaining
   reed beds, heath and fans - and ground cover is still about 78% of them:
@@ -1158,8 +1158,8 @@ A forest is a few generators and a scatter placement each:
   touch it (one call takes them all) and add `ground - ground at the
   origin` to its height - or sink it by the drop, or split the piece into
   placements that each snap.
-- **A face turned from the sun is lit by the sky's light alone** (since
-  #1680 the sky above, the horizon around and the ground below - a wall
+- **A face turned from the sun is lit by the sky's light alone**
+  (since #1680 the sky above, the horizon around and the ground below - a wall
   gets about 0.6 of what the ground does), so its colour hardly shows: a root plate's soil lightened five times in linear
   colour still read nearly black from the shaded side (the Windthrow, seen
   from the pool, faces away from the low WSW sun). Glow is what reads
@@ -1215,8 +1215,8 @@ A forest is a few generators and a scatter placement each:
   Each part counts on its own clock, where its share of the dip passes a
   tenth. Exactly 0.3 is not deeper (its shimmer is exactly a tenth): the
   strongest fire is now `"amount": 3000, "rate": 30000, "shimmer_rate":
-  80000` - a waver of 0.2 at 3 a second under a shimmer of 0.1 at 8 (until
-  #1950, 0.29 at 2, its shimmer 0.097 at 5.4; Strata's fire drums, live
+  80000` - a waver of 0.2 at 3 a second under a shimmer of 0.1 at 8
+  (until #1950, 0.29 at 2, its shimmer 0.097 at 5.4; Strata's fire drums, live
   session 27); a slow swell under a quick flutter (`"rate": 6000`,
   `"shimmer_rate": 75000`) reads as a fire too. The deepest a flicker
   may go is 1.0 at 1.1111 a second, its shimmer at 3. A client built
@@ -1782,6 +1782,18 @@ Here is where to put them.
   bridge - not in a line, and say nothing about where. A hunt of one piece
   is found but never timed; a hunt's clock runs from the first find to the
   last.
+- **Sink tokens where beasts play.** At the default height a cat has to
+  pass almost under a token ([building.md](building.md)'s pickup rule):
+  float each about 0.6 m over the ground - on a snapped placement a lift
+  of -0.4 m, translation y `-4000` - and a person and a cat both find it
+  in passing. **Snapping reads the terrain only**, never what stands on
+  it: a token on a jetty, a deck or a placed mound needs `snap_to_terrain`
+  false and a world height (the surface plus 0.6 m, less the 1 m hover).
+  Catoid's Catnip Seeds (live session 30) hides ten seeds through Purlieu,
+  each where a visitor on foot and on four paws passes - a lean-to's back
+  corner, a hollow log's bore, a 0.6 m creep through a wall, a burrow
+  tube, a jetty's T-head and a barrow's top, the last three at world
+  heights - checked against the cat's ledge limits on the account page.
 - **Prove it by running it**: `look` until `world_building` is false, then
   walk or drive the course and read `status.play` (any edit made during a
   run ends it and empties every hunt's count). The World Editor's Course

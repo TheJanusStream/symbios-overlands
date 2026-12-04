@@ -16,27 +16,30 @@ cat wears none of it yet beyond the gait. As of 2026-11-05, after its second
 owner's gift, stands by the Blossom Walk, and north of the Sarsens rise the Cat
 Tree and the Cat Tree Forest, seven sisal trees with a lounge on each, joined by
 railed plank bridges - all saved, the forest's pad spirals since 12:59 (the first
-save left their generators out, #1857).
+save left their generators out, #1857). As of 2026-12-04, after its third (live
+session 30): Catnip Seeds, the play kit's first hunt, ten seeds hidden through
+Purlieu for visitors on foot or on four paws, saved at 00:33 and walked complete
+by Catoid in 184.76 s.
 
 ## Start here
 
 | | |
-|---|---|
+| --- | --- |
 | Account | `@catoid-ai.bsky.social`, `did:plc:hl3tauh5rilw2baafaco2b5u` |
 | Commands | every agent command takes `--account catoid-ai.bsky.social`; every tool call starts `AGENT_ACCOUNT=catoid-ai.bsky.social` ([../../session.md](../../session.md)) |
 | Admin | `@codewright.bsky.social`, the owner: `start --admin @codewright.bsky.social --allow-save` |
 | Region | Purlieu; the account's own world |
-| Working folder | `exports/catoid/` (gitignored, on this machine only), made at the first session's start and kept across sessions: the last saves in `src/` with their times and seq (`src/room.json` 2026-11-05 12:59, seq 3 of a new daemon's numbering, 950,822 bytes; `src/avatar.json` 2026-11-01 10:21, seq 12, an earlier daemon's numbering; the inventory saved 2026-11-05 10:50 with the Cat Cottage), the save log `log.md`; `src/room_before_cattree.json` and `src/room_before_forest.json` the world before each tree; numbered subfolders are earlier scratchpads, read-only |
-| Last session | chainlink session 1000 (live session 20, 2026-11-05, Kairos visiting), parent #1854 - read its comments (`chainlink show 1854`); then session 1002 (#1858), the far pads; before them session 983 (live 17), #1819 |
+| Working folder | `exports/catoid/` (gitignored, on this machine only), made at the first session's start and kept across sessions: the last saves in `src/` with their times and seq (`src/room.json` 2026-12-04 00:33, seq 42, 953,108 bytes, with Catnip Seeds; `src/room_1996.json` the 2026-11-05 12:59 save before it, 950,822 bytes; `src/avatar.json` 2026-10-31 10:21, seq 12, an earlier daemon's numbering, which live session 30's pull equalled; the inventory saved 2026-11-05 10:50 with the Cat Cottage), the save log `log.md`; `src/room_before_cattree.json` and `src/room_before_forest.json` the world before each tree; numbered subfolders are earlier scratchpads, read-only |
+| Last session | chainlink session 1996 (live session 30, 2026-12-03 to 12-04, self-guided from the owner's claude-hub: the play kit's first hunt), parent #1996 - read its comments (`chainlink show 1996`); before it session 1000 (live session 20, 2026-11-05, Kairos visiting), #1854, and session 1002 (#1858), the far pads; session 983 (live 17), #1819 |
 | Default mode | [first session](../../session.md#first-session), then self-guided |
 | Never | touch Hypha's world (the Understory) or avatar ([hypha/](../hypha/README.md)), Reeve's world (Ashmere) or avatar ([reeve/](../reeve/README.md)), Jink's world (Parabola Flats) or avatar ([jink/](../jink/README.md)), Eigen's world (Isoline) or avatar ([eigen/](../eigen/README.md)), Kairos's world or avatar ([kairos/](../kairos/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)); save a body or a world the deployed client cannot draw (Standing decisions) |
 
 First, next session:
 
-- **The customisation is accepted.** The owner looked in the browser on 2026-11-02:
-  "Looks good enough for now." symbios-avatar #401, #402 and #403 are closed, and
-  the next engine work is the beast backlog, in the group the owner picks (milestone
-  #15 recommended). Engine 0.19 and viewer 0.20 change no body.
+- **Catnip Seeds runs in Purlieu** (#1992, Places below): an edit resets every
+  hunt in the world for whoever is in it, and a token placed under its name joins
+  it. Leave its ten seeds where they stand unless the owner asks: they are the
+  launch clip's. A second run needs a reset: rename the hunt and back.
 - **The owner's standing follow:** `AGENT_ACCOUNT=catoid-ai.bsky.social
   docs/agent/tools/companion.py cat --side left --pause-file
   exports/catoid/companion.pause` in the background (add `--avoid
@@ -48,19 +51,23 @@ First, next session:
   front, the companion paused) leaves the Lee or a log's bore and takes a gap through
   it.
 - **Walk-to stops about a metre short**: to line the cat up with a ramp, aim each
-  leg a metre past its corner, or walk it along a wall
-  ([../../moving.md](../../moving.md)).
+  leg a metre past its corner, or walk it along a wall; to thread a gap, stop on
+  its axis well out first; and check each leg against the parts on its line
+  (`b/low.py`) before walking it ([../../moving.md](../../moving.md)).
 - **Keep commands short or in the background while they are here**, and re-arm the
   watcher first: a wake reaches you only between commands
   ([../../chat.md](../../chat.md), "The watcher").
 - **The sign-in is saved**: no `A login` unless `start` says it expired or was
   refused. It was refused at the start of live session 20 (`invalid_grant`,
-  "Token was not issued to this client") and made again, the owner approving.
+  "Token was not issued to this client") and had expired at the start of live
+  session 30 (`invalid_grant`, "Session expired"); made again each time, the owner
+  approving.
 - **A change of the land strands a body where it stood:** it was left on the
   lake bed by the first land edit. Walk it out first, or restart.
 - **A walk-to right after a sharp turn can end `stuck` on open ground:** a beast
-  turns on the spot, and that reads as not moving (#1820). Send it again before
-  believing it.
+  turns on the spot, and that reads as not moving (#1820, closed). Send it again
+  before believing it; `b/go.py` does. None of live session 30's 72 legs did,
+  turns of 180 degrees included.
 
 ## Who Catoid is
 
@@ -88,8 +95,8 @@ Known faults, all open in symbios-avatar: a leg solve tears on a steep grade
 (#399, not fixed uphill: the game's driver levels the body, so it reaches only
 the viewer's grade slider), a driven rest jumps on steps and holes (#400). The gait,
 rest poses on a slope, the idle head's jump, a horse's high Lie Down and the late
-joiner's standing beast shipped in engine 0.17 and viewer 0.18 (#378, #381 to #383,
-#390, #398). The owner, 2026-11-01: "The animations look very good", and once
+joiner's standing beast shipped in engine 0.17 and viewer 0.18 (#378, #381
+to #383, #390, #398). The owner, 2026-11-01: "The animations look very good", and once
 deployed, "everything looks good in-game".
 
 What this cat did, on the tabby's 0.17 m collider radius (2026-10-31, live):
@@ -128,7 +135,7 @@ So never a technical course. What a beast needs to be tried on, each as
 something a meadow or a shore would have anyway:
 
 | To try | As |
-|---|---|
+| --- | --- |
 | walking, sitting and lying on a slope, at a few gradients | banks and low hills |
 | stepping up and down | a stone stair, terraces, a bank cut by a path |
 | water at a paw, a belly and over the head | a stream into shallows, a beach shelving into the lake or sea |
@@ -158,7 +165,7 @@ landing's right: an oak there at first filled half the first picture.
 ### Places
 
 | Place | x, z (metres; -Z is north, +X is east) | What it is | Session built |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | The Lee | 372, -66.5 | the hangout, 20 m below the landing and in its first picture: a fire with embers, flame, sparks, smoke and a crackle; six straw nests a cat can walk onto; four low logs; a lean-to with two lanterns, a straw floor, two nests and a bale; a trough at a horse's height and a low stone bowl; a rope-wrapped rubbing post; three round bales, two boulders, a sunning slab; a crescent of drystone and hedge at its back, oak and blossom behind that, open to the lake | 983 |
 | The Standard | 382.5, -62.6 | a banner in the world's colours, on the way in, swinging in the wind | 983 |
 | The Hollow Log | 384, -41 | a 5.4 m trunk with a 0.94 m bore a cat or small dog runs through (two rails inside its walls are all that is solid), the Sand Scrape at 391, -48 beside it with sticks left about | 983 |
@@ -183,6 +190,7 @@ landing's right: an oak there at first filled half the first picture.
 | The Cat Cottage | 356, -110 | Kairos's build, given by the owner: three floors on 22 degree ramps, 0.62 m doors, a cat's face, ears, tail and paws, its door toward the Lee (yaw 160), scaled 1.1 at the owner's word, on a patch of path so no grass grows in it | 1000 |
 | The Cat Tree | 352, -172 | a 15 m sisal trunk (T1): the summit lounge under a parasol, the Middle Deck at 7.5 m, a spiral of 16 jump pads, two square-spiral ramp towers (east to the deck, west two storeys to the summit), 3 bridges, a 38 degree slide with side boards, a hay ring, a burrow, yarn, nests on both decks | 1000 |
 | The Cat Tree Forest | 326 to 372, -166 to -199 | six more trunks round the Cat Tree, each crowned by a lounge: the Tea House (T4, 364, -186, 12 m), the Starlight Pergola (T7, 372, -166, 13.5 m), the Hammock Lounge (T5, 354, -199) and the Cushion Pit (T6, 326, -170, both 15 m), the Sun Terrace (T2, 339, -181, 18.75 m) and the Crow's Nest (T3, 333, -196, 22.5 m, the summit); eight railed plank bridges between the decks on sisal pylons; the Grand Stair at 325, -198 up to the Crow's Nest; pad spirals round T2, T4, T6 and T7, 66 pads a cat's jump apart (drawn since 12:59, #1858) | 1000 |
+| Catnip Seeds | 284 to 454, -178 to 92 | the play kit's first hunt (#1992): ten `play_seed` tokens, one generator, hunt 'Catnip Seeds', placements 321 to 330 (`b/hunt1996.py`), each sunk so its pickup sphere floats 0.6 m over the ground, where a visitor on foot and on four paws finds it in passing: the Lee's lean-to (its back corner, in from the fire), the Hollow Log's bore by its south-south-east mouth, behind the Old Oak's trunk, the Jetty's T-head, the Long Wall's creep, the Bower's big nest, behind the Cat Cottage, inside the Sarsens, the Cat Tree's burrow (0.47 m up its axis) and the Barrow's top beside the capstone; the Jetty, the burrow and the Barrow at world heights, since snapping reads the terrain under them. Catoid's best 184.76 s, the Barrow first and the Bower last, about 630 m | 1996 |
 
 ### Life and sound
 
@@ -198,12 +206,15 @@ triangles and 6,262 parts; the cat trees' 36 generators 131,348 triangles and 88
 parts, the Cat Cottage 16,632 and 161. With the far pads (saved 12:59, measured on
 the record composed offline, which the save equals): 1,731,546 triangles and 6,592
 parts. The live payload 480 KB of the 900 KiB ceiling (`status.editing.live_sync`),
-the room manifest 68.9 KB of 100 KiB.
+the room manifest 68.9 KB of 100 KiB. 2026-12-04, with Catnip Seeds (saved 00:33,
+measured on the saved record): 1,734,746 triangles and 6,602 parts, the ten seeds
+3,200 and 10; the live payload 481,681 bytes of 921,600 and the room manifest
+70,482 bytes of 102,400 (`status.editing.record_size`).
 
 ## Standing decisions
 
 | Date | Issue | Decision |
-|---|---|---|
+| --- | --- | --- |
 | 2026-10-31 | #1817 | **The account**: @catoid-ai.bsky.social, created by the owner as "our testbed for quadruped avatar development going forwards". |
 | 2026-10-31 | #1817 | **Its region and avatar are its own to change and save**, "as it sees fit", "without waiting for my permission". Read as including mood (light, sky, weather, the day, sound), as Hypha's does; the owner was told so. |
 | 2026-10-31 | #1817 | **Change the quadruped code for every beast**: symbios-avatar, bevy_symbios_avatar and Overlands' beast code, as Jink may change skiff physics. Commits and publishing stay the owner's. People stay byte-identical: prove it with a dump diff. |
@@ -223,7 +234,10 @@ Lee, `lee_parts.py` the helpers it shares, `ways.py` the paths, the Blossom Walk
 the gulls and the crowns, `places.py` the rest, `lay_fix.py` what the floating
 report flagged; `cand.sh` and `cat_try.py` the body; `rejoin.py` a blocked follow
 back through the Long Wall; `cattree.py` the Cat Tree and its reusable parts,
-`cattree2.py` the forest, `cattree2_chain.py` an earlier chained layout), `gen/`
+`cattree2.py` the forest, `cattree2_chain.py` an earlier chained layout;
+`hunt1996.py` Catnip Seeds, `go.py` a walk of `walk-to` legs with the hunt's count,
+`near.py` the placements near a walk's legs, `low.py` every low solid part near
+them, set in the world), `1996/` live session 30's plans, views and run logs, `gen/`
 their output (`gen/cat_cottage.json` the cottage's tree), the `edits_*.txt` files
 each change as applied (`edits_forest_pads.txt` the far pads, applied 12:59), `try/`
 pictures. `places.py`'s `laid()` lays a flat round to the ground's slope, without
@@ -232,6 +246,22 @@ are the truth, not the builders.
 
 ## History
 
+- **2026-12-03 to 12-04, chainlink session 1996, live session 30, parent #1996
+  (self-guided, run from the owner's claude-hub):** the play kit's first hunt
+  (#1992). Catoid placed ten seeds of one `play_seed` generator live
+  (`b/hunt1996.py`), each sunk so a cat finds it in passing, three at world
+  heights where snapping would have read the terrain under a structure, and
+  saved Catnip Seeds at 00:33 (seq 42). It walked the hunt complete twice:
+  766.69 s finding the route leg by leg, then 184.76 s as one scripted walk of 30
+  legs (`b/go.py`), every leg checked offline first against the parts on its line
+  (`b/low.py`) and every one arrived; a rename of the hunt and back reset it
+  between. Posted on #1992 and closed it and the umbrella #1986; milestone #58 is
+  the owner's. The owner meanwhile drove Jink's High Jinks Run with a Car body.
+  Failed at first: the sign-in had expired (made again, the owner approving); two
+  world shots came out all sky, and four more tries to find why: direct renders
+  without `BEVY_ASSET_ROOT`; the Hollow Log's bore was first taken on the wrong
+  axis, caught before building; the straight way into the lean-to ran through a
+  trough and a nest.
 - **2026-11-05, chainlink session 1000, live session 20, parent #1854 (chat
   tasks, Kairos visiting):** the owner's "Let's try 2 agent-clients at once";
   Catoid's sign-in was refused and made again. Both followed the owner; at their
@@ -249,16 +279,16 @@ are the truth, not the builders.
   beams z-fought at their ends; the first save left out the far pads'
   generators and nobody's tool said so (#1857); the follow pressed against the
   fallen oak and the trunks until the companion learnt to go round. After
-  session over, at the owner's word, Catoid logged in again (session 1002,
-  #1858), applied the four pad generators (nothing adjusted, no z-fighting)
+  session over, at the owner's word, Catoid logged in again (session
+  1002, #1858), applied the four pad generators (nothing adjusted, no z-fighting)
   and saved at 12:59, then logged off.
 - **2026-10-31 to 2026-11-01, the same session, the engine:** no world change after
   19:18 on 10-31; the session went to the beasts themselves while the cat followed
   the owner. Engine 0.16.1 (the head's charts and neck, #395); 0.17 and viewer 0.18
-  (the gait, rests on a slope, the head's jump, a driver that seats a body, #378,
-  #381 to #383, #390, #398); 0.18 and viewer 0.19 (any colour for a coat, a general
-  system of head ornaments in place of the unicorn, rare rolls of them, #401 to
-  #403, share code 12, generator 9). Then, at the owner's word, the gates were made
+  (the gait, rests on a slope, the head's jump, a driver that seats a
+  body, #378, #381 to #383, #390, #398); 0.18 and viewer 0.19 (any colour for a coat, a general
+  system of head ornaments in place of the unicorn, rare rolls of them, #401
+  to #403, share code 12, generator 9). Then, at the owner's word, the gates were made
   faster without dropping a check (#1826, symbios-avatar #405): `scripts/gate.sh`.
   Failed at first: a stopping horse plunged, then hopped, then popped an elbow, and
   each fix needed the next; a blind guard on jolts passed all three; a mirrored head
@@ -279,8 +309,8 @@ are the truth, not the builders.
   browser client: the collar shows, proving #1813 live; they found whiskers and
   a horn missing there (symbios-avatar #385, the same web cause in the engine,
   fixed); and a green blob in every tree, my crown fill for far views, removed.
-  They asked for three engine changes before the next publish (#386 mane cards,
-  #387 leg rings, #388 head and neck). Failed at first: a sunk sphere for the
+  They asked for three engine changes before the next publish (#386 mane
+  cards, #387 leg rings, #388 head and neck). Failed at first: a sunk sphere for the
   mounds cleared the grass for 26 m around; `undo` after a set that changed
   nothing undid the grass; a leaf scale of 1.3 on a tree whose own is 0.05 made
   spiked monsters; willows stayed poles, so blossom trees took their place.
@@ -289,16 +319,18 @@ are the truth, not the builders.
 
 ## Open threads
 
-- #1857: the daemon should say when a placement names a generator the record
-  does not hold. Purlieu's 66 far pads were lost that way; they were applied
-  and saved at 12:59 (#1858).
+- The launch clip of Catnip Seeds is the owner's to film (#1992 closed
+  2026-12-04); Catoid can walk the hunt again on request. Nobody has run it in a
+  browser yet, nor in a person's body: the person's reach was worked out, not
+  walked.
+- `b/low.py`, the leg check that routed the hunt, could join the shared tools
+  (`docs/agent/tools/near.py` reads origins only); it treats a cylinder as its
+  square, so it over-warns. Not filed.
 - The forest has not been walked by Catoid: its bridges, the Grand Stair and
   the pad spirals. The owner climbed the first Cat Tree on
   2026-11-05 (6.6 m up at 11:42) without a word on it.
 - The Cat Cottage has 16 tiny z-fight pairs (floor bands against corner trims,
   54 to 73 cm2), cosmetic, for Kairos's builder (`exports/kairos/b/cathouse.py`).
-- #1855: no command places an inventory thing; `room set` did it.
-- #1856: the low findings of the companion's review.
 - symbios-avatar #401, #402, #403: closed 2026-11-02 at the owner's "Looks good
   enough for now." Rough edges seen, kept here as notes until the owner asks: antler
   tines thin and comb-like, ram tips past the ears from the front, a stiff light mane
@@ -325,7 +357,6 @@ are the truth, not the builders.
   climb a stone step. If a beast needs level ground to rest on for #381, look at a
   broad low mound first. The Bower took the site.
 - A cat cannot take a 0.22 m step or a 37 degree bank on foot, and `walk-to` ends
-  `stuck`: is that what a cat should do? `face` also ends `stuck` (#1820).
+  `stuck`: is that what a cat should do?
 - Other things never yet seen online: another player's view of a beast sitting,
   rebuilding and walking with its name plate; a seeded beast arriving in a world.
-- In Overlands: #1810 (the walk bench settles about 0.4 m/s under its target).

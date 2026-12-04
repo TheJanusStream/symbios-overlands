@@ -519,8 +519,8 @@ part ([region.md](region.md), "Planting: scatters"). What did it:
   9, `anisotropy` 12, `warp_strength` 0.35, `layer_count` 4, `layer_shadow`
   0.15, `normal_strength` 4.5 at `uv_scale` 0.9 reads as straw; courses
   left across the slope (`uv_rotation` 0) read as wooden shingles.
-- **Four textures draw what once took parts** (symbios-texture 0.8,
-  #1574). `RoofTile`: clay barrel or pan tiles - `barrel` 0 a pantile's
+- **Four textures draw what once took parts** (symbios-texture
+  0.8, #1574). `RoofTile`: clay barrel or pan tiles - `barrel` 0 a pantile's
   wave, 1 Roman, Spanish or kawara caps over pans, `glaze` 1 for a glossy
   kawara; V runs down the slope, as an image does, so mind `uv_rotation` on
   a roof part. `LogWall`: round logs with chinking - a cabin wall in ONE
@@ -996,7 +996,14 @@ under "Courses and hunts".
   1 m above its origin, turning and bobbing. `hunt` is the name its pieces
   share (at most 32 characters; none does nothing); `token` is `coin`
   (default), `seed` or `gem`; `tint` multiplies the token's colours (sRGB,
-  default white `[10000, 10000, 10000]`).
+  default white `[10000, 10000, 10000]`). **A body finds a token** when its
+  centre's path passes within 0.7 m plus the body's smallest horizontal
+  half extent of the token's centre, 1 m over its origin
+  (`src/play/runtime.rs`): a person, centre about 0.95 m up, reaches 1.0 m
+  and finds a token on the ground walking past it; a cat, centre about
+  0.2 m up and 0.17 m each side, reaches 0.87 m, so at the default height
+  it has to pass almost under one. Where beasts play, sink the tokens
+  ([region.md](region.md), "Courses and hunts").
 
   ```json
   {"$type": "network.symbios.gen.zone", "role": "start", "course": "Ridge run",
@@ -1056,10 +1063,14 @@ under "Courses and hunts".
 - **A run ends without a time** on travel, a respawn or a go-to, a portal
   within the world, a body swap, and **any edit to the world**: every
   `room set` or `place` that rebuilds anything ends a run and empties every
-  hunt's count. Nothing is detected while the world is still building, so
-  `look` until `world_building` is false before a run. Photo mode and
-  dialogs pause the clock. The clock counts the physics' own steps, so a
-  stutter neither costs nor gains time.
+  hunt's count, its found tokens coming back. Only an edit, a rebuild or
+  leaving the world resets a hunt: a respawn, a go-to, a portal or a body
+  swap leaves it be, so a long hunt survives them. To run a finished hunt
+  again, rename it and back - two edits that leave the record as saved
+  (live session 30). Nothing is detected while the world is still
+  building, so `look` until `world_building` is false before a run. Photo
+  mode and dialogs pause the clock. The clock counts the physics' own
+  steps, so a stutter neither costs nor gains time.
 - **A field or a value this build does not know refuses the write**: a
   misspelt `"corse"` or `"role": "begin"` makes `room set` refuse the whole
   piece (a newer version's field would be dropped by a save otherwise).
@@ -1092,7 +1103,13 @@ under "Courses and hunts".
   report gives the run's jumps beside `status.play`'s time, and steer a
   course with bends in a closed loop of short `drive`s (the same section).
   A flying `walk-to` lands on its point, so it passes a gate only if its
-  path does.
+  path does. A hunt the same way: walk a line through each token and aim a
+  metre past it, each leg checked first against what stands on it
+  ([moving.md](moving.md), "Getting somewhere"). **Time a run as one
+  script**: every pause between legs is on the clock. Catoid's Catnip
+  Seeds took 766.69 s with the route found leg by leg and 184.76 s as one
+  scripted walk of 30 legs, reading `status` only at the tokens (live
+  session 30).
 
 ## A build, start to finish
 
