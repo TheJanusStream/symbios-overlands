@@ -23,7 +23,8 @@ all saved ("they look great. good work"). In live session 31 (chainlink
 1997, 2026-12-04, #1997), a task from the terminal after a visitor found
 the pool too dark at night, it ringed the pool with 28 troops of glowing
 Mycena whose tallest caps are lamps, lit from dusk to dawn, and at the
-owner's word gave their lights a 10 m reach; both saved ("Thanks").
+owner's word gave their lights a 10 m reach; both saved. The owner saw
+them live after dark that day: "They look good".
 
 ## Start here
 
@@ -422,7 +423,8 @@ the top, fixed before the save. Then the owner asked, in the terminal, for
 more reach: both lights went to 10 m at 32 (from 7 m and 6 m), judged
 against the 08:08 save in night renders, applied and saved at 08:28. The
 owner came back into the world, heard it in chat, and ended the session
-there at 08:37: "Thanks. Session over".
+there at 08:37: "Thanks. Session over". Later that day, after the commit,
+the owner saw the lamps live after dark: "They look good".
 
 **1025 - 2026-11-17, live 23, #1932, a task from the terminal and asks in
 chat.** "Log in Hypha to their region ... to work in light effects into
@@ -518,13 +520,6 @@ Shipped #1442 and #1444-#1447; filed #1448 and #1449.
 
 - **Live retries**: none of Hypha's own. #1475 and #1480 waited on the owner's
   browser test (2026-09-26).
-- **The pool lamps, unseen live** (1997): judged in offline renders only;
-  the owner left before they went in. Walk the shore live after dark, from
-  the landing and along the arm, for a lamp that stands in a reed bed or on
-  a thread, a stretch still too dark, or a light that crowds out another at
-  Effects Reduced (32 drawn; at 10 m each lamp counts for more in a screen
-  cluster's list, region.md); the owner's verdict is still to come.
-  `1997/b/lamps.py` holds every value.
 - **Open issues**: none of Hypha's own. #1467, the terrain's sheen, was
   decided on 2026-09-27 (reflectance 0.25 in every world) and fixed. The
   parents #1443, #1450, #1460, #1464 and #1474, and #1454 (which #1463
