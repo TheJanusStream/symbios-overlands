@@ -4,7 +4,8 @@
 //! the way its kin do. The seeded vehicles' lamps are lit by the same line
 //! (#1924, `pds::avatar::default_visuals::lights`), with the mounts a
 //! vehicle carries: a headlight ([`Lamp::Headlight`]), a running light
-//! ([`Lamp::Running`]) and an anti-collision light ([`Lamp::Strobe`]).
+//! ([`Lamp::Running`]) and an anti-collision light ([`Lamp::Strobe`]). A
+//! headlamp worn on a helmet is a headlight too (#1998).
 //!
 //! A light goes on the glowing part that is its source, and takes that
 //! part's glow for its colour: the lamp's glass, the flame's core. Which
@@ -148,12 +149,14 @@ pub(crate) enum Lamp {
     /// small pool of its colour round it, lifted [`MARKER_LIFT_M`] off its
     /// part.
     Marker,
-    /// A vehicle's headlight or landing light (#1924): a spot shining ahead,
-    /// along `+Z` of the frame its part stands in (a vehicle's drawn
-    /// forward), and a little down, onto the ground `ahead` metres in front
-    /// of it from `over` metres up. Aimed so low it would light nothing as
-    /// a floodlight, its throw is the length of its beam to that ground
-    /// point, so it reaches twice that along its aim.
+    /// A vehicle's headlight or landing light (#1924), or a worn headlamp
+    /// (#1998, the headlamp helmet's): a spot shining ahead, along `+Z` of
+    /// the frame its part stands in (a vehicle's drawn forward; a wearable's
+    /// outward face as seated, which at the crown is its wearer's front), and
+    /// a little down, onto the ground `ahead` metres in front of it from
+    /// `over` metres up. Aimed so low it would light nothing as a floodlight,
+    /// its throw is the length of its beam to that ground point, so it
+    /// reaches twice that along its aim.
     Headlight { over: f32, ahead: f32 },
     /// A vehicle's running light (#1924) - a navigation light, a tail or
     /// stern light, a masthead light: a small light of its lamp's colour,

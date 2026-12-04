@@ -78,6 +78,18 @@ The record's wire form, as the World Editor's Raw JSON tab shows it:
   summit's shoulder, bulged a 1 m drum out through its own summit deck (live
   session 20). Give a long wall a point every 2 m or so, or draw it with
   `smooth` false.
+- **A lathe or a spine keeps its first 16 points** (`MAX_SWEEP_POINTS`, the
+  sanitiser's): the rest are dropped, and `rec.py apply` counts the edit as
+  adjusted. A cap profile of 21 stations that went out along its underside
+  and back over its dome lost the top of the dome: Hypha's 28 lamp caps went
+  live open at the top (live session 31). Resample a long profile to 16 in
+  your builder, keeping its corners.
+- **A `smooth` lathe costs about four times the triangles** of the same
+  profile in straight stations: its spline cuts every segment several times
+  over. A lamp's 0.8 m bell cap at `resolution` 16 drew 1,920 triangles
+  smooth from 11 stations and 480 as 16 straight ones, and a troop of three
+  Mycena fell from 6,048 to 1,728. For a small part seen from afar, sample
+  the curve once in the builder and send it with `smooth` false.
 - Kinds used so far: `cuboid` (`size`), `cylinder` (`radius`, `height`,
   `resolution` 3..128, axis along +Y), `sphere` (`radius`, `resolution` =
   icosphere subdivisions 0..6: 20 x (n+1)^2 triangles - 80 at 1, 720 at 5; `render --generator` prints the count), `torus`

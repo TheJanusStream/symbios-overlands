@@ -22,13 +22,17 @@ white astern, its anti-collision beacon pulsing at every hour and a short
 landing light where one is drawn; a boat a cabin light where its windows
 glow, and its stern light, masthead light or lantern where one is drawn;
 an airship its gondola's lamps and lanterns, a balloon her burner's fire.
-Each shines its lamp's own glow, from dusk to dawn but the beacons, and
-is aimed in the body's drawn frame - ahead `+Z`, port `+X` for the seeded
-craft, whose root holds a half turn; a body you build faces the way you
-built it (Kairos's Skyfactory faces `-Z`, its port at `-X`, live 22), so
-read port and starboard off a render from behind before you save. A beam is
-reached twice the length it travels to the ground it lights. A web client
-counts a spot by its cone, as Bevy does (#1926): seen from the chase camera
+Of the Catalogue's wearables, the ship's lantern carries its flame's light
+and the headlamp helmet (#1998) a beam from its lens onto the ground 3 m
+ahead of a head 1.7 m up. Each shines its lamp's own glow, from dusk to
+dawn but the beacons, and is aimed in the body's drawn frame (a worn
+item's in its own frame as seated, the body's at the crown) - ahead
+`+Z`, port `+X` for the seeded craft, whose root holds a half turn; a body
+you build faces the way you built it (Kairos's Skyfactory faces `-Z`, its
+port at `-X`, live 22), so read port and starboard off a render from
+behind before you save. A beam is reached twice the length it travels to
+the ground it lights. A web client counts a spot by its cone, as Bevy
+does (#1926): seen from the chase camera
 behind a car, a beam takes about as much of its light list as a running
 light, but seen from inside the car (first person) it fills the view and
 takes about ten times that. A spot on the default cone (25 and 40
@@ -411,9 +415,10 @@ the render tool's `--family-seeds beast` lists more seeds.
 - **It wears what is cut for it.** The catalogue's `beast_collar`, `saddle_pad`
   and `ear_bow` go on its neck, back and between its ears, each fitted to the
   body by whoever draws it. Beyond them it wears only what is seated at
-  `crown`, so the circlet at its authored size. A person's banner, lantern or
-  satchel is refused, and `wear` says why. A person is refused a beast's cut the
-  same way. Either stays in the outfit, unworn, for a body that wears it.
+  `crown`, so the circlet and the headlamp helmet at their authored size. A
+  person's banner, lantern or satchel is refused, and `wear` says why. A
+  person is refused a beast's cut the same way. Either stays in the outfit,
+  unworn, for a body that wears it.
 
 ## A winged body
 
@@ -506,8 +511,8 @@ fruit bat, a sugar glider and two crosses (`A catalogue winged`).
 - **It wears what is cut for an animal, at three places**: its neck (the
   catalogue's `beast_collar`, fitted over its feathers or fur), its crown
   (the `ear_bow`, standing on its head, which a bird has no ears to read; or
-  the circlet at its authored size, as anything seated at the crown) and its
-  legs (the `leg_band`, cut for it, on the left leg - the Wearables tab moves
+  the circlet or the headlamp helmet at its authored size, as anything seated
+  at the crown) and its legs (the `leg_band`, cut for it, on the left leg - the Wearables tab moves
   it to the right - at the middle of a bird's tarsus or a bat's or a glider's
   shin; a glider's folded membrane hides it for now). Not its back, where the
   folded wings lie, so the `saddle_pad` is refused, and not its hands, which

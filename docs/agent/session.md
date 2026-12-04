@@ -93,7 +93,12 @@ folder, `exports/<name>/` (the page's "Working folder" row).
      it cost live session 30 two shots and four tries to find why.
 6. **Into the world.** `A start --admin @codewright.bsky.social
    --allow-save`, as "Start here" says; poll `A status` until `result.state`
-   is `in_world`. If `start` says the saved sign-in expired or was refused,
+   is `in_world`. `start` answers before the daemon tries the saved
+   sign-in: when the sign-in server refuses it the daemon exits, and
+   `status` prints "no agent is running" (not JSON). Its log's last line
+   says why: `invalid_grant - Session expired` (live session 31, 17 days
+   after the account's last session). If the log or `start` says
+   the saved sign-in expired or was refused,
    run `A login` in the harness's background mode (it waits up to 10
    minutes for the browser) and tell the owner in the terminal once it
    prints the sign-in address: they approve it in their browser. A first start opens the Controls

@@ -1224,9 +1224,16 @@ A forest is a few generators and a scatter placement each:
   slows any rate to its own two a second, and drops the key if it saves
   the node. A viewer's Effects setting calms it further:
   Reduced halves the dip and moves it at most once a second, Off holds it
-  steady. Like every number, each is scaled by 10 000 on the wire. A lamp
-  on a turning node turns with it: a spot on a spinning hub is a
-  lighthouse. On a sliding node it moves with it (`slide`, #1935): a lamp
+  steady. Like every number, each is scaled by 10 000 on the wire. A
+  node's scale, and every parent's, moves `offset` with it but not `range`,
+  which is world metres: a lamp on a part scaled up, or on a worn item a
+  head band's fit scales to its wearer (#1998), reaches what it says, and
+  `size` stays as written too. A scale stretched more one way than another
+  leans a spot's `aim` toward the stretched way, as it moves `offset`: the
+  headlamp helmet's beam, 30 degrees down, worn squashed to half its height
+  aims 16 degrees down and lands twice as far ahead, near the end of its
+  reach. A lamp on a turning node turns with it: a spot on a spinning hub
+  is a lighthouse. On a sliding node it moves with it (`slide`, #1935): a lamp
   on a bobbing buoy bobs. The World Editor's Light section, under Spin,
   Slide and Swell on every part, sets all of it, writing values already on
   the wire's grid.

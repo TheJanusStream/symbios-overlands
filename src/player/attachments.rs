@@ -724,7 +724,13 @@ pub(super) mod tests {
             .collect()
     }
 
-    const PERSON_CUT: [&str; 4] = ["sashimono", "circlet", "ships_lantern", "satchel"];
+    const PERSON_CUT: [&str; 5] = [
+        "sashimono",
+        "circlet",
+        "headlamp_helmet",
+        "ships_lantern",
+        "satchel",
+    ];
     const BEAST_CUT: [&str; 3] = ["beast_collar", "saddle_pad", "ear_bow"];
     const WINGED_CUT: [&str; 3] = ["beast_collar", "ear_bow", "leg_band"];
 
@@ -946,7 +952,7 @@ pub(super) mod tests {
                 );
                 assert_eq!(
                     slugs_placed(avatar, &PERSON_CUT),
-                    ["circlet"],
+                    ["circlet", "headlamp_helmet"],
                     "a {family:?} {how}"
                 );
                 let circlet = [catalogue_worn("circlet")];
@@ -979,7 +985,7 @@ pub(super) mod tests {
             .expect("a beast builds");
             assert_eq!(
                 slugs_placed(&avatar, &PERSON_CUT),
-                vec![String::from("circlet")],
+                ["circlet", "headlamp_helmet"],
                 "{family:?}"
             );
             assert_eq!(slugs_placed(&avatar, &BEAST_CUT).len(), 3, "{family:?}");
@@ -1018,7 +1024,7 @@ pub(super) mod tests {
     fn a_person_leaves_off_what_is_cut_for_a_beast() {
         let avatar = built();
         assert!(slugs_placed(&avatar, &BEAST_CUT).is_empty());
-        assert_eq!(slugs_placed(&avatar, &PERSON_CUT).len(), 4);
+        assert_eq!(slugs_placed(&avatar, &PERSON_CUT).len(), 5);
     }
 
     fn built() -> symbios_avatar::Avatar {

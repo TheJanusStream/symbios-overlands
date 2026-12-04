@@ -46,6 +46,7 @@ pub mod banner;
 pub mod circlet;
 pub mod collar;
 pub mod ear_bow;
+pub mod headlamp_helmet;
 pub mod lantern;
 pub mod leg_band;
 pub mod saddle_pad;

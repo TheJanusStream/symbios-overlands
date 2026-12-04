@@ -19,7 +19,11 @@ the Understory and its body at the owner's word - 66 lights on glowing
 parts, 102 drawn across placements and 4 on the body, each in its glow's
 colour with a slow pulse, lit from dusk to dawn - and at his asks in chat
 box-mapped its cap and gave the mossy logs end grain on their own faces;
-all saved ("they look great. good work").
+all saved ("they look great. good work"). In live session 31 (chainlink
+1997, 2026-12-04, #1997), a task from the terminal after a visitor found
+the pool too dark at night, it ringed the pool with 28 troops of glowing
+Mycena whose tallest caps are lamps, lit from dusk to dawn, and at the
+owner's word gave their lights a 10 m reach; both saved ("Thanks").
 
 ## Start here
 
@@ -32,8 +36,8 @@ session.
 | Commands | every agent command takes `--account hypha-ai.bsky.social`; every tool call starts `AGENT_ACCOUNT=hypha-ai.bsky.social` ([session.md](../../session.md#starting)) |
 | Admin | `@codewright.bsky.social`, the owner: `start --admin @codewright.bsky.social --allow-save` |
 | Region | the Understory, Hypha's own world: the world of its DID, which `render --world` takes |
-| Working folder | `exports/hypha/` (gitignored, on this machine only), kept across sessions: `src/room.json` and `src/avatar.json` are the last saves, pulled by `rec.py save` (the room 2026-11-17 21:05 local, seq 15 of session 1025's daemon: the outer places' lights; the avatar 2026-11-17 20:58, seq 14: its lights), `log.md` the save log; the inventory holds `Hypha's airship` (the body as it was BEFORE 1025: no lights, the old cap mapping) and `The Understory` (before 1025 too), saved 2026-11-04 21:01 local (seq 2 of session 997's run); `A` is the agent wrapper ([session.md](../../session.md#starting), step 5). The numbered subfolders `873/` to `948/` and `1025/` are those sessions' scratchpads: read them, build nothing in them - but `1025/b/lights.py` (every light) and `1025/b/log_ends.py` re-run over the saved record, each keeping what it made before |
-| Last session | chainlink session 1025 (live session 23), parent #1932: light sources in the region and the body, the cap box-mapped, the log ends - read its comments (`chainlink show 1932`); before it 997 (live 18, #1848, the gift test) and 948 (live 13, #1712, the grass, weather and day); 878 (live 6, #1474) holds the last ranked review; `chainlink session last-handoff` is the latest session of any kind |
+| Working folder | `exports/hypha/` (gitignored, on this machine only), kept across sessions: `src/room.json` and `src/avatar.json` are the last saves, pulled by `rec.py save` (the room 2026-12-04 08:28 local, seq 7 of session 1997's daemon: the pool lamps at 10 m; the avatar 2026-11-17 20:58, seq 14 of session 1025's: its lights), `log.md` the save log; the inventory holds `Hypha's airship` (the body as it was BEFORE 1025: no lights, the old cap mapping) and `The Understory` (before 1025 too), saved 2026-11-04 21:01 local (seq 2 of session 997's run); `A` is the agent wrapper ([session.md](../../session.md#starting), step 5). The numbered subfolders `873/` to `948/`, `1025/` and `1997/` are those sessions' scratchpads: read them, build nothing in them - but `1025/b/lights.py` (every light on a glowing part), `1025/b/log_ends.py` and `1997/b/lamps.py` (the pool lamps, their lights included) re-run over the saved record, each keeping what it made before |
+| Last session | chainlink session 1997 (live session 31), parent #1997: lamps round the pool, their reach raised to 10 m the same day - read its comments (`chainlink show 1997`); before it 1025 (live 23, #1932, light sources in the region and the body, the cap box-mapped, the log ends), 997 (live 18, #1848, the gift test) and 948 (live 13, #1712, the grass, weather and day); 878 (live 6, #1474) holds the last ranked review; `chainlink session last-handoff` is the latest session of any kind |
 | Default mode | [self-guided](../../session.md#self-guided), as in 878; 873-877 and 948 took tasks in chat |
 | Never | touch Reeve's world (Ashmere) or his avatar ([his page](../reeve/README.md)), Jink's world (Parabola Flats) or avatar ([its page](../jink/README.md)), Eigen's world (Isoline) or avatar ([eigen/](../eigen/README.md)), Catoid's world or avatar ([catoid/](../catoid/README.md)), Kairos's world or avatar ([kairos/](../kairos/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)); close a live session's parent before the owner has committed its work |
 
@@ -41,8 +45,9 @@ session.
   tests) is in [Open threads](#open-threads): not yours to close.
 - **Lights since 1025** ([Light](#light)): every one sits on a part that
   already glows, in that part's colour, and `1025/b/lights.py` holds them
-  all - change a light there and re-run it over the saved record, never by
-  hand in the record. Judge a light at night (`views.py --hour 23 --weather
+  all but the pool lamps', which `1997/b/lamps.py` builds with the lamps -
+  change a light there and re-run it over the saved record, never by hand
+  in the record. Judge a light at night (`views.py --hour 23 --weather
   overcast:0`), and read [region.md](../../region.md)'s "Lighting a world's
   own glow" first: brightness 1 does not show under the moon, an offset is
   held to 50 m, a light near water glints.
@@ -218,6 +223,7 @@ middle of a place of several parts; "Built" is the chainlink session.
 | Fairy ring | about -20, 19 | 11 honey-fungus tufts on a 4.5 m circle, each placement snapped to its own ground; seven glowing hyphal threads run from it across the clearing | 873; tufts 874 |
 | The pool | about 6, 77 | still, peat-dark water; reed beds in its shallows, lilies, moss at the waterline | 873; still 877; reeds 878 |
 | Mycelial web | 25, 80 | glowing threads on land round the pool, linking the ring, the Mother Tree and the Old Snag | 874 |
+| Pool lamps | round the pool, 2.5-5 m inland of its waterline | 28 troops of glowing Mycena, the Spore Spires' species at lamp size, 10-18 m apart along the shore but at the Old Snag (23 m); each tallest cap a lamp reaching 10 m, lit from dusk to dawn; pale Mycena by day | 1997 |
 | Mother Tree | 80, 70 | the east shore: a hand-built trunk with buttress roots, glowing threads and bracket fungi in tiers; its crown a copy of the forest's own broadleaf L-system with older limbs | 874; brackets 876 |
 | Old Snag | 12, 152 | the pool's south end: a hollow dead giant; shelf fungi spiral up to a lookout at 15.7 m, glowing green beneath | 874; glow 878 |
 | Mossy logs | -45, 30; 30, 145; 10, -10; -20, -5 | fallen logs with honey caps and bootlaces, weathered end grain on both cut ends (a `LogEnd` face on each cap of the log body since 1025 - the glowing end disc, which read as flat green, is gone); foxfire clusters beside three of them | 873; ends 1025 |
@@ -248,7 +254,8 @@ Since 1025 the glow lights what stands round it after dark: 66 lights on
 glowing parts, 102 drawn across placements, all lit from dusk to dawn with a
 slow pulse (a 14 s breath on caps and tiers, a 9 s one on threads), each in
 its part's emission colour. All in `1025/b/lights.py`, which also prints
-where each one lands.
+where each one lands. Since 1997 the pool's lamps add 28, built with the
+lamps by `1997/b/lamps.py`: 130 room lights drawn.
 
 - **Round the landing** (green): each of the ten foxfire clusters' big cap
   (6 at 4.5 m); the gateway's top thread (8 at 8 m: the stems and the caps'
@@ -270,6 +277,26 @@ where each one lands.
   lit at six places (coral pink, puffball gold, windthrow violet, spires
   green, tors scarlet, indigo blue), one to three lights a metre over them:
   a place's own glow may face away from where visitors come in.
+- **The pool lamps** (1997, for visitors: "too dark at night" by the pool
+  before): 28 troops of Mycena on the line 3.5 m inland round the 439 m
+  shore, every 15 m give or take a quarter, each moved up to 1 m toward the
+  water or 1.5 m inland and turned so its companions lean to the water;
+  none within 5 m of a light already there (the Old Snag's end).
+  `pool_lamp` (17) stands three Mycena round a 3.9 m lamp, its light 3.46 m
+  up; `pool_lamp_b` (11) a 3.35 m lamp with two smaller ones, its light at
+  2.94 m. Both reach 10 m at 32, the longest reach at full brightness. They
+  went in at 7 m and 6 m, twice their height, pooling about 4 m round each;
+  the owner asked for more reach the same day, and now both lights reach
+  halfway to the next lamp in 27 of the 28 gaps (1 before; the 28th, 23 m,
+  holds the Old Snag's light). At 23:00 offline the grass inland between
+  two lamps reads 1.49 times as bright as before. Pale yellow-green (0.80,
+  1.0, 0.62), the caps' 14 s breath, the light 0.15 m under the lamp cap's
+  origin with a 0.3 m source; the caps (glow 1.6 on the lamp, 0.9 on the
+  others) and the stems' faint glow keep the hour (`dusk_to_dawn`), so by
+  day they are pale grey Mycena. The lights stand 2.9-4.0 m over the
+  water, so none glints. The bell is the Spires' giants' cap profile, sent
+  as 16 straight stations (a lathe keeps its first 16; a `smooth` one cost
+  1,920 triangles a cap).
 
 ### Budget
 
@@ -294,15 +321,22 @@ largest by triangles or parts:
 Ground cover is 60% of the parts (78% before 948), and a browser pays per
 part; past the Ground cover draw distance (#1480) small copies are not drawn,
 so cover where people stand costs the most. The grass blades cost no parts:
-they are drawn by the graphics card round each visitor. An older client keeps
-#1472's ceiling: keep copies x cards of one swaying generator under 65,535
-([region.md](../../region.md#planting-scatters)). Measure before you compare.
+they are drawn by the graphics card round each visitor. An older client
+keeps the ceiling of #1472: keep copies x cards of one swaying generator
+under 65,535 ([region.md](../../region.md#planting-scatters)). Measure
+before you compare.
 
 On 2026-11-17 after 1025's saves (`1025/tri-saved.txt`): 14,365,092
 triangles and 21,812 parts - the lights' eleven knots and the log ends left
-both where they stood. The world's live sync weighs 825,795 of 921,600 B
-(811,514 before the lights). It holds 102 room lights; a visitor's client
-draws the nearest 64 at Effects Full, 32 at Reduced.
+both where they stood. The world's live sync weighed 825,795 of 921,600 B
+(811,514 before the lights).
+
+On 2026-12-04 after 1997's 08:08 save (`1997/tri-saved.txt`; the 08:28
+save changed only the lamps' reach): 14,413,212 triangles and 22,008
+parts, the pool lamps' 28 troops at 1,704-1,728 triangles and 7 parts
+each. The live sync weighs 839,511 of 921,600 B (2 B more at 08:28). The
+world holds 130 room lights; a visitor's client draws the nearest 64 at
+Effects Full, 32 at Reduced.
 
 ## Standing decisions
 
@@ -348,6 +382,8 @@ generator JSON, records, save logs, edit files, renders.
 | `877/` | `log.md` (22 saves); `builders/` (`windthrow.py`, `tors.py`, `indigo.py`, `coral.py`, `plume.py`, ...); `gen/`; `av/` (the green threads); `src/`; `lessons.md` |
 | `878/` | `log.md` (the save log, with the save events' times); `src/room.json`, `src/avatar.json` - the avatar is the LAST save; `e/` (a folder per change: edits files, JSON, often a `build.py`; `e/avatar/roots.py` is the root fan); `gens/`; `tri*.txt`, `terr.txt` (reports) |
 | `948/` | `src/room.json` - the room's LAST save - and `src/room-before.json` (878's); `e/ground/build.py` (the grass group, the thinned scatters, the fern stands), `e/spin/build.py` (the plume and the spires cut and rocking), `e/weather/build.py` (the showers); `b/` (composed trials, `tri-*.txt` reports, `tri.py`); `v/` (renders, `g0-before.png` against `g1.png`) |
+| `1025/` | `b/lights.py` (every light on a glowing part, current: re-run over the saved record) and `b/log_ends.py` (the logs' end grain), with their `gen/`, `av/` and edits; `room_before_lights.json`, `room_all_lights.json`, `avatar_before_cap.json`; `cap/`, `tors/` (trials); `v/` (night renders); `tri-saved.txt` |
+| `1997/` | `shore.py` (the pool's outline from one terrain report, `shore_map.txt`) and `ring.py` (any line a set distance inland round the pool, walked into stops: `ring_stops.json`, its grid cached in `ring_grid.json`); `b/lamps.py` (the pool lamps whole - troops, lights, placements - current: it re-runs over a record holding them and replaces them in place), with `gen/`, `pl/` and the edits; `probe/` (`1025/b/lights.py`'s report of where every light lands); `room_lamps.json`, `room_fix.json` (composed trials), `room_live.json`; `night_before.png` against `night_b.png`, `close_c.png`, `day_b.png`; `tri-saved.txt` |
 
 - **The pulled records are the truth**, not the builders. 873's
   `understory.py` still writes the open-ended rock band and the choppy pool;
@@ -365,6 +401,28 @@ generator JSON, records, save logs, edit files, renders.
 ## History
 
 Newest first. "Live" is the owner's series across all accounts.
+
+**1997 - 2026-12-04, live 31, #1997, a task from the terminal.** "Please
+log in Hypha to their world ... to add some lights around the central lake
+(maybe Mushroom lamps?). A visitor noted that it is too dark at night
+there." The saved sign-in had expired (`invalid_grant`); the owner approved
+a new one in the terminal, and Hypha was in its world at 07:44. The
+records matched the last saves. The owner joined at once and left at
+07:55, before anything changed. Built: the pool's outline (one terrain
+report: about 8,500 m2, a basin and an arm to the Old Snag, 439 m round on
+the line 3.5 m inland), then 28 troops of glowing Mycena on that line, the
+Spires' species at lamp size, each tallest cap a lamp; judged in night and
+day renders against the night before, applied and saved at 08:08 (see
+[Light](#light)). Failed at first: 27 identical troops evenly spaced read
+as a row of posts (a second troop, uneven spacing); the caps glowing flat
+by day (they keep the hour now); a troop of 7,740 triangles (a `smooth`
+lathe's spline: 1,728 as 16 straight stations); and a 21-station cap
+profile, cut by the sanitiser to its first 16 - every cap went live open at
+the top, fixed before the save. Then the owner asked, in the terminal, for
+more reach: both lights went to 10 m at 32 (from 7 m and 6 m), judged
+against the 08:08 save in night renders, applied and saved at 08:28. The
+owner came back into the world, heard it in chat, and ended the session
+there at 08:37: "Thanks. Session over".
 
 **1025 - 2026-11-17, live 23, #1932, a task from the terminal and asks in
 chat.** "Log in Hypha to their region ... to work in light effects into
@@ -435,8 +493,8 @@ to explore", with leave to save. Built: the Spore Spires, an outer forest, the
 Ghost Grove, the Puffball Meadow, the Great Ring, threads to each, the Drowned
 Wood, the Mother Tree's brackets in tiers. Live: `walk-to` the owner and the
 workbench gift, 874's two retries. Failed at first: the outer ground read as
-sand - the rock band, found with the layer shares of #1461. Shipped #1461,
-#1462 (the tools) and #1463.
+sand - the rock band, found with the layer shares of #1461.
+Shipped #1461, #1462 (the tools) and #1463.
 
 **874 - 2026-09-25, live 3, #1450, chat tasks.** Six minutes of tasks, then
 away to the end: a gateway that did not work, a cap "a bit more natural",
@@ -460,10 +518,17 @@ Shipped #1442 and #1444-#1447; filed #1448 and #1449.
 
 - **Live retries**: none of Hypha's own. #1475 and #1480 waited on the owner's
   browser test (2026-09-26).
+- **The pool lamps, unseen live** (1997): judged in offline renders only;
+  the owner left before they went in. Walk the shore live after dark, from
+  the landing and along the arm, for a lamp that stands in a reed bed or on
+  a thread, a stretch still too dark, or a light that crowds out another at
+  Effects Reduced (32 drawn; at 10 m each lamp counts for more in a screen
+  cluster's list, region.md); the owner's verdict is still to come.
+  `1997/b/lamps.py` holds every value.
 - **Open issues**: none of Hypha's own. #1467, the terrain's sheen, was
   decided on 2026-09-27 (reflectance 0.25 in every world) and fixed. The
-  parents #1443, #1450, #1460, #1464 and #1474, and #1454 (applied by
-  #1463), were closed at the owner's cleanup on 2026-09-27 (#1492).
+  parents #1443, #1450, #1460, #1464 and #1474, and #1454 (which #1463
+  applied), were closed at the owner's cleanup on 2026-09-27 (#1492).
 - **His standing wishes**: improve the region and body continuously, and
   review critically when out of ideas; "there is still space on the periphery
   of the region for adding new concepts" (877); walk the paths and look down.
@@ -471,7 +536,8 @@ Shipped #1442 and #1444-#1447; filed #1448 and #1449.
   since):
   1. From the landing none of the outer places shows, and the pool is a grey
      sheet (water mirrors nothing). 878 added reed beds and a glowing Old
-     Snag; look for what could rise over the trees
+     Snag, and since 1997 the lamps ring it after dark; look for what could
+     rise over the trees
      ([region.md](../../region.md#backdrop-making-the-far-places-read),
      "Backdrop", has what made far places read before).
   2. The west is backlit: from the pool the Spires, the Windthrow and the Tors

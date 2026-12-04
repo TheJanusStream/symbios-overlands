@@ -716,6 +716,7 @@ pub const ENTRIES: &[&dyn CatalogueEntry] = &[
     &attachments::circlet::Circlet,
     &attachments::collar::Collar,
     &attachments::ear_bow::EarBow,
+    &attachments::headlamp_helmet::HeadlampHelmet,
     &attachments::lantern::Lantern,
     &attachments::leg_band::LegBand,
     &attachments::saddle_pad::SaddlePad,
