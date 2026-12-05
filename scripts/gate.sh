@@ -33,6 +33,9 @@
 set -u
 # What `step` reads of its callers here: from outside, a record would be keyed on it.
 unset STEP_PRINT STEP_ALWAYS
+# What the tests read of a --patched run (#2003), set under --patched alone: a caller's value
+# would hand a patch to a run that builds none.
+unset GATE_CARGO_CONFIG
 root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
 jobs=${GATE_JOBS:-24}
@@ -212,8 +215,16 @@ if [ "$patched" = 1 ]; then
         find "$copies/$name.new" -type f -exec chmod a-w {} + || exit 2
         rm -rf "$copies/$name" && mv "$copies/$name.new" "$copies/$name" || exit 2
     done
-    config=(--config "patch.crates-io.symbios-avatar.path=\"$root/$copies/symbios-avatar\""
-            --config "patch.crates-io.bevy_symbios_avatar.path=\"$root/$copies/bevy_symbios_avatar\"")
+    patches=("patch.crates-io.symbios-avatar.path=\"$root/$copies/symbios-avatar\""
+             "patch.crates-io.bevy_symbios_avatar.path=\"$root/$copies/bevy_symbios_avatar\"")
+    for patch in "${patches[@]}"; do config+=(--config "$patch"); done
+    # tests/shader_compose.rs runs `cargo metadata --locked` on this workspace itself and
+    # passes each line of this on as one `--config`. Without these patches that call fails;
+    # before `--locked` it wrote the registry crates back over the patched lockfile in the
+    # middle of the suite, so every step after it built them and the end check threw the run
+    # away (#2003).
+    GATE_CARGO_CONFIG=$(printf '%s\n' "${patches[@]}")
+    export GATE_CARGO_CONFIG
     cp -p Cargo.lock "$kept" || exit 2
     cargo update -p symbios-avatar -p bevy_symbios_avatar "${config[@]}" > "$logs/update.log" 2>&1
     # A patch whose version does not match is silently ignored (CLAUDE.md, rule 3).

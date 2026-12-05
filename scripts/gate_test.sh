@@ -344,6 +344,28 @@ case_patched_builds_from_copies_not_the_checkouts() {
     called 'patch.crates-io.bevy_symbios_avatar.path="[^"]*/target/gate/siblings/bevy_symbios_avatar"'
     not_called "path=\"$w/sib/"
 }
+# What the suite was handed in GATE_CARGO_CONFIG, or "unset", kept in $w/handed (#2003).
+hand_rule='case "$args" in "nextest run --cargo-profile"*) printf "%s\n" "${GATE_CARGO_CONFIG-unset}" > "$STUB/handed" ;; esac'
+case_patched_hands_its_patches_to_the_tests() {
+    STUB_RULE=$hand_rule gate --patched
+    code_is 0
+    [ -s "$w/handed" ] || { wrong "the suite never ran"; return; }
+    [ "$(grep -c . "$w/handed")" = 2 ] || wrong "handed $(grep -c . "$w/handed") values, not 2"
+    grep -q '^patch.crates-io.symbios-avatar.path="[^"]*/target/gate/siblings/symbios-avatar"$' "$w/handed" \
+        || wrong "the engine's copy was not handed over"
+    grep -q '^patch.crates-io.bevy_symbios_avatar.path="[^"]*/target/gate/siblings/bevy_symbios_avatar"$' "$w/handed" \
+        || wrong "the adapter's copy was not handed over"
+    while IFS= read -r value; do
+        grep -e "$suite" "$w/calls" | grep -qF -- "--config $value" \
+            || wrong "handed a value the suite was not built with: $value"
+    done < "$w/handed"
+}
+case_a_callers_handed_patches_reach_no_test() {
+    GATE_CARGO_CONFIG='patch.crates-io.symbios-avatar.path="/stale"' STUB_RULE=$hand_rule gate
+    code_is 0
+    [ -s "$w/handed" ] || { wrong "the suite never ran"; return; }
+    [ "$(cat "$w/handed")" = unset ] || wrong "a run with no patch handed the tests: $(tr '\n' ';' < "$w/handed")"
+}
 case_patched_copies_only_what_cargo_would_package() {
     local sib=$w/sib/symbios-avatar copy=$w/repo/target/gate/siblings/symbios-avatar
     mkdir -p "$sib/tests/golden" "$sib/assets"

@@ -234,7 +234,11 @@ database that moves overnight.
 `Cargo.lock` back, on everything but `cargo deny`, which cannot see a patch and would pin
 the lockfile back on the registry. It builds them from read-only copies in
 `target/gate/siblings/` holding what `cargo package --list` names, so a test cannot read a
-file the published crate leaves out (#1830); edits go to the checkouts. `--worker` also
+file the published crate leaves out (#1830); edits go to the checkouts. It hands the
+patches to the tests in `GATE_CARGO_CONFIG`, one per line, for `tests/shader_compose.rs`,
+which runs `cargo metadata --locked` itself and fails without them; until #2003 that call
+resolved the lockfile afresh and wrote the registry crates back mid-run. Tests run by hand
+with a `--config` patch need the same values in `GATE_CARGO_CONFIG`. `--worker` also
 builds the worker and checks it against its budget in `deploy.yml`; `--force` runs
 everything. After a bump to crates that have just been published, `--published` compares
 their packages with the siblings file for file and, where a `--patched` run passed on that

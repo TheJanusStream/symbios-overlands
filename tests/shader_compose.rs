@@ -111,27 +111,51 @@ impl Graph {
 /// downloaded and locked; with that, `--offline` can never need the network,
 /// so the call works on CI (fresh resolve, sources fetched by the build that
 /// produced this binary) and on an offline laptop alike.
+///
+/// `--locked`, because the build that produced this binary has already
+/// resolved `Cargo.lock` and a test must never write it. A build against a
+/// `[patch]` passed with `--config` resolved it with that patch, so the same
+/// values have to reach this call: `scripts/gate.sh --patched` hands them over
+/// in `GATE_CARGO_CONFIG`, one per line, and a run by hand with such a patch
+/// sets it the same way. Without them the call fails. Before `--locked` it
+/// resolved the workspace afresh and wrote the registry crates back over the
+/// patched lock in the middle of the suite, so every step after it built the
+/// registry crates and the gate threw the run away (#2003).
 fn graph() -> &'static Graph {
     static GRAPH: OnceLock<Graph> = OnceLock::new();
     GRAPH.get_or_init(|| {
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
-        let output = Command::new(&cargo)
-            .args([
-                "metadata",
-                "--format-version",
-                "1",
-                "--offline",
-                "--filter-platform",
-                "host-tuple",
-                "--manifest-path",
-            ])
+        let handed = match std::env::var("GATE_CARGO_CONFIG") {
+            Ok(values) => values,
+            Err(std::env::VarError::NotPresent) => String::new(),
+            Err(e) => panic!("GATE_CARGO_CONFIG: {e}"),
+        };
+        let mut command = Command::new(&cargo);
+        command.args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--offline",
+            "--locked",
+            "--filter-platform",
+            "host-tuple",
+        ]);
+        for value in handed.lines().filter(|value| !value.trim().is_empty()) {
+            command.arg("--config").arg(value);
+        }
+        let output = command
+            .arg("--manifest-path")
             .arg(&manifest)
             .output()
             .unwrap_or_else(|e| panic!("running {cargo:?} metadata: {e}"));
         assert!(
             output.status.success(),
-            "`cargo metadata` failed:\n{}",
+            "`cargo metadata --locked` failed:\n{}\nIf it cannot update the lock file because \
+             of --locked, the build most likely resolved it with a `[patch]` passed with \
+             `--config`: hand this test the same values in GATE_CARGO_CONFIG, one per line, as \
+             `scripts/gate.sh --patched` does (#2003). Keep --locked: a test must never write \
+             Cargo.lock.",
             String::from_utf8_lossy(&output.stderr)
         );
         let meta: serde_json::Value =
