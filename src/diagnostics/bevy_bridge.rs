@@ -139,6 +139,9 @@ struct AssetStores<'w> {
     /// The world's parts' (#1686); absent where the weathered material is
     /// not registered.
     weathered: Option<Res<'w, Assets<crate::weathered::WeatheredMaterial>>>,
+    /// The avatar skin's (#2001, bevy_symbios_avatar 0.27): one per skin mesh
+    /// per body; absent where `AvatarPlugin` is not built over an asset server.
+    skins: Option<Res<'w, Assets<bevy_symbios_avatar::SkinMaterial>>>,
     images: Res<'w, Assets<Image>>,
 }
 
@@ -242,7 +245,9 @@ fn scrape_bevy_diagnostics(
     reg.observe_gauge(names::RUNTIME_MESH_HANDLE_COUNT, assets.meshes.len() as f64);
     reg.observe_gauge(
         names::RUNTIME_MATERIAL_HANDLE_COUNT,
-        (assets.materials.len() + assets.weathered.as_ref().map_or(0, |w| w.len())) as f64,
+        (assets.materials.len()
+            + assets.weathered.as_ref().map_or(0, |w| w.len())
+            + assets.skins.as_ref().map_or(0, |s| s.len())) as f64,
     );
     // Image-asset registry: the dominant memory consumer across a region re-seed
     // and the one the mesh/material counts miss (caches retain `Handle<Image>`) -
@@ -823,6 +828,54 @@ mod tests {
         }
         let meshes = app.world().resource::<Assets<Mesh>>().len() as f64;
         assert_eq!(mark(&app), Some(meshes), "taken once the room settled");
+    }
+
+    /// #2001: since bevy_symbios_avatar 0.27 (its #64) a body's skin is a
+    /// `SkinMaterial`, kept in a store of its own, so the material gauge reads
+    /// that store beside the plain one: without it every skin mesh dropped out
+    /// of the count, and a skin leak would not have shown. A world without the
+    /// store (a headless tool, a test) still counts the rest.
+    #[test]
+    fn the_material_gauge_counts_the_avatar_skin() {
+        use bevy_symbios_avatar::{SkinExtension, SkinMaterial};
+
+        let gauge = |with_skin_store: bool| {
+            let mut app = App::new();
+            app.init_resource::<MetricsRegistry>()
+                .init_resource::<FrameHitches>()
+                .init_resource::<DiagnosticsStore>()
+                .init_resource::<Assets<Mesh>>()
+                .init_resource::<Assets<Image>>()
+                .init_resource::<Assets<StandardMaterial>>()
+                .add_systems(Update, scrape_bevy_diagnostics);
+            // The handles live to the end of the run, as a body's would.
+            let _plain = app
+                .world_mut()
+                .resource_mut::<Assets<StandardMaterial>>()
+                .add(StandardMaterial::default());
+            let mut skins = Assets::<SkinMaterial>::default();
+            let _skins: Vec<Handle<SkinMaterial>> = (0..2)
+                .map(|_| {
+                    skins.add(SkinMaterial {
+                        base: StandardMaterial::default(),
+                        extension: SkinExtension::default(),
+                    })
+                })
+                .collect();
+            if with_skin_store {
+                app.insert_resource(skins);
+            }
+            app.update();
+            app.world()
+                .resource::<MetricsRegistry>()
+                .gauge_latest(names::RUNTIME_MATERIAL_HANDLE_COUNT)
+        };
+        assert_eq!(gauge(true), Some(3.0), "one plain material and two skins");
+        assert_eq!(
+            gauge(false),
+            Some(1.0),
+            "no skin store, the plain one alone"
+        );
     }
 
     #[test]

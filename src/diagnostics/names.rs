@@ -40,8 +40,9 @@ pub const RUNTIME_FPS: &str = "runtime.fps";
 pub const RUNTIME_ENTITY_COUNT: &str = "runtime.entity.count";
 /// `Assets<Mesh>` handle count - the asset-leak watch.
 pub const RUNTIME_MESH_HANDLE_COUNT: &str = "runtime.mesh_handle.count";
-/// Material handle count: `Assets<StandardMaterial>` and the world's parts'
-/// `Assets<WeatheredMaterial>` together (#1686).
+/// Material handle count: `Assets<StandardMaterial>`, the world's parts'
+/// `Assets<WeatheredMaterial>` (#1686) and the avatar skin's
+/// `Assets<SkinMaterial>` (#2001) together.
 pub const RUNTIME_MATERIAL_HANDLE_COUNT: &str = "runtime.material_handle.count";
 /// `Assets<Image>` handle count - the texture-asset registry. The dominant
 /// memory consumer across a region re-seed (512² splat/procedural textures), and

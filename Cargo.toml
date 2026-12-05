@@ -157,7 +157,7 @@ symbios-turtle-3d = "0.7"
 symbios-shape = "0.5"
 bevy_symbios_shape = "0.11"
 symbios-tensor = "0.7"
-bevy_symbios_avatar = "0.26"
+bevy_symbios_avatar = "0.27"
 gen-jobs = { path = "crates/gen-jobs" }
 # Geodata regions (#1580): where a region's square of Berlin lies, the
 # GDI Berlin request URLs, and the decoders for what they answer. The app
