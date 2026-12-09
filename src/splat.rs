@@ -165,6 +165,15 @@ pub const SPLAT_TEXTURE_BIND_SLOTS: u32 = 4;
 /// on) and the extension's four: 15 of 16. A WebGL2 build with the overlay
 /// and the sky light first ran on 2026-10-16.
 ///
+/// Bevy 0.20 puts the transmission texture in the view's layout only for a
+/// camera with `ScreenSpaceTransmission`, which none of ours has: measured
+/// live on 2026-12-04 (#2000) the view's are four and the terrain's 14 of
+/// 16. `tests/shader_guards.rs` still counts the view's as five, the fifth a
+/// margin kept for that texture, so by its count the terrain stands at 15.
+/// The WebGPU view's six below hold that texture too: by the same reading
+/// they are five and the terrain one short of its 16, which no WebGPU build
+/// was measured for.
+///
 /// WebGPU counts sampled textures and samplers apart, and a world with the
 /// overlay and the depth prepass drew whole under WebGPU's minimum limits
 /// (`WGPU_SETTINGS_PRIO=webgpu`, 16 of each a stage) - with the sky light's

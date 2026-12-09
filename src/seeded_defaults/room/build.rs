@@ -191,6 +191,21 @@ pub fn build_room(seed: u64, did: &str) -> RoomRecord {
 /// the landing in front of them; the seeded stands of trees and rocks and
 /// the ground cover keep to Berlin's parks and woods.
 pub fn build_room_with_source(seed: u64, did: &str, berlin: Option<GeoSquare>) -> RoomRecord {
+    build_room_planned(seed, did, berlin).0
+}
+
+/// [`build_room_with_source`] with the settlement the world was planned as,
+/// as its buildings were wired from it: which catalogue entry each
+/// `landmark...` and `settlement_...` generator of the record was built
+/// from, which the record does not say (#1910). The plan cannot be derived
+/// again from the record - it was sited on the terrain's values before the
+/// wire's grid (#1704). A Berlin square's plan is read for its landmark's
+/// bearing alone, and none of it is wired.
+pub(crate) fn build_room_planned(
+    seed: u64,
+    did: &str,
+    berlin: Option<GeoSquare>,
+) -> (RoomRecord, crate::seeded_defaults::SettlementPlan) {
     use crate::pds::generator::{
         AnimationFrameMode, EmitterShape, ParticleBlendMode, SimulationSpace, TextureFilter,
     };
@@ -1328,10 +1343,11 @@ pub fn build_room_with_source(seed: u64, did: &str, berlin: Option<GeoSquare>) -
     // last places were a different shoreline once erosion had run, and
     // other trees, flowers and tufts standing on it - so a world changed
     // the moment its owner saved it.
-    crate::pds::read_back(&record).unwrap_or_else(|| {
+    let record = crate::pds::read_back(&record).unwrap_or_else(|| {
         bevy::log::warn!("seed {seed}: the seeded world would not write; kept as derived");
         record
-    })
+    });
+    (record, settlement_plan)
 }
 
 /// Wire one seeded [`crate::seeded_defaults::SettlementMember`] into the
@@ -1364,7 +1380,7 @@ fn wire_settlement_member(
 /// then skips both the generator and its placement. Shared by the unique
 /// members (landmark / secondaries) and the slug-deduped props, so they
 /// build identically.
-fn build_member_generator(
+pub(crate) fn build_member_generator(
     member: &crate::seeded_defaults::SettlementMember,
     did: &str,
     prosperity: f32,

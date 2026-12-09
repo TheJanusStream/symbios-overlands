@@ -624,8 +624,19 @@ or, renamed, by a generator still built as the entry builds it, and keeps
 trees, rocks and tufts off its entry's ground (or its
 `avoid_water_clearance`, if larger) times its scale, plus the room - at
 scale 1, 13 m round a `helipad`, 17 m round a `mooring_mast`, 14 m round a
-`landing_pad` and 22 m round an `airship_dock`. A generator named
-`landmark...` or `settlement_...` (a settlement's own) takes no room. The jetty
+`landing_pad` and 22 m round an `airship_dock`. A settlement's own dock or
+landing pad - a steampunk settlement or a space outpost that is not poor
+can stand one among its buildings, as a generator named `landmark...` or
+`settlement_...` - keeps its craft's room too (#1910), past the
+`avoid_water_clearance` its placement records. The compile knows that one
+by the prim its tree stands on, since its settlement weathered and scaled
+it, and in a world at odds ruined it. Repaint that root as you like, one
+face or all; reshape or replace it, or give the generator another name, and
+it is a building like any other.
+A generator of your own under such a name is read the same way - by its
+root, its room past the clearance its placement records and not past its
+entry's ground - so give a pad you place yourself another name. Nothing else
+under such a name takes a room. The jetty
 is placed at its deck's height over the water, unsnapped, and the compile
 walks it along its own axis to the water's edge the ground draws - so its
 outline stands there in the editor too, whatever its record says, and

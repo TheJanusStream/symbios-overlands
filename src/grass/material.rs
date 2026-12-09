@@ -10,10 +10,12 @@
 //! linearly; and the bodies that part the grass from a fourth, a row of
 //! 32-bit float texels, by `textureLoad` too. On the WebGL2 build every
 //! texture in a pipeline's layout takes one of the GLES backend's 16 slots
-//! whatever stage reads it: the view's five, `StandardMaterial`'s six and
-//! these four make 15. One is left; a texture more is a panic at pipeline
-//! creation on WebGL2. Room past that means a material of its own instead
-//! of an extended `StandardMaterial`, which would take its six slots back.
+//! whatever stage reads it: the view's five as `tests/shader_guards.rs`
+//! counts them (four bound and a margin, #2000), `StandardMaterial`'s six
+//! and these four make 15. One is left by that count; past the 16 a texture
+//! more is a panic at pipeline creation on WebGL2. Room past that means a
+//! material of its own instead of an extended `StandardMaterial`, which
+//! would take its six slots back.
 //! WebGPU counts by stage, and these four are the vertex stage's.
 //!
 //! The bodies are a texture, not uniforms, because they move most frames:

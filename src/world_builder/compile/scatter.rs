@@ -463,8 +463,8 @@ const ARRIVAL_STEPS: usize = 3;
 
 /// `(centre_x, centre_z, radius²)` of the ground every scatter keeps off
 /// (#1776): each seeded structure's footprint where the compile stands it -
-/// walked as [`super::pad::snapped_absolute_anchor`] walks it, a craft's
-/// pad or mast with its craft's room round it ([`craft_room`]) - the world's
+/// walked as [`super::pad::snapped_absolute_anchor`] walks it, a place for
+/// a craft with its craft's room round it ([`craft_room`]) - the world's
 /// landing as a body is set down there ([`super::water::landing_on`]) with
 /// the ground behind it the arrival camera looks from (#1785), and a seeded
 /// viewpoint's view down to its landmark (#1777). So no tree,
@@ -520,8 +520,8 @@ pub(crate) fn structure_exclusions(
         let clearance = craft.map_or(avoid_water_clearance.0, |craft| {
             craft.clearance(avoid_water_clearance.0)
         });
-        let radius =
-            clearance * transform.scale.0[0].max(0.0) + craft.map_or(0.0, |craft| craft.room);
+        let ground_radius = clearance * transform.scale.0[0].max(0.0);
+        let radius = ground_radius + craft.map_or(0.0, |craft| craft.room);
         // A snapped one where the compile stands it; an unsnapped one where
         // its record does - but a seeded place for a craft where the ground
         // takes it, and one it does not keeps nothing clear (#1782).
@@ -554,9 +554,12 @@ pub(crate) fn structure_exclusions(
         if radius > 0.0 {
             keep.push((stands.x, stands.z, radius * radius));
         }
-        // The first, as the landing turns to it (`water::seeded_landmark`).
+        // The first, as the landing turns to it (`water::seeded_landmark`),
+        // with its own ground and no craft's room: the view down to a
+        // landmark that is its settlement's airship dock runs out to where
+        // it always did (#1910), its last discs inside the dock's room.
         if generator_ref == LANDMARK && landmark.is_none() {
-            landmark = Some((stands.x, stands.z, radius));
+            landmark = Some((stands.x, stands.z, ground_radius));
         }
     }
     let landing = match heightmap {
@@ -758,8 +761,9 @@ pub(crate) const MAST: &str = "craft_mast";
 pub(crate) struct CraftRoom {
     /// The ground its catalogue entry stands on (m, at scale 1), which a
     /// placement recording less clearance keeps all the same - a helipad
-    /// placed by hand records none. `None` for a seeded place, whose
-    /// placement records its entry's clearance itself.
+    /// placed by hand records none. `None` for a seeded place - a world's
+    /// pad or mast, a settlement's own dock or landing pad - whose
+    /// placement records the ground it stands on itself.
     ground: Option<f32>,
     /// Its craft's room past that ground (m).
     pub(crate) room: f32,
@@ -785,10 +789,19 @@ impl CraftRoom {
 /// ([`crate::catalogue::CatalogueEntry::serves`]): named by the entry's
 /// slug, as a drop from the Catalogue names it (`helipad`, or `helipad_2`
 /// beside another), or built as the entry builds it, whatever its name - a
-/// renamed pad, or one dropped from an inventory. A seeded settlement's own
-/// buildings are left out ([`settlement_member`]): a rich steampunk or
-/// space outpost settlement stands its dock or landing pad among them, and
-/// the ground a seeded world keeps clear is never moved by a later build.
+/// renamed pad, or one dropped from an inventory.
+///
+/// A seeded settlement's own building ([`settlement_member`]) is such a
+/// place where it stands on such an entry's prim (#1910,
+/// [`craft_entry_stood_on`]): a steampunk settlement that is not poor can
+/// stand an airship dock among its buildings and such a space outpost a
+/// landing pad, and their world then sites no mast or pad of its own, so
+/// that dock is where its airship swings. It was left out until then, trees standing in the
+/// swing, so that no seeded world's scatters moved. Its tree is not the
+/// one its entry builds - the seeder weathers it, scales it and, in a
+/// world at odds, leans and fells its parts - so neither its name nor its
+/// tree tells it, and the prim it stands on does. Its placement records
+/// the ground it stands on at the size it is drawn, as a seeded pad's does.
 pub(crate) fn craft_room(
     record: &crate::pds::RoomRecord,
     generator_ref: &str,
@@ -801,7 +814,13 @@ pub(crate) fn craft_room(
     match generator_ref {
         PAD => return Some(seeded(Craft::Helicopter)),
         MAST => return Some(seeded(Craft::Airship)),
-        _ if settlement_member(generator_ref) => return None,
+        _ if settlement_member(generator_ref) => {
+            return record
+                .generators
+                .get(generator_ref)
+                .and_then(craft_entry_stood_on)
+                .map(seeded);
+        }
         _ => {}
     }
     let (craft, ground) = craft_entry_named(generator_ref).or_else(|| {
@@ -846,7 +865,9 @@ impl<'a> CraftRooms<'a> {
 
 /// Whether `generator_ref` names one of a seeded settlement's own members
 /// (`seeded_defaults::room::build`): its landmarks (`landmark`,
-/// `landmark_1`, ...), secondaries and props (`settlement_...`).
+/// `landmark_1`, ...), secondaries and props (`settlement_...`). An owner's
+/// own generator under such a name is read as one, as [`craft_room`] tells
+/// it.
 fn settlement_member(generator_ref: &str) -> bool {
     generator_ref.starts_with(LANDMARK) || generator_ref.starts_with("settlement_")
 }
@@ -871,50 +892,114 @@ fn craft_entry_named(name: &str) -> Option<(crate::catalogue::Craft, f32)> {
         })
 }
 
-/// The craft and the ground of the catalogue entry that builds `generator`,
-/// where it serves a craft that takes room: the same tree as the entry
-/// builds it, compared as the wire writes it. Each such entry's tree is
-/// built once; one whose kind or count of children differs is not written
-/// out to compare.
-fn craft_entry_built(generator: &crate::pds::Generator) -> Option<(crate::catalogue::Craft, f32)> {
-    use std::sync::OnceLock;
-    type Tree = (
-        std::mem::Discriminant<crate::pds::GeneratorKind>,
-        usize,
-        serde_json::Value,
-        crate::catalogue::Craft,
-        f32,
-    );
-    static TREES: OnceLock<Vec<Tree>> = OnceLock::new();
-    let trees = TREES.get_or_init(|| {
+/// A catalogue entry that serves a craft that takes room, as a generator is
+/// told from it: by its whole tree ([`craft_entry_built`]) or by the prim
+/// it stands on ([`craft_entry_stood_on`]).
+struct CraftEntry {
+    /// Its root's kind and how many children that has: what a generator is
+    /// compared by before anything of it is written out.
+    kind: std::mem::Discriminant<crate::pds::GeneratorKind>,
+    children: usize,
+    /// The tree it builds, as the wire writes it.
+    tree: serde_json::Value,
+    /// The prim it stands on ([`standing_prim`]).
+    stands_on: serde_json::Value,
+    craft: crate::catalogue::Craft,
+    /// The ground it stands on (m, at scale 1).
+    ground: f32,
+}
+
+/// Every [`CraftEntry`] of the catalogue, each one's tree built once.
+fn craft_entries() -> &'static [CraftEntry] {
+    static ENTRIES: std::sync::OnceLock<Vec<CraftEntry>> = std::sync::OnceLock::new();
+    ENTRIES.get_or_init(|| {
         crate::catalogue::items::ENTRIES
             .iter()
             .filter_map(|entry| {
                 let craft = entry.serves().filter(|craft| craft.room() > 0.0)?;
                 // Every such entry builds the same tree for every owner.
                 let tree = entry.build("");
-                Some((
-                    std::mem::discriminant(&tree.kind),
-                    tree.children.len(),
-                    serde_json::to_value(&tree).ok()?,
+                Some(CraftEntry {
+                    kind: std::mem::discriminant(&tree.kind),
+                    children: tree.children.len(),
+                    stands_on: standing_prim(&tree)?,
+                    tree: serde_json::to_value(&tree).ok()?,
                     craft,
-                    entry.footprint().clearance,
-                ))
+                    ground: entry.footprint().clearance,
+                })
             })
             .collect()
-    });
+    })
+}
+
+/// The craft and the ground of the catalogue entry that builds `generator`,
+/// where it serves a craft that takes room: the same tree as the entry
+/// builds it, compared as the wire writes it. One whose kind or count of
+/// children differs is not written out to compare.
+fn craft_entry_built(generator: &crate::pds::Generator) -> Option<(crate::catalogue::Craft, f32)> {
     let kind = std::mem::discriminant(&generator.kind);
     let mut written = None;
-    trees
+    craft_entries()
         .iter()
-        .filter(|(k, children, ..)| *k == kind && *children == generator.children.len())
-        .find(|(_, _, tree, ..)| {
+        .filter(|entry| entry.kind == kind && entry.children == generator.children.len())
+        .find(|entry| {
             written
                 .get_or_insert_with(|| serde_json::to_value(generator).ok())
                 .as_ref()
-                == Some(tree)
+                == Some(&entry.tree)
         })
-        .map(|&(_, _, _, craft, ground)| (craft, ground))
+        .map(|entry| (entry.craft, entry.ground))
+}
+
+/// The prim `generator` stands on, as the wire writes it: its root's own
+/// kind - its shape alone - and nothing of its transform or of what stands
+/// on it. What is not its shape is put back to what a bare primitive has:
+/// every material of it, each face's own paint, how a texture is laid on
+/// it and whether it is solid. Its dimensions and its torture are its
+/// shape.
+///
+/// It is what a seeded settlement leaves of a member's entry
+/// (`seeded_defaults::room::build`): the finish that weathers it by its
+/// world's wealth and strife repaints every material, the ruin leans,
+/// sinks, shrinks and fells the parts above and scatters rubble among
+/// them, a calm world lights its hearths and its own scale is set on the
+/// root's transform - and none of them reshapes the root's prim or takes it
+/// away. Nor does an owner who repaints it afterwards, one face or all: a
+/// face's override keeps its key on the wire once its material is the
+/// default, so the faces go rather than their materials alone.
+fn standing_prim(generator: &crate::pds::Generator) -> Option<serde_json::Value> {
+    let mut kind = generator.kind.clone();
+    for material in crate::pds::material_finish::node_materials_mut(&mut kind) {
+        *material = Default::default();
+    }
+    if let Some(common) = kind.common_mut() {
+        common.faces.clear();
+        common.uv_mapping = None;
+        common.solid = false;
+    }
+    serde_json::to_value(&kind).ok()
+}
+
+/// The craft of the catalogue entry a seeded settlement's member
+/// `generator` was built from, where that entry serves a craft that takes
+/// room (#1910): the entry that stands on the same prim ([`standing_prim`]).
+/// One whose root is of another kind is not written out to compare.
+///
+/// The catalogue holds it to that (`tests::no_other_entry_stands_on_a_crafts_prim`):
+/// no entry stands on the prim of one that serves another craft, or none.
+fn craft_entry_stood_on(generator: &crate::pds::Generator) -> Option<crate::catalogue::Craft> {
+    let kind = std::mem::discriminant(&generator.kind);
+    let mut stands_on = None;
+    craft_entries()
+        .iter()
+        .filter(|entry| entry.kind == kind)
+        .find(|entry| {
+            stands_on
+                .get_or_insert_with(|| standing_prim(generator))
+                .as_ref()
+                == Some(&entry.stands_on)
+        })
+        .map(|entry| entry.craft)
 }
 
 /// The generator a seeded world's orchard is placed by (#1791): a grid of
@@ -1756,6 +1841,46 @@ mod tests {
         assert!(!view_kept(0.0, false), "an owner's own landing");
     }
 
+    /// #1910: the view down to a landmark that is its settlement's airship
+    /// dock runs as it always did, out to the dock's own ground and not to
+    /// the edge of its airship's room - so the room the dock now keeps
+    /// takes the copies that grew in it and moves no disc along the view,
+    /// where a copy at the view's edge would come or go with it. The discs
+    /// are those of a landmark on the same ground that serves no craft; the
+    /// dock's own is its airship's room the wider.
+    #[test]
+    fn a_dock_that_is_the_landmark_keeps_its_view_as_it_was() {
+        let keep_off = |slug: &str| {
+            let mut record = crate::pds::RoomRecord {
+                placements: vec![crate::pds::Placement::Absolute {
+                    generator_ref: LANDMARK.into(),
+                    transform: Default::default(),
+                    snap_to_terrain: true,
+                    avoid_water: true,
+                    avoid_water_clearance: crate::pds::Fp(8.0),
+                    seed: None,
+                    params: Default::default(),
+                }],
+                default_landing: Some(crate::pds::room::DefaultLanding {
+                    pos: crate::pds::Fp2([0.0, 60.0]),
+                    yaw_deg: crate::pds::Fp(0.0),
+                    avoid_water: true,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            let entry = crate::catalogue::by_slug(slug).expect("the slug resolves");
+            record.generators.insert(LANDMARK.into(), entry.build(""));
+            structure_exclusions(&record, None, &crate::water::bodies::RoomWater::default())
+        };
+        let (dock, tower) = (keep_off("airship_dock"), keep_off("cog_tower"));
+        // The landmark's own ground first: 8 m, and the airship's 14 m.
+        assert_eq!(tower[0], (0.0, 0.0, 8.0 * 8.0));
+        assert_eq!(dock[0], (0.0, 0.0, 22.0 * 22.0));
+        assert!(inside_any(&tower, 0.0, 30.0), "the premise: a view kept");
+        assert_eq!(dock[1..], tower[1..], "the landing's ground and the view");
+    }
+
     /// #1779: no scatter grows on a world's paths - along each stretch and
     /// round its bends, a little past its edge - and a world without paths
     /// keeps nothing for them.
@@ -2557,9 +2682,10 @@ mod tests {
     /// known by its tree), a second helipad whose tree was edited, named
     /// `helipad_2` beside the first (known by its name), and a steampunk
     /// airship dock dropped as `airship_dock` (8 m and 14 m). A seeded
-    /// settlement's own dock keeps its clearance alone, as it always has,
-    /// and a bench placed by hand keeps nothing, as an editor's own
-    /// placement never has.
+    /// settlement's own dock keeps the ground its placement records and
+    /// its airship's room (#1910; its clearance alone until then), and a
+    /// bench placed by hand keeps nothing, as an editor's own placement
+    /// never has.
     #[test]
     fn a_hand_placed_crafts_place_keeps_its_crafts_room() {
         let mut edited = built("helipad");
@@ -2613,7 +2739,7 @@ mod tests {
             ("the renamed mast", 100.0, 17.0),
             ("helipad_2", -100.0, 13.0),
             ("airship_dock", 200.0, 22.0),
-            ("the settlement's dock", 300.0, 8.0),
+            ("the settlement's dock", 300.0, 22.0),
         ] {
             assert!(kept(at + reach - 0.1), "{name}: inside its {reach} m");
             assert!(!kept(at + reach + 0.1), "{name}: past its {reach} m");
@@ -2674,18 +2800,87 @@ mod tests {
         );
     }
 
-    /// **No seeded world's place moves** (#1905): of every placement the
-    /// seeder stands on 128 seeds, only its pad and its mast, by their
-    /// names, are a craft's place - the rest keep exactly the ground they
-    /// kept before the room was resolved by entry. (A rich steampunk or
-    /// space outpost settlement can stand its dock or landing pad among its
-    /// own buildings; those are left out by name, [`settlement_member`].)
+    /// The generator name the seeder wires each building of `plan` under
+    /// (`seeded_defaults::room::build`), with the catalogue entry it was
+    /// built from: a cluster's landmark, its secondaries and its props, a
+    /// prop slug sharing one generator.
+    fn settlement_names(
+        plan: &crate::seeded_defaults::SettlementPlan,
+    ) -> Vec<(String, &'static str)> {
+        let mut names = Vec::new();
+        for (ci, cluster) in plan.clusters.iter().enumerate() {
+            if let Some(landmark) = &cluster.landmark {
+                let name = match ci {
+                    0 => "landmark".to_string(),
+                    _ => format!("landmark_{ci}"),
+                };
+                names.push((name, landmark.slug));
+            }
+            for (i, member) in cluster.secondaries.iter().enumerate() {
+                let name = match ci {
+                    0 => format!("settlement_secondary_{i}"),
+                    _ => format!("settlement_c{ci}_secondary_{i}"),
+                };
+                names.push((name, member.slug));
+            }
+            for member in &cluster.props {
+                names.push((format!("settlement_prop_{}", member.slug), member.slug));
+            }
+        }
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    /// **A seeded world's places for a craft are its pad, its mast and its
+    /// settlement's own dock or landing pad, and nothing else** (#1905,
+    /// #1910), on 128 seeds and against what the seeder stood there: each
+    /// world is built with the settlement its build wired
+    /// (`build_room_planned`), and a building of it is a craft's place
+    /// exactly where the entry it was built from serves a craft that takes
+    /// room - with that craft's room, whatever its world's wealth and strife
+    /// made of its tree. Nothing else a seeded world stands is one. (Until
+    /// #1910 a settlement's own were left out by their names: no seeded
+    /// world's scatters moved.)
     #[test]
-    fn a_seeded_world_has_no_crafts_place_but_its_pad_and_mast() {
-        let (mut pads, mut masts) = (0, 0);
+    fn a_seeded_worlds_crafts_places_are_its_pad_its_mast_and_its_settlements_own() {
+        let (mut pads, mut masts, mut buildings) = (0, 0, 0);
+        let mut own = std::collections::BTreeMap::<String, Vec<u64>>::new();
         for seed in 0u64..128 {
-            let record =
-                crate::pds::RoomRecord::default_for_seed(seed, &format!("did:render:{seed}"));
+            let berlin = crate::seeded_defaults::RegionSource::for_seed(seed).berlin_square();
+            let (record, plan) = crate::seeded_defaults::room::build::build_room_planned(
+                seed,
+                &format!("did:render:{seed}"),
+                berlin,
+            );
+            // A square of Berlin is its own settlement: nothing of a plan
+            // is wired there.
+            let names = match berlin {
+                Some(_) => Vec::new(),
+                None => settlement_names(&plan),
+            };
+            for (name, slug) in &names {
+                assert!(
+                    record.generators.contains_key(name),
+                    "seed {seed}: the plan's {name} ({slug}) is not in the record"
+                );
+                let entry = crate::catalogue::by_slug(slug).expect("a settlement slug resolves");
+                let serves = entry.serves().filter(|craft| craft.room() > 0.0);
+                let told = craft_room(&record, name);
+                assert_eq!(
+                    told.map(|craft| craft.room),
+                    serves.map(crate::catalogue::Craft::room),
+                    "seed {seed}: {name}, built from {slug}"
+                );
+                assert!(
+                    told.is_none_or(|craft| craft.ground.is_none()),
+                    "seed {seed}: {name} keeps the ground its placement records"
+                );
+                buildings += 1;
+                if told.is_some() {
+                    own.entry(slug.to_string()).or_default().push(seed);
+                }
+            }
             for placement in &record.placements {
                 let crate::pds::Placement::Absolute { generator_ref, .. } = placement else {
                     continue;
@@ -2694,10 +2889,401 @@ mod tests {
                 match generator_ref.as_str() {
                     PAD => pads += usize::from(craft.is_some()),
                     MAST => masts += usize::from(craft.is_some()),
+                    other if names.iter().any(|(name, _)| name == other) => {}
                     other => assert!(craft.is_none(), "seed {seed}: {other} is a craft's place"),
                 }
             }
         }
         assert!(pads > 0 && masts > 0, "the premise: seeded pads and masts");
+        assert!(buildings > 500, "the premise: settlements, {buildings}");
+        assert_eq!(
+            own.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["airship_dock", "landing_pad"],
+            "the premise: a settlement's own dock and landing pad, {own:?}"
+        );
+    }
+
+    /// **A settlement's own dock or pad is told at every wealth and strife**
+    /// (#1910): each entry that serves a craft that takes room, built as
+    /// the seeder builds a settlement's member of it - weathered, ruined,
+    /// its hearths lit, scaled - and read back off the wire as a seeded
+    /// world is, keeps its craft's room under a member's name; and a
+    /// building that serves none, built the same way, keeps none. The
+    /// seeder's own function builds them, so a step it gains that reshaped
+    /// a member's root would fail here.
+    #[test]
+    fn a_settlements_own_crafts_place_is_told_however_its_world_finished_it() {
+        let member = |slug: &'static str, scale: f32, grammar_seed: u64| {
+            crate::seeded_defaults::SettlementMember {
+                slug,
+                offset: [0.0, 0.0],
+                yaw_rad: 0.0,
+                scale,
+                grammar_seed,
+                clearance: 8.0 * scale,
+            }
+        };
+        let mut record = crate::pds::RoomRecord::default();
+        record.generators.clear();
+        record.placements.clear();
+        let mut told =
+            |slug: &'static str, prosperity: f32, escalation: f32, scale: f32, seed: u64| {
+                let built = crate::seeded_defaults::room::build::build_member_generator(
+                    &member(slug, scale, seed),
+                    "did:plc:owner",
+                    prosperity,
+                    escalation,
+                )
+                .expect("the slug resolves");
+                // On the wire's grid, as a seeded world hands it on (#1704).
+                let built = crate::pds::read_back(&built).expect("the generator writes");
+                let names = ["landmark_1", "settlement_c2_secondary_0"];
+                for name in names {
+                    record.generators.insert(name.into(), built.clone());
+                }
+                let rooms = names.map(|name| craft_room(&record, name).map(|craft| craft.room));
+                assert_eq!(
+                    rooms[0], rooms[1],
+                    "{slug}: a landmark and a secondary alike"
+                );
+                rooms[0]
+            };
+        let mut finishes = 0;
+        for prosperity in [0.0, 0.5, 0.8, 1.0] {
+            // Calm, tense and at conflict.
+            for escalation in [0.0, 0.5, 1.0] {
+                for scale in [0.57, 1.0, 1.45] {
+                    for seed in 0u64..6 {
+                        for (slug, room) in [
+                            ("airship_dock", 14.0),
+                            ("landing_pad", 6.0),
+                            ("helipad", 6.0),
+                            ("mooring_mast", 14.0),
+                        ] {
+                            assert_eq!(
+                                told(slug, prosperity, escalation, scale, seed),
+                                Some(room),
+                                "{slug} at wealth {prosperity}, strife {escalation}, \
+                                 scale {scale}, seed {seed}"
+                            );
+                        }
+                        // Two steampunk buildings and a space outpost's
+                        // that serve no craft.
+                        for slug in ["cog_tower", "foundry", "habitat_dome"] {
+                            assert_eq!(
+                                told(slug, prosperity, escalation, scale, seed),
+                                None,
+                                "{slug} is no craft's place"
+                            );
+                        }
+                        finishes += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(finishes, 216);
+    }
+
+    /// **No catalogue entry stands on the prim of one that serves another
+    /// craft, or none** (#1910): a seeded settlement's dock or landing pad
+    /// is told by the prim it stands on (`craft_entry_stood_on`), so an
+    /// entry sharing that prim would be given the craft's room wherever a
+    /// settlement stood it. An entry that fails this stands on another
+    /// prim - a slab a hair another size will do - or the rule learns to
+    /// tell the two apart.
+    #[test]
+    fn no_other_entry_stands_on_a_crafts_prim() {
+        let crafts = craft_entries();
+        assert_eq!(
+            crafts.len(),
+            4,
+            "the helipad, the mooring mast, the airship dock and the landing pad"
+        );
+        let mut read = 0;
+        for entry in crate::catalogue::items::ENTRIES {
+            let tree = entry.build("");
+            let serves = entry.serves().filter(|craft| craft.room() > 0.0);
+            let stands_on = standing_prim(&tree).expect("a prim writes");
+            for craft in crafts.iter().filter(|craft| craft.stands_on == stands_on) {
+                assert_eq!(
+                    serves,
+                    Some(craft.craft),
+                    "{} stands on the prim of a place for {:?}",
+                    entry.slug(),
+                    craft.craft
+                );
+            }
+            assert_eq!(
+                craft_entry_stood_on(&tree),
+                serves,
+                "{}: by the prim it stands on",
+                entry.slug()
+            );
+            read += 1;
+        }
+        assert!(read > 200, "the premise: the catalogue, {read} entries");
+    }
+
+    /// **The prims a settlement's own dock and landing pad are told by, as
+    /// [`standing_prim`] writes them** (#1910). A saved world's dock or
+    /// landing pad is told by the prim it stood on the day it was seeded,
+    /// against what its entry stands on today: reshape one of these roots
+    /// and every world saved before loses that place's room, its scatters
+    /// growing back into it. A change that fails here is a change to saved
+    /// worlds - keep the root and reshape what stands on it, or teach
+    /// `craft_entry_stood_on` the root that was. Only their shape is among
+    /// them: the rule puts a root's paint back to the default, which the
+    /// wire does not write, and reads both as not solid, which they are.
+    ///
+    /// The helipad and the mooring mast are not pinned. No settlement
+    /// stands a port's entry, a world's own pad and mast are told by their
+    /// names, and one placed by hand by its entry's name or its whole tree:
+    /// their roots are free to change, as long as no other entry stands on
+    /// them (`no_other_entry_stands_on_a_crafts_prim`).
+    #[test]
+    fn the_prims_a_settlements_crafts_place_stands_on_are_pinned() {
+        use serde_json::json;
+        let pinned = [
+            (
+                "airship_dock",
+                json!({"$type": "network.symbios.gen.cuboid",
+                       "size": [32000, 6000, 32000], "solid": false}),
+            ),
+            (
+                "landing_pad",
+                json!({"$type": "network.symbios.gen.cylinder", "radius": 60000,
+                       "height": 3000, "resolution": 28, "solid": false}),
+            ),
+        ];
+        for (slug, prim) in &pinned {
+            let entry = crate::catalogue::by_slug(slug).expect("the slug resolves");
+            assert_eq!(
+                standing_prim(&entry.build("")).as_ref(),
+                Some(prim),
+                "{slug}"
+            );
+            assert!(
+                entry.build("").kind.common().is_some_and(|root| root.solid),
+                "{slug}: its root is solid, read as not"
+            );
+        }
+        // Every other place for a craft is a port's, which no settlement
+        // stands: one a settlement can stand is pinned above.
+        let mut ports = Vec::new();
+        for entry in crate::catalogue::items::ENTRIES {
+            let serves = entry.serves().filter(|craft| craft.room() > 0.0);
+            if serves.is_none() || pinned.iter().any(|(slug, _)| *slug == entry.slug()) {
+                continue;
+            }
+            assert_eq!(
+                entry.role(),
+                crate::catalogue::StructureRole::Port,
+                "{}: a settlement can stand it, so its root is pinned here",
+                entry.slug()
+            );
+            ports.push(entry.slug());
+        }
+        ports.sort_unstable();
+        assert_eq!(ports, ["helipad", "mooring_mast"], "the premise: the ports");
+    }
+
+    /// **A dock's or a pad's root is told by its shape and not by its
+    /// paint** (#1910): a settlement's own keeps its craft's room with one
+    /// face of its root repainted, a texture laid on it another way, its
+    /// collider taken away or its material changed - a face's override
+    /// stays on the wire once its material is the default, and read as
+    /// part of the prim it took the room from a dock whose owner painted
+    /// its base. Reshaped - another size, or twisted - it is a building
+    /// like any other.
+    #[test]
+    fn a_crafts_prim_is_told_by_its_shape_and_not_by_its_paint() {
+        use crate::pds::generator::{FaceKey, FaceOverride, UvMapping};
+        use crate::pds::{Fp, GeneratorKind, PrimCommon};
+        type Edit = fn(&mut GeneratorKind);
+        fn common(kind: &mut GeneratorKind) -> &mut PrimCommon {
+            kind.common_mut().expect("a primitive root")
+        }
+        let name = "settlement_secondary_0";
+        let kept: [(&str, Edit); 5] = [
+            ("as its entry builds it", |_| {}),
+            ("one face repainted", |kind| {
+                common(kind).faces.push(FaceOverride {
+                    face: FaceKey::Top,
+                    material: crate::pds::SovereignMaterialSettings {
+                        roughness: Fp(0.9),
+                        ..Default::default()
+                    },
+                    uv_mapping: None,
+                });
+            }),
+            ("its texture laid another way", |kind| {
+                let other = [UvMapping::Fit, UvMapping::Box]
+                    .into_iter()
+                    .find(|mapping| Some(*mapping) != kind.uv_mapping())
+                    .expect("two projections");
+                common(kind).uv_mapping = Some(other);
+            }),
+            ("not solid", |kind| common(kind).solid = false),
+            ("repainted whole", |kind| {
+                common(kind).material.roughness = Fp(0.9);
+            }),
+        ];
+        let reshaped: [(&str, Edit); 2] = [
+            ("another size", |kind| match kind {
+                GeneratorKind::Cuboid { size, .. } => size.0[1] += 0.5,
+                GeneratorKind::Cylinder { height, .. } => height.0 += 0.5,
+                other => panic!("neither a slab nor a drum: {other:?}"),
+            }),
+            ("twisted", |kind| common(kind).torture.twist = Fp(0.5)),
+        ];
+        for slug in ["airship_dock", "landing_pad"] {
+            let entry = crate::catalogue::by_slug(slug).expect("the slug resolves");
+            let room = entry.serves().map(crate::catalogue::Craft::room);
+            let told = |edit: Edit| {
+                let mut generator = entry.build("");
+                edit(&mut generator.kind);
+                let mut record = crate::pds::RoomRecord::default();
+                record.generators.insert(name.into(), generator);
+                craft_room(&record, name).map(|craft| craft.room)
+            };
+            for (what, edit) in kept {
+                assert_eq!(told(edit), room, "{slug}, {what}");
+            }
+            for (what, edit) in reshaped {
+                assert_eq!(told(edit), None, "{slug}, {what}");
+            }
+        }
+    }
+
+    /// #1910 on the worlds that show it, scatter by scatter and copy by
+    /// copy: a seeded settlement's own dock or landing pad keeps its craft's
+    /// room clear where the compile stands it, and nothing else of its
+    /// world moves - on every seed of 0..300 that stands one: the airship
+    /// docks of seeds 37, 40, 104, 123 and 202 and the landing pads of seeds
+    /// 10, 20 (three of them), 67, 144, 197 and 254. Each world is laid
+    /// beside itself as it was until #1910 - the same record, those
+    /// buildings standing on a prim no craft's place stands on - and every
+    /// scatter of it places the copies it placed then, in their order, less
+    /// those that grew in such a room. Which buildings those are is the
+    /// seeder's word (`build_room_planned`), not this module's.
+    #[test]
+    fn a_settlements_own_crafts_room_takes_only_what_grew_in_it() {
+        let mut rooms = std::collections::BTreeMap::<&'static str, usize>::new();
+        let mut cleared = 0;
+        for seed in [37u64, 40, 104, 123, 202, 10, 20, 67, 144, 197, 254] {
+            let (record, plan) = crate::seeded_defaults::room::build::build_room_planned(
+                seed,
+                &format!("did:render:{seed}"),
+                crate::seeded_defaults::RegionSource::for_seed(seed).berlin_square(),
+            );
+            let names = settlement_names(&plan);
+            let terrain = crate::terrain::FinishedHeightMap(
+                crate::terrain::rebuild_heightmap_for_record(&record),
+                None,
+            );
+            let water = super::super::water::drawn_water(&record, Some(&terrain));
+            let ground = super::super::pad::AnchorGround::new(&terrain, &water);
+            // Each such building with its disc: its ground as its placement
+            // records it and its craft's room past that, where it stands.
+            let places: Vec<(&String, (f32, f32, f32))> = record
+                .placements
+                .iter()
+                .filter_map(|placement| {
+                    let crate::pds::Placement::Absolute {
+                        generator_ref,
+                        transform,
+                        snap_to_terrain: true,
+                        avoid_water,
+                        avoid_water_clearance,
+                        ..
+                    } = placement
+                    else {
+                        return None;
+                    };
+                    let (_, slug) = names.iter().find(|(name, _)| name == generator_ref)?;
+                    let craft = crate::catalogue::by_slug(slug)?
+                        .serves()
+                        .filter(|craft| craft.room() > 0.0)?;
+                    let kind = match craft {
+                        crate::catalogue::Craft::Airship => "dock",
+                        _ => "pad",
+                    };
+                    *rooms.entry(kind).or_default() += 1;
+                    let at = super::super::pad::snapped_absolute_anchor(
+                        &ground,
+                        transform,
+                        *avoid_water,
+                        avoid_water_clearance.0,
+                    );
+                    let radius =
+                        avoid_water_clearance.0 * transform.scale.0[0].max(0.0) + craft.room();
+                    Some((generator_ref, (at.x, at.z, radius * radius)))
+                })
+                .collect();
+            assert!(!places.is_empty(), "seed {seed}: a settlement's own place");
+            let discs: Vec<(f32, f32, f32)> = places.iter().map(|&(_, disc)| disc).collect();
+            let keep_off = structure_exclusions(&record, Some(&terrain), &water);
+            // The world as it was.
+            let mut was = record.clone();
+            for (name, disc) in &places {
+                assert!(
+                    keep_off.contains(disc),
+                    "seed {seed}: {name} keeps {disc:?}"
+                );
+                was.generators.get_mut(*name).expect("its generator").kind =
+                    crate::pds::GeneratorKind::Cuboid {
+                        size: crate::pds::Fp3([1.0; 3]),
+                        common: Default::default(),
+                    };
+                assert_eq!(
+                    craft_room(&was, name),
+                    None,
+                    "seed {seed}: {name} as it was"
+                );
+            }
+            let grew = super::super::census::scatter_points(&was, &terrain);
+            let grows = super::super::census::scatter_points(&record, &terrain);
+            assert_eq!(grew.len(), grows.len());
+            let mut inside = vec![Vec::new(); discs.len()];
+            for (i, (grew, grows)) in grew.iter().zip(&grows).enumerate() {
+                let (Some(grew), Some(grows)) = (grew, grows) else {
+                    assert!(grew.is_none() && grows.is_none(), "seed {seed}: {i}");
+                    continue;
+                };
+                let kept: Vec<(f32, f32)> = grew
+                    .iter()
+                    .copied()
+                    .filter(|&(x, z)| !inside_any(&discs, x, z))
+                    .collect();
+                assert_eq!(
+                    grows, &kept,
+                    "seed {seed}, scatter {i}: what grew, less what grew in a craft's room"
+                );
+                let scatter = record.placements[i].generator_ref().unwrap_or("a scatter");
+                for &(x, z) in grew {
+                    for (found, disc) in inside.iter_mut().zip(&discs) {
+                        if inside_any(std::slice::from_ref(disc), x, z) {
+                            let off = (x - disc.0).hypot(z - disc.1);
+                            found.push(format!("{scatter} {off:.1} m off at ({x:.1}, {z:.1})"));
+                        }
+                    }
+                }
+            }
+            // What the rule took from each, for whoever reads this run.
+            for (found, (name, (.., r2))) in inside.iter().zip(&places) {
+                eprintln!(
+                    "seed {seed}: {} copies grew within {:.1} m of {name}: {found:?}",
+                    found.len(),
+                    r2.sqrt()
+                );
+            }
+            cleared += inside.iter().map(Vec::len).sum::<usize>();
+        }
+        assert_eq!(
+            rooms.into_iter().collect::<Vec<_>>(),
+            [("dock", 5), ("pad", 8)],
+            "the premise: five docks and eight landing pads"
+        );
+        assert!(cleared > 0, "the premise: copies grew in those rooms");
     }
 }

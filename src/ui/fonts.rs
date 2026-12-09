@@ -2379,17 +2379,47 @@ pub(crate) mod glyph_coverage_tests {
     }
 
     /// The `ResMut` system parameters declared in `source` that are still
-    /// change-detecting where the widgets are drawn.
+    /// change-detecting where the widgets are drawn: a `ResMut<..>` or an
+    /// `Option<ResMut<..>>`, as a system's parameter or a bundle's field,
+    /// behind an attribute or a visibility or neither.
     ///
     /// A param shadowed by `let x = x.bypass_change_detection();` is dropped:
     /// that IS the fix for a resource with no change-tick consumer, and it is
     /// the idiom the toolbar has used since #879. Dropping it here is what
     /// lets the fix be one line at the top of a system rather than a rename
     /// of every use.
+    ///
+    /// Still unseen (#2006), none of them hiding a write today: the name an
+    /// `Option<ResMut<..>>` is unwrapped into (`Some(visit) => ..` after
+    /// `match guest.as_mut()`), which is how this tree uses one; a
+    /// parameter on its `fn` line, or on a closure's own; a path-qualified
+    /// `bevy::prelude::ResMut<..>`; a helper's `&mut ResMut<..>`; and a
+    /// tuple parameter destructured in its pattern.
     fn res_mut_params(source: &str) -> Vec<String> {
         let mut out = Vec::new();
-        for line in source.lines() {
-            let line = line.trim_start();
+        let mut lines = source.lines().map(str::trim_start).peekable();
+        while let Some(line) = lines.next() {
+            // What may stand before the name (#1957): attributes - a
+            // parameter only one target has is declared behind a
+            // `#[cfg(..)]`, on its own line - and a bundle field's
+            // visibility.
+            let mut line = line;
+            while let Some(after) = line.strip_prefix("#[") {
+                let Some(end) = attribute_end(after) else {
+                    break;
+                };
+                line = after[end..].trim_start();
+            }
+            if let Some(after) = line.strip_prefix("pub") {
+                if let Some(field) = after.strip_prefix(' ') {
+                    line = field;
+                } else if let Some((_, field)) = after
+                    .strip_prefix('(')
+                    .and_then(|scope| scope.split_once(") "))
+                {
+                    line = field;
+                }
+            }
             // Two declaration forms. A system parameter carries `mut`; a
             // `#[derive(SystemParam)]` STRUCT FIELD does not, and holds
             // exactly the same hazard (#1276 f39). Four bundles were built
@@ -2401,7 +2431,19 @@ pub(crate) mod glyph_coverage_tests {
             let Some((name, ty)) = rest.split_once(": ") else {
                 continue;
             };
-            if ty.starts_with("ResMut<") && name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            if !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                continue;
+            }
+            // A resource that may be missing is an `Option<ResMut<..>>`,
+            // and stamps its tick through the `Some` just the same (#1957).
+            // rustfmt breaks a long one after `Option<`, leaving its
+            // `ResMut<` at the head of the next line.
+            let ty = match ty.strip_prefix("Option<") {
+                Some("") => lines.peek().copied().unwrap_or(""),
+                Some(inner) => inner,
+                None => ty,
+            };
+            if ty.starts_with("ResMut<") {
                 out.push(name.to_string());
             }
         }
@@ -2411,6 +2453,27 @@ pub(crate) mod glyph_coverage_tests {
             !source.contains(&format!("let {name} = {name}.bypass_change_detection()"))
         });
         out
+    }
+
+    /// Where the attribute opened by a `#[` ends in `after`, the text that
+    /// follows it: the index past the `]` that closes it, brackets inside
+    /// it counted (`#[cfg(any(a, b))]`, `#[allow(lint)]`), or `None` where
+    /// it does not close on its line.
+    fn attribute_end(after: &str) -> Option<usize> {
+        let mut depth = 1usize;
+        for (at, c) in after.char_indices() {
+            match c {
+                '[' => depth += 1,
+                ']' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(at + 1);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
     }
 
     /// Whether `code` takes a `&mut` through `param` - either directly
@@ -2527,6 +2590,70 @@ pub(crate) mod glyph_coverage_tests {
             resource_fields_handed_to_widgets(bundled, &res_mut_params(bundled)).len(),
             1,
             "a bundled ResMut carries the same hazard as a bare one"
+        );
+        // A parameter behind an attribute that may also be missing (#1957):
+        // the wireframe row's, as `settings_ui` declares it and rustfmt
+        // breaks it - its name after a `#[cfg(..)]`, its `ResMut<` on the
+        // next line. Both hid it from the scan.
+        let gated = "    #[cfg(not(target_arch = \"wasm32\"))] mut wireframe: Option<\n\
+                     ResMut<bevy::pbr::wireframe::WireframeConfig>,\n\
+                     >,\n\
+                     ui.checkbox(&mut wireframe.as_mut().unwrap().global, \"Wireframe mode\");";
+        assert_eq!(res_mut_params(gated), vec!["wireframe".to_string()]);
+        assert_eq!(
+            resource_fields_handed_to_widgets(gated, &res_mut_params(gated)),
+            vec![(4, "wireframe".to_string())],
+            "a write through the `Some` stamps the tick as a bare one does"
+        );
+        // The same on one line, behind an attribute with brackets of its
+        // own, behind one on the line above, and as a bundle's field with a
+        // visibility.
+        for (declared, name) in [
+            (
+                "    mut guest: Option<ResMut<crate::guest::GuestVisit>>,",
+                "guest",
+            ),
+            (
+                "    #[cfg(any(feature = \"a\", not(target_arch = \"wasm32\")))] mut picker: ResMut<GatewayPicker>,",
+                "picker",
+            ),
+            (
+                "    #[allow(unused_mut)] #[cfg(test)] mut log: ResMut<SessionLog>,",
+                "log",
+            ),
+            (
+                "    #[cfg(not(target_arch = \"wasm32\"))]\n    mut wireframe: Option<ResMut<WireframeConfig>>,",
+                "wireframe",
+            ),
+            (
+                "    pub(crate) live_avatar: Option<ResMut<'w, LiveAvatarRecord>>,",
+                "live_avatar",
+            ),
+            (
+                "    pub room: ResMut<'w, PublishFeedback<RoomRecord>>,",
+                "room",
+            ),
+        ] {
+            assert_eq!(
+                res_mut_params(declared),
+                vec![name.to_string()],
+                "{declared}"
+            );
+        }
+        // And what is no `ResMut` stays out: a resource only read, missing
+        // or not, an `Option<` broken before anything else, and a name
+        // that merely starts as a visibility does.
+        for declared in [
+            "    session: Option<Res<AtprotoSession>>,",
+            "    #[cfg(test)] time: Res<Time>,",
+            "    mut tasks: Option<\n        Query<(Entity, &mut BeginAuthTask)>,\n    >,",
+            "    public: Res<PublicRooms>,",
+        ] {
+            assert!(res_mut_params(declared).is_empty(), "{declared}");
+        }
+        assert_eq!(
+            res_mut_params("    publisher: ResMut<Publisher>,"),
+            vec!["publisher".to_string()]
         );
         // Borrowing the whole resource OUT of a bundle is not a field
         // write - the parameter has to be an interior path segment.

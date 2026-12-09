@@ -325,13 +325,23 @@ fn material_textures(src: &str) -> usize {
         .count()
 }
 
-/// What a lit pipeline's layout takes besides the material's own textures,
-/// as measured (`splat::SplatExtension`'s and `sky_light`'s docs): on the
-/// WebGL2 build every texture in the layout takes one of the GLES backend's
-/// 16 slots - the view's five (two shadow maps, the transmission texture
-/// and the sky light's two maps, #1672 and #1680) and `StandardMaterial`'s
-/// six; on WebGPU a stage counts its sampled textures, 16 at the least - the
-/// fragment stage's view six (the depth prepass besides) and the six.
+/// What a lit pipeline's layout takes besides the material's own textures
+/// (`splat::SplatExtension`'s and `sky_light`'s docs): on the WebGL2 build
+/// every texture in the layout takes one of the GLES backend's 16 slots -
+/// the view's and `StandardMaterial`'s six; on WebGPU a stage counts its
+/// sampled textures, 16 at the least - the fragment stage's view six (the
+/// depth prepass besides) and the six.
+///
+/// [`WEBGL2_VIEW`] is one more than the WebGL2 view binds today (#2000). The
+/// deployed bundle, measured live on 2026-12-04, binds four in every lit
+/// program: the two shadow maps and the sky light's two maps (#1672, #1680).
+/// The fifth is kept as a margin for a transmission texture, which Bevy
+/// 0.20.1 adds to the view's layout only for a camera with
+/// `ScreenSpaceTransmission`, and no camera of ours has one. So the WebGL2
+/// counts below are each one over the measured ones: the terrain measured 14
+/// of its 16 and counts 15 here. [`WEBGPU_VIEW`] holds that texture too, so
+/// by the same reading it is one over as well; no WebGPU build was measured
+/// for it.
 const GLES_SLOTS: usize = 16;
 const WEBGPU_STAGE_TEXTURES: usize = 16;
 const WEBGL2_VIEW: usize = 5;
@@ -341,12 +351,14 @@ const STANDARD_MATERIAL: usize = 6;
 /// The terrain, the grass and the parts keep within the texture budgets the epic
 /// measured them against (#1672, #1675, #1680): a 17th texture panics the
 /// WebGL2 build at pipeline creation and fails the WebGPU build at its
-/// minimum limits, and only a browser would otherwise say so. The WebGPU
-/// terrain stands at exactly its 16: another texture there must replace one.
+/// minimum limits, and only a browser would otherwise say so. By these
+/// counts the WebGPU terrain stands at exactly its 16: another texture there
+/// must replace one.
 #[test]
 fn the_terrain_the_grass_and_the_parts_keep_within_their_texture_slots() {
     // The weight map, the two layer arrays and the stains overlay, which
-    // every build binds since #1681: the WebGL2 terrain at 15 of its 16.
+    // every build binds since #1681: the WebGL2 terrain counts 15 of its 16
+    // here, the view's margin among them, and measured 14 live (#2000).
     let terrain = material_textures(&shader("splat.wesl"));
     assert_eq!(terrain, 4, "splat.wesl's textures moved");
     assert!(WEBGL2_VIEW + STANDARD_MATERIAL + terrain <= GLES_SLOTS);

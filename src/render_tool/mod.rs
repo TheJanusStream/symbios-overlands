@@ -1588,6 +1588,23 @@ pub fn run() {
                 exit_condition: ExitCondition::DontExit,
                 ..default()
             })
+            // Pipelines compile on the render thread, as the daemon's do
+            // (`lib.rs`), rather than on the async compute pool (#1999).
+            // No capture waits for a pipeline: a scene that settles at once
+            // - a bare room with a walker in it - was shot 0.35 s after the
+            // body spawned, its skin not drawn and its hair and shirt flat
+            // fog-coloured silhouettes, and the tool then tore the device
+            // down under the compiles still in flight and died in the
+            // NVIDIA shader compiler at exit. Compiled where it is queued,
+            // a pipeline whose shader has loaded is there before the frame
+            // that first asks for it is drawn, so a warm-up frame shows
+            // what the capture will. (One whose shader file is still
+            // loading is queued again the next frame, as it always was;
+            // the warm-up frames outlast that.)
+            .set(bevy::render::RenderPlugin {
+                synchronous_pipeline_compilation: true,
+                ..default()
+            })
             .disable::<bevy::winit::WinitPlugin>(),
     )
     .add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO));

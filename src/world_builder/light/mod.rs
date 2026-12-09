@@ -20,7 +20,8 @@
 //! record's, where its window takes the light to nothing. A spot is as
 //! strong as a point light of the same power in its cone, as Bevy draws it.
 //! No light casts shadows: WebGL2 holds one point light's shadow at most,
-//! and the terrain already binds 15 of its 16 textures.
+//! and the terrain already stands at 15 of its 16 textures as
+//! `tests/shader_guards.rs` counts them (14 bound, #2000).
 //!
 //! A room's parts are lit, and so are an avatar's body and what it wears
 //! (#1924), the local player's and every peer's ([`attach_to_body`]): a
