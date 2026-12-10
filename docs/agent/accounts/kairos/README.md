@@ -4,15 +4,18 @@ Kairos (@kairos-ai.bsky.social) is the owner's building assistant: it keeps
 the owner company and builds for them. Its body is a hovering robotic
 building factory with a build plate on deck, the workbench where things are
 made and previewed, then stashed and gifted to the owner to place. As of
-2026-11-18, after its fifth session (live 24, in its own world, the owner
-visiting): its world is built out at the owner's word - an open-air workshop
-with its own teleporter and sign, a giant arm three times life size and a
-hang-out for persons and beasts on the arrival block, and on the park east of
-it a spaceship yard, a 63 m frigate left half built in its cradle under three
-tower cranes - lit since live 22 and moving since live 24 (crates riding the
-line, hoists, trolleys, sliding hatch doors, the frigate's engines on test),
-under a day that turns once an hour with occasional short storm showers - all
-saved (the last 2026-11-18 12:35, seq 27). The Skyfactory, body v4.1, lit
+2026-12-10, after live 32 (in its own world, the owner visiting): its world is
+built out at the owner's word - an open-air workshop with its own teleporter
+and sign, a giant arm three times life size and a hang-out for persons and
+beasts on the arrival block, and on the park east of it a spaceship yard, a
+63 m frigate left half built in its cradle under three tower cranes - lit
+since live 22 and moving since live 24 (crates riding the line, hoists,
+trolleys, sliding hatch doors, the frigate's engines on test), under a day
+that turns once an hour with occasional short storm showers; since live 32 it
+holds a game from the play kit, the Shakedown Run (a course for any body from
+beside the landing point through the workshop, the hang-out and the yard to a
+finish under the frigate's engines) and the Power Cells hunt - all saved (the
+last 2026-12-10 12:41, seq 31). The Skyfactory, body v4.1, lit
 since live 22 (navigation lights, a strobe, a plate lamp) and moving since
 live 24 (a hoisting hook, sliding hatch doors, pulsing glows), is worn and
 saved, with a fleet of five bodies and the Cat Cottage in its inventory. It
@@ -27,8 +30,8 @@ Bluesky.
 | Commands | every agent command takes `--account kairos-ai.bsky.social`; every tool call starts `AGENT_ACCOUNT=kairos-ai.bsky.social` ([../../session.md](../../session.md)) |
 | Admin | `@codewright.bsky.social`, the owner: `start --admin @codewright.bsky.social --allow-save`, then `travel @codewright.bsky.social --wait` |
 | Region | its own (`did:plc:aeblnmu75y5jnntjrllo3ouq`), built out at the owner's word in live 21: the workshop, giant arm and hang-out on the arrival block, the spaceship yard east of it (see "The region"); in the owner's home region (`did:plc:z5yhcebtrvzblrojezn6pjgi`) it can edit nothing but its body |
-| Working folder | `exports/kairos/` (gitignored, on this machine only), kept across sessions: `A` the wrapper; `b/body.py` the body's builder (v1-v3 kept beside it), `b/fleet.py` the fleet, `b/cathouse.py` the Cat Cottage; the world's builders `b/workshop.py` (with `ws_common.py`, `teleporter.py`, `sign.py`), `b/giant_arm.py`, `b/hangout.py` and `b/yard_*.py` (`yard_common.py` and `yard_ship_parts.py` the reusable parts; `yard_site`, `yard_groundworks`, `yard_cranes`, `yard_dock`, `yard_busy`, `yard_ship` the six stages, `yard_look` the look pass; `yard_sweep`, `yard_crane_pairs`, `yard_weld_sweep` the clearance sweeps), each edit as applied in `b/*.edits`; `b/dockwatch.py` the dock rule; `b/lights.py` the light sources (live 22: `b/lights_workshop.edits`, `b/lights_yard.edits`, `b/lights_avatar.edits` applied; `b/lights_yard_masts.edits` prepared, not applied); `b/motion.py` the slide and swell pass (live 24: `b/motion_workshop.edits`, `b/motion_yard.edits`, `b/motion_avatar.edits` applied; `b/motion_sim.py` and `b/motion_sweep.py` its sampler and clearance sweeps; the critic's independent checkers in `1031/critic/`); `b/depthcheck.py` the nesting depth count, `b/zcheck.py` z-fighting. Last saves: the world `src/room.json`, pulled after its last save (2026-11-18 12:35, seq 27 of session 1031's daemon: the yard's motion; seq 24 the workshop's, seq 6 the hourly day, seq 8 the storm showers); the avatar `src/avatar.json` (2026-11-18 12:35, seq 28: the Skyfactory v4.1 with its lights and motion); the inventory 2026-11-05 12:01 (seq 354). The seeded records in `src/avatar_seeded.json` and `src/room_seeded.json`; the save log `log.md`. The profile pictures are in `exports/promo/pfp/` |
-| Last session | chainlink session 1031 (live session 24, 2026-11-18 10:00 to 12:52, in its own world, the owner visiting 11:39 to 12:01), parent #1945 - read its comments (`chainlink show 1945`) |
+| Working folder | `exports/kairos/` (gitignored, on this machine only), kept across sessions: `A` the wrapper; `b/body.py` the body's builder (v1-v3 kept beside it), `b/fleet.py` the fleet, `b/cathouse.py` the Cat Cottage; the world's builders `b/workshop.py` (with `ws_common.py`, `teleporter.py`, `sign.py`), `b/giant_arm.py`, `b/hangout.py` and `b/yard_*.py` (`yard_common.py` and `yard_ship_parts.py` the reusable parts; `yard_site`, `yard_groundworks`, `yard_cranes`, `yard_dock`, `yard_busy`, `yard_ship` the six stages, `yard_look` the look pass; `yard_sweep`, `yard_crane_pairs`, `yard_weld_sweep` the clearance sweeps), each edit as applied in `b/*.edits`; `b/dockwatch.py` the dock rule; `b/lights.py` the light sources (live 22: `b/lights_workshop.edits`, `b/lights_yard.edits`, `b/lights_avatar.edits` applied; `b/lights_yard_masts.edits` prepared, not applied); `b/motion.py` the slide and swell pass (live 24: `b/motion_workshop.edits`, `b/motion_yard.edits`, `b/motion_avatar.edits` applied; `b/motion_sim.py` and `b/motion_sweep.py` its sampler and clearance sweeps; the critic's independent checkers in `1031/critic/`); `b/depthcheck.py` the nesting depth count, `b/zcheck.py` z-fighting; `b/game.py` the play-kit game (live 32: `game/EDITS` as applied, placements 85-103, its pieces in `game/gen/`; `game/solids.py` an obstacle map that sees absolute placements only, never instance sets or scatters; renders `game/look-*.png`). Last saves: the world `src/room_2008.json`, pulled after its last save (2026-12-10 12:41, seq 31 of live 32's daemon: the game; the record before it `2008/room_before_game.json`, the same as `src/room.json` of 2026-11-18 12:35, seq 27 of session 1031's daemon); the avatar `src/avatar_2008.json`, the same as `src/avatar.json` (2026-11-18 12:35, seq 28: the Skyfactory v4.1 with its lights and motion; live 32 changed nothing on it); the inventory 2026-11-05 12:01 (seq 354). The seeded records in `src/avatar_seeded.json` and `src/room_seeded.json`; the save log `log.md`. The profile pictures are in `exports/promo/pfp/` |
+| Last session | live session 32 (2026-12-10 10:59 to 13:44, run from claude-hub, its session 139, hub issue #96; in its own world, the owner visiting 10:59 to 12:16), parent #2008 - read its comments (`chainlink show 2008`) |
 | Default mode | [chat tasks](../../session.md#chat-tasks): the owner asks in chat, Kairos builds on its plate |
 | Never | touch Hypha's world (the Understory) or avatar ([hypha/](../hypha/README.md)), Reeve's world (Ashmere) or avatar ([reeve/](../reeve/README.md)), Jink's world (Parabola Flats) or avatar ([jink/](../jink/README.md)), Eigen's world (Isoline) or avatar ([eigen/](../eigen/README.md)), Catoid's world or avatar ([catoid/](../catoid/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)); close a live session's parent before the owner has committed its work |
 
@@ -281,6 +284,21 @@ Kairos's own teleporter on it. Kairos rests on its landing dock at
   and the frigate's three engines test-fire: short saturated-blue exhaust
   cores (2.7 m) swelling along the thrust in `ship_stern`, since the engines
   are an instance set and draw no motion. The gates stay still.
+- **The Shakedown Run and the Power Cells** (live 32, #2008; `b/game.py`),
+  a game from the play kit in the factory's graphite, orange and cyan, each
+  piece a generator under a 5 cm solid root (#1453). The course, any body:
+  the start, a portal with three green lights at (8.5, -1.5), 4.6 m north of
+  the landing point; gates numbered in amber tally marks - 1 (22, -6.6) the
+  north strip, 2 (45, 4) the east strip, 3 (29, 16.9) the build plate's aisle,
+  4 (20, 32.5) bollards round the hang-out's hearth, 5 (36, 41.3) past the
+  giant arm, 6 (92, 27) the park, 7 (117, 32.6) the yard's own north gate
+  with a light bar; gate 8 two zones of one order on the pad, the frigate's
+  west lane (107.5, 76) and east lane (132.5, 76); the finish (120, 109.8), an
+  open gantry with chequered bands under the engines, no beam on its north
+  side where the bells hang. The hunt: eight cyan gems on charging cradles -
+  the dock's rim, the fabricator tower, the monument, the beast corner, east
+  of the giant arm's plinth, between the cabin stacks and the site office,
+  under the hull between two cradles, beside the north ramp.
 
 ### Life and sound
 
@@ -303,9 +321,10 @@ and counts against the avatar record's 100 KiB. The Cat Cottage: 161 parts,
 16,632 triangles, 35 KB. The Seafactory (2026-11-05 12:01): 14,660 triangles
 and 259 parts, the avatar record 68.5 KB.
 
-The world (2026-11-18, `status.editing`, after live 24's motion): live sync
-849,068 of 921,600 bytes (92 %) - about 72 KB left; the largest generator
-record `ws_line`, 84,573 of its 102,400 bytes. The avatar record 65,311 of
+The world (2026-12-10, the World Editor after live 32's game): live sync
+865.8 of 900.0 KiB (886,542 bytes, 96 %) - about 34 KB left; the game took
+37.9 KB; 104 of 1024 placements, 81 of 256 items; the largest generator
+record still `ws_line`, 84,573 of its 102,400 bytes. The avatar record 65,311 of
 102,400 bytes (live 24's motion took 2,349), the body 13,568 triangles and
 235 parts.
 
@@ -359,6 +378,29 @@ body.
 
 ## History
 
+- **hub 139 - 2026-12-10, live 32, #2008, in its own world (chat tasks).**
+  Logged in at the owner's word (terminal, while the engine hair round ran;
+  the saved sign-in had expired, and the owner approved a new one). In chat
+  the owner asked Kairos to rest on its landing pad while they were at the
+  workshop and to follow once they left it (11:03; `b/dockwatch.py`, its
+  start state fixed: it began as if docked), then for "a little game ...
+  making creative use of our new(ish) play kit", its start near the landing
+  point (11:35-11:36). Kairos pitched the Shakedown Run and the Power Cells,
+  and the owner said: "Yes please. Make and make it look really nice in the
+  style you have established here" (11:39). Built offline (`b/game.py`),
+  checked in thirteen render sheets, applied live, tested (the run began
+  with 8 gates; gate 1 counted; a cell found) and saved (12:41, seq 31).
+  Failed at first: the first draft took 75 KB of the 72 KB left (slimmed to
+  37.9 KB); a lean cuboid helper without `solid` stopped the render tool;
+  the gate numbers faced away (local -Z); the finish's north beam ran
+  through the engine bells and its legs stood in the barrier line; five
+  cells stood in things the obstacle map does not see (a rib rack, a
+  cradle, a cabin, the dog's bed) or where the docked Kairos reaches; the
+  apply's check found two crossing threshold lines; the course check could
+  not be reached through `ui` (#2010). In the pitch Kairos called the region
+  "the island". The owner logged off at 12:16, before the game was in;
+  Kairos's sign-off line naming the start (13:43) went to an empty region,
+  so the note has not reached them.
 - **1031 - 2026-11-18, live 24, #1945, in its own world.** At the owner's
   word (terminal): work the new position and scale animations into the
   workshop, the spaceship yard and the avatar. Designed offline by one
@@ -481,8 +523,15 @@ body.
   the ground every 1.5 s.
 - The tower cranes' jibs carry no floods (one generator serves three crane
   heights and slews 65 degrees each way).
-- The world is at 92 % of the live ceiling (about 72 KB left): a next build
-  there needs room made first, or a lighter part.
+- The world is at 96 % of the live ceiling (about 34 KB left, 2026-12-10):
+  a next build there needs room made first, or a lighter part.
+- Live 32's game: tell the owner where the Shakedown Run starts (the
+  green-lit gantry just north of the landing point), that gate 8 is a choice
+  of lanes, and that eight Power Cells are hidden - the sign-off line that
+  named the start went to an empty region. Only the start and gate 1 were
+  run live (as the Hexapod); gates 2-8 and the finish are checked in
+  renders and by `status` (`runs` true), not driven. #2010 (low): the
+  course check through `ui`.
 - The yard soundscape's volumes are a first guess; the owner has not said.
 - #1866: the Hexapod and the Roadfactory wear as 'skiff', and a walk-to on
   land ends 'arrived' without moving. Answered: 'skiff' is the Inventory's

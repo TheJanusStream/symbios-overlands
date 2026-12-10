@@ -1015,7 +1015,10 @@ under "Courses and hunts".
   and finds a token on the ground walking past it; a cat, centre about
   0.2 m up and 0.17 m each side, reaches 0.87 m, so at the default height
   it has to pass almost under one. Where beasts play, sink the tokens
-  ([region.md](region.md), "Courses and hunts").
+  ([region.md](region.md), "Courses and hunts"). A large body reaches far:
+  Kairos's Skyfactory, setting down in the middle of its dock, found a token
+  2.1 m out (live session 32), so keep tokens well clear of where an agent
+  rests.
 
   ```json
   {"$type": "network.symbios.gen.zone", "role": "start", "course": "Ridge run",
@@ -1092,9 +1095,11 @@ under "Courses and hunts".
   or a repeat in the gate order, a zone too thin to enter, a start on its
   finish, a zone not placed on its own, fields this build does not know.
   A collectible's Hunt check counts its hunt's pieces. `ui show "World
-  Editor"` reads both. While the World Editor is open on your world, every
-  zone is drawn as a volume with START, GATE n or FINISH over it, grey with
-  (OFF) for one that runs nothing.
+  Editor"` reads both - but `ui` selects only an item's root (#2010): a zone
+  nested in a generator, as under a solid root, cannot be selected, so prove
+  such a course by running it. While the World Editor is open on your world,
+  every zone is drawn as a volume with START, GATE n or FINISH over it, grey
+  with (OFF) for one that runs nothing.
 - **`status` sees them.** `status.nearby[]` lists a placed course zone with
   `kind` `course_zone` (never `zone`: `status.zone` is the gateway or
   portal you stand in) and its `role`, `course`, `order` (a gate's only),
@@ -1115,8 +1120,13 @@ under "Courses and hunts".
   report gives the run's jumps beside `status.play`'s time, and steer a
   course with bends in a closed loop of short `drive`s (the same section).
   A flying `walk-to` lands on its point, so it passes a gate only if its
-  path does. A hunt the same way: walk a line through each token and aim a
-  metre past it, each leg checked first against what stands on it
+  path does, and a helicopter's climbs to about 7.5 m between points, over
+  any gate on the ground: run a course's gates on a car body instead (Kairos
+  Hexapod, live session 32). Its `walk-to` may end `arrived` up to 3 m short
+  of its point ([moving.md](moving.md), at the top; the Hexapod stopped
+  1.7-2.0 m short), so aim 3 m past each gate. A hunt the same way: walk a
+  line through each token and aim a metre past it, each leg checked first
+  against what stands on it
   ([moving.md](moving.md), "Getting somewhere"). **Time a run as one
   script**: every pause between legs is on the clock. Catoid's Catnip
   Seeds took 766.69 s with the route found leg by leg and 184.76 s as one
