@@ -1039,7 +1039,15 @@ fn render_nodes(builder: &mut egui_ltreeview::TreeViewBuilder<'_, String>, nodes
                 count,
                 children,
             } => {
-                builder.dir(id.clone(), format!("{label}  ({count})"));
+                // `builder.dir`, with a closer the agent can read (#2010).
+                let closer_node = egui::Id::new(id);
+                builder.node(
+                    egui_ltreeview::NodeBuilder::dir(id.clone())
+                        .label(format!("{label}  ({count})"))
+                        .closer(move |ui, state| {
+                            crate::ui::affordances::reported_closer(ui, closer_node, state)
+                        }),
+                );
                 render_nodes(builder, children);
                 builder.close_dir();
             }

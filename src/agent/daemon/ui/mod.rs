@@ -121,6 +121,7 @@ fn start(
         UiRequest::Set { path, value } => Verb::Set { path, value },
         UiRequest::Choose { path, option } => Verb::Choose { path, option },
         UiRequest::Scroll { window, points } => Verb::Scroll { window, points },
+        UiRequest::Unfold { path, open } => Verb::Unfold { path, open },
     };
     ctx.enable_accesskit();
     let before = Records::read(world);

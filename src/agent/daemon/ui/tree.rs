@@ -26,6 +26,9 @@
 //! out from its window's rect and the scroll bar beside the area it sits in.
 //! egui_ltreeview's rows are words with no action of their own under a
 //! clickable area beside them; they are `row`s, which a pointer selects.
+//! The widget only paints a row's closer: the World Editor's rows wear one
+//! that also says itself (`reported_closer`, #2010), a disclosure triangle,
+//! open or not, which the row it sits on takes as its [`Opener`].
 
 use std::collections::{HashMap, HashSet};
 
@@ -180,7 +183,11 @@ pub(super) struct Entry {
     pub focused: bool,
     /// A collapsing header whose section is open, its contents listed after it.
     pub open: bool,
+    /// A tree row with rows under it: whether they show, and its closer.
+    pub opener: Option<Opener>,
     pub in_view: bool,
+    /// What its window and the scroll areas it sits in show of the screen.
+    pub view: egui::Rect,
     pub multiline: bool,
     pub password: bool,
     /// Where it is drawn, in egui points.
@@ -191,6 +198,15 @@ pub(super) struct Entry {
     pub settable: bool,
     pub focusable: bool,
     pub refused: Option<Refusal>,
+}
+
+/// A tree row's closer (#2010): whether the rows under the row show, and
+/// where a pointer opens or closes them - which leaves the selection alone,
+/// where a click on the row's words selects it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Opener {
+    pub open: bool,
+    pub rect: egui::Rect,
 }
 
 impl Entry {
@@ -218,6 +234,9 @@ impl Entry {
         }
         if self.open {
             out.insert("open".into(), json!(true));
+        }
+        if let Some(opener) = self.opener {
+            out.insert("open".into(), json!(opener.open));
         }
         if !self.enabled {
             out.insert("disabled".into(), json!(true));
@@ -281,6 +300,7 @@ impl UiTree {
             nodes: &nodes,
             parents: HashMap::new(),
             drafts: Vec::new(),
+            closer: None,
         };
         let mut out = Self {
             roots: root_node.children().to_vec(),
@@ -314,6 +334,8 @@ impl UiTree {
                 rect,
             });
             let index = out.surfaces.len() - 1;
+            // A closer is its own surface's: never a row's in the next.
+            walker.closer = None;
             walker.visit(child, index, &[], view, false, None);
         }
         out.entries = walker.entries(&out.surfaces, update.focus);
@@ -435,6 +457,12 @@ fn rect_of(b: bevy_egui::egui::accesskit::Rect) -> egui::Rect {
     )
 }
 
+/// Whether two rects sit on one line: their middles less than half the
+/// taller one apart, top to bottom.
+fn on_one_line(a: egui::Rect, b: egui::Rect) -> bool {
+    (a.center().y - b.center().y).abs() < a.height().max(b.height()) / 2.0
+}
+
 /// An entry before it has a path.
 struct Draft {
     node: NodeId,
@@ -444,12 +472,15 @@ struct Draft {
     view: egui::Rect,
     open: bool,
     scrolls: bool,
+    opener: Option<Opener>,
 }
 
 struct Walker<'a> {
     nodes: &'a HashMap<NodeId, &'a Node>,
     parents: HashMap<NodeId, NodeId>,
     drafts: Vec<Draft>,
+    /// The closer last met, for the row drawn after it on the same line.
+    closer: Option<Opener>,
 }
 
 impl Walker<'_> {
@@ -474,6 +505,14 @@ impl Walker<'_> {
         ) {
             return;
         }
+        // A tree row's closer, drawn before the row's words (#2010).
+        if node.role() == Role::DisclosureTriangle {
+            self.closer = node.bounds().map(|b| Opener {
+                open: node.is_expanded() == Some(true),
+                rect: rect_of(b),
+            });
+            return;
+        }
         if let Some(mut kind) = Kind::of(node) {
             if kind == Kind::Text {
                 if node.value().is_none_or(|v| v.trim().is_empty()) {
@@ -487,6 +526,15 @@ impl Walker<'_> {
                     kind = Kind::Row;
                 }
             }
+            // Whatever is drawn next ends a closer's line: it is the row's
+            // only when that is a row's words, on the same line.
+            let closer = self.closer.take();
+            let opener = closer.filter(|closer| {
+                kind == Kind::Row
+                    && node
+                        .bounds()
+                        .is_some_and(|b| on_one_line(rect_of(b), closer.rect))
+            });
             self.drafts.push(Draft {
                 node: id,
                 surface,
@@ -495,6 +543,7 @@ impl Walker<'_> {
                 view,
                 open: false,
                 scrolls,
+                opener,
             });
         }
         let children = node.children();
@@ -613,7 +662,9 @@ impl Walker<'_> {
                 enabled: !node.is_disabled(),
                 focused: focus == draft.node,
                 open: draft.open,
+                opener: draft.opener,
                 in_view: rect.is_positive() && draft.view.contains(rect.center()),
+                view: draft.view,
                 multiline: role == Role::MultilineTextInput,
                 password: role == Role::PasswordInput,
                 rect,

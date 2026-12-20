@@ -664,10 +664,16 @@ fn build_tree_node(
         // reveal paths (`editor_gizmo`'s scene pick and `RoomEditorState`'s
         // undo restore) walk the path and `set_openness(.., true)` on every
         // ancestor before the tree next draws.
+        // Hashed before `id` moves into the row, so the closer costs no
+        // clone of it.
+        let closer_node = egui::Id::new(&id);
         let open = builder.node(
             NodeBuilder::dir(id)
                 .label(label)
                 .default_open(false)
+                .closer(move |ui, state| {
+                    crate::ui::affordances::reported_closer(ui, closer_node, state)
+                })
                 .context_menu(context_menu),
         );
         if open {

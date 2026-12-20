@@ -44,19 +44,41 @@ def main():
     if start < 0:
         sys.exit(f"no report: {out[-400:]} {err[-400:]}")
     report = json.loads(out[start:])
-    water = report["water"]
-    print(f"water level {water['level_m']} m, floods {water['flooded_share']:.0%}")
+    water = report.get("water")
+    sea = water.get("level_m") if water else None
+    print(waters(water))
     for p in report["points"]:
         layers = " ".join(f"{l['layer']}:{l['texture']}:{l['share']:.2f}" for l in p.get("layers", []))
-        under = water["level_m"] - p["ground_m"]
-        wet = f" UNDER {under:.2f}" if under > 0 else f" above {-under:.2f}"
-        rest = {k: v for k, v in p.items() if k not in ("x", "z", "ground_m", "slope_deg", "downhill", "contour_yaw_deg", "layers", "biome")}
+        # The report says a point at a time how far it is under the water there: the sea, or a lake
+        # that reaches it. A dry point is measured against the sea where the world has one (#2009).
+        under = p.get("under_water_m")
+        if under is not None:
+            wet = f" UNDER {under:.2f}"
+        elif sea is not None:
+            wet = f" above {p['ground_m'] - sea:.2f}"
+        else:
+            wet = " dry"
+        rest = {k: v for k, v in p.items() if k not in ("x", "z", "ground_m", "slope_deg", "downhill", "contour_yaw_deg", "layers", "biome", "under_water_m")}
         print(
             f"({p['x']:g}, {p['z']:g}) ground {p['ground_m']:.2f}{wet} slope {p['slope_deg']:.1f} "
             f"down {p['downhill']} contour_yaw {p['contour_yaw_deg']} biome {p['biome']} [{layers}]"
             + (f" {json.dumps(rest)}" if rest else "")
             + (f" lay {laid(lay, p['slope_deg'], p['downhill'])}" if lay is not None else "")
         )
+
+
+def waters(water):
+    """The first line: the sea's level and each lake's, as the world has them. A world whose only
+    water is a lake has no sea (`level_m` null), and a dry one reports no `water` at all (#2009)."""
+    if not water:
+        return "no water"
+    sea = water.get("level_m")
+    parts = [f"water level {sea} m" if sea is not None else "no sea"]
+    bodies = water.get("bodies") or []
+    if bodies:
+        lakes = ", ".join(f"{b['level_m']} m ({b['cells']} cells)" for b in bodies)
+        parts.append(f"{len(bodies)} lake{'s' if len(bodies) != 1 else ''} at {lakes}")
+    return ", ".join(parts) + f", floods {water['flooded_share']:.0%}"
 
 
 def laid(yaw_deg, slope_deg, downhill):

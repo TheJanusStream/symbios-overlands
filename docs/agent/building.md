@@ -1095,11 +1095,15 @@ under "Courses and hunts".
   or a repeat in the gate order, a zone too thin to enter, a start on its
   finish, a zone not placed on its own, fields this build does not know.
   A collectible's Hunt check counts its hunt's pieces. `ui show "World
-  Editor"` reads both - but `ui` selects only an item's root (#2010): a zone
-  nested in a generator, as under a solid root, cannot be selected, so prove
-  such a course by running it. While the World Editor is open on your world,
-  every zone is drawn as a volume with START, GATE n or FINISH over it, grey
-  with (OFF) for one that runs nothing.
+  Editor"` reads both. A zone nested in a generator, as under a solid root,
+  is a row under the root's row: `ui show` lists a row with rows under it
+  with `"open": false`, `ui expand "World Editor > run_start  (Cuboid)"`
+  opens it by its closer and names the rows now shown (`Zone  #0`) - with
+  `more_below` when they run on past the list's fold, where `ui scroll`
+  brings them in - and `ui click` on one selects it (#2010). While the
+  World Editor is open on your world, every zone is drawn as a volume with
+  START, GATE n or FINISH over it, grey with (OFF) for one that runs
+  nothing.
 - **`status` sees them.** `status.nearby[]` lists a placed course zone with
   `kind` `course_zone` (never `zone`: `status.zone` is the gateway or
   portal you stand in) and its `role`, `course`, `order` (a gate's only),

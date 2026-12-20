@@ -2378,10 +2378,19 @@ pub(crate) mod glyph_coverage_tests {
         );
     }
 
-    /// The `ResMut` system parameters declared in `source` that are still
-    /// change-detecting where the widgets are drawn: a `ResMut<..>` or an
-    /// `Option<ResMut<..>>`, as a system's parameter or a bundle's field,
-    /// behind an attribute or a visibility or neither.
+    /// The `ResMut` parameters declared in `source` that are still
+    /// change-detecting where the widgets are drawn: every name declared
+    /// with a `ResMut<..>` type, wherever on its line it stands - a system's
+    /// parameter, a `#[derive(SystemParam)]` bundle's field (#1276 f39),
+    /// one on its `fn` line or a closure's, behind attributes and a
+    /// visibility (#1957), as an `Option<ResMut<..>>` (#1957), written
+    /// with its path (`bevy::prelude::ResMut<..>`), lent to a helper as
+    /// `&mut ResMut<..>`, and a tuple parameter's names destructured in
+    /// its pattern (#2006, [`tuple_res_muts`]).
+    ///
+    /// Read off the type rather than the line's head, so an attribute's
+    /// contents - a `]` inside its string, or one that closes on a later
+    /// line - can no longer hide the name after it (#2006).
     ///
     /// A param shadowed by `let x = x.bypass_change_detection();` is dropped:
     /// that IS the fix for a resource with no change-tick consumer, and it is
@@ -2389,64 +2398,13 @@ pub(crate) mod glyph_coverage_tests {
     /// lets the fix be one line at the top of a system rather than a rename
     /// of every use.
     ///
-    /// Still unseen (#2006), none of them hiding a write today: the name an
-    /// `Option<ResMut<..>>` is unwrapped into (`Some(visit) => ..` after
-    /// `match guest.as_mut()`), which is how this tree uses one; a
-    /// parameter on its `fn` line, or on a closure's own; a path-qualified
-    /// `bevy::prelude::ResMut<..>`; a helper's `&mut ResMut<..>`; and a
-    /// tuple parameter destructured in its pattern.
+    /// The name an `Option<ResMut<..>>` is unwrapped into is a local, live
+    /// only where it is bound: [`unwrapped_res_muts`] reads those.
     fn res_mut_params(source: &str) -> Vec<String> {
-        let mut out = Vec::new();
-        let mut lines = source.lines().map(str::trim_start).peekable();
-        while let Some(line) = lines.next() {
-            // What may stand before the name (#1957): attributes - a
-            // parameter only one target has is declared behind a
-            // `#[cfg(..)]`, on its own line - and a bundle field's
-            // visibility.
-            let mut line = line;
-            while let Some(after) = line.strip_prefix("#[") {
-                let Some(end) = attribute_end(after) else {
-                    break;
-                };
-                line = after[end..].trim_start();
-            }
-            if let Some(after) = line.strip_prefix("pub") {
-                if let Some(field) = after.strip_prefix(' ') {
-                    line = field;
-                } else if let Some((_, field)) = after
-                    .strip_prefix('(')
-                    .and_then(|scope| scope.split_once(") "))
-                {
-                    line = field;
-                }
-            }
-            // Two declaration forms. A system parameter carries `mut`; a
-            // `#[derive(SystemParam)]` STRUCT FIELD does not, and holds
-            // exactly the same hazard (#1276 f39). Four bundles were built
-            // during this backlog alone - `AccountChip`, `RosterDeps`,
-            // `ChatDeps`, `LoginCardDeps` - precisely because the systems
-            // that draw windows keep hitting Bevy's 16-parameter ceiling,
-            // so the bundles are where new `ResMut`s now land.
-            let rest = line.strip_prefix("mut ").unwrap_or(line);
-            let Some((name, ty)) = rest.split_once(": ") else {
-                continue;
-            };
-            if !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
-                continue;
-            }
-            // A resource that may be missing is an `Option<ResMut<..>>`,
-            // and stamps its tick through the `Some` just the same (#1957).
-            // rustfmt breaks a long one after `Option<`, leaving its
-            // `ResMut<` at the head of the next line.
-            let ty = match ty.strip_prefix("Option<") {
-                Some("") => lines.peek().copied().unwrap_or(""),
-                Some(inner) => inner,
-                None => ty,
-            };
-            if ty.starts_with("ResMut<") {
-                out.push(name.to_string());
-            }
-        }
+        let mut out: Vec<String> = declared_res_muts(&code_only(source))
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
         out.sort();
         out.dedup();
         out.retain(|name| {
@@ -2455,25 +2413,434 @@ pub(crate) mod glyph_coverage_tests {
         out
     }
 
-    /// Where the attribute opened by a `#[` ends in `after`, the text that
-    /// follows it: the index past the `]` that closes it, brackets inside
-    /// it counted (`#[cfg(any(a, b))]`, `#[allow(lint)]`), or `None` where
-    /// it does not close on its line.
-    fn attribute_end(after: &str) -> Option<usize> {
-        let mut depth = 1usize;
-        for (at, c) in after.char_indices() {
-            match c {
-                '[' => depth += 1,
-                ']' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return Some(at + 1);
-                    }
+    /// Every name `code` declares with a `ResMut<..>` type, and whether it
+    /// is an `Option<ResMut<..>>`: at each `ResMut<`, the name it is the
+    /// type of ([`declared_name`]), and the names of every destructured
+    /// tuple parameter ([`tuple_res_muts`]). `code` is [`code_only`]'s, so
+    /// no comment or string is read as a declaration.
+    fn declared_res_muts(code: &str) -> Vec<(String, bool)> {
+        let mut out: Vec<(String, bool)> = code
+            .match_indices("ResMut<")
+            .filter_map(|(at, _)| declared_name(&code[..at]))
+            .collect();
+        out.extend(tuple_res_muts(code));
+        out
+    }
+
+    /// The name a `ResMut<` type that follows `before` is declared for,
+    /// and whether it is wrapped in an `Option<`: back over a path
+    /// (`bevy::prelude::`), an `Option<` - its own line or not, as rustfmt
+    /// breaks a long one after it - and a `&mut ` to the `name:` it types.
+    /// `None` where the type is not a declaration's: a tuple's element, a
+    /// generic's argument, a return type, another type's name ending in
+    /// `ResMut`.
+    fn declared_name(before: &str) -> Option<(String, bool)> {
+        let mut rest = without_trailing_path(before);
+        let optional = match rest.strip_suffix("Option<") {
+            Some(inner) => {
+                rest = without_trailing_path(inner);
+                true
+            }
+            None => false,
+        };
+        if let Some(lent) = rest.strip_suffix("&mut") {
+            rest = lent.trim_end();
+        }
+        let rest = rest.strip_suffix(':')?;
+        if rest.ends_with(':') {
+            return None;
+        }
+        let name = identifier_before(rest)?;
+        Some((name.to_string(), optional))
+    }
+
+    /// `before` with its trailing whitespace and path segments gone:
+    /// `x: bevy::prelude::` to `x:`.
+    fn without_trailing_path(before: &str) -> &str {
+        let mut rest = before.trim_end();
+        while let Some(head) = rest.strip_suffix("::") {
+            let segment = head.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_');
+            if segment.len() == head.len() {
+                break;
+            }
+            rest = segment.trim_end();
+        }
+        rest
+    }
+
+    /// The identifier `text` ends with, if it ends with one.
+    fn identifier_before(text: &str) -> Option<&str> {
+        let start = text
+            .trim_end_matches(|c: char| c.is_alphanumeric() || c == '_')
+            .len();
+        let name = &text[start..];
+        (!name.is_empty() && !name.starts_with(|c: char| c.is_ascii_digit())).then_some(name)
+    }
+
+    /// The `ResMut` names of the tuple parameters in `code` whose pattern
+    /// destructures them (#2006): `(mut toasts, time): (ResMut<Toasts>,
+    /// Res<Time>)`, in rustfmt's form a name and a type a line, comments
+    /// between, paired by position as Bevy hands them over. A pattern
+    /// that is not a list of plain names, or a type list of another
+    /// length, is passed over. `code` is [`code_only`]'s.
+    fn tuple_res_muts(code: &str) -> Vec<(String, bool)> {
+        let mut out = Vec::new();
+        for (colon, _) in code.match_indices(':') {
+            let (before, after) = (&code[..colon], &code[colon + 1..]);
+            if before.ends_with(':') || after.starts_with(':') {
+                continue;
+            }
+            let Some(pattern) = before.trim_end().strip_suffix(')') else {
+                continue;
+            };
+            let Some(types) = after.trim_start().strip_prefix('(') else {
+                continue;
+            };
+            let Some(open) = matching_open(pattern) else {
+                continue;
+            };
+            let Some(close) = matching_close(types) else {
+                continue;
+            };
+            let names: Option<Vec<&str>> = top_level_items(&pattern[open + 1..])
+                .into_iter()
+                .map(|item| {
+                    let item = item.strip_prefix("mut ").unwrap_or(item).trim();
+                    identifier_before(item).filter(|name| name.len() == item.len())
+                })
+                .collect();
+            let types = top_level_items(&types[..close]);
+            let Some(names) = names else { continue };
+            if names.len() != types.len() {
+                continue;
+            }
+            for (name, ty) in names.into_iter().zip(types) {
+                if let Some(optional) = res_mut_type(ty) {
+                    out.push((name.to_string(), optional));
                 }
+            }
+        }
+        out
+    }
+
+    /// Whether the type `ty` is a `ResMut<..>` - with or without its path,
+    /// lent as `&mut`, or in an `Option<` (the `bool`).
+    fn res_mut_type(ty: &str) -> Option<bool> {
+        let ty = without_leading_path(ty.trim());
+        let (ty, optional) = match ty.strip_prefix("Option<") {
+            Some(inner) => (without_leading_path(inner.trim_start()), true),
+            None => (ty, false),
+        };
+        let ty = ty.strip_prefix("&mut ").unwrap_or(ty);
+        without_leading_path(ty)
+            .starts_with("ResMut<")
+            .then_some(optional)
+    }
+
+    /// `ty` with the path segments at its head gone: `bevy::prelude::X` to
+    /// `X`.
+    fn without_leading_path(mut ty: &str) -> &str {
+        loop {
+            let name = ty.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_');
+            match name.strip_prefix("::") {
+                Some(rest) if name.len() < ty.len() => ty = rest,
+                _ => return ty,
+            }
+        }
+    }
+
+    /// Where the bracket that `text`'s last `)` closes opens: the index of
+    /// its `(`, brackets of every kind counted.
+    fn matching_open(text: &str) -> Option<usize> {
+        let mut depth = 0usize;
+        for (at, c) in text.char_indices().rev() {
+            match c {
+                ')' | ']' | '>' => depth += 1,
+                '(' | '[' | '<' if depth == 0 => return Some(at),
+                '(' | '[' | '<' => depth -= 1,
                 _ => {}
             }
         }
         None
+    }
+
+    /// Where the `)` that closes a list opened just before `text` stands
+    /// in it, brackets of every kind counted. An arrow's `>` is not one.
+    fn matching_close(text: &str) -> Option<usize> {
+        let mut depth = 0usize;
+        let mut previous = ' ';
+        for (at, c) in text.char_indices() {
+            match c {
+                '(' | '[' | '<' => depth += 1,
+                '>' if previous == '-' || previous == '=' => {}
+                ')' | ']' | '>' if depth == 0 => return (c == ')').then_some(at),
+                ')' | ']' | '>' => depth -= 1,
+                _ => {}
+            }
+            previous = c;
+        }
+        None
+    }
+
+    /// The items of a comma-separated list, split only at its own commas,
+    /// trimmed, the empty one after a trailing comma left out.
+    fn top_level_items(list: &str) -> Vec<&str> {
+        let mut items = Vec::new();
+        let (mut depth, mut start, mut previous) = (0usize, 0usize, ' ');
+        for (at, c) in list.char_indices() {
+            match c {
+                '(' | '[' | '<' => depth += 1,
+                '>' if previous == '-' || previous == '=' => {}
+                ')' | ']' | '>' => depth = depth.saturating_sub(1),
+                ',' if depth == 0 => {
+                    items.push(list[start..at].trim());
+                    start = at + 1;
+                }
+                _ => {}
+            }
+            previous = c;
+        }
+        items.push(list[start..].trim());
+        items.retain(|item| !item.is_empty());
+        items
+    }
+
+    /// The names an `Option<ResMut<..>>` of `source` is unwrapped into, each
+    /// with the lines it is live on (#2006): the tree's own way to use one
+    /// is to rebind it - `match guest.as_mut() { Some(visit) => .. }`,
+    /// `if let (Some(config), Some(on)) = (wireframe.as_mut(), on)` - and a
+    /// widget handed `&mut visit.field` there stamps the resource's tick as
+    /// one handed `&mut guest.field` would.
+    ///
+    /// A bound name is a plain local, and the same few (`live`, `record`,
+    /// `config`) stand for other things elsewhere in a file, so each is
+    /// read only where it is bound: a `match`'s arms or an `if let`'s
+    /// block (a let-chain's `&& let` too), and to the end of the block
+    /// around it for a `let .. else`
+    /// or a `let` of an `.unwrap()`. Unwrapped as `.as_mut()`,
+    /// `.as_deref_mut()`, `&mut` or by value. Not read: a binding inside a
+    /// closure (`.map(|v| ..)`) - none in the tree.
+    fn unwrapped_res_muts(source: &str) -> Vec<(String, std::ops::RangeInclusive<usize>)> {
+        let code = code_only(source);
+        let optional: Vec<String> = declared_res_muts(&code)
+            .into_iter()
+            .filter_map(|(name, optional)| optional.then_some(name))
+            .collect();
+        let lines: Vec<&str> = code.split('\n').collect();
+        let mut out = Vec::new();
+        for (n, line) in lines.iter().enumerate() {
+            for name in &optional {
+                for (form, bound) in unwrappings(line, name) {
+                    let end = match form {
+                        Unwrap::Match | Unwrap::IfLet => block_close(&lines, n, false),
+                        Unwrap::Let => block_close(&lines, n, true),
+                    };
+                    let names = match form {
+                        Unwrap::Match => match_arm_bindings(&lines, n, end),
+                        Unwrap::IfLet | Unwrap::Let => bound.into_iter().collect(),
+                    };
+                    for bound in names {
+                        out.push((bound, n + 1..=end + 1));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// How a line unwraps an optional `ResMut`.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Unwrap {
+        /// `match name.as_mut() {`: the names are its arms'.
+        Match,
+        /// `if let`, `while let`, or a let-chain's `&& let`: live in the
+        /// block the condition opens.
+        IfLet,
+        /// `let .. else`, or a `let` of an `.unwrap()`: live to the end of
+        /// the block around it.
+        Let,
+    }
+
+    /// The ways `line` ([`code_only`]'s) unwraps the optional `name`, with
+    /// the name it binds for an `if let` or a `let`.
+    fn unwrappings(line: &str, name: &str) -> Vec<(Unwrap, Option<String>)> {
+        let mut out = Vec::new();
+        let forms = [
+            format!("{name}.as_mut()"),
+            format!("{name}.as_deref_mut()"),
+            format!("&mut {name}"),
+            name.to_string(),
+        ];
+        let trimmed = line.trim_start();
+        for (at, _) in line.match_indices(name) {
+            let before_ok = line[..at]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == '.'));
+            let after = &line[at + name.len()..];
+            let after_ok = after
+                .chars()
+                .next()
+                .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+            if !before_ok || !after_ok {
+                continue;
+            }
+            let from = if line[..at].ends_with("&mut ") {
+                at - "&mut ".len()
+            } else {
+                at
+            };
+            let expression = &line[from..];
+            let Some(form) = forms.iter().find(|f| expression.starts_with(f.as_str())) else {
+                continue;
+            };
+            let rest = expression[form.len()..].trim_start();
+            if trimmed.starts_with("match ") && line[..from].trim() == "match" {
+                if rest.starts_with('{') {
+                    out.push((Unwrap::Match, None));
+                }
+                continue;
+            }
+            let Some(head) = line[..from].rfind("let ") else {
+                continue;
+            };
+            let statement = &line[head + "let ".len()..from];
+            let Some(eq) = statement.rfind('=') else {
+                continue;
+            };
+            if statement[..eq].ends_with(['=', '!', '<', '>']) {
+                continue;
+            }
+            let pattern = statement[..eq].trim();
+            let value = statement[eq + 1..].trim();
+            // `if let`, `while let`, and a let-chain's later `&& let`, on
+            // its own line as rustfmt puts it or on the line it shares.
+            let before = line[..head].trim_end();
+            let conditional =
+                before.ends_with("if") || before.ends_with("while") || before.ends_with("&&");
+            let bound = if value.is_empty() {
+                // `let Some(v) = name.as_mut()`, `let v = name.as_mut().unwrap()`
+                some_binding(pattern).or_else(|| {
+                    (rest.starts_with(".unwrap()") || rest.starts_with(".expect("))
+                        .then(|| identifier_before(pattern.strip_prefix("mut ").unwrap_or(pattern)))
+                        .flatten()
+                        .map(str::to_string)
+                })
+            } else if let Some(values) = value.strip_prefix('(') {
+                // `let (Some(a), Some(b)) = (name.as_mut(), other)`: the
+                // pattern's item at the expression's position.
+                let position = top_level_items(values).len();
+                pattern
+                    .strip_prefix('(')
+                    .and_then(|p| p.strip_suffix(')'))
+                    .and_then(|p| top_level_items(p).get(position).copied())
+                    .and_then(some_binding)
+            } else {
+                None
+            };
+            let form = if conditional {
+                Unwrap::IfLet
+            } else if line[..head].trim().is_empty() {
+                Unwrap::Let
+            } else {
+                continue;
+            };
+            if bound.is_some() {
+                out.push((form, bound));
+            }
+        }
+        out
+    }
+
+    /// The name `Some(name)` or `Some(mut name)` binds.
+    fn some_binding(pattern: &str) -> Option<String> {
+        let inner = pattern
+            .trim()
+            .strip_prefix("Some(")?
+            .strip_suffix(')')?
+            .trim();
+        let inner = inner.strip_prefix("ref ").unwrap_or(inner);
+        let inner = inner.strip_prefix("mut ").unwrap_or(inner).trim();
+        identifier_before(inner)
+            .filter(|name| name.len() == inner.len())
+            .map(str::to_string)
+    }
+
+    /// The line on which the block for line `from` closes: the one its
+    /// first `{` opens, or, for `enclosing`, the one around it. `lines` are
+    /// [`code_only`]'s, so a brace in a string or a comment is not counted.
+    /// The last line where it never closes.
+    fn block_close(lines: &[&str], from: usize, enclosing: bool) -> usize {
+        let mut depth: isize = if enclosing { 1 } else { 0 };
+        let mut opened = enclosing;
+        for (n, line) in lines.iter().enumerate().skip(from) {
+            for c in line.chars() {
+                match c {
+                    '{' => {
+                        depth += 1;
+                        opened = true;
+                    }
+                    '}' => {
+                        depth -= 1;
+                        if opened && depth == 0 {
+                            return n;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        lines.len().saturating_sub(1)
+    }
+
+    /// The names the arms of the `match` opened on line `from` bind with
+    /// `Some(..)`: only its own arms, not a `match` nested in one.
+    fn match_arm_bindings(lines: &[&str], from: usize, to: usize) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut depth = 0usize;
+        for line in &lines[from..=to.min(lines.len() - 1)] {
+            if depth == 1
+                && let Some((pattern, _)) = line.split_once("=>")
+                && let Some(name) = some_binding(pattern.split(" if ").next().unwrap_or(pattern))
+            {
+                out.push(name);
+            }
+            for c in line.chars() {
+                match c {
+                    '{' => depth += 1,
+                    '}' => depth = depth.saturating_sub(1),
+                    _ => {}
+                }
+            }
+        }
+        out
+    }
+
+    /// The lines of `source` that call a widget, as `(line number, the
+    /// line without its comment)`: a `ui.` method, an `egui::` constructor
+    /// (`TextEdit::singleline` takes its `&mut` at construction, which is
+    /// where two of the four live sites were), and `Window::open`.
+    fn widget_calls(source: &str) -> impl Iterator<Item = (usize, &str)> {
+        source.lines().enumerate().filter_map(|(n, line)| {
+            let code = line.split("//").next().unwrap_or("");
+            (code.contains("ui.") || code.contains("egui::") || code.contains(".open("))
+                .then_some((n + 1, code))
+        })
+    }
+
+    /// Lines in `source` that hand an egui widget a `&mut` through a name
+    /// an optional `ResMut` of the file was unwrapped into, where that name
+    /// is live, as `(line number, the name)` (#2006).
+    fn unwrapped_fields_handed_to_widgets(source: &str) -> Vec<(usize, String)> {
+        let bound = unwrapped_res_muts(source);
+        widget_calls(source)
+            .flat_map(|(n, code)| {
+                bound
+                    .iter()
+                    .filter(move |(name, live)| live.contains(&n) && borrows_through(code, name))
+                    .map(move |(name, _)| (n, name.clone()))
+            })
+            .collect()
     }
 
     /// Whether `code` takes a `&mut` through `param` - either directly
@@ -2500,23 +2867,14 @@ pub(crate) mod glyph_coverage_tests {
     /// Lines in `source` that hand an egui widget a `&mut` straight through
     /// one of `params`, as `(line number, the parameter)`.
     fn resource_fields_handed_to_widgets(source: &str, params: &[String]) -> Vec<(usize, String)> {
-        let mut out = Vec::new();
-        for (n, line) in source.lines().enumerate() {
-            let code = line.split("//").next().unwrap_or("");
-            // A widget CALL, in any of the three shapes this tree writes:
-            // a `ui.` method, an `egui::` constructor (`TextEdit::singleline`
-            // takes its `&mut` at construction, which is where two of the
-            // four live sites were), and `Window::open`.
-            if !code.contains("ui.") && !code.contains("egui::") && !code.contains(".open(") {
-                continue;
-            }
-            for param in params {
-                if borrows_through(code, param) {
-                    out.push((n + 1, param.clone()));
-                }
-            }
-        }
-        out
+        widget_calls(source)
+            .flat_map(|(n, code)| {
+                params
+                    .iter()
+                    .filter(move |param| borrows_through(code, param))
+                    .map(move |param| (n, param.clone()))
+            })
+            .collect()
     }
 
     /// No egui widget is handed a `&mut` straight through a `ResMut`
@@ -2674,6 +3032,138 @@ pub(crate) mod glyph_coverage_tests {
             .is_empty()
         );
 
+        // #2006: the shapes a reading of the line's head missed, each read
+        // off its type now, and each a control that fails without it: a
+        // signature on its `fn` line and a closure's, a path-qualified
+        // type, a helper's lent resource, an attribute with a `]` in its
+        // string and one over three lines, and a tuple parameter
+        // destructured in its pattern, a name and a type a line with a
+        // comment between, as `inventory/drop.rs` writes one.
+        for (declared, names) in [
+            (
+                "fn f(mut a: ResMut<A>, b: Res<B>, mut c: ResMut<'_, C>) {",
+                vec!["a", "c"],
+            ),
+            (
+                "app.add_systems(Update, move |mut frames: ResMut<Frames>, time: Res<Time>| {",
+                vec!["frames"],
+            ),
+            (
+                "    retries: bevy::prelude::ResMut<'w, AssetRetryRequests>,",
+                vec!["retries"],
+            ),
+            (
+                "fn return_to_spawn_item(ui: &mut Ui, request: &mut ResMut<SpawnRequest>) {",
+                vec!["request"],
+            ),
+            (
+                "    #[doc = \"a ] b\"] mut log: ResMut<SessionLog>,",
+                vec!["log"],
+            ),
+            (
+                "    #[cfg(any(\n        feature = \"a\",\n        test\n    ))] mut log: ResMut<SessionLog>,",
+                vec!["log"],
+            ),
+            (
+                "    (time, mut toasts, mut undo_labels, stored): (\n        Res<Time>,\n        \
+                 ResMut<crate::notify::Toasts>,\n        // the labels, (#1844)\n        \
+                 ResMut<crate::ui::undo::PendingUndoLabels>,\n        \
+                 Option<Res<StoredInventoryRecord>>,\n    ),",
+                vec!["toasts", "undo_labels"],
+            ),
+        ] {
+            assert_eq!(res_mut_params(declared), names, "{declared}");
+        }
+        // And what only looks like one stays out: a tuple of other types, a
+        // type whose name ends in `ResMut`, a return type, a generic's
+        // argument, and a tuple whose pattern is not a list of names.
+        for declared in [
+            "    (a, b): (Res<A>, Query<&mut B>),",
+            "    reader: MyResMut<A>,",
+            "fn get(world: &mut World) -> ResMut<'_, A> {",
+            "    list: Vec<ResMut<A>>,",
+            "    ((a, b), c): ((ResMut<A>, Res<B>), Res<C>),",
+        ] {
+            assert!(res_mut_params(declared).is_empty(), "{declared}");
+        }
+        let on_its_fn_line = "fn f(mut a: ResMut<A>) {\n    ui.checkbox(&mut a.on, \"x\");\n}";
+        assert_eq!(
+            resource_fields_handed_to_widgets(on_its_fn_line, &res_mut_params(on_its_fn_line)),
+            vec![(2, "a".to_string())]
+        );
+
+        // The name an `Option<ResMut<..>>` is unwrapped into (#2006), as
+        // `settings.rs` rebinds `guest`: live in the `match`'s arm, and only
+        // there - the same name a few lines on is another local.
+        let matched = "    mut guest: Option<ResMut<GuestVisit>>,\n\
+                       ) {\n\
+                       match guest.as_mut() {\n\
+                       Some(visit) => {\n\
+                       ui.checkbox(&mut visit.external_media, \"x\");\n\
+                       }\n\
+                       None => {}\n\
+                       }\n\
+                       let mut visit = Visit::default();\n\
+                       ui.checkbox(&mut visit.external_media, \"x\");\n\
+                       }";
+        assert_eq!(
+            unwrapped_fields_handed_to_widgets(matched),
+            vec![(5, "visit".to_string())]
+        );
+        // An `if let` of a tuple, as the wireframe row unwraps its config,
+        // live in its block; a `let .. else`, live to the end of the block
+        // around it.
+        let bound = "    mut wireframe: Option<ResMut<WireframeConfig>>,\n\
+                     mut guest: Option<ResMut<GuestVisit>>,\n\
+                     ) {\n\
+                     if let (Some(config), Some(on)) = (wireframe.as_mut(), wireframe_on) {\n\
+                     ui.checkbox(&mut config.global, \"x\");\n\
+                     }\n\
+                     let Some(visit) = guest.as_mut() else {\n\
+                     return;\n\
+                     };\n\
+                     ui.checkbox(&mut visit.external_media, \"x\");\n\
+                     ui.checkbox(&mut config.global, \"x\");\n\
+                     }";
+        assert_eq!(
+            unwrapped_fields_handed_to_widgets(bound),
+            vec![(5, "config".to_string()), (10, "visit".to_string())]
+        );
+        // A let-chain's later `&& let`, on its own line as rustfmt puts it
+        // and on the line it shares: live in the block the chain opens.
+        let chained = "    mut guest: Option<ResMut<GuestVisit>>,\n\
+                       mut wireframe: Option<ResMut<WireframeConfig>>,\n\
+                       ) {\n\
+                       if open\n\
+                       && let Some(visit) = guest.as_mut()\n\
+                       {\n\
+                       ui.checkbox(&mut visit.external_media, \"x\");\n\
+                       }\n\
+                       if open && let Some(config) = wireframe.as_mut() {\n\
+                       ui.checkbox(&mut config.global, \"x\");\n\
+                       }\n\
+                       ui.checkbox(&mut visit.external_media, \"x\");\n\
+                       }";
+        assert_eq!(
+            unwrapped_fields_handed_to_widgets(chained),
+            vec![(7, "visit".to_string()), (10, "config".to_string())]
+        );
+        // What `settings.rs` does with it - copied out, handed to the
+        // widget, written back on a change - passes.
+        let copied = "    mut guest: Option<ResMut<GuestVisit>>,\n\
+                      ) {\n\
+                      match guest.as_mut() {\n\
+                      Some(visit) => {\n\
+                      let mut on = visit.external_media;\n\
+                      if ui.checkbox(&mut on, \"x\").changed() {\n\
+                      visit.external_media = on;\n\
+                      }\n\
+                      }\n\
+                      None => {}\n\
+                      }\n\
+                      }";
+        assert!(unwrapped_fields_handed_to_widgets(copied).is_empty());
+
         let mut faults = Vec::new();
         let sources = rust_sources_under("src/ui");
         assert!(sources.len() > 20, "the walk found no sources to scan");
@@ -2685,6 +3175,13 @@ pub(crate) mod glyph_coverage_tests {
                 faults.push(format!(
                     "{}:{line}: hands a widget `&mut {param}.…` straight through a \
                      ResMut - copy it into a local and write back on a change",
+                    short(&path)
+                ));
+            }
+            for (line, name) in unwrapped_fields_handed_to_widgets(&code) {
+                faults.push(format!(
+                    "{}:{line}: hands a widget `&mut {name}.…`, an Option<ResMut> \
+                     unwrapped - copy it into a local and write back on a change",
                     short(&path)
                 ));
             }

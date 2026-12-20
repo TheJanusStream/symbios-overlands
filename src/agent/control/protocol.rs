@@ -233,6 +233,10 @@ pub enum Request {
     UiChoose { path: String, option: String },
     /// Scroll `window`'s list by `points`: down when positive.
     UiScroll { window: String, points: f32 },
+    /// Show the rows under the tree row at `path` (#2010).
+    UiExpand { path: String },
+    /// Hide the rows under the tree row at `path` (#2010).
+    UiCollapse { path: String },
 }
 
 /// An interface command (#1424), as the world answers it.
@@ -270,6 +274,11 @@ pub enum UiRequest {
     Scroll {
         window: String,
         points: f32,
+    },
+    /// Show (`open`) or hide the rows under a tree row, by its closer.
+    Unfold {
+        path: String,
+        open: bool,
     },
 }
 
@@ -653,6 +662,8 @@ impl Request {
             Self::UiSet { path, value } => ui(UiRequest::Set { path, value }),
             Self::UiChoose { path, option } => ui(UiRequest::Choose { path, option }),
             Self::UiScroll { window, points } => ui(UiRequest::Scroll { window, points }),
+            Self::UiExpand { path } => ui(UiRequest::Unfold { path, open: true }),
+            Self::UiCollapse { path } => ui(UiRequest::Unfold { path, open: false }),
         }
     }
 }
@@ -1051,6 +1062,9 @@ mod tests {
                 window: "Avatar".into(),
                 points: 200.0,
             },
+            // A tree row's rows shown or hidden: what is shown, no record.
+            Request::UiExpand { path: path() },
+            Request::UiCollapse { path: path() },
         ] {
             assert!(!writes(reading.clone()), "{reading:?}");
         }

@@ -136,7 +136,7 @@ def top_at(tris, x, z):
 def lay(out, name, spec, options, ground):
     """Run thread.py on a stubbed ground; returns the drawn triangles of what it wrote."""
     argv = ["thread.py", "did:plc:test", "record.json", name, out, spec] + options
-    with mock.patch.object(thread, "ground", lambda did, record, xz: ([ground(x, z) for x, z in xz], -1000.0)), \
+    with mock.patch.object(thread, "ground", lambda did, record, xz: ([ground(x, z) for x, z in xz], [0.0] * len(xz))), \
             mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(io.StringIO()):
         thread.main()
     with open(os.path.join(out, f"{name}.gen.json")) as g, open(os.path.join(out, f"{name}.place.json")) as p:
@@ -460,6 +460,115 @@ class RenderFlags(unittest.TestCase):
                     self.assertRaises(SystemExit) as stop:
                 views.main()
         self.assertIn("invalid value 'rian:0.5'", str(stop.exception.code))
+
+
+def point(x, z, ground_m, under=None):
+    """One point of a terrain report, as `render --terrain-report --at` writes it."""
+    p = {"x": x, "z": z, "ground_m": ground_m, "slope_deg": 4.0, "downhill": [1.0, 0.0],
+         "contour_yaw_deg": 90.0, "biome": "grass"}
+    if under is not None:
+        p["under_water_m"] = under
+    return p
+
+
+def reporting(water, points):
+    """A stand-in for `agentlib.render` that answers every call with one terrain report."""
+    report = {"points": points}
+    if water is not None:
+        report["water"] = water
+    else:
+        report["water"] = None   # a dry world: the report's `water` is null
+    return lambda *args, **kwargs: ("a line the tool logs first\n" + json.dumps(report), "")
+
+
+LAKE_ONLY = {"bodies": [{"cells": 285, "level_m": 38.0}], "flooded_share": 0.0, "level_m": None}
+
+
+class Water(unittest.TestCase):
+    """The ground tools on a world without a sea (#2009): live session 32's world has one lake at 38 m,
+    its report says `water.level_m: null`, and ground.py died on `None - float`. thread.py, hedge.py
+    and fence.py read the same field. A dry world reports no `water` at all."""
+
+    def said(self, water, points, *options):
+        import ground
+        argv = ["ground.py", "did:plc:test", "record.json", *[f"{p['x']},{p['z']}" for p in points], *options]
+        out = io.StringIO()
+        with mock.patch.object(agentlib, "render", reporting(water, points)), \
+                mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(out):
+            ground.main()
+        return out.getvalue().splitlines()
+
+    def test_a_world_whose_only_water_is_a_lake_is_read(self):
+        lines = self.said(LAKE_ONLY, [point(3.0, 4.0, 40.25), point(-12.0, 7.0, 37.5, under=0.5)])
+        self.assertEqual(lines[0], "no sea, 1 lake at 38.0 m (285 cells), floods 0%")
+        self.assertIn("ground 40.25 dry slope", lines[1])
+        self.assertIn("ground 37.50 UNDER 0.50 slope", lines[2])
+
+    def test_a_dry_world_is_read(self):
+        lines = self.said(None, [point(0.0, 0.0, 12.0)])
+        self.assertEqual(lines[0], "no water")
+        self.assertIn("ground 12.00 dry slope", lines[1])
+
+    def test_a_sea_is_read_against_its_level(self):
+        sea = {"level_m": 12.0, "flooded_share": 0.23}
+        lines = self.said(sea, [point(1.0, 1.0, 10.0, under=2.0), point(2.0, 2.0, 15.5), point(3.0, 3.0, 12.0)])
+        self.assertEqual(lines[0], "water level 12.0 m, floods 23%")
+        self.assertIn("ground 10.00 UNDER 2.00 slope", lines[1])
+        self.assertIn("ground 15.50 above 3.50 slope", lines[2])
+        self.assertIn("ground 12.00 above 0.00 slope", lines[3])
+        # the depth is said once, as UNDER, not again in the trailing JSON of what is left over
+        self.assertNotIn("under_water_m", lines[1])
+
+    def test_a_point_under_a_lake_above_the_sea_is_under_it(self):
+        # read against the sea alone, as before #2009, this point stood 25.5 m over the water
+        both = {"level_m": 12.0, "flooded_share": 0.31,
+                "bodies": [{"cells": 285, "level_m": 38.0}, {"cells": 40, "level_m": 51.5}]}
+        lines = self.said(both, [point(5.0, 5.0, 37.5, under=0.5)])
+        self.assertEqual(lines[0], "water level 12.0 m, 2 lakes at 38.0 m (285 cells), 51.5 m (40 cells), floods 31%")
+        self.assertIn("ground 37.50 UNDER 0.50 slope", lines[1])
+
+    def test_the_lay_and_what_is_left_over_are_still_printed(self):
+        p = point(3.0, 4.0, 40.25)
+        p["footprint"] = {"radius_m": 2.0, "rests_on_m": 40.1, "lowest_m": 39.8, "drop_m": 0.3}
+        lines = self.said(LAKE_ONLY, [p], "--lay", "0")
+        self.assertIn('{"footprint": {"radius_m": 2.0', lines[1])
+        self.assertIn(" lay [", lines[1])
+
+    def test_the_shared_ground_reads_depths_a_point_at_a_time(self):
+        points = [point(0.0, 0.0, 40.0), point(1.0, 0.0, 37.5, under=0.5), point(2.0, 0.0, 36.0, under=2.0)]
+        for water in (LAKE_ONLY, None, {"level_m": 39.0, "flooded_share": 0.5}):
+            with mock.patch.object(agentlib, "render", reporting(water, points)):
+                heights, under = thread.ground("did:plc:test", "record.json", [(0, 0), (1, 0), (2, 0)])
+            self.assertEqual(heights, [40.0, 37.5, 36.0])
+            self.assertEqual(under, [0.0, 0.5, 2.0])
+
+    def test_the_warning_names_the_wet_samples_and_the_deepest(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            thread.warn_wet([(0.04, 0.0), (1.0, 0.0), (2.0, 0.0)], [0.0, 0.5, 2.0, 9.0])   # the last: the origin's
+            thread.warn_wet([(0.0, 0.0)], [0.0])
+        self.assertEqual(out.getvalue(),
+                         "warning: 2 samples are under the water (the deepest by 2.00 m), e.g. [(1.0, 0.0), (2.0, 0.0)]\n")
+
+    def test_a_hedge_and_a_fence_are_laid_on_a_world_without_a_sea(self):
+        import fence
+        import hedge
+        def lake_ground(did, record, xz):
+            # a lake over the run's east end: what `thread.ground` answers on live session 32's world
+            return [38.0 + 0.01 * x for x, z in xz], [0.4 if x > 10.0 else 0.0 for x, z in xz]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = io.StringIO()
+            argv = ["hedge.py", "did:plc:test", "record.json", "hedge", tmp, "0,0 20,0"]
+            with mock.patch.object(hedge, "ground", lake_ground), mock.patch.object(sys, "argv", argv), \
+                    contextlib.redirect_stdout(out):
+                hedge.main()
+            self.assertIn("samples are under the water (the deepest by 0.40 m)", out.getvalue())
+            self.assertTrue(os.path.exists(os.path.join(tmp, "hedge.gen.json")))
+            argv = ["fence.py", "did:plc:test", "record.json", "fence", tmp, "0,0 20,0"]
+            with mock.patch.object(fence, "ground", lake_ground), mock.patch.object(sys, "argv", argv), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                fence.main()
+            self.assertTrue(os.path.exists(os.path.join(tmp, "fence.gen.json")))
 
 
 class Near(unittest.TestCase):

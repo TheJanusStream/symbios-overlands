@@ -6,7 +6,9 @@
 //! shortcut can fire, since shortcuts read Bevy's keys and only egui's
 //! events are written. egui_ltreeview's rows take no request, so a row is
 //! selected by a pointer press and release at its middle, once nothing else
-//! is drawn there, and the pointer is taken away after.
+//! is drawn there, and the pointer is taken away after. A row's closer is
+//! pressed the same way, at its own middle, to open or close the rows under
+//! it (#2010).
 //!
 //! What a person could not do, the agent does not either. A control out of
 //! view is scrolled into view first (egui centres it in its own scroll
@@ -76,6 +78,12 @@ pub(super) enum Verb {
         window: String,
         points: f32,
     },
+    /// Show (`open`) or hide the rows under a tree's row, by its closer
+    /// (#2010).
+    Unfold {
+        path: String,
+        open: bool,
+    },
 }
 
 impl Verb {
@@ -126,6 +134,8 @@ pub(super) struct Driver {
     seen_at: Option<u32>,
     /// A row press to release on the next frame, and where.
     release_at: Option<egui::Pos2>,
+    /// The row whose closer was pressed, by its words' node.
+    unfolded: Option<NodeId>,
     roots_before: Vec<NodeId>,
     toasts_before: Vec<String>,
     /// A field's value once typed into, before its focus was given back.
@@ -168,6 +178,7 @@ impl Driver {
             picked: None,
             seen_at: None,
             release_at: None,
+            unfolded: None,
             roots_before: Vec::new(),
             toasts_before: Vec::new(),
             typed_value: None,
@@ -257,6 +268,7 @@ impl Driver {
             Verb::Set { path, value } => self.set(&tree, frame, &path, value),
             Verb::Choose { path, option } => self.choose(&tree, update, frame, &path, &option),
             Verb::Scroll { window, points } => self.scroll(&tree, frame, &window, points),
+            Verb::Unfold { path, open } => self.unfold(&tree, frame, &path, open),
         }
     }
 
@@ -435,6 +447,86 @@ impl Driver {
             frame.events.push(request(entry.node, Action::Click, None));
             self.wait = SETTLE_FRAMES;
         }
+        let window = tree.surfaces[entry.surface].surface.window().to_owned();
+        self.target = Some((entry.path.clone(), window));
+        Poll::Pending
+    }
+
+    /// `expand` and `collapse` (#2010): a tree row's closer, pressed where a
+    /// person presses it. The row's own words select it when clicked; the
+    /// closer leaves the selection as it was.
+    fn unfold(&mut self, tree: &UiTree, mut frame: Frame, path: &str, open: bool) -> Poll {
+        let done = if open { "expanded" } else { "collapsed" };
+        if let Some((asked, _)) = self.target.clone() {
+            // Found by its node: rows that come out under it can take its
+            // words and renumber it.
+            let row = self
+                .unfolded
+                .and_then(|node| tree.entries.iter().find(|e| e.node == node))
+                .or_else(|| tree.resolve(&asked).ok());
+            let Some(row) = row else {
+                return Poll::Done(Err(format!("{asked} went when its closer was pressed")));
+            };
+            if row.opener.map(|o| o.open) != Some(open) {
+                return Poll::Done(Err(format!(
+                    "{} did not {} when its closer was pressed",
+                    row.path,
+                    if open { "open" } else { "close" }
+                )));
+            }
+            let mut answer = json!({ done: row.path });
+            if open {
+                under(&mut answer, tree, row);
+            }
+            return Poll::Done(Ok(answer));
+        }
+        let entry = match tree.resolve(path) {
+            Ok(entry) => entry.clone(),
+            Err(e) => return Poll::Done(Err(e)),
+        };
+        if let Err(e) = usable(&entry) {
+            return Poll::Done(Err(e));
+        }
+        if entry.kind != Kind::Row {
+            return Poll::Done(Err(format!(
+                "{} is {}, not a row of a tree",
+                entry.path,
+                words_for(entry.kind)
+            )));
+        }
+        let Some(opener) = entry.opener else {
+            return Poll::Done(Err(format!("{} has no rows under it", entry.path)));
+        };
+        if opener.open == open {
+            let mut answer = json!({ done: entry.path, "already": true });
+            if open {
+                under(&mut answer, tree, &entry);
+            }
+            return Poll::Done(Ok(answer));
+        }
+        // Aimed where the press lands, the closer, beside the row's words:
+        // a window over the closer but not the words is raised, or refuses,
+        // as for any control.
+        let closer = Entry {
+            rect: opener.rect,
+            in_view: opener.rect.is_positive() && entry.view.contains(opener.rect.center()),
+            ..entry.clone()
+        };
+        match self.aim(tree, &mut frame, &closer, true) {
+            Aim::Ready => {}
+            Aim::Wait => return Poll::Pending,
+            Aim::Refused(why) => return Poll::Done(Err(why)),
+        }
+        let at = opener.rect.center();
+        frame.events.push(egui::Event::PointerMoved(at));
+        frame.events.push(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        self.release_at = Some(at);
+        self.unfolded = Some(entry.node);
         let window = tree.surfaces[entry.surface].surface.window().to_owned();
         self.target = Some((entry.path.clone(), window));
         Poll::Pending
@@ -801,6 +893,56 @@ impl Driver {
         }
         Ok(answer)
     }
+}
+
+/// `expand`'s account of what is under `row`: `rows`, and `more_below`
+/// when they may go on past the fold.
+fn under(answer: &mut Value, tree: &UiTree, row: &Entry) {
+    let (rows, more) = rows_under(tree, row);
+    answer["rows"] = json!(rows);
+    if more {
+        answer["more_below"] = json!(true);
+    }
+}
+
+/// The rows shown under `row`, by their paths - those after it in its
+/// surface, up to the first whose words do not begin further in than its -
+/// and whether more may follow past the fold.
+///
+/// egui_ltreeview's default layout (`AlignedIcons`, which the game's trees
+/// keep) leaves a closer's room on every row, drawn on a folder's and empty
+/// on a leaf's, so the words of the rows at one depth begin at one x, and a
+/// row one level down begins a whole indent further in (18 points on egui's
+/// defaults). No row of theirs has an icon, which would move its words in
+/// by less than an indent.
+///
+/// The widget draws only the rows its scroll area shows, so a row below the
+/// fold is nowhere in the tree read: when the rows under `row` run to the
+/// last row drawn and that one reaches the bottom of what its area shows,
+/// more may follow, and `agent ui scroll` brings them in.
+fn rows_under<'a>(tree: &'a UiTree, row: &Entry) -> (Vec<&'a str>, bool) {
+    /// Past rounding, well short of an indent.
+    const SET_IN: f32 = 1.0;
+    let deeper = row.rect.min.x + SET_IN;
+    let from_row: Vec<&Entry> = tree
+        .entries
+        .iter()
+        .filter(|e| e.surface == row.surface && e.kind == Kind::Row)
+        .skip_while(|e| e.node != row.node)
+        .collect();
+    let under: Vec<&str> = from_row
+        .iter()
+        .skip(1)
+        .take_while(|e| e.rect.min.x > deeper)
+        .map(|e| e.path.as_str())
+        .collect();
+    // A row's words sit in the middle of its line, half their height from
+    // its edges or less.
+    let more = under.len() + 1 == from_row.len()
+        && from_row.last().is_some_and(|last| {
+            last.scrolls && last.rect.max.y + last.rect.height() / 2.0 >= last.view.max.y
+        });
+    (under, more)
 }
 
 /// Refused, or greyed out: nothing to act on.

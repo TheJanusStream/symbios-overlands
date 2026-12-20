@@ -42,6 +42,12 @@ struct Game {
     audio_edits: u32,
     /// The Chat window is open, holding a stranger's line.
     chat_open: bool,
+    /// A World Editor whose item tree runs past its scroll area's fold.
+    long_tree: bool,
+    /// Something drawn over this part of the screen, above every window,
+    /// and the presses that reached it.
+    cover: Option<egui::Rect>,
+    cover_presses: u32,
 }
 
 impl Default for Game {
@@ -67,6 +73,9 @@ impl Default for Game {
             effects: 0,
             audio_edits: 0,
             chat_open: true,
+            long_tree: false,
+            cover: None,
+            cover_presses: 0,
         }
     }
 }
@@ -163,10 +172,22 @@ fn draw(ctx: &egui::Context, game: &mut Game) {
                 egui_ltreeview::TreeView::new(ui.make_persistent_id("catalogue_tree"))
                     .allow_drag_and_drop(true)
                     .show(ui, |builder| {
-                        builder.dir(0_u32, "Lights  (2)");
+                        // The Catalogue's folders are open; the World
+                        // Editor's items start closed, and a closed row's
+                        // rows are not built (#2010).
+                        folder(builder, 0, "Lights  (2)", true);
                         builder.leaf(1_u32, "Ship's Lantern");
                         builder.leaf(2_u32, "Lighthouse");
                         builder.close_dir();
+                        if folder(builder, 10, "run_start  (Cuboid)", false) {
+                            builder.leaf(11_u32, "Zone  #0");
+                            if folder(builder, 12, "Cuboid  #1", false) {
+                                builder.leaf(13_u32, "Cuboid  #0");
+                            }
+                            builder.close_dir();
+                        }
+                        builder.close_dir();
+                        builder.leaf(14_u32, "Bench");
                     });
             for action in actions {
                 if let egui_ltreeview::Action::SetSelected(ids) = action {
@@ -192,6 +213,40 @@ fn draw(ctx: &egui::Context, game: &mut Game) {
                 game.audio_edits += 1;
             }
         });
+    if game.long_tree {
+        egui::Window::new("World Editor")
+            .fixed_pos([980.0, 40.0])
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(75.0)
+                    .show(ui, |ui| {
+                        egui_ltreeview::TreeView::new(ui.make_persistent_id("items")).show(
+                            ui,
+                            |builder| {
+                                builder.leaf(100_u32, "oak  (Cuboid)");
+                                builder.leaf(101_u32, "elm  (Cuboid)");
+                                if folder(builder, 102, "far  (Cuboid)", false) {
+                                    builder.leaf(103_u32, "Zone  #0");
+                                    builder.leaf(104_u32, "Zone  #1");
+                                    builder.leaf(105_u32, "Zone  #2");
+                                }
+                                builder.close_dir();
+                            },
+                        );
+                    });
+            });
+    }
+    if let Some(rect) = game.cover {
+        egui::Area::new(egui::Id::new("cover"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(rect.min)
+            .show(ctx, |ui| {
+                let (_, response) = ui.allocate_exact_size(rect.size(), egui::Sense::click());
+                if response.is_pointer_button_down_on() || response.clicked() {
+                    game.cover_presses += 1;
+                }
+            });
+    }
     if game.inventory_over_avatar {
         egui::Window::new("Inventory")
             .fixed_pos([20.0, 330.0])
@@ -233,6 +288,23 @@ fn draw(ctx: &egui::Context, game: &mut Game) {
 }
 
 /// The interface and the channel, as the daemon holds them.
+/// A tree's folder row as the game draws one, wearing the closer the agent
+/// reads (#2010); whether it is open.
+fn folder(
+    builder: &mut egui_ltreeview::TreeViewBuilder<'_, u32>,
+    id: u32,
+    label: &str,
+    open: bool,
+) -> bool {
+    let node = egui::Id::new(id);
+    builder.node(
+        egui_ltreeview::NodeBuilder::dir(id)
+            .label(label.to_owned())
+            .default_open(open)
+            .closer(move |ui, state| crate::ui::affordances::reported_closer(ui, node, state)),
+    )
+}
+
 struct Harness {
     ctx: egui::Context,
     game: Game,
@@ -633,6 +705,185 @@ fn a_tree_row_is_selected_by_a_pointer_click() {
         .expect("selected");
 
     assert_eq!(ui.game.selected, vec![2]);
+}
+
+/// #2010: a tree's row with rows under it says whether they show, and
+/// `expand` opens it by its closer - as a person does, the selection left
+/// as it was - and names the rows it brought out; `collapse` closes it.
+#[test]
+fn a_tree_row_is_opened_and_closed_by_its_closer() {
+    let mut ui = Harness::new();
+    let entries = ui.show("Catalogue");
+    assert_eq!(entry(&entries, "Catalogue > Lights  (2)")["open"], true);
+    assert_eq!(
+        entry(&entries, "Catalogue > run_start  (Cuboid)")["open"],
+        false
+    );
+    assert!(
+        entry(&entries, "Catalogue > Lighthouse")
+            .get("open")
+            .is_none(),
+        "a leaf has no rows under it"
+    );
+    assert!(
+        entries.iter().all(|e| e["path"] != "Catalogue > Zone  #0"),
+        "a closed row's rows are not drawn"
+    );
+    ui.run(Verb::Click("Catalogue > Lighthouse".into()))
+        .expect("selected");
+
+    let opened = ui
+        .run(Verb::Unfold {
+            path: "run_start  (Cuboid)".into(),
+            open: true,
+        })
+        .expect("expanded");
+
+    assert_eq!(opened["expanded"], "Catalogue > run_start  (Cuboid)");
+    assert_eq!(
+        opened["rows"],
+        serde_json::json!(["Catalogue > Zone  #0", "Catalogue > Cuboid  #1"]),
+        "its own rows, not the row after it"
+    );
+    assert_eq!(ui.game.selected, vec![2], "the closer leaves the selection");
+    let entries = ui.show("Catalogue");
+    assert_eq!(
+        entry(&entries, "Catalogue > run_start  (Cuboid)")["open"],
+        true
+    );
+    assert_eq!(entry(&entries, "Catalogue > Cuboid  #1")["open"], false);
+    // What it was opened for: the nested row, selected as any row is.
+    ui.run(Verb::Click("Catalogue > Zone  #0".into()))
+        .expect("selected");
+    assert_eq!(ui.game.selected, vec![11]);
+
+    let deeper = ui
+        .run(Verb::Unfold {
+            path: "Cuboid  #1".into(),
+            open: true,
+        })
+        .expect("expanded");
+    assert_eq!(
+        deeper["rows"],
+        serde_json::json!(["Catalogue > Cuboid  #0"])
+    );
+    let again = ui
+        .run(Verb::Unfold {
+            path: "run_start  (Cuboid)".into(),
+            open: true,
+        })
+        .expect("already open");
+    assert_eq!(again["already"], true);
+    assert_eq!(
+        again["rows"],
+        serde_json::json!([
+            "Catalogue > Zone  #0",
+            "Catalogue > Cuboid  #1",
+            "Catalogue > Cuboid  #0"
+        ]),
+        "every row shown under it, at any depth"
+    );
+
+    let closed = ui
+        .run(Verb::Unfold {
+            path: "run_start  (Cuboid)".into(),
+            open: false,
+        })
+        .expect("collapsed");
+
+    assert_eq!(closed["collapsed"], "Catalogue > run_start  (Cuboid)");
+    let entries = ui.show("Catalogue");
+    assert!(entries.iter().all(|e| e["path"] != "Catalogue > Zone  #0"));
+    assert_eq!(entry(&entries, "Catalogue > Bench")["kind"], "row");
+    assert_eq!(ui.game.selected, vec![11], "closing leaves it too");
+}
+
+/// The press lands on the closer, so the closer is what is checked before
+/// it (#2010): something over the closer but not over the row's words keeps
+/// the press off it, where a check of the words alone sent it through.
+#[test]
+fn expand_is_refused_when_something_covers_the_closer() {
+    let mut ui = Harness::new();
+    ui.ctx.enable_accesskit();
+    ui.pass();
+    let tree = super::tree::UiTree::read(
+        ui.last.as_ref().expect("a tree"),
+        ui.ctx.content_rect(),
+        &HashMap::new(),
+    )
+    .expect("reads");
+    let row = tree.resolve("run_start  (Cuboid)").expect("the row");
+    let closer = row.opener.expect("a folder's closer").rect;
+    assert!(
+        !closer.contains(row.rect.center()),
+        "the premise: the row's words are beside the closer, not under it"
+    );
+    ui.ctx.disable_accesskit();
+    ui.game.cover = Some(closer);
+    ui.pass();
+
+    let why = ui
+        .run(Verb::Unfold {
+            path: "run_start  (Cuboid)".into(),
+            open: true,
+        })
+        .unwrap_err();
+
+    assert!(why.contains("covered"), "{why}");
+    assert_eq!(ui.game.cover_presses, 0, "no press reached what covers it");
+}
+
+/// egui_ltreeview draws only the rows its scroll area shows (#2010): a
+/// folder opened at the bottom of the view names the rows drawn under it
+/// and says more may follow; a tree that ends in view says no such thing.
+#[test]
+fn expand_says_when_rows_go_on_past_the_fold() {
+    let mut ui = Harness::new();
+    ui.game.long_tree = true;
+    for _ in 0..3 {
+        ui.pass();
+    }
+
+    let far = ui
+        .run(Verb::Unfold {
+            path: "World Editor > far  (Cuboid)".into(),
+            open: true,
+        })
+        .expect("expanded");
+
+    assert_eq!(far["more_below"], true, "{far}");
+    let rows = far["rows"].as_array().expect("rows");
+    assert!(rows.len() < 3, "not all three are drawn: {far}");
+    if let Some(first) = rows.first() {
+        assert_eq!(first, "World Editor > Zone  #0");
+    }
+    let near = ui
+        .run(Verb::Unfold {
+            path: "run_start  (Cuboid)".into(),
+            open: true,
+        })
+        .expect("expanded");
+    assert!(near.get("more_below").is_none(), "{near}");
+}
+
+/// `expand` works a row with rows under it, and says what anything else is.
+#[test]
+fn expand_refuses_what_has_no_rows_under_it() {
+    let mut ui = Harness::new();
+    let leaf = ui
+        .run(Verb::Unfold {
+            path: "Lighthouse".into(),
+            open: true,
+        })
+        .unwrap_err();
+    assert!(leaf.contains("has no rows under it"), "{leaf}");
+    let button = ui
+        .run(Verb::Unfold {
+            path: "Avatar > Re-roll".into(),
+            open: true,
+        })
+        .unwrap_err();
+    assert!(button.contains("not a row of a tree"), "{button}");
 }
 
 /// A control under another window has its own window raised first, as a

@@ -285,6 +285,19 @@ pub enum UiAction {
         #[arg(allow_hyphen_values = true)]
         points: f32,
     },
+    /// Show the rows under a row of a tree - one `ui show` lists with
+    /// `"open": false` - by its closer, as a person opens it. The selection
+    /// stays as it was; the answer names the rows now shown under it, and
+    /// says `more_below` when they go on past the list's fold (`ui scroll`).
+    Expand {
+        /// The row's path, as `ui show` lists it.
+        path: String,
+    },
+    /// Hide the rows under a row of a tree, by its closer.
+    Collapse {
+        /// The row's path, as `ui show` lists it.
+        path: String,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -1521,6 +1534,15 @@ mod tests {
             ui(&["scroll", "Avatar", "-200"]).unwrap().action,
             Some(UiAction::Scroll { points, .. }) if points == -200.0
         ));
+        assert!(matches!(
+            ui(&["expand", "World Editor > oak  (Cuboid)"]).unwrap().action,
+            Some(UiAction::Expand { path }) if path == "World Editor > oak  (Cuboid)"
+        ));
+        assert!(matches!(
+            ui(&["collapse", "oak  (Cuboid)"]).unwrap().action,
+            Some(UiAction::Collapse { path }) if path == "oak  (Cuboid)"
+        ));
+        assert!(ui(&["expand"]).is_err(), "an expand names a row");
         let at_the_end = ui(&["show", "World Editor", "--account", "did:plc:a"]).unwrap();
         assert_eq!(at_the_end.account.as_deref(), Some("did:plc:a"));
         assert!(ui(&["click"]).is_err(), "a click names a control");

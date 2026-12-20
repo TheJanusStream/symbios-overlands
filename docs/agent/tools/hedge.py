@@ -33,7 +33,7 @@ import random
 import sys
 
 import agentlib
-from thread import catmull_rom, resample, ground, option, CLAMP_M
+from thread import catmull_rom, resample, ground, warn_wet, option, CLAMP_M
 
 
 def lin(c):
@@ -84,11 +84,9 @@ def main():
     xz = resample(catmull_rom(way) if smooth else straight(way), step)
     xs, zs = [p[0] for p in xz], [p[1] for p in xz]
     ox, oz = (min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2
-    heights, water = ground(did, record, xz + [(ox, oz)])   # and the ground where the root goes
+    heights, under = ground(did, record, xz + [(ox, oz)])   # and the ground where the root goes
     origin_ground = heights.pop()
-    wet = [(round(x, 1), round(z, 1)) for (x, z), h in zip(xz, heights) if h < water]
-    if wet:
-        print(f"warning: {len(wet)} samples are under the water ({water} m), e.g. {wet[:4]}")
+    warn_wet(xz, under)
     oy = min(heights)
     far = max(math.hypot(x - ox, z - oz) for x, z in xz)
     if far > CLAMP_M:
@@ -130,8 +128,9 @@ def main():
              "transform": {"translation": [int(round(ox * 10000)), int(round(oy * 10000)), int(round(oz * 10000))]}}
     os.makedirs(out_dir, exist_ok=True)
     gp, pp = os.path.join(out_dir, f"{name}.gen.json"), os.path.join(out_dir, f"{name}.place.json")
-    json.dump(gen, open(gp, "w"))
-    json.dump(place, open(pp, "w"))
+    with open(gp, "w") as gen_file, open(pp, "w") as place_file:
+        json.dump(gen, gen_file)
+        json.dump(place, place_file)
     length = sum(math.dist(p, q) for p, q in zip(xz, xz[1:]))
     # the root is a drawn part too (a cuboid with the material), counted as --triangle-report counts it
     print(f"{name}: {length:.0f} m, {len(elements)} ellipsoids in {len(groups)} BlobGroups, "

@@ -657,7 +657,15 @@ The app runs on a hand-driven clock: `Time<Virtual>` is paused at startup and
 stepped by `1 / fps` **once per captured frame**, so wind sway, cloud
 scroll, water, particle plumes and the walker's gait play at the rate the
 GIF does, and frame `k` is the scene at exactly `k / fps` seconds however
-long the readback of frame `k − 1` took. The encoder fits one palette to
+long the readback of frame `k − 1` took. The scene's own time - the shaders'
+`globals.time`, the physics' fixed clock - is set back to zero the frame the
+subject is framed (#2007), so a still or a clip catches the wind, the clouds
+and the water at the same moment however many frames the world took to
+build and settle: a world framed 60 frames later differs in 0.06% of its
+pixels by one level, where it used to differ in three quarters of them by
+up to 66. The tool's clock still steps through the build, since the ground
+cover's and the roads' rebuilds wait out their debounces on it.
+The encoder fits one palette to
 the whole clip, dithers on a grid fixed to the pixels, and writes only the
 pixels that changed since the previous frame, so a still camera over a moving
 body costs what the body costs. `--keep-frames` also dumps every frame as
@@ -1261,6 +1269,7 @@ $A ui type "Catalogue > Search: > name / theme" lantern   # --enter presses Ente
 $A ui set "Lighting & sky > Sun illuminance" 12000
 $A ui choose "Catalogue > Search: > combo box" "By name"
 $A ui scroll Catalogue 300           # to read below the fold (positive goes down)
+$A ui expand "World Editor > oak  (Cuboid)"   # a tree row's rows, by its closer; `collapse`
 $A ui show Avatar --picture          # and a PNG of the window, drawn only when asked
 $A ui close Avatar                   # an open window costs its drawing every frame
 ```
@@ -1659,8 +1668,15 @@ paths. Each command works one control by an AccessKit request aimed at that
 control alone, after the checks a person's hand meets: one out of view is
 scrolled into view first, one under another window has that window raised
 first, and one behind a dialog, or greyed out, is refused. A tree's rows
-(the Catalogue) take no request, so a pointer selects them, once nothing
-else is drawn there. A command leaves no menu open and no field holding the
+(the Catalogue, the World Editor's items) take no request, so a pointer
+selects them, once nothing else is drawn there. A row with rows under it
+lists `"open"`, false or true, from its closer, which those trees draw as
+the widget does and also say on the AccessKit tree; `ui expand` and `ui
+collapse` press that closer, which leaves the selection as it was, and
+`expand` answers with the rows now shown under it (#2010). A tree draws
+only the rows its scroll area shows, so a row past the fold is not listed
+at all: `expand` adds `more_below` when the rows under it may go on there,
+and `ui scroll` brings them in. A command leaves no menu open and no field holding the
 keyboard - either would stop the agent walking.
 
 **What the agent may read and do there is settled** (#1424). Its windows are

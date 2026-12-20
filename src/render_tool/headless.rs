@@ -18,7 +18,24 @@
 //! scene builds and warms up, and during a clip **once per captured frame**
 //! ([`Clock::once`], armed by the drive loop on the frame before each shot,
 //! and only once the scene has caught up with the frame before: see
-//! [`clip_step`]). Wind, clouds, water, particles, the walker's gait and the
+//! [`clip_step`]).
+//!
+//! **The scene's time starts when the subject is framed** (#2007): on that
+//! frame [`restart_scene_time`] sets `Time<Virtual>`, `Time<Fixed>` and the
+//! generic `Time` back to zero. How many frames a build takes is the
+//! build's and the machine's business - a world compiles on background
+//! tasks the frame loop merely polls, and a change to a pipeline, a bake or
+//! a compile budget moves the count - and a clock that ran from the app's
+//! first frame put a still at a moment nobody chose: two builds of the tool
+//! drew one world with its clouds and its wind somewhere else. Now a still
+//! is the scene one warm-up after zero, whatever the build took. The clock
+//! still runs through the build, because the game's own debounces wait on
+//! it there (the ground cover's before it is drawn, the roads' before they
+//! are meshed), and a world whose cover never draws never settles. The
+//! tool's own [`Clock::elapsed`] is not reset: the walker, the driven car
+//! and an editor script count from the clip timing in its terms, and egui
+//! is fed it, which must not run backwards. Wind, clouds, water,
+//! particles, the walker's gait and the
 //! parts that turn (#1604, on `SpinClock::Scene` rather than the game's UTC)
 //! all read the shader globals or `Time`, so a clip's frame `k` is the scene at
 //! exactly `k / fps` seconds no matter how many app frames the readback of
@@ -641,6 +658,30 @@ pub(super) fn tick_clock(
     virt.advance_by(Duration::from_secs_f32(clock.step));
     *generic = virt.as_generic();
     clock.elapsed += clock.step;
+}
+
+/// Set the scene's time back to zero (#2007; see the module docs): the
+/// virtual clock everything reads, kept paused and with its own settings,
+/// the fixed clock the physics and the driven car count steps on, with its
+/// timestep, and the generic `Time` the shaders' `globals.time` is drawn
+/// from. Queued by the drive loop on the frame the subject is framed. A
+/// world without the clocks (a test's) is left as it is.
+pub(super) fn restart_scene_time(world: &mut World) {
+    if let Some(mut virt) = world.get_resource_mut::<Time<Virtual>>() {
+        let mut fresh = Time::<Virtual>::from_max_delta(virt.max_delta());
+        fresh.set_relative_speed_f64(virt.relative_speed_f64());
+        if virt.is_paused() {
+            fresh.pause();
+        }
+        *virt = fresh;
+        let generic = virt.as_generic();
+        if let Some(mut time) = world.get_resource_mut::<Time>() {
+            *time = generic;
+        }
+    }
+    if let Some(mut fixed) = world.get_resource_mut::<Time<Fixed>>() {
+        *fixed = Time::<Fixed>::from_duration(fixed.timestep());
+    }
 }
 
 /// Where the drive loop is.
@@ -1267,6 +1308,9 @@ pub(super) fn drive(
                 commands.insert_resource(ClipTiming {
                     capture_start: clock.elapsed + job.warmup as f32 * clock.step,
                 });
+                // In the same flush as the timing: whatever sees the timing
+                // (the walker, the driven car) sees the scene's time at zero.
+                commands.queue(restart_scene_time);
                 // The rig camera goes to its shot pose NOW, as the sheet
                 // cameras do, not on the capture frame (#1351). Until it
                 // moves it sits on the spawn placeholder 3 m from the origin,
@@ -2813,6 +2857,13 @@ mod tests {
             Aabb::from_min_max(Vec3::new(-2.0, 0.0, -2.0), Vec3::new(2.0, 10.0, 2.0)),
         ));
 
+        // The scene's clocks as a build of some length leaves them (#2007).
+        let mut virt = Time::<Virtual>::default();
+        virt.pause();
+        virt.advance_by(Duration::from_secs_f32(17.3));
+        world.insert_resource(virt);
+        world.insert_resource(virt.as_generic());
+
         world
             .run_system_once(drive)
             .expect("the drive loop runs headless");
@@ -2822,6 +2873,11 @@ mod tests {
             matches!(capture.phase, Phase::Warmup { left: WARMUP }),
             "one frame with bounds present frames the subject and enters warm-up"
         );
+        // #2007: and in the same flush as the clip timing, the scene's time
+        // is back at zero, so whatever sees the timing sees the restart.
+        assert!(world.contains_resource::<ClipTiming>());
+        assert_eq!(world.resource::<Time<Virtual>>().elapsed(), Duration::ZERO);
+        assert_eq!(world.resource::<Time>().elapsed(), Duration::ZERO);
         let at = world.get::<Transform>(cam).unwrap().translation;
         assert!(
             (at - PLACEHOLDER).length() > 1.0,
@@ -2843,6 +2899,61 @@ mod tests {
             framing.auto_dist,
             framing.focus
         );
+    }
+
+    /// #2007: the restart sets the virtual, fixed and generic clocks back to
+    /// zero and keeps what each was set to - the virtual one paused, as only
+    /// [`tick_clock`] may move it, with its own limit; the fixed one on its
+    /// timestep, which the physics and the driven car count steps on. And
+    /// the next step starts from zero.
+    #[test]
+    fn the_scenes_time_restarts_at_zero_with_its_settings() {
+        let mut world = World::new();
+        let mut virt = Time::<Virtual>::from_max_delta(Duration::from_millis(125));
+        virt.pause();
+        virt.advance_by(Duration::from_secs_f32(41.6));
+        let mut fixed = Time::<Fixed>::from_hz(64.0);
+        fixed.advance_by(Duration::from_secs_f32(41.5));
+        world.insert_resource(virt);
+        world.insert_resource(fixed);
+        world.insert_resource(virt.as_generic());
+
+        restart_scene_time(&mut world);
+
+        let virt = world.resource::<Time<Virtual>>();
+        assert_eq!(virt.elapsed(), Duration::ZERO);
+        assert!(virt.is_paused(), "only tick_clock moves the scene");
+        assert_eq!(virt.max_delta(), Duration::from_millis(125));
+        assert_eq!(virt.relative_speed_f64(), 1.0);
+        let fixed = world.resource::<Time<Fixed>>();
+        assert_eq!(fixed.elapsed(), Duration::ZERO);
+        assert_eq!(fixed.overstep(), Duration::ZERO);
+        assert_eq!(fixed.timestep(), Time::<Fixed>::from_hz(64.0).timestep());
+        assert_eq!(world.resource::<Time>().elapsed(), Duration::ZERO);
+
+        world.insert_resource(Clock {
+            step: 0.08,
+            run: true,
+            once: false,
+            stepped: false,
+            elapsed: 41.6,
+        });
+        world
+            .run_system_once(tick_clock)
+            .expect("the clock ticks headless");
+        assert_eq!(
+            world.resource::<Time>().elapsed(),
+            Duration::from_secs_f32(0.08),
+            "the first step after the restart is the scene's first"
+        );
+        assert_eq!(
+            world.resource::<Clock>().elapsed,
+            41.6 + 0.08,
+            "the tool's own count runs on: egui is fed it"
+        );
+
+        // A world without the clocks is left as it is.
+        restart_scene_time(&mut World::new());
     }
 
     /// #1475: the rig camera gets the game's zoom-following shadow reach,

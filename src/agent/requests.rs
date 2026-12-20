@@ -718,6 +718,8 @@ pub(super) fn ui(args: UiArgs) -> Result<ExitCode, String> {
         Some(UiAction::Set { path, value }) => Request::UiSet { path, value },
         Some(UiAction::Choose { path, option }) => Request::UiChoose { path, option },
         Some(UiAction::Scroll { window, points }) => Request::UiScroll { window, points },
+        Some(UiAction::Expand { path }) => Request::UiExpand { path },
+        Some(UiAction::Collapse { path }) => Request::UiCollapse { path },
     };
     ask(args.account.as_deref(), request)
 }

@@ -103,6 +103,11 @@ def resample(line, step):
 
 
 def ground(did, record, xz):
+    """The ground's height at each point, and how far each point is under the water there (0.0 where
+    it is dry). The depth is the report's own, a point at a time: under the sea, or under a lake that
+    reaches the point. A world need not have a sea - `water.level_m` is null where its only water is a
+    lake, and a dry world reports no `water` at all - so one level for the whole world is not asked
+    for (#2009)."""
     args = ["--world", did, "--world-record", record, "--terrain-report"]
     args += [f"--at={x:.2f},{z:.2f}" for x, z in xz]
     out, err = agentlib.render(*args, timeout=300)
@@ -110,7 +115,17 @@ def ground(did, record, xz):
     if start < 0:
         sys.exit(f"no terrain report: {out[-300:]} {err[-300:]}")
     report = json.loads(out[start:])
-    return [p["ground_m"] for p in report["points"]], report["water"]["level_m"]
+    points = report["points"]
+    return [p["ground_m"] for p in points], [p.get("under_water_m", 0.0) for p in points]
+
+
+def warn_wet(xz, under):
+    """Say which of the samples `xz` are under the water, by the depths `ground` gave for them."""
+    wet = [(round(x, 1), round(z, 1), d) for (x, z), d in zip(xz, under) if d > 0]
+    if wet:
+        deepest = max(d for _, _, d in wet)
+        print(f"warning: {len(wet)} samples are under the water (the deepest by {deepest:.2f} m), "
+              f"e.g. {[(x, z) for x, z, _ in wet[:4]]}")
 
 
 def option(args, name, default=None, conv=str):
@@ -180,12 +195,10 @@ def main():
             # the left of a heading (dx, dz), with +X east and -Z north, is (dz, -dx)
             mids.append((xz[i][0] + lane[3] * dz / n, xz[i][1] - lane[3] * dx / n))
     # the ground at the origin too, where the hidden root goes (a bent path's middle is off the path)
-    heights, water = ground(did, record, xz + mids + [(ox, oz)])
+    heights, under = ground(did, record, xz + mids + [(ox, oz)])
     origin_ground = heights.pop()
     heights, base = heights[:len(xz)], heights[len(xz):]
-    wet = [(round(x, 1), round(z, 1)) for (x, z), h in zip(xz, heights) if h < water]
-    if wet:
-        print(f"warning: {len(wet)} samples are under the water ({water} m), e.g. {wet[:4]}")
+    warn_wet(xz, under)
     if mids:
         heights = base   # from here on, the ground the thread is laid from is the lane's
 

@@ -261,9 +261,64 @@ pub fn text_edit_enabled(
     response
 }
 
+/// A tree row's closer, drawn as egui_ltreeview draws its own and said on
+/// the AccessKit tree (#2010): every directory row of the World Editor's and
+/// the Catalogue's trees wears it. `node` is `egui::Id::new(&row_id)`.
+///
+/// The widget only paints its closer. A reader of the tree - the agent's
+/// `ui` channel - saw a row's words and nothing of the rows under them: an
+/// item's root could not be told from a leaf, and a zone nested in it could
+/// not be reached. This paints the same triangle from the same animated
+/// openness, then marks the area it sits in as a disclosure triangle,
+/// expanded or not, with its bounds: where a pointer opens or closes the row,
+/// which is how the agent does it. A person sees no change:
+/// `the_reported_closer_draws_what_the_default_does` holds the drawing to
+/// the widget's own.
+pub fn reported_closer(ui: &mut egui::Ui, node: egui::Id, state: egui_ltreeview::CloserState) {
+    let area = ui.max_rect();
+    let (small, _) = ui.spacing().icon_rectangles(area);
+    // The widget's own animation id, so a row keeps its triangle's swing.
+    let openness = ui
+        .ctx()
+        .animate_bool(node.with("tree view closer icon"), state.is_open);
+    let visuals = if state.is_hovered {
+        ui.visuals().widgets.hovered
+    } else {
+        ui.visuals().widgets.inactive
+    };
+    let rect =
+        egui::Rect::from_center_size(small.center(), small.size() * 0.75).expand(visuals.expansion);
+    let rotation = egui::emath::Rot2::from_angle(egui::remap(
+        openness,
+        0.0..=1.0,
+        -std::f32::consts::TAU / 4.0..=0.0,
+    ));
+    let points = [rect.left_top(), rect.right_top(), rect.center_bottom()]
+        .map(|p| rect.center() + rotation * (p - rect.center()))
+        .to_vec();
+    ui.painter().add(egui::Shape::convex_polygon(
+        points,
+        visuals.fg_stroke.color,
+        egui::Stroke::NONE,
+    ));
+    ui.ctx()
+        .accesskit_node_builder(ui.unique_id(), |accessible| {
+            accessible.set_role(egui::accesskit::Role::DisclosureTriangle);
+            accessible.set_expanded(state.is_open);
+            accessible.set_bounds(egui::accesskit::Rect {
+                x0: area.min.x.into(),
+                y0: area.min.y.into(),
+                x1: area.max.x.into(),
+                y1: area.max.y.into(),
+            });
+        });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::headless::Headless as _;
+    use egui_ltreeview::{NodeBuilder, TreeView};
 
     /// The tofu glyphs must not sneak back in: U+2713/U+2717 exist in
     /// no font this app ships (#861) - the constants are the single
@@ -590,6 +645,118 @@ mod tests {
              `on_disabled_hover_text` - chained on the response, or applied \
              later to a binding. If the reason is already printed beside the \
              control, bind that one string and feed both."
+        );
+    }
+
+    /// One directory row with one leaf under it, drawn twice in a fresh
+    /// context, AccessKit on: the shapes of the second pass and its tree.
+    /// `reported` wears [`reported_closer`], as the editor's rows do;
+    /// otherwise the widget draws its own closer.
+    fn closer_pass(
+        open: bool,
+        pointer: Option<egui::Pos2>,
+        reported: bool,
+    ) -> (Vec<egui::epaint::ClippedShape>, egui::accesskit::TreeUpdate) {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut state = egui_ltreeview::TreeViewState::<u32>::default();
+        let mut last = None;
+        for _ in 0..2 {
+            let events = pointer
+                .map(|at| vec![egui::Event::PointerMoved(at)])
+                .unwrap_or_default();
+            let output = ctx.run_headless(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(400.0, 300.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    TreeView::new(ui.make_persistent_id("closer_probe")).show_state(
+                        ui,
+                        &mut state,
+                        |builder| {
+                            let mut row = NodeBuilder::dir(7_u32)
+                                .label("oak  (Cuboid)")
+                                .default_open(open);
+                            if reported {
+                                let node = egui::Id::new(7_u32);
+                                row = row.closer(move |ui, s| reported_closer(ui, node, s));
+                            }
+                            if builder.node(row) {
+                                builder.leaf(8_u32, "Cuboid  #0");
+                            }
+                            builder.close_dir();
+                        },
+                    );
+                },
+            );
+            last = Some(output);
+        }
+        let output = last.expect("two passes ran");
+        let update = output
+            .platform_output
+            .accesskit_update
+            .expect("AccessKit is on");
+        (output.shapes, update)
+    }
+
+    /// The disclosure triangle in a pass's tree: whether it says the row is
+    /// open, and where it is.
+    fn triangle(update: &egui::accesskit::TreeUpdate) -> Option<(Option<bool>, egui::Rect)> {
+        update.nodes.iter().find_map(|(_, node)| {
+            (node.role() == egui::accesskit::Role::DisclosureTriangle).then(|| {
+                let b = node.bounds().expect("the triangle says where it is");
+                (
+                    node.is_expanded(),
+                    egui::Rect::from_min_max(
+                        egui::pos2(b.x0 as f32, b.y0 as f32),
+                        egui::pos2(b.x1 as f32, b.y1 as f32),
+                    ),
+                )
+            })
+        })
+    }
+
+    /// #2010: the closer the editor's rows wear draws exactly what the
+    /// widget's own draws - closed and open, at rest and under the pointer -
+    /// so a person sees nothing of what it adds. And what it adds is there:
+    /// a disclosure triangle on the AccessKit tree, saying whether the row
+    /// is open, over the closer's own area, where the widget's default
+    /// closer leaves nothing.
+    #[test]
+    fn the_reported_closer_draws_what_the_default_does() {
+        for open in [false, true] {
+            let (_, update) = closer_pass(open, None, true);
+            let (expanded, area) = triangle(&update).expect("the row's triangle is reported");
+            assert_eq!(expanded, Some(open), "open {open}");
+            assert!(
+                area.width() > 4.0 && area.height() > 4.0,
+                "a pointer can land on it: {area:?}"
+            );
+            let (_, plain) = closer_pass(open, None, false);
+            assert!(
+                triangle(&plain).is_none(),
+                "the default closer is only painted"
+            );
+            for pointer in [None, Some(area.center())] {
+                let (ours, _) = closer_pass(open, pointer, true);
+                let (theirs, _) = closer_pass(open, pointer, false);
+                assert!(!ours.is_empty(), "the row is drawn");
+                assert_eq!(ours, theirs, "open {open}, pointer {pointer:?}");
+            }
+        }
+        // The hover is part of what was compared: under the pointer the
+        // triangle takes the hovered colour, and the rows differ from rest.
+        let (_, update) = closer_pass(false, None, true);
+        let (_, area) = triangle(&update).expect("reported");
+        assert_ne!(
+            closer_pass(false, Some(area.center()), true).0,
+            closer_pass(false, None, true).0,
+            "the pointer over the closer changes what is drawn"
         );
     }
 }

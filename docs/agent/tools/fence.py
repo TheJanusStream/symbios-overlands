@@ -95,7 +95,7 @@ def main():
     flat = [p for r in ends for p in r]
     xs, zs = [p[0] for p in flat], [p[1] for p in flat]
     ox, oz = (min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2
-    heights, water = ground(did, record, flat + [(ox, oz)])
+    heights, _ = ground(did, record, flat + [(ox, oz)])
     origin_ground = heights.pop()
     oy = min(heights)
     far = max(math.hypot(x - ox, z - oz) for x, z in flat)
@@ -136,8 +136,9 @@ def main():
              "snap_to_terrain": False, "transform": {"translation": [w(ox), w(oy), w(oz)]}}
     os.makedirs(out_dir, exist_ok=True)
     gp, pp = os.path.join(out_dir, f"{name}.gen.json"), os.path.join(out_dir, f"{name}.place.json")
-    json.dump(gen, open(gp, "w"))
-    json.dump(place, open(pp, "w"))
+    with open(gp, "w") as gen_file, open(pp, "w") as place_file:
+        json.dump(gen, gen_file)
+        json.dump(place, place_file)
     print(f"{name}: {len(runs)} run(s), {len(parts) + 1} parts with the root, origin ({ox:.1f}, {oy:.2f}, {oz:.1f})")
     print(f"wrote {gp} and {pp}")
 
