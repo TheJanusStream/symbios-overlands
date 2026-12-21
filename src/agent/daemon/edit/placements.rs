@@ -291,17 +291,23 @@ pub(super) fn place(
     // suffix of it, is shared; one that differs is never overwritten; a
     // course gate is never shared (#1991).
     let (key, added, gate) = match generator {
-        None => (what.to_owned(), false, false),
+        None => (what.to_owned(), false, Own::Shared),
         Some(generator) => {
             if !is_drop_placeable(&generator) {
                 return Err(format!("{what} is not something that can stand in a world"));
             }
-            let gate = crate::play::check::holds_a_course_gate(&generator);
-            let generator = settled(what, generator);
+            let gate = if crate::play::check::holds_a_course_gate(&generator) {
+                Own::Gate
+            } else if crate::catalogue::items::play::keeps_its_own_item(&generator) {
+                Own::Named
+            } else {
+                Own::Shared
+            };
+            let mut generator = settled(what, generator);
             let key = crate::ui::inventory::choose_room_generator_key(
                 &record.generators,
                 what,
-                &generator,
+                &mut generator,
             );
             let added = !record.generators.contains_key(&key);
             if added {
@@ -316,6 +322,30 @@ pub(super) fn place(
             (key, added, gate)
         }
     };
+    // A game works without being placed (#2021 critic L6): it joins the
+    // world's items, if it is not there already, and nothing stands at the
+    // point - an anchor that draws nothing is only clutter.
+    if record
+        .generators
+        .get(&key)
+        .is_some_and(|held| !crate::ui::room::construct::wants_a_placement(held.kind_tag()))
+    {
+        if added {
+            super::write_room(world, record, format!("add of {key}"))?;
+        }
+        return Ok(json!({
+            "added": {
+                "name": key,
+                "generator": format!("/generators/{}", key.replace('~', "~0").replace('/', "~1")),
+                "from": from,
+                "new": added,
+            },
+            "note": format!(
+                "a game works without being placed: it is in this world as {key:?}, and nothing \
+                 stands at the point"
+            ),
+        }));
+    }
     let point = match at {
         Some(at) => Vec2::from_array(at),
         None => {
@@ -395,7 +425,7 @@ fn find(
         return from_inventory(inventory.ok_or_else(super::inventory::not_loaded)?, what);
     }
     let copied_afresh = |held: &Generator| {
-        crate::play::check::holds_a_course_gate(held)
+        crate::catalogue::items::play::keeps_its_own_item(held)
             && record.placements.iter().any(|placement| {
                 matches!(placement, Placement::Absolute { generator_ref, .. } if generator_ref == what)
             })
@@ -529,8 +559,10 @@ fn past_the_ceiling(what: &str, key: &str, generator: &Generator) -> Option<Stri
 /// differ: the world holds a different tree under the name, so this one
 /// was keyed apart, as a drop keys it - or the sanitiser cleaned the name.
 /// A course `gate` is keyed apart from every other copy (#1991), so its
-/// answer says how to give it its own place in the course.
-fn keyed_apart(what: &str, key: &str, gate: bool) -> Option<String> {
+/// answer says how to give it its own place in the course; so is a piece
+/// a game names one by one (#2021), whose answer gives the name a rule
+/// calls it by.
+fn keyed_apart(what: &str, key: &str, gate: Own) -> Option<String> {
     use crate::pds::{limits::MAX_GENERATOR_NAME_CHARS, sanitize::names::with_suffix};
     if key == what {
         return None;
@@ -538,7 +570,12 @@ fn keyed_apart(what: &str, key: &str, gate: bool) -> Option<String> {
     let clean = with_suffix(what, "", MAX_GENERATOR_NAME_CHARS);
     Some(if key == clean {
         format!("the name is kept as {key:?}, as the world's record keeps names")
-    } else if gate {
+    } else if gate == Own::Named {
+        format!(
+            "a piece a game's rules name is a thing of its own each time it is placed, so \
+             this one is kept as {key:?}: a rule names it by that name"
+        )
+    } else if gate == Own::Gate {
         let pointer = format!("/generators/{}", key.replace('~', "~0").replace('/', "~1"));
         format!(
             "a course gate is a thing of its own each time it is placed, so this one is kept \
@@ -551,6 +588,19 @@ fn keyed_apart(what: &str, key: &str, gate: bool) -> Option<String> {
              as {key:?}: `agent place {key:?}` places another of it"
         )
     })
+}
+
+/// Whether a placed tree is keyed an item of its own each time
+/// ([`crate::catalogue::items::play::keeps_its_own_item`]), and why: what
+/// [`keyed_apart`] says of the key.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Own {
+    /// Shared between placements, as most trees are.
+    Shared,
+    /// A course gate (#1991).
+    Gate,
+    /// A piece a game names one by one (#2021).
+    Named,
 }
 
 /// When `what` placed from the world also names an inventory thing whose
@@ -994,6 +1044,93 @@ mod tests {
             place(app.world_mut(), "play_coin", Some([6.0, 5.0]), None, false).expect("placed");
         assert_eq!(again["placed"]["from"], "world");
         assert_eq!(again["placed"]["name"], "play_coin");
+    }
+
+    /// #2021: each place of a piece a game names one by one - one holding
+    /// an area, a kit's lit piece - is an item of its own, its answer
+    /// giving the name a rule calls it by.
+    #[test]
+    fn each_place_of_a_piece_a_game_names_is_an_item_of_its_own() {
+        let (mut app, _) = app_in(AGENT);
+        for slug in [
+            "play_pressure_plate",
+            "play_shrine",
+            "play_flame",
+            "play_beacon",
+        ] {
+            let mut names = Vec::new();
+            for along in [20.0, 40.0] {
+                let placed =
+                    place(app.world_mut(), slug, Some([along, 10.0]), None, false).expect("placed");
+                assert_eq!(placed["placed"]["from"], "catalogue", "{slug}");
+                if !names.is_empty() {
+                    let adjusted = placed["adjusted"].as_str().expect("the answer says why");
+                    assert!(
+                        adjusted.contains("a rule names it by that name"),
+                        "{adjusted}"
+                    );
+                }
+                names.push(
+                    placed["placed"]["name"]
+                        .as_str()
+                        .expect("a name")
+                        .to_owned(),
+                );
+            }
+            assert_eq!(names, [slug.to_owned(), format!("{slug}_2")]);
+        }
+    }
+
+    /// #2021: a game placed from the inventory under a name the world holds
+    /// for another tree is keyed apart, and its own start over names the
+    /// copy.
+    #[test]
+    fn a_game_placed_under_a_taken_name_starts_its_copy_over() {
+        use crate::pds::{GameParts, Rule, RuleAction, RuleTrigger, RulesParams};
+        let mut app = given_a_cottage(AGENT);
+        let game = Generator::from_kind(GeneratorKind::Rules(RulesParams {
+            rules: vec![Rule::new(
+                RuleTrigger::VisitBegan(Default::default()),
+                vec![RuleAction::StartOver(GameParts {
+                    game: "Tower".into(),
+                    ..Default::default()
+                })],
+            )],
+            ..Default::default()
+        }));
+        assert!(
+            app.world_mut()
+                .resource_mut::<LiveInventoryRecord>()
+                .0
+                .put_item("Tower".into(), game, None)
+        );
+        app.world_mut()
+            .resource_mut::<LiveRoomRecord>()
+            .0
+            .generators
+            .insert("Tower".into(), Generator::default_cuboid());
+        let placements = record(&app).placements.len();
+        let placed = place(app.world_mut(), "Tower", Some([3.0, 3.0]), None, true).expect("placed");
+        assert_eq!(placed["added"]["name"], "Tower_2");
+        assert_eq!(placed["added"]["new"], true);
+        let GeneratorKind::Rules(copy) = &record(&app).generators["Tower_2"].kind else {
+            panic!("the copy is a game");
+        };
+        assert_eq!(copy.rules[0].then[0].game(), Some("Tower_2"));
+        // A game works without being placed (#2021 critic L6): nothing
+        // stands at the point, and a second place of the world's game
+        // changes nothing.
+        assert_eq!(record(&app).placements.len(), placements, "no placement");
+        assert!(
+            placed["note"]
+                .as_str()
+                .unwrap()
+                .contains("works without being placed")
+        );
+        let again =
+            place(app.world_mut(), "Tower_2", Some([3.0, 3.0]), None, false).expect("answered");
+        assert_eq!(again["added"]["new"], false);
+        assert_eq!(record(&app).placements.len(), placements);
     }
 
     /// With no point, a thing lands ahead of the agent, clear of its body

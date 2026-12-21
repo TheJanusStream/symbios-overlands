@@ -243,9 +243,10 @@ pub enum Request {
     /// Stand just before the start of the course `course`, facing through
     /// it (#2013).
     PlayStart { course: String },
-    /// Start the hunt `hunt` over: forget this visitor's finds in it
-    /// (#2013).
-    PlayReset { hunt: String },
+    /// Start `name` over (#2013, #2021): the hunt of that name - this
+    /// visitor's finds in it forgotten - the game of that name, or both
+    /// when both use it.
+    PlayReset { name: String },
 }
 
 /// A play command (#2012, #2013), as the world answers it.
@@ -253,7 +254,7 @@ pub enum Request {
 pub enum PlayRequest {
     Check,
     Start { course: String },
-    Reset { hunt: String },
+    Reset { name: String },
 }
 
 /// An interface command (#1424), as the world answers it.
@@ -687,8 +688,8 @@ impl Request {
             Self::PlayStart { course } => {
                 Route::World(WorldRequest::Play(PlayRequest::Start { course }))
             }
-            Self::PlayReset { hunt } => {
-                Route::World(WorldRequest::Play(PlayRequest::Reset { hunt }))
+            Self::PlayReset { name } => {
+                Route::World(WorldRequest::Play(PlayRequest::Reset { name }))
             }
         }
     }
@@ -1147,10 +1148,20 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&Request::PlayReset {
-                hunt: "Lost seeds".into()
+                name: "Lost seeds".into()
             })
             .unwrap(),
-            r#"{"command":"play_reset","hunt":"Lost seeds"}"#
+            r#"{"command":"play_reset","name":"Lost seeds"}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<Request>(r#"{"command":"play_reset","name":"Tower"}"#).unwrap(),
+            Request::PlayReset {
+                name: "Tower".into()
+            }
+        );
+        assert!(
+            serde_json::from_str::<Request>(r#"{"command":"play_reset"}"#).is_err(),
+            "a reset names a hunt or a game"
         );
         assert!(serde_json::from_str::<Request>(r#"{"command":"play_start"}"#).is_err());
         for (request, routed) in [
@@ -1160,8 +1171,8 @@ mod tests {
                 PlayRequest::Start { course: "a".into() },
             ),
             (
-                Request::PlayReset { hunt: "b".into() },
-                PlayRequest::Reset { hunt: "b".into() },
+                Request::PlayReset { name: "b".into() },
+                PlayRequest::Reset { name: "b".into() },
             ),
         ] {
             let Route::World(world) = request.route() else {

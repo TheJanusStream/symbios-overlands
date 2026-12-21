@@ -137,7 +137,8 @@ pub(super) fn apply_kind_change(node: &mut Generator, kind_tag: &'static str) {
 /// Kind tags eligible at the **root** of a room generator tree: every
 /// primitive plus LSystem / Shape / Portal / Terrain, and the play kit's
 /// course zone and collectible (#1990), which run only where an absolute
-/// placement stands them. Water is excluded (child-only). Terrain *is*
+/// placement stands them, and a game's rules (#2021), which run unplaced
+/// and are offered at the root only. Water is excluded (child-only). Terrain *is*
 /// offered at root - promoting an existing root to Terrain turns the named
 /// generator into a region blueprint.
 pub(crate) const ROOM_ROOT_KINDS: &[&str] = &[
@@ -164,6 +165,7 @@ pub(crate) const ROOM_ROOT_KINDS: &[&str] = &[
     "Portal",
     "Zone",
     "Collectible",
+    "Rules",
     "Terrain",
 ];
 
@@ -250,6 +252,8 @@ pub(crate) fn make_default_for_kind(kind: &str) -> GeneratorKind {
         // course, which does nothing until its panel names one.
         "Zone" => GeneratorKind::Zone(Default::default()),
         "Collectible" => GeneratorKind::Collectible(Default::default()),
+        // A game with no rules yet (#2021): its panel adds the first.
+        "Rules" => GeneratorKind::Rules(Default::default()),
         "Terrain" => GeneratorKind::Terrain(Default::default()),
         "Water" => GeneratorKind::Water {
             surface: WaterSurface::default(),
@@ -271,6 +275,24 @@ pub(crate) fn make_default_for_kind(kind: &str) -> GeneratorKind {
         "ParticleSystem" => GeneratorKind::default_particles(),
         _ => GeneratorKind::default_cuboid(),
     }
+}
+
+/// The name a new item of `kind_tag` is made unique from: the kind's tag
+/// in lower case, and for a game's rules "Game" (#2021) - a rule names a
+/// game by it (`start_over`), so it reads as a name.
+pub(crate) fn new_item_prefix(kind_tag: &str) -> String {
+    match kind_tag {
+        "Rules" => "Game".to_owned(),
+        other => other.to_lowercase(),
+    }
+}
+
+/// Whether an item of `kind_tag` does anything only where a placement
+/// stands it: everything but a game's rules (#2021), which run as the
+/// visit begins, wherever they are. A surface that creates an item AT a
+/// point (the scene's "Create new…") offers only these.
+pub(crate) fn wants_a_placement(kind_tag: &str) -> bool {
+    kind_tag != "Rules"
 }
 
 /// Slim material editor for a single primitive's `SovereignMaterialSettings`.
@@ -572,6 +594,24 @@ mod kind_change_tests {
                 .all(|child| child.kind.kind_tag() == "Cuboid"),
             "an avatar's play pieces become boxes"
         );
+    }
+
+    /// #2021: a game's rules are offered at a world's root only - a new
+    /// one named "Game", made unique, with no rules yet - and never as a
+    /// part or on an avatar; nothing places a game at a point.
+    #[test]
+    fn a_game_is_offered_at_a_root_only_and_named_game() {
+        assert!(ROOM_ROOT_KINDS.contains(&"Rules"));
+        assert!(!ROOM_CHILD_KINDS.contains(&"Rules"));
+        assert!(!AVATAR_KINDS.contains(&"Rules"));
+        let GeneratorKind::Rules(game) = make_default_for_kind("Rules") else {
+            panic!("Rules makes a game");
+        };
+        assert!(game.rules.is_empty(), "no rules yet");
+        assert_eq!(new_item_prefix("Rules"), "Game");
+        assert_eq!(new_item_prefix("Cuboid"), "cuboid");
+        assert!(!wants_a_placement("Rules"));
+        assert!(wants_a_placement("Zone"));
     }
 
     /// The one genuinely lossy switch used to strand the children in the

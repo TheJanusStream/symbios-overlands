@@ -986,7 +986,9 @@ own settings. Where to lay them in the land is in [region.md](region.md),
 under "Courses and hunts".
 
 - **A course zone**, `network.symbios.gen.zone`: a volume with a role.
-  `role` is `start`, `gate` (the default, left off the wire) or `finish`;
+  `role` is `start`, `gate` (the default, left off the wire) or `finish` -
+  or `area`, a zone of no course that a game's rules name (see "Games"
+  below);
   `order` is a gate's place, 1 to 32 (default 1); `course` is the name its
   start, gates and finish share, at most 32 characters - a zone with none
   does nothing. `shape` is `box` (default) or `cylinder`; `size` is always
@@ -1081,7 +1083,7 @@ under "Courses and hunts".
   hunt's count, its found tokens coming back. Only an edit, a rebuild or
   leaving the world resets a hunt: a respawn, a go-to, a portal or a body
   swap leaves it be, so a long hunt survives them. To run a finished hunt
-  again, `A play reset <hunt>` (below); renaming it and back, two edits,
+  again, `A play reset <name>` (below); renaming it and back, two edits,
   was the way before it. Nothing is detected while the world is still
   building, so `look` until `world_building` is false before a run. Photo
   mode and dialogs pause the clock. The clock counts the physics' own
@@ -1137,11 +1139,16 @@ under "Courses and hunts".
   with no finish standing, which cannot be run. Its answer names the
   `position` you land at, the `facing` as `[x, z]`, `heading_deg` and
   `events_seq`.
-  **`A play reset <hunt>`** forgets your finds in that hunt: its tokens
+  A start a game's rules hide is not gone to; a course whose every start
+  a game hides is refused, naming the game.
+  **`A play reset <name>`** starts a hunt or a game over by its name, both
+  when both use it. A hunt: your finds in it are forgotten - its tokens
   show again and its count and clock start over, its best time, the other
-  hunts and a run under way untouched; the answer counts the `forgotten`.
-  People find both under the toolbar chip's Courses and hunts menu. A name
-  that runs nothing is refused with the names that do.
+  hunts and a run under way untouched. A game: see "Games" below. The
+  answer says what started over (`started_over`: `hunt`, `game`) and
+  counts the `forgotten`. People find both under the toolbar chip's
+  Courses and hunts menu. A name that runs nothing is refused with the
+  hunts and the games there are.
 - **The events tell a run as it goes** (#2012): `events` carries
   `run_started` (`course`, `gates`), `gate_passed` (`passed` of `gates`),
   `finish_too_early` (`gates_left`), `run_finished` (`seconds`,
@@ -1177,6 +1184,155 @@ under "Courses and hunts".
   Seeds took 766.69 s with the route found leg by leg and 184.76 s as one
   scripted walk of 30 legs, reading `status` only at the tokens (live
   session 30).
+
+## Games
+
+A **game** is a list of rules - "when this happens, do that" - picked from
+fixed lists, never written in a language (Play Kit 2, #2019 to #2021). It is
+an item of its own, `network.symbios.gen.rules`, named in the World
+Editor's list by the game's name; it draws nothing and **works without
+being placed**: `room set` it and it runs. `A place` of a game from the
+inventory adds it to the world's items and places nothing, answering
+`added` (`name`, `generator`, `from`, `new`) and a `note` instead of
+`placed`. It names other things by their
+names in that list: the pieces it shows and hides, the areas it listens to,
+the games it starts over. Every visitor runs it on their own computer, as
+courses and hunts run: what it shows, hides and times is that visitor's
+alone.
+
+- **An area** is a zone of the role `area`: entered or left, it sets off a
+  game's rules; it belongs to no course, and its `course`, `order` and
+  `vehicles` are ignored (the check warns of them). It draws nothing for
+  visitors, whatever its `look`. A rule names it by its item's name, and
+  only a placement of its own makes it run. The catalogue's
+  `play_pressure_plate` (a stone plate with an area 1.3 by 2 by 1.3 m over
+  it) and `play_shrine` (a pedestal in a ring of stones, with an area 4 m
+  across) are ready ones; `play_flame` (a small lit flame on an ember bed,
+  to set in a lantern or on a brazier) and `play_beacon` (a post with a lit
+  top) are pieces to show and hide. **Each `place` of one of these four
+  from the catalogue or the inventory is an item of its own**
+  (`play_flame`, `play_flame_2`, ...), as a gate is, so a rule names each.
+  A `place` by the name of an item only the world holds - no catalogue
+  slug, no inventory item, such as a plate made with `room set` as
+  `plate_1` - places that same item again: its two placements are one
+  piece to a rule, both reacting together.
+- **The shape**: `rules`, at most 16, each
+  `{"when": {...}, "then": [...], "wrong": [...], "repeat": "once"}`.
+  `when` is the trigger, tagged by `on`; `then` the actions, at most 8,
+  each tagged by `do`; `wrong` the actions for a wrong step of an order of
+  areas, at most 8 (kept, and never run, on any other trigger); `repeat`
+  `once` (the default, off the wire: once a visit, again only after a
+  start over) or `every`. Names of pieces, areas and games are the World
+  Editor's item names; a hunt, a course and a timer at most 32 characters.
+- **Triggers** (`on`): `visit_began` (on arrival, after every edit, and
+  when the game starts over: where a game says what starts hidden);
+  `entered` (`areas`, 1 to 8; `mode` `any` - the default, any one of them -
+  `all`, every one in any order, or `order`, in the listed order, where
+  entering a listed area out of order starts the order again and runs
+  `wrong`); `left` (`areas`, any one); `piece_found` and `hunt_completed`
+  (`hunt`); `run_started` and `run_finished` (`course`); `gate_passed`
+  (`course`, and `gate`, an order 1 to 32, or none for any gate);
+  `timer_ran_out` (`timer`).
+- **Actions** (`do`): `show` and `hide` (`piece`: an item placed one by
+  one; a hidden piece is not drawn, does not collide, is not entered or
+  found, and its lights, sounds and particles stop); `sound` (`sound`:
+  `chime`, `bell`, `gong`, `door`, `click`, `buzz` or `fanfare`, always
+  written); `message` (`text`, at most 140 characters, a line on the
+  screen); `move_to` (`area`: set down in it); `back_to_gate` (`course`:
+  back before the last gate passed of a run under way, or its start);
+  `start_timer` (`timer`, `seconds` 1 to 3600, default 60, always
+  written; started again if running) and `stop_timer` (`timer`);
+  `stop_run` (the run under way ends, without a time); `start_over`
+  (`game`).
+- **A field or a value this build does not know** makes the whole game
+  inert, doing nothing, and refuses the save, as for a zone: spell them
+  exactly as above. The World Editor then shows the game read-only.
+
+The Tower escape - three plates stepped on in order open the bars, against
+a five-minute clock started at the tower's door:
+
+```text
+A room set /generators/plate_1 '{"$type": "network.symbios.gen.zone", "role": "area", "look": "none", "size": [13000, 20000, 13000]}'
+A place plate_1 --at 10 0
+```
+
+and `plate_2`, `plate_3`, `tower` (the tower's floor) and `door` (outside
+it) alike, each sized to its spot, `bars` any item placed one by one, then
+the game:
+
+```text
+A room set /generators/Tower '{"$type": "network.symbios.gen.rules", "rules": [
+  {"when": {"on": "entered", "areas": ["tower"]},
+   "then": [{"do": "start_timer", "timer": "Escape", "seconds": 300},
+            {"do": "message", "text": "Three plates, one order. The bars fall when it is right."}]},
+  {"when": {"on": "entered", "areas": ["plate_1", "plate_2", "plate_3"], "mode": "order"},
+   "then": [{"do": "hide", "piece": "bars"}, {"do": "stop_timer", "timer": "Escape"},
+            {"do": "sound", "sound": "gong"}],
+   "wrong": [{"do": "sound", "sound": "buzz"}]},
+  {"when": {"on": "timer_ran_out", "timer": "Escape"},
+   "then": [{"do": "message", "text": "Time is up."}, {"do": "move_to", "area": "door"},
+            {"do": "start_over", "game": "Tower"}]}]}'
+```
+
+**How the rules run** (the runtime of #2020):
+
+- Games run in name order, the rules of a game in list order, a rule's
+  actions in list order. Each game answers each happening in a chain of its
+  own - the rules it fires and all they set off in the same step (a
+  `start_over` runs its game's `visit_began` rules again) - cut at 32
+  firings, the rest of the chain dropped, so a game that loops does not
+  keep another's rules from running; a step holds at most 256 firings, all
+  chains together, and nothing more runs in it past them. The check warns
+  of the loops it can see.
+- **A start over** of a game starts over every game whose triggers name a
+  hunt or a course its triggers name, and in turn every game sharing one
+  with those, each once a step: all of them are reset first - fired marks,
+  timers, effects, the hunts their triggers name, a run of a course their
+  triggers name - then each one's `visit_began` rules run, in name order.
+  Only triggers count: a game whose actions alone name a course (a lava
+  game's `back_to_gate`) does not end that course's run when it starts
+  over.
+- **Arrival and every edit start everything over**: every `room set` or
+  `place` that rebuilds the world starts every game over.
+- **A rule's move** (`move_to`, `back_to_gate`) is not an entry or an exit
+  of the areas it leaves or lands in, and keeps a run going. It does not
+  happen on arrival, a rebuild or an edit - so in a `visit_began` rule it
+  moves only when the game is started over, which the check warns of - nor
+  during a journey.
+- **A timer** counts the physics' own steps; one stopped, or started again,
+  in the step it runs out does not run out.
+- **A hidden piece still counts** in its hunt's size and its course's
+  shape, though it is not drawn, does not collide, is not entered or found,
+  and its lights, sounds and particles stop. A hidden piece's water still
+  holds, and is still swum in (#2023): the check warns of it. A token
+  hidden as the visit begins and shown only when its own hunt is completed,
+  or when a piece of it is found with no other to find first, can never be
+  found: a problem.
+- While the World Editor is open on your world, a hidden piece is drawn so
+  it can be picked and moved - still walk-through, never entered or found -
+  boxed with `hidden by <game>` over it, and its row in the item list says
+  so; closing the editor hides it again.
+
+**What an agent reads**:
+
+- `A play check` lists every game under `games`, with its check (`ready`,
+  `problems`, `warnings`, `summary`) and its count of `rules`, and every
+  item holding an area under `areas`, each with `at`, the centres of its
+  areas placed one by one.
+- `status.play.timers`: each timer running, `timer` and `seconds_left`;
+  `status.play.hidden`: each `piece` a game hides, with the `game` hiding
+  it. An entry of `status.nearby[]` a game hides says `hidden: true`.
+- The events: `rule_fired` (`game`, `rule` counted from 1, `wrong` for a
+  wrong step), `timer_started` (`timer`, `seconds`), `timer_stopped`
+  (`timer`, by a rule or its game starting over) and `timer_ran_out`
+  (`timer`), in the order they happened, after the play events of the
+  same frame: a `piece_found` comes before the `rule_fired` it set off.
+- `A play reset <game>` starts the game over (above).
+- `tools/playtest.py route plate_1 plate_2 plate_3 --reset Tower` starts
+  the game over, walks to each area in turn (its `at` from `play check`)
+  and reports, leg by leg, the rules fired, the timers started, stopped or
+  run out, and what is hidden after; it exits 0 when every leg was reached
+  ([tools/README.md](tools/README.md)).
 
 ## A build, start to finish
 

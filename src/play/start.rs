@@ -115,6 +115,30 @@ pub fn has_finish<'a>(
         .any(|(zone, _)| zone.course == course && zone.role == ZoneRole::Finish)
 }
 
+/// The game hiding every start of `course` (#2021), among `zones` (each
+/// with the item that places it, where an item does): `Some` when the
+/// course has a start and a game's rules hide each one - the first start's
+/// game - so neither the toolbar's "Go to the start of" nor the agent's
+/// `play start` offers it. Every other start is run from among the zones
+/// no game hides, as a rule's move back to a gate is
+/// (`rules::Ground::gate_spot`).
+pub fn starts_hidden_by<'a>(
+    course: &str,
+    zones: impl IntoIterator<Item = (&'a PlayZone, Option<&'a str>)>,
+    hidden: &'a super::rules::HiddenPieces,
+) -> Option<&'a str> {
+    let mut by = None;
+    for (zone, item) in zones {
+        if zone.course != course || zone.role != ZoneRole::Start {
+            continue;
+        }
+        // A start standing ends it: the course is gone to from there.
+        let game = item.and_then(|item| hidden.hidden_by(item))?;
+        by.get_or_insert(game);
+    }
+    by
+}
+
 /// The spot to run `course` from, among `zones` (each with its node's
 /// world affine): before its start - the one nearest `near` (the body)
 /// where it has several - facing its first gate, the lowest order, nearest
@@ -419,5 +443,37 @@ mod tests {
             size: ARCH,
         };
         assert_eq!(spot_before(&flat, &volume, None), None);
+    }
+
+    /// #2021: a course is offered from its starts no game hides; with every
+    /// start hidden, the game hiding the first is named.
+    #[test]
+    fn a_course_whose_every_start_is_hidden_names_the_game() {
+        use crate::play::rules::HiddenPieces;
+        let start = zone(ZoneRole::Start, 0, ARCH);
+        let gate = zone(ZoneRole::Gate, 1, ARCH);
+        let zones = [
+            (&start, Some("start_a")),
+            (&start, Some("start_b")),
+            (&gate, Some("gate")),
+        ];
+        let none = HiddenPieces::default();
+        assert_eq!(starts_hidden_by("loop", zones, &none), None);
+        let one = HiddenPieces::of(&[("start_a", "Tower")]);
+        assert_eq!(
+            starts_hidden_by("loop", zones, &one),
+            None,
+            "b still stands"
+        );
+        let both = HiddenPieces::of(&[("start_a", "Tower"), ("start_b", "Garden")]);
+        assert_eq!(starts_hidden_by("loop", zones, &both), Some("Tower"));
+        assert_eq!(
+            starts_hidden_by("other", zones, &both),
+            None,
+            "a course with no start is no hidden one"
+        );
+        // A start no item places (a copy) is never hidden.
+        let copies = [(&start, None)];
+        assert_eq!(starts_hidden_by("loop", copies, &both), None);
     }
 }

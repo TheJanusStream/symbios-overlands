@@ -1109,7 +1109,8 @@ class FakePlay:
             forgotten = sum(t["found"] for t in self.tokens)
             for token in self.tokens:
                 token["found"] = False
-            return ok({"hunt": "gold", "forgotten": forgotten, "events_seq": len(self.events)})
+            return ok({"name": args[2], "started_over": ["hunt"], "forgotten": forgotten,
+                       "events_seq": len(self.events)})
         if args[0] == "walk-to":
             return ok(self.walk(float(args[1]), float(args[2])))
         if args[0] == "drive":
@@ -1210,6 +1211,142 @@ class Playtest(unittest.TestCase):
         self.assertIn("gold: found 2 of 3 tokens", out)
         self.assertIn("UNREACHABLE: token at (20.00, 0.00) - the walk ended arrived 0.4 m short", out)
         self.assertIn("time: none", out)
+
+
+class FakeRoute:
+    """The agent as playtest.py's route meets it (#2021): `play check` answers three plates on a line
+    (x 10, 20 and 30) of the game Tower, whose door hides as the visit begins; entering the plates in
+    order fires its rules and shows the door, entering one out of order fires the wrong step. A plate
+    in `out_of_reach` stops the walk short of it."""
+
+    def __init__(self, clock):
+        self.clock, self.calls, self.events = clock, [], []
+        self.at = (0.0, 0.0)
+        self.next_plate = 1
+        self.hidden = [{"piece": "door", "game": "Tower"}]
+        self.out_of_reach = set()
+        self.delay = 0.0  # seconds after an arrival its events are written
+        self.pending = []  # (due, event), written once the clock passes due
+
+    def push(self, **event):
+        self.pending.append((self.clock.now + self.delay, event))
+
+    def write_due(self):
+        due = [event for at, event in self.pending if at <= self.clock.now]
+        self.pending = [(at, event) for at, event in self.pending if at > self.clock.now]
+        for event in due:
+            self.events.append(dict(event, seq=len(self.events) + 1, at=0))
+
+    def walk(self, x, z):
+        plate = round(x / 10.0)
+        if plate in self.out_of_reach:
+            return {"kind": "movement_ended", "outcome": "stuck", "distance_left_m": 3.0}
+        self.at = (x, z)
+        self.clock.now += 5.0
+        if plate == self.next_plate:
+            self.push(kind="rule_fired", game="Tower", rule=plate + 1, wrong=False)
+            if plate == 1:
+                self.push(kind="timer_started", timer="escape", seconds=90)
+            if plate == 3:
+                self.push(kind="timer_stopped", timer="escape")
+                self.hidden = []
+            self.next_plate += 1
+        else:
+            self.push(kind="rule_fired", game="Tower", rule=2, wrong=True)
+            self.next_plate = 1
+        return {"kind": "movement_ended", "outcome": "arrived", "distance_left_m": 0.4}
+
+    def __call__(self, *args, timeout=None):
+        self.calls.append(args)
+        self.write_due()
+        ok = lambda result: {"ok": True, "result": result}  # noqa: E731
+        if args[:2] == ("play", "check"):
+            return ok({"courses": [], "hunts": [], "games": [],
+                       "areas": [{"area": f"plate_{i}", "at": [[10.0 * i, 0.5, 0.0]]} for i in (1, 2, 3)]
+                       + [{"area": "unplaced", "at": []}],
+                       "world_building": False})
+        if args[:2] == ("play", "reset"):
+            self.next_plate, self.hidden = 1, [{"piece": "door", "game": "Tower"}]
+            return ok({"name": args[2], "started_over": ["game"], "forgotten": 0,
+                       "events_seq": len(self.events)})
+        if args[0] == "walk-to":
+            return ok(self.walk(float(args[1]), float(args[2])))
+        if args[0] == "status":
+            return ok({"position": [self.at[0], 1.0, self.at[1]], "play": {"hidden": self.hidden}})
+        if args[0] == "events":
+            since = int(args[2])
+            new = [e for e in self.events if e["seq"] > since]
+            return ok({"events": new, "next": new[-1]["seq"] if new else max(since, len(self.events)),
+                       "missed": 0, "restarted": False})
+        raise AssertionError(f"unexpected command {args}")
+
+
+class PlaytestRoute(unittest.TestCase):
+    """playtest.py route against a fake agent playing the Tower's plates (#2021)."""
+
+    def setUp(self):
+        self.clock = Clock()
+        self.agent = FakeRoute(self.clock)
+        for patch in (mock.patch.object(playtest, "time", self.clock),
+                      mock.patch.object(playtest.agentlib, "agent", self.agent)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def play(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = playtest.main(list(argv))
+        return code, out.getvalue()
+
+    def test_a_route_reports_each_legs_rules_timers_and_what_is_hidden(self):
+        code, out = self.play("route", "plate_1", "plate_2", "plate_3", "--reset", "Tower")
+        self.assertEqual(code, 0, out)
+        self.assertIn(("play", "reset", "Tower"), self.agent.calls)
+        self.assertIn("Tower: started over (game)", out)
+        self.assertIn("leg 1: plate_1 - reached\n  Tower rule 2\n  timer escape started: 90 s\n"
+                      "  hidden after: door (Tower)", out)
+        self.assertIn("leg 3: plate_3 - reached\n  Tower rule 4\n  timer escape stopped\n"
+                      "  hidden after: nothing", out)
+        self.assertIn("reached 3 of 3 areas", out)
+        walks = [(float(a[1]), float(a[2])) for a in self.agent.calls if a[0] == "walk-to"]
+        self.assertEqual(walks, [(10.0, 0.0), (20.0, 0.0), (30.0, 0.0)])
+
+    def test_a_leg_waits_for_the_rules_set_off_after_arrival(self):
+        # The rules fire half a second after a walk ends; the walk's own ending is already written,
+        # so only a sleep before the read keeps them in their leg (#2021 critic L7).
+        self.agent.delay = 0.5
+        code, out = self.play("route", "plate_1", "plate_2")
+        self.assertEqual(code, 0, out)
+        self.assertIn("leg 1: plate_1 - reached\n  Tower rule 2\n  timer escape started: 90 s\n", out)
+        self.assertIn("leg 2: plate_2 - reached\n  Tower rule 3\n", out)
+
+    def test_with_no_settle_a_late_rule_lands_in_the_next_leg(self):
+        self.agent.delay = 0.5
+        code, out = self.play("route", "plate_1", "plate_2", "--settle", "0")
+        self.assertEqual(code, 0, out)
+        self.assertIn("leg 1: plate_1 - reached\n  hidden after: door (Tower)", out)
+        self.assertIn("leg 2: plate_2 - reached\n  Tower rule 2\n  timer escape started: 90 s\n", out)
+
+    def test_a_wrong_step_is_reported_as_one(self):
+        code, out = self.play("route", "plate_2")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn(("play", "reset"), [a[:2] for a in self.agent.calls])
+        self.assertIn("leg 1: plate_2 - reached\n  Tower rule 2 on a wrong step", out)
+
+    def test_a_leg_not_reached_says_how_and_fails_the_route(self):
+        self.agent.out_of_reach = {2}
+        code, out = self.play("route", "plate_1", "plate_2")
+        self.assertEqual(code, 1, out)
+        self.assertIn("leg 2: plate_2 - NOT REACHED: the walk ended stuck 3.0 m short", out)
+        self.assertIn("reached 1 of 2 areas", out)
+
+    def test_an_unknown_or_unplaced_area_is_refused_before_any_walk(self):
+        for area, said in (("plate_9", "'plate_1', 'plate_2', 'plate_3', 'unplaced'"),
+                           ("unplaced", "not placed one by one")):
+            with self.assertRaises(SystemExit) as stop:
+                self.play("route", area)
+            self.assertIn(said, str(stop.exception))
+        self.assertFalse([a for a in self.agent.calls if a[0] == "walk-to"])
 
 
 class AgentTimeout(unittest.TestCase):

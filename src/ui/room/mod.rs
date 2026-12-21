@@ -646,6 +646,9 @@ pub struct RoomEditorExtras<'w, 's> {
     /// The lakes the terrain's water layers draw (#1793), for the
     /// Generators tab's notes: worked out when they or the ground change.
     drawn_lakes: Local<'s, generators::DrawnLakes>,
+    /// The pieces the world's games hide now, and by which game (#2021):
+    /// the Generators tab's item list marks each.
+    hidden_pieces: Option<Res<'w, crate::play::rules::HiddenPieces>>,
 }
 
 /// The footer line while a terrain rebuild is in flight (#1249 f63).
@@ -763,6 +766,27 @@ pub fn mirror_placement_focus(
     if *focus != next {
         *focus = next;
     }
+}
+
+/// Mirror whether the World Editor is open on the owner's own world into
+/// [`crate::play::rules::EditorOpen`] (#2021), which the play kit's
+/// reconcile reads to show the owner the pieces a game hides
+/// ([`crate::play::rules::EDITOR_SIGHT`]). The gate is the ui layer's
+/// ([`crate::ui::toolbar::RoomEditAccess::can_edit_room`]), which only the
+/// editor's own surfaces read in code; the answer crosses, not the gate.
+///
+/// `PreUpdate`, unconditionally, as [`mirror_placement_focus`] is. The
+/// window's own close button is handled in the egui pass, in `PostUpdate`
+/// after this has run, so a close (or an open) shows on the next frame: a
+/// ghost drawn one frame longer, never a hidden piece drawn early, and the
+/// colliders never read this (#2021 critic L2). Written only when it
+/// changes (`set_if_neq`, #1338).
+pub fn mirror_editor_open(
+    access: Option<crate::ui::toolbar::RoomEditAccess>,
+    mut open: ResMut<crate::play::rules::EditorOpen>,
+) {
+    let next = access.as_ref().is_some_and(|access| access.can_edit_room());
+    open.set_if_neq(crate::play::rules::EditorOpen(next));
 }
 
 /// Publish [`crate::world_builder::spin::SpinHold`] - whether an editor has
@@ -1019,6 +1043,7 @@ pub fn room_admin_ui(
         mut undo_labels,
         mut face_pick,
         mut drawn_lakes,
+        hidden_pieces,
     } = extras;
     let (Some(session), Some(refresh_ctx), Some(room_did), Some(record)) =
         (session, refresh_ctx, room_did, room_record.as_mut())
@@ -1873,7 +1898,8 @@ pub fn room_admin_ui(
                             );
                             let mut tree_source = generators::RoomTreeSource::new(record_mut)
                                 .with_ground(heightmap.as_deref())
-                                .with_lakes(&drawn_lakes);
+                                .with_lakes(&drawn_lakes)
+                                .with_hidden(hidden_pieces.as_deref());
                             generators::draw_generators_tab(
                                 ui,
                                 &mut tree_source,
@@ -2471,6 +2497,46 @@ pub(crate) mod placement_focus_tests {
             None,
             "clearing the selection releases the focus"
         );
+    }
+
+    /// #2021: whether the World Editor shows the owner what a game hides is
+    /// the editor's own gate, mirrored: open only on the owner's own world
+    /// with the window open, closed again with the window or in a
+    /// stranger's world - and written only when it changes.
+    #[test]
+    fn the_editor_open_mirror_follows_the_access_gate_and_stamps_only_a_change() {
+        use crate::play::rules::EditorOpen;
+        let open = |app: &mut App| {
+            app.world_mut()
+                .run_system_once(mirror_editor_open)
+                .expect("the mirror runs");
+            app.world().resource::<EditorOpen>().0
+        };
+        let stamped = |app: &App| {
+            app.world()
+                .get_resource_change_ticks::<EditorOpen>()
+                .expect("the resource")
+                .changed
+        };
+        let mut app = App::new();
+        app.init_resource::<EditorOpen>();
+        assert!(!open(&mut app), "nothing to read, not open");
+        app.insert_resource(UiPanels {
+            world_editor: true,
+            ..Default::default()
+        });
+        app.insert_resource(session("did:plc:alice"));
+        app.insert_resource(CurrentRoomDid(String::from("did:plc:alice")));
+        assert!(open(&mut app), "the owner's own world, the window open");
+        let tick = stamped(&app);
+        app.world_mut().increment_change_tick();
+        assert!(open(&mut app));
+        assert_eq!(stamped(&app), tick, "the same answer stamps nothing");
+        app.insert_resource(CurrentRoomDid(String::from("did:plc:bob")));
+        assert!(!open(&mut app), "a stranger's world");
+        app.insert_resource(CurrentRoomDid(String::from("did:plc:alice")));
+        app.world_mut().resource_mut::<UiPanels>().world_editor = false;
+        assert!(!open(&mut app), "the window closed");
     }
 
     fn spin_held(app: &mut App) -> bool {

@@ -28,10 +28,14 @@ use super::super::widgets::{drag_u32, edit_srgb_rgb, text_draft_row, unrecognise
 /// What the tree's source knows of a play piece's world, read before the
 /// panel borrows the node: the names the world's pieces of its kind carry
 /// (courses for a zone, hunts for a collectible), and the check.
+///
+/// For a game's rules (#2021) the names are the world's games, and `game`
+/// holds every list its panel picks from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PlayFacts {
     pub(crate) names: Vec<String>,
     pub(crate) report: PlayReport,
+    pub(crate) game: Option<crate::play::check::GameChoices>,
 }
 
 /// What a play panel asks of the tree once the node is let go.
@@ -56,7 +60,7 @@ pub(super) const GAME_CHECK: &str = "Game check";
 pub(super) const GAME_READY: &str = "Ready to play.";
 
 /// The roles, as the panel offers them.
-const ROLES: [(ZoneRole, &str, &str); 3] = [
+const ROLES: [(ZoneRole, &str, &str); 4] = [
     (
         ZoneRole::Start,
         "Start",
@@ -71,6 +75,11 @@ const ROLES: [(ZoneRole, &str, &str); 3] = [
         ZoneRole::Finish,
         "Finish",
         "Entering it after the last gate ends the run with a time.",
+    ),
+    (
+        ZoneRole::Area,
+        "Area",
+        "Entered or left, it sets off a game's rules; it belongs to no course.",
     ),
 ];
 
@@ -178,7 +187,7 @@ pub(super) fn name_refusal(draft: &str) -> Option<String> {
 /// text field of the editor is), or picked from the names the world's
 /// pieces already carry. Written only when it changes.
 #[allow(clippy::too_many_arguments)]
-fn name_row(
+pub(super) fn name_row(
     ui: &mut egui::Ui,
     salt: &str,
     label: &str,
@@ -221,7 +230,7 @@ fn name_row(
 }
 
 /// A small weak line under a row.
-fn hint(ui: &mut egui::Ui, text: &str) {
+pub(super) fn hint(ui: &mut egui::Ui, text: &str) {
     ui.label(
         egui::RichText::new(text)
             .small()
@@ -230,9 +239,9 @@ fn hint(ui: &mut egui::Ui, text: &str) {
 }
 
 /// A game's rules (#2019), to read: how many, and each rule's trigger in a
-/// word with the count of its actions. Round 3 (#2021) builds the panel
-/// that edits them; meanwhile a game is edited in the Raw JSON tab, or by
-/// an agent.
+/// word with the count of its actions. What the panel shows of a game this
+/// build cannot read whole (`RulesParams::is_inert`, #2021): every other
+/// game is edited in [`super::game::draw_game_editor`].
 pub(super) fn draw_rules_summary(ui: &mut egui::Ui, game: &RulesParams) {
     let count =
         |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
@@ -261,7 +270,7 @@ pub(super) fn draw_rules_summary(ui: &mut egui::Ui, game: &RulesParams) {
     }
     hint(
         ui,
-        "No settings here yet - edit this game in the Raw JSON tab. It works without being \
+        "Read only: a build that knows all of this game edits it. It works without being \
          placed.",
     );
 }
@@ -278,6 +287,69 @@ fn side_drag(ui: &mut egui::Ui, label: &str, value: &mut f32) -> bool {
     .changed()
 }
 
+/// What an area ignores, taken off (#2021): its course, its gate order and
+/// its choice of bodies.
+fn clear_what_an_area_ignores(params: &mut ZoneParams) {
+    params.course.clear();
+    params.order = 1;
+    params.vehicles = ZoneVehicles::Any;
+}
+
+/// A zone's shape and size.
+fn draw_zone_volume(
+    ui: &mut egui::Ui,
+    params: &mut ZoneParams,
+    dirty: &mut bool,
+    undo_label: &mut crate::ui::undo::LabelSlot,
+) {
+    ui.add_space(4.0);
+    let was = params.shape;
+    if choice_row(
+        ui,
+        "Shape:",
+        &mut params.shape,
+        &SHAPES,
+        "zone shape",
+        dirty,
+        undo_label,
+    ) && was != ZoneShape::Cylinder
+        && params.shape == ZoneShape::Cylinder
+    {
+        // A cylinder's depth is its diameter, as the sanitiser holds it.
+        params.size.0[2] = params.size.0[0];
+    }
+    if params.shape == ZoneShape::Unknown {
+        unrecognised_value_line(ui, "shape", Some("the zone does nothing"));
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Size (m):");
+        let size = &mut params.size.0;
+        if params.shape == ZoneShape::Cylinder {
+            let mut diameter = size[0];
+            if side_drag(ui, "Diameter", &mut diameter) {
+                size[0] = diameter;
+                size[2] = diameter;
+                *dirty = true;
+            }
+            if side_drag(ui, "Height", &mut size[1]) {
+                *dirty = true;
+            }
+        } else {
+            for (label, axis) in ["Width", "Height", "Depth"].iter().zip(size.iter_mut()) {
+                if side_drag(ui, label, axis) {
+                    *dirty = true;
+                }
+            }
+        }
+    });
+    hint(
+        ui,
+        "The volume stands on the zone's origin, from it up to its height. A body enters it \
+         with its centre - about 1 m up for a walker - so a zone on the ground wants 1.2 m or \
+         more.",
+    );
+}
+
 /// The course zone's settings: role, course, gate order (with the
 /// renumber), shape and size, the bodies it admits, its look.
 pub(super) fn draw_zone_editor(
@@ -289,7 +361,7 @@ pub(super) fn draw_zone_editor(
     undo_label: &mut crate::ui::undo::LabelSlot,
     request: &mut Option<PlayRequest>,
 ) {
-    choice_row(
+    if choice_row(
         ui,
         "Role:",
         &mut params.role,
@@ -297,18 +369,43 @@ pub(super) fn draw_zone_editor(
         "zone role",
         dirty,
         undo_label,
-    );
+    ) && params.is_area()
+    {
+        // In the same edit (#2021): what an area ignores goes, as the check
+        // would otherwise warn of it.
+        clear_what_an_area_ignores(params);
+    }
     if params.role == ZoneRole::Unknown {
         unrecognised_value_line(ui, "role", Some("the zone does nothing"));
     }
     if params.is_area() {
-        // The role a game's rules name (#2019), offered here from #2021 on;
-        // one written by an agent or in the Raw JSON tab reads so meanwhile.
         hint(
             ui,
             "An area: it belongs to no course and sets off a game's rules, which name it by \
-             this item's name. Its course, gate order and bodies are ignored.",
+             this item's name.",
         );
+        // One written so by an agent or in the Raw JSON tab.
+        if !params.course.is_empty() || params.order != 1 || params.vehicles != ZoneVehicles::Any {
+            ui.horizontal_wrapped(|ui| {
+                hint(ui, "It has a course, a gate order or a choice of bodies set, which an area ignores.");
+                if ui
+                    .button("Clear them")
+                    .on_hover_text("Take the course, the gate order and the choice of bodies off.")
+                    .clicked()
+                {
+                    clear_what_an_area_ignores(params);
+                    undo_label.set("area clear".to_owned());
+                    *dirty = true;
+                }
+            });
+        }
+        draw_zone_volume(ui, params, dirty, undo_label);
+        hint(
+            ui,
+            "An area draws nothing for visitors: the World Editor outlines it while it is \
+             open.",
+        );
+        return;
     }
 
     let names = facts.map_or(&[][..], |facts| facts.names.as_slice());
@@ -363,52 +460,7 @@ pub(super) fn draw_zone_editor(
         hint(ui, "A start or a finish has no place in the gate order.");
     }
 
-    ui.add_space(4.0);
-    let was = params.shape;
-    if choice_row(
-        ui,
-        "Shape:",
-        &mut params.shape,
-        &SHAPES,
-        "zone shape",
-        dirty,
-        undo_label,
-    ) && was != ZoneShape::Cylinder
-        && params.shape == ZoneShape::Cylinder
-    {
-        // A cylinder's depth is its diameter, as the sanitiser holds it.
-        params.size.0[2] = params.size.0[0];
-    }
-    if params.shape == ZoneShape::Unknown {
-        unrecognised_value_line(ui, "shape", Some("the zone does nothing"));
-    }
-    ui.horizontal_wrapped(|ui| {
-        ui.label("Size (m):");
-        let size = &mut params.size.0;
-        if params.shape == ZoneShape::Cylinder {
-            let mut diameter = size[0];
-            if side_drag(ui, "Diameter", &mut diameter) {
-                size[0] = diameter;
-                size[2] = diameter;
-                *dirty = true;
-            }
-            if side_drag(ui, "Height", &mut size[1]) {
-                *dirty = true;
-            }
-        } else {
-            for (label, axis) in ["Width", "Height", "Depth"].iter().zip(size.iter_mut()) {
-                if side_drag(ui, label, axis) {
-                    *dirty = true;
-                }
-            }
-        }
-    });
-    hint(
-        ui,
-        "The volume stands on the zone's origin, from it up to its height. A body enters it \
-         with its centre - about 1 m up for a walker - so a zone on the ground wants 1.2 m or \
-         more.",
-    );
+    draw_zone_volume(ui, params, dirty, undo_label);
 
     ui.add_space(4.0);
     choice_row(
@@ -964,5 +1016,537 @@ mod tests {
         let mut visuals = zone("loop", ZoneRole::Start, 1);
         let source = super::super::AvatarVisualsTreeSource::new(&mut visuals);
         assert_eq!(source.play_facts(&GenNodeId::root("visuals")), None);
+    }
+
+    // -----------------------------------------------------------------
+    // The game panel (#2021) and the role Area
+    // -----------------------------------------------------------------
+
+    use crate::pds::rules::{EnterMode, Rule, RuleAction, RuleTrigger};
+
+    /// A game's section, as the kind picker names the kind.
+    fn game_settings() -> String {
+        format!("{} settings", GeneratorKind::display_name("Rules"))
+    }
+
+    fn rules_of<'r>(record: &'r RoomRecord, item: &str) -> &'r RulesParams {
+        match &record.generators[item].kind {
+            GeneratorKind::Rules(params) => params,
+            other => panic!("{item} is {other:?}"),
+        }
+    }
+
+    /// A world of a game `Tower` holding `rules`, two placed plates and a
+    /// placed door.
+    fn tower(rules: Vec<Rule>) -> RoomRecord {
+        let area = || zone("", ZoneRole::Area, 1);
+        record(
+            vec![
+                (
+                    "Tower",
+                    Generator::from_kind(GeneratorKind::Rules(RulesParams {
+                        rules,
+                        ..Default::default()
+                    })),
+                ),
+                ("plate_1", area()),
+                ("plate_2", area()),
+                ("door", Generator::default_cuboid()),
+            ],
+            vec![absolute("plate_1"), absolute("plate_2"), absolute("door")],
+        )
+    }
+
+    /// One pass after another: click `role` `label` in a fresh pass, and
+    /// return what that click did.
+    fn click_on(
+        ctx: &egui::Context,
+        source: &mut dyn GeneratorTreeSource,
+        selection: &mut TreeSelection,
+        role: Role,
+        label: &str,
+    ) -> Pass {
+        let drawn = pass(ctx, source, selection, Vec::new());
+        let id = drawn.find(role, label);
+        pass(ctx, source, selection, click(id))
+    }
+
+    /// A rule added, its trigger and its areas, its mode and its action set,
+    /// then moved and removed: each one named edit, each written once.
+    #[test]
+    fn a_rule_is_added_edited_moved_and_removed() {
+        let mut record = tower(Vec::new());
+        let ctx = context();
+        let mut selection = select("Tower");
+        {
+            let mut source = RoomTreeSource::new(&mut record);
+            let drawn = opened(&ctx, &mut source, &mut selection, &game_settings());
+            assert!(!drawn.dirty, "drawing edits nothing");
+            assert!(drawn.has_text("No rules yet."));
+            assert!(
+                drawn.has_text("works without being placed"),
+                "{:#?}",
+                drawn.nodes
+            );
+            assert!(!drawn.has_text("not placed in the world"));
+            let added = click_on(&ctx, &mut source, &mut selection, Role::Button, "+ Rule");
+            assert!(added.dirty);
+            assert_eq!(added.label.as_deref(), Some("add game rule"));
+        }
+        assert_eq!(
+            rules_of(&record, "Tower").rules,
+            [Rule::new(
+                RuleTrigger::VisitBegan(Default::default()),
+                vec![]
+            )]
+        );
+        {
+            let mut source = RoomTreeSource::new(&mut record);
+            let drawn = pass(&ctx, &mut source, &mut selection, Vec::new());
+            assert!(
+                drawn.has_text("1. When the visit begins: nothing yet"),
+                "{:#?}",
+                drawn.nodes
+            );
+            assert!(!drawn.has_text("On a wrong step:"));
+            // The trigger, from its picker.
+            let opening = click_on(
+                &ctx,
+                &mut source,
+                &mut selection,
+                Role::ComboBox,
+                "the visit begins",
+            );
+            assert!(!opening.dirty, "opening a picker edits nothing");
+            let set = click_on(
+                &ctx,
+                &mut source,
+                &mut selection,
+                Role::Button,
+                "an area is entered",
+            );
+            assert!(set.dirty);
+            assert_eq!(
+                set.label.as_deref(),
+                Some("rule trigger an area is entered")
+            );
+            // An area, from the world's.
+            click_on(&ctx, &mut source, &mut selection, Role::Button, "+ Area");
+            let area = click_on(&ctx, &mut source, &mut selection, Role::Button, "plate_2");
+            assert!(area.dirty);
+            assert_eq!(area.label.as_deref(), Some("add trigger area"));
+            // In this order: the wrong step's list shows.
+            let order = click_on(
+                &ctx,
+                &mut source,
+                &mut selection,
+                Role::Button,
+                "In this order",
+            );
+            assert!(order.dirty);
+            let drawn = pass(&ctx, &mut source, &mut selection, Vec::new());
+            assert!(drawn.has_text("On a wrong step:"), "{:#?}", drawn.nodes);
+            // An action, then its piece.
+            click_on(&ctx, &mut source, &mut selection, Role::Button, "+ Action");
+            let action = click_on(
+                &ctx,
+                &mut source,
+                &mut selection,
+                Role::Button,
+                "Hide a piece",
+            );
+            assert!(action.dirty);
+            assert_eq!(action.label.as_deref(), Some("add action"));
+            click_on(
+                &ctx,
+                &mut source,
+                &mut selection,
+                Role::ComboBox,
+                "Pick one",
+            );
+            let piece = click_on(&ctx, &mut source, &mut selection, Role::Button, "door");
+            assert!(piece.dirty);
+            assert_eq!(piece.label.as_deref(), Some("action piece"));
+        }
+        let rule = &rules_of(&record, "Tower").rules[0];
+        assert_eq!(rule.when.areas(), ["plate_2".to_owned()]);
+        assert!(rule.when.is_order());
+        assert_eq!(rule.then.len(), 1);
+        assert_eq!(rule.then[0].piece(), Some("door"));
+        assert!(matches!(&rule.when, RuleTrigger::Entered(p) if p.mode == EnterMode::Order));
+        {
+            let mut source = RoomTreeSource::new(&mut record);
+            let drawn = pass(&ctx, &mut source, &mut selection, Vec::new());
+            assert!(
+                drawn.has_text("1. When plate_2 is entered: hide door"),
+                "{:#?}",
+                drawn.nodes
+            );
+            click_on(&ctx, &mut source, &mut selection, Role::Button, "+ Rule");
+            // The first rule's Down is the first drawn.
+            let moved = click_on(&ctx, &mut source, &mut selection, Role::Button, "Down");
+            assert!(moved.dirty);
+            assert_eq!(moved.label.as_deref(), Some("move game rule down"));
+        }
+        let rules = &rules_of(&record, "Tower").rules;
+        assert!(matches!(rules[0].when, RuleTrigger::VisitBegan(_)));
+        assert!(rules[1].when.is_order());
+        {
+            let mut source = RoomTreeSource::new(&mut record);
+            let removed = click_on(&ctx, &mut source, &mut selection, Role::Button, "Remove");
+            assert!(removed.dirty);
+            assert_eq!(removed.label.as_deref(), Some("remove game rule"));
+        }
+        let rules = &rules_of(&record, "Tower").rules;
+        assert_eq!(rules.len(), 1);
+        assert!(rules[0].when.is_order());
+    }
+
+    /// At 16 rules "+ Rule" adds nothing, and at 8 actions "+ Action" opens
+    /// no menu: the caps the sanitiser holds. The 16th rule is added here,
+    /// which opens its row, and filled to the cap through its own "+ Action"
+    /// (#2021 critic L10: a row drawn shut shows no "+ Action" to refuse).
+    #[test]
+    fn the_caps_stop_the_add_buttons() {
+        use crate::pds::limits::{MAX_RULE_ACTIONS, MAX_RULES_PER_GAME};
+        let full = Rule::new(
+            RuleTrigger::VisitBegan(Default::default()),
+            vec![RuleAction::StopRun(Default::default()); MAX_RULE_ACTIONS],
+        );
+        let mut record = tower(vec![full; MAX_RULES_PER_GAME - 1]);
+        let ctx = context();
+        let mut selection = select("Tower");
+        let menu_item = |pass: &Pass| {
+            pass.nodes
+                .iter()
+                .any(|(_, r, l)| *r == Role::Button && l == "Stop the run")
+        };
+        {
+            let mut source = RoomTreeSource::new(&mut record);
+            opened(&ctx, &mut source, &mut selection, &game_settings());
+            let added = click_on(&ctx, &mut source, &mut selection, Role::Button, "+ Rule");
+            assert!(added.dirty, "the 16th rule");
+            for n in 1..=MAX_RULE_ACTIONS {
+                click_on(&ctx, &mut source, &mut selection, Role::Button, "+ Action");
+                let one = click_on(
+                    &ctx,
+                    &mut source,
+                    &mut selection,
+                    Role::Button,
+                    "Stop the run",
+                );
+                assert!(one.dirty, "action {n}");
+            }
+            let refused = click_on(&ctx, &mut source, &mut selection, Role::Button, "+ Action");
+            assert!(!refused.dirty);
+            let drawn = pass(&ctx, &mut source, &mut selection, Vec::new());
+            assert!(!menu_item(&drawn), "no menu opens at the cap");
+            let refused = click_on(&ctx, &mut source, &mut selection, Role::Button, "+ Rule");
+            assert!(!refused.dirty, "no 17th rule");
+        }
+        let rules = &rules_of(&record, "Tower").rules;
+        assert_eq!(rules.len(), MAX_RULES_PER_GAME);
+        assert_eq!(rules[MAX_RULES_PER_GAME - 1].then.len(), MAX_RULE_ACTIONS);
+        assert!(rules.iter().all(|rule| rule.wrong.is_empty()));
+    }
+
+    /// A rule's wrong-step actions stay listed when its trigger stops being
+    /// an order of areas: said never to run, to be removed, with nothing to
+    /// add to them - and kept in the record until they are (#2021 critic
+    /// M1).
+    #[test]
+    fn wrong_steps_stay_listed_when_the_order_goes() {
+        let mut record = tower(Vec::new());
+        let ctx = context();
+        let mut selection = select("Tower");
+        let adds = |pass: &Pass| -> Vec<NodeId> {
+            pass.nodes
+                .iter()
+                .filter(|(_, r, l)| *r == Role::Button && l == "+ Action")
+                .map(|(id, _, _)| *id)
+                .collect()
+        };
+        {
+            let mut source = RoomTreeSource::new(&mut record);
+            opened(&ctx, &mut source, &mut selection, &game_settings());
+            click_on(&ctx, &mut source, &mut selection, Role::Button, "+ Rule");
+            click_on(
+                &ctx,
+                &mut source,
+                &mut selection,
+                Role::ComboBox,
+                "the visit begins",
+            );
+            click_on(
+                &ctx,
+                &mut source,
+                &mut selection,
+                Role::Button,
+                "an area is entered",
+            );
+            click_on(&ctx, &mut source, &mut selection, Role::Button, "+ Area");
+            click_on(&ctx, &mut source, &mut selection, Role::Button, "plate_1");
+            click_on(
+                &ctx,
+                &mut source,
+                &mut selection,
+                Role::Button,
+                "In this order",
+            );
+            // The wrong step's "+ Action" is the second drawn.
+            let drawn = pass(&ctx, &mut source, &mut selection, Vec::new());
+            let both = adds(&drawn);
+            assert_eq!(both.len(), 2, "{:#?}", drawn.nodes);
+            pass(&ctx, &mut source, &mut selection, click(both[1]));
+            let buzz = click_on(
+                &ctx,
+                &mut source,
+                &mut selection,
+                Role::Button,
+                "Play a sound",
+            );
+            assert_eq!(buzz.label.as_deref(), Some("add action on a wrong step"));
+            let any = click_on(&ctx, &mut source, &mut selection, Role::Button, "Any one");
+            assert!(any.dirty);
+            let drawn = pass(&ctx, &mut source, &mut selection, Vec::new());
+            assert!(drawn.has_text("On a wrong step:"), "{:#?}", drawn.nodes);
+            assert!(drawn.has_text("These never run"));
+            assert_eq!(
+                adds(&drawn).len(),
+                1,
+                "nothing to add to a step never taken"
+            );
+        }
+        assert_eq!(
+            rules_of(&record, "Tower").rules[0].wrong.len(),
+            1,
+            "kept, not dropped unasked"
+        );
+        {
+            let mut source = RoomTreeSource::new(&mut record);
+            let drawn = pass(&ctx, &mut source, &mut selection, Vec::new());
+            let at = drawn
+                .nodes
+                .iter()
+                .position(|(_, _, l)| l == "On a wrong step:")
+                .expect("the wrong step's list");
+            let remove = drawn.nodes[at..]
+                .iter()
+                .find(|(_, r, l)| *r == Role::Button && l == "Remove")
+                .map(|(id, _, _)| *id)
+                .expect("its action's Remove");
+            let removed = pass(&ctx, &mut source, &mut selection, click(remove));
+            assert_eq!(
+                removed.label.as_deref(),
+                Some("remove action on a wrong step")
+            );
+            let drawn = pass(&ctx, &mut source, &mut selection, Vec::new());
+            assert!(
+                !drawn.has_text("On a wrong step:"),
+                "gone with its last action"
+            );
+        }
+        assert!(rules_of(&record, "Tower").rules[0].wrong.is_empty());
+    }
+
+    /// A message's text is written when the field lets go of the keyboard,
+    /// not at each keystroke, and cleaned and cut as the sanitiser cleans
+    /// it: an invisible character out, the ends trimmed, then cut at the
+    /// record's bound (#2021 critic L5).
+    #[test]
+    fn a_message_is_written_on_enter_not_per_keystroke() {
+        use crate::pds::limits::MAX_RULE_TEXT_CHARS;
+        let mut record = tower(Vec::new());
+        let ctx = context();
+        let mut selection = select("Tower");
+        {
+            let mut source = RoomTreeSource::new(&mut record);
+            opened(&ctx, &mut source, &mut selection, &game_settings());
+            // A new rule opens, and a message is added to it.
+            click_on(&ctx, &mut source, &mut selection, Role::Button, "+ Rule");
+            click_on(&ctx, &mut source, &mut selection, Role::Button, "+ Action");
+            let added = click_on(
+                &ctx,
+                &mut source,
+                &mut selection,
+                Role::Button,
+                "Show a message",
+            );
+            assert!(added.dirty);
+            let drawn = pass(&ctx, &mut source, &mut selection, Vec::new());
+            let field = drawn
+                .nodes
+                .iter()
+                .find(|(_, r, _)| *r == Role::TextInput)
+                .map(|(id, _, _)| *id)
+                .expect("the message's field");
+            let focus = vec![egui::Event::AccessKitActionRequest(ActionRequest {
+                action: Action::Focus,
+                target_tree: TreeId::ROOT,
+                target_node: field,
+                data: None,
+            })];
+            assert!(!pass(&ctx, &mut source, &mut selection, focus).dirty);
+            let long = format!("\u{200B} {}", "x".repeat(MAX_RULE_TEXT_CHARS + 10));
+            let typed = pass(
+                &ctx,
+                &mut source,
+                &mut selection,
+                vec![egui::Event::Text(long)],
+            );
+            assert!(!typed.dirty, "a keystroke writes nothing");
+            let enter = egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            let committed = pass(&ctx, &mut source, &mut selection, vec![enter]);
+            assert!(committed.dirty, "Enter writes it");
+            assert_eq!(committed.label.as_deref(), Some("action message"));
+        }
+        let RuleAction::Message(message) = &rules_of(&record, "Tower").rules[0].then[0] else {
+            panic!("still a message");
+        };
+        assert_eq!(
+            message.text,
+            "x".repeat(MAX_RULE_TEXT_CHARS),
+            "cleaned, trimmed and cut at the bound"
+        );
+        use crate::pds::sanitize::Sanitize as _;
+        let mut cleaned = rules_of(&record, "Tower").clone();
+        cleaned.sanitize();
+        assert_eq!(
+            &cleaned,
+            rules_of(&record, "Tower"),
+            "what the sanitiser keeps"
+        );
+    }
+
+    /// A game this build cannot read whole is shown read-only: its summary,
+    /// no panel.
+    #[test]
+    fn an_inert_game_is_read_only() {
+        let rule = Rule::new(RuleTrigger::Unknown, vec![]);
+        let mut record = tower(vec![rule]);
+        let ctx = context();
+        let mut selection = select("Tower");
+        let mut source = RoomTreeSource::new(&mut record);
+        let drawn = opened(&ctx, &mut source, &mut selection, &game_settings());
+        assert!(drawn.has_text("Read only"), "{:#?}", drawn.nodes);
+        assert!(!drawn.nodes.iter().any(|(_, _, l)| l == "+ Rule"));
+        assert!(drawn.has_text(GAME_CHECK));
+    }
+
+    /// The role Area is offered; picking it takes off the course, the gate
+    /// order and the bodies in the same edit, and the rows an area ignores
+    /// are not drawn.
+    #[test]
+    fn the_area_role_clears_what_an_area_ignores() {
+        let mut record = course_with_a_gap();
+        if let GeneratorKind::Zone(params) = &mut record.generators.get_mut("g3").unwrap().kind {
+            params.vehicles = ZoneVehicles::Car;
+        }
+        let ctx = context();
+        let mut selection = select("g3");
+        {
+            let mut source = RoomTreeSource::new(&mut record);
+            let drawn = opened(&ctx, &mut source, &mut selection, ZONE_SETTINGS);
+            let area = drawn.find(Role::Button, "Area");
+            let set = pass(&ctx, &mut source, &mut selection, click(area));
+            assert!(set.dirty);
+            assert_eq!(set.label.as_deref(), Some("zone role Area"));
+            let drawn = pass(&ctx, &mut source, &mut selection, Vec::new());
+            assert!(drawn.has_text("An area draws nothing for visitors"));
+            for gone in ["Renumber gates", "Any body", "Frame"] {
+                assert!(!drawn.nodes.iter().any(|(_, _, l)| l == gone), "{gone}");
+            }
+            assert!(drawn.has_text(AREA_CHECK), "{:#?}", drawn.nodes);
+        }
+        let params = zone_params(&record, "g3");
+        assert!(params.is_area());
+        assert_eq!(
+            (params.course.as_str(), params.order, params.vehicles),
+            ("", 1, ZoneVehicles::Any)
+        );
+    }
+
+    /// #2021: the item list marks a piece a game hides, by the game.
+    #[test]
+    fn the_tree_source_names_the_game_hiding_an_item() {
+        let mut record = tower(Vec::new());
+        let hidden = crate::play::rules::HiddenPieces::of(&[("door", "Tower")]);
+        let source = RoomTreeSource::new(&mut record).with_hidden(Some(&hidden));
+        assert_eq!(source.hidden_by("door"), Some("Tower"));
+        assert_eq!(source.hidden_by("plate_1"), None);
+    }
+
+    /// A hidden item's own panel names the game hiding it (#2021 critic
+    /// D2): its row in the list keeps its words, which are its name to an
+    /// agent, and is only drawn italic and dimmed.
+    #[test]
+    fn a_hidden_items_panel_names_the_game_hiding_it() {
+        let mut record = tower(Vec::new());
+        let hidden = crate::play::rules::HiddenPieces::of(&[("door", "Tower")]);
+        let ctx = context();
+        let mut selection = select("door");
+        let mut source = RoomTreeSource::new(&mut record).with_hidden(Some(&hidden));
+        let drawn = pass(&ctx, &mut source, &mut selection, Vec::new());
+        assert!(drawn.has_text("· hidden by Tower"), "{:#?}", drawn.nodes);
+        let mut selection = select("plate_1");
+        let drawn = pass(&ctx, &mut source, &mut selection, Vec::new());
+        assert!(!drawn.has_text("hidden by"), "{:#?}", drawn.nodes);
+    }
+
+    /// #2021: an item copied under a new key - a Duplicate, an inventory
+    /// item added again under a taken name - names itself by that key: a
+    /// game that starts itself over starts the copy over.
+    #[test]
+    fn a_game_added_under_a_taken_name_starts_its_copy_over() {
+        use crate::pds::rules::GameParts;
+        let game = Generator::from_kind(GeneratorKind::Rules(RulesParams {
+            rules: vec![Rule::new(
+                RuleTrigger::VisitBegan(Default::default()),
+                vec![RuleAction::StartOver(GameParts {
+                    game: "Tower".into(),
+                    ..Default::default()
+                })],
+            )],
+            ..Default::default()
+        }));
+        let mut record = tower(Vec::new());
+        let mut source = RoomTreeSource::new(&mut record);
+        let start_over_of = |source: &RoomTreeSource, name: &str| -> String {
+            let GeneratorKind::Rules(game) = &source.get_root(name).unwrap().kind else {
+                panic!("{name} is a game");
+            };
+            game.rules[0].then[0].game().unwrap().to_owned()
+        };
+        let name = source
+            .add_root_copy("Tower", game.clone())
+            .expect("room for it");
+        assert_ne!(name, "Tower");
+        assert_eq!(
+            start_over_of(&source, &name),
+            name,
+            "the copy starts itself over"
+        );
+        // Under its own name, nothing changes.
+        let fresh = source
+            .add_root_copy("Fresh", game.clone())
+            .expect("room for it");
+        assert_eq!(fresh, "Fresh");
+        assert_eq!(start_over_of(&source, "Fresh"), "Tower");
+        // No copy - a part moved to the top level under its kind's name, a
+        // new or catalogue item - keeps every reference, even one that
+        // happens to equal the name it was added under (#2021 critic L1).
+        let moved = source.add_root("Tower", game.clone()).expect("room for it");
+        assert_ne!(moved, "Tower");
+        assert_eq!(
+            start_over_of(&source, &moved),
+            "Tower",
+            "still the game it named"
+        );
     }
 }

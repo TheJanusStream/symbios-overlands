@@ -195,7 +195,8 @@ fn peers(world: &mut World, pose: Option<&Pose>, admin: Option<&Admin>) -> Vec<V
 /// A name is whatever the world's owner typed - in a stranger's world, up
 /// to a few hundred characters of anything at all - so each one is marked
 /// with whose it is (`named_by`, the world owner's DID) for the agent to
-/// weigh against its own DID and its admin's (#1427).
+/// weigh against its own DID and its admin's (#1427). A thing a game's
+/// rules hide says `hidden: true` (#2021).
 fn nearby(world: &mut World, pose: Option<&Pose>) -> Vec<Value> {
     let Some(pose) = pose else {
         return Vec::new();
@@ -203,6 +204,11 @@ fn nearby(world: &mut World, pose: Option<&Pose>) -> Vec<Value> {
     let named_by = world
         .get_resource::<CurrentRoomDid>()
         .map(|room| room.0.clone());
+    // The pieces a game hides (#2021), each entry of which says so.
+    let hidden: std::collections::BTreeSet<String> = world
+        .get_resource::<crate::play::rules::HiddenPieces>()
+        .map(|hidden| hidden.names().cloned().collect())
+        .unwrap_or_default();
     let Some(record) = world.get_resource::<LiveRoomRecord>() else {
         return Vec::new();
     };
@@ -254,6 +260,9 @@ fn nearby(world: &mut World, pose: Option<&Pose>) -> Vec<Value> {
             });
             for (key, value) in play.iter().flatten() {
                 thing[key] = value.clone();
+            }
+            if hidden.contains(name) {
+                thing["hidden"] = json!(true);
             }
             Some((distance, thing))
         })
@@ -475,7 +484,10 @@ fn token_word(token: CollectibleToken) -> &'static str {
 /// `pieces`, its `seconds` from the first find and whether it is
 /// `complete`; and `finished`, the last run finished in this world, kept
 /// until the next finish or a new world (after the panel has stopped
-/// showing it), with `new_best` (`null` where no best is kept). A run's
+/// showing it), with `new_best` (`null` where no best is kept); `timers`
+/// (#2021), each timer of the world's games running, by `timer`, with its
+/// `seconds_left`; and `hidden`, each `piece` a game's rules hide, with the
+/// `game` hiding it. A run's
 /// clock counts the physics' own steps, so a stutter neither costs nor
 /// gains it.
 fn play(world: &World) -> Value {
@@ -508,6 +520,22 @@ fn play(world: &World) -> Value {
             "complete": hunt.complete,
         })).collect::<Vec<_>>(),
         "finished": finished,
+        // The world's games (#2021): each timer running with the seconds
+        // left on it, as the panel shows them, and each piece a game hides
+        // with the game hiding it.
+        "timers": progress.timers.iter().map(|timer| json!({
+            "timer": timer.timer,
+            "seconds_left": hundredths(timer.seconds_left as f32),
+        })).collect::<Vec<_>>(),
+        "hidden": world
+            .get_resource::<crate::play::rules::HiddenPieces>()
+            .map(|hidden| {
+                hidden
+                    .iter()
+                    .map(|(piece, game)| json!({ "piece": piece, "game": game }))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default(),
     })
 }
 
@@ -1000,6 +1028,10 @@ mod tests {
         let mut world = World::new();
         world.insert_resource(State::new(AppState::InGame));
         world.insert_resource(LiveRoomRecord(record));
+        // #2021: the pedestal is hidden by a game; nothing else is.
+        world.insert_resource(crate::play::rules::HiddenPieces::of(&[(
+            "pedestal", "Escape",
+        )]));
         world.spawn((
             LocalPlayer,
             GlobalTransform::from(Transform::from_xyz(0.0, 0.0, 0.0).looking_to(Vec3::Z, Vec3::Y)),
@@ -1033,6 +1065,8 @@ mod tests {
         assert_eq!(nearby[2]["hunt"], "gold");
         assert_eq!(nearby[2]["token"], "coin");
         assert_eq!(nearby[2]["more_pieces"], 1);
+        assert_eq!(nearby[2]["hidden"], true, "a piece a game hides says so");
+        assert!(nearby[3].get("hidden").is_none(), "{}", nearby[3]);
         assert_eq!(nearby[3]["kind"], "collectible");
         assert_eq!(nearby[3]["runs"], false, "a piece of no hunt runs nothing");
     }
@@ -1081,7 +1115,28 @@ mod tests {
                 "hunts": [{"hunt": "gold", "found": 4, "pieces": 12, "seconds": 30.0,
                            "complete": false}],
                 "finished": {"course": "dash", "seconds": 41.23, "new_best": false},
+                "timers": [], "hidden": [],
             })
+        );
+
+        // #2021: the timers of the world's games running, and the pieces
+        // they hide, each with its game.
+        world.resource_mut::<PlayProgress>().timers = vec![crate::play::TimerProgress {
+            timer: "fuse".into(),
+            seconds_left: 7.25,
+        }];
+        world.insert_resource(crate::play::rules::HiddenPieces::of(&[
+            ("door", "Escape"),
+            ("key", "Garden"),
+        ]));
+        let play = snapshot(&mut world)["play"].clone();
+        assert_eq!(
+            play["timers"],
+            json!([{"timer": "fuse", "seconds_left": 7.25}])
+        );
+        assert_eq!(
+            play["hidden"],
+            json!([{"piece": "door", "game": "Escape"}, {"piece": "key", "game": "Garden"}])
         );
     }
 

@@ -308,13 +308,13 @@ pub(crate) fn handle_generator_drop(
             let Some(inv) = inventory.as_ref() else {
                 return;
             };
-            let Some(generator) = inv.0.generators.get(&name).cloned() else {
+            let Some(mut generator) = inv.0.generators.get(&name).cloned() else {
                 return;
             };
             if !is_drop_placeable(&generator) {
                 return;
             }
-            let key = choose_room_generator_key(&record.generators, &name, &generator);
+            let key = choose_room_generator_key(&record.generators, &name, &mut generator);
             record.generators.entry(key.clone()).or_insert(generator);
             key
         }
@@ -329,17 +329,27 @@ pub(crate) fn handle_generator_drop(
             let Some(entry) = crate::catalogue::by_slug(&name) else {
                 return;
             };
-            let generator = entry.build(&session.did);
+            let mut generator = entry.build(&session.did);
             if !is_drop_placeable(&generator) {
                 return;
             }
-            let key = choose_room_generator_key(&record.generators, &name, &generator);
+            let key = choose_room_generator_key(&record.generators, &name, &mut generator);
             record.generators.entry(key.clone()).or_insert(generator);
             key
         }
     };
 
-    place_drop(record, &gen_key, hit_point);
+    if !land_drop(record, &gen_key, hit_point) {
+        // A game works without being placed (#2021 critic L6): it joins the
+        // world's items, and nothing stands where it was let go.
+        undo_labels.set_room(format!("add of {gen_key}"));
+        toasts.info(
+            format!("A game works without being placed: it is in this world as {gen_key}."),
+            time.elapsed_secs_f64(),
+        );
+        info!("Added game '{name}' (as '{gen_key}') from {source:?}, placed nowhere");
+        return;
+    }
     undo_labels.set_room(format!("drop of {gen_key}"));
     info!(
         "Placed generator '{}' (as '{}') from {:?} at ({:.2}, {:.2}, {:.2})",
@@ -349,6 +359,22 @@ pub(crate) fn handle_generator_drop(
     // `records_differ(stored, live)`, and the push above mutated the
     // live record (the `room.as_mut()` borrow already set its change
     // tick, driving the recompile + peer broadcast).
+}
+
+/// Where the dropped item `gen_key`, now in the record, lands: placed where
+/// the drop's ray hit the ground ([`place_drop`]), or nowhere for a game,
+/// which works without being placed (#2021 critic L6) - the room settled
+/// either way. Whether it was placed.
+fn land_drop(record: &mut crate::pds::RoomRecord, gen_key: &str, hit_point: Vec3) -> bool {
+    let placed = record.generators.get(gen_key).is_none_or(|generator| {
+        crate::ui::room::construct::wants_a_placement(generator.kind_tag())
+    });
+    if placed {
+        place_drop(record, gen_key, hit_point);
+    } else {
+        crate::ui::room::settle_edit(record);
+    }
+    placed
 }
 
 /// Stand the generator `gen_key` where the drop's ray hit the ground, and
@@ -501,39 +527,55 @@ pub(crate) fn send_gift_offer(
 /// Each drop of a gate is keyed a generator of its own instead (`_2`, `_3`,
 /// …), ready to be numbered.
 ///
+/// The same holds for the play kit's pieces a game names one by one - a
+/// piece holding an area, and the kit's lit pieces (#2021): the one rule is
+/// [`crate::catalogue::items::play::keeps_its_own_item`].
+///
+/// A copy keyed under another name than `inventory_name` names itself by
+/// its new key (#2021): a game in it that starts itself over (`start_over`
+/// of its own name) starts the copy over, not the item it was copied from
+/// ([`crate::pds::rules::retarget_rule_refs`]). So `new_gen` is retargeted
+/// to the key chosen, and a suffixed key shares only with a held copy that
+/// was retargeted to it alike.
+///
 /// Crate-visible for the agent's `place` (#1422, #1855), which is a drop
 /// with no mouse - of a catalogue entry or an inventory thing - and keys
 /// what it places by this same rule.
 pub(crate) fn choose_room_generator_key(
     existing: &HashMap<String, Generator>,
     inventory_name: &str,
-    new_gen: &Generator,
+    new_gen: &mut Generator,
 ) -> String {
     use crate::pds::{limits::MAX_GENERATOR_NAME_CHARS, sanitize::names::with_suffix};
-    let shares = !crate::play::check::holds_a_course_gate(new_gen);
-    let same = |held: &Generator| {
-        shares && serde_json::to_value(held).ok() == serde_json::to_value(new_gen).ok()
+    let shares = !crate::catalogue::items::play::keeps_its_own_item(new_gen);
+    // The copy as it would be kept under `key`.
+    let as_kept = |key: &str| {
+        let mut copy = new_gen.clone();
+        crate::pds::rules::retarget_rule_refs(std::iter::once(&mut copy), inventory_name, key);
+        copy
+    };
+    let same = |key: &str, held: &Generator| {
+        shares && serde_json::to_value(held).ok() == serde_json::to_value(as_kept(key)).ok()
     };
     // The name as the sanitiser keeps it (#1717): a raw name free here can
     // be cleaned onto a part's after this check, and the drop lost.
     let name = with_suffix(inventory_name, "", MAX_GENERATOR_NAME_CHARS);
-    match existing.get(&name) {
-        Some(held) if same(held) => return name,
-        Some(_) => {}
-        None => return name,
-    }
-    for i in 2u32..u32::MAX {
-        // Cut to leave the suffix room under the cap, or the sanitiser cuts
-        // it back onto the name it was made unique from, and drops it
-        // (#1717).
-        let candidate = with_suffix(&name, &format!("_{i}"), MAX_GENERATOR_NAME_CHARS);
-        match existing.get(&candidate) {
-            Some(held) if same(held) => return candidate,
+    let mut key = name.clone();
+    for i in 1u32..u32::MAX {
+        if i > 1 {
+            // Cut to leave the suffix room under the cap, or the sanitiser
+            // cuts it back onto the name it was made unique from, and drops
+            // it (#1717).
+            key = with_suffix(&name, &format!("_{i}"), MAX_GENERATOR_NAME_CHARS);
+        }
+        match existing.get(&key) {
+            Some(held) if same(&key, held) => break,
             Some(_) => {}
-            None => return candidate,
+            None => break,
         }
     }
-    name
+    *new_gen = as_kept(&key);
+    key
 }
 
 /// Live ground preview for an armed drag (#831): a footprint ring + post
@@ -902,7 +944,7 @@ mod place_drop_tests {
             .generators
             .insert(name.clone(), Generator::from_kind(kind("Cuboid")));
         let dropped = Generator::from_kind(kind("Sphere"));
-        let key = choose_room_generator_key(&record.generators, &name, &dropped);
+        let key = choose_room_generator_key(&record.generators, &name, &mut dropped.clone());
         assert_ne!(
             key, name,
             "the namesake differs, so the drop needs a key of its own"
@@ -931,17 +973,17 @@ mod place_drop_tests {
         existing.insert("Cottage".to_string(), Generator::from_kind(kind("Cuboid")));
         let dropped = Generator::from_kind(kind("Sphere"));
 
-        let first = choose_room_generator_key(&existing, "Cottage", &dropped);
+        let first = choose_room_generator_key(&existing, "Cottage", &mut dropped.clone());
         assert_eq!(first, "Cottage_2");
         existing.insert(first.clone(), dropped.clone());
         assert_eq!(
-            choose_room_generator_key(&existing, "Cottage", &dropped),
+            choose_room_generator_key(&existing, "Cottage", &mut dropped.clone()),
             first,
             "the second drop reuses the first's key"
         );
         let other = Generator::from_kind(kind("Cylinder"));
         assert_eq!(
-            choose_room_generator_key(&existing, "Cottage", &other),
+            choose_room_generator_key(&existing, "Cottage", &mut other.clone()),
             "Cottage_3",
             "a third, different tree still gets a key of its own"
         );
@@ -958,8 +1000,8 @@ mod place_drop_tests {
             coin::Coin, gate_arch::GateArch, gate_ring::GateRing, lap_arch::LapArch,
         };
         let mut existing: HashMap<String, Generator> = HashMap::new();
-        let keep = |existing: &mut HashMap<String, Generator>, slug: &str, tree: Generator| {
-            let key = choose_room_generator_key(existing, slug, &tree);
+        let keep = |existing: &mut HashMap<String, Generator>, slug: &str, mut tree: Generator| {
+            let key = choose_room_generator_key(existing, slug, &mut tree);
             existing.insert(key.clone(), tree);
             key
         };
@@ -993,5 +1035,117 @@ mod place_drop_tests {
                 "{slug} still shares"
             );
         }
+    }
+
+    /// #2021: each drop of a piece a game's rules name - a pressure plate,
+    /// a shrine, a flame, a beacon - keys an item of its own, so a rule
+    /// names that one; an edited flame is a piece like any other and shares.
+    #[test]
+    fn each_drop_of_a_piece_a_game_names_keys_an_item_of_its_own() {
+        use crate::catalogue::CatalogueEntry;
+        use crate::catalogue::items::play::{
+            beacon::Beacon, flame::Flame, pressure_plate::PressurePlate, shrine::Shrine,
+        };
+        let mut existing: HashMap<String, Generator> = HashMap::new();
+        let keep = |existing: &mut HashMap<String, Generator>, slug: &str, mut tree: Generator| {
+            let key = choose_room_generator_key(existing, slug, &mut tree);
+            existing.insert(key.clone(), tree);
+            key
+        };
+        for (slug, piece) in [
+            ("play_pressure_plate", PressurePlate.build("")),
+            ("play_shrine", Shrine.build("")),
+            ("play_flame", Flame.build("")),
+            ("play_beacon", Beacon.build("")),
+        ] {
+            let keys: Vec<String> = (0..2)
+                .map(|_| keep(&mut existing, slug, piece.clone()))
+                .collect();
+            assert_eq!(
+                keys,
+                [slug.to_owned(), format!("{slug}_2")],
+                "each {slug} is an item of its own"
+            );
+        }
+        let mut edited = Flame.build("");
+        edited.transform.scale = crate::pds::Fp3([2.0, 2.0, 2.0]);
+        let first = keep(&mut existing, "big_flame", edited.clone());
+        assert_eq!(keep(&mut existing, "big_flame", edited), first);
+    }
+
+    /// #2021: a game dropped under a name the world already holds for
+    /// another tree is keyed apart, and its own `start_over` names the copy,
+    /// not the world's namesake; a second drop of it shares that copy.
+    #[test]
+    fn a_game_dropped_under_a_taken_name_starts_its_copy_over() {
+        use crate::pds::rules::{GameParts, Rule, RuleAction, RuleTrigger, RulesParams};
+        let kind = crate::ui::room::construct::make_default_for_kind;
+        let game = Generator::from_kind(crate::pds::GeneratorKind::Rules(RulesParams {
+            rules: vec![Rule::new(
+                RuleTrigger::VisitBegan(Default::default()),
+                vec![RuleAction::StartOver(GameParts {
+                    game: "Tower".into(),
+                    ..Default::default()
+                })],
+            )],
+            ..Default::default()
+        }));
+        let mut existing = HashMap::new();
+        existing.insert("Tower".to_string(), Generator::from_kind(kind("Cuboid")));
+
+        let mut copy = game.clone();
+        let key = choose_room_generator_key(&existing, "Tower", &mut copy);
+        assert_eq!(key, "Tower_2");
+        let crate::pds::GeneratorKind::Rules(rules) = &copy.kind else {
+            panic!("still a game");
+        };
+        assert_eq!(
+            rules.rules[0].then[0].game(),
+            Some("Tower_2"),
+            "the copy starts itself over"
+        );
+        existing.insert(key.clone(), copy);
+        assert_eq!(
+            choose_room_generator_key(&existing, "Tower", &mut game.clone()),
+            key,
+            "the second drop shares the copy"
+        );
+        // Under its own name nothing changes.
+        let mut fresh = game.clone();
+        assert_eq!(
+            choose_room_generator_key(&HashMap::new(), "Tower", &mut fresh),
+            "Tower"
+        );
+        assert_eq!(fresh, game);
+    }
+
+    /// #2021 critic L6: a game let go over the world joins the world's
+    /// items and is placed nowhere - it works without being placed - while
+    /// any other item stands where it was let go.
+    #[test]
+    fn a_game_dropped_is_added_and_placed_nowhere() {
+        let kind = crate::ui::room::construct::make_default_for_kind;
+        let mut record = crate::pds::RoomRecord::default();
+        record.placements.clear();
+        record
+            .generators
+            .insert("Tower".into(), Generator::from_kind(kind("Rules")));
+        record
+            .generators
+            .insert("crate".into(), Generator::from_kind(kind("Cuboid")));
+        let before = record.placements.len();
+        assert!(!land_drop(&mut record, "Tower", Vec3::new(1.0, 0.0, 2.0)));
+        assert_eq!(record.placements.len(), before, "no placement for a game");
+        assert!(
+            record.generators.contains_key("Tower"),
+            "still in the world"
+        );
+        assert!(land_drop(&mut record, "crate", Vec3::new(1.0, 0.0, 2.0)));
+        assert_eq!(record.placements.len(), before + 1);
+        assert_eq!(
+            record.placements[before].generator_ref(),
+            Some("crate"),
+            "an item stands where it was let go"
+        );
     }
 }

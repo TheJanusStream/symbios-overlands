@@ -223,6 +223,10 @@ pub fn run(request: RunRequest) -> Result<ExitCode, String> {
                 // After the panel weighs a finish, so its `new_best` is the
                 // one `status.play` reports (#2012).
                 play::record_play.after(crate::play::hud::record_results),
+                // The games' rules and timers (#2021), in the order written,
+                // after the frame's play events: a find logs before the rule
+                // it set off (#2021 critic L3).
+                play::record_rules.after(play::record_play),
             ),
         )
         .add_systems(PostUpdate, gifts::sort_offers)

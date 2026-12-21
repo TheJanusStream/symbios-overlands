@@ -300,7 +300,11 @@ fn walk(app: &mut App, body: Entity, to: f32) {
 }
 
 fn hidden(app: &App) -> BTreeSet<String> {
-    app.world().resource::<HiddenPieces>().names().clone()
+    app.world()
+        .resource::<HiddenPieces>()
+        .names()
+        .cloned()
+        .collect()
 }
 
 fn names(list: &[&str]) -> BTreeSet<String> {
@@ -1218,4 +1222,157 @@ fn a_rules_move_holds_under_physics() {
         drawn.distance(stands) < 0.1,
         "drawn where it stands: {drawn} and {stands}"
     );
+}
+
+/// The World Editor's sight of a hidden piece (#2021, the "ghost" answer,
+/// [`EDITOR_SIGHT`]): while the editor is open on the owner's world a piece
+/// a game hides is drawn - so it can be seen, clicked and moved - yet its
+/// colliders stay disabled, its emitters held, and the play step still
+/// does not find it. Closing the editor hides it again at once. The
+/// editor's resource flipping reconciles each hidden anchor once; while it
+/// stays as it was, nothing is stamped changed. A piece rebuilt, or hidden
+/// or shown by a step, while the editor is open is drawn and withheld as
+/// the game has it (#2021 critic L10).
+#[test]
+fn the_editor_draws_a_hidden_piece_and_keeps_it_withheld() {
+    use crate::world_builder::particles::{EmitterHeld, emitter_for_tests};
+    assert_eq!(EDITOR_SIGHT, EditorSight::Ghost, "the answer built");
+    let mut app = app(&[(
+        "Garden",
+        vec![
+            rule(begins(), vec![hide("gold"), hide("coin")]),
+            rule(
+                entered(&["plate"], EnterMode::Any),
+                vec![hide("rock"), show("gold")],
+            ),
+        ],
+    )]);
+    app.init_resource::<EditorOpen>();
+    let (gold, part) = placed(&mut app, "gold");
+    let (rock, rock_part) = placed(&mut app, "rock");
+    let rock_collider = app.world_mut().spawn(Collider::sphere(1.0)).id();
+    app.world_mut()
+        .entity_mut(rock_part)
+        .add_child(rock_collider);
+    area(&mut app, "plate", 0, 10.0);
+    let collider = app.world_mut().spawn(Collider::sphere(1.0)).id();
+    let sparks = app.world_mut().spawn(emitter_for_tests()).id();
+    app.world_mut()
+        .entity_mut(part)
+        .add_children(&[collider, sparks]);
+    token(&mut app, "coin", "gold", 4.0);
+    let body = body(&mut app, 0.0);
+    frame(&mut app);
+    assert_eq!(visibility(&app, gold), Visibility::Hidden);
+    let withheld = |app: &App| {
+        app.world().get::<ColliderDisabled>(collider).is_some()
+            && app.world().get::<EmitterHeld>(sparks).is_some()
+    };
+    assert!(withheld(&app));
+
+    // The owner opens the editor: drawn, still withheld.
+    app.world_mut().resource_mut::<EditorOpen>().0 = true;
+    frame(&mut app);
+    assert_eq!(visibility(&app, gold), Visibility::Inherited, "drawn");
+    assert!(withheld(&app), "walk-through, its emitters held");
+    assert_eq!(
+        app.world().resource::<HiddenPieces>().hidden_by("gold"),
+        Some("Garden"),
+        "hidden still, by its game"
+    );
+    let stamped = (
+        visibility_changed(&app, gold),
+        visibility_changed(&app, rock),
+    );
+    for _ in 0..4 {
+        frame(&mut app);
+    }
+    // Walked through the hidden token's spot: not found.
+    walk(&mut app, body, 6.0);
+    assert!(
+        !play_events(&mut app)
+            .iter()
+            .any(|event| matches!(event, PlayEvent::PieceFound { .. })),
+        "the play step does not find a hidden token"
+    );
+    assert_eq!(
+        (
+            visibility_changed(&app, gold),
+            visibility_changed(&app, rock)
+        ),
+        stamped,
+        "nothing stamped while the editor stays open"
+    );
+
+    // Closed: hidden again at once.
+    app.world_mut().resource_mut::<EditorOpen>().0 = false;
+    app.world_mut().run_schedule(PostUpdate);
+    assert_eq!(visibility(&app, gold), Visibility::Hidden, "hidden again");
+    assert!(withheld(&app));
+    assert_eq!(visibility(&app, rock), Visibility::Inherited);
+    let stamped = visibility_changed(&app, gold);
+    app.world_mut().run_schedule(PostUpdate);
+    assert_eq!(visibility_changed(&app, gold), stamped);
+
+    // A piece built while the editor is open is drawn from its first
+    // frame, and its colliders are withheld from the first, too.
+    app.world_mut().resource_mut::<EditorOpen>().0 = true;
+    app.world_mut().entity_mut(gold).despawn();
+    let (gold, part) = placed(&mut app, "gold");
+    let collider = app.world_mut().spawn(Collider::sphere(1.0)).id();
+    app.world_mut().entity_mut(part).add_child(collider);
+    app.world_mut().run_schedule(PostUpdate);
+    assert_eq!(visibility(&app, gold), Visibility::Inherited);
+    assert!(
+        app.world().get::<ColliderDisabled>(collider).is_some(),
+        "rebuilt, and still walk-through"
+    );
+
+    // A step while the editor is open: the plate hides the rock and shows
+    // the gold. The rock stays drawn, as a ghost, and turns walk-through;
+    // the gold turns solid. Closing the editor hides the rock alone.
+    assert!(app.world().get::<ColliderDisabled>(rock_collider).is_none());
+    walk(&mut app, body, 12.0);
+    assert_eq!(
+        app.world().resource::<HiddenPieces>().hidden_by("rock"),
+        Some("Garden")
+    );
+    assert_eq!(visibility(&app, rock), Visibility::Inherited, "a ghost");
+    assert!(
+        app.world().get::<ColliderDisabled>(rock_collider).is_some(),
+        "the rock walk-through"
+    );
+    assert_eq!(visibility(&app, gold), Visibility::Inherited);
+    assert!(
+        app.world().get::<ColliderDisabled>(collider).is_none(),
+        "the gold solid"
+    );
+    app.world_mut().resource_mut::<EditorOpen>().0 = false;
+    app.world_mut().run_schedule(PostUpdate);
+    assert_eq!(
+        visibility(&app, rock),
+        Visibility::Hidden,
+        "hidden for play"
+    );
+    assert_eq!(
+        visibility(&app, gold),
+        Visibility::Inherited,
+        "shown by its game"
+    );
+}
+
+/// Leaving the world for the loading screen forgets what its games hid
+/// (#2021 critic D1): nothing steps while the next world loads, and a name
+/// the last world hid must not mark its namesake there. With nothing to
+/// forget, nothing is stamped (#1338).
+#[test]
+fn leaving_the_world_forgets_what_its_games_hid() {
+    use bevy::ecs::system::RunSystemOnce as _;
+    let mut world = World::new();
+    world.insert_resource(HiddenPieces::of(&[("door", "Tower")]));
+    world.run_system_once(forget_hidden).expect("it runs");
+    assert!(world.resource::<HiddenPieces>().is_empty());
+    world.clear_trackers();
+    world.run_system_once(forget_hidden).expect("it runs");
+    assert!(!world.resource_ref::<HiddenPieces>().is_changed());
 }

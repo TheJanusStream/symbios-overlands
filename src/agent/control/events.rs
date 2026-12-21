@@ -214,6 +214,20 @@ pub enum EventKind {
         pieces: u32,
         new_best: Option<bool>,
     },
+    /// Rule `rule` (counted from 1) of the game `game` fired (#2021): its
+    /// actions, or with `wrong` its actions for a wrong step of an order.
+    RuleFired {
+        game: String,
+        rule: u32,
+        wrong: bool,
+    },
+    /// The timer `timer` started, or started again, to run `seconds`.
+    TimerStarted { timer: String, seconds: u32 },
+    /// The timer `timer` ran out.
+    TimerRanOut { timer: String },
+    /// The timer `timer` was stopped before it ran out: by a rule, or by
+    /// its game starting over.
+    TimerStopped { timer: String },
 }
 
 /// How a movement ended.

@@ -101,8 +101,8 @@ pub(super) fn draw_tree_panel(
                     for kind_tag in allowed_root_kinds {
                         if ui.button(*kind_tag).clicked() {
                             let kind = make_default_for_kind(kind_tag);
-                            if let Some(name) = source
-                                .add_root(&kind_tag.to_lowercase(), Generator::from_kind(kind))
+                            let prefix = crate::ui::room::construct::new_item_prefix(kind_tag);
+                            if let Some(name) = source.add_root(&prefix, Generator::from_kind(kind))
                             {
                                 *selected_generator = Some(name.clone());
                                 *selected_prim_path = Some(Vec::new());
@@ -131,7 +131,7 @@ pub(super) fn draw_tree_panel(
                             }
                         }
                         if let Some((inv_name, g)) = picked
-                            && let Some(new_name) = source.add_root(&inv_name, g)
+                            && let Some(new_name) = source.add_root_copy(&inv_name, g)
                         {
                             *selected_generator = Some(new_name.clone());
                             *selected_prim_path = Some(Vec::new());
@@ -267,6 +267,7 @@ pub(super) fn draw_tree_panel(
                                     crate::ui::room::caps::node_count(node),
                                     owner_did,
                                     has_clipboard,
+                                    source_ref.hidden_by(name),
                                 );
                             }
                         }
@@ -420,12 +421,25 @@ fn build_tree_node(
     owner_did: &str,
     // Whether the editor's clipboard holds anything to paste (#1244 f422).
     has_clipboard: bool,
+    // The game whose rules hide this root's item now (#2021): the row is
+    // drawn italic and dimmed, and the item's panel names the game.
+    hidden_by: Option<&str>,
 ) {
     #[cfg(test)]
     NODES_BUILT.with(|n| n.set(n.get() + 1));
     let id = GenNodeId::child(root_name, path.clone());
-    let label = if is_root {
-        format!("{}  ({})", root_name, node.kind_tag())
+    let label: egui::WidgetText = if is_root {
+        let text = format!("{}  ({})", root_name, node.kind_tag());
+        // A hidden item's row is marked by its style alone - italic and
+        // dimmed - never by its words: the words are the row's name to an
+        // agent (`agent ui expand "World Editor > door  (Cuboid)"`), and a
+        // game hides and shows a piece as the visit goes (#2021 critic D2).
+        // The item's own panel names the game hiding it.
+        if hidden_by.is_some() {
+            egui::RichText::new(text).italics().weak().into()
+        } else {
+            text.into()
+        }
     } else {
         // The sibling index (#1244 f423). Inner rows were labelled by kind
         // ALONE - forty sibling Cuboids were forty identical rows - while
@@ -438,6 +452,7 @@ fn build_tree_node(
             Some(index) => format!("{}  #{index}", node.kind_tag()),
             None => node.kind_tag().to_string(),
         }
+        .into()
     };
 
     let menu_id = id.clone();
@@ -693,6 +708,7 @@ fn build_tree_node(
                     root_nodes,
                     owner_did,
                     has_clipboard,
+                    None,
                 );
             }
         }
@@ -796,6 +812,7 @@ mod tests {
                             crate::ui::room::caps::node_count(root),
                             "did:plc:counter",
                             false,
+                            None,
                         );
                     },
                 );

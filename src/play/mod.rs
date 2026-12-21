@@ -271,8 +271,14 @@ impl Plugin for PlayPlugin {
             // The prefs layer registers it too, and installs the account's.
             .init_resource::<best::BestTimes>()
             .init_resource::<runtime::PlayResets>()
+            // Whether the World Editor is open on the owner's own world
+            // (#2021), mirrored by the ui layer every frame.
+            .init_resource::<rules::EditorOpen>()
             .add_systems(OnEnter(AppState::InGame), runtime::install)
-            .add_systems(OnExit(AppState::InGame), runtime::drop_resets)
+            .add_systems(
+                OnExit(AppState::InGame),
+                (runtime::drop_resets, rules::forget_hidden),
+            )
             .add_systems(
                 FixedPostUpdate,
                 (

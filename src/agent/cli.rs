@@ -230,10 +230,12 @@ pub enum PlayAction {
     /// first gate (or its finish), on the ground: going straight ahead
     /// begins a run. A run under way ends, as any move of the body ends it.
     Start(CourseArg),
-    /// Start a hunt over: the agent's finds in it are forgotten, its found
-    /// tokens show again, its count and clock restart. Best times and the
-    /// other hunts stay as they are.
-    Reset(HuntArg),
+    /// Start a hunt or a game over, by its name (both, when both use it).
+    /// A hunt: the agent's finds in it are forgotten, its found tokens show
+    /// again, its count and clock restart. A game: its rules start over as
+    /// the visit begins, with the hunts and courses they listen to. Best
+    /// times and everything else stay as they are.
+    Reset(NameArg),
 }
 
 #[derive(Args, Debug)]
@@ -245,11 +247,11 @@ pub struct CourseArg {
 }
 
 #[derive(Args, Debug)]
-pub struct HuntArg {
+pub struct NameArg {
     #[command(flatten)]
     pub account: AccountArg,
-    /// The hunt, by its name.
-    pub hunt: String,
+    /// The hunt or the game, by its name.
+    pub name: String,
 }
 
 #[derive(Args, Debug)]
@@ -1592,8 +1594,8 @@ mod tests {
         assert!(ui(&["click"]).is_err(), "a click names a control");
     }
 
-    /// `play check`, `play start <course>` and `play reset <hunt>` (#2012,
-    /// #2013): a name with spaces is one argument, and `--account` stands
+    /// `play check`, `play start <course>` and `play reset <name>` (#2012,
+    /// #2013, #2021): a name with spaces is one argument, and `--account` stands
     /// anywhere on the line.
     #[test]
     fn play_takes_a_course_or_a_hunt_and_an_account_anywhere() {
@@ -1615,10 +1617,10 @@ mod tests {
         ));
         assert!(matches!(
             play(&["reset", "Lost seeds"]).unwrap(),
-            PlayAction::Reset(HuntArg { ref hunt, .. }) if hunt == "Lost seeds"
+            PlayAction::Reset(NameArg { ref name, .. }) if name == "Lost seeds"
         ));
         assert!(play(&["start"]).is_err(), "a start names a course");
-        assert!(play(&["reset"]).is_err(), "a reset names a hunt");
+        assert!(play(&["reset"]).is_err(), "a reset names a hunt or a game");
         assert!(play(&[]).is_err(), "play takes a verb");
     }
 }

@@ -46,6 +46,7 @@
 //!   check of a zone's course or a collectible's hunt under them (#1990).
 
 mod detail;
+mod game;
 mod light;
 mod particles;
 pub(crate) mod play;
@@ -174,6 +175,16 @@ pub(crate) trait GeneratorTreeSource {
     /// fresh unique name based on `prefix`. Returns the assigned name, or
     /// `None` when the source forbids multi-roots and one already exists.
     fn add_root(&mut self, prefix: &str, generator: Generator) -> Option<String>;
+    /// [`Self::add_root`] for a copy of the item named `copied_from` (a
+    /// Duplicate, an inventory item added again): the copy's references
+    /// to that name name the copy instead, so a game in it that starts
+    /// itself over starts the copy over, not the item it was copied from
+    /// (#2021). Only a copy: a part moved to the top level, or a new or
+    /// catalogue item, keeps every reference it holds (#2021 critic L1).
+    /// The default adds it as it is.
+    fn add_root_copy(&mut self, copied_from: &str, generator: Generator) -> Option<String> {
+        self.add_root(copied_from, generator)
+    }
     /// Remove a top-level root, sweeping any implementation-specific
     /// references (Placements, traits, ...). Returns the extracted
     /// generator if it existed.
@@ -305,6 +316,12 @@ pub(crate) trait GeneratorTreeSource {
     /// course and changes nothing.
     fn renumber_gates(&mut self, _course: &str) -> bool {
         false
+    }
+    /// The game whose rules hide the item `root` now (#2021), for the item
+    /// list's mark. `None` for an item shown, and for a source with no
+    /// world.
+    fn hidden_by(&self, _root: &str) -> Option<&str> {
+        None
     }
 }
 
@@ -480,6 +497,9 @@ pub(crate) struct RoomTreeSource<'a> {
     /// The lakes its layers draw there, kept by the editor (#1793): read
     /// where known, worked out where not.
     lakes: Option<&'a DrawnLakes>,
+    /// The pieces the world's games hide now (#2021), which the item list
+    /// marks.
+    hidden: Option<&'a crate::play::rules::HiddenPieces>,
 }
 
 impl<'a> RoomTreeSource<'a> {
@@ -488,7 +508,17 @@ impl<'a> RoomTreeSource<'a> {
             record,
             ground: None,
             lakes: None,
+            hidden: None,
         }
+    }
+
+    /// The source knowing which pieces the world's games hide now (#2021).
+    pub(crate) fn with_hidden(
+        mut self,
+        hidden: Option<&'a crate::play::rules::HiddenPieces>,
+    ) -> Self {
+        self.hidden = hidden;
+        self
     }
 
     /// The source over the ground the world is drawn on.
@@ -504,6 +534,32 @@ impl<'a> RoomTreeSource<'a> {
     pub(crate) fn with_lakes(mut self, lakes: &'a DrawnLakes) -> Self {
         self.lakes = Some(lakes);
         self
+    }
+
+    /// Insert `generator` as a new root under a fresh unique name made from
+    /// `prefix`. A `copy` of the item named `prefix` that lands under
+    /// another name names itself by it (#2021): its references to
+    /// `prefix`, such as a game in it starting itself over, now name the
+    /// copy. The cap is enforced HERE, at the one insert every add path
+    /// funnels through (#1210): "+ New", "+ From Inventory", "+ From
+    /// Catalogue", the scene menu's Create, a drop, a drag-promotion, a
+    /// Duplicate. Inserting a 257th used to let the next sanitize flush
+    /// delete whichever generator sorted last alphabetically.
+    fn insert_root(
+        &mut self,
+        prefix: &str,
+        mut generator: Generator,
+        copy: bool,
+    ) -> Option<String> {
+        if self.root_capacity_remaining() == 0 {
+            return None;
+        }
+        let name = unique_key(&self.record.generators, prefix);
+        if copy && name != prefix {
+            crate::pds::rules::retarget_rule_refs(std::iter::once(&mut generator), prefix, &name);
+        }
+        self.record.generators.insert(name.clone(), generator);
+        Some(name)
     }
 }
 
@@ -530,17 +586,10 @@ impl GeneratorTreeSource for RoomTreeSource<'_> {
         true
     }
     fn add_root(&mut self, prefix: &str, generator: Generator) -> Option<String> {
-        // The cap is enforced HERE, at the one insert every add path
-        // funnels through (#1210): "+ New", "+ From Inventory", "+ From
-        // Catalogue", the scene menu's Create, a drop, a drag-promotion.
-        // Inserting a 257th used to let the next sanitize flush delete
-        // whichever generator sorted last alphabetically.
-        if self.root_capacity_remaining() == 0 {
-            return None;
-        }
-        let name = unique_key(&self.record.generators, prefix);
-        self.record.generators.insert(name.clone(), generator);
-        Some(name)
+        self.insert_root(prefix, generator, false)
+    }
+    fn add_root_copy(&mut self, copied_from: &str, generator: Generator) -> Option<String> {
+        self.insert_root(copied_from, generator, true)
     }
     fn root_capacity_remaining(&self) -> usize {
         crate::ui::room::caps::Cap::Generators
@@ -642,22 +691,28 @@ impl GeneratorTreeSource for RoomTreeSource<'_> {
             GeneratorKind::Zone(_) => Some(play::PlayFacts {
                 names: check::course_names(self.record),
                 report: check::check_zone(self.record, &at, self.ground.map(|ground| &ground.0)),
+                game: None,
             }),
             GeneratorKind::Collectible(_) => Some(play::PlayFacts {
                 names: check::hunt_names(self.record),
                 report: check::check_collectible(self.record, &at),
+                game: None,
             }),
             // A game is checked as a whole, by its item's name (#2019): one
             // nested in another item is that item's to report.
             GeneratorKind::Rules(_) => Some(play::PlayFacts {
                 names: check::game_names(self.record),
                 report: check::check_game(self.record, &id.root),
+                game: Some(check::GameChoices::of(self.record)),
             }),
             _ => None,
         }
     }
     fn renumber_gates(&mut self, course: &str) -> bool {
         crate::play::check::renumber_gates(self.record, course)
+    }
+    fn hidden_by(&self, root: &str) -> Option<&str> {
+        self.hidden?.hidden_by(root)
     }
     fn water_layer(&self, id: &GenNodeId) -> Option<WaterLayer> {
         use crate::pds::GeneratorKind;
@@ -925,6 +980,10 @@ pub(crate) fn draw_generators_tab(
                 .as_deref()
                 .is_some_and(<[usize]>::is_empty)
             && source.placement_ref_count(root) == 0
+            // A game's rules run unplaced (#2021): nothing to offer.
+            && source
+                .get_root(root)
+                .is_none_or(|node| super::construct::wants_a_placement(node.kind_tag()))
         {
             let theme = crate::ui::theme::current(ui.ctx());
             ui.horizontal_wrapped(|ui| {

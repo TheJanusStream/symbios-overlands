@@ -721,8 +721,8 @@ pub const ENTRIES: &[&dyn CatalogueEntry] = &[
     &attachments::leg_band::LegBand,
     &attachments::saddle_pad::SaddlePad,
     &attachments::satchel::Satchel,
-    // The play kit's ready pieces (#1991) - course zones and hunt tokens,
-    // themeless Tools no seeded world draws. Kept last, in this order, by
+    // The play kit's ready pieces (#1991) - course zones, hunt tokens and
+    // the pieces a game names (#2021), themeless Tools no seeded world draws. Kept last, in this order, by
     // `play::tests`.
     &play::start_arch::StartArch,
     &play::gate_arch::GateArch,
@@ -732,6 +732,11 @@ pub const ENTRIES: &[&dyn CatalogueEntry] = &[
     &play::coin::Coin,
     &play::seed::Seed,
     &play::gem::Gem,
+    // The pieces a game names one by one (#2021).
+    &play::pressure_plate::PressurePlate,
+    &play::shrine::Shrine,
+    &play::flame::Flame,
+    &play::beacon::Beacon,
 ];
 
 /// Resolve a slug to its entry. Returns `None` if the slug doesn't

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""playtest.py course NAME [--runs N] [--keys "W@3 ..."] | hunt NAME - play a course or a hunt, and report.
+"""playtest.py course NAME [--runs N] [--keys "W@3 ..."] | hunt NAME | route AREA... - play and report.
 
-Plays the world's own course or hunt as a visitor does, through the agent's play verbs (#2014):
+Plays the world's own course, hunt or game as a visitor does, through the agent's play verbs (#2014,
+#2021):
 
     playtest.py course "Ridge run" --runs 3              # walk-to each gate in order, then the finish
     playtest.py course "Ridge run" --keys "W@6 W+D@0.4 W@3"   # or hold these keys from the start
     playtest.py hunt "Lost seeds"                         # start the hunt over and walk to every token
+    playtest.py route plate_1 plate_2 plate_3 --reset Tower   # start a game over, walk its areas
 
 A course: each run begins with `play start NAME` (the body set down just before the start, facing
 through it), then drives the keys given or walks to each gate in order and then the finish, aiming
@@ -19,8 +21,15 @@ found, nearest first from where it stands, reading `play check` after each leg t
 found - a leg may pass and find another. It reports the tokens found, those it could not reach
 (with how the walk ended), and the hunt's time from its first find to its last.
 
+A route of areas (#2021): `play reset NAME` first when --reset names a game (or a hunt), then a walk to
+each area in turn - to the centre of its volume nearest the body, from `play check`'s areas. Each leg
+reports what the world's games did on the way, as the events say it: each rule fired (`Tower rule 2`,
+`on a wrong step`), each timer started, stopped or run out; and then what the games hide, from
+`status.play.hidden`. A leg that did not arrive says how the walk ended.
+
 Every pause between legs is on the clock, as for a person playing: the tool sends the next leg at
-once. Exits 0 when every run finished (or the hunt completed), 1 otherwise.
+once. Exits 0 when every run finished (or the hunt completed, or every leg of a route was reached),
+1 otherwise.
 """
 import argparse
 import math
@@ -34,6 +43,7 @@ import agentlib  # noqa: E402
 PAST = 1.5  # metres a walk aims beyond each gate or token
 PATIENCE = 20.0  # seconds to wait, after the last leg, for a run's ending to arrive
 LEG_TIMEOUT = 300  # seconds a waited walk or drive may take before it is given up
+SETTLE = 1.0  # seconds a route waits, after each walk, for the leg's events
 
 
 def answer(*args, timeout=60):
@@ -231,6 +241,61 @@ def hunt(args):
     return 1
 
 
+def game_line(event):
+    """A game's event as a leg reports it, or None for any other event."""
+    kind = event["kind"]
+    if kind == "rule_fired":
+        return f"{event['game']} rule {event['rule']}" + (" on a wrong step" if event.get("wrong") else "")
+    if kind == "timer_started":
+        return f"timer {event['timer']} started: {event['seconds']} s"
+    if kind == "timer_stopped":
+        return f"timer {event['timer']} stopped"
+    if kind == "timer_ran_out":
+        return f"timer {event['timer']} ran out"
+    return None
+
+
+def route(args):
+    areas = {entry["area"]: entry for entry in answer("play", "check").get("areas", [])}
+    for name in args.areas:
+        if name not in areas:
+            names = ", ".join(repr(area) for area in sorted(areas)) or "none"
+            raise SystemExit(f"no area {name!r} in this world; its areas: {names}")
+        if not areas[name]["at"]:
+            raise SystemExit(f"the area {name!r} is not placed one by one in the world, so it is never entered")
+    since = answer("events", "--since", "0", "--wait", "0")["next"]
+    if args.reset:
+        reset = answer("play", "reset", args.reset)
+        since = reset["events_seq"]
+        print(f"{args.reset}: started over ({', '.join(reset.get('started_over', []))})")
+    at = xz(answer("status")["position"])
+    reached = 0
+    for number, name in enumerate(args.areas, 1):
+        point = min((xz(spot) for spot in areas[name]["at"]), key=lambda spot: math.dist(spot, at))
+        walked = leg(point, args.run)
+        # The walk has written its own ending, so an `events --wait` would
+        # come back at once: sleep first, so a rule set off a few steps after
+        # arrival (a chain through a start-over, a timer) lands in this leg.
+        if args.settle > 0:
+            time.sleep(args.settle)
+        batch = answer("events", "--since", str(since), "--wait", "0")
+        since = batch["next"]
+        arrived = walked.get("outcome") in ("arrived", None)
+        reached += arrived
+        how = "reached" if arrived else \
+            f"NOT REACHED: the walk ended {walked.get('outcome')} {walked.get('distance_left_m', '?')} m short"
+        print(f"leg {number}: {name} - {how}")
+        for line in filter(None, map(game_line, batch["events"])):
+            print(f"  {line}")
+        status = answer("status")
+        hidden = (status.get("play") or {}).get("hidden", [])
+        listed = ", ".join(f"{h['piece']} ({h['game']})" for h in hidden) or "nothing"
+        print(f"  hidden after: {listed}")
+        at = xz(status["position"])
+    print(f"reached {reached} of {len(args.areas)} areas")
+    return 0 if reached == len(args.areas) else 1
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     sub = parser.add_subparsers(dest="what", required=True)
@@ -242,11 +307,17 @@ def main(argv=None):
     h.add_argument("name")
     for p in (c, h):
         p.add_argument("--past", type=float, default=PAST, help="metres to aim beyond each point")
-        p.add_argument("--run", action="store_true", help="run each leg (hold Shift)")
         p.add_argument("--patience", type=float, default=PATIENCE,
                        help="seconds to wait for the ending after the last leg")
+    r = sub.add_parser("route", help="walk to each area in turn and report what the games did")
+    r.add_argument("areas", nargs="+", metavar="AREA")
+    r.add_argument("--reset", metavar="NAME", help="start this game (or hunt) over first")
+    r.add_argument("--settle", type=float, default=SETTLE,
+                   help="seconds to wait for a leg's events after the walk ends")
+    for p in (c, h, r):
+        p.add_argument("--run", action="store_true", help="run each leg (hold Shift)")
     args = parser.parse_args(argv)
-    return course(args) if args.what == "course" else hunt(args)
+    return {"course": course, "hunt": hunt, "route": route}[args.what](args)
 
 
 if __name__ == "__main__":

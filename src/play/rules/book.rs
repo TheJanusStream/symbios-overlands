@@ -663,11 +663,24 @@ impl RuleBook {
     }
 
     /// Every piece name hidden.
+    #[cfg(test)]
     pub(crate) fn hidden(&self) -> BTreeSet<String> {
+        self.hiders().into_keys().collect()
+    }
+
+    /// Every piece name hidden, each with the game whose latest effect hid
+    /// it (#2021): what the World Editor names over a hidden piece, and the
+    /// agent's `status.play.hidden`.
+    pub(crate) fn hiders(&self) -> BTreeMap<String, String> {
         self.effects
             .iter()
-            .filter(|(_, games)| latest_hides(games))
-            .map(|(piece, _)| piece.clone())
+            .filter_map(|(piece, games)| {
+                let (game, _) = games
+                    .iter()
+                    .max_by_key(|(_, (seq, _))| *seq)
+                    .filter(|(_, (_, hides))| *hides)?;
+                Some((piece.clone(), game.clone()))
+            })
             .collect()
     }
 
@@ -952,6 +965,15 @@ mod tests {
             book.hidden(),
             BTreeSet::from(["gold".to_owned(), "m2".to_owned()]),
             "Tour runs after Garden and shows the gate"
+        );
+        // Each hidden piece names the game whose latest effect hid it
+        // (#2021); the gate, shown last, names none.
+        assert_eq!(
+            book.hiders(),
+            BTreeMap::from([
+                ("gold".to_owned(), "Garden".to_owned()),
+                ("m2".to_owned(), "Tour".to_owned()),
+            ])
         );
         assert_eq!(log.take(), ["fired Garden 1", "fired Tour 1"]);
     }

@@ -158,10 +158,11 @@ pub(super) fn apply_pending(
                     );
                     return;
                 }
-                // A root's duplicate is a new root: `add_root` mints a
-                // fresh unique name and refuses at the generator cap.
+                // A root's duplicate is a new root: `add_root_copy` mints a
+                // fresh unique name, which the copy's own references take
+                // (#2021), and refuses at the generator cap.
                 let kind = node.kind_tag().to_string();
-                match source.add_root(&id.root, node) {
+                match source.add_root_copy(&id.root, node) {
                     Some(new_name) => {
                         label.set(format!("duplicate of {}", id.root));
                         panel.selection.root = Some(new_name.clone());

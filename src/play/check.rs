@@ -1078,8 +1078,11 @@ fn area_ignores(zones: &[&ZoneParams]) -> Option<String> {
 }
 
 /// Whether `node`'s tree holds a zone of the role Area (#2019): what a
-/// rule's area name must name.
-fn holds_area(node: &Generator) -> bool {
+/// rule's area name must name. Such a tree is keyed an item of its own by
+/// each drop and `place` (#2021,
+/// `crate::catalogue::items::play::keeps_its_own_item`), so a rule names
+/// each plate apart.
+pub fn holds_area(node: &Generator) -> bool {
     matches!(&node.kind, GeneratorKind::Zone(zone) if zone.is_area())
         || node.children.iter().any(holds_area)
 }
@@ -1130,6 +1133,87 @@ pub fn game_names(record: &RoomRecord) -> Vec<String> {
         .collect();
     names.sort();
     names
+}
+
+/// What a game's panel offers to pick (#2021), read from the world: its
+/// areas, hunts, courses, the timers its games start, its games, and its
+/// items - those placed one by one first (what a rule shows and hides
+/// best), then the rest - each list sorted by name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GameChoices {
+    pub areas: Vec<String>,
+    pub hunts: Vec<String>,
+    pub courses: Vec<String>,
+    pub timers: Vec<String>,
+    pub games: Vec<String>,
+    /// Every item, those with an `Absolute` placement first.
+    pub pieces: Vec<String>,
+    /// How many of [`Self::pieces`] come first, placed one by one.
+    pub placed: usize,
+}
+
+impl GameChoices {
+    pub fn of(record: &RoomRecord) -> Self {
+        let mut areas: Vec<String> = record
+            .generators
+            .iter()
+            .filter(|(_, root)| holds_area(root))
+            .map(|(name, _)| name.clone())
+            .collect();
+        areas.sort();
+        // Only a game at an item's root runs (#2020), so only those are
+        // offered to start over, and only their timers ever start (#2021
+        // critic L9).
+        let mut timers = std::collections::BTreeSet::new();
+        let mut games = Vec::new();
+        for (name, root) in &record.generators {
+            if let GeneratorKind::Rules(game) = &root.kind {
+                games.push(name.clone());
+                for action in game.rules.iter().flat_map(|rule| rule.actions()) {
+                    if let RuleAction::StartTimer(parts) = action
+                        && !parts.timer.is_empty()
+                    {
+                        timers.insert(parts.timer.clone());
+                    }
+                }
+            }
+        }
+        games.sort();
+        let own: std::collections::BTreeSet<&str> = record
+            .placements
+            .iter()
+            .filter(|placement| matches!(placement, crate::pds::Placement::Absolute { .. }))
+            .filter_map(|placement| placement.generator_ref())
+            .collect();
+        let mut first: Vec<String> = Vec::new();
+        let mut rest: Vec<String> = Vec::new();
+        // A game draws nothing, so there is nothing of it to show or hide:
+        // it is offered to start over instead (#2021 critic L9). Areas
+        // stay: hiding one stops it being entered.
+        for (name, root) in &record.generators {
+            if matches!(root.kind, GeneratorKind::Rules(_)) {
+                continue;
+            }
+            if own.contains(name.as_str()) {
+                first.push(name.clone());
+            } else {
+                rest.push(name.clone());
+            }
+        }
+        first.sort();
+        rest.sort();
+        let placed = first.len();
+        first.extend(rest);
+        Self {
+            areas,
+            hunts: hunt_names(record),
+            courses: course_names(record),
+            timers: timers.into_iter().collect(),
+            games,
+            pieces: first,
+            placed,
+        }
+    }
 }
 
 /// An area of the world as the agent's `play check` lists it (#2019): its
@@ -1296,14 +1380,18 @@ fn arrival_loop<'a>(record: &'a RoomRecord, game: &'a str) -> Option<Vec<&'a str
 ///   world, an area that holds no zone of the role Area, a game that is no
 ///   game, a hunt or a course no piece of the world carries, or a timer no
 ///   game starts; an `entered` or `left` trigger names no area; a game's
-///   rules are nested inside another piece, where they do nothing.
+///   rules are nested inside another piece, where they do nothing; a hunt's
+///   piece it hides as the visit begins can never be found
+///   ([`unfindable_tokens`], #2021).
 /// - **Warnings** - it may not do what was meant: a piece it shows or hides
 ///   is not placed, or not placed one by one; an order of one area;
 ///   actions for a wrong step on a trigger that has none; an area with a
 ///   course, a gate order or bodies set, which it ignores; parts hung under
 ///   the game, which are never built; a loop it can see - the game starting
 ///   itself over when the visit begins, or games starting each other over
-///   then in a round.
+///   then in a round; a move when the visit begins, which moves only when
+///   the game is started over; a piece it shows or hides holding water,
+///   which stays (#2021, #2023).
 ///
 /// Empty for a name the world has no item of, or an item holding no game.
 pub fn check_game(record: &RoomRecord, game: &str) -> PlayReport {
@@ -1437,11 +1525,20 @@ pub fn check_game(record: &RoomRecord, game: &str) -> PlayReport {
         )));
     }
     for (name, rules) in named {
-        if !record.generators.contains_key(&name) {
+        let Some(item) = record.generators.get(&name) else {
             report
                 .findings
                 .push(missing(&name, &rules, "to show or hide"));
             continue;
+        };
+        // Water is the terrain's, drawn and swum in whatever shows its
+        // piece (#2023).
+        if holds_water(item) {
+            report.findings.push(Finding::warning(format!(
+                "`{name}`, shown or hidden in {}, holds water, and its water stays while it is \
+                 hidden: a visitor still sees it and swims in it.",
+                rule_list(&rules)
+            )));
         }
         let mut own = false;
         let mut copies = false;
@@ -1654,6 +1751,35 @@ pub fn check_game(record: &RoomRecord, game: &str) -> PlayReport {
             rule_list(&restarts_itself)
         )));
     }
+    let moves_on_arrival: Vec<usize> = params
+        .rules
+        .iter()
+        .enumerate()
+        .filter(|(_, rule)| {
+            matches!(rule.when, RuleTrigger::VisitBegan(_))
+                && rule.live_actions().any(|action| {
+                    matches!(action, RuleAction::MoveTo(_) | RuleAction::BackToGate(_))
+                })
+        })
+        .map(|(i, _)| i + 1)
+        .collect();
+    if !moves_on_arrival.is_empty() {
+        report.findings.push(Finding::warning(format!(
+            "A move in {}, which runs as the visit begins, moves the visitor only when the game \
+             is started over - never on arrival, nor after an edit.",
+            rule_list(&moves_on_arrival)
+        )));
+    }
+    let hidden = crate::play::rules::hidden_when_the_visit_begins(record);
+    for (piece, hunt) in unfindable_tokens(record, &hidden) {
+        if hidden.get(&piece).map(String::as_str) == Some(game) {
+            report.findings.push(Finding::problem(format!(
+                "`{piece}`, a piece of the hunt \"{hunt}\", is hidden when the visit begins, and \
+                 only finding the hunt's pieces or completing it shows it again - which needs it \
+                 found first: it can never be found."
+            )));
+        }
+    }
     if let Some(round) = arrival_loop(record, game) {
         let mut chain = format!("`{}` starts `{}` over", round[0], round[1]);
         for name in &round[2..] {
@@ -1666,6 +1792,83 @@ pub fn check_game(record: &RoomRecord, game: &str) -> PlayReport {
     }
     report.sort();
     report
+}
+
+/// Whether `node`'s tree holds water (#2023): a hidden piece keeps it.
+fn holds_water(node: &Generator) -> bool {
+    matches!(node.kind, GeneratorKind::Water { .. }) || node.children.iter().any(holds_water)
+}
+
+/// The hunt tokens that can never be found (#2021), each item with its
+/// hunt: hidden when the visit begins (`hidden`, as
+/// [`crate::play::rules::hidden_when_the_visit_begins`] gives it) and shown
+/// again only by rules that fire when a piece of that same hunt is found -
+/// none of which can be, the hunt's other pieces being as hidden - or when
+/// that hunt is completed, which needs this piece found first. A show on
+/// any other trigger is taken to be able to happen.
+pub fn unfindable_tokens(
+    record: &RoomRecord,
+    hidden: &std::collections::BTreeMap<String, String>,
+) -> Vec<(String, String)> {
+    use std::collections::{BTreeMap, BTreeSet};
+    // Each hunt's items.
+    let mut hunts: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for (name, root) in &record.generators {
+        let mut nodes = vec![root];
+        while let Some(node) = nodes.pop() {
+            if let GeneratorKind::Collectible(params) = &node.kind
+                && !params.hunt.is_empty()
+            {
+                hunts.entry(&params.hunt).or_default().insert(name);
+            }
+            nodes.extend(&node.children);
+        }
+    }
+    // Every show, with what fires it.
+    let mut shows: Vec<(&str, &RuleTrigger)> = Vec::new();
+    for root in record.generators.values() {
+        if let GeneratorKind::Rules(game) = &root.kind {
+            for rule in &game.rules {
+                for action in rule.live_actions() {
+                    if let RuleAction::Show(parts) = action {
+                        shows.push((&parts.piece, &rule.when));
+                    }
+                }
+            }
+        }
+    }
+    let mut never = Vec::new();
+    for (hunt, items) in hunts {
+        let of_this_hunt = |when: &RuleTrigger| {
+            matches!(
+                when,
+                RuleTrigger::PieceFound(_) | RuleTrigger::HuntCompleted(_)
+            ) && when.hunt() == Some(hunt)
+        };
+        let mut findable: BTreeSet<&str> = items
+            .iter()
+            .copied()
+            .filter(|item| {
+                !hidden.contains_key(*item)
+                    || shows
+                        .iter()
+                        .any(|(piece, when)| piece == item && !of_this_hunt(when))
+            })
+            .collect();
+        if !findable.is_empty() {
+            findable.extend(shows.iter().filter_map(|(piece, when)| {
+                matches!(when, RuleTrigger::PieceFound(_) if when.hunt() == Some(hunt))
+                    .then_some(*piece)
+            }));
+        }
+        never.extend(
+            items
+                .into_iter()
+                .filter(|item| !findable.contains(item))
+                .map(|item| (item.to_owned(), hunt.to_owned())),
+        );
+    }
+    never
 }
 
 /// Whether `generator`'s tree holds a course gate: a zone of the role Gate
@@ -2444,8 +2647,8 @@ mod tests {
     // -----------------------------------------------------------------
 
     use crate::pds::{
-        CourseParts, EnterMode, EnteredParts, GameParts, HuntParts, LeftParts, NoParts, PieceParts,
-        SoundParts, StartTimerParts, TimerParts,
+        AreaParts, CourseParts, EnterMode, EnteredParts, GameParts, HuntParts, LeftParts, NoParts,
+        PieceParts, SoundParts, StartTimerParts, TimerParts,
     };
 
     fn game(rules: Vec<Rule>) -> Generator {
@@ -2863,5 +3066,239 @@ mod tests {
                 },
             ]
         );
+    }
+
+    // -----------------------------------------------------------------
+    // Round 3's findings and the panel's lists (#2021)
+    // -----------------------------------------------------------------
+
+    fn found(hunt: &str) -> RuleTrigger {
+        RuleTrigger::PieceFound(HuntParts {
+            hunt: hunt.into(),
+            ..Default::default()
+        })
+    }
+
+    fn completed(hunt: &str) -> RuleTrigger {
+        RuleTrigger::HuntCompleted(HuntParts {
+            hunt: hunt.into(),
+            ..Default::default()
+        })
+    }
+
+    /// A hunt's only piece hidden as the visit begins and shown when that
+    /// hunt is completed can never be found: a problem of the game hiding
+    /// it. Shown when a piece of a hunt is found, it can be found only
+    /// while another piece of the hunt shows.
+    #[test]
+    fn a_token_shown_only_by_its_own_hunt_can_never_be_found() {
+        let needle = "can never be found";
+        let mut record = record(
+            vec![
+                (
+                    "Vault",
+                    game(vec![
+                        Rule::new(visit(), vec![hide("relic")]),
+                        Rule::new(completed("Relics"), vec![show("relic")]),
+                    ]),
+                ),
+                ("relic", token("Relics")),
+            ],
+            vec![at_x("relic", 0.0)],
+        );
+        let report = check_game(&record, "Vault");
+        says(&report, Severity::Problem, needle);
+        says(
+            &report,
+            Severity::Problem,
+            "`relic`, a piece of the hunt \"Relics\"",
+        );
+        assert_eq!(
+            unfindable_tokens(
+                &record,
+                &crate::play::rules::hidden_when_the_visit_begins(&record)
+            ),
+            [("relic".to_owned(), "Relics".to_owned())]
+        );
+
+        // Shown when a piece is found, with no other piece to find first:
+        // still never.
+        let GeneratorKind::Rules(vault) = &mut record.generators.get_mut("Vault").unwrap().kind
+        else {
+            unreachable!()
+        };
+        vault.rules[1].when = found("Relics");
+        says(&check_game(&record, "Vault"), Severity::Problem, needle);
+
+        // Another piece of the hunt in sight: found, it shows the relic.
+        record.generators.insert("coin".into(), token("Relics"));
+        record.placements.push(at_x("coin", 5.0));
+        let report = check_game(&record, "Vault");
+        assert!(
+            !texts(&report, Severity::Problem)
+                .iter()
+                .any(|t| t.contains(needle))
+        );
+
+        // Shown by anything else - a plate entered - it can be found.
+        let mut record = garden();
+        let GeneratorKind::Rules(garden) = &mut record.generators.get_mut("Garden").unwrap().kind
+        else {
+            unreachable!()
+        };
+        garden.rules[1].when = completed("Golden");
+        says(&check_game(&record, "Garden"), Severity::Problem, needle);
+        garden_shows_on_entry(&mut record);
+        let report = check_game(&record, "Garden");
+        assert!(
+            !texts(&report, Severity::Problem)
+                .iter()
+                .any(|t| t.contains(needle))
+        );
+    }
+
+    /// The garden's golden seed shown when a plate is entered too.
+    fn garden_shows_on_entry(record: &mut RoomRecord) {
+        record.generators.insert("plate".into(), area());
+        record.placements.push(at_x("plate", 30.0));
+        let GeneratorKind::Rules(garden) = &mut record.generators.get_mut("Garden").unwrap().kind
+        else {
+            unreachable!()
+        };
+        garden.rules.push(Rule::new(
+            entered(&["plate"], EnterMode::Any),
+            vec![show("golden_seed")],
+        ));
+    }
+
+    /// A move when the visit begins moves only on a start over: a warning
+    /// saying so, for a move to an area and a move back to a gate alike.
+    #[test]
+    fn a_move_when_the_visit_begins_is_warned_of() {
+        let needle = "moves the visitor only when the game is started over";
+        let mut record = garden();
+        record.generators.insert("plate".into(), area());
+        record.placements.push(at_x("plate", 30.0));
+        assert!(
+            !check_game(&record, "Garden")
+                .findings
+                .iter()
+                .any(|f| f.text.contains(needle))
+        );
+        for action in [
+            RuleAction::MoveTo(AreaParts {
+                area: "plate".into(),
+                ..Default::default()
+            }),
+            RuleAction::BackToGate(CourseParts::default()),
+        ] {
+            let mut record = record.clone();
+            let GeneratorKind::Rules(garden) =
+                &mut record.generators.get_mut("Garden").unwrap().kind
+            else {
+                unreachable!()
+            };
+            garden.rules[0].then.push(action);
+            says(&check_game(&record, "Garden"), Severity::Warning, needle);
+            says(
+                &check_game(&record, "Garden"),
+                Severity::Warning,
+                "in rule 1",
+            );
+        }
+    }
+
+    /// A piece shown or hidden that holds water keeps it (#2023): a
+    /// warning.
+    #[test]
+    fn a_hidden_piece_holding_water_is_warned_of() {
+        let needle = "holds water";
+        let mut record = garden();
+        assert!(
+            !check_game(&record, "Garden")
+                .findings
+                .iter()
+                .any(|f| f.text.contains(needle))
+        );
+        record
+            .generators
+            .get_mut("garden_gate")
+            .unwrap()
+            .children
+            .push(Generator::from_kind(
+                crate::ui::room::construct::make_default_for_kind("Water"),
+            ));
+        says(
+            &check_game(&record, "Garden"),
+            Severity::Warning,
+            "`garden_gate`, shown or hidden in rule 2, holds water",
+        );
+    }
+
+    /// The panel's lists: the world's areas, hunts, courses, the timers its
+    /// games start, its games, and its items, those placed one by one first.
+    /// A game nested in an item never runs, so it is no game to start over
+    /// and its timers never start; and a game is no piece to show or hide
+    /// (#2021 critic L9).
+    #[test]
+    fn a_games_choices_are_the_worlds() {
+        let mut record = garden();
+        record.generators.insert("plate".into(), area());
+        let mut unplaced = Generator::default_cuboid();
+        unplaced.children.push(game(vec![Rule::new(
+            RuleTrigger::VisitBegan(NoParts::default()),
+            vec![RuleAction::StartTimer(StartTimerParts {
+                timer: "Nested".into(),
+                ..Default::default()
+            })],
+        )]));
+        record.generators.insert("unplaced".into(), unplaced);
+        let GeneratorKind::Rules(garden) = &mut record.generators.get_mut("Garden").unwrap().kind
+        else {
+            unreachable!()
+        };
+        garden.rules[0]
+            .then
+            .push(RuleAction::StartTimer(StartTimerParts {
+                timer: "Escape".into(),
+                ..Default::default()
+            }));
+        let choices = GameChoices::of(&record);
+        assert_eq!(choices.areas, ["plate"]);
+        assert_eq!(choices.hunts, ["Golden", "Seeds"]);
+        assert_eq!(choices.timers, ["Escape"], "not the nested game's");
+        assert_eq!(choices.games, ["Garden"], "not the item holding one");
+        assert_eq!(
+            choices.pieces,
+            ["garden_gate", "golden_seed", "seed", "plate", "unplaced"],
+            "no game among them"
+        );
+        assert_eq!(choices.placed, 3);
+    }
+
+    /// The Tower escape in docs/agent/building.md is a game this build
+    /// knows all of, and its plate an area: an agent copying it gets what
+    /// the page says, not an inert game.
+    #[test]
+    fn the_games_example_in_the_agent_docs_decodes_whole() {
+        const DOC: &str = include_str!("../../docs/agent/building.md");
+        let json_of = |name: &str| -> Generator {
+            let head = format!("A room set /generators/{name} '");
+            let start = DOC
+                .find(&head)
+                .unwrap_or_else(|| panic!("{name} in the docs"))
+                + head.len();
+            let end = start + DOC[start..].find("'\n").expect("the closing quote");
+            serde_json::from_str(&DOC[start..end]).unwrap_or_else(|e| panic!("{name}: {e}"))
+        };
+        let GeneratorKind::Zone(plate) = json_of("plate_1").kind else {
+            panic!("the plate is a zone");
+        };
+        assert!(plate.is_area() && !plate.is_inert(), "{plate:?}");
+        let GeneratorKind::Rules(tower) = json_of("Tower").kind else {
+            panic!("the Tower is a game");
+        };
+        assert!(!tower.is_inert(), "{:?}", tower.unknowns());
+        assert_eq!(tower.rules.len(), 3);
     }
 }

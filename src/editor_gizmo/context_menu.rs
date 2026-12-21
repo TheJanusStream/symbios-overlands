@@ -761,7 +761,12 @@ pub(super) fn scene_context_menu_ui(
             return;
         }
         ui.menu_button("Create new…", |ui| {
-            for kind_tag in ROOM_ROOT_KINDS {
+            // A game's rules stand nowhere (#2021): the World Editor's
+            // "+ New" makes one.
+            for kind_tag in ROOM_ROOT_KINDS
+                .iter()
+                .filter(|tag| crate::ui::room::construct::wants_a_placement(tag))
+            {
                 // The wire tag builds the item; the name and the blurb are
                 // what the owner is offered (#1267 f214). This list used to
                 // be the serde discriminants verbatim, with no hover on any

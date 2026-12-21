@@ -515,8 +515,20 @@ pub struct BodyMoves<'w, 's> {
     request: ResMut<'w, crate::player::PlayerMoveRequest>,
     /// Whether there is any ground to be returned TO.
     terrain: Option<Res<'w, crate::terrain::FinishedHeightMap>>,
-    /// The world's running course zones, for the starts (#2013).
-    zones: Query<'w, 's, (&'static crate::play::PlayZone, &'static GlobalTransform)>,
+    /// The world's running course zones, for the starts (#2013), each with
+    /// the item placing it, for the starts a game hides (#2021).
+    zones: Query<
+        'w,
+        's,
+        (
+            &'static crate::play::PlayZone,
+            &'static GlobalTransform,
+            Option<&'static crate::world_builder::PrimMarker>,
+        ),
+    >,
+    /// The pieces the world's games hide (#2021): a start hidden is not
+    /// gone to.
+    hidden: Option<Res<'w, crate::play::rules::HiddenPieces>>,
     /// The hunts standing in the world and what is found of each.
     progress: Option<Res<'w, crate::play::PlayProgress>>,
     /// Where a hunt or a game started over is asked for, and a course gone
@@ -714,16 +726,30 @@ impl AccountChip<'_, '_> {
     /// requests are written only then.
     fn play_item(&mut self, ui: &mut egui::Ui) -> bool {
         let near = self.local_player.single().ok().map(|body| body.translation);
+        // Only the zones no game hides are gone to (#2021), and a course
+        // whose every start a game hides is not offered.
+        let no_hidden = crate::play::rules::HiddenPieces::default();
+        let hidden = self.moves.hidden.as_deref().unwrap_or(&no_hidden);
+        let all: Vec<(&crate::play::PlayZone, Option<&str>)> = self
+            .moves
+            .zones
+            .iter()
+            .map(|(zone, _, marker)| (zone, marker.map(|m| m.generator_ref.as_str())))
+            .collect();
         let zones: Vec<(&crate::play::PlayZone, bevy::math::Affine3A)> = self
             .moves
             .zones
             .iter()
-            .map(|(zone, at)| (zone, at.affine()))
+            .filter(|(_, _, marker)| !marker.is_some_and(|m| hidden.contains(&m.generator_ref)))
+            .map(|(zone, at, _)| (zone, at.affine()))
             .collect();
         let courses: std::collections::BTreeSet<&str> =
-            zones.iter().map(|(zone, _)| zone.course.as_str()).collect();
+            all.iter().map(|(zone, _)| zone.course.as_str()).collect();
         let starts: Vec<(String, Option<crate::play::start::StartSpot>, bool)> = courses
             .iter()
+            .filter(|course| {
+                crate::play::start::starts_hidden_by(course, all.iter().copied(), hidden).is_none()
+            })
             .map(|course| {
                 let spot = crate::play::start::course_start(course, zones.iter().copied(), near);
                 let finish = crate::play::start::has_finish(course, zones.iter().copied());
@@ -4112,6 +4138,58 @@ mod tests {
                 "guest {guest}"
             );
             assert!(enabled(&nodes, gems), "guest {guest}");
+
+            // #2021: a course whose every start a game hides is not
+            // offered; a start no game hides brings it back.
+            let hidden_start = |second_start: bool| {
+                let mut bar = Bar::new(guest);
+                playable(&mut bar, true);
+                let start = bar
+                    .world
+                    .query::<(Entity, &PlayZone)>()
+                    .iter(&bar.world)
+                    .find(|(_, zone)| {
+                        zone.course == "Ridge" && zone.role == crate::pds::ZoneRole::Start
+                    })
+                    .map(|(entity, _)| entity)
+                    .expect("the start of Ridge");
+                bar.world
+                    .entity_mut(start)
+                    .insert(crate::world_builder::PrimMarker {
+                        generator_ref: "ridge_start".into(),
+                        path: Vec::new(),
+                    });
+                bar.world
+                    .insert_resource(crate::play::rules::HiddenPieces::of(&[(
+                        "ridge_start",
+                        "Escape",
+                    )]));
+                if second_start {
+                    zone(&mut bar.world, "Ridge", crate::pds::ZoneRole::Start, -10.0);
+                }
+                bar
+            };
+            let mut bar = hidden_start(false);
+            let (nodes, _) = open_submenu(&mut bar, chip_label);
+            assert!(
+                !nodes.iter().any(|(_, node)| is_named(node, ridge)),
+                "guest {guest}: a course with every start hidden is offered"
+            );
+            assert!(enabled(&nodes, seeds), "guest {guest}");
+            let mut bar = hidden_start(true);
+            let (nodes, _) = open_submenu(&mut bar, chip_label);
+            assert!(enabled(&nodes, ridge), "guest {guest}: a standing start");
+            let (go, _) = bar.find(ridge).expect("the course's item");
+            let _ = bar.frame(vec![click(go)]);
+            let Some(PlayerMove::GoToFacing { at, .. }) =
+                bar.world.resource::<PlayerMoveRequest>().pending()
+            else {
+                panic!("guest {guest}: the click sent the body nowhere");
+            };
+            assert!(
+                at.z < -11.0,
+                "guest {guest}: before the start no game hides: {at}"
+            );
         }
     }
 

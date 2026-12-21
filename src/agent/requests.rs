@@ -737,7 +737,7 @@ pub(super) fn play(args: PlayArgs) -> Result<ExitCode, String> {
         ),
         PlayAction::Reset(reset) => ask(
             reset.account.name.as_deref(),
-            Request::PlayReset { hunt: reset.hunt },
+            Request::PlayReset { name: reset.name },
         ),
     }
 }

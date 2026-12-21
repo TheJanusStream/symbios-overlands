@@ -32,7 +32,7 @@ pub(super) fn answer(world: &mut World, request: PlayRequest) -> Result<Value, S
     match request {
         PlayRequest::Check => check(world),
         PlayRequest::Start { course } => start(world, &course),
-        PlayRequest::Reset { hunt } => reset(world, &hunt),
+        PlayRequest::Reset { name } => reset(world, &name),
     }
 }
 
@@ -47,6 +47,39 @@ pub(super) fn record_play(
 ) {
     for event in messages.read() {
         sink.0.push(event_kind(event, hold.as_deref()));
+    }
+}
+
+/// Every game's message becomes an event (#2021), in the order the fixed
+/// step wrote them: a rule fired, a timer started, ran out or stopped.
+pub(super) fn record_rules(
+    mut messages: MessageReader<crate::play::rules::RuleEvent>,
+    sink: Res<EventSink>,
+) {
+    for event in messages.read() {
+        sink.0.push(rule_event_kind(event));
+    }
+}
+
+/// The event an agent reads for a game's `event`.
+fn rule_event_kind(event: &crate::play::rules::RuleEvent) -> EventKind {
+    use crate::play::rules::RuleEvent;
+    match event {
+        RuleEvent::RuleFired { game, rule, wrong } => EventKind::RuleFired {
+            game: game.clone(),
+            rule: *rule,
+            wrong: *wrong,
+        },
+        RuleEvent::TimerStarted { timer, seconds } => EventKind::TimerStarted {
+            timer: timer.clone(),
+            seconds: *seconds,
+        },
+        RuleEvent::TimerRanOut { timer } => EventKind::TimerRanOut {
+            timer: timer.clone(),
+        },
+        RuleEvent::TimerStopped { timer } => EventKind::TimerStopped {
+            timer: timer.clone(),
+        },
     }
 }
 
@@ -155,6 +188,26 @@ fn vehicles_word(vehicles: ZoneVehicles) -> &'static str {
 }
 
 /// Every running zone, with its node's world affine.
+/// [`running_zones`], each with the item placing it, where one does: what a
+/// game's rules hide it by (#2021).
+fn standing_zones(world: &mut World) -> Vec<(PlayZone, Affine3A, Option<String>)> {
+    world
+        .query::<(
+            &PlayZone,
+            &GlobalTransform,
+            Option<&crate::world_builder::PrimMarker>,
+        )>()
+        .iter(world)
+        .map(|(zone, at, marker)| {
+            (
+                zone.clone(),
+                at.affine(),
+                marker.map(|marker| marker.generator_ref.clone()),
+            )
+        })
+        .collect()
+}
+
 fn running_zones(world: &mut World) -> Vec<(PlayZone, Affine3A)> {
     world
         .query::<(&PlayZone, &GlobalTransform)>()
@@ -347,7 +400,30 @@ fn start(world: &mut World, course: &str) -> Result<Value, String> {
         return Err("a movement is under way: `halt` it first".to_owned());
     }
     let near = super::status::local_pose(world).ok_or("the agent has no body yet")?;
-    let zones = running_zones(world);
+    // Only the zones no game hides are gone to (#2021); a course whose every
+    // start a game hides is refused, naming the game.
+    let standing = standing_zones(world);
+    let no_hidden = crate::play::rules::HiddenPieces::default();
+    let hidden = world
+        .get_resource::<crate::play::rules::HiddenPieces>()
+        .unwrap_or(&no_hidden);
+    if let Some(game) = crate::play::start::starts_hidden_by(
+        course,
+        standing
+            .iter()
+            .map(|(zone, _, item)| (zone, item.as_deref())),
+        hidden,
+    ) {
+        return Err(format!(
+            "the game {game:?} hides every start of {course:?}, so there is nowhere to start it \
+             from: start that game over, or play it until it shows one"
+        ));
+    }
+    let zones: Vec<(PlayZone, Affine3A)> = standing
+        .iter()
+        .filter(|(_, _, item)| !item.as_deref().is_some_and(|item| hidden.contains(item)))
+        .map(|(zone, at, _)| (zone.clone(), *at))
+        .collect();
     let Some(spot) = crate::play::start::course_start(
         course,
         zones.iter().map(|(zone, at)| (zone, *at)),
@@ -424,30 +500,49 @@ fn deck_at(world: &mut World, at: Vec3) -> Option<f32> {
     crate::player::deck_under(spatial.as_ref()?, &filter, heightmap.as_deref()?, at)
 }
 
-/// `play reset` (#2013): this visitor's finds in `hunt` are forgotten - its
-/// found tokens show again, its count and clock restart, it is complete no
-/// more - by the request a person's "Start ... over" makes, which the play
-/// runtime takes up at its next step. Best times stay; so do the other
-/// hunts and a run under way. Refused for a hunt with no piece standing,
-/// naming those there are.
-fn reset(world: &mut World, hunt: &str) -> Result<Value, String> {
+/// `play reset` (#2013, #2021): `name` starts over - the hunt of that name,
+/// the game of that name, or both when both use it - by the request a
+/// person's "Start ... over" makes, which the play runtime takes up at its
+/// next step. A hunt: this visitor's finds in it are forgotten - its found
+/// tokens show again, its count and clock restart, it is complete no more.
+/// A game: its rules start over as the visit begins, with every hunt and
+/// course they listen to. Best times stay; so does everything else.
+/// Refused for a name no hunt standing and no game uses, naming those there
+/// are. The answer says what started over (`started_over`: `hunt`,
+/// `game`), and how many finds were `forgotten` in the hunt.
+fn reset(world: &mut World, name: &str) -> Result<Value, String> {
     let hunts: BTreeSet<String> = world
         .query::<&PlayPiece>()
         .iter(world)
         .map(|piece| piece.hunt.clone())
         .collect();
-    if !hunts.contains(hunt) {
+    let games: BTreeSet<String> = world
+        .get_resource::<crate::play::rules::RulesState>()
+        .map(|state| state.games().map(str::to_owned).collect())
+        .unwrap_or_default();
+    let (hunt, game) = (hunts.contains(name), games.contains(name));
+    if !hunt && !game {
         return Err(format!(
-            "no hunt {hunt:?} runs in this world; {}",
-            names_there(&hunts, "hunts")
+            "no hunt and no game {name:?} runs in this world; {}; {}",
+            names_there(&hunts, "hunts"),
+            names_there(&games, "games")
         ));
     }
-    let forgotten = world
-        .get_resource::<PlayState>()
-        .map_or(0, |state| state.found_in(hunt));
-    world.get_resource_or_init::<PlayResets>().request(hunt);
+    let forgotten = if hunt {
+        world
+            .get_resource::<PlayState>()
+            .map_or(0, |state| state.found_in(name))
+    } else {
+        0
+    };
+    world.get_resource_or_init::<PlayResets>().request(name);
+    let started_over: Vec<&str> = [(hunt, "hunt"), (game, "game")]
+        .into_iter()
+        .filter_map(|(is, what)| is.then_some(what))
+        .collect();
     Ok(json!({
-        "hunt": hunt,
+        "name": name,
+        "started_over": started_over,
         "forgotten": forgotten,
         "events_seq": world.resource::<EventSink>().0.last_seq(),
     }))
@@ -794,20 +889,128 @@ mod tests {
         assert!(start(&mut world, "loop").is_err(), "not while travelling");
     }
 
-    /// #2013: `play reset` asks the runtime to start the hunt over and says
-    /// how many finds it forgets; an unknown hunt is refused with the names.
+    /// #2013, #2021: `play reset` asks the runtime to start a hunt, a game,
+    /// or both of one name over and says which, with how many finds it
+    /// forgets; a name neither uses is refused, naming the hunts and games.
     #[test]
-    fn a_reset_asks_the_runtime_and_an_unknown_hunt_is_named() {
+    fn a_reset_starts_a_hunt_a_game_or_both_over_and_names_what() {
+        let games = |names: &[&str]| {
+            crate::play::rules::RulesState::of(
+                &names
+                    .iter()
+                    .map(|name| ((*name).to_owned(), crate::pds::RulesParams::default()))
+                    .collect(),
+            )
+        };
         let mut world = playing();
+        world.insert_resource(games(&["Tower"]));
         let answer = reset(&mut world, "gold").expect("the hunt runs");
-        assert_eq!(answer["hunt"], "gold");
+        assert_eq!(answer["name"], "gold");
+        assert_eq!(answer["started_over"], json!(["hunt"]));
         assert_eq!(answer["forgotten"], 0);
+        let answer = reset(&mut world, "Tower").expect("the game runs");
+        assert_eq!(answer["started_over"], json!(["game"]));
         assert_eq!(
             world.resource::<PlayResets>().pending(),
-            ["gold".to_owned()]
+            ["gold".to_owned(), "Tower".to_owned()]
         );
+        world.insert_resource(games(&["Tower", "gold"]));
+        let answer = reset(&mut world, "gold").expect("both run");
+        assert_eq!(answer["started_over"], json!(["hunt", "game"]));
         let refused = reset(&mut world, "silver").unwrap_err();
         assert!(refused.contains("\"gold\""), "{refused}");
+        assert!(refused.contains("its games: \"Tower\""), "{refused}");
+    }
+
+    /// #2021: `play start` goes to a start no game hides, and refuses a
+    /// course whose every start a game hides, naming the game.
+    #[test]
+    fn a_start_a_game_hides_is_refused_naming_the_game() {
+        use crate::pds::ZoneRole;
+        let mut world = playing();
+        // A second start, placed by an item of its own; the first by "start".
+        let mut starts = world.query::<(Entity, &PlayZone)>();
+        let first = starts
+            .iter(&world)
+            .find(|(_, zone)| zone.role == ZoneRole::Start)
+            .map(|(entity, _)| entity)
+            .expect("a start");
+        world
+            .entity_mut(first)
+            .insert(crate::world_builder::PrimMarker {
+                generator_ref: "start".into(),
+                path: Vec::new(),
+            });
+        world.spawn((
+            zone("loop", ZoneRole::Start, 1),
+            GlobalTransform::from_translation(Vec3::new(0.0, 0.0, 10.0)),
+            crate::world_builder::PrimMarker {
+                generator_ref: "start_2".into(),
+                path: Vec::new(),
+            },
+        ));
+        world.insert_resource(crate::play::rules::HiddenPieces::of(&[("start", "Tower")]));
+        let answer = start(&mut world, "loop").expect("the second start stands");
+        // Before the second start, 10 m along, not the nearer first one.
+        assert_eq!(answer["position"][2].as_f64(), Some(6.0), "{answer}");
+
+        world.insert_resource(crate::play::rules::HiddenPieces::of(&[
+            ("start", "Tower"),
+            ("start_2", "Garden"),
+        ]));
+        let refused = start(&mut world, "loop").unwrap_err();
+        assert!(
+            refused.contains("the game \"Tower\" hides every start"),
+            "{refused}"
+        );
+    }
+
+    /// #2021: each game's message is an event of its own kind, in the order
+    /// the fixed step wrote them.
+    #[test]
+    fn the_rule_messages_reach_the_log_in_order() {
+        use crate::play::rules::RuleEvent;
+        let log = Arc::new(EventLog::new(16, "test".into()));
+        let mut app = App::new();
+        app.add_message::<RuleEvent>()
+            .insert_resource(EventSink(Arc::clone(&log)))
+            .add_systems(Update, record_rules);
+        for event in [
+            RuleEvent::RuleFired {
+                game: "Tower".into(),
+                rule: 2,
+                wrong: true,
+            },
+            RuleEvent::TimerStarted {
+                timer: "escape".into(),
+                seconds: 90,
+            },
+            RuleEvent::TimerStopped {
+                timer: "escape".into(),
+            },
+            RuleEvent::TimerRanOut {
+                timer: "fuse".into(),
+            },
+        ] {
+            app.world_mut().write_message(event);
+        }
+        app.update();
+        app.update();
+        let kinds: Vec<Value> = log
+            .after(0, Duration::ZERO)
+            .events
+            .into_iter()
+            .map(|event| serde_json::to_value(event.what).unwrap())
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                json!({"kind": "rule_fired", "game": "Tower", "rule": 2, "wrong": true}),
+                json!({"kind": "timer_started", "timer": "escape", "seconds": 90}),
+                json!({"kind": "timer_stopped", "timer": "escape"}),
+                json!({"kind": "timer_ran_out", "timer": "fuse"}),
+            ]
+        );
     }
 
     /// The system reads every message in order, after the panel has

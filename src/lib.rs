@@ -631,6 +631,9 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
             (
                 ui::avatar::mirror_rig_hold,
                 ui::room::mirror_placement_focus,
+                // Whether the World Editor shows the owner what a game hides
+                // (#2021), read by the play kit's reconcile in PostUpdate.
+                ui::room::mirror_editor_open,
                 ui::room::mirror_spin_hold,
                 ui::login::mirror_login_activity,
                 ui::confirm::mirror_attention_held,

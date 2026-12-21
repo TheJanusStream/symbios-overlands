@@ -64,6 +64,15 @@
 //! this visitor, which count counted steps only; `stop_run` ends the run
 //! under way; `start_over` starts a game over.
 //!
+//! **In the World Editor** (#2021): while the editor is open on the
+//! owner's own world ([`EditorOpen`], mirrored by the ui layer), a piece a
+//! game hides is shown to the owner as [`EDITOR_SIGHT`] says - drawn (its
+//! lights and looping sounds follow, as they follow its node's
+//! visibility), still walk-through with its emitters held, and still not
+//! entered or found - so it can be seen, picked and moved; closing the
+//! editor hides it again on the next frame. The editor overlay boxes each
+//! hidden piece and names the game hiding it ([`HiddenPieces::hidden_by`]).
+//!
 //! **Starting a game over** (the owner's answer of 2026-12-21): its rules'
 //! fired marks and progress clear, the timers its rules start stop, its
 //! effects are taken away, the hunts its triggers name start over and a
@@ -116,21 +125,111 @@ pub enum RuleEvent {
 }
 
 /// The names of the pieces the world's games hide from the local visitor,
-/// as the last fixed step left them: what the reconcile hides, and what the
-/// play kit's detection skips. Written only when it changes. Session-scoped
+/// as the last fixed step left them, each with the game whose latest effect
+/// hid it (#2021): what the reconcile hides, what the play kit's detection
+/// skips, what the World Editor marks and the agent's status lists. Written
+/// only when it changes. Session-scoped
 /// (`ui::logout::session_scoped_resources!`).
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
-pub struct HiddenPieces(BTreeSet<String>);
+pub struct HiddenPieces(BTreeMap<String, String>);
 
 impl HiddenPieces {
     /// Whether the piece named `name` is hidden.
     pub fn contains(&self, name: &str) -> bool {
-        self.0.contains(name)
+        self.0.contains_key(name)
     }
 
-    /// Every name hidden.
-    pub fn names(&self) -> &BTreeSet<String> {
-        &self.0
+    /// The game hiding the piece named `name`, if one does.
+    pub fn hidden_by(&self, name: &str) -> Option<&str> {
+        self.0.get(name).map(String::as_str)
+    }
+
+    /// Every name hidden, in name order.
+    pub fn names(&self) -> impl Iterator<Item = &String> {
+        self.0.keys()
+    }
+
+    /// Every piece hidden and the game hiding it, in name order.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.0
+            .iter()
+            .map(|(piece, game)| (piece.as_str(), game.as_str()))
+    }
+
+    /// Whether nothing is hidden.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The pieces in `hidden`, each hidden by the game named, for a test.
+    #[cfg(test)]
+    pub(crate) fn of(hidden: &[(&str, &str)]) -> Self {
+        Self(
+            hidden
+                .iter()
+                .map(|(piece, game)| ((*piece).to_owned(), (*game).to_owned()))
+                .collect(),
+        )
+    }
+}
+
+/// How the World Editor shows the owner a piece a game hides (#2021, round
+/// 2's critic L9; the owner's question on the board). The decision is kept
+/// here, in [`EDITOR_SIGHT`], and read through [`EditorSight::draws`] and
+/// [`EditorSight::withholds`] alone, so another answer is a change of one
+/// line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorSight {
+    /// Drawn while the editor is open - so the owner sees it, clicks it (the
+    /// editor picks by a ray on visible meshes) and moves it, and its lights
+    /// and looping sounds follow its node's visibility - but still
+    /// walk-through, its emitters held, and never entered or found. The
+    /// answer built.
+    Ghost,
+    /// Drawn and solid while the editor is open, its emitters running.
+    Solid,
+    /// Not drawn: the editor overlay's box and label alone show it.
+    Outline,
+}
+
+/// The answer in force: see [`EditorSight`].
+pub const EDITOR_SIGHT: EditorSight = EditorSight::Ghost;
+
+impl EditorSight {
+    /// Whether a hidden piece is drawn while the editor is open.
+    pub const fn draws(self) -> bool {
+        matches!(self, Self::Ghost | Self::Solid)
+    }
+
+    /// Whether a hidden piece keeps its colliders disabled and its emitters
+    /// held while the editor is open.
+    pub const fn withholds(self) -> bool {
+        !matches!(self, Self::Solid)
+    }
+}
+
+/// Whether the World Editor is open on the owner's own world (#2021): the
+/// ui layer's gate (`RoomEditAccess::can_edit_room`), which only the
+/// editor's own surfaces may read in code, mirrored here by
+/// `ui::room::mirror_editor_open` (`set_if_neq`) for the reconcile to read.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EditorOpen(pub bool);
+
+/// What the reconcile does with a hidden piece: whether it is drawn, and
+/// whether its colliders and emitters are withheld - by [`EDITOR_SIGHT`]
+/// while the editor is open, and neither drawn nor used otherwise.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Sight {
+    drawn: bool,
+    used: bool,
+}
+
+impl Sight {
+    fn now(editing: bool) -> Self {
+        Self {
+            drawn: editing && EDITOR_SIGHT.draws(),
+            used: editing && !EDITOR_SIGHT.withholds(),
+        }
     }
 }
 
@@ -177,6 +276,20 @@ pub(crate) fn install(commands: &mut Commands) {
     commands.init_resource::<HiddenPieces>();
     commands.init_resource::<RuleCues>();
     commands.init_resource::<RuleMoveRequest>();
+}
+
+/// Forget what the games hid on leaving the world for the loading screen
+/// (#2021 critic D1). Nothing steps while it loads, so without this the
+/// last world's hidden names would mark their namesakes in the next one -
+/// in the toolbar's starts, `play start`, the editor - until its first
+/// step. The reconcile has its own preview meanwhile ([`HiddenNow`]).
+/// Written only when there is something to forget (#1338).
+pub(crate) fn forget_hidden(hidden: Option<ResMut<HiddenPieces>>) {
+    if let Some(mut hidden) = hidden
+        && !hidden.0.is_empty()
+    {
+        hidden.0.clear();
+    }
 }
 
 /// What [`step_rules`] writes, bundled for the parameter count. Each is
@@ -430,7 +543,7 @@ pub(crate) fn step_rules(
         }
     }
     // Compared first (#1338).
-    let hidden = book.hidden();
+    let hidden = book.hiders();
     if out.hidden.0 != hidden {
         out.hidden.0 = hidden;
     }
@@ -440,12 +553,13 @@ pub(crate) fn step_rules(
     }
 }
 
-/// What a game hides as `record`'s visit begins: every game started over,
-/// with a host that keeps nothing but what is hidden - the preview needs
-/// no sound, line or move. What [`show_and_hide`] applies before the fixed
-/// step has seen a world, a rebuild or an edit, so a piece hidden from the
-/// start never shows for a frame.
-pub(crate) fn hidden_when_the_visit_begins(record: &RoomRecord) -> BTreeSet<String> {
+/// What a game hides as `record`'s visit begins, each piece with the game
+/// hiding it: every game started over, with a host that keeps nothing but
+/// what is hidden - the preview needs no sound, line or move. What
+/// [`show_and_hide`] applies before the fixed step has seen a world, a
+/// rebuild or an edit, so a piece hidden from the start never shows for a
+/// frame.
+pub(crate) fn hidden_when_the_visit_begins(record: &RoomRecord) -> BTreeMap<String, String> {
     /// The preview's host: every call is answered by doing nothing, as
     /// nothing but the pieces hidden is wanted of it.
     struct Quiet;
@@ -464,7 +578,7 @@ pub(crate) fn hidden_when_the_visit_begins(record: &RoomRecord) -> BTreeSet<Stri
         .map(|(name, game)| (name.clone(), game.clone()))
         .collect();
     if games.is_empty() {
-        return BTreeSet::new();
+        return BTreeMap::new();
     }
     // Quiet: the fixed step's book reports a loop when it runs the same.
     let mut book = RuleBook::quiet();
@@ -476,7 +590,7 @@ pub(crate) fn hidden_when_the_visit_begins(record: &RoomRecord) -> BTreeSet<Stri
         },
         &mut Quiet,
     );
-    book.hidden()
+    book.hiders()
 }
 
 /// What the reconcile reads to know what is hidden: the games' state as
@@ -492,11 +606,11 @@ pub(crate) struct HiddenNow<'w, 's> {
     rebuilds: Option<Res<'w, WorldRebuilds>>,
     record: Option<Res<'w, LiveRoomRecord>>,
     /// The record's preview: `None` when the record changed since.
-    preview: Local<'s, Option<BTreeSet<String>>>,
+    preview: Local<'s, Option<BTreeMap<String, String>>>,
 }
 
 impl HiddenNow<'_, '_> {
-    fn names(&mut self) -> std::borrow::Cow<'_, BTreeSet<String>> {
+    fn names(&mut self) -> std::borrow::Cow<'_, BTreeMap<String, String>> {
         use std::borrow::Cow;
         if self
             .record
@@ -515,7 +629,7 @@ impl HiddenNow<'_, '_> {
         });
         match (current, self.hidden.as_deref()) {
             (true, Some(hidden)) => Cow::Borrowed(&hidden.0),
-            (true, None) => Cow::Owned(BTreeSet::new()),
+            (true, None) => Cow::Owned(BTreeMap::new()),
             (false, _) => Cow::Borrowed(self.preview.get_or_insert_with(|| {
                 record.map(hidden_when_the_visit_begins).unwrap_or_default()
             })),
@@ -595,8 +709,12 @@ impl Withheld<'_, '_> {
 
 /// The names whose state differs between `applied` and `want`: hidden in
 /// one and not in the other.
-fn flipped(want: &BTreeSet<String>, applied: &BTreeSet<String>) -> BTreeSet<String> {
-    want.symmetric_difference(applied).cloned().collect()
+fn flipped(want: &BTreeMap<String, String>, applied: &BTreeSet<String>) -> BTreeSet<String> {
+    want.keys()
+        .filter(|name| !applied.contains(*name))
+        .chain(applied.iter().filter(|name| !want.contains_key(*name)))
+        .cloned()
+        .collect()
 }
 
 /// Make the placed pieces match what the games hide (see the module docs):
@@ -607,37 +725,67 @@ fn flipped(want: &BTreeSet<String>, applied: &BTreeSet<String>) -> BTreeSet<Stri
 /// written when it is not what it should be (a shown piece's back to
 /// `Inherited`, as built), and the tree's colliders and emitters as
 /// [`Withheld`] writes them.
+///
+/// While the World Editor is open on the owner's own world ([`EditorOpen`])
+/// a hidden piece is shown to the owner as [`EDITOR_SIGHT`] says: drawn, and
+/// still withheld, as built (#2021). The editor opening or closing
+/// reconciles every hidden anchor once; nothing is touched while it stays
+/// as it was.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn show_and_hide(
     mut commands: Commands,
     mut now: HiddenNow,
+    editor: Option<Res<EditorOpen>>,
     mut anchors: Query<(Entity, &PlacedPiece, &mut Visibility)>,
     added: Query<Entity, Added<PlacedPiece>>,
     new_nodes: Query<Entity, Or<(Added<Collider>, Added<ParticleEmitter>)>>,
     parents: Query<&ChildOf>,
     withheld: Withheld,
     mut applied: Local<BTreeSet<String>>,
+    mut applied_sight: Local<Sight>,
 ) {
     let want = now.names();
     let flipped = flipped(&want, &applied);
     if !flipped.is_empty() {
-        *applied = want.clone().into_owned();
+        *applied = want.keys().cloned().collect();
     }
+    let sight = Sight::now(editor.is_some_and(|open| open.0));
+    let was = std::mem::replace(&mut *applied_sight, sight);
     let mut done: HashSet<Entity> = HashSet::new();
-    let mut reconcile =
-        |commands: &mut Commands, anchor: Entity, name: &str, visibility: &mut Mut<Visibility>| {
-            let hides = want.contains(name);
-            if hides && **visibility != Visibility::Hidden {
-                **visibility = Visibility::Hidden;
-            } else if !hides && **visibility == Visibility::Hidden {
-                **visibility = Visibility::Inherited;
-            }
-            withheld.set_tree(commands, &mut done, anchor, hides);
-        };
-    if !flipped.is_empty() {
+    // Whether the piece named is hidden from sight, and withheld.
+    let hides = |name: &str| want.contains_key(name) && !sight.drawn;
+    let withholds = |name: &str| want.contains_key(name) && !sight.used;
+    let reconcile = |commands: &mut Commands,
+                     done: &mut HashSet<Entity>,
+                     anchor: Entity,
+                     name: &str,
+                     visibility: &mut Mut<Visibility>,
+                     tree: bool| {
+        if hides(name) && **visibility != Visibility::Hidden {
+            **visibility = Visibility::Hidden;
+        } else if !hides(name) && **visibility == Visibility::Hidden {
+            **visibility = Visibility::Inherited;
+        }
+        if tree {
+            withheld.set_tree(commands, done, anchor, withholds(name));
+        }
+    };
+    // The editor opened or closed: every hidden anchor once - its tree too
+    // where the answer withholds in one and not the other.
+    let sight_flipped = was != sight;
+    if !flipped.is_empty() || sight_flipped {
         for (anchor, name, mut visibility) in &mut anchors {
-            if flipped.contains(&name.0) {
-                reconcile(&mut commands, anchor, &name.0, &mut visibility);
+            let by_name = flipped.contains(&name.0);
+            if by_name || (sight_flipped && want.contains_key(&name.0)) {
+                let tree = by_name || was.used != sight.used;
+                reconcile(
+                    &mut commands,
+                    &mut done,
+                    anchor,
+                    &name.0,
+                    &mut visibility,
+                    tree,
+                );
             }
         }
     }
@@ -645,20 +793,27 @@ pub(crate) fn show_and_hide(
     // as built, its tree new.
     for anchor in &added {
         if let Ok((anchor, name, mut visibility)) = anchors.get_mut(anchor)
-            && (want.contains(&name.0) || *visibility == Visibility::Hidden)
+            && (want.contains_key(&name.0) || *visibility == Visibility::Hidden)
         {
-            reconcile(&mut commands, anchor, &name.0, &mut visibility);
+            reconcile(
+                &mut commands,
+                &mut done,
+                anchor,
+                &name.0,
+                &mut visibility,
+                true,
+            );
         }
     }
     // A collider or an emitter built under a standing anchor - a shape
     // finished frames after its piece - takes its piece's state too.
     for entity in &new_nodes {
-        let hides = !want.is_empty()
+        let held = !want.is_empty()
             && std::iter::once(entity)
                 .chain(parents.iter_ancestors(entity))
                 .find_map(|ancestor| anchors.get(ancestor).ok())
-                .is_some_and(|(_, name, _)| want.contains(&name.0));
-        withheld.set(&mut commands, &mut done, entity, hides);
+                .is_some_and(|(_, name, _)| withholds(&name.0));
+        withheld.set(&mut commands, &mut done, entity, held);
     }
 }
 
@@ -667,10 +822,12 @@ pub(crate) fn show_and_hide(
 /// piece stops colliding before the next physics step - in a frame that
 /// runs several steps too - and before a rule's move looks for the deck
 /// under its spot ([`crate::player::aim_rule_move`]). What is drawn, and
-/// what is built since, stay with [`show_and_hide`].
+/// what is built since, stay with [`show_and_hide`], as does the World
+/// Editor's sight of a hidden piece ([`EDITOR_SIGHT`]).
 pub(crate) fn hidden_colliders_follow(
     mut commands: Commands,
     hidden: Res<HiddenPieces>,
+    editor: Option<Res<EditorOpen>>,
     anchors: Query<(Entity, &PlacedPiece)>,
     withheld: Withheld,
     mut applied: Local<BTreeSet<String>>,
@@ -682,11 +839,13 @@ pub(crate) fn hidden_colliders_follow(
     if flipped.is_empty() {
         return;
     }
-    applied.clone_from(&hidden.0);
+    *applied = hidden.0.keys().cloned().collect();
+    let used = Sight::now(editor.is_some_and(|open| open.0)).used;
     let mut done: HashSet<Entity> = HashSet::new();
     for (anchor, name) in &anchors {
         if flipped.contains(&name.0) {
-            withheld.set_tree(&mut commands, &mut done, anchor, hidden.contains(&name.0));
+            let withholds = hidden.contains(&name.0) && !used;
+            withheld.set_tree(&mut commands, &mut done, anchor, withholds);
         }
     }
 }

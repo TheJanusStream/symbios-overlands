@@ -137,6 +137,27 @@ pub fn outline_rgb(outline: &ZoneOutline) -> [f32; 3] {
     }
 }
 
+/// The words written over a piece a game hides, in the World Editor
+/// (#2021): `hidden by <game>`. The overlay's stroke font has only ASCII,
+/// so any other letter of the game's name is written `?`.
+pub fn hidden_label(game: &str) -> String {
+    let name: String = game
+        .chars()
+        .map(|c| {
+            if c.is_ascii_graphic() || c == ' ' {
+                c
+            } else {
+                '?'
+            }
+        })
+        .collect();
+    format!("hidden by {name}")
+}
+
+/// The colour (sRGB) of a hidden piece's box and label in the World
+/// Editor: a violet no zone's role takes.
+pub const HIDDEN_RGB: [f32; 3] = [0.78, 0.5, 1.0];
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,6 +227,37 @@ mod tests {
             outline_label(&outline(ZoneShape::Box, ZoneRole::Gate, false)),
             "GATE 3 (OFF)"
         );
+        // An area (#2021) is labelled as one, its order left out, and an
+        // inert one as an inert zone is.
+        assert_eq!(
+            outline_label(&outline(ZoneShape::Box, ZoneRole::Area, true)),
+            "AREA"
+        );
+        assert_eq!(
+            outline_label(&outline(ZoneShape::Cylinder, ZoneRole::Area, false)),
+            "AREA (OFF)"
+        );
+    }
+
+    /// A hidden piece's label names its game in the overlay's ASCII, and its
+    /// colour is no zone's.
+    #[test]
+    fn a_hidden_piece_is_labelled_by_its_game() {
+        assert_eq!(hidden_label("Tower"), "hidden by Tower");
+        assert_eq!(hidden_label("Gärten"), "hidden by G?rten");
+        for role in [
+            ZoneRole::Start,
+            ZoneRole::Gate,
+            ZoneRole::Finish,
+            ZoneRole::Area,
+        ] {
+            for runs in [true, false] {
+                assert_ne!(
+                    outline_rgb(&outline(ZoneShape::Box, role, runs)),
+                    HIDDEN_RGB
+                );
+            }
+        }
     }
 
     /// A zone that runs nothing is grey whatever its role; a running one
@@ -217,9 +269,19 @@ mod tests {
             grey,
             outline_rgb(&outline(ZoneShape::Box, ZoneRole::Finish, false))
         );
-        let roles = [ZoneRole::Start, ZoneRole::Gate, ZoneRole::Finish]
-            .map(|role| outline_rgb(&outline(ZoneShape::Box, role, true)));
+        let roles = [
+            ZoneRole::Start,
+            ZoneRole::Gate,
+            ZoneRole::Finish,
+            ZoneRole::Area,
+        ]
+        .map(|role| outline_rgb(&outline(ZoneShape::Box, role, true)));
         assert!(roles.iter().all(|rgb| *rgb != grey));
-        assert!(roles[0] != roles[1] && roles[1] != roles[2]);
+        // An area takes a colour of its own (#2021).
+        for (i, a) in roles.iter().enumerate() {
+            for b in &roles[i + 1..] {
+                assert_ne!(a, b);
+            }
+        }
     }
 }

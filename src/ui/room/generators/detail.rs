@@ -124,6 +124,14 @@ pub(super) fn draw_detail_panel(
     // stamps never placed, assets superseded by a v2) and each still costs
     // a PDS child record, room bytes and one of the 256 slots.
     let placement_uses = is_root.then(|| source.placement_ref_count(&id.root));
+    // The game hiding this item now (#2021), named here: its row in the
+    // list is only drawn italic and dimmed, its words staying its name
+    // (#2021 critic D2).
+    let hidden_by = if is_root {
+        source.hidden_by(&id.root).map(str::to_owned)
+    } else {
+        None
+    };
     ui.horizontal(|ui| {
         if is_root {
             ui.heading(&id.root);
@@ -133,17 +141,21 @@ pub(super) fn draw_detail_panel(
             );
             if let Some(uses) = placement_uses {
                 let th = crate::ui::theme::current(ui.ctx());
-                let (text, colour) = if uses == 0 {
-                    (String::from("· not placed in the world"), th.status.warn)
-                } else {
-                    (
-                        format!(
-                            "· used by {uses} placement{}",
-                            if uses == 1 { "" } else { "s" }
-                        ),
-                        th.text_weak,
-                    )
-                };
+                let (text, colour) =
+                    if uses == 0 && !crate::ui::room::construct::wants_a_placement(kind_tag) {
+                        // A game's rules run unplaced (#2021).
+                        (String::from("· works without being placed"), th.text_weak)
+                    } else if uses == 0 {
+                        (String::from("· not placed in the world"), th.status.warn)
+                    } else {
+                        (
+                            format!(
+                                "· used by {uses} placement{}",
+                                if uses == 1 { "" } else { "s" }
+                            ),
+                            th.text_weak,
+                        )
+                    };
                 ui.label(egui::RichText::new(text).small().color(colour))
                     .on_hover_text(
                         "An item is the thing you build; a placement is where \
@@ -151,6 +163,18 @@ pub(super) fn draw_detail_panel(
                          still saved, and still counts against this world's \
                          item limit.",
                     );
+            }
+            if let Some(game) = &hidden_by {
+                ui.label(
+                    egui::RichText::new(format!("· hidden by {game}"))
+                        .small()
+                        .color(crate::ui::theme::current(ui.ctx()).text_weak),
+                )
+                .on_hover_text(
+                    "A game of this world hides it for you now. While the World \
+                     Editor is open it is drawn, as a ghost, so it can be found and \
+                     moved; you pass through it, and the game shows it as it plays.",
+                );
             }
         } else {
             ui.heading(kind_tag);
@@ -2105,12 +2129,23 @@ fn draw_generator_detail(
                 );
             }
         }
-        // A game's rules (#2019) have no panel yet (#2021): a summary to
-        // read, edited in the Raw JSON tab or by an agent, and the game's
-        // check under it, open, as a course's stands under its zone.
+        // A game's rules (#2019): its panel (#2021), or for a game this
+        // build cannot read whole only its summary, read-only; and the
+        // game's check under it, open, as a course's stands under its zone.
         GeneratorKind::Rules(game) => {
             kind_section(ui, salt, title, false, |ui| {
-                super::play::draw_rules_summary(ui, game)
+                if game.is_inert() {
+                    super::play::draw_rules_summary(ui, game)
+                } else {
+                    super::game::draw_game_editor(
+                        ui,
+                        salt,
+                        game,
+                        facts.play.and_then(|play| play.game.as_ref()),
+                        dirty,
+                        undo_label,
+                    )
+                }
             });
             if let Some(play) = facts.play {
                 super::play::draw_play_report(

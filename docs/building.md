@@ -1394,7 +1394,12 @@ the agent knows it works (#1452). The play kit's pieces are in
 `status.nearby` as `course_zone` and `collectible` - never `zone`, which is
 the field above - with their course or hunt, found anywhere in a placed tree,
 and `status.play` is the agent's own course run and hunts as the run panel
-shows them (#1990; docs/agent/building.md, "Courses and hunts").
+shows them (#1990; docs/agent/building.md, "Courses and hunts"). A
+game's rules (#2019 to #2021) add `status.play.timers` and
+`status.play.hidden`, `hidden: true` on a hidden thing in `status.nearby`,
+the events `rule_fired`, `timer_started`, `timer_stopped` and
+`timer_ran_out`, and `play reset` of a game by its name
+(docs/agent/building.md, "Games").
 `--stand-in` (offline only) takes another identity's seeded world and body -
 `did:plc:agentofflinecar22222222e` is a roadster,
 `did:plc:agentofflineboat2222222d` a steam tug,

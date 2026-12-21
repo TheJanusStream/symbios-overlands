@@ -543,12 +543,13 @@ impl Plugin for EditorGizmoPlugin {
                     .chain()
                     .run_if(in_state(AppState::InGame)),
             )
-            // The play kit's zones as volumes with their order (#1990), while
-            // the World Editor is open on the owner's world: after the
+            // The play kit's zones as volumes with their order (#1990), and
+            // the pieces a game hides boxed with its name (#2021), while the
+            // World Editor is open on the owner's world: after the
             // propagation, as the selection boxes.
             .add_systems(
                 PostUpdate,
-                zones::draw_zone_volumes
+                (zones::draw_zone_volumes, zones::draw_hidden_pieces)
                     .after(TransformSystems::Propagate)
                     .run_if(in_state(AppState::InGame)),
             )
