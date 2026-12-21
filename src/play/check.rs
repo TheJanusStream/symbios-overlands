@@ -1289,7 +1289,7 @@ fn arrival_loop<'a>(record: &'a RoomRecord, game: &'a str) -> Option<Vec<&'a str
 
 /// The check for the game `game` as a whole (#2019, the agent's `play
 /// check` and the World Editor's Rules piece): the item of that name, read
-/// as the runtime will run it (round 2, #2020).
+/// as the runtime runs it (#2020).
 ///
 /// - **Problems** - it will not work: it holds what this build does not
 ///   know (named), or no rules; a rule names a piece that is not in the
@@ -2831,10 +2831,10 @@ mod tests {
             course.summary.as_deref(),
             Some("1 start, 2 gates, 1 finish")
         );
-        assert!(
-            !PlayRoster::of(&record).is_active(4, &[]),
-            "never in the roster"
-        );
+        // It runs as an area (#2020), in no course.
+        let roster = PlayRoster::of(&record);
+        assert!(roster.is_active(4, &[]), "in the roster as an area");
+        assert_eq!(roster.area_count(), 1);
         assert!(!renumber_gates(&mut record.clone(), "loop"));
 
         let pool = check_zone(&record, &PieceAt::new("pool", vec![]), None);

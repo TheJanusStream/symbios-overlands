@@ -743,6 +743,29 @@ pub(crate) fn spawn_zone(
     if !running {
         return node;
     }
+    if params.is_area() {
+        // An area (#2020) draws nothing and is known by its placement's
+        // item: the name a game's rules give it, wherever in the item's
+        // tree the zone stands. The roster admits areas of an absolute
+        // placement only, which always names one.
+        let name = ctx
+            .record
+            .placements
+            .get(ctx.placement_index)
+            .and_then(crate::pds::Placement::generator_ref)
+            .unwrap_or_default()
+            .to_owned();
+        ctx.commands.entity(node).insert(super::PlayArea {
+            name,
+            placement: ctx.placement_index,
+            path: path.to_vec(),
+            volume: ZoneVolume {
+                shape: params.shape,
+                size,
+            },
+        });
+        return node;
+    }
     ctx.commands.entity(node).insert(PlayZone {
         course: params.course.clone(),
         role: params.role,

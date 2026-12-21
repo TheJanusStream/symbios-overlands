@@ -638,6 +638,12 @@ pub const MAX_COURSES_PER_WORLD: usize = 8;
 /// placement weighs about 214 B in the room's manifest, so 120 of them are
 /// about 25 KiB of the record's budget.
 pub const MAX_COLLECTIBLES_PER_WORLD: usize = 120;
+/// The most area zones (#2020, a zone of the role `area`) a world runs.
+/// **Not enforced by the sanitiser**, as with [`MAX_COURSES_PER_WORLD`]:
+/// the runtime honours only areas placed once, by an absolute placement,
+/// and of those only the first this many in record order; the rest are
+/// inert. Games 2 to 6 of #2011 use at most six.
+pub const MAX_AREAS_PER_WORLD: usize = 64;
 
 /// A game's rules (#2019, Play Kit 2 phase A). The most rules one game
 /// (one [`RulesParams`](crate::pds::RulesParams) piece) holds; the first

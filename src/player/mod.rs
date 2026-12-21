@@ -126,9 +126,10 @@ pub use preset::{
 };
 pub(crate) use respawn::LandingWait;
 pub use respawn::{
-    BodyRelocations, FacingSet, PlayerMove, PlayerMoveRequest, deck_under, go_to_facing_pose,
-    go_to_pose, return_to_spawn_blocked,
+    BodyRelocations, FacingSet, PlayerMove, PlayerMoveRequest, RuleMove, RuleMoveRequest,
+    deck_under, go_to_facing_pose, go_to_pose, return_to_spawn_blocked,
 };
+pub(crate) use respawn::{aim_rule_move, apply_rule_move};
 pub(crate) use rigged::InFirstPerson;
 pub use rigged::RiggedBuildFailed;
 pub(crate) use rigged::RiggedRoot;

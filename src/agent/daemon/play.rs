@@ -137,6 +137,8 @@ fn reason_word(reason: AbandonReason) -> &'static str {
         AbandonReason::Relocated => "relocated",
         AbandonReason::WorldRebuilt => "world_rebuilt",
         AbandonReason::LeftWorld => "left_world",
+        AbandonReason::StoppedByWorld => "stopped_by_world",
+        AbandonReason::GameStartedOver => "game_started_over",
     }
 }
 
@@ -172,7 +174,7 @@ fn running_zones(world: &mut World) -> Vec<(PlayZone, Affine3A)> {
 /// (`ready`, `problems`, `warnings`, `summary`) and its count of `rules`;
 /// `areas`: every item holding an area, by the name rules use, with `at`,
 /// where each of its areas placed one by one stands (a volume's centre, as
-/// the record places it: nothing detects an area before #2020).
+/// the record places it, running or not).
 /// `world_building` while the world is still being built, when what
 /// stands may not be all of it.
 fn check(world: &mut World) -> Result<Value, String> {
@@ -326,7 +328,8 @@ fn names_there(names: &BTreeSet<String>, what: &str) -> String {
 /// facing through it, on what stands under that spot - a deck the course
 /// starts on, or the ground - the move a person's "Go to the start of"
 /// makes, and a relocation as every move of the body is, so a run under
-/// way ends. Refused for a course that does not run (no start of it
+/// way ends; the world's games listening to the course start over with it
+/// (#2020). Refused for a course that does not run (no start of it
 /// stands, or no finish), naming those that do;
 /// while the agent travels, the ground is still being built, or a movement
 /// is under way (it would carry the body off the spot).
@@ -389,6 +392,10 @@ fn start(world: &mut World, course: &str) -> Result<Value, String> {
             facing: spot.facing,
             deck,
         });
+    // The world's games listening to the course start over with it (#2020).
+    world
+        .get_resource_or_init::<PlayResets>()
+        .request_course_start(course);
     Ok(json!({
         "course": course,
         "position": hundredths3(pose.pos),
@@ -568,6 +575,8 @@ mod tests {
             AbandonReason::BodySwap,
             AbandonReason::WorldRebuilt,
             AbandonReason::LeftWorld,
+            AbandonReason::StoppedByWorld,
+            AbandonReason::GameStartedOver,
         ] {
             assert!(!reason_word(reason).contains(' '));
         }
@@ -768,6 +777,11 @@ mod tests {
             panic!("no move asked");
         };
         assert!(facing.abs_diff_eq(Vec3::Z, 1e-5));
+        assert_eq!(
+            world.resource::<PlayResets>().pending_courses(),
+            ["loop".to_owned()],
+            "its games start over with it (#2020)"
+        );
 
         let refused = start(&mut world, "Ridge").unwrap_err();
         assert!(refused.contains("\"loop\""), "{refused}");

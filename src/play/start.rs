@@ -8,6 +8,10 @@
 //! volume is seeded where the body lands, so the start it stands before is
 //! entered only when the body goes through it.
 //!
+//! A game's moves (#2020) set the body down by the same measure, without
+//! a relocation: back before the last gate passed of a run under way
+//! ([`gate_spot`]), and onto an area's floor ([`area_spot`]).
+//!
 //! Pure: the zones come in as the runtime reads them, a [`PlayZone`] and
 //! its node's world affine each.
 
@@ -140,6 +144,63 @@ pub fn course_start<'a>(
         None => nearest(of_role(ZoneRole::Finish), from),
     };
     spot_before(&start.1, &start.0.volume, toward.map(centre_of))
+}
+
+/// The spot to go back to the gate of `course` of order `order` from
+/// (#2020): just before it - the one nearest `near` (the body) where
+/// several share the order - on its side away from the next gate (the
+/// smallest order past it, nearest this gate) or, past the last gate, the
+/// course's finish nearest it, facing through it, as [`course_start`]
+/// faces through a start. `None` when no gate of that order stands.
+pub fn gate_spot<'a>(
+    course: &str,
+    order: u32,
+    zones: impl IntoIterator<Item = (&'a PlayZone, Affine3A)>,
+    near: Option<Vec3>,
+) -> Option<StartSpot> {
+    let ours: Vec<(&PlayZone, Affine3A)> = zones
+        .into_iter()
+        .filter(|(zone, _)| zone.course == course)
+        .collect();
+    let gates_of = |order: u32| {
+        ours.iter()
+            .filter(move |(zone, _)| zone.role == ZoneRole::Gate && zone.order == order)
+    };
+    let gate = match near {
+        Some(near) => nearest(gates_of(order), near),
+        None => gates_of(order).next(),
+    }?;
+    let from = centre_of(gate);
+    let next = ours
+        .iter()
+        .filter(|(zone, _)| zone.role == ZoneRole::Gate && zone.order > order)
+        .map(|(zone, _)| zone.order)
+        .min();
+    let toward = match next {
+        Some(next) => nearest(gates_of(next), from),
+        None => nearest(
+            ours.iter()
+                .filter(|(zone, _)| zone.role == ZoneRole::Finish),
+            from,
+        ),
+    };
+    spot_before(&gate.1, &gate.0.volume, toward.map(centre_of))
+}
+
+/// Where a game's move sets a body down in an area (#2020): on its floor -
+/// its node's origin, which the volume stands on - under the volume's
+/// centre, facing the area's own forward (its node's -Z), level, as a start
+/// with nothing beyond it is faced. `None` for a node scaled to nothing.
+pub fn area_spot(world_from_node: &Affine3A, volume: &ZoneVolume) -> Option<StartSpot> {
+    if !world_from_node.inverse().is_finite() {
+        return None;
+    }
+    let centre = world_from_node.transform_point3(volume.centre_local());
+    let forward = world_from_node.transform_vector3(Vec3::NEG_Z);
+    Some(StartSpot {
+        at: Vec3::new(centre.x, world_from_node.translation.y, centre.z),
+        facing: Vec3::new(forward.x, 0.0, forward.z).normalize_or(Vec3::NEG_Z),
+    })
 }
 
 /// The centre of a zone's volume in the world.
@@ -300,6 +361,53 @@ mod tests {
             (spot.at.x - 100.0).abs() < 1e-4,
             "the nearer start: {spot:?}"
         );
+    }
+
+    /// #2020: back to a gate is before it, away from the next gate (the
+    /// gap skipped), facing through it; past the last gate, toward the
+    /// finish. An area is stood in on its floor, facing its forward.
+    #[test]
+    fn a_gate_is_stood_before_facing_the_next_and_an_area_on_its_floor() {
+        let start = zone(ZoneRole::Start, 0, ARCH);
+        let first = zone(ZoneRole::Gate, 1, ARCH);
+        let third = zone(ZoneRole::Gate, 5, ARCH);
+        let finish = zone(ZoneRole::Finish, 0, ARCH);
+        let zones = [
+            (&start, at(0.0, 0.0, 0.0)),
+            (&first, at(0.0, 2.0, 20.0)),
+            (&third, at(20.0, 0.0, 20.0)),
+            (&finish, at(20.0, 0.0, 0.0)),
+        ];
+        let spot = gate_spot("loop", 1, zones, None).expect("gate 1 stands");
+        assert!(close(spot.facing, Vec3::X), "toward gate 5: {spot:?}");
+        // The box's 6 m width runs along x: its near side 3 m back.
+        assert!(
+            close(spot.at, Vec3::new(-(3.0 + START_LEAD_M), 2.0, 20.0)),
+            "{spot:?}"
+        );
+        let spot = gate_spot("loop", 5, zones, None).expect("gate 5 stands");
+        assert!(
+            close(spot.facing, Vec3::NEG_Z),
+            "toward the finish: {spot:?}"
+        );
+        assert_eq!(
+            gate_spot("loop", 2, zones, None),
+            None,
+            "no gate of order 2"
+        );
+
+        let turned = Affine3A::from_rotation_translation(
+            Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+            Vec3::new(4.0, 1.5, -2.0),
+        );
+        let plate = ZoneVolume {
+            shape: crate::pds::ZoneShape::Box,
+            size: Vec3::new(2.0, 1.0, 2.0),
+        };
+        let spot = area_spot(&turned, &plate).expect("a volume");
+        assert!(close(spot.at, Vec3::new(4.0, 1.5, -2.0)), "{spot:?}");
+        assert!(close(spot.facing, Vec3::NEG_X), "its forward: {spot:?}");
+        assert_eq!(area_spot(&Affine3A::from_scale(Vec3::ZERO), &plate), None);
     }
 
     /// A node scaled to nothing has no volume to stand before.

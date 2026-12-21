@@ -204,6 +204,13 @@ session_scoped_resources! {
     // times themselves are the account's prefs, which `prefs` swaps, and
     // are deliberately not here.
     crate::play::hud::PanelHold,
+    // A world's games (#2020): what they did this visit, what they hide,
+    // the sounds and lines and the move they queued. The runtime installs
+    // them again on the next world's entry.
+    crate::play::rules::RulesState,
+    crate::play::rules::HiddenPieces,
+    crate::play::rules::RuleCues,
+    crate::player::RuleMoveRequest,
 }
 
 /// Reset the two editor windows' cross-frame state and sweep any in-flight

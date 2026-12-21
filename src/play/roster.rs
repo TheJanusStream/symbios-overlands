@@ -13,12 +13,13 @@
 //! - **Inert pieces are skipped**: a piece whose params say
 //!   [`ZoneParams::is_inert`] or [`CollectibleParams::is_inert`] (no name,
 //!   or a value or field a newer client wrote) takes no place in a count.
-//!   Nor does an area (#2019), which belongs to no course: nothing runs one
-//!   before #2020.
 //! - **The first [`MAX_COURSES_PER_WORLD`] course names** met run, with every
 //!   zone of those courses; a zone of a later name is inert.
 //! - **The first [`MAX_COLLECTIBLES_PER_WORLD`] collectibles** met run, all
 //!   hunts together; later ones are inert.
+//! - **The first [`MAX_AREAS_PER_WORLD`] areas** met run (#2020): zones of
+//!   the role `area`, which belong to no course and only set a game's rules
+//!   off; later ones are inert.
 //!
 //! "Met" is in the compile's own order: placements in record order, and
 //! each placed tree depth-first, a node before its children and the
@@ -45,10 +46,11 @@
 //! [`CollectibleParams::is_inert`]: crate::pds::CollectibleParams::is_inert
 //! [`MAX_COURSES_PER_WORLD`]: crate::pds::limits::MAX_COURSES_PER_WORLD
 //! [`MAX_COLLECTIBLES_PER_WORLD`]: crate::pds::limits::MAX_COLLECTIBLES_PER_WORLD
+//! [`MAX_AREAS_PER_WORLD`]: crate::pds::limits::MAX_AREAS_PER_WORLD
 
 use std::collections::BTreeMap;
 
-use crate::pds::limits::{MAX_COLLECTIBLES_PER_WORLD, MAX_COURSES_PER_WORLD};
+use crate::pds::limits::{MAX_AREAS_PER_WORLD, MAX_COLLECTIBLES_PER_WORLD, MAX_COURSES_PER_WORLD};
 use crate::pds::{Generator, GeneratorKind, Placement, RoomRecord};
 
 /// The play pieces of one record that this build runs, by placement index
@@ -62,6 +64,8 @@ pub struct PlayRoster {
     courses: Vec<String>,
     /// How many collectibles run.
     collectibles: usize,
+    /// How many areas run (#2020).
+    areas: usize,
 }
 
 impl PlayRoster {
@@ -89,7 +93,13 @@ impl PlayRoster {
             return;
         }
         let active = match &node.kind {
-            // An area (#2019) belongs to no course and takes no place here.
+            // An area (#2020) belongs to no course: it counts against its
+            // own cap.
+            GeneratorKind::Zone(params) if params.is_area() && !params.is_inert() => {
+                let room = self.areas < MAX_AREAS_PER_WORLD;
+                self.areas += usize::from(room);
+                room
+            }
             GeneratorKind::Zone(params) if params.joins_a_course() => {
                 if self.courses.contains(&params.course) {
                     true
@@ -138,6 +148,11 @@ impl PlayRoster {
     /// How many collectibles run, all hunts together.
     pub fn collectible_count(&self) -> usize {
         self.collectibles
+    }
+
+    /// How many areas run (#2020).
+    pub fn area_count(&self) -> usize {
+        self.areas
     }
 }
 
@@ -325,6 +340,35 @@ pub(crate) mod tests {
         assert_eq!(roster.collectible_count(), MAX_COLLECTIBLES_PER_WORLD);
         assert!(roster.is_active(MAX_COLLECTIBLES_PER_WORLD - 1, &[]));
         assert!(!roster.is_active(MAX_COLLECTIBLES_PER_WORLD, &[]));
+    }
+
+    /// An area of the role `area`, with no course of its own.
+    pub(crate) fn area() -> Generator {
+        Generator::from_kind(GeneratorKind::Zone(ZoneParams {
+            role: crate::pds::ZoneRole::Area,
+            ..Default::default()
+        }))
+    }
+
+    /// #2020: areas run, placed one by one, the first 64 met; they take no
+    /// course's place, and an inert one takes no place of their own.
+    #[test]
+    fn the_sixty_fifth_area_is_inert() {
+        let mut odd = area();
+        if let GeneratorKind::Zone(params) = &mut odd.kind {
+            params.shape = crate::pds::ZoneShape::Unknown;
+        }
+        let mut placements = vec![absolute("odd"), scatter("plate")];
+        placements.extend((0..=MAX_AREAS_PER_WORLD).map(|_| absolute("plate")));
+        let record = record(vec![("plate", area()), ("odd", odd)], placements);
+        let roster = PlayRoster::of(&record);
+        assert!(!roster.is_active(0, &[]), "an inert area");
+        assert!(!roster.is_active(1, &[]), "a scattered area");
+        assert_eq!(roster.area_count(), MAX_AREAS_PER_WORLD);
+        assert!(roster.is_active(2, &[]));
+        assert!(roster.is_active(MAX_AREAS_PER_WORLD + 1, &[]));
+        assert!(!roster.is_active(MAX_AREAS_PER_WORLD + 2, &[]));
+        assert!(roster.courses().is_empty(), "an area joins no course");
     }
 
     /// A piece below a node the dispatch does not spawn is no piece.

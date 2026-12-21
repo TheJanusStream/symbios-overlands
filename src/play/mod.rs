@@ -24,6 +24,7 @@
 //! | The World Editor's course and hunt checks, and the gate renumber (slice D) | [`check`] |
 //! | What the World Editor's overlay draws of each zone (slice D) | [`outline`] |
 //! | Where a body stands to run a course from its start (#2013) | [`start`] |
+//! | A world's games: their rules run, pieces shown and hidden (#2020) | [`rules`] |
 //!
 //! **The world builder's half.** The compile builds a [`PlayRoster`] once
 //! a plan and the dispatch asks it, by the placement index and node path it
@@ -38,9 +39,11 @@
 //!
 //! **The runtime's half.** Each fixed physics step, after avian's own
 //! ([`runtime::step_play`]), the body's centre path over the step is tested
-//! against each running zone's volume and each running token's pickup
-//! sphere; the entries feed the run and the hunts, which emit
-//! [`PlayEvent`]s and keep [`PlayProgress`] for the HUD to read.
+//! against each running zone's volume, each running area's and each running
+//! token's pickup sphere; the entries feed the run and the hunts, which emit
+//! [`PlayEvent`]s and keep [`PlayProgress`] for the HUD to read. Right
+//! after it, in the same step, a world's games run their rules on what the
+//! step did ([`rules::step_rules`]).
 //!
 //! **The visitor's half** (slice C). Each frame [`hud::record_results`]
 //! weighs a finished run or a completed hunt against the visitor's
@@ -61,6 +64,7 @@ pub mod hunt;
 pub mod looks;
 pub mod outline;
 pub mod roster;
+pub mod rules;
 pub mod run;
 pub mod runtime;
 pub mod shade;
@@ -107,6 +111,30 @@ pub struct PlayPiece {
     pub hunt: String,
 }
 
+/// Marks the node entity of an area that runs (#2020): a zone of the role
+/// `area`, which belongs to no course and only sets a game's rules off. It
+/// carries the area's name - the name of the item its placement places, in
+/// the World Editor's list, whether the zone is that item's root or nested
+/// in its tree - and its volume in the node's own frame, as a
+/// [`PlayZone`] does.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct PlayArea {
+    /// The name a rule calls it by.
+    pub name: String,
+    /// Where it is met in the record: its placement's index and its node's
+    /// path, so the first of an area's volumes is the first met.
+    pub placement: usize,
+    pub path: Vec<usize>,
+    /// The volume, standing on the node's origin.
+    pub volume: geometry::ZoneVolume,
+}
+
+/// On the anchor of an absolute placement (#2020): the name of the item it
+/// places, by which a game's rules show and hide it. A scattered, gridded
+/// or instanced copy carries none, so a rule leaves such copies as they are.
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub struct PlacedPiece(pub String);
+
 /// Why a run ended without a time (the owner's answers of 2026-12-03).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AbandonReason {
@@ -121,6 +149,10 @@ pub enum AbandonReason {
     WorldRebuilt,
     /// The visitor is in another world now.
     LeftWorld,
+    /// A game's rule stopped it (#2020, `stop_run`).
+    StoppedByWorld,
+    /// A game listening to the course started over (#2020).
+    GameStartedOver,
 }
 
 /// What happened in a course or a hunt, for the HUD's toasts and the
@@ -199,9 +231,20 @@ pub struct HuntProgress {
     pub complete: bool,
 }
 
+/// One timer of a world's games running (#2020), as the HUD shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TimerProgress {
+    /// Its name.
+    pub timer: String,
+    /// Seconds left before it runs out.
+    pub seconds_left: f64,
+}
+
 /// The local visitor's courses and hunts as they stand, read-only for the
-/// HUD: the run going, if any, and every hunt of the world. Written by
-/// [`runtime::step_play`] only when it changes.
+/// HUD: the run going, if any, every hunt of the world, and the timers of
+/// its games running. The run and the hunts are written by
+/// [`runtime::step_play`], the timers by [`rules::step_rules`], each only
+/// when it changes.
 ///
 /// Session-scoped (`ui::logout::session_scoped_resources!`): inserted when
 /// the visitor enters a world, removed at logout.
@@ -211,6 +254,8 @@ pub struct PlayProgress {
     pub run: Option<RunProgress>,
     /// Each hunt standing in the world, by name.
     pub hunts: Vec<HuntProgress>,
+    /// Each timer running, by name (#2020).
+    pub timers: Vec<TimerProgress>,
 }
 
 /// The play kit's runtime, for the app the local player runs in.
@@ -220,6 +265,9 @@ impl Plugin for PlayPlugin {
     fn build(&self, app: &mut App) {
         use crate::state::AppState;
         app.add_message::<PlayEvent>()
+            .add_message::<rules::RuleEvent>()
+            // The player's plugin registers it too; a rule's move writes it.
+            .add_message::<crate::player::FacingSet>()
             // The prefs layer registers it too, and installs the account's.
             .init_resource::<best::BestTimes>()
             .init_resource::<runtime::PlayResets>()
@@ -227,7 +275,14 @@ impl Plugin for PlayPlugin {
             .add_systems(OnExit(AppState::InGame), runtime::drop_resets)
             .add_systems(
                 FixedPostUpdate,
-                (runtime::apply_resets, runtime::step_play)
+                (
+                    runtime::apply_resets,
+                    runtime::step_play,
+                    rules::step_rules,
+                    rules::hidden_colliders_follow,
+                    crate::player::aim_rule_move,
+                    crate::player::apply_rule_move,
+                )
                     .chain()
                     // After avian's step, so the body's `Position` is this
                     // step's: see `runtime::step_play`.
@@ -237,8 +292,16 @@ impl Plugin for PlayPlugin {
             )
             .add_systems(
                 Update,
-                (sound::play_cues, hud::record_results, shade::shade_zones)
+                (
+                    sound::play_cues,
+                    sound::play_rule_cues,
+                    hud::record_results,
+                    shade::shade_zones,
+                )
                     .run_if(in_state(AppState::InGame)),
             );
+        // A piece a game hides takes its state before it is drawn, in every
+        // state a world is built in (the loading screen's too).
+        rules::register_show_and_hide(app);
     }
 }

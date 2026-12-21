@@ -190,6 +190,9 @@ pub(in super::super) fn snapshot_from_record(p: &ParticleParams) -> ParticleEmit
 /// 3. on each cycle boundary fire `burst_count` particles at once.
 /// 4. cap at `max_particles` (skip emit when full so we never exceed).
 ///
+/// An emitter held ([`super::EmitterHeld`]: a piece a world's game hides)
+/// is passed by, its clock standing.
+///
 /// The emitter's [`EmitterMaterialRamp`] is baked lazily on the first
 /// frame that actually emits: this system is the earliest point with
 /// `Assets<StandardMaterial>` access on every emitter code path
@@ -208,15 +211,18 @@ pub fn tick_emitter_spawn(
     quad_mesh: Res<ParticleQuadMesh>,
     mut atlas_meshes: ResMut<ParticleAtlasMeshes>,
     mut blob_image_cache: ResMut<super::super::image_cache::BlobImageCache>,
-    mut emitters: Query<(
-        Entity,
-        &ParticleEmitter,
-        &mut EmitterState,
-        &EmitterMotionTracker,
-        &GlobalTransform,
-        Option<&EmitterMaterialRamp>,
-        Has<super::super::RoomEntity>,
-    )>,
+    mut emitters: Query<
+        (
+            Entity,
+            &ParticleEmitter,
+            &mut EmitterState,
+            &EmitterMotionTracker,
+            &GlobalTransform,
+            Option<&EmitterMaterialRamp>,
+            Has<super::super::RoomEntity>,
+        ),
+        Without<super::EmitterHeld>,
+    >,
 ) {
     let dt = time.delta_secs();
     if dt <= 0.0 {
@@ -516,5 +522,57 @@ mod speed_coupling_tests {
         // Capped: even absurd speed can't exceed (1 + CAP)× the authored rate.
         let capped = speed_coupled_rate(base, 0.85, 1_000.0);
         assert!((capped - base * (1.0 + SPEED_RATE_CAP)).abs() < 1e-4);
+    }
+}
+
+#[cfg(test)]
+mod held_tests {
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::prelude::*;
+
+    use super::super::{EmitterHeld, EmitterState, ParticleAtlasMeshes, ParticleQuadMesh};
+    use super::{snapshot_from_record, spawn_particle_emitter, tick_emitter_spawn};
+
+    /// #2020: an emitter held - one in a piece a world's game hides - is
+    /// passed by, its clock standing, while one beside it runs on. Neither
+    /// lets particles go (rate and bursts nought), so only the clocks tell.
+    #[test]
+    fn a_held_emitter_stands_still() {
+        let mut world = World::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_millis(100));
+        world.insert_resource(time);
+        world.init_resource::<Assets<StandardMaterial>>();
+        world.init_resource::<Assets<Image>>();
+        world.init_resource::<Assets<Mesh>>();
+        world.insert_resource(bevy_symbios_texture::TextureCache::memory(8));
+        world.init_resource::<ParticleQuadMesh>();
+        world.init_resource::<ParticleAtlasMeshes>();
+        world.init_resource::<super::super::super::image_cache::BlobImageCache>();
+        let mut snapshot = snapshot_from_record(&crate::pds::ParticleParams::default());
+        snapshot.rate_per_second = 0.0;
+        snapshot.burst_count = 0;
+        let (held, free) = {
+            let mut commands = world.commands();
+            let held = spawn_particle_emitter(
+                &mut commands,
+                snapshot.clone(),
+                1,
+                Transform::default(),
+                false,
+                0,
+            );
+            let free =
+                spawn_particle_emitter(&mut commands, snapshot, 2, Transform::default(), false, 0);
+            (held, free)
+        };
+        world.flush();
+        world.entity_mut(held).insert(EmitterHeld);
+        world
+            .run_system_once(tick_emitter_spawn)
+            .expect("the tick runs");
+        let age = |entity: Entity| world.get::<EmitterState>(entity).expect("an emitter").age;
+        assert_eq!(age(held), 0.0, "held: its clock stands");
+        assert!(age(free) > 0.0, "free: its clock runs");
     }
 }

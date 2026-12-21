@@ -142,6 +142,8 @@ pub fn toast_for(event: &PlayEvent, outcome: Option<BestOutcome>) -> Option<(Toa
                 AbandonReason::BodySwap => "the body changed",
                 AbandonReason::Relocated => "you were moved",
                 AbandonReason::WorldRebuilt => "the world was rebuilt",
+                AbandonReason::StoppedByWorld => "stopped by the world",
+                AbandonReason::GameStartedOver => "its game started over",
                 // The world changes anyway: the journey says enough.
                 AbandonReason::Travel | AbandonReason::LeftWorld => return None,
             };
@@ -255,6 +257,8 @@ fn verdict_line(outcome: Option<BestOutcome>) -> Option<PanelLine> {
 /// - The last run finished, while held: its course (unless it is the one
 ///   running again, a circuit's next lap), its time, and "New best" or the
 ///   best that stands.
+/// - Each timer of the world's games running (#2020): its name and the
+///   time it has left, under a rule.
 /// - Each hunt started in this visit (a piece found, not complete): its
 ///   name, "k of N" and its clock, the first [`MAX_HUNT_LINES`] of them and
 ///   then how many more; and each completed hunt while held: its time and
@@ -302,6 +306,20 @@ pub fn panel_lines(
             format!("Finished in {}", format_clock(held.ms)),
         ));
         lines.extend(verdict_line(held.outcome));
+    }
+
+    if !lines.is_empty() && !progress.timers.is_empty() {
+        lines.push(PanelLine::new(LineStyle::Rule, ""));
+    }
+    for timer in &progress.timers {
+        lines.push(PanelLine::new(
+            LineStyle::Plain,
+            format!(
+                "{}: {} left",
+                timer.timer,
+                format_clock(millis(timer.seconds_left))
+            ),
+        ));
     }
 
     let mut hunts = Vec::new();
@@ -438,7 +456,7 @@ pub(crate) fn record_results(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::play::{HuntProgress, RunProgress};
+    use crate::play::{HuntProgress, RunProgress, TimerProgress};
     use bevy::ecs::message::Messages;
 
     const W: &str = "did:plc:world";
@@ -617,6 +635,14 @@ mod tests {
             abandoned(AbandonReason::WorldRebuilt).as_deref(),
             Some("Run ended: Dune Loop - the world was rebuilt")
         );
+        assert_eq!(
+            abandoned(AbandonReason::StoppedByWorld).as_deref(),
+            Some("Run ended: Dune Loop - stopped by the world")
+        );
+        assert_eq!(
+            abandoned(AbandonReason::GameStartedOver).as_deref(),
+            Some("Run ended: Dune Loop - its game started over")
+        );
     }
 
     #[test]
@@ -678,6 +704,7 @@ mod tests {
         let progress = PlayProgress {
             run: Some(run(1, 3, 12.345)),
             hunts: vec![],
+            timers: Vec::new(),
         };
         let lines = panel_lines(&progress, &hold, &bests, Some(W), false, 0.0);
         assert_eq!(texts(&lines), ["Dune Loop", "0:12.34", "Gate 2 of 3"]);
@@ -693,12 +720,14 @@ mod tests {
         let progress = PlayProgress {
             run: Some(run(3, 3, 12.345)),
             hunts: vec![],
+            timers: Vec::new(),
         };
         let lines = panel_lines(&progress, &hold, &bests, Some(W), false, 0.0);
         assert_eq!(lines[2].text, "Finish next");
         let progress = PlayProgress {
             run: Some(run(0, 0, 1.0)),
             hunts: vec![],
+            timers: Vec::new(),
         };
         let lines = panel_lines(&progress, &hold, &BestTimes::default(), Some(W), false, 0.0);
         assert_eq!(texts(&lines), ["Dune Loop", "0:01.00"]);
@@ -752,6 +781,7 @@ mod tests {
         let lap = PlayProgress {
             run: Some(run(0, 1, 0.5)),
             hunts: vec![],
+            timers: Vec::new(),
         };
         let lines = panel_lines(&lap, &hold, &bests, Some(W), false, 1.0);
         assert_eq!(
@@ -786,6 +816,7 @@ mod tests {
                 hunt("Seeds", 0, 4, false),
                 hunt("Gems", 5, 5, true),
             ],
+            timers: Vec::new(),
         };
         let hold = PanelHold {
             finish: None,
@@ -818,6 +849,52 @@ mod tests {
         assert_eq!(texts(&lines), ["Gold: 3 of 12 - 0:45.20"]);
     }
 
+    /// A world's timers (#2020) show under the run, each with the time it
+    /// has left, and over the hunts; alone, they need no rule.
+    #[test]
+    fn the_panel_shows_the_timers_running() {
+        let bests = BestTimes::default();
+        let hold = PanelHold::default();
+        let timers = vec![
+            TimerProgress {
+                timer: "Escape".into(),
+                seconds_left: 42.5,
+            },
+            TimerProgress {
+                timer: "Fuse".into(),
+                seconds_left: 0.0,
+            },
+        ];
+        let progress = PlayProgress {
+            run: Some(run(0, 0, 3.0)),
+            hunts: vec![hunt("Gold", 3, 12, false)],
+            timers: timers.clone(),
+        };
+        let lines = panel_lines(&progress, &hold, &bests, Some(W), false, 0.0);
+        assert_eq!(
+            texts(&lines),
+            [
+                "Dune Loop",
+                "0:03.00",
+                "",
+                "Escape: 0:42.50 left",
+                "Fuse: 0:00.00 left",
+                "",
+                "Gold: 3 of 12 - 0:45.20"
+            ]
+        );
+        let progress = PlayProgress {
+            run: None,
+            hunts: vec![],
+            timers,
+        };
+        let lines = panel_lines(&progress, &hold, &bests, Some(W), false, 0.0);
+        assert_eq!(
+            texts(&lines),
+            ["Escape: 0:42.50 left", "Fuse: 0:00.00 left"]
+        );
+    }
+
     /// The panel's height has a limit (#1989 critic L4): past
     /// [`MAX_HUNT_LINES`] hunts under way, one line counts the rest.
     #[test]
@@ -825,6 +902,7 @@ mod tests {
         let under_way = |names: &[&str]| PlayProgress {
             run: None,
             hunts: names.iter().map(|name| hunt(name, 1, 3, false)).collect(),
+            timers: Vec::new(),
         };
         let lines = |progress: &PlayProgress| {
             panel_lines(

@@ -377,9 +377,9 @@ pub(super) fn thing_kind(generator: &Generator) -> Option<&'static str> {
 /// a course zone's `role`, `course`, `order` (a gate's only) and `vehicles`
 /// (when not every body), an area's `role` alone (#2019), a collectible's
 /// `hunt` and `token` - with `runs`, whether this build runs it (it does
-/// not without a name, past the world's 8 courses or 120 collectibles, or
-/// holding what this build does not know; an area does not run before
-/// #2020); `more_pieces` counts the tree's others, when it has others.
+/// not without a name, past the world's 8 courses, 120 collectibles or 64
+/// areas, or holding what this build does not know); `more_pieces` counts
+/// the tree's others, when it has others.
 fn play_fields(
     generator: &Generator,
     roster: &PlayRoster,
@@ -1062,6 +1062,7 @@ mod tests {
                 seconds: 30.0,
                 complete: false,
             }],
+            timers: Vec::new(),
         });
         world.insert_resource(PanelHold {
             finish: Some(Held {

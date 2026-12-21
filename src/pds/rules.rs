@@ -8,7 +8,7 @@
 //! runs ([`RuleAction`], `then`), picked from fixed lists rather than
 //! written in a language, so a hostile record still cannot crash anyone. A
 //! game draws nothing and needs no placement: what runs it is
-//! [`crate::play`]'s (round 2, #2020), and [`crate::play::check`] says what
+//! [`crate::play::rules`] (#2020), and [`crate::play::check`] says what
 //! is missing or wrong in it. This module is only the record.
 //!
 //! **Names.** A rule names other pieces by their names in the World Editor's

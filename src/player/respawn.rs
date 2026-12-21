@@ -569,6 +569,130 @@ pub(super) fn apply_player_move(
     );
 }
 
+/// A move of a world's own game (#2020), waiting: a rule's `move_to` an
+/// area or `back_to_gate` of a course, as the play kit's rules step
+/// resolves it - the spot and the way to face - then the deck under the
+/// spot, found by [`aim_rule_move`] once the step's colliders have
+/// followed what it showed and hid, and the body set down by
+/// [`apply_rule_move`]: the spatial query and the body's pose cannot share
+/// a system (the B0001 trap).
+#[derive(Resource, Default, Debug)]
+pub struct RuleMoveRequest(Option<RuleMove>);
+
+/// Where a game's rule sets the body down: as [`PlayerMove::GoToFacing`]
+/// does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RuleMove {
+    pub at: Vec3,
+    pub facing: Vec3,
+    /// The deck under `at` ([`deck_under`]): found by [`aim_rule_move`].
+    pub deck: Option<f32>,
+}
+
+impl RuleMoveRequest {
+    /// Set the body down at `to` after this fixed step; a later move of the
+    /// same step replaces it.
+    pub fn request(&mut self, to: RuleMove) {
+        self.0 = Some(to);
+    }
+
+    /// The move waiting, for a test to read.
+    #[cfg(test)]
+    pub(crate) fn pending(&self) -> Option<RuleMove> {
+        self.0
+    }
+}
+
+/// Find the deck under the spot a game's rule moves the body to (#2020):
+/// in the fixed step after the rules ran and the colliders of what they
+/// showed and hid followed, so a deck shown in the same step holds the
+/// body and one hidden in it does not. Written only with a move waiting.
+pub(crate) fn aim_rule_move(
+    mut request: ResMut<RuleMoveRequest>,
+    bodies: Query<Entity, With<LocalPlayer>>,
+    sensors: Query<Entity, With<Sensor>>,
+    spatial: Option<SpatialQuery>,
+    terrain: Option<Res<crate::terrain::FinishedHeightMap>>,
+) {
+    // Read first: a `&mut` taken with nothing to do still stamps (#1338).
+    let Some(at) = request.0.map(|to| to.at) else {
+        return;
+    };
+    let deck = bodies.single().ok().and_then(|body| {
+        let filter = super::ground_ray_filter(body, sensors.iter());
+        deck_under(spatial.as_ref()?, &filter, terrain.as_deref()?, at)
+    });
+    if let Some(to) = request.0.as_mut() {
+        to.deck = deck;
+    }
+}
+
+/// Set the local body down where a game's rule moved it (#2020), in the
+/// fixed step right after the rules ran, before the next step detects: as
+/// [`PlayerMove::GoToFacing`] does - on the deck under the spot, or the
+/// ground, facing the way given, its velocities zeroed - but **not a
+/// relocation**. No [`BodyRelocations`] bump, no toast, no recovery logged:
+/// the course run under way goes on with its clock, and the play kit has
+/// already seeded every volume afresh, so neither its backstop nor a volume
+/// the body lands in counts the move. During a journey the move is
+/// dropped, as the player's own are refused ([`return_to_spawn_blocked`]):
+/// the journey sets the body down where it lands.
+#[allow(clippy::type_complexity)]
+pub(crate) fn apply_rule_move(
+    mut request: ResMut<RuleMoveRequest>,
+    traveling: Option<Res<TravelingTo>>,
+    mut query: Query<
+        (
+            &mut Position,
+            &mut Rotation,
+            &mut LinearVelocity,
+            &mut AngularVelocity,
+            Option<&mut super::helicopter::RotorLift>,
+            (
+                Option<&mut super::airplane::Throttle>,
+                Option<&mut super::flight::Flight>,
+            ),
+        ),
+        With<LocalPlayer>,
+    >,
+    live: Option<Res<LiveAvatarRecord>>,
+    hm_res: Option<Res<crate::terrain::FinishedHeightMap>>,
+    mut facing_set: MessageWriter<FacingSet>,
+) {
+    // Read first: a `&mut` taken with nothing to do still stamps (#1338).
+    if request.0.is_none() {
+        return;
+    }
+    let Some(to) = request.0.take() else {
+        return;
+    };
+    if traveling.is_some() {
+        info!("Play: a game's move dropped during a journey");
+        return;
+    }
+    let (Some(hm_res), Ok((mut pos, mut rot, mut lin_vel, mut ang_vel, lift, (throttle, flight)))) =
+        (hm_res, query.single_mut())
+    else {
+        return;
+    };
+    let clearance = live.as_deref().map_or(cfg::SPAWN_HEIGHT_OFFSET, |live| {
+        super::preset::set_down_height(&live.0.locomotion)
+    });
+    let pose = set_down(
+        go_to_facing_pose(&hm_res, to.at, to.facing, clearance, to.deck),
+        live.as_deref(),
+    );
+    pos.0 = pose.pos;
+    rot.0 = pose.rot;
+    lin_vel.0 = Vec3::ZERO;
+    ang_vel.0 = Vec3::ZERO;
+    super::helicopter::set_down(lift);
+    super::airplane::set_down(throttle);
+    super::flight::set_down(flight);
+    // The eyes turn with the body, as at a landing (#1750).
+    facing_set.write(FacingSet(pose.rot, None));
+}
+
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub(super) fn respawn_if_fallen(
     mut commands: Commands,

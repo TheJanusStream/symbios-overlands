@@ -503,8 +503,9 @@ pub struct AccountChip<'w, 's> {
 
 /// The moves either chip's menu makes of the visitor's body, bundled
 /// (#2013): Return to spawn (#1240 f159), and the "Courses and hunts" items,
-/// a course's start and a hunt started over. Every `ResMut` here is written
-/// only on a click, so an open menu stamps nothing (#1338).
+/// a course's start, a hunt started over and a game started over (#2020).
+/// Every `ResMut` here is written only on a click, so an open menu stamps
+/// nothing (#1338).
 #[derive(SystemParam)]
 pub struct BodyMoves<'w, 's> {
     /// #1240 f159: the unstuck command. The menu is where it belongs -
@@ -518,8 +519,11 @@ pub struct BodyMoves<'w, 's> {
     zones: Query<'w, 's, (&'static crate::play::PlayZone, &'static GlobalTransform)>,
     /// The hunts standing in the world and what is found of each.
     progress: Option<Res<'w, crate::play::PlayProgress>>,
-    /// Where a hunt started over is asked for.
+    /// Where a hunt or a game started over is asked for, and a course gone
+    /// to the start of, whose games start over with it (#2020).
     resets: Option<ResMut<'w, crate::play::runtime::PlayResets>>,
+    /// The world's games (#2020), each of which can be started over.
+    games: Option<Res<'w, crate::play::rules::RulesState>>,
     /// What a course's start spot stands on, cast at the click (#2013): a
     /// deck the course starts on. `None` in a world without physics.
     spatial: Option<avian3d::prelude::SpatialQuery<'w, 's>>,
@@ -694,16 +698,20 @@ impl AccountChip<'_, '_> {
     }
 
     /// "Courses and hunts" (#2013), under Return to spawn in both chips'
-    /// menus, only in a world with a course or a hunt: "Go to the start of
-    /// `<course>`" for each course a zone of runs, which sets the body down
-    /// just before its start facing through it (a run under way ends, as
-    /// any move of the body ends it), and "Start `<hunt>` over" for each hunt
-    /// standing, which forgets this visitor's finds in it - its best time
-    /// stays. Greyed with the reason painted, as no hover shows in a menu
-    /// (#1336): while Return to spawn is refused (the ground still building,
-    /// a journey), a course with no start or no finish standing (it cannot
-    /// be run), a hunt with nothing found. Returns whether one was clicked,
-    /// so the caller closes its menu; the requests are written only then.
+    /// menus, only in a world with a course, a hunt or a game (#2020): "Go
+    /// to the start of `<course>`" for each course a zone of runs, which sets
+    /// the body down just before its start facing through it (a run under
+    /// way ends, as any move of the body ends it, and the games listening to
+    /// the course start over); "Start `<hunt>` over" for each hunt standing,
+    /// which forgets this visitor's finds in it - its best time stays; and
+    /// "Start `<game>` over" for each of the world's games (#2020), which
+    /// starts it over with the hunts and courses it listens to - and the hunt
+    /// of its name, which then has no item of its own. Greyed with the reason
+    /// painted, as no hover shows in a menu (#1336): while Return to spawn is
+    /// refused (the ground still building, a journey), a course with no start
+    /// or no finish standing (it cannot be run), a hunt with nothing found.
+    /// Returns whether one was clicked, so the caller closes its menu; the
+    /// requests are written only then.
     fn play_item(&mut self, ui: &mut egui::Ui) -> bool {
         let near = self.local_player.single().ok().map(|body| body.translation);
         let zones: Vec<(&crate::play::PlayZone, bevy::math::Affine3A)> = self
@@ -734,7 +742,18 @@ impl AccountChip<'_, '_> {
                     .collect()
             })
             .unwrap_or_default();
-        if starts.is_empty() && hunts.is_empty() {
+        let games: Vec<String> = self
+            .moves
+            .games
+            .as_deref()
+            .map(|games| games.games().map(str::to_owned).collect())
+            .unwrap_or_default();
+        // A game's start-over starts the hunt of its name over too.
+        let hunts: Vec<(String, u32)> = hunts
+            .into_iter()
+            .filter(|(hunt, _)| !games.contains(hunt))
+            .collect();
+        if starts.is_empty() && hunts.is_empty() && games.is_empty() {
             return false;
         }
         let blocked = crate::player::return_to_spawn_blocked(
@@ -777,6 +796,9 @@ impl AccountChip<'_, '_> {
                         facing: spot.facing,
                         deck: deck_at_click(spatial, sensors, bodies, terrain, spot.at),
                     });
+                    if let Some(resets) = resets.as_deref_mut() {
+                        resets.request_course_start(course.clone());
+                    }
                     clicked = true;
                 }
             }
@@ -802,6 +824,30 @@ impl AccountChip<'_, '_> {
                     && let Some(resets) = resets.as_deref_mut()
                 {
                     resets.request(hunt.clone());
+                    clicked = true;
+                }
+            }
+            if (!starts.is_empty() || !hunts.is_empty()) && !games.is_empty() {
+                ui.separator();
+            }
+            for game in &games {
+                let again = ui
+                    .add_enabled(
+                        blocked.is_none(),
+                        egui::Button::new(format!("Start {game} over")),
+                    )
+                    .on_hover_text(
+                        "Starts this game of the world over, with the hunts and courses it \
+                         listens to. Your best times stay.",
+                    )
+                    .on_disabled_hover_text(blocked.unwrap_or_default());
+                if let Some(reason) = blocked {
+                    menu_reason(ui, reason);
+                }
+                if again.clicked()
+                    && let Some(resets) = resets.as_deref_mut()
+                {
+                    resets.request(game.clone());
                     clicked = true;
                 }
             }
@@ -3916,6 +3962,7 @@ mod tests {
                         complete: false,
                     },
                 ],
+                timers: Vec::new(),
             });
         }
         // egui names a submenu's button with its arrow.
@@ -3997,6 +4044,11 @@ mod tests {
                 facing.abs_diff_eq(Vec3::Z, 1e-4) && at.z < -1.0,
                 "guest {guest}: before the start, facing the gate: {at} {facing}"
             );
+            assert_eq!(
+                bar.world.resource::<PlayResets>().pending_courses(),
+                ["Ridge".to_owned()],
+                "guest {guest}: the games listening to it start over (#2020)"
+            );
 
             let mut bar = Bar::new(guest);
             playable(&mut bar, true);
@@ -4008,6 +4060,58 @@ mod tests {
                 ["Seeds".to_owned()],
                 "guest {guest}"
             );
+
+            // #2020: a world with a game and nothing else has the submenu,
+            // and "Start <game> over" asks for the game to start over;
+            // greyed while the ground is still building.
+            let games = |names: &[&str]| {
+                crate::play::rules::RulesState::of(
+                    &names
+                        .iter()
+                        .map(|name| ((*name).to_owned(), crate::pds::RulesParams::default()))
+                        .collect(),
+                )
+            };
+            for terrain in [false, true] {
+                let mut bar = Bar::new(guest);
+                bar.world
+                    .spawn((Transform::from_xyz(1.0, 2.0, 3.0), LocalPlayer));
+                bar.world.init_resource::<PlayResets>();
+                bar.world.insert_resource(games(&["Garden"]));
+                if terrain {
+                    bar.world.insert_resource(crate::terrain::FinishedHeightMap(
+                        bevy_symbios_ground::HeightMap::new(33, 33, 2.0),
+                        None,
+                    ));
+                }
+                let (nodes, _) = open_submenu(&mut bar, chip_label);
+                let garden = "Start Garden over";
+                assert_eq!(enabled(&nodes, garden), terrain, "guest {guest}");
+                if terrain {
+                    let (again, _) = bar.find(garden).expect("the game's item");
+                    let _ = bar.frame(vec![click(again)]);
+                    assert_eq!(
+                        bar.world.resource::<PlayResets>().pending(),
+                        ["Garden".to_owned()],
+                        "guest {guest}"
+                    );
+                }
+            }
+            // A game of a hunt's name stands for both: one item, live though
+            // nothing of the hunt is found.
+            let mut bar = Bar::new(guest);
+            playable(&mut bar, true);
+            bar.world.insert_resource(games(&["Gems"]));
+            let (nodes, _) = open_submenu(&mut bar, chip_label);
+            assert_eq!(
+                nodes
+                    .iter()
+                    .filter(|(_, node)| is_named(node, gems))
+                    .count(),
+                1,
+                "guest {guest}"
+            );
+            assert!(enabled(&nodes, gems), "guest {guest}");
         }
     }
 

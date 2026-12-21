@@ -118,6 +118,13 @@ impl CourseShape {
     fn passed_count(&self, passed: u32) -> u32 {
         self.gates.range(..=passed).count() as u32
     }
+
+    /// The order of the `count`th gate (#2020): what a gate passed, told as
+    /// a count ([`PlayEvent::GatePassed`]'s `passed`), was by its order.
+    pub fn order_of(&self, count: u32) -> Option<u32> {
+        let index = usize::try_from(count.checked_sub(1)?).ok()?;
+        self.gates.iter().nth(index).copied()
+    }
 }
 
 /// Every course of the world as its active zones stand this step.
@@ -203,6 +210,15 @@ impl RunMachine {
     /// The course being run, if any.
     pub fn course(&self) -> Option<&str> {
         self.run.as_ref().map(|run| run.course.as_str())
+    }
+
+    /// The order of the last gate passed in the run of `course` going
+    /// (#2020); `None` before its first gate, or with no run of it.
+    pub fn passed_order(&self, course: &str) -> Option<u32> {
+        self.run
+            .as_ref()
+            .filter(|run| run.course == course && run.passed > 0)
+            .map(|run| run.passed)
     }
 
     /// One counted step. `entries` are the zones the body entered this
@@ -492,6 +508,25 @@ mod tests {
         bench.step(vec![finish(0.0)]);
         bench.step(vec![entry("dash", ZoneRole::Start, 1, 0.0)]);
         assert_eq!(next(&bench), None);
+    }
+
+    /// #2020: a gate passed is told by its count, and read back by its
+    /// order; the run knows the order of its last gate passed.
+    #[test]
+    fn a_gate_passed_is_read_back_by_its_order() {
+        let courses = courses();
+        let shape = courses.get("loop").expect("the loop");
+        assert_eq!(
+            [0, 1, 2, 3, 4].map(|count| shape.order_of(count)),
+            [None, Some(1), Some(2), Some(5), None]
+        );
+        let mut bench = Bench::new();
+        bench.step(vec![start(0.0)]);
+        assert_eq!(bench.machine.passed_order("loop"), None, "no gate yet");
+        bench.step(vec![gate(1, 0.0)]);
+        bench.step(vec![gate(2, 0.0)]);
+        assert_eq!(bench.machine.passed_order("loop"), Some(2));
+        assert_eq!(bench.machine.passed_order("dash"), None, "not its run");
     }
 
     #[test]

@@ -36,6 +36,25 @@
 //! by the run's clock or by a hunt's, and the first step after a journey
 //! or a build seeds every volume where the body then stands.
 //!
+//! **Areas** (#2020) are detected as course zones are, by their volumes,
+//! and reported by the area's name: an entry when the body comes into any
+//! volume of the name from outside all of them, an exit when it was inside
+//! one at the end of the last step and is inside none now - or passed
+//! wholly through within the step, which is an entry and then an exit.
+//! What a game hides ([`super::rules::HiddenPieces`]) is not there for the
+//! visitor: none of its zones, areas or tokens is entered, left or found,
+//! and a volume shown again is seeded as one first seen.
+//!
+//! **What the rules read.** Each step leaves its outcome for the world's
+//! games ([`super::rules::step_rules`], chained right after): its events,
+//! its area crossings, whether it was counted and its `dt`, whether
+//! everything was started over, and the starts-over the visitor asked for.
+//! The rules take it straight from [`PlayState`], never through a message
+//! reader, which in a schedule run several times a frame could read one
+//! message twice or miss it. A change of a game alone counts as an edit
+//! here: a game builds nothing, so editing one moves no [`WorldRebuilds`],
+//! and the games are compared with those last seen instead.
+//!
 //! **A found token** hides its token for that visitor until its hunt
 //! resets: only the token, so the piece's node and all else it carries -
 //! a pedestal, a sound, a piece nested under it - stand as built, never
@@ -46,7 +65,8 @@
 //! 1. leaving the world (the [`CurrentRoomDid`] changed), which also resets
 //!    the hunts;
 //! 2. a world rebuild or edit ([`WorldRebuilds`], the compile's own count of
-//!    the plans that rebuilt something), which also resets the hunts;
+//!    the plans that rebuilt something, or a change of a game's rules,
+//!    #2020), which also resets the hunts;
 //! 3. a journey (`TravelingTo`; its `Rebuilding` phase, a world built again
 //!    where it stands, counts as a rebuild);
 //! 4. a relocation: the explicit count every site that moves the local
@@ -63,17 +83,20 @@ use avian3d::prelude::{Collider, LinearVelocity, Position, RigidBodyDisabled, Si
 use bevy::math::Affine3A;
 use bevy::prelude::*;
 
-use crate::pds::LocomotionConfig;
+use crate::pds::{GeneratorKind, LocomotionConfig, RoomRecord, RulesParams};
 use crate::player::{
     AirplanePreset, BodyRelocations, CarPreset, HelicopterPreset, HoverBoatPreset, HumanoidPreset,
 };
-use crate::state::{CurrentRoomDid, LiveAvatarRecord, LocalPlayer, TravelPhase, TravelingTo};
-use crate::world_builder::WorldRebuilds;
+use crate::state::{
+    CurrentRoomDid, LiveAvatarRecord, LiveRoomRecord, LocalPlayer, TravelPhase, TravelingTo,
+};
 use crate::world_builder::compile::CompileJob;
+use crate::world_builder::{PrimMarker, WorldRebuilds};
 
 use super::hunt::HuntBook;
+use super::rules::HiddenPieces;
 use super::run::{Chassis, CourseTable, RunMachine, ZoneEntry};
-use super::{AbandonReason, PlayEvent, PlayPiece, PlayProgress, PlayZone};
+use super::{AbandonReason, PlayArea, PlayEvent, PlayPiece, PlayProgress, PlayZone};
 
 /// A token's own pickup reach (m), to which the body's smallest horizontal
 /// half extent is added: a 0.7 m token is touched by a body's side, not
@@ -122,6 +145,53 @@ pub struct PlayState {
     found: HashSet<Entity>,
     run: RunMachine,
     hunts: HuntBook,
+    /// The world's games as last seen (#2020): a change of any of them
+    /// starts everything over, as an edit that rebuilds does.
+    games: BTreeMap<String, RulesParams>,
+    /// What the steps since the rules last ran did, for them to take.
+    outcome: StepOutcome,
+}
+
+/// An area's name crossed in a step (#2020), in the order the rules take
+/// them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Crossing {
+    Entered(String),
+    Left(String),
+}
+
+/// What a step did, for the world's games (#2020): filled by
+/// [`apply_resets`] and [`step_play`], taken by
+/// [`super::rules::step_rules`] in the same step.
+#[derive(Debug, Default)]
+pub(crate) struct StepOutcome {
+    /// The step's events, in order, each gate passed with its order.
+    pub(crate) events: Vec<(PlayEvent, Option<u32>)>,
+    /// The areas entered and left.
+    pub(crate) crossings: Vec<Crossing>,
+    /// Whether the step was counted (detected, and on the clocks).
+    pub(crate) counted: bool,
+    /// The fixed timestep (s).
+    pub(crate) dt: f64,
+    /// Whether everything was started over: a new world, a rebuild, an
+    /// edit, a game changed.
+    pub(crate) ended: bool,
+    /// The names the visitor asked to start over: a hunt's, a game's, or
+    /// both.
+    pub(crate) asked: Vec<String>,
+    /// The courses the visitor went to the start of.
+    pub(crate) course_starts: Vec<String>,
+}
+
+impl StepOutcome {
+    /// Whether the step left nothing for the rules to do but count.
+    pub(crate) fn is_quiet(&self) -> bool {
+        self.events.is_empty()
+            && self.crossings.is_empty()
+            && !self.ended
+            && self.asked.is_empty()
+            && self.course_starts.is_empty()
+    }
 }
 
 impl PlayState {
@@ -135,25 +205,145 @@ impl PlayState {
     pub fn is_found(&self, entity: Entity) -> bool {
         self.found.contains(&entity)
     }
-}
 
-/// The hunts the visitor asked to start over (#2013), by name, waiting for
-/// [`apply_resets`]: the toolbar's "Start ... over" and the agent's `play
-/// reset` write here, and only on the request, so nothing is stamped while
-/// a menu is merely open.
-#[derive(Resource, Debug, Default)]
-pub struct PlayResets(Vec<String>);
-
-impl PlayResets {
-    /// Start `hunt` over at the next fixed step.
-    pub fn request(&mut self, hunt: impl Into<String>) {
-        self.0.push(hunt.into());
+    /// Take what the steps since the rules last ran did (#2020).
+    pub(crate) fn take_outcome(&mut self) -> StepOutcome {
+        std::mem::take(&mut self.outcome)
     }
 
-    /// The hunts waiting, for a test to read.
+    /// The world's games as last seen (#2020), by name.
+    pub(crate) fn games(&self) -> &BTreeMap<String, RulesParams> {
+        &self.games
+    }
+
+    /// Whether the steps have seen this world, this many rebuilds and these
+    /// games already (#2020): when not, everything is about to start over,
+    /// and what a game hides when the visit begins is hidden already.
+    pub(crate) fn is_current(
+        &self,
+        world: Option<&str>,
+        rebuilds: Option<u64>,
+        record: Option<&RoomRecord>,
+    ) -> bool {
+        self.world.as_deref() == world
+            && self.rebuilds == rebuilds
+            && same_games(&self.games, record)
+    }
+
+    /// Seed every volume afresh where the body next stands (#2020): a
+    /// rule's move set the body down, and neither the backstop nor a volume
+    /// it lands in may count it as a move or an entry.
+    pub(crate) fn reseed(&mut self) {
+        self.detector.clear();
+        self.last = None;
+    }
+
+    /// End the run under way, if any, for `reason` (#2020).
+    pub(crate) fn abandon_run(&mut self, reason: AbandonReason, events: &mut Vec<PlayEvent>) {
+        self.run.abandon(reason, events);
+    }
+
+    /// End the run under way if it is one of `course` (#2020).
+    pub(crate) fn abandon_course(
+        &mut self,
+        course: &str,
+        reason: AbandonReason,
+        events: &mut Vec<PlayEvent>,
+    ) {
+        if self.run.course() == Some(course) {
+            self.run.abandon(reason, events);
+        }
+    }
+
+    /// The order of the last gate passed in the run of `course` under way
+    /// (#2020); `None` before its first gate, or with no run of it.
+    pub(crate) fn passed_gate(&self, course: &str) -> Option<u32> {
+        self.run.passed_order(course)
+    }
+
+    /// Start `hunt` over (#2013): forget its finds and show its found
+    /// tokens again, of `pieces`, the entities of its pieces. How many
+    /// finds were forgotten.
+    pub(crate) fn start_hunt_over(
+        &mut self,
+        hunt: &str,
+        commands: &mut Commands,
+        tokens: &Tokens,
+        pieces: impl IntoIterator<Item = Entity>,
+    ) -> u32 {
+        let forgotten = self.hunts.forget(hunt);
+        for piece in pieces {
+            if self.found.remove(&piece) {
+                tokens.show(commands, piece, Visibility::Inherited);
+            }
+        }
+        forgotten
+    }
+}
+
+/// The games of `record` (#2020): its root items of the kind Rules that
+/// this build does not ignore. A game nested in another item's tree does
+/// nothing.
+pub(crate) fn games_of(record: &RoomRecord) -> impl Iterator<Item = (&String, &RulesParams)> {
+    record
+        .generators
+        .iter()
+        .filter_map(|(name, generator)| match &generator.kind {
+            GeneratorKind::Rules(game) if !game.is_inert() => Some((name, game)),
+            _ => None,
+        })
+}
+
+/// Whether `held` are `record`'s games, compared in place.
+fn same_games(held: &BTreeMap<String, RulesParams>, record: Option<&RoomRecord>) -> bool {
+    let Some(record) = record else {
+        return held.is_empty();
+    };
+    let mut count = 0;
+    for (name, game) in games_of(record) {
+        count += 1;
+        if held.get(name) != Some(game) {
+            return false;
+        }
+    }
+    count == held.len()
+}
+
+/// The starts-over the visitor asked for (#2013), waiting for
+/// [`apply_resets`]: the toolbar's "Start ... over" and the agent's `play
+/// reset` write a name here - a hunt's, a game's (#2020), or both - and the
+/// toolbar's "Go to the start of" and the agent's `play start` a course,
+/// whose games start over with it. Written only on the request, so nothing
+/// is stamped while a menu is merely open.
+#[derive(Resource, Debug, Default)]
+pub struct PlayResets {
+    names: Vec<String>,
+    courses: Vec<String>,
+}
+
+impl PlayResets {
+    /// Start `name` over at the next fixed step: the hunt, the game, or
+    /// both, of that name.
+    pub fn request(&mut self, name: impl Into<String>) {
+        self.names.push(name.into());
+    }
+
+    /// The visitor went to the start of `course` (#2020): every game
+    /// listening to it starts over at the next fixed step.
+    pub fn request_course_start(&mut self, course: impl Into<String>) {
+        self.courses.push(course.into());
+    }
+
+    /// The names waiting, for a test to read.
     #[cfg(test)]
     pub(crate) fn pending(&self) -> &[String] {
-        &self.0
+        &self.names
+    }
+
+    /// The courses waiting, for a test to read.
+    #[cfg(test)]
+    pub(crate) fn pending_courses(&self) -> &[String] {
+        &self.courses
     }
 }
 
@@ -163,7 +353,11 @@ impl PlayResets {
 /// and clock restart and it is complete no more. Best times are not
 /// touched, nor any other hunt, nor a run under way. Each token shown again
 /// is seeded where the body stands when next seen, so a body standing at
-/// one finds it only after it leaves and comes back.
+/// one finds it only after it leaves and comes back. A hunt is toasted as
+/// started over where a piece of it stands; a name that is a game's alone
+/// is the rules' to toast. Every name, and each course gone to the start
+/// of, is left for the world's games (#2020), which start over those that
+/// are or listen to them.
 pub(crate) fn apply_resets(
     mut commands: Commands,
     mut resets: ResMut<PlayResets>,
@@ -174,23 +368,29 @@ pub(crate) fn apply_resets(
     time: Res<Time>,
 ) {
     // Read first: a `&mut` taken with nothing to do still stamps (#1338).
-    if resets.0.is_empty() {
+    if resets.names.is_empty() && resets.courses.is_empty() {
         return;
     }
-    let asked = std::mem::take(&mut resets.0);
+    let resets = &mut *resets;
+    let asked = std::mem::take(&mut resets.names);
+    let courses = std::mem::take(&mut resets.courses);
     let state = &mut *state;
-    for hunt in asked {
-        let forgotten = state.hunts.forget(&hunt);
-        for (piece, _) in pieces.iter().filter(|(_, piece)| piece.hunt == hunt) {
-            if state.found.remove(&piece) {
-                tokens.show(&mut commands, piece, Visibility::Inherited);
+    for hunt in &asked {
+        let ours = pieces
+            .iter()
+            .filter(|(_, piece)| piece.hunt == *hunt)
+            .map(|(entity, _)| entity);
+        let stands = ours.clone().next().is_some();
+        let forgotten = state.start_hunt_over(hunt, &mut commands, &tokens, ours);
+        if stands {
+            info!("Play: {hunt} started over, {forgotten} finds forgotten");
+            if let Some(toasts) = toasts.as_deref_mut() {
+                toasts.info(format!("{hunt}: started over"), time.elapsed_secs_f64());
             }
         }
-        info!("Play: {hunt} started over, {forgotten} finds forgotten");
-        if let Some(toasts) = toasts.as_deref_mut() {
-            toasts.info(format!("{hunt}: started over"), time.elapsed_secs_f64());
-        }
     }
+    state.outcome.asked.extend(asked);
+    state.outcome.course_starts.extend(courses);
 }
 
 /// Leaving the world drops the starts-over still waiting (#2013, critic): one
@@ -199,8 +399,10 @@ pub(crate) fn apply_resets(
 /// "started over" there.
 pub(crate) fn drop_resets(mut resets: ResMut<PlayResets>) {
     // Read first: a `&mut` taken with nothing to do still stamps (#1338).
-    if !resets.0.is_empty() {
-        resets.0.clear();
+    if !resets.names.is_empty() || !resets.courses.is_empty() {
+        let resets = &mut *resets;
+        resets.names.clear();
+        resets.courses.clear();
     }
 }
 
@@ -213,6 +415,7 @@ pub(super) fn install(mut commands: Commands) {
     commands.init_resource::<PlayProgress>();
     commands.init_resource::<super::hud::PanelHold>();
     commands.init_resource::<BodyRelocations>();
+    super::rules::install(&mut commands);
 }
 
 /// Detection's edge state: inside or not, per volume entity, at the end of
@@ -220,6 +423,7 @@ pub(super) fn install(mut commands: Commands) {
 #[derive(Debug, Default)]
 pub(crate) struct Detector {
     zones: HashMap<Entity, bool>,
+    areas: HashMap<Entity, bool>,
     pieces: HashMap<Entity, bool>,
 }
 
@@ -228,8 +432,23 @@ pub(crate) struct Detector {
 pub(crate) struct Detected {
     /// The zones entered, unsorted.
     pub(crate) entries: Vec<ZoneEntry>,
+    /// The areas entered and left, by name: those left first, in name
+    /// order, then those entered in the order the body crossed into them,
+    /// each one passed wholly through followed by its leaving.
+    pub(crate) crossings: Vec<Crossing>,
     /// The tokens touched: how far through the step, which, and its hunt.
     pub(crate) finds: Vec<(f32, Entity, String)>,
+}
+
+/// One area name's state over a step, across its volumes.
+#[derive(Default)]
+struct AreaStep {
+    /// Inside one of its volumes at the end of the last step.
+    was: bool,
+    /// Inside one of them now.
+    now: bool,
+    /// The earliest entry into one this step.
+    entry: Option<f32>,
 }
 
 impl Detector {
@@ -237,17 +456,22 @@ impl Detector {
     /// seen.
     pub(crate) fn clear(&mut self) {
         self.zones.clear();
+        self.areas.clear();
         self.pieces.clear();
     }
 
-    /// Test the step's path `a`-`b` against every running zone and every
-    /// token not yet `found` (each sphere `reach` m round its piece). With
-    /// `a` `None` nothing is entered: every volume is seeded at `b`.
+    /// Test the step's path `a`-`b` against every running zone, every
+    /// running area and every token not yet `found` (each sphere `reach` m
+    /// round its piece). With `a` `None` nothing is entered or left: every
+    /// volume is seeded at `b`. What is not handed in (a hidden piece's) is
+    /// forgotten, and seeded again when it is.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn detect<'a>(
         &mut self,
         a: Option<Vec3>,
         b: Vec3,
         zones: impl Iterator<Item = (Entity, &'a PlayZone, Affine3A)>,
+        areas: impl Iterator<Item = (Entity, &'a PlayArea, Affine3A)>,
         pieces: impl Iterator<Item = (Entity, &'a PlayPiece, Vec3)>,
         found: &HashSet<Entity>,
         reach: f32,
@@ -277,6 +501,7 @@ impl Detector {
             zones_now.insert(entity, inside);
         }
         self.zones = zones_now;
+        detected.crossings = self.cross_areas(a, b, areas);
         let mut pieces_now = HashMap::with_capacity(self.pieces.len());
         for (entity, piece, centre) in pieces {
             if found.contains(&entity) {
@@ -297,6 +522,63 @@ impl Detector {
             .finds
             .sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)));
         detected
+    }
+
+    /// The areas' half of [`Self::detect`]: each volume tested as a zone's
+    /// is, then the crossings by name.
+    fn cross_areas<'a>(
+        &mut self,
+        a: Option<Vec3>,
+        b: Vec3,
+        areas: impl Iterator<Item = (Entity, &'a PlayArea, Affine3A)>,
+    ) -> Vec<Crossing> {
+        let mut names: BTreeMap<&'a str, AreaStep> = BTreeMap::new();
+        let mut areas_now = HashMap::with_capacity(self.areas.len());
+        for (entity, area, world_from_node) in areas {
+            let seen = a.and_then(|a| Some((a, *self.areas.get(&entity)?)));
+            let inside = match seen {
+                Some((a, was_inside)) => {
+                    let Some((entry, inside)) = area.volume.test(&world_from_node, a, b) else {
+                        continue;
+                    };
+                    let name = names.entry(&area.name).or_default();
+                    name.was |= was_inside;
+                    if let Some(t) = entry.filter(|_| !was_inside) {
+                        name.entry = Some(name.entry.map_or(t, |first| first.min(t)));
+                    }
+                    inside
+                }
+                None => {
+                    // Seeded: inside before as now, so neither entered nor
+                    // left.
+                    let inside = area.volume.contains(&world_from_node, b);
+                    names.entry(&area.name).or_default().was |= inside;
+                    inside
+                }
+            };
+            names.entry(&area.name).or_default().now |= inside;
+            areas_now.insert(entity, inside);
+        }
+        self.areas = areas_now;
+        let mut crossings = Vec::new();
+        let mut entries: Vec<(f32, &str, bool)> = Vec::new();
+        for (name, step) in names {
+            if step.was {
+                if !step.now {
+                    crossings.push(Crossing::Left(name.to_owned()));
+                }
+            } else if let Some(t) = step.entry {
+                entries.push((t, name, !step.now));
+            }
+        }
+        entries.sort_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(y.1)));
+        for (_, name, through) in entries {
+            crossings.push(Crossing::Entered(name.to_owned()));
+            if through {
+                crossings.push(Crossing::Left(name.to_owned()));
+            }
+        }
+        crossings
     }
 }
 
@@ -395,6 +677,46 @@ pub(crate) struct Surroundings<'w> {
     rebuilds: Option<Res<'w, WorldRebuilds>>,
     relocations: Option<Res<'w, BodyRelocations>>,
     compile: Option<Res<'w, CompileJob>>,
+    /// The record, for its games (#2020).
+    record: Option<Res<'w, LiveRoomRecord>>,
+    /// What the world's games hide (#2020): not entered, left or found.
+    hidden: Option<Res<'w, HiddenPieces>>,
+}
+
+impl Surroundings<'_> {
+    /// Whether the piece named `name` is hidden by a game.
+    fn hides(&self, name: Option<&str>) -> bool {
+        name.zip(self.hidden.as_deref())
+            .is_some_and(|(name, hidden)| hidden.contains(name))
+    }
+}
+
+/// The world's running play pieces as the step reads them: each zone, area
+/// and token with its node's pose, and the item it belongs to (its
+/// `PrimMarker`), which a game may hide.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct Volumes<'w, 's> {
+    zones: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static PlayZone,
+            &'static GlobalTransform,
+            Option<&'static PrimMarker>,
+        ),
+    >,
+    areas: Query<'w, 's, (Entity, &'static PlayArea, &'static GlobalTransform)>,
+    pieces: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static PlayPiece,
+            &'static GlobalTransform,
+            Option<&'static PrimMarker>,
+        ),
+    >,
 }
 
 /// One fixed step of the play kit: see the module docs.
@@ -406,17 +728,18 @@ pub(crate) fn step_play(
     mut messages: MessageWriter<PlayEvent>,
     around: Surroundings,
     bodies: BodyQuery,
-    zones: Query<(Entity, &PlayZone, &GlobalTransform)>,
-    pieces: Query<(Entity, &PlayPiece, &GlobalTransform)>,
+    volumes: Volumes,
     tokens: Tokens,
     live: Option<Res<LiveAvatarRecord>>,
 ) {
+    let (zones, areas, pieces) = (&volumes.zones, &volumes.areas, &volumes.pieces);
     let state = &mut *state;
     let winged = live.as_deref().is_some_and(
         |live| matches!(&live.0.locomotion, LocomotionConfig::Humanoid(on_foot) if on_foot.flies()),
     );
     let dt = around.time.timestep().as_secs_f64();
     let mut events = Vec::new();
+    state.outcome.dt = dt;
 
     // 1. Another world: everything of the last one goes.
     let world = around.room.as_deref().map(|room| room.0.clone());
@@ -442,18 +765,42 @@ pub(crate) fn step_play(
             &mut events,
         );
     }
+    // 2b. A game changed (#2020): an edit, though it rebuilds nothing.
+    let record = around.record.as_deref().map(|record| &record.0);
+    if !same_games(&state.games, record) {
+        state.games = record.map_or_else(BTreeMap::new, |record| {
+            games_of(record)
+                .map(|(name, game)| (name.clone(), game.clone()))
+                .collect()
+        });
+        if !state.outcome.ended {
+            end_everything(
+                state,
+                &mut commands,
+                &tokens,
+                AbandonReason::WorldRebuilt,
+                &mut events,
+            );
+        }
+    }
     let building = around
         .compile
         .as_deref()
         .is_some_and(CompileJob::is_running);
 
+    // A course's and a hunt's shape counts its hidden pieces too: hidden,
+    // a gate or a token is not passed or found, but the course and the
+    // hunt stay what they are.
     let mut courses = CourseTable::default();
-    for (_, zone, _) in &zones {
+    for (_, zone, _, _) in zones {
         courses.add(&zone.course, zone.role, zone.order);
     }
     let mut pieces_per_hunt: BTreeMap<String, u32> = BTreeMap::new();
-    for (_, piece, _) in &pieces {
+    for (_, piece, _, _) in pieces {
         *pieces_per_hunt.entry(piece.hunt.clone()).or_default() += 1;
+    }
+    fn item(marker: Option<&PrimMarker>) -> Option<&str> {
+        marker.map(|marker| marker.generator_ref.as_str())
     }
 
     if let Ok((body, position, velocity, collider, frozen, presets)) = bodies.single() {
@@ -513,10 +860,16 @@ pub(crate) fn step_play(
                 at,
                 zones
                     .iter()
-                    .map(|(entity, zone, tf)| (entity, zone, tf.affine())),
+                    .filter(|(_, _, _, marker)| !around.hides(item(*marker)))
+                    .map(|(entity, zone, tf, _)| (entity, zone, tf.affine())),
+                areas
+                    .iter()
+                    .filter(|(_, area, _)| !around.hides(Some(&area.name)))
+                    .map(|(entity, area, tf)| (entity, area, tf.affine())),
                 pieces
                     .iter()
-                    .map(|(entity, piece, tf)| (entity, piece, super::looks::token_centre(tf))),
+                    .filter(|(_, _, _, marker)| !around.hides(item(*marker)))
+                    .map(|(entity, piece, tf, _)| (entity, piece, super::looks::token_centre(tf))),
                 &state.found,
                 reach,
             );
@@ -535,6 +888,8 @@ pub(crate) fn step_play(
             }
             state.hunts.end_step();
             state.last = Some(at);
+            state.outcome.crossings.extend(detected.crossings);
+            state.outcome.counted = true;
         }
     } else {
         state.last = None;
@@ -542,14 +897,23 @@ pub(crate) fn step_play(
 
     for event in events {
         info!("Play: {event:?}");
+        // The rules (#2020) read a gate passed by its order.
+        let order = match &event {
+            PlayEvent::GatePassed { course, passed, .. } => courses
+                .get(course)
+                .and_then(|shape| shape.order_of(*passed)),
+            _ => None,
+        };
+        state.outcome.events.push((event.clone(), order));
         messages.write(event);
     }
-    let now = PlayProgress {
-        run: state.run.progress(&courses, dt),
-        hunts: state.hunts.progress(&pieces_per_hunt, dt),
-    };
-    if *progress != now {
-        *progress = now;
+    // Compared first (#1338); the timers are the rules' to write.
+    let run = state.run.progress(&courses, dt);
+    let hunts = state.hunts.progress(&pieces_per_hunt, dt);
+    if progress.run != run || progress.hunts != hunts {
+        let progress = &mut *progress;
+        progress.run = run;
+        progress.hunts = hunts;
     }
 }
 
@@ -564,8 +928,10 @@ fn relocate(state: &mut PlayState, events: &mut Vec<PlayEvent>) {
     state.last = None;
 }
 
-/// The world left or built again: the run ends, the hunts reset and their
-/// found pieces' tokens come back, and every volume is seeded again.
+/// The world left or built again, or a game changed: the run ends, the
+/// hunts reset and their found pieces' tokens come back, every volume is
+/// seeded again, and the world's games start over (#2020, in the rules'
+/// step that follows).
 fn end_everything(
     state: &mut PlayState,
     commands: &mut Commands,
@@ -580,6 +946,7 @@ fn end_everything(
     }
     state.detector.clear();
     state.last = None;
+    state.outcome.ended = true;
 }
 
 #[cfg(test)]
@@ -632,6 +999,7 @@ mod tests {
                     a,
                     b,
                     [(entity(1), &start, at_origin)].into_iter(),
+                    std::iter::empty(),
                     none.clone(),
                     &found,
                     1.0,
@@ -675,6 +1043,7 @@ mod tests {
             Some(a),
             b,
             [(entity(1), &gate, Affine3A::IDENTITY)].into_iter(),
+            std::iter::empty(),
             [(entity(2), &coin, Vec3::Y)].into_iter(),
             &found,
             1.0,
@@ -685,6 +1054,7 @@ mod tests {
             Some(b),
             a,
             [(entity(1), &gate, Affine3A::IDENTITY)].into_iter(),
+            std::iter::empty(),
             [(entity(2), &coin, Vec3::Y)].into_iter(),
             &found,
             1.0,
@@ -696,6 +1066,7 @@ mod tests {
             Some(a),
             b,
             [(entity(1), &gate, Affine3A::IDENTITY)].into_iter(),
+            std::iter::empty(),
             [(entity(2), &coin, Vec3::Y)].into_iter(),
             &found,
             1.0,

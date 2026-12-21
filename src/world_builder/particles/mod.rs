@@ -123,6 +123,22 @@ pub struct ParticleEmitter {
     pub procedural_texture: Option<bevy_symbios_texture::TextureConfig>,
 }
 
+/// An emitter of the default particle params, for a test outside this
+/// module to build a piece with.
+#[cfg(test)]
+pub(crate) fn emitter_for_tests() -> ParticleEmitter {
+    spawn::snapshot_from_record(&crate::pds::ParticleParams::default())
+}
+
+/// An emitter held still (#2020): one in a piece a world's game hides from
+/// the visitor, put on and taken off by `play::rules::show_and_hide` as
+/// the piece hides and shows. [`tick_emitter_spawn`] passes it by: it
+/// emits nothing and its clock stands, so a burst it has still to fire
+/// waits for the piece to show. Particles it let go before live out their
+/// lives.
+#[derive(Component, Debug, Default, Clone, Copy)]
+pub struct EmitterHeld;
+
 /// Mutable per-emitter scratch state: the spawn accumulator, the
 /// deterministic RNG, the loop-cycle clock, and the running alive-count
 /// used by the spawn cap. Separate from [`ParticleEmitter`] so the

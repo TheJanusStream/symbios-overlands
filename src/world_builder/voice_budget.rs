@@ -106,6 +106,15 @@
 //! and play for a frame until the reconciler mutes it and the next pass
 //! takes it out.
 //!
+//! # Hidden
+//!
+//! A voice whose node is not visible - a piece a world's game hides from the
+//! visitor (#2020), its `InheritedVisibility` false - is silent as a muted
+//! one is: not weighed, held back at once, and weighed again at the first
+//! pass after it shows. A pass also runs on the frame a voice's visibility
+//! changes, so a piece hidden falls silent in that frame and one shown is
+//! heard again without waiting for the clock.
+//!
 //! # Not budgeted
 //!
 //! The room's ambient bed is one non-spatial voice, a one-shot (a footstep, a
@@ -369,18 +378,23 @@ fn voices_that_play(candidates: &[Candidate], budget: usize) -> Vec<Entity> {
     weighed.into_iter().map(|(_, entity)| entity).collect()
 }
 
-/// The two reasons a sink is silent (#1219 f324), read so the pass leaves a
-/// voice either covers out of the ranking. Either resource may be absent in
-/// an app without [`crate::audio_mute::AudioMutePlugin`], and then it
-/// silences nothing.
+/// The reasons a voice is silent, read so the pass leaves a voice any of
+/// them covers out of the ranking: the two of a sink (#1219 f324), and its
+/// node hidden (#2020, see the module doc's Hidden). Either resource may be
+/// absent in an app without [`crate::audio_mute::AudioMutePlugin`], and then
+/// it silences nothing; a voice with no `InheritedVisibility` is not hidden.
 #[derive(SystemParam)]
-struct Silence<'w> {
+struct Silence<'w, 's> {
     master: Option<Res<'w, AudioMuted>>,
     peers: Option<Res<'w, SilencedByMute>>,
+    seen: Query<'w, 's, &'static InheritedVisibility, With<LoopingVoice>>,
 }
 
-impl Silence<'_> {
+impl Silence<'_, '_> {
     fn covers(&self, entity: Entity) -> bool {
+        if self.seen.get(entity).is_ok_and(|seen| !seen.get()) {
+            return true;
+        }
         let master = self.master.as_ref().is_some_and(|muted| muted.0);
         match self.peers.as_deref() {
             Some(peers) => crate::audio_mute::sink_is_silenced(master, peers, entity),
@@ -397,6 +411,13 @@ type BudgetedVoice = (
     &'static GlobalTransform,
     Has<HeldBackVoice>,
     Option<&'static VoiceFade>,
+);
+
+/// A looping voice attached this frame, or shown or hidden (#2020): a pass
+/// runs at once for it rather than waiting for the clock.
+type JustChanged = (
+    With<LoopingVoice>,
+    Or<(Changed<LoopingVoice>, Changed<InheritedVisibility>)>,
 );
 
 /// What the fades step on a fading voice: its fade, and the sink bevy_audio
@@ -419,7 +440,7 @@ fn budget_looping_voices(
     mut commands: Commands,
     time: Res<Time>,
     mut last_pass: Local<Option<f64>>,
-    attached: Query<(), Changed<LoopingVoice>>,
+    attached: Query<(), JustChanged>,
     listeners: Query<&GlobalTransform, With<SpatialListener>>,
     voices: Query<BudgetedVoice>,
     silence: Silence,
@@ -1020,6 +1041,40 @@ mod tests {
             harasser.iter().all(|v| !plays(&app, *v)),
             "the muted peer's voices hold no player"
         );
+    }
+
+    /// #2020: a voice whose node a game hides is held back in the frame it
+    /// is hidden, with no clock tick, and plays again in the frame it shows.
+    #[test]
+    fn a_hidden_voice_is_held_back_at_once_and_plays_when_shown() {
+        let (mut app, _) = app();
+        let mut clips = Assets::<AudioSource>::default();
+        let clip = clips.add(AudioSource {
+            bytes: std::sync::Arc::from(Vec::new()),
+        });
+        let near = voice(
+            &mut app,
+            Vec3::X * 3.0,
+            clip,
+            looping_construct_playback(None),
+        );
+        app.world_mut()
+            .entity_mut(near)
+            .insert(InheritedVisibility::VISIBLE);
+        app.update();
+        assert!(plays(&app, near));
+        app.world_mut()
+            .entity_mut(near)
+            .insert(InheritedVisibility::HIDDEN);
+        app.update();
+        assert!(!plays(&app, near), "hidden: held back that frame");
+        app.update();
+        assert!(!plays(&app, near), "and it stays so");
+        app.world_mut()
+            .entity_mut(near)
+            .insert(InheritedVisibility::VISIBLE);
+        app.update();
+        assert!(plays(&app, near), "shown: back that frame");
     }
 
     /// #1410 under the budget: an entity despawned between a pass and the

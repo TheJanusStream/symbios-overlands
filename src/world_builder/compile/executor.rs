@@ -827,6 +827,11 @@ fn start_unit(
 
     match placement {
         Placement::Absolute { generator_ref, .. } => {
+            // The name a world's games show and hide it by (#2020): the
+            // whole placed tree under this anchor.
+            ctx.commands
+                .entity(anchor)
+                .insert(crate::play::PlacedPiece(generator_ref.clone()));
             // One dispatch - atomic; a single blueprint stays the
             // smallest unit of work the slicer can schedule.
             dispatch_top_level(
@@ -1284,6 +1289,57 @@ mod tests {
             .iter(app.world())
             .map(|(e, u)| (e, u.0))
             .collect()
+    }
+
+    /// #2020: a running area's node carries its item's name, at the root
+    /// of its tree or nested in it, and draws nothing; an absolute
+    /// placement's anchor carries the name of the item it places, by which a
+    /// game shows and hides it, and a scattered copy's carries none.
+    #[test]
+    fn an_area_is_known_by_its_item_and_an_absolute_anchor_by_its_name() {
+        use crate::play::roster::tests::{absolute, area, record, scatter};
+        use crate::play::{PlacedPiece, PlayArea, PlayZone};
+        let mut tower = Generator::default_cuboid();
+        tower.children.push(area());
+        let record = record(
+            vec![("plate", area()), ("tower", tower)],
+            vec![absolute("plate"), absolute("tower"), scatter("plate")],
+        );
+        let mut app = compile_app(record);
+        app.init_resource::<crate::play::looks::LookAssets>();
+        settle(&mut app);
+
+        let world = app.world_mut();
+        let mut areas = world.query::<(&PlayArea, Option<&Children>, Has<PlayZone>)>();
+        let mut seen: Vec<(String, usize, Vec<usize>)> = areas
+            .iter(world)
+            .map(|(area, children, zone)| {
+                assert!(children.is_none() && !zone, "an area draws nothing");
+                (area.name.clone(), area.placement, area.path.clone())
+            })
+            .collect();
+        seen.sort();
+        assert_eq!(
+            seen,
+            vec![("plate".into(), 0, vec![]), ("tower".into(), 1, vec![0])]
+        );
+        let mut anchors =
+            world.query::<(&PlacementUnit, Option<&PlacedPiece>, Has<PlacementMarker>)>();
+        let mut named: Vec<(usize, Option<String>)> = anchors
+            .iter(world)
+            .filter(|(_, _, anchor)| *anchor)
+            .map(|(unit, placed, _)| (unit.0, placed.map(|placed| placed.0.clone())))
+            .collect();
+        named.sort();
+        named.dedup();
+        assert_eq!(
+            named,
+            vec![
+                (0, Some("plate".into())),
+                (1, Some("tower".into())),
+                (2, None)
+            ]
+        );
     }
 
     /// #1988: the dispatch gives a running play piece its marker and its
