@@ -7,8 +7,8 @@ use std::process::ExitCode;
 
 use super::cli::{
     CatalogueArgs, DetachArgs, DriveArgs, EventsArgs, FaceArgs, FollowArgs, GiftAction, GiftArgs,
-    JsonAction, LoadArgs, LookArgs, MoveArgs, PlaceArgs, PlacementsArgs, RecordJsonArgs,
-    RemoveArgs, SaveArgs, TravelArgs, UiAction, UiArgs, WalkToArgs,
+    JsonAction, LoadArgs, LookArgs, MoveArgs, PlaceArgs, PlacementsArgs, PlayAction, PlayArgs,
+    RecordJsonArgs, RemoveArgs, SaveArgs, TravelArgs, UiAction, UiArgs, WalkToArgs,
 };
 use super::control::protocol::{DriveSegment, LookSpec, Request, Response, UnsavedEdits};
 use super::{config, control, find_session, print_json, resolve_name, session_file};
@@ -722,6 +722,24 @@ pub(super) fn ui(args: UiArgs) -> Result<ExitCode, String> {
         Some(UiAction::Collapse { path }) => Request::UiCollapse { path },
     };
     ask(args.account.as_deref(), request)
+}
+
+/// `play check|start|reset` (#2012, #2013): each one request. What a run
+/// or a hunt then does arrives on the event log.
+pub(super) fn play(args: PlayArgs) -> Result<ExitCode, String> {
+    match args.action {
+        PlayAction::Check(account) => ask(account.name.as_deref(), Request::PlayCheck),
+        PlayAction::Start(start) => ask(
+            start.account.name.as_deref(),
+            Request::PlayStart {
+                course: start.course,
+            },
+        ),
+        PlayAction::Reset(reset) => ask(
+            reset.account.name.as_deref(),
+            Request::PlayReset { hunt: reset.hunt },
+        ),
+    }
 }
 
 #[cfg(test)]

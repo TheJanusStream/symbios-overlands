@@ -26,6 +26,7 @@ mod gifts;
 mod look;
 mod movement;
 mod observe;
+mod play;
 mod resume;
 mod serve;
 mod speech;
@@ -219,6 +220,9 @@ pub fn run(request: RunRequest) -> Result<ExitCode, String> {
                 edit::record_world_loads,
                 gifts::record_answers,
                 gifts::record_given_worlds,
+                // After the panel weighs a finish, so its `new_best` is the
+                // one `status.play` reports (#2012).
+                play::record_play.after(crate::play::hud::record_results),
             ),
         )
         .add_systems(PostUpdate, gifts::sort_offers)

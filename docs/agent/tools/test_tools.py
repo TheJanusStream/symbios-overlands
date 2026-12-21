@@ -25,6 +25,7 @@ import agentlib  # noqa: E402
 import companion  # noqa: E402
 import rec  # noqa: E402
 import near  # noqa: E402
+import playtest  # noqa: E402
 import thread  # noqa: E402
 
 # bevy_math's cardinal spline at tension 0.5 (CubicCardinalSpline::new_catmull_rom), mirrored ends
@@ -1028,6 +1029,187 @@ class CompanionTool(unittest.TestCase):
         with mock.patch.object(companion, "agent", busy):
             self.make().run()
         self.assertIn("the agent is gone", self.out.getvalue())
+
+
+class FakePlay:
+    """The agent as playtest.py meets it: `play check` answers a course `loop` (a start at z 0, gates 1
+    and 2 at z 20 and 40, a finish at z 60) and a hunt `gold` (tokens at x 10, 20 and 30); a walk to a
+    point plays the world - a walk through the start begins a run, one past a gate passes it, one past
+    the finish ends the run, and a walk near a token finds it unless the token is out of reach - and
+    `events` hands back what happened, moving the clock by its wait."""
+
+    def __init__(self, clock):
+        self.clock, self.calls, self.events = clock, [], []
+        self.at = (0.0, -4.0)
+        self.run = None  # gates passed while a run goes on
+        self.lap = 0
+        self.tokens = [{"at": [x, 1.0, 0.0], "found": False} for x in (10.0, 20.0, 30.0)]
+        self.out_of_reach = set()
+        self.found_before_reset = 0
+        self.skip_gate = None  # a gate order the walk goes round instead of through
+        self.stuck_at = None  # a z the walk cannot pass
+
+    def push(self, **event):
+        self.events.append(dict(event, seq=len(self.events) + 1, at=0))
+
+    def check(self):
+        return {"courses": [{"course": "loop", "ready": True, "summary": "1 start, 2 gates, 1 finish",
+                             "problems": [], "warnings": [], "starts": [[0.0, 2.0, 0.0]],
+                             "gates": [{"order": 2, "at": [0.0, 2.0, 40.0]}, {"order": 1, "at": [0.0, 2.0, 20.0]}],
+                             "finishes": [[0.0, 2.0, 60.0]]}],
+                "hunts": [{"hunt": "gold", "ready": True, "summary": "3 pieces in the world",
+                           "problems": [], "warnings": [], "tokens": [dict(t) for t in self.tokens]}],
+                "world_building": False}
+
+    def walk(self, x, z):
+        if self.stuck_at is not None and z > self.stuck_at:
+            self.at = (x, self.stuck_at)
+            return {"kind": "movement_ended", "outcome": "stuck", "distance_left_m": round(z - self.stuck_at, 2)}
+        frm = self.at
+        if frm[1] < 0.0 <= z:
+            self.run = 0
+            self.lap += 1
+            self.push(kind="run_started", course="loop", gates=2)
+        for order, gate_z in ((1, 20.0), (2, 40.0)):
+            if self.run is not None and frm[1] < gate_z <= z and order == self.run + 1 and order != self.skip_gate:
+                self.run = order
+                self.push(kind="gate_passed", course="loop", passed=order, gates=2)
+        if self.run is not None and frm[1] < 60.0 <= z:
+            if self.run == 2:
+                self.push(kind="run_finished", course="loop", seconds=20.0 + self.lap, new_best=self.lap == 1)
+                self.run = None
+            else:
+                self.push(kind="finish_too_early", course="loop", gates_left=2 - self.run)
+        for i, token in enumerate(self.tokens):
+            if not token["found"] and i not in self.out_of_reach and math.dist((x, z), token["at"][::2]) < 2.0:
+                token["found"] = True
+                found = sum(t["found"] for t in self.tokens)
+                self.push(kind="piece_found", hunt="gold", found=found, pieces=3)
+                if found == 3:
+                    self.push(kind="hunt_completed", hunt="gold", seconds=12.5, pieces=3, new_best=True)
+        self.at = (x, z)
+        self.clock.now += 5.0
+        return {"kind": "movement_ended", "outcome": "arrived", "distance_left_m": 0.4}
+
+    def __call__(self, *args, timeout=None):
+        self.calls.append(args)
+        ok = lambda result: {"ok": True, "result": result}  # noqa: E731
+        if args[:2] == ("play", "check"):
+            return ok(self.check())
+        if args[:2] == ("play", "start"):
+            if args[2] != "loop":
+                return {"ok": False, "error": "no course"}
+            if self.run is not None:
+                self.push(kind="run_abandoned", course="loop", reason="relocated")
+            seq = len(self.events)
+            self.run, self.at = None, (0.0, -4.0)
+            return ok({"course": "loop", "position": [0.0, 1.0, -4.0], "facing": [0.0, 1.0],
+                       "events_seq": seq})
+        if args[:2] == ("play", "reset"):
+            forgotten = sum(t["found"] for t in self.tokens)
+            for token in self.tokens:
+                token["found"] = False
+            return ok({"hunt": "gold", "forgotten": forgotten, "events_seq": len(self.events)})
+        if args[0] == "walk-to":
+            return ok(self.walk(float(args[1]), float(args[2])))
+        if args[0] == "drive":
+            self.walk(0.0, 70.0)
+            return ok({"kind": "movement_ended", "outcome": "driven"})
+        if args[0] == "status":
+            return ok({"position": [self.at[0], 1.0, self.at[1]]})
+        if args[0] == "events":
+            since, wait = int(args[2]), float(args[4])
+            new = [e for e in self.events if e["seq"] > since]
+            if not new:
+                self.clock.now += wait
+            return ok({"events": new, "next": new[-1]["seq"] if new else since, "missed": 0, "restarted": False})
+        raise AssertionError(f"unexpected command {args}")
+
+
+class Playtest(unittest.TestCase):
+    """playtest.py against a fake agent that plays a course and a hunt (#2014)."""
+
+    def setUp(self):
+        self.clock = Clock()
+        self.agent = FakePlay(self.clock)
+        for patch in (mock.patch.object(playtest, "time", self.clock),
+                      mock.patch.object(playtest.agentlib, "agent", self.agent)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def play(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = playtest.main(list(argv))
+        return code, out.getvalue()
+
+    def walks(self):
+        return [(float(a[1]), float(a[2])) for a in self.agent.calls if a[0] == "walk-to"]
+
+    def test_a_course_is_run_from_its_start_through_each_gate_in_order_and_timed(self):
+        code, out = self.play("course", "loop", "--runs", "2")
+        self.assertEqual(code, 0, out)
+        self.assertIn("run 1: 21.000 s (new best)", out)
+        self.assertIn("run 2: 22.000 s", out)
+        self.assertIn("best: 21.000 s (2 of 2 runs finished)", out)
+        self.assertEqual(sum(a[:2] == ("play", "start") for a in self.agent.calls), 2)
+        # gate 1 before gate 2, whatever order `play check` lists them in, each aimed past by --past
+        self.assertEqual(self.walks()[:3], [(0.0, 20.0 + playtest.PAST), (0.0, 40.0 + playtest.PAST),
+                                            (0.0, 60.0 + playtest.PAST)])
+
+    def test_a_run_that_misses_a_gate_says_which_and_has_no_time(self):
+        self.agent.skip_gate = 2
+        code, out = self.play("course", "loop", "--patience", "4")
+        self.assertEqual(code, 1, out)
+        self.assertIn("run 1: not finished - passed 1 of 2 gates, missed gate 2; the finish was entered "
+                      "with 1 gates left", out)
+        self.assertIn("best: none", out)
+
+    def test_a_stuck_walk_ends_the_run_there_and_says_how_far_short(self):
+        self.agent.stuck_at = 30.0
+        code, out = self.play("course", "loop", "--patience", "4")
+        self.assertEqual(code, 1, out)
+        self.assertIn("missed gate 2; the walk to gate 2 ended stuck", out)
+        self.assertEqual(len(self.walks()), 2, "no leg after the stuck one")
+
+    def test_a_run_ended_by_the_next_start_is_not_this_runs_ending(self):
+        # The second run's start-over abandons nothing of its own: the first run finished.
+        self.agent.run = 0  # a run of the course already going before the first start
+        code, out = self.play("course", "loop")
+        self.assertEqual(code, 0, out)
+        self.assertIn("run 1: 21.000 s", out)
+
+    def test_keys_drive_the_run_instead_of_walking(self):
+        code, out = self.play("course", "loop", "--keys", "W@6 W+D@0.4")
+        self.assertEqual(code, 0, out)
+        self.assertIn(("drive", "W@6", "W+D@0.4", "--wait"), self.agent.calls)
+        self.assertEqual(self.walks(), [])
+
+    def test_an_unknown_course_names_the_ones_there_are(self):
+        with self.assertRaises(SystemExit) as stop:
+            self.play("course", "Ridge")
+        self.assertIn("'loop'", str(stop.exception))
+
+    def test_a_hunt_is_started_over_and_walked_nearest_first(self):
+        self.agent.tokens[0]["found"] = True  # found before: the reset forgets it
+        code, out = self.play("hunt", "gold")
+        self.assertEqual(code, 0, out)
+        self.assertIn(("play", "reset", "gold"), self.agent.calls)
+        self.assertIn("gold: found 3 of 3 tokens", out)
+        self.assertIn("time: 12.500 s (new best)", out)
+        # nearest first, each walk aimed a little past its token
+        walks = self.walks()
+        self.assertEqual(len(walks), 3)
+        for (x, z), token_x in zip(walks, (10.0, 20.0, 30.0)):
+            self.assertTrue(token_x < x <= token_x + playtest.PAST + 0.01 and abs(z) < 1.0, walks)
+
+    def test_a_token_out_of_reach_is_named_and_the_hunt_has_no_time(self):
+        self.agent.out_of_reach = {1}
+        code, out = self.play("hunt", "gold")
+        self.assertEqual(code, 1, out)
+        self.assertIn("gold: found 2 of 3 tokens", out)
+        self.assertIn("UNREACHABLE: token at (20.00, 0.00) - the walk ended arrived 0.4 m short", out)
+        self.assertIn("time: none", out)
 
 
 class AgentTimeout(unittest.TestCase):

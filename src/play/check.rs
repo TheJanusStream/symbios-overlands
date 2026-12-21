@@ -507,7 +507,43 @@ pub fn check_zone(
              of them, or remove another course."
         )));
     }
-    course_findings(record, &placed, at, course, &mut report);
+    course_findings(record, &placed, Some(at), course, &mut report);
+    report.sort();
+    report
+}
+
+/// The check for the course `course` as a whole, with no zone selected
+/// (#2012, the agent's `play check`): the findings the World Editor shows a
+/// zone of it, its own aside - every piece of the course is named alike -
+/// and the per-world cap said of the course itself. `ground` as
+/// [`check_zone`] takes it.
+pub fn check_course(
+    record: &RoomRecord,
+    course: &str,
+    ground: Option<&bevy_symbios_ground::HeightMap>,
+) -> PlayReport {
+    let roster = PlayRoster::of(record);
+    let placed = placed_pieces(record, &roster, ground);
+    let mut report = PlayReport {
+        name: course.to_owned(),
+        ..Default::default()
+    };
+    if course.is_empty() {
+        return report;
+    }
+    let ours = || {
+        placed.iter().filter(|piece| {
+            matches!(piece.kind, GeneratorKind::Zone(p) if p.course == course && !p.is_inert())
+        })
+    };
+    if ours().next().is_some() && !ours().any(|piece| piece.runs) {
+        report.findings.push(Finding::problem(format!(
+            "This world already runs {MAX_COURSES_PER_WORLD} courses, met before this one in \
+             the order its placements are listed: \"{course}\" does nothing. Rename it to one \
+             of them, or remove another course."
+        )));
+    }
+    course_findings(record, &placed, None, course, &mut report);
     report.sort();
     report
 }
@@ -516,7 +552,7 @@ pub fn check_zone(
 fn course_findings(
     record: &RoomRecord,
     placed: &[Placed<'_>],
-    selected: &PieceAt,
+    selected: Option<&PieceAt>,
     course: &str,
     report: &mut PlayReport,
 ) {
@@ -556,8 +592,8 @@ fn course_findings(
 
     // The selected zone's role while it runs nothing, which the course's
     // counts above leave out: "no start" would read wrong on a start.
-    let idle_role = match node_at(record, selected).map(|node| &node.kind) {
-        Some(GeneratorKind::Zone(params))
+    let idle_role = selected.and_then(|selected| match &node_at(record, selected)?.kind {
+        GeneratorKind::Zone(params)
             if !placed
                 .iter()
                 .any(|piece| piece.at == *selected && piece.runs) =>
@@ -565,7 +601,7 @@ fn course_findings(
             Some(params.role)
         }
         _ => None,
-    };
+    });
     for (missing, role, name, label) in [
         (starts.is_empty(), ZoneRole::Start, "start", "Start"),
         (finishes.is_empty(), ZoneRole::Finish, "finish", "Finish"),
@@ -635,7 +671,7 @@ fn course_findings(
         let GeneratorKind::Zone(params) = kind else {
             continue;
         };
-        if params.course != course || at == selected {
+        if params.course != course || Some(at) == selected {
             continue;
         }
         if zone_unknowns(params).is_some() {
@@ -889,6 +925,111 @@ pub fn check_collectible(record: &RoomRecord, at: &PieceAt) -> PlayReport {
             } else {
                 format!("{} do", named_list(&unknown))
             },
+        )));
+    }
+    report.sort();
+    report
+}
+
+/// The check for the hunt `hunt` as a whole, with no piece selected
+/// (#2012, the agent's `play check`): what the World Editor shows a piece
+/// of it, its own aside - every piece is named alike - with the pieces past
+/// the per-world cap counted, the pieces not placed on their own named, and
+/// a hunt of which no piece runs a problem: it cannot be played.
+pub fn check_hunt(record: &RoomRecord, hunt: &str) -> PlayReport {
+    let roster = PlayRoster::of(record);
+    let placed = placed_pieces(record, &roster, None);
+    let mut report = PlayReport {
+        name: hunt.to_owned(),
+        ..Default::default()
+    };
+    if hunt.is_empty() {
+        return report;
+    }
+    let ours = || {
+        placed
+            .iter()
+            .filter(|piece| matches!(piece.kind, GeneratorKind::Collectible(p) if p.hunt == hunt))
+    };
+    let running = ours().filter(|piece| piece.runs).count();
+    let past_cap = ours()
+        .filter(|piece| {
+            !piece.runs && matches!(piece.kind, GeneratorKind::Collectible(p) if !p.is_inert())
+        })
+        .count();
+    report.summary = Some(format!(
+        "{running} piece{} in the world",
+        if running == 1 { "" } else { "s" }
+    ));
+    if running == 0 {
+        report.findings.push(Finding::problem(
+            "No piece of this hunt runs in the world, so there is nothing to find.",
+        ));
+    } else if running == 1 {
+        report.findings.push(Finding::warning(
+            "A hunt of one piece is found, not timed: add more pieces to give it a best time.",
+        ));
+    }
+    if past_cap > 0 {
+        report.findings.push(Finding::warning(format!(
+            "This world already runs {MAX_COLLECTIBLES_PER_WORLD} collectibles, met before {} \
+             of this hunt in the order its placements are listed: {} nothing.",
+            if past_cap == 1 {
+                "1 piece".to_owned()
+            } else {
+                format!("{past_cap} pieces")
+            },
+            if past_cap == 1 { "it does" } else { "they do" },
+        )));
+    }
+    let mut unknown: Vec<PieceAt> = Vec::new();
+    let mut unplaced: Vec<PieceAt> = Vec::new();
+    for (at, kind) in every_piece(record) {
+        let GeneratorKind::Collectible(params) = kind else {
+            continue;
+        };
+        if params.hunt != hunt {
+            continue;
+        }
+        if collectible_unknowns(params).is_some() {
+            unknown.push(at);
+        } else if !placed.iter().any(|piece| piece.at == at) {
+            unplaced.push(at);
+        }
+    }
+    if !unknown.is_empty() {
+        report.findings.push(Finding::problem(format!(
+            "{} of this hunt {} a field or a value this build does not know: {} nothing here, \
+             and the world cannot be saved until it is fixed.",
+            if unknown.len() == 1 {
+                "1 piece".to_owned()
+            } else {
+                format!("{} pieces", unknown.len())
+            },
+            if unknown.len() == 1 { "holds" } else { "hold" },
+            if unknown.len() == 1 {
+                format!("{} does", named_list(&unknown))
+            } else {
+                format!("{} do", named_list(&unknown))
+            },
+        )));
+    }
+    if !unplaced.is_empty() {
+        report.findings.push(Finding::warning(format!(
+            "{} of this hunt {} not placed on {} own, so {} nothing: {}.",
+            if unplaced.len() == 1 {
+                "1 piece".to_owned()
+            } else {
+                format!("{} pieces", unplaced.len())
+            },
+            if unplaced.len() == 1 { "is" } else { "are" },
+            if unplaced.len() == 1 { "its" } else { "their" },
+            if unplaced.len() == 1 {
+                "it does"
+            } else {
+                "they do"
+            },
+            named_list(&unplaced)
         )));
     }
     report.sort();
@@ -1558,6 +1699,100 @@ mod tests {
         );
         let report = check_zone(&record, &PieceAt::new("g1", vec![]), None);
         assert!(texts(&report, Severity::Problem).is_empty(), "{report:#?}");
+    }
+
+    /// #2012: a course checked as a whole names every piece alike - with
+    /// none selected, an unplaced start is "No start" and is named among the
+    /// zones not placed - and a whole course is clear, as from any zone.
+    #[test]
+    fn a_course_checked_whole_names_every_piece_alike() {
+        let whole = check_course(&good_course(), "loop", None);
+        assert!(whole.is_clear(), "{whole:#?}");
+        assert_eq!(whole.name, "loop");
+        assert_eq!(whole.summary.as_deref(), Some("1 start, 2 gates, 1 finish"));
+        assert_eq!(
+            whole,
+            check_zone(&good_course(), &PieceAt::new("g1", vec![]), None)
+        );
+
+        let mut record = good_course();
+        record
+            .placements
+            .retain(|p| p.generator_ref() != Some("start"));
+        let report = check_course(&record, "loop", None);
+        assert!(!report.is_ready());
+        assert!(
+            texts(&report, Severity::Problem)
+                .contains(&"No start: give a zone of \"loop\" the role Start."),
+            "{report:#?}"
+        );
+        assert!(
+            texts(&report, Severity::Warning)
+                .iter()
+                .any(|t| t.starts_with("1 zone of this course is not placed")
+                    && t.contains("`start`")),
+            "{report:#?}"
+        );
+    }
+
+    /// #2012: past the per-world cap a whole course does nothing, and its
+    /// check says so of the course itself.
+    #[test]
+    fn a_course_past_the_cap_is_a_problem_of_its_own() {
+        let mut generators = Vec::new();
+        let mut placements = Vec::new();
+        let names: Vec<String> = (0..=MAX_COURSES_PER_WORLD)
+            .map(|i| format!("c{i}"))
+            .collect();
+        for name in &names {
+            generators.push((name.as_str(), zone(name, ZoneRole::Start, 1)));
+            placements.push(absolute(name));
+        }
+        let record = record(generators, placements);
+        let last = names.last().expect("a course");
+        assert!(
+            texts(&check_course(&record, last, None), Severity::Problem)
+                .iter()
+                .any(|t| t.starts_with("This world already runs")),
+        );
+        assert!(
+            !texts(&check_course(&record, "c0", None), Severity::Problem)
+                .iter()
+                .any(|t| t.starts_with("This world already runs")),
+        );
+    }
+
+    /// #2012: a hunt checked as a whole counts its running pieces, names one
+    /// not placed on its own, and says a hunt of which none runs is no hunt.
+    #[test]
+    fn a_hunt_checked_whole_counts_and_names_its_pieces() {
+        let record = record(
+            vec![("coin", token("gold")), ("loose", token("gold"))],
+            vec![absolute("coin"), at_x("coin", 5.0), scatter("loose")],
+        );
+        let report = check_hunt(&record, "gold");
+        assert_eq!(report.summary.as_deref(), Some("2 pieces in the world"));
+        assert!(report.is_ready(), "{report:#?}");
+        assert!(
+            texts(&report, Severity::Warning)
+                .iter()
+                .any(|t| t.starts_with("1 piece of this hunt is not placed")
+                    && t.contains("`loose`")),
+            "{report:#?}"
+        );
+        let one = record_of_one();
+        assert!(
+            texts(&check_hunt(&one, "gold"), Severity::Warning)
+                .iter()
+                .any(|t| t.starts_with("A hunt of one piece")),
+        );
+        let none = check_hunt(&record, "silver");
+        assert!(!none.is_ready(), "{none:#?}");
+        assert_eq!(none.summary.as_deref(), Some("0 pieces in the world"));
+    }
+
+    fn record_of_one() -> RoomRecord {
+        record(vec![("coin", token("gold"))], vec![absolute("coin")])
     }
 
     #[test]

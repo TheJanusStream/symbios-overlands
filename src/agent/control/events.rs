@@ -168,6 +168,52 @@ pub enum EventKind {
         accepted: bool,
         answer: String,
     },
+    /// A run of `course` began (#2012): it has `gates` gates.
+    RunStarted { course: String, gates: u32 },
+    /// The `passed`th of the `gates` gates of `course` was passed.
+    GatePassed {
+        course: String,
+        passed: u32,
+        gates: u32,
+    },
+    /// A run of `course` reached the finish after its last gate, in
+    /// `seconds` (to the millisecond). `new_best` as `status.play`'s
+    /// `finished` says it: `null` where no best is kept.
+    RunFinished {
+        course: String,
+        seconds: f64,
+        new_best: Option<bool>,
+    },
+    /// A run of `course` ended without a time: `reason` is `travel`,
+    /// `body_swap`, `relocated` (a respawn, a go-to, a portal within the
+    /// world, `play start`), `world_rebuilt` (an edit) or `left_world`.
+    RunAbandoned { course: String, reason: String },
+    /// The start of `course` admits only `allowed` bodies (`foot`, `car`,
+    /// `boat`, `air`), and the agent's is not one; `winged` when it is a
+    /// body on its feet that can fly, which counts as air.
+    RunRefused {
+        course: String,
+        allowed: String,
+        winged: bool,
+    },
+    /// The finish of `course` was entered with `gates_left` gates still to
+    /// pass: nothing happened.
+    FinishTooEarly { course: String, gates_left: u32 },
+    /// A piece of `hunt` was found: `found` of its `pieces`.
+    PieceFound {
+        hunt: String,
+        found: u32,
+        pieces: u32,
+    },
+    /// The last of the `pieces` of `hunt` was found, `seconds` after the
+    /// first (to the millisecond). `new_best` as for a run; `null` for a
+    /// hunt of one piece, which is found, not timed.
+    HuntCompleted {
+        hunt: String,
+        seconds: f64,
+        pieces: u32,
+        new_best: Option<bool>,
+    },
 }
 
 /// How a movement ended.

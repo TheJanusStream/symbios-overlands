@@ -73,8 +73,8 @@ came to rest from the way asked (a slope pushes a step sideways), and ends
 `faced` within 10 degrees, `facing_off_deg` in its ending. A beast on four
 legs turns to the same 10 degrees (#1820), more slowly: the physics turns
 its long body, its nose and tail sweeping no faster than about 4 m/s, so its
-steps hold on until it faces the way asked - up to half a turn at that rate
-- and a turn may take up to a second longer than a person's (Catoid's
+steps hold on until it faces the way asked - up to half a turn at that rate -
+and a turn may take up to a second longer than a person's (Catoid's
 tabby turns at up to about 10 rad/s, a longer horse slower). Each step
 holds the walk (up to about 1.4 s for the horse), so a turn walks a little:
 a person 0.05-0.11 m, a dog, a cat or the tabby 0.15-0.55 m, the longer
@@ -251,9 +251,20 @@ the hang time, do not guess it.
     degrees off the line.
   - **S drives backwards once the car stops**: an end-of-run S reversed
     the car 21 m. Send S only while it still moves.
-  - **There is no teleport home**: `travel home` in your own world is
-    refused ("the agent is already in that world"). Go back by `walk-to`
-    legs and line up again (`b/back1995.py`).
+  - **Back to the start is `A play start <course>`** (#2013): it stands
+    the body just before the course's start, on the deck it starts on or
+    else the ground, facing its first gate (its finish where it has none). `travel home` in your own
+    world is refused ("the agent is already in that world"); before
+    `play start`, Jink went back by `walk-to` legs (`b/back1995.py`). It
+    faces the first gate, not a ramp's line: for a stunt, line up from
+    there as above.
+- **The events time a run** (#2012): `run_started`, `gate_passed`,
+  `finish_too_early`, `run_finished` (its `seconds` and `new_best`) and
+  `run_abandoned` (its `reason`) each name the course, so
+  `events --since N --wait S` after `play start`'s `events_seq` follows a
+  run without polling `status.play`. `tools/playtest.py course NAME
+  --keys KEYS` lines up, drives the keys and reports the time
+  ([building.md](building.md#courses-and-hunts)).
 
 ## Bodies that are not feet
 

@@ -118,12 +118,16 @@ pub use portal::PortalCooldown;
 pub use portal::PortalTravelTask;
 pub(crate) use portal::begin_portal_travel;
 pub(crate) use portal::end_journey_unarrived;
+// For the agent's `play start` (#2013), which is built on unix only.
+#[cfg(unix)]
+pub(crate) use preset::set_down_height;
 pub use preset::{
     AirplanePreset, CarPreset, HelicopterPreset, HoverBoatPreset, HumanoidPreset, VehicleChassis,
 };
 pub(crate) use respawn::LandingWait;
 pub use respawn::{
-    BodyRelocations, FacingSet, PlayerMove, PlayerMoveRequest, go_to_pose, return_to_spawn_blocked,
+    BodyRelocations, FacingSet, PlayerMove, PlayerMoveRequest, deck_under, go_to_facing_pose,
+    go_to_pose, return_to_spawn_blocked,
 };
 pub(crate) use rigged::InFirstPerson;
 pub use rigged::RiggedBuildFailed;
@@ -233,7 +237,7 @@ pub(super) fn chassis_corners(half_extents: Vec3) -> [Vec3; 4] {
 /// pass through into the zone (#813). Excluding all sensors keeps the
 /// invariant that ground rays only ever see solid ground, with no per-prim
 /// tagging or collision-layer scheme to maintain.
-pub(super) fn ground_ray_filter(
+pub(crate) fn ground_ray_filter(
     chassis: Entity,
     sensors: impl IntoIterator<Item = Entity>,
 ) -> SpatialQueryFilter {

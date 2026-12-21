@@ -8,7 +8,7 @@ use bevy::ecs::message::Messages;
 use bevy::prelude::*;
 
 use super::geometry::ZoneVolume;
-use super::runtime::{PlayState, step_play};
+use super::runtime::{PlayResets, PlayState, apply_resets, step_play};
 use super::*;
 use crate::pds::{ZoneShape, ZoneVehicles};
 use crate::player::{BodyRelocations, CarPreset, HumanoidPreset};
@@ -29,7 +29,8 @@ fn app() -> App {
         .init_resource::<PlayProgress>()
         .init_resource::<BodyRelocations>()
         .init_resource::<WorldRebuilds>()
-        .add_systems(FixedPostUpdate, step_play);
+        .init_resource::<PlayResets>()
+        .add_systems(FixedPostUpdate, (apply_resets, step_play).chain());
     app
 }
 
@@ -803,5 +804,75 @@ fn a_lap_arch_records_each_lap_and_starts_the_next() {
     assert!(
         finished(&back).is_some_and(|seconds| seconds > 0.1),
         "{back:?}"
+    );
+}
+
+/// #2013: starting a hunt over forgets this visitor's finds in it - its
+/// found tokens show again and can be found again, its count and clock
+/// restart, it is complete no more - and leaves every other hunt and a run
+/// under way as they were.
+#[test]
+fn a_hunt_started_over_shows_its_tokens_and_counts_afresh() {
+    let mut app = app();
+    course(&mut app);
+    let first = token(&mut app, "gold", 5.0);
+    let second = token(&mut app, "gold", 15.0);
+    let seed = token(&mut app, "seeds", 12.0);
+    let body = body(&mut app, -5.2);
+    hold(&mut app);
+    // Through the start (a run begins), both coins, the seed and the gate.
+    walk(&mut app, body, -5.2, 17.0);
+    let seen = events(&mut app);
+    assert!(started(&seen), "{seen:?}");
+    let hunts = app.world().resource::<PlayProgress>().hunts.clone();
+    assert!(hunts[0].complete && hunts[0].found == 2, "{hunts:?}");
+    assert_eq!(hunts[1].found, 1);
+
+    app.world_mut().resource_mut::<PlayResets>().request("gold");
+    hold(&mut app);
+    for piece in [first, second] {
+        assert_eq!(
+            visibility(&app, parts(&app, piece)[0]),
+            Visibility::Inherited,
+            "a gold token shows again"
+        );
+    }
+    assert_eq!(
+        visibility(&app, parts(&app, seed)[0]),
+        Visibility::Hidden,
+        "another hunt's token stays found"
+    );
+    let hunts = app.world().resource::<PlayProgress>().hunts.clone();
+    assert_eq!(
+        (hunts[0].found, hunts[0].seconds, hunts[0].complete),
+        (0, 0.0, false),
+        "{hunts:?}"
+    );
+    assert_eq!(hunts[1].found, 1, "the other hunt goes on");
+    assert!(
+        app.world().resource::<PlayProgress>().run.is_some(),
+        "the run under way goes on"
+    );
+    assert!(
+        abandoned(&events(&mut app)).is_none(),
+        "a start-over ends no run"
+    );
+
+    // On to the finish, then back past the coins: found again from one.
+    walk(&mut app, body, 17.0, 25.3);
+    assert!(finished(&events(&mut app)).is_some());
+    walk(&mut app, body, 25.3, 0.5);
+    let again = events(&mut app);
+    assert!(
+        again.iter().any(
+            |event| matches!(event, PlayEvent::PieceFound { hunt, found: 1, .. } if hunt == "gold")
+        ),
+        "{again:?}"
+    );
+    assert!(
+        again
+            .iter()
+            .any(|event| matches!(event, PlayEvent::HuntCompleted { hunt, .. } if hunt == "gold")),
+        "the hunt completes again: {again:?}"
     );
 }

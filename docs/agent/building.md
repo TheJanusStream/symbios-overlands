@@ -1081,8 +1081,8 @@ under "Courses and hunts".
   hunt's count, its found tokens coming back. Only an edit, a rebuild or
   leaving the world resets a hunt: a respawn, a go-to, a portal or a body
   swap leaves it be, so a long hunt survives them. To run a finished hunt
-  again, rename it and back - two edits that leave the record as saved
-  (live session 30). Nothing is detected while the world is still
+  again, `A play reset <hunt>` (below); renaming it and back, two edits,
+  was the way before it. Nothing is detected while the world is still
   building, so `look` until `world_building` is false before a run. Photo
   mode and dialogs pause the clock. The clock counts the physics' own
   steps, so a stutter neither costs nor gains time.
@@ -1090,12 +1090,21 @@ under "Courses and hunts".
   misspelt `"corse"` or `"role": "begin"` makes `room set` refuse the whole
   piece (a newer version's field would be dropped by a save otherwise).
   Spell them exactly as above.
-- **The World Editor checks a course**: select a zone and its panel lists
-  under Course check what is missing or wrong - no start, no finish, a gap
-  or a repeat in the gate order, a zone too thin to enter, a start on its
-  finish, a zone not placed on its own, fields this build does not know.
-  A collectible's Hunt check counts its hunt's pieces. `ui show "World
-  Editor"` reads both. A zone nested in a generator, as under a solid root,
+- **`A play check` checks every course and hunt at once** (#2012): one
+  entry per course under `courses` and per hunt under `hunts`, each with
+  `ready`, a `summary`, its `problems` (it does not work) and `warnings`
+  (it works, but not as you likely meant) - no start, no finish, a gap or
+  a repeat in the gate order, a zone too thin to enter, a start on its
+  finish, a piece not placed on its own, fields this build does not know,
+  a course past the world's cap, a hunt of one piece. A course adds where
+  its pieces stand in the world as `[x, y, z]`: `starts`, `gates` (each
+  `order` and `at`, in order) and `finishes`; a hunt adds its `tokens`
+  (each `at` and whether you have `found` it). `world_building` true means
+  the positions are not final yet. The findings are the saved record's;
+  the positions are what runs live.
+- **The World Editor checks one piece**: select a zone and its panel lists
+  the same findings under Course check, a collectible's under Hunt check.
+  `ui show "World Editor"` reads both. A zone nested in a generator, as under a solid root,
   is a row under the root's row: `ui show` lists a row with rows under it
   with `"open": false`, `ui expand "World Editor > run_start  (Cuboid)"`
   opens it by its closer and names the rows now shown (`Zone  #0`) - with
@@ -1118,7 +1127,39 @@ under "Courses and hunts".
   `finished` (`course`, `seconds`, `new_best`), the last run finished in
   this world, kept until the next finish. The toasts say the same for 6 s;
   `ui` reads them.
-- **Running it**: on foot, `walk-to` each gate in order, aiming a metre
+- **`A play start <course>`** stands your body just before the course's
+  start, on the side away from its first gate (the finish where it has no
+  gates), facing the way through, so a step forward begins the run
+  (#2013). It stands on what is under that spot: a deck or platform the
+  course starts on, or else the ground - a ring start hanging in the air
+  sets you on the ground below it. It is a go-to: it ends a run under
+  way, and is refused while a movement is (`halt` first), and for a course
+  with no finish standing, which cannot be run. Its answer names the
+  `position` you land at, the `facing` as `[x, z]`, `heading_deg` and
+  `events_seq`.
+  **`A play reset <hunt>`** forgets your finds in that hunt: its tokens
+  show again and its count and clock start over, its best time, the other
+  hunts and a run under way untouched; the answer counts the `forgotten`.
+  People find both under the toolbar chip's Courses and hunts menu. A name
+  that runs nothing is refused with the names that do.
+- **The events tell a run as it goes** (#2012): `events` carries
+  `run_started` (`course`, `gates`), `gate_passed` (`passed` of `gates`),
+  `finish_too_early` (`gates_left`), `run_finished` (`seconds`,
+  `new_best`), `run_abandoned` (`reason`: `travel`, `body_swap`,
+  `relocated`, `world_rebuilt`, `left_world`) and `run_refused` (the
+  `allowed` bodies), and for a hunt `piece_found` (`found` of `pieces`)
+  and `hunt_completed` (`seconds`, `pieces`, `new_best`), each naming its
+  course or hunt. `new_best` is what `status.play` says of the same
+  finish, null where no best time is kept. `events --since N --wait S`
+  after the `events_seq` of `play start` sees the run's own.
+- **`tools/playtest.py` plays one through**: `course NAME [--runs N]
+  [--keys KEYS]` checks the course, then for each run does `play start`
+  and walks each gate in order and the finish (or drives KEYS), and
+  reports each run's time or the gates it missed and why; `hunt NAME`
+  resets the hunt, walks its tokens nearest first, and names the found,
+  the unreachable and the time. It exits 0 only when every run finished
+  or the hunt completed ([tools/README.md](tools/README.md)).
+- **Running it by hand**: on foot, `walk-to` each gate in order, aiming a metre
   past each (a walk stops about a metre short); on wheels, line up and
   `drive` ([moving.md](moving.md#driving-a-run-stunts-measured)), whose
   report gives the run's jumps beside `status.play`'s time, and steer a

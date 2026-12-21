@@ -110,7 +110,7 @@ pub(super) fn snapshot(world: &mut World) -> Value {
 /// `facing`'s hundredths of a unit vector give only to about a degree, and
 /// a run lined up at a ramp needs finer (#1527). A bearing a hair west of
 /// north rounds up to 360, which is north: 0.
-fn heading_deg(forward: Vec3) -> f64 {
+pub(super) fn heading_deg(forward: Vec3) -> f64 {
     let bearing = hundredths(forward.x.atan2(-forward.z).to_degrees().rem_euclid(360.0));
     if bearing >= 360.0 { 0.0 } else { bearing }
 }

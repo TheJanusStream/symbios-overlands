@@ -12,8 +12,9 @@
 //! sub-step precision a course run has: the first find's step counts
 //! `1 - t`, every later counted step 1, and the last find's step `t`.
 //!
-//! **A hunt resets only on a world rebuild or edit and on leaving the
-//! world** ([`HuntBook::reset`]; the found pieces come back with it). A
+//! **A hunt resets on a world rebuild or edit and on leaving the world**
+//! ([`HuntBook::reset`]; the found pieces come back with it), and one hunt
+//! alone when the visitor starts it over (#2013, [`HuntBook::forget`]). A
 //! respawn, a teleport or a body swap leaves it be: a hunt can last many
 //! minutes, and a world's own portals, or a swap to flight, may be how it
 //! is meant to be played. Several hunts run at once.
@@ -85,6 +86,13 @@ impl HuntBook {
     /// Forget every hunt: a rebuild, an edit, or leaving the world.
     pub fn reset(&mut self) {
         self.hunts.clear();
+    }
+
+    /// Forget `hunt` alone (#2013): its count, its clock and its
+    /// completion, as if nothing of it had been found; every other hunt goes
+    /// on. How many finds were forgotten.
+    pub fn forget(&mut self, hunt: &str) -> u32 {
+        self.hunts.remove(hunt).map_or(0, |state| state.found)
     }
 
     /// How many pieces of `hunt` are found.
@@ -193,5 +201,39 @@ mod tests {
         assert_eq!(book.found("gold"), 0);
         let progress = book.progress(&BTreeMap::from([("gold".to_string(), 2)]), DT);
         assert_eq!((progress[0].found, progress[0].seconds), (0, 0.0));
+    }
+
+    /// #2013: starting one hunt over forgets its finds, its clock and its
+    /// completion, and leaves every other hunt as it was.
+    #[test]
+    fn forgetting_one_hunt_leaves_the_others() {
+        let mut book = HuntBook::default();
+        let mut events = Vec::new();
+        book.find("gold", 0.0, 2, DT, &mut events);
+        book.end_step();
+        book.find("gold", 0.0, 2, DT, &mut events);
+        book.find("seeds", 0.0, 3, DT, &mut events);
+        book.end_step();
+        assert_eq!(book.forget("gold"), 2, "both finds forgotten");
+        assert_eq!(book.forget("gold"), 0, "nothing left to forget");
+        assert_eq!(book.forget("nowhere"), 0);
+        let pieces = BTreeMap::from([("gold".to_string(), 2), ("seeds".to_string(), 3)]);
+        let progress = book.progress(&pieces, DT);
+        assert_eq!(
+            (progress[0].found, progress[0].seconds, progress[0].complete),
+            (0, 0.0, false)
+        );
+        assert_eq!(progress[1].found, 1, "the other hunt goes on");
+        // Found again from the start: counted from one, timed afresh.
+        events.clear();
+        book.find("gold", 0.0, 2, DT, &mut events);
+        assert_eq!(
+            events,
+            vec![PlayEvent::PieceFound {
+                hunt: "gold".into(),
+                found: 1,
+                pieces: 2
+            }]
+        );
     }
 }

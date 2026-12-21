@@ -237,6 +237,23 @@ pub enum Request {
     UiExpand { path: String },
     /// Hide the rows under the tree row at `path` (#2010).
     UiCollapse { path: String },
+    /// Every course and hunt in the world, checked as the World Editor
+    /// checks one, and where each piece stands (#2012).
+    PlayCheck,
+    /// Stand just before the start of the course `course`, facing through
+    /// it (#2013).
+    PlayStart { course: String },
+    /// Start the hunt `hunt` over: forget this visitor's finds in it
+    /// (#2013).
+    PlayReset { hunt: String },
+}
+
+/// A play command (#2012, #2013), as the world answers it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PlayRequest {
+    Check,
+    Start { course: String },
+    Reset { hunt: String },
 }
 
 /// An interface command (#1424), as the world answers it.
@@ -412,6 +429,8 @@ pub enum WorldRequest {
     Gift(GiftRequest),
     /// An interface command (#1424).
     Ui(UiRequest),
+    /// A play command (#2012, #2013).
+    Play(PlayRequest),
 }
 
 /// A request that offers a gift, or answers one (#1423).
@@ -664,6 +683,13 @@ impl Request {
             Self::UiScroll { window, points } => ui(UiRequest::Scroll { window, points }),
             Self::UiExpand { path } => ui(UiRequest::Unfold { path, open: true }),
             Self::UiCollapse { path } => ui(UiRequest::Unfold { path, open: false }),
+            Self::PlayCheck => Route::World(WorldRequest::Play(PlayRequest::Check)),
+            Self::PlayStart { course } => {
+                Route::World(WorldRequest::Play(PlayRequest::Start { course }))
+            }
+            Self::PlayReset { hunt } => {
+                Route::World(WorldRequest::Play(PlayRequest::Reset { hunt }))
+            }
         }
     }
 }
@@ -1101,6 +1127,49 @@ mod tests {
             panic!("a standing follow routes as one");
         };
         assert_eq!(distance, crate::config::agent::FOLLOW_DISTANCE_M);
+    }
+
+    /// The play commands' wire forms (#2012, #2013): one flat object each,
+    /// a name required where one is taken; none writes a record, so none
+    /// ends a frame's turn.
+    #[test]
+    fn play_requests_are_flat_and_write_no_record() {
+        assert_eq!(
+            serde_json::to_string(&Request::PlayCheck).unwrap(),
+            r#"{"command":"play_check"}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<Request>(r#"{"command":"play_start","course":"Ridge run"}"#)
+                .unwrap(),
+            Request::PlayStart {
+                course: "Ridge run".into()
+            }
+        );
+        assert_eq!(
+            serde_json::to_string(&Request::PlayReset {
+                hunt: "Lost seeds".into()
+            })
+            .unwrap(),
+            r#"{"command":"play_reset","hunt":"Lost seeds"}"#
+        );
+        assert!(serde_json::from_str::<Request>(r#"{"command":"play_start"}"#).is_err());
+        for (request, routed) in [
+            (Request::PlayCheck, PlayRequest::Check),
+            (
+                Request::PlayStart { course: "a".into() },
+                PlayRequest::Start { course: "a".into() },
+            ),
+            (
+                Request::PlayReset { hunt: "b".into() },
+                PlayRequest::Reset { hunt: "b".into() },
+            ),
+        ] {
+            let Route::World(world) = request.route() else {
+                panic!("a play command is the world's");
+            };
+            assert!(!world.writes_a_record(), "{world:?}");
+            assert_eq!(world, WorldRequest::Play(routed));
+        }
     }
 
     #[test]

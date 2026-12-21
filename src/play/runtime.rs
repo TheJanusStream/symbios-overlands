@@ -124,6 +124,86 @@ pub struct PlayState {
     hunts: HuntBook,
 }
 
+impl PlayState {
+    /// How many pieces of `hunt` the visitor has found (#2013): what a
+    /// start-over forgets.
+    pub fn found_in(&self, hunt: &str) -> u32 {
+        self.hunts.found(hunt)
+    }
+
+    /// Whether the piece `entity` is found, its token hidden (#2012).
+    pub fn is_found(&self, entity: Entity) -> bool {
+        self.found.contains(&entity)
+    }
+}
+
+/// The hunts the visitor asked to start over (#2013), by name, waiting for
+/// [`apply_resets`]: the toolbar's "Start ... over" and the agent's `play
+/// reset` write here, and only on the request, so nothing is stamped while
+/// a menu is merely open.
+#[derive(Resource, Debug, Default)]
+pub struct PlayResets(Vec<String>);
+
+impl PlayResets {
+    /// Start `hunt` over at the next fixed step.
+    pub fn request(&mut self, hunt: impl Into<String>) {
+        self.0.push(hunt.into());
+    }
+
+    /// The hunts waiting, for a test to read.
+    #[cfg(test)]
+    pub(crate) fn pending(&self) -> &[String] {
+        &self.0
+    }
+}
+
+/// Start each hunt asked for over (#2013), before the step detects anything:
+/// the visitor's finds in it are forgotten, its found tokens shown again (as
+/// [`end_everything`] shows them, for that hunt's pieces only), its count
+/// and clock restart and it is complete no more. Best times are not
+/// touched, nor any other hunt, nor a run under way. Each token shown again
+/// is seeded where the body stands when next seen, so a body standing at
+/// one finds it only after it leaves and comes back.
+pub(crate) fn apply_resets(
+    mut commands: Commands,
+    mut resets: ResMut<PlayResets>,
+    mut state: ResMut<PlayState>,
+    pieces: Query<(Entity, &PlayPiece)>,
+    tokens: Tokens,
+    mut toasts: Option<ResMut<crate::notify::Toasts>>,
+    time: Res<Time>,
+) {
+    // Read first: a `&mut` taken with nothing to do still stamps (#1338).
+    if resets.0.is_empty() {
+        return;
+    }
+    let asked = std::mem::take(&mut resets.0);
+    let state = &mut *state;
+    for hunt in asked {
+        let forgotten = state.hunts.forget(&hunt);
+        for (piece, _) in pieces.iter().filter(|(_, piece)| piece.hunt == hunt) {
+            if state.found.remove(&piece) {
+                tokens.show(&mut commands, piece, Visibility::Inherited);
+            }
+        }
+        info!("Play: {hunt} started over, {forgotten} finds forgotten");
+        if let Some(toasts) = toasts.as_deref_mut() {
+            toasts.info(format!("{hunt}: started over"), time.elapsed_secs_f64());
+        }
+    }
+}
+
+/// Leaving the world drops the starts-over still waiting (#2013, critic): one
+/// asked for in the last frame before leaving, with no fixed step left to
+/// take it up, would otherwise fire at the next world's first step - a stray
+/// "started over" there.
+pub(crate) fn drop_resets(mut resets: ResMut<PlayResets>) {
+    // Read first: a `&mut` taken with nothing to do still stamps (#1338).
+    if !resets.0.is_empty() {
+        resets.0.clear();
+    }
+}
+
 /// Insert the runtime's resources if they are missing, and the run panel's
 /// held results: on entering a world.
 /// `init_resource` keeps a state that is already there, so a second
@@ -507,6 +587,18 @@ mod tests {
     use super::*;
     use crate::pds::{ZoneRole, ZoneShape, ZoneVehicles};
     use crate::play::geometry::ZoneVolume;
+
+    /// Leaving the world drops a start-over still waiting (critic, #2013):
+    /// it would otherwise fire in the next world entered.
+    #[test]
+    fn leaving_the_world_drops_a_waiting_start_over() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.init_resource::<PlayResets>();
+        world.resource_mut::<PlayResets>().request("gold");
+        world.run_system_once(drop_resets).expect("the drop runs");
+        assert!(world.resource::<PlayResets>().pending().is_empty());
+    }
 
     fn zone(role: ZoneRole) -> PlayZone {
         PlayZone {

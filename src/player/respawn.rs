@@ -228,6 +228,19 @@ pub enum PlayerMove {
     /// `target_focus` to the chassis every frame - so GOING there is what
     /// "bring it into view" means in this world.
     GoTo(Vec3),
+    /// Stand at a spot facing a way (#2013): before a course's start, so
+    /// that going straight ahead enters it. `at`'s x and z are where to
+    /// stand; `facing` is the way to face, level; `deck` is what the
+    /// requester's ray found under the spot ([`deck_under`]), stood on where
+    /// it is over the ground - else the body goes on the ground: see
+    /// [`go_to_facing_pose`]. The requester casts the ray, as this move's
+    /// own system writes the `Position` and `Rotation` a spatial query
+    /// reads.
+    GoToFacing {
+        at: Vec3,
+        facing: Vec3,
+        deck: Option<f32>,
+    },
 }
 
 /// The pending [`PlayerMove`], if any.
@@ -338,6 +351,12 @@ impl PlayerMoveRequest {
     pub fn request(&mut self, what: PlayerMove) {
         self.0 = Some(what);
     }
+
+    /// The move waiting, for a test to read.
+    #[cfg(test)]
+    pub(crate) fn pending(&self) -> Option<PlayerMove> {
+        self.0
+    }
 }
 
 /// Why "Return to spawn" is unavailable right now, or `None` when it is
@@ -377,6 +396,72 @@ pub fn go_to_pose(centre: Vec3, radius: f32, from: Vec3) -> Vec3 {
     let dir = away.normalize_or_zero();
     let dir = if dir == Vec3::ZERO { Vec3::Z } else { dir };
     centre + dir * (radius + GO_TO_STANDOFF_M)
+}
+
+/// How far over a start's floor [`deck_under`]'s ray sets out (m): over the
+/// top of a deck the start stands on, under anything hanging well over it.
+const DECK_PROBE_M: f32 = 0.5;
+
+/// A hit this little over the ground is the ground's own collider (m): the
+/// heightfield and the heightmap agree only to a few centimetres.
+const DECK_OVER_GROUND_M: f32 = 0.25;
+
+/// What a body set down at `at` would stand on above the ground there
+/// (#2013): the top of the first solid a ray meets going down from just
+/// over `at.y` - a deck, a platform, a construct's top that a course starts
+/// on. `None` where `at` is not above the ground, or the ray meets nothing
+/// before the ground: a ring start hanging in the air, or a spot past a
+/// deck's edge, is set down on the ground below, never in the air to fall.
+/// `filter` is [`super::ground_ray_filter`]'s, so neither the body itself
+/// nor a sensor's volume reads as a floor.
+pub fn deck_under(
+    spatial: &SpatialQuery,
+    filter: &SpatialQueryFilter,
+    heightmap: &crate::terrain::FinishedHeightMap,
+    at: Vec3,
+) -> Option<f32> {
+    let inside = heightmap.walkable_half_extent();
+    let (x, z) = (at.x.clamp(-inside, inside), at.z.clamp(-inside, inside));
+    let ground = heightmap.world_height_at(x, z);
+    // Not over the ground (or not a number): nothing to stand on but it.
+    if at.y.partial_cmp(&ground) != Some(std::cmp::Ordering::Greater) {
+        return None;
+    }
+    let from = Vec3::new(x, at.y + DECK_PROBE_M, z);
+    let hit = spatial.cast_ray(from, Dir3::NEG_Y, from.y - ground, true, filter)?;
+    let top = from.y - hit.distance;
+    (top > ground + DECK_OVER_GROUND_M).then_some(top)
+}
+
+/// Where [`PlayerMove::GoToFacing`] sets a body down whose origin goes
+/// `clearance` over what it stands on (#2013): at `at`'s x and z, held
+/// inside the walkable world as a go-to is, on the ground there - or on
+/// `deck`, the top [`deck_under`] found over the ground, where there is
+/// one: a platform a course starts on - turned to face `facing`, and on the
+/// ground tilted flush with it as a return to the spawn is. Pure but for the
+/// heightmap it reads; the agent's `play start` answers with it.
+pub fn go_to_facing_pose(
+    heightmap: &crate::terrain::FinishedHeightMap,
+    at: Vec3,
+    facing: Vec3,
+    clearance: f32,
+    deck: Option<f32>,
+) -> RecoveryPose {
+    let inside = heightmap.walkable_half_extent();
+    let (x, z) = (at.x.clamp(-inside, inside), at.z.clamp(-inside, inside));
+    let ground = heightmap.world_height_at(x, z);
+    let facing = Vec3::new(facing.x, 0.0, facing.z).normalize_or(Vec3::NEG_Z);
+    let yaw = Transform::IDENTITY.looking_to(facing, Vec3::Y).rotation;
+    let (floor, rot) = if let Some(deck) = deck.filter(|deck| *deck > ground) {
+        (deck, yaw)
+    } else {
+        let tilt = Quat::from_rotation_arc(Vec3::Y, heightmap.normal_at(x, z));
+        (ground, tilt * yaw)
+    };
+    RecoveryPose {
+        pos: Vec3::new(x, floor + clearance, z),
+        rot,
+    }
 }
 
 /// Perform a requested move. A plain position write: no
@@ -455,6 +540,16 @@ pub(super) fn apply_player_move(
             at.z = at.z.clamp(-inside, inside);
             at.y = hm_res.world_height_at(at.x, at.z) + clearance;
             (at, "Moved to your selection.")
+        }
+        PlayerMove::GoToFacing { at, facing, deck } => {
+            let pose = set_down(
+                go_to_facing_pose(&hm_res, at, facing, clearance, deck),
+                live.as_deref(),
+            );
+            rot.0 = pose.rot;
+            // The eyes turn with the body, as at a landing (#1750).
+            facing_set.write(FacingSet(pose.rot, None));
+            (pose.pos, "At the start: go through it to begin.")
         }
     };
     pos.0 = destination;
@@ -747,6 +842,103 @@ mod tests {
                 "fall {fall}"
             );
         }
+    }
+
+    /// **Going to a course's start sets the body down facing through it**
+    /// (#2013): on the ground at the spot, turned to the way asked, the
+    /// eyes told so, a relocation counted; on a floor above the ground (a
+    /// platform, a ring in the air) on that floor instead.
+    #[test]
+    fn going_to_a_start_stands_on_the_floor_facing_the_way_through() {
+        use bevy::ecs::system::RunSystemOnce;
+        let go = |at: Vec3| {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .add_message::<FacingSet>()
+                .init_resource::<crate::diagnostics::SessionLog>()
+                .init_resource::<crate::notify::Toasts>()
+                .init_resource::<BodyRelocations>()
+                .insert_resource(crate::terrain::FinishedHeightMap(
+                    bevy_symbios_ground::HeightMap::new(33, 33, 2.0),
+                    None,
+                ))
+                .insert_resource(PlayerMoveRequest(Some(PlayerMove::GoToFacing {
+                    at,
+                    facing: Vec3::X,
+                    deck: None,
+                })));
+            let body = app
+                .world_mut()
+                .spawn((
+                    LocalPlayer,
+                    Position(Vec3::new(-20.0, 0.0, 0.0)),
+                    Rotation::default(),
+                    LinearVelocity(Vec3::ONE),
+                    AngularVelocity::default(),
+                ))
+                .id();
+            app.world_mut()
+                .run_system_once(apply_player_move)
+                .expect("the move runs");
+            let world = app.world();
+            let said: Vec<FacingSet> = world
+                .resource::<Messages<FacingSet>>()
+                .iter_current_update_messages()
+                .copied()
+                .collect();
+            (
+                world.get::<Position>(body).expect("a body").0,
+                world.get::<Rotation>(body).expect("a body").0,
+                world.get::<LinearVelocity>(body).expect("a body").0,
+                said,
+                world.resource::<BodyRelocations>().count(),
+            )
+        };
+        let ground = crate::terrain::FinishedHeightMap(
+            bevy_symbios_ground::HeightMap::new(33, 33, 2.0),
+            None,
+        );
+        let flat = ground.world_height_at(4.0, 6.0);
+        let (pos, rot, velocity, said, moved) = go(Vec3::new(4.0, flat - 3.0, 6.0));
+        let clearance = cfg::SPAWN_HEIGHT_OFFSET;
+        assert!(
+            pos.abs_diff_eq(Vec3::new(4.0, flat + clearance, 6.0), 1e-4),
+            "{pos}"
+        );
+        assert!((rot * Vec3::NEG_Z).abs_diff_eq(Vec3::X, 1e-4), "{rot:?}");
+        assert_eq!(velocity, Vec3::ZERO);
+        assert_eq!(said, vec![FacingSet(rot, None)]);
+        assert_eq!(moved, 1, "a relocation ends a run under way");
+
+        // A start hanging 9 m up with nothing found under its spot: on the
+        // ground below, never in the air to fall (critic, #2013).
+        let (pos, _, _, _, _) = go(Vec3::new(4.0, flat + 9.0, 6.0));
+        assert!(
+            (pos.y - (flat + clearance)).abs() < 1e-4,
+            "nothing under the spot: on the ground: {pos}"
+        );
+        // A deck the ray met under the spot: on its top, level.
+        let pose = go_to_facing_pose(
+            &ground,
+            Vec3::new(4.0, flat + 9.0, 6.0),
+            Vec3::X,
+            clearance,
+            Some(flat + 9.0),
+        );
+        assert!(
+            (pose.pos.y - (flat + 9.0 + clearance)).abs() < 1e-4,
+            "on the deck: {}",
+            pose.pos
+        );
+        assert!((pose.rot * Vec3::NEG_Z).abs_diff_eq(Vec3::X, 1e-4));
+        // A hit no higher than the ground is the ground.
+        let pose = go_to_facing_pose(&ground, Vec3::new(4.0, 0.0, 6.0), Vec3::X, 1.0, Some(flat));
+        assert!((pose.pos.y - (flat + 1.0)).abs() < 1e-4, "{}", pose.pos);
+        let pose = go_to_facing_pose(&ground, Vec3::new(4.0, 0.0, 6.0), Vec3::ZERO, 1.0, None);
+        assert!(
+            (pose.rot * Vec3::NEG_Z).abs_diff_eq(Vec3::NEG_Z, 1e-4),
+            "no way given: the default forward"
+        );
     }
 
     /// **A beast is recovered level on a slope, a person flush on it**

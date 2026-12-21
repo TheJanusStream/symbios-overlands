@@ -206,6 +206,50 @@ pub enum Command {
     /// person does. `agent ui` alone says what is open; `agent ui show
     /// <window>` lists a window's controls by the paths the rest take.
     Ui(UiArgs),
+    /// Play the world's courses and hunts: check them all, go to a course's
+    /// start, start a hunt over. What happens in a run or a hunt arrives as
+    /// events (`run_started`, `gate_passed`, `run_finished`, `piece_found`,
+    /// `hunt_completed` and the rest).
+    Play(PlayArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct PlayArgs {
+    #[command(subcommand)]
+    pub action: PlayAction,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum PlayAction {
+    /// Check every course and hunt in the world, as the World Editor checks
+    /// one: whether it is ready, its problems and warnings, and where its
+    /// pieces stand - a course's starts, gates in order and finishes, a
+    /// hunt's tokens and which are found.
+    Check(AccountArg),
+    /// Stand just before a course's start, facing through it toward its
+    /// first gate (or its finish), on the ground: going straight ahead
+    /// begins a run. A run under way ends, as any move of the body ends it.
+    Start(CourseArg),
+    /// Start a hunt over: the agent's finds in it are forgotten, its found
+    /// tokens show again, its count and clock restart. Best times and the
+    /// other hunts stay as they are.
+    Reset(HuntArg),
+}
+
+#[derive(Args, Debug)]
+pub struct CourseArg {
+    #[command(flatten)]
+    pub account: AccountArg,
+    /// The course, by its name.
+    pub course: String,
+}
+
+#[derive(Args, Debug)]
+pub struct HuntArg {
+    #[command(flatten)]
+    pub account: AccountArg,
+    /// The hunt, by its name.
+    pub hunt: String,
 }
 
 #[derive(Args, Debug)]
@@ -1546,5 +1590,35 @@ mod tests {
         let at_the_end = ui(&["show", "World Editor", "--account", "did:plc:a"]).unwrap();
         assert_eq!(at_the_end.account.as_deref(), Some("did:plc:a"));
         assert!(ui(&["click"]).is_err(), "a click names a control");
+    }
+
+    /// `play check`, `play start <course>` and `play reset <hunt>` (#2012,
+    /// #2013): a name with spaces is one argument, and `--account` stands
+    /// anywhere on the line.
+    #[test]
+    fn play_takes_a_course_or_a_hunt_and_an_account_anywhere() {
+        let play = |args: &[&str]| {
+            let cli = Cli::try_parse_from(["agent", "play"].iter().chain(args))?;
+            let Command::Play(play) = cli.command else {
+                panic!("play");
+            };
+            Ok::<_, clap::Error>(play.action)
+        };
+        assert!(matches!(
+            play(&["check"]).unwrap(),
+            PlayAction::Check(AccountArg { name: None })
+        ));
+        assert!(matches!(
+            play(&["start", "Ridge run", "--account", "did:plc:a"]).unwrap(),
+            PlayAction::Start(CourseArg { ref course, ref account })
+                if course == "Ridge run" && account.name.as_deref() == Some("did:plc:a")
+        ));
+        assert!(matches!(
+            play(&["reset", "Lost seeds"]).unwrap(),
+            PlayAction::Reset(HuntArg { ref hunt, .. }) if hunt == "Lost seeds"
+        ));
+        assert!(play(&["start"]).is_err(), "a start names a course");
+        assert!(play(&["reset"]).is_err(), "a reset names a hunt");
+        assert!(play(&[]).is_err(), "play takes a verb");
     }
 }

@@ -23,6 +23,7 @@
 //! | The next gate's glow and the passed gates' dim | [`shade`] |
 //! | The World Editor's course and hunt checks, and the gate renumber (slice D) | [`check`] |
 //! | What the World Editor's overlay draws of each zone (slice D) | [`outline`] |
+//! | Where a body stands to run a course from its start (#2013) | [`start`] |
 //!
 //! **The world builder's half.** The compile builds a [`PlayRoster`] once
 //! a plan and the dispatch asks it, by the placement index and node path it
@@ -64,6 +65,7 @@ pub mod run;
 pub mod runtime;
 pub mod shade;
 mod sound;
+pub mod start;
 
 #[cfg(test)]
 mod app_tests;
@@ -220,10 +222,13 @@ impl Plugin for PlayPlugin {
         app.add_message::<PlayEvent>()
             // The prefs layer registers it too, and installs the account's.
             .init_resource::<best::BestTimes>()
+            .init_resource::<runtime::PlayResets>()
             .add_systems(OnEnter(AppState::InGame), runtime::install)
+            .add_systems(OnExit(AppState::InGame), runtime::drop_resets)
             .add_systems(
                 FixedPostUpdate,
-                runtime::step_play
+                (runtime::apply_resets, runtime::step_play)
+                    .chain()
                     // After avian's step, so the body's `Position` is this
                     // step's: see `runtime::step_play`.
                     .after(avian3d::prelude::PhysicsSystems::Last)

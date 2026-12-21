@@ -477,13 +477,9 @@ pub struct AccountChip<'w, 's> {
     /// open, are the two states the home row must refuse to stack behind.
     traveling: Option<Res<'w, crate::state::TravelingTo>>,
     guard: Option<Res<'w, crate::ui::unsaved_guard::UnsavedGuard>>,
-    /// #1240 f159: the unstuck command. The menu is where it belongs -
-    /// somebody wedged between a settlement wall and a rock can still
-    /// reach the toolbar, and there is no free key that does not collide
-    /// with movement.
-    return_to_spawn: ResMut<'w, crate::player::PlayerMoveRequest>,
-    /// Whether there is any ground to be returned TO.
-    terrain: Option<Res<'w, crate::terrain::FinishedHeightMap>>,
+    /// #1240 f159 and #2013: Return to spawn, a course's start and a hunt
+    /// started over, bundled so the chip keeps under Bevy's ceiling.
+    moves: BodyMoves<'w, 's>,
     /// #1276 f46: the verified handle of the world's owner, so the chip can
     /// say whose world this is instead of printing a raw DID.
     world_names: Res<'w, crate::ui::travel::WorldNames>,
@@ -499,10 +495,64 @@ pub struct AccountChip<'w, 's> {
     photo: Option<Res<'w, crate::ui::photo::PhotoMode>>,
     dialogs: crate::ui::photo::OtherDialogs<'w>,
     /// #1994: the visit's best times, which a guest's sign-in carries into
-    /// the account. The struct's sixteenth field, Bevy's ceiling for one:
-    /// a seventeenth needs a nested bundle.
+    /// the account. The struct's fifteenth field; Bevy's ceiling for one is
+    /// sixteen, past which a field goes into a nested bundle, as
+    /// [`BodyMoves`] did.
     best_times: Option<Res<'w, crate::play::best::BestTimes>>,
 }
+
+/// The moves either chip's menu makes of the visitor's body, bundled
+/// (#2013): Return to spawn (#1240 f159), and the "Courses and hunts" items,
+/// a course's start and a hunt started over. Every `ResMut` here is written
+/// only on a click, so an open menu stamps nothing (#1338).
+#[derive(SystemParam)]
+pub struct BodyMoves<'w, 's> {
+    /// #1240 f159: the unstuck command. The menu is where it belongs -
+    /// somebody wedged between a settlement wall and a rock can still
+    /// reach the toolbar, and there is no free key that does not collide
+    /// with movement. #2013 sends a course's start through it too.
+    request: ResMut<'w, crate::player::PlayerMoveRequest>,
+    /// Whether there is any ground to be returned TO.
+    terrain: Option<Res<'w, crate::terrain::FinishedHeightMap>>,
+    /// The world's running course zones, for the starts (#2013).
+    zones: Query<'w, 's, (&'static crate::play::PlayZone, &'static GlobalTransform)>,
+    /// The hunts standing in the world and what is found of each.
+    progress: Option<Res<'w, crate::play::PlayProgress>>,
+    /// Where a hunt started over is asked for.
+    resets: Option<ResMut<'w, crate::play::runtime::PlayResets>>,
+    /// What a course's start spot stands on, cast at the click (#2013): a
+    /// deck the course starts on. `None` in a world without physics.
+    spatial: Option<avian3d::prelude::SpatialQuery<'w, 's>>,
+    /// The sensors and the body, which a floor ray never stands on.
+    sensors: Query<'w, 's, Entity, With<avian3d::prelude::Sensor>>,
+    bodies: Query<'w, 's, Entity, With<LocalPlayer>>,
+}
+
+/// What a course's start spot `at` stands on above the ground (#2013),
+/// cast when "Go to the start" is clicked, as the move's own system cannot
+/// (see [`crate::player::PlayerMove::GoToFacing`]): a deck the course
+/// starts on, or `None` for the ground.
+fn deck_at_click(
+    spatial: Option<&avian3d::prelude::SpatialQuery>,
+    sensors: &Query<Entity, With<avian3d::prelude::Sensor>>,
+    bodies: &Query<Entity, With<LocalPlayer>>,
+    terrain: Option<&crate::terrain::FinishedHeightMap>,
+    at: Vec3,
+) -> Option<f32> {
+    let filter = crate::player::ground_ray_filter(bodies.single().ok()?, sensors.iter());
+    crate::player::deck_under(spatial?, &filter, terrain?, at)
+}
+
+/// Why a course's "Go to the start" is greyed when no start of it stands.
+pub(crate) const NO_START_STANDS: &str = "No start of this course stands in the world.";
+
+/// Why a course's "Go to the start" is greyed when no finish of it stands:
+/// it cannot be run, so entering its start would begin nothing.
+pub(crate) const NO_FINISH_STANDS: &str =
+    "No finish of this course stands, so no run of it can begin.";
+
+/// Why a hunt's "Start ... over" is greyed when nothing of it is found.
+pub(crate) const NOTHING_FOUND_YET: &str = "Nothing of this hunt is found yet.";
 
 impl AccountChip<'_, '_> {
     /// The world line both chips' menus open with: whose world this is,
@@ -637,10 +687,126 @@ impl AccountChip<'_, '_> {
     fn unstuck_item(&mut self, ui: &mut egui::Ui) -> bool {
         return_to_spawn_item(
             ui,
-            self.terrain.is_some(),
+            self.moves.terrain.is_some(),
             self.traveling.as_deref().map(|t| t.phase),
-            &mut self.return_to_spawn,
+            &mut self.moves.request,
         )
+    }
+
+    /// "Courses and hunts" (#2013), under Return to spawn in both chips'
+    /// menus, only in a world with a course or a hunt: "Go to the start of
+    /// `<course>`" for each course a zone of runs, which sets the body down
+    /// just before its start facing through it (a run under way ends, as
+    /// any move of the body ends it), and "Start `<hunt>` over" for each hunt
+    /// standing, which forgets this visitor's finds in it - its best time
+    /// stays. Greyed with the reason painted, as no hover shows in a menu
+    /// (#1336): while Return to spawn is refused (the ground still building,
+    /// a journey), a course with no start or no finish standing (it cannot
+    /// be run), a hunt with nothing found. Returns whether one was clicked,
+    /// so the caller closes its menu; the requests are written only then.
+    fn play_item(&mut self, ui: &mut egui::Ui) -> bool {
+        let near = self.local_player.single().ok().map(|body| body.translation);
+        let zones: Vec<(&crate::play::PlayZone, bevy::math::Affine3A)> = self
+            .moves
+            .zones
+            .iter()
+            .map(|(zone, at)| (zone, at.affine()))
+            .collect();
+        let courses: std::collections::BTreeSet<&str> =
+            zones.iter().map(|(zone, _)| zone.course.as_str()).collect();
+        let starts: Vec<(String, Option<crate::play::start::StartSpot>, bool)> = courses
+            .iter()
+            .map(|course| {
+                let spot = crate::play::start::course_start(course, zones.iter().copied(), near);
+                let finish = crate::play::start::has_finish(course, zones.iter().copied());
+                ((*course).to_owned(), spot, finish)
+            })
+            .collect();
+        let hunts: Vec<(String, u32)> = self
+            .moves
+            .progress
+            .as_deref()
+            .map(|progress| {
+                progress
+                    .hunts
+                    .iter()
+                    .map(|hunt| (hunt.hunt.clone(), hunt.found))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if starts.is_empty() && hunts.is_empty() {
+            return false;
+        }
+        let blocked = crate::player::return_to_spawn_blocked(
+            self.moves.terrain.is_some(),
+            self.traveling.as_deref().map(|t| t.phase),
+        );
+        let request = &mut self.moves.request;
+        let resets = &mut self.moves.resets;
+        let (spatial, sensors, bodies) = (
+            self.moves.spatial.as_ref(),
+            &self.moves.sensors,
+            &self.moves.bodies,
+        );
+        let terrain = self.moves.terrain.as_deref();
+        let mut clicked = false;
+        ui.menu_button("Courses and hunts", |ui| {
+            ui.set_max_width(CHIP_MENU_MAX_WIDTH);
+            for (course, spot, finish) in &starts {
+                let refusal = blocked
+                    .or(spot.is_none().then_some(NO_START_STANDS))
+                    .or((!finish).then_some(NO_FINISH_STANDS));
+                let go = ui
+                    .add_enabled(
+                        refusal.is_none(),
+                        egui::Button::new(format!("Go to the start of {course}")),
+                    )
+                    .on_hover_text(
+                        "Puts you just before this course's start, facing through it: go \
+                         straight ahead to begin a run",
+                    )
+                    .on_disabled_hover_text(refusal.unwrap_or_default());
+                if let Some(reason) = refusal {
+                    menu_reason(ui, reason);
+                }
+                if go.clicked()
+                    && let Some(spot) = spot
+                {
+                    request.request(crate::player::PlayerMove::GoToFacing {
+                        at: spot.at,
+                        facing: spot.facing,
+                        deck: deck_at_click(spatial, sensors, bodies, terrain, spot.at),
+                    });
+                    clicked = true;
+                }
+            }
+            if !starts.is_empty() && !hunts.is_empty() {
+                ui.separator();
+            }
+            for (hunt, found) in &hunts {
+                let refusal = blocked.or((*found == 0).then_some(NOTHING_FOUND_YET));
+                let again = ui
+                    .add_enabled(
+                        refusal.is_none(),
+                        egui::Button::new(format!("Start {hunt} over")),
+                    )
+                    .on_hover_text(
+                        "Forgets what you have found of this hunt: its pieces show again \
+                         and its clock starts over. Your best time stays.",
+                    )
+                    .on_disabled_hover_text(refusal.unwrap_or_default());
+                if let Some(reason) = refusal {
+                    menu_reason(ui, reason);
+                }
+                if again.clicked()
+                    && let Some(resets) = resets.as_deref_mut()
+                {
+                    resets.request(hunt.clone());
+                    clicked = true;
+                }
+            }
+        });
+        clicked
     }
 }
 
@@ -742,6 +908,9 @@ fn guest_chip(ui: &mut egui::Ui, chip: &mut AccountChip, commands: &mut Commands
         }
         ui.separator();
         if chip.unstuck_item(ui) {
+            ui.close();
+        }
+        if chip.play_item(ui) {
             ui.close();
         }
         ui.separator();
@@ -1025,6 +1194,9 @@ pub fn toolbar_ui(
                         }
                         ui.separator();
                         if chip.unstuck_item(ui) {
+                            ui.close();
+                        }
+                        if chip.play_item(ui) {
                             ui.close();
                         }
                         // The route home (#1232 f251). Until this existed
@@ -3661,6 +3833,180 @@ mod tests {
                 bar.world.get_resource::<crate::ui::photo::PhotoMode>(),
                 Some(&crate::ui::photo::PhotoMode::Framing),
                 "guest {guest}: the click did not start photo mode"
+            );
+        }
+    }
+
+    /// **"Courses and hunts" is in both chips' menus, only where there is a
+    /// course or a hunt** (#2013): "Go to the start of" each course a zone
+    /// of runs, greyed with its reason painted while no start of it stands
+    /// or the ground is still building; "Start ... over" each hunt, greyed
+    /// while nothing of it is found. A click sends the body to the spot
+    /// before the start, or asks for the hunt to start over - and an open
+    /// menu with nothing clicked stamps neither request (#1338).
+    #[test]
+    fn both_chip_menus_go_to_a_start_and_start_a_hunt_over() {
+        use crate::play::geometry::ZoneVolume;
+        use crate::play::runtime::PlayResets;
+        use crate::play::{HuntProgress, PlayProgress, PlayZone};
+        use crate::player::{PlayerMove, PlayerMoveRequest};
+
+        fn open_submenu(bar: &mut Bar, chip_label: &str) -> (Vec<AkNode>, Vec<String>) {
+            let _ = bar.frame(Vec::new());
+            let (chip, _) = bar.find(chip_label).expect("the chip");
+            let _ = bar.frame(vec![click(chip)]);
+            for _ in 0..3 {
+                let _ = bar.frame(Vec::new());
+            }
+            let (sub, _) = bar.find(SUBMENU).expect("the submenu's button");
+            let _ = bar.frame(vec![click(sub)]);
+            let mut last = (Vec::new(), Vec::new());
+            for _ in 0..3 {
+                last = bar.frame(Vec::new());
+            }
+            last
+        }
+        fn zone(world: &mut World, course: &str, role: crate::pds::ZoneRole, z: f32) {
+            world.spawn((
+                PlayZone {
+                    course: course.into(),
+                    role,
+                    order: 1,
+                    vehicles: crate::pds::ZoneVehicles::Any,
+                    volume: ZoneVolume {
+                        shape: crate::pds::ZoneShape::Box,
+                        size: Vec3::new(6.0, 4.0, 2.0),
+                    },
+                },
+                GlobalTransform::from_translation(Vec3::new(0.0, 0.0, z)),
+            ));
+        }
+        fn playable(bar: &mut Bar, terrain: bool) {
+            let world = &mut bar.world;
+            world.spawn((Transform::from_xyz(0.0, 1.0, -30.0), LocalPlayer));
+            world.init_resource::<PlayResets>();
+            if terrain {
+                world.insert_resource(crate::terrain::FinishedHeightMap(
+                    bevy_symbios_ground::HeightMap::new(33, 33, 2.0),
+                    None,
+                ));
+            }
+            zone(world, "Ridge", crate::pds::ZoneRole::Start, 0.0);
+            zone(world, "Ridge", crate::pds::ZoneRole::Gate, 20.0);
+            zone(world, "Ridge", crate::pds::ZoneRole::Finish, 40.0);
+            // A course whose start does not stand.
+            zone(world, "Dune", crate::pds::ZoneRole::Finish, 50.0);
+            // A course with no finish: it cannot be run (critic, #2013).
+            zone(world, "Mesa", crate::pds::ZoneRole::Start, 70.0);
+            world.insert_resource(PlayProgress {
+                run: None,
+                hunts: vec![
+                    HuntProgress {
+                        hunt: "Seeds".into(),
+                        found: 2,
+                        pieces: 5,
+                        seconds: 10.0,
+                        complete: false,
+                    },
+                    HuntProgress {
+                        hunt: "Gems".into(),
+                        found: 0,
+                        pieces: 3,
+                        seconds: 0.0,
+                        complete: false,
+                    },
+                ],
+            });
+        }
+        // egui names a submenu's button with its arrow.
+        const SUBMENU: &str = "Courses and hunts \u{23f5}";
+        let ridge = "Go to the start of Ridge";
+        let dune = "Go to the start of Dune";
+        let mesa = "Go to the start of Mesa";
+        let seeds = "Start Seeds over";
+        let gems = "Start Gems over";
+        for guest in [true, false] {
+            let chip_label = if guest { "Guest" } else { "@alice" };
+
+            // A world with no course and no hunt: no submenu.
+            let mut bar = Bar::new(guest);
+            bar.world
+                .spawn((Transform::from_xyz(1.0, 2.0, 3.0), LocalPlayer));
+            let _ = bar.frame(Vec::new());
+            let (chip, _) = bar.find(chip_label).expect("the chip");
+            let _ = bar.frame(vec![click(chip)]);
+            for _ in 0..3 {
+                let _ = bar.frame(Vec::new());
+            }
+            assert!(
+                bar.find("Return to spawn").is_some() && bar.find(SUBMENU).is_none(),
+                "guest {guest}: a submenu with nothing in it"
+            );
+
+            // The ground still building: every item greyed, and why.
+            let mut bar = Bar::new(guest);
+            playable(&mut bar, false);
+            let (nodes, painted) = open_submenu(&mut bar, chip_label);
+            for item in [ridge, seeds] {
+                assert!(!enabled(&nodes, item), "guest {guest}: {item}");
+            }
+            assert!(
+                painted
+                    .iter()
+                    .any(|t| t == "The ground is still being built."),
+                "guest {guest}: {painted:?}"
+            );
+
+            // Ready: a course with a start and a hunt with finds are live.
+            let mut bar = Bar::new(guest);
+            playable(&mut bar, true);
+            let ticks = |bar: &Bar| {
+                (
+                    bar.world
+                        .get_resource_change_ticks::<PlayerMoveRequest>()
+                        .expect("the request")
+                        .changed,
+                    bar.world
+                        .get_resource_change_ticks::<PlayResets>()
+                        .expect("the resets")
+                        .changed,
+                )
+            };
+            let before = ticks(&bar);
+            let (nodes, painted) = open_submenu(&mut bar, chip_label);
+            assert_eq!(ticks(&bar), before, "guest {guest}: an open menu stamped");
+            assert!(enabled(&nodes, ridge), "guest {guest}");
+            assert!(!enabled(&nodes, dune), "guest {guest}");
+            assert!(!enabled(&nodes, mesa), "guest {guest}");
+            assert!(enabled(&nodes, seeds), "guest {guest}");
+            assert!(!enabled(&nodes, gems), "guest {guest}");
+            for reason in [NO_START_STANDS, NO_FINISH_STANDS, NOTHING_FOUND_YET] {
+                assert!(
+                    painted.iter().any(|t| t == reason),
+                    "guest {guest}: {reason} in {painted:?}"
+                );
+            }
+            let (go, _) = bar.find(ridge).expect("the course's item");
+            let _ = bar.frame(vec![click(go)]);
+            let Some(PlayerMove::GoToFacing { at, facing, .. }) =
+                bar.world.resource::<PlayerMoveRequest>().pending()
+            else {
+                panic!("guest {guest}: the click sent the body nowhere");
+            };
+            assert!(
+                facing.abs_diff_eq(Vec3::Z, 1e-4) && at.z < -1.0,
+                "guest {guest}: before the start, facing the gate: {at} {facing}"
+            );
+
+            let mut bar = Bar::new(guest);
+            playable(&mut bar, true);
+            let _ = open_submenu(&mut bar, chip_label);
+            let (again, _) = bar.find(seeds).expect("the hunt's item");
+            let _ = bar.frame(vec![click(again)]);
+            assert_eq!(
+                bar.world.resource::<PlayResets>().pending(),
+                ["Seeds".to_owned()],
+                "guest {guest}"
             );
         }
     }
