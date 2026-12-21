@@ -926,8 +926,10 @@ Two faces in one plane, facing one way, flicker as anyone moves. A still
 - **Ends flush in one plane z-fight too**, however small: a gate's bars ending
   exactly at its stile's outer face (5 x 54 cm2), a sail's cloth ending where
   its whip and hemlath end, a bench's legs as deep as its top, an ox-house's
-  side walls ending flush with its back wall. End one part 2-4 cm inside the
-  other; `z_fighting` names each pair.
+  side walls ending flush with its back wall, a dressed door jamb sunk 2 cm
+  into the wall with its side flush with the doorway's (2 x 232 cm2, live
+  session 35: stood 1 cm into the opening instead). End one part 2-4 cm
+  inside the other; `z_fighting` names each pair.
 - Joints that avoid it: panels beside a door stop at the door's height and
   the header sits ON them; wall tops run 3 cm INTO an 8 cm roof; a wall's end
   stops 2 cm inside the wall it butts against, never flush with its outer
@@ -1298,7 +1300,8 @@ A room set /generators/Tower '{"$type": "network.symbios.gen.rules", "rules": [
   of the areas it leaves or lands in, and keeps a run going. It does not
   happen on arrival, a rebuild or an edit - so in a `visit_began` rule it
   moves only when the game is started over, which the check warns of - nor
-  during a journey.
+  during a journey. A move to a hidden area moves nobody: a rule that sends
+  the body to an area another rule hid shows it first, in the same rule.
 - **A timer** counts the physics' own steps; one stopped, or started again,
   in the step it runs out does not run out.
 - **A hidden piece still counts** in its hunt's size and its course's
@@ -1354,6 +1357,53 @@ A room set /generators/Tower '{"$type": "network.symbios.gen.rules", "rules": [
   ways. Test such a path with a walking body (`A wear` one from the
   catalogue, `A undo avatar` after), cap by cap with `walk-to X Z --wait`:
   an airship flies over the gaps.
+
+**A locked place** (Catoid's The Catnip Garden, live session 34):
+
+- The lock is the hidden token, not the walls: a flying body crosses any
+  wall, and finds nothing inside until a rule shows what it holds. The
+  walls make it a place for walking bodies. Every one leaves the ground at
+  5.6 m/s (the default person's 450 N s on 80 kg, which the fit keeps for
+  every body), a 1.6 m peak, so a wall stands at least 2.0 m over the
+  ground beside it, inside and out, the whole way along. On a slope, tilt
+  each wall about its cross axis by the ground's run along it (a straight
+  fit), so its faces stay upright and its top keeps its height: the
+  garden's stand 2.43 to 2.56 m tall on 2 to 3 degrees.
+- A gate is two pieces: the shut leaf, solid, with 2 cm to each pier, and
+  the open one, not solid, standing aside. The visit begins by hiding the
+  open one; the unlock hides the shut one and shows the open one. A client
+  older than the rules hides nothing: both leaves stand, and the place
+  reads as locked, not broken.
+- Say why at the shut gate: an area just outside it, `repeat` `every`,
+  hidden by the unlock, its edge a few centimetres off the gate's face. A
+  body pressed against the gate stands with its middle about 0.4 m out: an
+  edge there let a bounce off the gate read as a new entry, and the line
+  was said again.
+- Give the inside a way out. An edit or a start over shuts the gate on
+  whoever is inside, with the hunt to begin again: an area just inside the
+  gate, hidden by the unlock, whose rule (`repeat` `every`) says why and
+  `move_to`s the shut gate's area. A move is no entry, so that area's rule
+  stays quiet.
+
+**A timed room** (Reeve's The Tower Riddle, live session 35, the plan's
+tower escape):
+
+- The bars that close the room are a piece the room's area shows: solid
+  bars a few centimetres outside the doorway, their foot in the ground,
+  their top in the wall over the door. Stop the room's area 0.2 m short of
+  its walls, so a body entering it stands most of a metre clear of where
+  the bars appear, and let the door's area outside reach the bars, so a
+  body pressed against them stands inside it.
+- A `once` rule fires again after a start over. After a time-up the door's
+  line ("a riddle waits within") was said again on the way out, once
+  solved. Hide an area whose line is spent (the room's rule hides the
+  door's), and show it again in the time-up rule before its `move_to`.
+- An area placed absolute stands on its translation, as every zone stands
+  on its origin (above): give its floor's height, not its middle's. The
+  tower's were first given their middles', and the room's, a metre too
+  high, would never have been entered.
+- A lamp inside a closed room is a spot aimed into it: no light casts a
+  shadow ([region.md](region.md), "A node can give off light").
 
 ## A build, start to finish
 

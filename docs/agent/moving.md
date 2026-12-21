@@ -93,7 +93,13 @@ too.
   anything narrow: aim each leg a metre PAST its point along the way the body
   travels, or walk it along a wall. Catoid missed the Cat Cottage's 0.64 m
   ramp from in front of it, and walked the Cat Tree's ramp tower corner to
-  corner in 8 legs aimed a metre past each corner (live session 20).
+  corner in 8 legs aimed a metre past each corner (live session 20). A
+  token too: live session 34 walked live session 30's hunt route from the
+  landing, not from where that run began, and its first leg stopped 1.48 m
+  from the Barrow's seed, where a cat reaches 0.87 m: aim a token's leg
+  past it as well. An area too: each of St Andrew's plates (1.2 m across)
+  was entered on a leg aimed a metre past its middle, on the line from
+  where the body stood (live session 35).
 - **Solid fences and walls close straight lines.** Once Ashmere's street
   fences were made solid, a walk-to from the green to the gate ended
   `stuck` against a fence twice; one leg per bend of the street, waypoints on
@@ -136,7 +142,10 @@ too.
   gap's axis well out, then walk through to a point past it: Catoid
   threaded the Long Wall's 0.6 m creep (0.34 m of cat) from a stop 16 m
   out on its axis, within 8 cm of the line each time, and went through a
-  burrow tube and a hollow log's bore the same way (live session 30).
+  burrow tube and a hollow log's bore the same way (live session 30). A
+  doorway too: Reeve, coming at St Andrew's tower door 0.7 m off its axis,
+  caught on its corner three times, and walked in from a stop on the axis
+  1 m out (live session 35).
 - **A person does not step up 11 cm.** Strata's park pavilion, its deck 11
   cm over the lawn, stopped the live capsule at its edge though the
   builder's check allowed steps to 0.15 m; lowered to 3 cm over the lawn,

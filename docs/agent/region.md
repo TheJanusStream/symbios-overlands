@@ -1286,7 +1286,13 @@ A forest is a few generators and a scatter placement each:
   a street light or a floodlight, a flicker for a flame and a gentle pulse
   for a beacon (its glass glows steady), all lit from dusk to dawn. No
   light casts a shadow, so a lamp indoors stays a glow: a light inside
-  walls lights the ground outside them as much as the room. A light on an
+  walls lights the ground outside them as much as the room. Make it a spot
+  aimed into the room, its reach ending about at the far wall: Reeve's
+  candle in St Andrew's tower (aimed 33 degrees down across the chamber,
+  cone 45 to 80, reach 5 m, brightness 6) lights the chamber, and at night
+  nothing outside but the floor seen through the door (live session 35). By
+  day the sky lights a closed room as it does the open, so an indoor lamp
+  shows at night. A light on an
   instance set's copy is not drawn (place a lit piece as a placement of
   its own; the World Editor says so on an item placed only as a set), nor
   one in an item's picture. A light on an avatar's body or what it wears

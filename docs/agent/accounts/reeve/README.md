@@ -18,11 +18,15 @@ Michaelmas day with showers and Ashmere's own grass, Fur on the beasts it
 suits, a second hamlet (Ashmere Green), a carr on the mere's far shore, both
 woods made coppice-with-standards woods round a coppice hazel of Reeve's
 own, seven more furlongs, pannage, a fold on the fallow, a willow-lined
-meadow and a sheepcote ([History](#history)). Where things stand at 07:50 on
-2026-10-21: everything saved (seq 15, 03:10); the owner came in at 07:39,
-heard Reeve's account of it in chat and said "Well done! Session over." at
-07:45; the session's code (#1730, #1731) staged for the owner to commit and
-deploy. Times on this page are local (CEST).
+meadow and a sheepcote ([History](#history)). In session 2029 (live
+session 35, 2026-12-21, #2029) Reeve built the Play Kit's tower escape,
+The Tower Riddle: St Andrew's round tower hollowed, with a west door into a
+ground chamber where bars drop behind you and three plates must be trodden
+in the riddle's order. Where things stand at 18:02 on 2026-12-21: saved (seq
+59, 17:47), tested live end to end; the owner told on the canvas, not yet
+come in; a joint test of the games later, at their word, and Reeve stopped
+with nothing unsaved. Times on this page are local (CEST until October, CET
+after).
 
 ## Start here
 
@@ -35,8 +39,8 @@ session.
 | Commands | every agent command takes `--account reeve-ai.bsky.social`; every tool call starts `AGENT_ACCOUNT=reeve-ai.bsky.social` ([session.md](../../session.md#starting)) |
 | Admin | @codewright.bsky.social, the owner: `start --admin @codewright.bsky.social --allow-save` |
 | Region | Ashmere, Reeve's own world: its DID is his, the `--world` of every offline render |
-| Working folder | `exports/reeve/` (gitignored, on this machine only), the same folder every session: `b/` the builders, `src/` the last saves - `room.json` (2026-10-21 03:10, save event seq 15) and `avatar.json` (avatar v6b, 2026-09-27 20:06, save event seq 31); `1729/` from session 953 (its binaries in `1729/bin/`, renders in `1729/review/`, the room before the day, the fur and the green in `1729/room_before_*.json`, trial compositions in `1729/try_*.json`, `1729/plan_room.json` the last save without its day and weather, for planning renders); `hints_885.md` and `885/` from session 885; `hints_883.md` and `883/` from session 883 |
-| Last session | chainlink session 953 (live session 14), parent #1729 - read its comments (`chainlink show 1729`); `chainlink session last-handoff` is the latest session of any kind |
+| Working folder | `exports/reeve/` (gitignored, on this machine only), the same folder every session: `A` the agent wrapper, `b/` the builders, `src/` the last saves - `room.json` (2026-12-21 17:47, save event seq 59) and `avatar.json` (avatar v6b, 2026-09-27 20:06, save event seq 31); `2029/` from session 2029 (the tower: its builder's output in `gen/`, `pl/` and `tower.edits`, renders in `v/`, the room before the save in `room_before_save.json`, `plan_room.json` the save without its day and weather, the live tests in `test1.log` and `test2.log`); `1729/` from session 953 (its binaries in `1729/bin/`, renders in `1729/review/`, the room before the day, the fur and the green in `1729/room_before_*.json`, trial compositions in `1729/try_*.json`, `1729/plan_room.json` the last save without its day and weather, for planning renders); `hints_885.md` and `885/` from session 885; `hints_883.md` and `883/` from session 883 |
+| Last session | chainlink session 2029 (live session 35), parent #2029 - read its comments (`chainlink show 2029`); before it session 953 (live session 14), #1729; `chainlink session last-handoff` is the latest session of any kind |
 | Default mode | visit ([session.md](../../session.md#visit)): the owner's plan of 2026-09-27 - meet Reeve in Ashmere, inspect the avatar and region, give hints. Session 953's prompt made it self-guided, with leave to save ([Standing decisions](#standing-decisions)) |
 | Never | touch Hypha's world (the Understory) or avatar ([hypha/](../hypha/README.md)), Jink's world (Parabola Flats) or avatar ([jink/](../jink/README.md)), Eigen's world (Isoline) or avatar ([eigen/](../eigen/README.md)), Catoid's world or avatar ([catoid/](../catoid/README.md)), Kairos's world or avatar ([kairos/](../kairos/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)); apply `edits_clear_ONCE.txt` again - it replaces every generator and placement with the bare terrain |
 
@@ -45,8 +49,13 @@ session.
   seed. A client built without #1505 draws each size's houses alike, and
   an agent built without it drops the seeds on its next save: never save
   Ashmere from one.
-- **Ashmere is past the live-update ceiling** (1.78 MiB of compact JSON
-  against 900 KiB after session 953): no live edit reaches the owner. Show a change by saving
+- **`A` runs the current build** (`target/test-release/agent`, since
+  session 2029): session 953's own binary, `1729/bin/agent`, is older than
+  the Play Kit, and `A_1729` keeps the wrapper to it. Its saved sign-in was
+  refused on 2026-12-21 (`invalid_grant`, "Token was not issued to this
+  client"); `A login`, approved by the owner in the browser, renewed it.
+- **Ashmere is past the live-update ceiling** (1.81 MiB of compact JSON
+  against 900 KiB after session 2029): no live edit reaches the owner. Show a change by saving
   it - their client fetches each save (#1499) - a mood trial too, saved on
   their word with the old value kept to put back
   ([region.md](../../region.md#the-records-budget)). `room set` answers
@@ -64,13 +73,15 @@ session.
   ([saving.md](../../saving.md#what-is-live-and-what-is-kept)). A save made
   while they were away through the gate showed on their return (#1489's
   live retry, session 883: [Open threads](#open-threads)).
-- **New to the owner**: everything session 953 saved
-  ([History](#history)) - they came in at 07:39 on 2026-10-21, after it was
-  all saved, and said "Well done!"; what they saw of it, and whether the
-  build-out leave stands, they have not said. A house's hearth smoke is a placement of its own
+- **New to the owner**: The Tower Riddle (session 2029, saved 17:47 on
+  2026-12-21), told on the canvas and not yet played by them. Before it,
+  everything session 953 saved ([History](#history)) - they came in at 07:39
+  on 2026-10-21, after it was all saved, and said "Well done!"; what they
+  saw of it, and whether the build-out leave stands, they have not said.
+  A house's hearth smoke is a placement of its own
   (`smk_<placement>`, Ashmere Green's `smk_g1`-`smk_g8`): move a house and
   its smoke together.
-- **Plan on `1729/plan_room.json`, not on `src/room.json`**: the saved
+- **Plan on `2029/plan_room.json`, not on `src/room.json`**: the saved
   record turns its day (120 minutes) and its showers, so an offline render
   of it without `--hour` shows the hour the wall clock gives - night, often
   - under whatever shower is falling. Planning renders take the record
@@ -221,7 +232,8 @@ From `src/room.json` (placements, scatter centres, the lanes' spines, which
 |---|---|---|---|
 | Landing | 14, -3 | the brow at the top of the street, facing bearing 102 | 879 (20:58, turned 21:19) |
 | Hayward's gate | -30, -3 | the gateway: a field gate across the west lane, hedges north and south | 879 (21:15) |
-| St Andrew's | 2, -38 | flint church, round west tower, reed thatch; walled churchyard, cross, grave mounds, yew (-17, -31) | 879 (21:04, yew 02:33) |
+| St Andrew's | 2, -38 | flint church, round west tower, reed thatch; walled churchyard, cross, grave mounds, yew (-17, -31); since session 2029 a generator of its own, `st_andrews`, whose tower is hollow (below) | 879 (21:04, yew 02:33); 2029 (17:47) |
+| The Tower Riddle | tower -8.3, -38; door area -12.45, -38 | the Play Kit's tower escape (`b/tower2029.py`, 5 rules): a ring of 24 flint blocks with a west doorway (dressed jambs, lintel, threshold) into a ground chamber 4 m across, encaustic floor, plank ceiling at 4.6 m; a bell (north), a lit candle (south, a spot into the chamber) and an oak cross (east) on corbels over three stone plates. Entering shows the bars (`tower_bars`), hides the door's area, starts `Escape` (180 s) and gives the riddle "The bell calls, the candle guides, the cross saves"; the plates in that order hide the bars and stop the clock, a wrong one buzzes and repeats the riddle; time-up shows the door's area, sets the body there and starts over. Placements 346-351 (bars, `tower_door`, `tower_chamber`, `plate_bell`, `plate_candle`, `plate_cross`) | 2029 (17:47) |
 | The street | -47, -3 to 142, 14 | two overlapping lanes falling east to the green; cart ruts a cart's gauge (1.45 m) apart from the gate to the green, seated on the lanes' meshed top (`b/ruts.py`, `b/ride_fix.py`); wattle hurdles both sides, woven pale hazel (`b/fence2.py`) | 879 (20:58, fences 21:49); 883 (ruts 19:10, hurdles 19:13) |
 | Street houses | north 23, -14; 47, -11; 72, -7; 98, -3; south 29, 10; 54, 11; 80, 18; 107, 20 | thatched, no chimneys, each raised by the house grammar on its old house's footprint (one generator a size, `sgh_a` to `sgh_e`, the seed on the placement; its hearth smoke `smk_<placement>`): framed or mud-walled, hipped, half-hipped or gabled, four thatch ages, three daubs, by its seed ([Buildings by grammar](#buildings-by-grammar)) | 879 (20:58, 21:51); 883 (roofs 19:17); 885 (grammar 12:47) |
 | Crofts | behind the rows, to about z -36 and z 48 | hedged plots: worts beds, apples in four, pigs (56, 36), two bay horses (99, 33), hedgerow oaks; by the farm grammar a cart lodge (55, -30), a store (76, -25), a byre (36, 27), a sty by the pigs (64.5, 29), a stable in the horses' plot (97, 40) (`sgf_*`, `b/sg_crofts.py`) | 879 (21:34, worts 01:28); 885 (outbuildings 13:12) |
@@ -246,7 +258,7 @@ From `src/room.json` (placements, scatter centres, the lanes' spines, which
 | Deer park | 40, -375 | oval pale of close-set cleft oak (`b/pale2.py`) on a bank, about 720 m round; south gate (42.6, -290), parker's lodge (12, -318; by the house grammar since 885), sixteen fallow deer, wood-pasture oaks | 879 (01:11, oaks 01:47); 883 (pale 19:21) |
 | North-west wood | -175, -255 | coppice with standards (`b/wood1729.py`): 27 oak standards 19 m apart, 60 young oaks between, 103 hazel stools in the outer 10 m, 6 birches at the edge, a ride through it at bearing 35, a coupe cut last winter on its south-west side, a lobed edge; pannage by the ride - a swineherd beating acorns down from the oak at (-157, -271) with a long pole, nine pigs rooting round him (`b/pannage1729.py`) | 879 (01:47, 02:22); 953 (02:25, 02:30) |
 | Ashmere Wood | 365, -345 | coppice with standards on the north-east high ground, as the north-west wood: 39 standards, 84 young oaks, 127 hazel stools, 7 birches, its ride at bearing 120, its coupe on the north-east; the collier's smoking clamp (338, -325) in its own clearing | 879 (01:47); 953 (02:25) |
-| The next parish | -440, -380 | round-towered church, yard, three cottages, two oaks: Ashmere's own pieces placed again | 879 (02:37) |
+| The next parish | -440, -380 | round-towered church, yard, three cottages, two oaks: Ashmere's own pieces placed again (its church still `church`, its tower solid) | 879 (02:37) |
 | Second post mill | -120, 445 | the home mill placed again on the southern rise, seen across the fen's lake | 879 (02:47) |
 | Ashmere Common | 60, 270 | the tenants' rough grazing on the upland south of the street, never ploughed: gorse scrub in clumps (45 since session 953), hazel, three old oaks, six cattle, nine geese, tussocks (`b/the_common.py`: generators already there); drawn back north-east off Ashmere Green's tofts in session 953 (it was centred 40, 300) | 883 (19:36); 953 (01:46, 02:41) |
 | The common way | 97, 95 to -112, 440 | a cart track off the mill-way, south-west across the common to the second post mill; solid underfoot, four pieces (`b/commonway.sh`) | 883 (19:38, relaid 19:39) |
@@ -358,6 +370,22 @@ share one generator a size and carry their seeds on their placements
   forge's crackle.
 
 ### Budget
+
+After session 2029 (the save of 17:47 on 2026-12-21, seq 59,
+`2029/plan_room.json`, `2029/tri-saved.txt`):
+
+```text
+"triangles": {"ground":522242,"placements":5171600,"total":5693842},
+"parts": {"ground":1,"placements":10179,"total":10180},
+```
+
+The tower game is all of the change: session 953's save counts 5,690,744
+triangles and 10,120 parts by today's render tool (`2029/tri-1729-today.txt`),
+and St Andrew's own generator draws 85 parts and 4,596 triangles where the
+shared `church` draws 41 and 1,882, the bars 16 and 384. The 11,197 parts
+below are the render tool's count of October. The record is 1,903,004
+bytes of compact JSON, its room manifest 88,964 of 102,400 and its largest
+generator, `st_andrews`, 27,499.
 
 After session 953 (the save of 03:10 on 2026-10-21, seq 15,
 `1729/plan_room.json`):
@@ -481,10 +509,11 @@ binaries and pictures.
 
 | Path | What it holds |
 |---|---|
-| `src/room.json`, `src/avatar.json` | the last saves (room 03:10 on 2026-10-21, seq 15; avatar v6b, 20:06 on 2026-09-27, seq 31) |
+| `src/room.json`, `src/avatar.json` | the last saves (room 17:47 on 2026-12-21, seq 59; avatar v6b, 20:06 on 2026-09-27, seq 31); `src/room_2029.json` and `src/avatar_2029.json`, session 2029's pulls at its start, equal to the saves before it |
 | `src/room_883.json`, `src/avatar_v4.json`, `src/avatar_v5_shoes.json`, `src/avatar_v6_brown.json` | session 883's start (the room as session 879 left it, avatar v4) and the avatar at each step; `src/avatar_v6_brown.json` puts the brown hood back |
 | `src/room_seeded.json`, `src/avatar_seeded.json` | the seed's world and body; the other `src/` files are intermediate |
-| `log.md` | the save log: 116 lines, 75 from session 879 (20:58 on 2026-09-26 to 02:47 on 2026-09-27), 21 from session 883 (18:48 to 23:53 on 2026-09-27), 7 from session 885 (12:47 to 19:44 on 2026-09-28) and 13 from session 953 (01:32 to 03:10 on 2026-10-21) |
+| `log.md` | the save log: 117 saves, 75 from session 879 (20:58 on 2026-09-26 to 02:47 on 2026-09-27), 21 from session 883 (18:48 to 23:53 on 2026-09-27), 7 from session 885 (12:47 to 19:44 on 2026-09-28), 13 from session 953 (01:32 to 03:10 on 2026-10-21) and 1 from session 2029 (17:47 on 2026-12-21) |
+| `2029/` | session 2029's: the tower builder's output (`gen/`, `pl/`, `tower.edits` with the indices it landed at, a copy in `tower.edits.applied`, the three fixes in `fix1.edits` to `fix3.edits`), the apply logs, the live tests (`test1.log`, `test2.log`), renders (`v/`), compositions (`try*.json`, `plan_try.json`), the room before the save (`room_before_save.json`), `plan_room.json` (the save without its day and weather), triangle reports (`tri-saved.txt`, and `tri-1729-today.txt` for session 953's save by today's render tool), the ground round the tower (`ground_tower.txt`) and the sign-in (`login.log`) |
 | `1729/` | session 953's: the binaries it ran (`1729/bin/`), its renders (`1729/review/`, the region's planning maps `map*.png` among them), trial compositions (`try_*.json`), the room before the day, the fur and the green (`room_before_*.json`), `plan_room.json` (the last save without its day and weather) |
 | `hints_885.md`, `885/` | session 885's hints table; the grammar trials (`885/sg/`, `885/try/`), the #1503 and #1505 delegations' scratch (`885/deleg_zfight/`, `885/deleg_1505/`) and the binaries it ran (`885/bin/`), the offline daemon's config (`885/offcfg/`), the move onto shared generators (`885/share/`: pictures, triangle reports, the apply log) and the room before it (`885/room_pre_share.json`), the end review's findings (`885/review885.json`) and scratch (`885/review/`), the fix round's brief (`885/brief_review_fix.md`) and scratch (`885/fix_review/`) |
 | `hints_883.md`, `883/` | session 883's hints table; its lessons (`883/lessons.md`), gate logs (`883/gate/`), the two delegations' scratch (`883/deleg/`, `883/deleg_animals/`), the binaries it ran (`883/bin/`) and its pictures |
@@ -497,7 +526,13 @@ binaries and pictures.
   place (`church.py`, `manor.py`, `mill.py`, `fields.py`, `park.py`,
   `lanes.sh` and the rest), the beasts on `anat.py` (`cattle.py`,
   `flock.py`, `deer.py`, `horse.py`, `yardbeasts.py`), `folk.py`,
-  `audio_loop.py`, `reeve_body.py`, `reeve_wear.py`. Session 953's, one
+  `audio_loop.py`, `reeve_body.py`, `reeve_wear.py`. Session 2029's:
+  `tower2029.py [RECORD]`, the tower game into `2029/` - it copies `church`
+  from RECORD (by default `src/room_2029.json`, the world before the game)
+  into `st_andrews`, keeps the indices of a `2029/tower.edits` already
+  applied, and refuses a record that already holds the game's names - and
+  `go2029.py`, which walks legs and prints after each the game's timers,
+  hidden pieces and play events. Session 953's, one
   a step, each writing `gen/<step>/` and `edits_<step>.txt`:
   `atmos1729.py` (the day, the showers, the grass group), `fur1729.py`,
   `green1729.py`, `carr1729.py`, `fields.py more1729` and `more1729b`,
@@ -539,6 +574,44 @@ binaries and pictures.
   `edits_clear_ONCE.txt` (never again) and `edits_env.txt`. Diff first.
 
 ## History
+
+### 2026-12-21: session 2029, live session 35, #2029, a game
+
+- **Mode**: a task from the owner's Working board on the canvas (event
+  120, "now"): the Play Kit's game 3, the tower escape at St Andrew's
+  (#2022, exports/g34/plan.md section 7), after Hypha's The Waking and
+  Catoid's The Catnip Garden. Reeve's saved sign-in was refused
+  (`invalid_grant`, "Token was not issued to this client"); `A login`,
+  its URL on the canvas, the owner approved in the browser. In the world
+  from 17:06, alone; the owner was told on the canvas and has not come in.
+- **The owner said**: "now" (the board's answer to "game 3 next?"); then
+  "later" to a joint test of the three games, with the session ended
+  (event 121). Reeve stopped at 18:02, nothing discarded.
+- **Built** (1 logged save, 17:47): The Tower Riddle
+  ([Places](#places)): St Andrew's on a generator of its own with a hollow
+  round tower, a west doorway into a ground chamber, a bell, a lit candle
+  and a cross over three plates; bars, five areas, five rules. Planned on
+  `2029/plan_try.json` at 11:00 and 23:00 (`views.py`), applied, then
+  walked live end to end twice: the door's line, the bars dropping with
+  the clock, stuck against the bars at x -10.90, a wrong plate's buzz, the
+  time-up setting the body down at the door and starting over, bell,
+  candle, cross lifting the bars with 163 s left, and the way out. The
+  save equals the composed build but for values it leaves out at their
+  defaults. Noted choices: 180 s where the plan said 5 minutes, the bell
+  sound for the plan's gong, the candle's light a spot.
+- **Failed at first**: `A` still ran session 953's binary, older than the
+  Play Kit; the candle as a point light would have lit the churchyard
+  through the wall at night (no light casts a shadow); the floor's yellow,
+  deepened once, still reads grey by day under the sky's light (red and
+  cream at night); the door jambs' sides flush with
+  the doorway's (z-fighting, 2 x 232 cm2); the five areas placed by their
+  middles' heights, a metre too high - `play check`'s `at` showed it; a
+  walk into the doorway 0.7 m off its axis caught on its corner; the door's
+  line said again on the way out after a time-up, until the chamber's rule
+  hid the door's area and the time-up rule showed it before its move.
+- **Code**: none. Docs (staged for the owner): this page, building.md (a
+  timed room, a move to a hidden area, a flush jamb), region.md (a lamp
+  inside walls), moving.md (a doorway and a plate walked to).
 
 ### 2026-10-21: session 953, live session 14, #1729, self-guided
 
@@ -726,6 +799,10 @@ binaries and pictures.
 
 ## Open threads
 
+- **The Tower Riddle, session 2029** (#2029, open until the owner commits
+  its docs): the owner has not played it. Theirs to change: the clock
+  (180 s, where the plan said 5 minutes), the bell sound for the plan's
+  gong, the riddle's words (the rules generator `The Tower Riddle`).
 - **#1499 and #1500, done in session 909 (2026-10-05)**: the owner chose
   the save notice - a visitor now fetches each save of a world past the
   ceiling, without re-entering - and the agent's answers say when a live
