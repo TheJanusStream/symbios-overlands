@@ -201,6 +201,12 @@ The record's wire form, as the World Editor's Raw JSON tab shows it:
   flat tops ("Box is better"), and `Fit` laid a few flat bands across each
   stone. Check what a part resolves to before changing it: a revolved
   prim's default is `Fit`, the flat family's `Box`.
+- **A turned shape wearing a tiling material wants Box.** A lathe with no
+  `uv_mapping` is `Fit`: its texture goes once round it, so a Rock,
+  DryStone or bark pattern stretches. The Catnip Garden's round stone, a
+  Rock lathe 1.3 m across, was "very distorted" to the owner until it got
+  `"uv_mapping": {"$type": "network.symbios.uv.box"}` (live session 37,
+  "perfect").
 - **Box mapping counts each face from its own part's middle**, so two
   parts side by side start their patterns in different places: on the +Z
   face u = x, v = -y, on the -Z face u = -x, v = -y (x, y from the part's

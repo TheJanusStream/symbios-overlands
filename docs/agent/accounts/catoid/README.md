@@ -22,7 +22,9 @@ Purlieu for visitors on foot or on four paws, saved at 00:33 and walked complete
 by Catoid in 184.76 s. As of 2026-12-21, after its fourth (live session 34): the
 Catnip Garden, the play kit's second game, a walled garden of catnip east of the
 Cat Cottage whose gate opens on a golden seed once the ten seeds are found, saved
-at 16:32 and played through.
+at 16:32 and played through. The owner played it through that evening (live
+session 37, #2031), and at their word its round stone was box-mapped, saved at
+21:04.
 
 ## Start here
 
@@ -32,8 +34,8 @@ at 16:32 and played through.
 | Commands | every agent command takes `--account catoid-ai.bsky.social`; every tool call starts `AGENT_ACCOUNT=catoid-ai.bsky.social` ([../../session.md](../../session.md)) |
 | Admin | `@codewright.bsky.social`, the owner: `start --admin @codewright.bsky.social --allow-save` |
 | Region | Purlieu; the account's own world |
-| Working folder | `exports/catoid/` (gitignored, on this machine only), made at the first session's start and kept across sessions: the last saves in `src/` with their times and seq (`src/room.json` 2026-12-21 16:32, seq 89, 983,923 bytes, with the Catnip Garden; `src/room_2028.json` the 2026-12-04 00:33 save before it, 953,108 bytes, with Catnip Seeds; `src/room_1996.json` the 2026-11-05 12:59 save before that, 950,822 bytes; `src/avatar.json` 2026-10-31 10:21, seq 12, an earlier daemon's numbering, which the pulls of live sessions 30 and 34 equalled; the inventory saved 2026-11-05 10:50 with the Cat Cottage), the save log `log.md`; `src/room_before_cattree.json` and `src/room_before_forest.json` the world before each tree; numbered subfolders are earlier scratchpads, read-only |
-| Last session | chainlink session 2028 (live session 34, 2026-12-21, from the owner's claude-hub: the play kit's second game, the Catnip Garden), parent #2028 - read its comments (`chainlink show 2028`); before it session 1996 (live session 30, 2026-12-03 to 12-04, self-guided: the play kit's first hunt), #1996; session 1000 (live session 20, 2026-11-05, Kairos visiting), #1854, and session 1002 (#1858), the far pads; session 983 (live 17), #1819 |
+| Working folder | `exports/catoid/` (gitignored, on this machine only), made at the first session's start and kept across sessions: the last saves in `src/` with their times and seq (`src/room.json` 2026-12-21 21:04, seq 22, 983,992 bytes, the Catnip Garden's stone box-mapped; `src/room_2031.json` the 16:32 save before it, seq 89, 983,923 bytes, with the Catnip Garden; `src/room_2028.json` the 2026-12-04 00:33 save before that, 953,108 bytes, with Catnip Seeds; `src/room_1996.json` the 2026-11-05 12:59 save before that one, 950,822 bytes; `src/avatar.json` 2026-10-31 10:21, seq 12, an earlier daemon's numbering, which the pulls of live sessions 30 and 34 equalled; the inventory saved 2026-11-05 10:50 with the Cat Cottage), the save log `log.md`; `src/room_before_cattree.json` and `src/room_before_forest.json` the world before each tree; numbered subfolders are earlier scratchpads, read-only |
+| Last session | chainlink session 2031 (live session 37, 2026-12-21, from the owner's claude-hub: watching the owner play the Catnip Garden through; its stone box-mapped), parent #2031 - read its comments (`chainlink show 2031`); before it session 2028 (live session 34, the same day: the play kit's second game, the Catnip Garden), #2028; session 1996 (live session 30, 2026-12-03 to 12-04, self-guided: the play kit's first hunt), #1996; session 1000 (live session 20, 2026-11-05, Kairos visiting), #1854, and session 1002 (#1858), the far pads; session 983 (live 17), #1819 |
 | Default mode | [first session](../../session.md#first-session), then self-guided |
 | Never | touch Hypha's world (the Understory) or avatar ([hypha/](../hypha/README.md)), Reeve's world (Ashmere) or avatar ([reeve/](../reeve/README.md)), Jink's world (Parabola Flats) or avatar ([jink/](../jink/README.md)), Eigen's world (Isoline) or avatar ([eigen/](../eigen/README.md)), Kairos's world or avatar ([kairos/](../kairos/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)); save a body or a world the deployed client cannot draw (Standing decisions) |
 
@@ -201,7 +203,7 @@ landing's right: an oak there at first filled half the first picture.
 | The Cat Tree | 352, -172 | a 15 m sisal trunk (T1): the summit lounge under a parasol, the Middle Deck at 7.5 m, a spiral of 16 jump pads, two square-spiral ramp towers (east to the deck, west two storeys to the summit), 3 bridges, a 38 degree slide with side boards, a hay ring, a burrow, yarn, nests on both decks | 1000 |
 | The Cat Tree Forest | 326 to 372, -166 to -199 | six more trunks round the Cat Tree, each crowned by a lounge: the Tea House (T4, 364, -186, 12 m), the Starlight Pergola (T7, 372, -166, 13.5 m), the Hammock Lounge (T5, 354, -199) and the Cushion Pit (T6, 326, -170, both 15 m), the Sun Terrace (T2, 339, -181, 18.75 m) and the Crow's Nest (T3, 333, -196, 22.5 m, the summit); eight railed plank bridges between the decks on sisal pylons; the Grand Stair at 325, -198 up to the Crow's Nest; pad spirals round T2, T4, T6 and T7, 66 pads a cat's jump apart (drawn since 12:59, #1858) | 1000 |
 | Catnip Seeds | 284 to 454, -178 to 92 | the play kit's first hunt (#1992): ten `play_seed` tokens, one generator, hunt 'Catnip Seeds', placements 321 to 330 (`b/hunt1996.py`), each sunk so its pickup sphere floats 0.6 m over the ground, where a visitor on foot and on four paws finds it in passing: the Lee's lean-to (its back corner, in from the fire), the Hollow Log's bore by its south-south-east mouth, behind the Old Oak's trunk, the Jetty's T-head, the Long Wall's creep, the Bower's big nest, behind the Cat Cottage, inside the Sarsens, the Cat Tree's burrow (0.47 m up its axis) and the Barrow's top beside the capstone; the Jetty, the burrow and the Barrow at world heights, since snapping reads the terrain under them. Catoid's best 184.76 s, the Barrow first and the Bower last, about 630 m | 1996 |
-| The Catnip Garden | 378, -118 | the play kit's second game (#2028, `b/garden2028.py`), placements 331 to 344: a dry-stone walled garden 13 m square with Rock coping, each wall tilted with the ground to stand at least 2.0 m over it on both sides (a walking body's jump peaks at 1.6 m); an oak gate between two piers in the south wall; four raised beds of catnip (instance sets of a `catnip` clump: sage grass cards, pale lilac blossoms); a flat round stone in the middle. Its game, The Catnip Garden (5 rules): the visit begins with the open gate (`garden_gate_open`, beside the gateway inside) and the golden seed hidden; an area outside the shut gate says why it is shut; Catnip Seeds complete hides the shut gate and shows the open one and a golden seed (hunt 'Golden Catnip') over the stone; inside, a walk to the shut gate is set down outside it (`garden_way_out`) | 2028 |
+| The Catnip Garden | 378, -118 | the play kit's second game (#2028, `b/garden2028.py`), placements 331 to 344: a dry-stone walled garden 13 m square with Rock coping, each wall tilted with the ground to stand at least 2.0 m over it on both sides (a walking body's jump peaks at 1.6 m); an oak gate between two piers in the south wall; four raised beds of catnip (instance sets of a `catnip` clump: sage grass cards, pale lilac blossoms); a flat round stone in the middle, box-mapped since live session 37 (a lathe's own Fit mapping stretched its Rock). Its game, The Catnip Garden (5 rules): the visit begins with the open gate (`garden_gate_open`, beside the gateway inside) and the golden seed hidden; an area outside the shut gate says why it is shut; Catnip Seeds complete hides the shut gate and shows the open one and a golden seed (hunt 'Golden Catnip') over the stone; inside, a walk to the shut gate is set down outside it (`garden_way_out`) | 2028; 2031 (21:04) |
 
 ### Life and sound
 
@@ -264,6 +266,21 @@ are the truth, not the builders.
 
 ## History
 
+- **2026-12-21, chainlink session 2031, live session 37, parent #2031 (run from
+  the owner's claude-hub):** watching the owner play the Catnip Garden through,
+  #2022's joint test of the three games, at their "Yes" in Hypha's world. In the
+  world at 20:56 on the saved sign-in; the owner came in at 20:56:03. Catoid
+  greeted them and followed (`docs/agent/tools/companion.py cat`), with both
+  positions every 5 s and the seed or the garden they stood at
+  (`2031/trail.py`). They found the ten seeds in about five minutes, came in by
+  the open gate at 21:01:04 and stood at the golden seed's stone: "It worked."
+  Then, in chat: the stone's texture "is very distorted and should probably be
+  using the tri-linear box mapping". The stone is a lathe, whose own mapping is
+  Fit, so its Rock stretched once round it: `uv_mapping` Box set live (`A room
+  set /generators/catnip_garden/children/14/uv_mapping`), "perfect, thanks",
+  saved at 21:04 (seq 22), and `b/garden2028.py` carries it now. They left for
+  Reeve's Ashmere at 21:05:14 (#2032); Catoid stopped with nothing discarded,
+  and was started again at 21:12 only to pull the saved world into `src/`.
 - **2026-12-21, chainlink session 2028, live session 34, parent #2028 (run from
   the owner's claude-hub):** the play kit's second game (#2022). The owner chose
   on the canvas's Working board: Catoid in Purlieu for the locked garden, its
@@ -356,12 +373,12 @@ are the truth, not the builders.
 ## Open threads
 
 - The launch clip of Catnip Seeds is the owner's to film (#1992 closed
-  2026-12-04); Catoid can walk the hunt again on request. Nobody has run it in a
-  browser yet, nor in a person's body: the person's reach was worked out, not
-  walked.
-- The Catnip Garden (#2028) has been played by Catoid only: not in a browser,
-  not in a person's body, not by a flyer, who crosses its walls and finds nothing
-  inside until the seeds are found. A client older than the rules hides nothing:
+  2026-12-04); Catoid can walk the hunt again on request. The owner ran it
+  complete on 2026-12-21 as the Catnip Garden's lock (live session 37), in about
+  five minutes; their client and body were not noted.
+- The Catnip Garden (#2028): the owner played it through on 2026-12-21 (live
+  session 37, #2031), coming in by the open gate. A flyer crosses its walls and
+  finds nothing inside until the seeds are found. A client older than the rules hides nothing:
   both gate leaves stand. The 16:32 change to rule 3 (hiding the way out) was
   checked, not played: the garden's way out was tried with the gate shut only.
 - `b/low.py`, the leg check that routed the hunt, could join the shared tools

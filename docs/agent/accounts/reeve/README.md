@@ -22,11 +22,10 @@ meadow and a sheepcote ([History](#history)). In session 2029 (live
 session 35, 2026-12-21, #2029) Reeve built the Play Kit's tower escape,
 The Tower Riddle: St Andrew's round tower hollowed, with a west door into a
 ground chamber where bars drop behind you and three plates must be trodden
-in the riddle's order. Where things stand at 18:02 on 2026-12-21: saved (seq
-59, 17:47), tested live end to end; the owner told on the canvas, not yet
-come in; a joint test of the games later, at their word, and Reeve stopped
-with nothing unsaved. Times on this page are local (CEST until October, CET
-after).
+in the riddle's order. Where things stand on the evening of 2026-12-21:
+saved (seq 59, 17:47) and tested live end to end, and in live session 38
+(#2032) the owner played it through, Reeve leading them to the west door:
+"It worked". Times on this page are local (CEST until October, CET after).
 
 ## Start here
 
@@ -40,7 +39,7 @@ session.
 | Admin | @codewright.bsky.social, the owner: `start --admin @codewright.bsky.social --allow-save` |
 | Region | Ashmere, Reeve's own world: its DID is his, the `--world` of every offline render |
 | Working folder | `exports/reeve/` (gitignored, on this machine only), the same folder every session: `A` the agent wrapper, `b/` the builders, `src/` the last saves - `room.json` (2026-12-21 17:47, save event seq 59) and `avatar.json` (avatar v6b, 2026-09-27 20:06, save event seq 31); `2029/` from session 2029 (the tower: its builder's output in `gen/`, `pl/` and `tower.edits`, renders in `v/`, the room before the save in `room_before_save.json`, `plan_room.json` the save without its day and weather, the live tests in `test1.log` and `test2.log`); `1729/` from session 953 (its binaries in `1729/bin/`, renders in `1729/review/`, the room before the day, the fur and the green in `1729/room_before_*.json`, trial compositions in `1729/try_*.json`, `1729/plan_room.json` the last save without its day and weather, for planning renders); `hints_885.md` and `885/` from session 885; `hints_883.md` and `883/` from session 883 |
-| Last session | chainlink session 2029 (live session 35), parent #2029 - read its comments (`chainlink show 2029`); before it session 953 (live session 14), #1729; `chainlink session last-handoff` is the latest session of any kind |
+| Last session | chainlink session 2032 (live session 38), parent #2032, the owner's play-test of The Tower Riddle - read its comments (`chainlink show 2032`); before it session 2029 (live session 35, #2029, The Tower Riddle built); session 953 (live session 14), #1729; `chainlink session last-handoff` is the latest session of any kind |
 | Default mode | visit ([session.md](../../session.md#visit)): the owner's plan of 2026-09-27 - meet Reeve in Ashmere, inspect the avatar and region, give hints. Session 953's prompt made it self-guided, with leave to save ([Standing decisions](#standing-decisions)) |
 | Never | touch Hypha's world (the Understory) or avatar ([hypha/](../hypha/README.md)), Jink's world (Parabola Flats) or avatar ([jink/](../jink/README.md)), Eigen's world (Isoline) or avatar ([eigen/](../eigen/README.md)), Catoid's world or avatar ([catoid/](../catoid/README.md)), Kairos's world or avatar ([kairos/](../kairos/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)); apply `edits_clear_ONCE.txt` again - it replaces every generator and placement with the bare terrain |
 
@@ -73,8 +72,9 @@ session.
   ([saving.md](../../saving.md#what-is-live-and-what-is-kept)). A save made
   while they were away through the gate showed on their return (#1489's
   live retry, session 883: [Open threads](#open-threads)).
-- **New to the owner**: The Tower Riddle (session 2029, saved 17:47 on
-  2026-12-21), told on the canvas and not yet played by them. Before it,
+- **New to the owner**: nothing. They played The Tower Riddle (session
+  2029, saved 17:47 on 2026-12-21) through the same evening (live session
+  38, #2032). Before it,
   everything session 953 saved ([History](#history)) - they came in at 07:39
   on 2026-10-21, after it was all saved, and said "Well done!"; what they
   saw of it, and whether the build-out leave stands, they have not said.
@@ -575,6 +575,25 @@ binaries and pictures.
 
 ## History
 
+### 2026-12-21: session 2032, live session 38, #2032, a play-test
+
+- **Mode**: watching the owner play The Tower Riddle, #2022's joint test
+  of the three games, after Hypha's The Waking and Catoid's The Catnip
+  Garden; the owner in Purlieu: "shall we switch to Reeve and his
+  region?" In the world at 21:05 on the saved sign-in; the owner came in
+  at 21:05:39 and stood beside Reeve at the landing.
+- **What happened**: Reeve led them through the gap in the churchyard's
+  north wall (x 6.5 to 9.5 at z -23) to the tower's west door and waited
+  outside it, north-west, clear of the door's area; both positions every
+  2 s with the plate, the chamber or the door the owner stood at
+  (`2032/trail.py`). Inside from 21:07:51; a few orders of the plates
+  (a wrong one buzzes and repeats the riddle), then bell, candle, cross
+  about a minute in: "It worked". Asked whether the clock, the bell or the
+  words should change: "it stays". Nothing changed or saved.
+- **The owner said, too**: after the test's write-up, Overlands' audio:
+  "Whenever the sound-scape changes .. even when I just move... the audio
+  gets choppy".
+
 ### 2026-12-21: session 2029, live session 35, #2029, a game
 
 - **Mode**: a task from the owner's Working board on the canvas (event
@@ -799,10 +818,10 @@ binaries and pictures.
 
 ## Open threads
 
-- **The Tower Riddle, session 2029** (#2029, open until the owner commits
-  its docs): the owner has not played it. Theirs to change: the clock
-  (180 s, where the plan said 5 minutes), the bell sound for the plan's
-  gong, the riddle's words (the rules generator `The Tower Riddle`).
+- **The Tower Riddle, session 2029** (#2029): the owner played it through
+  on 2026-12-21 (live session 38, #2032) and kept the clock (180 s, where
+  the plan said 5 minutes), the bell sound for the plan's gong and the
+  riddle's words as they are: "it stays".
 - **#1499 and #1500, done in session 909 (2026-10-05)**: the owner chose
   the save notice - a visitor now fetches each save of a world past the
   ceiling, without re-entering - and the agent's answers say when a live
