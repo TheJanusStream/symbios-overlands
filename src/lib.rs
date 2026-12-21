@@ -114,6 +114,10 @@ pub mod water;
 pub mod weather;
 pub mod weathered;
 mod web_assets;
+// The browser plays the sounds in the web build (#2033); its systems are
+// tested natively against a stand-in for the browser.
+#[cfg(any(target_arch = "wasm32", test))]
+pub mod web_audio;
 pub mod wind;
 pub mod world_builder;
 pub mod world_digest;
@@ -404,6 +408,14 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
             app.insert_resource::<guest::GuestSignIn>(sign_in);
         }
     }
+    // WASM (#2033): the browser's Web Audio graph plays every sound, on its
+    // own real-time thread. bevy_audio mixes on the frame thread there, with
+    // about 46 ms queued, so every long frame chopped the sound. The plugin
+    // gives each new player a sink before bevy_audio can build one, so the
+    // code that fades, mutes and moves voices through their sinks is the
+    // same in both builds.
+    #[cfg(target_arch = "wasm32")]
+    app.add_plugins(web_audio::WebAudioPlugin);
     app.add_plugins(player::GamePhysics)
         // BootParams must be resident before DiagnosticsPlugin::build reads it
         // for the boot StartupSnapshot, so insert it here and add the plugin

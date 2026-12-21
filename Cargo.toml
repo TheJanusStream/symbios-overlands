@@ -321,6 +321,23 @@ web-sys = { version = "0.3", features = [
     "Response",
     "ResponseInit",
     "Headers",
+    # The browser's Web Audio graph, which plays every sound in the web build
+    # on its own real-time thread (`web_audio`, #2033).
+    "AudioBuffer",
+    "AudioBufferSourceNode",
+    "AudioContext",
+    "AudioDestinationNode",
+    "AudioListener",
+    "AudioNode",
+    "AudioParam",
+    "AudioScheduledSourceNode",
+    "BaseAudioContext",
+    "ChannelCountMode",
+    "ChannelSplitterNode",
+    "DistanceModelType",
+    "GainNode",
+    "PannerNode",
+    "PanningModelType",
 ] }
 wasm-bindgen = "=0.2.128"
 wasm-bindgen-futures = "0.4"
