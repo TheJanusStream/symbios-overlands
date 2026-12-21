@@ -366,6 +366,12 @@ fn spawn_node(
         GeneratorKind::Collectible(params) => Some(crate::play::looks::spawn_collectible(
             ctx, params, path, transform,
         )),
+        // A game's rules (#2019) draw nothing and work from the record, not
+        // from a placement: nothing is spawned for one, placed or not, nor
+        // for anything under it - and it is not warned about, as a kind
+        // this build does not know is. The check says what a placement of
+        // one, or one nested in another piece, does: nothing.
+        GeneratorKind::Rules(_) => None,
         crate::for_each_primitive!(pattern {}) => {
             Some(spawn_primitive_entity(ctx, &generator.kind, transform))
         }

@@ -238,9 +238,14 @@ pub fn frame_parts(role: ZoneRole, shape: ZoneShape, size: Vec3) -> Vec<FramePar
 }
 
 /// The parts a zone of `look`, `role`, `shape` and `size` draws: its frame
-/// ([`frame_parts`]), its ring ([`ring_parts`]), or none for `None` and a
-/// look this build does not know.
+/// ([`frame_parts`]), its ring ([`ring_parts`]), or none for `None`, a
+/// look this build does not know, and an area.
 pub fn look_parts(look: ZoneLook, role: ZoneRole, shape: ZoneShape, size: Vec3) -> Vec<FramePart> {
+    // An area (#2019) draws no frame or ring of its own: it is no gate to
+    // pass, and its look is its children's.
+    if role == ZoneRole::Area {
+        return Vec::new();
+    }
     match look {
         ZoneLook::Frame => frame_parts(role, shape, size),
         ZoneLook::Ring => ring_parts(role, shape, size),

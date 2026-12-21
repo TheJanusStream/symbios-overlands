@@ -277,6 +277,17 @@ mod tests {
                 serde_json::json!({ "$type": "network.symbios.gen.zone", "corse": "Loop" }),
                 "`corse`",
             ),
+            // A game's rules (#2019): a trigger misspelt, a field misspelt.
+            (
+                serde_json::json!({ "$type": "network.symbios.gen.rules",
+                    "rules": [{ "when": { "on": "visit_begun" } }] }),
+                "RuleTrigger::Unknown",
+            ),
+            (
+                serde_json::json!({ "$type": "network.symbios.gen.rules",
+                    "rules": [{ "when": { "on": "visit_began" }, "than": [] }] }),
+                "`than`",
+            ),
         ] {
             raw.text = with_start(typed);
             let text = raw.text.clone();

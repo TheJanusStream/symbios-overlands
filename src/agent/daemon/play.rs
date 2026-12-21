@@ -1,8 +1,9 @@
 //! The play kit for the agent (#2012, #2013): what happens in its courses
 //! and hunts reaches its event log, `play check` answers the World
 //! Editor's course and hunt checks for the whole world with where each
-//! piece stands, `play start` sets the body down before a course's start,
-//! and `play reset` starts a hunt over.
+//! piece stands - and the check of each game's rules, with where each area
+//! stands (#2019) - `play start` sets the body down before a course's
+//! start, and `play reset` starts a hunt over.
 //!
 //! The agent plays as a person does, through the game's own play runtime
 //! ([`crate::play`]): a course run and a hunt are the visitor's own, local,
@@ -167,6 +168,11 @@ fn running_zones(world: &mut World) -> Vec<(PlayZone, Affine3A)> {
 /// course's `starts`, its `gates` in order with their `order`, its
 /// `finishes` (each a volume's centre); a hunt's `tokens`, each where its
 /// token floats and whether this visitor has `found` it.
+/// `games` (#2019): every game the record holds, each with its check
+/// (`ready`, `problems`, `warnings`, `summary`) and its count of `rules`;
+/// `areas`: every item holding an area, by the name rules use, with `at`,
+/// where each of its areas placed one by one stands (a volume's centre, as
+/// the record places it: nothing detects an area before #2020).
 /// `world_building` while the world is still being built, when what
 /// stands may not be all of it.
 fn check(world: &mut World) -> Result<Value, String> {
@@ -257,14 +263,37 @@ fn check(world: &mut World) -> Result<Value, String> {
             answer
         })
         .collect();
+    let games: Vec<Value> = check::game_names(&record.0)
+        .iter()
+        .map(|game| {
+            let mut answer = report_json("game", &check::check_game(&record.0, game));
+            answer["rules"] = json!(match record.0.generators.get(game).map(|item| &item.kind) {
+                Some(crate::pds::GeneratorKind::Rules(params)) => params.rules.len(),
+                _ => 0,
+            });
+            answer
+        })
+        .collect();
+    let areas: Vec<Value> = check::area_spots(&record.0, ground)
+        .into_iter()
+        .map(|area| {
+            json!({
+                "area": area.name,
+                "at": area.at.into_iter().map(hundredths3).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
     Ok(json!({
         "courses": courses,
         "hunts": hunts,
+        "games": games,
+        "areas": areas,
         "world_building": building,
     }))
 }
 
-/// A check's report as JSON, named under `key` (`course` or `hunt`).
+/// A check's report as JSON, named under `key` (`course`, `hunt` or
+/// `game`).
 fn report_json(key: &str, report: &PlayReport) -> Value {
     let of = |severity: Severity| {
         report
@@ -654,6 +683,65 @@ mod tests {
 
         world.remove_resource::<crate::state::LiveRoomRecord>();
         assert!(check(&mut world).is_err(), "no world, nothing to check");
+    }
+
+    /// #2019: `play check` answers each game beside the courses and hunts -
+    /// ready or not, its problems and warnings, its count of rules - and
+    /// lists each area by name with where it stands; what it says of the
+    /// courses and the hunts is unchanged.
+    #[test]
+    fn the_check_names_each_game_and_where_each_area_stands() {
+        use crate::pds::{
+            Generator, GeneratorKind, NoParts, PieceParts, Rule, RuleAction, RuleTrigger,
+            RulesParams, ZoneParams, ZoneRole,
+        };
+        use crate::play::roster::tests::absolute;
+        let mut world = playing();
+        let before = check(&mut world).expect("in a world");
+        {
+            let record = &mut world.resource_mut::<crate::state::LiveRoomRecord>().0;
+            record.generators.insert(
+                "plate".into(),
+                Generator::from_kind(GeneratorKind::Zone(ZoneParams {
+                    role: ZoneRole::Area,
+                    ..Default::default()
+                })),
+            );
+            record.placements.push(absolute("plate"));
+            let hide = |piece: &str| {
+                RuleAction::Hide(PieceParts {
+                    piece: piece.into(),
+                    ..Default::default()
+                })
+            };
+            record.generators.insert(
+                "Tower".into(),
+                Generator::from_kind(GeneratorKind::Rules(RulesParams {
+                    rules: vec![Rule::new(
+                        RuleTrigger::VisitBegan(NoParts::default()),
+                        vec![hide("g1"), hide("bars")],
+                    )],
+                    ..Default::default()
+                })),
+            );
+        }
+        let answer = check(&mut world).expect("in a world");
+        assert_eq!(answer["courses"], before["courses"]);
+        assert_eq!(answer["hunts"], before["hunts"]);
+        let game = &answer["games"][0];
+        assert_eq!(game["game"], "Tower");
+        assert_eq!(game["ready"], false, "{game}");
+        assert_eq!(game["rules"], 1);
+        assert_eq!(game["summary"], "1 rule");
+        assert_eq!(
+            game["problems"],
+            json!(["No piece `bars` is in this world, but it is named to show or hide in rule 1."])
+        );
+        assert_eq!(game["warnings"], json!([]));
+        assert_eq!(
+            answer["areas"],
+            json!([{ "area": "plate", "at": [[0.0, 2.0, 0.0]] }])
+        );
     }
 
     /// #2013: `play start` asks the body down before the start, facing the

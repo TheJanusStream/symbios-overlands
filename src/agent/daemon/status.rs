@@ -323,15 +323,17 @@ fn zone(world: &mut World) -> Value {
 /// seeded social gateway is a structure whose gateway zone is one of its
 /// nodes, and a catalogue building can carry a portal the same way. So are
 /// the play kit's pieces (#1990), after the ways out: an arch built round a
-/// course's gate is a `course_zone`, a pedestal carrying a hunt's token a
-/// `collectible`. The word is not `zone`, which `status.zone` already holds
+/// course's gate is a `course_zone`, a plate built round an area (#2019) an
+/// `area`, a pedestal carrying a hunt's token a `collectible`. The word is not `zone`, which `status.zone` already holds
 /// for the gateway or portal the agent stands in.
 pub(super) fn thing_kind(generator: &Generator) -> Option<&'static str> {
     match &generator.kind {
         GeneratorKind::Terrain(_)
         | GeneratorKind::Water { .. }
         | GeneratorKind::RoadNetwork(_)
-        | GeneratorKind::ParticleSystem(_) => return None,
+        | GeneratorKind::ParticleSystem(_)
+        // A game's rules (#2019) stand nowhere: nothing is built for one.
+        | GeneratorKind::Rules(_) => return None,
         _ => {}
     }
     if holds(generator, &|kind| {
@@ -344,8 +346,18 @@ pub(super) fn thing_kind(generator: &Generator) -> Option<&'static str> {
     }) {
         return Some("portal");
     }
-    if holds(generator, &|kind| matches!(kind, GeneratorKind::Zone(_))) {
+    if holds(
+        generator,
+        &|kind| matches!(kind, GeneratorKind::Zone(zone) if !zone.is_area()),
+    ) {
         return Some("course_zone");
+    }
+    // An area (#2019) belongs to no course: it is an area.
+    if holds(
+        generator,
+        &|kind| matches!(kind, GeneratorKind::Zone(zone) if zone.is_area()),
+    ) {
+        return Some("area");
     }
     if holds(generator, &|kind| {
         matches!(kind, GeneratorKind::Collectible(_))
@@ -363,10 +375,11 @@ pub(super) fn thing_kind(generator: &Generator) -> Option<&'static str> {
 /// entry (#1990), or `None` when it holds none. The first piece met (depth
 /// first, as the world's roster meets them) is told in fields of its own -
 /// a course zone's `role`, `course`, `order` (a gate's only) and `vehicles`
-/// (when not every body), a collectible's `hunt` and `token` - with `runs`,
-/// whether this build runs it (it does not without a name, past the
-/// world's 8 courses or 120 collectibles, or holding what this build does
-/// not know); `more_pieces` counts the tree's others, when it has others.
+/// (when not every body), an area's `role` alone (#2019), a collectible's
+/// `hunt` and `token` - with `runs`, whether this build runs it (it does
+/// not without a name, past the world's 8 courses or 120 collectibles, or
+/// holding what this build does not know; an area does not run before
+/// #2020); `more_pieces` counts the tree's others, when it has others.
 fn play_fields(
     generator: &Generator,
     roster: &PlayRoster,
@@ -396,12 +409,16 @@ fn play_fields(
     match kind {
         GeneratorKind::Zone(params) => {
             fields.insert("role".into(), json!(role_word(params.role)));
-            fields.insert("course".into(), json!(params.course));
-            if params.role == ZoneRole::Gate {
-                fields.insert("order".into(), json!(params.order));
-            }
-            if params.vehicles != ZoneVehicles::Any {
-                fields.insert("vehicles".into(), json!(vehicles_word(params.vehicles)));
+            // An area (#2019) belongs to no course, and ignores the fields
+            // that place a zone in one: it is told by its role alone.
+            if !params.is_area() {
+                fields.insert("course".into(), json!(params.course));
+                if params.role == ZoneRole::Gate {
+                    fields.insert("order".into(), json!(params.order));
+                }
+                if params.vehicles != ZoneVehicles::Any {
+                    fields.insert("vehicles".into(), json!(vehicles_word(params.vehicles)));
+                }
             }
         }
         GeneratorKind::Collectible(params) => {
@@ -423,6 +440,7 @@ fn role_word(role: ZoneRole) -> &'static str {
         ZoneRole::Start => "start",
         ZoneRole::Gate => "gate",
         ZoneRole::Finish => "finish",
+        ZoneRole::Area => "area",
         ZoneRole::Unknown => "unknown",
     }
 }

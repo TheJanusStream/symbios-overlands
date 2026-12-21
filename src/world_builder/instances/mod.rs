@@ -296,10 +296,11 @@ pub(crate) fn ray_box_distance(
 /// every node that is no geometry to see - particles, signs, portals,
 /// gateways, and any water, terrain or road a tree should not carry.
 ///
-/// A nested play piece (#1988) - a zone or a collectible below the root -
-/// goes too, as a portal or a gateway does: a copy of a set never runs (the
-/// play kit runs only placements of their own, `play::roster`), and a merged
-/// copy draws no look. A play piece at the ROOT stays, as the anchor of its
+/// A nested play piece (#1988) - a zone, a collectible or a game's rules
+/// (#2019) below the root - goes too, as a portal or a gateway does: a copy
+/// of a set never runs (the play kit runs only placements of their own,
+/// `play::roster`, and a game only from the record), and a merged copy
+/// draws no look. A play piece at the ROOT stays, as the anchor of its
 /// children's geometry, but its params are reset to their default: a copy
 /// reads nothing of them, and a piece a newer client wrote (an unknown field
 /// or value, which refuses to serialise) would otherwise stop
@@ -314,6 +315,7 @@ pub(crate) fn strip_for_distance(tree: &mut Generator) {
     match &mut tree.kind {
         GeneratorKind::Zone(params) => *params = Default::default(),
         GeneratorKind::Collectible(params) => *params = Default::default(),
+        GeneratorKind::Rules(params) => *params = Default::default(),
         _ => {}
     }
     tree.children.retain(|child| kept_afar(&child.kind));
@@ -333,6 +335,7 @@ fn kept_afar(kind: &GeneratorKind) -> bool {
             | GeneratorKind::Gateway { .. }
             | GeneratorKind::Zone(_)
             | GeneratorKind::Collectible(_)
+            | GeneratorKind::Rules(_)
             | GeneratorKind::ParticleSystem(_)
             | GeneratorKind::Sign { .. }
             | GeneratorKind::Unknown

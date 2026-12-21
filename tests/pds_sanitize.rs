@@ -1556,3 +1556,235 @@ fn play_pieces_become_plain_boxes_in_an_avatar() {
         "the decoration under them is kept"
     );
 }
+
+// ---------------------------------------------------------------------------
+// A game's rules (#2019)
+// ---------------------------------------------------------------------------
+
+/// A hostile game, as a room carries it: every count cut to its cap
+/// keeping the first, every name and message cleaned and cut, the counts
+/// clamped, a meaningless `wrong` kept, and a second pass the fixed point.
+#[test]
+fn a_game_is_held_to_its_bounds_and_settles() {
+    use symbios_overlands::pds::{
+        EnteredParts, GameParts, GateParts, HuntParts, MessageParts, PieceParts, Rule, RuleAction,
+        RuleTrigger, RulesParams, StartTimerParts, TimerParts,
+    };
+    let piece = |name: String| {
+        RuleAction::Show(PieceParts {
+            piece: name,
+            ..Default::default()
+        })
+    };
+    let long_key = "k".repeat(limits::MAX_GENERATOR_NAME_CHARS + 10);
+    let mut first = Rule::new(
+        RuleTrigger::Entered(EnteredParts {
+            areas: (0..limits::MAX_RULE_AREAS + 4)
+                .map(|i| format!(" \u{200B}plate {i}"))
+                .collect(),
+            ..Default::default()
+        }),
+        (0..limits::MAX_RULE_ACTIONS + 3)
+            .map(|i| piece(format!("lamp {i}\u{202E}")))
+            .collect(),
+    );
+    first.wrong = (0..limits::MAX_RULE_ACTIONS + 1)
+        .map(|_| {
+            RuleAction::Message(MessageParts {
+                text: format!("\u{2066} {} \u{0007}", "Wrong plate! ".repeat(20)),
+                ..Default::default()
+            })
+        })
+        .collect();
+    first.then[0] = piece(long_key.clone());
+    let mut rules = vec![first];
+    rules.push(Rule::new(
+        RuleTrigger::GatePassed(GateParts {
+            course: format!("\u{202D}{}", "Lava Run ".repeat(8)),
+            gate: Some(99),
+            ..Default::default()
+        }),
+        vec![
+            RuleAction::StartTimer(StartTimerParts {
+                timer: " Escape\u{200B} ".into(),
+                seconds: 0,
+                ..Default::default()
+            }),
+            RuleAction::StartOver(GameParts {
+                game: "\u{200E}".into(),
+                ..Default::default()
+            }),
+        ],
+    ));
+    rules.push(Rule::new(
+        RuleTrigger::HuntCompleted(HuntParts {
+            hunt: " Seeds\t".into(),
+            ..Default::default()
+        }),
+        vec![RuleAction::StopTimer(TimerParts {
+            timer: "Escape".into(),
+            ..Default::default()
+        })],
+    ));
+    while rules.len() < limits::MAX_RULES_PER_GAME + 5 {
+        rules.push(rules[2].clone());
+    }
+    let mut r = RoomRecord::default_for_did(TEST_DID);
+    r.generators.insert(
+        "Tower".into(),
+        Generator::from_kind(GeneratorKind::Rules(RulesParams {
+            rules,
+            ..Default::default()
+        })),
+    );
+    r.sanitize();
+
+    let GeneratorKind::Rules(game) = &r.generators["Tower"].kind else {
+        panic!("a game stays a game");
+    };
+    assert_eq!(
+        game.rules.len(),
+        limits::MAX_RULES_PER_GAME,
+        "the first kept"
+    );
+    let first = &game.rules[0];
+    let areas = first.when.areas();
+    assert_eq!(areas.len(), limits::MAX_RULE_AREAS);
+    assert_eq!(areas[0], "plate 0", "cleaned as a key is");
+    assert_eq!(first.then.len(), limits::MAX_RULE_ACTIONS);
+    assert_eq!(
+        first.then[0].piece().map(|name| name.chars().count()),
+        Some(limits::MAX_GENERATOR_NAME_CHARS),
+        "capped as a key is"
+    );
+    assert_eq!(first.then[1].piece(), Some("lamp 1"));
+    assert_eq!(first.wrong.len(), limits::MAX_RULE_ACTIONS);
+    assert!(
+        !first.when.is_order(),
+        "a `wrong` on an entry of any area is kept all the same"
+    );
+    let RuleAction::Message(message) = &first.wrong[0] else {
+        panic!("a message stays a message");
+    };
+    assert_eq!(message.text.chars().count(), limits::MAX_RULE_TEXT_CHARS);
+    assert!(
+        message.text.starts_with("Wrong plate!"),
+        "{:?}",
+        message.text
+    );
+    assert!(!message.text.ends_with(' '), "{:?}", message.text);
+
+    let RuleTrigger::GatePassed(gate) = &game.rules[1].when else {
+        panic!("a gate stays a gate");
+    };
+    assert_eq!(gate.gate, Some(limits::MAX_GATE_ORDER));
+    assert_eq!(
+        gate.course, "Lava Run Lava Run Lava Run Lava",
+        "cut to the cap, and the space the cut left last trimmed"
+    );
+    let RuleAction::StartTimer(timer) = &game.rules[1].then[0] else {
+        panic!("a timer stays a timer");
+    };
+    assert_eq!(timer.timer, "Escape");
+    assert_eq!(timer.seconds, limits::MIN_RULE_TIMER_S);
+    assert_eq!(
+        game.rules[1].then[1].game(),
+        Some(""),
+        "nothing visible is no name"
+    );
+    assert_eq!(game.rules[2].when.hunt(), Some("Seeds"));
+
+    let once = r.generators.clone();
+    r.sanitize();
+    assert_eq!(r.generators, once, "a second pass changes nothing");
+    let wire = serde_json::to_string(&r).expect("writes");
+    let mut back: RoomRecord = serde_json::from_str(&wire).expect("reads");
+    back.sanitize();
+    assert_eq!(back.generators, once, "and peers hold what the owner holds");
+}
+
+/// The avatar rule: a body never carries a game's rules into another world.
+/// It becomes a plain box there, its children kept; room content keeps it.
+#[test]
+fn a_game_becomes_a_plain_box_in_an_avatar() {
+    use symbios_overlands::pds::{RulesParams, sanitize_avatar_visuals};
+    let mut game = Generator::from_kind(GeneratorKind::Rules(RulesParams::default()));
+    game.children
+        .push(Generator::from_kind(GeneratorKind::default_cuboid()));
+    let mut room = game.clone();
+    sanitize_generator(&mut room);
+    assert!(matches!(room.kind, GeneratorKind::Rules(_)));
+    let mut avatar = game;
+    sanitize_avatar_visuals(&mut avatar);
+    assert!(matches!(avatar.kind, GeneratorKind::Cuboid { .. }));
+    assert_eq!(avatar.children.len(), 1, "its children are kept");
+}
+
+/// A key the sanitiser renames (#1205) carries the rules that name it: each
+/// `piece`, `areas` entry, `area` and `game` - the game's own name among
+/// them - follows, in a game at the root and one nested in another item,
+/// while a name that was clean already is left alone.
+#[test]
+fn a_sanitiser_rename_is_carried_into_rule_references() {
+    use symbios_overlands::pds::{
+        AreaParts, EnteredParts, GameParts, PieceParts, Rule, RuleAction, RuleTrigger, RulesParams,
+    };
+    let game = |lamp: &str, plate: &str, door: &str, tower: &str| RulesParams {
+        rules: vec![Rule::new(
+            RuleTrigger::Entered(EnteredParts {
+                areas: vec![plate.into(), "other".into()],
+                ..Default::default()
+            }),
+            vec![
+                RuleAction::Show(PieceParts {
+                    piece: lamp.into(),
+                    ..Default::default()
+                }),
+                RuleAction::MoveTo(AreaParts {
+                    area: door.into(),
+                    ..Default::default()
+                }),
+                RuleAction::StartOver(GameParts {
+                    game: tower.into(),
+                    ..Default::default()
+                }),
+            ],
+        )],
+        ..Default::default()
+    };
+    let dirty = ("lamp\u{200B}", "plate\u{202E}", " door", "Tower\u{2066}");
+    let mut r = RoomRecord::default_for_did(TEST_DID);
+    for key in [dirty.0, dirty.1, dirty.2] {
+        r.generators.insert(
+            key.into(),
+            Generator::from_kind(GeneratorKind::default_cuboid()),
+        );
+    }
+    r.generators.insert(
+        dirty.3.into(),
+        Generator::from_kind(GeneratorKind::Rules(game(
+            dirty.0, dirty.1, dirty.2, dirty.3,
+        ))),
+    );
+    let mut holder = Generator::from_kind(GeneratorKind::default_cuboid());
+    holder
+        .children
+        .push(Generator::from_kind(GeneratorKind::Rules(game(
+            dirty.0, dirty.1, dirty.2, dirty.3,
+        ))));
+    r.generators.insert("holder".into(), holder);
+    r.sanitize();
+
+    for key in ["lamp", "plate", "door", "Tower"] {
+        assert!(r.generators.contains_key(key), "{key} renamed");
+    }
+    let clean = game("lamp", "plate", "door", "Tower");
+    assert_eq!(
+        r.generators["Tower"].kind,
+        GeneratorKind::Rules(clean.clone())
+    );
+    assert_eq!(
+        r.generators["holder"].children[0].kind,
+        GeneratorKind::Rules(clean)
+    );
+}

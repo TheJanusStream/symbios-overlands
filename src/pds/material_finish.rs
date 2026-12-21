@@ -122,9 +122,11 @@ pub(crate) fn node_materials_mut(kind: &mut GeneratorKind) -> Vec<&mut Sovereign
         | GeneratorKind::Portal { .. }
         | GeneratorKind::Gateway { .. }
         // A collectible's tint is the token's colour, not a weathered
-        // surface, and neither play piece carries a material (#1987).
+        // surface, and neither play piece carries a material (#1987); nor
+        // does a game's rules, which draw nothing (#2019).
         | GeneratorKind::Zone(_)
         | GeneratorKind::Collectible(_)
+        | GeneratorKind::Rules(_)
         | GeneratorKind::ParticleSystem(..)
         | GeneratorKind::Unknown => Vec::new(),
     }

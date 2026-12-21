@@ -509,3 +509,201 @@ fn an_unknown_field_on_a_play_piece_refuses_the_write_back() {
     let refusal = wire_ready(&room, "room").expect_err("the room refuses to save");
     assert!(refusal.contains("newer version"), "{refusal}");
 }
+
+// ---------------------------------------------------------------------------
+// A game's rules (#2019): a tag the open union knows, unions tagged by `on`
+// and `do` below it, string values, and a field at every level, all open -
+// and the zone role `area`.
+// ---------------------------------------------------------------------------
+
+/// A game this build knows in full: every level and value it can hold
+/// something unknown at, once each.
+fn known_game() -> serde_json::Value {
+    serde_json::json!({
+        "$type": "network.symbios.gen.rules",
+        "rules": [
+            {
+                "when": { "on": "entered", "areas": ["plate_1", "plate_2"], "mode": "order" },
+                "then": [ { "do": "sound", "sound": "gong" } ],
+                "wrong": [ { "do": "hide", "piece": "bars" } ],
+                "repeat": "every"
+            }
+        ]
+    })
+}
+
+/// The rules tag decodes as its kind and writes back; a build before it
+/// decodes the tag as `Unknown` (the stand-in below), and so refuses to save
+/// or broadcast the room (#1111).
+#[test]
+fn the_rules_tag_is_known() {
+    use symbios_overlands::pds::Generator;
+    let game: Generator = serde_json::from_value(known_game()).expect("decodes");
+    let GeneratorKind::Rules(params) = &game.kind else {
+        panic!("a Rules piece, not {:?}", game.kind);
+    };
+    assert!(!params.is_inert(), "{:?}", params.unknowns());
+    assert_eq!(
+        serde_json::to_value(&game).expect("writes back"),
+        known_game()
+    );
+
+    #[derive(serde::Deserialize, Debug)]
+    #[serde(tag = "$type")]
+    enum OldKind {
+        #[serde(rename = "network.symbios.gen.zone")]
+        Zone {},
+        #[serde(other)]
+        Unknown,
+    }
+    let old: OldKind = serde_json::from_value(known_game()).expect("an old build decodes it");
+    assert!(matches!(old, OldKind::Unknown), "{old:?}");
+}
+
+/// Each unknown a game can hold - a field at each of its levels, an `on`, a
+/// `do`, a `sound`, a `mode`, a `repeat`, and phase F's `seen_by` of
+/// `"everyone"` - decodes, survives the sanitiser, makes the game inert
+/// (named, where it stands), and refuses to serialise and to broadcast,
+/// with a sentence: never written back without it.
+#[test]
+fn each_unknown_in_a_game_makes_it_inert_and_refuses_the_write_back() {
+    use serde_json::{Value, json};
+    use symbios_overlands::pds::record_size::wire_ready;
+    use symbios_overlands::pds::{Generator, sanitize_generator};
+    use symbios_overlands::protocol::OverlandsMessage;
+
+    type Change = fn(&mut Value);
+    let cases: [(Change, &str, &str); 11] = [
+        (
+            |g| g["laps"] = json!(3),
+            "the field `laps` (the game)",
+            "`laps`",
+        ),
+        (
+            |g| g["rules"][0]["after"] = json!(1),
+            "the field `after` (rule 1)",
+            "`after`",
+        ),
+        (
+            |g| g["rules"][0]["when"]["delay"] = json!(2),
+            "the field `delay` (rule 1's trigger)",
+            "`delay`",
+        ),
+        (
+            |g| g["rules"][0]["then"][0]["volume"] = json!(5),
+            "the field `volume` (rule 1's then, action 1)",
+            "`volume`",
+        ),
+        (
+            |g| g["rules"][0]["wrong"][0]["fade"] = json!(1),
+            "the field `fade` (rule 1's wrong, action 1)",
+            "`fade`",
+        ),
+        (
+            |g| g["rules"][0]["when"] = json!({ "on": "said", "words": "open" }),
+            "an `on` value (rule 1's trigger)",
+            "Unknown cannot be serialized",
+        ),
+        (
+            |g| g["rules"][0]["then"][0] = json!({ "do": "spawn", "piece": "imp" }),
+            "a `do` value (rule 1's then, action 1)",
+            "Unknown cannot be serialized",
+        ),
+        (
+            |g| g["rules"][0]["then"][0]["sound"] = json!("harp"),
+            "a `sound` value (rule 1's then, action 1)",
+            "Unknown cannot be serialized",
+        ),
+        (
+            |g| g["rules"][0]["when"]["mode"] = json!("twice"),
+            "a `mode` value (rule 1's trigger)",
+            "Unknown cannot be serialized",
+        ),
+        (
+            |g| g["rules"][0]["repeat"] = json!("twice"),
+            "a `repeat` value (rule 1)",
+            "Unknown cannot be serialized",
+        ),
+        (
+            |g| g["rules"][0]["seen_by"] = json!("everyone"),
+            "a `seen_by` value (rule 1)",
+            "Unknown cannot be serialized",
+        ),
+    ];
+    for (change, named, said) in cases {
+        let mut wire = known_game();
+        change(&mut wire);
+        let mut game: Generator = serde_json::from_value(wire).expect("an unknown decodes");
+        sanitize_generator(&mut game);
+        let GeneratorKind::Rules(params) = &game.kind else {
+            panic!("{named}: it stays a game");
+        };
+        assert!(params.is_inert(), "{named}: never a guess at its meaning");
+        assert_eq!(params.unknowns(), [named]);
+        let error = serde_json::to_string(&game)
+            .expect_err("not written back")
+            .to_string();
+        assert!(error.contains("cannot be serialized"), "{named}: {error}");
+        assert!(error.contains(said), "{named}: {error}");
+
+        let mut room = RoomRecord::default_for_did("did:plc:unknown-rule");
+        room.generators.insert("Tower".into(), game);
+        let refusal = wire_ready(&room, "room").expect_err("the room refuses to save");
+        assert!(refusal.contains("newer version"), "{named}: {refusal}");
+        assert!(
+            OverlandsMessage::room_state_update(&room).is_none(),
+            "{named}: nor is it broadcast"
+        );
+    }
+}
+
+/// An unknown field names the game in its sentence, as a play piece's names
+/// the course zone or collectible.
+#[test]
+fn a_games_unknown_field_is_named_as_the_rules_pieces() {
+    use symbios_overlands::pds::Generator;
+    let mut wire = known_game();
+    wire["rules"][0]["when"]["delay"] = serde_json::json!(2);
+    let game: Generator = serde_json::from_value(wire).expect("decodes");
+    let error = serde_json::to_string(&game)
+        .expect_err("refused")
+        .to_string();
+    assert!(
+        error.contains("the rules piece field `delay` cannot be serialized"),
+        "{error}"
+    );
+}
+
+/// The zone role `area` (#2019) decodes and writes back on this build, with
+/// no course: an area belongs to none, and is not inert for it. A build
+/// before it reads `"area"` as an unknown role (the stand-in below), and so
+/// refuses to save the world.
+#[test]
+fn a_zone_with_the_role_area_decodes_and_writes_back() {
+    use symbios_overlands::pds::{Generator, ZoneRole};
+    let wire = serde_json::json!({
+        "$type": "network.symbios.gen.zone",
+        "size": [40000, 5000, 40000],
+        "role": "area"
+    });
+    let zone: Generator = serde_json::from_value(wire.clone()).expect("decodes");
+    let GeneratorKind::Zone(params) = &zone.kind else {
+        panic!("a zone");
+    };
+    assert_eq!(params.role, ZoneRole::Area);
+    assert!(!params.is_inert(), "an area needs no course");
+    assert!(!params.joins_a_course());
+    assert_eq!(serde_json::to_value(&zone).expect("writes back"), wire);
+
+    #[derive(serde::Deserialize, Debug, PartialEq)]
+    #[serde(rename_all = "snake_case")]
+    enum OldRole {
+        Start,
+        Gate,
+        Finish,
+        #[serde(other)]
+        Unknown,
+    }
+    let old: OldRole = serde_json::from_value(serde_json::json!("area")).expect("decodes");
+    assert_eq!(old, OldRole::Unknown);
+}

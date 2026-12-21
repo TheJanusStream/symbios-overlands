@@ -13,6 +13,8 @@
 //! - **Inert pieces are skipped**: a piece whose params say
 //!   [`ZoneParams::is_inert`] or [`CollectibleParams::is_inert`] (no name,
 //!   or a value or field a newer client wrote) takes no place in a count.
+//!   Nor does an area (#2019), which belongs to no course: nothing runs one
+//!   before #2020.
 //! - **The first [`MAX_COURSES_PER_WORLD`] course names** met run, with every
 //!   zone of those courses; a zone of a later name is inert.
 //! - **The first [`MAX_COLLECTIBLES_PER_WORLD`] collectibles** met run, all
@@ -87,7 +89,8 @@ impl PlayRoster {
             return;
         }
         let active = match &node.kind {
-            GeneratorKind::Zone(params) if !params.is_inert() => {
+            // An area (#2019) belongs to no course and takes no place here.
+            GeneratorKind::Zone(params) if params.joins_a_course() => {
                 if self.courses.contains(&params.course) {
                     true
                 } else if self.courses.len() < MAX_COURSES_PER_WORLD {
@@ -142,12 +145,13 @@ impl PlayRoster {
 /// its placed tree's root), and so walks its children. The structural
 /// refusals of [`spawn_generator`](crate::world_builder::compile::spawn_generator)'s
 /// dispatch, mirrored: a terrain anywhere but at a root, water at a root,
-/// a road network, and a kind this build does not know.
+/// a road network, a game's rules (#2019), and a kind this build does not
+/// know.
 pub(crate) fn spawns(kind: &GeneratorKind, root: bool) -> bool {
     match kind {
         GeneratorKind::Terrain(_) => root,
         GeneratorKind::Water { .. } => !root,
-        GeneratorKind::RoadNetwork(_) | GeneratorKind::Unknown => false,
+        GeneratorKind::RoadNetwork(_) | GeneratorKind::Rules(_) | GeneratorKind::Unknown => false,
         _ => true,
     }
 }

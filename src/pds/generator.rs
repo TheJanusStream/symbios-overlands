@@ -18,6 +18,7 @@
 use super::instances::{GrammarParams, InstanceCopy, InstanceSolid, InstanceVariant};
 use super::play::{CollectibleParams, ZoneParams};
 use super::prim::PropMeshType;
+use super::rules::RulesParams;
 use super::terrain::SovereignTerrainConfig;
 use super::texture::SovereignMaterialSettings;
 use super::types::{
@@ -1851,6 +1852,20 @@ pub enum GeneratorKind {
     #[serde(rename = "network.symbios.gen.collectible")]
     Collectible(CollectibleParams),
 
+    /// Play Kit 2 (#2019): a game's rules - one piece per game, its name in
+    /// the World Editor's list the game's name - each a trigger and the
+    /// actions it runs, picked from fixed lists. See [`RulesParams`] for the
+    /// fields and what an unknown one does. It draws nothing and works
+    /// without being placed: the world compiler spawns nothing for it,
+    /// placed or not, nor anything under it, and a game nested in another
+    /// piece's tree does nothing (the check says so). It is never part of
+    /// an avatar (the sanitiser turns it into a plain box there), and a
+    /// client predating it decodes it as [`GeneratorKind::Unknown`] and
+    /// refuses to save or broadcast the record (#1111) - the reason the
+    /// rules are a kind and not fields on the pieces they name.
+    #[serde(rename = "network.symbios.gen.rules")]
+    Rules(RulesParams),
+
     #[serde(rename = "network.symbios.gen.lsystem")]
     LSystem {
         source_code: String,
@@ -2585,6 +2600,7 @@ impl GeneratorKind {
             GeneratorKind::Gateway { .. } => "Gateway",
             GeneratorKind::Zone(_) => "Zone",
             GeneratorKind::Collectible(_) => "Collectible",
+            GeneratorKind::Rules(_) => "Rules",
             GeneratorKind::LSystem { .. } => "LSystem",
             GeneratorKind::Shape { .. } => "Shape",
             GeneratorKind::Cuboid { .. } => "Cuboid",
@@ -2630,6 +2646,7 @@ impl GeneratorKind {
             "Gateway" => "Gateway",
             "Zone" => "Course zone",
             "Collectible" => "Collectible",
+            "Rules" => "Rules",
             "LSystem" => "Plant",
             "Shape" => "Shape grammar",
             "Cuboid" => "Box",
@@ -2672,6 +2689,7 @@ impl GeneratorKind {
             "Gateway" => "A doorway to the people you and the owner both follow",
             "Zone" => "A course's start, gate or finish",
             "Collectible" => "A token to find in a hunt - a coin, a seed or a gem",
+            "Rules" => "A game's rules - when this happens, do that; works without being placed",
             "LSystem" => "A tree, vine or shrub grown from a grammar",
             "Shape" => "A structure grown by rules - split, repeat, taper",
             "Cuboid" => "A box",

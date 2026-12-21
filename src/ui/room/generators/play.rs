@@ -18,8 +18,8 @@ use bevy_egui::egui;
 
 use crate::pds::limits::{MAX_GATE_ORDER, MAX_PLAY_NAME_CHARS, MAX_ZONE_SIDE_M, MIN_ZONE_SIDE_M};
 use crate::pds::{
-    CollectibleParams, CollectibleToken, Fp3, ZoneLook, ZoneParams, ZoneRole, ZoneShape,
-    ZoneVehicles,
+    CollectibleParams, CollectibleToken, Fp3, RulesParams, ZoneLook, ZoneParams, ZoneRole,
+    ZoneShape, ZoneVehicles,
 };
 use crate::play::check::{PlayReport, Severity};
 
@@ -48,6 +48,12 @@ pub(super) const COURSE_READY: &str = "Ready to run.";
 /// The same for a collectible's hunt.
 pub(super) const HUNT_CHECK: &str = "Hunt check";
 pub(super) const HUNT_READY: &str = "Ready to hunt.";
+/// The same for an area (#2019), which belongs to no course.
+pub(super) const AREA_CHECK: &str = "Area check";
+pub(super) const AREA_READY: &str = "Ready for a game's rules to name.";
+/// The same for a game's rules (#2019).
+pub(super) const GAME_CHECK: &str = "Game check";
+pub(super) const GAME_READY: &str = "Ready to play.";
 
 /// The roles, as the panel offers them.
 const ROLES: [(ZoneRole, &str, &str); 3] = [
@@ -223,6 +229,43 @@ fn hint(ui: &mut egui::Ui, text: &str) {
     );
 }
 
+/// A game's rules (#2019), to read: how many, and each rule's trigger in a
+/// word with the count of its actions. Round 3 (#2021) builds the panel
+/// that edits them; meanwhile a game is edited in the Raw JSON tab, or by
+/// an agent.
+pub(super) fn draw_rules_summary(ui: &mut egui::Ui, game: &RulesParams) {
+    let count =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    ui.label(count(game.rules.len(), "rule", "rules"));
+    for (i, rule) in game.rules.iter().enumerate() {
+        let mut line = format!(
+            "{}. When {}: {}",
+            i + 1,
+            rule.when.word().replace('_', " "),
+            count(rule.then.len(), "action", "actions")
+        );
+        if !rule.wrong.is_empty() {
+            line.push_str(&format!(", {} on a wrong step", rule.wrong.len()));
+        }
+        ui.label(line);
+    }
+    if game.is_inert() {
+        ui.label(
+            egui::RichText::new(
+                "This game holds what this build does not know, so it does nothing here: \
+                 see the check below.",
+            )
+            .small()
+            .color(crate::ui::theme::current(ui.ctx()).status.warn),
+        );
+    }
+    hint(
+        ui,
+        "No settings here yet - edit this game in the Raw JSON tab. It works without being \
+         placed.",
+    );
+}
+
 /// One metre measure of a zone's size, held to the sanitiser's bounds.
 /// Whether it changed.
 fn side_drag(ui: &mut egui::Ui, label: &str, value: &mut f32) -> bool {
@@ -257,6 +300,15 @@ pub(super) fn draw_zone_editor(
     );
     if params.role == ZoneRole::Unknown {
         unrecognised_value_line(ui, "role", Some("the zone does nothing"));
+    }
+    if params.is_area() {
+        // The role a game's rules name (#2019), offered here from #2021 on;
+        // one written by an agent or in the Raw JSON tab reads so meanwhile.
+        hint(
+            ui,
+            "An area: it belongs to no course and sets off a game's rules, which name it by \
+             this item's name. Its course, gate order and bodies are ignored.",
+        );
     }
 
     let names = facts.map_or(&[][..], |facts| facts.names.as_slice());
@@ -307,7 +359,7 @@ pub(super) fn draw_zone_editor(
                 *request = Some(PlayRequest::RenumberGates(params.course.clone()));
             }
         });
-    } else if params.role != ZoneRole::Unknown {
+    } else if matches!(params.role, ZoneRole::Start | ZoneRole::Finish) {
         hint(ui, "A start or a finish has no place in the gate order.");
     }
 

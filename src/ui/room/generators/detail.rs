@@ -2080,13 +2080,14 @@ fn draw_generator_detail(
                     play_request,
                 )
             });
+            // An area (#2019) belongs to no course: its own check.
+            let (heading, ready) = if params.is_area() {
+                (super::play::AREA_CHECK, super::play::AREA_READY)
+            } else {
+                (super::play::COURSE_CHECK, super::play::COURSE_READY)
+            };
             if let Some(play) = facts.play {
-                super::play::draw_play_report(
-                    ui,
-                    super::play::COURSE_CHECK,
-                    super::play::COURSE_READY,
-                    &play.report,
-                );
+                super::play::draw_play_report(ui, heading, ready, &play.report);
             }
         }
         GeneratorKind::Collectible(params) => {
@@ -2100,6 +2101,22 @@ fn draw_generator_detail(
                     ui,
                     super::play::HUNT_CHECK,
                     super::play::HUNT_READY,
+                    &play.report,
+                );
+            }
+        }
+        // A game's rules (#2019) have no panel yet (#2021): a summary to
+        // read, edited in the Raw JSON tab or by an agent, and the game's
+        // check under it, open, as a course's stands under its zone.
+        GeneratorKind::Rules(game) => {
+            kind_section(ui, salt, title, false, |ui| {
+                super::play::draw_rules_summary(ui, game)
+            });
+            if let Some(play) = facts.play {
+                super::play::draw_play_report(
+                    ui,
+                    super::play::GAME_CHECK,
+                    super::play::GAME_READY,
                     &play.report,
                 );
             }

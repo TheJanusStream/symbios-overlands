@@ -830,8 +830,9 @@ impl RoomRecord {
         }
         // Clean generator names before anything keyed by them is read:
         // cut to the shared length cap and stripped of invisible
-        // characters (#1205), with placements and traits following each
-        // rename so the world compiler can still resolve them. Unknown
+        // characters (#1205), with placements, traits and rule references
+        // (#2019) following each rename so the world compiler and the
+        // games can still resolve them. Unknown
         // placements stay untouched - their generator_ref is invisible
         // to this build.
         let renames = crate::pds::sanitize::names::sanitize_keys(
@@ -855,6 +856,8 @@ impl RoomRecord {
             if let Some(traits) = self.traits.remove(old) {
                 self.traits.entry(new.clone()).or_insert(traits);
             }
+            // A game's rules name pieces by key too (#2019), and follow.
+            crate::pds::rules::retarget_rule_refs(self.generators.values_mut(), old, new);
         }
         // Bound the total number of generators before touching any of them.
         // Drop entries in lexicographic key order so the survivor set is

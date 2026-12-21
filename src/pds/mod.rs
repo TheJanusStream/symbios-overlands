@@ -41,8 +41,8 @@
 //!
 //! * `generators`  - name → [`Generator`] map. Each entry is a hierarchical
 //!   node carrying a [`GeneratorKind`] (Terrain / Water / RoadNetwork /
-//!   Portal / Gateway / Zone / Collectible / LSystem / Shape / `Sign` /
-//!   `ParticleSystem` / one of the sixteen parametric primitives - Cuboid /
+//!   Portal / Gateway / Zone / Collectible / Rules / LSystem / Shape /
+//!   `Sign` / `ParticleSystem` / one of the sixteen parametric primitives - Cuboid /
 //!   Sphere / Cylinder / Capsule / Cone / Torus / Plane / Tetrahedron / Tube /
 //!   Bevel / Wedge / Helix / Superellipsoid / Spine / Lathe / BlobGroup), a
 //!   local [`TransformData`], and a `Vec<Generator>` of
@@ -95,8 +95,8 @@
 //!   retired; every primitive is now a first-class [`Generator`] variant).
 //! * [`generator`] - the [`Generator`] hierarchical wrapper, its
 //!   variant-specific [`generator::GeneratorKind`] payload (Terrain /
-//!   Water / RoadNetwork / Portal / Gateway / Zone / Collectible / LSystem /
-//!   Shape / primitives / `Sign` / `ParticleSystem`), the [`Placement`]
+//!   Water / RoadNetwork / Portal / Gateway / Zone / Collectible / Rules /
+//!   LSystem / Shape / primitives / `Sign` / `ParticleSystem`), the [`Placement`]
 //!   open-union enum, and the supporting open unions [`SignSource`], [`EmitterShape`],
 //!   [`ParticleBlendMode`], [`SimulationSpace`], [`AnimationFrameMode`],
 //!   [`TextureFilter`], [`AlphaModeKind`], plus the [`TextureAtlas`]
@@ -130,7 +130,10 @@
 //! * [`light`] - a generator node's [`LightSource`] (#1921): a point or spot
 //!   light every client draws, the nearest few at once.
 //! * [`play`] - the play kit's pieces (#1987): a [`ZoneParams`] (a course's
-//!   start, gate or finish) and a [`CollectibleParams`] (a hunt's token).
+//!   start, gate or finish, or an area, #2019) and a [`CollectibleParams`]
+//!   (a hunt's token).
+//! * [`rules`] - a game's rules (#2019): a [`RulesParams`], each [`Rule`] a
+//!   trigger and its actions from fixed lists.
 
 pub(crate) const COLLECTION: &str = "network.symbios.overlands.room";
 pub(crate) const AVATAR_COLLECTION: &str = "network.symbios.overlands.avatar";
@@ -214,6 +217,7 @@ pub mod prim;
 pub mod record_size;
 pub mod room;
 pub mod ruin;
+pub mod rules;
 pub mod sanitize;
 pub(crate) mod serde_util;
 pub mod slide;
@@ -265,6 +269,11 @@ pub use room::{
     DefaultLanding, Environment, MAX_ROAD_NETWORKS, RoomRecord, TimeOfDay, Weather, WeatherKind,
     delete_room_record, fetch_room_record, find_road_config, find_road_configs,
     find_terrain_config, publish_room_record, reset_room_record,
+};
+pub use rules::{
+    AreaParts, CourseParts, EnterMode, EnteredParts, GameParts, GateParts, HuntParts, LeftParts,
+    MessageParts, NoParts, PieceParts, Rule, RuleAction, RuleFields, RuleRepeat, RuleSeenBy,
+    RuleSound, RuleTrigger, RulesParams, SoundParts, StartTimerParts, TimerParts,
 };
 pub use sanitize::{limits, sanitize_avatar_visuals, sanitize_generator};
 pub use slide::{Slide, SlideTerm};

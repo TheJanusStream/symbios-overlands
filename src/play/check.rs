@@ -1,6 +1,7 @@
 //! The World Editor's course and hunt checks (#1990, Group 30 slice D): a
 //! pure function of the room record that says what is missing or wrong
-//! for the selected zone's course, or the selected collectible's hunt.
+//! for the selected zone's course, or the selected collectible's hunt -
+//! and of a game's rules (#2019, [`check_game`]), and what an area ignores.
 //!
 //! The check reads the record as the runtime will run it: the pieces placed
 //! by `Absolute` placements, met in the compile's own order, as
@@ -25,6 +26,11 @@
 //!   ([`MAX_COLLECTIBLES_PER_WORLD`]), a hunt of one piece (found, not
 //!   timed).
 //!
+//! A game is checked by its item's name, as a whole: what its rules name
+//! that the world does not have, what they ask that cannot happen, and the
+//! loops it can see ([`check_game`] lists them). An area belongs to no
+//! course, and the course checks pass it by.
+//!
 //! Not checked: a piece under a node that never builds (a refused grammar,
 //! a failed shape, a room past its entity budget) still takes its course's
 //! or its token's place in the roster (`play::roster`); that is known only
@@ -45,8 +51,8 @@ use bevy::prelude::Transform;
 
 use crate::pds::limits::{MAX_COLLECTIBLES_PER_WORLD, MAX_COURSES_PER_WORLD, MAX_GATE_ORDER};
 use crate::pds::{
-    CollectibleParams, CollectibleToken, Generator, GeneratorKind, Placement, RoomRecord, ZoneLook,
-    ZoneParams, ZoneRole, ZoneShape, ZoneVehicles,
+    CollectibleParams, CollectibleToken, Generator, GeneratorKind, Placement, RoomRecord, Rule,
+    RuleAction, RuleTrigger, RulesParams, ZoneLook, ZoneParams, ZoneRole, ZoneShape, ZoneVehicles,
 };
 
 use super::PlayRoster;
@@ -316,12 +322,15 @@ fn node_at<'a>(record: &'a RoomRecord, at: &PieceAt) -> Option<&'a Generator> {
 }
 
 /// Every course name the world's zones carry, placed or not, sorted: what
-/// the zone panel's course picker offers.
+/// the zone panel's course picker offers. An area's course name is none
+/// (#2019): an area belongs to no course.
 pub fn course_names(record: &RoomRecord) -> Vec<String> {
     let mut names: Vec<String> = every_piece(record)
         .into_iter()
         .filter_map(|(_, kind)| match kind {
-            GeneratorKind::Zone(params) if !params.course.is_empty() => Some(params.course.clone()),
+            GeneratorKind::Zone(params) if !params.course.is_empty() && !params.is_area() => {
+                Some(params.course.clone())
+            }
             _ => None,
         })
         .collect();
@@ -485,6 +494,21 @@ pub fn check_zone(
             .findings
             .push(unknown_finding("This zone", &what, params.is_inert()));
     }
+    // An area (#2019) belongs to no course: what it ignores, and whether it
+    // stands where it can be entered.
+    if params.is_area() {
+        if let Some(set) = area_ignores(&[params]) {
+            report.findings.push(Finding::warning(format!(
+                "This area has {set} set, which an area ignores: kept, and doing nothing."
+            )));
+        }
+        if let Some(finding) = placement_finding(record, &placed, at, "area") {
+            report.findings.push(finding);
+        }
+        report.name.clear();
+        report.sort();
+        return report;
+    }
     if params.course.is_empty() {
         report.findings.push(Finding::problem(
             "No course: name one above. A zone without a course does nothing.",
@@ -533,7 +557,7 @@ pub fn check_course(
     }
     let ours = || {
         placed.iter().filter(|piece| {
-            matches!(piece.kind, GeneratorKind::Zone(p) if p.course == course && !p.is_inert())
+            matches!(piece.kind, GeneratorKind::Zone(p) if p.course == course && p.joins_a_course())
         })
     };
     if ours().next().is_some() && !ours().any(|piece| piece.runs) {
@@ -671,7 +695,7 @@ fn course_findings(
         let GeneratorKind::Zone(params) = kind else {
             continue;
         };
-        if params.course != course || Some(at) == selected {
+        if params.course != course || params.is_area() || Some(at) == selected {
             continue;
         }
         if zone_unknowns(params).is_some() {
@@ -1030,6 +1054,614 @@ pub fn check_hunt(record: &RoomRecord, hunt: &str) -> PlayReport {
                 "they do"
             },
             named_list(&unplaced)
+        )));
+    }
+    report.sort();
+    report
+}
+
+/// What areas hold that an area ignores (#2019) - a course name, a gate
+/// order, a choice of bodies - as "a course name and a gate order", or
+/// `None` when none of `zones` holds any of them.
+fn area_ignores(zones: &[&ZoneParams]) -> Option<String> {
+    let mut set = Vec::new();
+    if zones.iter().any(|zone| !zone.course.is_empty()) {
+        set.push("a course name");
+    }
+    if zones.iter().any(|zone| zone.order != 1) {
+        set.push("a gate order");
+    }
+    if zones.iter().any(|zone| zone.vehicles != ZoneVehicles::Any) {
+        set.push("a choice of bodies");
+    }
+    (!set.is_empty()).then(|| named_list(&set))
+}
+
+/// Whether `node`'s tree holds a zone of the role Area (#2019): what a
+/// rule's area name must name.
+fn holds_area(node: &Generator) -> bool {
+    matches!(&node.kind, GeneratorKind::Zone(zone) if zone.is_area())
+        || node.children.iter().any(holds_area)
+}
+
+/// The area zones of `node`'s tree.
+fn area_zones(node: &Generator) -> Vec<&ZoneParams> {
+    fn walk<'a>(node: &'a Generator, out: &mut Vec<&'a ZoneParams>) {
+        if let GeneratorKind::Zone(zone) = &node.kind
+            && zone.is_area()
+        {
+            out.push(zone);
+        }
+        for child in &node.children {
+            walk(child, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(node, &mut out);
+    out
+}
+
+/// Whether `node`'s tree holds a game's rules, at its root or below.
+fn holds_rules(node: &Generator) -> bool {
+    matches!(node.kind, GeneratorKind::Rules(_)) || node.children.iter().any(holds_rules)
+}
+
+/// The paths of the game's rules nested below `node`'s root.
+fn nested_rules(node: &Generator, path: &mut Vec<usize>, out: &mut Vec<Vec<usize>>) {
+    for (i, child) in node.children.iter().enumerate() {
+        path.push(i);
+        if matches!(child.kind, GeneratorKind::Rules(_)) {
+            out.push(path.clone());
+        }
+        nested_rules(child, path, out);
+        path.pop();
+    }
+}
+
+/// Every game of the world, sorted (#2019): the items that are a game's
+/// rules, and those holding one nested inside them, where it does nothing
+/// and [`check_game`] says so. What the agent's `play check` reports.
+pub fn game_names(record: &RoomRecord) -> Vec<String> {
+    let mut names: Vec<String> = record
+        .generators
+        .iter()
+        .filter(|(_, root)| holds_rules(root))
+        .map(|(name, _)| name.clone())
+        .collect();
+    names.sort();
+    names
+}
+
+/// An area of the world as the agent's `play check` lists it (#2019): its
+/// item's name, the name rules use, and where each area zone of it that a
+/// placement of its own stands is - the centre of its volume, as the
+/// compile stands it - in the order the compile meets them. Empty where
+/// none is placed so.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AreaSpot {
+    pub name: String,
+    pub at: Vec<Vec3>,
+}
+
+/// Every item of the world holding an area, placed or not, sorted by name,
+/// each with where its areas stand ([`AreaSpot`]). `ground` as
+/// [`check_zone`] takes it.
+pub fn area_spots(
+    record: &RoomRecord,
+    ground: Option<&bevy_symbios_ground::HeightMap>,
+) -> Vec<AreaSpot> {
+    let roster = PlayRoster::of(record);
+    let placed = placed_pieces(record, &roster, ground);
+    let mut names: Vec<&String> = record
+        .generators
+        .iter()
+        .filter(|(_, root)| holds_area(root))
+        .map(|(name, _)| name)
+        .collect();
+    names.sort_unstable();
+    names
+        .into_iter()
+        .map(|name| AreaSpot {
+            name: name.clone(),
+            at: placed
+                .iter()
+                .filter_map(|piece| match piece.kind {
+                    GeneratorKind::Zone(zone) if zone.is_area() && piece.at.item == *name => {
+                        Some(piece.world.transform_point3(volume_of(zone).centre_local()))
+                    }
+                    _ => None,
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// A name a game's rules use, with the rules (counted from 1) that use it.
+type Used = (String, Vec<usize>);
+
+/// The names a game's rules use of one kind, each with the rules that use
+/// it, in the order first met.
+#[derive(Default)]
+struct Uses(Vec<Used>);
+
+impl Uses {
+    fn add(&mut self, name: &str, rule: usize) {
+        match self.0.iter_mut().find(|(held, _)| held == name) {
+            Some((_, rules)) => {
+                if rules.last() != Some(&rule) {
+                    rules.push(rule);
+                }
+            }
+            None => self.0.push((name.to_owned(), vec![rule])),
+        }
+    }
+
+    /// The names used, each with its rules, the empty name aside: the rules
+    /// that left the name out, if any.
+    fn split(self) -> (Vec<Used>, Option<Vec<usize>>) {
+        let mut unnamed = None;
+        let mut named = Vec::new();
+        for (name, rules) in self.0 {
+            if name.is_empty() {
+                unnamed = Some(rules);
+            } else {
+                named.push((name, rules));
+            }
+        }
+        (named, unnamed)
+    }
+}
+
+/// "rule 2", "rules 1 and 3", "rules 1, 2 and 5".
+fn rule_list(rules: &[usize]) -> String {
+    let numbers: Vec<String> = rules.iter().map(usize::to_string).collect();
+    match numbers.split_last() {
+        Some((last, [])) => format!("rule {last}"),
+        Some((last, first)) => format!("rules {} and {last}", first.join(", ")),
+        None => String::new(),
+    }
+}
+
+/// The games `params`' "visit began" rules start over, each once.
+fn started_on_arrival(params: &RulesParams) -> Vec<&str> {
+    let mut games: Vec<&str> = params
+        .rules
+        .iter()
+        .filter(|rule| matches!(rule.when, RuleTrigger::VisitBegan(_)))
+        .flat_map(Rule::live_actions)
+        .filter_map(RuleAction::game)
+        .collect();
+    games.sort_unstable();
+    games.dedup();
+    games
+}
+
+/// The shortest round of games that start each other over when the visit
+/// begins, from `game` back to it through at least one other game: `[game,
+/// b, ..., game]`, or `None` where there is none. A game that starts only
+/// itself over is said apart.
+fn arrival_loop<'a>(record: &'a RoomRecord, game: &'a str) -> Option<Vec<&'a str>> {
+    let starts = |name: &str| -> Vec<&'a str> {
+        match record.generators.get_key_value(name) {
+            Some((_, root)) => match &root.kind {
+                GeneratorKind::Rules(params) => started_on_arrival(params)
+                    .into_iter()
+                    .filter_map(|next| record.generators.get_key_value(next))
+                    .map(|(key, _)| key.as_str())
+                    .collect(),
+                _ => Vec::new(),
+            },
+            None => Vec::new(),
+        }
+    };
+    let mut came_from: std::collections::BTreeMap<&str, &str> = Default::default();
+    let mut queue = std::collections::VecDeque::new();
+    for next in starts(game) {
+        if next != game && !came_from.contains_key(next) {
+            came_from.insert(next, game);
+            queue.push_back(next);
+        }
+    }
+    while let Some(at) = queue.pop_front() {
+        for next in starts(at) {
+            if next == game {
+                let mut round = vec![game, at];
+                let mut back = at;
+                while let Some(&before) = came_from.get(back) {
+                    if before == game {
+                        break;
+                    }
+                    round.push(before);
+                    back = before;
+                }
+                round[1..].reverse();
+                round.push(game);
+                return Some(round);
+            }
+            if !came_from.contains_key(next) {
+                came_from.insert(next, at);
+                queue.push_back(next);
+            }
+        }
+    }
+    None
+}
+
+/// The check for the game `game` as a whole (#2019, the agent's `play
+/// check` and the World Editor's Rules piece): the item of that name, read
+/// as the runtime will run it (round 2, #2020).
+///
+/// - **Problems** - it will not work: it holds what this build does not
+///   know (named), or no rules; a rule names a piece that is not in the
+///   world, an area that holds no zone of the role Area, a game that is no
+///   game, a hunt or a course no piece of the world carries, or a timer no
+///   game starts; an `entered` or `left` trigger names no area; a game's
+///   rules are nested inside another piece, where they do nothing.
+/// - **Warnings** - it may not do what was meant: a piece it shows or hides
+///   is not placed, or not placed one by one; an order of one area;
+///   actions for a wrong step on a trigger that has none; an area with a
+///   course, a gate order or bodies set, which it ignores; parts hung under
+///   the game, which are never built; a loop it can see - the game starting
+///   itself over when the visit begins, or games starting each other over
+///   then in a round.
+///
+/// Empty for a name the world has no item of, or an item holding no game.
+pub fn check_game(record: &RoomRecord, game: &str) -> PlayReport {
+    let mut report = PlayReport {
+        name: game.to_owned(),
+        ..Default::default()
+    };
+    let Some(root) = record.generators.get(game) else {
+        return report;
+    };
+    let mut nested = Vec::new();
+    nested_rules(root, &mut Vec::new(), &mut nested);
+    if !nested.is_empty() {
+        let at: Vec<PieceAt> = nested
+            .into_iter()
+            .map(|path| PieceAt::new(game, path))
+            .collect();
+        let one = at.len() == 1;
+        report.findings.push(Finding::problem(format!(
+            "A game's rules nested inside another piece do nothing: {} {} here. A game is an \
+             item of its own in the World Editor's list - move {} out to one.",
+            named_list(&at),
+            if one { "is" } else { "are" },
+            if one { "it" } else { "them" },
+        )));
+    }
+    let GeneratorKind::Rules(params) = &root.kind else {
+        report.sort();
+        return report;
+    };
+    let count = params.rules.len();
+    report.summary = Some(format!("{count} rule{}", if count == 1 { "" } else { "s" }));
+    let unknowns = params.unknowns();
+    if !unknowns.is_empty() {
+        report.findings.push(Finding::problem(format!(
+            "This game holds what this build does not know (misspelt, or written by a newer \
+             version of Overlands): {}. It does nothing here, and the world cannot be saved \
+             until that is removed or replaced - in the Raw JSON tab.",
+            named_list(&unknowns)
+        )));
+    }
+    if params.rules.is_empty() {
+        report.findings.push(Finding::problem(
+            "This game has no rules, so it does nothing.",
+        ));
+    }
+    if !root.children.is_empty() {
+        let parts = root.children.len();
+        report.findings.push(Finding::warning(format!(
+            "This game carries {parts} part{} under it, never built: a game draws nothing. \
+             Move {} to an item of its own.",
+            if parts == 1 { "" } else { "s" },
+            if parts == 1 { "it" } else { "them" },
+        )));
+    }
+
+    // What the rules name, and the rules' own shape.
+    let mut pieces = Uses::default();
+    let mut areas = Uses::default();
+    let mut games = Uses::default();
+    let mut hunts = Uses::default();
+    let mut courses = Uses::default();
+    let mut timers = Uses::default();
+    let mut unnamed_timers = Vec::new();
+    let mut no_area = Vec::new();
+    let mut lone_orders = Vec::new();
+    let mut idle_wrong = Vec::new();
+    for (i, rule) in params.rules.iter().enumerate() {
+        let n = i + 1;
+        let when = &rule.when;
+        if matches!(when, RuleTrigger::Entered(_) | RuleTrigger::Left(_)) && when.areas().is_empty()
+        {
+            no_area.push(n);
+        }
+        if when.is_order() && when.areas().len() == 1 {
+            lone_orders.push(n);
+        }
+        if !rule.wrong.is_empty() && !when.is_order() {
+            idle_wrong.push(n);
+        }
+        for area in when.areas() {
+            areas.add(area, n);
+        }
+        if let Some(hunt) = when.hunt() {
+            hunts.add(hunt, n);
+        }
+        if let Some(course) = when.course() {
+            courses.add(course, n);
+        }
+        if let Some(timer) = when.timer() {
+            timers.add(timer, n);
+        }
+        for action in rule.actions() {
+            if let Some(piece) = action.piece() {
+                pieces.add(piece, n);
+            }
+            if let Some(area) = action.area() {
+                areas.add(area, n);
+            }
+            if let Some(game) = action.game() {
+                games.add(game, n);
+            }
+            if let Some(course) = action.course() {
+                courses.add(course, n);
+            }
+            match action {
+                RuleAction::StopTimer(parts) => timers.add(&parts.timer, n),
+                RuleAction::StartTimer(parts) if parts.timer.is_empty() => unnamed_timers.push(n),
+                _ => {}
+            }
+        }
+    }
+    if !no_area.is_empty() {
+        report.findings.push(Finding::problem(format!(
+            "An entered or left trigger names no area, in {}: it never fires.",
+            rule_list(&no_area)
+        )));
+    }
+    let missing = |name: &str, rules: &[usize], as_what: &str| {
+        Finding::problem(format!(
+            "No piece `{name}` is in this world, but it is named {as_what} in {}.",
+            rule_list(rules)
+        ))
+    };
+
+    let (named, unnamed) = pieces.split();
+    if let Some(rules) = unnamed {
+        report.findings.push(Finding::problem(format!(
+            "A show or hide in {} names no piece.",
+            rule_list(&rules)
+        )));
+    }
+    for (name, rules) in named {
+        if !record.generators.contains_key(&name) {
+            report
+                .findings
+                .push(missing(&name, &rules, "to show or hide"));
+            continue;
+        }
+        let mut own = false;
+        let mut copies = false;
+        for placement in &record.placements {
+            if placement.generator_ref() != Some(name.as_str()) {
+                continue;
+            }
+            match placement {
+                Placement::Absolute { .. } => own = true,
+                _ => copies = true,
+            }
+        }
+        let rules = rule_list(&rules);
+        let text = match (own, copies) {
+            (false, false) => format!(
+                "`{name}`, shown or hidden in {rules}, is not placed in the world, so there is \
+                 nothing to show or hide."
+            ),
+            (false, true) => format!(
+                "Only scattered, gridded or instanced copies of `{name}` stand in the world, and \
+                 a rule shows or hides only pieces placed one by one: showing or hiding it in \
+                 {rules} changes nothing."
+            ),
+            (true, true) => format!(
+                "`{name}`, shown or hidden in {rules}, is also scattered, gridded or instanced: \
+                 those copies stay as they are, and only its placements of its own are shown or \
+                 hidden."
+            ),
+            (true, false) => continue,
+        };
+        report.findings.push(Finding::warning(text));
+    }
+
+    let (named, unnamed) = areas.split();
+    if let Some(rules) = unnamed {
+        report.findings.push(Finding::problem(format!(
+            "An area in {} has no name.",
+            rule_list(&rules)
+        )));
+    }
+    // Only an area zone built on a placement of its own is ever entered
+    // (critic L1 of #2019): not one of an unplaced item, nor of scattered,
+    // gridded or instanced copies, nor one hung under a part that is never
+    // built, nor an inert one.
+    let placed = if named.is_empty() {
+        Vec::new()
+    } else {
+        placed_pieces(record, &PlayRoster::of(record), None)
+    };
+    for (name, rules) in named {
+        let Some(item) = record.generators.get(&name) else {
+            report.findings.push(missing(&name, &rules, "as an area"));
+            continue;
+        };
+        if !holds_area(item) {
+            report.findings.push(Finding::problem(format!(
+                "`{name}` is named as an area in {}, but holds no zone with the role Area: it is \
+                 never entered, left or moved to.",
+                rule_list(&rules)
+            )));
+            continue;
+        }
+        let stands = placed.iter().any(|piece| {
+            piece.at.item == name
+                && matches!(piece.kind, GeneratorKind::Zone(zone) if zone.is_area() && !zone.is_inert())
+        });
+        if !stands {
+            let own = record.placements.iter().any(|placement| {
+                matches!(placement, Placement::Absolute { generator_ref, .. } if *generator_ref == name)
+            });
+            let rules = rule_list(&rules);
+            report.findings.push(Finding::warning(if own {
+                format!(
+                    "`{name}`, named as an area in {rules}, stands in the world, but none of its \
+                     area zones is built there - an inert one, or one under a part that is never \
+                     built, is never entered: see that zone's own check."
+                )
+            } else {
+                format!(
+                    "`{name}`, named as an area in {rules}, is not placed one by one in the \
+                     world, so it is never entered, left or moved to."
+                )
+            }));
+        }
+        if let Some(set) = area_ignores(&area_zones(item)) {
+            report.findings.push(Finding::warning(format!(
+                "The area `{name}` has {set} set, which an area ignores: kept, and doing \
+                 nothing."
+            )));
+        }
+    }
+
+    let (named, unnamed) = games.split();
+    if let Some(rules) = unnamed {
+        report.findings.push(Finding::problem(format!(
+            "A start over in {} names no game.",
+            rule_list(&rules)
+        )));
+    }
+    for (name, rules) in named {
+        match record.generators.get(&name).map(|item| &item.kind) {
+            None => report
+                .findings
+                .push(missing(&name, &rules, "as a game to start over")),
+            Some(GeneratorKind::Rules(_)) => {}
+            Some(_) => report.findings.push(Finding::problem(format!(
+                "`{name}` is started over as a game in {}, but it is not a game (a Rules \
+                 piece): nothing starts over.",
+                rule_list(&rules)
+            ))),
+        }
+    }
+
+    for (uses, known, noun, carried_by) in [
+        (
+            hunts,
+            hunt_names(record),
+            "hunt",
+            "No piece of this world belongs to the hunt",
+        ),
+        (
+            courses,
+            course_names(record),
+            "course",
+            "No zone of this world belongs to the course",
+        ),
+    ] {
+        let (named, unnamed) = uses.split();
+        if let Some(rules) = unnamed {
+            report.findings.push(Finding::problem(format!(
+                "A {noun} in {} has no name.",
+                rule_list(&rules)
+            )));
+        }
+        for (name, rules) in named {
+            if !known.contains(&name) {
+                report.findings.push(Finding::problem(format!(
+                    "{carried_by} \"{name}\", which is named in {}.",
+                    rule_list(&rules)
+                )));
+            }
+        }
+    }
+
+    let started: Vec<&str> = record
+        .generators
+        .values()
+        .filter_map(|item| match &item.kind {
+            GeneratorKind::Rules(params) => Some(params),
+            _ => None,
+        })
+        .flat_map(|params| params.rules.iter())
+        .flat_map(Rule::live_actions)
+        .filter_map(|action| match action {
+            RuleAction::StartTimer(parts) => Some(parts.timer.as_str()),
+            _ => None,
+        })
+        .collect();
+    let (named, unnamed) = timers.split();
+    let mut unnamed = unnamed.unwrap_or_default();
+    unnamed.extend(unnamed_timers);
+    unnamed.sort_unstable();
+    unnamed.dedup();
+    if !unnamed.is_empty() {
+        report.findings.push(Finding::problem(format!(
+            "A timer in {} has no name.",
+            rule_list(&unnamed)
+        )));
+    }
+    for (name, rules) in named {
+        if !started.contains(&name.as_str()) {
+            report.findings.push(Finding::problem(format!(
+                "No rule of any game starts the timer \"{name}\", which is waited for or stopped \
+                 in {}.",
+                rule_list(&rules)
+            )));
+        }
+    }
+
+    if !lone_orders.is_empty() {
+        report.findings.push(Finding::warning(format!(
+            "An order of one area, in {}, is a plain entry: name two or more areas, or set the \
+             mode to any.",
+            rule_list(&lone_orders)
+        )));
+    }
+    if !idle_wrong.is_empty() {
+        report.findings.push(Finding::warning(format!(
+            "The actions for a wrong step in {} never run: only an order of areas has a wrong \
+             step.",
+            rule_list(&idle_wrong)
+        )));
+    }
+    let restarts_itself: Vec<usize> = params
+        .rules
+        .iter()
+        .enumerate()
+        .filter(|(_, rule)| {
+            matches!(rule.when, RuleTrigger::VisitBegan(_))
+                && rule
+                    .live_actions()
+                    .any(|action| action.game() == Some(game))
+        })
+        .map(|(i, _)| i + 1)
+        .collect();
+    if !restarts_itself.is_empty() {
+        report.findings.push(Finding::warning(format!(
+            "This game starts itself over when the visit begins, in {}, and starting over \
+             begins the visit again: a loop, cut short in every step.",
+            rule_list(&restarts_itself)
+        )));
+    }
+    if let Some(round) = arrival_loop(record, game) {
+        let mut chain = format!("`{}` starts `{}` over", round[0], round[1]);
+        for name in &round[2..] {
+            chain.push_str(&format!(", which starts `{name}` over"));
+        }
+        report.findings.push(Finding::warning(format!(
+            "When the visit begins, games start each other over in a loop: {chain}. Each start \
+             over begins the visit again, so the loop is cut short in every step."
         )));
     }
     report.sort();
@@ -1805,5 +2437,431 @@ mod tests {
             "a, b, c, d and 2 more"
         );
         assert_eq!(PieceAt::new("arch", vec![0, 2]).to_string(), "`arch` /0/2");
+    }
+
+    // -----------------------------------------------------------------
+    // A game's rules and areas (#2019)
+    // -----------------------------------------------------------------
+
+    use crate::pds::{
+        CourseParts, EnterMode, EnteredParts, GameParts, HuntParts, LeftParts, NoParts, PieceParts,
+        SoundParts, StartTimerParts, TimerParts,
+    };
+
+    fn game(rules: Vec<Rule>) -> Generator {
+        Generator::from_kind(GeneratorKind::Rules(RulesParams {
+            rules,
+            ..Default::default()
+        }))
+    }
+
+    fn area() -> Generator {
+        zone("", ZoneRole::Area, 1)
+    }
+
+    fn visit() -> RuleTrigger {
+        RuleTrigger::VisitBegan(NoParts::default())
+    }
+
+    fn entered(areas: &[&str], mode: EnterMode) -> RuleTrigger {
+        RuleTrigger::Entered(EnteredParts {
+            areas: areas.iter().map(|a| a.to_string()).collect(),
+            mode,
+            ..Default::default()
+        })
+    }
+
+    fn show(piece: &str) -> RuleAction {
+        RuleAction::Show(PieceParts {
+            piece: piece.into(),
+            ..Default::default()
+        })
+    }
+
+    fn hide(piece: &str) -> RuleAction {
+        RuleAction::Hide(PieceParts {
+            piece: piece.into(),
+            ..Default::default()
+        })
+    }
+
+    fn start_over(game: &str) -> RuleAction {
+        RuleAction::StartOver(GameParts {
+            game: game.into(),
+            ..Default::default()
+        })
+    }
+
+    /// One finding of `severity` holds `needle`, or the failure says what
+    /// was found.
+    fn says(report: &PlayReport, severity: Severity, needle: &str) {
+        assert!(
+            texts(report, severity).iter().any(|t| t.contains(needle)),
+            "no {severity:?} saying {needle:?} in {:#?}",
+            report.findings
+        );
+    }
+
+    /// The locked garden (#2011 game 2): placed pieces, a hunt of two seeds,
+    /// a gate and a golden seed shown and hidden. Ready, with nothing to say.
+    fn garden() -> RoomRecord {
+        record(
+            vec![
+                (
+                    "Garden",
+                    game(vec![
+                        Rule::new(visit(), vec![hide("golden_seed")]),
+                        Rule::new(
+                            RuleTrigger::HuntCompleted(HuntParts {
+                                hunt: "Seeds".into(),
+                                ..Default::default()
+                            }),
+                            vec![
+                                hide("garden_gate"),
+                                show("golden_seed"),
+                                RuleAction::Sound(SoundParts::default()),
+                            ],
+                        ),
+                    ]),
+                ),
+                ("seed", token("Seeds")),
+                ("golden_seed", token("Golden")),
+                ("garden_gate", Generator::default_cuboid()),
+            ],
+            vec![
+                at_x("seed", 0.0),
+                at_x("seed", 5.0),
+                at_x("golden_seed", 10.0),
+                at_x("garden_gate", 20.0),
+            ],
+        )
+    }
+
+    #[test]
+    fn a_game_whose_names_all_stand_is_ready() {
+        let record = garden();
+        assert_eq!(game_names(&record), ["Garden"]);
+        let report = check_game(&record, "Garden");
+        assert!(report.is_clear(), "{:#?}", report.findings);
+        assert_eq!(report.summary.as_deref(), Some("2 rules"));
+        assert_eq!(report.name, "Garden");
+        assert!(check_game(&record, "nowhere").is_clear());
+        assert!(
+            check_game(&record, "seed").is_clear(),
+            "no game, nothing said"
+        );
+    }
+
+    /// Each problem: the game will not work as written.
+    #[test]
+    fn each_problem_of_a_game_is_named() {
+        let mut record = garden();
+        let lamp_gate = record.generators["garden_gate"].clone();
+        record.generators.insert("lamp".into(), lamp_gate);
+        record.placements.push(absolute("lamp"));
+        record.generators.insert(
+            "Broken".into(),
+            game(vec![
+                Rule::new(RuleTrigger::Unknown, vec![show("ghost")]),
+                Rule::new(entered(&["lamp"], EnterMode::Any), vec![start_over("lamp")]),
+                Rule::new(
+                    RuleTrigger::PieceFound(HuntParts {
+                        hunt: "Gold".into(),
+                        ..Default::default()
+                    }),
+                    vec![RuleAction::BackToGate(CourseParts {
+                        course: "Nowhere".into(),
+                        ..Default::default()
+                    })],
+                ),
+                Rule::new(
+                    RuleTrigger::TimerRanOut(TimerParts {
+                        timer: "Escape".into(),
+                        ..Default::default()
+                    }),
+                    vec![start_over("Gone")],
+                ),
+                Rule::new(RuleTrigger::Left(LeftParts::default()), vec![]),
+            ]),
+        );
+        let report = check_game(&record, "Broken");
+        assert!(!report.is_ready());
+        for needle in [
+            "holds what this build does not know (misspelt, or written by a newer version of \
+             Overlands): an `on` value (rule 1's trigger)",
+            "No piece `ghost` is in this world, but it is named to show or hide in rule 1.",
+            "`lamp` is named as an area in rule 2, but holds no zone with the role Area",
+            "`lamp` is started over as a game in rule 2, but it is not a game",
+            "No piece of this world belongs to the hunt \"Gold\", which is named in rule 3.",
+            "No zone of this world belongs to the course \"Nowhere\", which is named in rule 3.",
+            "No rule of any game starts the timer \"Escape\", which is waited for or stopped in \
+             rule 4.",
+            "No piece `Gone` is in this world, but it is named as a game to start over in rule 4.",
+            "An entered or left trigger names no area, in rule 5: it never fires.",
+        ] {
+            says(&report, Severity::Problem, needle);
+        }
+        assert!(texts(&report, Severity::Warning).is_empty(), "{report:#?}");
+
+        // A timer another game starts is started; a game of no rules does
+        // nothing; a game's rules nested in another item do nothing there.
+        record.generators.insert(
+            "Clock".into(),
+            game(vec![Rule::new(
+                visit(),
+                vec![RuleAction::StartTimer(StartTimerParts {
+                    timer: "Escape".into(),
+                    ..Default::default()
+                })],
+            )]),
+        );
+        assert!(
+            !texts(&check_game(&record, "Broken"), Severity::Problem)
+                .iter()
+                .any(|t| t.contains("Escape")),
+            "started by another game"
+        );
+        record.generators.insert("Empty".into(), game(vec![]));
+        says(
+            &check_game(&record, "Empty"),
+            Severity::Problem,
+            "This game has no rules, so it does nothing.",
+        );
+        let mut holder = Generator::default_cuboid();
+        holder.children.push(game(vec![]));
+        record.generators.insert("holder".into(), holder);
+        assert!(game_names(&record).contains(&"holder".to_owned()));
+        says(
+            &check_game(&record, "holder"),
+            Severity::Problem,
+            "A game's rules nested inside another piece do nothing: `holder` /0 is here.",
+        );
+    }
+
+    /// Each warning: the game works, but likely not as meant.
+    #[test]
+    fn each_warning_of_a_game_is_named() {
+        let mut record = garden();
+        for (name, generator) in [
+            ("plate_1", area()),
+            ("plate_2", {
+                let mut plate = zone("loop", ZoneRole::Area, 3);
+                if let GeneratorKind::Zone(params) = &mut plate.kind {
+                    params.vehicles = ZoneVehicles::Air;
+                }
+                plate
+            }),
+            ("unplaced", Generator::default_cuboid()),
+            ("scattered", Generator::default_cuboid()),
+            ("both", Generator::default_cuboid()),
+        ] {
+            record.generators.insert(name.into(), generator);
+        }
+        record.placements.extend([
+            at_x("plate_1", 30.0),
+            at_x("plate_2", 40.0),
+            scatter("scattered"),
+            scatter("both"),
+            absolute("both"),
+        ]);
+        let mut parted = game(vec![
+            Rule::new(entered(&["plate_1"], EnterMode::Order), vec![]),
+            {
+                let mut rule = Rule::new(entered(&["plate_2"], EnterMode::All), vec![]);
+                rule.wrong = vec![hide("unplaced")];
+                rule
+            },
+            Rule::new(
+                visit(),
+                vec![show("scattered"), show("both"), start_over("Tower")],
+            ),
+        ]);
+        parted.children.push(Generator::default_cuboid());
+        record.generators.insert("Tower".into(), parted);
+        let report = check_game(&record, "Tower");
+        assert!(report.is_ready(), "{report:#?}");
+        for needle in [
+            "`unplaced`, shown or hidden in rule 2, is not placed in the world",
+            "Only scattered, gridded or instanced copies of `scattered` stand in the world",
+            "`both`, shown or hidden in rule 3, is also scattered, gridded or instanced",
+            "An order of one area, in rule 1, is a plain entry",
+            "The actions for a wrong step in rule 2 never run",
+            "The area `plate_2` has a course name, a gate order and a choice of bodies set",
+            "This game starts itself over when the visit begins, in rule 3",
+            "This game carries 1 part under it, never built",
+        ] {
+            says(&report, Severity::Warning, needle);
+        }
+        assert!(
+            !texts(&report, Severity::Warning)
+                .iter()
+                .any(|t| t.contains("`plate_1` has")),
+            "an area with nothing set is not warned of"
+        );
+    }
+
+    /// Games that start each other over when the visit begins, in a round
+    /// of three, are a loop to each of them; a chain that ends is none.
+    #[test]
+    fn games_starting_each_other_over_on_arrival_are_a_loop() {
+        let mut record = garden();
+        for (name, next) in [("A", "B"), ("B", "C"), ("C", "A"), ("D", "A")] {
+            record.generators.insert(
+                name.into(),
+                game(vec![Rule::new(visit(), vec![start_over(next)])]),
+            );
+        }
+        says(
+            &check_game(&record, "B"),
+            Severity::Warning,
+            "games start each other over in a loop: `B` starts `C` over, which starts `A` over, \
+             which starts `B` over.",
+        );
+        assert!(
+            !texts(&check_game(&record, "D"), Severity::Warning)
+                .iter()
+                .any(|t| t.contains("loop")),
+            "D starts the round but is not in it"
+        );
+    }
+
+    /// Actions for a wrong step that never runs (a trigger that is not an
+    /// order) start nothing (critic L2 of #2019): no loop of their own, and
+    /// no timer counted as started.
+    #[test]
+    fn a_wrong_step_that_never_runs_starts_nothing() {
+        let mut record = garden();
+        let mut arrival = Rule::new(visit(), vec![]);
+        arrival.wrong = vec![
+            start_over("Idle"),
+            RuleAction::StartTimer(StartTimerParts {
+                timer: "Never".into(),
+                ..Default::default()
+            }),
+        ];
+        let waits = Rule::new(
+            RuleTrigger::TimerRanOut(TimerParts {
+                timer: "Never".into(),
+                ..Default::default()
+            }),
+            vec![],
+        );
+        record
+            .generators
+            .insert("Idle".into(), game(vec![arrival, waits]));
+        let report = check_game(&record, "Idle");
+        assert!(
+            !texts(&report, Severity::Warning)
+                .iter()
+                .any(|t| t.contains("loop")),
+            "{report:#?}"
+        );
+        says(
+            &report,
+            Severity::Problem,
+            "No rule of any game starts the timer \"Never\"",
+        );
+        says(
+            &report,
+            Severity::Warning,
+            "The actions for a wrong step in rule 1 never run",
+        );
+    }
+
+    /// An area named in a rule that never stands built on a placement of
+    /// its own is warned of (critic L1 of #2019): one not placed, one placed
+    /// only as scattered copies, and one placed whose area zone hangs under
+    /// a part this build never builds.
+    #[test]
+    fn an_area_that_never_stands_is_warned_of() {
+        let mut record = garden();
+        let mut buried = Generator::default_cuboid();
+        let mut never_built = Generator::from_kind(GeneratorKind::Unknown);
+        never_built.children.push(area());
+        buried.children.push(never_built);
+        for (name, generator) in [("pool", area()), ("copies", area()), ("buried", buried)] {
+            record.generators.insert(name.into(), generator);
+        }
+        record
+            .placements
+            .extend([scatter("copies"), absolute("buried")]);
+        record.generators.insert(
+            "Paths".into(),
+            game(vec![Rule::new(
+                entered(&["pool", "copies", "buried"], EnterMode::Any),
+                vec![hide("garden_gate")],
+            )]),
+        );
+        let report = check_game(&record, "Paths");
+        assert!(report.is_ready(), "{report:#?}");
+        for needle in [
+            "`pool`, named as an area in rule 1, is not placed one by one in the world",
+            "`copies`, named as an area in rule 1, is not placed one by one in the world",
+            "`buried`, named as an area in rule 1, stands in the world, but none of its area \
+             zones is built there",
+        ] {
+            says(&report, Severity::Warning, needle);
+        }
+
+        // Placed one by one, the area stands, and nothing is said of it.
+        record.placements.push(at_x("pool", 50.0));
+        assert!(
+            !texts(&check_game(&record, "Paths"), Severity::Warning)
+                .iter()
+                .any(|t| t.contains("`pool`")),
+            "a placed area is not warned of"
+        );
+    }
+
+    /// An area belongs to no course: it needs no course name, takes no place
+    /// in a course or its picker however its course is set, and its own
+    /// check warns of what it ignores. Its positions are listed by name.
+    #[test]
+    fn an_area_belongs_to_no_course() {
+        let mut record = good_course();
+        record
+            .generators
+            .insert("pool".into(), zone("loop", ZoneRole::Area, 1));
+        record.generators.insert("plate".into(), area());
+        record.placements.push(at_x("pool", 80.0));
+        assert_eq!(course_names(&record), ["loop"]);
+        let course = check_course(&record, "loop", None);
+        assert!(course.is_clear(), "{course:#?}");
+        assert_eq!(
+            course.summary.as_deref(),
+            Some("1 start, 2 gates, 1 finish")
+        );
+        assert!(
+            !PlayRoster::of(&record).is_active(4, &[]),
+            "never in the roster"
+        );
+        assert!(!renumber_gates(&mut record.clone(), "loop"));
+
+        let pool = check_zone(&record, &PieceAt::new("pool", vec![]), None);
+        assert!(pool.is_ready(), "{pool:#?}");
+        assert_eq!(pool.name, "");
+        says(
+            &pool,
+            Severity::Warning,
+            "This area has a course name set, which an area ignores",
+        );
+        let plate = check_zone(&record, &PieceAt::new("plate", vec![]), None);
+        assert!(plate.is_ready(), "no course is no problem: {plate:#?}");
+        says(&plate, Severity::Warning, "not placed in the world yet");
+
+        let spots = area_spots(&record, None);
+        assert_eq!(
+            spots,
+            [
+                AreaSpot {
+                    name: "plate".into(),
+                    at: vec![],
+                },
+                AreaSpot {
+                    name: "pool".into(),
+                    at: vec![Vec3::new(80.0, 2.0, 0.0)],
+                },
+            ]
+        );
     }
 }

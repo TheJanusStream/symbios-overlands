@@ -395,10 +395,11 @@ pub(super) fn unreadable<T: serde::de::DeserializeOwned>(
 
 /// A set that read but cannot be written back (#1457): the only thing that
 /// changed is the value set at `pointer`, so the fault is in it. A `kind`,
-/// `$type` or string value (a play piece's `"role": "gaet"`, #1987) this
-/// build does not know reads in as `Unknown`, which is never written out -
-/// serde's own sentence names the enum, never the place. A play piece's
-/// unknown field brings its own sentence, which names the field.
+/// `$type`, a rule's `on` or `do` (#2019) or a string value (a play piece's
+/// `"role": "gaet"`, #1987) this build does not know reads in as `Unknown`,
+/// which is never written out - serde's own sentence names the enum, never
+/// the place. A play piece's or a game's unknown field brings its own
+/// sentence, which names the field.
 fn unwritable(error: &str, pointer: &str) -> String {
     let place = if pointer.is_empty() {
         "the record set".to_owned()
@@ -407,8 +408,8 @@ fn unwritable(error: &str, pointer: &str) -> String {
     };
     if error.contains("Unknown cannot be serialized") {
         format!(
-            "{error}: {place} holds a `kind`, `$type` or value this build does not know \
-             (misspelt?), which reads in as Unknown and cannot be written out"
+            "{error}: {place} holds a `kind`, `$type`, `on`, `do` or value this build does not \
+             know (misspelt?), which reads in as Unknown and cannot be written out"
         )
     } else {
         format!("{error} (in {place})")
@@ -1059,6 +1060,64 @@ mod world_tests {
             refused.contains("the value set at /environment/ambient_audio holds a `kind`"),
             "{refused}"
         );
+    }
+
+    /// #2019: a game set with a field this build does not know reads, but
+    /// cannot be written back - the refusal names the field and the value
+    /// set; and one with an action this build does not know reads it in as
+    /// `Unknown`, which the refusal says. The world is left as it was.
+    #[test]
+    fn a_game_this_build_cannot_write_back_is_refused_by_name() {
+        let (mut app, _) = app_in(AGENT);
+        let game = |action: Value, trigger: Value| {
+            json!({
+                "$type": "network.symbios.gen.rules",
+                "rules": [ { "when": trigger, "then": [action] } ],
+            })
+        };
+        let hide = json!({ "do": "hide", "piece": "bars" });
+
+        let field = room_set(
+            app.world_mut(),
+            "/generators/Tower",
+            game(hide.clone(), json!({ "on": "visit_began", "delay": 2 })),
+        )
+        .expect_err("refused");
+        assert!(
+            field.contains("the rules piece field `delay` cannot be serialized")
+                && field.ends_with("(in the value set at /generators/Tower)"),
+            "{field}"
+        );
+
+        let action = room_set(
+            app.world_mut(),
+            "/generators/Tower",
+            game(json!({ "do": "spawn" }), json!({ "on": "visit_began" })),
+        )
+        .expect_err("refused");
+        assert!(
+            action.contains("RuleAction::Unknown cannot be serialized")
+                && action.contains(
+                    "the value set at /generators/Tower holds a `kind`, `$type`, `on`, `do` or \
+                     value this build does not know"
+                ),
+            "{action}"
+        );
+        assert!(
+            !app.world()
+                .resource::<LiveRoomRecord>()
+                .0
+                .generators
+                .contains_key("Tower")
+        );
+
+        let set = room_set(
+            app.world_mut(),
+            "/generators/Tower",
+            game(hide, json!({ "on": "visit_began" })),
+        )
+        .expect("a game this build knows is set");
+        assert_eq!(set["changed"], true);
     }
 
     /// Every line of pretty-printed JSON walks back to its pointer: members,

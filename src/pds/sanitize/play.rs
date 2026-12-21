@@ -29,8 +29,9 @@ use crate::pds::play::{
 };
 use crate::pds::types::Fp3;
 
-/// `raw` as a course or hunt name: cleaned, trimmed and cut, or empty.
-fn play_name(raw: &mut String) {
+/// `raw` as a course or hunt name: cleaned, trimmed and cut, or empty. A
+/// game's hunt, course and timer names too (#2019).
+pub(super) fn play_name(raw: &mut String) {
     *raw = names::clean_name(raw, limits::MAX_PLAY_NAME_CHARS).unwrap_or_default();
 }
 

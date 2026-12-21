@@ -647,6 +647,12 @@ impl GeneratorTreeSource for RoomTreeSource<'_> {
                 names: check::hunt_names(self.record),
                 report: check::check_collectible(self.record, &at),
             }),
+            // A game is checked as a whole, by its item's name (#2019): one
+            // nested in another item is that item's to report.
+            GeneratorKind::Rules(_) => Some(play::PlayFacts {
+                names: check::game_names(self.record),
+                report: check::check_game(self.record, &id.root),
+            }),
             _ => None,
         }
     }
@@ -1030,8 +1036,10 @@ fn sweep_root_refs(record: &mut RoomRecord, deleted_root: &str) {
     record.traits.remove(deleted_root);
 }
 
-/// Point every `Placement` and the `traits` entry that named `from` at
-/// `to`. The RENAME half of the rule [`sweep_root_refs`] documents.
+/// Point every `Placement`, the `traits` entry and every game's rule
+/// reference (#2019) that named `from` at `to`. The RENAME half of the rule
+/// [`sweep_root_refs`] documents - which leaves rule references alone on a
+/// delete: a rule naming a piece that is gone is the check's to report.
 ///
 /// A placement whose `generator_ref` the world compiler cannot resolve
 /// spawns nothing, and `RoomRecord::traits` is keyed on generator name, so
@@ -1048,6 +1056,7 @@ fn retarget_root_refs(record: &mut RoomRecord, from: &str, to: &str) {
     if let Some(traits) = record.traits.remove(from) {
         record.traits.insert(to.to_string(), traits);
     }
+    crate::pds::rules::retarget_rule_refs(record.generators.values_mut(), from, to);
 }
 
 #[cfg(test)]
@@ -1195,6 +1204,80 @@ mod source_facts_tests {
         })));
         let mut visuals = Generator::default_cuboid();
         assert!(!AvatarVisualsTreeSource::new(&mut visuals).ground_is_berlin());
+    }
+
+    /// #2019: an editor rename carries every rule reference to the piece -
+    /// a `piece`, an `areas` entry, an `area`, a `game` - in a game at the
+    /// root and one nested in another item, the game's own name included
+    /// when it is the game renamed; a delete leaves them, for the check to
+    /// name the piece that is gone.
+    #[test]
+    fn a_rename_carries_rule_references_and_a_delete_leaves_them() {
+        use crate::pds::{
+            AreaParts, EnteredParts, GameParts, GeneratorKind, PieceParts, Rule, RuleAction,
+            RuleTrigger, RulesParams,
+        };
+        let game = |lamp: &str, plate: &str, tower: &str| {
+            GeneratorKind::Rules(RulesParams {
+                rules: vec![Rule::new(
+                    RuleTrigger::Entered(EnteredParts {
+                        areas: vec![plate.into(), "other".into()],
+                        ..Default::default()
+                    }),
+                    vec![
+                        RuleAction::Hide(PieceParts {
+                            piece: lamp.into(),
+                            ..Default::default()
+                        }),
+                        RuleAction::MoveTo(AreaParts {
+                            area: plate.into(),
+                            ..Default::default()
+                        }),
+                        RuleAction::StartOver(GameParts {
+                            game: tower.into(),
+                            ..Default::default()
+                        }),
+                    ],
+                )],
+                ..Default::default()
+            })
+        };
+        let mut record = RoomRecord::default();
+        for key in ["lamp", "plate", "other"] {
+            record
+                .generators
+                .insert(key.into(), Generator::default_cuboid());
+        }
+        record.generators.insert(
+            "Tower".into(),
+            Generator::from_kind(game("lamp", "plate", "Tower")),
+        );
+        let mut holder = Generator::default_cuboid();
+        holder
+            .children
+            .push(Generator::from_kind(game("lamp", "plate", "Tower")));
+        record.generators.insert("holder".into(), holder);
+
+        let mut source = RoomTreeSource::new(&mut record);
+        assert!(source.rename_root("lamp", "lantern"));
+        assert!(source.rename_root("plate", "plate 1"));
+        assert!(source.rename_root("Tower", "Keep"));
+        assert_eq!(
+            record.generators["Keep"].kind,
+            game("lantern", "plate 1", "Keep")
+        );
+        assert_eq!(
+            record.generators["holder"].children[0].kind,
+            game("lantern", "plate 1", "Keep")
+        );
+
+        let mut source = RoomTreeSource::new(&mut record);
+        assert!(source.remove_root("lantern").is_some());
+        assert_eq!(
+            record.generators["Keep"].kind,
+            game("lantern", "plate 1", "Keep"),
+            "a delete leaves the references"
+        );
     }
 }
 

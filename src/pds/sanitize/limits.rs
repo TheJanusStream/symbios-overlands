@@ -638,3 +638,21 @@ pub const MAX_COURSES_PER_WORLD: usize = 8;
 /// placement weighs about 214 B in the room's manifest, so 120 of them are
 /// about 25 KiB of the record's budget.
 pub const MAX_COLLECTIBLES_PER_WORLD: usize = 120;
+
+/// A game's rules (#2019, Play Kit 2 phase A). The most rules one game
+/// (one [`RulesParams`](crate::pds::RulesParams) piece) holds; the first
+/// ones are kept. Games 2 to 6 of #2011 need at most six.
+pub const MAX_RULES_PER_GAME: usize = 16;
+/// The most actions a rule runs in its `then`, and again in its `wrong`;
+/// the first ones are kept.
+pub const MAX_RULE_ACTIONS: usize = 8;
+/// The most areas one trigger names; the first ones are kept.
+pub const MAX_RULE_AREAS: usize = 8;
+/// A rule's message, in characters, after it is cleaned as a name is
+/// ([`super::names::clean_name`]): a line on the screen, well inside a
+/// toast's 240.
+pub const MAX_RULE_TEXT_CHARS: usize = 140;
+/// The shortest and the longest a rule's timer runs (s): a second to an
+/// hour.
+pub const MIN_RULE_TIMER_S: u32 = 1;
+pub const MAX_RULE_TIMER_S: u32 = 3600;

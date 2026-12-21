@@ -3,7 +3,9 @@
 //! [`GeneratorKind::Collectible`](super::generator::GeneratorKind::Collectible).
 //!
 //! A **zone** is a volume with a role in a course: its start, one of its
-//! gates (in order), or its finish. A **collectible** is a small token that
+//! gates (in order), or its finish - or an **area** (#2019), which belongs
+//! to no course and sets a game's rules off ([`super::rules`]). A
+//! **collectible** is a small token that
 //! belongs to a hunt. A course and a hunt are not records of their own: they
 //! are the zones that share one `course` name, and the collectibles that
 //! share one `hunt` name, in the same world. What a client does with them
@@ -56,6 +58,23 @@ use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+/// What a set of [`UnknownFields`] belongs to: the words its refusal names
+/// the piece by.
+pub trait FieldsOf {
+    /// The piece, as the refusal names it: "the {NOUN} field `x` cannot be
+    /// serialized".
+    const NOUN: &'static str;
+}
+
+/// A course zone or a collectible: the owner of the [`UnknownFields`] in
+/// [`ZoneParams`] and [`CollectibleParams`], the default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlayPiece;
+
+impl FieldsOf for PlayPiece {
+    const NOUN: &'static str = "course zone or collectible";
+}
+
 /// The fields a play piece carried that this build does not know, by name
 /// (sorted, each once). Their values are not kept: a piece holding any
 /// cannot be written back at all (the refusal of #1111), so nothing would
@@ -67,11 +86,14 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// nothing; otherwise serialising fails with a sentence that names the
 /// fields and says "cannot be serialized", which the save path
 /// ([`unserializable_reason`](super::record_size::unserializable_reason))
-/// turns into its newer-version refusal.
+/// turns into its newer-version refusal. `W` names the piece in that
+/// sentence: a game's rules (#2019) keep theirs as
+/// `UnknownFields<`[`RulesPiece`](super::rules::RulesPiece)`>`, at each of
+/// their levels.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct UnknownFields(Vec<String>);
+pub struct UnknownFields<W = PlayPiece>(Vec<String>, std::marker::PhantomData<W>);
 
-impl UnknownFields {
+impl<W> UnknownFields<W> {
     /// The most field names the refusal lists; the rest are counted.
     const NAMED: usize = 8;
 
@@ -86,7 +108,7 @@ impl UnknownFields {
     }
 }
 
-impl Serialize for UnknownFields {
+impl<W: FieldsOf> Serialize for UnknownFields<W> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         if self.0.is_empty() {
             return s.serialize_map(Some(0))?.end();
@@ -101,34 +123,38 @@ impl Serialize for UnknownFields {
         }
         let fields = if self.0.len() == 1 { "field" } else { "fields" };
         Err(serde::ser::Error::custom(format!(
-            "the course zone or collectible {fields} {list} cannot be serialized: this build \
-             does not know them (misspelt, or written by a newer version of Overlands), and \
-             writing the piece back would drop them"
+            "the {} {fields} {list} cannot be serialized: this build does not know them \
+             (misspelt, or written by a newer version of Overlands), and writing the piece back \
+             would drop them",
+            W::NOUN
         )))
     }
 }
 
-impl<'de> Deserialize<'de> for UnknownFields {
+impl<'de, W> Deserialize<'de> for UnknownFields<W> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct Names;
-        impl<'de> Visitor<'de> for Names {
-            type Value = UnknownFields;
+        struct Names<W>(std::marker::PhantomData<W>);
+        impl<'de, W> Visitor<'de> for Names<W> {
+            type Value = UnknownFields<W>;
 
             fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
                 f.write_str("the members of a play piece")
             }
 
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<UnknownFields, A::Error> {
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<UnknownFields<W>, A::Error> {
                 let mut names = Vec::new();
                 while let Some((name, IgnoredAny)) = map.next_entry::<String, IgnoredAny>()? {
                     names.push(name);
                 }
                 names.sort_unstable();
                 names.dedup();
-                Ok(UnknownFields(names))
+                Ok(UnknownFields(names, std::marker::PhantomData))
             }
         }
-        d.deserialize_map(Names)
+        d.deserialize_map(Names(std::marker::PhantomData))
     }
 }
 
@@ -180,6 +206,15 @@ pub enum ZoneRole {
     Gate,
     /// Entering it after the last gate ends the run with a time.
     Finish,
+    /// An area (#2019): a zone that belongs to no course and only sets a
+    /// game's rules off ([`RulesParams`](super::rules::RulesParams)) - a
+    /// plate, a shrine, a lava pool, a tour marker - named by its piece's
+    /// name in the World Editor's list. It needs no course name and never
+    /// joins a course. Its `course`, `order` and `vehicles` are ignored and
+    /// kept, so a build that gives one a meaning reads it back (the check
+    /// warns where one is set). A build from before it reads `"area"` as
+    /// [`ZoneRole::Unknown`] and refuses to save the world (#1111).
+    Area,
     #[serde(other, skip_serializing)]
     Unknown,
 }
@@ -373,7 +408,8 @@ pub struct ZoneParams {
     /// finish share, at most
     /// [`MAX_PLAY_NAME_CHARS`](crate::pds::sanitize::limits::MAX_PLAY_NAME_CHARS)
     /// characters. Empty (the default, left off the wire) means no course:
-    /// the zone is inert.
+    /// the zone is inert - unless it is an [`ZoneRole::Area`], which
+    /// belongs to no course and ignores this.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub course: String,
     /// Which bodies may run the course. Default any, left off the wire.
@@ -405,18 +441,30 @@ impl Default for ZoneParams {
 }
 
 impl ZoneParams {
-    /// Whether this build ignores the zone: it belongs to no course, or a
-    /// newer client gave it a shape, role or body class this build cannot
-    /// read, or a field it does not know (which may change what the zone
-    /// does: never a guess at the newer meaning). An inert zone starts,
-    /// counts and ends nothing (its children still draw). An unknown look
-    /// alone leaves the zone working.
+    /// Whether this build ignores the zone: it is not an area and belongs
+    /// to no course, or a newer client gave it a shape, role or body class
+    /// this build cannot read, or a field it does not know (which may
+    /// change what the zone does: never a guess at the newer meaning). An
+    /// inert zone starts, counts and ends nothing (its children still
+    /// draw). An unknown look alone leaves the zone working.
     pub fn is_inert(&self) -> bool {
-        self.course.is_empty()
+        (self.course.is_empty() && !self.is_area())
             || self.shape == ZoneShape::Unknown
             || self.role == ZoneRole::Unknown
             || self.vehicles == ZoneVehicles::Unknown
             || !self.unknown.is_empty()
+    }
+
+    /// Whether the zone is an area ([`ZoneRole::Area`]), which belongs to
+    /// no course.
+    pub fn is_area(&self) -> bool {
+        self.role == ZoneRole::Area
+    }
+
+    /// Whether the zone takes its place in its course: it is not inert and
+    /// not an area. What the roster, the run and the course check count.
+    pub fn joins_a_course(&self) -> bool {
+        !self.is_inert() && !self.is_area()
     }
 }
 

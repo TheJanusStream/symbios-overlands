@@ -104,14 +104,15 @@ pub fn outline_lines(volume: &ZoneVolume) -> Vec<(Vec3, Vec3, bool)> {
     lines
 }
 
-/// The words written over a zone: `START`, `GATE 3`, `FINISH`, and `OFF`
-/// after them for a zone that runs nothing. The overlay's stroke font has
+/// The words written over a zone: `START`, `GATE 3`, `FINISH`, `AREA`, and
+/// `OFF` after them for a zone that runs nothing. The overlay's stroke font has
 /// only ASCII, so a course's own name is left to the panel.
 pub fn outline_label(outline: &ZoneOutline) -> String {
     let role = match outline.role {
         ZoneRole::Start => "START".to_owned(),
         ZoneRole::Gate => format!("GATE {}", outline.order),
         ZoneRole::Finish => "FINISH".to_owned(),
+        ZoneRole::Area => "AREA".to_owned(),
         ZoneRole::Unknown => "?".to_owned(),
     };
     if outline.runs {
@@ -131,6 +132,7 @@ pub fn outline_rgb(outline: &ZoneOutline) -> [f32; 3] {
         ZoneRole::Start => [0.3, 0.92, 0.42],
         ZoneRole::Gate => [1.0, 0.72, 0.2],
         ZoneRole::Finish => [0.96, 0.96, 0.96],
+        ZoneRole::Area => [0.45, 0.7, 1.0],
         ZoneRole::Unknown => [0.62, 0.62, 0.62],
     }
 }

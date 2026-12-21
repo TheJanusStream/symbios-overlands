@@ -139,7 +139,8 @@ impl CourseTable {
             ZoneRole::Gate => {
                 shape.gates.insert(order);
             }
-            ZoneRole::Unknown => {}
+            // An area (#2019) is no part of a course.
+            ZoneRole::Area | ZoneRole::Unknown => {}
         }
     }
 
@@ -174,7 +175,7 @@ pub fn sort_entries(entries: &mut [ZoneEntry]) {
             ZoneRole::Finish => 0,
             ZoneRole::Gate => 1,
             ZoneRole::Start => 2,
-            ZoneRole::Unknown => 3,
+            ZoneRole::Area | ZoneRole::Unknown => 3,
         }
     }
     entries.sort_by(|a, b| a.t.total_cmp(&b.t).then(rank(a.role).cmp(&rank(b.role))));
@@ -266,7 +267,7 @@ impl RunMachine {
                         });
                     }
                 }
-                ZoneRole::Unknown => {}
+                ZoneRole::Area | ZoneRole::Unknown => {}
             }
         }
         if let Some(run) = self.run.as_mut() {

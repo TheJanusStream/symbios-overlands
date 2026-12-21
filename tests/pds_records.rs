@@ -813,3 +813,269 @@ fn a_gate_order_reads_wide_and_a_near_white_tint_elides() {
         r#"{"$type":"network.symbios.gen.collectible"}"#
     );
 }
+
+// ---------------------------------------------------------------------------
+// A game's rules (#2019)
+// ---------------------------------------------------------------------------
+
+/// The game the round's brief gives an agent to write, as written.
+fn brief_game() -> serde_json::Value {
+    serde_json::json!({
+      "$type": "network.symbios.gen.rules",
+      "rules": [
+        { "when": { "on": "visit_began" },
+          "then": [ { "do": "hide", "piece": "golden_seed" } ] },
+        { "when": { "on": "hunt_completed", "hunt": "Seeds" },
+          "then": [ { "do": "hide", "piece": "garden_gate" },
+                    { "do": "show", "piece": "golden_seed" },
+                    { "do": "sound", "sound": "fanfare" } ] },
+        { "when": { "on": "entered", "areas": ["plate_1", "plate_2", "plate_3"], "mode": "order" },
+          "then": [ { "do": "hide", "piece": "bars" }, { "do": "stop_timer", "timer": "Escape" } ],
+          "wrong": [ { "do": "sound", "sound": "buzz" } ] },
+        { "when": { "on": "entered", "areas": ["lava"] }, "repeat": "every",
+          "then": [ { "do": "back_to_gate", "course": "Lava Run" } ] },
+        { "when": { "on": "timer_ran_out", "timer": "Escape" },
+          "then": [ { "do": "message", "text": "Time is up" },
+                    { "do": "move_to", "area": "door" },
+                    { "do": "start_over", "game": "Tower" } ] }
+      ]
+    })
+}
+
+/// The JSON an agent writes decodes as written - each trigger and action
+/// where it was put - is no different after the sanitiser, and writes back
+/// exactly as it came.
+#[test]
+fn the_rules_json_an_agent_writes_decodes_as_written() {
+    use symbios_overlands::pds::{
+        EnterMode, Generator, RuleAction, RuleRepeat, RuleSound, RuleTrigger, sanitize_generator,
+    };
+    let game: Generator = serde_json::from_value(brief_game()).expect("decodes");
+    let mut held = game.clone();
+    sanitize_generator(&mut held);
+    assert_eq!(held, game, "the sanitiser changes nothing");
+    let GeneratorKind::Rules(params) = &game.kind else {
+        panic!("a game, not {:?}", game.kind);
+    };
+    assert!(!params.is_inert(), "{:?}", params.unknowns());
+    let rules = &params.rules;
+    assert_eq!(rules.len(), 5);
+    assert!(matches!(rules[0].when, RuleTrigger::VisitBegan(_)));
+    assert_eq!(rules[0].then[0].piece(), Some("golden_seed"));
+    assert_eq!(rules[1].when.hunt(), Some("Seeds"));
+    assert!(matches!(&rules[1].then[2], RuleAction::Sound(p) if p.sound == RuleSound::Fanfare));
+    let RuleTrigger::Entered(plates) = &rules[2].when else {
+        panic!("an entry");
+    };
+    assert_eq!(plates.areas, ["plate_1", "plate_2", "plate_3"]);
+    assert_eq!(plates.mode, EnterMode::Order);
+    assert_eq!(rules[2].then[1].timer(), Some("Escape"));
+    assert!(matches!(&rules[2].wrong[0], RuleAction::Sound(p) if p.sound == RuleSound::Buzz));
+    assert_eq!(rules[3].repeat, RuleRepeat::Every);
+    assert_eq!(rules[3].then[0].course(), Some("Lava Run"));
+    assert_eq!(rules[4].when.timer(), Some("Escape"));
+    assert!(matches!(&rules[4].then[0], RuleAction::Message(p) if p.text == "Time is up"));
+    assert_eq!(rules[4].then[1].area(), Some("door"));
+    assert_eq!(rules[4].then[2].game(), Some("Tower"));
+    assert_eq!(serde_json::to_value(&game).expect("writes"), brief_game());
+}
+
+/// A game holding every trigger and every action, each part set off its
+/// default, writes and reads back as itself, inside a whole room with no
+/// float - each `on` and `do` spelt as the record spells it.
+#[test]
+fn a_game_holding_every_trigger_and_action_round_trips() {
+    use symbios_overlands::pds::{
+        AreaParts, CourseParts, EnterMode, EnteredParts, GameParts, GateParts, Generator,
+        HuntParts, LeftParts, MessageParts, NoParts, PieceParts, Rule, RuleAction, RuleRepeat,
+        RuleSound, RuleTrigger, RulesParams, SoundParts, StartTimerParts, TimerParts,
+    };
+    let course = |name: &str| CourseParts {
+        course: name.into(),
+        ..Default::default()
+    };
+    let hunt = |name: &str| HuntParts {
+        hunt: name.into(),
+        ..Default::default()
+    };
+    let timer = |name: &str| TimerParts {
+        timer: name.into(),
+        ..Default::default()
+    };
+    let piece = |name: &str| PieceParts {
+        piece: name.into(),
+        ..Default::default()
+    };
+    let triggers = vec![
+        RuleTrigger::VisitBegan(NoParts::default()),
+        RuleTrigger::Entered(EnteredParts {
+            areas: vec!["shrine_1".into(), "shrine_2".into()],
+            mode: EnterMode::All,
+            ..Default::default()
+        }),
+        RuleTrigger::Left(LeftParts {
+            areas: vec!["lava".into()],
+            ..Default::default()
+        }),
+        RuleTrigger::PieceFound(hunt("Seeds")),
+        RuleTrigger::HuntCompleted(hunt("Golden")),
+        RuleTrigger::RunStarted(course("Lava Run")),
+        RuleTrigger::RunFinished(course("Lava Run")),
+        RuleTrigger::GatePassed(GateParts {
+            course: "Lava Run".into(),
+            gate: Some(3),
+            ..Default::default()
+        }),
+        RuleTrigger::TimerRanOut(timer("Escape")),
+    ];
+    let actions = vec![
+        RuleAction::Show(piece("bridge")),
+        RuleAction::Hide(piece("bars")),
+        RuleAction::Sound(SoundParts {
+            sound: RuleSound::Bell,
+            ..Default::default()
+        }),
+        RuleAction::Message(MessageParts {
+            text: "The bridge is lit".into(),
+            ..Default::default()
+        }),
+        RuleAction::MoveTo(AreaParts {
+            area: "door".into(),
+            ..Default::default()
+        }),
+        RuleAction::BackToGate(course("Lava Run")),
+        RuleAction::StartTimer(StartTimerParts {
+            timer: "Escape".into(),
+            seconds: 300,
+            ..Default::default()
+        }),
+        RuleAction::StopTimer(timer("Escape")),
+        RuleAction::StopRun(NoParts::default()),
+        RuleAction::StartOver(GameParts {
+            game: "Tower".into(),
+            ..Default::default()
+        }),
+    ];
+    let rules: Vec<Rule> = triggers
+        .into_iter()
+        .enumerate()
+        .map(|(i, when)| {
+            let mut rule = Rule::new(when, vec![actions[i].clone()]);
+            if i == 1 {
+                rule.repeat = RuleRepeat::Every;
+                rule.wrong = vec![actions[9].clone()];
+            }
+            rule
+        })
+        .collect();
+    let game = GeneratorKind::Rules(RulesParams {
+        rules,
+        ..Default::default()
+    });
+    let wire = serde_json::to_string(&game).expect("writes");
+    for word in [
+        "\"on\":\"visit_began\"",
+        "\"on\":\"entered\"",
+        "\"on\":\"left\"",
+        "\"on\":\"piece_found\"",
+        "\"on\":\"hunt_completed\"",
+        "\"on\":\"run_started\"",
+        "\"on\":\"run_finished\"",
+        "\"on\":\"gate_passed\",\"course\":\"Lava Run\",\"gate\":3",
+        "\"on\":\"timer_ran_out\"",
+        "\"do\":\"show\"",
+        "\"do\":\"hide\"",
+        "\"do\":\"sound\",\"sound\":\"bell\"",
+        "\"do\":\"message\"",
+        "\"do\":\"move_to\"",
+        "\"do\":\"back_to_gate\"",
+        "\"do\":\"start_timer\",\"timer\":\"Escape\",\"seconds\":300",
+        "\"do\":\"stop_timer\"",
+        "\"do\":\"stop_run\"",
+        "\"do\":\"start_over\"",
+        "\"mode\":\"all\"",
+        "\"repeat\":\"every\"",
+    ] {
+        assert!(wire.contains(word), "{word} in {wire}");
+    }
+    assert_eq!(
+        serde_json::from_str::<GeneratorKind>(&wire).expect("reads"),
+        game
+    );
+
+    let mut record = RoomRecord::default_for_did(TEST_DID);
+    record
+        .generators
+        .insert("Tower".into(), Generator::from_kind(game.clone()));
+    assert_no_floats(&record);
+    let back: RoomRecord =
+        serde_json::from_str(&serde_json::to_string(&record).expect("writes")).expect("reads");
+    assert_eq!(back.generators["Tower"].kind, game);
+}
+
+/// Defaults stay off the wire: a rule's `repeat` once and `seen_by` the
+/// visitor, an entry's `mode` any, a gate trigger's absent `gate`, an empty
+/// game. Written out, they read back as the same game. A timer's seconds
+/// and a sound's choice are always written.
+#[test]
+fn a_games_defaults_stay_off_the_wire() {
+    use symbios_overlands::pds::{
+        EnteredParts, GateParts, Rule, RuleAction, RuleTrigger, RulesParams, SoundParts,
+        StartTimerParts,
+    };
+    let game = GeneratorKind::Rules(RulesParams {
+        rules: vec![
+            Rule::new(
+                RuleTrigger::Entered(EnteredParts {
+                    areas: vec!["plate".into()],
+                    ..Default::default()
+                }),
+                vec![
+                    RuleAction::Sound(SoundParts::default()),
+                    RuleAction::StartTimer(StartTimerParts {
+                        timer: "Escape".into(),
+                        ..Default::default()
+                    }),
+                ],
+            ),
+            Rule::new(
+                RuleTrigger::GatePassed(GateParts {
+                    course: "Loop".into(),
+                    ..Default::default()
+                }),
+                Vec::new(),
+            ),
+        ],
+        ..Default::default()
+    });
+    let wire = serde_json::to_string(&game).expect("writes");
+    assert_eq!(
+        wire,
+        r#"{"$type":"network.symbios.gen.rules","rules":[{"when":{"on":"entered","areas":["plate"]},"then":[{"do":"sound","sound":"chime"},{"do":"start_timer","timer":"Escape","seconds":60}]},{"when":{"on":"gate_passed","course":"Loop"}}]}"#
+    );
+    let spelt_out = serde_json::json!({
+        "$type": "network.symbios.gen.rules",
+        "rules": [
+            { "when": { "on": "entered", "areas": ["plate"], "mode": "any" },
+              "then": [ { "do": "sound", "sound": "chime" },
+                        { "do": "start_timer", "timer": "Escape", "seconds": 60 } ],
+              "repeat": "once", "seen_by": "visitor" },
+            { "when": { "on": "gate_passed", "course": "Loop", "gate": null } }
+        ]
+    });
+    assert_eq!(
+        serde_json::from_value::<GeneratorKind>(spelt_out).expect("reads"),
+        game
+    );
+
+    let empty = GeneratorKind::Rules(RulesParams::default());
+    assert_eq!(
+        serde_json::to_string(&empty).expect("writes"),
+        r#"{"$type":"network.symbios.gen.rules"}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<GeneratorKind>(r#"{"$type":"network.symbios.gen.rules"}"#)
+            .expect("a bare game reads"),
+        empty
+    );
+}
