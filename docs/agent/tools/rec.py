@@ -53,14 +53,16 @@ import agentlib
 
 def edits(path):
     """Each edit as (pointer, value file, the line's index in the file). Read whole first:
-    `apply` rewrites the file as it goes."""
+    `apply` rewrites the file as it goes. The value file is the line's LAST word, so the
+    pointer may name an item with a space in its name - a game called "The Waking"
+    (#2025) - and a value file's name may hold none."""
     base = os.path.dirname(os.path.abspath(path))
     with open(path) as fh:
         lines = fh.readlines()
     for n, line in enumerate(lines):
         line = line.split("#", 1)[0].strip()
         if line:
-            ptr, f = line.split(None, 1)
+            ptr, f = line.rsplit(None, 1)
             yield ptr, f if os.path.isabs(f) else os.path.join(base, f), n
 
 

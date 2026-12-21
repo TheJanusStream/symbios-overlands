@@ -38,7 +38,10 @@ shell ([../session.md](../session.md#starting)).
 | `wire.py` | import it in a builder: metres to the wire's units, quaternions, `lathe` / `spine` / `sphere` / `mat` / `solid_root` |
 
 An EDITS file holds one `POINTER FILE` line per edit, the file holding the
-value as JSON (relative to the EDITS file). A pointer ending `/-` appends,
+value as JSON (relative to the EDITS file). The file is the line's last
+word, so a pointer may name an item with a space in its name, such as a
+game called `The Waking` (#2025), and a value file's name may hold none. A
+pointer ending `/-` appends,
 and the answer names where it landed (#1470): `apply` rewrites that line of
 EDITS in place to it (`/placements/-` becomes `/placements/150`, the rest of
 the file untouched) and prints `rewrote`, so a re-run sets it instead of

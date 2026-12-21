@@ -189,6 +189,33 @@ class Ride(unittest.TestCase):
 class Apply(unittest.TestCase):
     """rec.py apply's closing CHECK line."""
 
+    def test_a_pointer_may_name_an_item_with_a_space(self):
+        # a game is named as people read it, "The Waking" (#2025): the line was split at its first
+        # space, sending the pointer "/generators/The" and a value file "Waking gen/..."
+        sent = []
+        answer = {"ok": True, "result": {"changed": True, "adjusted_at": [], "z_fighting": [],
+                                         "ignored_at": [],
+                                         "record_size": {"largest": "room", "bytes": 1, "budget_bytes": 2}}}
+
+        def agent(*args):
+            sent.append(args)
+            return answer
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "gen"))
+            with open(os.path.join(d, "gen", "the_waking.json"), "w") as fh:
+                json.dump({"$type": "network.symbios.gen.rules", "rules": []}, fh)
+            edits = os.path.join(d, "EDITS")
+            with open(edits, "w") as fh:
+                fh.write("/generators/The Waking gen/the_waking.json  # the game\n")
+            self.assertEqual([(p, os.path.relpath(f, d)) for p, f, _ in rec.edits(edits)],
+                             [("/generators/The Waking", os.path.join("gen", "the_waking.json"))])
+            with mock.patch.object(rec.agentlib, "agent", agent), \
+                    mock.patch.object(sys, "argv", ["rec.py", "apply", "room", edits]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                rec.main()
+        self.assertEqual([a[1:3] for a in sent if len(a) > 2 and a[1] == "set"],
+                         [("set", "/generators/The Waking")])
+
     def test_a_dropped_key_is_not_called_an_ignored_edit(self):
         # the daemon writes the edit, then names the keys the record has no field for: the edit is live
         answer = {"ok": True, "result": {"changed": True, "adjusted_at": [], "z_fighting": [],

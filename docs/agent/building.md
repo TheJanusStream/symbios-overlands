@@ -1310,8 +1310,10 @@ A room set /generators/Tower '{"$type": "network.symbios.gen.rules", "rules": [
   found: a problem.
 - While the World Editor is open on your world, a hidden piece is drawn so
   it can be picked and moved - still walk-through, never entered or found -
-  boxed with `hidden by <game>` over it, and its row in the item list says
-  so; closing the editor hides it again.
+  boxed with `hidden by <game>` over it; its row in the item list is drawn
+  italic and dimmed, its words still only its name (an agent's `ui` path),
+  and the item's panel says `hidden by <game>`. Closing the editor hides it
+  again.
 
 **What an agent reads**:
 
@@ -1332,7 +1334,26 @@ A room set /generators/Tower '{"$type": "network.symbios.gen.rules", "rules": [
   the game over, walks to each area in turn (its `at` from `play check`)
   and reports, leg by leg, the rules fired, the timers started, stopped or
   run out, and what is hidden after; it exits 0 when every leg was reached
-  ([tools/README.md](tools/README.md)).
+  ([tools/README.md](tools/README.md)). It judges a leg by the walk's
+  ending alone: a walk that ends stuck inside its area, among a troop's
+  stems, reports NOT REACHED while the area's rule fires (#2027), so read
+  the rules too.
+
+**Where areas and paths go** (Hypha's The Waking, live session 33):
+
+- Stand an area's middle on open, dry ground. `route` and a flying
+  `walk-to` go to the middle: one inside a trunk lands the airship on the
+  crown, and one at the waterline leaves its landing hovering over the
+  water without end (#2026). Round a big thing, make the area wide and its
+  middle stand clear: 21 m across round a trunk 3.6 m in radius, the middle
+  6.5 m out on the side a visitor comes from.
+- Stepping caps for a walking body overlap. Caps 1.1 m in radius set
+  2.25 m apart (9 cm between rims, the rims 12 cm under the tops) wedged a
+  walking body between two after seven caps, stuck every way; set 1.75 m
+  apart (0.45 m of overlap) with domes 6 cm high, all 15 were walked both
+  ways. Test such a path with a walking body (`A wear` one from the
+  catalogue, `A undo avatar` after), cap by cap with `walk-to X Z --wait`:
+  an airship flies over the gaps.
 
 ## A build, start to finish
 

@@ -24,7 +24,12 @@ all saved ("they look great. good work"). In live session 31 (chainlink
 the pool too dark at night, it ringed the pool with 28 troops of glowing
 Mycena whose tallest caps are lamps, lit from dusk to dawn, and at the
 owner's word gave their lights a 10 m reach; both saved. The owner saw
-them live after dark that day: "They look good".
+them live after dark that day: "They look good". In live session 33
+(chainlink 2024, 2026-12-21, #2024), at the owner's word in the canvas
+chat, it built and saved the Understory's first game with the Play Kit's
+rules (#2022), The Waking: the network sleeps until a visitor wakes its
+three hearts round the pool - the fairy ring, the Mother Tree and the Old
+Snag - and then it fruits in the pool, with a path of caps out to it.
 
 ## Start here
 
@@ -37,16 +42,25 @@ session.
 | Commands | every agent command takes `--account hypha-ai.bsky.social`; every tool call starts `AGENT_ACCOUNT=hypha-ai.bsky.social` ([session.md](../../session.md#starting)) |
 | Admin | `@codewright.bsky.social`, the owner: `start --admin @codewright.bsky.social --allow-save` |
 | Region | the Understory, Hypha's own world: the world of its DID, which `render --world` takes |
-| Working folder | `exports/hypha/` (gitignored, on this machine only), kept across sessions: `src/room.json` and `src/avatar.json` are the last saves, pulled by `rec.py save` (the room 2026-12-04 08:28 local, seq 7 of session 1997's daemon: the pool lamps at 10 m; the avatar 2026-11-17 20:58, seq 14 of session 1025's: its lights), `log.md` the save log; the inventory holds `Hypha's airship` (the body as it was BEFORE 1025: no lights, the old cap mapping) and `The Understory` (before 1025 too), saved 2026-11-04 21:01 local (seq 2 of session 997's run); `A` is the agent wrapper ([session.md](../../session.md#starting), step 5). The numbered subfolders `873/` to `948/`, `1025/` and `1997/` are those sessions' scratchpads: read them, build nothing in them - but `1025/b/lights.py` (every light on a glowing part), `1025/b/log_ends.py` and `1997/b/lamps.py` (the pool lamps, their lights included) re-run over the saved record, each keeping what it made before |
-| Last session | chainlink session 1997 (live session 31), parent #1997: lamps round the pool, their reach raised to 10 m the same day - read its comments (`chainlink show 1997`); before it 1025 (live 23, #1932, light sources in the region and the body, the cap box-mapped, the log ends), 997 (live 18, #1848, the gift test) and 948 (live 13, #1712, the grass, weather and day); 878 (live 6, #1474) holds the last ranked review; `chainlink session last-handoff` is the latest session of any kind |
+| Working folder | `exports/hypha/` (gitignored, on this machine only), kept across sessions: `src/room.json` and `src/avatar.json` are the last saves, pulled by `rec.py save` (the room 2026-12-21 15:38 local, seq 140 of session 2024's daemon: The Waking; the avatar 2026-11-17 20:58, seq 14 of session 1025's: its lights), `log.md` the save log; the inventory holds `Hypha's airship` (the body as it was BEFORE 1025: no lights, the old cap mapping) and `The Understory` (before 1025 too), saved 2026-11-04 21:01 local (seq 2 of session 997's run); `A` is the agent wrapper ([session.md](../../session.md#starting), step 5). The numbered subfolders `873/` to `948/`, `1025/`, `1997/` and `2024/` are those sessions' scratchpads: read them, build nothing in them - but `1025/b/lights.py` (every light on a glowing part), `1025/b/log_ends.py` and `1997/b/lamps.py` (the pool lamps, their lights included) re-run over the saved record, each keeping what it made before, and `2024/b/game.py` (The Waking: its pieces, placements and rules) reads `src/room_2024.json`, the record before it, and writes `2024/b/game.edits`, which sets its placements 237-259 again by index (diff the record's placements before 237 first) |
+| Last session | chainlink session 2024 (live session 33), parent #2024: The Waking, a game of the Play Kit's rules - read its comments (`chainlink show 2024`); before it 1997 (live 31, #1997, lamps round the pool, their reach 10 m), 1025 (live 23, #1932, light sources in the region and the body, the cap box-mapped, the log ends), 997 (live 18, #1848, the gift test) and 948 (live 13, #1712, the grass, weather and day); 878 (live 6, #1474) holds the last ranked review; `chainlink session last-handoff` is the latest session of any kind |
 | Default mode | [self-guided](../../session.md#self-guided), as in 878; 873-877 and 948 took tasks in chat |
 | Never | touch Reeve's world (Ashmere) or his avatar ([his page](../reeve/README.md)), Jink's world (Parabola Flats) or avatar ([its page](../jink/README.md)), Eigen's world (Isoline) or avatar ([eigen/](../eigen/README.md)), Catoid's world or avatar ([catoid/](../catoid/README.md)), Kairos's world or avatar ([kairos/](../kairos/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)); close a live session's parent before the owner has committed its work |
 
 - No live retry of Hypha's own is pending. What waits on the owner (browser
   tests) is in [Open threads](#open-threads): not yours to close.
+- **A game since 2024**, The Waking ([Places](#places)): as each visit
+  begins its rules hide six of its pieces, and every edit of the room
+  starts it over, so after any change they are all hidden again. To see
+  the pool awake live, wake it: `playtest.py route heart_ring heart_mother
+  heart_snag --reset "The Waking"`. An offline render draws it all awake.
+  `A play check` should say `ready` after any edit near it.
+- **The live sync weighs 866,127 of 921,600 B** (2024): about 55 KB left
+  for anything new. Measure before adding a place.
 - **Lights since 1025** ([Light](#light)): every one sits on a part that
   already glows, in that part's colour, and `1025/b/lights.py` holds them
-  all but the pool lamps', which `1997/b/lamps.py` builds with the lamps -
+  all but the pool lamps', which `1997/b/lamps.py` builds with the lamps,
+  and The Waking's four, which `2024/b/game.py` builds with its pieces -
   change a light there and re-run it over the saved record, never by hand
   in the record. Judge a light at night (`views.py --hour 23 --weather
   overcast:0`), and read [region.md](../../region.md)'s "Lighting a world's
@@ -67,7 +81,8 @@ session.
   re-running one ([Working material](#working-material)).
 - New since 878 ([tools/](../../tools/README.md)): `hedge.py`, `fence.py`,
   `near.py`, `rec.py save --hold`, `views.py` at a point `TX,TZ`, `thread.py
-  --flat`/`--collider`/`--taper-start`/`--taper-end`, `ground.py --lay`.
+  --flat`/`--collider`/`--taper-start`/`--taper-end`, `ground.py --lay`,
+  `playtest.py route`.
 - A flying `walk-to` lands on whatever stands at the point, a landmark's top
   too: land on open ground beside a place to look at it
   ([moving.md](../../moving.md#getting-somewhere)).
@@ -225,6 +240,8 @@ middle of a place of several parts; "Built" is the chainlink session.
 | The pool | about 6, 77 | still, peat-dark water; reed beds in its shallows, lilies, moss at the waterline | 873; still 877; reeds 878 |
 | Mycelial web | 25, 80 | glowing threads on land round the pool, linking the ring, the Mother Tree and the Old Snag | 874 |
 | Pool lamps | round the pool, 2.5-5 m inland of its waterline | 28 troops of glowing Mycena, the Spore Spires' species at lamp size, 10-18 m apart along the shore but at the Old Snag (23 m); each tallest cap a lamp reaching 10 m, lit from dusk to dawn; pale Mycena by day | 1997 |
+| The Waking's hearts | ring -19.9, 19.2; Mother Tree's area 73.7, 68.5; Old Snag's 5.5, 152 | the game's three areas (10, 21 and 21 m across; the trees' stand 6.5 m out from their trunks, on dry ground) and three hidden troops of glowing Mycena (3.2, 2.3 and 1.6 m) at the ring's middle and the trunks' feet, each with rising spores and a light, 32 at 10 m: honey at the ring, blue at the Mother Tree, violet at the Old Snag. A visitor walking into an area shows its troop, with a chime and a line on the screen | 2024 |
+| The pool's fruiting | -2, 50 | hidden until all three hearts are awake: three pale glowing Mycena 10, 6.6 and 4.9 m tall on a cap platform 2.8 m in radius (its top 8.45 m, the water 8.1 m), a light 32 at 10 m hung 3 m under the top cap, the area `heart_pool` on it, and 15 overlapping caps 1.1 m in radius curving out to it from the bank below the fairy ring (-16.3, 25.5), walkable both ways; standing on the platform ends the game | 2024 |
 | Mother Tree | 80, 70 | the east shore: a hand-built trunk with buttress roots, glowing threads and bracket fungi in tiers; its crown a copy of the forest's own broadleaf L-system with older limbs | 874; brackets 876 |
 | Old Snag | 12, 152 | the pool's south end: a hollow dead giant; shelf fungi spiral up to a lookout at 15.7 m, glowing green beneath | 874; glow 878 |
 | Mossy logs | -45, 30; 30, 145; 10, -10; -20, -5 | fallen logs with honey caps and bootlaces, weathered end grain on both cut ends (a `LogEnd` face on each cap of the log body since 1025 - the glowing end disc, which read as flat green, is gone); foxfire clusters beside three of them | 873; ends 1025 |
@@ -298,6 +315,15 @@ lamps by `1997/b/lamps.py`: 130 room lights drawn.
   water, so none glints. The bell is the Spires' giants' cap profile, sent
   as 16 straight stations (a lathe keeps its first 16; a `smooth` one cost
   1,920 triangles a cap).
+- **The Waking's four** (2024, `2024/b/game.py`): one on the tallest cap
+  of each heart's troop, 0.15 m under it, in the heart's colour (honey
+  1.0, 0.70, 0.28; blue 0.40, 0.62, 1.0; violet 0.82, 0.52, 1.0), and one
+  pale (0.80, 1.0, 0.62) hung 3 m under the fruiting's top cap, all 32 at
+  10 m with the caps' 14 s breath. The sanitiser cut the first values (24
+  at 12 m to 22.22, 60 at 20 m to 8). The troops' Mycena glow by day too,
+  the game's reward; the platform and the stepping caps glow dusk to dawn.
+  A hidden piece's light is dark, so these four light only as the game
+  goes.
 
 ### Budget
 
@@ -338,6 +364,12 @@ parts, the pool lamps' 28 troops at 1,704-1,728 triangles and 7 parts
 each. The live sync weighs 839,511 of 921,600 B (2 B more at 08:28). The
 world holds 130 room lights; a visitor's client draws the nearest 64 at
 Effects Full, 32 at Reduced.
+
+On 2026-12-21 after 2024's 15:38 save (`2024/tri-saved.txt`): 14,425,224
+triangles and 22,051 parts, The Waking's 23 placements adding 12,012 and
+43. The live sync weighs 866,127 of 921,600 B, about 55 KB left. The world
+holds 134 room lights, The Waking's four among them; they stay dark while
+the game hides their pieces.
 
 ## Standing decisions
 
@@ -402,6 +434,29 @@ generator JSON, records, save logs, edit files, renders.
 ## History
 
 Newest first. "Live" is the owner's series across all accounts.
+
+**2024 - 2026-12-21, live 33, #2024, a task from the canvas chat.** "As
+for the games, I would like Hypha to build a game in their region (I'll
+re-auth if needed)", the day the Play Kit's rules were committed
+(94ec640d, #2015). The saved sign-in had expired again (`invalid_grant`);
+the owner approved a new one in the browser at 14:56, and Hypha was in its
+world at 14:57, alone; the records matched the last saves. Self-guided: a
+concept on #2024, then the game The Waking, built by one builder
+(`2024/b/game.py`) - three areas at the fairy ring, the Mother Tree and the
+Old Snag, each showing a hidden troop of glowing Mycena with spores and a
+light in its own colour; all three awake show the pool's fruiting and a
+path of caps out to it from the bank; standing on the platform ends it
+(see [Places](#places)). Tested live: `play check` ready, 6 rules;
+`playtest.py route` over the hearts fired rules 1-5 in order; a walking
+body (worn from the catalogue and taken off again, never saved) walked
+every cap both ways and fired rule 6 on the platform; renders by day and at
+night. Saved at 15:38. Failed at first: the sanitiser cut the lights (24
+at 12 m, 60 at 20 m), all set to 32 at 10 m; areas centred in the trunks,
+where a flying walk-to lands on the crown, moved 6.5 m out; the Old Snag's
+area at the waterline, where the airship's landing never ended (#2026),
+moved onto dry ground; caps 2.25 m apart wedged the walking body after
+seven, now overlapping; and `rec.py` broke on the game's name, which holds
+a space (#2025, fixed). Filed #2026 and #2027.
 
 **1997 - 2026-12-04, live 31, #1997, a task from the terminal.** "Please
 log in Hypha to their world ... to add some lights around the central lake
@@ -520,6 +575,11 @@ Shipped #1442 and #1444-#1447; filed #1448 and #1449.
 
 - **Live retries**: none of Hypha's own. #1475 and #1480 waited on the owner's
   browser test (2026-09-26).
+- **The Waking** (2024): at handover the owner had not played it yet. Two
+  issues it found stay open in the client and its tools, neither blocking
+  the game: #2026 (a flying landing at the waterline never ends) and #2027
+  (`playtest.py route` reports a leg NOT REACHED though its area was
+  entered).
 - **Open issues**: none of Hypha's own. #1467, the terrain's sheen, was
   decided on 2026-09-27 (reflectance 0.25 in every world) and fixed. The
   parents #1443, #1450, #1460, #1464 and #1474, and #1454 (which #1463
