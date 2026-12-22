@@ -701,6 +701,7 @@ pub(in crate::catalogue::items) fn solid(mut kind: GeneratorKind) -> GeneratorKi
         | GeneratorKind::Capsule { common: PrimCommon { solid, .. }, .. }
         | GeneratorKind::Cone { common: PrimCommon { solid, .. }, .. }
         | GeneratorKind::Torus { common: PrimCommon { solid, .. }, .. }
+        | GeneratorKind::Bevel { common: PrimCommon { solid, .. }, .. }
         // Superellipsoid carries an analytical collider too (a coarse
         // sampled convex hull), so marking it solid is as cheap here as it
         // is for the box it replaces.

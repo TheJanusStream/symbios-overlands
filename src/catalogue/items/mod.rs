@@ -984,7 +984,10 @@ mod tests {
             "drone_perch [0, 1, 0] steady 900",
             "drone_perch [0, 1, 0] steady 900",
             "drone_perch [0, 1, 0] wobble 8/7s",
+            "energy_node [1, 0, 0] steady 24",
+            "energy_node [1, 1, 0] steady -18",
             "flagpole [0, 1, 0] vane [1, 0, 0]",
+            "floating_cube [0, 1, 0] steady 9",
             "foundry [0, 0, -1] steady -21",
             "foundry [0, 0, -1] steady 10",
             "gantry_crane [-1, 0, 0] Roll",
@@ -1092,10 +1095,14 @@ mod tests {
             "crate_conveyor slide [1, 0, 0] belt 0.625/7.5 from 3.75",
             "crate_conveyor slide [1, 0, 0] belt 0.625/7.5 from 5",
             "crate_conveyor slide [1, 0, 0] belt 0.625/7.5 from 6.25",
+            "floating_cube slide [0, 1, 0] swing 0.05/8s at 0",
             "gantry_crane slide [0, -1, 0] swing 2/13s at 0",
             "gantry_crane slide [0, 0, 1] swing 3/30s at 0",
             "gantry_crane slide [1, 0, 0] swing 4/17s at 0",
             "gantry_crane swell [0.0, 1.0, 0.0] swing 0.5/13s at 0",
+            "light_disc slide [0, 1, 0] swing 0.05/6s at 0",
+            "light_disc slide [0, 1, 0] swing 0.05/6s at 240",
+            "light_disc slide [0, 1, 0] swing 0.05/6s at 300",
         ];
         assert_eq!(got, want);
     }

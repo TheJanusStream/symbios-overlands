@@ -10,6 +10,8 @@
 //! Surfaces use the real procedural generators rather than flat colour: a
 //! polished [`obsidian`] sheen and dead matte [`stone`], with glyphs and
 //! energy carried by [`crate::catalogue::items::util::glow`] emissive trim.
+//! The six props share one glass, one written sign and their claws and cut
+//! blocks, in [`relic`].
 //! Monoliths hum and motes rise over the [`fx`] bed. The theme's blue-glow
 //! accent lives in [`crate::seeded_defaults::room::accent`].
 
@@ -36,6 +38,7 @@ pub mod dead_pylon;
 pub mod glyph_rubble;
 
 pub mod fx;
+mod relic;
 
 use super::util::{tile, tiles_per_metre};
 
