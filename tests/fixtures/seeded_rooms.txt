@@ -1,5 +1,5 @@
 seed 1	54ae2f19f077c9dc	18 generators
-seed 2	a4085a688e96bb45	24 generators
+seed 2	76d6ad42d9779800	24 generators
 seed 3	dbf4ba76de6a5e6b	25 generators
 seed 4	c7331187462a090f	28 generators
 seed 5	95a403778e436993	31 generators

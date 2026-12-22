@@ -29,7 +29,7 @@ use super::fx;
 // ---------------------------------------------------------------------------
 
 /// A plain box.
-pub(super) fn slab(
+pub(in crate::catalogue::items) fn slab(
     size: [f32; 3],
     at: [f32; 3],
     coat: impl Into<SovereignMaterialSettings>,
@@ -38,7 +38,7 @@ pub(super) fn slab(
 }
 
 /// A box whose upright edges are worn round, by `edge`.
-pub(super) fn worn(
+pub(in crate::catalogue::items) fn worn(
     size: [f32; 3],
     edge: f32,
     at: [f32; 3],
@@ -50,7 +50,7 @@ pub(super) fn worn(
 
 /// A [`worn`] box standing on `sole` that leans in as it rises: its top is
 /// narrower by the share `lean` on X and on Z.
-pub(super) fn battered(
+pub(in crate::catalogue::items) fn battered(
     size: [f32; 3],
     sole: [f32; 3],
     lean: [f32; 2],
@@ -84,7 +84,7 @@ pub(super) fn block(
 
 /// A superellipsoid in `mesh` rings by segments, `square` its two exponents:
 /// 1 is round, toward 0.2 a box.
-pub(super) fn cushion(
+pub(in crate::catalogue::items) fn cushion(
     half: [f32; 3],
     square: [f32; 2],
     mesh: [u32; 2],
@@ -95,7 +95,7 @@ pub(super) fn cushion(
 }
 
 /// A round boss: an ellipsoid in `mesh` rings by segments.
-pub(super) fn boss(
+pub(in crate::catalogue::items) fn boss(
     half: [f32; 3],
     mesh: [u32; 2],
     at: [f32; 3],
@@ -120,7 +120,7 @@ pub(super) fn drum(
 }
 
 /// A cone that points down: a tooth, a foot.
-pub(super) fn tooth(
+pub(in crate::catalogue::items) fn tooth(
     radius: f32,
     height: f32,
     sides: u32,
@@ -173,7 +173,7 @@ pub(super) fn disc(
 
 /// A ring of `radius`, `thick` its cord's own radius, in `mesh` sides of the
 /// cord by sides of the ring. It lies level; [`upright`] stands it up.
-pub(super) fn hoop(
+pub(in crate::catalogue::items) fn hoop(
     [radius, thick]: [f32; 2],
     mesh: [u32; 2],
     at: [f32; 3],
@@ -192,7 +192,7 @@ pub(super) fn hoop(
 }
 
 /// A round limb through `stations` of x, y, z and thickness.
-pub(super) fn limb(
+pub(in crate::catalogue::items) fn limb(
     stations: &[[f32; 4]],
     mesh: [u32; 2],
     coat: impl Into<SovereignMaterialSettings>,
@@ -201,13 +201,13 @@ pub(super) fn limb(
 }
 
 /// `part` with its rotation set to `turn`.
-pub(super) fn tipped(mut part: Generator, turn: Fp4) -> Generator {
+pub(in crate::catalogue::items) fn tipped(mut part: Generator, turn: Fp4) -> Generator {
     part.transform.rotation = turn;
     part
 }
 
 /// The turn that stands a level [`hoop`] up to face the front.
-pub(super) fn upright() -> Fp4 {
+pub(in crate::catalogue::items) fn upright() -> Fp4 {
     quat_x(FRAC_PI_2)
 }
 
@@ -219,7 +219,12 @@ pub(super) fn round_x() -> Fp4 {
 /// A group of parts drawn round the origin, sized, turned and set down at
 /// `to`. The parts stay beside one another: a parent's scale would stretch
 /// what is nested in it.
-pub(super) fn carried(parts: Vec<Generator>, to: [f32; 3], turn: Fp4, size: f32) -> Vec<Generator> {
+pub(in crate::catalogue::items) fn carried(
+    parts: Vec<Generator>,
+    to: [f32; 3],
+    turn: Fp4,
+    size: f32,
+) -> Vec<Generator> {
     parts
         .into_iter()
         .map(|mut part| {
@@ -452,7 +457,11 @@ pub(super) fn palm_roof(
 
 /// A stone bowl of embers on a waisted foot, `size` times its usual 0.67 m,
 /// lighting the ground if it is given a `light`.
-pub(super) fn brazier(foot: [f32; 3], size: f32, light: Option<Lamp>) -> Vec<Generator> {
+pub(in crate::catalogue::items) fn brazier(
+    foot: [f32; 3],
+    size: f32,
+    light: Option<Lamp>,
+) -> Vec<Generator> {
     let outline = [
         (0.0, 0.0),
         (0.26, 0.0),
@@ -489,7 +498,7 @@ pub(super) fn brazier(foot: [f32; 3], size: f32, light: Option<Lamp>) -> Vec<Gen
 
 /// The fire over a [`brazier`] of `size` at `foot`: flames and what they
 /// throw up.
-pub(super) fn blaze(foot: [f32; 3], size: f32, seed: u64) -> [Generator; 2] {
+pub(in crate::catalogue::items) fn blaze(foot: [f32; 3], size: f32, seed: u64) -> [Generator; 2] {
     let [x, y, z] = plus(foot, [0.0, 0.82 * size, 0.0]);
     [
         fx::sacred_flame([x, y, z], 0.8 * size, seed),

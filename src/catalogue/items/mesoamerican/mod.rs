@@ -38,9 +38,9 @@ pub mod clay_pots;
 pub mod maize_granary;
 
 pub(super) mod coats;
-mod figures;
+pub(super) mod figures;
 pub mod fx;
-mod masonry;
+pub(super) mod masonry;
 mod street_painted;
 
 use crate::seeded_defaults::{ProsperityBand, ProsperityTier};

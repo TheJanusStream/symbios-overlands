@@ -13,7 +13,9 @@ use crate::catalogue::items::util::{
 use crate::pds::{Fp3, Fp4, Generator, SovereignMaterialSettings};
 
 use super::coats::Coat;
-use super::masonry::{boss, carried, cushion, cut_round, disc, drum, limb, thrown, tipped, tooth};
+use super::masonry::{
+    boss, carried, cushion, cut_round, disc, drum, limb, slab, thrown, tipped, tooth, worn,
+};
 
 // ---------------------------------------------------------------------------
 // Feathers
@@ -98,7 +100,7 @@ impl Plume {
 
 /// A fan of feathers, the longest in the middle.
 #[derive(Clone, Copy)]
-pub(super) struct Crest {
+pub(in crate::catalogue::items) struct Crest {
     /// What it fans out from, and how far from there its feathers start.
     pub at: [f32; 3],
     pub hub: f32,
@@ -337,6 +339,89 @@ pub(super) fn serpent(
     parts
 }
 
+/// The rain god's mask, `size` times 1.46 m wide, looking to the front from
+/// `at`, its middle: scrolled brows over round eyes, a row of teeth, a flare
+/// at either ear and the long nose that curls up before them.
+pub(in crate::catalogue::items) fn rain_god(at: [f32; 3], size: f32) -> Vec<Generator> {
+    let mut parts = vec![worn([1.46, 1.10, 0.34], 0.05, [0.0; 3], Coat::Blue)];
+    for e in [-1.0, 1.0] {
+        let mut stone = |half: [f32; 3], square: f32, mesh: [u32; 2], at: [f32; 3], coat: Coat| {
+            parts.push(cushion(
+                half,
+                [square; 2],
+                mesh,
+                [e * at[0], at[1], at[2]],
+                coat,
+            ));
+        };
+        stone(
+            [0.24, 0.21, 0.10],
+            0.45,
+            [8, 14],
+            [0.36, 0.13, -0.18],
+            Coat::LimePaint,
+        );
+        stone(
+            [0.115, 0.125, 0.08],
+            1.0,
+            [8, 12],
+            [0.34, 0.09, -0.26],
+            Coat::Obsidian,
+        );
+        stone(
+            [0.13, 0.24, 0.12],
+            0.4,
+            [8, 14],
+            [0.70, -0.10, -0.10],
+            Coat::OchrePaint,
+        );
+        stone(
+            [0.07, 0.12, 0.08],
+            0.6,
+            [8, 12],
+            [0.70, -0.10, -0.20],
+            Coat::BluePaint,
+        );
+        let brow = [
+            [e * 0.10, 0.30, -0.20, 0.055],
+            [e * 0.34, 0.42, -0.22, 0.070],
+            [e * 0.60, 0.34, -0.20, 0.060],
+            [e * 0.66, 0.16, -0.18, 0.045],
+            [e * 0.58, 0.08, -0.18, 0.03],
+        ];
+        parts.push(limb(&brow, [8, 3], Coat::RedPaint));
+    }
+    parts.push(cushion(
+        [0.46, 0.17, 0.09],
+        [0.35; 2],
+        [8, 16],
+        [0.0, -0.36, -0.16],
+        Coat::RedPaint,
+    ));
+    for i in 0..6 {
+        let long = if i % 5 == 0 { 0.17 } else { 0.13 };
+        let along = -0.325 + 0.13 * i as f32;
+        parts.push(slab([0.095, long, 0.09], [along, -0.30, -0.23], Coat::Bone));
+    }
+    let nose = [
+        [0.0, 0.10, -0.14, 0.13],
+        [0.0, 0.02, -0.34, 0.125],
+        [0.0, -0.12, -0.55, 0.115],
+        [0.0, -0.10, -0.78, 0.10],
+        [0.0, 0.08, -0.88, 0.085],
+        [0.0, 0.22, -0.80, 0.065],
+        [0.0, 0.22, -0.68, 0.04],
+    ];
+    parts.push(limb(&nose, [10, 4], Coat::LimePaint));
+    parts.push(boss(
+        [0.10, 0.10, 0.05],
+        [6, 12],
+        [0.0, 0.36, -0.19],
+        Coat::OchrePaint,
+    ));
+    carried(parts, at, id_quat(), size)
+}
+
 /// The sun, a face of beaten gold among its rays, its disc of `radius`.
 pub(super) fn sun(at: [f32; 3], radius: f32) -> Vec<Generator> {
     let r = radius;
@@ -460,7 +545,7 @@ pub(super) fn flare(at: [f32; 3], turn: Fp4, [radius, deep]: [f32; 2], coat: Coa
 
 /// A round-bellied jar.
 #[derive(Clone, Copy)]
-pub(super) struct Jar {
+pub(in crate::catalogue::items) struct Jar {
     pub foot: [f32; 3],
     pub radius: f32,
     pub height: f32,
@@ -470,7 +555,7 @@ pub(super) struct Jar {
 }
 
 /// A plain one; the others are drawn from it.
-pub(super) const JAR: Jar = Jar {
+pub(in crate::catalogue::items) const JAR: Jar = Jar {
     foot: [0.0; 3],
     radius: 0.3,
     height: 0.5,
@@ -532,7 +617,7 @@ impl Jar {
 }
 
 /// A cob of maize, lying along `turn` and tilted up by `tilt`.
-pub(super) fn cob(
+pub(in crate::catalogue::items) fn cob(
     at: [f32; 3],
     turn: f32,
     tilt: f32,

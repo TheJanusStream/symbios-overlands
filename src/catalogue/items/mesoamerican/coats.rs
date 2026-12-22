@@ -254,7 +254,7 @@ fn coals() -> SovereignMaterialSettings {
 }
 
 /// Palm leaves or straw laid in courses, `scale` tiles to a metre.
-pub(super) fn straw(color: [f32; 3], scale: f32) -> SovereignMaterialSettings {
+pub(in crate::catalogue::items) fn straw(color: [f32; 3], scale: f32) -> SovereignMaterialSettings {
     textured(
         0.95,
         0.0,
@@ -289,7 +289,7 @@ fn field_stone() -> SovereignMaterialSettings {
 }
 
 /// Maize, by turns yellow, white and black.
-pub(super) fn maize(i: usize) -> SovereignMaterialSettings {
+pub(in crate::catalogue::items) fn maize(i: usize) -> SovereignMaterialSettings {
     const GRAINS: [[f32; 3]; 3] = [[0.86, 0.52, 0.08], [0.80, 0.66, 0.40], [0.30, 0.05, 0.07]];
     finish(GRAINS[i % GRAINS.len()], 0.55, 0.0)
 }
