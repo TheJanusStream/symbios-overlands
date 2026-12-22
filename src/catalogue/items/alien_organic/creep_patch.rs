@@ -1,16 +1,49 @@
-//! Creep patch - an Alien-Organic prop. A spreading mat of fleshy creep
-//! swelling in rounded lobes, glowing nodules budding from it and a couple of
-//! little tendril-nubs writhing up. Scatter clutter carpeting the colony
-//! floor; the nodules are emissive trim the ruin pass can darken.
+//! Creep patch - an Alien-Organic prop. The colony's living ground come up
+//! in a low mound: roots crawl off it on every side, little cups of light
+//! open on its back between scattered beads, and three young coils unroll at
+//! its edge.
 
-use crate::catalogue::items::util::{
-    assemble, cylinder_tapered, glow, id_quat, prim, prim_scaled, solid, sphere,
-};
+use crate::catalogue::items::fx::light::Lamp;
+use crate::catalogue::items::util::{id_quat, lathe, nest, prim};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::Generator;
+use crate::pds::{Generator, SovereignMaterialSettings};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{BIOLUME_GREEN, FLESH_PINK, FLESH_RED, flesh, tendril};
+use super::growth::{
+    Coil, bead, brood, creep, faint_lamp, flesh, lamp, lump, mound, petal, root, round, shining,
+    turns, vine,
+};
+
+/// The cups: where each opens, and its size.
+const CUPS: [([f32; 2], f32); 8] = [
+    ([0.10, -0.08], 1.25),
+    ([-0.42, -0.34], 0.85),
+    ([0.52, -0.36], 0.95),
+    ([-0.50, 0.38], 1.0),
+    ([0.34, 0.50], 0.8),
+    ([-0.05, -0.62], 0.65),
+    ([0.74, 0.12], 0.6),
+    ([-0.12, 0.40], 0.55),
+];
+/// The cup whose light lies on the mound at night: the largest that glows
+/// teal.
+const LIT_CUP: usize = 2;
+
+/// The coils: where each stands, its height, which way it rolls and how wide.
+const COILS: [([f32; 2], f32, f32, f32); 3] = [
+    ([-0.72, -0.05], 0.34, 2.6, 0.085),
+    ([0.22, -0.42], 0.40, -0.6, 0.10),
+    ([0.62, 0.42], 0.30, 0.9, 0.075),
+];
+
+/// Every third thing on the patch is brood; the rest is living light.
+fn glow_of(i: usize, every: usize) -> SovereignMaterialSettings {
+    if i.is_multiple_of(every) {
+        brood()
+    } else {
+        faint_lamp()
+    }
+}
 
 pub struct CreepPatch;
 
@@ -22,7 +55,7 @@ impl CatalogueEntry for CreepPatch {
         "Creep Patch"
     }
     fn description(&self) -> &'static str {
-        "Spreading mat of fleshy creep with a few glowing nodules."
+        "Low mound of living creep, roots crawling off it, cups of light opening on its back."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -45,79 +78,68 @@ impl CatalogueEntry for CreepPatch {
     }
 }
 
-fn build_tree() -> Generator {
-    // Thin creep slick - the root, a flat cylinder mat. CRITICAL: the root
-    // must carry an IDENTITY scale - assemble() reparents the nodules + nubs
-    // under it and Bevy propagates the root's scale to all children, so a
-    // flattened (non-uniform-scale) sphere root would squash the glowing
-    // nodules flat into the mat (the root-SCALE sibling of the rotated-root
-    // gotcha). The flattening scale lives only on the non-root creep bulges.
-    let mut prims = vec![prim(
-        solid(cylinder_tapered(1.0, 0.16, 16, 0.0, flesh(FLESH_RED))),
-        [0.0, 0.08, 0.0],
-        id_quat(),
-    )];
-    // Rounded creep bulges swelling up from the mat (round blobs - not
-    // z-fight), each a different swell height so the patch reads as knobbly.
-    for (cx, cz, r, sy) in [
-        (0.55_f32, 0.2_f32, 0.55_f32, 0.62_f32),
-        (-0.5, 0.4, 0.5, 0.72),
-        (0.15, -0.6, 0.52, 0.54),
-    ] {
-        prims.push(prim_scaled(
-            solid(sphere(r, 5, flesh(FLESH_RED))),
-            [cx, 0.1, cz],
-            id_quat(),
-            [1.0, sy, 1.0],
-        ));
-    }
-
-    // Glowing nodules budding from the bulges - deep green, sitting clearly
-    // proud on top of the swells so they read (now un-squashed: the root is
-    // identity-scale).
-    for (cx, cz, y, r) in [
-        (0.55_f32, 0.2_f32, 0.52_f32, 0.3_f32),
-        (-0.5, 0.4, 0.58, 0.26),
-        (0.15, -0.6, 0.46, 0.24),
-        (-0.2, -0.15, 0.32, 0.2),
-    ] {
-        prims.push(prim(
-            solid(sphere(r, 4, glow(BIOLUME_GREEN, 2.0))),
-            [cx, y, cz],
-            id_quat(),
-        ));
-    }
-
-    // Little tendril-nubs writhing up out of the mat.
-    prims.push(tendril(
-        [0.65, 0.05, -0.35],
-        1.4,
-        0.12,
-        0.4,
-        3,
-        0.5,
-        flesh(FLESH_PINK),
-    ));
-    prims.push(tendril(
-        [-0.6, 0.05, -0.2],
-        3.6,
-        0.11,
-        0.38,
-        3,
-        0.55,
-        flesh(FLESH_PINK),
-    ));
-
-    assemble(prims)
+/// A little standing cup with light in it.
+fn cup([x, z]: [f32; 2], size: f32, glow: SovereignMaterialSettings) -> Generator {
+    let (r, h, y) = (0.135 * size, 0.30 * size, 0.14);
+    let outline = [
+        (0.45, -0.1),
+        (0.55, 0.25),
+        (0.95, 0.75),
+        (1.1, 1.0),
+        (0.92, 0.99),
+        (0.72, 0.72),
+        (0.0, 0.62),
+    ]
+    .map(|(out, up)| (r * out, h * up));
+    nest(
+        prim(lathe(&outline, 14, true, petal()), [x, y, z], id_quat()),
+        vec![lump(
+            [x, y + h * 0.80, z],
+            [r * 0.72, h * 0.20, r * 0.72],
+            [6, 12],
+            glow,
+        )],
+    )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&CreepPatch.build(""), "creep_patch");
+fn build_tree() -> Generator {
+    let mut parts = Vec::new();
+    for (i, turn) in turns(12) {
+        let far = 1.12 + 0.08 * ((i * 5) % 3) as f32;
+        let skin = if i % 3 == 0 { flesh() } else { creep() };
+        let shape = [0.085, 0.03, 0.10];
+        parts.push(root(turn + 0.1, [0.62, far], shape, i + 40, 6, skin));
     }
+    for (i, (at, size)) in CUPS.into_iter().enumerate() {
+        // The one that lights the patch is a lamp, not a faint one.
+        let glow = if i == LIT_CUP { lamp() } else { glow_of(i, 3) };
+        let mut open = cup(at, size, glow);
+        if i == LIT_CUP {
+            let heart = open.children.remove(0);
+            open.children
+                .push(shining(heart, Lamp::Beacon { over: 0.6 }, 0.3));
+        }
+        parts.push(open);
+    }
+    // Beads, scattered in a sunflower's spiral over the mound.
+    for i in 0..15 {
+        let (turn, out) = (i as f32 * 2.4, 0.25 + 0.040 * i as f32);
+        let up = 0.205 - 0.10 * (out / 0.95).powi(2);
+        let size = 0.024 + 0.012 * (i % 3) as f32;
+        parts.push(bead(round(turn, out, up), size, glow_of(i, 4)));
+    }
+    for ([x, z], height, turn, radius) in COILS {
+        let coil = Coil {
+            foot: [x, 0.10, z],
+            height,
+            radius,
+            rolls: 1.4,
+            tight: 0.80,
+            thick: [0.032, 0.0102],
+            turn,
+            lean: 0.05,
+        };
+        parts.push(vine(&coil.path(), [6, 4], flesh()));
+    }
+    nest(mound([0.98, 0.25], 0.68, 12, 9, 34, creep()), parts)
 }

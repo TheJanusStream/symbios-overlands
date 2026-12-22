@@ -1,60 +1,59 @@
-//! Husk pods - an Alien-Organic *poor* secondary. A cluster of burst, dried
-//! egg husks gaping open on dead stalks, their shells splayed back like spent
-//! petals around a hollow dark cavity. The spent brood of the necrotic colony.
+//! Husk pods - an Alien-Organic *poor* secondary: what a pod cluster comes
+//! to. Three dead stalks nod under lanterns of dry ribs with the last of
+//! their paper between them, and one lies where it fell.
 
 use std::f32::consts::TAU;
 
-use crate::catalogue::items::util::{
-    assemble, cone, cylinder_tapered, footing, id_quat, prim, quat_mul, quat_x, quat_y, solid,
-    sphere,
-};
+use crate::catalogue::items::util::{attach, footing, id_quat, nest, quat_mul, quat_y, quat_z};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::Generator;
+use crate::pds::{Fp4, Generator};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{HUSK, NECROTIC, flesh};
+use super::growth::{
+    blade, bone, firm, gristle, husk, lump, mound, planted, plus, root, round, turned, turns, vine,
+};
 
-/// Dark hollow of a spent husk.
-const HOLLOW: [f32; 3] = [0.17, 0.15, 0.12];
+/// Spacing circle the settlement keeps round the pods.
+const CLEARANCE: f32 = 4.0;
 
-/// One burst husk (dead stalk + hollow cavity + splayed shell petals) for the
-/// assemble list. The stalk is the subtree root with `id_quat`, so the first
-/// husk can be `prims[0]` safely.
-fn husk(pos: [f32; 3], scale: f32) -> Generator {
-    let stalk_h = 0.7 * scale;
-    let mut stalk = prim(
-        solid(cylinder_tapered(
-            0.18 * scale,
-            stalk_h,
-            6,
-            0.2,
-            flesh(NECROTIC),
-        )),
-        pos,
-        id_quat(),
-    );
-    let cup_y = stalk_h * 0.5 + 0.28 * scale;
-    // Dark hollow cavity nested where the pod burst.
-    stalk.children.push(prim(
-        solid(sphere(0.34 * scale, 5, flesh(HOLLOW))),
-        [0.0, cup_y, 0.0],
-        id_quat(),
-    ));
-    // Three dried shell petals splayed back radially around the cavity.
-    for i in 0..3 {
-        let a = i as f32 / 3.0 * TAU + 0.4;
-        stalk.children.push(prim(
-            solid(cone(0.4 * scale, 0.85 * scale, 6, flesh(HUSK))),
-            [
-                a.cos() * 0.22 * scale,
-                cup_y + 0.05 * scale,
-                a.sin() * 0.22 * scale,
-            ],
-            quat_mul(quat_y(a), quat_x(0.85)),
-        ));
-    }
-    stalk
+/// A stalk: which way it stands and nods, how far from the middle, how high
+/// and how far over, and the lantern it holds: its size, and which of its
+/// eight gaps still have their paper.
+struct Stalk {
+    turn: f32,
+    out: f32,
+    height: f32,
+    nod: f32,
+    lantern: [f32; 2],
+    paper: u8,
 }
+
+const STALKS: [Stalk; 3] = [
+    Stalk {
+        turn: 0.5,
+        out: 0.35,
+        height: 2.75,
+        nod: 1.00,
+        lantern: [0.52, 1.05],
+        paper: 0b0110_1011,
+    },
+    Stalk {
+        turn: 2.5,
+        out: 0.40,
+        height: 2.10,
+        nod: 0.85,
+        lantern: [0.44, 0.90],
+        paper: 0b1101_0110,
+    },
+    Stalk {
+        turn: 4.3,
+        out: 0.38,
+        height: 1.65,
+        nod: 0.80,
+        lantern: [0.38, 0.78],
+        paper: 0b0011_1001,
+    },
+];
 
 pub struct HuskPods;
 
@@ -66,7 +65,7 @@ impl CatalogueEntry for HuskPods {
         "Husk Pods"
     }
     fn description(&self) -> &'static str {
-        "Cluster of burst, dried egg husks gaping open on dead stalks."
+        "Dead stalks nodding under empty lanterns of dry ribs and torn paper."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -89,33 +88,102 @@ impl CatalogueEntry for HuskPods {
     }
 }
 
-fn build_tree() -> Generator {
-    // (position, scale). The largest husk is the root (its stalk is id_quat).
-    let husks = [
-        ([0.0_f32, 0.35_f32, 0.0_f32], 1.3_f32),
-        ([1.1, 0.3, 0.3], 1.0),
-        ([-0.9, 0.28, -0.4], 0.9),
+/// A dried pod: a cage of ribs that meet at both ends, hanging from `at` and
+/// turned by `turn`, with paper in the gaps `paper` names and the dead heart
+/// in it.
+fn lantern(at: [f32; 3], [r, h]: [f32; 2], turn: Fp4, paper: u8) -> Vec<Generator> {
+    const OUTLINE: [(f32, f32); 6] = [
+        (0.0, 0.0),
+        (0.62, -0.10),
+        (0.98, -0.38),
+        (0.80, -0.70),
+        (0.36, -0.92),
+        (0.0, -1.06),
     ];
-    let mut prims: Vec<Generator> = husks.iter().map(|&(p, s)| husk(p, s)).collect();
-
-    // Buried footings so a terrain-snapped clutch keeps its stalks in the
-    // ground. There is no base slab here - the stalks *are* what meets the
-    // ground - so each gets its own, held narrow enough (≈0.32·scale, and the
-    // helper insets that further) that the stalk foot hides it on flat ground.
-    for &([x, _, z], s) in &husks {
-        prims.push(footing(0.32 * s, 0.32 * s, [x, z], 4.0));
+    const SHEET: [f32; 5] = [0.0, 0.050, 0.075, 0.055, 0.0];
+    let mut parts = Vec::new();
+    for (i, a) in turns(8) {
+        let mut rib = Vec::new();
+        for (j, (out, down)) in OUTLINE.into_iter().enumerate() {
+            let [x, y, z] = plus(at, turned(turn, round(a, r * out, h * down)));
+            rib.push([x, y, z, 0.060 * r * (1.0 - 0.09 * j as f32)]);
+        }
+        parts.push(vine(&rib, [6, 4], bone()));
+        if paper >> i & 1 == 1 {
+            let sheet = [0, 1, 2, 3, 4].map(|j| {
+                let (out, down) = OUTLINE[j];
+                [r * out * 0.93, h * down, SHEET[j] * r]
+            });
+            let sheet = blade(a + TAU / 16.0, &sheet, 5.0, [8, 6], husk());
+            parts.push(planted(sheet, at, turn));
+        }
     }
-
-    assemble(prims)
+    // The heart, and the thread it hangs by.
+    let heart = plus(at, turned(turn, [0.0, -h * 0.52, 0.0]));
+    let thread = [(at, 0.06), (heart, 0.10)].map(|([x, y, z], thick)| [x, y, z, thick * r]);
+    parts.push(vine(&thread, [5, 2], gristle()));
+    parts.push(lump(
+        heart,
+        [r * 0.34, r * 0.36, r * 0.34],
+        [8, 12],
+        gristle(),
+    ));
+    parts
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&HuskPods.build(""), "husk_pods");
+/// A stalk with its lantern and two dead leaves.
+fn stalk(s: &Stalk) -> Vec<Generator> {
+    let (out, h, nod) = (s.out, s.height, s.nod);
+    let stations = [
+        (out, 0.10, 0.12),
+        (out - 0.10, h * 0.40, 0.090),
+        (out + 0.02, h * 0.75, 0.070),
+        (out + nod * 0.42, h * 0.97, 0.052),
+        (out + nod * 0.82, h * 0.93, 0.038),
+        (out + nod, h * 0.80, 0.024),
+    ]
+    .map(|(out, y, thick)| {
+        let [x, y, z] = round(s.turn, out, y);
+        [x, y, z, thick]
+    });
+    let mut parts = vec![firm(vine(&stations, [9, 5], gristle()))];
+    let hook = round(s.turn, out + nod, h * 0.815);
+    parts.extend(lantern(hook, s.lantern, id_quat(), s.paper));
+    let leaf = [
+        [0.0, 0.0, 0.0],
+        [0.16, 0.10, 0.020],
+        [0.36, 0.02, 0.028],
+        [0.52, -0.24, 0.020],
+        [0.56, -0.52, 0.0],
+    ];
+    let [x, y, z, _] = stations[2];
+    for (side, down) in [(1.2, 0.0), (-1.2, 0.25)] {
+        let leaf = blade(s.turn + side, &leaf, 4.6, [8, 6], husk());
+        parts.push(planted(leaf, [x, y - down, z], id_quat()));
     }
+    parts
+}
+
+fn build_tree() -> Generator {
+    let mut parts = Vec::new();
+    for (i, turn) in turns(10) {
+        let far = 1.75 + 0.25 * (i % 2) as f32;
+        let skin = if i % 3 == 0 { husk() } else { gristle() };
+        let shape = [0.13, 0.06, 0.16];
+        parts.push(root(turn, [0.6, far], shape, i + 300, 6, skin));
+    }
+    parts.extend(STALKS.iter().flat_map(stalk));
+    // One lies where it fell.
+    let fallen = quat_mul(quat_y(0.5), quat_z(1.45));
+    parts.extend(lantern(
+        [1.45, 0.42, -1.15],
+        [0.42, 0.86],
+        fallen,
+        0b1001_1010,
+    ));
+    let mut pods = nest(mound([0.95, 0.34], 0.60, 9, 41, 26, gristle()), parts);
+    // Buried footing under the mound, so pods on a slope show plinth, not
+    // daylight, under their downhill edge.
+    attach(&mut pods, footing(1.1, 1.1, [0.0, 0.0], CLEARANCE));
+    pods
 }

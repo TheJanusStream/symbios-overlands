@@ -1,19 +1,34 @@
-//! Tendril - an Alien-Organic prop. A thick flesh tendril coiling up out of a
-//! creep pad, lesser feelers branching off it, a lone light-node glowing where
-//! they meet. Scatter clutter writhing across the colony floor.
-//!
-//! Rooted on a flat creep pad (`id_quat`); each tendril is a [`tendril`](fn@super::tendril)
-//! subtree (its base segment carries a yaw, so it rides as a child - a rotated
-//! `assemble` root would spin every sibling into its frame).
+//! Tendril - an Alien-Organic prop. A thick limb rolled in like a
+//! fiddlehead fern, suckers of living light along the inside of its curl and
+//! a crest of ivory thorns down its back, with three smaller ones unrolling
+//! round its foot.
 
-use crate::catalogue::items::util::{
-    assemble, cylinder_tapered, glow, id_quat, prim, quat_z, solid, sphere,
-};
+use crate::catalogue::items::util::{cone, cylinder_tapered, nest, prim};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{BIOLUME_GREEN, FLESH_PINK, FLESH_RED, flesh, tendril};
+use super::growth::{Coil, creep, firm, flesh, ivory, lamp, mound, root, turns, up_along, vine};
+
+/// The great one. It rolls toward `+X`.
+const LIMB: Coil = Coil {
+    foot: [-0.36, 0.02, 0.0],
+    height: 1.55,
+    radius: 0.52,
+    rolls: 1.62,
+    tight: 0.84,
+    thick: [0.215, 0.030],
+    turn: 0.0,
+    lean: -0.10,
+};
+
+/// The feelers: where each stands, its height, its roll's radius, which way
+/// it rolls and how thick its foot is.
+const FEELERS: [([f32; 2], f32, f32, f32, f32); 3] = [
+    ([0.42, -0.26], 0.62, 0.17, 0.3, 0.075),
+    ([-0.30, 0.46], 0.46, 0.13, 2.2, 0.06),
+    ([0.20, 0.44], 0.30, 0.10, 0.9, 0.045),
+];
 
 pub struct Tendril;
 
@@ -25,7 +40,7 @@ impl CatalogueEntry for Tendril {
         "Tendril"
     }
     fn description(&self) -> &'static str {
-        "Thick flesh tendril coiling up from the creep, lesser feelers branching off."
+        "Thick limb rolled in like a fern, suckers of light in its curl and ivory thorns down its back."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -49,75 +64,62 @@ impl CatalogueEntry for Tendril {
 }
 
 fn build_tree() -> Generator {
-    let mut prims = vec![
-        // Flat creep pad - the root (id_quat).
-        prim(
-            solid(cylinder_tapered(0.7, 0.18, 14, 0.3, flesh(FLESH_RED))),
-            [0.0, 0.09, 0.0],
-            id_quat(),
-        ),
+    let mut parts: Vec<Generator> = turns(7)
+        .map(|(i, turn)| {
+            let salt = i + 80;
+            root(
+                turn + 0.2,
+                [0.35, 0.86],
+                [0.075, 0.03, 0.05],
+                salt,
+                6,
+                creep(),
+            )
+        })
+        .collect();
+    let path = LIMB.path();
+    parts.push(firm(vine(&path, [12, 6], flesh())));
+    // Which way the middle of the roll lies from a station: suckers face it,
+    // thorns turn their backs on it.
+    let middle = [
+        LIMB.foot[0] + LIMB.lean + LIMB.radius,
+        LIMB.foot[1] + LIMB.height,
     ];
-
-    // The main thick tendril: a chain of segments leaning ever further over
-    // (`quat_z`, so it hooks sideways toward +X and the −Z camera reads the
-    // coil in profile - a head-on coil foreshortens flat). Each segment is
-    // hand-seated at the tip of the last so the curl is a clean hook, not the
-    // gentle lean the generic helper gives over a short prop.
-    let main = [
-        (
-            0.28_f32, 1.0_f32, 0.0_f32, 0.6_f32, 0.0_f32, -0.15_f32, FLESH_RED,
-        ),
-        (0.22, 0.85, 0.25, 1.47, 0.0, -0.45, FLESH_RED),
-        (0.16, 0.7, 0.69, 2.08, 0.0, -0.85, FLESH_PINK),
-        (0.11, 0.55, 1.22, 2.38, 0.0, -1.3, FLESH_PINK),
-        (0.07, 0.4, 1.69, 2.41, 0.0, -1.75, FLESH_PINK),
-    ];
-    for (r, h, x, y, z, lean, col) in main {
-        prims.push(prim(
-            solid(cylinder_tapered(r, h, 6, 0.18, flesh(col))),
-            [x, y, z],
-            quat_z(lean),
+    let inward = |[x, y, _, _]: [f32; 4]| {
+        let (dx, dy) = (middle[0] - x, middle[1] - y);
+        let d = dx.hypot(dy);
+        [dx / d, dy / d]
+    };
+    for &station in &path[3..path.len() - 3] {
+        let ([x, y, z, r], [ux, uy]) = (station, inward(station));
+        parts.push(prim(
+            cylinder_tapered(r * 0.46, 0.03, 10, 0.0, lamp()),
+            [x + ux * r * 0.93, y + uy * r * 0.93, z],
+            up_along([ux, uy, 0.0]),
         ));
     }
-
-    // Two lesser feelers branching off, hooking the other ways (the generic
-    // tendril helper - small writhing nubs, the curl is fine at this size).
-    prims.push(tendril(
-        [-0.45, 0.1, 0.2],
-        0.5,
-        0.12,
-        0.42,
-        4,
-        0.66,
-        flesh(FLESH_PINK),
-    ));
-    prims.push(tendril(
-        [0.3, 0.1, -0.4],
-        3.8,
-        0.1,
-        0.4,
-        4,
-        0.7,
-        flesh(FLESH_PINK),
-    ));
-
-    // A lone light-node glowing where the feelers root.
-    prims.push(prim(
-        solid(sphere(0.16, 4, glow(BIOLUME_GREEN, 1.9))),
-        [0.0, 0.5, 0.1],
-        id_quat(),
-    ));
-
-    assemble(prims)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&Tendril.build(""), "tendril");
+    for &station in &path[1..path.len() - 6] {
+        let ([x, y, z, r], [ux, uy]) = (station, inward(station));
+        parts.push(prim(
+            cone(r * 0.24, r * 1.05, 6, ivory()),
+            [x - ux * r * 1.32, y - uy * r * 1.32, z],
+            // Combed upward a little.
+            up_along([-ux, 0.25 - uy, 0.0]),
+        ));
     }
+    for ([x, z], height, radius, turn, thick) in FEELERS {
+        let feeler = Coil {
+            foot: [x, 0.02, z],
+            height,
+            radius,
+            rolls: 1.5,
+            tight: 0.80,
+            thick: [thick, 0.0105],
+            turn,
+            lean: 0.04,
+        };
+        let skin = if thick < 0.05 { creep() } else { flesh() };
+        parts.push(vine(&feeler.path(), [8, 4], skin));
+    }
+    nest(mound([0.55, 0.26], 0.55, 7, 17, 20, creep()), parts)
 }

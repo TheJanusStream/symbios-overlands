@@ -76,7 +76,10 @@ use bevy::math::{Quat, Vec3};
 
 use crate::pds::sanitize::light::max_light_brightness;
 use crate::pds::sanitize::limits::MAX_LIGHT_RANGE_M;
-use crate::pds::{Fp, Fp3, Generator, LightFlicker, LightShape, LightSource};
+use crate::pds::{
+    Fp, Fp3, Generator, LightFlicker, LightShape, LightSource, SovereignMaterialSettings,
+    SovereignTextureConfig,
+};
 
 /// How many times its height over what it lights a lamp reaches - see the
 /// module docs.
@@ -360,13 +363,25 @@ pub(crate) fn lit_at(part: Generator, lamp: Lamp, at: [f32; 3]) -> Generator {
     lit_from(part, lamp, Some(at))
 }
 
+/// The colour `material` glows in: its emission's, as its texture tints it.
+/// A `Lava` skin draws its own glow, so its emission is white.
+pub(crate) fn glow_color(material: &SovereignMaterialSettings) -> [f32; 3] {
+    let own = material.emission_color.0;
+    match &material.texture {
+        SovereignTextureConfig::Lava(veins) => {
+            std::array::from_fn(|i| own[i] * veins.color_glow.0[i])
+        }
+        _ => own,
+    }
+}
+
 fn lit_from(mut part: Generator, lamp: Lamp, at: Option<[f32; 3]>) -> Generator {
     let material = part
         .kind
         .material()
         .filter(|m| m.emission_strength.0 > 0.0)
         .expect("a light is authored on a glowing part");
-    let mut light = lamp.light(material.emission_color.0);
+    let mut light = lamp.light(glow_color(material));
     let t = &part.transform;
     let turn = Quat::from_array(t.rotation.0).normalize().inverse();
     let scale = Vec3::from(t.scale.0);
@@ -398,6 +413,7 @@ fn lit_from(mut part: Generator, lamp: Lamp, at: Option<[f32; 3]>) -> Generator 
 mod tests {
     use super::*;
     use crate::catalogue::items::util::{cuboid_tapered, glow, id_quat, prim, quat_x};
+    use crate::pds::SovereignLavaConfig;
 
     fn head() -> Generator {
         prim(
@@ -432,6 +448,24 @@ mod tests {
             );
             assert!(lamp.brightness() > 0.0, "{lamp:?}");
         }
+    }
+
+    /// A skin whose texture draws its glow has a white emission (#972): its
+    /// light is of the texture's colour, dimmed by the emission's.
+    #[test]
+    fn a_light_is_of_the_colour_its_texture_glows_in() {
+        let mut veined = glow([1.0, 0.5, 1.0], 1.0);
+        veined.texture = SovereignTextureConfig::Lava(SovereignLavaConfig {
+            color_glow: Fp3([0.06, 0.8, 0.7]),
+            ..Default::default()
+        });
+        let part = prim(
+            cuboid_tapered([0.3; 3], 0.0, veined),
+            [0.0, 5.0, 0.0],
+            id_quat(),
+        );
+        let light = lit(part, Lamp::Bulb { over: 5.0 }).light.expect("lit");
+        assert_eq!(light.color, Fp3([0.06, 0.4, 0.7]).on_wire());
     }
 
     /// A lit part's light takes its glow's colour, and stands as the

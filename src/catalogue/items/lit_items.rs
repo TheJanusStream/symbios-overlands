@@ -17,7 +17,7 @@ use bevy::math::{Affine3A, UVec2, Vec3};
 use super::ENTRIES;
 use super::fx::light::ITEM_CLUSTER_COST;
 use crate::catalogue::CatalogueEntry;
-use crate::pds::{Generator, LightFlicker, LightShape, LightSource};
+use crate::pds::{Fp3, Generator, LightFlicker, LightShape, LightSource};
 use crate::world_builder::light::{ClusterView, Cone};
 
 /// Every lit item and its lights, by kind: `B` a steady point light (a
@@ -91,9 +91,18 @@ const LIT: &[(&str, &str)] = &[
     ("watch_post", "1F"),
     ("lantern", "1B"),
     ("market_stall", "1B"),
+    ("chitinous_hive", "2P"),
+    ("pod_cluster", "1P"),
+    ("fleshy_spire", "1P"),
+    ("egg_sac", "1P"),
+    ("biolume_stalk", "1B"),
+    ("spore_vent", "1P"),
+    ("creep_patch", "1P"),
+    ("spawning_pools", "1B"),
     ("energy_node", "1B"),
     ("floating_cube", "1B"),
     ("light_disc", "1B"),
+    ("alien_organic_monument", "1P"),
     ("ancient_gateway", "2F"),
     ("ancient_monument", "2F"),
     ("civic_gateway", "2B"),
@@ -452,7 +461,7 @@ fn every_light_shines_its_own_glow_and_only_by_night() {
                 });
             assert_eq!(
                 light.color,
-                glow.emission_color.on_wire(),
+                Fp3(super::fx::light::glow_color(glow)).on_wire(),
                 "{}: a light not of its glow's colour",
                 entry.slug()
             );

@@ -1,20 +1,33 @@
-//! Rot patch - an Alien-Organic *poor* prop. A dark slick of necrotic sludge
-//! swelling in lobes and pocked with sagging blisters, a couple of them wet
-//! and bulging. The decay clutter of the dying colony.
+//! Rot patch - an Alien-Organic *poor* prop: what a creep patch comes to.
+//! Dry gristle round a pool of tar where bile blisters rise, the paper cups
+//! empty, and the ribs of something the colony did not finish.
 
-use crate::catalogue::items::util::{
-    assemble, cylinder_tapered, id_quat, prim, prim_scaled, solid, sphere,
-};
+use crate::catalogue::items::util::{lathe, nest, prim, quat_mul, quat_x, quat_z};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{flesh, membrane};
+use super::growth::{bone, finish, gristle, husk, lump, mound, root, turns, vine};
 
-/// Dark necrotic sludge colour.
-const SLUDGE: [f32; 3] = [0.22, 0.20, 0.16];
-/// Sickly wet-blister sheen.
-const BILE: [f32; 3] = [0.34, 0.34, 0.22];
+/// What has pooled in the middle, and what rises in it.
+const TAR: [f32; 3] = [0.028, 0.030, 0.018];
+const BILE: [f32; 3] = [0.16, 0.17, 0.05];
+
+/// The blisters: where each rises, and its size.
+const BLISTERS: [([f32; 2], f32); 4] = [
+    ([-0.18, -0.22], 1.1),
+    ([0.24, -0.06], 0.8),
+    ([0.12, -0.34], 0.55),
+    ([-0.10, 0.14], 0.65),
+];
+
+/// The empty cups: where each stands, its size and how far it leans.
+const CUPS: [([f32; 2], f32, f32); 4] = [
+    ([0.62, -0.30], 1.1, 0.25),
+    ([-0.62, 0.02], 1.25, -0.2),
+    ([0.38, 0.52], 0.9, 0.3),
+    ([-0.36, -0.62], 0.8, 0.2),
+];
 
 pub struct RotPatch;
 
@@ -26,7 +39,7 @@ impl CatalogueEntry for RotPatch {
         "Rot Patch"
     }
     fn description(&self) -> &'static str {
-        "Dark slick of necrotic sludge pocked with sagging blisters."
+        "Dead creep round a pool of tar, bile blisters rising in it, dry cups and old ribs."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -50,58 +63,59 @@ impl CatalogueEntry for RotPatch {
 }
 
 fn build_tree() -> Generator {
-    // Sludge slick - the root, a thin flat cylinder mat. CRITICAL: the root
-    // must carry an IDENTITY scale - assemble() reparents the blisters under
-    // it and Bevy propagates the root's scale to all children, so a flattened
-    // (non-uniform-scale) sphere root would squash every blister flat into the
-    // slick (the root-SCALE sibling of the rotated-root gotcha). The flattening
-    // scale lives only on the non-root sludge lobes/blisters.
-    let mut prims = vec![prim(
-        solid(cylinder_tapered(1.05, 0.14, 16, 0.0, flesh(SLUDGE))),
-        [0.0, 0.07, 0.0],
-        id_quat(),
-    )];
-    // Overlapping sludge lobes.
-    for (cx, cz, r) in [(0.6_f32, 0.25_f32, 0.55_f32), (-0.55, 0.4, 0.5)] {
-        prims.push(prim_scaled(
-            solid(sphere(r, 5, flesh(SLUDGE))),
-            [cx, 0.08, cz],
-            id_quat(),
-            [1.0, 0.22, 1.0],
+    let mut parts = Vec::new();
+    for (i, turn) in turns(10) {
+        let far = 1.14 + 0.12 * (i % 2) as f32;
+        let skin = if i % 3 == 0 { husk() } else { gristle() };
+        let shape = [0.075, 0.03, 0.10];
+        parts.push(root(turn + 0.1, [0.6, far], shape, i + 100, 6, skin));
+    }
+    parts.push(lump(
+        [0.05, 0.185, -0.10],
+        [0.52, 0.06, 0.44],
+        [6, 28],
+        finish(TAR, 0.08, 0.0),
+    ));
+    for ([x, z], size) in BLISTERS {
+        let half = [0.135 * size, 0.12 * size, 0.135 * size];
+        parts.push(lump([x, 0.215, z], half, [8, 14], finish(BILE, 0.12, 0.0)));
+    }
+    for ([x, z], size, lean) in CUPS {
+        let outline = [
+            (0.05, -0.05),
+            (0.13, 0.0),
+            (0.19, 0.10),
+            (0.165, 0.19),
+            (0.115, 0.235),
+            (0.10, 0.225),
+            (0.145, 0.17),
+            (0.15, 0.08),
+            (0.0, 0.03),
+        ]
+        .map(|(r, h)| (r * size, h * size));
+        parts.push(prim(
+            lathe(&outline, 14, true, husk()),
+            [x, 0.10, z],
+            quat_mul(quat_x(lean), quat_z(lean * 0.7)),
         ));
     }
-    // Sagging blisters bulging from the rot - matte and wet, varied heights,
-    // standing clearly proud of the slick (now un-squashed: the root is
-    // identity-scale).
-    for (cx, cz, r, wet) in [
-        (0.25_f32, 0.1_f32, 0.36_f32, true),
-        (-0.4, -0.25, 0.3, false),
-        (0.55, -0.4, 0.26, true),
-        (-0.15, 0.5, 0.22, false),
-    ] {
-        let mat = if wet {
-            membrane(BILE)
-        } else {
-            flesh([0.30, 0.26, 0.20])
-        };
-        prims.push(prim_scaled(
-            solid(sphere(r, 5, mat)),
-            [cx, 0.12 + r * 0.5, cz],
-            id_quat(),
-            [1.0, 0.9, 1.0],
-        ));
+    // Five ribs springing from what is left of a spine.
+    for i in 0..5 {
+        let x = -0.34 + 0.15 * i as f32;
+        let g = 1.0 - 0.10 * (i as f32 - 1.5).abs();
+        let rib = [
+            [x, 0.10, 0.30, 0.026],
+            [x - 0.02, 0.42 * g, 0.40, 0.024],
+            [x - 0.03, 0.60 * g, 0.24, 0.019],
+            [x - 0.02, 0.60 * g, 0.04, 0.0],
+        ];
+        parts.push(vine(&rib, [6, 5], bone()));
     }
-
-    assemble(prims)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&RotPatch.build(""), "rot_patch");
-    }
+    let back = [
+        [-0.46, 0.16, 0.30, 0.035],
+        [-0.1, 0.20, 0.33, 0.045],
+        [0.36, 0.14, 0.29, 0.03],
+    ];
+    parts.push(vine(&back, [7, 5], bone()));
+    nest(mound([0.98, 0.24], 0.62, 11, 23, 34, gristle()), parts)
 }

@@ -871,7 +871,7 @@ impl<'a> ShapeDef<'a> {
         // `I("...")` - a colonnade's shafts and its flat entablature
         // usually share one stone material.
         let round_segments = if self.round_meshes.contains(&terminal.mesh_id) {
-            ROUND_SEGMENTS
+            round_segments(size)
         } else {
             0
         };
@@ -954,10 +954,43 @@ impl ShapeDef<'_> {
     }
 }
 
-/// Radial tessellation for round terminals, matching the upstream plugin's
-/// default. Fine enough that a column reads as turned at walking distance
-/// without multiplying the vertex count of a dense colonnade.
+/// The most sides a round terminal is drawn with, matching the upstream
+/// plugin's default: fine enough that a silo reads as turned at walking
+/// distance without multiplying the vertex count of a dense colonnade.
 const ROUND_SEGMENTS: u32 = 24;
+
+/// The fewest: under this a tube reads as a bar.
+const ROUND_SEGMENTS_MIN: u32 = 8;
+
+/// How far a round terminal's flat sides may lie inside the ellipse they
+/// stand for (m), before it is given more of them.
+const ROUND_SLACK_M: f64 = 0.015;
+
+/// How many sides a round terminal of `size` is drawn with (#972): the
+/// fewest that keep every side within [`ROUND_SLACK_M`] of its ellipse, so
+/// that a tooth does not cost what a silo does. Always a multiple of four,
+/// so the prism still reaches all four sides of its scope, which is what a
+/// grammar seats its neighbours on.
+fn round_segments(size: Vec3) -> u32 {
+    let (a, b) = (f64::from(size.x.abs()) / 2.0, f64::from(size.z.abs()) / 2.0);
+    // The side whose middle is seen at `mid` from the centre, of `n` alike:
+    // its distance from the ellipse. The furthest is one at an end of the
+    // longer axis.
+    let slack = |n: u32| {
+        let half = std::f64::consts::PI / f64::from(n);
+        let (long, short) = (a.max(b), a.min(b));
+        let run = (long * half.sin()).hypot(short * half.cos());
+        if run > 0.0 {
+            (1.0 - half.cos()) * long * short / run
+        } else {
+            0.0
+        }
+    };
+    (ROUND_SEGMENTS_MIN..ROUND_SEGMENTS)
+        .step_by(4)
+        .find(|&n| slack(n) <= ROUND_SLACK_M)
+        .unwrap_or(ROUND_SEGMENTS)
+}
 
 /// Stable content hash of the geometry-affecting fields of a
 /// `GeneratorKind::Shape`. Material *settings* are deliberately excluded
@@ -1702,6 +1735,42 @@ mod failure_memo_tests {
 #[cfg(test)]
 mod round_mesh_tests {
     use super::*;
+
+    /// #972: a round terminal's sides are as many as its size asks for. A
+    /// tooth is drawn with the fewest and a silo with the most, a flat plate
+    /// by its broad side, and each prism - whichever way its scope is turned
+    /// or mirrored - reaches all four sides of its scope and lies no deeper
+    /// inside its ellipse than the slack, but where even the most sides do.
+    #[test]
+    fn a_round_terminal_has_the_sides_its_size_asks_for() {
+        let sides = |x: f32, z: f32| round_segments(Vec3::new(x, 3.0, z));
+        assert_eq!(sides(0.1, 0.1), ROUND_SEGMENTS_MIN, "a tooth");
+        assert_eq!(sides(0.5, 0.5), 12, "a column");
+        assert_eq!(sides(1.5, 0.26), 12, "a wing case");
+        assert_eq!(sides(6.0, 6.0), ROUND_SEGMENTS, "a silo");
+        assert_eq!(sides(0.0, 0.0), ROUND_SEGMENTS_MIN, "no size at all");
+        for i in 1..60 {
+            for k in 1..60 {
+                let (a, b) = (0.03 * i as f32, 0.03 * k as f32);
+                let n = sides(2.0 * a, 2.0 * b);
+                assert_eq!(n % 4, 0, "{a} x {b}: {n} sides reach the scope");
+                assert_eq!(n, sides(-2.0 * b, 2.0 * a), "{a} x {b} turned");
+                let at = |turn: f32| Vec2::new(a * turn.cos(), b * turn.sin());
+                let step = std::f32::consts::TAU / n as f32;
+                let deepest = (0..n)
+                    .map(|side| {
+                        let (from, to) = (at(side as f32 * step), at((side + 1) as f32 * step));
+                        let middle = at((side as f32 + 0.5) * step);
+                        ((to - from).perp_dot(middle - from) / (to - from).length()).abs()
+                    })
+                    .fold(0.0, f32::max);
+                assert!(
+                    n == ROUND_SEGMENTS || deepest <= ROUND_SLACK_M as f32 + 1.0e-4,
+                    "{a} x {b}: {n} sides lie {deepest} m inside"
+                );
+            }
+        }
+    }
 
     /// #1036: a mesh id listed in `round_meshes` must bake as a
     /// tessellated elliptical prism, while every other terminal in the

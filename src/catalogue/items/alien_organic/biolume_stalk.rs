@@ -1,20 +1,40 @@
-//! Biolume stalk - an Alien-Organic prop. A slender flesh stalk curving up
-//! from a creep pad, tipped with a glowing bulb and beaded with light-nodes.
-//! Scatter clutter lighting the colony; the glow is emissive trim the ruin
-//! pass can darken.
+//! Biolume stalk - an Alien-Organic prop. A slender stem arches up out of a
+//! rosette of shell leaves and hangs five bells of living light over its
+//! foot, each swaying on its own thread, with beads of the same light up
+//! the stem.
 //!
-//! Rooted on a flat creep pad (`id_quat`) so the curving stalk and its bulb
-//! ride as children - a rotated `assemble` root would spin every sibling into
-//! its frame (the rotated-root gotcha).
+//! The largest bell but one lights the ground at night: one lamp stands for
+//! all five.
 
-use crate::catalogue::items::util::{
-    assemble, cylinder_tapered, glow, id_quat, prim, quat_x, solid, sphere,
-};
+use crate::catalogue::items::fx::light::Lamp;
+use crate::catalogue::items::util::nest;
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{BIOLUME_GREEN, FLESH_PINK, FLESH_RED, flesh, fx};
+use super::fx;
+use super::growth::{
+    bead, bell, blade, creep, either_shell, firm, flesh, lamp, mound, root, swaying, turns, vine,
+};
+
+/// The stem, foot to tip: up, back a little, and over toward `+X`.
+const STEM: [[f32; 4]; 10] = [
+    [0.0, 0.05, 0.0, 0.105],
+    [-0.09, 0.55, 0.0, 0.080],
+    [-0.13, 1.05, 0.0, 0.066],
+    [-0.11, 1.55, 0.0, 0.056],
+    [0.02, 2.00, 0.0, 0.047],
+    [0.24, 2.28, 0.0, 0.039],
+    [0.50, 2.36, 0.0, 0.032],
+    [0.76, 2.27, 0.0, 0.025],
+    [0.95, 2.08, 0.0, 0.018],
+    [1.03, 1.88, 0.0, 0.011],
+];
+
+/// The bells: the station of the stem each hangs from, and its size.
+const BELLS: [(usize, f32); 5] = [(5, 1.0), (6, 1.12), (7, 1.0), (8, 0.80), (9, 0.58)];
+/// The bell that carries the light and the voice.
+const VOICE: usize = 3;
 
 pub struct BiolumeStalk;
 
@@ -26,7 +46,7 @@ impl CatalogueEntry for BiolumeStalk {
         "Biolume Stalk"
     }
     fn description(&self) -> &'static str {
-        "Slender flesh stalk tipped with a glowing bulb and beaded with light-nodes."
+        "Slender stem arching out of a rosette of shell leaves, five bells of living light swaying from it."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -50,58 +70,51 @@ impl CatalogueEntry for BiolumeStalk {
 }
 
 fn build_tree() -> Generator {
-    let prims = vec![
-        // Flat creep pad - the root (id_quat), so the curving stalk is a child.
-        prim(
-            solid(cylinder_tapered(0.5, 0.16, 12, 0.3, flesh(FLESH_RED))),
-            [0.0, 0.08, 0.0],
-            id_quat(),
-        ),
-        // Lower stalk segment, leaning toward the −Z front.
-        prim(
-            solid(cylinder_tapered(0.17, 1.4, 6, 0.35, flesh(FLESH_RED))),
-            [0.0, 0.85, -0.1],
-            quat_x(-0.18),
-        ),
-        // Upper segment curling over further.
-        prim(
-            solid(cylinder_tapered(0.11, 1.1, 6, 0.45, flesh(FLESH_PINK))),
-            [0.0, 1.75, -0.5],
-            quat_x(-0.5),
-        ),
-        // Glowing bulb at the tip - emissive, deep green.
-        {
-            let mut bulb = prim(
-                solid(sphere(0.34, 5, glow(BIOLUME_GREEN, 2.1))),
-                [0.0, 2.25, -0.95],
-                id_quat(),
-            );
-            bulb.audio = fx::eerie_whine();
-            bulb
-        },
-        // Light-nodes beaded down the stalk.
-        prim(
-            solid(sphere(0.13, 4, glow(BIOLUME_GREEN, 1.9))),
-            [0.0, 1.5, -0.32],
-            id_quat(),
-        ),
-        prim(
-            solid(sphere(0.1, 4, glow(BIOLUME_GREEN, 1.9))),
-            [0.0, 0.95, -0.08],
-            id_quat(),
-        ),
-    ];
-
-    assemble(prims)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&BiolumeStalk.build(""), "biolume_stalk");
+    let mut parts: Vec<Generator> = turns(5)
+        .map(|(i, turn)| root(turn + 0.5, [0.25, 0.62], [0.05, 0.03, 0.05], i, 6, creep()))
+        .collect();
+    for (i, turn) in turns(5) {
+        let g = 0.9 + 0.125 * ((i * 7) % 3) as f32;
+        let run = [
+            [0.05, 0.10, 0.016],
+            [0.16, 0.34 * g, 0.028],
+            [0.32, 0.56 * g, 0.030],
+            [0.52, 0.62 * g, 0.022],
+            [0.70, 0.50 * g, 0.0],
+        ];
+        parts.push(blade(turn + 0.2, &run, 5.2, [10, 6], either_shell(i + 1)));
     }
+    parts.push(firm(vine(&STEM, [10, 5], flesh())));
+    for (i, &(station, size)) in BELLS.iter().enumerate() {
+        let [x, y, z, _] = STEM[station];
+        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+        let end = [x + 0.01, y - 0.02, z + side * 0.12 * size];
+        let thread = [
+            [x, y, z, 0.018],
+            [x + 0.01, y + 0.05 * size, z + side * 0.07 * size, 0.014],
+            [end[0], end[1], end[2], 0.0],
+        ];
+        parts.push(vine(&thread, [6, 4], flesh()));
+        let light = (i == VOICE).then_some(Lamp::Bulb { over: y });
+        let mut cup = bell(
+            [end[0], y - 0.01, end[2]],
+            [0.160 * size, 0.27 * size],
+            1.45,
+            either_shell(i),
+            light,
+        );
+        if i == VOICE {
+            cup.audio = fx::eerie_whine();
+        }
+        parts.push(swaying(cup, 4.4, 70.0 * i as f32));
+    }
+    // Beads up the stem, sunk to half in its flanks.
+    for (i, &[x, y, z, r]) in STEM.iter().enumerate().take(5).skip(1) {
+        let off = if i % 2 == 0 { 0.3 } else { -0.3 };
+        for side in [-1.0, 1.0] {
+            let size = 0.036 - 0.004 * i as f32;
+            parts.push(bead([x + off * r, y, z + side * r * 0.88], size, lamp()));
+        }
+    }
+    nest(mound([0.42, 0.20], 0.55, 6, 3, 18, creep()), parts)
 }

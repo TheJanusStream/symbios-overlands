@@ -742,7 +742,10 @@ distinct buildings, landmarks included, all of them near.
   line starting with white space continuing the one above, `//` lines
   dropped. The fit's declarations (`Storeys`, `Trade`, `Frontage`,
   `Depth`, `GroundH`, `FloorH`) go ahead of it and the shared openings
-  (`Glazing`, `ShopGlazing`, `Wall`) after it.
+  (`Glazing`, `ShopGlazing`, `Wall`) after it. Rules a theme's kinds share
+  can stand in a file of their own, joined ahead of each building's with
+  `concat!` (`alien_organic/street_grown.cga`): they count towards its
+  16 KiB, and its mesh lists may still name only what it draws itself.
 - **One generator per kind** (#1646, P3.1 of #1639): a street building's
   `StreetSpec::generator()` is built at its kind's own fit and drawn at any
   other by the fit's grammar values (`fit_values`: `Frontage`, `Depth`,

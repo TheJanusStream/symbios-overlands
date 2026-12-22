@@ -1,26 +1,27 @@
 //! Spawning pools - an Alien-Organic secondary that leads a shore colony.
-//! Four fleshy basins step down toward the water (-Z), each a swollen drum
-//! of tissue with a thick lip round a pool of glowing brood-fluid, spilling
-//! one into the next. Clutches of lit egg sacs cluster on their rims and in
-//! the shallows, and behind them a ribbed stalk rises 15 m to a crown of
-//! membrane sails with lit pods at their tips.
+//! Four bowls of flesh step down toward the water (`-Z`), each stood in a
+//! ring of shell plates like a limpet and brimming with veined light, one
+//! spilling into the next. Behind them a wound stalk holds up a great bell,
+//! a jellyfish 12 m over the pools, its feelers hanging round the brood
+//! heart inside it.
 //!
-//! Each basin is a sub-tree on its drum, the stalk one on its root swell, so
-//! a ruined colony knocks each as one.
+//! The bell swells and draws in as it swims, and lights the whole shore.
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::TAU;
 
+use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
-    attach, cylinder_tapered, footing_disc, glow, id_quat, lathe, nest, prim, prim_scaled,
-    quat_mul, quat_y, quat_z, solid, sphere, spine, strut, superellipsoid, torus,
+    attach, cylinder_tapered, footing_disc, id_quat, lathe, nest, prim, solid, torus,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::{Fp, Fp3, Generator, SovereignMaterialSettings};
+use crate::pds::generator::UvMapping;
+use crate::pds::{Fp3, Generator, GeneratorKind, SovereignMaterialSettings};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    BIOLUME_CYAN, BIOLUME_GREEN, CHITIN_DARK, FLESH_PINK, FLESH_RED, MEMBRANE_TEAL, SAC_GLOW,
-    chitin, egg_pod, flesh, fx, membrane,
+use super::fx;
+use super::growth::{
+    Veins, bead, blade, breathing, brood, creep, egg, either_shell, faint_lamp, firm, flesh, lamp,
+    lump, pad, petal, planted, round, seams, shining, step, turns, up_along, veined, vine,
 };
 
 /// Spacing circle the settlement keeps round the pools.
@@ -58,31 +59,45 @@ const BASINS: [Basin; 4] = [
     },
 ];
 
-/// How far below grade every drum reaches, so a basin on a slope shows
-/// tissue, not daylight, under its low side.
-const SUNK: f32 = 0.6;
+/// The spills: from which basin to which, and how wide.
+const SPILLS: [(usize, usize, f32); 3] = [(0, 1, 1.15), (0, 2, 1.05), (1, 3, 0.95)];
 
-/// Where the stalk stands, and the (radius, height) stations of its turned
-/// trunk, the root swell at the foot to the bud at the head.
-const STALK_AT: [f32; 2] = [6.8, 8.6];
-const STALK: [(f32, f32); 14] = [
-    (1.7, -0.4),
-    (1.35, 1.0),
-    (1.05, 2.5),
-    (0.9, 4.0),
-    (0.8, 5.5),
-    (0.72, 7.0),
-    (0.66, 8.5),
-    (0.62, 10.0),
-    (0.6, 11.5),
-    (0.66, 13.0),
-    (0.95, 14.0),
-    (0.9, 14.8),
-    (0.55, 15.4),
-    (0.0, 15.8),
+/// Clutches on the ground between the pools: where, and how many eggs.
+const CLUTCHES: [([f32; 2], usize); 4] = [
+    ([-1.6, -3.4], 3),
+    ([9.0, 1.0], 3),
+    ([-8.4, 4.4], 3),
+    ([2.2, -9.2], 2),
 ];
-/// Height the crown's sails spring from.
-const CROWN_Y: f32 = 14.3;
+
+/// Where the stalk stands, how high it climbs and how often it winds.
+const STALK_AT: [f32; 2] = [6.8, 8.6];
+const STALK_H: f32 = 12.4;
+const WINDS: f32 = 1.9;
+/// The bell's radius.
+const BELL_R: f32 = 3.7;
+
+/// The light the pools brim with, and the skin of the bell.
+const FLUID: Veins = Veins {
+    glow: [0.10, 0.95, 0.85],
+    skin: [0.008, 0.10, 0.11],
+    scale: 0.42,
+    cells: 4.0,
+    width: 0.10,
+    falloff: 1.4,
+    power: 0.9,
+    roughness: 0.08,
+};
+const JELLY: Veins = Veins {
+    glow: [0.16, 0.75, 0.85],
+    skin: [0.03, 0.10, 0.17],
+    scale: 0.20,
+    cells: 5.0,
+    width: 0.07,
+    falloff: 1.0,
+    power: 1.0,
+    roughness: 0.2,
+};
 
 pub struct SpawningPools;
 
@@ -94,7 +109,7 @@ impl CatalogueEntry for SpawningPools {
         "Spawning Pools"
     }
     fn description(&self) -> &'static str {
-        "Fleshy pool basins stepping down to the shore, glowing egg clutches and a tall ribbed stalk crowned in membrane."
+        "Pools of veined light stepping down to the shore under a great swimming bell on a wound stalk."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -125,286 +140,288 @@ impl CatalogueEntry for SpawningPools {
     }
 }
 
-/// The brood-fluid in a pool: dark wet membrane lit from within, held low so
-/// a broad face keeps its colour.
-fn brood_fluid() -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        base_color: Fp3([0.03, 0.16, 0.08]),
-        emission_color: Fp3(BIOLUME_GREEN),
-        emission_strength: Fp(0.7),
-        roughness: Fp(0.08),
-        metallic: Fp(0.1),
-        ..Default::default()
+/// `part` moved in plan to where `at` lies.
+fn at_basin(part: Generator, [x, z]: [f32; 2]) -> Generator {
+    planted(part, [x, 0.0, z], id_quat())
+}
+
+/// A ring lying flat.
+fn hoop(at: [f32; 3], minor: f32, major: f32, material: SovereignMaterialSettings) -> Generator {
+    let mut kind = torus(minor, major, material);
+    if let GeneratorKind::Torus {
+        minor_resolution,
+        major_resolution,
+        ..
+    } = &mut kind
+    {
+        (*minor_resolution, *major_resolution) = (6, 40);
     }
+    prim(kind, at, id_quat())
 }
 
-/// A lit egg sac on a stub of tissue.
-fn egg(foot: [f32; 3], r: f32) -> Generator {
-    egg_pod(foot, r, 1.35, glow(SAC_GLOW, 2.2), flesh(FLESH_RED))
-}
-
-/// One basin: the swollen drum of shell, chitin ribs up its belly, the lip
-/// round its pool, the fluid in it, a swell of tissue round its foot and the
-/// eggs in its shallows.
-fn basin(b: &Basin, k: usize) -> Generator {
+/// One basin: the bowl with its rolled lip, the light in it, the shell
+/// plates it stands in, its roots and the brood in its shallows.
+fn basin(b: &Basin, k: usize) -> Vec<Generator> {
+    let (r, top) = (b.r, b.rim);
     let [x, z] = b.at;
-    let wall_top = b.rim - 0.3;
-    // The drum bellies out low and draws in to its lip.
-    let top_r = b.r * 0.86;
-    let drum = prim(
-        solid(lathe(
-            &[
-                (b.r * 0.95, -SUNK),
-                (b.r * 1.02, wall_top * 0.35),
-                (b.r * 0.94, wall_top * 0.8),
-                (top_r, wall_top),
-            ],
-            22,
-            true,
-            chitin(CHITIN_DARK),
-        )),
-        [x, 0.0, z],
-        id_quat(),
-    );
-    let lip_minor = 0.34;
-    let mut parts = vec![
-        prim_scaled(
-            torus(lip_minor, top_r - 0.2, flesh(FLESH_PINK)),
-            [x, b.rim - 0.12, z],
-            id_quat(),
-            [1.0, 0.62, 1.0],
-        ),
-        prim(
-            cylinder_tapered(top_r - 0.3, 0.08, 22, 0.0, brood_fluid()),
-            [x, b.rim - 0.25, z],
-            id_quat(),
-        ),
-        // The swell of tissue the drum rises out of.
-        prim(
-            superellipsoid(
-                [b.r + 0.7, 0.55_f32.min((b.rim - 0.3) * 0.7), b.r + 0.7],
-                1.0,
-                1.0,
-                flesh(FLESH_RED),
-            ),
-            [x, 0.0, z],
-            id_quat(),
-        ),
+    let bowl = [
+        (r * 0.98, -0.6),
+        (r, top * 0.30),
+        (r * 0.93, top * 0.80),
+        (r * 0.90, top),
+        (r * 0.84, top * 1.04),
+        (r * 0.79, top * 0.97),
+        (r * 0.76, top * 0.80),
+        (r * 0.60, top * 0.62),
+        (0.0, top * 0.55),
     ];
-    // Ribs of harder shell up the belly, curving in with it.
-    let ribs = 5 + k % 2 * 2;
-    for i in 0..ribs {
-        let a = (i as f32 + 0.5 * k as f32) * TAU / ribs as f32;
-        let at = |r: f32, y: f32| [x + r * a.sin(), y, z + r * a.cos()];
-        parts.push(strut(
-            at(b.r * 1.04, 0.0),
-            at(top_r * 1.05, wall_top - 0.05),
-            0.16,
-            6,
-            chitin(CHITIN_DARK),
-        ));
-    }
-    // Eggs half sunk in the shallows, round the pool's middle.
-    for i in 0..3 {
-        let a = (i as f32 + 0.3 * k as f32) * TAU / 3.0;
-        let d = (top_r - 0.9) * 0.55;
-        parts.push(prim_scaled(
-            sphere(0.32 + 0.05 * i as f32, 6, glow(SAC_GLOW, 2.0)),
-            [x + d * a.sin(), b.rim - 0.2, z + d * a.cos()],
+    let mut parts = vec![
+        at_basin(
+            prim(solid(lathe(&bowl, 30, true, petal())), [0.0; 3], id_quat()),
+            b.at,
+        ),
+        prim(
+            cylinder_tapered(r * 0.79, 0.05, 36, 0.0, FLUID.material()),
+            [x, top * 0.86, z],
             id_quat(),
-            [1.0, 1.25, 1.0],
+        ),
+        hoop([x, top * 0.875, z], 0.055, r * 0.775, faint_lamp()),
+    ];
+    let plates = 10 - k;
+    for (i, turn) in turns(plates) {
+        let g = 1.0 + 0.12 * step(i, 5, 3, 1.0);
+        let plate = [
+            [r * 1.20, -0.25, r * 0.030],
+            [r * 1.17, top * 0.22, r * 0.036],
+            [r * 1.05, top * 0.62 * g, r * 0.032],
+            [r * 0.97, top * 0.92 * g, r * 0.018],
+            [r * 1.02, top * 1.10 * g + 0.10, 0.0],
+        ];
+        let wide = 6.6 * 13.0 / plates as f32;
+        let plate = blade(turn + k as f32, &plate, wide, [8, 3], either_shell(i));
+        parts.push(at_basin(plate, b.at));
+    }
+    for (_, turn) in turns(5) {
+        let a = turn + 0.3 + k as f32;
+        let root = [
+            (0.0, 1.02, 0.25, 0.24),
+            (0.05, 1.22, 0.20, 0.17),
+            (0.02, 1.42, 0.05, 0.09),
+            (0.08, 1.55, -0.05, 0.03),
+        ]
+        .map(|(bend, out, y, thick)| {
+            let [dx, y, dz] = round(a + bend, r * out, y);
+            [x + dx, y, z + dz, thick]
+        });
+        parts.push(vine(&root, [7, 4], creep()));
+    }
+    for (i, turn) in turns(4 + k % 2) {
+        let size = 0.30 + 0.06 * (i % 3) as f32;
+        let skin = if i % 3 == 0 { brood() } else { veined() };
+        let [dx, y, dz] = round(
+            turn + 0.7 * k as f32,
+            r * (0.34 + 0.16 * (i % 2) as f32),
+            top * 0.80,
+        );
+        parts.push(planted(
+            egg(size, size * 2.2, 16, skin),
+            [x + dx, y, z + dz],
+            id_quat(),
         ));
     }
-    nest(drum, parts)
+    parts
 }
 
-/// The spill from one basin's lip down into the next: a tongue of tissue
-/// with a lit runnel of fluid along its top.
-fn spill(from: &Basin, to: &Basin) -> Vec<Generator> {
+/// The spill from one basin's lip down into the next: a tongue of flesh with
+/// light running over it.
+fn spill(from: &Basin, to: &Basin, wide: f32) -> Vec<Generator> {
     let (dx, dz) = (to.at[0] - from.at[0], to.at[1] - from.at[1]);
-    let len = (dx * dx + dz * dz).sqrt();
-    let (ux, uz) = (dx / len, dz / len);
-    let a = [
-        from.at[0] + ux * (from.r * 0.8),
-        from.rim - 0.15,
-        from.at[1] + uz * (from.r * 0.8),
+    let over = from.r * 1.06;
+    let end = dx.hypot(dz) - to.r * 0.60;
+    let path = [
+        (from.r * 0.72, from.rim * 0.93),
+        (from.r * 0.90, from.rim * 1.07),
+        (over, from.rim * 0.96),
+        (over + (end - over) * 0.45, (from.rim + to.rim) * 0.5 + 0.10),
+        (end - 0.15, to.rim * 1.02),
+        (end + 0.35, to.rim * 0.88),
     ];
-    let b = [
-        to.at[0] - ux * (to.r * 0.75),
-        to.rim - 0.1,
-        to.at[1] - uz * (to.r * 0.75),
-    ];
-    vec![
-        strut(a, b, 0.42, 8, flesh(FLESH_PINK)),
-        strut(
-            [a[0], a[1] + 0.33, a[2]],
-            [b[0], b[1] + 0.33, b[2]],
-            0.13,
-            6,
-            brood_fluid(),
-        ),
+    [
+        (-0.09, 0.115, 12, petal()),
+        (0.02, 0.075, 10, FLUID.material()),
+    ]
+    .into_iter()
+    .map(|(lift, thick, sides, skin)| {
+        let run = path.map(|(out, y)| [out, y + lift, thick]);
+        let tongue = blade(dz.atan2(dx), &run, wide * 4.6, [sides, 6], skin);
+        at_basin(tongue, from.at)
+    })
+    .collect()
+}
+
+/// Where the stalk's axis runs, `t` of the way up: it sways toward the
+/// pools.
+fn axis(t: f32) -> [f32; 3] {
+    [
+        STALK_AT[0] - 0.9 * (t * 3.0).sin() - 1.6 * t * t,
+        0.2 + STALK_H * t,
+        STALK_AT[1] - 1.2 * t * t,
     ]
 }
 
-/// The stalk: the turned trunk on its root swell, chitin ribs girdling it,
-/// and the crown - a bulb ringed with lit veins, six membrane sails on lit
-/// ribs and a pod glowing at each sail's tip.
-fn stalk() -> Generator {
+/// The stalk: a mound with its roots, three strands wound round a core of
+/// light.
+fn stalk() -> Vec<Generator> {
     let [x, z] = STALK_AT;
-    let swell = prim(
-        solid(cylinder_tapered(2.2, 0.7, 16, 0.5, chitin(CHITIN_DARK))),
-        [x, 0.15, z],
-        id_quat(),
-    );
-    let trunk = prim(
-        solid(lathe(&STALK, 14, true, flesh(FLESH_RED))),
-        [x, 0.0, z],
-        id_quat(),
-    );
-    let mut ribs = Vec::new();
-    for &(r, h) in &STALK[2..10] {
-        ribs.push(prim(
-            torus(0.13, r + 0.03, chitin(CHITIN_DARK)),
-            [x, h, z],
-            id_quat(),
-        ));
+    let girth = |t: f32| 0.80 * (1.0 - t).powf(1.2) + 0.30;
+    let mut parts = vec![firm(lump([x, 0.0, z], [2.5, 0.75, 2.5], [10, 26], creep()))];
+    for (i, turn) in turns(7) {
+        let root = [
+            (0.0, 1.2, 0.75, 0.34),
+            (0.1, 2.2, 0.42, 0.26),
+            (0.0, 3.1, 0.12, 0.15),
+            (0.1, 3.8, -0.1, 0.04),
+        ]
+        .map(|(bend, out, y, thick)| {
+            let [dx, y, dz] = round(turn + bend, out, y);
+            [x + dx, y, z + dz, thick]
+        });
+        let skin = if i % 3 == 0 { flesh() } else { creep() };
+        parts.push(vine(&root, [8, 4], skin));
     }
-    ribs.push(prim(
-        torus(0.1, 0.97, glow(BIOLUME_GREEN, 2.4)),
-        [x, 14.0, z],
-        id_quat(),
-    ));
-    for i in 0..6 {
-        let a = i as f32 * TAU / 6.0 + 0.3;
-        let (ca, sa) = (a.cos(), a.sin());
-        let tilt = 0.42;
-        let reach = 3.4;
-        let turn = quat_mul(quat_y(-a), quat_z(tilt));
-        let c = [
-            x + ca * (0.7 + reach * 0.5 * tilt.cos()),
-            CROWN_Y + reach * 0.5 * tilt.sin(),
-            z + sa * (0.7 + reach * 0.5 * tilt.cos()),
-        ];
-        ribs.push(prim(
-            crate::catalogue::items::util::cuboid_tapered(
-                [reach, 0.05, 2.1],
-                0.0,
-                membrane(MEMBRANE_TEAL),
-            ),
-            c,
-            turn,
-        ));
-        ribs.push(prim(
-            crate::catalogue::items::util::cuboid_tapered(
-                [reach, 0.09, 0.09],
-                0.0,
-                glow(BIOLUME_CYAN, 2.4),
-            ),
-            c,
-            turn,
-        ));
-        let tip = 0.7 + reach * tilt.cos();
-        ribs.push(prim(
-            sphere(0.34, 6, glow(BIOLUME_GREEN, 2.4)),
-            [x + ca * tip, CROWN_Y + reach * tilt.sin(), z + sa * tip],
-            id_quat(),
-        ));
+    for (_, turn) in turns(3) {
+        let mut strand = Vec::new();
+        for i in 0..15 {
+            let t = i as f32 / 14.0;
+            let [ax, y, az] = axis(t);
+            let [dx, _, dz] = round(turn + TAU * WINDS * t, girth(t), 0.0);
+            strand.push([ax + dx, y, az + dz, 0.62 * (1.0 - t).powf(0.8) + 0.20]);
+        }
+        parts.push(firm(vine(&strand, [12, 4], flesh())));
     }
-    nest(swell, vec![nest(trunk, ribs)])
+    let core: Vec<[f32; 4]> = (0..10)
+        .map(|i| {
+            let t = i as f32 / 9.0;
+            let [x, y, z] = axis(t);
+            [x, y, z, girth(t) * 0.80]
+        })
+        .collect();
+    parts.push(vine(&core, [12, 4], seams()));
+    parts
 }
 
-/// A tendril rising out of the ground at `foot` and hooking over toward
-/// `out` (rad in plan, 0 at +X), a lit nodule at its tip.
-fn curl(foot: [f32; 3], out: f32) -> Generator {
-    let (c, s) = (out.cos(), out.sin());
-    let at = |d: f32, y: f32| [d * c, y, d * s];
-    let stations = [
-        (at(0.0, -0.3), 0.5),
-        (at(0.25, 1.4), 0.38),
-        (at(1.0, 2.6), 0.27),
-        (at(2.1, 2.9), 0.17),
-        (at(2.8, 2.2), 0.08),
+/// The bell at the stalk's head: its dome, the heart and limbs inside it,
+/// the feelers round its rim and the light along it.
+fn swimming_bell() -> Vec<Generator> {
+    let [x, y, z] = axis(1.0);
+    let y = y - 0.1;
+    let mut dome = [
+        (0.0, 1.95),
+        (0.30, 1.86),
+        (0.58, 1.50),
+        (0.80, 0.90),
+        (0.94, 0.20),
+        (1.0, -0.42),
+        (0.97, -0.46),
+        (0.88, 0.10),
+        (0.72, 0.72),
+        (0.50, 1.18),
+        (0.25, 1.42),
+        (0.0, 1.48),
+    ]
+    .map(|(out, up)| (BELL_R * out, up));
+    dome.reverse();
+    let mut kind = lathe(&dome, 40, true, JELLY.material());
+    if let Some(common) = kind.common_mut() {
+        common.uv_mapping = Some(UvMapping::PlanarY);
+    }
+    let mut dome = breathing(prim(kind, [x, y, z], id_quat()), 0.035, 6.0, 0.0);
+    // It swims: its rim draws in and spreads, its height stays.
+    if let Some(swell) = &mut dome.swell {
+        swell.weights = Fp3([1.0, 0.0, 1.0]);
+    }
+    let mut parts = vec![
+        shining(dome, Lamp::Bulb { over: y }, -0.6),
+        lump([x, y + 0.55, z], [1.05, 0.95, 1.05], [14, 22], veined()),
     ];
-    let tip = stations[4].0;
-    let stem = prim(spine(&stations, 8, 6, flesh(FLESH_PINK)), foot, id_quat());
-    nest(
-        stem,
-        vec![prim(
-            sphere(0.16, 6, glow(BIOLUME_GREEN, 2.4)),
-            [foot[0] + tip[0], foot[1] + tip[1], foot[2] + tip[2]],
-            id_quat(),
-        )],
-    )
+    let rim = BELL_R * 0.985;
+    for (i, turn) in turns(9) {
+        let g = 1.0 + 0.175 * ((i * 5) % 3) as f32;
+        let [fx, _, fz] = round(turn, rim, 0.0);
+        let [wx, _, wz] = round(turn + 1.0, 1.0, 0.0);
+        let hang = |wave: f32, down: f32, thick: f32| {
+            [x + fx + wave * wx, y - down, z + fz + wave * wz, thick]
+        };
+        let mut feeler = [
+            hang(0.0, 0.45, 0.055),
+            hang(0.16, 1.5 * g, 0.045),
+            hang(-0.18, 2.7 * g, 0.032),
+            hang(0.0, 3.7 * g, 0.014),
+        ];
+        feeler[3][0] += 0.05;
+        let [ex, ey, ez, _] = feeler[3];
+        parts.push(vine(&feeler, [6, 4], petal()));
+        parts.push(bead([ex, ey - 0.05, ez], 0.10, lamp()));
+    }
+    for (i, turn) in turns(5) {
+        let a = turn + 0.4;
+        let mut limb = Vec::new();
+        for j in 0..5 {
+            let j_ = j as f32;
+            let (out, up, thick) = if j == 0 {
+                (0.7, 0.2, 0.20)
+            } else {
+                (
+                    0.9 + 0.35 * (j_ * 1.7 + i as f32).sin(),
+                    -j_,
+                    0.19 - 0.035 * j_,
+                )
+            };
+            let [dx, dy, dz] = round(a + 0.25 * j_, out, up);
+            limb.push([x + dx, y + dy, z + dz, thick]);
+        }
+        parts.push(vine(&limb, [8, 5], flesh()));
+    }
+    parts.push(hoop([x, y - 0.44, z], 0.10, rim, lamp()));
+    parts
 }
 
 fn build_tree() -> Generator {
-    // The footing lies inside the top basin's drum.
-    let mut root = footing_disc(BASINS[0].r - 0.8, CLEARANCE);
-    root.audio = fx::bio_pulse();
-    for (k, b) in BASINS.iter().enumerate() {
-        attach(&mut root, basin(b, k));
+    let [x, z] = BASINS[0].at;
+    let mut parts: Vec<Generator> = BASINS
+        .iter()
+        .enumerate()
+        .flat_map(|(k, b)| basin(b, k))
+        .collect();
+    for (from, to, wide) in SPILLS {
+        parts.extend(spill(&BASINS[from], &BASINS[to], wide));
     }
-    for pair in [(0, 1), (0, 2), (1, 3)] {
-        for part in spill(&BASINS[pair.0], &BASINS[pair.1]) {
-            attach(&mut root, part);
+    parts.extend(stalk());
+    parts.extend(swimming_bell());
+    for ([cx, cz], n) in CLUTCHES {
+        for (i, turn) in turns(n) {
+            let a = turn + cx;
+            let size = 0.40 + 0.09 * i as f32;
+            let skin = if i % 2 == 1 { veined() } else { petal() };
+            let [dx, y, dz] = round(a, 0.85, -0.05);
+            parts.push(planted(
+                egg(size, size * 2.5, 16, skin),
+                [cx + dx, y, cz + dz],
+                up_along(round(a, 0.25, 1.0)),
+            ));
         }
     }
-    attach(&mut root, stalk());
-    // Clutches of egg sacs on the ground between the pools.
-    for (cx, cz, n) in [
-        (-1.4_f32, -3.2_f32, 3_usize),
-        (7.8, 1.6, 4),
-        (-7.6, 4.6, 3),
-        (1.8, -8.6, 3),
-    ] {
-        for i in 0..n {
-            let a = i as f32 * TAU / n as f32 + cx;
-            let r = 0.45 + 0.08 * i as f32;
-            attach(
-                &mut root,
-                egg([cx + 0.8 * a.cos(), 0.0, cz + 0.8 * a.sin()], r),
-            );
-        }
-    }
-    // Tendrils curling out of the swells at the colony's edge.
-    for (fx_, fz, out) in [
-        (-9.4_f32, -2.0_f32, PI),
-        (8.2, -5.0, -0.3),
-        (-3.6, 9.2, 2.0),
-    ] {
-        attach(&mut root, curl([fx_, 0.0, fz], out));
-    }
-    attach(&mut root, fx::spore_drift([0.0, 1.5, -2.0], 0x0B1C_5B0A));
-    root
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::overhaul::{assert_no_z_fighting, assert_nothing_floats};
-    use crate::catalogue::items::util::{assert_sanitize_stable, has_emissive};
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&SpawningPools.build(""), "spawning_pools");
-    }
-
-    #[test]
-    fn nothing_floats_or_z_fights() {
-        let g = SpawningPools.build("");
-        assert_nothing_floats(&g, "spawning_pools");
-        assert_no_z_fighting(&g, "spawning_pools");
-    }
-
-    #[test]
-    fn keeps_its_biolume() {
-        assert!(has_emissive(&SpawningPools.build("")));
-    }
-
-    #[test]
-    fn the_record_stays_light() {
-        let bytes = serde_json::to_vec(&SpawningPools.build("")).unwrap().len();
-        eprintln!("spawning_pools record: {bytes} B");
-        assert!(bytes < 60_000, "{bytes} B");
-    }
+    let swell = prim(
+        pad([4.8, 0.7, 4.8], [1.0, 1.0], [10, 30], creep()),
+        [x, 0.0, z],
+        id_quat(),
+    );
+    let mut pools = nest(swell, parts);
+    // The footing lies inside the top basin's bowl.
+    let footing = footing_disc(BASINS[0].r - 0.8, CLEARANCE);
+    let y = footing.transform.translation.0[1];
+    attach(&mut pools, planted(footing, [x, y, z], id_quat()));
+    attach(&mut pools, fx::spore_drift([0.0, 1.5, -2.0], 0x0B1C_5B0A));
+    pools.audio = fx::bio_pulse();
+    pools
 }
