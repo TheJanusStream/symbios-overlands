@@ -2828,7 +2828,7 @@ mod tests {
         let mut holder = Generator::default_cuboid();
         holder.children.push(game(vec![]));
         record.generators.insert("holder".into(), holder);
-        assert!(game_names(&record).contains(&"holder".to_owned()));
+        assert!(game_names(&record).iter().any(|name| name == "holder"));
         says(
             &check_game(&record, "holder"),
             Severity::Problem,

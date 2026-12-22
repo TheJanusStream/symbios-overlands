@@ -796,7 +796,9 @@ mod tests {
     fn every_resource_the_guest_installer_installs_is_torn_down() {
         let installed = guest_install_set();
         assert!(
-            installed.contains(&std::any::type_name::<crate::guest::GuestVisit>().to_string()),
+            installed
+                .iter()
+                .any(|name| name == std::any::type_name::<crate::guest::GuestVisit>()),
             "the guest installer did not install the visit - the test is measuring the wrong thing"
         );
         let torn_down = session_scoped_resource_names();

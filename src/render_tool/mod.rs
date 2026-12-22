@@ -297,41 +297,8 @@ struct Args {
     /// hull is stood at its hover height rather than beached on its keel.
     #[arg(long)]
     ride_height: Option<String>,
-    /// List the first `--family-count` seeds whose
-    /// [`ChassisFamily`](crate::seeded_defaults::ChassisFamily) matches
-    /// (`humanoid` | `beast` | `winged` | `boat` | `airship` | `skiff` |
-    /// `helicopter` | `airplane`) and exit - a survey aid for
-    /// the avatar overhaul: pick seeds from the printed list, then render each
-    /// with `--avatar <seed>`. Highest precedence (prints, never renders).
-    #[arg(long)]
-    family_seeds: Option<String>,
-    /// How many seeds `--family-seeds` prints.
-    #[arg(long, default_value_t = 8)]
-    family_count: usize,
-    /// Narrow `--family-seeds` to one seeded craft type (#1362) - `sloop`,
-    /// `longship`, `steamtug`, `junk`, `runabout`, `scow` for boats;
-    /// `roadster`, `dunebuggy`, `armouredcar`, `cyclecar`, `wagon`, `rover`
-    /// for skiffs; `utility`, `trainer`, `autogyro`, `coaxial`, `tandem` for
-    /// helicopters (#1614); `high_wing`, `biplane`, `twin`, `racer` for
-    /// airplanes (#1617); `zeppelin`, `blimp`, `steam_dirigible`,
-    /// `sky_galleon`, `balloon`, `hybrid`, `floater` for airships (#1657,
-    /// #1658-#1663). The survey aid each craft-type slice opens with: find
-    /// the seeds its type was picked for, then render them. Craft types are
-    /// a property of the seed, so this answers for a type before anything
-    /// builds it.
-    #[arg(long)]
-    craft: Option<String>,
-    /// List the first `--theme-count` room seeds whose scene theme is this
-    /// one and exit (#1669) - a theme's label, case, spaces and punctuation
-    /// aside (`gothic_horror`, `GothicHorror` and `"Gothic Horror"` are the
-    /// same theme), or `all` for every theme. The survey each look slice of
-    /// the visual-fidelity epic (#1668) opens with: pick a world per theme,
-    /// then render it with `--world <seed>`. Prints, never renders.
-    #[arg(long)]
-    theme_seeds: Option<String>,
-    /// How many seeds `--theme-seeds` prints for each theme.
-    #[arg(long, default_value_t = 4)]
-    theme_count: usize,
+    #[command(flatten)]
+    seeds: SeedListArgs,
     /// Print what one avatar resolves to (chassis / style / socio tiers /
     /// craft type / livery / palette / voice) and exit - a `u64` seed or a
     /// DID. A no-render survey aid: the built geometry carries no names, so
@@ -411,32 +378,8 @@ struct Args {
     /// print the entry's available variants and exit.
     #[arg(long)]
     variant: Option<String>,
-    /// With `--catalogue <slug>` of a street building (#1598): build it at
-    /// this fit rather than its kind's own - `FRONTAGE,DEPTH,STOREYS` in
-    /// metres and storeys, then `,trade` for a ground floor that trades -
-    /// snapped to its kind's steps as a Berlin footprint's copy is. Applies
-    /// to `--dump` too.
-    #[arg(long, value_name = "F,D,S[,trade]")]
-    street_fit: Option<String>,
-    /// With `--catalogue <slug>` of a street building (#1598): draw it with
-    /// this rules file - a draft of its `.cga` - in place of the rules it
-    /// was built with, read at run time, so a grammar is redrawn with no
-    /// rebuild. Applies to `--dump` and `--street-check` too.
-    #[arg(long, value_name = "FILE")]
-    street_rules: Option<String>,
-    /// With `--catalogue <slug>` of a street building (#1598): hold it -
-    /// or `--street-rules`' draft of it - to the street conventions at its
-    /// kind's sampled fits and at `--street-fit`'s, and check that nothing
-    /// of it z-fights or floats; print each fault and exit, 1 if there is
-    /// one. Renders nothing.
-    #[arg(long, default_value_t = false)]
-    street_check: bool,
-    /// With `--catalogue <slug>` of a street building (#1598): draw it at
-    /// this grammar seed in place of its own, as a Berlin footprint's copy
-    /// draws with a seed of its own - its cladding, its `Pick`s, its lit
-    /// windows rolled again.
-    #[arg(long)]
-    street_seed: Option<u64>,
+    #[command(flatten)]
+    street: StreetArgs,
     /// Render a [`Generator`] deserialized from a JSON file. Lets the agent
     /// iterate on an L-system grammar (or any generator) without recompiling
     /// the crate: `--dump` a catalogue entry to seed the JSON, edit the
@@ -478,6 +421,241 @@ struct Args {
     /// Primitive subject: a kind tag (`cuboid`, `sphere`, `tube`, `bevel`, …).
     #[arg(long)]
     prim: Option<String>,
+    #[command(flatten)]
+    look: WorldLook,
+    #[command(flatten)]
+    edit: EditorArgs,
+    /// Single-camera shots: write the frame this many times smaller than it
+    /// renders, each output pixel the mean of a block (default 1, full
+    /// size). How an interface is laid out at the size it was designed for
+    /// and still written as a small picture: 1280x720 with `--downscale 2`
+    /// writes 640x360.
+    #[arg(long, default_value_t = 1)]
+    downscale: u32,
+    #[command(flatten)]
+    walk: WalkerArgs,
+    #[command(flatten)]
+    drive: DriverArgs,
+    /// Single subjects (a catalogue entry, a primitive, a generator, a
+    /// wearable): the studio backdrop as a hex colour, `#rrggbb` or
+    /// `rrggbb` (default the blue-grey `#8592b3`). A world and a room paint
+    /// their own sky and ignore it.
+    #[arg(long)]
+    backdrop: Option<String>,
+    /// Terrain subject (#994): a u64 seed or DID - builds the room's real
+    /// heightmap and its four-layer splat, then shoots four grazing landscape
+    /// views across `--view` metres of it.
+    ///
+    /// The one render mode whose subject is the *ground*. `--room` spawns
+    /// settlement structures on a flat plane and skips terrain entirely, so
+    /// until this existed nothing could see a splat outside the running game -
+    /// which is why the tile-repetition defect went four rounds unjudged.
+    /// It runs the game's own terrain systems (see
+    /// `terrain::register_headless_terrain`), waits for the splat pass to
+    /// resolve rather than a frame count, and frames a fixed camera so two
+    /// renders are comparable.
+    #[arg(long)]
+    terrain: Option<String>,
+    /// How many metres of ground a `--terrain` view spans (default 300).
+    /// The repetition this mode exists to judge is a function of distance:
+    /// one tile covers `world_extent / tile_scale` metres, so a 300 m view
+    /// shows about 26 repeats at the shipped defaults.
+    #[arg(long, default_value_t = 300.0)]
+    view: f32,
+    /// Room subject: a u64 seed or DID - renders the seeded settlement cluster.
+    #[arg(long)]
+    room: Option<String>,
+    #[command(flatten)]
+    census: CensusArgs,
+    /// Concatenate PNG frame directories (comma-separated, each as
+    /// `--keep-frames` writes them, or any equal-sized PNGs) into one GIF at
+    /// `--out`, at `--fps`, and exit. How several clips - a world, a walker,
+    /// a turntable - become one picture. A no-render mode.
+    #[arg(long)]
+    stitch: Option<String>,
+    /// With `--stitch`: dissolve each cut between directories, and the
+    /// loop seam from the last back to the first, over this many blended
+    /// frames (default 0, a hard cut). Each blended frame is a whole-frame
+    /// change, so it costs what a moving-camera frame costs.
+    #[arg(long, default_value_t = 0)]
+    crossfade: u32,
+    #[command(flatten)]
+    session: SessionArgs,
+    #[command(flatten)]
+    torture: TortureArgs,
+    #[command(flatten)]
+    camera: CameraArgs,
+    /// Clips: seconds of the world's time a second of the clip shows - 0.25
+    /// is four times slower than life (#1546). The warm-up runs at full
+    /// speed; wind, water, particles and a driven car all slow together.
+    #[arg(long, default_value_t = 1.0)]
+    time_scale: f32,
+    /// Frames in the clip (default 1 - a still). Above 1 the single camera
+    /// is moved along the rig one frame at a time and the result is a GIF;
+    /// the clock advances exactly `1 / --fps` seconds a frame, so wind,
+    /// clouds, water, particles and the walker's gait play at the rate the
+    /// GIF does.
+    #[arg(long, default_value_t = 1)]
+    frames: u32,
+    /// Clip frame rate (default 12.5). GIF holds delays in centiseconds, so
+    /// 10, 12.5, 20 and 25 land exactly; others round.
+    #[arg(long, default_value_t = DEFAULT_FPS)]
+    fps: f32,
+    /// Clip only: also write every frame as `<out>-frames/frame-NNN.png`.
+    #[arg(long, default_value_t = false)]
+    keep_frames: bool,
+    /// GIF encoding (clips and `--stitch`): the ordered-dither amplitude in
+    /// 8-bit steps (default 6). Higher smooths gradients and costs bytes -
+    /// a dither pattern is what LZW cannot fold; 0 is a plain nearest-colour
+    /// map and the smallest file.
+    #[arg(long, default_value_t = gif::DEFAULT_DITHER)]
+    dither: f32,
+    /// Describe seeded rooms without rendering and exit: a u64 seed, a DID,
+    /// or a range `a..b` - the scene roll (landform, biome, theme,
+    /// prosperity, escalation), the atmosphere numbers that decide whether a
+    /// shot can see anything (fog visibility, sun height, cloud cover), the
+    /// water line, the landing, and the placement counts. The survey to run
+    /// before `--world`, so a foggy seed is known to be foggy before a
+    /// minute of compile says so with a green rectangle. A no-render mode.
+    #[arg(long)]
+    describe: Option<String>,
+    #[command(flatten)]
+    report: ReportArgs,
+    /// Single-camera shots: frame width in pixels (default 896, or 1920 for
+    /// `--play-view`; forced to a multiple of 64 so the GPU readback needs
+    /// no row padding).
+    #[arg(long)]
+    width: Option<u32>,
+    /// Single-camera shots: frame height in pixels (default 504, or 1080 for
+    /// `--play-view`).
+    #[arg(long)]
+    height: Option<u32>,
+    /// Sheets: per-tile pixel side. Forced to a multiple of 64 (no GPU row
+    /// padding).
+    #[arg(long, default_value_t = 512)]
+    size: u32,
+    /// Output path (defaults to `/tmp/avatar-render/<label>.png`, or
+    /// `.gif` for a clip).
+    #[arg(long)]
+    out: Option<String>,
+}
+
+// Lists of seeds that draw a wanted vehicle or theme.
+#[derive(clap::Args)]
+struct SeedListArgs {
+    /// List the first `--family-count` seeds whose
+    /// [`ChassisFamily`](crate::seeded_defaults::ChassisFamily) matches
+    /// (`humanoid` | `beast` | `winged` | `boat` | `airship` | `skiff` |
+    /// `helicopter` | `airplane`) and exit - a survey aid for
+    /// the avatar overhaul: pick seeds from the printed list, then render each
+    /// with `--avatar <seed>`. Highest precedence (prints, never renders).
+    #[arg(long)]
+    family_seeds: Option<String>,
+    /// How many seeds `--family-seeds` prints.
+    #[arg(long, default_value_t = 8)]
+    family_count: usize,
+    /// Narrow `--family-seeds` to one seeded craft type (#1362) - `sloop`,
+    /// `longship`, `steamtug`, `junk`, `runabout`, `scow` for boats;
+    /// `roadster`, `dunebuggy`, `armouredcar`, `cyclecar`, `wagon`, `rover`
+    /// for skiffs; `utility`, `trainer`, `autogyro`, `coaxial`, `tandem` for
+    /// helicopters (#1614); `high_wing`, `biplane`, `twin`, `racer` for
+    /// airplanes (#1617); `zeppelin`, `blimp`, `steam_dirigible`,
+    /// `sky_galleon`, `balloon`, `hybrid`, `floater` for airships (#1657,
+    /// #1658-#1663). The survey aid each craft-type slice opens with: find
+    /// the seeds its type was picked for, then render them. Craft types are
+    /// a property of the seed, so this answers for a type before anything
+    /// builds it.
+    #[arg(long)]
+    craft: Option<String>,
+    /// List the first `--theme-count` room seeds whose scene theme is this
+    /// one and exit (#1669) - a theme's label, case, spaces and punctuation
+    /// aside (`gothic_horror`, `GothicHorror` and `"Gothic Horror"` are the
+    /// same theme), or `all` for every theme. The survey each look slice of
+    /// the visual-fidelity epic (#1668) opens with: pick a world per theme,
+    /// then render it with `--world <seed>`. Prints, never renders.
+    #[arg(long)]
+    theme_seeds: Option<String>,
+    /// How many seeds `--theme-seeds` prints for each theme.
+    #[arg(long, default_value_t = 4)]
+    theme_count: usize,
+}
+
+// What a world's roads and scatters hold, counted over seeds.
+#[derive(clap::Args)]
+struct CensusArgs {
+    /// Road-graph diagnostics: a u64 seed or DID - reproduces the room's
+    /// heightmap, builds the *meshed* road graph, and prints topology +
+    /// geometry-risk stats (degree histogram, dead-end spurs, spurious-junction
+    /// and spike-risk counts, the hubs drawn and the junction clusters merged
+    /// into them), then exits. A seeded room grows no roads: with
+    /// `--world-record` (and its `--world`) it dumps every road network of
+    /// that record instead. A no-render dump to size road-network data
+    /// filtering. Runs before any render app stands up.
+    #[arg(long)]
+    road_dump: Option<String>,
+    /// Analytic entity census over seeded rooms (#810): for seeds `0..N`, sum
+    /// every placement's instance count × generator-tree node count (the
+    /// record-level estimate of what the compile will spawn) and print each
+    /// seed's total + top contributors, then the worst seeds. Finds the
+    /// seeds/generators that drive a region toward the `MAX_ROOM_ENTITIES`
+    /// cap without a browser in the loop. A no-render mode.
+    #[arg(long)]
+    room_census: Option<u64>,
+    /// Placement census over seeded rooms (#912): for seeds `0..N`, replay the
+    /// real scatter sampling loop against a heightmap rebuilt from each record
+    /// and print what it actually places - yield vs. requested count, what the
+    /// slope cutoff costs, the per-instance scale spread, and a Clark-Evans
+    /// nearest-neighbour index measuring how clustered the survivors are
+    /// against the same scatter with its naturalness zeroed. Where
+    /// `--room-census` answers "how many entities", this answers "how are they
+    /// arranged". A no-render mode; a few seconds per seed (it rebuilds the
+    /// heightmap).
+    #[arg(long)]
+    scatter_census: Option<u64>,
+    /// Plan-view plot of one seeded room's scatters (#912): a u64 seed or DID.
+    /// Writes a PNG grid to `--out` - one row per scatter, tuned arrangement
+    /// on the left, the same scatter with its naturalness zeroed on the right.
+    /// The four-angle contact sheet cannot show this: a stand is hundreds of
+    /// metres across, so framed to fit every instance is a speck and the
+    /// clustering is invisible. A no-render mode.
+    #[arg(long)]
+    scatter_plot: Option<String>,
+}
+
+// A street building on a lot, and what checks it.
+#[derive(clap::Args)]
+struct StreetArgs {
+    /// With `--catalogue <slug>` of a street building (#1598): build it at
+    /// this fit rather than its kind's own - `FRONTAGE,DEPTH,STOREYS` in
+    /// metres and storeys, then `,trade` for a ground floor that trades -
+    /// snapped to its kind's steps as a Berlin footprint's copy is. Applies
+    /// to `--dump` too.
+    #[arg(long, value_name = "F,D,S[,trade]")]
+    street_fit: Option<String>,
+    /// With `--catalogue <slug>` of a street building (#1598): draw it with
+    /// this rules file - a draft of its `.cga` - in place of the rules it
+    /// was built with, read at run time, so a grammar is redrawn with no
+    /// rebuild. Applies to `--dump` and `--street-check` too.
+    #[arg(long, value_name = "FILE")]
+    street_rules: Option<String>,
+    /// With `--catalogue <slug>` of a street building (#1598): hold it -
+    /// or `--street-rules`' draft of it - to the street conventions at its
+    /// kind's sampled fits and at `--street-fit`'s, and check that nothing
+    /// of it z-fights or floats; print each fault and exit, 1 if there is
+    /// one. Renders nothing.
+    #[arg(long, default_value_t = false)]
+    street_check: bool,
+    /// With `--catalogue <slug>` of a street building (#1598): draw it at
+    /// this grammar seed in place of its own, as a Berlin footprint's copy
+    /// draws with a seed of its own - its cladding, its `Pick`s, its lit
+    /// windows rolled again.
+    #[arg(long)]
+    street_seed: Option<u64>,
+}
+
+// The world to draw, and the light, weather and detail it is drawn in.
+#[derive(clap::Args)]
+struct WorldLook {
     /// World subject: a u64 seed or DID - the seeded room compiled by the
     /// game's own pipeline, as the login backdrop and a fresh sign-in show
     /// it: real terrain under its splat, streets and the district grown
@@ -558,6 +736,11 @@ struct Args {
     /// through the game's own fetcher and cache.
     #[arg(long, requires = "world", value_name = "E,N,SIZE")]
     geo_square: Option<String>,
+}
+
+// The World Editor drawn over a world, and what is done in it.
+#[derive(clap::Args)]
+struct EditorArgs {
     /// With `--world`: open the game's own editing surfaces over it - the
     /// toolbar and the World Editor, drawn by the game's egui systems into
     /// the same frame (#1353). The editor is owner-only, so an offline
@@ -593,13 +776,11 @@ struct Args {
     /// in `render_tool::editor::script` and docs/building.md.
     #[arg(long)]
     editor_script: Option<String>,
-    /// Single-camera shots: write the frame this many times smaller than it
-    /// renders, each output pixel the mean of a block (default 1, full
-    /// size). How an interface is laid out at the size it was designed for
-    /// and still written as a small picture: 1280x720 with `--downscale 2`
-    /// writes 640x360.
-    #[arg(long, default_value_t = 1)]
-    downscale: u32,
+}
+
+// The people who walk through a shot.
+#[derive(clap::Args)]
+struct WalkerArgs {
     /// With `--world`: rigged seeded bodies (u64 seeds, comma-separated or
     /// the flag repeated) walking across the world - from the gateway
     /// forecourt toward the spawn by default - on the engine's own gait.
@@ -696,6 +877,11 @@ struct Args {
     /// rig reads the travel against the facing as the game does.
     #[arg(long, default_value_t = 0.0)]
     walker_face: f32,
+}
+
+// The craft driven through a shot.
+#[derive(clap::Args)]
+struct DriverArgs {
     /// With `--world`: a car driven through the world on the game's own
     /// physics (#1546) - the avatar in this file (what `rec.py pull avatar`
     /// writes, or an `agent avatar get ""` answer), whose body must be a
@@ -735,84 +921,11 @@ struct Args {
     /// a camera placed before a shot is rendered.
     #[arg(long, requires = "driver")]
     drive_log: Option<String>,
-    /// Single subjects (a catalogue entry, a primitive, a generator, a
-    /// wearable): the studio backdrop as a hex colour, `#rrggbb` or
-    /// `rrggbb` (default the blue-grey `#8592b3`). A world and a room paint
-    /// their own sky and ignore it.
-    #[arg(long)]
-    backdrop: Option<String>,
-    /// Terrain subject (#994): a u64 seed or DID - builds the room's real
-    /// heightmap and its four-layer splat, then shoots four grazing landscape
-    /// views across `--view` metres of it.
-    ///
-    /// The one render mode whose subject is the *ground*. `--room` spawns
-    /// settlement structures on a flat plane and skips terrain entirely, so
-    /// until this existed nothing could see a splat outside the running game -
-    /// which is why the tile-repetition defect went four rounds unjudged.
-    /// It runs the game's own terrain systems (see
-    /// `terrain::register_headless_terrain`), waits for the splat pass to
-    /// resolve rather than a frame count, and frames a fixed camera so two
-    /// renders are comparable.
-    #[arg(long)]
-    terrain: Option<String>,
-    /// How many metres of ground a `--terrain` view spans (default 300).
-    /// The repetition this mode exists to judge is a function of distance:
-    /// one tile covers `world_extent / tile_scale` metres, so a 300 m view
-    /// shows about 26 repeats at the shipped defaults.
-    #[arg(long, default_value_t = 300.0)]
-    view: f32,
-    /// Room subject: a u64 seed or DID - renders the seeded settlement cluster.
-    #[arg(long)]
-    room: Option<String>,
-    /// Road-graph diagnostics: a u64 seed or DID - reproduces the room's
-    /// heightmap, builds the *meshed* road graph, and prints topology +
-    /// geometry-risk stats (degree histogram, dead-end spurs, spurious-junction
-    /// and spike-risk counts, the hubs drawn and the junction clusters merged
-    /// into them), then exits. A seeded room grows no roads: with
-    /// `--world-record` (and its `--world`) it dumps every road network of
-    /// that record instead. A no-render dump to size road-network data
-    /// filtering. Runs before any render app stands up.
-    #[arg(long)]
-    road_dump: Option<String>,
-    /// Analytic entity census over seeded rooms (#810): for seeds `0..N`, sum
-    /// every placement's instance count × generator-tree node count (the
-    /// record-level estimate of what the compile will spawn) and print each
-    /// seed's total + top contributors, then the worst seeds. Finds the
-    /// seeds/generators that drive a region toward the `MAX_ROOM_ENTITIES`
-    /// cap without a browser in the loop. A no-render mode.
-    #[arg(long)]
-    room_census: Option<u64>,
-    /// Placement census over seeded rooms (#912): for seeds `0..N`, replay the
-    /// real scatter sampling loop against a heightmap rebuilt from each record
-    /// and print what it actually places - yield vs. requested count, what the
-    /// slope cutoff costs, the per-instance scale spread, and a Clark-Evans
-    /// nearest-neighbour index measuring how clustered the survivors are
-    /// against the same scatter with its naturalness zeroed. Where
-    /// `--room-census` answers "how many entities", this answers "how are they
-    /// arranged". A no-render mode; a few seconds per seed (it rebuilds the
-    /// heightmap).
-    #[arg(long)]
-    scatter_census: Option<u64>,
-    /// Plan-view plot of one seeded room's scatters (#912): a u64 seed or DID.
-    /// Writes a PNG grid to `--out` - one row per scatter, tuned arrangement
-    /// on the left, the same scatter with its naturalness zeroed on the right.
-    /// The four-angle contact sheet cannot show this: a stand is hundreds of
-    /// metres across, so framed to fit every instance is a speck and the
-    /// clustering is invisible. A no-render mode.
-    #[arg(long)]
-    scatter_plot: Option<String>,
-    /// Concatenate PNG frame directories (comma-separated, each as
-    /// `--keep-frames` writes them, or any equal-sized PNGs) into one GIF at
-    /// `--out`, at `--fps`, and exit. How several clips - a world, a walker,
-    /// a turntable - become one picture. A no-render mode.
-    #[arg(long)]
-    stitch: Option<String>,
-    /// With `--stitch`: dissolve each cut between directories, and the
-    /// loop seam from the last back to the first, over this many blended
-    /// frames (default 0, a hard cut). Each blended frame is a whole-frame
-    /// change, so it costs what a moving-camera frame costs.
-    #[arg(long, default_value_t = 0)]
-    crossfade: u32,
+}
+
+// The session logs to read, and what to read of them.
+#[derive(clap::Args)]
+struct SessionArgs {
     /// Offline session-log post-mortem: read a captured session log
     /// (`diagnostics/session-latest.jsonl`, or the wasm "Download log" dump -
     /// same NDJSON format) and print an agent-facing report (header, `[Verdict]`,
@@ -850,6 +963,11 @@ struct Args {
     /// session-relative time (seconds).
     #[arg(long)]
     until: Option<f64>,
+}
+
+// How a `--prim` is bent, cut and hollowed.
+#[derive(clap::Args)]
+struct TortureArgs {
     /// Torture/cut overrides for a `--prim` subject (for testing the prim
     /// system). `--shear x,z` · `--twist rad` · `--taper x,z` ·
     /// `--taperbottom x,z` · `--bulge x,z` · `--pathcut a,b` ·
@@ -870,6 +988,11 @@ struct Args {
     profilecut: Option<String>,
     #[arg(long)]
     hollow: Option<f32>,
+}
+
+// Where the camera stands, and through what lens it looks.
+#[derive(clap::Args)]
+struct CameraArgs {
     /// Camera elevation in degrees above the subject's centre. The sheet
     /// cameras' default orbit sits low (roughly 13°), which is the right
     /// eye-line for judging a facade or a silhouette but cannot see into
@@ -963,40 +1086,11 @@ struct Args {
     /// cascades the WebGL2 build goes without.
     #[arg(long, requires = "world", value_parser = parse_edge_smoothing)]
     edge_smoothing: Option<crate::camera::EdgeSmoothing>,
-    /// Clips: seconds of the world's time a second of the clip shows - 0.25
-    /// is four times slower than life (#1546). The warm-up runs at full
-    /// speed; wind, water, particles and a driven car all slow together.
-    #[arg(long, default_value_t = 1.0)]
-    time_scale: f32,
-    /// Frames in the clip (default 1 - a still). Above 1 the single camera
-    /// is moved along the rig one frame at a time and the result is a GIF;
-    /// the clock advances exactly `1 / --fps` seconds a frame, so wind,
-    /// clouds, water, particles and the walker's gait play at the rate the
-    /// GIF does.
-    #[arg(long, default_value_t = 1)]
-    frames: u32,
-    /// Clip frame rate (default 12.5). GIF holds delays in centiseconds, so
-    /// 10, 12.5, 20 and 25 land exactly; others round.
-    #[arg(long, default_value_t = DEFAULT_FPS)]
-    fps: f32,
-    /// Clip only: also write every frame as `<out>-frames/frame-NNN.png`.
-    #[arg(long, default_value_t = false)]
-    keep_frames: bool,
-    /// GIF encoding (clips and `--stitch`): the ordered-dither amplitude in
-    /// 8-bit steps (default 6). Higher smooths gradients and costs bytes -
-    /// a dither pattern is what LZW cannot fold; 0 is a plain nearest-colour
-    /// map and the smallest file.
-    #[arg(long, default_value_t = gif::DEFAULT_DITHER)]
-    dither: f32,
-    /// Describe seeded rooms without rendering and exit: a u64 seed, a DID,
-    /// or a range `a..b` - the scene roll (landform, biome, theme,
-    /// prosperity, escalation), the atmosphere numbers that decide whether a
-    /// shot can see anything (fog visibility, sun height, cloud cover), the
-    /// water line, the landing, and the placement counts. The survey to run
-    /// before `--world`, so a foggy seed is known to be foggy before a
-    /// minute of compile says so with a green rectangle. A no-render mode.
-    #[arg(long)]
-    describe: Option<String>,
+}
+
+// What is measured or told of a world, and what is not a picture of it.
+#[derive(clap::Args)]
+struct ReportArgs {
     /// The arrival survey (#1768): for each procedural seed of `A..B` (or
     /// one seed), what a visitor sees on arriving through the game's own
     /// arrival camera - the hour and the key light against the view, the
@@ -1089,23 +1183,6 @@ struct Args {
     /// contact sheet of their plans, one tile a seed (#1449).
     #[arg(long, value_name = "N|A..B", requires = "terrain_report")]
     seed_scan: Option<String>,
-    /// Single-camera shots: frame width in pixels (default 896, or 1920 for
-    /// `--play-view`; forced to a multiple of 64 so the GPU readback needs
-    /// no row padding).
-    #[arg(long)]
-    width: Option<u32>,
-    /// Single-camera shots: frame height in pixels (default 504, or 1080 for
-    /// `--play-view`).
-    #[arg(long)]
-    height: Option<u32>,
-    /// Sheets: per-tile pixel side. Forced to a multiple of 64 (no GPU row
-    /// padding).
-    #[arg(long, default_value_t = 512)]
-    size: u32,
-    /// Output path (defaults to `/tmp/avatar-render/<label>.png`, or
-    /// `.gif` for a clip).
-    #[arg(long)]
-    out: Option<String>,
 }
 
 /// `--edge-smoothing`'s three words.
@@ -1212,14 +1289,14 @@ pub fn run() {
 
     // `--family-seeds <fam>`: print the first N seeds mapping to a chassis
     // family and exit - a survey aid, never renders.
-    if let Some(fam) = &args.family_seeds {
-        print_family_seeds(fam, args.family_count, args.craft.as_deref());
+    if let Some(fam) = &args.seeds.family_seeds {
+        print_family_seeds(fam, args.seeds.family_count, args.seeds.craft.as_deref());
         return;
     }
 
     // `--theme-seeds <theme|all>`: print room seeds by scene theme and exit.
-    if let Some(theme) = &args.theme_seeds {
-        print_theme_seeds(theme, args.theme_count);
+    if let Some(theme) = &args.seeds.theme_seeds {
+        print_theme_seeds(theme, args.seeds.theme_count);
         return;
     }
 
@@ -1251,28 +1328,31 @@ pub fn run() {
     // exit - a no-render topology/geometry-risk dump for the road-filtering work.
     // With `--world-record` it reads that record (#1558): a seeded room grows
     // no roads, so a real city is only in a saved record.
-    if let Some(room) = &args.road_dump {
-        dump_road_graph(room, args.world_record.as_deref().map(read_room_record));
+    if let Some(room) = &args.census.road_dump {
+        dump_road_graph(
+            room,
+            args.look.world_record.as_deref().map(read_room_record),
+        );
         return;
     }
 
     // `--room-census <n>`: print seeded rooms' analytic entity estimates and
     // exit - the #810 density survey, never renders.
-    if let Some(n) = args.room_census {
+    if let Some(n) = args.census.room_census {
         room_census(n);
         return;
     }
 
     // `--scatter-census <n>`: replay the real sampling loop over seeded rooms
     // and print placement yield + arrangement - the #912 naturalness survey.
-    if let Some(n) = args.scatter_census {
+    if let Some(n) = args.census.scatter_census {
         scatter_census(n);
         return;
     }
 
     // `--scatter-plot <seed>`: write the plan-view PNG that shows what the
     // census's clustering number means.
-    if let Some(room) = &args.scatter_plot {
+    if let Some(room) = &args.census.scatter_plot {
         scatter_plot(
             room,
             std::path::Path::new(args.out.as_deref().unwrap_or("scatter-plot.png")),
@@ -1282,30 +1362,30 @@ pub fn run() {
 
     // `--triangle-report`: print what a world's placements cost to draw
     // and exit - never renders (#1471).
-    if args.triangle_report {
-        let world = args.world.as_deref().expect("clap requires --world");
+    if args.report.triangle_report {
+        let world = args.look.world.as_deref().expect("clap requires --world");
         triangles::print_triangle_report(&world_did(world), &report_record(&args));
         return;
     }
 
     // `--floating-report`: name every part of a world that floats and exit
     // - never renders (#1477).
-    if args.floating_report {
-        let world = args.world.as_deref().expect("clap requires --world");
+    if args.report.floating_report {
+        let world = args.look.world.as_deref().expect("clap requires --world");
         floating::print_floating_report(world, &report_record(&args));
         return;
     }
 
     // `--ambient-wav`: bake a world's ambient bed to a WAV file and exit -
     // never renders (#1519).
-    if let Some(path) = &args.ambient_wav {
+    if let Some(path) = &args.report.ambient_wav {
         ambient_wav::print_ambient_wav(&report_record(&args), path);
         return;
     }
 
     // `--terrain-report`: print a world's ground as numbers (and draw its
     // plan view) and exit - the region-design tool, never renders (#1449).
-    if args.terrain_report {
+    if args.report.terrain_report {
         print_terrain_report(&args);
         return;
     }
@@ -1318,14 +1398,14 @@ pub fn run() {
     }
 
     // `--first-view <seed|a..b>`: the arrival survey - never renders (#1768).
-    if let Some(what) = &args.first_view {
+    if let Some(what) = &args.report.first_view {
         first_view::print_first_view(what);
         return;
     }
 
     // `--album <seed|a..b>`: the arrival frames as one contact sheet, each
     // drawn by this binary in a process of its own (#1768).
-    if let Some(seeds) = &args.album {
+    if let Some(seeds) = &args.report.album {
         first_view::album(&first_view::AlbumRequest {
             seeds,
             out: std::path::PathBuf::from(
@@ -1333,7 +1413,7 @@ pub fn run() {
                     .clone()
                     .unwrap_or_else(|| format!("{OUT_DIR}/album.png")),
             ),
-            jobs: args.album_jobs,
+            jobs: args.report.album_jobs,
             pass: first_view::passthrough(std::env::args().skip(1)),
         });
         return;
@@ -1362,29 +1442,29 @@ pub fn run() {
     // `--analyze-session <path>`: read a captured NDJSON session log, replay the
     // anomaly rules over it, and print an agent-facing post-mortem - a no-render
     // analysis, the offline counterpart to the live diagnostic engine.
-    if let Some(path) = &args.analyze_session {
+    if let Some(path) = &args.session.analyze_session {
         analyze_session(&args, path);
         return;
     }
 
     // `--diff-sessions <a> <b>`: read two captured logs and print a before/after
     // delta report - the fix-validation counterpart to `--analyze-session`.
-    if let Some(pair) = &args.diff_sessions {
+    if let Some(pair) = &args.session.diff_sessions {
         diff_sessions(&pair[0], &pair[1]);
         return;
     }
 
     // `--street-check`: hold a street building, or a draft of its rules, to
     // the street conventions and exit (#1598).
-    if args.street_check {
+    if args.street.street_check {
         let slug = args
             .catalogue
             .as_deref()
             .unwrap_or_else(|| panic!("--street-check needs --catalogue <street slug>"));
         let clean = street::street_check(
             slug,
-            args.street_fit.as_deref(),
-            args.street_rules.as_deref(),
+            args.street.street_fit.as_deref(),
+            args.street.street_rules.as_deref(),
         );
         std::process::exit(if clean { 0 } else { 1 });
     }
@@ -1405,9 +1485,9 @@ pub fn run() {
         let g = if let Some(slug) = args.catalogue.as_deref() {
             street::catalogue_generator(
                 slug,
-                args.street_fit.as_deref(),
-                args.street_rules.as_deref(),
-                args.street_seed,
+                args.street.street_fit.as_deref(),
+                args.street.street_rules.as_deref(),
+                args.street.street_seed,
             )
         } else if let Some(tag) = args.prim.as_deref() {
             // Same construction as resolve_subject's --prim arm, so the
@@ -1422,7 +1502,7 @@ pub fn run() {
                 Err(_) => build_for_did_in_livery(avatar, args.livery).0,
             };
             generator_body(body, avatar)
-        } else if args.world.is_some() {
+        } else if args.look.world.is_some() {
             println!(
                 "{}",
                 serde_json::to_string_pretty(&report_record(&args)).expect("a record serialises")
@@ -1480,54 +1560,57 @@ pub fn run() {
     );
     let rig = build_rig(&args, is_world);
     assert!(
-        !args.first_person || matches!(rig.focus, Focus::Walker | Focus::Driver),
+        !args.camera.first_person || matches!(rig.focus, Focus::Walker | Focus::Driver),
         "--first-person looks out of a followed body's eyes: give --focus walker or \
          --focus driver"
     );
-    let walker = (!args.walker.is_empty() || args.walker_avatar.is_some()).then(|| WalkerSpec {
-        seeds: args.walker.clone(),
-        avatar: args.walker_avatar.clone(),
-        pace: args.walker_pace,
-        from: args.walk_from.as_deref().map(parse_xz),
-        to: args.walk_to.as_deref().map(parse_xz),
-        wear: args
-            .walker_wear
-            .as_deref()
-            .map(|w| w.split(',').map(|s| s.trim().to_string()).collect())
-            .unwrap_or_default(),
-        lead: args.walker_lead,
-        outfits: args
-            .walker_outfit
-            .iter()
-            .map(|o| parse_outfit(o).unwrap_or_else(|e| panic!("{e}")))
-            .collect(),
-        spread: args.walker_spread,
-        face: args.walker_face.to_radians(),
-        first_person: rig.eyes_on(Focus::Walker),
-        ramp: args.walker_ramp,
-        level: args.walker_level,
-    });
+    let walker =
+        (!args.walk.walker.is_empty() || args.walk.walker_avatar.is_some()).then(|| WalkerSpec {
+            seeds: args.walk.walker.clone(),
+            avatar: args.walk.walker_avatar.clone(),
+            pace: args.walk.walker_pace,
+            from: args.walk.walk_from.as_deref().map(parse_xz),
+            to: args.walk.walk_to.as_deref().map(parse_xz),
+            wear: args
+                .walk
+                .walker_wear
+                .as_deref()
+                .map(|w| w.split(',').map(|s| s.trim().to_string()).collect())
+                .unwrap_or_default(),
+            lead: args.walk.walker_lead,
+            outfits: args
+                .walk
+                .walker_outfit
+                .iter()
+                .map(|o| parse_outfit(o).unwrap_or_else(|e| panic!("{e}")))
+                .collect(),
+            spread: args.walk.walker_spread,
+            face: args.walk.walker_face.to_radians(),
+            first_person: rig.eyes_on(Focus::Walker),
+            ramp: args.walk.walker_ramp,
+            level: args.walk.walker_level,
+        });
     assert!(
         walker.is_none() || is_world,
         "--walker and --walker-avatar need --world: the body walks the compiled terrain"
     );
     // `--driver` (#1546): the car, read and checked before anything is built.
-    let driver = args.driver.as_deref().map(|path| driver::DriverSpec {
+    let driver = args.drive.driver.as_deref().map(|path| driver::DriverSpec {
         record: driver::read_driver(path).unwrap_or_else(|e| panic!("--driver {path:?}: {e}")),
-        from: args.drive_from.as_deref().map(parse_xz),
-        bearing: args.drive_bearing,
-        keys: if args.drive_keys.is_empty() {
+        from: args.drive.drive_from.as_deref().map(parse_xz),
+        bearing: args.drive.drive_bearing,
+        keys: if args.drive.drive_keys.is_empty() {
             // No keys: the car is set down and stands - a portrait.
             Vec::new()
         } else {
-            driver::parse_drive_keys(&args.drive_keys).unwrap_or_else(|e| panic!("{e}"))
+            driver::parse_drive_keys(&args.drive.drive_keys).unwrap_or_else(|e| panic!("{e}"))
         },
-        lead: args.drive_lead,
-        log: args.drive_log.clone(),
+        lead: args.drive.drive_lead,
+        log: args.drive.drive_log.clone(),
         first_person: rig.eyes_on(Focus::Driver),
     });
     assert!(
-        driver.is_none() || !args.editor,
+        driver.is_none() || !args.edit.editor,
         "--driver and --editor: the editor's host brings physics of its own; film the car \
          without the editor"
     );
@@ -1537,9 +1620,9 @@ pub fn run() {
         args.time_scale
     );
     assert!(
-        args.drive_lead >= 0.0,
+        args.drive.drive_lead >= 0.0,
         "--drive-lead {} is not a number of seconds",
-        args.drive_lead
+        args.drive.drive_lead
     );
     let single_camera = is_world || frames > 1 || args.play_view;
     let frame = if args.play_view {
@@ -1637,22 +1720,22 @@ pub fn run() {
     }
     // `--world`: the whole game pipeline, and the walker's spec.
     assert!(
-        !args.editor || is_world,
+        !args.edit.editor || is_world,
         "--editor needs --world: the editor edits a compiled world"
     );
     assert!(
-        args.editor
-            || (args.editor_tab.is_none()
-                && args.editor_select.is_none()
-                && args.editor_ui_scale.is_none()
-                && args.editor_window.is_empty()
-                && args.editor_script.is_none()
-                && !args.editor_avatar),
+        args.edit.editor
+            || (args.edit.editor_tab.is_none()
+                && args.edit.editor_select.is_none()
+                && args.edit.editor_ui_scale.is_none()
+                && args.edit.editor_window.is_empty()
+                && args.edit.editor_script.is_none()
+                && !args.walk.editor_avatar),
         "--editor-tab, --editor-select, --editor-ui-scale, --editor-window, --editor-script and \
          --editor-avatar need --editor"
     );
     assert!(
-        !args.editor_avatar || args.editor_tab.is_none(),
+        !args.walk.editor_avatar || args.edit.editor_tab.is_none(),
         "--editor-avatar opens the AVATAR editor; --editor-tab names a World Editor tab"
     );
     assert!(
@@ -1668,27 +1751,27 @@ pub fn run() {
         tile.1
     );
     assert!(
-        args.bench.is_none() || frames == 1,
+        args.look.bench.is_none() || frames == 1,
         "--bench measures before a still: leave --frames at 1"
     );
-    if args.bench.is_some() {
+    if args.look.bench.is_some() {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
     }
     // Whether there are walkers, for the physics they rest on (#1833).
     let walks = walker.is_some();
     if let Subject::World(spec) = &subject {
         world::register(&mut app, spec, walker);
-        if let Some(quality) = args.grass {
+        if let Some(quality) = args.look.grass {
             app.world_mut()
                 .resource_mut::<crate::state::LocalSettings>()
                 .grass_quality = Some(quality);
         }
-        if let Some(level) = args.effects {
+        if let Some(level) = args.look.effects {
             app.world_mut()
                 .resource_mut::<crate::state::LocalSettings>()
                 .effects_intensity = level;
         }
-        if let Some(hour) = args.hour {
+        if let Some(hour) = args.look.hour {
             app.world_mut()
                 .resource_mut::<crate::state::LiveRoomRecord>()
                 .0
@@ -1698,7 +1781,7 @@ pub fn run() {
                 day_minutes: crate::pds::Fp(0.0),
             });
         }
-        if let Some(asked) = args.weather {
+        if let Some(asked) = args.look.weather {
             let mut live = app
                 .world_mut()
                 .resource_mut::<crate::state::LiveRoomRecord>();
@@ -1708,9 +1791,9 @@ pub fn run() {
         // A still's flash is held, 0 unless asked: the clock's strikes
         // would make a storm's sheet a matter of when it was taken.
         app.insert_resource(crate::weather::lightning::FlashOverride(
-            args.flash.unwrap_or(0.0),
+            args.look.flash.unwrap_or(0.0),
         ));
-        if let Some(path) = &args.cover_map {
+        if let Some(path) = &args.look.cover_map {
             app.insert_resource(cover::CoverMapOut(path.into()))
                 .add_systems(
                     Update,
@@ -1724,25 +1807,27 @@ pub fn run() {
             driver::register(&mut app, driver.clone());
         }
         // `--editor` (#1353): the game's own editing surfaces over it.
-        if args.editor {
+        if args.edit.editor {
             let opening = editor::EditorOpening {
                 tab: args
+                    .edit
                     .editor_tab
                     .as_deref()
                     .map(editor::parse_tab)
                     .transpose()
                     .unwrap_or_else(|e| panic!("{e}"))
                     .unwrap_or_default(),
-                select: args.editor_select.clone(),
-                ui_scale: args.editor_ui_scale,
+                select: args.edit.editor_select.clone(),
+                ui_scale: args.edit.editor_ui_scale,
                 windows: args
+                    .edit
                     .editor_window
                     .iter()
                     .map(|w| editor::parse_window(w).unwrap_or_else(|e| panic!("{e}")))
                     .collect(),
-                avatar: args.editor_avatar,
+                avatar: args.walk.editor_avatar,
             };
-            let script = args.editor_script.as_deref().map(|path| {
+            let script = args.edit.editor_script.as_deref().map(|path| {
                 let source = std::fs::read_to_string(path)
                     .unwrap_or_else(|e| panic!("--editor-script {path:?}: {e}"));
                 let script = editor::script::EditorScript::parse(&source)
@@ -1777,6 +1862,7 @@ pub fn run() {
     // overrides it, which is how the two candidate switches were compared.
     app.insert_resource(bevy_symbios_avatar::HairLod {
         switch: args
+            .walk
             .hair_switch
             .unwrap_or(crate::config::camera::HAIR_SWITCH),
         margin: crate::config::camera::HAIR_MARGIN,
@@ -1799,10 +1885,10 @@ pub fn run() {
             play,
             out,
             tile,
-            elev: args.elev,
+            elev: args.camera.elev,
             rig,
             frames,
-            bench: args.bench.unwrap_or(0),
+            bench: args.look.bench.unwrap_or(0),
             fps: args.fps,
             keep_frames: args.keep_frames,
             dither: args.dither,
@@ -1813,9 +1899,10 @@ pub fn run() {
                 WARMUP.max((d.warmup_secs() * args.fps).ceil() as u32)
             }),
             clip_step: args.time_scale / args.fps,
-            fov: args.fov,
-            ortho: args.ortho,
+            fov: args.camera.fov,
+            ortho: args.camera.ortho,
             edge_smoothing: args
+                .camera
                 .edge_smoothing
                 .unwrap_or(crate::camera::EdgeSmoothing::Msaa),
         })
@@ -1888,7 +1975,7 @@ fn build_file_body(args: &Args, subject: &mut Subject) -> Option<rigged::RiggedB
             .and_then(|gesture| rigged::held_pose(&built.avatar.rig, gesture));
         return Some(built);
     }
-    let path = args.walker_avatar.as_deref()?;
+    let path = args.walk.walker_avatar.as_deref()?;
     if !matches!(subject, Subject::World(_)) {
         return None;
     }
@@ -1902,16 +1989,16 @@ fn build_file_body(args: &Args, subject: &mut Subject) -> Option<rigged::RiggedB
 /// turntable orbits its subject at the framed distance and turns once;
 /// following the walker holds the angle.
 fn build_rig(args: &Args, is_world: bool) -> CameraRig {
-    let focus = match &args.focus {
+    let focus = match &args.camera.focus {
         Some(f) => Focus::parse(f).unwrap_or_else(|e| panic!("{e}")),
         None if is_world => Focus::Origin,
         None => Focus::Subject,
     };
     // In the eyes the game's head starts level and straight ahead, and a
     // right-drag pitches it between the first-person limits.
-    let first_person = args.first_person.then(|| rig::HeadTurn {
-        yaw: args.yaw.unwrap_or(0.0).to_radians(),
-        pitch: args.elev.unwrap_or(0.0).to_radians().clamp(
+    let first_person = args.camera.first_person.then(|| rig::HeadTurn {
+        yaw: args.camera.yaw.unwrap_or(0.0).to_radians(),
+        pitch: args.camera.elev.unwrap_or(0.0).to_radians().clamp(
             crate::config::camera::FIRST_PERSON_PITCH_LOWER_LIMIT,
             crate::config::camera::PITCH_UPPER_LIMIT,
         ),
@@ -1923,46 +2010,54 @@ fn build_rig(args: &Args, is_world: bool) -> CameraRig {
     if args.play_view {
         return CameraRig {
             focus,
-            lift: args.lift.unwrap_or(0.0),
-            dist: args.dist.map(|d| (d, args.dist_end.unwrap_or(d))),
-            elev: args.elev.map(|e| (e, args.elev_end.unwrap_or(e))),
+            lift: args.camera.lift.unwrap_or(0.0),
+            dist: args
+                .camera
+                .dist
+                .map(|d| (d, args.camera.dist_end.unwrap_or(d))),
+            elev: args
+                .camera
+                .elev
+                .map(|e| (e, args.camera.elev_end.unwrap_or(e))),
             // The sheet's own three-quarter angle, not its head-on "front":
             // a craft seen straight on shows neither its sheer nor its
             // length, which between them are most of what is being judged,
             // and the studio sun is on this side.
-            yaw: args.yaw.unwrap_or(ANGLES[1]),
-            sweep: args.sweep.unwrap_or(0.0),
-            zoom: args.zoom.max(0.01),
+            yaw: args.camera.yaw.unwrap_or(ANGLES[1]),
+            sweep: args.camera.sweep.unwrap_or(0.0),
+            zoom: args.camera.zoom.max(0.01),
             eye: eye_pair(args),
-            yaw_world: args.yaw_world,
-            follow_lag: args.follow_lag.max(0.0),
+            yaw_world: args.camera.yaw_world,
+            follow_lag: args.camera.follow_lag.max(0.0),
             first_person,
         };
     }
     // A vista focus (the spawn, the landing, the settlement) looks at the
     // built-up band, 8 m up; a point on the ground and the walker are
     // deliberate ground-level shots, and a subject is framed on its centre.
-    let lift = args.lift.unwrap_or(match focus {
+    let lift = args.camera.lift.unwrap_or(match focus {
         Focus::Walker | Focus::Driver | Focus::Point { .. } => 1.0,
         Focus::Subject => 0.0,
         _ if is_world => 8.0,
         _ => 0.0,
     });
     let dist = args
+        .camera
         .dist
-        .map(|d| (d, args.dist_end.unwrap_or(d)))
+        .map(|d| (d, args.camera.dist_end.unwrap_or(d)))
         .or(is_world.then_some((150.0, 150.0)));
     let elev = args
+        .camera
         .elev
-        .map(|e| (e, args.elev_end.unwrap_or(e)))
+        .map(|e| (e, args.camera.elev_end.unwrap_or(e)))
         .or(is_world.then_some((28.0, 28.0)));
-    let yaw = args.yaw.unwrap_or(match focus {
+    let yaw = args.camera.yaw.unwrap_or(match focus {
         Focus::Walker | Focus::Driver => 30.0,
         _ if is_world => 0.0,
         _ => 180.0,
     });
     // A vista drifts; a deliberate shot (the walker, a named point) holds.
-    let sweep = args.sweep.unwrap_or(match focus {
+    let sweep = args.camera.sweep.unwrap_or(match focus {
         Focus::Walker | Focus::Driver | Focus::Point { .. } => 0.0,
         _ if is_world => 30.0,
         _ => 360.0,
@@ -1974,10 +2069,10 @@ fn build_rig(args: &Args, is_world: bool) -> CameraRig {
         elev,
         yaw,
         sweep,
-        zoom: args.zoom.max(0.01),
+        zoom: args.camera.zoom.max(0.01),
         eye: eye_pair(args),
-        yaw_world: args.yaw_world,
-        follow_lag: args.follow_lag.max(0.0),
+        yaw_world: args.camera.yaw_world,
+        follow_lag: args.camera.follow_lag.max(0.0),
         first_person,
     }
 }
@@ -1985,8 +2080,9 @@ fn build_rig(args: &Args, is_world: bool) -> CameraRig {
 /// `--eye` and `--eye-end` as the rig takes them: the camera's start and
 /// end, the start held when there is no end.
 fn eye_pair(args: &Args) -> Option<(rig::Eye, rig::Eye)> {
-    let from = rig::Eye::parse(args.eye.as_deref()?).unwrap_or_else(|e| panic!("{e}"));
+    let from = rig::Eye::parse(args.camera.eye.as_deref()?).unwrap_or_else(|e| panic!("{e}"));
     let to = args
+        .camera
         .eye_end
         .as_deref()
         .map(|end| rig::Eye::parse(end).unwrap_or_else(|e| panic!("{e}")))
@@ -2265,7 +2361,11 @@ fn seeded_slot(spec: &str, livery: Option<usize>) -> Slot {
 /// `--world-record`), read as numbers - and drawn from above with `--plan`.
 fn print_terrain_report(args: &Args) {
     let record = report_record(args);
-    let points = args.at.iter().map(|raw| terrain_report::parse_xz(raw));
+    let points = args
+        .report
+        .at
+        .iter()
+        .map(|raw| terrain_report::parse_xz(raw));
     let at = match points.collect::<Result<Vec<_>, _>>() {
         Ok(at) => at,
         Err(e) => {
@@ -2273,7 +2373,7 @@ fn print_terrain_report(args: &Args) {
             std::process::exit(2);
         }
     };
-    let focus = match args.focus.as_deref().map(terrain_report::parse_xz) {
+    let focus = match args.camera.focus.as_deref().map(terrain_report::parse_xz) {
         Some(Err(e)) => {
             eprintln!("--focus: {e} (a plan is centred on a point)");
             std::process::exit(2);
@@ -2281,6 +2381,7 @@ fn print_terrain_report(args: &Args) {
         focus => focus.and_then(Result::ok),
     };
     let seed_scan = match args
+        .report
         .seed_scan
         .as_deref()
         .map(terrain_report::parse_seed_range)
@@ -2294,10 +2395,10 @@ fn print_terrain_report(args: &Args) {
     let report = terrain_report::terrain_report(&terrain_report::Request {
         record,
         at,
-        footprint: args.footprint,
-        plan: args.plan.as_deref().map(std::path::Path::new),
+        footprint: args.report.footprint,
+        plan: args.report.plan.as_deref().map(std::path::Path::new),
         focus,
-        span: args.span,
+        span: args.report.span,
         seed_scan,
     });
     println!(
@@ -2309,15 +2410,15 @@ fn print_terrain_report(args: &Args) {
 /// The record a no-render world report reads: the one in `--world-record`,
 /// or else the world `--world` names, seeded.
 fn report_record(args: &Args) -> RoomRecord {
-    let world = args.world.as_deref().expect("clap requires --world");
-    let record = match &args.world_record {
+    let world = args.look.world.as_deref().expect("clap requires --world");
+    let record = match &args.look.world_record {
         Some(path) => read_room_record(path),
         None => match world.parse::<u64>() {
             Ok(seed) => RoomRecord::default_for_seed(seed, &world_did(world)),
             Err(_) => RoomRecord::default_for_did(world),
         },
     };
-    with_geo_square(record, args.geo_square.as_deref())
+    with_geo_square(record, args.look.geo_square.as_deref())
 }
 
 /// The DID a `--world` names: a seed `N` is the room the world mode renders
@@ -2403,7 +2504,7 @@ fn resolve_subject(args: &Args) -> Resolved {
             format!("rigged-{label}"),
         );
     }
-    if let Some(world) = &args.world {
+    if let Some(world) = &args.look.world {
         let (seeded, did) = match world.parse::<u64>() {
             Ok(seed) => {
                 let did = format!("did:render:{seed}");
@@ -2411,11 +2512,11 @@ fn resolve_subject(args: &Args) -> Resolved {
             }
             Err(_) => (RoomRecord::default_for_did(world), world.clone()),
         };
-        let record = match &args.world_record {
+        let record = match &args.look.world_record {
             Some(path) => read_room_record(path),
             None => seeded,
         };
-        let record = with_geo_square(record, args.geo_square.as_deref());
+        let record = with_geo_square(record, args.look.geo_square.as_deref());
         let label = format!("world-{}", world.replace([':', '/'], "_"));
         return Resolved::plain(Subject::World(Box::new(WorldSpec { record, did })), label);
     }
@@ -2484,18 +2585,18 @@ fn resolve_subject(args: &Args) -> Resolved {
             .unwrap_or_else(|| panic!("unknown catalogue slug {slug:?}"));
         let mut generator = street::catalogue_generator(
             slug,
-            args.street_fit.as_deref(),
-            args.street_rules.as_deref(),
-            args.street_seed,
+            args.street.street_fit.as_deref(),
+            args.street.street_rules.as_deref(),
+            args.street.street_seed,
         );
         let mut label = format!("cat-{slug}");
-        if let Some(fit) = &args.street_fit {
+        if let Some(fit) = &args.street.street_fit {
             label.push_str(&format!("-fit-{}", fit.replace(',', "x")));
         }
-        if args.street_rules.is_some() {
+        if args.street.street_rules.is_some() {
             label.push_str("-draft");
         }
-        if let Some(seed) = args.street_seed {
+        if let Some(seed) = args.street.street_seed {
             label.push_str(&format!("-seed-{seed}"));
         }
         if let Some(variant) = &args.variant {
@@ -2571,7 +2672,7 @@ fn rigged_refusal(args: &Args) -> Option<&'static str> {
              people and buildings, walk it in its world with --world N --walker-avatar FILE",
         );
     }
-    if !args.walker.is_empty() || args.walker_avatar.is_some() {
+    if !args.walk.walker.is_empty() || args.walk.walker_avatar.is_some() {
         return Some(
             "--walker and --walker-avatar walk bodies in a --world, and --rigged draws a sheet \
              of its own, which outranks --world: drop --rigged to walk the file's body, \
@@ -2665,28 +2766,28 @@ fn apply_prim_overrides(kind: &mut GeneratorKind, args: &Args) {
     let Some(t) = kind.torture_mut() else {
         return;
     };
-    if let Some(s) = &args.shear {
+    if let Some(s) = &args.torture.shear {
         t.shear = Fp2(parse2(s));
     }
-    if let Some(v) = args.twist {
+    if let Some(v) = args.torture.twist {
         t.twist = Fp(v);
     }
-    if let Some(s) = &args.taper {
+    if let Some(s) = &args.torture.taper {
         t.taper = Fp2(parse2(s));
     }
-    if let Some(s) = &args.taperbottom {
+    if let Some(s) = &args.torture.taperbottom {
         t.taper_bottom = Fp2(parse2(s));
     }
-    if let Some(s) = &args.bulge {
+    if let Some(s) = &args.torture.bulge {
         t.bulge = Fp2(parse2(s));
     }
-    if let Some(s) = &args.pathcut {
+    if let Some(s) = &args.torture.pathcut {
         t.path_cut = Fp2(parse2(s));
     }
-    if let Some(s) = &args.profilecut {
+    if let Some(s) = &args.torture.profilecut {
         t.profile_cut = Fp2(parse2(s));
     }
-    if let Some(h) = args.hollow {
+    if let Some(h) = args.torture.hollow {
         t.hollow = Fp(h);
     }
 }

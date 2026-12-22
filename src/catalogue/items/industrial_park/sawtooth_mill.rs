@@ -298,7 +298,7 @@ mod tests {
             );
         }
         assert!(
-            round_meshes.contains(&"Stack".to_string()),
+            round_meshes.iter().any(|mesh| mesh == "Stack"),
             "the chimney must survive sanitisation as a turned terminal"
         );
     }

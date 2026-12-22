@@ -456,11 +456,11 @@ pub(super) fn analyze_session(args: &Args, path: &str) {
     // Filters (all optional) restrict the analysis sections; an invalid filter
     // name aborts with a clear message rather than silently analyzing everything.
     let filters = match crate::diagnostics::analyze::Filters::parse(
-        args.subsystem.as_deref(),
-        args.category.as_deref(),
-        args.severity.as_deref(),
-        args.since,
-        args.until,
+        args.session.subsystem.as_deref(),
+        args.session.category.as_deref(),
+        args.session.severity.as_deref(),
+        args.session.since,
+        args.session.until,
     ) {
         Ok(f) => f,
         Err(e) => {

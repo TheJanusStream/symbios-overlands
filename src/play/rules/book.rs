@@ -1333,7 +1333,7 @@ mod tests {
             },
             None,
         );
-        assert!(log.take().contains(&"fired Garden 2".to_owned()));
+        assert!(log.take().iter().any(|line| line == "fired Garden 2"));
     }
 
     /// A hunt's start-over starts over every game listening to it, and
@@ -1424,7 +1424,7 @@ mod tests {
             "{lines:?}"
         );
         assert!(
-            !lines.contains(&"message after".to_owned()),
+            !lines.iter().any(|line| line == "message after"),
             "the rest of the chain is dropped: {lines:?}"
         );
         assert_eq!(fired("C"), 1, "C answers in a chain of its own");
@@ -1449,7 +1449,10 @@ mod tests {
             .filter(|line| line.starts_with("fired Arena"))
             .count();
         assert_eq!(arena, MAX_FIRINGS_PER_CHAIN as usize, "{lines:?}");
-        assert!(lines.contains(&"fired Garden 1".to_owned()), "{lines:?}");
+        assert!(
+            lines.iter().any(|line| line == "fired Garden 1"),
+            "{lines:?}"
+        );
         assert_eq!(book.hidden(), BTreeSet::from(["gold".to_owned()]));
     }
 

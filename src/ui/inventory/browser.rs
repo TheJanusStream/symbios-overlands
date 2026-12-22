@@ -664,10 +664,14 @@ mod tests {
             offset: crate::pds::TransformData::default(),
         };
         let facts = pane_facts(&cuboid, Some(&worn_hat), true);
-        assert!(facts.contains(&"Worn now.".to_string()));
-        assert!(facts.contains(&"Sizes itself to the wearer's head.".to_string()));
+        assert!(facts.iter().any(|fact| fact == "Worn now."));
+        assert!(
+            facts
+                .iter()
+                .any(|fact| fact == "Sizes itself to the wearer's head.")
+        );
         let facts = pane_facts(&cuboid, Some(&worn_hat), false);
-        assert!(facts.contains(&"Not worn.".to_string()));
+        assert!(facts.iter().any(|fact| fact == "Not worn."));
     }
 
     /// Drive one row across frames with synthetic pointer events, applying
@@ -1047,7 +1051,7 @@ mod tests {
             "{facts:?}"
         );
         assert!(
-            facts.contains(&"Wears 1 wearable.".to_string()),
+            facts.iter().any(|fact| fact == "Wears 1 wearable."),
             "{facts:?}"
         );
 
