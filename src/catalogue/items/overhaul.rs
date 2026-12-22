@@ -132,7 +132,6 @@ pub(in crate::catalogue::items) const SOLID_MESHES_OWED: &[&str] = &[
     "ruined_temple",
     "villa",
     "watchtower",
-    "palace_range",
     "rowhouse_terrace",
     "machiya_row",
     "sawtooth_mill",

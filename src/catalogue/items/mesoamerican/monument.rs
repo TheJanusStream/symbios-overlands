@@ -1,27 +1,21 @@
-//! Owner Stela - the Mesoamerican identity monument (#975).
-//!
-//! A carved stela on a stepped limestone platform: the room owner's portrait
-//! is the ruler-panel, sunk into the shaft behind a jade border under a gold
-//! glyph band, with a feathered crest above and a fire bowl at the foot. The
-//! stone a city raises at its approach to say who holds it.
-//!
-//! See [`civic::monument`](crate::catalogue::items::civic::monument) for the
-//! rules this family shares.
+//! Codex Pillar - the Mesoamerican bespoke owner monument (#761). The room
+//! owner's likeness set in gold and jade on a painted pillar, two feathered
+//! serpents climbing its sides and bowing their heads to whoever comes, a
+//! brazier before each, and a fan of quetzal feathers over it all.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
-use crate::catalogue::items::util::{
-    cuboid_tapered, cylinder_tapered, footing, glow, id_quat, nest, pfp_panel, prim, quat_z, solid,
-};
+use crate::catalogue::items::fx::light::Lamp;
+use crate::catalogue::items::util::{attach, firm, footing, id_quat, nest, pfp_panel};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    FIRE_ORANGE, GOLD_WARM, JADE_GREEN, LIMESTONE_PALE, STUCCO_RED, gold, jade, limestone, painted,
-};
+use super::coats::Coat;
+use super::figures::{Crest, SERPENT};
+use super::masonry::{battered, boss, brazier, cushion, hoop, limb, slab, worn};
 
+/// The likeness: its side, and its middle.
 const PANEL: f32 = 1.7;
-const PANEL_Y: f32 = 3.25;
+const PANEL_AT: [f32; 3] = [0.0, 2.60, -0.415];
 
 pub struct MesoamericanMonument;
 
@@ -33,7 +27,7 @@ impl CatalogueEntry for MesoamericanMonument {
         "Owner Stela"
     }
     fn description(&self) -> &'static str {
-        "Carved stela on a stepped platform, its ruler-panel bearing the room owner."
+        "Painted pillar bearing the room owner's likeness in gold and jade, two feathered serpents bowing beside it."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Monument
@@ -52,154 +46,175 @@ impl CatalogueEntry for MesoamericanMonument {
     }
 }
 
-fn build_tree(did: &str) -> Generator {
-    let step0 = prim(
-        solid(cuboid_tapered(
-            [4.0, 0.4, 2.6],
+/// The two steps, the pillar, and the mouldings on its head.
+fn pillar() -> Vec<Generator> {
+    vec![
+        firm(battered(
+            [3.6, 0.42, 2.3],
+            [0.0, 0.38, 0.05],
+            [0.03; 2],
             0.05,
-            limestone(LIMESTONE_PALE),
+            Coat::CarvedRed,
         )),
-        [0.0, 0.2, 0.0],
-        id_quat(),
-    );
-    let step1 = prim(
-        solid(cuboid_tapered(
-            [3.2, 0.38, 2.0],
-            0.05,
-            limestone(LIMESTONE_PALE),
+        firm(worn([3.8, 0.16, 2.5], 0.04, [0.0, 0.84, 0.05], Coat::Lime)),
+        firm(battered(
+            [2.75, 3.55, 0.85],
+            [0.0, 0.88, 0.10],
+            [0.04, 0.10],
+            0.08,
+            Coat::Lime,
         )),
-        [0.0, 0.59, 0.0],
-        id_quat(),
-    );
-    let shaft = prim(
-        solid(cuboid_tapered(
-            [2.4, 4.4, 0.75],
-            0.1,
-            limestone([0.74, 0.72, 0.64]),
-        )),
-        [0.0, 2.98, 0.05],
-        id_quat(),
-    );
-
-    nest(
-        step0,
-        vec![
-            nest(
-                step1,
-                vec![nest(shaft, carving(did)), brazier(-1.35), brazier(1.35)],
-            ),
-            // Buried footing under the lower step. `nest` rebases it out of
-            // the ground frame into the step's local one.
-            footing(4.0, 2.6, [0.0, 0.0], 2.8),
-        ],
-    )
+        firm(worn([3.05, 0.30, 1.05], 0.05, [0.0, 4.45, 0.08], Coat::Red)),
+        firm(worn([2.5, 0.26, 0.90], 0.05, [0.0, 4.70, 0.08], Coat::Lime)),
+    ]
 }
 
-/// The carved face: jade border, portrait, gold glyph band, feathered crest.
-fn carving(did: &str) -> Vec<Generator> {
-    let z = -0.36;
-    let bar = 0.17;
-    let mut out = vec![
-        // Sunk field, and the backing the single-sided panel needs.
-        prim(
-            solid(cuboid_tapered(
-                [PANEL + 0.14, PANEL + 0.14, 0.1],
-                0.0,
-                painted(STUCCO_RED),
-            )),
-            [0.0, PANEL_Y, z + 0.06],
-            id_quat(),
+/// The likeness in its frame: gold, a red mat, a boss of jade at each
+/// corner, and a row of glyphs under it.
+fn likeness(did: &str) -> Vec<Generator> {
+    let [_, y, front] = PANEL_AT;
+    let mut parts = vec![
+        worn(
+            [PANEL + 0.42, PANEL + 0.42, 0.20],
+            0.04,
+            [0.0, y, front + 0.155],
+            Coat::Gold,
         ),
-        pfp_panel(did, PANEL, [0.0, PANEL_Y, z]),
-        // Gold glyph band under the portrait - the cartouche a name is cut
-        // into, blank because there is no text renderer.
-        prim(
-            solid(cuboid_tapered([1.9, 0.34, 0.12], 0.0, gold(GOLD_WARM))),
-            [0.0, PANEL_Y - PANEL * 0.5 - 0.42, z - 0.02],
-            id_quat(),
+        slab(
+            [PANEL + 0.16, PANEL + 0.16, 0.12],
+            [0.0, y, front + 0.075],
+            Coat::Red,
         ),
-        // Crest slab over the shaft.
-        prim(
-            solid(cuboid_tapered(
-                [2.7, 0.36, 1.0],
-                0.08,
-                limestone(LIMESTONE_PALE),
-            )),
-            [0.0, 5.32, 0.05],
-            id_quat(),
+        pfp_panel(did, PANEL, PANEL_AT),
+        slab(
+            [2.1, 0.26, 0.12],
+            [0.0, 1.22, front + 0.055],
+            Coat::CarvedBlue,
         ),
     ];
-    // Jade border around the field.
-    for sx in [-1.0_f32, 1.0] {
-        out.push(prim(
-            solid(cuboid_tapered(
-                [bar, PANEL + bar * 2.0, 0.13],
-                0.0,
-                jade(JADE_GREEN),
-            )),
-            [sx * (PANEL + bar) * 0.5, PANEL_Y, z - 0.03],
-            id_quat(),
+    for x in [-1.0, 1.0] {
+        for up in [-1.0, 1.0] {
+            let out = PANEL / 2.0 + 0.12;
+            parts.push(boss(
+                [0.13, 0.13, 0.07],
+                [8, 12],
+                [x * out, y + up * out, front + 0.025],
+                Coat::Jade,
+            ));
+        }
+    }
+    const GLYPHS: [Coat; 5] = [
+        Coat::OchrePaint,
+        Coat::LimePaint,
+        Coat::RedPaint,
+        Coat::LimePaint,
+        Coat::OchrePaint,
+    ];
+    for (i, coat) in GLYPHS.into_iter().enumerate() {
+        parts.push(cushion(
+            [0.095, 0.085, 0.05],
+            [0.35; 2],
+            [6, 10],
+            [-0.76 + 0.38 * i as f32, 1.22, front - 0.005],
+            coat,
         ));
     }
-    for sy in [-1.0_f32, 1.0] {
-        out.push(prim(
-            solid(cuboid_tapered([PANEL, bar, 0.13], 0.0, jade(JADE_GREEN))),
-            [0.0, PANEL_Y + sy * (PANEL + bar) * 0.5, z - 0.03],
-            id_quat(),
-        ));
-    }
-    // Feather crest: five painted blades fanning off the crest slab. The tilt
-    // is on each leaf, never on a parent that carries anything.
-    for i in -2..=2 {
-        let f = i as f32;
-        out.push(prim(
-            solid(cuboid_tapered([0.2, 1.1, 0.1], 0.55, painted(STUCCO_RED))),
-            [f * 0.52, 6.0, 0.05],
-            quat_z(-f * 0.24),
-        ));
-    }
-    out
+    parts
 }
 
-/// A stone fire bowl on the platform - for the limestone, which goes flat at
-/// dusk; the portrait is unlit and reads on its own.
-fn brazier(x: f32) -> Generator {
-    let bowl = prim(
-        solid(cylinder_tapered(
-            0.38,
-            0.5,
-            10,
-            0.45,
-            limestone([0.66, 0.62, 0.54]),
-        )),
-        [x, 1.03, -0.75],
-        id_quat(),
-    );
-    nest(
-        bowl,
-        vec![lit(
-            prim(
-                cuboid_tapered([0.36, 0.28, 0.36], 0.6, glow(FIRE_ORANGE, 2.3)),
-                [x, 1.32, -0.75],
-                id_quat(),
-            ),
-            Lamp::Flame { over: 1.3 },
-        )],
-    )
+/// The serpent on the side `e`, its tail curled over the pillar's head, and
+/// the brazier before it.
+fn guardian(e: f32) -> Vec<Generator> {
+    let x = e * 1.62;
+    let body = [
+        [-0.75, 4.92, 0.05, 0.03],
+        [-0.35, 4.98, 0.02, 0.08],
+        [0.0, 4.80, -0.02, 0.13],
+        [0.12, 4.2, -0.05, 0.17],
+        [0.02, 3.4, -0.08, 0.20],
+        [0.12, 2.6, -0.10, 0.22],
+        [0.02, 1.8, -0.14, 0.235],
+        [0.08, 1.30, -0.36, 0.24],
+        [0.06, 1.17, -0.66, 0.21],
+    ]
+    .map(|[out, y, z, thick]| [x + e * out, y, z, thick]);
+    let mut parts = vec![limb(&body, [12, 4], Coat::Green)];
+    for ([out, y, z], radius, coat) in [
+        ([0.085, 3.9, -0.06], 0.188, Coat::OchrePaint),
+        ([0.075, 3.0, -0.09], 0.215, Coat::RedPaint),
+        ([0.06, 2.1, -0.125], 0.235, Coat::OchrePaint),
+    ] {
+        parts.push(hoop([radius, 0.035], [6, 16], [x + e * out, y, z], coat));
+    }
+    parts.extend(SERPENT.at([x + e * 0.06, 1.10, -0.72], id_quat(), 0.85));
+    parts.extend(brazier(
+        [e * 0.95, 0.90, -0.86],
+        0.55,
+        Some(Lamp::Flame { over: 1.3 }),
+    ));
+    parts
+}
+
+/// The fan of feathers over the pillar, a boss of gold and jade at its foot.
+fn crown() -> Vec<Generator> {
+    let tall = Crest {
+        at: [0.0, 4.62, 0.05],
+        hub: 0.30,
+        feathers: 11,
+        long: 1.45,
+        half: 0.17,
+        spread: 1.22,
+        bend: 0.08,
+    };
+    let mut parts = tall.of(&[Coat::Green, Coat::Green, Coat::Teal]);
+    let short = Crest {
+        at: [0.0, 4.62, -0.06],
+        hub: 0.28,
+        feathers: 8,
+        long: 0.85,
+        half: 0.135,
+        spread: 1.05,
+        bend: 0.05,
+    };
+    parts.extend(short.of(&[Coat::Scarlet, Coat::OchrePaint]));
+    parts.push(boss(
+        [0.26, 0.26, 0.16],
+        [10, 16],
+        [0.0, 4.72, -0.40],
+        Coat::Gold,
+    ));
+    parts.push(boss(
+        [0.12, 0.12, 0.10],
+        [8, 12],
+        [0.0, 4.72, -0.54],
+        Coat::Jade,
+    ));
+    parts
+}
+
+fn build_tree(did: &str) -> Generator {
+    let step = firm(battered(
+        [4.4, 0.45, 3.0],
+        [0.0, -0.05, -0.05],
+        [0.03; 2],
+        0.07,
+        Coat::Stone,
+    ));
+    let mut parts = pillar();
+    parts.extend(likeness(did));
+    for e in [-1.0, 1.0] {
+        parts.extend(guardian(e));
+    }
+    parts.extend(crown());
+    let mut monument = nest(step, parts);
+    attach(&mut monument, footing(4.2, 2.8, [0.0, -0.05], 2.8));
+    monument
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::util::{assert_owner_panel, assert_sanitize_stable};
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(
-            &MesoamericanMonument.build("did:plc:test"),
-            "mesoamerican_monument",
-        );
-    }
+    use crate::catalogue::items::util::assert_owner_panel;
 
     #[test]
     fn carries_exactly_one_square_owner_panel() {

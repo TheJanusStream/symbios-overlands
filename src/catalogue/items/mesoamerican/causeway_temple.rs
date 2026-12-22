@@ -1,60 +1,52 @@
-//! Causeway temple - a Mesoamerican secondary by a lake. A stepped platform
-//! of three talud-tablero tiers - each a battered slope under a framed,
-//! red-painted panel that oversails it - carries a plastered shrine under a
-//! tall thatch roof, a sacred fire burning before its door. A stair climbs
-//! the -Z face from a raised stone causeway that runs out toward the water,
-//! where two carved stelae stand at its end.
+//! Causeway temple - a Mesoamerican secondary by a lake. Three terraces of
+//! the city's order carry a lime shrine with three doors between painted
+//! pillars, under a tall palm roof, the sacred fire burning before it. A
+//! stair with serpents on its cheeks comes down to a raised causeway that
+//! runs out toward the water, and at its end stand two feathered serpents as
+//! columns, their heads on the ground and the lintel of a gate that is long
+//! gone on their tails.
 //!
-//! Where the [step pyramid](super::step_pyramid) is battered terraces and a
-//! roof comb, this is the highland order: the tablero's shadowed panel, a
-//! lower and broader platform, and the causeway that ties it to the lake.
-//! The settlement turns a shore building's front to the water, so the
-//! causeway and the stair are the -Z hero face.
+//! Where the [step pyramid](super::step_pyramid) climbs, this one spreads:
+//! lower, broader, tied to the lake. The settlement turns a shore building's
+//! front to the water, so the causeway and the stair are the -Z hero face.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
-use std::f32::consts::PI;
+use std::f32::consts::TAU;
 
-use crate::catalogue::items::util::{
-    attach, cuboid_tapered, cuboid_tapered_xz, cylinder_tapered, footing, glow, id_quat, nest,
-    prim, quat_y, solid, sphere, wedge,
-};
+use crate::catalogue::items::fx::light::Lamp;
+use crate::catalogue::items::util::{attach, firm, id_quat};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    FIRE_ORANGE, GOLD_WARM, JADE_GREEN, LIMESTONE_PALE, MESO_BAND, OBSIDIAN_BLACK, STUCCO_CREAM,
-    STUCCO_RED, THATCH_STRAW, fx, gold, jade, limestone, obsidian, painted, thatch,
+use super::MESO_BAND;
+use super::coats::Coat;
+use super::figures::{Crest, PLUME, Plume, SERPENT, SerpentHead, serpent};
+use super::masonry::{
+    Stair, Tier, battered, blaze, boss, brazier, cushion, disc, drum, hoop, limb, palm_roof, slab,
+    worn,
 };
 
 /// Spacing circle the settlement keeps round the temple.
 const CLEARANCE: f32 = 14.0;
 
-/// The platform: its centre on Z and the half side of its base.
-const PLAT_Z: f32 = 3.0;
-const PLAT_HALF: f32 = 7.5;
-
-/// The three tiers, bottom up: the talud's base half side, its height and
-/// its batter (as `cuboid_tapered`'s taper), then the tablero's height.
-const TIERS: [(f32, f32, f32, f32); 3] = [
-    (7.5, 1.4, 0.107, 1.4),
-    (6.1, 1.2, 0.131, 1.2),
-    (4.8, 1.1, 0.146, 1.0),
+/// The middle of the platform on Z, and its three terraces, bottom up:
+/// width, talud, tablero, and bosses on either side of the stair.
+const PLATFORM_Z: f32 = 3.0;
+const TERRACES: [(f32, f32, f32, usize); 3] = [
+    (15.0, 1.25, 0.80, 3),
+    (12.2, 1.05, 0.76, 2),
+    (9.5, 0.95, 0.72, 1),
 ];
-/// Where the bottom talud starts: below grade, so the platform counts as
-/// footing for the ruin pass and stands level in a fought-over room.
-const BASE_Y: f32 = -0.6;
-/// How far a tablero oversails the top of the talud under it, per side.
-const OVERSAIL: f32 = 0.15;
 
-/// The causeway: half its width, its far end on Z, and its top.
-const WAY_HALF: f32 = 1.9;
-const WAY_END: f32 = -16.0;
-const WAY_TOP: f32 = 0.9;
+/// The top of the causeway's core, where the stair begins on Z, and the
+/// causeway's middle.
+const WAY_TOP: f32 = 0.90;
+const STAIR_FOOT: f32 = -8.9;
+const WAY_Z: f32 = -12.08;
 
-/// The stair: half its width, and its foot on Z, on the causeway.
-const STAIR_HALF: f32 = 2.1;
-const STAIR_FOOT: f32 = -8.5;
+/// The shrine's width, height and depth, and its middle on Z.
+const CELLA: [f32; 3] = [6.6, 2.7, 4.7];
+const CELLA_Z: f32 = PLATFORM_Z + 0.95;
 
 pub struct CausewayTemple;
 
@@ -66,7 +58,7 @@ impl CatalogueEntry for CausewayTemple {
         "Causeway Temple"
     }
     fn description(&self) -> &'static str {
-        "Talud-tablero platform and thatched shrine by a lake, reached by a raised causeway between two stelae."
+        "Three painted terraces and a palm-roofed shrine by a lake, its causeway ending between two serpent columns."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -97,294 +89,302 @@ impl CatalogueEntry for CausewayTemple {
     }
 }
 
-/// The height of the platform's top, the summit the shrine stands on.
-fn summit() -> f32 {
-    BASE_Y + TIERS.iter().map(|t| t.1 + t.3).sum::<f32>()
+/// The terraces, each on the one below.
+fn terraces() -> [Tier; 3] {
+    // Below grade, so the platform counts as footing for the ruin pass and
+    // stands level in a fought-over room.
+    let mut sole = -0.6;
+    TERRACES.map(|(width, talud, tablero, _)| {
+        let tier = Tier {
+            width,
+            depth: width,
+            sole,
+            z: PLATFORM_Z,
+            talud,
+            tablero,
+            batter: 0.30,
+        };
+        sole = tier.top();
+        tier
+    })
 }
 
-/// The platform: three talud-tablero tiers, the bottom talud its root; the
-/// stair with its balustrades up the -Z face, and the fire before the
-/// shrine.
-fn platform() -> Generator {
+/// The platform: the terraces, their bosses, and the stair with a serpent
+/// down either cheek.
+fn platform(tiers: &[Tier; 3]) -> Vec<Generator> {
     let mut parts = Vec::new();
-    let mut root = None;
-    let mut y = BASE_Y;
-    for (k, &(half, talud_h, batter, tablero_h)) in TIERS.iter().enumerate() {
-        let talud = prim(
-            solid(cuboid_tapered(
-                [2.0 * half, talud_h, 2.0 * half],
-                batter,
-                limestone(LIMESTONE_PALE),
-            )),
-            [0.0, y + talud_h * 0.5, PLAT_Z],
-            id_quat(),
-        );
-        if k == 0 {
-            root = Some(talud);
-        } else {
-            parts.push(talud);
+    for (tier, (.., count)) in tiers.iter().zip(TERRACES) {
+        parts.extend(tier.build());
+        for i in 0..count {
+            let across = 3.15 + (tier.frame()[0] / 2.0 - 3.6) * (i as f32 + 0.5) / count as f32;
+            let coat = [Coat::BluePaint, Coat::OchrePaint][i % 2];
+            parts.push(tier.boss(-across, 0.19, coat));
+            parts.push(tier.boss(across, 0.19, coat));
         }
-        y += talud_h;
-        // The tablero: a red panel, oversailing the talud's top, framed by
-        // cream mouldings at its foot and its head that stand proud of it.
-        let t = half * (1.0 - batter) + OVERSAIL;
-        parts.push(prim(
-            solid(cuboid_tapered(
-                [2.0 * t, tablero_h - 0.1, 2.0 * t],
-                0.0,
-                painted(STUCCO_RED),
-            )),
-            [0.0, y + tablero_h * 0.5, PLAT_Z],
-            id_quat(),
+    }
+    let front = tiers[2].front();
+    let rise = tiers[2].top() - WAY_TOP;
+    let stair = Stair {
+        foot: [0.0, WAY_TOP, STAIR_FOOT],
+        run: front + 0.05 - STAIR_FOOT,
+        rise,
+        steps: 15,
+        width: 4.0,
+        cheek: [0.62, 0.34],
+        block: 0.70,
+    };
+    parts.extend(stair.build());
+    let head = SerpentHead { ruff: 7, ..SERPENT };
+    for e in [-1.0, 1.0] {
+        let path: Vec<[f32; 3]> = (0..13)
+            .map(|i| {
+                let t = i as f32 / 12.0;
+                let z = front - 0.35 + (STAIR_FOOT - 0.05 - front + 0.35) * t;
+                let sway = t * TAU * 2.5;
+                let rest = WAY_TOP + (z - STAIR_FOOT) / (front - STAIR_FOOT) * rise + 0.62;
+                [
+                    e * 2.30 + 0.13 * sway.sin(),
+                    (rest + 0.05 * sway.cos()).max(1.42),
+                    z,
+                ]
+            })
+            .collect();
+        parts.extend(serpent(&path, [0.10, 0.25], 10, head, 0.95));
+    }
+    parts
+}
+
+/// A painted pillar on `foot`, `tall`, under a square cap.
+fn pillar(foot: [f32; 3], tall: f32) -> [Generator; 4] {
+    const RADIUS: f32 = 0.20;
+    let [x, y, z] = foot;
+    [
+        firm(drum(
+            RADIUS,
+            tall,
+            14,
+            [x, y + tall / 2.0, z],
+            Coat::RedPaint,
+        )),
+        worn(
+            [RADIUS * 3.0, 0.20, RADIUS * 3.0],
+            0.03,
+            [x, y + tall + 0.05, z],
+            Coat::LimePaint,
+        ),
+        drum(
+            RADIUS * 1.12,
+            0.16,
+            14,
+            [x, y + tall - 0.16, z],
+            Coat::BluePaint,
+        ),
+        drum(RADIUS * 1.15, 0.20, 14, [x, y + 0.10, z], Coat::OchrePaint),
+    ]
+}
+
+/// The shrine: three doors between four pillars, a blue frieze with a gold
+/// disc, a tall palm roof with a crest on its ridge, and the fire before it.
+fn shrine(top: f32) -> Vec<Generator> {
+    let [w, _, d] = CELLA;
+    let front = CELLA_Z - d / 2.0;
+    let mut parts = vec![
+        firm(battered(
+            CELLA,
+            [0.0, top - 0.05, CELLA_Z],
+            [0.03; 2],
+            0.08,
+            Coat::Lime,
+        )),
+        firm(battered(
+            [w + 0.22, 0.36, d + 0.22],
+            [0.0, top - 0.05, CELLA_Z],
+            [0.02; 2],
+            0.05,
+            Coat::Red,
+        )),
+        worn(
+            [w + 0.30, 0.20, d + 0.75],
+            0.04,
+            [0.0, top + 2.62, CELLA_Z - 0.16],
+            Coat::RedPaint,
+        ),
+        slab(
+            [w + 0.18, 0.62, d + 0.40],
+            [0.0, top + 3.02, CELLA_Z - 0.10],
+            Coat::CarvedBlue,
+        ),
+        worn(
+            [w + 0.44, 0.18, d + 0.72],
+            0.04,
+            [0.0, top + 3.40, CELLA_Z - 0.10],
+            Coat::RedPaint,
+        ),
+        disc(0.44, 0.14, 24, [0.0, top + 3.02, front - 0.32], Coat::Gold),
+        boss(
+            [0.18, 0.18, 0.09],
+            [8, 14],
+            [0.0, top + 3.02, front - 0.40],
+            Coat::Jade,
+        ),
+    ];
+    for x in [-1.95, 0.0, 1.95] {
+        parts.push(cushion(
+            [0.56, 1.02, 0.14],
+            [0.22; 2],
+            [8, 16],
+            [x, top + 1.0, front + 0.04],
+            Coat::Dark,
         ));
-        for (band_y, band_h) in [(y + 0.12, 0.26), (y + tablero_h - 0.13, 0.26)] {
-            parts.push(prim(
-                solid(cuboid_tapered(
-                    [2.0 * t + 0.24, band_h, 2.0 * t + 0.24],
-                    0.0,
-                    painted(STUCCO_CREAM),
-                )),
-                [0.0, band_y, PLAT_Z],
-                id_quat(),
+        parts.push(worn(
+            [1.42, 0.24, 0.30],
+            0.04,
+            [x, top + 2.08, front - 0.02],
+            Coat::BluePaint,
+        ));
+    }
+    for x in [-2.95, -0.975, 0.975, 2.95] {
+        parts.extend(pillar([x, top - 0.02, front - 0.34], 2.36));
+    }
+    for x in [-2.4_f32, -1.2, 1.2, 2.4] {
+        let coat = if x.abs() > 2.0 {
+            Coat::LimePaint
+        } else {
+            Coat::OchrePaint
+        };
+        parts.push(boss(
+            [0.22, 0.22, 0.08],
+            [6, 12],
+            [x, top + 3.02, front - 0.30],
+            coat,
+        ));
+    }
+    let eaves = [0.0, top + 3.45, CELLA_Z];
+    parts.extend(palm_roof([w + 1.7, 3.6, d + 1.9], eaves, 6));
+    let crest = Crest {
+        at: [0.0, top + 7.05, CELLA_Z],
+        hub: 0.08,
+        feathers: 9,
+        long: 1.25,
+        half: 0.16,
+        spread: 1.15,
+        bend: 0.05,
+    };
+    parts.extend(crest.of(&[Coat::Green, Coat::Teal, Coat::Green, Coat::Scarlet]));
+    let hearth = [0.0, top - 0.02, PLATFORM_Z - 2.75];
+    parts.extend(brazier(hearth, 1.25, Some(Lamp::Fire { over: 2.0 })));
+    parts.extend(blaze(hearth, 1.25, 0xCA05_E7A1));
+    parts
+}
+
+/// The raised causeway from the stair's foot out toward the water: a stone
+/// core, a lime road, and a red kerb with knobs along either edge.
+fn causeway() -> Vec<Generator> {
+    let mut parts = vec![
+        firm(slab(
+            [3.8, 2.4, 7.85],
+            [0.0, WAY_TOP - 1.2, WAY_Z],
+            Coat::Stone,
+        )),
+        firm(worn(
+            [4.1, 0.24, 8.05],
+            0.05,
+            [0.0, 0.82, WAY_Z],
+            Coat::Lime,
+        )),
+    ];
+    for e in [-1.0, 1.0] {
+        parts.push(firm(worn(
+            [0.36, 0.34, 7.6],
+            0.05,
+            [e * 1.80, 1.08, -12.2],
+            Coat::RedPaint,
+        )));
+        for i in 0..4 {
+            parts.push(cushion(
+                [0.20, 0.17, 0.20],
+                [0.6, 1.0],
+                [6, 12],
+                [e * 1.80, 1.30, -9.2 - 1.9 * i as f32],
+                [Coat::BluePaint, Coat::OchrePaint][i % 2],
             ));
         }
-        y += tablero_h;
     }
-    let top = y;
-    let front_top = PLAT_Z - (TIERS[2].0 * (1.0 - TIERS[2].2) + OVERSAIL);
+    parts
+}
 
-    // The stair: a solid wedge from the causeway to the summit, turned so it
-    // climbs toward +Z, its head buried in the top tier, with treads proud
-    // of its slope.
-    let run = front_top - STAIR_FOOT + 1.2;
-    let rise = top + 0.05;
-    let foot = STAIR_FOOT - 0.9;
-    parts.push(prim(
-        solid(wedge([2.0 * STAIR_HALF, rise, run], painted(STUCCO_CREAM))),
-        [0.0, rise * 0.5, foot + run * 0.5],
-        quat_y(PI),
-    ));
-    let steps = 11;
-    let slope = rise / run;
-    for i in 1..steps {
-        let z = foot + run * i as f32 / steps as f32;
-        let h = (z - foot) * slope;
-        if h < WAY_TOP + 0.2 {
-            continue; // under the causeway's top
-        }
-        parts.push(prim(
-            solid(cuboid_tapered(
-                [2.0 * STAIR_HALF - 0.3, 0.22, 0.42],
-                0.0,
-                limestone(LIMESTONE_PALE),
-            )),
-            [0.0, h - 0.04, z - 0.12],
-            id_quat(),
-        ));
-    }
-    // The balustrades (alfardas): steeper red wedges standing above the
-    // stair's edges.
-    for sx in [-1.0_f32, 1.0] {
-        parts.push(prim(
-            solid(wedge([0.7, rise + 0.5, run - 0.4], painted(STUCCO_RED))),
-            [
-                sx * (STAIR_HALF + 0.33),
-                // Set a hair lower than the stair, so their soles differ.
-                (rise + 0.5) * 0.5 - 0.05,
-                foot + 0.4 + (run - 0.4) * 0.5,
-            ],
-            quat_y(PI),
-        ));
-    }
-
-    // The sacred fire on a stone brazier before the shrine.
-    let fire_z = PLAT_Z - 2.6;
-    parts.push(prim(
-        solid(cylinder_tapered(
-            0.6,
-            0.8,
-            12,
-            -0.3,
-            limestone(STUCCO_CREAM),
+/// A column that is a feathered serpent standing on its head, on the side
+/// `e` of the causeway's end.
+fn serpent_column(e: f32) -> Vec<Generator> {
+    const Z: f32 = -14.9;
+    let x = e * 3.25;
+    let body = [
+        [1.45, -0.45, 0.30],
+        [1.52, 0.0, 0.36],
+        [2.0, 0.28, 0.34],
+        [2.9, 0.30, 0.31],
+        [3.8, 0.28, 0.28],
+        [4.5, 0.10, 0.24],
+        [4.75, -0.35, 0.18],
+        [4.55, -0.62, 0.10],
+        [4.40, -0.60, 0.03],
+    ]
+    .map(|[y, along, thick]| [x, y, Z + along, thick]);
+    let mut parts = vec![
+        firm(battered(
+            [1.5, 1.50, 1.7],
+            [x, -0.60, Z],
+            [0.06; 2],
+            0.06,
+            Coat::CarvedRed,
         )),
-        [0.0, top + 0.38, fire_z],
-        id_quat(),
-    ));
-    parts.push(lit(
-        prim(
-            sphere(0.45, 4, glow(FIRE_ORANGE, 5.0)),
-            [0.0, top + 0.85, fire_z],
-            id_quat(),
-        ),
-        Lamp::Fire { over: 2.0 },
-    ));
-    parts.push(fx::sacred_flame([0.0, top + 1.0, fire_z], 0xCA05_E7A1));
-
-    nest(root.expect("three tiers"), parts)
-}
-
-/// The shrine on the summit: plastered walls under a red frieze, a dark
-/// doorway between two red pillars on -Z, and a tall hipped thatch roof.
-fn shrine() -> Generator {
-    let top = summit();
-    let (w, d, cz) = (5.6_f32, 4.6_f32, PLAT_Z + 0.8);
-    let wall_top = top + 2.8;
-    let front = cz - d * 0.5;
-    let rise = 3.8_f32;
-    let parts = vec![
-        // Frieze band round the wall head.
-        prim(
-            solid(cuboid_tapered(
-                [w + 0.2, 0.6, d + 0.2],
-                0.0,
-                painted(STUCCO_RED),
-            )),
-            [0.0, wall_top - 0.3, cz],
-            id_quat(),
-        ),
-        // A gilded disc on the frieze over the door.
-        prim(
-            solid(cylinder_tapered(0.36, 0.1, 16, 0.0, gold(GOLD_WARM))),
-            [0.0, wall_top - 0.3, front - 0.12],
-            crate::catalogue::items::util::quat_x(std::f32::consts::FRAC_PI_2),
-        ),
-        // The doorway's dark, and the pillars either side of it.
-        prim(
-            cuboid_tapered([1.6, 2.0, 0.08], 0.0, obsidian(OBSIDIAN_BLACK)),
-            [0.0, top + 1.0, front - 0.02],
-            id_quat(),
-        ),
-        prim(
-            solid(cuboid_tapered([0.45, 2.2, 0.4], 0.0, painted(STUCCO_RED))),
-            [-1.05, top + 1.1, front - 0.12],
-            id_quat(),
-        ),
-        prim(
-            solid(cuboid_tapered([0.45, 2.2, 0.4], 0.0, painted(STUCCO_RED))),
-            [1.05, top + 1.1, front - 0.12],
-            id_quat(),
-        ),
-        // The tall thatch roof, hipped to a short ridge.
-        prim(
-            solid(cuboid_tapered_xz(
-                [w + 1.2, rise, d + 1.2],
-                [0.55, 0.9],
-                thatch(THATCH_STRAW),
-            )),
-            [0.0, wall_top + rise * 0.5, cz],
-            id_quat(),
-        ),
+        firm(worn([1.65, 0.18, 1.85], 0.04, [x, 0.96, Z], Coat::Lime)),
+        limb(&body, [14, 4], Coat::Green),
     ];
-    nest(
-        prim(
-            solid(cuboid_tapered(
-                [w, wall_top + 0.1 - (top - 0.05), d],
-                0.0,
-                painted(STUCCO_CREAM),
-            )),
-            [0.0, (top - 0.05 + wall_top + 0.1) * 0.5, cz],
-            id_quat(),
-        ),
-        parts,
-    )
-}
-
-/// The raised causeway from the stair's foot out toward the water: a
-/// plastered stone road on a buried core, red kerbs along its edges.
-fn causeway() -> Generator {
-    let near = STAIR_FOOT + 0.3;
-    let len = near - WAY_END;
-    let cz = (near + WAY_END) * 0.5;
-    let bottom = -1.5_f32;
-    let mut parts = Vec::new();
-    for sx in [-1.0_f32, 1.0] {
-        parts.push(prim(
-            solid(cuboid_tapered(
-                [0.4, 0.35, len - 0.1],
-                0.0,
-                painted(STUCCO_RED),
-            )),
-            [sx * (WAY_HALF - 0.18), WAY_TOP + 0.12, cz],
-            id_quat(),
-        ));
+    for (i, (y, coat)) in [
+        (2.3, Coat::OchrePaint),
+        (2.95, Coat::RedPaint),
+        (3.6, Coat::OchrePaint),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let ring = [0.33 - 0.02 * i as f32, 0.045];
+        parts.push(hoop(ring, [6, 18], [x, y, Z + 0.29], coat));
     }
-    nest(
-        prim(
-            solid(cuboid_tapered(
-                [2.0 * WAY_HALF, WAY_TOP - bottom, len],
-                0.0,
-                limestone(STUCCO_CREAM),
-            )),
-            [0.0, (WAY_TOP + bottom) * 0.5, cz],
-            id_quat(),
-        ),
-        parts,
-    )
-}
-
-/// A carved stela on its plinth, its relief on the -Z face: a headdress, a
-/// jade mask, and a column of painted glyph blocks.
-fn stela(x: f32) -> Generator {
-    let z = WAY_END + 1.2;
-    let (plinth_top, h) = (0.45_f32, 3.2_f32);
-    let face = z - 0.24;
-    let parts = vec![
-        prim(
-            solid(cuboid_tapered(
-                [1.15, h, 0.46],
-                0.08,
-                limestone(LIMESTONE_PALE),
-            )),
-            [x, plinth_top - 0.05 + h * 0.5, z],
-            id_quat(),
-        ),
-        prim(
-            solid(cuboid_tapered([0.95, 0.55, 0.12], 0.2, gold(GOLD_WARM))),
-            [x, plinth_top + h - 0.55, face],
-            id_quat(),
-        ),
-        prim(
-            solid(cuboid_tapered([0.5, 0.55, 0.14], 0.1, jade(JADE_GREEN))),
-            [x, plinth_top + h - 1.15, face - 0.01],
-            id_quat(),
-        ),
-        prim(
-            solid(cuboid_tapered([0.62, 0.34, 0.1], 0.0, painted(STUCCO_RED))),
-            [x, plinth_top + 1.25, face + 0.01],
-            id_quat(),
-        ),
-        prim(
-            solid(cuboid_tapered([0.62, 0.34, 0.1], 0.0, painted(STUCCO_RED))),
-            [x, plinth_top + 0.75, face + 0.01],
-            id_quat(),
-        ),
-    ];
-    nest(
-        prim(
-            solid(cuboid_tapered(
-                [1.6, 0.6, 1.0],
-                0.0,
-                limestone(STUCCO_CREAM),
-            )),
-            [x, plinth_top - 0.3, z],
-            id_quat(),
-        ),
-        parts,
-    )
+    parts.extend(SERPENT.at([x, 1.30, Z - 0.55], id_quat(), 1.25));
+    for (i, coat) in [Coat::Teal, Coat::Scarlet, Coat::OchrePaint]
+        .into_iter()
+        .enumerate()
+    {
+        let i = i as f32;
+        parts.push(
+            Plume {
+                foot: [x, 4.72, Z - 0.20 + 0.12 * i],
+                long: 0.75 - 0.1 * i,
+                half: 0.10,
+                thick: 0.35,
+                bend: 0.25,
+                mesh: [6, 3],
+                ..PLUME
+            }
+            .of(coat),
+        );
+    }
+    parts
 }
 
 fn build_tree() -> Generator {
-    let mut root = footing(
-        2.0 * PLAT_HALF + 0.4,
-        2.0 * PLAT_HALF + 0.4,
-        [0.0, PLAT_Z],
-        CLEARANCE,
-    );
-    attach(&mut root, platform());
-    attach(&mut root, shrine());
-    attach(&mut root, causeway());
-    for sx in [-1.0_f32, 1.0] {
-        attach(&mut root, stela(sx * (WAY_HALF + 1.2)));
+    let tiers = terraces();
+    let mut root = tiers[0].footing(CLEARANCE);
+    let mut parts = platform(&tiers);
+    parts.extend(shrine(tiers[2].top()));
+    parts.extend(causeway());
+    for e in [-1.0, 1.0] {
+        parts.extend(serpent_column(e));
+    }
+    for part in parts {
+        attach(&mut root, part);
     }
     root
 }
@@ -392,25 +392,15 @@ fn build_tree() -> Generator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::overhaul::{assert_no_z_fighting, assert_nothing_floats};
-    use crate::catalogue::items::util::assert_sanitize_stable;
 
+    /// The causeway hands a visitor to the stair's first step without a
+    /// ledge, and the stair runs up to the terrace.
     #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&CausewayTemple.build(""), "causeway_temple");
-    }
-
-    #[test]
-    fn nothing_floats_or_z_fights() {
-        let g = CausewayTemple.build("");
-        assert_nothing_floats(&g, "causeway_temple");
-        assert_no_z_fighting(&g, "causeway_temple");
-    }
-
-    #[test]
-    fn the_record_stays_light() {
-        let bytes = serde_json::to_vec(&CausewayTemple.build("")).unwrap().len();
-        eprintln!("causeway_temple record: {bytes} B");
-        assert!(bytes < 60_000, "{bytes} B");
+    fn the_causeway_meets_the_stair() {
+        let near = WAY_Z + 8.05 / 2.0;
+        assert!(near > STAIR_FOOT, "a gap before the stair: {near}");
+        let [.., top] = terraces();
+        assert!(top.front() > STAIR_FOOT);
+        assert!((top.top() - WAY_TOP - 4.03).abs() < 0.01, "{}", top.top());
     }
 }

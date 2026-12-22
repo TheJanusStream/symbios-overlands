@@ -15,20 +15,22 @@
 //! An [`egg`] and a [`bell`] are turned. A sweep keeps 16 stations at most
 //! (`MAX_SWEEP_POINTS`): one more and the sanitiser drops it.
 
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
-
-use bevy::math::{Quat, Vec3};
+use std::f32::consts::{PI, TAU};
 
 use crate::catalogue::items::fx::light::{Lamp, lit_at};
 use crate::catalogue::items::util::{
-    aim_y, blob_ellipsoid, blob_group, id_quat, lathe, nest, prim, prim_scaled, quat_mul, quat_y,
-    sphere, spine, superellipsoid, tile, tiles_per_metre,
+    blob_ellipsoid, blob_group, id_quat, lathe, nest, prim, sphere, tile, tiles_per_metre,
 };
-use crate::pds::generator::UvMapping;
 use crate::pds::{
-    Fp, Fp3, Fp4, Fp64, Generator, GeneratorKind, SovereignBarkConfig, SovereignCactusSkinConfig,
+    Fp, Fp3, Fp4, Fp64, Generator, SovereignBarkConfig, SovereignCactusSkinConfig,
     SovereignChitinConfig, SovereignLavaConfig, SovereignMaterialSettings, SovereignTextureConfig,
     Spin, SpinTerm, Swell, SwellTerm,
+};
+
+// The free shapes the colony is grown from, shared with the other kits.
+pub(super) use crate::catalogue::items::util::{
+    blade, finish, firm, jitter, lump, pad, planted, plus, round, textured, turned, turns,
+    up_along, vine,
 };
 
 // ---------------------------------------------------------------------------
@@ -39,30 +41,6 @@ use crate::pds::{
 const TEAL: [f32; 3] = [0.06, 0.85, 0.78];
 /// The brood's own glow.
 const ROSE: [f32; 3] = [1.0, 0.10, 0.36];
-
-/// A plain finish.
-pub(super) fn finish(color: [f32; 3], roughness: f32, metallic: f32) -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        base_color: Fp3(color),
-        roughness: Fp(roughness),
-        metallic: Fp(metallic),
-        ..Default::default()
-    }
-}
-
-/// A surface whose texture carries its colour, `scale` tiles to a metre.
-pub(super) fn textured(
-    roughness: f32,
-    metallic: f32,
-    scale: f32,
-    texture: SovereignTextureConfig,
-) -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        uv_scale: Fp(scale),
-        texture,
-        ..finish([1.0; 3], roughness, metallic)
-    }
-}
 
 fn plated(
     color: [f32; 3],
@@ -336,60 +314,6 @@ pub(super) fn seams() -> SovereignMaterialSettings {
 // Placing and moving
 // ---------------------------------------------------------------------------
 
-/// `n` even turns round the Y axis, numbered.
-pub(super) fn turns(n: usize) -> impl Iterator<Item = (usize, f32)> {
-    (0..n).map(move |i| (i, TAU * i as f32 / n as f32))
-}
-
-/// A fixed scatter in `[-1, 1]`: no two roots of a mound run alike, and the
-/// same root runs the same way on every machine.
-pub(super) fn jitter(i: usize, salt: usize) -> f32 {
-    let mut h = (i as u32).wrapping_mul(0x9E37_79B1) ^ (salt as u32).wrapping_mul(0x85EB_CA77);
-    h ^= h >> 15;
-    h = h.wrapping_mul(0x2C1B_3C6D);
-    h ^= h >> 12;
-    (h >> 16) as f32 / 32767.5 - 1.0
-}
-
-/// The point `out` from the Y axis along `turn`, at height `y`.
-pub(super) fn round(turn: f32, out: f32, y: f32) -> [f32; 3] {
-    [out * turn.cos(), y, out * turn.sin()]
-}
-
-/// `point` moved by `by`.
-pub(super) fn plus(point: [f32; 3], by: [f32; 3]) -> [f32; 3] {
-    [0, 1, 2].map(|i| point[i] + by[i])
-}
-
-/// `v` turned by `turn`.
-pub(super) fn turned(turn: Fp4, v: [f32; 3]) -> [f32; 3] {
-    (Quat::from_array(turn.0) * Vec3::from(v)).to_array()
-}
-
-/// The turn that stands a part up along `toward`, of any length.
-pub(super) fn up_along(toward: [f32; 3]) -> Fp4 {
-    aim_y(Vec3::from(toward).normalize().to_array())
-}
-
-/// `part`, grown round the origin, set down at `foot` and leaned by `lean`.
-pub(super) fn planted(mut part: Generator, foot: [f32; 3], lean: Fp4) -> Generator {
-    let t = &mut part.transform;
-    t.translation = Fp3(foot);
-    t.rotation = quat_mul(lean, t.rotation);
-    part
-}
-
-/// `part` made solid, whatever its shape: what a visitor walks into. Its
-/// collider is the hull of the whole part, so one that bends round an
-/// opening closes it and stays open instead. (The shared `solid` leaves a
-/// spine and a blob group as they are.)
-pub(super) fn firm(mut part: Generator) -> Generator {
-    if let Some(common) = part.kind.common_mut() {
-        common.solid = true;
-    }
-    part
-}
-
 /// `part` breathing by `amount` of its size, once every `period` seconds,
 /// `phase` degrees into it. A part that breathes has no collider.
 pub(super) fn breathing(mut part: Generator, amount: f32, period: f32, phase: f32) -> Generator {
@@ -427,78 +351,6 @@ pub(super) fn shining(part: Generator, lamp: Lamp, up: f32) -> Generator {
 // ---------------------------------------------------------------------------
 // Shapes
 // ---------------------------------------------------------------------------
-
-/// The thinnest a spine's station may be; the sanitiser raises a thinner.
-const THINNEST: f32 = 0.01;
-
-/// A round limb through `stations` - x, y, z and thickness - authored where
-/// it grows. `mesh` is its sides and its rings from station to station.
-pub(super) fn vine(
-    stations: &[[f32; 4]],
-    [sides, rings]: [u32; 2],
-    material: SovereignMaterialSettings,
-) -> Generator {
-    let points: Vec<([f32; 3], f32)> = stations
-        .iter()
-        .map(|&[x, y, z, thick]| ([x, y, z], thick.max(THINNEST)))
-        .collect();
-    prim(spine(&points, sides, rings, material), [0.0; 3], id_quat())
-}
-
-/// A petal, a plate, a leaf: a flat spine that runs out along `turn` from
-/// the origin through `run` - how far out, how high, half how thick - and
-/// is `wide` times as wide as it is thick.
-///
-/// It is authored four times too large and scaled back, so that its tip can
-/// be thinner than a spine's thinnest and end in a point. Its texture is
-/// laid flat over its broad side, for a spine's own mapping runs round a
-/// limb. Give it its widest station well before its tip, or it looks cut
-/// off.
-pub(super) fn blade(
-    turn: f32,
-    run: &[[f32; 3]],
-    wide: f32,
-    [sides, rings]: [u32; 2],
-    mut material: SovereignMaterialSettings,
-) -> Generator {
-    const LARGER: f32 = 4.0;
-    const TIP: f32 = 0.003;
-    let last = run.len() - 1;
-    let points: Vec<([f32; 3], f32)> = run
-        .iter()
-        .enumerate()
-        .map(|(i, &[out, up, thick])| {
-            let thick = if i == last && thick < 0.011 {
-                TIP
-            } else {
-                thick
-            };
-            (
-                [0.0, up * LARGER, out * LARGER],
-                (thick * LARGER).max(THINNEST),
-            )
-        })
-        .collect();
-    let span = |axis: usize| {
-        let of = run.iter().map(|station| station[axis]);
-        of.clone().fold(f32::MIN, f32::max) - of.fold(f32::MAX, f32::min)
-    };
-    material.uv_scale = Fp(material.uv_scale.0 / LARGER);
-    let mut kind = spine(&points, sides, rings, material);
-    if let Some(common) = kind.common_mut() {
-        common.uv_mapping = Some(if span(1) >= span(0) {
-            UvMapping::PlanarZ
-        } else {
-            UvMapping::PlanarY
-        });
-    }
-    prim_scaled(
-        kind,
-        [0.0; 3],
-        quat_y(FRAC_PI_2 - turn),
-        [wide / LARGER, 1.0 / LARGER, 1.0 / LARGER],
-    )
-}
 
 /// A fiddlehead: a stem up from `foot`, rolled in at its top.
 pub(super) struct Coil {
@@ -628,36 +480,6 @@ pub(super) fn skirt(
 /// `of` steps, less `middle`.
 pub(super) fn step(i: usize, stride: usize, of: usize, middle: f32) -> f32 {
     ((i * stride) % of) as f32 - middle
-}
-
-/// An ellipsoid in `mesh` rings by segments.
-pub(super) fn lump(
-    at: [f32; 3],
-    half: [f32; 3],
-    mesh: [u32; 2],
-    material: SovereignMaterialSettings,
-) -> Generator {
-    prim(pad(half, [1.0, 1.0], mesh, material), at, id_quat())
-}
-
-/// A superellipsoid in `mesh` rings by segments, `square` its two exponents:
-/// 1 is round, toward 0 a box.
-pub(super) fn pad(
-    half: [f32; 3],
-    [rise, plan]: [f32; 2],
-    [rings, segments]: [u32; 2],
-    material: SovereignMaterialSettings,
-) -> GeneratorKind {
-    let mut kind = superellipsoid(half, rise, plan, material);
-    if let GeneratorKind::Superellipsoid {
-        latitudes,
-        longitudes,
-        ..
-    } = &mut kind
-    {
-        (*latitudes, *longitudes) = (rings, segments);
-    }
-    kind
 }
 
 /// A round bead of light or brood.

@@ -1,0 +1,144 @@
+// Palace range: the grammar of the building, one statement a line. A `//`
+// line and a blank one are dropped when the item is built.
+//
+// The lot is 24 by 21 m, the stair at its far end; the item turns it round,
+// so that the stair and the court face whoever comes.
+//
+// PlatStep: how far the walls stand back from the podium's sole, which has
+// leaned in by Talud * 12 on X when it reaches its top. StairEmbed: how far
+// a step reaches back into the podium for the same reason.
+
+const StairD = 3.2
+const StairW = 6.0
+const StairEmbed = 0.903
+const StepH = 0.29
+const PlatH = 2.4
+const Talud = 0.07
+const PlatStep = 1.49
+const RangeH = 8.25
+const BarD = 5.6
+const WingW = 5.6
+const LowerH = 2.5
+const MedialH = 0.42
+const FriezeH = 1.5
+const CorniceH = 0.48
+const ParapetH = 0.62
+const WallD = 0.35
+const DoorH = 2.14
+const CombT = 0.45
+const CombH = 3.35
+
+// ---- 1. The podium, its stair, and the building on it
+Lot --> Split(Z) { ~1: PrecinctZone | StairD: StairApron }
+PrecinctZone --> Extrude(PlatH + RangeH) Complex
+Complex --> Split(Y) { PlatH: Podium | ~1: Upper }
+Podium --> Split(Y) { ~1: PodiumBody | 0.16: RimRed | 0.24: RimLime }
+PodiumBody --> Taper(Talud * 0.84) Mat("Stone") I("Podium")
+RimRed --> Size(scope.x - 1.36, scope.y, scope.z - 1.0) Center(XZ) Mat("Carved") I("Rim")
+RimLime --> Size(scope.x - 1.16, scope.y, scope.z - 0.8) Center(XZ) Mat("Lime") I("Rim")
+Upper --> Size(scope.x - 2 * PlatStep, scope.y, scope.z - 2 * PlatStep) Center(XZ) Precinct
+StairApron --> Split(X) { ~1: NIL | StairW: Stair | ~1: NIL }
+Stair --> Extrude(PlatH - 0.02) StairFlight
+StairFlight --> Repeat(Y, StepH) { StepBand }
+StepBand --> Size(scope.x, scope.y, StairEmbed + StairD * (split.n - split.i) / split.n) Translate(0, 0, -StairEmbed) Mat("Lime") I("Step")
+
+// ---- 2. Three wings round a court
+//
+// A wall, a band and a frieze each stand out from the wing by a depth of
+// their own, so each closes its corners by that depth: the long back and the
+// two gable ends reach round them, the bar's wall on the court stops short of
+// the wings'. Where a wing meets the bar neither has a wall. `bar` is 1 for
+// the bar across the back and 0 for the wings down the sides.
+Precinct --> ShapeU(BarD, WingW, WingW) { Shape: RangeWing | Remainder: CourtVoid }
+CourtVoid --> Comp(Faces) { Bottom: CourtFloor | _: NIL }
+CourtFloor --> Translate(0, 0, -0.04) Size(scope.x - 0.3, scope.y - 0.3, 0) Center(XY) Extrude(0.06) Mat("Plaza") I("Floor")
+RangeWing --> when(scope.x > scope.z): Storey(1) | else: Storey(0)
+Storey(bar) --> Split(Y) { LowerH: LowerZone(bar) | MedialH: Medial(bar) | FriezeH: FriezeZone(bar) | CorniceH: Cornice(bar) | ParapetH: Parapet(bar) | 0.01: CombZone | ~1: NIL }
+
+// ---- 3. The lower wall: one rhythm of doors for the whole palace
+LowerZone(bar) --> when(bar == 1): Comp(Faces) { Front: WallRound | Back: WallCourt | Left: WallFace | Right: WallFace | _: NIL } | else: Comp(Faces) { Back: WallRound | Left: WallFace | Right: WallFace | _: NIL }
+WallRound --> Translate(-WallD, 0, 0) Size(scope.x + 2 * WallD, scope.y, 0) Split(X) { WallD: PlainWall | ~1: WallFace | WallD: PlainWall }
+WallCourt --> Split(X) { WingW + WallD: NIL | ~1: WallFace | WingW + WallD: NIL }
+WallFace --> when(scope.x < 3.6): PlainWall | when(scope.x < 7.6): EndWall | else: DoorRun
+EndWall --> Split(X) { ~1: PlainWall | 1.9: Bay | ~1: PlainWall }
+DoorRun --> Pick("bays") { 42% WideBays | 34% CloseBays | 24% ManyBays }
+WideBays --> Split(X) { 0.5: PlainWall | { 0.55: PlainWall | 1.8: Bay | 0.55: PlainWall }* | 0.5: PlainWall }
+CloseBays --> Split(X) { 0.6: PlainWall | { 0.55: PlainWall | 1.5: Bay | 0.55: PlainWall }* | 0.6: PlainWall }
+ManyBays --> Split(X) { 0.4: PlainWall | { 0.25: PlainWall | 1.3: Bay | 0.25: PlainWall }* | 0.4: PlainWall }
+Bay --> 72% Doorway | 16% CurtainDoor | 12% Niche
+Doorway --> Split(X) { 0.17: Post | ~1: DoorCol | 0.17: Post }
+CurtainDoor --> Split(X) { 0.17: Post | ~1: CurtainCol | 0.17: Post }
+Post --> Extrude(WallD + 0.09) Mat("Blue") I("Post")
+DoorCol --> Split(Y) { DoorH: DoorOpening | ~1: Lintel }
+CurtainCol --> Split(Y) { 0.55: Opening | DoorH - 0.55: Curtain | ~1: Lintel }
+DoorOpening --> Opening
+Opening --> Extrude(WallD) Comp(Faces) { Front: VoidFace | _: NIL }
+Curtain --> Extrude(WallD) Comp(Faces) { Back: ClothBack | _: NIL }
+ClothBack --> Translate(0, 0, -0.12) Split(Y) { 0.12: Hem | ~1: Cloth | 0.12: Hem }
+Cloth --> Extrude(0.03) Mat("Cloth") I("Cloth")
+Hem --> Extrude(0.05) Mat("Ochre") I("Cloth")
+Lintel --> Extrude(WallD + 0.13) Mat("Carved") I("Lintel")
+Niche --> Split(Y) { 0.7: PlainWall | ~1: NicheRow | 0.35: LimeWall }
+NicheRow --> Split(X) { ~1: LimeWall | 0.9: NicheBox | ~1: LimeWall }
+NicheBox --> Extrude(WallD) Comp(Faces) { Front: NicheBack | _: NIL }
+NicheBack --> Mat("Blue") I("Niche")
+VoidFace --> Mat("Shadow") I("Room")
+
+// ---- 4. The bound mouldings: lime, a carved red cord, lime
+Medial(bar) --> Split(Y) { 0.13: Band(bar, WallD + 0.24, 0) | 0.16: Band(bar, WallD + 0.17, 1) | 0.13: Band(bar, WallD + 0.24, 0) }
+Cornice(bar) --> Split(Y) { 0.14: Band(bar, WallD + 0.17, 1) | 0.17: Band(bar, WallD + 0.24, 0) | 0.17: Band(bar, WallD + 0.36, 0) }
+Band(bar, out, cord) --> when(bar == 1): Comp(Faces) { Front: BandRound(out, cord) | Back: BandCourt(out, cord) | Left: BandFace(out, cord) | Right: BandFace(out, cord) | _: NIL } | else: Comp(Faces) { Back: BandRound(out, cord) | Left: BandFace(out, cord) | Right: BandFace(out, cord) | _: NIL }
+BandRound(out, cord) --> Translate(0 - out, 0, 0) Size(scope.x + 2 * out, scope.y, 0) BandFace(out, cord)
+BandCourt(out, cord) --> Split(X) { WingW + out: NIL | ~1: BandFace(out, cord) | WingW + out: NIL }
+BandFace(out, cord) --> when(cord == 1): Extrude(out) Mat("Carved") I("Moulding") | else: Extrude(out) Mat("Lime") I("Moulding")
+
+// ---- 5. The frieze: one mosaic for the whole palace, lime on red
+FriezeZone(bar) --> when(bar == 1): Comp(Faces) { Front: FriezeRound | Back: FriezeCourt | Left: FriezeFace | Right: FriezeFace | _: NIL } | else: Comp(Faces) { Back: FriezeRound | Left: FriezeFace | Right: FriezeFace | _: NIL }
+FriezeRound --> Translate(-WallD, 0, 0) Size(scope.x + 2 * WallD, scope.y, 0) Split(X) { WallD: BackWall | ~1: FriezeFace | WallD: BackWall }
+FriezeCourt --> Split(X) { WingW + WallD: NIL | 0.2: CornerWall | ~1: FriezeFace | 0.2: CornerWall | WingW + WallD: NIL }
+FriezeFace --> when(scope.x < 2.2): BackWall | else: FriezeRun
+CornerWall --> Translate(0, 0, 0.01) BackWall
+FriezeRun --> Pick("frieze") { 36% LatticeFrieze | 34% ColonnetteFrieze | 30% FretFrieze }
+LatticeFrieze --> Repeat(X, 0.6) { LatticeCol }
+LatticeCol --> when(split.i % 2 < 0.5): LatticeOdd | else: LatticeEven
+LatticeOdd --> Split(Y) { ~1: LatticeA | ~1: LatticeB | ~1: LatticeA | ~1: LatticeB | ~1: LatticeA }
+LatticeEven --> Split(Y) { ~1: LatticeB | ~1: LatticeA | ~1: LatticeB | ~1: LatticeA | ~1: LatticeB }
+LatticeA --> Split(X) { ~1: Boss | ~1: BackWall }
+LatticeB --> Split(X) { ~1: BackWall | ~1: Boss }
+ColonnetteFrieze --> Split(Y) { 0.18: FriezeRail | ~1: ColonnetteRun | 0.18: FriezeRail }
+ColonnetteRun --> Repeat(X, 0.44) { ColonnetteCell }
+ColonnetteCell --> Split(X) { 0.3: Colonnette | ~1: BackWall }
+Colonnette --> Extrude(WallD + 0.2) Mat("Lime") I("Colonnette")
+FriezeRail --> Extrude(WallD + 0.12) Mat("Blue") I("Rail")
+FretFrieze --> Repeat(X, 1.5) { FretCell }
+FretCell --> Split(Y) { ~1: FretTop | ~1: FretMid | ~1: FretLow }
+FretTop --> Split(X) { ~1: Boss | 0.5: BackWall }
+FretMid --> Split(X) { 0.45: BackWall | 0.5: Boss | ~1: BackWall }
+FretLow --> Split(X) { 0.45: BackWall | ~1: Boss }
+Boss --> Extrude(WallD + 0.16) Mat("Lime") I("Boss")
+BackWall --> Extrude(WallD) Mat("Red") I("Frieze")
+
+// ---- 6. The crown: stepped merlons, and on some palaces a pierced comb
+Parapet(bar) --> when(bar == 1): Comp(Faces) { Bottom: RoofDeck | Back: MerlonCourt | Top: NIL | _: Merlons } | else: Comp(Faces) { Bottom: RoofDeck | Front: NIL | Top: NIL | _: Merlons }
+RoofDeck --> Translate(0, 0, -0.05) Extrude(0.07) Mat("Lime") I("Deck")
+MerlonCourt --> Split(X) { WingW + WallD: NIL | ~1: Merlons | WingW + WallD: NIL }
+Merlons --> Repeat(X, 1.15) { MerlonCell }
+MerlonCell --> Split(X) { ~1: NIL | 0.72: Merlon | ~1: NIL }
+Merlon --> Split(Y) { ~1: MerlonFoot | ~1: MerlonHead }
+MerlonFoot --> Extrude(WallD) Mat("Lime") I("Merlon")
+MerlonHead --> Split(X) { 0.18: NIL | ~1: MerlonFoot | 0.18: NIL }
+CombZone --> Pick("crown") { 46% CombRow | 54% NIL }
+CombRow --> when(scope.x > scope.z): Translate(0.9, 0.04 - ParapetH, (scope.z - CombT) / 2 - 0.01) Size(scope.x - 1.8, CombH, 0.01) Comp(Faces) { Back: CombPanel | _: NIL } | else: Translate((scope.x - CombT) / 2 - 0.01, 0.04 - ParapetH, 0.9) Size(0.01, CombH, scope.z - 1.8) Comp(Faces) { Right: CombPanel | _: NIL }
+CombPanel --> Split(Y) { 0.5: CombFoot | ~1: CombGrid | 0.24: CombRail | ~1: CombGrid | 0.24: CombRail | 0.42: CombTeeth }
+CombFoot --> Extrude(CombT) Mat("Lime") I("Comb")
+CombGrid --> Repeat(X, 1.25) { CombCell }
+CombCell --> Split(X) { 0.2: NIL | ~1: CombPier | 0.2: NIL }
+CombPier --> Extrude(CombT) Mat("Red") I("Comb")
+CombRail --> Extrude(CombT) Mat("Blue") I("Comb")
+CombTeeth --> Repeat(X, 0.83) { CombTooth }
+CombTooth --> Split(X) { ~1: NIL | 0.5: CombFoot | ~1: NIL }
+
+// ---- 7. The plain wall: a red foot, lime above
+PlainWall --> Split(Y) { 0.55: RedWall | ~1: LimeWall }
+RedWall --> Extrude(WallD) Mat("Red") I("Wall")
+LimeWall --> Extrude(WallD) Mat("Lime") I("Wall")

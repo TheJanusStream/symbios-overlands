@@ -1,0 +1,130 @@
+// The painted city's shapes and openings, read ahead of every Mesoamerican
+// street building's own rules (street_painted.rs, `painted_rules!`).
+//
+// A grammar has no sine: a tube is laid from one point to another by the
+// quaternion that turns +Y onto their difference, unnormalised, and a fan is
+// spread by turning its direction twenty degrees at a time. A building is
+// sunk 0.35 m into its footing, so what stands on the pavement starts there.
+
+const WallD = 0.45
+const PaneSet = 0.16
+
+// -- a tube from a to b, a round plate that faces the street, a feather along (a, b) --
+Seg(ax, ay, az, bx, by, bz, ra, rb) --> Translate(ax, ay, az) SegT(bx - ax, by - ay, bz - az, ra, rb)
+SegT(x, y, z, ra, rb) --> SegL(x, y, z, sqrt(x * x + y * y + z * z), ra, rb)
+SegL(x, y, z, l, ra, rb) --> Rotate(l + y, z, 0, 0 - x) Translate(-ra, -0.02, -ra)
+    Size(2 * ra, l + 0.04, 2 * ra) Taper(1 - rb / ra) I("Tube")
+Plate(x, y, z, r, t) --> Translate(x - r, y + r, z) Rotate(1, 1, 0, 0) Size(2 * r, t, 2 * r) I("Disc")
+Feather(x, y, z, a, b, w, l) --> Translate(x, y, z) Rotate(1 + b, 0, 0, 0 - a) Size(2, 1, 1)
+    Split(X) { 1: Quill(w, l) | 1: Tip(w, l) }
+Quill(w, l) --> Translate(-w / 2, l * 0.8, -0.06) Rotate(0, 1, 0, 0) Translate(0, 0, -0.12)
+    Size(w, l * 0.8, 0.12) Taper(0.62) I("Plume")
+Tip(w, l) --> Translate(-1 - w / 2, l * 0.8, -0.06) Size(w, l * 0.2, 0.12) Taper(0.55) I("Plume")
+// n feathers in a fan from (a, b) on, twenty degrees apart
+Fan(x, y, z, a, b, n, w, l) --> when(n > 0): Split(X) { ~1: FanHue(x, y, z, a, b, n, w, l)
+    | ~1: FanOn(x, y, z, a, b, n, w, l) } | else: NIL
+FanHue(x, y, z, a, b, n, w, l) --> when(n % 3 == 1): Mat("Green")
+    Feather(x, y, z + 0.03 * (n % 2), a, b, w, l * (0.72 + 0.28 * b))
+    | when(n % 3 == 2): Mat("Blue") Feather(x, y, z + 0.03 * (n % 2), a, b, w, l * (0.72 + 0.28 * b))
+    | else: Mat("Red") Feather(x, y, z + 0.03 * (n % 2), a, b, w, l * (0.72 + 0.28 * b))
+FanOn(x, y, z, a, b, n, w, l) --> Translate(-scope.x, 0, 0) Size(1, 1, 1)
+    Fan(x, y, z, a * 0.9396926 + b * 0.3420201, b * 0.9396926 - a * 0.3420201, n - 1, w, l)
+
+// -- the rain god: a blue plate w wide on its foot's middle, round eyes, a curled nose, teeth --
+Mask(x, y, z, w) --> Translate(x, y, z) Size(4, 1, 1) Split(X) { 1: MaskPlate(w) | 1: MaskEyes(w)
+    | 1: MaskNose(w) | 1: MaskMouth(w) }
+MaskPlate(w) --> Translate(-w / 2, 0, -0.03) Size(w, w * 0.74, 0.255) Mat("Blue") I("Trim")
+MaskEyes(w) --> Translate(-1, 0, 0) Size(2, 1, 1) Repeat(X, 1) { MaskEye(w) }
+MaskEye(w) --> Translate(-split.i, 0, 0) EyeOf(w, 2 * split.i - 1)
+EyeOf(w, e) --> Size(3, 1, 1) Split(X) { 1: EyeWhite(w, e) | 1: EyeDark(w, e) | 1: Brow(w, e) }
+EyeWhite(w, e) --> Mat("Lime") Plate(e * w * 0.27, w * 0.43, 0.2, w * 0.16, 0.08)
+EyeDark(w, e) --> Translate(-1, 0, 0) Mat("Wood") Plate(e * w * 0.25, w * 0.40, 0.26, w * 0.075, 0.06)
+Brow(w, e) --> Translate(-2, 0, 0) Mat("Red")
+    Seg(e * w * 0.07, w * 0.53, 0.27, e * w * 0.47, w * 0.61, 0.24, w * 0.055, w * 0.04)
+MaskNose(w) --> Translate(-2, 0, 0) Size(3, 1, 1) Mat("Lime") Repeat(X, 1) { NosePart(w) }
+NosePart(w) --> Translate(-split.i, 0, 0) NoseAt(w)
+NoseAt(w) --> when(split.i == 0): Seg(0, w * 0.46, 0.12, 0, w * 0.24, 0.2 + w * 0.3, w * 0.09, w * 0.08)
+    | when(split.i == 1): Seg(0, w * 0.24, 0.2 + w * 0.3, 0, w * 0.28, 0.2 + w * 0.5, w * 0.08, w * 0.065)
+    | else: Seg(0, w * 0.28, 0.2 + w * 0.5, 0, w * 0.5, 0.2 + w * 0.44, w * 0.065, w * 0.02)
+MaskMouth(w) --> Translate(-3, 0, 0) Size(2, 1, 1) Split(X) { 1: MaskLip(w) | 1: MaskTeeth(w) }
+MaskLip(w) --> Translate(-w * 0.3, w * 0.04, 0.19) Size(w * 0.6, w * 0.17, 0.09) Mat("Red") I("Trim")
+MaskTeeth(w) --> Translate(-1 - w * 0.27, w * 0.1, 0.17) Size(w * 0.54, w * 0.08, 0.16) Mat("Lime")
+    Repeat(X, w * 0.107) { ToothSlot }
+ToothSlot --> Split(X) { ~1: NIL | ~3: Tooth | ~1: NIL }
+Tooth --> I("Trim")
+
+// -- a feathered serpent down the wall at x, h high from y, its head on the ground --
+Serpent(x, y, h) --> Translate(x, y, 0) Size(8, 1, 1) Split(X) { 1: SnakeBody(h) | 1: SnakeNeck | 1: SnakeHead
+    | 1: SnakeJaw | 1: SnakeEyes | 1: SnakeRuff | 1: SnakeRing(h * 0.45) | 1: SnakeRing(h * 0.8) }
+SnakeBody(h) --> Mat("Green") Seg(0, 0.62, 0.2, 0, h, 0.12, 0.21, 0.16)
+SnakeNeck --> Translate(-1, 0, 0) Mat("Green") Seg(0, 0.78, 0.18, 0, 0.62, 0.7, 0.2, 0.2)
+SnakeHead --> Translate(-2, 0, 0) Mat("Green") Seg(0, 0.66, 0.6, 0, 0.56, 1.3, 0.25, 0.14)
+SnakeJaw --> Translate(-3, 0, 0) Mat("Red") Seg(0, 0.46, 0.6, 0, 0.4, 1.22, 0.19, 0.1)
+SnakeEyes --> Translate(-4.24, 0.78, 0.86) Size(0.48, 0.13, 0.13) Mat("Ochre") Split(X) { ~1: SunBit
+    | ~1.4: NIL | ~1: SunBit }
+SnakeRuff --> Translate(-5, 0, 0) Size(1, 1, 1) Fan(0, 0.62, 0.52, -0.8660254, 0.5, 7, 0.17, 0.62)
+SnakeRing(y) --> Translate(-split.i, y, 0) Mat("Ochre") Seg(0, 0, 0.17, 0, 0.1, 0.165, 0.235, 0.235)
+
+// -- Openings: blue jambs, a carved lintel --
+PartyIn --> Translate(0, 0, -WallD) Wall
+BareWall --> I("Wall")
+Lintel --> Extrude(WallD + 0.1) Mat("Carved") I("Lintel")
+Jamb --> Extrude(WallD + 0.08) Mat("Blue") I("Lintel")
+Win(lo, hi) --> Split(Y) { lo: Wall | ~1: WinRow | 0.2: Lintel | hi: Wall }
+WinRow --> Split(X) { 0.13: Jamb | ~1: Glazing | 0.13: Jamb }
+Bays(w, lo, hi) --> when(scope.x < w): Bay(lo, hi) | else: Repeat(X, w) { Bay(lo, hi) }
+Bay(lo, hi) --> Split(X) { ~1: Wall | 1.35: Win(lo, hi) | ~1: Wall }
+// the door: up a step, between blue jambs, under a lintel; what stands over and beside it is Art
+DoorCol --> Split(Y) { 0.5: Step | 2.2: DoorRow | 0.25: Lintel | ~1: DoorTop }
+Step --> Extrude(WallD + 0.4) Mat("Lime") I("Trim")
+DoorRow --> Split(X) { 0.18: Jamb | ~1: DoorLeaf | 0.18: Jamb }
+DoorLeaf --> Extrude(WallD - 0.2) Mat("Wood") I("Door")
+DoorTop --> Extrude(WallD + 1) Split(Z) { WallD: BareWall | ~1: Art }
+// a market stall: a bench, an opening, a cloth over it on two poles
+Stalls --> when(scope.x < 3.3): StallBay | else: Repeat(X, 3.3) { StallBay }
+StallBay --> Split(X) { 0.35: Wall | ~1: Stall | 0.35: Wall }
+Stall --> Split(Y) { 0.65: Bench | ~1: ShopGlazing | 0.24: Lintel | 0.5: ClothWall }
+Bench --> Extrude(WallD + 0.4) Mat("Lime") I("Trim")
+ClothWall --> Extrude(WallD + 0.1) Split(Z) { WallD: BareWall | ~1: Cloth }
+Cloth --> 36% Mat("Blue") ClothAt | 34% Mat("Red") ClothAt | 30% Mat("Ochre") ClothAt
+ClothAt --> Translate(-0.15, 0.3, -0.04) Rotate(0.9816, 0.1908, 0, 0) Size(scope.x + 0.3, 0.06, 1.55) I("Canopy")
+
+// -- Bands: a carved frieze with a row of discs, a lime moulding, a sloping foot --
+Frieze --> Extrude(0.12) Split(Z) { ~1: FriezeSlab | 0.02: DiscRow }
+FriezeSlab --> Pick("frieze") { 60% RedFrieze | 40% BlueFrieze }
+RedFrieze --> Mat("Carved") I("Frieze")
+BlueFrieze --> Mat("CarvedB") I("Frieze")
+DiscRow --> Mat("Ochre") Translate(0.2, 0, 0) Size(scope.x - 0.4, scope.y, scope.z) Repeat(X, 1.5) { DiscCell }
+DiscCell --> Plate(scope.x / 2, scope.y / 2, 0, scope.y * 0.34, 0.08)
+Mould --> Extrude(0.24) Mat("Lime") I("Trim")
+Talud --> Split(Y) { ~1: Course(0.34) | ~1: Course(0.22) | ~1: Course(0.11) }
+Course(d) --> Extrude(d) Mat("Stone") I("Talud")
+
+// -- Crown: a parapet, stepped merlons along it, the deck inside --
+MerlonRun(w, h) --> Translate(0, -0.05, -WallD - 0.03) Size(scope.x, h, 0) Extrude(WallD + 0.06)
+    Split(X) { WallD: NIL | ~1: MerlonRow(w) | WallD: NIL }
+MerlonRow(w) --> Repeat(X, w) { MerlonSlot }
+MerlonSlot --> Split(X) { ~1: NIL | ~5: Merlon | ~1: NIL }
+Merlon --> Mat("Lime") Split(Y) { 0.36: MerlonBit(1) | ~1: MerlonBit(0.68) | ~1: MerlonBit(0.36) }
+MerlonBit(k) --> Size(scope.x * k, scope.y, scope.z) Center(X) I("Merlon")
+Deck --> Translate(WallD, WallD, -0.22) Size(scope.x - 2 * WallD, scope.y - 2 * WallD, 0) Extrude(0.2)
+    Mat("Lime") I("Roof")
+
+// -- a comb for a roof: a red frame with the sun's face in it, a fan of feathers on top --
+SunComb --> Size(5.2, 4.2, 0.6) Split(Y) { 0.75: CombFoot | ~1: CombMid | 0.4: CombCap }
+CombFoot --> Mat("Lime") I("Wall")
+CombMid --> Split(X) { 0.85: CombPier | ~1: Sun | 0.85: CombPier }
+CombPier --> Mat("Red") I("Wall")
+Sun --> Split(X) { ~1: SunBack | ~1: SunRing | ~1: SunFace | ~1: SunEyes | ~1: SunMouth }
+SunBack --> Mat("Blue") Plate(1.75, scope.y / 2, 0.15, scope.y / 2 + 0.05, 0.3)
+SunRing --> Translate(-scope.x, 0, 0) Mat("Red") Plate(1.75, scope.y / 2, 0.08, scope.y * 0.42, 0.44)
+SunFace --> Translate(-2 * scope.x, 0, 0) Mat("Ochre") Plate(1.75, scope.y / 2, 0.02, scope.y * 0.33, 0.56)
+SunEyes --> Translate(-3 * scope.x + 1.75 - scope.y * 0.18, scope.y * 0.54, -0.05)
+    Size(scope.y * 0.36, scope.y * 0.07, 0.7) Mat("Wood") Split(X) { ~1: SunBit | ~1: NIL | ~1: SunBit }
+SunMouth --> Translate(-4 * scope.x + 1.75 - scope.y * 0.09, scope.y * 0.22, -0.06)
+    Size(scope.y * 0.18, scope.y * 0.18, 0.72) Mat("Red") I("Trim")
+SunBit --> I("Trim")
+CombCap --> Split(Y) { ~1: CombBar | 0.02: CombFan }
+CombBar --> Translate(-0.2, 0, -0.08) Size(scope.x + 0.4, scope.y, scope.z + 0.16) Mat("Blue") I("Trim")
+CombFan --> Fan(scope.x / 2, 0 - 0.1, 0.3, 0 - 0.9848078, 0.1736482, 9, 0.5, 2.3)
+Palm --> Mat("Thatch") I("Roof")

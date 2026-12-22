@@ -1,92 +1,43 @@
-//! Berlin's street house in the Mesoamerican theme's dress (#1598): a
-//! painted stucco town house - every storey a sloping talud under a framed
-//! tablero, a painted step-fret frieze along each tablero, deep openings
-//! under timber lintels, and a crest of stepped merlons along its roof.
+//! Berlin's street house in the painted city's dress (#1598, redrawn #972): a
+//! tower house that climbs like a temple.
 //!
-//! - **One house, one stucco**, rolled once at the lot - cream, red, ochre
-//!   or turquoise; the frames, friezes and lintels name their own.
-//! - **Shops or a home.** A trading house has market stalls either side
-//!   of its door, each an opening over a stone bench under a palm-thatch
-//!   awning; a house of homes has openings over a high sill.
-//! - **Talud and tablero**: each storey stands on a battered talud, a
-//!   stepped slope the whole frontage, and its windows sit in a tablero
-//!   framed by proud stucco mouldings; the frieze band over them is
-//!   painted in step-frets, red or jade (`Pick`ed once).
-//! - **The roof** is flat behind a parapet crowned by a row of stepped
-//!   merlons, and where the house has one (`Pick`ed once) a pierced roof
-//!   comb over its middle bearing a gold sun disc.
+//! - **The rain god keeps the door**: his mask over it, a feathered serpent
+//!   coming down the wall to either side with its head on the pavement.
+//! - **Every storey is a temple's step**: a sloping foot, windows between
+//!   blue jambs, a lime moulding and a carved frieze set with ochre discs.
+//! - **One wash to a house**, lime, rose, ochre or sky, rolled once; what is
+//!   carved or moulded names its own colour.
+//! - **Shops or a home**: market stalls under slanting cloths where it
+//!   trades, windows over a red foot where it does not.
+//! - **The roof** has a crest of stepped merlons, and behind it a comb with
+//!   the sun's face under a fan of feathers, or a pavilion under palm.
+//!
+//! What it shares with the city's other four is in
+//! [`street_painted`](super::street_painted).
 
-use std::collections::HashMap;
-
-use crate::catalogue::items::street::{self, Glazing, StreetKind, StreetSpec};
-use crate::pds::SovereignMaterialSettings;
+use crate::catalogue::items::street::{StreetKind, StreetSpec};
 use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
 
-use super::{
-    GOLD_WARM, JADE_GREEN, LIMESTONE_PALE, STONE_GREY, STUCCO_CREAM, STUCCO_RED, TIMBER_BROWN,
-    cobble, gold, jade, limestone, painted, patterned_floor, thatch, timber,
-};
+use super::street_painted::{materials, painted_rules};
 
 /// The house (see the module docs); its rules are `street_house.cga`.
 pub const SPEC: StreetSpec = StreetSpec {
     slug: "mesoamerican_street_house",
     name: "Painted Talud House",
-    description: "A painted stucco town house: a talud and a framed tablero to every storey, \
-                  step-fret friezes, deep openings under timber lintels, market stalls under \
-                  palm thatch and a crest of stepped merlons.",
+    description: "A painted tower house: the rain god's mask over its door between two \
+                  feathered serpents, a sloping foot and a carved frieze to every storey, stepped \
+                  merlons, and the sun's face in a comb on its roof.",
     themes: &[ThemeArchetype::Mesoamerican],
     kind: StreetKind::House,
     band: ProsperityBand::ANY,
     // A market storey, then the house's storeys.
     storey_m: (4.0, 3.4),
-    rules: include_str!("street_house.cga"),
+    rules: painted_rules!("street_house.cga"),
     seed: 0x005E_EDA1_7BA6_0001,
     materials,
-    round_meshes: &["Disc"],
+    round_meshes: &["Tube", "Disc", "Plume"],
     solid_meshes: &[
         "Wall", "Door", "Pane", "Roof", "Trim", "Talud", "Frieze", "Lintel", "Merlon", "Canopy",
-        "Disc",
+        "Disc", "Tube",
     ],
 };
-
-/// Painted stuccos, pale limestone, step-fret friezes, timber, jade, gold
-/// and palm thatch, behind firelit openings.
-pub(crate) fn materials() -> HashMap<String, SovereignMaterialSettings> {
-    let mut m = street::opening_materials(Glazing {
-        frame: [0.30, 0.22, 0.14],
-        panes: (1, 1),
-        room: [1.0, 0.62, 0.32],
-        shop: [1.0, 0.78, 0.46],
-    });
-    m.extend(meso_street_palette());
-    m
-}
-
-/// The stuccos, stones, friezes and timbers every Mesoamerican street
-/// building shares (#1598): the block's and the low building's palettes
-/// start from it. Its `Glass` is an open reed screen over the opening,
-/// not glass: a frame and a faint card.
-pub(crate) fn meso_street_palette() -> Vec<(String, SovereignMaterialSettings)> {
-    vec![
-        (
-            "Glass".to_string(),
-            crate::catalogue::items::util::window_card([0.30, 0.22, 0.14], 1, 1, 0.22, 0.07),
-        ),
-        ("Cream".to_string(), painted(STUCCO_CREAM)),
-        ("Red".to_string(), painted(STUCCO_RED)),
-        ("Ochre".to_string(), painted([0.80, 0.58, 0.30])),
-        ("Turquoise".to_string(), painted([0.28, 0.56, 0.54])),
-        ("White".to_string(), painted([0.88, 0.86, 0.80])),
-        ("Adobe".to_string(), painted([0.66, 0.48, 0.32])),
-        ("Stone".to_string(), limestone(LIMESTONE_PALE)),
-        ("Grey".to_string(), limestone(STONE_GREY)),
-        ("Frieze".to_string(), patterned_floor(STUCCO_RED)),
-        ("FriezeJade".to_string(), patterned_floor(JADE_GREEN)),
-        ("Lintel".to_string(), timber(TIMBER_BROWN)),
-        ("Door".to_string(), timber([0.30, 0.18, 0.10])),
-        ("Jade".to_string(), jade(JADE_GREEN)),
-        ("Gold".to_string(), gold(GOLD_WARM)),
-        ("Thatch".to_string(), thatch([0.70, 0.56, 0.30])),
-        ("Deck".to_string(), cobble(STONE_GREY)),
-    ]
-}

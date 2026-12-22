@@ -10,10 +10,7 @@
 //! rules this family shares.
 
 use crate::catalogue::items::fx::light::{Lamp, lit};
-use crate::catalogue::items::mesoamerican::{
-    BONE_WHITE, CLAY_TERRACOTTA, FIRE_ORANGE, GOLD_WARM, JADE_GREEN, LIMESTONE_PALE,
-    OBSIDIAN_BLACK, STONE_GREY, STUCCO_RED, gold, jade, limestone, obsidian, painted,
-};
+use crate::catalogue::items::mesoamerican::coats::Coat;
 use crate::catalogue::items::util::{
     cuboid_tapered, cylinder_tapered, footing, glow, id_quat, nest, pfp_panel, prim, quat_z, solid,
     sphere,
@@ -33,6 +30,8 @@ const ALTAR_Z: f32 = -0.45;
 /// The serpent heads' scale over their unit draft.
 const HEAD: f32 = 1.4;
 const CLEARANCE: f32 = 2.9;
+/// The coals in the copal bowl, and the light they give.
+const EMBERS: [f32; 3] = [1.0, 0.55, 0.16];
 
 pub struct SerpentAltarMonument;
 
@@ -67,16 +66,12 @@ impl CatalogueEntry for SerpentAltarMonument {
 
 fn build_tree(did: &str) -> Generator {
     let step0 = prim(
-        solid(cuboid_tapered([5.1, 0.3, 2.7], 0.0, limestone(STONE_GREY))),
+        solid(cuboid_tapered([5.1, 0.3, 2.7], 0.0, Coat::Paving.into())),
         [0.0, 0.15, 0.0],
         id_quat(),
     );
     let step1 = prim(
-        solid(cuboid_tapered(
-            [4.6, 0.25, 2.4],
-            0.0,
-            limestone(LIMESTONE_PALE),
-        )),
+        solid(cuboid_tapered([4.6, 0.25, 2.4], 0.0, Coat::Stone.into())),
         [0.0, 0.425, -0.05],
         id_quat(),
     );
@@ -97,11 +92,7 @@ fn build_tree(did: &str) -> Generator {
 fn stela(did: &str) -> Generator {
     let h = 3.8;
     let slab = prim(
-        solid(cuboid_tapered(
-            [2.4, h, 0.56],
-            0.04,
-            limestone(LIMESTONE_PALE),
-        )),
+        solid(cuboid_tapered([2.4, h, 0.56], 0.04, Coat::Stone.into())),
         [0.0, DECK + h * 0.5, STELA_FRONT + 0.28],
         id_quat(),
     );
@@ -110,17 +101,13 @@ fn stela(did: &str) -> Generator {
     let mut face = vec![
         pfp_panel(did, PANEL, [0.0, PANEL_Y, z]),
         prim(
-            solid(cuboid_tapered([1.8, 0.26, 0.08], 0.0, gold(GOLD_WARM))),
+            solid(cuboid_tapered([1.8, 0.26, 0.08], 0.0, Coat::Gold.into())),
             [0.0, PANEL_Y - PANEL * 0.5 - 0.36, STELA_FRONT - 0.02],
             id_quat(),
         ),
         nest(
             prim(
-                solid(cuboid_tapered(
-                    [2.62, 0.3, 0.74],
-                    0.08,
-                    limestone(LIMESTONE_PALE),
-                )),
+                solid(cuboid_tapered([2.62, 0.3, 0.74], 0.08, Coat::Stone.into())),
                 [0.0, DECK + h + 0.13, STELA_FRONT + 0.28],
                 id_quat(),
             ),
@@ -132,7 +119,7 @@ fn stela(did: &str) -> Generator {
             solid(cuboid_tapered(
                 [bar, PANEL + bar * 2.0, 0.1],
                 0.0,
-                jade(JADE_GREEN),
+                Coat::Jade.into(),
             )),
             [sx * (PANEL + bar) * 0.5, PANEL_Y, STELA_FRONT - 0.04],
             id_quat(),
@@ -140,7 +127,7 @@ fn stela(did: &str) -> Generator {
     }
     for sy in [-1.0_f32, 1.0] {
         face.push(prim(
-            solid(cuboid_tapered([PANEL, bar, 0.1], 0.0, jade(JADE_GREEN))),
+            solid(cuboid_tapered([PANEL, bar, 0.1], 0.0, Coat::Jade.into())),
             [0.0, PANEL_Y + sy * (PANEL + bar) * 0.5, STELA_FRONT - 0.04],
             id_quat(),
         ));
@@ -160,7 +147,7 @@ fn crest(base: f32) -> Vec<Generator> {
                 solid(cuboid_tapered(
                     [0.24, len, 0.07 + 0.04 * (k % 2) as f32],
                     0.55,
-                    jade(JADE_GREEN),
+                    Coat::Jade.into(),
                 )),
                 [-a.sin() * r, base + a.cos() * r, STELA_FRONT + 0.28],
                 quat_z(a),
@@ -173,22 +160,12 @@ fn crest(base: f32) -> Vec<Generator> {
 fn altar() -> Generator {
     let z = ALTAR_Z;
     let block = prim(
-        solid(cuboid_tapered(
-            [2.6, 0.8, 1.0],
-            0.0,
-            limestone(LIMESTONE_PALE),
-        )),
+        solid(cuboid_tapered([2.6, 0.8, 1.0], 0.0, Coat::Stone.into())),
         [0.0, DECK + 0.4, z],
         id_quat(),
     );
     let bowl = prim(
-        solid(cylinder_tapered(
-            0.26,
-            0.18,
-            12,
-            -0.3,
-            painted(CLAY_TERRACOTTA),
-        )),
+        solid(cylinder_tapered(0.26, 0.18, 12, -0.3, Coat::Clay.into())),
         [0.0, DECK + 1.01, z],
         id_quat(),
     );
@@ -197,17 +174,13 @@ fn altar() -> Generator {
         vec![
             // Painted band across the front.
             prim(
-                solid(cuboid_tapered([2.1, 0.34, 0.04], 0.0, painted(STUCCO_RED))),
+                solid(cuboid_tapered([2.1, 0.34, 0.04], 0.0, Coat::Red.into())),
                 [0.0, DECK + 0.4, z - 0.52],
                 id_quat(),
             ),
             nest(
                 prim(
-                    solid(cuboid_tapered(
-                        [2.84, 0.12, 1.16],
-                        0.0,
-                        limestone(STONE_GREY),
-                    )),
+                    solid(cuboid_tapered([2.84, 0.12, 1.16], 0.0, Coat::Paving.into())),
                     [0.0, DECK + 0.86, z],
                     id_quat(),
                 ),
@@ -215,7 +188,7 @@ fn altar() -> Generator {
                     bowl,
                     vec![lit(
                         prim(
-                            cuboid_tapered([0.34, 0.1, 0.34], 0.4, glow(FIRE_ORANGE, 2.4)),
+                            cuboid_tapered([0.34, 0.1, 0.34], 0.4, glow(EMBERS, 2.4)),
                             [0.0, DECK + 1.1, z],
                             id_quat(),
                         ),
@@ -241,17 +214,13 @@ fn serpent_head(x: f32) -> Generator {
         solid(cuboid_tapered(
             size(0.78, 0.22, 1.0),
             0.05,
-            limestone(LIMESTONE_PALE),
+            Coat::Stone.into(),
         )),
         at(0.0, 0.11, 0.0),
         id_quat(),
     );
     let mouth = prim(
-        solid(cuboid_tapered(
-            size(0.6, 0.26, 0.8),
-            0.0,
-            painted(STUCCO_RED),
-        )),
+        solid(cuboid_tapered(size(0.6, 0.26, 0.8), 0.0, Coat::Red.into())),
         at(0.0, 0.33, 0.06),
         id_quat(),
     );
@@ -259,7 +228,7 @@ fn serpent_head(x: f32) -> Generator {
         solid(cuboid_tapered(
             size(0.84, 0.56, 0.9),
             0.18,
-            limestone(LIMESTONE_PALE),
+            Coat::Stone.into(),
         )),
         at(0.0, 0.72, 0.08),
         id_quat(),
@@ -270,25 +239,21 @@ fn serpent_head(x: f32) -> Generator {
             solid(cuboid_tapered(
                 size(0.7, 0.3, 0.42),
                 0.2,
-                limestone(LIMESTONE_PALE),
+                Coat::Stone.into(),
             )),
             at(0.0, 0.6, -0.46),
             id_quat(),
         ),
         // A heavy brow over the eyes.
         prim(
-            solid(cuboid_tapered(
-                size(0.9, 0.14, 0.34),
-                0.1,
-                painted(STUCCO_RED),
-            )),
+            solid(cuboid_tapered(size(0.9, 0.14, 0.34), 0.1, Coat::Red.into())),
             at(0.0, 1.04, -0.12),
             id_quat(),
         ),
     ];
     for sx in [-1.0_f32, 1.0] {
         on_skull.push(prim(
-            solid(sphere(0.1 * s, 6, obsidian(OBSIDIAN_BLACK))),
+            solid(sphere(0.1 * s, 6, Coat::Obsidian.into())),
             at(sx * 0.28, 0.9, -0.3),
             id_quat(),
         ));
@@ -297,7 +262,7 @@ fn serpent_head(x: f32) -> Generator {
             solid(cuboid_tapered(
                 size(0.09, 0.22, 0.09),
                 0.95,
-                painted(BONE_WHITE),
+                Coat::Bone.into(),
             )),
             at(sx * 0.26, 0.4, -0.56),
             quat_z(std::f32::consts::PI),
@@ -311,7 +276,7 @@ fn serpent_head(x: f32) -> Generator {
             solid(cuboid_tapered(
                 size(0.22, 0.8, 0.06 + 0.04 * (k % 2) as f32),
                 0.5,
-                jade(JADE_GREEN),
+                Coat::Jade.into(),
             )),
             at(-a.sin() * 0.5, 0.72 + a.cos() * 0.5, 0.45),
             quat_z(a),

@@ -11,6 +11,7 @@ mod build;
 #[cfg(test)]
 mod checks;
 mod material;
+mod shapes;
 
 #[cfg(test)]
 pub(super) use build::blob_cell_size;
@@ -34,6 +35,10 @@ pub(super) use material::{
     ageing, bonded_boards, bonded_brick, bonded_siding, face_uv_offset, foundation_mat, from_dusk,
     glow, lit_interior, quarter_turn, soil, tile, tiles_per_metre, tint, upright_boards,
     uv_for_scale, window_card,
+};
+pub(super) use shapes::{
+    blade, finish, firm, jitter, lump, pad, planted, plus, round, textured, turned, turns,
+    up_along, vine,
 };
 
 #[cfg(test)]

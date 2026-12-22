@@ -10,10 +10,7 @@
 
 use crate::catalogue::items::fx::Emitter;
 use crate::catalogue::items::fx::light::{Lamp, lit};
-use crate::catalogue::items::mesoamerican::{
-    FIRE_ORANGE, JADE_GREEN, LIMESTONE_PALE, OBSIDIAN_BLACK, STONE_GREY, STUCCO_CREAM, STUCCO_RED,
-    TIMBER_BROWN, jade, limestone, obsidian, painted, timber,
-};
+use crate::catalogue::items::mesoamerican::coats::Coat;
 use crate::catalogue::items::util::{
     assemble, cuboid_tapered, footing, glow, id_quat, lathe, prim, prim_scaled, quat_z, solid,
     sphere, spine,
@@ -60,9 +57,11 @@ const DEPTH: f32 = 1.6;
 const COURSE_H: f32 = 0.42;
 const STEP: f32 = 0.25;
 const COURSES: usize = 4;
+/// The censers' coals, and the light they give.
+const EMBERS: [f32; 3] = [1.0, 0.55, 0.16];
 
 fn build_tree() -> Generator {
-    let plaster = || painted(STUCCO_CREAM);
+    let plaster = || Coat::Lime.into();
     let vault_top = SPRING + COURSE_H * (COURSES as f32 + 1.0);
 
     let mut prims = vec![footing(2.0 * HALF_W + 0.1, 2.8, [0.0, 0.0], 3.5)];
@@ -72,7 +71,7 @@ fn build_tree() -> Generator {
         solid(cuboid_tapered(
             [2.0 * HALF_W + 0.1, SLAB_TOP, 2.8],
             0.0,
-            limestone(LIMESTONE_PALE),
+            Coat::Stone.into(),
         )),
         [0.0, SLAB_TOP * 0.5, 0.0],
         id_quat(),
@@ -100,7 +99,7 @@ fn build_tree() -> Generator {
             solid(cuboid_tapered(
                 [pier_w + 0.03, 0.5, DEPTH + 0.1],
                 0.0,
-                painted(STUCCO_RED),
+                Coat::Red.into(),
             )),
             [
                 sx * (HALF_OPENING + 0.01 + (pier_w + 0.03) * 0.5),
@@ -144,7 +143,7 @@ fn build_tree() -> Generator {
         solid(cuboid_tapered(
             [2.0 * HALF_OPENING + 0.3, SPRING - 0.02 - BEAM_UNDER, 0.6],
             0.0,
-            timber(TIMBER_BROWN),
+            Coat::Timber(0.2).into(),
         )),
         [0.0, (SPRING - 0.02 + BEAM_UNDER) * 0.5, 0.0],
         id_quat(),
@@ -157,7 +156,7 @@ fn build_tree() -> Generator {
         solid(cuboid_tapered(
             [2.0 * HALF_W + 0.1, frieze_h, DEPTH + 0.1],
             0.0,
-            painted(STUCCO_RED),
+            Coat::Red.into(),
         )),
         [0.0, vault_top + frieze_h * 0.5, 0.0],
         id_quat(),
@@ -166,7 +165,7 @@ fn build_tree() -> Generator {
         solid(cuboid_tapered(
             [2.0 * HALF_W + 0.3, 0.22, DEPTH + 0.25],
             0.0,
-            painted(STUCCO_CREAM),
+            Coat::Lime.into(),
         )),
         [0.0, vault_top + frieze_h + 0.11, 0.0],
         id_quat(),
@@ -202,7 +201,7 @@ fn serpent(mid_y: f32, front: f32) -> Vec<Generator> {
         .map(|i| (station(i), 0.06 + 0.09 * i as f32 / (n - 1) as f32))
         .collect();
     let mut parts = vec![prim(
-        spine(&points, 10, 3, jade(JADE_GREEN)),
+        spine(&points, 10, 3, Coat::Jade.into()),
         [0.0, 0.0, 0.0],
         id_quat(),
     )];
@@ -211,7 +210,7 @@ fn serpent(mid_y: f32, front: f32) -> Vec<Generator> {
         let [x, y, _] = station(i);
         let r = 0.06 + 0.09 * i as f32 / (n - 1) as f32;
         parts.push(prim(
-            cuboid_tapered([0.16, 0.42, 0.05], 0.6, jade([0.16, 0.44, 0.30])),
+            cuboid_tapered([0.16, 0.42, 0.05], 0.6, Coat::Green.into()),
             [x - 0.06, y + r + 0.17, z],
             quat_z(0.35),
         ));
@@ -220,23 +219,23 @@ fn serpent(mid_y: f32, front: f32) -> Vec<Generator> {
     let [hx, hy, _] = station(n - 1);
     let head_x = hx + 0.36;
     parts.push(prim(
-        solid(cuboid_tapered([0.62, 0.38, 0.3], 0.15, jade(JADE_GREEN))),
+        solid(cuboid_tapered([0.62, 0.38, 0.3], 0.15, Coat::Jade.into())),
         [head_x, hy + 0.1, z],
         id_quat(),
     ));
     parts.push(prim(
-        cuboid_tapered([0.52, 0.12, 0.24], 0.0, jade([0.16, 0.44, 0.30])),
+        cuboid_tapered([0.52, 0.12, 0.24], 0.0, Coat::Green.into()),
         [head_x - 0.02, hy - 0.18, z],
         quat_z(-0.3),
     ));
     parts.push(prim(
-        sphere(0.06, 3, obsidian(OBSIDIAN_BLACK)),
+        sphere(0.06, 3, Coat::Obsidian.into()),
         [head_x + 0.05, hy + 0.18, z - 0.14],
         id_quat(),
     ));
     for (k, lean) in [0.2_f32, 0.6, 1.0].into_iter().enumerate() {
         parts.push(prim(
-            cuboid_tapered([0.14, 0.46, 0.05], 0.6, jade(JADE_GREEN)),
+            cuboid_tapered([0.14, 0.46, 0.05], 0.6, Coat::Jade.into()),
             [head_x - 0.18 - 0.06 * k as f32, hy + 0.46, z],
             quat_z(lean),
         ));
@@ -263,14 +262,14 @@ fn censer(foot: [f32; 3], seed: u64) -> Vec<Generator> {
                 ],
                 14,
                 false,
-                limestone(STONE_GREY),
+                Coat::Paving.into(),
             )),
             [x, y - 0.01, z],
             id_quat(),
         ),
         lit(
             prim_scaled(
-                sphere(0.17, 3, glow(FIRE_ORANGE, 3.0)),
+                sphere(0.17, 3, glow(EMBERS, 3.0)),
                 [x, y + h - 0.02, z],
                 id_quat(),
                 [1.0, 0.3, 1.0],

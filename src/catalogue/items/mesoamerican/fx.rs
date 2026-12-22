@@ -25,8 +25,8 @@ use crate::pds::{
 // ---------------------------------------------------------------------------
 
 /// A tall sacrificial flame - the temple fire atop the pyramid or a fire
-/// bowl ablaze.
-pub(super) fn sacred_flame(pos: [f32; 3], seed: u64) -> Generator {
+/// bowl ablaze, `size` times a fire bowl's.
+pub(super) fn sacred_flame(pos: [f32; 3], size: f32, seed: u64) -> Generator {
     Emitter {
         shape: EmitterShape::Cone {
             half_angle: Fp(0.3),
@@ -40,7 +40,7 @@ pub(super) fn sacred_flame(pos: [f32; 3], seed: u64) -> Generator {
         gravity: -0.10,
         accel: [0.0, 0.3, 0.0],
         drag: 0.3,
-        size: (0.35, 0.0),
+        size: (0.35 * size, 0.0),
         start_color: [1.0, 0.70, 0.22, 1.0],
         end_color: [0.80, 0.16, 0.05, 0.0],
         blend: ParticleBlendMode::Additive,
@@ -52,8 +52,9 @@ pub(super) fn sacred_flame(pos: [f32; 3], seed: u64) -> Generator {
     .at(pos, seed)
 }
 
-/// Embers torn off the fire and lofted on the heat.
-pub(super) fn fire_embers(pos: [f32; 3], seed: u64) -> Generator {
+/// Embers torn off the fire and lofted on the heat, `size` times a fire
+/// bowl's.
+pub(super) fn fire_embers(pos: [f32; 3], size: f32, seed: u64) -> Generator {
     Emitter {
         shape: EmitterShape::Sphere { radius: Fp(0.18) },
         rate: 5.0,
@@ -64,7 +65,7 @@ pub(super) fn fire_embers(pos: [f32; 3], seed: u64) -> Generator {
         gravity: -0.22,
         accel: [0.05, 0.4, 0.0],
         drag: 0.2,
-        size: (0.05, 0.0),
+        size: (0.05 * size, 0.0),
         start_color: [1.0, 0.78, 0.36, 1.0],
         end_color: [0.9, 0.30, 0.06, 0.0],
         blend: ParticleBlendMode::Additive,
@@ -80,8 +81,8 @@ pub(super) fn fire_embers(pos: [f32; 3], seed: u64) -> Generator {
 }
 
 /// A thick white column of copal incense smoke - ritual offering at the
-/// shrine.
-pub(super) fn copal_smoke(pos: [f32; 3], seed: u64) -> Generator {
+/// shrine, `size` times that one's.
+pub(super) fn copal_smoke(pos: [f32; 3], size: f32, seed: u64) -> Generator {
     Emitter {
         shape: EmitterShape::Cone {
             half_angle: Fp(0.22),
@@ -95,7 +96,7 @@ pub(super) fn copal_smoke(pos: [f32; 3], seed: u64) -> Generator {
         gravity: -0.05,
         accel: [0.05, 0.22, 0.0],
         drag: 0.6,
-        size: (0.25, 1.3),
+        size: (0.25 * size, 1.3 * size),
         start_color: [0.88, 0.88, 0.86, 0.4],
         end_color: [0.92, 0.92, 0.9, 0.0],
         blend: ParticleBlendMode::Alpha,
