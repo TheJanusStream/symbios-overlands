@@ -800,7 +800,7 @@ fn start_unit(
                 &hm_res.0,
                 anchor_world_tf.translation.x,
                 anchor_world_tf.translation.z,
-                super::pad::snap_footprint_radius(placement),
+                super::pad::snap_footing(placement),
             );
             anchor_world_tf.translation.y = ground + authored_y;
         } else {
@@ -2298,6 +2298,7 @@ mod tests {
         let mut record = app.world().resource::<LiveRoomRecord>().0.clone();
         for (i, placement) in record.placements.iter_mut().enumerate() {
             let Placement::Absolute {
+                generator_ref,
                 transform,
                 snap_to_terrain,
                 avoid_water,
@@ -2309,6 +2310,7 @@ mod tests {
             };
             let read = crate::world_builder::snapped_absolute_anchor(
                 &crate::world_builder::AnchorGround::new(&hm, &room_water),
+                generator_ref,
                 transform,
                 *avoid_water,
                 avoid_water_clearance.0,

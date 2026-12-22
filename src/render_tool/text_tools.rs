@@ -1054,7 +1054,9 @@ pub(super) fn print_foundation_audit(filter: &str) {
 /// exactly what a plinth has to cover, so this is what the depth rule
 /// should be sized from rather than a worst-case slope assumption. Also how
 /// far the compile's walk moved each one, and which stand inside another's
-/// ground - a building walked onto its gate.
+/// ground - a building walked onto its gate. A settlement's props carry no
+/// plinth: of them it reports how deep their feet lie in the ground and the
+/// daylight under them (#2034).
 pub(super) fn print_settlement_drop(seeds: u64) {
     use crate::pds::Placement;
     use crate::world_builder::compile::pad;
@@ -1066,8 +1068,12 @@ pub(super) fn print_settlement_drop(seeds: u64) {
         z: f32,
         radius: f32,
         drop: f32,
-        /// Metres of daylight under the plinth; 0 where it reaches.
+        /// Metres of daylight under the plinth - under its foot, for a
+        /// prop; 0 where it reaches.
         gap: f32,
+        /// How deep a settlement prop's foot lies in the ground at its
+        /// middle (m); `None` for anything on a plinth.
+        bedded: Option<f32>,
         /// How far the compile's walk moved it, metres.
         moved: f32,
     }
@@ -1113,8 +1119,13 @@ pub(super) fn print_settlement_drop(seeds: u64) {
             if r <= 0.0 {
                 continue;
             }
-            let stands =
-                pad::snapped_absolute_anchor(&ground, transform, true, avoid_water_clearance.0);
+            let stands = pad::snapped_absolute_anchor(
+                &ground,
+                generator_ref,
+                transform,
+                true,
+                avoid_water_clearance.0,
+            );
             let (x, z) = (stands.x, stands.z);
             let (rx, rz) = (transform.translation.0[0], transform.translation.0[2]);
             let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
@@ -1131,11 +1142,16 @@ pub(super) fn print_settlement_drop(seeds: u64) {
             // origin lands at the footprint's high point less the 0.35 m
             // placement sink, and its plinth reaches `depth` below that, so
             // daylight shows exactly when the plinth stops above the lowest
-            // ground under the footprint.
+            // ground under the footprint. A prop's foot is its origin.
             let scale = transform.scale.0[0].max(1e-3);
-            let depth_world =
-                crate::catalogue::items::foundation::required_depth(r / scale) * scale;
-            let plinth_bottom = hi - 0.35 - depth_world;
+            let prop =
+                generator_ref.starts_with(crate::world_builder::compile::scatter::SETTLEMENT_PROP);
+            let depth_world = if prop {
+                0.0
+            } else {
+                crate::catalogue::items::foundation::required_depth(r / scale) * scale
+            };
+            let plinth_bottom = stands.y - depth_world;
             room.push(Footprint {
                 seed,
                 name: generator_ref.clone(),
@@ -1144,6 +1160,7 @@ pub(super) fn print_settlement_drop(seeds: u64) {
                 radius: r,
                 drop: hi - lo,
                 gap: (plinth_bottom - lo).max(0.0),
+                bedded: prop.then(|| sample(x, z) - stands.y),
                 moved: (x - rx).hypot(z - rz),
             });
         }
@@ -1170,13 +1187,29 @@ pub(super) fn print_settlement_drop(seeds: u64) {
         println!("no seeded structures found");
         return;
     }
-    let covered = all.iter().filter(|f| f.gap <= 0.0).count();
+    let (props, plinths): (Vec<&Footprint>, Vec<&Footprint>) =
+        all.iter().partition(|f| f.bedded.is_some());
+    let covered = plinths.iter().filter(|f| f.gap <= 0.0).count();
     println!(
         "\nPLINTH COVERAGE: {covered}/{} footprints show no daylight ({:.1} %)",
-        all.len(),
-        100.0 * covered as f32 / all.len() as f32
+        plinths.len(),
+        100.0 * covered as f32 / plinths.len().max(1) as f32
     );
-    let mut short: Vec<&Footprint> = all.iter().filter(|f| f.gap > 0.0).collect();
+    if !props.is_empty() {
+        let mut bedded: Vec<f32> = props.iter().filter_map(|f| f.bedded).collect();
+        bedded.sort_by(f32::total_cmp);
+        let at = |p: f32| bedded[((bedded.len() - 1) as f32 * p) as usize];
+        let hung = props.iter().filter(|f| f.gap > 0.05).count();
+        println!(
+            "PROPS: {} stand {:.2} m deep at their middle (median; p90 {:.2} m), {hung} with \
+             more than 5 cm of daylight under them ({:.1} %)",
+            props.len(),
+            at(0.5),
+            at(0.9),
+            100.0 * hung as f32 / props.len() as f32
+        );
+    }
+    let mut short: Vec<&Footprint> = plinths.iter().copied().filter(|f| f.gap > 0.0).collect();
     if !short.is_empty() {
         // Daylight where the plan sited it says the plan misread the
         // ground; daylight after a walk says the walk found worse ground.

@@ -540,6 +540,7 @@ pub(crate) fn structure_exclusions(
                 super::pad::PlaceStand::Other if *snap_to_terrain => {
                     super::pad::snapped_absolute_anchor(
                         ground,
+                        generator_ref,
                         transform,
                         *avoid_water,
                         avoid_water_clearance.0,
@@ -726,6 +727,10 @@ const MAX_KEPT_ORCHARDS: usize = 4;
 /// How far past a path's edge a scatter keeps off it (m, #1779): a tree's
 /// trunk or a boulder stands beside a path, not on its edge.
 const PATH_KEEP: f32 = 0.5;
+
+/// What the generators a seeded settlement's props are placed by are named
+/// after, the prop's slug following: every copy of a prop shares one.
+pub(crate) const SETTLEMENT_PROP: &str = "settlement_prop_";
 
 /// The generator a seeded settlement's landmark is placed by.
 pub(super) const LANDMARK: &str = "landmark";
@@ -1358,6 +1363,7 @@ mod tests {
                     } if generator_ref == LANDMARK => {
                         Some(super::super::pad::snapped_absolute_anchor(
                             &super::super::pad::AnchorGround::new(&terrain, &water),
+                            generator_ref,
                             transform,
                             true,
                             avoid_water_clearance.0,
@@ -3211,6 +3217,7 @@ mod tests {
                     *rooms.entry(kind).or_default() += 1;
                     let at = super::super::pad::snapped_absolute_anchor(
                         &ground,
+                        generator_ref,
                         transform,
                         *avoid_water,
                         avoid_water_clearance.0,

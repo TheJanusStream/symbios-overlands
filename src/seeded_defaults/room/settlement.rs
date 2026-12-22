@@ -922,9 +922,11 @@ const SCALE_MIN: f32 = 0.5;
 const SCALE_STEP: f32 = 0.840_896_4;
 
 /// How far a member stands below the ground its footprint's highest point
-/// sets it on (`room::build::member_placement`'s -0.35 m): part of what
-/// covers the ground falling away under it.
-pub(super) const MEMBER_SINK: f32 = 0.35;
+/// sets it on (`room::build::member_placement`): part of what
+/// covers the ground falling away under it. A prop, which has no plinth, the
+/// compile takes no deeper than its ground falls away
+/// (`world_builder::compile::pad::Footing`, #2034).
+pub(crate) const MEMBER_SINK: f32 = 0.35;
 
 /// How many times the proxy's relief under a footprint the full map is
 /// taken to have there (#1773). The proxy samples the ground ten metres

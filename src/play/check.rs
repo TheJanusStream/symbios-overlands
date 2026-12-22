@@ -231,7 +231,7 @@ fn placed_pieces<'a>(
                         hm,
                         anchor.translation.x,
                         anchor.translation.z,
-                        crate::world_builder::snap_footprint_radius(placement),
+                        crate::world_builder::snap_footing(placement),
                     ) + anchor.translation.y
                 }
                 None => 0.0,

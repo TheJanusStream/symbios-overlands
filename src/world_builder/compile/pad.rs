@@ -16,7 +16,8 @@
 //! that pokes through a floor is a hole in the building, while ground
 //! that falls away beneath one is a gap a plinth can close. It is also
 //! how the ground is actually prepared: a graded pad sets finished floor
-//! level at the high point of the site and fills below it.
+//! level at the high point of the site and fills below it. A settlement's
+//! props, which have no plinth, are the exception ([`Footing`]).
 //!
 //! Applied only to seeded structures - the `avoid_water` opt-in the
 //! settlement and lot derivers set - so hand-authored editor placements
@@ -51,6 +52,9 @@
 //! ground through an [`AnchorGround`], so they agree there too.
 
 use bevy::math::Vec3;
+
+use super::scatter::SETTLEMENT_PROP;
+use crate::seeded_defaults::room::settlement::MEMBER_SINK;
 
 /// The ground a snapped anchor's walks read: the heights, the room's water,
 /// and - on Berlin's ground (#1589) - where its streets run.
@@ -91,22 +95,71 @@ const RIM_SAMPLES: u32 = 24;
 /// a record ever pairs a huge clearance with a fine terrain grid.
 const MAX_SPAN_CELLS: usize = 192;
 
-/// The footprint radius a placement's snap resolves against, or `None`
-/// for one that resolves at its centre.
+/// How deep a seeded settlement's prop beds in level ground (m, #2034): its
+/// feet in the turf, and what it keeps at its foot still to be seen.
+const PROP_BED: f32 = 0.04;
+
+/// What a snapped placement stands on where that is more than the one point
+/// under its middle: a disc of ground, and the height it takes in it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Footing {
+    radius: f32,
+    /// A seeded settlement's prop ([`SETTLEMENT_PROP`]).
+    ///
+    /// Its record sinks it as deep as a building ([`MEMBER_SINK`]), which
+    /// has a plinth to stand on. A prop has none, and as deep in level
+    /// ground it stood with its foot buried - a market stall's pumpkins and
+    /// pails under the grass (#2034). So the sink takes it no lower than
+    /// [`PROP_BED`] under the lowest ground of its disc: the ground it is
+    /// read to stand on is raised by what the sink would waste. Where its
+    /// ground falls away by the sink or more, it stands as a building does.
+    ///
+    /// Read here, on the ground that is drawn, and not planned into the
+    /// record: the probe a settlement is sited on reads the ground ten
+    /// metres apart, too coarse for a prop. Under the 992 props of seeds
+    /// 0-119 the ground falls 1.25 times what the probe reads at the median
+    /// and three times at p90, and a sink planned on it left more daylight
+    /// under them or buried level ones again.
+    prop: bool,
+}
+
+impl Footing {
+    /// A building's: the highest ground within `radius` of its middle.
+    pub fn building(radius: f32) -> Self {
+        Footing {
+            radius,
+            prop: false,
+        }
+    }
+
+    /// How far round its middle the ground reaches (m).
+    pub fn radius(self) -> f32 {
+        self.radius
+    }
+}
+
+/// The ground a placement's snap resolves against, or `None` for one that
+/// resolves at its centre.
 ///
 /// A seeded structure is marked by `avoid_water` - the opt-in the
 /// settlement and lot derivers set - and carries its footprint in
 /// `avoid_water_clearance`, scaled by the placement's own scale so a 1.2×
 /// landmark measures a 1.2× disc. Everything else (scatter bounds, grid
 /// anchors, hand-placed props) resolves at a point.
-pub fn snap_footprint_radius(placement: &crate::pds::Placement) -> Option<f32> {
+pub fn snap_footing(placement: &crate::pds::Placement) -> Option<Footing> {
     match placement {
         crate::pds::Placement::Absolute {
+            generator_ref,
             transform,
             avoid_water,
             avoid_water_clearance,
             ..
-        } => snap_radius_of(*avoid_water, avoid_water_clearance.0, transform.scale.0[0]),
+        } => footing_of(
+            generator_ref,
+            *avoid_water,
+            avoid_water_clearance.0,
+            transform.scale.0[0],
+        ),
         _ => None,
     }
 }
@@ -123,18 +176,26 @@ pub(crate) fn copy_footing(
     generator_ref: &str,
     variant: Option<&crate::pds::InstanceVariant>,
     copy: &crate::pds::InstanceCopy,
-) -> Option<f32> {
+) -> Option<Footing> {
     (generator_ref == super::scatter::HAMLET).then(|| {
         let (frontage, depth) = super::scatter::hamlet_lot(variant);
-        super::scatter::house_reach(frontage, depth) * copy.scale()
+        Footing::building(super::scatter::house_reach(frontage, depth) * copy.scale())
     })
 }
 
-/// [`snap_footprint_radius`] from the loose fields, for callers that hold
-/// a destructured placement rather than the enum.
-fn snap_radius_of(avoid_water: bool, clearance: f32, scale_x: f32) -> Option<f32> {
-    let r = clearance * scale_x.max(0.0);
-    (avoid_water && r > 0.0).then_some(r)
+/// [`snap_footing`] from the loose fields, for callers that hold a
+/// destructured placement rather than the enum.
+fn footing_of(
+    generator_ref: &str,
+    avoid_water: bool,
+    clearance: f32,
+    scale_x: f32,
+) -> Option<Footing> {
+    let radius = clearance * scale_x.max(0.0);
+    (avoid_water && radius > 0.0).then(|| Footing {
+        radius,
+        prop: generator_ref.starts_with(SETTLEMENT_PROP),
+    })
 }
 
 /// How far along its own axis a seeded jetty looks for the water's edge,
@@ -343,7 +404,8 @@ pub(crate) fn place_stands(
             }
         }
         PAD | MAST if snap && avoid_water => {
-            let at = snapped_absolute_anchor(ground, transform, avoid_water, clearance);
+            let at =
+                snapped_absolute_anchor(ground, generator_ref, transform, avoid_water, clearance);
             let moved = (at.x - record.x).hypot(at.z - record.z);
             let (low, high) = footprint_range(ground, at.x, at.z, clearance);
             if moved > PLACE_SLIDE || high - low > PLACE_REACH {
@@ -353,7 +415,8 @@ pub(crate) fn place_stands(
             }
         }
         WINDSOCK | TYRES if snap => {
-            let at = snapped_absolute_anchor(ground, transform, avoid_water, clearance);
+            let at =
+                snapped_absolute_anchor(ground, generator_ref, transform, avoid_water, clearance);
             let xz = bevy::math::Vec2::new(at.x, at.z);
             if wet_at(ground, xz) || beside_a_bare_track(ground, xz, tracks) {
                 PlaceStand::Not
@@ -368,17 +431,23 @@ pub(crate) fn place_stands(
 /// The ground a snapped placement sits on - the single reading every
 /// consumer must use (see the module docs).
 ///
-/// `radius` comes from [`snap_footprint_radius`]; `None` gives the plain
-/// centre sample a point-like placement wants.
+/// `footing` comes from [`snap_footing`]; `None` gives the plain centre
+/// sample a point-like placement wants.
 pub fn snapped_ground_y(
     hm: &bevy_symbios_ground::HeightMap,
     x: f32,
     z: f32,
-    radius: Option<f32>,
+    footing: Option<Footing>,
 ) -> f32 {
     let extent = (hm.width().saturating_sub(1)) as f32 * hm.scale();
     let half = extent * 0.5;
-    footprint_height(hm, extent, half, x, z, radius.unwrap_or(0.0))
+    let radius = footing.map_or(0.0, |footing| footing.radius);
+    let (lowest, highest) = footprint_heights(hm, extent, half, x, z, radius);
+    if footing.is_some_and(|footing| footing.prop) {
+        highest.max(lowest + MEMBER_SINK - PROP_BED)
+    } else {
+        highest
+    }
 }
 
 /// The dry disc a snapped placement's relocation must clear, or `None`
@@ -386,7 +455,7 @@ pub fn snapped_ground_y(
 ///
 /// Only a placement that opts into Avoid Water - the seeded pipeline's
 /// marker - is walked, and its disc scales with the placement's own scale,
-/// so a 1.2x landmark demands a 1.2x dry disc. Unlike [`snap_radius_of`],
+/// so a 1.2x landmark demands a 1.2x dry disc. Unlike [`footing_of`],
 /// zero is an answer: the walk then checks the anchor's centre alone.
 pub(super) fn relocation_clearance(avoid_water: bool, clearance: f32, scale_x: f32) -> Option<f32> {
     avoid_water.then_some(clearance * scale_x.max(0.0))
@@ -450,13 +519,13 @@ pub(super) fn relocate_snapped_anchor(
     }
 }
 
-/// Where the compile draws a SNAPPED `Absolute` placement's anchor: its
-/// record's x/z, walked by [`relocate_snapped_anchor`] when it avoids
-/// water, on the ground there ([`snapped_ground_y`]) plus its authored Y
-/// as an offset. `ground` carries the room's water, as the compile reads
-/// it (`drawn_water`: its sea and its lakes, #1760, or in a geodata region
-/// whose core has water Berlin's own bodies, #1724), and Berlin's ground
-/// where there is one (#1589).
+/// Where the compile draws the anchor of a SNAPPED `Absolute` placement of
+/// `generator_ref`: its record's x/z, walked by [`relocate_snapped_anchor`]
+/// when it avoids water, on the ground there ([`snapped_ground_y`]) plus its
+/// authored Y as an offset. `ground` carries the room's water, as the compile
+/// reads it (`drawn_water`: its sea and its lakes, #1760, or in a geodata
+/// region whose core has water Berlin's own bodies, #1724), and Berlin's
+/// ground where there is one (#1589).
 ///
 /// The editor's reading of the anchor, for the sites in the module docs'
 /// "Where it stands" (#1399) - and the Berlin seeder's (#1647), which keeps
@@ -464,6 +533,7 @@ pub(super) fn relocate_snapped_anchor(
 /// record put it.
 pub(crate) fn snapped_absolute_anchor(
     ground: &AnchorGround<'_>,
+    generator_ref: &str,
     transform: &crate::pds::TransformData,
     avoid_water: bool,
     avoid_water_clearance: f32,
@@ -473,34 +543,39 @@ pub(crate) fn snapped_absolute_anchor(
     if let Some(clearance) = relocation_clearance(avoid_water, avoid_water_clearance, scale_x) {
         relocate_snapped_anchor(ground, &mut anchor, clearance);
     }
-    let radius = snap_radius_of(avoid_water, avoid_water_clearance, scale_x);
-    anchor.y += snapped_ground_y(ground.hm, anchor.x, anchor.z, radius);
+    let footing = footing_of(generator_ref, avoid_water, avoid_water_clearance, scale_x);
+    anchor.y += snapped_ground_y(ground.hm, anchor.x, anchor.z, footing);
     anchor
 }
 
-/// Height of the ground a footprint of `radius` centred on `(x, z)` rests
-/// on: the highest terrain under the building.
+/// The lowest and the highest ground under a footprint of `radius` centred
+/// on `(x, z)`. A building rests on the highest.
 ///
 /// Falls back to the plain centre sample for a non-positive or
 /// non-finite radius, which is also what a point-like placement wants.
-pub(super) fn footprint_height(
+fn footprint_heights(
     hm: &bevy_symbios_ground::HeightMap,
     extent: f32,
     half: f32,
     x: f32,
     z: f32,
     radius: f32,
-) -> f32 {
+) -> (f32, f32) {
     let sample = |px: f32, pz: f32| {
         hm.get_height_at(
             (px + half).clamp(0.0, extent),
             (pz + half).clamp(0.0, extent),
         )
     };
-    let mut highest = sample(x, z);
+    let middle = sample(x, z);
+    let (mut lowest, mut highest) = (middle, middle);
+    let mut read = |h: f32| {
+        lowest = lowest.min(h);
+        highest = highest.max(h);
+    };
     // NaN is caught by the finite check before the comparison sees it.
     if !radius.is_finite() || radius <= 0.0 {
-        return highest;
+        return (middle, middle);
     }
 
     // The rim.
@@ -509,14 +584,14 @@ pub(super) fn footprint_height(
         // libm (#1132): the rim samples decide the pad's height, which the
         // placement is then SNAPPED to - so this feeds a value two peers must
         // agree on exactly, not merely approximately.
-        highest = highest.max(sample(
+        read(sample(
             x + libm::sinf(a) * radius,
             z + libm::cosf(a) * radius,
         ));
     }
 
     // The interior, at the grid vertices themselves. Between its
-    // vertices the map is bilinear, which attains no interior maximum of
+    // vertices the map is bilinear, which attains no interior extreme of
     // its own - so the vertices inside the disc, plus the rim above, are
     // the whole story. Sampling *at* a vertex makes the bilinear filter
     // return that vertex's value exactly.
@@ -541,11 +616,11 @@ pub(super) fn footprint_height(
         for ix in (ix0..=ix1).step_by(stride) {
             let dx = vertex(ix) - x;
             if dx * dx + dz * dz <= r2 {
-                highest = highest.max(hm.get(ix, iz));
+                read(hm.get(ix, iz));
             }
         }
     }
-    highest
+    (lowest, highest)
 }
 
 /// Ground a seeded anchor is walked across (#1399): 129 x 129 at 1 m
@@ -736,6 +811,11 @@ mod tests {
     const EXTENT: f32 = 128.0;
     const HALF: f32 = 64.0;
 
+    /// What a building with this footprint rests on.
+    fn highest_under(hm: &bevy_symbios_ground::HeightMap, x: f32, z: f32, radius: f32) -> f32 {
+        footprint_heights(hm, EXTENT, HALF, x, z, radius).1
+    }
+
     /// Terrain height at a point, in the same world frame the pad uses.
     fn at(hm: &bevy_symbios_ground::HeightMap, x: f32, z: f32) -> f32 {
         hm.get_height_at((x + HALF).clamp(0.0, EXTENT), (z + HALF).clamp(0.0, EXTENT))
@@ -744,7 +824,7 @@ mod tests {
     #[test]
     fn flat_ground_resolves_to_the_plain_sample() {
         let hm = map_from(|_, _| 7.5);
-        let y = footprint_height(&hm, EXTENT, HALF, 3.0, -11.0, 8.0);
+        let y = highest_under(&hm, 3.0, -11.0, 8.0);
         assert!((y - 7.5).abs() < 1e-4, "{y}");
     }
 
@@ -754,7 +834,7 @@ mod tests {
         // the editor-placement / point-object path.
         let hm = map_from(|x, _| x);
         for radius in [0.0, -3.0, f32::NAN] {
-            let y = footprint_height(&hm, EXTENT, HALF, 10.0, 0.0, radius);
+            let y = highest_under(&hm, 10.0, 0.0, radius);
             assert!((y - 10.0).abs() < 1e-4, "radius {radius} gave {y}");
         }
     }
@@ -768,7 +848,7 @@ mod tests {
         let hm = map_from(|x, z| 0.3 * x + 2.0 * (-(z * z) / 50.0).exp());
         let (cx, cz) = (5.0, -4.0);
         let radius = 9.0;
-        let floor = footprint_height(&hm, EXTENT, HALF, cx, cz, radius);
+        let floor = highest_under(&hm, cx, cz, radius);
 
         // Dense independent sweep of the disc - not the sample pattern.
         for i in 0..64 {
@@ -799,7 +879,7 @@ mod tests {
             "fixture should bury the uphill edge: {uphill} vs {centre_only}"
         );
 
-        let floor = footprint_height(&hm, EXTENT, HALF, cx, cz, radius);
+        let floor = highest_under(&hm, cx, cz, radius);
         assert!(
             floor >= uphill - 0.02,
             "resolved floor {floor} still sits below the uphill edge {uphill}"
@@ -813,7 +893,7 @@ mod tests {
         let hm = map_from(|x, z| ((x * 0.2).sin() * 3.0) + ((z * 0.15).cos() * 2.0));
         for (cx, cz) in [(0.0, 0.0), (-20.0, 13.0), (31.0, -27.0), (7.0, 44.0)] {
             let centre = at(&hm, cx, cz);
-            let floor = footprint_height(&hm, EXTENT, HALF, cx, cz, 8.0);
+            let floor = highest_under(&hm, cx, cz, 8.0);
             assert!(floor >= centre - 1e-4, "floor {floor} < centre {centre}");
         }
     }
@@ -824,7 +904,7 @@ mod tests {
     fn edge_footprints_stay_in_bounds() {
         let hm = map_from(|x, z| 0.1 * (x + z));
         for (cx, cz) in [(-63.0, 0.0), (63.0, 0.0), (0.0, -63.0), (0.0, 63.0)] {
-            let y = footprint_height(&hm, EXTENT, HALF, cx, cz, 20.0);
+            let y = highest_under(&hm, cx, cz, 20.0);
             assert!(y.is_finite(), "({cx}, {cz}) gave {y}");
         }
     }
@@ -844,7 +924,7 @@ mod tests {
             seed: None,
             params: Default::default(),
         };
-        assert_eq!(snap_footprint_radius(&seeded), Some(8.0));
+        assert_eq!(snap_footing(&seeded), Some(Footing::building(8.0)));
 
         // Scaled up, the disc scales with it.
         let scaled = Placement::Absolute {
@@ -859,7 +939,7 @@ mod tests {
             seed: None,
             params: Default::default(),
         };
-        assert_eq!(snap_footprint_radius(&scaled), Some(12.0));
+        assert_eq!(snap_footing(&scaled), Some(Footing::building(12.0)));
 
         // A hand-placed prop has no `avoid_water` marker: point-like.
         let hand = Placement::Absolute {
@@ -871,7 +951,45 @@ mod tests {
             seed: None,
             params: Default::default(),
         };
-        assert_eq!(snap_footprint_radius(&hand), None);
+        assert_eq!(snap_footing(&hand), None);
+    }
+
+    /// #2034: a seeded settlement's prop, sunk by its record as a building
+    /// is, goes no deeper than its ground falls away - its foot a bed's
+    /// depth under the lowest ground of its disc, on level ground and on a
+    /// slope - and where that is further than the sink reaches, it stands as
+    /// a building does.
+    #[test]
+    fn a_seeded_prop_sinks_no_deeper_than_its_ground_falls() {
+        use crate::pds::{Fp3, TransformData};
+        const REACH: f32 = 1.5;
+        let water = crate::water::bodies::RoomWater::sea_alone(None);
+        let sunk = TransformData {
+            translation: Fp3([4.0, -MEMBER_SINK, -9.0]),
+            ..Default::default()
+        };
+        // Where the foot of `name` stands on ground rising `slope` a metre
+        // along X, and the lowest ground within its reach.
+        let foot = |name: &str, slope: f32| {
+            let hm = crate::terrain::FinishedHeightMap(map_from(|x, _| 20.0 + slope * x), None);
+            let ground = AnchorGround::new(&hm, &water);
+            let stands = snapped_absolute_anchor(&ground, name, &sunk, true, REACH);
+            (stands.y, 20.0 + slope * (4.0 - REACH))
+        };
+        for slope in [0.0, 0.05, 0.1] {
+            let (prop, lowest) = foot("settlement_prop_market_stall", slope);
+            assert!(
+                (lowest - prop - PROP_BED).abs() < 1e-3,
+                "slope {slope}: its foot at {prop}, its lowest ground at {lowest}"
+            );
+        }
+        // 0.6 m of fall under it: past what the sink covers.
+        let building = foot("settlement_secondary_0", 0.2);
+        assert_eq!(foot("settlement_prop_market_stall", 0.2), building);
+        // A building keeps its bite on level ground, its plinth measured
+        // from there.
+        let (secondary, level) = foot("settlement_secondary_0", 0.0);
+        assert!((level - secondary - MEMBER_SINK).abs() < 1e-3);
     }
 
     /// The invariant that keeps a drag from ratcheting (#1011): the
@@ -885,14 +1003,14 @@ mod tests {
     fn resolving_a_seeded_placement_is_a_fixpoint_across_sites() {
         let hm = map_from(|x, z| 0.25 * x + 0.1 * z);
         let (x, z) = (6.0, -3.0);
-        let radius = Some(9.0);
+        let footing = Some(Footing::building(9.0));
 
         // What the compile renders at, for a stored offset of -0.35.
-        let ground = footprint_height(&hm, EXTENT, HALF, x, z, 9.0);
+        let ground = highest_under(&hm, x, z, 9.0);
         let world_y = ground + -0.35;
 
         // What a drag commit stores back, having not moved the placement.
-        let offset = world_y - super::snapped_ground_y(&hm, x, z, radius);
+        let offset = world_y - super::snapped_ground_y(&hm, x, z, footing);
         assert!(
             (offset - -0.35).abs() < 1e-4,
             "offset drifted to {offset} - the sites disagree"
@@ -912,9 +1030,9 @@ mod tests {
     #[test]
     fn resolution_is_deterministic() {
         let hm = map_from(|x, z| (x * 0.11).sin() * (z * 0.07).cos() * 5.0);
-        let a = footprint_height(&hm, EXTENT, HALF, 12.0, -6.0, 7.0);
+        let a = highest_under(&hm, 12.0, -6.0, 7.0);
         for _ in 0..8 {
-            assert_eq!(a, footprint_height(&hm, EXTENT, HALF, 12.0, -6.0, 7.0));
+            assert_eq!(a, highest_under(&hm, 12.0, -6.0, 7.0));
         }
     }
 }

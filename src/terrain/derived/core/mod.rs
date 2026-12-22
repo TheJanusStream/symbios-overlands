@@ -67,6 +67,7 @@ impl Kept {
                 continue;
             }
             if let Placement::Absolute {
+                generator_ref,
                 transform,
                 snap_to_terrain,
                 avoid_water,
@@ -77,6 +78,7 @@ impl Kept {
                 let [x, _, z] = match ground.filter(|_| *snap_to_terrain) {
                     Some(ground) => crate::world_builder::snapped_absolute_anchor(
                         ground,
+                        generator_ref,
                         transform,
                         *avoid_water,
                         avoid_water_clearance.0,

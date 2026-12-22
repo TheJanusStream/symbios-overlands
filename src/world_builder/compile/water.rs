@@ -361,6 +361,7 @@ pub(crate) fn landing_on(
                     ..
                 } if generator_ref == GATEWAY => Some(super::pad::snapped_absolute_anchor(
                     &ground,
+                    generator_ref,
                     transform,
                     *avoid_water,
                     avoid_water_clearance.0,
@@ -409,6 +410,7 @@ pub(super) fn seeded_landmark(
                 [transform.translation.0[0], transform.translation.0[2]],
                 super::pad::snapped_absolute_anchor(
                     ground,
+                    generator_ref,
                     transform,
                     true,
                     avoid_water_clearance.0,
@@ -726,6 +728,7 @@ mod water_avoidance_tests {
                 } if generator_ref == super::super::scatter::LANDMARK => {
                     Some(super::super::pad::snapped_absolute_anchor(
                         &super::super::pad::AnchorGround::new(&pond, &water),
+                        generator_ref,
                         transform,
                         true,
                         3.0,
@@ -776,13 +779,15 @@ mod water_avoidance_tests {
             ..Default::default()
         };
         let ground = AnchorGround::new(&berlin, &berlin_water);
-        let stands = crate::world_builder::snapped_absolute_anchor(&ground, &gate, true, 3.0);
+        let stands =
+            crate::world_builder::snapped_absolute_anchor(&ground, GATEWAY, &gate, true, 3.0);
         assert!(
             stands.x > 333.0 || (300.0..317.0).contains(&stands.x),
             "a 3 m footprint clear of the street: {stands}"
         );
         // An editor placement, which never walks, stays on the street.
-        let hand = crate::world_builder::snapped_absolute_anchor(&ground, &gate, false, 0.0);
+        let hand =
+            crate::world_builder::snapped_absolute_anchor(&ground, GATEWAY, &gate, false, 0.0);
         assert_eq!((hand.x, hand.z), (325.0, 0.0));
         // Water on the plateau no body is drawn over - left as the terrain
         // draws it, too narrow to settle: water by its land use, though no
@@ -812,14 +817,15 @@ mod water_avoidance_tests {
         };
         let high_water = berlins(&high);
         let ground = AnchorGround::new(&high, &high_water);
-        let ashore = crate::world_builder::snapped_absolute_anchor(&ground, &pond, true, 3.0);
+        let ashore =
+            crate::world_builder::snapped_absolute_anchor(&ground, GATEWAY, &pond, true, 3.0);
         assert!(ashore.x <= 337.0, "off the plateau lake: {ashore}");
 
         // Procedural ground: dry there, so it stays.
         let procedural = crate::terrain::FinishedHeightMap(hm, None);
         let sea_30 = RoomWater::sea_alone(Some(30.0));
         let own = AnchorGround::new(&procedural, &sea_30);
-        let stays = crate::world_builder::snapped_absolute_anchor(&own, &gate, true, 3.0);
+        let stays = crate::world_builder::snapped_absolute_anchor(&own, GATEWAY, &gate, true, 3.0);
         assert_eq!((stays.x, stays.z), (325.0, 0.0));
     }
 

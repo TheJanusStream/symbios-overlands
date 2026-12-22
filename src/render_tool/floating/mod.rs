@@ -235,6 +235,7 @@ fn uses_of<'a>(
                 let at = if *snap_to_terrain {
                     pad::snapped_absolute_anchor(
                         anchor_ground,
+                        generator_ref,
                         transform,
                         *avoid_water,
                         avoid_water_clearance.0,

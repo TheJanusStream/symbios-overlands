@@ -960,6 +960,7 @@ fn draw_placement_detail(
                         crate::water::bodies::RoomWater::from_layers(water_layers, heightmap);
                     transform.translation = Fp3(crate::world_builder::snapped_absolute_anchor(
                         &crate::world_builder::AnchorGround::new(hm, &water),
+                        generator_ref,
                         transform,
                         *avoid_water,
                         avoid_water_clearance.0,
@@ -2052,6 +2053,7 @@ mod tests {
     /// `the_editor_reads_a_snapped_anchor_where_the_compile_draws_it`.
     #[test]
     fn snapping_off_keeps_a_walked_placement_where_it_was_drawn() {
+        use crate::world_builder::compile::pad::Footing;
         use crate::world_builder::{snapped_absolute_anchor, snapped_ground_y};
 
         let hm = crate::world_builder::compile::pad::wet_ramp();
@@ -2090,7 +2092,7 @@ mod tests {
 
         // Control: recorded on dry ground, so never walked - the ground
         // under it baked into Y, to the bit what it always was.
-        let ground = snapped_ground_y(&hm.0, 44.0, 0.0, Some(3.0));
+        let ground = snapped_ground_y(&hm.0, 44.0, 0.0, Some(Footing::building(3.0)));
         let before = [44.0, -0.35 + ground, 0.0];
         let after = snapped_off(landmark(44.0));
         assert_eq!(
@@ -2106,6 +2108,7 @@ mod tests {
         };
         let drawn = snapped_absolute_anchor(
             &crate::world_builder::AnchorGround::new(&hm, &room_water),
+            "landmark",
             &transform,
             true,
             3.0,

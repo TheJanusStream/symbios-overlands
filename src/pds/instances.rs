@@ -569,7 +569,7 @@ pub fn detach_copy(
         },
         snap_to_terrain: snap,
         avoid_water: footing.is_some(),
-        avoid_water_clearance: Fp(footing.unwrap_or(0.0)),
+        avoid_water_clearance: Fp(footing.map_or(0.0, |footing| footing.radius())),
         seed: variant.seed,
         params: variant.params,
     });

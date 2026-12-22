@@ -134,7 +134,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
 pub(crate) use compile::pad::{AnchorGround, snapped_absolute_anchor};
-pub use compile::pad::{snap_footprint_radius, snapped_ground_y};
+pub use compile::pad::{snap_footing, snapped_ground_y};
 pub use lsystem::{LSystemMaterialCache, LSystemMeshCache};
 pub(crate) use material::rough_reflectance;
 #[cfg(test)]
@@ -842,11 +842,11 @@ fn draw_placement_visualizers(
     // Resolve through the shared readers so each outline sits where the
     // compile will actually put the anchor (#1008/#1011) - for an
     // Absolute placement, through `snapped_absolute_anchor` below.
-    let radius = snap_footprint_radius(placement);
+    let footing = snap_footing(placement);
     let get_y = |x: f32, z: f32| -> f32 {
         heightmap
             .as_deref()
-            .map(|hm| snapped_ground_y(&hm.0, x, z, radius))
+            .map(|hm| snapped_ground_y(&hm.0, x, z, footing))
             .unwrap_or(0.0)
     };
 
@@ -900,6 +900,7 @@ fn draw_placement_visualizers(
                 } else {
                     pos = snapped_absolute_anchor(
                         &ground,
+                        generator_ref,
                         transform,
                         *avoid_water,
                         avoid_water_clearance.0,

@@ -375,6 +375,7 @@ pub(super) fn first_view(
         };
         let stands = crate::world_builder::compile::pad::snapped_absolute_anchor(
             &ground,
+            generator_ref,
             transform,
             true,
             avoid_water_clearance.0,

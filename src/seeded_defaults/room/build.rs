@@ -31,6 +31,8 @@ use crate::pds::generator::{Generator, GeneratorKind, ParticleParams, Placement,
 use crate::pds::room::{DefaultLanding, Environment, RoomRecord, generator_entity_count};
 use crate::pds::terrain::SovereignTerrainConfig;
 use crate::pds::types::{Fp, Fp2, Fp3, Fp4, Fp64, TransformData};
+use crate::seeded_defaults::room::settlement::MEMBER_SINK;
+use crate::world_builder::compile::scatter::SETTLEMENT_PROP;
 
 /// Zero-configuration homeworld. When a client visits a DID whose owner
 /// has never saved a custom record, this builds the canonical default
@@ -959,7 +961,7 @@ pub(crate) fn build_room_planned(
             // and instances it, instead of carrying a near-duplicate
             // Region Asset per copy (mirrors the lot-building layer).
             for member in &cluster.props {
-                let name = format!("settlement_prop_{}", member.slug);
+                let name = format!("{SETTLEMENT_PROP}{}", member.slug);
                 if !generators.contains_key(&name) {
                     let Some(prop_gen) =
                         build_member_generator(member, did, prosperity, escalation)
@@ -1438,7 +1440,7 @@ pub(crate) fn scale_about_ground(generator: &mut Generator, scale: f32) {
 /// scale is the generator's own ([`scale_about_ground`]); the placement keeps
 /// a unit scale and carries the ground it stands on at the size the member
 /// is drawn ([`SettlementMember::ground_radius`](crate::seeded_defaults::SettlementMember::ground_radius)).
-/// Sunk 0.35 m below the snap so
+/// Sunk [`MEMBER_SINK`] below the snap so
 /// foundations bite into slopes instead of leaving daylight gaps under the
 /// downhill edge.
 ///
@@ -1458,7 +1460,7 @@ fn member_placement(
     Placement::Absolute {
         generator_ref,
         transform: TransformData {
-            translation: Fp3([member.offset[0], -0.35, member.offset[1]]),
+            translation: Fp3([member.offset[0], -MEMBER_SINK, member.offset[1]]),
             rotation: Fp4([0.0, libm::sinf(half_yaw), 0.0, libm::cosf(half_yaw)]),
             scale: Fp3([1.0, 1.0, 1.0]),
         },
@@ -2461,6 +2463,7 @@ mod tests {
                 .iter()
                 .filter_map(|p| match p {
                     Placement::Absolute {
+                        generator_ref,
                         transform,
                         snap_to_terrain: true,
                         avoid_water: true,
@@ -2469,6 +2472,7 @@ mod tests {
                     } => {
                         let at = crate::world_builder::compile::pad::snapped_absolute_anchor(
                             &ground,
+                            generator_ref,
                             transform,
                             true,
                             avoid_water_clearance.0,

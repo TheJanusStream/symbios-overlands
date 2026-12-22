@@ -554,7 +554,7 @@ pub(crate) fn write_transform_into_placement(
     // renders at `ground + offset`, so any disagreement is baked into the
     // record and compounds on every drag. A seeded structure resolves
     // against its whole footprint, not its centre (#1008).
-    let radius = crate::world_builder::snap_footprint_radius(placement);
+    let footing = crate::world_builder::snap_footing(placement);
     match placement {
         Placement::Absolute {
             transform: rec_tf,
@@ -577,7 +577,7 @@ pub(crate) fn write_transform_into_placement(
                     &hm.0,
                     drag_start.translation.x,
                     drag_start.translation.z,
-                    radius,
+                    footing,
                 );
             }
             rec_tf.translation = Fp3(translation);
@@ -599,7 +599,7 @@ pub(crate) fn write_transform_into_placement(
                 // Grid compile REPLACES Y with the terrain height; store
                 // that height at the NEW spot so the record mirrors what
                 // the recompile will render (same rule as the snap
-                // toggle, #700). Grid anchors are point-like, so `radius`
+                // toggle, #700). Grid anchors are point-like, so `footing`
                 // is `None` and this is the plain centre sample. An
                 // instance set's copies each stand on the ground under
                 // them (#1643), and its anchor on the ground under it, as
@@ -608,7 +608,7 @@ pub(crate) fn write_transform_into_placement(
                     &hm.0,
                     translation[0],
                     translation[2],
-                    radius,
+                    footing,
                 );
             }
             rec_tf.translation = Fp3(translation);
@@ -721,7 +721,7 @@ mod tests {
     #[test]
     fn a_relocated_placement_keeps_its_offset_when_dragged_sideways() {
         use crate::pds::Fp;
-        use crate::world_builder::{snap_footprint_radius, snapped_ground_y};
+        use crate::world_builder::{snap_footing, snapped_ground_y};
 
         const OFFSET: f32 = -0.35;
         let hm = map_from(|x, z| 0.25 * x + 0.1 * z);
@@ -740,11 +740,11 @@ mod tests {
             seed: None,
             params: Default::default(),
         };
-        let radius = snap_footprint_radius(&landmark());
+        let footing = snap_footing(&landmark());
         // The anchor the compile spawns at (x, z): its own ground reading
         // plus the offset.
         let drawn_at = |x: f32, z: f32| {
-            Transform::from_xyz(x, snapped_ground_y(&hm.0, x, z, radius) + OFFSET, z)
+            Transform::from_xyz(x, snapped_ground_y(&hm.0, x, z, footing) + OFFSET, z)
         };
         // Two metres along the ground, no lift.
         let sideways = |start: &Transform| {
@@ -770,7 +770,7 @@ mod tests {
             committed(&start).map(f32::to_bits),
             [
                 released.x,
-                released.y - snapped_ground_y(&hm.0, rx, rz, radius),
+                released.y - snapped_ground_y(&hm.0, rx, rz, footing),
                 released.z
             ]
             .map(f32::to_bits),

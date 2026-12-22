@@ -21,7 +21,7 @@ use crate::pds::{Generator, InstanceCopy, InstanceSolid, InstanceVariant, Placem
 use crate::player::visuals::AvatarSpawnDeps;
 use crate::weathered::WeatheredMaterial;
 use crate::world_builder::avatar_spawn::{detached_record, spawn_detached_tree};
-use crate::world_builder::compile::pad::copy_footing;
+use crate::world_builder::compile::pad::{Footing, copy_footing};
 use crate::world_builder::draw_distance::{DrawDistanceCuts, SizeClass};
 
 use super::bake::PartQuery;
@@ -181,7 +181,7 @@ fn plan_distance2(anchor: &Transform, copy: &InstanceCopy, landing: Vec2) -> f32
 
 /// A copy stood where the record puts it: its pose under the anchor, and
 /// where it stands in the world. On the ground under it, where the set
-/// snaps - the highest ground within `footing` of its middle where it has
+/// snaps - the highest ground of its `footing` where it has
 /// one (a seeded hamlet's house, `compile::pad::copy_footing`) - raised by
 /// its own `y`.
 fn stand(
@@ -189,7 +189,7 @@ fn stand(
     snap: bool,
     ground: Option<&bevy_symbios_ground::HeightMap>,
     copy: &InstanceCopy,
-    footing: Option<f32>,
+    footing: Option<Footing>,
 ) -> (Transform, Vec3) {
     let [x, y, z] = copy.position();
     let on_plan = on_plan(anchor, copy);
@@ -1023,9 +1023,9 @@ impl Build {
         self.anchor * pose
     }
 
-    /// How far round its middle the ground `copy` stands on reaches, where
+    /// The ground `copy` stands on where that is more than a point: where
     /// its set's copies stand as members do (`compile::pad::copy_footing`).
-    fn footing(&self, copy: &InstanceCopy) -> Option<f32> {
+    fn footing(&self, copy: &InstanceCopy) -> Option<Footing> {
         let variant = usize::try_from(copy.variant)
             .ok()
             .and_then(|variant| self.slots.get(variant));

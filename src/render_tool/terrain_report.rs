@@ -170,7 +170,8 @@ fn point(ground: &Ground<'_>, x: f32, z: f32, footprint: Option<f32>, water: &Ro
         "contour_yaw_deg": contour_yaw,
     });
     if let Some(radius) = footprint.filter(|r| *r > 0.0) {
-        let rests_on = pad::snapped_ground_y(ground.map, x, z, Some(radius));
+        let rests_on =
+            pad::snapped_ground_y(ground.map, x, z, Some(pad::Footing::building(radius)));
         let lowest = lowest_under(ground, x, z, radius);
         out["footprint"] = json!({
             "radius_m": round2(radius),
@@ -356,6 +357,7 @@ fn placements(
                 let stands = if *snap_to_terrain {
                     pad::snapped_absolute_anchor(
                         &anchor_ground,
+                        generator_ref,
                         transform,
                         *avoid_water,
                         avoid_water_clearance.0,
@@ -869,6 +871,7 @@ mod plan {
                     let stands = if *snap_to_terrain {
                         pad::snapped_absolute_anchor(
                             &ground.anchor(water),
+                            generator_ref,
                             transform,
                             *avoid_water,
                             avoid_water_clearance.0,
@@ -1077,6 +1080,7 @@ mod tests {
             .find(|p| p["name"] == "social_gateway")
             .expect("the seeded gateway");
         let Placement::Absolute {
+            generator_ref,
             transform,
             avoid_water,
             avoid_water_clearance,
@@ -1090,6 +1094,7 @@ mod tests {
                 &finished,
                 &drawn_water(&record, Some(&finished)),
             ),
+            generator_ref,
             transform,
             *avoid_water,
             avoid_water_clearance.0,

@@ -40,7 +40,7 @@ use crate::pds::{
 use crate::state::{CurrentRoomDid, LiveInventoryRecord, LiveRoomRecord};
 use crate::terrain::FinishedHeightMap;
 use crate::ui::room::caps::Cap;
-use crate::world_builder::{PlacementMarker, snap_footprint_radius, snapped_ground_y};
+use crate::world_builder::{PlacementMarker, snap_footing, snapped_ground_y};
 
 use super::super::status::{Pose, local_pose, thing_kind};
 use super::super::{hundredths, hundredths3};
@@ -698,8 +698,8 @@ fn moved_height(
             snap_to_terrain: false,
             ..
         } => {
-            let radius = snap_footprint_radius(placement);
-            let ground = |x: f32, z: f32| snapped_ground_y(&heightmap.0, x, z, radius);
+            let footing = snap_footing(placement);
+            let ground = |x: f32, z: f32| snapped_ground_y(&heightmap.0, x, z, footing);
             start.translation.y + ground(to.x, to.y)
                 - ground(start.translation.x, start.translation.z)
         }
@@ -1195,8 +1195,8 @@ mod tests {
     /// on the slope, `lift` above the ground, as the compile would draw it.
     fn drawn(app: &mut App, placement: Placement, lift: f32) -> usize {
         let at = Vec3::from_array(translation(&placement));
-        let radius = snap_footprint_radius(&placement);
-        let ground = snapped_ground_y(&slope().0, at.x, at.z, radius);
+        let footing = snap_footing(&placement);
+        let ground = snapped_ground_y(&slope().0, at.x, at.z, footing);
         let world = app.world_mut();
         let mut live = world.resource_mut::<LiveRoomRecord>();
         live.0.placements.push(placement);
