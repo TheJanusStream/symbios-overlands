@@ -55,6 +55,32 @@ pub(super) fn mana_motes(pos: [f32; 3], seed: u64) -> Generator {
     .at(pos, seed)
 }
 
+/// Drops of mana that fall from a crystal's tip into the water under it.
+pub(super) fn mana_drip(pos: [f32; 3], seed: u64) -> Generator {
+    Emitter {
+        shape: EmitterShape::Sphere { radius: Fp(0.01) },
+        rate: 1.6,
+        burst: 0,
+        max: 6,
+        life: (0.45, 0.5),
+        speed: (0.0, 0.02),
+        gravity: 0.7,
+        accel: [0.0, 0.0, 0.0],
+        drag: 0.0,
+        size: (0.075, 0.06),
+        start_color: [0.4, 1.0, 0.85, 1.0],
+        end_color: [0.3, 0.95, 0.8, 0.8],
+        blend: ParticleBlendMode::Additive,
+        sprite: SovereignTextureConfig::SoftDisc(SovereignSoftDiscConfig {
+            seed: (seed ^ 0x0D21_0F00) as u32,
+            color_core: Fp3([0.7, 1.0, 0.95]),
+            color_halo: Fp3([0.1, 0.7, 0.6]),
+            ..Default::default()
+        }),
+    }
+    .at(pos, seed)
+}
+
 /// Slow rings of fae light pulsing outward at ankle height - the ring itself
 /// made visible. Rises barely at all: these are ripples across the ground,
 /// not motes on the breeze.
@@ -80,7 +106,7 @@ pub(super) fn ring_pulse(pos: [f32; 3], seed: u64) -> Generator {
             radius: Fp64(0.62),
             thickness: Fp64(0.09),
             // A fae ring is drawn by hand, not stamped: let it wobble.
-            waviness: Fp64(0.16),
+            waviness: Fp64(0.05),
             wave_count: 7,
             ..Default::default()
         }),

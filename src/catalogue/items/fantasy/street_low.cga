@@ -1,107 +1,72 @@
-// The fantasy theme's low building (#1598): a row of thatched cottages, or
-// - where it trades - an apothecary with bow windows. See street_low.rs for
-// the building, and catalogue::items::street for the conventions and for
-// what is declared ahead of these rules and after them.
+// The storybook quarter's low building (#1598, redrawn #972): a row of thatched
+// cottages, or an apothecary. See street_low.rs for the building,
+// street_storybook.cga for the shapes and the openings read ahead of these
+// rules, and catalogue::items::street for the conventions and for what is
+// declared ahead of both (Storeys, Trade, Frontage, Depth, GroundH, FloorH)
+// and after them (Glazing, ShopGlazing, Wall).
 
-const WallD = 0.36
-const PaneSet = 0.12
-const PlinthH = 0.55
-const StepH = 0.5
-const BeamH = 0.25
-const RoofH = 1.0
-// A cottage's width along the street: a lot holds as many as fit, and a
-// chimney stands on the ridge over each.
-const CottageW = 5.5
+const HouseW = 4
+Slate --> Mat("Thatch") I("Tube")
+Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + 1) Repeat(X, HouseW) { House }
+House --> 34% Mat("Cream") Whole(split.i) | 24% Mat("Rose") Whole(split.i) | 22% Mat("Sage") Whole(split.i)
+    | 20% Mat("Lilac") Whole(split.i)
+Whole(i) --> Split(X) { ~1: Massing(scope.x, i) | ~1: Over(scope.x, i) }
+Massing(w, i) --> Size(w, scope.y, scope.z) Floors(i)
+Floors(i) --> when(Storeys == 1): Split(Y) { GroundH: Ground(i) | 1: RoofZone } | else: Split(Y) {
+    GroundH: Ground(i) | ~1: Upper | 1: RoofZone }
+Over(w, i) --> Translate(-scope.x, 0, 0) Size(w, scope.y, scope.z) Comp(Faces) { Front: FrontArt(i) | _: NIL }
 
-// -- 1. The building: its daub rolled once, its storeys, its thatch --
-Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Daub
-Daub --> 30% Mat("Cream") Massing | 25% Mat("Ochre") Massing | 25% Mat("Sage") Massing
-    | 20% Mat("Rose") Massing
-Massing --> when(Storeys == 1): Split(Y) { GroundH: Ground | RoofH: RoofZone }
-    | else: Split(Y) { GroundH: Ground | ~1: Loft | RoofH: RoofZone }
-// Party walls: the sides, the full depth, turning the corners.
-PartyIn --> Translate(0, 0, -WallD) Wall
-
-// -- 2. The ground storey: cottages or the apothecary, under a beam --
-Ground --> Comp(Faces) { Front: GroundFace | Back: RearInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-GroundFace --> Split(Y) { ~1: GroundFrontInset | BeamH: Beam }
-// A timber beam the whole frontage under the eaves or the loft.
-Beam --> Extrude(0.22) Mat("Timber") I("Beam")
-GroundFrontInset --> Split(X) { WallD: NIL | ~1: GroundFrontIn | WallD: NIL }
-GroundFrontIn --> Translate(0, 0, -WallD) GroundFront
-GroundFront --> when(Trade == 1): Apothecary | else: Repeat(X, CottageW) { Cottage }
-// Each cottage: a post at its end, its window over a flower box, its door
-// in its own colour, its walls on a mossy sill.
-Cottage --> Split(X) { 0.16: Post | ~1: SillWall | 1.3: CotWindow | 0.6: SillWall
-    | 1.05: CotDoor | ~1: SillWall | 0.16: Post }
-SillWall --> Split(Y) { PlinthH: Plinth | ~1: Wall }
-Plinth --> Extrude(WallD + 0.05) Mat("Moss") I("Trim")
-Post --> Extrude(WallD + 0.06) Mat("Timber") I("Beam")
-CotWindow --> Split(Y) { PlinthH: Plinth | 0.35: Wall | 0.28: Planter | 1.4: Glazing | 0.18: Lintel | ~1: Wall }
-Planter --> Extrude(WallD + 0.3) Mat("Leaf") I("Planter")
-Lintel --> Extrude(WallD + 0.04) Mat("Timber") I("Beam")
-CotDoor --> Split(Y) { StepH: Step | 2.0: DoorLeaf | 0.18: Lintel | ~1: Wall }
-Step --> Extrude(WallD + 0.28) Mat("Stone") I("Trim")
-DoorLeaf --> 25% Mat("DoorRed") Leaf | 25% Mat("DoorBlue") Leaf | 25% Mat("DoorGreen") Leaf
-    | 25% Mat("DoorOak") Leaf
-Leaf --> Extrude(WallD - 0.14) I("Door")
-// The apothecary: bow windows on corbels either side of its door, a sign
-// board over them.
-Apothecary --> Split(Y) { 2.6: ShopRow | 0.45: SignRow | ~1: Wall }
-SignRow --> Split(X) { ~1: Wall | 3.0: Sign | ~1: Wall }
-Sign --> Extrude(WallD + 0.1) Mat("Sign") I("Fascia")
-ShopRow --> Split(X) { ~1: BowRun | 1.3: ShopDoor | ~1: BowRun }
-ShopDoor --> Split(X) { 0.15: Wall | ~1: ShopDoorIn | 0.15: Wall }
-ShopDoorIn --> Split(Y) { StepH: Step | 2.0: DoorLeaf | ~1: Lintel }
-BowRun --> Repeat(X, 2.9) { BowBay }
-BowBay --> Split(X) { ~1: Wall | 2.2: BowCol | ~1: Wall }
-BowCol --> Split(Y) { PlinthH: Plinth | 0.25: BowSill | 1.6: BowWin | ~1: Wall }
-BowSill --> Extrude(WallD + 0.6) Mat("Timber") I("Oriel")
-// The bow: a box out of the wall's face (this scope is the wall's inner
-// plane), its front the shop's glazing, its sides and its top timber; the
-// walls beside it close its reveal.
-BowWin --> Translate(0, 0, WallD) Extrude(0.55) Comp(Faces)
-    { Back: BowFront | Left: BowSide | Right: BowSide | Top: BowTop | _: NIL }
-BowFront --> Translate(0, 0, -WallD) ShopGlazing
-BowSide --> Mat("Timber") I("Oriel")
-BowTop --> Extrude(0.16) Mat("Timber") I("Oriel")
+// -- a cottage: a stone foot, a window and a door; where it trades, every second one is all shop window --
+Ground(i) --> Comp(Faces) { Front: GroundFace(i) | Back: RearInset | Left: PartyIn | Right: PartyIn | Top: NIL
+    | Bottom: NIL }
+GroundFace(i) --> Split(Y) { ~1: GroundInset(i) | 0.18: Lath }
+Lath --> Extrude(0.14) Mat("Timber") I("Beam")
+GroundInset(i) --> Split(X) { WallD: NIL | ~1: GroundIn(i) | WallD: NIL }
+GroundIn(i) --> Translate(0, 0, -WallD) Kind(i)
+Kind(i) --> when(Trade == 1 && i % 2 == 1): Shops | else: Split(X) { ~1: Footed | 1.2: FootWin | 0.24: Footed
+    | 1.3: DoorCol | ~0.6: Footed }
+Footed --> Split(Y) { 0.7: Foot | ~1: Wall }
+Foot --> Extrude(WallD + 0.08) Mat("Stone") I("Wall")
+FootWin --> Split(Y) { 0.7: Foot | ~1: Win(0.24, 0.42) }
 RearInset --> Split(X) { WallD: NIL | ~1: RearIn | WallD: NIL }
-RearIn --> Translate(0, 0, -WallD) Repeat(X, 2.75) { RearBay }
-RearBay --> Split(X) { ~1: Wall | 1.1: RearWindow | ~1: Wall }
-RearWindow --> Split(Y) { 1.0: Wall | 1.3: Glazing | ~1: Wall }
+RearIn --> Translate(0, 0, -WallD) Split(X) { ~1: Wall | 1.1: RearWin | ~1: Wall }
+RearWin --> Split(Y) { 1: Wall | ~1: Glazing | 0.6: Wall }
+Upper --> Comp(Faces) { Front: UpperFace | Back: RearInset | Left: PartyIn | Right: PartyIn | Top: NIL | Bottom: NIL }
+UpperFace --> Split(X) { WallD: NIL | ~1: UpperIn | WallD: NIL }
+UpperIn --> Translate(0, 0, -WallD) Split(X) { 0.12: Post | ~1: UpPanel(0) | 1.2: Win(0.6, 0.45) | ~1: UpPanel(1)
+    | 0.12: Post }
+UpPanel(e) --> Extrude(WallD + 0.5) Split(Z) { WallD: BareWall | ~1: Brace(e, scope.x) }
+Brace(e, w) --> when(e == 0): Mat("Timber") Seg(0, 1.4, 0, w, 0.3, 0, 0.07, 0.07)
+    | else: Mat("Timber") Seg(w, 1.4, 0, 0, 0.3, 0, 0.07, 0.07)
 
-// -- 3. The loft: posts, small windows under the eaves --
-Loft --> Comp(Faces) { Front: LoftInset | Back: LoftRearInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-LoftInset --> Split(X) { WallD: NIL | ~1: LoftIn | WallD: NIL }
-LoftIn --> Translate(0, 0, -WallD) Repeat(X, CottageW) { LoftBay }
-LoftBay --> Split(X) { 0.16: Post | ~1: Wall | 1.1: LoftWindow | ~1: Wall | 1.1: LoftWindow
-    | ~1: Wall | 0.16: Post }
-LoftWindow --> Split(Y) { 0.7: Wall | 0.22: Planter | 1.15: Glazing | 0.16: Lintel | ~1: Wall }
-LoftRearInset --> Split(X) { WallD: NIL | ~1: LoftRearIn | WallD: NIL }
-LoftRearIn --> Translate(0, 0, -WallD) Repeat(X, 2.75) { LoftRearBay }
-LoftRearBay --> Split(X) { ~1: Wall | 1.1: LoftRearWindow | ~1: Wall }
-LoftRearWindow --> Split(Y) { 0.8: Wall | 1.1: Glazing | ~1: Wall }
+// -- before the row: a bough at the first door, toadstools; before a shop, phials on its sill and a moon over it --
+FrontArt(i) --> when(Trade == 1 && i % 2 == 1): ShopArt(scope.x) | when(i % 3 == 0): Bough(scope.x - 0.7, 2.7, 0 - 0.8)
+    | else: Stools(0.55)
+Stools(x) --> Size(3, 1, 1) Split(X) { 1: Stool(x, 0.85, 0.27, 0) | 1: Stool(x + 0.36, 0.62, 0.18, 1) | 1: NIL }
+Stool(x, h, r, i) --> Translate(x - i, 0, 0.42) Size(3, 1, 1) Split(X) { 1: StoolStem(h, r) | 1: StoolCap(h, r)
+    | 1: StoolTop(h, r) }
+StoolStem(h, r) --> Mat("Pale") Seg(0, 0.03, 0, 0, h, 0, r * 0.4, r * 0.3)
+StoolCap(h, r) --> Translate(-1, 0, 0) Mat("GlassRose") Seg(0, h - r * 0.2, 0, 0, h + r * 0.35, 0, r, r * 0.8)
+StoolTop(h, r) --> Translate(-2, 0, 0) Mat("GlassRose") Seg(0, h + r * 0.35, 0, 0, h + r * 0.8, 0, r * 0.8, r * 0.25)
+ShopArt(w) --> Size(4, 1, 1) Split(X) { 1: Phials(w) | 1: SignArm(w) | 1: SignMoon(w) | 1: NIL }
+Phials(w) --> Translate(0.75, 0.62, 0.1) Size(w - 1.5, 1, 1) Repeat(X, 0.5) { PhialBy }
+PhialBy --> Phial(split.i % 3)
+Phial(i) --> when(i == 0): Mat("Mana") PhialAt | when(i == 1): Mat("GlassRose") PhialAt | else: Mat("Lamp") PhialAt
+PhialAt --> Size(2, 1, 1) Split(X) { 1: PhialLow | 1: PhialNeck }
+PhialLow --> Seg(0.25, 0 - 0.02, 0, 0.25, 0.26, 0, 0.13, 0.06)
+PhialNeck --> Translate(-1, 0, 0) Seg(0.25, 0.24, 0, 0.25, 0.42, 0, 0.05, 0.05)
+SignArm(w) --> Translate(-1, 0, 0) Mat("Gold") Seg(w / 2, GroundH - 0.1, 0 - 0.05, w / 2, GroundH + 0.1, 0.9, 0.05, 0.04)
+SignMoon(w) --> Translate(-2, 0, 0) MoonWin(w / 2, GroundH - 0.36, 0.7, 0.46)
 
-// -- 4. The thatch: a gable along the street, its ends the party walls,
-// and a sliver at the zone's top that draws its thick eaves, front and
-// back, and stands a round chimney on the ridge over each cottage --
-RoofZone --> Split(Y) { ~1: Thatch | 0.01: TopLayer }
-Thatch --> Roof(Gable, 45, overhang=0, ridge=X) { Slope: Straw | GableEnd: Gable }
-Straw --> Mat("Thatch") I("Roof")
-Gable --> I("Wall")
-TopLayer --> Translate(0, 0.01 - RoofH, 0) Split(Z) { 0.01: FrontEave | ~1: ChimLayer
-    | 0.01: BackEave }
-// An eave roll a hand short of each side, so two neighbours' rolls never
-// share the party wall's plane.
-FrontEave --> Translate(0.01, -0.3, -0.45) Size(scope.x - 0.02, 0.42, 0.75) Mat("Thatch")
-    I("Roof")
-BackEave --> Translate(0.01, -0.3, -0.29) Size(scope.x - 0.02, 0.42, 0.75) Mat("Thatch")
-    I("Roof")
-ChimLayer --> Size(scope.x, Depth / 2 + 0.9, scope.z) Repeat(X, CottageW) { ChimSlot }
-ChimSlot --> Split(X) { ~1: NIL | 0.8: ChimCol | 0.9: NIL }
-ChimCol --> Split(Z) { ~1: NIL | 0.8: Chimney | ~1: NIL }
-Chimney --> Split(Y) { ~1: Stack | 0.3: ChimCap }
-Stack --> Mat("Stone") I("Chimney")
-ChimCap --> Size(scope.x + 0.16, scope.y, scope.z + 0.16) Center(XZ) Mat("Timber") I("Chimney")
+// -- the roof: steep thatch over every cottage, its top bent over like a hat's, a crooked chimney --
+RoofZone --> Split(X) { ~1: Straw(scope.x) | ~1: Top(scope.x, scope.z) }
+Straw(w) --> Size(w, scope.y, scope.z) Roof(Hip, 56, overhang=0) { Slope: Thatch }
+Thatch --> Mat("Thatch") I("Roof")
+Top(w, d) --> Translate(-scope.x, 0, 0) Size(6, 1, 1) Split(X) { 1: Tip(w, w * 0.741) | 1: Roll(w, d, w * 0.741)
+    | 1: ChimLow(w, d) | 1: ChimTop(w, d) | 1: ChimPot(w, d) | 1: NIL }
+Tip(w, h) --> Hat(w / 2, h - 0.95, w / 2 + 0.05, 0.98, 2.9, 0.75)
+Roll(w, d, h) --> Translate(-1, 0, 0) Mat("Thatch") Seg(w / 2, h, w / 2, w / 2 + 0.001, h, d - w / 2, 0.2, 0.2)
+ChimLow(w, d) --> Translate(-2, 0, 0) Mat("Stone") Seg(w * 0.8, 0.1, d * 0.6, w * 0.8 - 0.1, 2.1, d * 0.6, 0.36, 0.3)
+ChimTop(w, d) --> Translate(-3, 0, 0) Mat("Stone")
+    Seg(w * 0.8 - 0.1, 2.05, d * 0.6, w * 0.8 + 0.06, 3.3, d * 0.6, 0.3, 0.26)
+ChimPot(w, d) --> Translate(-4, 0, 0) Mat("Pale") Seg(w * 0.8 + 0.06, 3.2, d * 0.6, w * 0.8 + 0.061, 3.5, d * 0.6, 0.34, 0.3)

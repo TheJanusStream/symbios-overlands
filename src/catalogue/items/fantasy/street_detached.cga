@@ -1,150 +1,90 @@
-// The fantasy theme's detached house (#1600): a storybook cottage in its
-// garden, with a round turret. See street_detached.rs for the cottage, and
-// catalogue::items::street for the conventions and for what is declared
-// ahead of these rules (Storeys, Trade, Frontage, Depth, GroundH, FloorH)
-// and after them (Glazing, ShopGlazing, Wall, PaneCard, LitRoom,
-// DarkRoom).
+// The storybook quarter's detached house (#1600, redrawn #972): a cottage with a
+// tower. See street_detached.rs for the building, street_storybook.cga for
+// the shapes and the openings read ahead of these rules, and
+// catalogue::items::street for the conventions and for what is declared ahead
+// of both (Storeys, Trade, Frontage, Depth, GroundH, FloorH) and after them
+// (Glazing, ShopGlazing, Wall).
 
-const WallD = 0.4
-const PaneSet = 0.14
-const StepH = 0.5
-const JettyH = 0.26
-const RoofH = 1.0
-// How far the roof reaches past the walls: the walls stand this far in
-// from the lot's sides, so the eaves and verges keep inside it.
-const Eave = 0.45
-// The turret: its drum's width along the front, how far it stands out of
-// the wall's face and how far it reaches behind it, how high it rises
-// over the walls, and its cone.
-const TurW = 2.2
-const TurOut = 1.0
-const TurIn = 1.0
-const TurUp = 1.6
-const CapH = 4.0
-
-// -- 1. The cottage: its walls stand in from the lot, the daub rolled
-// once; the strip before its front stands its turret, if it has one --
-Lot --> Split(X) { Eave: NIL | ~1: LotRow | Eave: NIL }
-LotRow --> Split(Z) { Eave: FrontStrip | ~1: Plot | Eave: NIL }
-Plot --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Daub
-Daub --> 24% Mat("Cream") Massing | 20% Mat("Ochre") Massing | 20% Mat("Sage") Massing
-    | 18% Mat("Rose") Massing | 18% Mat("Lilac") Massing
-Massing --> when(Storeys == 1): Split(Y) { GroundH: Ground | RoofH: RoofZone }
-    | else: Split(Y) { GroundH: Ground | ~1: Uppers | RoofH: RoofZone }
-// A jetty beam round the cottage at the top of every storey: on the front
-// and the back the wall's own top course behind the timber, on the sides a
-// beam the full depth, wrapping the corners.
-Jetty --> Extrude(WallD + 0.28) Split(Z) { WallD: JettyWall | ~1: JettyBeam }
-JettyWall --> I("Wall")
-JettyBeam --> Mat("Timber") I("Beam")
-SideJetty --> Translate(-0.28, 0, -WallD) Size(scope.x + 0.56, scope.y, 0) Extrude(WallD + 0.28)
-    Mat("Timber") I("Beam")
-InWall --> Translate(0, 0, -WallD) Wall
-// A leaded window under a timber lintel, over a sill or a flower box.
-WinBay --> Split(X) { ~1: Wall | 1.1: WinCol | ~1: Wall }
-WinCol --> Split(Y) { 0.75: Wall | 0.26: SillZone | 1.6: Glazing | 0.2: Lintel | ~1: Wall }
-UpBay --> Split(X) { 0.12: Post | ~1: Wall | 1.1: UpWinCol | ~1: Wall | 0.12: Post }
-UpWinCol --> Split(Y) { 0.5: Wall | 0.26: SillZone | 1.45: Glazing | 0.2: Lintel | ~1: Wall }
-Post --> Extrude(WallD + 0.08) Mat("Timber") I("Beam")
-Lintel --> Extrude(WallD + 0.05) Mat("Timber") I("Beam")
-SillZone --> 45% FlowerBox | 55% Split(Y) { ~1: Wall | 0.08: Sill }
-Sill --> Extrude(WallD + 0.08) Mat("Timber") I("Trim")
-FlowerBox --> Extrude(WallD + 0.3) Mat("Leaf") I("Planter")
-Run --> when(scope.x > 2.4): Repeat(X, 2.4) { WinBay } | when(scope.x > 1.2): WinBay | else: Wall
-UpRun --> when(scope.x > 2.3): Repeat(X, 2.3) { UpBay } | when(scope.x > 1.4): UpBay | else: Wall
-
-// -- 2. The ground storey: stone, the door on the front, windows all
-// round; the front's walls stand back where the turret stands --
-Ground --> Mat("Stone") Comp(Faces) { Front: GroundFace | Back: BackFace | Left: SideFace
-    | Right: SideFace | Top: NIL | Bottom: NIL }
-GroundFace --> Split(X) { WallD: NIL | ~1: GroundFrontIn | WallD: NIL }
-GroundFrontIn --> Translate(0, 0, -WallD) Split(Y) { ~1: GroundTurret | JettyH: Jetty }
-GroundTurret --> Pick("turret") { 45% GroundLeft | 25% GroundRight | 30% GroundRow }
-// The front face's X runs from the lot's right to its left: a turret at
-// the lot's left stands at the face's far end.
-GroundLeft --> Split(X) { ~1: GroundRow | TurW + 0.3: Wall }
-GroundRight --> Split(X) { 0.3 + TurW: Wall | ~1: GroundRow }
-GroundRow --> Split(X) { ~1: Run | 1.5: Entrance | ~1: Run }
-// The door: a plank leaf in its own colour up a stone step, a glowing
-// rune over it.
-Entrance --> Split(X) { ~1: Wall | 1.1: DoorCol | ~1: Wall }
-DoorCol --> Split(Y) { StepH: Step | 2.0: DoorLeaf | 0.18: Lintel | 0.22: RuneBand | ~1: Wall }
-Step --> Extrude(WallD + 0.3) Mat("Stone") I("Trim")
-DoorLeaf --> 30% Mat("Door") Leaf | 25% Mat("DoorBlue") Leaf | 25% Mat("DoorRed") Leaf
-    | 20% Mat("DoorGreen") Leaf
-Leaf --> Extrude(WallD - 0.18) I("Door")
-RuneBand --> Split(X) { ~1: Wall | 0.3: Rune | ~1: Wall }
-Rune --> Extrude(WallD + 0.05) Mat("Rune") I("Trim")
-BackFace --> Split(X) { WallD: NIL | ~1: BackIn | WallD: NIL }
-BackIn --> Translate(0, 0, -WallD) Split(Y) { ~1: Run | JettyH: Jetty }
-// The sides: their walls run the full depth, turning the corners.
-SideFace --> Split(Y) { ~1: SideIn | JettyH: SideJetty }
-SideIn --> Translate(0, 0, -WallD) Split(X) { 0.6: Wall | ~1: Run | 0.6: Wall }
-
-// -- 3. The upper storeys: timbered daub, a jetty beam at each floor --
-Uppers --> Comp(Faces) { Front: UpFrontFace | Back: UpBackFace | Left: UpSideFace
-    | Right: UpSideFace | Top: NIL | Bottom: NIL }
-UpFrontFace --> Split(X) { WallD: NIL | ~1: UpFrontIn | WallD: NIL }
-UpFrontIn --> Translate(0, 0, -WallD) Repeat(Y, FloorH) { UpFrontStorey }
-UpFrontStorey --> Split(Y) { ~1: UpTurret | JettyH: Jetty }
-UpTurret --> Pick("turret") { 45% UpLeft | 25% UpRight | 30% UpRun }
-UpLeft --> Split(X) { ~1: UpRun | TurW + 0.3: Wall }
-UpRight --> Split(X) { 0.3 + TurW: Wall | ~1: UpRun }
-UpBackFace --> Split(X) { WallD: NIL | ~1: UpBackIn | WallD: NIL }
-UpBackIn --> Translate(0, 0, -WallD) Repeat(Y, FloorH) { UpBackStorey }
-UpBackStorey --> Split(Y) { ~1: UpRun | JettyH: Jetty }
-UpSideFace --> Repeat(Y, FloorH) { UpSideStorey }
-UpSideStorey --> Split(Y) { ~1: UpSideIn | JettyH: SideJetty }
-UpSideIn --> Translate(0, 0, -WallD) Split(X) { 0.3: Wall | ~1: UpRun | 0.3: Wall }
-
-// -- 4. The turret: a stone drum from the strip before the front, half
-// out of the wall, a lancet on every storey and a slate cone over the
-// eaves --
-FrontStrip --> Pick("turret") { 45% StripLeft | 25% StripRight | 30% NIL }
-StripLeft --> Split(X) { WallD + 0.3: NIL | TurW: TurretFoot | ~1: NIL }
-StripRight --> Split(X) { ~1: NIL | TurW: TurretFoot | 0.3 + WallD: NIL }
-// Its foot a hand over the lot's, so the drum's base never shares the
-// walls' plane.
-TurretFoot --> Translate(0, 0.02, Eave - TurOut) Size(TurW, 0, TurOut + TurIn)
-    Extrude(GroundH + FloorH * (Storeys - 1) + TurUp - 0.02) Mat("Stone") Turret
-Turret --> Split(Y) { ~1: TurretBody | 0.01: CapSlot }
-// The drum drawn whole from its back face, its lancets from its front.
-TurretBody --> Comp(Faces) { Back: Drum | Front: LancetFace | _: NIL }
-Drum --> Translate(0, 0, -TurOut - TurIn) Extrude(TurOut + TurIn) I("Turret")
-LancetFace --> when(Storeys == 1): Split(Y) { GroundH - 0.02: LancetStorey | ~1: NIL }
-    | else: Split(Y) { GroundH - 0.02: LancetStorey | FloorH * (Storeys - 1): UpLancets
-    | ~1: NIL }
-UpLancets --> Repeat(Y, FloorH) { LancetStorey }
-LancetStorey --> Split(Y) { 0.8: NIL | 1.5: LancetRow | ~1: NIL }
-// Held 2 cm off the drum, whose front lies in the box's face.
-LancetRow --> Split(X) { ~1: NIL | 0.6: Lancet | ~1: NIL }
-Lancet --> 50% Translate(0, 0, 0.02) Extrude(0.12) Comp(Faces) { Back: PaneCard | Front: LitRoom | _: LancetFrame }
-    | 50% Translate(0, 0, 0.02) Extrude(0.12) Comp(Faces) { Back: PaneCard | Front: DarkRoom | _: LancetFrame }
-LancetFrame --> Mat("Timber") I("Trim")
-// The cone, a little wider than the drum, its slate the roof's.
-CapSlot --> Translate(-0.15, 0, -0.15) Size(scope.x + 0.3, CapH, scope.z + 0.3)
-    Pick("slate") { 60% BlueCap | 40% GreenCap }
-BlueCap --> Mat("Slate") Cap
-GreenCap --> Mat("SlateGreen") Cap
-Cap --> Split(Y) { ~1: Cone | 0.6: Finial }
-Cone --> Taper(1) I("Cap")
-Finial --> Size(0.12, scope.y, 0.12) Center(XZ) Mat("Gold") I("Finial")
-
-// -- 5. The roof: steep thatch or slate, and a sliver at the zone's top
-// that stands a round stone chimney on its ridge --
-RoofZone --> Split(Y) { ~1: RoofBody | 0.01: ChimLayer }
-RoofBody --> Pick("roof") { 35% ThatchGable | 35% SlateGable | 30% SlateHip }
-ThatchGable --> Roof(Gable, 45, overhang=Eave, ridge=X) { Slope: Straw | GableEnd: Gable }
-SlateGable --> Roof(Gable, 46, overhang=Eave, ridge=X) { Slope: Slates | GableEnd: Gable }
-SlateHip --> Roof(Hip, 45, overhang=Eave) { Slope: Slates }
+const Eave = 0.6
+const TowW = 2.75
+// slates on most, thatch on some: roof, hats and all
+Slate --> Pick("cover") { 72% Slated | 28% StrawHat }
+StrawHat --> Mat("Thatch") I("Tube")
+Cover --> Pick("cover") { 72% Slates | 28% Straw }
 Straw --> Mat("Thatch") I("Roof")
-Slates --> Pick("slate") { 60% BlueSlates | 40% GreenSlates }
-BlueSlates --> Mat("Slate") I("Roof")
-GreenSlates --> Mat("SlateGreen") I("Roof")
-Gable --> I("Wall")
-ChimLayer --> Translate(0, 0.01 - RoofH, 0) Size(scope.x, scope.z * 0.52 + 1.0, scope.z)
-    Split(X) { ~3: NIL | 0.8: ChimCol | ~1: NIL }
-ChimCol --> Split(Z) { ~1: NIL | 0.8: Chimney | ~1: NIL }
-Chimney --> Split(Y) { ~1: Stack | 0.3: ChimCap }
-Stack --> Mat("Stone") I("Chimney")
-ChimCap --> Size(scope.x + 0.16, scope.y, scope.z + 0.16) Center(XZ) Mat("Timber") I("Chimney")
+Lot --> Split(X) { Eave: NIL | ~1: LotRow | Eave: NIL }
+LotRow --> Split(Z) { Eave: NIL | ~1: Plot | Eave: NIL }
+Plot --> Extrude(GroundH + FloorH * (Storeys - 1) + 1) Daub
+Daub --> 34% Mat("Cream") Whole | 24% Mat("Lilac") Whole | 22% Mat("Rose") Whole | 20% Mat("Sage") Whole
+Whole --> Split(X) { ~1: Massing(scope.x) | ~1: Over(scope.x) }
+Massing(w) --> Size(w, scope.y, scope.z) Floors
+Floors --> when(Storeys == 1): Split(Y) { GroundH: Ground | 1: RoofZone } | else: Split(Y) { GroundH: Ground
+    | ~1: Uppers | 1: RoofZone }
+Over(w) --> Translate(-scope.x, 0, 0) Size(w, scope.y, scope.z) Comp(Faces) { Front: FrontArt | _: NIL }
+
+// -- the ground storey: stone, the door beside the tower, windows all round --
+Ground --> Mat("Stone") Comp(Faces) { Front: GroundFace | Back: BackFace | Left: SideFace | Right: SideFace
+    | Top: NIL | Bottom: NIL }
+GroundFace --> Split(X) { WallD: NIL | ~1: GroundIn | WallD: NIL }
+GroundIn --> Translate(0, 0, -WallD) Pick("tower") { 55% DoorLeft | 45% DoorRight }
+DoorLeft --> Split(X) { TowW: Wall | 0.3: Wall | 1.5: DoorCol | ~1: Bays(2.4, 0.95, 0.42) }
+DoorRight --> Split(X) { ~1: Bays(2.4, 0.95, 0.42) | 1.5: DoorCol | 0.3: Wall | TowW: Wall }
+BackFace --> Split(X) { WallD: NIL | ~1: BackIn | WallD: NIL }
+BackIn --> Translate(0, 0, -WallD) Split(X) { 0.3: Wall | ~1: Bays(3, 0.95, 0.42) | 0.3: Wall }
+SideFace --> Translate(0, 0, -WallD) Split(X) { 0.6: Wall | ~1: Bays(3, 0.95, 0.42) | 0.6: Wall }
+
+// -- the upper storeys: timbered daub over a beam --
+Uppers --> Comp(Faces) { Front: UpFace(1) | Back: UpFace(0) | Left: UpSide | Right: UpSide | Top: NIL | Bottom: NIL }
+UpFace(f) --> Repeat(Y, FloorH) { UpBy(f) }
+UpBy(f) --> UpStorey(f, split.i)
+UpStorey(f, i) --> Split(Y) { 0.02: Belt(0) | ~1: UpInset(f, i) }
+Belt(o) --> Translate(0 - o, -0.12, 0) Size(scope.x + 2 * o, 0.3, 0) Extrude(0.16) Mat("Timber") I("Beam")
+UpInset(f, i) --> Split(X) { WallD: NIL | ~1: UpIn(f, i) | WallD: NIL }
+UpIn(f, i) --> when(f == 1): Translate(0, 0, -WallD) UpFront(i) | else: Translate(0, 0, -WallD) UpRow(i)
+UpFront(i) --> Pick("tower") { 55% UpLeft(i) | 45% UpRight(i) }
+UpLeft(i) --> Split(X) { TowW: Wall | ~1: UpRow(i) }
+UpRight(i) --> Split(X) { ~1: UpRow(i) | TowW: Wall }
+// the top storey keeps clear of the eaves: a plain window, no post higher than its beam
+UpRow(i) --> when(i == Storeys - 2): Split(Y) { ~1: UpBays(1) | 0.2: Wall } | else: UpBays(0)
+UpBays(t) --> when(scope.x < 3.3): UpBay(t) | else: Repeat(X, 3.3) { UpBay(t) }
+UpBay(t) --> Split(X) { 0.12: Post | ~1: Panel(0) | 1.2: UpWin(t) | ~1: Panel(1) | 0.12: Post }
+UpWin(t) --> when(t == 1): HighWin(1, 0.35) | else: Win(0.72, 0.44)
+Panel(e) --> Extrude(WallD + 0.5) Split(Z) { WallD: BareWall | ~1: Brace(e, scope.x) }
+Brace(e, w) --> when(e == 0): Mat("Timber") Seg(0, 1.4, 0, w, 0.4, 0, 0.07, 0.07)
+    | else: Mat("Timber") Seg(w, 1.4, 0, 0, 0.4, 0, 0.07, 0.07)
+UpSide --> Repeat(Y, FloorH) { UpSideBy }
+UpSideBy --> UpSideStorey(split.i)
+UpSideStorey(i) --> Split(Y) { 0.02: Belt(0.16) | ~1: UpSideIn(i) }
+UpSideIn(i) --> Translate(0, 0, -WallD) Split(X) { 0.45: Wall | ~1: UpRow(i) | 0.45: Wall }
+
+// -- before the front: the tower and its hat, and a bough on the far corner --
+FrontArt --> Pick("tower") { 55% ArtLeft(scope.x, scope.y - 1) | 45% ArtRight(scope.x, scope.y - 1) }
+ArtLeft(w, y) --> Size(2, 1, 1) Split(X) { 1: Tower(1.62, y + 1.05, 0.5) | 1: BoughAt(w - 0.35, y, 0 - 0.7) }
+ArtRight(w, y) --> Size(2, 1, 1) Split(X) { 1: Tower(w - 1.62, y + 1.05, 0 - 0.5) | 1: BoughAt(0.35, y, 0.7) }
+BoughAt(x, y, e) --> Translate(-1, 0, 0) Bough(x, y * 0.82, e)
+Tower(x, y, e) --> Translate(x, 0, 0) Size(6, 1, 1) Split(X) { 1: TowFoot | 1: TowShaft(y) | 1: TowRing(y)
+    | 1: TowHat(y, e) | 1: TurRow(0.25, Storeys) | 1: NIL }
+TowFoot --> Mat("Stone") Seg(0, 0.03, 0.1, 0, 0.75, 0.1, 1.42, 1.28)
+TowShaft(y) --> Translate(-1, 0, 0) Mat("Stone") Seg(0, 0.7, 0.1, 0, y, 0.1, 1.2, 1.2)
+TowRing(y) --> Translate(-2, 0, 0) Mat("Gold") Seg(0, y - 0.45, 0.1, 0, y - 0.36, 0.1, 1.26, 1.26)
+TowHat(y, e) --> Translate(-3, 0, 0) Hat(0, y, 0.1, 1.76, 4.3, e)
+
+// -- the roof: steep slates to the lot's edges, bent over at the end of its ridge, a crooked chimney --
+RoofZone --> Split(X) { ~1: Hip(scope.x) | ~1: Top(scope.x, scope.z) }
+Hip(w) --> Size(w, scope.y, scope.z) HipOn(w)
+HipOn(w) --> when(w > 11 && scope.z > 11): Roof(Hip, 41, overhang=Eave) { Slope: Cover }
+    | else: Roof(Hip, 50, overhang=Eave) { Slope: Cover }
+Top(w, d) --> Translate(-scope.x, 0, 0) Size(6, 1, 1) TopAt(w, d)
+TopAt(w, d) --> when(w > 11 && d > 11): TopOn(w, d, 0.4347) | else: TopOn(w, d, 0.596)
+TopOn(w, d, t) --> when(w < d): Split(X) { 1: TipAt(w / 2, w * t, w / 2) | 1: RollZ(w, d, w * t)
+    | 1: ChimLow(w, d) | 1: ChimTop(w, d) | 1: ChimPot(w, d) | 1: NIL }
+    | else: Split(X) { 1: TipAt(d / 2, d * t, d / 2) | 1: RollX(w, d, d * t) | 1: ChimLow(w, d)
+    | 1: ChimTop(w, d) | 1: ChimPot(w, d) | 1: NIL }
+TipAt(x, h, z) --> Hat(x, h - 1.05, z, 1.12, 3.2, 0.7)
+RollZ(w, d, h) --> Translate(-1, 0, 0) Mat("Gold") Seg(w / 2, h, w / 2, w / 2 + 0.001, h, d - w / 2 + 0.01, 0.12, 0.12)
+RollX(w, d, h) --> Translate(-1, 0, 0) Mat("Gold") Seg(d / 2, h, d / 2, w - d / 2 + 0.01, h + 0.001, d / 2, 0.12, 0.12)
+ChimLow(w, d) --> Translate(-2, 0, 0) Mat("Stone") Seg(w * 0.78, 0.1, d * 0.72, w * 0.78 - 0.1, 2.7, d * 0.72, 0.4, 0.34)
+ChimTop(w, d) --> Translate(-3, 0, 0) Mat("Stone")
+    Seg(w * 0.78 - 0.1, 2.65, d * 0.72, w * 0.78 + 0.08, 4.1, d * 0.72, 0.34, 0.28)
+ChimPot(w, d) --> Translate(-4, 0, 0) Mat("Pale")
+    Seg(w * 0.78 + 0.08, 4, d * 0.72, w * 0.78 + 0.081, 4.35, d * 0.72, 0.38, 0.32)

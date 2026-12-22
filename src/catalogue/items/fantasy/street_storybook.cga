@@ -1,0 +1,143 @@
+// The storybook quarter's shapes and openings, read ahead of every Fantasy
+// street building's own rules (street_storybook.rs, `storybook_rules!`).
+//
+// A grammar has no sine: a tube is laid from one point to another by the
+// quaternion that turns +Y onto their difference, unnormalised. A building is
+// sunk 0.35 m into its footing, so what stands on the pavement starts there.
+
+const WallD = 0.4
+const PaneSet = 0.14
+
+// -- a tube from a to b, a round plate that faces the street, a star, a tuft --
+Seg(ax, ay, az, bx, by, bz, ra, rb) --> Translate(ax, ay, az) SegT(bx - ax, by - ay, bz - az, ra, rb)
+SegT(x, y, z, ra, rb) --> SegL(x, y, z, sqrt(x * x + y * y + z * z), ra, rb)
+SegL(x, y, z, l, ra, rb) --> Rotate(l + y, z, 0, 0 - x) Translate(-ra, -0.02, -ra)
+    Size(2 * ra, l + 0.04, 2 * ra) Taper(1 - rb / ra) I("Tube")
+Plate(x, y, z, r, t) --> Translate(x - r, y + r, z) Rotate(1, 1, 0, 0) Size(2 * r, t, 2 * r) I("Disc")
+Star(x, y, z, r) --> Translate(x - r, y - r, z) Size(2 * r, 2 * r, 0) Mat("Gold")
+    Polygon((0.5, 1), (0.36, 0.67), (0.02, 0.65), (0.29, 0.43), (0.2, 0.1), (0.5, 0.29), (0.8, 0.1),
+    (0.71, 0.43), (0.98, 0.65), (0.64, 0.67)) Extrude(0.07) I("Star")
+Puff(x, y, z, r) --> Translate(x, y, z) Size(2, 1, 1) Split(X) { 1: PuffLow(r) | 1: PuffTop(r) }
+PuffLow(r) --> Seg(0, 0 - r * 0.62, 0, 0, 0 - r * 0.1, 0, r, r)
+PuffTop(r) --> Translate(-1, 0, 0) Seg(0, 0 - r * 0.1, 0, 0, r * 0.5, 0, r, r * 0.45)
+
+// -- the witch's hat on (x, y, z), r wide and h high, bent over toward e --
+Hat(x, y, z, r, h, e) --> Translate(x, y, z) Size(7, 1, 1) Split(X) { 1: HatHem(r) | 1: HatA(r, h, e)
+    | 1: HatB(r, h, e) | 1: HatC(r, h, e) | 1: HatD(r, h, e) | 1: HatE(r, h, e) | 1: HatF(r, h, e) }
+HatHem(r) --> Mat("Gold") Seg(0, 0 - 0.03, 0, 0, 0.05, 0, r * 1.02, r * 1.02)
+Slated --> Pick("slate") { 60% HatV | 40% HatI }
+HatV --> Mat("Violet") I("Tube")
+HatI --> Mat("Indigo") I("Tube")
+Slates --> Pick("slate") { 60% RoofV | 40% RoofI }
+RoofV --> Mat("VioletRoof") I("Roof")
+RoofI --> Mat("IndigoRoof") I("Roof")
+Lay(ax, ay, bx, by, ra, rb) --> Translate(ax, ay, 0) LayT(bx - ax, by - ay, sqrt((bx - ax) * (bx - ax)
+    + (by - ay) * (by - ay)), ra, rb)
+LayT(x, y, l, ra, rb) --> Rotate(l + y, 0, 0, 0 - x) Translate(-ra, -0.02, -ra)
+    Size(2 * ra, l + 0.04, 2 * ra) Taper(1 - rb / ra) Slate
+HatA(r, h, e) --> Translate(-1, 0, 0) Lay(0, 0.04, e * h * 0.01, h * 0.1, r, r * 0.68)
+HatB(r, h, e) --> Translate(-2, 0, 0) Lay(e * h * 0.01, h * 0.1, e * h * 0.05, h * 0.36, r * 0.68, r * 0.42)
+HatC(r, h, e) --> Translate(-3, 0, 0) Lay(e * h * 0.05, h * 0.36, e * h * 0.14, h * 0.64, r * 0.42, r * 0.22)
+HatD(r, h, e) --> Translate(-4, 0, 0) Lay(e * h * 0.14, h * 0.64, e * h * 0.26, h * 0.85, r * 0.22, r * 0.1)
+HatE(r, h, e) --> Translate(-5, 0, 0) Lay(e * h * 0.26, h * 0.85, e * h * 0.4, h * 0.88, r * 0.1, r * 0.05)
+HatF(r, h, e) --> Translate(-6, 0, 0) Mat("Gold")
+    Seg(e * h * 0.4, h * 0.9, 0, e * h * 0.401, h * 0.78, 0, r * 0.06, r * 0.1)
+
+// a gilded point on what ends in the air: a pier, a gable's foot
+Point(x, y, z, r, h) --> Translate(x, y, z) Size(3, 1, 1) Split(X) { 1: PointCone(r, h) | 1: PointHem(r)
+    | 1: PointBead(r, h) }
+PointCone(r, h) --> Lay(0, 0, 0.001, h, r, r * 0.12)
+PointHem(r) --> Translate(-1, 0, 0) Mat("Gold") Seg(0, 0 - 0.06, 0, 0, 0.05, 0, r * 1.08, r * 1.08)
+PointBead(r, h) --> Translate(-2, 0, 0) Mat("Gold") Seg(0, h - 0.04, 0, 0, h + r * 0.4, 0, r * 0.22, r * 0.22)
+
+// -- a moon window: a stone ring, night-blue glass, the moon and its star --
+MoonWin(x, y, z, r) --> Translate(x, y, z) Size(5, 1, 1) Split(X) { 1: MoonRing(r) | 1: MoonSky(r)
+    | 1: MoonFull(r) | 1: MoonShade(r) | 1: MoonStar(r) }
+MoonRing(r) --> Mat("Pale") Plate(0, 0, 0 - 0.1, r, 0.2)
+MoonSky(r) --> Translate(-1, 0, 0) Mat("GlassBlue") Plate(0, 0, 0, r * 0.82, 0.13)
+MoonFull(r) --> Translate(-2, 0, 0) Mat("Lamp") Plate(0 - r * 0.08, 0, 0, r * 0.56, 0.16)
+MoonShade(r) --> Translate(-3, 0, 0) Mat("GlassBlue") Plate(r * 0.17, r * 0.08, 0, r * 0.46, 0.19)
+MoonStar(r) --> Translate(-4, 0, 0) Star(r * 0.2, r * 0.08, 0.17, r * 0.22)
+
+// -- a bough up the wall at x, h high, leaning over toward e, in blossom --
+Bough(x, h, e) --> Translate(x, 0, 0) Size(8, 1, 1) Split(X) { 1: BoughA(h, e) | 1: BoughB(h, e)
+    | 1: BoughC(h, e) | 1: BoughD(h, e) | 1: BoughE(h * 0.5, 0 - e * 0.22, 0.42) | 1: BoughF(h, e * 0.35, 0.6)
+    | 1: BoughG(h * 1.04, e * 1.05, 0.66) | 1: BoughH(h * 0.98, e * 1.75, 0.46) }
+BoughA(h, e) --> Mat("Timber") Seg(0, 0.14, 0.42, 0 - e * 0.12, h * 0.36, 0.22, 0.26, 0.16)
+BoughB(h, e) --> Translate(-1, 0, 0) Mat("Timber")
+    Seg(0 - e * 0.12, h * 0.36, 0.22, e * 0.05, h * 0.78, 0.26, 0.16, 0.13)
+BoughC(h, e) --> Translate(-2, 0, 0) Mat("Timber") Seg(e * 0.05, h * 0.78, 0.26, e * 0.75, h, 0.32, 0.13, 0.09)
+BoughD(h, e) --> Translate(-3, 0, 0) Mat("Timber") Seg(e * 0.75, h, 0.32, e * 1.7, h * 0.98, 0.32, 0.09, 0.04)
+BoughE(y, x, r) --> Translate(-4, 0, 0) Mat("Leaf") Puff(x, y, 0.34, r)
+BoughF(y, x, r) --> Translate(-5, 0, 0) Mat("Blossom") Puff(x, y, 0.36, r)
+BoughG(y, x, r) --> Translate(-6, 0, 0) Mat("Blossom") Puff(x, y, 0.38, r)
+BoughH(y, x, r) --> Translate(-7, 0, 0) Mat("Leaf") Puff(x, y, 0.34, r)
+
+// -- Openings: a leaded window, coloured panes over it, a pointed hood --
+PartyIn --> Translate(0, 0, -WallD) Wall
+BareWall --> I("Wall")
+Jamb --> Extrude(WallD + 0.06) Mat("Timber") I("Beam")
+Post --> Extrude(WallD + 0.1) Mat("Timber") I("Beam")
+Sill --> Extrude(WallD + 0.14) Mat("Timber") I("Beam")
+Win(lo, hi) --> Split(Y) { lo: Wall | 0.12: Sill | ~1: WinRow | 0.36: LightRow | hi: HoodWall }
+WinRow --> Split(X) { 0.1: Jamb | ~1: Glazing | 0.1: Jamb }
+LightRow --> Split(X) { ~1: Light(0) | ~1: Light(1) | ~1: Light(0) }
+Light(i) --> when(i == 0): Extrude(WallD - 0.06) Mat("GlassRose") I("Light")
+    | else: Extrude(WallD - 0.06) Mat("GlassBlue") I("Light")
+HoodWall --> Extrude(WallD + 1) Split(Z) { WallD: BareWall | ~1: Hood(scope.x) }
+Hood(w) --> Split(X) { ~1: HoodArm(0 - 0.08, w / 2) | ~1: HoodArm2(w) }
+HoodArm(a, b) --> Mat("Timber") Seg(a, 0, 0.06, b, 0.32, 0.06, 0.075, 0.075)
+HoodArm2(w) --> Translate(-scope.x, 0, 0) Mat("Timber") Seg(w + 0.08, 0, 0.06, w / 2, 0.32, 0.06, 0.07, 0.07)
+Bays(w, lo, hi) --> when(scope.x < w): Bay(lo, hi) | else: Repeat(X, w) { Bay(lo, hi) }
+Bay(lo, hi) --> when(scope.x < 1.5): Wall | else: Split(X) { ~1: Wall | 1.2: Win(lo, hi) | ~1: Wall }
+// the door: up a step, a leaf under a head of coloured glass, a hat over it, lanterns; needs 3.6 m of height
+DoorCol --> Split(Y) { 0.5: Step | 2.1: DoorRow | 0.5: DoorHead | ~1: DoorTop }
+Step --> Extrude(WallD + 0.7) Mat("Pale") I("Trim")
+DoorRow --> Split(X) { 0.16: Jamb | ~1: DoorLeaf | 0.16: Jamb }
+DoorLeaf --> Extrude(WallD - 0.18) Mat("Timber") I("Door")
+DoorHead --> Split(X) { 0.16: Jamb | ~1: Light(1) | ~1: Light(0) | ~1: Light(1) | 0.16: Jamb }
+DoorTop --> Extrude(WallD + 1) Split(Z) { WallD: BareWall | ~1: DoorArt(scope.x / 2) }
+DoorArt(m) --> Split(X) { ~1: DoorHat(m) | ~1: DoorLamp(m, 0 - 1, 1) | ~1: DoorLamp(m, 1, 2) }
+DoorHat(m) --> Hat(m, 0.06, 0.02, m + 0.32, 2.1, 1)
+DoorLamp(m, e, i) --> Translate(-i * scope.x + m + e * (m + 0.12), 0, 0) Size(3, 1, 1) Split(X) { 1: LampTop
+    | 1: LampGlass | 1: LampFoot }
+LampTop --> Mat("Gold") Seg(0, 0 - 0.42, 0.24, 0, 0 - 0.02, 0.24, 0.17, 0.03)
+LampGlass --> Translate(-1, 0, 0) Mat("Lamp") Seg(0, 0 - 0.72, 0.24, 0, 0 - 0.4, 0.24, 0.07, 0.12)
+LampFoot --> Translate(-2, 0, 0) Mat("Gold") Seg(0, 0 - 0.4, 0 - 0.05, 0, 0 - 0.22, 0.24, 0.035, 0.035)
+// a plain window for a high storey, its coloured pane by turns
+HighWin(i, hi) --> Split(Y) { 0.72: Wall | 0.12: Sill | ~1: Glazing | 0.4: Light(i % 2) | hi: Wall }
+// a shop: a stone foot, a wide window between posts, coloured panes, a beam
+Shops --> when(scope.x < 3): ShopBay | else: Repeat(X, 3) { ShopBay }
+ShopBay --> Split(X) { 0.22: Post | ~1: Shop | 0.22: Post }
+Shop --> Split(Y) { 0.62: ShopFoot | ~1: ShopGlazing | 0.42: LightRow | 0.3: ShopBeam }
+ShopFoot --> Extrude(WallD + 0.1) Mat("Pale") I("Trim")
+ShopBeam --> Extrude(WallD + 0.16) Mat("Timber") I("Beam")
+
+// -- a jetty beam, its ends' gilded band --
+Jetty --> Extrude(0.26) Split(Y) { ~1: JettyBeam | 0.07: JettyGold }
+JettyBeam --> Mat("Timber") I("Beam")
+JettyGold --> Size(scope.x, scope.y, scope.z + 0.04) Mat("Gold") I("Trim")
+
+// -- a turret at x on a face: from y0 on a corbel up to y1, n storeys of windows from yw, its hat --
+Turret(x, y0, y1, yw, n, e) --> Translate(x, 0, 0) Size(6, 1, 1) Split(X) { 1: TurCorbel(y0) | 1: TurShaft(y0, y1)
+    | 1: TurRing(y0) | 1: TurHat(y1, e) | 1: TurRow(yw, n) | 1: TurDrop(y0) }
+TurCorbel(y) --> Mat("Pale") Seg(0, y - 0.05, 0.02, 0, y + 0.95, 0.1, 0.3, 1.24)
+TurShaft(y0, y1) --> Translate(-1, 0, 0) Mat("Pale") Seg(0, y0 + 0.8, 0.1, 0, y1, 0.1, 1.2, 1.2)
+TurRing(y) --> Translate(-2, 0, 0) Mat("Gold") Seg(0, y + 0.9, 0.1, 0, y + 1, 0.1, 1.27, 1.27)
+TurHat(y, e) --> Translate(-3, 0, 0) Hat(0, y, 0.1, 1.72, 4.1, e)
+TurRow(y, n) --> Translate(-4.33, y, 1.302) Size(0.66, FloorH * n, 0) Repeat(Y, FloorH) { TurWin }
+TurWin --> Split(Y) { 0.85: NIL | 0.12: SlitFoot | 1.45: Slit | 0.32: SlitHead | ~1: NIL }
+Slit --> 50% Extrude(0.14) Comp(Faces) { Back: PaneCard | Front: LitRoom | Left: SlitFrame | Right: SlitFrame
+    | _: NIL }
+    | 50% Extrude(0.14) Comp(Faces) { Back: PaneCard | Front: DarkRoom | Left: SlitFrame | Right: SlitFrame
+    | _: NIL }
+SlitFrame --> Mat("Timber") I("Beam")
+SlitFoot --> Translate(-0.06, 0, -0.1) Size(scope.x + 0.12, scope.y, 0) Extrude(0.3) Mat("Timber") I("Beam")
+SlitHead --> Translate(0, 0, -0.1) Extrude(0.22) Mat("GlassRose") I("Light")
+TurDrop(y) --> Translate(-5, 0, 0) Mat("Gold") Seg(0, y - 0.3, 0.06, 0, y, 0.06, 0.06, 0.2)
+
+// -- a dormer at x on a face, its foot at y: a moon window under a hat --
+Dormer(x, y, e) --> Translate(x, y, 0) Size(3, 1, 1) Split(X) { 1: DormBox | 1: DormMoon | 1: DormHat(e) }
+DormBox --> Translate(-0.85, -0.2, -1.9) Size(1.7, 2, 1.94) I("Wall")
+DormMoon --> Translate(-1, 0, 0) MoonWin(0, 0.86, 0.06, 0.62)
+DormHat(e) --> Translate(-2, 0, 0) Hat(0, 1.72, 0 - 0.5, 1.28, 2.7, e)

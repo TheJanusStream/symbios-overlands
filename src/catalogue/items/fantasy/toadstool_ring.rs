@@ -1,18 +1,17 @@
-//! Toadstool ring - a High-Fantasy *poor* prop. A humble fairy ring of plain
-//! red-capped toadstools in the moss. The everyday magic of the hedge-witch's
-//! holding.
+//! Toadstool ring - a High-Fantasy *poor* prop. Red toadstools have come up
+//! in a ring overnight, big and small, and in the middle of it stands what
+//! the little folk left: a stump for a table, two acorn cups and a candle.
 
 use std::f32::consts::TAU;
 
-use crate::catalogue::items::util::{assemble, cylinder_tapered, id_quat, prim, solid};
+use crate::catalogue::items::util::{boss, cushion, cut_round, firm, jitter, nest, round, thrown};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{STONE_MOSS, matte, mossy, toadstool};
-
-/// Plain red toadstool cap colour.
-const CAP_RED: [f32; 3] = [0.62, 0.18, 0.16];
+use super::coats::Coat;
+use super::growth::{RED, Toadstool, snail, tuft};
+use super::ornament::candle;
 
 pub struct ToadstoolRing;
 
@@ -24,7 +23,7 @@ impl CatalogueEntry for ToadstoolRing {
         "Toadstool Ring"
     }
     fn description(&self) -> &'static str {
-        "Humble fairy ring of plain red-capped toadstools in the moss."
+        "Red toadstools in a ring in the moss, a stump laid as a table for the little folk in its middle."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -47,40 +46,97 @@ impl CatalogueEntry for ToadstoolRing {
     }
 }
 
-fn build_tree() -> Generator {
-    let ring_r = 0.85_f32;
+/// Each toadstool of the ring: its height and its cap's radius.
+const RING: [[f32; 2]; 9] = [
+    [0.66, 0.30],
+    [0.30, 0.13],
+    [0.46, 0.22],
+    [0.22, 0.10],
+    [0.58, 0.25],
+    [0.34, 0.17],
+    [0.18, 0.08],
+    [0.50, 0.24],
+    [0.28, 0.12],
+];
 
-    let mut prims = vec![
-        // Mossy floor patch - the root.
-        prim(
-            solid(cylinder_tapered(1.0, 0.08, 16, 0.0, mossy(STONE_MOSS))),
-            [0.0, 0.04, 0.0],
-            id_quat(),
+/// The table, and what is on it.
+fn table() -> Vec<Generator> {
+    let stump = [
+        (0.23, 0.02),
+        (0.17, 0.12),
+        (0.15, 0.27),
+        (0.155, 0.31),
+        (0.0, 0.32),
+    ];
+    let mut parts = vec![
+        firm(cut_round(&stump, 14, [0.0; 3], Coat::Bark)),
+        cut_round(
+            &[(0.14, 0.30), (0.135, 0.328), (0.0, 0.33)],
+            14,
+            [0.0; 3],
+            Coat::Cream,
         ),
     ];
-
-    // A small ring of plain red-capped, white-spotted toadstools.
-    for i in 0..6 {
-        let a = i as f32 / 6.0 * TAU;
-        let scale = 0.75 + (i % 2) as f32 * 0.45;
-        prims.push(toadstool(
-            [a.cos() * ring_r, 0.07, a.sin() * ring_r],
-            scale,
-            matte(CAP_RED),
-            true,
+    for [x, z] in [[-0.075, -0.03], [0.07, 0.05]] {
+        let cup = [
+            (0.0, 0.0),
+            (0.028, 0.010),
+            (0.036, 0.035),
+            (0.028, 0.033),
+            (0.0, 0.02),
+        ];
+        parts.push(thrown(&cup, 10, [x, 0.33, z], Coat::Wood));
+    }
+    parts.extend(candle([0.02, 0.33, -0.06], 0.07, None));
+    // Pebbles for stools.
+    for i in 0..4 {
+        let turn = TAU * i as f32 / 4.0 + 0.6;
+        parts.push(cushion(
+            [0.065, 0.05, 0.06],
+            [0.7, 0.9],
+            [6, 10],
+            round(turn, 0.33, 0.12),
+            Coat::Rock,
         ));
     }
-
-    assemble(prims)
+    parts
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&ToadstoolRing.build(""), "toadstool_ring");
+fn build_tree() -> Generator {
+    let ground = cushion([1.0, 0.13, 0.98], [0.7, 1.0], [8, 22], [0.0; 3], Coat::Moss);
+    let mut parts = table();
+    for (i, [height, radius]) in RING.into_iter().enumerate() {
+        let turn = TAU * i as f32 / RING.len() as f32 - 1.1;
+        let stool = Toadstool {
+            foot: round(turn, 0.74 + 0.06 * jitter(i, 1), 0.05),
+            height,
+            radius,
+            // They lean out, each its own way.
+            turn: turn + 0.6 * jitter(i, 2),
+            lean: 0.20 + 0.10 * jitter(i, 3),
+            spots: if radius > 0.15 { 9 } else { 5 },
+            ..RED
+        };
+        parts.extend(stool.build());
     }
+    for (i, turn) in [0.35, 2.3, 3.9, 5.6].into_iter().enumerate() {
+        parts.push(tuft(
+            round(turn, 0.62, 0.11),
+            [0.17, 0.08, 0.15],
+            6,
+            i + 1,
+            [Coat::Leaf, Coat::Moss][i % 2],
+        ));
+    }
+    for i in 0..9 {
+        let at = round(2.1 * i as f32, 0.44 + 0.05 * (i % 5) as f32, 0.135);
+        parts.push(boss(
+            [0.024, 0.018, 0.024],
+            [4, 6],
+            at,
+            [Coat::Cream, Coat::Blossom][i % 2],
+        ));
+    }
+    parts.extend(snail([0.42, 0.09, -0.52], 2.4, 0.22));
+    nest(firm(ground), parts)
 }

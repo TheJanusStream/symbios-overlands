@@ -163,9 +163,13 @@ impl RedrawnSet {
 
     /// A piece's record holds inside the budget a publish keeps it to, in a
     /// calm world and at both ends of what a room's fortunes do to its
-    /// materials.
+    /// materials, and leaves room for what a world adds to it: its accent in
+    /// the colours, its site's own footing. A palace that filled the budget
+    /// to the brim stood over it in one seeded world of two hundred.
     pub fn fits_its_record(&self) {
         use crate::pds::record_size::{SOFT_RECORD_BUDGET_BYTES, serialized_record_bytes};
+        const WORLD_ADDS: usize = 2 * 1024;
+        const ROOM: usize = SOFT_RECORD_BUDGET_BYTES - WORLD_ADDS;
         self.on_every_piece(|entry, tree| {
             for [prosperity, escalation] in [[0.5, 0.0], [0.0, 1.0], [1.0, 1.0], [0.0, 0.5]] {
                 let mut worn = tree.clone();
@@ -173,8 +177,8 @@ impl RedrawnSet {
                 crate::pds::ruin::apply_ruin_level(&mut worn, escalation, 7, None);
                 let bytes = serialized_record_bytes(&worn).expect("serialises");
                 assert!(
-                    bytes <= SOFT_RECORD_BUDGET_BYTES,
-                    "{} at {prosperity}/{escalation}: {bytes} B over the record budget",
+                    bytes <= ROOM,
+                    "{} at {prosperity}/{escalation}: {bytes} B, over the {ROOM} B a piece may take",
                     entry.slug()
                 );
             }
