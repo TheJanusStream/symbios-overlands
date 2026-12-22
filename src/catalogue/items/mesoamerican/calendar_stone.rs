@@ -5,7 +5,10 @@
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use crate::catalogue::items::util::{firm, id_quat, nest, plus, quat_x, quat_z, turns};
+use crate::catalogue::items::util::{
+    block, boss, cushion, disc, firm, hoop, id_quat, limb, nest, plus, quat_x, quat_z, tipped,
+    turns, upright,
+};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
@@ -14,7 +17,6 @@ use super::coats::Coat;
 use super::figures::{
     BREAST, Crest, PLUME, Plume, RAY, SERPENT, SerpentHead, flare, skull, tongue,
 };
-use super::masonry::{block, boss, cushion, disc, hoop, limb, tipped, upright};
 
 /// The middle of the stone, and the plane its carving stands on.
 const HUB: f32 = 1.72;

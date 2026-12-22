@@ -28,8 +28,8 @@ pub(super) use checks::{
     Placed, assert_cards_do_not_overlap, assert_no_coplanar_faces, assert_no_glazing_on_solids,
     assert_no_tilted_parents, assert_owner_panel, assert_plants_clear_solids,
     assert_plants_stand_on_their_parent, assert_sanitize_stable, assert_soil_sits_under_its_rim,
-    blob_components, has_emissive, motion_reach, nested_plants, placed, placed_at, rotate_by,
-    triangle_count, window_cards,
+    blob_components, glows, has_emissive, motion_reach, nested_plants, placed, placed_at,
+    rotate_by, triangle_count, window_cards,
 };
 pub(super) use material::{
     ageing, bonded_boards, bonded_brick, bonded_siding, face_uv_offset, foundation_mat, from_dusk,
@@ -37,8 +37,9 @@ pub(super) use material::{
     uv_for_scale, window_card,
 };
 pub(super) use shapes::{
-    blade, finish, firm, jitter, lump, pad, planted, plus, round, textured, turned, turns,
-    up_along, vine,
+    battered, blade, block, boss, carried, cushion, cut_round, disc, drum, finish, firm, hoop,
+    jitter, limb, lump, pad, planted, plus, round, round_x, slab, textured, thrown, tipped, tooth,
+    turned, turns, up_along, upright, vine, worn,
 };
 
 #[cfg(test)]

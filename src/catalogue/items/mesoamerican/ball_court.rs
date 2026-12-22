@@ -7,7 +7,8 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::catalogue::items::util::{
-    attach, finish, firm, footing, nest, prim, quat_y, quat_z, sphere, wedge,
+    attach, battered, boss, carried, cut_round, drum, finish, firm, footing, hoop, limb, nest,
+    prim, quat_y, quat_z, slab, sphere, tipped, wedge, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
@@ -15,10 +16,7 @@ use crate::seeded_defaults::ThemeArchetype;
 
 use super::coats::{Coat, render};
 use super::figures::{SerpentHead, standard};
-use super::masonry::{
-    Stair, battered, blaze, boss, brazier, carried, cut_round, drum, hoop, limb, palm_roof, slab,
-    tipped, worn,
-};
+use super::masonry::{Stair, blaze, brazier, palm_roof};
 
 /// The alley's floor, and the top of a bank.
 const FLOOR: f32 = 0.30;

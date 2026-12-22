@@ -6,8 +6,9 @@
 use std::f32::consts::FRAC_PI_2;
 
 use crate::catalogue::items::util::{
-    attach, blade, cylinder_tapered, finish, firm, footing, id_quat, jitter, lathe, nest, planted,
-    plus, prim_scaled, quat_mul, quat_x, quat_y, quat_z, strut, turned,
+    attach, blade, cushion, cylinder_tapered, drum, finish, firm, footing, hoop, id_quat, jitter,
+    lathe, limb, nest, planted, plus, prim_scaled, quat_mul, quat_x, quat_y, quat_z, round_x, slab,
+    strut, tipped, tooth, turned, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::generator::UvMapping;
@@ -17,7 +18,6 @@ use crate::seeded_defaults::ThemeArchetype;
 use super::coats::{Coat, maize, render, straw};
 use super::figures::{JAR, Jar, hung_cob};
 use super::fx;
-use super::masonry::{cushion, drum, hoop, limb, round_x, slab, tipped, tooth, worn};
 
 /// Half the house's depth, how much longer than deep it is, and how high
 /// its walls stand on their course of stone.

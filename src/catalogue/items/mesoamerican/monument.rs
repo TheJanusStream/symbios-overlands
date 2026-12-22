@@ -4,14 +4,17 @@
 //! brazier before each, and a fan of quetzal feathers over it all.
 
 use crate::catalogue::items::fx::light::Lamp;
-use crate::catalogue::items::util::{attach, firm, footing, id_quat, nest, pfp_panel};
+use crate::catalogue::items::util::{
+    attach, battered, boss, cushion, firm, footing, hoop, id_quat, limb, nest, pfp_panel, slab,
+    worn,
+};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
 use super::coats::Coat;
 use super::figures::{Crest, SERPENT};
-use super::masonry::{battered, boss, brazier, cushion, hoop, limb, slab, worn};
+use super::masonry::brazier;
 
 /// The likeness: its side, and its middle.
 const PANEL: f32 = 1.7;

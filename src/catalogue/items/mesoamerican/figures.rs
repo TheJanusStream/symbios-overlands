@@ -7,15 +7,13 @@
 use std::f32::consts::FRAC_PI_2;
 
 use crate::catalogue::items::util::{
-    blade, blob_box, blob_ellipsoid, blob_group, id_quat, lathe, planted, plus, prim, quat_mul,
-    quat_y, quat_z, spine, turns,
+    blade, blob_box, blob_ellipsoid, blob_group, boss, carried, cushion, cut_round, disc, drum,
+    id_quat, lathe, limb, planted, plus, prim, quat_mul, quat_y, quat_z, slab, spine, thrown,
+    tipped, tooth, turns, worn,
 };
 use crate::pds::{Fp3, Fp4, Generator, SovereignMaterialSettings};
 
 use super::coats::Coat;
-use super::masonry::{
-    boss, carried, cushion, cut_round, disc, drum, limb, slab, thrown, tipped, tooth, worn,
-};
 
 // ---------------------------------------------------------------------------
 // Feathers

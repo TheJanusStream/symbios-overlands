@@ -6,7 +6,8 @@
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use crate::catalogue::items::util::{
-    attach, finish, firm, footing_disc, nest, quat_mul, quat_x, quat_y, round, strut, turns,
+    attach, battered, boss, cushion, cut_round, finish, firm, footing_disc, hoop, nest, quat_mul,
+    quat_x, quat_y, round, strut, thrown, tipped, turns,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
@@ -14,7 +15,6 @@ use crate::seeded_defaults::ThemeArchetype;
 
 use super::coats::{Coat, maize, render, straw};
 use super::figures::{JAR, Jar, PLUME, Plume, cob, hung_cob};
-use super::masonry::{battered, boss, cushion, cut_round, hoop, thrown, tipped};
 
 /// Where the jar stands on its drum.
 const JAR_Y: f32 = 0.80;

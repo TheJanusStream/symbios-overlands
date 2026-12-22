@@ -7,7 +7,8 @@
 
 use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
-    attach, firm, footing, glow, id_quat, nest, plus, prim, strut,
+    attach, boss, firm, footing, glow, hoop, id_quat, limb, nest, plus, prim, slab, strut, thrown,
+    worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Generator, GeneratorKind};
@@ -15,7 +16,6 @@ use crate::seeded_defaults::ThemeArchetype;
 
 use super::coats::Coat;
 use super::figures::{Crest, SERPENT, sun};
-use super::masonry::{boss, hoop, limb, slab, thrown, worn};
 
 /// The middle of a pylon on X, and of both on Z.
 const PYLON_X: f32 = 2.05;

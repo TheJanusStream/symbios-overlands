@@ -25,7 +25,10 @@ use std::f32::consts::TAU;
 
 use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::street::statements;
-use crate::catalogue::items::util::{attach, firm, footing, id_quat, strut};
+use crate::catalogue::items::util::{
+    attach, boss, carried, cushion, cut_round, firm, footing, hoop, id_quat, limb, slab, strut,
+    tooth, worn,
+};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Fp4, Generator, GeneratorKind, SovereignMaterialSettings};
 use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
@@ -33,9 +36,7 @@ use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
 use super::MESO_BAND;
 use super::coats::{Coat, render};
 use super::figures::{SERPENT, serpent, standard};
-use super::masonry::{
-    blaze, boss, brazier, carried, cushion, cut_round, hoop, limb, slab, tooth, worn,
-};
+use super::masonry::{blaze, brazier};
 
 /// The lot the grammar fills, its stair included.
 const LOT_X: f32 = 24.0;

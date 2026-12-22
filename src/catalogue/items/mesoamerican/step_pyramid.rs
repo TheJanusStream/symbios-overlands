@@ -7,7 +7,9 @@
 use std::f32::consts::TAU;
 
 use crate::catalogue::items::fx::light::Lamp;
-use crate::catalogue::items::util::{attach, firm, footing, nest};
+use crate::catalogue::items::util::{
+    attach, battered, boss, cushion, firm, footing, limb, nest, slab, worn,
+};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
@@ -15,7 +17,7 @@ use crate::seeded_defaults::ThemeArchetype;
 use super::coats::Coat;
 use super::figures::{Crest, SERPENT, serpent, sun};
 use super::fx;
-use super::masonry::{Stair, Tier, battered, blaze, boss, brazier, cushion, limb, slab, worn};
+use super::masonry::{Stair, Tier, blaze, brazier};
 
 /// The five terraces, bottom up: width, talud, tablero, and bosses across
 /// the front.

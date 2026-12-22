@@ -2,14 +2,15 @@
 //! skulls between two painted, plumed posts, on an altar with more skulls
 //! carved along its front.
 
-use crate::catalogue::items::util::{firm, id_quat, jitter, nest, quat_mul, quat_y, quat_z, strut};
+use crate::catalogue::items::util::{
+    block, boss, drum, firm, id_quat, jitter, nest, quat_mul, quat_y, quat_z, strut, thrown,
+};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
 use super::coats::Coat;
 use super::figures::{Crest, skull};
-use super::masonry::{block, boss, drum, thrown};
 
 /// The heights of the three poles.
 const POLES: [f32; 3] = [2.13, 1.71, 1.29];

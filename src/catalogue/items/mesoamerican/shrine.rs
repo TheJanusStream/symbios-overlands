@@ -5,7 +5,9 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use crate::catalogue::items::util::{attach, firm, id_quat, nest, quat_x};
+use crate::catalogue::items::util::{
+    attach, battered, boss, cushion, firm, id_quat, limb, nest, quat_x, tooth, worn,
+};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
@@ -13,7 +15,7 @@ use crate::seeded_defaults::ThemeArchetype;
 use super::coats::Coat;
 use super::figures::{Crest, SERPENT, SerpentHead, flare};
 use super::fx;
-use super::masonry::{Stair, Tier, battered, boss, brazier, cushion, limb, palm_roof, tooth, worn};
+use super::masonry::{Stair, Tier, brazier, palm_roof};
 
 /// The terrace it stands on.
 const TERRACE: Tier = Tier {

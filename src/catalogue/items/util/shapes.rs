@@ -4,14 +4,18 @@
 //! city) are made of these; what only one of them grows or carves stays
 //! with that kit.
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::math::{Quat, Vec3};
 
-use super::build::{aim_y, id_quat, prim, prim_scaled, quat_mul, quat_y, spine, superellipsoid};
+use super::build::{
+    aim_y, cone, cuboid_tapered, cylinder_tapered, id_quat, lathe, prim, prim_scaled, quat_mul,
+    quat_x, quat_y, spine, superellipsoid, torus,
+};
 use crate::pds::generator::UvMapping;
 use crate::pds::{
-    Fp, Fp3, Fp4, Generator, GeneratorKind, SovereignMaterialSettings, SovereignTextureConfig,
+    Fp, Fp2, Fp3, Fp4, Generator, GeneratorKind, PrimCommon, SovereignMaterialSettings,
+    SovereignTextureConfig, TortureParams,
 };
 
 /// A plain finish.
@@ -200,4 +204,218 @@ pub(in crate::catalogue::items) fn pad(
         (*latitudes, *longitudes) = (rings, segments);
     }
     kind
+}
+
+// ---------------------------------------------------------------------------
+// Parts, authored where they stand: drawn, but not solid until [`firm`]
+// ---------------------------------------------------------------------------
+
+/// A plain box.
+pub(in crate::catalogue::items) fn slab(
+    size: [f32; 3],
+    at: [f32; 3],
+    coat: impl Into<SovereignMaterialSettings>,
+) -> Generator {
+    prim(cuboid_tapered(size, 0.0, coat.into()), at, id_quat())
+}
+
+/// A box whose upright edges are worn round, by `edge`.
+pub(in crate::catalogue::items) fn worn(
+    size: [f32; 3],
+    edge: f32,
+    at: [f32; 3],
+    coat: impl Into<SovereignMaterialSettings>,
+) -> Generator {
+    let [x, y, z] = at;
+    battered(size, [x, y - size[1] / 2.0, z], [0.0; 2], edge, coat)
+}
+
+/// A [`worn`] box standing on `sole` that leans in as it rises: its top is
+/// narrower by the share `lean` on X and on Z.
+pub(in crate::catalogue::items) fn battered(
+    size: [f32; 3],
+    sole: [f32; 3],
+    lean: [f32; 2],
+    edge: f32,
+    coat: impl Into<SovereignMaterialSettings>,
+) -> Generator {
+    let thinnest = size.into_iter().fold(f32::MAX, f32::min);
+    let kind = GeneratorKind::Bevel {
+        size: Fp3(size),
+        bevel: Fp(edge.min(thinnest * 0.45)),
+        bevel_segments: 2,
+        common: PrimCommon {
+            torture: TortureParams {
+                taper: Fp2(lean),
+                ..Default::default()
+            },
+            ..PrimCommon::with_material(coat.into())
+        },
+    };
+    prim(kind, plus(sole, [0.0, size[1] / 2.0, 0.0]), id_quat())
+}
+
+/// A stone with worn corners.
+pub(in crate::catalogue::items) fn block(
+    size: [f32; 3],
+    at: [f32; 3],
+    coat: impl Into<SovereignMaterialSettings>,
+) -> Generator {
+    cushion(size.map(|side| side / 2.0), [0.2; 2], [8, 16], at, coat)
+}
+
+/// A superellipsoid in `mesh` rings by segments, `square` its two exponents:
+/// 1 is round, toward 0.2 a box.
+pub(in crate::catalogue::items) fn cushion(
+    half: [f32; 3],
+    square: [f32; 2],
+    mesh: [u32; 2],
+    at: [f32; 3],
+    coat: impl Into<SovereignMaterialSettings>,
+) -> Generator {
+    prim(pad(half, square, mesh, coat.into()), at, id_quat())
+}
+
+/// A round boss: an ellipsoid in `mesh` rings by segments.
+pub(in crate::catalogue::items) fn boss(
+    half: [f32; 3],
+    mesh: [u32; 2],
+    at: [f32; 3],
+    coat: impl Into<SovereignMaterialSettings>,
+) -> Generator {
+    cushion(half, [1.0; 2], mesh, at, coat)
+}
+
+/// An upright cylinder.
+pub(in crate::catalogue::items) fn drum(
+    radius: f32,
+    height: f32,
+    sides: u32,
+    at: [f32; 3],
+    coat: impl Into<SovereignMaterialSettings>,
+) -> Generator {
+    prim(
+        cylinder_tapered(radius, height, sides, 0.0, coat.into()),
+        at,
+        id_quat(),
+    )
+}
+
+/// A cone that points down: a tooth, a foot.
+pub(in crate::catalogue::items) fn tooth(
+    radius: f32,
+    height: f32,
+    sides: u32,
+    at: [f32; 3],
+    coat: impl Into<SovereignMaterialSettings>,
+) -> Generator {
+    prim(cone(radius, height, sides, coat.into()), at, quat_x(PI))
+}
+
+/// Turned as a pot is, its outline smooth: radius and height from the
+/// bottom up on the outside, then down on the inside.
+pub(in crate::catalogue::items) fn thrown(
+    outline: &[(f32, f32)],
+    sides: u32,
+    foot: [f32; 3],
+    coat: impl Into<SovereignMaterialSettings>,
+) -> Generator {
+    prim(lathe(outline, sides, true, coat.into()), foot, id_quat())
+}
+
+/// Turned as a column drum is, every corner of its outline sharp.
+pub(in crate::catalogue::items) fn cut_round(
+    outline: &[(f32, f32)],
+    sides: u32,
+    foot: [f32; 3],
+    coat: impl Into<SovereignMaterialSettings>,
+) -> Generator {
+    prim(lathe(outline, sides, false, coat.into()), foot, id_quat())
+}
+
+/// A disc that faces the front (-Z), its rim worn.
+pub(in crate::catalogue::items) fn disc(
+    radius: f32,
+    thick: f32,
+    sides: u32,
+    at: [f32; 3],
+    coat: impl Into<SovereignMaterialSettings>,
+) -> Generator {
+    let face = radius - 0.25 * thick;
+    let outline = [
+        (0.0, -0.5 * thick),
+        (face, -0.5 * thick),
+        (radius, -0.15 * thick),
+        (radius, 0.15 * thick),
+        (face, 0.5 * thick),
+        (0.0, 0.5 * thick),
+    ];
+    tipped(cut_round(&outline, sides, at, coat), quat_x(-FRAC_PI_2))
+}
+
+/// A ring of `radius`, `thick` its cord's own radius, in `mesh` sides of the
+/// cord by sides of the ring. It lies level; [`upright`] stands it up.
+pub(in crate::catalogue::items) fn hoop(
+    [radius, thick]: [f32; 2],
+    mesh: [u32; 2],
+    at: [f32; 3],
+    coat: impl Into<SovereignMaterialSettings>,
+) -> Generator {
+    let mut kind = torus(thick, radius, coat.into());
+    if let GeneratorKind::Torus {
+        minor_resolution,
+        major_resolution,
+        ..
+    } = &mut kind
+    {
+        [*minor_resolution, *major_resolution] = mesh;
+    }
+    prim(kind, at, id_quat())
+}
+
+/// A round limb through `stations` of x, y, z and thickness.
+pub(in crate::catalogue::items) fn limb(
+    stations: &[[f32; 4]],
+    mesh: [u32; 2],
+    coat: impl Into<SovereignMaterialSettings>,
+) -> Generator {
+    vine(stations, mesh, coat.into())
+}
+
+/// `part` with its rotation set to `turn`.
+pub(in crate::catalogue::items) fn tipped(mut part: Generator, turn: Fp4) -> Generator {
+    part.transform.rotation = turn;
+    part
+}
+
+/// The turn that stands a level [`hoop`] up to face the front.
+pub(in crate::catalogue::items) fn upright() -> Fp4 {
+    quat_x(FRAC_PI_2)
+}
+
+/// The turn that stands a level [`hoop`] up round a limb along X.
+pub(in crate::catalogue::items) fn round_x() -> Fp4 {
+    quat_mul(quat_y(FRAC_PI_2), upright())
+}
+
+/// A group of parts drawn round the origin, sized, turned and set down at
+/// `to`. The parts stay beside one another: a parent's scale would stretch
+/// what is nested in it.
+pub(in crate::catalogue::items) fn carried(
+    parts: Vec<Generator>,
+    to: [f32; 3],
+    turn: Fp4,
+    size: f32,
+) -> Vec<Generator> {
+    parts
+        .into_iter()
+        .map(|mut part| {
+            let t = &mut part.transform;
+            let from = t.translation.0.map(|along| along * size);
+            t.translation = Fp3(plus(to, turned(turn, from)));
+            t.rotation = quat_mul(turn, t.rotation);
+            t.scale = Fp3(t.scale.0.map(|side| side * size));
+            part
+        })
+        .collect()
 }

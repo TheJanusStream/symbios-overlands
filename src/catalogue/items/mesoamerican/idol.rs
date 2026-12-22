@@ -6,7 +6,8 @@
 use std::f32::consts::FRAC_PI_2;
 
 use crate::catalogue::items::util::{
-    firm, id_quat, lathe, nest, prim_scaled, quat_mul, quat_x, quat_y, quat_z, round,
+    block, boss, cushion, cut_round, firm, hoop, id_quat, lathe, limb, nest, prim_scaled, quat_mul,
+    quat_x, quat_y, quat_z, round, tipped, tooth, upright,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp, Fp3, Generator, SovereignMaterialSettings};
@@ -14,7 +15,6 @@ use crate::seeded_defaults::ThemeArchetype;
 
 use super::coats::{Coat, render};
 use super::figures::{Crest, flare};
-use super::masonry::{block, boss, cushion, cut_round, hoop, limb, tipped, tooth, upright};
 
 /// The top of the altar, and the middle of the god's head.
 const SEAT: f32 = 0.86;

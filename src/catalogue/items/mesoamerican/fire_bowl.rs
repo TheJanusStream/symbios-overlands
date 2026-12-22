@@ -7,7 +7,8 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
-    blade, firm, id_quat, nest, planted, quat_mul, quat_x, quat_y, quat_z, round, strut, turns,
+    blade, block, boss, cushion, cut_round, drum, firm, hoop, id_quat, limb, nest, planted,
+    quat_mul, quat_x, quat_y, quat_z, round, strut, thrown, tipped, turns,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
@@ -15,7 +16,6 @@ use crate::seeded_defaults::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fx;
-use super::masonry::{block, boss, cushion, cut_round, drum, hoop, limb, thrown, tipped};
 
 /// Where the bowl stands on its foot, and where the fire is.
 const BOWL_Y: f32 = 1.20;

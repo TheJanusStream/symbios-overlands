@@ -701,17 +701,19 @@ pub(in crate::catalogue::items) fn blob_components(kind: &GeneratorKind) -> usiz
 /// brazier coals, …), so escalation's broken-emissive ruin pass has something
 /// to snuff.
 pub(in crate::catalogue::items) fn has_emissive(g: &crate::pds::Generator) -> bool {
-    use crate::pds::GeneratorKind::*;
-    let own = match &g.kind {
-        Cuboid { common, .. }
-        | Cylinder { common, .. }
-        | Sphere { common, .. }
-        | Cone { common, .. }
-        | Torus { common, .. }
-        | Capsule { common, .. } => common.material.emission_strength.0 > 1.0,
-        _ => false,
-    };
-    own || g.children.iter().any(has_emissive)
+    emits_past(g, 1.0)
+}
+
+/// Whether any primitive of a built tree glows at all: a set's dead or
+/// unlit pieces do not.
+pub(in crate::catalogue::items) fn glows(g: &crate::pds::Generator) -> bool {
+    emits_past(g, 0.0)
+}
+
+fn emits_past(g: &crate::pds::Generator, strength: f32) -> bool {
+    let own = g.kind.material();
+    own.is_some_and(|m| m.emission_strength.0 > strength)
+        || g.children.iter().any(|child| emits_past(child, strength))
 }
 
 /// One axis-aligned face of a built primitive as [`assert_no_coplanar_faces`]

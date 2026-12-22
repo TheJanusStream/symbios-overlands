@@ -13,7 +13,9 @@
 use std::f32::consts::TAU;
 
 use crate::catalogue::items::fx::light::Lamp;
-use crate::catalogue::items::util::{attach, firm, id_quat};
+use crate::catalogue::items::util::{
+    attach, battered, boss, cushion, disc, drum, firm, hoop, id_quat, limb, slab, worn,
+};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
@@ -21,10 +23,7 @@ use crate::seeded_defaults::ThemeArchetype;
 use super::MESO_BAND;
 use super::coats::Coat;
 use super::figures::{Crest, PLUME, Plume, SERPENT, SerpentHead, serpent};
-use super::masonry::{
-    Stair, Tier, battered, blaze, boss, brazier, cushion, disc, drum, hoop, limb, palm_roof, slab,
-    worn,
-};
+use super::masonry::{Stair, Tier, blaze, brazier, palm_roof};
 
 /// Spacing circle the settlement keeps round the temple.
 const CLEARANCE: f32 = 14.0;

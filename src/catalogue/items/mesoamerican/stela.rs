@@ -5,7 +5,9 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use crate::catalogue::items::util::{attach, firm, footing, nest, plus, quat_x};
+use crate::catalogue::items::util::{
+    attach, battered, boss, cushion, cut_round, drum, firm, footing, limb, nest, plus, quat_x, worn,
+};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Generator, SovereignMaterialSettings};
 use crate::seeded_defaults::ThemeArchetype;
@@ -13,7 +15,7 @@ use crate::seeded_defaults::ThemeArchetype;
 use super::coats::{Coat, maize, render};
 use super::figures::{Crest, JAR, Jar, cob, flare};
 use super::fx;
-use super::masonry::{battered, boss, brazier, cushion, cut_round, drum, limb, worn};
+use super::masonry::brazier;
 
 /// The middle of the slab on Z, and its front, where the relief stands.
 const SLAB_Z: f32 = 0.45;

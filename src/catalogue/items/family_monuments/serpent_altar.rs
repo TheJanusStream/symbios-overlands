@@ -13,12 +13,11 @@ use std::f32::consts::TAU;
 use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::mesoamerican::coats::{Coat, maize};
 use crate::catalogue::items::mesoamerican::figures::{Crest, JAR, Jar, cob};
-use crate::catalogue::items::mesoamerican::masonry::{
-    battered, blaze, boss, brazier, cushion, hoop, limb, slab, tipped, tooth, upright, worn,
-};
+use crate::catalogue::items::mesoamerican::masonry::{blaze, brazier};
 use crate::catalogue::items::util::{
-    attach, blob_ellipsoid, blob_group, cone, firm, footing, id_quat, nest, pfp_panel, prim,
-    quat_mul, quat_x, quat_y,
+    attach, battered, blob_ellipsoid, blob_group, boss, cone, cushion, firm, footing, hoop,
+    id_quat, limb, nest, pfp_panel, prim, quat_mul, quat_x, quat_y, slab, tipped, tooth, upright,
+    worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;

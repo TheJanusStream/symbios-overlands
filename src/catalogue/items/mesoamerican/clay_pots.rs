@@ -5,7 +5,8 @@
 use std::f32::consts::TAU;
 
 use crate::catalogue::items::util::{
-    blade, finish, firm, id_quat, jitter, nest, planted, plus, round, textured,
+    blade, cushion, finish, firm, hoop, id_quat, jitter, nest, planted, plus, round, round_x,
+    textured, thrown, tipped, tooth,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Fp64, Generator, SovereignFabricConfig, SovereignTextureConfig};
@@ -13,7 +14,6 @@ use crate::seeded_defaults::ThemeArchetype;
 
 use super::coats::{Coat, maize, straw};
 use super::figures::{JAR, Jar, cob};
-use super::masonry::{cushion, hoop, round_x, thrown, tipped, tooth};
 
 /// The top of the mat.
 const MAT: f32 = 0.02;

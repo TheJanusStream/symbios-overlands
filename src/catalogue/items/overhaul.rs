@@ -12,6 +12,9 @@
 //!   in one place when it was filed) and [`assert_nothing_floats`] (#1571's
 //!   class of defect; [`assert_nothing_floats_but`] for an item meant to
 //!   float). The census below says which items fail them today.
+//! - **Checks a redrawn set passes as one** (2026-12-22, the owner's order
+//!   to redraw every theme's set): `RedrawnSet`, whose tests
+//!   `redrawn_set_tests!` writes into the theme's own `tests.rs`.
 //! - **Rows that name an item**: [`KNOWN_DEFECTS`], found in that item and
 //!   described well enough to fix; [`SOLID_MESHES_OWED`], the grammar
 //!   entries a visitor still walks through (#1572); [`TEXTURE_HINTS`],
@@ -103,6 +106,167 @@ pub(in crate::catalogue::items) fn assert_nothing_floats_but(
         );
     }
 }
+
+/// A theme's set, redrawn as one (#972): what each of its pieces keeps,
+/// checked over the whole set at once. Its street buildings are not named
+/// here; [`street`](super::street) checks them.
+///
+/// [`redrawn_set_tests!`] makes the tests.
+#[cfg(test)]
+pub(in crate::catalogue::items) struct RedrawnSet {
+    /// Every built piece of the set, its gate, its monument and the family
+    /// pieces drawn with it.
+    pub pieces: &'static [&'static dyn super::CatalogueEntry],
+    /// Pieces that reach past their plot on purpose, and by how many metres:
+    /// a causeway, a pier. Say beside each why.
+    pub reaching: &'static [(&'static str, f32)],
+    /// Parts that float on purpose, by slug, each a node path as
+    /// [`assert_nothing_floats_but`] names it. Say beside each why.
+    pub floating: &'static [(&'static str, &'static [&'static [usize]])],
+}
+
+#[cfg(test)]
+impl RedrawnSet {
+    /// `check` on every piece: all that fail it are named, not only the
+    /// first.
+    fn on_every_piece(&self, check: impl Fn(&dyn super::CatalogueEntry, &Generator)) {
+        let failed: Vec<&str> = self
+            .pieces
+            .iter()
+            .filter(|entry| {
+                let tree = entry.build("did:plc:test");
+                let held = std::panic::AssertUnwindSafe(|| check(**entry, &tree));
+                std::panic::catch_unwind(held).is_err()
+            })
+            .map(|entry| entry.slug())
+            .collect();
+        assert!(failed.is_empty(), "see above: {}", failed.join(", "));
+    }
+
+    /// Every piece is as authored after the sanitiser has read it: no spine
+    /// past its 16 stations, none thinner than its thinnest, no mesh too
+    /// fine.
+    pub fn survives_the_sanitiser(&self) {
+        self.on_every_piece(|entry, tree| super::util::assert_sanitize_stable(tree, entry.slug()));
+    }
+
+    /// No faces drawn in one place, nothing that hangs in the air, no tilted
+    /// part with children of its own.
+    pub fn stands_whole(&self) {
+        self.on_every_piece(|entry, tree| {
+            super::util::assert_no_tilted_parents(tree, entry.slug());
+            assert_no_z_fighting(tree, entry.slug());
+            let meant = self.floating.iter().find(|(slug, _)| *slug == entry.slug());
+            assert_nothing_floats_but(tree, entry.slug(), meant.map_or(&[], |(_, paths)| paths));
+        });
+    }
+
+    /// A piece's record holds inside the budget a publish keeps it to, in a
+    /// calm world and at both ends of what a room's fortunes do to its
+    /// materials.
+    pub fn fits_its_record(&self) {
+        use crate::pds::record_size::{SOFT_RECORD_BUDGET_BYTES, serialized_record_bytes};
+        self.on_every_piece(|entry, tree| {
+            for [prosperity, escalation] in [[0.5, 0.0], [0.0, 1.0], [1.0, 1.0], [0.0, 0.5]] {
+                let mut worn = tree.clone();
+                crate::pds::material_finish::apply_socio_finish(&mut worn, prosperity, escalation);
+                crate::pds::ruin::apply_ruin_level(&mut worn, escalation, 7, None);
+                let bytes = serialized_record_bytes(&worn).expect("serialises");
+                assert!(
+                    bytes <= SOFT_RECORD_BUDGET_BYTES,
+                    "{} at {prosperity}/{escalation}: {bytes} B over the record budget",
+                    entry.slug()
+                );
+            }
+        });
+    }
+
+    /// A piece stays on its own plot: nothing solid reaches past the circle
+    /// the settlement keeps round it.
+    pub fn keeps_to_its_plot(&self) {
+        self.on_every_piece(|entry, tree| {
+            let past = self.reaching.iter().find(|(slug, _)| *slug == entry.slug());
+            let clearance = entry.footprint().clearance + past.map_or(0.0, |(_, metres)| *metres);
+            for part in super::util::placed(tree) {
+                if matches!(part.node.kind, GeneratorKind::Gateway { .. }) {
+                    continue;
+                }
+                let solid = part.node.kind.common().is_some_and(|c| c.solid);
+                let Some(drawn) = part.drawn.as_ref().filter(|_| solid) else {
+                    continue;
+                };
+                let reach = [drawn.min, drawn.max]
+                    .map(|corner| corner.x.abs().max(corner.z.abs()))
+                    .into_iter()
+                    .fold(0.0, f32::max);
+                assert!(
+                    reach <= clearance + 0.3,
+                    "{}: a solid part reaches {reach} m, past its {clearance} m",
+                    entry.slug()
+                );
+            }
+        });
+    }
+
+    /// What spins or sways has no collider, and neither has anything that
+    /// hangs from it: a visitor would meet a shape that is not where it is
+    /// drawn.
+    pub fn moves_nothing_solid(&self) {
+        fn walk<'a>(node: &'a Generator, visit: &mut impl FnMut(&'a Generator)) {
+            visit(node);
+            for child in &node.children {
+                walk(child, visit);
+            }
+        }
+        self.on_every_piece(|entry, tree| {
+            walk(tree, &mut |node| {
+                if node.swell.is_none() && node.spin.is_none() {
+                    return;
+                }
+                walk(node, &mut |part| {
+                    assert!(
+                        part.kind.common().is_none_or(|c| !c.solid),
+                        "{}: a solid part moves",
+                        entry.slug()
+                    );
+                });
+            });
+        });
+    }
+}
+
+/// The tests of a [`RedrawnSet`], one for each thing its pieces keep.
+#[cfg(test)]
+macro_rules! redrawn_set_tests {
+    ($set:expr) => {
+        #[test]
+        fn every_piece_survives_the_sanitiser() {
+            $set.survives_the_sanitiser();
+        }
+
+        #[test]
+        fn every_piece_stands_whole() {
+            $set.stands_whole();
+        }
+
+        #[test]
+        fn every_piece_fits_its_record() {
+            $set.fits_its_record();
+        }
+
+        #[test]
+        fn nothing_solid_leaves_its_plot() {
+            $set.keeps_to_its_plot();
+        }
+
+        #[test]
+        fn nothing_that_moves_is_solid() {
+            $set.moves_nothing_solid();
+        }
+    };
+}
+#[cfg(test)]
+pub(in crate::catalogue::items) use redrawn_set_tests;
 
 /// Defects found in one item, each fixed by that item's overhaul: (slug,
 /// where it was found, what is wrong and the fix that was tried). Delete a
