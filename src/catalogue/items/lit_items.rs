@@ -90,6 +90,7 @@ const LIT: &[(&str, &str)] = &[
     ("barrel_fire", "1F"),
     ("watch_post", "1F"),
     ("lantern", "1B"),
+    ("market_stall", "1B"),
     ("ancient_gateway", "2F"),
     ("ancient_monument", "2F"),
     ("civic_gateway", "2B"),

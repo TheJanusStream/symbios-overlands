@@ -261,17 +261,6 @@ pub(super) fn bronze(color: [f32; 3]) -> SovereignMaterialSettings {
     }
 }
 
-/// Matte foliage - hedges, flower-bed leaves, planter greenery. Left
-/// flat-colour: a tiling surface texture only muddies a small leaf clump.
-pub(super) fn foliage(color: [f32; 3]) -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        base_color: Fp3(color),
-        roughness: Fp(0.8),
-        metallic: Fp(0.0),
-        ..Default::default()
-    }
-}
-
 // Shared colours.
 pub(super) const WOOD: [f32; 3] = [0.42, 0.27, 0.14];
 pub(super) const WOOD_GREY: [f32; 3] = [0.39, 0.36, 0.31];
