@@ -184,7 +184,8 @@ pub struct WaterPlaneIndex(pub usize);
 ///
 /// Cleared and rebuilt on full compile passes; incremental rebuilds
 /// drop and re-add only the planes whose owning placement changed (see
-/// [`WaterPlane::owner`]). Nothing else mutates it.
+/// [`WaterPlane::owner`]). A world's games withhold the planes of the pieces
+/// they hide ([`Self::withhold`], #2023). Nothing else mutates it.
 #[derive(Resource, Default, Debug, Clone)]
 pub struct WaterSurfaces {
     pub planes: Vec<WaterPlane>,
@@ -237,6 +238,10 @@ pub struct WaterPlane {
     /// the lakes and Berlin's bodies: water all the way down, as every plane
     /// was before there were bottoms.
     pub depth: Option<f32>,
+    /// Whether a game hides the piece whose water this is (#2023): nobody
+    /// swims or floats in it while it is not drawn. Written by
+    /// [`WaterSurfaces::withhold`] alone; a plane is spawned holding water.
+    pub withheld: bool,
 }
 
 impl WaterPlane {
@@ -246,9 +251,19 @@ impl WaterPlane {
     pub const NO_OWNER: usize = usize::MAX;
 
     /// Whether world `(x, z)` lies where the plane is water: inside a
-    /// body's cells, where it has them (#1726).
+    /// body's cells, where it has them (#1726), and nowhere while a game
+    /// hides it (#2023).
     fn holds(&self, x: f32, z: f32) -> bool {
-        self.cells.as_ref().is_none_or(|cells| cells.holds(x, z))
+        !self.withheld && self.cells.as_ref().is_none_or(|cells| cells.holds(x, z))
+    }
+
+    /// Whether a game hiding the pieces placed by `owners` hides this water
+    /// (#2023): the water of one of them, drawn under its anchor. A lake, or
+    /// one of Berlin's bodies, stands in the world's own frame apart from
+    /// its anchor (`world_builder::material::spawn_water_body`), so it stays
+    /// drawn, and stays water, whatever is hidden.
+    fn hidden_with(&self, owners: &std::collections::HashSet<usize>) -> bool {
+        self.cells.is_none() && owners.contains(&self.owner)
     }
 
     /// Whether world `(x, z)` lies where the plane's level is the water's:
@@ -340,6 +355,22 @@ pub struct WaterQuery {
 const YAW_ONLY_EPS: f32 = 1.0 - 0.9962;
 
 impl WaterSurfaces {
+    /// Withhold the water of the pieces the placements `owners` place, and
+    /// give back all other water (#2023). Written only where it differs, so
+    /// the registry is left unstamped by a call that changes nothing.
+    pub(crate) fn withhold(surfaces: &mut ResMut<Self>, owners: &std::collections::HashSet<usize>) {
+        if surfaces
+            .planes
+            .iter()
+            .all(|plane| plane.withheld == plane.hidden_with(owners))
+        {
+            return;
+        }
+        for plane in &mut surfaces.planes {
+            plane.withheld = plane.hidden_with(owners);
+        }
+    }
+
     /// Returns the highest water surface whose XZ rectangle (in its own
     /// local frame) contains the projection of the given world XZ point,
     /// along with that surface's world-space Y at the projection. Stacked
@@ -386,7 +417,9 @@ impl WaterSurfaces {
     /// `ground` is the ground's height at the centre, where it is known: a
     /// built piece's pool over it counts only where that ground is no lower
     /// than the pool's bottom (#1949) - a scatter on the floor under a
-    /// raised pool is not under its water. Unknown, it counts.
+    /// raised pool is not under its water. Unknown, it counts. A pool a game
+    /// hides counts as it does shown (#2023): what grows where is the
+    /// record's, the same for every visitor whatever their game has done.
     pub fn for_scatter(&self, centre: Vec2, ground: Option<f32>) -> ScatterWater {
         ScatterWater {
             centre: self
@@ -627,6 +660,7 @@ mod tests {
             owner: WaterPlane::NO_OWNER,
             cells: None,
             depth: None,
+            withheld: false,
         }
     }
 
@@ -655,6 +689,7 @@ mod tests {
             owner: WaterPlane::NO_OWNER,
             cells: Some(lake.cells.clone()),
             depth: None,
+            withheld: false,
         };
         let surfaces = WaterSurfaces {
             planes: vec![flat_plane(2.0, Vec2::splat(30.0)), lake_plane],
@@ -844,6 +879,7 @@ mod tests {
             owner: WaterPlane::NO_OWNER,
             cells: None,
             depth: None,
+            withheld: false,
         };
         let surfaces = WaterSurfaces {
             planes: vec![plane],
@@ -864,6 +900,7 @@ mod tests {
             owner: WaterPlane::NO_OWNER,
             cells: None,
             depth: None,
+            withheld: false,
         };
         let surfaces = WaterSurfaces {
             planes: vec![plane],
@@ -886,6 +923,7 @@ mod tests {
             owner: WaterPlane::NO_OWNER,
             cells: None,
             depth: None,
+            withheld: false,
         }
     }
 
@@ -982,6 +1020,7 @@ mod tests {
             owner: WaterPlane::NO_OWNER,
             cells: None,
             depth: None,
+            withheld: false,
         };
         let surfaces = WaterSurfaces {
             planes: vec![plane],
@@ -1031,6 +1070,7 @@ mod tests {
                     owner: WaterPlane::NO_OWNER,
                     cells: None,
                     depth: None,
+                    withheld: false,
                 },
             ],
         };
@@ -1054,6 +1094,7 @@ mod tests {
                     owner: WaterPlane::NO_OWNER,
                     cells: None,
                     depth: None,
+                    withheld: false,
                 },
             ],
         };

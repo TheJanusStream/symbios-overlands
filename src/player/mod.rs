@@ -85,7 +85,7 @@ mod car;
 pub(crate) mod emote;
 pub(crate) mod flight;
 pub(crate) mod gait;
-mod helicopter;
+pub(crate) mod helicopter;
 mod hotswap;
 mod hover_boat;
 pub mod humanoid;

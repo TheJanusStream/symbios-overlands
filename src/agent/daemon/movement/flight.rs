@@ -19,7 +19,8 @@
 //! whatever it finds standing in its way; stops over the point; and comes
 //! down on it. It never ends in the air (owner, 2026-09-23): a flight that
 //! arrives has landed, on whatever is under the point - the ground, a roof,
-//! or water, which it stops on rather than sinks into.
+//! or water, which it stops on rather than sinks into, a little over it where
+//! the bottom is close under (#2026).
 //!
 //! A follow ([`escort`]) flies [`ESCORT_HEIGHT_M`] up after the player,
 //! keeping its distance, and lands beside them once they have stood still a
@@ -28,7 +29,8 @@
 //!
 //! A flight is `stuck` when the body gets nowhere - neither moves nor turns -
 //! for as long as a walk may, and never by how far it still has to go: a
-//! take-off, a swing and a landing close no distance at all.
+//! take-off, a swing and a landing close no distance at all. A landing that
+//! touches down and never comes to rest is `stuck` too, in the end (#2026).
 
 use bevy::prelude::*;
 
@@ -36,14 +38,17 @@ use crate::config::agent::{
     ALTITUDE_GAIN, APPROACH_BRAKE_SHARE, APPROACH_STOP_SHORT_M, ARRIVE_FLYING_M, CLIMB_BAND,
     CRUISE_CLEARANCE_M, CRUISE_HEIGHT_M, CRUISE_LOOKAHEAD_M, CRUISE_SAMPLE_M, ESCORT_HEIGHT_M,
     ESCORT_ROOM_M, FACE_SETTLE_SECS, FACE_TOLERANCE_DEG, FOLLOW_SLACK_M, LAND_BESIDE_AFTER_SECS,
-    LAND_OVER_SPEED, LAND_SINK_M, LAND_SLIDE_GAIN, LAND_SLIDE_SPEED, NOSE_HOLD_WITHIN_M,
-    OBSTACLE_MARGIN_M, OBSTACLE_SWEEP_M, PLAYER_STILL_M, PROGRESS_STEP_M, PROGRESS_TURN_DEG,
-    STUCK_AFTER_SECS, SURFACE_M, SWING_FIRST_DEG, TAKE_OFF_WITHIN_M, THRUST_BAND,
-    TOUCHDOWN_HEIGHT_M, TOUCHDOWN_SECS, TOUCHDOWN_SPIN_RAD_S, TOUCHDOWN_STILL_M,
+    LAND_OVER_SPEED, LAND_SINK_M, LAND_SLIDE_GAIN, LAND_SLIDE_SPEED, LAND_WITHIN_SECS,
+    NOSE_HOLD_WITHIN_M, OBSTACLE_MARGIN_M, OBSTACLE_SWEEP_M, PLAYER_STILL_M, PROGRESS_STEP_M,
+    PROGRESS_TURN_DEG, STUCK_AFTER_SECS, SURFACE_M, SWING_FIRST_DEG, TAKE_OFF_WITHIN_M,
+    THRUST_BAND, TOUCHDOWN_HEIGHT_M, TOUCHDOWN_SECS, TOUCHDOWN_SPIN_RAD_S, TOUCHDOWN_STILL_M,
     WATER_COAST_FROM_M, WATER_REST_M, YAW_DEAD_ZONE_DEG,
 };
 use crate::pds::HelicopterParams;
 
+use crate::player::helicopter::{LAND_NORMAL_Y, NEAR_GROUND_M};
+
+use super::sense::FOOTPRINT_SHARE;
 use super::{TurnPhase, heading_off};
 
 /// A rotorcraft's handling, from its record: what a flight has to know to
@@ -63,17 +68,31 @@ pub(super) struct Rotor {
     /// How far the body reaches out from its middle over the ground (m):
     /// the corner of its chassis.
     reach: f32,
+    /// How far over anything solid it stops on water (m, #2026).
+    water_clearance: f32,
 }
 
 impl Rotor {
     pub(super) fn of(params: &HelicopterParams) -> Self {
         let [half_width, _, half_length] = params.chassis_half_extents.0;
+        let reach = half_width.hypot(half_length);
+        // A rotorcraft lets go of its lift this near anything solid under
+        // one of its corners, on ground no steeper than it lands on: over
+        // water it has to come to rest - within `WATER_REST_M` of where it
+        // means to - further off than that. What is under it is measured
+        // with a footprint short of its corners, and a shore rises on to
+        // them past it.
+        let past_the_footprint = reach * (1.0 - FOOTPRINT_SHARE);
+        let steepest = LAND_NORMAL_Y.acos().tan();
+        let water_clearance =
+            NEAR_GROUND_M + WATER_REST_M + past_the_footprint * steepest + SURFACE_M;
         Self {
             cyclic_accel: params.cyclic_force.0 / params.mass.0.max(0.1),
             vertical_speed: params.vertical_speed.0,
             linear_damping: params.linear_damping.0,
             angular_damping: params.angular_damping.0,
-            reach: half_width.hypot(half_length),
+            reach,
+            water_clearance,
         }
     }
 }
@@ -99,6 +118,9 @@ pub(super) struct Craft {
     pub(super) below: f32,
     /// What is below it is water, which holds nothing up.
     pub(super) on_water: bool,
+    /// Where its underside would be once it had come down onto something
+    /// solid, through any water: `below`, where that is no water.
+    pub(super) solid: f32,
 }
 
 impl Craft {
@@ -112,6 +134,23 @@ impl Craft {
     /// needs no landing.
     pub(super) fn down(&self) -> bool {
         self.height() <= TOUCHDOWN_HEIGHT_M
+    }
+
+    /// What it lands on: how high its underside is above that (m), and
+    /// whether that is water, which it stops on rather than touches. Where
+    /// something solid is close under the water - a shore, a ledge - it stops
+    /// clear of that (`Rotor::water_clearance`): nearer, its lift lets go and
+    /// it drops onto it, and off it into whatever is beside it (#2026). Once
+    /// it is `standing` on something solid it is on that, water or no.
+    fn landing_on(&self, standing: bool, rotor: &Rotor) -> (f32, bool) {
+        if standing {
+            (self.underside - self.solid, false)
+        } else if self.on_water {
+            let stops_at = self.below.max(self.solid + rotor.water_clearance);
+            (self.underside - stops_at, true)
+        } else {
+            (self.height(), false)
+        }
     }
 }
 
@@ -140,6 +179,10 @@ pub(super) enum Phase {
     Landing {
         spot: Vec2,
         resting: Option<(f64, Vec3)>,
+        /// It has touched dry ground, and lands there while it stays on it:
+        /// a long body settling flat on a shore reaches down it into the
+        /// water, and is not to climb off again for that (#2026).
+        standing: bool,
     },
     /// Down beside the player it follows, waiting for them to move.
     Landed,
@@ -208,6 +251,8 @@ pub(super) struct Flight {
     player_still: Option<(Vec2, f64)>,
     /// Climbing, or gone up, over something in the way.
     over: Option<Over>,
+    /// Coming down to a point: when it was first down, landed or not.
+    first_down: Option<f64>,
 }
 
 impl Flight {
@@ -217,7 +262,26 @@ impl Flight {
             still: Stillness::new(craft, now),
             player_still: None,
             over: None,
+            first_down: None,
         }
+    }
+
+    /// Whether it has been landing for [`LAND_WITHIN_SECS`] since it was
+    /// first down and has not come to rest: what `stuck` does not see, since
+    /// a body that hops off what it lands on gets somewhere (#2026). Said
+    /// only when it is down again and not on its way up, nor under water: the
+    /// flight ends there, its keys let go.
+    fn never_settles(&mut self, rotor: &Rotor, craft: &Craft, now: f64) -> bool {
+        let Phase::Landing { standing, .. } = self.phase else {
+            return false;
+        };
+        let (height, on_water) = craft.landing_on(standing, rotor);
+        let down = height <= TOUCHDOWN_HEIGHT_M && (!on_water || height >= -TOUCHDOWN_HEIGHT_M);
+        if !down {
+            return false;
+        }
+        let since = *self.first_down.get_or_insert(now);
+        now - since >= LAND_WITHIN_SECS && craft.velocity.y <= 0.0
     }
 
     /// A flight coming straight down where the body is.
@@ -226,6 +290,7 @@ impl Flight {
             phase: Phase::Landing {
                 spot: craft.position.xz(),
                 resting: None,
+                standing: false,
             },
             ..Self::new(craft, now)
         }
@@ -265,10 +330,15 @@ pub(super) fn fly_to(
         flight.phase = Phase::Landing {
             spot: target,
             resting: None,
+            standing: false,
         };
     }
     let keys = match &mut flight.phase {
-        Phase::Landing { spot, resting } => match come_down(rotor, craft, *spot, resting, now) {
+        Phase::Landing {
+            spot,
+            resting,
+            standing,
+        } => match come_down(rotor, craft, *spot, resting, standing, now) {
             Some(keys) => keys,
             None => return Flown::Landed,
         },
@@ -306,7 +376,7 @@ pub(super) fn fly_to(
             )
         }
     };
-    if flight.still.nowhere_for_too_long(craft, now) {
+    if flight.still.nowhere_for_too_long(craft, now) || flight.never_settles(rotor, craft, now) {
         return Flown::Stuck;
     }
     Flown::Hold(keys)
@@ -356,6 +426,7 @@ pub(super) fn escort(
             flight.phase = Phase::Landing {
                 spot: craft.position.xz(),
                 resting: None,
+                standing: false,
             };
         }
         _ => {}
@@ -364,11 +435,14 @@ pub(super) fn escort(
     let mut landed = false;
     let keys = match &mut flight.phase {
         Phase::Landed => Vec::new(),
-        Phase::Landing { spot, resting } => come_down(rotor, craft, *spot, resting, now)
-            .unwrap_or_else(|| {
-                landed = true;
-                Vec::new()
-            }),
+        Phase::Landing {
+            spot,
+            resting,
+            standing,
+        } => come_down(rotor, craft, *spot, resting, standing, now).unwrap_or_else(|| {
+            landed = true;
+            Vec::new()
+        }),
         Phase::TakingOff | Phase::Cruising => {
             closing = gap > keep;
             let course = offset / gap.max(f32::EPSILON);
@@ -521,15 +595,21 @@ fn come_down(
     craft: &Craft,
     spot: Vec2,
     resting: &mut Option<(f64, Vec3)>,
+    standing: &mut bool,
     now: f64,
 ) -> Option<Vec<KeyCode>> {
     let offset = spot - craft.position.xz();
     let over_the_spot = offset.length() <= ARRIVE_FLYING_M;
     let vy = craft.velocity.y;
-    let height = craft.height();
+    let (height, on_water) = craft.landing_on(*standing, rotor);
+    *standing = if *standing {
+        height <= TOUCHDOWN_HEIGHT_M
+    } else {
+        !on_water && height <= SURFACE_M
+    };
     // Drifted off the spot: stop coming down until back over it.
     let key = if over_the_spot {
-        landing_key(height, vy, craft.on_water, rotor)
+        landing_key(height, vy, on_water, rotor)
     } else {
         climb_key(vy, 0.0)
     };
@@ -540,7 +620,7 @@ fn come_down(
     // is that it has stopped tipping - about a level axis; a turn on the
     // spot is not tipping - not how level it is.
     let settled = craft.spin.with_y(0.0).length() <= TOUCHDOWN_SPIN_RAD_S;
-    let could_be_down = over_the_spot && settled && craft.down();
+    let could_be_down = over_the_spot && settled && height <= TOUCHDOWN_HEIGHT_M;
     match *resting {
         Some((since, at)) if could_be_down && craft.position.distance(at) <= TOUCHDOWN_STILL_M => {
             if now - since >= TOUCHDOWN_SECS {
@@ -930,6 +1010,7 @@ mod tests {
                 owner: WaterPlane::NO_OWNER,
                 cells: None,
                 depth: None,
+                withheld: false,
             }],
         });
     }
@@ -958,6 +1039,204 @@ mod tests {
                 "from {start}: on the surface at 6 m ten seconds later, not at {underside:.2}"
             );
         }
+    }
+
+    /// The two craft a landing by water is tried with (#2026): the stand-in,
+    /// and Hypha's own small airship, which is what hopped.
+    fn by_the_water() -> [(&'static str, AvatarRecord, Rotor); 2] {
+        use crate::pds::{Fp, Fp3};
+        let (stand_in, rotor) = airship();
+        let mut hers = stand_in.clone();
+        let params = HelicopterParams {
+            chassis_half_extents: Fp3([0.95, 0.715, 0.95]),
+            mass: Fp(71.0478),
+            linear_damping: Fp(0.8),
+            angular_damping: Fp(4.0),
+            hover_thrust: Fp(696.9792),
+            vertical_speed: Fp(6.0),
+            cyclic_force: Fp(568.3827),
+            strafe_force: Fp(511.5443),
+            yaw_torque: Fp(497.3348),
+            stabilize_torque: Fp(800.0),
+        };
+        let her_rotor = Rotor::of(&params);
+        hers.locomotion = LocomotionConfig::Helicopter(Box::new(params));
+        [("the stand-in", stand_in, rotor), ("hers", hers, her_rotor)]
+    }
+
+    /// Land on (0.5, 0.5) from `start` m up over what `lay` puts there, with
+    /// the water at `water`: what is wrong with it, if anything. It has to
+    /// land within 15 s - and, let go, to stay where it did - and to be on
+    /// the ground it met dry, or on the water: not in it, and no further over
+    /// it than its clearance from what is under the water asks.
+    fn wrong_landing(
+        record: &AvatarRecord,
+        rotor: &Rotor,
+        start: f32,
+        water: f32,
+        lay: impl Fn(&mut FlightBench),
+    ) -> Option<String> {
+        let mut bench = FlightBench::new(record, Vec3::new(0.0, start, 0.0)).aloft();
+        lay(&mut bench);
+        flood(&mut bench, water);
+        let (end, trace) = fly(&mut bench, rotor, Vec2::new(0.5, 0.5), 60.0);
+        let took = trace.last().map_or(0.0, |s| s.t);
+        if end != Some(Flown::Landed) || took > 15.0 {
+            return Some(format!("{end:?} after {took:.1} s"));
+        }
+        let landed_at = bench.position();
+        for _ in 0..(10 * 64) {
+            bench.step();
+        }
+        let moved = bench.position().distance(landed_at);
+        if moved > 0.35 {
+            return Some(format!("moved {moved:.2} m once landed"));
+        }
+        let (craft, ()) = frame(&mut bench, |_, _| ());
+        let on_the_ground = craft.underside - craft.solid < 0.05;
+        let over = craft.underside - water;
+        let on_the_water =
+            (-2.0 * WATER_REST_M..=rotor.water_clearance + 2.0 * WATER_REST_M).contains(&over);
+        (!on_the_ground && !on_the_water)
+            .then(|| format!("neither on the ground nor on the water: {over:.2} m over it"))
+    }
+
+    /// THE CASE THAT ASKED FOR THIS (#2026, live session 33): sent to a pool's
+    /// edge, Hypha's airship came within its own lift's reach of the shore
+    /// under the water, dropped onto it, took that for sinking and climbed
+    /// away, came down and dropped again, and its walk-to never ended. From
+    /// several heights - where in the last metre it lets go is what decided
+    /// it - over a shore falling away under the point gently and steeply,
+    /// from dry with the water lapping at its low end to deep.
+    #[test]
+    fn a_landing_at_the_waters_edge_ends_and_stays() {
+        let mut wrong = Vec::new();
+        for (whose, record, rotor) in &by_the_water() {
+            for slope in [0.0_f32, 1.0, 3.0, 8.0, 15.0, 25.0] {
+                for depth in [-3.0, -0.4, -0.1, 0.02, 0.1, 0.3, 0.5, 0.7, 1.2, 2.5] {
+                    for start in [12.0, 14.4, 17.3, 20.9] {
+                        // The shore passes the origin at 5 m.
+                        let shore = |bench: &mut FlightBench| {
+                            let tilt = Quat::from_rotation_x(-slope.to_radians());
+                            bench.block(
+                                Transform::from_translation(
+                                    Vec3::new(0.0, 5.0, 0.0) - tilt * Vec3::Y * 2.0,
+                                )
+                                .with_rotation(tilt),
+                                Vec3::new(40.0, 2.0, 40.0),
+                            );
+                            bench.ground(move |xz| 5.0 + slope.to_radians().tan() * xz.y);
+                        };
+                        if let Some(what) = wrong_landing(record, rotor, start, 5.0 + depth, shore)
+                        {
+                            wrong.push(format!(
+                                "{whose}, {slope} degrees, {depth} m, from {start} m: {what}"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    /// A ledge close under the water at one end of the body, and deep water
+    /// under the rest: it stops on the water, clear of the ledge, and never
+    /// drops an end onto it to slide off into the deep.
+    #[test]
+    fn a_ledge_under_the_water_is_kept_clear_of() {
+        let mut wrong = Vec::new();
+        for (whose, record, rotor) in &by_the_water() {
+            for overlap in [0.3, 0.6, 1.0] {
+                for under in [0.02, 0.15, 0.3, 0.45, 0.6, 1.0] {
+                    for start in [18.0, 20.4, 23.3, 26.9] {
+                        let LocomotionConfig::Helicopter(params) = &record.locomotion else {
+                            panic!("an airship");
+                        };
+                        let nose = params.chassis_half_extents.0[2];
+                        // Water at 8 m over the bench's floor, and the ledge
+                        // `overlap` m in under the nose, which looks down -Z.
+                        let ledge = |bench: &mut FlightBench| {
+                            bench.block(
+                                Transform::from_xyz(
+                                    0.0,
+                                    8.0 - under - 2.0,
+                                    0.5 - nose + overlap - 10.0,
+                                ),
+                                Vec3::new(20.0, 2.0, 10.0),
+                            );
+                        };
+                        if let Some(what) = wrong_landing(record, rotor, start, 8.0, ledge) {
+                            wrong.push(format!(
+                                "{whose}, {overlap} m over a ledge {under} m under, from {start} m: \
+                                 {what}"
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    /// On the edge of a dry quay beside deep water a craft may tip off, and
+    /// get back up or not: one way or the other its landing ends (#2026).
+    #[test]
+    fn a_landing_on_a_quays_edge_ends() {
+        for (whose, record, rotor) in &by_the_water() {
+            for (overlap, over) in [(0.3, 0.3), (0.6, 0.3), (0.6, 1.0)] {
+                let mut bench = FlightBench::new(record, Vec3::new(0.0, 20.0, 0.0)).aloft();
+                let LocomotionConfig::Helicopter(params) = &record.locomotion else {
+                    panic!("an airship");
+                };
+                let nose = params.chassis_half_extents.0[2];
+                bench.block(
+                    Transform::from_xyz(0.0, 8.0 + over - 2.0, 0.5 - nose + overlap - 10.0),
+                    Vec3::new(20.0, 2.0, 10.0),
+                );
+                flood(&mut bench, 8.0);
+                let (end, trace) = fly(&mut bench, rotor, Vec2::new(0.5, 0.5), 60.0);
+                assert!(
+                    matches!(end, Some(Flown::Landed | Flown::Stuck)),
+                    "{whose}, {overlap} m over a quay {over} m high: {end:?}, {:?}",
+                    trace.last()
+                );
+            }
+        }
+    }
+
+    /// Whatever keeps a body from coming to rest on what it lands on - it
+    /// hops here, half a metre and more, so it is always getting somewhere -
+    /// the landing ends, `stuck`, a while after it was first down.
+    #[test]
+    fn a_landing_that_never_settles_is_given_up() {
+        let (_, rotor) = airship();
+        let mut flight = None;
+        let mut first_down = None;
+        for frame in 0..3600 {
+            let now = f64::from(frame) * FRAME;
+            // Down from 30 m, then hopping: up to 0.9 m and back in 2 s.
+            let height = (30.0 - 5.0 * now as f32)
+                .max(0.9 * (now * std::f64::consts::PI).sin().abs() as f32);
+            let body = craft(Vec3::new(0.0, height, 0.0), Vec3::NEG_Z);
+            if height <= TOUCHDOWN_HEIGHT_M {
+                first_down.get_or_insert(now);
+            }
+            let flight = flight.get_or_insert_with(|| Flight::landing(&body, now));
+            match fly_to(&rotor, flight, &body, &Level(0.0), Vec2::ZERO, now) {
+                Flown::Hold(_) => {}
+                ended => {
+                    assert_eq!(ended, Flown::Stuck);
+                    let after = now - first_down.expect("down before it ended");
+                    assert!(
+                        (after - LAND_WITHIN_SECS).abs() < 0.1,
+                        "given up {after:.1} s after it was first down"
+                    );
+                    return;
+                }
+            }
+        }
+        panic!("two minutes on, it is landing still");
     }
 
     const SLOPE_DEG: f32 = 15.0;
@@ -1197,6 +1476,7 @@ mod tests {
             underside: position.y,
             below: 0.0,
             on_water: false,
+            solid: 0.0,
         }
     }
 

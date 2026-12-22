@@ -782,6 +782,7 @@ pub(crate) fn run_at_frame_rate(
                 owner: crate::water::WaterPlane::NO_OWNER,
                 cells: None,
                 depth: None,
+                withheld: false,
             })
             .into_iter()
             .collect(),

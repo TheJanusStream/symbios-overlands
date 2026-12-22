@@ -28,6 +28,11 @@ use super::geometry::ZoneVolume;
 /// car's length, near enough to enter it at once.
 pub const START_LEAD_M: f32 = 3.0;
 
+/// The nearest its start's volume a body is set down (m), where the world's
+/// edge leaves it less room than [`START_LEAD_M`] (#2018): its centre, which
+/// is what enters a volume, clear of the volume.
+pub const EDGE_LEAD_M: f32 = 0.5;
+
 /// A target nearer the start's centre than this, across the ground (m),
 /// names no way through it: the finish of a lap arch is the start's own
 /// volume.
@@ -101,6 +106,76 @@ pub fn spot_before(
     })
 }
 
+/// `spot`, which [`spot_before`] found before the start that
+/// `world_from_node` places with `volume`, held inside a world whose ground
+/// runs `half` metres out from the origin along either axis (#2018). A body
+/// set down is held inside it anyway, x and z each on its own
+/// ([`crate::player::deck_under`]): a spot past the edge was moved into the
+/// start it was to stand before, or aside of the way through it, and going
+/// ahead began no run.
+///
+/// Where the edge comes nearer than [`START_LEAD_M`], the spot is moved up to
+/// it along the way through; nearer than [`EDGE_LEAD_M`], or with the volume
+/// leaning over the spot, no body fits behind the start, and the spot is
+/// taken on its other side, facing back through it: going ahead begins the
+/// run there too, and the runner turns round for the first gate. A start
+/// with no room on either side keeps `spot`.
+fn kept_inside(
+    world_from_node: &Affine3A,
+    volume: &ZoneVolume,
+    spot: StartSpot,
+    half: f32,
+) -> StartSpot {
+    let centre = world_from_node.transform_point3(volume.centre_local());
+    let full = centre.xz().distance(spot.at.xz());
+    let least = full - START_LEAD_M + EDGE_LEAD_M;
+    // How far from the centre along `way` the spot goes: as near `full` as
+    // the world holds it, if that is no nearer than `least`.
+    let spot_along = |way: Vec2| {
+        let (enters, leaves) = inside_along(centre.xz(), way, half)?;
+        let far = full.min(leaves);
+        if far < least.max(enters) {
+            return None;
+        }
+        let xz = centre.xz() + way * far;
+        let at = Vec3::new(xz.x, spot.at.y, xz.y);
+        // `least` is measured at the volume's centre; a tall one that leans
+        // reaches further out at the height of a body's middle.
+        let leans_over = |up: f32| volume.contains(world_from_node, at + Vec3::Y * up);
+        (![0.0, 1.0, 2.0].into_iter().any(leans_over)).then_some(at)
+    };
+    let ahead = spot.facing.xz();
+    if let Some(at) = spot_along(-ahead) {
+        StartSpot { at, ..spot }
+    } else if let Some(at) = spot_along(ahead) {
+        StartSpot {
+            at,
+            facing: -spot.facing,
+        }
+    } else {
+        spot
+    }
+}
+
+/// From how far to how far along `way` (unit) from `from` a point is inside
+/// the square that runs `half` out from the origin along either axis, or
+/// `None` where it never is.
+fn inside_along(from: Vec2, way: Vec2, half: f32) -> Option<(f32, f32)> {
+    let mut span = (0.0_f32, f32::INFINITY);
+    for axis in 0..2 {
+        let (at, step) = (from[axis], way[axis]);
+        if step.abs() < 1e-6 {
+            if at.abs() > half {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = ((-half - at) / step, (half - at) / step);
+        span = (span.0.max(a.min(b)), span.1.min(a.max(b)));
+    }
+    (span.0 <= span.1).then_some(span)
+}
+
 /// Whether a finish of `course` stands among `zones`: with its start, what
 /// the run machine needs to run it at all
 /// ([`CourseShape::runnable`](super::run::CourseShape::runnable)). A course
@@ -144,10 +219,18 @@ pub fn starts_hidden_by<'a>(
 /// where it has several - facing its first gate, the lowest order, nearest
 /// that start where several share it, or its finish nearest that start for
 /// a course with no gates. `None` when no start of the course stands.
+///
+/// `edge` is how far out the world's ground runs
+/// ([`walkable_half_extent`](crate::terrain::FinishedHeightMap::walkable_half_extent)),
+/// where the body is to begin a run from the spot: the spot is held inside it
+/// on whichever side of the start has room (`kept_inside`, #2018). `None`
+/// for a rule's move back with the run going on, which is to face the first
+/// gate, whether it lands in the start or not, and before there is a ground.
 pub fn course_start<'a>(
     course: &str,
     zones: impl IntoIterator<Item = (&'a PlayZone, Affine3A)>,
     near: Option<Vec3>,
+    edge: Option<f32>,
 ) -> Option<StartSpot> {
     let ours: Vec<(&PlayZone, Affine3A)> = zones
         .into_iter()
@@ -167,7 +250,12 @@ pub fn course_start<'a>(
         ),
         None => nearest(of_role(ZoneRole::Finish), from),
     };
-    spot_before(&start.1, &start.0.volume, toward.map(centre_of))
+    let (zone, world) = start;
+    let spot = spot_before(world, &zone.volume, toward.map(centre_of))?;
+    Some(match edge {
+        Some(half) => kept_inside(world, &zone.volume, spot, half),
+        None => spot,
+    })
 }
 
 /// The spot to go back to the gate of `course` of order `order` from
@@ -284,14 +372,14 @@ mod tests {
             (&gate, at(0.0, 2.0, 20.0)),
             (&start, at(0.0, 5.0, 0.0)),
         ];
-        let spot = course_start("loop", zones, None).expect("a start stands");
+        let spot = course_start("loop", zones, None, None).expect("a start stands");
         assert!(close(spot.facing, Vec3::Z), "{spot:?}");
         // The box is 2 m deep: its near face 1 m back, then the lead.
         assert!(
             close(spot.at, Vec3::new(0.0, 5.0, -(1.0 + START_LEAD_M))),
             "{spot:?}"
         );
-        assert_eq!(course_start("elsewhere", zones, None), None);
+        assert_eq!(course_start("elsewhere", zones, None, None), None);
     }
 
     /// A course runs only with a finish standing (critic, #2013): one with
@@ -353,6 +441,7 @@ mod tests {
             "loop",
             [(&start, at(0.0, 0.0, 0.0)), (&finish, at(-30.0, 0.0, 0.0))],
             None,
+            None,
         )
         .expect("a start");
         assert!(close(spot.facing, Vec3::NEG_X), "{spot:?}");
@@ -360,6 +449,7 @@ mod tests {
         let spot = course_start(
             "loop",
             [(&finish, at(5.0, 0.0, 5.0)), (&start, at(5.0, 0.0, 5.0))],
+            None,
             None,
         )
         .expect("a start");
@@ -378,6 +468,7 @@ mod tests {
                 (&gate, at(100.0, 0.0, 30.0)),
             ],
             Some(Vec3::new(90.0, 0.0, 0.0)),
+            None,
         )
         .expect("a start");
         assert!(close(spot.facing, Vec3::Z), "{spot:?}");
@@ -385,6 +476,79 @@ mod tests {
             (spot.at.x - 100.0).abs() < 1e-4,
             "the nearer start: {spot:?}"
         );
+    }
+
+    /// #2018: near the world's edge the spot is moved up to the edge along
+    /// the way through the start, and with no room behind the start it is
+    /// taken on its other side - outside the volume and inside the world each
+    /// time, and with the start straight ahead.
+    #[test]
+    fn near_the_worlds_edge_the_spot_keeps_the_start_ahead() {
+        const HALF: f32 = 100.0;
+        let start = zone(ZoneRole::Start, 0, ARCH);
+        let gate = zone(ZoneRole::Gate, 1, ARCH);
+        let from = |start_at: Affine3A, gate_at: Vec3| {
+            let gate_at = Affine3A::from_translation(gate_at);
+            let zones = [(&start, start_at), (&gate, gate_at)];
+            let spot = course_start("loop", zones, None, Some(HALF)).expect("a start stands");
+            assert!(
+                spot.at.x.abs() <= HALF + 1e-3 && spot.at.z.abs() <= HALF + 1e-3,
+                "in the world: {spot:?}"
+            );
+            // Asked at the volume's own height, as a body on its floor is.
+            let feet = spot.at + Vec3::Y;
+            assert!(!start.volume.contains(&start_at, feet), "outside: {spot:?}");
+            let (entry, _) = start
+                .volume
+                .test(&start_at, feet, feet + spot.facing * 10.0)
+                .expect("a volume");
+            assert!(entry.is_some(), "going ahead enters it: {spot:?}");
+            spot
+        };
+
+        // Room for the whole lead: as with no edge at all.
+        let spot = from(at(0.0, 0.0, -90.0), Vec3::ZERO);
+        assert!(close(spot.at, Vec3::new(0.0, 0.0, -94.0)), "{spot:?}");
+        // Two metres to the edge: at the edge, a metre off the volume.
+        let spot = from(at(0.0, 0.0, -98.0), Vec3::ZERO);
+        assert!(close(spot.at, Vec3::new(0.0, 0.0, -100.0)), "{spot:?}");
+        assert!(close(spot.facing, Vec3::Z), "{spot:?}");
+        // The volume's face on the edge: from the other side.
+        let spot = from(at(0.0, 0.0, -99.0), Vec3::ZERO);
+        assert!(close(spot.at, Vec3::new(0.0, 0.0, -95.0)), "{spot:?}");
+        assert!(close(spot.facing, Vec3::NEG_Z), "{spot:?}");
+        // Tall, and leaning in from the edge: there is room behind it at its
+        // centre's height, but not at its foot, where the body stands.
+        let leaning = Affine3A::from_rotation_translation(
+            Quat::from_rotation_x(15f32.to_radians()),
+            Vec3::new(0.0, 0.0, -99.4),
+        );
+        let tall = zone(ZoneRole::Start, 0, Vec3::new(6.0, 8.0, 2.0));
+        let zones = [(&tall, leaning), (&gate, at(0.0, 0.0, 0.0))];
+        let spot = course_start("loop", zones, None, Some(HALF)).expect("a start stands");
+        let body = spot.at + Vec3::Y;
+        assert!(!tall.volume.contains(&leaning, body), "{spot:?}");
+        assert!(close(spot.facing, Vec3::NEG_Z), "{spot:?}");
+        // Askew at the edge, the spot stays on the way through: x held to
+        // the edge alone would leave it beside the start.
+        let turned = Affine3A::from_rotation_translation(
+            Quat::from_rotation_y(-std::f32::consts::FRAC_PI_4),
+            Vec3::new(98.0, 0.0, 0.0),
+        );
+        let spot = from(turned, Vec3::new(48.0, 0.0, 50.0));
+        assert!(close(spot.at, Vec3::new(100.0, 0.0, -2.0)), "{spot:?}");
+    }
+
+    /// Out along a line from a point in the world, and where it never is.
+    #[test]
+    fn a_line_is_inside_the_world_from_edge_to_edge() {
+        assert_eq!(inside_along(Vec2::ZERO, Vec2::X, 10.0), Some((0.0, 10.0)));
+        assert_eq!(
+            inside_along(Vec2::new(-12.0, 0.0), Vec2::X, 10.0),
+            Some((2.0, 22.0))
+        );
+        assert_eq!(inside_along(Vec2::new(0.0, 12.0), Vec2::X, 10.0), None);
+        assert_eq!(inside_along(Vec2::new(12.0, 0.0), Vec2::X, 10.0), None);
     }
 
     /// #2020: back to a gate is before it, away from the next gate (the

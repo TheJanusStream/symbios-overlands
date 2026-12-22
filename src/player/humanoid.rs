@@ -1072,6 +1072,7 @@ mod tests {
                 owner: WaterPlane::NO_OWNER,
                 cells: None,
                 depth: None,
+                withheld: false,
             }],
         }
     }
@@ -1225,6 +1226,7 @@ mod tests {
                     owner: WaterPlane::NO_OWNER,
                     cells: None,
                     depth: None,
+                    withheld: false,
                 },
                 WaterPlane {
                     world_from_local: Transform::from_xyz(0.0, 5.0, 0.0),
@@ -1233,6 +1235,7 @@ mod tests {
                     owner: WaterPlane::NO_OWNER,
                     cells: None,
                     depth: None,
+                    withheld: false,
                 },
             ],
         };
@@ -3097,6 +3100,7 @@ mod surface {
                 owner: WaterPlane::NO_OWNER,
                 cells: None,
                 depth: None,
+                withheld: false,
             }],
         });
         let camera = Transform::from_rotation(Quat::from_rotation_x(-script.pitch));
@@ -3791,6 +3795,7 @@ mod beast_on_foot {
                 owner: WaterPlane::NO_OWNER,
                 cells: None,
                 depth: None,
+                withheld: false,
             }],
         };
         for family in FAMILIES {

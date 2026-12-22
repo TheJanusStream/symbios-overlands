@@ -286,6 +286,7 @@ impl Plugin for PlayPlugin {
                     runtime::step_play,
                     rules::step_rules,
                     rules::hidden_colliders_follow,
+                    rules::hidden_water_follows,
                     crate::player::aim_rule_move,
                     crate::player::apply_rule_move,
                 )

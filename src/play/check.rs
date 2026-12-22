@@ -1390,8 +1390,8 @@ fn arrival_loop<'a>(record: &'a RoomRecord, game: &'a str) -> Option<Vec<&'a str
 ///   the game, which are never built; a loop it can see - the game starting
 ///   itself over when the visit begins, or games starting each other over
 ///   then in a round; a move when the visit begins, which moves only when
-///   the game is started over; a piece it shows or hides holding water,
-///   which stays (#2021, #2023).
+///   the game is started over; the land shown or hidden, whose ground and
+///   lakes stay (#2021, #2023).
 ///
 /// Empty for a name the world has no item of, or an item holding no game.
 pub fn check_game(record: &RoomRecord, game: &str) -> PlayReport {
@@ -1531,12 +1531,12 @@ pub fn check_game(record: &RoomRecord, game: &str) -> PlayReport {
                 .push(missing(&name, &rules, "to show or hide"));
             continue;
         };
-        // Water is the terrain's, drawn and swum in whatever shows its
-        // piece (#2023).
-        if holds_water(item) {
+        // A piece's water goes with it, but the land's ground and lakes stand
+        // on their own (#2023).
+        if matches!(item.kind, GeneratorKind::Terrain(..)) {
             report.findings.push(Finding::warning(format!(
-                "`{name}`, shown or hidden in {}, holds water, and its water stays while it is \
-                 hidden: a visitor still sees it and swims in it.",
+                "`{name}`, shown or hidden in {}, is the world's land: its ground and its lakes \
+                 stay while it is hidden, and only its sea goes.",
                 rule_list(&rules)
             )));
         }
@@ -1792,11 +1792,6 @@ pub fn check_game(record: &RoomRecord, game: &str) -> PlayReport {
     }
     report.sort();
     report
-}
-
-/// Whether `node`'s tree holds water (#2023): a hidden piece keeps it.
-fn holds_water(node: &Generator) -> bool {
-    matches!(node.kind, GeneratorKind::Water { .. }) || node.children.iter().any(holds_water)
 }
 
 /// The hunt tokens that can never be found (#2021), each item with its
@@ -3208,30 +3203,24 @@ mod tests {
         }
     }
 
-    /// A piece shown or hidden that holds water keeps it (#2023): a
-    /// warning.
+    /// A piece's water goes with it, so a piece holding some is no warning;
+    /// the land hidden keeps its ground and its lakes (#2023), which is.
     #[test]
-    fn a_hidden_piece_holding_water_is_warned_of() {
-        let needle = "holds water";
+    fn the_land_hidden_is_warned_of_and_a_piece_with_water_is_not() {
+        use crate::ui::room::construct::make_default_for_kind;
         let mut record = garden();
-        assert!(
-            !check_game(&record, "Garden")
-                .findings
-                .iter()
-                .any(|f| f.text.contains(needle))
-        );
-        record
-            .generators
-            .get_mut("garden_gate")
-            .unwrap()
-            .children
-            .push(Generator::from_kind(
-                crate::ui::room::construct::make_default_for_kind("Water"),
-            ));
+        let before = check_game(&record, "Garden");
+        let gate = record.generators.get_mut("garden_gate").unwrap();
+        gate.children
+            .push(Generator::from_kind(make_default_for_kind("Water")));
+        assert_eq!(check_game(&record, "Garden"), before);
+
+        let land = Generator::from_kind(make_default_for_kind("Terrain"));
+        record.generators.insert("garden_gate".into(), land);
         says(
             &check_game(&record, "Garden"),
             Severity::Warning,
-            "`garden_gate`, shown or hidden in rule 2, holds water",
+            "`garden_gate`, shown or hidden in rule 2, is the world's land",
         );
     }
 

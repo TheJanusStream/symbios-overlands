@@ -119,11 +119,12 @@ too.
   it, tilted steeply, and `arrived` said nothing of it (live session 24).
   Read `near.py` at the point first and keep a body's width clear of
   walls and fences.
-- **Never send a flying walk-to to the waterline**: at a point whose ground
-  lies at the water's height, the airship stayed `landing` 5 cm over the
-  water for over 5 minutes, and the walk never ended (#2026, live session
-  33); another `walk-to` freed it. Pick a point a few tenths of a metre
-  above the water (`ground.py` gives `above`).
+- **A flying walk-to over water stops on the water**, and where the bottom,
+  a shore or a ledge is close under it, about half a metre clear of that
+  (#2026; before, it dropped onto the shallow bottom and climbed off again
+  without end). On a shore that is dry under its middle it lands on the
+  shore. A landing that touches down and cannot come to rest ends `stuck`
+  some 20 s after it first did.
 - **`walk-to` goes in a straight line**: it does not find a way round. In a
   furnished place, walk the legs a builder tested clear (Strata's
   `b/*_check.py` `walk(...)` lines) and join them by open ways: a leg from a

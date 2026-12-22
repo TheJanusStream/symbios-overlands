@@ -1047,6 +1047,7 @@ mod tests {
                 underside: 20.0,
                 below: 0.0,
                 on_water: false,
+                solid: 0.0,
             }
         };
         let level = craft(0.0);

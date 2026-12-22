@@ -227,7 +227,9 @@ fn running_zones(world: &mut World) -> Vec<(PlayZone, Affine3A)> {
 /// (`ready`, `problems`, `warnings`, `summary`) and its count of `rules`;
 /// `areas`: every item holding an area, by the name rules use, with `at`,
 /// where each of its areas placed one by one stands (a volume's centre, as
-/// the record places it, running or not).
+/// the record places it, running or not), and `inside`, whether the body is
+/// in one of them now (#2027): its middle in the volume of an area that
+/// runs, as the games read it, but whether or not a game hides the area.
 /// `world_building` while the world is still being built, when what
 /// stands may not be all of it.
 fn check(world: &mut World) -> Result<Value, String> {
@@ -244,6 +246,7 @@ fn check(world: &mut World) -> Result<Value, String> {
         })
         .collect();
     tokens.sort_by(|a, b| a.2.x.total_cmp(&b.2.x).then(a.2.z.total_cmp(&b.2.z)));
+    let inside = areas_around_the_body(world);
     let record = world
         .get_resource::<crate::state::LiveRoomRecord>()
         .ok_or("the agent is not in a world yet")?;
@@ -335,6 +338,7 @@ fn check(world: &mut World) -> Result<Value, String> {
             json!({
                 "area": area.name,
                 "at": area.at.into_iter().map(hundredths3).collect::<Vec<_>>(),
+                "inside": inside.contains(&area.name),
             })
         })
         .collect();
@@ -345,6 +349,21 @@ fn check(world: &mut World) -> Result<Value, String> {
         "areas": areas,
         "world_building": building,
     }))
+}
+
+/// The names of the areas the body is in now (#2027): those that run, and
+/// whose volume holds the body's middle. A hidden one counts: a rule that
+/// hides an area as it is entered leaves the body where it is.
+fn areas_around_the_body(world: &mut World) -> BTreeSet<String> {
+    let Some(body) = super::status::local_pose(world) else {
+        return BTreeSet::new();
+    };
+    world
+        .query::<(&crate::play::PlayArea, &GlobalTransform)>()
+        .iter(world)
+        .filter(|(area, at)| area.volume.contains(&at.affine(), body.position))
+        .map(|(area, _)| area.name.clone())
+        .collect()
 }
 
 /// A check's report as JSON, named under `key` (`course`, `hunt` or
@@ -428,6 +447,9 @@ fn start(world: &mut World, course: &str) -> Result<Value, String> {
         course,
         zones.iter().map(|(zone, at)| (zone, *at)),
         Some(near.position),
+        world
+            .get_resource::<crate::terrain::FinishedHeightMap>()
+            .map(crate::terrain::FinishedHeightMap::walkable_half_extent),
     ) else {
         let courses: BTreeSet<String> = zones.iter().map(|(zone, _)| zone.course.clone()).collect();
         return Err(if courses.contains(course) {
@@ -844,8 +866,47 @@ mod tests {
         assert_eq!(game["warnings"], json!([]));
         assert_eq!(
             answer["areas"],
-            json!([{ "area": "plate", "at": [[0.0, 2.0, 0.0]] }])
+            json!([{ "area": "plate", "at": [[0.0, 2.0, 0.0]], "inside": false }])
         );
+
+        // #2027: in it once the running area's volume holds the body, and
+        // still once the game hides it for having been entered.
+        let mut stand = |x: f32| {
+            let at = GlobalTransform::from_translation(Vec3::new(x, 0.0, -30.0));
+            world.spawn((
+                crate::play::PlayArea {
+                    name: "plate".into(),
+                    placement: 0,
+                    path: vec![],
+                    volume: zone("loop", ZoneRole::Area, 0).volume,
+                },
+                at,
+            ));
+            check(&mut world).expect("in a world")["areas"][0]["inside"].clone()
+        };
+        assert_eq!(stand(20.0), json!(false), "beside it");
+        assert_eq!(stand(0.0), json!(true));
+        world.insert_resource(crate::play::rules::HiddenPieces::of(&[("plate", "Tower")]));
+        let answer = check(&mut world).expect("in a world");
+        assert_eq!(answer["areas"][0]["inside"], json!(true), "hidden");
+    }
+
+    /// #2018: `play start` holds the spot inside the world's edge itself, so
+    /// the body is never moved into the start it is to go through.
+    #[test]
+    fn a_start_at_the_worlds_edge_is_gone_to_from_the_side_with_room() {
+        let mut world = playing();
+        // The ground runs 32 m out: the start's back face on its edge.
+        let moved = world
+            .query::<(&PlayZone, &mut GlobalTransform)>()
+            .iter_mut(&mut world)
+            .filter(|(zone, _)| zone.role == crate::pds::ZoneRole::Start)
+            .map(|(_, mut at)| *at = GlobalTransform::from_translation(Vec3::NEG_Z * 31.0))
+            .count();
+        assert_eq!(moved, 1);
+        let answer = start(&mut world, "loop").expect("the course runs");
+        assert_eq!(answer["facing"], json!([0.0, -1.0]), "{answer}");
+        assert_eq!(answer["position"][2].as_f64(), Some(-27.0), "{answer}");
     }
 
     /// #2013: `play start` asks the body down before the start, facing the

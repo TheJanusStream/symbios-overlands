@@ -1244,7 +1244,7 @@ class FakeRoute:
     """The agent as playtest.py's route meets it (#2021): `play check` answers three plates on a line
     (x 10, 20 and 30) of the game Tower, whose door hides as the visit begins; entering the plates in
     order fires its rules and shows the door, entering one out of order fires the wrong step. A plate
-    in `out_of_reach` stops the walk short of it."""
+    in `out_of_reach` stops the walk short of it; one in `crowded` ends the walk stuck, but in it."""
 
     def __init__(self, clock):
         self.clock, self.calls, self.events = clock, [], []
@@ -1252,6 +1252,7 @@ class FakeRoute:
         self.next_plate = 1
         self.hidden = [{"piece": "door", "game": "Tower"}]
         self.out_of_reach = set()
+        self.crowded = set()
         self.delay = 0.0  # seconds after an arrival its events are written
         self.pending = []  # (due, event), written once the clock passes due
 
@@ -1281,6 +1282,9 @@ class FakeRoute:
         else:
             self.push(kind="rule_fired", game="Tower", rule=2, wrong=True)
             self.next_plate = 1
+        if plate in self.crowded:
+            self.at = (x - 0.5, z)
+            return {"kind": "movement_ended", "outcome": "stuck", "distance_left_m": 0.54}
         return {"kind": "movement_ended", "outcome": "arrived", "distance_left_m": 0.4}
 
     def __call__(self, *args, timeout=None):
@@ -1289,8 +1293,9 @@ class FakeRoute:
         ok = lambda result: {"ok": True, "result": result}  # noqa: E731
         if args[:2] == ("play", "check"):
             return ok({"courses": [], "hunts": [], "games": [],
-                       "areas": [{"area": f"plate_{i}", "at": [[10.0 * i, 0.5, 0.0]]} for i in (1, 2, 3)]
-                       + [{"area": "unplaced", "at": []}],
+                       "areas": [{"area": f"plate_{i}", "at": [[10.0 * i, 0.5, 0.0]],
+                                  "inside": abs(self.at[0] - 10.0 * i) <= 1.0} for i in (1, 2, 3)]
+                       + [{"area": "unplaced", "at": [], "inside": False}],
                        "world_building": False})
         if args[:2] == ("play", "reset"):
             self.next_plate, self.hidden = 1, [{"piece": "door", "game": "Tower"}]
@@ -1366,6 +1371,13 @@ class PlaytestRoute(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("leg 2: plate_2 - NOT REACHED: the walk ended stuck 3.0 m short", out)
         self.assertIn("reached 1 of 2 areas", out)
+
+    def test_a_walk_that_ends_stuck_inside_its_area_reached_it(self):
+        self.agent.crowded = {2}
+        code, out = self.play("route", "plate_1", "plate_2")
+        self.assertEqual(code, 0, out)
+        self.assertIn("leg 2: plate_2 - reached, though the walk ended stuck 0.54 m short\n  Tower rule 3\n", out)
+        self.assertIn("reached 2 of 2 areas", out)
 
     def test_an_unknown_or_unplaced_area_is_refused_before_any_walk(self):
         for area, said in (("plate_9", "'plate_1', 'plate_2', 'plate_3', 'unplaced'"),

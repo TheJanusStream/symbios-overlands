@@ -42,8 +42,9 @@
 //! away. A hidden piece is not drawn (its anchor `Visibility::Hidden`, which
 //! puts its node lights out and its node sounds to silence), does not
 //! collide (avian's `ColliderDisabled` on every collider of its tree), lets
-//! no particles go (its emitters held, `EmitterHeld`), and none of its
-//! zones, areas or tokens is entered, left or found; it still counts in
+//! no particles go (its emitters held, `EmitterHeld`), holds no water
+//! ([`hidden_water_follows`], #2023), and none of its zones, areas or
+//! tokens is entered, left or found; it still counts in
 //! its hunt's size and its course's shape, so a hidden token is still to
 //! be found and a hidden finish still to be reached. The reconcile,
 //! [`show_and_hide`], runs in `PostUpdate` before visibility propagates, so
@@ -97,7 +98,7 @@ use crate::pds::{RoomRecord, RuleSound, RulesParams};
 use crate::player::{RuleMove, RuleMoveRequest};
 use crate::state::{CurrentRoomDid, LiveRoomRecord, LocalPlayer};
 use crate::world_builder::particles::{EmitterHeld, ParticleEmitter};
-use crate::world_builder::{PrimMarker, WorldRebuilds};
+use crate::world_builder::{PlacementUnit, PrimMarker, WorldRebuilds};
 
 use super::runtime::{PlayState, Tokens, games_of};
 use super::start::{StartSpot, area_spot, course_start, gate_spot};
@@ -325,6 +326,7 @@ pub(crate) struct Ground<'w, 's> {
         ),
     >,
     bodies: Query<'w, 's, &'static Position, With<LocalPlayer>>,
+    terrain: Option<Res<'w, crate::terrain::FinishedHeightMap>>,
 }
 
 impl Ground<'_, '_> {
@@ -346,10 +348,14 @@ impl Ground<'_, '_> {
 
     /// The spot before the gate of `course` of order `gate`, or its start
     /// with none passed (or that gate hidden), among the zones not hidden.
+    /// With a run of it going on (`running`) the start is only a place on the
+    /// way to the first gate; with none, the body is to begin one there, so
+    /// its spot is held inside the world's edge (#2018).
     fn gate_spot(
         &self,
         course: &str,
         gate: Option<u32>,
+        running: bool,
         hidden: &dyn Fn(&str) -> bool,
     ) -> Option<StartSpot> {
         let zones: Vec<(&PlayZone, Affine3A)> = self
@@ -361,8 +367,13 @@ impl Ground<'_, '_> {
             .map(|(zone, world, _)| (zone, world.affine()))
             .collect();
         let near = self.body();
+        let edge = self
+            .terrain
+            .as_deref()
+            .filter(|_| !running)
+            .map(crate::terrain::FinishedHeightMap::walkable_half_extent);
         gate.and_then(|order| gate_spot(course, order, zones.iter().copied(), near))
-            .or_else(|| course_start(course, zones.iter().copied(), near))
+            .or_else(|| course_start(course, zones.iter().copied(), near, edge))
     }
 }
 
@@ -423,7 +434,8 @@ impl RuleHost for Host<'_, '_, '_, '_, '_> {
 
     fn back_to_gate(&mut self, course: &str, hidden: &dyn Fn(&str) -> bool) {
         let gate = self.state.passed_gate(course);
-        if let Some(spot) = self.ground.gate_spot(course, gate, hidden) {
+        let running = self.state.runs(course);
+        if let Some(spot) = self.ground.gate_spot(course, gate, running, hidden) {
             self.set_down(spot);
         }
     }
@@ -850,12 +862,49 @@ pub(crate) fn hidden_colliders_follow(
     }
 }
 
+/// The water of the hidden pieces goes with them, and comes back with them
+/// (#2023): the planes their placements spawned are withheld from every
+/// body that would swim or float in them
+/// ([`WaterSurfaces::withhold`](crate::water::WaterSurfaces::withhold)).
+/// Run in the step that shows or hides a piece, as its colliders follow, and
+/// in `PostUpdate`, for water built since and for the World Editor opening
+/// or closing: withheld as the colliders are ([`Sight`]). It reads the
+/// whole of what is hidden each time - a plane says which placement it is
+/// of, not when it came - and an anchor names its placement, so nothing is
+/// kept between runs.
+pub(crate) fn hidden_water_follows(
+    mut now: HiddenNow,
+    editor: Option<Res<EditorOpen>>,
+    anchors: Query<(&PlacedPiece, &PlacementUnit)>,
+    water: Option<ResMut<crate::water::WaterSurfaces>>,
+) {
+    let Some(mut water) = water else {
+        return;
+    };
+    let want = now.names();
+    let used = Sight::now(editor.is_some_and(|open| open.0)).used;
+    let owners: HashSet<usize> = if want.is_empty() || used {
+        HashSet::new()
+    } else {
+        anchors
+            .iter()
+            .filter(|(piece, _)| want.contains_key(&piece.0))
+            .map(|(_, unit)| unit.0)
+            .collect()
+    };
+    crate::water::WaterSurfaces::withhold(&mut water, &owners);
+}
+
 /// Register [`show_and_hide`] in `PostUpdate`, before visibility
 /// propagates: in every state a world is built in, so a piece the games
-/// hide as the visit begins is hidden in the frame its entities appear.
+/// hide as the visit begins is hidden in the frame its entities appear -
+/// and its water with it ([`hidden_water_follows`]).
 pub(crate) fn register_show_and_hide(app: &mut App) {
     app.add_systems(
         PostUpdate,
-        show_and_hide.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
+        (
+            show_and_hide.before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
+            hidden_water_follows,
+        ),
     );
 }

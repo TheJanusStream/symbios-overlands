@@ -745,13 +745,19 @@ impl AccountChip<'_, '_> {
             .collect();
         let courses: std::collections::BTreeSet<&str> =
             all.iter().map(|(zone, _)| zone.course.as_str()).collect();
+        let edge = self
+            .moves
+            .terrain
+            .as_deref()
+            .map(crate::terrain::FinishedHeightMap::walkable_half_extent);
         let starts: Vec<(String, Option<crate::play::start::StartSpot>, bool)> = courses
             .iter()
             .filter(|course| {
                 crate::play::start::starts_hidden_by(course, all.iter().copied(), hidden).is_none()
             })
             .map(|course| {
-                let spot = crate::play::start::course_start(course, zones.iter().copied(), near);
+                let spot =
+                    crate::play::start::course_start(course, zones.iter().copied(), near, edge);
                 let finish = crate::play::start::has_finish(course, zones.iter().copied());
                 ((*course).to_owned(), spot, finish)
             })
@@ -4141,7 +4147,7 @@ mod tests {
 
             // #2021: a course whose every start a game hides is not
             // offered; a start no game hides brings it back.
-            let hidden_start = |second_start: bool| {
+            let hidden_start = |second_start: Option<f32>| {
                 let mut bar = Bar::new(guest);
                 playable(&mut bar, true);
                 let start = bar
@@ -4164,19 +4170,19 @@ mod tests {
                         "ridge_start",
                         "Escape",
                     )]));
-                if second_start {
-                    zone(&mut bar.world, "Ridge", crate::pds::ZoneRole::Start, -10.0);
+                if let Some(z) = second_start {
+                    zone(&mut bar.world, "Ridge", crate::pds::ZoneRole::Start, z);
                 }
                 bar
             };
-            let mut bar = hidden_start(false);
+            let mut bar = hidden_start(None);
             let (nodes, _) = open_submenu(&mut bar, chip_label);
             assert!(
                 !nodes.iter().any(|(_, node)| is_named(node, ridge)),
                 "guest {guest}: a course with every start hidden is offered"
             );
             assert!(enabled(&nodes, seeds), "guest {guest}");
-            let mut bar = hidden_start(true);
+            let mut bar = hidden_start(Some(-10.0));
             let (nodes, _) = open_submenu(&mut bar, chip_label);
             assert!(enabled(&nodes, ridge), "guest {guest}: a standing start");
             let (go, _) = bar.find(ridge).expect("the course's item");
@@ -4189,6 +4195,21 @@ mod tests {
             assert!(
                 at.z < -11.0,
                 "guest {guest}: before the start no game hides: {at}"
+            );
+            // #2018: its back face on the world's edge, 32 m out, a start
+            // is gone to from the side with room, facing back through it.
+            let mut bar = hidden_start(Some(-31.0));
+            let _ = open_submenu(&mut bar, chip_label);
+            let (go, _) = bar.find(ridge).expect("the course's item");
+            let _ = bar.frame(vec![click(go)]);
+            let Some(PlayerMove::GoToFacing { at, facing, .. }) =
+                bar.world.resource::<PlayerMoveRequest>().pending()
+            else {
+                panic!("guest {guest}: the click sent the body nowhere");
+            };
+            assert!(
+                at.z > -30.0 && facing.abs_diff_eq(Vec3::NEG_Z, 1e-4),
+                "guest {guest}: before a start at the edge: {at} {facing}"
             );
         }
     }

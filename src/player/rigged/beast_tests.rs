@@ -889,6 +889,7 @@ fn pond() -> WaterSurfaces {
             owner: WaterPlane::NO_OWNER,
             cells: None,
             depth: None,
+            withheld: false,
         }],
     }
 }

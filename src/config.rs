@@ -2890,6 +2890,11 @@ pub(crate) mod agent {
     /// first. An airship coasts 6.25 m from 5 m/s, and takes about a second
     /// and three metres to get up to that speed.
     pub const WATER_COAST_FROM_M: f32 = 10.0;
+    /// How long a body coming down may be within [`TOUCHDOWN_HEIGHT_M`] of
+    /// what is under it, on and off, before the landing is given up as
+    /// `stuck` (s, #2026): it settles in a second or two, and whatever keeps
+    /// one from settling is no reason for a movement never to end.
+    pub const LAND_WITHIN_SECS: f64 = 20.0;
     /// How far a coming-down body may move in [`TOUCHDOWN_SECS`] and still
     /// be at rest (m): a tenth of a metre a second. A descent near the
     /// ground is let alone down to about 0.3 m/s, and a body judged at rest

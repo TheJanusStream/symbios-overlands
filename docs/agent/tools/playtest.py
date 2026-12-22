@@ -25,7 +25,8 @@ A route of areas (#2021): `play reset NAME` first when --reset names a game (or 
 each area in turn - to the centre of its volume nearest the body, from `play check`'s areas. Each leg
 reports what the world's games did on the way, as the events say it: each rule fired (`Tower rule 2`,
 `on a wrong step`), each timer started, stopped or run out; and then what the games hide, from
-`status.play.hidden`. A leg that did not arrive says how the walk ended.
+`status.play.hidden`. A leg whose walk ended short but inside its area (`play check`'s `inside`) is
+reached, and says how the walk ended; so does one that was not.
 
 Every pause between legs is on the clock, as for a person playing: the tool sends the next leg at
 once. Exits 0 when every run finished (or the hunt completed, or every leg of a route was reached),
@@ -280,10 +281,14 @@ def route(args):
             time.sleep(args.settle)
         batch = answer("events", "--since", str(since), "--wait", "0")
         since = batch["next"]
-        arrived = walked.get("outcome") in ("arrived", None)
-        reached += arrived
-        how = "reached" if arrived else \
-            f"NOT REACHED: the walk ended {walked.get('outcome')} {walked.get('distance_left_m', '?')} m short"
+        how = "reached"
+        if walked.get("outcome") not in ("arrived", None):
+            # Among the things standing in an area a walk can end stuck and still be in it (#2027):
+            # the area is what the games go by, so it is what the leg goes by.
+            inside = find(answer("play", "check")["areas"], "area", name).get("inside", False)
+            how = ("reached, though the walk" if inside else "NOT REACHED: the walk") + \
+                f" ended {walked.get('outcome')} {walked.get('distance_left_m', '?')} m short"
+        reached += how.startswith("reached")
         print(f"leg {number}: {name} - {how}")
         for line in filter(None, map(game_line, batch["events"])):
             print(f"  {line}")

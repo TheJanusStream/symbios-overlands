@@ -135,6 +135,7 @@ pub(super) fn spawn_water_volume(
         owner,
         cells: None,
         depth,
+        withheld: false,
     });
     spawn_water_surface(
         commands,
@@ -179,6 +180,7 @@ pub(super) fn spawn_water_body(
         owner,
         cells: Some(body.cells.clone()),
         depth: None,
+        withheld: false,
     };
     spawn_water_surface(
         commands,

@@ -30,7 +30,7 @@ const LOOK_DOWN_M: f32 = 4000.0;
 /// How much of its width and length the body's footprint keeps when it is
 /// swept down (0-1): a wall it leans on touches its side, and a footprint
 /// that still touched the wall would find it "under" the body at once.
-const FOOTPRINT_SHARE: f32 = 0.9;
+pub(super) const FOOTPRINT_SHARE: f32 = 0.9;
 
 /// The agent's body, and the world around it, as the movement reads them.
 /// Its `below` is where the body's underside would be once it came down
@@ -112,6 +112,7 @@ impl Sensing<'_, '_> {
             underside,
             below: water.unwrap_or(ground),
             on_water: water.is_some(),
+            solid: ground,
         })
     }
 

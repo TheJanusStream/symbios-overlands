@@ -96,6 +96,7 @@ fn install_play(app: &mut App, games: &[(&str, Vec<Rule>)]) {
                 step_play,
                 step_rules,
                 hidden_colliders_follow,
+                hidden_water_follows,
                 crate::player::aim_rule_move,
                 crate::player::apply_rule_move,
             )
@@ -1081,6 +1082,160 @@ fn a_piece_hidden_by_a_step_stops_colliding_in_that_step() {
     );
     app.world_mut().run_schedule(PostUpdate);
     assert_eq!(visibility(&app, wall), Visibility::Hidden);
+}
+
+/// #2018: a rule's move back to a course with no run of it going sets the
+/// body down where a run can begin: at the world's edge, on the side of the
+/// start with room, so going ahead begins one.
+#[test]
+fn a_move_back_with_no_run_stands_where_one_can_begin() {
+    let mut app = app(&[(
+        "Lava",
+        vec![rule(
+            entered(&["pit"], EnterMode::Any),
+            vec![RuleAction::BackToGate(course("loop"))],
+        )],
+    )]);
+    // The ground runs 64 m out: the start's back face on its edge.
+    zone(&mut app, "track", ZoneRole::Start, 0, -63.0);
+    zone(&mut app, "track", ZoneRole::Gate, 1, -30.0);
+    zone(&mut app, "track", ZoneRole::Finish, 0, 0.0);
+    area(&mut app, "pit", 0, -40.0);
+    let body = body(&mut app, -45.0);
+    frame(&mut app);
+    walk(&mut app, body, -36.0);
+    let landed = at(&app, body).z;
+    assert!(
+        landed > -62.0 + 0.4 && landed < -50.0,
+        "beside the start, on the side with room: {landed}"
+    );
+    assert!(play_events(&mut app).is_empty(), "no run yet");
+    walk(&mut app, body, landed.round() - 4.0);
+    assert!(
+        play_events(&mut app)
+            .iter()
+            .any(|event| matches!(event, PlayEvent::RunStarted { .. })),
+        "going ahead begins the run"
+    );
+}
+
+/// #2023: the water of a piece goes with it, in the step that hides it -
+/// before the next physics step floats a body in it - and comes back with
+/// it. A pool built while its piece is hidden holds nothing either; another
+/// piece's pool, the sea, and a lake that stands apart from its anchor stay
+/// as they are; and what a scatter reads of the pools is the record's,
+/// hidden or not. Nothing is stamped while nothing changes.
+#[test]
+fn a_hidden_pieces_water_goes_and_comes_back_with_it() {
+    use crate::water::{WaterPlane, WaterSurfaces, bodies, bodies::WaterAt as _};
+    use crate::world_builder::PlacementUnit;
+    let mut app = app(&[(
+        "Baths",
+        vec![
+            rule(entered(&["drain"], EnterMode::Any), vec![hide("pool")]),
+            rule(entered(&["fill"], EnterMode::Any), vec![show("pool")]),
+        ],
+    )]);
+    app.init_resource::<EditorOpen>();
+    let plane = |owner: usize, x: f32, y: f32, depth: Option<f32>| WaterPlane {
+        world_from_local: Transform::from_xyz(x, y, 0.0),
+        local_half_extents: Vec2::splat(3.0),
+        flow_strength: 0.0,
+        owner,
+        cells: None,
+        depth,
+        withheld: false,
+    };
+    // A dip in ground at 10 m holds the lake, placed by the pool's own unit.
+    let mut ground = bevy_symbios_ground::HeightMap::new(61, 61, 1.0);
+    for z in 0..61 {
+        for x in 0..61 {
+            let dip = Vec2::new(x as f32 - 50.0, z as f32 - 30.0).length();
+            ground.set(x, z, if dip < 6.0 { 4.0 } else { 10.0 });
+        }
+    }
+    let lake = bodies::lake(&ground, &Transform::from_xyz(20.0, 6.0, 0.0)).expect("a lake");
+    app.insert_resource(WaterSurfaces {
+        planes: vec![
+            plane(3, 0.0, 1.0, Some(1.0)),
+            plane(4, -10.0, 1.0, Some(1.0)),
+            WaterPlane {
+                local_half_extents: Vec2::splat(30.5),
+                cells: Some(lake.cells.clone()),
+                ..plane(3, 0.0, 6.0, None)
+            },
+        ],
+    });
+    for (name, unit) in [("pool", 3), ("other", 4)] {
+        let (anchor, _) = placed(&mut app, name);
+        app.world_mut()
+            .entity_mut(anchor)
+            .insert(PlacementUnit(unit));
+    }
+    area(&mut app, "drain", 0, 10.0);
+    area(&mut app, "fill", 1, 30.0);
+    let body = body(&mut app, 0.0);
+    let water = |app: &App| app.world().resource::<WaterSurfaces>().clone();
+    let holds = |app: &App, x: f32| {
+        let at = Vec3::new(x, 0.5, 0.0);
+        let water = water(app);
+        let (surface, query, signed) = (
+            water.surface_at(at).is_some(),
+            water.query(at).is_some(),
+            water.query_signed(at).is_some(),
+        );
+        assert!(surface == query && query == signed, "one answer at {x}");
+        surface
+    };
+    let step_to = |app: &mut App, z: f32| {
+        let from = at(app, body);
+        let to = Vec3::new(from.x, from.y, z);
+        app.world_mut()
+            .entity_mut(body)
+            .insert((Position(to), LinearVelocity((to - from) / DT as f32)));
+        app.world_mut().run_schedule(FixedPostUpdate);
+    };
+    frame(&mut app);
+    assert!(holds(&app, 0.0) && holds(&app, -10.0) && holds(&app, 20.0));
+
+    for k in 1..=24 {
+        step_to(&mut app, 0.5 * k as f32);
+    }
+    assert_eq!(hidden(&app), names(&["pool"]));
+    assert!(!holds(&app, 0.0), "gone in the step");
+    assert!(holds(&app, -10.0), "another piece's pool");
+    assert!(holds(&app, 20.0), "the lake, still drawn");
+    assert!(
+        water(&app)
+            .for_scatter(Vec2::ZERO, Some(0.5))
+            .water_at(0.0, 0.0)
+            .is_some(),
+        "what grows round the pool is the record's"
+    );
+
+    // Built again while hidden, its plane arrives holding water.
+    app.world_mut().resource_mut::<WaterSurfaces>().planes[0].withheld = false;
+    app.world_mut().run_schedule(PostUpdate);
+    assert!(!holds(&app, 0.0), "a pool built since");
+    let stamped = |app: &App| {
+        app.world()
+            .get_resource_change_ticks::<WaterSurfaces>()
+            .expect("the registry")
+            .changed
+    };
+    let before = stamped(&app);
+    frame(&mut app);
+    assert_eq!(stamped(&app), before, "nothing changed");
+
+    // The editor draws it, and it is walked through as its walls are.
+    app.world_mut().resource_mut::<EditorOpen>().0 = true;
+    frame(&mut app);
+    assert!(!holds(&app, 0.0), "a ghost holds nobody up");
+    app.world_mut().resource_mut::<EditorOpen>().0 = false;
+
+    walk(&mut app, body, 32.0);
+    assert_eq!(hidden(&app), names(&[]));
+    assert!(holds(&app, 0.0), "back with its piece");
 }
 
 /// During a journey a game's move is dropped, as the visitor's own moves

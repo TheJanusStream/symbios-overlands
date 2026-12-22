@@ -1312,8 +1312,9 @@ A room set /generators/Tower '{"$type": "network.symbios.gen.rules", "rules": [
   in the step it runs out does not run out.
 - **A hidden piece still counts** in its hunt's size and its course's
   shape, though it is not drawn, does not collide, is not entered or found,
-  and its lights, sounds and particles stop. A hidden piece's water still
-  holds, and is still swum in (#2023): the check warns of it. A token
+  its lights, sounds and particles stop, and its water holds nothing up. The
+  land is the exception: hidden, its ground and its lakes stay and only its
+  sea goes, and the check warns of it. A token
   hidden as the visit begins and shown only when its own hunt is completed,
   or when a piece of it is found with no other to find first, can never be
   found: a problem.
@@ -1329,7 +1330,8 @@ A room set /generators/Tower '{"$type": "network.symbios.gen.rules", "rules": [
 - `A play check` lists every game under `games`, with its check (`ready`,
   `problems`, `warnings`, `summary`) and its count of `rules`, and every
   item holding an area under `areas`, each with `at`, the centres of its
-  areas placed one by one.
+  areas placed one by one, and `inside`, whether your body is in one of
+  them now, hidden or not.
 - `status.play.timers`: each timer running, `timer` and `seconds_left`;
   `status.play.hidden`: each `piece` a game hides, with the `game` hiding
   it. An entry of `status.nearby[]` a game hides says `hidden: true`.
@@ -1343,19 +1345,17 @@ A room set /generators/Tower '{"$type": "network.symbios.gen.rules", "rules": [
   the game over, walks to each area in turn (its `at` from `play check`)
   and reports, leg by leg, the rules fired, the timers started, stopped or
   run out, and what is hidden after; it exits 0 when every leg was reached
-  ([tools/README.md](tools/README.md)). It judges a leg by the walk's
-  ending alone: a walk that ends stuck inside its area, among a troop's
-  stems, reports NOT REACHED while the area's rule fires (#2027), so read
-  the rules too.
+  ([tools/README.md](tools/README.md)). A walk that ends stuck inside its
+  area, among a troop's stems, has reached it and the leg says so (#2027);
+  where a rule moved the body away on entry, only the rule's line shows it.
 
 **Where areas and paths go** (Hypha's The Waking, live session 33):
 
 - Stand an area's middle on open, dry ground. `route` and a flying
   `walk-to` go to the middle: one inside a trunk lands the airship on the
-  crown, and one at the waterline leaves its landing hovering over the
-  water without end (#2026). Round a big thing, make the area wide and its
-  middle stand clear: 21 m across round a trunk 3.6 m in radius, the middle
-  6.5 m out on the side a visitor comes from.
+  crown, and one in water stops it on the water. Round a big thing, make
+  the area wide and its middle stand clear: 21 m across round a trunk 3.6 m
+  in radius, the middle 6.5 m out on the side a visitor comes from.
 - Stepping caps for a walking body overlap. Caps 1.1 m in radius set
   2.25 m apart (9 cm between rims, the rims 12 cm under the tops) wedged a
   walking body between two after seven caps, stuck every way; set 1.75 m

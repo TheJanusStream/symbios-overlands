@@ -261,6 +261,11 @@ impl PlayState {
         self.run.passed_order(course)
     }
 
+    /// Whether a run of `course` is under way.
+    pub(crate) fn runs(&self, course: &str) -> bool {
+        self.run.course() == Some(course)
+    }
+
     /// Start `hunt` over (#2013): forget its finds and show its found
     /// tokens again, of `pieces`, the entities of its pieces. How many
     /// finds were forgotten.
