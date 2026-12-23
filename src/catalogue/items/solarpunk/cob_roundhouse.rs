@@ -112,7 +112,7 @@ impl Room {
         let out = (x - self.at[0]).hypot(z - self.at[1]);
         self.roof[2..].windows(2).find_map(|w| {
             let ([r0, y0], [r1, y1]) = ([w[0].0, w[0].1], [w[1].0, w[1].1]);
-            (out <= r0 && out > r1).then(|| y0 + (y1 - y0) * (r0 - out) / (r0 - r1))
+            (out <= r0 && out > r1).then_some(y0 + (y1 - y0) * (r0 - out) / (r0 - r1))
         })
     }
 
