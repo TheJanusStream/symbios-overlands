@@ -14,10 +14,12 @@
 //! maps it to the drawn one). She is true metres at the nominal blueprint's
 //! 3.2 m, nose tip to the prototype's ramp's end under her aft pylon.
 //!
-//! [`cabin`] draws the cabin and the nose and what is laid on them - the
-//! windscreen and the chin windows, the cabin's lit windows and the cheat
-//! line; [`gear`] the sponsons, the wheels and the nav lights on the
-//! sponsons' noses; [`pylons`] the hump and the mast over her cockpit, the
+//! [`cabin`] draws the cabin and the nose, open where they are glazed and
+//! over the ramp, and the cheat line; [`fittings`] the windows and the
+//! windscreen in those holes and what every other prim carries; [`hold`]
+//! what one sees inside, and the ramp; [`stowage`] what she is out with;
+//! [`gear`] the sponsons, the wheels and the nav lights on the sponsons'
+//! noses; [`pylons`] the hump and the mast over her cockpit, the
 //! aft pylon with its engines and its mast, and the tail light; [`rotor`]
 //! the two rotors; [`dressing`] the ladder of secondary masses by
 //! ornateness; and [`measure`] reads her box off the machine she draws.
@@ -55,8 +57,9 @@
 //! itself, which `tandem.py` now carries too (marked `PORT FIX`):
 //!
 //! 1. The cheat line is the seeded ACCENT (the identity rule #1365) and the
-//!    cabin's windows the fleet's lit window - the tertiary's light, held
-//!    off her body's colour ([`TandemColours`]) - where the prototype drew
+//!    cabin's light the fleet's lit window - the tertiary's light, held
+//!    off her body's colour ([`TandemColours`]), on her panes once, and on
+//!    her dials and the lamps of her hold since the redraw - where the prototype drew
 //!    the line in the trim colour and picked one light per scheme by eye.
 //!    Her schemes' finish is her theme's
 //!    [`MaterialKit`](crate::seeded_defaults::MaterialKit)'s, as every
@@ -75,20 +78,26 @@
 
 mod cabin;
 mod dressing;
+mod fittings;
 mod gear;
+mod hold;
 mod measure;
 mod pylons;
 mod rotor;
+mod stowage;
 
 #[cfg(test)]
 pub(super) use rotor::{BLADE_PASS_HZ, BLADES, ROTOR_DEG_S};
 
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
-use crate::seeded_defaults::{HelicopterBlueprint, OrnatenessTier, ParticleAura};
+use crate::seeded_defaults::{HelicopterBlueprint, HelicopterType, OrnatenessTier, ParticleAura};
 
 use super::super::Propulsion;
 use super::super::common::{cuboid, id_quat, prim};
+use super::super::craftwork::{Work, thrift};
+use super::fit::{COATS, Paints};
+use super::sortie::Outing;
 use super::{
     HelicopterCraft, HelicopterFeel, HelicopterIdle, PodPlan, PodProfile, TandemColours, dim,
     tandem_colours,
@@ -152,8 +161,12 @@ impl HelicopterCraft for Tandem {
         plan.with_nose_reach(nose).with_tail_reach(tail)
     }
 
-    fn build(&self, ctx: &PartCtx, plan: &PodPlan) -> Generator {
-        build_dressed(ctx, plan)
+    fn kind(&self) -> HelicopterType {
+        HelicopterType::Tandem
+    }
+
+    fn build_out(&self, ctx: &PartCtx, plan: &PodPlan, out: Outing) -> Generator {
+        build_dressed(ctx, plan, out)
     }
 
     fn feel(&self) -> HelicopterFeel {
@@ -210,26 +223,68 @@ impl HelicopterCraft for Tandem {
     }
 }
 
-/// The tandem dressed for the tiers `ctx` carries - what [`Tandem::build`]
-/// draws, and what the guards sweep every tier through.
-pub(super) fn build_dressed(ctx: &PartCtx, plan: &PodPlan) -> Generator {
+/// One machine as every part of her reads her.
+type Fit<'a> = super::fit::Fit<'a, TandemColours>;
+
+/// The tandem dressed for the tiers `ctx` carries and sent out on `out` -
+/// what [`Tandem::build_out`] draws, and what the guards sweep every tier,
+/// mood and sortie through.
+///
+/// What is swept or rounded, what carries a light and what turns is a prim
+/// ([`draw`]), and her box is measured off those; all the rest is drawn, and
+/// bound by what shares its coats.
+pub(super) fn build_dressed(ctx: &PartCtx, plan: &PodPlan, out: Outing) -> Generator {
     let c = tandem_colours(ctx);
-    // Root: a hidden hub at her box's middle, buried in her cabin.
+    let p = Paints::new(
+        [
+            &c.body, &c.trim, &c.stripe, &c.metal, &c.dark, &c.glass, &c.lamp,
+        ],
+        out.mood,
+        ctx.ornateness,
+    );
+    let shell = cabin::shell(plan);
+    let k = plan.len(1.0);
+    let f = Fit {
+        plan,
+        shell: &shell,
+        c: &c,
+        p: &p,
+        k,
+        room: k * plan.girth() / 1.22,
+        out,
+        wear: ctx.wear,
+    };
+    // Root: a hidden hub at her box's middle, inside her cabin.
     let side = dim(plan.len(HUB_CUBE));
     let mut root = prim(cuboid([side; 3], c.dark.clone()), [0.0; 3], id_quat());
-    draw(&mut root.children, plan, &c, ctx.ornateness);
+    let kids = &mut root.children;
+    draw(kids, plan, &c, ctx.ornateness);
+    fittings::turning(kids, &f);
+
+    let (mut outside, mut works, mut inside, mut goods) =
+        (Work::new(), Work::new(), Work::new(), Work::new());
+    fittings::band(&mut outside, &f);
+    fittings::frames(&mut outside, &f);
+    fittings::panels(&mut outside, &f);
+    fittings::mended(&mut outside, &f);
+    fittings::works(&mut works, &f);
+    gear::legs(&mut works, &f);
+    fittings::gear(&mut works, &f);
+    hold::ramp(&mut works, &f);
+    hold::cabin(&mut inside, &f);
+    stowage::stow(&mut goods, &f);
+    kids.extend(thrift(&[outside, works, inside, goods], COATS));
     root
 }
 
 /// Every part she is drawn with.
 ///
-/// The order is the prototype's, part for part, which is what lets a dump
-/// of this tree be checked node by node against it.
+/// Her tub comes first, which her root's hub hides in, and her nose's tip
+/// second, which is her box's: the guards read them there.
 fn draw(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TandemColours, ornateness: OrnatenessTier) {
-    cabin::cabin(kids, plan, c);
+    cabin::tub(kids, plan, c);
     cabin::nose(kids, plan, c);
-    cabin::skins(kids, plan, c);
-    cabin::windows(kids, plan, c);
+    cabin::roof(kids, plan, c);
     cabin::cheat_line(kids, plan, c);
     gear::sponsons(kids, plan, c);
     gear::wheels(kids, plan, c);

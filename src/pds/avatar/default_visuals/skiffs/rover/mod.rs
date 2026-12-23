@@ -10,10 +10,12 @@
 //! place of the mast. One machine drawn on all three themes was rendered
 //! beside them and rejected: it is the same rover in a different paint.
 //!
-//! [`deck`] draws the plate and the band round it; [`running_gear`] the
-//! rocker-bogie and the six wheels; [`instruments`] the mast, the camera
-//! head and the variant's own mass; and [`dressing`] the ladder of secondary
-//! masses by ornateness and wear.
+//! [`deck`] draws the plate, the band round it and what is wrapped, clipped
+//! and painted on it; [`running_gear`] the rocker-bogie and the six wheels;
+//! [`instruments`] the mast, the camera head with its two eyes and the
+//! variant's own mass; [`dressing`] the ladder of secondary masses by
+//! ornateness and wear; and [`stowage`] what she carries on her [`errand`],
+//! and the arm at her bow.
 //!
 //! # Six wheels are her identity, and their spacing is half of it
 //!
@@ -70,30 +72,36 @@
 //! derivation was for. #1382 read this and did NOT assert a sign; anything
 //! that revisits her drive has to read this paragraph first.
 //!
-//! The shape was prototyped in generator JSON and agreed by the owner on its
-//! renders before any of this was written (#1378, #1359 rules 1, 12 and 14):
-//! `target/dump/vehicles2026-09/rover/rover.py` is its python twin, and the
-//! port was checked node for node against it.
+//! Her proportions were prototyped in generator JSON and agreed by the owner
+//! on its renders (#1378, #1359 rules 1, 12 and 14); all but her large plates,
+//! her shell, her lights and her wheels is drawn with the craft's pen
+//! ([`craftwork`](super::super::craftwork)) since 2026-12-23.
 
 mod deck;
 mod dressing;
+pub(super) mod errand;
 mod instruments;
 mod running_gear;
+mod stowage;
 
 use std::f32::consts::FRAC_PI_2;
 
-use crate::pds::avatar::livery::rover_colours;
+use crate::pds::avatar::livery::{RoverColours, rover_colours};
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
-use crate::seeded_defaults::{ParticleAura, RoverVariant, SkiffBlueprint};
+use crate::seeded_defaults::{
+    AvatarCharacter, OrnatenessTier, ParticleAura, RoverVariant, SkiffBlueprint, WearTier,
+};
 
 use super::super::Propulsion;
 use super::super::common::{cuboid, id_quat, prim, quat_x, quat_z, superellipsoid};
+use super::super::craftwork::{Coat, Work, thrift};
 use super::plan::{Axle, BodyPlan};
 // The family's shape vocabulary, imported here so each part's
 // `use super::{plate, ..}` resolves.
 use super::shape::{line, plate, rim_profile, solid, tapered_plate, tyre_profile};
 use super::{SkiffCraft, SkiffFeel, SkiffIdle, dim};
+use errand::RoverErrand;
 
 /// Her deck's half-width over the blueprint's body half-width: the deck
 /// overhangs the coachwork a real car of this blueprint would carry, because
@@ -339,7 +347,11 @@ impl SkiffCraft for Rover {
     }
 
     fn build(&self, ctx: &PartCtx, plan: &BodyPlan) -> Generator {
-        build_dressed(ctx, &with_variant(*plan, RoverVariant::for_seed(ctx.seed)))
+        build_dressed(
+            ctx,
+            &with_variant(*plan, RoverVariant::for_seed(ctx.seed)),
+            RoverKit::for_seed(ctx.seed),
+        )
     }
 
     fn feel(&self) -> SkiffFeel {
@@ -410,25 +422,106 @@ impl SkiffCraft for Rover {
     }
 }
 
-/// The rover as `plan`'s variant, dressed for the tiers `ctx` carries: what
-/// [`Rover::build`] draws with the seed's own variant, and what the guards
-/// sweep every variant through.
-///
-/// The order is the agreed prototype's, part for part, which is what lets a
-/// dump of this tree be checked node by node against it.
-pub(super) fn build_dressed(ctx: &PartCtx, plan: &RoverPlan) -> Generator {
-    let c = rover_colours(ctx);
+/// What her seed puts on her beyond her variant: her errand. A named value, so that a guard can
+/// build any of them without a seed that rolls it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct RoverKit {
+    pub(super) errand: RoverErrand,
+}
+
+impl RoverKit {
+    pub(super) fn for_seed(seed: u64) -> Self {
+        let style = AvatarCharacter::for_seed(seed).style;
+        Self {
+            errand: RoverErrand::for_style(style, seed),
+        }
+    }
+}
+
+/// The coats of her drawings, off her livery.
+struct Paints {
+    body: Coat,
+    /// The relief cut into a slab: her own stone, a shade lighter.
+    relief: Coat,
+    under: Coat,
+    strip: Coat,
+    /// The cleats of a tyre, a shade over its carcass, or no eye would find
+    /// them.
+    lug: Coat,
+    arm: Coat,
+    cell: Coat,
+    frame: Coat,
+    boxes: Coat,
+    tip: Coat,
+    primer: Coat,
+}
+
+impl Paints {
+    fn new(c: &RoverColours) -> Self {
+        let body = Coat::like(&c.body);
+        Self {
+            body,
+            relief: body.shade(1.45),
+            under: Coat::like(&c.under),
+            strip: Coat::like(&c.strip),
+            lug: Coat::like(&c.tyre).shade(1.8),
+            arm: Coat::like(&c.arm),
+            cell: Coat::like(&c.cell),
+            frame: Coat::like(&c.frame),
+            boxes: Coat::like(&c.boxes),
+            tip: Coat::like(&c.tip),
+            primer: Coat::like(&c.primer),
+        }
+    }
+}
+
+/// The rover that a hand's measures were drawn on (m).
+const DRAWN_AT: f32 = 3.0;
+
+/// How many coats her drawings share at most: each one is a draw in every
+/// part it is in, and an errand brings a new one with every jug.
+const MOST_COATS: usize = 14;
+
+/// One rover as every part of her reads her.
+struct Fit<'a> {
+    plan: &'a RoverPlan,
+    c: &'a RoverColours,
+    p: &'a Paints,
+    /// Her length over [`DRAWN_AT`].
+    k: f32,
+    kit: RoverKit,
+    o: OrnatenessTier,
+    wear: WearTier,
+}
+
+/// The rover as `plan`'s variant in `kit`, dressed for the tiers `ctx`
+/// carries: what [`Rover::build`] draws with the seed's own, and what the
+/// guards sweep every variant through.
+pub(super) fn build_dressed(ctx: &PartCtx, plan: &RoverPlan, kit: RoverKit) -> Generator {
+    let c = &rover_colours(ctx);
+    let fit = &Fit {
+        plan,
+        c,
+        p: &Paints::new(c),
+        k: plan.length / DRAWN_AT,
+        kit,
+        o: ctx.ornateness,
+        wear: ctx.wear,
+    };
     // Root: a hidden hub on the datum, buried in the deck - the roadster's
     // idiom.
     let hub = dim(plan.length * 0.008);
     let mut root = prim(cuboid([hub; 3], c.arm.clone()), [0.0; 3], id_quat());
     let kids = &mut root.children;
-    let ladder = dressing::ladder(plan, ctx.ornateness, ctx.wear);
-    deck::plate_and_band(kids, plan, &c);
-    running_gear::rocker_bogie(kids, plan, &c);
-    running_gear::wheels(kids, plan, &c, ladder.odd_rim);
-    instruments::mast(kids, plan, &c);
-    instruments::variant_mass(kids, plan, &c, ladder.dead_cell);
-    dressing::dress(kids, plan, &c, &ladder);
+    let [mut works, mut dress, mut goods] = [(); 3].map(|()| Work::new());
+    deck::plate_and_band(kids, plan, c);
+    deck::fittings(&mut works, fit);
+    running_gear::rocker_bogie(&mut works, fit);
+    running_gear::wheels(kids, fit);
+    instruments::mast(kids, &mut dress, fit);
+    instruments::variant_mass(kids, &mut dress, fit);
+    dressing::dress(kids, &mut dress, fit);
+    stowage::load(&mut goods, fit);
+    kids.extend(thrift(&[works, dress, goods], MOST_COATS));
     root
 }

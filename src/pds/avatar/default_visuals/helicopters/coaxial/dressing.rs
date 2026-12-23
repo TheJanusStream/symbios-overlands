@@ -2,9 +2,9 @@
 //! adorned machine carries a sensor ball under her chin, its lens forward,
 //! and a step on each skid; an ornate one stub wings low on her cabin with a
 //! lamp pod at each tip, and a beacon on her fairing's top behind her mast.
-//! Wear has no ladder of its own: it is the
+//! Wear is the
 //! [`MaterialKit`](crate::seeded_defaults::MaterialKit)'s grime on every
-//! surface.
+//! surface, and the plates riveted on her ([`super::fittings`]).
 
 use std::f32::consts::FRAC_PI_2;
 

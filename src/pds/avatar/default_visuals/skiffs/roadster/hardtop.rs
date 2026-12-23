@@ -1,6 +1,6 @@
-//! The hardtop: a body-coloured cabin over the cockpit, glazed with a lit
-//! window band - never a glass box (#1359 rule 4, #1367) - and drawn as part
-//! of the body it closes rather than as a box set on it (#1652).
+//! The hardtop: a body-coloured cabin over the cockpit, glazed with lit panes
+//! in bright frames - never a glass box (#1359 rule 4, #1367) - and drawn as
+//! part of the body it closes rather than as a box set on it (#1652).
 //!
 //! [`RoadsterPlan::canopy_seat`] was published in #1364 with nothing reading it,
 //! so that a canopy could never again choose its own height and hover over a
@@ -29,22 +29,29 @@
 //! the FASTBACK the owner chose over a flatter coupe - a shear holds its floor
 //! level on the coaming, and the axis is tilted nose-up so the front end, the
 //! screen, rakes back out of the scuttle. Its cross-section is still the boxy
-//! one, a flat roof on upright sides, so the band still has sides to lie on.
+//! one, a flat roof on upright sides, so the panes have sides to lie on.
+//!
+//! Its glazing was a second superellipsoid, a slice of the cabin scaled a
+//! little larger, with two pillars across it. It is a pane to an opening now
+//! ([`Cabin::panes`]), each laid in flats on the skin where the skin is asked
+//! for it, and the glass of the sides follows the fall of the roof.
 //!
 //! The connectedness guard resolves a Superellipsoid as its box; the drawn
 //! cabin is inside that box everywhere, so there the guard can over-count
 //! contact but never under-count it.
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::FRAC_PI_2;
 
 use bevy::math::Vec3;
 
 use crate::pds::generator::Generator;
 
 use super::super::super::common::{prim, quat_x, quat_xyzw, superellipsoid, with_shape};
+use super::super::super::craftwork::machine_loads::{band, dimmed, glazed, rim_of, skinned};
+use super::super::super::craftwork::{Work, stock};
 use super::super::SkiffColours;
-use super::RoadsterPlan;
-use super::{line, sweep};
+use super::cockpit::GLINT;
+use super::{Fit, RoadsterPlan};
 
 /// The cabin's profile along its length - the superellipsoid's north-south
 /// exponent, laid aft: blunt ends, rounded off.
@@ -66,25 +73,6 @@ const CABIN_REACH: f32 = 0.01;
 /// Latitudes (along the cabin) and longitudes (round it) it is drawn with.
 const CABIN_LATITUDES: u32 = 24;
 const CABIN_LONGITUDES: u32 = 24;
-/// The window band's centre and half-height, as fractions of the cabin's
-/// height. At 0.56, where the upright cabin carried it, the band sat on the
-/// laid cabin's nose POLE and stood out ahead of it; at 0.66 it crosses the
-/// raked screen.
-const WINDOW_AT: f32 = 0.66;
-const WINDOW_HALF: f32 = 0.11;
-/// Stations round the band's closed loop, the first repeated as the last.
-const WINDOW_STATIONS: usize = 15;
-/// The door pillars' station along the cabin - its taper parameter, 0 at the
-/// nose and 1 at the tail - and their thickness fore and aft, as a node scale
-/// on a round tube: a flattened pillar is no rotated node, so the guard's
-/// similarity rule holds.
-const PILLAR_AT: f32 = 0.36;
-const PILLAR_FLATTEN: f32 = 0.35;
-/// How far a pillar's top stays under the roof over it, as a fraction of the
-/// length: sized for the upright cabin's flat roof, a pillar stood through a
-/// fastback's.
-const PILLAR_HEADROOM: f32 = 0.002;
-
 /// The cabin as drawn: a Barr superellipsoid laid along the body - its
 /// north-south axis aft and tilted [`CABIN_TILT_DEG`] nose-up - and tortured
 /// toward its tail, so in its own frame (x across, y aft along the axis, z
@@ -93,7 +81,7 @@ const PILLAR_HEADROOM: f32 = 0.002;
 /// its own height axis.
 ///
 /// Everything is solved off the plan ([`Cabin::of`]), and everything a part
-/// is seated on - the band's slice, a pillar's station, the roof over it - is
+/// is seated on - a pane's corners, the gutter, the roof under a rack - is
 /// read back off the same surface, from the mesher's own parametrisation.
 #[derive(Clone, Copy, Debug)]
 struct Cabin {
@@ -112,6 +100,10 @@ struct Cabin {
     /// seat's plane.
     floor: f32,
 }
+
+/// One pane as the skin it lies on: the spot at two shares, and the way the
+/// skin looks there.
+type Glazing<'a> = Box<dyn Fn(f32, f32) -> (Vec3, Vec3) + 'a>;
 
 impl Cabin {
     /// The cabin over this plan's cockpit.
@@ -238,27 +230,65 @@ impl Cabin {
         from + dir * lo
     }
 
-    /// The closed slice of the cabin at height `h`, at [`WINDOW_STATIONS`]
-    /// equal angles about its middle - so more of them at its ends, where it
-    /// turns across the screen and over the falling roof, than along its
-    /// straight sides - the first repeated as the last.
-    fn slice(&self, h: f32) -> Vec<[f32; 3]> {
-        let centre = Vec3::new(0.0, h, self.z);
-        debug_assert!(
-            self.holds(centre),
-            "the band's height {h} is over the cabin's middle"
-        );
-        let fore = self.exit(centre, Vec3::Z);
-        let aft = self.exit(centre, Vec3::NEG_Z);
-        let middle = (fore + aft) * 0.5;
-        let mut out: Vec<[f32; 3]> = (0..WINDOW_STATIONS - 1)
-            .map(|k| {
-                let (s, c) = (TAU * k as f32 / (WINDOW_STATIONS - 1) as f32).sin_cos();
-                self.exit(middle, Vec3::new(s, 0.0, c)).to_array()
-            })
-            .collect();
-        out.push(out[0]);
-        out
+    /// How far over the datum the share `t` of the way from the bed to the
+    /// screen's top is (m).
+    fn up(&self, plan: &RoadsterPlan, t: f32) -> f32 {
+        self.floor + (plan.screen_top() - self.floor) * t
+    }
+
+    /// The point of the skin `deg` round from dead ahead toward +X, at the
+    /// height `t` of the way up.
+    fn round(&self, plan: &RoadsterPlan, deg: f32, t: f32) -> Vec3 {
+        let (s, c) = deg.to_radians().sin_cos();
+        self.exit(
+            Vec3::new(0.0, self.up(plan, t), self.z),
+            Vec3::new(s, 0.0, c),
+        )
+    }
+
+    /// The point of the flank on `side`, `u` of the way aft from the nose:
+    /// at `v = 0` it is at the foot of the glass, and at `v = 1` where the
+    /// side begins to go over into the roof, so that glass laid between the
+    /// two follows the fall of the roof.
+    fn flank(&self, plan: &RoadsterPlan, side: f32, u: f32, v: f32) -> Vec3 {
+        let z = self.z + self.half[1] * (1.0 - 2.0 * u);
+        let foot = self.up(plan, GLASS_FOOT);
+        let out = |y: f32| self.exit(Vec3::new(0.0, y, z), Vec3::X * side);
+        let beam = out(foot).x.abs();
+        let (mut lo, mut hi) = (foot, plan.screen_top());
+        for _ in 0..24 {
+            let mid = (lo + hi) * 0.5;
+            if self.holds(Vec3::new(beam * SHOULDER, mid, z)) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        out(foot + (lo - foot) * v)
+    }
+
+    /// Her panes on one side, half of the screen and of the rear light among
+    /// them: each as its own skin, and the flats it is laid in.
+    fn panes<'a>(&'a self, plan: &'a RoadsterPlan, side: f32) -> [(Glazing<'a>, [usize; 2]); 4] {
+        let inside = Vec3::new(0.0, self.up(plan, GLASS_FOOT), self.z);
+        let polar = move |[a, b]: [f32; 2], [lo, hi]: [f32; 2]| -> Glazing<'a> {
+            Box::new(skinned(
+                move |u, v| self.round(plan, side * (a + (b - a) * u), lo + (hi - lo) * v),
+                inside,
+            ))
+        };
+        let along = move |[a, b]: [f32; 2]| -> Glazing<'a> {
+            Box::new(skinned(
+                move |u, v| self.flank(plan, side, a + (b - a) * u, v),
+                inside,
+            ))
+        };
+        [
+            (polar([1.5, 33.0], [GLASS_FOOT, 0.80]), [4, 1]),
+            (along([0.21, 0.51]), [3, 2]),
+            (along([0.555, 0.77]), [2, 2]),
+            (polar([177.0, 156.0], [0.45, 0.66]), [3, 2]),
+        ]
     }
 
     /// The node: laid along the body and tilted, tapered and slid.
@@ -294,72 +324,87 @@ pub(super) fn roof_y(plan: &RoadsterPlan) -> f32 {
     Cabin::of(plan).peak()
 }
 
-/// The cabin, its lit window band and a door pillar a side.
-pub(super) fn build(kids: &mut Vec<Generator>, plan: &RoadsterPlan, c: &SkiffColours) {
+/// The foot of the glass, over the height from the cabin's bed to its roof.
+const GLASS_FOOT: f32 = 0.48;
+/// Where a side is taken to go over into the roof: as far in as this share of
+/// its beam at the foot of the glass.
+const SHOULDER: f32 = 0.86;
+/// How bright a pane is over a lamp: the cabin is lit, it is not a lantern.
+const PANE_GLOW: f32 = 0.16;
+
+/// The cabin, its panes in their frames, and a gutter over the doors.
+pub(super) fn build(kids: &mut Vec<Generator>, w: &mut Work, f: &Fit) {
+    let (plan, p, k) = (f.plan, f.p, f.k);
     let cabin = Cabin::of(plan);
-    kids.push(cabin.node(c));
-    // The glazing: ONE closed lit loop round the cabin at window height, in
-    // the lamp slot - which is already the lit window material - lying ON the
-    // drawn surface. Where it crosses the front it is the windscreen, and
-    // where it crosses the falling roof behind, the rear light.
-    let height = plan.screen_top() - cabin.floor;
-    let h = cabin.floor + height * WINDOW_AT;
-    let band = height * WINDOW_HALF;
-    let glazing: Vec<([f32; 3], f32)> = cabin.slice(h).into_iter().map(|p| (p, band)).collect();
-    kids.push(line(&glazing, 8, c.lamp.clone()));
-    // A body-coloured door pillar a side, standing on the cabin's flank across
-    // the band - fatter than the band, so it breaks the band into panes, and
-    // held under the roof over it. A cabin too low to carry the band at the
-    // pillar's station would draw none; the guards sweep every blueprint
-    // corner for both.
-    let Some(middle) = cabin.at(h, PILLAR_AT) else {
-        return;
-    };
-    let r = band * 1.25;
-    let reach =
-        (cabin.roof(PILLAR_AT) - h - r - PILLAR_HEADROOM * plan.length).clamp(0.0, 1.9 * band);
+    kids.push(cabin.node(f.c));
+    let glass = dimmed(p.glass, PANE_GLOW);
     for side in [-1.0f32, 1.0] {
-        let column: Vec<([f32; 3], f32)> = [-1.0f32, 0.0, 1.0]
-            .iter()
-            .map(|&k| {
-                let y = h + k * reach;
-                let (x, z) = cabin.at(y, PILLAR_AT).unwrap_or(middle);
-                ([side * x, y, z], r)
-            })
+        for (i, (at, cells)) in cabin.panes(plan, side).into_iter().enumerate() {
+            glazed(w, glass, &at, cells, 0.003 * k);
+            let rim = rim_of(&at, [3, 2], 0.006 * k);
+            band(w, p.bright, &rim, [0.013 * k, 0.018 * k]);
+            // A streak of sky on the door's window and on the screen.
+            if i < 2 {
+                let streak = |u: f32, v: f32| at(0.18 + 0.12 * u + 0.22 * v, 0.10 + 0.80 * v);
+                glazed(w, GLINT, &streak, [1, 2], 0.009 * k);
+            }
+        }
+        let flank = skinned(
+            |u, v| cabin.flank(plan, side, u, v),
+            Vec3::new(0.0, cabin.up(plan, GLASS_FOOT), cabin.z),
+        );
+        // The gutter over the door, and the door's own shut line and handle.
+        let laid = |u: f32, v: f32, off: f32| {
+            let (p, out) = flank(u, v);
+            (p + out * off, out)
+        };
+        let gutter: Vec<(Vec3, Vec3)> = (0..=6)
+            .map(|i| laid(0.17 + 0.105 * i as f32, 1.12, 0.003 * k))
             .collect();
-        kids.push(sweep(
-            &column,
-            8,
-            [1.0, 1.0, PILLAR_FLATTEN],
-            [0.0, 1.0],
-            0.0,
-            c.paint.clone(),
-        ));
+        band(w, p.bright, &gutter, [0.009 * k, 0.012 * k]);
+        for u in [0.18f32, 0.533] {
+            let shut: Vec<(Vec3, Vec3)> = [-0.95f32, -0.5, -0.06]
+                .iter()
+                .map(|&v| laid(u, v, 0.001))
+                .collect();
+            band(w, stock::SHADE, &shut, [0.006 * k, 0.006]);
+        }
+        let handle = [laid(0.50, -0.28, 0.005 * k), laid(0.43, -0.28, 0.005 * k)];
+        band(w, p.bright, &handle, [0.012 * k, 0.024 * k]);
     }
+}
+
+/// The place on the roof where it is highest, and its half-width there: what
+/// a rack would stand on.
+pub(super) fn roof(plan: &RoadsterPlan) -> Vec3 {
+    let cabin = Cabin::of(plan);
+    let best = (0..=64)
+        .map(|i| i as f32 / 64.0)
+        .max_by(|a, b| cabin.roof(*a).total_cmp(&cabin.roof(*b)))
+        .unwrap_or(0.5);
+    let y = cabin.roof(best);
+    let z = cabin.at(y - 0.004, best).map_or(cabin.z, |(_, z)| z);
+    Vec3::new(0.0, y, z)
 }
 
 #[cfg(test)]
 mod tests {
-    use bevy::math::{Affine3A, Vec2, Vec3};
+    use bevy::math::{Affine3A, Vec3};
 
-    use super::super::guard::{placed, plans, triangles, vertices};
+    use super::super::super::super::craftwork::machine_loads::flats;
+    use super::super::guard::{placed, plans, vertices};
     use super::*;
     use crate::pds::avatar::livery::skiff_colours;
     use crate::pds::avatar::parts::PartCtx;
 
-    /// Every closed car's hardtop as drawn, each part's vertices in the
-    /// plan's frame: the cabin first, then the band and the two pillars.
-    fn hardtops() -> Vec<(RoadsterPlan, String, Vec<Vec<Vec3>>)> {
+    /// Every closed car's cabin as drawn: its vertices in the plan's frame.
+    fn cabins() -> Vec<(RoadsterPlan, String, Vec<Vec3>)> {
         let c = skiff_colours(&PartCtx::for_seed(0));
         plans()
             .into_iter()
             .map(|(plan, what)| {
-                let mut kids = Vec::new();
-                build(&mut kids, &plan, &c);
-                let drawn = kids
-                    .iter()
-                    .map(|g| vertices(g, placed(g, Affine3A::IDENTITY)))
-                    .collect();
+                let node = Cabin::of(&plan).node(&c);
+                let drawn = vertices(&node, placed(&node, Affine3A::IDENTITY));
                 (plan, what, drawn)
             })
             .collect()
@@ -374,8 +419,8 @@ mod tests {
     /// body and blueprint.
     #[test]
     fn the_cabin_keeps_the_bodys_shoulder_all_along_it() {
-        for (plan, what, drawn) in hardtops() {
-            for v in drawn[0].iter().filter(|v| v.y >= 0.0) {
+        for (plan, what, cabin) in cabins() {
+            for v in cabin.iter().filter(|v| v.y >= 0.0) {
                 let share = v.x.abs() / plan.half_width_at(v.z);
                 assert!(
                     share <= CABIN_WIDTH,
@@ -392,12 +437,11 @@ mod tests {
     /// as behind it, and nowhere under the bed.
     #[test]
     fn the_cabins_roof_meets_the_screen_top_and_its_floor_stays_on_the_bed() {
-        for (plan, what, drawn) in hardtops() {
+        for (plan, what, cabin) in cabins() {
             let (top, floor) = (
                 plan.screen_top(),
                 plan.canopy_seat()[1] - CABIN_BED * plan.length,
             );
-            let cabin = &drawn[0];
             let highest = cabin.iter().map(|v| v.y).fold(f32::MIN, f32::max);
             assert!(
                 highest <= top + 1e-4 && top - highest < 0.003 * plan.length,
@@ -418,14 +462,14 @@ mod tests {
         }
     }
 
-    /// The cabin's own inside-outside test - what the band's stations are
-    /// found by - agrees with the surface the mesher draws (#1652): every
+    /// The cabin's own inside-outside test - what the panes are
+    /// laid by - agrees with the surface the mesher draws (#1652): every
     /// vertex of the drawn cabin, drawn a fiftieth of the way in toward the
     /// cabin's middle, is held, and the same distance out is not. It is the
     /// mesher's torture run backwards by hand, so this is what ties the
     /// glazing to the skin it lies on.
     #[test]
-    fn the_band_is_laid_on_the_cabin_the_mesher_draws() {
+    fn the_panes_are_laid_on_the_cabin_the_mesher_draws() {
         let c = skiff_colours(&PartCtx::for_seed(0));
         for (plan, what) in plans() {
             let cabin = Cabin::of(&plan);
@@ -441,51 +485,28 @@ mod tests {
         }
     }
 
-    /// The cabin's drawn roof over the centreline at station `z`: the
-    /// highest of its triangles straight over `(0, z)`. Read off the
-    /// triangles, not the vertices: laid along the body, the cabin's
-    /// latitude rings stand a tenth of a metre apart amidships, and the roof
-    /// between two of them is the facet that joins them.
-    fn roof_over(triangles: &[[Vec3; 3]], z: f32) -> f32 {
-        triangles
-            .iter()
-            .filter_map(|[a, b, c]| {
-                let (e1, e2) = (
-                    Vec2::new(b.x - a.x, b.z - a.z),
-                    Vec2::new(c.x - a.x, c.z - a.z),
-                );
-                let to = Vec2::new(-a.x, z - a.z);
-                let det = e1.perp_dot(e2);
-                if det.abs() < 1e-12 {
-                    return None;
-                }
-                let (u, v) = (to.perp_dot(e2) / det, e1.perp_dot(to) / det);
-                (u >= 0.0 && v >= 0.0 && u + v <= 1.0)
-                    .then_some(a.y + u * (b.y - a.y) + v * (c.y - a.y))
-            })
-            .fold(f32::MIN, f32::max)
-    }
-
-    /// Both pillars are drawn and stand under the roof over them (#1652): no
-    /// pillar vertex is higher than the cabin's roof at that vertex's
-    /// station. Sized for the upright cabin's flat roof, a pillar stood
-    /// through the fastback's falling one.
+    /// Every pane is outside the skin all over and close to it: laid flat on
+    /// a round cabin, the skin bulges through a pane that does not stand
+    /// proud by more than the bulge, and a pane laid too coarsely stands far
+    /// off the skin at its corners.
     #[test]
-    fn both_pillars_stand_under_the_roof() {
-        let c = skiff_colours(&PartCtx::for_seed(0));
+    fn no_pane_sinks_into_the_cabin_and_none_hovers_off_it() {
         for (plan, what) in plans() {
-            let mut kids = Vec::new();
-            build(&mut kids, &plan, &c);
-            assert_eq!(kids.len(), 4, "{what}: a cabin, its band and two pillars");
-            let roof = triangles(&kids[0], placed(&kids[0], Affine3A::IDENTITY));
-            for pillar in &kids[2..] {
-                for p in vertices(pillar, placed(pillar, Affine3A::IDENTITY)) {
-                    let over = roof_over(&roof, p.z);
+            let cabin = Cabin::of(&plan);
+            let k = plan.length / super::super::DRAWN_AT;
+            for (n, (at, cells)) in cabin.panes(&plan, 1.0).into_iter().enumerate() {
+                for ([a, b, c, d], out, bulge) in flats(&at, cells) {
                     assert!(
-                        p.y < over,
-                        "{what}: a pillar draws {p}, {} m over the roof at its station",
-                        p.y - over
+                        bulge < 0.016 * k,
+                        "{what}: a flat of pane {n} stands {bulge} m off its corners"
                     );
+                    for (u, v) in [(0.5, 0.5), (0.2, 0.5), (0.8, 0.5), (0.5, 0.2), (0.5, 0.8)] {
+                        let on = a.lerp(b, u).lerp(d.lerp(c, u), v);
+                        assert!(
+                            !cabin.holds(on + out * (bulge + 0.003 * k)),
+                            "{what}: the skin comes through pane {n} at ({u}, {v})"
+                        );
+                    }
                 }
             }
         }

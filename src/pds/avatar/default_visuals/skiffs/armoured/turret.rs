@@ -15,13 +15,18 @@
 //! this - its ring normals are radial whatever its resolution, so a res-8
 //! turret shades as a smooth dome.
 
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+
+use bevy::math::{Quat, Vec3};
+
 use crate::pds::avatar::livery::ArmouredColours;
 use crate::pds::generator::Generator;
 use crate::seeded_defaults::OrnatenessTier;
 
+use super::super::super::craftwork::{UPRIGHT, Work, fp4, stock};
 use super::{
-    ArmouredPlan, CUPOLA_SHARE, NEAR, NO_TURN, TURRET_BED, TURRET_R, TURRET_TAPER, TURRET_Z, board,
-    plate, quat_x, quat_y, tapered_plate,
+    ArmouredPlan, CUPOLA_SHARE, Fit, NEAR, NO_TURN, TURRET_BED, TURRET_R, TURRET_TAPER, TURRET_Z,
+    tapered_plate,
 };
 
 /// The chamfer every turret plate is cut at, as a fraction of its smaller
@@ -71,19 +76,44 @@ fn turret_at(plan: &ArmouredPlan) -> Drum {
     Drum { z, r, base, h }
 }
 
-/// The turret, its hatch - thrown OPEN at Ornate - its cupola and its vision
-/// blocks.
-///
-/// The open lid, hinged up on the roof, is the one thing that says "crew"
-/// without saying "gun" from a camera looking down at her.
-pub(super) fn turret(
-    kids: &mut Vec<Generator>,
-    plan: &ArmouredPlan,
-    c: &ArmouredColours,
-    o: OrnatenessTier,
-) {
+/// Where her cupola's lid is, and how wide (m): who has moved in stands on it.
+pub(super) fn cupola_top(plan: &ArmouredPlan) -> (Vec3, f32) {
     let d = turret_at(plan);
     let rt = d.r * TURRET_TAPER;
+    let r = rt * CUPOLA_R;
+    let h = d.h * CUPOLA_SHARE / 1.16 + plan.at(0.012);
+    (
+        Vec3::new(
+            NEAR * r * 0.55,
+            d.base + d.h - plan.at(0.012) + h * 1.16,
+            d.z + rt * 0.52,
+        ),
+        r,
+    )
+}
+
+/// The far half of the turret's roof, for what stands on it (m).
+pub(super) fn roof(plan: &ArmouredPlan) -> (Vec3, f32) {
+    let d = turret_at(plan);
+    let rt = d.r * TURRET_TAPER;
+    (
+        Vec3::new(-NEAR * rt * 0.52, d.base + d.h, d.z + rt * 0.48),
+        rt,
+    )
+}
+
+/// The drum's station, base radius and the height where it meets the roof
+/// (m), for what is stacked round it.
+pub(super) fn ring(plan: &ArmouredPlan) -> (f32, f32, f32) {
+    let d = turret_at(plan);
+    (d.z, d.r, plan.crown_at(d.z))
+}
+
+/// The turret, its cupola, and the seed's accent as a band round its base -
+/// **identity**, in the slot the chase camera cannot miss, since it looks down
+/// on the roof.
+pub(super) fn plates(kids: &mut Vec<Generator>, plan: &ArmouredPlan, c: &ArmouredColours) {
+    let d = turret_at(plan);
     kids.push(tapered_plate(
         [d.r * 2.0, d.h, d.r * 2.10],
         &c.hull,
@@ -93,96 +123,143 @@ pub(super) fn turret(
         [1.0 - TURRET_TAPER; 2],
         [0.0; 2],
     ));
-    let hr = rt * HATCH_R;
-    let hz = d.z - rt * 0.16;
-    if o == OrnatenessTier::Ornate {
-        kids.push(plate(
-            [hr * 2.0, plan.at(0.016), hr * 2.0],
-            &c.hatch,
-            [
-                0.0,
-                d.base + d.h + hr * HATCH_LIFT.sin() * 0.55,
-                hz - hr * 0.70 + hr * HATCH_LIFT.cos() * 0.55,
-            ],
-            quat_x(-HATCH_LIFT),
-            OCTAGON,
-        ));
-    } else {
-        kids.push(plate(
-            [hr * 2.0, plan.at(0.020), hr * 2.0],
-            &c.hatch,
-            [0.0, d.base + d.h - plan.at(0.004), hz],
-            NO_TURN,
-            OCTAGON,
-        ));
-    }
-    cupola(kids, plan, c, d, o);
-    blocks(kids, plan, c, d);
-}
-
-/// The commander's cupola: a small faceted drum with its own lid from Adorned
-/// up, set on the near quarter of the turret's roof so the chase camera sees
-/// it stand off the turret.
-fn cupola(
-    kids: &mut Vec<Generator>,
-    plan: &ArmouredPlan,
-    c: &ArmouredColours,
-    d: Drum,
-    o: OrnatenessTier,
-) {
     let rt = d.r * TURRET_TAPER;
-    let (z, y) = (d.z + rt * 0.52, d.base + d.h - plan.at(0.012));
     let r = rt * CUPOLA_R;
     let h = d.h * CUPOLA_SHARE / 1.16 + plan.at(0.012);
-    let x = NEAR * r * 0.55;
     kids.push(tapered_plate(
         [r * 2.0, h * 1.16, r * 2.0],
         &c.hull,
-        [x, y + h * 0.58, z],
+        [
+            NEAR * r * 0.55,
+            d.base + d.h - plan.at(0.012) + h * 0.58,
+            d.z + rt * 0.52,
+        ],
         NO_TURN,
         OCTAGON,
         [0.14; 2],
         [0.0; 2],
     ));
-    if o != OrnatenessTier::Plain {
-        kids.push(plate(
-            [r * 1.60, plan.at(0.014), r * 1.60],
-            &c.hatch,
-            [x, y + h * 1.16 - plan.at(0.004), z],
-            NO_TURN,
-            OCTAGON,
-        ));
-    }
-}
-
-/// Two vision blocks on the turret's forward quarters, lit like every other
-/// window band in the fleet.
-fn blocks(kids: &mut Vec<Generator>, plan: &ArmouredPlan, c: &ArmouredColours, d: Drum) {
-    let y = d.base + d.h * 0.62;
-    for s in [-1.0f32, 1.0] {
-        let a = s * BLOCK_AT;
-        kids.push(board(
-            [d.r * BLOCK.0 * 2.0, d.h * BLOCK.1, plan.at(0.016)],
-            &c.glass,
-            [a.sin() * d.r * 0.94, y, d.z + a.cos() * d.r * 0.94],
-            quat_y(a),
-            plan.at(0.006),
-        ));
-    }
-}
-
-/// **Identity.** The seed's accent as a band round the turret's base - the
-/// identity slot the chase camera cannot miss, since it looks down on the
-/// roof.
-pub(super) fn band(kids: &mut Vec<Generator>, plan: &ArmouredPlan, c: &ArmouredColours) {
-    let d = turret_at(plan);
+    // Over the sunk foot of the drum, where it is seen.
+    let y = (plan.crown_at(d.z) - d.base) / d.h + 0.10;
+    let lean = 1.0 - (1.0 - TURRET_TAPER) * y;
     kids.push(tapered_plate(
-        [d.r * 2.06, d.h * 0.16, d.r * 2.16],
+        [d.r * 2.07 * lean, d.h * 0.15, d.r * 2.17 * lean],
         &c.flash,
-        [0.0, d.base + d.h * 0.24, d.z],
+        [0.0, d.base + d.h * y, d.z],
         NO_TURN,
         OCTAGON,
-        [0.10; 2],
+        [0.03; 2],
         [0.0; 2],
     ));
+}
+
+/// What is on the turret: the hatch, thrown OPEN at Ornate, the cupola's lid,
+/// two lit vision blocks under their brows, grab rails and lifting eyes.
+///
+/// The open lid, hinged up on the roof, is the one thing that says "crew"
+/// without saying "gun" from a camera looking down at her.
+pub(super) fn fittings(w: &mut Work, fit: &Fit) {
+    let (plan, p) = (fit.plan, fit.p);
+    let l = plan.length;
+    let d = turret_at(plan);
+    let rt = d.r * TURRET_TAPER;
+    let top = d.base + d.h;
+    // A lid: two boxes across one another make eight sides of it.
+    let lid = |r: f32, thick: f32| {
+        let mut w = Work::new();
+        w.block(p.hatch, [r * 2.0, thick, r * 1.16], [0.0; 3])
+            .block(p.hatch, [r * 1.16, thick * 0.98, r * 2.0], [0.0; 3])
+            .block_turned(
+                p.hatch,
+                [r * 1.64, thick * 0.96, r * 1.64],
+                [0.0; 3],
+                fp4(Quat::from_rotation_y(FRAC_PI_4)),
+            )
+            .block(
+                p.arm,
+                [r * 0.60, thick * 1.9, r * 0.12],
+                [0.0, 0.0, r * 0.42],
+            );
+        w
+    };
+    let hr = rt * HATCH_R * 0.84;
+    let hz = d.z - rt * 0.20;
+    w.drum(
+        p.arm,
+        [hr * 1.10, 0.010 * l],
+        [0.0, top + 0.002 * l, hz],
+        UPRIGHT,
+        0.0,
+    );
+    if fit.o == OrnatenessTier::Ornate {
+        // The dark of the turret, and the lid up behind it.
+        w.drum(
+            stock::SHADE,
+            [hr * 0.94, 0.012 * l],
+            [0.0, top + 0.003 * l, hz],
+            UPRIGHT,
+            0.0,
+        );
+        let hinge = Vec3::new(0.0, top + 0.004 * l, hz - hr);
+        let lean = Quat::from_rotation_x(-HATCH_LIFT - 0.55);
+        w.put(&lid(hr, 0.014 * l), hinge + lean * Vec3::Z * hr, lean);
+    } else {
+        w.put(
+            &lid(hr, 0.016 * l),
+            Vec3::new(0.0, top + 0.009 * l, hz),
+            Quat::IDENTITY,
+        );
+    }
+    let (at, r) = cupola_top(plan);
+    w.put(
+        &lid(r * 0.80, 0.012 * l),
+        at + Vec3::Y * 0.002 * l,
+        Quat::IDENTITY,
+    );
+    // Two vision blocks on the turret's forward quarters, lit like every
+    // other window band in the fleet, and one on either beam.
+    let y = d.base + d.h * 0.70;
+    let lean = |y: f32| 1.0 - (1.0 - TURRET_TAPER) * (y - d.base) / d.h;
+    for a in [-BLOCK_AT, BLOCK_AT, -FRAC_PI_2, FRAC_PI_2] {
+        // The octagon's flats stand at its radius, and its corners a little
+        // out of it.
+        let out = d.r * lean(y) * 0.985;
+        let mut block = Work::new();
+        let (wide, high) = (d.r * BLOCK.0 * 1.6, d.h * BLOCK.1);
+        block
+            .block(p.hatch, [wide * 1.20, high * 1.9, 0.016 * l], [0.0; 3])
+            .block(p.glass, [wide, high, 0.020 * l], [0.0; 3])
+            .block(
+                p.hull,
+                [wide * 1.24, high * 0.40, 0.034 * l],
+                [0.0, high * 1.05, 0.004 * l],
+            );
+        w.put(
+            &block,
+            Vec3::new(a.sin() * out, y, d.z + a.cos() * out),
+            Quat::from_rotation_y(a),
+        );
+    }
+    // Grab rails on the after quarters, and an eye at each corner to lift it
+    // by.
+    for s in [-1.0f32, 1.0] {
+        let a = s * (PI - BLOCK_AT);
+        let out = Vec3::new(a.sin(), 0.0, a.cos());
+        let along_it = Vec3::new(out.z, 0.0, -out.x) * d.r * 0.26;
+        let y = d.base + d.h * 0.66;
+        let on = Vec3::new(0.0, y, d.z) + out * d.r * lean(y) * 0.95;
+        let off = on + out * 0.022 * l;
+        w.line(
+            p.arm,
+            &[on - along_it, off - along_it, off + along_it, on + along_it],
+            0.0050 * l,
+        );
+        for z in [-1.0f32, 1.0] {
+            w.block(
+                p.arm,
+                [0.008 * l, 0.020 * l, 0.020 * l],
+                [s * rt * 0.62, top + 0.004 * l, d.z + z * rt * 0.66],
+            );
+        }
+    }
 }

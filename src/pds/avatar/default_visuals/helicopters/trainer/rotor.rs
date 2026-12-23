@@ -7,16 +7,20 @@
 //! about its shaft, every part laid relative to the hub - the utility's
 //! idiom (`utility::rotor`).
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
+
+use bevy::math::{Quat, Vec3};
 
 use crate::pds::generator::Generator;
 use crate::pds::{Fp, Spin, SpinTerm};
 
 use super::super::super::common::{cuboid, cylinder, id_quat, prim, quat_x, quat_xyzw, quat_z};
+use super::super::super::craftwork::air_loads::{blade_paint, rotor_head, swash_plate};
+use super::super::super::craftwork::{UPRIGHT, Work, stock};
 use super::super::{PodPlan, TrainerColours, dim};
-use super::PROFILE;
 use super::bay::ENGINE_Z;
 use super::boom::gear_y;
+use super::{Fit, PROFILE};
 
 /// The main rotor's turn (degrees a second): two and a half turns a
 /// second, lazier than the utility's three (#1621 Q-G), and two blades make
@@ -85,7 +89,8 @@ fn rotor(
 
 /// The tail rotor: a shaft reaching 5 mm into the gearbox's face, and two
 /// blades along `Y` on its outer end, turning about `X`.
-pub(super) fn tail_rotor(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TrainerColours) {
+pub(super) fn tail_rotor(kids: &mut Vec<Generator>, f: &Fit) {
+    let (plan, c) = (f.plan, f.c);
     let mut parts = vec![prim(
         cylinder(dim(plan.len(0.018)), plan.len(0.06), 10, c.metal.clone()),
         [0.0; 3],
@@ -109,6 +114,22 @@ pub(super) fn tail_rotor(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TrainerC
             id_quat(),
         ));
     }
+    // The grips, and the paint on the tips.
+    let mut gear = Work::new();
+    for side in [-1.0f32, 1.0] {
+        let x = plan.len(TAIL_BLADE_OUT);
+        gear.block(
+            f.p.accent,
+            [plan.len(0.016), plan.len(0.036), plan.len(0.037)],
+            [x, plan.len(side * (TAIL_ROTOR_R - 0.020)), 0.0],
+        )
+        .block(
+            f.p.metal,
+            [plan.len(0.022), plan.len(0.056), plan.len(0.028)],
+            [x, plan.len(side * 0.036), 0.0],
+        );
+    }
+    parts.push(gear.here());
     kids.push(rotor(
         plan,
         plan.at(TAIL_ROTOR_X, gear_y(), PROFILE.boom_end),
@@ -122,7 +143,8 @@ pub(super) fn tail_rotor(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TrainerC
 /// The main rotor: the head, its yoke and two blades along `X`, each
 /// feathered four degrees, and the stabiliser bar under them along `Z`,
 /// weighted at its ends - turning about `+Y` on the mast's top.
-pub(super) fn main_rotor(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TrainerColours) {
+pub(super) fn main_rotor(kids: &mut Vec<Generator>, f: &Fit) {
+    let (plan, c) = (f.plan, f.c);
     let mut parts = vec![
         prim(
             cylinder(plan.len(0.040), plan.len(HEAD_H), 16, c.metal.clone()),
@@ -171,6 +193,46 @@ pub(super) fn main_rotor(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TrainerC
             across,
         ));
     }
+    // What holds the blades, the links from the bar up to them, and the
+    // paint they wear.
+    let coats = [f.p.metal, f.p.dark, f.p.metal];
+    let mut gear = Work::new();
+    gear.put(
+        &rotor_head(
+            coats,
+            2,
+            plan.len(0.26),
+            [0.058, PLATE].map(|v| plan.len(v)),
+        ),
+        Vec3::ZERO,
+        Quat::IDENTITY,
+    );
+    let paint = blade_paint(
+        [f.p.accent, f.p.metal],
+        plan.len(ROTOR_R),
+        plan.len(0.072),
+        dim(plan.len(0.012)),
+    );
+    for (half, twist) in [(0.0f32, 4.0f32), (PI, -4.0)] {
+        let turn = Quat::from_rotation_x(twist.to_radians()) * Quat::from_rotation_y(half);
+        gear.put(&paint, Vec3::ZERO, turn);
+        let side = if half == 0.0 { 1.0f32 } else { -1.0 };
+        gear.rod(
+            f.p.metal,
+            [0.0, -plan.len(BAR_DROP), plan.len(side * 0.20)],
+            [plan.len(side * 0.15), 0.0, plan.len(side * 0.024)],
+            0.005 * f.k,
+            0.0,
+        )
+        .drum(
+            f.p.accent,
+            [plan.len(WEIGHT_R + 0.004), plan.len(0.014)],
+            [0.0, -plan.len(BAR_DROP), plan.len(side * BAR_HALF)],
+            super::super::super::craftwork::along(Vec3::Z),
+            0.0,
+        );
+    }
+    parts.push(gear.here());
     kids.push(rotor(
         plan,
         plan.at(0.0, MAST_TOP, ENGINE_Z),
@@ -179,4 +241,30 @@ pub(super) fn main_rotor(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TrainerC
         parts,
         c,
     ));
+}
+
+/// How far under the head her swash plate is (prototype frame).
+const PLATE: f32 = 0.115;
+
+/// The swash plate that tilts her disc, the rods up to it from the gearbox,
+/// and the brace that steadies the mast. They stand still.
+pub(super) fn controls(w: &mut Work, f: &Fit) {
+    let plan = f.plan;
+    let coats = [f.p.metal, f.p.dark, stock::LIME];
+    let plate = swash_plate(coats, plan.len(0.060), plan.len(0.150));
+    w.put(&plate, f.v(0.0, MAST_TOP - PLATE, ENGINE_Z), Quat::IDENTITY)
+        .drum(
+            f.p.dark,
+            [plan.len(0.064), plan.len(0.022)],
+            plan.at(0.0, MAST_TOP - 0.275, ENGINE_Z),
+            UPRIGHT,
+            0.0,
+        )
+        .drum(
+            f.p.metal,
+            [plan.len(0.040), plan.len(0.120)],
+            plan.at(0.0, 0.600, ENGINE_Z),
+            UPRIGHT,
+            0.45,
+        );
 }

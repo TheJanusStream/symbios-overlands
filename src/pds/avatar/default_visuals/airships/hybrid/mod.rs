@@ -18,6 +18,15 @@
 //!    into the lobes over them.
 //! 3. The stripe low on each lobe is the seeded accent; the windows are the
 //!    fleet's window light.
+//!
+//! # What is drawn on her
+//!
+//! A mural along the outer shoulder of either lobe ([`murals`]), and all
+//! that is smaller than a window, the terrace between her two crowns among
+//! it ([`terrace`]). Both are dress and no part of her box.
+
+mod murals;
+mod terrace;
 
 use std::f32::consts::FRAC_PI_2;
 
@@ -32,9 +41,12 @@ use super::super::common::{
     cuboid, cylinder, id_quat, prim, quat_x, quat_xyzw, quat_z, rod, sphere, superellipsoid, sweep,
     with_cut, with_shape,
 };
+use super::super::craftwork::{Coat, Work, thrift};
+use super::canvas::Canvas;
+use super::kit::SkyKit;
 use super::{
     AirshipCraft, AirshipFeel, HullPlan, HullProfile, HybridColours, MIN_DIM, dim, flank_bands,
-    flat_sweep, hybrid_colours,
+    flat_sweep, hybrid_colours, strip_res,
 };
 
 /// Each lobe: a blunt nose, a long full girth and a full tail - 0.95 of
@@ -55,12 +67,16 @@ pub(super) const PROFILE: HullProfile = HullProfile {
 /// Each lobe's axis off her centreline, in its own radius there - so the
 /// lobes part amidships and meet in one nose and one tail.
 pub(super) const LOBE: f32 = 0.50;
+/// How far the panels on her crowns stand off her skin (m, prototype frame).
+const TOP_PROUD: f32 = 0.004;
 const HULL_RES: u32 = 32;
 const HULL_SAMPLES: u32 = 6;
 
 /// The cabin: her nose as a share, her length, greatest radius, width over
 /// height, and how far her crown sits inside the crease (m, prototype frame).
 const CAB_X: f32 = 0.10;
+const CAB_RES: u32 = 24;
+const CAB_SAMPLES: u32 = 6;
 const CAB_R: f32 = 0.15;
 const CAB_FLAT: f32 = 1.25;
 const CAB_BURY: f32 = 0.05;
@@ -120,7 +136,7 @@ impl AirshipCraft for Hybrid {
         HullPlan::new(bp, PROFILE)
     }
 
-    fn build(&self, ctx: &PartCtx, plan: &HullPlan) -> Generator {
+    fn build(&self, ctx: &PartCtx, kit: &SkyKit, plan: &HullPlan) -> Generator {
         let c = hybrid_colours(ctx);
         let side = dim(plan.len(0.02));
         let mut root = prim(cuboid([side; 3], c.dark.clone()), [0.0; 3], id_quat());
@@ -130,6 +146,29 @@ impl AirshipCraft for Hybrid {
         fans(kids, plan, &c);
         tail(kids, plan, &c);
         dress(kids, plan, &c, ctx.ornateness);
+        let lobes = [1.0f32, -1.0].map(|side| {
+            let points = lobe_points(plan, side, 0.0);
+            let canvas = Canvas::new(&points, HULL_RES, HULL_SAMPLES, plan.len(1.0));
+            (side, canvas)
+        });
+        let coats = [Coat::like(&c.hull), Coat::like(&c.top)];
+        let mut seams = Work::new();
+        for (side, canvas) in &lobes {
+            let skin = lobe_points(plan, *side, plan.len(TOP_PROUD));
+            let panel = Canvas::new(&skin, HULL_RES, HULL_SAMPLES, plan.len(1.0));
+            murals::seams(&mut seams, [canvas, &panel], *side, coats, ctx.wear);
+        }
+        let mural = murals::mural(&lobes, murals::World::of(kit), coats[0]);
+        let fit = terrace::Fit {
+            plan,
+            kit,
+            c: &c,
+            ornateness: ctx.ornateness,
+        };
+        let mut works = mural;
+        works.push(seams);
+        works.extend(terrace::all(&fit, &lobes));
+        kids.extend(thrift(&works, 14));
         root
     }
 
@@ -197,8 +236,8 @@ fn hull(kids: &mut Vec<Generator>, plan: &HullPlan, c: &HybridColours) {
         kids.push(prim(
             with_cut(
                 sweep(
-                    &lobe_points(plan, side, plan.len(0.004)),
-                    HULL_RES,
+                    &lobe_points(plan, side, plan.len(TOP_PROUD)),
+                    strip_res(HULL_RES, [0.17, 0.33]),
                     HULL_SAMPLES,
                     c.top.clone(),
                 ),
@@ -213,7 +252,7 @@ fn hull(kids: &mut Vec<Generator>, plan: &HullPlan, c: &HybridColours) {
             with_cut(
                 sweep(
                     &lobe_points(plan, side, plan.len(0.003)),
-                    HULL_RES,
+                    strip_res(HULL_RES, flank_bands(-14.0, -8.0)[k]),
                     HULL_SAMPLES,
                     c.stripe.clone(),
                 ),
@@ -247,8 +286,8 @@ fn cab_points(plan: &HullPlan, proud: f32) -> Vec<([f32; 3], f32)> {
 fn cabin(kids: &mut Vec<Generator>, plan: &HullPlan, c: &HybridColours) {
     kids.push(flat_sweep(
         &cab_points(plan, 0.0),
-        24,
-        6,
+        CAB_RES,
+        CAB_SAMPLES,
         0,
         CAB_FLAT,
         &c.cabin,
@@ -259,8 +298,8 @@ fn cabin(kids: &mut Vec<Generator>, plan: &HullPlan, c: &HybridColours) {
     // windows down each side.
     kids.push(flat_sweep(
         &skin,
-        24,
-        6,
+        CAB_RES,
+        CAB_SAMPLES,
         0,
         CAB_FLAT,
         &c.glass,
@@ -269,8 +308,8 @@ fn cabin(kids: &mut Vec<Generator>, plan: &HullPlan, c: &HybridColours) {
     for cut in flank_bands(11.0, 29.0) {
         kids.push(flat_sweep(
             &skin,
-            24,
-            6,
+            CAB_RES,
+            CAB_SAMPLES,
             0,
             CAB_FLAT,
             &c.lamp,
@@ -355,13 +394,30 @@ fn ducted_fan(
     kids.push(hub);
 }
 
-fn fans(kids: &mut Vec<Generator>, plan: &HullPlan, c: &HybridColours) {
+/// Where her four fans stand, port and starboard of each pair, the forward
+/// ones first.
+fn fan_places(plan: &HullPlan) -> [[f32; 3]; 4] {
     let (zf, cy) = cab_axis(plan);
-    for side in [1.0f32, -1.0] {
+    let a = AFT_FAN_DEG.to_radians();
+    let d = plan.radius(AFT_FAN_X) + plan.len(DUCT_R) + plan.len(0.03);
+    let fore = |side: f32| {
+        let x = side * (plan.len(CAB_R * CAB_FLAT) + plan.len(FORE_FAN_OUT));
+        [x, cy - plan.len(FORE_FAN_DROP), zf - plan.len(0.36)]
+    };
+    let aft = |side: f32| {
+        let x = side * lobe_x(plan, AFT_FAN_X) + side * d * a.cos();
+        [x, d * a.sin(), plan.z(AFT_FAN_X)]
+    };
+    [fore(1.0), fore(-1.0), aft(1.0), aft(-1.0)]
+}
+
+fn fans(kids: &mut Vec<Generator>, plan: &HullPlan, c: &HybridColours) {
+    let places = fan_places(plan);
+    for (i, side) in [1.0f32, -1.0].into_iter().enumerate() {
         // Forward: on a pylon off the cabin's flank, low enough that its
         // duct turns clear of the lobe over it.
-        let x = side * (plan.len(CAB_R * CAB_FLAT) + plan.len(FORE_FAN_OUT));
-        let at = [x, cy - plan.len(FORE_FAN_DROP), zf - plan.len(0.36)];
+        let at = places[i];
+        let x = at[0];
         kids.push(flat_sweep(
             &[
                 (
@@ -386,8 +442,7 @@ fn fans(kids: &mut Vec<Generator>, plan: &HullPlan, c: &HybridColours) {
         let ra = plan.radius(AFT_FAN_X);
         let lx = side * lobe_x(plan, AFT_FAN_X);
         let a = AFT_FAN_DEG.to_radians();
-        let d = ra + plan.len(DUCT_R) + plan.len(0.03);
-        let at = [lx + side * d * a.cos(), d * a.sin(), za];
+        let at = places[i + 2];
         let inner = ra - plan.len(0.02);
         let outer = plan.len(DUCT_R * MOUNT_IN_DUCT);
         kids.push(rod(

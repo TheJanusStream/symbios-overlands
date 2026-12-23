@@ -9,10 +9,11 @@
 //! her themes: the finish speaks for the theme, lighting her rims and her
 //! accent strip on a luminous kit.
 //!
-//! [`pod`] draws the pod, the window band in its shell, the accent strip and
-//! the lamps; [`running_gear`] the stub axles, the fork, the spat and the
-//! wheels; and [`dressing`] the ladder of secondary masses by ornateness and
-//! wear.
+//! [`pod`] draws the hull and its decks, the canopy, what is under it and the
+//! lamps; [`running_gear`] the stub axles, the fork, the spat and the wheels;
+//! [`dressing`] the ladder of secondary masses by ornateness and wear, and
+//! what each theme's [`Dress`] works into her skin; and [`stowage`] what she
+//! carries on her [`Errand`](errand::Errand).
 //!
 //! # The plan idiom, for a pod
 //!
@@ -29,41 +30,40 @@
 //! first built type with a single wheel, which [`BodyPlan::wheels`] has
 //! always emitted on the centreline.
 //!
-//! # Windows in a full barrel
+//! # A canopy one can see into
 //!
-//! The window band is not a separate glass volume: it is SECTORS of a second
-//! sweep over the pod's own stations, standing 2.5 % proud of it, on the
-//! upper flank where a full barrel still stands near upright - with a
-//! windscreen sector across the top forward of it and a rear-light sector
-//! aft. **The proud is not decoration**: at 0.6 % the sectors came out
-//! ragged, because a sub-run's Catmull-Rom leaves the whole pod's between
-//! stations and a sector a hair proud dips under it. The primer patch is the
-//! same trap, at 3 %.
+//! She was a closed barrel with sectors of light laid on it for windows, and
+//! read as a pill. The upper half of the barrel now stops at either end of
+//! the well ([`CANOPY`]) and a frame of bows and rails goes on over the same
+//! stations, with the seat, the dash and whatever rides in the back window
+//! under it. Glass does not come into it: a pane is a streak of sky.
 //!
-//! The shape was prototyped in generator JSON and agreed by the owner on its
-//! renders before any of this was written (#1376, #1359 rules 1, 12 and 14):
-//! `target/dump/vehicles2026-09/cyclecar/cyclecar.py` is its python twin,
-//! and the port was checked node for node against it.
-
 mod dressing;
+pub(super) mod errand;
 mod pod;
 mod running_gear;
+mod stowage;
 
 use std::f32::consts::FRAC_PI_2;
 
-use crate::pds::avatar::livery::cyclecar_colours;
+use bevy::math::{Quat, Vec3};
+
+use crate::pds::avatar::livery::{CyclecarColours, cyclecar_colours};
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
-use crate::seeded_defaults::{ParticleAura, SkiffBlueprint, WearTier};
+use crate::seeded_defaults::{
+    AvatarCharacter, OrnatenessTier, ParticleAura, SkiffBlueprint, ThemeArchetype, WearTier,
+};
 
 use super::super::Propulsion;
-use super::super::common::{cuboid, id_quat, prim, quat_x, quat_z};
+use super::super::common::{cuboid, id_quat, prim, quat_x};
+use super::super::craftwork::machine_loads::TAN;
+use super::super::craftwork::planked::Skin;
+use super::super::craftwork::{Coat, Work, stock, thrift};
 use super::plan::{Axle, BodyPlan};
 // The family's shape vocabulary, imported here so each part's
 // `use super::{line, ..}` resolves.
-use super::shape::{
-    FAIRING_CLEAR, FAIRING_DROP, fairing, line, rim_profile, solid, sweep, tyre_profile,
-};
+use super::shape::{FAIRING_CLEAR, FAIRING_DROP, fairing, solid};
 use super::{SkiffCraft, SkiffFeel, SkiffIdle, dim};
 
 /// The pod's depth per unit half-width - see [`BodyPlan::section`]. A little
@@ -83,9 +83,9 @@ const TRACK: f32 = 1.12;
 /// A tyre's half-width over its radius, on every wheel.
 const TYRE_W: f32 = 0.26;
 
-/// How far the rims stand out from the hub, over the tyre's half-width: proud
-/// of both of its end caps.
-const RIM_REACH: f32 = 1.10;
+/// How far what turns in a tyre stands out from the hub at the most, over the
+/// tyre's half-width: a wire wheel's winged nut.
+const RIM_REACH: f32 = 1.45;
 
 /// The pod's plan form, `(z fraction of the length, half-width fraction)`,
 /// tail to nose: a teardrop widest ahead of the middle, its nose rounded and
@@ -119,10 +119,9 @@ const AXLES: &[Axle] = &[
     },
 ];
 
-/// The window band's run along the pod (fractions of the length) and how
-/// far every sector over the pod stands proud of it.
-const BAND_RUN: (f32, f32) = (-0.200, 0.200);
-const PROUD: f32 = 1.025;
+/// The open well between the two decks, under the canopy (fractions of the
+/// length, aft and fore).
+const CANOPY: [f32; 2] = [-0.190, 0.230];
 
 /// The side the chase camera's usual quarter shows: a worn cyclecar's odd
 /// rim is on it.
@@ -134,10 +133,10 @@ fn side(x: f32) -> f32 {
     if x < 0.0 { -1.0 } else { 1.0 }
 }
 
-/// A turned part laid with its axis outboard along x, on either side - and
-/// on the centreline, the single wheel, laid as the right-hand side's.
-fn outboard(x: f32) -> [f32; 4] {
-    quat_z(-side(x) * FRAC_PI_2)
+/// The turn that shows a wheel's outer face outboard, on either side - and on
+/// the centreline, the single wheel, laid as the right-hand side's.
+fn outboard(x: f32) -> Quat {
+    Quat::from_rotation_y(side(x) * FRAC_PI_2)
 }
 
 /// A turned part laid with its axis along +z, facing ahead.
@@ -176,14 +175,6 @@ impl CyclecarPlan {
         fraction * self.length
     }
 
-    /// A point ON the pod's section at station `z`, `ang` radians round from
-    /// the `+x` flank over the top - the sweep's own angle, so a strip, a lamp
-    /// or a light bar is seated on the skin the pod draws.
-    fn surface(&self, z: f32, ang: f32) -> [f32; 3] {
-        let hw = self.half_width_at(z);
-        [hw * ang.cos(), hw * self.section * ang.sin(), z]
-    }
-
     /// The pod's own stations between two `z`, each radius `proud` times the
     /// pod's - a sweep path over the pod, or a sector standing proud of it.
     /// Never negative before the floor: that is a bug, not a small part (the
@@ -196,12 +187,6 @@ impl CyclecarPlan {
                 (p, dim(r * proud))
             })
             .collect()
-    }
-
-    /// The pod's own section scale, which every sweep over it shares so their
-    /// sections meet flush.
-    fn scale(&self) -> [f32; 3] {
-        [1.0, self.section, 1.0]
     }
 
     /// The front pair's axle, or the single rear wheel's.
@@ -250,7 +235,7 @@ impl SkiffCraft for Cyclecar {
     }
 
     fn build(&self, ctx: &PartCtx, plan: &BodyPlan) -> Generator {
-        build_dressed(ctx, &with_plan(*plan))
+        build_dressed(ctx, &with_plan(*plan), CyclecarKit::for_seed(ctx.seed))
     }
 
     fn feel(&self) -> SkiffFeel {
@@ -306,11 +291,11 @@ impl SkiffCraft for Cyclecar {
                     tail - plan.at(0.010),
                 ]
             }
-            // A flourish hovers just over the roof at the window band's
+            // A flourish hovers just over the roof at the canopy's
             // middle - over the cabin, never inside it (the roadster
             // hardtop's lesson, #1367).
             _ => {
-                let z = plan.at((BAND_RUN.0 + BAND_RUN.1) * 0.5);
+                let z = plan.at((CANOPY[0] + CANOPY[1]) * 0.5);
                 [0.0, plan.crown_at(z) + plan.at(0.040), z]
             }
         }
@@ -321,27 +306,192 @@ impl SkiffCraft for Cyclecar {
     }
 }
 
-/// The cyclecar dressed for the tiers `ctx` carries - what [`Cyclecar::build`]
-/// draws, and what the guards sweep every tier through.
-///
-/// The order is the agreed prototype's, part for part, which is what lets a
-/// dump of this tree be checked node by node against it.
-pub(super) fn build_dressed(ctx: &PartCtx, plan: &CyclecarPlan) -> Generator {
+/// What a theme makes of the same streamliner: how her canopy is framed, what
+/// is worked into her skin and what she wears on her nose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Dress {
+    /// Riveted, caged and wire-wheeled, with a propeller: the campus.
+    Aeroplane,
+    /// Ribbed and veined, with sun cells: the solar towns.
+    Leaf,
+    /// Eyes, gills, scales and a smile: the neon city.
+    Fish,
+    /// Ribbed from end to end, feelers out, sprouting: the monoliths.
+    Seed,
+}
+
+impl Dress {
+    #[cfg(test)]
+    pub(super) const ALL: [Self; 4] = [Self::Aeroplane, Self::Leaf, Self::Fish, Self::Seed];
+
+    fn of(style: ThemeArchetype) -> Self {
+        use ThemeArchetype::*;
+        match style {
+            Solarpunk | Fantasy | CoastalResort | RuralFarmland => Self::Leaf,
+            Cyberpunk | ModernCity | Pirate => Self::Fish,
+            AlienMonolithic | AlienOrganic | SpaceOutpost => Self::Seed,
+            _ => Self::Aeroplane,
+        }
+    }
+}
+
+/// What her owner's theme and her seed put aboard her. A named value, so that
+/// a guard can build any of them without finding a seed that rolls it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct CyclecarKit {
+    pub(super) dress: Dress,
+    pub(super) errand: errand::Errand,
+}
+
+impl CyclecarKit {
+    fn for_seed(seed: u64) -> Self {
+        let style = AvatarCharacter::for_seed(seed).style;
+        Self {
+            dress: Dress::of(style),
+            errand: errand::Errand::for_style(style, seed),
+        }
+    }
+}
+
+/// The coats of her drawings, off her livery.
+struct Paints {
+    body: Coat,
+    /// A two-tone's second colour, or the first again.
+    lower: Coat,
+    /// Identity: the strip's coat, and the rims'.
+    trim: Coat,
+    rim: Coat,
+    odd_rim: Coat,
+    /// Fittings: polished alloy, or brass on an aeroplane's cousin.
+    bright: Coat,
+    /// The canopy's bars.
+    frame: Coat,
+    leather: Coat,
+    piping: Coat,
+    carpet: Coat,
+    dash: Coat,
+    wood: Coat,
+    glass: Coat,
+    primer: Coat,
+}
+
+const ALLOY: Coat = Coat::metal([0.66, 0.68, 0.70], 0.32, 0.55);
+const VARNISH: Coat = Coat::new([0.40, 0.165, 0.055], 0.32);
+
+impl Paints {
+    fn new(c: &CyclecarColours, dress: Dress) -> Self {
+        let body = Coat::like(&c.body);
+        let trim = Coat::like(&c.trim);
+        let bright = match dress {
+            Dress::Aeroplane => stock::BRASS,
+            _ => ALLOY,
+        };
+        let (frame, leather, dash) = match dress {
+            Dress::Aeroplane => (ALLOY, TAN, VARNISH),
+            Dress::Leaf => (
+                Coat::new([0.70, 0.56, 0.32], 0.55),
+                Coat::new([0.30, 0.38, 0.16], 0.85),
+                Coat::new([0.55, 0.38, 0.19], 0.50),
+            ),
+            Dress::Fish => (trim, Coat::new([0.52, 0.09, 0.12], 0.60), stock::SHADE),
+            Dress::Seed => (
+                body.shade(1.5).clear_of(body, ALLOY),
+                Coat::new([0.20, 0.13, 0.34], 0.70),
+                body.shade(0.6),
+            ),
+        };
+        Self {
+            body,
+            lower: c.lower.as_ref().map_or(body, Coat::like),
+            trim,
+            rim: Coat::like(&c.rim),
+            odd_rim: Coat::like(&c.odd_rim),
+            bright,
+            frame,
+            leather,
+            piping: leather.shade(1.6),
+            carpet: leather.shade(0.35),
+            dash,
+            wood: VARNISH,
+            glass: Coat::like(&c.glass),
+            primer: Coat::like(&c.primer),
+        }
+    }
+}
+
+/// The car the hand's measures in this folder were drawn on (m).
+const DRAWN_AT: f32 = 2.7;
+
+/// One cyclecar as every part of her reads her.
+struct Fit<'a> {
+    plan: &'a CyclecarPlan,
+    c: &'a CyclecarColours,
+    p: &'a Paints,
+    skin: Skin,
+    /// Her size over [`DRAWN_AT`].
+    k: f32,
+    kit: CyclecarKit,
+    ornateness: OrnatenessTier,
+    wear: WearTier,
+}
+
+impl Fit<'_> {
+    /// The point of the pod's skin at the station `z`, `a` radians from its
+    /// crown toward +X, `off` proud of it, and the way the skin looks there.
+    fn on(&self, z: f32, a: f32, off: f32) -> (Vec3, Vec3) {
+        let side = if a < 0.0 { -1.0 } else { 1.0 };
+        let at = self.skin.at(z, a.abs() - FRAC_PI_2, side, 1.0);
+        let d = 0.01 * self.plan.length;
+        let slope = (self.plan.half_width_at(z + d) - self.plan.half_width_at(z - d)) / (2.0 * d);
+        let out = Vec3::new(a.sin(), a.cos() / SECTION, -slope).normalize_or(Vec3::Y);
+        (at + out * off, out)
+    }
+}
+
+/// How many coats all of her drawings may bring: a coat is a draw.
+const MOST_COATS: usize = 12;
+
+/// The cyclecar under a named kit, dressed for the tiers `ctx` carries - what
+/// [`Cyclecar::build`] draws with the seed's own, and what the guards sweep
+/// every tier through.
+pub(super) fn build_dressed(ctx: &PartCtx, plan: &CyclecarPlan, kit: CyclecarKit) -> Generator {
     let c = cyclecar_colours(ctx);
-    // Root: a hidden hub on the datum, buried in the barrel - the roadster's
-    // idiom.
+    let p = Paints::new(&c, kit.dress);
+    let f = Fit {
+        plan,
+        c: &c,
+        p: &p,
+        skin: Skin::new(&plan.run(plan.tail_z(), plan.nose_z()), SECTION),
+        k: plan.length / DRAWN_AT,
+        kit,
+        ornateness: ctx.ornateness,
+        wear: ctx.wear,
+    };
+    // Root: a hidden hub on the datum, under the seat - the roadster's idiom.
     let hub = dim(plan.length * 0.008);
     let mut root = prim(cuboid([hub; 3], c.arm.clone()), [0.0; 3], id_quat());
     let kids = &mut root.children;
-    pod::pod(kids, plan, &c);
-    pod::band(kids, plan, &c);
-    pod::strip(kids, plan, &c);
-    running_gear::stub_axles(kids, plan, &c);
-    running_gear::fork(kids, plan, &c);
-    running_gear::spat(kids, plan, &c);
-    running_gear::wheels(kids, plan, &c, ctx.wear != WearTier::Pristine);
-    pod::lamps(kids, plan, &c);
-    dressing::dress(kids, plan, &c, ctx.ornateness, ctx.wear);
+    let [mut iron, mut shell, mut inside, mut dress, mut goods] =
+        std::array::from_fn(|_| Work::new());
+    pod::pod(kids, &f);
+    pod::strip(kids, &f);
+    pod::canopy(&mut shell, &f);
+    pod::inside(&mut inside, &f);
+    pod::lamps(kids, &mut shell, &f);
+    running_gear::stub_axles(&mut iron, &f);
+    running_gear::fork(&mut iron, &f);
+    running_gear::spat(kids, &f);
+    running_gear::wheels(kids, &f);
+    dressing::dress(kids, &mut dress, &f);
+    stowage::stow(&mut goods, &f);
+    // The hub is in the open well: a post joins it to the hull's floor.
+    let sill = plan.sill_at(0.0);
+    iron.block(
+        stock::IRON,
+        [hub * 0.8, -sill, hub * 0.8],
+        [0.0, sill / 2.0, 0.0],
+    );
+    kids.extend(thrift(&[iron, shell, inside, dress, goods], MOST_COATS));
     root
 }
 

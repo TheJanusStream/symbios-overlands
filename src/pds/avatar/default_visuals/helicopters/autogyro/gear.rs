@@ -13,8 +13,10 @@ use crate::pds::generator::{Generator, GeneratorKind};
 use crate::pds::types::Fp3;
 use crate::pds::{Fp, Spin, SpinTerm};
 
-use super::super::super::common::{cylinder, id_quat, prim, quat_xyzw, quat_z, rod, sweep, torus};
+use super::super::super::common::{cylinder, id_quat, prim, quat_xyzw, quat_z, sweep, torus};
+use super::super::super::craftwork::Work;
 use super::super::{AutogyroColours, MIN_DIM, PodPlan, dim};
+use super::Fit;
 use super::stance::GROUND_DEG;
 use super::{MAIN_Z, SHOCK_TOP_Z, TAIL_R, TAIL_Z, TRACK, WHEEL_R, hub};
 
@@ -132,27 +134,29 @@ pub(super) fn shock_leg(plan: &PodPlan, side: f32) -> ([f32; 3], [f32; 3]) {
     )
 }
 
-/// The mains: each side a V of legs from the belly and a shock leg from
-/// the flank, all three meeting in the hub of a fat tyre that rolls with
-/// her.
-pub(super) fn mains(kids: &mut Vec<Generator>, plan: &PodPlan, c: &AutogyroColours) {
+/// The mains' legs: each side a V from the belly and a shock leg from the
+/// flank, all three meeting in the hub of the wheel.
+pub(super) fn legs(w: &mut Work, f: &Fit) {
+    let plan = f.plan;
     for side in [-1.0f32, 1.0] {
         let end = leg_end(plan, side);
         for dz in V_LEGS {
             let z = MAIN_Z + dz;
-            kids.push(rod(
-                plan.at(
-                    side * V_FOOT_X * plan.girth(),
-                    plan.sill(z) + V_FOOT_RISE,
-                    z,
-                ),
-                end,
-                dim(plan.len(V_LEG_R)),
-                c.metal.clone(),
-            ));
+            let foot = plan.at(
+                side * V_FOOT_X * plan.girth(),
+                plan.sill(z) + V_FOOT_RISE,
+                z,
+            );
+            w.rod(f.p.metal, foot, end, dim(plan.len(V_LEG_R)), 0.0);
         }
         let (top, foot) = shock_leg(plan, side);
-        kids.push(rod(top, foot, dim(plan.len(SHOCK_R)), c.metal.clone()));
+        w.rod(f.p.metal, top, foot, dim(plan.len(SHOCK_R)), 0.0);
+    }
+}
+
+/// The mains: a fat tyre each side that rolls with her, on her [`legs`].
+pub(super) fn mains(kids: &mut Vec<Generator>, plan: &PodPlan, c: &AutogyroColours) {
+    for side in [-1.0f32, 1.0] {
         kids.push(wheel(
             plan,
             plan.at(side * TRACK, WHEEL_R, MAIN_Z),

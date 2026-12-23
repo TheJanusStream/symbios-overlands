@@ -40,7 +40,7 @@ const FAIRING_TOP_R: f32 = 0.155;
 /// The lower rotor's head over the fairing's top, and the upper's over the
 /// lower's (prototype frame).
 const LOWER_RISE: f32 = 0.07;
-const ROTOR_GAP: f32 = 0.30;
+pub(super) const ROTOR_GAP: f32 = 0.30;
 
 /// The mast's radius, and how far down into the fairing it stands
 /// (prototype frame).
@@ -52,11 +52,11 @@ const MAST_FOOT: f32 = 0.06;
 /// raised off its head (degrees) (prototype frame).
 const HEAD_R: f32 = 0.065;
 const HEAD_H: f32 = 0.05;
-const ROTOR_R: f32 = 1.55;
+pub(super) const ROTOR_R: f32 = 1.55;
 const BLADE_ROOT: f32 = 0.04;
-const BLADE_CHORD: f32 = 0.075;
-const BLADE_THICK: f32 = 0.012;
-const CONING_DEG: f32 = 3.0;
+pub(super) const BLADE_CHORD: f32 = 0.075;
+pub(super) const BLADE_THICK: f32 = 0.012;
+pub(super) const CONING_DEG: f32 = 3.0;
 
 /// The upper rotor's cap, `(radius, height)` base to tip, and how far over
 /// the hub its base stands (prototype frame).
@@ -76,6 +76,11 @@ fn lower(plan: &PodPlan) -> f32 {
 /// The upper rotor's hub height over the skid bottoms (prototype frame).
 fn upper(plan: &PodPlan) -> f32 {
     lower(plan) + ROTOR_GAP
+}
+
+/// Where her two rotors' hubs stand (drawn frame), the lower first.
+pub(super) fn hubs(plan: &PodPlan) -> [[f32; 3]; 2] {
+    [lower(plan), upper(plan)].map(|y| plan.at(0.0, y, MAST_Z))
 }
 
 /// The top of the upper rotor's cap over the skid bottoms (prototype

@@ -1931,7 +1931,8 @@ pub(crate) mod touch {
     /// nearest the block: the block's own point nearest it, and the surface
     /// facing the block. A witness is a point ON one drawn surface, so it
     /// can find only contact that is there. A torus and a lathe carry no
-    /// axis, and meet by their samples alone.
+    /// axis, and meet by their samples alone. And two flat things that cross
+    /// are asked by their edges: [`an_edge_runs_through`].
     fn meet(a: &Part, b: &Part) -> bool {
         if a.samples.iter().any(|&p| holds(b, p)) || b.samples.iter().any(|&p| holds(a, p)) {
             return true;
@@ -1968,6 +1969,119 @@ pub(crate) mod touch {
             || block_meets_axes(b, a)
             || sheet_meets_axes(a, b)
             || sheet_meets_axes(b, a)
+            || an_edge_runs_through(a, b)
+            || an_edge_runs_through(b, a)
+    }
+
+    /// [`meet`]'s witness for what crosses: an edge `a` is drawn with that
+    /// runs through `b`. A plank laid over an iron, or a patch sewn across a
+    /// hoop, overlaps it between the corners of both, where no sample of
+    /// either lies. Asked of the shapes with straight edges - a block, a
+    /// sheet, a turned piece of one stretch - none of them under a deform.
+    fn an_edge_runs_through(a: &Part, b: &Part) -> bool {
+        if a.deform.is_some() || b.deform.is_some() {
+            return false;
+        }
+        let half = match &b.shape {
+            Shape::Block(h) => *h,
+            Shape::Sheet(_) => Vec3::new(f32::MAX, f32::MAX, SHEET_HALF),
+            _ if !b.axes.is_empty() => Vec3::splat(f32::MAX),
+            _ => return false,
+        };
+        edges_of(a).into_iter().any(|[p, q]| {
+            let (lo, hi) = (p.min(q), p.max(q));
+            if apart(lo, hi, b.reach.0, b.reach.1) {
+                return false;
+            }
+            match &b.shape {
+                Shape::Block(_) => stretch_inside(b.local(p), b.local(q), half).is_some(),
+                Shape::Sheet(outline) => {
+                    let (p, q) = (b.local(p), b.local(q));
+                    // What of it runs within the sheet's reach, asked at five
+                    // points: it may cross the outline and end outside.
+                    stretch_inside(p, q, half).is_some_and(|[s, t]| {
+                        (0..=4).any(|k| {
+                            let on = p.lerp(q, s + (t - s) * k as f32 / 4.0);
+                            in_outline(outline, on.truncate(), 1e-4)
+                        })
+                    })
+                }
+                // A round thing is asked where the edge passes its axis, and
+                // all along the edge too: a wagon's tilt is a bored pipe, and
+                // what is sewn on it or nailed through it meets its wall.
+                _ => {
+                    b.axes.iter().any(|w| {
+                        let (_, t) = closest_params(w.ends, [p, q]);
+                        holds(b, p.lerp(q, t))
+                    }) || (1..8).any(|k| holds(b, p.lerp(q, k as f32 / 8.0)))
+                }
+            }
+        })
+    }
+
+    /// Where the way from `p` to `q` enters the box of half-extents `half`
+    /// round the origin and where it leaves it, as shares of the way.
+    fn stretch_inside(p: Vec3, q: Vec3, half: Vec3) -> Option<[f32; 2]> {
+        let d = q - p;
+        let (mut s, mut t) = (0.0f32, 1.0f32);
+        for i in 0..3 {
+            if d[i].abs() < 1e-9 {
+                if p[i].abs() > half[i] {
+                    return None;
+                }
+                continue;
+            }
+            let (a, b) = ((-half[i] - p[i]) / d[i], (half[i] - p[i]) / d[i]);
+            s = s.max(a.min(b));
+            t = t.min(a.max(b));
+        }
+        (s <= t).then_some([s, t])
+    }
+
+    /// The straight edges `part` is drawn with, in the root's frame: a
+    /// block's twelve, a sheet's outline at its middle and at its reach to
+    /// either side, the walls of a turned piece of one stretch.
+    fn edges_of(part: &Part) -> Vec<[Vec3; 2]> {
+        let local: Vec<[Vec3; 2]> = match &part.shape {
+            Shape::Block(h) => (0..3)
+                .flat_map(|i| {
+                    [(-1.0f32, -1.0f32), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)].map(|(u, v)| {
+                        let mut p = *h;
+                        p[(i + 1) % 3] *= u;
+                        p[(i + 2) % 3] *= v;
+                        let mut q = p;
+                        q[i] = -q[i];
+                        [p, q]
+                    })
+                })
+                .collect(),
+            Shape::Sheet(outline) => [-SHEET_HALF, 0.0, SHEET_HALF]
+                .into_iter()
+                .flat_map(|z| {
+                    outline
+                        .iter()
+                        .zip(outline.iter().cycle().skip(1))
+                        .map(move |(a, b)| [a.extend(z), b.extend(z)])
+                })
+                .collect(),
+            Shape::Tube {
+                stations, section, ..
+            } if stations.len() == 2 => section
+                .corners()
+                .iter()
+                .map(|&(k, s)| {
+                    [0, 1].map(|i| {
+                        let st = &stations[i];
+                        st.pos + (st.normal * k + st.binormal * s) * st.radius
+                    })
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        local
+            .into_iter()
+            .map(|e| e.map(|p| part.world(p)))
+            .collect()
     }
 
     /// [`meet`]'s sheet witness: along the stretch of each of `other`'s
@@ -2187,6 +2301,16 @@ pub(crate) mod touch {
             .fold(f32::MIN, f32::max)
     }
 
+    /// The points every piece `root` draws is sampled by, in its own frame -
+    /// of a grammar, every terminal's: what a guard holds one drawing to
+    /// another with, such as a far flank to the mirror image of the near one.
+    pub(crate) fn points(root: &Generator) -> Vec<Vec3> {
+        parts_of(root, true)
+            .into_iter()
+            .flat_map(|p| p.samples)
+            .collect()
+    }
+
     /// The lowest point `root` draws, in its own frame (m): [`highest`]'s
     /// mirror. A low-resolution hull sweep is read as the polygon it is
     /// drawn as (#1393 T2a), so a res-3 sweep's bottom is where its lowest
@@ -2223,6 +2347,16 @@ pub(crate) mod touch {
             .zip(&piece)
             .filter(|(_, k)| Some(**k) != main)
             .map(|(p, _)| (p.name, (p.lo + p.hi) / 2.0, p.hi - p.lo))
+            .collect()
+    }
+
+    /// The box of every part of `root` as it is drawn, a grammar's pieces with
+    /// the rest: its name and its two corners (m), for a guard that asks
+    /// whether something drawn is where nothing may be.
+    pub(crate) fn boxes(root: &Generator) -> Vec<(String, Vec3, Vec3)> {
+        parts_of(root, false)
+            .into_iter()
+            .map(|p| (p.name, p.lo, p.hi))
             .collect()
     }
 
@@ -2968,6 +3102,28 @@ pub(crate) mod touch {
             }
         }
 
+        /// Two planks laid across one another overlap where no corner of
+        /// either lies; a hair apart, they do not.
+        #[test]
+        fn two_crossing_planks_meet_and_a_gap_between_them_is_one() {
+            use crate::pds::avatar::default_visuals::craftwork::{Coat, Work, bound, stock};
+            let red = Coat::new([0.5, 0.1, 0.1], 0.9);
+            let laid = |y: f32| {
+                let mut w = Work::new();
+                w.block(stock::LIME, [2.0, 0.02, 0.1], [0.0; 3])
+                    .block(stock::IRON, [0.1, 0.02, 1.0], [0.3, y, 0.0])
+                    .strip(
+                        red,
+                        [bevy::math::Vec3::ZERO, bevy::math::Vec3::X * 0.8],
+                        [0.02, 0.01],
+                        bevy::math::Vec3::Z,
+                    );
+                super::report(&bound(&[w])[0]).0
+            };
+            assert_eq!(laid(0.018), 1, "2 mm into one another");
+            assert_eq!(laid(0.022), 2, "2 mm of air between");
+        }
+
         /// Two res-6 sweeps crossing at right angles, their axes 0.17 m
         /// apart: their facing flats overlap by 3.2 mm, in a lens no ring
         /// vertex reaches - each one's samples lie a station off the
@@ -3060,9 +3216,12 @@ pub(crate) mod sight {
             let drawn = def.triangles().into_iter();
             out.extend(drawn.map(|t| t.map(|p| world.transform_point3(p))));
         }
-        let mesh = build_primitive_mesh(&part.kind).mesh;
-        if let (Some(VertexAttributeValues::Float32x3(at)), Some(indices)) =
-            (mesh.attribute(Mesh::ATTRIBUTE_POSITION), mesh.indices())
+        // A grammar has no mesh of its own: the primitives' mesher would
+        // answer for it with a cube a metre wide, and hide all behind it.
+        let mesh = (part.kind.shape_def().is_none()).then(|| build_primitive_mesh(&part.kind).mesh);
+        let mesh = mesh.as_ref();
+        if let Some((Some(VertexAttributeValues::Float32x3(at)), Some(indices))) =
+            mesh.map(|m| (m.attribute(Mesh::ATTRIBUTE_POSITION), m.indices()))
         {
             let at: Vec<Vec3> = at
                 .iter()

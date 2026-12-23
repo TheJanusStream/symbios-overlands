@@ -14,15 +14,73 @@
 //! polygon, which is why [`CHINE`] is `cos 45` rather than a tuned fraction.
 
 use crate::pds::generator::Generator;
+use crate::pds::texture::SovereignMaterialSettings;
 use crate::pds::types::Fp2;
 
+use bevy::math::Vec3;
+
 use super::super::super::common::quat_x;
+use super::super::super::craftwork::coarse;
 use super::super::RunaboutColours;
 use super::super::profile::HullProfile;
+use super::super::shape;
 use super::super::shape::hull_path;
-pub(super) use super::super::shape::{
-    DECK_CROWN, UPRIGHT, box_at, deck_run, line, panel, run_z, sweep, turned, underbody,
-};
+pub(super) use super::super::shape::{DECK_CROWN, UPRIGHT, panel, run_z, turned};
+use super::trim::Bench;
+
+/// Rings from one station to the next. The stations lie close: at the
+/// default her lines alone were a third of what she is drawn with.
+const RINGS: u32 = 2;
+
+/// [`shape::sweep`] in fewer rings.
+pub(super) fn sweep(
+    points: &[([f32; 3], f32)],
+    resolution: u32,
+    scale: [f32; 3],
+    cut: [f32; 2],
+    m: &SovereignMaterialSettings,
+    hollow: f32,
+) -> Generator {
+    coarse(
+        shape::sweep(points, resolution, scale, cut, m, hollow),
+        RINGS,
+    )
+}
+
+/// [`shape::line`] in fewer rings: three where it is bent round a few points.
+pub(super) fn line(
+    points: &[([f32; 3], f32)],
+    resolution: u32,
+    m: &SovereignMaterialSettings,
+) -> Generator {
+    let rings = if points.len() < 8 { 3 } else { RINGS };
+    coarse(shape::line(points, resolution, m), rings)
+}
+
+/// [`shape::deck_run`] in fewer rings.
+pub(super) fn deck_run(
+    hull: &HullProfile,
+    z0: f32,
+    z1: f32,
+    m: &SovereignMaterialSettings,
+    x0: f32,
+) -> Generator {
+    coarse(shape::deck_run(hull, z0, z1, m, x0), RINGS)
+}
+
+/// [`shape::underbody`], its skeg and its rudder in fewer rings.
+pub(super) fn underbody(
+    kids: &mut Vec<Generator>,
+    hull: &HullProfile,
+    antifoul: &SovereignMaterialSettings,
+    bronze: &SovereignMaterialSettings,
+    x0: f32,
+    prop: bool,
+) {
+    let mut under = Vec::new();
+    shape::underbody(&mut under, hull, antifoul, bronze, x0, prop);
+    kids.extend(under.into_iter().map(|part| coarse(part, 4)));
+}
 
 /// Segments over the hull's kept half-section - see the module docs.
 pub(super) const HULL_RES: u32 = 4;
@@ -129,25 +187,25 @@ pub(super) fn skin(
             .iter()
             .map(|s| (chine(hull, s.z, side, x0), l * 0.0060))
             .collect();
-        kids.push(line(&pts, 8, &c.boot));
+        kids.push(line(&pts, 6, &c.boot));
     }
     for side in [-1.0f32, 1.0] {
         let pts: Vec<_> = st
             .iter()
             .map(|s| (topsides_at(hull, s.z, side, 0.30, x0), l * 0.0045))
             .collect();
-        kids.push(line(&pts, 8, &c.boot));
+        kids.push(line(&pts, 6, &c.boot));
     }
     for side in [-1.0f32, 1.0] {
         let pts: Vec<_> = st
             .iter()
             .map(|s| ([x0 + side * s.half_beam * 0.995, s.sheer, s.z], l * 0.0068))
             .collect();
-        kids.push(line(&pts, 8, &c.rail));
+        kids.push(line(&pts, 6, &c.rail));
     }
 }
 
-/// A wraparound windscreen FRAME, no glass (#1359 rule 4): one spine from
+/// A wraparound windscreen FRAME (its glass is drawn, in [`trim`](super::trim)): one spine from
 /// the port deck edge up, across a top rail that curves FORWARD to the
 /// centreline, and down to the starboard deck edge; with `post`, a centre bar
 /// down to the deck's crown.
@@ -176,7 +234,7 @@ pub(super) fn windscreen(
         ([hb * 0.97, dy + height, z - rake], r),
         ([hb, dy - l * 0.004, z - rake * 0.2], r),
     ];
-    kids.push(line(&pts, 8, &c.chrome));
+    kids.push(line(&pts, 6, &c.chrome));
     if post {
         let crown = hull.sheer_z(z + rake * 0.15) + hull.half_beam_at(z) * DECK_CROWN * 0.985;
         kids.push(line(
@@ -192,7 +250,8 @@ pub(super) fn windscreen(
 
 /// A bench across the cockpit: a cushion on the sole and a back leaning aft
 /// by `lean` radians, bedded into the cushion's after edge. The cockpit's one
-/// pale mass at 12 m.
+/// pale mass at 12 m. These are the shells: the pleats on them are drawn, by
+/// [`Bench::pleat`], inside their width.
 ///
 /// Each part spans the cockpit as wide as the shell lets it AT ITS OWN
 /// stations and heights ([`span_half_width`]), and the cushion's sides
@@ -211,7 +270,7 @@ pub(super) fn bench(
     seat_h: f32,
     back_h: f32,
     lean: f32,
-) {
+) -> Bench {
     let l = hull.loa;
     let cushion = l * 0.028;
     let span = (z - depth * 0.5, z + depth * 0.5);
@@ -235,17 +294,22 @@ pub(super) fn bench(
     // edge and its head its aftmost: it spans the stations between.
     let reach = 0.5 * (back_h * lean.sin() + thick * lean.cos());
     let back_foot = by - 0.5 * back_h * lean.cos() - 0.5 * thick * lean.sin();
+    let back_half = span_half_width(hull, (bz - reach, bz + reach), back_foot);
     kids.push(panel(
-        [
-            span_half_width(hull, (bz - reach, bz + reach), back_foot) * 2.0,
-            back_h,
-            thick,
-        ],
+        [back_half * 2.0, back_h, thick],
         &c.upholstery,
         [0.0, by, bz],
         quat_x(-lean),
         l * 0.008,
     ));
+    Bench {
+        seat: Vec3::new(0.0, sole_y + seat_h, z),
+        half: [top, depth * 0.5],
+        back: Vec3::new(0.0, by, bz),
+        back_half,
+        back_size: [back_h, thick],
+        lean,
+    }
 }
 
 /// The half-width a part spanning the cockpit may have at height `y` between

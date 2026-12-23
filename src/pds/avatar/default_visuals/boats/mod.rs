@@ -741,8 +741,31 @@ mod tests {
         sloop::profile_of(&bp, SloopHull::for_seed(s))
     }
 
+    /// The `n`th of a sweep's runabouts: her mood, her dress and her errand go
+    /// round with the sweep, out of step with its tiers and with each other.
+    fn runabout_kit(n: usize) -> runabout::RunaboutKit {
+        use runabout::{Dress, errand::Errand};
+        runabout::RunaboutKit {
+            mood: Mood::ALL[(n + n / 9) % Mood::ALL.len()],
+            dress: Dress::ALL[(n + n / 9 + n / 27) % Dress::ALL.len()],
+            errand: Errand::ALL[(n + n / 9 + n / 54) % Errand::ALL.len()],
+        }
+    }
+
+    /// Everything that hangs in the air on every runabout, one line a kind.
+    #[test]
+    #[ignore = "a probe: prints what is loose on a runabout"]
+    fn probe_what_hangs_loose_on_a_runabout() {
+        hanging(
+            every_runabout()
+                .into_iter()
+                .map(|(g, _, _, what)| (g, what)),
+        );
+    }
+
     /// Every runabout variant at every blueprint corner on every
-    /// ornateness-by-wear pair, with its hull and a label (#1372).
+    /// ornateness-by-wear pair, her dress and her errand going round, with its
+    /// hull and a label (#1372).
     fn every_runabout() -> Vec<(Generator, HullProfile, RunaboutVariant, String)> {
         use crate::seeded_defaults::{OrnatenessTier, WearTier};
         let mut ctx = PartCtx::for_seed(
@@ -757,12 +780,13 @@ mod tests {
                 for o in OrnatenessTier::ALL {
                     for w in WearTier::ALL {
                         (ctx.ornateness, ctx.wear) = (o, w);
+                        let kit = runabout_kit(out.len());
                         out.push((
-                            runabout::build_variant(&ctx, &hull, v),
+                            runabout::build_variant(&ctx, &hull, v, kit),
                             hull,
                             v,
                             format!(
-                                "a {} m {}, {} / {}",
+                                "a {} m {}, {} / {}, {kit:?}",
                                 hull.loa,
                                 v.label(),
                                 o.label(),
@@ -784,6 +808,8 @@ mod tests {
     /// read a hand above the floor at the cockpit's middle, stood its lower
     /// ends out through the topsides. The catamaran's helm seat stands on her
     /// bridge deck between two hulls, which a centred shell does not describe.
+    /// It reads the shells of her benches: the pleats drawn on them are laid
+    /// out inside the width of the shell they lie on.
     #[test]
     fn no_runabouts_upholstery_stands_out_through_her_hull() {
         use crate::pds::texture::SovereignMaterialSettings;
@@ -829,8 +855,9 @@ mod tests {
                         (ctx.ornateness, ctx.wear) = (o, w);
                         let c = runabout_colours(&ctx, v);
                         let mut points = Vec::new();
+                        let kit = runabout_kit(measured);
                         drawn(
-                            &runabout::build_variant(&ctx, &hull, v),
+                            &runabout::build_variant(&ctx, &hull, v, kit),
                             Affine3A::IDENTITY,
                             &c.upholstery,
                             &mut points,
@@ -876,13 +903,23 @@ mod tests {
                 for o in OrnatenessTier::ALL {
                     for w in WearTier::ALL {
                         (ctx.ornateness, ctx.wear) = (o, w);
+                        // Who lives aboard goes round out of step with the
+                        // tiers, and so does her paint.
+                        let n = out.len();
+                        let kind = scow::ScowKind {
+                            load,
+                            mood: Mood::ALL[n % Mood::ALL.len()],
+                            modern: n % 2 == 0,
+                            trade: scow::Trade::ALL[(n + n / 9) % 4],
+                        };
                         out.push((
-                            scow::build_load(&ctx, &hull, load),
+                            scow::build_load(&ctx, &hull, kind),
                             hull,
                             format!(
-                                "a {} m {}, {} / {}",
+                                "a {} m {}, {:?}, {} / {}",
                                 hull.loa,
                                 load.label(),
+                                kind.trade,
                                 o.label(),
                                 w.label()
                             ),
@@ -894,8 +931,77 @@ mod tests {
         out
     }
 
+    /// The `n`th of a sweep's tugs: her mood and her errand go round with the
+    /// sweep, out of step with its tiers.
+    fn tug_kit(n: usize) -> tug::TugKit {
+        use tug::errand::Errand;
+        tug::TugKit {
+            mood: Mood::ALL[(n + n / 9) % Mood::ALL.len()],
+            errand: Errand::ALL[(n + n / 5) % Errand::ALL.len()],
+        }
+    }
+
+    /// Everything that hangs in the air on every tug, one line a kind.
+    #[test]
+    #[ignore = "a probe: prints what is loose on a tug"]
+    fn probe_what_hangs_loose_on_a_tug() {
+        hanging(every_tug().into_iter().map(|(g, _, what)| (g, what)));
+    }
+
+    /// Prints one `LOOSE` line for each kind of piece that `all` leave in the
+    /// air: how often, how many parts it has, its box, and the first craft it
+    /// came off. Parts whose boxes meet are taken for one piece.
+    fn hanging(all: impl Iterator<Item = (Generator, String)>) {
+        use super::super::common::touch;
+        use bevy::math::Vec3;
+        let mut seen = std::collections::BTreeMap::new();
+        for (built, what) in all {
+            let mut pieces: Vec<(Vec3, Vec3, usize, String)> = Vec::new();
+            for (name, at, size) in touch::astray(&built) {
+                let half = size / 2.0 + Vec3::splat(5e-4);
+                let mut one = (at - half, at + half, 1, name);
+                while let Some(i) = pieces
+                    .iter()
+                    .position(|p| p.0.cmple(one.1).all() && one.0.cmple(p.1).all())
+                {
+                    let p = pieces.swap_remove(i);
+                    one = (one.0.min(p.0), one.1.max(p.1), one.2 + p.2, p.3);
+                }
+                pieces.push(one);
+            }
+            let long = built_length(&what);
+            for (lo, hi, n, name) in pieces {
+                let (at, size) = ((lo + hi) / 2.0, hi - lo);
+                let one = seen
+                    .entry(format!(
+                        "{:.0?} {:.0?}",
+                        at / long * 14.0,
+                        size / long * 12.0
+                    ))
+                    .or_insert_with(|| {
+                        (
+                            0,
+                            format!("{n} parts, {name} at {at:.3} size {size:.3}: {what}"),
+                        )
+                    });
+                one.0 += 1;
+            }
+        }
+        for (n, first) in seen.values() {
+            println!("LOOSE {n:4} {first}");
+        }
+    }
+
+    /// The length a label of a sweep begins with (`a 2.8 m ...`).
+    fn built_length(what: &str) -> f32 {
+        what.split_whitespace()
+            .nth(1)
+            .and_then(|l| l.parse().ok())
+            .unwrap_or(3.0)
+    }
+
     /// Every tug variant at every blueprint corner on every ornateness-by-wear
-    /// pair, with its hull and a label (#1370).
+    /// pair, her errand going round, with its hull and a label (#1370).
     fn every_tug() -> Vec<(Generator, HullProfile, String)> {
         use crate::seeded_defaults::{OrnatenessTier, WearTier};
         let mut ctx = PartCtx::for_seed(
@@ -910,11 +1016,12 @@ mod tests {
                 for o in OrnatenessTier::ALL {
                     for w in WearTier::ALL {
                         (ctx.ornateness, ctx.wear) = (o, w);
+                        let kit = tug_kit(out.len());
                         out.push((
-                            tug::build_variant(&ctx, &hull, v),
+                            tug::build_variant(&ctx, &hull, v, kit),
                             hull,
                             format!(
-                                "a {} m {}, {} / {}",
+                                "a {} m {}, {} / {}, {kit:?}",
                                 hull.loa,
                                 v.label(),
                                 o.label(),
@@ -928,8 +1035,9 @@ mod tests {
         out
     }
 
-    /// Every junk at every blueprint corner on every ornateness-by-wear
-    /// pair, with her hull and a label (#1371): one rig, no variant.
+    /// Every junk at every blueprint corner from every shore on every
+    /// ornateness-by-wear pair, her errands going round, with her hull and a
+    /// label (#1371): one rig, no variant.
     fn every_junk() -> Vec<(Generator, HullProfile, String)> {
         use crate::seeded_defaults::{OrnatenessTier, WearTier};
         let mut ctx = PartCtx::for_seed(
@@ -940,24 +1048,33 @@ mod tests {
         let mut out = Vec::new();
         for bp in corners() {
             let hull = junk::profile_of(&bp);
-            for o in OrnatenessTier::ALL {
-                for w in WearTier::ALL {
-                    (ctx.ornateness, ctx.wear) = (o, w);
-                    out.push((
-                        junk::build_tiered(&ctx, &hull),
-                        hull,
-                        format!("a {} m junk, {} / {}", hull.loa, o.label(), w.label()),
-                    ));
+            for shore in junk::Shore::ALL {
+                for o in OrnatenessTier::ALL {
+                    for w in WearTier::ALL {
+                        (ctx.ornateness, ctx.wear) = (o, w);
+                        let n = out.len();
+                        let errand = junk::Errand::ALL[(n + n / 9) % 4];
+                        let kind = junk::JunkKind { shore, errand };
+                        out.push((
+                            junk::build_tiered(&ctx, &hull, kind),
+                            hull,
+                            format!(
+                                "a {} m junk, {shore:?}, {errand:?}, {} / {}",
+                                hull.loa,
+                                o.label(),
+                                w.label()
+                            ),
+                        ));
+                    }
                 }
             }
         }
         out
     }
 
-    /// Every longship at every blueprint corner, on every combination of the
-    /// two things her SEED decides - the variant her theme draws and whether
-    /// she carries the serpent - crossed with every ornateness-by-wear pair
-    /// (#1369). Returns the built tree, her hull, her kind and a label.
+    /// Every longship at every blueprint corner, of every folk that sails one,
+    /// crossed with every ornateness-by-wear pair (#1369), the voyages going
+    /// round. Returns the built tree, her hull, her kind and a label.
     fn every_longship() -> Vec<(Generator, HullProfile, longship::LongshipKind, String)> {
         use crate::seeded_defaults::{OrnatenessTier, WearTier};
         let mut ctx = PartCtx::for_seed(
@@ -968,10 +1085,14 @@ mod tests {
         let mut out = Vec::new();
         for bp in corners() {
             let hull = longship::profile_of(&bp);
-            for kind in longship::LongshipKind::ALL {
+            for folk in longship::Folk::ALL {
                 for o in OrnatenessTier::ALL {
                     for w in WearTier::ALL {
                         (ctx.ornateness, ctx.wear) = (o, w);
+                        // Her voyage goes round out of step with the tiers.
+                        let n = out.len();
+                        let voyage = longship::Voyage::ALL[(n + n / 9) % 4];
+                        let kind = longship::LongshipKind { folk, voyage };
                         out.push((
                             longship::build_tiered(&ctx, &hull, kind),
                             hull,
@@ -1088,7 +1209,7 @@ mod tests {
             }
             n += 1;
         }
-        assert_eq!(n, 5 * 9, "the junk sweep lost a combination");
+        assert_eq!(n, 5 * 3 * 9, "the junk sweep lost a combination");
         // The longship authors rotated nodes too - every shield in her row,
         // and the serpent's horns and eyes - so hers takes the same epsilon
         // (#1369). Her sail's hundredth node scales and her stripes'
@@ -1190,6 +1311,113 @@ mod tests {
         }
         for (n, first) in seen.values() {
             println!("LOOSE {n:4} {first}");
+        }
+    }
+
+    /// The same list for the craft that `BOAT` names - longship, junk or scow -
+    /// and what the heaviest and the tallest of them come to.
+    #[test]
+    #[ignore = "a list to read while a craft is being drawn, not a guard"]
+    fn probe_what_hangs_loose_on_a_working_boat() {
+        use super::super::common::touch;
+        use crate::pds::generator::GeneratorKind;
+        use bevy::math::Vec3;
+        let dir = std::env::var("DUMP").ok();
+        let built: Vec<(Generator, HullProfile, String)> =
+            match std::env::var("BOAT").unwrap_or_default().as_str() {
+                "junk" => every_junk(),
+                "scow" => every_scow(),
+                _ => every_longship()
+                    .into_iter()
+                    .map(|(g, hull, _, what)| (g, hull, what))
+                    .collect(),
+            };
+        let mut seen = std::collections::BTreeMap::new();
+        let (mut heaviest, mut tallest) = ((0, String::new()), (0.0f32, String::new()));
+        let mut longest = (0, String::new());
+        for (built, hull, what) in built {
+            let json = serde_json::to_string(&built).expect("a boat serializes");
+            if json.len() > heaviest.0 {
+                heaviest = (json.len(), what.clone());
+            }
+            for part in &built.children {
+                if let GeneratorKind::Shape { grammar_source, .. } = &part.kind
+                    && grammar_source.len() > longest.0
+                {
+                    longest = (grammar_source.len(), what.clone());
+                }
+            }
+            let air = touch::highest(&built) + hover(hull.draft);
+            if air > tallest.0 {
+                tallest = (air, what.clone());
+            }
+            let saved: Generator = serde_json::from_str(&json).expect("and reads back");
+            // Pieces that hang together in the air are one line: grown a
+            // little and laid over each other until nothing joins any more.
+            let mut clumps: Vec<(Vec3, Vec3, Vec<String>)> = Vec::new();
+            for (name, at, size) in touch::astray(&saved) {
+                let grown = size / 2.0 + Vec3::splat(0.002);
+                let mut one = (at - grown, at + grown, vec![name]);
+                while let Some(i) = clumps
+                    .iter()
+                    .position(|c| c.0.cmple(one.1).all() && one.0.cmple(c.1).all())
+                {
+                    let other = clumps.swap_remove(i);
+                    one = (one.0.min(other.0), one.1.max(other.1), {
+                        one.2.extend(other.2);
+                        one.2
+                    });
+                }
+                clumps.push(one);
+            }
+            for (lo, hi, names) in clumps {
+                let (at, size) = ((lo + hi) / 2.0, hi - lo);
+                let key = format!("{:.1?} {:.1?}", at / hull.loa, size / hull.loa);
+                let (one, k) = (&names[0], names.len());
+                let line = format!("{k:3} pieces, {one} at {at:.3} size {size:.3}: {what}");
+                let n = seen.len();
+                let one = seen.entry(key).or_insert_with(|| {
+                    if let Some(dir) = &dir {
+                        std::fs::write(format!("{dir}/{n}.json"), &json).expect("a dump");
+                    }
+                    (0, format!("#{n} {line}"))
+                });
+                one.0 += 1;
+            }
+        }
+        for (n, first) in seen.values() {
+            println!("LOOSE {n:4} {first}");
+        }
+        println!("HEAVIEST {heaviest:?} TALLEST {tallest:?}, the cap {AIR_DRAFT_CAP}");
+        println!("LONGEST {longest:?}: a grammar is cut off at 16,384 bytes");
+    }
+
+    /// Where a craft's triangles go: what each part of the avatar seed `SEED`
+    /// draws, the whole of her first.
+    #[test]
+    #[ignore = "a list to read while a craft is being drawn, not a guard"]
+    fn probe_where_a_craft_spends_her_triangles() {
+        use crate::pds::avatar::AvatarRecord;
+        use crate::player::visuals::{spawn_path_app, weigh};
+        let seeds = std::env::var("SEED").unwrap_or_else(|_| "352".to_string());
+        for seed in seeds.split(',') {
+            let mut record = AvatarRecord::default_for_seed(seed.parse().expect("a number"));
+            record.sanitize();
+            let weigh = |record: &AvatarRecord| {
+                let mut app = spawn_path_app();
+                let chassis = weigh::spawned(&mut app, &record.body);
+                weigh::cost(&app, chassis).triangles
+            };
+            println!("WEIGH {seed} whole {}", weigh(&record));
+            let all = record.body.visuals().expect("a tree").children.clone();
+            record.body.visuals_mut().expect("a tree").children.clear();
+            let bare = weigh(&record);
+            println!("WEIGH {seed} root {bare}");
+            for (i, child) in all.into_iter().enumerate() {
+                let kind = child.kind.kind_tag();
+                record.body.visuals_mut().expect("a tree").children = vec![child];
+                println!("WEIGH {seed} 0/{i} {kind} {}", weigh(&record) - bare);
+            }
         }
     }
 
@@ -1396,7 +1624,7 @@ mod tests {
                 mast <= AIR_DRAFT_CAP,
                 "{what}: her masthead is at {mast} m over the ground"
             );
-            let beam = longship::overall_beam_of(&hull, kind.variant);
+            let beam = longship::overall_beam_of(&hull, kind.folk.variant());
             assert!(
                 beam < GATEWAY_MOUTH,
                 "{what}: {beam} m wide, past the {GATEWAY_MOUTH} m gateway mouth"
@@ -1777,18 +2005,14 @@ mod tests {
             apply_travel_pose(&mut built, TRAVEL_DROP);
             worst_corner = worst_corner.max(bytes(&built) + overhead);
         }
-        // The junk at her fullest - the mizzen, the lantern, the shelter and
-        // both of a battered mainsail's bands - on every corner (#1371).
-        for bp in corners() {
-            let mut built = junk::build_tiered(&ctx, &junk::profile_of(&bp));
+        // The junk from every shore, at every tier (#1371).
+        for (built, ..) in every_junk() {
+            let mut built = built;
             apply_travel_pose(&mut built, TRAVEL_DROP);
             worst_corner = worst_corner.max(bytes(&built) + overhead);
         }
-        // And the longship at HERS, which is the heaviest tree in the family:
-        // a galley's bank of eighteen oars and her beak, over twelve shields,
-        // twelve strakes, a striped and patched sail, the tent and the
-        // serpent. `every_longship` crosses both variants with the serpent
-        // either way, so the worst of it is in here.
+        // The longship of every folk, whose fullest is a galley: a bank of
+        // oars and a beak over her shields, tent and striped sail.
         // And a PIRATE sloop at her fullest, which is the only thing the
         // sloop can draw that `every_sloop` above does not (#1379).
         for (built, ..) in every_kitted_sloop() {

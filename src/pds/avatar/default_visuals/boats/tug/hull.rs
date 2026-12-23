@@ -32,13 +32,22 @@ use std::f32::consts::PI;
 use crate::pds::generator::Generator;
 use crate::pds::texture::SovereignMaterialSettings;
 
+use bevy::math::Vec3;
+
 use super::super::super::common::{prim, quat_xyzw, wedge};
+use super::super::super::craftwork::machine_loads::band;
+use super::super::super::craftwork::{Work, coarse, stock};
 use super::super::profile::{HullProfile, SHEER_LOW};
 use super::super::shape::{DECK_CROWN, hull_path, line, run_z, sweep};
 use super::super::{TugColours, dim};
+use super::Fit;
 
 /// Segments over the hull's kept half-section - see the module docs.
 const HULL_RES: u32 = 20;
+
+/// Rings a sweep of hers takes between two stations: her plan has thirteen,
+/// so close that a curve between them needs no more.
+const RINGS: u32 = 2;
 
 /// The shell is BORED to this fraction of its radius, and its wall is the
 /// bulwark.
@@ -150,25 +159,31 @@ pub(super) fn root(hull: &HullProfile, c: &TugColours) -> Generator {
 pub(super) fn skin(kids: &mut Vec<Generator>, hull: &HullProfile, c: &TugColours) {
     let l = hull.loa;
     let sc = [1.0, hull.section, 1.0];
-    kids.push(sweep(
-        &hull_path(hull, 1.0, 0.0, None),
-        HULL_RES,
-        sc,
-        [0.5, 1.0],
-        &c.hull,
-        HOLLOW,
+    kids.push(coarse(
+        sweep(
+            &hull_path(hull, 1.0, 0.0, None),
+            HULL_RES,
+            sc,
+            [0.5, 1.0],
+            &c.hull,
+            HOLLOW,
+        ),
+        RINGS,
     ));
     // The antifoul: the sloop's idiom, a second sweep of the same stations a
     // hair proud, cut from BOOT_F round the section and stopped short of the
     // counter so its cap is buried in the plug.
     let aft = hull.transom_z() + l * 0.004;
-    kids.push(sweep(
-        &hull_path(hull, 1.008, 0.0, Some(aft)),
-        HULL_RES,
-        sc,
-        [BOOT_F, 1.0 - (BOOT_F - 0.5)],
-        &c.antifoul,
-        HOLLOW,
+    kids.push(coarse(
+        sweep(
+            &hull_path(hull, 1.008, 0.0, Some(aft)),
+            HULL_RES,
+            sc,
+            [BOOT_F, 1.0 - (BOOT_F - 0.5)],
+            &c.antifoul,
+            HOLLOW,
+        ),
+        RINGS,
     ));
     // The counter plug: a short SOLID sweep of the after stations a hair
     // inside the shell, standing 3 mm proud astern - its after cap IS the
@@ -185,7 +200,10 @@ pub(super) fn skin(kids: &mut Vec<Generator>, hull: &HullProfile, c: &TugColours
             hull.half_beam_at(fwd) * 0.998,
         ),
     ];
-    kids.push(sweep(&plug, HULL_RES, sc, [0.5, 1.0], &c.transom, 0.0));
+    kids.push(coarse(
+        sweep(&plug, HULL_RES, sc, [0.5, 1.0], &c.transom, 0.0),
+        RINGS,
+    ));
     let st = hull.stations();
     for side in [-1.0f32, 1.0] {
         let pts: Vec<_> = st
@@ -197,7 +215,7 @@ pub(super) fn skin(kids: &mut Vec<Generator>, hull: &HullProfile, c: &TugColours
                 )
             })
             .collect();
-        kids.push(line(&pts, 8, &c.rail));
+        kids.push(coarse(line(&pts, 8, &c.rail), RINGS));
     }
 }
 
@@ -209,13 +227,9 @@ pub(super) fn deck(kids: &mut Vec<Generator>, hull: &HullProfile, c: &TugColours
         .into_iter()
         .map(|z| ([0.0, deck_line(hull, z), z], deck_edge(hull, z)))
         .collect();
-    kids.push(sweep(
-        &pts,
-        14,
-        [1.0, DECK_CROWN, 1.0],
-        [0.0, 0.5],
-        &c.deck,
-        0.0,
+    kids.push(coarse(
+        sweep(&pts, 14, [1.0, DECK_CROWN, 1.0], [0.0, 0.5], &c.deck, 0.0),
+        RINGS,
     ));
 }
 
@@ -242,6 +256,46 @@ pub(super) fn keel(kids: &mut Vec<Generator>, hull: &HullProfile, c: &TugColours
         (hull.waterline().1, 0.0),
         t,
     ));
+}
+
+/// What a plated hull is held together with: a rubbing strake along either
+/// side, the butts of her plates under it, and two rows of rivets - on the
+/// upper topsides, which is all of them that shows.
+pub(super) fn plating(w: &mut Work, f: &Fit) {
+    let (hull, k) = (f.hull, f.k);
+    let l = hull.loa;
+    let plate = f.p.hull;
+    let on = |zf: f32, theta: f32, side: f32, off: f32| {
+        let at = f.skin.at(zf * l, theta, side, 1.0);
+        let out = Vec3::new(side * theta.cos(), -theta.sin(), 0.0);
+        (at + out * off * k, out)
+    };
+    for side in [-1.0f32, 1.0] {
+        let strake: Vec<(Vec3, Vec3)> = (0..=14)
+            .map(|i| on(-0.455 + 0.90 * i as f32 / 14.0, 0.34, side, 0.004))
+            .collect();
+        band(w, plate.shade(0.62), &strake, [0.024 * k, 0.020 * k]);
+        for i in 0..7 {
+            let z = -0.375 + 0.125 * i as f32;
+            let butt: Vec<(Vec3, Vec3)> = [0.05f32, 0.30, 0.55]
+                .iter()
+                .map(|&t| on(z, t, side, 0.001))
+                .collect();
+            band(w, stock::SHADE, &butt, [0.006 * k, 0.006]);
+        }
+        for i in 0..19 {
+            let z = -0.405 + 0.0445 * i as f32;
+            for theta in [0.155f32, 0.47] {
+                let (at, out) = on(z, theta, side, 0.002);
+                w.strip(
+                    plate.shade(1.9),
+                    [at - Vec3::Z * 0.0055 * k, at + Vec3::Z * 0.0055 * k],
+                    [0.011 * k, 0.010 * k],
+                    out,
+                );
+            }
+        }
+    }
 }
 
 /// A Wedge `t` thick, turned end for end: its upright face at `zs` from `y0`

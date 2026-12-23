@@ -172,6 +172,15 @@ pub(crate) fn gores(n: usize, phase: f32) -> Vec<[f32; 2]> {
         .collect()
 }
 
+/// How many facets a strip is swept in that is `cut` (turns) out of a hull of
+/// `res`: a sweep spends all it is given on what the cut leaves of it. Twice
+/// as fine as the hull, so that it stands clear of the corners under it, and
+/// an even number, so that a band about her widest line has a corner on it.
+pub(crate) fn strip_res(res: u32, cut: [f32; 2]) -> u32 {
+    let turns = cut[1] - cut[0];
+    ((turns * res as f32).ceil() as u32 * 2).clamp(4, res)
+}
+
 /// The `path_cut` wedges of a band down each flank, from `lo` to `hi`
 /// degrees above her widest line (negative is under it), for a sweep drawn
 /// NOSE TO TAIL.

@@ -1,38 +1,32 @@
-//! The fuselage: the one sweep and the skins laid on it - the cheat line
-//! down each flank, and the two open cockpits, each a lit well with a
-//! leather lip at its back and a windscreen ahead - the biplane's, on her
-//! own stations.
+//! The fuselage: the one sweep, cut open where her two cockpits are
+//! ([`super::cockpits`] has what is in them), and the cheat line down each
+//! flank.
 //!
-//! The skins are the family's idiom (`trainer::bubble`): each a second sweep
+//! The line is the family's idiom (`trainer::bubble`): a second sweep to a flank
 //! over the fuselage's OWN stations, a few millimetres proud, with its
 //! section scale, trimmed fore and aft by arc length ([`PodPlan::along`])
 //! and round the section by angle (`0.25` is the crown).
+
+use std::f32::consts::FRAC_PI_2;
 
 use crate::pds::generator::Generator;
 use crate::pds::texture::SovereignMaterialSettings;
 use crate::pds::types::Fp3;
 
-use super::super::super::common::{cuboid, id_quat, prim, quat_x, quat_xyzw, spine, with_cut};
-use super::super::{AutogyroColours, MIN_DIM, PodPlan, dim};
+use super::super::super::common::{id_quat, prim, sweep, with_cut};
+use super::super::super::craftwork::air_loads::Shell;
+use super::super::{AutogyroColours, PodPlan};
 
 /// The facets round the fuselage's section, and round a skin's - a skin's
 /// are finer, so its cut edges stay crisp.
-const FUSE_RES: u32 = 28;
-const SKIN_RES: u32 = 32;
+pub(super) const FUSE_RES: u32 = 28;
+const SKIN_RES: u32 = 3;
 
 /// The two cockpits' runs, front then rear (prototype frame): the front
-/// one under the pylon.
-const COCKPITS: [(f32, f32); 2] = [(0.66, 0.94), (0.26, 0.54)];
-
-/// A windscreen's width and height, how far ahead of its cockpit it stands,
-/// how far its middle stands over the crown, and how far it leans back
-/// (degrees) - its bottom face's middle 1.2 cm into the crown (prototype
-/// frame).
-const WIND_W: f32 = 0.16;
-const WIND_H: f32 = 0.06;
-const WIND_AHEAD: f32 = 0.03;
-const WIND_OVER: f32 = 0.012;
-const WIND_TILT_DEG: f32 = 35.0;
+/// one under the pylon; and how far up her flank their sills are (radians
+/// over its widest).
+pub(super) const COCKPITS: [(f32, f32); 2] = [(0.66, 0.94), (0.26, 0.54)];
+pub(super) const RIM: f32 = 0.78;
 
 /// A sweep over the fuselage's own stations, `proud` (prototype metres)
 /// over it, with its section scale.
@@ -43,7 +37,7 @@ fn over_fuselage(
     material: SovereignMaterialSettings,
 ) -> Generator {
     let mut g = prim(
-        spine(&plan.pod_sweep(proud), res, material),
+        sweep(&plan.pod_sweep(proud), res, 4, material),
         [0.0; 3],
         id_quat(),
     );
@@ -66,14 +60,28 @@ fn skin(
     let (t0, t1) = (plan.along(z1), plan.along(z0));
     for &(a, b) in bands {
         let mut g = over_fuselage(plan, proud, SKIN_RES, material.clone());
-        g.kind = with_cut(g.kind, [a, b], [t0, t1], 0.0);
+        g.kind = with_cut(g.kind, [a, b], [t0, t1], 0.94);
         kids.push(g);
     }
 }
 
-/// The fuselage: one sweep, crankcase to tail post.
+/// The fuselage: one sweep, crankcase to tail post, with two holes in its
+/// decking. The first piece is what lies aft of them, where the root's hub
+/// hides; then the tub under them, the bridge between them, and her nose.
 pub(super) fn fuselage(kids: &mut Vec<Generator>, plan: &PodPlan, c: &AutogyroColours) {
-    kids.push(over_fuselage(plan, 0.0, FUSE_RES, c.body.clone()));
+    let shell = Shell::new(&plan.pod_sweep(0.0), plan.section(), FUSE_RES);
+    let [(front_aft, front_fore), (rear_aft, rear_fore)] = COCKPITS;
+    let lap = 0.008;
+    let all = [-FRAC_PI_2, FRAC_PI_2];
+    for (aft, fore, up) in [
+        (-3.0, rear_aft, all),
+        (rear_aft - lap, front_fore + lap, [-FRAC_PI_2, RIM]),
+        (rear_fore, front_aft, [RIM, FRAC_PI_2]),
+        (front_fore, 3.0, all),
+    ] {
+        let run = [aft, fore].map(|z| plan.at(0.0, 0.0, z)[2]);
+        kids.push(shell.cut(run, up, 0.0, c.body.clone()));
+    }
 }
 
 /// The cheat line: a stripe down each flank, firewall to tail - the seed's
@@ -87,33 +95,4 @@ pub(super) fn skins(kids: &mut Vec<Generator>, plan: &PodPlan, c: &AutogyroColou
         &c.stripe,
         0.003,
     );
-}
-
-/// The two open cockpits in tandem, front then rear: each a well in her
-/// decking lit with the fleet's window light, a small windscreen ahead of
-/// it, raked back, and a leather lip across its back edge - the biplane's.
-pub(super) fn cockpits(kids: &mut Vec<Generator>, plan: &PodPlan, c: &AutogyroColours) {
-    for (z0, z1) in COCKPITS {
-        skin(kids, plan, (z0, z1), &[(0.17, 0.33)], &c.lamp, 0.004);
-        // Its bottom face's middle into the crown: the fuselage, a
-        // flattened sweep, offers `touch` no axis to meet, so a sample of
-        // the screen must stand inside it.
-        let z = z1 + WIND_AHEAD;
-        kids.push(prim(
-            cuboid(
-                [plan.len(WIND_W), plan.len(WIND_H), dim(plan.len(MIN_DIM))],
-                c.glass.clone(),
-            ),
-            plan.at(0.0, plan.crown(z) + WIND_OVER, z),
-            quat_xyzw(quat_x(-WIND_TILT_DEG.to_radians())),
-        ));
-        skin(
-            kids,
-            plan,
-            (z0 - 0.02, z0),
-            &[(0.16, 0.34)],
-            &c.leather,
-            0.010,
-        );
-    }
 }

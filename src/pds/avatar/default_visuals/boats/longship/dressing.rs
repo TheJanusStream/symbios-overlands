@@ -1,259 +1,211 @@
-//! What she carries besides her hull and her rig: the steering oar that IS
-//! her draft, the crew's tent aft, the serpent prow, and the galley's ram
-//! and bank of oars.
+//! What she is steered, rowed and slept with: the steering oar that IS her
+//! draft, the crew's tent aft, a galley's ram and bank of oars.
 //!
-//! ORNATENESS: Adorned carries the tent over her after quarter, and on a
-//! NORSE_FEY theme the serpent at her stem; Ornate adds the masthead banner
-//! (see [`rig`](super::rig)). WEAR is on her sail and her shield row, where
-//! the camera looks: a replaced panel when she is worn, and a dead shield in
-//! the row when she is battered.
+//! | tier     | adds                                                          |
+//! |----------|---------------------------------------------------------------|
+//! | every    | posts, shields, benches, the striped sail, the vane            |
+//! | Adorned  | a beast on her stem ([`posts`](super::posts)), a figure on the sail, the tent |
+//! | Ornate   | gilding, and a banner at the masthead                          |
+//! | Worn     | patches on the sail                                            |
+//! | Battered | more of them, and one bare shield in the row                   |
 //!
-//! The STEERING OAR is on the starboard quarter, and her blade's foot is
-//! MINUS the derived draft by construction - the profile's allowance IS its
-//! depth under the canoe body, as the junk's rudder is hers - so her hover,
-//! a quarter of a draft, clears her lowest part.
+//! The steering oar is on the starboard quarter, and her blade's foot is
+//! minus the derived draft by construction - the profile's allowance IS its
+//! depth under the canoe body - so her hover clears her lowest part.
+
+use bevy::math::{Quat, Vec3};
 
 use crate::pds::generator::Generator;
+use crate::seeded_defaults::OrnatenessTier;
 
-use super::super::super::common::quat_x;
+use super::super::super::craftwork::{Work, along, coarse, fp4, stock};
+use super::super::MIN_DIM;
 use super::super::profile::HullProfile;
-use super::super::shape::{flat_sweep, line, sweep, turned};
-use super::super::{LongshipColours, MIN_DIM};
-use super::hull::{HOLLOW, depth_at, inner_half_width, lay_on, row_stations, run_z};
+use super::super::shape::{flat_sweep, line};
+use super::Fit;
+use super::hull::{depth_at, on_floor, row_stations};
 
-/// The steering oar's station and the chord of her blade, as fractions of
-/// the length.
+/// The steering oar's station and the chord of her blade, over the length.
 const STEER_ZF: f32 = -0.400;
 const STEER_CHORD: f32 = 0.105;
 
-/// The Adorned tent's after and fore ends, as fractions of the length: over
-/// her after quarter, beside the sail.
-const TENT: (f32, f32) = (-0.420, -0.130);
+/// The tent's after and fore ends, over the length: over her after quarter,
+/// abaft what she carries.
+pub(super) const TENT: [f32; 2] = [-0.395, -0.195];
 
-/// How much taller than half its width the tent's ridge stands.
-const TENT_PITCH: f32 = 1.05;
-
-/// The serpent's reach over the stem, as a fraction of the length.
-const PROW_L: f32 = 0.170;
-
-/// The galley's ram: how far she reaches past her forefoot, as a fraction of
-/// the length.
+/// The galley's ram: how far she reaches past her forefoot, over the length.
 const RAM_L: f32 = 0.135;
 
-/// The galley's bank of oars, centre to centre as a fraction of the length -
-/// half the shield row's pitch, which is what makes a BANK rather than a
-/// scattering.
-const BANK_PITCH: f32 = 0.080;
+/// The galley's bank of oars, centre to centre over the length.
+const BANK_PITCH: f32 = 0.0815;
 
-/// Her lowest point (m, under her waterline): the steering oar's blade foot,
-/// which IS minus her derived draft. See the module docs.
+/// Her lowest point (m, under her waterline): the steering oar's blade foot.
 pub(super) fn blade_foot(hull: &HullProfile) -> f32 {
     -hull.draft
 }
 
-/// The steering oar on the STARBOARD quarter: a stock over the gunwale, a
-/// tiller inboard, and a broad blade abaft the stock whose foot is her draft.
-///
-/// The blade is a flattened board on four stations down the stock's own
-/// line, each a half-chord wide, and the deepest is lifted by its OWN radius
-/// so the board's bottom is the draft rather than a half-chord under it.
-pub(super) fn steering_oar(kids: &mut Vec<Generator>, hull: &HullProfile, c: &LongshipColours) {
+/// The steering oar: a stock over the gunwale in its withy, a carved tiller
+/// inboard, and a broad blade abaft the stock whose foot is her draft.
+pub(super) fn steering_oar(kids: &mut Vec<Generator>, w: &mut Work, f: &Fit) {
+    let (hull, c, k) = (f.hull, f.c, f.k);
     let l = hull.loa;
     let z = STEER_ZF * l;
-    let d = depth_at(hull, z) * 0.22;
-    let hw = inner_half_width(hull, z, d, 1.0);
+    let hw = hull.half_beam_at(z) * 0.97;
     let foot = blade_foot(hull);
     let ch = l * STEER_CHORD;
-    let head = [hw + l * 0.018, hull.sheer_z(z) + l * 0.022, z];
+    let head = [hw + l * 0.018, hull.sheer_z(z) + l * 0.060, z];
     let heel = [hw + l * 0.050, foot + ch * 0.20, z - l * 0.026];
-    kids.push(line(&[(head, l * 0.0085), (heel, l * 0.0068)], 6, &c.oar));
-    kids.push(line(
-        &[
-            (head, l * 0.0060),
-            ([hw * 0.10, head[1] + l * 0.004, z - l * 0.078], l * 0.0052),
-        ],
-        4,
-        &c.oar,
-    ));
+    kids.push(line(&[(head, l * 0.0088), (heel, l * 0.0070)], 6, &c.oar));
     let pts: Vec<([f32; 3], f32)> = (0..4)
-        .map(|k| {
-            let f = 0.34 + 0.66 * k as f32 / 3.0;
-            let p: [f32; 3] = std::array::from_fn(|i| head[i] + (heel[i] - head[i]) * f);
-            let w = (ch * (0.42 + 0.58 * (std::f32::consts::PI * (f * 1.10).min(1.0)).sin()) * 0.5)
+        .map(|i| {
+            let t = 0.42 + 0.58 * i as f32 / 3.0;
+            let p: [f32; 3] = std::array::from_fn(|n| head[n] + (heel[n] - head[n]) * t);
+            let w = (ch * (0.42 + 0.58 * (std::f32::consts::PI * (t * 1.10).min(1.0)).sin()) * 0.5)
                 .max(l * 0.006);
             ([p[0], p[1].max(foot + w), p[2] - ch * 0.40], w)
         })
         .collect();
     let widest = pts.iter().map(|&(_, r)| r).fold(0.0f32, f32::max);
-    kids.push(flat_sweep(
+    let blade = flat_sweep(
         &pts,
         12,
         0,
         l * 0.0068 / widest,
         &c.blade,
         [head[0] + l * 0.016, 0.0, 0.0],
-    ));
-}
-
-/// ADORNED: the crew's TENT over her after quarter - what a longship carried
-/// for her crew ashore, and the one mass that reads over an OPEN boat at
-/// 12 m from the chase camera, which looks straight at her quarter while her
-/// sail covers everything amidships.
-///
-/// ONE sweep at resolution 4 under its upper half-cut: four facets round the
-/// section means the upper half is two sloping planes meeting at a ridge, so
-/// a ridge tent is a half-pipe and costs one node.
-///
-/// TWO THINGS THE FIRST DRAW GOT WRONG, and both are general. Its stations
-/// read the hull's own inner half-width, which TAPERS TO NOTHING at a
-/// double-ender's fine stern, so the tent came out a wedge lying in the
-/// boat; and its path followed the SHEER, which climbs 0.24 m over its run,
-/// and a crowned or pitched sweep cannot climb (#1371 finding B). It is now
-/// ONE half-width for the whole ridge - taken where the hull is narrowest
-/// over the run - on a LEVEL path a hair over the highest gunwale on it.
-pub(super) fn awning(kids: &mut Vec<Generator>, hull: &HullProfile, c: &LongshipColours) {
-    let l = hull.loa;
-    let zs = run_z(hull, TENT.0 * l, TENT.1 * l);
-    let hw = zs
-        .iter()
-        .map(|&z| inner_half_width(hull, z, depth_at(hull, z) * 0.10, HOLLOW))
-        .fold(f32::INFINITY, f32::min)
-        * 1.06;
-    let hw = hw.max(l * 0.055);
-    let y = zs
-        .iter()
-        .map(|&z| hull.sheer_z(z))
-        .fold(f32::NEG_INFINITY, f32::max)
-        - l * 0.012;
-    let pts: Vec<_> = zs.iter().map(|&z| ([0.0, y, z], hw)).collect();
-    kids.push(sweep(
-        &pts,
-        4,
-        [1.0, TENT_PITCH, 1.0],
-        [0.0, 0.5],
-        &c.tent,
-        0.0,
-    ));
-    // The ridge pole, standing a hair proud of the cloth along its crown.
-    let ridge = y + hw * TENT_PITCH * 1.03;
-    kids.push(line(
-        &[
-            ([0.0, ridge, zs[0]], l * 0.0060),
-            ([0.0, ridge, zs[zs.len() - 1]], l * 0.0060),
-        ],
-        6,
-        &c.spar,
-    ));
-}
-
-/// ADORNED, on a NORSE_FEY theme: the SERPENT PROW, re-authored at hull
-/// scale on the stem.
-///
-/// The legacy part (`git show e9462b9:.../kits.rs`, `fn bow_serpent`) was a
-/// Catmull-Rom Spine neck of five stations, a CONE lower jaw, two CONE horns
-/// and two SPHERE eyes, at about 0.4 m for the legacy boat scale. Cones and
-/// spheres are not the swept-and-turned vocabulary rule 2 asks for, so the
-/// neck stays a Spine and the head is TURNED - and every one of her turned
-/// profiles starts and ends ON THE AXIS, which is how a snout closes rather
-/// than being capped with a full disc (the disc-cap trap, #1364).
-pub(super) fn serpent(kids: &mut Vec<Generator>, hull: &HullProfile, c: &LongshipColours) {
-    let l = hull.loa;
-    let u = l * PROW_L;
-    let base = [0.0, hull.sheer_z(hull.stem_z()), hull.stem_z()];
-    // The neck: five stations off the stem, rising and reaching forward,
-    // then curling back over itself the way a stem-head beast does.
-    let neck = [
-        ([0.0, -u * 0.10, -u * 0.06], u * 0.190),
-        ([0.0, u * 0.30, u * 0.10], u * 0.165),
-        ([0.0, u * 0.62, u * 0.30], u * 0.150),
-        ([0.0, u * 0.83, u * 0.66], u * 0.175),
-        ([0.0, u * 0.78, u * 1.02], u * 0.072),
+    );
+    kids.push(coarse(blade, 4));
+    // The tiller, a serpent's neck with a knob, and the withy.
+    let head = Vec3::from(head);
+    let way = |x: f32, y: f32, z: f32| head + Vec3::new(-x * (head.x - 0.02 * k), y * k, z * k);
+    let tiller = [
+        way(0.0, -0.022, 0.0),
+        way(0.35, -0.002, 0.030),
+        way(0.68, 0.012, 0.075),
+        way(0.92, 0.030, 0.115),
     ];
-    let path: Vec<_> = neck
-        .iter()
-        .map(|&(p, r)| (std::array::from_fn(|k| base[k] + p[k]), r))
-        .collect();
-    kids.push(line(&path, 8, &c.scale));
-    let head = [base[0], base[1] + u * 0.80, base[2] + u * 0.93];
-    // The snout: a turned profile that starts and ends on the axis.
-    kids.push(turned(
-        &[
-            (0.0, 0.0),
-            (u * 0.155, u * 0.12),
-            (u * 0.125, u * 0.36),
-            (u * 0.065, u * 0.52),
-            (0.0, u * 0.60),
-        ],
-        10,
-        true,
-        &c.scale,
-        head,
-        quat_x(1.42),
-        0.0,
-    ));
-    // The lower jaw, a second turned snout under it and a shade shorter.
-    kids.push(turned(
-        &[
-            (0.0, 0.0),
-            (u * 0.100, u * 0.08),
-            (u * 0.072, u * 0.28),
-            (0.0, u * 0.42),
-        ],
-        8,
-        true,
-        &c.scale,
-        [head[0], head[1] - u * 0.115, head[2] - u * 0.02],
-        quat_x(1.62),
-        0.0,
-    ));
-    for s in [-1.0f32, 1.0] {
-        // The horns, swept back off the crown - turned, and closed on the
-        // axis.
-        kids.push(turned(
-            &[
-                (0.0, 0.0),
-                (u * 0.060, u * 0.05),
-                (u * 0.028, u * 0.26),
-                (0.0, u * 0.36),
-            ],
-            8,
-            true,
-            &c.horn,
-            [
-                head[0] + s * u * 0.090,
-                head[1] + u * 0.115,
-                head[2] - u * 0.17,
-            ],
-            quat_x(-0.62),
-            0.0,
-        ));
-        // The eyes: small turned domes, in the palette's own accent.
-        kids.push(turned(
-            &[(0.0, 0.0), (u * 0.052, u * 0.014), (0.0, u * 0.040)],
-            8,
-            true,
-            &c.eye,
-            [
-                head[0] + s * u * 0.098,
-                head[1] + u * 0.045,
-                head[2] + u * 0.040,
-            ],
-            lay_on([s, 0.15, 0.30]),
-            0.0,
-        ));
+    w.line(f.p.pale, &tiller, 0.0115 * k).drum(
+        f.p.gilt,
+        [0.019 * k, 0.034 * k],
+        tiller[3].to_array(),
+        along(tiller[3] - tiller[2]),
+        0.35,
+    );
+    let down = (Vec3::from(heel) - head).normalize();
+    for (t, coat, r) in [
+        (0.0f32, f.p.gilt, 0.031f32),
+        (0.075, f.p.rope, 0.032),
+        (0.095, f.p.rope, 0.031),
+        (0.115, f.p.rope, 0.032),
+    ] {
+        let at = head + down * t * k;
+        w.drum(coat, [r * k, 0.017 * k], at.to_array(), along(down), 0.0);
     }
+    // The block it rocks on, from the rail out to the stock, on a knee that
+    // stands over her gunwale.
+    let at = head + down * 0.095 * k;
+    let sheer = hull.sheer_z(z) - 0.030 * k;
+    w.block(
+        f.p.dark,
+        [0.044 * k, at.y - sheer, 0.056 * k],
+        [hull.half_beam_at(z) - 0.004 * k, (at.y + sheer) / 2.0, z],
+    );
+    let rail = Vec3::new(hull.half_beam_at(z) - 0.012 * k, at.y, z);
+    w.strip(f.p.dark, [rail, at], [0.060 * k, 0.045 * k], Vec3::Y);
 }
 
-/// THE GALLEY'S RAM: a proper BEAK swept off her forefoot at the waterline -
-/// the brief's own words, and the warning with them, "not a gun barrel".
-///
-/// So it is a FLATTENED sweep, broad across and thin in section: a bronze
-/// blade growing out of her forefoot, rooted where her keel is still under
-/// water and reading the hull's own half-beam there. A round tube of the
-/// same length IS the gun barrel, and at 12 m the two are nearly the same
-/// silhouette - which is why the bank of oars, not the ram, is what makes
-/// her a galley.
-pub(super) fn ram(kids: &mut Vec<Generator>, hull: &HullProfile, c: &LongshipColours) {
+/// The crew's tent over her after quarter, from Adorned on: crossed boards at
+/// either end with carved heads, a ridge pole, and striped wool to the
+/// gunwales, open at the ends. Under it lie furs to sleep on.
+pub(super) fn tent(w: &mut Work, f: &Fit) {
+    if f.ornateness == OrnatenessTier::Plain {
+        return;
+    }
+    let (hull, k, l) = (f.hull, f.k, f.hull.loa);
+    let [za, zb] = TENT.map(|z| z * l);
+    let half = hull.half_beam_at(za * 0.72 + zb * 0.28) * 1.02;
+    let eave = hull.sheer_z(za) + 0.012 * k;
+    let ridge = eave + half * 1.12;
+    let point = |side: f32, t: f32, z: f32| {
+        // From the ridge (0) to the eave (1), with a little sag.
+        let sag = 0.055 * half * (std::f32::consts::PI * t).sin();
+        Vec3::new(side * half * t, ridge + (eave - ridge) * t - sag, z)
+    };
+    const STRIPES: usize = 7;
+    let wide = (zb - za) / STRIPES as f32;
+    for i in 0..STRIPES {
+        let coat = if i % 2 == 1 { f.p.stripe } else { f.p.tent };
+        let z = za + wide * (i as f32 + 0.5);
+        for side in [-1.0f32, 1.0] {
+            for pair in [0.0f32, 0.5, 1.0].windows(2) {
+                let [a, b] = [point(side, pair[0], z), point(side, pair[1], z)];
+                let over = (b - a) * 0.02;
+                let face = Vec3::new(side, 1.0, 0.0);
+                w.strip(coat, [a - over, b + over], [wide, 0.008], face);
+            }
+        }
+    }
+    let pole = [za - 0.050 * k, zb + 0.050 * k].map(|z| Vec3::new(0.0, ridge + 0.004 * k, z));
+    w.line(f.p.oak, &pole, 0.012 * k);
+    for z in [za - 0.014 * k, zb + 0.014 * k] {
+        for side in [-1.0f32, 1.0] {
+            // From the gunwale on one side past the ridge to a carved head.
+            let foot = Vec3::new(side * hull.half_beam_at(z) * 0.96, hull.sheer_z(z), z);
+            let eaves = Vec3::new(side * half * 0.99, eave, z);
+            let z_off = Vec3::Z * side * 0.006 * k;
+            let top = Vec3::new(0.0, ridge, z);
+            let way = (top - eaves).normalize();
+            let tip = top + way * 0.125 * k;
+            let board = [0.034 * k, 0.012 * k];
+            w.strip(
+                f.p.pale,
+                [eaves - way * 0.03 * k + z_off, tip + z_off],
+                board,
+                Vec3::Z,
+            )
+            .strip(f.p.pale, [foot, eaves], [0.030 * k, 0.012 * k], Vec3::Z);
+            // The head looks out over the water: a brow, a jaw.
+            let out = Vec3::new(-side, 0.10, 0.0).normalize();
+            let snout = tip + out * 0.052 * k + z_off;
+            w.strip(
+                f.p.gilt,
+                [tip - way * 0.012 * k + z_off, snout],
+                [0.030 * k, 0.016 * k],
+                Vec3::Z,
+            );
+        }
+    }
+    // A bed of furs, with a pillow for the helmsman. Her bottom climbs under
+    // the tent, so the bed lies as high as its after end has room for it.
+    let z = za + (zb - za) * 0.52;
+    let long = 0.36 * k;
+    let end = z - long * 0.5;
+    let inside = hull.sheer_z(end) - super::hull::depth_at(hull, end) * super::hull::BORE * 0.74;
+    let foot = on_floor(hull, 0.0, z).y.max(inside);
+    let room = super::hull::room(hull, end, foot).max(0.05 * k);
+    // On two boards from side to side, for the bottom has fallen away there.
+    for z in [end + 0.05 * k, z + 0.10 * k] {
+        let across = 2.0 * super::hull::room(hull, z, foot) + 0.012 * k;
+        let board = [across, 0.022 * k, 0.045 * k];
+        w.block(f.p.oak, board, [0.0, foot + 0.002 * k, z]);
+    }
+    w.block(
+        f.p.fur,
+        [room * 1.8, 0.050 * k, long],
+        [0.0, foot + 0.025 * k, z],
+    );
+    w.block_turned(
+        stock::LIME,
+        [room * 1.5, 0.042 * k, 0.10 * k],
+        [0.0, foot + 0.062 * k, z - 0.10 * k],
+        fp4(Quat::from_rotation_x(0.2)),
+    );
+}
+
+/// The galley's ram: a bronze beak off her forefoot at the waterline, broad
+/// and thin, with three fins.
+pub(super) fn ram(kids: &mut Vec<Generator>, w: &mut Work, f: &Fit) {
+    let hull = f.hull;
     let l = hull.loa;
     let u = l * RAM_L;
     let (_aft, fwd) = hull.waterline();
@@ -268,41 +220,70 @@ pub(super) fn ram(kids: &mut Vec<Generator>, hull: &HullProfile, c: &LongshipCol
     ];
     let widest = pts.iter().map(|&(_, r)| r).fold(0.0f32, f32::max);
     let thick = (l * 0.011).max(MIN_DIM * 1.1);
+    let bronze = f.p.bronze.into();
     kids.push(flat_sweep(
         &pts,
         12,
         1,
         thick / (2.0 * widest),
-        &c.iron,
+        &bronze,
         [0.0, y0, 0.0],
     ));
+    // The fins over and under it, and a wale that carries the blow aft.
+    for (y, wide) in [(0.115f32, 0.34f32), (-0.105, 0.26)] {
+        w.block(
+            f.p.bronze,
+            [wide * u, 0.016 * f.k, 0.62 * u],
+            [0.0, y0 - 0.05 * u + y * u, zr + 0.60 * u],
+        );
+    }
+    w.block(
+        f.p.bronze,
+        [0.030 * f.k, 0.30 * u, 0.78 * u],
+        [0.0, y0 - 0.045 * u, zr + 0.58 * u],
+    );
 }
 
-/// THE GALLEY'S BANK: oars shipped along the gunwale at half the shield
-/// row's pitch, their looms inboard and their blades standing out over the
-/// water - each one thin Spine through its own port.
-///
-/// The bank is what makes a galley a galley, and it is why the longship
-/// herself carries none: an oar PORT painted on her topsides does not read
-/// at 12 m, and a longship under sail has her oars inboard and out of sight.
-pub(super) fn oars(kids: &mut Vec<Generator>, hull: &HullProfile, c: &LongshipColours) {
-    let l = hull.loa;
+/// The galley's bank: oars run out through ports under the shields, blades
+/// level over the water, each with its leather at the port.
+pub(super) fn oars(w: &mut Work, f: &Fit) {
+    let (hull, k, l) = (f.hull, f.k, f.hull.loa);
+    let mut one = [Work::new(), Work::new()];
+    for (side, oar) in [-1.0f32, 1.0].into_iter().zip(&mut one) {
+        // From the port outward, down and a little aft.
+        let way = Vec3::new(side * l * 0.115, -l * 0.034, -l * 0.085);
+        let inboard = -way * 0.42;
+        oar.rod(
+            f.p.oak,
+            inboard.to_array(),
+            way.to_array(),
+            0.0115 * k,
+            0.25,
+        );
+        let dir = way.normalize();
+        let [a, b] = [way - dir * 0.115 * k, way + dir * 0.004 * k];
+        oar.strip(f.p.pale, [a, b], [0.052 * k, 0.009 * k], Vec3::Y)
+            .strip(
+                f.p.shield,
+                [b - dir * 0.034 * k, b - dir * 0.004 * k],
+                [0.054 * k, 0.012 * k],
+                Vec3::Y,
+            )
+            .block_turned(
+                stock::SHADE,
+                [0.036 * k, 0.030 * k, 0.036 * k],
+                [0.0; 3],
+                along(dir),
+            );
+    }
     for z in row_stations(hull, BANK_PITCH) {
-        let d = depth_at(hull, z) * 0.42;
-        let hw = inner_half_width(hull, z, d, 1.0);
-        for side in [-1.0f32, 1.0] {
-            let at = [side * hw, hull.sheer_z(z) - d, z];
-            let inb = [side * hw * 0.32, hull.sheer_z(z) + l * 0.012, z + l * 0.055];
-            let out = [
-                side * (hw + l * 0.115),
-                hull.sheer_z(z) - l * 0.030,
-                z - l * 0.085,
-            ];
-            kids.push(line(
-                &[(inb, l * 0.0075), (at, l * 0.0070), (out, l * 0.0060)],
-                6,
-                &c.oar,
-            ));
+        // Between two shields, close under the rail.
+        let z = z + 0.5 * BANK_PITCH * l * (1.0 - 2.0 * (z > 0.0) as u8 as f32);
+        let deep = depth_at(hull, z);
+        for (side, oar) in [-1.0f32, 1.0].into_iter().zip(&one) {
+            let theta = (0.030 * l / deep).min(0.9).asin();
+            let at = super::hull::outside(&f.skin, z, theta, side);
+            w.put(oar, at, Quat::IDENTITY);
         }
     }
 }

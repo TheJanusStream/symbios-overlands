@@ -65,7 +65,7 @@ fn her_box_is_set_by_the_parts_that_should_set_it() {
         let c = airship_colours(&ctx);
         for bp in blueprints() {
             let plan = Zeppelin.plan(&bp);
-            let built = Zeppelin.build(&ctx, &plan);
+            let built = Zeppelin.build(&ctx, &SkyKit::for_seed(ctx.seed), &plan);
             let what = format!(
                 "a {} m Zeppelin at fineness {}, {ornateness:?}",
                 bp.length, bp.fineness
@@ -153,7 +153,7 @@ fn her_nav_lights_are_on_the_aviation_sides() {
     let c = airship_colours(&ctx);
     for bp in blueprints() {
         let plan = Zeppelin.plan(&bp);
-        let built = Zeppelin.build(&ctx, &plan);
+        let built = Zeppelin.build(&ctx, &SkyKit::for_seed(ctx.seed), &plan);
         let lit = |m: &crate::pds::texture::SovereignMaterialSettings| -> Vec<Vec3> {
             built
                 .children
@@ -188,7 +188,7 @@ fn her_cheat_line_carries_her_identity_down_each_flank() {
     let ctx = ctx_at(OrnatenessTier::Plain);
     let c = airship_colours(&ctx);
     let plan = Zeppelin.plan(&AirshipBlueprint::NOMINAL);
-    let built = Zeppelin.build(&ctx, &plan);
+    let built = Zeppelin.build(&ctx, &SkyKit::for_seed(ctx.seed), &plan);
     let cuts: Vec<[f32; 2]> = built
         .children
         .iter()

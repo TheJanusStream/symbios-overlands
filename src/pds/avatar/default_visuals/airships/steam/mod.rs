@@ -20,8 +20,21 @@
 //! 5. Her rail runs round her gunwale through the heads of the posts that
 //!    carry it, where the prototype's ran straight at her bow's beam,
 //!    inboard of her midship posts and touching neither.
+//!
+//! # What is drawn on her
+//!
+//! Her ropes, her rail and all that is smaller than a barrel are drawn with
+//! the fleet's pen: the roundel of her owner's world on her stripes and the
+//! net over them ([`cloth`]), her planking, her boiler's brass, an armchair
+//! and the goods of her errand ([`fittings`]). They are dress, no part of
+//! her box.
+
+mod cloth;
+mod fittings;
 
 use std::f32::consts::{FRAC_PI_2, PI};
+
+use bevy::math::Vec3;
 
 use crate::pds::avatar::default_visuals::lights;
 use crate::pds::avatar::parts::PartCtx;
@@ -34,6 +47,9 @@ use super::super::common::{
     cuboid, cylinder, id_quat, lathe, prim, quat_mul, quat_x, quat_xyzw, quat_z, rod, sphere,
     sweep, with_cut,
 };
+use super::super::craftwork::{Work, thrift};
+use super::canvas::Canvas;
+use super::kit::SkyKit;
 use super::{
     AirshipCraft, AirshipFeel, HullPlan, HullProfile, MIN_DIM, SteamColours, dim, flat_sweep,
     gores, steam_colours,
@@ -57,6 +73,9 @@ pub(super) const PROFILE: HullProfile = HullProfile {
 const HULL_RES: u32 = 36;
 const HULL_SAMPLES: u32 = 6;
 const GORES: usize = 12;
+/// How finely one of her stripes is swept across: twice as fine as the
+/// three facets of the envelope under it.
+const GORE_RES: u32 = 6;
 
 /// The spar: its ends as shares, its axis under the envelope's lowest line
 /// and its radius; the ropes' stations and the bearing they leave the
@@ -86,16 +105,26 @@ impl AirshipCraft for SteamDirigible {
         HullPlan::new(bp, PROFILE)
     }
 
-    fn build(&self, ctx: &PartCtx, plan: &HullPlan) -> Generator {
+    fn build(&self, ctx: &PartCtx, kit: &SkyKit, plan: &HullPlan) -> Generator {
         let c = steam_colours(ctx);
         let side = dim(plan.len(0.02));
         let mut root = prim(cuboid([side; 3], c.dark.clone()), [0.0; 3], id_quat());
         let kids = &mut root.children;
         envelope(kids, plan, &c);
-        rigging(kids, plan, &c);
+        spar(kids, plan, &c);
         gondola(kids, plan, &c);
         drive(kids, plan, &c);
         dress(kids, plan, &c, ctx.ornateness);
+        // What is painted on her with the net over it, and her fittings.
+        let canvas = Canvas::new(&plan.stations(0.0), HULL_RES, HULL_SAMPLES, plan.len(1.0));
+        let painted = cloth::paint(&canvas, kit, ctx.wear);
+        let mut net = Work::new();
+        cloth::net(&mut net, &canvas, plan);
+        let fit = fittings::Fit::new(plan, &c, kit, ctx.ornateness);
+        let mut works = painted;
+        works.push(net);
+        works.extend(fittings::all(&fit));
+        kids.extend(thrift(&works, 12));
         root
     }
 
@@ -145,7 +174,7 @@ fn envelope(kids: &mut Vec<Generator>, plan: &HullPlan, c: &SteamColours) {
             with_cut(
                 sweep(
                     &plan.stations(plan.len(0.003)),
-                    HULL_RES,
+                    GORE_RES,
                     HULL_SAMPLES,
                     c.gore_b.clone(),
                 ),
@@ -175,7 +204,7 @@ fn spar_y(plan: &HullPlan) -> f32 {
     -plan.girth() - plan.len(SPAR_DROP)
 }
 
-fn rigging(kids: &mut Vec<Generator>, plan: &HullPlan, c: &SteamColours) {
+fn spar(kids: &mut Vec<Generator>, plan: &HullPlan, c: &SteamColours) {
     let y = spar_y(plan);
     kids.push(rod(
         [0.0, y, plan.z(SPAR_X.0)],
@@ -183,27 +212,6 @@ fn rigging(kids: &mut Vec<Generator>, plan: &HullPlan, c: &SteamColours) {
         plan.len(SPAR_R),
         c.timber.clone(),
     ));
-    let a = ROPE_DEG.to_radians();
-    for x in ROPE_X {
-        let r = plan.radius(x) - plan.len(0.012);
-        let z = plan.z(x);
-        for side in [1.0f32, -1.0] {
-            kids.push(rope(
-                [side * r * a.cos(), r * a.sin(), z],
-                [0.0, y + plan.len(SPAR_R) * 0.5, z],
-                c,
-            ));
-        }
-    }
-}
-
-/// A rope: the thinnest straight rod the sanitiser keeps.
-fn rope(a: [f32; 3], b: [f32; 3], c: &SteamColours) -> Generator {
-    prim(
-        sweep(&[(a, MIN_DIM), (b, MIN_DIM)], 6, 2, c.rope.clone()),
-        [0.0; 3],
-        id_quat(),
-    )
 }
 
 fn deck_y(plan: &HullPlan) -> f32 {
@@ -219,59 +227,46 @@ fn half_beam(plan: &HullPlan, t: f32) -> f32 {
     plan.len(GONDOLA_HALF_BEAM) * (PI * (0.06 + 0.88 * t)).sin().max(0.0).sqrt()
 }
 
-fn gondola(kids: &mut Vec<Generator>, plan: &HullPlan, c: &SteamColours) {
-    let yd = deck_y(plan);
+const GONDOLA_RES: u32 = 20;
+const GONDOLA_SAMPLES: u32 = 4;
+
+/// Her gondola's stations from bow to stern.
+fn gondola_points(plan: &HullPlan) -> Vec<([f32; 3], f32)> {
     let (zb, zs) = (plan.z(GONDOLA_X.0), plan.z(GONDOLA_X.1));
-    let along = |t: f32| zb + (zs - zb) * t;
-    // Her hull: a half-pipe bow to stern, its cut face the deck - a sweep
-    // flattened to her depth over her half-beam.
     let hb = plan.len(GONDOLA_HALF_BEAM);
-    let points: Vec<([f32; 3], f32)> = (0..7)
+    (0..7)
         .map(|k| {
             let t = k as f32 / 6.0;
-            ([0.0, yd, along(t)], half_beam(plan, t).max(hb * 0.08))
+            (
+                [0.0, deck_y(plan), zb + (zs - zb) * t],
+                half_beam(plan, t).max(hb * 0.08),
+            )
         })
-        .collect();
+        .collect()
+}
+
+/// Her planking, for what is laid along it: the gondola's sweep, whose lower
+/// half is drawn.
+fn gondola_canvas(plan: &HullPlan) -> Canvas {
+    let squash = Vec3::new(1.0, GONDOLA_DEPTH / GONDOLA_HALF_BEAM, 1.0);
+    let points = gondola_points(plan);
+    let res = [GONDOLA_RES, GONDOLA_SAMPLES];
+    Canvas::squashed(&points, res, plan.len(1.0), squash)
+}
+
+fn gondola(kids: &mut Vec<Generator>, plan: &HullPlan, c: &SteamColours) {
+    let yd = deck_y(plan);
+    // Her hull: a half-pipe bow to stern, its cut face the deck - a sweep
+    // flattened to her depth over her half-beam.
     kids.push(flat_sweep(
-        &points,
-        20,
-        4,
+        &gondola_points(plan),
+        GONDOLA_RES,
+        GONDOLA_SAMPLES,
         1,
-        plan.len(GONDOLA_DEPTH) / hb,
+        GONDOLA_DEPTH / GONDOLA_HALF_BEAM,
         &c.timber,
         Some(([0.5, 1.0], [0.0, 1.0])),
     ));
-    // Her rail: a post at each end and amidships a side, and the rail on
-    // them; four hangers from the spar to the rail's ends.
-    let rail_y = yd + plan.len(0.09);
-    for side in [1.0f32, -1.0] {
-        for t in [0.12f32, 0.5, 0.88] {
-            let w = half_beam(plan, t) * 0.9;
-            kids.push(post(
-                [side * w, yd - plan.len(0.02), along(t)],
-                [side * w, rail_y, along(t)],
-                c,
-            ));
-        }
-        // The rail runs round her gunwale through the posts' heads.
-        let rail: Vec<([f32; 3], f32)> = [0.12f32, 0.31, 0.5, 0.69, 0.88]
-            .iter()
-            .map(|&t| ([side * half_beam(plan, t) * 0.9, rail_y, along(t)], MIN_DIM))
-            .collect();
-        kids.push(prim(
-            sweep(&rail, 6, 4, c.timber.clone()),
-            [0.0; 3],
-            id_quat(),
-        ));
-        for t in [0.12f32, 0.88] {
-            let w = half_beam(plan, t) * 0.9;
-            kids.push(rope(
-                [side * w, rail_y - plan.len(0.005), along(t)],
-                [0.0, spar_y(plan), along(t)],
-                c,
-            ));
-        }
-    }
     // The boiler amidships, its firebox door glowing, and its funnel with
     // a brass crown.
     let zm = gondola_middle(plan);
@@ -295,15 +290,6 @@ fn gondola(kids: &mut Vec<Generator>, plan: &HullPlan, c: &SteamColours) {
         [0.0, yd + plan.len(0.275), zm - plan.len(0.02)],
         id_quat(),
     ));
-}
-
-/// A timber post or rail: the thinnest straight rod the sanitiser keeps.
-fn post(a: [f32; 3], b: [f32; 3], c: &SteamColours) -> Generator {
-    prim(
-        sweep(&[(a, MIN_DIM), (b, MIN_DIM)], 6, 2, c.timber.clone()),
-        [0.0; 3],
-        id_quat(),
-    )
 }
 
 fn drive(kids: &mut Vec<Generator>, plan: &HullPlan, c: &SteamColours) {
@@ -372,16 +358,11 @@ fn dress(kids: &mut Vec<Generator>, plan: &HullPlan, c: &SteamColours, tier: Orn
     if tier == OrnatenessTier::Plain {
         return;
     }
-    // A lantern on a short post at each end of the gondola.
+    // A lantern at each end of the gondola, on a post drawn with the rest.
     let yd = deck_y(plan);
     let (zb, zs) = (plan.z(GONDOLA_X.0), plan.z(GONDOLA_X.1));
     for t in [0.05f32, 0.95] {
         let z = zb + (zs - zb) * t;
-        kids.push(post(
-            [0.0, yd - plan.len(0.01), z],
-            [0.0, yd + plan.len(0.09), z],
-            c,
-        ));
         kids.push(lights::own_lantern(prim(
             sphere(plan.len(0.024), 3, c.lamp.clone()),
             [0.0, yd + plan.len(0.10), z],

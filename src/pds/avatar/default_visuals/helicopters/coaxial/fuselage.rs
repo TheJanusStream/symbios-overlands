@@ -1,112 +1,72 @@
-//! The fuselage: the one sweep, nose tip to tail cone; the skins laid on
-//! it, which are the wrap-round canopy and the chin windows in dark glass,
-//! the cabin's long lit pane down each side and the cheat line nose to tail;
-//! and the transmission fairing on the roof with its two exhausts.
-//!
-//! Every skin is a second sweep over the fuselage's OWN stations, a few
-//! millimetres proud, trimmed fore and aft by arc length and round the
-//! section by angle (`0` is `+X`, `0.25` the crown, `0.5` is `-X`) - each set
-//! of bands mirror-symmetric, so the same whichever way round a sweep's frame
-//! turns: the utility's skins (#1613).
+//! The fuselage: the one sweep, nose tip to tail cone, open where her canopy
+//! and her cabin's long panes are ([`super::fittings`] draws the frames in
+//! the holes and the light in them); the cheat line laid on it; and the
+//! transmission fairing on the roof with its two exhausts.
+
+use std::f32::consts::FRAC_PI_2;
 
 use bevy::math::{Quat, Vec3};
 
 use crate::pds::generator::Generator;
-use crate::pds::texture::SovereignMaterialSettings;
 use crate::pds::types::Fp3;
 
 use super::super::super::common::{
-    cylinder, id_quat, prim, quat_mul, quat_x, quat_xyzw, quat_y, spine, sweep, with_cut,
+    cylinder, id_quat, prim, quat_mul, quat_x, quat_xyzw, quat_y, sweep, with_cut,
 };
+use super::super::super::craftwork::air_loads::Shell;
 use super::super::{CoaxialColours, PodPlan, dim};
 
-/// The facets round the fuselage's section, and round a skin's - a skin's
-/// are finer, so its cut edges stay crisp against the fuselage.
+/// The facets round the fuselage's section, and over a cheat line's, which is
+/// a few degrees of it.
 const FUSE_RES: u32 = 28;
-const SKIN_RES: u32 = 32;
+const SKIN_RES: u32 = 3;
 
-/// A sweep over the fuselage's own stations, `proud` (prototype metres)
-/// over it, with the fuselage's section scale.
-fn over_fuselage(
-    plan: &PodPlan,
-    proud: f32,
-    res: u32,
-    material: SovereignMaterialSettings,
-) -> Generator {
-    let mut g = prim(
-        spine(&plan.pod_sweep(proud), res, material),
-        [0.0; 3],
-        id_quat(),
-    );
-    g.transform.scale = Fp3([1.0, plan.section(), 1.0]);
-    g
+/// Where her panes end (stations, prototype frame): aft at the bulkhead,
+/// between her cabin and her canopy at the frame that carries her mast, and
+/// fore at the nose cap; and under and over them the sill and the eave, in
+/// radians over her flank's widest.
+pub(super) const BULKHEAD: f32 = 0.380;
+pub(super) const CANOPY: f32 = 0.930;
+pub(super) const TIP: f32 = 1.385;
+pub(super) const SILL: f32 = 0.10;
+pub(super) const EAVE: f32 = 1.02;
+
+/// Her skin in the drawn frame.
+pub(super) fn shell(plan: &PodPlan) -> Shell {
+    Shell::new(&plan.pod_sweep(0.0), plan.section(), FUSE_RES)
 }
 
-/// The fuselage: one sweep, nose tip to the tail cone.
+/// The fuselage: one sweep, nose tip to the tail cone, and open where it is
+/// glazed. The first piece is what lies aft of her cabin, where the root's
+/// hub hides; then her tub, the roof over her cabin, and the tip of her nose.
 pub(super) fn fuselage(kids: &mut Vec<Generator>, plan: &PodPlan, c: &CoaxialColours) {
-    kids.push(over_fuselage(plan, 0.0, FUSE_RES, c.body.clone()));
-}
-
-/// A skin laid on the fuselage between prototype stations `z0 < z1`, one
-/// sweep per angular band.
-fn skin(
-    kids: &mut Vec<Generator>,
-    plan: &PodPlan,
-    (z0, z1): (f32, f32),
-    bands: &[(f32, f32)],
-    material: &SovereignMaterialSettings,
-    proud: f32,
-) {
-    // The sweep runs nose first, so the forward station is the smaller
-    // fraction.
-    let (t0, t1) = (plan.along(z1), plan.along(z0));
-    for &band in bands {
-        let mut g = over_fuselage(plan, proud, SKIN_RES, material.clone());
-        g.kind = with_cut(g.kind, [band.0, band.1], [t0, t1], 0.0);
-        kids.push(g);
+    let shell = shell(plan);
+    let lap = 0.008;
+    let all = [-FRAC_PI_2, FRAC_PI_2];
+    for (aft, fore, up) in [
+        (-3.0, BULKHEAD, all),
+        (BULKHEAD - lap, TIP + lap, [-FRAC_PI_2, SILL]),
+        (BULKHEAD - lap, CANOPY, [EAVE, FRAC_PI_2]),
+        (TIP, 3.0, all),
+    ] {
+        let run = [aft, fore].map(|z| plan.at(0.0, 0.0, z)[2]);
+        kids.push(shell.cut(run, up, 0.0, c.body.clone()));
     }
 }
 
-/// Every skin, in the prototype's order.
+/// The cheat line, nose to tail just under each flank's widest - the seed's
+/// accent, the fleet's identity slot: a second sweep over the fuselage's OWN
+/// stations to a flank, a few millimetres proud.
 pub(super) fn skins(kids: &mut Vec<Generator>, plan: &PodPlan, c: &CoaxialColours) {
-    // The canopy: one wrap round the nose and over the cockpit, its frame at
-    // the crown left in the body colour.
-    skin(
-        kids,
-        plan,
-        (0.93, 1.42),
-        &[(0.02, 0.23), (0.27, 0.48)],
-        &c.glass,
-        0.006,
-    );
-    // The chin windows under it, a keel strip left between.
-    skin(
-        kids,
-        plan,
-        (1.00, 1.32),
-        &[(0.56, 0.68), (0.82, 0.94)],
-        &c.glass,
-        0.007,
-    );
-    // The cabin's lit panes, a long one down each side.
-    skin(
-        kids,
-        plan,
-        (0.38, 0.86),
-        &[(0.05, 0.16), (0.34, 0.45)],
-        &c.lamp,
-        0.007,
-    );
-    // The cheat line, nose to tail just under each flank's widest - the
-    // seed's accent, the fleet's identity slot.
-    skin(
-        kids,
-        plan,
-        (-1.40, 1.32),
-        &[(0.975, 0.995), (0.505, 0.525)],
-        &c.stripe,
-        0.004,
-    );
+    // The sweep runs nose first, so the forward station is the smaller
+    // fraction.
+    let run = [plan.along(1.32), plan.along(-1.40)];
+    for band in [[0.975, 0.995], [0.505, 0.525]] {
+        let line = sweep(&plan.pod_sweep(0.004), SKIN_RES, 4, c.stripe.clone());
+        let mut g = prim(with_cut(line, band, run, 0.94), [0.0; 3], id_quat());
+        g.transform.scale = Fp3([1.0, plan.section(), 1.0]);
+        kids.push(g);
+    }
 }
 
 /// The transmission fairing on the roof (prototype frame): its stations
@@ -134,7 +94,7 @@ pub(super) fn fairing(kids: &mut Vec<Generator>, plan: &PodPlan, c: &CoaxialColo
             ([x, y / FAIRING_SQUASH, z], plan.len(r))
         })
         .collect();
-    let mut g = prim(sweep(&pts, 20, 6, c.body.clone()), [0.0; 3], id_quat());
+    let mut g = prim(sweep(&pts, 20, 3, c.body.clone()), [0.0; 3], id_quat());
     g.transform.scale = Fp3([1.0, FAIRING_SQUASH, 1.0]);
     kids.push(g);
 }
@@ -178,6 +138,13 @@ pub(super) fn exhausts(kids: &mut Vec<Generator>, plan: &PodPlan, c: &CoaxialCol
             quat_xyzw(exhaust_turn(side)),
         ));
     }
+}
+
+/// The middle of the exhaust on `side` and the way it blows (drawn frame).
+pub(super) fn exhaust_line(plan: &PodPlan, side: f32) -> (Vec3, Vec3) {
+    let y = plan.crown(EXHAUST_Z) + EXHAUST_RISE;
+    let way = Quat::from_array(exhaust_turn(side)) * Vec3::Y;
+    (Vec3::from(plan.at(side * EXHAUST_X, y, EXHAUST_Z)), way)
 }
 
 /// The port exhaust's mouth, in the drawn frame: its `+Y` end, the

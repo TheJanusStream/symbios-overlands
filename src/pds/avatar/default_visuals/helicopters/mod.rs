@@ -52,7 +52,9 @@
 
 mod autogyro;
 mod coaxial;
+mod fit;
 mod plan;
+mod sortie;
 mod tandem;
 mod trainer;
 mod utility;
@@ -86,6 +88,7 @@ pub(crate) use crate::pds::avatar::livery::{
 
 use super::Propulsion;
 use super::assemble::apply_travel_pose;
+use sortie::Outing;
 
 /// The gate every seeded craft drives through - one home, in the module that
 /// owns them all (#1382).
@@ -141,9 +144,17 @@ pub(super) trait HelicopterCraft {
     /// This type's pod at the seeded blueprint's proportions.
     fn plan(&self, bp: &HelicopterBlueprint) -> PodPlan;
 
-    /// Draw her, at the origin, nose `+Z`, in true metres, `y = 0` on the
-    /// datum. The caller owns the root pose.
-    fn build(&self, ctx: &PartCtx, plan: &PodPlan) -> Generator;
+    /// Which of them she is.
+    fn kind(&self) -> HelicopterType;
+
+    /// Draw her on the outing `out`, at the origin, nose `+Z`, in true
+    /// metres, `y = 0` on the datum. The caller owns the root pose.
+    fn build_out(&self, ctx: &PartCtx, plan: &PodPlan, out: Outing) -> Generator;
+
+    /// The same on the outing her seed sends her on.
+    fn build(&self, ctx: &PartCtx, plan: &PodPlan) -> Generator {
+        self.build_out(ctx, plan, Outing::for_seed(ctx.seed, self.kind()))
+    }
 
     /// How she flies.
     fn feel(&self) -> HelicopterFeel;

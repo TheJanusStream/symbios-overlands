@@ -13,9 +13,10 @@
 //! drawn one). She is true metres at the nominal blueprint's 3.2 m, nose tip
 //! to her boom's end in her shroud, 2 cm aft of her pusher's disc.
 //!
-//! [`fuselage`] draws the fuselage and what is laid on it - the canopy and
-//! the chin windows, the cabin's lit panes and the cheat line - and the roof
-//! fairing and its exhausts; [`rotor`] the mast and the two rotors; [`tail`]
+//! [`fuselage`] draws the fuselage, open where it is glazed, the cheat line,
+//! and the roof fairing and its exhausts; [`hold`] what one sees through her
+//! panes; [`fittings`] her frames, her seams and what her works carry;
+//! [`stowage`] what she is out with; [`rotor`] the mast and the two rotors; [`tail`]
 //! the H-tail, the pusher, its shroud and stators, and the lights; [`skids`]
 //! the landing gear; [`dressing`] the ladder of secondary masses by
 //! ornateness; and [`measure`] reads her box off the machine she draws.
@@ -40,8 +41,9 @@
 //! Three changes, each a fleet rule's or a decision's:
 //!
 //! 1. The cheat line is the seeded ACCENT (the identity rule #1365) and the
-//!    cabin's panes the fleet's lit window - the tertiary's light, held off
-//!    her body's colour ([`CoaxialColours`]) - where the prototype drew the
+//!    cabin's light the fleet's lit window - the tertiary's light, held off
+//!    her body's colour ([`CoaxialColours`]), on her panes once and on her
+//!    dials since the redraw - where the prototype drew the
 //!    line in the trim colour and picked one light per scheme by eye. Her
 //!    schemes' finish is her theme's
 //!    [`MaterialKit`](crate::seeded_defaults::MaterialKit)'s, as every
@@ -55,10 +57,13 @@
 //!    each 1.2 cm in prototype metres.
 
 mod dressing;
+mod fittings;
 mod fuselage;
+mod hold;
 mod measure;
 mod rotor;
 mod skids;
+mod stowage;
 mod tail;
 
 pub(crate) use rotor::BLADE_PASS_HZ;
@@ -69,10 +74,13 @@ pub(super) use tail::{PROP_GAIN_DEG_PER_M, PROP_IDLE_DEG_S};
 
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
-use crate::seeded_defaults::{HelicopterBlueprint, OrnatenessTier, ParticleAura};
+use crate::seeded_defaults::{HelicopterBlueprint, HelicopterType, OrnatenessTier, ParticleAura};
 
 use super::super::Propulsion;
 use super::super::common::{cuboid, id_quat, prim};
+use super::super::craftwork::{Work, thrift};
+use super::fit::{COATS, Paints};
+use super::sortie::Outing;
 use super::{
     CoaxialColours, HelicopterCraft, HelicopterFeel, HelicopterIdle, PodPlan, PodProfile,
     coaxial_colours, dim,
@@ -138,8 +146,12 @@ impl HelicopterCraft for Coaxial {
         plan.with_nose_reach(nose).with_tail_reach(tail)
     }
 
-    fn build(&self, ctx: &PartCtx, plan: &PodPlan) -> Generator {
-        build_dressed(ctx, plan)
+    fn kind(&self) -> HelicopterType {
+        HelicopterType::Coaxial
+    }
+
+    fn build_out(&self, ctx: &PartCtx, plan: &PodPlan, out: Outing) -> Generator {
+        build_dressed(ctx, plan, out)
     }
 
     fn feel(&self) -> HelicopterFeel {
@@ -195,14 +207,55 @@ impl HelicopterCraft for Coaxial {
     }
 }
 
-/// The coaxial dressed for the tiers `ctx` carries - what [`Coaxial::build`]
-/// draws, and what the guards sweep every tier through.
-pub(super) fn build_dressed(ctx: &PartCtx, plan: &PodPlan) -> Generator {
+/// One machine as every part of her reads her.
+type Fit<'a> = super::fit::Fit<'a, CoaxialColours>;
+
+/// The coaxial dressed for the tiers `ctx` carries and sent out on `out` -
+/// what [`Coaxial::build_out`] draws, and what the guards sweep every tier,
+/// mood and sortie through.
+///
+/// What is swept or turned, what carries a light and what turns is a prim
+/// ([`draw`]), and her box is measured off those; all the rest is drawn, and
+/// bound by what shares its coats.
+pub(super) fn build_dressed(ctx: &PartCtx, plan: &PodPlan, out: Outing) -> Generator {
     let c = coaxial_colours(ctx);
+    let p = Paints::new(
+        [
+            &c.body, &c.trim, &c.stripe, &c.metal, &c.dark, &c.glass, &c.lamp,
+        ],
+        out.mood,
+        ctx.ornateness,
+    );
+    let shell = fuselage::shell(plan);
+    let k = plan.len(1.0);
+    let f = Fit {
+        plan,
+        shell: &shell,
+        c: &c,
+        p: &p,
+        k,
+        room: k * plan.girth() / 1.22,
+        out,
+        wear: ctx.wear,
+    };
     // Root: a hidden hub at her box's middle, buried in her tail cone.
     let side = dim(plan.len(HUB_CUBE));
     let mut root = prim(cuboid([side; 3], c.dark.clone()), [0.0; 3], id_quat());
-    draw(&mut root.children, plan, &c, ctx.ornateness);
+    let kids = &mut root.children;
+    draw(kids, plan, &c, ctx.ornateness);
+    fittings::turning(kids, &f);
+
+    let (mut outside, mut works, mut inside, mut goods) =
+        (Work::new(), Work::new(), Work::new(), Work::new());
+    fittings::frames(&mut outside, &f);
+    fittings::panels(&mut outside, &f);
+    f.figures(&mut outside, [0.170, 0.56], 0.088 * f.room);
+    fittings::mended(&mut outside, &f);
+    fittings::works(&mut works, &f);
+    fittings::skids(&mut works, &f);
+    hold::cabin(&mut inside, &f);
+    stowage::stow(&mut goods, &f);
+    kids.extend(thrift(&[outside, works, inside, goods], COATS));
     root
 }
 

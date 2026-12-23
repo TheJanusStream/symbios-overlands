@@ -1,57 +1,141 @@
-//! The bubble: one sweep of dark glass, the skins laid on it - the painted
-//! chin, the lit side panes and the door hoop - and the painted bulkhead
+//! The bubble: one sweep that is nearly all pane, the tub under it, the
+//! frames and the light in them, the door hoop, and the painted bulkhead
 //! that closes it at the back.
 //!
-//! The skins are the utility's idiom (`utility::pod`): each a second sweep
-//! over the bubble's OWN stations, a few millimetres proud, with its section
-//! scale, trimmed fore and aft by arc length ([`PodPlan::along`]) and round
-//! the section by angle - each angular band symmetric about the crown
-//! (`0.25`) or the keel (`0.75`), so it is the same whichever way round a
-//! sweep's frame turns.
+//! What is metal is cut from the bubble's own sweep (`air_loads::Shell`):
+//! the chin, which is the cabin's tub; and what is glass is what is left
+//! open over it - but for two pieces that are tinted, the sun shade over the
+//! seats and the round vent in her nose. The door hoop is a ring of the same
+//! sweep a few millimetres proud.
+
+use std::f32::consts::FRAC_PI_2;
 
 use crate::pds::generator::Generator;
 use crate::pds::texture::SovereignMaterialSettings;
 use crate::pds::types::Fp3;
 
-use super::super::super::common::{id_quat, prim, spine, sweep, with_cut};
+use super::super::super::common::{id_quat, prim, sweep};
+use super::super::super::craftwork::Work;
+use super::super::super::craftwork::air_loads::{Shell, handle, shown, steps};
 use super::super::{PodPlan, TrainerColours, dim};
+use super::Fit;
 
-/// The facets round the bubble's section, and round a skin's - a skin's are
-/// finer, so its cut edges stay crisp against the glass.
+/// The facets round the bubble's section.
 const BUBBLE_RES: u32 = 30;
-const SKIN_RES: u32 = 32;
 
 /// The bubble's rear, the cabin's back wall (prototype frame).
 pub(super) const BULKHEAD_Z: f32 = 0.935;
 
-/// How much of the section the painted chin covers, centred on the keel.
-const TUB: f32 = 0.22;
+/// The door hoop's stations, and where the vent in her nose begins.
+const HOOP: [f32; 2] = [1.300, 1.335];
+const VENT: f32 = 1.590;
 
-/// A sweep over the bubble's own stations, `proud` (prototype metres) over
-/// it, with its section scale.
-fn over_bubble(
-    plan: &PodPlan,
-    proud: f32,
-    res: u32,
-    material: SovereignMaterialSettings,
-) -> Generator {
-    let mut g = prim(
-        spine(&plan.pod_sweep(proud), res, material),
-        [0.0; 3],
-        id_quat(),
-    );
-    g.transform.scale = Fp3([1.0, plan.section(), 1.0]);
-    g
+/// How far up her flank the painted chin reaches, in radians over its widest,
+/// and how far down the tinted shade comes.
+const CHIN: f32 = -0.88;
+const SHADE: f32 = 1.06;
+
+/// The bubble's skin in the drawn frame.
+pub(super) fn shell(plan: &PodPlan) -> Shell {
+    Shell::new(&plan.pod_sweep(0.0), plan.section(), BUBBLE_RES)
 }
 
-/// The bubble: one sweep of glass, nose to bulkhead.
-pub(super) fn bubble(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TrainerColours) {
-    kids.push(over_bubble(plan, 0.0, BUBBLE_RES, c.glass.clone()));
+/// What there is of the bubble: the tinted shade over the seats, the vent in
+/// her nose, the painted chin and the hoop.
+pub(super) fn bubble(kids: &mut Vec<Generator>, f: &Fit) {
+    let (shell, c) = (f.shell, f.c);
+    let tip = f.z(2.0);
+    let all = [-FRAC_PI_2, FRAC_PI_2];
+    for (run, up, proud, material) in [
+        (
+            [BULKHEAD_Z, HOOP[0] + 0.01],
+            [SHADE, FRAC_PI_2],
+            0.0,
+            &c.glass,
+        ),
+        ([VENT, 2.0], all, 0.0, &c.glass),
+        (
+            [BULKHEAD_Z, VENT + 0.01],
+            [-FRAC_PI_2, CHIN],
+            0.004,
+            &c.body,
+        ),
+    ] {
+        let run = run.map(|z| f.z(z).min(tip));
+        kids.push(shell.cut(run, up, f.plan.len(proud), material.clone()));
+    }
+    // The door hoop, all the way round where the doors hang: her identity.
+    kids.push(shell.ring(HOOP.map(|z| f.z(z)), f.plan.len(0.009), c.stripe.clone()));
+}
+
+/// The frames of her panes, the light in them, and what is on her tub.
+pub(super) fn frames(w: &mut Work, f: &Fit) {
+    let k = f.k;
+    let z = |v: f32| f.z(v);
+    let frame = f.p.frame;
+    let size = [0.016 * k, 0.010 * k];
+    let hoop = |at: f32, from: f32, n: usize| steps([z(at), from], [z(at), FRAC_PI_2], n);
+    f.shell
+        .lines(w, frame, &hoop(BULKHEAD_Z + 0.012, CHIN, 6), size, 0.0);
+    f.shell
+        .lines(w, frame, &hoop(VENT, CHIN, 3), [0.012 * k, 0.010 * k], 0.0);
+    let sill = steps([z(BULKHEAD_Z), CHIN], [z(VENT), CHIN], 6);
+    f.shell
+        .lines(w, frame, &sill, [0.018 * k, 0.012 * k], 0.003);
+    // The two halves of the bubble meet amid the windscreen.
+    let post = steps([z(HOOP[1]), FRAC_PI_2], [z(VENT), FRAC_PI_2], 4);
+    f.shell
+        .line(w, frame, &post, 1.0, [0.010 * k, 0.008 * k], 0.0);
+    // The shade's edge, and light in the panes.
+    let edge = steps([z(BULKHEAD_Z), SHADE], [z(HOOP[0]), SHADE], 3);
+    f.shell.lines(w, frame, &edge, [0.010 * k, 0.008 * k], 0.0);
+    for side in [1.0f32, -1.0] {
+        for (from, to, wide) in [
+            ([1.350, 1.15], [1.515, CHIN], 0.050f32),
+            ([1.420, 1.00], [1.550, CHIN], 0.018),
+            ([1.020, 0.90], [1.140, CHIN], 0.040),
+            ([1.085, 0.80], [1.200, CHIN], 0.014),
+        ] {
+            let run = [[z(from[0]), from[1]], [z(to[0]), to[1]]];
+            f.shell.glint(w, f.p.glint, run, side, wide * k, 2);
+        }
+        // The door's handle and its two hinges on the hoop, and a handle to
+        // climb in by behind it.
+        let run = [[z(0.985), CHIN + 0.04], [z(1.030), CHIN + 0.04]];
+        f.shell
+            .line(w, f.p.metal, &run, side, [0.014 * k, 0.014 * k], 0.004);
+        for up in [-0.45f32, 0.40] {
+            let run = [[z(1.275), up], [z(1.345), up]];
+            f.shell
+                .line(w, f.p.dark, &run, side, [0.026 * k, 0.012 * k], 0.013 * k);
+        }
+        let at = [z(BULKHEAD_Z + 0.012), 0.20];
+        w.put(
+            &handle(f.p.metal, 0.090 * k),
+            f.shell.at(at, side, 0.004),
+            shown(f.shell.out(at, side)),
+        );
+        // Seams of the tub, and the strakes one stands on to climb in.
+        for at in [1.10f32, 1.40] {
+            let seam = steps([z(at), CHIN], [z(at), -FRAC_PI_2], 3);
+            f.shell
+                .line(w, f.p.dark, &seam, side, [0.004, 0.004], 0.005 * k);
+        }
+        let strake = steps([z(1.02), CHIN - 0.16], [z(1.26), CHIN - 0.16], 3);
+        f.shell.line(
+            w,
+            f.p.second,
+            &strake,
+            side,
+            [0.022 * k, 0.012 * k],
+            0.006 * k,
+        );
+    }
 }
 
 /// How far ahead of its first station the bubble is DRAWN (m, prototype
-/// frame), read off the mesher's own vertices of the very sweep [`bubble`]
-/// draws, without building its mesh (`primitive_outline`) - the blunt
+/// frame), read off the mesher's own vertices of the very piece [`bubble`]
+/// draws there, without building its mesh (`primitive_outline`) - the blunt
 /// nose's bulge, which her box's nose takes on
 /// ([`PodPlan::with_nose_reach`]). The girth raises each station by half its
 /// own growth, so the centreline climbs off the small first station and the
@@ -59,60 +143,15 @@ pub(super) fn bubble(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TrainerColou
 /// fullest. The node's section scale stretches `y` alone, so the reach is
 /// the mesh's own.
 pub(super) fn nose_reach(plan: &PodPlan) -> f32 {
-    let g = over_bubble(plan, 0.0, BUBBLE_RES, SovereignMaterialSettings::default());
+    let tip = [VENT, 2.0].map(|z| plan.at(0.0, 0.0, z)[2]);
+    let all = [-FRAC_PI_2, FRAC_PI_2];
+    let g = shell(plan).cut(tip, all, 0.0, SovereignMaterialSettings::default());
     let front = crate::world_builder::primitive_outline(&g.kind)
         .into_iter()
         .map(|p| p.z)
         .fold(f32::MIN, f32::max);
     let nose = plan.at(0.0, 0.0, plan.nose())[2];
     (front - nose) / plan.len(1.0)
-}
-
-/// A skin laid on the bubble between prototype stations `z0 < z1`, one
-/// sweep per angular band.
-fn skin(
-    kids: &mut Vec<Generator>,
-    plan: &PodPlan,
-    (z0, z1): (f32, f32),
-    bands: &[(f32, f32)],
-    material: &SovereignMaterialSettings,
-    proud: f32,
-) {
-    // The sweep runs nose first, so the forward station is the smaller
-    // fraction.
-    let (t0, t1) = (plan.along(z1), plan.along(z0));
-    for &band in bands {
-        let mut g = over_bubble(plan, proud, SKIN_RES, material.clone());
-        g.kind = with_cut(g.kind, [band.0, band.1], [t0, t1], 0.0);
-        kids.push(g);
-    }
-}
-
-/// Every skin, in the prototype's order.
-pub(super) fn skins(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TrainerColours) {
-    // The chin: the bubble's lower band painted nose to bulkhead - the
-    // console's tub.
-    skin(
-        kids,
-        plan,
-        (0.94, 1.63),
-        &[(0.75 - TUB * 0.5, 0.75 + TUB * 0.5)],
-        &c.body,
-        0.004,
-    );
-    // The lit side panes behind the door frame, the windscreen dark (#1621
-    // Q-B): the chin strip did not read at 12 m, and a lit bubble read as an
-    // orange egg.
-    skin(
-        kids,
-        plan,
-        (0.99, 1.30),
-        &[(0.03, 0.17), (0.33, 0.47)],
-        &c.lamp,
-        0.007,
-    );
-    // The door hoop, all the way round where the doors hang: her identity.
-    skin(kids, plan, (1.30, 1.335), &[(0.0, 1.0)], &c.stripe, 0.009);
 }
 
 /// The bulkhead: a painted disc closing the bubble at the back, drawn its

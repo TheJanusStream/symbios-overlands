@@ -1,18 +1,21 @@
 //! The ladder of secondary masses by ornateness - #1621 Q-F, agreed: an
 //! adorned trainer carries a searchlight under her chin and a step on each
 //! skid; an ornate one the ambulance's litter pods over her skids as well.
-//! Wear has no ladder of its own: it is the
-//! [`MaterialKit`](crate::seeded_defaults::MaterialKit)'s grime on every
-//! surface, as on the utility.
+//! Wear is the [`MaterialKit`](crate::seeded_defaults::MaterialKit)'s grime
+//! on every surface, and what has been mended: plates on her tub and tape
+//! across a pane.
 
 use crate::pds::avatar::default_visuals::lights;
 use crate::pds::generator::Generator;
 use crate::pds::texture::SovereignMaterialSettings;
 use crate::pds::types::Fp3;
-use crate::seeded_defaults::OrnatenessTier;
+use crate::seeded_defaults::{OrnatenessTier, WearTier};
 
 use super::super::super::common::{cuboid, cylinder, id_quat, prim, quat_x, quat_xyzw, rod, sweep};
+use super::super::super::craftwork::air_loads::steps as run;
+use super::super::super::craftwork::{Work, stock};
 use super::super::{PodPlan, TrainerColours, dim};
+use super::Fit;
 use super::skids::{CROSS_Z, track};
 
 pub(super) fn dress(
@@ -110,7 +113,7 @@ fn pod(plan: &PodPlan, side: f32, material: SovereignMaterialSettings) -> Genera
         let [px, py, pz] = plan.at(x, POD_Y, z);
         ([px, py / POD_SQUASH, pz], plan.len(r))
     });
-    let mut pod = prim(sweep(&pts, 18, 6, material), [0.0; 3], id_quat());
+    let mut pod = prim(sweep(&pts, 16, 3, material), [0.0; 3], id_quat());
     pod.transform.scale = Fp3([1.0, POD_SQUASH, 1.0]);
     pod
 }
@@ -142,6 +145,30 @@ fn litter_pods(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TrainerColours) {
                 dim(plan.len(0.008)),
                 c.metal.clone(),
             ));
+        }
+    }
+}
+
+/// What a hard life leaves on her.
+pub(super) fn mended(w: &mut Work, f: &Fit) {
+    // The tub is painted proud of the shell.
+    let paint = f.plan.len(0.004);
+    let plates = [
+        ([1.34, 1.46, -1.36, -0.98], 1.0, paint),
+        ([1.06, 1.18, -1.40, -1.12], -1.0, paint),
+        ([1.38, 1.50, -1.30, -0.96], -1.0, paint),
+        ([0.97, 1.07, -1.36, -1.00], 1.0, paint),
+    ];
+    f.plates(w, &plates);
+    if f.wear == WearTier::Battered {
+        let z = |v: f32| f.z(v);
+        for line in [
+            [[z(1.330), 0.60], [z(1.588), 0.02]],
+            [[z(1.330), 0.06], [z(1.588), 0.64]],
+        ] {
+            let line = run(line[0], line[1], 3);
+            f.shell
+                .line(w, stock::CORK, &line, -1.0, [0.020 * f.k, 0.004], 0.0);
         }
     }
 }

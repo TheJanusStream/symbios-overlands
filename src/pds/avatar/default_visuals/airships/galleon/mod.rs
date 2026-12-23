@@ -14,8 +14,20 @@
 //!    and her wings hung in the air beside her gasbag.
 //! 2. The band round her gasbag's girth is the seeded accent, where the
 //!    prototype drew it in each sketch's colour - the fleet's identity rule.
+//!
+//! # What is drawn on her
+//!
+//! Her sweeps are the masses; all that makes her a ship is drawn with the
+//! fleet's pen and is dress, no part of her box: the beast or badge of her
+//! owner's world on her gasbag and the net over it ([`bag`]), her planks,
+//! rails, gallery, figurehead, shrouds and goods ([`fittings`]).
+
+mod bag;
+mod fittings;
 
 use std::f32::consts::{FRAC_PI_2, PI};
+
+use bevy::math::Vec3;
 
 use crate::pds::avatar::default_visuals::lights;
 use crate::pds::avatar::parts::PartCtx;
@@ -26,6 +38,9 @@ use super::super::Propulsion;
 use super::super::common::{
     cuboid, id_quat, lathe, prim, quat_x, quat_xyzw, rod, sphere, superellipsoid, sweep, with_cut,
 };
+use super::super::craftwork::{Coat, Work, thrift};
+use super::canvas::Canvas;
+use super::kit::SkyKit;
 use super::{
     AirshipCraft, AirshipFeel, GalleonColours, HullPlan, HullProfile, MIN_DIM, dim, flat_sweep,
     galleon_colours,
@@ -61,11 +76,9 @@ pub(super) const DEPTH: f32 = 0.30;
 const SHEER: [f32; 7] = [0.10, 0.04, 0.0, 0.0, 0.02, 0.06, 0.12];
 const CASTLE_L: f32 = 0.42;
 
-/// The rigging's stations, the bearing it meets the gasbag at, and how far
-/// under the deck its feet are made fast inside the hull.
+/// The rigging's stations, and the bearing it meets the gasbag at.
 const RIG_X: [f32; 5] = [0.24, 0.36, 0.48, 0.60, 0.72];
 const RIG_DEG: f32 = -35.0;
-const RIG_SET: f32 = 0.01;
 
 /// The wing sails: where the root's leading edge stands (share), the span
 /// out from her side, and the chords at root and tip (m, prototype frame).
@@ -83,16 +96,28 @@ impl AirshipCraft for SkyGalleon {
         HullPlan::new(bp, PROFILE)
     }
 
-    fn build(&self, ctx: &PartCtx, plan: &HullPlan) -> Generator {
+    fn build(&self, ctx: &PartCtx, kit: &SkyKit, plan: &HullPlan) -> Generator {
         let c = galleon_colours(ctx);
         let side = dim(plan.len(0.02));
         let mut root = prim(cuboid([side; 3], c.dark.clone()), [0.0; 3], id_quat());
         let kids = &mut root.children;
         gasbag(kids, plan, &c);
         hull(kids, plan, &c);
-        rigging(kids, plan, &c);
         wings(kids, plan, &c);
-        dress(kids, plan, &c, ctx.ornateness);
+        let lamps = dress(kids, plan, &c, ctx.ornateness);
+        // What is painted on her bag with the net over it, and her fittings.
+        let canvas = Canvas::new(&plan.stations(0.0), BAG_RES, BAG_SAMPLES, plan.len(1.0));
+        let painted = bag::paint(&canvas, kit, Coat::like(&c.bag), ctx.wear);
+        let mut net = Work::new();
+        bag::net(&mut net, &canvas, plan);
+        let fit = fittings::Fit::new(plan, &c, kit, ctx.ornateness, ctx.wear);
+        let mut works = painted;
+        works.push(net);
+        works.extend(fittings::all(&fit));
+        if let Some(lamps) = lamps {
+            works.push(fittings::lamps(&fit, lamps));
+        }
+        kids.extend(thrift(&works, 14));
         root
     }
 
@@ -181,13 +206,24 @@ fn hull_points(plan: &HullPlan, proud: f32) -> Vec<([f32; 3], f32)> {
         .collect()
 }
 
+const HULL_RES: u32 = 24;
+const HULL_SAMPLES: u32 = 5;
+
+/// Her planking, for what is laid along it: the hull's sweep, whose lower
+/// half is drawn.
+fn hull_canvas(plan: &HullPlan) -> Canvas {
+    let squash = Vec3::new(1.0, DEPTH / HALF_BEAM, 1.0);
+    let points = hull_points(plan, 0.0);
+    Canvas::squashed(&points, [HULL_RES, HULL_SAMPLES], plan.len(1.0), squash)
+}
+
 fn hull(kids: &mut Vec<Generator>, plan: &HullPlan, c: &GalleonColours) {
     let hb = plan.len(HALF_BEAM);
     let depth = plan.len(DEPTH) / hb;
     kids.push(flat_sweep(
         &hull_points(plan, 0.0),
-        24,
-        5,
+        HULL_RES,
+        HULL_SAMPLES,
         1,
         depth,
         &c.hull,
@@ -197,8 +233,8 @@ fn hull(kids: &mut Vec<Generator>, plan: &HullPlan, c: &GalleonColours) {
     for band in [[0.53, 0.57], [0.93, 0.97]] {
         kids.push(flat_sweep(
             &hull_points(plan, 0.004),
-            24,
-            5,
+            HULL_RES,
+            HULL_SAMPLES,
             1,
             depth,
             &c.gilt,
@@ -271,105 +307,111 @@ fn hull(kids: &mut Vec<Generator>, plan: &HullPlan, c: &GalleonColours) {
     ));
 }
 
-fn rigging(kids: &mut Vec<Generator>, plan: &HullPlan, c: &GalleonColours) {
-    let pts = hull_points(plan, 0.0);
-    let n = pts.len() - 1;
-    let a = RIG_DEG.to_radians();
-    for x in RIG_X {
-        // The gunwale's half-beam and height at this station, by the hull's
-        // own sheer.
-        let t = (x - HULL_X.0) / (HULL_X.1 - HULL_X.0);
-        let i = ((t * n as f32) as usize).min(n - 1);
-        let f = t * n as f32 - i as f32;
-        let w = pts[i].1 + (pts[i + 1].1 - pts[i].1) * f;
-        let y = pts[i].0[1] + (pts[i + 1].0[1] - pts[i].0[1]) * f;
-        let z = plan.z(x);
-        let r = plan.radius(x) - plan.len(0.012);
-        for side in [1.0f32, -1.0] {
-            kids.push(prim(
-                sweep(
-                    &[
-                        ([side * w * 0.92, y - plan.len(RIG_SET), z], MIN_DIM),
-                        ([side * r * a.cos(), r * a.sin(), z], MIN_DIM),
-                    ],
-                    6,
-                    2,
-                    c.rope.clone(),
-                ),
-                [0.0; 3],
-                id_quat(),
-            ));
-        }
-    }
-}
-
-fn wings(kids: &mut Vec<Generator>, plan: &HullPlan, c: &GalleonColours) {
-    let yd = deck_y(plan);
+/// A wing sail's three stations from root to tip, on `side`.
+///
+/// A sail spread flat from the gunwale, its tip swept aft: a sweep along the
+/// span, squashed thin across Y. The root sits a hair under the deck, so the
+/// sail meets the hull.
+fn wing_points(plan: &HullPlan, side: f32) -> [([f32; 3], f32); 3] {
     let zr = plan.z(WING_X);
     let hb = plan.len(HALF_BEAM);
     let sweep_aft = plan.len(WING_SWEEP);
-    // The root sits a hair under the deck, so the sail meets the hull.
-    let y = yd - plan.len(WING_SET);
-    for side in [1.0f32, -1.0] {
-        let root = side * hb * 0.7;
-        let tip = side * (hb + plan.len(WING_SPAN));
-        // A sail spread flat from the gunwale, its tip swept aft: a sweep
-        // along the span, squashed thin across Y.
-        kids.push(flat_sweep(
-            &[
-                (
-                    [root, y, zr - plan.len(WING_ROOT) * 0.5],
-                    plan.len(WING_ROOT) * 0.5,
-                ),
-                (
-                    [
-                        root + (tip - root) * 0.55,
-                        y - plan.len(0.04),
-                        zr - sweep_aft * 0.55 - plan.len(0.20),
-                    ],
-                    plan.len(0.22),
-                ),
-                (
-                    [tip, y - plan.len(0.09), zr - sweep_aft - plan.len(0.10)],
-                    plan.len(WING_TIP) * 0.5,
-                ),
+    let y = deck_y(plan) - plan.len(WING_SET);
+    let root = side * hb * 0.7;
+    let tip = side * (hb + plan.len(WING_SPAN));
+    [
+        (
+            [root, y, zr - plan.len(WING_ROOT) * 0.5],
+            plan.len(WING_ROOT) * 0.5,
+        ),
+        (
+            [
+                root + (tip - root) * 0.55,
+                y - plan.len(0.04),
+                zr - sweep_aft * 0.55 - plan.len(0.20),
             ],
-            16,
-            6,
+            plan.len(0.22),
+        ),
+        (
+            [tip, y - plan.len(0.09), zr - sweep_aft - plan.len(0.10)],
+            plan.len(WING_TIP) * 0.5,
+        ),
+    ]
+}
+
+/// A wing sail's yard along its leading edge, root and tip.
+fn yard(plan: &HullPlan, side: f32) -> [Vec3; 2] {
+    let y = deck_y(plan) - plan.len(WING_SET);
+    let zr = plan.z(WING_X);
+    let hb = plan.len(HALF_BEAM);
+    [
+        Vec3::new(side * hb * 0.7, y + plan.len(0.012), zr + plan.len(0.02)),
+        Vec3::new(
+            side * (hb + plan.len(WING_SPAN)),
+            y - plan.len(0.08),
+            zr - plan.len(WING_SWEEP) + plan.len(0.02),
+        ),
+    ]
+}
+
+const WING_RES: u32 = 16;
+const WING_SAMPLES: u32 = 6;
+/// How thin a wing sail is drawn.
+const WING_THIN: f32 = 0.06;
+
+/// The cloth of the wing sail on `side`, for what is sewn to it.
+fn wing_canvas(plan: &HullPlan, side: f32) -> Canvas {
+    let squash = Vec3::new(1.0, WING_THIN, 1.0);
+    let points = wing_points(plan, side);
+    Canvas::squashed(&points, [WING_RES, WING_SAMPLES], plan.len(1.0), squash).for_cloth(0.016)
+}
+
+fn wings(kids: &mut Vec<Generator>, plan: &HullPlan, c: &GalleonColours) {
+    for side in [1.0f32, -1.0] {
+        kids.push(flat_sweep(
+            &wing_points(plan, side),
+            WING_RES,
+            WING_SAMPLES,
             1,
-            0.06,
+            WING_THIN,
             &c.sail,
             None,
         ));
-        // Its yard along the leading edge.
+        let [root, tip] = yard(plan, side);
         kids.push(rod(
-            [root, y + plan.len(0.012), zr + plan.len(0.02)],
-            [tip, y - plan.len(0.08), zr - sweep_aft + plan.len(0.02)],
+            root.to_array(),
+            tip.to_array(),
             plan.len(0.012),
             c.spars.clone(),
         ));
     }
 }
 
-fn dress(kids: &mut Vec<Generator>, plan: &HullPlan, c: &GalleonColours, tier: OrnatenessTier) {
+/// The prims of her ladder: her lanterns, the core of a gilded figurehead
+/// and her pennant. Says where the lanterns' lit middles are, for the
+/// housings drawn round them.
+fn dress(
+    kids: &mut Vec<Generator>,
+    plan: &HullPlan,
+    c: &GalleonColours,
+    tier: OrnatenessTier,
+) -> Option<[Vec3; 2]> {
     if tier == OrnatenessTier::Plain {
-        return;
+        return None;
     }
     let yd = deck_y(plan);
     let (zb, zs) = (plan.z(HULL_X.0), plan.z(HULL_X.1));
     let ys = yd + plan.len(SHEER[SHEER.len() - 1]);
     let yb = yd + plan.len(SHEER[0]);
     // Lanterns: one on the sterncastle's roof, one at the bowsprit's foot.
-    kids.push(lights::own_lantern(prim(
-        sphere(plan.len(0.026), 3, c.lamp.clone()),
+    let at = [
         [0.0, ys + plan.len(0.21), zs + plan.len(0.03)],
-        id_quat(),
-    )));
-    kids.push(lights::own_lantern(prim(
-        sphere(plan.len(0.022), 3, c.lamp.clone()),
         [0.0, yb + plan.len(0.02), zb + plan.len(0.02)],
-        id_quat(),
-    )));
+    ];
+    for (at, r) in at.into_iter().zip([0.026, 0.022]) {
+        let ball = sphere(plan.len(r), 3, c.lamp.clone());
+        kids.push(lights::own_lantern(prim(ball, at, id_quat())));
+    }
     if tier == OrnatenessTier::Ornate {
         // A gilded figurehead under the bowsprit, and a pennant streaming
         // aft and down off the gasbag's tail.
@@ -400,4 +442,5 @@ fn dress(kids: &mut Vec<Generator>, plan: &HullPlan, c: &GalleonColours, tier: O
             None,
         ));
     }
+    Some(at.map(Vec3::from))
 }

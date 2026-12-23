@@ -16,10 +16,19 @@
 //! - [`ropework`]: ropes, blocks, shrouds, coils, cleats, an anchor, fenders.
 //! - [`planked`]: a swept hull laid in courses, with its painted lines.
 //! - [`load`]: what a craft carries on her errand.
+//! - [`boat_loads`]: what the longship, the junk and the scow carry beside.
+//! - [`land_loads`]: what the wagon, the buggy, the armoured car and the rover
+//!   carry.
+//! - [`machine_loads`]: the goods, wheels, seats and dials of the tug, the
+//!   runabout, the roadster and the cyclecar.
+//! - [`air_loads`]: what a helicopter or an airplane carries beside, and the
+//!   shell one looks into.
+//! - [`sky_loads`]: what only an airship does.
 //! - [`device`]: the painted figure of each mood group, for a transom, a
 //!   door, a cheek or a sail.
 //! - [`lamp`]: the lamp each mood group hangs out.
 //! - [`flag`]: a pennant that flies.
+//! - [`thrift()`]: a drawing in fewer coats; [`coarse`]: a sweep in fewer rings.
 //!
 //! # Rules
 //!
@@ -28,13 +37,19 @@
 //! has to touch the next one: `common::touch` reads a drawing piece by piece.
 //! And nothing here may read as a letter.
 
+pub(super) mod air_loads;
+pub(super) mod boat_loads;
 pub(super) mod device;
 pub(super) mod flag;
 pub(super) mod lamp;
+pub(super) mod land_loads;
 pub(super) mod load;
+pub(super) mod machine_loads;
 pub(super) mod planked;
 pub(super) mod ropework;
 pub(super) mod sail;
+pub(super) mod sky_loads;
+mod thrift;
 
 use bevy::math::{Mat3, Quat, Vec3};
 
@@ -45,6 +60,8 @@ use crate::pds::texture::{
     SovereignMaterialSettings, SovereignPlankConfig, SovereignTextureConfig,
 };
 use crate::pds::types::{Fp, Fp3, Fp4, Fp64};
+
+pub(super) use thrift::{coarse, thrift};
 
 /// A drawing in a craft's own coats.
 pub(super) type Work = Wrought<Coat>;

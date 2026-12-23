@@ -16,8 +16,12 @@
 //! [`bubble`] draws the bubble and the skins laid on it; [`bay`] the engine
 //! bay behind it - its frame, the engine and its stack, the transmission and
 //! the mast, the saddle tanks; [`boom`] the truss, its tail and its lights;
-//! [`rotor`] both rotors; [`skids`] the landing gear; and [`dressing`] the
-//! ladder of secondary masses by ornateness.
+//! [`rotor`] both rotors; [`skids`] the landing gear and the racks on it;
+//! [`dressing`] the ladder of secondary masses by ornateness; [`cabin`] what
+//! one sees through the bubble; and [`stowage`] what she is out with.
+//!
+//! Since the redraw her bubble is open: the panes are what is left out of its
+//! sweep, and the light the prototype lit them with is on her dials.
 //!
 //! # Where the port leaves the prototype, and why
 //!
@@ -62,9 +66,11 @@
 mod bay;
 mod boom;
 mod bubble;
+mod cabin;
 mod dressing;
 mod rotor;
 mod skids;
+mod stowage;
 
 pub(crate) use rotor::BLADE_PASS_HZ;
 #[cfg(test)]
@@ -72,10 +78,13 @@ pub(super) use rotor::{MAIN_ROTOR_DEG_S, TAIL_ROTOR_DEG_S};
 
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
-use crate::seeded_defaults::{HelicopterBlueprint, OrnatenessTier, ParticleAura};
+use crate::seeded_defaults::{HelicopterBlueprint, HelicopterType, OrnatenessTier, ParticleAura};
 
 use super::super::Propulsion;
 use super::super::common::{cuboid, id_quat, prim};
+use super::super::craftwork::{Work, thrift};
+use super::fit::{COATS, Paints};
+use super::sortie::Outing;
 use super::{
     HelicopterCraft, HelicopterFeel, HelicopterIdle, PodPlan, PodProfile, TrainerColours, dim,
     trainer_colours,
@@ -141,8 +150,12 @@ impl HelicopterCraft for Trainer {
         plan.with_nose_reach(bubble::nose_reach(&plan))
     }
 
-    fn build(&self, ctx: &PartCtx, plan: &PodPlan) -> Generator {
-        build_dressed(ctx, plan)
+    fn kind(&self) -> HelicopterType {
+        HelicopterType::Trainer
+    }
+
+    fn build_out(&self, ctx: &PartCtx, plan: &PodPlan, out: Outing) -> Generator {
+        build_dressed(ctx, plan, out)
     }
 
     fn feel(&self) -> HelicopterFeel {
@@ -201,32 +214,66 @@ impl HelicopterCraft for Trainer {
     }
 }
 
-/// The trainer dressed for the tiers `ctx` carries - what [`Trainer::build`]
-/// draws, and what the guards sweep every tier through.
+/// One machine as every part of her reads her.
+type Fit<'a> = super::fit::Fit<'a, TrainerColours>;
+
+/// The trainer dressed for the tiers `ctx` carries and sent out on `out` -
+/// what [`Trainer::build_out`] draws, and what the guards sweep every tier,
+/// mood and sortie through.
 ///
-/// The order is the prototype's, part for part, which is what lets a dump
-/// of this tree be checked node by node against it.
-pub(super) fn build_dressed(ctx: &PartCtx, plan: &PodPlan) -> Generator {
+/// What is swept or turned, what carries a light and what turns is a prim;
+/// all the rest is drawn, and bound by what shares its coats.
+pub(super) fn build_dressed(ctx: &PartCtx, plan: &PodPlan, out: Outing) -> Generator {
     let c = trainer_colours(ctx);
+    let p = Paints::new(
+        [
+            &c.body, &c.straps, &c.stripe, &c.metal, &c.dark, &c.glass, &c.lamp,
+        ],
+        out.mood,
+        ctx.ornateness,
+    );
+    let shell = bubble::shell(plan);
+    let k = plan.len(1.0);
+    let f = Fit {
+        plan,
+        shell: &shell,
+        c: &c,
+        p: &p,
+        k,
+        room: k * plan.girth() / 1.22,
+        out,
+        wear: ctx.wear,
+    };
     // Root: a hidden hub on the datum, inside the upper longeron.
     let side = dim(plan.len(ROOT_CUBE));
     let mut root = prim(cuboid([side; 3], c.dark.clone()), [0.0; 3], id_quat());
     let kids = &mut root.children;
-    bubble::bubble(kids, plan, &c);
-    bubble::skins(kids, plan, &c);
+    bubble::bubble(kids, &f);
     bubble::bulkhead(kids, plan, &c);
-    bay::frame(kids, plan, &c);
     bay::engine(kids, plan, &c);
     bay::tanks(kids, plan, &c);
     boom::truss(kids, plan, &c);
     boom::gearbox(kids, plan, &c);
-    rotor::tail_rotor(kids, plan, &c);
+    rotor::tail_rotor(kids, &f);
     boom::stirrup(kids, plan, &c);
     boom::elevator(kids, plan, &c);
     boom::lights(kids, plan, &c);
-    rotor::main_rotor(kids, plan, &c);
+    rotor::main_rotor(kids, &f);
     skids::skids(kids, plan, &c);
     dressing::dress(kids, plan, &c, ctx.ornateness);
+
+    let (mut outside, mut works, mut inside, mut goods) =
+        (Work::new(), Work::new(), Work::new(), Work::new());
+    bubble::frames(&mut outside, &f);
+    dressing::mended(&mut outside, &f);
+    bay::frame(&mut works, &f);
+    bay::works(&mut works, &f);
+    rotor::controls(&mut works, &f);
+    boom::fittings(&mut works, &f);
+    skids::fittings(&mut works, &f);
+    cabin::cabin(&mut inside, &f);
+    stowage::stow(&mut goods, &f);
+    kids.extend(thrift(&[outside, works, inside, goods], COATS));
     root
 }
 

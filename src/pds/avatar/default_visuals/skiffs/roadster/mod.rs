@@ -16,13 +16,17 @@
 //!   picked per seed by [`RoadsterBody`];
 //! - [`coachwork`]: the three swept runs of one plan and the trim along them,
 //!   the radiator, the wings, the lamps, the bumper and the exhaust;
-//! - [`running_gear`]: the axles, the track rod and the torque tube;
-//! - [`wheels`]: pressed discs, balloon tyres on every Heavy machine, or wire
-//!   wheels, behind the [`Wheels`](wheels::Wheels) trait, picked by
-//!   [`RoadsterWheels`];
+//! - [`running_gear`]: the axles on their springs and what joins them;
+//! - [`wheels`]: pressed discs, spoked wheels on the balloon tyres of every
+//!   Heavy machine, or wire wheels, picked by [`RoadsterWheels`];
 //! - [`cockpit`] for an open car and [`hardtop`] for a closed one, picked by
 //!   [`RoadsterTop`];
-//! - [`dressing`]: the ladder of secondary masses by ornateness and wear.
+//! - [`dressing`]: the ladder of secondary masses by ornateness and wear;
+//! - [`stowage`]: what she carries on her [`Errand`].
+//!
+//! What is swept or turned and read at twelve metres is a prim each. All the
+//! rest is drawn with the pen of [`craftwork`](super::super::craftwork) and
+//! bound into a few parts by what shares its coats.
 //!
 //! # Why it is built the way it is
 //!
@@ -41,24 +45,31 @@
 mod coachwork;
 mod cockpit;
 mod dressing;
+pub(super) mod errand;
 mod hardtop;
 mod running_gear;
+mod stowage;
 mod wheels;
 
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
 use crate::pds::texture::SovereignMaterialSettings;
+use crate::seeded_defaults::avatar::mood::Mood;
 use crate::seeded_defaults::{
-    ParticleAura, RoadsterBody, RoadsterTop, RoadsterWheels, SkiffBlueprint,
+    AvatarCharacter, OrnatenessTier, ParticleAura, RoadsterBody, RoadsterTop, RoadsterWheels,
+    SkiffBlueprint, WearTier,
 };
 
+use bevy::math::Vec3;
+
 use super::super::Propulsion;
-use super::super::common::{cuboid, id_quat, lathe, prim, quat_xyzw, spine};
+use super::super::common::{cuboid, id_quat, lathe, prim, quat_xyzw, sweep};
+use super::super::craftwork::machine_loads::TAN;
+use super::super::craftwork::planked::Skin;
+use super::super::craftwork::{Coat, Grain, Work, stock, thrift};
 use super::plan::{Axle, BodyPlan};
-// The family's scaled sweep (#1374), imported here so the coachwork's and
-// the hardtop's `use super::{.., sweep}` still resolve.
-use super::shape::sweep;
-use super::{Shiver, SkiffCraft, SkiffFeel, SkiffIdle, dim, skiff_colours};
+use super::{Shiver, SkiffColours, SkiffCraft, SkiffFeel, SkiffIdle, dim, skiff_colours};
+use errand::Errand;
 
 /// Section depth per unit half-width - the ONE node scale every body sweep
 /// shares, and the knob that turns a plan form below into a body. 0.80 makes
@@ -363,6 +374,7 @@ impl SkiffCraft for Roadster {
             &with_layout(*plan, RoadsterBody::for_seed(ctx.seed)),
             RoadsterTop::for_seed(ctx.seed),
             RoadsterWheels::for_seed(ctx.seed),
+            RoadsterKit::for_seed(ctx.seed),
         )
     }
 
@@ -462,7 +474,7 @@ pub(super) fn plan_of(
     let (stations, layout) = form(body);
     let plan = BodyPlan::new(bp, SECTION, stations, AXLES);
     RoadsterPlan {
-        plan: plan.on_wheels(plan.wheel_r * wheels::wheels(rolls).radius_factor()),
+        plan: plan.on_wheels(plan.wheel_r * wheels::Wheel::radius_factor(rolls)),
         layout,
     }
 }
@@ -477,19 +489,161 @@ fn with_layout(plan: BodyPlan, body: RoadsterBody) -> RoadsterPlan {
     }
 }
 
-/// The roadster with a named top on named wheels, dressed for the tiers `ctx`
-/// carries - what [`Roadster::build`] draws with the seed's own picks, and
-/// what the guards sweep every combination through.
-///
-/// The order is the agreed prototype's, part for part, which is what lets a
-/// dump of this tree be checked node by node against it.
+/// What her owner's theme and her seed put aboard her beyond body, top and
+/// wheels: the mood she is dressed in and her errand. A named value, so that a
+/// guard can build any of them without finding a seed that rolls it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct RoadsterKit {
+    pub(super) mood: Mood,
+    pub(super) errand: Errand,
+}
+
+impl RoadsterKit {
+    fn for_seed(seed: u64) -> Self {
+        let style = AvatarCharacter::for_seed(seed).style;
+        Self {
+            mood: Mood::of(style),
+            errand: Errand::for_style(style, seed),
+        }
+    }
+}
+
+/// The coats of her drawings, off her livery.
+struct Paints {
+    /// Coachwork, as the prims wear it.
+    body: Coat,
+    bright: Coat,
+    /// The seats' hide and what they are piped with.
+    leather: Coat,
+    trim: Coat,
+    /// What turns: the seed's own accent.
+    disc: Coat,
+    /// The trunk's hide, the hood's canvas, a battered car's can.
+    hide: Coat,
+    canvas: Coat,
+    can: Coat,
+    /// Veneer, and scrubbed slats.
+    wood: Coat,
+    pale: Coat,
+    glass: Coat,
+}
+
+/// The veneer of a dash and the planks of a boat-tail: varnished mahogany.
+const MAHOGANY: [f32; 3] = [0.36, 0.145, 0.055];
+
+impl Paints {
+    fn new(c: &SkiffColours) -> Self {
+        let leather = Coat::like(&c.leather);
+        Self {
+            body: Coat::like(&c.paint),
+            bright: Coat::like(&c.brightwork),
+            leather,
+            trim: leather.shade(1.7).clear_of(leather, TAN),
+            disc: Coat::like(&c.disc),
+            hide: Coat::like(&c.trunk),
+            canvas: Coat::like(&c.hood),
+            can: Coat::like(&c.can),
+            wood: Coat::new(MAHOGANY, 0.35),
+            pale: Coat::new([0.60, 0.42, 0.24], 0.60),
+            glass: Coat::like(&c.lamp),
+        }
+    }
+}
+
+/// The car the hand's measures in this folder were drawn on (m): a strap, a
+/// rail or a dial is that many metres on her, and grows with the car.
+const DRAWN_AT: f32 = 2.7;
+
+/// One roadster as every part of her reads her.
+struct Fit<'a> {
+    plan: &'a RoadsterPlan,
+    c: &'a SkiffColours,
+    p: &'a Paints,
+    skin: Skin,
+    /// What the tail deck is finished in, and the inside of the well.
+    tail_deck: SovereignMaterialSettings,
+    carpet: SovereignMaterialSettings,
+    /// Her size over [`DRAWN_AT`].
+    k: f32,
+    kit: RoadsterKit,
+    top: RoadsterTop,
+    rolls: RoadsterWheels,
+    ornateness: OrnatenessTier,
+    wear: WearTier,
+}
+
+impl Fit<'_> {
+    /// The point of the body's skin at the station `z`, `a` radians from its
+    /// crown toward +X, `off` proud of it, and the way the skin looks there.
+    fn on(&self, z: f32, a: f32, off: f32) -> (Vec3, Vec3) {
+        let side = if a < 0.0 { -1.0 } else { 1.0 };
+        let at = self
+            .skin
+            .at(z, a.abs() - std::f32::consts::FRAC_PI_2, side, 1.0);
+        let d = 0.01 * self.plan.length;
+        let slope = (self.plan.half_width_at(z + d) - self.plan.half_width_at(z - d)) / (2.0 * d);
+        let out = Vec3::new(a.sin(), a.cos() / SECTION, -slope).normalize_or(Vec3::Y);
+        (at + out * off, out)
+    }
+
+    /// The underside of the body over the point `(x, z)` of the ground.
+    fn under(&self, x: f32, z: f32) -> Vec3 {
+        let hw = self.plan.half_width_at(z);
+        let share = (x / hw).clamp(-0.96, 0.96);
+        Vec3::new(
+            share * hw,
+            self.plan.sill_at(z) * (1.0 - share * share).sqrt(),
+            z,
+        )
+    }
+
+    /// Whether her tail is laid in planks: a boat-tail, on a car that is
+    /// dressed for it.
+    fn planked(&self) -> bool {
+        planked(self.plan, self.ornateness)
+    }
+}
+
+fn planked(plan: &RoadsterPlan, ornateness: OrnatenessTier) -> bool {
+    matches!(plan.tail_mount(), TailMount::Deck { .. }) && ornateness >= OrnatenessTier::Adorned
+}
+
+/// How many coats all of her drawings may bring: a coat is a draw.
+const MOST_COATS: usize = 12;
+
+/// The roadster with a named top on named wheels under a named kit, dressed
+/// for the tiers `ctx` carries - what [`Roadster::build`] draws with the
+/// seed's own picks, and what the guards sweep every combination through.
 pub(super) fn build_dressed(
     ctx: &PartCtx,
     plan: &RoadsterPlan,
     top: RoadsterTop,
     rolls: RoadsterWheels,
+    kit: RoadsterKit,
 ) -> Generator {
     let c = skiff_colours(ctx);
+    let p = Paints::new(&c);
+    let mut varnish: SovereignMaterialSettings = Coat::new(MAHOGANY, 0.30).into();
+    varnish = Grain::Boards.over(varnish, 24.0, 90.0);
+    let carpet = p.leather.shade(0.45);
+    let f = Fit {
+        plan,
+        c: &c,
+        p: &p,
+        skin: Skin::new(&plan.run(plan.tail_z(), plan.nose_z()), SECTION),
+        tail_deck: if planked(plan, ctx.ornateness) {
+            varnish
+        } else {
+            c.paint.clone()
+        },
+        carpet: carpet.into(),
+        k: plan.length / DRAWN_AT,
+        kit,
+        top,
+        rolls,
+        ornateness: ctx.ornateness,
+        wear: ctx.wear,
+    };
     // Root: a hidden hub on the datum amidships, buried under the scuttle.
     // The body cannot BE the structural root - an elliptical section needs a
     // per-axis node scale and a structural root may not carry one (#798) -
@@ -503,18 +657,29 @@ pub(super) fn build_dressed(
         id_quat(),
     );
     let kids = &mut root.children;
-    let wheel = wheels::wheels(rolls);
-    coachwork::body(kids, plan, &c);
-    coachwork::radiator(kids, plan, &c);
-    coachwork::wings(kids, plan, &c, dressing::wears_a_primer_wing(ctx.wear));
-    running_gear::build(kids, plan, &c);
-    wheel.build(kids, plan, &c);
-    coachwork::lamps_and_bumper(kids, plan, &c);
+    let [mut iron, mut plate, mut inside, mut dress, mut goods] =
+        std::array::from_fn(|_| Work::new());
+    coachwork::body(kids, &f);
+    coachwork::radiator(kids, &mut plate, &f);
+    coachwork::wings(kids, &mut iron, &f, dressing::wears_a_primer_wing(ctx.wear));
+    running_gear::build(&mut iron, &f);
+    wheels::build(kids, &f);
+    coachwork::lamps_and_bumper(kids, &mut plate, &f);
+    coachwork::trim(&mut plate, &f);
+    coachwork::scuttle_vents(&mut plate, &f);
     match top {
-        RoadsterTop::Open => cockpit::build(kids, plan, &c),
-        RoadsterTop::Hardtop => hardtop::build(kids, plan, &c),
+        RoadsterTop::Open => cockpit::build(kids, &mut inside, &f),
+        RoadsterTop::Hardtop => hardtop::build(kids, &mut inside, &f),
     }
-    dressing::dress(kids, plan, &c, top, wheel, ctx.ornateness, ctx.wear);
+    dressing::dress(kids, &mut dress, &f);
+    stowage::stow(&mut goods, &f);
+    // The hub hangs in the open well: a post joins it to the torque tube.
+    iron.block(
+        stock::IRON,
+        [hub * 0.8, -plan.sill_at(0.0), hub * 0.8],
+        [0.0, plan.sill_at(0.0) / 2.0, 0.0],
+    );
+    kids.extend(thrift(&[iron, plate, inside, dress, goods], MOST_COATS));
     root
 }
 
@@ -539,10 +704,15 @@ fn turned(
     )
 }
 
-/// A thin swept line - a bead, a rubbing strip, a rod.
+/// A thin swept line - a bead, a rubbing strip, a rod. One of many points
+/// is round enough with a ring less between them.
 fn line(points: &[([f32; 3], f32)], resolution: u32, m: SovereignMaterialSettings) -> Generator {
     let pts: Vec<([f32; 3], f32)> = points.iter().map(|&(p, r)| (p, dim(r))).collect();
-    prim(spine(&pts, resolution, m), [0.0; 3], id_quat())
+    prim(
+        sweep(&pts, resolution, if pts.len() > 6 { 2 } else { 3 }, m),
+        [0.0; 3],
+        id_quat(),
+    )
 }
 
 /// What the cockpit's and the hardtop's guards read (#1651, #1652): every
@@ -550,7 +720,7 @@ fn line(points: &[([f32; 3], f32)], resolution: u32, m: SovereignMaterialSetting
 #[cfg(test)]
 pub(super) mod guard {
     use bevy::math::{Affine3A, Quat, Vec3};
-    use bevy::mesh::{Indices, Mesh, VertexAttributeValues};
+    use bevy::mesh::{Mesh, VertexAttributeValues};
 
     use super::{RoadsterPlan, plan_of};
     use crate::pds::generator::Generator;
@@ -629,21 +799,6 @@ pub(super) mod guard {
             _ => panic!("a {} draws no positions", g.kind.kind_tag()),
         }
     }
-
-    /// Every triangle the mesher draws for `g` alone, in the frame `at`.
-    pub(super) fn triangles(g: &Generator, at: Affine3A) -> Vec<[Vec3; 3]> {
-        let p = vertices(g, at);
-        let mesh = build_primitive_mesh(&g.kind).mesh;
-        let corners: Vec<usize> = match mesh.indices() {
-            Some(Indices::U16(i)) => i.iter().map(|&i| usize::from(i)).collect(),
-            Some(Indices::U32(i)) => i.iter().map(|&i| i as usize).collect(),
-            None => (0..p.len()).collect(),
-        };
-        corners
-            .chunks(3)
-            .map(|c| [p[c[0]], p[c[1]], p[c[2]]])
-            .collect()
-    }
 }
 
 #[cfg(test)]
@@ -687,7 +842,7 @@ mod tests {
                         lamps > tail && lamps < aft,
                         "{body:?}: tail lamps at {lamps} off a body from {tail} to its cockpit at {aft}"
                     );
-                    let spare = dressing::tail_spare_face_z(&plan, wheels::wheels(rolls));
+                    let spare = dressing::tail_spare_face_z(&plan, rolls);
                     match plan.tail_mount() {
                         TailMount::Back { .. } => assert!(
                             spare > tail,

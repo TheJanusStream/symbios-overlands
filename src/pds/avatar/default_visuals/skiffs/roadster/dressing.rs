@@ -4,7 +4,7 @@
 //! | tier     | adds                                                         |
 //! |----------|--------------------------------------------------------------|
 //! | every    | a spare wheel on the tail mount                              |
-//! | Adorned  | a side-mount spare on the near-side running board            |
+//! | Adorned  | a side-mount spare on the near-side running board, white walls, planks on a boat-tail's deck |
 //! | Ornate   | a trunk on the tail mount in the spare's place, the folded hood (open cars) |
 //! | Worn     | a front wing in grey primer                                  |
 //! | Battered | the primer wing, and a jerrycan roped to the off-side board  |
@@ -12,31 +12,23 @@
 //! ORNATENESS ADDS SECONDARY MASSES, NOT TRINKETS, and WEAR IS MASSES TOO,
 //! never texture noise: at 109 px a metre a finial is a pixel and a grime
 //! pattern is a smear, but a trunk, a spare and a replacement wing change the
-//! machine's silhouette. The chase camera rides behind the car and looks down
-//! 22.9 degrees, so everything here is on the tail, the running boards or the
-//! wings. The spot lamps the brief suggested were rendered and dropped: on the
-//! headlamp crossbar they read from neither quarter, and a pillar spot barely
-//! did.
+//! machine's silhouette.
 //!
 //! Every mass is placed off the plan - the tail mount the body publishes, the
-//! running board [`coachwork::board`] reads, the canopy seat's plane - never
-//! off a restated fraction, which is what lets the whole ladder stand on all
-//! three bodies. And no two masses on any tier pair share a footprint: the
-//! tail mount carries the spare OR the trunk, the near-side board's forward
-//! end the side spare, the off-side board's after end the jerrycan, the
-//! cockpit's after rim the hood; the primer wing is a colour.
+//! running board [`coachwork::board`] reads - never off a restated fraction,
+//! which is what lets the whole ladder stand on all three bodies. What she
+//! carries on her errand stands beside all of it: [`super::stowage`].
 
-use std::f32::consts::FRAC_PI_2;
+use bevy::math::{Quat, Vec3};
 
 use crate::pds::generator::Generator;
 use crate::seeded_defaults::{OrnatenessTier, RoadsterTop, WearTier};
 
-use super::super::super::common::{bevel, id_quat, prim, quat_x, quat_z};
-use super::super::{SkiffColours, dim};
+use super::super::super::craftwork::machine_loads::{STRAP, suitcase, wire};
+use super::super::super::craftwork::{UPRIGHT, Work, along, stock};
 use super::coachwork::{self, NEAR_SIDE};
-use super::wheels::Wheels;
-use super::{RoadsterPlan, TailMount};
-use super::{line, turned};
+use super::wheels::{Wheel, outboard};
+use super::{Fit, RoadsterPlan, TailMount};
 
 /// A spare's outer radius over the road wheels', on the tail and on the side.
 const TAIL_SPARE: f32 = 0.52;
@@ -49,218 +41,307 @@ pub(super) fn wears_a_primer_wing(wear: WearTier) -> bool {
 }
 
 /// Dress the roadster for its tiers.
-pub(super) fn dress(
-    kids: &mut Vec<Generator>,
-    plan: &RoadsterPlan,
-    c: &SkiffColours,
-    top: RoadsterTop,
-    wheel: &dyn Wheels,
-    ornateness: OrnatenessTier,
-    wear: WearTier,
-) {
-    if ornateness < OrnatenessTier::Ornate {
-        tail_spare(kids, plan, c, wheel);
+pub(super) fn dress(kids: &mut Vec<Generator>, w: &mut Work, f: &Fit) {
+    if f.ornateness < OrnatenessTier::Ornate {
+        tail_spare(kids, w, f);
     }
-    if ornateness >= OrnatenessTier::Adorned {
-        side_spare(kids, plan, c, wheel);
+    if f.ornateness >= OrnatenessTier::Adorned {
+        side_spare(kids, w, f);
     }
-    if ornateness == OrnatenessTier::Ornate {
-        trunk(kids, plan, c);
-        if top == RoadsterTop::Open {
-            folded_hood(kids, plan, c);
+    if f.ornateness == OrnatenessTier::Ornate {
+        trunk(w, f);
+        if f.top == RoadsterTop::Open {
+            folded_hood(w, f);
         }
     }
-    if wear == WearTier::Battered {
-        jerrycan(kids, plan, c);
+    if f.wear == WearTier::Battered {
+        jerrycan(w, f);
     }
 }
 
-/// Where the tail spare's centre goes and how it is laid, off the tail mount
-/// the body publishes (#1367 defect 4).
+/// Where the tail spare's centre goes and which way its outer face looks, off
+/// the tail mount the body publishes (#1367 defect 4).
 ///
 /// On a deck it leans back on the crown near the tip, as the boat-tail always
 /// carried it. On a blunt back it stands nearly upright with its inboard face
 /// pressed into the panel by a fraction of its own half-width - contact by
 /// construction ([`TailMount::Back`]).
-fn tail_spare_mount(plan: &RoadsterPlan, wheel: &dyn Wheels) -> ([f32; 3], [f32; 4]) {
+fn tail_spare_mount(plan: &RoadsterPlan, wheel: &Wheel) -> (Vec3, Vec3) {
     let l = plan.length;
+    let facing = |lean: f32| Vec3::new(0.0, lean.sin(), -lean.cos());
     match plan.tail_mount() {
         TailMount::Deck { at, lift, lean } => {
             let z = at * l;
-            (
-                [0.0, plan.crown_at(z) + lift * l, z],
-                quat_x(-(FRAC_PI_2 - lean)),
-            )
+            (Vec3::new(0.0, plan.crown_at(z) + lift * l, z), facing(lean))
         }
-        TailMount::Back { sink, lean } => {
-            let p = wheel.spare(plan.wheel_r * TAIL_SPARE);
-            (
-                [0.0, 0.0, plan.tail_z() - p.face + sink * p.half_width],
-                quat_x(-(FRAC_PI_2 - lean)),
-            )
-        }
+        TailMount::Back { sink, lean } => (
+            Vec3::new(0.0, 0.0, plan.tail_z() - wheel.half * (1.0 - sink)),
+            facing(lean),
+        ),
     }
 }
 
 /// The station of a tail spare's inboard face (m) - what the tail-mount guard
 /// checks against the drawn end of a blunt tail.
 #[cfg(test)]
-pub(super) fn tail_spare_face_z(plan: &RoadsterPlan, wheel: &dyn Wheels) -> f32 {
-    let (at, _) = tail_spare_mount(plan, wheel);
-    let face = wheel.spare(plan.wheel_r * TAIL_SPARE).face;
-    let lean = match plan.tail_mount() {
-        TailMount::Deck { lean, .. } | TailMount::Back { lean, .. } => lean,
-    };
-    at[2] + face * lean.cos()
+pub(super) fn tail_spare_face_z(
+    plan: &RoadsterPlan,
+    rolls: crate::seeded_defaults::RoadsterWheels,
+) -> f32 {
+    let wheel = Wheel::new(rolls, plan.wheel_r * TAIL_SPARE);
+    let (at, facing) = tail_spare_mount(plan, &wheel);
+    at.z - facing.z * wheel.half
+}
+
+/// A spare of radius `r` at `at`, its face to `facing`, strapped down.
+fn spare(kids: &mut Vec<Generator>, w: &mut Work, f: &Fit, r: f32, at: Vec3, turn: Quat) {
+    let wheel = Wheel::new(f.rolls, r);
+    kids.push(wheel.tyre(f, at, turn));
+    w.put(&wheel.inside(f), at, turn);
+    // The strap over it, from face to face round the tyre.
+    let [tube, ring] = wheel.tube();
+    let half = wheel.half + 0.002 * f.k;
+    let far = ring + tube + 0.001 * f.k;
+    let on = |radial: f32, z: f32| at + turn * Vec3::new(0.0, radial, z);
+    for pair in [
+        [on(ring - tube, half), on(far, half)],
+        [on(far, half), on(far, -half)],
+        [on(far, -half), on(ring - tube, -half)],
+    ] {
+        let run = pair[1] - pair[0];
+        w.strip(
+            STRAP,
+            pair,
+            [0.026 * f.k, 0.010 * f.k],
+            run.cross(turn * Vec3::X),
+        );
+    }
 }
 
 /// The spare every roadster carries short of Ornate, on the tail mount - the
 /// rear of a boat tail is otherwise a blank at play distance.
-fn tail_spare(
-    kids: &mut Vec<Generator>,
-    plan: &RoadsterPlan,
-    c: &SkiffColours,
-    wheel: &dyn Wheels,
-) {
-    let (at, lay) = tail_spare_mount(plan, wheel);
-    let p = wheel.spare(plan.wheel_r * TAIL_SPARE);
-    kids.push(turned(&p.tyre, 24, true, c.rubber.clone(), at, lay));
-    kids.push(turned(&p.disc, 24, false, c.disc.clone(), at, lay));
+fn tail_spare(kids: &mut Vec<Generator>, w: &mut Work, f: &Fit) {
+    let r = f.plan.wheel_r * TAIL_SPARE;
+    let (at, facing) = tail_spare_mount(f.plan, &Wheel::new(f.rolls, r));
+    // About the upright first, or the arc from dead ahead to dead astern
+    // would roll it as it liked.
+    let lean = facing.y.asin();
+    let turn = Quat::from_rotation_y(std::f32::consts::PI) * Quat::from_rotation_x(-lean);
+    spare(kids, w, f, r, at, turn);
+    // The iron it is bolted to.
+    let foot = at - facing * f.plan.length * 0.012;
+    let down = Vec3::new(
+        0.0,
+        f.plan.crown_at(at.z) * 0.6 - 0.01,
+        at.z.max(f.plan.tail_z() + 0.010),
+    );
+    w.line(stock::IRON, &[foot, down], 0.012 * f.k);
 }
 
 /// A spare standing on the near-side running board's FORWARD end, face
 /// outboard, its inboard face against the body's own flank - a side-mount,
 /// the touring car's mark. Sized to the board it stands on.
-fn side_spare(
-    kids: &mut Vec<Generator>,
-    plan: &RoadsterPlan,
-    c: &SkiffColours,
-    wheel: &dyn Wheels,
-) {
+fn side_spare(kids: &mut Vec<Generator>, w: &mut Work, f: &Fit) {
+    let plan = f.plan;
     let l = plan.length;
     let b = coachwork::board(plan);
     let r = plan.wheel_r * SIDE_SPARE;
-    let p = wheel.spare(r);
+    let half = Wheel::new(f.rolls, r).half;
     let z = b.front - r * 0.98;
     let y = b.top + r - l * 0.003;
-    let x = NEAR_SIDE * (plan.side_at(z, y) + p.face * 0.85);
-    let lay = quat_z(-NEAR_SIDE * FRAC_PI_2);
-    kids.push(turned(&p.tyre, 24, true, c.rubber.clone(), [x, y, z], lay));
-    kids.push(turned(&p.disc, 24, false, c.disc.clone(), [x, y, z], lay));
+    let x = NEAR_SIDE * (plan.side_at(z, y) + half * 0.85);
+    spare(kids, w, f, r, Vec3::new(x, y, z), outboard(NEAR_SIDE));
 }
 
-/// A hide trunk on a brass luggage grid, on the TAIL MOUNT - which it takes
-/// over from the spare on an Ornate car (the side-mount carries the spare
-/// instead). On a deck it rides the tail deck behind the cockpit, as wide as
-/// the deck is at its narrower end; on a blunt back it stands on a grid run
-/// out of the panel, bedded into it.
-fn trunk(kids: &mut Vec<Generator>, plan: &RoadsterPlan, c: &SkiffColours) {
+/// Where the trunk of an Ornate car stands: its size and its foot's middle,
+/// on a boat-tail's deck behind the cockpit, or out from a blunt back.
+pub(super) fn trunk_place(plan: &RoadsterPlan) -> ([f32; 3], Vec3) {
     let l = plan.length;
-    let (size, at, grid) = match plan.tail_mount() {
+    match plan.tail_mount() {
         TailMount::Deck { .. } => {
             let aft = plan.cockpit_z().0;
-            let (z0, z1) = (aft - l * 0.045, aft - l * 0.135);
-            let (hw, h) = (plan.half_width_at(z1) * 0.95, l * 0.058);
-            let floor = plan.crown_at(z1);
-            let (ga, gb) = (z0 + l * 0.01, z1 - l * 0.012);
+            let (z0, z1) = (aft - l * 0.040, aft - l * 0.128);
+            let hw = plan.half_width_at(z1) * 1.05;
             (
-                [dim(hw * 2.0), dim(h), dim(z0 - z1)],
-                [0.0, floor + h * 0.5 - l * 0.004, (z0 + z1) * 0.5],
-                [(ga, plan.crown_at(ga)), (gb, plan.crown_at(gb))],
+                [hw * 2.0, l * 0.056, z0 - z1],
+                Vec3::new(0.0, plan.crown_at(z0) * 0.97, (z0 + z1) * 0.5),
             )
         }
         TailMount::Back { .. } => {
             let tz = plan.tail_z();
             let depth = l * 0.075;
-            let (hw, h) = (plan.half_width_at(tz + l * 0.03) * 0.95, l * 0.080);
-            let y = -h * 0.25;
-            let grid_y = y - h * 0.5;
+            let hw = plan.half_width_at(tz + l * 0.03) * 0.92;
+            let h = l * 0.078;
             (
-                [dim(hw * 2.0), dim(h), dim(depth)],
-                [0.0, y, tz - depth * 0.5 + l * 0.006],
-                [(tz + l * 0.03, grid_y), (tz - depth - l * 0.004, grid_y)],
+                [hw * 2.0, h, depth],
+                Vec3::new(0.0, -h * 0.62, tz - depth * 0.5 - l * 0.004),
             )
         }
-    };
-    kids.push(prim(
-        bevel(size, l * 0.008, 4, c.trunk.clone()),
-        at,
-        id_quat(),
-    ));
-    // The grid: one brass loop round the trunk's foot - one node, and it is
-    // what says "rack".
-    let gx = size[0] * 0.5 + l * 0.004;
-    let [(za, ya), (zb, yb)] = grid;
-    let r = l * 0.0045;
-    kids.push(line(
-        &[
-            ([-gx, ya, za], r),
-            ([-gx, yb, zb], r),
-            ([gx, yb, zb], r),
-            ([gx, ya, za], r),
-            ([-gx, ya, za], r),
-        ],
-        6,
-        c.brightwork.clone(),
-    ));
+    }
 }
 
-/// The top of the bodywork at `(x, z)`: the elliptical section's own crown.
-fn deck_y(plan: &RoadsterPlan, x: f32, z: f32) -> f32 {
-    let hw = plan.half_width_at(z);
-    let t = (x.abs() / hw.max(1e-4)).min(0.999);
-    plan.crown_at(z) * (1.0 - t * t).sqrt()
-}
-
-/// The hood, down: a canvas roll lying across the cockpit's after rim,
-/// bedded on the coaming and following the deck's camber. Seated on the
-/// canopy seat's plane - where a hood stands when it is up - at the rim it
-/// folds onto when it is down. An open car's alone.
-fn folded_hood(kids: &mut Vec<Generator>, plan: &RoadsterPlan, c: &SkiffColours) {
+/// A hide trunk on a plated luggage grid, on the TAIL MOUNT - which it takes
+/// over from the spare on an Ornate car (the side-mount carries the spare
+/// instead).
+fn trunk(w: &mut Work, f: &Fit) {
+    let (plan, p, k) = (f.plan, f.p, f.k);
     let l = plan.length;
-    let base = plan.canopy_seat()[1];
+    let (size, foot) = trunk_place(plan);
+    // A case the size of a trunk, with its fittings at the size they have.
+    w.put(
+        &suitcase([p.hide, p.bright], size.map(|v| v / k)).scaled(k),
+        foot,
+        Quat::from_rotation_y(std::f32::consts::PI),
+    );
+    let (hx, fore, back) = (
+        size[0] * 0.5 + 0.010 * k,
+        foot.z + size[2] * 0.5 + l * 0.006,
+        foot.z - size[2] * 0.5 - l * 0.008,
+    );
+    let y = foot.y - 0.003 * k;
+    let v = Vec3::new;
+    let ring = [
+        v(-hx, y, fore),
+        v(-hx, y, back),
+        v(hx, y, back),
+        v(hx, y, fore),
+        v(-hx, y, fore),
+    ];
+    wire(w, p.bright, &ring, 0.008 * k);
+    for i in 0..4 {
+        let x = hx * (i as f32 - 1.5) * 0.5;
+        w.bar(p.bright, [x, y, fore], [x, y, back], 0.010 * k);
+    }
+    // Its irons: into the panel of a blunt back, down to a sloping deck.
+    for side in [-1.0f32, 1.0] {
+        let x = side * hx * 0.55;
+        match plan.tail_mount() {
+            TailMount::Back { .. } => {
+                // Into the tail deck, which is solid; the tub under it is a shell.
+                let into = v(x, l * 0.006, plan.tail_z() + l * 0.045);
+                wire(w, stock::IRON, &[v(x, y, back), into], 0.010 * k);
+            }
+            TailMount::Deck { .. } => {
+                let z = back + l * 0.012;
+                wire(
+                    w,
+                    p.bright,
+                    &[v(x, y, z), v(x * 0.7, plan.crown_at(z) * 0.55, z)],
+                    0.008 * k,
+                );
+            }
+        }
+    }
+}
+
+/// The hood, down: its canvas in three folds across the cockpit's after rim,
+/// following the deck's camber, on the ends of its bows and strapped twice.
+fn folded_hood(w: &mut Work, f: &Fit) {
+    let (plan, p, k) = (f.plan, f.p, f.k);
+    let l = plan.length;
     let z = plan.cockpit_z().0 - l * 0.004;
-    let r = dim(l * 0.020);
-    let hw = plan.half_width_at(z);
-    let roll: Vec<([f32; 3], f32)> = [-0.86f32, -0.45, 0.0, 0.45, 0.86]
-        .iter()
-        .map(|&f| {
-            let x = f * hw;
-            (
-                [x, deck_y(plan, x, z).max(base) + r * 0.45, z],
-                r * (1.0 - 0.15 * f.abs()),
-            )
-        })
-        .collect();
-    kids.push(line(&roll, 10, c.hood.clone()));
+    for (fold, (lift, back, r)) in [
+        (0.006f32, 0.000f32, 0.0145f32),
+        (0.018, -0.013, 0.0130),
+        (0.026, 0.004, 0.0110),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let shade = p.canvas.shade([1.0, 0.86, 1.0][fold]);
+        let run: Vec<Vec3> = [-1.32f32, -0.92, -0.46, 0.0, 0.46, 0.92, 1.32]
+            .iter()
+            .map(|&a| f.on(z, a, (lift + r * 0.3) * l).0 + Vec3::Z * back * l)
+            .collect();
+        w.line(shade, &run, r * l);
+    }
+    for side in [-1.0f32, 1.0] {
+        let (at, out) = f.on(z, side * 0.58, 0.0);
+        w.strip(
+            STRAP,
+            [
+                at + out * 0.036 * l + Vec3::Z * 0.016 * l,
+                at + out * 0.031 * l - Vec3::Z * 0.026 * l,
+            ],
+            [0.024 * k, 0.006 * k],
+            out,
+        )
+        .strip(
+            STRAP,
+            [
+                at + out * 0.032 * l - Vec3::Z * 0.026 * l,
+                at - Vec3::Z * 0.030 * l,
+            ],
+            [0.024 * k, 0.006 * k],
+            Vec3::NEG_Z,
+        );
+        let (foot, out) = f.on(z, side * 1.38, 0.0);
+        w.drum(
+            p.bright,
+            [0.020 * k, 0.034 * k],
+            foot.to_array(),
+            along(out),
+            0.0,
+        );
+    }
 }
 
 /// A jerrycan roped to the off-side running board's AFTER end, where nothing
-/// else stands: a Bevel can at a real can's proportions against the car this
-/// one models - the first draw was a third of that and read as a matchbox -
-/// and one rope over it, board to board.
-fn jerrycan(kids: &mut Vec<Generator>, plan: &RoadsterPlan, c: &SkiffColours) {
+/// else stands, and one rope over it, board to board.
+fn jerrycan(w: &mut Work, f: &Fit) {
+    let (plan, p, k) = (f.plan, f.p, f.k);
     let l = plan.length;
     let b = coachwork::board(plan);
     let side = -NEAR_SIDE;
     let x = side * (b.inner + b.outer) * 0.5;
-    let size = [l * 0.036, l * 0.100, l * 0.070];
+    let size = [l * 0.036, l * 0.092, l * 0.070];
     let z = b.back + size[2] * 0.5 + l * 0.010;
-    let y = b.top + size[1] * 0.5 - l * 0.002;
-    kids.push(prim(
-        bevel(size.map(dim), l * 0.004, 4, c.can.clone()),
-        [x, y, z],
-        id_quat(),
-    ));
-    let (rope, over) = (l * 0.0042, y + size[1] * 0.52);
-    kids.push(line(
-        &[
-            ([x - side * size[0] * 0.62, b.top - l * 0.002, z], rope),
-            ([x - side * size[0] * 0.55, over, z], rope),
-            ([x + side * size[0] * 0.55, over, z], rope),
-            ([x + side * size[0] * 0.62, b.top - l * 0.002, z], rope),
-        ],
-        6,
-        c.hood.clone(),
-    ));
+    let foot = b.top - l * 0.002;
+    let v = Vec3::new;
+    w.block(p.can, size, [x, foot + size[1] * 0.5, z]);
+    // The cross pressed into its cheek, its three handles and its spout.
+    for e in [-1.0f32, 1.0] {
+        let cheek = |up: f32, along: f32| {
+            v(
+                x + e * size[0] * 0.5,
+                foot + size[1] * up,
+                z + size[2] * along,
+            )
+        };
+        w.strip(
+            p.can.shade(0.7),
+            [cheek(0.16, -0.34), cheek(0.84, 0.34)],
+            [0.012 * k, 0.008],
+            Vec3::X,
+        )
+        .strip(
+            p.can.shade(0.7),
+            [cheek(0.84, -0.34), cheek(0.16, 0.34)],
+            [0.012 * k, 0.006],
+            Vec3::X,
+        );
+    }
+    let top = foot + size[1];
+    for dx in [-0.3f32, 0.0, 0.3] {
+        w.block(
+            p.can,
+            [0.010 * k, 0.024 * k, size[2] * 0.52],
+            [x + dx * size[0], top + 0.010 * k, z - size[2] * 0.05],
+        );
+    }
+    w.drum(
+        p.bright,
+        [0.014 * k, 0.030 * k],
+        [x, top + 0.006 * k, z + size[2] * 0.36],
+        UPRIGHT,
+        0.0,
+    );
+    let (half, over) = (size[0] * 0.5 + 0.006 * k, top + 0.024 * k);
+    let rope = [
+        v(x - half * 1.5, b.top, z),
+        v(x - half, over, z),
+        v(x + half, over, z),
+        v(x + half * 1.5, b.top, z),
+    ];
+    wire(w, stock::HEMP, &rope, 0.007 * k);
 }

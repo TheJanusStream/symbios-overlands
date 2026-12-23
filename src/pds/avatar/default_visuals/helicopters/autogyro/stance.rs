@@ -17,6 +17,7 @@ use crate::pds::generator::{Generator, GeneratorKind};
 use crate::pds::types::{Fp3, Fp4};
 use crate::seeded_defaults::OrnatenessTier;
 
+use super::super::super::craftwork::air_loads::Shell;
 use super::super::{AutogyroColours, PodPlan, airframe_bounds};
 use super::{MAIN_Z, PROFILE, WHEEL_R, draw};
 
@@ -47,7 +48,8 @@ pub(super) fn stood(plan: &PodPlan, at: [f32; 3]) -> [f32; 3] {
 ///
 /// A sweep's stations are turned and its node is not: a flattened sweep
 /// keeps its own scale, square to the world, which under a turn would be no
-/// similarity - and `touch` cannot read one. Every other part is carried
+/// similarity - and `touch` cannot read one. A sweep drawn on its side
+/// (`Shell::cut`) keeps that quarter turn too. Every other part is carried
 /// round the axle and turned with it, but for a part turning about her
 /// lateral axis: a wheel turned about its own axle is the same wheel, and
 /// unturned each main tyre's lowest vertex stays on the ground.
@@ -58,14 +60,18 @@ pub(super) fn stand(kids: &mut [Generator], plan: &PodPlan) {
         let t = &mut part.transform;
         let at = Vec3::from(t.translation.0);
         if let GeneratorKind::Spine { points, .. } = &mut part.kind {
+            let lain = Quat::from_array(t.rotation.0);
             debug_assert!(
-                Quat::from_array(t.rotation.0).is_near_identity(),
-                "a sweep is drawn unturned, its scale square to the world"
+                (lain * Vec3::Z).distance(Vec3::Z) < 1e-4 && {
+                    let x = (lain * Vec3::X).abs();
+                    x.max_element() > 1.0 - 1e-4
+                },
+                "a sweep is drawn upright or on its side, its scale square to the world"
             );
             let scale = Vec3::from(t.scale.0);
             for p in points.iter_mut() {
-                let drawn = about(at + Vec3::from(p.position.0) * scale);
-                p.position = Fp3((drawn / scale).to_array());
+                let drawn = about(at + lain * (Vec3::from(p.position.0) * scale));
+                p.position = Fp3((lain.inverse() * drawn / scale).to_array());
             }
             t.translation = Fp3([0.0; 3]);
             continue;
@@ -116,4 +122,25 @@ pub(super) fn reach(plan: &PodPlan) -> (f32, f32) {
         (drawn.max.z - nose) / plan.len(1.0),
         (tail - drawn.min.z) / plan.len(1.0),
     )
+}
+
+/// Her fuselage's skin as she stands: the sweep her pieces are cut from, each
+/// station turned as [`stand`] turns it.
+pub(super) fn shell(plan: &PodPlan) -> Shell {
+    let section = plan.section();
+    let path: Vec<([f32; 3], f32)> = plan
+        .pod_sweep(0.0)
+        .into_iter()
+        .map(|([x, y, z], r)| {
+            let [x, y, z] = stood(plan, [x, y * section, z]);
+            ([x, y / section, z], r)
+        })
+        .collect();
+    Shell::new(&path, section, super::fuselage::FUSE_RES)
+}
+
+/// Where the prototype's station `z` of her fuselage's centreline stands
+/// along her (drawn frame).
+pub(super) fn station(plan: &PodPlan, z: f32) -> f32 {
+    stood(plan, plan.at(0.0, plan.pod_at(z).0, z))[2]
 }

@@ -23,7 +23,7 @@
 //!
 //! # Where an airship sits
 //!
-//! In a box that holds everything she draws - her airscrews' discs swept
+//! In a box that holds everything she is built of - her airscrews' discs swept
 //! whole, the floater's pulse at both its ends (#1944) - nose to tail, keel
 //! to crown and side to side, MEASURED off the
 //! drawn tree ([`swept_bounds`]) as the autogyro's and the coaxial's are
@@ -42,14 +42,17 @@
 
 mod balloon;
 mod blimp;
+mod canvas;
 mod floater;
 mod galleon;
 mod hybrid;
+mod kit;
 mod plan;
 mod steam;
 mod zeppelin;
 
-pub(crate) use plan::{HullPlan, HullProfile, flank_bands, gores};
+pub(crate) use kit::SkyKit;
+pub(crate) use plan::{HullPlan, HullProfile, flank_bands, gores, strip_res};
 
 use bevy::math::{Affine3A, Quat, Vec3};
 
@@ -156,8 +159,8 @@ pub(super) trait AirshipCraft {
 
     /// Draw her, nose `+Z`, in true metres, `y = 0` on her hull's axis and
     /// `z = 0` at its middle. The caller centres her in her box and owns the
-    /// root pose.
-    fn build(&self, ctx: &PartCtx, plan: &HullPlan) -> Generator;
+    /// root pose. `kit` is what her owner's theme and her errand put aboard.
+    fn build(&self, ctx: &PartCtx, kit: &SkyKit, plan: &HullPlan) -> Generator;
 
     /// How she flies.
     fn feel(&self) -> AirshipFeel;
@@ -250,6 +253,13 @@ const SWELL_STEPS: usize = 32;
 /// arc; what a slide carries at both ends of its travel; and what a swell
 /// carries at its narrowest and its widest along each axis (#1944, the
 /// floater's pulse).
+///
+/// What is only DRAWN on her is not in it: a drawing's pieces and whatever
+/// hangs on one - the pattern on her cloth with its bands, ropes, the goods
+/// in her car, a dog that looks out - are her dress, a few millimetres of
+/// paint and what stands inside her outline, and no theme, errand or patch
+/// may move a collider. The guard `her_dress_stays_in_her_box` holds them to
+/// that.
 ///
 /// Unlike an aircraft's box, which leaves its blades out (owner decision 3
 /// of #1611: a rotor's disc is metres across), an airship's holds them: her
@@ -366,6 +376,10 @@ fn swept_points(root: &Generator, keep: &dyn Fn(&Generator) -> bool) -> Vec<Vec3
         kept: bool,
         out: &mut Vec<Vec3>,
     ) {
+        // Dress, not body: see [`swept_bounds`].
+        if matches!(part.kind, GeneratorKind::Shape { .. }) {
+            return;
+        }
         let kept = kept || keep(part);
         let t = &part.transform;
         let scaled = Affine3A::from_scale(Vec3::from(t.scale.0));
@@ -471,7 +485,7 @@ fn drawn_for(
     let plan = craft.plan(&bp);
     let mut ctx = PartCtx::for_seed(seed);
     ctx.livery = livery;
-    let root = craft.build(&ctx, &plan);
+    let root = craft.build(&ctx, &SkyKit::for_seed(seed), &plan);
     Some((craft, plan, root))
 }
 
@@ -507,7 +521,7 @@ pub(super) fn feel_and_box(seed: u64) -> (AirshipFeel, [f32; 3], (f32, f32)) {
     let (craft, plan, root) = drawn_for(seed, None).unwrap_or_else(|| {
         let craft = craft(AirshipType::UNIVERSAL);
         let plan = craft.plan(&AirshipBlueprint::NOMINAL);
-        let root = craft.build(&PartCtx::for_seed(seed), &plan);
+        let root = craft.build(&PartCtx::for_seed(seed), &SkyKit::for_seed(seed), &plan);
         (craft, plan, root)
     });
     let (half, _) = chassis_box(&root);

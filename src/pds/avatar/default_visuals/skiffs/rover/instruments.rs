@@ -14,13 +14,18 @@
 //! Its top is held under rule 6's cap BY CONSTRUCTION
 //! ([`RoverPlan::cap_y`]), never checked against it after the fact.
 
-use crate::pds::avatar::default_visuals::lights;
-use crate::pds::avatar::livery::RoverColours;
-use crate::pds::generator::Generator;
-use crate::seeded_defaults::{ParticleAura, RoverVariant};
+use std::f32::consts::{PI, TAU};
 
+use bevy::math::{Quat, Vec3};
+
+use crate::pds::avatar::default_visuals::lights;
+use crate::pds::generator::Generator;
+use crate::seeded_defaults::{ParticleAura, RoverVariant, WearTier};
+
+use super::super::super::craftwork::land_loads::YOLK;
+use super::super::super::craftwork::{UPRIGHT, Work, along, faced, fp4, stock};
 use super::{
-    MAST, NEAR, NO_TURN, RoverPlan, id_quat, line, plate, prim, quat_x, solid, superellipsoid,
+    Fit, MAST, NEAR, NO_TURN, RoverPlan, id_quat, line, plate, prim, quat_x, solid, superellipsoid,
     tapered_plate,
 };
 
@@ -41,12 +46,14 @@ fn mast_top(plan: &RoverPlan) -> f32 {
     (MAST * plan.length - plan.datum_height()).min(plan.cap_y())
 }
 
-/// The instrument mast and its lit camera head.
+/// The instrument mast and its lit camera head, which has two eyes under
+/// two lids and looks as if it had just heard something.
 ///
 /// The monolith's is an OBELISK instead: one tapered plate, hard-edged, with
 /// only a pane for a head - the same instrument in her own vocabulary, which
 /// is why she has no separate housing.
-pub(super) fn mast(kids: &mut Vec<Generator>, plan: &RoverPlan, c: &RoverColours) {
+pub(super) fn mast(kids: &mut Vec<Generator>, w: &mut Work, fit: &Fit) {
+    let (plan, c, p) = (fit.plan, fit.c, fit.p);
     let l = plan.length;
     let (x, z) = (NEAR * plan.half_w() * MAST_AT.0, MAST_AT.1 * l);
     let [hx, hy, hz] = HEAD.map(|v| v * l);
@@ -70,17 +77,86 @@ pub(super) fn mast(kids: &mut Vec<Generator>, plan: &RoverPlan, c: &RoverColours
             0.06,
         );
         kids.push(work_light(pane, plan, [x, yh, z + plan.at(0.036)]));
+        // Its foot in two steps, and two courses let into its faces.
+        for (wide, y) in [(0.104f32, 0.006f32), (0.082, 0.018)] {
+            w.block(
+                p.under,
+                [wide * l, 0.014 * l, wide * l],
+                [x, plan.top() + y * l, z],
+            );
+        }
+        for t in [0.30f32, 0.56] {
+            let side = 0.058 * l * (1.0 - 0.42 * t) + 0.003 * l;
+            w.block(
+                p.frame,
+                [side, 0.010 * l, side],
+                [x, plan.top() - 0.010 * l + h * t, z],
+            );
+        }
+        // Even she has eyes, two square ones over the light.
+        for e in [-1.0f32, 1.0] {
+            w.block(
+                stock::LIME,
+                [0.036 * l, 0.038 * l, 0.012 * l],
+                [x + e * 0.0215 * l, yh - 0.036 * l, z + 0.023 * l],
+            )
+            .block(
+                stock::SHADE,
+                [0.016 * l, 0.022 * l, 0.014 * l],
+                [x + e * 0.0175 * l, yh - 0.038 * l, z + 0.0240 * l],
+            )
+            .block(
+                p.under,
+                [0.040 * l, 0.009 * l, 0.018 * l],
+                [x + e * 0.0215 * l, yh - 0.019 * l, z + 0.026 * l],
+            );
+        }
         return;
     }
-    kids.push(line(
+    // The pole, in three lengths with a collar between each two, and the
+    // cable that winds up it.
+    let foot = 0.0;
+    w.cane(
+        p.body,
         &[
-            ([x, 0.0, z], plan.at(0.016)),
-            ([x, yh * 0.5, z], plan.at(0.014)),
-            ([x, yh, z], plan.at(0.012)),
+            [x, foot, z, plan.at(0.016)],
+            [x, yh * 0.5, z, plan.at(0.014)],
+            [x, yh, z, plan.at(0.012)],
         ],
-        8,
-        &c.body,
-    ));
+    )
+    .drum(
+        p.arm,
+        [0.030 * l, 0.018 * l],
+        [x, plan.top() + 0.006 * l, z],
+        UPRIGHT,
+        0.25,
+    );
+    for t in [0.42f32, 0.72] {
+        w.drum(
+            p.frame,
+            [0.019 * l, 0.012 * l],
+            [x, yh * t, z],
+            UPRIGHT,
+            0.0,
+        );
+    }
+    let up = |t: f32| plan.top() + (yh - 0.030 * l - plan.top()) * t;
+    let wound: Vec<Vec3> = (0..=12)
+        .map(|i| {
+            let t = i as f32 / 12.0;
+            let a = TAU * 2.0 * t;
+            Vec3::new(x + 0.0165 * l * a.cos(), up(t), z + 0.0165 * l * a.sin())
+        })
+        .collect();
+    w.line(YOLK, &wound, 0.0035 * l);
+    // The neck it nods on.
+    w.drum(
+        p.arm,
+        [0.013 * l, hx * 0.70],
+        [x, yh - hy * 0.62, z],
+        along(Vec3::X),
+        0.0,
+    );
     kids.push(plate([hx, hy, hz], &c.body, [x, yh, z], NO_TURN, 0.18));
     let pane = plate(
         [hx * 1.10, hy * 0.46, hz * 1.12],
@@ -90,6 +166,62 @@ pub(super) fn mast(kids: &mut Vec<Generator>, plan: &RoverPlan, c: &RoverColours
         0.18,
     );
     kids.push(work_light(pane, plan, [x, yh, z + hz * 0.56]));
+    // Her eyes: a hood each, a white, a pupil and a glint; and the lids,
+    // one a little lower than the other.
+    let ahead = along(Vec3::Z);
+    for e in [-1.0f32, 1.0] {
+        let r = 0.0240 * l;
+        let at = |dx: f32, dy: f32, dz: f32| {
+            [
+                x + e * 0.0245 * l + dx * l,
+                yh + dy * l,
+                z + hz * 0.5 + dz * l,
+            ]
+        };
+        w.drum(p.body, [r, 0.040 * l], at(0.0, 0.003, 0.004), ahead, 0.0)
+            .drum(
+                p.arm,
+                [r * 1.07, 0.007 * l],
+                at(0.0, 0.003, 0.023),
+                ahead,
+                0.0,
+            )
+            .drum(
+                stock::LIME,
+                [r * 0.86, 0.004 * l],
+                at(0.0, 0.003, 0.0260),
+                ahead,
+                0.0,
+            )
+            .drum(
+                stock::SHADE,
+                [r * 0.46, 0.004 * l],
+                at(-e * 0.004, 0.002, 0.0275),
+                ahead,
+                0.0,
+            )
+            .drum(
+                stock::LIME,
+                [r * 0.15, 0.004 * l],
+                at(-e * 0.004 + 0.004, 0.008, 0.0290),
+                ahead,
+                0.0,
+            )
+            .block_turned(
+                p.body,
+                [r * 2.24, 0.007 * l, 0.036 * l],
+                at(0.0, if e > 0.0 { 0.0235 } else { 0.0190 }, 0.014),
+                fp4(Quat::from_rotation_z(-e * 0.22)),
+            );
+    }
+    // And an ear that listens.
+    w.rod(
+        p.arm,
+        [x - hx * 0.40, yh + hy * 0.40, z - hz * 0.2],
+        [x - hx * 0.56, yh + hy * 0.5 + 0.026 * l, z - hz * 0.3],
+        0.0032 * l,
+        0.0,
+    );
 }
 
 /// The camera head's lit pane, throwing her one beam onto the ground ahead
@@ -99,20 +231,15 @@ fn work_light(pane: Generator, plan: &RoverPlan, at: [f32; 3]) -> Generator {
     lights::headlight_at(pane, at, -plan.datum_height())
 }
 
-/// The variant's own mass, and the dead cell a battered surveyor carries.
-pub(super) fn variant_mass(
-    kids: &mut Vec<Generator>,
-    plan: &RoverPlan,
-    c: &RoverColours,
-    dead_cell: Option<usize>,
-) {
-    match plan.variant {
+/// The variant's own mass.
+pub(super) fn variant_mass(kids: &mut Vec<Generator>, w: &mut Work, fit: &Fit) {
+    match fit.plan.variant {
         RoverVariant::Surveyor => {
-            solar_panel(kids, plan, c, dead_cell);
-            dish(kids, plan, c);
+            solar_panel(w, fit);
+            dish(kids, w, fit);
         }
-        RoverVariant::Carapace => carapace(kids, plan, c),
-        RoverVariant::Monolith => monolith(kids, plan, c),
+        RoverVariant::Carapace => carapace(kids, w, fit),
+        RoverVariant::Monolith => monolith(kids, w, fit),
     }
 }
 
@@ -122,12 +249,11 @@ pub(super) fn variant_mass(
 
 /// The panel's tilt (rad), its run along the machine (of the length), its
 /// half-width over the deck's, how far its low aft edge stands over the
-/// deck's top (of the length), and how many cell plates it carries.
+/// deck's top (of the length).
 const PANEL_TILT: f32 = 0.24;
 const PANEL_RUN: (f32, f32) = (-0.490, -0.040);
 const PANEL_W: f32 = 1.34;
 const PANEL_LIFT: f32 = 0.030;
-pub(super) const CELLS: usize = 3;
 
 /// The solar panel's frame, as the five numbers every part of it reads.
 ///
@@ -191,43 +317,100 @@ impl Panel {
     }
 }
 
-/// A tilted solar panel on a pedestal: a frame plate and [`CELLS`] dark cell
-/// plates a hair proud of it, so the frame shows between them as lines.
-///
-/// `dead` is a battered machine's failed cell, drawn in primer - a slot
-/// rather than a node, which is why her Battered tier adds no geometry at
-/// all.
-fn solar_panel(kids: &mut Vec<Generator>, plan: &RoverPlan, c: &RoverColours, dead: Option<usize>) {
-    let p = Panel::of(plan);
-    kids.push(plate(
-        [p.half_w * 2.0, p.thick, p.run],
-        &c.frame,
-        p.at,
-        p.rot(),
-        0.04,
-    ));
-    let cw = p.half_w * 2.0 / CELLS as f32;
-    for k in 0..CELLS {
-        let dx = (k as f32 - (CELLS - 1) as f32 * 0.5) * cw;
-        let slot = if dead == Some(k) { &c.primer } else { &c.cell };
-        kids.push(plate(
-            [cw * 0.90, p.thick, p.run * 0.94],
-            slot,
-            p.on(dx, plan.at(0.004), 0.0),
-            p.rot(),
-            0.04,
-        ));
+/// A panel of cells in its frame, `[wide, run]`, lying in the plane of X and
+/// Z round the origin and looking up: `n` columns and `rows` of them, so that
+/// the frame shows between them as lines. `dead` is the column with a cell
+/// that has failed.
+pub(super) fn cells(
+    fit: &Fit,
+    [wide, run, thick]: [f32; 3],
+    [n, rows]: [usize; 2],
+    dead: Option<usize>,
+) -> Work {
+    let (p, l) = (fit.p, fit.plan.length);
+    let mut w = Work::new();
+    w.block(p.frame, [wide, thick, run], [0.0; 3]);
+    let (cw, cz) = (wide * 0.97 / n as f32, run * 0.97 / rows as f32);
+    let mut row = Work::new();
+    let gap = 0.007 * l;
+    for i in 0..n {
+        let x = (i as f32 - (n - 1) as f32 * 0.5) * cw;
+        row.block(p.cell, [cw - gap, thick, cz - gap], [x, 0.0, 0.0]);
+    }
+    for j in 0..rows {
+        let z = (j as f32 - (rows - 1) as f32 * 0.5) * cz;
+        w.set(&row, [0.0, 0.004 * l, z], UPRIGHT);
+        // The fine lines that gather what each makes.
+        w.block(
+            p.frame,
+            [wide * 0.95, thick, 0.0024 * l],
+            [0.0, 0.0050 * l, z],
+        );
+    }
+    if let Some(i) = dead {
+        let x = (i as f32 - (n - 1) as f32 * 0.5) * cw;
+        for j in [0usize, 1] {
+            let z = (j as f32 - (rows - 1) as f32 * 0.5) * cz;
+            w.block(p.primer, [cw - gap, thick, cz - gap], [x, 0.0058 * l, z])
+                .block_turned(
+                    stock::LIME,
+                    [cw * 0.16, thick, cz * 0.86],
+                    [x, 0.0072 * l, z],
+                    fp4(Quat::from_rotation_y(0.7 - 1.4 * j as f32)),
+                );
+        }
+    }
+    w
+}
+
+/// A tilted solar panel on a pedestal and two struts: a battered machine's
+/// has two cells that failed, and somebody has put plaster on them.
+fn solar_panel(w: &mut Work, fit: &Fit) {
+    let (plan, p) = (fit.plan, fit.p);
+    let l = plan.length;
+    let panel = Panel::of(plan);
+    let dead = (fit.wear == WearTier::Battered).then_some(4);
+    let turn = Quat::from_array(panel.rot());
+    w.put(
+        &cells(
+            fit,
+            [panel.half_w * 2.0, panel.run, panel.thick],
+            [5, 6],
+            dead,
+        ),
+        Vec3::from(panel.at),
+        turn,
+    );
+    // Two ribs under it, that the struts take hold of.
+    for s in [-1.0f32, 1.0] {
+        w.bar(
+            p.arm,
+            panel.on(s * panel.half_w * 0.62, -0.012 * l, -panel.run * 0.46),
+            panel.on(s * panel.half_w * 0.62, -0.012 * l, panel.run * 0.46),
+            0.014 * l,
+        );
+        let head = panel.on(s * panel.half_w * 0.62, -0.012 * l, panel.run * 0.30);
+        w.rod(
+            p.arm,
+            [
+                s * plan.half_w() * 0.55,
+                plan.top() - 0.008 * l,
+                head[2] - 0.060 * l,
+            ],
+            head,
+            0.0075 * l,
+            0.0,
+        );
     }
     // The pedestal, from inside the deck to inside the frame under its
     // middle: both ends reach IN, so touch reads a joint at each.
-    kids.push(line(
-        &[
-            ([0.0, plan.top() - plan.at(0.010), p.at[2]], plan.at(0.030)),
-            (p.on(0.0, -plan.at(0.002), 0.0), plan.at(0.024)),
-        ],
-        8,
-        &c.arm,
-    ));
+    w.rod(
+        p.arm,
+        [0.0, plan.top() - plan.at(0.010), panel.at[2]],
+        panel.on(0.0, -plan.at(0.002), 0.0),
+        plan.at(0.028),
+        0.2,
+    );
 }
 
 /// The dish's x over the deck's half-width on the FAR side, its station over
@@ -253,22 +436,30 @@ fn dish_profile(r: f32) -> [(f32, f32); 8] {
     ]
 }
 
-/// The dish on a stem off the far side, its mouth turned up and aft.
-fn dish(kids: &mut Vec<Generator>, plan: &RoverPlan, c: &RoverColours) {
+/// The dish on a stem off the far side, its mouth turned up and aft, with
+/// its horn on three legs before it.
+fn dish(kids: &mut Vec<Generator>, w: &mut Work, fit: &Fit) {
+    let (plan, c, p) = (fit.plan, fit.c, fit.p);
     let l = plan.length;
     let (x, z) = (-NEAR * plan.half_w() * DISH_AT.0, DISH_AT.1 * l);
     let r = DISH_R * l;
     // Under the cap by its own radius, so the dish's rim is what lands under
     // rule 6 rather than its centre.
     let y = (plan.top() + plan.at(0.120)).min(plan.cap_y() - r);
-    kids.push(line(
-        &[
-            ([x, 0.0, z], plan.at(0.014)),
-            ([x, y + plan.at(0.004), z], plan.at(0.012)),
-        ],
-        8,
-        &c.arm,
-    ));
+    w.rod(
+        p.arm,
+        [x, 0.0, z],
+        [x, y + plan.at(0.004), z],
+        plan.at(0.013),
+        0.0,
+    )
+    .drum(
+        p.arm,
+        [0.026 * l, 0.018 * l],
+        [x, plan.top() + 0.006 * l, z],
+        UPRIGHT,
+        0.25,
+    );
     kids.push(solid(
         &dish_profile(r),
         20,
@@ -277,6 +468,37 @@ fn dish(kids: &mut Vec<Generator>, plan: &RoverPlan, c: &RoverColours) {
         [x, y, z],
         quat_x(-DISH_TILT),
     ));
+    let mut horn = Work::new();
+    let head = r * 0.62;
+    for i in 0..3 {
+        let a = TAU * i as f32 / 3.0;
+        horn.rod(
+            p.arm,
+            [r * 0.76 * a.cos(), r * 0.17, r * 0.76 * a.sin()],
+            [0.0, head, 0.0],
+            0.0036 * l,
+            0.0,
+        );
+    }
+    horn.drum(
+        p.strip,
+        [r * 0.13, r * 0.17],
+        [0.0, head, 0.0],
+        UPRIGHT,
+        0.3,
+    )
+    .drum(
+        p.frame,
+        [r * 0.24, r * 0.05],
+        [0.0, r * 0.085, 0.0],
+        UPRIGHT,
+        0.0,
+    );
+    w.put(
+        &horn,
+        Vec3::new(x, y, z),
+        Quat::from_array(quat_x(-DISH_TILT)),
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -321,6 +543,18 @@ impl Shell {
         let t = ((z - self.at[2]).abs() / self.half[2]).min(0.999);
         self.at[1] + self.half[1] * (1.0 - t * t).sqrt()
     }
+
+    /// The point on the shell over the share `x` of its half-width and `z` of
+    /// its half-length, `out` of it, and the way the shell looks there.
+    pub(super) fn on(&self, x: f32, z: f32, out: f32) -> (Vec3, Vec3) {
+        let y = (1.0 - x * x - z * z).max(0.0).sqrt();
+        let [a, b, c] = self.half;
+        let way = Vec3::new(x / a, y / b, z / c).normalize();
+        (
+            Vec3::from(self.at) + Vec3::new(x * a, y * b, z * c) + way * out,
+            way,
+        )
+    }
 }
 
 /// The one soft form on any skiff, and even here not a BlobGroup: a
@@ -330,7 +564,9 @@ impl Shell {
 /// and a node scale she otherwise does not carry, and was rejected.
 ///
 /// [`MaterialKit::skin`]: crate::seeded_defaults::MaterialKit::skin
-fn carapace(kids: &mut Vec<Generator>, plan: &RoverPlan, c: &RoverColours) {
+fn carapace(kids: &mut Vec<Generator>, w: &mut Work, fit: &Fit) {
+    let (plan, c, p) = (fit.plan, fit.c, fit.p);
+    let l = plan.length;
     let s = Shell::of(plan);
     kids.push(prim(
         superellipsoid(s.half, 1.0, 1.0, 14, 24, c.shell.clone()),
@@ -346,7 +582,77 @@ fn carapace(kids: &mut Vec<Generator>, plan: &RoverPlan, c: &RoverColours) {
             ([0.0, s.crown(z) - plan.at(0.004), z], plan.at(0.0150))
         })
         .collect();
-    kids.push(line(&pts, 8, &c.strip));
+    kids.push(line(&pts, 6, &c.strip));
+    // The seams of her plates, bowed over the shell from edge to edge.
+    for z in [-0.56f32, -0.18, 0.22, 0.58] {
+        let run: Vec<Vec3> = (0..=8)
+            .map(|i| {
+                let x = i as f32 / 4.0 - 1.0;
+                let room = (1.0 - z * z).sqrt() * 0.97;
+                let bow = z + 0.10 * (1.0 - x * x);
+                s.on(x * room, bow.min(0.95), 0.0).0
+            })
+            .collect();
+        w.line(p.under, &run, 0.0062 * l);
+    }
+    // Spots, as a beetle has them: big ones, in pairs.
+    for (x, z, r) in [
+        (0.46f32, -0.36f32, 0.034f32),
+        (0.40, 0.04, 0.040),
+        (0.36, 0.42, 0.028),
+        (0.74, -0.06, 0.026),
+    ] {
+        for e in [-1.0f32, 1.0] {
+            let (at, out) = s.on(e * x, z, 0.0);
+            w.drum(
+                p.under,
+                [r * l, 0.007 * l],
+                (at + out * 0.0005 * l).to_array(),
+                along(out),
+                0.12,
+            );
+        }
+    }
+    // Two feelers from under the shell's lip, curled at the tip, and two
+    // eyes that never close.
+    let lip = s.at[2] + s.half[2] * 0.93;
+    for e in [-1.0f32, 1.0] {
+        let x = e * s.half[0] * 0.16;
+        let y = s.at[1] + 0.006 * l;
+        w.cane(
+            p.strip,
+            &[
+                [x, y, lip, 0.0060 * l],
+                [x * 1.5, y + 0.070 * l, lip + 0.052 * l, 0.0048 * l],
+                [x * 2.2, y + 0.118 * l, lip + 0.078 * l, 0.0040 * l],
+                [x * 2.8, y + 0.126 * l, lip + 0.104 * l, 0.0034 * l],
+                [x * 3.0, y + 0.108 * l, lip + 0.118 * l, 0.0030 * l],
+            ],
+        )
+        .drum(
+            p.strip,
+            [0.009 * l, 0.014 * l],
+            [x * 3.0, y + 0.106 * l, lip + 0.119 * l],
+            UPRIGHT,
+            0.0,
+        );
+        let (at, out) = s.on(e * 0.30, 0.88, 0.0);
+        let turn = along(out);
+        w.drum(
+            stock::LIME,
+            [0.026 * l, 0.026 * l],
+            at.to_array(),
+            turn,
+            0.3,
+        )
+        .drum(
+            stock::SHADE,
+            [0.0140 * l, 0.006 * l],
+            (at + out * 0.0135 * l).to_array(),
+            turn,
+            0.0,
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -378,7 +684,8 @@ pub(super) fn slab_top(plan: &RoverPlan) -> f32 {
 /// flank. The flank seams lie ON the DRAWN flank at their own height - the
 /// slab's taper has already drawn it in above the deck, and a seam cut to
 /// the widest line hangs in the air (the armoured car's arches, again).
-fn monolith(kids: &mut Vec<Generator>, plan: &RoverPlan, c: &RoverColours) {
+fn monolith(kids: &mut Vec<Generator>, w: &mut Work, fit: &Fit) {
+    let (plan, c, p) = (fit.plan, fit.c, fit.p);
     let l = plan.length;
     let (z0, z1) = (SLAB_RUN.0 * l, SLAB_RUN.1 * l);
     let (hw, h, run) = (plan.half_w() * SLAB_W, SLAB_H * l, z1 - z0);
@@ -410,6 +717,170 @@ fn monolith(kids: &mut Vec<Generator>, plan: &RoverPlan, c: &RoverColours) {
             0.10,
         ));
     }
+    // She stands on two steps, and nobody knows who cut them.
+    for (grow, y) in [(0.030f32, 0.007f32), (0.014, 0.021)] {
+        w.block(
+            p.under,
+            [2.0 * hw + grow * l, 0.016 * l, run + grow * l],
+            [0.0, plan.top() + y * l, zc],
+        );
+    }
+    // Each flank and the stern in courses: a frame of stone round the light,
+    // and steps let into the corners, square within square.
+    let lean = SLAB_TAPER[0] * hw;
+    for s in [-1.0f32, 1.0] {
+        let up = Vec3::new(-s * lean, h, 0.0);
+        let out = Vec3::new(s * h, lean, 0.0).normalize();
+        let mut face = Work::new();
+        courses(&mut face, fit, [run * 0.90, h], true);
+        w.set(&face, [s * hw, yc - h / 2.0, zc], faced(up, out));
+    }
+    let lean = SLAB_TAPER[1] * run / 2.0;
+    for s in [-1.0f32, 1.0] {
+        let up = Vec3::new(0.0, h, -s * lean);
+        let out = Vec3::new(0.0, lean, s * h).normalize();
+        let mut face = Work::new();
+        courses(&mut face, fit, [hw * 1.70, h], false);
+        w.set(
+            &face,
+            [0.0, yc - h / 2.0, zc + s * run / 2.0],
+            faced(up, out),
+        );
+    }
+}
+
+/// The relief of one face of the slab, `[wide, high]`, over its foot at the
+/// origin: a cornice and a sill, and over a light the chart of the worlds
+/// alone, for whatever crosses one looks like a letter from afar. On the two
+/// ends, where no light is, squares within squares at each corner and one
+/// great roundel with a face in it that has seen worse roads.
+fn courses(w: &mut Work, fit: &Fit, [wide, high]: [f32; 2], lit: bool) {
+    let (p, l) = (fit.p, fit.plan.length);
+    let t = 0.007 * l;
+    w.block(
+        p.relief,
+        [wide, 0.016 * l, 2.0 * t],
+        [0.0, high * 0.90, 0.0],
+    )
+    .block(
+        p.relief,
+        [wide * 0.94, 0.010 * l, 2.0 * t],
+        [0.0, high * 0.80, 0.0],
+    )
+    .block(
+        p.relief,
+        [wide * 0.98, 0.012 * l, 2.0 * t],
+        [0.0, high * 0.24, 0.0],
+    );
+    if lit {
+        orrery(w, fit, [wide, high]);
+        return;
+    }
+    let mut key = Work::new();
+    let k = high * 0.115;
+    // A stepped fret, which goes on for ever and says nothing.
+    key.block(p.relief, [2.0 * k, 0.40 * k, 2.0 * t], [0.0, k, 0.0])
+        .block(
+            p.relief,
+            [0.40 * k, 2.0 * k, 2.0 * t],
+            [-0.8 * k, 0.2 * k, 0.0],
+        )
+        .block(
+            p.relief,
+            [1.3 * k, 0.40 * k, 2.0 * t],
+            [-0.2 * k, -0.6 * k, 0.0],
+        )
+        .block(
+            p.relief,
+            [0.40 * k, 0.9 * k, 2.0 * t],
+            [0.3 * k, -0.1 * k, 0.0],
+        );
+    for e in [-1.0f32, 1.0] {
+        let x = e * (wide / 2.0 - 1.1 * k);
+        let turn = if e > 0.0 {
+            Quat::IDENTITY
+        } else {
+            Quat::from_rotation_z(PI)
+        };
+        w.put(&key, Vec3::new(x, high * 0.52, 0.0), turn);
+    }
+    let at = Vec3::new(0.0, high * 0.52, 0.0);
+    let r = high * 0.235;
+    let mut face = Work::new();
+    let ahead = along(Vec3::Z);
+    face.annulus(p.relief, [r, r * 0.22, 2.6 * t], 14, 0.0);
+    for e in [-1.0f32, 1.0] {
+        face.drum(
+            stock::SHADE,
+            [r * 0.15, 2.2 * t],
+            [e * r * 0.34, r * 0.16, 0.0],
+            ahead,
+            0.0,
+        )
+        .block(
+            p.relief,
+            [r * 0.42, r * 0.12, 3.0 * t],
+            [e * r * 0.34, r * 0.42, 0.0],
+        );
+    }
+    face.block(
+        p.relief,
+        [r * 0.14, r * 0.46, 3.0 * t],
+        [0.0, r * 0.06, 0.0],
+    )
+    .block(
+        stock::SHADE,
+        [r * 0.52, r * 0.10, 2.2 * t],
+        [0.0, -r * 0.42, 0.0],
+    );
+    w.put(&face, at, Quat::IDENTITY);
+}
+
+/// The stone over a flank's light, cut through: a sun with its rays and four
+/// worlds on one line, so that what shines is a chart and not a slab of glare.
+fn orrery(w: &mut Work, fit: &Fit, [wide, high]: [f32; 2]) {
+    let (p, l) = (fit.p, fit.plan.length);
+    let (y, deep, z) = (high * 0.55, 0.014 * l, 0.006 * l);
+    let (half, up) = (wide * 0.44, high * 0.155);
+    let mut one = Work::new();
+    // The line they all stand on, and the frame of the light.
+    one.block(p.relief, [2.0 * half, 0.012 * high, deep], [0.0; 3]);
+    for e in [-1.0f32, 1.0] {
+        one.block(
+            p.relief,
+            [2.0 * half, 0.030 * high, deep],
+            [0.0, e * up, 0.0],
+        );
+    }
+    let r = high * 0.105;
+    let ahead = along(Vec3::Z);
+    one.annulus(p.relief, [r, r * 0.26, deep], 14, 0.0).drum(
+        p.relief,
+        [r * 0.42, deep],
+        [0.0; 3],
+        ahead,
+        0.0,
+    );
+    let mut ray = Work::new();
+    ray.block(
+        p.relief,
+        [r * 0.10, r * 0.56, deep * 0.96],
+        [0.0, r * 1.18, 0.0],
+    );
+    one.dialled(&ray, 12);
+    for (x, by) in [
+        (-0.86f32, 0.34f32),
+        (-0.52, 0.62),
+        (0.50, 0.46),
+        (0.82, 0.58),
+    ] {
+        let mut world = Work::new();
+        world
+            .annulus(p.relief, [r * by * 1.45, r * 0.11, deep * 0.94], 12, 0.0)
+            .drum(p.relief, [r * by * 0.70, deep * 0.98], [0.0; 3], ahead, 0.0);
+        one.put(&world, Vec3::new(x * half, 0.0, 0.0), Quat::IDENTITY);
+    }
+    w.put(&one, Vec3::new(0.0, y, z), Quat::IDENTITY);
 }
 
 // ---------------------------------------------------------------------------

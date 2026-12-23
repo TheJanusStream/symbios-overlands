@@ -15,18 +15,36 @@
 //! rules 1, 12 and 14): `target/dump/vehicles2026-09/tug/tug.py` is the
 //! python twin this module was ported from, node for node.
 
+//!
+//! # Drawn, since the vehicles' second round
+//!
+//! She was a toy: right in outline, bare everywhere. The hull, the casing,
+//! the funnel and what turns or is swept are prims still; her plates and
+//! rivets, the wheelhouse one can see into, the brass on her funnel, the
+//! fenders woven of rope, the gear on her after deck and what lies on it are
+//! drawn with the pen of [`craftwork`](super::super::craftwork). Her errand
+//! ([`stowage`]) says what the deck is loaded with.
+
 mod dressing;
+pub(super) mod errand;
 mod gear;
 mod hull;
+mod stowage;
 mod works;
 
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
-use crate::seeded_defaults::{BoatBlueprint, OrnatenessTier, ParticleAura, TugVariant, WearTier};
+use crate::seeded_defaults::avatar::mood::Mood;
+use crate::seeded_defaults::{
+    AvatarCharacter, BoatBlueprint, OrnatenessTier, ParticleAura, TugVariant, WearTier,
+};
 
+use super::super::craftwork::planked::Skin;
+use super::super::craftwork::{Coat, Work, stock, thrift};
 use super::profile::{FinlessForm, HullProfile, SheerLaw};
-use super::shape::underbody;
-use super::{BoatCraft, BoatFeel, BoatIdle, Propulsion, tug_colours};
+use super::shape::{hull_path, underbody};
+use super::{BoatCraft, BoatFeel, BoatIdle, Propulsion, TugColours, tug_colours};
+use errand::Errand;
 use works::Works;
 
 /// The tug's plan form, `(z fraction of LOA, half-beam fraction)` transom to
@@ -76,7 +94,12 @@ impl BoatCraft for Tug {
     }
 
     fn build(&self, ctx: &PartCtx, hull: &HullProfile) -> Generator {
-        build_variant(ctx, hull, TugVariant::for_seed(ctx.seed))
+        build_variant(
+            ctx,
+            hull,
+            TugVariant::for_seed(ctx.seed),
+            TugKit::for_seed(ctx.seed),
+        )
     }
 
     fn feel(&self) -> BoatFeel {
@@ -153,45 +176,149 @@ pub(super) fn funnel_mouth(hull: &HullProfile) -> [f32; 3] {
     Works::new(hull).mouth()
 }
 
-/// The tug working as `variant`, dressed for the tiers `ctx` carries - what
-/// [`Tug::build`] draws with the seed's own variant, and what the guards
-/// sweep every variant through. The child order is the twin's, node for
-/// node.
-pub(super) fn build_variant(ctx: &PartCtx, hull: &HullProfile, variant: TugVariant) -> Generator {
+/// What her owner's theme and her seed put aboard her beyond the variant. A
+/// named value, so that a guard can build any of them without finding a seed
+/// that rolls it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct TugKit {
+    pub(super) mood: Mood,
+    pub(super) errand: Errand,
+}
+
+impl TugKit {
+    fn for_seed(seed: u64) -> Self {
+        let style = AvatarCharacter::for_seed(seed).style;
+        Self {
+            mood: Mood::of(style),
+            errand: Errand::for_style(style, seed),
+        }
+    }
+}
+
+/// The coats of her drawings, off her livery.
+struct Paints {
+    hull: Coat,
+    house: Coat,
+    roof: Coat,
+    /// Joinery: sills, posts, sashes, the wheel.
+    wood: Coat,
+    brass: Coat,
+    glass: Coat,
+    /// Identity: the pennant's and the funnel band's accent.
+    accent: Coat,
+    /// Her figure on the funnel: brass, or pale where brass would be lost.
+    figure: Coat,
+    tyre: Coat,
+    cargo: Coat,
+    derrick: Coat,
+}
+
+impl Paints {
+    fn new(c: &TugColours) -> Self {
+        let funnel = Coat::like(&c.funnel);
+        let house = Coat::like(&c.house);
+        let wood = Coat::new([0.34, 0.165, 0.070], 0.55);
+        Self {
+            hull: Coat::like(&c.hull),
+            house,
+            roof: Coat::like(&c.roof),
+            wood: wood.clear_of(house, wood.shade(1.7)),
+            brass: stock::BRASS,
+            glass: Coat::like(&c.window),
+            accent: Coat::like(&c.band),
+            figure: stock::BRASS.clear_of(funnel, stock::SHADE),
+            tyre: Coat::like(&c.tyre),
+            cargo: Coat::like(&c.cargo),
+            derrick: Coat::like(&c.derrick),
+        }
+    }
+}
+
+/// The boat the hand's measures in this folder were drawn on (m).
+const DRAWN_AT: f32 = 2.9;
+
+/// One tug as every part of her reads her.
+struct Fit<'a> {
+    hull: &'a HullProfile,
+    c: &'a TugColours,
+    p: &'a Paints,
+    works: Works,
+    /// The topsides as they are drawn.
+    skin: Skin,
+    /// Her size over [`DRAWN_AT`].
+    k: f32,
+    kit: TugKit,
+    variant: TugVariant,
+    ornateness: OrnatenessTier,
+}
+
+/// How many coats all of her drawings may bring: a coat is a draw.
+const MOST_COATS: usize = 22;
+
+/// The tug working as `variant` under a named kit, dressed for the tiers
+/// `ctx` carries - what [`Tug::build`] draws with the seed's own, and what
+/// the guards sweep every variant through.
+pub(super) fn build_variant(
+    ctx: &PartCtx,
+    hull: &HullProfile,
+    variant: TugVariant,
+    kit: TugKit,
+) -> Generator {
     let c = tug_colours(ctx);
+    let p = Paints::new(&c);
+    let f = Fit {
+        hull,
+        c: &c,
+        p: &p,
+        works: Works::new(hull),
+        skin: Skin::new(&hull_path(hull, 1.0, 0.0, None), hull.section),
+        k: hull.loa / DRAWN_AT,
+        kit,
+        variant,
+        ornateness: ctx.ornateness,
+    };
     let battered = ctx.wear == WearTier::Battered;
+    let adorned = ctx.ornateness != OrnatenessTier::Plain;
     let mut root = hull::root(hull, &c);
     let kids = &mut root.children;
+    let [mut iron, mut house, mut brass, mut deck] = std::array::from_fn(|_| Work::new());
     hull::skin(kids, hull, &c);
     hull::deck(kids, hull, &c);
     hull::keel(kids, hull, &c);
     underbody(kids, hull, &c.antifoul, &c.bronze, 0.0, true);
-    gear::bitts(kids, hull, &c);
-    gear::puddings(kids, hull, &c);
-    let works = Works::new(hull);
-    works::casing(kids, hull, &c, &works);
-    works::wheelhouse(kids, hull, &c, &works);
-    works::funnel(kids, hull, &c, &works, ctx.wear);
+    hull::plating(&mut iron, &f);
+    gear::bitts(&mut iron, &f);
+    gear::puddings(&mut iron, &f);
+    gear::tyres(&mut iron, &f, battered);
+    works::casing(kids, hull, &c, &f.works);
+    works::casing_trim(&mut house, &f, !adorned);
+    works::wheelhouse(kids, &mut house, &f);
+    works::funnel(kids, hull, &c, &f.works, ctx.wear);
+    works::funnel_trim(&mut brass, &f);
     match variant {
         TugVariant::Towing => {
-            gear::hook(kids, hull, &c, &works);
-            gear::arches(kids, hull, &c, battered);
+            gear::hook(&mut iron, &f);
+            gear::arches(&mut iron, &f, battered);
         }
-        TugVariant::Derrick => gear::derrick(kids, hull, &c, &works),
+        TugVariant::Derrick => gear::derrick(&mut deck, &f),
     }
-    gear::tyres(kids, hull, &c, battered);
-    if ctx.ornateness != OrnatenessTier::Plain {
-        dressing::boat(kids, hull, &c, &works, battered);
-        dressing::vents(kids, hull, &c, &works);
+    if adorned {
+        dressing::boat(kids, hull, &c, &f.works, battered);
+        dressing::boat_trim(&mut brass, &f);
+        dressing::vents(kids, hull, &c, &f.works);
+        dressing::vent_mouths(&mut brass, &f);
     }
     if ctx.ornateness == OrnatenessTier::Ornate {
-        dressing::signal_mast(kids, hull, &c, &works);
+        dressing::signal_mast(kids, hull, &c, &f.works);
+        dressing::hoist(kids, &mut brass, &f);
         if variant.tows() {
-            gear::hawser(kids, hull, &c);
+            gear::hawser(&mut deck, &f);
         }
     }
     if ctx.wear != WearTier::Pristine {
         dressing::deck_patch(kids, hull, &c);
     }
+    stowage::stow(&mut deck, &f);
+    kids.extend(thrift(&[iron, house, brass, deck], MOST_COATS));
     root
 }

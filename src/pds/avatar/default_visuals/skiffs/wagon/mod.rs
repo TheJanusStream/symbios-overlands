@@ -53,26 +53,33 @@ mod buckboard;
 mod cart;
 mod chariot;
 mod dressing;
+pub(super) mod errand;
 mod hearse;
 mod oxcart;
 mod running_gear;
-
-use bevy::math::Quat;
+mod stowage;
+mod tilt;
 
 use crate::pds::avatar::livery::{WagonColours, wagon_colours};
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
 use crate::pds::texture::SovereignMaterialSettings;
 use crate::pds::types::Fp3;
-use crate::seeded_defaults::{OrnatenessTier, ParticleAura, SkiffBlueprint, WagonBody, WearTier};
+use crate::seeded_defaults::avatar::mood::Mood;
+use crate::seeded_defaults::{
+    AvatarCharacter, OrnatenessTier, ParticleAura, SkiffBlueprint, ThemeArchetype, WagonBody,
+    WearTier,
+};
 
 use super::super::Propulsion;
 use super::super::common::{cuboid, id_quat, prim, spine, with_cut};
+use super::super::craftwork::{Coat, Grain, Work, coarse, stock, thrift};
 use super::plan::{Axle, BodyPlan};
 // The family's shape vocabulary (#1374), imported here so every body's
 // `use super::{board, line, ..}` still resolves.
-use super::shape::{board, line, solid, turned};
+use super::shape::{board, line, turned};
 use super::{SkiffCraft, SkiffFeel, SkiffIdle, dim};
+use errand::WagonErrand;
 
 /// A wagon wheel is HIGH: 0.30-0.34 of the length across (the brief). The
 /// blueprint's wheel fraction is 0.110-0.125 of the length, so this maps that
@@ -179,15 +186,9 @@ trait Bodywork {
     /// What it arranges along its plan.
     fn form(&self) -> &'static Form;
 
-    /// Draw it onto `kids` for these tiers, ladder included.
-    fn build(
-        &self,
-        kids: &mut Vec<Generator>,
-        plan: &WagonPlan,
-        c: &WagonColours,
-        o: OrnatenessTier,
-        w: WearTier,
-    );
+    /// Draw it: what is swept or turned onto `kids`, all the rest into
+    /// `books`.
+    fn build(&self, kids: &mut Vec<Generator>, books: &mut Books, f: &Fit);
 
     /// How far a nave stands proud of its wheel's plane, over the wheel's
     /// radius - what the drawn width is measured to.
@@ -240,7 +241,11 @@ impl SkiffCraft for Wagon {
     }
 
     fn build(&self, ctx: &PartCtx, plan: &BodyPlan) -> Generator {
-        build_dressed(ctx, &with_body(*plan, WagonBody::for_seed(ctx.seed)))
+        build_dressed(
+            ctx,
+            &with_body(*plan, WagonBody::for_seed(ctx.seed)),
+            WagonKit::for_seed(ctx.seed),
+        )
     }
 
     fn feel(&self) -> SkiffFeel {
@@ -326,16 +331,160 @@ impl SkiffCraft for Wagon {
     }
 }
 
-/// The wagon on a named body, dressed for the tiers `ctx` carries - what
-/// [`Wagon::build`] draws with the seed's own body, and what the guards sweep
-/// every body through.
-pub(super) fn build_dressed(ctx: &PartCtx, plan: &WagonPlan) -> Generator {
+/// What her owner's theme and her seed put on her beyond her body: the world
+/// she is dressed in and her errand. A named value, so that a guard can build
+/// any of them without a seed that rolls it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct WagonKit {
+    pub(super) style: ThemeArchetype,
+    pub(super) errand: WagonErrand,
+}
+
+impl WagonKit {
+    pub(super) fn for_seed(seed: u64) -> Self {
+        let style = AvatarCharacter::for_seed(seed).style;
+        Self {
+            style,
+            errand: WagonErrand::for_style(style, seed),
+        }
+    }
+
+    fn mood(self) -> Mood {
+        Mood::of(self.style)
+    }
+}
+
+/// The coats of her drawings, off her livery.
+struct Paints {
+    /// Her boards in the scheme's own colour, laid, and the same as plain
+    /// paint.
+    boards: Coat,
+    paint: Coat,
+    /// Her frame: ash, and the same for what is small; and the dark oak that
+    /// is under her.
+    frame: Coat,
+    ash: Coat,
+    timber: Coat,
+    /// The accent her wheels wear, which is her second colour everywhere, and
+    /// that colour where it lies on her paint.
+    wheel: Coat,
+    trim: Coat,
+    /// What her figures are painted in.
+    gilt: Coat,
+    seat: Coat,
+    glass: Coat,
+    /// A replacement board.
+    patch: Coat,
+    /// Sackcloth.
+    sack: Coat,
+}
+
+impl Paints {
+    fn new(c: &WagonColours, o: OrnatenessTier) -> Self {
+        let paint = Coat::like(&c.boards);
+        // A luminous theme lights her felloes. Her spokes and all else that is
+        // in their colour stays paint: a rim of light turns, a disc of it only
+        // glares.
+        let wheel = Coat::like(&c.wheel);
+        let wheel = if c.wheel.emission_strength.0 > 0.0 {
+            Coat::new(wheel.shade(0.7).rgb(), 0.5)
+        } else {
+            wheel
+        };
+        let ash = Coat::like(&c.cask).shade(1.25);
+        let gilt = if o == OrnatenessTier::Ornate {
+            Coat::like(&c.brightwork)
+        } else {
+            stock::LIME
+        };
+        Self {
+            boards: paint.grained(Grain::Boards),
+            paint,
+            frame: ash.grained(Grain::Wood),
+            ash,
+            timber: Coat::like(&c.timber),
+            wheel,
+            trim: wheel.clear_of(paint, stock::LIME),
+            gilt,
+            seat: Coat::like(&c.seat),
+            glass: Coat::like(&c.lamp),
+            patch: Coat::like(&c.patch),
+            sack: Coat::like(&c.sack),
+        }
+    }
+}
+
+/// The wagon all the sizes in this folder were drawn on (m): a measure that
+/// is a hand's rather than a share of the machine is that many metres on her.
+const DRAWN_AT: f32 = 3.0;
+
+/// How many coats her drawings share at most: each one is a draw in every
+/// part it is in, and an errand brings a new one with every jug.
+const MOST_COATS: usize = 24;
+
+/// One wagon as every part of her reads her.
+struct Fit<'a> {
+    plan: &'a WagonPlan,
+    c: &'a WagonColours,
+    p: &'a Paints,
+    /// Her length over [`DRAWN_AT`].
+    k: f32,
+    kit: WagonKit,
+    o: OrnatenessTier,
+    w: WearTier,
+}
+
+impl Fit<'_> {
+    /// How much may still stand over `y` before the air draft is reached,
+    /// with a hand's breadth to spare (m).
+    fn headroom(&self, y: f32) -> f32 {
+        super::super::AIR_DRAFT_CAP - 0.05 - self.plan.datum_height() - y
+    }
+}
+
+/// Her drawings, by what shares its coats: her frame with what is under her,
+/// her painted body, what she is dressed in, and her goods.
+struct Books {
+    frame: Work,
+    coach: Work,
+    dress: Work,
+    goods: Work,
+}
+
+/// The wagon on a named body in a named kit, dressed for the tiers `ctx`
+/// carries - what [`Wagon::build`] draws with the seed's own, and what the
+/// guards sweep every body through.
+pub(super) fn build_dressed(ctx: &PartCtx, plan: &WagonPlan, kit: WagonKit) -> Generator {
     let c = wagon_colours(ctx, plan.body);
+    let p = Paints::new(&c, ctx.ornateness);
+    let f = Fit {
+        plan,
+        c: &c,
+        p: &p,
+        k: plan.length / DRAWN_AT,
+        kit,
+        o: ctx.ornateness,
+        w: ctx.wear,
+    };
     // Root: a hidden hub on the datum amidships, inside the bed floor (or
     // the pole, on a chariot) whatever the seed - the roadster's reason.
     let hub = plan.floor_t() * 0.7;
     let mut root = prim(cuboid([hub; 3], c.iron.clone()), [0.0; 3], id_quat());
-    bodywork(plan.body).build(&mut root.children, plan, &c, ctx.ornateness, ctx.wear);
+    let mut books = Books {
+        frame: Work::new(),
+        coach: Work::new(),
+        dress: Work::new(),
+        goods: Work::new(),
+    };
+    bodywork(plan.body).build(&mut root.children, &mut books, &f);
+    let Books {
+        frame,
+        coach,
+        dress,
+        goods,
+    } = books;
+    root.children
+        .extend(thrift(&[frame, coach, dress, goods], MOST_COATS));
     root
 }
 
@@ -347,31 +496,26 @@ pub(super) fn build_dressed(ctx: &PartCtx, plan: &WagonPlan) -> Generator {
 /// A swept half-pipe shaped by its own node scale - the tilt and the ox-cart's
 /// roof. The path is PRE-DIVIDED by that scale (the roadster's `sweep`, and
 /// the trap it closes: a node scale moves the path as well as the profile).
+/// `cut` is what is kept of the section, in turns: `[0.0, 0.5]` is all of the
+/// arch, a little of either end a band along its hem. A sweep spreads its
+/// facets over what is kept, so a band asks for its share of the arch's.
 fn half_pipe(
     points: &[([f32; 3], f32)],
     scale_y: f32,
     hollow: f32,
+    cut: [f32; 2],
     m: &SovereignMaterialSettings,
 ) -> Generator {
     let path: Vec<([f32; 3], f32)> = points
         .iter()
         .map(|&([x, y, z], r)| ([x, y / scale_y, z], dim(r)))
         .collect();
+    let facets = (((cut[1] - cut[0]) * 48.0).ceil() as u32).clamp(4, 24);
     let mut node = prim(
-        with_cut(spine(&path, 24, m.clone()), [0.0, 0.5], [0.0, 1.0], hollow),
+        with_cut(spine(&path, facets, m.clone()), cut, [0.0, 1.0], hollow),
         [0.0; 3],
         id_quat(),
     );
     node.transform.scale = Fp3([1.0, scale_y, 1.0]);
-    node
-}
-
-/// `v` turned by `q`.
-fn rotate(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
-    Quat::from_array(q).mul_vec3(v.into()).into()
-}
-
-/// `a` then `b` composed: the rotation that applies `b` first.
-fn compose(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
-    (Quat::from_array(a) * Quat::from_array(b)).to_array()
+    coarse(node, 3)
 }

@@ -28,10 +28,12 @@
 //! [`SheerLaw::Poop`](super::super::profile::SheerLaw::Poop) is for. The
 //! break between the two decks is a bulkhead [`board`].
 
-use crate::pds::generator::Generator;
+use bevy::math::Vec3;
+
+use crate::pds::generator::{Generator, UvMapping};
 use crate::pds::texture::SovereignMaterialSettings;
 
-use super::super::super::common::quat_z;
+use super::super::super::craftwork::{Coat, Grain, Work, coarse, planked::Skin, thrown};
 use super::super::JunkColours;
 use super::super::profile::{HullProfile, SHEER_LOW};
 use super::super::shape::{DECK_CROWN, flat_sweep, hull_path, line, sweep};
@@ -53,7 +55,7 @@ const WALL: f32 = (1.0 + HOLLOW) * 0.5;
 
 /// The poop's break, as a fraction of the length: the main deck forward of
 /// it, the poop deck abaft it.
-const POOP_ZF: f32 = -0.280;
+pub(super) const POOP_ZF: f32 = -0.280;
 
 /// How far the main deck lies under the sheer at the sheer's low point, as
 /// a fraction of the length, and the share of the sheer's rise abaft the low
@@ -140,24 +142,11 @@ pub(super) fn deck_y(hull: &HullProfile, z: f32, x: f32) -> f32 {
     y + r * DECK_CROWN * (1.0 - (x / r).powi(2)).max(0.0).sqrt()
 }
 
-/// A point on the flared topsides at `z`, `f` of the way down the facet
-/// from the deck edge to the chine, on `side` (`-1` port, `+1` starboard),
-/// and the facet's outward normal there - where an eye or a window lies.
-pub(super) fn side_point(hull: &HullProfile, z: f32, f: f32, side: f32) -> ([f32; 3], [f32; 3]) {
-    let (hb, sh) = (hull.half_beam_at(z), hull.sheer_z(z));
-    let (x0, y0) = (hb, sh);
-    let (x1, y1) = (hb * 0.5, sh - depth_at(hull, z));
-    let p = [side * (x0 + (x1 - x0) * f), y0 + (y1 - y0) * f, z];
-    // Outward: perpendicular to the facet.
-    let (nx, ny) = (y0 - y1, x0 - x1);
-    let k = nx.hypot(ny);
-    (p, [side * nx / k, -ny / k, 0.0])
-}
-
-/// The rotation that stands a part's local `+Y` along `normal` - a facet's,
-/// athwartships and down - as one turn about `z`.
-pub(super) fn lay_on(normal: [f32; 3]) -> [f32; 4] {
-    quat_z((-normal[0]).atan2(normal[1]))
+/// A point on the flared topsides at `z`, `f` of the way down the facet from
+/// the deck edge to the chine, on `side` (`-1` port, `+1` starboard), and the
+/// way the facet looks there - where an eye or a window lies.
+pub(super) fn side_point(hull: &HullProfile, z: f32, f: f32, side: f32) -> (Vec3, Vec3) {
+    Skin::new(&hull_path(hull, 1.0, 0.0, None), node_section(hull)).flank(z, f, side)
 }
 
 /// Where the bottom paint starts round the section: `path_cut` 0.5 is one
@@ -194,14 +183,15 @@ pub(super) fn root(hull: &HullProfile, c: &JunkColours) -> Generator {
 pub(super) fn skin(kids: &mut Vec<Generator>, hull: &HullProfile, c: &JunkColours) {
     let l = hull.loa;
     let sc = [1.0, node_section(hull), 1.0];
-    kids.push(sweep(
+    let shell = sweep(
         &hull_path(hull, 1.0, 0.0, None),
         HULL_RES,
         sc,
         [0.5, 1.0],
-        &c.hull,
+        &Grain::Boards.over(c.hull.clone(), 17.0, 0.0),
         HOLLOW,
-    ));
+    );
+    kids.push(thrown(shell, UvMapping::PlanarX));
     // The bottom paint: a second sweep of the same stations a hair proud, cut
     // from the waterline round the flat bottom and stopped short of both
     // plugs, so its caps are buried in them.
@@ -260,7 +250,25 @@ pub(super) fn skin(kids: &mut Vec<Generator>, hull: &HullProfile, c: &JunkColour
                 )
             })
             .collect();
-        kids.push(line(&pts, 8, &c.rail));
+        kids.push(coarse(line(&pts, 8, &c.rail), 3));
+    }
+}
+
+/// Her wales: the round logs a junk is girt with, two a side along the
+/// topsides and one along the chine, where the flared side turns into her
+/// flat bottom.
+/// Drawn, not swept: they take the pot her rail is painted from.
+pub(super) fn wales(w: &mut Work, hull: &HullProfile, coat: Coat) {
+    let l = hull.loa;
+    for side in [-1.0f32, 1.0] {
+        for (down, r) in [(0.17f32, 0.0062f32), (0.56, 0.0062), (0.985, 0.0050)] {
+            let pts: Vec<_> = hull
+                .stations()
+                .iter()
+                .map(|s| side_point(hull, s.z, down, side).0)
+                .collect();
+            w.line(coat, &pts, l * r);
+        }
     }
 }
 
@@ -296,27 +304,17 @@ pub(super) fn decks(kids: &mut Vec<Generator>, hull: &HullProfile, c: &JunkColou
             ([0.0, y, z], deck_edge(hull, z, y))
         })
         .collect();
-    kids.push(sweep(
-        &main,
-        14,
-        [1.0, DECK_CROWN, 1.0],
-        [0.0, 0.5],
-        &c.deck,
-        0.0,
-    ));
+    let deck = |run: &[([f32; 3], f32)], m: &SovereignMaterialSettings| {
+        let crown = [1.0, DECK_CROWN, 1.0];
+        coarse(sweep(run, 14, crown, [0.0, 0.5], m, 0.0), 3)
+    };
+    kids.push(deck(&main, &c.deck));
     let poop = poop_deck(hull);
     let aft: Vec<_> = run_z(hull, hull.transom_z() + l * 0.03, zb + l * 0.004)
         .into_iter()
         .map(|z| ([0.0, poop, z], deck_edge(hull, z, poop)))
         .collect();
-    kids.push(sweep(
-        &aft,
-        14,
-        [1.0, DECK_CROWN, 1.0],
-        [0.0, 0.5],
-        &c.poop,
-        0.0,
-    ));
+    kids.push(deck(&aft, &c.poop));
     // The break: a bulkhead from under the main deck up to the poop deck's
     // crown, its edges in the wall.
     kids.push(board(
@@ -366,12 +364,13 @@ pub(super) fn board(hull: &HullProfile, m: &SovereignMaterialSettings, b: &Board
         .collect();
     pts.extend(b.cap.map(|(y, hw)| ([0.0, y, b.z], hw)));
     let widest = pts.iter().map(|&(_, r)| r).fold(0.0f32, f32::max);
-    flat_sweep(
+    let board = flat_sweep(
         &pts,
         16,
         2,
         hull.loa * b.thick * 0.5 / widest,
         m,
         [0.0, 0.0, b.z],
-    )
+    );
+    coarse(board, 3)
 }

@@ -5,13 +5,17 @@
 //! Everything here stands on boom stations, so the blueprint's boom stretch
 //! carries it ([`PodPlan::at`]); sizes are the prototype's, scaled.
 
+use bevy::math::Vec3;
+
 use crate::pds::avatar::default_visuals::lights;
 use crate::pds::generator::Generator;
 
 use super::super::super::common::{
-    cuboid, id_quat, prim, quat_x, quat_xyzw, sphere, spine, with_cut, with_shape,
+    cuboid, id_quat, prim, quat_x, quat_xyzw, sphere, sweep, with_cut, with_shape,
 };
+use super::super::super::craftwork::{Work, along, stock};
 use super::super::{HelicopterColours, PodPlan, dim};
+use super::Fit;
 
 /// The boom, `(station, centreline height, radius)` from inside the pod's
 /// rear to the fin.
@@ -33,7 +37,11 @@ pub(super) fn boom(kids: &mut Vec<Generator>, plan: &PodPlan, c: &HelicopterColo
         .iter()
         .map(|&(z, y, r)| (plan.at(0.0, y, z), plan.len(r)))
         .collect();
-    kids.push(prim(spine(&pts, 18, c.body.clone()), [0.0; 3], id_quat()));
+    kids.push(prim(
+        sweep(&pts, 18, 3, c.body.clone()),
+        [0.0; 3],
+        id_quat(),
+    ));
     // The identity stripes, from the boom's first station aft. Drawn nose to
     // tail, a sweep's angle `0.5` stands on `+X`; drawn tail to nose, on
     // `-X` - the frame is transported along the path, so reversing the path
@@ -46,7 +54,7 @@ pub(super) fn boom(kids: &mut Vec<Generator>, plan: &PodPlan, c: &HelicopterColo
     for path in [stripe, reversed] {
         kids.push(prim(
             with_cut(
-                spine(&path, 18, c.stripe.clone()),
+                sweep(&path, 18, 3, c.stripe.clone()),
                 STRIPE_BAND,
                 [0.0, 1.0],
                 0.0,
@@ -148,4 +156,87 @@ pub(super) fn beacon(kids: &mut Vec<Generator>, plan: &PodPlan, c: &HelicopterCo
         plan.at_off(0.0, FIN.1 + up * rake.cos(), FIN.0, up * rake.sin()),
         id_quat(),
     )));
+}
+
+/// What a boom carries: the bands of its frames, the shaft that drives the
+/// tail rotor in its bearings, an aerial, the bow that keeps the rotor off
+/// the ground, and the fittings her lamps stand in.
+pub(super) fn fittings(w: &mut Work, f: &Fit) {
+    let (plan, k) = (f.plan, f.k);
+    let on = |z: f32| {
+        let i = BOOM.windows(2).position(|p| z >= p[1].0).unwrap_or(2);
+        let (a, b) = (BOOM[i], BOOM[i + 1]);
+        let t = (z - a.0) / (b.0 - a.0);
+        (a.1 + (b.1 - a.1) * t, a.2 + (b.2 - a.2) * t)
+    };
+    for z in [-0.56f32, -0.92, -1.55] {
+        let (y, r) = on(z);
+        w.drum(
+            f.p.second,
+            [plan.len(r + 0.006), 0.022 * k],
+            plan.at(0.0, y, z),
+            along(Vec3::new(0.0, -0.05, 1.0)),
+            0.0,
+        );
+    }
+    let over = |z: f32| {
+        let (y, r) = on(z);
+        f.v(0.0, y + r + 0.013, z)
+    };
+    let run: Vec<Vec3> = [-0.52f32, -0.95, -1.45, -1.60].map(over).to_vec();
+    w.line(f.p.metal, &run, 0.006 * k);
+    for z in [-0.64f32, -0.80, -1.08, -1.24, -1.40] {
+        let at = over(z) - Vec3::Y * 0.004 * k;
+        w.block(f.p.dark, [0.022 * k, 0.028 * k, 0.018 * k], at.to_array());
+    }
+    // The bow under the fins, clear of the blades beside it.
+    let at = |y: f32, dz: f32| Vec3::from(plan.at_off(0.0, y, FIN.0, dz));
+    w.line(
+        f.p.metal,
+        &[
+            at(0.665, 0.30),
+            at(0.545, 0.16),
+            at(0.505, 0.04),
+            at(0.520, -0.050),
+            at(0.585, -0.070),
+            at(0.690, -0.020),
+        ],
+        0.006 * k,
+    );
+    // The hinge of the rudder tab, and the feet of the stabiliser.
+    let mut seam = Work::new();
+    for y in [-0.075f32, 0.0, 0.075] {
+        seam.block(
+            f.p.dark,
+            [plan.len(0.024), 0.012 * k, 0.020 * k],
+            [0.0, plan.len(y), plan.len(-0.040)],
+        );
+    }
+    let rake = bevy::math::Quat::from_rotation_x(FIN_RAKE_DEG.to_radians());
+    w.put(&seam, f.v(0.0, FIN.1, FIN.0), rake);
+    for side in [1.0f32, -1.0] {
+        let tip = Vec3::from(plan.at_off(side * 0.236, 0.72, STABILISER_Z, 0.01));
+        w.block(
+            f.p.dark,
+            [0.010 * k, 0.022 * k, 0.030 * k],
+            (tip - Vec3::X * side * 0.007 * k).to_array(),
+        );
+        // A strut from the boom out to each half of it.
+        let foot = f.v(side * 0.030, 0.635, STABILISER_Z);
+        let out = f.v(side * 0.165, 0.664, STABILISER_Z);
+        w.rod(f.p.metal, foot.to_array(), out.to_array(), 0.005 * k, 0.0)
+            .block(
+                f.p.accent,
+                [0.075 * k, 0.004 + plan.len(0.014), 0.110 * k],
+                f.v(side * 0.175, 0.670, STABILISER_Z).to_array(),
+            );
+    }
+    // Her tail light's lens, cold: she burns no white one.
+    w.drum(
+        stock::LIME,
+        [0.010 * k, 0.042 * k],
+        at(0.700, -0.023).to_array(),
+        along(Vec3::Z),
+        0.3,
+    );
 }

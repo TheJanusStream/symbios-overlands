@@ -3,7 +3,7 @@
 //! cockpit and a rescue hoist over it - a boom out from her roof, its winch,
 //! and a cable down to a hook; an ornate one a refuelling probe out from her
 //! starboard cheek past her nose, and a beacon on her aft pylon's back.
-//! Wear has no ladder of its own: it is the
+//! Wear is the plates riveted on her ([`super::fittings`]) and the
 //! [`MaterialKit`](crate::seeded_defaults::MaterialKit)'s grime on every
 //! surface.
 
@@ -123,7 +123,7 @@ fn hoist(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TandemColours) {
 /// The refuelling probe (prototype frame): its root and its tip, each `(the
 /// share of the cabin's half-width outboard to starboard, the rise over her
 /// centreline, the station)`, and its radius.
-const PROBE_ROOT: [f32; 3] = [0.75, 0.10, 0.95];
+const PROBE_ROOT: [f32; 3] = [0.94, 0.10, 0.90];
 const PROBE_TIP: [f32; 3] = [0.62, 0.12, 1.95];
 const PROBE_R: f32 = 0.016;
 

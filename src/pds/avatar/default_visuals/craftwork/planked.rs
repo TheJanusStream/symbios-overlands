@@ -140,4 +140,20 @@ impl Skin {
         let out = -Vec3::new(0.0, along.y / self.section, along.z);
         (Vec3::new(x, y, z), out.normalize_or(Vec3::NEG_Z))
     }
+
+    /// The point `f` of the way down the flared side of a hull swept with
+    /// three facets - a junk's, a scow's - from the deck edge to the chine,
+    /// and the way that side looks there.
+    pub(crate) fn flank(&self, z: f32, f: f32, side: f32) -> (Vec3, Vec3) {
+        let down = |z: f32, f: f32| {
+            let edge = self.at(z, 0.0, side, 1.0);
+            edge.lerp(self.at(z, std::f32::consts::FRAC_PI_3, side, 1.0), f)
+        };
+        let ahead = down(z + 0.02, f) - down(z - 0.02, f);
+        let out = ahead.cross(down(z, 1.0) - down(z, 0.0));
+        (
+            down(z, f),
+            (out * (out.x * side).signum()).normalize_or(Vec3::X * side),
+        )
+    }
 }

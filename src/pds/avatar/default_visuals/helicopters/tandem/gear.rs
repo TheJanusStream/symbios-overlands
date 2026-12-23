@@ -8,31 +8,35 @@
 
 use std::f32::consts::FRAC_PI_2;
 
+use bevy::math::Vec3;
+
 use crate::pds::avatar::default_visuals::lights;
 use crate::pds::generator::{Generator, GeneratorKind};
 
 use super::super::super::common::{
-    cylinder, id_quat, prim, quat_xyzw, quat_z, rod, sphere, superellipsoid, torus,
+    id_quat, prim, quat_xyzw, quat_z, sphere, superellipsoid, torus,
 };
+use super::super::super::craftwork::{Work, along};
 use super::super::{PodPlan, TandemColours, dim};
+use super::Fit;
 use super::cabin_section;
 
 /// A sponson (prototype frame): its half-width and half-height; the station
 /// of its middle and how far fore and aft of it it reaches, both ends
 /// stretched; how far over the cabin's belly its bottom stands; and its
 /// exponents - its upright profile and its section along her - and facets.
-const SPONSON_HALF: [f32; 2] = [0.07, 0.065];
+pub(super) const SPONSON_HALF: [f32; 2] = [0.07, 0.065];
 const SPONSON_Z: f32 = -0.10;
 const SPONSON_REACH: f32 = 0.72;
 const SPONSON_LIFT: f32 = 0.01;
 const SPONSON_NS: f32 = 0.5;
 const SPONSON_EW: f32 = 0.45;
-const SPONSON_LAT: u32 = 16;
-const SPONSON_LON: u32 = 24;
+const SPONSON_LAT: u32 = 12;
+const SPONSON_LON: u32 = 20;
 
 /// The port sponson's middle, `(x, y)` (prototype frame): half its width
 /// out of the cabin's flank, its bottom [`SPONSON_LIFT`] over the belly.
-fn sponson_middle(plan: &PodPlan) -> (f32, f32) {
+pub(super) fn sponson_middle(plan: &PodPlan) -> (f32, f32) {
     let (cy, w, h) = cabin_section(plan);
     (
         w + SPONSON_HALF[0] * 0.5,
@@ -72,32 +76,30 @@ pub(super) fn sponsons(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TandemColo
 /// and its tube's; how far outboard of the sponson's middle a wheel turns;
 /// the leg's radius and how far over the axle it ends; and the hub's radius
 /// and width.
-const WHEEL_Z: [f32; 2] = [0.55, -0.75];
-const WHEEL_R: f32 = 0.11;
+pub(super) const WHEEL_Z: [f32; 2] = [0.55, -0.75];
+pub(super) const WHEEL_R: f32 = 0.11;
 const TYRE_TUBE: f32 = 0.035;
 const WHEEL_OUT: f32 = 0.01;
 const LEG_R: f32 = 0.02;
 const LEG_FOOT: f32 = 0.01;
 const HUB_R: f32 = 0.045;
-const HUB_W: f32 = 0.08;
+pub(super) const HUB_W: f32 = 0.08;
 
-/// The four wheels, front pair first and port first in each: a leg down out
-/// of its sponson into the hub, the tyre and the hub, laid across her on
-/// the axle.
+/// How far off her centreline a wheel turns (prototype frame).
+pub(super) fn wheel_x(plan: &PodPlan) -> f32 {
+    sponson_middle(plan).0 + WHEEL_OUT
+}
+
+/// The four wheels' tyres, front pair first and port first in each, laid
+/// across her on the axle. The leg down out of the sponson and the hub are
+/// drawn ([`legs`]).
 pub(super) fn wheels(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TandemColours) {
-    let (sx, sy) = sponson_middle(plan);
     // A torus rings its +Y and a cylinder stands on it; a quarter turn about
     // +Z lays both across her.
     let across = quat_xyzw(quat_z(FRAC_PI_2));
     for z in WHEEL_Z {
         for side in [1.0f32, -1.0] {
-            let x = side * (sx + WHEEL_OUT);
-            kids.push(rod(
-                plan.at(x, sy - SPONSON_HALF[1] * 0.5, z),
-                plan.at(x, WHEEL_R + LEG_FOOT, z),
-                dim(plan.len(LEG_R)),
-                c.metal.clone(),
-            ));
+            let x = side * wheel_x(plan);
             let mut tyre = torus(
                 dim(plan.len(TYRE_TUBE)),
                 plan.len(WHEEL_R - TYRE_TUBE),
@@ -109,14 +111,34 @@ pub(super) fn wheels(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TandemColour
                 ..
             } = &mut tyre
             {
-                (*minor_resolution, *major_resolution) = (8, 20);
+                (*minor_resolution, *major_resolution) = (6, 20);
             }
             kids.push(prim(tyre, plan.at(x, WHEEL_R, z), across));
-            kids.push(prim(
-                cylinder(dim(plan.len(HUB_R)), plan.len(HUB_W), 12, c.metal.clone()),
+        }
+    }
+}
+
+/// Each wheel's leg down out of its sponson, and the hub it ends in.
+pub(super) fn legs(w: &mut Work, f: &Fit) {
+    let plan = f.plan;
+    let (_, sy) = sponson_middle(plan);
+    for z in WHEEL_Z {
+        for side in [1.0f32, -1.0] {
+            let x = side * wheel_x(plan);
+            w.rod(
+                f.p.metal,
+                plan.at(x, sy - SPONSON_HALF[1] * 0.5, z),
+                plan.at(x, WHEEL_R + LEG_FOOT, z),
+                dim(plan.len(LEG_R)),
+                0.0,
+            )
+            .drum(
+                f.p.metal,
+                [dim(plan.len(HUB_R)), plan.len(HUB_W)],
                 plan.at(x, WHEEL_R, z),
-                across,
-            ));
+                along(Vec3::X),
+                0.0,
+            );
         }
     }
 }

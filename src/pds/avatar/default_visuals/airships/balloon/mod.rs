@@ -1,7 +1,7 @@
 //! The hot-air balloon: a gored envelope stood on end - a rounded crown,
 //! widest two thirds of the way up, tapering to the throat - its gores in
 //! the scheme's colours round it in turn and its crown cap the owner's own,
-//! a wicker basket slung under the throat on four cables, the burner on its
+//! a wicker basket slung under the throat on four ropes, the burner on its
 //! frame over the basket and its flame lit (#1661, epic #1656).
 //!
 //! Prototyped beside the Zeppelin (`target/dump/airships-1656/balloon.py`)
@@ -16,6 +16,17 @@
 //! 2. An adorned balloon hangs a lantern on her basket's side and an ornate
 //!    one burns a second, smaller flame beside the first, inside her
 //!    burner's rim, so even she carries three lit parts.
+//!
+//! # What is drawn on her
+//!
+//! Her envelope is a picture three metres tall, and her owner's world paints
+//! it ([`patterns`]): barn stars, a desert highway, a street on a Sunday, a
+//! stepped fret. Her basket is woven, padded, roped and packed for an errand
+//! ([`basket`]). All of it is dress: the box she flies in is her envelope's
+//! and her basket's, as it was.
+
+mod basket;
+mod patterns;
 
 use crate::pds::avatar::default_visuals::lights;
 use crate::pds::avatar::parts::PartCtx;
@@ -26,9 +37,12 @@ use super::super::Propulsion;
 use super::super::common::{
     cuboid, cylinder, id_quat, lathe, prim, sphere, superellipsoid, sweep, torus, with_cut,
 };
+use super::super::craftwork::{Coat, thrift};
+use super::canvas::Canvas;
+use super::kit::SkyKit;
 use super::{
-    AirshipCraft, AirshipFeel, BalloonColours, HullPlan, HullProfile, MIN_DIM, balloon_colours,
-    dim, flat_sweep,
+    AirshipCraft, AirshipFeel, BalloonColours, HullPlan, HullProfile, balloon_colours, dim,
+    flat_sweep,
 };
 
 /// Her envelope, crown down: an elliptical crown to her widest at 0.38 of
@@ -51,8 +65,13 @@ pub(super) const THROAT_X: f32 = 0.92;
 const GORES: usize = 16;
 const ENVELOPE_RES: u32 = 32;
 const ENVELOPE_SAMPLES: u32 = 6;
+/// How finely one gore is swept across: twice as fine as the envelope under
+/// it, or the round of its two facets would sink into theirs.
+const GORE_RES: u32 = 4;
 /// The crown cap's share of the envelope's arc length.
 const CROWN: f32 = 0.09;
+/// The height of the envelope her patterns were drawn on (m).
+const PAINTED: f32 = 1.564;
 
 /// The basket: its rim under the throat and its half-extents (m, prototype
 /// frame).
@@ -65,6 +84,12 @@ const BURNER_RISE: f32 = 0.20;
 const TWIN_FLAME: f32 = 0.7;
 const TWIN_FLAME_OUT: f32 = 0.035;
 const FLAME: [(f32, f32); 4] = [(0.045, 0.0), (0.035, 0.05), (0.012, 0.11), (0.0, 0.15)];
+/// An adorned balloon's lamp: how far off her basket's side and how far over
+/// its rim it hangs (m, prototype).
+const LAMP_OUT: [f32; 2] = [0.012, -0.09];
+/// An ornate balloon's flagstaff, from the basket's corner to its truck,
+/// about the middle of the rim (m, prototype).
+const STAFF: [[f32; 3]; 2] = [[0.207, -0.02, 0.207], [0.2645, 0.28, 0.2645]];
 
 pub(super) struct HotAirBalloon;
 
@@ -73,14 +98,27 @@ impl AirshipCraft for HotAirBalloon {
         HullPlan::new(bp, PROFILE)
     }
 
-    fn build(&self, ctx: &PartCtx, plan: &HullPlan) -> Generator {
+    fn build(&self, ctx: &PartCtx, kit: &SkyKit, plan: &HullPlan) -> Generator {
         let c = balloon_colours(ctx);
         let side = dim(plan.len(0.02));
         let mut root = prim(cuboid([side; 3], c.dark.clone()), [0.0; 3], id_quat());
         let kids = &mut root.children;
         envelope(kids, plan, &c);
-        basket(kids, plan, &c);
+        car(kids, plan, &c);
         dress(kids, plan, &c, ctx.ornateness);
+        // What is painted, and what is drawn about the basket.
+        let k = plan.length() * THROAT_X / PAINTED;
+        let canvas = Canvas::new(&plan.upright(0.0), ENVELOPE_RES, ENVELOPE_SAMPLES, k);
+        let gores = std::array::from_fn(|i| Coat::like(&c.gores[i]));
+        let bulb = Coat::like(&c.lamp);
+        let cap = Coat::like(&c.crown);
+        kids.extend(patterns::paint(&canvas, k, kit, ctx.wear, gores, bulb, cap));
+        let pair = patterns::pair(kit);
+        let works = basket::fittings(plan, &c, kit, pair, ctx.ornateness, ctx.wear);
+        for mut part in thrift(&works, 9) {
+            part.transform.translation.0[1] += basket_top(plan);
+            kids.push(part);
+        }
         root
     }
 
@@ -118,23 +156,30 @@ impl AirshipCraft for HotAirBalloon {
 }
 
 fn envelope(kids: &mut Vec<Generator>, plan: &HullPlan, c: &BalloonColours) {
-    let skin = |proud: f32, material: &crate::pds::texture::SovereignMaterialSettings| {
+    let skin = |proud: f32, res: u32, material: &crate::pds::texture::SovereignMaterialSettings| {
         sweep(
             &plan.upright(plan.len(proud)),
-            ENVELOPE_RES,
+            res,
             ENVELOPE_SAMPLES,
             material.clone(),
         )
     };
-    kids.push(prim(skin(0.0, &c.gores[0]), [0.0; 3], id_quat()));
+    kids.push(prim(
+        skin(0.0, ENVELOPE_RES, &c.gores[0]),
+        [0.0; 3],
+        id_quat(),
+    ));
     // Her gores round her in turn, each colour a wedge laid a few
-    // millimetres off the first.
+    // millimetres off the first. One in the first's own colour is not laid.
     let w = 1.0 / GORES as f32;
     for (k, gore) in c.gores.iter().enumerate().skip(1) {
+        if *gore == c.gores[0] {
+            continue;
+        }
         for g in (k..GORES).step_by(c.gores.len()) {
             let a = g as f32 * w;
             kids.push(prim(
-                with_cut(skin(0.003, gore), [a, a + w], [0.0, 1.0], 0.0),
+                with_cut(skin(0.003, GORE_RES, gore), [a, a + w], [0.0, 1.0], 0.0),
                 [0.0; 3],
                 id_quat(),
             ));
@@ -142,7 +187,12 @@ fn envelope(kids: &mut Vec<Generator>, plan: &HullPlan, c: &BalloonColours) {
     }
     // The crown cap, and the scoop ring round the throat.
     kids.push(prim(
-        with_cut(skin(0.007, &c.crown), [0.0, 1.0], [0.0, CROWN], 0.0),
+        with_cut(
+            skin(0.007, ENVELOPE_RES, &c.crown),
+            [0.0, 1.0],
+            [0.0, CROWN],
+            0.0,
+        ),
         [0.0; 3],
         id_quat(),
     ));
@@ -158,21 +208,8 @@ fn basket_top(plan: &HullPlan) -> f32 {
     plan.z(THROAT_X) - plan.len(BASKET_DROP)
 }
 
-fn cable(
-    a: [f32; 3],
-    b: [f32; 3],
-    material: &crate::pds::texture::SovereignMaterialSettings,
-) -> Generator {
-    prim(
-        sweep(&[(a, MIN_DIM), (b, MIN_DIM)], 6, 2, material.clone()),
-        [0.0; 3],
-        id_quat(),
-    )
-}
-
-fn basket(kids: &mut Vec<Generator>, plan: &HullPlan, c: &BalloonColours) {
-    let yt = plan.z(THROAT_X);
-    let rt = plan.radius(THROAT_X);
+/// The basket's own body, her burner and its fire.
+fn car(kids: &mut Vec<Generator>, plan: &HullPlan, c: &BalloonColours) {
     let top = basket_top(plan);
     let [hx, hy, hz] = BASKET_HALF.map(|v| plan.len(v));
     kids.push(prim(
@@ -180,34 +217,7 @@ fn basket(kids: &mut Vec<Generator>, plan: &HullPlan, c: &BalloonColours) {
         [0.0, top - hy, 0.0],
         id_quat(),
     ));
-    // The padded rim.
-    kids.push(prim(
-        cuboid([hx * 2.08, plan.len(0.03), hz * 2.08], c.leather.clone()),
-        [0.0, top, 0.0],
-        id_quat(),
-    ));
-    // Four cables from the throat's ring to the basket's corners, and the
-    // burner frame: four uprights off the rim to the burner.
     let yb = top + plan.len(BURNER_RISE);
-    for sx in [1.0f32, -1.0] {
-        for sz in [1.0f32, -1.0] {
-            let a = sz.atan2(sx);
-            kids.push(cable(
-                [
-                    rt * a.cos() * 0.98,
-                    yt + plan.len(0.005),
-                    rt * a.sin() * 0.98,
-                ],
-                [sx * hx * 0.92, top - plan.len(0.01), sz * hz * 0.92],
-                &c.dark,
-            ));
-            kids.push(cable(
-                [sx * hx * 0.8, top + plan.len(0.01), sz * hz * 0.8],
-                [sx * plan.len(0.05), yb, sz * plan.len(0.05)],
-                &c.metal,
-            ));
-        }
-    }
     kids.push(prim(
         cylinder(plan.len(0.07), plan.len(0.06), 14, c.metal.clone()),
         [0.0, yb, 0.0],
@@ -231,48 +241,27 @@ fn flame(plan: &HullPlan, at: [f32; 3], size: f32, c: &BalloonColours) -> Genera
     prim(lathe(&points, 12, true, c.flame.clone()), at, id_quat())
 }
 
+/// The prims of her ladder: the lamp, the pennant, the second flame. What is
+/// drawn with them is the basket's ([`basket`]).
 fn dress(kids: &mut Vec<Generator>, plan: &HullPlan, c: &BalloonColours, tier: OrnatenessTier) {
     if tier == OrnatenessTier::Plain {
         return;
     }
     let top = basket_top(plan);
-    let [hx, _, hz] = BASKET_HALF.map(|v| plan.len(v));
-    // Sandbags hung over the basket's sides, and a lantern on her -X side.
-    for (sx, sz) in [(1.0f32, 0.45f32), (1.0, -0.45), (-1.0, 0.45), (-1.0, -0.45)] {
-        kids.push(prim(
-            superellipsoid(
-                [plan.len(0.03), plan.len(0.045), plan.len(0.04)],
-                0.7,
-                0.7,
-                8,
-                10,
-                c.sand.clone(),
-            ),
-            [sx * (hx + plan.len(0.018)), top - plan.len(0.07), sz * hz],
-            id_quat(),
-        ));
-    }
+    let hx = plan.len(BASKET_HALF[0]);
+    let [out, over] = LAMP_OUT.map(|v| plan.len(v));
     kids.push(lights::own_lamp(prim(
         sphere(plan.len(0.025), 3, c.lamp.clone()),
-        [-(hx + plan.len(0.012)), top - plan.len(0.09), 0.0],
+        [-(hx + out), top + over, 0.0],
         id_quat(),
     )));
     if tier == OrnatenessTier::Ornate {
-        // A pennant on a short staff off the basket's corner, and a second,
-        // smaller flame beside the first, inside the burner's rim.
-        kids.push(cable(
-            [hx * 0.9, top - plan.len(0.02), hz * 0.9],
-            [hx * 1.15, top + plan.len(0.28), hz * 1.15],
-            &c.metal,
-        ));
+        let [x, _, z] = STAFF[1].map(|v| plan.len(v));
         kids.push(flat_sweep(
             &[
+                ([x, top + plan.len(0.25), z], plan.len(0.035)),
                 (
-                    [hx * 1.15, top + plan.len(0.25), hz * 1.15],
-                    plan.len(0.035),
-                ),
-                (
-                    [hx * 1.15, top + plan.len(0.20), hz * 1.15 - plan.len(0.20)],
+                    [x, top + plan.len(0.20), z - plan.len(0.20)],
                     plan.len(0.012),
                 ),
             ],

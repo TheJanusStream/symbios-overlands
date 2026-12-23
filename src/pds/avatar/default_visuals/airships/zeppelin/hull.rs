@@ -11,11 +11,11 @@ use crate::pds::generator::Generator;
 use super::super::super::common::{
     id_quat, lathe, prim, quat_x, quat_xyzw, sphere, superellipsoid, sweep, with_cut,
 };
-use super::super::{AirshipColours, HullPlan, flank_bands};
+use super::super::{AirshipColours, HullPlan, flank_bands, strip_res};
 
 /// The hull sweep's facets round and samples a segment: the prototype's.
-const HULL_RES: u32 = 32;
-const HULL_SAMPLES: u32 = 6;
+pub(super) const HULL_RES: u32 = 32;
+pub(super) const HULL_SAMPLES: u32 = 6;
 
 /// How far a skin laid on the hull stands off it (m, prototype frame): the
 /// nose cap and the cheat line, and the deck's windows a hair further.
@@ -140,7 +140,7 @@ fn flank_skin(
             with_cut(
                 sweep(
                     &plan.stations(plan.len(proud)),
-                    HULL_RES,
+                    strip_res(HULL_RES, cut),
                     HULL_SAMPLES,
                     material.clone(),
                 ),

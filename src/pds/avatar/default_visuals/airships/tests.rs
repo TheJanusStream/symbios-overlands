@@ -9,6 +9,7 @@
 
 use bevy::math::{Affine3A, Quat, Vec3};
 
+use super::super::CRAFT_RECORD_SHARE;
 use super::super::common::{first_difference, sight, touch};
 use super::*;
 use crate::pds::SpinTerm;
@@ -42,32 +43,71 @@ struct Drawn {
 }
 
 /// Every airship the family can draw: every type, at those blueprints, on
-/// every ornateness-by-wear pair.
+/// every ornateness-by-wear pair - and each blueprint of each type dressed for
+/// another theme and another errand, so that the sweep goes round them all
+/// ([`every_dress`] asks for every one of those of every type).
 fn every_drawn() -> Vec<Drawn> {
     let mut ctx = PartCtx::for_seed(an_airship_seed());
+    // A stride that shares no factor with their number meets all of them.
+    let mut kits = SkyKit::every().into_iter().cycle().step_by(7);
     let mut out = Vec::new();
     for t in AirshipType::ALL {
         for bp in blueprints() {
             let plan = craft(t).plan(&bp);
+            let kit = kits.next().expect("a cycle has no end");
             for o in OrnatenessTier::ALL {
                 for w in WearTier::ALL {
                     (ctx.ornateness, ctx.wear) = (o, w);
                     out.push(Drawn {
                         craft: t,
-                        built: craft(t).build(&ctx, &plan),
+                        built: craft(t).build(&ctx, &kit, &plan),
                         plan,
                         ornateness: o,
                         what: format!(
-                            "a {} m {}, fineness {}, {} / {}",
+                            "a {} m {}, fineness {}, {} / {}, {:?} on {:?}",
                             bp.length,
                             t.label(),
                             bp.fineness,
                             o.label(),
-                            w.label()
+                            w.label(),
+                            kit.style,
+                            kit.errand,
                         ),
                     });
                 }
             }
+        }
+    }
+    out
+}
+
+/// Every type at the nominal blueprint in every theme's dress on every
+/// errand, on her fullest ladder and most mended: what [`every_drawn`] only
+/// goes round. The floater's bell is marked by her seed and not by a theme,
+/// so she comes in each of her four skins (`floater::life::Skin`).
+fn every_dress() -> Vec<Drawn> {
+    let mut ctx = PartCtx::for_seed(an_airship_seed());
+    (ctx.ornateness, ctx.wear) = (OrnatenessTier::Ornate, WearTier::Battered);
+    let mut out = Vec::new();
+    for (i, t) in (0..4).flat_map(|i| AirshipType::ALL.map(|t| (i, t))) {
+        if i > 0 && t != AirshipType::Floater {
+            continue;
+        }
+        ctx.seed = 7 * i;
+        let plan = craft(t).plan(&AirshipBlueprint::NOMINAL);
+        for kit in SkyKit::every() {
+            out.push(Drawn {
+                craft: t,
+                built: craft(t).build(&ctx, &kit, &plan),
+                plan,
+                ornateness: ctx.ornateness,
+                what: format!(
+                    "a nominal {}, {:?} on {:?}",
+                    t.label(),
+                    kit.style,
+                    kit.errand
+                ),
+            });
         }
     }
     out
@@ -136,13 +176,57 @@ fn an_airship_is_one_machine_at_every_blueprint_extreme() {
     }
 }
 
+/// And in every theme's dress on every errand: nothing painted, hung or
+/// stowed floats. A drawing is read piece by piece, so this is also where a
+/// grammar that does not parse is met.
+#[test]
+fn an_airship_is_one_machine_in_every_dress() {
+    let mut seen: Vec<(AirshipType, Generator)> = Vec::new();
+    for Drawn {
+        craft: t,
+        built,
+        what,
+        ..
+    } in every_dress()
+    {
+        // Two themes of one mood may wear the same.
+        if !seen.iter().any(|(u, other)| *u == t && *other == built) {
+            touch::assert_one_machine(&built, &what);
+            seen.push((t, built));
+        }
+    }
+}
+
+/// Prints every part that hangs loose on any type, dress or corner: the
+/// guards stop at the first.
+#[test]
+#[ignore]
+fn probe_what_hangs_loose_on_an_airship() {
+    let only = std::env::var("CRAFT").unwrap_or_default();
+    for Drawn {
+        craft: t,
+        built,
+        what,
+        ..
+    } in every_drawn().into_iter().chain(every_dress())
+    {
+        if !only.is_empty() && t.slug() != only {
+            continue;
+        }
+        for (name, at, size) in touch::astray(&built) {
+            println!("LOOSE {what}: {name} at {at:.3} size {size:.3}");
+        }
+    }
+}
+
 /// The sanitiser rewrites nothing she is drawn with, at any blueprint
-/// extreme or tier (#1359 rule 8): a peer draws exactly what was built.
+/// extreme or tier nor in any dress (#1359 rule 8): a peer draws exactly what
+/// was built, and no drawing has outgrown the grammar it is written in.
 #[test]
 fn an_airship_survives_sanitize_unchanged_at_her_blueprint_extremes() {
     use crate::pds::sanitize_avatar_visuals;
     let mut n = 0;
-    for Drawn { built, what, .. } in every_drawn() {
+    for Drawn { built, what, .. } in every_drawn().into_iter().chain(every_dress()) {
         let mut sanitized = built.clone();
         sanitize_avatar_visuals(&mut sanitized);
         if let Some(where_) = first_difference(&built, &sanitized, "0") {
@@ -152,7 +236,7 @@ fn an_airship_survives_sanitize_unchanged_at_her_blueprint_extremes() {
     }
     assert_eq!(
         n,
-        AirshipType::ALL.len() * 5 * 3 * 3,
+        AirshipType::ALL.len() * 5 * 3 * 3 + every_dress().len(),
         "the sweep lost a combination"
     );
 }
@@ -286,6 +370,8 @@ fn her_airscrews_counter_rotate_and_turn_clear_of_her_hull() {
             let reach = hub
                 .children
                 .iter()
+                // A drawing on it is no blade, and has no outline.
+                .filter(|c| !matches!(c.kind, GeneratorKind::Shape { .. }))
                 .flat_map(|c| {
                     let t = &c.transform;
                     let local = Affine3A::from_scale_rotation_translation(
@@ -442,7 +528,11 @@ fn every_lit_part_she_draws_shows() {
     for t in AirshipType::ALL {
         for bp in blueprints() {
             let plan = craft(t).plan(&bp);
-            let shares = sight::lit_shares(&pulse_hoisted(&craft(t).build(&ctx, &plan)));
+            let shares = sight::lit_shares(&pulse_hoisted(&craft(t).build(
+                &ctx,
+                &SkyKit::for_seed(seed),
+                &plan,
+            )));
             let what = format!("a {} m {}, fineness {}", bp.length, t.label(), bp.fineness);
             assert!(shares.len() >= 3, "{what}: {} lit parts", shares.len());
             for (i, share) in shares {
@@ -456,54 +546,82 @@ fn every_lit_part_she_draws_shows() {
     }
 }
 
-/// A seeded airship's record stays inside a THIRD of the soft budget - the
-/// fleet's rule for a seeded craft (#1359), which leaves an owner two thirds
-/// to build on - read off the saved records of real seeds and off the
-/// heaviest drawn corner.
+/// A seeded airship's record stays inside the share of the soft budget a
+/// drawn craft has ([`CRAFT_RECORD_SHARE`]; it was a third while she was
+/// prims alone) - read off the saved records of real seeds, off the heaviest
+/// drawn corner and off every dress, these two with what a record holds
+/// beside the craft added on.
 #[test]
 fn a_seeded_airships_record_stays_well_inside_the_budget() {
     use crate::pds::avatar::AvatarRecord;
-    use crate::pds::record_size::{SOFT_RECORD_BUDGET_BYTES, serialized_record_bytes};
+    use crate::pds::record_size::serialized_record_bytes;
     let mut worst = (0, String::new());
-    for s in airship_seeds(300) {
-        let saved = serialized_record_bytes(&AvatarRecord::default_for_seed(s))
-            .expect("a seeded record serializes");
+    let mut each = std::collections::BTreeMap::new();
+    // What a record holds beside the craft that is drawn.
+    let mut beside = 0;
+    for s in airship_seeds(4_000) {
+        let record = AvatarRecord::default_for_seed(s);
+        let saved = serialized_record_bytes(&record).expect("a seeded record serializes");
+        let drawn = serialized_record_bytes(record.body.visuals().expect("she draws a tree"));
+        let hers = each
+            .entry(AirshipType::for_seed(s).label())
+            .or_insert((0, 0));
+        *hers = (*hers).max((saved, s));
+        beside = beside.max(saved - drawn.expect("an airship serializes"));
         if saved > worst.0 {
             worst = (saved, format!("seed {s}'s saved record"));
         }
     }
-    for Drawn { built, what, .. } in every_drawn() {
-        let bytes = serialized_record_bytes(&built).expect("an airship serializes");
+    println!("BESIDE {beside}, the heaviest seed {worst:?}, of each type {each:?}");
+    for Drawn { built, what, .. } in every_drawn().into_iter().chain(every_dress()) {
+        let bytes = serialized_record_bytes(&built).expect("an airship serializes") + beside;
         if bytes > worst.0 {
             worst = (bytes, what);
         }
     }
     assert!(
-        worst.0 * 3 < SOFT_RECORD_BUDGET_BYTES,
-        "the heaviest, {}, is {} bytes, past a third of the {SOFT_RECORD_BUDGET_BYTES}-byte soft \
-         budget",
+        worst.0 < CRAFT_RECORD_SHARE,
+        "the heaviest, {}, is {} bytes, past a craft's share of {CRAFT_RECORD_SHARE}",
         worst.1,
         worst.0
     );
 }
 
 /// Ornateness adds parts and wear does not: the ladder is masses, and wear
-/// is the finish kit's grime alone.
+/// is the finish kit's grime, and what has been mended.
+///
+/// A drawing is one node however much is drawn in it, so the ladder is read
+/// in pieces: a prim is one, and so is each terminal of a grammar. Wear may
+/// sew a patch on or darn a basket, which is drawn and never a prim: it is
+/// held to the same prims on every tier, and to no fewer pieces.
 #[test]
 fn ornateness_adds_parts_and_wear_does_not() {
-    fn count(g: &Generator) -> usize {
-        1 + g.children.iter().map(count).sum::<usize>()
+    fn prims(g: &Generator) -> usize {
+        let drawn = matches!(g.kind, GeneratorKind::Shape { .. });
+        usize::from(!drawn) + g.children.iter().map(prims).sum::<usize>()
+    }
+    fn pieces(g: &Generator) -> usize {
+        let own = g.kind.shape_def().map_or(1, |def| {
+            def.derive().map_or(0, |model| model.terminals.len())
+        });
+        own + g.children.iter().map(pieces).sum::<usize>()
     }
     let drawn = every_drawn();
     for chunk in drawn.chunks(9) {
         // Ornateness-major, wear-minor: [plain x3, adorned x3, ornate x3].
-        let n: Vec<usize> = chunk.iter().map(|d| count(&d.built)).collect();
+        let built: Vec<usize> = chunk.iter().map(|d| prims(&d.built)).collect();
+        let n: Vec<usize> = chunk.iter().map(|d| pieces(&d.built)).collect();
         for tier in 0..3 {
-            let row = &n[tier * 3..tier * 3 + 3];
+            let what = &chunk[tier * 3].what;
+            let row = &built[tier * 3..tier * 3 + 3];
             assert!(
                 row.iter().all(|&k| k == row[0]),
-                "{}: wear changed the part count {row:?}",
-                chunk[tier * 3].what
+                "{what}: wear changed the part count {row:?}"
+            );
+            let row = &n[tier * 3..tier * 3 + 3];
+            assert!(
+                row.is_sorted(),
+                "{what}: wear took something off her: {row:?} pieces"
             );
         }
         assert!(
@@ -529,6 +647,53 @@ fn she_stands_under_the_air_draft_and_inside_the_mouth() {
         let (w, h) = (b.max.x - b.min.x, b.max.y - b.min.y);
         assert!(h < AIR_DRAFT_CAP, "{what}: {h:.3} m tall");
         assert!(w < GATEWAY_MOUTH, "{what}: {w:.3} m wide");
+    }
+}
+
+/// What is drawn on her is dress: her box is measured without it, so it is
+/// held to her box here - no pattern, load, flag or lamp may stand out of it
+/// by more than a hand (on the hybrid, whose terrace lies on her very crown,
+/// no lemon tree by more than a child's height), nor under her keel at all,
+/// for she lands on it - and
+/// to the gate with everything on, in every theme's dress on every errand.
+#[test]
+fn her_dress_stays_in_her_box() {
+    use super::super::{AIR_DRAFT_CAP, GATEWAY_MOUTH};
+    /// How far a drawing may stand out of the box, over and to the sides.
+    const HAND: f32 = 0.06;
+    const CHILD: f32 = 0.24;
+    for Drawn {
+        craft: t,
+        built,
+        what,
+        ..
+    } in every_drawn().into_iter().chain(every_dress())
+    {
+        let b = swept_bounds(&built);
+        let (lo, hi) = (touch::lowest(&built), touch::highest(&built));
+        let wide = touch::widest(&built);
+        assert!(
+            lo > b.min.y - 0.004,
+            "{what}: something drawn hangs {:.3} m under her keel",
+            b.min.y - lo
+        );
+        assert!(
+            hi < b.max.y
+                + if t == AirshipType::Hybrid {
+                    CHILD
+                } else {
+                    HAND
+                },
+            "{what}: something drawn stands {:.3} m over her",
+            hi - b.max.y
+        );
+        assert!(
+            wide < b.max.x - b.min.x + 2.0 * HAND,
+            "{what}: she draws {wide:.3} m wide in a box of {:.3}",
+            b.max.x - b.min.x
+        );
+        assert!(hi - lo < AIR_DRAFT_CAP, "{what}: {:.3} m tall", hi - lo);
+        assert!(wide < GATEWAY_MOUTH, "{what}: {wide:.3} m wide");
     }
 }
 
@@ -748,7 +913,7 @@ fn every_type_has_her_box_set_by_the_parts_that_should_set_it() {
                 let Some(setters) = box_setters(t, &ctx) else {
                     continue;
                 };
-                let built = craft(t).build(&ctx, &plan);
+                let built = craft(t).build(&ctx, &SkyKit::for_seed(ctx.seed), &plan);
                 let b = swept_bounds(&built);
                 let what = format!(
                     "a {} m {}, fineness {}, {}",
@@ -791,6 +956,78 @@ fn every_type_has_her_box_set_by_the_parts_that_should_set_it() {
                     );
                 }
             }
+        }
+    }
+}
+
+/// Prints the box and the mass scale of every airship seed.
+#[test]
+#[ignore]
+fn probe_her_box() {
+    for s in airship_seeds(3000) {
+        let (_, half, hull) = feel_and_box(s);
+        println!("BOX {s} {half:?} {hull:?}");
+    }
+}
+
+/// Prints what every type weighs in every dress (bytes): her record, and
+/// the length of every grammar in it - one past 16,384 is cut off by the
+/// sanitiser.
+#[test]
+#[ignore]
+fn probe_what_her_dress_weighs() {
+    use crate::pds::record_size::serialized_record_bytes;
+    fn books(g: &Generator, out: &mut Vec<usize>) {
+        if let GeneratorKind::Shape { grammar_source, .. } = &g.kind {
+            out.push(grammar_source.len());
+            if std::env::var("GRAMMAR").is_ok() {
+                println!("GRAMMAR\n{grammar_source}\nEND");
+            }
+        }
+        for child in &g.children {
+            books(child, out);
+        }
+    }
+    for Drawn { built, what, .. } in every_dress() {
+        let mut lengths = Vec::new();
+        books(&built, &mut lengths);
+        let bytes = serialized_record_bytes(&built).expect("serializes");
+        println!("WEIGHS {bytes} {what} {lengths:?}");
+    }
+}
+
+/// Prints what each part of every type is and how many triangles it draws:
+/// where a hull's facets go.
+#[test]
+#[ignore]
+fn probe_where_an_airship_spends_her_triangles() {
+    use crate::world_builder::build_primitive_mesh;
+    fn walk(g: &Generator, name: &str, out: &mut Vec<(usize, String)>) {
+        let n = match g.kind.shape_def() {
+            Some(def) => def.triangles().len(),
+            None if matches!(g.kind, GeneratorKind::ParticleSystem(_)) => 0,
+            None => {
+                let mesh = build_primitive_mesh(&g.kind).mesh;
+                mesh.indices().map_or(0, |i| i.len() / 3)
+            }
+        };
+        let kind: String = format!("{:?}", g.kind).chars().take(40).collect();
+        out.push((n, format!("{name} {kind}")));
+        for (i, child) in g.children.iter().enumerate() {
+            walk(child, &format!("{name}/{i}"), out);
+        }
+    }
+    for t in AirshipType::ALL {
+        let drawn = every_dress().into_iter().find(|d| d.craft == t);
+        let mut out = Vec::new();
+        walk(&drawn.expect("a dress").built, "0", &mut out);
+        println!(
+            "SPENT {} {}",
+            t.label(),
+            out.iter().map(|o| o.0).sum::<usize>()
+        );
+        for (n, what) in out.iter().filter(|o| o.0 >= 400) {
+            println!("SPENT   {n} {what}");
         }
     }
 }

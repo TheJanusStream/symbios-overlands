@@ -7,13 +7,18 @@
 //! nothing, so every part is laid relative to its hub and the hub stands
 //! unturned - the skiffs' road-wheel idiom (#1604).
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
+
+use bevy::math::{Quat, Vec3};
 
 use crate::pds::generator::Generator;
 use crate::pds::{Fp, Spin, SpinTerm};
 
 use super::super::super::common::{cuboid, cylinder, id_quat, prim, quat_x, quat_xyzw, quat_z};
+use super::super::super::craftwork::air_loads::{blade_paint, rotor_head, swash_plate};
+use super::super::super::craftwork::{UPRIGHT, Work, stock};
 use super::super::{HelicopterColours, PodPlan, dim};
+use super::Fit;
 use super::tail::FIN;
 
 /// The main rotor's turn (degrees a second): three turns a second, and two
@@ -67,7 +72,8 @@ fn rotor(
 
 /// The mast, from inside the roof fairing up into the rotor head, and the
 /// main rotor on it: the head, its yoke and two blades, turning about `+Y`.
-pub(super) fn main_rotor(kids: &mut Vec<Generator>, plan: &PodPlan, c: &HelicopterColours) {
+pub(super) fn main_rotor(kids: &mut Vec<Generator>, f: &Fit) {
+    let (plan, c) = (f.plan, f.c);
     let (foot, top) = (plan.crown(MAST_Z) - 0.04, mast_top(plan));
     kids.push(prim(
         cylinder(
@@ -106,6 +112,30 @@ pub(super) fn main_rotor(kids: &mut Vec<Generator>, plan: &PodPlan, c: &Helicopt
             quat_xyzw(quat_x((side * 4.0).to_radians())),
         ));
     }
+    // What holds the blades, and the paint on them, turning with them.
+    let coats = [f.p.metal, f.p.dark, f.p.metal];
+    let mut gear = Work::new();
+    gear.put(
+        &rotor_head(
+            coats,
+            2,
+            plan.len(0.30),
+            [0.072, PLATE].map(|v| plan.len(v)),
+        ),
+        Vec3::ZERO,
+        Quat::IDENTITY,
+    );
+    let paint = blade_paint(
+        [f.p.accent, f.p.metal],
+        plan.len(1.51),
+        plan.len(0.075),
+        dim(plan.len(0.012)),
+    );
+    for (half, twist) in [(0.0f32, 4.0f32), (PI, -4.0)] {
+        let turn = Quat::from_rotation_x(twist.to_radians()) * Quat::from_rotation_y(half);
+        gear.put(&paint, Vec3::ZERO, turn);
+    }
+    parts.push(gear.here());
     kids.push(rotor(
         plan,
         plan.at(0.0, top, MAST_Z),
@@ -114,6 +144,25 @@ pub(super) fn main_rotor(kids: &mut Vec<Generator>, plan: &PodPlan, c: &Helicopt
         parts,
         c,
     ));
+}
+
+/// How far under the head her swash plate is (prototype frame).
+const PLATE: f32 = 0.068;
+
+/// The swash plate that tilts the disc, round the mast under the head, and
+/// the boot the mast stands in. They stand still.
+pub(super) fn controls(w: &mut Work, f: &Fit) {
+    let plan = f.plan;
+    let coats = [f.p.metal, f.p.dark, stock::LIME];
+    let plate = swash_plate(coats, plan.len(0.075), plan.len(0.085));
+    let at = f.v(0.0, mast_top(plan) - PLATE, MAST_Z);
+    w.put(&plate, at, Quat::IDENTITY).drum(
+        f.p.dark,
+        [plan.len(0.075), plan.len(0.050)],
+        plan.at(0.0, plan.crown(MAST_Z) + 0.075, MAST_Z),
+        UPRIGHT,
+        0.35,
+    );
 }
 
 /// Where the tail rotor's hub stands: off the fin's centreline to her right
@@ -141,7 +190,8 @@ const TAIL_CAP_IN: f32 = 0.025;
 
 /// The tail rotor on the fin's right-hand face: a gearbox cap along its
 /// shaft and two blades along `Y`, turning about `X`.
-pub(super) fn tail_rotor(kids: &mut Vec<Generator>, plan: &PodPlan, c: &HelicopterColours) {
+pub(super) fn tail_rotor(kids: &mut Vec<Generator>, f: &Fit) {
+    let (plan, c) = (f.plan, f.c);
     let (z, _) = FIN;
     // The cap runs from outboard of the blades into the fin, so the rotor is
     // carried by a shaft rather than hung in the air beside it.
@@ -165,6 +215,22 @@ pub(super) fn tail_rotor(kids: &mut Vec<Generator>, plan: &PodPlan, c: &Helicopt
             id_quat(),
         ));
     }
+    let mut gear = Work::new();
+    let long = plan.len(0.26);
+    for side in [-1.0f32, 1.0] {
+        let size = [plan.len(0.016), plan.len(0.036), plan.len(0.039)];
+        gear.block(
+            f.p.accent,
+            size,
+            [0.0, side * (long - plan.len(0.020)), 0.0],
+        )
+        .block(
+            f.p.metal,
+            [plan.len(0.022), plan.len(0.060), plan.len(0.030)],
+            [0.0, side * plan.len(0.040), 0.0],
+        );
+    }
+    parts.push(gear.here());
     kids.push(rotor(
         plan,
         plan.at(TAIL_ROTOR_X, TAIL_ROTOR_Y, z),

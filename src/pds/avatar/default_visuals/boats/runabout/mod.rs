@@ -11,6 +11,15 @@
 //! a quarter of it). See [`hull`] for the polygon section that makes her
 //! chines.
 //!
+//! On that hull she is fitted out as whoever keeps her would have her
+//! ([`RunaboutKit`]): the launch in planked mahogany with pale caulking,
+//! chrome and pleated hide; the skimmer in panels, smoked glass and lines of
+//! light, with a shark's face, a deep-sea creature's or a rocket's paint
+//! ([`Dress`]); the catamaran in non-skid with a trampoline between her bows
+//! and paw prints up her deck. That trim is drawn with the pen of
+//! [`craftwork`](super::super::craftwork), and her errand ([`errand`]) says
+//! what is stowed aboard.
+//!
 //! The shape was agreed by render before any of this was written (#1359
 //! rules 1, 12 and 14): `target/dump/vehicles2026-09/runabout/runabout.py`
 //! is the python twin this module was ported from, node for node.
@@ -18,16 +27,131 @@
 mod catamaran;
 mod coastal;
 mod dressing;
+pub(super) mod errand;
 mod hull;
 mod skimmer;
+mod stowage;
+mod trim;
 
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
-use crate::seeded_defaults::{BoatBlueprint, ParticleAura, RunaboutVariant};
+use crate::seeded_defaults::avatar::mood::Mood;
+use crate::seeded_defaults::scene::ThemeArchetype;
+use crate::seeded_defaults::{AvatarCharacter, BoatBlueprint, ParticleAura, RunaboutVariant};
 
+use super::super::craftwork::{Coat, Work, stock, thrift};
 use super::profile::{FinlessForm, HullProfile, SheerLaw};
 use super::{BoatCraft, BoatFeel, BoatIdle, Propulsion, RunaboutColours, runabout_colours};
+use errand::Errand;
 use hull::{HULL_HOLLOW, line, sole_depth};
+
+/// The boat the hand's measures in this folder were drawn on (m).
+const DRAWN_AT: f32 = 2.8;
+
+/// Whose face a skimmer wears.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Dress {
+    /// Eyes, teeth, gills and a fin on her back.
+    Shark,
+    /// Something from very deep down: slit eyes, rows of lit spots, a whip
+    /// of a tail with a lamp on it.
+    Deep,
+    /// A chequered band and two stripes, for a boat that has seen a launch
+    /// pad.
+    Rocket,
+}
+
+impl Dress {
+    #[cfg(test)]
+    pub(super) const ALL: [Self; 3] = [Self::Shark, Self::Deep, Self::Rocket];
+
+    fn for_style(style: ThemeArchetype) -> Self {
+        match style {
+            ThemeArchetype::AlienOrganic | ThemeArchetype::AlienMonolithic => Self::Deep,
+            ThemeArchetype::SpaceOutpost => Self::Rocket,
+            _ => Self::Shark,
+        }
+    }
+}
+
+/// What her owner's theme and her seed put aboard her beyond the variant. A
+/// named value, so that a guard can build any of them without finding a seed
+/// that rolls it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct RunaboutKit {
+    pub(super) mood: Mood,
+    pub(super) dress: Dress,
+    pub(super) errand: Errand,
+}
+
+impl RunaboutKit {
+    pub(super) fn for_seed(seed: u64) -> Self {
+        let style = AvatarCharacter::for_seed(seed).style;
+        Self {
+            mood: Mood::of(style),
+            dress: Dress::for_style(style),
+            errand: Errand::for_style(style, seed),
+        }
+    }
+}
+
+/// The coats of her drawings, off her livery.
+struct Paints {
+    hull: Coat,
+    deck: Coat,
+    /// Her benches' hide, and the one it goes in turn with.
+    hide: Coat,
+    cream: Coat,
+    bright: Coat,
+    /// Identity: her lines' accent, as paint and as light.
+    accent: Coat,
+    glow: Coat,
+    wood: Coat,
+    canvas: Coat,
+}
+
+impl Paints {
+    fn new(c: &RunaboutColours) -> Self {
+        let hide = Coat::like(&c.upholstery);
+        let cream = Coat::new([0.80, 0.74, 0.60], 0.62);
+        Self {
+            hull: Coat::like(&c.topsides),
+            deck: Coat::like(&c.deck),
+            hide,
+            cream: cream.clear_of(hide, hide.shade(0.45)),
+            bright: Coat::like(&c.chrome),
+            accent: Coat::like(&c.boot),
+            glow: Coat::like(&c.glow),
+            wood: Coat::like(&c.wheel),
+            canvas: Coat::like(&c.canvas).clear_of(stock::LIME, Coat::like(&c.boot)),
+        }
+    }
+}
+
+/// One runabout as every part of her reads her.
+struct Fit<'a> {
+    hull: &'a HullProfile,
+    c: &'a RunaboutColours,
+    p: &'a Paints,
+    ctx: &'a PartCtx,
+    /// Her size over [`DRAWN_AT`].
+    k: f32,
+    kit: RunaboutKit,
+}
+
+/// Her drawings, by what is painted alike.
+struct Pens {
+    /// What is laid on her skin: the planks of a deck, or what a skimmer is
+    /// got up as. A book of its own: with the fittings it would be a longer
+    /// grammar than a record keeps of one.
+    skin: Work,
+    /// Chrome, seams and lines: what is fixed to the hull.
+    trim: Work,
+    /// Benches, dash and floor.
+    cabin: Work,
+    /// What she carries.
+    goods: Work,
+}
 
 /// Every runabout's deck line: lowest at the transom, the rise gathering
 /// forward as `(zf + 0.5)^1.6`, as a runabout's foredeck sweeps up to her
@@ -58,13 +182,8 @@ trait Launch {
     fn form(&self) -> &'static LaunchForm;
 
     /// Draw her into the root's children, in true metres, bow `+Z`.
-    fn build(
-        &self,
-        kids: &mut Vec<Generator>,
-        hull: &HullProfile,
-        c: &RunaboutColours,
-        ctx: &PartCtx,
-    );
+    /// Her drawings go through the pens, and are bound when she is whole.
+    fn build(&self, kids: &mut Vec<Generator>, w: &mut Pens, f: &Fit);
 
     /// Her overall beam (m) - what her collider is as wide as.
     fn overall_beam(&self, hull: &HullProfile) -> f32 {
@@ -110,7 +229,12 @@ impl BoatCraft for Runabout {
     }
 
     fn build(&self, ctx: &PartCtx, hull: &HullProfile) -> Generator {
-        build_variant(ctx, hull, RunaboutVariant::for_seed(ctx.seed))
+        build_variant(
+            ctx,
+            hull,
+            RunaboutVariant::for_seed(ctx.seed),
+            RunaboutKit::for_seed(ctx.seed),
+        )
     }
 
     fn feel(&self) -> BoatFeel {
@@ -174,18 +298,43 @@ pub(super) fn profile_of(bp: &BoatBlueprint, v: RunaboutVariant) -> HullProfile 
     HullProfile::finless(bp, &form.planing, form.plan)
 }
 
+/// How many coats all of her drawings may bring: a coat is a draw.
+const MOST_COATS: usize = 12;
+
 /// The runabout on a named variant, dressed for the tiers `ctx` carries -
 /// what [`Runabout::build`] draws with the seed's own variant, and what the
 /// guards sweep every variant through.
-pub(super) fn build_variant(ctx: &PartCtx, hull: &HullProfile, v: RunaboutVariant) -> Generator {
+pub(super) fn build_variant(
+    ctx: &PartCtx,
+    hull: &HullProfile,
+    v: RunaboutVariant,
+    kit: RunaboutKit,
+) -> Generator {
     let c = runabout_colours(ctx, v);
+    let p = Paints::new(&c);
     let l = launch(v);
     let mut root = l.root(hull, &c);
-    l.build(&mut root.children, hull, &c, ctx);
+    let [skin, trim, cabin, goods] = std::array::from_fn(|_| Work::new());
+    let mut pens = Pens {
+        skin,
+        trim,
+        cabin,
+        goods,
+    };
+    let f = Fit {
+        hull,
+        c: &c,
+        p: &p,
+        ctx,
+        k: hull.loa / DRAWN_AT,
+        kit,
+    };
+    l.build(&mut root.children, &mut pens, &f);
+    let drawn = [pens.skin, pens.trim, pens.cabin, pens.goods];
+    root.children.extend(thrift(&drawn, MOST_COATS));
     root
 }
 
-/// Her overall beam on a named variant - the guards' width sweep.
 #[cfg(test)]
 pub(super) fn overall_beam_of(hull: &HullProfile, v: RunaboutVariant) -> f32 {
     launch(v).overall_beam(hull)

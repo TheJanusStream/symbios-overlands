@@ -22,9 +22,7 @@ use crate::pds::generator::{Generator, GeneratorKind};
 use crate::pds::texture::SovereignMaterialSettings;
 use crate::pds::types::{Fp2, Fp3};
 
-use super::super::common::{
-    bevel, cuboid, id_quat, lathe, prim, quat_x, quat_xyzw, spine, with_cut,
-};
+use super::super::common::{bevel, id_quat, lathe, prim, quat_x, quat_xyzw, spine, with_cut};
 use super::dim;
 use super::profile::HullProfile;
 
@@ -169,11 +167,6 @@ pub(super) fn panel(
         at,
         quat_xyzw(rotation),
     )
-}
-
-/// A plain box.
-pub(super) fn box_at(size: [f32; 3], m: &SovereignMaterialSettings, at: [f32; 3]) -> Generator {
-    prim(cuboid(size.map(dim), m.clone()), at, id_quat())
 }
 
 /// A turned part, optionally bored.

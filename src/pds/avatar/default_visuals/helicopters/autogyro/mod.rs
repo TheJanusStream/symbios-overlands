@@ -15,8 +15,10 @@
 //! ([`PodPlan::at`] maps it to the drawn one). She is true metres at the
 //! nominal blueprint, crankcase nose to tail post.
 //!
-//! [`fuselage`] draws the fuselage and the skins laid on it - the cheat line
-//! and the two cockpits; [`engine`] the radial in its cowl ring, the exhaust
+//! [`fuselage`] draws the fuselage, open where her cockpits are, and the
+//! cheat line; [`cockpits`] what is in those two and round them; [`fittings`]
+//! what her engine, her pylon, her wheels and her skin carry; [`stowage`]
+//! what she is out with; [`engine`] the radial in its cowl ring, the exhaust
 //! stack and the airscrew; [`rotor`] the rotor's housing, the pylon and the
 //! rotor; [`gear`] the mains and the tail wheel; [`tail`] the stabiliser,
 //! its end plates, the fin and the lights; [`dressing`] the ladder of
@@ -41,9 +43,9 @@
 //! Five changes, each a fleet rule's, a guard's or an owner decision's:
 //!
 //! 1. The cheat line is the seeded ACCENT (the identity rule #1365) and the
-//!    cockpit wells the fleet's lit window - the tertiary's light, held off
-//!    her fuselage's colour - as the biplane's are
-//!    ([`super::AutogyroColours`]), where the prototype drew the line in the
+//!    cockpits' light the fleet's lit window - the tertiary's light, held off
+//!    her fuselage's colour ([`super::AutogyroColours`]): on two wells the
+//!    biplane's way once, on her dials since the redraw, where the prototype drew the line in the
 //!    trim colour and picked one light per scheme by eye.
 //! 2. The airscrew gains 76 degrees a second for each metre a second, not
 //!    the biplane's 55 the prototype drew (#1624 Q-I): so it reaches the
@@ -60,12 +62,15 @@
 //!    she stands ([`PROFILE`]'s datum), where the prototype hung it on the
 //!    LEVEL fuselage's centreline before the turn: 2 cm under the crown.
 
+mod cockpits;
 mod dressing;
 mod engine;
+mod fittings;
 mod fuselage;
 mod gear;
 mod rotor;
 mod stance;
+mod stowage;
 mod tail;
 
 #[cfg(test)]
@@ -79,10 +84,14 @@ pub(super) use stance::{GROUND_DEG, draw_level};
 
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
-use crate::seeded_defaults::{HelicopterBlueprint, OrnatenessTier, ParticleAura};
+use crate::seeded_defaults::{HelicopterBlueprint, HelicopterType, OrnatenessTier, ParticleAura};
 
 use super::super::Propulsion;
 use super::super::common::{cuboid, id_quat, prim};
+use super::super::craftwork::Work;
+use super::super::craftwork::{air_loads::Shell, thrift};
+use super::fit::{COATS, Paints};
+use super::sortie::Outing;
 use super::{
     AutogyroColours, HelicopterCraft, HelicopterFeel, HelicopterIdle, PodPlan, PodProfile,
     autogyro_colours, dim,
@@ -169,8 +178,12 @@ impl HelicopterCraft for Autogyro {
         plan.with_nose_reach(nose).with_tail_reach(tail)
     }
 
-    fn build(&self, ctx: &PartCtx, plan: &PodPlan) -> Generator {
-        build_dressed(ctx, plan)
+    fn kind(&self) -> HelicopterType {
+        HelicopterType::Autogyro
+    }
+
+    fn build_out(&self, ctx: &PartCtx, plan: &PodPlan, out: Outing) -> Generator {
+        build_dressed(ctx, plan, out)
     }
 
     fn feel(&self) -> HelicopterFeel {
@@ -229,16 +242,63 @@ impl HelicopterCraft for Autogyro {
     }
 }
 
-/// The autogyro dressed for the tiers `ctx` carries - what
-/// [`Autogyro::build`] draws, and what the guards sweep every tier through:
-/// drawn level, then stood on her three wheels.
-pub(super) fn build_dressed(ctx: &PartCtx, plan: &PodPlan) -> Generator {
+/// One machine as every part of her reads her.
+type Fit<'a> = super::fit::Fit<'a, AutogyroColours>;
+
+/// The autogyro dressed for the tiers `ctx` carries and sent out on `out` -
+/// what [`Autogyro::build_out`] draws, and what the guards sweep every tier,
+/// mood and sortie through: drawn level, then stood on her three wheels.
+///
+/// What is swept or turned, what carries a light and what turns is a prim
+/// ([`draw`]), and her box is measured off those; the rest is drawn and bound
+/// by what shares its coats. What lies on her skin comes after her stance,
+/// on the skin as it stands: a flattened sweep's rings do not lean with it.
+pub(super) fn build_dressed(ctx: &PartCtx, plan: &PodPlan, out: Outing) -> Generator {
     let c = autogyro_colours(ctx);
+    let p = Paints::new(
+        [
+            &c.body, &c.trim, &c.stripe, &c.metal, &c.dark, &c.glass, &c.lamp,
+        ],
+        out.mood,
+        ctx.ornateness,
+    );
+    let k = plan.len(1.0);
+    let level = Shell::new(&plan.pod_sweep(0.0), plan.section(), fuselage::FUSE_RES);
+    let standing = stance::shell(plan);
+    let fit = |shell| Fit {
+        plan,
+        shell,
+        c: &c,
+        p: &p,
+        k,
+        room: k * plan.girth() / 1.22,
+        out,
+        wear: ctx.wear,
+    };
+    let (f, s) = (fit(&level), fit(&standing));
     // Root: a hidden hub at her box's middle, buried in her fuselage.
     let side = dim(plan.len(HUB_CUBE));
     let mut root = prim(cuboid([side; 3], c.dark.clone()), [0.0; 3], id_quat());
-    draw(&mut root.children, plan, &c, ctx.ornateness);
-    stance::stand(&mut root.children, plan);
+    let kids = &mut root.children;
+    draw(kids, plan, &c, ctx.ornateness);
+    fittings::turning(kids, &f);
+
+    let (mut works, mut inside, mut goods) = (Work::new(), Work::new(), Work::new());
+    rotor::pylon(&mut works, &f);
+    gear::legs(&mut works, &f);
+    fittings::works(&mut works, &f);
+    cockpits::screens(&mut works, &f);
+    stowage::rack(&mut works, &f);
+    cockpits::inside(&mut inside, &f);
+    stowage::stow(&mut goods, &f);
+    kids.extend(thrift(&[works, inside, goods], COATS));
+    stance::stand(kids, plan);
+
+    let mut outside = Work::new();
+    fittings::skin(&mut outside, &s);
+    cockpits::rims(&mut outside, &s);
+    fittings::mended(&mut outside, &s);
+    kids.extend(thrift(&[outside], COATS));
     root
 }
 
@@ -255,12 +315,10 @@ fn draw(
 ) {
     fuselage::fuselage(kids, plan, c);
     fuselage::skins(kids, plan, c);
-    fuselage::cockpits(kids, plan, c);
     engine::radial(kids, plan, c);
     engine::exhaust(kids, plan, c);
     engine::airscrew(kids, plan, c);
     rotor::housing(kids, plan, c);
-    rotor::pylon(kids, plan, c);
     rotor::rotor(kids, plan, c);
     gear::mains(kids, plan, c);
     gear::tail_wheel(kids, plan, c);

@@ -12,9 +12,15 @@
 //!   every tier (PostApoc, WildWest).
 //!
 //! [`frame`] draws the tube frame, the backbone that is her root, and her
-//! lamps; [`cockpit`] the pod and the seats; [`engine`] the flat four and its
-//! swept stinger; [`running_gear`] the suspension and the wheels; and
-//! [`dressing`] the ladder of secondary masses by ornateness and wear.
+//! lamps; [`cockpit`] the pod, the seats and the dash; [`engine`] the flat
+//! four and its swept stinger; [`running_gear`] the suspension and the
+//! wheels; [`panels`] her bonnet and flanks and what her theme has painted on
+//! them; [`dressing`] the ladder of secondary masses by ornateness and wear;
+//! and [`stowage`] what she carries on her [`errand`].
+//!
+//! All of it but what is swept or turned large, lit or turning is drawn with
+//! the craft's pen ([`craftwork`](super::super::craftwork)) and bound into a
+//! few parts: her frame, her engine and her cargo are one draw a colour.
 //!
 //! # The plan idiom, for a frame
 //!
@@ -41,31 +47,38 @@
 //! ON the tube's own drawn centreline by sampling the Catmull-Rom the mesher
 //! draws it with. Shorten a rail to its ends and the machine falls apart.
 //!
-//! The shape was prototyped in generator JSON and agreed by the owner on its
-//! renders before any of this was written (#1374, #1359 rules 1, 12 and 14):
-//! `target/dump/vehicles2026-09/buggy/buggy.py` is its python twin, and the
-//! port was checked node for node against it.
+//! Her proportions were prototyped in generator JSON and agreed by the owner
+//! on its renders (#1374, #1359 rules 1, 12 and 14); what is drawn on them
+//! was redrawn on 2026-12-23.
 
 mod cockpit;
 mod dressing;
 mod engine;
+pub(super) mod errand;
 mod frame;
+mod panels;
 mod running_gear;
+mod stowage;
 
 use std::f32::consts::FRAC_PI_2;
 
-use crate::pds::avatar::livery::buggy_colours;
+use crate::pds::avatar::livery::{BuggyColours, buggy_colours};
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
-use crate::seeded_defaults::{BuggyVariant, ParticleAura, SkiffBlueprint, WearTier};
+use crate::seeded_defaults::{
+    AvatarCharacter, BuggyVariant, OrnatenessTier, ParticleAura, SkiffBlueprint, ThemeArchetype,
+    WearTier,
+};
 
 use super::super::Propulsion;
-use super::super::common::{quat_x, quat_z};
+use super::super::common::quat_z;
+use super::super::craftwork::{Coat, Work, coarse, stock, thrift};
 use super::plan::{Axle, BodyPlan};
 // The family's shape vocabulary, imported here so each part's
 // `use super::{line, ..}` resolves.
-use super::shape::{board, line, rim_profile, solid, sweep, tyre_profile};
+use super::shape::{line, rim_profile, solid, sweep, tyre_profile};
 use super::{Shiver, SkiffCraft, SkiffFeel, SkiffIdle, dim};
+use errand::BuggyErrand;
 use frame::Frame;
 
 /// The frame's depth per unit half-width - see [`BodyPlan::section`]. As
@@ -140,8 +153,6 @@ const AXLES: &[Axle] = &[
 /// whip, the taped seat and the mismatched rim are all on it.
 const NEAR: f32 = 1.0;
 
-const UPRIGHT: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
-
 /// Which side of the centreline `x` is on - `+0.0` the right, as the twin
 /// has it.
 fn side(x: f32) -> f32 {
@@ -151,11 +162,6 @@ fn side(x: f32) -> f32 {
 /// A turned part laid with its axis outboard along x, on either side.
 fn outboard(x: f32) -> [f32; 4] {
     quat_z(-side(x) * FRAC_PI_2)
-}
-
-/// A turned part laid with its axis along +z, facing ahead.
-fn along_z() -> [f32; 4] {
-    quat_x(FRAC_PI_2)
 }
 
 /// A tyre's half-width (m) at radius `r` on the axle at station `z`: fat at
@@ -260,7 +266,11 @@ impl SkiffCraft for Buggy {
     }
 
     fn build(&self, ctx: &PartCtx, plan: &BodyPlan) -> Generator {
-        build_dressed(ctx, &with_variant(*plan, BuggyVariant::for_seed(ctx.seed)))
+        build_dressed(
+            ctx,
+            &with_variant(*plan, BuggyVariant::for_seed(ctx.seed)),
+            BuggyKit::for_seed(ctx.seed),
+        )
     }
 
     fn feel(&self) -> SkiffFeel {
@@ -324,24 +334,133 @@ impl SkiffCraft for Buggy {
     }
 }
 
-/// The buggy as `plan`'s variant, dressed for the tiers `ctx` carries - what
-/// [`Buggy::build`] draws with the seed's own variant, and what the guards
-/// sweep every variant through.
-///
-/// The order is the agreed prototype's, part for part, which is what lets a
-/// dump of this tree be checked node by node against it.
-pub(super) fn build_dressed(ctx: &PartCtx, plan: &BuggyPlan) -> Generator {
-    let c = buggy_colours(ctx, plan.variant);
-    let f = Frame::new(plan);
-    let battered = ctx.wear == WearTier::Battered;
-    let mut root = frame::backbone(&f, &c);
+/// What her owner's theme and her seed put on her beyond her variant: the
+/// world she is painted for and her errand. A named value, so that a guard
+/// can build any of them without a seed that rolls it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct BuggyKit {
+    pub(super) style: ThemeArchetype,
+    pub(super) errand: BuggyErrand,
+}
+
+impl BuggyKit {
+    pub(super) fn for_seed(seed: u64) -> Self {
+        let style = AvatarCharacter::for_seed(seed).style;
+        Self {
+            style,
+            errand: BuggyErrand::for_style(style, seed),
+        }
+    }
+}
+
+/// The coats of her drawings, off her livery.
+struct Paints {
+    frame: Coat,
+    pod: Coat,
+    seat: Coat,
+    tin: Coat,
+    alloy: Coat,
+    bright: Coat,
+    tyre: Coat,
+    /// The lugs of a tyre, a shade over its carcass, or no eye would find
+    /// them.
+    lug: Coat,
+    rim: Coat,
+    /// The rims' colour where it lies on her paint.
+    accent: Coat,
+    spring: Coat,
+    glass: Coat,
+    canvas: Coat,
+    stripe: Coat,
+    flag: Coat,
+    whip: Coat,
+    can: Coat,
+    can_red: Coat,
+    rust: Coat,
+    primer: Coat,
+    tape: Coat,
+}
+
+impl Paints {
+    fn new(c: &BuggyColours) -> Self {
+        let frame = Coat::like(&c.frame);
+        let tyre = Coat::like(&c.tyre);
+        let rim = Coat::like(&c.rim);
+        Self {
+            frame,
+            pod: Coat::like(&c.pod),
+            seat: Coat::like(&c.seat),
+            tin: Coat::like(&c.tin),
+            alloy: Coat::like(&c.alloy),
+            bright: Coat::like(&c.bright),
+            tyre,
+            lug: tyre.shade(1.7),
+            rim,
+            accent: rim.clear_of(frame, stock::LIME),
+            spring: Coat::like(&c.spring),
+            glass: Coat::like(&c.lamp),
+            canvas: Coat::like(&c.canvas),
+            stripe: Coat::like(&c.stripe),
+            flag: Coat::like(&c.pennant),
+            whip: Coat::like(&c.whip),
+            can: Coat::like(&c.can),
+            can_red: Coat::like(&c.can_red),
+            rust: Coat::like(&c.rust),
+            primer: Coat::like(&c.primer),
+            tape: Coat::like(&c.tape),
+        }
+    }
+}
+
+/// The buggy that a hand's measures were drawn on (m).
+const DRAWN_AT: f32 = 3.0;
+
+/// How many coats her drawings share at most: each one is a draw in every
+/// part it is in, and an errand brings a new one with every jug.
+const MOST_COATS: usize = 22;
+
+/// One buggy as every part of her reads her.
+struct Fit<'a> {
+    f: &'a Frame,
+    c: &'a BuggyColours,
+    p: &'a Paints,
+    /// Her length over [`DRAWN_AT`].
+    k: f32,
+    kit: BuggyKit,
+    o: OrnatenessTier,
+    wear: WearTier,
+}
+
+/// The buggy as `plan`'s variant in `kit`, dressed for the tiers `ctx`
+/// carries - what [`Buggy::build`] draws with the seed's own, and what the
+/// guards sweep every variant through.
+pub(super) fn build_dressed(ctx: &PartCtx, plan: &BuggyPlan, kit: BuggyKit) -> Generator {
+    let c = &buggy_colours(ctx, plan.variant);
+    let f = &Frame::new(plan);
+    let fit = &Fit {
+        f,
+        c,
+        p: &Paints::new(c),
+        k: f.l / DRAWN_AT,
+        kit,
+        o: ctx.ornateness,
+        wear: ctx.wear,
+    };
+    let mut root = frame::backbone(f, c);
     let kids = &mut root.children;
-    frame::build(kids, &f, &c);
-    cockpit::build(kids, &f, &c, battered);
-    engine::build(kids, &f, &c, battered);
-    running_gear::suspension(kids, &f, &c);
-    running_gear::wheels(kids, &f, &c, ctx.wear != WearTier::Pristine);
-    frame::lamps(kids, &f, &c);
-    dressing::dress(kids, &f, &c, ctx.ornateness);
+    let [mut frame, mut works, mut dress, mut goods] = [(); 4].map(|()| Work::new());
+    frame::build(&mut frame, fit);
+    panels::flanks(&mut frame, fit);
+    panels::nose(&mut frame, fit);
+    kids.push(coarse(panels::bonnet(fit), 3));
+    kids.push(coarse(cockpit::pod(fit), 3));
+    cockpit::build(&mut dress, fit);
+    engine::build(&mut works, fit);
+    running_gear::suspension(&mut works, fit);
+    running_gear::wheels(kids, fit);
+    frame::lamps(kids, &mut works, fit);
+    dressing::dress(&mut dress, fit);
+    stowage::load(kids, &mut goods, fit);
+    kids.extend(thrift(&[frame, works, dress, goods], MOST_COATS));
     root
 }

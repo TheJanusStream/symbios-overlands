@@ -1,175 +1,404 @@
 //! The coachwork: three swept runs of one plan and the trim that runs along
 //! them, the radiator, the wings and the running boards that tie them to the
 //! body, the lamps, the bumper and the side exhaust.
+//!
+//! What is swept or turned is a prim. Louvres, straps, the door, the slats of
+//! the radiator, the ribs of the boards, the stays and the pipes out of the
+//! bonnet are drawn, and every one of them is seated with [`Fit::on`], the
+//! skin as the mesher draws it.
 
 use std::f32::consts::FRAC_PI_2;
 
+use bevy::math::{Quat, Vec3};
+
 use crate::pds::generator::Generator;
 use crate::pds::texture::SovereignMaterialSettings;
+use crate::pds::types::Fp3;
+use crate::seeded_defaults::avatar::mood::Mood;
+use crate::seeded_defaults::{OrnatenessTier, RoadsterTop};
 
-use super::super::super::common::{bevel, cuboid, id_quat, prim, quat_x, quat_xyzw};
-use super::super::{SkiffColours, dim};
+use super::super::super::common::{prim, quat_x, sweep, with_cut};
+use super::super::super::craftwork::machine_loads::{STRAP, band, wire};
+use super::super::super::craftwork::{UPRIGHT, Work, along, device, stock};
+use super::super::dim;
 use super::RoadsterPlan;
-use super::{SECTION, TUB_HOLLOW, WING_ARC, WING_R, WING_SCALE_X, line, sweep, turned};
+use super::{Fit, SECTION, TUB_HOLLOW, WING_ARC, WING_R, WING_SCALE_X, line, turned};
 use crate::pds::avatar::default_visuals::lights;
-
-/// How far the radiator's turned filler cap is seated into the shell it stands
-/// on, as a fraction of the length (#1367 defect 1).
-///
-/// It was authored with its base exactly ON the shell's top face - zero
-/// overlap - so whether it touched was decided by the connectedness guard's
-/// 1e-4 epsilon against the record's 0.1 mm rounding, seed by seed. On seed
-/// 134's saved record it touched nothing. A fifth of a percent of the length
-/// is contact by construction at every size.
-const CAP_SINK: f32 = 0.002;
 
 /// The side the mismatched wing is on: the near side, the one the play view's
 /// lit three-quarter looks at, where the side-mount spare also stands.
 pub(super) const NEAR_SIDE: f32 = -1.0;
 
-/// Bonnet, tub, scuttle, tail deck - and the three lines that run along them.
-pub(super) fn body(kids: &mut Vec<Generator>, plan: &RoadsterPlan, c: &SkiffColours) {
+/// A run of the body: a sweep on the datum, squashed to the family's section.
+fn run(
+    points: &[([f32; 3], f32)],
+    cut: [f32; 2],
+    hollow: f32,
+    material: SovereignMaterialSettings,
+) -> Generator {
+    let path: Vec<([f32; 3], f32)> = points.iter().map(|&(p, r)| (p, dim(r))).collect();
+    let mut node = prim(
+        with_cut(sweep(&path, 16, 3, material), cut, [0.0, 1.0], hollow),
+        [0.0; 3],
+        UPRIGHT,
+    );
+    node.transform.scale = Fp3([1.0, SECTION, 1.0]);
+    node
+}
+
+/// Bonnet, tub, scuttle, tail deck, and the coachline along either flank.
+pub(super) fn body(kids: &mut Vec<Generator>, f: &Fit) {
+    let (plan, c) = (f.plan, f.c);
     let l = plan.length;
-    let s = [1.0, SECTION, 1.0];
     let (cockpit_aft, cockpit_fwd) = plan.cockpit_z();
     // Bonnet: a full swept barrel from the cowl forward, tapering to the
     // radiator. No path cut - a bonnet is closed all round.
-    kids.push(sweep(
+    kids.push(run(
         &plan.run(plan.cowl_z(), plan.nose_z()),
-        26,
-        s,
         [0.0, 1.0],
         0.0,
         c.paint.clone(),
     ));
     // Tub: the LOWER half-pipe, bored. The cut rim IS the coaming and the bore
     // IS the footwell, so the cockpit is a real hollow rather than a seat
-    // standing on a lid - and it costs nothing, where the sloop had to plug
-    // her well with a solid because a sweep cannot be holed.
-    kids.push(sweep(
+    // standing on a lid.
+    kids.push(run(
         &plan.run(plan.tail_z(), plan.cowl_z()),
-        26,
-        s,
         [0.5, 1.0],
         TUB_HOLLOW,
         c.paint.clone(),
     ));
     // Scuttle ahead of the cockpit and tail deck behind it: UPPER half-pipes
     // over the SAME stations, so the decks meet the tub's rim flush.
-    kids.push(sweep(
+    kids.push(run(
         &plan.run(cockpit_fwd, plan.cowl_z()),
-        26,
-        s,
         [0.0, 0.5],
         0.0,
         c.paint.clone(),
     ));
-    kids.push(sweep(
+    let mut tail = run(
         &plan.run(plan.tail_z(), cockpit_aft),
-        26,
-        s,
         [0.0, 0.5],
         0.0,
-        c.paint.clone(),
-    ));
-    // Bonnet hinge bead along the bonnet's own crown, from the cowl to the
-    // radiator. Its stations still restate the roadster's cowl and nose,
-    // which every body here shares; a type with another bonnet reads them.
-    let bead: Vec<([f32; 3], f32)> = [0.082f32, 0.200, 0.320, 0.422]
-        .iter()
-        .map(|&zf| {
-            let z = zf * l;
-            ([0.0, plan.crown_at(z) + l * 0.0015, z], l * 0.0042)
-        })
-        .collect();
-    kids.push(line(&bead, 6, c.brightwork.clone()));
-    // Louvres: five pressed slots down each bonnet flank, seated ON the skin.
-    for side in [-1.0f32, 1.0] {
-        for k in 0..5 {
-            let z = (0.160 + k as f32 * 0.058) * l;
-            let y = plan.crown_at(z) * 0.18;
-            kids.push(prim(
-                cuboid(
-                    [dim(l * 0.0045), dim(l * 0.040), dim(l * 0.013)],
-                    c.machinery.clone(),
-                ),
-                [side * plan.side_at(z, y), y, z],
-                id_quat(),
-            ));
-        }
+        f.tail_deck.clone(),
+    );
+    if f.planked() {
+        tail =
+            super::super::super::craftwork::thrown(tail, crate::pds::generator::UvMapping::PlanarY);
     }
-    // The COACHLINE along each flank at the coaming line - the machine's one
-    // trim line and the first place the seed's own colour lands (#1365), with
-    // its centre ON the skin the way a boot stripe is, because a tube tangent
-    // to what it lies on stipples against it. On a period car this line is
-    // painted by hand rather than plated, which is why it carries a colour at
-    // all instead of being another length of brightwork. Its stations restate
-    // a span every body here is longer than.
+    kids.push(tail);
+    // The COACHLINE along each flank at the coaming line, with its centre ON
+    // the skin the way a boot stripe is, because a tube tangent to what it
+    // lies on stipples against it. It is where the seed's own colour lands.
     for side in [-1.0f32, 1.0] {
-        let strip: Vec<([f32; 3], f32)> = [-0.400f32, -0.200, 0.0, 0.200, 0.400]
+        let strip: Vec<([f32; 3], f32)> = [-0.400f32, -0.340, -0.270, -0.180, 0.0, 0.200, 0.400]
             .iter()
             .map(|&zf| {
                 let z = zf * l;
-                ([side * plan.side_at(z, 0.0), 0.0, z], l * 0.0080)
+                let at = f.on(z, side * FRAC_PI_2, 0.0).0;
+                (at.to_array(), l * 0.0060)
             })
             .collect();
         kids.push(line(&strip, 6, c.coachline.clone()));
     }
 }
 
-/// A bevelled pressed shell, a dark matrix and a turned filler cap.
-///
-/// A [`Bevel`](crate::pds::generator::GeneratorKind::Bevel)'s rounded edges run
-/// parallel to its Y extrusion axis, so the size is `[width, depth, height]`
-/// and the shell takes a quarter turn about x; authored the other way it lies
-/// flat across the nose like a tray (found by render, #1359).
-pub(super) fn radiator(kids: &mut Vec<Generator>, plan: &RoadsterPlan, c: &SkiffColours) {
+/// What is worked into the skin: the bonnet's hinge, its joints, louvres and
+/// strap, a door a side, and on a boat-tail's planks their caulked seams.
+pub(super) fn trim(w: &mut Work, f: &Fit) {
+    let (plan, p, k) = (f.plan, f.p, f.k);
+    let l = plan.length;
+    let (cowl, nose) = (plan.cowl_z(), plan.nose_z());
+    let along_skin = |a: f32, from: f32, to: f32, n: usize, off: f32| -> Vec<(Vec3, Vec3)> {
+        (0..=n)
+            .map(|i| f.on(from + (to - from) * i as f32 / n as f32, a, off))
+            .collect()
+    };
+    let round_skin = |z: f32, from: f32, to: f32, n: usize, off: f32| -> Vec<(Vec3, Vec3)> {
+        (0..=n)
+            .map(|i| f.on(z, from + (to - from) * i as f32 / n as f32, off))
+            .collect()
+    };
+    // The hinge along the crown and the joint at the cowl.
+    band(
+        w,
+        p.bright,
+        &along_skin(0.0, cowl, nose, 5, 0.002 * k),
+        [0.014 * k, 0.009 * k],
+    );
+    band(
+        w,
+        stock::SHADE,
+        &round_skin(cowl, -1.5, 1.5, 9, 0.001),
+        [0.007 * k, 0.005],
+    );
+    // Louvres: two banks a side, each a lip of the panel over its own slot.
+    let rows = 9;
+    for side in [-1.0f32, 1.0] {
+        for i in 0..rows {
+            let z = (0.112 + 0.0245 * i as f32) * l;
+            let (a, b) = (
+                f.on(z, side * 0.86, 0.003 * k),
+                f.on(z, side * 1.32, 0.003 * k),
+            );
+            let out = a.1 + b.1;
+            w.strip(p.body, [a.0, b.0], [0.026 * k, 0.012 * k], out);
+            let back = Vec3::NEG_Z * 0.0155 * k;
+            w.strip(
+                stock::SHADE,
+                [a.0.lerp(b.0, 0.04) + back, a.0.lerp(b.0, 0.96) + back],
+                [0.010 * k, 0.008 * k],
+                out,
+            );
+        }
+        // The door: its shut lines, its hinges and its handle.
+        let (aft, fwd) = (-0.236 * l, -0.082 * l);
+        let deep = 0.80;
+        let door = side * FRAC_PI_2;
+        for z in [aft, fwd] {
+            band(
+                w,
+                stock::SHADE,
+                &round_skin(z, door + side * 0.09, door + side * deep, 2, 0.0012),
+                [0.0055 * k, 0.005],
+            );
+        }
+        band(
+            w,
+            stock::SHADE,
+            &along_skin(door + side * deep, aft, fwd, 3, 0.0012),
+            [0.0055 * k, 0.005],
+        );
+        for t in [0.24f32, 0.62] {
+            let (at, out) = f.on(fwd, door + side * t, 0.0);
+            w.strip(
+                p.bright,
+                [at - Vec3::Z * 0.026 * k, at + Vec3::Z * 0.020 * k],
+                [0.016 * k, 0.018 * k],
+                out,
+            );
+        }
+        let (at, out) = f.on(aft + 0.036 * l, door + side * 0.26, 0.010 * k);
+        w.strip(
+            p.bright,
+            [at - Vec3::Z * 0.034 * k, at + Vec3::Z * 0.034 * k],
+            [0.012 * k, 0.010 * k],
+            out,
+        )
+        .bar(
+            p.bright,
+            (at + Vec3::Z * 0.022 * k + out * 0.004 * k).to_array(),
+            (at + Vec3::Z * 0.022 * k - out * 0.022 * k).to_array(),
+            0.0162 * k,
+        );
+    }
+    // A leather strap over the bonnet, buckled on the near side.
+    let z = 0.352 * l;
+    band(
+        w,
+        STRAP,
+        &round_skin(z, -1.60, 1.60, 10, 0.004 * k),
+        [0.030 * k, 0.010 * k],
+    );
+    let (at, out) = f.on(z, NEAR_SIDE * 0.62, 0.012 * k);
+    let run = f.on(z, NEAR_SIDE * 0.70, 0.012 * k).0 - at;
+    w.strip(
+        p.bright,
+        [at - run * 0.7, at + run * 0.7],
+        [0.044 * k, 0.010 * k],
+        out,
+    );
+    // The filler on the tail deck: a brass cap with its lever.
+    if plan.bench_z().is_none() {
+        let (at, out) = f.on(plan.cockpit_z().0 - 0.032 * l, 0.62, 0.0);
+        w.drum(
+            p.bright,
+            [0.026 * k, 0.030 * k],
+            at.to_array(),
+            along(out),
+            0.12,
+        );
+    }
+}
+
+/// The outline of a mood's radiator, its right half from the foot to the
+/// crown, in a square of -1 to 1.
+fn face_of(mood: Mood) -> [[f32; 2]; 6] {
+    match mood {
+        // A horseshoe.
+        Mood::Regal | Mood::Coastal | Mood::Buccaneer => [
+            [0.44, -1.0],
+            [0.78, -0.72],
+            [0.96, -0.26],
+            [1.0, 0.24],
+            [0.88, 0.68],
+            [0.50, 0.95],
+        ],
+        // A pointed arch.
+        Mood::Sepulchral | Mood::NorseFey | Mood::Martial => [
+            [0.62, -1.0],
+            [0.90, -0.84],
+            [0.97, -0.28],
+            [0.95, 0.24],
+            [0.74, 0.60],
+            [0.32, 0.88],
+        ],
+        // A plate of six sides.
+        Mood::Neon | Mood::Historic => [
+            [0.56, -0.94],
+            [0.72, -0.84],
+            [1.0, 0.0],
+            [0.94, 0.22],
+            [0.70, 0.84],
+            [0.52, 0.92],
+        ],
+        // The tall square shoulders of a touring car.
+        _ => [
+            [0.62, -1.0],
+            [0.95, -0.90],
+            [1.0, -0.40],
+            [1.0, 0.50],
+            [0.92, 0.84],
+            [0.58, 0.98],
+        ],
+    }
+}
+
+/// The crown of that outline, over its middle.
+fn peak_of(mood: Mood) -> f32 {
+    match mood {
+        Mood::Sepulchral | Mood::NorseFey | Mood::Martial => 1.10,
+        Mood::Neon | Mood::Historic => 0.92,
+        _ => 1.0,
+    }
+}
+
+/// The radiator: a plated shell in the shape of her mood round a dark core
+/// behind upright slats, and on its cap the figure of her mood, cut out of
+/// the plate.
+pub(super) fn radiator(kids: &mut Vec<Generator>, w: &mut Work, f: &Fit) {
+    let (plan, p, k) = (f.plan, f.p, f.k);
     let l = plan.length;
     let (nose, z) = (plan.nose_z(), plan.radiator_z());
-    let (w, h) = (plan.half_width_at(nose) * 1.95, plan.crown_at(nose) * 2.30);
+    let r = l * 0.0100;
+    let (hw, hh) = (
+        plan.half_width_at(nose) * 0.975 - r * 0.5,
+        plan.crown_at(nose) * 1.15 - r * 0.5,
+    );
     // Its centre sits low enough that the shell stands proud UNDER the bonnet
     // line, which is where a radiator of this era is.
-    let y = plan.crown_at(nose) - h * 0.5 + l * 0.0075;
-    let turn = quat_x(FRAC_PI_2);
-    kids.push(prim(
-        bevel(
-            [dim(w), dim(l * 0.034), dim(h)],
-            l * 0.038,
-            4,
-            c.brightwork.clone(),
-        ),
-        [0.0, y, z],
-        quat_xyzw(turn),
-    ));
-    kids.push(prim(
-        bevel(
-            [dim(w * 0.68), dim(l * 0.038), dim(h * 0.66)],
-            l * 0.022,
-            4,
-            c.machinery.clone(),
-        ),
-        [0.0, y, z + l * 0.0015],
-        quat_xyzw(turn),
-    ));
-    let cap: Vec<(f32, f32)> = [
-        (0.0f32, 0.0f32),
-        (0.0111, 0.0),
-        (0.0111, 0.0074),
-        (0.0067, 0.0111),
-        (0.0067, 0.0185),
-        (0.0, 0.0204),
-    ]
-    .iter()
-    .map(|&(r, hh)| (r * l, hh * l))
-    .collect();
-    kids.push(turned(
-        &cap,
-        12,
-        false,
-        c.brightwork.clone(),
-        [0.0, y + h * 0.5 - l * CAP_SINK, z],
-        [0.0, 0.0, 0.0, 1.0],
-    ));
+    let y = plan.crown_at(nose) - hh + l * 0.0075;
+    let half = face_of(f.kit.mood);
+    let mut outline: Vec<[f32; 2]> = half.to_vec();
+    outline.push([0.0, peak_of(f.kit.mood)]);
+    outline.extend(half.iter().rev().map(|&[x, y]| [-x, y]));
+    let at = |[u, v]: [f32; 2], z: f32| Vec3::new(u * hw, y + v * hh, z);
+    // The loop starts and ends amid its foot, where nobody sees the joint.
+    let foot = [0.0, half[0][1]];
+    let depth = 1.75;
+    let ring: Vec<([f32; 3], f32)> = std::iter::once(foot)
+        .chain(outline.iter().copied())
+        .chain([foot])
+        .map(|q| (at(q, 0.0).to_array(), dim(r)))
+        .collect();
+    let mut shell = prim(
+        sweep(&ring, 8, 3, f.c.brightwork.clone()),
+        [0.0, 0.0, z],
+        UPRIGHT,
+    );
+    shell.transform.scale = Fp3([1.0, 1.0, depth]);
+    kids.push(shell);
+    // The core, a box behind it that closes the bonnet's end, and the slats.
+    let core: Vec<[f32; 2]> = outline.iter().map(|&[u, v]| [u * hw, v * hh]).collect();
+    w.sheet_turned(stock::SHADE, &core, [0.0, y, z + 0.002], UPRIGHT)
+        .block(
+            stock::SHADE,
+            [hw * 1.16, hh * 1.24, z - nose + 0.012],
+            [0.0, y, (z + nose) / 2.0 - 0.006],
+        );
+    let n = 11;
+    for i in 0..n {
+        let u = 1.72 * (i as f32 / (n - 1) as f32 - 0.5);
+        let [lo, hi] = span(&core, u * hw);
+        let middle = i == n / 2;
+        let wide = if middle { 0.015 } else { 0.007 } * k;
+        w.block(
+            p.bright,
+            [wide, hi - lo, 0.012 * k],
+            [u * hw, y + (lo + hi) / 2.0, z + 0.006 * k],
+        );
+    }
+    // Cap and mascot.
+    let crown = y + peak_of(f.kit.mood) * hh + r * 0.6;
+    let big = if f.ornateness == OrnatenessTier::Plain {
+        0.040
+    } else {
+        0.052
+    } * k;
+    w.drum(
+        p.bright,
+        [0.030 * k, 0.022 * k],
+        [0.0, crown + 0.008 * k, z],
+        UPRIGHT,
+        0.0,
+    )
+    .drum(
+        p.bright,
+        [0.018 * k, 0.026 * k],
+        [0.0, crown + 0.028 * k, z],
+        UPRIGHT,
+        0.45,
+    )
+    .block(
+        p.bright,
+        [0.010 * k, big * 1.2, 0.008 * k],
+        [0.0, crown + 0.034 * k + big * 0.5, z],
+    );
+    // A thin plate between its two faces, or an ear or a fin that stands off
+    // the pin would hang on nothing.
+    w.drum(
+        p.bright,
+        [big * 0.56, 0.003 * k],
+        [0.0, crown + 0.038 * k + big, z],
+        along(Vec3::Z),
+        0.0,
+    );
+    let figure = device::figure(f.kit.mood, p.bright, big);
+    // What does not reach the plate has a pin of its own to it; the rays of a
+    // sun all do.
+    if f.kit.mood != Mood::Regal {
+        let pieces = std::cell::RefCell::new(Vec::new());
+        device::laid(f.kit.mood, p.bright, big, |[x, y]| {
+            pieces.borrow_mut().push([x, y]);
+            (Vec3::ZERO, Vec3::Z)
+        });
+        let up = crown + 0.038 * k + big;
+        for [x, y] in pieces.into_inner() {
+            if x.hypot(y) > big * 0.2 {
+                let thin = 0.0055 * k;
+                w.bar(p.bright, [x * 0.2, up + y * 0.2, z], [x, up + y, z], thin);
+            }
+        }
+    }
+    for dz in [-0.0045f32, 0.0045] {
+        w.put(
+            &figure,
+            Vec3::new(0.0, crown + 0.038 * k + big, z + dz * k),
+            Quat::IDENTITY,
+        );
+    }
+}
+
+/// The lowest and the highest point of a closed `outline` at `x`.
+fn span(outline: &[[f32; 2]], x: f32) -> [f32; 2] {
+    let n = outline.len();
+    (0..n)
+        .filter_map(|i| {
+            let [a, b] = [outline[i], outline[(i + 1) % n]];
+            let t = (x - a[0]) / (b[0] - a[0]);
+            (0.0..=1.0).contains(&t).then(|| a[1] + (b[1] - a[1]) * t)
+        })
+        .fold([f32::MAX, f32::MIN], |[lo, hi], y| [lo.min(y), hi.max(y)])
 }
 
 /// A running board, as [`wings`] draws it - what the side-mount spare stands
@@ -204,10 +433,9 @@ pub(super) fn board(plan: &RoadsterPlan) -> Board {
     }
 }
 
-/// One side's guard path: a leading arch, the run along the board, and a
-/// trailing arch, swept from the WHEEL LANDMARKS - so a guard is over its own
-/// wheel by construction, and a type with three or six wheels gets three or
-/// six arches out of this same code rather than out of a slug-string check.
+/// One side's guard path from its trailing end to its leading one: an arch, the
+/// run along the board, and an arch, swept from the WHEEL LANDMARKS - so a
+/// guard is over its own wheel by construction.
 fn guard_path(plan: &RoadsterPlan, x: f32) -> Vec<([f32; 3], f32)> {
     let l = plan.length;
     let arc = plan.wheel_r * WING_ARC;
@@ -218,90 +446,123 @@ fn guard_path(plan: &RoadsterPlan, x: f32) -> Vec<([f32; 3], f32)> {
     for (i, &centre) in stations.iter().enumerate() {
         if i > 0 {
             let previous = stations[i - 1];
-            pts.push(([x, board_y, previous - arc - 0.10 * l], WING_R * l));
-            pts.push(([x, board_y, centre + arc + 0.10 * l], WING_R * l));
+            pts.push(([x, board_y, previous - arc - 0.10 * l], WING_R * l * 0.94));
+            pts.push(([x, board_y, centre + arc + 0.10 * l], WING_R * l * 0.94));
         }
         // A leading half-arc on the first guard and a trailing one on the
-        // last, so the ends run out past their wheels the way a wing does;
-        // the ones between are the arch alone.
-        let lead = if i == 0 { 196.0f32 } else { 136.0 };
-        let tail = if i + 1 == stations.len() {
-            -14.0f32
-        } else {
-            44.0
-        };
+        // last, so the ends run out past their wheels the way a wing does,
+        // narrowing to their tips; the ones between are the arch alone.
+        let (first, last) = (i == 0, i + 1 == stations.len());
+        let lead = if first { 196.0f32 } else { 136.0 };
+        let tail = if last { -14.0f32 } else { 44.0 };
         for k in 0..5 {
             let d = lead + (tail - lead) * k as f32 / 4.0;
             let a = d.to_radians();
+            let slim = match k {
+                0 if first => 0.66,
+                4 if last => 0.66,
+                1 if first => 0.92,
+                3 if last => 0.92,
+                _ => 1.0,
+            };
             pts.push((
                 [x, axle_y + arc * a.sin(), centre - arc * a.cos()],
-                WING_R * l,
+                WING_R * l * slim,
             ));
         }
     }
+    pts.reverse();
     pts
 }
 
-/// One flattened swept guard.
+/// One flattened guard: the outer half of a bored sweep, so it is a pressed
+/// shell with a rolled edge, hollow over its wheel.
+///
+/// Which half is the outer one is the sweep's own business. Its rings are
+/// framed off the world's up, or off X where the path sets out along the up -
+/// and then the crown of the ring lies a quarter turn further round.
 fn guard(points: &[([f32; 3], f32)], m: SovereignMaterialSettings) -> Generator {
-    sweep(points, 10, [WING_SCALE_X, 1.0, 1.0], [0.0, 1.0], 0.0, m)
+    let path: Vec<([f32; 3], f32)> = points
+        .iter()
+        .map(|&([x, y, z], r)| ([x / WING_SCALE_X, y, z], dim(r)))
+        .collect();
+    let way = (Vec3::from(path[1].0) - Vec3::from(path[0].0)).normalize();
+    let cut = if way.y.abs() < 0.9 {
+        [0.0, 0.5]
+    } else {
+        [0.25, 0.75]
+    };
+    let mut node = prim(
+        with_cut(sweep(&path, 10, 2, m), cut, [0.0, 1.0], 0.84),
+        [0.0; 3],
+        UPRIGHT,
+    );
+    node.transform.scale = Fp3([WING_SCALE_X, 1.0, 1.0]);
+    node
 }
 
-/// One guard a side, and the board that ties it to the body.
+/// One guard a side, the stays that carry it, and the board that ties it to
+/// the body.
 ///
 /// On a worn car (`primer`) the near side's FRONT WING - the leading arch and
 /// its valance down to the front of the board - is a separate sweep in grey
-/// primer: a replacement panel that never matched (#1367). Wear as a mass,
-/// not as texture noise. The split shares the board's first station, so the
-/// two pieces meet end to end on it.
-pub(super) fn wings(
-    kids: &mut Vec<Generator>,
-    plan: &RoadsterPlan,
-    c: &SkiffColours,
-    primer: bool,
-) {
+/// primer: a replacement panel that never matched (#1367). The split shares
+/// the board's first station, so the two pieces meet end to end on it.
+pub(super) fn wings(kids: &mut Vec<Generator>, w: &mut Work, f: &Fit, primer: bool) {
+    let (plan, c, p, k) = (f.plan, f.c, f.p, f.k);
     let l = plan.length;
     let b = board(plan);
-    let stations = plan.axle_stations();
+    let axle_y = plan.axle_y();
+    let arc = plan.wheel_r * WING_ARC;
     for side in [-1.0f32, 1.0] {
-        let pts = guard_path(plan, side * plan.track * 0.5);
+        let x = side * plan.track * 0.5;
+        let pts = guard_path(plan, x);
         if primer && side == NEAR_SIDE {
             // Five arch points and the board's first: the wing a crash takes.
-            kids.push(guard(&pts[..6], c.primer.clone()));
-            kids.push(guard(&pts[5..], c.guard.clone()));
+            let split = pts.len() - 6;
+            kids.push(guard(&pts[..=split], c.guard.clone()));
+            kids.push(guard(&pts[split..], c.primer.clone()));
         } else {
             kids.push(guard(&pts, c.guard.clone()));
         }
-        // The running board BRIDGES: its inboard edge is inside the body's own
-        // flank at board height and its outboard edge is the guard's. Perched
-        // on the guard's waist instead - which is where the prototype first
-        // put it - it leaves a quarter of a metre of daylight between guard
-        // and coachwork, and that gap was most of what read as "the parts are
-        // not connected" (#1364).
-        kids.push(prim(
-            bevel(
-                [
-                    dim(b.outer - b.inner),
-                    dim(l * 0.014),
-                    dim(b.front - b.back),
-                ],
-                l * 0.007,
-                4,
-                c.machinery.clone(),
-            ),
+        // The board BRIDGES: its inboard edge is inside the body's own flank
+        // at board height and its outboard edge is the guard's.
+        let (wide, long) = (b.outer - b.inner, b.front - b.back);
+        let at = |across: f32, up: f32| {
             [
-                side * (b.inner + b.outer) * 0.5,
-                b.y,
-                (stations[0] + stations[stations.len() - 1]) * 0.5,
-            ],
-            id_quat(),
-        ));
+                side * (b.inner + b.outer + across * wide) * 0.5,
+                b.y + up,
+                (b.front + b.back) * 0.5,
+            ]
+        };
+        w.block(stock::IRON, [wide, l * 0.014, long], at(0.0, 0.0));
+        for i in 0..4 {
+            w.block(
+                stock::SHADE,
+                [0.022 * k, 0.008 * k, long - 0.03 * k],
+                at(0.06 + 0.23 * i as f32, l * 0.007),
+            );
+        }
+        w.block(p.bright, [0.012 * k, l * 0.018, long + 0.004], at(1.0, 0.0));
+        // Stays from the body over each wheel, in under the crown.
+        for centre in plan.axle_stations() {
+            let crown = Vec3::new(x, axle_y + arc + WING_R * l * 0.62, centre);
+            let a = (crown.y / plan.crown_at(centre)).clamp(-0.7, 0.55).acos();
+            // Where the well is open her skin ends at the rim.
+            let (aft, fwd) = plan.cockpit_z();
+            let open = (aft..=fwd).contains(&centre);
+            let a = if open { a.max(FRAC_PI_2 + 0.10) } else { a };
+            let sunk = if open { -0.012 } else { -0.022 };
+            let root = f.on(centre, side * a, sunk).0;
+            wire(w, stock::IRON, &[root, crown], 0.008 * k);
+        }
     }
 }
 
 /// Turned bullet lamp shells with a lit lens, tail lamps, a bumper and the
-/// side exhaust.
-pub(super) fn lamps_and_bumper(kids: &mut Vec<Generator>, plan: &RoadsterPlan, c: &SkiffColours) {
+/// side exhaust with its pipes.
+pub(super) fn lamps_and_bumper(kids: &mut Vec<Generator>, w: &mut Work, f: &Fit) {
+    let (plan, c, p) = (f.plan, f.c, f.p);
     let l = plan.length;
     let k = l / 2.7;
     let shell: Vec<(f32, f32)> = [
@@ -322,11 +583,7 @@ pub(super) fn lamps_and_bumper(kids: &mut Vec<Generator>, plan: &RoadsterPlan, c
         .collect();
     // The crossbar runs lamp to lamp THROUGH the bonnet, so each shell is
     // carried rather than stuck on the side of the panel.
-    kids.push(line(
-        &[(mounts[0], l * 0.0048), (mounts[1], l * 0.0048)],
-        6,
-        c.brightwork.clone(),
-    ));
+    w.rod(p.bright, mounts[0], mounts[1], l * 0.0055, 0.0);
     // A beam from each lens and a red glow from each tail lamp (#1925),
     // each light at its own lamp.
     let ground = -plan.datum_height();
@@ -334,10 +591,23 @@ pub(super) fn lamps_and_bumper(kids: &mut Vec<Generator>, plan: &RoadsterPlan, c
     let ty = plan.crown_at(tz) * 0.10;
     for (i, &m) in mounts.iter().enumerate() {
         let side = if i == 0 { -1.0f32 } else { 1.0 };
-        kids.push(turned(&shell, 20, true, c.brightwork.clone(), m, turn));
+        kids.push(turned(&shell, 16, true, c.brightwork.clone(), m, turn));
+        // A bezel, and a peak over the glass.
+        w.drum(
+            p.bright,
+            [0.103 * k, 0.016 * k],
+            [m[0], m[1], m[2] + 0.050 * k],
+            along(Vec3::Z),
+            0.0,
+        )
+        .block(
+            p.bright,
+            [0.010 * k, 0.034 * k, 0.110 * k],
+            [m[0], m[1] + 0.098 * k, m[2] - 0.004 * k],
+        );
         let lens = turned(
             &[(0.0, 0.0), (0.084 * k, 0.0), (0.084 * k, 0.010 * k)],
-            18,
+            14,
             false,
             c.lamp.clone(),
             [m[0], m[1], m[2] + 0.058 * k],
@@ -345,19 +615,19 @@ pub(super) fn lamps_and_bumper(kids: &mut Vec<Generator>, plan: &RoadsterPlan, c
         );
         kids.push(lights::headlights(lens, ground));
         // Tail lamp on the quarter, seated on the body's own flank at the
-        // station the BODY names (#1367 defect 3): restated as a fraction of
-        // the length, it stood behind a bobtail's back in open air. Centred ON
-        // the flank: stood 2 % proud of it, the lamp on a 1.9 m car missed the
-        // tail that is drawn by under a millimetre (#1393).
+        // station the BODY names (#1367 defect 3), its centre ON the flank
+        // (#1393).
+        let at = [side * plan.side_at(tz, ty), ty, tz - l * 0.004];
         let tail = turned(
             &[(0.0, 0.0), (0.034 * k, 0.0), (0.034 * k, 0.012 * k)],
             12,
             false,
             c.tail_lamp.clone(),
-            [side * plan.side_at(tz, ty), ty, tz - l * 0.004],
+            at,
             quat_x(-FRAC_PI_2),
         );
         kids.push(lights::running(tail));
+        w.drum(p.bright, [0.041 * k, 0.022 * k], at, along(Vec3::Z), 0.0);
     }
     // Bumper: a bowed bar on two short irons, ahead of the radiator and INSIDE
     // the guard line - a bar as wide as the track reads as a chrome moustache
@@ -366,37 +636,50 @@ pub(super) fn lamps_and_bumper(kids: &mut Vec<Generator>, plan: &RoadsterPlan, c
     let bx = plan.half_width_at(plan.nose_z()) * 1.30;
     kids.push(line(
         &[
-            ([-bx, by, bz - l * 0.022], l * 0.0090),
-            ([-bx * 0.45, by, bz], l * 0.0090),
-            ([bx * 0.45, by, bz], l * 0.0090),
-            ([bx, by, bz - l * 0.022], l * 0.0090),
+            ([-bx, by, bz - l * 0.022], l * 0.0078),
+            ([-bx * 0.45, by, bz], l * 0.0078),
+            ([bx * 0.45, by, bz], l * 0.0078),
+            ([bx, by, bz - l * 0.022], l * 0.0078),
         ],
         8,
         c.brightwork.clone(),
     ));
     for side in [-1.0f32, 1.0] {
-        kids.push(line(
-            &[
-                ([side * bx * 0.42, by, bz - l * 0.0015], l * 0.0055),
-                (
-                    [
-                        side * bx * 0.42,
-                        by + l * 0.030,
-                        plan.radiator_z() - l * 0.010,
-                    ],
-                    l * 0.0055,
-                ),
-            ],
-            6,
-            c.brightwork.clone(),
-        ));
+        let x = side * bx * 0.42;
+        w.rod(
+            p.bright,
+            [x, by, bz - l * 0.0015],
+            [x, by + l * 0.030, plan.radiator_z() - l * 0.010],
+            l * 0.0055,
+            0.0,
+        );
     }
-    // Side exhaust, out of the bonnet flank and along the sill.
-    let pipe: Vec<([f32; 3], f32)> = exhaust_path(plan)
-        .iter()
-        .map(|&(p, _)| (p, l * 0.0105))
-        .collect();
-    kids.push(line(&pipe, 10, c.brightwork.clone()));
+    // Side exhaust, out of the bonnet flank and along the sill, and the pipes
+    // that feed it.
+    let path = exhaust_path(plan);
+    let pipe: Vec<([f32; 3], f32)> = path.iter().map(|&(p, _)| (p, l * 0.0125)).collect();
+    kids.push(line(&pipe, 8, c.brightwork.clone()));
+    let on_pipe = |z: f32| {
+        let i = path
+            .windows(2)
+            .position(|s| z <= s[0].0[2] && z >= s[1].0[2])
+            .unwrap_or(0);
+        let [a, b] = [path[i].0, path[i + 1].0].map(Vec3::from);
+        a.lerp(b, (a.z - z) / (a.z - b.z))
+    };
+    for i in 0..4 {
+        let z = (0.292 - 0.050 * i as f32) * l;
+        let (root, out) = f.on(z, 1.44, -0.006 * k);
+        let elbow = root + out * 0.040 * k - Vec3::new(0.0, 0.012 * k, 0.010 * k);
+        let foot = on_pipe(z - 0.040 * l);
+        w.line(p.bright, &[root, elbow, foot], 0.0135 * k).drum(
+            p.bright,
+            [0.024 * k, 0.012 * k],
+            (root + out * 0.010 * k).to_array(),
+            along(out),
+            0.0,
+        );
+    }
 }
 
 /// The headlamp station on `side` - standing off the bonnet's shoulder, read
@@ -424,4 +707,29 @@ pub(super) fn exhaust_path(plan: &RoadsterPlan) -> Vec<([f32; 3], f32)> {
             ([plan.side_at(z, y) + l * 0.006, y, z], l * 0.0105)
         })
         .collect()
+}
+
+/// What an open car has over a closed one along her bonnet's sides: nothing
+/// but the air, so a closed car's scuttle gets two vents in its place.
+pub(super) fn scuttle_vents(w: &mut Work, f: &Fit) {
+    if f.top == RoadsterTop::Open {
+        return;
+    }
+    for side in [-1.0f32, 1.0] {
+        let (at, out) = f.on(0.045 * f.plan.length, side * 0.55, 0.0);
+        w.drum(
+            f.p.bright,
+            [0.024 * f.k, 0.070 * f.k],
+            (at + Vec3::Y * 0.024 * f.k).to_array(),
+            UPRIGHT,
+            0.0,
+        )
+        .drum(
+            stock::SHADE,
+            [0.026 * f.k, 0.020 * f.k],
+            (at + Vec3::new(0.0, 0.050 * f.k, 0.016 * f.k)).to_array(),
+            along(Vec3::Z + out * 0.1),
+            0.0,
+        );
+    }
 }

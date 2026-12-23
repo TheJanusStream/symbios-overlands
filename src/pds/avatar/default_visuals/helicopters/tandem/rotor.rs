@@ -52,12 +52,12 @@ const REAR_RISE: f32 = 0.50;
 /// are set from the front's (degrees) (prototype frame).
 const HEAD_R: f32 = 0.075;
 const HEAD_H: f32 = 0.06;
-const ROTOR_R: f32 = 1.45;
+pub(super) const ROTOR_R: f32 = 1.45;
 const BLADE_ROOT: f32 = 0.05;
-const BLADE_CHORD: f32 = 0.10;
-const BLADE_THICK: f32 = 0.014;
-const CONING_DEG: f32 = 3.0;
-const REAR_PHASE_DEG: f32 = 60.0;
+pub(super) const BLADE_CHORD: f32 = 0.10;
+pub(super) const BLADE_THICK: f32 = 0.014;
+pub(super) const CONING_DEG: f32 = 3.0;
+pub(super) const REAR_PHASE_DEG: f32 = 60.0;
 
 /// The rear rotor's cap, `(radius, height)` base to tip, and how far over
 /// the hub its base stands - on the head's top (prototype frame).

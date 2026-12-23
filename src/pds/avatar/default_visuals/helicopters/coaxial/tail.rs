@@ -29,7 +29,7 @@ const TAIL_CONE_Z: f32 = PROFILE.stations[PROFILE.stations.len() - 1].0;
 
 /// The stabiliser's station, half-span - its tips reaching into the fins -
 /// thickness and chord (prototype frame).
-const STAB_Z: f32 = -1.30;
+pub(super) const STAB_Z: f32 = -1.30;
 const STAB_HALF: f32 = 0.425;
 const STAB_THICK: f32 = 0.024;
 const STAB_CHORD: f32 = 0.20;
@@ -56,12 +56,12 @@ const FIN_CAP_DOWN: f32 = 0.05;
 /// and where they start, their chord and thickness, and their pitch
 /// (degrees).
 const PROP_Z: f32 = -1.73;
-const PROP_R: f32 = 0.235;
+pub(super) const PROP_R: f32 = 0.235;
 const PROP_ROOT: f32 = 0.04;
-const PROP_CHORD: f32 = 0.045;
-const PROP_THICK: f32 = 0.012;
-const PROP_PITCH_DEG: f32 = 28.0;
-const PROP_BLADES: u32 = 5;
+pub(super) const PROP_CHORD: f32 = 0.045;
+pub(super) const PROP_THICK: f32 = 0.012;
+pub(super) const PROP_PITCH_DEG: f32 = 28.0;
+pub(super) const PROP_BLADES: u32 = 5;
 
 /// The pusher's spinner, `(radius, height)` base to tip along its axis, aft
 /// (prototype frame).
@@ -116,8 +116,24 @@ fn tail_y(plan: &PodPlan) -> f32 {
 
 /// The stabiliser's height: the boom's centreline at its station
 /// (prototype frame).
-fn stab_y(plan: &PodPlan) -> f32 {
+pub(super) fn stab_y(plan: &PodPlan) -> f32 {
     plan.pod_at(STAB_Z).0
+}
+
+/// Where a fin's middle stands and how it is turned (drawn frame).
+pub(super) fn fin(plan: &PodPlan, side: f32) -> ([f32; 3], [f32; 4]) {
+    let at = plan.at_off(side * FIN_X, stab_y(plan) + FIN_RISE, STAB_Z, -FIN_AFT);
+    (at, quat_x(FIN_RAKE_DEG.to_radians()))
+}
+
+/// Her shroud: its middle, its outer radius and half its length (drawn
+/// frame).
+pub(super) fn duct(plan: &PodPlan) -> ([f32; 3], f32, f32) {
+    (
+        plan.at(0.0, tail_y(plan), DUCT_Z),
+        plan.len(DUCT_R),
+        plan.len(DUCT_LEN / 2.0),
+    )
 }
 
 /// The H-tail: the stabiliser through the boom, and a fin at each tip,

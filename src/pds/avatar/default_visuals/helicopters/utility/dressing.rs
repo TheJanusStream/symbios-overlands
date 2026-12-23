@@ -1,16 +1,21 @@
 //! The ladder of secondary masses by ornateness - #1613 recommendation 7,
 //! agreed: an adorned machine carries a pitot tube on her nose and a step on
 //! each skid; an ornate one a searchlight under her cabin and a cargo hook
-//! under her belly as well. Wear has no ladder of its own: it is the
+//! under her belly as well, and her figure is gilt. Every machine wears the
+//! figure of her mood on both flanks. Wear is the
 //! [`MaterialKit`](crate::seeded_defaults::MaterialKit)'s grime on every
-//! surface, as the owner took it.
+//! surface, as the owner took it, and what has been mended: plates riveted
+//! over holes, tape across a cracked pane.
 
 use crate::pds::avatar::default_visuals::lights;
 use crate::pds::generator::Generator;
-use crate::seeded_defaults::OrnatenessTier;
+use crate::seeded_defaults::{OrnatenessTier, WearTier};
 
 use super::super::super::common::{cuboid, cylinder, id_quat, prim, quat_x, quat_xyzw};
+use super::super::super::craftwork::air_loads::steps as between;
+use super::super::super::craftwork::{Work, stock};
 use super::super::{HelicopterColours, PodPlan, dim};
+use super::Fit;
 use super::skids::{CROSS_Z, track};
 
 pub(super) fn dress(
@@ -112,4 +117,30 @@ fn hook(kids: &mut Vec<Generator>, plan: &PodPlan, c: &HelicopterColours) {
         plan.at(0.0, y - 0.045, HOOK_Z),
         id_quat(),
     ));
+}
+
+/// What a hard life leaves on her: plates over holes, and on a battered
+/// machine more of them and tape across a pane.
+pub(super) fn mended(w: &mut Work, f: &Fit) {
+    let z = |v: f32| f.z(v);
+    // Her lower paint is a coat of its own over the shell.
+    let paint = f.plan.len(0.004);
+    let plates = [
+        ([-0.40, -0.30, -0.30, 0.02], 1.0, 0.0),
+        ([0.14, 0.27, -0.78, -0.44], -1.0, paint),
+        ([0.66, 0.78, -0.39, -0.18], 1.0, 0.0),
+        ([-0.38, -0.26, 0.55, 0.92], -1.0, 0.0),
+        ([0.38, 0.52, -0.78, -0.44], 1.0, paint),
+    ];
+    f.plates(w, &plates);
+    if f.wear == WearTier::Battered {
+        let tape = [0.022 * f.k, 0.004];
+        for line in [
+            [[z(0.66), 0.62], [z(0.92), 0.12]],
+            [[z(0.70), 0.16], [z(0.86), 0.62]],
+        ] {
+            let line = between(line[0], line[1], 3);
+            f.shell.line(w, stock::CORK, &line, 1.0, tape, 0.0);
+        }
+    }
 }

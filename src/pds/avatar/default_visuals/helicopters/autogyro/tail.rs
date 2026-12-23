@@ -99,7 +99,7 @@ pub(super) fn stabiliser(kids: &mut Vec<Generator>, plan: &PodPlan, c: &Autogyro
         .map(|&(x, r)| point(-x, r))
         .collect();
     points.extend(STAB.iter().map(|&(x, r)| point(x, r)));
-    let mut g = prim(sweep(&points, 18, 5, c.wings.clone()), [0.0; 3], id_quat());
+    let mut g = prim(sweep(&points, 18, 3, c.wings.clone()), [0.0; 3], id_quat());
     g.transform.scale = Fp3([1.0, STAB_THICK, 1.0]);
     kids.push(g);
 }
@@ -190,4 +190,22 @@ pub(super) fn lights(kids: &mut Vec<Generator>, plan: &PodPlan, c: &AutogyroColo
         ),
         id_quat(),
     )));
+}
+
+/// The point `share` of the way up her fin's middle, drawn level, and half
+/// its thickness low down on it.
+pub(super) fn on_fin(plan: &PodPlan, share: f32) -> [f32; 3] {
+    let up = share * FIN[FIN.len() - 1].0;
+    let i = FIN.windows(2).position(|w| up <= w[1].0).unwrap_or(0);
+    let ((r0, z0, _), (r1, z1, _)) = (FIN[i], FIN[i + 1]);
+    let dz = z0 + (z1 - z0) * (up - r0) / (r1 - r0);
+    plan.at_off(0.0, fin_root(plan) + up, FIN_ROOT_Z, dz)
+}
+pub(super) fn fin_half(plan: &PodPlan) -> f32 {
+    plan.len(FIN[0].2 * FIN_WIDTH) + 0.001
+}
+
+/// The point `x` out on her stabiliser's middle, drawn level.
+pub(super) fn on_stabiliser(plan: &PodPlan, x: f32) -> [f32; 3] {
+    plan.at(x, stab_y(plan), STAB_Z)
 }

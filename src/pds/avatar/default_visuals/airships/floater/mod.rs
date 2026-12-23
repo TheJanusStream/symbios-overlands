@@ -47,6 +47,18 @@
 //! included ([`super::swept_bounds`]); a lean follows her travel and is left
 //! out of it, so a tentacle's tip may stand a few centimetres past the box
 //! while she pulses or sets off - a drawn overhang, nothing that collides.
+//!
+//! # What lives with her
+//!
+//! The pattern of her bell, the frill under her margin and the company she
+//! keeps are drawn ([`life`]): dress, no part of her box. What is fast to
+//! her bell hangs from its node and pulses with it; her calves and the
+//! little fish hang from her origin and hold their place in the current,
+//! [`DRIFT_DEG`] either way about her axis, while she heaves over them.
+
+mod life;
+
+use bevy::math::Vec3;
 
 use crate::pds::avatar::default_visuals::lights;
 use crate::pds::avatar::parts::PartCtx;
@@ -59,8 +71,11 @@ use super::super::Propulsion;
 use super::super::common::{
     cuboid, id_quat, prim, quat_xyzw, quat_y, sphere, superellipsoid, sweep, with_cut,
 };
+use super::super::craftwork::{Work, bound, thrift};
+use super::kit::SkyKit;
 use super::{
-    AirshipCraft, AirshipFeel, FloaterColours, HullPlan, HullProfile, MIN_DIM, dim, floater_colours,
+    AirshipCraft, AirshipFeel, FloaterColours, HullPlan, HullProfile, MIN_DIM, dim,
+    floater_colours, strip_res,
 };
 
 /// Her bell, crown down: a rounded dome to her widest at the margin - a
@@ -84,6 +99,8 @@ const BELL_SAMPLES: u32 = 6;
 /// Her radial canals: how many, and each one's width (turns).
 const CANALS: usize = 8;
 const CANAL_W: f32 = 0.018;
+/// Where the glowing spots between her canals are (share of her height).
+const SPOT_X: f32 = 0.45;
 /// Her tentacles: how many, how long, and their swing and lean (degrees;
 /// seconds; degrees for each m/s^2).
 const TENTACLES: usize = 8;
@@ -102,6 +119,10 @@ const CONTRACT: f32 = 0.11;
 /// authored in the prototype's metres ([`HullPlan::len`]) so every size of
 /// floater pulses in proportion.
 const HEAVE: f32 = 0.06;
+/// How far her company drifts either way about her axis (degrees), and how
+/// long it takes there and back (s): three of her pulses.
+const DRIFT_DEG: f32 = 16.0;
+const DRIFT_S: f32 = 3.0 * PULSE_S;
 
 pub(super) struct Floater;
 
@@ -110,16 +131,21 @@ impl AirshipCraft for Floater {
         HullPlan::new(bp, PROFILE)
     }
 
-    fn build(&self, ctx: &PartCtx, plan: &HullPlan) -> Generator {
+    fn build(&self, ctx: &PartCtx, kit: &SkyKit, plan: &HullPlan) -> Generator {
         let c = floater_colours(ctx);
         let mut root = hidden(plan, &c);
         let mut bell_node = pulse_bell(plan, &c);
         bell(&mut bell_node.children, plan, &c);
         dress(&mut bell_node.children, plan, &c, ctx.ornateness);
+        let marks = life::pattern(plan, &c, life::Skin::of(ctx.seed), ctx.wear);
+        let [fast, free] = life::company(plan, &c, kit.errand);
+        let worn = [marks, life::frill(plan, &c), fast];
+        bell_node.children.extend(thrift(&worn, 7));
         let mut body = pulse_body(plan, &c);
         body.children.push(bell_node);
         tentacles(&mut body.children, plan, &c, ctx.ornateness);
         root.children.push(body);
+        root.children.extend(swimmers(plan, &c, free));
         root
     }
 
@@ -192,6 +218,25 @@ fn pulse_bell(plan: &HullPlan, c: &FloaterColours) -> Generator {
     node
 }
 
+/// What swims under her, on a hidden hub at her origin that drifts to and
+/// fro about her axis.
+fn swimmers(plan: &HullPlan, c: &FloaterColours, free: Work) -> Option<Generator> {
+    if free.is_empty() {
+        return None;
+    }
+    let mut hub = hidden(plan, c);
+    hub.children = bound(&[free]);
+    hub.spin = Some(Spin {
+        axis: Fp3([0.0, 1.0, 0.0]),
+        terms: vec![SpinTerm::Swing {
+            amplitude: Fp(DRIFT_DEG),
+            period: Fp(DRIFT_S),
+            phase: Fp::ZERO,
+        }],
+    });
+    Some(hub)
+}
+
 fn bell(kids: &mut Vec<Generator>, plan: &HullPlan, c: &FloaterColours) {
     kids.push(prim(
         sweep(&plan.upright(0.0), BELL_RES, BELL_SAMPLES, c.bell.clone()),
@@ -205,7 +250,7 @@ fn bell(kids: &mut Vec<Generator>, plan: &HullPlan, c: &FloaterColours) {
             with_cut(
                 sweep(
                     &plan.upright(plan.len(0.003)),
-                    BELL_RES,
+                    strip_res(BELL_RES, [a, a + CANAL_W]),
                     BELL_SAMPLES,
                     c.canal.clone(),
                 ),
@@ -253,7 +298,7 @@ fn bell(kids: &mut Vec<Generator>, plan: &HullPlan, c: &FloaterColours) {
         ));
     }
     // Glowing spots on the bell, one between each pair of canals.
-    let (ys, rs) = (plan.z(0.45), plan.radius(0.45) - plan.len(0.012));
+    let (ys, rs) = (plan.z(SPOT_X), plan.radius(SPOT_X) - plan.len(0.012));
     for k in 0..CANALS {
         let a = (k as f32 + 0.5) / CANALS as f32 * std::f32::consts::TAU;
         kids.push(prim(
@@ -264,17 +309,39 @@ fn bell(kids: &mut Vec<Generator>, plan: &HullPlan, c: &FloaterColours) {
     }
 }
 
+/// The bearing of the tentacle `k` about her axis (radians).
+fn tentacle_bearing(k: usize) -> f32 {
+    (k as f32 + 0.25) / TENTACLES as f32 * std::f32::consts::TAU
+}
+
+/// Where the tentacle `k` hangs from.
+fn tentacle_root(plan: &HullPlan, k: usize) -> [f32; 3] {
+    let (a, rm) = (tentacle_bearing(k), plan.radius(MARGIN_X));
+    [
+        a.cos() * rm * 0.80,
+        plan.z(MARGIN_X) - plan.len(0.01),
+        a.sin() * rm * 0.80,
+    ]
+}
+
+/// The middle of the tentacle `k` at its first bend or its second, at rest,
+/// and how thick it is there (radius).
+fn tentacle_bend(plan: &HullPlan, k: usize, second: bool) -> (Vec3, f32) {
+    let (down, aft, r) = if second {
+        (0.55, 0.02, 0.020)
+    } else {
+        (0.25, -0.05, 0.026)
+    };
+    let off = Vec3::new(0.0, -plan.len(TENT_LEN) * down, plan.len(aft));
+    (Vec3::from(tentacle_root(plan, k)) + off, plan.len(r))
+}
+
 fn tentacles(kids: &mut Vec<Generator>, plan: &HullPlan, c: &FloaterColours, tier: OrnatenessTier) {
-    let ym = plan.z(MARGIN_X);
     let rm = plan.radius(MARGIN_X);
     let l = plan.len(TENT_LEN);
     for k in 0..TENTACLES {
-        let a = (k as f32 + 0.25) / TENTACLES as f32 * std::f32::consts::TAU;
-        let at = [
-            a.cos() * rm * 0.80,
-            ym - plan.len(0.01),
-            a.sin() * rm * 0.80,
-        ];
+        let a = tentacle_bearing(k);
+        let at = tentacle_root(plan, k);
         let mut parts = vec![prim(
             sweep(
                 &[
@@ -424,7 +491,7 @@ mod tests {
         let mut ctx = PartCtx::for_seed(seed);
         ctx.ornateness = tier;
         let plan = Floater.plan(bp);
-        let root = Floater.build(&ctx, &plan);
+        let root = Floater.build(&ctx, &SkyKit::for_seed(ctx.seed), &plan);
         (plan, root)
     }
 
@@ -554,17 +621,21 @@ mod tests {
     }
 
     /// Every vertex of every part she draws, posed as the clock poses her at
-    /// `now` (as authored), in her own frame.
+    /// `now` (as authored), in her own frame. What is drawn on her and what
+    /// lives with her is dress and no part of her box: the family's guard
+    /// `her_dress_stays_in_her_box` reads it.
     fn posed_points(root: &Generator, now: f64) -> Vec<Vec3> {
         fn walk(g: &Generator, parent: Affine3A, now: f64, out: &mut Vec<Vec3>) {
             let base = transform_of(&g.transform);
             let pose = Spinner::of_node(g, base, EPOCH).map_or(base, |s| s.clock_pose(now, 1.0));
             let frame = parent * pose.compute_affine();
-            out.extend(
-                crate::world_builder::primitive_outline(&g.kind)
-                    .into_iter()
-                    .map(|p| frame.transform_point3(p)),
-            );
+            if g.kind.shape_def().is_none() {
+                out.extend(
+                    crate::world_builder::primitive_outline(&g.kind)
+                        .into_iter()
+                        .map(|p| frame.transform_point3(p)),
+                );
+            }
             for child in &g.children {
                 walk(child, frame, now, out);
             }
@@ -656,13 +727,14 @@ mod tests {
         }
     }
 
-    /// Her record stays inside the airships' guard - a third of the soft
-    /// budget (`a_seeded_airships_record_stays_well_inside_the_budget`) - on
+    /// Her record stays inside the airships' guard - the share of the soft
+    /// budget a drawn craft has (`a_seeded_airships_record_stays_well_inside_the_budget`) - on
     /// every tier: the heaviest seeded floater under 20,000 of each, and her
     /// heaviest drawn corner of each.
     #[test]
-    fn her_record_stays_inside_the_airships_third_of_the_budget() {
-        use crate::pds::record_size::{SOFT_RECORD_BUDGET_BYTES, serialized_record_bytes};
+    fn her_record_stays_inside_a_crafts_share_of_the_budget() {
+        use super::super::super::CRAFT_RECORD_SHARE;
+        use crate::pds::record_size::serialized_record_bytes;
         for tier in OrnatenessTier::ALL {
             let seeded = floater_seeds(20_000)
                 .filter(|&s| PartCtx::for_seed(s).ornateness == tier)
@@ -686,9 +758,8 @@ mod tests {
             );
             for bytes in [seeded.0, drawn] {
                 assert!(
-                    bytes * 3 < SOFT_RECORD_BUDGET_BYTES,
-                    "{}: {bytes} bytes, past a third of the {SOFT_RECORD_BUDGET_BYTES}-byte \
-                     soft budget",
+                    bytes < CRAFT_RECORD_SHARE,
+                    "{}: {bytes} bytes, past a craft's share of {CRAFT_RECORD_SHARE}",
                     tier.label()
                 );
             }

@@ -7,20 +7,24 @@
 //! another arm passes along, so the connectedness guard registers a joint
 //! between thin tubes that nothing has been fattened to make.
 //!
-//! A wheel is two turned nodes, the buggy's: a tyre whose profile ends off
-//! the axis is capped with a full disc (the disc-cap trap, #1359), so the
-//! rim has to stand proud of BOTH end caps. No cleats: circumferential
-//! grousers cost 906 B over six wheels and read NOWHERE, at 12 m or at 2x,
-//! because a Lathe's normals are radial and a groove therefore neither
-//! shades nor notches the outline. Transverse cleat boxes do read - and cost
-//! 60 nodes, 14 KB, 25 components in the guard and 8 mm under the ground
-//! line (#1378 Q-G).
+//! A wheel is two turned nodes, the buggy's - a tyre whose profile ends off
+//! the axis is capped with a full disc (the disc-cap trap, #1359), so the rim
+//! has to stand proud of BOTH end caps - and one drawing on them. The cleats
+//! were left out in #1378, when they cost 60 nodes: they are one repeated bar
+//! of that drawing now, let into the tyre so that they stand ON the ground
+//! line and not under it.
 
-use crate::pds::avatar::livery::RoverColours;
+use std::f32::consts::FRAC_PI_2;
+
+use bevy::math::{Quat, Vec3};
+
 use crate::pds::generator::Generator;
+use crate::seeded_defaults::WearTier;
 
+use super::super::super::craftwork::land_loads::YOLK;
+use super::super::super::craftwork::{Coat, Work, along, fp4, thrift};
 use super::{
-    ARM_R, AxleLine, RoverPlan, TYRE_W, line, outboard, rim_profile, side, solid, tyre_profile,
+    ARM_R, AxleLine, Fit, RoverPlan, TYRE_W, outboard, rim_profile, side, solid, tyre_profile,
 };
 
 /// How far up from the rear hub's line toward the datum the bogie's pivot
@@ -92,64 +96,174 @@ impl Bogie {
 }
 
 /// The whole linkage: a rocker and a bogie a side, the differential bar and
-/// six stub axles - eleven thin tubes.
-pub(super) fn rocker_bogie(kids: &mut Vec<Generator>, plan: &RoverPlan, c: &RoverColours) {
+/// six stub axles, with a turned joint at every pivot, a motor at every hub
+/// and a cable to each.
+pub(super) fn rocker_bogie(w: &mut Work, fit: &Fit) {
+    let (plan, p) = (fit.plan, fit.p);
+    let l = plan.length;
     let f = Bogie::of(plan);
-    let r = ARM_R * plan.length;
+    let r = ARM_R * l;
+    let side_on = along(Vec3::X);
     for s in [-1.0f32, 1.0] {
-        kids.push(line(&f.rocker(plan, s), 8, &c.arm));
-        kids.push(line(&f.bogie(plan, s), 8, &c.arm));
+        let rocker = f.rocker(plan, s);
+        let bogie = f.bogie(plan, s);
+        for arm in [rocker, bogie] {
+            let run = arm.map(|(at, r)| [at[0], at[1], at[2], r]);
+            w.cane(p.arm, &run);
+        }
+        // The joints: a drum across each, and its cap in the seed's colour.
+        for (i, (at, _)) in [rocker[1], rocker[2]].into_iter().enumerate() {
+            let big = if i == 0 { 1.9 } else { 1.6 };
+            w.drum(p.arm, [r * big, r * 2.6], at, side_on, 0.0).drum(
+                p.strip,
+                [r * big * 0.56, r * 2.9],
+                at,
+                side_on,
+                0.0,
+            );
+        }
+        // A cable down the rocker, clipped twice.
+        let [a, b] = [rocker[1].0, rocker[0].0].map(Vec3::from);
+        let off = Vec3::new(s * 0.2, 1.0, 0.25).normalize() * r * 1.25;
+        w.line(
+            YOLK,
+            &[a + off, a.lerp(b, 0.5) + off * 0.94, b + off * 0.9],
+            0.0042 * l,
+        );
+        for t in [0.30f32, 0.70] {
+            w.drum(
+                p.frame,
+                [r * 1.34, 0.010 * l],
+                a.lerp(b, t).to_array(),
+                along(b - a),
+                0.0,
+            );
+        }
     }
     // The DIFFERENTIAL BAR: one tube athwart the machine through both
     // rockers' pivots and the deck between them. It is what hangs the
     // running gear on the rover, and at the narrow-track corner - where the
     // arm plane is INSIDE the deck's flank - it is the only thing that does.
-    kids.push(line(
-        &[
-            ([-f.x - r, 0.0, f.zp], r * 1.2),
-            ([-f.x, 0.0, f.zp], r * 1.2),
-            ([f.x, 0.0, f.zp], r * 1.2),
-            ([f.x + r, 0.0, f.zp], r * 1.2),
-        ],
-        8,
-        &c.arm,
-    ));
+    w.rod(
+        p.arm,
+        [-f.x - r, 0.0, f.zp],
+        [f.x + r, 0.0, f.zp],
+        r * 1.2,
+        0.0,
+    );
     // A STUB AXLE at every hub, drawn from inboard of the arm plane THROUGH
-    // the arm's own end joint and on into the rim.
+    // the arm's own end joint and on into the rim, and the motor on it.
     for (at, rad) in plan.wheels() {
         let s = side(at[0]);
         let hub = at[0].abs() - rad * TYRE_W * 0.30;
-        kids.push(line(
-            &[
-                ([s * (f.x - r), at[1], at[2]], r * 0.95),
-                ([s * f.x, at[1], at[2]], r * 0.95),
-                ([s * hub, at[1], at[2]], r * 0.95),
-            ],
-            6,
-            &c.arm,
-        ));
+        w.rod(
+            p.arm,
+            [s * (f.x - r), at[1], at[2]],
+            [s * hub, at[1], at[2]],
+            r * 0.95,
+            0.0,
+        )
+        .rod(
+            p.frame,
+            [s * (f.x - r * 0.4), at[1], at[2]],
+            [s * (f.x + r * 1.6), at[1], at[2]],
+            r * 1.55,
+            0.0,
+        );
     }
 }
+
+/// The tyre's carcass over the wheel's radius: the cleats stand proud of it,
+/// and they are what stands on the ground.
+const CARCASS: f32 = 0.95;
+
+/// What is on a wheel of radius `r` and half-width `w`, round the origin and
+/// looking along +Z: cleats across the tread, and six bent spokes before the
+/// rim, which is lit on every seed she has, so that it shines between them.
+fn dressed(fit: &Fit, r: f32, w: f32) -> Work {
+    let p = fit.p;
+    let axis = along(Vec3::Z);
+    let mut out = Work::new();
+    let deep = r * 0.095;
+    let mut cleat = Work::new();
+    for s in [-1.0f32, 1.0] {
+        cleat.block_turned(
+            p.lug,
+            [r * 0.075, deep, w * 1.02],
+            [s * r * 0.05, r - deep * 0.55, s * w * 0.46],
+            fp4(Quat::from_rotation_y(s * 0.24)),
+        );
+    }
+    out.dialled(&cleat, 14);
+    let lip = r * CARCASS * 0.58;
+    let mut spoke = Work::new();
+    spoke
+        .bar(
+            p.arm,
+            [0.0, lip * 0.10, w * 1.14],
+            [lip * 0.20, lip * 0.62, w * 1.12],
+            lip * 0.19,
+        )
+        .bar(
+            p.arm,
+            [lip * 0.18, lip * 0.56, w * 1.12],
+            [0.0, lip * 1.06, w * 0.95],
+            lip * 0.19,
+        );
+    out.dialled(&spoke, 6)
+        .annulus(p.arm, [lip * 1.03, lip * 0.13, w * 0.14], 14, w * 0.95)
+        .drum(
+            p.arm,
+            [lip * 0.30, w * 0.20],
+            [0.0, 0.0, w * 1.12],
+            axis,
+            0.25,
+        );
+    if fit.wear != WearTier::Pristine {
+        // Dust up to the rims.
+        out.annulus(
+            DUST,
+            [r * 0.78, r * 0.22, (w * 0.05).max(0.008)],
+            14,
+            w * 0.935,
+        );
+    }
+    out
+}
+
+/// Red dust, as the deck has it.
+const DUST: Coat = Coat::new([0.52, 0.31, 0.19], 1.0);
 
 /// The six wheels on the plan's anchors, the front axle first and `-x`
 /// before `+x`. A worn machine's near-REAR rim - the one the chase quarter
 /// shows whole - is bare steel: on a kit as luminous as every one of hers,
 /// that is a DEAD rim among five lit ones, which is the cyclecar's rule and
 /// reads at 12 m.
-pub(super) fn wheels(
-    kids: &mut Vec<Generator>,
-    plan: &RoverPlan,
-    c: &RoverColours,
-    odd: Option<usize>,
-) {
-    for (i, (at, r)) in plan.wheels().into_iter().enumerate() {
+pub(super) fn wheels(kids: &mut Vec<Generator>, fit: &Fit) {
+    let (plan, c) = (fit.plan, fit.c);
+    let wheels = plan.wheels();
+    let odd = (fit.wear != WearTier::Pristine).then(|| wheels.len() - 1);
+    for (i, (at, r)) in wheels.into_iter().enumerate() {
         let w = r * TYRE_W;
         let lay = outboard(at[0]);
         let rim = if Some(i) == odd { &c.odd_rim } else { &c.rim };
-        let parts = vec![
-            solid(&tyre_profile(r, w), 20, true, &c.tyre, at, lay),
-            solid(&rim_profile(r, w), 12, false, rim, at, lay),
+        let inner = r * CARCASS;
+        let mut parts = vec![
+            solid(&tyre_profile(inner, w), 18, false, &c.tyre, at, lay),
+            solid(&rim_profile(inner, w), 12, false, rim, at, lay),
         ];
+        // The drawing stands in the machine's frame, as every part does that
+        // is handed to a road wheel.
+        let mut on = Work::new();
+        on.put(
+            &dressed(fit, r, w),
+            Vec3::ZERO,
+            Quat::from_rotation_y(side(at[0]) * FRAC_PI_2),
+        );
+        for mut part in thrift(&[on], 2) {
+            part.transform.translation.0 = at;
+            parts.push(part);
+        }
         // Rolling, and the front pair steering (#1604).
         kids.push(super::super::road_wheel(
             at,

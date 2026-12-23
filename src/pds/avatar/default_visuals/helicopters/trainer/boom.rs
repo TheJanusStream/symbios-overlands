@@ -34,8 +34,9 @@ use crate::pds::texture::SovereignMaterialSettings;
 use super::super::super::common::{
     cuboid, cylinder, id_quat, prim, quat_xyzw, quat_z, sphere, sweep, with_cut,
 };
+use super::super::super::craftwork::{Work, along, stock};
 use super::super::{PodPlan, TrainerColours, dim};
-use super::PROFILE;
+use super::{Fit, PROFILE};
 
 /// The truss's bays.
 pub(super) const BAYS: usize = 6;
@@ -232,4 +233,76 @@ pub(super) fn lights(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TrainerColou
         plan.at(0.0, first.upper_y + 0.02, first.z),
         id_quat(),
     )));
+}
+
+/// What her truss carries: the shaft that drives her tail rotor in its
+/// hangers under the upper longeron, a painted band and a gusset at each
+/// frame, the elevator's hinges and its tips' paint, and the pads the lamps
+/// stand on.
+pub(super) fn fittings(w: &mut Work, f: &Fit) {
+    let (plan, k) = (f.plan, f.k);
+    let frames = frames();
+    let shaft = |q: &Frame| f.v(0.0, q.upper_y - 0.034, q.z);
+    let run: Vec<Vec3> = [0usize, 3, 6].map(|i| shaft(&frames[i])).to_vec();
+    w.line(f.p.metal, &run, 0.006 * k);
+    for (i, q) in frames.iter().enumerate() {
+        let at = shaft(q);
+        w.block(
+            f.p.dark,
+            [0.016 * k, 0.048 * k, 0.018 * k],
+            (at + Vec3::Y * 0.010 * k).to_array(),
+        );
+        // Cuffs where the struts are welded on, the last bays in the accent.
+        let coat = if i >= 4 { f.p.accent } else { f.p.second };
+        let size = plan.len(LONGERON_R) * 2.0 + 0.006;
+        let long = if i >= 4 { 0.085 } else { 0.040 };
+        for (x, y) in [
+            (q.lower_x, q.lower_y),
+            (-q.lower_x, q.lower_y),
+            (0.0, q.upper_y),
+        ] {
+            // Clear of the beacon and the tail light on the upper one.
+            let z = if i == BAYS { q.z + 0.050 } else { q.z };
+            w.block(coat, [size, size, long * k], plan.at(x, y, z));
+        }
+    }
+    let q = frame_at(ELEVATOR_AT);
+    let y = q.lower_y + 0.005;
+    for side in [1.0f32, -1.0] {
+        w.block(
+            f.p.accent,
+            [
+                plan.len(0.060),
+                plan.len(0.012) + 0.005,
+                plan.len(0.085) + 0.005,
+            ],
+            plan.at(side * 0.175, y, q.z),
+        )
+        .block(
+            f.p.dark,
+            [plan.len(0.110), 0.016 * k, 0.012 * k],
+            plan.at_off(side * 0.100, y, q.z, -0.022),
+        )
+        .block(
+            f.p.dark,
+            [0.016 * k, 0.026 * k, 0.026 * k],
+            plan.at(side * 0.224, q.lower_y + 0.042, q.z),
+        );
+    }
+    // The gearbox: its flange, its filler and its bolts.
+    let end = PROFILE.boom_end;
+    w.drum(
+        f.p.dark,
+        [plan.len(0.036), plan.len(0.014)],
+        plan.at(-0.022, gear_y(), end),
+        along(Vec3::X),
+        0.0,
+    )
+    .drum(
+        stock::BRASS,
+        [plan.len(0.011), plan.len(0.030)],
+        plan.at(0.012, gear_y() + 0.030, end),
+        along(Vec3::Y),
+        0.0,
+    );
 }

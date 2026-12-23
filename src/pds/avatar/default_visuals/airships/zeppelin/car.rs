@@ -4,9 +4,12 @@
 //! down both flanks, the scheme's cheat line under it and a landing bumper
 //! under her keel.
 
+use bevy::math::Vec3;
+
 use crate::pds::generator::Generator;
 
 use super::super::super::common::{id_quat, prim, sphere};
+use super::super::canvas::Canvas;
 use super::super::{AirshipColours, HullPlan, flank_bands, flat_sweep};
 
 /// Her nose, as a share of the hull's length.
@@ -62,6 +65,13 @@ fn stations(plan: &HullPlan, proud: f32) -> Vec<([f32; 3], f32)> {
         .iter()
         .map(|&(dz, r)| ([0.0, cy, zf - plan.len(dz)], plan.len(r + proud)))
         .collect()
+}
+
+/// Her skin, for what is drawn on it.
+pub(super) fn canvas(plan: &HullPlan) -> Canvas {
+    let squash = Vec3::new(CAR_FLAT, 1.0, 1.0);
+    let facets = [CAR_RES, CAR_SAMPLES];
+    Canvas::squashed(&stations(plan, 0.0), facets, plan.len(1.0), squash)
 }
 
 /// The control car.

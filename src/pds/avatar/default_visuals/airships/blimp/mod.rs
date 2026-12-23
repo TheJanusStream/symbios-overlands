@@ -19,6 +19,16 @@
 //!    the prototype hid it inside her car's keel.
 //! 3. The pinstripe is the seeded accent; the windows and the sign are the
 //!    fleet's window light.
+//!
+//! # What is drawn on her
+//!
+//! She is a billboard with a balcony: a picture out of her owner's world on
+//! the band of either flank, before the sign that lights it ([`pictures`]),
+//! and all that is smaller than a window ([`fittings`]). Both are dress, no
+//! part of her box.
+
+mod fittings;
+mod pictures;
 
 use std::f32::consts::FRAC_PI_2;
 
@@ -33,9 +43,12 @@ use super::super::common::{
     cuboid, id_quat, lathe, prim, quat_mul, quat_x, quat_xyzw, quat_z, sphere, superellipsoid,
     sweep, with_cut, with_shape,
 };
+use super::super::craftwork::{Coat, Work, thrift};
+use super::canvas::Canvas;
+use super::kit::SkyKit;
 use super::{
     AirshipCraft, AirshipFeel, BlimpColours, HullPlan, HullProfile, MIN_DIM, blimp_colours, dim,
-    flank_bands, flat_sweep,
+    flank_bands, flat_sweep, strip_res,
 };
 
 /// Her envelope: an elliptical nose over 0.36 of her length, a short full
@@ -70,6 +83,8 @@ const NOSE_CAP: f32 = 0.035;
 /// width over her height, how far her crown sits inside the envelope at her
 /// widest station, and her stations (m, prototype frame).
 const CAR_X: f32 = 0.30;
+const CAR_RES: u32 = 24;
+const CAR_SAMPLES: u32 = 6;
 pub(super) const CAR_R: f32 = 0.14;
 const CAR_FLAT: f32 = 0.88;
 const CAR_BURY: f32 = 0.045;
@@ -109,7 +124,7 @@ impl AirshipCraft for Blimp {
         HullPlan::new(bp, PROFILE)
     }
 
-    fn build(&self, ctx: &PartCtx, plan: &HullPlan) -> Generator {
+    fn build(&self, ctx: &PartCtx, kit: &SkyKit, plan: &HullPlan) -> Generator {
         let c = blimp_colours(ctx);
         let side = dim(plan.len(0.02));
         let mut root = prim(cuboid([side; 3], c.dark.clone()), [0.0; 3], id_quat());
@@ -119,6 +134,21 @@ impl AirshipCraft for Blimp {
         engines(kids, plan, &c);
         tail(kids, plan, &c);
         dress(kids, plan, &c, ctx.ornateness);
+        // What is painted on her, and her fittings.
+        let canvas = Canvas::new(&plan.stations(0.0), HULL_RES, HULL_SAMPLES, plan.len(1.0));
+        let painted = pictures::pictures(&canvas, kit, Coat::like(&c.band));
+        let mut seams = Work::new();
+        pictures::seams(&mut seams, &canvas, Coat::like(&c.envelope), ctx.wear);
+        let fit = fittings::Fit {
+            plan,
+            kit,
+            c: &c,
+            ornateness: ctx.ornateness,
+        };
+        let mut works = painted;
+        works.push(seams);
+        works.extend(fittings::all(&fit, &canvas));
+        kids.extend(thrift(&works, 14));
         root
     }
 
@@ -163,13 +193,14 @@ fn envelope(kids: &mut Vec<Generator>, plan: &HullPlan, c: &BlimpColours, tier: 
     ));
     let skin = |material: &crate::pds::texture::SovereignMaterialSettings,
                 proud: f32,
+                res: u32,
                 cut: [f32; 2],
                 run: [f32; 2]| {
         prim(
             with_cut(
                 sweep(
                     &plan.stations(plan.len(proud)),
-                    HULL_RES,
+                    res,
                     HULL_SAMPLES,
                     material.clone(),
                 ),
@@ -181,7 +212,7 @@ fn envelope(kids: &mut Vec<Generator>, plan: &HullPlan, c: &BlimpColours, tier: 
             id_quat(),
         )
     };
-    kids.push(skin(&c.nose, 0.003, [0.0, 1.0], [0.0, NOSE_CAP]));
+    kids.push(skin(&c.nose, 0.003, HULL_RES, [0.0, 1.0], [0.0, NOSE_CAP]));
     let cone: Vec<(f32, f32)> = [(0.036, 0.0), (0.026, 0.016), (0.0, 0.034)]
         .iter()
         .map(|&(r, h)| (plan.len(r), plan.len(h)))
@@ -191,15 +222,22 @@ fn envelope(kids: &mut Vec<Generator>, plan: &HullPlan, c: &BlimpColours, tier: 
         [0.0, 0.0, plan.z(0.0) - plan.len(0.016)],
         quat_xyzw(quat_x(FRAC_PI_2)),
     ));
+    // Her beam is read off the band and the sign: they keep every facet.
     for cut in flank_bands(BAND_DEG.0, BAND_DEG.1) {
-        kids.push(skin(&c.band, 0.003, cut, BAND_RUN));
+        kids.push(skin(&c.band, 0.003, HULL_RES, cut, BAND_RUN));
     }
     for cut in flank_bands(STRIPE_DEG.0, STRIPE_DEG.1) {
-        kids.push(skin(&c.stripe, 0.004, cut, BAND_RUN));
+        kids.push(skin(
+            &c.stripe,
+            0.004,
+            strip_res(HULL_RES, cut),
+            cut,
+            BAND_RUN,
+        ));
     }
     if tier != OrnatenessTier::Plain {
         for cut in flank_bands(SIGN_DEG.0, SIGN_DEG.1) {
-            kids.push(skin(&c.lamp, 0.005, cut, SIGN_RUN));
+            kids.push(skin(&c.lamp, 0.005, HULL_RES, cut, SIGN_RUN));
         }
     }
     kids.push(lights::running(prim(
@@ -229,8 +267,8 @@ fn car_points(plan: &HullPlan, proud: f32) -> Vec<([f32; 3], f32)> {
 fn car(kids: &mut Vec<Generator>, plan: &HullPlan, c: &BlimpColours) {
     kids.push(flat_sweep(
         &car_points(plan, 0.0),
-        24,
-        6,
+        CAR_RES,
+        CAR_SAMPLES,
         0,
         CAR_FLAT,
         &c.car,
@@ -241,8 +279,8 @@ fn car(kids: &mut Vec<Generator>, plan: &HullPlan, c: &BlimpColours) {
     // flank.
     kids.push(flat_sweep(
         &skin,
-        24,
-        6,
+        CAR_RES,
+        CAR_SAMPLES,
         0,
         CAR_FLAT,
         &c.glass,
@@ -251,8 +289,8 @@ fn car(kids: &mut Vec<Generator>, plan: &HullPlan, c: &BlimpColours) {
     for cut in flank_bands(2.0, 34.0) {
         kids.push(flat_sweep(
             &skin,
-            24,
-            6,
+            CAR_RES,
+            CAR_SAMPLES,
             0,
             CAR_FLAT,
             &c.lamp,

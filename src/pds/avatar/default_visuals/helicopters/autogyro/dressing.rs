@@ -2,10 +2,10 @@
 //! airplanes' ladder, in the helicopter family. An adorned machine carries
 //! a pitot on her port front pylon leg and a step on each shock leg; an
 //! ornate one the biplane's wheel spats, grown with her tyre, and an
-//! anti-collision beacon on her rotor's housing as well. Wear has no ladder
-//! of its own: it is the
+//! anti-collision beacon on her rotor's housing as well. Wear is
+//! the
 //! [`MaterialKit`](crate::seeded_defaults::MaterialKit)'s grime on every
-//! surface.
+//! surface, and the patches sewn on her cloth ([`super::fittings`]).
 
 use bevy::math::Vec3;
 
@@ -106,7 +106,7 @@ fn spats(kids: &mut Vec<Generator>, plan: &PodPlan, c: &AutogyroColours) {
         // the same whichever way round the sweep's frame turns.
         let mut g = prim(
             with_cut(
-                sweep(&points, 20, 6, c.body.clone()),
+                sweep(&points, 12, 4, c.body.clone()),
                 [0.0, 0.5],
                 [0.0, 1.0],
                 0.0,

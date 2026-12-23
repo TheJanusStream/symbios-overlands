@@ -14,9 +14,11 @@ use crate::pds::{Fp, Spin, SpinTerm};
 use crate::world_builder::primitive_outline;
 
 use super::super::super::common::{
-    cuboid, cylinder, id_quat, prim, quat_mul, quat_x, quat_xyzw, quat_y, rod,
+    cuboid, cylinder, id_quat, prim, quat_mul, quat_x, quat_xyzw, quat_y,
 };
+use super::super::super::craftwork::Work;
 use super::super::{AutogyroColours, PodPlan, dim};
+use super::Fit;
 use super::{PYLON_FOOT_Z, PYLON_Z, hub, stance};
 
 /// How far the housing's base stands over the crown at the pylon's station,
@@ -36,11 +38,11 @@ const HEAD_H: f32 = 0.04;
 /// stands - 2 cm into the head - and each one's thickness, chord and pitch
 /// (degrees) - prototype frame.
 pub(crate) const BLADES: u32 = 3;
-const ROTOR_R: f32 = 1.95;
+pub(super) const ROTOR_R: f32 = 1.95;
 const BLADE_ROOT: f32 = 0.04;
-const BLADE_THICK: f32 = 0.014;
-const BLADE_CHORD: f32 = 0.14;
-const BLADE_PITCH_DEG: f32 = 3.0;
+pub(super) const BLADE_THICK: f32 = 0.014;
+pub(super) const BLADE_CHORD: f32 = 0.14;
+pub(super) const BLADE_PITCH_DEG: f32 = 3.0;
 
 /// The pylon's legs (prototype frame): their radius; how far under the
 /// crown each foot stands and how far in from the flank the front feet
@@ -121,21 +123,23 @@ pub(super) fn front_leg(plan: &PodPlan, side: f32) -> ([f32; 3], [f32; 3]) {
     )
 }
 
+/// The top of her pylon, drawn level: under her housing, between the legs.
+pub(super) fn pylon_top(plan: &PodPlan) -> [f32; 3] {
+    plan.at_off(0.0, head_base(plan) + LEG_TOP_RISE, PYLON_Z, REAR_TOP_DZ)
+}
+
 /// The tripod: the two front legs, and the rear leg from the crown between
 /// the cockpits.
-pub(super) fn pylon(kids: &mut Vec<Generator>, plan: &PodPlan, c: &AutogyroColours) {
+pub(super) fn pylon(w: &mut Work, f: &Fit) {
+    let plan = f.plan;
     let r = dim(plan.len(LEG_R));
     for side in [-1.0f32, 1.0] {
         let (foot, top) = front_leg(plan, side);
-        kids.push(rod(foot, top, r, c.metal.clone()));
+        w.rod(f.p.metal, foot, top, r, 0.0);
     }
     let z = REAR_LEG_Z;
-    kids.push(rod(
-        plan.at(0.0, plan.crown(z) - LEG_SINK, z),
-        plan.at_off(0.0, head_base(plan) + LEG_TOP_RISE, PYLON_Z, REAR_TOP_DZ),
-        r,
-        c.metal.clone(),
-    ));
+    let foot = plan.at(0.0, plan.crown(z) - LEG_SINK, z);
+    w.rod(f.p.metal, foot, pylon_top(plan), r, 0.0);
 }
 
 /// The rotor's head: the short cylinder the blades turn on, at its hub.

@@ -1,360 +1,368 @@
-//! The longship's open shell, her bottom boards, her clinker strakes and the
-//! SHIELD ROW that is her identity - all read off the one [`HullProfile`].
+//! The longship's hull and what is built into it, read off the
+//! [`HullProfile`]: her planking, her gunwale, the inside of an open boat,
+//! and the row of shields on her rail.
 //!
-//! # The section is a shallow round bilge, and its rim is her gunwale
-//!
-//! A Spine's `resolution` counts segments over the KEPT arc, so the lower
-//! half-pipe swept at [`HULL_RES`] = 8 has nine vertices round its section:
-//! a round bilge, which is what a wide, shallow, keel-less hull has. An EVEN
-//! resolution puts a vertex at 90 degrees, so the polygon reaches its whole
-//! swept radius down ([`BOTTOM`] is 1) and the node's y-scale IS the
-//! profile's `section` - the junk and the scow both divide by theirs because
-//! theirs is odd (#1371, #1373).
-//!
-//! The shell is BORED ([`HOLLOW`]), and that is the whole point of her: a
-//! solid sweep's cut face is a flat lid at the sheer, and a longship is an
-//! OPEN boat. Bored, the wall's cut rim IS her gunwale - the line the
-//! shields hang on, the strakes run under and the rail caps - and you look
-//! down into a boat instead of onto a deck. Her two ends are closed by
-//! solid plugs so the bore is not open to the sky through the stem and the
-//! stern post, and her bottom boards ([`floor_boards`]) are what you look
-//! down at.
+//! She is laid in clinker courses ([`course`]), each a shell a little prouder
+//! than the one above it, dark and light by turns, so that her strakes are
+//! seen from the chase camera and their laps from close by. Being open, she
+//! has a second shell inside the first - her lining - whose cut rim is the
+//! inner edge of her gunwale; ribs, benches and bottom boards stand on it.
 
-use std::f32::consts::PI;
+use bevy::math::{Quat, Vec3};
 
-use crate::pds::generator::Generator;
+use crate::pds::generator::{Generator, UvMapping};
+use crate::pds::texture::SovereignMaterialSettings;
+use crate::pds::types::Fp3;
 use crate::seeded_defaults::WearTier;
 
-use super::super::super::common::quat_z;
+use super::super::super::craftwork::coarse;
+use super::super::super::craftwork::{
+    Coat, Grain, UPRIGHT, Work, along, fp4,
+    planked::{Skin, course},
+    stock, thrown,
+};
 use super::super::LongshipColours;
+use super::super::dim;
 use super::super::profile::HullProfile;
-use super::super::shape::{self, hull_path, line, sweep, turned};
+use super::super::shape::{self, line, sweep};
+use super::{Fit, Folk};
 
-/// Segments over the hull's kept half-section: a shallow round bilge.
-pub(super) const HULL_RES: u32 = 8;
+/// Where each course begins, in turns under the gunwale (0.25 is the keel),
+/// and how proud of the hull's own size it stands. The last is the tarred
+/// bottom, which comes up to the waterline amidships.
+const COURSES: [[f32; 2]; 5] = [
+    [0.0, 1.0],
+    [0.034, 1.017],
+    [0.066, 1.034],
+    [0.098, 1.051],
+    [0.128, 1.066],
+];
 
-/// How far down the res-8 polygon reaches per unit of its swept radius. An
-/// EVEN resolution has a vertex at 90 degrees, so it reaches the whole
-/// radius and the hull node's y-scale is the profile's `section` unchanged -
-/// see the module docs.
-const BOTTOM: f32 = 1.0;
+/// The lining's size over the hull's, and that of its inner face: what the
+/// inside of her is.
+const LINING: f32 = 0.949;
+pub(super) const BORE: f32 = 0.90;
 
-/// The shell is BORED to this fraction of its radius, and its wall's cut rim
-/// is her gunwale.
-pub(super) const HOLLOW: f32 = 0.88;
-
-/// The middle of the shell's wall, as a fraction of the radius: where the
-/// capping rail runs.
-const WALL: f32 = (1.0 + HOLLOW) * 0.5;
-
-/// The bottom boards, as a fraction of the shell's own bored depth amidships.
+/// The bottom boards, as a share of her inner depth amidships.
 pub(super) const FLOOR: f32 = 0.72;
 
-/// The run the shield row and the galley's oars lie along, as fractions of
-/// the length: her rowing stations.
-pub(super) const OAR_ZF: (f32, f32) = (-0.330, 0.330);
+/// The run her shields and a galley's oars lie along, over the length: her
+/// rowing stations.
+const OAR_ZF: (f32, f32) = (-0.330, 0.330);
 
-/// Six clinker strakes a side, each a thin Spine at `(k + 0.5) / N` of the
-/// section's depth, and its radius as a fraction of the length.
-const STRAKES: usize = 6;
-const STRAKE_R: f32 = 0.0042;
-
-/// How many points a strake is drawn on. A strake is a LINE ALONG the form,
-/// not a station list: five points carry the same curve as eleven for less
-/// than half the bytes, because a Spine's path is Catmull-Rom and the shape
-/// between them is the hull's own.
-const STRAKE_PTS: usize = 5;
-
-/// A shield's radius and the row's pitch, centre to centre, as fractions of
-/// the length - and which shield in the row goes bare timber on a BATTERED
-/// kit.
-const SHIELD_R: f32 = 0.048;
-const SHIELD_PITCH: f32 = 0.125;
-const ODD_SHIELD: usize = 2;
-
-/// The hull node's y-scale: her section depth over the polygon's reach,
-/// which on an even resolution is the section itself.
-fn node_section(hull: &HullProfile) -> f32 {
-    hull.section / BOTTOM
-}
+/// A shield's radius and the row's pitch, over the length: they lap.
+const SHIELD_R: f32 = 0.0405;
+const SHIELD_PITCH: f32 = 0.0815;
 
 /// The canoe body's depth under the sheer at `z`.
 pub(super) fn depth_at(hull: &HullProfile, z: f32) -> f32 {
     hull.half_beam_at(z) * hull.section
 }
 
-/// Half-width of the round section `depth` under the sheer at `z`, on the
-/// polygon grown by `grow` - [`HOLLOW`] for the bore's inner face, 1.0 for
-/// the outer skin.
-///
-/// The tug's walk (#1370): the polygon's vertices down to its DEEPEST, and
-/// no further. Walking one vertex past the keel, as the scow does for its
-/// odd resolution, answers with a NEGATIVE half-width wherever a part is
-/// asked for deeper than the section goes.
-pub(super) fn inner_half_width(hull: &HullProfile, z: f32, depth: f32, grow: f32) -> f32 {
-    let hb = hull.half_beam_at(z) * grow;
-    let pts: Vec<(f32, f32)> = (0..=HULL_RES / 2)
-        .map(|k| {
-            let a = PI * k as f32 / HULL_RES as f32;
-            (hb * a.cos(), hb * hull.section * a.sin())
-        })
-        .collect();
-    for w in pts.windows(2) {
-        let ((x0, d0), (x1, d1)) = (w[0], w[1]);
-        if d0 <= depth && depth <= d1 && d1 > d0 {
-            return x0 + (x1 - x0) * (depth - d0) / (d1 - d0);
-        }
-    }
-    let last = pts[pts.len() - 1];
-    if depth > last.1 { last.0 } else { hb }
+/// The skin of her planking.
+pub(super) fn skin(hull: &HullProfile) -> Skin {
+    Skin::new(&stations(hull), hull.section)
 }
 
-/// The rotation that stands a turned part's local `+Y` along `normal` -
-/// athwartships and down - as one turn about `z`. The junk's, and the
-/// shields and the serpent's eyes are laid on with it.
-pub(super) fn lay_on(normal: [f32; 3]) -> [f32; 4] {
-    quat_z((-normal[0]).atan2(normal[1]))
+fn stations(hull: &HullProfile) -> Vec<([f32; 3], f32)> {
+    let st = hull.stations();
+    st.iter()
+        .map(|s| ([0.0, s.sheer, s.z], s.half_beam))
+        .collect()
 }
 
-/// Where the bottom paint starts round the section: `path_cut` 0.5 is one
-/// deck edge and 0.75 the keel, so on a ROUND section the waterline's own
-/// depth arrives through an arcsine - the junk's `boot_f` for a resolution
-/// that is not 3.
-fn boot_f(hull: &HullProfile) -> f32 {
-    let zl = super::super::profile::SHEER_LOW * hull.loa;
-    let frac = hull.freeboard / depth_at(hull, zl);
-    0.5 + frac.min(1.0).asin() / PI
+/// The outer face of her planking `theta` radians under the gunwale.
+pub(super) fn outside(skin: &Skin, z: f32, theta: f32, side: f32) -> Vec3 {
+    let turns = theta / std::f32::consts::TAU;
+    let proud = COURSES.iter().rev().find(|[from, _]| turns >= *from);
+    skin.at(z, theta, side, proud.map_or(1.0, |[_, proud]| *proud))
 }
 
-/// [`shape::run_z`], with the junk's duplicate-station trap as a debug
-/// assertion rather than a silent fix-up (#1371 finding D).
-///
-/// A run that ENDS on a station keeps or drops that station by the last bit
-/// of two roundings, and a kept one is a second point on top of the first -
-/// a zero-length segment the Catmull-Rom path loops back through. None of
-/// the longship's three runs ends on one: the bottom boards stop at
-/// +-0.40 L, the strakes at +-0.455 L and the tent over -0.42..-0.13 L,
-/// against a symmetric plan whose stations are 0, +-0.120, +-0.255,
-/// +-0.370, +-0.445 and +-0.500. This is what says so if a number moves.
-pub(super) fn run_z(hull: &HullProfile, z0: f32, z1: f32) -> Vec<f32> {
-    let zs = shape::run_z(hull, z0, z1);
-    debug_assert!(
-        zs.windows(2).all(|w| (w[1] - w[0]).abs() > hull.loa * 1e-5),
-        "a run from {z0} to {z1} ends on a station and would draw it twice"
-    );
-    zs
+/// The way that face looks there.
+pub(super) fn outward(skin: &Skin, z: f32, theta: f32, side: f32) -> Vec3 {
+    let at = skin.at(z, theta, side, 1.0);
+    let round = skin.at(z, theta + 2e-2, side, 1.0) - at;
+    let ahead = skin.at(z + 2e-2, theta, side, 1.0) - at;
+    let n = round.cross(ahead).normalize_or(Vec3::X * side);
+    n * (n.x * side).signum()
 }
 
-/// The structural root. `apply_travel_pose` OVERWRITES the root's
-/// translation, so whatever the root is sits at the waterline centre - which
-/// on a bored open hull is the void inside her. So the root is a SPINE whose
-/// points are its own: a keelson from the shell's inner bottom up to the
-/// bottom boards amidships, honestly touching both.
+/// Half her inner width at the station `z` and the height `y`; nothing where
+/// `y` lies under her inner bottom.
+pub(super) fn room(hull: &HullProfile, z: f32, y: f32) -> f32 {
+    let r = hull.half_beam_at(z) * BORE;
+    let down = ((hull.sheer_z(z) - y) / (r * hull.section)).max(0.0);
+    r * (1.0 - down * down).max(0.0).sqrt()
+}
+
+/// The height of her bottom boards, which lie level.
+pub(super) fn floor_y(hull: &HullProfile) -> f32 {
+    hull.sheer_z(0.0) - depth_at(hull, 0.0) * BORE * FLOOR
+}
+
+/// The top of the bottom boards over the point `x` at `z`.
+pub(super) fn on_floor(hull: &HullProfile, x: f32, z: f32) -> Vec3 {
+    let r = room(hull, z, floor_y(hull)) * 0.97;
+    let crown = shape::DECK_CROWN * (r * r - x * x).max(0.0).sqrt();
+    Vec3::new(x, floor_y(hull) + crown, z)
+}
+
+/// The root: a keelson from her inner bottom up into the bottom boards.
+/// `apply_travel_pose` writes the root's place over, so its points are its
+/// own.
 pub(super) fn root(hull: &HullProfile, c: &LongshipColours) -> Generator {
     let l = hull.loa;
-    let bottom = hull.sheer_z(0.0) - depth_at(hull, 0.0) * HOLLOW;
-    let top = hull.sheer_z(0.0) - depth_at(hull, 0.0) * HOLLOW * FLOOR;
+    let bottom = hull.sheer_z(0.0) - depth_at(hull, 0.0) * BORE;
     line(
         &[
             ([0.0, bottom - l * 0.004, 0.0], l * 0.018),
-            ([0.0, top, 0.0], l * 0.018),
+            ([0.0, floor_y(hull), 0.0], l * 0.018),
         ],
         6,
         &c.interior,
     )
 }
 
-/// The bored shell - its wall's rim IS her gunwale - the bottom paint a hair
-/// proud and bored the same, a solid plug at each end so she is not open to
-/// the sky through her own stem and stern post, and the capping rail along
-/// the wall at both sheers.
-pub(super) fn skin(kids: &mut Vec<Generator>, hull: &HullProfile, c: &LongshipColours) {
-    let l = hull.loa;
-    let sc = [1.0, node_section(hull), 1.0];
-    kids.push(sweep(
-        &hull_path(hull, 1.0, 0.0, None),
-        HULL_RES,
-        sc,
-        [0.5, 1.0],
-        &c.hull,
-        HOLLOW,
-    ));
-    // The bottom paint: the same stations a hair proud, cut from the
-    // waterline round the bottom and stopped short of both plugs so its caps
-    // are buried in them. Both ends are bracketed, which `hull_path` only
-    // does forward, so the path is laid here.
-    let (t, b) = (hull.transom_z(), hull.stem_z());
-    let (aft, fwd) = (t + l * 0.004, b - l * 0.004);
-    let mut bottom = vec![(
-        [0.0, hull.sheer_z(aft), aft],
-        hull.half_beam_at(aft) * 1.008,
-    )];
-    bottom.extend(
-        hull.stations()
-            .iter()
-            .filter(|s| aft + 1e-6 < s.z && s.z < fwd - 1e-6)
-            .map(|s| ([0.0, s.sheer, s.z], s.half_beam * 1.008)),
-    );
-    bottom.push((
-        [0.0, hull.sheer_z(fwd), fwd],
-        hull.half_beam_at(fwd) * 1.008,
-    ));
-    let bf = boot_f(hull);
-    kids.push(sweep(
-        &bottom,
-        HULL_RES,
-        sc,
-        [bf, 1.5 - bf],
-        &c.antifoul,
-        HOLLOW,
-    ));
-    // The two end plugs: short SOLID sweeps a hair inside the shell, each
-    // standing 3 mm proud of its end. A double-ender's are the same part
-    // twice, which is what she is.
-    for (z0, z1) in [(t - 0.003, t + l * 0.030), (b - l * 0.030, b + 0.003)] {
-        let plug = [
-            (
-                [0.0, hull.sheer_z(z0), z0],
-                hull.half_beam_at(z0.clamp(t, b)) * 0.998,
-            ),
-            (
-                [0.0, hull.sheer_z(z1), z1],
-                hull.half_beam_at(z1.clamp(t, b)) * 0.998,
-            ),
-        ];
-        kids.push(sweep(&plug, HULL_RES, sc, [0.5, 1.0], &c.hull, 0.0));
-    }
-    let st = hull.stations();
-    for side in [-1.0f32, 1.0] {
-        let pts: Vec<_> = st
-            .iter()
-            .map(|s| {
-                (
-                    [side * s.half_beam * WALL, s.sheer + l * 0.0025, s.z],
-                    l * 0.0070,
-                )
-            })
-            .collect();
-        kids.push(line(&pts, 8, &c.rail));
-    }
+/// `m` lighter or darker by `by`.
+fn shaded(m: &SovereignMaterialSettings, by: f32) -> SovereignMaterialSettings {
+    let mut m = m.clone();
+    m.base_color = Fp3(m.base_color.0.map(|v| (v * by).min(1.0)));
+    m
 }
 
-/// The bottom boards inside the bored shell: a shallow crowned sweep low in
-/// her, so you look down into a boat rather than through to her antifoul.
-///
-/// LEVEL, because a crowned deck cannot climb (#1371 finding B): the crown's
-/// y-scale makes a pre-divided path many times steeper than the boards, so a
-/// crowned sole laid up a rising sheer comes out a dome bulging past its own
-/// ends. Set at a fraction of the shell's bored depth amidships.
-pub(super) fn floor_boards(kids: &mut Vec<Generator>, hull: &HullProfile, c: &LongshipColours) {
-    let l = hull.loa;
-    let y = hull.sheer_z(0.0) - depth_at(hull, 0.0) * HOLLOW * FLOOR;
-    let pts: Vec<([f32; 3], f32)> =
-        run_z(hull, hull.transom_z() + l * 0.10, hull.stem_z() - l * 0.10)
-            .into_iter()
-            .filter_map(|z| {
-                let hw = inner_half_width(hull, z, hull.sheer_z(z) - y, HOLLOW);
-                (hw > l * 0.008).then_some(([0.0, y, z], hw * 0.97))
-            })
-            .collect();
-    if pts.len() >= 2 {
-        kids.push(sweep(
-            &pts,
-            14,
-            [1.0, shape::DECK_CROWN, 1.0],
-            [0.0, 0.5],
-            &c.sole,
-            0.0,
-        ));
+/// Her planking, her lining, her gunwale and her bottom boards.
+pub(super) fn shell(kids: &mut Vec<Generator>, f: &Fit) {
+    let (hull, c) = (f.hull, f.c);
+    let st = stations(hull);
+    let planks = |m: SovereignMaterialSettings| Grain::Wood.over(m, 9.0, 0.0);
+    let coats = [
+        planks(c.hull.clone()),
+        planks(c.strake.clone()),
+        planks(shaded(&c.hull, 0.94)),
+        planks(shaded(&c.strake, 0.92)),
+        c.antifoul.clone(),
+    ];
+    for ([from, proud], coat) in COURSES.into_iter().zip(coats) {
+        let part = course(&st, hull.section, proud, from, 12, coat);
+        kids.push(thrown(part, UvMapping::PlanarX));
     }
-}
+    let inside = Grain::Boards.over(shaded(&f.c.sole, 0.80), 14.0, 0.0);
+    // Its chords lie inside the planking's, so it needs fewer of them.
+    let lining = course(&st, hull.section, LINING, 0.0, 8, inside);
+    kids.push(coarse(thrown(lining, UvMapping::PlanarX), 2));
+    kids.push(gunwale(hull, c));
 
-/// The clinker read: six thin Spines a side, each following the hull's own
-/// stations at a constant fraction of the section's depth under the sheer.
-///
-/// A strake is a LINE ALONG the form, unlike the buggy's tread lugs (rings
-/// round one) and unlike a Lathe's turned grooves, whose radial normals show
-/// nothing (#1378). It lands on the shell by construction: its centre is the
-/// polygon's own surface point at that depth, a strake radius proud.
-pub(super) fn strakes(kids: &mut Vec<Generator>, hull: &HullProfile, c: &LongshipColours) {
     let l = hull.loa;
-    let r = l * STRAKE_R;
-    let ends = run_z(
-        hull,
-        hull.transom_z() + l * 0.045,
-        hull.stem_z() - l * 0.045,
-    );
-    // Five points spread evenly over the run, deduplicated. The rounding is
-    // HALF-TO-EVEN, which is python's `round` and so the twin's: over this
-    // plan's eleven-point run the two half cases are 2.5 and 7.5, and
-    // rounding them away from zero instead would move two of the five
-    // control points a station along the hull.
-    let mut idx: Vec<usize> = (0..STRAKE_PTS)
-        .map(|i| {
-            ((i * (ends.len() - 1)) as f32 / (STRAKE_PTS - 1) as f32).round_ties_even() as usize
+    let y = floor_y(hull);
+    let run: Vec<([f32; 3], f32)> = shape::run_z(hull, -0.40 * l, 0.40 * l)
+        .into_iter()
+        .filter_map(|z| {
+            let half = room(hull, z, y);
+            (half > l * 0.008).then_some(([0.0, y, z], half * 0.97))
         })
         .collect();
-    idx.dedup();
-    let zs: Vec<f32> = idx.into_iter().map(|i| ends[i]).collect();
-    for k in 0..STRAKES {
-        let f = (k as f32 + 0.5) / STRAKES as f32;
-        for side in [-1.0f32, 1.0] {
-            let pts: Vec<_> = zs
-                .iter()
-                .map(|&z| {
-                    let d = depth_at(hull, z) * f;
-                    let hw = inner_half_width(hull, z, d, 1.0);
-                    ([side * (hw + r * 0.35), hull.sheer_z(z) - d, z], r)
-                })
-                .collect();
-            kids.push(line(&pts, 6, &c.strake));
-        }
+    if run.len() >= 2 {
+        let boards = Grain::Boards.over(c.sole.clone(), 13.0, 90.0);
+        let floor = sweep(
+            &run,
+            10,
+            [1.0, shape::DECK_CROWN, 1.0],
+            [0.0, 0.5],
+            &boards,
+            0.0,
+        );
+        kids.push(thrown(floor, UvMapping::PlanarY));
     }
 }
 
-/// THE SHIELD ROW - her identity slot: turned discs hung along the gunwale on
-/// both sides, in the livery's accent, six a side on a 0.125 L pitch.
-///
-/// No iron boss: a Norse shield is built round one, and at 12 m it is a 6 px
-/// dome for twelve more nodes, which the phase-1 renders rejected. On a
-/// BATTERED kit one shield on the NEAR (starboard) side is drawn in bare
-/// timber instead - a dead shield in a row of painted ones, the cyclecar's
-/// odd-rim rule, and the one thing in the row that reads at play distance.
-pub(super) fn shield_row(
-    kids: &mut Vec<Generator>,
-    hull: &HullProfile,
-    c: &LongshipColours,
-    wear: WearTier,
-) {
+/// The gunwale: one rail round her from post to post on either side.
+fn gunwale(hull: &HullProfile, c: &LongshipColours) -> Generator {
     let l = hull.loa;
-    let r = l * SHIELD_R;
-    let n = row_stations(hull, SHIELD_PITCH);
-    for (k, &z) in n.iter().enumerate() {
-        let d = depth_at(hull, z) * 0.26;
-        let hw = inner_half_width(hull, z, d, 1.0);
+    let r = dim(l * 0.0078);
+    let st = hull.stations();
+    // Seven of her eleven stations a side, which keep the curve within a
+    // third of the rail's own thickness: a sweep takes sixteen.
+    let kept = [0usize, 1, 2, 3, 5, 7, 8, 9];
+    let at = |side: f32, i: usize| {
+        let s = st[i];
+        let x = s.half_beam * (1.0 + LINING) * 0.5;
+        ([side * x, s.sheer + l * 0.0025, s.z], r)
+    };
+    let mut run: Vec<_> = kept.iter().map(|&i| at(-1.0, i)).collect();
+    run.extend(kept.iter().rev().map(|&i| at(1.0, i)));
+    // The bend round the stem is drawn sharp and lies inside the post.
+    run[7].0[2] = l * 0.5;
+    run[7].0[1] = st[10].sheer + l * 0.0025;
+    run[8].0[2] = l * 0.5;
+    run[8].0[1] = st[10].sheer + l * 0.0025;
+    run[7].0[0] = -r * 0.8;
+    run[8].0[0] = r * 0.8;
+    coarse(line(&run, 6, &c.rail), 3)
+}
+
+/// What an open boat shows inside: her ribs and the benches they carry, the
+/// benches left out where `taken` says that something else stands.
+pub(super) fn frames(w: &mut Work, f: &Fit, taken: &[[f32; 2]]) {
+    let (hull, k, l) = (f.hull, f.k, f.hull.loa);
+    let rib = |theta: f32, z: f32, side: f32| f.skin.at(z, theta, side, BORE - 0.004);
+    for i in 0..11 {
+        let z = (-0.40 + 0.08 * i as f32) * l;
         for side in [-1.0f32, 1.0] {
-            let at = [side * hw, hull.sheer_z(z) - d, z];
-            let odd = wear == WearTier::Battered && side > 0.0 && k == ODD_SHIELD % n.len();
-            kids.push(turned(
-                &[(0.0, 0.0), (r, l * 0.003), (0.0, l * 0.011)],
-                8,
-                false,
-                if odd { &c.bare } else { &c.shield },
-                at,
-                lay_on([side, 0.0, 0.0]),
-                0.0,
-            ));
+            let p = [0.03f32, 0.42, 0.86].map(|t| rib(t, z, side));
+            for pair in p.windows(2) {
+                let inward = Vec3::new(-side, 0.7, 0.0);
+                let wide = [0.026 * k, 0.018 * k];
+                w.strip(f.p.oak, [pair[0], pair[1]], wide, inward);
+            }
         }
+    }
+    let y = hull.sheer_z(0.0) - 0.046 * k;
+    for i in 0..8 {
+        let zf = -0.36 + 0.10 * i as f32;
+        if taken.iter().any(|[a, b]| (*a..=*b).contains(&zf)) {
+            continue;
+        }
+        let z = zf * l;
+        let y = y.max(hull.sheer_z(z) - 0.075 * k);
+        let half = room(hull, z, y);
+        let size = [2.0 * half + 0.006 * k, 0.018 * k, 0.074 * k];
+        w.block(f.p.pale, size, [0.0, y, z]);
     }
 }
 
 /// The stations of a row laid along [`OAR_ZF`] at `pitch` of the length,
-/// centre to centre: the shield row's, and the galley's bank of oars at half
-/// that pitch. At least two, so a short hull still carries a row.
+/// centre to centre: the shields', and a galley's bank of oars. At least two,
+/// so a short hull still carries a row.
 pub(super) fn row_stations(hull: &HullProfile, pitch: f32) -> Vec<f32> {
     let l = hull.loa;
     let (z0, z1) = (OAR_ZF.0 * l, OAR_ZF.1 * l);
-    let n = (((z1 - z0) / (l * pitch)) as usize + 1).max(2);
+    let n = (((z1 - z0) / (l * pitch) + 1e-3) as usize + 1).max(2);
     let step = (z1 - z0) / (n - 1) as f32;
     (0..n).map(|k| z0 + step * k as f32).collect()
+}
+
+/// A shield of radius `r` that looks along +Y, in `[ground, figure, iron]`: a
+/// leather-bound rim, a painted board and a boss. `cut` picks its
+/// pattern.
+fn shield([ground, figure, iron]: [Coat; 3], cut: usize, r: f32, k: f32) -> Work {
+    let mut w = Work::new();
+    let t = 0.012 * k;
+    let flat = fp4(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2));
+    // Cut round out of sheets: a drum this large would show its corners.
+    let round = |r: f32| -> Vec<[f32; 2]> {
+        (0..16)
+            .map(|i| std::f32::consts::TAU * i as f32 / 16.0)
+            .map(|a| [r * a.cos(), r * a.sin()])
+            .collect()
+    };
+    w.drum(stock::SHADE, [r * 0.97, t], [0.0; 3], UPRIGHT, 0.0);
+    for (coat, r, up) in [(stock::SHADE, r, 0.0085), (ground, r * 0.90, 0.0115)] {
+        w.sheet_turned(coat, &round(r), [0.0, up * k, 0.0], flat);
+    }
+    w.drum(
+        iron,
+        [r * 0.27, 0.030 * k],
+        [0.0, t * 0.5 + 0.012 * k, 0.0],
+        UPRIGHT,
+        0.55,
+    );
+    // The painted parts are slices of the board, seen from over it.
+    let slice = |from: f32, to: f32, twist: f32| {
+        let n = 5;
+        let mut p = vec![[0.0, 0.0]];
+        let rim = r * 0.90;
+        p.push([
+            rim * 0.55 * (from + twist).cos(),
+            rim * 0.55 * (from + twist).sin(),
+        ]);
+        for i in 0..=n {
+            let a = from + 2.0 * twist + (to - from) * i as f32 / n as f32;
+            p.push([rim * a.cos(), rim * a.sin()]);
+        }
+        p.push([
+            rim * 0.55 * (to + twist).cos(),
+            rim * 0.55 * (to + twist).sin(),
+        ]);
+        p
+    };
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let slices: Vec<Vec<[f32; 2]>> = match cut {
+        // Quartered.
+        0 => vec![
+            slice(0.0, quarter, 0.0),
+            slice(2.0 * quarter, 3.0 * quarter, 0.0),
+        ],
+        // Three blades that turn.
+        1 => (0..3)
+            .map(|i| slice(i as f32 * 2.094, i as f32 * 2.094 + 1.047, 0.42))
+            .collect(),
+        // Parted down the middle.
+        _ => vec![slice(-quarter, 0.0, 0.0), slice(0.0, quarter, 0.0)],
+    };
+    let up = 0.0145 * k;
+    for outline in slices {
+        w.sheet_turned(figure, &outline, [0.0, up, 0.0], flat);
+    }
+    w
+}
+
+/// The shields along her rail, by turns in her two colours. On a battered
+/// kit one of the near side's is bare timber: a mended shield in a row of
+/// painted ones.
+pub(super) fn shields(w: &mut Work, f: &Fit) {
+    let (hull, k) = (f.hull, f.k);
+    let r = hull.loa * SHIELD_R;
+    let cut = match f.kind.folk {
+        Folk::Norse => 0,
+        Folk::Fey => 1,
+        Folk::Knightly => 0,
+        Folk::Classical => 2,
+    };
+    let kinds = [
+        shield([f.p.shield, f.p.other, f.p.iron], cut, r, k),
+        shield([f.p.other, f.p.shield, f.p.iron], cut, r, k),
+    ];
+    let bare = shield([f.p.bare, f.p.oak, f.p.iron], 2, r, k);
+    for (i, z) in row_stations(hull, SHIELD_PITCH).into_iter().enumerate() {
+        for side in [-1.0f32, 1.0] {
+            let odd = f.wear == WearTier::Battered && side > 0.0 && i == 2;
+            let what = if odd { &bare } else { &kinds[i % 2] };
+            let rail = hull.half_beam_at(z) + 0.030 * k;
+            let at = Vec3::new(side * rail, hull.sheer_z(z) - 0.10 * r, z);
+            // Each leans in a little at its head and lies on the next.
+            let run = hull.half_beam_at(z + 0.05) - hull.half_beam_at(z - 0.05);
+            let out = Vec3::new(side, 0.20, 0.05 - run / 0.10);
+            let spin = Quat::from_rotation_y(0.35 * i as f32);
+            let turn = Quat::from_rotation_arc(Vec3::Y, out.normalize());
+            w.put(what, at, turn * spin);
+            // The peg it hangs by, from her gunwale into the board.
+            let peg = [at - Vec3::X * side * 0.060 * k, at];
+            w.strip(f.p.oak, peg, [0.030 * k, 0.012 * k], Vec3::Y);
+        }
+    }
+}
+
+/// Rivets along the two upper laps, a hand apart: for who walks up to her.
+pub(super) fn rivets(w: &mut Work, f: &Fit) {
+    let (l, k) = (f.hull.loa, f.k);
+    let mut one = Work::new();
+    let across = 0.010 * k;
+    one.stump(
+        f.p.iron,
+        [across, 0.008 * k, across],
+        [0.0; 3],
+        UPRIGHT,
+        0.4,
+    );
+    for lap in [1usize, 2] {
+        let theta = (COURSES[lap][0] + 0.007) * std::f32::consts::TAU;
+        for i in 0..20 {
+            let z = (-0.45 + 0.0474 * i as f32) * l;
+            for side in [-1.0f32, 1.0] {
+                let out = outward(&f.skin, z, theta, side);
+                let at = outside(&f.skin, z, theta, side);
+                w.set(&one, at.to_array(), along(out));
+            }
+        }
+    }
 }

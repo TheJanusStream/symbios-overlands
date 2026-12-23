@@ -15,11 +15,15 @@
 //! municipal wagon in sand paint; and the applique the prototype first drew
 //! on her glacis did not register from the stern quarter at all.
 //!
-//! [`hull`] draws the plates, the glacis, the vision slits, the lamps and the
-//! unit flash; [`turret`] the drum, the hatch, the cupola and the band round
-//! its base; [`running_gear`] the arches, the axle beams, the wheels, the
-//! spare and the exhaust; and [`dressing`] the ladder of secondary masses by
-//! ornateness and wear.
+//! There is peace, and she has found other work: a library, a baker's round,
+//! flowers, bees ([`errand`]). The sign on her flanks says which.
+//!
+//! [`hull`] draws the plates, the glacis, the vision slits, the lamps and what
+//! is painted and riveted on her; [`turret`] the drum, the hatch, the cupola
+//! and the band round its base; [`running_gear`] the arches, the axle beams,
+//! the wheels, the spare and the exhaust; [`dressing`] the ladder of secondary
+//! masses by ornateness and wear; [`paint`] her errand's pattern on her largest
+//! plain faces; and [`stowage`] what she carries.
 //!
 //! # She is plate, and that is a finding rather than a taste
 //!
@@ -61,30 +65,38 @@
 //! were cut to the widest line, and above the chine the section has already
 //! drawn in.
 //!
-//! The shape was prototyped in generator JSON and agreed by the owner on its
-//! renders before any of this was written (#1375, #1359 rules 1, 12 and 14):
-//! `target/dump/vehicles2026-09/armoured/armoured.py` is its python twin, and
-//! the port was checked node for node against it.
+//! Her proportions were prototyped in generator JSON and agreed by the owner
+//! on its renders (#1375, #1359 rules 1, 12 and 14). What is on the plates is
+//! drawn with the craft's pen ([`craftwork`](super::super::craftwork)) since
+//! 2026-12-23, and the plates stay what they are: planar, with hard edges.
 
 mod dressing;
+pub(super) mod errand;
 mod hull;
+mod paint;
 mod running_gear;
+mod stowage;
 mod turret;
 
 use std::f32::consts::FRAC_PI_2;
 
-use crate::pds::avatar::livery::armoured_colours;
+use crate::pds::avatar::livery::{ArmouredColours, armoured_colours};
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
-use crate::seeded_defaults::{ArmouredVariant, ParticleAura, SkiffBlueprint, WearTier};
+use crate::seeded_defaults::{
+    ArmouredVariant, AvatarCharacter, OrnatenessTier, ParticleAura, SkiffBlueprint, ThemeArchetype,
+    WearTier,
+};
 
 use super::super::Propulsion;
-use super::super::common::{cuboid, id_quat, prim, quat_x, quat_y, quat_z};
+use super::super::common::{cuboid, id_quat, prim, quat_x, quat_z};
+use super::super::craftwork::{Coat, Work, stock, thrift};
 use super::plan::{Axle, BodyPlan};
 // The family's shape vocabulary, imported here so each part's
 // `use super::{plate, ..}` resolves.
-use super::shape::{board, line, plate, ramp, rim_profile, solid, tapered_plate, tyre_profile};
+use super::shape::{plate, ramp, rim_profile, solid, tapered_plate, tyre_profile};
 use super::{Shiver, SkiffCraft, SkiffFeel, SkiffIdle, dim};
+use errand::ArmouredErrand;
 
 /// Her hull's half-width over the blueprint's body half-width: an armoured
 /// car is wide for her length, and the arches stand outboard of that again.
@@ -225,7 +237,7 @@ impl ArmouredPlan {
     ///
     /// The hexagon's top run is half its widest, so the facet runs from
     /// `(hw, 0)` to `(hw/2, crown)` - and anything laid on the flank is
-    /// placed here and turned to [`Self::flank_tilt`].
+    /// placed here and turned to lie on the facet.
     fn flank(&self, z: f32, t: f32) -> (f32, f32) {
         (
             self.half_width_at(z) * (1.0 - 0.5 * t),
@@ -245,47 +257,6 @@ impl ArmouredPlan {
         let crown = self.crown_at(z);
         let t = (y.abs() / crown.max(1e-6)).min(1.0);
         self.half_width_at(z) * (1.0 - 0.5 * t)
-    }
-
-    /// The upper flank facet's outward normal, as an angle above the
-    /// horizontal (rad).
-    fn flank_tilt(&self) -> f32 {
-        0.5f32.atan2(self.section)
-    }
-
-    /// A part lying ON the upper flank facet is turned to its tilt, on
-    /// whichever side `s` it sits: the near side's turn about `+Z`, and on
-    /// the far side the same turn the other way - its mirror.
-    ///
-    /// Not the near side's turn and a half turn more, as it first was
-    /// (#1631): a half turn about `+Z` leaves a box as it found it, so the
-    /// far bins, slits and flash lay parallel to the near ones, leaning
-    /// across her instead of mirroring them.
-    fn on_flank(&self, s: f32) -> [f32; 4] {
-        let tilt = FRAC_PI_2 - self.flank_tilt();
-        quat_z(-side(s) * tilt)
-    }
-
-    /// The DRAWN top at station `z` (m over the datum).
-    ///
-    /// Abaft the fighting compartment the deck is the REAR DECK's, not the
-    /// crown - and a primer patch or a kit pile written against `crown_at`
-    /// there floats over open air.
-    fn top_y(&self, z: f32) -> f32 {
-        if z < self.at(hull::CASE_Z0) {
-            self.crown_at(z) * hull::CASE_BASE
-        } else {
-            self.crown_at(z)
-        }
-    }
-
-    /// Half the width of that drawn top (m).
-    fn top_half(&self, z: f32) -> f32 {
-        if z < self.at(hull::CASE_Z0) {
-            self.half_width_at(z) * (1.0 - hull::DECK_TAPER)
-        } else {
-            self.half_width_at(z) * hull::CASE_W * (1.0 - hull::CASE_TAPER[0])
-        }
     }
 
     /// The hull's own front face - the DRIVER'S PLATE. The glacis stands
@@ -355,6 +326,7 @@ impl SkiffCraft for Armoured {
         build_dressed(
             ctx,
             &with_variant(*plan, ArmouredVariant::for_seed(ctx.seed)),
+            ArmouredKit::for_seed(ctx.seed),
         )
     }
 
@@ -427,32 +399,165 @@ impl SkiffCraft for Armoured {
     }
 }
 
-/// The armoured car as `plan`'s variant, dressed for the tiers `ctx`
-/// carries: what [`Armoured::build`] draws with the seed's own variant, and
-/// what the guards sweep every variant through.
-///
-/// The order is the agreed prototype's, part for part, which is what lets a
-/// dump of this tree be checked node by node against it.
-pub(super) fn build_dressed(ctx: &PartCtx, plan: &ArmouredPlan) -> Generator {
-    let c = armoured_colours(ctx);
-    // Root: a hidden hub on the datum, buried in the plate - the roadster's
-    // idiom.
-    let hub = dim(plan.length * 0.008);
-    let mut root = prim(cuboid([hub; 3], c.arm.clone()), [0.0; 3], id_quat());
-    let kids = &mut root.children;
-    hull::plates(kids, plan, &c);
-    hull::glacis(kids, plan, &c);
-    turret::turret(kids, plan, &c, ctx.ornateness);
-    hull::slits(kids, plan, &c);
-    running_gear::arches(kids, plan, &c);
-    running_gear::axle_beams(kids, plan, &c);
-    running_gear::wheels(kids, plan, &c, ctx.wear != WearTier::Pristine);
-    running_gear::spare(kids, plan, &c);
-    hull::stern_rack(kids, plan, &c);
-    running_gear::exhaust(kids, plan, &c);
-    hull::lamps(kids, plan, &c);
-    hull::unit_flash(kids, plan, &c);
-    turret::band(kids, plan, &c);
-    dressing::dress(kids, plan, &c, ctx.ornateness, ctx.wear);
-    root
+/// What her owner's theme and her seed put on her beyond her variant: the
+/// world she is painted for and her errand. A named value, so that a guard
+/// can build any of them without a seed that rolls it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ArmouredKit {
+    pub(super) style: ThemeArchetype,
+    pub(super) errand: ArmouredErrand,
+}
+
+impl ArmouredKit {
+    pub(super) fn for_seed(seed: u64) -> Self {
+        let style = AvatarCharacter::for_seed(seed).style;
+        Self {
+            style,
+            errand: ArmouredErrand::for_style(style, seed),
+        }
+    }
+}
+
+/// The coats of her drawings, off her livery.
+struct Paints {
+    /// What is riveted on her plates, a shade lighter than they are.
+    hull: Coat,
+    hatch: Coat,
+    flash: Coat,
+    rim: Coat,
+    tyre: Coat,
+    /// The bars of a tread, a shade over their carcass, or no eye would find
+    /// them.
+    lug: Coat,
+    arm: Coat,
+    cable: Coat,
+    glass: Coat,
+    bin: Coat,
+    roll: Coat,
+    can: Coat,
+    plate: Coat,
+    primer: Coat,
+    rust: Coat,
+}
+
+impl Paints {
+    fn new(c: &ArmouredColours) -> Self {
+        let hull = Coat::like(&c.hull);
+        let tyre = Coat::like(&c.tyre);
+        Self {
+            hull: hull.shade(1.22),
+            hatch: Coat::like(&c.hatch),
+            flash: Coat::like(&c.flash),
+            rim: Coat::like(&c.rim),
+            tyre,
+            lug: tyre.shade(1.7),
+            arm: Coat::like(&c.arm),
+            cable: stock::IRON.shade(2.8),
+            glass: Coat::like(&c.glass),
+            bin: Coat::like(&c.bin),
+            roll: Coat::like(&c.roll),
+            can: Coat::like(&c.can),
+            plate: Coat::like(&c.plate),
+            primer: Coat::like(&c.primer),
+            rust: Coat::new([0.34, 0.14, 0.06], 0.95),
+        }
+    }
+}
+
+/// The armoured car that a hand's measures were drawn on (m).
+const DRAWN_AT: f32 = 3.0;
+
+/// How many coats her drawings share at most: each one is a draw in every
+/// part it is in, and an errand brings a new one with every jug.
+const MOST_COATS: usize = 14;
+
+/// One armoured car as every part of her reads her.
+struct Fit<'a> {
+    plan: &'a ArmouredPlan,
+    c: &'a ArmouredColours,
+    p: &'a Paints,
+    /// Her length over [`DRAWN_AT`].
+    k: f32,
+    kit: ArmouredKit,
+    o: OrnatenessTier,
+    wear: WearTier,
+}
+
+/// Everything on her flank `s` that has its mirror on the other: what is
+/// riveted and painted on it, the sign and the stowage bin.
+fn flank(w: &mut Work, fit: &Fit, s: f32) {
+    hull::flank(w, fit, s);
+    stowage::sign(w, fit, s);
+    if fit.o != OrnatenessTier::Plain {
+        dressing::bin(w, fit, s);
+    }
+}
+
+/// Hands `then` the armoured car as `plan`'s variant in `kit`, with the tiers
+/// `ctx` carries, as every part of her reads her.
+fn fitted<T>(
+    ctx: &PartCtx,
+    plan: &ArmouredPlan,
+    kit: ArmouredKit,
+    then: impl FnOnce(&Fit) -> T,
+) -> T {
+    let c = &armoured_colours(ctx);
+    then(&Fit {
+        plan,
+        c,
+        p: &Paints::new(c),
+        k: plan.length / DRAWN_AT,
+        kit,
+        o: ctx.ornateness,
+        wear: ctx.wear,
+    })
+}
+
+/// Her two flanks by themselves, near and far, for the guard that holds the
+/// one to the mirror image of the other.
+#[cfg(test)]
+pub(super) fn flanks(ctx: &PartCtx, plan: &ArmouredPlan, kit: ArmouredKit) -> [Generator; 2] {
+    fitted(ctx, plan, kit, |fit| {
+        [NEAR, -NEAR].map(|s| {
+            let mut w = Work::new();
+            flank(&mut w, fit, s);
+            w.here()
+        })
+    })
+}
+
+/// The armoured car as `plan`'s variant in `kit`, dressed for the tiers `ctx`
+/// carries: what [`Armoured::build`] draws with the seed's own, and what the
+/// guards sweep every variant through.
+pub(super) fn build_dressed(ctx: &PartCtx, plan: &ArmouredPlan, kit: ArmouredKit) -> Generator {
+    fitted(ctx, plan, kit, |fit| {
+        // Root: a hidden hub on the datum, buried in the plate - the
+        // roadster's idiom.
+        let c = fit.c;
+        let hub = dim(plan.length * 0.008);
+        let mut root = prim(cuboid([hub; 3], c.arm.clone()), [0.0; 3], id_quat());
+        let kids = &mut root.children;
+        hull::plates(kids, plan, c);
+        hull::glacis(kids, plan, c);
+        turret::plates(kids, plan, c);
+        running_gear::arches(kids, plan, c);
+        running_gear::wheels(kids, fit);
+        let [mut on, mut under, mut dress, mut goods] = [(); 4].map(|()| Work::new());
+        for s in [-1.0f32, 1.0] {
+            flank(&mut on, fit, s);
+        }
+        hull::bow(&mut on, fit);
+        hull::stern(&mut on, fit);
+        hull::lamps(kids, &mut on, fit);
+        turret::fittings(&mut on, fit);
+        running_gear::axle_beams(&mut under, fit);
+        running_gear::spare(&mut under, fit);
+        running_gear::exhaust(&mut under, fit);
+        dressing::dress(&mut dress, fit);
+        dressing::raven(&mut dress, fit);
+        paint::wear(&mut goods, fit);
+        stowage::load(&mut goods, fit);
+        kids.extend(thrift(&[on, under, dress, goods], MOST_COATS));
+        root
+    })
 }

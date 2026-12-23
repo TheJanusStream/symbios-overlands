@@ -3,31 +3,34 @@
 //! eastern and the ritual old-world themes (#1371).
 //!
 //! One hull and one rig on every seed, no variant: a mainsail and a foresail,
-//! each ONE flattened sweep whose stations are its battens (see [`rig`]). Her
-//! tiers dress her in what reads at 12 m - a stern lantern and a mat shelter
-//! at Adorned, a mizzen at Ornate, a replaced sail panel when she is worn and
-//! a torn-out one when battered. The hull is swept from ONE [`HullProfile`],
+//! each a fan of battens with matting folded between them (see [`rig`]). The
+//! [`Shore`] she is from paints her transom and cuts her eyes, and the
+//! [`Errand`] she is on loads her (see [`stowage`]). Her tiers dress her in
+//! what reads at 12 m - a stern lantern and a mat shelter at Adorned, a mizzen
+//! at Ornate, a replaced sail panel when she is worn and a torn-out one when
+//! battered. The hull is swept from ONE [`HullProfile`],
 //! built by [`HullProfile::finless`] on her own [`SheerLaw::Poop`] over the
 //! scow's flat bottom: see [`hull`] for the bored shell whose wall is her
 //! bulwark and the level poop deck over the break, and [`stern`] for the
-//! transom board, the roundel on it and the slotted rudder whose foot is her
+//! transom board, the painting on it and the slotted rudder whose foot is her
 //! draft.
-//!
-//! The shape was agreed by render before any of this was written (#1359
-//! rules 1, 12 and 14): `target/dump/vehicles2026-09/junk/junk.py` is the
-//! python twin this module was ported from, node for node.
 
 mod dressing;
 mod hull;
 mod rig;
 mod stern;
+mod stowage;
 
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
-use crate::seeded_defaults::{BoatBlueprint, OrnatenessTier, ParticleAura};
+use crate::seeded_defaults::avatar::character::AvatarCharacter;
+use crate::seeded_defaults::scene::ThemeArchetype;
+use crate::seeded_defaults::{BoatBlueprint, OrnatenessTier, ParticleAura, WearTier};
 
+use super::super::craftwork::{Coat, Work, load, stock, thrift};
 use super::profile::{FinlessForm, HullProfile, SheerLaw};
-use super::{BoatCraft, BoatFeel, BoatIdle, Propulsion, junk_colours};
+use super::{BoatCraft, BoatFeel, BoatIdle, JunkColours, Propulsion, junk_colours};
+pub(super) use stowage::Errand;
 
 /// The junk's plan form, `(z fraction of LOA, half-beam fraction)` transom
 /// to stem: a WIDE flat transom, full through the middle, and a bluff bow
@@ -69,7 +72,7 @@ impl BoatCraft for Junk {
     }
 
     fn build(&self, ctx: &PartCtx, hull: &HullProfile) -> Generator {
-        build_tiered(ctx, hull)
+        build_tiered(ctx, hull, JunkKind::for_seed(ctx.seed))
     }
 
     fn feel(&self) -> BoatFeel {
@@ -134,11 +137,143 @@ pub(super) fn rudder_foot(hull: &HullProfile) -> f32 {
     stern::rudder_foot(hull)
 }
 
-/// The junk dressed for the tiers `ctx` carries - what [`Junk::build`]
-/// draws with the seed's own, and what the guards sweep every tier through.
-/// The child order is the twin's, node for node.
-pub(super) fn build_tiered(ctx: &PartCtx, hull: &HullProfile) -> Generator {
+/// The shore she is from: the three themes a junk is at home on, each of
+/// which cuts her eyes, paints her transom and flies its own streamer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Shore {
+    /// FeudalJapan: the sun over the waves, and a carp.
+    Isles,
+    /// GothicHorror: a moth before the moon, and black ribbons.
+    Gothic,
+    /// Mesoamerican: the face of the day, and a plumed serpent.
+    Temple,
+}
+
+impl Shore {
+    #[cfg(test)]
+    pub(super) const ALL: [Self; 3] = [Self::Isles, Self::Gothic, Self::Temple];
+
+    /// Total over every theme; from a junk seed only her three are reached.
+    fn of(style: ThemeArchetype) -> Self {
+        match style {
+            ThemeArchetype::GothicHorror => Self::Gothic,
+            ThemeArchetype::Mesoamerican => Self::Temple,
+            _ => Self::Isles,
+        }
+    }
+}
+
+/// What a junk's SEED decides about her, as against what her tiers dress her
+/// in: the shore she is from and what she is out for. Carried as a value so
+/// that the guards can build any of them without finding a seed that rolls it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct JunkKind {
+    pub(super) shore: Shore,
+    pub(super) errand: Errand,
+}
+
+impl JunkKind {
+    pub(super) fn for_seed(seed: u64) -> Self {
+        Self {
+            shore: Shore::of(AvatarCharacter::for_seed(seed).style),
+            errand: Errand::for_seed(seed),
+        }
+    }
+}
+
+/// The coats of her drawings, off her livery.
+struct Paints {
+    spar: Coat,
+    rail: Coat,
+    pale: Coat,
+    batten: Coat,
+    iron: Coat,
+    /// Tarred rope and the lines of a painting.
+    tar: Coat,
+    dark: Coat,
+    /// The matting of her sails, by turns, and a new panel.
+    sail: Coat,
+    sail_b: Coat,
+    patch: Coat,
+    /// The top panel of each sail, where it is dyed by itself.
+    top: Option<Coat>,
+    /// Her identity: eyes, sun, streamer, rail.
+    mark: Coat,
+    ring: Coat,
+    /// The blue of painted waves and glazes.
+    sea: Coat,
+}
+
+impl Paints {
+    fn new(c: &JunkColours) -> Self {
+        let sail = Coat::like(&c.sail);
+        let dark = Coat::like(&c.inlay);
+        // A black sail takes no darker shade, and says little by itself: its
+        // top panel is dyed in her own colour.
+        let black = sail.luma() < 0.14;
+        let by = if black { 1.9 } else { 0.84 };
+        let mark = Coat::like(&c.mark);
+        Self {
+            spar: Coat::like(&c.spar),
+            rail: Coat::like(&c.rail),
+            pale: Coat::like(&c.deck).shade(1.35),
+            batten: Coat::like(&c.batten),
+            iron: Coat::like(&c.iron),
+            tar: Coat::new([0.075, 0.060, 0.050], 0.95),
+            dark,
+            sail,
+            sail_b: sail.shade(by),
+            patch: Coat::like(&c.patch),
+            top: black.then_some(mark),
+            mark,
+            ring: Coat::like(&c.ring),
+            sea: Coat::new([0.06, 0.16, 0.34], 0.70),
+        }
+    }
+}
+
+/// The boat all the sizes in this folder were drawn on (m).
+const DRAWN_AT: f32 = 3.0;
+
+/// One junk as every part of her reads her.
+struct Fit<'a> {
+    hull: &'a HullProfile,
+    c: &'a JunkColours,
+    p: &'a Paints,
+    /// Her size over [`DRAWN_AT`].
+    k: f32,
+    kind: JunkKind,
+    ornateness: OrnatenessTier,
+    wear: WearTier,
+}
+
+impl Fit<'_> {
+    /// Her timbers and her cloth, for what is loaded.
+    fn kit(&self) -> load::Kit {
+        load::Kit {
+            wood: self.p.spar,
+            pale: self.p.pale,
+            dark: self.p.rail,
+            cloth: stock::LIME,
+        }
+    }
+}
+
+/// The junk dressed for the tiers `ctx` carries, as `kind` says - what
+/// [`Junk::build`] draws with the seed's own, and what the guards sweep every
+/// tier and every shore through.
+pub(super) fn build_tiered(ctx: &PartCtx, hull: &HullProfile, kind: JunkKind) -> Generator {
     let c = junk_colours(ctx);
+    let p = Paints::new(&c);
+    let f = Fit {
+        hull,
+        c: &c,
+        p: &p,
+        k: hull.loa / DRAWN_AT,
+        kind,
+        ornateness: ctx.ornateness,
+        wear: ctx.wear,
+    };
     let mut root = hull::root(hull, &c);
     let kids = &mut root.children;
     hull::skin(kids, hull, &c);
@@ -146,13 +281,22 @@ pub(super) fn build_tiered(ctx: &PartCtx, hull: &HullProfile) -> Generator {
     stern::transom(kids, hull, &c);
     stern::rudder(kids, hull, &c);
     let sails = rig::design(hull, ctx.ornateness == OrnatenessTier::Ornate);
-    rig::rig(kids, hull, &c, &sails, ctx.wear);
-    dressing::eyes(kids, hull, &c);
-    stern::roundel(kids, hull, &c);
-    stern::quarter_windows(kids, hull, &c);
+    let [mut aloft, mut fittings, mut goods, mut wares] = std::array::from_fn(|_| Work::new());
+    rig::rig(kids, &mut aloft, &f, &sails);
+    hull::wales(&mut fittings, hull, p.rail);
+    stern::painting(&mut fittings, &f);
+    stern::quarter_windows(kids, &mut fittings, &f);
+    dressing::eyes(&mut fittings, &f);
+    dressing::bow(&mut fittings, &f);
+    dressing::balustrade(&mut fittings, &f);
+    dressing::gear(&mut goods, &f);
+    dressing::spares(&mut goods, &f);
     if ctx.ornateness != OrnatenessTier::Plain {
-        dressing::lantern(kids, hull, &c);
-        dressing::mat_shelter(kids, hull, &c);
+        dressing::lantern(kids, &mut fittings, &f);
+        dressing::mat_shelter(kids, &mut goods, &f);
     }
+    stowage::stow(&mut wares, &f);
+    kids.extend(thrift(&[aloft, fittings], 9));
+    kids.extend(thrift(&[goods, wares], 13));
     root
 }

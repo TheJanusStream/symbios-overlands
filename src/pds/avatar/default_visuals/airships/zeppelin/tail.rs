@@ -29,7 +29,7 @@ pub(super) const RUDDER_TE: f32 = 1.006;
 /// The tip station's distance from the axis, in the hull's greatest radius.
 pub(super) const FIN_REACH: f32 = 0.95;
 /// A fin's thickness over its chord.
-const FIN_THICK: f32 = 0.09;
+pub(super) const FIN_THICK: f32 = 0.09;
 /// A rudder's or elevator's own thickness, how far it reaches into the
 /// fin ahead of the hinge and how far short of the fin's tip station it
 /// stops (m, prototype frame).

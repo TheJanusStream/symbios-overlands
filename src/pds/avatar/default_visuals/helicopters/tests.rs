@@ -70,29 +70,36 @@ struct Drawn {
 
 /// Every helicopter the family can draw: every type, at those blueprints,
 /// on every ornateness-by-wear pair - which is all of them, the axes being
-/// independent draws.
+/// independent draws. What she is out with and the mood of her world go
+/// round with them ([`Outing::nth`]): eighty-one machines of a type are more
+/// than the sixty outings there are.
 fn every_drawn() -> Vec<Drawn> {
     let mut ctx = PartCtx::for_seed(a_helicopter_seed());
     let mut out = Vec::new();
+    let mut n = 0;
     for t in HelicopterType::ALL {
         for bp in blueprints() {
             let plan = craft(t).plan(&bp);
             for o in OrnatenessTier::ALL {
                 for w in WearTier::ALL {
                     (ctx.ornateness, ctx.wear) = (o, w);
+                    let outing = Outing::nth(t, n);
+                    n += 1;
                     out.push(Drawn {
                         craft: t,
-                        built: craft(t).build(&ctx, &plan),
+                        built: craft(t).build_out(&ctx, &plan, outing),
                         plan,
                         ornateness: o,
                         what: format!(
-                            "a {} m {}, girth {}, boom {}, {} / {}",
+                            "a {} m {}, girth {}, boom {}, {} / {}, {:?} {:?}",
                             bp.length,
                             t.label(),
                             bp.girth,
                             bp.boom,
                             o.label(),
-                            w.label()
+                            w.label(),
+                            outing.mood,
+                            outing.sortie
                         ),
                     });
                 }
@@ -134,8 +141,14 @@ fn spinning(root: &Generator) -> Vec<(&Generator, String)> {
 }
 
 /// A root child's mesh vertices in the drawn frame: its own transform -
-/// scale, then turn, then place - applied to the mesher's local points.
+/// scale, then turn, then place - applied to the mesher's local points. A
+/// bound drawing answers with none: it has no mesh of its own, the
+/// primitives' mesher would stand a cube a metre wide in for it, and where
+/// its pieces may be `what_is_drawn_on_her_keeps_out_of_her_rotors` says.
 fn drawn_points(part: &Generator) -> Vec<Vec3> {
+    if matches!(part.kind, GeneratorKind::Shape { .. }) {
+        return Vec::new();
+    }
     let t = &part.transform;
     let (at, turn, scale) = (
         Vec3::from(t.translation.0),
@@ -185,6 +198,32 @@ fn a_helicopter_is_one_machine_at_every_blueprint_extreme() {
         let json = serde_json::to_string(&built).expect("a helicopter serializes");
         let saved: Generator = serde_json::from_str(&json).expect("and reads back");
         touch::assert_one_machine(&saved, &what);
+    }
+}
+
+/// What hangs loose on any helicopter of the sweep, each part with its place
+/// and its size and the first machine it was seen on: what to read when the
+/// guard above names a part by its number.
+#[test]
+#[ignore = "a list to read while a craft is being drawn, not a guard"]
+fn probe_what_hangs_loose_on_a_helicopter() {
+    let mut seen = std::collections::BTreeMap::new();
+    for Drawn { built, what, .. } in every_drawn() {
+        for (name, at, size) in touch::astray(&built) {
+            let errand = what.rsplit(' ').next().unwrap_or("");
+            let key = format!(
+                "{:.1?} {:.2?} {errand}",
+                (at * 10.0).round() / 10.0,
+                (size * 50.0).round() / 50.0
+            );
+            let one = seen
+                .entry(key)
+                .or_insert_with(|| (0, format!("{name} at {at:.3} size {size:.3}: {what}")));
+            one.0 += 1;
+        }
+    }
+    for (n, first) in seen.values() {
+        println!("LOOSE {n:4} {first}");
     }
 }
 
@@ -364,6 +403,79 @@ fn a_helicopter_stands_under_the_air_draft_and_inside_the_mouth() {
             "{what}: her rotor spans {span} m - decision 3 accepts a disc past \
              the mouth, and no more than a light helicopter's"
         );
+    }
+}
+
+/// What is drawn on her - loads, frames, fittings, everything that is no
+/// primitive and so is in no box the other guards read - keeps out of every
+/// rotor's blades, off the ground and inside her sides (#1359 rule 6): piece
+/// by piece, on whatever outing she is. A piece is told by the box it is
+/// drawn in, against the ring each hub's blades sweep: between their roots
+/// and their tips, inside their slab. Her sides are her box's, and a hand's
+/// breadth over them: a handle, a hinge or a tail of cloth.
+#[test]
+fn what_is_drawn_on_her_keeps_out_of_her_rotors() {
+    for Drawn {
+        craft: t,
+        built,
+        plan,
+        ornateness,
+        what,
+    } in every_drawn()
+    {
+        let ground = -plan.datum_height();
+        let side = craft(t).overall_width(&plan, ornateness) * 0.5 + 0.05;
+        let hubs: Vec<(&Generator, Disc)> = built
+            .children
+            .iter()
+            .filter(|c| c.spin.is_some())
+            .map(|c| (c, disc(c)))
+            .filter(|(_, d)| d.reach > 0.0)
+            .collect();
+        assert!(!hubs.is_empty(), "{what}: she has no rotor");
+        let mut still = built.clone();
+        still.children.retain(|c| c.spin.is_none());
+        for (name, lo, hi) in touch::boxes(&still) {
+            if !name.contains("Shape") {
+                continue;
+            }
+            assert!(
+                lo.y > ground - 0.004,
+                "{what}: {name} is {} m under the ground",
+                ground - lo.y
+            );
+            assert!(
+                hi.x < side && lo.x > -side,
+                "{what}: {name} at {lo:.3}..{hi:.3} stands out past +-{side:.3}"
+            );
+            let corners: Vec<Vec3> = [lo.x, hi.x]
+                .into_iter()
+                .flat_map(|x| [lo.y, hi.y].map(|y| [x, y]))
+                .flat_map(|[x, y]| [lo.z, hi.z].map(|z| Vec3::new(x, y, z)))
+                .collect();
+            for (hub, d) in &hubs {
+                let turn = Quat::from_array(hub.transform.rotation.0).normalize();
+                let axis = hub.spin.as_ref().expect("a hub").axis.0;
+                let axis = turn * Vec3::from(axis).normalize();
+                let (mut near, mut far) = (f32::MAX, 0.0f32);
+                let (mut low, mut high) = (f32::MAX, f32::MIN);
+                for &p in &corners {
+                    let q = p - d.centre;
+                    let along = q.dot(axis);
+                    (low, high) = (low.min(along), high.max(along));
+                    let out = (q - axis * along).length();
+                    (near, far) = (near.min(out), far.max(out));
+                }
+                let clear =
+                    high < d.slab.0 || low > d.slab.1 || near > d.reach || far < plan.len(0.13);
+                assert!(
+                    clear,
+                    "{what}: {name} at {lo:.3}..{hi:.3} stands in the blades of the rotor \
+                     at {:.3}",
+                    d.centre
+                );
+            }
+        }
     }
 }
 
@@ -639,7 +751,7 @@ fn her_two_rotors_never_cross() {
 fn the_boom_carries_a_stripe_on_each_flank() {
     let ctx = PartCtx::for_seed(a_helicopter_seed());
     let plan = utility::Utility.plan(&HelicopterBlueprint::NOMINAL);
-    let built = utility::build_dressed(&ctx, &plan);
+    let built = utility::Utility.build(&ctx, &plan);
     let colours = helicopter_colours(&ctx);
     let stripes: Vec<&Generator> = built
         .children
@@ -673,7 +785,7 @@ fn the_trainers_door_hoop_carries_her_identity() {
         let ctx = PartCtx::for_seed(s);
         let colours: TrainerColours = trainer_colours(&ctx);
         let (_, plan) = body_for(s).expect("a trainer seed has a body");
-        let built = trainer::build_dressed(&ctx, &plan);
+        let built = trainer::Trainer.build(&ctx, &plan);
         let hoops: Vec<&Generator> = built
             .children
             .iter()
@@ -797,24 +909,34 @@ fn a_helicopters_aura_leaves_her_exhaust_stack() {
     );
 }
 
-/// A seeded helicopter's saved record stays well under the soft budget, at
-/// a THIRD of it (#1359 rule 9) - the live seeds as saved, FX and voice
-/// included, and the heaviest she can draw: every type at every blueprint
-/// extreme on her fullest ladder, Ornate and Battered, carrying the heaviest
-/// FX overhead a live seed carries. The prototypes put the utility at about
-/// 16 KB (#1613), the trainer at 21 to 27 (#1621), the coaxial at 22 to 25
-/// (#1628) and the tandem at 18 to 21 (#1630).
+/// A seeded helicopter's saved record stays inside the share of the soft
+/// budget every drawn craft keeps to (#1359 rule 9),
+/// [`CRAFT_RECORD_SHARE`](super::super::CRAFT_RECORD_SHARE) - the live seeds
+/// as saved, FX and voice included, and the heaviest she can draw: every type
+/// at every blueprint extreme on her fullest ladder, Ornate and Battered, out
+/// on every sortie in every mood, carrying the heaviest FX overhead a live
+/// seed carries. Drawn bare they took 18 to 26 KB; with a cabin, fittings
+/// and an errand the heaviest seed takes 53 and the heaviest corner 57.
+///
+/// It reads the rules of every drawing as well: a record keeps the first
+/// [`MAX_SHAPE_SOURCE_BYTES`](crate::pds::sanitize::limits::MAX_SHAPE_SOURCE_BYTES)
+/// of them, and what is cut off is gone from her.
 #[test]
 fn a_seeded_helicopters_record_stays_well_inside_the_budget() {
+    use super::super::CRAFT_RECORD_SHARE;
     use crate::pds::avatar::AvatarRecord;
-    use crate::pds::record_size::{SOFT_RECORD_BUDGET_BYTES, serialized_record_bytes};
+    use crate::pds::record_size::serialized_record_bytes;
+    use crate::pds::sanitize::limits::MAX_SHAPE_SOURCE_BYTES;
     let bytes = |t: &Generator| serialized_record_bytes(t).expect("a helicopter serializes");
     let (mut worst_seed, mut overhead) = (0usize, 0usize);
+    let mut books = Vec::new();
     for s in helicopter_seeds(400) {
         let saved = serialized_record_bytes(&AvatarRecord::default_for_seed(s))
             .expect("a record serializes");
+        let built = build(s, None);
         worst_seed = worst_seed.max(saved);
-        overhead = overhead.max(saved.saturating_sub(bytes(&build(s, None))));
+        overhead = overhead.max(saved.saturating_sub(bytes(&built)));
+        rules(&built, &mut books);
     }
     assert!(worst_seed > 0 && overhead > 0, "nothing was measured");
     let mut ctx = PartCtx::for_seed(a_helicopter_seed());
@@ -824,9 +946,12 @@ fn a_seeded_helicopters_record_stays_well_inside_the_budget() {
     for t in HelicopterType::ALL {
         for bp in blueprints() {
             let plan = craft(t).plan(&bp);
-            let mut built = craft(t).build(&ctx, &plan);
-            apply_travel_pose(&mut built, travel_drop(craft(t), &plan));
-            worst_corner = worst_corner.max(bytes(&built) + overhead);
+            for n in 0..60 {
+                let mut built = craft(t).build_out(&ctx, &plan, Outing::nth(t, n));
+                apply_travel_pose(&mut built, travel_drop(craft(t), &plan));
+                worst_corner = worst_corner.max(bytes(&built) + overhead);
+                rules(&built, &mut books);
+            }
         }
     }
     for (what, worst) in [
@@ -834,16 +959,102 @@ fn a_seeded_helicopters_record_stays_well_inside_the_budget() {
         ("fully dressed corner", worst_corner),
     ] {
         assert!(
-            worst * 3 < SOFT_RECORD_BUDGET_BYTES,
-            "the heaviest {what} is {worst} bytes, past a third of the \
-             {SOFT_RECORD_BUDGET_BYTES}-byte soft budget"
+            worst < CRAFT_RECORD_SHARE,
+            "the heaviest {what} is {worst} bytes, past a craft's share of {CRAFT_RECORD_SHARE}"
         );
+    }
+    let longest = books.into_iter().max().unwrap_or(0);
+    println!("seed {worst_seed}, corner {worst_corner}, overhead {overhead}, rules {longest}");
+    assert!(
+        longest <= MAX_SHAPE_SOURCE_BYTES,
+        "the rules of a drawing take {longest} bytes: a record cuts them off at \
+         {MAX_SHAPE_SOURCE_BYTES}, and she would lose what comes after"
+    );
+}
+
+/// How many bytes the rules of each drawing in `g` take.
+fn rules(g: &Generator, out: &mut Vec<usize>) {
+    if let GeneratorKind::Shape { grammar_source, .. } = &g.kind {
+        out.push(grammar_source.len());
+    }
+    g.children.iter().for_each(|c| rules(c, out));
+}
+
+/// What every type weighs in her heaviest dress, by sortie: her record's
+/// bytes, and those of each bound drawing's rules, which a record cuts off
+/// at 16 KiB apiece. Run by hand while a drawing grows: `cargo test
+/// probe_what_a_helicopter_weighs -- --ignored --nocapture`.
+#[test]
+#[ignore = "a probe: it prints and holds nothing"]
+fn probe_what_a_helicopter_weighs() {
+    use crate::pds::record_size::serialized_record_bytes;
+    let mut ctx = PartCtx::for_seed(a_helicopter_seed());
+    ctx.ornateness = OrnatenessTier::Ornate;
+    ctx.wear = WearTier::Battered;
+    for t in HelicopterType::ALL {
+        let mut worst = std::collections::BTreeMap::new();
+        for bp in blueprints() {
+            let plan = craft(t).plan(&bp);
+            for n in 0..60 {
+                let out = Outing::nth(t, n);
+                let built = craft(t).build_out(&ctx, &plan, out);
+                let mut books = Vec::new();
+                rules(&built, &mut books);
+                let n = serialized_record_bytes(&built).expect("a helicopter serializes");
+                let one = worst
+                    .entry(format!("{:?}", out.sortie))
+                    .or_insert((0, books.clone()));
+                if n > one.0 {
+                    *one = (n, books);
+                }
+            }
+        }
+        for (sortie, (n, books)) in worst {
+            println!("WEIGH {} {sortie}: {n} bytes, rules {books:?}", t.label());
+        }
+    }
+}
+
+/// Where a helicopter's triangles and draws go: what each part of the avatar
+/// seeds `SEED` costs through the game's own spawn path, the whole first.
+#[test]
+#[ignore = "a probe: it prints and holds nothing"]
+fn probe_where_a_helicopter_spends_her_triangles() {
+    use crate::pds::avatar::AvatarRecord;
+    use crate::player::visuals::{spawn_path_app, weigh};
+    let seeds = std::env::var("SEED").unwrap_or_else(|_| "9,162,14,30,22".to_string());
+    for seed in seeds.split(',') {
+        let mut record = AvatarRecord::default_for_seed(seed.parse().expect("a number"));
+        record.sanitize();
+        let weigh = |record: &AvatarRecord| {
+            let mut app = spawn_path_app();
+            let chassis = weigh::spawned(&mut app, &record.body);
+            let cost = weigh::cost(&app, chassis);
+            [cost.triangles, cost.draws]
+        };
+        println!("SPENDS {seed} whole {:?}", weigh(&record));
+        let all = record.body.visuals().expect("a tree").children.clone();
+        record.body.visuals_mut().expect("a tree").children.clear();
+        let bare = weigh(&record);
+        for (i, child) in all.into_iter().enumerate() {
+            let kind = child.kind.kind_tag();
+            let at = child.transform.translation.0;
+            record.body.visuals_mut().expect("a tree").children = vec![child];
+            let [tris, draws] = weigh(&record);
+            println!(
+                "SPENDS {seed} 0/{i} {kind} {at:.2?}: {}, {}",
+                tris - bare[0],
+                draws - bare[1]
+            );
+        }
     }
 }
 
 /// The tier ladder is real: each step of ornateness adds parts, wear adds
-/// none (#1613 recommendation 7, #1621 Q-F, #1624 Q-G - wear is the kit's
-/// grime). The utility's adorned step adds a pitot and two steps, her
+/// none. Read of the parts made of primitives: the bound drawings beside them,
+/// her structure, cabin and load, are a handful of parts whatever is in them,
+/// and a mended machine has more in hers than a new one (#1613
+/// recommendation 7, #1621 Q-F, #1624 Q-G - wear is the kit's grime). The utility's adorned step adds a pitot and two steps, her
 /// ornate one a searchlight's housing and lens and a hook's block and pin;
 /// the trainer's adorned step adds a searchlight's housing and lens and two
 /// steps, her ornate one two litter pods on two struts each; the
@@ -867,7 +1078,11 @@ fn ornateness_adds_parts_and_wear_does_not() {
         let count = |o: OrnatenessTier, w: WearTier| {
             let mut ctx = ctx;
             (ctx.ornateness, ctx.wear) = (o, w);
-            craft(t).build(&ctx, &plan).children.len()
+            let built = craft(t).build(&ctx, &plan);
+            let drawn = |c: &&Generator| matches!(c.kind, GeneratorKind::Shape { .. });
+            let books = built.children.iter().filter(drawn).count();
+            assert!(books <= 5, "{t:?}: {books} bound drawings on her root");
+            built.children.len() - books
         };
         let plain = count(OrnatenessTier::Plain, WearTier::Pristine);
         let adorned = count(OrnatenessTier::Adorned, WearTier::Pristine);
@@ -934,7 +1149,7 @@ fn her_truss_struts_are_drawn_straight() {
     let colours = trainer_colours(&ctx);
     for bp in blueprints() {
         let plan = trainer::Trainer.plan(&bp);
-        let built = trainer::build_dressed(&ctx, &plan);
+        let built = trainer::Trainer.build(&ctx, &plan);
         let faces = zigzags(&built, &colours);
         assert_eq!(faces.len(), 3, "three faces, three zig-zags");
         for face in faces {
@@ -983,7 +1198,7 @@ fn her_root_hub_hides_in_the_upper_longeron() {
     let colours = trainer_colours(&ctx);
     for bp in blueprints() {
         let plan = trainer::Trainer.plan(&bp);
-        let built = trainer::build_dressed(&ctx, &plan);
+        let built = trainer::Trainer.build(&ctx, &plan);
         let GeneratorKind::Cuboid { size, .. } = &built.kind else {
             panic!("the root is a hub cube");
         };
@@ -1051,7 +1266,7 @@ fn her_stabiliser_bar_clears_her_bubble() {
     let mut tightest = f32::MAX;
     for bp in blueprints() {
         let plan = trainer::Trainer.plan(&bp);
-        let built = trainer::build_dressed(&ctx, &plan);
+        let built = trainer::Trainer.build(&ctx, &plan);
         let (main, _) = rotor_hubs(&built);
         // The weights: the cylinders the hub carries off its axis.
         let (mut reach, mut under) = (0.0f32, f32::MAX);
@@ -1095,6 +1310,37 @@ fn her_stabiliser_bar_clears_her_bubble() {
     );
 }
 
+/// How many parts made of primitives `hub` carries. What is drawn on them -
+/// grips, bolts and paint - is one bound part more, and no blade.
+fn prims_on(hub: &Generator) -> usize {
+    let prim = |c: &&Generator| !matches!(c.kind, GeneratorKind::Shape { .. });
+    hub.children.iter().filter(prim).count()
+}
+
+/// How far a part is squashed, whichever way it lies: what every piece cut
+/// from one shell has in common.
+fn section(part: &Generator) -> f32 {
+    let [x, y, z] = part.transform.scale.0;
+    x.min(y).min(z)
+}
+
+/// Every point of a fuselage that is cut into pieces to leave its panes and
+/// its cockpits open: of each sweep as flat in its section as the root's
+/// first part and in the same paint, upright or drawn on its side
+/// (`Shell::cut`).
+fn fuselage_points(built: &Generator) -> Vec<Vec3> {
+    let first = &built.children[0];
+    let swept = |c: &Generator| matches!(c.kind, GeneratorKind::Spine { .. });
+    assert!(swept(first), "her first part is her fuselage");
+    built
+        .children
+        .iter()
+        .filter(|c| c.kind.material() == first.kind.material())
+        .filter(|c| swept(c) && section(c) == section(first))
+        .flat_map(drawn_points)
+        .collect()
+}
+
 /// Every point a node draws under `parent`, and every node under it: the
 /// mesher's own vertices through each node's transform.
 fn points_under(node: &Generator, parent: Affine3A, out: &mut Vec<Vec3>) {
@@ -1105,11 +1351,14 @@ fn points_under(node: &Generator, parent: Affine3A, out: &mut Vec<Vec3>) {
             Quat::from_array(t.rotation.0).normalize(),
             Vec3::from(t.translation.0),
         );
-    out.extend(
-        primitive_points(&node.kind)
-            .into_iter()
-            .map(|p| world.transform_point3(p)),
-    );
+    // A grammar has no mesh of its own: a cube would stand in for it here.
+    if !matches!(node.kind, GeneratorKind::Shape { .. }) {
+        out.extend(
+            primitive_points(&node.kind)
+                .into_iter()
+                .map(|p| world.transform_point3(p)),
+        );
+    }
     for c in &node.children {
         points_under(c, world, out);
     }
@@ -1122,7 +1371,7 @@ fn autogyros(ctx: &PartCtx) -> Vec<(HelicopterBlueprint, PodPlan, Generator)> {
         .into_iter()
         .map(|bp| {
             let plan = autogyro::Autogyro.plan(&bp);
-            (bp, plan, autogyro::build_dressed(ctx, &plan))
+            (bp, plan, autogyro::Autogyro.build(ctx, &plan))
         })
         .collect()
 }
@@ -1162,7 +1411,7 @@ fn the_autogyros_rotor_airscrew_and_wheels_turn_as_agreed() {
                 .count();
             match spin.terms.as_slice() {
                 [SpinTerm::Speed { idle, gain }] => {
-                    speeds.push((spin.axis.0, idle.0, gain.0, blades, node.children.len()));
+                    speeds.push((spin.axis.0, idle.0, gain.0, blades, prims_on(node)));
                 }
                 [SpinTerm::Roll { radius }] => rolls.push(radius.0),
                 [SpinTerm::Steer { gain, limit, .. }] => {
@@ -1252,19 +1501,20 @@ fn the_autogyro_stands_tail_down_on_her_three_wheels() {
             bp.length, bp.girth, bp.boom
         );
         let ground = -plan.datum_height();
-        let fuselage = &built.children[0];
-        let GeneratorKind::Spine { points, .. } = &fuselage.kind else {
-            panic!("{what}: her first part is her fuselage");
+        // How far nose-up the line down the middle of her fuselage's first
+        // piece is drawn: as she stands, and level.
+        let pitch = |parts: &[Generator]| {
+            let fuselage = &parts[0];
+            let GeneratorKind::Spine { points, .. } = &fuselage.kind else {
+                panic!("{what}: her first part is her fuselage");
+            };
+            let scale = Vec3::from(fuselage.transform.scale.0);
+            let [nose, tail] =
+                [0, points.len() - 1].map(|i| Vec3::from(points[i].position.0) * scale);
+            (nose.y - tail.y).atan2(nose.z - tail.z)
         };
-        let scale = Vec3::from(fuselage.transform.scale.0);
-        let drawn = |i: usize| Vec3::from(points[i].position.0) * scale;
-        let level: Vec<Vec3> = plan
-            .stations()
-            .map(|(z, y, _)| Vec3::from(plan.at(0.0, y, z)))
-            .collect();
-        let pitch = |nose: Vec3, tail: Vec3| (nose.y - tail.y).atan2(nose.z - tail.z);
         let turned =
-            pitch(drawn(0), drawn(points.len() - 1)) - pitch(level[0], level[level.len() - 1]);
+            pitch(&built.children) - pitch(&autogyro::draw_level(&plan, OrnatenessTier::Plain));
         assert!(
             (turned.to_degrees() - autogyro::GROUND_DEG).abs() < 0.01,
             "{what}: she stands {} degrees nose-up",
@@ -1323,7 +1573,7 @@ fn the_autogyros_rotor_clears_her_airframe() {
         let turn = Quat::from_array(rotor.transform.rotation.0).normalize();
         let head = plan.len(0.06) * 2.0;
         let mut under = f32::MAX;
-        for (i, part) in built.children.iter().enumerate() {
+        for part in built.children.iter() {
             if part.spin.is_some() {
                 continue;
             }
@@ -1337,9 +1587,13 @@ fn the_autogyros_rotor_clears_her_airframe() {
                     !(d.slab.0..=d.slab.1).contains(&q.y),
                     "{what}: her rotor sweeps through her at {p}"
                 );
-                if i == 0 {
-                    under = under.min(d.slab.0 - q.y);
-                }
+            }
+        }
+        for p in fuselage_points(&built) {
+            let q = turn.inverse() * (p - d.centre);
+            let radial = (q.x * q.x + q.z * q.z).sqrt();
+            if (head..=d.reach).contains(&radial) {
+                under = under.min(d.slab.0 - q.y);
             }
         }
         assert!(
@@ -1542,7 +1796,7 @@ fn the_autogyros_cheat_line_carries_her_identity() {
         let ctx = PartCtx::for_seed(s);
         let colours = autogyro_colours(&ctx);
         let (_, plan) = body_for(s).expect("an autogyro seed has a body");
-        let built = autogyro::build_dressed(&ctx, &plan);
+        let built = autogyro::Autogyro.build(&ctx, &plan);
         let mut sides: Vec<f32> = built
             .children
             .iter()
@@ -1569,7 +1823,7 @@ fn coaxials(ctx: &PartCtx) -> Vec<(HelicopterBlueprint, PodPlan, Generator)> {
         .into_iter()
         .map(|bp| {
             let plan = coaxial::Coaxial.plan(&bp);
-            (bp, plan, coaxial::build_dressed(ctx, &plan))
+            (bp, plan, coaxial::Coaxial.build(ctx, &plan))
         })
         .collect()
 }
@@ -1615,10 +1869,10 @@ fn the_coaxials_rotors_and_pusher_turn_as_agreed() {
             match spin.terms.as_slice() {
                 [SpinTerm::Constant { rate }] => rotors.push((
                     node.transform.translation.0[1],
-                    (spin.axis.0, rate.0, blades, node.children.len()),
+                    (spin.axis.0, rate.0, blades, prims_on(node)),
                 )),
                 [SpinTerm::Speed { idle, gain }] => {
-                    pushers.push((spin.axis.0, idle.0, gain.0, blades, node.children.len()));
+                    pushers.push((spin.axis.0, idle.0, gain.0, blades, prims_on(node)));
                 }
                 terms => panic!("{what}: {path} turns by {terms:?}"),
             }
@@ -1859,7 +2113,7 @@ fn the_coaxials_exhaust_issues_from_her_port_exhaust() {
             at.distance(mouth) < 1e-4,
             "{what}: her exhaust issues at {at}, her port exhaust's mouth is at {mouth}"
         );
-        let keel = drawn_points(&built.children[0]);
+        let keel = fuselage_points(&built);
         for aura in [
             ParticleAura::Thruster,
             ParticleAura::NeonHaze,
@@ -1891,7 +2145,7 @@ fn the_coaxials_cheat_line_carries_her_identity() {
         let ctx = PartCtx::for_seed(s);
         let colours = coaxial_colours(&ctx);
         let (_, plan) = body_for(s).expect("a coaxial seed has a body");
-        let built = coaxial::build_dressed(&ctx, &plan);
+        let built = coaxial::Coaxial.build(&ctx, &plan);
         let mut sides: Vec<f32> = built
             .children
             .iter()
@@ -1991,7 +2245,7 @@ fn the_coaxials_box_is_set_by_her_nose_her_shroud_and_her_widest_parts() {
         for (bp, plan, built) in coaxials(&ctx) {
             let what = format!("{}, {}", coaxial_what(&bp), ornateness.label());
             let (nose, tail) = plan.nose_and_tail();
-            let tip = drawn_points(&built.children[0])
+            let tip = fuselage_points(&built)
                 .into_iter()
                 .map(|p| p.z)
                 .fold(f32::MIN, f32::max);
@@ -2069,7 +2323,7 @@ fn tandems(ctx: &PartCtx) -> Vec<(HelicopterBlueprint, PodPlan, Generator)> {
         .into_iter()
         .map(|bp| {
             let plan = tandem::Tandem.plan(&bp);
-            (bp, plan, tandem::build_dressed(ctx, &plan))
+            (bp, plan, tandem::Tandem.build(ctx, &plan))
         })
         .collect()
 }
@@ -2147,7 +2401,7 @@ fn the_tandems_rotors_turn_as_agreed() {
                     .iter()
                     .filter(|c| matches!(c.kind, GeneratorKind::Cuboid { .. }))
                     .count();
-                (rate.0, blades, hub.children.len())
+                (rate.0, blades, prims_on(hub))
             };
             let [front, rear] = tandem_rotors(&built);
             assert_eq!(
@@ -2380,7 +2634,7 @@ fn the_tandems_cheat_line_carries_her_identity() {
         let ctx = PartCtx::for_seed(s);
         let colours = tandem_colours(&ctx);
         let (_, plan) = body_for(s).expect("a tandem seed has a body");
-        let built = tandem::build_dressed(&ctx, &plan);
+        let built = tandem::Tandem.build(&ctx, &plan);
         let mut sides: Vec<f32> = built
             .children
             .iter()

@@ -6,16 +6,14 @@
 //! Plain load mostly hiding behind the house is what a light load should do.
 //! Pine crates, not dark oak: dark cargo on the dark hold floor never read.
 
-use crate::pds::generator::Generator;
-use crate::pds::texture::SovereignMaterialSettings;
+use bevy::math::{Quat, Vec3};
+
 use crate::seeded_defaults::{OrnatenessTier, ScowLoad};
 
-use super::super::super::common::{quat_x, quat_z};
-use super::super::ScowColours;
+use super::super::super::craftwork::{Coat, Work, boat_loads, load};
 use super::super::profile::HullProfile;
-use super::super::shape::{UPRIGHT, panel, turned};
 use super::hull::{floor_depth, inner_half_width};
-use super::{hold_z, piled};
+use super::{Fit, hold_z, piled};
 
 /// A packing crate's side, as a fraction of the length.
 const CRATE: f32 = 0.118;
@@ -51,229 +49,78 @@ impl Hold {
     }
 }
 
-/// Stow `load` for the ornateness tier. Returns the load's top over its
-/// after half - what a battered scow's tarp is thrown over.
-pub(super) fn stow(
-    kids: &mut Vec<Generator>,
-    hull: &HullProfile,
-    c: &ScowColours,
-    hold: &Hold,
-    load: ScowLoad,
-    orn: OrnatenessTier,
-) -> f32 {
-    match load {
+/// How far one thing is let into what it stands on (m).
+const BEDDED: f32 = 0.003;
+
+/// Stow her load for the ornateness tier. Returns its top over its after half
+/// - what a battered scow's tarp is thrown over.
+pub(super) fn stow(w: &mut Work, f: &Fit, hold: &Hold) -> f32 {
+    match f.kind.load {
         // The frontier scow carries freight; her stern wheel is her own.
-        ScowLoad::Freight | ScowLoad::Sternwheel => freight(kids, hull, c, hold, orn),
-        ScowLoad::Hay => hay(kids, hull, c, hold, orn),
-        ScowLoad::Scrap => scrap(kids, hull, c, hold, orn),
+        ScowLoad::Freight | ScowLoad::Sternwheel => freight(w, f, hold),
+        ScowLoad::Hay => hay(w, f, hold),
+        ScowLoad::Scrap => scrap(w, f, hold),
     }
 }
 
-/// A crate of `size` standing on `at`; returns its top.
-fn packing_crate(
-    kids: &mut Vec<Generator>,
-    m: &SovereignMaterialSettings,
-    at: [f32; 3],
-    size: [f32; 3],
-) -> f32 {
-    kids.push(panel(
-        size,
-        m,
-        [at[0], at[1] + size[1] * 0.5, at[2]],
-        UPRIGHT,
-        size[0] * 0.06,
-    ));
-    at[1] + size[1]
-}
-
-/// A cask stood on end.
-fn cask(kids: &mut Vec<Generator>, c: &ScowColours, at: [f32; 3], r: f32, h: f32) {
-    kids.push(turned(
-        &[(r * 0.84, 0.0), (r, h * 0.5), (r * 0.84, h)],
-        14,
-        true,
-        &c.cask,
-        [at[0], at[1] - 0.002, at[2]],
-        UPRIGHT,
-        0.0,
-    ));
-}
-
-/// A steel drum with two rolling hoops, stood on end; returns its top.
-fn drum(
-    kids: &mut Vec<Generator>,
-    m: &SovereignMaterialSettings,
-    at: [f32; 3],
-    r: f32,
-    h: f32,
-) -> f32 {
-    kids.push(turned(
-        &[
-            (r, 0.0),
-            (r, h * 0.30),
-            (r * 1.05, h * 0.32),
-            (r, h * 0.34),
-            (r, h * 0.66),
-            (r * 1.05, h * 0.68),
-            (r, h * 0.70),
-            (r, h),
-        ],
-        14,
-        false,
-        m,
-        [at[0], at[1] - 0.002, at[2]],
-        UPRIGHT,
-        0.0,
-    ));
-    at[1] + h
-}
-
-/// A tyre lying flat; returns its top.
-fn tyre(kids: &mut Vec<Generator>, c: &ScowColours, at: [f32; 3], r: f32, w: f32) -> f32 {
-    kids.push(turned(
-        &[(r, 0.0), (r, w)],
-        16,
-        false,
-        &c.tyre,
-        [at[0], at[1] - 0.002, at[2]],
-        UPRIGHT,
-        0.55,
-    ));
-    at[1] + w
-}
-
-/// A bale of `size` on `at`; returns its top.
-fn bale(
-    kids: &mut Vec<Generator>,
-    m: &SovereignMaterialSettings,
-    at: [f32; 3],
-    size: [f32; 3],
-) -> f32 {
-    kids.push(panel(
-        size,
-        m,
-        [at[0], at[1] + size[1] * 0.5, at[2]],
-        UPRIGHT,
-        size[0] * 0.18,
-    ));
-    at[1] + size[1]
-}
-
-/// Which way a propped panel leans.
-#[derive(Clone, Copy)]
-enum Lean {
-    /// About x, its top toward the bow.
-    Fore,
-    /// About z, its top toward port.
-    Port,
-}
-
-/// A panel `[width, height, thickness]` standing on its bottom edge at
-/// `foot` and leaning `lean` radians off the vertical - propped, not
-/// floating. Returns its top.
-fn leaning(
-    kids: &mut Vec<Generator>,
-    m: &SovereignMaterialSettings,
-    foot: [f32; 3],
-    [w, h, t]: [f32; 3],
-    lean: f32,
-    axis: Lean,
-) -> f32 {
-    let (centre, rotation, size) = match axis {
-        Lean::Fore => (
-            [
-                foot[0],
-                foot[1] + h * 0.5 * lean.cos(),
-                foot[2] + h * 0.5 * lean.sin(),
-            ],
-            quat_x(lean),
-            [w, h, t],
-        ),
-        Lean::Port => (
-            [
-                foot[0] - h * 0.5 * lean.sin(),
-                foot[1] + h * 0.5 * lean.cos(),
-                foot[2],
-            ],
-            quat_z(lean),
-            [t, h, w],
-        ),
-    };
-    kids.push(panel(size, m, centre, rotation, 0.0));
-    foot[1] + h * lean.cos()
+/// Set `what` down on `at`, turned.
+fn stand(w: &mut Work, what: &Work, at: [f32; 3], turn: f32) {
+    let at = Vec3::from(at) - Vec3::Y * BEDDED;
+    w.put(what, at, Quat::from_rotation_y(turn));
 }
 
 /// Crates and casks - every grimy theme's load, and the frontier's. Plain:
 /// two crates and two casks. Adorned: a second pair of crates and one stacked
 /// on the first. Ornate: another on the second and a third tier on top.
-fn freight(
-    kids: &mut Vec<Generator>,
-    hull: &HullProfile,
-    c: &ScowColours,
-    hold: &Hold,
-    orn: OrnatenessTier,
-) -> f32 {
-    let l = hull.loa;
+fn freight(w: &mut Work, f: &Fit, hold: &Hold) -> f32 {
+    let l = f.hull.loa;
     let cs = (l * CRATE).min(hold.w * 0.96);
     let ch = cs * 0.86;
-    let (r, bh) = (l * 0.038, l * 0.105);
+    let marks = [f.p.blade, f.p.drums[1]];
+    let packing = |size: [f32; 3], mark: usize| {
+        boat_loads::packing_case(f.p.pale, f.p.wood, marks[mark % 2], size)
+    };
     let mut top = hold.y;
-    for v in [-0.5, 0.5] {
-        top = top.max(packing_crate(
-            kids,
-            &c.crate_a,
-            hold.at(0.22, v),
-            [cs, ch, cs * 0.94],
-        ));
+    for (i, v) in [-0.5f32, 0.5].into_iter().enumerate() {
+        let one = packing([cs, ch, cs * 0.94], i);
+        stand(w, &one, hold.at(0.22, v), 0.05 - 0.09 * i as f32);
+        top = top.max(hold.y + ch);
     }
-    for dx in [-1.0, 1.0] {
-        cask(kids, c, hold.at(0.80, dx * 0.40), r, bh);
+    let kit = load::Kit {
+        wood: f.p.cask,
+        ..f.kit()
+    };
+    let cask = load::barrel(&kit).scaled(f.k * 1.15);
+    for v in [-0.40f32, 0.40] {
+        stand(w, &cask, hold.at(0.80, v), v);
     }
-    if piled(orn) {
-        for v in [-0.5, 0.5] {
-            packing_crate(
-                kids,
-                &c.crate_b,
-                hold.at(0.52, v),
-                [cs, ch * 0.92, cs * 0.94],
-            );
+    if piled(f.ornateness) {
+        for (i, v) in [-0.5f32, 0.5].into_iter().enumerate() {
+            let one = packing([cs, ch * 0.92, cs * 0.94], i + 1);
+            stand(w, &one, hold.at(0.52, v), -0.04 + 0.07 * i as f32);
         }
         let [x, y, z] = hold.at(0.22, 0.0);
-        top = top.max(packing_crate(
-            kids,
-            &c.crate_a,
-            [x, y + ch - l * 0.004, z],
-            [cs * 1.3, ch * 0.9, cs * 0.9],
-        ));
+        let one = packing([cs * 1.3, ch * 0.9, cs * 0.9], 0);
+        stand(w, &one, [x, y + ch - BEDDED, z], 0.08);
+        top = top.max(y + ch * 1.9);
     }
-    if orn == OrnatenessTier::Ornate {
+    if f.ornateness == OrnatenessTier::Ornate {
         let [x, y, z] = hold.at(0.52, 0.0);
-        let y2 = packing_crate(
-            kids,
-            &c.crate_b,
-            [x, y + ch * 0.92 - l * 0.004, z],
-            [cs * 1.2, ch * 0.8, cs * 0.85],
-        );
+        let one = packing([cs * 1.2, ch * 0.8, cs * 0.85], 1);
+        stand(w, &one, [x, y + ch * 0.92 - BEDDED, z], -0.10);
+        let y2 = y + ch * 1.72;
         let [x, _, z] = hold.at(0.37, 0.0);
-        top = top.max(packing_crate(
-            kids,
-            &c.crate_a,
-            [x, y2 - l * 0.004, z],
-            [cs * 0.8, ch * 0.7, cs * 0.75],
-        ));
+        let one = packing([cs * 0.8, ch * 0.7, cs * 0.75], 1);
+        stand(w, &one, [x, y2 - 2.0 * BEDDED, z], 0.22);
+        top = top.max(y2 + ch * 0.7);
     }
     top
 }
 
 /// The farm barge's bales in a stepped stack: one course Plain, two Adorned,
-/// a three-high haystack Ornate - the stack barge's read.
-fn hay(
-    kids: &mut Vec<Generator>,
-    hull: &HullProfile,
-    c: &ScowColours,
-    hold: &Hold,
-    orn: OrnatenessTier,
-) -> f32 {
+/// a three-high haystack Ornate - the stack barge's read - with a fork stuck
+/// in it and the hens that came along.
+fn hay(w: &mut Work, f: &Fit, hold: &Hold) -> f32 {
     const SIX: &[(f32, f32)] = &[
         (0.17, -0.5),
         (0.17, 0.5),
@@ -286,83 +133,86 @@ fn hay(
     // A single course of four spreads wider than four stacked on six.
     const FOUR_ALONE: &[(f32, f32)] = &[(0.30, -0.5), (0.30, 0.5), (0.70, -0.5), (0.70, 0.5)];
     const TWO: &[(f32, f32)] = &[(0.50, -0.5), (0.50, 0.5)];
-    let l = hull.loa;
+    let (l, k) = (f.hull.loa, f.k);
     let (bl, bw, bh) = (l * 0.125, (l * 0.080).min(hold.w * 0.48), l * 0.062);
-    let courses: &[&[(f32, f32)]] = match orn {
+    let courses: &[&[(f32, f32)]] = match f.ornateness {
         OrnatenessTier::Plain => &[FOUR_ALONE],
         OrnatenessTier::Adorned => &[SIX, TWO],
         OrnatenessTier::Ornate => &[SIX, FOUR, TWO],
     };
+    let step = bh - l * 0.003;
     let mut top = hold.y;
-    for (k, course) in courses.iter().enumerate() {
+    for (n, course) in courses.iter().enumerate() {
         for (i, &(u, v)) in course.iter().enumerate() {
             let [x, y, z] = hold.at(u, v * 0.98);
-            let m = if (i + k) % 2 == 0 { &c.hay_a } else { &c.hay_b };
-            let y = bale(
-                kids,
-                m,
-                [x, y + k as f32 * (bh - l * 0.003), z],
-                [bw, bh, bl],
+            let one = boat_loads::bale(f.p.hay[(i + n) % 2], f.p.dark, [bw * 1.02, bh, bl], i + n);
+            let y = y + n as f32 * step;
+            stand(
+                w,
+                &one,
+                [x, y, z],
+                0.10 * ((i * 5 + n * 3) % 5) as f32 - 0.20,
             );
             if u <= 0.55 {
-                top = top.max(y);
+                top = top.max(y + bh);
             }
         }
     }
+    let last = courses.len() - 1;
+    let crown = |u: f32, v: f32, n: usize| {
+        let [x, y, z] = hold.at(u, v);
+        [x, y + n as f32 * step + bh, z]
+    };
+    let hen = |coat: usize| boat_loads::hen([Coat::new([0.46, 0.17, 0.06], 0.9), f.p.cream][coat]);
+    let (u, v) = courses[last][0];
+    stand(w, &hen(0).scaled(k), crown(u, v, last), 2.2);
+    let (u, v) = courses[last][1];
+    stand(
+        w,
+        &boat_loads::fork(f.p.wood, f.p.iron).scaled(k),
+        crown(u, v, last),
+        0.6,
+    );
+    let (u, v) = courses[0][courses[0].len() - 1];
+    stand(w, &hen(1).scaled(k), crown(u, v, 0), -0.7);
     top
 }
 
-/// The wasteland's scrap heap: drums, a stack of tyres and sheet iron
-/// propped against the side of the hold; piled higher with the tiers, a
-/// rusted panel and a car's bonnet leant against the heap.
-fn scrap(
-    kids: &mut Vec<Generator>,
-    hull: &HullProfile,
-    c: &ScowColours,
-    hold: &Hold,
-    orn: OrnatenessTier,
-) -> f32 {
-    let l = hull.loa;
+/// The wasteland's scrap, sorted by what colour it is as nobody asked: drums
+/// with what goes in each of them, a stack of tyres, sheet iron propped
+/// against the side; piled higher with the tiers, and on top of an Ornate
+/// heap the dog that somebody made of it.
+fn scrap(w: &mut Work, f: &Fit, hold: &Hold) -> f32 {
+    let (l, k) = (f.hull.loa, f.k);
     let (r, h) = (l * 0.036, l * 0.095);
+    let drum = |n: usize| boat_loads::sorted(f.p.drums[n], f.p.iron, [r, h], n);
+    let mut top = hold.y + h;
+    stand(w, &drum(0), hold.at(0.18, -0.50), 0.4);
+    let [tx, y, tz] = hold.at(0.50, 0.45);
     let (tyre_r, tyre_w) = (l * 0.048, l * 0.024);
-    let sheet_t = 0.012 + l * 0.004;
-    let mut top = drum(kids, &c.drums[0], hold.at(0.18, -0.50), r, h);
-    let [tx, _, tz] = hold.at(0.50, 0.45);
-    let mut y = hold.y;
-    for _ in 0..2 {
-        y = tyre(kids, c, [tx, y, tz], tyre_r, tyre_w) - l * 0.001;
+    let count = if piled(f.ornateness) { 3 } else { 2 };
+    let stack = boat_loads::tyres(f.p.tyre, [tyre_r, tyre_w], count);
+    stand(w, &stack, [tx, y, tz], 0.0);
+    let sheet = |coat: Coat, size: [f32; 2]| boat_loads::corrugated(coat, size);
+    let lean = |turn: f32, back: f32| Quat::from_rotation_y(turn) * Quat::from_rotation_x(back);
+    let one = sheet(f.p.sheet, [l * 0.15, l * 0.12]);
+    let foot = Vec3::from(hold.at(0.74, -0.62)) - Vec3::Y * BEDDED;
+    w.put(&one, foot, lean(std::f32::consts::FRAC_PI_2, -0.35));
+    if piled(f.ornateness) {
+        stand(w, &drum(1), hold.at(0.86, 0.50), 1.1);
+        stand(w, &drum(2), hold.at(0.18, 0.30), 2.3);
     }
-    top = top.max(leaning(
-        kids,
-        &c.sheet,
-        hold.at(0.74, -0.80),
-        [l * 0.15, l * 0.12, sheet_t],
-        -0.45,
-        Lean::Port,
-    ));
-    if piled(orn) {
-        drum(kids, &c.drums[1], hold.at(0.86, 0.50), r, h);
-        drum(kids, &c.drums[2], hold.at(0.18, 0.30), r, h);
-        y = tyre(kids, c, [tx, y, tz], tyre_r, tyre_w) - l * 0.001;
-    }
-    if orn == OrnatenessTier::Ornate {
-        drum(kids, &c.drums[0], [tx, y, tz], r * 0.9, h * 0.85);
-        top = top.max(leaning(
-            kids,
-            &c.rust,
-            hold.at(0.02, 0.0),
-            [l * 0.13, l * 0.13, sheet_t],
-            0.55,
-            Lean::Fore,
-        ));
-        leaning(
-            kids,
-            &c.car,
-            hold.at(0.66, 0.05),
-            [l * 0.11, l * 0.12, 0.012 + l * 0.006],
-            0.60,
-            Lean::Port,
+    if f.ornateness == OrnatenessTier::Ornate {
+        let y = y + tyre_w * count as f32 - BEDDED;
+        let dog = boat_loads::tin_dog(f.p.sheet, f.p.rust, f.p.drums[2]).scaled(k);
+        stand(w, &dog, [tx, y, tz], 0.7);
+        let foot = Vec3::from(hold.at(0.44, -0.62)) - Vec3::Y * BEDDED;
+        w.put(
+            &sheet(f.p.car, [l * 0.13, l * 0.13]),
+            foot,
+            lean(std::f32::consts::FRAC_PI_2, -0.30),
         );
+        top = top.max(hold.y + l * 0.13);
     }
     top
 }

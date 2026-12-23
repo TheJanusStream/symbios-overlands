@@ -60,8 +60,8 @@ fn polar(r: f32, a: f32) -> P {
     [r * a.cos(), r * a.sin()]
 }
 
-/// The pieces of `mood`'s figure.
-fn pieces(mood: Mood) -> Vec<Vec<P>> {
+/// The pieces of `mood`'s figure, each of them convex.
+pub(crate) fn pieces(mood: Mood) -> Vec<Vec<P>> {
     let sides = [-1.0f32, 1.0];
     match mood {
         // A cell with a core and three struts.
@@ -151,24 +151,39 @@ fn pieces(mood: Mood) -> Vec<Vec<P>> {
             ]);
             o
         }
-        // A new moon with two stars in its lap.
+        // A stag's head. Never a moon with a star by it: that is on the flags of
+        // the real world, and a fin or a sail is where flags are looked for.
         Mood::NorseFey => {
-            let a = |i: usize| FRAC_PI_2 + 0.5 + i as f32 * (TAU - 1.0) / 7.0;
-            let w = |i: usize| 0.32 * (PI * i as f32 / 7.0).sin() + 0.02;
-            let mut o: Vec<Vec<P>> = (0..7)
-                .map(|i| {
-                    vec![
-                        polar(0.90 - w(i), a(i)),
-                        polar(0.90, a(i)),
-                        polar(0.90, a(i + 1)),
-                        polar(0.90 - w(i + 1), a(i + 1)),
-                    ]
-                })
-                .collect();
-            for (y, r) in [(0.56f32, 0.34f32), (-0.04, 0.22)] {
-                let t = r * 0.24;
-                o.push(vec![[-t, y], [0.0, y - r], [t, y], [0.0, y + r]]);
-                o.push(vec![[-r, y], [0.0, y - t], [r, y], [0.0, y + t]]);
+            let mut o = vec![vec![
+                [-0.13, -0.92],
+                [0.13, -0.92],
+                [0.27, -0.22],
+                [0.17, 0.02],
+                [-0.17, 0.02],
+                [-0.27, -0.22],
+            ]];
+            for e in sides {
+                let mut ear = vec![
+                    [e * 0.22, -0.20],
+                    [e * 0.62, -0.22],
+                    [e * 0.50, -0.02],
+                    [e * 0.20, -0.06],
+                ];
+                // Wound the same way on either side.
+                if e < 0.0 {
+                    ear.reverse();
+                }
+                o.push(ear);
+                // The beam of an antler, bent once, and its two tines.
+                for (from, to, wide) in [
+                    ([0.10, -0.02], [0.46, 0.30], 0.13),
+                    ([0.43, 0.25], [0.62, 0.90], 0.12),
+                    ([0.30, 0.14], [0.18, 0.62], 0.11),
+                    ([0.48, 0.36], [0.90, 0.56], 0.11),
+                ] {
+                    let [a, b]: [P; 2] = [from, to].map(|[x, y]: P| [e * x, y]);
+                    o.push(bar(a, b, wide));
+                }
             }
             o
         }

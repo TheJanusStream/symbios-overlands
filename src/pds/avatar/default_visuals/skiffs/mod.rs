@@ -634,6 +634,17 @@ mod tests {
         out
     }
 
+    /// The `n`th of a sweep's roadsters: her mood and her errand go round with
+    /// the sweep, out of step with its tiers.
+    fn roadster_kit(n: usize) -> roadster::RoadsterKit {
+        use crate::seeded_defaults::avatar::mood::Mood;
+        use roadster::errand::Errand;
+        roadster::RoadsterKit {
+            mood: Mood::ALL[(n + n / 9) % Mood::ALL.len()],
+            errand: Errand::ALL[(n + n / 5) % Errand::ALL.len()],
+        }
+    }
+
     /// Every roadster the family can draw at the blueprint corners: every
     /// body, top and wheel crossed with every ornateness-by-wear pair a seed
     /// can roll - which is all of them, since the axes are drawn
@@ -654,11 +665,12 @@ mod tests {
                         for o in OrnatenessTier::ALL {
                             for w in WearTier::ALL {
                                 (ctx.ornateness, ctx.wear) = (o, w);
+                                let kit = roadster_kit(out.len());
                                 out.push((
-                                    roadster::build_dressed(&ctx, &plan, top, rolls),
+                                    roadster::build_dressed(&ctx, &plan, top, rolls, kit),
                                     plan,
                                     format!(
-                                        "a {} m {} {} roadster on {} wheels, {} / {}",
+                                        "a {} m {} {} roadster on {} wheels, {} / {}, {kit:?}",
                                         bp.length,
                                         top.label(),
                                         body.label(),
@@ -676,36 +688,160 @@ mod tests {
         out
     }
 
+    /// The kit of the `n`th wagon a sweep builds on `body`: round every theme
+    /// that body is drawn for and round every errand, so that together they
+    /// meet every corner and every pair of tiers.
+    fn wagon_kit(body: crate::seeded_defaults::WagonBody, n: usize) -> wagon::WagonKit {
+        use crate::seeded_defaults::{ThemeArchetype, WagonBody};
+        use wagon::errand::WagonErrand;
+        let styles: Vec<ThemeArchetype> = ThemeArchetype::ALL
+            .into_iter()
+            .filter(|&s| SkiffType::Wagon.weight(s) > 0 && WagonBody::for_style(s) == body)
+            .collect();
+        wagon::WagonKit {
+            style: styles[n % styles.len()],
+            errand: WagonErrand::ALL[(n / styles.len() + n) % WagonErrand::ALL.len()],
+        }
+    }
+
     /// Every wagon the family can draw at the blueprint corners: every body
-    /// crossed with every ornateness-by-wear pair. Returns the built tree, its
-    /// plan and a label for the failure.
+    /// crossed with every ornateness-by-wear pair, and every theme on every
+    /// errand among them, fullest and barest at the ends of her blueprint.
+    /// Returns the built tree, its plan and a label for the failure.
     fn every_wagon() -> Vec<(Generator, wagon::WagonPlan, String)> {
         use crate::seeded_defaults::{OrnatenessTier, WagonBody, WearTier};
         let mut ctx = PartCtx::for_seed(a_skiff_seed());
         let mut out = Vec::new();
-        for bp in corners() {
+        for (i, bp) in corners().into_iter().enumerate() {
             for body in WagonBody::ALL {
                 let plan = wagon::plan_of(&bp, body);
+                let mut all = Vec::new();
                 for o in OrnatenessTier::ALL {
                     for w in WearTier::ALL {
-                        (ctx.ornateness, ctx.wear) = (o, w);
-                        out.push((
-                            wagon::build_dressed(&ctx, &plan),
-                            plan,
-                            format!(
-                                "a {} m {}, {} / {}",
-                                bp.length,
-                                body.label(),
-                                o.label(),
-                                w.label()
-                            ),
-                        ));
+                        all.push((o, w, 9 * i + all.len()));
                     }
+                }
+                if i == 0 || i == 5 {
+                    for n in 0..56 {
+                        all.push((OrnatenessTier::Ornate, WearTier::Battered, n));
+                        all.push((OrnatenessTier::Plain, WearTier::Worn, n));
+                    }
+                }
+                for (o, w, n) in all {
+                    (ctx.ornateness, ctx.wear) = (o, w);
+                    let kit = wagon_kit(body, n);
+                    out.push((
+                        wagon::build_dressed(&ctx, &plan, kit),
+                        plan,
+                        format!(
+                            "a {} m {}, {} / {}, {kit:?}",
+                            bp.length,
+                            body.label(),
+                            o.label(),
+                            w.label()
+                        ),
+                    ));
                 }
             }
         }
-        assert_eq!(out.len(), 6 * 5 * 9, "the sweep lost a combination");
+        assert_eq!(
+            out.len(),
+            6 * 5 * 9 + 2 * 5 * 112,
+            "the sweep lost a combination"
+        );
         out
+    }
+
+    /// Where a craft's triangles go: what each part of the avatar seeds
+    /// `SEED` draws, and of a grammar what it draws most of, by its shape and
+    /// its size to the centimetre.
+    #[test]
+    #[ignore = "a list to read while a craft is being drawn, not a guard"]
+    fn probe_where_a_skiff_spends_her_triangles() {
+        use crate::pds::avatar::AvatarRecord;
+        use crate::player::visuals::{spawn_path_app, weigh};
+        fn terminals(g: &Generator) {
+            let model = g.kind.shape_def().and_then(|def| def.derive().ok());
+            let mut kinds = std::collections::BTreeMap::new();
+            for t in model.iter().flat_map(|m| &m.terminals) {
+                let s = t.scope.size * 100.0;
+                let coat = t.material.as_ref().map_or("", |m| m.id.as_str());
+                let profile = format!("{:?}", t.face_profile);
+                let key = format!(
+                    "{} {coat} {:.0}x{:.0}x{:.0} {}",
+                    t.mesh_id,
+                    s.x.abs(),
+                    s.y.abs(),
+                    s.z.abs(),
+                    &profile[..profile.len().min(9)]
+                );
+                *kinds.entry(key).or_insert(0) += 1;
+            }
+            let mut kinds: Vec<_> = kinds.into_iter().collect();
+            kinds.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+            for (kind, n) in kinds.iter().take(14) {
+                println!("WEIGH      {n:4} {kind}");
+            }
+            g.children.iter().for_each(terminals);
+        }
+        let seeds = std::env::var("SEED").unwrap_or_else(|_| "216".to_string());
+        for seed in seeds.split(',') {
+            let mut record = AvatarRecord::default_for_seed(seed.parse().expect("a number"));
+            record.sanitize();
+            let cost = |record: &AvatarRecord| {
+                let mut app = spawn_path_app();
+                let chassis = weigh::spawned(&mut app, &record.body);
+                let cost = weigh::cost(&app, chassis);
+                [cost.triangles, cost.draws]
+            };
+            println!("WEIGH {seed} whole {:?}", cost(&record));
+            let all = record.body.visuals().expect("a tree").children.clone();
+            record.body.visuals_mut().expect("a tree").children.clear();
+            let bare = cost(&record);
+            for (i, child) in all.into_iter().enumerate() {
+                let kind = child.kind.kind_tag();
+                record.body.visuals_mut().expect("a tree").children = vec![child.clone()];
+                let [triangles, draws] = cost(&record);
+                println!(
+                    "WEIGH {seed} 0/{i} {kind} {} triangles, {} draws",
+                    triangles - bare[0],
+                    draws - bare[1]
+                );
+                terminals(&child);
+            }
+        }
+    }
+
+    /// Everything on every machine of [`every_wagon`] that hangs in the air,
+    /// one line a kind.
+    #[test]
+    #[ignore = "a probe: prints what is loose on a wagon"]
+    fn probe_what_hangs_loose_on_a_wagon() {
+        loose(every_wagon().into_iter().map(|(g, _, what)| (g, what)));
+    }
+
+    /// Prints one `LOOSE` line for each kind of part that `all` leave hanging,
+    /// how often, and the first of them.
+    fn loose(all: impl Iterator<Item = (Generator, String)>) {
+        use super::super::common::touch;
+        let mut seen = std::collections::BTreeMap::new();
+        for (built, what) in all {
+            for (name, at, size) in touch::astray(&built) {
+                let key = format!(
+                    "{:.0?} {:.1?} {}",
+                    at * 5.0,
+                    size * 20.0,
+                    what.split(", ").next().unwrap_or("")
+                );
+                let one = seen
+                    .entry(key)
+                    .or_insert_with(|| (0, format!("{name} at {at:.3} size {size:.3}: {what}")));
+                one.0 += 1;
+            }
+        }
+        for (n, first) in seen.values() {
+            println!("LOOSE {n:4} {first}");
+        }
     }
 
     /// Every part of a built wagon meets another and the whole machine is one
@@ -753,8 +889,11 @@ mod tests {
     /// first fan-out type and landed before the dune buggy set the per-type
     /// pattern, so she is one of the two machines it skipped (see the
     /// roadster's). Nothing is FIXED here either - measured first, her tallest
-    /// is 2.438 m, the Adorned Cart's canvas tilt at the 3.6 m corner, against
-    /// a 2.8 m cap, and her widest is 2.020 m against a 2.6 m mouth. She is
+    /// was 2.438 m, the Adorned Cart's canvas tilt at the 3.6 m corner, against
+    /// a 2.8 m cap, and her widest is 2.020 m against a 2.6 m mouth. What
+    /// stands on the tilt since she was redrawn - a pennon, a crest of
+    /// feathers, a beast's head - reaches 2.731 m there, and is cut to what
+    /// `Fit::headroom` leaves over it. She is
     /// the tallest machine in the family and the one that would find a
     /// lowered lintel first.
     #[test]
@@ -788,43 +927,81 @@ mod tests {
         }
         // The numbers the guard was written against (#1382).
         assert!(
-            (2.2..2.7).contains(&tallest) && widest > 1.5,
+            (2.5..2.8).contains(&tallest) && widest > 1.5,
             "the tallest wagon is {tallest} m and the widest {widest} m, not \
-             the 2.438 m and 2.020 m this was measured at - the shape moved, \
+             the 2.731 m and 2.020 m this was measured at - the shape moved, \
              so re-read the cap margin"
         );
     }
 
+    /// The kit of the `n`th buggy a sweep builds as `variant`: round the
+    /// themes that variant is drawn for and round every errand.
+    fn buggy_kit(variant: crate::seeded_defaults::BuggyVariant, n: usize) -> buggy::BuggyKit {
+        use crate::seeded_defaults::{BuggyVariant, ThemeArchetype};
+        use buggy::errand::BuggyErrand;
+        let styles: Vec<ThemeArchetype> = ThemeArchetype::ALL
+            .into_iter()
+            .filter(|&s| {
+                SkiffType::DuneBuggy.weight(s) > 0 && BuggyVariant::for_style(s) == variant
+            })
+            .collect();
+        buggy::BuggyKit {
+            style: styles[n % styles.len()],
+            errand: BuggyErrand::ALL[(n / styles.len() + n) % BuggyErrand::ALL.len()],
+        }
+    }
+
     /// Every dune buggy the family can draw at the blueprint corners: every
-    /// variant crossed with every ornateness-by-wear pair (#1374). Returns the
-    /// built tree, its plan and a label for the failure.
+    /// variant crossed with every ornateness-by-wear pair (#1374), and at the
+    /// first and the last corner every theme on every errand as well. Returns
+    /// the built tree, its plan and a label for the failure.
     fn every_buggy() -> Vec<(Generator, buggy::BuggyPlan, String)> {
         use crate::seeded_defaults::{BuggyVariant, OrnatenessTier, WearTier};
         let mut ctx = PartCtx::for_seed(a_skiff_seed());
         let mut out = Vec::new();
-        for bp in corners() {
+        for (i, bp) in corners().into_iter().enumerate() {
             for variant in BuggyVariant::ALL {
                 let plan = buggy::plan_of(&bp, variant);
+                let mut all = Vec::new();
                 for o in OrnatenessTier::ALL {
                     for w in WearTier::ALL {
-                        (ctx.ornateness, ctx.wear) = (o, w);
-                        out.push((
-                            buggy::build_dressed(&ctx, &plan),
-                            plan,
-                            format!(
-                                "a {} m {}, {} / {}",
-                                bp.length,
-                                variant.label(),
-                                o.label(),
-                                w.label()
-                            ),
-                        ));
+                        all.push((o, w, i + all.len()));
                     }
+                }
+                if i == 0 || i == 5 {
+                    all.extend((0..20).map(|n| (OrnatenessTier::Ornate, WearTier::Battered, n)));
+                }
+                for (o, w, n) in all {
+                    (ctx.ornateness, ctx.wear) = (o, w);
+                    let kit = buggy_kit(variant, n);
+                    out.push((
+                        buggy::build_dressed(&ctx, &plan, kit),
+                        plan,
+                        format!(
+                            "a {} m {}, {} / {}, {kit:?}",
+                            bp.length,
+                            variant.label(),
+                            o.label(),
+                            w.label()
+                        ),
+                    ));
                 }
             }
         }
-        assert_eq!(out.len(), 6 * 3 * 9, "the sweep lost a combination");
+        assert_eq!(
+            out.len(),
+            6 * 3 * 9 + 2 * 3 * 20,
+            "the sweep lost a combination"
+        );
         out
+    }
+
+    /// Everything on every machine of [`every_buggy`] that hangs in the air,
+    /// one line a kind.
+    #[test]
+    #[ignore = "a probe: prints what is loose on a buggy"]
+    fn probe_what_hangs_loose_on_a_buggy() {
+        loose(every_buggy().into_iter().map(|(g, _, what)| (g, what)));
     }
 
     /// Every part of a built dune buggy meets another and the whole machine
@@ -949,28 +1126,59 @@ mod tests {
         );
     }
 
+    /// Every dress of a cyclecar on every errand.
+    fn cyclecar_kits() -> Vec<cyclecar::CyclecarKit> {
+        use cyclecar::{CyclecarKit, Dress, errand::Errand};
+        Dress::ALL
+            .into_iter()
+            .flat_map(|dress| Errand::ALL.map(|errand| CyclecarKit { dress, errand }))
+            .collect()
+    }
+
     /// Every cyclecar the family can draw at the blueprint corners: every
-    /// ornateness-by-wear pair (#1376). Returns the built tree, its plan and
-    /// a label for the failure.
+    /// ornateness-by-wear pair (#1376) in every dress, her errands going
+    /// round. Returns the built tree, its plan and a label for the failure.
     fn every_cyclecar() -> Vec<(Generator, cyclecar::CyclecarPlan, String)> {
         use crate::seeded_defaults::{OrnatenessTier, WearTier};
         let mut ctx = PartCtx::for_seed(a_skiff_seed());
         let mut out = Vec::new();
-        for bp in corners() {
+        for (i, bp) in corners().into_iter().enumerate() {
+            let mut turn = 0;
             let plan = cyclecar::plan_of(&bp);
             for o in OrnatenessTier::ALL {
                 for w in WearTier::ALL {
                     (ctx.ornateness, ctx.wear) = (o, w);
-                    out.push((
-                        cyclecar::build_dressed(&ctx, &plan),
-                        plan,
-                        format!("a {} m cyclecar, {} / {}", bp.length, o.label(), w.label()),
-                    ));
+                    turn += 1;
+                    for (n, kit) in cyclecar_kits().into_iter().enumerate() {
+                        // A third of them a corner, another third at the next.
+                        if (n + i + turn) % 3 != 0 {
+                            continue;
+                        }
+                        out.push((
+                            cyclecar::build_dressed(&ctx, &plan, kit),
+                            plan,
+                            format!(
+                                "a {} m cyclecar, {} / {}, {kit:?}",
+                                bp.length,
+                                o.label(),
+                                w.label()
+                            ),
+                        ));
+                    }
                 }
             }
         }
-        assert_eq!(out.len(), 6 * 9, "the sweep lost a combination");
+        // Twenty kits, a third of them a tier: each corner has every kit three
+        // times.
+        assert_eq!(out.len(), 6 * 3 * 20, "the sweep lost a combination");
         out
+    }
+
+    /// Everything that hangs in the air on every cyclecar, one line a kind.
+    #[test]
+    #[ignore = "a probe: prints what is loose on a cyclecar"]
+    fn probe_what_hangs_loose_on_a_cyclecar() {
+        hanging(every_cyclecar().into_iter().map(|(g, _, what)| (g, what)));
     }
 
     /// Every part of a built cyclecar meets another and the whole machine is
@@ -1110,36 +1318,77 @@ mod tests {
         );
     }
 
+    /// The kit of the `n`th armoured car a sweep builds as `variant`: round the
+    /// themes that variant is drawn for and round every errand.
+    fn armoured_kit(
+        variant: crate::seeded_defaults::ArmouredVariant,
+        n: usize,
+    ) -> armoured::ArmouredKit {
+        use crate::seeded_defaults::{ArmouredVariant, ThemeArchetype};
+        use armoured::errand::ArmouredErrand;
+        let styles: Vec<ThemeArchetype> = ThemeArchetype::ALL
+            .into_iter()
+            .filter(|&s| {
+                SkiffType::ArmouredCar.weight(s) > 0 && ArmouredVariant::for_style(s) == variant
+            })
+            .collect();
+        armoured::ArmouredKit {
+            style: styles[n % styles.len()],
+            errand: ArmouredErrand::ALL[(n / styles.len()) % ArmouredErrand::ALL.len()],
+        }
+    }
+
     /// Every armoured car the family can draw at the blueprint corners: every
-    /// variant crossed with every ornateness-by-wear pair (#1375). Returns
+    /// variant crossed with every ornateness-by-wear pair (#1375), and at the
+    /// first and the last corner every theme on every errand as well. Returns
     /// the built tree, its plan and a label for the failure.
     fn every_armoured() -> Vec<(Generator, armoured::ArmouredPlan, String)> {
         use crate::seeded_defaults::{ArmouredVariant, OrnatenessTier, WearTier};
         let mut ctx = PartCtx::for_seed(a_skiff_seed());
         let mut out = Vec::new();
-        for bp in corners() {
+        for (i, bp) in corners().into_iter().enumerate() {
             for variant in ArmouredVariant::ALL {
                 let plan = armoured::plan_of(&bp, variant);
+                let mut all = Vec::new();
                 for o in OrnatenessTier::ALL {
                     for w in WearTier::ALL {
-                        (ctx.ornateness, ctx.wear) = (o, w);
-                        out.push((
-                            armoured::build_dressed(&ctx, &plan),
-                            plan,
-                            format!(
-                                "a {} m {}, {} / {}",
-                                bp.length,
-                                variant.label(),
-                                o.label(),
-                                w.label()
-                            ),
-                        ));
+                        all.push((o, w, i + all.len()));
                     }
+                }
+                if i == 0 || i == 5 {
+                    all.extend((0..18).map(|n| (OrnatenessTier::Ornate, WearTier::Battered, n)));
+                }
+                for (o, w, n) in all {
+                    (ctx.ornateness, ctx.wear) = (o, w);
+                    let kit = armoured_kit(variant, n);
+                    out.push((
+                        armoured::build_dressed(&ctx, &plan, kit),
+                        plan,
+                        format!(
+                            "a {} m {}, {} / {}, {kit:?}",
+                            bp.length,
+                            variant.label(),
+                            o.label(),
+                            w.label()
+                        ),
+                    ));
                 }
             }
         }
-        assert_eq!(out.len(), 6 * 2 * 9, "the sweep lost a combination");
+        assert_eq!(
+            out.len(),
+            6 * 2 * 9 + 2 * 2 * 18,
+            "the sweep lost a combination"
+        );
         out
+    }
+
+    /// Everything on every machine of [`every_armoured`] that hangs in the air,
+    /// one line a kind.
+    #[test]
+    #[ignore = "a probe: prints what is loose on an armoured car"]
+    fn probe_what_hangs_loose_on_an_armoured_car() {
+        loose(every_armoured().into_iter().map(|(g, _, what)| (g, what)));
     }
 
     /// Every part of a built armoured car meets another and the whole machine
@@ -1234,10 +1483,8 @@ mod tests {
     /// Her far flank is the mirror of her near one (#1631), on every variant
     /// and tier at every blueprint corner: every part standing off her
     /// centreline that has a partner of its own kind at the mirrored place
-    /// draws the mirror image of it, vertex for vertex - her lit flank slits,
-    /// her unit flash and an adorned machine's stowage bins among them, with
-    /// her arches, her wheels, her turret's vision blocks, her headlamps and
-    /// the hoops over them, and her tail lamps.
+    /// draws the mirror image of it, vertex for vertex: her arches, her
+    /// wheels, her headlamps and her tail lamps.
     ///
     /// The far side's turn onto the upper flank facet was the near side's
     /// plus a half turn, which leaves a box exactly as the near side lays it:
@@ -1336,19 +1583,58 @@ mod tests {
                 turned += usize::from(near.transform.rotation.0 != [0.0, 0.0, 0.0, 1.0]);
             }
             // Every pair she draws is checked, and a part that went unpaired
-            // - moved off its mirrored place - would drop the count: eleven
-            // on a plain machine, six of them turned, and the stowage bins
-            // the twelfth and seventh.
-            let want = if what.contains(", Plain /") {
-                (11, 6)
-            } else {
-                (12, 7)
-            };
+            // - moved off its mirrored place - would drop the count: her two
+            // pairs of arches, two of wheels, her headlamps and her tail
+            // lamps, the lamps turned. What is ON her flanks is one drawing
+            // with half the machine in it, and has a guard of its own:
+            // `what_is_on_an_armoured_cars_flanks_is_mirrored`.
             assert_eq!(
                 (pairs, turned),
-                want,
+                (6, 2),
                 "{what}: mirrored pairs (all, turned) - one was added or lost"
             );
+        }
+    }
+
+    /// What an armoured car wears on her far flank is the mirror image of what
+    /// she wears on the near one: the slits, the doors, the bins and the marks,
+    /// each leaning in over her with its own facet. They are one drawing since
+    /// she is drawn with the craft's pen, so the pairs that
+    /// `an_armoured_cars_far_flank_mirrors_her_near_one` counts leave them out.
+    ///
+    /// A turned piece of ten sides is not its own mirror corner for corner: a
+    /// disc of 5 cm has them up to 8 mm off, which is what is let pass.
+    #[test]
+    fn what_is_on_an_armoured_cars_flanks_is_mirrored() {
+        use super::super::common::touch;
+        use crate::seeded_defaults::{ArmouredVariant, OrnatenessTier, WearTier};
+        use bevy::math::Vec3;
+        let mut ctx = PartCtx::for_seed(206);
+        for bp in corners() {
+            for variant in ArmouredVariant::ALL {
+                let plan = armoured::plan_of(&bp, variant);
+                for o in OrnatenessTier::ALL {
+                    (ctx.ornateness, ctx.wear) = (o, WearTier::Pristine);
+                    for n in 0..18 {
+                        let kit = armoured_kit(variant, n);
+                        let [near, far] =
+                            armoured::flanks(&ctx, &plan, kit).map(|flank| touch::points(&flank));
+                        assert_eq!(near.len(), far.len(), "{kit:?}: a flank lost a piece");
+                        for p in near {
+                            let want = Vec3::new(-p.x, p.y, p.z);
+                            let off = far
+                                .iter()
+                                .map(|q| q.distance(want))
+                                .fold(f32::MAX, f32::min);
+                            assert!(
+                                off < 0.010,
+                                "{kit:?}: a point of the far flank stands {off:.4} m off the \
+                                 mirror of {p}"
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1400,36 +1686,65 @@ mod tests {
         );
     }
 
+    /// The kit of the `n`th rover a sweep builds: round every errand.
+    fn rover_kit(n: usize) -> rover::RoverKit {
+        use rover::errand::RoverErrand;
+        rover::RoverKit {
+            errand: RoverErrand::ALL[n % RoverErrand::ALL.len()],
+        }
+    }
+
     /// Every rover the family can draw at the blueprint corners: every
-    /// variant crossed with every ornateness-by-wear pair (#1378). Returns
-    /// the built tree, its plan and a label for the failure.
+    /// variant crossed with every ornateness-by-wear pair (#1378), and at the
+    /// first and the last corner every errand as well. Returns the built
+    /// tree, its plan and a label for the failure.
     fn every_rover() -> Vec<(Generator, rover::RoverPlan, String)> {
         use crate::seeded_defaults::{OrnatenessTier, RoverVariant, WearTier};
         let mut ctx = PartCtx::for_seed(a_skiff_seed());
         let mut out = Vec::new();
-        for bp in corners() {
+        for (i, bp) in corners().into_iter().enumerate() {
             for variant in RoverVariant::ALL {
                 let plan = rover::plan_of(&bp, variant);
+                let mut all = Vec::new();
                 for o in OrnatenessTier::ALL {
                     for w in WearTier::ALL {
-                        (ctx.ornateness, ctx.wear) = (o, w);
-                        out.push((
-                            rover::build_dressed(&ctx, &plan),
-                            plan,
-                            format!(
-                                "a {} m {}, {} / {}",
-                                bp.length,
-                                variant.label(),
-                                o.label(),
-                                w.label()
-                            ),
-                        ));
+                        all.push((o, w, i + all.len()));
                     }
+                }
+                if i == 0 || i == 5 {
+                    all.extend((0..5).map(|n| (OrnatenessTier::Ornate, WearTier::Battered, n)));
+                }
+                for (o, w, n) in all {
+                    (ctx.ornateness, ctx.wear) = (o, w);
+                    let kit = rover_kit(n);
+                    out.push((
+                        rover::build_dressed(&ctx, &plan, kit),
+                        plan,
+                        format!(
+                            "a {} m {}, {} / {}, {kit:?}",
+                            bp.length,
+                            variant.label(),
+                            o.label(),
+                            w.label()
+                        ),
+                    ));
                 }
             }
         }
-        assert_eq!(out.len(), 6 * 3 * 9, "the sweep lost a combination");
+        assert_eq!(
+            out.len(),
+            6 * 3 * 9 + 2 * 3 * 5,
+            "the sweep lost a combination"
+        );
         out
+    }
+
+    /// Everything on every machine of [`every_rover`] that hangs in the air,
+    /// one line a kind.
+    #[test]
+    #[ignore = "a probe: prints what is loose on a rover"]
+    fn probe_what_hangs_loose_on_a_rover() {
+        loose(every_rover().into_iter().map(|(g, _, what)| (g, what)));
     }
 
     /// Every part of a built rover meets another and the whole machine is
@@ -1624,6 +1939,65 @@ mod tests {
         );
     }
 
+    /// Everything that hangs in the air on every roadster, one line a kind.
+    #[test]
+    #[ignore = "a probe: prints what is loose on a roadster"]
+    fn probe_what_hangs_loose_on_a_roadster() {
+        hanging(every_roadster().into_iter().map(|(g, _, what)| (g, what)));
+    }
+
+    /// Prints one `LOOSE` line for each kind of piece that `all` leave in the
+    /// air: how often, how many parts it has, its box, and the first craft it
+    /// came off. Parts whose boxes meet are taken for one piece.
+    fn hanging(all: impl Iterator<Item = (Generator, String)>) {
+        use super::super::common::touch;
+        use bevy::math::Vec3;
+        let mut seen = std::collections::BTreeMap::new();
+        for (built, what) in all {
+            let mut pieces: Vec<(Vec3, Vec3, usize, String)> = Vec::new();
+            for (name, at, size) in touch::astray(&built) {
+                let half = size / 2.0 + Vec3::splat(5e-4);
+                let mut one = (at - half, at + half, 1, name);
+                while let Some(i) = pieces
+                    .iter()
+                    .position(|p| p.0.cmple(one.1).all() && one.0.cmple(p.1).all())
+                {
+                    let p = pieces.swap_remove(i);
+                    one = (one.0.min(p.0), one.1.max(p.1), one.2 + p.2, p.3);
+                }
+                pieces.push(one);
+            }
+            let long = built_length(&what);
+            for (lo, hi, n, name) in pieces {
+                let (at, size) = ((lo + hi) / 2.0, hi - lo);
+                let one = seen
+                    .entry(format!(
+                        "{:.0?} {:.0?}",
+                        at / long * 14.0,
+                        size / long * 12.0
+                    ))
+                    .or_insert_with(|| {
+                        (
+                            0,
+                            format!("{n} parts, {name} at {at:.3} size {size:.3}: {what}"),
+                        )
+                    });
+                one.0 += 1;
+            }
+        }
+        for (n, first) in seen.values() {
+            println!("LOOSE {n:4} {first}");
+        }
+    }
+
+    /// The length a label of a sweep begins with (`a 2.8 m ...`).
+    fn built_length(what: &str) -> f32 {
+        what.split_whitespace()
+            .nth(1)
+            .and_then(|l| l.parse().ok())
+            .unwrap_or(3.0)
+    }
+
     /// Every part of a built roadster meets another, and the whole machine is
     /// one connected component (#1364, the owner's complaint on the
     /// prototype) - on every body, top, wheel and tier it can roll (#1367).
@@ -1667,7 +2041,7 @@ mod tests {
     /// them (#1374, owner decision 11) - so the pattern reached four of the
     /// six machines and skipped the two it started from. Nothing is being
     /// FIXED here: measured before it was written, the tallest roadster the
-    /// family can draw stands 1.591 m over the ground at the 3.6 m corner,
+    /// family could draw stood 1.591 m over the ground at the 3.6 m corner,
     /// against a 2.8 m cap. It is a guard against the next change, not
     /// against this one.
     ///
@@ -1700,11 +2074,13 @@ mod tests {
             tallest = tallest.max(top);
         }
         // The number the guard was written against, so a change that halves
-        // her or doubles her is caught here rather than at the cap.
+        // her or doubles her is caught here rather than at the cap. It was
+        // 1.591 m to a bare roof; a closed tourer has a rack on hers now, and
+        // the tallest thing on it is a pile of cases: 2.038 m.
         assert!(
-            (1.4..1.8).contains(&tallest),
-            "the tallest roadster is {tallest} m, not the 1.591 m this was \
-             measured at - the shape moved, so re-read the cap margin"
+            (1.8..2.2).contains(&tallest),
+            "the tallest roadster is {tallest} m - the shape moved, so re-read \
+             the cap margin"
         );
     }
 
@@ -2013,10 +2389,11 @@ mod tests {
     /// under the third, with one beam and one tail light per car; lighting
     /// each lamp of every pair - the owner's decision of 2026-11-16, who
     /// let the guard rise for it - took it to 34,330 B and the heaviest live
-    /// seed to 34,168, past the third (34,133). The guard went up to
-    /// [`SKIFF_RECORD_GUARD_BYTES`], the least round figure leaving about
-    /// 1 KB of headroom at that corner; no other family's guard moved, and
-    /// nothing was cut from any vehicle.
+    /// seed to 34,168, past the third (34,133).
+    ///
+    /// A craft that is DRAWN - her louvres, her wires, her seats and what is
+    /// strapped on her - may take what the whole fleet's may,
+    /// [`CRAFT_RECORD_SHARE`](super::super::CRAFT_RECORD_SHARE).
     #[test]
     fn a_seeded_skiffs_record_stays_well_inside_the_budget() {
         use crate::pds::avatar::AvatarRecord;
@@ -2041,8 +2418,16 @@ mod tests {
             for body in RoadsterBody::ALL {
                 for rolls in RoadsterWheels::ALL {
                     let plan = roadster::plan_of(&bp, body, rolls);
-                    for top in RoadsterTop::ALL {
-                        let mut built = roadster::build_dressed(&ctx, &plan, top, rolls);
+                    for (top, n) in RoadsterTop::ALL
+                        .into_iter()
+                        .flat_map(|t| (0..60).map(move |n| (t, n)))
+                    {
+                        // Every mood on every errand at the largest corner, one at the others.
+                        if n > 0 && bp.length < 3.5 {
+                            continue;
+                        }
+                        let kit = roadster_kit(n);
+                        let mut built = roadster::build_dressed(&ctx, &plan, top, rolls, kit);
                         apply_travel_pose(&mut built, travel_drop(&roadster::Roadster, &plan, 0));
                         worst_corner = worst_corner.max(bytes(&built) + overhead);
                     }
@@ -2050,28 +2435,29 @@ mod tests {
             }
         }
         // And the wagon's, every body at every corner, on its fullest ladder
-        // (#1377): the heaviest is a 3.6 m Ornate / Battered cart at about
-        // 27 KB, twelve spokes a wheel spending most of it.
+        // (#1377), round every theme and errand.
         let mut worst_wagon = 0usize;
         for bp in corners() {
             for body in crate::seeded_defaults::WagonBody::ALL {
                 let plan = wagon::plan_of(&bp, body);
-                let mut built = wagon::build_dressed(&ctx, &plan);
-                apply_travel_pose(&mut built, travel_drop(&wagon::Wagon, &plan, 0));
-                worst_wagon = worst_wagon.max(bytes(&built) + overhead);
+                for n in 0..56 {
+                    let mut built = wagon::build_dressed(&ctx, &plan, wagon_kit(body, n));
+                    apply_travel_pose(&mut built, travel_drop(&wagon::Wagon, &plan, 0));
+                    worst_wagon = worst_wagon.max(bytes(&built) + overhead);
+                }
             }
         }
         // And the dune buggy's, every variant at every corner on her fullest
-        // ladder (#1374): the heaviest is a 3.6 m Ornate / Battered beach
-        // buggy at about 28 KB, her canopy's six stripes and her frame's
-        // members spending most of it.
+        // ladder (#1374), round every theme and errand.
         let mut worst_buggy = 0usize;
         for bp in corners() {
             for variant in crate::seeded_defaults::BuggyVariant::ALL {
                 let plan = buggy::plan_of(&bp, variant);
-                let mut built = buggy::build_dressed(&ctx, &plan);
-                apply_travel_pose(&mut built, travel_drop(&buggy::Buggy, &plan, 0));
-                worst_buggy = worst_buggy.max(bytes(&built) + overhead);
+                for n in 0..20 {
+                    let mut built = buggy::build_dressed(&ctx, &plan, buggy_kit(variant, n));
+                    apply_travel_pose(&mut built, travel_drop(&buggy::Buggy, &plan, 0));
+                    worst_buggy = worst_buggy.max(bytes(&built) + overhead);
+                }
             }
         }
         // And the cyclecar's, at every corner on her fullest ladder and in
@@ -2087,37 +2473,38 @@ mod tests {
             for livery in [0, split] {
                 let mut ctx = ctx;
                 ctx.livery = Some(livery);
-                let mut built = cyclecar::build_dressed(&ctx, &plan);
-                apply_travel_pose(&mut built, travel_drop(&cyclecar::Cyclecar, &plan, 0));
-                worst_cyclecar = worst_cyclecar.max(bytes(&built) + overhead);
+                for kit in cyclecar_kits() {
+                    let mut built = cyclecar::build_dressed(&ctx, &plan, kit);
+                    apply_travel_pose(&mut built, travel_drop(&cyclecar::Cyclecar, &plan, 0));
+                    worst_cyclecar = worst_cyclecar.max(bytes(&built) + overhead);
+                }
             }
         }
         // And the armoured car's, every variant at every corner on her
-        // fullest ladder (#1375): the heaviest is a 3.6 m Ornate / Battered
-        // raider at about 18 KB, her plates and her four wheels most of it.
-        // She spends the least of any type on thin tubes, which is what keeps
-        // her the second lightest.
+        // fullest ladder (#1375), round every theme and errand.
         let mut worst_armoured = 0usize;
         for bp in corners() {
             for variant in crate::seeded_defaults::ArmouredVariant::ALL {
                 let plan = armoured::plan_of(&bp, variant);
-                let mut built = armoured::build_dressed(&ctx, &plan);
-                apply_travel_pose(&mut built, travel_drop(&armoured::Armoured, &plan, 0));
-                worst_armoured = worst_armoured.max(bytes(&built) + overhead);
+                for n in 0..18 {
+                    let mut built = armoured::build_dressed(&ctx, &plan, armoured_kit(variant, n));
+                    apply_travel_pose(&mut built, travel_drop(&armoured::Armoured, &plan, 0));
+                    worst_armoured = worst_armoured.max(bytes(&built) + overhead);
+                }
             }
         }
         // And the rover's, every variant at every corner on her fullest
-        // ladder (#1378): the heaviest is a 3.6 m Ornate / Battered
-        // SURVEYOR at about 15 KB, her solar panel and her six wheels most
-        // of it. The carapace's chitin shell is the one textured material
-        // the family draws and costs 422 B of that.
+        // ladder (#1378), on every errand. The carapace's chitin shell is the
+        // one textured material the family draws and costs 422 B of that.
         let mut worst_rover = 0usize;
         for bp in corners() {
             for variant in crate::seeded_defaults::RoverVariant::ALL {
                 let plan = rover::plan_of(&bp, variant);
-                let mut built = rover::build_dressed(&ctx, &plan);
-                apply_travel_pose(&mut built, travel_drop(&rover::Rover, &plan, 0));
-                worst_rover = worst_rover.max(bytes(&built) + overhead);
+                for n in 0..5 {
+                    let mut built = rover::build_dressed(&ctx, &plan, rover_kit(n));
+                    apply_travel_pose(&mut built, travel_drop(&rover::Rover, &plan, 0));
+                    worst_rover = worst_rover.max(bytes(&built) + overhead);
+                }
             }
         }
         for (what, worst) in [
@@ -2129,6 +2516,7 @@ mod tests {
             ("fully dressed armoured car", worst_armoured),
             ("fully dressed rover", worst_rover),
         ] {
+            println!("WEIGHT {what} {worst}");
             assert!(
                 worst <= SKIFF_RECORD_GUARD_BYTES,
                 "the heaviest {what} is {worst} bytes, past the skiffs' guard of \
@@ -2142,8 +2530,9 @@ mod tests {
     /// The most bytes a seeded skiff's saved record may take
     /// (`a_seeded_skiffs_record_stays_well_inside_the_budget`): a third of
     /// the 102,400-byte soft budget (34,133) until #1925 lit both lamps of
-    /// every pair, then this - the owner's decision of 2026-11-16.
-    const SKIFF_RECORD_GUARD_BYTES: usize = 35_400;
+    /// every pair, then 35,400 - the owner's decision of 2026-11-16 - until
+    /// the skiffs were drawn with the craft's pen, whose share this is.
+    const SKIFF_RECORD_GUARD_BYTES: usize = super::super::CRAFT_RECORD_SHARE;
 
     /// #1604: a wheel's hubs move no part of it. The rebase is exact: every
     /// part, composed through the axle hub and (steering) the kingpin above

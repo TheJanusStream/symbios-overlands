@@ -1,62 +1,115 @@
 //! The cabin and the nose (#1630 Q-A): the cabin one rounded box, the nose's
 //! last section carried aft to her ramp; the nose a sweep from its tip into
-//! the cabin's front, its glazing laid on it - the windscreen over its top
-//! and the chin windows under it; and down each of the cabin's flanks a row
-//! of lit windows and, under them, the cheat line.
+//! the cabin's front; and down each of the cabin's flanks the cheat line.
 //!
-//! Every skin is a second sweep over the nose's OWN stations, a few
-//! millimetres proud, trimmed fore and aft by arc length and round the
-//! section by angle (`0` is `+X`, `0.25` the crown, `0.5` is `-X`) - each set
-//! of bands mirror-symmetric, so the same whichever way round a sweep's frame
-//! turns: the utility's skins (#1613).
+//! Since the redraw both are cut open. The cabin is its own box in three
+//! pieces - the tub under her windows, the roof over them, and the whole
+//! section behind her cockpit - with a band between the first two that
+//! [`super::fittings`] fills with her windows, and her tail end open over the
+//! ramp ([`super::hold`]). The nose is open where its windscreen was laid on
+//! it. Every place on either is read off [`skin`] or the nose's
+//! `air_loads::Shell`, so what lies on her neither sinks nor floats.
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
+use bevy::math::Vec3;
 
 use crate::pds::generator::Generator;
-use crate::pds::texture::SovereignMaterialSettings;
-use crate::pds::types::Fp3;
 
 use super::super::super::common::{
-    cuboid, id_quat, prim, quat_x, quat_xyzw, spine, superellipsoid, with_cut,
+    cuboid, id_quat, prim, quat_x, quat_xyzw, superellipsoid, with_cut,
 };
+use super::super::super::craftwork::air_loads::Shell;
 use super::super::{PodPlan, TandemColours, dim};
 use super::{CABIN_FRONT, CABIN_REAR, at_drawn, cabin_section};
 
 /// The cabin's two exponents - its profile along her and its section across
-/// her, both boxy - and its facets: latitudes nose to ramp, longitudes
-/// round the section.
+/// her, both boxy.
 const CABIN_NS: f32 = 0.22;
 const CABIN_EW: f32 = 0.30;
-const CABIN_LAT: u32 = 24;
-const CABIN_LON: u32 = 36;
 
-/// The facets round the nose's section, and round a skin's - a skin's are
-/// finer, so its cut edges stay crisp against the nose.
+/// The facets round the nose's section.
 const NOSE_RES: u32 = 28;
-const SKIN_RES: u32 = 32;
 
-/// The cabin: one rounded box from inside the nose to her ramp.
-pub(super) fn cabin(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TandemColours) {
-    let (cy, w, h) = cabin_section(plan);
+/// Her windows' band over the cabin's centreline, and the stations it ends
+/// at: fore at the whole section behind her cockpit, aft where her ramp is
+/// hinged (prototype frame).
+pub(super) const BAND: [f32; 2] = [0.0, 0.125];
+pub(super) const SLICE: f32 = 0.74;
+pub(super) const RAMP_Z: f32 = -0.93;
+
+/// Where her roof ends over the ramp: just short of her box's rear face, so
+/// that one sees in under it.
+pub(super) const ROOF_END: f32 = -1.222;
+
+/// The windscreen's two ends (stations, prototype frame) and its lower edge
+/// (radians over the nose's flank).
+pub(super) const SCREEN: [f32; 2] = [1.19, 1.545];
+pub(super) const BROW: f32 = 0.16;
+
+/// The cabin's middle station and half its length, stretched.
+fn run(plan: &PodPlan) -> (f32, f32) {
     let rear = plan.stretch(CABIN_REAR);
+    ((CABIN_FRONT + rear) * 0.5, (CABIN_FRONT - rear) * 0.5)
+}
+
+/// The share of the cabin's latitudes, ramp to nose, at the station `z`.
+fn latitude(plan: &PodPlan, z: f32) -> f32 {
+    let (mid, half) = run(plan);
+    let u = ((plan.stretch(z) - mid) / half).clamp(-1.0, 1.0);
+    0.5 + u.signum() * u.abs().powf(1.0 / CABIN_NS).asin() / PI
+}
+
+/// One piece of the cabin: the longitudes `round`, a quarter at the keel and
+/// three at the crown, between the shares `along` of its latitudes.
+fn piece(
+    plan: &PodPlan,
+    c: &TandemColours,
+    round: [f32; 2],
+    along: [f32; 2],
+    facets: [u32; 2],
+) -> Generator {
+    let (cy, w, h) = cabin_section(plan);
+    let (mid, half) = run(plan);
     // A quarter turn about +X lays the superellipsoid's north-south axis
     // along her, nose ahead, and its section across her, upright.
-    kids.push(prim(
-        superellipsoid(
-            [
-                plan.len(w),
-                plan.len((CABIN_FRONT - rear) * 0.5),
-                plan.len(h),
-            ],
-            CABIN_NS,
-            CABIN_EW,
-            CABIN_LAT,
-            CABIN_LON,
-            c.body.clone(),
-        ),
-        at_drawn(plan, 0.0, cy, (CABIN_FRONT + rear) * 0.5),
+    let kind = superellipsoid(
+        [plan.len(w), plan.len(half), plan.len(h)],
+        CABIN_NS,
+        CABIN_EW,
+        facets[0],
+        facets[1],
+        c.body.clone(),
+    );
+    prim(
+        with_cut(kind, round, along, 0.95),
+        at_drawn(plan, 0.0, cy, mid),
         quat_xyzw(quat_x(FRAC_PI_2)),
+    )
+}
+
+/// The cabin's tub: her belly and her flanks up to the windows, from the
+/// ramp to the section behind her cockpit. The root's hub hides over it.
+pub(super) fn tub(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TandemColours) {
+    let along = [latitude(plan, RAMP_Z), latitude(plan, SLICE - 0.01)];
+    kids.push(piece(plan, c, [0.0, 0.5], along, [6, 20]));
+}
+
+/// Her roof, down behind her to over the ramp, and the whole section behind
+/// her cockpit.
+pub(super) fn roof(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TandemColours) {
+    let (_, _, h) = cabin_section(plan);
+    let eave = (BAND[1] / h).powf(1.0 / CABIN_EW).asin() / TAU;
+    let slice = latitude(plan, SLICE);
+    let over = [0.5 + eave, 1.0 - eave];
+    kids.push(piece(
+        plan,
+        c,
+        over,
+        [latitude(plan, ROOF_END), slice],
+        [12, 20],
     ));
+    kids.push(piece(plan, c, [0.0, 1.0], [slice, 1.0], [8, 32]));
 }
 
 /// The cabin's drawn section at station `z` (prototype frame): its
@@ -67,8 +120,7 @@ pub(super) fn cabin(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TandemColours
 /// upright.
 fn drawn_section(plan: &PodPlan, z: f32) -> (f32, f32, f32, f32) {
     let (cy, w, h) = cabin_section(plan);
-    let rear = plan.stretch(CABIN_REAR);
-    let (mid, half) = ((CABIN_FRONT + rear) * 0.5, (CABIN_FRONT - rear) * 0.5);
+    let (mid, half) = run(plan);
     let along = 1.0 - term((plan.stretch(z) - mid) / half, CABIN_NS);
     (cy, w, h, along.max(0.0).powf(CABIN_NS / CABIN_EW))
 }
@@ -100,83 +152,34 @@ pub(super) fn cabin_roof(plan: &PodPlan, x: f32, z: f32) -> f32 {
     cy + h * (kept - term(x / w, CABIN_EW)).max(0.0).powf(CABIN_EW * 0.5)
 }
 
-/// A sweep over the nose's own stations, `proud` (prototype metres) over
-/// it, with the nose's section scale.
-fn over_nose(
-    plan: &PodPlan,
-    proud: f32,
-    res: u32,
-    material: SovereignMaterialSettings,
-) -> Generator {
-    let mut g = prim(
-        spine(&plan.pod_sweep(proud), res, material),
-        [0.0; 3],
-        id_quat(),
-    );
-    g.transform.scale = Fp3([1.0, plan.section(), 1.0]);
-    g
+/// The point of the cabin's flank on `side` at the station and height
+/// `[z, y]` (prototype frame), drawn, and the way it looks.
+pub(super) fn skin(plan: &PodPlan, [z, y]: [f32; 2], side: f32) -> (Vec3, Vec3) {
+    let on = |z: f32, y: f32| Vec3::from(plan.at(side * cabin_flank(plan, y, z), y, z));
+    let fore = on(z + 0.006, y) - on(z - 0.006, y);
+    let over = on(z, y + 0.006) - on(z, y - 0.006);
+    let out = over.cross(fore) * side;
+    (on(z, y), out.normalize_or(Vec3::X * side))
 }
 
-/// The nose: one sweep, its tip to inside the cabin's front.
+/// The nose's skin in the drawn frame.
+pub(super) fn shell(plan: &PodPlan) -> Shell {
+    Shell::new(&plan.pod_sweep(0.0), plan.section(), NOSE_RES)
+}
+
+/// The nose, open where it is glazed: its tip first, then what lies under the
+/// windscreen and what behind it, to inside the cabin's front.
 pub(super) fn nose(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TandemColours) {
-    kids.push(over_nose(plan, 0.0, NOSE_RES, c.body.clone()));
-}
-
-/// A skin laid on the nose between prototype stations `z0 < z1`, one sweep
-/// per angular band.
-fn skin(
-    kids: &mut Vec<Generator>,
-    plan: &PodPlan,
-    (z0, z1): (f32, f32),
-    bands: &[(f32, f32)],
-    material: &SovereignMaterialSettings,
-    proud: f32,
-) {
-    // The sweep runs tip first, so the forward station is the smaller
-    // fraction.
-    let (t0, t1) = (plan.along(z1), plan.along(z0));
-    for &band in bands {
-        let mut g = over_nose(plan, proud, SKIN_RES, material.clone());
-        g.kind = with_cut(g.kind, [band.0, band.1], [t0, t1], 0.0);
-        kids.push(g);
-    }
-}
-
-/// The nose's glazing, in the prototype's order.
-pub(super) fn skins(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TandemColours) {
-    // The windscreen: one wrap over the nose's top and round its cheeks.
-    skin(kids, plan, (1.20, 1.565), &[(0.04, 0.46)], &c.glass, 0.006);
-    // The chin windows under it, a keel strip left between.
-    skin(
-        kids,
-        plan,
-        (1.28, 1.52),
-        &[(0.58, 0.70), (0.80, 0.92)],
-        &c.glass,
-        0.007,
-    );
-}
-
-/// The cabin's windows (prototype frame): their stations nose to ramp, all
-/// stretched; each one's size; how far inside the flank its middle stands,
-/// and how far over the cabin's centreline.
-const WINDOWS_Z: [f32; 6] = [0.62, 0.36, 0.10, -0.16, -0.42, -0.68];
-const WINDOW: [f32; 3] = [0.030, 0.055, 0.055];
-const WINDOW_IN: f32 = 0.012;
-const WINDOW_RISE: f32 = 0.06;
-
-/// A row of lit windows down each flank, port (`+X`) first at each
-/// station.
-pub(super) fn windows(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TandemColours) {
-    let (cy, w, _) = cabin_section(plan);
-    for z in WINDOWS_Z {
-        for side in [1.0f32, -1.0] {
-            kids.push(prim(
-                cuboid(WINDOW.map(|v| plan.len(v)), c.lamp.clone()),
-                plan.at(side * (w - WINDOW_IN), cy + WINDOW_RISE, z),
-                id_quat(),
-            ));
-        }
+    let shell = shell(plan);
+    let lap = 0.008;
+    let all = [-FRAC_PI_2, FRAC_PI_2];
+    for (aft, fore, up) in [
+        (SCREEN[1], 3.0, all),
+        (-3.0, SCREEN[1] + lap, [-FRAC_PI_2, BROW]),
+        (-3.0, SCREEN[0], [BROW, FRAC_PI_2]),
+    ] {
+        let run = [aft, fore].map(|z| plan.at(0.0, 0.0, z)[2]);
+        kids.push(shell.cut(run, up, 0.0, c.body.clone()));
     }
 }
 

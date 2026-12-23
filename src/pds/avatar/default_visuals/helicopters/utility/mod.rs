@@ -10,8 +10,9 @@
 //! the cabin 22 % fuller and the whole 12 % larger than the first draft -
 //! which is the nominal blueprint.
 //!
-//! [`pod`] draws the cabin and everything laid on it or stood on its roof;
-//! [`tail`] the boom, its stripes, the fins, the stabiliser and the lights;
+//! [`pod`] draws the cabin's shell and everything laid on it or stood on its
+//! roof; [`cabin`] what one sees through her panes; [`stowage`] what she is
+//! out with today; [`tail`] the boom, its stripes, the fins, the stabiliser and the lights;
 //! [`rotor`] the mast and both rotors; [`skids`] the landing gear; and
 //! [`dressing`] the ladder of secondary masses by ornateness.
 //!
@@ -37,16 +38,19 @@
 //!    the boom and, on a short boom, came within millimetres of the main
 //!    rotor's tips (`rotor`'s `TAIL_ROTOR_X`). None reads at play
 //!    distance.
-//! 4. The door panes are the fleet's lit window - the tertiary's own light -
-//!    where the prototype had one fixed amber.
+//! 4. The door panes were lit amber in the prototype and in the first port.
+//!    Since the redraw every pane is open and the light is inside, on her
+//!    dials and in the lamp of her roof: the tertiary's own.
 //! 5. The tier ladder is new ([`dressing`]), as #1613 recommendation 7 set
 //!    it out: an adorned machine carries a pitot and skid steps, an ornate
 //!    one a searchlight and a cargo hook as well.
 
+mod cabin;
 mod dressing;
 mod pod;
 mod rotor;
 mod skids;
+mod stowage;
 mod tail;
 
 pub(crate) use rotor::BLADE_PASS_HZ;
@@ -55,10 +59,13 @@ pub(super) use rotor::{MAIN_ROTOR_DEG_S, TAIL_ROTOR_DEG_S};
 
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
-use crate::seeded_defaults::{HelicopterBlueprint, OrnatenessTier, ParticleAura};
+use crate::seeded_defaults::{HelicopterBlueprint, HelicopterType, OrnatenessTier, ParticleAura};
 
 use super::super::Propulsion;
 use super::super::common::{cuboid, id_quat, prim};
+use super::super::craftwork::{Work, thrift};
+use super::fit::{COATS, Paints};
+use super::sortie::Outing;
 use super::{
     HelicopterColours, HelicopterCraft, HelicopterFeel, HelicopterIdle, PodPlan, PodProfile, dim,
     helicopter_colours,
@@ -107,8 +114,12 @@ impl HelicopterCraft for Utility {
         PodPlan::new(bp, PROFILE)
     }
 
-    fn build(&self, ctx: &PartCtx, plan: &PodPlan) -> Generator {
-        build_dressed(ctx, plan)
+    fn kind(&self) -> HelicopterType {
+        HelicopterType::Utility
+    }
+
+    fn build_out(&self, ctx: &PartCtx, plan: &PodPlan, out: Outing) -> Generator {
+        build_dressed(ctx, plan, out)
     }
 
     fn feel(&self) -> HelicopterFeel {
@@ -169,30 +180,66 @@ impl HelicopterCraft for Utility {
 /// under the mast, between the skids' cross tubes.
 const BELLY_FX_Z: f32 = 0.15;
 
-/// The utility helicopter dressed for the tiers `ctx` carries - what
-/// [`Utility::build`] draws, and what the guards sweep every tier through.
+/// One machine as every part of her reads her.
+type Fit<'a> = super::fit::Fit<'a, HelicopterColours>;
+
+/// The utility helicopter dressed for the tiers `ctx` carries and sent out on
+/// `out` - what [`Utility::build_out`] draws, and what the guards sweep every
+/// tier, mood and sortie through.
 ///
-/// The order is the prototype's, part for part, which is what lets a dump
-/// of this tree be checked node by node against it; the boom's second
-/// stripe and the tier ladder come after what the prototype drew.
-pub(super) fn build_dressed(ctx: &PartCtx, plan: &PodPlan) -> Generator {
+/// What is swept or turned, what carries a light and what turns is a prim;
+/// all the rest is drawn and bound into two or three books by what shares its
+/// coats, for a book costs a draw for each coat in it.
+pub(super) fn build_dressed(ctx: &PartCtx, plan: &PodPlan, out: Outing) -> Generator {
     let c = helicopter_colours(ctx);
+    let p = Paints::new(
+        [
+            &c.body, &c.lower, &c.stripe, &c.metal, &c.dark, &c.glass, &c.lamp,
+        ],
+        out.mood,
+        ctx.ornateness,
+    );
+    let shell = pod::shell(plan);
+    let k = plan.len(1.0) / 1.119;
+    let f = Fit {
+        plan,
+        shell: &shell,
+        c: &c,
+        p: &p,
+        k,
+        room: k * plan.girth() / 1.22,
+        out,
+        wear: ctx.wear,
+    };
     // Root: a hidden hub on the datum, buried in the cabin.
     let hub = dim(plan.len(HUB_CUBE));
     let mut root = prim(cuboid([hub; 3], c.dark.clone()), [0.0; 3], id_quat());
     let kids = &mut root.children;
-    pod::pod(kids, plan, &c);
-    pod::skins(kids, plan, &c);
+    pod::pod(kids, &f);
     pod::fairing(kids, plan, &c);
     pod::exhaust(kids, plan, &c);
     tail::boom(kids, plan, &c);
     tail::fins(kids, plan, &c);
     tail::stabiliser(kids, plan, &c);
     tail::beacon(kids, plan, &c);
-    rotor::tail_rotor(kids, plan, &c);
-    rotor::main_rotor(kids, plan, &c);
+    rotor::tail_rotor(kids, &f);
+    rotor::main_rotor(kids, &f);
     skids::skids(kids, plan, &c);
     dressing::dress(kids, plan, &c, ctx.ornateness);
+
+    let (mut outside, mut works, mut inside, mut goods) =
+        (Work::new(), Work::new(), Work::new(), Work::new());
+    pod::frames(&mut outside, &f);
+    pod::panels(&mut outside, &f);
+    f.figures(&mut outside, [-0.215, 0.10], 0.094 * f.room);
+    dressing::mended(&mut outside, &f);
+    pod::works(&mut works, &f);
+    rotor::controls(&mut works, &f);
+    tail::fittings(&mut works, &f);
+    skids::fittings(&mut works, &f);
+    cabin::cabin(&mut inside, &f);
+    stowage::stow(&mut goods, &f);
+    kids.extend(thrift(&[outside, works, inside, goods], COATS));
     root
 }
 

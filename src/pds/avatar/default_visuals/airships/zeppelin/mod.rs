@@ -15,7 +15,10 @@
 //! [`hull`] draws the hull and everything laid on it or stood on its crown;
 //! [`car`] the control car; [`engines`] the engine cars; [`tail`] the fins,
 //! rudders, elevators and nav lights; and [`dressing`] the ladder of
-//! secondary masses by ornateness.
+//! secondary masses by ornateness. [`livery`] paints her, in her world's
+//! ornament, and [`fittings`] has all that is smaller than a window, the
+//! walk under her keel with the goods of her errand among it: both are dress
+//! and no part of her box.
 //!
 //! # Where the port leaves the prototype, and why
 //!
@@ -36,7 +39,9 @@
 mod car;
 mod dressing;
 mod engines;
+mod fittings;
 mod hull;
+mod livery;
 mod tail;
 #[cfg(test)]
 mod tests;
@@ -47,6 +52,9 @@ use crate::seeded_defaults::{AirshipBlueprint, ParticleAura};
 
 use super::super::Propulsion;
 use super::super::common::{cuboid, id_quat, prim};
+use super::super::craftwork::{Coat, Work, thrift};
+use super::canvas::Canvas;
+use super::kit::SkyKit;
 use super::{AirshipCraft, AirshipFeel, HullPlan, HullProfile, airship_colours, dim};
 
 /// Her hull: a blunt superellipse nose over 0.30 of her length, the full
@@ -81,7 +89,7 @@ impl AirshipCraft for Zeppelin {
         HullPlan::new(bp, PROFILE)
     }
 
-    fn build(&self, ctx: &PartCtx, plan: &HullPlan) -> Generator {
+    fn build(&self, ctx: &PartCtx, kit: &SkyKit, plan: &HullPlan) -> Generator {
         let c = airship_colours(ctx);
         let side = dim(plan.len(ROOT_CUBE));
         let mut root = prim(cuboid([side; 3], c.dark.clone()), [0.0; 3], id_quat());
@@ -96,6 +104,26 @@ impl AirshipCraft for Zeppelin {
         tail::tail(kids, plan, &c);
         hull::tail_cap(kids, plan, &c);
         dressing::dress(kids, plan, &c, ctx.ornateness);
+        let canvas = Canvas::new(
+            &plan.stations(0.0),
+            hull::HULL_RES,
+            hull::HULL_SAMPLES,
+            plan.len(1.0),
+        );
+        let cloth = Coat::like(&c.hull);
+        let mut painted = livery::painted(&canvas, kit.mood, cloth);
+        livery::on_fins(&mut painted, plan, kit.mood, Coat::like(&c.fins));
+        let mut seams = Work::new();
+        livery::seams(&mut seams, &canvas, kit.mood, cloth, ctx.wear);
+        let fit = fittings::Fit {
+            plan,
+            kit,
+            c: &c,
+            ornateness: ctx.ornateness,
+        };
+        let mut works = vec![painted, seams];
+        works.extend(fittings::all(&fit, &canvas));
+        kids.extend(thrift(&works, 12));
         root
     }
 

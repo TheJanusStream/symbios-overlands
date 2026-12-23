@@ -12,31 +12,40 @@
 //! [`HullProfile::finless`] on her own [`SheerLaw::Crescent`] - the fifth
 //! law, and the first whose low point is amidships, because a double-ender's
 //! two ends rise EQUALLY and no pair of factors on two independently
-//! jittered blueprint sheers can hold that. See [`hull`] for the bored shell
-//! whose cut rim is her gunwale, her clinker strakes and the shield row;
-//! [`rig`] for the mast the air-draft cap holds by construction and the
-//! square sail whose path runs athwartships; and [`dressing`] for the
-//! steering oar that IS her draft, the crew's tent, the serpent prow and the
-//! galley's ram and oars.
+//! jittered blueprint sheers can hold that.
 //!
-//! The shape was agreed by render before any of this was written (#1359
-//! rules 1, 12 and 14):
-//! `target/dump/vehicles2026-09/longship/longship.py` is the python twin
-//! this module was ported from, node for node, and `portcheck.py` beside it
-//! is what says so.
+//! - [`hull`]: her clinker planking, her open inside and the shield row.
+//! - [`posts`]: the carved stem and stern, by whose shore she is from.
+//! - [`rig`]: the mast the air-draft cap holds by construction, the great
+//!   square sail with what is painted on it, and the vane.
+//! - [`dressing`]: the steering oar that IS her draft, the crew's tent, the
+//!   galley's ram and oars.
+//! - [`stowage`]: what she carries on her voyage.
+//!
+//! What is swept - planking, posts, spars, sail - is a prim each; all the
+//! rest is drawn with the pen of [`craftwork`](super::super::craftwork) and
+//! bound into a few parts by what shares its coats.
 
 mod dressing;
 mod hull;
+mod posts;
 mod rig;
+mod stowage;
 
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
+use crate::pds::texture::SovereignMaterialSettings;
 use crate::seeded_defaults::avatar::character::AvatarCharacter;
-use crate::seeded_defaults::avatar::mood;
-use crate::seeded_defaults::{BoatBlueprint, LongshipVariant, OrnatenessTier, ParticleAura};
+use crate::seeded_defaults::scene::ThemeArchetype;
+use crate::seeded_defaults::{
+    BoatBlueprint, LongshipVariant, OrnatenessTier, ParticleAura, WearTier,
+};
 
+use super::super::craftwork::planked::Skin;
+use super::super::craftwork::{Coat, Grain, Work, stock, thrift};
 use super::profile::{FinlessForm, HullProfile, SheerLaw};
-use super::{BoatCraft, BoatFeel, BoatIdle, Propulsion, longship_colours};
+use super::{BoatCraft, BoatFeel, BoatIdle, LongshipColours, Propulsion, longship_colours};
+pub(super) use stowage::Voyage;
 
 /// Her plan form, `(z fraction of LOA, half-beam fraction)` stern post to
 /// stem. SYMMETRIC, and fine at BOTH ends: a double-ender has no transom at
@@ -148,69 +157,73 @@ impl BoatCraft for Longship {
     }
 }
 
+/// Whose ship she is: the four themes she is at home on, each of which cuts
+/// her posts, paints her shields and her sail and loads her its own way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Folk {
+    /// Nordic: a serpent on the stem, a wyrm on the sail.
+    Norse,
+    /// Fantasy: a crowned swan, a stag's head.
+    Fey,
+    /// Medieval: a ram, three gables.
+    Knightly,
+    /// AncientClassical: the galley, with a volute, an aphlaston and a sun.
+    Classical,
+}
+
+impl Folk {
+    #[cfg(test)]
+    pub(super) const ALL: [Self; 4] = [Self::Norse, Self::Fey, Self::Knightly, Self::Classical];
+
+    /// Total over every theme, as [`LongshipVariant::for_style`] is; from a
+    /// longship seed only her four are reached.
+    fn of(style: ThemeArchetype) -> Self {
+        match style {
+            ThemeArchetype::AncientClassical => Self::Classical,
+            ThemeArchetype::Fantasy => Self::Fey,
+            ThemeArchetype::Nordic => Self::Norse,
+            _ => Self::Knightly,
+        }
+    }
+
+    /// The variant this folk builds: the classical one the galley.
+    pub(super) fn variant(self) -> LongshipVariant {
+        match self {
+            Self::Classical => LongshipVariant::Galley,
+            _ => LongshipVariant::Longship,
+        }
+    }
+}
+
 /// What a longship's SEED decides about her, as against what her tiers dress
-/// her in: the variant her theme draws, and whether her theme is one the
-/// serpent belongs to.
+/// her in: whose she is, and the voyage she is on.
 ///
-/// Two answers off one theme, derived together so the character is resolved
-/// once, and carried as a value so the guards can sweep every combination of
-/// them rather than only the ones a seed happens to reach.
+/// Carried as a value so that the guards can build any of them without
+/// finding a seed that rolls it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct LongshipKind {
-    pub(super) variant: LongshipVariant,
-    /// NORSE_FEY - Nordic and Fantasy, 37 of her 75 seeds. A stem-head beast
-    /// on a classical galley or a medieval trader is the costume error the
-    /// affinity table exists to avoid, so this is not simply "Adorned".
-    pub(super) serpent: bool,
+    pub(super) folk: Folk,
+    pub(super) voyage: Voyage,
 }
 
 impl LongshipKind {
     pub(super) fn for_seed(seed: u64) -> Self {
-        Self::for_style(AvatarCharacter::for_seed(seed).style)
-    }
-
-    fn for_style(style: crate::seeded_defaults::scene::ThemeArchetype) -> Self {
+        let folk = Folk::of(AvatarCharacter::for_seed(seed).style);
         Self {
-            variant: LongshipVariant::for_style(style),
-            serpent: mood::holds(mood::NORSE_FEY, style),
+            folk,
+            voyage: Voyage::for_folk(folk, seed),
         }
     }
-
-    /// Every combination of the two, for the guards. Three of the four are
-    /// reached by a live seed - a classical GALLEY carries no serpent, a
-    /// medieval LONGSHIP none either, and a Norse or fae one does - and the
-    /// fourth, a galley under a serpent, is swept because it is the HEAVIEST
-    /// thing the type can draw and because nothing in the builder makes the
-    /// two answers exclusive.
-    #[cfg(test)]
-    pub(super) const ALL: [Self; 4] = [
-        Self {
-            variant: LongshipVariant::Longship,
-            serpent: false,
-        },
-        Self {
-            variant: LongshipVariant::Longship,
-            serpent: true,
-        },
-        Self {
-            variant: LongshipVariant::Galley,
-            serpent: false,
-        },
-        Self {
-            variant: LongshipVariant::Galley,
-            serpent: true,
-        },
-    ];
 
     /// A label for a guard's failure message.
     #[cfg(test)]
-    pub(super) fn label(self) -> &'static str {
-        match (self.variant, self.serpent) {
-            (LongshipVariant::Longship, false) => "longship",
-            (LongshipVariant::Longship, true) => "longship under a serpent",
-            (LongshipVariant::Galley, false) => "galley",
-            (LongshipVariant::Galley, true) => "galley under a serpent",
-        }
+    pub(super) fn label(self) -> String {
+        format!(
+            "{} {:?}, {:?}",
+            self.folk.variant().label(),
+            self.folk,
+            self.voyage
+        )
     }
 }
 
@@ -251,34 +264,143 @@ pub(super) fn mast_is_capped(hull: &HullProfile) -> bool {
     rig::mast_is_capped(hull)
 }
 
-/// The longship dressed for the tiers `ctx` carries, on `variant` - what
-/// [`Longship::build`] draws with the seed's own, and what the guards sweep
-/// every tier and both variants through. The child order is the twin's, node
-/// for node.
-pub(super) fn build_tiered(ctx: &PartCtx, hull: &HullProfile, kind: LongshipKind) -> Generator {
-    let c = longship_colours(ctx);
-    let mut root = hull::root(hull, &c);
-    let kids = &mut root.children;
-    hull::skin(kids, hull, &c);
-    hull::floor_boards(kids, hull, &c);
-    hull::strakes(kids, hull, &c);
-    hull::shield_row(kids, hull, &c, ctx.wear);
-    let r = rig::Rig::new(hull);
-    rig::rig(kids, hull, &c, &r, ctx.wear);
-    rig::vane(kids, hull, &c, &r);
-    dressing::steering_oar(kids, hull, &c);
-    if kind.variant == LongshipVariant::Galley {
-        dressing::ram(kids, hull, &c);
-        dressing::oars(kids, hull, &c);
-    }
-    if ctx.ornateness != OrnatenessTier::Plain {
-        dressing::awning(kids, hull, &c);
-        if kind.serpent {
-            dressing::serpent(kids, hull, &c);
+/// The coats of her drawings, off her livery.
+struct Paints {
+    /// Her timbers: spars and oars, scrubbed boards, dark fittings.
+    oak: Coat,
+    pale: Coat,
+    dark: Coat,
+    /// Standing rigging, tarred, what runs through her blocks, and her nails
+    /// and bosses.
+    tar: Coat,
+    rope: Coat,
+    iron: Coat,
+    /// A shield's first colour, the one that goes with it, and bare timber.
+    shield: Coat,
+    other: Coat,
+    bare: Coat,
+    /// Carving picked out: gold leaf on the grandest, ochre on the rest.
+    gilt: Coat,
+    bronze: Coat,
+    horn: Coat,
+    eye: Coat,
+    /// The tent's wool and its stripes, the sail's figure and its patches.
+    tent: Coat,
+    stripe: Coat,
+    mark: Coat,
+    patches: [Coat; 2],
+    fur: Coat,
+    /// What a ram's head and a swan's neck are carved of.
+    carved: SovereignMaterialSettings,
+    feather: SovereignMaterialSettings,
+}
+
+impl Paints {
+    fn new(c: &LongshipColours, ornateness: OrnatenessTier) -> Self {
+        let oak = Coat::like(&c.oar);
+        let dark = Coat::new([0.115, 0.075, 0.045], 0.85);
+        let shield = Coat::like(&c.shield);
+        // A patch is cut from another cloth, not from paper: some of the
+        // sail's own colour is in it.
+        let sail = Coat::like(&c.sail);
+        let mended = |m: &SovereignMaterialSettings, by: f32| {
+            let of = Coat::like(m).rgb();
+            Coat::new(
+                std::array::from_fn(|i| sail.rgb()[i] * (1.0 - by) * 0.86 + of[i] * by),
+                0.95,
+            )
+        };
+        Self {
+            oak,
+            pale: oak.shade(1.45),
+            dark,
+            tar: Coat::new([0.075, 0.060, 0.050], 0.95),
+            rope: Coat::like(&c.rope),
+            iron: Coat::like(&c.iron),
+            shield,
+            other: stock::LIME.clear_of(shield, dark),
+            bare: Coat::like(&c.bare),
+            gilt: if ornateness == OrnatenessTier::Ornate {
+                stock::BRASS
+            } else {
+                Coat::new([0.66, 0.41, 0.10], 0.75)
+            },
+            bronze: Coat::metal([0.62, 0.36, 0.15], 0.38, 0.6),
+            horn: Coat::like(&c.horn),
+            eye: Coat::like(&c.eye),
+            tent: Coat::like(&c.tent),
+            stripe: Coat::like(&c.stripe),
+            mark: Coat::like(&c.stripe),
+            patches: [mended(&c.patch, 0.45), mended(&c.stripe, 0.35)],
+            fur: Coat::new([0.30, 0.17, 0.085], 0.95),
+            carved: Grain::Wood.over(oak.shade(1.25).into(), 9.0, 90.0),
+            feather: Coat::new([0.86, 0.85, 0.81], 0.75).into(),
         }
     }
-    if ctx.ornateness == OrnatenessTier::Ornate {
-        rig::banner(kids, hull, &c, &r);
+}
+
+/// The boat all the sizes in this folder were drawn on (m), as the sloop's.
+const DRAWN_AT: f32 = 2.9;
+
+/// One longship as every part of her reads her.
+struct Fit<'a> {
+    hull: &'a HullProfile,
+    skin: Skin,
+    c: &'a LongshipColours,
+    p: &'a Paints,
+    /// Her size over [`DRAWN_AT`].
+    k: f32,
+    kind: LongshipKind,
+    ornateness: OrnatenessTier,
+    wear: WearTier,
+    seed: u64,
+}
+
+/// The longship dressed for the tiers `ctx` carries, as `kind` says - what
+/// [`Longship::build`] draws with the seed's own, and what the guards sweep
+/// every tier and every folk through.
+pub(super) fn build_tiered(ctx: &PartCtx, hull: &HullProfile, kind: LongshipKind) -> Generator {
+    let c = longship_colours(ctx);
+    let p = Paints::new(&c, ctx.ornateness);
+    let f = Fit {
+        hull,
+        skin: hull::skin(hull),
+        c: &c,
+        p: &p,
+        k: hull.loa / DRAWN_AT,
+        kind,
+        ornateness: ctx.ornateness,
+        wear: ctx.wear,
+        seed: ctx.seed,
+    };
+    let r = rig::Rig::new(hull);
+    let mut root = hull::root(hull, &c);
+    let kids = &mut root.children;
+    hull::shell(kids, &f);
+    let (mut fittings, mut aloft) = (Work::new(), Work::new());
+    let (mut row, mut goods) = (Work::new(), Work::new());
+
+    posts::posts(kids, &mut fittings, &f);
+    let cloth = rig::rig(kids, &mut aloft, &f, &r);
+    rig::figure(&mut aloft, &f, &cloth);
+    rig::patches(&mut aloft, &f, &cloth);
+    dressing::steering_oar(kids, &mut fittings, &f);
+    if kind.folk.variant() == LongshipVariant::Galley {
+        dressing::ram(kids, &mut fittings, &f);
+        dressing::oars(&mut row, &f);
+        posts::bow_eyes(&mut row, &f);
     }
+    hull::shields(&mut row, &f);
+    hull::rivets(&mut row, &f);
+    let tented = ctx.ornateness != OrnatenessTier::Plain;
+    let mut taken = vec![stowage::HOLD, [-0.01, 0.05]];
+    if tented {
+        taken.push(dressing::TENT);
+    }
+    hull::frames(&mut goods, &f, &taken);
+    dressing::tent(&mut goods, &f);
+    stowage::stow(&mut goods, &f, &r);
+    kids.extend(thrift(&[aloft, fittings], 13));
+    kids.extend(thrift(&[row, goods], 14));
     root
 }

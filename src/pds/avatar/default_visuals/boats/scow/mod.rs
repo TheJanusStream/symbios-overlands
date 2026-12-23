@@ -13,26 +13,31 @@
 //! radii and the sheer alone. See [`hull`] for the polygon section that makes
 //! her bottom flat.
 //!
-//! The shape was agreed by render before any of this was written (#1359
-//! rules 1, 12 and 14): `target/dump/vehicles2026-09/scow/scow.py` is the
-//! python twin this module was ported from, node for node.
+//! Somebody lives aboard, and what they live by is the seed's own
+//! [`Trade`]: it stands on her roof and round her steering deck, where the
+//! chase camera looks (see [`trade`]).
 
 mod cargo;
 mod dressing;
 mod gear;
 mod house;
 mod hull;
+mod trade;
 
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
+use crate::seeded_defaults::avatar::mood::Mood;
+use crate::seeded_defaults::scene::ThemeArchetype;
 use crate::seeded_defaults::{
     AvatarCharacter, BoatBlueprint, OrnatenessTier, ParticleAura, ScowLoad, WearTier,
 };
 
+use super::super::craftwork::{Coat, Work, load as loads, stock, thrift};
 use super::profile::{FinlessForm, HullProfile, SheerLaw};
-use super::{BoatCraft, BoatFeel, BoatIdle, Propulsion, scow_colours};
+use super::{BoatCraft, BoatFeel, BoatIdle, Propulsion, ScowColours, scow_colours};
 use cargo::Hold;
 use house::House;
+pub(super) use trade::Trade;
 
 /// The scow's plan form, `(z fraction of LOA, half-beam fraction)` transom to
 /// stem: parallel for the middle of her length and closing only a little to
@@ -100,7 +105,7 @@ impl BoatCraft for Scow {
     }
 
     fn build(&self, ctx: &PartCtx, hull: &HullProfile) -> Generator {
-        build_load(ctx, hull, ScowLoad::for_seed(ctx.seed))
+        build_load(ctx, hull, ScowKind::for_seed(ctx.seed))
     }
 
     fn feel(&self) -> BoatFeel {
@@ -170,37 +175,183 @@ pub(super) fn profile_of(bp: &BoatBlueprint) -> HullProfile {
     HullProfile::finless(bp, &FORM, PLAN)
 }
 
-/// The scow carrying a named load, dressed for the tiers `ctx` carries -
-/// what [`Scow::build`] draws with the seed's own load, and what the guards
-/// sweep every load through. The child order is the twin's, node for node.
-pub(super) fn build_load(ctx: &PartCtx, hull: &HullProfile, load: ScowLoad) -> Generator {
+/// What a scow's SEED decides about her, as against what her tiers dress her
+/// in: the load her theme gives her, the mood she is painted in, whether hers
+/// is a world with tyres and bicycles in it, and the trade of who lives
+/// aboard. Carried as a value so that the guards can build any of them
+/// without finding a seed that rolls it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ScowKind {
+    pub(super) load: ScowLoad,
+    pub(super) mood: Mood,
+    pub(super) modern: bool,
+    pub(super) trade: Trade,
+}
+
+impl ScowKind {
+    pub(super) fn for_seed(seed: u64) -> Self {
+        let style = AvatarCharacter::for_seed(seed).style;
+        Self {
+            load: ScowLoad::for_style(style),
+            mood: Mood::of(style),
+            modern: !matches!(
+                style,
+                ThemeArchetype::Steampunk
+                    | ThemeArchetype::WildWest
+                    | ThemeArchetype::RuralFarmland
+            ),
+            trade: Trade::for_seed(seed),
+        }
+    }
+}
+
+/// The coats of her drawings, off her livery.
+struct Paints {
+    /// Her timbers: spars, posts, new boards, dark fittings.
+    wood: Coat,
+    post: Coat,
+    pale: Coat,
+    dark: Coat,
+    house: Coat,
+    iron: Coat,
+    /// Her identity: door and blade, and what goes with it on a painted
+    /// board.
+    door: Coat,
+    blade: Coat,
+    cream: Coat,
+    /// The light paint of the boards on her bow and her stern.
+    board: Coat,
+    tyre: Coat,
+    rust: Coat,
+    car: Coat,
+    cask: Coat,
+    sheet: Coat,
+    tarp: Coat,
+    hay: [Coat; 2],
+    drums: [Coat; 3],
+}
+
+impl Paints {
+    fn new(c: &ScowColours) -> Self {
+        let umber = Coat::new([0.40, 0.36, 0.28], 0.8);
+        Self {
+            wood: Coat::like(&c.oar),
+            post: Coat::like(&c.post),
+            pale: Coat::like(&c.crate_a),
+            dark: Coat::like(&c.crate_b).shade(0.34),
+            house: Coat::like(&c.house),
+            iron: Coat::like(&c.iron),
+            door: Coat::like(&c.door),
+            blade: Coat::like(&c.blade),
+            cream: stock::LIME.clear_of(Coat::like(&c.house), umber),
+            board: stock::LIME.clear_of(Coat::like(&c.blade), umber),
+            tyre: Coat::like(&c.tyre),
+            rust: Coat::like(&c.rust),
+            car: Coat::like(&c.car),
+            cask: Coat::like(&c.cask),
+            sheet: Coat::like(&c.sheet),
+            tarp: Coat::like(&c.tarp),
+            hay: [Coat::like(&c.hay_a), Coat::like(&c.hay_b)],
+            drums: [
+                Coat::like(&c.drums[0]),
+                Coat::like(&c.drums[1]),
+                Coat::like(&c.drums[2]),
+            ],
+        }
+    }
+}
+
+/// The boat all the sizes in this folder were drawn on (m).
+const DRAWN_AT: f32 = 2.7;
+
+/// One scow as every part of her reads her.
+struct Fit<'a> {
+    hull: &'a HullProfile,
+    c: &'a ScowColours,
+    p: &'a Paints,
+    house: &'a House,
+    /// Her size over [`DRAWN_AT`].
+    k: f32,
+    kind: ScowKind,
+    ornateness: OrnatenessTier,
+    wear: WearTier,
+}
+
+impl Fit<'_> {
+    /// Her timbers and her cloth, for what is loaded.
+    fn kit(&self) -> loads::Kit {
+        loads::Kit {
+            wood: self.p.wood,
+            pale: self.p.pale,
+            dark: self.p.dark,
+            cloth: stock::LIME,
+        }
+    }
+
+    /// The top of the deck.
+    fn deck(&self, x: f32, z: f32) -> bevy::math::Vec3 {
+        bevy::math::Vec3::new(x, hull::deck_y(self.hull, z, x), z)
+    }
+}
+
+/// The scow of a `kind`, dressed for the tiers `ctx` carries - what
+/// [`Scow::build`] draws with the seed's own, and what the guards sweep every
+/// load through.
+pub(super) fn build_load(ctx: &PartCtx, hull: &HullProfile, kind: ScowKind) -> Generator {
     let c = scow_colours(ctx);
+    let p = Paints::new(&c);
+    let house = House::new(hull);
+    let f = Fit {
+        hull,
+        c: &c,
+        p: &p,
+        house: &house,
+        k: hull.loa / DRAWN_AT,
+        kind,
+        ornateness: ctx.ornateness,
+        wear: ctx.wear,
+    };
+    let load = kind.load;
     let mut root = hull::root(hull, &c);
     let kids = &mut root.children;
+    // A drawing is never cut in two, and past 16 KiB its end is lost: so four
+    // of them, bound where they fit together.
+    let [mut works, mut fittings, mut goods, mut wares] = std::array::from_fn(|_| Work::new());
     hull::skin(kids, hull, &c);
+    hull::wales(&mut works, hull, p.dark);
     hull::decks(kids, hull, &c);
     let floor_y = hull::hold_floor(kids, hull, &c);
-    let house = house::deckhouse(kids, hull, &c);
-    house::stovepipe(kids, hull, &c, &house, lean(ctx.wear));
-    gear::bitts(kids, hull, &c);
-    gear::pole(kids, hull, &c, &house);
+    hull::ribs(&mut works, &f, floor_y);
+    hull::stern_board(&mut works, &f);
+    hull::bow_board(&mut works, &f);
+    house::deckhouse(kids, &mut fittings, &f);
+    house::stovepipe(kids, &mut fittings, &f, lean(ctx.wear));
+    gear::bitts(&mut fittings, &f);
+    gear::pole(&mut fittings, &f);
+    gear::fenders(&mut fittings, &f);
     if load.stern_wheel() {
-        gear::paddle_wheel(kids, hull, &c, ctx.wear == WearTier::Battered);
+        gear::paddle_wheel(kids, &mut fittings, &f);
     } else {
-        gear::sweep_oar(kids, hull, &c);
+        gear::sweep_oar(&mut fittings, &f);
     }
     if load.fire_drum() {
         gear::brazier(kids, hull, &c);
     }
     let hold = Hold::new(hull, floor_y);
-    let top = cargo::stow(kids, hull, &c, &hold, load, ctx.ornateness);
+    let top = cargo::stow(&mut goods, &f, &hold);
     if ctx.wear != WearTier::Pristine {
         dressing::deck_patch(kids, hull, &c);
     }
     if ctx.wear == WearTier::Battered {
         dressing::roof_patch(kids, hull, &c, &house);
-        dressing::tarp_over(kids, hull, &c, &hold, top);
+        dressing::tarp_over(kids, &mut works, &f, &hold, top);
     }
+    if ctx.ornateness != OrnatenessTier::Plain {
+        dressing::washing(&mut goods, &f, lean(ctx.wear));
+    }
+    trade::ply(&mut wares, &f);
+    kids.extend(thrift(&[works, fittings], 12));
+    kids.extend(thrift(&[goods, wares], 12));
     root
 }
 

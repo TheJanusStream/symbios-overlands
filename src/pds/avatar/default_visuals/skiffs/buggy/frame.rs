@@ -14,11 +14,12 @@ use crate::pds::avatar::livery::BuggyColours;
 use crate::pds::generator::Generator;
 use crate::seeded_defaults::BuggyVariant;
 
+use bevy::math::Vec3;
+
 use super::super::super::common::quat_x;
+use super::super::super::craftwork::{Work, along};
 use super::engine::Engine;
-use super::{
-    AxleLine, BuggyPlan, FRONT_HOOP, MAIN_HOOP, RAIL, RAKE, TUBE, along_z, axle, line, solid,
-};
+use super::{AxleLine, BuggyPlan, FRONT_HOOP, Fit, MAIN_HOOP, RAIL, RAKE, TUBE, axle, line, solid};
 
 /// The frame's joints, read off the plan - where every member, mount and
 /// mass on the buggy starts and ends.
@@ -151,12 +152,6 @@ impl Frame {
     }
 }
 
-/// A frame member through its joints, one radius all along.
-fn tube(joints: &[[f32; 3]], radius: f32, resolution: u32, c: &BuggyColours) -> Generator {
-    let points: Vec<([f32; 3], f32)> = joints.iter().map(|&p| (p, radius)).collect();
-    line(&points, resolution, &c.frame)
-}
-
 /// The ROOT: the pan's backbone along the floor, from the front cross tube
 /// to the transaxle's nose - its points its own, the boats' keelson idiom.
 pub(super) fn backbone(f: &Frame, c: &BuggyColours) -> Generator {
@@ -168,17 +163,37 @@ pub(super) fn backbone(f: &Frame, c: &BuggyColours) -> Generator {
             ([0.0, -d * 0.93, f.main_z], RAIL * l * 1.6),
             ([0.0, f.rear.y, f.rear.z + 0.075 * l], RAIL * l * 1.5),
         ],
-        8,
+        6,
         &c.alloy,
     )
+}
+
+/// `joints` with every sharp corner of them, which are those in `at`, bent
+/// round a former: no pipe turns on the spot.
+fn bent(joints: &[[f32; 3]], at: &[usize], by: f32) -> Vec<Vec3> {
+    let p: Vec<Vec3> = joints.iter().map(|&p| Vec3::from(p)).collect();
+    let mut out = Vec::new();
+    for (i, &q) in p.iter().enumerate() {
+        if !at.contains(&i) {
+            out.push(q);
+            continue;
+        }
+        let [a, b] = [p[i - 1], p[i + 1]].map(|n| q + (n - q).normalize() * by);
+        out.push(a);
+        out.push((a + b + q * 2.0) / 4.0);
+        out.push(b);
+    }
+    out
 }
 
 /// Rails, hoops, roof bars, rear stays, nerf bars, the engine guard, the
 /// nose hoop, the brush bar, the front cross tube - one painted tube frame -
 /// and on a raider a diagonal across the main hoop.
-pub(super) fn build(kids: &mut Vec<Generator>, f: &Frame, c: &BuggyColours) {
+pub(super) fn build(w: &mut Work, fit: &Fit) {
+    let (f, coat) = (fit.f, fit.p.frame);
     let (l, d) = (f.l, f.depth);
     let (r, rr) = (TUBE * l, RAIL * l);
+    let v = |p: [f32; 3]| Vec3::from(p);
     for s in [-1.0f32, 1.0] {
         // The floor rail, nose to tail through every mount it carries, and
         // the shoulder rail, nose to the main hoop.
@@ -186,128 +201,99 @@ pub(super) fn build(kids: &mut Vec<Generator>, f: &Frame, c: &BuggyColours) {
             f.nose_z, f.arm_fore, f.front.z, f.arm_aft, f.dash_z, f.main_z, f.pivot_z, f.rear.z,
             f.tail_z,
         ];
-        kids.push(tube(&floor.map(|z| f.lower(z, s)), rr, 8, c));
+        w.line(coat, &floor.map(|z| v(f.lower(z, s))), rr);
         let shoulder = [
             f.nose_z, f.arm_fore, f.front.z, f.arm_aft, f.dash_z, f.main_z,
         ];
-        kids.push(tube(&shoulder.map(|z| f.upper(z, s)), rr, 8, c));
+        w.line(coat, &shoulder.map(|z| v(f.upper(z, s))), rr);
     }
-    kids.push(tube(&f.main_hoop(), r, 8, c));
-    kids.push(tube(&f.front_hoop(), r, 8, c));
+    let by = 0.022 * l;
+    w.line(coat, &bent(&f.main_hoop(), &[3, 4], by), r);
+    w.line(coat, &bent(&f.front_hoop(), &[3, 4], by), r);
     let (x0, x1, xt) = (f.plan.hw(f.main_z), f.plan.hw(f.dash_z), f.top_x);
     let out = 0.028 * l;
     for s in [-1.0f32, 1.0] {
         // The roof bar, front hoop's top corner to the main hoop's.
-        kids.push(tube(
-            &[[s * xt, f.rake_y, f.rake_z], [s * xt, f.top_y, f.main_z]],
+        w.line(
+            coat,
+            &[
+                v([s * xt, f.rake_y, f.rake_z]),
+                v([s * xt, f.top_y, f.main_z]),
+            ],
             r,
-            6,
-            c,
-        ));
+        );
         // The rear stay, from the main hoop's top corner over the engine to
         // the guard.
-        kids.push(tube(
+        w.line(
+            coat,
             &[
-                [s * xt, f.top_y, f.main_z],
-                f.stay_mid(s),
-                [s * f.tail_x * 0.92, f.tail_y, f.tail_z],
+                v([s * xt, f.top_y, f.main_z]),
+                v(f.stay_mid(s)),
+                v([s * f.tail_x * 0.92, f.tail_y, f.tail_z]),
             ],
             rr,
-            6,
-            c,
-        ));
+        );
         // The nerf bar, bowed out between the hoops' feet.
-        kids.push(tube(
+        w.line(
+            coat,
             &[
-                f.lower(f.dash_z, s),
-                [s * (x1 + out), -d * 0.92, f.dash_z - 0.06 * l],
-                [s * (x0 + out), -d * 0.92, f.main_z + 0.06 * l],
-                f.lower(f.main_z, s),
+                v(f.lower(f.dash_z, s)),
+                v([s * (x1 + out), -d * 0.92, f.dash_z - 0.06 * l]),
+                v([s * (x0 + out), -d * 0.92, f.main_z + 0.06 * l]),
+                v(f.lower(f.main_z, s)),
             ],
             rr,
-            6,
-            c,
-        ));
+        );
     }
     // The engine guard: up from the tail's floor ends and across over the
     // engine.
     let (xg, low) = (f.tail_x, f.plan.floor(f.tail_z));
-    kids.push(tube(
-        &[
-            [-xg, low, f.tail_z],
-            [-xg * 0.92, f.tail_y, f.tail_z],
-            [xg * 0.92, f.tail_y, f.tail_z],
-            [xg, low, f.tail_z],
-        ],
-        rr,
-        6,
-        c,
-    ));
+    let guard = [
+        [-xg, low, f.tail_z],
+        [-xg * 0.92, f.tail_y, f.tail_z],
+        [xg * 0.92, f.tail_y, f.tail_z],
+        [xg, low, f.tail_z],
+    ];
+    w.line(coat, &bent(&guard, &[1, 2], by), rr);
     // The nose hoop, from the floor rails' nose ends up to the shoulder
     // rails' and across, and the brush bar out in front of it off its floor
     // corners.
     let xn = f.plan.hw(f.nose_z);
     let (lo, hi) = (f.plan.floor(f.nose_z), f.plan.shoulder(f.nose_z));
-    kids.push(tube(
-        &[
-            [-xn, lo, f.nose_z],
-            [-xn, hi, f.nose_z],
-            [xn, hi, f.nose_z],
-            [xn, lo, f.nose_z],
-        ],
-        rr,
-        6,
-        c,
-    ));
+    let nose = [
+        [-xn, lo, f.nose_z],
+        [-xn, hi, f.nose_z],
+        [xn, hi, f.nose_z],
+        [xn, lo, f.nose_z],
+    ];
+    w.line(coat, &nose.map(v), rr);
     let (zb, xb) = (f.nose_z + 0.036 * l, xn * 1.35);
-    kids.push(tube(
-        &[
-            [-xn, lo, f.nose_z],
-            [-xb, lo - 0.006 * l, zb],
-            [-xb * 0.92, hi + 0.020 * l, zb + 0.004 * l],
-            [xb * 0.92, hi + 0.020 * l, zb + 0.004 * l],
-            [xb, lo - 0.006 * l, zb],
-            [xn, lo, f.nose_z],
-        ],
-        rr,
-        6,
-        c,
-    ));
+    let brush = [
+        [-xn, lo, f.nose_z],
+        [-xb, lo - 0.006 * l, zb],
+        [-xb * 0.92, hi + 0.020 * l, zb + 0.004 * l],
+        [xb * 0.92, hi + 0.020 * l, zb + 0.004 * l],
+        [xb, lo - 0.006 * l, zb],
+        [xn, lo, f.nose_z],
+    ];
+    w.line(coat, &bent(&brush, &[2, 3], by * 0.6), rr);
     // The front cross tube at the front axle: the backbone's forward end.
-    kids.push(tube(
-        &[f.lower(f.front.z, -1.0), f.lower(f.front.z, 1.0)],
-        rr,
-        6,
-        c,
-    ));
+    let cross = [f.lower(f.front.z, -1.0), f.lower(f.front.z, 1.0)];
+    w.line(coat, &cross.map(v), rr);
     if f.plan.variant == BuggyVariant::Raider {
         // The raider's diagonal across the main hoop, from its far shoulder
         // to its near top corner.
-        kids.push(tube(
-            &[[-x0, d, f.main_z], [xt, f.top_y, f.main_z]],
-            rr,
-            6,
-            c,
-        ));
+        let across = [[-x0, d, f.main_z], [xt, f.top_y, f.main_z]];
+        w.line(coat, &across.map(v), rr);
     }
 }
 
 /// Two turned headlamps on the nose hoop's top corners, facing ahead, and two
 /// tail lamps on the engine guard's top corners, facing the chase camera.
-pub(super) fn lamps(kids: &mut Vec<Generator>, f: &Frame, c: &BuggyColours) {
+pub(super) fn lamps(kids: &mut Vec<Generator>, w: &mut Work, fit: &Fit) {
+    let (f, c, p) = (fit.f, fit.c, fit.p);
     let l = f.l;
     let k = l / 2.7 * 0.80;
-    let shell: Vec<(f32, f32)> = [
-        (0.0, -0.110),
-        (0.045, -0.090),
-        (0.080, -0.035),
-        (0.090, 0.020),
-        (0.090, 0.045),
-        (0.080, 0.052),
-    ]
-    .iter()
-    .map(|&(r, h)| (r * k, h * k))
-    .collect();
     let lens = [(0.0, 0.0), (0.077 * k, 0.0), (0.077 * k, 0.010 * k)];
     let tail = [
         (0.0, 0.0),
@@ -319,18 +305,23 @@ pub(super) fn lamps(kids: &mut Vec<Generator>, f: &Frame, c: &BuggyColours) {
     // A beam from each headlamp and a red glow from each tail lamp
     // (#1925), each light at its own lamp.
     let ground = -f.plan.datum_height();
+    let ahead = along(Vec3::Z);
+    let astern = along(Vec3::NEG_Z);
     for s in [-1.0f32, 1.0] {
-        let at = [s * xn, hi + 0.012 * l, f.nose_z + 0.020 * l];
-        kids.push(solid(&shell, 18, true, &c.bright, at, along_z()));
-        let glass = solid(
-            &lens,
-            16,
-            false,
-            &c.lamp,
-            [at[0], at[1], at[2] + 0.052 * k],
-            along_z(),
+        let at = [s * xn * 1.15, hi + 0.024 * l, f.nose_z + 0.020 * l];
+        let on = |z: f32| [at[0], at[1], at[2] + z * k];
+        w.drum(p.bright, [0.090 * k, 0.076 * k], on(0.012), ahead, 0.0)
+            .drum(p.bright, [0.088 * k, 0.090 * k], on(-0.066), astern, 0.55)
+            .drum(p.frame, [0.095 * k, 0.012 * k], on(0.046), ahead, 0.0);
+        let glass = solid(&lens, 14, false, &c.lamp, on(0.046), quat_x(FRAC_PI_2));
+        let tail_at = [s * f.tail_x * 0.92, f.tail_y, f.tail_z - 0.010 * l];
+        w.drum(
+            p.bright,
+            [0.021 * l, 0.012 * l],
+            [tail_at[0], tail_at[1], tail_at[2] + 0.004 * l],
+            astern,
+            0.0,
         );
-        let tail_at = [s * f.tail_x * 0.92, f.tail_y, f.tail_z - 0.004 * l];
         let red = solid(&tail, 12, false, &c.tail_lamp, tail_at, quat_x(-FRAC_PI_2));
         kids.push(lights::headlights(glass, ground));
         kids.push(lights::running(red));

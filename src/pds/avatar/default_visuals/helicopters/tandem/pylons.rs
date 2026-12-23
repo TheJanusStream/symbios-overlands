@@ -39,14 +39,14 @@ const PYLON_RISE: f32 = 0.16;
 /// an ellipsoid. The upright one is what the beacon an ornate machine
 /// stands on the aft pylon's back reads its surface by.
 pub(super) const PYLON_NS: f32 = 0.6;
-const PYLON_EW: f32 = 0.5;
+pub(super) const PYLON_EW: f32 = 0.5;
 
 /// The engine pods (prototype frame): their radius; how far out of the
 /// pylon's middle each stands - sunk a centimetre into its flank - and how
 /// far over its middle; and their stations, `(dz, radius)` nose to tail,
 /// rigid off the pylon's station.
 const ENGINE_R: f32 = 0.055;
-const ENGINE_X: f32 = PYLON[0] + ENGINE_R - 0.01;
+pub(super) const ENGINE_X: f32 = PYLON[0] + ENGINE_R - 0.01;
 const ENGINE_RISE: f32 = 0.04;
 const ENGINE: [(f32, f32); 6] = [
     (0.34, 0.035),
@@ -71,6 +71,11 @@ const TAIL_LIGHT_IN: f32 = 0.01;
 fn roof(plan: &PodPlan) -> f32 {
     let (cy, _, h) = cabin_section(plan);
     cy + h
+}
+
+/// Her engines' height (prototype frame).
+pub(super) fn engine_y(plan: &PodPlan) -> f32 {
+    pylon_y(plan) + ENGINE_RISE
 }
 
 /// The aft pylon's middle height (prototype frame).
@@ -116,21 +121,21 @@ pub(super) fn aft(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TandemColours) 
             PYLON.map(|v| plan.len(v)),
             PYLON_NS,
             PYLON_EW,
-            20,
-            28,
+            16,
+            24,
             c.body.clone(),
         ),
         plan.at(0.0, py, PYLON_Z),
         id_quat(),
     ));
     for side in [1.0f32, -1.0] {
-        let (x, y) = (side * ENGINE_X, py + ENGINE_RISE);
+        let (x, y) = (side * ENGINE_X, engine_y(plan));
         let pod: Vec<([f32; 3], f32)> = ENGINE
             .iter()
             .map(|&(dz, r)| (plan.at_off(x, y, PYLON_Z, dz), plan.len(r)))
             .collect();
         kids.push(prim(
-            sweep(&pod, 18, 5, c.trim.clone()),
+            sweep(&pod, 16, 3, c.trim.clone()),
             [0.0; 3],
             id_quat(),
         ));
@@ -161,5 +166,5 @@ pub(super) fn tail_light(kids: &mut Vec<Generator>, plan: &PodPlan, c: &TandemCo
 /// centre - where an exhaust aura leaves her (`Tandem::fx_mount`).
 pub(super) fn exhaust_mouth(plan: &PodPlan) -> [f32; 3] {
     let (dz, _) = ENGINE[ENGINE.len() - 1];
-    plan.at_off(ENGINE_X, pylon_y(plan) + ENGINE_RISE, PYLON_Z, dz)
+    plan.at_off(ENGINE_X, engine_y(plan), PYLON_Z, dz)
 }

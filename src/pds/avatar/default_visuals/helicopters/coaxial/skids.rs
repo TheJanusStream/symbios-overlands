@@ -13,7 +13,7 @@ use super::super::{CoaxialColours, PodPlan, dim};
 use super::cabin;
 
 /// The skid tubes' radius and the cross tubes' (m, prototype frame).
-const SKID_R: f32 = 0.017;
+pub(super) const SKID_R: f32 = 0.017;
 const CROSS_R: f32 = 0.015;
 
 /// The cross tubes' stations: under the cabin's front and its rear.
@@ -31,6 +31,13 @@ const SKID: [(f32, f32); 7] = [
     (0.072, 1.27),
     (0.120, 1.36),
 ];
+
+/// The top of the boards along her skids, and how far off her centreline
+/// their middle lies (prototype frame): where her load is lashed.
+pub(super) const BOARD_Y: f32 = 0.100;
+pub(super) fn board_x(plan: &PodPlan) -> f32 {
+    track(plan) - 0.058
+}
 
 /// How many stations each half of a cross tube's arch has past its skid,
 /// and how high up its rise the curve's second control point stands, as a
@@ -105,7 +112,7 @@ pub(super) fn skids(kids: &mut Vec<Generator>, plan: &PodPlan, c: &CoaxialColour
             .map(|&(y, z)| (cabin(plan, side * track, y, z), skid_r))
             .collect();
         kids.push(prim(
-            sweep(&pts, 10, 6, c.metal.clone()),
+            sweep(&pts, 10, 4, c.metal.clone()),
             [0.0; 3],
             id_quat(),
         ));
@@ -120,7 +127,7 @@ pub(super) fn skids(kids: &mut Vec<Generator>, plan: &PodPlan, c: &CoaxialColour
             .map(|(x, y)| (cabin(plan, x, y, z), cross_r))
             .collect();
         kids.push(prim(
-            sweep(&pts, 10, 4, c.metal.clone()),
+            sweep(&pts, 10, 3, c.metal.clone()),
             [0.0; 3],
             id_quat(),
         ));

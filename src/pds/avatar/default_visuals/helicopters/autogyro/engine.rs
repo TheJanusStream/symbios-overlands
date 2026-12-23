@@ -18,14 +18,14 @@ use super::hub;
 /// The radial (prototype frame): its crankcase's station and radius, its
 /// cylinders' ring, radius and length - each at girth 1, growing with her -
 /// and the cowl ring's two ends, radius at girth 1 and bore.
-const CRANK_Z: f32 = 1.40;
+pub(super) const CRANK_Z: f32 = 1.40;
 const CRANK_R: f32 = 0.085;
-const CYLINDERS: u32 = 7;
-const CYL_RING: f32 = 0.125;
-const CYL_R: f32 = 0.032;
-const CYL_LEN: f32 = 0.10;
-const COWL_Z: [f32; 2] = [1.30, 1.50];
-const COWL_R: f32 = 0.235;
+pub(super) const CYLINDERS: u32 = 7;
+pub(super) const CYL_RING: f32 = 0.125;
+pub(super) const CYL_R: f32 = 0.032;
+pub(super) const CYL_LEN: f32 = 0.10;
+pub(super) const COWL_Z: [f32; 2] = [1.30, 1.50];
+pub(super) const COWL_R: f32 = 0.235;
 /// The cowl ring's bore, as a share of its radius: narrow enough that the
 /// ring bears on her nose at its after lip (#1723), and still wide enough
 /// to show the cylinders, whose heads it grazes. It bears on the crown at
@@ -49,10 +49,10 @@ const SHAFT_LEN: f32 = 0.06;
 /// stands out from the hub, how far its chord narrows toward its tip, and
 /// its pitch (degrees) - all prototype frame: a little shorter than the
 /// biplane's.
-const BLADE: [f32; 3] = [0.065, 0.42, 0.016];
-const BLADE_OUT: f32 = 0.23;
-const BLADE_TAPER: f32 = 0.40;
-const BLADE_PITCH_DEG: f32 = 18.0;
+pub(super) const BLADE: [f32; 3] = [0.065, 0.42, 0.016];
+pub(super) const BLADE_OUT: f32 = 0.23;
+pub(super) const BLADE_TAPER: f32 = 0.40;
+pub(super) const BLADE_PITCH_DEG: f32 = 18.0;
 
 /// The airscrew's spin (#1624 Q-I): idling at the biplane's 540 degrees a
 /// second, and 76 more for each metre a second she travels - so it reaches
@@ -71,13 +71,13 @@ pub(crate) const PROP_GAIN_DEG_PER_M: f32 = 76.0;
 const EXHAUST_Z: f32 = 1.25;
 const EXHAUST_SILL_Z: f32 = 1.28;
 const EXHAUST_RISE: f32 = 0.02;
-const EXHAUST_RAKE_DEG: f32 = 30.0;
+pub(super) const EXHAUST_RAKE_DEG: f32 = 30.0;
 const EXHAUST_LEN: f32 = 0.12;
 const EXHAUST_X: f32 = 0.07;
 
-/// The radial: a crankcase at the nose, seven cylinders round it, and the
-/// cowl ring round them in the trim colour, open at its middle so the
-/// cylinders show.
+/// The radial: a crankcase at the nose, and the cowl ring round it in the
+/// trim colour, open at its middle so the seven cylinders drawn in it show
+/// (`fittings::works`).
 pub(super) fn radial(kids: &mut Vec<Generator>, plan: &PodPlan, c: &AutogyroColours) {
     let (_, yc, _) = plan.stations().next().expect("the fuselage has stations");
     let g = plan.girth();
@@ -86,22 +86,6 @@ pub(super) fn radial(kids: &mut Vec<Generator>, plan: &PodPlan, c: &AutogyroColo
         plan.at(0.0, yc, CRANK_Z),
         id_quat(),
     ));
-    let ring = CYL_RING * g;
-    for k in 0..CYLINDERS {
-        // A cylinder stands on its +Y; turned about +Z by its own angle
-        // less a quarter turn, it points out from the crankcase.
-        let a = FRAC_PI_2 + k as f32 * 2.0 * PI / CYLINDERS as f32;
-        kids.push(prim(
-            cylinder(
-                plan.len(CYL_R * g),
-                plan.len(CYL_LEN * g),
-                10,
-                c.dark.clone(),
-            ),
-            plan.at(ring * a.cos(), yc + ring * a.sin(), CRANK_Z),
-            quat_xyzw(quat_z(a - FRAC_PI_2)),
-        ));
-    }
     let [aft, fore] = COWL_Z;
     kids.push(prim(
         with_cut(

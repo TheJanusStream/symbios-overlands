@@ -1,19 +1,24 @@
-//! The open car's cockpit: the windscreen frame, the seat, the steering column
-//! and its wheel - and on a tourer, the second row's bench.
+//! The open car's cockpit: a trimmed well with a rolled coaming, two pleated
+//! seats, a dash with its dials, the windscreen, the steering column and its
+//! wheel - and on a tourer, the second row.
 //!
-//! A closed car draws none of this: its cabin would hide every part of it
-//! ([`super::hardtop`]).
+//! The chase camera looks down into it from behind, so it is the best seen
+//! room of the whole car. A closed car draws none of this: its cabin would
+//! hide every part of it ([`super::hardtop`]).
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
 
-use bevy::math::Vec3;
+use bevy::math::{Quat, Vec3};
 
 use crate::pds::generator::Generator;
 use crate::pds::{Fp, Spin, SpinTerm};
 
-use super::super::super::common::{bevel, id_quat, prim, quat_x, quat_xyzw, sphere, torus};
+use super::super::super::common::{id_quat, prim, quat_x, quat_xyzw, sphere, sweep, with_cut};
+use super::super::super::craftwork::machine_loads::{self, STRAP, dial, pane, pleated_seat};
+use super::super::super::craftwork::{Coat, UPRIGHT, Work, along, fp4, stock};
 use super::super::{STEER_GAIN, STEER_LIMIT_DEG, SkiffColours, dim};
-use super::RoadsterPlan;
+use super::errand::Errand;
+use super::{Fit, RoadsterPlan, SECTION};
 use super::{TUB_HOLLOW, line};
 
 /// How far ahead of the cockpit's forward lip the screen's feet stand, as a
@@ -21,12 +26,9 @@ use super::{TUB_HOLLOW, line};
 ///
 /// Far enough that each raked post leaves the scuttle through its CROWN. At
 /// 0.004, where the screen stood until #1651, a post broke out through the
-/// scuttle's flat after face - the dash - instead, and the sill rail and both
-/// feet stood up to 0.013 of the length proud of it: the frame's lower part,
-/// in plain view of the chase camera, which looks into the cockpit from
-/// behind. Every stance the blueprint can roll buries the frame from 0.0175;
-/// this keeps 0.0045 of the length (a centimetre on the hero) to spare and
-/// still stands the screen at the cockpit's lip rather than on the cowl.
+/// scuttle's flat after face - the dash - instead, and the frame's lower part
+/// stood proud of it in plain view of the chase camera, which looks into the
+/// cockpit from behind.
 const SCREEN_SET: f32 = 0.022;
 
 /// The steering column's offset from the centreline and the wheel's outer
@@ -56,24 +58,97 @@ const SPOKE_R: f32 = 0.0035;
 /// chase camera.
 const STEERING_RATIO: f32 = 6.0;
 
-/// The screen frame, the seat, the column and the wheel, and a bench where the
-/// body has a second row.
-pub(super) fn build(kids: &mut Vec<Generator>, plan: &RoadsterPlan, c: &SkiffColours) {
+/// How far the driver and the passenger sit off the centreline, over the
+/// body's half-width at the seat.
+const SEAT_X: f32 = 0.355;
+/// How wide one of the two seats is, likewise.
+const SEAT_WIDE: f32 = 0.66;
+/// How many rolls it is stuffed in.
+const SEAT_ROLLS: usize = 5;
+/// The bench of a tourer, likewise.
+const BENCH_WIDE: f32 = 1.22;
+const BENCH_ROLLS: usize = 8;
+
+/// The well's lining and its coaming, the seats, the dash, the screen and the
+/// steering.
+pub(super) fn build(kids: &mut Vec<Generator>, w: &mut Work, f: &Fit) {
+    let (plan, c) = (f.plan, f.c);
+    lining(kids, f);
     kids.push(screen(plan, c));
-    let sz = plan.seat_z();
-    seat(kids, plan, c, sz);
-    kids.extend(steering(plan, c, sz));
-    // The tourer's second row: the same seat on the station the body names,
-    // and the only part that body adds (#1367).
-    if let Some(bench) = plan.bench_z() {
-        seat(kids, plan, c, bench);
+    glazing(w, f);
+    kids.extend(steering(plan, c, plan.seat_z()));
+    dash(w, f);
+    seats(w, f);
+    controls(w, f);
+    if f.kit.errand == Errand::Polished {
+        tonneau(w, f);
     }
+}
+
+/// The inside of the tub in the hide of the seats, and the padded roll of it
+/// that runs round the rim: where an elbow lies.
+fn lining(kids: &mut Vec<Generator>, f: &Fit) {
+    let (plan, c) = (f.plan, f.c);
+    let l = plan.length;
+    let (aft, fwd) = plan.cockpit_z();
+    let path: Vec<([f32; 3], f32)> = plan
+        .run(aft - 0.004 * l, fwd + 0.004 * l)
+        .into_iter()
+        .map(|(p, r)| (p, dim(r * (TUB_HOLLOW + 0.022))))
+        .collect();
+    let mut inside = prim(
+        with_cut(
+            sweep(&path, 16, 2, f.carpet.clone()),
+            [0.5, 1.0],
+            [0.0, 1.0],
+            0.95,
+        ),
+        [0.0, -0.002, 0.0],
+        id_quat(),
+    );
+    inside.transform.scale.0[1] = SECTION;
+    kids.push(inside);
+    // One roll from the dash round behind the seats to the dash again: it
+    // lies half in the rim it is stitched to.
+    let r = l * 0.0082;
+    let share = (1.0 + TUB_HOLLOW) / 2.0 + 0.01;
+    let mut run: Vec<([f32; 3], f32)> = Vec::new();
+    for t in [1.0f32, 0.66, 0.33, 0.06] {
+        let z = aft + (fwd - aft) * t;
+        run.push(([share * plan.half_width_at(z), r * 0.45, z], r));
+    }
+    let hw = plan.half_width_at(aft);
+    for (x, up) in [(0.62f32, 0.36f32), (0.0, 0.60)] {
+        run.push(([x * hw, up * plan.crown_at(aft), aft + l * 0.004], r));
+    }
+    let back: Vec<([f32; 3], f32)> = run
+        .iter()
+        .rev()
+        .skip(1)
+        .map(|&([x, y, z], r)| ([-x, y, z], r))
+        .collect();
+    run.extend(back);
+    let path: Vec<([f32; 3], f32)> = run.iter().map(|&(p, r)| (p, dim(r))).collect();
+    kids.push(prim(
+        sweep(&path, 7, 3, c.leather.clone()),
+        [0.0; 3],
+        id_quat(),
+    ));
+}
+
+/// The windscreen's stations: its foot, its half-width there, its top and how
+/// far that lies aft of the foot (m).
+fn screen_frame(plan: &RoadsterPlan) -> (Vec3, f32, f32) {
+    let l = plan.length;
+    let fz = plan.cockpit_z().1 + l * SCREEN_SET;
+    let foot = plan.crown_at(fz) * 0.55;
+    let post = plan.side_at(fz, foot) * 0.86;
+    (Vec3::new(post, foot, fz), plan.screen_top(), l * 0.046)
 }
 
 /// The windscreen frame: a CLOSED loop - post, header, post, sill rail -
 /// because an open U of thin chrome reads as a roll hoop rather than as a
-/// screen frame. NO glass in it: `SovereignMaterialSettings` has no alpha, so
-/// a pane renders as a dark crate (#1359 rule 4).
+/// screen frame.
 ///
 /// It stands at the cockpit's FORWARD lip, not at the cowl: on the cowl it
 /// leaves half a metre of bare scuttle behind it and reads as a hoop planted
@@ -81,25 +156,328 @@ pub(super) fn build(kids: &mut Vec<Generator>, plan: &RoadsterPlan, c: &SkiffCol
 /// ahead of the lip ([`SCREEN_SET`]), read at their own station.
 fn screen(plan: &RoadsterPlan, c: &SkiffColours) -> Generator {
     let l = plan.length;
-    let fz = plan.cockpit_z().1 + l * SCREEN_SET;
-    let foot = plan.crown_at(fz) * 0.55;
-    let post = plan.side_at(fz, foot) * 0.86;
-    // The header raked aft over the cockpit, its middle swept a little
-    // further back and up than its corners.
-    let (rake, sweep, top, r) = (l * 0.046, l * 0.0502, plan.screen_top(), l * 0.0105);
+    let (foot, top, rake) = screen_frame(plan);
+    let (post, foot, fz) = (foot.x, foot.y, foot.z);
+    let r = l * 0.0058;
+    // The corners are told twice, or a spline rounds them into a hoop.
+    let head = top - l * 0.012;
+    let near = 0.985;
     line(
         &[
-            ([-post, foot, fz], r),
-            ([-post * 0.97, top, fz - rake], r),
-            ([0.0, top + l * 0.005, fz - sweep], r),
-            ([post * 0.97, top, fz - rake], r),
-            ([post, foot, fz], r),
             ([0.0, foot - l * 0.004, fz + l * 0.006], r),
+            ([post, foot, fz], r),
+            ([post * near, head, fz - rake * 0.93], r),
+            ([post * 0.93, top, fz - rake], r),
+            ([0.0, top, fz - rake], r),
+            ([-post * 0.93, top, fz - rake], r),
+            ([-post * near, head, fz - rake * 0.93], r),
             ([-post, foot, fz], r),
+            ([0.0, foot - l * 0.004, fz + l * 0.006], r),
         ],
         6,
         c.brightwork.clone(),
     )
+}
+
+/// What says that there is glass in the frame. A material has no
+/// transparency, so a whole pane would be a board: two bright streaks of sky
+/// lie across it instead, with the clear view between them - and the screen's
+/// middle bar, its clamps, a wiper and the mirror.
+fn glazing(w: &mut Work, f: &Fit) {
+    let (plan, p, k) = (f.plan, f.p, f.k);
+    let (foot, top, rake) = screen_frame(plan);
+    // A point of the pane: across from -1 to 1, up from 0 to 1.
+    let on = |x: f32, t: f32| {
+        Vec3::new(
+            foot.x * 0.97 * x,
+            foot.y + (top - foot.y) * t,
+            foot.z - rake * t,
+        )
+    };
+    let out = (on(1.0, 0.0) - on(-1.0, 0.0)).cross(on(0.0, 1.0) - on(0.0, 0.0));
+    let low = ((plan.crown_at(foot.z) - foot.y) / (top - foot.y)).clamp(0.1, 0.8);
+    let slope = 0.20;
+    for (x, wide) in [
+        (-0.62f32, 0.17f32),
+        (-0.36, 0.05),
+        (0.40, 0.13),
+        (0.62, 0.045),
+    ] {
+        let streak = [
+            on(x, low + 0.02),
+            on(x + wide, low + 0.02),
+            on(x + wide + slope, 0.955),
+            on(x + slope, 0.955),
+        ];
+        pane(w, GLINT, &streak, out, 0.0);
+        // Set in the frame it shines in, by a hair of itself at either end.
+        w.bar(
+            GLINT,
+            on(x + wide * 0.5, low - 0.08).to_array(),
+            on(x + wide * 0.5 + slope * 0.1, low + 0.10).to_array(),
+            0.0054,
+        )
+        .bar(
+            GLINT,
+            on(x + wide * 0.5 + slope * 0.9, 0.90).to_array(),
+            on(x + wide * 0.5 + slope, 1.0).to_array(),
+            0.0054,
+        );
+    }
+    w.bar(
+        p.bright,
+        on(0.0, 0.10).to_array(),
+        on(0.0, 1.0).to_array(),
+        0.0099 * k,
+    );
+    // A mirror amid the header, looking aft.
+    let head = on(0.0, 1.0);
+    w.block_turned(
+        p.bright,
+        [0.120 * k, 0.040 * k, 0.012 * k],
+        (head + Vec3::new(0.0, 0.004 * k, -0.018 * k)).to_array(),
+        fp4(Quat::from_rotation_x(0.18)),
+    )
+    .block_turned(
+        GLINT,
+        [0.106 * k, 0.028 * k, 0.016 * k],
+        (head + Vec3::new(0.0, 0.004 * k, -0.018 * k)).to_array(),
+        fp4(Quat::from_rotation_x(0.18)),
+    );
+    // Wing nuts the screen folds flat by, one a side at the scuttle.
+    for side in [-1.0f32, 1.0] {
+        let at = on(side * 1.03, low * 0.92);
+        w.drum(
+            p.bright,
+            [0.017 * k, 0.030 * k],
+            at.to_array(),
+            along(Vec3::X),
+            0.0,
+        )
+        .block(
+            p.bright,
+            [0.010 * k, 0.050 * k, 0.012 * k],
+            [at.x + side * 0.016 * k, at.y, at.z],
+        );
+    }
+}
+
+/// Sky in a pane.
+pub(super) const GLINT: Coat = Coat::metal([0.62, 0.74, 0.80], 0.12, 0.25);
+
+/// The dash across the scuttle's flat after face: a plank of veneer cut to
+/// its section, and the dials in it.
+fn dash(w: &mut Work, f: &Fit) {
+    let (plan, p, k) = (f.plan, f.p, f.k);
+    let z = plan.cockpit_z().1;
+    let (hw, crown) = (plan.half_width_at(z), plan.crown_at(z));
+    let outline: Vec<[f32; 2]> = (0..=10)
+        .map(|i| {
+            let a = PI * i as f32 / 10.0;
+            [0.93 * hw * a.cos(), 0.90 * crown * a.sin()]
+        })
+        .collect();
+    w.sheet(p.wood, &outline, z - 0.004).block(
+        p.wood,
+        [1.70 * hw, 0.12 * crown, 0.014],
+        [0.0, 0.02 * crown, z - 0.004],
+    );
+    // Two great ones before the driver, three small ones amid.
+    let sz = plan.seat_z() + 0.062 * plan.length;
+    let wx = -plan.half_width_at(sz) * COLUMN_X;
+    let r = 0.036 * k;
+    for (x, y, r, turn) in [
+        (wx - 0.044 * k, 0.60 * crown, r, 0.7f32),
+        (wx + 0.044 * k, 0.60 * crown, r, -0.9),
+        (0.010 * k, 0.70 * crown, r * 0.62, 0.3),
+        (0.066 * k, 0.62 * crown, r * 0.62, -0.5),
+        (0.024 * k, 0.40 * crown, r * 0.62, 1.2),
+    ] {
+        // Kept within the section, where a narrow scuttle would let it out.
+        let room = (1.0 - (y / crown).powi(2)).sqrt() * hw * 0.90 - r;
+        let x = x.clamp(-room, room);
+        // Seen from behind, so its face looks aft.
+        w.put(
+            &dial(p.bright, r, turn),
+            Vec3::new(x, y, z - 0.008 * k),
+            Quat::from_rotation_y(PI),
+        );
+    }
+    // A grab handle before the passenger, and the glove box's knob.
+    let hx = 0.56 * hw;
+    let bar = [
+        Vec3::new(hx - 0.050 * k, 0.40 * crown, z - 0.004),
+        Vec3::new(hx - 0.044 * k, 0.42 * crown, z - 0.030 * k),
+        Vec3::new(hx + 0.044 * k, 0.42 * crown, z - 0.030 * k),
+        Vec3::new(hx + 0.050 * k, 0.40 * crown, z - 0.004),
+    ];
+    machine_loads::wire(w, p.bright, &bar, 0.006 * k);
+}
+
+/// The height of the well's floor at a station (m over the datum).
+pub(super) fn floor(plan: &RoadsterPlan, z: f32) -> f32 {
+    plan.sill_at(z) * (TUB_HOLLOW + 0.01)
+}
+
+/// The top of a seat's cushion on `side` (m), where somebody sits.
+pub(super) fn on_seat(f: &Fit, side: f32) -> Vec3 {
+    let sz = f.plan.seat_z();
+    let cz = sz + 0.064 * f.plan.length;
+    let hw = f.plan.half_width_at(sz);
+    Vec3::new(side * SEAT_X * hw, sat_on(f, sz, SEAT_WIDE, SEAT_ROLLS), cz)
+}
+
+/// The top of a tourer's bench in the middle (m).
+pub(super) fn on_bench(f: &Fit, bench: f32) -> f32 {
+    sat_on(f, bench, BENCH_WIDE, BENCH_ROLLS)
+}
+
+/// How high the rolls of a seat come whose back's foot is at `sz`: its foot
+/// is a plan's height, but how far a roll stands up follows its width.
+fn sat_on(f: &Fit, sz: f32, wide: f32, rolls: usize) -> f32 {
+    let l = f.plan.length;
+    let cz = sz + 0.064 * l;
+    let hw = f.plan.half_width_at(sz.min(cz));
+    cushion(f, cz) - 0.036 * l + machine_loads::sitting(wide * hw, rolls)
+}
+
+/// How high over the datum a seat is set.
+fn cushion(f: &Fit, z: f32) -> f32 {
+    floor(f.plan, z) + 0.062 * f.plan.length
+}
+
+/// Two seats of rolled hide, and on a tourer a bench behind them.
+fn seats(w: &mut Work, f: &Fit) {
+    let (plan, p) = (f.plan, f.p);
+    let l = plan.length;
+    let mut row = |sz: f32, x: f32, wide: f32, rolls: usize| {
+        let cz = sz + 0.064 * l;
+        let hw = plan.half_width_at(sz.min(cz));
+        let seat = pleated_seat(
+            [p.leather, p.trim],
+            wide * hw,
+            l * 0.125,
+            l * 0.112,
+            0.20,
+            rolls,
+        );
+        let high = cushion(f, cz);
+        let foot = high - 0.036 * l;
+        for side in if x > 0.0 {
+            vec![-1.0f32, 1.0]
+        } else {
+            vec![0.0]
+        } {
+            let at = Vec3::new(side * x * hw, foot, cz);
+            w.put(&seat, at, Quat::IDENTITY);
+            // A plinth down to the floor of the well, whose sides close in.
+            let low = floor(plan, cz) - 0.004 * l;
+            w.block(
+                stock::SHADE,
+                [wide * hw * 0.55, foot + 0.010 * l - low, l * 0.09],
+                [at.x * 0.80, (foot + 0.010 * l + low) / 2.0, cz],
+            );
+        }
+    };
+    row(plan.seat_z(), SEAT_X, SEAT_WIDE, SEAT_ROLLS);
+    if let Some(bench) = plan.bench_z() {
+        row(bench, 0.0, BENCH_WIDE, BENCH_ROLLS);
+    }
+}
+
+/// The gear lever in its gaiter between the seats, and the brake outside the
+/// driver's door.
+fn controls(w: &mut Work, f: &Fit) {
+    let (plan, p, k) = (f.plan, f.p, f.k);
+    let l = plan.length;
+    let z = plan.cockpit_z().1 - 0.060 * l;
+    let low = floor(plan, z);
+    let knob = Vec3::new(0.0, low + 0.090 * l, z - 0.018 * l);
+    w.drum(
+        STRAP,
+        [0.030 * k, 0.030 * k],
+        [0.0, low + 0.010 * k, z],
+        UPRIGHT,
+        0.5,
+    )
+    .bar(p.bright, [0.0, low, z], knob.to_array(), 0.0108 * k);
+    machine_loads::ball(w, stock::SHADE, 0.017 * k, knob);
+    let (foot, out) = f.on(-0.060 * l, -FRAC_PI_2 - 0.55, 0.004 * k);
+    let top = foot + out * 0.016 * k + Vec3::new(0.0, 0.155 * k, -0.060 * k);
+    w.bar(p.bright, foot.to_array(), top.to_array(), 0.0126 * k)
+        .rod(
+            STRAP,
+            foot.lerp(top, 0.80).to_array(),
+            (top + (top - foot) * 0.04).to_array(),
+            0.012 * k,
+            0.0,
+        )
+        .drum(
+            p.bright,
+            [0.022 * k, 0.020 * k],
+            foot.to_array(),
+            along(out),
+            0.0,
+        );
+}
+
+/// The other half of the well buttoned under its cover: nobody comes today.
+fn tonneau(w: &mut Work, f: &Fit) {
+    let (plan, p, k) = (f.plan, f.p, f.k);
+    let (aft, fwd) = plan.cockpit_z();
+    let aft = aft.max(plan.seat_z() - 0.020 * plan.length);
+    let crown = plan.crown_at(fwd);
+    // From the dash over the seat's back to the rim behind it.
+    let rows: Vec<(f32, f32)> = vec![
+        (fwd - 0.002, 0.34 * crown),
+        (fwd + (aft - fwd) * 0.5, 0.40 * crown),
+        (aft, 0.46 * crown),
+    ];
+    let rim = |z: f32| 0.90 * plan.half_width_at(z);
+    for (i, pair) in rows.windows(2).enumerate() {
+        let [(za, ya), (zb, yb)] = [pair[0], pair[1]];
+        let lap = 0.004 * (i as f32);
+        for (from, to) in [(0.02f32, 0.52f32), (0.52, 1.0)] {
+            // Level to the middle of the seat, then down to the rim.
+            let y = |y: f32, t: f32| {
+                if t >= 1.0 {
+                    0.012 * k
+                } else {
+                    y * (1.0 - 0.10 * t)
+                }
+            };
+            let at = |t: f32, z: f32, h: f32| Vec3::new(t * rim(z), y(h, t) + lap * 0.2, z);
+            let corners = [
+                at(from, zb, yb),
+                at(to, zb, yb),
+                at(to, za, ya),
+                at(from, za, ya),
+            ];
+            let out = (corners[1] - corners[0]).cross(corners[3] - corners[0]);
+            let out = if out.y < 0.0 { -out } else { out };
+            pane(w, p.canvas, &corners, out, 0.0);
+        }
+    }
+    let piping: Vec<Vec3> = rows
+        .iter()
+        .map(|&(z, y)| Vec3::new(0.02 * rim(z), y, z))
+        .collect();
+    machine_loads::wire(w, p.trim, &piping, 0.006 * k);
+    let edge: Vec<Vec3> = rows
+        .iter()
+        .map(|&(z, _)| Vec3::new(rim(z), 0.012 * k, z))
+        .collect();
+    machine_loads::wire(w, p.canvas, &edge, 0.010 * k);
+    for i in 0..5 {
+        let z = fwd + (aft - fwd) * (i as f32 + 0.5) / 5.0;
+        w.stump(
+            p.bright,
+            [0.0162 * k, 0.014 * k, 0.0162 * k],
+            [rim(z), 0.020 * k, z],
+            UPRIGHT,
+            0.3,
+        );
+    }
 }
 
 /// The steering column, and its wheel on a boss at the column's end.
@@ -150,7 +528,7 @@ fn steering(plan: &RoadsterPlan, c: &SkiffColours, sz: f32) -> [Generator; 2] {
     // wheel's axis - its frame's +Y - up the column.
     let up_the_column = (end - foot).normalize();
     let mut boss = prim(
-        sphere(dim(l * BOSS_R), 3, c.brightwork.clone()),
+        sphere(dim(l * BOSS_R), 2, c.brightwork.clone()),
         end.to_array(),
         quat_xyzw(quat_x(up_the_column.z.atan2(up_the_column.y))),
     );
@@ -181,7 +559,7 @@ fn wheel(l: f32, outer: f32, c: &SkiffColours) -> Vec<Generator> {
     let spoke = l * SPOKE_R;
     vec![
         prim(
-            torus(tube, ring, c.trunk.clone()),
+            machine_loads::ring(tube, ring, c.trunk.clone()),
             [0.0, dish, 0.0],
             id_quat(),
         ),
@@ -200,47 +578,6 @@ fn wheel(l: f32, outer: f32, c: &SkiffColours) -> Vec<Generator> {
             c.brightwork.clone(),
         ),
     ]
-}
-
-/// A Bevel back and a Bevel cushion down in the bored footwell, each sitting on
-/// the bore's floor AT ITS OWN STATION. Taking the floor depth amidships
-/// instead floats the back a finger clear of it, which is the same class of
-/// mistake as a mount on a guessed fraction.
-fn seat(kids: &mut Vec<Generator>, plan: &RoadsterPlan, c: &SkiffColours, sz: f32) {
-    let l = plan.length;
-    let cz = sz + 0.062 * l;
-    kids.push(prim(
-        bevel(
-            [
-                dim(plan.half_width_at(sz) * 1.34),
-                dim(l * 0.036),
-                dim(l * 0.115),
-            ],
-            l * 0.018,
-            4,
-            c.leather.clone(),
-        ),
-        [
-            0.0,
-            plan.sill_at(sz) * TUB_HOLLOW + l * 0.075,
-            sz - l * 0.018,
-        ],
-        quat_xyzw(quat_x(FRAC_PI_2 - 0.20)),
-    ));
-    kids.push(prim(
-        bevel(
-            [
-                dim(plan.half_width_at(cz) * 1.34),
-                dim(l * 0.030),
-                dim(l * 0.125),
-            ],
-            l * 0.016,
-            4,
-            c.leather.clone(),
-        ),
-        [0.0, plan.sill_at(cz) * TUB_HOLLOW + l * 0.024, cz],
-        id_quat(),
-    ));
 }
 
 #[cfg(test)]
