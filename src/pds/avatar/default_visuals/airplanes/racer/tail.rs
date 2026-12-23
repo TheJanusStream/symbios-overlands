@@ -13,6 +13,7 @@ use crate::pds::generator::Generator;
 use crate::pds::types::Fp3;
 
 use super::super::super::common::{id_quat, prim, sphere, sweep, with_cut};
+use super::super::foil::Foil;
 use super::super::{FusePlan, RacerColours, dim};
 
 /// The stabiliser's station - through the tail cone's centreline there -
@@ -20,7 +21,7 @@ use super::super::{FusePlan, RacerColours, dim};
 /// half-chord, dz)`, a true racer's: drawn [`STAB_SCALE`] as wide and as deep
 /// in her full proportion, the tips' sweep as it was (prototype frame).
 const STAB_Z: f32 = -1.30;
-const STAB_THICK: f32 = 0.10;
+pub(super) const STAB_THICK: f32 = 0.10;
 const STAB: [(f32, f32, f32); 6] = [
     (0.0, 0.15, 0.0),
     (0.18, 0.145, -0.01),
@@ -38,7 +39,7 @@ const STAB_SCALE: f32 = 0.60 / 0.55;
 /// full proportion.
 const FIN_Z: f32 = -1.30;
 const FIN_SINK: f32 = 0.035;
-const FIN_WIDTH: f32 = 0.09;
+pub(super) const FIN_WIDTH: f32 = 0.09;
 const FIN: [(f32, f32, f32); 5] = [
     (0.0, -1.30, 0.20),
     (0.12, -1.36, 0.17),
@@ -65,9 +66,11 @@ pub(super) const TAIL_REACH: f32 = -1.5723;
 const TAIL_LIGHT_R: f32 = 0.018;
 const TAIL_LIGHT_AFT: f32 = 0.005;
 
-/// The stabiliser: a flattened sweep through the tail cone, in her body's
-/// hue.
-pub(super) fn stabiliser(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColours) {
+/// Half the stabiliser's span, as drawn at a size of one.
+pub(super) const STAB_HALF: f32 = 0.55 * STAB_SCALE;
+
+/// The stabiliser's sweep points, their heights divided by [`STAB_THICK`].
+pub(super) fn stab_path(plan: &FusePlan) -> Vec<([f32; 3], f32)> {
     let y = plan.fuse_at(STAB_Z).0;
     let point = |x: f32, r: f32, dz: f32| {
         let [px, py, pz] = plan.at_off(x * STAB_SCALE, y, STAB_Z, dz);
@@ -80,14 +83,39 @@ pub(super) fn stabiliser(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerCo
         .map(|&(x, r, dz)| point(-x, r, dz))
         .collect();
     points.extend(STAB.iter().map(|&(x, r, dz)| point(x, r, dz)));
-    let mut g = prim(sweep(&points, 18, 5, c.body.clone()), [0.0; 3], id_quat());
+    points
+}
+
+/// The stabiliser: a flattened sweep through the tail cone, in her body's
+/// hue, its tips in the trim colour.
+pub(super) fn stabiliser(
+    kids: &mut Vec<Generator>,
+    plan: &FusePlan,
+    c: &RacerColours,
+    foil: &Foil,
+) {
+    let mut g = prim(
+        sweep(&stab_path(plan), 16, 2, c.body.clone()),
+        [0.0; 3],
+        id_quat(),
+    );
     g.transform.scale = Fp3([1.0, STAB_THICK, 1.0]);
     kids.push(g);
+    for low in [false, true] {
+        kids.push(foil.tip(2, low, 0.004, 16, c.trim.clone()));
+    }
+}
+
+/// The foot and the top of the fin (prototype heights): where it comes out of
+/// her tail cone, and its end.
+pub(super) fn fin_ends(plan: &FusePlan) -> [f32; 2] {
+    let root = plan.crown(FIN_Z);
+    [root, root - FIN_SINK + FIN[FIN.len() - 1].0 * FIN_SCALE]
 }
 
 /// The fin's sweep points, each radius `proud` (prototype metres) over its
 /// own - the fin itself at `0`, its top's cap laid on it.
-fn fin_points(plan: &FusePlan, proud: f32) -> Vec<([f32; 3], f32)> {
+pub(super) fn fin_points(plan: &FusePlan, proud: f32) -> Vec<([f32; 3], f32)> {
     let root = plan.crown(FIN_Z) - FIN_SINK;
     FIN.iter()
         .map(|&(rise, z, r)| {
@@ -100,7 +128,7 @@ fn fin_points(plan: &FusePlan, proud: f32) -> Vec<([f32; 3], f32)> {
 /// The fin in her body's hue, and its top in the trim colour.
 pub(super) fn fin(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColours) {
     let mut fin = prim(
-        sweep(&fin_points(plan, 0.0), 18, 5, c.body.clone()),
+        sweep(&fin_points(plan, 0.0), 16, 2, c.body.clone()),
         [0.0; 3],
         id_quat(),
     );
@@ -108,7 +136,7 @@ pub(super) fn fin(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColours) 
     kids.push(fin);
     let mut cap = prim(
         with_cut(
-            sweep(&fin_points(plan, CAP_PROUD), 18, 5, c.trim.clone()),
+            sweep(&fin_points(plan, CAP_PROUD), 16, 2, c.trim.clone()),
             [0.0, 1.0],
             [CAP_FROM, 1.0],
             0.0,
@@ -124,7 +152,7 @@ pub(super) fn fin(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColours) 
 pub(super) fn tail_light(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColours) {
     let (z, y, _) = plan.stations().last().expect("the fuselage has stations");
     kids.push(lights::running(prim(
-        sphere(dim(plan.len(TAIL_LIGHT_R)), 3, c.white.clone()),
+        sphere(dim(plan.len(TAIL_LIGHT_R)), 2, c.white.clone()),
         plan.at_off(0.0, y, z, -TAIL_LIGHT_AFT),
         id_quat(),
     )));

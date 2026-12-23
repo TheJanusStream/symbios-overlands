@@ -429,7 +429,7 @@ fn arc([x, y]: [f32; 2], [rx, ry]: [f32; 2], [from, to]: [f32; 2], n: usize) -> 
 pub(super) fn on_fins(w: &mut Work, plan: &HullPlan, mood: Mood, fins: Coat) {
     let k = plan.len(1.0);
     let [strong, light] = pair(mood);
-    let coat = light.clear_of(fins, strong);
+    let coat = device::worn(mood, light.clear_of(fins, strong), fins);
     let [(_, zr, hr), (reach, zt, ht)] = tail::fin_stations(plan);
     let t = 0.72;
     let z = zr + (zt - zr) * t + 0.02 * k;

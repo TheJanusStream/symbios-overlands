@@ -11,6 +11,8 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
+use bevy::math::Vec3;
+
 use crate::pds::generator::Generator;
 use crate::pds::sanitize::limits::MAX_SPIN_RATE_DEG;
 use crate::pds::{Fp, Spin, SpinTerm};
@@ -19,8 +21,9 @@ use super::super::super::common::{
     cuboid, cylinder, id_quat, lathe, prim, quat_mul, quat_x, quat_xyzw, quat_y, quat_z, sweep,
     with_cut, with_shape,
 };
-use super::super::{FusePlan, TwinColours, dim};
-use super::{NACELLE_X, NACELLE_Y, hub};
+use super::super::super::craftwork::bound;
+use super::super::{dim, trim};
+use super::{Fit, NACELLE_X, NACELLE_Y, hub};
 
 /// The nacelle, `(dz from its nose, rise over the thrust line, radius)` cowl
 /// to its tail aft of the wing, hung off its nose's station (prototype
@@ -39,12 +42,11 @@ const NACELLE: [(f32, f32, f32); 8] = [
 
 /// The cowl's two ends, its radius and its bore; and the engine's face, a
 /// dark disc across its mouth just inside the lip (prototype frame).
-const COWL_Z: [f32; 2] = [1.17, 1.30];
-const COWL_R: f32 = 0.165;
+pub(super) const COWL_Z: [f32; 2] = [1.17, 1.30];
+pub(super) const COWL_R: f32 = 0.165;
 const COWL_HOLLOW: f32 = 0.80;
-const FACE_R: f32 = 0.128;
-const FACE_H: f32 = 0.02;
-const FACE_IN: f32 = 0.025;
+pub(super) const FACE_R: f32 = 0.128;
+pub(super) const FACE_H: f32 = 0.02;
 
 /// The exhaust stack (prototype frame): its station, how far outboard of
 /// the thrust line and under it it stands, its rake (degrees about `+X`)
@@ -87,9 +89,11 @@ const PROP_BLADES: f32 = 2.0;
 /// gated at (`fx::twin_radial_drone`), so what is heard is what is seen.
 pub(crate) const BLADE_PASS_HZ: f32 = PROP_BLADES * MAX_SPIN_RATE_DEG / 360.0;
 
-/// Both engines, port (`+X`) first: each a nacelle, its cowl, the engine's
-/// face, its exhaust stack and its airscrew.
-pub(super) fn engines(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColours) {
+/// Both engines, port (`+X`) first: each a nacelle, its cowl, its exhaust
+/// stack and its airscrew. What looks out of the cowl is drawn
+/// (`fittings::works`).
+pub(super) fn engines(kids: &mut Vec<Generator>, f: &Fit) {
+    let (plan, c) = (f.plan, f.c);
     // A quarter turn about +X lays a cylinder's or a lathe's +Y along her.
     let along = quat_xyzw(quat_x(FRAC_PI_2));
     for side in [1.0f32, -1.0] {
@@ -99,7 +103,7 @@ pub(super) fn engines(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColour
             .map(|&(dz, dy, r)| (plan.at_off(x, NACELLE_Y + dy, NACELLE_Z, dz), plan.len(r)))
             .collect();
         kids.push(prim(
-            sweep(&nacelle, 20, 6, c.body.clone()),
+            sweep(&nacelle, 16, 2, c.body.clone()),
             [0.0; 3],
             id_quat(),
         ));
@@ -115,11 +119,6 @@ pub(super) fn engines(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColour
             along,
         ));
         kids.push(prim(
-            cylinder(plan.len(FACE_R), plan.len(FACE_H), 24, c.dark.clone()),
-            plan.at(x, NACELLE_Y, fore - FACE_IN),
-            along,
-        ));
-        kids.push(prim(
             cylinder(
                 dim(plan.len(EXHAUST_R)),
                 plan.len(EXHAUST_LEN),
@@ -129,7 +128,7 @@ pub(super) fn engines(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColour
             plan.at(x + side * EXHAUST_OUT, NACELLE_Y - EXHAUST_DOWN, EXHAUST_Z),
             quat_xyzw(quat_x(EXHAUST_RAKE_DEG.to_radians())),
         ));
-        kids.push(airscrew(plan, x, c));
+        kids.push(airscrew(f, x));
     }
 }
 
@@ -152,14 +151,15 @@ pub(super) fn exhaust_mouth(side: f32) -> (f32, f32, f32) {
 /// An airscrew on a hidden hub ahead of the cowl at `x`: its spinner, two
 /// metal blades along `y` and the shaft back through the engine's face,
 /// turning about `z` with her speed and idling at rest.
-fn airscrew(plan: &FusePlan, x: f32, c: &TwinColours) -> Generator {
+fn airscrew(f: &Fit, x: f32) -> Generator {
+    let (plan, c) = (f.plan, f.c);
     let along = quat_xyzw(quat_x(FRAC_PI_2));
     let cap: Vec<(f32, f32)> = SPINNER
         .iter()
         .map(|&(r, h)| (plan.len(r), plan.len(h)))
         .collect();
     let mut parts = vec![prim(
-        lathe(&cap, 16, true, c.metal.clone()),
+        lathe(&cap, 10, true, c.metal.clone()),
         [0.0; 3],
         along,
     )];
@@ -201,6 +201,22 @@ fn airscrew(plan: &FusePlan, x: f32, c: &TwinColours) -> Generator {
         [0.0, 0.0, -plan.len(SHAFT_LEN * 0.5)],
         along,
     ));
+    let tip = plan.len(BLADE_OUT + BLADE[1] / 2.0);
+    let chord = plan.len(BLADE[0] * (1.0 - 0.8 * BLADE_TAPER));
+    let mut drawn = trim::blades(
+        f,
+        PROP_BLADES as usize,
+        [tip, chord, dim(plan.len(BLADE[2]))],
+        (BLADE_PITCH_DEG.to_radians(), 0.0),
+    );
+    drawn.drum(
+        f.p.accent,
+        [plan.len(0.060), plan.len(0.014)],
+        [0.0, 0.0, plan.len(0.012)],
+        super::super::super::craftwork::along(Vec3::Z),
+        0.0,
+    );
+    parts.extend(bound(&[drawn]));
     let mut screw = hub(plan, plan.at(x, NACELLE_Y, PROP_Z), c);
     screw.children = parts;
     screw.spin = Some(Spin::about(

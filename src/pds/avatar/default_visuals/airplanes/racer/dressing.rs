@@ -11,8 +11,11 @@ use crate::pds::generator::Generator;
 use crate::pds::types::Fp3;
 use crate::seeded_defaults::OrnatenessTier;
 
-use super::super::super::common::{id_quat, prim, rod, sphere, sweep};
-use super::super::{FusePlan, MIN_DIM, RacerColours, dim, skin};
+use super::super::super::common::{id_quat, prim, sphere, sweep};
+use super::super::super::craftwork::Work;
+use super::super::trim::Rod;
+use super::super::{FusePlan, MIN_DIM, RacerColours, dim};
+use super::Fit;
 use super::wing::{HALF_SPAN, on_wing, wing_le, wing_mid, wing_y};
 
 pub(super) fn dress(
@@ -25,10 +28,8 @@ pub(super) fn dress(
         return;
     }
     roundels(kids, plan, c);
-    pitot(kids, plan, c);
     if ornateness == OrnatenessTier::Ornate {
         winglets(kids, plan, c);
-        lit_strips(kids, plan, c);
     }
 }
 
@@ -36,13 +37,13 @@ pub(super) fn dress(
 /// far over the centreline it stands, and its two lenses - a dark rim and a
 /// white disc a little proud of it - each a sphere drawn this flat across
 /// her, half in her skin: their radii and their width over radius.
-const ROUNDEL_Z: f32 = -0.36;
-const ROUNDEL_RISE: f32 = 0.01;
+pub(super) const ROUNDEL_Z: f32 = -0.36;
+pub(super) const ROUNDEL_RISE: f32 = 0.01;
 const RIM_R: f32 = 0.110;
 const RIM_FLAT: f32 = 0.15;
-const DISC_R: f32 = 0.095;
-const DISC_FLAT: f32 = 0.16;
-const DISC_OUT: f32 = 0.004;
+pub(super) const DISC_R: f32 = 0.095;
+pub(super) const DISC_FLAT: f32 = 0.16;
+pub(super) const DISC_OUT: f32 = 0.004;
 
 /// A race roundel on each flank, port (`+X`) first: the dark rim on her
 /// flank, and the white disc on it.
@@ -55,7 +56,7 @@ fn roundels(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColours) {
             (DISC_R, DISC_FLAT, DISC_OUT, &c.roundel),
         ] {
             let mut g = prim(
-                sphere(plan.len(r), 4, material.clone()),
+                sphere(plan.len(r), 3, material.clone()),
                 plan.at(side * (flank + out), y, ROUNDEL_Z),
                 id_quat(),
             );
@@ -73,16 +74,15 @@ const PITOT_DROP: f32 = 0.01;
 const PITOT_ROOT_BACK: f32 = 0.04;
 const PITOT_AHEAD: f32 = 0.16;
 
-/// A pitot ahead of the port wing's leading edge.
-fn pitot(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColours) {
+/// A pitot ahead of the port wing's leading edge: drawn (`fittings::skin`).
+pub(super) fn pitot(plan: &FusePlan) -> Rod {
     let x = HALF_SPAN * PITOT_SPAN;
     let (y, z) = (wing_y(x) - PITOT_DROP, wing_le(x));
-    kids.push(rod(
+    (
         on_wing(plan, x, y, z - PITOT_ROOT_BACK),
         on_wing(plan, x, y, z + PITOT_AHEAD),
         dim(plan.len(MIN_DIM)),
-        c.metal.clone(),
-    ));
+    )
 }
 
 /// A winglet (prototype frame): its root's `x`, just in from the wingtip;
@@ -114,21 +114,25 @@ fn winglets(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColours) {
                 ([px / WINGLET_FLAT, py, pz], plan.len(r))
             })
             .collect();
-        let mut g = prim(sweep(&points, 16, 5, c.trim.clone()), [0.0; 3], id_quat());
+        let mut g = prim(sweep(&points, 14, 3, c.trim.clone()), [0.0; 3], id_quat());
         g.transform.scale = Fp3([WINGLET_FLAT, 1.0, 1.0]);
         kids.push(g);
     }
 }
 
 /// A lit strip low down each flank, from just behind her wing's root to
-/// her tail - mirror-symmetric about the keel - in the fleet's lit window.
-fn lit_strips(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColours) {
-    skin(
-        kids,
-        plan,
-        (-1.10, 0.05),
-        &[Some((0.555, 0.585)), Some((0.915, 0.945))],
-        &c.lamp,
-        0.004,
-    );
+/// her tail - mirror-symmetric about the keel - in the fleet's lit window:
+/// drawn (`fittings::skin`).
+pub(super) fn lit_strips(w: &mut Work, f: &Fit) {
+    let z = [f.z(-1.10), f.z(0.05)];
+    for side in [1.0f32, -1.0] {
+        f.shell.field(
+            w,
+            f.p.cabin.dial,
+            [z, [-0.535, -0.345]],
+            side,
+            [5, 1],
+            0.0045,
+        );
+    }
 }

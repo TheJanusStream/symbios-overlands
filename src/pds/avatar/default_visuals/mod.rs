@@ -77,8 +77,7 @@ mod skiffs;
 /// It was a third of it (#1359 rule 9) while a craft was some fifty prims. A
 /// drawing of a few hundred small pieces costs its bytes rather than nodes or
 /// draws, and the budget is there to be drawn with; what a share still keeps
-/// out is a craft that spells out what it could repeat. The families whose
-/// craft have not been redrawn yet keep the third they had.
+/// out is a craft that spells out what it could repeat.
 #[cfg(test)]
 pub(crate) const CRAFT_RECORD_SHARE: usize = 59_000;
 

@@ -19,6 +19,7 @@ use crate::seeded_defaults::OrnatenessTier;
 use super::super::super::common::{id_quat, prim, sphere, sweep};
 use super::super::{FusePlan, TwinColours, dim};
 use super::dressing::{TANK, TANK_X};
+use super::fittings::Foils;
 
 /// The wing's chord at the root and its share of it at the tip, its
 /// quarter-chord line's station, its half-span - a 4.33 m span, the Beech
@@ -29,7 +30,7 @@ const ROOT_CHORD: f32 = 0.80;
 const TIP_SHARE: f32 = 0.50;
 const QUARTER_Z: f32 = 0.75;
 pub(super) const HALF_SPAN: f32 = 2.165;
-const THICK: f32 = 0.13;
+pub(super) const THICK: f32 = 0.13;
 const DIHEDRAL_DEG: f32 = 5.0;
 const ROOT_Y: f32 = 0.38;
 
@@ -83,8 +84,9 @@ pub(super) fn quarter_chord(plan: &FusePlan) -> f32 {
     on_chord(plan, 0.0, 0.0, 0.25)[2]
 }
 
-/// The wing: one flattened sweep tip to tip, low through the fuselage.
-pub(super) fn wing(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColours) {
+/// The wing's stations as its sweep takes them, starboard tip to port: the
+/// height divided by [`THICK`].
+pub(super) fn path(plan: &FusePlan) -> Vec<([f32; 3], f32)> {
     let point = |x: f32, chord_share: f32| {
         let [px, py, pz] = on_chord(plan, x, wing_y(x), 0.5);
         (
@@ -100,9 +102,23 @@ pub(super) fn wing(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColours) 
         .map(|&(x, c)| point(-x, c))
         .collect();
     points.extend(rows.iter().map(|&(x, c)| point(x, c)));
-    let mut g = prim(sweep(&points, 24, 4, c.body.clone()), [0.0; 3], id_quat());
+    points
+}
+
+/// The wing: one flattened sweep tip to tip, low through the fuselage, its
+/// tips in her trim.
+pub(super) fn wing(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColours, foils: &Foils) {
+    let mut g = prim(
+        sweep(&path(plan), 20, 2, c.body.clone()),
+        [0.0; 3],
+        id_quat(),
+    );
     g.transform.scale = Fp3([1.0, THICK, 1.0]);
     kids.push(g);
+    for low in [true, false] {
+        let proud = plan.len(0.004);
+        kids.push(foils.wing.tip(3, low, proud, 20, c.trim.clone()));
+    }
 }
 
 /// Her nav lights: red on the port tip (her left, `+X`), green on the
@@ -123,7 +139,7 @@ pub(super) fn lights(
     for (side, lamp) in [(1.0f32, &c.port), (-1.0, &c.starboard)] {
         let [_, y, z] = on_chord(plan, HALF_SPAN, wing_y(HALF_SPAN), 0.5);
         kids.push(lights::running(prim(
-            sphere(dim(plan.len(NAV_R)), 3, lamp.clone()),
+            sphere(dim(plan.len(NAV_R)), 2, lamp.clone()),
             [plan.len(side * out), y, z],
             id_quat(),
         )));

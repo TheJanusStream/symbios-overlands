@@ -2,7 +2,8 @@
 //! of -1 to 1, X across and Y up.
 //!
 //! None of them is an emblem of anybody, and none is a letter: a cog, a
-//! wheatsheaf, a scallop, a moth. A craft shows hers where a real one is
+//! wheatsheaf, a scallop, a moth. Some would be one in the wrong paint, so
+//! ask [`worn`] what to lay a figure in on a fin, a flank or a sail. A craft shows hers where a real one is
 //! painted - transom and bows, a door, the head of a sail - at whatever size
 //! the place has.
 
@@ -13,7 +14,7 @@ use crate::seeded_defaults::avatar::mood::Mood;
 
 use bevy::math::Vec3;
 
-use super::{Coat, Work, faced};
+use super::{Coat, Work, faced, stock};
 
 /// A regular polygon.
 fn round([x, y]: P, r: f32, n: usize, from: f32) -> Vec<P> {
@@ -135,19 +136,31 @@ pub(crate) fn pieces(mood: Mood) -> Vec<Vec<P>> {
             o.push(round([0.0, 0.50], 0.32, 8, PI / 8.0));
             o
         }
-        // A scallop.
+        // A scallop: ribs with round ends and a gap between them. Pointed ones
+        // make a leaf of it.
         Mood::Coastal => {
+            let from = |r: f32, a: f32| {
+                let [x, y] = polar(r, a);
+                [x, y - 0.66]
+            };
             let mut o: Vec<Vec<P>> = (-3i32..=3)
                 .map(|i| {
-                    let long = [1.50, 1.42, 1.30, 1.08][i.unsigned_abs() as usize];
-                    blade([0.0, -0.62], long, 0.17, FRAC_PI_2 + i as f32 * 0.36)
+                    let long = [1.58, 1.52, 1.36, 1.10][i.unsigned_abs() as usize];
+                    let a = FRAC_PI_2 + i as f32 * 0.35;
+                    vec![
+                        from(0.06, a),
+                        from(long * 0.86, a - 0.155),
+                        from(long * 0.99, a - 0.078),
+                        from(long * 0.99, a + 0.078),
+                        from(long * 0.86, a + 0.155),
+                    ]
                 })
                 .collect();
             o.push(vec![
-                [-0.36, -0.92],
-                [0.36, -0.92],
-                [0.22, -0.60],
-                [-0.22, -0.60],
+                [-0.38, -0.94],
+                [0.38, -0.94],
+                [0.20, -0.58],
+                [-0.20, -0.58],
             ]);
             o
         }
@@ -285,4 +298,75 @@ pub(crate) fn laid(
         w.sheet_turned(coat, &outline, at.to_array(), faced(up, out));
     }
     w
+}
+
+/// Whether a figure in `a` on `b` is in the colours of flags and of air
+/// forces' marks: white, red and blue, any two of them. A leaf in red on
+/// white or a sun in white on blue is read as a state's, whoever drew it.
+pub(crate) fn flags(a: Coat, b: Coat) -> bool {
+    /// 0 white, 1 red, 2 blue.
+    fn hue(c: Coat) -> Option<u8> {
+        let [r, g, b] = c.rgb();
+        let most = r.max(g).max(b);
+        let strong = most - r.min(g).min(b) > 0.30 * most;
+        if !strong {
+            (c.luma() > 0.45).then_some(0)
+        } else if r == most && g < 0.45 * r && b < 0.60 * r {
+            Some(1)
+        } else {
+            (b == most && r < 0.75 * b).then_some(2)
+        }
+    }
+    matches!((hue(a), hue(b)), (Some(a), Some(b)) if a != b)
+}
+
+/// What `mood`'s figure is laid in on `ground`: in `coat`, unless that makes
+/// a real emblem of it, and then in brass. It takes two of white, red and
+/// blue and one of two shapes: a light sun on navy is a state's, and so is
+/// something like a leaf in red on white. A cog or a stag is nobody's in any
+/// paint.
+pub(crate) fn worn(mood: Mood, coat: Coat, ground: Coat) -> Coat {
+    if matches!(mood, Mood::Regal | Mood::Coastal) && flags(coat, ground) {
+        stock::BRASS
+    } else {
+        coat
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A sun and a scallop give way to brass where their paint would make a
+    /// flag of them, and there only, and the brass can be told from what it
+    /// lies on; any other figure keeps its paint.
+    #[test]
+    fn a_sun_or_a_scallop_is_never_painted_as_a_flags() {
+        let coat = |rgb| Coat::new(rgb, 0.5);
+        let state = [
+            stock::LIME,
+            coat([0.55, 0.06, 0.05]),
+            coat([0.04, 0.08, 0.30]),
+        ];
+        let others = [
+            coat([0.90, 0.68, 0.10]),
+            coat([0.06, 0.26, 0.08]),
+            stock::SHADE,
+        ];
+        for (i, a) in state.into_iter().enumerate() {
+            for (j, b) in state.into_iter().enumerate() {
+                assert_eq!(flags(a, b), i != j, "{a:?} on {b:?}");
+                for mood in [Mood::Regal, Mood::Coastal] {
+                    let on = worn(mood, a, b);
+                    assert!(!flags(on, b), "{mood:?}: {on:?} on {b:?}");
+                    assert_eq!(on == a, i == j);
+                    assert!(i == j || (on.luma() - b.luma()).abs() > 0.16);
+                }
+                assert!(worn(Mood::NorseFey, a, b) == a && worn(Mood::Steam, a, b) == a);
+            }
+            for c in others {
+                assert!(worn(Mood::Regal, c, a) == c && worn(Mood::Coastal, a, c) == a);
+            }
+        }
+    }
 }

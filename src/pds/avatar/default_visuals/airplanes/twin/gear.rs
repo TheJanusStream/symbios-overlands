@@ -15,7 +15,8 @@ use crate::pds::generator::{Generator, GeneratorKind};
 use crate::pds::types::Fp3;
 use crate::pds::{Fp, Spin, SpinTerm};
 
-use super::super::super::common::{cylinder, id_quat, prim, quat_xyzw, quat_z, rod, sweep, torus};
+use super::super::super::common::{cylinder, id_quat, prim, quat_xyzw, quat_z, sweep, torus};
+use super::super::trim::Rod;
 use super::super::{FusePlan, MIN_DIM, TwinColours, dim};
 use super::{MAIN_Z, NACELLE_X, NACELLE_Y, TAIL_R, TAIL_Z, WHEEL_R, hub, tail_wheel_y};
 
@@ -102,32 +103,35 @@ fn wheel(
     roller
 }
 
-/// The mains, port (`+X`) first: under each nacelle an oleo leg and a drag
-/// brace from inside it down to the wheel's hub, and a fat tyre that rolls
-/// with her.
-pub(super) fn mains(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColours) {
+/// The mains' legs, port (`+X`) first: under each nacelle an oleo leg and a
+/// drag brace from inside it down to the wheel's hub. Drawn
+/// (`fittings::works`).
+pub(super) fn legs(plan: &FusePlan) -> Vec<Rod> {
+    let mut legs = Vec::new();
     for side in [1.0f32, -1.0] {
         let x = side * NACELLE_X;
         let end = plan.at(x - side * LEG_IN, WHEEL_R + LEG_RISE, MAIN_Z);
-        let top_x = x - side * TOP_IN;
-        kids.push(rod(
-            plan.at_off(top_x, NACELLE_Y - OLEO_DOWN, MAIN_Z, OLEO_AHEAD),
-            end,
-            dim(plan.len(OLEO_R)),
-            c.metal.clone(),
-        ));
-        kids.push(rod(
-            plan.at_off(top_x, NACELLE_Y - BRACE_DOWN, MAIN_Z, -BRACE_AFT),
-            end,
-            dim(plan.len(BRACE_R)),
-            c.metal.clone(),
-        ));
+        for (down, dz, r) in [
+            (OLEO_DOWN, OLEO_AHEAD, OLEO_R),
+            (BRACE_DOWN, -BRACE_AFT, BRACE_R),
+        ] {
+            let top = plan.at_off(x - side * TOP_IN, NACELLE_Y - down, MAIN_Z, dz);
+            legs.push((top, end, dim(plan.len(r))));
+        }
+    }
+    legs
+}
+
+/// The mains, port (`+X`) first: a fat tyre under each nacelle that rolls with
+/// her.
+pub(super) fn mains(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColours) {
+    for side in [1.0f32, -1.0] {
         kids.push(wheel(
             plan,
-            plan.at(x, WHEEL_R, MAIN_Z),
+            plan.at(side * NACELLE_X, WHEEL_R, MAIN_Z),
             (WHEEL_R, TYRE_TUBE),
             (MAIN_HUB_R, MAIN_HUB_W, 14),
-            (10, 20),
+            (8, 18),
             c,
         ));
     }

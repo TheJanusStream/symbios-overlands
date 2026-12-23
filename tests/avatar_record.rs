@@ -124,19 +124,38 @@ fn car_locomotion_round_trips() {
     assert_round_trips(&a);
 }
 
+/// Where a JSON tree holds a number that is not whole, as a path to the first.
+/// Read off the parsed tree, not the text: a drawing's grammar is a string and
+/// may say `1.428`.
+fn first_float(value: &serde_json::Value, path: &str) -> Option<String> {
+    match value {
+        serde_json::Value::Number(n) if n.is_f64() => Some(format!("{path} = {n}")),
+        serde_json::Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .find_map(|(i, item)| first_float(item, &format!("{path}/{i}"))),
+        serde_json::Value::Object(fields) => fields
+            .iter()
+            .find_map(|(key, field)| first_float(field, &format!("{path}/{key}"))),
+        _ => None,
+    }
+}
+
 #[test]
 fn avatar_serialises_without_float_literals() {
     // DAG-CBOR forbids floats - every continuous field must hop through
     // the fixed-point Fp wrappers and land on the wire as an integer.
-    // A literal `0.5` anywhere in the JSON is a regression that the PDS
+    // A number `0.5` anywhere in the JSON is a regression that the PDS
     // would reject with `400 InvalidRequest`.
-    let a = AvatarRecord::default_for_did("did:plc:alice");
-    let json = serde_json::to_string(&a).expect("serialise");
-    let bytes = json.as_bytes();
-    for i in 1..bytes.len().saturating_sub(1) {
-        if bytes[i] == b'.' && bytes[i - 1].is_ascii_digit() && bytes[i + 1].is_ascii_digit() {
-            panic!("avatar record contains a float literal: {json}");
-        }
+    assert_eq!(
+        first_float(&serde_json::json!({ "a": ["1.5", 2, { "b": 0.5 }] }), ""),
+        Some("/a/2/b = 0.5".to_string()),
+        "the search itself: past a string, down to the number"
+    );
+    for did in ["alice", "bob", "carol", "dave", "erin", "frank"] {
+        let a = AvatarRecord::default_for_did(&format!("did:plc:{did}"));
+        let json = serde_json::to_value(&a).expect("serialise");
+        assert_eq!(first_float(&json, ""), None, "{did}'s avatar holds a float");
     }
 }
 

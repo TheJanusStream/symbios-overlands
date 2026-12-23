@@ -12,11 +12,14 @@
 //! spats, the full proportion - number for number, in the prototype's own
 //! frame ([`FusePlan::at`] maps it to the drawn one).
 //!
-//! [`fuselage`] draws the fuselage and what is laid on it - the racing
-//! stripe and the canopy; [`nose`] the cooling scoop and the airscrew;
+//! [`fuselage`] draws the fuselage, open under her canopy, and the racing
+//! stripe on it; [`canopy`] the bubble over the hole, the lit fairing behind
+//! it and the cockpit in it; [`nose`] the cooling scoop and the airscrew;
 //! [`wing`] the wing and its nav lights; [`gear`] the mains in their spats
 //! and the tail wheel; [`tail`] the stabiliser, the fin and the tail light;
 //! and [`dressing`] the ladder of secondary masses by ornateness.
+//! [`fittings`] paints her - the scallops, the chequers and the figures - and
+//! [`stowage`] straps on what she is out with today, both in drawings.
 //!
 //! # Her proportion is drawn into her profile
 //!
@@ -61,10 +64,13 @@
 //! spinner stands where it was - its base on the face, its tip her nose - so
 //! only her blades moved, and `racer.py` carries the fix.
 
+mod canopy;
 mod dressing;
+mod fittings;
 mod fuselage;
 mod gear;
 mod nose;
+mod stowage;
 mod tail;
 mod wing;
 
@@ -74,10 +80,15 @@ pub(super) use nose::{PROP_GAIN_DEG_PER_M, PROP_IDLE_DEG_S};
 
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
-use crate::seeded_defaults::{AirplaneBlueprint, ParticleAura};
+use crate::seeded_defaults::{AirplaneBlueprint, AirplaneType, ParticleAura};
 
 use super::super::Propulsion;
 use super::super::common::{cuboid, id_quat, prim};
+use super::super::craftwork::Work;
+use super::super::craftwork::air_loads::Shell;
+use super::super::craftwork::thrift;
+use super::fit::{COATS, Paints};
+use super::flight::Orders;
 use super::{
     AirplaneCraft, AirplaneFeel, AirplaneLayout, FusePlan, FuseProfile, Handling, RacerColours,
     dim, racer_colours,
@@ -178,8 +189,12 @@ impl AirplaneCraft for Racer {
         FusePlan::new(bp, PROFILE)
     }
 
-    fn build(&self, ctx: &PartCtx, plan: &FusePlan) -> Generator {
-        build_dressed(ctx, plan)
+    fn kind(&self) -> AirplaneType {
+        AirplaneType::Racer
+    }
+
+    fn build_out(&self, ctx: &PartCtx, plan: &FusePlan, out: Orders) -> Generator {
+        build_dressed(ctx, plan, out)
     }
 
     fn feel(&self) -> AirplaneFeel {
@@ -255,31 +270,65 @@ impl AirplaneCraft for Racer {
     }
 }
 
-/// The racer dressed for the tiers `ctx` carries - what [`Racer::build`]
-/// draws, and what the guards sweep every tier through.
+/// One machine as every part of her reads her.
+type Fit<'a> = super::fit::Fit<'a, RacerColours>;
+
+/// The racer dressed for the tiers `ctx` carries and sent out on `out` - what
+/// [`Racer::build_out`] draws, and what the guards sweep every tier, mood and
+/// flight through.
 ///
-/// The order is the prototype's, part for part, which is what lets a dump
-/// of this tree be checked node by node against it; the tier ladder comes
-/// after what the prototype drew.
-pub(super) fn build_dressed(ctx: &PartCtx, plan: &FusePlan) -> Generator {
+/// What is swept or turned, what carries a light and what turns is a prim, in
+/// the prototype's order; the rest is drawn and bound by what shares its
+/// coats.
+pub(super) fn build_dressed(ctx: &PartCtx, plan: &FusePlan, out: Orders) -> Generator {
     let c = racer_colours(ctx);
+    let p = Paints::new(
+        [&c.body, &c.trim, &c.stripe, &c.metal, &c.dark, &c.lamp],
+        out.mood,
+        ctx.ornateness,
+    );
+    let k = plan.len(1.0);
+    let shell = Shell::new(&plan.fuse_sweep(0.0), plan.section(), super::FUSE_RES);
+    let f = Fit {
+        plan,
+        shell: &shell,
+        c: &c,
+        p: &p,
+        k,
+        room: k * plan.girth(),
+        out,
+        wear: ctx.wear,
+        ornateness: ctx.ornateness,
+    };
+    let foils = fittings::Foils::new(plan);
+    let bubble = canopy::shell(plan);
     // Root: a hidden hub at the box's middle, buried in the cockpit.
     let side = dim(plan.len(HUB_CUBE));
     let mut root = prim(cuboid([side; 3], c.dark.clone()), [0.0; 3], id_quat());
     let kids = &mut root.children;
-    fuselage::fuselage(kids, plan, &c);
+    fuselage::fuselage(kids, &f);
     fuselage::stripe(kids, plan, &c);
-    fuselage::canopy(kids, plan, &c);
-    wing::wing(kids, plan, &c);
+    canopy::canopy(kids, &f, &bubble);
+    wing::wing(kids, plan, &c, &foils.wing);
     nose::scoop(kids, plan, &c);
-    nose::airscrew(kids, plan, &c);
+    nose::airscrew(kids, &f);
     gear::mains(kids, plan, &c);
     gear::tail_wheel(kids, plan, &c);
-    tail::stabiliser(kids, plan, &c);
+    tail::stabiliser(kids, plan, &c, &foils.stab);
     tail::fin(kids, plan, &c);
     wing::lights(kids, plan, &c, ctx.ornateness);
     tail::tail_light(kids, plan, &c);
     dressing::dress(kids, plan, &c, ctx.ornateness);
+
+    let [mut outside, mut works, mut inside, mut goods] = [(); 4].map(|()| Work::new());
+    fittings::wing_paint(&mut outside, &f, &foils);
+    fittings::tail_paint(&mut outside, &f, &foils);
+    fittings::skin(&mut works, &f);
+    canopy::frames(&mut inside, &f, &bubble);
+    canopy::inside(&mut inside, &f);
+    stowage::stow(&mut goods, &f, &foils);
+    kids.extend(thrift(&[outside, works, inside, goods], COATS));
+    stowage::flies(kids, &f);
     root
 }
 

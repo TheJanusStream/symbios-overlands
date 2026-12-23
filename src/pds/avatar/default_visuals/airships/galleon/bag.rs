@@ -14,7 +14,7 @@ use bevy::math::Vec3;
 use crate::seeded_defaults::avatar::mood::Mood;
 use crate::seeded_defaults::{ThemeArchetype, WearTier};
 
-use super::super::super::craftwork::{Coat, Work, along, stock};
+use super::super::super::craftwork::{Coat, Work, along, device, stock};
 use super::super::HullPlan;
 use super::super::canvas::{Brush, Canvas, Patch, ngon};
 use super::super::kit::SkyKit;
@@ -294,7 +294,13 @@ fn tournament(canvas: &Canvas, kit: &SkyKit, bag: Coat) -> Vec<Work> {
     };
     b.fill(a, &half(-1.0), 1);
     b.fill(MILK.clear_of(a, NIGHT), &half(1.0), 1);
-    b.figure(kit.mood, b_, 0.135, [0.0, 0.015], 2);
+    b.figure(
+        kit.mood,
+        device::worn(kit.mood, b_, MILK),
+        0.135,
+        [0.0, 0.015],
+        2,
+    );
     let mut works = canvas.hang_twice(&b.patch, canvas, &other.patch, 1);
     let mut cloths = Work::new();
     let w = &mut cloths;

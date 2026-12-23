@@ -21,7 +21,7 @@ use super::super::{FusePlan, TwinColours, dim};
 /// half-chord)`, its full chord out to the fins (prototype frame).
 const STAB_Z: f32 = -1.44;
 const STAB_SINK: f32 = 0.02;
-const STAB_THICK: f32 = 0.10;
+pub(super) const STAB_THICK: f32 = 0.10;
 const STAB: [(f32, f32); 5] = [
     (0.0, 0.17),
     (0.25, 0.17),
@@ -36,7 +36,7 @@ const STAB: [(f32, f32); 5] = [
 /// each under it, raked aft and rounded at both ends.
 const FIN_Z: f32 = -1.446;
 const FIN_IN: f32 = 0.02;
-const FIN_WIDTH: f32 = 0.09;
+pub(super) const FIN_WIDTH: f32 = 0.09;
 const FIN: [(f32, f32, f32); 6] = [
     (-0.12, 0.02, 0.09),
     (-0.05, 0.01, 0.15),
@@ -66,9 +66,9 @@ pub(super) fn stab_y(plan: &FusePlan) -> f32 {
     plan.crown(STAB_Z) - STAB_SINK
 }
 
-/// The stabiliser: a flattened sweep across the tail cone, in her body's
-/// hue.
-pub(super) fn stabiliser(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColours) {
+/// The stabiliser's stations as its sweep takes them, starboard tip to port:
+/// the height divided by [`STAB_THICK`].
+pub(super) fn stab_path(plan: &FusePlan) -> Vec<([f32; 3], f32)> {
     let y = stab_y(plan);
     let point = |x: f32, r: f32| {
         let [px, py, pz] = plan.at(x, y, STAB_Z);
@@ -81,7 +81,17 @@ pub(super) fn stabiliser(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinCol
         .map(|&(x, r)| point(-x, r))
         .collect();
     points.extend(STAB.iter().map(|&(x, r)| point(x, r)));
-    let mut g = prim(sweep(&points, 18, 5, c.body.clone()), [0.0; 3], id_quat());
+    points
+}
+
+/// The stabiliser: a flattened sweep across the tail cone, in her body's
+/// hue.
+pub(super) fn stabiliser(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColours) {
+    let mut g = prim(
+        sweep(&stab_path(plan), 16, 2, c.body.clone()),
+        [0.0; 3],
+        id_quat(),
+    );
     g.transform.scale = Fp3([1.0, STAB_THICK, 1.0]);
     kids.push(g);
 }
@@ -94,7 +104,7 @@ pub(super) fn fin_x(side: f32) -> f32 {
 
 /// A fin's sweep points on `side`, each radius `proud` (prototype metres)
 /// over its own - the fin itself at `0`, its rudder's cap laid on it.
-fn fin_points(plan: &FusePlan, side: f32, proud: f32) -> Vec<([f32; 3], f32)> {
+pub(super) fn fin_points(plan: &FusePlan, side: f32, proud: f32) -> Vec<([f32; 3], f32)> {
     let (x, y) = (fin_x(side), stab_y(plan));
     FIN.iter()
         .map(|&(rise, dz, r)| {
@@ -119,7 +129,7 @@ pub(super) fn wire_end(plan: &FusePlan, side: f32) -> [f32; 3] {
 pub(super) fn fins(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColours) {
     for side in [1.0f32, -1.0] {
         let mut fin = prim(
-            sweep(&fin_points(plan, side, 0.0), 18, 5, c.body.clone()),
+            sweep(&fin_points(plan, side, 0.0), 16, 2, c.body.clone()),
             [0.0; 3],
             id_quat(),
         );
@@ -127,7 +137,7 @@ pub(super) fn fins(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColours) 
         kids.push(fin);
         let mut cap = prim(
             with_cut(
-                sweep(&fin_points(plan, side, CAP_PROUD), 18, 5, c.trim.clone()),
+                sweep(&fin_points(plan, side, CAP_PROUD), 16, 2, c.trim.clone()),
                 [0.0, 1.0],
                 [CAP_FROM, 1.0],
                 0.0,
@@ -144,7 +154,7 @@ pub(super) fn fins(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColours) 
 pub(super) fn tail_light(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColours) {
     let (z, y, _) = plan.stations().last().expect("the fuselage has stations");
     kids.push(lights::running(prim(
-        sphere(dim(plan.len(0.020)), 3, c.white.clone()),
+        sphere(dim(plan.len(0.020)), 2, c.white.clone()),
         plan.at_off(0.0, y, z, -TAIL_LIGHT_AFT),
         id_quat(),
     )));

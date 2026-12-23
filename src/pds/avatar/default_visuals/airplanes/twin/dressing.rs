@@ -9,28 +9,33 @@
 
 use crate::pds::avatar::default_visuals::lights;
 use crate::pds::generator::Generator;
-use crate::pds::texture::SovereignMaterialSettings;
 use crate::seeded_defaults::OrnatenessTier;
 
-use super::super::super::common::{id_quat, prim, rod, sphere, sweep};
+use super::super::super::common::{id_quat, prim, sphere, sweep};
+use super::super::super::craftwork::Work;
 use super::super::{FusePlan, MIN_DIM, TwinColours, dim};
+use super::Fit;
 use super::tail::wire_end;
 use super::wing::{HALF_SPAN, chord_at, wing_le, wing_y};
 
+/// What of it is a node of its own.
 pub(super) fn dress(
     kids: &mut Vec<Generator>,
     plan: &FusePlan,
     c: &TwinColours,
     ornateness: OrnatenessTier,
 ) {
-    if ornateness == OrnatenessTier::Plain {
-        return;
-    }
-    pitot(kids, plan, c);
-    aerial(kids, plan, c);
     if ornateness == OrnatenessTier::Ornate {
         beacon(kids, plan, c);
         tanks(kids, plan, c);
+    }
+}
+
+/// What of it is drawn.
+pub(super) fn drawn(w: &mut Work, f: &Fit) {
+    if f.adorned() {
+        pitot(w, f);
+        aerial(w, f);
     }
 }
 
@@ -43,14 +48,12 @@ const PITOT_RISE: f32 = 0.03;
 const PITOT_AHEAD: f32 = 0.16;
 
 /// A pitot under her nose, raked forward and down.
-fn pitot(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColours) {
+fn pitot(w: &mut Work, f: &Fit) {
+    let plan = f.plan;
     let belly = plan.sill(PITOT_Z);
-    kids.push(rod(
-        plan.at(PITOT_X, belly + PITOT_RISE, PITOT_Z),
-        plan.at(PITOT_X, belly - PITOT_RISE, PITOT_Z + PITOT_AHEAD),
-        dim(plan.len(MIN_DIM)),
-        c.metal.clone(),
-    ));
+    let root = plan.at(PITOT_X, belly + PITOT_RISE, PITOT_Z);
+    let tip = plan.at(PITOT_X, belly - PITOT_RISE, PITOT_Z + PITOT_AHEAD);
+    w.rod(f.p.metal, root, tip, dim(plan.len(MIN_DIM)), 0.0);
 }
 
 /// The aerial mast (prototype frame): its foot's station and how far into
@@ -62,34 +65,22 @@ const MAST_RISE: f32 = 0.13;
 const MAST_AFT: f32 = 0.04;
 const MAST_R: f32 = 0.012;
 
-/// The aerial: a mast on the cabin's roof, raked aft, and a wire from its
+/// The aerial's mast on the cabin's roof, raked aft, and the wires from its
 /// top aft to each fin, port (`+X`) first.
-fn aerial(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColours) {
+fn aerial(w: &mut Work, f: &Fit) {
+    let plan = f.plan;
     let roof = plan.crown(MAST_Z);
-    let top = plan.at_off(0.0, roof + MAST_RISE, MAST_Z, -MAST_AFT);
-    kids.push(rod(
-        plan.at(0.0, roof - MAST_SINK, MAST_Z),
-        top,
-        dim(plan.len(MAST_R)),
-        c.metal.clone(),
-    ));
+    let top = |over: f32| plan.at_off(0.0, roof + over, MAST_Z, -MAST_AFT);
+    let foot = plan.at(0.0, roof - MAST_SINK, MAST_Z);
+    w.rod(f.p.metal, foot, top(MAST_RISE), dim(plan.len(MAST_R)), 0.0);
     for side in [1.0f32, -1.0] {
-        kids.push(wire(
-            top,
+        w.bar(
+            f.p.metal,
+            top(MAST_RISE - 0.006),
             wire_end(plan, side),
-            dim(plan.len(MIN_DIM)),
-            &c.metal,
-        ));
+            0.005,
+        );
     }
-}
-
-/// A wire: a straight rod at six facets, the prototype's.
-fn wire(a: [f32; 3], b: [f32; 3], radius: f32, material: &SovereignMaterialSettings) -> Generator {
-    prim(
-        sweep(&[(a, radius), (b, radius)], 6, 2, material.clone()),
-        [0.0; 3],
-        id_quat(),
-    )
 }
 
 /// The beacon (prototype frame): its station on the cabin's roof and how
@@ -100,7 +91,7 @@ const BEACON_OVER: f32 = 0.012;
 /// The anti-collision beacon on the cabin's roof.
 fn beacon(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColours) {
     kids.push(lights::strobe(prim(
-        sphere(dim(plan.len(0.026)), 3, c.beacon.clone()),
+        sphere(dim(plan.len(0.026)), 2, c.beacon.clone()),
         plan.at(0.0, plan.crown(BEACON_Z) + BEACON_OVER, BEACON_Z),
         id_quat(),
     )));
@@ -135,7 +126,7 @@ fn tanks(kids: &mut Vec<Generator>, plan: &FusePlan, c: &TwinColours) {
             })
             .collect();
         kids.push(prim(
-            sweep(&points, 18, 5, c.trim.clone()),
+            sweep(&points, 10, 2, c.trim.clone()),
             [0.0; 3],
             id_quat(),
         ));

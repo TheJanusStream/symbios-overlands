@@ -23,12 +23,13 @@
 //! the fuselage's crown.
 
 use crate::pds::avatar::default_visuals::lights;
-use crate::pds::generator::Generator;
-use crate::pds::texture::SovereignMaterialSettings;
+use crate::pds::generator::{Generator, UvMapping};
 use crate::pds::types::Fp3;
 
-use super::super::super::common::{id_quat, prim, rod, sphere, sweep};
-use super::super::{BiplaneColours, FusePlan, MIN_DIM, dim};
+use super::super::super::common::{id_quat, prim, sphere, sweep};
+use super::super::super::craftwork::thrown;
+use super::super::{BiplaneColours, FusePlan, MIN_DIM, dim, trim};
+use super::fittings::Foils;
 use super::{CHORD, LOWER_LE, LOWER_SPAN, THICK, UPPER_LE, UPPER_SPAN, lower_y, upper_y};
 
 /// The wing's stations along the half-span, `(x, half-chord)` - the
@@ -88,15 +89,10 @@ fn on_wing(plan: &FusePlan, x: f32, y: f32, le: f32, spar: f32) -> [f32; 3] {
     plan.at_off(x, y, le, -spar * CHORD)
 }
 
-/// One wing: a flattened sweep tip to tip, its leading edge at `le`, its
-/// half-span `half`, its centre height `y_of(x)`.
-fn wing(
-    plan: &FusePlan,
-    le: f32,
-    half: f32,
-    y_of: impl Fn(f32) -> f32,
-    material: &SovereignMaterialSettings,
-) -> Generator {
+/// One wing's stations as its sweep takes them, starboard tip to port, the
+/// height divided by [`THICK`]: its leading edge at `le`, its half-span
+/// `half`, its centre height `y_of(x)`.
+fn path(plan: &FusePlan, le: f32, half: f32, y_of: impl Fn(f32) -> f32) -> Vec<([f32; 3], f32)> {
     let tip = STATIONS[STATIONS.len() - 1].0;
     let stations: Vec<(f32, f32)> = STATIONS
         .iter()
@@ -113,28 +109,37 @@ fn wing(
         .map(|&(x, r)| point(-x, r))
         .collect();
     points.extend(stations.iter().map(|&(x, r)| point(x, r)));
-    let mut g = prim(sweep(&points, 24, 4, material.clone()), [0.0; 3], id_quat());
-    g.transform.scale = Fp3([1.0, THICK, 1.0]);
-    g
+    points
 }
 
-/// The two wings, the lower one first.
-pub(super) fn wings(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColours) {
-    kids.push(wing(
-        plan,
-        LOWER_LE,
-        LOWER_SPAN * 0.5,
-        |x| lower_y(plan, x),
-        &c.wings,
-    ));
-    kids.push(wing(
-        plan,
-        UPPER_LE,
-        UPPER_SPAN * 0.5,
-        |_| upper_y(plan),
-        &c.wings,
-    ));
+/// The two wings' stations, the lower one first.
+pub(super) fn paths(plan: &FusePlan) -> [Vec<([f32; 3], f32)>; 2] {
+    [
+        path(plan, LOWER_LE, LOWER_SPAN * 0.5, |x| lower_y(plan, x)),
+        path(plan, UPPER_LE, UPPER_SPAN * 0.5, |_| upper_y(plan)),
+    ]
 }
+
+/// The two wings, the lower one first: a flattened sweep each, tip to tip, in
+/// doped cloth over its ribs, and the tips dipped in her trim.
+pub(super) fn wings(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColours, foils: &Foils) {
+    for path in paths(plan) {
+        let cloth = trim::cloth(&c.wings, RIBS);
+        let mut g = prim(sweep(&path, 18, 2, cloth), [0.0; 3], id_quat());
+        g.transform.scale = Fp3([1.0, THICK, 1.0]);
+        kids.push(thrown(g, UvMapping::PlanarY));
+    }
+    for foil in [&foils.lower, &foils.upper] {
+        for low in [true, false] {
+            let trim = trim::cloth(&c.trim, RIBS);
+            let tip = foil.tip(3, low, plan.len(0.004), 18, trim);
+            kids.push(thrown(tip, UvMapping::PlanarY));
+        }
+    }
+}
+
+/// Her ribs to the metre.
+const RIBS: f32 = 7.0;
 
 /// An interplane strut's four ends each side, `(lower front, lower rear,
 /// upper front, upper rear)`: the posts stand on the two spars, leaning
@@ -151,84 +156,69 @@ pub(super) fn post_ends(plan: &FusePlan, side: f32) -> [[f32; 3]; 4] {
     ]
 }
 
-/// The interplane struts: an N each side - a post on each spar and a
-/// diagonal from the rear post's foot to the front post's head.
-pub(super) fn interplane_struts(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColours) {
-    let post = dim(plan.len(POST_R));
-    let diagonal = dim(plan.len(MIN_DIM));
+/// Every strut and wire between her wings and over her decking, each named by
+/// what it is: drawn (`fittings::works`).
+pub(in super::super) fn rods(plan: &FusePlan) -> Vec<trim::Rod> {
+    let mut all = Vec::new();
     for side in [-1.0f32, 1.0] {
-        let [lf, lr, uf, ur] = post_ends(plan, side);
-        kids.push(rod(lf, uf, post, c.metal.clone()));
-        kids.push(rod(lr, ur, post, c.metal.clone()));
-        kids.push(rod(lr, uf, diagonal, c.metal.clone()));
+        all.extend(interplane_struts(plan, side));
+        all.extend(cabane_struts(plan, side));
+        all.extend(wires(plan, side));
     }
+    all
 }
 
-/// The cabane: an N each side carrying the upper wing's centre section over
-/// the front cockpit - its feet in the crown a little in from each flank,
-/// its heads under the upper wing.
-pub(super) fn cabane_struts(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColours) {
+/// The interplane struts of one side: an N - a post on each spar and a
+/// diagonal from the rear post's foot to the front post's head.
+fn interplane_struts(plan: &FusePlan, side: f32) -> [trim::Rod; 3] {
+    let post = dim(plan.len(POST_R));
+    let diagonal = dim(plan.len(MIN_DIM));
+    let [lf, lr, uf, ur] = post_ends(plan, side);
+    [(lf, uf, post), (lr, ur, post), (lr, uf, diagonal)]
+}
+
+/// The cabane's of one side: an N carrying the upper wing's centre section
+/// over the front cockpit - its feet in the crown a little in from the
+/// flank, its heads under the upper wing.
+fn cabane_struts(plan: &FusePlan, side: f32) -> [trim::Rod; 3] {
     let post = dim(plan.len(CABANE_R));
     let diagonal = dim(plan.len(MIN_DIM));
     let head_y = upper_y(plan) - STRUT_IN;
-    for side in [-1.0f32, 1.0] {
-        // A foot stands under its head, rigidly off the upper wing's edge,
-        // so the fuselage is read where the foot is drawn (`unstretch`).
-        let foot = |spar: f32| {
-            let z = plan.unstretch(plan.stretch(UPPER_LE) - spar * CHORD);
-            let y = plan.crown(z) - CABANE_SINK;
-            plan.at(side * plan.flank(z, y) * CABANE_FOOT_IN, y, z)
-        };
-        let head = |spar: f32| on_wing(plan, side * CABANE_TOP_X, head_y, UPPER_LE, spar);
-        let [front, rear] = CABANE_SPARS;
-        kids.push(rod(foot(front), head(front), post, c.metal.clone()));
-        kids.push(rod(foot(rear), head(rear), post, c.metal.clone()));
-        kids.push(rod(foot(rear), head(front), diagonal, c.metal.clone()));
-    }
+    // A foot stands under its head, rigidly off the upper wing's edge,
+    // so the fuselage is read where the foot is drawn (`unstretch`).
+    let foot = |spar: f32| {
+        let z = plan.unstretch(plan.stretch(UPPER_LE) - spar * CHORD);
+        let y = plan.crown(z) - CABANE_SINK;
+        plan.at(side * plan.flank(z, y) * CABANE_FOOT_IN, y, z)
+    };
+    let head = |spar: f32| on_wing(plan, side * CABANE_TOP_X, head_y, UPPER_LE, spar);
+    let [front, rear] = CABANE_SPARS;
+    [
+        (foot(front), head(front), post),
+        (foot(rear), head(rear), post),
+        (foot(rear), head(front), diagonal),
+    ]
 }
 
-/// The flying and landing wires (#1623 Q-B): one X a side in the mid-chord
-/// plane, from each wing's root to the other wing at the interplane strut.
-pub(super) fn wires(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColours) {
+/// The flying and landing wires (#1623 Q-B) of one side: an X in the
+/// mid-chord plane, from each wing's root to the other wing at the interplane
+/// strut.
+fn wires(plan: &FusePlan, side: f32) -> [trim::Rod; 2] {
     let r = dim(plan.len(MIN_DIM));
-    let g = plan.girth();
-    for side in [-1.0f32, 1.0] {
-        let x = side * STRUT_AT * LOWER_SPAN * 0.5;
-        let root = WIRE_ROOT_LOWER * g;
-        let lower_root = on_wing(
-            plan,
-            side * root,
-            lower_y(plan, root) + WIRE_IN,
-            LOWER_LE,
-            WIRE_SPAR,
-        );
-        let upper_out = on_wing(
-            plan,
-            x * STRUT_LEAN,
-            upper_y(plan) - WIRE_IN,
-            UPPER_LE,
-            WIRE_SPAR,
-        );
-        let upper_root = on_wing(
-            plan,
-            side * CABANE_TOP_X,
-            upper_y(plan) - WIRE_IN,
-            UPPER_LE,
-            WIRE_SPAR,
-        );
-        let lower_out = on_wing(plan, x, lower_y(plan, x) + WIRE_IN, LOWER_LE, WIRE_SPAR);
-        kids.push(wire(lower_root, upper_out, r, &c.metal));
-        kids.push(wire(upper_root, lower_out, r, &c.metal));
-    }
-}
-
-/// A wire: a straight rod at six facets, the prototype's.
-fn wire(a: [f32; 3], b: [f32; 3], radius: f32, material: &SovereignMaterialSettings) -> Generator {
-    prim(
-        sweep(&[(a, radius), (b, radius)], 6, 2, material.clone()),
-        [0.0; 3],
-        id_quat(),
-    )
+    let x = side * STRUT_AT * LOWER_SPAN * 0.5;
+    let root = WIRE_ROOT_LOWER * plan.girth();
+    let low = |x: f32| {
+        let y = lower_y(plan, x) + WIRE_IN;
+        on_wing(plan, x, y, LOWER_LE, WIRE_SPAR)
+    };
+    let high = |x: f32| {
+        let y = upper_y(plan) - WIRE_IN;
+        on_wing(plan, x, y, UPPER_LE, WIRE_SPAR)
+    };
+    [
+        (low(side * root), high(x * STRUT_LEAN), r),
+        (high(side * CABANE_TOP_X), low(x), r),
+    ]
 }
 
 /// The lights: red on the upper wing's port tip (her left, `+X`) and green
@@ -239,14 +229,14 @@ pub(super) fn lights(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColo
     for (side, lamp) in [(1.0f32, &c.port), (-1.0, &c.starboard)] {
         let [px, py, pz] = on_wing(plan, side * (half - 0.015), upper_y(plan), UPPER_LE, 0.5);
         kids.push(lights::running(prim(
-            sphere(dim(plan.len(0.022)), 3, lamp.clone()),
+            sphere(dim(plan.len(0.022)), 2, lamp.clone()),
             [px, py, pz + plan.len(0.02)],
             id_quat(),
         )));
     }
     kids.push(lights::landing_light(
         prim(
-            sphere(dim(plan.len(0.026)), 3, c.white.clone()),
+            sphere(dim(plan.len(0.026)), 2, c.white.clone()),
             plan.at_off(LANDING_X, lower_y(plan, LANDING_X), LOWER_LE, -0.02),
             id_quat(),
         ),

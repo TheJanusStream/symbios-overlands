@@ -252,7 +252,11 @@ pub(super) fn stern_board(w: &mut Work, f: &Fit) {
         along(out),
         0.0,
     );
-    let ink = f.p.blade.clear_of(f.p.board, stock::SHADE);
+    let ink = device::worn(
+        f.kind.mood,
+        f.p.blade.clear_of(f.p.board, stock::SHADE),
+        f.p.board,
+    );
     let figure = device::figure(f.kind.mood, ink, r * 0.92);
     w.set(&figure, at(0.0, 0.0, 0.017), turn);
     let gem = [[0.0, -1.0], [0.62, 0.0], [0.0, 1.0], [-0.62, 0.0]];

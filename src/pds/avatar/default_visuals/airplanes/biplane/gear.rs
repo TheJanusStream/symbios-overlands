@@ -15,7 +15,8 @@ use crate::pds::generator::{Generator, GeneratorKind};
 use crate::pds::types::Fp3;
 use crate::pds::{Fp, Spin, SpinTerm};
 
-use super::super::super::common::{cylinder, id_quat, prim, quat_xyzw, quat_z, rod, sweep, torus};
+use super::super::super::common::{cylinder, id_quat, prim, quat_xyzw, quat_z, sweep, torus};
+use super::super::trim::Rod;
 use super::super::{BiplaneColours, FusePlan, MIN_DIM, dim};
 use super::{MAIN_Z, TAIL_R, TAIL_Z, TRACK, WHEEL_R, hub, tail_wheel_y};
 
@@ -91,26 +92,32 @@ fn wheel(
     roller
 }
 
-/// The mains: a V of legs each side from the belly to the axle, and a fat
-/// tyre on a hub that rolls with her.
-pub(super) fn mains(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColours) {
+/// The mains' legs, a V each side from the belly to the axle: drawn
+/// (`fittings::works`).
+pub(super) fn legs(plan: &FusePlan) -> Vec<Rod> {
+    let mut legs = Vec::new();
     for side in [-1.0f32, 1.0] {
-        let axle_x = side * TRACK;
         for (dz, x) in LEGS {
             let z = MAIN_Z + dz;
-            kids.push(rod(
+            legs.push((
                 plan.at(side * x * plan.girth(), plan.sill(z) + LEG_RISE, z),
-                plan.at(axle_x * LEG_REACH, WHEEL_R + 0.01, MAIN_Z),
+                plan.at(side * TRACK * LEG_REACH, WHEEL_R + 0.01, MAIN_Z),
                 dim(plan.len(LEG_R)),
-                c.metal.clone(),
             ));
         }
+    }
+    legs
+}
+
+/// The mains: a fat tyre each side, on a hub that rolls with her.
+pub(super) fn mains(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColours) {
+    for side in [-1.0f32, 1.0] {
         kids.push(wheel(
             plan,
-            plan.at(axle_x, WHEEL_R, MAIN_Z),
+            plan.at(side * TRACK, WHEEL_R, MAIN_Z),
             (WHEEL_R, TYRE_TUBE),
             (MAIN_HUB_R, MAIN_HUB_W, 14),
-            (10, 20),
+            (8, 18),
             c,
         ));
     }

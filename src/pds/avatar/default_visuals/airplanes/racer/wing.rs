@@ -19,6 +19,7 @@ use crate::pds::types::Fp3;
 use crate::seeded_defaults::OrnatenessTier;
 
 use super::super::super::common::{id_quat, prim, sphere, sweep};
+use super::super::foil::Foil;
 use super::super::{FusePlan, RacerColours, dim};
 use super::PROFILE;
 use super::dressing::{WINGLET_LIGHT, WINGLET_X};
@@ -31,7 +32,7 @@ const ROOT_CHORD: f32 = 0.78;
 const TIP_SHARE: f32 = 0.50;
 const QUARTER_Z: f32 = 0.62;
 pub(super) const HALF_SPAN: f32 = 1.62;
-const THICK: f32 = 0.12;
+pub(super) const THICK: f32 = 0.12;
 const DIHEDRAL_DEG: f32 = 5.0;
 const ROOT_Y: f32 = 0.29;
 
@@ -91,8 +92,9 @@ pub(super) fn quarter_chord(plan: &FusePlan) -> f32 {
     on_wing(plan, 0.0, 0.0, QUARTER_Z)[2]
 }
 
-/// The wing: one flattened sweep tip to tip, low through the fuselage.
-pub(super) fn wing(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColours) {
+/// The wing's sweep points, starboard tip to port, their heights divided by
+/// [`THICK`].
+pub(super) fn path(plan: &FusePlan) -> Vec<([f32; 3], f32)> {
     let point = |x: f32, chord_share: f32| {
         let [px, py, pz] = on_wing(plan, x, wing_y(x), wing_mid(x));
         (
@@ -108,9 +110,22 @@ pub(super) fn wing(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColours)
         .map(|&(x, c)| point(-x, c))
         .collect();
     points.extend(rows.iter().map(|&(x, c)| point(x, c)));
-    let mut g = prim(sweep(&points, 24, 4, c.body.clone()), [0.0; 3], id_quat());
+    points
+}
+
+/// The wing: one flattened sweep tip to tip, low through the fuselage, and
+/// its two tips painted in the trim colour.
+pub(super) fn wing(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColours, foil: &Foil) {
+    let mut g = prim(
+        sweep(&path(plan), 20, 2, c.body.clone()),
+        [0.0; 3],
+        id_quat(),
+    );
     g.transform.scale = Fp3([1.0, THICK, 1.0]);
     kids.push(g);
+    for low in [false, true] {
+        kids.push(foil.tip(3, low, 0.004, 20, c.trim.clone()));
+    }
 }
 
 /// Her nav lights: red on the port tip (her left, `+X`), green on the
@@ -131,7 +146,7 @@ pub(super) fn lights(
             on_wing(plan, side * (HALF_SPAN - NAV_IN), y, z)
         };
         kids.push(lights::running(prim(
-            sphere(dim(plan.len(NAV_R)), 3, lamp.clone()),
+            sphere(dim(plan.len(NAV_R)), 2, lamp.clone()),
             at,
             id_quat(),
         )));

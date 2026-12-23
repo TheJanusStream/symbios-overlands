@@ -15,11 +15,12 @@ use crate::pds::types::Fp3;
 use crate::pds::{Fp, Spin, SpinTerm};
 
 use super::super::super::common::{
-    cuboid, cylinder, id_quat, lathe, prim, quat_mul, quat_x, quat_xyzw, quat_y, quat_z, sweep,
-    with_shape,
+    cuboid, id_quat, lathe, prim, quat_mul, quat_x, quat_xyzw, quat_y, quat_z, sweep, with_shape,
 };
-use super::super::{FusePlan, RacerColours, dim};
-use super::hub;
+use super::super::super::craftwork::{Work, along, bound};
+use super::super::{FusePlan, RacerColours, dim, trim};
+use super::{Fit, hub};
+use bevy::math::Vec3;
 
 /// The cooling scoop along her keel (prototype frame): its stations `(z,
 /// rise over the belly, radius)` nose to tail, drawn [`SCOOP_WIDTH`] times
@@ -83,7 +84,7 @@ const PROP_BLADES: f32 = 2.0;
 pub(crate) const BLADE_PASS_HZ: f32 = PROP_BLADES * MAX_SPIN_RATE_DEG / 360.0;
 
 /// The cooling scoop under her nose: a flattened sweep along the keel, its
-/// mouth a dark disc across its front.
+/// mouth ([`mouth`]) drawn.
 pub(super) fn scoop(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColours) {
     // Drawn wider than deep by its node's x scale: the x is divided out,
     // and on her keel it is nothing.
@@ -91,20 +92,17 @@ pub(super) fn scoop(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColours
         .iter()
         .map(|&(z, rise, r)| (plan.at(0.0, plan.sill(z) + rise, z), plan.len(r)))
         .collect();
-    let mut g = prim(sweep(&points, 16, 5, c.body.clone()), [0.0; 3], id_quat());
+    let mut g = prim(sweep(&points, 14, 3, c.body.clone()), [0.0; 3], id_quat());
     g.transform.scale = Fp3([SCOOP_WIDTH, 1.0, 1.0]);
     kids.push(g);
-    // A quarter turn about +X lays a cylinder's +Y along her.
-    kids.push(prim(
-        cylinder(
-            plan.len(MOUTH_R),
-            dim(plan.len(MOUTH_H)),
-            16,
-            c.dark.clone(),
-        ),
-        plan.at(0.0, plan.sill(MOUTH_Z) - MOUTH_DOWN, MOUTH_Z),
-        quat_xyzw(quat_x(FRAC_PI_2)),
-    ));
+}
+
+/// The scoop's mouth: a dark disc across its front.
+pub(super) fn mouth(w: &mut Work, f: &Fit) {
+    let plan = f.plan;
+    let at = plan.at(0.0, plan.sill(MOUTH_Z) - MOUTH_DOWN, MOUTH_Z);
+    let size = [plan.len(MOUTH_R), dim(plan.len(MOUTH_H))];
+    w.drum(f.p.dark, size, at, along(Vec3::Z), 0.0);
 }
 
 /// Where an ember aura leaves her (drawn frame): under her cooling scoop's
@@ -116,7 +114,8 @@ pub(super) fn scoop_tail(plan: &FusePlan) -> [f32; 3] {
 /// The airscrew on a hidden hub ahead of the cowl's face: its spinner, as
 /// wide at its base as the face, and two dark blades along `y`, turning
 /// about `z` with her speed and idling at rest.
-pub(super) fn airscrew(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColours) {
+pub(super) fn airscrew(kids: &mut Vec<Generator>, f: &Fit) {
+    let (plan, c) = (f.plan, f.c);
     let (_, axis_y, face_r) = plan.stations().next().expect("the fuselage has stations");
     // A quarter turn about +X lays a lathe's +Y along her.
     let cap: Vec<(f32, f32)> = SPINNER
@@ -157,6 +156,17 @@ pub(super) fn airscrew(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColo
             )),
         ));
     }
+    let drawn = trim::blades(
+        f,
+        PROP_BLADES as usize,
+        [
+            plan.len(PROP_R),
+            plan.len(BLADE_CHORD * (1.0 - 0.8 * BLADE_TAPER)),
+            dim(plan.len(BLADE_THICK)),
+        ],
+        (BLADE_PITCH_DEG.to_radians(), 0.0),
+    );
+    parts.extend(bound(&[drawn]));
     let mut screw = hub(plan, plan.at(0.0, axis_y, PROP_Z), c);
     screw.children = parts;
     screw.spin = Some(Spin::about(

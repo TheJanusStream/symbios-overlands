@@ -1657,8 +1657,25 @@ pub(crate) mod touch {
             }
             _ => vertices(&shape, 1, rows).into_iter().map(to_root).collect(),
         };
+        // A tube cut to a band is drawn through its bore's corners as well, and
+        // they lie outside the hull of its outer ring; a whole ring's do not.
+        let bores: Vec<Vec3> = match &shape {
+            Shape::Tube {
+                stations, section, ..
+            } if !section.is_whole() => {
+                let bore = section.bore_corners();
+                let ring = |st: &SpineStation| {
+                    let (c, n, b, r) = (st.pos, st.normal, st.binormal, st.radius);
+                    bore.iter()
+                        .map(move |&(k, s)| c + (n * k + b * s) * r)
+                        .collect::<Vec<_>>()
+                };
+                stations.iter().flat_map(ring).map(to_root).collect()
+            }
+            _ => Vec::new(),
+        };
         let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-        for &p in &outline {
+        for &p in outline.iter().chain(&bores) {
             lo = lo.min(p);
             hi = hi.max(p);
         }
@@ -1692,13 +1709,15 @@ pub(crate) mod touch {
                         to_root(st.pos + (st.normal * c + st.binormal * sn) * st.radius)
                     }));
                 }
+                let inner = bores.len() / rings.len();
                 let chunks = (0..rings.len() - 1)
                     .collect::<Vec<_>>()
                     .chunks(CHUNK)
                     .map(|run| {
                         let (mut clo, mut chi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
                         for &k in run {
-                            for &p in rings[k].iter().chain(rings[k + 1]) {
+                            let bore = &bores[k * inner..(k + 2) * inner];
+                            for &p in rings[k].iter().chain(rings[k + 1]).chain(bore) {
                                 clo = clo.min(p);
                                 chi = chi.max(p);
                             }
@@ -3015,7 +3034,7 @@ pub(crate) mod touch {
         }
 
         /// The skip, the box reject and [`super::holds`]' prefilters change no
-        /// answer (#1393), on real craft: every pair asked through
+        /// answer (#1393), on real craft and their drawings: every pair asked through
         /// [`super::meet`] with no skip and no box gives the pieces and the
         /// loose parts `report` gives, and every sample of one node that the
         /// prefilters turn away from another is one that node's solid turns
@@ -3024,11 +3043,11 @@ pub(crate) mod touch {
         fn report_answers_as_every_pair_asked_the_costly_way() {
             use super::{holds, meet, parts_of};
             use crate::pds::generator::GeneratorKind;
-            // The seeded craft as drawn, less its particle FX, which are not
-            // solids; a tree carrying a prim touch has no solid for is passed.
-            fn bare(mut g: Generator) -> Option<Generator> {
-                g.children
-                    .retain(|c| !matches!(c.kind, GeneratorKind::ParticleSystem(..)));
+            // The seeded craft's primitives, less its particle FX, which are not
+            // solids; its drawings go to `drawn`, for asked in full a whole
+            // craft of several hundred pieces takes minutes. A tree carrying a
+            // prim touch has no solid for is passed.
+            fn bare(mut g: Generator, drawn: &mut Vec<Generator>) -> Option<Generator> {
                 let solid = matches!(
                     g.kind,
                     GeneratorKind::Cuboid { .. }
@@ -3042,21 +3061,38 @@ pub(crate) mod touch {
                         | GeneratorKind::Spine { .. }
                         | GeneratorKind::Lathe { .. }
                 );
-                let children: Option<Vec<Generator>> = g.children.drain(..).map(bare).collect();
-                g.children = children?;
+                let mut children = Vec::new();
+                for c in g.children.drain(..) {
+                    if c.kind.shape_def().is_some() {
+                        drawn.push(c);
+                    } else if !matches!(c.kind, GeneratorKind::ParticleSystem(..)) {
+                        children.push(bare(c, drawn)?);
+                    }
+                }
+                g.children = children;
                 solid.then_some(g)
             }
+            // Three craft, and of each the smallest drawing that is more than a
+            // few pieces.
             let trees: Vec<Generator> = (0u64..60)
                 .filter_map(|seed| {
-                    crate::pds::avatar::default_visuals::build_for_seed(seed)
+                    let craft = crate::pds::avatar::default_visuals::build_for_seed(seed)
                         .0
                         .visuals()
-                        .cloned()
-                        .and_then(bare)
+                        .cloned()?;
+                    let mut drawn = Vec::new();
+                    let prims = bare(craft, &mut drawn)?;
+                    let small = drawn
+                        .into_iter()
+                        .map(|d| (parts_of(&d, true).len(), d))
+                        .filter(|(n, _)| *n > 30)
+                        .min_by_key(|(n, _)| *n)?;
+                    Some([prims, small.1])
                 })
                 .take(3)
+                .flatten()
                 .collect();
-            assert_eq!(trees.len(), 3, "too few vehicle seeds under 60");
+            assert_eq!(trees.len(), 6, "too few vehicle seeds under 60");
             for tree in &trees {
                 let parts = parts_of(tree, true);
                 let n = parts.len();

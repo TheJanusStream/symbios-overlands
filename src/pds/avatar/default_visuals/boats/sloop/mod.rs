@@ -61,7 +61,7 @@ use crate::seeded_defaults::{
 };
 
 use super::super::common::{cuboid, id_quat, prim};
-use super::super::craftwork::{Coat, Grain, Work, bound, stock};
+use super::super::craftwork::{Coat, Grain, Work, bound, device, stock};
 use super::profile::HullProfile;
 use super::{BoatColours, BoatCraft, BoatFeel, BoatIdle, Propulsion, boat_colours, dim};
 use cockpit::Well;
@@ -228,15 +228,16 @@ struct Paints {
 const TAN: [f32; 3] = [0.36, 0.115, 0.05];
 
 impl Paints {
-    fn new(c: &BoatColours, errand: Errand, ornateness: OrnatenessTier) -> Self {
+    fn new(c: &BoatColours, kit: &SloopKit, ornateness: OrnatenessTier) -> Self {
         let wood = Coat::like(&c.timber);
         let bright = Coat::like(&c.brightwork).grained(Grain::Wood);
         let mut main = c.canvas.clone();
-        if errand == Errand::Fishing {
+        if kit.errand == Errand::Fishing {
             main.base_color.0 = TAN;
         }
         let cloth = Coat::like(&main);
         let trim = Coat::like(&c.boot);
+        let topsides = Coat::like(&c.topsides);
         let tar = Coat::like(&c.rigging);
         // Gold leaf on the grandest, white lead on the rest.
         let gilt = if ornateness == OrnatenessTier::Ornate {
@@ -256,8 +257,12 @@ impl Paints {
             trim,
             pennant: Coat::like(&c.pennant),
             gilt: gilt.clear_of(Coat::like(&c.brightwork), tar),
-            bow: gilt.clear_of(Coat::like(&c.topsides), tar),
-            mark: trim.clear_of(cloth, if cloth.luma() > 0.4 { tar } else { stock::LIME }),
+            bow: device::worn(kit.mood, gilt.clear_of(topsides, tar), topsides),
+            mark: device::worn(
+                kit.mood,
+                trim.clear_of(cloth, if cloth.luma() > 0.4 { tar } else { stock::LIME }),
+                cloth,
+            ),
             goods: Coat::like(&c.dinghy),
         }
     }
@@ -386,7 +391,7 @@ pub(super) fn build_rigged(
         c.topsides.metallic = Fp(0.62);
         c.topsides.roughness = Fp(0.24);
     }
-    let p = Paints::new(&c, kit.errand, ctx.ornateness);
+    let p = Paints::new(&c, &kit, ctx.ornateness);
     let k = hull.loa / DRAWN_AT;
     let rigging = rigging(rig);
     let heights = Rig::new(hull, rigging);

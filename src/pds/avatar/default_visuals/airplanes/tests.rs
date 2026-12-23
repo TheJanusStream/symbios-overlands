@@ -1,6 +1,6 @@
 //! The airplane family's guards (#1617): the helicopter's set for a
 //! fixed-wing - one machine at every blueprint extreme, the sanitiser round
-//! trip, a third of the record budget, determinism, the gate - and the ones
+//! trip, the share of the record budget, determinism, the gate - and the ones
 //! an airplane adds: her box holds her fuselage, her drawn wheels stand
 //! where her record's raycast wheels do, she sits tail-down with the box's
 //! tail corner clear of the ground - drawn, and set down on the game's own
@@ -111,7 +111,8 @@ fn blueprints() -> Vec<AirplaneBlueprint> {
 }
 
 /// One airplane a guard sweeps: her type, the built tree (drawn frame, no
-/// travel pose), its plan and a label for the failure.
+/// travel pose), its plan and a label for the failure: her blueprint, her
+/// tiers, and the mood and the flight she is out on.
 struct Drawn {
     craft: AirplaneType,
     built: Generator,
@@ -120,28 +121,35 @@ struct Drawn {
 }
 
 /// Every airplane the family can draw: every type, at those blueprints, on
-/// every ornateness-by-wear pair.
+/// every ornateness-by-wear pair. What she is out with and the mood of her
+/// world go round with them ([`Orders::nth`]): eighty-one machines of a type
+/// are more than the sixty orders there are.
 fn every_drawn() -> Vec<Drawn> {
     let mut ctx = PartCtx::for_seed(an_airplane_seed());
     let mut out = Vec::new();
+    let mut n = 0;
     for t in AirplaneType::ALL {
         for bp in blueprints() {
             let plan = craft(t).plan(&bp);
             for o in OrnatenessTier::ALL {
                 for w in WearTier::ALL {
                     (ctx.ornateness, ctx.wear) = (o, w);
+                    let orders = Orders::nth(t, n);
+                    n += 1;
                     out.push(Drawn {
                         craft: t,
-                        built: craft(t).build(&ctx, &plan),
+                        built: craft(t).build_out(&ctx, &plan, orders),
                         plan,
                         what: format!(
-                            "a {} m {}, girth {}, cabin {}, {} / {}",
+                            "a {} m {}, girth {}, cabin {}, {} / {}, {:?} {:?}",
                             bp.length,
                             t.label(),
                             bp.girth,
                             bp.cabin,
                             o.label(),
-                            w.label()
+                            w.label(),
+                            orders.mood,
+                            orders.flight
                         ),
                     });
                 }
@@ -156,6 +164,53 @@ fn every_biplane() -> Vec<Drawn> {
     every_drawn()
         .into_iter()
         .filter(|d| d.craft == AirplaneType::Biplane)
+        .collect()
+}
+
+/// Whether a node is cloth in the wind: a drawing that swings a little where
+/// it is tied - a scarf, a veil, a paper carp - and no part of her works.
+fn is_cloth(g: &Generator) -> bool {
+    matches!(g.kind, GeneratorKind::Shape { .. })
+        && g.spin
+            .as_ref()
+            .is_some_and(|s| matches!(s.terms[..], [SpinTerm::Wobble { .. }]))
+}
+
+/// How a part is squashed, whichever way it lies: what every piece cut from
+/// one shell has in common.
+fn section(part: &Generator) -> [f32; 3] {
+    let mut scale = part.transform.scale.0;
+    scale.sort_by(f32::total_cmp);
+    scale
+}
+
+/// The pieces of a fuselage that is cut to leave its panes and its cockpits
+/// open: each sweep as flat in its section as the root's first part, in the
+/// same paint and on her centreline, upright or drawn on its side
+/// (`Shell::cut`). A twin's nacelles are as round and painted alike, but out
+/// on her wings.
+fn fuselage_pieces(built: &Generator) -> Vec<&Generator> {
+    let first = &built.children[0];
+    let swept = |c: &Generator| matches!(c.kind, GeneratorKind::Spine { .. });
+    assert!(swept(first), "her first part is her fuselage");
+    let central = |c: &Generator| {
+        let x = drawn_points(c).into_iter().map(|p| p.x);
+        let (lo, hi) = x.fold((f32::MAX, f32::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
+        (lo + hi).abs() < 0.01
+    };
+    built
+        .children
+        .iter()
+        .filter(|c| c.kind.material() == first.kind.material())
+        .filter(|c| swept(c) && section(c) == section(first) && central(c))
+        .collect()
+}
+
+/// Every point of those pieces, in the drawn frame.
+fn fuselage_points(built: &Generator) -> Vec<Vec3> {
+    fuselage_pieces(built)
+        .into_iter()
+        .flat_map(drawn_points)
         .collect()
 }
 
@@ -282,9 +337,9 @@ fn the_box_holds_the_drawn_airframe() {
     } in every_drawn()
     {
         let [hx, hy, hz] = plan.half_extents();
-        // The fuselage: the root's first child, the one sweep.
+        // The fuselage: the one sweep, in the pieces it is cut into.
         let mut fuselage = built.clone();
-        fuselage.children.truncate(1);
+        fuselage.children = fuselage_pieces(&built).into_iter().cloned().collect();
         let drawn = tree_bounds(&fuselage).expect("she draws a fuselage");
         let close = |got: f32, want: f32, tol: f32| (got - want).abs() <= tol;
         // Her widest: the cowl ring - the one bored cylinder on her axis -
@@ -376,11 +431,19 @@ fn the_box_holds_the_drawn_airframe() {
                 (tip, 0.0)
             }
             AirplaneType::Twin => {
-                let GeneratorKind::Spine { points, .. } = &built.children[0].kind else {
-                    panic!("{what}: her first part is not her fuselage's sweep");
+                // The piece her nose is, whose path begins at its tip.
+                let nose = fuselage_pieces(&built)
+                    .into_iter()
+                    .max_by(|a, b| {
+                        let z = |g: &Generator| stations_of(g)[0].0.z;
+                        z(a).total_cmp(&z(b))
+                    })
+                    .expect("she has a nose");
+                let GeneratorKind::Spine { points, .. } = &nose.kind else {
+                    panic!("{what}: her nose is no sweep");
                 };
                 let [p0, p1] = [0, 1].map(|i| Vec3::from(points[i].position.0));
-                let (at, radius) = stations_of(&built.children[0])[0];
+                let (at, radius) = stations_of(nose)[0];
                 (at.z, radius * (p1 - p0).normalize().y.abs())
             }
         };
@@ -601,7 +664,14 @@ fn an_airplane_stands_under_the_air_draft_and_inside_the_mouth() {
             let mut posed = built.clone();
             posed.transform.rotation = quat_xyzw(quat_x(pitch.to_radians()));
             let b = tree_bounds(&posed).expect("she draws");
-            let tall = b.max.y - b.min.y;
+            // And what is drawn on her: a load is as tall as it stands.
+            let (sin, cos) = pitch.to_radians().sin_cos();
+            let top = touch::boxes(&built)
+                .into_iter()
+                .filter(|(name, ..)| name.contains("Shape"))
+                .map(|(_, lo, hi)| hi.y * cos - (if sin > 0.0 { lo.z } else { hi.z }) * sin)
+                .fold(b.max.y, f32::max);
+            let tall = top - b.min.y;
             assert!(
                 tall <= AIR_DRAFT_CAP,
                 "{what}: she stands {tall} m tall pitched {pitch}, past {AIR_DRAFT_CAP}"
@@ -627,7 +697,8 @@ fn an_airplane_stands_under_the_air_draft_and_inside_the_mouth() {
 /// #1625 Q-H for the twin's two): her airscrews about her fore-and-aft axis
 /// on a speed term ([`airscrews`], each carrying two blades), the three
 /// tyres rolling on their own radii, and the tail wheel steering with her
-/// turning - and nothing else.
+/// turning - and nothing else but cloth, which swings where it is tied: a
+/// scarf, and what one flight may fly beside it.
 #[test]
 fn her_airscrew_and_wheels_turn_as_agreed() {
     for Drawn {
@@ -638,7 +709,9 @@ fn her_airscrew_and_wheels_turn_as_agreed() {
     } in every_drawn()
     {
         let (screws, idle_at, gain_at) = airscrews(t);
-        let parts = spinning(&built);
+        let (cloth, parts): (Vec<_>, Vec<_>) =
+            spinning(&built).into_iter().partition(|(g, _)| is_cloth(g));
+        assert!(cloth.len() <= 3, "{what}: {} cloths fly", cloth.len());
         assert_eq!(
             parts.len(),
             screws + 4,
@@ -787,24 +860,31 @@ fn an_airplanes_aura_leaves_her_exhaust_stack() {
     );
 }
 
-/// A seeded airplane's saved record stays well under the soft budget, at a
-/// THIRD of it (#1359 rule 9) - the live seeds as saved, FX and voice
-/// included, and the heaviest she can draw: every type at every blueprint
-/// extreme on her fullest ladder, Ornate and Battered, carrying the heaviest
-/// FX overhead a live seed carries. The prototypes put the high-wing at
-/// about 21 KB (#1616), the biplane at 26.5 to 28.4 (#1623), the twin at
-/// 25 to 27.5 (#1625) and the racer at 18 to 22 (#1629).
+/// A seeded airplane's saved record stays inside the share of the soft
+/// budget every drawn craft keeps to (#1359 rule 9),
+/// [`CRAFT_RECORD_SHARE`](super::super::CRAFT_RECORD_SHARE) - the live seeds
+/// as saved, FX and voice included, and the heaviest she can draw: every type
+/// at every blueprint extreme on her fullest ladder, Ornate and Battered, out
+/// on every flight in every mood, carrying the heaviest FX overhead a live
+/// seed carries. The prototypes put the high-wing at about 21 KB (#1616), the
+/// biplane at 26.5 to 28.4 (#1623), the twin at 25 to 27.5 (#1625) and the
+/// racer at 18 to 22 (#1629).
 #[test]
 fn a_seeded_airplanes_record_stays_well_inside_the_budget() {
+    use super::super::CRAFT_RECORD_SHARE;
     use crate::pds::avatar::AvatarRecord;
-    use crate::pds::record_size::{SOFT_RECORD_BUDGET_BYTES, serialized_record_bytes};
+    use crate::pds::record_size::serialized_record_bytes;
+    use crate::pds::sanitize::limits::MAX_SHAPE_SOURCE_BYTES;
     let bytes = |t: &Generator| serialized_record_bytes(t).expect("an airplane serializes");
     let (mut worst_seed, mut overhead) = (0usize, 0usize);
+    let mut books = Vec::new();
     for s in airplane_seeds(400) {
         let saved = serialized_record_bytes(&AvatarRecord::default_for_seed(s))
             .expect("a record serializes");
+        let built = build(s, None);
         worst_seed = worst_seed.max(saved);
-        overhead = overhead.max(saved.saturating_sub(bytes(&build(s, None))));
+        overhead = overhead.max(saved.saturating_sub(bytes(&built)));
+        rules(&built, &mut books);
     }
     assert!(worst_seed > 0 && overhead > 0, "nothing was measured");
     let mut ctx = PartCtx::for_seed(an_airplane_seed());
@@ -814,9 +894,12 @@ fn a_seeded_airplanes_record_stays_well_inside_the_budget() {
     for t in AirplaneType::ALL {
         for bp in blueprints() {
             let plan = craft(t).plan(&bp);
-            let mut built = craft(t).build(&ctx, &plan);
-            apply_travel_pose(&mut built, 0.0);
-            worst_corner = worst_corner.max(bytes(&built) + overhead);
+            for n in 0..60 {
+                let mut built = craft(t).build_out(&ctx, &plan, Orders::nth(t, n));
+                apply_travel_pose(&mut built, 0.0);
+                worst_corner = worst_corner.max(bytes(&built) + overhead);
+                rules(&built, &mut books);
+            }
         }
     }
     for (what, worst) in [
@@ -824,22 +907,226 @@ fn a_seeded_airplanes_record_stays_well_inside_the_budget() {
         ("fully dressed corner", worst_corner),
     ] {
         assert!(
-            worst * 3 < SOFT_RECORD_BUDGET_BYTES,
-            "the heaviest {what} is {worst} bytes, past a third of the \
-             {SOFT_RECORD_BUDGET_BYTES}-byte soft budget"
+            worst < CRAFT_RECORD_SHARE,
+            "the heaviest {what} is {worst} bytes, past a craft's share of {CRAFT_RECORD_SHARE}"
         );
+    }
+    let longest = books.into_iter().max().unwrap_or(0);
+    println!("seed {worst_seed}, corner {worst_corner}, overhead {overhead}, rules {longest}");
+    assert!(
+        longest <= MAX_SHAPE_SOURCE_BYTES,
+        "the rules of a drawing take {longest} bytes: a record cuts them off at \
+         {MAX_SHAPE_SOURCE_BYTES}, and she would lose what comes after"
+    );
+}
+
+/// How many bytes the rules of each drawing in `g` take.
+fn rules(g: &Generator, out: &mut Vec<usize>) {
+    if let GeneratorKind::Shape { grammar_source, .. } = &g.kind {
+        out.push(grammar_source.len());
+    }
+    g.children.iter().for_each(|c| rules(c, out));
+}
+
+/// What every type weighs in her heaviest dress, by flight: her record's
+/// bytes, and those of each bound drawing's rules. Run by hand while a
+/// drawing grows.
+#[test]
+#[ignore = "a probe: it prints and holds nothing"]
+fn probe_what_an_airplane_weighs() {
+    use crate::pds::record_size::serialized_record_bytes;
+    let mut ctx = PartCtx::for_seed(an_airplane_seed());
+    ctx.ornateness = OrnatenessTier::Ornate;
+    ctx.wear = WearTier::Battered;
+    for t in AirplaneType::ALL {
+        let mut worst = std::collections::BTreeMap::new();
+        for bp in blueprints() {
+            let plan = craft(t).plan(&bp);
+            for n in 0..60 {
+                let out = Orders::nth(t, n);
+                let built = craft(t).build_out(&ctx, &plan, out);
+                let mut books = Vec::new();
+                rules(&built, &mut books);
+                let n = serialized_record_bytes(&built).expect("an airplane serializes");
+                let one = worst
+                    .entry(format!("{:?}", out.flight))
+                    .or_insert((0, books.clone()));
+                if n > one.0 {
+                    *one = (n, books);
+                }
+            }
+        }
+        for (flight, (n, books)) in worst {
+            println!("WEIGH {} {flight}: {n} bytes, rules {books:?}", t.label());
+        }
+    }
+}
+
+/// What each part of a seeded airplane costs in triangles and draws, the
+/// seeds named in `SEED`.
+#[test]
+#[ignore = "a probe: it prints and holds nothing"]
+fn probe_where_an_airplane_spends_her_triangles() {
+    use crate::pds::avatar::AvatarRecord;
+    use crate::player::visuals::{spawn_path_app, weigh};
+    let seeds = std::env::var("SEED").unwrap_or_else(|_| "169,39,242,322".to_string());
+    for seed in seeds.split(',') {
+        let mut record = AvatarRecord::default_for_seed(seed.parse().expect("a number"));
+        record.sanitize();
+        let weigh = |record: &AvatarRecord| {
+            let mut app = spawn_path_app();
+            let chassis = weigh::spawned(&mut app, &record.body);
+            let cost = weigh::cost(&app, chassis);
+            [cost.triangles, cost.draws]
+        };
+        println!("SPENDS {seed} whole {:?}", weigh(&record));
+        let all = record.body.visuals().expect("a tree").children.clone();
+        record.body.visuals_mut().expect("a tree").children.clear();
+        let bare = weigh(&record);
+        for (i, child) in all.into_iter().enumerate() {
+            let kind = child.kind.kind_tag();
+            let at = child.transform.translation.0;
+            record.body.visuals_mut().expect("a tree").children = vec![child];
+            let [tris, draws] = weigh(&record);
+            println!(
+                "SPENDS {seed} 0/{i} {kind} {at:.2?}: {}, {}",
+                tris - bare[0],
+                draws - bare[1]
+            );
+        }
+    }
+}
+
+/// Every piece of her that is joined to nothing, on every order: the list to
+/// read before `an_airplane_is_one_machine_at_every_blueprint_extreme` is
+/// asked, which stops at the first.
+#[test]
+#[ignore = "a list to read while a craft is being drawn, not a guard"]
+fn probe_what_hangs_loose_on_an_airplane() {
+    let mut seen = std::collections::BTreeMap::new();
+    for Drawn { built, what, .. } in every_drawn() {
+        for (name, at, size) in touch::astray(&built) {
+            let flight = what.rsplit(' ').next().unwrap_or("");
+            let key = format!(
+                "{:.1?} {:.2?} {flight}",
+                (at * 10.0).round() / 10.0,
+                (size * 50.0).round() / 50.0
+            );
+            let one = seen
+                .entry(key)
+                .or_insert_with(|| (0, format!("{name} at {at:.3} size {size:.3}: {what}")));
+            one.0 += 1;
+        }
+    }
+    for (n, first) in seen.values() {
+        println!("LOOSE {n:4} {first}");
+    }
+}
+
+/// Which seeds fly what, for whoever wants a picture of it.
+#[test]
+#[ignore = "a list to read, not a guard"]
+fn probe_which_seeds_fly_what() {
+    for t in AirplaneType::ALL {
+        for flight in super::flight::Flight::of(t) {
+            let seeds: Vec<String> = seeds_of(t, 1500)
+                .filter(|&s| Orders::for_seed(s, t).flight == flight)
+                .map(|s| {
+                    let ctx = PartCtx::for_seed(s);
+                    let mood = Orders::for_seed(s, t).mood;
+                    let [o, w] = [ctx.ornateness.label(), ctx.wear.label()].map(|l| &l[..2]);
+                    format!("{s}:{mood:?}/{o}/{w}")
+                })
+                .take(14)
+                .collect();
+            println!("FLIES {} {flight:?}: {}", t.label(), seeds.join(" "));
+        }
+    }
+}
+
+/// What is drawn on her - loads, frames, paint, everything that is no
+/// primitive and so is in no box the other guards read - keeps out of every
+/// airscrew's blades, off the ground as she stands on her three wheels, and
+/// inside her wings' span and her box's nose, on whatever flight she is. A
+/// piece is told by the box it is drawn in, against the ring each airscrew's
+/// blades sweep, from the spinner to their tips. Cloth is read hanging still.
+#[test]
+fn what_is_drawn_on_her_keeps_out_of_her_airscrews_and_off_the_ground() {
+    for Drawn {
+        craft: t,
+        built,
+        plan,
+        what,
+    } in every_drawn()
+    {
+        let wheels = rolling_wheels(&built);
+        let (contact_z, ground) = (wheels[0].0.z, wheels[0].0.y - wheels[0].1);
+        let (sin, cos) = ground_deg(t).to_radians().sin_cos();
+        let whole = tree_bounds(&built).expect("she draws");
+        let screws: Vec<(Vec3, f32, f32)> = spinning(&built)
+            .into_iter()
+            .filter(|(g, _)| {
+                matches!(
+                    g.spin.as_ref().map(|s| &s.terms[0]),
+                    Some(SpinTerm::Speed { .. })
+                )
+            })
+            .map(|(g, at)| {
+                let GeneratorKind::Lathe { points, .. } = &g.children[0].kind else {
+                    panic!("{what}: the airscrew's first part is not its spinner");
+                };
+                let cap = points.iter().map(|p| p.radius.0).fold(0.0, f32::max);
+                let (at, reach) = airscrew_disc(g, at);
+                (at, reach, cap)
+            })
+            .collect();
+        let mut still = built.clone();
+        still.children.retain(|c| c.spin.is_none() || is_cloth(c));
+        for (name, lo, hi) in touch::boxes(&still) {
+            if !name.contains("Shape") {
+                continue;
+            }
+            // Her tail is down, so what stands aft of her mains is lower
+            // than it is drawn.
+            let low = (lo.y - ground) * cos + (lo.z - contact_z) * sin;
+            assert!(
+                low > 0.0,
+                "{what}: {name} at {lo:.3}..{hi:.3} is {:.3} m into the ground",
+                -low
+            );
+            assert!(
+                lo.x > whole.min.x - 0.01 && hi.x < whole.max.x + 0.01 && hi.z < whole.max.z + 0.01,
+                "{what}: {name} at {lo:.3}..{hi:.3} stands out past her wings or her nose"
+            );
+            for (at, reach, cap) in &screws {
+                let slab = plan.len(0.022);
+                let off =
+                    (at.truncate() - at.truncate().clamp(lo.truncate(), hi.truncate())).length();
+                // What is no further from the shaft than the spinner hides
+                // behind it, where no blade is.
+                let middle = ((lo + hi) / 2.0 - *at).truncate().length();
+                let hidden = middle + (hi - lo).truncate().max_element() / 2.0 <= *cap;
+                let clear = hi.z < at.z - slab || lo.z > at.z + slab || off > *reach || hidden;
+                assert!(
+                    clear,
+                    "{what}: {name} at {lo:.3}..{hi:.3} stands in the airscrew at {at:.3}"
+                );
+            }
+        }
     }
 }
 
 /// The tier ladder is real: each step of ornateness adds parts, wear adds
-/// none (#1616 recommendation 8 - wear is the kit's grime). On the high-wing
-/// and the biplane Adorned adds three - the high-wing a pitot and two steps,
-/// the biplane a pitot and two wing walks - and Ornate three more, two spats
-/// and a beacon; on the twin (#1625 Q-F) Adorned adds four - a pitot, an
-/// aerial mast and a wire from it to each fin - and Ornate three, a beacon
-/// and two tip tanks; and on the racer (#1629 Q-F) Adorned adds five - two
-/// race roundels, each a rim and a disc, and a pitot - and Ornate four, two
-/// winglets and two lit strips.
+/// none (#1616 recommendation 8 - wear is the kit's grime, and patches that
+/// are drawn, not hung). Two things are counted: what is hung on her, and the
+/// pieces that are drawn, whose drawings are bound into a few parts whatever is
+/// in them. Adorned adds drawn pieces on every type - the high-wing a pitot
+/// and two steps, the biplane a pitot and two wing walks, the twin (#1625 Q-F)
+/// a pitot and an aerial mast with its wires, the racer (#1629 Q-F) a pitot
+/// and what is painted on her race roundels, whose two rims and two discs are
+/// hung. Ornate hangs three more on the high-wing and the biplane, two spats
+/// and a beacon; three on the twin, a beacon and two tip tanks; and two on the
+/// racer, her winglets, with a lit strip drawn along each flank.
 #[test]
 fn ornateness_adds_parts_and_wear_does_not() {
     let ctx = PartCtx::for_seed(an_airplane_seed());
@@ -848,19 +1135,31 @@ fn ornateness_adds_parts_and_wear_does_not() {
         let count = |o: OrnatenessTier, w: WearTier| {
             let mut ctx = ctx;
             (ctx.ornateness, ctx.wear) = (o, w);
-            craft(t).build(&ctx, &plan).children.len()
+            let built = craft(t).build(&ctx, &plan);
+            let drawn = |c: &&Generator| matches!(c.kind, GeneratorKind::Shape { .. });
+            let books = built.children.iter().filter(drawn).count();
+            assert!(books <= 6, "{t:?}: {books} bound drawings on her root");
+            let mut still = built.clone();
+            still.children.retain(|c| drawn(&c) && !is_cloth(c));
+            (built.children.len() - books, touch::boxes(&still).len())
         };
         let plain = count(OrnatenessTier::Plain, WearTier::Pristine);
         let adorned = count(OrnatenessTier::Adorned, WearTier::Pristine);
         let ornate = count(OrnatenessTier::Ornate, WearTier::Pristine);
         let steps = match t {
-            AirplaneType::HighWing | AirplaneType::Biplane => (3, 3),
-            AirplaneType::Twin => (4, 3),
-            AirplaneType::Racer => (5, 4),
+            AirplaneType::Racer => (4, 2),
+            _ => (0, 3),
         };
-        assert_eq!((adorned - plain, ornate - adorned), steps, "{t:?}");
+        assert_eq!((adorned.0 - plain.0, ornate.0 - adorned.0), steps, "{t:?}");
+        assert!(
+            adorned.1 >= plain.1 + 3 && ornate.1 > adorned.1,
+            "{t:?}: {} drawn pieces plain, {} adorned, {} ornate",
+            plain.1,
+            adorned.1,
+            ornate.1
+        );
         for w in WearTier::ALL {
-            assert_eq!(count(OrnatenessTier::Plain, w), plain, "{t:?} {w:?}");
+            assert_eq!(count(OrnatenessTier::Plain, w).0, plain.0, "{t:?} {w:?}");
         }
     }
 }
@@ -987,10 +1286,15 @@ fn into_wing(wing: &Generator, p: Vec3) -> f32 {
 }
 
 /// The same for the fuselage, whose stations run nose to tail: how far into
-/// its drawn section at `p`'s station `p` stands, under 1 inside.
-fn into_fuselage(fuselage: &Generator, p: Vec3) -> f32 {
-    let section = fuselage.transform.scale.0[1];
-    let st = stations_of(fuselage);
+/// its section at `p`'s station `p` stands, under 1 inside. Off her plan, of
+/// which every piece she is cut into is a stretch.
+fn into_fuselage(plan: &FusePlan, p: Vec3) -> f32 {
+    let section = plan.section();
+    let st: Vec<(Vec3, f32)> = plan
+        .fuse_sweep(0.0)
+        .into_iter()
+        .map(|([x, y, z], r)| (Vec3::new(x, y * section, z), r))
+        .collect();
     let w = st
         .windows(2)
         .find(|w| w[0].0.z >= p.z && p.z >= w[1].0.z)
@@ -1005,10 +1309,14 @@ fn into_fuselage(fuselage: &Generator, p: Vec3) -> f32 {
 /// wing it stands in - read off the wings as drawn - and each cabane rod's
 /// head in the upper wing and its foot in the fuselage. One machine at every
 /// extreme says that each touches SOMETHING; this says that each touches
-/// what holds it up.
+/// what holds it up. The rods are drawn: their ends are read off the one list
+/// they are drawn from (`wings::rods`), and each is found in the drawing.
 #[test]
 fn a_biplanes_struts_and_wires_end_inside_her_wings() {
-    for Drawn { built, what, .. } in every_biplane() {
+    for Drawn {
+        built, plan, what, ..
+    } in every_biplane()
+    {
         let kids = &built.children;
         let wings: Vec<usize> = (0..kids.len())
             .filter(|&i| {
@@ -1021,24 +1329,32 @@ fn a_biplanes_struts_and_wires_end_inside_her_wings() {
             stations_of(upper)[7].0.y > stations_of(lower)[7].0.y,
             "{what}: the first wing is the lower"
         );
-        // The struts and the wires follow the wings, in the prototype's
-        // order: an interplane N a side, a cabane N a side, an X a side.
-        for (i, rod) in kids[wings[1] + 1..wings[1] + 17].iter().enumerate() {
-            let st = stations_of(rod);
-            assert_eq!(st.len(), 2, "{what}: rod {i} is a straight rod");
-            let (low, high) = if st[0].0.y < st[1].0.y {
-                (st[0].0, st[1].0)
-            } else {
-                (st[1].0, st[0].0)
-            };
+        // An interplane N, a cabane N and an X, a side each.
+        let rods = biplane::rods(&plan);
+        assert_eq!(rods.len(), 16, "{what}: {} struts and wires", rods.len());
+        let mut still = built.clone();
+        still.children.retain(|c| c.spin.is_none());
+        let pieces = touch::boxes(&still);
+        for (i, &(a, b, r)) in rods.iter().enumerate() {
+            let (a, b) = (Vec3::from(a), Vec3::from(b));
+            let (low, high) = if a.y < b.y { (a, b) } else { (b, a) };
+            // The box of a round rod stands out over the box of its ends by no
+            // more than its radius.
+            let near = |p: Vec3, q: Vec3| (p - q).abs().max_element() < r + 0.004;
+            assert!(
+                pieces.iter().any(|(name, lo, hi)| name.contains("Shape")
+                    && near(*lo, a.min(b))
+                    && near(*hi, a.max(b))),
+                "{what}: rod {i} from {low:.3} to {high:.3} is not drawn"
+            );
             let head = into_wing(upper, high);
             assert!(
                 head < 0.8,
                 "{what}: rod {i}'s head stands {head:.3} into the upper wing"
             );
-            let cabane = (6..12).contains(&i);
+            let cabane = (3..6).contains(&(i % 8));
             let (foot, holds, limit) = if cabane {
-                (into_fuselage(&kids[0], low), "fuselage", 0.97)
+                (into_fuselage(&plan, low), "fuselage", 0.97)
             } else {
                 (into_wing(lower, low), "lower wing", 0.8)
             };
@@ -1242,16 +1558,8 @@ fn a_twins_airscrews_turn_clear_of_her_fuselage_and_the_ground() {
         built, plan, what, ..
     } in every_twin()
     {
-        // The fuselage as drawn: its sweep's own vertices through its node.
-        let fuselage = &built.children[0];
-        let (place, scale) = (
-            Vec3::from(fuselage.transform.translation.0),
-            Vec3::from(fuselage.transform.scale.0),
-        );
-        let flank: Vec<Vec3> = crate::world_builder::primitive_outline(&fuselage.kind)
-            .into_iter()
-            .map(|p| place + p * scale)
-            .collect();
+        // The fuselage as drawn: its pieces' own vertices through their nodes.
+        let flank = fuselage_points(&built);
         let wheels = rolling_wheels(&built);
         let ground = wheels[0].0.y - wheels[0].1;
         let screws: Vec<(Vec3, f32)> = spinning(&built)
@@ -1454,7 +1762,7 @@ fn sweeps_drawn(built: &Generator, flat: f32) -> Vec<&Generator> {
 /// only rises.
 #[test]
 fn a_racers_airscrew_turns_clear_of_her_cowl_and_the_ground() {
-    use crate::world_builder::{primitive_outline, primitive_points};
+    use crate::world_builder::primitive_points;
     let mut tightest = (f32::MAX, f32::MAX);
     for Drawn {
         built, plan, what, ..
@@ -1477,16 +1785,10 @@ fn a_racers_airscrew_turns_clear_of_her_cowl_and_the_ground() {
             blades += 1;
         }
         assert_eq!(blades, 2, "{what}: a {blades}-blade airscrew");
-        // Her fuselage as drawn, within the disc: its sweep's own vertices
-        // through its node.
-        let fuselage = &built.children[0];
-        let (place, scale) = (
-            Vec3::from(fuselage.transform.translation.0),
-            Vec3::from(fuselage.transform.scale.0),
-        );
-        let cowl = primitive_outline(&fuselage.kind)
+        // Her fuselage as drawn, within the disc: its pieces' own vertices
+        // through their nodes.
+        let cowl = fuselage_points(&built)
             .into_iter()
-            .map(|p| place + p * scale)
             .filter(|p| (p.truncate() - at.truncate()).length() < reach)
             .map(|p| p.z)
             .fold(f32::MIN, f32::max);
@@ -1647,7 +1949,7 @@ fn a_racers_embers_leave_her_cooling_scoop() {
             .filter(|p| p.x.abs() < plan.len(0.25))
             .map(|p| p.z)
             .fold(f32::MAX, f32::min);
-        let keel = drawn_points(&built.children[0]);
+        let keel = fuselage_points(&built);
         for aura in [
             ParticleAura::NeonHaze,
             ParticleAura::ArcaneMotes,
@@ -1763,9 +2065,10 @@ fn every_lit_part_she_draws_shows() {
     let mut ctx = PartCtx::for_seed(seed);
     ctx.ornateness = OrnatenessTier::Ornate;
     for t in AirplaneType::ALL {
-        for bp in blueprints() {
+        for (n, bp) in blueprints().into_iter().enumerate() {
             let plan = craft(t).plan(&bp);
-            let shares = sight::lit_shares(&craft(t).build(&ctx, &plan));
+            let built = craft(t).build_out(&ctx, &plan, Orders::nth(t, n));
+            let shares = sight::lit_shares(&built);
             let what = format!(
                 "a {} m {}, girth {}, cabin {}",
                 bp.length,
@@ -1783,4 +2086,57 @@ fn every_lit_part_she_draws_shows() {
             }
         }
     }
+}
+
+/// No figure of hers is laid in a state's colours: white, red and blue, any
+/// two of them, are what the marks of flags and air forces are painted in, so
+/// a leaf in red on white or a sun in white on blue is somebody's. Whatever
+/// it is laid in instead can still be told from what it is on.
+#[test]
+fn no_figure_of_hers_is_in_the_colours_of_a_flag() {
+    use super::super::craftwork::{Coat, device::flags};
+    use super::fit::Paints;
+
+    let coat = |rgb| Coat::new(rgb, 0.5);
+    let [white, red, blue] = [[0.9, 0.88, 0.8], [0.6, 0.08, 0.06], [0.05, 0.08, 0.3]].map(coat);
+    let [yellow, dark] = [[0.9, 0.7, 0.1], [0.05, 0.05, 0.05]].map(coat);
+    for [a, b] in [[white, red], [white, blue], [red, blue]] {
+        assert!(flags(a, b) && flags(b, a));
+        assert!(!flags(a, a) && !flags(yellow, b) && !flags(dark, a));
+    }
+
+    let mut turned = 0;
+    for seed in airplane_seeds(2000) {
+        let ctx = PartCtx::for_seed(seed);
+        let t = AirplaneType::for_seed(seed);
+        // Her body, her second hue and the rest, and the biplane's wings.
+        macro_rules! hers {
+            ($c:expr) => {{
+                let c = $c;
+                let surfaces = [&c.body, &c.trim, &c.stripe, &c.metal, &c.dark, &c.lamp];
+                (
+                    Paints::new(surfaces, Orders::for_seed(seed, t).mood, ctx.ornateness),
+                    Coat::like(&c.trim),
+                )
+            }};
+        }
+        let (p, second) = match t {
+            AirplaneType::HighWing => hers!(airplane_colours(&ctx)),
+            AirplaneType::Biplane => hers!(biplane_colours(&ctx)),
+            AirplaneType::Twin => hers!(twin_colours(&ctx)),
+            AirplaneType::Racer => hers!(racer_colours(&ctx)),
+        };
+        let mut grounds = vec![p.body];
+        if t == AirplaneType::Biplane {
+            grounds.push(Coat::like(&biplane_colours(&ctx).wings));
+        }
+        for ground in grounds {
+            let on = p.on(ground);
+            let far = (on.luma() - ground.luma()).abs();
+            assert!(!flags(on, ground), "seed {seed}: {on:?} on {ground:?}");
+            assert!(far > 0.05, "seed {seed}: {on:?} on {ground:?} is lost");
+            turned += usize::from(flags(second, ground));
+        }
+    }
+    assert!(turned > 0, "no scheme needs the rule: it is not read");
 }

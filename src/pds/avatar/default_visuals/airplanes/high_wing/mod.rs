@@ -14,7 +14,11 @@
 //! and the airscrew; [`wing`] the wing, its struts and its lights; [`tail`]
 //! the stabiliser, the fin and the tail light; [`gear`] the mains and the
 //! tail wheel; and [`dressing`] the ladder of secondary masses by
-//! ornateness.
+//! ornateness. Her fuselage is cut open where her panes and her hatch are:
+//! [`cabin`] has the frames round them and what is seen through them,
+//! [`fittings`] what is painted on her and fixed to her, and [`stowage`]
+//! what she is out with today ([`flight`](super::flight)) - all three in
+//! drawings.
 //!
 //! # Where the port leaves the prototype, and why
 //!
@@ -23,8 +27,8 @@
 //! 1. The cheat line down each flank is the seeded ACCENT, where the
 //!    prototype drew it in the scheme's second hue - the fleet's identity
 //!    rule (#1365), as the helicopter's boom stripes are.
-//! 2. The cabin windows are the fleet's lit window - the tertiary's light -
-//!    held off her body's own colour (`livery::standing_off`), where the
+//! 2. The lamp in her cabin's roof and the dials are the fleet's lit window -
+//!    the tertiary's light - held off her body's own colour (`livery::standing_off`), where the
 //!    prototype picked one light per livery by eye.
 //! 3. The spinner stands 5 mm INTO the cowl's face, where the prototype hung
 //!    it 5 mm off it; and the tail wheel's leaf, the struts' feet and the
@@ -37,9 +41,12 @@
 //!    prototype's 70 asked past it - the runtime caps a speed term's rate
 //!    at four turns a second whatever its gain.
 
+mod cabin;
 mod dressing;
+mod fittings;
 mod fuselage;
 mod gear;
+mod stowage;
 mod tail;
 mod wing;
 
@@ -47,10 +54,15 @@ pub(crate) use fuselage::BLADE_PASS_HZ;
 
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
-use crate::seeded_defaults::{AirplaneBlueprint, ParticleAura};
+use crate::seeded_defaults::{AirplaneBlueprint, AirplaneType, ParticleAura};
 
 use super::super::Propulsion;
-use super::super::common::{cuboid, id_quat, prim, rod, sweep};
+use super::super::common::{cuboid, id_quat, prim, sweep};
+use super::super::craftwork::Work;
+use super::super::craftwork::air_loads::Shell;
+use super::super::craftwork::thrift;
+use super::fit::{COATS, Paints};
+use super::flight::Orders;
 use super::{
     AirplaneColours, AirplaneCraft, AirplaneFeel, AirplaneLayout, FusePlan, FuseProfile,
     airplane_colours, dim,
@@ -140,8 +152,12 @@ impl AirplaneCraft for HighWing {
         FusePlan::new(bp, PROFILE)
     }
 
-    fn build(&self, ctx: &PartCtx, plan: &FusePlan) -> Generator {
-        build_dressed(ctx, plan)
+    fn kind(&self) -> AirplaneType {
+        AirplaneType::HighWing
+    }
+
+    fn build_out(&self, ctx: &PartCtx, plan: &FusePlan, out: Orders) -> Generator {
+        build_dressed(ctx, plan, out)
     }
 
     fn feel(&self) -> AirplaneFeel {
@@ -207,31 +223,67 @@ impl AirplaneCraft for HighWing {
 /// under the wing, behind the mains.
 const BELLY_FX_Z: f32 = 0.40;
 
-/// The high-wing monoplane dressed for the tiers `ctx` carries - what
-/// [`HighWing::build`] draws, and what the guards sweep every tier through.
+/// One machine as every part of her reads her.
+type Fit<'a> = super::fit::Fit<'a, AirplaneColours>;
+
+/// The high-wing monoplane dressed for the tiers `ctx` carries and sent out
+/// on `out` - what [`HighWing::build_out`] draws, and what the guards sweep
+/// every tier, mood and flight through.
 ///
-/// The order is the prototype's, part for part, which is what lets a dump
-/// of this tree be checked node by node against it; the tier ladder comes
-/// after what the prototype drew.
-pub(super) fn build_dressed(ctx: &PartCtx, plan: &FusePlan) -> Generator {
+/// What is swept or turned, what carries a light and what turns is a prim, in
+/// the prototype's order; the rest is drawn and bound by what shares its
+/// coats.
+pub(super) fn build_dressed(ctx: &PartCtx, plan: &FusePlan, out: Orders) -> Generator {
     let c = airplane_colours(ctx);
+    let p = Paints::new(
+        [&c.body, &c.trim, &c.stripe, &c.metal, &c.dark, &c.lamp],
+        out.mood,
+        ctx.ornateness,
+    );
+    let k = plan.len(1.0);
+    let shell = Shell::new(&plan.fuse_sweep(0.0), plan.section(), super::FUSE_RES);
+    let f = Fit {
+        plan,
+        shell: &shell,
+        c: &c,
+        p: &p,
+        k,
+        room: k * plan.girth() / 1.18,
+        out,
+        wear: ctx.wear,
+        ornateness: ctx.ornateness,
+    };
+    let foils = fittings::Foils::new(plan);
     // Root: a hidden hub at the box's middle, buried in the cabin.
     let hub = dim(plan.len(HUB_CUBE));
     let mut root = prim(cuboid([hub; 3], c.dark.clone()), [0.0; 3], id_quat());
     let kids = &mut root.children;
-    fuselage::fuselage(kids, plan, &c);
+    fuselage::fuselage(kids, &f);
     fuselage::skins(kids, plan, &c);
-    fuselage::airscrew(kids, plan, &c);
+    fuselage::airscrew(kids, &f);
     fuselage::cowl_dressing(kids, plan, &c);
-    wing::wing(kids, plan, &c);
-    wing::struts(kids, plan, &c);
+    wing::wing(kids, plan, &c, &foils);
     gear::mains(kids, plan, &c);
     gear::tail_wheel(kids, plan, &c);
-    tail::stabiliser(kids, plan, &c);
+    tail::stabiliser(kids, plan, &c, &foils);
     tail::fin(kids, plan, &c);
     wing::lights(kids, plan, &c);
     tail::tail_light(kids, plan, &c);
     dressing::dress(kids, plan, &c, ctx.ornateness);
+    stowage::great(kids, &f, &foils);
+    super::trim::discs(kids, &f, plan.len(0.066), plan.len(0.100));
+
+    let [mut outside, mut works, mut inside, mut goods] = [(); 4].map(|()| Work::new());
+    fittings::wing_paint(&mut outside, &f, &foils);
+    fittings::tail_paint(&mut outside, &f, &foils);
+    fittings::skin(&mut works, &f);
+    fittings::works(&mut works, &f);
+    dressing::drawn(&mut works, &f);
+    cabin::frames(&mut works, &f);
+    cabin::cabin(&mut inside, &f);
+    stowage::hold(&mut inside, &f);
+    stowage::stow(&mut goods, &f, &foils);
+    kids.extend(thrift(&[outside, works, inside, goods], COATS));
     root
 }
 

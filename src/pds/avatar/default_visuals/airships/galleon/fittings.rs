@@ -671,7 +671,7 @@ fn wings(w: &mut Work, f: &Fit) {
         let mark = if f.world == World::Fjord {
             Coat::new([0.66, 0.33, 0.04], 0.75).clear_of(f.sail, light)
         } else {
-            strong.clear_of(f.sail, light)
+            device::worn(f.kit.mood, strong.clear_of(f.sail, light), f.sail)
         };
         // Ribs from edge to edge, bent over the cloth.
         for t in [0.28, 0.58, 0.88] {

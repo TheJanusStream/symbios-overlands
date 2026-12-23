@@ -23,6 +23,15 @@
 //! (#1629): a slim fuselage from a pointed electric cowl to a swept fin, a
 //! bubble canopy, a short low wing and spatted mains, with all nine of hers.
 //!
+//! What is swept or turned, what carries a light and what turns is a part of
+//! its own, as the prototypes had it. The rest is drawn, in the grammar the
+//! boats and the helicopters are drawn in: [`fit`] has the coats and the
+//! frame a type's drawings are made in, [`foil`] reads a wing, a stabiliser
+//! or a fin so that paint can lie on it, [`trim`] is what all four are
+//! trimmed with, and [`flight`] says what she is up to today. Windows, dials
+//! and lit strips are drawn too, in the seed's own light; what lights the
+//! ground around her stays a part.
+//!
 //! # Where an airplane sits
 //!
 //! On her three wheels, tail-down as a taildragger stands - the high-wing and
@@ -47,9 +56,13 @@
 //! seeded gait writes the airship's heave and nose wander to zero.
 
 mod biplane;
+mod fit;
+mod flight;
+mod foil;
 mod high_wing;
 mod plan;
 mod racer;
+mod trim;
 mod twin;
 
 /// The biplane's (Hz): what her radial voice thrums at (#1623 Q-H).
@@ -77,7 +90,8 @@ pub(crate) use crate::pds::avatar::livery::{
 
 use super::Propulsion;
 use super::assemble::apply_travel_pose;
-use super::common::{id_quat, prim, spine, with_cut};
+use super::common::{id_quat, prim, sweep, with_cut};
+use flight::Orders;
 
 /// The gate every seeded craft drives through - one home, in the module that
 /// owns them all (#1382).
@@ -96,8 +110,12 @@ fn dim(v: f32) -> f32 {
 
 /// The facets round the fuselage's section, and round a skin's - a skin's
 /// are finer, so its cut edges stay crisp against the fuselage.
-const FUSE_RES: u32 = 28;
+const FUSE_RES: u32 = 24;
 const SKIN_RES: u32 = 32;
+
+/// How many rings a run of the fuselage is drawn in from one station to the
+/// next.
+const FUSE_SAMPLES: u32 = 4;
 
 /// A sweep over the fuselage's own stations, `proud` (prototype metres)
 /// over it, with the fuselage's section scale - every type's fuselage, and
@@ -109,7 +127,7 @@ fn over_fuselage(
     material: SovereignMaterialSettings,
 ) -> Generator {
     let mut g = prim(
-        spine(&plan.fuse_sweep(proud), res, material),
+        sweep(&plan.fuse_sweep(proud), res, FUSE_SAMPLES, material),
         [0.0; 3],
         id_quat(),
     );
@@ -134,9 +152,17 @@ fn skin(
     // fraction.
     let (t0, t1) = (plan.along(z1), plan.along(z0));
     for &band in bands {
-        let mut g = over_fuselage(plan, proud, SKIN_RES, material.clone());
         let (a, b) = band.unwrap_or((0.0, 1.0));
-        g.kind = with_cut(g.kind, [a, b], [t0, t1], 0.0);
+        // A band has its share of the facets: the cut spends them all on it.
+        let res = match band {
+            Some(_) => ((SKIN_RES as f32 * (b - a)).ceil() as u32).max(3),
+            None => FUSE_RES,
+        };
+        let mut g = over_fuselage(plan, proud, res, material.clone());
+        // Open inside, or a band is a wedge down to the axis and shows in the
+        // cabin.
+        let hollow = if band.is_some() { 0.94 } else { 0.0 };
+        g.kind = with_cut(g.kind, [a, b], [t0, t1], hollow);
         kids.push(g);
     }
 }
@@ -217,9 +243,17 @@ pub(super) trait AirplaneCraft {
     /// This type's fuselage at the seeded blueprint's proportions.
     fn plan(&self, bp: &AirplaneBlueprint) -> FusePlan;
 
-    /// Draw her, nose `+Z`, in true metres, her box's middle at the origin.
-    /// The caller owns the root pose.
-    fn build(&self, ctx: &PartCtx, plan: &FusePlan) -> Generator;
+    /// Which type this is: what her orders are drawn for.
+    fn kind(&self) -> AirplaneType;
+
+    /// Draw her, nose `+Z`, in true metres, her box's middle at the origin,
+    /// with what `out` sends her out with. The caller owns the root pose.
+    fn build_out(&self, ctx: &PartCtx, plan: &FusePlan, out: Orders) -> Generator;
+
+    /// The same, on the orders of `ctx`'s seed.
+    fn build(&self, ctx: &PartCtx, plan: &FusePlan) -> Generator {
+        self.build_out(ctx, plan, Orders::for_seed(ctx.seed, self.kind()))
+    }
 
     /// How she flies.
     fn feel(&self) -> AirplaneFeel;

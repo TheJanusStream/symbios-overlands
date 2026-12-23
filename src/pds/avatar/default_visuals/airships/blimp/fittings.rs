@@ -114,7 +114,7 @@ fn tail(w: &mut Work, f: &Fit, envelope: &Canvas) {
     let [half, span, chord] = FIN_HALF.map(|v| v * k);
     let fin = Coat::like(&f.c.fins);
     let [strong, light] = World::of(f.kit).pair();
-    let mark = strong.clear_of(fin, light);
+    let mark = device::worn(f.kit.mood, strong.clear_of(fin, light), fin);
     for deg in [-45.0f32, 45.0, 135.0, -135.0] {
         let r = deg.to_radians();
         let out = Vec3::new(-r.sin(), r.cos(), 0.0);

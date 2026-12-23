@@ -241,7 +241,11 @@ pub(super) fn stow(w: &mut Work, f: &Fit) {
         Sortie::Band => {
             let mark = device::figure(
                 f.out.mood,
-                f.p.accent.clear_of(stock::LIME, f.p.dark),
+                device::worn(
+                    f.out.mood,
+                    f.p.accent.clear_of(stock::LIME, f.p.dark),
+                    stock::LIME,
+                ),
                 0.066,
             );
             let drum = bass_drum(GAY[2], stock::BRASS, &mark, 0.108);

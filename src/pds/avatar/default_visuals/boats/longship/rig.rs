@@ -423,6 +423,10 @@ pub(super) fn figure(w: &mut Work, f: &Fit, cloth: &Cloth) {
         return;
     }
     let half = 0.315 * f.k;
+    let mark = match f.kind.folk {
+        Folk::Classical => device::worn(Mood::Regal, f.p.mark, Coat::like(&f.c.sail)),
+        _ => f.p.mark,
+    };
     for face in [1.0f32, -1.0] {
         // Where each of its pieces lies: flat on a round belly, it is held
         // there by a stitch through its middle.
@@ -437,16 +441,16 @@ pub(super) fn figure(w: &mut Work, f: &Fit, cloth: &Cloth) {
             (at, out)
         };
         let one = match f.kind.folk {
-            Folk::Norse => boat_loads::wyrm(f.p.mark, half, on),
-            Folk::Fey => device::laid(Mood::NorseFey, f.p.mark, half, on),
-            Folk::Knightly => device::laid(Mood::Martial, f.p.mark, half, on),
-            Folk::Classical => device::laid(Mood::Regal, f.p.mark, half, on),
+            Folk::Norse => boat_loads::wyrm(mark, half, on),
+            Folk::Fey => device::laid(Mood::NorseFey, mark, half, on),
+            Folk::Knightly => device::laid(Mood::Martial, mark, half, on),
+            Folk::Classical => device::laid(Mood::Regal, mark, half, on),
         };
         w.put(&one, Vec3::ZERO, Quat::IDENTITY);
         for (at, out) in stitches.into_inner() {
             let up = (Vec3::Y - out * out.y).normalize_or(Vec3::Y);
             let at = (at - out * 0.004).to_array();
-            w.block_turned(f.p.mark, [0.008, 0.008, 0.012], at, faced(up, out));
+            w.block_turned(mark, [0.008, 0.008, 0.012], at, faced(up, out));
         }
     }
 }

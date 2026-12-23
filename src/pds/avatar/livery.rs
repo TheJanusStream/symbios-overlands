@@ -4603,8 +4603,6 @@ pub(crate) struct TwinColours {
     /// **Identity.** The cheat line down each flank: the coachline's rule,
     /// held clear of the body it lies on.
     pub(crate) stripe: SovereignMaterialSettings,
-    /// The windscreen and the cockpit's side windows.
-    pub(crate) glass: SovereignMaterialSettings,
     /// The cabin windows: the tertiary's light, standing off her body.
     pub(crate) lamp: SovereignMaterialSettings,
     /// The airscrews and their spinners, the gear legs and hubs, the tail
@@ -4631,7 +4629,8 @@ pub(crate) fn twin_colours(ctx: &PartCtx) -> TwinColours {
         body,
         trim,
         stripe,
-        glass,
+        // Her panes are open, with frames and a glint.
+        glass: _,
         lamp,
         metal,
         dark,
@@ -4644,7 +4643,6 @@ pub(crate) fn twin_colours(ctx: &PartCtx) -> TwinColours {
         body,
         trim,
         stripe,
-        glass,
         lamp,
         metal,
         dark,
@@ -7360,7 +7358,8 @@ mod tests {
     /// and stand off her body; her nav, tail and beacon lights are lamps;
     /// her cheat line is the seed's accent through [`trim`], lit exactly
     /// when the kit is luminous and off her body otherwise; and everything
-    /// else is paint.
+    /// else is paint. Her windscreen is an opening with a drawn frame, and has
+    /// no surface to ask.
     #[test]
     fn a_twins_windows_lights_and_cheat_line_read_on_every_scheme() {
         let (mut lit, mut dark) = (0, 0);
@@ -7373,7 +7372,6 @@ mod tests {
                 for (what, m) in [
                     ("body", &c.body),
                     ("cowls and rudders", &c.trim),
-                    ("windscreen", &c.glass),
                     ("airscrews and gear", &c.metal),
                     ("engine faces and tyres", &c.dark),
                 ] {

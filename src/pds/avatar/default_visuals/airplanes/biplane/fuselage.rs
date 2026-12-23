@@ -1,7 +1,7 @@
-//! The fuselage: the one sweep and the skins laid on it - the cheat line,
-//! and the two open cockpits, each a lit well with a leather lip at its
-//! back and a windscreen ahead - the radial in its open cowl ring, the
-//! exhaust stack behind the ring and the airscrew ahead of it.
+//! The fuselage: the one sweep, cut open where her two cockpits are
+//! ([`super::cockpits`] has what is in them), the cheat line laid on it, the
+//! radial in its open cowl ring, the exhaust stack behind the ring and the
+//! airscrew ahead of it.
 //!
 //! The skins are the family's ([`skin`]): second sweeps over the fuselage's
 //! own stations, trimmed fore and aft by arc length and round the section
@@ -17,30 +17,26 @@ use super::super::super::common::{
     cuboid, cylinder, id_quat, lathe, prim, quat_mul, quat_x, quat_xyzw, quat_y, quat_z, sphere,
     with_cut, with_shape,
 };
-use super::super::{BiplaneColours, FUSE_RES, FusePlan, MIN_DIM, dim, over_fuselage, skin};
-use super::hub;
+use super::super::super::craftwork::bound;
+use super::super::{BiplaneColours, FusePlan, dim, skin, trim};
+use super::{Fit, hub};
 
 /// The two cockpits' runs, front then rear (prototype frame).
-const COCKPITS: [(f32, f32); 2] = [(0.50, 0.78), (0.14, 0.42)];
+pub(super) const COCKPITS: [(f32, f32); 2] = [(0.50, 0.78), (0.14, 0.42)];
 
-/// A windscreen's width and height, how far ahead of its cockpit it stands
-/// and how far it leans back (degrees) - its bottom edge in the crown
-/// (prototype frame).
-const WIND_W: f32 = 0.17;
-const WIND_H: f32 = 0.06;
-const WIND_AHEAD: f32 = 0.03;
-const WIND_TILT_DEG: f32 = 35.0;
+/// How far up her flank a cockpit's sides are (radians over its widest).
+pub(super) const RIM: f32 = 0.78;
 
 /// The radial (prototype frame): its crankcase's station and radius, its
 /// cylinders' ring, radius and length - each at girth 1, growing with her -
 /// and the cowl ring's two ends, radius at girth 1 and bore.
-const CRANK_Z: f32 = 1.40;
+pub(super) const CRANK_Z: f32 = 1.40;
 const CRANK_R: f32 = 0.085;
-const CYLINDERS: u32 = 7;
-const CYL_RING: f32 = 0.125;
-const CYL_R: f32 = 0.032;
-const CYL_LEN: f32 = 0.10;
-const COWL_Z: [f32; 2] = [1.30, 1.50];
+pub(super) const CYLINDERS: u32 = 7;
+pub(super) const CYL_RING: f32 = 0.125;
+pub(super) const CYL_R: f32 = 0.032;
+pub(super) const CYL_LEN: f32 = 0.10;
+pub(super) const COWL_Z: [f32; 2] = [1.30, 1.50];
 pub(super) const COWL_R: f32 = 0.235;
 const COWL_HOLLOW: f32 = 0.86;
 
@@ -91,9 +87,24 @@ const EXHAUST_RAKE_DEG: f32 = 30.0;
 const EXHAUST_LEN: f32 = 0.12;
 const EXHAUST_X: f32 = 0.07;
 
-/// The fuselage: one sweep, crankcase to tail post.
-pub(super) fn fuselage(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColours) {
-    kids.push(over_fuselage(plan, 0.0, FUSE_RES, c.body.clone()));
+/// The fuselage: one sweep, crankcase to tail post, with two holes in her
+/// decking. The first piece is what lies aft of them; then the tub under
+/// them, the bridge between them, and her nose, where the root's hub hides.
+pub(super) fn fuselage(kids: &mut Vec<Generator>, f: &Fit) {
+    let [(front_aft, front_fore), (rear_aft, rear_fore)] = COCKPITS;
+    let lap = 0.008;
+    let all = [-FRAC_PI_2, FRAC_PI_2];
+    for (aft, fore, up) in [
+        (-3.0, rear_aft, all),
+        (rear_aft - lap, front_fore + lap, [-FRAC_PI_2, RIM]),
+        (rear_fore, front_aft, [RIM, FRAC_PI_2]),
+        (front_fore, 3.0, all),
+    ] {
+        kids.push(
+            f.shell
+                .cut([f.z(aft), f.z(fore)], up, 0.0, f.c.body.clone()),
+        );
+    }
 }
 
 /// The cheat line: a stripe down each flank, firewall to tail - the seed's
@@ -109,60 +120,17 @@ pub(super) fn skins(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColou
     );
 }
 
-/// The two open cockpits in tandem (#1623 Q-A), front then rear: each a
-/// well in her decking lit with the fleet's window light - the instruments'
-/// glow washing the cockpit - a small windscreen ahead of it, raked back,
-/// and a leather lip across its back edge.
-pub(super) fn cockpits(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColours) {
-    for (z0, z1) in COCKPITS {
-        skin(kids, plan, (z0, z1), &[Some((0.17, 0.33))], &c.lamp, 0.004);
-        let z = z1 + WIND_AHEAD;
-        kids.push(prim(
-            cuboid(
-                [plan.len(WIND_W), plan.len(WIND_H), dim(plan.len(MIN_DIM))],
-                c.glass.clone(),
-            ),
-            plan.at(0.0, plan.crown(z) + WIND_H * 0.4, z),
-            quat_xyzw(quat_x(-WIND_TILT_DEG.to_radians())),
-        ));
-        skin(
-            kids,
-            plan,
-            (z0 - 0.02, z0),
-            &[Some((0.16, 0.34))],
-            &c.leather,
-            0.010,
-        );
-    }
-}
-
-/// The radial (#1623 Q-C): a crankcase at the nose, seven cylinders round
-/// it, and the cowl ring round them in the trim colour, open at its middle
-/// so the cylinders show.
+/// The radial (#1623 Q-C): a crankcase at the nose and the cowl ring in the
+/// trim colour, open at its middle so that the seven cylinders between them
+/// show, which are drawn ([`super::fittings::works`]).
 pub(super) fn radial(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColours) {
     let (_, yc, _) = plan.stations().next().expect("the fuselage has stations");
     let g = plan.girth();
     kids.push(prim(
-        sphere(plan.len(CRANK_R * g), 3, c.metal.clone()),
+        sphere(plan.len(CRANK_R * g), 2, c.metal.clone()),
         plan.at(0.0, yc, CRANK_Z),
         id_quat(),
     ));
-    let ring = CYL_RING * g;
-    for k in 0..CYLINDERS {
-        // A cylinder stands on its +Y; turned about +Z by its own angle
-        // less a quarter turn, it points out from the crankcase.
-        let a = FRAC_PI_2 + k as f32 * 2.0 * PI / CYLINDERS as f32;
-        kids.push(prim(
-            cylinder(
-                plan.len(CYL_R * g),
-                plan.len(CYL_LEN * g),
-                10,
-                c.dark.clone(),
-            ),
-            plan.at(ring * a.cos(), yc + ring * a.sin(), CRANK_Z),
-            quat_xyzw(quat_z(a - FRAC_PI_2)),
-        ));
-    }
     let [aft, fore] = COWL_Z;
     kids.push(prim(
         with_cut(
@@ -220,7 +188,8 @@ pub(super) fn exhaust_mouth(plan: &FusePlan) -> (f32, f32, f32) {
 /// The airscrew on a hidden hub ahead of the cowl ring: the hubcap, two
 /// long wooden blades along `y` and the shaft back into the crankcase,
 /// turning about `z` with her speed and idling at rest.
-pub(super) fn airscrew(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColours) {
+pub(super) fn airscrew(kids: &mut Vec<Generator>, f: &Fit) {
+    let (plan, c) = (f.plan, f.c);
     let (_, yc, _) = plan.stations().next().expect("the fuselage has stations");
     let cap: Vec<(f32, f32)> = HUBCAP
         .iter()
@@ -267,6 +236,15 @@ pub(super) fn airscrew(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneCo
         [0.0, 0.0, -plan.len(SHAFT_LEN * 0.5)],
         along,
     ));
+    let tip = plan.len(BLADE_OUT + BLADE[1] / 2.0);
+    let chord = plan.len(BLADE[0] * (1.0 - 0.8 * BLADE_TAPER));
+    let drawn = trim::blades(
+        f,
+        2,
+        [tip, chord, dim(plan.len(BLADE[2]))],
+        (BLADE_PITCH_DEG.to_radians(), 0.0),
+    );
+    parts.extend(bound(&[drawn]));
     let mut screw = hub(plan, plan.at(0.0, yc, PROP_Z), c);
     screw.children = parts;
     screw.spin = Some(Spin::about(

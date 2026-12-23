@@ -18,6 +18,7 @@ use crate::pds::types::Fp3;
 use crate::pds::{Fp, Spin, SpinTerm};
 
 use super::super::super::common::{cylinder, id_quat, prim, quat_xyzw, quat_z, sweep, torus};
+use super::super::trim::Rod;
 use super::super::{FusePlan, MIN_DIM, RacerColours, dim};
 use super::{MAIN_X, MAIN_Z, TAIL_R, TAIL_Z, WHEEL_R, hub, tail_wheel_y};
 
@@ -29,15 +30,13 @@ const MAIN_HUB_W: f32 = 0.07;
 
 /// A main leg (prototype frame): its top a little aft of the axle's
 /// station, over the belly there and in from the flank; its foot inboard of
-/// the wheel's middle and over its axle, in the hub; its radius, and its
-/// facets - the prototype's.
+/// the wheel's middle and over its axle, in the hub; and its radius.
 const LEG_TOP_AFT: f32 = 0.03;
 const LEG_TOP_RISE: f32 = 0.03;
 const LEG_TOP_IN: f32 = 0.02;
 const LEG_FOOT_IN: f32 = 0.025;
 const LEG_FOOT_RISE: f32 = 0.005;
 const LEG_R: f32 = 0.018;
-const LEG_RES: u32 = 10;
 
 /// A spat (prototype frame): its stations `(dz from the axle, rise over the
 /// axle, radius)` nose to tail, a true racer's, drawn [`SPAT_SCALE`] as large
@@ -117,30 +116,34 @@ fn wheel(
     roller
 }
 
-/// The mains, port (`+X`) first: on each side a spring leg from her belly
-/// down and out to the wheel's hub, a tyre that rolls with her, and its spat.
-pub(super) fn mains(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColours) {
+/// The mains' legs, port (`+X`) first: a spring each side from her belly down
+/// and out to the wheel's hub. Drawn (`fittings::skin`).
+pub(super) fn legs(plan: &FusePlan) -> [Rod; 2] {
     // The leg's top, rigid off the axle's station: the belly read where it
     // is drawn.
     let top_z = plan.unstretch(plan.stretch(MAIN_Z) + LEG_TOP_AFT);
     let top_y = plan.sill(top_z) + LEG_TOP_RISE;
     let top_x = plan.flank(top_z, top_y) - LEG_TOP_IN;
-    let leg_r = dim(plan.len(LEG_R));
+    [1.0f32, -1.0].map(|side| {
+        let foot_x = side * (MAIN_X - LEG_FOOT_IN);
+        (
+            plan.at_off(side * top_x, top_y, MAIN_Z, LEG_TOP_AFT),
+            plan.at(foot_x, WHEEL_R + LEG_FOOT_RISE, MAIN_Z),
+            dim(plan.len(LEG_R)),
+        )
+    })
+}
+
+/// The mains, port (`+X`) first: a tyre that rolls with her, and its spat.
+pub(super) fn mains(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColours) {
     for side in [1.0f32, -1.0] {
         let x = side * MAIN_X;
-        let top = plan.at_off(side * top_x, top_y, MAIN_Z, LEG_TOP_AFT);
-        let foot = plan.at(x - side * LEG_FOOT_IN, WHEEL_R + LEG_FOOT_RISE, MAIN_Z);
-        kids.push(prim(
-            sweep(&[(top, leg_r), (foot, leg_r)], LEG_RES, 2, c.metal.clone()),
-            [0.0; 3],
-            id_quat(),
-        ));
         kids.push(wheel(
             plan,
             plan.at(x, WHEEL_R, MAIN_Z),
             (WHEEL_R, TYRE_TUBE),
             (MAIN_HUB_R, MAIN_HUB_W, 14),
-            (10, 20),
+            (8, 16),
             c,
         ));
         // Drawn narrower than tall by its node's x scale: the x is divided
@@ -153,7 +156,7 @@ pub(super) fn mains(kids: &mut Vec<Generator>, plan: &FusePlan, c: &RacerColours
                 ([px / SPAT_FLAT, py, pz], plan.len(r * SPAT_SCALE))
             })
             .collect();
-        let mut g = prim(sweep(&spat, 20, 5, c.trim.clone()), [0.0; 3], id_quat());
+        let mut g = prim(sweep(&spat, 18, 2, c.trim.clone()), [0.0; 3], id_quat());
         g.transform.scale = Fp3([SPAT_FLAT, 1.0, 1.0]);
         kids.push(g);
     }

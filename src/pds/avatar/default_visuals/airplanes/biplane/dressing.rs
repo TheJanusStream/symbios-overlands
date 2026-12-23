@@ -12,25 +12,36 @@ use crate::pds::generator::Generator;
 use crate::pds::types::Fp3;
 use crate::seeded_defaults::OrnatenessTier;
 
-use super::super::super::common::{cuboid, id_quat, prim, rod, sphere, sweep, with_cut};
+use super::super::super::common::{id_quat, prim, sphere, sweep, with_cut};
+use super::super::super::craftwork::Work;
 use super::super::{BiplaneColours, FusePlan, MIN_DIM, dim};
 use super::tail::{BEACON_OVER, fin_top};
-use super::{CHORD, LOWER_LE, MAIN_Z, TRACK, UPPER_LE, WHEEL_R, half_thick, lower_y};
+use super::{CHORD, Fit, LOWER_LE, MAIN_Z, TRACK, UPPER_LE, WHEEL_R, half_thick, lower_y};
 
+/// What of it is a node of its own.
 pub(super) fn dress(
     kids: &mut Vec<Generator>,
     plan: &FusePlan,
     c: &BiplaneColours,
     ornateness: OrnatenessTier,
 ) {
-    if ornateness == OrnatenessTier::Plain {
-        return;
-    }
-    pitot(kids, plan, c);
-    wing_walks(kids, plan, c);
     if ornateness == OrnatenessTier::Ornate {
         spats(kids, plan, c);
         beacon(kids, plan, c);
+    }
+}
+
+/// What of it is drawn.
+pub(super) fn drawn(w: &mut Work, f: &Fit) {
+    if f.adorned() {
+        w.rod(
+            f.p.metal,
+            pitot(f.plan)[0],
+            pitot(f.plan)[1],
+            dim(f.plan.len(MIN_DIM)),
+            0.0,
+        );
+        wing_walks(w, f);
     }
 }
 
@@ -42,7 +53,7 @@ const PITOT_AHEAD: f32 = 0.12;
 
 /// A pitot tube on the port (her left, `+X`) front interplane post, pointing
 /// ahead past the upper wing's leading edge - its root in the post.
-fn pitot(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColours) {
+fn pitot(plan: &FusePlan) -> [[f32; 3]; 2] {
     let [foot, _, head, _] = super::wings::post_ends(plan, 1.0);
     let root: [f32; 3] = std::array::from_fn(|i| foot[i] + (head[i] - foot[i]) * PITOT_UP);
     let tip = [
@@ -50,7 +61,7 @@ fn pitot(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColours) {
         root[1],
         plan.at_off(0.0, 0.0, UPPER_LE, PITOT_AHEAD)[2],
     ];
-    kids.push(rod(root, tip, dim(plan.len(MIN_DIM)), c.metal.clone()));
+    [root, tip]
 }
 
 /// A wing walk's size (span, depth, chord), how far out of the flank it
@@ -66,25 +77,23 @@ const WALK_FLANK_AT: f32 = 0.2;
 
 /// A dark wing walk on each lower wing root, beside the fuselage, sunk to
 /// half its depth in the wing's crown at its mid-chord.
-fn wing_walks(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColours) {
+fn wing_walks(w: &mut Work, f: &Fit) {
+    let plan = f.plan;
     // The flank is read where the walk is drawn: rigidly off the lower
     // wing's stretched edge (`unstretch`).
     let z = plan.unstretch(plan.stretch(LOWER_LE) - CHORD * 0.5);
     let out = plan.flank(z, lower_y(plan, WALK_FLANK_AT)) + WALK_OUT;
     for side in [-1.0f32, 1.0] {
-        kids.push(prim(
-            cuboid(
-                [plan.len(WALK[0]), dim(plan.len(WALK[1])), plan.len(WALK[2])],
-                c.dark.clone(),
-            ),
+        w.block(
+            f.p.dark,
+            [plan.len(WALK[0]), dim(plan.len(WALK[1])), plan.len(WALK[2])],
             plan.at_off(
                 side * out,
                 lower_y(plan, out) + half_thick() - WALK_SINK,
                 LOWER_LE,
                 -CHORD * 0.5,
             ),
-            id_quat(),
-        ));
+        );
     }
 }
 
@@ -118,7 +127,7 @@ fn spats(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColours) {
         // the same whichever way round the sweep's frame turns.
         let mut g = prim(
             with_cut(
-                sweep(&points, 20, 6, c.body.clone()),
+                sweep(&points, 20, 3, c.body.clone()),
                 [0.0, 0.5],
                 [0.0, 1.0],
                 0.0,
@@ -135,7 +144,7 @@ fn spats(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColours) {
 fn beacon(kids: &mut Vec<Generator>, plan: &FusePlan, c: &BiplaneColours) {
     let (y, z) = fin_top(plan);
     kids.push(lights::strobe(prim(
-        sphere(dim(plan.len(0.018)), 3, c.beacon.clone()),
+        sphere(dim(plan.len(0.018)), 2, c.beacon.clone()),
         plan.at(0.0, y + BEACON_OVER, z),
         id_quat(),
     )));

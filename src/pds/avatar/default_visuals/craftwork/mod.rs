@@ -23,6 +23,8 @@
 //!   runabout, the roadster and the cyclecar.
 //! - [`air_loads`]: what a helicopter or an airplane carries beside, and the
 //!   shell one looks into.
+//! - [`plane_loads`]: what an airplane carries on her wings and in her cabin,
+//!   and who flies with her.
 //! - [`sky_loads`]: what only an airship does.
 //! - [`device`]: the painted figure of each mood group, for a transom, a
 //!   door, a cheek or a sail.
@@ -45,6 +47,7 @@ pub(super) mod lamp;
 pub(super) mod land_loads;
 pub(super) mod load;
 pub(super) mod machine_loads;
+pub(super) mod plane_loads;
 pub(super) mod planked;
 pub(super) mod ropework;
 pub(super) mod sail;

@@ -1,6 +1,6 @@
 //! The helicopter family's guards (#1614): the boats' and the skiffs' set
 //! for a rotorcraft - one machine at every blueprint extreme, the sanitiser
-//! round trip, a third of the record budget, determinism, the gate - and the
+//! round trip, the share of the record budget, determinism, the gate - and the
 //! ones a rotorcraft adds: the box holds her fuselage and rests on her
 //! skids, her rotors turn at the agreed rates and sweep clear of her and of
 //! each other, her aura leaves her stack, and every lit part she draws shows

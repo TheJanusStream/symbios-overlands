@@ -79,7 +79,7 @@ impl Paints {
             frame: metal.clear_of(body, dark),
             glass: Coat::like(glass),
             glint: Coat::new([0.80, 0.88, 0.92], 0.25),
-            figure: gilt.clear_of(body, dark),
+            figure: device::worn(mood, gilt.clear_of(body, dark), body),
             cabin: Cabin {
                 hide,
                 piping: stock::LIME.clear_of(hide, dark),

@@ -1,6 +1,7 @@
-//! The fuselage: the one sweep, the skins laid on it - the cheat line, the
-//! cowl's nose ring, the windscreen and the lit cabin windows - the airscrew
-//! on its spinner, and the cowl's exhaust stack and cylinder heads.
+//! The fuselage: the one sweep, cut open where she is glazed and where her
+//! hold is, the skins laid on it - the cheat line and the cowl's painted nose -
+//! the airscrew on its spinner, and the cowl's exhaust stack and cylinder
+//! heads.
 //!
 //! # Skins are laid on the fuselage's own stations
 //!
@@ -15,6 +16,8 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
+use bevy::math::Vec3;
+
 use crate::pds::generator::Generator;
 use crate::pds::sanitize::limits::MAX_SPIN_RATE_DEG;
 use crate::pds::{Fp, Spin, SpinTerm};
@@ -22,8 +25,9 @@ use crate::pds::{Fp, Spin, SpinTerm};
 use super::super::super::common::{
     cuboid, cylinder, lathe, prim, quat_mul, quat_x, quat_xyzw, quat_y, quat_z, with_shape,
 };
-use super::super::{AirplaneColours, FUSE_RES, FusePlan, dim, over_fuselage, skin};
-use super::hub;
+use super::super::super::craftwork::{along, bound};
+use super::super::{AirplaneColours, FusePlan, dim, skin, trim};
+use super::{Fit, hub};
 
 /// How far the airscrew's hub stands INTO the cowl's face, and the
 /// spinner's length ahead of it (prototype frame) - together, where her
@@ -54,45 +58,67 @@ const EXHAUST_RAKE_DEG: f32 = 30.0;
 const EXHAUST_LEN: f32 = 0.12;
 const EXHAUST_X: f32 = 0.07;
 
-/// The fuselage: one sweep, spinner to tail post.
-pub(super) fn fuselage(kids: &mut Vec<Generator>, plan: &FusePlan, c: &AirplaneColours) {
-    kids.push(over_fuselage(plan, 0.0, FUSE_RES, c.body.clone()));
+/// Where her panes end: aft at the cabin's bulkhead, fore at the cowl, and
+/// between them the posts of her doors and the one the windscreen meets the
+/// wing at (stations, prototype frame).
+pub(super) const BULKHEAD: f32 = 0.10;
+pub(super) const POST: f32 = 0.455;
+pub(super) const PILLAR: f32 = 0.80;
+pub(super) const FACE: f32 = 1.06;
+
+/// Under and over them: the sill, clear of the cheat line, and the eave, in
+/// radians over the flank.
+pub(super) const SILL: f32 = 0.50;
+pub(super) const EAVE: f32 = 1.13;
+
+/// Where her nose's paint begins.
+const RING: f32 = 1.33;
+
+/// The mouth of the hold in her decking, and how far up her flank its sides
+/// are.
+pub(super) const HOLD: [f32; 2] = [-0.44, -0.06];
+pub(super) const RIM: f32 = 0.72;
+
+/// The fuselage: one sweep, spinner to tail post, in the pieces that are
+/// covered. The first is what lies aft of her hold; then the tub under it,
+/// the bulkhead between it and her cabin, where the root's hub hides, the
+/// tub of the cabin, its roof and her cowl.
+pub(super) fn fuselage(kids: &mut Vec<Generator>, f: &Fit) {
+    let lap = 0.008;
+    let all = [-FRAC_PI_2, FRAC_PI_2];
+    for (aft, fore, up) in [
+        (-3.0, HOLD[0], all),
+        (HOLD[0] - lap, HOLD[1] + lap, [-FRAC_PI_2, RIM]),
+        (HOLD[1], BULKHEAD, all),
+        (BULKHEAD - lap, FACE + lap, [-FRAC_PI_2, SILL]),
+        (BULKHEAD - lap, PILLAR, [EAVE, FRAC_PI_2]),
+        (FACE, RING, all),
+    ] {
+        kids.push(
+            f.shell
+                .cut([f.z(aft), f.z(fore)], up, 0.0, f.c.body.clone()),
+        );
+    }
+    // Her nose is dipped in her second hue, not ringed with it: a ring over
+    // so round a nose sank into it in patches.
+    let proud = f.plan.len(0.003);
+    let nose = [f.z(RING) - lap, f.z(3.0)];
+    kids.push(f.shell.cut(nose, all, proud, f.c.trim.clone()));
 }
 
-/// Every skin, in the prototype's order.
+/// Every skin, in the prototype's order. Her panes are holes now, and framed
+/// ([`super::cabin`]).
 pub(super) fn skins(kids: &mut Vec<Generator>, plan: &FusePlan, c: &AirplaneColours) {
     // The cheat line: a stripe down each flank, cowl to tail - the seed's
     // accent, the fleet's identity slot.
     skin(
         kids,
         plan,
-        (-1.30, 1.40),
+        (-1.30, 1.345),
         &[Some((0.035, 0.075)), Some((0.425, 0.465))],
         &c.stripe,
         0.003,
     );
-    // The cowl's nose ring.
-    skin(kids, plan, (1.36, 1.47), &[None], &c.trim, 0.004);
-    // The windscreen across the crown, a centre post left between its panes.
-    skin(
-        kids,
-        plan,
-        (0.80, 1.06),
-        &[Some((0.07, 0.24)), Some((0.26, 0.43))],
-        &c.glass,
-        0.006,
-    );
-    // The cabin windows, lit: a door window and a rear one, each side.
-    for run in [(0.47, 0.78), (0.14, 0.43)] {
-        skin(
-            kids,
-            plan,
-            run,
-            &[Some((0.05, 0.18)), Some((0.32, 0.45))],
-            &c.lamp,
-            0.006,
-        );
-    }
 }
 
 /// The spinner's silhouette, `(radius at girth 1, height)` base to tip
@@ -116,7 +142,8 @@ const BLADE_PITCH_DEG: f32 = 18.0;
 
 /// The spinner and the two-blade airscrew on a hidden hub at the cowl's
 /// face: blades along `y`, turning about `z` with her speed, idling at rest.
-pub(super) fn airscrew(kids: &mut Vec<Generator>, plan: &FusePlan, c: &AirplaneColours) {
+pub(super) fn airscrew(kids: &mut Vec<Generator>, f: &Fit) {
+    let (plan, c) = (f.plan, f.c);
     let (face, yc, _) = plan.stations().next().expect("the fuselage has stations");
     let points: Vec<(f32, f32)> = SPINNER
         .iter()
@@ -153,6 +180,31 @@ pub(super) fn airscrew(kids: &mut Vec<Generator>, plan: &FusePlan, c: &AirplaneC
         ));
     }
     let mut screw = hub(plan, plan.at(0.0, yc, face - HUB_INSET), c);
+    // The blades' bands and their brass, and the plate they are bolted to.
+    let tip = plan.len(BLADE_OUT + BLADE[1] / 2.0);
+    let chord = plan.len(BLADE[0] * (1.0 - 0.8 * BLADE_TAPER));
+    let mut drawn = trim::blades(
+        f,
+        2,
+        [tip, chord, dim(plan.len(BLADE[2]))],
+        (BLADE_PITCH_DEG.to_radians(), plan.len(BLADE_FORWARD)),
+    );
+    drawn
+        .drum(
+            f.p.accent,
+            [plan.len(0.094 * plan.girth()), 0.012 * f.k],
+            [0.0, 0.0, 0.004],
+            along(Vec3::Z),
+            0.0,
+        )
+        .drum(
+            f.p.accent,
+            [plan.len(0.036 * plan.girth()), 0.040 * f.k],
+            [0.0, 0.0, plan.len(SPINNER_LEN) - 0.024 * f.k],
+            along(Vec3::Z),
+            0.75,
+        );
+    parts.extend(bound(&[drawn]));
     screw.children = parts;
     screw.spin = Some(Spin::about(
         [0.0, 0.0, 1.0],
@@ -177,20 +229,24 @@ pub(super) fn cowl_dressing(kids: &mut Vec<Generator>, plan: &FusePlan, c: &Airp
         plan.at(EXHAUST_X, plan.sill(1.20) + EXHAUST_RISE, EXHAUST_Z),
         quat_xyzw(quat_x(EXHAUST_RAKE_DEG.to_radians())),
     ));
-    const HEAD_Z: f32 = 1.24;
-    let y = plan.fuse_at(HEAD_Z).0 + 0.02;
     for side in [1.0f32, -1.0] {
+        let (at, r) = head(plan, side);
         kids.push(prim(
-            cylinder(
-                dim(plan.len(0.038 * plan.girth())),
-                plan.len(0.07),
-                12,
-                c.dark.clone(),
-            ),
-            plan.at(side * (plan.flank(HEAD_Z, y) + 0.01), y, HEAD_Z),
+            cylinder(dim(r), plan.len(0.07), 12, c.dark.clone()),
+            at,
             quat_xyzw(quat_z(FRAC_PI_2)),
         ));
     }
+}
+
+/// The middle of the cylinder head on `side` and its radius, as drawn.
+pub(super) fn head(plan: &FusePlan, side: f32) -> ([f32; 3], f32) {
+    const HEAD_Z: f32 = 1.24;
+    let y = plan.fuse_at(HEAD_Z).0 + 0.02;
+    (
+        plan.at(side * (plan.flank(HEAD_Z, y) + 0.01), y, HEAD_Z),
+        plan.len(0.038 * plan.girth()),
+    )
 }
 
 /// The stack's mouth, in the prototype frame: its lower end, the stack's
