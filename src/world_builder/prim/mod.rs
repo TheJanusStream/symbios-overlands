@@ -42,6 +42,7 @@ use colliders::convex_hull_from_mesh;
 pub use faces::{FaceTable, PrimMesh};
 pub(super) use shapes::prim_parts;
 pub use split::{FacePlan, build_primitive_groups, group_material, plan_faces};
+pub(crate) use sweeps::{SpineStation, spine_stations};
 use torture::{apply_vertex_torture, torture_of, torture_points};
 
 /// Where every vertex of a primitive [`GeneratorKind`] is drawn, in its own

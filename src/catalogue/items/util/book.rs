@@ -411,7 +411,7 @@ pub(in crate::catalogue::items) fn bind(parts: Vec<Generator>) -> Vec<Generator>
 /// [`bind`] with the rules of every book, and of every drawing that hangs on
 /// a part, in fewer bytes ([`tight`](mod@super::tight)). The books are fuller for
 /// it, and there are fewer.
-pub(in crate::catalogue::items) fn bind_tight(parts: Vec<Generator>) -> Vec<Generator> {
+pub(crate) fn bind_tight(parts: Vec<Generator>) -> Vec<Generator> {
     let fits = |part: &Generator| match &part.kind {
         GeneratorKind::Shape { grammar_source, .. } => grammar_source.len() <= LONGEST,
         _ => true,

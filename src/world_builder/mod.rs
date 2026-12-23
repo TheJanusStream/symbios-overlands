@@ -142,6 +142,9 @@ pub(crate) use prim::for_touch;
 pub use prim::{
     FaceTable, PrimMesh, build_primitive_mesh, enumerate_faces, primitive_outline, primitive_points,
 };
+pub(crate) use prim::{SpineStation, spine_stations};
+#[cfg(test)]
+pub(crate) use shape::TerminalSolid;
 pub use shape::{ShapeMaterialCache, ShapeMeshCache};
 
 /// Capacity (entries) of the shared procedural-[`TextureCache`].

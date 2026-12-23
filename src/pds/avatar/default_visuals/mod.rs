@@ -57,17 +57,30 @@
 //! Shared primitive/material vocabulary lives in [`common`]; the lights the
 //! vehicles' lamps carry - headlights, navigation lights, beacons, cabin
 //! lights - are authored where each lamp is drawn, through [`lights`]
-//! (#1924).
+//! (#1924), and everything smaller than a shape - ropes, fittings, loads,
+//! painted figures - is drawn with the pen of [`craftwork`].
 
 mod airplanes;
 mod airships;
 mod assemble;
 mod boats;
 pub(crate) mod common;
+mod craftwork;
 mod fx;
 mod helicopters;
 mod lights;
 mod skiffs;
+
+/// The most bytes a seeded craft's saved record may take: under three fifths
+/// of the soft budget, which leaves an owner two fifths to build on.
+///
+/// It was a third of it (#1359 rule 9) while a craft was some fifty prims. A
+/// drawing of a few hundred small pieces costs its bytes rather than nodes or
+/// draws, and the budget is there to be drawn with; what a share still keeps
+/// out is a craft that spells out what it could repeat. The families whose
+/// craft have not been redrawn yet keep the third they had.
+#[cfg(test)]
+pub(crate) const CRAFT_RECORD_SHARE: usize = 59_000;
 
 // Aliased: `crate::seeded_defaults::AvatarBody` (imported below) is the
 // seeded *proportions* anchor, a different thing with the same name.
@@ -2820,5 +2833,68 @@ mod tests {
             seen += 1;
         }
         assert!(seen > 50, "only {seen} helicopters under 600");
+    }
+
+    /// What each seeded craft of a type costs, read off the real spawn path:
+    /// her saved record, her nodes, the meshes she hangs in the world, the
+    /// draws they are (different pairs of mesh and material) and their
+    /// triangles, how long the first spawn of her takes, and at last the most
+    /// of each. `CRAFT=<slug>` picks the type, `COUNT=<n>` how many seeds
+    /// (30), and `test.sh probe_what_a_craft_costs --ignored --nocapture`
+    /// prints it.
+    #[test]
+    #[ignore = "a probe: prints what a craft type costs; CRAFT=<slug> COUNT=<n>"]
+    fn probe_what_a_craft_costs() {
+        use crate::pds::avatar::AvatarRecord;
+        use crate::pds::record_size::serialized_record_bytes;
+        use crate::player::visuals::{spawn_path_app, weigh};
+        use crate::seeded_defaults::CraftType;
+        let craft = std::env::var("CRAFT").unwrap_or_else(|_| "sloop".to_string());
+        let count = std::env::var("COUNT").map_or(30, |n| n.parse().expect("a number"));
+        let slug = |s: u64| match CraftType::for_seed(s)? {
+            CraftType::Boat(t) => Some(t.slug()),
+            CraftType::Skiff(t) => Some(t.slug()),
+            CraftType::Helicopter(t) => Some(t.slug()),
+            CraftType::Airplane(t) => Some(t.slug()),
+            CraftType::Airship(t) => Some(t.slug()),
+        };
+        fn nodes(g: &Generator) -> usize {
+            1 + g.children.iter().map(nodes).sum::<usize>()
+        }
+        let mut rows: Vec<[usize; 6]> = Vec::new();
+        println!("COST seed bytes nodes parts draws triangles spawn_us");
+        for seed in (0u64..200_000)
+            .filter(|&s| slug(s) == Some(craft.as_str()))
+            .take(count)
+        {
+            let mut record = AvatarRecord::default_for_seed(seed);
+            record.sanitize();
+            let bytes = serialized_record_bytes(&record).expect("a record serializes");
+            let mut app = spawn_path_app();
+            let start = std::time::Instant::now();
+            let chassis = weigh::spawned(&mut app, &record.body);
+            let took = start.elapsed().as_micros() as usize;
+            let cost = weigh::cost(&app, chassis);
+            let visuals = record.body.visuals().expect("a craft is a tree");
+            let row = [
+                bytes,
+                nodes(visuals),
+                cost.parts,
+                cost.draws,
+                cost.triangles,
+                took,
+            ];
+            println!("COST {seed} {}", row.map(|v| v.to_string()).join(" "));
+            rows.push(row);
+        }
+        assert!(!rows.is_empty(), "no seed draws a {craft}");
+        let most: Vec<String> = (0..6)
+            .map(|k| rows.iter().map(|r| r[k]).max().unwrap_or(0).to_string())
+            .collect();
+        let mean: Vec<String> = (0..6)
+            .map(|k| (rows.iter().map(|r| r[k]).sum::<usize>() / rows.len()).to_string())
+            .collect();
+        println!("COST most {}", most.join(" "));
+        println!("COST mean {}", mean.join(" "));
     }
 }

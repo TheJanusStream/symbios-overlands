@@ -15,13 +15,13 @@
 //! the truck is inside the cap by construction rather than by a constant
 //! somebody remembered to subtract.
 //!
-//! # One node per sail where the mesher allows it
+//! # What is set on them
 //!
-//! A gaff mainsail is TWO cuboids - a cuboid's torture can taper and shear its
-//! top edge but cannot TILT it, so a four-sided sail with a peaked head does
-//! not exist in one piece. A gunter's or a bermudan's mainsail is a triangle,
-//! and a triangle is ONE cuboid tapered to a point. That is why both are
-//! cheaper than the rig they were measured against.
+//! Every sail is one bellied sheet ([`Sail`]), two where it has a peak, laced
+//! to its spars with its luff 4 mm off them. All the cordage - shrouds with
+//! their ratlines, stays, halyards, the topping lift, the sheets and their
+//! tackles, reef points, hoops - is one drawing ([`Aloft::work`]) that goes
+//! into one part with the ground tackle.
 
 mod bermuda;
 mod cutter;
@@ -29,14 +29,22 @@ mod gaff;
 mod gunter;
 mod square_topsail;
 
+use bevy::math::Vec3;
+
 use crate::pds::generator::Generator;
 use crate::pds::texture::SovereignMaterialSettings;
 use crate::seeded_defaults::SloopRig;
 
-use super::super::super::common::{cuboid, id_quat, prim, with_shape};
+use super::super::super::common::{id_quat, prim, sweep};
+use super::super::super::craftwork::{
+    Grain, Work, along, flag, ropework,
+    sail::{Corners, Sail, breathing},
+    stock,
+};
 use super::super::profile::HullProfile;
 use super::super::{AIR_DRAFT_CAP, AIR_DRAFT_MARGIN, BoatColours, dim, hover};
-use super::hull::line;
+use super::Paints;
+use super::hull::{COCKPIT, on_deck};
 
 /// The gaff rig's highest point - its masthead - as a fraction of the overall
 /// length, before the air-draft cap has its say. 0.84 is what the agreed
@@ -44,29 +52,30 @@ use super::hull::line;
 /// the same number.
 const TRUCK_PER_LOA: f32 = 0.84;
 
-/// How far below the spar head it flies from the burgee's centre hangs, as a
-/// fraction of the overall length - the flag's top edge just under the truck.
-const BURGEE_DROP: f32 = 0.0125;
+/// How far below the head of the spar it flies from the middle of the
+/// pennant's hoist is, as a fraction of the overall length - its top edge
+/// just under the truck.
+const PENNANT_DROP: f32 = 0.0098;
 
-/// How far to the side of the spar its luff is set on a sail of `thickness`
-/// stands, centre to axis: its inner face half that spar's radius inside the
-/// spar, the rule [`Rig::jaw`] takes for the boom and the gaff.
-///
-/// The owner's decision of 2026-10-07 (#1393). A fixed offset of 1.07 % of
-/// the length used to stand every sail beside its spar - so a spar was never
-/// buried in its own canvas - and, drawn, no sail but the main reached one:
-/// 0.6 mm clear at 1.6 m, 11 to 21 mm at 2.8 and 4.4 m. Only a connectivity
-/// reading that took the drawn polygons for round tubes and a cambered sail
-/// for its undeformed box had them meeting. The luff's foot is where a sail meets
-/// its spar now; the camber still carries it off toward the head, and the
-/// spar shows there.
-pub(super) fn luff_seat(spar_radius: f32, thickness: f32) -> f32 {
-    (spar_radius + thickness) * 0.5
+/// Where the shrouds come down on the deck edge, as fractions of the overall
+/// length: at the mast and abaft it, never ahead.
+const SHROUDS: [f32; 3] = [0.175, 0.105, 0.045];
+
+/// How far to the side of the spars the mainsail and the jib are set, and the
+/// staysail to the other (m, on the 2.9 m boat).
+const SET: f32 = 0.010;
+
+/// What a rig is set up out of, and into.
+pub(super) struct Aloft<'a> {
+    pub(super) kids: &'a mut Vec<Generator>,
+    /// All her cordage, and what it is made fast to.
+    pub(super) work: &'a mut Work,
+    pub(super) hull: &'a HullProfile,
+    pub(super) c: &'a BoatColours,
+    pub(super) p: &'a Paints,
+    /// Her size over the 2.9 m boat's.
+    pub(super) k: f32,
 }
-
-/// A stay's radius as a fraction of the overall length - the forestay a jib
-/// is set on, and the cutter's inner forestay her staysail is.
-pub(super) const STAY_RADIUS: f32 = 0.004;
 
 /// One rig variant: how tall it wants to be, and how it is drawn over the
 /// heights [`Rig::new`] resolves for it.
@@ -90,11 +99,18 @@ pub(super) trait Rigging: Sync {
         (0.0, 0.007)
     }
 
+    /// How far up the mast the mainsail is laced to it, over the mast's own
+    /// height: to the throat under a gaff, to the heel of a gunter's yard, all
+    /// the way on a bermudan.
+    fn laced_of_mast(&self) -> f32 {
+        0.585
+    }
+
     /// Whether this rig sets a GAFF, and so has a peak - the aft top corner
     /// of the mainsail, and the traditional place for a flag bigger than a
     /// burgee.
     ///
-    /// True for the three rigs that draw through [`Rig::gaff_main`]. The
+    /// True for the three rigs that draw through [`Rig::gaff`]. The
     /// gunter's yard and the stumpy bermudan's mast carry no peak at all, so
     /// [`Rig::peak_head`] means nothing on them and the Pirate kit steps a
     /// staff at the taffrail instead (#1379). Asked of the rig rather than
@@ -105,8 +121,8 @@ pub(super) trait Rigging: Sync {
         true
     }
 
-    /// Draw the rig.
-    fn build(&self, rig: &Rig, kids: &mut Vec<Generator>, hull: &HullProfile, c: &BoatColours);
+    /// Draw the rig, and answer the mainsail for what is painted on it.
+    fn build(&self, rig: &Rig, a: &mut Aloft) -> Sail;
 }
 
 /// The drawing for a rig variant - the one match over [`SloopRig`].
@@ -154,6 +170,8 @@ pub(super) struct Rig {
     /// Bowsprit end, and the height of the jib's tack on it.
     sprit_z: f32,
     tack_y: f32,
+    /// How far up the mast the mainsail is laced to it.
+    luff_top: f32,
 }
 
 impl Rig {
@@ -187,6 +205,7 @@ impl Rig {
             boom_aft: -(0.386 + reach) * loa,
             sprit_z: hull.stem_z() + loa * 0.143,
             tack_y: stem_y + loa * 0.011,
+            luff_top: heel + span * rigging.laced_of_mast(),
         }
     }
 
@@ -238,7 +257,7 @@ impl Rig {
         [0.0, y + rise, self.mast_z - self.mast_radius_at(y) * 0.5]
     }
 
-    /// The GAFF'S head as a spar head: where [`Self::gaff_main`] ends the
+    /// The GAFF'S head as a spar head: where [`Self::gaff`] ends the
     /// spar, not where the sail's corner is.
     ///
     /// One definition, read by the spar itself and by anything flown from it.
@@ -276,196 +295,282 @@ impl Rig {
         ]
     }
 
-    /// The boom's centreline height at station `z` (m) - what a boom tent is
-    /// hung from.
-    pub(super) fn boom_y_at(&self, z: f32) -> f32 {
-        let [([_, y0, z0], _), ([_, y1, z1], _)] = self.boom_line();
-        let t = ((z - z0) / (z1 - z0)).clamp(0.0, 1.0);
-        y0 + (y1 - y0) * t
-    }
-
     // --- the parts every rig shares ----------------------------------------
 
-    fn mast_spar(&self, kids: &mut Vec<Generator>, c: &BoatColours) {
-        kids.push(line(&self.mast(), 10, c.timber.clone()));
+    /// A spar: one timber, its grain along it.
+    fn spar(points: &[([f32; 3], f32)], facets: u32, c: &BoatColours) -> Generator {
+        let mut m = c.timber.clone();
+        m.base_color.0 = m.base_color.0.map(|v| (v * 1.15).min(1.0));
+        m.roughness.0 = 0.6;
+        let m = Grain::Wood.over(m, 9.0, 90.0);
+        prim(sweep(points, facets, 2, m), [0.0; 3], id_quat())
     }
 
-    fn boom(&self, kids: &mut Vec<Generator>, c: &BoatColours) {
-        kids.push(line(&self.boom_line(), 8, c.timber.clone()));
-    }
-
-    /// Bowsprit: slim, and it has a job - it carries the forestay and the
-    /// jib's tack. The retired boat's was 5 cm thick on a 1.3 m hull and read
-    /// as a tank gun.
-    fn bowsprit(&self, kids: &mut Vec<Generator>, hull: &HullProfile, c: &BoatColours) {
+    /// Mast, boom and bowsprit. The bowsprit is slim, and it has a job - it
+    /// carries the forestay and the jib's tack.
+    fn spars(&self, a: &mut Aloft) {
         let loa = self.loa;
-        let [_, stem_y, _] = hull.bow_fitting();
-        kids.push(line(
-            &[
-                ([0.0, stem_y - loa * 0.025, 0.42 * loa], dim(loa * 0.0071)),
-                ([0.0, self.tack_y, self.sprit_z], dim(loa * 0.0046)),
-            ],
-            8,
-            c.timber.clone(),
-        ));
+        a.kids.push(Self::spar(&self.mast(), 10, a.c));
+        a.kids.push(Self::spar(&self.boom_line(), 8, a.c));
+        let [_, stem_y, _] = a.hull.bow_fitting();
+        let sprit = [
+            ([0.0, stem_y - loa * 0.025, 0.42 * loa], dim(loa * 0.0085)),
+            ([0.0, self.tack_y, self.sprit_z], dim(loa * 0.0055)),
+        ];
+        a.kids.push(Self::spar(&sprit, 8, a.c));
     }
 
-    /// Forestay to the bowsprit end and a shroud a side. NO backstay: a gaff
-    /// peak swings through where one would be, which is why a gaff boat
-    /// carries runners instead, and the shorter rigs keep the same plan.
-    fn standing(&self, kids: &mut Vec<Generator>, hull: &HullProfile, c: &BoatColours) {
-        let masthead = [0.0, self.hounds, self.mast_z];
-        let chain = |side: f32| hull.deck_edge(0.09, side * 0.93);
-        for foot in [[0.0, self.tack_y, self.sprit_z], chain(1.0), chain(-1.0)] {
-            self.stay(kids, masthead, foot, c);
+    /// The boom's after end.
+    fn boom_end(&self) -> Vec3 {
+        Vec3::new(0.0, self.gooseneck + self.boom_rise, self.boom_aft)
+    }
+
+    /// The foot of the topping lift and its head.
+    pub(super) fn lift(&self, k: f32) -> [Vec3; 2] {
+        [
+            self.boom_end() + Vec3::Z * 0.020 * k,
+            Vec3::new(0.0, self.truck - 0.030 * k, self.mast_z),
+        ]
+    }
+
+    /// The feet of the shrouds on `side`, and their head.
+    pub(super) fn shrouds(hull: &HullProfile, side: f32) -> [Vec3; 3] {
+        SHROUDS.map(|zf| Vec3::from(hull.deck_edge(zf, side * 0.985)) + Vec3::Y * 0.004 * hull.loa)
+    }
+
+    pub(super) fn hounds(&self) -> Vec3 {
+        Vec3::new(0.0, self.hounds, self.mast_z)
+    }
+
+    /// Where the shrouds of `side` take hold of the mast.
+    pub(super) fn shroud_head(&self, side: f32, k: f32) -> Vec3 {
+        self.hounds() + Vec3::X * side * 0.008 * k
+    }
+
+    /// The mast itself: where it goes through the deck.
+    pub(super) fn step(&self) -> Vec3 {
+        Vec3::new(0.0, self.heel, self.mast_z)
+    }
+
+    /// The tack and the clew of the mainsail, `(z, y)`.
+    fn main_foot(&self, k: f32) -> [[f32; 2]; 2] {
+        [
+            [self.mast_z - 0.022 * k, self.gooseneck + 0.012 * k],
+            [
+                self.boom_aft + 0.050 * k,
+                self.gooseneck + self.boom_rise + 0.014 * k,
+            ],
+        ]
+    }
+
+    /// A mainsail that is one triangle, its head at `head`.
+    fn triangle(&self, a: &mut Aloft, head: [f32; 2]) -> Sail {
+        let [tack, clew] = self.main_foot(a.k);
+        let corners = Corners {
+            tack,
+            clew,
+            head,
+            peak: None,
+        };
+        let sail = Sail::new(corners, 0.10, SET * a.k, 1.0);
+        a.kids.extend(sail.sheets(&a.p.main, 90.0));
+        a.work.set(
+            &sail.roped(0.0065 * a.k, &[0.20, 0.38]),
+            [0.0; 3],
+            id_quat(),
+        );
+        sail
+    }
+
+    /// The gaff mainsail, the gaff it hangs from and what hoists the two.
+    fn gaff(&self, a: &mut Aloft) -> Sail {
+        let (loa, k) = (self.loa, a.k);
+        let peak = self.peak_head();
+        let throat = self.jaw(self.throat, loa * 0.010);
+        let gaff = [(throat, dim(loa * 0.0075)), ([0.0, peak.y, peak.z], peak.r)];
+        a.kids.push(Self::spar(&gaff, 8, a.c));
+        let [tack, clew] = self.main_foot(k);
+        let corners = Corners {
+            tack,
+            clew,
+            head: [self.mast_z - 0.030 * k, self.throat - 0.004 * k],
+            peak: Some([peak.z + 0.030 * k, peak.y - 0.030 * k]),
+        };
+        let sail = Sail::new(corners, 0.10, SET * k, 1.0);
+        a.kids.extend(sail.sheets(&a.p.main, 0.0));
+        a.work
+            .set(&sail.roped(0.0065 * k, &[0.17, 0.33]), [0.0; 3], id_quat());
+        // The peak halyard: from a block at the masthead to a band amid the
+        // gaff and to its end.
+        let block = Vec3::new(0.0, self.truck - 0.050 * k, self.mast_z - 0.028 * k);
+        let (from, to) = (Vec3::from(throat), Vec3::new(0.0, peak.y, peak.z));
+        let amid = from.lerp(to, 0.62);
+        a.work
+            .set(&ropework::block(a.p.bright, k), block.to_array(), id_quat())
+            .line(stock::HEMP, &[block, amid], 0.0055 * k)
+            .line(stock::HEMP, &[block, from.lerp(to, 0.95)], 0.0055 * k)
+            .drum(
+                stock::IRON,
+                [0.019 * k, 0.022 * k],
+                amid.to_array(),
+                along(to - from),
+                0.0,
+            );
+        self.band(a, self.throat + loa * 0.008, 0.028);
+        sail
+    }
+
+    /// An iron band round the mast at height `y`.
+    fn band(&self, a: &mut Aloft, y: f32, high: f32) {
+        let k = a.k;
+        a.work.set(
+            &ropework::hoop(stock::IRON, self.mast_radius_at(y) + 0.008 * k, high * k),
+            [0.0, y, self.mast_z],
+            id_quat(),
+        );
+    }
+
+    /// The jib, its tack at the bowsprit's end and its head at the hounds.
+    /// The boat's third identity slot: the one sail small enough to be trim
+    /// rather than mass, dyed in the seeded accent (#1365).
+    fn jib(&self, a: &mut Aloft) {
+        let k = a.k;
+        let tack_y = self.tack_y;
+        let stay = [self.sprit_end(k), self.hounds()];
+        let sail = self.stayed(stay, [0.29 * self.loa, tack_y + 0.130 * k], 0.13, SET * k);
+        let cloth = a.c.jib.clone();
+        self.headsail(a, &sail, cloth, 1.0, 0.02);
+    }
+
+    /// Where the forestay comes down on the bowsprit.
+    fn sprit_end(&self, k: f32) -> Vec3 {
+        Vec3::new(0.0, self.tack_y, self.sprit_z - 0.012 * k)
+    }
+
+    /// Where the bobstay takes hold of the bowsprit.
+    pub(super) fn bobstay(&self) -> Vec3 {
+        Vec3::new(0.0, self.tack_y, self.sprit_z - self.loa * 0.010)
+    }
+
+    /// A triangle of cloth whose luff runs up the stay from `foot` to `head`,
+    /// set `x` beside it and bellied that way.
+    fn stayed(&self, [foot, head]: [Vec3; 2], clew: [f32; 2], belly: f32, x: f32) -> Sail {
+        let on = |t: f32| {
+            let at = foot.lerp(head, t);
+            [at.z, at.y]
+        };
+        let corners = Corners {
+            tack: on(0.045),
+            clew,
+            head: on(0.955),
+            peak: None,
+        };
+        Sail::new(corners, belly, x, x.signum())
+    }
+
+    /// A headsail set on its stay, and its sheet through a block at `zf` on
+    /// the side deck to the cockpit.
+    fn headsail(
+        &self,
+        a: &mut Aloft,
+        sail: &Sail,
+        cloth: SovereignMaterialSettings,
+        side: f32,
+        zf: f32,
+    ) {
+        let (loa, k, hull) = (self.loa, a.k, a.hull);
+        a.kids
+            .extend(sail.sheets(&cloth, 90.0).into_iter().map(breathing));
+        let lead = |zf: f32, up: f32| {
+            let z = zf * loa;
+            let half = hull.half_beam_at(z);
+            Vec3::new(side * half * 0.86, hull.sheer_z(z) + up * k, z)
+        };
+        let (block, cleat) = (lead(zf, 0.036), lead(-0.10, 0.028));
+        a.work
+            .set(&sail.roped(0.006 * k, &[]), [0.0; 3], id_quat())
+            .line(
+                stock::HEMP,
+                &[sail.at(0.0, 1.0, 0.0), block, cleat],
+                0.005 * k,
+            )
+            .set(&ropework::block(a.p.bright, k), block.to_array(), id_quat())
+            .set(
+                &ropework::cleat(k),
+                (cleat - Vec3::Y * 0.018 * k).to_array(),
+                id_quat(),
+            );
+    }
+
+    /// Everything that stands and runs: the forestay to the bowsprit's end,
+    /// three shrouds a side with their ratlines, the topping lift, the falls
+    /// of the halyards at the foot of the mast and the mainsheet. NO backstay:
+    /// a gaff peak swings through where one would be.
+    fn rope(&self, a: &mut Aloft, main: &Sail) {
+        let (loa, k, hull) = (self.loa, a.k, a.hull);
+        let (tar, bright) = (a.p.tar, a.p.bright);
+        let hounds = self.hounds();
+        for side in [-1.0f32, 1.0] {
+            let head = self.shroud_head(side, k);
+            let feet = Self::shrouds(hull, side);
+            let one = ropework::shrouds([tar, bright], &feet, head, 8, k);
+            a.work.set(&one, [0.0; 3], id_quat());
+        }
+        let tip = self.sprit_end(k);
+        a.work.line(tar, &[hounds, tip], 0.0065 * k).set(
+            &ropework::block(bright, k),
+            (tip + Vec3::new(0.0, 0.026, -0.010) * k).to_array(),
+            id_quat(),
+        );
+        a.work.line(stock::HEMP, &self.lift(k), 0.0048 * k);
+        // The falls, one to a pin either side of the mast.
+        for side in [-1.0f32, 1.0] {
+            let pin = Vec3::new(side * 0.030 * k, self.heel + 0.13 * k, self.mast_z);
+            let top = Vec3::new(side * 0.008 * k, self.truck - 0.060 * k, self.mast_z);
+            a.work.line(stock::HEMP, &[top, pin], 0.0045 * k).set(
+                &ropework::hank(bright, k),
+                pin.to_array(),
+                id_quat(),
+            );
+        }
+        // The mainsheet, from the boom to an iron horse abaft the cockpit.
+        let boom = self.boom_end() + Vec3::new(0.0, -0.044, 0.16) * k;
+        let z = COCKPIT.0 * loa - 0.045 * k;
+        let horse = on_deck(hull, 0.0, z) + Vec3::Y * 0.024 * k;
+        a.work
+            .set(
+                &ropework::tackle(bright, boom, horse, 3, k),
+                [0.0; 3],
+                id_quat(),
+            )
+            .block(
+                stock::IRON,
+                [0.24 * k, 0.012 * k, 0.014 * k],
+                (horse - Vec3::Y * 0.016 * k).to_array(),
+            );
+        self.band(a, self.gooseneck - loa * 0.011, 0.026);
+        self.band(a, self.hounds, 0.024);
+        // The hoops that hold the luff to the mast.
+        let laced = self.luff_top.min(self.truck) - 0.040 * k;
+        for up in [0.10f32, 0.22, 0.34, 0.46, 0.58, 0.72, 0.86] {
+            let at = main.at(up, 0.0, 0.0);
+            if at.y < laced {
+                a.work.set(
+                    &ropework::hoop(bright, self.mast_radius_at(at.y) + 0.010 * k, 0.010 * k),
+                    [0.0, at.y, self.mast_z - 0.004 * k],
+                    id_quat(),
+                );
+            }
         }
     }
 
-    fn stay(&self, kids: &mut Vec<Generator>, from: [f32; 3], to: [f32; 3], c: &BoatColours) {
-        let r = dim(self.loa * STAY_RADIUS);
-        kids.push(line(&[(from, r), (to, r)], 5, c.rigging.clone()));
-    }
-
-    /// One sail: a thin cuboid tapered, sheared and cambered into shape.
-    #[allow(clippy::too_many_arguments)]
-    fn sail(
-        kids: &mut Vec<Generator>,
-        cloth: &SovereignMaterialSettings,
-        size: [f32; 3],
-        at: [f32; 3],
-        taper: [f32; 2],
-        bend: [f32; 3],
-        shear: [f32; 2],
-    ) {
-        kids.push(prim(
-            with_shape(cuboid(size.map(dim), cloth.clone()), taper, bend, shear),
-            at,
-            id_quat(),
-        ));
-    }
-
-    /// A fore-and-aft sail whose foot runs from the mast to the boom's end:
-    /// `height` tall, its top `taper`ed and its head's forward edge put at
-    /// `head_z`.
-    fn main_triangle(
-        &self,
-        kids: &mut Vec<Generator>,
-        c: &BoatColours,
-        head_y: f32,
-        head_z: f32,
-        taper: f32,
-    ) {
+    /// The pennant, flying from the highest spar head this rig has: the
+    /// highest thing on the boat and one of her identity slots, so it is the
+    /// seeded accent, and the one that may glow (#1365).
+    fn pennant(&self, a: &mut Aloft, head: Head) {
         let loa = self.loa;
-        let foot = self.mast_z - self.boom_aft;
-        let body_z = (self.mast_z + self.boom_aft) * 0.5;
-        // The head's forward edge is its centre plus half what the taper
-        // leaves of the foot, so the shear that puts it at `head_z` is that
-        // difference. With `head_z` on the mast the luff stands vertical.
-        let shear = head_z - foot * (1.0 - taper) * 0.5 - body_z;
-        let x = luff_seat(self.mast_radius_at(self.gooseneck), dim(loa * 0.0043));
-        Self::sail(
-            kids,
-            &c.canvas,
-            [loa * 0.0043, head_y - self.gooseneck, foot],
-            [x, (head_y + self.gooseneck) * 0.5, body_z],
-            [0.0, taper],
-            [0.08, 0.0, 0.0],
-            [0.0, shear],
-        );
-    }
-
-    /// The gaff mainsail and the gaff it hangs from.
-    ///
-    /// Two cuboids, and that is a mesher fact rather than a choice: the body
-    /// carries a horizontal head at the throat and the peak panel sits on it,
-    /// its forward edge running up the gaff.
-    fn gaff_main(&self, kids: &mut Vec<Generator>, c: &BoatColours) {
-        let loa = self.loa;
-        let peak = self.peak_head();
-        kids.push(line(
-            &[
-                (self.jaw(self.throat, loa * 0.010), dim(loa * 0.0068)),
-                ([0.0, peak.y, peak.z], peak.r),
-            ],
-            8,
-            c.timber.clone(),
-        ));
-        let x = luff_seat(self.mast_radius_at(self.gooseneck), dim(loa * 0.0043));
-        let foot = self.mast_z - self.boom_aft;
-        let head = self.mast_z - self.peak_z - loa * 0.054;
-        let taper = 1.0 - head / foot;
-        let body_z = (self.mast_z + self.boom_aft) * 0.5;
-        Self::sail(
-            kids,
-            &c.canvas,
-            [loa * 0.0043, self.throat - self.gooseneck, foot],
-            [x, (self.throat + self.gooseneck) * 0.5, body_z],
-            [0.0, taper],
-            [0.09, 0.0, 0.0],
-            [0.0, foot * 0.5 * taper],
-        );
-        // The peak panel's forward foot is on the mast at the throat - the
-        // body's head ends there - so it is seated on the mast's thickness
-        // THERE, not the gooseneck's.
-        let head_z = body_z + foot * 0.5 * taper;
-        let peak_x = luff_seat(self.mast_radius_at(self.throat), dim(loa * 0.0039));
-        Self::sail(
-            kids,
-            &c.canvas,
-            [loa * 0.0039, self.peak_y - self.throat, head],
-            [peak_x, (self.peak_y + self.throat) * 0.5, head_z],
-            [0.0, 0.97],
-            [0.07, 0.0, 0.0],
-            [0.0, self.peak_z - head_z],
-        );
-    }
-
-    /// The jib, tack at the bowsprit end and head at the hounds. The boat's
-    /// third identity slot: the one sail small enough to be trim rather than
-    /// mass, dyed in the seeded accent (#1365).
-    fn jib(&self, kids: &mut Vec<Generator>, c: &BoatColours) {
-        let loa = self.loa;
-        let clew_z = 0.29 * loa;
-        let foot = self.sprit_z - clew_z;
-        let mid_z = (self.sprit_z + clew_z) * 0.5;
-        Self::sail(
-            kids,
-            &c.jib,
-            [loa * 0.0039, self.hounds - self.tack_y, foot],
-            [
-                luff_seat(dim(STAY_RADIUS * loa), dim(loa * 0.0039)),
-                (self.hounds + self.tack_y) * 0.5,
-                mid_z,
-            ],
-            [0.0, 0.97],
-            [0.10, 0.0, 0.0],
-            [0.0, self.mast_z + loa * 0.018 - mid_z],
-        );
-    }
-
-    /// The burgee, flying from the highest spar head this rig has.
-    ///
-    /// SEATED half a spar radius inside that spar - the rule [`Self::jaw`]
-    /// takes for the boom and the gaff. It used to hang at `mast_z - loa *
-    /// 0.0357`, a restated constant: that overlapped the gaff rig's mast by
-    /// under a millimetre, and on a gunter, whose yard head is thinner and
-    /// stands further aft, it left the flag floating clear (#1366 defect 4).
-    /// The highest thing on the boat and one of her identity slots, so it is
-    /// the seeded accent (#1365).
-    fn burgee(&self, kids: &mut Vec<Generator>, head: Head, c: &BoatColours) {
-        let loa = self.loa;
-        let fly = dim(loa * 0.0607);
-        kids.push(prim(
-            cuboid(
-                [dim(loa * 0.0043), dim(loa * 0.0196), fly],
-                c.pennant.clone(),
-            ),
-            [
-                0.0,
-                head.y - loa * BURGEE_DROP,
-                head.z - fly * 0.5 + head.r * 0.5,
-            ],
-            id_quat(),
-        ));
+        let at = Vec3::new(0.0, head.y - loa * PENNANT_DROP, head.z - head.r * 0.4);
+        a.kids
+            .push(flag::pennant(a.p.pennant, at, [loa * 0.110, loa * 0.0186]));
     }
 }

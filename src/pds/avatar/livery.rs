@@ -2840,6 +2840,9 @@ fn clear_over_floor(m: &MaterialKit, c: [f32; 3], ref_l: f32, delta: f32, min_l:
 /// simply is.
 pub(crate) struct BoatColours {
     pub(crate) topsides: SovereignMaterialSettings,
+    /// Whether those are bare timber under varnish rather than paint: her
+    /// planks then show their grain.
+    pub(crate) varnished: bool,
     /// **Identity.** The boot top at the waterline and the cove line under the
     /// sheer, in the seeded accent held clear of the topsides between them.
     ///
@@ -2943,6 +2946,7 @@ pub(crate) fn boat_colours(ctx: &PartCtx) -> BoatColours {
         } else {
             m.paint(topsides)
         },
+        varnished: l.varnished_hull,
         // Paint on every theme, luminous or not - see [`BoatColours::boot`].
         boot: m.paint(boot),
         // Antifouling is antifouling - the scheme's own - with a little of the

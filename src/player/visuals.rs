@@ -824,3 +824,266 @@ mod water_tests {
         );
     }
 }
+
+/// What a craft costs a peer to draw, read off the real spawn path: what
+/// [`grammar_tests`] prove a bound node by, and what the fleet's probe
+/// (`probe_what_a_craft_costs`) prints.
+#[cfg(test)]
+pub(crate) mod weigh {
+    use super::*;
+    use crate::weathered::WeatheredMaterial;
+    use bevy::ecs::system::RunSystemOnce;
+    use std::collections::HashSet;
+
+    /// Spawn `body` under a new chassis, as a peer's is.
+    pub(crate) fn spawned(app: &mut bevy::app::App, body: &AvatarBody) -> Entity {
+        let chassis = app.world_mut().spawn(Transform::default()).id();
+        respawned(app, chassis, body);
+        chassis
+    }
+
+    /// Spawn `body` under `chassis` in place of what hangs there.
+    pub(crate) fn respawned(app: &mut bevy::app::App, chassis: Entity, body: &AvatarBody) {
+        let body = body.clone();
+        app.world_mut()
+            .run_system_once(
+                move |mut commands: Commands,
+                      mut meshes: ResMut<Assets<Mesh>>,
+                      mut materials: ResMut<Assets<StandardMaterial>>,
+                      mut images: ResMut<Assets<Image>>,
+                      children: Query<&Children>,
+                      mut deps: AvatarSpawnDeps| {
+                    spawn_avatar_visuals(
+                        &mut commands,
+                        chassis,
+                        &body,
+                        children.get(chassis).ok(),
+                        &mut meshes,
+                        &mut materials,
+                        &mut images,
+                        &mut deps,
+                        false,
+                        None,
+                    );
+                },
+            )
+            .expect("spawns");
+    }
+
+    /// Every entity under `entity`, itself included.
+    pub(crate) fn tree_of(world: &World, entity: Entity) -> Vec<Entity> {
+        let mut out = vec![entity];
+        let mut at = 0;
+        while at < out.len() {
+            if let Some(children) = world.get::<Children>(out[at]) {
+                out.extend(children.iter());
+            }
+            at += 1;
+        }
+        out
+    }
+
+    /// What a craft costs: the meshes she hangs in the world, how many
+    /// different pairs of mesh and material those are - a draw each, since
+    /// equal pairs are drawn together - and the triangles of them all.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub(crate) struct Cost {
+        pub parts: usize,
+        pub draws: usize,
+        pub triangles: usize,
+    }
+
+    /// The cost of what hangs under `chassis`.
+    pub(crate) fn cost(app: &bevy::app::App, chassis: Entity) -> Cost {
+        let world = app.world();
+        let meshes = world.resource::<Assets<Mesh>>();
+        let mut pairs = HashSet::new();
+        let mut cost = Cost::default();
+        for entity in tree_of(world, chassis) {
+            let Some(mesh) = world.get::<Mesh3d>(entity) else {
+                continue;
+            };
+            let own = world
+                .get::<MeshMaterial3d<WeatheredMaterial>>(entity)
+                .map(|m| m.0.id());
+            cost.parts += 1;
+            pairs.insert((mesh.0.id(), own));
+            let mesh = meshes.get(&mesh.0).expect("a spawned mesh lives");
+            cost.triangles += mesh.indices().map_or(0, |i| i.len() / 3);
+        }
+        cost.draws = pairs.len();
+        cost
+    }
+}
+
+/// A Shape node on a craft's body - what binding her rigging into one part
+/// makes - through the real spawn path, asked everything a room's building is
+/// already known to do.
+#[cfg(test)]
+mod grammar_tests {
+    use super::weigh::{cost, respawned, spawned, tree_of};
+    use super::*;
+    use crate::pds::{AvatarRecord, Fp3, Fp4, Generator, GeneratorKind, Spin, SpinTerm};
+    use crate::weathered::WeatheredMaterial;
+    use std::collections::HashMap;
+
+    /// Forty ropes, each of a length of its own, and six blocks in the same
+    /// coat, with one lone knob in another: what a boat's rigging is.
+    fn rigging() -> Generator {
+        let mut calls = Vec::new();
+        for i in 0..40 {
+            let long = 0.6 + 0.01 * i as f32;
+            calls.push(format!("~1: Rope({}, {long})", 0.03 * i as f32));
+        }
+        for i in 0..6 {
+            calls.push(format!("~1: Block({})", 0.2 * i as f32));
+        }
+        calls.push("~1: Knob".to_string());
+        let grammar_source = format!(
+            "Lot --> Size(1, 1, .0001) Split(Z) {{ {} }}\n\
+             Rope(x, l) --> Translate(x, 0, 0) Size(.012, l, .012) Mat(\"A\") I(\"Disc\")\n\
+             Block(x) --> Translate(x, 0, 0) Size(.04, .06, .04) Mat(\"A\") I(\"Bar\")\n\
+             Knob --> Size(.05, .05, .05) Mat(\"B\") I(\"Bar\")",
+            calls.join(" | ")
+        );
+        let coat = |r: f32| crate::pds::SovereignMaterialSettings {
+            base_color: Fp3([r, 0.4, 0.3]),
+            ..Default::default()
+        };
+        Generator::from_kind(GeneratorKind::Shape {
+            grammar_source,
+            root_rule: "Lot".to_string(),
+            footprint: Fp3([0.001, 0.0, 0.001]),
+            seed: 1,
+            materials: HashMap::from([("A".to_string(), coat(0.6)), ("B".to_string(), coat(0.2))]),
+            round_meshes: vec!["Disc".to_string()],
+            solid_meshes: vec!["None".to_string()],
+        })
+    }
+
+    /// A hull with a turning boom on it that carries the rigging, half a
+    /// metre up and turned.
+    fn craft() -> AvatarRecord {
+        let mut bound = rigging();
+        bound.transform.translation = Fp3([0.0, 0.5, 0.2]);
+        bound.transform.rotation = Fp4([0.0, 0.6, 0.0, 0.8]);
+        let mut boom = Generator::default_cuboid();
+        boom.spin = Some(Spin::about(
+            [0.0, 1.0, 0.0],
+            SpinTerm::Constant {
+                rate: crate::pds::Fp(30.0),
+            },
+        ));
+        boom.children.push(bound);
+        let mut hull = Generator::default_cuboid();
+        hull.children.push(boom);
+        let mut record = AvatarRecord::default_for_seed(19);
+        record.body = AvatarBody::generator(hull);
+        record
+    }
+
+    /// Kept by the sanitiser to the letter, and read by a peer as it was
+    /// written.
+    #[test]
+    fn a_crafts_grammar_survives_the_sanitiser_and_the_wire() {
+        let mut sent = craft();
+        sent.sanitize();
+        let grammar = |record: &AvatarRecord| {
+            let hull = record.body.visuals().expect("a generator body");
+            hull.children[0].children[0].kind.clone()
+        };
+        assert_eq!(grammar(&sent), rigging().kind);
+        let wire = crate::protocol::OverlandsMessage::avatar_state_update(&sent)
+            .expect("the record broadcasts");
+        let crate::protocol::OverlandsMessage::AvatarStateUpdate { record_json } = wire else {
+            panic!("an avatar update");
+        };
+        let mut theirs = crate::protocol::OverlandsMessage::decode_avatar_state(&record_json)
+            .expect("a peer reads it");
+        theirs.sanitize();
+        assert_eq!(grammar(&theirs), grammar(&sent));
+    }
+
+    /// Drawn in one mesh a material - its turned ropes too - with nothing
+    /// that would keep it from casting a shadow, no collider and no room's
+    /// mark, and carried by whatever carries the node: the chassis turned and
+    /// moved turns and moves every part of it.
+    #[test]
+    fn a_crafts_grammar_is_drawn_in_a_mesh_a_material_and_goes_with_her() {
+        let mut app = spawn_path_app();
+        app.add_plugins(bevy::transform::TransformPlugin);
+        let chassis = spawned(&mut app, &craft().body);
+        // The hull, the boom, the ropes and blocks, the knob; and the hull and
+        // the boom are the same box in the same coat, which is one draw.
+        let drawn = cost(&app, chassis);
+        assert_eq!((drawn.parts, drawn.draws), (4, 3), "{drawn:?}");
+        // Forty ropes of eight sides, six blocks, a knob and two boxes.
+        assert_eq!(drawn.triangles, 40 * 32 + (6 + 1 + 2) * 12);
+
+        let bound: Vec<Entity> = tree_of(app.world(), chassis)
+            .into_iter()
+            .filter(|&e| {
+                let depth = std::iter::successors(Some(e), |e| {
+                    app.world().get::<ChildOf>(*e).map(|c| c.parent())
+                });
+                app.world().get::<Mesh3d>(e).is_some() && depth.count() == 5
+            })
+            .collect();
+        assert_eq!(bound.len(), 2, "the grammar's two meshes");
+        for &entity in &bound {
+            let world = app.world();
+            assert!(world.get::<bevy::light::NotShadowCaster>(entity).is_none());
+            assert!(world.get::<avian3d::prelude::Collider>(entity).is_none());
+            assert!(
+                world
+                    .get::<crate::world_builder::RoomEntity>(entity)
+                    .is_none()
+            );
+            let own = world
+                .get::<MeshMaterial3d<WeatheredMaterial>>(entity)
+                .expect("a craft's part wears the world's material");
+            let coats = world.resource::<Assets<WeatheredMaterial>>();
+            assert!(!coats.get(&own.0).expect("live").extension.weathers);
+        }
+
+        let sail = Transform::from_xyz(40.0, 2.0, -7.0)
+            .with_rotation(Quat::from_rotation_y(2.1) * Quat::from_rotation_x(0.2));
+        *app.world_mut()
+            .get_mut::<Transform>(chassis)
+            .expect("the chassis") = sail;
+        app.update();
+        let want = sail
+            * Transform::from_xyz(0.0, 0.5, 0.2).with_rotation(Quat::from_xyzw(0.0, 0.6, 0.0, 0.8));
+        for entity in bound {
+            let at = app
+                .world()
+                .get::<GlobalTransform>(entity)
+                .expect("placed")
+                .compute_transform();
+            // The lone knob keeps its own place in the node.
+            let own = *app.world().get::<Transform>(entity).expect("placed");
+            let want = want * own;
+            assert!(at.translation.distance(want.translation) < 1e-3, "{at:?}");
+            assert!(at.rotation.angle_between(want.rotation) < 1e-3, "{at:?}");
+        }
+    }
+
+    /// Gone with the craft: a hot swap draws the new body and nothing of the
+    /// old one, and a chassis that leaves takes every part along.
+    #[test]
+    fn a_crafts_grammar_is_unloaded_with_her() {
+        let mut app = spawn_path_app();
+        let meshes =
+            |app: &mut bevy::app::App| app.world_mut().query::<&Mesh3d>().iter(app.world()).count();
+        let chassis = spawned(&mut app, &craft().body);
+        assert_eq!(meshes(&mut app), 4);
+        let plain = AvatarBody::generator(Generator::default_cuboid());
+        respawned(&mut app, chassis, &plain);
+        assert_eq!(meshes(&mut app), 1, "only the new body");
+        assert_eq!(cost(&app, chassis).parts, 1);
+        respawned(&mut app, chassis, &craft().body);
+        assert_eq!(meshes(&mut app), 4, "and back");
+        app.world_mut().entity_mut(chassis).despawn();
+        assert_eq!(meshes(&mut app), 0, "all of it went with her");
+    }
+}

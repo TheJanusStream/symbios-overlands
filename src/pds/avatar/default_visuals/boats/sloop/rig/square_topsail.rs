@@ -7,16 +7,19 @@
 //! exactly that (#1366 defect 5). The topmast truck is the top of this rig and
 //! the lower mast comes down to four fifths of the span to pay for it.
 
-use crate::pds::generator::Generator;
+use bevy::math::Vec3;
 
-use super::super::super::profile::HullProfile;
-use super::super::super::{BoatColours, dim};
-use super::{Head, Rig, Rigging};
+use super::super::super::super::craftwork::{
+    sail::{Sail, square},
+    stock,
+};
+use super::super::super::dim;
+use super::{Aloft, Head, Rig, Rigging};
 
 pub(super) struct SquareTopsail;
 
 /// How far under the topmast truck the yard is crossed, as a fraction of the
-/// overall length - a burgee's height, so the flag flies clear above it.
+/// overall length - a pennant's hoist, so the flag flies clear above it.
 const YARD_UNDER_TRUCK: f32 = 0.032;
 
 impl Rigging for SquareTopsail {
@@ -28,16 +31,14 @@ impl Rigging for SquareTopsail {
         0.80
     }
 
-    fn build(&self, rig: &Rig, kids: &mut Vec<Generator>, hull: &HullProfile, c: &BoatColours) {
-        let loa = rig.loa;
-        // Everything the gaff rig carries, except that the burgee flies from
+    fn build(&self, rig: &Rig, a: &mut Aloft) -> Sail {
+        let (loa, k) = (rig.loa, a.k);
+        // Everything the gaff rig carries, except that the pennant flies from
         // the topmast rather than the lower masthead.
-        rig.mast_spar(kids, c);
-        rig.boom(kids, c);
-        rig.bowsprit(kids, hull, c);
-        rig.gaff_main(kids, c);
-        rig.jib(kids, c);
-        rig.standing(kids, hull, c);
+        rig.spars(a);
+        let main = rig.gaff(a);
+        rig.jib(a);
+        rig.rope(a, &main);
         // The topmast, fidded over the lower masthead and standing to the top
         // of the rig.
         let topmast = Head {
@@ -45,50 +46,53 @@ impl Rigging for SquareTopsail {
             z: rig.mast_z,
             r: dim(loa * 0.0042),
         };
-        kids.push(super::line(
-            &[
-                (
-                    [0.0, rig.truck - loa * 0.030, rig.mast_z],
-                    dim(loa * 0.0055),
-                ),
-                ([0.0, topmast.y, topmast.z], topmast.r),
-            ],
-            8,
-            c.timber.clone(),
-        ));
+        let spar = [
+            (
+                [0.0, rig.truck - loa * 0.030, rig.mast_z],
+                dim(loa * 0.0058),
+            ),
+            ([0.0, topmast.y, topmast.z], topmast.r),
+        ];
+        a.kids.push(Rig::spar(&spar, 8, a.c));
+        rig.band(a, rig.truck - loa * 0.004, 0.030);
         // The yard, athwartships, a touch shorter than the beam so it stays
-        // inside the hull's silhouette.
-        let yard_y = rig.top - loa * YARD_UNDER_TRUCK;
-        let yard_r = dim(loa * 0.0062);
-        let half = hull.half_beam * 0.86;
-        kids.push(super::line(
-            &[
-                ([-half, yard_y - loa * 0.004, rig.mast_z], dim(loa * 0.0050)),
-                ([0.0, yard_y, rig.mast_z], yard_r),
-                ([half, yard_y - loa * 0.004, rig.mast_z], dim(loa * 0.0050)),
-            ],
-            8,
-            c.timber.clone(),
-        ));
-        // The square sail, bent to the yard: its head on the yard's centre
-        // and its plane half a yard radius abaft it - the jaw rule again - and
-        // hanging to just over the gaff's throat. Cambered, not tapered: a
-        // taper on this box would act on its thickness.
-        let thick = dim(loa * 0.0043);
-        let drop = yard_y - rig.throat - loa * 0.04;
-        Rig::sail(
-            kids,
-            &c.canvas,
-            [half * 2.0 * 0.96, drop, thick],
-            [
-                0.0,
-                yard_y - drop * 0.5,
-                rig.mast_z - yard_r * 0.5 - thick * 0.5,
-            ],
-            [0.0, 0.0],
-            [0.0, 0.0, 0.05],
-            [0.0, 0.0],
+        // inside the hull's silhouette, slung on the topmast's fore side.
+        let yard = Vec3::new(
+            0.0,
+            rig.top - loa * YARD_UNDER_TRUCK,
+            rig.mast_z + 0.010 * k,
         );
-        rig.burgee(kids, topmast, c);
+        let half = a.hull.half_beam * 0.86;
+        let end = |side: f32| yard + Vec3::new(side * half, -loa * 0.004, 0.0);
+        let spar = [
+            (end(-1.0).to_array(), dim(loa * 0.0045)),
+            (yard.to_array(), dim(loa * 0.0064)),
+            (end(1.0).to_array(), dim(loa * 0.0045)),
+        ];
+        a.kids.push(Rig::spar(&spar, 8, a.c));
+        // The square sail, bent to the yard and bellied ahead of the mast,
+        // hanging to just over the gaff's throat: its head is let into the
+        // yard, so the two are one.
+        let drop = yard.y - rig.throat - loa * 0.04;
+        a.kids.push(square(
+            &a.p.main,
+            yard,
+            [half * 0.93, half * 0.97],
+            drop,
+            0.13,
+        ));
+        // Lifts to the truck, braces to the hounds and sheets from the clews
+        // to the gaff's throat.
+        let truck = Vec3::new(0.0, rig.top - 0.012 * k, rig.mast_z);
+        let throat = Vec3::new(0.0, rig.throat + 0.030 * k, rig.mast_z);
+        for side in [-1.0f32, 1.0] {
+            let clew = yard + Vec3::new(side * half * 0.97, -drop, 0.0);
+            a.work
+                .line(stock::HEMP, &[truck, end(side)], 0.0045 * k)
+                .line(stock::HEMP, &[clew, throat], 0.0045 * k)
+                .line(stock::HEMP, &[end(side), clew], 0.0055 * k);
+        }
+        rig.pennant(a, topmast);
+        main
     }
 }

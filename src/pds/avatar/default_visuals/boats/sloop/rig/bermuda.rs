@@ -6,11 +6,8 @@
 //! wants a longer foot, so the boom reaches past the gaff rig's, the way a
 //! real stumpy rig's does.
 
-use crate::pds::generator::Generator;
-
-use super::super::super::BoatColours;
-use super::super::super::profile::HullProfile;
-use super::{Rig, Rigging};
+use super::super::super::super::craftwork::sail::Sail;
+use super::{Aloft, Rig, Rigging};
 
 pub(super) struct Bermuda;
 
@@ -23,20 +20,24 @@ impl Rigging for Bermuda {
         (0.045, 0.012)
     }
 
+    fn laced_of_mast(&self) -> f32 {
+        1.0
+    }
+
     /// One triangle on one spar: nothing is peaked, so there is no peak -
     /// see [`Rigging::has_gaff_peak`].
     fn has_gaff_peak(&self) -> bool {
         false
     }
 
-    fn build(&self, rig: &Rig, kids: &mut Vec<Generator>, hull: &HullProfile, c: &BoatColours) {
-        rig.mast_spar(kids, c);
-        rig.boom(kids, c);
-        rig.bowsprit(kids, hull, c);
+    fn build(&self, rig: &Rig, a: &mut Aloft) -> Sail {
+        rig.spars(a);
         // The head a little under the truck, the luff straight up the mast.
-        rig.main_triangle(kids, c, rig.truck - rig.loa * 0.03, rig.mast_z, 0.985);
-        rig.jib(kids, c);
-        rig.standing(kids, hull, c);
-        rig.burgee(kids, rig.masthead(), c);
+        let head = [rig.mast_z - 0.014 * a.k, rig.truck - rig.loa * 0.03];
+        let main = rig.triangle(a, head);
+        rig.jib(a);
+        rig.rope(a, &main);
+        rig.pennant(a, rig.masthead());
+        main
     }
 }

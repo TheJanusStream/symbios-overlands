@@ -42,7 +42,7 @@ mod street_fair;
 pub mod street_hall;
 pub mod street_house;
 pub mod street_low;
-pub(in crate::catalogue::items) mod wrought;
+pub(crate) mod wrought;
 // Poor (tinkerer's yard) variants - the prosperity-Poor end of the theme.
 pub mod cog_scrap;
 pub mod scrap_boiler;

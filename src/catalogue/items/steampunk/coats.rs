@@ -44,7 +44,7 @@ const WALNUT: [f32; 3] = [0.215, 0.085, 0.034];
 
 /// What a part is finished in.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(in crate::catalogue::items) enum Coat {
+pub(crate) enum Coat {
     /// Glazed tiles in a running bond, a hand high.
     Cream,
     Oxblood,

@@ -16,14 +16,22 @@
 //! carries its texture with it, as before; and a face's mapping keeps its
 //! direction, so its tangents hold as the mesher made them.
 //!
-//! What stays a terminal of its own ([`mergeable`]): an alpha card, whose
-//! texture spans its face once; a turned terminal, whose side wraps its
-//! texture round it; a material only one terminal wears, which merging would
-//! only copy; and every terminal of a node with more than
+//! What stays a terminal of its own ([`merging`]): an alpha card, whose
+//! texture spans its face once; in a room, a turned terminal, whose side
+//! wraps its texture round it; a material only one terminal wears, which
+//! merging would only copy; and every terminal of a node with more than
 //! [`MERGE_MAX_TERMINALS`] that would merge, or with more than the room's
 //! buildings leave room for ([`MERGE_ROOM_MAX_TERMINALS`]), so that the
 //! merged meshes stay a bounded size. Those draw as before, sharing one mesh
 //! per profile and size across every building.
+//!
+//! Outside a room's own compile - on an avatar, in a preview - a turned
+//! terminal merges as well, its UVs as the mesher wrapped them. A craft's
+//! rigging is one grammar of a hundred turned ropes and spars, each of a
+//! length of its own, so none of them shares a mesh and each would be a draw
+//! of its own; and nobody else in the world wears that grammar, so nothing
+//! is lost by merging it. A room keeps them apart: its columns are alike and
+//! share one mesh, and its bound on merged meshes was measured without them.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::math::{Affine3A, Mat3, Vec3};
@@ -65,15 +73,33 @@ pub struct MergedPart {
     pub terminals: usize,
 }
 
-/// Whether a terminal the mesher draws with `stretch_uvs` and
-/// `round_segments` may merge: not an alpha card, whose texture spans its
-/// face once, and not turned, whose side wraps its texture round it.
-pub(super) fn mergeable(stretch_uvs: bool, round_segments: u32) -> bool {
-    !stretch_uvs && round_segments == 0
+/// How a terminal goes into its material's merged mesh.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Merging {
+    /// Not at all: it is drawn as its own.
+    Apart,
+    /// With its UVs anchored to the node, so that neighbours continue one
+    /// pattern.
+    Anchored,
+    /// With the mesher's own UVs, which wrap its texture round it.
+    Wrapped,
 }
 
-/// Merge the terminals of `instances` that `merging` marks into one mesh per
-/// material slot, each in the node's frame with its UVs anchored to the node
+/// How a terminal the mesher draws with `stretch_uvs` and `round_segments`
+/// merges: never an alpha card, whose texture spans its face once, and a
+/// turned one, whose side wraps its texture round it, only outside a room's
+/// own compile (see the module docs).
+pub(super) fn merging(stretch_uvs: bool, round_segments: u32, room_compile: bool) -> Merging {
+    match (stretch_uvs, round_segments) {
+        (true, _) => Merging::Apart,
+        (false, 0) => Merging::Anchored,
+        (false, _) if room_compile => Merging::Apart,
+        (false, _) => Merging::Wrapped,
+    }
+}
+
+/// Merge the terminals of `instances` that `merging` lets into one mesh per
+/// material slot, each in the node's frame with its UVs as `merging` says
 /// (see the module docs), and mark each one merged. A slot only one of them
 /// wears stays its own mesh, and so does every one of them where more than
 /// [`MERGE_MAX_TERMINALS`], or more than `room`, would merge; so does a slot
@@ -85,13 +111,13 @@ pub(super) fn mergeable(stretch_uvs: bool, round_segments: u32) -> bool {
 /// none would.
 pub(super) fn merge(
     instances: &mut [ShapeInstance],
-    merging: &[bool],
+    merging: &[Merging],
     room: usize,
     meshes: &mut Assets<Mesh>,
 ) -> (Vec<MergedPart>, usize) {
     let mut slots: Vec<(Option<String>, Vec<usize>)> = Vec::new();
     for (i, instance) in instances.iter().enumerate() {
-        if !merging[i] {
+        if merging[i] == Merging::Apart {
             continue;
         }
         match slots
@@ -116,7 +142,10 @@ pub(super) fn merge(
         let whole = members.iter().all(|&i| {
             meshes
                 .get(&instances[i].mesh)
-                .and_then(|mesh| merged.append(mesh, instances[i].transform.compute_affine()))
+                .and_then(|mesh| {
+                    let affine = instances[i].transform.compute_affine();
+                    merged.append(mesh, affine, merging[i])
+                })
                 .is_some()
         });
         if !whole {
@@ -164,12 +193,13 @@ impl Merged {
     /// by its linear part with their handedness flipped where it mirrors.
     /// The index order is kept, so a mirroring terminal keeps the winding
     /// it is drawn with on its own. Each face's UVs are anchored to the node
-    /// ([`anchored`]); a vertex that two faces anchoring differently share
-    /// is split, one copy each.
+    /// ([`anchored`]) unless it is `how` [`Merging::Wrapped`], which keeps
+    /// the mesher's; a vertex that two faces anchoring differently share is
+    /// split, one copy each.
     ///
     /// `None`, adding nothing, where `mesh` is not what the mesher makes: a
     /// triangle list with exactly positions, normals, UVs and tangents.
-    pub(super) fn append(&mut self, mesh: &Mesh, affine: Affine3A) -> Option<()> {
+    pub(super) fn append(&mut self, mesh: &Mesh, affine: Affine3A, how: Merging) -> Option<()> {
         if mesh.primitive_topology() != PrimitiveTopology::TriangleList
             || mesh.attributes().count() != 4
         {
@@ -219,7 +249,11 @@ impl Merged {
         copies.resize_with(positions.len(), Vec::new);
         for corners in triangles {
             let ends = corners.map(|i| i as usize);
-            let at = anchored(ends.map(|i| placed[i]), ends.map(|i| uvs[i]));
+            let own = ends.map(|i| uvs[i]);
+            let at = match how {
+                Merging::Wrapped => own,
+                _ => anchored(ends.map(|i| placed[i]), own),
+            };
             for (k, &v) in ends.iter().enumerate() {
                 let uv = at[k];
                 let index = match copies[v].iter().find(|(seen, _)| {
@@ -339,6 +373,7 @@ mod tests {
                     Transform::from_xyz(x, 0.5, 0.0)
                         .with_scale(size)
                         .compute_affine(),
+                    Merging::Anchored,
                 )
                 .expect("the mesher's box merges");
         }
@@ -411,7 +446,9 @@ mod tests {
                 .with_scale(size * Vec3::new(mirror, 1.0, 1.0));
             let affine = placed.compute_affine();
             let mut merged = Merged::default();
-            merged.append(&source, affine).expect("merges");
+            merged
+                .append(&source, affine, Merging::Anchored)
+                .expect("merges");
             let mesh = merged.into_mesh();
             let (src_p, out_p) = (
                 attribute3(&source, Mesh::ATTRIBUTE_POSITION),
@@ -456,9 +493,41 @@ mod tests {
         }
     }
 
+    /// **A turned terminal merges as it was wrapped**: its triangles in the
+    /// node's frame with the mesher's own UVs on every corner, so a rope
+    /// bound into a craft's rigging is drawn as it is on its own.
+    #[test]
+    fn a_turned_terminal_keeps_the_uvs_that_wrap_it() {
+        let size = Vec3::new(0.02, 1.4, 0.02);
+        let source = build_profiled_mesh_with(&FaceProfile::Taper(0.3), size, false, 8);
+        let affine = Transform::from_xyz(0.4, 1.0, -0.2)
+            .with_rotation(Quat::from_rotation_x(0.6))
+            .with_scale(size)
+            .compute_affine();
+        let mut merged = Merged::default();
+        merged
+            .append(&source, affine, Merging::Wrapped)
+            .expect("the mesher's prism merges");
+        let mesh = merged.into_mesh();
+        let (src_i, out_i): (Vec<usize>, Vec<usize>) = (
+            source.indices().expect("indexed").iter().collect(),
+            mesh.indices().expect("indexed").iter().collect(),
+        );
+        assert_eq!(src_i.len(), out_i.len(), "every triangle");
+        let (src_p, out_p) = (
+            attribute3(&source, Mesh::ATTRIBUTE_POSITION),
+            attribute3(&mesh, Mesh::ATTRIBUTE_POSITION),
+        );
+        let (src_uv, out_uv) = (uvs(&source), uvs(&mesh));
+        for (a, b) in src_i.iter().zip(&out_i) {
+            assert!(affine.transform_point3(src_p[*a]).distance(out_p[*b]) < 1e-5);
+            assert_eq!(src_uv[*a], out_uv[*b], "wrapped as the mesher wrapped it");
+        }
+    }
+
     /// **What stays a terminal of its own** (#1578): a material only one
-    /// terminal wears, one that `merging` leaves out (a card or a turned
-    /// terminal, [`mergeable`]), and every terminal of a node with more than
+    /// terminal wears, one that `merging` leaves out (a card, or a room's
+    /// turned terminal, [`merging`]), and every terminal of a node with more than
     /// [`MERGE_MAX_TERMINALS`] that would merge, or more than the room's
     /// buildings leave room for - which says how many would merge with room
     /// for them. The rest merge, one mesh a material.
@@ -479,9 +548,10 @@ mod tests {
             ]
         };
         // The windows are cards.
-        let merging = [true, true, true, false, false, true, true, true];
+        let [a, x] = [Merging::Anchored, Merging::Apart];
+        let layout_merges = [a, a, a, x, x, a, a, a];
         let mut instances = layout();
-        let (parts, starved) = merge(&mut instances, &merging, 5, &mut meshes);
+        let (parts, starved) = merge(&mut instances, &layout_merges, 5, &mut meshes);
         assert_eq!(starved, 0, "with room for all five");
         let slots: Vec<(Option<&str>, usize)> = parts
             .iter()
@@ -498,12 +568,20 @@ mod tests {
             [true, true, true, false, false, false, true, true],
             "the cards and the lone trim stay their own"
         );
-        assert!(mergeable(false, 0));
-        assert!(!mergeable(true, 0), "a card");
-        assert!(!mergeable(false, 24), "a turned terminal");
+        for room_compile in [true, false] {
+            assert_eq!(merging(false, 0, room_compile), Merging::Anchored);
+            assert_eq!(merging(true, 0, room_compile), Merging::Apart, "a card");
+            assert_eq!(merging(true, 24, room_compile), Merging::Apart);
+        }
+        assert_eq!(merging(false, 24, true), Merging::Apart, "a room's column");
+        assert_eq!(
+            merging(false, 24, false),
+            Merging::Wrapped,
+            "a craft's rope"
+        );
 
         let mut instances = layout();
-        let (parts, starved) = merge(&mut instances, &merging, 4, &mut meshes);
+        let (parts, starved) = merge(&mut instances, &layout_merges, 4, &mut meshes);
         assert!(
             parts.is_empty(),
             "with room for four of the five, none merges"
@@ -514,8 +592,8 @@ mod tests {
         let mut many: Vec<ShapeInstance> = (0..=MERGE_MAX_TERMINALS)
             .map(|k| instance(unit.clone(), k as f32, Some("Stone")))
             .collect();
-        let merging = vec![true; many.len()];
-        let (parts, starved) = merge(&mut many, &merging, usize::MAX, &mut meshes);
+        let all = vec![Merging::Anchored; many.len()];
+        let (parts, starved) = merge(&mut many, &all, usize::MAX, &mut meshes);
         assert!(parts.is_empty(), "a node past the cap merges nothing");
         assert_eq!(starved, 0, "however much room it is given");
         assert!(many.iter().all(|i| !i.merged));

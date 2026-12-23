@@ -18,7 +18,7 @@ use crate::pds::{Fp3, Fp4, Generator, GeneratorKind, SovereignMaterialSettings};
 use super::coats::Coat;
 
 /// A point of a flat drawing: across and up.
-pub(in crate::catalogue::items) type P = [f32; 2];
+pub(crate) type P = [f32; 2];
 
 /// The most calls in one split, under the parser's own limit.
 const LISTED: usize = 200;
@@ -50,22 +50,24 @@ enum Bit<C> {
 
 /// What a drawing is finished in: this theme's palette, or that of another
 /// theme which draws with the same tool.
-pub(in crate::catalogue::items) trait Finish:
-    Copy + PartialEq + Into<SovereignMaterialSettings>
-{
-}
+pub(crate) trait Finish: Copy + PartialEq + Into<SovereignMaterialSettings> {}
 
 impl<C: Copy + PartialEq + Into<SovereignMaterialSettings>> Finish for C {}
 
 /// See the module docs.
 #[derive(Clone, PartialEq)]
-pub(in crate::catalogue::items) struct Wrought<C = Coat> {
+pub(crate) struct Wrought<C = Coat> {
     bits: Vec<Bit<C>>,
 }
 
 impl<C: Finish> Wrought<C> {
     pub fn new() -> Self {
         Self { bits: Vec::new() }
+    }
+
+    /// Whether nothing has been drawn: such a drawing makes no part.
+    pub fn is_empty(&self) -> bool {
+        self.bits.is_empty()
     }
 
     /// A box round `at`.
@@ -579,7 +581,7 @@ impl<C: Finish> Book<C> {
 /// The line of the kit: from `from` along `heading` (0 is to the right, a
 /// quarter turn is up) for `long` metres, turning by `bend` evenly and by
 /// `curl` ever faster toward its end; the higher `late`, the later.
-pub(in crate::catalogue::items) fn whip(
+pub(crate) fn whip(
     from: P,
     heading: f32,
     long: f32,
@@ -606,12 +608,7 @@ pub(in crate::catalogue::items) fn whip(
 }
 
 /// `n` points along an arc about `middle`, both ends told.
-pub(in crate::catalogue::items) fn arc(
-    middle: P,
-    radius: f32,
-    [from, to]: [f32; 2],
-    n: usize,
-) -> Vec<P> {
+pub(crate) fn arc(middle: P, radius: f32, [from, to]: [f32; 2], n: usize) -> Vec<P> {
     (0..n)
         .map(|i| {
             let a = from + (to - from) * i as f32 / (n - 1) as f32;
@@ -621,7 +618,7 @@ pub(in crate::catalogue::items) fn arc(
 }
 
 /// `path` turned by `turn` about 0 and moved by `by`.
-pub(in crate::catalogue::items) fn moved(path: &[P], turn: f32, by: P) -> Vec<P> {
+pub(crate) fn moved(path: &[P], turn: f32, by: P) -> Vec<P> {
     let (s, c) = turn.sin_cos();
     path.iter()
         .map(|&[x, y]| [by[0] + x * c - y * s, by[1] + x * s + y * c])
@@ -630,7 +627,7 @@ pub(in crate::catalogue::items) fn moved(path: &[P], turn: f32, by: P) -> Vec<P>
 
 /// A lance-shaped leaf that grows from 0 along +X, `long` and at its widest
 /// `wide`, its tip swept to the side `sweep`.
-pub(in crate::catalogue::items) fn leaf(long: f32, wide: f32, sweep: f32) -> Vec<P> {
+pub(crate) fn leaf(long: f32, wide: f32, sweep: f32) -> Vec<P> {
     let half = |t: f32| wide / 2.0 * (PI * t.powf(0.72)).sin().max(0.0);
     let bow = |t: f32| sweep * t * t;
     let upper = [0.0, 0.14, 0.32, 0.55, 0.78, 1.0].map(|t| [t * long, bow(t) + half(t)]);

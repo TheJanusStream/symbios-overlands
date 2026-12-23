@@ -88,11 +88,10 @@ pub(super) const SHEER_LOW: f32 = -0.08;
 /// which is where a sloop's is.
 const MAST_ZF: f32 = 0.196;
 
-/// The cabin trunk's centre and the cockpit's centre, likewise. The trunk sits
-/// just abaft the mast and the cockpit abaft the trunk, which is the standing
-/// arrangement of a small fore-and-aft-rigged boat.
+/// The cabin trunk's centre, likewise: just abaft the mast, with the cockpit
+/// abaft it, which is the standing arrangement of a small fore-and-aft-rigged
+/// boat.
 const CABIN_ZF: f32 = 0.030;
-const COCKPIT_ZF: f32 = -0.271;
 
 /// How a hull's deck edge rises and falls along her length.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -371,11 +370,6 @@ impl HullProfile {
     /// The deck point a cabin trunk is centred on.
     pub(crate) fn cabin(&self) -> [f32; 3] {
         self.deck_at(CABIN_ZF)
-    }
-
-    /// The deck point a cockpit well is centred on.
-    pub(crate) fn cockpit(&self) -> [f32; 3] {
-        self.deck_at(COCKPIT_ZF)
     }
 
     /// The stemhead - where a bowsprit, a figurehead or a forestay lands.

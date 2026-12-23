@@ -15,11 +15,22 @@
 //! (`sloop2/sloop3.py`, `rigs.py`, `masses.py`):
 //!
 //! - [`rig`]: five rigs, each resolved against the air-draft cap by its own
-//!   highest point, picked per seed by
-//!   [`SloopRig`].
+//!   highest point, picked per seed by [`SloopRig`].
 //! - four hull forms, each nothing but a plan station list ([`plan`]),
 //!   picked by [`SloopHull`].
-//! - [`dressing`]: the ladder of secondary masses by ornateness and wear.
+//! - [`house`] and [`cockpit`]: the coachroof with its companionway, and the
+//!   open well.
+//! - [`stowage`]: what she carries on her errand ([`Errand`]).
+//! - [`dressing`]: her ground tackle, the figure and the lamp of her mood
+//!   ([`Mood`]), and the ladder by ornateness and wear.
+//!
+//! # How she is drawn
+//!
+//! What is swept or turned - the courses of the hull, the decks, the sails,
+//! the spars - is a prim each. All the rest, some four hundred pieces, is
+//! drawn with the pen of [`craftwork`](super::super::craftwork) and bound
+//! into two books by what shares its coats: what is aloft with all that is
+//! worked and mended, and the house with the cockpit and the goods.
 //!
 //! # Why the rigs are short
 //!
@@ -30,22 +41,32 @@
 //! whose whole rig is the air draft. Every rig on this boat has to fit inside
 //! a box about as tall as she is long.
 
+mod cockpit;
 mod dressing;
+mod house;
 mod hull;
 mod kit;
 mod rig;
+mod stowage;
 
 use crate::pds::avatar::parts::PartCtx;
 use crate::pds::generator::Generator;
-use crate::seeded_defaults::avatar::mood;
+use crate::pds::texture::SovereignMaterialSettings;
+use crate::pds::types::Fp;
+use crate::seeded_defaults::avatar::errand::Errand;
+use crate::seeded_defaults::avatar::mood::{self, Mood};
 use crate::seeded_defaults::{
-    AvatarCharacter, BoatBlueprint, ParticleAura, SloopHull, SloopRig, ThemeArchetype,
+    AvatarCharacter, BoatBlueprint, OrnatenessTier, ParticleAura, SloopHull, SloopRig,
+    ThemeArchetype, WearTier,
 };
 
 use super::super::common::{cuboid, id_quat, prim};
+use super::super::craftwork::{Coat, Grain, Work, bound, stock};
 use super::profile::HullProfile;
-use super::{BoatCraft, BoatFeel, BoatIdle, Propulsion, boat_colours, dim};
-use rig::{Rig, rigging};
+use super::{BoatColours, BoatCraft, BoatFeel, BoatIdle, Propulsion, boat_colours, dim};
+use cockpit::Well;
+use house::House;
+use rig::{Aloft, Rig, rigging};
 
 /// Section depth per unit half-beam. The knob that turns a plan form into a
 /// hull: 1.10 puts the load waterline at about 0.73 of the overall length,
@@ -130,19 +151,13 @@ fn plan(form: SloopHull) -> &'static [(f32, f32)] {
     }
 }
 
-/// Whether this sloop's owner is a Pirate - the one thing her SEED decides
-/// about her beyond her hull form and her rig, and the gate on the whole of
-/// [`kit`].
+/// What her owner's theme and her seed put aboard her beyond her hull form
+/// and her rig: whether she is a Pirate's ([`kit`]), the mood she is dressed
+/// in, and her errand.
 ///
-/// A named value rather than a bare `bool` for the reason
-/// [`super::longship::LongshipKind`] is one: it is derived once from the
-/// character's style and then carried into the builder, so a guard can build
-/// a kitted boat without finding a seed that rolls one.
-///
-/// Unlike the longship's, this value has no `ALL`, and the asymmetry is
-/// deliberate: her sweep crosses both answers because it is cheap, and this
-/// type's is 900 builds already. The kit gets its OWN hundred-build sweep at
-/// the one tier pair that draws all of it - see `every_kitted_sloop`.
+/// A named value, for the reason [`super::longship::LongshipKind`] is one: it
+/// is derived once and then carried into the builder, so a guard can build
+/// any of them without finding a seed that rolls it.
 ///
 /// `BUCCANEER` is a mood group of one, and deliberately so - a jolly roger on
 /// a Nordic longship is a costume error, which is why this asks the mood
@@ -150,30 +165,122 @@ fn plan(form: SloopHull) -> &'static [(f32, f32)] {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct SloopKit {
     pub(super) pirate: bool,
+    pub(super) mood: Mood,
+    pub(super) errand: Errand,
 }
 
 impl SloopKit {
     pub(super) fn for_seed(seed: u64) -> Self {
-        Self::for_style(AvatarCharacter::for_seed(seed).style)
+        let style = AvatarCharacter::for_seed(seed).style;
+        Self::for_style(style, Errand::for_style(style, seed))
     }
 
     /// Visible to the guards, which sweep EVERY theme rather than the
     /// themes the seeds under some bound happen to roll.
-    pub(super) fn for_style(style: ThemeArchetype) -> Self {
+    pub(super) fn for_style(style: ThemeArchetype, errand: Errand) -> Self {
         Self {
             pirate: mood::holds(mood::BUCCANEER, style),
+            mood: Mood::of(style),
+            errand,
         }
     }
 
     /// A label for a guard's failure message.
     #[cfg(test)]
-    pub(super) fn label(self) -> &'static str {
-        if self.pirate {
+    pub(super) fn label(self) -> String {
+        let flag = if self.pirate {
             "under a roger"
         } else {
             "unkitted"
+        };
+        format!("{flag}, {:?}, {:?}", self.mood, self.errand)
+    }
+}
+
+/// The coats of her drawings, off her livery.
+struct Paints {
+    /// Varnished timber, and laid timber scrubbed pale.
+    bright: Coat,
+    pale: Coat,
+    /// The inside of her planking, where the cockpit shows it.
+    lining: Coat,
+    /// Canvas laid over planks: the coachroof and the hatch.
+    roof: Coat,
+    /// The cloth of the mainsail, and that of old tarps.
+    main: SovereignMaterialSettings,
+    tarp: Coat,
+    /// Standing rigging.
+    tar: Coat,
+    glass: Coat,
+    /// Her accent as paint, and as the pennant wears it.
+    trim: Coat,
+    pennant: Coat,
+    /// What her figures are painted in: on the transom, on the bows and on
+    /// the mainsail.
+    gilt: Coat,
+    bow: Coat,
+    mark: Coat,
+    /// The paint of what is stowed on her deck, held clear of it.
+    goods: Coat,
+}
+
+/// Tan-bark: what a fishing boat's sails are dressed in.
+const TAN: [f32; 3] = [0.36, 0.115, 0.05];
+
+impl Paints {
+    fn new(c: &BoatColours, errand: Errand, ornateness: OrnatenessTier) -> Self {
+        let wood = Coat::like(&c.timber);
+        let bright = Coat::like(&c.brightwork).grained(Grain::Wood);
+        let mut main = c.canvas.clone();
+        if errand == Errand::Fishing {
+            main.base_color.0 = TAN;
+        }
+        let cloth = Coat::like(&main);
+        let trim = Coat::like(&c.boot);
+        let tar = Coat::like(&c.rigging);
+        // Gold leaf on the grandest, white lead on the rest.
+        let gilt = if ornateness == OrnatenessTier::Ornate {
+            stock::BRASS
+        } else {
+            stock::LIME
+        };
+        Self {
+            bright,
+            lining: Coat::like(&c.interior),
+            pale: wood.shade(1.45),
+            roof: Coat::like(&c.canvas).shade(0.92),
+            main,
+            tarp: Coat::like(&c.tarp),
+            tar,
+            glass: Coat::like(&c.window),
+            trim,
+            pennant: Coat::like(&c.pennant),
+            gilt: gilt.clear_of(Coat::like(&c.brightwork), tar),
+            bow: gilt.clear_of(Coat::like(&c.topsides), tar),
+            mark: trim.clear_of(cloth, if cloth.luma() > 0.4 { tar } else { stock::LIME }),
+            goods: Coat::like(&c.dinghy),
         }
     }
+}
+
+/// The boat all the sizes in this folder were drawn on (m): a measure that is
+/// a hand's or a rope's rather than a share of the hull is that many metres
+/// on her, and grows with the hull.
+const DRAWN_AT: f32 = 2.9;
+
+/// One sloop as every part of her reads her.
+struct Fit<'a> {
+    hull: &'a HullProfile,
+    rig: &'a Rig,
+    house: &'a House,
+    c: &'a BoatColours,
+    p: &'a Paints,
+    /// Her size over [`DRAWN_AT`].
+    k: f32,
+    kit: SloopKit,
+    ornateness: OrnatenessTier,
+    wear: WearTier,
+    seed: u64,
 }
 
 pub(super) struct Sloop;
@@ -271,9 +378,31 @@ pub(super) fn build_rigged(
     rig: SloopRig,
     kit: SloopKit,
 ) -> Generator {
-    let c = boat_colours(ctx);
+    let mut c = boat_colours(ctx);
+    if kit.mood == Mood::Neon {
+        // A hull of another matter than wood under paint: the same colour,
+        // poured. It has the sheen of a metal and no glow of its own - lit,
+        // a shape the length of the hull is the loudest thing on the boat.
+        c.topsides.metallic = Fp(0.62);
+        c.topsides.roughness = Fp(0.24);
+    }
+    let p = Paints::new(&c, kit.errand, ctx.ornateness);
+    let k = hull.loa / DRAWN_AT;
     let rigging = rigging(rig);
     let heights = Rig::new(hull, rigging);
+    let house = House::new(hull, k);
+    let f = Fit {
+        hull,
+        rig: &heights,
+        house: &house,
+        c: &c,
+        p: &p,
+        k,
+        kit,
+        ornateness: ctx.ornateness,
+        wear: ctx.wear,
+        seed: ctx.seed,
+    };
     // Root: a hidden hub inside the canoe body. The hull cannot BE the
     // structural root - an elliptical section needs a per-axis node scale and
     // a structural root may not carry one (#798, the root-scale discipline) -
@@ -287,19 +416,71 @@ pub(super) fn build_rigged(
         id_quat(),
     );
     let kids = &mut root.children;
-    hull::skin(kids, hull, &c);
+    hull::shell(kids, hull, &c);
     hull::underbody(kids, hull, &c);
     hull::deck(kids, hull, &c);
-    hull::deck_furniture(kids, hull, &c);
-    rigging.build(&heights, kids, hull, &c);
-    dressing::dress(kids, hull, &heights, &c, ctx.ornateness, ctx.wear);
+
+    let (mut inside, mut well_work) = (Work::new(), Work::new());
+    // Her planking is a shell, so the hub hangs on a post from the fin's top.
+    let fin = hull.keel_at(0.0) - 0.010 * k;
+    inside.block(
+        stock::SHADE,
+        [0.020 * k, -fin, 0.020 * k],
+        [0.0, fin / 2.0, 0.0],
+    );
+    house.build(kids, &mut inside, &c, &p);
+    house.mast_coat(&mut inside, p.roof, heights.step().z);
+    let well = Well::new(hull, k);
+    well.build(&mut well_work, &p);
+    well.tiller(&mut well_work, &p);
+
+    let (mut aloft, mut tackle) = (Work::new(), Work::new());
+    let main = rigging.build(
+        &heights,
+        &mut Aloft {
+            kids: &mut *kids,
+            work: &mut aloft,
+            hull,
+            c: &c,
+            p: &p,
+            k,
+        },
+    );
+    dressing::ground_tackle(&mut tackle, &f);
+    dressing::fenders(&mut tackle, &f);
+
+    if ctx.ornateness >= OrnatenessTier::Adorned {
+        dressing::sail_figure(&mut tackle, &f, &main);
+    }
+    dressing::mended(&mut tackle, &f, &main);
+
+    let mut figures = Work::new();
+    dressing::figures(&mut figures, &f);
+    let (mut lamp, mut goods) = (Work::new(), Work::new());
+    if ctx.ornateness >= OrnatenessTier::Adorned {
+        dressing::scroll(&mut figures, &f);
+        dressing::quarter_lamp(kids, &mut lamp, &f);
+    }
+    stowage::stow(&mut goods, &f, &well);
     if kit.pirate {
         // The mount is the rig's to answer, not this function's: the three
         // rigs that set a gaff fly at its peak and the two that do not step a
         // staff aft (#1379).
         let peak = rigging.has_gaff_peak().then(|| heights.peak_head());
-        kit::dress(kids, hull, peak, &c, ctx.ornateness, ctx.wear);
+        kit::dress(kids, &mut tackle, &f, peak);
     }
+    // Two books by what shares its coats, for a part costs a draw for each
+    // coat in it. White lead is on the fenders and brass is on the ports, so
+    // her figures go with whichever they are done in.
+    let mut outside = vec![aloft, tackle];
+    let mut within = vec![inside, well_work, lamp, goods];
+    if p.gilt == stock::BRASS {
+        within.insert(0, figures);
+    } else {
+        outside.insert(1, figures);
+    }
+    kids.extend(bound(&outside));
+    kids.extend(bound(&within));
     root
 }
 

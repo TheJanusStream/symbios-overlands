@@ -5,41 +5,29 @@
 //! rather than a fitting - the gap between the mast and the jib is the
 //! emptiest part of the gaff rig's silhouette.
 
-use crate::pds::generator::Generator;
+use bevy::math::Vec3;
 
-use super::super::super::profile::HullProfile;
-use super::super::super::{BoatColours, dim};
-use super::{Rig, Rigging, STAY_RADIUS, gaff::Gaff, luff_seat};
+use super::super::super::super::craftwork::sail::Sail;
+use super::{Aloft, Rig, Rigging, SET, gaff::Gaff};
 
 pub(super) struct GaffCutter;
 
 impl Rigging for GaffCutter {
-    fn build(&self, rig: &Rig, kids: &mut Vec<Generator>, hull: &HullProfile, c: &BoatColours) {
-        Gaff.build(rig, kids, hull, c);
-        let loa = rig.loa;
+    fn build(&self, rig: &Rig, a: &mut Aloft) -> Sail {
+        let main = Gaff.build(rig, a);
+        let (loa, k) = (rig.loa, a.k);
         // The inner forestay, hounds to stemhead - what the staysail hangs on.
-        let [_, stem_y, stem_z] = hull.bow_fitting();
-        let tack = [0.0, stem_y + loa * 0.010, stem_z - loa * 0.010];
-        rig.stay(kids, [0.0, rig.hounds, rig.mast_z], tack, c);
+        let [_, stem_y, stem_z] = a.hull.bow_fitting();
+        let foot = Vec3::new(0.0, stem_y + loa * 0.010, stem_z - loa * 0.010);
+        a.work.line(a.p.tar, &[rig.hounds(), foot], 0.006 * k);
         // The staysail, set on the OTHER side of the mast from the jib, as a
         // real staysail sheeted to the opposite quarter would be: two
         // triangles on one side merge into one at 109 px/m. The cloth is the
         // mainsail's - only the jib carries the seeded accent.
-        let clew_z = 0.115 * loa;
-        let foot = tack[2] - clew_z;
-        let mid_z = (tack[2] + clew_z) * 0.5;
-        Rig::sail(
-            kids,
-            &c.canvas,
-            [dim(loa * 0.0039), rig.hounds - tack[1], foot],
-            [
-                -luff_seat(dim(STAY_RADIUS * loa), dim(loa * 0.0039)),
-                (rig.hounds + tack[1]) * 0.5,
-                mid_z,
-            ],
-            [0.0, 0.97],
-            [0.10, 0.0, 0.0],
-            [0.0, rig.mast_z + loa * 0.012 - mid_z],
-        );
+        let clew = [0.115 * loa + 0.020 * k, foot.y + 0.120 * k];
+        let sail = rig.stayed([foot, rig.hounds()], clew, 0.12, -SET * k);
+        let cloth = a.p.main.clone();
+        rig.headsail(a, &sail, cloth, -1.0, -0.06);
+        main
     }
 }

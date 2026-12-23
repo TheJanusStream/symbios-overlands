@@ -110,9 +110,104 @@ pub fn holds(group: &[ThemeArchetype], style: ThemeArchetype) -> bool {
     group.contains(&style)
 }
 
+/// The one mood a craft is DRESSED in: her painted figure, her lamp, the cut
+/// of her ornament.
+///
+/// The groups above overlap on purpose - a consumer asks each for the read it
+/// wants - but a craft wears one dress, so here every theme has one answer,
+/// and it is always one of the groups the theme sits in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Mood {
+    Neon,
+    Steam,
+    Martial,
+    Regal,
+    Grubby,
+    Historic,
+    Coastal,
+    NorseFey,
+    Working,
+    Sepulchral,
+    Buccaneer,
+    Agrarian,
+}
+
+impl Mood {
+    pub const ALL: [Self; 12] = [
+        Self::Neon,
+        Self::Steam,
+        Self::Martial,
+        Self::Regal,
+        Self::Grubby,
+        Self::Historic,
+        Self::Coastal,
+        Self::NorseFey,
+        Self::Working,
+        Self::Sepulchral,
+        Self::Buccaneer,
+        Self::Agrarian,
+    ];
+
+    /// The mood a craft of `style` is dressed in: the narrowest group that
+    /// theme is at home in, for the narrow ones say most about it.
+    pub fn of(style: ThemeArchetype) -> Self {
+        match style {
+            Pirate => Self::Buccaneer,
+            Nordic | Fantasy => Self::NorseFey,
+            GothicHorror | FeudalJapan => Self::Sepulchral,
+            RuralFarmland | Suburban | WildWest => Self::Agrarian,
+            IndustrialPark => Self::Working,
+            Medieval => Self::Martial,
+            AncientClassical | CivicCampus => Self::Regal,
+            Mesoamerican => Self::Historic,
+            CoastalResort | SportsRec | Solarpunk => Self::Coastal,
+            PostApoc | Roadside => Self::Grubby,
+            Steampunk | ModernCity => Self::Steam,
+            Cyberpunk | SpaceOutpost | AlienMonolithic | AlienOrganic => Self::Neon,
+        }
+    }
+
+    /// The group of themes this mood is the dress of some of.
+    pub fn group(self) -> &'static [ThemeArchetype] {
+        match self {
+            Self::Neon => NEON,
+            Self::Steam => STEAM,
+            Self::Martial => MARTIAL,
+            Self::Regal => REGAL,
+            Self::Grubby => GRUBBY,
+            Self::Historic => HISTORIC,
+            Self::Coastal => COASTAL,
+            Self::NorseFey => NORSE_FEY,
+            Self::Working => WORKING,
+            Self::Sepulchral => SEPULCHRAL,
+            Self::Buccaneer => BUCCANEER,
+            Self::Agrarian => AGRARIAN,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A theme is dressed in a group it sits in, and no dress is one that
+    /// nobody wears.
+    #[test]
+    fn every_theme_wears_a_mood_of_its_own_and_every_mood_is_worn() {
+        for style in ThemeArchetype::ALL {
+            let mood = Mood::of(style);
+            assert!(
+                holds(mood.group(), style),
+                "{style:?} is dressed as {mood:?}, a group it does not sit in"
+            );
+        }
+        for mood in Mood::ALL {
+            assert!(
+                ThemeArchetype::ALL.iter().any(|&s| Mood::of(s) == mood),
+                "{mood:?} is the dress of no theme"
+            );
+        }
+    }
 
     /// The promise the module docstring makes: no archetype is a desert.
     /// Every theme has to sit in at least one BROAD group, or the flavour

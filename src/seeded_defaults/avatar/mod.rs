@@ -59,6 +59,7 @@ pub mod buggy;
 pub mod character;
 pub mod chassis;
 pub mod craft;
+pub mod errand;
 pub mod fx;
 pub mod gait;
 pub mod longship;
@@ -82,10 +83,12 @@ pub use chassis::ChassisFamily;
 pub use craft::{
     AirplaneType, AirshipType, BoatType, CraftType, HelicopterType, SkiffType, craft_axis,
 };
+pub use errand::Errand;
 pub use fx::{AvatarFx, AvatarVoice, ParticleAura};
 pub use gait::AvatarGait;
 pub use longship::LongshipVariant;
 pub use materials::MaterialKit;
+pub use mood::Mood;
 pub use palette::AvatarPalette;
 pub use roadster::{RoadsterBody, RoadsterTop, RoadsterWheels};
 pub use rover::RoverVariant;

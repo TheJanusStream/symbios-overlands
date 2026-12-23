@@ -923,6 +923,80 @@ impl TerminalBake<'_> {
     }
 }
 
+/// What solid a terminal's unit mesh draws, for a reader that asks where a
+/// craft is rather than how she looks (the vehicle guards' touch helper).
+#[cfg(test)]
+pub(crate) enum TerminalSolid {
+    /// A box whose upper end is narrower by this share.
+    Block(f32),
+    /// A prism of so many sides, its first corner toward +X, whose upper end
+    /// is narrower by this share.
+    Turned(f32, u32),
+    /// A sheet cut to these corners across and up its scope, `0..1`, in the
+    /// plane at half its depth.
+    Sheet(Vec<Vec2>),
+}
+
+#[cfg(test)]
+impl TerminalBake<'_> {
+    /// The solid [`Self::mesh`] draws, in the same unit frame.
+    pub(crate) fn solid(&self) -> TerminalSolid {
+        let taper = match self.profile {
+            FaceProfile::Rectangle => 0.0,
+            FaceProfile::Taper(t) => (*t as f32).clamp(0.0, 1.0),
+            FaceProfile::Triangle { peak_offset } => {
+                let peak = Vec2::new((*peak_offset as f32).clamp(0.0, 1.0), 1.0);
+                return TerminalSolid::Sheet(vec![Vec2::ZERO, Vec2::X, peak]);
+            }
+            FaceProfile::Trapezoid {
+                top_width,
+                offset_x,
+            } => {
+                let wide = (*top_width as f32).clamp(0.0, 1.0);
+                let from = (*offset_x as f32).clamp(0.0, 1.0 - wide);
+                let top = [Vec2::new(from + wide, 1.0), Vec2::new(from, 1.0)];
+                return TerminalSolid::Sheet(vec![Vec2::ZERO, Vec2::X, top[0], top[1]]);
+            }
+            FaceProfile::Polygon(points) => {
+                let points = points.iter().map(|p| Vec2::new(p.x as f32, p.y as f32));
+                return TerminalSolid::Sheet(points.collect());
+            }
+        };
+        if self.round_segments >= 3 {
+            TerminalSolid::Turned(taper, self.round_segments)
+        } else {
+            TerminalSolid::Block(taper)
+        }
+    }
+}
+
+#[cfg(test)]
+impl ShapeDef<'_> {
+    /// Every triangle this grammar draws, in its node's frame.
+    pub(crate) fn triangles(&self) -> Vec<[Vec3; 3]> {
+        let model = self
+            .derive()
+            .unwrap_or_else(|e| panic!("a grammar that draws nothing: {}", e.message()));
+        let mut out = Vec::new();
+        for terminal in &model.terminals {
+            let bake = self.bake(terminal);
+            let mesh = bake.mesh();
+            let Some(bevy::mesh::VertexAttributeValues::Float32x3(at)) =
+                mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+            else {
+                panic!("a terminal's mesh has positions");
+            };
+            let at: Vec<Vec3> = at
+                .iter()
+                .map(|p| bake.transform.transform_point(Vec3::from_array(*p)))
+                .collect();
+            let corners: Vec<usize> = mesh.indices().expect("indexed").iter().collect();
+            out.extend(corners.chunks(3).map(|c| [at[c[0]], at[c[1]], at[c[2]]]));
+        }
+        out
+    }
+}
+
 #[cfg(all(test, unix))]
 impl ShapeDef<'_> {
     /// Each terminal as the spawner builds it, in its order, through
@@ -934,7 +1008,7 @@ impl ShapeDef<'_> {
         let mut meshes = Assets::<Mesh>::default();
         let mut cache = UpstreamShapeMeshCache::default();
         // Each terminal is read, so none is merged.
-        let built = build_shape_geometry(self, "spawned", 0, &mut meshes, &mut cache)?;
+        let built = build_shape_geometry(self, "spawned", Some(0), &mut meshes, &mut cache)?;
         Ok(built
             .instances
             .iter()
@@ -1066,7 +1140,9 @@ fn shape_geometry_fingerprint(def: &ShapeDef<'_>) -> u64 {
 /// [`ShapeInstance`]s ready to spawn, each terminal meshed and placed by
 /// [`ShapeDef::bake`], with the collider of those listed solid and the
 /// meshes the terminals that tile their material are merged into, if no
-/// more than `room` of them would merge ([`merge`], #1578). `Err` (the
+/// more than `room` of them would merge ([`merge`], #1578): `None` for a
+/// build that is not the room's own, which no such bound holds and whose
+/// turned terminals merge as well ([`merge::merging`]). `Err` (the
 /// grammar error, line-numbered where the parser knows one) on parse /
 /// derive failure or empty output so the caller can skip the spawn and
 /// surface the message in the editor (#829); a fault in the grammar's text
@@ -1075,7 +1151,7 @@ fn shape_geometry_fingerprint(def: &ShapeDef<'_>) -> u64 {
 fn build_shape_geometry(
     def: &ShapeDef<'_>,
     label: &str,
-    room: usize,
+    room: Option<usize>,
     meshes: &mut Assets<Mesh>,
     upstream_cache: &mut UpstreamShapeMeshCache,
 ) -> Result<ShapeBuild, String> {
@@ -1097,7 +1173,11 @@ fn build_shape_geometry(
     for terminal in &model.terminals {
         let bake = def.bake(terminal);
         let mesh = upstream_cache.get_or_insert_with(bake.cache_key(), || meshes.add(bake.mesh()));
-        merging.push(merge::mergeable(bake.stretch_uvs, bake.round_segments));
+        merging.push(merge::merging(
+            bake.stretch_uvs,
+            bake.round_segments,
+            room.is_some(),
+        ));
         instances.push(ShapeInstance {
             transform: bake.transform,
             mesh,
@@ -1106,7 +1186,8 @@ fn build_shape_geometry(
             merged: false,
         });
     }
-    let (merged, starved) = merge::merge(&mut instances, &merging, room, meshes);
+    let (merged, starved) =
+        merge::merge(&mut instances, &merging, room.unwrap_or(usize::MAX), meshes);
     let solid = solid_collider(&instances);
 
     Ok(ShapeBuild {
@@ -1197,19 +1278,15 @@ pub(super) fn spawn_shape_entity(
     // it has now is built again, so that a variant once refused merges when
     // there is room again and one that no longer fits is drawn unmerged. An
     // avatar, a preview and an instance set's template merge as far as
-    // their nodes' own cap lets them.
+    // their nodes' own cap lets them, their turned terminals too.
     let room_compile = !ctx.avatar_mode;
-    let room = if room_compile {
-        ctx.shape_mesh_cache.merge_room(&key)
-    } else {
-        usize::MAX
-    };
+    let room = room_compile.then(|| ctx.shape_mesh_cache.merge_room(&key));
     let judged = !room_compile || ctx.shape_mesh_cache.room_drew(&key);
     let cached = ctx
         .shape_mesh_cache
         .drawn(&key, geometry_hash)
         .filter(|drawn| match drawn {
-            Ok(build) => judged || build.merges_with(room),
+            Ok(build) => judged || room.is_none_or(|room| build.merges_with(room)),
             // A grammar that draws nothing draws nothing with any room.
             Err(_) => true,
         });
@@ -1579,7 +1656,7 @@ mod grammar_error_tests {
                 solid_meshes: &[],
             },
             "test_gen",
-            0,
+            Some(0),
             &mut meshes,
             &mut cache,
         )
@@ -1598,7 +1675,7 @@ mod grammar_error_tests {
                 solid_meshes: &[],
             },
             "test_gen",
-            0,
+            Some(0),
             &mut meshes,
             &mut cache,
         )
@@ -1617,7 +1694,7 @@ mod grammar_error_tests {
                 solid_meshes: &[],
             },
             "test_gen",
-            0,
+            Some(0),
             &mut meshes,
             &mut cache,
         )
@@ -1800,7 +1877,7 @@ mod round_mesh_tests {
                 solid_meshes: &[],
             },
             "test_gen",
-            0,
+            Some(0),
             &mut meshes,
             &mut cache,
         )
@@ -1989,7 +2066,7 @@ mod card_uv_tests {
                 solid_meshes: &[],
             },
             "test_gen",
-            0,
+            Some(0),
             &mut meshes,
             &mut cache,
         )
@@ -2233,7 +2310,7 @@ mod merge_probe {
         } = build_shape_geometry(
             &def,
             "probe",
-            MERGE_ROOM_MAX_TERMINALS,
+            Some(MERGE_ROOM_MAX_TERMINALS),
             &mut meshes,
             &mut cache,
         )
@@ -2366,7 +2443,7 @@ mod merge_probe {
             let mut instances = build_shape_geometry(
                 &def,
                 "probe",
-                MERGE_ROOM_MAX_TERMINALS,
+                Some(MERGE_ROOM_MAX_TERMINALS),
                 &mut meshes,
                 &mut cache,
             )
@@ -2376,7 +2453,13 @@ mod merge_probe {
             let start = std::time::Instant::now();
             let _ = solid_collider(&instances);
             let collided = start.elapsed();
-            let merging: Vec<bool> = instances.iter().map(|i| i.merged).collect();
+            let merging: Vec<merge::Merging> = instances
+                .iter()
+                .map(|i| match i.merged {
+                    true => merge::Merging::Anchored,
+                    false => merge::Merging::Apart,
+                })
+                .collect();
             for instance in &mut instances {
                 instance.merged = false;
             }
@@ -2458,7 +2541,7 @@ mod merge_probe {
                 }) = build_shape_geometry(
                     &def,
                     "probe",
-                    MERGE_ROOM_MAX_TERMINALS,
+                    Some(MERGE_ROOM_MAX_TERMINALS),
                     &mut meshes,
                     &mut cache,
                 )

@@ -52,7 +52,7 @@ pub(crate) mod fx;
 pub mod gateway_fit;
 pub(crate) mod life;
 pub mod measure;
-mod util;
+pub(crate) mod util;
 
 #[cfg(test)]
 pub(crate) mod lamp_sight;

@@ -472,12 +472,19 @@ pub(crate) fn first_difference(a: &Generator, b: &Generator, path: &str) -> Opti
 /// ball. A bend that LIFTS a prim's top (`bend.y`) is refused outright - its
 /// inverse is a root solve no craft has needed (#1393).
 ///
+/// A grammar is read as the terminals it derives, each a part of its own
+/// (`terminals`): a box or a frustum exactly, a turned one as the prism it is
+/// drawn as, a cut sheet as its outline a millimetre thick either way. So
+/// what a craft binds into one node must still touch, piece by piece.
+///
 /// Two parts meet when a sample of one - a point of its drawn surface - lies
 /// inside the other, or when a witness does: where two of its sweeps,
-/// cylinders or cones, or a block and one of those, face each other across
-/// the line their axes pass closest on (see [`meet`]). The control is
-/// `touch_reads_each_prim_as_the_mesher_draws_it`, against
-/// `build_primitive_mesh` itself.
+/// cylinders, cones or square bars, or a block or a sheet and one of those,
+/// face each other across the line their axes pass closest on (see [`meet`]).
+/// The controls are `touch_reads_each_prim_as_the_mesher_draws_it`, against
+/// `build_primitive_mesh` itself, and
+/// `touch_reads_a_grammar_as_the_spawner_draws_it`, against the terminals the
+/// spawner places.
 #[cfg(test)]
 pub(crate) mod touch {
     use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -485,6 +492,7 @@ pub(crate) mod touch {
     use bevy::math::{Quat, Vec2, Vec3};
 
     use crate::pds::generator::{Generator, GeneratorKind};
+    use crate::world_builder::TerminalSolid;
     use crate::world_builder::for_touch::{
         DEFORM_ROWS, SpineStation, Torture, base_mesh, bevel_outline, deform_vertex, kept_stations,
         lathe_stations, spine_stations, torture_of, trim_profile_stations, undeform_vertex,
@@ -588,9 +596,14 @@ pub(crate) mod touch {
             section: Section,
             dense: bool,
         },
+        /// A sheet a grammar cuts: its outline, counter-clockwise in x and y,
+        /// in the plane `z = 0`, drawn from both sides and without a
+        /// thickness of its own.
+        Sheet(Vec<Vec2>),
     }
 
-    /// One node, resolved into the root's frame.
+    /// One node, or one terminal of a node's grammar, resolved into the
+    /// root's frame.
     struct Part {
         name: String,
         translation: Vec3,
@@ -829,8 +842,36 @@ pub(crate) mod touch {
                     };
                     (inside || on) && !bored
                 }
+                Shape::Sheet(outline) => {
+                    q.z.abs() <= SHEET_HALF + EPS && in_outline(outline, Vec2::new(q.x, q.y), EPS)
+                }
             }
         }
+    }
+
+    /// How far to either side of itself a sheet reaches for what it is on (m).
+    ///
+    /// A grammar's sheet has no thickness, and it is what paint, bunting and
+    /// leaves are cut from: a figure painted on a sail has to stand a few
+    /// millimetres off the cloth, or the two would flicker. That is on it, to
+    /// anyone who looks - but no further than this is.
+    const SHEET_HALF: f32 = 6e-3;
+
+    /// Whether `p` lies in the simple polygon `outline`, or within `eps` of
+    /// one of its edges.
+    fn in_outline(outline: &[Vec2], p: Vec2, eps: f32) -> bool {
+        let mut inside = false;
+        for (&a, &b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+            let ab = b - a;
+            let t = ((p - a).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0);
+            if (p - (a + ab * t)).length() <= eps {
+                return true;
+            }
+            if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) / (b.y - a.y) * (b.x - a.x) {
+                inside = !inside;
+            }
+        }
+        inside
     }
 
     /// How a mesher lays one ring of a round prim: `sides` faces across
@@ -1227,8 +1268,105 @@ pub(crate) mod touch {
                     }
                 }
             }
+            // Its corners, the middles of its edges and its own middle.
+            Shape::Sheet(outline) => {
+                let middle = outline.iter().sum::<Vec2>() / outline.len() as f32;
+                if in_outline(outline, middle, 0.0) {
+                    out.push(middle.extend(0.0));
+                }
+                for (&a, &b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+                    out.push(a.extend(0.0));
+                    out.push(a.midpoint(b).extend(0.0));
+                }
+            }
         }
         out
+    }
+
+    /// What a grammar's terminals are, each in its own frame in metres and
+    /// where that frame lies in the node's: derived and placed exactly as the
+    /// spawner does it (`ShapeDef::derive`, `ShapeDef::bake`).
+    fn terminals(kind: &GeneratorKind, path: &str) -> Vec<(Shape, Torture, Vec3, Quat)> {
+        let def = kind.shape_def().expect("a Shape node");
+        let model = def
+            .derive()
+            .unwrap_or_else(|e| panic!("{path}: a craft's grammar draws nothing: {}", e.message()));
+        let still = torture_of(kind);
+        let mut out = Vec::with_capacity(model.terminals.len());
+        for terminal in &model.terminals {
+            let bake = def.bake(terminal);
+            let half = bake.transform.scale.abs() * 0.5;
+            let narrowed = |taper: f32| Torture {
+                // A pyramid's tip is a point, which no deform can undo.
+                taper: Vec2::splat(taper.min(0.98)),
+                ..still
+            };
+            let (shape, torture) = match bake.solid() {
+                TerminalSolid::Block(taper) => (Shape::Block(half), narrowed(taper)),
+                TerminalSolid::Turned(taper, sides) => {
+                    assert!(
+                        (half.x - half.z).abs() < 1e-3,
+                        "{path}: touch reads a grammar's turned terminal round, not oval - \
+                         teach it the oval before a craft turns one"
+                    );
+                    // Its two rings, as the mesher joins them: a frustum is
+                    // a sweep of one window, and keeps its axis for `meet`.
+                    let ring = |end: f32, radius: f32| SpineStation {
+                        pos: Vec3::Y * (end * half.y),
+                        radius,
+                        tangent: Vec3::Y,
+                        normal: Vec3::X,
+                        binormal: Vec3::Z,
+                        slope: 0.0,
+                    };
+                    let stations = vec![ring(-1.0, half.x), ring(1.0, half.x * (1.0 - taper))];
+                    (tube(stations, Section::whole(sides)), still)
+                }
+                TerminalSolid::Sheet(outline) => {
+                    let size = bake.transform.scale;
+                    let outline = outline
+                        .iter()
+                        .map(|p| Vec2::new((p.x - 0.5) * size.x, (p.y - 0.5) * size.y));
+                    (Shape::Sheet(outline.collect()), still)
+                }
+            };
+            out.push((
+                shape,
+                torture,
+                bake.transform.translation,
+                bake.transform.rotation,
+            ));
+        }
+        out
+    }
+
+    /// The tube through `stations`, each drawn as its `section`.
+    fn tube(stations: Vec<SpineStation>, section: Section) -> Shape {
+        // Grown by the contains test's own EPS too, so the box never
+        // turns away a point the test would take.
+        let boxes: Vec<(Vec3, Vec3)> = stations
+            .windows(2)
+            .map(|w| {
+                let reach = Vec3::splat(w[0].radius.max(w[1].radius) + 1e-3);
+                (
+                    w[0].pos.min(w[1].pos) - reach,
+                    w[0].pos.max(w[1].pos) + reach,
+                )
+            })
+            .collect();
+        let chunks = boxes
+            .chunks(CHUNK)
+            .map(|run| {
+                run.iter()
+                    .fold(run[0], |(lo, hi), (l, h)| (lo.min(*l), hi.max(*h)))
+            })
+            .collect();
+        Shape::Tube {
+            stations,
+            section,
+            boxes,
+            chunks,
+        }
     }
 
     fn shape_of(kind: &GeneratorKind) -> Shape {
@@ -1362,31 +1500,7 @@ pub(crate) mod touch {
                     .skip(*kept.start())
                     .take(kept.end() - kept.start() + 1)
                     .collect();
-                // Grown by the contains test's own EPS too, so the box never
-                // turns away a point the test would take.
-                let boxes: Vec<(Vec3, Vec3)> = stations
-                    .windows(2)
-                    .map(|w| {
-                        let reach = Vec3::splat(w[0].radius.max(w[1].radius) + 1e-3);
-                        (
-                            w[0].pos.min(w[1].pos) - reach,
-                            w[0].pos.max(w[1].pos) + reach,
-                        )
-                    })
-                    .collect();
-                let chunks = boxes
-                    .chunks(CHUNK)
-                    .map(|run| {
-                        run.iter()
-                            .fold(run[0], |(lo, hi), (l, h)| (lo.min(*l), hi.max(*h)))
-                    })
-                    .collect();
-                Shape::Tube {
-                    stations,
-                    section: Section::of((*resolution).clamp(3, 64), kind),
-                    boxes,
-                    chunks,
-                }
+                tube(stations, Section::of((*resolution).clamp(3, 64), kind))
             }
             GeneratorKind::Lathe {
                 points,
@@ -1440,14 +1554,49 @@ pub(crate) mod touch {
         let wr = r * lr;
         let ws = s * ls;
         debug_assert!(
-            (ws.x - ws.y).abs() < 1e-4 && (ws.y - ws.z).abs() < 1e-4 || lr.is_near_identity(),
-            "{path}: a non-uniform scale under a rotation is not a similarity, \
+            (s.x - s.y).abs() < 1e-4 && (s.y - s.z).abs() < 1e-4 || lr.is_near_identity(),
+            "{path}: a non-uniform scale over a rotation is not a similarity, \
              so this helper cannot resolve it exactly"
         );
-        let shape = shape_of(&node.kind);
+        if matches!(node.kind, GeneratorKind::Shape { .. }) {
+            // A grammar is a part for each terminal it draws, so a rope that
+            // hangs in the air is told of by its own number, and what is
+            // bound into one node is held together by touching and not by
+            // being written down together.
+            assert!(
+                (ws.x - ws.y).abs() < 1e-4 && (ws.y - ws.z).abs() < 1e-4,
+                "{path}: a grammar under a scale that is not the same every way \
+                 shears its turned terminals, so this helper cannot resolve them"
+            );
+            let drawn = terminals(&node.kind, &path);
+            for (i, (shape, torture, at, turn)) in drawn.into_iter().enumerate() {
+                let name = format!("{path}:Shape[{i}]");
+                let (wt, wr) = (wt + wr * (ws * at), wr * turn);
+                out.push(resolved(name, [wt, ws], wr, shape, torture, contact));
+            }
+        } else {
+            let name = format!("{path}:{}", node.kind.kind_tag());
+            let (shape, torture) = (shape_of(&node.kind), torture_of(&node.kind));
+            out.push(resolved(name, [wt, ws], wr, shape, torture, contact));
+        }
+        for (i, child) in node.children.iter().enumerate() {
+            walk(child, wt, wr, ws, format!("{path}/{i}"), out, contact);
+        }
+    }
+
+    /// `shape` as the part `name`, at the place, scale and turn it has in the
+    /// root's frame, its vertices moved by `torture`.
+    fn resolved(
+        name: String,
+        [wt, ws]: [Vec3; 2],
+        wr: Quat,
+        shape: Shape,
+        torture: Torture,
+        contact: bool,
+    ) -> Part {
+        let path = &name;
         // The mesher deforms a prim over the height band its undeformed
         // vertices span (`torture::apply_vertex_torture`).
-        let torture = torture_of(&node.kind);
         let deform = (!torture.is_identity()).then(|| {
             let (y_min, y_max) = vertices(&shape, 1, 1)
                 .iter()
@@ -1559,6 +1708,19 @@ pub(crate) mod touch {
                     .collect();
                 (samples, chunks)
             }
+            // A sheet lies ON what is within its reach to either side of it,
+            // so it is asked there too: a small figure amid a broad board has
+            // no corner of the board under it to tell of the contact.
+            Shape::Sheet(_) => (
+                vertices(&shape, 1, 1)
+                    .into_iter()
+                    .flat_map(|p| {
+                        [-1.0f32, -0.5, 0.0, 0.5, 1.0].map(|s| p + Vec3::Z * s * SHEET_HALF)
+                    })
+                    .map(to_root)
+                    .collect(),
+                Vec::new(),
+            ),
             _ => (
                 vertices(&shape, STRIDE, sample_rows)
                     .into_iter()
@@ -1572,8 +1734,14 @@ pub(crate) mod touch {
             None if uniform && contact => axes_of(&shape, |p| wt + wr * (ws * p), wr, ws.x),
             _ => Vec::new(),
         };
-        out.push(Part {
-            name: format!("{path}:{}", node.kind.kind_tag()),
+        let reach = MARGIN
+            + match &shape {
+                Shape::Sheet(_) if contact => Vec3::splat(SHEET_HALF),
+                _ => Vec3::ZERO,
+            };
+        let reach = (lo - reach, hi + reach);
+        Part {
+            name,
             translation: wt,
             rotation: wr,
             scale: ws,
@@ -1583,11 +1751,8 @@ pub(crate) mod touch {
             axes,
             lo,
             hi,
-            reach: (lo - MARGIN, hi + MARGIN),
+            reach,
             chunk_reach,
-        });
-        for (i, child) in node.children.iter().enumerate() {
-            walk(child, wt, wr, ws, format!("{path}/{i}"), out, contact);
         }
     }
 
@@ -1648,6 +1813,20 @@ pub(crate) mod touch {
                     )
                 })
                 .collect(),
+            // A square bar is a rod of four sides: two that cross meet in
+            // the middle of neither, where no corner of either lies.
+            Shape::Block(h) if h.y > 2.0 * h.x && (h.x - h.z).abs() < 1e-4 => {
+                let reach = h.x * std::f32::consts::SQRT_2 * s;
+                vec![axis(
+                    [to_root(Vec3::NEG_Y * h.y), to_root(Vec3::Y * h.y)],
+                    [reach, reach],
+                    [upright, upright],
+                    Section {
+                        a0: std::f32::consts::FRAC_PI_4,
+                        ..Section::whole(4)
+                    },
+                )]
+            }
             _ => Vec::new(),
         }
     }
@@ -1775,14 +1954,50 @@ pub(crate) mod touch {
                     wa.ends[0].lerp(wa.ends[1], s),
                     wb.ends[0].lerp(wb.ends[1], t),
                 );
-                if facing(wa, s, cb - ca).is_some_and(|p| holds(b, p))
+                // Two axes that cross have no way to face each other: a point
+                // of one inside both solids says it all.
+                if (holds(a, ca) && holds(b, ca))
+                    || facing(wa, s, cb - ca).is_some_and(|p| holds(b, p))
                     || facing(wb, t, ca - cb).is_some_and(|p| holds(a, p))
                 {
                     return true;
                 }
             }
         }
-        block_meets_axes(a, b) || block_meets_axes(b, a)
+        block_meets_axes(a, b)
+            || block_meets_axes(b, a)
+            || sheet_meets_axes(a, b)
+            || sheet_meets_axes(b, a)
+    }
+
+    /// [`meet`]'s sheet witness: along the stretch of each of `other`'s
+    /// windows that comes within its radius of the sheet's plane, the point
+    /// of the sheet square under it. A rope lies along a sail between the
+    /// sail's corners, and no corner of either tells of it.
+    fn sheet_meets_axes(sheet: &Part, other: &Part) -> bool {
+        const ALONG: usize = 8;
+        let Shape::Sheet(outline) = &sheet.shape else {
+            return false;
+        };
+        other.axes.iter().any(|w| {
+            if apart(w.lo, w.hi, sheet.reach.0, sheet.reach.1) {
+                return false;
+            }
+            let [a, b] = w.ends.map(|p| sheet.local(p));
+            // Where between its ends the axis runs nearest the plane.
+            let near = if (a.z - b.z).abs() > 1e-6 {
+                (a.z / (a.z - b.z)).clamp(0.0, 1.0)
+            } else {
+                0.5
+            };
+            (0..=ALONG)
+                .map(|k| k as f32 / ALONG as f32)
+                .chain([near])
+                .any(|t| {
+                    let on = a.lerp(b, t).truncate();
+                    in_outline(outline, on, 1e-4) && holds(other, sheet.world(on.extend(0.0)))
+                })
+        })
     }
 
     /// [`meet`]'s block witness: at the point of each of `other`'s windows
@@ -1994,6 +2209,21 @@ pub(crate) mod touch {
         let hi = parts.iter().map(|p| p.hi.x).fold(f32::MIN, f32::max);
         let lo = parts.iter().map(|p| p.lo.x).fold(f32::MAX, f32::min);
         hi - lo
+    }
+
+    /// Every part of `root` that is not joined to the piece most of her is:
+    /// its name, the middle of its box and the box's size (m), for a sweep
+    /// that wants to say all that is wrong with a craft at once.
+    pub(crate) fn astray(root: &Generator) -> Vec<(String, Vec3, Vec3)> {
+        let (piece, _, _) = pieces_of(root);
+        let count = |k: usize| piece.iter().filter(|&&p| p == k).count();
+        let main = piece.iter().copied().max_by_key(|&k| count(k));
+        parts_of(root, false)
+            .into_iter()
+            .zip(&piece)
+            .filter(|(_, k)| Some(**k) != main)
+            .map(|(p, _)| (p.name, (p.lo + p.hi) / 2.0, p.hi - p.lo))
+            .collect()
     }
 
     /// Assert that `root` is one machine: every node meets another and the
@@ -2256,6 +2486,129 @@ pub(crate) mod touch {
                 !half.contains(Vec3::new(0.1, 0.2, -0.1)),
                 "behind its cut face"
             );
+        }
+
+        /// Every kind of terminal a grammar draws, turned and set off its
+        /// node's middle, under a node that is turned, moved and scaled
+        /// itself: each vertex the spawner places lies in that terminal's
+        /// part, its extents are the vertices' own bounds, and a point off
+        /// its middle past its faces lies outside.
+        #[test]
+        #[cfg(unix)]
+        fn touch_reads_a_grammar_as_the_spawner_draws_it() {
+            use crate::pds::generator::GeneratorKind;
+            use crate::pds::types::Fp3;
+            use bevy::math::{Quat, Vec3};
+            let kind = GeneratorKind::Shape {
+                grammar_source: "Lot --> Size(1, 1, .0001) Split(Z) { ~1: A | ~1: B | ~1: C | \
+                                 ~1: D | ~1: E | ~1: F }\n\
+                    A --> Translate(.4, .1, 0) Size(.3, .2, .1) I(\"Bar\")\n\
+                    B --> Translate(0, .5, .2) Rotate(.9239, .3827, 0, 0) Size(.1, .9, .1) \
+                          Taper(.5) I(\"Bar\")\n\
+                    C --> Translate(-.5, 0, .1) Rotate(.9239, 0, 0, .3827) Size(.02, 1.2, .02) \
+                          I(\"Disc\")\n\
+                    D --> Translate(-.5, .4, .6) Size(.4, .5, .4) Taper(1) I(\"Disc\")\n\
+                    E --> Translate(1, 0, 0) Rotate(.9239, 0, .3827, 0) Size(.6, .5, .002) \
+                          Polygon((0,0),(1,0),(.4,.4),(0,1)) I(\"Sheet\")\n\
+                    F --> Translate(1, 1, 0) Size(.6, .5, .6) Taper(.3) I(\"Disc\")"
+                    .to_string(),
+                root_rule: "Lot".to_string(),
+                footprint: Fp3([0.001, 0.0, 0.001]),
+                seed: 1,
+                materials: Default::default(),
+                round_meshes: vec!["Disc".to_string()],
+                solid_meshes: vec!["None".to_string()],
+            };
+            let placed = kind
+                .shape_def()
+                .expect("a grammar")
+                .spawned()
+                .expect("it derives");
+            let mut node = prim(kind, [0.3, -0.2, 1.0], id_quat());
+            node.transform.rotation = crate::pds::types::Fp4([0.0, 0.3827, 0.0, 0.9239]);
+            node.transform.scale = Fp3([0.7; 3]);
+            let parts = super::parts_of(&node, true);
+            assert_eq!(parts.len(), placed.len(), "a part for each terminal");
+            let turn = Quat::from_array(node.transform.rotation.0).normalize();
+            let shift = Vec3::from(node.transform.translation.0);
+            for (part, (at, points)) in parts.iter().zip(&placed) {
+                let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+                for p in points {
+                    let p = shift + turn * (0.7 * at.transform_point(*p));
+                    assert!(part.contains(p), "{}: {p} is drawn", part.name);
+                    lo = lo.min(p);
+                    hi = hi.max(p);
+                }
+                assert!(
+                    lo.distance(part.lo) < 1e-4 && hi.distance(part.hi) < 1e-4,
+                    "{}: {lo}..{hi} read as {}..{}",
+                    part.name,
+                    part.lo,
+                    part.hi
+                );
+                assert!(!part.contains(hi + 0.01), "{}: past a corner", part.name);
+                assert!(!part.contains(lo - 0.01), "{}: past a corner", part.name);
+            }
+        }
+
+        /// What is bound into one node is still asked to touch: a rope along
+        /// a sheet between the sheet's corners, a square bar across another
+        /// where neither has a corner, and a rod that hangs in the air.
+        #[test]
+        fn a_grammars_parts_meet_where_they_are_drawn_to() {
+            use crate::pds::generator::GeneratorKind;
+            use crate::pds::types::Fp3;
+            let drawn = |rules: &str| GeneratorKind::Shape {
+                grammar_source: format!(
+                    "Lot --> Size(1, 1, .0001) Split(Z) {{ ~1: A | ~1: B }}\n{rules}"
+                ),
+                root_rule: "Lot".to_string(),
+                footprint: Fp3([0.001, 0.0, 0.001]),
+                seed: 1,
+                materials: Default::default(),
+                round_meshes: vec!["Disc".to_string()],
+                solid_meshes: vec!["None".to_string()],
+            };
+            let ask = |rules: &str| report(&prim(drawn(rules), [0.0; 3], id_quat())).0;
+            let sheet = "A --> Size(1, 1, .002) Polygon((0,0),(1,0),(1,1),(0,1)) I(\"Sheet\")";
+            let rope = |z: &str| {
+                format!("{sheet}\nB --> Translate(.3, -.2, {z}) Size(.01, 1.4, .01) I(\"Disc\")")
+            };
+            assert_eq!(ask(&rope("-.005")), 1, "a rope sewn along a sheet");
+            assert_eq!(ask(&rope("-.03")), 2, "a rope that hangs beside it");
+            // Paint amid a board none of whose corners is under it.
+            let paint = |z: &str| {
+                format!(
+                    "A --> Size(1, 1, .02) I(\"Bar\")\n\
+                     B --> Translate(.4, .3, {z}) Size(.05, .05, .002) \
+                     Polygon((0,0),(1,0),(.5,1)) I(\"Sheet\")"
+                )
+            };
+            assert_eq!(
+                ask(&paint(".022")),
+                1,
+                "paint a few millimetres off a board"
+            );
+            assert_eq!(ask(&paint(".034")), 2, "a sheet that hangs before it");
+            let bar = |z: &str| {
+                format!(
+                    "A --> Translate(-.01, -.5, 0) Size(.02, 1, .02) I(\"Bar\")\n\
+                     B --> Translate(-.5, .31, {z}) Rotate(.70711, 0, 0, -.70711) \
+                     Size(.02, 1, .02) I(\"Bar\")"
+                )
+            };
+            assert_eq!(ask(&bar(".01")), 1, "two bars that cross");
+            assert_eq!(ask(&bar(".03")), 2, "one that passes a centimetre off");
+            // An anchor's stock through its shank, both on one line.
+            let stock = |z: &str| {
+                format!(
+                    "A --> Translate(-.01, -.5, -.01) Size(.02, 1, .02) I(\"Disc\")\n\
+                     B --> Translate(-.5, .31, {z}) Rotate(.70711, 0, 0, -.70711) \
+                     Size(.02, 1, .02) I(\"Disc\")"
+                )
+            };
+            assert_eq!(ask(&stock("-.01")), 1, "two rods through each other");
+            assert_eq!(ask(&stock(".02")), 2, "two that pass a centimetre apart");
         }
 
         /// Touch reads each prim the way the real mesher draws it - the
@@ -2703,6 +3056,10 @@ pub(crate) mod sight {
             return;
         }
         let world = placed(part, parent);
+        if let Some(def) = part.kind.shape_def() {
+            let drawn = def.triangles().into_iter();
+            out.extend(drawn.map(|t| t.map(|p| world.transform_point3(p))));
+        }
         let mesh = build_primitive_mesh(&part.kind).mesh;
         if let (Some(VertexAttributeValues::Float32x3(at)), Some(indices)) =
             (mesh.attribute(Mesh::ATTRIBUTE_POSITION), mesh.indices())
