@@ -63,12 +63,8 @@ pub(super) fn stow(w: &mut Work, f: &Fit) {
         w.put(&what.scaled(k * SIZE), at, Quat::from_rotation_y(turn));
     };
     // Where a Plain junk has no shelter there is room for more.
-    let bare = (f.ornateness == OrnatenessTier::Plain).then(|| {
-        [
-            [0.26, (SHELTER.0 + SHELTER.1) * 0.5],
-            [-0.26, (SHELTER.0 + SHELTER.1) * 0.5],
-        ]
-    });
+    let amid = (SHELTER.0 + SHELTER.1) * 0.5;
+    let bare = (f.ornateness == OrnatenessTier::Plain).then_some([[0.26, amid], [-0.26, amid]]);
     let glaze: [Coat; 2] = match shore {
         Shore::Isles => [stock::LIME, f.p.sea],
         Shore::Gothic => [
