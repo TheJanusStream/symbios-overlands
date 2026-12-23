@@ -29,6 +29,8 @@
 //! on her cheat line, her beacon stands proud of her aft pylon, and her box
 //! is set by the parts that should set it.
 
+use std::sync::LazyLock;
+
 use bevy::math::{Affine3A, Quat, Vec3};
 
 use super::super::common::{first_difference, sight, touch};
@@ -60,6 +62,7 @@ fn blueprints() -> Vec<HelicopterBlueprint> {
 
 /// One helicopter a guard sweeps: her type, the built tree, its plan, its
 /// ornateness and a label for the failure.
+#[derive(Clone)]
 struct Drawn {
     craft: HelicopterType,
     built: Generator,
@@ -74,39 +77,42 @@ struct Drawn {
 /// round with them ([`Outing::nth`]): eighty-one machines of a type are more
 /// than the sixty outings there are.
 fn every_drawn() -> Vec<Drawn> {
-    let mut ctx = PartCtx::for_seed(a_helicopter_seed());
-    let mut out = Vec::new();
-    let mut n = 0;
-    for t in HelicopterType::ALL {
-        for bp in blueprints() {
-            let plan = craft(t).plan(&bp);
-            for o in OrnatenessTier::ALL {
-                for w in WearTier::ALL {
-                    (ctx.ornateness, ctx.wear) = (o, w);
-                    let outing = Outing::nth(t, n);
-                    n += 1;
-                    out.push(Drawn {
-                        craft: t,
-                        built: craft(t).build_out(&ctx, &plan, outing),
-                        plan,
-                        ornateness: o,
-                        what: format!(
-                            "a {} m {}, girth {}, boom {}, {} / {}, {:?} {:?}",
-                            bp.length,
-                            t.label(),
-                            bp.girth,
-                            bp.boom,
-                            o.label(),
-                            w.label(),
-                            outing.mood,
-                            outing.sortie
-                        ),
-                    });
+    static BUILT: LazyLock<Vec<Drawn>> = LazyLock::new(|| {
+        let mut ctx = PartCtx::for_seed(a_helicopter_seed());
+        let mut out = Vec::new();
+        let mut n = 0;
+        for t in HelicopterType::ALL {
+            for bp in blueprints() {
+                let plan = craft(t).plan(&bp);
+                for o in OrnatenessTier::ALL {
+                    for w in WearTier::ALL {
+                        (ctx.ornateness, ctx.wear) = (o, w);
+                        let outing = Outing::nth(t, n);
+                        n += 1;
+                        out.push(Drawn {
+                            craft: t,
+                            built: craft(t).build_out(&ctx, &plan, outing),
+                            plan,
+                            ornateness: o,
+                            what: format!(
+                                "a {} m {}, girth {}, boom {}, {} / {}, {:?} {:?}",
+                                bp.length,
+                                t.label(),
+                                bp.girth,
+                                bp.boom,
+                                o.label(),
+                                w.label(),
+                                outing.mood,
+                                outing.sortie
+                            ),
+                        });
+                    }
                 }
             }
         }
-    }
-    out
+        out
+    });
+    BUILT.clone()
 }
 
 /// `root` with every BLADE pruned - each cuboid a spinning hub carries that

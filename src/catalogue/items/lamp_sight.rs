@@ -76,12 +76,18 @@ fn glow_of(material: &SovereignMaterialSettings) -> f32 {
     }
 }
 
-/// Every primitive `tree` draws, each node's frame composed as the spawn
-/// path composes it.
-fn drawn(tree: &Generator) -> Vec<Drawn> {
-    fn visit(node: &Generator, parent: Affine3A, path: String, out: &mut Vec<Drawn>) {
+/// Every primitive `tree` draws of the nodes that are `wanted`, each node's
+/// frame composed as the spawn path composes it.
+fn drawn(tree: &Generator, wanted: fn(&Generator) -> bool) -> Vec<Drawn> {
+    fn visit(
+        node: &Generator,
+        wanted: fn(&Generator) -> bool,
+        parent: Affine3A,
+        path: String,
+        out: &mut Vec<Drawn>,
+    ) {
         let frame = parent * transform_of(&node.transform).compute_affine();
-        if is_primitive(&node.kind) {
+        if wanted(node) && is_primitive(&node.kind) {
             let built = crate::world_builder::build_primitive_mesh(&node.kind);
             let positions = built
                 .mesh
@@ -128,11 +134,11 @@ fn drawn(tree: &Generator) -> Vec<Drawn> {
             }
         }
         for (i, child) in node.children.iter().enumerate() {
-            visit(child, frame, format!("{path}/{i}"), out);
+            visit(child, wanted, frame, format!("{path}/{i}"), out);
         }
     }
     let mut out = Vec::new();
-    visit(tree, Affine3A::IDENTITY, String::new(), &mut out);
+    visit(tree, wanted, Affine3A::IDENTITY, String::new(), &mut out);
     out
 }
 
@@ -206,7 +212,7 @@ pub(crate) struct LampSight {
 /// standing on `ground`, a height in the tree's frame: a catalogue item's
 /// origin is its ground (its footings reach under it).
 pub(crate) fn lamp_sights(tree: &Generator, ground: f32, min_glow: f32) -> Vec<LampSight> {
-    let parts = drawn(tree);
+    let parts = drawn(tree, |_| true);
     if !parts.iter().any(|p| p.lit) {
         return Vec::new();
     }
@@ -270,11 +276,10 @@ pub(crate) fn lamp_sights(tree: &Generator, ground: f32, min_glow: f32) -> Vec<L
 }
 
 /// Every lit part of `tree` and the least it glows on any face it draws,
-/// without looking for it.
+/// without looking for it - so nothing but the lamps is meshed.
 pub(crate) fn lamp_glows(tree: &Generator) -> Vec<(String, f32)> {
-    drawn(tree)
+    drawn(tree, |node| node.light.is_some())
         .into_iter()
-        .filter(|part| part.lit)
         .map(|part| {
             let least = part.glow.iter().copied().fold(f32::INFINITY, f32::min);
             (part.path, least)

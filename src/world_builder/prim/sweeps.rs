@@ -15,6 +15,7 @@ use super::faces::{FaceSpans, PrimMesh};
 /// One sampled station along a spine: centreline point, tube radius, the
 /// parallel-transported frame, and the radius slope `dr/ds` that tilts the
 /// surface normal on a tapering tube.
+#[derive(Clone)]
 pub(crate) struct SpineStation {
     pub pos: Vec3,
     pub radius: f32,

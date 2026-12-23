@@ -487,7 +487,11 @@ pub(crate) fn first_difference(a: &Generator, b: &Generator, path: &str) -> Opti
 /// spawner places.
 #[cfg(test)]
 pub(crate) mod touch {
+    use std::collections::HashMap;
     use std::f32::consts::{FRAC_PI_2, PI, TAU};
+    use std::fmt::Write;
+    use std::hash::{DefaultHasher, Hasher};
+    use std::sync::{Arc, LazyLock, Mutex};
 
     use bevy::math::{Quat, Vec2, Vec3};
 
@@ -511,6 +515,7 @@ pub(crate) mod touch {
     const CHUNK: usize = 8;
 
     /// The solid of one node, in its own local frame.
+    #[derive(Clone)]
     enum Shape {
         /// Half-extents.
         Block(Vec3),
@@ -1283,10 +1288,45 @@ pub(crate) mod touch {
         out
     }
 
-    /// What a grammar's terminals are, each in its own frame in metres and
-    /// where that frame lies in the node's: derived and placed exactly as the
+    /// The hash of what is written to it.
+    struct Spelt(DefaultHasher);
+
+    impl Write for Spelt {
+        fn write_str(&mut self, words: &str) -> std::fmt::Result {
+            self.0.write(words.as_bytes());
+            Ok(())
+        }
+    }
+
+    /// One of a grammar's terminals in its own frame in metres, and where
+    /// that frame lies in the node's.
+    type Terminal = (Shape, Torture, Vec3, Quat);
+
+    /// [`derived`], each grammar parsed once: the guards of a family measure
+    /// the same craft again and again - her lowest point, her highest, what
+    /// she touches - and reading her grammars was half of their time (#2049).
+    /// Kept by the hash of the node's own numbers, not of its record: a craft
+    /// as built and as saved differ by the wire's 0.1 mm, and are read apart.
+    fn terminals(kind: &GeneratorKind, path: &str) -> Arc<Vec<Terminal>> {
+        static READ: LazyLock<Mutex<HashMap<u64, Arc<Vec<Terminal>>>>> =
+            LazyLock::new(Default::default);
+        let mut spelt = Spelt(DefaultHasher::new());
+        write!(spelt, "{kind:?}").expect("a hasher takes every word");
+        let key = spelt.0.finish();
+        // Not held while a grammar is read: another test's is not waited for,
+        // and a grammar that draws nothing leaves the rest of the suite its lock.
+        let read = READ.lock().expect("no reader panics").get(&key).cloned();
+        read.unwrap_or_else(|| {
+            let out = Arc::new(derived(kind, path));
+            let mut read = READ.lock().expect("no reader panics");
+            read.insert(key, Arc::clone(&out));
+            out
+        })
+    }
+
+    /// What a grammar's terminals are: derived and placed exactly as the
     /// spawner does it (`ShapeDef::derive`, `ShapeDef::bake`).
-    fn terminals(kind: &GeneratorKind, path: &str) -> Vec<(Shape, Torture, Vec3, Quat)> {
+    fn derived(kind: &GeneratorKind, path: &str) -> Vec<Terminal> {
         let def = kind.shape_def().expect("a Shape node");
         let model = def
             .derive()
@@ -1569,7 +1609,7 @@ pub(crate) mod touch {
                  shears its turned terminals, so this helper cannot resolve them"
             );
             let drawn = terminals(&node.kind, &path);
-            for (i, (shape, torture, at, turn)) in drawn.into_iter().enumerate() {
+            for (i, (shape, torture, at, turn)) in drawn.iter().cloned().enumerate() {
                 let name = format!("{path}:Shape[{i}]");
                 let (wt, wr) = (wt + wr * (ws * at), wr * turn);
                 out.push(resolved(name, [wt, ws], wr, shape, torture, contact));

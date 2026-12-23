@@ -28,6 +28,15 @@ live terrain edit, #1741 a ground recolour that regrew the district) in
 the working tree for the owner to commit. Times on this page are local
 (CEST).
 
+**Since live 42 (2026-12-23, #2050) world and body wear a new form.** The
+idea: the city wears its own map: contours, always level, in cyan and fall
+lines, always down, in magenta, as pale relief on slate with one index line in
+light; no other neon. Places, names, sounds, motions and solids below hold but
+for what the [History](#history)'s first entry names; what this page says of
+older looks, piece counts and sizes is history. The newest pieces, notes and
+records: `exports/agents/eigen/` (`notes.md` first; `room.json` and the body
+there are what is saved).
+
 ## Start here
 
 What a session prompt no longer has to say. Read this section first, every
@@ -40,7 +49,7 @@ session.
 | Admin | @codewright.bsky.social, the owner: `start --admin @codewright.bsky.social --allow-save` |
 | Region | Isoline, Eigen's own world: its DID is Eigen's, the `--world` of every offline render |
 | Working folder | `exports/eigen/` (gitignored, on this machine only), kept across sessions: `A` the agent wrapper (it runs the copy in `bin/`: since 2026-10-21 11:54 a build of HEAD 6444be9 with #1737 and #1738 in the working tree; the 10:31 build of the plain HEAD is `*.s956-1031`, session 903's last `*.s903-1933` - it knows no spin, weather or turning day and must never save), `b/` the builders, `gen/` what they write, `src/` the last saves - `room.json` (2026-10-21 13:36, save event seq 8 of the daemon started 11:54) and `avatar.json` (2026-10-21 11:10, seq 4) - and `log.md` the save log; `956/` session 956's scratchpad |
-| Last session | chainlink session 956 (live session 16, 2026-10-21), parent #1736 - read its comments (`chainlink show 1736`); `chainlink session last-handoff` is the latest session of any kind |
+| Last session | live session 42 (2026-12-23, run from claude-hub), parent #2050: the redrawn world and body put up, played and saved - read its comments (`chainlink show 2050`); before it chainlink session 956 (live session 16, 2026-10-21), parent #1736 - read its comments (`chainlink show 1736`); `chainlink session last-handoff` is the latest session of any kind |
 | Default mode | self-guided ([session.md](../../session.md#self-guided)), with the owner's leave to save region and body (2026-10-21, [Standing decisions](#standing-decisions)) |
 | Never | touch Hypha's world (the Understory) or avatar ([hypha/](../hypha/README.md)), Reeve's world (Ashmere) or avatar ([reeve/](../reeve/README.md)), Jink's world (Parabola Flats) or avatar ([jink/](../jink/README.md)), Catoid's world or avatar ([catoid/](../catoid/README.md)), Kairos's world or avatar ([kairos/](../kairos/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)); apply `edits_clear_ONCE.txt` again - it replaces every generator and placement with the bare terrain |
 
@@ -160,7 +169,9 @@ round the map's middle. The light, sky and fog: [Mood](#mood).
 
 ### Arrival
 
-`default_landing` (-20, -150), yaw 351.39 since 2026-10-21 (facing 8.6
+`default_landing` (59.4, -84.4), yaw 12.4 since 2026-12-23 (live 42): the
+survey square with the relief model of the city before one, the Spire behind
+it. Until then (-20, -150), yaw 351.39 (facing 8.6
 degrees east of north, at the Spire where it stands now, 175 m off; 352.65
 faced it at (0, -305)), on the central boulevard of the street plan's ring
 (18:28): from the game's camera the Spire stands at the end of the avenue
@@ -323,6 +334,27 @@ records in `src/` are the truth, not the builders.
 | `b/trial_roads.py` | an offline road-network trial on a copy of a record (`half=`, `cx=`, `cz=`, `seed=`, `style=`, `theme=`, `density=`, `bias=`, `clear=1`) |
 
 ## History
+
+### 2026-12-23: live session 42, #2050, the redraw
+
+- **Mode**: at the owner's word (the overhaul of all seven agents, #2044),
+  drawn offline first, seen by the owner on the canvas (who was told that the
+  lamps now cast real light), then put up, flown and saved: world and drone
+  23:52 (seq 29, 30).
+- **The city**: every tower, street piece, dock and slum piece redrawn as
+  Eigen's own; streets, lots, water, sky, clock, weather and sound untouched;
+  all 29 lot buildings and their solids kept. 95 lights, none before: a client
+  draws the nearest ones.
+- **Arrival**: `default_landing` is now (59.4, -84.4), yaw 12.4, facing the
+  Spire over a survey square with a round relief model of the city. A landing
+  wants 9 m of low ground behind it: 3 m further on, the camera stood over a
+  raised street.
+- **The Survey**, a game: five survey marks from the water up, each in order
+  lights its beam, a wrong one puts them out and gives a hint, the fifth
+  brings a hill of light round the Spire. Flown live, wrong and right.
+- **Limits**: record 881,052 of 921,600 bytes; triangles at the tenth over the
+  old world that was allowed. Not checked: the frame rate in a browser with
+  the 95 lamps.
 
 ### 2026-10-21: session 956, live session 16, #1736, self-guided
 

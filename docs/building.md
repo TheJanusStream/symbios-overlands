@@ -272,8 +272,10 @@ cargo deny check                                       # advisories and licences
 nextest forks a process per test, so every process-global - the panic shadow,
 the allocation counters, the offload census, Bevy's task pools - gets a fresh
 copy, and a test that depends on one passes there unconditionally. CI runs
-bare `cargo test`, which threads the whole lib through a single process, and
+`cargo test`, which threads the whole lib through a single process, and
 that is the only runner able to see a test reading state another test wrote.
+It is also the quick one where tests share what is costly: a fleet of seeded
+craft is built once for all of its guards there, and once a guard under nextest.
 After touching anything process-global, run it more than once.
 
 Every one of those bare invocations covers `crates/gen-jobs` as well as the
@@ -304,9 +306,9 @@ which is why it went unseen for so long.
 
 The gate profile runs `debug-assertions` and `overflow-checks` **on**, and
 must keep doing so. A bare `inherits = "release"` turns both off, which would
-leave the `debug_assert!` sites in the crate silent locally while CI's plain
-`cargo test` runs them in debug - two gates disagreeing about what the code
-asserts, with the weaker one being the one anybody runs.
+leave the `debug_assert!` sites in the crate silent, here and on CI, which tests
+under the same profile: unoptimised, the suite took seven to eight times as long
+there, and past four hours once the seeded vehicles were drawn in full (#2049).
 
 **Never run the full suite under plain `--release`.** `[profile.release]` is
 tuned for one artifact - the wasm bundle `wasm-bindgen` ships - and carries
@@ -354,13 +356,13 @@ not optional. Without it the single live doctest in `src/diagnostics/anomaly/`
 stops being covered.
 
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs `cargo fmt --all
--- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` and the
-doc gate on every push and pull request - a stray blank line fails the build
-before a single test runs - plus a separate `wasm` job running the wasm32
-check. The doc gate is where link rot gets caught, and the wasm check is the
-cheap half of the deploy - both are enforced rather than left as local
-conventions, because a local convention is the first step skipped on a busy
-day.
+-- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --profile
+test-release` and the doc gate on every push and pull request - a stray blank
+line fails the build before a single test runs - plus a separate `wasm` job
+running the wasm32 check. The doc gate is where link rot gets caught, and the
+wasm check is the cheap half of the deploy - both are enforced rather than left
+as local conventions, because a local convention is the first step skipped on a
+busy day.
 
 The wasm check is deliberately `--workspace` rather than riding on
 `default-members`: `--lib` alone would skip `gen-worker`'s binary target, and

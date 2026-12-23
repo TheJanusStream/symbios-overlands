@@ -16,6 +16,9 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # A run past this is a suite that has grown too slow, and is to say so
+    # before GitHub's own six hours do (#2049).
+    timeout-minutes: 150
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -64,8 +67,19 @@ jobs:
       # `default-members` in Cargo.toml is what makes this cover gen-jobs;
       # before #1147 the bare invocation selected the root package alone and
       # the determinism carrier was tested nowhere.
+      #
+      # Under the local gate's own profile, which keeps the debug assertions and
+      # the overflow checks on: unoptimised, the suite took seven to eight times
+      # as long, and the redrawn vehicles took it past four hours (#2049).
+      #
+      # The library's own tests are built by themselves first. Beside the
+      # library, as one `cargo test` builds them, the two rustc come to 17 GB,
+      # and the runner has 16.
+      - name: Build the library's tests
+        run: cargo test --profile test-release --lib --no-run
+
       - name: Test
-        run: cargo test
+        run: cargo test --profile test-release
 
       # The doc gate the sibling rust.yml files have had all along, and the
       # one the memory notes call the 0-warnings rule. Link rot in private

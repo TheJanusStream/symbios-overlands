@@ -455,6 +455,8 @@ pub(super) fn fx_mount(seed: u64, aura: ParticleAura) -> Option<[f32; 3]> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::LazyLock;
+
     use super::super::common::first_difference;
     use super::*;
     use crate::seeded_defaults::{ChassisFamily, VehicleStance};
@@ -652,21 +654,23 @@ mod tests {
     /// failure - the plan because the air-draft guard has to resolve a drawn
     /// height against the ground this machine stands on (#1382).
     fn every_roadster() -> Vec<(Generator, roadster::RoadsterPlan, String)> {
-        use crate::seeded_defaults::{
-            OrnatenessTier, RoadsterBody, RoadsterTop, RoadsterWheels, WearTier,
-        };
-        let mut ctx = PartCtx::for_seed(a_skiff_seed());
-        let mut out = Vec::new();
-        for bp in corners() {
-            for body in RoadsterBody::ALL {
-                for rolls in RoadsterWheels::ALL {
-                    let plan = roadster::plan_of(&bp, body, rolls);
-                    for top in RoadsterTop::ALL {
-                        for o in OrnatenessTier::ALL {
-                            for w in WearTier::ALL {
-                                (ctx.ornateness, ctx.wear) = (o, w);
-                                let kit = roadster_kit(out.len());
-                                out.push((
+        static BUILT: LazyLock<Vec<(Generator, roadster::RoadsterPlan, String)>> =
+            LazyLock::new(|| {
+                use crate::seeded_defaults::{
+                    OrnatenessTier, RoadsterBody, RoadsterTop, RoadsterWheels, WearTier,
+                };
+                let mut ctx = PartCtx::for_seed(a_skiff_seed());
+                let mut out = Vec::new();
+                for bp in corners() {
+                    for body in RoadsterBody::ALL {
+                        for rolls in RoadsterWheels::ALL {
+                            let plan = roadster::plan_of(&bp, body, rolls);
+                            for top in RoadsterTop::ALL {
+                                for o in OrnatenessTier::ALL {
+                                    for w in WearTier::ALL {
+                                        (ctx.ornateness, ctx.wear) = (o, w);
+                                        let kit = roadster_kit(out.len());
+                                        out.push((
                                     roadster::build_dressed(&ctx, &plan, top, rolls, kit),
                                     plan,
                                     format!(
@@ -679,13 +683,15 @@ mod tests {
                                         w.label()
                                     ),
                                 ));
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
-        }
-        out
+                out
+            });
+        BUILT.clone()
     }
 
     /// The kit of the `n`th wagon a sweep builds on `body`: round every theme
@@ -709,47 +715,50 @@ mod tests {
     /// errand among them, fullest and barest at the ends of her blueprint.
     /// Returns the built tree, its plan and a label for the failure.
     fn every_wagon() -> Vec<(Generator, wagon::WagonPlan, String)> {
-        use crate::seeded_defaults::{OrnatenessTier, WagonBody, WearTier};
-        let mut ctx = PartCtx::for_seed(a_skiff_seed());
-        let mut out = Vec::new();
-        for (i, bp) in corners().into_iter().enumerate() {
-            for body in WagonBody::ALL {
-                let plan = wagon::plan_of(&bp, body);
-                let mut all = Vec::new();
-                for o in OrnatenessTier::ALL {
-                    for w in WearTier::ALL {
-                        all.push((o, w, 9 * i + all.len()));
+        static BUILT: LazyLock<Vec<(Generator, wagon::WagonPlan, String)>> = LazyLock::new(|| {
+            use crate::seeded_defaults::{OrnatenessTier, WagonBody, WearTier};
+            let mut ctx = PartCtx::for_seed(a_skiff_seed());
+            let mut out = Vec::new();
+            for (i, bp) in corners().into_iter().enumerate() {
+                for body in WagonBody::ALL {
+                    let plan = wagon::plan_of(&bp, body);
+                    let mut all = Vec::new();
+                    for o in OrnatenessTier::ALL {
+                        for w in WearTier::ALL {
+                            all.push((o, w, 9 * i + all.len()));
+                        }
                     }
-                }
-                if i == 0 || i == 5 {
-                    for n in 0..56 {
-                        all.push((OrnatenessTier::Ornate, WearTier::Battered, n));
-                        all.push((OrnatenessTier::Plain, WearTier::Worn, n));
+                    if i == 0 || i == 5 {
+                        for n in 0..56 {
+                            all.push((OrnatenessTier::Ornate, WearTier::Battered, n));
+                            all.push((OrnatenessTier::Plain, WearTier::Worn, n));
+                        }
                     }
-                }
-                for (o, w, n) in all {
-                    (ctx.ornateness, ctx.wear) = (o, w);
-                    let kit = wagon_kit(body, n);
-                    out.push((
-                        wagon::build_dressed(&ctx, &plan, kit),
-                        plan,
-                        format!(
-                            "a {} m {}, {} / {}, {kit:?}",
-                            bp.length,
-                            body.label(),
-                            o.label(),
-                            w.label()
-                        ),
-                    ));
+                    for (o, w, n) in all {
+                        (ctx.ornateness, ctx.wear) = (o, w);
+                        let kit = wagon_kit(body, n);
+                        out.push((
+                            wagon::build_dressed(&ctx, &plan, kit),
+                            plan,
+                            format!(
+                                "a {} m {}, {} / {}, {kit:?}",
+                                bp.length,
+                                body.label(),
+                                o.label(),
+                                w.label()
+                            ),
+                        ));
+                    }
                 }
             }
-        }
-        assert_eq!(
-            out.len(),
-            6 * 5 * 9 + 2 * 5 * 112,
-            "the sweep lost a combination"
-        );
-        out
+            assert_eq!(
+                out.len(),
+                6 * 5 * 9 + 2 * 5 * 112,
+                "the sweep lost a combination"
+            );
+            out
+        });
+        BUILT.clone()
     }
 
     /// Where a craft's triangles go: what each part of the avatar seeds
@@ -956,44 +965,49 @@ mod tests {
     /// first and the last corner every theme on every errand as well. Returns
     /// the built tree, its plan and a label for the failure.
     fn every_buggy() -> Vec<(Generator, buggy::BuggyPlan, String)> {
-        use crate::seeded_defaults::{BuggyVariant, OrnatenessTier, WearTier};
-        let mut ctx = PartCtx::for_seed(a_skiff_seed());
-        let mut out = Vec::new();
-        for (i, bp) in corners().into_iter().enumerate() {
-            for variant in BuggyVariant::ALL {
-                let plan = buggy::plan_of(&bp, variant);
-                let mut all = Vec::new();
-                for o in OrnatenessTier::ALL {
-                    for w in WearTier::ALL {
-                        all.push((o, w, i + all.len()));
+        static BUILT: LazyLock<Vec<(Generator, buggy::BuggyPlan, String)>> = LazyLock::new(|| {
+            use crate::seeded_defaults::{BuggyVariant, OrnatenessTier, WearTier};
+            let mut ctx = PartCtx::for_seed(a_skiff_seed());
+            let mut out = Vec::new();
+            for (i, bp) in corners().into_iter().enumerate() {
+                for variant in BuggyVariant::ALL {
+                    let plan = buggy::plan_of(&bp, variant);
+                    let mut all = Vec::new();
+                    for o in OrnatenessTier::ALL {
+                        for w in WearTier::ALL {
+                            all.push((o, w, i + all.len()));
+                        }
+                    }
+                    if i == 0 || i == 5 {
+                        all.extend(
+                            (0..20).map(|n| (OrnatenessTier::Ornate, WearTier::Battered, n)),
+                        );
+                    }
+                    for (o, w, n) in all {
+                        (ctx.ornateness, ctx.wear) = (o, w);
+                        let kit = buggy_kit(variant, n);
+                        out.push((
+                            buggy::build_dressed(&ctx, &plan, kit),
+                            plan,
+                            format!(
+                                "a {} m {}, {} / {}, {kit:?}",
+                                bp.length,
+                                variant.label(),
+                                o.label(),
+                                w.label()
+                            ),
+                        ));
                     }
                 }
-                if i == 0 || i == 5 {
-                    all.extend((0..20).map(|n| (OrnatenessTier::Ornate, WearTier::Battered, n)));
-                }
-                for (o, w, n) in all {
-                    (ctx.ornateness, ctx.wear) = (o, w);
-                    let kit = buggy_kit(variant, n);
-                    out.push((
-                        buggy::build_dressed(&ctx, &plan, kit),
-                        plan,
-                        format!(
-                            "a {} m {}, {} / {}, {kit:?}",
-                            bp.length,
-                            variant.label(),
-                            o.label(),
-                            w.label()
-                        ),
-                    ));
-                }
             }
-        }
-        assert_eq!(
-            out.len(),
-            6 * 3 * 9 + 2 * 3 * 20,
-            "the sweep lost a combination"
-        );
-        out
+            assert_eq!(
+                out.len(),
+                6 * 3 * 9 + 2 * 3 * 20,
+                "the sweep lost a combination"
+            );
+            out
+        });
+        BUILT.clone()
     }
 
     /// Everything on every machine of [`every_buggy`] that hangs in the air,
@@ -1139,39 +1153,43 @@ mod tests {
     /// ornateness-by-wear pair (#1376) in every dress, her errands going
     /// round. Returns the built tree, its plan and a label for the failure.
     fn every_cyclecar() -> Vec<(Generator, cyclecar::CyclecarPlan, String)> {
-        use crate::seeded_defaults::{OrnatenessTier, WearTier};
-        let mut ctx = PartCtx::for_seed(a_skiff_seed());
-        let mut out = Vec::new();
-        for (i, bp) in corners().into_iter().enumerate() {
-            let mut turn = 0;
-            let plan = cyclecar::plan_of(&bp);
-            for o in OrnatenessTier::ALL {
-                for w in WearTier::ALL {
-                    (ctx.ornateness, ctx.wear) = (o, w);
-                    turn += 1;
-                    for (n, kit) in cyclecar_kits().into_iter().enumerate() {
-                        // A third of them a corner, another third at the next.
-                        if (n + i + turn) % 3 != 0 {
-                            continue;
+        static BUILT: LazyLock<Vec<(Generator, cyclecar::CyclecarPlan, String)>> =
+            LazyLock::new(|| {
+                use crate::seeded_defaults::{OrnatenessTier, WearTier};
+                let mut ctx = PartCtx::for_seed(a_skiff_seed());
+                let mut out = Vec::new();
+                for (i, bp) in corners().into_iter().enumerate() {
+                    let mut turn = 0;
+                    let plan = cyclecar::plan_of(&bp);
+                    for o in OrnatenessTier::ALL {
+                        for w in WearTier::ALL {
+                            (ctx.ornateness, ctx.wear) = (o, w);
+                            turn += 1;
+                            for (n, kit) in cyclecar_kits().into_iter().enumerate() {
+                                // A third of them a corner, another third at the next.
+                                if (n + i + turn) % 3 != 0 {
+                                    continue;
+                                }
+                                out.push((
+                                    cyclecar::build_dressed(&ctx, &plan, kit),
+                                    plan,
+                                    format!(
+                                        "a {} m cyclecar, {} / {}, {kit:?}",
+                                        bp.length,
+                                        o.label(),
+                                        w.label()
+                                    ),
+                                ));
+                            }
                         }
-                        out.push((
-                            cyclecar::build_dressed(&ctx, &plan, kit),
-                            plan,
-                            format!(
-                                "a {} m cyclecar, {} / {}, {kit:?}",
-                                bp.length,
-                                o.label(),
-                                w.label()
-                            ),
-                        ));
                     }
                 }
-            }
-        }
-        // Twenty kits, a third of them a tier: each corner has every kit three
-        // times.
-        assert_eq!(out.len(), 6 * 3 * 20, "the sweep lost a combination");
-        out
+                // Twenty kits, a third of them a tier: each corner has every kit three
+                // times.
+                assert_eq!(out.len(), 6 * 3 * 20, "the sweep lost a combination");
+                out
+            });
+        BUILT.clone()
     }
 
     /// Everything that hangs in the air on every cyclecar, one line a kind.
@@ -1343,44 +1361,50 @@ mod tests {
     /// first and the last corner every theme on every errand as well. Returns
     /// the built tree, its plan and a label for the failure.
     fn every_armoured() -> Vec<(Generator, armoured::ArmouredPlan, String)> {
-        use crate::seeded_defaults::{ArmouredVariant, OrnatenessTier, WearTier};
-        let mut ctx = PartCtx::for_seed(a_skiff_seed());
-        let mut out = Vec::new();
-        for (i, bp) in corners().into_iter().enumerate() {
-            for variant in ArmouredVariant::ALL {
-                let plan = armoured::plan_of(&bp, variant);
-                let mut all = Vec::new();
-                for o in OrnatenessTier::ALL {
-                    for w in WearTier::ALL {
-                        all.push((o, w, i + all.len()));
+        static BUILT: LazyLock<Vec<(Generator, armoured::ArmouredPlan, String)>> =
+            LazyLock::new(|| {
+                use crate::seeded_defaults::{ArmouredVariant, OrnatenessTier, WearTier};
+                let mut ctx = PartCtx::for_seed(a_skiff_seed());
+                let mut out = Vec::new();
+                for (i, bp) in corners().into_iter().enumerate() {
+                    for variant in ArmouredVariant::ALL {
+                        let plan = armoured::plan_of(&bp, variant);
+                        let mut all = Vec::new();
+                        for o in OrnatenessTier::ALL {
+                            for w in WearTier::ALL {
+                                all.push((o, w, i + all.len()));
+                            }
+                        }
+                        if i == 0 || i == 5 {
+                            all.extend(
+                                (0..18).map(|n| (OrnatenessTier::Ornate, WearTier::Battered, n)),
+                            );
+                        }
+                        for (o, w, n) in all {
+                            (ctx.ornateness, ctx.wear) = (o, w);
+                            let kit = armoured_kit(variant, n);
+                            out.push((
+                                armoured::build_dressed(&ctx, &plan, kit),
+                                plan,
+                                format!(
+                                    "a {} m {}, {} / {}, {kit:?}",
+                                    bp.length,
+                                    variant.label(),
+                                    o.label(),
+                                    w.label()
+                                ),
+                            ));
+                        }
                     }
                 }
-                if i == 0 || i == 5 {
-                    all.extend((0..18).map(|n| (OrnatenessTier::Ornate, WearTier::Battered, n)));
-                }
-                for (o, w, n) in all {
-                    (ctx.ornateness, ctx.wear) = (o, w);
-                    let kit = armoured_kit(variant, n);
-                    out.push((
-                        armoured::build_dressed(&ctx, &plan, kit),
-                        plan,
-                        format!(
-                            "a {} m {}, {} / {}, {kit:?}",
-                            bp.length,
-                            variant.label(),
-                            o.label(),
-                            w.label()
-                        ),
-                    ));
-                }
-            }
-        }
-        assert_eq!(
-            out.len(),
-            6 * 2 * 9 + 2 * 2 * 18,
-            "the sweep lost a combination"
-        );
-        out
+                assert_eq!(
+                    out.len(),
+                    6 * 2 * 9 + 2 * 2 * 18,
+                    "the sweep lost a combination"
+                );
+                out
+            });
+        BUILT.clone()
     }
 
     /// Everything on every machine of [`every_armoured`] that hangs in the air,
@@ -1699,44 +1723,47 @@ mod tests {
     /// first and the last corner every errand as well. Returns the built
     /// tree, its plan and a label for the failure.
     fn every_rover() -> Vec<(Generator, rover::RoverPlan, String)> {
-        use crate::seeded_defaults::{OrnatenessTier, RoverVariant, WearTier};
-        let mut ctx = PartCtx::for_seed(a_skiff_seed());
-        let mut out = Vec::new();
-        for (i, bp) in corners().into_iter().enumerate() {
-            for variant in RoverVariant::ALL {
-                let plan = rover::plan_of(&bp, variant);
-                let mut all = Vec::new();
-                for o in OrnatenessTier::ALL {
-                    for w in WearTier::ALL {
-                        all.push((o, w, i + all.len()));
+        static BUILT: LazyLock<Vec<(Generator, rover::RoverPlan, String)>> = LazyLock::new(|| {
+            use crate::seeded_defaults::{OrnatenessTier, RoverVariant, WearTier};
+            let mut ctx = PartCtx::for_seed(a_skiff_seed());
+            let mut out = Vec::new();
+            for (i, bp) in corners().into_iter().enumerate() {
+                for variant in RoverVariant::ALL {
+                    let plan = rover::plan_of(&bp, variant);
+                    let mut all = Vec::new();
+                    for o in OrnatenessTier::ALL {
+                        for w in WearTier::ALL {
+                            all.push((o, w, i + all.len()));
+                        }
+                    }
+                    if i == 0 || i == 5 {
+                        all.extend((0..5).map(|n| (OrnatenessTier::Ornate, WearTier::Battered, n)));
+                    }
+                    for (o, w, n) in all {
+                        (ctx.ornateness, ctx.wear) = (o, w);
+                        let kit = rover_kit(n);
+                        out.push((
+                            rover::build_dressed(&ctx, &plan, kit),
+                            plan,
+                            format!(
+                                "a {} m {}, {} / {}, {kit:?}",
+                                bp.length,
+                                variant.label(),
+                                o.label(),
+                                w.label()
+                            ),
+                        ));
                     }
                 }
-                if i == 0 || i == 5 {
-                    all.extend((0..5).map(|n| (OrnatenessTier::Ornate, WearTier::Battered, n)));
-                }
-                for (o, w, n) in all {
-                    (ctx.ornateness, ctx.wear) = (o, w);
-                    let kit = rover_kit(n);
-                    out.push((
-                        rover::build_dressed(&ctx, &plan, kit),
-                        plan,
-                        format!(
-                            "a {} m {}, {} / {}, {kit:?}",
-                            bp.length,
-                            variant.label(),
-                            o.label(),
-                            w.label()
-                        ),
-                    ));
-                }
             }
-        }
-        assert_eq!(
-            out.len(),
-            6 * 3 * 9 + 2 * 3 * 5,
-            "the sweep lost a combination"
-        );
-        out
+            assert_eq!(
+                out.len(),
+                6 * 3 * 9 + 2 * 3 * 5,
+                "the sweep lost a combination"
+            );
+            out
+        });
+        BUILT.clone()
     }
 
     /// Everything on every machine of [`every_rover`] that hangs in the air,

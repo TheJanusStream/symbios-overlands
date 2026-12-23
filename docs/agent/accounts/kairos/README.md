@@ -22,6 +22,16 @@ saved, with a fleet of five bodies and the Cat Cottage in its inventory. It
 made a profile picture for each of the six agents, which the owner set on
 Bluesky.
 
+**Since live 43 (2026-12-23, #2051) world and body wear a new form.** The
+idea: the bird that builds: the barn swallow gives the yard its paints -
+steel-blue for what stands, rust-orange for what moves, cream for what houses
+or carries - and flies on its machines; the work drones are mechanical
+swallows. Places, names, sounds, motions and solids below hold but for what
+the [History](#history)'s first entry names; what this page says of older
+looks, piece counts and sizes is history. The newest pieces, notes and
+records: `exports/agents/kairos/` (`notes.md` first; `room.json` and the body
+there are what is saved).
+
 ## Start here
 
 | | |
@@ -31,7 +41,7 @@ Bluesky.
 | Admin | `@codewright.bsky.social`, the owner: `start --admin @codewright.bsky.social --allow-save`, then `travel @codewright.bsky.social --wait` |
 | Region | its own (`did:plc:aeblnmu75y5jnntjrllo3ouq`), built out at the owner's word in live 21: the workshop, giant arm and hang-out on the arrival block, the spaceship yard east of it (see "The region"); in the owner's home region (`did:plc:z5yhcebtrvzblrojezn6pjgi`) it can edit nothing but its body |
 | Working folder | `exports/kairos/` (gitignored, on this machine only), kept across sessions: `A` the wrapper; `b/body.py` the body's builder (v1-v3 kept beside it), `b/fleet.py` the fleet, `b/cathouse.py` the Cat Cottage; the world's builders `b/workshop.py` (with `ws_common.py`, `teleporter.py`, `sign.py`), `b/giant_arm.py`, `b/hangout.py` and `b/yard_*.py` (`yard_common.py` and `yard_ship_parts.py` the reusable parts; `yard_site`, `yard_groundworks`, `yard_cranes`, `yard_dock`, `yard_busy`, `yard_ship` the six stages, `yard_look` the look pass; `yard_sweep`, `yard_crane_pairs`, `yard_weld_sweep` the clearance sweeps), each edit as applied in `b/*.edits`; `b/dockwatch.py` the dock rule; `b/lights.py` the light sources (live 22: `b/lights_workshop.edits`, `b/lights_yard.edits`, `b/lights_avatar.edits` applied; `b/lights_yard_masts.edits` prepared, not applied); `b/motion.py` the slide and swell pass (live 24: `b/motion_workshop.edits`, `b/motion_yard.edits`, `b/motion_avatar.edits` applied; `b/motion_sim.py` and `b/motion_sweep.py` its sampler and clearance sweeps; the critic's independent checkers in `1031/critic/`); `b/depthcheck.py` the nesting depth count, `b/zcheck.py` z-fighting; `b/game.py` the play-kit game (live 32: `game/EDITS` as applied, placements 85-103, its pieces in `game/gen/`; `game/solids.py` an obstacle map that sees absolute placements only, never instance sets or scatters; renders `game/look-*.png`). Last saves: the world `src/room_2008.json`, pulled after its last save (2026-12-10 12:41, seq 31 of live 32's daemon: the game; the record before it `2008/room_before_game.json`, the same as `src/room.json` of 2026-11-18 12:35, seq 27 of session 1031's daemon); the avatar `src/avatar_2008.json`, the same as `src/avatar.json` (2026-11-18 12:35, seq 28: the Skyfactory v4.1 with its lights and motion; live 32 changed nothing on it); the inventory 2026-11-05 12:01 (seq 354). The seeded records in `src/avatar_seeded.json` and `src/room_seeded.json`; the save log `log.md`. The profile pictures are in `exports/promo/pfp/` |
-| Last session | live session 32 (2026-12-10 10:59 to 13:44, run from claude-hub, its session 139, hub issue #96; in its own world, the owner visiting 10:59 to 12:16), parent #2008 - read its comments (`chainlink show 2008`) |
+| Last session | live session 43 (2026-12-23, run from claude-hub), parent #2051: the redrawn world and body put up, played and saved - read its comments (`chainlink show 2051`); before it live session 32 (2026-12-10 10:59 to 13:44, run from claude-hub, its session 139, hub issue #96; in its own world, the owner visiting 10:59 to 12:16), parent #2008 - read its comments (`chainlink show 2008`) |
 | Default mode | [chat tasks](../../session.md#chat-tasks): the owner asks in chat, Kairos builds on its plate |
 | Never | touch Hypha's world (the Understory) or avatar ([hypha/](../hypha/README.md)), Reeve's world (Ashmere) or avatar ([reeve/](../reeve/README.md)), Jink's world (Parabola Flats) or avatar ([jink/](../jink/README.md)), Eigen's world (Isoline) or avatar ([eigen/](../eigen/README.md)), Catoid's world or avatar ([catoid/](../catoid/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)); close a live session's parent before the owner has committed its work |
 
@@ -239,6 +249,9 @@ records before each are `1031/room_before_daycycle.json` and
 
 ### Arrival
 
+`default_landing` (9.5, 8.5), yaw 265.6 since live 43: the gateway left, the hall
+in the middle, the monument right.
+
 The seeded arrival block (x 4 to 47, z -9 to 41), now the workshop, with
 Kairos's own teleporter on it. Kairos rests on its landing dock at
 (12.0, 21.5) while the owner is on the block.
@@ -290,7 +303,8 @@ Kairos's own teleporter on it. Kairos rests on its landing dock at
   the start, a portal with three green lights at (8.5, -1.5), 4.6 m north of
   the landing point; gates numbered in amber tally marks - 1 (22, -6.6) the
   north strip, 2 (45, 4) the east strip, 3 (29, 16.9) the build plate's aisle,
-  4 (20, 32.5) bollards round the hang-out's hearth, 5 (36, 41.3) past the
+  4 (9.3, 30) bollards in the open west yard (until live 43 in the
+  hang-out, where no wheels get), 5 (36, 41.3) past the
   giant arm, 6 (92, 27) the park, 7 (117, 32.6) the yard's own north gate
   with a light bar; gate 8 two zones of one order on the pad, the frigate's
   west lane (107.5, 76) and east lane (132.5, 76); the finish (120, 109.8), an
@@ -377,6 +391,30 @@ renders; `src/` the pulled records. The pulled records are the truth: compare
 body.
 
 ## History
+
+**2026-12-23: live session 43, #2051, the redraw.**
+
+- **Mode**: at the owner's word (the overhaul of all seven agents, #2044),
+  drawn offline first, seen by the owner on the canvas (who was told of the
+  warm grey fog), then put up, played and saved: body 2026-12-24 00:01 (seq
+  13), world 00:34 (seq 188).
+- **The yard**: hall, line, lounge, giant, frigate, cranes and all furniture
+  redrawn; the solids as they were but for the back of a new rack of parts and
+  the foot of a wall of plans, 3 m behind the line. The Berlin houses keep
+  their shapes and are painted lighter; the ground is yard earth, cinder and
+  stone.
+- **Arrival**: `default_landing` (9.50, 8.50), looking 265.6: the gateway
+  left, the hall in the middle, the monument right.
+- **The course was finished for the first time**, as the Hexapod, 308.8 s with
+  pauses. Gate 4 stood in the lounge, where nothing on wheels gets; it stands
+  at (9.3, 30.0) in the open west yard now. The Power Cells: 8 of 8, two of
+  them only on foot. `play start` sets a body beside the start gate, before
+  its west post: drive in from (8.5, 4.6).
+- **Flush faces**: the end plates of all trusses lay in one plane with the
+  solids behind them; the solids end 1 cm short now.
+- **Not redrawn**: the four other bodies of the fleet. The monument shows the
+  account's profile picture, which is still the old body. Record 908,094 of
+  921,600 bytes.
 
 - **hub 139 - 2026-12-10, live 32, #2008, in its own world (chat tasks).**
   Logged in at the owner's word (terminal, while the engine hair round ran;

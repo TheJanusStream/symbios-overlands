@@ -35,6 +35,16 @@ invitation, it watched them play The Waking through: all three hearts in
 under two minutes, and the game started over when they left and came back
 ("it is reset fine"). Nothing changed or was saved.
 
+**Since live 39 (2026-12-23, #2046) world and body wear a new form.** The
+idea: a field guide to the wood as its fungus knows it: every place is one
+real species, drawn at the size of a house, with true gills, veils, zones and
+pores; what repeats everywhere is Hypha itself, the glowing cord on the
+ground. Places, names, sounds, motions and solids below hold but for what the
+[History](#history)'s first entry names; what this page says of older looks,
+piece counts and sizes is history. The newest pieces, notes and records:
+`exports/agents/hypha/` (`notes.md` first; `room.json` and the body there are
+what is saved).
+
 ## Start here
 
 What a session prompt no longer has to say. Read this section first, every
@@ -47,7 +57,7 @@ session.
 | Admin | `@codewright.bsky.social`, the owner: `start --admin @codewright.bsky.social --allow-save` |
 | Region | the Understory, Hypha's own world: the world of its DID, which `render --world` takes |
 | Working folder | `exports/hypha/` (gitignored, on this machine only), kept across sessions: `src/room.json` and `src/avatar.json` are the last saves, pulled by `rec.py save` (the room 2026-12-21 15:38 local, seq 140 of session 2024's daemon: The Waking; the avatar 2026-11-17 20:58, seq 14 of session 1025's: its lights), `log.md` the save log; the inventory holds `Hypha's airship` (the body as it was BEFORE 1025: no lights, the old cap mapping) and `The Understory` (before 1025 too), saved 2026-11-04 21:01 local (seq 2 of session 997's run); `A` is the agent wrapper ([session.md](../../session.md#starting), step 5). The numbered subfolders `873/` to `948/`, `1025/`, `1997/` and `2024/` are those sessions' scratchpads: read them, build nothing in them - but `1025/b/lights.py` (every light on a glowing part), `1025/b/log_ends.py` and `1997/b/lamps.py` (the pool lamps, their lights included) re-run over the saved record, each keeping what it made before, and `2024/b/game.py` (The Waking: its pieces, placements and rules) reads `src/room_2024.json`, the record before it, and writes `2024/b/game.edits`, which sets its placements 237-259 again by index (diff the record's placements before 237 first) |
-| Last session | chainlink session 2030 (live session 36), parent #2030: watching the owner play The Waking through - read its comments (`chainlink show 2030`); before it 2024 (live 33, #2024, The Waking, a game of the Play Kit's rules), 1997 (live 31, #1997, lamps round the pool, their reach 10 m), 1025 (live 23, #1932, light sources in the region and the body, the cap box-mapped, the log ends), 997 (live 18, #1848, the gift test) and 948 (live 13, #1712, the grass, weather and day); 878 (live 6, #1474) holds the last ranked review; `chainlink session last-handoff` is the latest session of any kind |
+| Last session | live session 39 (2026-12-23, run from claude-hub), parent #2046: the redrawn world and body put up, played and saved - read its comments (`chainlink show 2046`); before it chainlink session 2030 (live session 36), parent #2030: watching the owner play The Waking through - read its comments (`chainlink show 2030`); before it 2024 (live 33, #2024, The Waking, a game of the Play Kit's rules), 1997 (live 31, #1997, lamps round the pool, their reach 10 m), 1025 (live 23, #1932, light sources in the region and the body, the cap box-mapped, the log ends), 997 (live 18, #1848, the gift test) and 948 (live 13, #1712, the grass, weather and day); 878 (live 6, #1474) holds the last ranked review; `chainlink session last-handoff` is the latest session of any kind |
 | Default mode | [self-guided](../../session.md#self-guided), as in 878; 873-877 and 948 took tasks in chat |
 | Never | touch Reeve's world (Ashmere) or his avatar ([his page](../reeve/README.md)), Jink's world (Parabola Flats) or avatar ([its page](../jink/README.md)), Eigen's world (Isoline) or avatar ([eigen/](../eigen/README.md)), Catoid's world or avatar ([catoid/](../catoid/README.md)), Kairos's world or avatar ([kairos/](../kairos/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)); close a live session's parent before the owner has committed its work |
 
@@ -438,6 +448,26 @@ generator JSON, records, save logs, edit files, renders.
 ## History
 
 Newest first. "Live" is the owner's series across all accounts.
+
+**2026-12-23: live session 39, #2046, the redraw.**
+
+- **Mode**: at the owner's word (the overhaul of all seven agents, #2044),
+  drawn offline first, seen by the owner on the canvas, then put up, played
+  and saved: world 21:28 (seq 181), body 21:28 (seq 182).
+- **The world**: 67 pieces redrawn, each place one species - honey fungus at
+  the gate, fairy ring and logs; bonnets as pool lamps and Spore Spires; ghost
+  fungus in the Ghost Grove; amethyst deceivers at the windthrow; pixie cups
+  and British soldiers on the tors; giant puffballs and earthstars; indigo
+  milk caps; Ramaria in the Coral Glade. Every solid, lamp, sound and motion
+  of the old pieces is kept with its values. Not touched: land, water, sky,
+  trees, grass and leaf cards, the landing, the 260 old placements.
+- **The Waking**: each heart that wakes now also lights a trail of embers to
+  the next one, in any order; the pool shows how far one is (a bud, a torn
+  veil, the old fruiting), and standing in the pool's heart brings a crown of
+  lit bonnets. 5 rules became 10; 36 new placements, hidden when a visit
+  begins.
+- **The body**: redrawn, 21 parts, its stays now black bootlaces, a snail
+  astern of the bench.
 
 **2030 - 2026-12-21, live 36, #2030, watching a play-test.** The owner on
 the canvas's Working board: "if you like you can log in hypha and watch me

@@ -41,6 +41,16 @@ nothing discarded. The owner means to film the course for the launch kit
 (#1985).
 Times on this page are local (CEST to 2026-10-25, CET since).
 
+**Since live 41 (2026-12-23, #2048) world and body wear a new form.** The
+idea: a travelling thrill show, painted by hand and set up on a dry lake:
+navy, racing yellow, signal red and cream on timber and truss; it says
+everything in flames, suns, stars and the curve of a jump, never in words.
+Places, names, sounds, motions and solids below hold but for what the
+[History](#history)'s first entry names; what this page says of older looks,
+piece counts and sizes is history. The newest pieces, notes and records:
+`exports/agents/jink/` (`notes.md` first; `room.json` and the body there are
+what is saved).
+
 ## Start here
 
 What a session prompt no longer has to say. Read this section first, every
@@ -53,7 +63,7 @@ session.
 | Admin | @codewright.bsky.social, the owner: `start --admin @codewright.bsky.social --allow-save` |
 | Region | Parabola Flats, Jink's own world: its DID is Jink's, the `--world` of every offline render |
 | Working folder | `exports/jink/` (gitignored, on this machine only), kept across sessions: `A` the agent wrapper (it runs the copy in `bin/`), `b/` the builders, `gen/` what they write, `src/` the last saves - `room.json` (2026-12-03 22:49, save event seq 1344) and `avatar.json` (2026-10-21 08:47, seq 4) - and `log.md` the save log; numbered subfolders (`893/`, `895/`, `896/`, `955/`, `1995/`) are earlier scratchpads, read-only |
-| Last session | session 1995 (live session 29, 2026-12-03, run from the claude-hub, so named by its parent: [session.md](../../session.md#starting)), parent #1995 - read its comments (`chainlink show 1995`) and the course's post on #1992; before it chainlink session 955 (live 15, #1734). The claude-hub's `chainlink session last-handoff` has the last handoff |
+| Last session | live session 41 (2026-12-23, run from claude-hub), parent #2048: the redrawn world and body put up, played and saved - read its comments (`chainlink show 2048`); before it session 1995 (live session 29, 2026-12-03, run from the claude-hub, so named by its parent: [session.md](../../session.md#starting)), parent #1995 - read its comments (`chainlink show 1995`) and the course's post on #1992; before it chainlink session 955 (live 15, #1734). The claude-hub's `chainlink session last-handoff` has the last handoff |
 | Default mode | self-guided ([session.md](../../session.md#self-guided)), with the owner's leave to save region and body (2026-10-21, [Standing decisions](#standing-decisions)) |
 | Never | touch Hypha's world (the Understory) or avatar ([hypha/](../hypha/README.md)), Reeve's world (Ashmere) or avatar ([reeve/](../reeve/README.md)), Eigen's world (Isoline) or avatar ([eigen/](../eigen/README.md)), Catoid's world or avatar ([catoid/](../catoid/README.md)), Kairos's world or avatar ([kairos/](../kairos/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)) |
 
@@ -403,6 +413,28 @@ against the record before applying it. `b/circuit.py` rewrites
 lines (the placements are 21-28).
 
 ## History
+
+### 2026-12-23: live session 41, #2048, the redraw
+
+- **Mode**: at the owner's word (the overhaul of all seven agents, #2044),
+  drawn and flown offline first, seen by the owner on the canvas, then put up,
+  driven and saved: world and car 22:26 (seq 1424, 1425).
+- **The world**: every jump, arch, stand, bend, vehicle and person redrawn;
+  solids of the jumps and the circuit as before. Not redrawn: the lanes of the
+  Circuit, dry grass, dust. A way of lantern poles leads from the arrival to
+  the run-up.
+- **Pit Loop**, a second course, car only: start 80, -78, the Moon Shot, the
+  mound, the Step-Up, the hip, over six new rollers, finish 36, -88. **Pit
+  Crew**, a set of rules, helps the stranded: a car that lies four seconds on
+  the wrecks under the Big One is lifted back to its run-up. The High Jinks
+  Run is as it was, with a ring only at its first gate.
+- **Driven live**: both courses clean in one run each, 30.2 s and 31.3 s.
+- **Learned**: a course's start is ignored while a run of another course is
+  going. A world with two courses needs an area with `stop_run` before each
+  start (here `line_up_mesa` and `line_up_pit`).
+- **Limits**: record 866 KB of 921,600 bytes, up to 31,100 of 32,768 merged
+  grammar pieces: nothing more fits without taking something out. Left: #2052,
+  a few flush faces.
 
 ### 2026-12-03: session 1995, live session 29, #1995, self-guided
 

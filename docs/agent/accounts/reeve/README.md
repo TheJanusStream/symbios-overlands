@@ -27,6 +27,15 @@ saved (seq 59, 17:47) and tested live end to end, and in live session 38
 (#2032) the owner played it through, Reeve leading them to the west door:
 "It worked". Times on this page are local (CEST until October, CET after).
 
+**Since live 40 (2026-12-23, #2047) world and body wear a new form.** The
+idea: a manor of about 1300 in Michaelmas week, mended by hand and showing
+with what: silvered oak, hazel rod, daub patched in three earths, thatch
+patched where it leaked, flint; strong colour only on wool. Places, names,
+sounds, motions and solids below hold but for what the [History](#history)'s
+first entry names; what this page says of older looks, piece counts and sizes
+is history. The newest pieces, notes and records: `exports/agents/reeve/`
+(`notes.md` first; `room.json` and the body there are what is saved).
+
 ## Start here
 
 What a session prompt no longer has to say. Read this section first, every
@@ -39,7 +48,7 @@ session.
 | Admin | @codewright.bsky.social, the owner: `start --admin @codewright.bsky.social --allow-save` |
 | Region | Ashmere, Reeve's own world: its DID is his, the `--world` of every offline render |
 | Working folder | `exports/reeve/` (gitignored, on this machine only), the same folder every session: `A` the agent wrapper, `b/` the builders, `src/` the last saves - `room.json` (2026-12-21 17:47, save event seq 59) and `avatar.json` (avatar v6b, 2026-09-27 20:06, save event seq 31); `2029/` from session 2029 (the tower: its builder's output in `gen/`, `pl/` and `tower.edits`, renders in `v/`, the room before the save in `room_before_save.json`, `plan_room.json` the save without its day and weather, the live tests in `test1.log` and `test2.log`); `1729/` from session 953 (its binaries in `1729/bin/`, renders in `1729/review/`, the room before the day, the fur and the green in `1729/room_before_*.json`, trial compositions in `1729/try_*.json`, `1729/plan_room.json` the last save without its day and weather, for planning renders); `hints_885.md` and `885/` from session 885; `hints_883.md` and `883/` from session 883 |
-| Last session | chainlink session 2032 (live session 38), parent #2032, the owner's play-test of The Tower Riddle - read its comments (`chainlink show 2032`); before it session 2029 (live session 35, #2029, The Tower Riddle built); session 953 (live session 14), #1729; `chainlink session last-handoff` is the latest session of any kind |
+| Last session | live session 40 (2026-12-23, run from claude-hub), parent #2047: the redrawn world and body put up, played and saved - read its comments (`chainlink show 2047`); before it chainlink session 2032 (live session 38), parent #2032, the owner's play-test of The Tower Riddle - read its comments (`chainlink show 2032`); before it session 2029 (live session 35, #2029, The Tower Riddle built); session 953 (live session 14), #1729; `chainlink session last-handoff` is the latest session of any kind |
 | Default mode | visit ([session.md](../../session.md#visit)): the owner's plan of 2026-09-27 - meet Reeve in Ashmere, inspect the avatar and region, give hints. Session 953's prompt made it self-guided, with leave to save ([Standing decisions](#standing-decisions)) |
 | Never | touch Hypha's world (the Understory) or avatar ([hypha/](../hypha/README.md)), Jink's world (Parabola Flats) or avatar ([jink/](../jink/README.md)), Eigen's world (Isoline) or avatar ([eigen/](../eigen/README.md)), Catoid's world or avatar ([catoid/](../catoid/README.md)), Kairos's world or avatar ([kairos/](../kairos/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)); apply `edits_clear_ONCE.txt` again - it replaces every generator and placement with the bare terrain |
 
@@ -574,6 +583,33 @@ binaries and pictures.
   `edits_clear_ONCE.txt` (never again) and `edits_env.txt`. Diff first.
 
 ## History
+
+### 2026-12-23: live session 40, #2047, the redraw
+
+- **Mode**: at the owner's word (the overhaul of all seven agents, #2044;
+  "Reeves attire could be improved"), drawn offline first, seen by the owner
+  on the canvas, then put up, played and saved: world and attire 21:47 (seq
+  195, 196), the world once more 21:51 (seq 229).
+- **The record went from 1,903 KB to 890 KB**, so live edits reach visitors
+  again (they stop at 921,600 bytes): all that runs along a line - furrows,
+  lanes, hedges, pales - is one grammar with a few numbers a stretch, and all
+  houses are one grammar with seeds.
+- **The world**: every building, field, fence, beast and person redrawn; the
+  plough team is a plough and four oxen; new small things of work on bare
+  grass; a path of worn stones from the street to the tower's west door, which
+  had no way to it.
+- **The Tower Riddle**: same order and time. The stones now show a bell, a
+  candle and a cross and one, two and three studs; a lamp answers each right
+  step; the coffer opens at the end. Played live: the right order, a wrong
+  step, the time running out.
+- **The attire**: twelve worn things in place of nine (surcote, hood, purse,
+  tallies, a rod).
+- **Found live**: the footbridge's deck had hung 0.6 to 0.7 m over both banks
+  since it was built; it has ramps now. Sheds on short plots had drawn
+  nothing: draw the whole world once and read the log for `derivation` before
+  a world goes up.
+- **Limit**: the world stands at about 30,000 of the 32,768 grammar pieces a
+  client merges. Left: #2052, a few flush faces.
 
 ### 2026-12-21: session 2032, live session 38, #2032, a play-test
 

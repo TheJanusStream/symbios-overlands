@@ -563,12 +563,12 @@ fn entry_of(slug: &str) -> &'static dyn CatalogueEntry {
 /// seen by eyes on the item's ground (its origin); and every light must hang
 /// on a part it draws, or it is not read at all.
 fn lamp_faults(tag: &str, tree: &Generator, min_glow: f32) -> Vec<String> {
-    use super::lamp_sight::{glow_faults, lamp_sights};
+    use super::lamp_sight::{glow_faults, lamp_glows};
     let mut faults: Vec<String> = glow_faults(tree, 0.0, min_glow)
         .into_iter()
         .map(|fault| format!("{tag}: {fault}"))
         .collect();
-    let read = lamp_sights(tree, 0.0, min_glow).len();
+    let read = lamp_glows(tree).len();
     let lit = lights(tree).len();
     if read != lit {
         faults.push(format!(

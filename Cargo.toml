@@ -426,6 +426,12 @@ inherits = "release"
 lto = false        # the ~25 minutes: 24 whole-program Bevy links
 codegen-units = 16 # was 1 - single-threaded optimization per binary
 strip = false      # a failing gate should still print a legible backtrace
+# A test must be able to unwind, so cargo builds every test - and all it depends
+# on - with `panic = "unwind"` whatever a profile says, and heeds `abort` for the
+# two programs alone. Inheriting `release`'s `abort` therefore built Bevy and this
+# crate TWICE, and the two copies of this crate side by side: 14.8 GB at the
+# peak, of the CI runner's 16 (#2049). One way for both, one build.
+panic = "unwind"
 # Inheriting `release` turned BOTH of these off, so the gate the owner
 # actually runs skipped every `debug_assert!` in the crate and let integer
 # overflow wrap silently - while CI's plain `cargo test` ran them in debug

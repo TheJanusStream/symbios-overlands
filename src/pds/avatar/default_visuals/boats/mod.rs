@@ -324,6 +324,8 @@ pub(super) fn fx_mount(seed: u64, aura: ParticleAura) -> Option<[f32; 3]> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::LazyLock;
+
     use super::super::common::first_difference;
     use super::*;
     use crate::seeded_defaults::avatar::errand::Errand;
@@ -395,39 +397,42 @@ mod tests {
     }
 
     fn every_sloop() -> Vec<(Generator, String)> {
-        use crate::seeded_defaults::{OrnatenessTier, SloopHull, SloopRig, WearTier};
-        let mut ctx = PartCtx::for_seed(
-            (0u64..600)
-                .find(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat)
-                .expect("some seed is a boat"),
-        );
-        let mut out = Vec::new();
-        for bp in corners() {
-            for form in SloopHull::ALL {
-                let hull = sloop::profile_of(&bp, form);
-                for rig in SloopRig::ALL {
-                    for o in OrnatenessTier::ALL {
-                        for w in WearTier::ALL {
-                            (ctx.ornateness, ctx.wear) = (o, w);
-                            let kit = dressed(out.len(), false);
-                            out.push((
-                                sloop::build_rigged(&ctx, &hull, rig, kit),
-                                format!(
-                                    "a {} m {} sloop, {}, {} / {}, {}",
-                                    hull.loa,
-                                    form.label(),
-                                    rig.label(),
-                                    o.label(),
-                                    w.label(),
-                                    kit.label()
-                                ),
-                            ));
+        static BUILT: LazyLock<Vec<(Generator, String)>> = LazyLock::new(|| {
+            use crate::seeded_defaults::{OrnatenessTier, SloopHull, SloopRig, WearTier};
+            let mut ctx = PartCtx::for_seed(
+                (0u64..600)
+                    .find(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat)
+                    .expect("some seed is a boat"),
+            );
+            let mut out = Vec::new();
+            for bp in corners() {
+                for form in SloopHull::ALL {
+                    let hull = sloop::profile_of(&bp, form);
+                    for rig in SloopRig::ALL {
+                        for o in OrnatenessTier::ALL {
+                            for w in WearTier::ALL {
+                                (ctx.ornateness, ctx.wear) = (o, w);
+                                let kit = dressed(out.len(), false);
+                                out.push((
+                                    sloop::build_rigged(&ctx, &hull, rig, kit),
+                                    format!(
+                                        "a {} m {} sloop, {}, {} / {}, {}",
+                                        hull.loa,
+                                        form.label(),
+                                        rig.label(),
+                                        o.label(),
+                                        w.label(),
+                                        kit.label()
+                                    ),
+                                ));
+                            }
                         }
                     }
                 }
             }
-        }
-        out
+            out
+        });
+        BUILT.clone()
     }
 
     /// Every KITTED sloop at the corners that matter - the Pirate kit's own
@@ -446,36 +451,46 @@ mod tests {
         crate::seeded_defaults::SloopRig,
         String,
     )> {
-        use crate::seeded_defaults::{OrnatenessTier, SloopHull, SloopRig, WearTier};
-        let mut ctx = PartCtx::for_seed(
-            (0u64..600)
-                .find(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat)
-                .expect("some seed is a boat"),
-        );
-        ctx.ornateness = OrnatenessTier::Ornate;
-        ctx.wear = WearTier::Battered;
-        let mut out = Vec::new();
-        for bp in corners() {
-            for form in SloopHull::ALL {
-                let hull = sloop::profile_of(&bp, form);
-                for rig in SloopRig::ALL {
-                    let kit = dressed(out.len(), true);
-                    out.push((
-                        sloop::build_rigged(&ctx, &hull, rig, kit),
-                        hull,
-                        rig,
-                        format!(
-                            "a {} m {} pirate sloop on a {}, {:?}",
-                            hull.loa,
-                            form.label(),
-                            rig.label(),
-                            kit.errand
-                        ),
-                    ));
+        static BUILT: LazyLock<
+            Vec<(
+                Generator,
+                HullProfile,
+                crate::seeded_defaults::SloopRig,
+                String,
+            )>,
+        > = LazyLock::new(|| {
+            use crate::seeded_defaults::{OrnatenessTier, SloopHull, SloopRig, WearTier};
+            let mut ctx = PartCtx::for_seed(
+                (0u64..600)
+                    .find(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat)
+                    .expect("some seed is a boat"),
+            );
+            ctx.ornateness = OrnatenessTier::Ornate;
+            ctx.wear = WearTier::Battered;
+            let mut out = Vec::new();
+            for bp in corners() {
+                for form in SloopHull::ALL {
+                    let hull = sloop::profile_of(&bp, form);
+                    for rig in SloopRig::ALL {
+                        let kit = dressed(out.len(), true);
+                        out.push((
+                            sloop::build_rigged(&ctx, &hull, rig, kit),
+                            hull,
+                            rig,
+                            format!(
+                                "a {} m {} pirate sloop on a {}, {:?}",
+                                hull.loa,
+                                form.label(),
+                                rig.label(),
+                                kit.errand
+                            ),
+                        ));
+                    }
                 }
             }
-        }
-        out
+            out
+        });
+        BUILT.clone()
     }
 
     /// The Pirate kit is PIRATE-ONLY - the successor to the retired catalogue
@@ -767,37 +782,41 @@ mod tests {
     /// ornateness-by-wear pair, her dress and her errand going round, with its
     /// hull and a label (#1372).
     fn every_runabout() -> Vec<(Generator, HullProfile, RunaboutVariant, String)> {
-        use crate::seeded_defaults::{OrnatenessTier, WearTier};
-        let mut ctx = PartCtx::for_seed(
-            (0u64..600)
-                .find(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat)
-                .expect("some seed is a boat"),
-        );
-        let mut out = Vec::new();
-        for bp in corners() {
-            for v in RunaboutVariant::ALL {
-                let hull = runabout::profile_of(&bp, v);
-                for o in OrnatenessTier::ALL {
-                    for w in WearTier::ALL {
-                        (ctx.ornateness, ctx.wear) = (o, w);
-                        let kit = runabout_kit(out.len());
-                        out.push((
-                            runabout::build_variant(&ctx, &hull, v, kit),
-                            hull,
-                            v,
-                            format!(
-                                "a {} m {}, {} / {}, {kit:?}",
-                                hull.loa,
-                                v.label(),
-                                o.label(),
-                                w.label()
-                            ),
-                        ));
+        static BUILT: LazyLock<Vec<(Generator, HullProfile, RunaboutVariant, String)>> =
+            LazyLock::new(|| {
+                use crate::seeded_defaults::{OrnatenessTier, WearTier};
+                let mut ctx = PartCtx::for_seed(
+                    (0u64..600)
+                        .find(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat)
+                        .expect("some seed is a boat"),
+                );
+                let mut out = Vec::new();
+                for bp in corners() {
+                    for v in RunaboutVariant::ALL {
+                        let hull = runabout::profile_of(&bp, v);
+                        for o in OrnatenessTier::ALL {
+                            for w in WearTier::ALL {
+                                (ctx.ornateness, ctx.wear) = (o, w);
+                                let kit = runabout_kit(out.len());
+                                out.push((
+                                    runabout::build_variant(&ctx, &hull, v, kit),
+                                    hull,
+                                    v,
+                                    format!(
+                                        "a {} m {}, {} / {}, {kit:?}",
+                                        hull.loa,
+                                        v.label(),
+                                        o.label(),
+                                        w.label()
+                                    ),
+                                ));
+                            }
+                        }
                     }
                 }
-            }
-        }
-        out
+                out
+            });
+        BUILT.clone()
     }
 
     /// No runabout's upholstery stands out through her hull (#1655): every
@@ -890,45 +909,48 @@ mod tests {
     /// Every scow load at every blueprint corner on every ornateness-by-wear
     /// pair, with its hull and a label (#1373).
     fn every_scow() -> Vec<(Generator, HullProfile, String)> {
-        use crate::seeded_defaults::{OrnatenessTier, WearTier};
-        let mut ctx = PartCtx::for_seed(
-            (0u64..600)
-                .find(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat)
-                .expect("some seed is a boat"),
-        );
-        let mut out = Vec::new();
-        for bp in corners() {
-            let hull = scow::profile_of(&bp);
-            for load in ScowLoad::ALL {
-                for o in OrnatenessTier::ALL {
-                    for w in WearTier::ALL {
-                        (ctx.ornateness, ctx.wear) = (o, w);
-                        // Who lives aboard goes round out of step with the
-                        // tiers, and so does her paint.
-                        let n = out.len();
-                        let kind = scow::ScowKind {
-                            load,
-                            mood: Mood::ALL[n % Mood::ALL.len()],
-                            modern: n % 2 == 0,
-                            trade: scow::Trade::ALL[(n + n / 9) % 4],
-                        };
-                        out.push((
-                            scow::build_load(&ctx, &hull, kind),
-                            hull,
-                            format!(
-                                "a {} m {}, {:?}, {} / {}",
-                                hull.loa,
-                                load.label(),
-                                kind.trade,
-                                o.label(),
-                                w.label()
-                            ),
-                        ));
+        static BUILT: LazyLock<Vec<(Generator, HullProfile, String)>> = LazyLock::new(|| {
+            use crate::seeded_defaults::{OrnatenessTier, WearTier};
+            let mut ctx = PartCtx::for_seed(
+                (0u64..600)
+                    .find(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat)
+                    .expect("some seed is a boat"),
+            );
+            let mut out = Vec::new();
+            for bp in corners() {
+                let hull = scow::profile_of(&bp);
+                for load in ScowLoad::ALL {
+                    for o in OrnatenessTier::ALL {
+                        for w in WearTier::ALL {
+                            (ctx.ornateness, ctx.wear) = (o, w);
+                            // Who lives aboard goes round out of step with the
+                            // tiers, and so does her paint.
+                            let n = out.len();
+                            let kind = scow::ScowKind {
+                                load,
+                                mood: Mood::ALL[n % Mood::ALL.len()],
+                                modern: n % 2 == 0,
+                                trade: scow::Trade::ALL[(n + n / 9) % 4],
+                            };
+                            out.push((
+                                scow::build_load(&ctx, &hull, kind),
+                                hull,
+                                format!(
+                                    "a {} m {}, {:?}, {} / {}",
+                                    hull.loa,
+                                    load.label(),
+                                    kind.trade,
+                                    o.label(),
+                                    w.label()
+                                ),
+                            ));
+                        }
                     }
                 }
             }
-        }
-        out
+            out
+        });
+        BUILT.clone()
     }
 
     /// The `n`th of a sweep's tugs: her mood and her errand go round with the
@@ -1003,113 +1025,123 @@ mod tests {
     /// Every tug variant at every blueprint corner on every ornateness-by-wear
     /// pair, her errand going round, with its hull and a label (#1370).
     fn every_tug() -> Vec<(Generator, HullProfile, String)> {
-        use crate::seeded_defaults::{OrnatenessTier, WearTier};
-        let mut ctx = PartCtx::for_seed(
-            (0u64..600)
-                .find(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat)
-                .expect("some seed is a boat"),
-        );
-        let mut out = Vec::new();
-        for bp in corners() {
-            let hull = tug::profile_of(&bp);
-            for v in TugVariant::ALL {
-                for o in OrnatenessTier::ALL {
-                    for w in WearTier::ALL {
-                        (ctx.ornateness, ctx.wear) = (o, w);
-                        let kit = tug_kit(out.len());
-                        out.push((
-                            tug::build_variant(&ctx, &hull, v, kit),
-                            hull,
-                            format!(
-                                "a {} m {}, {} / {}, {kit:?}",
-                                hull.loa,
-                                v.label(),
-                                o.label(),
-                                w.label()
-                            ),
-                        ));
+        static BUILT: LazyLock<Vec<(Generator, HullProfile, String)>> = LazyLock::new(|| {
+            use crate::seeded_defaults::{OrnatenessTier, WearTier};
+            let mut ctx = PartCtx::for_seed(
+                (0u64..600)
+                    .find(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat)
+                    .expect("some seed is a boat"),
+            );
+            let mut out = Vec::new();
+            for bp in corners() {
+                let hull = tug::profile_of(&bp);
+                for v in TugVariant::ALL {
+                    for o in OrnatenessTier::ALL {
+                        for w in WearTier::ALL {
+                            (ctx.ornateness, ctx.wear) = (o, w);
+                            let kit = tug_kit(out.len());
+                            out.push((
+                                tug::build_variant(&ctx, &hull, v, kit),
+                                hull,
+                                format!(
+                                    "a {} m {}, {} / {}, {kit:?}",
+                                    hull.loa,
+                                    v.label(),
+                                    o.label(),
+                                    w.label()
+                                ),
+                            ));
+                        }
                     }
                 }
             }
-        }
-        out
+            out
+        });
+        BUILT.clone()
     }
 
     /// Every junk at every blueprint corner from every shore on every
     /// ornateness-by-wear pair, her errands going round, with her hull and a
     /// label (#1371): one rig, no variant.
     fn every_junk() -> Vec<(Generator, HullProfile, String)> {
-        use crate::seeded_defaults::{OrnatenessTier, WearTier};
-        let mut ctx = PartCtx::for_seed(
-            (0u64..600)
-                .find(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat)
-                .expect("some seed is a boat"),
-        );
-        let mut out = Vec::new();
-        for bp in corners() {
-            let hull = junk::profile_of(&bp);
-            for shore in junk::Shore::ALL {
-                for o in OrnatenessTier::ALL {
-                    for w in WearTier::ALL {
-                        (ctx.ornateness, ctx.wear) = (o, w);
-                        let n = out.len();
-                        let errand = junk::Errand::ALL[(n + n / 9) % 4];
-                        let kind = junk::JunkKind { shore, errand };
-                        out.push((
-                            junk::build_tiered(&ctx, &hull, kind),
-                            hull,
-                            format!(
-                                "a {} m junk, {shore:?}, {errand:?}, {} / {}",
-                                hull.loa,
-                                o.label(),
-                                w.label()
-                            ),
-                        ));
+        static BUILT: LazyLock<Vec<(Generator, HullProfile, String)>> = LazyLock::new(|| {
+            use crate::seeded_defaults::{OrnatenessTier, WearTier};
+            let mut ctx = PartCtx::for_seed(
+                (0u64..600)
+                    .find(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat)
+                    .expect("some seed is a boat"),
+            );
+            let mut out = Vec::new();
+            for bp in corners() {
+                let hull = junk::profile_of(&bp);
+                for shore in junk::Shore::ALL {
+                    for o in OrnatenessTier::ALL {
+                        for w in WearTier::ALL {
+                            (ctx.ornateness, ctx.wear) = (o, w);
+                            let n = out.len();
+                            let errand = junk::Errand::ALL[(n + n / 9) % 4];
+                            let kind = junk::JunkKind { shore, errand };
+                            out.push((
+                                junk::build_tiered(&ctx, &hull, kind),
+                                hull,
+                                format!(
+                                    "a {} m junk, {shore:?}, {errand:?}, {} / {}",
+                                    hull.loa,
+                                    o.label(),
+                                    w.label()
+                                ),
+                            ));
+                        }
                     }
                 }
             }
-        }
-        out
+            out
+        });
+        BUILT.clone()
     }
 
     /// Every longship at every blueprint corner, of every folk that sails one,
     /// crossed with every ornateness-by-wear pair (#1369), the voyages going
     /// round. Returns the built tree, her hull, her kind and a label.
     fn every_longship() -> Vec<(Generator, HullProfile, longship::LongshipKind, String)> {
-        use crate::seeded_defaults::{OrnatenessTier, WearTier};
-        let mut ctx = PartCtx::for_seed(
-            (0u64..600)
-                .find(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat)
-                .expect("some seed is a boat"),
-        );
-        let mut out = Vec::new();
-        for bp in corners() {
-            let hull = longship::profile_of(&bp);
-            for folk in longship::Folk::ALL {
-                for o in OrnatenessTier::ALL {
-                    for w in WearTier::ALL {
-                        (ctx.ornateness, ctx.wear) = (o, w);
-                        // Her voyage goes round out of step with the tiers.
-                        let n = out.len();
-                        let voyage = longship::Voyage::ALL[(n + n / 9) % 4];
-                        let kind = longship::LongshipKind { folk, voyage };
-                        out.push((
-                            longship::build_tiered(&ctx, &hull, kind),
-                            hull,
-                            kind,
-                            format!(
-                                "a {} m {}, {} / {}",
-                                hull.loa,
-                                kind.label(),
-                                o.label(),
-                                w.label()
-                            ),
-                        ));
+        static BUILT: LazyLock<Vec<(Generator, HullProfile, longship::LongshipKind, String)>> =
+            LazyLock::new(|| {
+                use crate::seeded_defaults::{OrnatenessTier, WearTier};
+                let mut ctx = PartCtx::for_seed(
+                    (0u64..600)
+                        .find(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat)
+                        .expect("some seed is a boat"),
+                );
+                let mut out = Vec::new();
+                for bp in corners() {
+                    let hull = longship::profile_of(&bp);
+                    for folk in longship::Folk::ALL {
+                        for o in OrnatenessTier::ALL {
+                            for w in WearTier::ALL {
+                                (ctx.ornateness, ctx.wear) = (o, w);
+                                // Her voyage goes round out of step with the tiers.
+                                let n = out.len();
+                                let voyage = longship::Voyage::ALL[(n + n / 9) % 4];
+                                let kind = longship::LongshipKind { folk, voyage };
+                                out.push((
+                                    longship::build_tiered(&ctx, &hull, kind),
+                                    hull,
+                                    kind,
+                                    format!(
+                                        "a {} m {}, {} / {}",
+                                        hull.loa,
+                                        kind.label(),
+                                        o.label(),
+                                        w.label()
+                                    ),
+                                ));
+                            }
+                        }
                     }
                 }
-            }
-        }
-        out
+                out
+            });
+        BUILT.clone()
     }
 
     /// The blueprint corners a seeded hull can actually reach - where a

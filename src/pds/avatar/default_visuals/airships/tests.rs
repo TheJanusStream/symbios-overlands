@@ -7,6 +7,8 @@
 //! she draws shows. Every one sweeps EVERY type, each held to its own hull;
 //! a type's own guards live beside it (the Zeppelin's in `zeppelin`).
 
+use std::sync::LazyLock;
+
 use bevy::math::{Affine3A, Quat, Vec3};
 
 use super::super::CRAFT_RECORD_SHARE;
@@ -34,6 +36,7 @@ fn blueprints() -> Vec<AirshipBlueprint> {
 
 /// One airship a guard sweeps: her type, the built tree (her own frame), its
 /// plan, its ornateness and a label for the failure.
+#[derive(Clone)]
 struct Drawn {
     craft: AirshipType,
     built: Generator,
@@ -47,38 +50,41 @@ struct Drawn {
 /// another theme and another errand, so that the sweep goes round them all
 /// ([`every_dress`] asks for every one of those of every type).
 fn every_drawn() -> Vec<Drawn> {
-    let mut ctx = PartCtx::for_seed(an_airship_seed());
-    // A stride that shares no factor with their number meets all of them.
-    let mut kits = SkyKit::every().into_iter().cycle().step_by(7);
-    let mut out = Vec::new();
-    for t in AirshipType::ALL {
-        for bp in blueprints() {
-            let plan = craft(t).plan(&bp);
-            let kit = kits.next().expect("a cycle has no end");
-            for o in OrnatenessTier::ALL {
-                for w in WearTier::ALL {
-                    (ctx.ornateness, ctx.wear) = (o, w);
-                    out.push(Drawn {
-                        craft: t,
-                        built: craft(t).build(&ctx, &kit, &plan),
-                        plan,
-                        ornateness: o,
-                        what: format!(
-                            "a {} m {}, fineness {}, {} / {}, {:?} on {:?}",
-                            bp.length,
-                            t.label(),
-                            bp.fineness,
-                            o.label(),
-                            w.label(),
-                            kit.style,
-                            kit.errand,
-                        ),
-                    });
+    static BUILT: LazyLock<Vec<Drawn>> = LazyLock::new(|| {
+        let mut ctx = PartCtx::for_seed(an_airship_seed());
+        // A stride that shares no factor with their number meets all of them.
+        let mut kits = SkyKit::every().into_iter().cycle().step_by(7);
+        let mut out = Vec::new();
+        for t in AirshipType::ALL {
+            for bp in blueprints() {
+                let plan = craft(t).plan(&bp);
+                let kit = kits.next().expect("a cycle has no end");
+                for o in OrnatenessTier::ALL {
+                    for w in WearTier::ALL {
+                        (ctx.ornateness, ctx.wear) = (o, w);
+                        out.push(Drawn {
+                            craft: t,
+                            built: craft(t).build(&ctx, &kit, &plan),
+                            plan,
+                            ornateness: o,
+                            what: format!(
+                                "a {} m {}, fineness {}, {} / {}, {:?} on {:?}",
+                                bp.length,
+                                t.label(),
+                                bp.fineness,
+                                o.label(),
+                                w.label(),
+                                kit.style,
+                                kit.errand,
+                            ),
+                        });
+                    }
                 }
             }
         }
-    }
-    out
+        out
+    });
+    BUILT.clone()
 }
 
 /// Every type at the nominal blueprint in every theme's dress on every
@@ -86,31 +92,34 @@ fn every_drawn() -> Vec<Drawn> {
 /// goes round. The floater's bell is marked by her seed and not by a theme,
 /// so she comes in each of her four skins (`floater::life::Skin`).
 fn every_dress() -> Vec<Drawn> {
-    let mut ctx = PartCtx::for_seed(an_airship_seed());
-    (ctx.ornateness, ctx.wear) = (OrnatenessTier::Ornate, WearTier::Battered);
-    let mut out = Vec::new();
-    for (i, t) in (0..4).flat_map(|i| AirshipType::ALL.map(|t| (i, t))) {
-        if i > 0 && t != AirshipType::Floater {
-            continue;
+    static BUILT: LazyLock<Vec<Drawn>> = LazyLock::new(|| {
+        let mut ctx = PartCtx::for_seed(an_airship_seed());
+        (ctx.ornateness, ctx.wear) = (OrnatenessTier::Ornate, WearTier::Battered);
+        let mut out = Vec::new();
+        for (i, t) in (0..4).flat_map(|i| AirshipType::ALL.map(|t| (i, t))) {
+            if i > 0 && t != AirshipType::Floater {
+                continue;
+            }
+            ctx.seed = 7 * i;
+            let plan = craft(t).plan(&AirshipBlueprint::NOMINAL);
+            for kit in SkyKit::every() {
+                out.push(Drawn {
+                    craft: t,
+                    built: craft(t).build(&ctx, &kit, &plan),
+                    plan,
+                    ornateness: ctx.ornateness,
+                    what: format!(
+                        "a nominal {}, {:?} on {:?}",
+                        t.label(),
+                        kit.style,
+                        kit.errand
+                    ),
+                });
+            }
         }
-        ctx.seed = 7 * i;
-        let plan = craft(t).plan(&AirshipBlueprint::NOMINAL);
-        for kit in SkyKit::every() {
-            out.push(Drawn {
-                craft: t,
-                built: craft(t).build(&ctx, &kit, &plan),
-                plan,
-                ornateness: ctx.ornateness,
-                what: format!(
-                    "a nominal {}, {:?} on {:?}",
-                    t.label(),
-                    kit.style,
-                    kit.errand
-                ),
-            });
-        }
-    }
-    out
+        out
+    });
+    BUILT.clone()
 }
 
 /// Every node in `root` that turns, with its world transform (her own

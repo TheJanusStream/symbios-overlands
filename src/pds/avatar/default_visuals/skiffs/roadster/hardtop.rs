@@ -221,6 +221,10 @@ impl Cabin {
         let (mut lo, mut hi) = (0.0f32, 2.0 * (self.half[0] + self.half[1]));
         for _ in 0..40 {
             let mid = (lo + hi) * 0.5;
+            // As near as the two can come.
+            if mid <= lo || mid >= hi {
+                break;
+            }
             if self.holds(from + dir * mid) {
                 lo = mid;
             } else {
@@ -258,6 +262,9 @@ impl Cabin {
         let (mut lo, mut hi) = (foot, plan.screen_top());
         for _ in 0..24 {
             let mid = (lo + hi) * 0.5;
+            if mid <= lo || mid >= hi {
+                break;
+            }
             if self.holds(Vec3::new(beam * SHOULDER, mid, z)) {
                 lo = mid;
             } else {

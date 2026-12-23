@@ -20,6 +20,8 @@
 //! ground, her embers leave her cooling scoop, her record carries her
 //! handling, and she takes off and tops out as it says.
 
+use std::sync::LazyLock;
+
 use bevy::math::{Quat, Vec3};
 
 use super::super::common::{first_difference, sight, touch};
@@ -113,6 +115,7 @@ fn blueprints() -> Vec<AirplaneBlueprint> {
 /// One airplane a guard sweeps: her type, the built tree (drawn frame, no
 /// travel pose), its plan and a label for the failure: her blueprint, her
 /// tiers, and the mood and the flight she is out on.
+#[derive(Clone)]
 struct Drawn {
     craft: AirplaneType,
     built: Generator,
@@ -125,38 +128,41 @@ struct Drawn {
 /// world go round with them ([`Orders::nth`]): eighty-one machines of a type
 /// are more than the sixty orders there are.
 fn every_drawn() -> Vec<Drawn> {
-    let mut ctx = PartCtx::for_seed(an_airplane_seed());
-    let mut out = Vec::new();
-    let mut n = 0;
-    for t in AirplaneType::ALL {
-        for bp in blueprints() {
-            let plan = craft(t).plan(&bp);
-            for o in OrnatenessTier::ALL {
-                for w in WearTier::ALL {
-                    (ctx.ornateness, ctx.wear) = (o, w);
-                    let orders = Orders::nth(t, n);
-                    n += 1;
-                    out.push(Drawn {
-                        craft: t,
-                        built: craft(t).build_out(&ctx, &plan, orders),
-                        plan,
-                        what: format!(
-                            "a {} m {}, girth {}, cabin {}, {} / {}, {:?} {:?}",
-                            bp.length,
-                            t.label(),
-                            bp.girth,
-                            bp.cabin,
-                            o.label(),
-                            w.label(),
-                            orders.mood,
-                            orders.flight
-                        ),
-                    });
+    static BUILT: LazyLock<Vec<Drawn>> = LazyLock::new(|| {
+        let mut ctx = PartCtx::for_seed(an_airplane_seed());
+        let mut out = Vec::new();
+        let mut n = 0;
+        for t in AirplaneType::ALL {
+            for bp in blueprints() {
+                let plan = craft(t).plan(&bp);
+                for o in OrnatenessTier::ALL {
+                    for w in WearTier::ALL {
+                        (ctx.ornateness, ctx.wear) = (o, w);
+                        let orders = Orders::nth(t, n);
+                        n += 1;
+                        out.push(Drawn {
+                            craft: t,
+                            built: craft(t).build_out(&ctx, &plan, orders),
+                            plan,
+                            what: format!(
+                                "a {} m {}, girth {}, cabin {}, {} / {}, {:?} {:?}",
+                                bp.length,
+                                t.label(),
+                                bp.girth,
+                                bp.cabin,
+                                o.label(),
+                                w.label(),
+                                orders.mood,
+                                orders.flight
+                            ),
+                        });
+                    }
                 }
             }
         }
-    }
-    out
+        out
+    });
+    BUILT.clone()
 }
 
 /// Every biplane the family can draw - [`every_drawn`]'s biplanes.

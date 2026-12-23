@@ -516,13 +516,46 @@ impl Rules {
             })
             .collect();
         let mut keys: Vec<(u64, usize)> = Vec::with_capacity(calls.len());
+        // The longest any call says each argument.
+        let longest: Vec<i64> = (0..n)
+            .map(|i| {
+                calls
+                    .iter()
+                    .map(|given| long(given[i]) + 1)
+                    .max()
+                    .unwrap_or(0)
+            })
+            .collect();
+        // The most calls that can be alike in a set: no more than are alike
+        // in the set less any one argument, which came before it.
+        let mut alike: Vec<usize> = vec![calls.len(); 1 << n];
         let mut best = None;
         let mut most = 0;
         for set in 1..1_u32 << n {
             let within = |i: &usize| set >> i & 1 == 1;
             let open = (n - set.count_ones() as usize) as i64;
+            let few = (0..n)
+                .filter(within)
+                .map(|i| alike[(set ^ 1 << i) as usize])
+                .min()
+                .unwrap_or(0);
+            alike[set as usize] = few;
             // A turn is shared whole, or but for the one number it has.
             if n > 6 && (set & turn).count_ones() == 1 {
+                continue;
+            }
+            // Nearly every set is told by this alone: were that many alike in
+            // it and all of them said at their longest, it would save no more
+            // than what is found already.
+            let said: i64 = (0..n).filter(within).map(|i| longest[i]).sum();
+            let new = body + head(open) + said - 2 * i64::from(set.count_ones());
+            let bound = few as i64 * (said + i64::from(open == 0)) - new
+                + if few == calls.len() {
+                    body + head(n as i64)
+                } else {
+                    0
+                };
+            if few < 2 && few < calls.len() || bound <= most {
                 continue;
             }
             keys.clear();
@@ -533,7 +566,9 @@ impl Rules {
                 (key, at)
             }));
             keys.sort_unstable();
+            alike[set as usize] = 0;
             for like in keys.chunk_by(|a, b| a.0 == b.0) {
+                alike[set as usize] = alike[set as usize].max(like.len());
                 let all = like.len() == calls.len();
                 if like.len() < 2 && !all {
                     continue;
