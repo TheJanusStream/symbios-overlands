@@ -1,13 +1,27 @@
-//! Laundry line - two leaning posts strung with a sagging rope and a few
-//! mismatched garments. A prosperity-Poor scatter prop signalling crowded,
-//! make-do living in any setting.
+//! Laundry line - a day's washing between two forked posts (#972). A
+//! prosperity-Poor scatter prop: little to hang up, and all of it clean.
+//!
+//! Every cloth is one [`hung`] sheet of folds, pegged to the line, and sways
+//! by its own weight in the wind: the sheet slowly, the socks at every
+//! breath. The sheet has been mended with a patch that somebody liked too
+//! much to hide.
 
-use crate::catalogue::items::util::{cuboid_tapered, cylinder_tapered, id_quat, prim, solid};
+use crate::catalogue::items::util::{
+    assemble, boss, carried, cushion, firm, hoop, limb, quat_mul, quat_y, quat_z, slab, strut,
+    thrown, tipped, turning, windblown,
+};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::{ProsperityBand, ProsperityTier, ThemeArchetype};
 
-use super::{CANVAS_CREAM, CANVAS_RED, WOOD_GREY, cloth, quat_z, wood};
+use super::coats::{Coat, Dye, Wood};
+use super::craft::hung;
+
+/// The posts stand here on either side, and the line leaves them this high.
+const POST_X: f32 = 1.30;
+const HIGH: f32 = 1.93;
+/// How far the line sags in the middle.
+const SAG: f32 = 0.16;
 
 pub struct LaundryLine;
 
@@ -19,7 +33,7 @@ impl CatalogueEntry for LaundryLine {
         "Laundry Line"
     }
     fn description(&self) -> &'static str {
-        "Two posts strung with a sagging line of mismatched garments."
+        "A day's washing between two forked posts, its best sheet proudly patched."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -42,124 +56,255 @@ impl CatalogueEntry for LaundryLine {
     }
 }
 
-fn build_tree() -> Generator {
-    let span = 2.6;
-    let post_h = 2.0;
-    let line_y = post_h - 0.15;
-    let cord = |color: [f32; 3]| solid(cuboid_tapered([1.0, 0.03, 0.03], 0.0, wood(color)));
-    let dark = [0.15, 0.12, 0.08];
+/// The line's height over `x`.
+fn line(x: f32) -> f32 {
+    HIGH - SAG * (1.0 - (x / POST_X).powi(2))
+}
 
-    let mut prims = vec![
-        // Post[0] - vertical, the flat root.
-        prim(
-            solid(cylinder_tapered(0.06, post_h, 8, 0.0, wood(WOOD_GREY))),
-            [-span * 0.5, post_h * 0.5, 0.0],
-            id_quat(),
-        ),
-        // Post[1] - leaning a touch, make-do.
-        prim(
-            solid(cylinder_tapered(0.06, post_h, 8, 0.0, wood(WOOD_GREY))),
-            [span * 0.5, post_h * 0.5, 0.0],
-            quat_z(-0.07),
-        ),
-        // Sagging cord - three segments dipping to a low centre (catenary).
-        prim(cord(dark), [-0.78, line_y - 0.06, 0.0], quat_z(-0.2)),
-        prim(
-            solid(cuboid_tapered([0.8, 0.03, 0.03], 0.0, wood(dark))),
-            [0.0, line_y - 0.23, 0.0],
-            id_quat(),
-        ),
-        prim(cord(dark), [0.78, line_y - 0.06, 0.0], quat_z(0.2)),
-    ];
-
-    // A shaped garment - body, shoulder yoke and two angled sleeves.
-    let mut shirt = |cx: f32, cy: f32, color: [f32; 3]| {
-        prims.push(prim(
-            cuboid_tapered([0.46, 0.5, 0.04], 0.0, cloth(color)),
-            [cx, cy, 0.0],
-            id_quat(),
-        ));
-        prims.push(prim(
-            cuboid_tapered([0.62, 0.12, 0.04], 0.0, cloth(color)),
-            [cx, cy + 0.27, 0.0],
-            id_quat(),
-        ));
-        for sx in [-1.0_f32, 1.0] {
-            prims.push(prim(
-                cuboid_tapered([0.15, 0.26, 0.04], 0.0, cloth(color)),
-                [cx + sx * 0.31, cy + 0.12, 0.0],
-                quat_z(sx * 0.4),
-            ));
-        }
-        // Clothes peg.
-        prims.push(prim(
-            cuboid_tapered([0.05, 0.08, 0.05], 0.0, wood([0.55, 0.42, 0.24])),
-            [cx, cy + 0.34, 0.0],
-            id_quat(),
-        ));
+/// A post cut where a branch forked, the line in its fork.
+fn post(side: f32) -> Vec<Generator> {
+    let x = side * POST_X;
+    let trunk = limb(
+        &[
+            [x, -0.30, 0.0, 0.060],
+            [x + side * 0.012, 0.60, 0.010, 0.050],
+            [x - side * 0.010, 1.25, -0.008, 0.045],
+            [x, 1.80, 0.0, 0.042],
+        ],
+        [8, 2],
+        Coat::Plain(Wood::Grey),
+    );
+    let tine = |z: f32, high: f32| {
+        limb(
+            &[
+                [x, 1.76, 0.0, 0.034],
+                [x, 1.86, z * 0.7, 0.028],
+                [x + side * 0.01, high, z, 0.020],
+            ],
+            [7, 2],
+            Coat::Plain(Wood::Grey),
+        )
     };
-    shirt(-0.8, 1.5, CANVAS_RED);
+    vec![
+        firm(trunk),
+        tine(-0.075, 2.04),
+        tine(0.085, 1.99),
+        // The line's tail, down to a peg.
+        strut(
+            [x, HIGH, 0.0],
+            [side * 1.62, 0.02, 0.02],
+            0.010,
+            5,
+            Coat::Rope.into(),
+        ),
+        strut(
+            [side * 1.60, 0.12, 0.02],
+            [side * 1.62, -0.10, 0.02],
+            0.018,
+            6,
+            Coat::Plain(Wood::New).into(),
+        ),
+    ]
+}
 
-    // A broad sheet hanging at the low centre.
-    prims.push(prim(
-        cuboid_tapered([0.72, 0.7, 0.04], 0.0, cloth(CANVAS_CREAM)),
-        [-0.05, 1.27, 0.0],
-        id_quat(),
-    ));
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            cuboid_tapered([0.05, 0.08, 0.05], 0.0, wood([0.55, 0.42, 0.24])),
-            [-0.05 + sx * 0.28, 1.64, 0.0],
-            id_quat(),
+/// What hangs below the pegs at `x`, swaying together by `deg`.
+fn pegged(xs: &[f32], deg: f32, cloths: Vec<Generator>) -> Generator {
+    let peg = |x: f32| {
+        slab(
+            [0.016, 0.075, 0.034],
+            [x, line(x) - 0.012, 0.0],
+            Coat::Plain(Wood::New),
+        )
+    };
+    let mut parts: Vec<Generator> = xs[1..].iter().map(|x| peg(*x)).collect();
+    parts.extend(cloths);
+    turning(peg(xs[0]), [1.0, 0.0, 0.0], windblown(deg), parts)
+}
+
+fn sheet() -> Generator {
+    let (x, [wide, long], flat) = (-0.60, [0.98, 1.06], 0.75);
+    let top = line(x) - 0.004;
+    let folds = [
+        0.020, -0.032, 0.012, 0.040, -0.020, -0.038, 0.030, 0.034, -0.030, -0.012, 0.036, -0.026,
+        0.014,
+    ];
+    let mut cloths = vec![hung(
+        [wide, long, 0.010],
+        &folds,
+        [0.0, flat],
+        [x, top, 0.0],
+        Coat::Washed(Dye::Linen),
+    )];
+    // The patch lies in the sheet's own folds, a thread's breadth before
+    // them, with a smaller one sewn on it.
+    let step = wide / (folds.len() - 1) as f32;
+    let sewn = |part: std::ops::Range<usize>, [up, down]: [f32; 2], proud: f32, dye: Dye| {
+        // How far the folds have opened at this height, of the hem's.
+        let [upper, lower] = [up, down].map(|y| 1.0 - flat * (1.0 - y / long));
+        let waves: Vec<f32> = folds[part.clone()].iter().map(|z| z * lower).collect();
+        let middle = (part.start + part.end - 1) as f32 / 2.0 * step - wide / 2.0;
+        hung(
+            [step * (part.len() - 1) as f32, down - up, 0.012],
+            &waves,
+            [0.0, 1.0 - upper / lower],
+            [x + middle, top - up, -proud],
+            Coat::Washed(dye),
+        )
+    };
+    cloths.push(sewn(6..11, [0.50, 0.80], 0.005, Dye::Ochre));
+    cloths.push(sewn(7..10, [0.555, 0.745], 0.011, Dye::Madder));
+    pegged(&[x - 0.44, x, x + 0.44], 9.0, cloths)
+}
+
+/// A shirt pegged by its shoulders, its sleeves hanging out to the sides.
+fn shirt() -> Generator {
+    let x = 0.235;
+    let top = line(x) - 0.004;
+    let dye = Coat::Washed(Dye::Indigo);
+    let mut cloths = vec![hung(
+        [0.44, 0.60, 0.010],
+        &[0.018, -0.030, 0.024, 0.030, -0.030, -0.020, 0.028, -0.012],
+        [0.20, 0.55],
+        [x, top, 0.0],
+        dye,
+    )];
+    for side in [-1.0_f32, 1.0] {
+        let sleeve = hung(
+            [0.130, 0.44, 0.012],
+            &[0.016, -0.022, 0.014],
+            [0.05, 0.2],
+            [0.0; 3],
+            dye,
+        );
+        cloths.extend(carried(
+            vec![sleeve],
+            [x + side * 0.145, top - 0.025, 0.004],
+            quat_z(side * 0.42),
+            1.0,
         ));
     }
-
-    // Trousers - waistband and two legs.
-    let trews = [0.28_f32, 0.38, 0.58];
-    prims.push(prim(
-        cuboid_tapered([0.4, 0.12, 0.04], 0.0, cloth(trews)),
-        [0.62, 1.58, 0.0],
-        id_quat(),
+    cloths.push(boss(
+        [0.062, 0.030, 0.016],
+        [5, 9],
+        [x, top - 0.014, -0.010],
+        Coat::Washed(Dye::Linen),
     ));
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            cuboid_tapered([0.16, 0.5, 0.04], 0.0, cloth(trews)),
-            [0.62 + sx * 0.1, 1.27, 0.0],
-            id_quat(),
+    pegged(&[x - 0.14, x + 0.14], 13.0, cloths)
+}
+
+/// Socks: two that belong together, and a small one.
+fn socks() -> Generator {
+    let sock = |x: f32, size: f32, coat: Coat, toe: Coat| {
+        let top = line(x) - 0.002;
+        let y = |v: f32| top - v * size;
+        [
+            limb(
+                &[
+                    [x, y(0.0), 0.0, 0.055 * size],
+                    [x, y(0.55), 0.004, 0.058 * size],
+                    [x, y(0.95), 0.0, 0.066 * size],
+                    [x + 0.13 * size, y(1.12), 0.0, 0.066 * size],
+                    [x + 0.25 * size, y(1.16), 0.0, 0.060 * size],
+                ],
+                [6, 2],
+                coat,
+            ),
+            boss(
+                [0.085 * size, 0.068 * size, 0.066 * size],
+                [5, 7],
+                [x + 0.275 * size, y(1.165), 0.0],
+                toe,
+            ),
+        ]
+    };
+    let red = Coat::Washed(Dye::Madder);
+    let pale = Coat::Washed(Dye::Linen);
+    let mut all = Vec::new();
+    all.extend(sock(0.60, 0.29, red, pale));
+    all.extend(sock(0.73, 0.29, red, red));
+    all.extend(sock(0.85, 0.16, Coat::Washed(Dye::Ochre), pale));
+    pegged(&[0.60, 0.73, 0.85], 18.0, all)
+}
+
+fn towel() -> Generator {
+    let x = 1.055;
+    let top = line(x) - 0.004;
+    pegged(
+        &[x - 0.11, x + 0.11],
+        14.0,
+        vec![hung(
+            [0.29, 0.52, 0.012],
+            &[0.014, -0.022, 0.020, -0.016, 0.018],
+            [0.04, 0.6],
+            [x, top, 0.0],
+            Coat::Washed(Dye::Sage),
+        )],
+    )
+}
+
+/// The basket the washing came in, with what is still to be hung.
+fn basket(at: [f32; 3]) -> Vec<Generator> {
+    let mut parts = vec![
+        thrown(
+            &[
+                (0.0, 0.0),
+                (0.165, 0.0),
+                (0.200, 0.10),
+                (0.225, 0.22),
+                (0.212, 0.225),
+                (0.190, 0.14),
+                (0.0, 0.13),
+            ],
+            16,
+            [0.0; 3],
+            Coat::Burlap(1.0),
+        ),
+        hoop([0.219, 0.013], [5, 18], [0.0, 0.222, 0.0], Coat::Rope),
+        hoop([0.188, 0.010], [4, 16], [0.0, 0.055, 0.0], Coat::Rope),
+        cushion(
+            [0.150, 0.060, 0.105],
+            [0.8, 0.7],
+            [6, 12],
+            [-0.02, 0.200, 0.015],
+            Coat::Washed(Dye::Linen),
+        ),
+        tipped(
+            cushion(
+                [0.090, 0.040, 0.075],
+                [0.8, 0.7],
+                [6, 10],
+                [0.075, 0.235, -0.045],
+                Coat::Washed(Dye::Ochre),
+            ),
+            quat_mul(quat_y(0.5), quat_z(0.2)),
+        ),
+    ];
+    for side in [-1.0_f32, 1.0] {
+        parts.push(limb(
+            &[
+                [side * 0.216, 0.200, -0.060, 0.012],
+                [side * 0.250, 0.285, -0.030, 0.012],
+                [side * 0.250, 0.285, 0.030, 0.012],
+                [side * 0.216, 0.200, 0.060, 0.012],
+            ],
+            [5, 2],
+            Coat::Rope,
         ));
     }
-    prims.push(prim(
-        cuboid_tapered([0.05, 0.08, 0.05], 0.0, wood([0.55, 0.42, 0.24])),
-        [0.62, 1.66, 0.0],
-        id_quat(),
-    ));
+    carried(parts, at, quat_y(0.4), 1.0)
+}
 
-    // A small towel near the leaning post.
-    prims.push(prim(
-        cuboid_tapered([0.22, 0.34, 0.04], 0.0, cloth([0.5, 0.55, 0.32])),
-        [1.05, 1.5, 0.0],
-        id_quat(),
-    ));
-
-    // A wicker basket of washing at the foot of the line.
-    prims.push(prim(
-        solid(cylinder_tapered(
-            0.3,
-            0.32,
-            12,
-            0.12,
-            wood([0.58, 0.44, 0.24]),
-        )),
-        [-0.5, 0.16, 0.45],
-        id_quat(),
-    ));
-    for (dx, color) in [(-0.08_f32, CANVAS_CREAM), (0.08, [0.5, 0.45, 0.3])] {
-        prims.push(prim(
-            cuboid_tapered([0.2, 0.16, 0.18], 0.0, cloth(color)),
-            [-0.5 + dx, 0.36, 0.45],
-            id_quat(),
-        ));
-    }
-
-    super::assemble(prims)
+fn build_tree() -> Generator {
+    let mut parts = post(-1.0);
+    parts.extend(post(1.0));
+    let cord: Vec<[f32; 4]> = (0..9)
+        .map(|i| {
+            let x = POST_X * (i as f32 / 4.0 - 1.0);
+            [x, line(x), 0.0, 0.010]
+        })
+        .collect();
+    parts.push(limb(&cord, [5, 2], Coat::Rope));
+    parts.extend([sheet(), shirt(), socks(), towel()]);
+    parts.extend(basket([0.62, 0.0, -0.34]));
+    assemble(parts)
 }

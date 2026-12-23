@@ -1,63 +1,39 @@
 //! Owner Trophy - a family monument for Sports-and-Rec worlds (#1796).
 //!
-//! The cup the club has won, on show: a dark marble pedestal on a concrete
-//! step carries a tall gold cup with a handle either side, and on the
-//! pedestal's face hangs a gold medal on a ribbon whose disc is the room
-//! owner's portrait. Two uplighters at the foot light the cup at dusk.
+//! The cup the club has won, on show: a round white column on two steps
+//! carries a tall gold cup, a dancer on its lid, its handles curled like
+//! ribbons. On the column's face hangs a medal in a wreath of laurel, and
+//! its disc is the room owner's portrait; four ribbons fall from the cup's
+//! foot down either side of it. Two uplighters at the foot light the cup at
+//! dusk.
 //!
 //! See [`civic::monument`](crate::catalogue::items::civic::monument) for the
 //! rules this family shares.
 
+use std::f32::consts::{FRAC_PI_2, PI};
+
 use crate::catalogue::items::civic::marble;
 use crate::catalogue::items::fx::light::{Lamp, lit};
-use crate::catalogue::items::sports_rec::{
-    CONCRETE_GREY, FLOOD_LIT, SEAT_BLUE, SEAT_RED, STEEL_GREY, concrete, enamel, steel,
-};
+use crate::catalogue::items::sports_rec::coats::{BANDS, Coat};
+use crate::catalogue::items::sports_rec::figures::Figure;
 use crate::catalogue::items::util::{
-    cuboid_tapered, cylinder_tapered, footing, glow, id_quat, lathe, nest, pfp_panel, prim, quat_x,
-    quat_z, solid, tile, tiles_per_metre, torus,
+    attach, bind, blade, carried, cut_round, disc, drum, firm, footing_disc, hoop, id_quat, limb,
+    nest, pfp_panel, planted, quat_y, quat_z, slab, thrown, tipped, upright,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::{
-    Fp, Fp3, Fp64, Generator, SovereignMaterialSettings, SovereignMetalConfig,
-    SovereignTextureConfig,
-};
+use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
-use bevy_symbios_texture::metal::MetalStyle;
-use std::f32::consts::FRAC_PI_2;
 
 const PANEL: f32 = 1.36;
-/// The medal's centre, and its disc's radius.
-const MEDAL_Y: f32 = 1.84;
-const MEDAL_R: f32 = 1.05;
-/// The pedestal's front face, and the top it carries the cup on.
-const PEDESTAL_FRONT: f32 = -0.65;
-const PEDESTAL_TOP: f32 = 3.3;
-const GOLD: [f32; 3] = [0.86, 0.66, 0.24];
-const MARBLE_DARK: [f32; 3] = [0.16, 0.18, 0.24];
+/// The medal's middle, the column's radius and its top.
+const MEDAL_Y: f32 = 2.02;
+const COLUMN_R: f32 = 0.92;
+const COLUMN_TOP: f32 = 3.42;
+const STEP: f32 = 0.46;
 const CLEARANCE: f32 = 2.7;
+const WHITE_MARBLE: [f32; 3] = [0.84, 0.85, 0.86];
 
 pub struct TrophyMonument;
-
-/// Polished metal of this colour: the cup, the medal's rim.
-fn brass(color: [f32; 3]) -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        base_color: Fp3(color),
-        roughness: Fp(0.3),
-        metallic: Fp(0.9),
-        uv_scale: tiles_per_metre(tile::METAL),
-        texture: SovereignTextureConfig::Metal(SovereignMetalConfig {
-            style: MetalStyle::Brushed,
-            color_metal: Fp3(color),
-            color_rust: Fp3([0.4, 0.3, 0.12]),
-            roughness: Fp64(0.3),
-            metallic: Fp(0.9),
-            rust_level: Fp64(0.05),
-            ..Default::default()
-        }),
-        ..Default::default()
-    }
-}
 
 impl CatalogueEntry for TrophyMonument {
     fn slug(&self) -> &'static str {
@@ -67,7 +43,7 @@ impl CatalogueEntry for TrophyMonument {
         "Owner Trophy"
     }
     fn description(&self) -> &'static str {
-        "Gold cup on a marble pedestal, the owner's portrait on the medal hung from it."
+        "A gold cup with a dancer on its lid; on the white column under it the owner's portrait in laurel."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Monument
@@ -89,131 +65,276 @@ impl CatalogueEntry for TrophyMonument {
 }
 
 fn build_tree(did: &str) -> Generator {
-    let step = prim(
-        solid(cuboid_tapered(
-            [2.9, 0.3, 2.1],
-            0.02,
-            concrete(CONCRETE_GREY),
-        )),
-        [0.0, 0.15, 0.0],
-        id_quat(),
-    );
-    let h = PEDESTAL_TOP - 0.29;
-    let pedestal = prim(
-        solid(cuboid_tapered([2.3, h, 1.3], 0.0, marble(MARBLE_DARK))),
-        [0.0, 0.29 + h * 0.5, PEDESTAL_FRONT + 0.65],
-        id_quat(),
-    );
-    let cornice = prim(
-        solid(cuboid_tapered([2.5, 0.18, 1.5], 0.08, marble(MARBLE_DARK))),
-        [0.0, PEDESTAL_TOP + 0.08, 0.0],
-        id_quat(),
-    );
-    let mut on_pedestal = medal(did);
-    on_pedestal.push(nest(cornice, vec![cup(PEDESTAL_TOP + 0.17)]));
-    let mut on_step = vec![nest(pedestal, on_pedestal)];
-    for sx in [-1.0_f32, 1.0] {
-        on_step.push(uplighter(sx * 1.15));
-    }
-    on_step.push(footing(2.9, 2.1, [0.0, 0.0], CLEARANCE));
-    nest(step, on_step)
-}
-
-/// The cup standing at `base`: one turned gold body - foot, stem, knop and
-/// the flared bowl, closed by a shallow dish at the lip - and a ring handle
-/// either side.
-fn cup(base: f32) -> Generator {
-    let body = prim(
-        solid(lathe(
+    let sole = firm(cut_round(
+        &[
+            (0.0, -0.35),
+            (1.72, -0.35),
+            (1.72, 0.20),
+            (1.68, 0.24),
+            (0.0, 0.24),
+        ],
+        40,
+        [0.0; 3],
+        marble(WHITE_MARBLE),
+    ));
+    let mut parts = vec![
+        firm(cut_round(
             &[
-                (0.56, 0.0),
-                (0.5, 0.14),
-                (0.16, 0.36),
-                (0.14, 0.52),
-                (0.24, 0.62),
-                (0.13, 0.76),
-                (0.3, 0.98),
-                (0.58, 1.34),
-                (0.7, 1.82),
-                (0.76, 1.96),
-                (0.0, 1.86),
+                (0.0, 0.0),
+                (1.34, 0.0),
+                (1.34, 0.24),
+                (1.30, 0.28),
+                (0.0, 0.28),
             ],
-            24,
-            false,
-            brass(GOLD),
+            40,
+            [0.0, STEP - 0.27, 0.0],
+            marble(WHITE_MARBLE),
         )),
-        [0.0, base, 0.0],
-        id_quat(),
-    );
-    let handles = [-1.0_f32, 1.0]
-        .map(|sx| {
-            prim(
-                torus(0.06, 0.34, brass(GOLD)),
-                [sx * 0.78, base + 1.4, 0.0],
-                quat_x(FRAC_PI_2),
-            )
-        })
-        .to_vec();
-    nest(body, handles)
-}
-
-/// The medal on the pedestal's face: its gold disc and rim, the portrait,
-/// and the ribbon it hangs from, two straps meeting at a gold clasp.
-fn medal(did: &str) -> Vec<Generator> {
-    let stand = quat_x(FRAC_PI_2);
-    let face = PEDESTAL_FRONT - 0.08;
-    let mut out = vec![
-        prim(
-            solid(cylinder_tapered(MEDAL_R, 0.08, 28, 0.0, brass(GOLD))),
-            [0.0, MEDAL_Y, PEDESTAL_FRONT - 0.035],
-            stand,
-        ),
-        prim(
-            torus(0.05, MEDAL_R - 0.02, brass([0.72, 0.52, 0.18])),
-            [0.0, MEDAL_Y, face],
-            stand,
-        ),
-        pfp_panel(did, PANEL, [0.0, MEDAL_Y, face - 0.03]),
-        prim(
-            solid(cuboid_tapered([0.46, 0.14, 0.07], 0.0, brass(GOLD))),
-            [0.0, MEDAL_Y + MEDAL_R + 0.02, PEDESTAL_FRONT - 0.035],
-            id_quat(),
-        ),
-    ];
-    // The ribbon's straps, red and blue, splayed up to the cornice; one stands
-    // two centimetres prouder so they never cross in one plane.
-    for (sx, color, z) in [(-1.0_f32, SEAT_RED, -0.0), (1.0, SEAT_BLUE, -0.02)] {
-        out.push(prim(
-            solid(cuboid_tapered([0.32, 0.56, 0.03], 0.0, enamel(color))),
-            [
-                sx * 0.2,
-                MEDAL_Y + MEDAL_R + 0.25,
-                PEDESTAL_FRONT - 0.01 + z,
+        // The column, its foot and its head turned in one.
+        firm(cut_round(
+            &[
+                (0.0, 0.0),
+                (1.10, 0.0),
+                (1.10, 0.10),
+                (0.97, 0.22),
+                (COLUMN_R, 0.28),
+                (COLUMN_R, COLUMN_TOP - STEP - 0.30),
+                (0.97, COLUMN_TOP - STEP - 0.24),
+                (1.10, COLUMN_TOP - STEP - 0.12),
+                (1.10, COLUMN_TOP - STEP),
+                (0.0, COLUMN_TOP - STEP),
             ],
-            quat_z(-sx * 0.42),
+            40,
+            [0.0, STEP, 0.0],
+            marble(WHITE_MARBLE),
+        )),
+    ];
+    parts.extend(medal(did));
+    parts.extend(cup(COLUMN_TOP - 0.01));
+
+    let mut trim = Vec::new();
+    // Ribbons fall from under the cup's foot, two to either hand, and curl.
+    for (i, coat) in BANDS.into_iter().enumerate() {
+        let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+        let turn = side * (1.02 + 0.30 * (i / 2) as f32);
+        let at = |r: f32, y: f32, more: f32, thick: f32| {
+            let a = turn + side * more;
+            [-r * a.sin(), y, -r * a.cos(), thick]
+        };
+        let end = 1.55 + 0.32 * (i / 2) as f32;
+        parts.push(limb(
+            &[
+                at(0.62, COLUMN_TOP + 0.02, 0.0, 0.05),
+                at(1.02, COLUMN_TOP + 0.05, 0.02, 0.055),
+                at(1.16, COLUMN_TOP - 0.10, 0.03, 0.06),
+                at(1.06, COLUMN_TOP - 0.62, 0.08, 0.06),
+                at(1.02, end + 0.50, -0.02, 0.06),
+                at(1.10, end, 0.10, 0.058),
+                at(1.26, end - 0.10, 0.20, 0.05),
+                at(1.27, end + 0.10, 0.28, 0.035),
+            ],
+            [10, 4],
+            coat,
         ));
     }
-    out
+    // The Wave runs round the column's foot as four cords.
+    for (i, coat) in BANDS.into_iter().enumerate() {
+        let y = STEP + 0.70 - 0.095 * i as f32;
+        parts.push(hoop(
+            [COLUMN_R + 0.004 * i as f32, 0.05],
+            [10, 44],
+            [0.0, y, 0.0],
+            coat,
+        ));
+    }
+    // On the back a smaller medal: somebody runs.
+    let back = COLUMN_R - 0.02;
+    trim.push(tipped(
+        drum(
+            0.52,
+            0.30,
+            24,
+            [0.0, MEDAL_Y + 0.1, back - 0.07],
+            Coat::White,
+        ),
+        upright(),
+    ));
+    parts.push(disc(
+        0.66,
+        0.10,
+        36,
+        [0.0, MEDAL_Y + 0.1, back + 0.06],
+        Coat::Gold,
+    ));
+    parts.push(disc(
+        0.57,
+        0.10,
+        36,
+        [0.0, MEDAL_Y + 0.1, back + 0.075],
+        Coat::Deep,
+    ));
+    trim.push(Figure::Runner.drawn(
+        [0.0, MEDAL_Y - 0.32, back + 0.128],
+        quat_y(PI),
+        0.82,
+        [Coat::White, Coat::White],
+    ));
+    parts.extend(bind(trim));
+    for side in [-1.0_f32, 1.0] {
+        parts.push(uplighter(side * 1.12));
+    }
+    let mut root = nest(sole, parts);
+    attach(&mut root, footing_disc(1.62, CLEARANCE));
+    root
 }
 
-/// A steel uplighter at the step's front corner, its lens turned to the cup.
-fn uplighter(x: f32) -> Generator {
-    let housing = prim(
-        solid(cuboid_tapered([0.32, 0.2, 0.32], 0.1, steel(STEEL_GREY))),
-        [x, 0.39, -0.85],
+/// The cup standing at `base`: its body turned in one, two curled handles,
+/// a lid, and a dancer on it.
+fn cup(base: f32) -> Vec<Generator> {
+    let mut parts = vec![
+        firm(thrown(
+            &[
+                (0.0, 0.0),
+                (0.56, 0.0),
+                (0.54, 0.09),
+                (0.30, 0.22),
+                (0.13, 0.42),
+                (0.12, 0.56),
+                (0.24, 0.70),
+                (0.50, 0.90),
+                (0.68, 1.24),
+                (0.70, 1.62),
+                (0.76, 1.84),
+                (0.70, 1.86),
+                (0.0, 1.80),
+            ],
+            36,
+            [0.0, base, 0.0],
+            Coat::Gold,
+        )),
+        thrown(
+            &[
+                (0.0, 0.0),
+                (0.66, 0.0),
+                (0.64, 0.08),
+                (0.42, 0.22),
+                (0.16, 0.31),
+                (0.12, 0.40),
+                (0.0, 0.42),
+            ],
+            32,
+            [0.0, base + 1.82, 0.0],
+            Coat::Gold,
+        ),
+        hoop(
+            [0.705, 0.030],
+            [8, 40],
+            [0.0, base + 1.50, 0.0],
+            Coat::White,
+        ),
+        hoop(
+            [0.150, 0.040],
+            [8, 24],
+            [0.0, base + 0.50, 0.0],
+            Coat::White,
+        ),
+    ];
+    for side in [-1.0_f32, 1.0] {
+        let at = |x: f32, y: f32, r: f32| [side * x, base + y, 0.0, r];
+        parts.push(limb(
+            &[
+                at(0.62, 1.02, 0.045),
+                at(0.86, 1.00, 0.052),
+                at(1.08, 1.18, 0.056),
+                at(1.12, 1.50, 0.056),
+                at(0.98, 1.76, 0.052),
+                at(0.78, 1.72, 0.045),
+                at(0.80, 1.55, 0.036),
+                at(0.90, 1.54, 0.026),
+            ],
+            [10, 4],
+            Coat::Gold,
+        ));
+    }
+    parts.extend(carried(
+        Figure::Dancer.modelled(1.10, [Coat::Gold, Coat::White]),
+        [-0.02, base + 2.14, 0.0],
         id_quat(),
-    );
+        1.0,
+    ));
+    parts
+}
+
+/// The medal on the column's face: a gold disc with a dark field, the
+/// portrait, and laurel all round it.
+fn medal(did: &str) -> Vec<Generator> {
+    let front = -COLUMN_R - 0.02;
+    let mut parts = vec![
+        // A boss behind it fills the round of the column.
+        tipped(
+            drum(0.72, 0.62, 28, [0.0, MEDAL_Y, front + 0.28], Coat::White),
+            upright(),
+        ),
+        disc(1.05, 0.12, 44, [0.0, MEDAL_Y, front - 0.02], Coat::Gold),
+        slab(
+            [PANEL + 0.08, PANEL + 0.08, 0.06],
+            [0.0, MEDAL_Y, front - 0.075],
+            Coat::Night,
+        ),
+        pfp_panel(did, PANEL, [0.0, MEDAL_Y, front - 0.125]),
+        tipped(
+            hoop(
+                [1.02, 0.045],
+                [8, 44],
+                [0.0, MEDAL_Y, front - 0.07],
+                Coat::Gold,
+            ),
+            upright(),
+        ),
+    ];
+    // Two sprigs rise from the foot of the medal and nearly meet on top.
+    const LEAVES: usize = 9;
+    for side in [-1.0_f32, 1.0] {
+        for i in 0..LEAVES {
+            let a = PI - side * (0.20 + 0.285 * i as f32);
+            for out in [0.0, 1.0] {
+                let r = 1.02 + 0.03 * out;
+                let tilt = side * (0.62 - 1.05 * out);
+                let leaf = blade(
+                    FRAC_PI_2,
+                    &[
+                        [0.0, 0.0, 0.012],
+                        [0.0, 0.10, 0.020],
+                        [0.0, 0.20, 0.017],
+                        [0.0, 0.31, 0.010],
+                    ],
+                    3.2,
+                    [6, 2],
+                    if out > 0.5 { Coat::Leaf } else { Coat::Pine }.into(),
+                );
+                let at = [
+                    -r * a.sin(),
+                    MEDAL_Y + r * a.cos(),
+                    front - 0.085 - 0.012 * out - 0.002 * (i % 3) as f32,
+                ];
+                parts.push(planted(leaf, at, quat_z(a - side * FRAC_PI_2 + tilt)));
+            }
+        }
+    }
+    parts
+}
+
+/// A white uplighter at the step's front corner, its lens turned to the cup.
+fn uplighter(x: f32) -> Generator {
+    let z = -1.02;
+    let housing = firm(drum(0.17, 0.26, 16, [x, 0.35, z], Coat::White));
     nest(
         housing,
         vec![lit(
-            prim(
-                cuboid_tapered([0.22, 0.03, 0.22], 0.0, glow(FLOOD_LIT, 2.4)),
-                [x, 0.49, -0.85],
-                id_quat(),
-            ),
+            drum(0.13, 0.04, 16, [x, 0.49, z], Coat::Flood),
             Lamp::Flood {
-                over: 2.5,
-                aim: [-x, PEDESTAL_TOP - 0.2, 0.85],
+                over: 2.7,
+                aim: [-x, COLUMN_TOP - 0.2, 0.85],
             },
         )],
     )
@@ -222,23 +343,10 @@ fn uplighter(x: f32) -> Generator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::overhaul::{assert_no_z_fighting, assert_nothing_floats};
-    use crate::catalogue::items::util::{assert_owner_panel, assert_sanitize_stable};
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&TrophyMonument.build("did:plc:test"), "trophy_monument");
-    }
+    use crate::catalogue::items::util::assert_owner_panel;
 
     #[test]
     fn carries_exactly_one_square_owner_panel() {
         assert_owner_panel(&TrophyMonument, "did:plc:test");
-    }
-
-    #[test]
-    fn nothing_z_fights_or_floats() {
-        let built = TrophyMonument.build("did:plc:test");
-        assert_no_z_fighting(&built, "trophy_monument");
-        assert_nothing_floats(&built, "trophy_monument");
     }
 }

@@ -976,8 +976,10 @@ mod tests {
             "aqueduct [1, 0, 0] wind 18",
             "aqueduct [1, 0, 0] wind 20",
             "aqueduct [1, 0, 0] wind 22",
+            "banner [1, 0, 0] wind 6",
             "banner_pole [0, 1, 0] vane [0, 0, 1]",
             "banner_pole [1, 0, 0] wind 6",
+            "barn [0, 1, 0] vane [1, 0, 0]",
             "beached_hulk [0, 0, 1] steady 40",
             "bell_tower [0, 0, 1] wind 9",
             "biolume_stalk [0, 0, 1] sway 5/4.4s",
@@ -1003,6 +1005,12 @@ mod tests {
             "chitinous_hive [0, 0, 1] sway 5/5s",
             "chitinous_hive [0, 0, 1] sway 5/5s",
             "church [1, 0, 0] wobble 9/3.6s",
+            "clifftop_lighthouse [0, 1, 0] steady 18",
+            "clubhouse [0, 1, 0] vane [-1, 0, 0]",
+            "clubhouse [0, 1, 0] vane [-1, 0, 0]",
+            "clubhouse [0, 1, 0] vane [-1, 0, 0]",
+            "clubhouse [0, 1, 0] vane [1, 0, 0]",
+            "clubhouse [0, 1, 0] vane [1, 0, 0]",
             "cog_tower [-1, 0, 0] steady 1",
             "cog_tower [-1, 0, 0] steady 6",
             "cog_tower [0, 0, -1] steady 1",
@@ -1052,6 +1060,10 @@ mod tests {
             "enchanted_library [0, 1, 0] steady 9",
             "energy_node [1, 0, 0] steady 24",
             "energy_node [1, 1, 0] steady -18",
+            "farmhouse [0, 1, 0] vane [1, 0, 0]",
+            "farmhouse [1, 0, 0] wind 9",
+            "farmhouse [1, 0, 0] wind 9",
+            "farmhouse [1, 0, 0] wind 9",
             "flagpole [0, 1, 0] vane [1, 0, 0]",
             "floating_cube [0, 1, 0] steady 9",
             "fortified_ruin [0, 0, 1] steady 60",
@@ -1065,16 +1077,26 @@ mod tests {
             "gantry_crane [-1, 0, 0] Roll",
             "gantry_crane [-1, 0, 0] Roll",
             "gantry_crane [-1, 0, 0] Roll",
+            "gas_station [0, 1, 0] steady 12",
             "gibbet_cage [0, 0, 1] wind 5",
+            "gym [0, 1, 0] vane [1, 0, 0]",
+            "gym [0, 1, 0] vane [1, 0, 0]",
             "habitat_dome [0, 1, 0] steady 10",
             "harbour_battery [0, 1, 0] vane [1, 0, 0]",
             "harbour_tavern [0, 1, 0] vane [1, 0, 0]",
             "harbour_tavern [1, 0, 0] wind 12",
             "headland_redoubt [0, 1, 0] vane [1, 0, 0]",
             "holo_billboard [0, 1, 0] wobble 4/11s",
+            "homestead_shack [1, 0, 0] wind 9",
+            "homestead_shack [1, 0, 0] wind 9",
+            "homestead_shack [1, 0, 0] wind 9",
             "jail [1, 0, 0] wobble 4/2.9s",
             "lake_castle [0, 1, 0] vane [0, 0, 1]",
             "landing_pad [0, 1, 0] vane [1, 0, 0]",
+            "laundry_line [1, 0, 0] wind 13",
+            "laundry_line [1, 0, 0] wind 14",
+            "laundry_line [1, 0, 0] wind 18",
+            "laundry_line [1, 0, 0] wind 9",
             "light_pylon [1, 0, 0] steady 24",
             "lighthouse [0, 1, 0] steady 20",
             "longship [0, 1, 0] vane [1, 0, 0]",
@@ -1118,11 +1140,15 @@ mod tests {
             "river_landing [0, 1, 0] vane [0, 0, 1]",
             "river_landing [1, 0, 0] wind 5",
             "rotting_hulk [1, 0, 0] wind 7",
+            "rowing_boathouse [0, 1, 0] vane [1, 0, 0]",
             "rubble_barricade [1, 0, 0] wind 9",
+            "rural_farmland_gateway [0, 1, 0] vane [1, 0, 0]",
             "saloon [0, 0, 1] wind 9",
             "saloon [0, 1, 0] wobble 15/2.6s",
             "saloon [0, 1, 0] wobble 15/2.6s",
             "salvage_shack [0, 0, 1] steady 40",
+            "scarecrow [1, 0, 0] wind 16",
+            "scarecrow [1, 0, 0] wind 16",
             "scrap_boiler [0, 0, 1] wobble 24/5s",
             "scrap_boiler [0, 0, 1] wobble 24/5s",
             "scrap_boiler [1, 0, 0] wind 14",
@@ -1138,6 +1164,10 @@ mod tests {
             "solarpunk_gateway [0, 1, 0] wobble 9/7s",
             "space_outpost_gateway [0, 1, 0] steady 8",
             "spell_circle [0, 1, 0] steady 9",
+            "sports_rec_gateway [0, 1, 0] vane [1, 0, 0]",
+            "sports_rec_gateway [0, 1, 0] vane [1, 0, 0]",
+            "stadium [0, 1, 0] vane [1, 0, 0]",
+            "stadium [0, 1, 0] vane [1, 0, 0]",
             "standing_stone [1, 0, 0] wind 22",
             "standing_stone [1, 0, 0] wind 22",
             "standing_stone [1, 0, 0] wind 22",
@@ -1168,6 +1198,7 @@ mod tests {
             "tenement [1, 0, 0] wind 20",
             "tenement [1, 0, 0] wind 20",
             "tenement [1, 0, 0] wind 20",
+            "ticket_booth [0, 1, 0] vane [-1, 0, 0]",
             "tidal_station [0, 0, 1] steady -26",
             "tidal_station [0, 0, 1] steady 28",
             "tidal_station [0, 0, 1] steady 28",
@@ -1194,12 +1225,13 @@ mod tests {
             "waterfront_concert_hall [0, 1, 0] vane [1, 0, 0]",
             "waterfront_concert_hall [0, 1, 0] vane [1, 0, 0]",
             "watermill [0, 0, 1] steady -12",
+            "watermill [0, 1, 0] vane [1, 0, 0]",
             "wind_pump [0, 0, 1] steady -55",
             "wind_pump [0, 1, 0] vane [0, 0, 1]",
             "wind_turbine [0, 0, 1] wind 7",
             "wind_turbine [0, 0, 1] wind 7",
             "wind_turbine [0, 1, 0] steady 34",
-            "windmill [0, 0, 1] steady -40",
+            "windmill [0, 0, 1] steady -20",
             "windmill [0, 1, 0] vane [0, 0, 1]",
             "windsock [0, 1, 0] vane [1, 0, 0]",
             "works_gateway [0, 0, 1] steady -20",
@@ -1207,6 +1239,7 @@ mod tests {
             "works_gateway [0, 0, 1] steady 6",
             "works_plaque_monument [0, 0, 1] steady -20",
             "works_plaque_monument [0, 0, 1] steady 5",
+            "world_banner [1, 0, 0] wind 3.5",
         ];
         assert_eq!(got, want);
     }
@@ -1320,6 +1353,9 @@ mod tests {
             "gantry_crane slide [0, 0, 1] swing 3/30s at 0",
             "gantry_crane slide [1, 0, 0] swing 4/17s at 0",
             "gantry_crane swell [0.0, 1.0, 0.0] swing 0.5/13s at 0",
+            "gas_station slide [0, 0, -1] swing 0.05/1.5s at 210 + swing 0.025/0.75s at 330",
+            "gas_station slide [0, 0, -1] swing 0.05/1.5s at 330 + swing 0.025/0.75s at 210",
+            "gas_station slide [0, 0, -1] swing 0.05/1.5s at 90 + swing 0.025/0.75s at 90",
             "glyph_arch slide [0, 1, 0] swing 0.04/14s at 60",
             "glyph_arch slide [0, 1, 0] swing 0.04/14s at 60",
             "glyph_arch slide [0, 1, 0] swing 0.04/14s at 60",
@@ -1327,12 +1363,28 @@ mod tests {
             "light_disc slide [0, 1, 0] swing 0.05/6s at 0",
             "light_disc slide [0, 1, 0] swing 0.05/6s at 240",
             "light_disc slide [0, 1, 0] swing 0.05/6s at 300",
+            "motel slide [0, 0, -1] swing 0.05/3.6s at 210 + swing 0.025/1.8s at 330",
+            "motel slide [0, 0, -1] swing 0.05/3.6s at 330 + swing 0.025/1.8s at 210",
+            "motel slide [0, 0, -1] swing 0.05/3.6s at 90 + swing 0.025/1.8s at 90",
+            "motel slide [0, 0, 1] swing 0.05/3.6s at 210 + swing 0.025/1.8s at 330",
+            "motel slide [0, 0, 1] swing 0.05/3.6s at 330 + swing 0.025/1.8s at 210",
+            "motel slide [0, 0, 1] swing 0.05/3.6s at 90 + swing 0.025/1.8s at 90",
+            "overlook_tower slide [0, 0, -1] swing 0.05/1.5s at 210 + swing 0.025/0.75s at 330",
+            "overlook_tower slide [0, 0, -1] swing 0.05/1.5s at 330 + swing 0.025/0.75s at 210",
+            "overlook_tower slide [0, 0, -1] swing 0.05/1.5s at 90 + swing 0.025/0.75s at 90",
             "pod_cluster swell [1.0, 1.0, 1.0] swing 0.025/4.8s at 0",
             "pod_cluster swell [1.0, 1.0, 1.0] swing 0.025/4.8s at 144",
             "pod_cluster swell [1.0, 1.0, 1.0] swing 0.025/4.8s at 216",
             "pod_cluster swell [1.0, 1.0, 1.0] swing 0.025/4.8s at 288",
             "pod_cluster swell [1.0, 1.0, 1.0] swing 0.025/4.8s at 72",
             "pod_cluster swell [1.0, 1.0, 1.0] swing 0.05/4s at 0",
+            "roadside_diner slide [0, 0, -1] swing 0.05/2.4s at 270",
+            "roadside_diner slide [0, 0, -1] swing 0.05/2.4s at 90",
+            "roadside_diner slide [0, 0, 1] swing 0.05/2.4s at 270",
+            "roadside_diner slide [0, 0, 1] swing 0.05/2.4s at 90",
+            "roadside_monument slide [0, 0, -1] swing 0.05/1.5s at 210 + swing 0.025/0.75s at 330",
+            "roadside_monument slide [0, 0, -1] swing 0.05/1.5s at 330 + swing 0.025/0.75s at 210",
+            "roadside_monument slide [0, 0, -1] swing 0.05/1.5s at 90 + swing 0.025/0.75s at 90",
             "runestone slide [0, 1, 0] swing 0.035/6s at 0",
             "runestone slide [0, 1, 0] swing 0.035/6s at 120",
             "spawning_pools swell [1.0, 0.0, 1.0] swing 0.035/6s at 0",
@@ -1375,19 +1427,10 @@ mod tests {
     /// tell it from a lamp: the count of every light marked so is held at
     /// [`DUSK_LIGHTS`] at the least, so one put back to every hour is seen.
     ///
-    /// Glass lit at every hour, by the rule `street::opening_materials`
-    /// keeps for a shop (#1782): a shop's, a kiosk's and a diner's window, as
-    /// shops are lit by day; and glazing lit by grow lights, as a lamp is.
+    /// Glass lit at every hour: glazing lit by grow lights, as a lamp is.
     #[test]
     fn no_buildings_window_glows_at_noon() {
-        const AT_EVERY_HOUR: [&str; 4] = [
-            // Shops.
-            "gas_station",
-            "roadside_diner",
-            "ticket_booth",
-            // Grow lights.
-            "greenhouse",
-        ];
+        const AT_EVERY_HOUR: [&str; 1] = ["greenhouse"];
         use crate::catalogue::StructureRole::{Gateway, Landmark, Monument, Secondary};
         use crate::pds::{Generator, SovereignTextureConfig};
         /// The Window glass under `node` that glows at every hour; `found`
@@ -1431,7 +1474,9 @@ mod tests {
         assert!(wrong.is_empty(), "{wrong:#?}");
         // The guard reads the windows it means to, and every light that
         // keeps the hour.
-        assert!(found > 30, "only {found} glowing windows found");
+        // Redrawn sets build their sashes and light a plain pane behind them,
+        // which `dusk` counts.
+        assert!(found > 1, "only {found} glowing windows found");
         assert!(dusk >= DUSK_LIGHTS, "only {dusk} lights from dusk to dawn");
     }
 

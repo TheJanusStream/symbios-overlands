@@ -1,0 +1,15 @@
+// What the strip sells, far too large, for the roofs of what trades (x, z its
+// middle, y its foot): a doughnut and a cup of coffee.
+Dough(x,y,z)-->Split(Z){~1:RS(x-0.7,y-2.6,z,x-0.6,y-1.1,z,0.09)|~1:RS(x+0.7,y-2.6,z,x+0.6,y-1.1,z,0.09)|~1:DoAt(x,y,z)}
+DoAt(x,y,z)-->Translate(x,y,z) DoN(12)
+DoN(n)-->when(n==0):NIL|else:Size(1,1,0.001) Split(Z){~1:DoS(n)|~1:DoT(n)}
+DoT(n)-->Rotate(0.9659,0,0,0.2588) DoN(n-1)
+DoS(n)-->Split(Z){~1:DoD(n%2*0.03)|~1:DoR(n%2*0.03)|~1:BI(n,0.86+n*5%3*0.24,-0.1,0.5-n%2*0.03,0.07,0.24,0.13)}
+DoD(e)-->Mat("Do") Translate(0.67+e,e-0.45,e-0.48) Size(0.96-2*e,0.87-e,0.96-2*e) I("Tube")
+DoR(e)-->Mat("R") Translate(0.695+e,e-0.44,e-0.32) Size(0.91-2*e,0.85-e,0.91-2*e) I("Tube")
+Mug(x,y,z)-->Split(Z){~1:CH(x,y-0.3,z,1.55,0.4,0)|~1:MugB(x,y,z)|~1:CH(x,y+1.02,z,1.17,0.16,0)|~1:MugC(x,y,z)|~1:RW(x+0.95,y+1.35,z,x+1.7,y+1.25,z,0.13)|~1:RW(x+1.7,y+1.25,z,x+1.6,y+0.6,z,0.16)|~1:RW(x+1.6,y+0.6,z,x+0.85,y+0.4,z,0.13)
+    |~1:Wisp(x-0.4,y+1.78,z)|~1:Wisp(x+0.3,y+1.8,z)}
+MugB(x,y,z)-->Mat("W") U(x,y,z,1.2,1.65,0.34)
+MugC(x,y,z)-->Mat("Do") C(x,y+1.6,z,1.08,0.08,0)
+RW(ax,ay,az,bx,by,bz,r)-->Mat("W") R(ax,ay,az,bx,by,bz,r)
+Wisp(x,y,z)-->Mat("T") Split(Z){~1:R(x,y-0.15,z,x+0.22,y+0.4,z,0.055)|~1:R(x+0.22,y+0.4,z,x,y+0.9,z,0.05)|~1:R(x,y+0.9,z,x+0.22,y+1.4,z,0.055)}

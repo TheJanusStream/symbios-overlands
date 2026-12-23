@@ -1,0 +1,22 @@
+// The strip's roofs, read after street_strip.cga by the buildings that have
+// them. h is always the top of the walls, w and d how wide and deep they
+// stand, o how far the eaves reach past them at the sides.
+
+// -- a tray d deep from z, from (ax, ay) to (bx, by): a cream edge, a mint skin --
+V(ax,ay,bx,by,z,d)-->Translate(ax,ay,z) VT(bx-ax,by-ay,d)
+VT(x,y,d)-->VL(x,y,sqrt(x*x+y*y),d)
+VL(x,y,l,d)-->Rotate(l+x,0,0,y) Size(l,1,0.001) Split(Z){~1:TrW(l,d)|~1:TrM(l,d)}
+TrW(l,d)-->Size(l,0.17,d) Mat("W") Rf
+TrM(l,d)-->Translate(0.09,0.1,0.09) Size(l-0.18,0.11,d-0.18) Mat("M") Rf
+Rf-->I("Roof")
+// the zigzag, a fold to about every u, pink light along its edge
+Folds(h,w,d,u,o,s)-->Translate(-o,h,-d-0.75) Size(w+2*o,1,0.001) Repeat(X,u){Fold(d,s)}
+Fold(d,s)-->FoldT(scope.x,s*scope.x,d)
+FoldT(u,r,d)-->Split(Z){~1:V(-0.03,0.02,u/2+0.04,r,0,d+1.95)|~1:V(u/2-0.04,r,u+0.03,0.02,-0.01,d+1.97)|~1:Tri(0,-0.01,0.8,u,r)|~1:Tri(0,-0.01,d+0.7,u,r)
+    |~1:RN(0.02,0.07,d+1.97,u/2,r+0.05,d+1.97,0.035)|~1:RN(u/2,r+0.05,d+1.97,u-0.02,0.07,d+1.97,0.035)}
+Tri(x,y,z,w,h)-->Translate(x,y,z) Size(w,h,0) Mat("G") Polygon((0,0),(1,0),(.5,1)) I("Trim")
+// a flat roof: the deck behind a parapet with a steel coping
+Flat(h,w,d)-->Split(Z){~1:FlatD(h,w,d)|~1:PB(0.02,h,-d+0.02,0.25,d-0.04)|~1:PB(w-0.27,h,-d+0.02,0.25,d-0.04)|~1:PB(0.27,h,-0.27,w-0.54,0.25)|~1:PB(0.27,h,-d+0.02,w-0.54,0.25)
+    |~1:BS(0,h+0.7,-d,0.36,0.1,d)|~1:BS(w-0.36,h+0.7,-d,0.36,0.1,d)|~1:BS(0.36,h+0.7,-0.36,w-0.72,0.1,0.44)|~1:BS(0.36,h+0.7,-d-0.08,w-0.72,0.1,0.44)}
+PB(x,y,z,w,d)-->Translate(x,y-0.1,z) Size(w,0.82,d) I("Wall")
+FlatD(h,w,d)-->Mat("D") B(0.15,h-0.2,0.15-d,w-0.3,0.32,d-0.3)

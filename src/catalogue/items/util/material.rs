@@ -224,8 +224,8 @@ pub(in crate::catalogue::items) fn uv_for_scale(
 /// seed keeps neighbouring surfaces from ageing in lockstep.
 pub(in crate::catalogue::items) mod ageing {
     use crate::pds::{
-        Fp, Fp3, Fp64, SovereignCorrosion, SovereignCreviceDirt, SovereignEdgeWear,
-        SovereignStreaks, SovereignWeatheringConfig,
+        Fp, Fp64, SovereignCorrosion, SovereignCreviceDirt, SovereignEdgeWear, SovereignStreaks,
+        SovereignWeatheringConfig,
     };
 
     /// Heavy corrosion for exposed steel: pitting out of the crevices, wear
@@ -273,39 +273,6 @@ pub(in crate::catalogue::items) mod ageing {
             streaks: SovereignStreaks {
                 amount: Fp(amount * 0.9),
                 density: Fp(0.45),
-                ..Default::default()
-            },
-            ..Default::default()
-        }
-    }
-
-    /// The green patina copper and bronze grow outdoors. Structurally this is
-    /// corrosion like rust - it is the *colour* that separates a weathered
-    /// statue from a weathered girder.
-    pub(in crate::catalogue::items) fn verdigris(
-        seed: u32,
-        amount: f32,
-    ) -> SovereignWeatheringConfig {
-        SovereignWeatheringConfig {
-            seed,
-            corrosion: SovereignCorrosion {
-                amount: Fp(amount),
-                color: Fp3([0.10, 0.32, 0.26]),
-                coverage: Fp(0.45),
-                spread: Fp64(0.08),
-                // Patina is a thin film, not the flaking crust rust leaves.
-                relief: Fp64(0.015),
-                ..Default::default()
-            },
-            crevice_dirt: SovereignCreviceDirt {
-                amount: Fp(amount * 0.7),
-                ..Default::default()
-            },
-            streaks: SovereignStreaks {
-                amount: Fp(amount * 0.6),
-                // Copper run-off stains the stone below it green too.
-                color: Fp3([0.14, 0.28, 0.22]),
-                density: Fp(0.4),
                 ..Default::default()
             },
             ..Default::default()
@@ -400,9 +367,6 @@ pub(in crate::catalogue::items) mod tile {
     /// size, which is the property that actually matters between neighbouring
     /// buildings.
     pub(in crate::catalogue::items) const PLANK_BOARD: f32 = 0.167;
-    /// `SovereignCobblestoneConfig::scale` stones per tile - 6 stones at a
-    /// 150 mm fieldstone cobble.
-    pub(in crate::catalogue::items) const COBBLE: f32 = 0.9;
     /// `SovereignShingleConfig::scale` courses per tile - 5 courses at a
     /// 300 mm slate or shingle.
     pub(in crate::catalogue::items) const SHINGLE: f32 = 1.5;
@@ -437,10 +401,6 @@ pub(in crate::catalogue::items) mod tile {
     /// because the surfaces it lands on (a planter's soil, a garden bed)
     /// are a metre across and seen from a couple of metres away.
     pub(in crate::catalogue::items) const MULCH: f32 = 0.25;
-    /// Asphalt - coarse aggregate and crack noise, sized large because the
-    /// surfaces it lands on (forecourts, lots) are the biggest in the kit
-    /// and a tight tile turns them into visible repetition.
-    pub(in crate::catalogue::items) const ASPHALT: f32 = 3.0;
     /// Corrugated steel **ridge pitch**, not a whole tile - multiply by the
     /// config's `ridges` to get the tile.
     ///
@@ -453,17 +413,6 @@ pub(in crate::catalogue::items) mod tile {
     /// far under the ~76 mm of real sheet, and fine enough that the mip
     /// chain flattens it to bare colour.
     pub(in crate::catalogue::items) const CORRUGATED_PITCH: f32 = 0.076;
-    /// Legibility multiplier for corrugated sheet on **broad** surfaces -
-    /// a silo body, factory cladding, a dock wall (#936).
-    ///
-    /// The true pitch reads correctly on a roof or a small prop, but on a
-    /// surface tens of metres across it falls below what the renderer ever
-    /// resolves and mips to flat colour - the same washout the module doc
-    /// warns about, arrived at from the honest direction. Ribbing is the
-    /// whole silhouette signature of these forms, so it is drawn oversize
-    /// rather than not at all. Multiply alongside `CORRUGATED_PITCH`; leave
-    /// it off for roofs and props, which read fine at the real size.
-    pub(in crate::catalogue::items) const CORRUGATED_BROAD: f32 = 3.0;
 }
 
 // --- Putting a tiling material into the world's frame ----------------------
@@ -492,7 +441,7 @@ pub(in crate::catalogue::items) mod tile {
 /// behind it). Horizontal corners always need a wrap: a `Top` or `Bottom`
 /// face reads depth where its neighbour reads height, so nothing about it
 /// follows from the base. And a pattern with **no U features at all** -
-/// unstaggered lap siding, see [`bonded_siding`] - needs no side wrap ever,
+/// unstaggered lap siding, see [`upright_boards`] - needs no side wrap ever,
 /// because `V = −y` is all there is to agree on.
 pub(in crate::catalogue::items) fn face_uv_offset(face: FaceKey, center: [f32; 3]) -> Fp2 {
     let [x, y, z] = center;
@@ -599,53 +548,22 @@ pub(in crate::catalogue::items) fn bonded_brick(
     mat
 }
 
-/// Lay a `Plank` material as **unbroken courses** in the shared world frame -
-/// lap siding, clapboard, a painted trim board.
+/// The quarter turn [`quarter_turn`] applies, in degrees counter-clockwise.
+const BOARD_TURN_DEG: f32 = 90.0;
+
+/// Stand a `Plank` material's boards **upright** - board-and-batten, a stave
+/// drum, a post: the one thing the generator cannot lay by itself.
 ///
 /// # The end-joint grid
 ///
 /// `PlankConfig::stagger` reads like a cosmetic de-correlation knob and is
 /// not. Any value above `0.01` switches on a second joint grid the config
 /// cannot size: the generator cuts **three** short boards per tile across U,
-/// hard-coded, and staggers their ends per course. So a tile that holds ten
-/// 167 mm courses also holds three 557 mm butt joints, and a wall of lap
-/// siding comes out as a coarse 3.3:1 *masonry* grid - which is exactly what
-/// the suburban house rendered as before #972's siding pass, and reads at a
-/// glance as brick, not board.
-///
-/// Real siding is milled in 3–5 m lengths, so on a 10 m elevation there are a
-/// couple of butt joints, not thirty. `stagger = 0` is therefore the honest
-/// setting, not a compromise: it takes the end-joint path out entirely
-/// (`c.stagger > 0.01` gates it) and leaves the courses running the full
-/// width. Per-course grain de-correlation survives - that comes from the
-/// row's own hash, not from the stagger.
-///
-/// # And what that buys at the corners
-///
-/// With no U features left, the *only* thing an offset has to line up is `V`,
-/// and all four side faces read `V = −y`. So unstaggered siding wraps a
-/// vertical corner on its base offset alone and needs no per-face override
-/// anywhere - where the same wall in brick wanted one per visible corner (see
-/// [`bonded_brick`] and [`face_uv_offset`]).
-///
-/// Non-`Plank` textures keep their config and gain only the offset.
-pub(in crate::catalogue::items) fn bonded_siding(
-    mut mat: SovereignMaterialSettings,
-    face: FaceKey,
-    center: [f32; 3],
-) -> SovereignMaterialSettings {
-    mat.uv_offset = face_uv_offset(face, center);
-    if let SovereignTextureConfig::Plank(cfg) = &mut mat.texture {
-        cfg.stagger = Fp64(0.0);
-    }
-    mat
-}
-
-/// The quarter turn [`bonded_boards`] applies, in degrees counter-clockwise.
-const BOARD_TURN_DEG: f32 = 90.0;
-
-/// Stand a `Plank` material's boards **upright** - board-and-batten, the
-/// barn's cladding and the one thing the generator cannot lay by itself.
+/// hard-coded, and staggers their ends per course, so a wall of lap siding
+/// comes out as a coarse 3.3:1 *masonry* grid that reads as brick at a
+/// glance. Real siding is milled in 3-5 m lengths: `stagger = 0` is the
+/// honest setting. Per-course grain de-correlation survives - that comes
+/// from the row's own hash.
 ///
 /// # Why this is not the `uv_rotation` trap
 ///
@@ -653,44 +571,10 @@ const BOARD_TURN_DEG: f32 = 90.0;
 /// reorientation tool, because it spins a pattern's internal logic along with
 /// its cells: on brick it turns the running bond on its side and the wall
 /// becomes continuous vertical mortar lines. That rule is about patterns with
-/// **U features**. Plank's only U feature is the hard-coded three-butt-joints
-/// grid that [`bonded_siding`] switches off, and with `stagger = 0` there is
-/// nothing structured left along U at all - the boards are pure bands up V,
-/// the grain is isotropic noise and the knots are a Worley field. So the
-/// quarter turn has no bond to break here, and it is the *only* way to get
-/// vertical boards out of a generator that lays courses up V.
-///
-/// Both directions still tile: the generator's noise is toroidal in U and V
-/// and `plank_count` is integral, so a square tile turned through 90° maps
-/// onto itself seamlessly.
-///
-/// # The offset has to turn with it
-///
-/// The material's UV transform composes as `scale · (rotate · uv + offset)`,
-/// so the world-frame offset is applied **after** the rotation and has to be
-/// pre-rotated to match: where [`bonded_siding`] passes `t =
-/// face_uv_offset(..)` straight through, this passes `R·t`, which for a
-/// quarter turn counter-clockwise is `(u, v) → (−v, u)`. Skip that and every
-/// slab still gets vertical boards, but each one starts them at its own
-/// centre and the joints step at every wall break.
-pub(in crate::catalogue::items) fn bonded_boards(
-    mat: SovereignMaterialSettings,
-    face: FaceKey,
-    center: [f32; 3],
-) -> SovereignMaterialSettings {
-    let [u, v] = face_uv_offset(face, center).0;
-    let mut mat = upright_boards(mat);
-    mat.uv_offset = Fp2([-v, u]);
-    mat
-}
-
-/// Stand a `Plank` material's boards upright with **no** world frame - for
-/// the revolved prims a stave drum is made of (a rooftop water tank, a
-/// barrel, a post), whose `Fit` parameterisation wraps its own surface and
-/// has no shared face frame to line up with.
-///
-/// [`bonded_boards`] is the flat-face counterpart, and the place the whole
-/// argument for turning this pattern at all is written down.
+/// **U features**. Plank's only U feature is the grid above, and with
+/// `stagger = 0` the boards are pure bands up V, the grain is isotropic noise
+/// and the knots are a Worley field. So the quarter turn has no bond to
+/// break here, and both directions still tile.
 pub(in crate::catalogue::items) fn upright_boards(
     mat: SovereignMaterialSettings,
 ) -> SovereignMaterialSettings {
@@ -711,7 +595,7 @@ pub(in crate::catalogue::items) fn upright_boards(
 /// backwards on both counts. Turned, the ribs and the streaks both run down
 /// the slope, the way rolled sheet and rainwater do.
 ///
-/// Safe here for the same reason it is safe in [`bonded_boards`], and unsafe
+/// Safe here for the same reason it is safe in [`upright_boards`], and unsafe
 /// on brick for the reason [`bonded_brick`] gives: what a quarter turn
 /// destroys is a pattern's *cross-axis* logic (brick's stagger runs along U
 /// but keys off the V course index), and corrugation has none - it is one

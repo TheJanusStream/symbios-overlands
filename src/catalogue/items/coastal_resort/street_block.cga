@@ -1,118 +1,46 @@
-// The coastal resort's long block (#1598): a sixties beachfront hotel slab.
-// See street_block.rs for the block, and catalogue::items::street for the
-// conventions and for what is declared ahead of these rules and after them.
+// The season's palace on the promenade (#1598, redrawn #972).
+//
+// See street_block.rs for the building, street_season.cga and its sisters for the
+// shapes and the openings read ahead of these rules, and
+// catalogue::items::street for the conventions and for what is declared ahead
+// of them all (Storeys, Trade, Frontage, Depth, GroundH, FloorH) and after
+// them (Glazing, ShopGlazing, Wall).
+//
+// It stands in sections S m long, each in the colour that follows its
+// neighbour's; where two meet, and at its ends, a turret hangs over the top
+// storeys. h is its walls' height, w and d the lot's width and depth.
 
-const WallD = 0.3
-const PaneSet = 0.1
-const PlinthH = 0.6
-const StepH = 0.5
-const SlabH = 0.18
-// How far the balconies stand out of the front.
-const SlabOut = 1.6
-const ParapetH = 1.1
-const ShadeH = 2.6
-// One lobby door to a section, and a canvas shade over it on the roof.
-// Under twelve metres so the frontages, less the party walls, hold two,
-// three and four of them: a Repeat floors its count.
-const SectionW = 11.5
-// One room's balcony along the front, between two dividers.
-const RoomW = 3.0
+Lot --> Look((floor(Frontage/12) + Storeys/2 + Trade) % 4,GroundH + FloorH*(Storeys - 1),12 + 4*floor(Frontage/48))
+Look(c,h,s) --> when(c == 0): Mat("Peach") Kind(c,h,s) | when(c == 1): Mat("Pist") Kind(c,h,s) | when(c == 2): Mat("Shell") Kind(c,h,s) | else: Mat("Cream") Kind(c,h,s)
+Dye --> DyeOf((floor(Frontage/12) + Storeys/2) % 2)
+DyeOf(c) --> when(c == 0): Mat("Turq") I("Trim") | else: Mat("Coral") I("Trim")
+Kind(c,h,s) --> Extrude(h + .9) Comp(Faces) { Front: Front(c,h,s,scope.x,Depth) | Back: Crt(.9) | Left: Party | Right: Party | Top: NIL | Bottom: NIL }
+Front(c,h,s,w,d) --> Extrude(.001) Split(Z) { ~1:FrR(c,s)|~1:Crs(GroundH - .24,w)|~1:Crs(GroundH + FloorH - .2,w)|~1:Wvs(h + .08,w)|~1:Crn(h + .62,w)|~1:Fes(.3,h + .78,.31,w - .6)|~1:Twr(1.75,h)|~1:Twr(w - 1.75,h)|~1:Mids(h,s)|~1:Man(h + .9,w,d) }
+FrR(c,s) --> Size(scope.x,scope.y,0) Split(X) { WallD: NIL|~1:FrI(c,s) | WallD: NIL }
+FrI(c,s) --> Translate(0,0,-WallD) Split(Y) { GroundH: Low(s)|~1:Up(c,s) | .9: Wall }
 
-// -- 1. The slab: its pastel rolled once, then lobby, storeys, roof --
-Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + ParapetH + ShadeH) Pastel
-Pastel --> 28% Mat("White") Massing | 26% Mat("Sand") Massing | 24% Mat("Aqua") Massing
-    | 22% Mat("Coral") Massing
-Massing --> Split(Y) { GroundH: Ground | ~1: Uppers | ParapetH: Parapet | ShadeH: RoofTop }
-// Party walls: the sides, the full depth, turning the corners.
-PartyIn --> Translate(0, 0, -WallD) Wall
-Wall0 --> I("Wall")
+// -- the ground storey: a door to every section --
+Low(s) --> Repeat(X,s - 1) { LowS }
+LowS --> Split(X) { ~1:Side(3.4) | .3: WlF | 2.3: Door | .3: WlF|~1:Side(3.4) }
 
-// -- 2. The lobby storey on the promenade: glass or shops, a door to
-// each section, all under the first balcony --
-Ground --> Comp(Faces) { Front: GroundFrontInset | Back: RearGroundInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-GroundFrontInset --> Split(X) { WallD: NIL | ~1: GroundFrontIn | WallD: NIL }
-GroundFrontIn --> Translate(0, 0, -WallD) GroundFront
-GroundFront --> Repeat(X, SectionW) { GroundSection }
-GroundSection --> Split(X) { ~1: GroundRun | 2.6: Doorway | ~1: GroundRun }
-GroundRun --> when(Trade == 1): ShopRun | else: LobbyRun
-ShopRun --> Repeat(X, 4.2) { ShopBay }
-ShopBay --> Split(X) { 0.3: Wall | ~1: ShopWindow | 0.3: Wall }
-ShopWindow --> Split(Y) { PlinthH: Wall | ~1: ShopGlazing | 0.6: Fascia }
-Fascia --> Extrude(WallD + 0.06) Mat("DivTeal") I("Trim")
-LobbyRun --> Repeat(X, 2.2) { LobbyBay }
-LobbyBay --> Split(X) { 0.25: Wall | ~1: LobbyGlass }
-LobbyGlass --> Split(Y) { PlinthH: Wall | ~1: Glazing | 0.6: Wall }
-Doorway --> Split(X) { 0.25: Wall | ~1: DoorCol | 0.25: Wall }
-DoorCol --> Split(Y) { StepH: Step | 2.5: DoorLeaves | ~1: Glazing }
-DoorLeaves --> Split(X) { ~1: DoorLeaf | 0.06: Wall | ~1: DoorLeaf }
-DoorLeaf --> Extrude(WallD - 0.1) Mat("Door") I("Door")
-Step --> Extrude(WallD + 0.35) Mat("Slab") I("Trim")
-// The courtyard side: the kitchens' and the offices' windows.
-RearGroundInset --> Split(X) { WallD: NIL | ~1: RearGroundIn | WallD: NIL }
-RearGroundIn --> Translate(0, 0, -WallD) RearGround
-RearGround --> Repeat(X, 4.0) { RearBay }
-RearBay --> Split(X) { ~1: Wall | 1.6: RearWindow | ~1: Wall }
-RearWindow --> Split(Y) { 1.2: Wall | 1.4: Glazing | ~1: Wall }
+// -- the storeys: in a section's middle a balcony and a shell by turns, a pair of windows to either side --
+Up(c,s) --> Repeat(X,s - 1) { SecK(c) }
+SecK(c) --> SecC((split.i + c) % 4)
+SecC(c) --> when(c == 0): Mat("Peach") Sec | when(c == 1): Mat("Pist") Sec | when(c == 2): Mat("Shell") Sec | else: Mat("Cream") Sec
+Sec --> Split(X) { 2.4: Wall|~1:Pair | 3.6: SecV|~1:Pair | 2.4: Wall }
+SecV --> Repeat(Y,FloorH) { SecR }
+SecR --> SecM(split.i % 2)
+Pair --> Split(X) { ~1:Wall | min(1.6,scope.x - .3): PaV|~1:Wall }
+PaV --> Repeat(Y,FloorH) { PaW }
+PaW --> Split(Y) { .75: Wall | .12: Sill | 1.6: FrB | .14: Sill|~1:Wall }
+SecM(i) --> when(i == 0): Blc(scope.x/2,1.75,floor(Storeys/2) % 2) | else: WnL(1.7,.6)
 
-// -- 3. The storeys: a balcony the whole frontage at every floor, cut from
-// the full face, and behind it each room's glass wall between dividers --
-Uppers --> Comp(Faces) { Front: UpperFace | Back: RearUpperInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-UpperFace --> Repeat(Y, FloorH) { StoreyFace }
-StoreyFace --> Split(Y) { SlabH: BalconySlab | ~1: StoreyBody }
-BalconySlab --> Extrude(SlabOut) Split(Z) { ~1: SlabDeck | 0.06: SlabEdge }
-SlabDeck --> Mat("Slab") I("Balcony")
-// The balcony's front: a white band, or a steel rail on posts (`Pick`ed
-// once a slab).
-SlabEdge --> Pick("railing") { 50% SolidFront | 50% SteelRail }
-SolidFront --> Size(scope.x, 1.05, scope.z) Mat("Slab") I("Balcony")
-SteelRail --> Size(scope.x, 1.05, scope.z) Mat("Rail")
-    Split(Y) { SlabH: RailLip | ~1: RailRow | 0.07: RailBar }
-RailLip --> Mat("Slab") I("Balcony")
-RailRow --> Repeat(X, 3.0) { RailBay }
-RailBay --> Split(X) { ~1: RailSlats | 0.05: RailBar }
-RailSlats --> Split(Y) { ~1: NIL | 0.05: RailBar | ~1: NIL | 0.05: RailBar | ~1: NIL }
-RailBar --> I("Balcony")
-StoreyBody --> Split(X) { WallD: NIL | ~1: StoreyIn | WallD: NIL }
-StoreyIn --> Translate(0, 0, -WallD) Rooms
-Rooms --> Repeat(X, RoomW) { Room }
-Room --> Split(X) { 0.16: Divider | ~1: RoomGlass }
-// A divider between two rooms' balconies: a coloured fin, one colour a slab.
-Divider --> Extrude(WallD + SlabOut - 0.1) Pick("divider") { 34% DivTeal | 33% DivYellow
-    | 33% DivBlue }
-DivTeal --> Mat("DivTeal") I("Trim")
-DivYellow --> Mat("DivYellow") I("Trim")
-DivBlue --> Mat("DivBlue") I("Trim")
-RoomGlass --> Split(Y) { ~1: Glazing | 0.4: Wall }
-RearUpperInset --> Split(X) { WallD: NIL | ~1: RearUpperIn | WallD: NIL }
-RearUpperIn --> Translate(0, 0, -WallD) RearUpper
-RearUpper --> Repeat(Y, FloorH) { RearStorey }
-RearStorey --> Repeat(X, 4.0) { RearUpperBay }
-RearUpperBay --> Split(X) { ~1: Wall | 1.6: RearUpperWindow | ~1: Wall }
-RearUpperWindow --> Split(Y) { 0.8: Wall | 1.5: Glazing | ~1: Wall }
+// the court: two columns in each of the four colours by turns
+CtK --> CtM(floor(split.i/2) % 4)
+CtM(c) --> when(c == 0): Mat("Shell") CtC | when(c == 1): Mat("Cream") CtC | when(c == 2): Mat("Peach") CtC | else: Mat("Pist") CtC
 
-// -- 4. The parapet, its coping, and the deck inside it --
-Parapet --> Comp(Faces) { Front: ParapetFace | Back: ParapetFace | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: Deck }
-ParapetFace --> Split(Y) { ~1: ParapetInset | 0.14: Coping }
-ParapetInset --> Split(X) { WallD: NIL | ~1: ParapetIn | WallD: NIL }
-ParapetIn --> Translate(0, 0, -WallD) Wall
-Coping --> Extrude(0.06) Mat("Slab") I("Trim")
-// The deck fills the ring inside the parapet's walls, so no face of it
-// lies in theirs: the bottom face's inward is up.
-Deck --> Translate(WallD, WallD, -0.2) Size(scope.x - 2 * WallD, scope.y - 2 * WallD, 0)
-    Extrude(0.2) Mat("Deck") I("Roof")
-
-// -- 5. The sun deck: a canvas shade on four posts over each section --
-RoofTop --> Repeat(X, SectionW) { RoofSection }
-RoofSection --> Split(X) { ~1: NIL | 6.0: ShadeSlot | ~1: NIL }
-ShadeSlot --> Split(Z) { ~1: NIL | 4.0: Shade | ~1: NIL }
-Shade --> Translate(0, 0.2 - ParapetH, 0) Size(scope.x, ParapetH - 0.2 + ShadeH, scope.z)
-    Split(Y) { ~1: ShadePosts | 0.12: Canvas }
-Canvas --> Pick("shade") { 50% ShadeRed | 50% ShadeTeal }
-ShadeRed --> Mat("ShadeRed") I("Shade")
-ShadeTeal --> Mat("ShadeTeal") I("Shade")
-ShadePosts --> Split(X) { 0.1: PostPair | ~1: NIL | 0.1: PostPair }
-PostPair --> Split(Z) { 0.1: Post | ~1: NIL | 0.1: Post }
-Post --> Mat("Rail") I("Post")
+// -- the turrets, and a gable over every section --
+Twr(x,h) --> Split(Z) { ~1:Tur(x,h + .9 - FloorH*3,-.18,1.45,FloorH*3 + .4,FloorH)|~1:BW(x - .55,GroundH,-.03,1.1,h - GroundH - FloorH*3 - .2,.18) }
+Mids(h,s) --> Size(scope.x,1,.001) Repeat(X,s - 1) { MidS(h) }
+MidS(h) --> MidT(h,split.i,split.n - 1)
+MidT(h,i,n) --> when(i == n): Gab(scope.x/2,h + 1.22,2.5,2.5) | else: Split(Z) { ~1:Gab(scope.x/2,h + 1.22,2.5,2.5)|~1:Twr(scope.x,h) }

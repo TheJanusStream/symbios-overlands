@@ -1,7 +1,7 @@
 //! Hulls (#972): flat planks bent round a boat's lines, each lapped over the
 //! one below. The longboat, the sloop on the slip and the boats of the gate
 //! are this hull the right way up; turned over, its keel for a ridge, it
-//! roofs the town.
+//! roofs the town. She is painted from any theme's palette.
 //!
 //! A hull lies along X, her stem toward +X and her transom toward -X, her
 //! keel's lowest line on y = 0. Turned over she stands on her gunwales on
@@ -15,7 +15,7 @@ use bevy::math::{Mat3, Quat, Vec3};
 use crate::catalogue::items::util::{battered, firm, limb, plus, quat_x, slab, spine};
 use crate::pds::{Fp3, Fp4, Generator};
 
-use super::coats::Coat;
+use crate::catalogue::items::steampunk::wrought::Finish;
 
 /// A hull's lines.
 #[derive(Clone, Copy)]
@@ -103,13 +103,13 @@ impl Hull {
 
     /// One plank along the skin at the share `up` of its girth, `wide`
     /// across: a round limb pressed flat against her side.
-    pub fn plank(
+    pub fn plank<C: Finish>(
         &self,
         up: f32,
         e: f32,
         [wide, thick]: [f32; 2],
         [from, to]: [f32; 2],
-        coat: Coat,
+        coat: C,
     ) -> Generator {
         // Which way the skin runs across the plank, amidships.
         let step = 0.03;
@@ -138,7 +138,7 @@ impl Hull {
 
     /// Every plank of both sides, `coats` from the keel up: each takes its
     /// share of the strakes in the order given.
-    pub fn planks(&self, coats: &[Coat], ends: [f32; 2]) -> Vec<Generator> {
+    pub fn planks<C: Finish>(&self, coats: &[C], ends: [f32; 2]) -> Vec<Generator> {
         let girth = 0.5 * self.bilge * (self.beam + self.depth);
         let step = 1.0 / self.strakes as f32;
         let wide = girth * step * 0.66;
@@ -154,7 +154,7 @@ impl Hull {
     }
 
     /// A round timber along the skin on both sides: a wale, a gunwale.
-    pub fn wale(&self, up: f32, thick: f32, ends: [f32; 2], coat: Coat) -> Vec<Generator> {
+    pub fn wale<C: Finish>(&self, up: f32, thick: f32, ends: [f32; 2], coat: C) -> Vec<Generator> {
         [-1.0, 1.0]
             .into_iter()
             .map(|e| {
@@ -176,7 +176,7 @@ impl Hull {
 
     /// The keel and the stem in one timber, the stem's head `proud` over the
     /// gunwale.
-    pub fn keelson(&self, thick: f32, proud: f32, coat: Coat) -> Generator {
+    pub fn keelson<C: Finish>(&self, thick: f32, proud: f32, coat: C) -> Generator {
         let mut run: Vec<[f32; 4]> = [-1.0, -0.6, 0.0, 0.5, 0.8]
             .map(|t| {
                 let [x, y, _] = self.skin(t, 0.0, 1.0);
@@ -194,13 +194,19 @@ impl Hull {
     }
 
     /// The transom's boards, `coats` by turns from the keel.
-    pub fn board(&self, thick: f32, coats: &[Coat]) -> Vec<Generator> {
+    pub fn board<C: Finish>(&self, thick: f32, coats: &[C]) -> Vec<Generator> {
         self.bulkhead(-1.0, thick, 5, coats)
     }
 
     /// A wall of `boards` lying boards across her at the share `t` of her
     /// length, as wide as she is there, `coats` by turns from the keel.
-    pub fn bulkhead(&self, t: f32, thick: f32, boards: usize, coats: &[Coat]) -> Vec<Generator> {
+    pub fn bulkhead<C: Finish>(
+        &self,
+        t: f32,
+        thick: f32,
+        boards: usize,
+        coats: &[C],
+    ) -> Vec<Generator> {
         let (keel, rail) = (self.keel(t), self.rail(t));
         let high = (rail - keel) / boards as f32;
         let x = if t < 0.0 { t * self.aft } else { t * self.fore };
@@ -235,7 +241,12 @@ impl Hull {
     /// turns under it and lapped over the one below. `coats` from the keel
     /// up, two tints each for boards side by side. All of it is plain, for
     /// `bind`.
-    pub fn laid(&self, strakes: usize, ends: [f32; 2], coats: &[[Coat; 2]]) -> Vec<Generator> {
+    pub fn laid<C: Finish>(
+        &self,
+        strakes: usize,
+        ends: [f32; 2],
+        coats: &[[C; 2]],
+    ) -> Vec<Generator> {
         const WAYS: [f32; 9] = [-0.64, -0.30, 0.05, 0.35, 0.58, 0.75, 0.87, 0.95, 0.99];
         const LAP: f32 = 1.24;
         let mut ways = vec![ends[0]];
@@ -283,7 +294,7 @@ impl Hull {
 
     /// What a visitor walks on where she is a roof: a hipped block inside
     /// her planks, as far as she is broad.
-    pub fn core(&self, coat: Coat) -> Generator {
+    pub fn core<C: Finish>(&self, coat: C) -> Generator {
         let (from, to) = (-0.80 * self.aft, 0.34 * self.fore);
         firm(battered(
             [to - from, 0.66 * self.depth, 1.44 * self.beam],
@@ -295,7 +306,7 @@ impl Hull {
     }
 
     /// The two timbers that frame her transom, over her planks' ends.
-    pub fn quarters(&self, thick: f32, coat: Coat) -> Vec<Generator> {
+    pub fn quarters<C: Finish>(&self, thick: f32, coat: C) -> Vec<Generator> {
         [-1.0, 1.0]
             .into_iter()
             .map(|e| {
@@ -310,7 +321,7 @@ impl Hull {
 
     /// One rib on the side `e` at the share `t` of her length, up to the
     /// share `high` of her girth.
-    pub fn rib(&self, t: f32, high: f32, e: f32, thick: f32, coat: Coat) -> Generator {
+    pub fn rib<C: Finish>(&self, t: f32, high: f32, e: f32, thick: f32, coat: C) -> Generator {
         let run: Vec<[f32; 4]> = (0..=6)
             .map(|k| {
                 let up = high * k as f32 / 6.0;
@@ -322,7 +333,7 @@ impl Hull {
     }
 
     /// Ribs inside her, one at each of `ways`, from bilge to gunwale.
-    pub fn ribs(&self, ways: &[f32], thick: f32, coat: Coat) -> Vec<Generator> {
+    pub fn ribs<C: Finish>(&self, ways: &[f32], thick: f32, coat: C) -> Vec<Generator> {
         let mut parts = Vec::new();
         for t in ways {
             for e in [-1.0, 1.0] {

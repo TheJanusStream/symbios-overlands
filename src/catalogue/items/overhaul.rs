@@ -1,34 +1,25 @@
-//! The selective overhaul's per-item ledger and checks (#972, #1575).
+//! What every redrawn item of the catalogue keeps (#972, #1575).
 //!
-//! The catalogue is overhauled one item at a time: the owner names an item
-//! and it is reworked end to end (#972 holds the rhythm and the lessons).
-//! Findings that reach many items are not swept across the catalogue at
-//! once - the owner's decision of 2026-10-07, folding Group 6's catalogue
-//! issues (#1440 #1439 #1571 #1572) into #972 - they are applied to each
-//! item when it is named. This module is where an overhaul finds them:
+//! The catalogue was overhauled one item at a time from October 2026, and
+//! every theme's set was drawn anew as one from 2026-12-22 (the owner's
+//! order; #972 holds the rhythm and the lessons). This module holds:
 //!
 //! - **Checks every overhauled item passes**, called from its own guard
 //!   tests: [`assert_no_z_fighting`] (#1440: 187 of 395 entries drew faces
 //!   in one place when it was filed) and [`assert_nothing_floats`] (#1571's
 //!   class of defect; [`assert_nothing_floats_but`] for an item meant to
-//!   float). The census below says which items fail them today.
-//! - **Checks a redrawn set passes as one** (2026-12-22, the owner's order
-//!   to redraw every theme's set): `RedrawnSet`, whose tests
+//!   float).
+//! - **Checks a redrawn set passes as one**: `RedrawnSet`, whose tests
 //!   `redrawn_set_tests!` writes into the theme's own `tests.rs`.
-//! - **Rows that name an item**: [`KNOWN_DEFECTS`], found in that item and
-//!   described well enough to fix; [`SOLID_MESHES_OWED`], the grammar
-//!   entries a visitor still walks through (#1572); [`TEXTURE_HINTS`],
-//!   items that seemed to fake what a newer generator draws. An item's
-//!   overhaul does every row that names it and deletes the row.
-//! - **The texture refresh** (the owner's addition): [`TEXTURE_ARRIVALS`]
-//!   lists every upstream generator by when it arrived, so an overhaul can
-//!   see which arrived since the item's materials were chosen and ask of
-//!   each whether it fits better. A generator symbios-texture adds fails a
-//!   test here until it is recorded, so the list keeps up with upstream.
+//! - **The texture arrivals** (the owner's addition): [`TEXTURE_ARRIVALS`]
+//!   lists every upstream generator by when it arrived, so whoever draws an
+//!   item again can see which arrived since its materials were chosen and
+//!   ask of each whether it fits better. A generator symbios-texture adds
+//!   fails a test here until it is recorded, so the list keeps up.
 //!
 //! `catalogue_census` (ignored; run it by name) prints every entry's
 //! z-fighting, free parts, owed solids and textures, for choosing what to
-//! name next and for regenerating the picture once items have moved:
+//! draw next:
 //!
 //! ```text
 //! cargo test --profile test-release --lib catalogue_census -- --ignored --nocapture
@@ -161,6 +152,24 @@ impl RedrawnSet {
         });
     }
 
+    /// Every grammar of a piece derives and draws something. One that does
+    /// not draws nothing at all, in the world as in a picture, and no other
+    /// check says so: a stack of crab traps was three floats and a gull for
+    /// two builds before anybody missed it.
+    pub fn draws_all_it_holds(&self) {
+        fn walk(slug: &str, node: &Generator) {
+            if let Some(def) = node.kind.shape_def()
+                && let Err(why) = def.derive()
+            {
+                panic!("{slug}: a grammar draws nothing: {}", why.message());
+            }
+            for child in &node.children {
+                walk(slug, child);
+            }
+        }
+        self.on_every_piece(|entry, tree| walk(entry.slug(), tree));
+    }
+
     /// A piece's record holds inside the budget a publish keeps it to, in a
     /// calm world and at both ends of what a room's fortunes do to its
     /// materials, and leaves room for what a world adds to it: its accent in
@@ -254,6 +263,11 @@ macro_rules! redrawn_set_tests {
         }
 
         #[test]
+        fn every_drawing_draws() {
+            $set.draws_all_it_holds();
+        }
+
+        #[test]
         fn every_piece_fits_its_record() {
             $set.fits_its_record();
         }
@@ -271,32 +285,6 @@ macro_rules! redrawn_set_tests {
 }
 #[cfg(test)]
 pub(in crate::catalogue::items) use redrawn_set_tests;
-
-/// Defects found in one item, each fixed by that item's overhaul: (slug,
-/// where it was found, what is wrong and the fix that was tried). Delete a
-/// row when its fix lands; the item's guards should then hold it.
-pub(in crate::catalogue::items) const KNOWN_DEFECTS: &[(&str, &str, &str)] = &[];
-
-/// The grammar entries a visitor walks through above the footing, because
-/// their Shape nodes list no `solid_meshes` (#1572, folded into #972; #1506
-/// added the field). An overhaul of one lists its walls, roofs, towers and
-/// piers - read its `I("...")` ids - leaves real openings off (an arch a
-/// visitor could walk through), and deletes its row: the field's own doc
-/// says how each terminal collides. Changing it moves the entry's generator
-/// bytes, so re-bless tests/prim_wire.rs on purpose. The test below fails
-/// for a listed entry that lists them all, and for a grammar entry that
-/// does not and is not listed.
-pub(in crate::catalogue::items) const SOLID_MESHES_OWED: &[&str] = &[];
-
-/// Items that seemed, when a generator arrived, to fake by hand or with an
-/// older texture what it draws: (slug, generator, why). Hints for the
-/// texture refresh, not findings - the overhaul judges by render whether
-/// the newer generator fits better, and deletes the row either way.
-pub(in crate::catalogue::items) const TEXTURE_HINTS: &[(&str, &str, &str)] = &[(
-    "farmhouse",
-    "DryStone",
-    "its doc: a fieldstone foundation and a fieldstone chimney",
-)];
 
 /// Every texture generator symbios-texture offers, by the release it
 /// arrived in. An overhaul's texture refresh lists the item's materials
@@ -477,49 +465,21 @@ fn shapes_without_solids(node: &Generator) -> usize {
         .sum::<usize>()
 }
 
-/// Every slug the ledger names is a catalogue entry, so a renamed item
-/// cannot leave its rows behind unread.
+/// A grammar entry lists its solid meshes: one that lists none is a building
+/// a visitor walks through above its footing (#1572). The field's own doc
+/// says how each terminal collides; a real opening, such as an arch one can
+/// walk through, is left off the list.
 #[test]
-fn every_ledger_slug_is_a_catalogue_entry() {
-    let slugs = KNOWN_DEFECTS
+fn grammar_entries_list_their_solid_meshes() {
+    let walk_through: Vec<&str> = ENTRIES
         .iter()
-        .map(|(slug, _, _)| *slug)
-        .chain(SOLID_MESHES_OWED.iter().copied())
-        .chain(TEXTURE_HINTS.iter().map(|(slug, _, _)| *slug));
-    for slug in slugs {
-        assert!(
-            ENTRIES.iter().any(|e| e.slug() == slug),
-            "the overhaul ledger names `{slug}`, which is no catalogue entry"
-        );
-    }
-}
-
-/// A grammar entry lists its solid meshes or owes them in
-/// [`SOLID_MESHES_OWED`] - and a listed entry that lists them all is told
-/// to leave the ledger, so the list only shrinks as items are overhauled.
-#[test]
-fn grammar_entries_list_their_solid_meshes_or_owe_them_here() {
-    let mut walk_through = Vec::new();
-    let mut paid = Vec::new();
-    for entry in ENTRIES {
-        let owes = shapes_without_solids(&entry.build("did:test:overhaul")) > 0;
-        let listed = SOLID_MESHES_OWED.contains(&entry.slug());
-        if owes && !listed {
-            walk_through.push(entry.slug());
-        }
-        if listed && !owes {
-            paid.push(entry.slug());
-        }
-    }
+        .filter(|entry| shapes_without_solids(&entry.build("did:test:overhaul")) > 0)
+        .map(|entry| entry.slug())
+        .collect();
     assert!(
         walk_through.is_empty(),
         "grammar entries with a Shape node listing no solid_meshes (a visitor walks through \
-         them above the footing, #1572): list its walls and roofs, or owe them in \
-         SOLID_MESHES_OWED: {walk_through:?}"
-    );
-    assert!(
-        paid.is_empty(),
-        "these list their solid meshes now - delete their SOLID_MESHES_OWED rows: {paid:?}"
+         them above the footing, #1572): list its walls and roofs: {walk_through:?}"
     );
 }
 
@@ -544,7 +504,7 @@ fn every_upstream_generator_has_an_arrival() {
         .collect();
     assert!(
         unrecorded.is_empty(),
-        "symbios-texture offers generators the overhaul ledger has not recorded - add them to \
+        "symbios-texture offers generators TEXTURE_ARRIVALS has not recorded - add them to \
          TEXTURE_ARRIVALS under the release that brought them, so the next overhaul's texture \
          refresh considers them: {unrecorded:?}"
     );

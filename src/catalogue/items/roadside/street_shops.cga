@@ -1,0 +1,11 @@
+// The ground storey of what stands in a row, read after street_strip.cga.
+
+// -- the ground: a coffee shop's glass over fluted steel, or rooms --
+Shops-->Repeat(X,2.9){Shop}
+Shop-->Split(X){~1:ShopC|0.16:Post}
+ShopC-->Split(Y){0.75:Foot|0.08:Sill|~1:ShopG|0.08:Sill|0.75:Wall}
+Homs-->Repeat(X,3.4){Home}
+Home-->Split(X){0.35:Wall|~1:HomeC|0.35:Wall}
+HomeC-->Split(Y){0.75:Foot|0.08:Sill|1.8:Win|~1:Wall}
+// a marquee over the shops, pink light along its edge
+Marq(w)-->Split(Z){~1:BW(0.04,GroundH-0.42,-0.04,w-0.08,0.3,1.5)|~1:BN(0.1,GroundH-0.3,1.42,w-0.2,0.07,0.09)|~1:BH(0.06,GroundH-0.14,-0.05,w-0.12,0.1,1.42)}

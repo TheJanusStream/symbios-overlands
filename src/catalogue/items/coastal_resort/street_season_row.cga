@@ -1,0 +1,34 @@
+// What a building in a row shows its neighbours (street_season.rs,
+// `season_rules!`), read after street_season.cga: its end walls, and the
+// court behind it.
+
+// -- an end wall: a poster of the sun over the sea, or bougainvillea --
+Party --> Extrude(.001) Split(Z) { ~1:EndR|~1:EndP(floor(Frontage/2 + Storeys) % 3,scope.x,scope.y) }
+EndR --> Translate(0,0,-WallD) Size(scope.x,scope.y,0) Split(X) { .8: Wall|~1:EndF | .8: Wall }
+EndF --> Extrude(WallD - .1) I("Wall")
+EndP(i,w,h) --> Split(Z) { ~1:BW(.8,h - 1.2,-.12,w - 1.6,.2,.07)|~1:BW(.8,GroundH - .3,-.12,w - 1.6,.2,.07)|~1:EndO(i,w,h,min(w*.24,(h - GroundH)*.42)) }
+EndO(i,w,h,r) --> when(h - GroundH < 3): NIL | when(i == 0): Split(Z) { ~1:Crp(w*.2,-.1,h*.72,1.5)|~1:Crp(w*.62,-.1,h*.5,1.9) } | else: Sun(w/2,max(GroundH + .7 + r*.6,h - 1.6 - r*1.35),r)
+Sun(x,y,r) --> Split(Z) { ~1:SnC(x,y,r*1.35)|~1:SnR(x,y,r*1.3)|~1:SnL(x,y,r*.72)|~1:SnS(x - r*1.6,y - r*.6,r)|~1:SnW(x - r*1.6,y - .02,r*3.2)|~1:BW(x - r*1.6 - .1,y - r*.6 - .12,-.12,r*3.2 + .2,.12,.12) }
+SnC(x,y,r) --> Mat("Coral") ShF(x,y,-.085,r)
+SnR(x,y,r) --> Mat("White") ShB(x,y,-.07,r)
+SnL(x,y,r) --> Mat("Lemon") HE(x,y,-.055,r,r)
+SnS(x,y,r) --> Mat("Turq") B(x,y,-.12,r*3.2,r*.6,.07)
+SnW(x,y,w) --> Mat("Turq") Translate(x,y,-.04) Size(w,w*.06,.02) WvP
+// -- the court behind: every other window has a balcony with a towel over it --
+Crt(p) --> CrN(p,max(3,floor(Frontage/(4 + 2*min(1,floor(Frontage*Storeys/141))))))
+CrN(p,n) --> Extrude(.001) Split(Z) { ~1:CtR(p,n)|~1:Crs(GroundH - .3,scope.x)|~1:CtF(n)|~1:Crn(scope.y - .28,scope.x)|~1:Crp(scope.x/n,0,scope.y*.6,1.5) }
+CtF(n) --> when(Storeys > 1): Translate(WallD,GroundH,0) Size(scope.x - 2*WallD,FloorH*(Storeys - 1),.001) Repeat(Y,FloorH) { CtB(n) } | else: NIL
+CtB(n) --> CtN(n,split.i % 2)
+CtN(n,i) --> Repeat(X,scope.x/n - .01) { CtO(i) }
+CtO(i) --> CtA((split.i + i) % 2,scope.x/2,split.i % 3)
+CtA(k,x,c) --> when(k == 0): Split(Z) { ~1:BW(x - 1.25,-.05,-.05,2.5,.18,1.2)|~1:Bal(x - 1.23,.11,.95,2.46)|~1:Twl(c,x - .8 + c*.4) } | when(Storeys > 5): NIL | else: Sht(x,.24,-.01,1.4,1.95)
+Twl(c,x) --> when(c == 0): Mat("Coral") TwB(x) | when(c == 1): Mat("Lemon") TwB(x) | else: Mat("Aqua") TwB(x)
+TwB(x) --> B(x,.3,1.14,.62,.7,.03)
+CtR(p,n) --> Size(scope.x,scope.y,0) Split(X) { WallD: NIL|~1:CtJ(p,n) | WallD: NIL }
+CtJ(p,n) --> Translate(0,0,-WallD) Split(Y) { ~1:CtG(n) | p: Wall }
+CtG(n) --> Repeat(X,scope.x/n - .01) { CtK }
+CtC --> Split(X) { ~1:Wall | 1.4: CtW|~1:Wall }
+CtW --> Split(Y) { GroundH - .01: CtL|~1:CtU }
+CtU --> when(Storeys > 1): Repeat(Y,FloorH) { CtV } | else: Wall
+CtL --> Split(Y) { .95: Wall | .12: Sill | 1.75: FrB | .14: Sill|~1:Wall }
+

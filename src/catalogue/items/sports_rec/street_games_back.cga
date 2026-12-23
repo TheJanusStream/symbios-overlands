@@ -1,0 +1,11 @@
+// What the backs of the games' street buildings share: a round stair ringed
+// in the Wave's colours under a tent of its own, and round balconies.
+
+Stair(i, x, h) --> Split(Z) { ~1: CW(x, 0.02, 0.1, 1.4, h + 1.4, 0) | ~1: CA(x, h + 1.42, 0.1, 1.6, 0.8, 0.45) | ~1: K(i, 1, x, h + 2.2, 0.1, 0.88, 0.9, 0.7, 0) | ~1: Mast(i + 1, x, h + 2.8, 0.1, 2.2) | ~1: Rings(i, x, h) | ~1: K(i + 2, 2, x, 1.35, 1.42, 0.85, 0.12, 0, 0) | ~1: DoorL(x, 1.53) }
+Rings(i, x, h) --> Translate(x, GroundH + 1.2, 0.1) Size(1, h - GroundH, 0.001) Repeat(Y, FloorH) { RingY(i) }
+RingY(i) --> Ring(i + split.i)
+Ring(c) --> Split(Z) { ~1: K(c, 1, 0, 0.7, 0, 1.43, 0.45, 0, 0) | ~1: PL(0, -0.1, 1.38, 0.42, 0.06) }
+Nest(j, x) --> Split(Z) { ~1: CW(x, -0.1, 0, 1.4, 0.18, 0) | ~1: K(j, 1, x, 0.06, 0, 1.35, 0.8, 0, 0) | ~1: CW(x, 0.84, 0, 1.4, 0.1, 0) | ~1: NestP(x) }
+NestP(x) --> when(Storeys > 7): NIL | else: Split(Z) { ~1: Puff(x - 0.6, 0.93, 0.65, 0.42) | ~1: Sprig(x + 0.4, 0.93, 0.8, 0.38) }
+RearB(i, x, h) --> Translate(x, GroundH, 0) Size(1, h - GroundH, 0.001) Repeat(Y, FloorH) { RearN(i) }
+RearN(i) --> Nest(split.i + i, 0)

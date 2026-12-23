@@ -1,0 +1,14 @@
+// The farm street's gambrels, read after street_roofs.cga: a gable's wall and
+// roof with their verge boards, and the hay beam under its beak. See
+// street_boards.cga for the scope they are drawn in and for the names.
+//
+// A gambrel over a front w wide is .4555 of it high: 60 degrees over a third
+// of the way, 26 over the rest.
+
+// the gable from x to x + w over the walls' top y, the roof d deep and a little out over the street
+Gam(x, y, w, d) --> Split(Z) { ~1: GamR(x, y, w, d) | ~1: GamW(x, y, w, d) | ~1: ST(x + w/2, y, .36, w, w*.4555, 4) }
+GamR(x, y, w, d) --> Translate(x, y, -d) Size(w, 1, d + .35) Roof(Gambrel, 60, 26, tier=.34, overhang=0, ridge=Z) { LowerSlope: Lid | UpperSlope: Lid | GableEnd: NIL }
+GamW(x, y, w, d) --> Translate(x, y, -d) Size(w, 1, d) Roof(Gambrel, 60, 26, tier=.34, overhang=0, ridge=Z) { LowerSlope: NIL | UpperSlope: NIL | GableEnd: GabP }
+// the beak at the peak, its beam, its rope of length l and a sack of seed
+Beak(x, y, l) --> Split(Z) { ~1: BeakR(x - .9, y - .55) | ~1: BR(x - .1, y - 1.1, -.6, .2, .22, 1.75) | ~1: BR(x - .05, y - .9, 1.2, .1, .6, .11) | ~1: CR(x, y - 1.12 - l, .9, .02, l + .03, 0) | ~1: CC(1, x, y - 1.75 - l, .9, .3, .75, .5) }
+BeakR(x, y) --> Translate(x, y, .3) Size(1.8, 1, 1) Roof(Gable, 26, overhang=0, ridge=Z) { Slope: Lid | GableEnd: GabP }

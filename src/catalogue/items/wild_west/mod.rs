@@ -26,8 +26,8 @@
 //! sun-bleached dust accent lives in
 //! [`crate::seeded_defaults::room::accent`].
 
-mod coats;
-mod desert;
+pub(in crate::catalogue::items) mod coats;
+pub(in crate::catalogue::items) mod desert;
 mod joinery;
 mod signs;
 

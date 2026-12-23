@@ -39,7 +39,7 @@ fn blooms(at: [f32; 3], out: f32, count: usize, size: f32, coat: Coat) -> Vec<Ge
 /// A saguaro `tall`, with arms: which way each reaches, how high it leaves
 /// the stem and how high it ends, as shares of the whole. The first part is
 /// its stem.
-pub(super) fn saguaro(tall: f32, arms: &[(f32, f32, f32)]) -> Vec<Generator> {
+pub(in crate::catalogue::items) fn saguaro(tall: f32, arms: &[(f32, f32, f32)]) -> Vec<Generator> {
     let r = 0.055 * tall + 0.05;
     let h = tall;
     let mut parts = vec![limb(
@@ -86,7 +86,7 @@ pub(super) fn saguaro(tall: f32, arms: &[(f32, f32, f32)]) -> Vec<Generator> {
 
 /// A prickly pear about `tall`: flat pads on pads, its fruit and flowers on
 /// their edges.
-pub(super) fn prickly_pear(tall: f32, flower: Coat) -> Vec<Generator> {
+pub(in crate::catalogue::items) fn prickly_pear(tall: f32, flower: Coat) -> Vec<Generator> {
     // Where a pad's middle stands, half its width, half its height, its lean
     // and its turn.
     const PADS: [(f32, f32, f32, f32, f32, f32); 7] = [
@@ -126,7 +126,7 @@ pub(super) fn prickly_pear(tall: f32, flower: Coat) -> Vec<Generator> {
 }
 
 /// An agave of stiff grey leaves round a heart, each about `long`.
-pub(super) fn agave(long: f32) -> Generator {
+pub(in crate::catalogue::items) fn agave(long: f32) -> Generator {
     let mut parts = Vec::new();
     for i in 0..19 {
         let ring = i / 7;
@@ -155,7 +155,7 @@ pub(super) fn agave(long: f32) -> Generator {
 }
 
 /// A barrel cactus, `half` its half width, with a crown of flowers.
-pub(super) fn barrel_cactus(half: f32) -> Vec<Generator> {
+pub(in crate::catalogue::items) fn barrel_cactus(half: f32) -> Vec<Generator> {
     let mut parts = vec![boss(
         [half, half * 1.12, half],
         [10, 16],
@@ -173,7 +173,7 @@ pub(super) fn barrel_cactus(half: f32) -> Vec<Generator> {
 }
 
 /// A tuft of dry grass, `tall`.
-pub(super) fn tuft(tall: f32, salt: usize) -> Vec<Generator> {
+pub(in crate::catalogue::items) fn tuft(tall: f32, salt: usize) -> Vec<Generator> {
     (0..8)
         .map(|i| {
             let turn = i as f32 * 2.4 + salt as f32;
@@ -192,7 +192,12 @@ pub(super) fn tuft(tall: f32, salt: usize) -> Vec<Generator> {
 /// A rock of red sandstone in three beds that weathered unevenly, `size`
 /// over all, turned by `turn` on `foot`; a `broad` one shows its grain. The
 /// first part is its foot.
-pub(super) fn sandstone(size: [f32; 3], foot: [f32; 3], turn: f32, broad: bool) -> Vec<Generator> {
+pub(in crate::catalogue::items) fn sandstone(
+    size: [f32; 3],
+    foot: [f32; 3],
+    turn: f32,
+    broad: bool,
+) -> Vec<Generator> {
     let [wide, tall, deep] = size;
     let red = if broad { Coat::Rock } else { Coat::RockFlat };
     let beds = [
@@ -213,7 +218,12 @@ pub(super) fn sandstone(size: [f32; 3], foot: [f32; 3], turn: f32, broad: bool) 
 }
 
 /// A loose stone, `size` over all, half sunk where it lies.
-pub(super) fn stone(size: [f32; 3], at: [f32; 3], turn: f32, coat: Coat) -> Generator {
+pub(in crate::catalogue::items) fn stone(
+    size: [f32; 3],
+    at: [f32; 3],
+    turn: f32,
+    coat: Coat,
+) -> Generator {
     let half = size.map(|side| side / 2.0);
     tipped(cushion(half, [0.55, 0.70], [6, 12], at, coat), quat_y(turn))
 }

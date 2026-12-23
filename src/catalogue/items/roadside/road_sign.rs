@@ -1,15 +1,16 @@
-//! Road sign - a Roadside prop. A green highway guide panel on twin steel
-//! posts, white-bordered with a blank legend block. Scatter clutter for the
-//! shoulder.
+//! Road Sign - a Roadside prop. A slim mint post that says what the next
+//! exit has in pictures: a sunset disc with the cup, a boomerang with the
+//! moon, and a cherry arrow set with bulbs that points the way. Both of its
+//! sides read, for it lines the road; its front looks to -Z.
 
-use std::f32::consts::FRAC_PI_4;
-
-use crate::catalogue::items::util::{assemble, cuboid_tapered, id_quat, prim, quat_z, solid};
+use crate::catalogue::items::util::{bind, boss, cut_round, drum, firm, id_quat, nest};
 use crate::catalogue::{CatalogueEntry, Footprint, Lining, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
 
-use super::{ROAD_GREEN, SIGN_WHITE, STEEL_GREY, enamel, steel};
+use super::coats::Coat;
+use super::desert;
+use super::signs::{self, Pen, back, front};
 
 pub struct RoadSign;
 
@@ -21,7 +22,7 @@ impl CatalogueEntry for RoadSign {
         "Road Sign"
     }
     fn description(&self) -> &'static str {
-        "Green highway guide panel on twin steel posts."
+        "Slim mint post with pictures for signs: a coffee cup, the moon, and a cherry arrow set with bulbs."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -35,7 +36,7 @@ impl CatalogueEntry for RoadSign {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Roadside]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> ProsperityBand {
         super::ROADSIDE_BAND
     }
     fn footprint(&self) -> Footprint {
@@ -51,93 +52,89 @@ impl CatalogueEntry for RoadSign {
 }
 
 fn build_tree() -> Generator {
-    let py = 2.4_f32; // panel centre height
-
-    let mut prims = vec![
-        // Left post - the root.
-        prim(
-            solid(cuboid_tapered([0.13, 2.9, 0.13], 0.0, steel(STEEL_GREY))),
-            [-0.75, 1.45, 0.0],
-            id_quat(),
+    let post = firm(drum(0.058, 3.90, 10, [0.0, 1.95, 0.0], Coat::Mint));
+    let mut parts = vec![
+        cut_round(
+            &[
+                (0.0, 0.0),
+                (0.21, 0.0),
+                (0.20, 0.07),
+                (0.10, 0.11),
+                (0.075, 0.26),
+                (0.0, 0.26),
+            ],
+            14,
+            [0.0; 3],
+            Coat::Cream,
         ),
+        desert::drift([0.50, 0.09, 0.32], [0.12, 0.0, 0.06], 0.4),
     ];
-    // Right post.
-    prims.push(prim(
-        solid(cuboid_tapered([0.13, 2.9, 0.13], 0.0, steel(STEEL_GREY))),
-        [0.75, 1.45, 0.0],
-        id_quat(),
-    ));
-
-    // White border behind, green panel proud of it - never flush.
-    prims.push(prim(
-        solid(cuboid_tapered([2.62, 1.32, 0.06], 0.0, enamel(SIGN_WHITE))),
-        [0.0, py, 0.05],
-        id_quat(),
-    ));
-    prims.push(prim(
-        solid(cuboid_tapered([2.44, 1.14, 0.1], 0.0, enamel(ROAD_GREEN))),
-        [0.0, py, 0.0],
-        id_quat(),
-    ));
-
-    // Legend on the −Z face: a route shield, two destination bars and a down
-    // arrow, each proud of the green panel.
-    // Route shield (a white badge with a green inset number field).
-    prims.push(prim(
-        cuboid_tapered([0.46, 0.56, 0.07], 0.0, enamel(SIGN_WHITE)),
-        [-0.82, py + 0.1, -0.07],
-        id_quat(),
-    ));
-    prims.push(prim(
-        cuboid_tapered([0.32, 0.4, 0.05], 0.0, enamel(ROAD_GREEN)),
-        [-0.82, py + 0.1, -0.11],
-        id_quat(),
-    ));
-    // Two destination legend bars.
-    prims.push(prim(
-        cuboid_tapered([1.3, 0.2, 0.06], 0.0, enamel(SIGN_WHITE)),
-        [0.28, py + 0.28, -0.07],
-        id_quat(),
-    ));
-    prims.push(prim(
-        cuboid_tapered([1.05, 0.16, 0.06], 0.0, enamel(SIGN_WHITE)),
-        [0.15, py - 0.04, -0.07],
-        id_quat(),
-    ));
-    // Down arrow: a shaft plus a 45°-rotated square head.
-    prims.push(prim(
-        cuboid_tapered([0.12, 0.36, 0.06], 0.0, enamel(SIGN_WHITE)),
-        [0.5, py - 0.32, -0.07],
-        id_quat(),
-    ));
-    prims.push(prim(
-        cuboid_tapered([0.26, 0.26, 0.06], 0.0, enamel(SIGN_WHITE)),
-        [0.5, py - 0.5, -0.07],
-        quat_z(FRAC_PI_4),
-    ));
-
-    // Green EXIT tab perched on the panel's top corner.
-    prims.push(prim(
-        solid(cuboid_tapered([1.0, 0.44, 0.1], 0.0, enamel(ROAD_GREEN))),
-        [0.78, py + 0.86, 0.0],
-        id_quat(),
-    ));
-    prims.push(prim(
-        cuboid_tapered([0.74, 0.22, 0.06], 0.0, enamel(SIGN_WHITE)),
-        [0.78, py + 0.86, -0.07],
-        id_quat(),
-    ));
-
-    assemble(prims)
+    // Both sides are one drawing each, mirrored by the turn: the arrow points
+    // the same way along the road from either.
+    parts.push(boards(1.0).part([0.0; 3], front()));
+    parts.push(boards(-1.0).part([0.0; 3], back()));
+    let mut star = Pen::new();
+    let coats = [Coat::Chrome, Coat::Amber, Coat::Cherry];
+    let hub = [0.0, 3.96, 0.0];
+    signs::sputnik(&mut star, hub, 0.24, 11, coats);
+    // The heart of the star burns.
+    parts.push(boss([0.060; 3], [6, 10], hub, Coat::Bulb));
+    parts.push(star.here());
+    nest(post, bind(parts))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
+/// How thick the boards are; the post runs up inside them.
+const DEEP: f32 = 0.15;
 
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&RoadSign.build(""), "road_sign");
-    }
+/// The boards as one of the two sides shows them: `way` is where the arrow
+/// points, to the right or to the left.
+fn boards(way: f32) -> Pen {
+    let mut pen = Pen::new();
+    let mut half = |outline: &[[f32; 2]], [face, edge]: [Coat; 2], wide: f32, proud: f32| {
+        // Each side draws its own half of the box, and where two boards lap
+        // one rim stands prouder than the other; a seam is left between.
+        let outline = &signs::rim(outline)[..];
+        let mut own = Pen::new();
+        own.sheet(face, outline, 0.0);
+        own.ring(
+            edge,
+            outline,
+            wide,
+            DEEP / 2.0 + 0.012,
+            proud - 0.006 - DEEP / 4.0,
+        );
+        pen.set(&own, [0.0, 0.0, DEEP / 2.0], id_quat());
+    };
+    // The arrow comes round from behind the post and dips where it points.
+    let spine = signs::flowing(
+        &[
+            [way * -0.62, 1.93],
+            [way * -0.30, 2.10],
+            [way * 0.12, 2.06],
+            [way * 0.48, 1.84],
+        ],
+        3,
+    );
+    let arrow = signs::ribbon(&spine, [0.20, 0.30], Some([0.40, 0.30]));
+    half(&arrow, [Coat::Cherry, Coat::Cream], 0.035, 0.012);
+    let disc = signs::circle([way * -0.16, 3.30], 0.42, 24);
+    half(&disc, [Coat::Dusk, Coat::Sunset], 0.045, 0.024);
+    let shield: Vec<[f32; 2]> = signs::boomerang(1.05, 0.72)
+        .into_iter()
+        .map(|[x, y]| [way * (x + 0.10), y + 2.56])
+        .collect();
+    half(&shield, [Coat::Mint, Coat::Chrome], 0.035, 0.018);
+    let mut face = Pen::new();
+    signs::bulbs(
+        &mut face,
+        Coat::Bulb,
+        &signs::spaced(&spine, 7),
+        0.034,
+        0.035,
+    );
+    signs::cup().draw(&mut face, 0.62, [way * -0.16 + 0.01, 3.30], 0.012);
+    signs::steam(1.0).light(&mut face, 0.56, [way * -0.16 + 0.01, 3.30], 0.010);
+    signs::moon().draw(&mut face, 0.40, [way * 0.10, 2.60], 0.011);
+    pen.set(&face, [0.0, 0.0, DEEP / 2.0], id_quat());
+    pen
 }

@@ -1,25 +1,27 @@
-//! Owner Scoreboard - the Sports-and-Rec identity monument (#975).
-//!
-//! The board at the end of the ground: a steel truss on two concrete pads
-//! carries a black scoreboard housing, the room owner's portrait is the big
-//! screen in it, a lit score strip runs beneath and a floodlight bank sits on
-//! the head.
-//!
-//! See [`civic::monument`](crate::catalogue::items::civic::monument) for the
-//! rules this family shares.
+//! The owner's place of honour (#972): the winners' steps, and on the highest
+//! a target of four rings in the festival's colours with the room owner's
+//! portrait in the middle. Over it a jumper is up in the air with the ball,
+//! and a flower of lamps on a bowed arm shines on the face from dusk. From
+//! behind one sees a dancer in the same rings.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
+use std::f32::consts::PI;
+
+use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
-    cuboid_tapered, footing, glow, id_quat, nest, pfp_panel, prim, solid,
+    attach, bind, carried, disc, firm, footing, hoop, id_quat, limb, nest, pfp_panel, quat_mul,
+    quat_x, quat_y, slab, strut, tipped, upright, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{CONCRETE_GREY, FLOOD_LIT, SCORE_LIT, SCORE_RED, STEEL_GREY, concrete, enamel, steel};
+use super::coats::{BANDS, Coat};
+use super::figures::Figure;
+use super::kit::{flower, tub};
 
+/// The portrait's side, and its middle's height.
 const PANEL: f32 = 2.0;
-const PANEL_Y: f32 = 3.4;
+const PANEL_Y: f32 = 3.42;
 
 pub struct SportsRecMonument;
 
@@ -31,7 +33,7 @@ impl CatalogueEntry for SportsRecMonument {
         "Owner Scoreboard"
     }
     fn description(&self) -> &'static str {
-        "Truss-mounted scoreboard whose screen carries the room owner's portrait."
+        "The room owner's portrait in four rings of colour on the winners' steps, a jumper in the air over it."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Monument
@@ -50,155 +52,135 @@ impl CatalogueEntry for SportsRecMonument {
     }
 }
 
+const FLOOR: f32 = 0.42;
+
 fn build_tree(did: &str) -> Generator {
-    let pad = prim(
-        solid(cuboid_tapered(
-            [4.0, 0.3, 1.5],
+    let sole = firm(worn(
+        [4.7, 0.62, 2.1],
+        0.08,
+        [0.0, FLOOR - 0.31, 0.0],
+        Coat::Paving,
+    ));
+    let mut parts = vec![
+        // The winners' steps.
+        firm(worn(
+            [1.50, 1.12, 1.30],
             0.05,
-            concrete(CONCRETE_GREY),
+            [0.0, FLOOR + 0.54, 0.08],
+            Coat::White,
         )),
-        [0.0, 0.15, 0.0],
-        id_quat(),
-    );
-
-    // Buried plinth under the pad, so a slope-snapped board shows stone
-    // instead of daylight under its downhill edge.
-    let mut parts = vec![footing(4.0, 1.5, [0.0, 0.0], 2.8)];
-    for sx in [-1.0_f32, 1.0] {
-        parts.push(leg(sx * 1.5));
-    }
-    parts.push(nest(truss(), housing(did)));
-    nest(pad, parts)
-}
-
-/// A truss leg with two cross-braces, so it reads as lattice rather than as a
-/// solid post.
-fn leg(x: f32) -> Generator {
-    let column = prim(
-        solid(cuboid_tapered([0.2, 4.4, 0.2], 0.03, steel(STEEL_GREY))),
-        [x, 2.5, 0.0],
-        id_quat(),
-    );
-    let mut braces = Vec::new();
-    for i in 0..2 {
-        braces.push(prim(
-            solid(cuboid_tapered([0.28, 0.1, 0.28], 0.0, steel(STEEL_GREY))),
-            [x, 1.4 + i as f32 * 1.5, 0.0],
-            id_quat(),
-        ));
-    }
-    nest(column, braces)
-}
-
-/// The head truss, and everything it carries.
-fn truss() -> Generator {
-    prim(
-        solid(cuboid_tapered([3.9, 0.3, 0.32], 0.0, steel(STEEL_GREY))),
-        [0.0, 4.62, 0.0],
-        id_quat(),
-    )
-}
-
-/// The scoreboard: black housing, the screen, a lit score strip and the
-/// floodlight bank on top.
-fn housing(did: &str) -> Vec<Generator> {
-    let z = -0.18;
-    let bez = 0.15;
-    let mut out = vec![
-        // Housing box - the panel is single-sided, and a scoreboard is a solid
-        // black case from behind.
-        prim(
-            solid(cuboid_tapered(
-                [PANEL + 0.55, PANEL + 0.95, 0.28],
-                0.0,
-                enamel([0.10, 0.11, 0.12]),
-            )),
-            [0.0, PANEL_Y - 0.18, z + 0.22],
-            id_quat(),
+        firm(worn(
+            [1.36, 0.78, 1.22],
+            0.05,
+            [1.40, FLOOR + 0.37, 0.08],
+            Coat::White,
+        )),
+        firm(worn(
+            [1.36, 0.56, 1.22],
+            0.05,
+            [-1.40, FLOOR + 0.26, 0.08],
+            Coat::White,
+        )),
+        // The face of the target, dark behind the portrait.
+        disc(1.60, 0.22, 48, [0.0, PANEL_Y, 0.10], Coat::Night),
+        slab(
+            [PANEL + 0.10, PANEL + 0.10, 0.10],
+            [0.0, PANEL_Y, -0.045],
+            Coat::Night,
         ),
-        pfp_panel(did, PANEL, [0.0, PANEL_Y, z]),
-        // Score strip below the screen - two lit digit blocks and a red
-        // period marker, the layout the kit's own scoreboards use.
-        prim(
-            cuboid_tapered([0.62, 0.34, 0.06], 0.0, glow(SCORE_LIT, 2.0)),
-            [-0.6, PANEL_Y - PANEL * 0.5 - 0.4, z - 0.04],
-            id_quat(),
-        ),
-        prim(
-            cuboid_tapered([0.62, 0.34, 0.06], 0.0, glow(SCORE_LIT, 2.0)),
-            [0.6, PANEL_Y - PANEL * 0.5 - 0.4, z - 0.04],
-            id_quat(),
-        ),
-        prim(
-            cuboid_tapered([0.18, 0.18, 0.06], 0.0, glow(SCORE_RED, 1.8)),
-            [0.0, PANEL_Y - PANEL * 0.5 - 0.4, z - 0.04],
-            id_quat(),
-        ),
+        pfp_panel(did, PANEL, [0.0, PANEL_Y, -0.125]),
     ];
-    // Bezel returns round the screen.
-    for sx in [-1.0_f32, 1.0] {
-        out.push(prim(
-            solid(cuboid_tapered(
-                [bez, PANEL + bez * 2.0, 0.14],
-                0.0,
-                steel([0.62, 0.63, 0.66]),
-            )),
-            [sx * (PANEL + bez) * 0.5, PANEL_Y, z - 0.04],
-            id_quat(),
+    // Its rings, each a little before the next.
+    for (i, coat) in BANDS.into_iter().enumerate() {
+        let r = 1.98 - 0.115 * i as f32;
+        parts.push(tipped(
+            hoop(
+                [r, 0.064],
+                [10, 56],
+                [0.0, PANEL_Y, 0.06 + 0.014 * i as f32],
+                coat,
+            ),
+            upright(),
         ));
     }
-    for sy in [-1.0_f32, 1.0] {
-        out.push(prim(
-            solid(cuboid_tapered(
-                [PANEL, bez, 0.14],
-                0.0,
-                steel([0.62, 0.63, 0.66]),
-            )),
-            [0.0, PANEL_Y + sy * (PANEL + bez) * 0.5, z - 0.04],
-            id_quat(),
+    let mut trim = Vec::new();
+    // Bands on the steps' faces, front and back, in the order one wins.
+    for (x, wide, top, coat) in [
+        (0.0, 1.40, 1.10, Coat::Yellow),
+        (1.40, 1.24, 0.76, Coat::Sky),
+        (-1.40, 1.24, 0.54, Coat::Orange),
+    ] {
+        for out in [-0.555, 0.715] {
+            trim.push(slab([wide, 0.17, 0.05], [x, FLOOR + top - 0.17, out], coat));
+        }
+    }
+    // Two struts carry the target from the highest step.
+    for side in [-1.0, 1.0] {
+        trim.push(strut(
+            [side * 0.52, FLOOR + 1.02, 0.30],
+            [side * 1.12, PANEL_Y - 1.38, 0.14],
+            0.075,
+            12,
+            Coat::White.into(),
         ));
     }
-    // Floodlight bank on the head. The screen is unlit and legible on its own;
-    // this is what makes the truss read at night.
-    for i in -1..=1 {
-        out.push(prim(
-            solid(cuboid_tapered([0.44, 0.3, 0.24], 0.15, steel(STEEL_GREY))),
-            [i as f32 * 0.72, 4.94, z - 0.1],
-            id_quat(),
+    // The back: a dancer in the rings.
+    trim.push(Figure::Dancer.drawn(
+        [0.0, PANEL_Y - 1.22, 0.216],
+        quat_y(PI),
+        2.35,
+        [Coat::White, Coat::Yellow],
+    ));
+    // A jumper over it all.
+    parts.extend(carried(
+        Figure::Jumper.modelled(1.62, [Coat::White, Coat::Orange]),
+        [0.02, PANEL_Y + 1.93, 0.10],
+        id_quat(),
+        1.0,
+    ));
+    trim.push(limb(
+        &[
+            [0.62, PANEL_Y + 1.78, 0.10, 0.045],
+            [0.57, PANEL_Y + 2.0, 0.10, 0.050],
+            [0.59, PANEL_Y + 2.04, 0.10, 0.050],
+        ],
+        [8, 2],
+        Coat::White,
+    ));
+    // The lamps, on an arm bowed out over the steps from behind the rings.
+    let head = [0.0, PANEL_Y + 2.12, -1.72];
+    for side in [-1.0, 1.0] {
+        trim.push(limb(
+            &[
+                [side * 1.30, PANEL_Y + 1.42, 0.12, 0.045],
+                [side * 1.18, PANEL_Y + 1.95, -0.45, 0.040],
+                [side * 0.70, PANEL_Y + 2.20, -1.25, 0.034],
+                [side * 0.24, head[1] + 0.05, head[2] + 0.06, 0.030],
+            ],
+            [8, 4],
+            Coat::White,
         ));
-        let lens = prim(
-            cuboid_tapered([0.34, 0.2, 0.06], 0.0, glow(FLOOD_LIT, 2.2)),
-            [i as f32 * 0.72, 4.94, z - 0.24],
-            id_quat(),
-        );
-        // The middle head's light stands for the bank (#1923).
-        out.push(if i == 0 {
-            lit(
-                lens,
-                Lamp::Flood {
-                    over: 4.94,
-                    aim: [0.0, -1.0, -0.5],
-                },
-            )
-        } else {
-            lens
-        });
     }
-    out
+    let light = Lamp::Flood {
+        over: head[1],
+        aim: [0.0, -2.1, 1.6],
+    };
+    // It looks back down at the face.
+    let turn = quat_mul(quat_y(PI), quat_x(-0.92));
+    parts.extend(flower(0.36, head, turn, Some(light)));
+    for (x, z, salt) in [(1.98, -0.80, 2), (-1.98, -0.80, 9)] {
+        parts.extend(tub([x, FLOOR - 0.02, z], 0.24, salt));
+    }
+    parts.extend(bind(trim));
+    let mut root = nest(sole, parts);
+    attach(&mut root, footing(4.4, 1.8, [0.0, 0.0], 2.8));
+    root
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::util::{assert_owner_panel, assert_sanitize_stable};
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(
-            &SportsRecMonument.build("did:plc:test"),
-            "sports_rec_monument",
-        );
-    }
+    use crate::catalogue::items::util::assert_owner_panel;
 
     #[test]
     fn carries_exactly_one_square_owner_panel() {

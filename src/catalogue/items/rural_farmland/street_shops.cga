@@ -1,0 +1,7 @@
+// Shop windows, read after street_boards.cga by the houses that have them:
+// glass over a panelled foot, p metres to a window.
+
+Shops(p) --> when(scope.x < p): ShopB | else: Repeat(X, p) { ShopB }
+ShopB --> Split(X) { .18: Jamb | ~1: ShopC | .18: Jamb }
+ShopC --> Split(Y) { .5: Panel | .08: Sill | ~1: ShopGlazing | .1: Sill | .45: Glazing | .1: Sill }
+Panel --> Extrude(WallD - .02) A(0)

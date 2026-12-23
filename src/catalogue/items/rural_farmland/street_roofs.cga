@@ -1,0 +1,9 @@
+// The farm street's roofs, read after street_boards.cga by all of its
+// houses: tin, slates or shakes by the fit, a gable's end, a gable's window.
+
+Lid --> LidOf((Frontage/4 + Storeys + Depth) % 3)
+LidOf(i) --> when(i == 0): Mat("Tin") I("Roof") | when(i == 1): Mat("Slat") I("Roof") | else: Mat("Shak") I("Roof")
+GabP --> I("Wall")
+Gwin(x, y) --> Split(Z) { ~1: B(x - .55, y - .1, -.02, 1.1, 1.3, .12) | ~1: GwP(x - .43, y) }
+GwP(x, y) --> Translate(x, y, .105) Size(.86, 1.08, 0) Thin
+Thin --> 42% Extrude(.03) Comp(Faces) { Back: PaneCard | Front: LitRoom | _: NIL } | 58% Extrude(.03) Comp(Faces) { Back: PaneCard | Front: DarkRoom | _: NIL }

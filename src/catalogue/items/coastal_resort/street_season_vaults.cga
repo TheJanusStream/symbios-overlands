@@ -1,0 +1,8 @@
+// The season's vaults (street_season.rs, `season_rules!`), read after
+// street_season_gables.cga.
+
+// -- a vault d deep behind such a gable, in scales, open to neither end --
+Vlt(x,y,a,b,d) --> Split(Z) { ~1:VlT(x,y,a,b,d)|~1:HE(x,y,.3 - d,a,b)|~1:VlW(x,y,.33 - d,a + .14,b + .14) }
+VlW(x,y,z,a,b) --> Mat("White") HE(x,y,z,a,b)
+VlT(x,y,a,b,d) --> Translate(x - a,y + b,.46 - d) Rotate(1,1,0,0) Size(2*a,d - .8,2*b) VlM
+VlM --> when(Frontage % 8 + Depth % 2 == 1): Mat("Rose") I("Tube") | else: Mat("Scales") I("Tube")

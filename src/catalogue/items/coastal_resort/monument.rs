@@ -1,31 +1,24 @@
-//! Owner Boardwalk Sign - the Coastal-Resort identity monument (#975).
-//!
-//! The painted board at the head of a pier: two creosoted pilings on a
-//! concrete kerb carry a white-framed sign, the room owner's portrait fills
-//! it, a striped canvas valance shades it and a life ring and a string lamp
-//! hang off the frame.
-//!
-//! See [`civic::monument`](crate::catalogue::items::civic::monument) for the
-//! rules this family shares.
+//! Coastal Resort monument - the owner's picture as the pearl of a great
+//! scallop (#972). The shell stands upright out of a round basin with foam on
+//! its water; before it, on a white pedestal with a band of waves, the
+//! picture in a frame set with pearls, and a sea-horse on a rock to either
+//! side that looks up at it.
+
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::catalogue::items::fx::light::{Lamp, lit};
-use std::f32::consts::FRAC_PI_2;
-
 use crate::catalogue::items::util::{
-    cuboid_tapered, cylinder_tapered, footing, glow, id_quat, nest, pfp_panel, prim, quat_x, solid,
-    torus,
+    attach, boss, cut_round, firm, footing_disc, id_quat, nest, pfp_panel, quat_x, quat_y, slab,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    AWNING_RED, AWNING_WHITE, BUOY_RED, DECK_PALE, LAMP_WARM, PILING_GREY, canvas, concrete,
-    enamel, plank,
-};
-
-const PANEL: f32 = 1.9;
-const PANEL_Y: f32 = 3.05;
+use super::coats::{CORAL, Coat, Hue, TURQUOISE, WHITE};
+use super::domes::finial;
+use super::figures::sea_horse;
+use super::fx;
+use super::icing::{Icing, bound, knob, row, scallops, shell, starfish, waves};
 
 pub struct CoastalResortMonument;
 
@@ -34,10 +27,10 @@ impl CatalogueEntry for CoastalResortMonument {
         "coastal_resort_monument"
     }
     fn name(&self) -> &'static str {
-        "Owner Boardwalk Sign"
+        "Owner Scallop"
     }
     fn description(&self) -> &'static str {
-        "Piling-mounted boardwalk sign under a striped valance, showing the room owner."
+        "A great pink scallop out of a basin, the owner's picture its pearl, two sea-horses beside it."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Monument
@@ -51,169 +44,222 @@ impl CatalogueEntry for CoastalResortMonument {
             min_spawn_dist: 8.0,
         }
     }
+
     fn build(&self, local_did: &str) -> Generator {
         build_tree(local_did)
     }
 }
 
+/// The picture: how big, how high its middle, and where its face is.
+const SIDE: f32 = 1.70;
+const MIDDLE: f32 = 2.30;
+const FACE: f32 = -0.62;
+/// The basin: to its rim's outside, the rim's top, the water in it.
+const BASIN: [f32; 3] = [2.34, 0.50, 0.37];
+/// The great shell: its hinge's height and depth, its reach, its ribs.
+const HINGE: [f32; 2] = [0.92, -0.02];
+const REACH: f32 = 3.16;
+const RIBS: usize = 13;
+
+/// The frame about the picture, its middle the origin, its face the front.
+fn frame() -> Icing {
+    let r = SIDE / 2.0;
+    let mut w = Icing::new();
+    let mut side = Icing::new();
+    // One side of it, along X, below the middle.
+    side.block(WHITE, [2.0 * r + 0.413, 0.21, 0.16], [0.0, -r - 0.105, 0.0]);
+    side.block(
+        TURQUOISE,
+        [2.0 * r + 0.06, 0.035, 0.18],
+        [0.0, -r - 0.016, 0.0],
+    );
+    side.block(
+        Coat::Gold,
+        [2.0 * r + 0.46, 0.04, 0.12],
+        [0.0, -r - 0.215, 0.012],
+    );
+    let pearl = knob(Coat::Bulb, 0.040);
+    side.set(&row(&pearl, 9, 0.205), [0.0, -r - 0.115, -0.085], id_quat());
+    // A little shell on its corner.
+    side.set(
+        &shell(0.27, 7, [CORAL, Coat::Paint(Hue::Shell)], Coat::Gold),
+        [r + 0.03, -r - 0.03, -0.10],
+        crate::catalogue::items::util::quat_z(-PI * 0.75),
+    );
+    // Two of them a hair back: they meet at the corners.
+    for i in 0..4 {
+        let turn = crate::catalogue::items::util::quat_z(FRAC_PI_2 * i as f32);
+        w.set(&side, [0.0, 0.0, 0.003 * (i % 2) as f32], turn);
+    }
+    w
+}
+
 fn build_tree(did: &str) -> Generator {
-    let kerb = prim(
-        solid(cuboid_tapered(
-            [3.6, 0.3, 1.4],
-            0.06,
-            concrete([0.74, 0.72, 0.66]),
-        )),
-        [0.0, 0.15, 0.0],
+    let [rim, top, water] = BASIN;
+    // The basin, turned in one: a step, the wall, the rim, its hollow.
+    let root = firm(cut_round(
+        &[
+            (0.0, -0.35),
+            (rim + 0.22, -0.35),
+            (rim + 0.22, 0.14),
+            (rim - 0.10, 0.16),
+            (rim - 0.10, top - 0.13),
+            (rim, top - 0.10),
+            (rim, top),
+            (rim - 0.26, top),
+            (rim - 0.26, water - 0.03),
+            (0.0, water - 0.03),
+        ],
+        40,
+        [0.0; 3],
+        WHITE,
+    ));
+    let mut parts = vec![cut_round(
+        &[
+            (0.0, 0.0),
+            (rim - 0.25, 0.0),
+            (rim - 0.25, 0.03),
+            (0.0, 0.03),
+        ],
+        40,
+        [0.0, water - 0.028, 0.0],
+        Coat::Water,
+    )];
+    // Tongues round the basin, foam on its water.
+    let n = 32;
+    let near = (rim - 0.075) * (PI / n as f32).cos();
+    let mut one = Icing::new();
+    one.set(
+        &scallops(2.0 * near * (PI / n as f32).tan(), 0.17, 1, [TURQUOISE; 2]),
+        [0.0, top - 0.115, -near],
         id_quat(),
     );
+    let mut round = Icing::new();
+    round.round(&one, n, 0.0);
+    let mut crest = Icing::new();
+    crest.set(
+        &waves(Coat::Foam, 0.62, 0.17, 2),
+        [0.0, water + 0.07, -rim + 0.42],
+        quat_x(-0.35),
+    );
+    round.round(&crest, 14, 0.1);
+    parts.push(round.here());
 
-    let mut parts = Vec::new();
-    for sx in [-1.0_f32, 1.0] {
-        parts.push(piling(sx * 1.4));
+    // The pedestal.
+    let deep = 0.94;
+    let mid = FACE + 0.10 + deep / 2.0;
+    let foot = MIDDLE - SIDE / 2.0 - 0.24;
+    parts.push(firm(slab(
+        [2.10, foot - 0.30, deep],
+        [0.0, 0.30 + (foot - 0.30) / 2.0, mid],
+        Coat::Stucco(Hue::Cream),
+    )));
+    for (y, high, more) in [(0.44, 0.16, 0.20), (foot - 0.045, 0.10, 0.22)] {
+        parts.push(slab([2.10 + more, high, deep + more], [0.0, y, mid], WHITE));
     }
-    parts.push(nest(head_rail(), sign(did)));
-    parts.push(life_ring(-1.4));
-    parts.push(string_lamp(1.4));
-    // Buried footing under the kerb, sized to the drop this footprint spans
-    // (#1009) - authored around y=0 and rebased by `nest` like every other
-    // child.
-    parts.push(footing(3.6, 1.4, [0.0, 0.0], 2.6));
-    nest(kerb, parts)
-}
+    let mut bands = Icing::new();
+    let band = waves(TURQUOISE, 1.98, 0.27, 6);
+    for (f, turn) in [(-1.0, 0.0), (1.0, PI)] {
+        bands.set(&band, [0.0, 0.76, f * (deep / 2.0 + 0.008)], quat_y(turn));
+    }
+    let short = waves(TURQUOISE, 0.80, 0.27, 2);
+    for e in [-1.0, 1.0] {
+        bands.set(&short, [e * 1.058, 0.76, 0.0], quat_y(-e * FRAC_PI_2));
+    }
+    parts.push(bands.part([0.0, 0.0, mid], id_quat()));
 
-/// A round creosoted piling - round, because a resort pier's are, and a square
-/// post would read as a fence.
-fn piling(x: f32) -> Generator {
-    let pile = prim(
-        solid(cylinder_tapered(0.17, 4.4, 12, 0.07, plank(PILING_GREY))),
-        [x, 2.5, 0.0],
+    // The great shell, and a bulb at the end of every rib.
+    let [hy, hz] = HINGE;
+    let mut great = Icing::new();
+    great.set(
+        &shell(REACH, RIBS, [WHITE, Coat::Paint(Hue::Shell)], Coat::Gold),
+        [0.0, hy, hz],
         id_quat(),
     );
-    nest(
-        pile,
-        vec![prim(
-            solid(cylinder_tapered(
-                0.2,
-                0.12,
-                12,
-                0.3,
-                enamel([0.86, 0.86, 0.84]),
-            )),
-            [x, 4.74, 0.0],
+    for i in 0..RIBS {
+        let a = -1.28 + 2.56 * (i as f32 + 0.5) / RIBS as f32;
+        let far = REACH * (1.0 - 0.20 * (a / 1.28).powi(2)) + 0.06;
+        great.set(
+            &knob(Coat::Bulb, 0.075),
+            [far * a.sin(), hy + far * a.cos(), hz],
             id_quat(),
-        )],
-    )
-}
+        );
+    }
+    parts.push(great.here());
+    // A solid heart behind it, and a buttress of two scrolls at its back.
+    parts.push(firm(slab(
+        [1.5, 1.6, 0.20],
+        [0.0, foot + 0.80, hz + 0.04],
+        WHITE,
+    )));
+    parts.push(starfish(0.62, Coat::Gold).part([0.0, 2.10, hz + 0.18], quat_y(PI)));
+    parts.push(finial([0.0, hy + REACH + 0.02, hz], 0.62));
 
-/// The head rail across the pilings, and everything it carries.
-fn head_rail() -> Generator {
-    prim(
-        solid(cuboid_tapered([3.4, 0.24, 0.26], 0.0, plank(DECK_PALE))),
-        [0.0, 4.5, 0.0],
-        id_quat(),
-    )
-}
+    // The picture's back and its frame.
+    parts.push(firm(slab(
+        [SIDE + 0.30, SIDE + 0.30, 0.13],
+        [0.0, MIDDLE, FACE + 0.085],
+        Coat::Dark,
+    )));
+    parts.push(frame().part([0.0, MIDDLE, FACE + 0.02], id_quat()));
 
-/// The sign board: plank backing, portrait, white frame, striped valance.
-fn sign(did: &str) -> Vec<Generator> {
-    let z = -0.15;
-    let fr = 0.15;
-    let mut out = vec![
-        // Plank backing - the panel is single-sided, and a boardwalk sign is
-        // a solid board seen from both sides of the pier.
-        prim(
-            solid(cuboid_tapered(
-                [PANEL + 0.5, PANEL + 0.5, 0.1],
-                0.0,
-                plank(DECK_PALE),
-            )),
-            [0.0, PANEL_Y, z + 0.07],
-            id_quat(),
-        ),
-        pfp_panel(did, PANEL, [0.0, PANEL_Y, z]),
-    ];
-    // Striped canvas valance over the board, on the head rail.
-    for (i, x) in [-1.2_f32, -0.4, 0.4, 1.2].iter().enumerate() {
-        let (a, b) = if i % 2 == 0 {
-            (AWNING_RED, AWNING_WHITE)
-        } else {
-            (AWNING_WHITE, AWNING_RED)
-        };
-        out.push(prim(
-            solid(cuboid_tapered([0.8, 0.42, 0.7], 0.0, canvas(a, b))),
-            [*x, 4.28, z - 0.35],
-            id_quat(),
+    for e in [-1.0, 1.0] {
+        // A rock in the water, a sea-horse on it.
+        let at = [e * 1.56, water - 0.02, -0.62];
+        parts.push(firm(boss(
+            [0.36, 0.30, 0.34],
+            [6, 12],
+            at,
+            Coat::Stucco(Hue::Cream),
+        )));
+        let yaw = if e < 0.0 { 0.35 } else { PI - 0.35 };
+        parts.extend(sea_horse(
+            [at[0], at[1] + 0.27, at[2]],
+            yaw,
+            1.42,
+            Hue::Turquoise,
+            Coat::Gold,
         ));
     }
-    // White signwriter's frame.
-    for sx in [-1.0_f32, 1.0] {
-        out.push(prim(
-            solid(cuboid_tapered(
-                [fr, PANEL + fr * 2.0, 0.13],
-                0.0,
-                enamel(AWNING_WHITE),
-            )),
-            [sx * (PANEL + fr) * 0.5, PANEL_Y, z - 0.03],
-            id_quat(),
-        ));
-    }
-    for sy in [-1.0_f32, 1.0] {
-        out.push(prim(
-            solid(cuboid_tapered([PANEL, fr, 0.13], 0.0, enamel(AWNING_WHITE))),
-            [0.0, PANEL_Y + sy * (PANEL + fr) * 0.5, z - 0.03],
-            id_quat(),
-        ));
-    }
-    out
-}
-
-/// A life ring hung on one piling - the prop that says seaside at a glance.
-fn life_ring(x: f32) -> Generator {
-    prim(
-        solid(torus(0.09, 0.32, enamel(BUOY_RED))),
-        [x, 1.6, -0.28],
-        quat_x(FRAC_PI_2),
-    )
-}
-
-/// A festoon lamp on the other piling. The board is unlit and reads on its
-/// own; this is what keeps the timber and canvas alive at dusk.
-fn string_lamp(x: f32) -> Generator {
-    let bracket = prim(
-        solid(cuboid_tapered(
-            [0.34, 0.07, 0.07],
-            0.0,
-            enamel([0.9, 0.9, 0.88]),
-        )),
-        [x - 0.2, 3.9, -0.2],
-        id_quat(),
+    // The pearl: a globe of milk glass in an open shell at the picture's foot.
+    let pearl = [0.0, water + 0.26, -1.42];
+    let mut cup = Icing::new();
+    cup.round(
+        &{
+            let mut leaf = Icing::new();
+            leaf.stump(
+                Coat::Paint(Hue::Shell),
+                [0.24, 0.36, 0.05],
+                [0.0, 0.03, -0.27],
+                crate::catalogue::items::util::quat_mul(quat_x(-0.85), quat_x(PI)),
+                0.7,
+            );
+            leaf
+        },
+        9,
+        TAU / 18.0,
     );
-    nest(
-        bracket,
-        vec![lit(
-            prim(
-                solid(cylinder_tapered(0.15, 0.28, 10, -0.3, glow(LAMP_WARM, 1.7))),
-                [x - 0.38, 3.78, -0.2],
-                id_quat(),
-            ),
-            Lamp::Bulb { over: 3.8 },
-        )],
-    )
+    cup.stump(WHITE, [0.24, 0.16, 0.24], [0.0, 0.03, 0.0], id_quat(), 0.4);
+    parts.push(cup.part([pearl[0], water, pearl[2]], id_quat()));
+    parts.push(lit(
+        boss([0.20; 3], [8, 12], pearl, Coat::Globe),
+        Lamp::Bulb { over: 0.6 },
+    ));
+
+    let mut parts = bound(parts);
+    parts.push(pfp_panel(did, SIDE, [0.0, MIDDLE, FACE]));
+    let mut root = nest(root, parts);
+    attach(&mut root, footing_disc(2.3, 2.6));
+    root.audio = fx::sea_breeze();
+    root
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::util::{assert_owner_panel, assert_sanitize_stable};
+    use crate::catalogue::items::util::assert_owner_panel;
 
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(
-            &CoastalResortMonument.build("did:plc:test"),
-            "coastal_resort_monument",
-        );
-    }
-
+    /// One square picture of the owner, at eye height, nothing before it.
     #[test]
     fn carries_exactly_one_square_owner_panel() {
         assert_owner_panel(&CoastalResortMonument, "did:plc:test");

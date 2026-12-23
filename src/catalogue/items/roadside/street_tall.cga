@@ -1,0 +1,39 @@
+// What the hotel and the lodge share, read after street_strip.cga: storeys of
+// three sorts, a round tower of glass brick, and a fin with a picture on it.
+
+// -- a storey: m 0 a gallery with a door to every room, 1 ribbons of glass over the sunset's stripes, 2 panels like a checkerboard --
+Upper(c,m)-->Repeat(Y,FloorH){Lev(c,m)}
+Lev(c,m)-->LevN(c,m,split.i)
+LevN(c,m,j)-->when(m==0):Gal(c+j)|when(m==1):Rib|else:Repeat(X,Bay){Chq(c+j)}
+Gal(c)-->Extrude(0.001) Split(Z){~1:GalW(c)|~1:Rail(c,scope.x)}
+GalW(c)-->Size(scope.x,scope.y,0) Repeat(X,Bay*1.46){Room(c)}
+Room(c)-->RoomN(c+split.i)
+RoomN(c)-->Split(X){0.3:Wall|1:RmD(c)|0.35:Wall|~1:RmW|0.3:Wall}
+RmD(c)-->Split(Y){0.2:Wall|2.1:Leaf(c)|~1:Wall}
+RmW-->Split(Y){0.8:Wall|1.45:Win|~1:Wall}
+Rail(c,w)-->Translate(0,0,WallD) Split(Z){~1:BW(0.012,-0.03,-0.05,w-0.024,0.2,1.2)|~1:BI(c,0.02,0.24,1.05,w-0.04,0.5,0.06)|~1:BS(0.006,0.16,1.03,w-0.012,0.05,0.13)|~1:BS(0.006,0.96,1.02,w-0.012,0.08,0.115)
+    |~1:BS(0.01,0.1,1,0.08,0.9,0.1)|~1:BS(w-0.09,0.1,1,0.08,0.9,0.1)|~1:BS(w/2-0.04,0.1,1,0.08,0.9,0.1)}
+Rib-->Extrude(0.001) Split(Z){~1:RibW|~1:RibL(scope.x)}
+RibW-->Size(scope.x,scope.y,0) Split(Y){0.8:Wall|0.1:Sill|1.45:RibR|~1:Wall}
+RibR-->Repeat(X,Bay*0.65){RibG}
+RibG-->Split(X){~1:Glazing|0.14:Post}
+RibL(w)-->Translate(0,0,WallD-0.02) Split(Z){~1:Lines(0.16,0,w)|~1:BW(0.01,2.33,-0.03,w-0.02,0.12,0.6)}
+Chq(c)-->ChqN(c+split.i)
+ChqN(c)-->Split(X){~1:ChqB(c)|0.16:Post}
+ChqB(c)-->Split(Y){0.95:Pan(c)|0.08:Sill|~1:Glazing|0.3:Wall}
+
+// -- the tower: glass brick between cream rings, three fins and a star on its cap --
+Tower(x,h)-->Split(Z){~1:TowG(x,h)|~1:TowF(x)|~1:TowR(x-1.18,h)|~1:Cap(x,h+1.9)}
+TowG(x,h)-->Mat("G") C(x,GroundH-0.1,0,1.1,h-GroundH+2,0)
+TowF(x)-->Mat("W") U(x,GroundH-0.75,0,1.32,0.66,0.3)
+TowR(x,h)-->Translate(x,GroundH+0.65,-1.18) Size(2.36,h-GroundH+1,0.001) Repeat(Y,1){TowS}
+TowS-->Size(2.36,0.08,2.36) Mat("W") I("Tube")
+Cap(x,y)-->Split(Z){~1:CW(x,y,0,1.32,0.2,0)|~1:CH(x,y+0.19,0,1,0.3,0.4)|~1:BH(x-0.5,y+0.1,-0.75,0.1,1,1.6)|~1:BW(x-0.05,y+0.1,-0.85,0.1,1.8,1.9)|~1:BH(x+0.4,y+0.1,-0.75,0.1,1,1.6)
+    |~1:CS(x,y+1.8,0.1,0.06,1.25,0)|~1:Sput(x,y+3.1,0.1,0.95)}
+// the fin, a stripe of pink light on both sides, and its picture
+Fin(c,x,h)-->Split(Z){~1:BH(x-0.16,GroundH+0.3,-0.1,0.32,h-GroundH+2.2,1.6)|~1:BN(x-0.2,GroundH+0.8,0.5,0.4,h-GroundH+0.4,0.12)|~1:BS(x-0.18,GroundH+0.2,1.46,0.36,h-GroundH+2.4,0.12)
+    |~1:Disc(c,x,h+1.7,1.7,1.35)}
+// the door at the foot of either
+Door(c)-->Split(Y){GroundH:DoorG(c)|~1:Wall}
+DoorG(c)-->Split(X){~1:Wall|1.2:DoorE(c)|~1:Wall}
+DoorE(c)-->Split(Y){0.5:Step|2.2:Leaf(c)|~1:Wall}

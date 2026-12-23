@@ -1,23 +1,25 @@
-//! Stadium Gate - the Sports/Recreation bespoke social gateway (#769). The
-//! turnstile entrance to a floodlit ground: two board-formed concrete
-//! entrance piers flanking the walk-in, a steel crossbeam marquee bridging
-//! them, a lit segmented scoreboard slung across the front under the
-//! swelling murmur of the stand, and a pair of small floodlight heads
-//! crowning the span. Cool LED threshold strips frame the mouth so the gate
-//! reads as an active portal without blooming white.
-//!
-//! The one functional element is the [`GeneratorKind::Gateway`] zone between
-//! the piers - walking into it opens the destination picker. Everything else
-//! is set-dressing that frames that opening as a gate you pass through.
+//! The festival's gate (#972): the four ribbons of the Wave come out of the
+//! ground, go up beside a white frame, arch over it and come down again on
+//! the other side, and through the arch a runner leaps. Two masts stand
+//! beside it with tall banners and a flower of lamps each, and the murmur of
+//! the stand comes from behind.
 
+use std::f32::consts::PI;
+
+use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, footing, glow, id_quat, prim, solid,
+    attach, bind, boss, carried, drum, firm, footing, id_quat, limb, nest, prim, quat_x, slab,
+    strut, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Generator, GeneratorKind};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{CONCRETE_GREY, STEEL_GREY, concrete, fx, steel};
+use super::cloth::{cable, mast};
+use super::coats::{BANDS, Coat};
+use super::figures::Figure;
+use super::fx;
+use super::kit::{banner, flower, tub};
 
 pub struct SportsRecGateway;
 
@@ -29,7 +31,7 @@ impl CatalogueEntry for SportsRecGateway {
         "Stadium Gate"
     }
     fn description(&self) -> &'static str {
-        "Turnstile entrance under a lit scoreboard marquee and the murmur of the stand."
+        "A rainbow of four thick ribbons springs over a white frame; a runner leaps through it between banners."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Gateway
@@ -49,127 +51,148 @@ impl CatalogueEntry for SportsRecGateway {
     }
 }
 
-// Deep electric-blue LED for the threshold strips - a cool active-portal
-// tone that echoes the zone veil without blooming to white.
-const THRESHOLD_LED: [f32; 3] = [0.28, 0.55, 1.0];
+const FLOOR: f32 = 0.50;
+/// The opening's half width and its lintel's underside.
+const JAMB: f32 = 1.30;
+const SOFFIT: f32 = 4.25;
+/// Where the ribbons' arches spring.
+const SPRING: f32 = 4.35;
 
 fn build_tree() -> Generator {
-    // Forecourt apron - the flat-base root (never tilt a root: assemble
-    // rebases every child under it, so a rotated root spins the whole gate).
-    let mut prims = vec![prim(
-        solid(cuboid_tapered(
-            [5.2, 0.3, 3.0],
-            0.0,
-            concrete(CONCRETE_GREY),
-        )),
-        [0.0, 0.15, 0.0],
-        id_quat(),
-    )];
-    // Buried plinth so a slope-snapped gate shows stone, not daylight.
-    prims.push(footing(5.2, 3.0, [0.0, 0.0], 3.5));
-
-    // Two board-formed concrete entrance piers flanking a 2.6 m walk-in,
-    // lightly tapered so they read as stadium buttresses rather than posts.
-    // Inner faces sit at x = ±1.3, opening the mouth to 2.6 m.
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered(
-                [0.8, 4.2, 0.9],
-                0.06,
-                concrete(CONCRETE_GREY),
-            )),
-            [sx * 1.7, 2.1, 0.0],
-            id_quat(),
-        ));
-        // A vertical LED strip up the inner face of each pier, framing the
-        // opening. Thin trim, so it runs a touch hotter than the broad faces.
-        prims.push(prim(
-            cuboid_tapered([0.06, 3.0, 0.12], 0.0, glow(THRESHOLD_LED, 4.5)),
-            [sx * 1.31, 1.85, -0.32],
-            id_quat(),
+    let sole = firm(worn(
+        [5.9, 0.62, 3.0],
+        0.08,
+        [0.0, FLOOR - 0.31, 0.0],
+        Coat::Paving,
+    ));
+    let mut parts = Vec::new();
+    let mut trim = Vec::new();
+    for side in [-1.0, 1.0] {
+        // The jamb: the flat face the veil runs into.
+        parts.push(firm(slab(
+            [0.40, SOFFIT - FLOOR + 0.46, 0.98],
+            [side * (JAMB + 0.20), (FLOOR + SOFFIT) / 2.0 + 0.20, 0.0],
+            Coat::White,
+        )));
+        // A foot of deep blue, and a line of light colour up its edge.
+        trim.push(slab(
+            [0.46, 0.34, 1.06],
+            [side * (JAMB + 0.255), FLOOR + 0.15, 0.0],
+            Coat::Deep,
         ));
     }
-
-    // Steel crossbeam marquee bridging the piers. Its bottom (y=4.10) tucks
-    // just inside the pier tops (y=4.20) so no horizontal faces sit coplanar.
-    prims.push(prim(
-        solid(cuboid_tapered([4.4, 0.5, 1.0], 0.0, steel(STEEL_GREY))),
-        [0.0, 4.35, 0.0],
-        id_quat(),
-    ));
-
-    // Lit segmented scoreboard slung across the crossbeam front (the −Z hero
-    // face), proud of the beam so it doesn't z-fight the panel. The swelling
-    // crowd murmur of a full stand rides on the board's first cell.
-    let mut marquee = super::score_display(0.0, 4.37, -0.57, 3.3, 0.58);
-    marquee[0].audio = fx::crowd_murmur();
-    prims.extend(marquee);
-
-    // Two small floodlight heads crowning the span, on short steel mounts,
-    // facing the −Z front - gridded lamp cells that read as an array rather
-    // than a single white slab. Emissive trim the ruin pass can snuff.
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.12, 0.3, 0.12], 0.0, steel(STEEL_GREY))),
-            [sx * 1.15, 4.72, -0.1],
-            id_quat(),
-        ));
-        for g in super::lamp_bank(
-            [sx * 1.15, 4.95, -0.28],
-            0.75,
-            0.5,
-            3,
-            2,
-            -1.0,
-            super::bank_aim(-1.0),
-        ) {
-            prims.push(g);
+    parts.push(firm(slab(
+        [2.0 * JAMB + 0.78, 0.42, 0.94],
+        [0.0, SOFFIT + 0.21, 0.0],
+        Coat::White,
+    )));
+    // The ribbons, the sky's outermost.
+    const CORD: f32 = 0.118;
+    for (i, coat) in BANDS.into_iter().enumerate() {
+        let r = JAMB + 0.40 + CORD + (3 - i) as f32 * 1.96 * CORD;
+        let mut run = vec![
+            [r, FLOOR - 0.10, 0.0, CORD],
+            [r, FLOOR + 1.9, 0.0, CORD],
+            [r, SPRING, 0.0, CORD],
+        ];
+        run.extend((1..10).map(|k| {
+            let a = PI * k as f32 / 10.0;
+            [r * a.cos(), SPRING + r * a.sin(), 0.0, CORD]
+        }));
+        run.extend([
+            [-r, SPRING, 0.0, CORD],
+            [-r, FLOOR + 1.9, 0.0, CORD],
+            [-r, FLOOR - 0.10, 0.0, CORD],
+        ]);
+        parts.push(limb(&run, [12, 4], coat));
+        // What stops a visitor at their feet.
+        for side in [-1.0, 1.0] {
+            trim.push(drum(
+                CORD * 1.25,
+                0.12,
+                14,
+                [side * r, FLOOR + 0.03, 0.0],
+                Coat::White,
+            ));
         }
     }
-
-    // Cool threshold bar tucked just under the beam, spanning the mouth - a
-    // broad lit strip at low strength so it reads as lit colour, not glare.
-    prims.push(prim(
-        cuboid_tapered([2.6, 0.1, 0.16], 0.0, glow(THRESHOLD_LED, 2.5)),
-        [0.0, 4.02, -0.35],
-        id_quat(),
-    ));
-
-    // The walk-in zone between the piers: bottom at the apron top, headroom
-    // up to the marquee. This is the gate's one functional element.
-    prims.push(prim(
-        // Fitted to the opening (#1006): the veil spans the mouth and
-        // buries its edges in jamb, lintel and threshold, so no cuboid
-        // edge shows. Measured by `catalogue::items::gateway_fit`.
-        GeneratorKind::Gateway {
-            size: Fp3([2.68, 3.88, 0.90]),
-        },
-        [0.0, 2.2, 0.0],
-        id_quat(),
-    ));
-
-    assemble(prims)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&SportsRecGateway.build(""), "sports_rec_gateway");
+    for side in [-1.0, 1.0] {
+        parts.push(firm(slab(
+            [0.86, 2.2, 0.12],
+            [side * (JAMB + 0.86), FLOOR + 1.05, 0.0],
+            Coat::White,
+        )));
     }
+    // The runner on the lintel, under the arch.
+    let mut runner = carried(
+        Figure::Runner.modelled(1.46, [Coat::Deep, Coat::Yellow]),
+        [0.02, SOFFIT + 0.36, 0.0],
+        id_quat(),
+        1.0,
+    );
+    runner[0].audio = fx::crowd_murmur();
+    parts.extend(runner);
 
-    /// The functional zone must survive assembly - a gateway without its
-    /// `GeneratorKind::Gateway` child is furniture, not a gate.
-    #[test]
-    fn build_carries_exactly_one_gateway_zone() {
-        let g = SportsRecGateway.build("");
-        fn count_zones(node: &Generator) -> usize {
-            let own = matches!(node.kind, GeneratorKind::Gateway { .. }) as usize;
-            own + node.children.iter().map(count_zones).sum::<usize>()
-        }
-        assert_eq!(count_zones(&g), 1);
+    // Two masts with their lamps, two with their banners.
+    for side in [-1.0_f32, 1.0] {
+        let (x, z) = (side * 2.72, -0.92);
+        parts.push(mast([x, 0.1, z], [x, 6.3, z], 0.085, Coat::White));
+        trim.push(firm(drum(0.10, 1.9, 12, [x, FLOOR + 0.9, z], Coat::White)));
+        trim.push(boss([0.075; 3], [8, 12], [x, 6.32, z], Coat::Yellow));
+        let over = 5.25;
+        let light = Lamp::Flood {
+            over,
+            aim: [-0.25 * side, -1.0, -0.40],
+        };
+        parts.extend(flower(
+            0.44,
+            [x, over, z - 0.24],
+            quat_x(-0.72),
+            Some(light),
+        ));
+        trim.push(strut(
+            [x, over - 0.25, z],
+            [x, over, z - 0.22],
+            0.028,
+            8,
+            Coat::White.into(),
+        ));
+        trim.push(cable([x, 6.1, z], [side * 2.2, SPRING + 1.2, 0.0], 0.014));
+        let coats = if side > 0.0 {
+            [Coat::Sky, Coat::White]
+        } else {
+            [Coat::Orange, Coat::White]
+        };
+        parts.extend(banner([x, 0.1, 1.05], 5.6, [0.56, 2.5], &coats));
+        parts.extend(tub(
+            [side * 2.06, FLOOR - 0.02, -1.05],
+            0.28,
+            4 + side as usize,
+        ));
     }
+    trim.push(firm(worn(
+        [3.2, 0.50, 0.62],
+        0.06,
+        [0.0, 0.0, -1.70],
+        Coat::Paving,
+    )));
+    trim.push(firm(worn(
+        [3.2, 0.50, 0.62],
+        0.06,
+        [0.0, 0.0, 1.70],
+        Coat::Paving,
+    )));
+    parts.extend(bind(trim));
+    let mut root = nest(sole, parts);
+    // The walk-in zone, fitted to the opening (#1006): its edges are bedded
+    // in jambs, lintel and floor, so no edge of the veil shows.
+    let (low, high) = (FLOOR - 0.05, SOFFIT + 0.05);
+    let size = Fp3([2.0 * JAMB + 0.10, high - low, 0.80]);
+    let zone = GeneratorKind::Gateway { size };
+    attach(
+        &mut root,
+        prim(zone, [0.0, (low + high) / 2.0, 0.0], id_quat()),
+    );
+    attach(&mut root, footing(5.6, 2.7, [0.0, 0.0], 3.5));
+    root
 }

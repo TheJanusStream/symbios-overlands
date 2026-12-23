@@ -1,0 +1,27 @@
+// The season's awnings and what stands under them (street_season.rs,
+// `season_rules!`), read after street_season.cga.
+
+// -- an awning w wide under (y, z): cloth in nine stripes, and its tongues; s picks its colour --
+Awn(x,y,z,w,s) --> Split(Z) { ~1:AwW(x,y,z,w)|~1:AwK(x,y,z,w,s)|~1:BW(x - .04,y - .02,z - .04,w + .08,.09,.1) }
+AwK(x,y,z,w,s) --> when(s == 0): Mat("Coral") AwC(x,y,z,w) | else: Mat("Turq") AwC(x,y,z,w)
+AwW(x,y,z,w) --> Mat("White") Split(Z) { ~1:AwA(x,y,z,w)|~1:AwB(x,y - .87,z + 1.2,w) }
+AwA(x,y,z,w) --> Translate(x,y - .55,z + 1.2) Rotate(1.87,-1.2,0,0) Size(w,1.32,.02) I("Trim")
+AwB(x,y,z,w) --> Translate(x,y,z) Size(w,.34,.02) TnP
+AwC(x,y,z,w) --> Split(Z) { ~1:AwD(x,y + .02,z + .012,w)|~1:AwE(x,y - .87,z + 1.21,w) }
+AwD(x,y,z,w) --> Translate(x,y - .55,z + 1.2) Rotate(1.87,-1.2,0,0) Size(w,1.32,.02) Polygon((1,1),(0,1),(0,.98),(.11,.98),(.11,0),(.22,0),(.22,.98),(.33,.98),(.33,0),(.44,0),(.44,.98),(.56,.98),(.56,0),(.67,0),(.67,.98),(.78,.98),(.78,0),(.89,0),(.89,.98),(1,.98)) I("Trim")
+AwE(x,y,z,w) --> Translate(x,y,z) Size(w,.34,.02) Polygon((1,1),(0,1),(0,.97),(.11,.97),(.11,.5),(.14,.09),(.17,0),(.2,.09),(.22,.5),(.22,.97),(.33,.97),(.33,.5),(.36,.09),(.39,0),(.42,.09),(.44,.5),(.44,.97),(.56,.97),(.56,.5),(.58,.09),(.61,0),(.64,.09),(.67,.5),(.67,.97),(.78,.97),(.78,.5),(.8,.09),(.83,0),(.86,.09),(.89,.5),(.89,.97),(1,.97)) I("Trim")
+
+// -- a balcony a to each side of x, its door under an awning --
+Blc(x,a,s) --> Extrude(.001) Split(Z) { ~1:BlW|~1:BW(x - a,-.05,WallD - .05,2*a,.18,1.1)|~1:Bal(x - a + .02,.11,WallD + .84,2*a - .04)|~1:Awn(x - a + .06,scope.y - .14,WallD,2*a - .12,s) }
+BlW --> Size(scope.x,scope.y,0) Split(X) { ~1:Wall | 1.5: CtV|~1:Wall }
+
+// -- shops: glass over a white foot, each under its awning --
+Shops(p) --> when(scope.x < p*2): ShopB(0) | else: Repeat(X,p) { ShopI }
+ShopI --> ShopB(split.i % 2)
+ShopB(s) --> Extrude(.001) Split(Z) { ~1:ShopR|~1:Awn(.12,scope.y - .5,WallD,scope.x - .24,s) }
+ShopR --> Size(scope.x,scope.y,0) Split(X) { .25: WlF|~1:ShopC | .25: WlF }
+ShopC --> Split(Y) { .65: Foot|~1:ShopGlazing | .85: Wall }
+// what is on either side of a house door: shops p wide, or a lobby's windows
+Side(p) --> when(Trade == 1): Shops(p) | else: Repeat(X,2.6) { HomeB }
+HomeB --> Split(X) { ~1:WlF | 1.4: HomeW|~1:WlF }
+HomeW --> Split(Y) { .9: Foot | .12: Sill | 2.2: Fra | .14: Sill|~1:Wall }

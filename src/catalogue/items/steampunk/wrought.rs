@@ -5,12 +5,15 @@
 //!
 //! All of it bends as a plant does: [`whip`] is the line of the whole kit, a
 //! stem that runs nearly straight and curls ever tighter to its end.
+//!
+//! It works in any theme's finish: the resort's plasterers and the sign
+//! painters of the old highway draw with it as well.
 
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 
 use crate::catalogue::items::util::{aim_y, id_quat, plus, prim, quat_mul, quat_y, quat_z, turned};
-use crate::pds::{Fp3, Fp4, Generator, GeneratorKind};
+use crate::pds::{Fp3, Fp4, Generator, GeneratorKind, SovereignMaterialSettings};
 
 use super::coats::Coat;
 
@@ -21,10 +24,10 @@ pub(in crate::catalogue::items) type P = [f32; 2];
 const LISTED: usize = 200;
 
 #[derive(Clone, PartialEq)]
-enum Bit {
+enum Bit<C> {
     /// A box or a drum round `at`, its length along its own Y.
     Bar {
-        coat: Coat,
+        coat: C,
         size: [f32; 3],
         at: [f32; 3],
         turn: Fp4,
@@ -33,42 +36,45 @@ enum Bit {
     },
     /// A sheet with no thickness, seen from both sides.
     Sheet {
-        coat: Coat,
+        coat: C,
         outline: Vec<P>,
         at: [f32; 3],
         turn: Fp4,
     },
     Set {
-        what: Wrought,
+        what: Wrought<C>,
         at: [f32; 3],
         turn: Fp4,
     },
 }
 
-/// See the module docs.
-#[derive(Clone, Default, PartialEq)]
-pub(in crate::catalogue::items) struct Wrought {
-    bits: Vec<Bit>,
+/// What a drawing is finished in: this theme's palette, or that of another
+/// theme which draws with the same tool.
+pub(in crate::catalogue::items) trait Finish:
+    Copy + PartialEq + Into<SovereignMaterialSettings>
+{
 }
 
-impl Wrought {
+impl<C: Copy + PartialEq + Into<SovereignMaterialSettings>> Finish for C {}
+
+/// See the module docs.
+#[derive(Clone, PartialEq)]
+pub(in crate::catalogue::items) struct Wrought<C = Coat> {
+    bits: Vec<Bit<C>>,
+}
+
+impl<C: Finish> Wrought<C> {
     pub fn new() -> Self {
-        Self::default()
+        Self { bits: Vec::new() }
     }
 
     /// A box round `at`.
-    pub fn block(&mut self, coat: Coat, size: [f32; 3], at: [f32; 3]) -> &mut Self {
+    pub fn block(&mut self, coat: C, size: [f32; 3], at: [f32; 3]) -> &mut Self {
         self.block_turned(coat, size, at, id_quat())
     }
 
     /// The same, turned.
-    pub fn block_turned(
-        &mut self,
-        coat: Coat,
-        size: [f32; 3],
-        at: [f32; 3],
-        turn: Fp4,
-    ) -> &mut Self {
+    pub fn block_turned(&mut self, coat: C, size: [f32; 3], at: [f32; 3], turn: Fp4) -> &mut Self {
         self.bits.push(Bit::Bar {
             coat,
             size,
@@ -80,11 +86,42 @@ impl Wrought {
         self
     }
 
+    /// A box round `at` that narrows to its top by the share `taper`: turned
+    /// over, to its foot.
+    pub fn stump(
+        &mut self,
+        coat: C,
+        size: [f32; 3],
+        at: [f32; 3],
+        turn: Fp4,
+        taper: f32,
+    ) -> &mut Self {
+        self.bits.push(Bit::Bar {
+            coat,
+            size,
+            at,
+            turn,
+            taper,
+            round: false,
+        });
+        self
+    }
+
+    /// A square bar from `a` to `b`, `thick` across: what is merged with its
+    /// like into one mesh, as a round [`rod`](Self::rod) is not.
+    pub fn bar(&mut self, coat: C, a: [f32; 3], b: [f32; 3], thick: f32) -> &mut Self {
+        let run = [0, 1, 2].map(|i| b[i] - a[i]);
+        let long = run.iter().map(|v| v * v).sum::<f32>().sqrt();
+        let middle = [0, 1, 2].map(|i| (a[i] + b[i]) / 2.0);
+        let turn = aim_y(run.map(|v| v / long));
+        self.block_turned(coat, [thick, long, thick], middle, turn)
+    }
+
     /// A drum round `at`, its axis turned from the upright by `turn` and
     /// narrowed to its top by the share `taper`.
     pub fn drum(
         &mut self,
-        coat: Coat,
+        coat: C,
         [radius, high]: [f32; 2],
         at: [f32; 3],
         turn: Fp4,
@@ -102,20 +139,13 @@ impl Wrought {
     }
 
     /// A coin round `at` that faces the front.
-    pub fn coin(&mut self, coat: Coat, [radius, thick]: [f32; 2], at: [f32; 3]) -> &mut Self {
+    pub fn coin(&mut self, coat: C, [radius, thick]: [f32; 2], at: [f32; 3]) -> &mut Self {
         let turn = aim_y([0.0, 0.0, -1.0]);
         self.drum(coat, [radius, thick], at, turn, 0.0)
     }
 
     /// A round rod from `a` to `b`, thinner at `b` by the share `taper`.
-    pub fn rod(
-        &mut self,
-        coat: Coat,
-        a: [f32; 3],
-        b: [f32; 3],
-        radius: f32,
-        taper: f32,
-    ) -> &mut Self {
+    pub fn rod(&mut self, coat: C, a: [f32; 3], b: [f32; 3], radius: f32, taper: f32) -> &mut Self {
         let run = [0, 1, 2].map(|i| b[i] - a[i]);
         let long = run.iter().map(|v| v * v).sum::<f32>().sqrt();
         let middle = [0, 1, 2].map(|i| (a[i] + b[i]) / 2.0);
@@ -129,7 +159,7 @@ impl Wrought {
     }
 
     /// A round rod along `path`, as thick as each station says.
-    pub fn cane(&mut self, coat: Coat, path: &[[f32; 4]]) -> &mut Self {
+    pub fn cane(&mut self, coat: C, path: &[[f32; 4]]) -> &mut Self {
         for pair in path.windows(2) {
             let [a, b] = [pair[0], pair[1]].map(|p| ([p[0], p[1], p[2]], p[3]));
             // A frustum narrows upward, so the thicker end is its foot.
@@ -142,14 +172,7 @@ impl Wrought {
     /// A flat bar along `path` in the plane at `z`, narrowing from the first
     /// of `wide` to the second. Neighbours lap at their corner, and every
     /// other one is a hair thinner, or their faces would flicker.
-    pub fn strap(
-        &mut self,
-        coat: Coat,
-        path: &[P],
-        wide: [f32; 2],
-        deep: f32,
-        z: f32,
-    ) -> &mut Self {
+    pub fn strap(&mut self, coat: C, path: &[P], wide: [f32; 2], deep: f32, z: f32) -> &mut Self {
         let n = path.len() - 1;
         for (i, pair) in path.windows(2).enumerate() {
             let [a, b] = [pair[0], pair[1]];
@@ -166,25 +189,19 @@ impl Wrought {
     }
 
     /// The same round and back to its first point.
-    pub fn ring(&mut self, coat: Coat, path: &[P], wide: f32, deep: f32, z: f32) -> &mut Self {
+    pub fn ring(&mut self, coat: C, path: &[P], wide: f32, deep: f32, z: f32) -> &mut Self {
         let mut path = path.to_vec();
         path.push(path[0]);
         self.strap(coat, &path, [wide; 2], deep, z)
     }
 
     /// A sheet cut to `outline` in the plane at `z`.
-    pub fn sheet(&mut self, coat: Coat, outline: &[P], z: f32) -> &mut Self {
+    pub fn sheet(&mut self, coat: C, outline: &[P], z: f32) -> &mut Self {
         self.sheet_turned(coat, outline, [0.0, 0.0, z], id_quat())
     }
 
     /// The same, turned round the origin and moved to `at`.
-    pub fn sheet_turned(
-        &mut self,
-        coat: Coat,
-        outline: &[P],
-        at: [f32; 3],
-        turn: Fp4,
-    ) -> &mut Self {
+    pub fn sheet_turned(&mut self, coat: C, outline: &[P], at: [f32; 3], turn: Fp4) -> &mut Self {
         self.bits.push(Bit::Sheet {
             coat,
             outline: outline.to_vec(),
@@ -196,7 +213,7 @@ impl Wrought {
 
     /// A bent leaf that grows out along +X and up from the first of `run`'s
     /// stations - how far out, how high, half how wide - to the last.
-    pub fn petal(&mut self, coat: Coat, run: &[[f32; 3]]) -> &mut Self {
+    pub fn petal(&mut self, coat: C, run: &[[f32; 3]]) -> &mut Self {
         for pair in run.windows(2) {
             let [[x0, y0, a], [x1, y1, b]] = [pair[0], pair[1]];
             let [x, y] = [x1 - x0, y1 - y0];
@@ -210,7 +227,7 @@ impl Wrought {
     }
 
     /// `what`, set down at `at`.
-    pub fn set(&mut self, what: &Wrought, at: [f32; 3], turn: Fp4) -> &mut Self {
+    pub fn set(&mut self, what: &Self, at: [f32; 3], turn: Fp4) -> &mut Self {
         self.bits.push(Bit::Set {
             what: what.clone(),
             at,
@@ -221,33 +238,33 @@ impl Wrought {
 
     /// `what` and its mirror image, which is what a flat drawing seen from
     /// behind is.
-    pub fn pair(&mut self, what: &Wrought, [x, y, z]: [f32; 3]) -> &mut Self {
+    pub fn pair(&mut self, what: &Self, [x, y, z]: [f32; 3]) -> &mut Self {
         self.set(what, [x, y, z], id_quat());
         // A hair behind, for where the two cross.
         self.set(what, [-x, y, z + 0.004], quat_y(PI))
     }
 
     /// `what` set `n` times about the upright axis, the first at `from`.
-    pub fn round(&mut self, what: &Wrought, n: usize, from: f32) -> &mut Self {
+    pub fn round(&mut self, what: &Self, n: usize, from: f32) -> &mut Self {
         self.about(what, n, from, quat_y)
     }
 
     /// `what` set `n` times about the axis that looks to the front, the first
     /// where it is drawn.
-    pub fn dialled(&mut self, what: &Wrought, n: usize) -> &mut Self {
+    pub fn dialled(&mut self, what: &Self, n: usize) -> &mut Self {
         self.about(what, n, 0.0, quat_z)
     }
 
     /// `n` copies of `what` all the way round, written as a few groups of a
     /// few each, for every copy costs a record fifty bytes.
-    fn about(&mut self, what: &Wrought, n: usize, from: f32, turn: fn(f32) -> Fp4) -> &mut Self {
+    fn about(&mut self, what: &Self, n: usize, from: f32, turn: fn(f32) -> Fp4) -> &mut Self {
         let step = TAU / n as f32;
         let few = (2..n)
             .filter(|few| n.is_multiple_of(*few) && few + n / few + 1 < n)
             .min_by_key(|few| few + n / few);
         let (group, few) = match few {
             Some(few) => {
-                let mut group = Wrought::new();
+                let mut group = Self::new();
                 for i in 0..few {
                     group.set(what, [0.0; 3], turn(step * i as f32));
                 }
@@ -263,15 +280,9 @@ impl Wrought {
 
     /// A flat ring of `n` bars, an even number, `r` across half to their
     /// middle, in the plane at `z`; every other one is a hair thinner.
-    pub fn annulus(
-        &mut self,
-        coat: Coat,
-        [r, wide, deep]: [f32; 3],
-        n: usize,
-        z: f32,
-    ) -> &mut Self {
+    pub fn annulus(&mut self, coat: C, [r, wide, deep]: [f32; 3], n: usize, z: f32) -> &mut Self {
         let step = TAU / n as f32;
-        let mut two = Wrought::new();
+        let mut two = Self::new();
         for i in 0..2 {
             let turn = step * (i as f32 + 0.5);
             let far = r * (step / 2.0).cos();
@@ -289,9 +300,49 @@ impl Wrought {
         self.dialled(&two, n / 2)
     }
 
+    /// The drawing `by` times as large.
+    pub fn scaled(&self, by: f32) -> Self {
+        let bits = self.bits.iter().cloned().map(|bit| match bit {
+            Bit::Bar {
+                coat,
+                size,
+                at,
+                turn,
+                taper,
+                round,
+            } => Bit::Bar {
+                coat,
+                size: size.map(|v| v * by),
+                at: at.map(|v| v * by),
+                turn,
+                taper,
+                round,
+            },
+            Bit::Sheet {
+                coat,
+                outline,
+                at,
+                turn,
+            } => Bit::Sheet {
+                coat,
+                outline: outline.iter().map(|p| p.map(|v| v * by)).collect(),
+                at: at.map(|v| v * by),
+                turn,
+            },
+            Bit::Set { what, at, turn } => Bit::Set {
+                what: what.scaled(by),
+                at: at.map(|v| v * by),
+                turn,
+            },
+        });
+        Self {
+            bits: bits.collect(),
+        }
+    }
+
     /// The drawing as one part at `at`.
     pub fn part(&self, at: [f32; 3], turn: Fp4) -> Generator {
-        let mut book = Book::default();
+        let mut book = Book::new();
         let root = book.group(self);
         let kind = GeneratorKind::Shape {
             grammar_source: format!("Lot --> {root}\n{}", book.rules.join("\n")),
@@ -362,16 +413,24 @@ fn short(all: &[f32], places: usize) -> String {
 }
 
 /// The rules of one grammar, each kept once.
-#[derive(Default)]
-struct Book {
+struct Book<C> {
     known: HashMap<String, String>,
     rules: Vec<String>,
-    coats: Vec<Coat>,
+    coats: Vec<C>,
     round: bool,
 }
 
-impl Book {
-    fn coat(&mut self, coat: Coat) -> String {
+impl<C: Finish> Book<C> {
+    fn new() -> Self {
+        Self {
+            known: HashMap::new(),
+            rules: Vec::new(),
+            coats: Vec::new(),
+            round: false,
+        }
+    }
+
+    fn coat(&mut self, coat: C) -> String {
         let at = self.coats.iter().position(|c| *c == coat);
         slot(at.unwrap_or_else(|| {
             self.coats.push(coat);
@@ -392,7 +451,7 @@ impl Book {
     }
 
     /// The name of the rule that draws all of `of` round the origin.
-    fn group(&mut self, of: &Wrought) -> String {
+    fn group(&mut self, of: &Wrought<C>) -> String {
         let calls: Vec<String> = of.bits.iter().map(|bit| self.call(bit)).collect();
         let list = |calls: &[String]| {
             let calls: Vec<String> = calls.iter().map(|call| format!("~1: {call}")).collect();
@@ -423,14 +482,14 @@ impl Book {
         }
     }
 
-    fn call(&mut self, bit: &Bit) -> String {
+    fn call(&mut self, bit: &Bit<C>) -> String {
         let call = self.written(bit);
         // One number that is none costs a grammar all it draws.
         assert!(!call.contains("NaN") && !call.contains("inf"), "{call}");
         call
     }
 
-    fn written(&mut self, bit: &Bit) -> String {
+    fn written(&mut self, bit: &Bit<C>) -> String {
         match bit {
             Bit::Bar {
                 coat,

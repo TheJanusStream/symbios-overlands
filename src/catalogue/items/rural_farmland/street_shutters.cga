@@ -1,0 +1,6 @@
+// A sash between two shutters, which take the place of its casing: read after
+// street_boards.cga by the houses that have them.
+
+WinS --> Extrude(.001) Split(Z) { ~1: WinG | ~1: Shut(-.35, scope.y) | ~1: Shut(scope.x + .03, scope.y) }
+WinG --> Size(scope.x, scope.y, 0) WinC
+Shut(x, h) --> BA(x, -.04, WallD - .02, .32, h + .08, .07)

@@ -1,0 +1,13 @@
+// What the farm street's house and shop have of a barn, read after
+// street_crowns.cga: a roof along the street with a gable u wide in its
+// middle and a cupola behind it, and a pair of loft doors with crossed boards.
+
+CrX(j, h, w, d, u) --> Split(Z) { ~1: RoofX(h, w, d) | ~1: Eave(0, h, w/2 - u/2) | ~1: Eave(w/2 + u/2, h, w/2 - u/2) | ~1: Gam(w/2 - u/2, h, u, d*.45)
+    | ~1: Q(j, w/2, h + u*.2, .01, u*.25) | ~1: Cup(w/2, h + d*.4555 - .4, -d/2) }
+RoofX(h, w, d) --> Translate(0, h, -d) Size(w, 1, d) Roof(Gambrel, 60, 26, tier=.34, overhang=0, ridge=X) { LowerSlope: Lid | UpperSlope: Lid | GableEnd: GabP }
+Eave(x, y, w) --> B(x + .015, y - .12, -.1, w - .03, .2, .32)
+LoftD --> Split(X) { .14: Jamb | ~1: Half | ~1: Half | .14: Jamb }
+Half --> Extrude(.001) Split(Z) { ~1: HalfB | ~1: ST(scope.x/2, .08, WallD - .06, scope.x - .1, scope.y - .16, 9) | ~1: B(.03, scope.y*.5 - .07, WallD - .1, scope.x - .06, .14, .07) }
+HalfB --> Size(scope.x, scope.y, 0) Extrude(WallD - .08) A(0)
+// a gable's back: its verge and a smaller square
+GamB(j, x, y, w) --> Split(Z) { ~1: ST(x + w/2, y, .02, w, w*.4555, 4) | ~1: Q(j, x + w/2, y + w*.19, .01, w*.15) }

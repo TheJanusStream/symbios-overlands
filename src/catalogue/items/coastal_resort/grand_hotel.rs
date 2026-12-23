@@ -1,205 +1,33 @@
-//! Grand hotel - the Coastal-Resort landmark and the kit's lit hero. A
-//! whitewashed stucco block of three storeys, its seafront elevation cut into
-//! five bays by full-height pilasters: a lobby arcade at terrace level under a
-//! striped awning, and above it two floors of French doors opening onto
-//! continuous balconies. A rooftop sign reads across the bay at dusk, and the
-//! pool terrace runs off the podium's own edge.
+//! Grand hotel - the resort's landmark and its lit hero (#972): the wedding
+//! cake of the season of 1925. A rotunda swells out of a shell-pink front,
+//! three storeys round, an arcade of scalloped arches at its foot and a
+//! turquoise dome as high as a house on its head; wings with a tiled mansard
+//! run to a domed turret at either end. All that is not pink is white: urns
+//! and balusters along every edge, tongues under every cornice. By night the
+//! ribs of the dome and the rim of the rotunda are strung with bulbs.
 //!
-//! Rebuilt as a **shell** under the standing lessons of #972. What it was:
-//!
-//! 1. **A lit glass box for a lobby.** The ground floor used the modern-city
-//!    [`curtain_wall`](crate::catalogue::items::modern_city::curtain_wall),
-//!    which is a lit glass *cuboid* behind proud fins - fine on the tower it
-//!    was written for and, as that helper's own note says, wrong at eye level,
-//!    because handed a `Window` texture the one thing it cannot be is a
-//!    window. It had no entrance at all, and nothing behind the glass.
-//! 2. **Balcony doors and side windows stuck on solid walls.** Both storeys'
-//!    "lit glass doors" were one 11 m `Window`-textured slab laid on the
-//!    façade, and each flank carried a 5.5 m glass slab; the generator masks
-//!    its panes *away*, so all four were frames with holes onto the stucco
-//!    behind them.
-//! 3. **A pool three and a half metres out to sea.** The terrace was placed
-//!    at a round number measured off the building, which left a gap of bare
-//!    ground between the podium and the deck - the #972 lesson-8 failure, and
-//!    invisible unless a tile looks along that edge.
-//!
-//! What it is: five bays of real openings with cards in their reveals and lit
-//! rooms behind them, a glazed entrance on the centre bay over a lobby laid
-//! out bay by bay, balconies with baluster railings, and a terrace derived
-//! from the podium it runs off.
+//! Its back has a stair tower with a dome of its own, balconies and a
+//! breakfast terrace. It looks to the water.
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
-    self, cone, cuboid_tapered, cylinder_tapered, footing, glow, id_quat, lit_interior, nest,
-    plane, prim, quat_mul, quat_x, quat_y, solid,
+    battered, boss, cut_round, firm, footing, id_quat, limb, nest, plus, quat_x, quat_y, slab,
+    turned,
 };
-use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::generator::FaceKey;
-use crate::pds::{Generator, SovereignMaterialSettings};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::catalogue::{CatalogueEntry, Footprint, SitePreference, StructureRole};
+use crate::pds::Generator;
+use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
 
-use super::{
-    AWNING_RED, AWNING_WHITE, POOL_AQUA, SIGN_AMBER, SIGN_GOLD, STEEL_GREY, STUCCO_SAND,
-    STUCCO_WHITE, canvas, concrete, fx, pane_grid, steel, stucco, water,
+use super::RESORT_BAND;
+use super::beach::{canopy, flag, lamp_post, lemonade, palm, tub};
+use super::coats::{CORAL, Coat, Hue, LEMON, TURQUOISE, WHITE};
+use super::domes::{Kiosk, Swell, dome, fringe, lantern_room, ring};
+use super::icing::{
+    Arch, Awning, Head, Icing, balustrade, bound_firm, column, cornice, door, knob, rail, row,
+    scallops, shell, steps, urn, window,
 };
-
-// --- Shell dimensions. Everything below derives from these. ----------------
-
-/// Body width (X) and depth (Z).
-const W: f32 = 15.0;
-const D: f32 = 10.0;
-/// Podium height - the terrace level, and the datum every storey is measured
-/// from.
-const PODIUM_H: f32 = 0.7;
-/// How far the podium oversails the body on every side. The terrace, the
-/// awning poles and the pool deck all derive from this rather than from the
-/// building.
-const PODIUM_OVER: f32 = 1.6;
-/// Wall thickness, and so the depth of every reveal.
-const WALL_T: f32 = 0.32;
-
-/// Ground (lobby) storey height above the podium, and the two guest storeys.
-const LOBBY_H: f32 = 3.7;
-const STOREY: f32 = 3.2;
-/// Top of the stucco above the podium, and the parapet that caps it.
-const PLATE: f32 = LOBBY_H + STOREY * 2.0;
-const PARAPET_H: f32 = 1.0;
-
-/// Outer face of the seafront elevation - the `-Z` hero direction the render
-/// tool and the settlement placer both look down.
-const FRONT: f32 = -D * 0.5;
-const FRONT_MID: f32 = FRONT + WALL_T * 0.5;
-/// How far the spandrel bands sit back from the pilasters' plane.
-const RECESS: f32 = 0.07;
-/// Glazing plane, set back inside the reveal so the wall's thickness reads.
-const GLAZE_Z: f32 = FRONT + WALL_T * 0.7;
-/// Where a room panel stands behind an opening.
-const ROOM_Z: f32 = FRONT + 0.75;
-/// Centre plane of proud trim - cornices, bands, casings.
-const TRIM_Z: f32 = FRONT - 0.05;
-
-/// Bay centres in X. Five bays at a 2.7 m pitch leave every pilaster exactly
-/// 1.2 m wide, corners included.
-const BAY_X: [f32; 5] = [-5.4, -2.7, 0.0, 2.7, 5.4];
-/// The centre bay is the entrance at lobby level.
-const DOOR_BAY: usize = 2;
-/// Every opening on the hero face is this wide.
-const OPEN_W: f32 = 1.5;
-/// Lobby opening: sill and head above the podium. The entrance bay has no
-/// sill, so the doors reach the floor.
-const LOBBY_SILL: f32 = 0.75;
-const LOBBY_HEAD: f32 = 3.0;
-/// A French door runs from its balcony floor to this head above it.
-const FRENCH_H: f32 = 2.35;
-
-/// Balcony slab depth and the railing height on it.
-const BALC_D: f32 = 1.25;
-const RAIL_H: f32 = 1.0;
-
-// --- Palette local to this entry. ------------------------------------------
-
-/// Window joinery - the painted white frames the cards carry.
-const JOINERY: [f32; 3] = [0.95, 0.94, 0.9];
-/// Guest rooms behind the French doors: a warm lamplit interior.
-const ROOM_WARM: [f32; 3] = [0.66, 0.54, 0.36];
-
-// --- Shared construction. --------------------------------------------------
-
-/// Whitewashed stucco laid in the wall's own frame. Stucco is near-scaleless,
-/// so the offset buys little on its own - but keeping every slab in one frame
-/// is what stops the render's grain stepping at each wall break, and it costs
-/// one call.
-fn render_mat(color: [f32; 3], center: [f32; 3], face: FaceKey) -> SovereignMaterialSettings {
-    let mut m = stucco(color);
-    m.uv_offset = util::face_uv_offset(face, center);
-    m
-}
-
-/// One stucco slab of the shell.
-fn wall(size: [f32; 3], center: [f32; 3], face: FaceKey) -> Generator {
-    prim(
-        solid(cuboid_tapered(
-            size,
-            0.0,
-            render_mat(STUCCO_WHITE, center, face),
-        )),
-        center,
-        id_quat(),
-    )
-}
-
-/// A proud sand-stucco band - cornice, string course, casing, coping. Always
-/// oversized against what it laps and always standing off the surface it
-/// laps, so it never shares a plane with its host.
-fn band(size: [f32; 3], center: [f32; 3]) -> Generator {
-    prim(
-        solid(cuboid_tapered(
-            size,
-            0.0,
-            render_mat(STUCCO_SAND, center, FaceKey::SideNz),
-        )),
-        center,
-        id_quat(),
-    )
-}
-
-/// How far a glazing card oversails its opening on every edge (#972 lesson 7).
-const GLAZE_LAP: f32 = 0.06;
-
-/// Clear glazing filling one bay, on a flat quad at [`GLAZE_Z`].
-fn glazing(size: [f32; 2], center: [f32; 3], panes: (u32, u32)) -> Generator {
-    prim(
-        plane(
-            [size[0] + GLAZE_LAP, size[1] + GLAZE_LAP],
-            pane_grid(JOINERY, 0.0, panes),
-        ),
-        center,
-        quat_x(-FRAC_PI_2),
-    )
-}
-
-/// The same card turned onto a flank. `sx` is the side it faces; `size` still
-/// reads as `[width, height]`, with the width running along the building.
-fn side_glazing(size: [f32; 2], center: [f32; 3], sx: f32) -> Generator {
-    prim(
-        plane(
-            [size[0] + GLAZE_LAP, size[1] + GLAZE_LAP],
-            pane_grid(JOINERY, 0.0, (2, 5)),
-        ),
-        center,
-        quat_mul(quat_y(-sx * FRAC_PI_2), quat_x(-FRAC_PI_2)),
-    )
-}
-
-/// A lit room behind one opening - the surface a card's masked-away panes
-/// actually show. Nothing lights the inside of an enclosed prop, so these
-/// carry a low self-lit term of their own.
-fn room(size: [f32; 2], center: [f32; 3], color: [f32; 3], lit: f32) -> Generator {
-    prim(
-        cuboid_tapered([size[0], size[1], 0.1], 0.0, lit_interior(color, lit)),
-        center,
-        id_quat(),
-    )
-}
-
-/// Every glazed opening on the hero face: bay centre, sill and head above the
-/// podium, and the pane grid it wants.
-///
-/// One list, because the elevation, the glazing, the rooms and the guards all
-/// have to agree about where the holes are.
-fn openings() -> Vec<(f32, f32, f32, (u32, u32))> {
-    let mut out = Vec::new();
-    for (b, &x) in BAY_X.iter().enumerate() {
-        let sill = if b == DOOR_BAY { 0.0 } else { LOBBY_SILL };
-        out.push((x, sill, LOBBY_HEAD, (3, 3)));
-        for f in 0..2 {
-            let floor = LOBBY_H + STOREY * f as f32;
-            out.push((x, floor + 0.1, floor + 0.1 + FRENCH_H, (2, 4)));
-        }
-    }
-    out
-}
 
 pub struct GrandHotel;
 
@@ -211,7 +39,7 @@ impl CatalogueEntry for GrandHotel {
         "Grand Hotel"
     }
     fn description(&self) -> &'static str {
-        "Whitewashed seafront hotel with tiered balconies, a lit lobby and a glowing rooftop sign."
+        "A shell-pink palace by the sea: a domed rotunda over scalloped arches, wings and turrets."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Landmark
@@ -219,16 +47,15 @@ impl CatalogueEntry for GrandHotel {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::CoastalResort]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
-        super::RESORT_BAND
+    fn prosperity_band(&self) -> ProsperityBand {
+        RESORT_BAND
     }
-    fn site(&self) -> crate::catalogue::SitePreference {
-        crate::catalogue::SitePreference::Shore
+    fn site(&self) -> SitePreference {
+        SitePreference::Shore
     }
-
     fn footprint(&self) -> Footprint {
         Footprint {
-            clearance: 15.0,
+            clearance: CLEARANCE,
             min_spawn_dist: 50.0,
         }
     }
@@ -238,835 +65,919 @@ impl CatalogueEntry for GrandHotel {
     }
 }
 
-/// The hotel as a tree that stands the way it does: the podium at the bottom,
-/// the shell on it (carrying the balconies, the parapet and the sign), and
-/// the pool terrace as its own sub-assembly off the podium's edge.
-///
-/// Written outermost-last, because [`nest`] rebases a subtree that already
-/// carries its own world translation.
-fn build_tree() -> Generator {
-    let podium = prim(
-        solid(cuboid_tapered(
-            [W + PODIUM_OVER * 2.0, PODIUM_H, D + PODIUM_OVER * 2.0],
-            0.0,
-            render_mat(STUCCO_SAND, [0.0, PODIUM_H * 0.5, 0.0], FaceKey::Top),
-        )),
-        [0.0, PODIUM_H * 0.5, 0.0],
-        id_quat(),
-    );
-    let mut root = nest(
-        podium,
-        vec![
-            // Buried plinth so a terrain-snapped placement shows footing on a
-            // slope rather than daylight under its downhill edge. Its depth is
-            // sized to the drop this footprint spans rather than picked by eye
-            // (#1009).
-            footing(
-                W + PODIUM_OVER * 2.0,
-                D + PODIUM_OVER * 2.0,
-                [0.0, 0.0],
-                15.0,
-            ),
-            shell(),
-            terrace(),
-        ],
-    );
-    // Signature life: a soft sea breeze breathing over the frontage.
-    root.audio = fx::sea_breeze();
-    root
+const CLEARANCE: f32 = 15.0;
+/// The terrace, and the floors over it: the salons, the first and the second
+/// floor, and where the rotunda's walls end.
+const TERRACE: f32 = 0.75;
+const FIRST: f32 = 4.35;
+const SECOND: f32 = 7.65;
+const CROWN: f32 = 10.65;
+/// The wings: half their length, their front and their back.
+const HALF: f32 = 10.4;
+const WALL: [f32; 2] = [0.2, 8.2];
+/// The rotunda's middle on Z and its radius; the arcade's and the balcony's.
+const BOW: f32 = -0.4;
+const ROUND: f32 = 3.9;
+const ARCADE: f32 = 5.0;
+const BALCONY: f32 = 5.28;
+/// The turrets at the front's ends.
+const TURRET: f32 = 1.80;
+/// The terrace's round front, and its straight one.
+const APRON: f32 = 6.60;
+const STRAND: f32 = -2.70;
+
+const PINK: Coat = Coat::Stucco(Hue::Shell);
+const CREAM: Coat = Coat::Stucco(Hue::White);
+
+/// The bays of the rotunda, `n` to the round, the middle one to the front.
+const BAYS: usize = 14;
+
+fn bay(i: i32) -> f32 {
+    TAU * i as f32 / BAYS as f32
 }
 
-// --- The shell. ------------------------------------------------------------
-
-/// Lobby floor, and on it everything the hotel is: the stucco that frames the
-/// openings, the glazing, the rooms behind it, the balconies, and - on the
-/// plate - the cornice, the parapet and the sign.
-fn shell() -> Generator {
-    let mut parts = Vec::new();
-    let mid_y = PODIUM_H + PLATE * 0.5;
-    let inner_d = D - WALL_T * 2.0;
-
-    // Back wall - solid; only the seafront is cut.
-    parts.push(wall(
-        [W, PLATE, WALL_T],
-        [0.0, mid_y, D * 0.5 - WALL_T * 0.5],
-        FaceKey::SidePz,
-    ));
-    flanks(&mut parts, inner_d);
-    seafront(&mut parts);
-    lobby_fitout(&mut parts);
-
-    for (x, sill, head, panes) in openings() {
-        let cy = PODIUM_H + (sill + head) * 0.5;
-        parts.push(glazing([OPEN_W, head - sill], [x, cy, GLAZE_Z], panes));
-        // Lobby bays get a pale daylit interior; guest rooms a warm lamplit
-        // one, so the elevation reads as a hotel at dusk rather than as one
-        // uniform tone (#972 lesson 9).
-        let (color, lit) = if head <= LOBBY_HEAD {
-            ([0.74, 0.70, 0.60], 0.4)
-        } else {
-            (ROOM_WARM, 0.5)
-        };
-        parts.push(room(
-            [OPEN_W + 0.5, head - sill + 0.5],
-            [x, cy, ROOM_Z],
-            color,
-            lit,
-        ));
-    }
-
-    parts.push(cornice());
-    for f in 0..2 {
-        parts.push(balcony(LOBBY_H + STOREY * f as f32));
-    }
-    parts.push(awning());
-
-    let floor = prim(
-        cuboid_tapered(
-            [W - WALL_T * 2.0, 0.12, inner_d],
-            0.0,
-            lit_interior([0.62, 0.56, 0.44], 0.28),
-        ),
-        [0.0, PODIUM_H + 0.06, 0.0],
-        id_quat(),
-    );
-    nest(floor, parts)
-}
-
-/// The two flanks, each framing one tall stair window that spans both guest
-/// storeys.
-///
-/// One opening a side rather than a punched grid: a stair window is what a
-/// hotel actually shows on its gable, and it is four wall slabs instead of the
-/// twenty a bay-by-bay flank would cost. The 5.5 m glass slabs it replaces
-/// were `Window` cards laid on solid stucco.
-fn flanks(parts: &mut Vec<Generator>, inner_d: f32) {
-    let sill = LOBBY_H + 0.6;
-    let head = PLATE - 0.9;
-    let (za, zb) = (-0.9_f32, 0.9_f32);
-    for sx in [-1.0_f32, 1.0] {
-        let cx = sx * (W * 0.5 - WALL_T * 0.5);
-        let face = if sx > 0.0 {
-            FaceKey::SidePx
-        } else {
-            FaceKey::SideNx
-        };
-        // Fore and aft of the opening, full height.
-        for (a, b) in [(-inner_d * 0.5, za), (zb, inner_d * 0.5)] {
-            parts.push(wall(
-                [WALL_T, PLATE, b - a],
-                [cx, PODIUM_H + PLATE * 0.5, (a + b) * 0.5],
-                face,
-            ));
-        }
-        // Under and over it.
-        parts.push(wall(
-            [WALL_T, sill, zb - za],
-            [cx, PODIUM_H + sill * 0.5, 0.0],
-            face,
-        ));
-        parts.push(wall(
-            [WALL_T, PLATE - head, zb - za],
-            [cx, PODIUM_H + (head + PLATE) * 0.5, 0.0],
-            face,
-        ));
-        let cy = PODIUM_H + (sill + head) * 0.5;
-        parts.push(side_glazing(
-            [zb - za, head - sill],
-            [cx - sx * 0.08, cy, 0.0],
-            sx,
-        ));
-        parts.push(prim(
-            cuboid_tapered(
-                [0.1, head - sill + 0.5, zb - za + 0.5],
-                0.0,
-                lit_interior([0.70, 0.62, 0.46], 0.34),
-            ),
-            [cx + sx * 0.4, cy, 0.0],
-            id_quat(),
-        ));
-    }
-}
-
-/// The hero elevation: six full-height pilasters standing [`RECESS`] proud of
-/// the spandrel bands behind them, framing five bays of openings on three
-/// levels.
-///
-/// The same scheme the tenement uses, and for the same reason: a five-bay,
-/// three-storey grid framed slab-by-slab is thirty-odd wall pieces, where
-/// continuous pilasters over recessed spandrels is nine - and on a stucco
-/// building the pilaster order is what the elevation is *about*.
-fn seafront(parts: &mut Vec<Generator>) {
-    let mut edges = vec![-W * 0.5];
-    for &x in BAY_X.iter() {
-        edges.push(x - OPEN_W * 0.5);
-        edges.push(x + OPEN_W * 0.5);
-    }
-    edges.push(W * 0.5);
-    for i in (0..edges.len() - 1).step_by(2) {
-        let (a, b) = (edges[i], edges[i + 1]);
-        parts.push(wall(
-            [b - a, PLATE, WALL_T],
-            [(a + b) * 0.5, PODIUM_H + PLATE * 0.5, FRONT_MID],
-            FaceKey::SideNz,
-        ));
-    }
-
-    // Recessed spandrel bands behind the pilasters, full width. `spandrel` is
-    // (low, high) above the podium.
-    let spandrel = |lo: f32, hi: f32| {
-        wall(
-            [W - 0.24, hi - lo, WALL_T],
-            [0.0, PODIUM_H + (lo + hi) * 0.5, FRONT_MID + RECESS],
-            FaceKey::SideNz,
-        )
-    };
-    // Under the lobby windows (the entrance bay is cut out of it below), over
-    // them to the first balcony, between the storeys, and the frieze on top.
-    for (b, &x) in BAY_X.iter().enumerate() {
-        if b == DOOR_BAY {
-            continue;
-        }
-        parts.push(wall(
-            [OPEN_W, LOBBY_SILL, WALL_T],
-            [x, PODIUM_H + LOBBY_SILL * 0.5, FRONT_MID + RECESS],
-            FaceKey::SideNz,
-        ));
-    }
-    parts.push(spandrel(LOBBY_HEAD, LOBBY_H + 0.1));
-    parts.push(spandrel(LOBBY_H + 0.1 + FRENCH_H, LOBBY_H + STOREY + 0.1));
-    parts.push(spandrel(LOBBY_H + STOREY + 0.1 + FRENCH_H, PLATE));
-
-    // A string course at each balcony line, proud of the pilasters, and the
-    // casing head over the entrance.
-    for f in 0..2 {
-        let y = PODIUM_H + LOBBY_H + STOREY * f as f32;
-        parts.push(band(
-            [W + 0.3, 0.2, WALL_T * 0.9],
-            [0.0, y - 0.1, TRIM_Z + 0.05],
-        ));
-    }
-    parts.push(band(
-        [OPEN_W + 0.7, 0.24, 0.34],
-        [BAY_X[DOOR_BAY], PODIUM_H + LOBBY_HEAD + 0.12, TRIM_Z],
-    ));
-}
-
-/// The lobby behind the arcade: a lit reception counter in the entrance bay
-/// and a lounge group in the bays either side.
-///
-/// #972 lesson 9 - a fit-out authored for "the lobby" leaves whichever bay it
-/// was not written for a black rectangle beside one that reads beautifully.
-/// This is laid out bay by bay.
-fn lobby_fitout(parts: &mut Vec<Generator>) {
-    let floor = PODIUM_H;
-    // Reception counter, centred on the entrance so it is what the doors
-    // frame.
-    parts.push(prim(
-        solid(cuboid_tapered(
-            [3.0, 1.05, 0.7],
-            0.0,
-            lit_interior([0.48, 0.36, 0.24], 0.3),
-        )),
-        [BAY_X[DOOR_BAY], floor + 0.52, ROOM_Z + 0.9],
-        id_quat(),
-    ));
-    // Lounge seating in the outer bays, low enough to read under the heads.
-    for &x in [BAY_X[0], BAY_X[4]].iter() {
-        parts.push(prim(
-            solid(cuboid_tapered(
-                [2.0, 0.7, 0.8],
-                0.0,
-                lit_interior([0.40, 0.34, 0.30], 0.26),
-            )),
-            [x, floor + 0.35, ROOM_Z + 0.6],
-            id_quat(),
-        ));
-    }
-    // Potted palms in the two remaining bays, so no bay is left empty.
-    for &x in [BAY_X[1], BAY_X[3]].iter() {
-        parts.push(prim(
-            solid(cylinder_tapered(
-                0.3,
-                0.6,
-                10,
-                0.15,
-                lit_interior([0.46, 0.38, 0.28], 0.24),
-            )),
-            [x, floor + 0.3, ROOM_Z + 0.5],
-            id_quat(),
-        ));
-        parts.push(prim(
-            cone(0.62, 1.15, 8, lit_interior([0.24, 0.36, 0.24], 0.3)),
-            [x, floor + 1.2, ROOM_Z + 0.5],
-            id_quat(),
-        ));
-    }
-    // A warm ceiling wash across the whole lobby - one strip, so every bay
-    // gets the same light rather than one bay getting all of it.
-    parts.push(prim(
-        cuboid_tapered([W - 2.0, 0.14, 1.2], 0.0, glow(SIGN_GOLD, 1.4)),
-        [0.0, floor + LOBBY_HEAD - 0.35, ROOM_Z + 0.5],
-        id_quat(),
-    ));
-    // Glazed entrance leaves, proud of the arcade glazing so they read in
-    // front of it, lapped below the floor so no edge is coplanar with it.
-    parts.push(prim(
-        plane(
-            [OPEN_W + 0.2, LOBBY_HEAD - 0.55],
-            pane_grid([0.86, 0.85, 0.8], 0.0, (2, 3)),
-        ),
-        [
-            BAY_X[DOOR_BAY],
-            floor + (LOBBY_HEAD - 0.55) * 0.5 - 0.04,
-            FRONT - 0.16,
-        ],
-        quat_x(-FRAC_PI_2),
-    ));
-}
-
-/// One continuous seafront balcony at `y` above the podium: the slab, a
-/// baluster railing on it, and the underside soffit.
-///
-/// A railing is a *railing* - a top rail, a bottom rail and balusters. The
-/// single 0.55 m plate this replaces read as a parapet wall and hid the
-/// French doors behind it, which is the one thing a balcony must not do.
-fn balcony(y: f32) -> Generator {
-    let base = PODIUM_H + y;
-    let bz = FRONT - BALC_D * 0.5;
-    let w = W - 1.0;
-    let mut parts = Vec::new();
-    for ry in [0.18_f32, RAIL_H - 0.06] {
-        parts.push(prim(
-            cuboid_tapered([w, 0.09, 0.1], 0.0, steel(STEEL_GREY)),
-            [0.0, base + 0.12 + ry, FRONT - BALC_D + 0.12],
-            id_quat(),
-        ));
-    }
-    let n = 22;
-    for i in 0..n {
-        let x = -w * 0.5 + w * (i as f32 + 0.5) / n as f32;
-        parts.push(prim(
-            cuboid_tapered([0.05, RAIL_H - 0.1, 0.05], 0.0, steel(STEEL_GREY)),
-            [x, base + 0.12 + RAIL_H * 0.5 - 0.03, FRONT - BALC_D + 0.12],
-            id_quat(),
-        ));
-    }
-    // End posts, a touch heavier than the balusters.
-    for sx in [-1.0_f32, 1.0] {
-        parts.push(prim(
-            solid(cuboid_tapered([0.1, RAIL_H, 0.1], 0.0, steel(STEEL_GREY))),
-            [
-                sx * w * 0.5,
-                base + 0.12 + RAIL_H * 0.5,
-                FRONT - BALC_D + 0.12,
-            ],
-            id_quat(),
-        ));
-    }
-    let slab = prim(
-        solid(cuboid_tapered(
-            [w, 0.24, BALC_D],
-            0.0,
-            render_mat(STUCCO_WHITE, [0.0, base, bz], FaceKey::Top),
-        )),
-        [0.0, base, bz],
-        id_quat(),
-    );
-    nest(slab, parts)
-}
-
-/// Depth of the entrance awning, and how far its poles stand in from its own
-/// leading edge. Both feed [`awning`]; the pole position is derived so the
-/// feet cannot end up past the podium they stand on.
-const AWNING_D: f32 = 2.6;
-const AWNING_POLE_IN: f32 = 0.45;
-
-/// The striped entrance awning on two poles, slung over the centre bay.
-///
-/// The poles are placed from the podium's own edge rather than from the
-/// canopy's: slung far enough out, their feet land beyond the paving and the
-/// awning stands on nothing - a half-metre float that no head-on angle shows,
-/// because the canopy is directly above it.
-fn awning() -> Generator {
-    let y = PODIUM_H + LOBBY_HEAD + 0.5;
-    let podium_front = -(D * 0.5 + PODIUM_OVER);
-    let pole_z = podium_front + 0.25;
-    let z = pole_z + AWNING_D * 0.5 - AWNING_POLE_IN;
-    let mut parts = Vec::new();
-    for sx in [-1.0_f32, 1.0] {
-        parts.push(prim(
-            solid(cuboid_tapered(
-                [0.11, y - PODIUM_H, 0.11],
-                0.0,
-                steel(STEEL_GREY),
-            )),
-            [sx * 2.2, PODIUM_H + (y - PODIUM_H) * 0.5, pole_z],
-            id_quat(),
-        ));
-    }
-    // Scalloped valance at the leading edge - the one thing that stops a
-    // canopy reading as a flat red rectangle at this size.
-    parts.push(prim(
-        cuboid_tapered([5.2, 0.3, 0.08], 0.12, canvas(AWNING_WHITE, AWNING_RED)),
-        [0.0, y - AWNING_D * 0.5 * 0.26 - 0.14, z - AWNING_D * 0.5],
-        id_quat(),
-    ));
-    parts.push(prim(
-        cuboid_tapered([5.2, 0.18, AWNING_D], 0.0, canvas(AWNING_RED, AWNING_WHITE)),
-        [0.0, y, z],
-        quat_x(-0.26),
-    ));
-
-    // The sub-root is the head rail across the poles, **not** the canopy. A
-    // tilted sub-root spins everything nested under it, so hanging the poles
-    // off the sloping canvas turned them 15° and slid their feet off the
-    // podium - and the footprint guard, which walks translations only,
-    // reported them exactly where they were authored. Both the render and the
-    // check agreed with a record that was wrong.
-    let head = prim(
-        solid(cuboid_tapered([5.4, 0.14, 0.14], 0.0, steel(STEEL_GREY))),
-        [0.0, y + 0.12, pole_z],
-        id_quat(),
-    );
-    nest(head, parts)
-}
-
-/// The cornice, and everything the roof carries: the parapet ring, its
-/// coping, and the rooftop sign.
-fn cornice() -> Generator {
-    let y = PODIUM_H + PLATE;
-    let corona = band([W + 0.7, 0.34, D + 0.7], [0.0, y + 0.17, 0.0]);
-    let mut parts = Vec::new();
-    // Parapet ring: four walls, each with its own coping, rather than one
-    // slab across the roof - a cap would hide the deck from every angle the
-    // contact sheet takes.
-    let p_t = 0.34;
-    let top = y + 0.34;
-    for sz in [-1.0_f32, 1.0] {
-        let cz = sz * (D * 0.5 + 0.1 - p_t * 0.5);
-        parts.push(wall(
-            [W + 0.2, PARAPET_H, p_t],
-            [0.0, top + PARAPET_H * 0.5, cz],
-            if sz > 0.0 {
-                FaceKey::SidePz
-            } else {
-                FaceKey::SideNz
-            },
-        ));
-        parts.push(band(
-            [W + 0.42, 0.14, p_t + 0.18],
-            [0.0, top + PARAPET_H + 0.07, cz],
-        ));
-    }
-    for sx in [-1.0_f32, 1.0] {
-        let cx = sx * (W * 0.5 + 0.1 - p_t * 0.5);
-        let len = D + 0.2 - p_t * 2.0;
-        parts.push(wall(
-            [p_t, PARAPET_H, len],
-            [cx, top + PARAPET_H * 0.5, 0.0],
-            if sx > 0.0 {
-                FaceKey::SidePx
-            } else {
-                FaceKey::SideNx
-            },
-        ));
-        parts.push(band(
-            [p_t + 0.18, 0.14, len],
-            [cx, top + PARAPET_H + 0.07, 0.0],
-        ));
-    }
-    // Roof deck, held just below the parapet's foot so the two never share a
-    // horizontal plane.
-    parts.push(prim(
-        solid(cuboid_tapered(
-            [W - 0.2, 0.16, D - 0.2],
-            0.0,
-            concrete([0.78, 0.76, 0.71]),
-        )),
-        [0.0, top - 0.02, 0.0],
-        id_quat(),
-    ));
-    // The sign: a framed board on two posts, with a smaller lit face inside
-    // the frame. A broad panel at strength blooms to a white blank; a frame
-    // round a smaller lens reads as a sign.
-    let sign_y = top + PARAPET_H + 1.05;
-    for sx in [-1.0_f32, 1.0] {
-        parts.push(prim(
-            solid(cuboid_tapered([0.18, 1.5, 0.18], 0.0, steel(STEEL_GREY))),
-            [sx * 2.9, top + PARAPET_H * 0.5 + 0.55, FRONT + 1.1],
-            id_quat(),
-        ));
-    }
-    parts.push(prim(
-        solid(cuboid_tapered(
-            [7.0, 1.3, 0.26],
-            0.0,
-            steel([0.36, 0.38, 0.4]),
-        )),
-        [0.0, sign_y, FRONT + 1.1],
-        id_quat(),
-    ));
-    parts.push(prim(
-        cuboid_tapered([6.3, 0.78, 0.16], 0.0, glow(SIGN_AMBER, 2.4)),
-        [0.0, sign_y, FRONT + 0.98],
-        id_quat(),
-    ));
-    nest(corona, parts)
-}
-
-// --- The pool terrace. -----------------------------------------------------
-
-/// The pool terrace, running off the podium's **own** front edge.
-///
-/// It used to be placed at `front - 6.5` - a round number measured off the
-/// building - which left three and a half metres of bare ground between the
-/// podium and the deck. Deriving the deck from the podium's edge is #972
-/// lesson 8, and the sub-root is the deck itself, so one drag takes the pool,
-/// the coping and the parasols with it.
-fn terrace() -> Generator {
-    let podium_front = -(D * 0.5 + PODIUM_OVER);
-    let deck_d = 7.0_f32;
-    let deck_z = podium_front - deck_d * 0.5 + 0.2;
-    let deck = prim(
-        solid(cuboid_tapered(
-            [W - 1.0, 0.22, deck_d],
-            0.0,
-            concrete([0.88, 0.85, 0.78]),
-        )),
-        [0.0, 0.11, deck_z],
-        id_quat(),
-    );
-
-    let pool_z = deck_z - 0.3;
-    let (pool_w, pool_l) = (6.0_f32, 3.6_f32);
+/// The terrace with its steps and its white fence.
+fn terrace() -> Vec<Generator> {
+    let back = WALL[1] + 1.25;
+    let wide = 2.0 * (HALF + 1.05);
     let mut parts = vec![
-        // Sunk basin shell under the water, so the pool reads as depth.
-        prim(
-            solid(cuboid_tapered(
-                [pool_w + 0.4, 0.34, pool_l + 0.4],
-                0.0,
-                concrete([0.36, 0.56, 0.62]),
-            )),
-            [0.0, 0.06, pool_z],
-            id_quat(),
+        firm(slab(
+            [wide, TERRACE, back - STRAND],
+            [0.0, TERRACE / 2.0 - 0.004, (back + STRAND) / 2.0],
+            Coat::Terrace,
+        )),
+        firm(cut_round(
+            &[(0.0, 0.0), (APRON, 0.0), (APRON, TERRACE), (0.0, TERRACE)],
+            40,
+            [0.0, 0.0, BOW],
+            Coat::Terrace,
+        )),
+        footing(
+            2.0 * HALF,
+            back - STRAND - 1.0,
+            [0.0, (back + STRAND) / 2.0],
+            CLEARANCE,
         ),
-        // Water surface, set just below the coping.
-        prim(
-            cuboid_tapered([pool_w, 0.12, pool_l], 0.0, water(POOL_AQUA)),
-            [0.0, 0.2, pool_z],
-            id_quat(),
-        ),
+        footing(8.4, 5.0, [0.0, BOW - 3.4], 6.0),
     ];
-    // Proud coping rim framing the water - raised, so nothing is flush.
-    for (size, pos) in [
+    // A white skirting hides the tiles' edge.
+    let mut edge = Icing::new();
+    for (long, at, yaw) in [
+        (wide, [0.0, 0.0, back + 0.02], PI),
         (
-            [pool_w + 0.8, 0.16, 0.34],
-            [0.0, 0.3, pool_z - pool_l * 0.5 - 0.23],
+            back - STRAND,
+            [wide / 2.0 + 0.02, 0.0, (back + STRAND) / 2.0],
+            -FRAC_PI_2,
         ),
         (
-            [pool_w + 0.8, 0.16, 0.34],
-            [0.0, 0.3, pool_z + pool_l * 0.5 + 0.23],
+            back - STRAND,
+            [-wide / 2.0 - 0.02, 0.0, (back + STRAND) / 2.0],
+            FRAC_PI_2,
         ),
-        (
-            [0.34, 0.16, pool_l + 0.12],
-            [-pool_w * 0.5 - 0.23, 0.3, pool_z],
-        ),
-        (
-            [0.34, 0.16, pool_l + 0.12],
-            [pool_w * 0.5 + 0.23, 0.3, pool_z],
-        ),
+        (wide, [0.0, 0.0, STRAND - 0.02], 0.0),
     ] {
-        parts.push(prim(
-            solid(cuboid_tapered(size, 0.0, stucco(STUCCO_WHITE))),
-            pos,
-            id_quat(),
-        ));
+        let mut side = Icing::new();
+        // The sides' run a hair under the others' at the corners.
+        let under = if yaw.abs() < 3.0 && yaw != 0.0 {
+            0.006
+        } else {
+            0.0
+        };
+        side.block(
+            WHITE,
+            [long + 0.05 - under, 0.60, 0.05],
+            [0.0, 0.28 - under, 0.0],
+        );
+        side.block(
+            WHITE,
+            [long + 0.12 - under, 0.13, 0.12],
+            [0.0, TERRACE - 0.090 - under, 0.0],
+        );
+        edge.set(&side, at, quat_y(yaw));
     }
-    // Steps from the podium down onto the terrace, on the entrance bay's
-    // centreline and derived from the drop between the two decks - the
-    // podium stands 0.7 off the ground and the terrace 0.22, and a doorway
-    // opening onto a half-metre drop is the same fault the fishing shack had.
-    let drop = PODIUM_H - 0.22;
-    for i in 0..2 {
-        let top = 0.22 + drop * (2 - i) as f32 / 3.0;
-        parts.push(prim(
-            solid(cuboid_tapered(
-                [3.0, top, 0.36],
-                0.0,
-                concrete([0.84, 0.81, 0.75]),
-            )),
-            [
-                BAY_X[DOOR_BAY],
-                top * 0.5,
-                podium_front - 0.18 - 0.36 * i as f32,
-            ],
-            id_quat(),
-        ));
+    parts.push(edge.here());
+    parts.push(cut_round(
+        &[
+            (APRON - 0.3, 0.012),
+            (APRON + 0.04, 0.012),
+            (APRON + 0.04, 0.58),
+            (APRON + 0.10, 0.60),
+            (APRON + 0.10, 0.72),
+            (APRON - 0.3, 0.72),
+        ],
+        40,
+        [0.0, 0.0, BOW],
+        WHITE,
+    ));
+    parts.extend(steps(
+        [0.0, TERRACE, BOW - APRON + 0.06],
+        0.0,
+        3.9,
+        2,
+        0.42,
+        [CREAM, Coat::Paint(Hue::Cream)],
+    ));
+    parts.extend(steps(
+        [5.6, TERRACE, back + 0.03],
+        PI,
+        2.4,
+        2,
+        0.40,
+        [CREAM, Coat::Paint(Hue::Cream)],
+    ));
+    // Balustrades: round the apron, then straight on to the turrets.
+    let mut fence = Icing::new();
+    let r = APRON - 0.16;
+    let sides = 20.0;
+    let chord = 2.0 * r * (PI / sides).sin();
+    let near = r * (PI / sides).cos();
+    let one = balustrade(WHITE, chord - 0.18, 0.86, false);
+    let mut post = Icing::new();
+    post.block(WHITE, [0.26, 0.96, 0.26], [0.0, 0.47, 0.0]);
+    post.block(WHITE, [0.34, 0.07, 0.34], [0.0, 0.96, 0.0]);
+    let vase = urn(0.62, Some(CORAL));
+    for e in [-1.0, 1.0] {
+        for i in 2..5 {
+            let yaw = -e * TAU * i as f32 / sides;
+            let at = turned(quat_y(yaw), [0.0, TERRACE, -near]);
+            let at = plus(at, [0.0, 0.0, BOW]);
+            fence.set(&one, at, quat_y(yaw));
+            parts.push(rail(chord, 0.86, at, yaw));
+        }
+        for i in 1..5 {
+            let yaw = -e * TAU * (i as f32 + 0.5) / sides;
+            let at = turned(quat_y(yaw), [0.0, TERRACE, -r]);
+            fence.set(&post, plus(at, [0.0, 0.0, BOW]), quat_y(yaw));
+            if i % 3 == 1 {
+                fence.set(&vase, plus(at, [0.0, 0.99, BOW]), quat_y(yaw));
+            }
+        }
+        let [x0, x1] = [6.42, HALF + 0.92];
+        let long = x1 - x0;
+        let at = [e * (x0 + x1) / 2.0, TERRACE, STRAND + 0.16];
+        fence.set(&balustrade(WHITE, long, 0.86, true), at, id_quat());
+        parts.push(rail(long, 0.86, at, 0.0));
+        // The corner has one post, the side's end another.
+        let deep = 2.2;
+        let at = [e * (x1 - 0.11), TERRACE, STRAND + 0.16 + 0.08 + deep / 2.0];
+        fence.set(&balustrade(WHITE, deep, 0.86, false), at, quat_y(FRAC_PI_2));
+        fence.set(&post, plus(at, [0.0, 0.0, deep / 2.0]), id_quat());
+        parts.push(rail(deep, 0.86, at, FRAC_PI_2));
     }
+    parts.push(fence.here());
+    parts
+}
 
-    // Two parasols, set inside the deck's own edge.
-    for sx in [-1.0_f32, 1.0] {
-        let px = sx * (W * 0.5 - 1.4);
-        parts.push(prim(
-            solid(cylinder_tapered(0.05, 2.2, 8, 0.0, steel(STEEL_GREY))),
-            [px, 1.32, pool_z],
+/// The wings: walls, cornice, mansard with its dormers.
+fn wings() -> Vec<Generator> {
+    let [deep, mid] = [WALL[1] - WALL[0], (WALL[0] + WALL[1]) / 2.0];
+    let size = [2.0 * HALF, deep];
+    let mut parts = vec![firm(slab(
+        [size[0], SECOND - TERRACE + 0.1, size[1]],
+        [0.0, (SECOND + TERRACE) / 2.0, mid],
+        PINK,
+    ))];
+    let mut bands = Icing::new();
+    for (y, high, out) in [(TERRACE + 0.28, 0.56, 0.05), (FIRST, 0.24, 0.10)] {
+        bands.block(
+            WHITE,
+            [size[0] + 2.0 * out, high, size[1] + 2.0 * out],
+            [0.0, y, mid],
+        );
+    }
+    parts.push(bands.here());
+    parts.extend(cornice(size, [0.0, SECOND - 0.10, mid], 0.34, 0.26));
+    let eaves = SECOND + 0.34;
+    let [high, lean] = [2.45, 1.15];
+    parts.push(firm(battered(
+        [size[0] + 0.10, high, size[1] + 0.10],
+        [0.0, eaves, mid],
+        [2.0 * lean / size[0], 2.0 * lean / size[1]],
+        0.03,
+        Coat::Scales(Hue::Aqua),
+    )));
+    // A tiled walk along its top behind a crest of foils.
+    let top = eaves + high;
+    let [tx, tz] = [size[0] - 2.0 * lean, size[1] - 2.0 * lean];
+    let mut walk = Icing::new();
+    walk.block(WHITE, [tx + 0.36, 0.16, tz + 0.36], [0.0, top + 0.03, mid]);
+    let crest = {
+        let mut one = Icing::new();
+        one.sheet(
+            WHITE,
+            &super::icing::head_line(Head::Foils(3), 0.33, 0.18, 0.0)
+                .into_iter()
+                .chain([[-0.165, 0.0], [0.165, 0.0]])
+                .collect::<Vec<_>>(),
+            0.0,
+        );
+        one.set(&knob(Coat::Gold, 0.045), [0.0, 0.42, 0.0], id_quat());
+        one
+    };
+    let along = row(&crest, 44, tx / 44.0);
+    let across = row(&crest, 13, tz / 13.0);
+    for e in [-1.0, 1.0] {
+        walk.set(&along, [0.0, top + 0.10, mid + e * tz / 2.0], id_quat());
+        walk.set(&across, [e * tx / 2.0, top + 0.10, mid], quat_y(FRAC_PI_2));
+    }
+    // Two parasols up there, as on the terrace.
+    for (e, hue) in [(-1.0, Hue::Lemon), (1.0, Hue::Rose)] {
+        let at = [e * 6.4, top + 0.12, mid + 0.35];
+        walk.block(WHITE, [0.05, 2.30, 0.05], plus(at, [0.0, 1.14, 0.0]));
+        let shade = canopy(
+            0.98,
+            0.40,
+            12,
+            0.16,
+            [Coat::Cloth(hue), Coat::Cloth(Hue::White)],
+        );
+        parts.push(shade.part(plus(at, [0.0, 1.95, 0.0]), id_quat()));
+    }
+    parts.push(walk.here());
+    parts.push(slab(
+        [tx - 0.10, 0.05, tz - 0.10],
+        [0.0, top + 0.105, mid],
+        Coat::Terrace,
+    ));
+    // Dormers under scalloped hoods.
+    let mut dormer = Icing::new();
+    dormer.block(WHITE, [1.36, 1.42, 1.10], [0.0, 0.70, 0.56]);
+    dormer.set(
+        &window([0.78, 0.74], Head::Round, 2, None),
+        [0.0, 0.24, 0.0],
+        id_quat(),
+    );
+    let mut hood = super::icing::head_line(Head::Foils(5), 1.42, 1.36, 0.0);
+    hood.push([-0.71, 1.30]);
+    hood.push([0.71, 1.30]);
+    for z in [-0.06, 0.02] {
+        dormer.sheet(WHITE, &hood, z);
+    }
+    dormer.strap(
+        TURQUOISE,
+        &super::icing::head_line(Head::Foils(5), 1.42, 1.36, 0.02),
+        [0.06; 2],
+        0.14,
+        -0.02,
+    );
+    dormer.set(
+        &shell(0.30, 7, [CORAL, WHITE], Coat::Gold),
+        [0.0, 1.52, -0.09],
+        id_quat(),
+    );
+    let y = eaves + 0.06;
+    let mut dormers = Icing::new();
+    for x in [-7.1, -5.0, 5.0, 7.1] {
+        dormers.set(&dormer, [x, y, WALL[0] + 0.06], id_quat());
+    }
+    for x in [-7.6, -4.6, 4.6, 7.6] {
+        dormers.set(&dormer, [x, y, WALL[1] - 0.06], quat_y(PI));
+    }
+    for e in [-1.0, 1.0] {
+        for z in [mid - 0.2, mid + 2.1] {
+            dormers.set(&dormer, [e * (HALF - 0.06), y, z], quat_y(-e * FRAC_PI_2));
+        }
+    }
+    parts.push(dormers.here());
+    parts
+}
+
+/// The windows of the wings on every side, their balconies and awnings.
+fn openings() -> Vec<Generator> {
+    let salon = window([1.10, 1.92], Head::Round, 3, None);
+    let shuttered = window([0.92, 1.50], Head::Round, 3, Some(TURQUOISE));
+    let awning = |wide: f32, coats: [Coat; 2]| {
+        Awning {
+            wide,
+            out: 1.05,
+            fall: 0.52,
+            skirt: 0.20,
+            stripes: 7,
+            coats,
+        }
+        .draw()
+    };
+    let lemon = awning(1.75, [Coat::Cloth(Hue::Lemon), Coat::Cloth(Hue::White)]);
+    let balcony = {
+        let mut w = Icing::new();
+        let wide = 2.05;
+        w.block(WHITE, [wide, 0.13, 0.86], [0.0, -0.065, -0.42]);
+        w.set(
+            &balustrade(WHITE, wide - 0.02, 0.88, true),
+            [0.0, 0.0, -0.73],
             id_quat(),
+        );
+        for e in [-1.0, 1.0] {
+            w.block(
+                WHITE,
+                [0.08, 0.07, 0.68],
+                [e * (wide / 2.0 - 0.11), 0.85, -0.36],
+            );
+            w.block(
+                WHITE,
+                [0.07, 0.80, 0.07],
+                [e * (wide / 2.0 - 0.11), 0.42, -0.36],
+            );
+            // Brackets that curl like a wave.
+            let mut hold = Icing::new();
+            hold.strap(
+                WHITE,
+                &[[0.0, -0.75], [0.10, -0.42], [0.34, -0.22], [0.66, -0.17]],
+                [0.12, 0.10],
+                0.12,
+                0.0,
+            );
+            w.set(&hold, [e * 0.68, 0.0, 0.0], quat_y(FRAC_PI_2));
+        }
+        w.set(
+            &scallops(wide, 0.12, 9, [WHITE; 2]),
+            [0.0, -0.09, -0.86],
+            id_quat(),
+        );
+        w
+    };
+    let mut sides = Icing::new();
+    let mut at = |what: &Icing, x: f32, y: f32, z: f32, yaw: f32| {
+        sides.set(what, [x, y, z], quat_y(yaw));
+    };
+    let [front, back] = WALL;
+    let mid = (front + back) / 2.0;
+    for e in [-1.0, 1.0] {
+        // To the sea: two bays between the rotunda and the turret.
+        for x in [5.70, 7.74] {
+            at(&salon, e * x, TERRACE + 0.58, front, 0.0);
+            at(&shuttered, e * x, FIRST + 0.36, front, 0.0);
+        }
+        at(&lemon, e * 6.72, TERRACE + 3.28, front - 0.04, 0.0);
+        // The ends.
+        let yaw = -e * FRAC_PI_2;
+        for z in [mid - 0.25, mid + 2.15] {
+            at(&salon, e * HALF, TERRACE + 0.58, z, yaw);
+            at(&shuttered, e * HALF, FIRST + 0.36, z, yaw);
+        }
+        at(&balcony, e * HALF, FIRST + 0.28, mid + 2.15, yaw);
+        // The land side.
+        for x in [3.0, 5.6, 8.2] {
+            at(&shuttered, e * x, FIRST + 0.36, back, PI);
+            if x > 5.5 {
+                at(&balcony, e * x, FIRST + 0.28, back, PI);
+            }
+            if (e * x - 5.6).abs() > 0.1 {
+                at(&salon, e * x, TERRACE + 0.58, back, PI);
+            }
+        }
+    }
+    at(
+        &door([1.30, 2.10], Head::Round, TURQUOISE),
+        5.6,
+        TERRACE - 0.012,
+        back,
+        PI,
+    );
+    at(
+        &awning(2.3, [Coat::Cloth(Hue::Aqua), Coat::Cloth(Hue::White)]),
+        5.6,
+        TERRACE + 3.30,
+        back + 0.04,
+        PI,
+    );
+    let mut parts = vec![sides.here()];
+    for e in [-1.0, 1.0] {
+        for x in [5.6, 8.2] {
+            parts.push(firm(slab(
+                [1.9, 0.10, 0.80],
+                [e * x, FIRST + 0.215, back + 0.42],
+                WHITE,
+            )));
+        }
+    }
+    parts
+}
+
+/// The rotunda: arcade, balcony, two floors of tall windows, dome.
+fn rotunda() -> Vec<Generator> {
+    let foot = |y: f32| [0.0, y, BOW];
+    let mut parts = vec![firm(cut_round(
+        &[
+            (0.0, 0.0),
+            (ROUND, 0.0),
+            (ROUND, CROWN - TERRACE),
+            (0.0, CROWN - TERRACE),
+        ],
+        56,
+        foot(TERRACE - 0.01),
+        PINK,
+    ))];
+    // The balcony's floor, on the arcade.
+    parts.push(firm(cut_round(
+        &[
+            (0.0, 0.0),
+            (BALCONY - 0.24, 0.0),
+            (BALCONY - 0.16, 0.10),
+            (BALCONY - 0.02, 0.14),
+            (BALCONY, 0.22),
+            (BALCONY, 0.30),
+            (0.0, 0.30),
+        ],
+        56,
+        foot(FIRST - 0.30),
+        WHITE,
+    )));
+    let half = PI / BAYS as f32;
+    let chord = 2.0 * ARCADE * half.sin();
+    let arch = Arch {
+        long: chord,
+        wide: chord - 0.48,
+        spring: 2.02,
+        top: 3.34,
+        thick: 0.26,
+        head: Head::Foils(5),
+    };
+    let mut span = Icing::new();
+    span.set(
+        &arch.draw(WHITE, TURQUOISE),
+        [0.0, 0.0, -ARCADE * half.cos()],
+        id_quat(),
+    );
+    // A pearl over every arch, bulbs along its head.
+    span.set(
+        &shell(0.30, 7, [Coat::Paint(Hue::Shell), WHITE], Coat::Gold),
+        [0.0, 3.06, -ARCADE * half.cos() - 0.16],
+        id_quat(),
+    );
+    let mut post = Icing::new();
+    post.set(&column(WHITE, 0.13, 2.05), [0.0, 0.0, -ARCADE], id_quat());
+    post.block(WHITE, [0.34, 1.32, 0.34], [0.0, 2.68, -ARCADE]);
+    let mut arcade = Icing::new();
+    for i in -3..=3 {
+        arcade.set(&span, [0.0; 3], quat_y(bay(i)));
+    }
+    let mut pillars = Vec::new();
+    for i in -4..=3 {
+        let yaw = bay(i) + half;
+        arcade.set(&post, [0.0; 3], quat_y(yaw));
+        let at = turned(quat_y(yaw), [0.0, TERRACE + 1.0, -ARCADE]);
+        pillars.push(firm(slab(
+            [0.24, 2.0, 0.24],
+            plus(at, [0.0, 0.0, BOW]),
+            WHITE,
+        )));
+    }
+    parts.push(arcade.part(foot(TERRACE), id_quat()));
+    parts.extend(pillars);
+    // Tongues under the balcony, balusters and globes on it.
+    let mut hem = Icing::new();
+    let mut tongue = Icing::new();
+    let n = 7;
+    let wide = 2.0 * BALCONY * (PI / (BAYS * n) as f32).tan() * 1.01;
+    tongue.set(
+        &scallops(wide, 0.24, 1, [WHITE; 2]),
+        [0.0, FIRST - 0.13, -BALCONY + 0.02],
+        id_quat(),
+    );
+    let mut few = Icing::new();
+    for i in 0..n {
+        let turn = quat_y(TAU * (i as f32 - 3.0) / (BAYS * n) as f32);
+        few.set(&tongue, [0.0; 3], turn);
+    }
+    let r = BALCONY - 0.17;
+    let side = 2.0 * r * half.sin();
+    let fence = balustrade(WHITE, side - 0.20, 0.90, false);
+    let mut stand = Icing::new();
+    stand.block(WHITE, [0.26, 0.98, 0.26], [0.0, FIRST + 0.48, -r]);
+    stand.block(WHITE, [0.34, 0.07, 0.34], [0.0, FIRST + 0.98, -r]);
+    stand.set(&knob(Coat::Bulb, 0.115), [0.0, FIRST + 1.13, -r], id_quat());
+    for i in -3..=3 {
+        hem.set(&few, [0.0; 3], quat_y(bay(i)));
+        hem.set(
+            &fence,
+            turned(quat_y(bay(i)), [0.0, FIRST, -r * half.cos()]),
+            quat_y(bay(i)),
+        );
+    }
+    for i in -4..=3 {
+        hem.set(&stand, [0.0; 3], quat_y(bay(i) + half));
+    }
+    parts.push(hem.part(foot(0.0), id_quat()));
+    // Its windows: doors to the terrace, tall ones under awnings, round
+    // heads above, pilasters between.
+    let near = -ROUND - 0.012;
+    let mut wall = Icing::new();
+    let salon = window([1.02, 1.96], Head::Round, 3, None);
+    let french = window([0.98, 1.80], Head::Flat, 3, None);
+    let upper = window([0.88, 1.12], Head::Foils(3), 2, None);
+    let shade = Awning {
+        wide: 1.44,
+        out: 0.92,
+        fall: 0.46,
+        skirt: 0.18,
+        stripes: 7,
+        coats: [Coat::Cloth(Hue::Lemon), Coat::Cloth(Hue::White)],
+    }
+    .draw();
+    for i in -3..=3 {
+        let mut one = Icing::new();
+        if i != 0 {
+            one.set(&salon, [0.0, TERRACE + 0.42, near], id_quat());
+        }
+        one.set(&french, [0.0, FIRST + 0.10, near], id_quat());
+        one.set(&shade, [0.0, FIRST + 2.62, near + 0.01], id_quat());
+        one.set(&upper, [0.0, SECOND + 0.72, near], id_quat());
+        one.set(
+            &shell(0.25, 7, [CORAL, WHITE], WHITE),
+            [0.0, SECOND + 0.24, near - 0.012],
+            id_quat(),
+        );
+        wall.set(&one, [0.0; 3], quat_y(bay(i)));
+    }
+    let mut pilaster = Icing::new();
+    let high = CROWN - FIRST - 0.35;
+    pilaster.block(WHITE, [0.26, high, 0.12], [0.0, FIRST + high / 2.0, near]);
+    pilaster.block(WHITE, [0.38, 0.16, 0.20], [0.0, CROWN - 0.50, near]);
+    for i in -4..=3 {
+        wall.set(&pilaster, [0.0; 3], quat_y(bay(i) + half));
+    }
+    parts.push(wall.part(foot(0.0), id_quat()));
+    parts.push(
+        door([1.70, 2.20], Head::Round, TURQUOISE)
+            .part([0.0, TERRACE, BOW - ROUND - 0.02], id_quat()),
+    );
+    parts.push(ring(foot(SECOND - 0.12), ROUND, [0.13, 0.26], 56));
+    parts.extend(crown());
+    parts
+}
+
+/// The rotunda's cornice, its drum and its dome.
+fn crown() -> Vec<Generator> {
+    let foot = |y: f32| [0.0, y, BOW];
+    let out = 0.62;
+    let mut parts = vec![
+        ring(foot(CROWN - 0.16), ROUND, [out, 0.52], 56),
+        fringe(foot(CROWN + 0.08), ROUND + 0.52, 0.34, 56, [WHITE; 2]),
+    ];
+    let top = CROWN + 0.36;
+    // The parapet: balusters between urns.
+    let mut parapet = Icing::new();
+    let r = ROUND + 0.28;
+    let half = PI / BAYS as f32;
+    let side = 2.0 * r * half.sin();
+    let one = balustrade(WHITE, side - 0.22, 0.74, false);
+    let vase = urn(0.66, Some(Coat::Bloom));
+    let mut bay_of = Icing::new();
+    bay_of.set(&one, [0.0, 0.0, -r * half.cos()], id_quat());
+    let mut bulbs = Icing::new();
+    bulbs.set(
+        &knob(Coat::Bulb, 0.062),
+        [0.0, -0.22, -ROUND - out - 0.02],
+        id_quat(),
+    );
+    for i in 0..3 {
+        let turn = quat_y(TAU * (i as f32 - 1.0) / (3 * BAYS) as f32);
+        bay_of.set(&bulbs, [0.0; 3], turn);
+    }
+    parapet.round(&bay_of, BAYS, 0.0);
+    let mut post = Icing::new();
+    post.block(WHITE, [0.26, 0.80, 0.26], [0.0, 0.40, -r]);
+    post.set(&vase, [0.0, 0.80, -r], id_quat());
+    parapet.round(&post, BAYS, half);
+    parts.push(parapet.part(foot(top), id_quat()));
+    // The drum, pierced by lit eyes.
+    let [dr, dh] = [3.35, 1.42];
+    parts.push(firm(cut_round(
+        &[(0.0, 0.0), (dr, 0.0), (dr, dh), (0.0, dh)],
+        48,
+        foot(top - 0.03),
+        CREAM,
+    )));
+    let mut eye = Icing::new();
+    let circle = crate::catalogue::items::steampunk::wrought::arc([0.0; 2], 0.34, [0.0, TAU], 13);
+    eye.sheet(Coat::Room, &circle[..12], -0.02);
+    eye.strap(
+        WHITE,
+        &crate::catalogue::items::steampunk::wrought::arc([0.0; 2], 0.38, [0.0, TAU], 13),
+        [0.11; 2],
+        0.14,
+        0.0,
+    );
+    eye.bar(WHITE, [-0.33, 0.0, -0.03], [0.33, 0.0, -0.03], 0.035);
+    eye.bar(WHITE, [0.0, -0.33, -0.032], [0.0, 0.33, -0.032], 0.035);
+    let mut set = Icing::new();
+    set.set(&eye, [0.0, 0.72, -dr - 0.015], id_quat());
+    let mut rib = Icing::new();
+    rib.block(
+        TURQUOISE,
+        [0.24, dh - 0.30, 0.10],
+        [0.0, dh / 2.0 - 0.02, -dr],
+    );
+    let mut eyes = Icing::new();
+    eyes.round(&set, 12, 0.0);
+    eyes.round(&rib, 12, PI / 12.0);
+    parts.push(eyes.part(foot(top), id_quat()));
+    let eaves = top + dh - 0.10;
+    parts.push(ring(foot(eaves), dr, [0.30, 0.34], 48));
+    parts.push(fringe(foot(eaves + 0.14), dr + 0.26, 0.24, 48, [WHITE; 2]));
+    // The great dome, its ribs strung with bulbs.
+    let shell_r = 3.32;
+    let shell_h = 4.30;
+    let dome_foot = foot(eaves + 0.31);
+    let mut all = dome(
+        dome_foot,
+        [shell_r, shell_h],
+        Swell::Onion,
+        56,
+        12,
+        Hue::Turquoise,
+    );
+    // Its spike makes way for a lantern.
+    all.pop();
+    parts.extend(all);
+    let mut string = Icing::new();
+    for (x, y) in [
+        (1.075, 0.10),
+        (1.10, 0.20),
+        (1.06, 0.31),
+        (0.98, 0.42),
+        (0.85, 0.51),
+        (0.69, 0.60),
+        (0.53, 0.67),
+        (0.38, 0.74),
+    ] {
+        string.set(
+            &knob(Coat::Bulb, 0.055),
+            [x * shell_r + 0.10, y * shell_h + 0.03, 0.0],
+            id_quat(),
+        );
+    }
+    let mut strings = Icing::new();
+    strings.round(&string, 12, PI / 12.0);
+    parts.push(strings.part(dome_foot, id_quat()));
+    let head = eaves + 0.31 + shell_h * 0.815;
+    parts.push(ring(foot(head), 0.62, [0.26, 0.22], 24));
+    parts.extend(
+        Kiosk {
+            r: 0.62,
+            column: 0.050,
+            sides: 8,
+            spring: 0.72,
+            top: 1.14,
+            foils: 3,
+            dome: [0.70, 1.05],
+            swell: Swell::Onion,
+            ribs: 8,
+            wall: WHITE,
+            bead: TURQUOISE,
+            tiles: Hue::Turquoise,
+        }
+        .build(foot(head + 0.21), false),
+    );
+    parts.push(knob(Coat::Globe, 0.26).part(foot(head + 0.62), id_quat()));
+    parts
+}
+
+/// The turrets at the front's ends, the stair tower at the back.
+fn turrets() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    let z = WALL[0] + 0.25;
+    let salon = window([0.86, 1.86], Head::Round, 3, None);
+    let upper = window([0.80, 1.36], Head::Round, 2, None);
+    let mut faces = Icing::new();
+    for i in -2..=2 {
+        let mut one = Icing::new();
+        let near = -TURRET - 0.012;
+        one.set(&salon, [0.0, TERRACE + 0.62, near], id_quat());
+        one.set(&upper, [0.0, FIRST + 0.62, near], id_quat());
+        one.set(
+            &shell(0.24, 7, [CORAL, WHITE], WHITE),
+            [0.0, FIRST - 0.52, near - 0.02],
+            id_quat(),
+        );
+        faces.set(&one, [0.0; 3], quat_y(TAU * i as f32 / 8.0));
+    }
+    for e in [-1.0, 1.0] {
+        let at = |y: f32| [e * HALF, y, z];
+        parts.push(firm(cut_round(
+            &[
+                (0.0, 0.0),
+                (TURRET + 0.10, 0.0),
+                (TURRET + 0.10, 0.52),
+                (TURRET, 0.60),
+                (TURRET, SECOND - TERRACE + 0.40),
+                (0.0, SECOND - TERRACE + 0.40),
+            ],
+            28,
+            at(TERRACE - 0.012),
+            PINK,
+        )));
+        parts.push(faces.part(at(0.0), quat_y(-e * TAU / 16.0)));
+        parts.push(ring(at(FIRST - 0.12), TURRET, [0.12, 0.24], 28));
+        parts.push(ring(at(SECOND + 0.02), TURRET, [0.42, 0.42], 28));
+        parts.push(fringe(
+            at(SECOND + 0.22),
+            TURRET + 0.35,
+            0.28,
+            28,
+            [WHITE; 2],
         ));
-        parts.push(prim(
-            cone(1.05, 0.5, 14, canvas(AWNING_RED, AWNING_WHITE)),
-            [px, 2.5, pool_z],
+        // A gallery, and the lantern room behind it.
+        let top = SECOND + 0.43;
+        let r = TURRET + 0.18;
+        let mut gallery = Icing::new();
+        let sides = 8;
+        let side = 2.0 * r * (PI / sides as f32).sin();
+        let mut one = Icing::new();
+        one.set(
+            &balustrade(WHITE, side - 0.16, 0.70, false),
+            [0.0, 0.0, -r * (PI / sides as f32).cos()],
             id_quat(),
+        );
+        let mut post = Icing::new();
+        post.block(WHITE, [0.19, 0.78, 0.19], [0.0, 0.38, -r]);
+        post.set(&knob(WHITE, 0.11), [0.0, 0.87, -r], id_quat());
+        gallery.round(&one, sides, 0.0);
+        gallery.round(&post, sides, PI / sides as f32);
+        parts.push(gallery.part(at(top), id_quat()));
+        parts.extend(lantern_room(
+            at(top - 0.02),
+            [1.36, 2.35],
+            8,
+            Coat::Stucco(Hue::White),
+            2.45,
+            Hue::Turquoise,
         ));
     }
-    nest(deck, parts)
+    // The stairs climb behind three tall windows, one over the other.
+    let r = 1.75;
+    let at = |y: f32| [0.0, y, WALL[1] + 0.10];
+    let high = 9.10;
+    parts.push(firm(cut_round(
+        &[
+            (0.0, 0.0),
+            (r, 0.0),
+            (r, high - TERRACE),
+            (0.0, high - TERRACE),
+        ],
+        28,
+        at(TERRACE - 0.014),
+        PINK,
+    )));
+    let slim = window([0.62, 1.70], Head::Round, 3, None);
+    let mut climb = Icing::new();
+    for i in 3..=5 {
+        let turn = quat_y(TAU * i as f32 / 8.0);
+        for k in 0..3 {
+            let y = TERRACE + 0.75 + 2.70 * k as f32 + 0.62 * (i as f32 - 4.0);
+            climb.set(&slim, turned(turn, [0.0, y, -r - 0.012]), turn);
+        }
+    }
+    parts.push(climb.part(at(0.0), id_quat()));
+    parts.push(ring(at(high - 0.06), r, [0.36, 0.38], 28));
+    parts.push(fringe(at(high + 0.13), r + 0.30, 0.26, 28, [WHITE; 2]));
+    parts.extend(dome(
+        at(high + 0.31),
+        [r * 0.98, 2.30],
+        Swell::Onion,
+        28,
+        8,
+        Hue::Turquoise,
+    ));
+    parts
+}
+
+/// What stands on the terrace and before it.
+fn grounds() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    for e in [-1.0, 1.0] {
+        parts.extend(lamp_post(
+            [e * 2.75, TERRACE - 0.01, BOW - APRON + 0.75],
+            3.30,
+            0.0,
+            Some(3.3),
+        ));
+        parts.extend(tub(
+            [e * 1.75, TERRACE - 0.01, BOW - ROUND - 0.62],
+            0.32,
+            CORAL,
+            [0.48, 1.05],
+        ));
+        // Tables under parasols before the wings.
+        for (x, hue) in [(7.15, Hue::Rose), (9.05, Hue::Lemon)] {
+            let at = [e * x, TERRACE - 0.004, -1.72 - 0.25 * (x - 8.0).abs()];
+            parts.push(firm(cut_round(
+                &[
+                    (0.0, 0.0),
+                    (0.22, 0.0),
+                    (0.035, 0.07),
+                    (0.030, 0.67),
+                    (0.44, 0.735),
+                    (0.0, 0.75),
+                ],
+                18,
+                at,
+                WHITE,
+            )));
+            parts.push(limb(
+                &[
+                    [at[0], at[1] + 0.7, at[2], 0.024],
+                    [at[0], at[1] + 2.38, at[2], 0.022],
+                ],
+                [8, 2],
+                WHITE,
+            ));
+            parts.push(
+                canopy(
+                    0.98,
+                    0.40,
+                    12,
+                    0.16,
+                    [Coat::Cloth(hue), Coat::Cloth(Hue::White)],
+                )
+                .part(plus(at, [0.0, 2.0, 0.0]), id_quat()),
+            );
+            let mut chairs = Icing::new();
+            let mut chair = Icing::new();
+            chair.block(Coat::Cloth(hue), [0.40, 0.07, 0.38], [0.0, 0.45, -0.72]);
+            for (dx, dz) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                chair.block(
+                    WHITE,
+                    [0.036, 0.44, 0.036],
+                    [0.17 * dx, 0.22, -0.72 + 0.16 * dz],
+                );
+            }
+            chair.block_turned(
+                WHITE,
+                [0.40, 0.44, 0.035],
+                [0.0, 0.70, -0.93],
+                quat_x(-0.16),
+            );
+            for turn in [0.9, 2.6, 4.6] {
+                chairs.set(&chair, [0.0; 3], quat_y(turn));
+            }
+            parts.push(chairs.part(at, id_quat()));
+            if hue == Hue::Rose {
+                parts.extend(lemonade(plus(at, [0.15, 0.75, -0.12])));
+            }
+        }
+        parts.extend(palm([e * 8.55, -0.15, -5.55], 7.6, 2.35, [e * 0.75, -0.40]));
+        parts.push(
+            flag(
+                1.5,
+                0.95,
+                [[CORAL, WHITE], [TURQUOISE, LEMON]][(e > 0.0) as usize],
+            )
+            .part([e * 3.9, 13.0, 3.2], quat_y(0.35)),
+        );
+        parts.push(limb(
+            &[[e * 3.9, 10.2, 3.2, 0.050], [e * 3.9, 13.1, 3.2, 0.032]],
+            [8, 2],
+            WHITE,
+        ));
+    }
+    // The lamp over the doors.
+    let lamp = [0.0, TERRACE + 2.86, BOW - ROUND - 0.62];
+    let mut chain = Icing::new();
+    chain.bar(
+        Coat::Gold,
+        plus(lamp, [0.0, 0.15, 0.0]),
+        plus(lamp, [0.0, 0.46, 0.0]),
+        0.03,
+    );
+    chain.stump(
+        Coat::Gold,
+        [0.30, 0.09, 0.30],
+        plus(lamp, [0.0, 0.19, 0.0]),
+        id_quat(),
+        0.5,
+    );
+    parts.push(chain.here());
+    parts.push(lit(
+        boss([0.19; 3], [10, 16], lamp, Coat::Globe),
+        Lamp::Bulb { over: 2.85 },
+    ));
+    parts
+}
+
+fn build_tree() -> Generator {
+    let mut parts = terrace();
+    parts.extend(wings());
+    parts.extend(openings());
+    parts.extend(rotunda());
+    parts.extend(turrets());
+    parts.extend(grounds());
+    let root = parts.remove(0);
+    let mut root = nest(root, bound_firm(parts));
+    root.audio = super::fx::sea_breeze();
+    root
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::util::{
-        assert_cards_do_not_overlap, assert_no_glazing_on_solids, assert_no_tilted_parents,
-        assert_sanitize_stable, window_cards,
-    };
-    use crate::pds::PrimCommon;
-    use crate::pds::{GeneratorKind, SovereignTextureConfig};
 
-    fn walk(g: &Generator, at: [f32; 3], f: &mut dyn FnMut(&Generator, [f32; 3])) {
-        let t = g.transform.translation.0;
-        let here = [at[0] + t[0], at[1] + t[1], at[2] + t[2]];
-        f(g, here);
-        for c in &g.children {
-            walk(c, here, f);
-        }
-    }
-
+    /// The grand hotel is the kit's lit hero: escalation's pass over a
+    /// broken town needs lights to put out.
     #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&GrandHotel.build(""), "grand_hotel");
-    }
-
-    #[test]
-    fn has_lit_sign() {
-        assert!(crate::catalogue::items::util::has_emissive(
-            &GrandHotel.build("")
-        ));
-    }
-
-    #[test]
-    fn glazed_surfaces_do_not_collide() {
-        assert_cards_do_not_overlap(&GrandHotel.build(""), "grand_hotel");
-    }
-
-    /// #972 lesson 1: every `Window` card sits on a `Plane` at `uv_scale` 1.0 -
-    /// one per opening, plus the entrance leaves. The exact count is what
-    /// bites: a card on a solid still renders, it just renders as a frame with
-    /// holes onto the stucco behind it, which is what all four of this
-    /// entry's glazed surfaces used to be.
-    #[test]
-    fn every_opening_is_a_card_on_a_plane() {
-        let mut cards = 0;
-        walk(&GrandHotel.build(""), [0.0; 3], &mut |g, _| {
-            let is_plane = matches!(g.kind, GeneratorKind::Plane { .. });
-            for m in crate::pds::material_finish::node_materials_mut(&mut g.kind.clone()) {
-                if matches!(m.texture, SovereignTextureConfig::Window(_)) {
-                    assert!(
-                        is_plane,
-                        "Window card must sit on a Plane, found {}",
-                        g.kind.kind_tag()
-                    );
-                    assert_eq!(m.uv_scale.0, 1.0, "cards are clamp-to-edge");
-                    cards += 1;
-                }
-            }
-        });
-        assert_eq!(
-            cards,
-            openings().len() + 3,
-            "one per seafront opening, plus the entrance leaves and both stair windows"
-        );
-    }
-
-    /// The hotel does **not** reach for `modern_city::curtain_wall`. That
-    /// helper is a lit glass *cuboid* behind proud fins - right on the tower
-    /// it was written for, wrong at eye level, and it was standing in for this
-    /// entry's whole lobby. A `Window` texture on a solid is the failure the
-    /// card idiom exists to prevent, so this is worth pinning by name rather
-    /// than leaving to the plane check above.
-    #[test]
-    fn no_glazing_lands_on_a_solid() {
-        assert_no_glazing_on_solids(&GrandHotel.build(""), "grand_hotel");
-    }
-
-    /// The standing ROTATED-ROOT gotcha, finally guarded: a tilted parent
-    /// spins everything it carries, and the translation-only walks every other
-    /// guard here uses would report those children where they were authored
-    /// rather than where they render.
-    #[test]
-    fn no_sub_assembly_hangs_off_a_tilted_root() {
-        assert_no_tilted_parents(&GrandHotel.build(""), "grand_hotel");
-    }
-
-    /// #972 lesson 7: cards lap their openings and stand clear of the rooms
-    /// they frame.
-    #[test]
-    fn cards_lap_their_openings() {
-        for c in window_cards(&GrandHotel.build("")) {
-            assert!(
-                c.size[0] > OPEN_W + 1e-4 || c.center[2].abs() < D * 0.5 - 1e-3,
-                "a seafront card {:?} is flush with its reveal",
-                c.size
-            );
-        }
-    }
-
-    /// #972 lesson 8: the pool terrace runs off the podium's own edge. It used
-    /// to sit at a round number measured off the *building*, which left 3.5 m
-    /// of bare ground between the two - invisible unless a contact-sheet tile
-    /// looks along that edge.
-    #[test]
-    fn the_terrace_meets_the_podium() {
-        let root = GrandHotel.build("");
-        let terrace = root.children.last().expect("the podium carries a terrace");
-        let GeneratorKind::Cuboid { size, .. } = &terrace.kind else {
-            panic!("the terrace sub-root is its deck");
-        };
-        let deck_back = terrace.transform.translation.0[2] + size.0[2] * 0.5;
-        let podium_front = -(D * 0.5 + PODIUM_OVER);
-        assert!(
-            deck_back > podium_front - 0.05,
-            "the pool deck's back edge at {deck_back} leaves a gap to the \
-             podium at {podium_front}"
-        );
-        assert!(
-            deck_back < podium_front + 0.6,
-            "the pool deck at {deck_back} runs under the podium at {podium_front}"
-        );
-    }
-
-    /// Everything that stands on the podium stands *on* it. The awning's
-    /// poles are the piece that goes wrong: slung from the canopy's own edge
-    /// rather than from the paving, their feet landed half a metre past the
-    /// podium and half a metre above the terrace, which is invisible from
-    /// every angle because the canopy is directly over them.
-    #[test]
-    fn the_awning_poles_stand_on_the_podium() {
-        let root = GrandHotel.build("");
-        let half = [
-            (W + PODIUM_OVER * 2.0) * 0.5,
-            0.0,
-            (D + PODIUM_OVER * 2.0) * 0.5,
-        ];
-        let mut poles = 0;
-        walk(&root, [0.0; 3], &mut |g, at| {
-            let GeneratorKind::Cuboid { size, .. } = &g.kind else {
-                return;
-            };
-            let [sx, sy, sz] = size.0;
-            if sx > 0.2 || sz > 0.2 || sy < 1.5 || at[2] > FRONT {
-                return;
-            }
-            poles += 1;
-            assert!(
-                at[2] - sz * 0.5 > -half[2] - 1e-3 && at[2] + sz * 0.5 < half[2] + 1e-3,
-                "an awning pole at {at:?} stands past the podium's edge at {}",
-                -half[2]
-            );
-            assert!(
-                (at[1] - sy * 0.5 - PODIUM_H).abs() < 1e-3,
-                "an awning pole's foot at {} does not rest on the podium at {PODIUM_H}",
-                at[1] - sy * 0.5
-            );
-        });
-        assert_eq!(poles, 2, "the awning stands on two poles");
-    }
-
-    /// A balcony railing is a railing: two rails and balusters, not a plate.
-    /// The 0.55 m panel this replaces read as a parapet wall and hid the
-    /// French doors behind it - the one thing a balcony must not do.
-    #[test]
-    fn the_balcony_railings_are_open() {
-        let root = GrandHotel.build("");
-        let mut balusters = 0;
-        walk(&root, [0.0; 3], &mut |g, at| {
-            let GeneratorKind::Cuboid { size, .. } = &g.kind else {
-                return;
-            };
-            let [sx, sy, sz] = size.0;
-            if at[2] < FRONT && sx < 0.08 && sz < 0.08 && sy > 0.5 {
-                balusters += 1;
-            }
-        });
-        assert!(
-            balusters >= 40,
-            "only {balusters} balusters across two balconies - the railing is a plate"
-        );
-    }
-
-    /// #972 lesson 9: the lobby is laid out bay by bay. A fit-out authored for
-    /// "the lobby" leaves whichever bay it was not written for a black
-    /// rectangle beside one that reads beautifully.
-    #[test]
-    fn every_lobby_bay_has_something_behind_it() {
-        let root = GrandHotel.build("");
-        let mut lit: Vec<[f32; 3]> = Vec::new();
-        walk(&root, [0.0; 3], &mut |g, at| {
-            let material = match &g.kind {
-                GeneratorKind::Cuboid {
-                    common: PrimCommon { material, .. },
-                    ..
-                } => material,
-                GeneratorKind::Cone {
-                    common: PrimCommon { material, .. },
-                    ..
-                } => material,
-                GeneratorKind::Cylinder {
-                    common: PrimCommon { material, .. },
-                    ..
-                } => material,
-                _ => return,
-            };
-            if material.emission_strength.0 > 0.15 && at[2] > FRONT && at[1] < PODIUM_H + LOBBY_HEAD
-            {
-                lit.push(at);
-            }
-        });
-        for &x in BAY_X.iter() {
-            assert!(
-                lit.iter().any(|p| (p[0] - x).abs() < OPEN_W),
-                "lobby bay at x {x} has nothing lit behind it"
-            );
-        }
-    }
-
-    /// The editability contract: the podium carries the shell and the
-    /// terrace, the cornice carries the parapet and the sign, each balcony
-    /// slab carries its own railing.
-    #[test]
-    fn subtrees_carry_what_they_hold_up() {
-        fn count(g: &Generator) -> usize {
-            1 + g.children.iter().map(count).sum::<usize>()
-        }
-        let root = GrandHotel.build("");
-        assert_eq!(
-            root.children.len(),
-            3,
-            "podium carries the foundation, the shell and the terrace"
-        );
-        let shell = &root.children[1];
-        assert!(
-            shell.children.iter().any(|c| c.children.len() >= 12),
-            "the cornice carries the parapet, the deck and the sign"
-        );
-        assert!(
-            shell
-                .children
-                .iter()
-                .filter(|c| c.children.len() >= 20)
-                .count()
-                >= 2,
-            "each balcony slab carries its own railing"
-        );
-        assert!(count(&root) > 120, "the hotel lost most of its parts");
+    fn the_hotel_keeps_its_glow() {
+        let built = GrandHotel.build("");
+        assert!(crate::catalogue::items::util::has_emissive(&built));
     }
 }

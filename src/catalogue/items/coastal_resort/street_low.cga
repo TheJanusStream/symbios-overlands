@@ -1,121 +1,46 @@
-// The coastal resort's low building (#1598): a run of boardwalk shops, or
-// - where nothing trades - a row of beach cottages. See street_low.rs for
-// the building, and catalogue::items::street for the conventions and for
-// what is declared ahead of these rules and after them.
+// The season's row of bathing cabins (#1598, redrawn #972).
+//
+// See street_low.rs for the building, street_season.cga and its sisters for the
+// shapes and the openings read ahead of these rules, and
+// catalogue::items::street for the conventions and for what is declared ahead
+// of them all (Storeys, Trade, Frontage, Depth, GroundH, FloorH) and after
+// them (Glazing, ShopGlazing, Wall).
+//
+// A cabin to every four metres, each in a colour of its own under a vault of
+// its own; where they trade, each is a kiosk. h is their walls' height, w and
+// d the lot's width and depth.
 
-const WallD = 0.25
-const PaneSet = 0.1
-const PlinthH = 0.55
-const StepH = 0.5
-const RoofH = 1.0
-const ParapetH = 0.9
-const CrestH = 0.9
-// A shop's and a cottage's width along the street: a lot holds as many as
-// fit.
-const ShopW = 4.6
-const CotW = 4.4
+Lot --> Look((floor(Frontage/4) + Depth + Storeys) % 4,GroundH + FloorH*(Storeys - 1))
+Look(c,h) --> when(c == 0): Mat("Peach") Kind(c,h) | when(c == 1): Mat("Pist") Kind(c,h) | when(c == 2): Mat("Shell") Kind(c,h) | else: Mat("Cream") Kind(c,h)
+Dye --> DyeOf((Depth + Storeys) % 2)
+DyeOf(c) --> when(c == 0): Mat("Turq") I("Trim") | else: Mat("Coral") I("Trim")
+Kind(c,h) --> Extrude(h + .4) Comp(Faces) { Front: Front(c,h,scope.x,Depth) | Back: Crt(.4) | Left: Party | Right: Party | Top: NIL | Bottom: NIL }
+Front(c,h,w,d) --> Extrude(.001) Split(Z) { ~1:FrR(c)|~1:Mid(w)|~1:Crn(h + .12,w)|~1:Fes(.2,h + .28,.31,w - .4)|~1:Tops(c,h + .36,d)|~1:Deck(h,w,d) }
+Mid(w) --> when(Storeys > 1): Crs(GroundH - .2,w) | else: NIL
+Deck(h,w,d) --> Mat("Cream") B(.2,h - .05,.2 - d,w - .4,.4,d - .4)
+FrR(c) --> Size(scope.x,scope.y,0) Split(X) { WallD: NIL|~1:FrI(c) | WallD: NIL }
+FrI(c) --> Translate(0,0,-WallD) Repeat(X,3.6) { UnK(c) }
+UnK(c) --> UnC((split.i + c) % 4,split.i % 2)
+UnC(c,i) --> when(c == 0): Mat("Peach") Unit(i) | when(c == 1): Mat("Pist") Unit(i) | when(c == 2): Mat("Shell") Unit(i) | else: Mat("Cream") Unit(i)
+Unit(i) --> Split(Y) { GroundH: Low(i)|~1:Up(i) }
+Low(i) --> when(Trade == 0): Cabs | when(i == 0): Split(X) { ~1:ShopB(i) | 1.3: Cab } | else: ShopB(i)
+Cabs --> Split(X) { .35: WlF | 1.25: Cab|~1:WlF | 1.25: CabW | .35: WlF }
+CtK --> CtC
+// a cabin's door, in stripes, and its window
+Cab --> Extrude(.001) Split(Z) { ~1:CabS|~1:Shl(scope.x/2,2.72,WallD + .01,scope.x*.42) }
+CabS --> Size(scope.x,scope.y,0) Split(Y) { .35: Step | 2.1: CabD | .14: Jmb|~1:Wall }
+CabD --> Split(X) { .12: Jmb|~1:CabL | .12: Jmb }
+CabL --> Extrude(.001) Split(Z) { ~1:CabF|~1:CabP(scope.x*.2)|~1:CabP(scope.x*.6) }
+CabF --> Size(scope.x,scope.y,0) LeaB
+CabP(x) --> BD(x,.02,WallD - .14,scope.x*.2,2.06,.05)
+CabW --> Split(Y) { .9: Foot | .12: Sill | 1.4: Fra | .14: Sill|~1:Wall }
+Up(i) --> when(Storeys == 1): Wall | else: Split(Y) { FloorH: UpR(i)|~1:Wall }
+UpR(i) --> when(i == 0): Blc(scope.x/2,1.4,i) | else: WnL(1.2,.5)
 
-Lot --> when(Trade == 1): Shops | else: Cottages
-// Party walls: the sides, the full depth, turning the corners.
-PartyIn --> Translate(0, 0, -WallD) Wall
-Trim --> Mat("Trim") I("Trim")
-Step --> Extrude(WallD + 0.3) Trim
-Sill --> Extrude(WallD + 0.06) Trim
-Head --> Extrude(WallD + 0.1) Trim
-Coping --> Extrude(0.06) Trim
-
-// -- 1. The shops: a boardwalk, each shop its own paint, awning and sign,
-// a stepped parapet over each --
-Shops --> Extrude(GroundH + FloorH * (Storeys - 1) + ParapetH + CrestH) Mat("PlankWhite")
-    ShopMass
-ShopMass --> when(Storeys == 1):
-    Split(Y) { GroundH: ShopGround | ParapetH: Parapet | CrestH: Crests }
-    | else: Split(Y) { GroundH: ShopGround | ~1: ShopUpper | ParapetH: Parapet
-    | CrestH: Crests }
-ShopGround --> Comp(Faces) { Front: ShopFace | Back: RearInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-ShopFace --> Split(Y) { StepH: Boardwalk | ~1: ShopFrontInset }
-// Plank decking a step high, the whole frontage: every door opens onto it.
-Boardwalk --> Extrude(1.6) Mat("Post") I("Trim")
-ShopFrontInset --> Split(X) { WallD: NIL | ~1: ShopFrontIn | WallD: NIL }
-ShopFrontIn --> Translate(0, 0, -WallD) ShopRow
-// A Repeat floors its count: a row narrower than one shop is one shop.
-ShopRow --> when(scope.x < ShopW): Shop | else: Repeat(X, ShopW) { Shop }
-// Each shop its own paint and its own awning.
-Shop --> 22% Mat("PlankMint") ShopPaint | 20% Mat("PlankPink") ShopPaint
-    | 20% Mat("PlankLemon") ShopPaint | 20% Mat("PlankSky") ShopPaint
-    | 18% Mat("PlankWhite") ShopPaint
-ShopPaint --> 34% ShopBody(1) | 33% ShopBody(2) | 33% ShopBody(3)
-ShopBody(k) --> Split(X) { 0.3: Wall | ~1: ShopUnit(k) | 0.3: Wall }
-ShopUnit(k) --> Split(Y) { 2.3: ShopLower | 0.18: Awning(k) | 0.5: ShopSign | ~1: Wall }
-ShopLower --> Split(X) { ~1: ShopWindow | 1.0: ShopDoor }
-ShopWindow --> Split(Y) { PlinthH: Wall | ~1: ShopGlazing }
-ShopDoor --> Split(Y) { 2.1: DoorLeaf | ~1: Glazing }
-DoorLeaf --> Extrude(WallD - 0.1) Mat("Door") I("Door")
-ShopSign --> Split(X) { ~1: Wall | ~4: SignBoard | ~1: Wall }
-SignBoard --> Extrude(WallD + 0.08) Mat("Sign") I("Fascia")
-Awning(k) --> when(k == 1): Mat("AwningRed") AwningBody
-    | when(k == 2): Mat("AwningTeal") AwningBody | else: Mat("AwningYellow") AwningBody
-AwningBody --> Extrude(WallD + 1.3) Split(Z) { ~1: AwningTop | 0.05: Valance }
-AwningTop --> I("Canopy")
-Valance --> Translate(0, -0.3, 0) Size(scope.x, 0.48, scope.z) I("Canopy")
-// The yard side: a stockroom's windows.
-RearInset --> Split(X) { WallD: NIL | ~1: RearIn | WallD: NIL }
-RearIn --> Translate(0, 0, -WallD) Rear
-Rear --> Repeat(X, 3.2) { RearBay }
-RearBay --> Split(X) { ~1: Wall | 1.0: RearWindow | ~1: Wall }
-RearWindow --> Split(Y) { 1.3: Wall | 1.0: Glazing | ~1: Wall }
-// Rooms over the shops: one ribbon of windows.
-ShopUpper --> Comp(Faces) { Front: UpperInset | Back: UpperInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-UpperInset --> Split(X) { WallD: NIL | ~1: UpperIn | WallD: NIL }
-UpperIn --> Translate(0, 0, -WallD) Upper
-Upper --> Split(Y) { 0.75: Wall | 0.08: Sill | 1.3: Ribbon | 0.12: Head | ~1: Wall }
-Ribbon --> Repeat(X, 1.5) { RibbonBay }
-RibbonBay --> Split(X) { 0.14: Wall | ~1: Glazing }
-// The parapet, the deck inside it, and a little white gable over each shop.
-Parapet --> Comp(Faces) { Front: ParapetFace | Back: ParapetFace | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: Deck }
-ParapetFace --> Split(Y) { ~1: ParapetInset | 0.12: Coping }
-ParapetInset --> Split(X) { WallD: NIL | ~1: ParapetIn | WallD: NIL }
-ParapetIn --> Translate(0, 0, -WallD) Wall
-Deck --> Translate(WallD, WallD, -0.2) Size(scope.x - 2 * WallD, scope.y - 2 * WallD, 0)
-    Extrude(0.2) Mat("Deck") I("Roof")
-Crests --> Comp(Faces) { Front: CrestFace | Back: NIL | Left: NIL | Right: NIL | Top: NIL
-    | Bottom: NIL }
-CrestFace --> Split(X) { WallD: NIL | ~1: CrestIn | WallD: NIL }
-CrestIn --> Translate(0, 0, -WallD) CrestRow
-CrestRow --> when(scope.x < ShopW): CrestShop | else: Repeat(X, ShopW) { CrestShop }
-CrestShop --> Split(X) { ~1: NIL | ~2: Crest | ~1: NIL }
-Crest --> Extrude(WallD) Roof(Gable, 32, overhang=0, ridge=Z)
-    { Slope: CrestSlope | GableEnd: CrestEnd }
-CrestSlope --> Mat("Trim") I("Trim")
-CrestEnd --> I("Wall")
-
-// -- 2. The cottages: each its own pastel and its own door, a hood over
-// the door, under one shingle roof --
-Cottages --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Mat("PlankWhite") CotMass
-CotMass --> Split(Y) { ~1: CotBody | RoofH: CotRoof }
-CotBody --> Comp(Faces) { Front: CotFrontInset | Back: RearInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-CotFrontInset --> Split(X) { WallD: NIL | ~1: CotFrontIn | WallD: NIL }
-CotFrontIn --> Translate(0, 0, -WallD) CotFront
-CotFront --> when(scope.x < CotW): Cottage | else: Repeat(X, CotW) { Cottage }
-Cottage --> 22% Mat("PlankMint") CotCol | 20% Mat("PlankPink") CotCol
-    | 20% Mat("PlankLemon") CotCol | 20% Mat("PlankSky") CotCol
-    | 18% Mat("PlankWhite") CotCol
-CotCol --> when(Storeys == 1): CotGround
-    | else: Split(Y) { GroundH: CotGround | ~1: CotUp }
-CotGround --> Split(X) { ~1: Wall | 1.2: CotWindow | 0.4: Wall | 1.0: CotDoor | ~1: Wall }
-CotWindow --> Split(Y) { 0.85: Wall | 0.08: Sill | 1.45: Glazing | 0.14: Head | ~1: Wall }
-CotDoor --> Split(Y) { StepH: Step | 2.15: CotLeaf | 0.12: Hood | ~1: Wall }
-Hood --> Extrude(WallD + 0.8) Trim
-// Every household its own door colour.
-CotLeaf --> 35% Mat("Door") Leaf | 35% Mat("DoorRed") Leaf | 30% Mat("DoorNavy") Leaf
-Leaf --> Extrude(WallD - 0.1) I("Door")
-CotUp --> Split(X) { ~1: Wall | 1.1: CotUpWindow | ~1: Wall }
-CotUpWindow --> Split(Y) { 0.7: Wall | 0.08: Sill | 1.3: Glazing | 0.14: Head | ~1: Wall }
-// A shingle gable along the street, its ends the party walls.
-CotRoof --> Roof(Gable, 36, overhang=0, ridge=X) { Slope: Shingles | GableEnd: Gable }
-Shingles --> Mat("Shingle") I("Roof")
-Gable --> I("Wall")
+// -- the vaults, a high one and a low one by turns, white knobs between them --
+Tops(c,h,d) --> Translate(WallD,h,0) Size(scope.x - 2*WallD,1,.001) Repeat(X,3.6) { TopK(c,d) }
+TopK(c,d) --> TopC((split.i + c) % 4,split.i % 2,d,split.i)
+TopC(c,i,d,n) --> when(c == 0): Mat("Peach") Top(scope.x/2,1.5 + i*.5,d,n) | when(c == 1): Mat("Pist") Top(scope.x/2,1.5 + i*.5,d,n) | when(c == 2): Mat("Shell") Top(scope.x/2,1.5 + i*.5,d,n) | else: Mat("Cream") Top(scope.x/2,1.5 + i*.5,d,n)
+Top(x,b,d,n) --> Split(Z) { ~1:Gab(x,0,x - .28,b)|~1:Vlt(x,0,x - .28,b,d)|~1:TopF(n) }
+TopF(n) --> when(n == 0): NIL | else: GbF(0,0)
+GbF(x,y) --> Split(Z) { ~1:CW(x,y,-.25,.16,.4,.4)|~1:CG(x,y + .38,-.25,.14,.2,.5) }

@@ -489,22 +489,6 @@ pub(in crate::catalogue::items) fn beam(
     )
 }
 
-/// A steep pitched gable roof in one block, its ridge along X: `size` is
-/// `[length, rise, span]` measured at the eaves; place `center` at
-/// `[0, wall_top + rise * 0.5, 0]`. Kept for the pieces of other themes that
-/// roof with it.
-pub(in crate::catalogue::items) fn gable_roof(
-    size: [f32; 3],
-    center: [f32; 3],
-    mat: SovereignMaterialSettings,
-) -> Generator {
-    prim(
-        solid(cuboid_tapered_xz(size, [0.0, 0.94], mat)),
-        center,
-        id_quat(),
-    )
-}
-
 /// A long pennant from a pole's head: `blade` hung out along `turn`.
 pub(in crate::catalogue::items) fn pennant(
     at: [f32; 3],

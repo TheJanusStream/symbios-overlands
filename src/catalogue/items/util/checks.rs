@@ -419,109 +419,20 @@ pub(in crate::catalogue::items) fn motion_reach(root: &Generator, times: &[f64])
     reach
 }
 
-/// One upright glazing card as the guards see it: its world centre and the
-/// `[width, height]` of quad it spans.
-pub(in crate::catalogue::items) struct CardRect {
-    pub center: [f32; 3],
-    pub size: [f32; 2],
-}
-
-/// Collect every upright [`window_card`](super::material::window_card) in a built tree, in the prop's own
-/// world frame.
-///
-/// "Upright" means a [`plane`](super::build::plane) stood up by `quat_x(±FRAC_PI_2)`, which maps
-/// the quad's local Z extent onto world Y - so a card's `size` reads as
-/// `[width, height]` and it occupies a rectangle on a single Z plane. That is
-/// the whole family's glazing idiom, and it is what makes the geometric
-/// guards below expressible at all.
-///
-/// Translations accumulate down the tree; rotations are not composed, because
-/// every prop in this family keeps its sub-roots axis-aligned by the rule
-/// that a tilted parent spins what it carries ([`nest`](super::build::nest)). A card under a
-/// tilted parent is therefore reported at the wrong place - which is a bug
-/// worth having surface as a failing guard rather than a silent skip.
-pub(in crate::catalogue::items) fn window_cards(root: &Generator) -> Vec<CardRect> {
-    fn walk(g: &Generator, at: [f32; 3], out: &mut Vec<CardRect>) {
-        let t = g.transform.translation.0;
-        let here = [at[0] + t[0], at[1] + t[1], at[2] + t[2]];
-        if let GeneratorKind::Plane {
-            size,
-            common: PrimCommon { material, .. },
-            ..
-        } = &g.kind
-            && matches!(material.texture, SovereignTextureConfig::Window(_))
-        {
-            let q = g.transform.rotation.0;
-            let upright = q[0].abs() > 0.5 && q[1].abs() < 1e-4 && q[2].abs() < 1e-4;
-            if upright {
-                out.push(CardRect {
-                    center: here,
-                    size: size.0,
-                });
-            }
-        }
-        for c in &g.children {
-            walk(c, here, out);
-        }
-    }
-    let mut out = Vec::new();
-    walk(root, [0.0; 3], &mut out);
-    out
-}
-
-/// Assert that no two glazing cards sharing a Z plane overlap (#972).
-///
-/// Two `Window` cards on the same plane, overlapping, is a depth tie the
-/// rasteriser breaks arbitrarily - and because both are alpha-masked frames,
-/// the result is a band of interleaved mullion that reads as neither. It is
-/// the same failure the coplanar rule describes, arrived at between two cards
-/// rather than between a card and its reveal, and it is invisible in a
-/// straight-on render: the office block shipped with its shopfront band
-/// running 0.4 m up into the bottom of its own curtain wall, and the sheet
-/// simply showed a slightly muddled row.
-///
-/// Cards on *different* planes are none of this guard's business - a door
-/// leaf proud of the glazing behind it is the idiom working.
-pub(in crate::catalogue::items) fn assert_cards_do_not_overlap(root: &Generator, slug: &str) {
-    let cards = window_cards(root);
-    for (i, a) in cards.iter().enumerate() {
-        for b in &cards[i + 1..] {
-            if (a.center[2] - b.center[2]).abs() > 1e-3 {
-                continue;
-            }
-            let overlaps = |axis: usize| {
-                (a.center[axis] - b.center[axis]).abs() < (a.size[axis] + b.size[axis]) * 0.5 - 1e-4
-            };
-            assert!(
-                !(overlaps(0) && overlaps(1)),
-                "{slug}: glazing cards at {:?} ({:?}) and {:?} ({:?}) share a Z plane \
-                 and overlap - two alpha-masked frames tie for depth over the overlap",
-                a.center,
-                a.size,
-                b.center,
-                b.size
-            );
-        }
-    }
-}
-
 /// Assert that no **solid** primitive in a tree wears a `Window` texture
 /// (#972 lesson 1, stated as a prohibition rather than as a census).
 ///
-/// The card guards elsewhere count cards and check the ones they find. This
-/// checks the other side of the same rule, and it is the stronger half: a
-/// `Window` texture on a cuboid or a cylinder is *always* wrong, whatever the
+/// A `Window` texture on a cuboid or a cylinder is *always* wrong, whatever the
 /// count says, because the generator masks its panes away and upstream renders
 /// every card at `AlphaMode::Mask(0.5)`. So the slab becomes a frame with real
 /// holes in it, showing whatever solid it was stuck to - and on a cuboid it
 /// grows windows on its sides, top and bottom into the bargain.
 ///
 /// Worth naming separately because the failure has a *sociable* form: the
-/// grand hotel acquired it by reaching for another kit's
-/// [`curtain_wall`](crate::catalogue::items::modern_city::curtain_wall)
-/// helper, which is a lit glass box behind proud fins - correct on the tower
-/// it was written for, and unable to be a window anywhere else. A count-based
-/// guard passes that happily; this one does not.
+/// grand hotel once acquired it by reaching for another kit's curtain wall,
+/// a lit glass box behind proud fins - correct on the tower it was written
+/// for, and unable to be a window anywhere else. A count-based guard passes
+/// that happily; this one does not.
 pub(in crate::catalogue::items) fn assert_no_glazing_on_solids(root: &Generator, slug: &str) {
     fn walk(g: &Generator, at: [f32; 3], slug: &str) {
         let t = g.transform.translation.0;

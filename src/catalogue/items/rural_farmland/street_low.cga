@@ -1,109 +1,62 @@
-// The farm country's low building (#1598): a barn-built farm shop, or -
-// where nothing trades - a row of clapboard farm cottages. See street_low.rs
-// for the building, and catalogue::items::street for the conventions and
-// for what is declared ahead of these rules and after them.
+// The feed store and the smithy (#1598, redrawn #972). See street_low.rs for
+// the building, street_boards.cga for the shapes and the openings read ahead
+// of these rules, and catalogue::items::street for the conventions and for
+// what is declared ahead of both and after them.
+//
+// h is the walls' height, w and d the lot's frontage and depth. Where it
+// trades it sells feed and shows a sheaf, elsewhere a horseshoe.
 
-const WallD = 0.3
-const PaneSet = 0.12
-const PlinthH = 0.6
-const StepH = 0.5
-const CanopyH = 0.18
-const RoofH = 1.0
-// The canopy reaches this far out of the lot's front; a post stands just
-// inside its edge.
-const CanopyOut = 1.8
-const PostOut = 1.6
-const PostD = 0.16
-// A cottage's width along the street: a lot holds as many as fit.
-const CotW = 5.0
+Lot --> Paint(GroundH + FloorH*(Storeys - 1))
+Mass(h) --> Extrude(h) Comp(Faces) { Front: Front(h, scope.x, Depth) | Back: Rear(h, scope.x) | Left: Party | Right: Party | Top: NIL | Bottom: NIL }
+Front(h, w, d) --> Extrude(.001) Split(Z) { ~1: FrontR | ~1: Crown(h, w, d) | ~1: Posts(h, w) | ~1: Pent(w) | ~1: Goods(w) }
+// a wide lot is two barns, a narrow one shows the street its gable or its eaves
+Crown(h, w, d) --> when(w > 20): CrT(Storeys + Depth, h, w, d) | when((Storeys + Depth) % 2 == 0): CrG(Storeys + Frontage/4 + Depth, h, w, d) | else: CrX(Storeys + Frontage/4 + Depth, h, w, d, min(w*.5, 7))
+Posts(h, w) --> Split(Z) { ~1: B(.02, .36, -.02, .3, h - .4, .08) | ~1: B(w - .32, .36, -.02, .3, h - .4, .08) }
+FrontR --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: FrontI | WallD: NIL }
+FrontI --> when(Storeys == 1): Translate(0, 0, -WallD) Low | else: Translate(0, 0, -WallD) Split(Y) { GroundH: Low | ~1: Up }
+Low --> Split(Y) { .5: Base | 2.7: LowR | ~1: Wall }
+LowR --> when(scope.x > 18): Split(X) { ~1: LowO | .4: Wall | ~1: LowO } | else: LowO
+LowO --> when(scope.x < 9): Split(X) { ~1: Side | 1.4: DoorC | .3: Wall | 2.6: Barn } | else: Split(X) { ~1: Side | 1.4: DoorC | .3: Wall | 2.8: Barn | .1: Wall | ~1: Side }
+DoorC --> Split(Y) { 2.35: Door | ~1: Head }
+Barn --> Split(Y) { 2.55: LoftD | ~1: Head }
+Side --> when(Trade == 1): Shops(2.3) | else: Repeat(X, 2.1) { Home }
+Home --> Split(X) { ~1: Wall | 1.2: HomeW | ~1: Wall }
+HomeW --> Split(Y) { .55: Wall | .1: SilF | 1.5: Win | .16: Head | ~1: Wall }
+Shops(p) --> when(scope.x < p): ShopS | else: Repeat(X, p) { ShopS }
+ShopS --> Split(X) { .16: Jamb | ~1: ShopT | .16: Jamb }
+Panel --> Extrude(WallD - .02) A(0)
+ShopT --> Split(Y) { .5: Panel | .08: Sill | ~1: ShopGlazing | .12: Sill }
+Up --> Repeat(X, 2.3) { UpB }
+UpB --> Split(X) { ~1: Wall | 1.1: UpW | ~1: Wall }
+UpW --> Split(Y) { .7: Wall | .1: SilF | 1.35: WinS | .16: Head | ~1: Wall }
 
-Lot --> when(Trade == 1): Barn | else: Cottages
-// Party walls: the sides, the full depth, turning the corners.
-PartyIn --> Translate(0, 0, -WallD) Wall
-Trim --> Mat("Trim") I("Trim")
-Step --> Extrude(WallD + 0.3) Mat("Stone") I("Trim")
-Sill --> Extrude(WallD + 0.06) Trim
-Head --> Extrude(WallD + 0.1) Trim
-Post --> Mat("Post") I("Post")
-PierWall --> I("Wall")
+// -- a tin roof on posts along the front, with the sign on its edge; what the season gave stands under it --
+Pent(w) --> Split(Z) { ~1: PentR(w) | ~1: B(.04, 2.94, 1.53, w - .08, .16, .15) | ~1: PentP(w) | ~1: Post(w - .2) | ~1: PC(1, w*.5, 3.82, 1.6, .72, .1) | ~1: PC(2, w*.5, 3.82, 1.62, .64, .1)
+    | ~1: SC(3, w*.5, 3.36, 1.724, .9, .94, 12 - Trade) }
+PentR(w) --> Translate(.04, 3.62, 0) Rotate(.985, .15, 0, 0) Size(w - .08, .06, 1.86) Mat("Tin") I("Roof")
+PentP(w) --> Size(w - .2, scope.y, .001) Repeat(X, 3.6) { Post(.2) }
+Post(x) --> Split(Z) { ~1: B(x - .08, .02, 1.5, .16, 2.94, .16) | ~1: B(x - .11, .01, 1.47, .22, .7, .22) }
+Goods(w) --> Split(Z) { ~1: Crate(3, .9, .02, .5) | ~1: Crate(0, .92, .34, .48) | ~1: Pum(1.75, .02, .6, .36) | ~1: Pum(w - .85, .02, 1.05, .3) | ~1: Pum(w - 1.5, .02, .95, .24) | ~1: Churn(2, w - .65, .02, .45)
+    | ~1: Step(w) }
+Step(w) --> Mat("Field") BX(.33, .01, .02, w - .66, .3, .42)
+Pict(p) --> when(p == 11): Sheaf | else: Shoe
+Sheaf --> Polygon((.36,0),(.64,0),(.58,.34),(.8,.62),(.96,.7),(.98,.9),(.8,.84),(.72,.72),(.76,.94),(.64,1),(.58,.74),(.5,1),(.42,.74),(.36,1),(.24,.94),(.28,.72),(.2,.84),(.02,.9),(.04,.7),(.2,.62),(.42,.34)) I("Trim")
+Shoe --> Polygon((.22,0),(.05,.32),(0,.6),(.1,.86),(.32,.99),(.68,.99),(.9,.86),(1,.6),(.95,.32),(.78,0),(.62,.08),(.77,.36),(.8,.6),(.7,.76),(.5,.82),(.3,.76),(.2,.6),(.23,.36),(.38,.08)) I("Trim")
 
-// -- 1. The farm shop: red boards, a big plank door between produce
-// windows, a tin canopy on posts, a gambrel over all --
-Barn --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) BarnPaint
-BarnPaint --> 70% Mat("BarnRed") BarnMass | 30% Mat("BarnGrey") BarnMass
-BarnMass --> when(Storeys == 1): Split(Y) { GroundH: BarnGround | RoofH: BarnRoof }
-    | else: Split(Y) { GroundH: BarnGround | ~1: BarnLoft | RoofH: BarnRoof }
-BarnGround --> Comp(Faces) { Front: BarnFace | Back: RearInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-BarnFace --> Split(Y) { ~1: BarnMid | CanopyH: Canopy }
-Canopy --> Extrude(CanopyOut) Mat("MetalRoof") I("Canopy")
-BarnMid --> Split(X) { WallD: EndPost | ~1: BarnFrontIn | WallD: EndPost }
-EndPost --> Extrude(PostOut) Split(Z) { ~1: NIL | PostD: Post }
-// A pier between two windows stands its post out at the canopy's edge.
-Pier --> Extrude(WallD + PostOut) Split(Z) { WallD: PierWall | ~1: NIL | PostD: Post }
-BarnFrontIn --> Translate(0, 0, -WallD) BarnFront
-BarnFront --> Split(X) { ~1: ProduceRun | 3.0: BarnDoor | ~1: ProduceRun }
-// A Repeat floors its count: a run narrower than one bay is one bay.
-ProduceRun --> when(scope.x < 3.2): ProduceBay | else: Repeat(X, 3.2) { ProduceBay }
-ProduceBay --> Split(X) { 0.35: Pier | ~1: ProduceWin | 0.35: Wall }
-ProduceWin --> Split(Y) { PlinthH: Wall | 1.9: ShopGlazing | 0.14: Head | ~1: Wall }
-// The barn door: two plank leaves in a white frame, up a step.
-BarnDoor --> Split(X) { 0.15: Frame | ~1: BarnLeaves | 0.15: Frame }
-Frame --> Split(Y) { StepH: Wall | ~1: FrameBoard }
-FrameBoard --> Extrude(WallD + 0.04) Trim
-BarnLeaves --> Split(Y) { StepH: Step | 2.7: Leaves | 0.15: FrameBoard | ~1: Wall }
-Leaves --> Split(X) { ~1: DoorLeaf | 0.1: FrameBoard | ~1: DoorLeaf }
-DoorLeaf --> Extrude(WallD - 0.1) Mat("Door") I("Door")
-// The yard side: a feed store's windows.
-RearInset --> Split(X) { WallD: NIL | ~1: RearIn | WallD: NIL }
-RearIn --> Translate(0, 0, -WallD) Rear
-Rear --> Repeat(X, 3.4) { RearBay }
-RearBay --> Split(X) { ~1: Wall | 1.0: RearWindow | ~1: Wall }
-RearWindow --> Split(Y) { 1.3: Wall | 1.1: Glazing | ~1: Wall }
-// The hayloft: windows either side of a loft door.
-BarnLoft --> Comp(Faces) { Front: LoftInset | Back: RearLoftInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-LoftInset --> Split(X) { WallD: NIL | ~1: LoftIn | WallD: NIL }
-LoftIn --> Translate(0, 0, -WallD) Loft
-Loft --> Split(X) { ~1: LoftRun | 2.0: LoftDoorCol | ~1: LoftRun }
-LoftRun --> when(scope.x < 2.6): LoftBay | else: Repeat(X, 2.6) { LoftBay }
-LoftBay --> Split(X) { ~1: Wall | 1.0: LoftWin | ~1: Wall }
-LoftWin --> Split(Y) { 0.7: Wall | 0.08: Sill | 1.2: Glazing | 0.14: Head | ~1: Wall }
-LoftDoorCol --> Split(X) { ~1: Wall | 1.5: LoftDoor | ~1: Wall }
-LoftDoor --> Split(Y) { 0.3: Wall | 2.1: LoftLeaf | ~1: Wall }
-LoftLeaf --> Extrude(WallD - 0.1) Mat("Door") I("Door")
-RearLoftInset --> Split(X) { WallD: NIL | ~1: RearLoftIn | WallD: NIL }
-RearLoftIn --> Translate(0, 0, -WallD) RearLoft
-RearLoft --> Repeat(X, 3.4) { RearLoftBay }
-RearLoftBay --> Split(X) { ~1: Wall | 1.0: RearLoftWin | ~1: Wall }
-RearLoftWin --> Split(Y) { 0.8: Wall | 1.1: Glazing | ~1: Wall }
-// A gambrel along the street, its gable ends the party walls: a steep
-// lower slope a storey high, a shallow one over it.
-BarnRoof --> Roof(Gambrel, 60, 28, overhang=0, ridge=X, tier=0.4)
-    { LowerSlope: Metal | UpperSlope: Metal | GableEnd: Gable }
-Metal --> Mat("MetalRoof") I("Roof")
-Gable --> I("Wall")
+// -- the end walls, a quilt square painted on them --
+Party --> Extrude(.001) Split(Z) { ~1: EndR | ~1: Q(Storeys + Depth + 2, scope.x/2, scope.y*.52, -.1, min(scope.x*.36, scope.y*.6)) }
+EndR --> Translate(0, 0, -WallD) Size(scope.x, scope.y, 0) Split(X) { .4: Wall | ~1: EndF | .4: Wall }
+EndF --> Extrude(WallD - .1) I("Wall")
 
-// -- 2. The cottages: each its own clapboard and its own door, a hood
-// over the door, under one shingle roof --
-Cottages --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Mat("White") CotMass
-CotMass --> Split(Y) { ~1: CotBody | RoofH: CotRoof }
-CotBody --> Comp(Faces) { Front: CotFrontInset | Back: RearInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-CotFrontInset --> Split(X) { WallD: NIL | ~1: CotFrontIn | WallD: NIL }
-CotFrontIn --> Translate(0, 0, -WallD) CotFront
-CotFront --> when(scope.x < CotW): Cottage | else: Repeat(X, CotW) { Cottage }
-Cottage --> 40% Mat("Cream") CotCol | 35% Mat("White") CotCol | 25% Mat("Sage") CotCol
-CotCol --> when(Storeys == 1): CotGround
-    | else: Split(Y) { GroundH: CotGround | ~1: CotUp }
-CotGround --> Split(X) { ~1: Wall | 1.2: CotWindow | 0.5: Wall | 1.0: CotDoor | ~1: Wall }
-CotWindow --> Split(Y) { 0.85: Wall | 0.08: Sill | 1.5: Glazing | 0.14: Head | ~1: Wall }
-CotDoor --> Split(Y) { StepH: Step | 2.15: CotLeaf | 0.14: Hood | ~1: Wall }
-Hood --> Extrude(WallD + 0.7) Trim
-// Every household its own door colour.
-CotLeaf --> 35% Mat("Door") Leaf | 35% Mat("DoorGreen") Leaf | 30% Mat("DoorRed") Leaf
-Leaf --> Extrude(WallD - 0.1) I("Door")
-CotUp --> Split(X) { ~1: Wall | 1.0: LoftWin | ~1: Wall | 1.0: LoftWin | ~1: Wall }
-// A shingle gable along the street, its ends the party walls.
-CotRoof --> Roof(Gable, 40, overhang=0, ridge=X) { Slope: Shingles | GableEnd: Gable }
-Shingles --> Mat("Shingle") I("Roof")
+// -- the back: windows, a door, and a lean-to of bare boards with hay in it --
+Rear(h, w) --> Extrude(.001) Split(Z) { ~1: RearR | ~1: Shed(w*.5, w*.42) | ~1: Sun(w*.12, .08, 2.9) | ~1: Back(h, w) | ~1: Pum(w*.12 + .5, .02, .4, .3) }
+RearR --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: RearI | WallD: NIL }
+Back(h, w) --> when(w > 20): Split(Z) { ~1: GamB(Storeys, 0, h, w/2) | ~1: GamB(Storeys + 1, w/2, h, w/2) } | when((Storeys + Depth) % 2 == 0): GamB(Storeys + 1, 0, h, w) | else: Eave(0, h, w)
+RearI --> when(Storeys == 1): Translate(0, 0, -WallD) RearO | else: Translate(0, 0, -WallD) Split(Y) { GroundH: RearO | ~1: Up }
+RearO --> Split(X) { ~.48: RearQ | ~.52: Wall }
+RearQ --> Repeat(X, 2.4) { RearB }
+RearB --> Split(X) { ~1: Wall | 1.1: RearG | ~1: Wall }
+RearG --> Split(Y) { .5: Base | 2.7: HomeW | ~1: Wall }
+Shed(x, w) --> Split(Z) { ~1: BR(x, .02, 0, .16, 2.2, 1.5) | ~1: BR(x + w - .16, .02, 0, .16, 2.2, 1.5) | ~1: ShedT(x - .1, w + .2) | ~1: Hay(x + .2, w - .4) }
+ShedT(x, w) --> Translate(x, 2.78, 0) Rotate(.961, .276, 0, 0) Size(w, .07, 1.95) Mat("Tin") I("Roof")
+Hay(x, w) --> Mat("Hay") Split(Z) { ~1: BX(x, .02, .02, w, .7, 1.2) | ~1: BX(x, .72, .02, w*.7, .66, 1.12) }

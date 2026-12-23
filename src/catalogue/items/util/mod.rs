@@ -13,38 +13,37 @@ mod build;
 mod checks;
 mod material;
 mod shapes;
+mod tight;
 
 #[cfg(test)]
 pub(super) use book::BOUND_WALLS;
-pub(super) use book::{bind, bind_walls, number, numbers};
+pub(super) use book::{bind, bind_tight, bind_walls, number, numbers};
 #[cfg(test)]
 pub(super) use build::blob_cell_size;
 pub(super) use build::{
-    BALUSTER_PITCH, aim_y, assemble, attach, blob_box, blob_capsule, blob_cone, blob_ellipsoid,
-    blob_group, carved, cone, cuboid_tapered, cuboid_tapered_xz, cylinder_tapered, footing,
-    footing_disc, footing_rule, foundation_block, helix, id_quat, lathe, nest, pfp_panel, plane,
-    prim, prim_scaled, quat_mul, quat_x, quat_y, quat_z, railing, solid, sphere, spine, steady,
-    strut, superellipsoid, torus, tube, turning, vane, wedge, windblown, with_cut, with_face,
-    wobbling,
+    aim_y, assemble, attach, blob_box, blob_capsule, blob_cone, blob_ellipsoid, blob_group, carved,
+    cone, cuboid_tapered, cuboid_tapered_xz, cylinder_tapered, footing, footing_disc, footing_rule,
+    foundation_block, helix, id_quat, lathe, nest, pfp_panel, plane, prim, prim_scaled, quat_mul,
+    quat_x, quat_y, quat_z, railing, solid, sphere, spine, steady, strut, superellipsoid, torus,
+    tube, turning, vane, wedge, windblown, with_cut, with_face, wobbling,
 };
 #[cfg(test)]
 pub(super) use checks::{
-    Placed, assert_cards_do_not_overlap, assert_no_coplanar_faces, assert_no_glazing_on_solids,
-    assert_no_tilted_parents, assert_owner_panel, assert_plants_clear_solids,
-    assert_plants_stand_on_their_parent, assert_sanitize_stable, assert_soil_sits_under_its_rim,
-    blob_components, glows, has_emissive, motion_reach, nested_plants, placed, placed_at,
-    rotate_by, triangle_count, window_cards,
+    Placed, assert_no_coplanar_faces, assert_no_glazing_on_solids, assert_no_tilted_parents,
+    assert_owner_panel, assert_plants_clear_solids, assert_plants_stand_on_their_parent,
+    assert_sanitize_stable, assert_soil_sits_under_its_rim, blob_components, glows, has_emissive,
+    motion_reach, nested_plants, placed, placed_at, rotate_by, triangle_count,
 };
 pub(super) use material::{
-    ageing, bonded_boards, bonded_brick, bonded_siding, face_uv_offset, foundation_mat, from_dusk,
-    glow, lit_interior, quarter_turn, soil, tile, tiles_per_metre, tint, upright_boards,
-    uv_for_scale, window_card,
+    ageing, bonded_brick, face_uv_offset, foundation_mat, from_dusk, glow, lit_interior,
+    quarter_turn, soil, tile, tiles_per_metre, tint, upright_boards, uv_for_scale, window_card,
 };
 pub(super) use shapes::{
     battered, blade, block, boss, carried, cushion, cut_round, disc, drum, finish, firm, hoop,
     jitter, limb, lump, pad, planted, plus, round, round_x, slab, textured, thrown, tipped, tooth,
     turned, turns, up_along, upright, vine, worn,
 };
+pub(super) use tight::tight;
 
 #[cfg(test)]
 mod tests {
@@ -178,7 +177,7 @@ mod tests {
             [-3.0, 1.5, -2.0],
             [3.0, 1.5, -2.0],
             1.0,
-            BALUSTER_PITCH,
+            0.42,
             tinted([0.5, 0.5, 0.5]),
         );
         let ys: Vec<f32> = run.iter().map(|g| g.transform.translation.0[1]).collect();

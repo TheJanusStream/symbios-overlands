@@ -1,0 +1,9 @@
+// The season's minaret (street_season.rs, `season_rules!`), read after
+// street_season.cga.
+
+// -- a minaret r thick and h high from y, a balcony's ring under its dome --
+Min(x,y,z,r,h) --> Split(Z) { ~1:CW(x,y,z,r,h,.2)|~1:MiB(x,y + h*.5,z,r)|~1:CW(x,y + h - .1,z,r*1.35,.18,0)|~1:MiL(x,y + h,z,r)|~1:Dom(x,y + h + r*1.7,z,r*.9) }
+MiB(x,y,z,r) --> Mat("Coral") C(x,y,z,r*1.02,r,0)
+MiL(x,y,z,r) --> Split(Z) { ~1:MiG(x,y,z,r*.62)|~1:CW(x + r*.6,y,z + r*.45,r*.13,r*1.7,0)|~1:CW(x - r*.6,y,z + r*.45,r*.13,r*1.7,0)|~1:CW(x + r*.6,y,z - r*.45,r*.13,r*1.7,0)|~1:CW(x - r*.6,y,z - r*.45,r*.13,r*1.7,0) }
+MiG(x,y,z,r) --> Mat("Bulb") C(x,y,z,r*.6,r*1.7,.3)
+

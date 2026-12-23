@@ -1,0 +1,9 @@
+// The farm street's porches, read after street_boards.cga by the houses that
+// have them one over the other, and by the farmhouse: slabs on posts, pickets
+// between them, and quilts hung over the rail to air.
+
+// porches from y to the walls' top: posts, pickets, and quilts hung out to air
+Bals(x, w, y, h) --> Translate(x, y, 0) Size(w, h - y, .001) Repeat(Y, FloorH - .01) { Bal(scope.x, split.i) }
+Bal(w, i) --> Split(Z) { ~1: B(0, .02, 0, w, .2, 1.4) | ~1: B(.03, .22, 1.2, .16, FloorH - .2, .16) | ~1: B(w - .19, .22, 1.2, .16, FloorH - .2, .16) | ~1: Rail(w)
+    | ~1: B(.06, 1.1, 1.22, w - .12, .08, .12) | ~1: Quil(i, .5 + (i % 2)*(w - 2.7)) }
+Rail(w) --> Translate(.19, .3, 1.27) Size(w - .38, .82, 0) Repeat(X, 1.1) { T(11) }

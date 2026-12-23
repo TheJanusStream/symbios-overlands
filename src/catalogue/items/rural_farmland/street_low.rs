@@ -1,69 +1,43 @@
-//! Berlin's low building in the farm country's dress (#1598): where it
-//! trades, a barn-built farm shop - red board-and-batten under a gambrel
-//! roof, a big plank door flanked by produce windows, and a tin canopy on
-//! posts over the stalls along its front; where it houses people, a row of
-//! clapboard farm cottages, each a window and a door under a porch hood,
-//! under one shingle roof.
+//! The low building in the farm's dress (#1598, redrawn #972): a feed store
+//! where it trades, elsewhere the smithy, told by the sheaf or the horseshoe
+//! on the edge of its tin roof.
 //!
-//! - **The farm shop**: one board colour rolled for it, a door where a bay
-//!   is wide enough, a loft door in its second storey, and a gambrel along
-//!   the street whose gable ends are the party walls.
-//! - **The cottages**: as many as the frontage holds, every household its
-//!   own door colour, a shingle gable along the street.
+//! It shows the street its gable or its eaves with a gable in them, and a
+//! wide lot two gables; behind it hay lies dry in a lean-to.
+//!
+//! The conventions every theme's street buildings keep are in
+//! [`crate::catalogue::items::street`]; what this one shares with the farm
+//! street's other four is in [`street_boards`](super::street_boards).
 
-use std::collections::HashMap;
-
-use crate::catalogue::items::street::{self, Glazing, StreetKind, StreetSpec};
-use crate::pds::SovereignMaterialSettings;
+use crate::catalogue::items::street::{StreetKind, StreetSpec};
 use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
 
-use super::{
-    BARN_RED, CLAPBOARD_CREAM, LAMP_WARM, ROOF_GREY, STONE_GREY, TRACTOR_GREEN, TRIM_WHITE,
-    WOOD_GREY, barn_board, clapboard, metal_roof, shingle, stone, weathered,
-};
+use super::street_boards::{ROUND, SOLID, farm_rules, materials};
 
-/// The low building (see the module docs); its rules are `street_low.cga`.
+/// The building (see the module docs); its rules are `street_low.cga`.
 pub const SPEC: StreetSpec = StreetSpec {
     slug: "rural_farmland_street_low",
-    name: "Barn Farm Shop",
-    description: "A barn-built farm shop of red boards under a gambrel roof, a big plank door \
-                  and produce stalls under a tin canopy - or, where nothing trades, a row of \
-                  clapboard farm cottages.",
+    name: "Feed Store and Smithy",
+    description: "A small barn on the street: crossed loft doors, a tin roof on posts over pumpkins and crates, a sheaf or a horseshoe on its edge.",
     themes: &[ThemeArchetype::RuralFarmland],
     kind: StreetKind::Low,
     band: ProsperityBand::ANY,
-    // A barn's high ground storey, and a cottage's upper one.
+    // A barn's high ground storey, and a loft's over it.
     storey_m: (3.8, 2.8),
-    rules: include_str!("street_low.cga"),
+    rules: farm_rules!(
+        "street_paint.cga",
+        "street_shutters.cga",
+        "street_roofs.cga",
+        "street_gables.cga",
+        "street_crowns.cga",
+        "street_cupola.cga",
+        "street_barns.cga",
+        "street_yard.cga",
+        "street_churn.cga",
+        "street_low.cga"
+    ),
     seed: 0x005E_EDA1_7BA8_0003,
     materials,
-    round_meshes: &[],
-    solid_meshes: &["Wall", "Door", "Pane", "Roof", "Trim", "Canopy", "Post"],
+    round_meshes: ROUND,
+    solid_meshes: SOLID,
 };
-
-/// Barn boards and clapboard, white trim, the doors, and the metal and
-/// shingle over them.
-pub(crate) fn materials() -> HashMap<String, SovereignMaterialSettings> {
-    let mut m = street::opening_materials(Glazing {
-        frame: TRIM_WHITE,
-        panes: (2, 2),
-        room: LAMP_WARM,
-        shop: [1.0, 0.88, 0.62],
-    });
-    m.extend([
-        ("BarnRed".to_string(), barn_board(BARN_RED)),
-        ("BarnGrey".to_string(), weathered(WOOD_GREY)),
-        ("Cream".to_string(), clapboard(CLAPBOARD_CREAM)),
-        ("White".to_string(), clapboard(TRIM_WHITE)),
-        ("Sage".to_string(), clapboard([0.62, 0.70, 0.58])),
-        ("Trim".to_string(), clapboard(TRIM_WHITE)),
-        ("Stone".to_string(), stone(STONE_GREY)),
-        ("Door".to_string(), barn_board([0.36, 0.24, 0.15])),
-        ("DoorGreen".to_string(), clapboard(TRACTOR_GREEN)),
-        ("DoorRed".to_string(), clapboard([0.56, 0.16, 0.12])),
-        ("Post".to_string(), weathered(WOOD_GREY)),
-        ("Shingle".to_string(), shingle(ROOF_GREY)),
-        ("MetalRoof".to_string(), metal_roof(ROOF_GREY)),
-    ]);
-    m
-}

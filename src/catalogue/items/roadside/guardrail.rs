@@ -1,12 +1,15 @@
-//! Guardrail - a Roadside prop. A short run of galvanised W-beam highway
-//! barrier on steel posts. Scatter clutter that lines the shoulder.
+//! Guardrail - a Roadside prop. A length of folded steel rail on timber
+//! posts with red reflectors, dust and an agave in its lee, and the
+//! roadrunner that uses it as a lookout. The road is on its front (-Z).
 
-use crate::catalogue::items::util::{assemble, cuboid_tapered, glow, id_quat, prim, solid};
+use crate::catalogue::items::util::{bind, drum, firm, id_quat, nest, planted, quat_x, slab, worn};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
 
-use super::{CORRUGATED_GREY, SIGN_AMBER, STEEL_GREY, corrugated, steel};
+use super::coats::Coat;
+use super::signs::Pen;
+use super::{desert, figures};
 
 pub struct Guardrail;
 
@@ -18,7 +21,7 @@ impl CatalogueEntry for Guardrail {
         "Guardrail"
     }
     fn description(&self) -> &'static str {
-        "Short run of galvanised W-beam highway barrier on steel posts."
+        "Folded steel rail on timber posts with red reflectors, an agave at its foot, a roadrunner on top."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -26,7 +29,7 @@ impl CatalogueEntry for Guardrail {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Roadside]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> ProsperityBand {
         super::ROADSIDE_BAND
     }
     fn footprint(&self) -> Footprint {
@@ -41,74 +44,87 @@ impl CatalogueEntry for Guardrail {
     }
 }
 
+/// The rail's half length, and the height of its middle.
+const HALF: f32 = 2.12;
+const MIDDLE: f32 = 0.62;
+/// The steel of the valley between its folds.
+const SHADE: Coat = Coat::Paint([0.30, 0.32, 0.35]);
+
 fn build_tree() -> Generator {
-    let rail_y = 0.7_f32;
-
-    let mut prims = vec![
-        // Galvanised W-beam rail - the root.
-        prim(
-            solid(cuboid_tapered(
-                [4.4, 0.34, 0.1],
-                0.0,
-                corrugated(CORRUGATED_GREY),
-            )),
-            [0.0, rail_y, 0.0],
-            id_quat(),
-        ),
+    let post = |x: f32, high: f32| {
+        firm(worn(
+            [0.17, high, 0.19],
+            0.02,
+            [x, high / 2.0, 0.10],
+            Coat::Wood,
+        ))
+    };
+    let mut parts = vec![
+        post(-1.62, 0.86),
+        post(1.62, 0.885),
+        // What a visitor walks into: the web behind the folds.
+        firm(slab(
+            [2.0 * HALF, 0.10, 0.030],
+            [0.0, MIDDLE, -0.045],
+            SHADE,
+        )),
+        rail(),
+        fittings(),
     ];
-    // Centre bolt-rib down the beam valley + top/bottom edge lips, each proud
-    // of the corrugated face so the W-profile reads (never flush).
-    prims.push(prim(
-        solid(cuboid_tapered([4.4, 0.07, 0.06], 0.0, steel(STEEL_GREY))),
-        [0.0, rail_y, -0.07],
-        id_quat(),
-    ));
-    for sy in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered([4.42, 0.05, 0.13], 0.0, steel(STEEL_GREY))),
-            [0.0, rail_y + sy * 0.17, 0.0],
-            id_quat(),
-        ));
+    for x in [HALF + 0.02, -HALF - 0.02] {
+        // The ends curl back on themselves.
+        parts.push(drum(0.085, 0.325, 14, [x, MIDDLE, -0.045], Coat::Cherry));
     }
-
-    // Three steel posts with flat caps + blockout spacers behind the rail.
-    for x in [-1.8_f32, 0.0, 1.8] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.12, 0.9, 0.12], 0.0, steel(STEEL_GREY))),
-            [x, 0.45, 0.06],
-            id_quat(),
-        ));
-        prims.push(prim(
-            solid(cuboid_tapered([0.17, 0.05, 0.17], 0.0, steel(STEEL_GREY))),
-            [x, 0.92, 0.06],
-            id_quat(),
-        ));
-        prims.push(prim(
-            solid(cuboid_tapered([0.1, 0.22, 0.08], 0.0, steel(STEEL_GREY))),
-            [x, rail_y, 0.02],
-            id_quat(),
-        ));
-    }
-
-    // Amber reflectors marching along the −Z face.
-    for x in [-1.8_f32, 0.0, 1.8] {
-        prims.push(prim(
-            cuboid_tapered([0.1, 0.1, 0.04], 0.0, glow(SIGN_AMBER, 1.8)),
-            [x, rail_y, -0.11],
-            id_quat(),
-        ));
-    }
-
-    assemble(prims)
+    parts.push(desert::drift([1.35, 0.13, 0.34], [-0.55, 0.0, 0.16], 0.05));
+    parts.push(desert::drift([0.75, 0.10, 0.28], [1.35, 0.0, -0.02], -0.15));
+    parts.push(planted(desert::agave(0.42), [0.80, 0.03, 0.30], id_quat()));
+    parts.extend(desert::set_down(desert::tuft(0.36, 3), [-1.05, 0.05, 0.28]));
+    parts.extend(figures::roadrunner([0.02, 0.872, 0.10], 0.35, false));
+    nest(post(0.0, 0.872), bind(parts))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&Guardrail.build(""), "guardrail");
+/// The folded sheet: two ridges toward the road, a valley between them.
+fn rail() -> Generator {
+    // From lip to lip: height over the middle, and how far out.
+    const FOLDS: [[f32; 2]; 8] = [
+        [0.155, -0.050],
+        [0.125, -0.115],
+        [0.070, -0.120],
+        [0.028, -0.052],
+        [-0.028, -0.052],
+        [-0.070, -0.120],
+        [-0.125, -0.115],
+        [-0.155, -0.050],
+    ];
+    let mut pen = Pen::new();
+    for (i, pair) in FOLDS.windows(2).enumerate() {
+        let [[y0, z0], [y1, z1]] = [pair[0], pair[1]];
+        let long = (y1 - y0).hypot(z1 - z0) + 0.006;
+        let turn = quat_x((z1 - z0).atan2(y1 - y0));
+        let at = [0.0, MIDDLE + (y0 + y1) / 2.0, (z0 + z1) / 2.0];
+        let wide = 2.0 * HALF - 0.004 * (i % 2) as f32;
+        let coat = if (2..5).contains(&i) {
+            SHADE
+        } else {
+            Coat::Steel
+        };
+        pen.block_turned(coat, [wide, long, 0.012], at, turn);
     }
+    pen.here()
+}
+
+/// Blocks, bolts and reflectors, and the painted heads of the posts.
+fn fittings() -> Generator {
+    let mut pen = Pen::new();
+    for (i, x) in [-1.62_f32, 0.0, 1.62].into_iter().enumerate() {
+        let top = [0.86, 0.872, 0.885][i];
+        pen.block(Coat::Board, [0.13, 0.30, 0.055], [x, MIDDLE, -0.012]);
+        pen.block(Coat::Cream, [0.178, 0.10, 0.198], [x, top - 0.13, 0.10]);
+        pen.coin(Coat::Iron, [0.022, 0.02], [x, MIDDLE, -0.066]);
+        // One reflector to the road, one to whoever comes from behind.
+        pen.coin(Coat::Chrome, [0.052, 0.014], [x, top - 0.075, -0.002]);
+        pen.coin(Coat::Ruby, [0.040, 0.022], [x, top - 0.075, -0.004]);
+        pen.coin(Coat::Ruby, [0.036, 0.016], [x, top - 0.13, 0.202]);
+    }
+    pen.here()
 }

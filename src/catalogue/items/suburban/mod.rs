@@ -35,7 +35,7 @@ pub mod carport;
 pub mod trailer_home;
 pub mod yard_junk;
 
-mod cars;
+pub(in crate::catalogue::items) mod cars;
 pub(super) mod coats;
 pub mod fx;
 mod garden;

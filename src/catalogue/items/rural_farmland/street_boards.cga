@@ -1,0 +1,81 @@
+// The farm street's shapes and openings, read ahead of every Rural Farmland
+// street building's own rules (street_boards.rs, `farm_rules!`).
+//
+// Everything is drawn in the scope of the front (or the back) face: x along
+// it, y up, z out to the street, the building's depth on -z. Such a face is
+// made 1 mm deep (`Extrude(0.001)`) and split along that millimetre, so that
+// every child has the whole face: that is how one thing is laid over another
+// here. What extrudes the face again flattens it first (`Size(.., 0)`). A
+// building is sunk 0.35 m into its footing; its doorstep's top is at 0.5.
+//
+// Names are short, for a record holds 16 KiB of rules: B a box (x, y, z,
+// width, height, depth), C an upright drum about (x, z) (radius, height, and
+// how far it tapers), PC a round
+// plate about (x, y) that faces the street, S a sheet about x cut to picture p. A second
+// letter is the coat: none for the trim, A the accent, R bare boards, C a
+// paint by its number (Co: red, milk, indigo, gold). What only some houses
+// have stands in files of its own: street_gables.cga and street_yard.cga.
+
+const WallD = .3
+const PaneSet = .13
+
+Co(c, m) --> when(c == 0): Mat("RedP") M(m) | when(c == 1): Mat("MilkP") M(m) | when(c == 2): Mat("BlueP") M(m) | else: Mat("GoldP") M(m)
+M(m) --> when(m == 0): I("Trim") | when(m == 1): I("Tube") | when(m == 2): I("Disc") | else: Pic(m - 3)
+
+// -- the shapes --
+B(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) T(0)
+BA(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) A(0)
+BC(c, x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) Co(c, 0)
+BX(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) I("Trim")
+BR(x, y, z, w, h, d) --> Mat("Raw") BX(x, y, z, w, h, d)
+CX(x, y, z, r, h, t) --> Translate(x - r, y, z - r) Size(2*r, h, 2*r) Taper(t) I("Tube")
+CR(x, y, z, r, h, t) --> Mat("Raw") CX(x, y, z, r, h, t)
+CC(c, x, y, z, r, h, t) --> Translate(x - r, y, z - r) Size(2*r, h, 2*r) Taper(t) Co(c, 1)
+PC(c, x, y, z, r, t) --> Translate(x - r, y + r, z) Rotate(1, 1, 0, 0) Size(2*r, t, 2*r) Co(c, 2)
+S(x, y, z, w, h, p) --> Translate(x - w/2, y, z) Size(w, h, 0) Pic(p)
+ST(x, y, z, w, h, p) --> Translate(x - w/2, y, z) Size(w, h, 0) T(p + 3)
+SA(x, y, z, w, h, p) --> Translate(x - w/2, y, z) Size(w, h, 0) A(p + 3)
+SC(c, x, y, z, w, h, p) --> Translate(x - w/2, y, z) Size(w, h, 0) Co(c, p + 3)
+
+// -- a quilt square u wide about (x, y), painted on boards: j its pattern. Its frame, its ground, two layers of patches --
+Q(j, x, y, z, u) --> QJ(j % 4, x, y, z, u)
+QJ(j, x, y, z, u) --> when(j == 0): QQ(x, y, z, u, 2, 1, 3, 0, .82, 0, 1, .41) | when(j == 1): QQ(x, y, z, u, 0, 1, 2, 2, .84, 3, 3, .17)
+    | when(j == 2): QQ(x, y, z, u, 3, 2, 1, 3, .84, 0, 0, .3) | else: QQ(x, y, z, u, 1, 0, 3, 0, .84, 2, 2, .19)
+QQ(x, y, z, u, f, g, a, p, s, b, q, r) --> Split(Z) { ~1: BC(f, x - u/2, y - u/2, z, u, u, .05) | ~1: BC(g, x - u*.44, y - u*.44, z + .01, u*.88, u*.88, .052)
+    | ~1: SC(a, x, y - u*s/2, z + .066, u*s, u*s, p) | ~1: SC(b, x, y - u*r, z + .07, u*r*2, u*r*2, q) }
+
+// -- what is cut from a sheet: 0 a star, 1 half its points, 2 a pinwheel, 3 a diamond, 4 a gambrel's verge, 5 a pair of curtains,
+// 6 leaves, 7 flowers, 8 pickets, 9 a door's crossed boards, 10 a cock; what comes after is a house's own (Pict) --
+Pic(p) --> when(p == 0): Star | when(p == 1): Wind | when(p == 2): Pin | when(p == 3): Dia | when(p == 4): Verg | when(p == 5): Curt
+    | when(p == 6): Bush | when(p == 7): Flow | when(p == 8): Comb | when(p == 9): Cros | when(p == 10): Cock | else: Pict(p)
+Star --> Polygon((.5,1),(.6,.75),(.85,.85),(.75,.6),(1,.5),(.75,.4),(.85,.15),(.6,.25),(.5,0),(.4,.25),(.15,.15),(.25,.4),(0,.5),(.25,.6),(.15,.85),(.4,.75)) I("Trim")
+Wind --> Polygon((.48,.55),(.4,.75),(.5,1),(.5,.55),(.52,.55),(.6,.75),(.85,.85),(.53,.54),(.55,.52),(.75,.6),(1,.5),(.55,.5),(.55,.48),(.75,.4),(.85,.15),
+    (.54,.47),(.52,.45),(.6,.25),(.5,0),(.5,.45),(.48,.45),(.4,.25),(.15,.15),(.47,.46),(.45,.48),(.25,.4),(0,.5),(.45,.5),(.45,.52),(.25,.6),(.15,.85),(.46,.53)) I("Trim")
+Pin --> Polygon((.47,.56),(0,1),(.5,1),(.53,.56),(.56,.53),(1,1),(1,.5),(.56,.47),(.53,.44),(1,0),(.5,0),(.47,.44),(.44,.47),(0,0),(0,.5),(.44,.53)) I("Trim")
+Dia --> Polygon((.5,0),(1,.5),(.5,1),(0,.5)) I("Trim")
+Verg --> Polygon((0,0),(.17,.647),(.5,1),(.83,.647),(1,0),(.965,0),(.809,.596),(.5,.927),(.191,.596),(.035,0)) I("Trim")
+Curt --> Polygon((0,1),(1,1),(1,0),(.84,.08),(.8,.42),(.66,.7),(.5,.9),(.34,.7),(.2,.42),(.16,.08),(0,0)) I("Trim")
+Bush --> Polygon((0,.35),(.1,.72),(.17,.5),(.28,.95),(.36,.6),(.48,1),(.56,.62),(.7,.93),(.78,.55),(.9,.8),(1,.3),(.9,0),(.72,.12),(.5,0),(.3,.14),(.1,0)) I("Trim")
+Flow --> Polygon((0,.5),(.08,.72),(.16,.52),(.24,.6),(.32,.95),(.42,.6),(.5,.55),(.6,.85),(.7,.6),(.8,.66),(.88,.9),(1,.55),(.86,.35),(.72,.44),(.62,.25),(.5,.4),(.36,.3),(.2,.42),(.1,.28)) I("Trim")
+Comb --> Polygon((0,0),(1,0),(1,.26),(.97,.26),(.97,.86),(.9,1),(.83,.86),(.83,.26),(.76,.26),(.76,.86),(.7,1),(.64,.86),(.64,.26),(.56,.26),(.56,.86),(.5,1),(.43,.86),(.43,.26),(.36,.26),(.36,.86),(.3,1),(.23,.86),(.23,.26),(.17,.26),(.17,.86),(.1,1),(.04,.86),(.04,.26),(0,.26)) I("Trim")
+Cros --> Polygon((0,0),(.1,0),(.5,.44),(.9,0),(1,0),(1,.08),(.57,.5),(1,.92),(1,1),(.9,1),(.5,.56),(.1,1),(0,1),(0,.92),(.43,.5),(0,.08)) I("Trim")
+Cock --> Polygon((.52,0),(.6,0),(.6,.13),(.83,.34),(.84,.62),(1,.77),(.89,.83),(.77,1),(.66,.94),(.6,.68),(.46,.58),(.38,.7),(.26,.96),(.12,.96),(0,.64),
+    (.16,.64),(.18,.44),(.28,.24),(.52,.13)) I("Trim")
+
+// -- openings: a sash in its casing, with curtains here and there; a window box with something in flower --
+Base --> Extrude(WallD + .055) Mat("Field") I("Wall")
+Sill --> Extrude(WallD + .1) T(0)
+Jamb --> Extrude(WallD + .05) T(0)
+Head --> Extrude(WallD + .14) A(0)
+Win --> Split(X) { .1: Jamb | ~1: WinC | .1: Jamb }
+WinC --> 36% Extrude(.001) Split(Z) { ~1: WinF | ~1: ST(scope.x/2, 0, WallD - PaneSet - .05, scope.x, scope.y, 5) } | 64% Glazing
+WinF --> Size(scope.x, scope.y, 0) Glazing
+SilF --> 36% Extrude(.001) Split(Z) { ~1: SilB | ~1: BR(.02, -.24, WallD + .02, scope.x - .04, .3, .28) | ~1: Gree(scope.x/2, 0, WallD + .22, scope.x, .4) | ~1: SA(scope.x/2, -.05, WallD + .26, scope.x, .42, 7) } | 64% Sill
+SilB --> Size(scope.x, scope.y, 0) Sill
+Gree(x, y, z, w, h) --> Mat("Leaf") S(x, y, z, w, h, 6)
+// the house door: a stable door in two halves, its upper one glazed and showing the lamp within
+Door --> Split(X) { .16: Jamb | ~1: Leaf | .16: Jamb }
+Leaf --> Extrude(.001) Split(Z) { ~1: LeafW | ~1: LeafP | ~1: B(0, 1.02, WallD - .2, scope.x, .1, .09) | ~1: ST(scope.x/2, .1, WallD - .17, scope.x - .2, .86, 9) }
+LeafW --> Size(scope.x, scope.y, 0) Extrude(WallD - .18) A2
+A2 --> Mat("Raw") I("Door")
+LeafP --> Translate(.2, 1.25, WallD - .19) Size(scope.x - .4, scope.y - 1.45, .03) Mat("RoomLit") I("Trim")

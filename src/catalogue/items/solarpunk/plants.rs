@@ -69,6 +69,17 @@ pub(in crate::catalogue::items) enum Plant {
     Hollyhock(f32),
     /// Vines on the ground, 0.3 m to a node, and their pumpkins.
     Pumpkin(f32),
+    /// One ripe pumpkin with its stem, its width in metres, on whatever it
+    /// stands on.
+    Gourd(f32),
+    /// One picked apple, its width in metres.
+    Apple(f32),
+    /// An apple tree in fruit, its height in metres.
+    AppleTree(f32),
+    /// A clump of ripe wheat, its height in metres.
+    Wheat(f32),
+    /// A dry maize stalk with its cobs, its height in metres.
+    Maize(f32),
     Butterfly(f32),
     Bee(f32),
 }
@@ -95,6 +106,11 @@ impl Plant {
             Plant::Ivy(n) => ("Ivy", &[n], &["ivy"]),
             Plant::Hollyhock(h) => ("Hol", &[h], &["hollyhock"]),
             Plant::Pumpkin(n) => ("Pump", &[n], &["pumpkin"]),
+            Plant::Gourd(s) => ("Gourd", &[s], &["gourd"]),
+            Plant::Apple(s) => ("Apple", &[s], &["apple"]),
+            Plant::AppleTree(h) => ("Apt", &[h], &["apple", "appletree"]),
+            Plant::Wheat(h) => ("Wheat", &[h], &["wheat"]),
+            Plant::Maize(h) => ("Maize", &[h], &["wheat", "maize"]),
             Plant::Butterfly(s) => ("Fly", &[s], &["butterfly"]),
             Plant::Bee(s) => ("Bee", &[s], &["bee"]),
         };
@@ -203,7 +219,7 @@ impl Garden {
         let rules: Vec<&str> = self.sections.iter().map(|name| section(name)).collect();
         let rules = rules.join("\n");
         let used = |slot: &u16| *slot == 0 || rules.contains(&format!(",({slot})"));
-        let materials = (0..=16u16).filter(used).map(|slot| (slot, skin(slot)));
+        let materials = (0..=18u16).filter(used).map(|slot| (slot, skin(slot)));
         let kind = GeneratorKind::LSystem {
             source_code: format!("omega: {}\n{rules}", self.planted),
             finalization_code: section("common").to_string(),
@@ -444,6 +460,24 @@ fn skin(slot: u16) -> SovereignMaterialSettings {
             [[0.95, 0.38, 0.03], [0.10, 0.035, 0.02], [0.98, 0.62, 0.10]],
             0.8,
         ),
+        // Ears of wheat.
+        17 => T::GrassTuft(SovereignGrassTuftConfig {
+            variant_rows: 1,
+            variant_cols: 1,
+            color_base: Fp3([0.42, 0.27, 0.07]),
+            color_tip: Fp3([0.86, 0.60, 0.20]),
+            ..Default::default()
+        }),
+        // A leaf of maize gone dry.
+        18 => T::Frond(SovereignFrondConfig {
+            color_base: Fp3([0.44, 0.31, 0.11]),
+            color_edge: Fp3([0.66, 0.50, 0.22]),
+            width: Fp64(0.30),
+            tip_taper: Fp64(0.8),
+            vein_count: Fp64(5.0),
+            midrib_width: Fp64(0.05),
+            ..Default::default()
+        }),
         _ => wing(
             [[0.86, 0.88, 0.84], [0.70, 0.74, 0.72], [0.8, 0.8, 0.7]],
             0.7,

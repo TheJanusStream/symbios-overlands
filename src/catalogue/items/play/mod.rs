@@ -19,8 +19,7 @@
 //! way ([`crate::play::looks::picture_looks`]). So #972's tree checks have
 //! nothing to read on them: `assert_no_z_fighting` and
 //! `assert_nothing_floats` mesh a tree's primitives, of which these have
-//! none, and no row of `KNOWN_DEFECTS`, `SOLID_MESHES_OWED` or
-//! `TEXTURE_HINTS` names them (no grammar, no texture). What those guards
+//! none, and they hold no grammar and no texture. What those guards
 //! stand for is held where the geometry is made: `play::looks`' tests keep
 //! a ring inside its volume and a finish ring's segments end to end, and a
 //! token floats by design (a metre over its origin, where a walker's chest
@@ -32,8 +31,8 @@
 //! Flame and the Beacon, a lit glowing part on a stand - what a game shows
 //! and hides. These are made of primitives, so #972's guards read them as
 //! any item's: each piece's test runs `assert_no_z_fighting` and
-//! `assert_nothing_floats` (the tests' `guarded`), and nothing of them floats
-//! or needs a row of `KNOWN_DEFECTS`. A rule names a piece by its item's
+//! `assert_nothing_floats` (the tests' `guarded`), and nothing of them
+//! floats. A rule names a piece by its item's
 //! name, so each placement of one of these is an item of its own
 //! ([`keeps_its_own_item`]), as each placement of a course gate is.
 

@@ -2,7 +2,7 @@
 //! the shared [`Emitter`] recipe struct. Same contract as the per-theme
 //! kits (`cyberpunk::fx`, `post_apoc::fx`): each function returns a
 //! positioned [`Generator`] carrying a `GeneratorKind::ParticleSystem`, so
-//! it drops straight into an [`assemble`](super::assemble) list alongside
+//! it drops straight into an [`assemble`](crate::catalogue::items::util::assemble) list alongside
 //! the prop's primitives.
 //!
 //! Each effect is deliberately split into *layers* rather than one

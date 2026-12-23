@@ -22,13 +22,13 @@ const SIDES: [f32; 2] = [1.0, -1.0];
 const ALL: [f32; 2] = [0.0, 1.0];
 
 /// A rolled body, nose to +X, and where its surface is.
-struct Shell {
-    half: [f32; 3],
-    at: [f32; 3],
+pub(in crate::catalogue::items) struct Shell {
+    pub half: [f32; 3],
+    pub at: [f32; 3],
     /// Its roundness from sill to crown, and round its plan: 1 is an
     /// ellipse, toward 0 a box.
-    rise: f32,
-    plan: f32,
+    pub rise: f32,
+    pub plan: f32,
 }
 
 const BODY: Shell = Shell {
@@ -53,7 +53,7 @@ const BONNET: Shell = Shell {
 impl Shell {
     /// The shell `grow` larger, kept between two shares of its height
     /// ([`Shell::share_at`]) and two turns of its plan.
-    fn skin(
+    pub fn skin(
         &self,
         grow: f32,
         heights: [f32; 2],
@@ -68,19 +68,19 @@ impl Shell {
 
     /// The share of the profile that lies below height `y`: a cut is a turn
     /// of the latitude, not metres.
-    fn share_at(&self, y: f32) -> f32 {
+    pub fn share_at(&self, y: f32) -> f32 {
         let k = ((y - self.at[1]) / self.half[1]).clamp(-1.0, 1.0);
         0.5 + k.signum() * k.abs().powf(1.0 / self.rise).asin() / PI
     }
 
     /// The turn of the plan, from the nose round the +Z flank, at which the
     /// flank stands at `x`.
-    fn turn_at(&self, x: f32) -> f32 {
+    pub fn turn_at(&self, x: f32) -> f32 {
         let k = ((x - self.at[0]) / self.half[0]).clamp(-1.0, 1.0);
         (k.signum() * k.abs().powf(1.0 / self.plan)).acos() / (2.0 * PI)
     }
 
-    fn band(&self, [low, high]: [f32; 2]) -> [f32; 2] {
+    pub fn band(&self, [low, high]: [f32; 2]) -> [f32; 2] {
         [self.share_at(low), self.share_at(high)]
     }
 }

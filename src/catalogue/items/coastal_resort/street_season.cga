@@ -1,0 +1,91 @@
+// The season's shapes and openings, read ahead of every Coastal Resort street
+// building's own rules (street_season.rs, `season_rules!`).
+//
+// Everything is drawn in the scope of the front (or the back) face: x along
+// it, y up, z out to the street, the building's depth on -z. Such a face is
+// made 1 mm deep (`Extrude(0.001)`) and split along that millimetre, so that
+// every child has the whole face: that is how one thing is laid over another
+// here. What extrudes the face again flattens it first (`Size(.., 0)`). A
+// building is sunk 0.35 m into its footing, so what stands on the pavement
+// starts there.
+//
+// Names are short, for a record holds 16 KiB of rules: B a box (x, y, z,
+// width, height, depth), C an upright drum about (x, z) (radius, height, and
+// how far it tapers), U one that widens upward, R a rod from point to point,
+// P a plate that faces the street, HE half of one standing on its cut. A
+// second letter is the coat: W white, G gold, D this building's shutters.
+
+const WallD = .4
+const PaneSet = .16
+
+B(x,y,z,w,h,d) --> Translate(x,y,z) Size(w,h,d) I("Trim")
+BW(x,y,z,w,h,d) --> Mat("White") B(x,y,z,w,h,d)
+BD(x,y,z,w,h,d) --> Translate(x,y,z) Size(w,h,d) Dye
+C(x,y,z,r,h,t) --> Translate(x - r,y,z - r) Size(2*r,h,2*r) Taper(t) I("Tube")
+CW(x,y,z,r,h,t) --> Mat("White") C(x,y,z,r,h,t)
+CG(x,y,z,r,h,t) --> Mat("Gold") C(x,y,z,r,h,t)
+U(x,y,z,r,h,t) --> Translate(x - r,y + h,z + r) Rotate(0,1,0,0) Size(2*r,h,2*r) Taper(t) I("Tube")
+P(x,y,z,r,t) --> Translate(x - r,y + r,z) Rotate(1,1,0,0) Size(2*r,t,2*r) I("Disc")
+HE(x,y,z,a,b) --> Translate(x - a,y,z) Size(2*a,b,.02) Polygon((1,0),(.98,.31),(.9,.59),(.79,.81),(.65,.95),(.5,1),(.35,.95),(.21,.81),(.1,.59),(.02,.31),(0,0)) I("Trim")
+
+// -- a scallop, r from its hinge to its rim: white, coral, white ribs, a gold knob --
+ShF(x,y,z,r) --> Translate(x - r,y,z) Size(2*r,r,.02) Polygon((.94,0),(1,.13),(.97,.32),(.9,.38),(.92,.54),(.86,.7),(.77,.69),(.76,.85),(.67,.94),(.6,.86),(.55,1),(.45,1),(.4,.86),(.33,.94),(.24,.85),(.23,.69),(.14,.7),(.08,.54),(.1,.38),(.03,.32),(0,.13),(.06,0)) I("Trim")
+ShB(x,y,z,r) --> Translate(x - r,y,z) Size(2*r,r,.02) Polygon((.57,0),(.57,.03),(.9,.33),(.88,.42),(.56,.09),(.79,.64),(.75,.7),(.53,.14),(.62,.83),(.57,.85),(.5,.15),(.43,.85),(.38,.83),(.47,.13),(.25,.7),(.21,.64),(.44,.09),(.12,.42),(.1,.33),(.43,.03),(.43,0)) I("Trim")
+Shl(x,y,z,r) --> Split(Z) { ~1:ShW(x,y - .04,z,r*1.18)|~1:ShC(x,y,z + .03,r)|~1:ShR(x,y,z + .06,r)|~1:ShG(x,y,z,r*.14) }
+ShW(x,y,z,r) --> Mat("White") ShF(x,y,z,r)
+ShC(x,y,z,r) --> Mat("Coral") ShF(x,y,z,r)
+ShR(x,y,z,r) --> Mat("White") ShB(x,y,z,r)
+ShG(x,y,z,r) --> Mat("Gold") P(x,y,z,r,.14)
+
+// -- a balustrade w long: a plinth, a rail, five flat balusters to a panel --
+Bal(x,y,z,w) --> Split(Z) { ~1:BW(x,y,z,w,.1,.18)|~1:BW(x,y + .78,z - .02,w,.1,.22)|~1:BlR(x,y + .08,z + .09,w) }
+BlR(x,y,z,w) --> Mat("White") Translate(x,y,z) Size(w,.72,0) BlN
+BlN --> when(scope.x < 2): BlP | else: Repeat(X,1.05) { BlP }
+BlP --> Polygon((0,0),(1,0),(1,.06),(.92,.06),(.96,.3),(.91,.74),(.95,1),(.8,1),(.84,.74),(.79,.3),(.83,.06),(.67,.06),(.71,.3),(.66,.74),(.7,1),(.55,1),(.59,.74),(.54,.3),(.58,.06),(.41,.06),(.46,.3),(.41,.74),(.45,1),(.3,1),(.34,.74),(.29,.3),(.34,.06),(.17,.06),(.21,.3),(.15,.74),(.2,1),(.05,1),(.1,.74),(.04,.3),(.08,.06),(0,.06)) I("Trim")
+
+// -- an onion dome of turquoise scales on a white ring, a gilded spike on it --
+Dom(x,y,z,r) --> Split(Z) { ~1:DmS(x,y,z,r)|~1:CW(x,y - .2,z,r*1.13,.24,0)|~1:CG(x,y + r*1.6,z,r*.08,r*.95,.9)|~1:CG(x,y + r*1.78,z,r*.17,r*.17,.3) }
+DmS(x,y,z,r) --> Mat("Scales") Split(Z) { ~1:U(x,y,z,r*1.12,r*.28,.14)|~1:C(x,y + r*.28,z,r*1.12,r*.34,.09)|~1:C(x,y + r*.62,z,r*1.019,r*.34,.27)|~1:C(x,y + r*.96,z,r*.744,r*.34,.5)|~1:C(x,y + r*1.3,z,r*.372,r*.36,.72) }
+
+// -- a white cornice with tongues under it, a course, a band of waves --
+Crn(y,w) --> Split(Z) { ~1:BW(.02,y - .12,-.03,w - .04,.2,.2)|~1:BW(.03,y + .08,-.03,w - .06,.16,.38)|~1:BW(.02,y + .24,-.03,w - .04,.12,.56)|~1:Tng(y - .22,.34,w) }
+Tng(y,z,w) --> Mat("White") Translate(.03,y,z) Size(w - .06,.32,0) Repeat(X,max(2.2,Frontage/30)) { TnP }
+TnP --> Polygon((1,1),(0,1),(0,.5),(.02,.09),(.06,0),(.09,.09),(.11,.5),(.14,.09),(.17,0),(.2,.09),(.22,.5),(.25,.09),(.28,0),(.31,.09),(.33,.5),(.36,.09),(.39,0),(.42,.09),(.44,.5),(.47,.09),(.5,0),(.53,.09),(.56,.5),(.58,.09),(.61,0),(.64,.09),(.67,.5),(.69,.09),(.72,0),(.75,.09),(.78,.5),(.8,.09),(.83,0),(.86,.09),(.89,.5),(.91,.09),(.94,0),(.98,.09),(1,.5)) I("Trim")
+Crs(y,w) --> Split(Z) { ~1:BW(.02,y,-.03,w - .04,.14,.22)|~1:BW(.03,y - .1,-.03,w - .06,.1,.12) }
+Wvs(y,w) --> Mat("Turq") Translate(.03,y,.03) Size(w - .06,.3,0) Repeat(X,max(1.5,Frontage/26)) { WvP }
+WvP --> Polygon((1,0),(0,0),(0,.06),(.07,.3),(.11,.62),(.18,.84),(.27,.88),(.32,.72),(.33,.48),(.29,.4),(.31,.56),(.27,.6),(.24,.42),(.26,.2),(.33,.06),(.4,.3),(.45,.62),(.52,.84),(.6,.88),(.66,.72),(.66,.48),(.62,.4),(.64,.56),(.6,.6),(.57,.42),(.59,.2),(.67,.06),(.73,.3),(.78,.62),(.85,.84),(.93,.88),(.99,.72),(.99,.48),(.95,.4),(.97,.56),(.93,.6),(.91,.42),(.93,.2),(1,.06)) I("Trim")
+
+// -- a row of bulbs --
+Fes(x,y,z,w) --> Mat("Bulb") Translate(x,y,z) Size(w,1,.001) Repeat(X,max(1.1,Frontage/36)) { FeB }
+FeB --> P(scope.x/2,0,0,.075,.12)
+
+// -- bougainvillea about x, h high: a leafy clump and a flowering one to every step, now left, now right --
+Crp(x,z,h,w) --> Translate(x - w/2,0,z) Size(w,h,.001) Repeat(Y,.95) { CrA }
+CrA --> CrB(split.i % 2,split.i % 3,scope.x)
+CrB(i,j,w) --> Split(Z) { ~1:CrL(w*(.02 + i*.22),.03,w*.8,1.4,.008 + j*.006)|~1:CrF(w*(.32 - i*.24),j*.16,w*(.72 - j*.1),1.05,.027 + j*.006) }
+CrL(x,y,w,h,t) --> Mat("Leaf") Rag(x,y,w,h,t)
+CrF(x,y,w,h,t) --> Mat("Bloom") Rag(x,y,w,h,t)
+Rag(x,y,w,h,t) --> Translate(x,y,t) Size(w,h,.02) Polygon((1,.44),(.85,.65),(.79,.88),(.7,.85),(.5,1),(.32,.82),(.23,.86),(.14,.65),(0,.44),(.11,.4),(.17,.17),(.4,.14),(.44,0),(.65,.13),(.87,.21),(.83,.31)) I("Trim")
+
+// -- openings --
+Sill --> Extrude(WallD + .1) Mat("White") I("Trim")
+Jmb --> Extrude(WallD + .05) Mat("White") I("Trim")
+Fra --> Split(X) { .12: Jmb|~1:Glazing | .12: Jmb }
+CtV --> Split(Y) { .12: Wall | 2.2: FrB | .14: Sill|~1:Wall }
+Foot --> Extrude(WallD + .05) Mat("White") I("Trim")
+WlF --> Split(Y) { .9: Foot|~1:Wall }
+Win(w,lo,hi) --> Split(X) { ~1:Wall | w: WinC(lo,hi)|~1:Wall }
+WinC(lo,hi) --> Split(Y) { lo: Wall | .12: Sill|~1:Fra | hi: Wall }
+// a window under a scallop, a shutter folded back to either side
+WnL(w,lo) --> Extrude(.001) Split(Z) { ~1:WnW(w,lo)|~1:Shl(scope.x/2,scope.y - w*.5 - .3,WallD + .01,w*.46)|~1:Sht(scope.x/2,lo + .14,WallD - .01,w,scope.y - lo - w*.5 - .5) }
+WnW(w,lo) --> Size(scope.x,scope.y,0) Win(w,lo,w*.5 + .34)
+Sht(x,y,z,w,h) --> Split(Z) { ~1:BD(x - w*.96,y,z,w*.42,h,.07)|~1:BD(x + w*.54,y,z,w*.42,h,.07) }
+// the house door: up a step, two leaves under a scallop
+Door --> Extrude(.001) Split(Z) { ~1:DoorS|~1:Shl(scope.x/2,2.96,WallD + .01,scope.x*.42) }
+DoorS --> Size(scope.x,scope.y,0) Split(Y) { .45: Step | 2.3: DoorR | .16: Jmb|~1:Wall }
+Step --> Extrude(WallD + .5) Mat("White") I("Trim")
+DoorR --> Split(X) { .2: Jmb|~1:Leav|~1:Leav | .2: Jmb }
+Leav --> Split(Y) { .75: LeaB|~1:LeaG | .12: LeaB }
+LeaB --> Extrude(WallD - .12) Mat("White") I("Door")
+FrB --> when(Storeys > 5): Glazing | else: Fra
+LeaG --> Split(X) { .1: LeaB|~1:Glazing | .1: LeaB }

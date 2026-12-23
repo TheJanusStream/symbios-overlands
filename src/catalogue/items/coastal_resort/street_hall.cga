@@ -1,156 +1,54 @@
-// The coastal resort's hall (#1600): a boatyard's boat shed, or - where it
-// trades - a seafront amusement arcade. See street_hall.rs for the hall, and
+// The season's casino (#1600, redrawn #972).
+//
+// See street_hall.rs for the building, street_season.cga and its sisters for the
+// shapes and the openings read ahead of these rules, and
 // catalogue::items::street for the conventions and for what is declared ahead
-// of these rules (Storeys, Trade, Frontage, Depth, GroundH, FloorH) and after
+// of them all (Storeys, Trade, Frontage, Depth, GroundH, FloorH) and after
 // them (Glazing, ShopGlazing, Wall).
+//
+// A portal under a great shell, a wide to each side, stands between two
+// minarets, a dome of radius r over it; what is left on either side has a
+// vault to every eight metres or so. h is its walls' height, w and d the lot's
+// width and depth.
 
-const WallD = 0.3
-const PaneSet = 0.1
-const StepH = 0.5
-// The roof zone: a boat shed's gables.
-const RoofH = 1.0
-// An arcade's parapet, and its step up round the fin over the entrance.
-const ParapetH = 1.2
-const TowerH = 1.6
-// The sign fin: its width along the front, and how far it stands out.
-const FinW = 0.6
-const FinOut = 1.5
+Lot --> Look((floor(rand(0,4)) + floor(Frontage/12) + Depth/4 + Storeys) % 4,GroundH + FloorH*(Storeys - 1),min(Frontage/2 - 3,4.6 + Frontage*.05))
+Look(c,h,a) --> when(c == 0): Mat("Peach") Kind(h,a) | when(c == 1): Mat("Pist") Kind(h,a) | when(c == 2): Mat("Shell") Kind(h,a) | else: Mat("Cream") Kind(h,a)
+Dye --> Mat("Turq") I("Trim")
+Kind(h,a) --> Extrude(h + .6) Comp(Faces) { Front: Front(h,a,scope.x,Depth) | Back: Rear(scope.x) | Left: Party | Right: Party | Top: NIL | Bottom: NIL }
+Front(h,a,w,d) --> Extrude(.001) Split(Z) { ~1:FrR(a)|~1:Wvs(h - .2,w)|~1:Crn(h + .32,w)|~1:Fes(.3,h + .48,.31,w - .6)|~1:Deck(h,w,d)|~1:Crown(w/2,h + .62,a,d)|~1:Min(w/2 - a - 1.2,.03,-.2,.85,h + 4.2)|~1:Min(w/2 + a + 1.2,.03,-.2,.85,h + 4.2)|~1:Wings(h + .56,w,w/2 - a - 2.4,d) }
+FrR(a) --> Size(scope.x,scope.y,0) Split(X) { WallD: NIL|~1:FrI(a) | WallD: NIL }
+FrI(a) --> Translate(0,0,-WallD) Split(X) { ~1:WgC | 2.3: Wall | 2*a: Portal | 2.3: Wall|~1:WgC }
+// the wings in a paler coat than the portal
+WgC --> when(Depth % 8 == 0): Mat("Shell") Wing | else: Mat("Cream") Wing
+Deck(h,w,d) --> Mat("Cream") B(.2,h + .1,.2 - d,w - .4,.4,d - .4)
 
-Lot --> when(Trade == 1): Arcade | else: Shed
-// Party walls: the sides, the full depth, turning the corners. A hall's
-// gable ends are its cladding, blank.
-PartyIn --> Translate(0, 0, -WallD) Wall
-Wall0 --> I("Wall")
-Trim --> Mat("Trim") I("Trim")
-Step --> Extrude(WallD + 0.35) Trim
-DoorLeaf --> Extrude(WallD - 0.1) Mat("Door") I("Door")
-// A ribbon of high windows, along any front.
-Ribbon --> Repeat(X, 2.4) { RibbonBay }
-RibbonBay --> Split(X) { 0.3: Wall | ~1: Glazing | 0.3: Wall }
-// The back: a yard's windows, or a boat shed's doors to the water.
-BackInset --> Split(X) { WallD: NIL | ~1: BackIn | WallD: NIL }
-BackIn --> Translate(0, 0, -WallD) BackFace
-BackFace --> when(Trade == 1): Split(Y) { ~1: Wall | 1.1: Ribbon | 0.5: Wall }
-    | else: Split(Y) { ~1: BackDoors | 1.1: Ribbon | 0.4: Wall }
-BackDoors --> Split(X) { 1.2: Wall | ~1: BackRun | 1.2: Wall }
-BackRun --> Repeat(X, 12.0) { BackBay }
-BackBay --> 50% Split(X) { ~1: Wall | 4.4: BoatCol | ~1: Wall } | 50% Wall
-// An upper storey: a net loft, or the arcade's cafe - a ribbon front and
-// back, the fin through an arcade's.
-Upper --> Comp(Faces) { Front: UpInset | Back: UpBackInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-UpInset --> Split(X) { WallD: NIL | ~1: UpIn | WallD: NIL }
-UpIn --> Translate(0, 0, -WallD) UpFace
-UpFace --> when(Trade == 1): Split(X) { ~1: UpPlain | FinW: FinCol | ~1: UpPlain }
-    | else: UpPlain
-UpBackInset --> Split(X) { WallD: NIL | ~1: UpBackIn | WallD: NIL }
-UpBackIn --> Translate(0, 0, -WallD) UpPlain
-UpPlain --> Split(Y) { ~1: Wall | 1.3: Ribbon | 0.9: Wall }
+// -- the wings: tall windows under shells, or shops --
+Wing --> when(scope.x < 1.2): Wall | when(scope.x < 8): WingB | else: Repeat(X,max(4.6,Frontage/12)) { WingB }
+WingB --> Split(Y) { GroundH: WingL|~1:WingU }
+WingL --> when(scope.x < 2.4): Wall | when(Trade == 1): Split(Y) { 4.4: ShopB(1)|~1:Wall } | else: WnL(min(scope.x/2,2.6),.9)
+WingU --> when(Storeys == 1): Wall | when(scope.x < 2.4): Wall | else: Split(Y) { ~1:WnL(1.3,.6) | .6: Wall }
+// the back: the same windows, and creeper
+Rear(w) --> RearN(w,max(2,floor(w/max(6.4,w/9))))
+RearN(w,n) --> Extrude(.001) Split(Z) { ~1:ReR(n)|~1:Crs(GroundH - .2,w)|~1:Crn(scope.y - .28,w)|~1:Crp(.4 + (w - .8)/n,0,GroundH*.9,1.5)|~1:Crp(w - .4 - (w - .8)/n,0,GroundH*.7,1.5) }
+ReR(n) --> Size(scope.x,scope.y,0) Split(X) { WallD: NIL|~1:ReI(n) | WallD: NIL }
+ReI(n) --> Translate(0,0,-WallD) Repeat(X,scope.x/n - .01) { ReB }
+ReB --> Split(Y) { GroundH: WnL(2.2,.9)|~1:WingU }
 
-// -- 1. The boat shed: weathered planks rolled once, tall sliding doors
-// over a slipway, a row of shingle gables or one long one --
-Shed --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Boards
-Boards --> 45% Mat("PlankDrift") ShedMass | 30% Mat("PlankWhite") ShedMass
-    | 25% Mat("PlankSky") ShedMass
-ShedMass --> when(Storeys == 1): Split(Y) { GroundH: ShedGround | RoofH: ShedRoof }
-    | else: Split(Y) { GroundH: ShedGround | ~1: Upper | RoofH: ShedRoof }
-ShedGround --> Comp(Faces) { Front: ShedFrontInset | Back: BackInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-ShedFrontInset --> Split(X) { WallD: NIL | ~1: ShedFrontIn | WallD: NIL }
-ShedFrontIn --> Translate(0, 0, -WallD) ShedFront
-ShedFront --> Split(Y) { ~1: ShedDoors | 1.1: Ribbon | 0.4: Wall }
-// A door for people at one end, the boat doors along the rest.
-ShedDoors --> Split(X) { 1.2: Wall | 1.1: ManDoor | 1.0: Wall | ~1: BoatRun | 1.2: Wall }
-ManDoor --> Split(Y) { StepH: Step | 2.2: DoorLeaf | ~1: Wall }
-BoatRun --> Repeat(X, 6.0) { BoatBay }
-// A lone bay always has its doors; along a longer run, some are blank.
-BoatBay --> when(split.n == 1): BoatDoorBay | else: MaybeBoat
-MaybeBoat --> 70% BoatDoorBay | 30% Wall
-BoatDoorBay --> Split(X) { ~1: Wall | 4.4: BoatCol | ~1: Wall }
-// Two sliding leaves over a plank slipway, their rail over them; the sink
-// buries all but the slipway's top.
-BoatCol --> Split(Y) { 0.45: Slip | 3.9: BoatDoors | 0.14: DoorRail | ~1: Wall }
-Slip --> Extrude(WallD + 1.6) Mat("Post") I("Trim")
-BoatDoors --> Split(X) { ~1: BoatLeaf | 0.12: DoorStrip | ~1: BoatLeaf }
-BoatLeaf --> Extrude(WallD - 0.08) Mat("BoatDoor") I("Door")
-DoorStrip --> Extrude(WallD - 0.04) Trim
-DoorRail --> Extrude(WallD + 0.1) Trim
-// A row of gables to the street, one a bay, or one long gable along it.
-ShedRoof --> Pick("roof") { 55% RowGables | 45% LongGable }
-RowGables --> Repeat(X, 12.0) { BayGable }
-BayGable --> Roof(Gable, 26, overhang=0, ridge=Z) { Slope: Shingles | GableEnd: Gable }
-LongGable --> Roof(Gable, 18, overhang=0, ridge=X) { Slope: Shingles | GableEnd: Gable }
-Shingles --> Mat("Shingle") I("Roof")
-Gable --> I("Wall")
+// -- the portal: doors under shells between tall panes, balconies over them --
+Portal --> Split(Y) { GroundH: PoL|~1:PoU }
+PoL --> Repeat(X,3) { PoB }
+PoB --> PoC(split.i % 2)
+PoC(i) --> when(i == 0): Split(X) { ~1:WlF | 2.3: Door|~1:WlF } | else: WnL(1.5,.9)
+PoU --> when(Storeys == 1): Wall | else: Split(Y) { ~1:PoR | .6: Wall }
+PoR --> Repeat(X,3) { PoW }
+PoW --> Blc(scope.x/2,1.4,1)
 
-// -- 2. The arcade: a pastel rolled once, shop windows under striped
-// awnings either side of its entrance, a neon fin and a stepped parapet --
-Arcade --> Extrude(GroundH + FloorH * (Storeys - 1) + ParapetH + TowerH) Pastel
-Pastel --> 24% Mat("Pink") ArcadeMass | 22% Mat("Mint") ArcadeMass
-    | 18% Mat("Lemon") ArcadeMass | 20% Mat("Sky") ArcadeMass | 16% Mat("Lilac") ArcadeMass
-ArcadeMass --> when(Storeys == 1):
-    Split(Y) { GroundH: ArcadeGround | ParapetH: Parapet | TowerH: Tower }
-    | else: Split(Y) { GroundH: ArcadeGround | ~1: Upper | ParapetH: Parapet
-    | TowerH: Tower }
-ArcadeGround --> Comp(Faces) { Front: ArcadeFrontInset | Back: BackInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-ArcadeFrontInset --> Split(X) { WallD: NIL | ~1: ArcadeFrontIn | WallD: NIL }
-ArcadeFrontIn --> Translate(0, 0, -WallD) ArcadeFront
-ArcadeFront --> Split(X) { ~1: ShopRun | 6.4: Entrance | ~1: ShopRun }
-// A Repeat floors its count: a run narrower than one shop is one shop.
-ShopRun --> when(scope.x < 4.8): ShopBay | else: Repeat(X, 4.8) { ShopBay }
-ShopBay --> Split(X) { 0.35: Wall | ~1: ShopUnit | 0.35: Wall }
-ShopUnit --> Split(Y) { 0.6: Plinth | 2.6: ShopGlazing | 0.2: Awning | 0.6: Wall
-    | 0.7: ShopSign | ~1: Wall }
-Plinth --> Extrude(WallD + 0.05) Trim
-ShopSign --> Split(X) { 0.3: Wall | ~1: SignBoard | 0.3: Wall }
-SignBoard --> Extrude(WallD + 0.08) Mat("Sign") I("Fascia")
-// A striped awning, one stripe an arcade, its valance hanging at the edge.
-Awning --> Pick("awning") { 50% AwningRed | 50% AwningTeal }
-AwningRed --> Mat("AwningRed") AwningBody
-AwningTeal --> Mat("AwningTeal") AwningBody
-AwningBody --> Extrude(WallD + 1.6) Split(Z) { ~1: AwningTop | 0.06: Valance }
-AwningTop --> I("Canopy")
-Valance --> Translate(0, -0.34, 0) Size(scope.x, 0.54, scope.z) I("Canopy")
-// The entrance: glazed doors up a step between shop windows, a white
-// marquee over them, and the fin rising from it between two windows.
-Entrance --> Split(X) { 0.4: Wall | ~1: EntryCol | 0.4: Wall }
-EntryCol --> Split(Y) { StepH: Step | 2.8: EntryDoors | 0.25: Marquee | ~1: EntryUpper }
-EntryDoors --> Split(X) { ~1: ShopGlazing | 1.2: DoorLeaf | 0.1: Wall | 1.2: DoorLeaf
-    | ~1: ShopGlazing }
-Marquee --> Extrude(WallD + 1.8) Trim
-EntryUpper --> Split(X) { ~1: EntryWindow | FinW: FinCol | ~1: EntryWindow }
-EntryWindow --> Split(X) { 0.4: Wall | ~1: EntryPane | 0.4: Wall }
-EntryPane --> Split(Y) { 0.5: Wall | ~1: Glazing | 0.4: Wall }
-
-// -- 3. The fin: a white blade banded in neon, standing over the entrance
-// and up through the parapet --
-FinCol --> Extrude(WallD + FinOut) Split(Z) { WallD: Wall0 | ~1: Fin }
-FinUp --> Translate(0, 0, -WallD) FinCol
-Fin --> Repeat(Y, 1.6) { FinSegment }
-FinSegment --> Split(Y) { ~1: FinBlade | 0.28: FinNeon }
-FinBlade --> Mat("Fin") I("Fin")
-FinNeon --> Pick("neon") { 60% NeonPink | 40% NeonBlue }
-NeonPink --> Mat("Neon") I("Fin")
-NeonBlue --> Mat("NeonBlue") I("Fin")
-
-// -- 4. The parapet, the deck inside it, and its step over the entrance --
-Parapet --> Comp(Faces) { Front: ParapetFront | Back: ParapetFace | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: Deck }
-ParapetFront --> Split(X) { ~1: ParapetLeft | FinW: FinUp | ~1: ParapetRight }
-ParapetLeft --> Split(Y) { ~1: ParapetLeftInset | 0.16: Coping }
-ParapetLeftInset --> Split(X) { WallD: NIL | ~1: ParapetIn }
-ParapetRight --> Split(Y) { ~1: ParapetRightInset | 0.16: Coping }
-ParapetRightInset --> Split(X) { ~1: ParapetIn | WallD: NIL }
-ParapetFace --> Split(Y) { ~1: ParapetInset | 0.16: Coping }
-ParapetInset --> Split(X) { WallD: NIL | ~1: ParapetIn | WallD: NIL }
-ParapetIn --> Translate(0, 0, -WallD) Wall
-Coping --> Extrude(0.08) Trim
-// The deck fills the ring inside the parapet's walls.
-Deck --> Translate(WallD, WallD, -0.2) Size(scope.x - 2 * WallD, scope.y - 2 * WallD, 0)
-    Extrude(0.2) Mat("Deck") I("Roof")
-Tower --> Comp(Faces) { Front: TowerFront | Back: NIL | Left: NIL | Right: NIL | Top: NIL
-    | Bottom: NIL }
-TowerFront --> Split(X) { ~1: NIL | 4.0: StepBlock | FinW: FinUp | 4.0: StepBlock | ~1: NIL }
-StepBlock --> Split(Y) { ~1: StepWall | 0.16: Coping }
-StepWall --> Translate(0, 0, -WallD) Wall
+// -- the crown: the great shell, and behind it the dome on its drum --
+Crown(x,y,a,d) --> Split(Z) { ~1:Gab(x,y,a*.92,min(a*.92,6))|~1:DmB(x,y,-d/2,min(min(d*.36,a*1.1),6.4)) }
+DmB(x,y,z,r) --> Split(Z) { ~1:CW(x,y - .2,z,r,1.4,0)|~1:DmT(x,y + 1.2,z,r)|~1:CG(x,y + 1.1 + r*.86,z,r*.07,1.6,.9) }
+DmT(x,y,z,r) --> Mat("Scales") Split(Z) { ~1:C(x,y,z,r*1.06,r*.2,.03)|~1:C(x,y + r*.2,z,r*1.03,r*.22,.13)|~1:C(x,y + r*.42,z,r*.896,r*.2,.25)|~1:C(x,y + r*.62,z,r*.672,r*.15,.42)|~1:C(x,y + r*.77,z,r*.39,r*.1,.85) }
+Wings(y,w,l,d) --> when(l < 3): NIL | else: Split(Z) { ~1:WiR(.4,y,l - .4,d)|~1:WiR(w - l,y,l - .4,d) }
+WiR(x,y,l,d) --> Translate(x,y,0) Size(l,1,.001) WiS(d)
+WiS(d) --> when(scope.x < 14): WiT(d) | else: Repeat(X,8) { WiT(d) }
+WiT(d) --> WiG(scope.x/2,min(scope.x*.3,3),d)
+WiG(a,b,d) --> Split(Z) { ~1:Gab(a,0,a - .35,b)|~1:Vlt(a,0,a - .35,b,d) }

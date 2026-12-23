@@ -1,126 +1,58 @@
-// The roadside strip's detached house (#1600): a ranch house in its yard.
-// See street_detached.rs for the house, and catalogue::items::street for the
-// conventions and for what is declared ahead of these rules (Storeys, Trade,
-// Frontage, Depth, GroundH, FloorH) and after them (Glazing, ShopGlazing,
-// Wall).
+// The strip's detached house (#1600, redrawn #972). See street_detached.rs
+// for the building, street_strip.cga for the shapes and openings read ahead
+// of these rules, and catalogue::items::street for the conventions and for
+// what is declared ahead of both and after them.
+//
+// k names the house by its roof: 0 and 3 the ship's deck, 1 the wing, 2 the
+// zigzag. c is its paint, h its walls' height; E and F are how far they stand
+// in from the lot.
 
-const WallD = 0.3
-const PaneSet = 0.12
-const StepH = 0.5
-const RoofH = 1.0
-// How far the roof reaches past the walls: the walls stand this far in
-// from the lot's sides, so the eaves and verges keep inside it.
-const Eave = 0.6
-// The covered walk: how far it stands out of the front, and how high its
-// paving stands.
-const WalkD = 1.8
-const WalkH = 0.45
+const E = 0.85
+const F = 0.6
 
-// -- 1. The house: its walls stand in from the lot, its paint rolled once --
-Lot --> Split(X) { Eave: NIL | ~1: LotRow | Eave: NIL }
-LotRow --> Split(Z) { Eave: NIL | ~1: Plot | Eave: NIL }
-Plot --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Paint
-Paint --> 36% Mat("PaintCream") Massing | 34% Mat("PaintMint") Massing
-    | 30% Mat("PaintSalmon") Massing
-Massing --> when(Storeys == 1): Split(Y) { GroundH: Ground | RoofH: RoofZone }
-    | else: Split(Y) { GroundH: Ground | ~1: Uppers | RoofH: RoofZone }
-Trim --> Mat("Trim") I("Trim")
-Sill --> Extrude(WallD + 0.06) Trim
-Step --> Extrude(WallD + 0.35) Mat("Base") I("Trim")
-Wall0 --> I("Wall")
+Lot --> Extrude(GroundH+FloorH*(Storeys-1)) Look(floor(rand(0,4))+Frontage/2+Depth/2*3+Storeys*2,floor(rand(0,4))+Frontage/2+Depth/2+Storeys,scope.y)
+Look(k,c,h)-->when(c%4==0):Mat("Cr") House(k%4,c,h)|when(c%4==1):Mat("Mi") House(k%4,c,h)|when(c%4==2):Mat("Me") House(k%4,c,h)|else:Mat("Ad") House(k%4,c,h)
+House(k,c,h)-->Translate(E,0,F) Size(Frontage-2*E,h,Depth-2*F) Comp(Faces){Front:Front(k,c,h,scope.x,scope.z)|Back:Rear(c,h,scope.x)|Left:Flank(c,scope.z)|Right:Flank(c+1,scope.z)|Top:NIL|Bottom:NIL}
 
-// -- 2. Windows: wide and low, on a cream sill; f is the sill's height
-// over the scope's foot --
-WinBay(f) --> Split(X) { ~1: Wall | 1.4: WinCol(f) | ~1: Wall }
-WinCol(f) --> Split(Y) { f: Wall | 0.08: Sill | 1.2: Glazing | ~1: Wall }
-// A run of them; a Repeat floors its count, so a short run is one window.
-Run(f) --> when(scope.x < 2.0): WinBay(f) | else: Repeat(X, 2.2) { WinBay(f) }
-// The picture window: three lights, the middle one twice as wide.
-PictureBay(f) --> Split(X) { ~1: Wall | min(scope.x - 0.6, 3.6): PictureCol(f) | ~1: Wall }
-PictureCol(f) --> Split(Y) { f - 0.3: Wall | 0.08: Sill | 1.6: Picture | ~1: Wall }
-Picture --> Split(X) { ~1: Glazing | 0.1: Mullion | ~2: Glazing | 0.1: Mullion | ~1: Glazing }
-Mullion --> Extrude(WallD - 0.06) Trim
-// Every house its own door colour.
-DoorLeaf --> 28% Mat("DoorRed") Leaf | 26% Mat("DoorTeal") Leaf | 24% Mat("DoorYellow") Leaf
-    | 22% Mat("DoorBlue") Leaf
-Leaf --> Extrude(WallD - 0.12) I("Door")
+// -- the front: a round bay of glass brick, the door beside it, windows under eyebrows --
+Front(k,c,h,w,d)-->Extrude(0.001) Split(Z){~1:FroW(c)|~1:Crown(k,c,h,w,d)|~1:Bay(1.25,h)|~1:Belt(2.6,w-2.62)|~1:Yard(w)|~1:Funnel(w*0.66,h,-d*0.62,2.4)}
+FroW(c)-->Size(scope.x,scope.y,0) Split(X){WallD:NIL|~1:FroI(c)|WallD:NIL}
+FroI(c)-->Translate(0,0,-WallD) Split(X){1.95:Wall|1.3:DoorS(c)|~1:Bays(c)}
+DoorS(c)-->when(Storeys==1):DoorE(c)|else:Split(Y){GroundH:DoorE(c)|~1:Ups(c)}
+DoorE(c)-->Split(X){0.1:Wall|~1:DoorL(c)|0.1:Wall}
+DoorL(c)-->Split(Y){0.5:Step|2.1:Leaf(c+1)|~1:Wall}
+Bays(c)-->when(scope.x<4.8):Col(c)|else:Repeat(X,3){Col(c)}
+Col(c)-->Split(X){0.35:Wall|~1:ColC(c)|0.35:Wall}
+ColC(c)-->when(Storeys==1):Low(c)|else:Split(Y){GroundH:Low(c)|~1:Ups(c)}
+Low(c)-->Split(Y){0.75:Wall|0.08:Sill|1.6:Win|~1:Wall}
+Ups(c)-->Repeat(Y,FloorH){Up(c)}
+Up(c)-->Split(Y){0.85:Pan(c+split.i)|0.08:Sill|1.35:Win|~1:Wall}
+Bay(x,h)-->Split(Z){~1:BayG(x,h)|~1:CH(x,0.02,0.05,1.2,0.75,0)|~1:BayR(x-1.14,h)|~1:CW(x,h+0.2,0.05,1.26,0.2,0)|~1:CH(x,h+0.39,0.05,0.95,0.2,0.4)}
+BayG(x,h)-->Mat("G") C(x,0.7,0.05,1.05,h-0.45,0)
+BayR(x,h)-->Translate(x,0.8,-1.09) Size(2.28,h-0.7,0.001) Repeat(Y,0.8){BayS}
+BayS-->Size(2.28,0.08,2.28) Mat("W") I("Tube")
+Belt(x,w)-->Translate(x,0,0) Split(Z){~1:BH(0,0.14,-0.02,w,0.1,0.07)|~1:BO(0,0.32,-0.02,w,0.1,0.07)|~1:BA(0,0.5,-0.02,w,0.1,0.07)}
+Yard(w)-->Split(Z){~1:BW(2,2.68,-0.05,1.9,0.14,1.7)|~1:RH(3.62,0.02,1.4,3.5,2.72,1.3,0.06)|~1:RH(3.78,0.02,1.4,3.88,2.72,1.3,0.06)|~1:Sag(w-0.7,0.01,1,2.2)}
 
-// -- 3. The ground storey: windows, the door and the picture window on
-// the front, under a covered walk or with a canopy over the door alone --
-Ground --> Comp(Faces) { Front: FrontInset | Back: BackInset | Left: LeftIn
-    | Right: SideIn | Top: NIL | Bottom: NIL }
-FrontInset --> Split(X) { WallD: NIL | ~1: FrontIn | WallD: NIL }
-FrontIn --> Translate(0, 0, -WallD) GroundFront
-GroundFront --> Pick("porch") { 55% Walk | 45% Stoop }
-Stoop --> Split(X) { ~1: Run(0.9) | 1.3: StoopDoor | ~1.3: PictureBay(0.9) }
-StoopDoor --> Split(X) { ~1: Wall | 1.0: StoopCol | ~1: Wall }
-StoopCol --> Split(Y) { StepH: Step | 2.1: DoorLeaf | 0.12: DoorCanopy | ~1: Wall }
-DoorCanopy --> Extrude(WallD + 1.2) Mat("WalkRoof") I("Canopy")
-// The covered walk: raised paving, the door and windows behind it, and a
-// corrugated roof on steel posts - paving and roof reach the corners.
-Walk --> Split(Y) { WalkH: PavingRow | 2.25: WalkRow | 0.16: WalkRoofRow | ~1: Wall }
-PavingRow --> Extrude(WallD + WalkD) Split(Z) { WallD: Wall0 | ~1: Paving }
-Paving --> Translate(-WallD, 0, 0) Size(scope.x + 2 * WallD, scope.y, scope.z)
-    Mat("Base") I("Trim")
-WalkRow --> Split(X) { ~1: Run(0.45) | 1.3: WalkDoor | ~1.3: PictureBay(0.45) }
-WalkDoor --> Split(X) { ~1: Wall | 1.0: WalkDoorCol | ~1: Wall }
-WalkDoorCol --> Split(Y) { 2.1: DoorLeaf | ~1: Wall }
-WalkRoofRow --> Extrude(WallD + WalkD) Split(Z) { WallD: Wall0 | ~1: WalkRoof }
-WalkRoof --> Translate(-WallD, 0, 0) Size(scope.x + 2 * WallD, scope.y, scope.z)
-    Mat("WalkRoof") Split(Z) { ~1: WalkPlate | 0.1: PostLine }
-WalkPlate --> I("Canopy")
-// Steel posts at the ends and every three metres between, each hanging from
-// the roof's edge down to the paving.
-PostLine --> Split(X) { 0.1: Post | ~1: PostRun }
-PostRun --> when(scope.x < 3.0): PostBay | else: Repeat(X, 3.0) { PostBay }
-PostBay --> Split(X) { ~1: WalkPlate | 0.1: Post }
-Post --> Translate(0, -2.25, 0) Size(scope.x, scope.y + 2.25, scope.z) Mat("Steel")
-    I("Steel")
-// The yard side: windows, and a wider one to the patio in one bay of two.
-BackInset --> Split(X) { WallD: NIL | ~1: BackIn | WallD: NIL }
-BackIn --> Translate(0, 0, -WallD) BackRun
-BackRun --> when(scope.x < 2.6): WinBay(0.9) | else: Repeat(X, 2.6) { BackBay }
-BackBay --> 50% WinBay(0.9) | 50% Split(X) { ~1: Wall | 1.8: PatioCol | ~1: Wall }
-PatioCol --> Split(Y) { 0.5: Wall | 2.0: Glazing | ~1: Wall }
-// The sides: their walls run the full depth, turning the corners; up one
-// of them, where it has one, a brick chimney.
-SideIn --> Translate(0, 0, -WallD) SideFace
-SideFace --> Split(X) { 0.6: Wall | ~1: Run(0.9) | 0.6: Wall }
-LeftIn --> Translate(0, 0, -WallD) LeftFace
-LeftFace --> Pick("chimney") { 60% ChimneySide | 40% SideFace }
-ChimneySide --> Split(X) { 0.6: Wall | ~1: Run(0.9) | 1.4: ChimneyCol | 0.6: Wall }
-// The stack is let a little into the wall, so no face of it lies in the
-// wall's or a gable's, and stands a little narrower than its column.
-ChimneyCol --> Extrude(WallD + 0.5) Split(Z) { WallD - 0.1: Wall0 | ~1: Chimney }
-Chimney --> Translate(0.05, 0, 0)
-    Size(scope.x - 0.1, GroundH + FloorH * (Storeys - 1) + 1.4, scope.z)
-    Split(Y) { ~1: Stack | 0.2: ChimneyCap }
-Stack --> Mat("ChimneyBrick") I("Chimney")
-ChimneyCap --> Mat("Base") I("Chimney")
+// -- the roofs, and the hearth: a funnel with the sunset round it --
+Crown(k,c,h,w,d)-->when(k==1):Lean(h,w,d)|when(k==2):Folds(h,w,d,2.6,0.4,0.27)|else:Ship(c,h,w,d)
+Lean(h,w,d)-->Split(Z){~1:Wing(-0.6,h+0.06,-d-0.5,h+0.5+d*0.14,1.7,w+1.2)|~1:Cler(h,w,d*0.14)|~1:Gab(0.01,h,d,0.15*d)|~1:Gab(w-0.18,h,d,0.15*d)}
+Cler(h,w,t)-->Mat("RoomLit") B(0.17,h-0.1,-0.28,w-0.34,0.3+t,0.23)
+Gab(x,h,d,t)-->Translate(x,h+0.1,-d+0.02) Rotate(2*d,-t,0,0) Translate(0,-t-0.1,0) Size(0.17,t+0.15,d-0.05) I("Wall")
+Ship(c,h,w,d)-->Split(Z){~1:BW(-0.6,h-0.05,-d-0.55,w+1.2,0.3,d+1.4)|~1:ShiD(h,w,d)|~1:Rails(h+0.24,w,d,0.5)|~1:Rails(h+0.24,w,d,0.95)|~1:Posts(h,w,d)|~1:Shade(c,w*0.35,h+0.3,-d*0.3)|~1:Lounge(c+1,w*0.52,h+0.3,-d*0.34)}
+ShiD(h,w,d)-->Mat("D") B(-0.45,h+0.2,-d-0.4,w+0.9,0.12,d+1.1)
+Rails(h,w,d,y)-->Split(Z){~1:BS(-0.5,h+y,0.7,w+1,0.05,0.06)|~1:BS(-0.5,h+y,-d-0.45,w+1,0.05,0.06)|~1:BS(-0.495,h+y+0.003,-d-0.42,0.06,0.05,d+1.15)|~1:BS(w+0.435,h+y+0.003,-d-0.42,0.06,0.05,d+1.15)}
+Posts(h,w,d)-->Split(Z){~1:PosR(h,w,0.707)|~1:PosR(h,w,-d-0.443)}
+PosR(h,w,z)-->Translate(-0.49,h+0.19,z) Size(w+0.98,1.03,0.001) Repeat(X,1.4){Posi}
+Posi-->Split(Z){~1:BS(0,0,0,0.045,1.03,0.045)|~1:BS(scope.x-0.045,0,0,0.045,1.03,0.045)}
+Funnel(x,h,z,t)-->Split(Z){~1:Stack(x,h-0.1,z,0.42,t)|~1:BH(x-0.46,h+t*0.4,z-0.46,0.92,0.2,0.92)|~1:BO(x-0.45,h+t*0.4+0.28,z-0.45,0.9,0.2,0.9)|~1:BA(x-0.44,h+t*0.4+0.56,z-0.44,0.88,0.2,0.88)|~1:CS(x,h+t-0.1,z,0.47,0.16,0)}
+Stack(x,y,z,r,t)-->Mat("W") Translate(x-r,y,z-r) Size(2*r,t,2*r) I("Chimney")
 
-// -- 4. The upper storeys, where it has them: windows all round, the
-// chimney's column blank --
-Uppers --> Comp(Faces) { Front: UpFrontInset | Back: UpFrontInset | Left: UpLeftIn
-    | Right: UpSideIn | Top: NIL | Bottom: NIL }
-UpFrontInset --> Split(X) { WallD: NIL | ~1: UpFrontIn | WallD: NIL }
-UpFrontIn --> Translate(0, 0, -WallD) UpFront
-UpFront --> Repeat(Y, FloorH) { UpStorey }
-UpStorey --> Run(0.8)
-UpSideIn --> Translate(0, 0, -WallD) UpSide
-UpSide --> Repeat(Y, FloorH) { UpSideStorey }
-UpSideStorey --> Split(X) { 0.6: Wall | ~1: Run(0.8) | 0.6: Wall }
-UpLeftIn --> Translate(0, 0, -WallD) UpLeft
-UpLeft --> Repeat(Y, FloorH) { UpLeftStorey }
-UpLeftStorey --> Pick("chimney") { 60% UpChimneySide | 40% UpSideStorey }
-UpChimneySide --> Split(X) { 0.6: Wall | ~1: Run(0.8) | 1.4: Wall | 0.6: Wall }
-
-// -- 5. The roof: low, its eaves out to the lot's edges - a hip, a gable
-// along the road or one to it - in grey or brown shingle --
-RoofZone --> Pick("roof") { 50% HipRoof | 35% GableRoof | 15% FrontGable }
-HipRoof --> Roof(Hip, 22, overhang=Eave) { Slope: Shingles }
-GableRoof --> Roof(Gable, 20, overhang=Eave, ridge=X) { Slope: Shingles | GableEnd: Gable }
-FrontGable --> Roof(Gable, 22, overhang=Eave, ridge=Z) { Slope: Shingles | GableEnd: Gable }
-Shingles --> Pick("shingle") { 55% GreyShingle | 45% BrownShingle }
-GreyShingle --> Mat("ShingleGrey") I("Roof")
-BrownShingle --> Mat("ShingleBrown") I("Roof")
-Gable --> I("Wall")
+// -- the sides and the back --
+Flank(c,w)-->Extrude(0.001) Split(Z){~1:FlaW(c)|~1:Belt(0.02,w-0.04)}
+FlaW(c)-->Size(scope.x,scope.y,0) Translate(0,0,-WallD) Split(X){0.6:Wall|~1:FlaC(c)|0.6:Wall}
+FlaC(c)-->Repeat(X,3){Col(c)}
+Rear(c,h,w)-->Extrude(0.001) Split(Z){~1:ReaW(c)|~1:Belt(0.02,w-0.04)|~1:ReaA(c,w)}
+ReaW(c)-->Size(scope.x,scope.y,0) Split(X){WallD:NIL|~1:ReaI(c)|WallD:NIL}
+ReaI(c)-->Translate(0,0,-WallD) Bays(c)
+ReaA(c,w)-->when(c%2==0):Split(Z){~1:BW(0.4,0.02,0.02,w-0.8,0.41,1.9)|~1:Shade(c,w*0.3,0.42,1)|~1:Lounge(c+1,w*0.6,0.42,-0.14)}|else:Split(Z){~1:Pool(1.5,0.07,1.1,0.88)|~1:Sag(w-1,0.01,1,2)}

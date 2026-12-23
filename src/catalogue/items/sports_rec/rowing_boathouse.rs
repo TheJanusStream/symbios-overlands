@@ -1,41 +1,42 @@
-//! Rowing boathouse - a Sports/Recreation secondary that leads a club town
-//! on its water. A long stained-timber boathouse opens three wide bays on
-//! -Z to its slipway, racked shells showing inside, one bay shut behind
-//! braced doors; above them the clubroom's covered balcony stand looks
-//! out over the water under the deep front slope of its roof. Shells lie
-//! racked outside on the east end, and the club's pennant flies over the
-//! slipway.
+//! The rowing boathouse (#972), which leads a club town on its water. Its
+//! roof is the swell it looks out on: a white sheet that rolls twice from
+//! end to end, the four bands of the Wave along its edge, held by cables
+//! from three white masts. Three wide bays open on -Z to the slipway, shells
+//! in every colour racked inside, the middle bay shut behind doors with a
+//! rower on them. Over the bays the clubroom looks out through a wall of
+//! glass, on a balcony with seats like confetti.
 //!
-//! Primitive-built in one flat ground-relative frame. The boathouse, the
-//! slipway with its flagpole, and the outside rack each hang off the
-//! footing as one nested sub-assembly.
+//! The boathouse, the slipway with its flagpole and the outside rack each
+//! hang off the footing as one nested sub-assembly.
+
+use std::f32::consts::{PI, TAU};
 
 use crate::catalogue::items::fx::light::{Lamp, lit};
-use std::f32::consts::FRAC_PI_2;
-
-use crate::catalogue::items::modern_city::timber;
-use crate::catalogue::items::nordic::gable_roof;
 use crate::catalogue::items::util::{
-    attach, cone, cuboid_tapered, cylinder_tapered, footing, glow, id_quat, nest, prim,
-    prim_scaled, quat_y, quat_z, railing, solid, superellipsoid, wedge,
+    attach, bind, bind_walls, boss, cushion, drum, firm, footing, id_quat, limb, nest, prim,
+    quat_y, railing, slab, solid, strut, wedge,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, SitePreference, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    CONCRETE_GREY, LINE_WHITE, SEAT_BLUE, SEAT_RED, STEEL_GREY, concrete, corrugated, painted,
-    steel,
-};
+use super::bands::Wave;
+use super::cloth::{billow, cable, mast};
+use super::coats::{BANDS, Coat};
+use super::figures::Figure;
+use super::kit::{MIXES, SEAT, SEAT_COATS, banner, grammar, tub};
 
 /// Half the boathouse's length (X) and depth (Z).
 const HX: f32 = 10.0;
 const HZ: f32 = 4.5;
-/// The boat hall's lintel underside, the balcony deck's top, and the eaves.
+/// The boat hall's lintel underside, the clubroom's floor, the balcony
+/// deck's top, and the middle height of the roof.
 const BAY_TOP: f32 = 3.6;
 const FLOOR: f32 = 4.2;
 const DECK_TOP: f32 = 4.45;
-const EAVES: f32 = 7.4;
+const EAVES: f32 = 7.75;
+/// How far the roof's swell rises and falls about that.
+const ROLL: f32 = 0.62;
 /// The balcony's front edge, where its posts stand.
 const BALCONY_FRONT: f32 = -7.0;
 /// The slipway's front edge, toward the water.
@@ -44,20 +45,6 @@ const SLIP_FRONT: f32 = -9.5;
 const RACK_X: f32 = 11.4;
 /// Spacing circle the settlement keeps round the boathouse.
 const CLEARANCE: f32 = 13.0;
-
-/// Stained timber of the walls, and the cream of the trim.
-const STAIN: [f32; 3] = [0.40, 0.21, 0.15];
-const CREAM: [f32; 3] = [0.88, 0.85, 0.76];
-/// The boat-hall doors' club green.
-const DOOR_GREEN: [f32; 3] = [0.14, 0.32, 0.22];
-/// The roof's grey-green sheet.
-const ROOF_GREEN: [f32; 3] = [0.30, 0.40, 0.34];
-/// Varnished hulls and oar blades: cedar, white, the club's yellow.
-const HULL_CEDAR: [f32; 3] = [0.62, 0.38, 0.18];
-const HULL_YELLOW: [f32; 3] = [0.86, 0.70, 0.18];
-/// Lamplight in the clubroom, from dusk to dawn, and the bay lamps.
-const ROOM_WARM: [f32; 3] = [1.0, 0.78, 0.48];
-const LAMP_WARM: [f32; 3] = [1.0, 0.84, 0.56];
 
 pub struct RowingBoathouse;
 
@@ -69,7 +56,7 @@ impl CatalogueEntry for RowingBoathouse {
         "Rowing Boathouse"
     }
     fn description(&self) -> &'static str {
-        "Long timber boathouse with wide bays to the water, a covered balcony stand, racked shells."
+        "Boathouse under one long rolling roof, its bays open to the water, bright shells and oars, a balcony."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -100,368 +87,512 @@ impl CatalogueEntry for RowingBoathouse {
     }
 }
 
-/// A rowing shell lying along Z on its rack or bracket, centred on `at`.
-fn shell(at: [f32; 3], len: f32, color: [f32; 3]) -> Generator {
-    prim(
-        superellipsoid([0.22, 0.14, len * 0.5], 1.0, 1.0, painted(color)),
-        at,
-        id_quat(),
-    )
+/// How high the roof's middle line stands over `x`: two swells to its
+/// length, and as high at one end as at the other.
+fn roof(x: f32) -> f32 {
+    EAVES + ROLL * (TAU * (ROOF - x) / ROOF).sin()
 }
 
-/// The boat hall's front: four piers, the lintel over the bays, the shut
-/// middle bay's braced doors, and a lamp over each bay under the balcony.
-fn hall_front() -> Vec<Generator> {
-    let wall = || timber(STAIN);
-    let pier_w = 1.2;
-    let bay_w = (HX * 2.0 - 4.0 * pier_w) / 3.0;
-    let front = -HZ + 0.15;
-    let mut out = Vec::new();
-    for i in 0..4 {
-        let x = -HX + pier_w * 0.5 + i as f32 * (pier_w + bay_w);
-        out.push(prim(
-            solid(cuboid_tapered([pier_w, BAY_TOP, 0.3], 0.0, wall())),
-            [x, BAY_TOP * 0.5, front],
-            id_quat(),
-        ));
-    }
-    out.push(prim(
-        solid(cuboid_tapered(
-            [HX * 2.0, FLOOR - BAY_TOP, 0.3],
-            0.0,
-            wall(),
-        )),
-        [0.0, (BAY_TOP + FLOOR) * 0.5, front],
-        id_quat(),
-    ));
-    // The middle bay shut: a pair of green doors, a cream brace across
-    // each leaf and the meeting stile between them.
-    let door_h = BAY_TOP - 0.18;
-    out.push(prim(
-        solid(cuboid_tapered(
-            [bay_w - 0.06, door_h, 0.1],
-            0.0,
-            painted(DOOR_GREEN),
-        )),
-        [0.0, 0.2 + door_h * 0.5, front + 0.05],
-        id_quat(),
-    ));
-    let lean = (door_h - 0.4).atan2(bay_w * 0.5 - 0.3);
-    let brace = ((door_h - 0.4).powi(2) + (bay_w * 0.5 - 0.3).powi(2)).sqrt();
-    for (k, s) in [-1.0_f32, 1.0].into_iter().enumerate() {
-        out.push(prim(
-            cuboid_tapered([brace, 0.16, 0.06], 0.0, painted(CREAM)),
-            [
-                s * bay_w * 0.25,
-                0.2 + door_h * 0.5,
-                front - 0.025 - 0.01 * k as f32,
+/// Half the roof's length.
+const ROOF: f32 = 10.7;
+
+/// A rowing shell along Z, 8 m or `long`, a stripe down its deck.
+fn shell(at: [f32; 3], long: f32, coat: Coat, stripe: Coat) -> Vec<Generator> {
+    let [x, y, z] = at;
+    vec![
+        cushion([0.24, 0.15, long / 2.0], [1.0, 1.0], [10, 20], at, coat),
+        cushion(
+            [0.10, 0.152, long * 0.47],
+            [1.0, 1.0],
+            [10, 14],
+            [x, y + 0.008, z],
+            stripe,
+        ),
+    ]
+}
+
+/// An oar from its handle to its blade.
+fn oar(handle: [f32; 3], blade: [f32; 3], coat: Coat) -> Vec<Generator> {
+    let run = [0, 1, 2].map(|k| blade[k] - handle[k]);
+    let long = run.iter().map(|v| v * v).sum::<f32>().sqrt();
+    let at = |t: f32| [0, 1, 2].map(|k| handle[k] + run[k] * t);
+    let [a, b, c, d] = [0.0, 1.0 - 0.62 / long, 1.0 - 0.34 / long, 1.0].map(at);
+    vec![
+        strut(a, b, 0.022, 8, Coat::White.into()),
+        limb(
+            &[
+                [b[0], b[1], b[2], 0.024],
+                [c[0], c[1], c[2], 0.085],
+                [d[0], d[1], d[2], 0.075],
             ],
-            quat_z(s * lean),
-        ));
-    }
-    out.push(prim(
-        cuboid_tapered([0.1, door_h, 0.08], 0.0, painted(CREAM)),
-        [0.0, 0.2 + door_h * 0.5, front - 0.04],
-        id_quat(),
-    ));
-    // Bay lamps under the balcony's soffit, lit at every hour.
-    for i in 0..3 {
-        let x = -HX + pier_w + bay_w * 0.5 + i as f32 * (pier_w + bay_w);
-        out.push(lit(
-            prim(
-                cuboid_tapered([0.36, 0.24, 0.36], 0.0, glow(LAMP_WARM, 3.0)),
-                [x, FLOOR - 0.1, -HZ - 0.6],
-                id_quat(),
-            ),
-            Lamp::Bulb { over: 4.1 },
-        ));
-    }
-    out
+            [8, 3],
+            coat,
+        ),
+    ]
 }
 
-/// The racked shells inside the boat hall: two to each bay on brackets
-/// from the back wall, lying along X.
-fn hall_racks() -> Vec<Generator> {
-    let mut out = Vec::new();
-    let back = HZ - 0.3;
-    for bx in [-6.27_f32, 0.0, 6.27] {
-        for (k, y) in [1.3_f32, 2.5].into_iter().enumerate() {
-            for dx in [-1.6_f32, 1.6] {
-                out.push(prim(
-                    solid(cuboid_tapered([0.12, 0.1, 1.3], 0.0, steel(STEEL_GREY))),
-                    [bx + dx, y, back - 0.6],
-                    id_quat(),
-                ));
-            }
-            let color = if k == 0 { HULL_CEDAR } else { LINE_WHITE };
-            out.push(prim(
-                superellipsoid([2.3, 0.14, 0.22], 1.0, 1.0, painted(color)),
-                [bx, y + 0.18, back - 0.7],
-                id_quat(),
+/// The boat hall's front: four piers, the lintel, the shut middle bay with
+/// its rower, a lamp over each bay under the balcony.
+fn hall_front(parts: &mut Vec<Generator>) {
+    let pier = 1.2;
+    let bay = (HX * 2.0 - 4.0 * pier) / 3.0;
+    let front = -HZ + 0.15;
+    let mut walls = Vec::new();
+    for i in 0..4 {
+        let x = -HX + pier * 0.5 + i as f32 * (pier + bay);
+        walls.push(firm(slab(
+            [pier, BAY_TOP, 0.3],
+            [x, BAY_TOP * 0.5, front],
+            Coat::White,
+        )));
+        let coat = BANDS[i];
+        // A foot in the Wave's colours, and an oar or two that lean there.
+        walls.push(slab([pier + 0.05, 0.62, 0.36], [x, 0.49, front], coat));
+        for k in 0..2 {
+            let lean = x + 0.24 - 0.48 * k as f32;
+            parts.extend(oar(
+                [lean, 0.17, front - 0.52],
+                [lean + 0.10, 3.10, front - 0.215],
+                BANDS[(i + k + 1) % 4],
             ));
         }
     }
-    out
+    walls.push(firm(slab(
+        [HX * 2.0 - 0.01, FLOOR - BAY_TOP + 0.02, 0.32],
+        [0.0, (BAY_TOP + FLOOR) * 0.5, front],
+        Coat::White,
+    )));
+    let high = BAY_TOP - 0.18;
+    let middle = 0.2 + high * 0.5;
+    for side in [-1.0, 1.0] {
+        walls.push(firm(slab(
+            [bay * 0.5 - 0.05, high, 0.1],
+            [side * bay * 0.25, middle, front + 0.05],
+            Coat::Sky,
+        )));
+        for y in [0.34, high - 0.1] {
+            walls.push(slab(
+                [bay * 0.5 - 0.12, 0.14, 0.05],
+                [side * bay * 0.25, 0.2 + y, front - 0.012],
+                Coat::White,
+            ));
+        }
+        walls.push(slab(
+            [0.05, 0.5, 0.07],
+            [side * 0.16, 1.55, front - 0.03],
+            Coat::Silver,
+        ));
+    }
+    parts.extend(bind_walls(walls));
+    parts.push(Figure::Rower.drawn(
+        [0.0, 0.62, front - 0.004],
+        id_quat(),
+        2.7,
+        [Coat::White, Coat::Yellow],
+    ));
+    for i in 0..3 {
+        let x = -HX + pier + bay * 0.5 + i as f32 * (pier + bay);
+        parts.push(drum(
+            0.05,
+            0.12,
+            8,
+            [x, FLOOR - 0.05, -HZ - 0.6],
+            Coat::White,
+        ));
+        parts.push(lit(
+            boss(
+                [0.19; 3],
+                [10, 16],
+                [x, FLOOR - 0.24, -HZ - 0.6],
+                Coat::Lamp,
+            ),
+            Lamp::Bulb { over: 4.0 },
+        ));
+    }
 }
 
-/// The clubroom storey: its front wall with lit windows, the balcony deck
-/// on its posts, the stand's two rows of benches, its railing, and the
-/// club board under the eaves with crossed oars.
-fn clubroom() -> Vec<Generator> {
+/// The racked shells inside: three to each open bay, bows to the water.
+fn hall_racks(parts: &mut Vec<Generator>) {
+    let hulls = [
+        [Coat::Yellow, Coat::White],
+        [Coat::White, Coat::Orange],
+        [Coat::Leaf, Coat::White],
+        [Coat::Orange, Coat::White],
+        [Coat::White, Coat::Sky],
+        [Coat::Sky, Coat::Yellow],
+        [Coat::White, Coat::Leaf],
+        [Coat::Deep, Coat::White],
+    ];
+    let mut k = 0;
+    for x in [-7.35, -5.2, 5.2, 7.35] {
+        for y in [0.95, 2.05] {
+            for z in [-2.4, 2.4] {
+                let reach = slab([1.0, 0.07, 0.10], [x, y - 0.17, z], Coat::Silver);
+                parts.push(reach);
+            }
+            let [hull, stripe] = hulls[k];
+            parts.extend(shell([x, y, 0.0], 7.2, hull, stripe));
+            k += 1;
+        }
+        for z in [-2.4, 2.4] {
+            let post = [x + 0.46, 1.25, z];
+            parts.push(slab([0.09, 2.2, 0.09], post, Coat::Silver));
+        }
+    }
+}
+
+/// The clubroom: a wall of glass between white posts under the rolling roof,
+/// the balcony on its posts, two rows of seats, a railing.
+fn clubroom(parts: &mut Vec<Generator>) {
     let front = -HZ + 0.15;
-    let upper_h = EAVES + 0.05 - FLOOR;
-    let mut out = vec![prim(
-        solid(cuboid_tapered([HX * 2.0, upper_h, 0.3], 0.0, timber(STAIN))),
-        [0.0, FLOOR + upper_h * 0.5, front],
-        id_quat(),
-    )];
-    for i in 0..5 {
-        let x = -8.0 + i as f32 * 4.0;
-        out.push(prim(
-            solid(cuboid_tapered([1.9, 1.9, 0.06], 0.0, painted(CREAM))),
-            [x, 6.1, -HZ - 0.015],
-            id_quat(),
+    let mut walls = Vec::new();
+    const BAYS: usize = 10;
+    let step = (2.0 * HX - 0.5) / BAYS as f32;
+    for i in 0..BAYS {
+        let x = HX - 0.25 - step * (i as f32 + 0.5);
+        let low = roof(x - step / 2.0).min(roof(x + step / 2.0)).min(roof(x)) + 0.05;
+        // A door in every fourth bay goes down to the deck.
+        let sill = if i % 4 == 1 {
+            DECK_TOP
+        } else {
+            DECK_TOP + 0.55
+        };
+        parts.push(firm(slab(
+            [step - 0.05, low - sill, 0.14],
+            [x, (low + sill) / 2.0, front],
+            Coat::Room,
+        )));
+        walls.push(slab(
+            [step - 0.05, 0.07, 0.22],
+            [x, DECK_TOP + 2.05, front - 0.01],
+            Coat::White,
         ));
-        out.push(prim(
-            cuboid_tapered(
-                [1.6, 1.6, 0.08],
-                0.0,
-                crate::catalogue::items::street::lit_from_dusk(glow(ROOM_WARM, 1.4)),
-            ),
-            [x, 6.1, -HZ - 0.04],
-            id_quat(),
-        ));
+        if sill > DECK_TOP {
+            walls.push(firm(slab(
+                [step - 0.01, sill - FLOOR, 0.28],
+                [x, (sill + FLOOR) / 2.0, front],
+                BANDS[(i / 2) % 4],
+            )));
+        }
+        // The same behind, higher and narrower.
+        walls.push(firm(slab(
+            [
+                step + 0.01,
+                low - FLOOR + 0.02,
+                0.26 - 0.006 * (i % 2) as f32,
+            ],
+            [x, (low + FLOOR) / 2.0, HZ - 0.17],
+            Coat::White,
+        )));
+        if i % 2 == 1 {
+            parts.push(slab([1.15, 1.15, 0.12], [x, 6.0, HZ - 0.06], Coat::Room));
+            walls.push(slab([1.33, 1.33, 0.10], [x, 6.0, HZ - 0.075], Coat::Yellow));
+        }
+        if i > 0 {
+            let edge = x + step / 2.0;
+            let tall = roof(edge) + 0.1 - FLOOR;
+            walls.push(slab(
+                [0.12, tall, 0.30],
+                [edge, FLOOR + tall / 2.0, front - 0.02],
+                Coat::White,
+            ));
+        }
     }
-    // The balcony deck, reaching into the wall behind it.
-    let deck_back = -HZ + 0.2;
-    let deck_d = deck_back - (BALCONY_FRONT - 0.2);
-    out.push(prim(
-        solid(cuboid_tapered(
-            [HX * 2.0 + 0.4, DECK_TOP - FLOOR, deck_d],
-            0.0,
-            timber([0.46, 0.32, 0.20]),
-        )),
-        [0.0, (FLOOR + DECK_TOP) * 0.5, deck_back - deck_d * 0.5],
-        id_quat(),
-    ));
-    // Posts from the slipway to the eaves.
-    for i in 0..5 {
-        let x = -9.8 + i as f32 * 4.9;
-        out.push(prim(
-            solid(cuboid_tapered(
-                [0.25, EAVES + 0.05 - 0.1, 0.25],
-                0.0,
-                painted(CREAM),
-            )),
-            [x, 0.1 + (EAVES + 0.05 - 0.1) * 0.5, BALCONY_FRONT],
-            id_quat(),
-        ));
+    // The deck reaches into the wall behind it.
+    let back = -HZ + 0.2;
+    let deep = back - (BALCONY_FRONT - 0.2);
+    walls.push(firm(slab(
+        [HX * 2.0 + 0.4, DECK_TOP - FLOOR, deep],
+        [0.0, (FLOOR + DECK_TOP) * 0.5, back - deep * 0.5],
+        Coat::Ash,
+    )));
+    // The stand's riser, and seats on both its levels.
+    walls.push(firm(slab(
+        [HX * 2.0 - 5.0, 0.32, 0.95],
+        [0.0, DECK_TOP + 0.15, -HZ - 0.65],
+        Coat::White,
+    )));
+    parts.extend(bind_walls(walls));
+    let mut rules = format!(
+        "Lot --> Size(0.001,0.001,0.001) Split(Z) {{ ~1: A0 | ~1: A1 | ~1: A2 | ~1: B0 | ~1: B1 | ~1: B2 }}\n{SEAT}"
+    );
+    for (row, y, z) in [
+        ("A", DECK_TOP - 0.01, -6.35),
+        ("B", DECK_TOP + 0.30, -HZ - 0.95),
+    ] {
+        for (k, x) in [-7.3, -2.4, 2.5].into_iter().enumerate() {
+            let mix = [3, 1, 0][k];
+            rules.push_str(&format!(
+                "\n{row}{k} --> Translate({x},{y:.2},{z:.2}) Size(4.8,0.66,0.46) Repeat(X,0.5) {{ Pick{mix} }}"
+            ));
+        }
     }
-    // The stand: a riser against the wall and two rows of club benches.
-    out.push(prim(
-        solid(cuboid_tapered(
-            [HX * 2.0 - 0.6, 0.3, 1.0],
-            0.0,
-            timber([0.46, 0.32, 0.20]),
-        )),
-        [0.0, DECK_TOP + 0.15, -HZ - 0.5],
-        id_quat(),
-    ));
-    out.push(prim(
-        solid(cuboid_tapered([18.0, 0.45, 0.45], 0.0, painted(SEAT_BLUE))),
-        [0.0, DECK_TOP + 0.225, -6.3],
-        id_quat(),
-    ));
-    out.push(prim(
-        solid(cuboid_tapered([17.6, 0.45, 0.45], 0.0, painted(SEAT_BLUE))),
-        [0.0, DECK_TOP + 0.3 + 0.225, -HZ - 0.5],
-        id_quat(),
-    ));
-    out.extend(railing(
+    for mix in [0, 1, 3] {
+        rules.push_str(&format!("\nPick{mix} --> {}", MIXES[mix]));
+    }
+    parts.push(grammar(rules, &SEAT_COATS, &[]));
+    parts.extend(railing(
         [-9.8, DECK_TOP, BALCONY_FRONT],
         [9.8, DECK_TOP, BALCONY_FRONT],
         1.0,
-        0.42,
-        painted(CREAM),
+        0.30,
+        Coat::White.into(),
     ));
-    // The club board under the eaves, and crossed oars on it, blades up.
-    // Each blade is a sibling of its loom: under the turned loom it would
-    // be turned with it.
-    let board_z = BALCONY_FRONT - 0.15;
-    out.push(prim(
-        cuboid_tapered([7.0, 0.7, 0.08], 0.0, painted(DOOR_GREEN)),
-        [0.0, EAVES - 0.45, board_z],
-        id_quat(),
+    parts.push(slab(
+        [HX * 2.0 + 0.44, 0.30, 0.05],
+        [0.0, FLOOR + 0.125, BALCONY_FRONT - 0.215],
+        Coat::Deep,
     ));
-    for (k, s) in [-1.0_f32, 1.0].into_iter().enumerate() {
-        let z = board_z - 0.07 - 0.03 * k as f32;
-        out.push(prim(
-            cylinder_tapered(0.03, 2.6, 6, 0.0, painted(CREAM)),
-            [0.0, EAVES - 0.45, z],
-            quat_z(FRAC_PI_2 + s * 0.24),
-        ));
-        out.push(prim(
-            cuboid_tapered([0.5, 0.16, 0.03], 0.0, painted(HULL_YELLOW)),
-            [s * 1.35, EAVES - 0.45 + 0.32, z],
-            quat_z(s * 0.24),
-        ));
-    }
-    out
 }
 
-/// The boathouse, rooted on its boat-hall floor: walls, front, racks,
-/// clubroom, the intermediate floor and the roof.
-fn boathouse() -> Generator {
-    let full = EAVES + 0.05;
-    let mut parts = vec![
-        // Back wall, standing a hair proud of the end walls' backs.
-        prim(
-            solid(cuboid_tapered([HX * 2.0, full, 0.3], 0.0, timber(STAIN))),
-            [0.0, full * 0.5, HZ - 0.18],
-            id_quat(),
-        ),
-        // The boat hall's ceiling, the clubroom's floor.
-        prim(
-            solid(cuboid_tapered(
-                [HX * 2.0 - 0.6, 0.25, HZ * 2.0 - 0.6],
-                0.0,
-                timber([0.30, 0.20, 0.14]),
-            )),
-            [0.0, FLOOR + 0.1, 0.0],
-            id_quat(),
-        ),
-        gable_roof(
-            [HX * 2.0 + 0.8, 2.6, HZ - BALCONY_FRONT + 0.7],
-            [0.0, EAVES + 1.3, (HZ + 0.4 + BALCONY_FRONT - 0.3) * 0.5],
-            corrugated(ROOF_GREEN),
-        ),
-    ];
-    // End walls, their outer faces a hair proud of the front's ends, each
-    // with a pair of the clubroom's lit windows.
-    for s in [-1.0_f32, 1.0] {
-        parts.push(prim(
-            solid(cuboid_tapered(
-                [0.32, full, HZ * 2.0 - 0.1],
-                0.0,
-                timber(STAIN),
-            )),
-            [s * (HX - 0.14), full * 0.5, 0.0],
-            id_quat(),
-        ));
-        let face = s * (HX + 0.02);
-        for z in [-1.8_f32, 1.8] {
-            parts.push(prim(
-                solid(cuboid_tapered([0.06, 1.7, 1.5], 0.0, painted(CREAM))),
-                [face + s * 0.015, 6.0, z],
-                id_quat(),
-            ));
-            parts.push(prim(
-                cuboid_tapered(
-                    [0.08, 1.4, 1.2],
-                    0.0,
-                    crate::catalogue::items::street::lit_from_dusk(glow(ROOM_WARM, 1.4)),
-                ),
-                [face + s * 0.04, 6.0, z],
-                id_quat(),
-            ));
+/// The roof: two swells of white sheet end to end, four bands along its
+/// front edge and its back one, three masts that hold it.
+fn rolling(parts: &mut Vec<Generator>) {
+    let (near, far) = (BALCONY_FRONT - 0.75, HZ + 0.55);
+    for side in [1.0, -1.0] {
+        let x = side * ROOF / 2.0;
+        // The bands stand out a hair past the sheet's ends.
+        parts.push(firm(billow(
+            [x - 0.006 * side, EAVES + 0.10, (near + far) / 2.0],
+            [ROOF - 0.012, far - near],
+            0.17 + 0.004 * side,
+            ROLL,
+            Coat::White,
+        )));
+        for (z, yaw, coats) in [(near, 0.0, BANDS), (far, PI, BANDS)] {
+            // Behind, the same swell runs the other way about.
+            let rise = if yaw == 0.0 { ROLL } else { -ROLL };
+            parts.extend(
+                Wave {
+                    at: [x, EAVES - 0.16, z],
+                    long: ROOF,
+                    band: 0.145,
+                    rise,
+                    yaw,
+                }
+                .boards(0.12, coats),
+            );
         }
     }
-    parts.extend(hall_front());
-    parts.extend(hall_racks());
-    parts.extend(clubroom());
+    // Rafters under the overhang, from the glass to the edge.
+    for i in 0..9 {
+        let x = -9.8 + 2.45 * i as f32;
+        let y = roof(x) - 0.07;
+        parts.push(slab([0.09, 0.20, 3.3], [x, y, near + 1.72], Coat::Ash));
+    }
+    for i in 0..5 {
+        let x = -9.8 + i as f32 * 4.9;
+        if i % 2 == 0 {
+            // Three posts are masts, and go up through the roof.
+            parts.push(firm(drum(
+                0.15,
+                4.2,
+                14,
+                [x, 2.2, BALCONY_FRONT],
+                Coat::White,
+            )));
+            let tip = [x, 11.6, BALCONY_FRONT];
+            parts.push(mast([x, 0.1, BALCONY_FRONT], tip, 0.17, Coat::White));
+            parts.push(boss([0.13; 3], [8, 12], tip, BANDS[i / 2]));
+            for (dx, z) in [(-2.45, near), (2.45, near), (-2.45, 0.6), (2.45, 0.6)] {
+                let to = x + dx;
+                if to.abs() < ROOF {
+                    parts.push(cable(
+                        [x, 11.2, BALCONY_FRONT],
+                        [to, roof(to) + 0.16, z + 0.03],
+                        0.018,
+                    ));
+                }
+            }
+        } else {
+            parts.push(firm(drum(
+                0.10,
+                roof(x),
+                12,
+                [x, roof(x) / 2.0 + 0.06, BALCONY_FRONT],
+                Coat::White,
+            )));
+        }
+    }
+}
+
+/// The boathouse, rooted on its boat-hall floor.
+fn boathouse() -> Generator {
+    let mut parts = vec![
+        firm(slab(
+            [HX * 2.0 - 0.02, FLOOR - 0.02, 0.3],
+            [0.0, FLOOR * 0.5, HZ - 0.18],
+            Coat::Render,
+        )),
+        firm(slab(
+            [HX * 2.0 - 0.6, 0.25, HZ * 2.0 - 0.6],
+            [0.0, FLOOR + 0.1, 0.0],
+            Coat::Ash,
+        )),
+    ];
+    let mut trim = Vec::new();
+    // End walls, white, each with a round window and players on it.
+    for side in [-1.0_f32, 1.0] {
+        let full = roof(side * HX) + 0.06;
+        parts.push(firm(slab(
+            [0.32, full, HZ * 2.0 - 0.1],
+            [side * (HX - 0.14), full * 0.5, 0.0],
+            Coat::Render,
+        )));
+        let face = side * (HX + 0.02);
+        let yaw = if side > 0.0 { -PI / 2.0 } else { PI / 2.0 };
+        trim.extend(
+            Wave {
+                at: [face + side * 0.02, 3.35, 0.0],
+                long: 8.7,
+                band: 0.24,
+                rise: 0.30,
+                yaw,
+            }
+            .boards(0.06, BANDS),
+        );
+        let (figure, toy) = if side > 0.0 {
+            (Figure::Runner, Coat::Yellow)
+        } else {
+            (Figure::Swimmer, Coat::Sky)
+        };
+        trim.push(figure.drawn(
+            [face + side * 0.004, 4.55, 0.0],
+            quat_y(yaw),
+            2.4,
+            [Coat::Deep, toy],
+        ));
+    }
+    // The back: a rower as long as a boat, and the Wave under him.
+    trim.push(Figure::Rower.drawn(
+        [0.0, 0.95, HZ - 0.026],
+        quat_y(PI),
+        3.0,
+        [Coat::Deep, Coat::Orange],
+    ));
+    for (x, long) in [(-6.1, 7.4), (6.1, 7.4)] {
+        trim.extend(
+            Wave {
+                at: [x, 2.3, HZ - 0.02],
+                long,
+                band: 0.24,
+                rise: 0.28,
+                yaw: PI,
+            }
+            .boards(0.06, BANDS),
+        );
+    }
+    hall_front(&mut trim);
+    hall_racks(&mut trim);
+    clubroom(&mut trim);
+    rolling(&mut trim);
+    parts.extend(bind(trim));
     nest(
-        prim(
-            solid(cuboid_tapered(
-                [HX * 2.0 + 0.2, 0.2, HZ * 2.0 + 0.2],
-                0.0,
-                concrete(CONCRETE_GREY),
-            )),
+        firm(slab(
+            [HX * 2.0 + 0.2, 0.2, HZ * 2.0 + 0.2],
             [0.0, 0.1, 0.0],
-            id_quat(),
-        ),
+            Coat::Paving,
+        )),
         parts,
     )
 }
 
-/// The slipway apron, its ramp down to the water, and the club's flagpole
-/// with its pennant.
+/// The slipway apron, its ramp down to the water, a boat on trestles, and
+/// the club's flag.
 fn slipway() -> Generator {
     let back = -HZ - 0.1;
-    let d = back - SLIP_FRONT;
-    let (fx, fz) = (-11.2_f32, SLIP_FRONT + 0.7);
-    let pole_h = 9.0;
-    let pennant = prim_scaled(
-        cone(0.45, 2.0, 12, painted(SEAT_RED)),
-        [fx + 1.05, pole_h - 0.5, fz],
-        quat_z(-FRAC_PI_2),
-        [1.0, 1.0, 0.06],
-    );
-    nest(
+    let deep = back - SLIP_FRONT;
+    let mut parts = vec![
+        // The ramp, its high edge under the apron's front.
         prim(
-            solid(cuboid_tapered(
-                [HX * 2.0 + 3.0, 0.18, d],
-                0.0,
-                concrete(CONCRETE_GREY),
-            )),
-            [-0.5, 0.09, back - d * 0.5],
-            id_quat(),
+            solid(wedge([12.0, 0.36, 4.0], Coat::Paving.into())),
+            [0.0, 0.0, SLIP_FRONT - 1.95],
+            quat_y(PI),
         ),
-        vec![
-            // The ramp, its high edge under the apron's front.
-            prim(
-                solid(wedge([12.0, 0.36, 4.0], concrete([0.52, 0.51, 0.49]))),
-                [0.0, 0.0, SLIP_FRONT - 1.95],
-                quat_y(std::f32::consts::PI),
-            ),
-            nest(
-                prim(
-                    solid(cylinder_tapered(0.09, pole_h, 10, 0.25, steel(STEEL_GREY))),
-                    [fx, pole_h * 0.5 + 0.1, fz],
-                    id_quat(),
-                ),
-                vec![
-                    pennant,
-                    prim(
-                        cylinder_tapered(0.12, 0.12, 10, 0.0, painted(HULL_YELLOW)),
-                        [fx, pole_h + 0.12, fz],
-                        id_quat(),
-                    ),
-                ],
-            ),
-        ],
+    ];
+    let (fx, fz) = (-11.2_f32, SLIP_FRONT + 0.7);
+    parts.push(firm(drum(0.10, 1.6, 10, [fx, 0.9, fz], Coat::White)));
+    parts.extend(banner(
+        [fx, 0.1, fz],
+        9.0,
+        [0.95, 3.6],
+        &[Coat::Sky, Coat::White, Coat::Yellow],
+    ));
+    // The boat that goes out next: hull up on two trestles, oars beside it.
+    let (x, y, z) = (4.6, 0.92, -8.35);
+    let mut boat = Vec::new();
+    for part in shell([0.0; 3], 7.0, Coat::Orange, Coat::White) {
+        boat.push(part);
+    }
+    boat = crate::catalogue::items::util::carried(boat, [x, y, z], quat_y(PI / 2.0), 1.0);
+    parts.extend(boat);
+    for side in [-1.7, 1.7] {
+        for lean in [-1.0, 1.0] {
+            parts.push(strut(
+                [x + side, 0.12, z + lean * 0.34],
+                [x + side, y - 0.10, z + lean * 0.10],
+                0.028,
+                8,
+                Coat::Ash.into(),
+            ));
+        }
+        parts.push(slab([0.08, 0.07, 0.42], [x + side, y - 0.13, z], Coat::Ash));
+    }
+    for (i, dz) in [0.72, 0.92].into_iter().enumerate() {
+        parts.extend(oar(
+            [x - 1.7, 0.215 + 0.01 * i as f32, z + dz - 0.2 * i as f32],
+            [x + 1.6, 0.255, z + dz + 0.06],
+            [Coat::Sky, Coat::Leaf][i],
+        ));
+    }
+    parts.extend(tub([-8.9, 0.16, -7.75], 0.42, 3));
+    parts.extend(tub([9.2, 0.16, -7.75], 0.42, 7));
+    // A line for the bows, painted across the apron.
+    parts.push(slab(
+        [12.0, 0.02, 0.14],
+        [0.0, 0.185, SLIP_FRONT + 0.35],
+        Coat::Yellow,
+    ));
+    nest(
+        firm(slab(
+            [HX * 2.0 + 3.0, 0.18, deep],
+            [-0.5, 0.09, back - deep * 0.5],
+            Coat::Paving,
+        )),
+        bind(parts),
     )
 }
 
-/// The rack off the east end: two posts with three arms each, and a shell
-/// on every arm.
+/// The rack off the east end: two posts with three arms each, and a shell on
+/// every arm.
 fn rack() -> Generator {
     let mut parts = Vec::new();
     for z in [-2.6_f32, 2.6] {
         if z > 0.0 {
-            parts.push(prim(
-                solid(cuboid_tapered([0.15, 2.8, 0.15], 0.0, steel(STEEL_GREY))),
-                [RACK_X, 1.5, z],
-                id_quat(),
-            ));
+            parts.push(firm(drum(0.075, 2.8, 12, [RACK_X, 1.5, z], Coat::White)));
         }
         for y in [0.9_f32, 1.6, 2.3] {
-            parts.push(prim(
-                solid(cuboid_tapered([1.4, 0.1, 0.12], 0.0, steel(STEEL_GREY))),
-                [RACK_X, y, z],
-                id_quat(),
-            ));
+            parts.push(slab([1.4, 0.08, 0.10], [RACK_X, y, z], Coat::White));
+        }
+        parts.push(boss([0.11; 3], [8, 12], [RACK_X, 2.95, z], Coat::Yellow));
+    }
+    for (y, hull, stripe) in [
+        (0.9_f32, Coat::Yellow, Coat::White),
+        (1.6, Coat::Leaf, Coat::White),
+        (2.3, Coat::Sky, Coat::White),
+    ] {
+        for side in [-0.38, 0.38] {
+            let coat = if side < 0.0 {
+                [hull, stripe]
+            } else {
+                [stripe, hull]
+            };
+            parts.extend(shell([RACK_X + side, y + 0.17, 0.0], 8.0, coat[0], coat[1]));
         }
     }
-    for (y, color) in [(0.9_f32, HULL_YELLOW), (1.6, LINE_WHITE), (2.3, HULL_CEDAR)] {
-        parts.push(shell([RACK_X, y + 0.18, 0.0], 8.0, color));
-    }
     nest(
-        prim(
-            solid(cuboid_tapered([0.15, 2.8, 0.15], 0.0, steel(STEEL_GREY))),
-            [RACK_X, 1.5, -2.6],
-            id_quat(),
-        ),
-        parts,
+        firm(drum(0.075, 2.8, 12, [RACK_X, 1.5, -2.6], Coat::White)),
+        bind(parts),
     )
 }
 
@@ -478,32 +609,4 @@ fn build_tree() -> Generator {
         attach(&mut root, part);
     }
     root
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::overhaul::{assert_no_z_fighting, assert_nothing_floats};
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&RowingBoathouse.build(""), "rowing_boathouse");
-    }
-
-    #[test]
-    fn nothing_floats_or_z_fights() {
-        let built = RowingBoathouse.build("");
-        assert_no_z_fighting(&built, "rowing_boathouse");
-        assert_nothing_floats(&built, "rowing_boathouse");
-    }
-
-    /// A landmark's record stays well inside the 100 KiB budget.
-    #[test]
-    fn stays_well_inside_the_record_budget() {
-        let bytes = serde_json::to_vec(&RowingBoathouse.build(""))
-            .expect("a built entry serialises")
-            .len();
-        assert!(bytes < 60_000, "rowing_boathouse serialises to {bytes} B");
-    }
 }

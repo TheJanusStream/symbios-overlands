@@ -1,0 +1,16 @@
+// The farm street's paints, read after street_boards.cga by the houses that
+// wear one: the rows, whose fronts differ, have their own.
+//
+// Five walls, each with its trim and its accent. The fit says which, the
+// seed shifts them; f asks for the wall (0), the trim (1) or the accent (2).
+
+Paint(h) --> W(0, h)
+T(m) --> W(1, m)
+A(m) --> W(2, m)
+W(f, a) --> Pick("s") { 50% WK(0, f, a) | 50% WK(2, f, a) }
+WK(k, f, a) --> WO((Frontage/2 + Storeys*3 + Depth + k) % 5, f, a)
+WO(i, f, a) --> when(f == 0): HueOf(i, a) | when(f == 1): TO(i, a) | else: AO(i, a)
+HueOf(i, h) --> when(i == 0): Mat("Red") Mass(h) | when(i == 1): Mat("Milk") Mass(h) | when(i == 2): Mat("Blue") Mass(h)
+    | when(i == 3): Mat("Gold") Mass(h) | else: Mat("Cedr") Mass(h)
+TO(i, m) --> when(i == 1): Co(0, m) | else: Co(1, m)
+AO(i, m) --> when(i < 2): Co(2, m) | when(i == 2): Co(3, m) | else: Co(0, m)

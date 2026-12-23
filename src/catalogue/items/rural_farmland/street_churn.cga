@@ -1,0 +1,4 @@
+// A milk churn with a painted band, c its colour: read after
+// street_boards.cga by the houses that have one at the door.
+
+Churn(c, x, y, z) --> Split(Z) { ~1: CC(1, x, y, z, .22, .6, 0) | ~1: CC(c, x, y + .2, z, .23, .24, 0) | ~1: CC(1, x, y + .6, z, .22, .2, .45) | ~1: CC(1, x, y + .78, z, .13, .14, 0) | ~1: CC(c, x, y + .9, z, .17, .07, 0) }

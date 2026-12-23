@@ -54,8 +54,6 @@ pub(in crate::catalogue::items) mod hall;
 pub(in crate::catalogue::items) mod hull;
 pub(in crate::catalogue::items) mod roofs;
 
-pub(in crate::catalogue::items) use roofs::gable_roof;
-
 use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the established kit - carved halls

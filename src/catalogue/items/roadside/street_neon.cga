@@ -1,0 +1,31 @@
+// The strip's pictures in neon, read after street_strip.cga by the buildings
+// that hang them out. Every one fills a square; a sheet of light a little
+// larger shows round each sheet of enamel.
+
+// a round sign that faces the street, r across half, its face at z
+Disc(i,x,y,z,r)-->Split(Z){~1:PH(x,y,z-0.3,r,0.3)|~1:PN(x,y,z-0.02,r*0.94,0.04)|~1:PK(x,y,z-0.02,r*0.87,0.055)|~1:Pic(i,x-r*0.62,y-r*0.62,z+0.04,r*1.24)}
+Pic(i,x,y,z,s)-->Translate(x,y,z) Size(s,s,0.001) PicK(i%4)
+PicK(i)-->when(i==0):Split(Z){~1:SunN|~1:SunA|~1:CacN|~1:CacV}|when(i==1):Split(Z){~1:CupN|~1:CupW|~1:Sauc|~1:Stm(0.3)|~1:Stm(0.5)}
+    |when(i==2):Split(Z){~1:FlaL|~1:RocN|~1:RocW|~1:Eye}|else:Split(Z){~1:MooL|~1:MooA|~1:Twi(0.62,0.52,0.3)|~1:Twi(0.72,0.24,0.18)}
+SunN-->PL(scope.x*0.5,scope.x*0.54,0,scope.x*0.42,0.01)
+SunA-->PO(scope.x*0.5,scope.x*0.54,0.004,scope.x*0.385,0.012)
+PO(x,y,z,r,t)-->Mat("O") P(x,y,z,r,t)
+CacN-->Translate(0,0,0.024) Size(scope.x,scope.y,0) Mat("T") Polygon((0.39,0.01),(0.39,0.23),(0.24,0.23),(0.17,0.3),(0.17,0.61),(0.25,0.68),(0.33,0.61),(0.33,0.39),(0.39,0.39),(0.39,0.88),(0.5,0.97),(0.61,0.88),(0.61,0.53),(0.67,0.53),(0.67,0.75),(0.74,0.82),(0.82,0.75),(0.82,0.44),(0.75,0.37),(0.61,0.37),(0.61,0.01)) I("Trim")
+CacV-->Translate(0,0,0.032) Size(scope.x,scope.y,0) Mat("V") Polygon((0.41,0.04),(0.41,0.26),(0.25,0.26),(0.2,0.31),(0.2,0.6),(0.25,0.65),(0.3,0.6),(0.3,0.36),(0.41,0.36),(0.41,0.87),(0.5,0.94),(0.58,0.87),(0.58,0.5),(0.7,0.5),(0.7,0.74),(0.74,0.78),(0.79,0.74),(0.79,0.46),(0.74,0.4),(0.58,0.4),(0.58,0.04)) I("Trim")
+CupN-->Size(scope.x,scope.y,0) Mat("L") Polygon((0.17,0.63),(0.28,0.19),(0.62,0.19),(0.7,0.42),(0.84,0.46),(0.91,0.61),(0.81,0.71),(0.66,0.66),(0.67,0.63)) I("Trim")
+CupW-->Translate(0,0,0.008) Size(scope.x,scope.y,0) Mat("W") Polygon((0.2,0.6),(0.3,0.22),(0.6,0.22),(0.68,0.44),(0.82,0.48),(0.88,0.6),(0.8,0.68),(0.69,0.64),(0.7,0.6)) I("Trim")
+Sauc-->Mat("N") B(scope.x*0.1,scope.x*0.13,0,scope.x*0.62,scope.x*0.06,0.03)
+Stm(a)-->StmS(scope.x,scope.x*a)
+StmS(s,x)-->Mat("T") Split(Z){~1:R(x,s*0.66,0.02,x+s*0.07,s*0.76,0.02,s*0.022)|~1:R(x+s*0.07,s*0.76,0.02,x,s*0.86,0.02,s*0.019)|~1:R(x,s*0.86,0.02,x+s*0.07,s*0.96,0.02,s*0.022)}
+FlaL-->Size(scope.x,scope.y,0) Mat("L") Polygon((0.43,0.2),(0.4,0.08),(0.5,0),(0.6,0.08),(0.57,0.2)) I("Trim")
+RocN-->Translate(0,0,0.008) Size(scope.x,scope.y,0) Mat("N") Polygon((0.5,1.04),(0.64,0.79),(0.66,0.55),(0.63,0.31),(0.79,0.15),(0.76,0.01),(0.57,0.14),(0.43,0.14),(0.24,0.01),(0.21,0.15),(0.37,0.31),(0.34,0.55),(0.36,0.79)) I("Trim")
+RocW-->Translate(0,0,0.016) Size(scope.x,scope.y,0) Mat("W") Polygon((0.5,0.98),(0.61,0.78),(0.63,0.55),(0.6,0.3),(0.76,0.14),(0.74,0.06),(0.58,0.17),(0.42,0.17),(0.26,0.06),(0.24,0.14),(0.4,0.3),(0.37,0.55),(0.39,0.78)) I("Trim")
+Eye-->PL(scope.x*0.5,scope.x*0.6,0.018,scope.x*0.06,0.01)
+MooL-->Size(scope.x,scope.y,0) Mat("L") Polygon((0.64,0.82),(0.46,0.86),(0.28,0.82),(0.14,0.68),(0.1,0.5),(0.14,0.32),(0.28,0.18),(0.46,0.14),(0.64,0.18),(0.78,0.27),(0.54,0.26),(0.4,0.4),(0.4,0.6),(0.54,0.74),(0.78,0.73)) I("Trim")
+MooA-->Translate(0,0,0.008) Size(scope.x,scope.y,0) Mat("A") Polygon((0.63,0.79),(0.46,0.84),(0.29,0.79),(0.17,0.67),(0.12,0.5),(0.17,0.33),(0.29,0.21),(0.46,0.16),(0.63,0.21),(0.76,0.26),(0.54,0.24),(0.37,0.39),(0.37,0.61),(0.54,0.76),(0.76,0.74)) I("Trim")
+Twi(x,y,s)-->Translate(scope.x*x,scope.y*y,0) Size(scope.x*s,scope.y*s,0) Mat("T") Star4
+Star4-->Polygon((0.5,1),(0.6,0.6),(1,0.5),(0.6,0.4),(0.5,0),(0.4,0.4),(0,0.5),(0.4,0.6)) I("Trim")
+// bulbs in a row up a mast, and a star of rods with a bulb at every tip
+Ray(x,y,z,a,b,c)-->Split(Z){~1:RS(x-a,y-b,z-c,x+a,y+b,z+c,0.03)|~1:BL(x+a-0.09,y+b-0.09,z+c-0.09,0.18,0.18,0.18)|~1:BL(x-a-0.09,y-b-0.09,z-c-0.09,0.18,0.18,0.18)}
+Sput(x,y,z,r)-->Split(Z){~1:Ray(x,y,z,r,0.08*r,0)|~1:Ray(x,y,z,0.62*r,0.72*r,0.2*r)|~1:Ray(x,y,z,-0.62*r,0.74*r,0.1*r)|~1:Ray(x,y,z,0.1*r,0.45*r,0.8*r)
+    |~1:Ray(x,y,z,-0.2*r,-0.5*r,0.76*r)|~1:CH(x,y-0.14*r,z,0.16*r,0.28*r,0)}

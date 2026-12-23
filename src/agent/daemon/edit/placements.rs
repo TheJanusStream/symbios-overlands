@@ -1498,13 +1498,30 @@ mod tests {
                 .collect();
             assert_eq!(sized, slugs(&catalogue(Some(words))), "{words:?}");
         }
-        // Not vacuous: `scrap` finds entries by their descriptions, which a
-        // matcher by name would miss.
-        let by_name = ENTRIES
+        // Not vacuous: a word of a description that no name holds finds its
+        // entry, which a matcher by name would miss. The word is read off the
+        // catalogue, so a description may be written anew (#972).
+        let in_a_name = |word: &str| {
+            ENTRIES
+                .iter()
+                .any(|entry| entry.name().to_lowercase().contains(word))
+        };
+        let (entry, word) = ENTRIES
             .iter()
-            .filter(|entry| entry.name().to_lowercase().contains("scrap"))
-            .count();
-        assert!(slugs(&catalogue(Some("scrap"))).len() > by_name);
+            .find_map(|entry| {
+                entry
+                    .description()
+                    .to_lowercase()
+                    .split(|c: char| !c.is_alphabetic())
+                    .find(|word| word.len() > 4 && !in_a_name(word))
+                    .map(|word| (entry, word.to_owned()))
+            })
+            .expect("a description says more than a name");
+        assert!(
+            slugs(&catalogue(Some(&word))).contains(&entry.slug().to_owned()),
+            "{word:?} is in {}'s description",
+            entry.slug()
+        );
     }
 
     /// An inventory thing to place (#1855): a cottage-shaped cuboid with a

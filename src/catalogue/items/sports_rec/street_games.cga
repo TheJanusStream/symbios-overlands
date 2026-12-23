@@ -1,0 +1,110 @@
+// The summer games' shapes and openings, read ahead of every Sports and
+// Recreation street building's own rules (street_games.rs, `games_rules!`).
+//
+// Everything is drawn in the scope of the front (or the back) face: x along
+// it, y up, z out to the street, the building's depth on -z. Such a face is
+// made 1 mm deep (`Extrude(0.001)`) and split along that millimetre, so that
+// every child has the whole face: that is how one thing is laid over another
+// here. What extrudes the face again flattens it first (`Size(.., 0)`). A
+// building is sunk 0.35 m into its footing, so what stands on the pavement
+// starts there.
+//
+// Names are short, for a record holds 16 KiB of rules: B a box (x, y, z,
+// width, height, depth), Q one that narrows upward, C an upright drum about
+// (x, z) (radius, height, taper), L a rod from point to point, P a plate
+// that faces the street, F a figure (which, its foot's middle, how high).
+// K(i, shape, ..) draws one of them in the Wave's coat i: sky, leaf, yellow,
+// orange. A second letter W is white. Puff and Sprig are a leafy tuft.
+
+const WallD = 0.4
+const PaneSet = 0.1
+
+B(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) I("Trim")
+BW(x, y, z, w, h, d) --> Mat("White") B(x, y, z, w, h, d)
+Q(x, y, z, w, h, d, t) --> Translate(x, y, z) Size(w, h, d) Taper(t) I("Trim")
+C(x, y, z, r, h, t) --> Translate(x - r, y, z - r) Size(2 * r, h, 2 * r) Taper(t) I("Tube")
+CW(x, y, z, r, h, t) --> Mat("White") C(x, y, z, r, h, t)
+CA(x, y, z, r, h, t) --> Mat("Acrylic") C(x, y, z, r, h, t)
+L(ax, ay, az, bx, by, bz, r) --> Translate(ax, ay, az) LT(bx - ax, by - ay, bz - az, r)
+LT(x, y, z, r) --> LL(x, y, z, sqrt(x * x + y * y + z * z), r)
+LL(x, y, z, l, r) --> Rotate(l + y, z, 0, 0 - x) Translate(-r, 0, -r) Size(2 * r, l, 2 * r) I("Tube")
+LW(ax, ay, az, bx, by, bz, r) --> Mat("White") L(ax, ay, az, bx, by, bz, r)
+P(x, y, z, r, t) --> Translate(x - r, y + r, z) Rotate(1, 1, 0, 0) Size(2 * r, t, 2 * r) I("Tube")
+PW(x, y, z, r, t) --> Mat("White") P(x, y, z, r, t)
+PL(x, y, z, r, t) --> Mat("RoomLit") P(x, y, z, r, t)
+S(s, a, b, c, d, e, f, g) --> when(s == 0): B(a, b, c, d, e, f) | when(s == 1): C(a, b, c, d, e, f) | when(s == 2): P(a, b, c, d, e) | when(s == 3): Q(a, b, c, d, e, f, g) | when(s == 4): F(d, a, b, c, e) | else: Flag(a, b, c)
+K(i, s, a, b, c, d, e, f, g) --> when(i % 4 == 0): Mat("Sky") S(s, a, b, c, d, e, f, g) | when(i % 4 == 1): Mat("Leaf") S(s, a, b, c, d, e, f, g) | when(i % 4 == 2): Mat("Yellow") S(s, a, b, c, d, e, f, g) | else: Mat("Orange") S(s, a, b, c, d, e, f, g)
+Dye(i) --> when(i % 4 == 0): Mat("Sky") Whole | when(i % 4 == 1): Mat("Leaf") Whole | when(i % 4 == 2): Mat("Yellow") Whole | else: Mat("Orange") Whole
+Whole --> I("Trim")
+Puff(x, y, z, r) --> Mat("Shade") Fan3(x, y, z, r)
+Sprig(x, y, z, r) --> Mat("Leaf") Fan3(x, y, z, r)
+Fan3(x, y, z, r) --> Translate(x, y, z) Split(Z) { ~1: Fan(1, 0.1, r) | ~1: Fan(0.5, 0.866, r) | ~1: Fan(0.5, 0 - 0.866, r) }
+Fan(c, s, r) --> Rotate(c, 0, s, 0) Translate(0 - r, 0, 0) Size(2 * r, 1.7 * r, 0) Polygon((.44,0),(.12,.18),(0,.5),(.24,.36),(.14,.82),(.36,.55),(.48,1),(.6,.56),(.84,.9),(.75,.4),(1,.56),(.9,.2),(.56,0)) I("Trim")
+Flag(x, y, z) --> Translate(x, y, z) Size(1.5, 0.9, 0) Polygon((0,.1),(0,1),(.3,.88),(.6,.92),(1,.6),(.6,.36),(.3,.2)) I("Trim")
+
+// -- the Wave: four ribbons, each b wide, over p metres of the front --
+Wave(z, y, b, p) --> Translate(0, y, z) WaveN(b, p)
+WaveN(b, p) --> when(scope.x < p): WaveU(b) | else: Repeat(X, p) { WaveU(b) }
+WaveU(b) --> Split(Z) { ~1: Rib(0, b) | ~1: Rib(1, b) | ~1: Rib(2, b) | ~1: Rib(3, b) }
+Rib(j, b) --> Translate(0, (3 - j) * b, 0) Size(scope.x, 3.5 * b, 0) RibC(j)
+RibC(j) --> when(j == 0): Mat("Sky") RibP | when(j == 1): Mat("Leaf") RibP | when(j == 2): Mat("Yellow") RibP | else: Mat("Orange") RibP
+RibP --> Polygon((0,0),(.1,.07),(.2,.25),(.3,.47),(.4,.65),(.5,.71),(.6,.65),(.7,.47),(.8,.25),(.9,.07),(1,0),(1,.29),(.9,.35),(.8,.53),(.7,.75),(.6,.93),(.5,1),(.4,.93),(.3,.75),(.2,.53),(.1,.35),(0,.29)) I("Trim")
+
+// -- figures: 0 one that runs, 1 one that leaps, 2 one that swims, 3 one that dances --
+F(n, x, y, z, s) --> Translate(x - s * 0.6, y - s * 0.05, z) Split(Z) { ~1: Body(n, s * 1.2) | ~1: Head(n, s) }
+Body(n, s) --> Size(s, s, 0) BodyOf(n)
+BodyOf(n) --> when(n == 0): Runs | when(n == 1): Leaps | when(n == 2): Swims | else: Dances
+Head(n, s) --> when(n == 0): P(s * 0.77, s * 0.94, -0.01, s * 0.085, 0.012) | when(n == 1): P(s * 0.59, s * 0.84, -0.01, s * 0.085, 0.012) | when(n == 2): P(s * 0.84, s * 0.5, -0.01, s * 0.085, 0.012) | else: P(s * 0.59, s * 0.92, -0.01, s * 0.085, 0.012)
+Runs --> Polygon((.78,.04),(.82,.04),(.84,.09),(.81,.13),(.74,.14),(.76,.31),(.75,.37),(.72,.41),(.67,.45),(.56,.48),(.6,.56),(.65,.51),(.69,.49),(.76,.5),(.83,.54),(.86,.57),(.89,.64),(.91,.7),(.89,.73),(.83,.73),(.79,.63),(.72,.59),(.64,.65),(.63,.68),(.6,.7),(.56,.68),(.45,.69),(.36,.67),(.29,.63),(.25,.59),(.21,.46),(.23,.41),(.28,.41),(.3,.43),(.32,.51),(.34,.55),(.41,.58),(.51,.59),(.43,.4),(.36,.31),(.26,.29),(.12,.35),(.08,.32),(.08,.28),(.2,.21),(.33,.2),(.39,.22),(.44,.26),(.52,.38),(.61,.38),(.64,.36),(.67,.33),(.65,.18),(.66,.09),(.7,.05)) I("Trim")
+Leaps --> Polygon((.59,.04),(.62,.04),(.64,.06),(.69,.17),(.7,.23),(.68,.29),(.65,.35),(.55,.43),(.6,.54),(.82,.71),(.82,.77),(.8,.79),(.76,.78),(.51,.58),(.35,.62),(.27,.71),(.24,.73),(.21,.73),(.19,.71),(.2,.66),(.29,.54),(.47,.49),(.43,.39),(.4,.35),(.33,.3),(.24,.27),(.2,.23),(.15,.11),(.15,.07),(.18,.04),(.22,.05),(.28,.18),(.44,.26),(.52,.34),(.57,.3),(.6,.24),(.6,.2),(.55,.09),(.56,.06)) I("Trim")
+Swims --> Polygon((.12,.31),(.43,.39),(.68,.55),(.72,.55),(.78,.51),(.87,.36),(.91,.36),(.94,.39),(.94,.42),(.91,.47),(.86,.55),(.81,.6),(.73,.64),(.66,.65),(.61,.62),(.4,.47),(.11,.4),(.09,.38),(.09,.35)) I("Trim")
+Dances --> Polygon((.51,.04),(.54,.04),(.56,.06),(.58,.18),(.58,.27),(.55,.4),(.56,.56),(.63,.6),(.7,.66),(.78,.78),(.78,.82),(.75,.84),(.71,.84),(.61,.7),(.56,.67),(.51,.68),(.48,.64),(.38,.66),(.29,.75),(.26,.75),(.23,.73),(.23,.69),(.32,.59),(.39,.56),(.46,.55),(.45,.45),(.39,.44),(.34,.46),(.28,.5),(.17,.6),(.14,.6),(.11,.59),(.11,.54),(.21,.44),(.29,.38),(.38,.34),(.46,.35),(.49,.25),(.47,.07)) I("Trim")
+// a figure on the sun, its middle at (x, y), r the sun's radius
+Sign(i, x, y, z, r) --> Split(Z) { ~1: K(i + 2, 2, x, y, z, r, 0.07, 0, 0) | ~1: SignF(i % 4, x, y - r * 0.72, z + 0.076, r * 1.4) }
+SignF(n, x, y, z, s) --> Mat("White") F(n, x, y, z, s)
+
+// -- openings --
+Win --> Glazing
+// a run of windows b apart, each w wide
+Row(b, w) --> when(scope.x < b): Bay(w) | else: Repeat(X, b) { Bay(w) }
+Bay(w) --> Split(X) { ~1: Wall | w: Win | ~1: Wall }
+Shops(p) --> when(scope.x < p): ShopB(0) | else: Repeat(X, p) { ShopN }
+ShopN --> ShopB(split.i)
+ShopB(j) --> Split(X) { 0.24: Wall | ~1: ShopC(j) | 0.24: Wall }
+ShopC(j) --> Extrude(0.001) Split(Z) { ~1: ShopW(j) | ~1: Awn(j, scope.x, scope.y) }
+ShopW(j) --> Size(scope.x, scope.y, 0) Split(Y) { 0.7: Foot(j) | ~1: ShopGlazing | 0.7: Wall }
+Foot(j) --> Extrude(WallD + 0.05) Dye(j)
+Awn(j, w, h) --> Translate(0, h - 0.62, WallD) Rotate(0.973, 0.231, 0, 0) Size(w, 0.06, 1.3) Repeat(X, 0.62) { Two(j) }
+Two(j) --> Split(X) { ~1: Dye(j) | ~1: Pale }
+Pale --> Mat("White") Whole
+// the door under a round canopy on two masts, up a half-round step
+Door(i, x, z) --> Split(Z) { ~1: K(i, 0, x - 0.8, 0.3, z, 1.6, 2.5, 0.1, 0) | ~1: DoorL(x, z + 0.1) | ~1: PL(x, 1.95, z + 0.143, 0.3, 0.02) | ~1: CW(x, 0.02, z, 1.2, 0.45, 0) | ~1: K(i, 1, x, 2.86, z, 1.25, 0.15, 0, 0)
+    | ~1: CW(x - 0.95, 0.03, z + 0.7, 0.05, 2.85, 0) | ~1: CW(x + 0.95, 0.03, z + 0.7, 0.05, 2.85, 0) }
+DoorL(x, z) --> Translate(x - 0.62, 0.45, z) Size(1.24, 2.2, 0.04) Mat("Deep") I("Door")
+
+// -- tents and masts: a square tent by its eave, a round one, both on masts u high --
+Tent(i, x, y, z, w, d, h) --> Split(Z) { ~1: K(i, 0, x, y - 0.16, z, w, 0.3, d, 0) | ~1: TentA(x + 0.05, y + 0.12, z + 0.05, w - 0.1, h * 0.24, d - 0.1, 0.42) | ~1: K(i, 3, x + w * 0.21, y + h * 0.24 + 0.1, z + d * 0.21, w * 0.58, h * 0.28, d * 0.58, 0.5)
+    | ~1: TentA(x + w * 0.355, y + h * 0.52 + 0.08, z + d * 0.355, w * 0.29, h * 0.42, d * 0.29, 0.86) | ~1: Mast(i + 1, x + w / 2, y + h * 0.8, z + d / 2, h * 0.2 + 1.7) }
+TentA(x, y, z, w, h, d, t) --> Mat("Acrylic") Q(x, y, z, w, h, d, t)
+Legs(x, y, z, w, d, u) --> Split(Z) { ~1: Leg(x + 0.25, y, z + 0.25, u) | ~1: Leg(x + w - 0.25, y, z + 0.25, u) | ~1: Leg(x + 0.25, y, z + d - 0.25, u) | ~1: Leg(x + w - 0.25, y, z + d - 0.25, u) }
+Leg(x, y, z, u) --> CW(x, y, z, 0.08, u, 0)
+Pavilion(i, x, y, z, w, d, u, h) --> Split(Z) { ~1: Legs(x, y, z, w, d, u) | ~1: Tent(i, x, y + u, z, w, d, h) }
+Round(i, x, y, z, r, u, h) --> Split(Z) { ~1: CW(x, y, z, 0.12, u + h, 0) | ~1: Legs(x - r * 0.8, y, z - r * 0.8, r * 1.6, r * 1.6, u) | ~1: K(i, 1, x, y + u - 0.16, z, r, 0.3, 0, 0) | ~1: CA(x, y + u + 0.12, z, r - 0.05, h * 0.24, 0.42)
+    | ~1: K(i, 1, x, y + u + h * 0.24 + 0.1, z, r * 0.58, h * 0.28, 0.5, 0) | ~1: CA(x, y + u + h * 0.52 + 0.08, z, r * 0.29, h * 0.42, 0.86) | ~1: Mast(i + 1, x, y + u + h * 0.8, z, h * 0.2 + 1.7) }
+Mast(i, x, y, z, h) --> Split(Z) { ~1: CW(x, y, z, 0.07, h, 0.3) | ~1: K(i, 5, x, y + h - 1, z, 0, 0, 0, 0) }
+
+// -- the roof's own floor, and a pitch to play on up there --
+Deck(h, w, d) --> Mat("Deck") B(0.2, h - 0.2, 0.2 - d, w - 0.4, 0.3, d - 0.4)
+Pitch(x, y, z, w, d) --> Translate(x, y, z) Split(Z) { ~1: PitchG(w, d) | ~1: Line(0.2, 0.2, w - 0.4, 0.1) | ~1: Line(0.2, d - 0.3, w - 0.4, 0.1) | ~1: Line(0.2, 0.3, 0.1, d - 0.6) | ~1: Line(w - 0.3, 0.3, 0.1, d - 0.6) | ~1: Line(w / 2, 0.3, 0.1, d - 0.6)
+    | ~1: CW(w / 2, 0.02, d / 2, 0.9, 0.09, 0) | ~1: PitchC(w / 2, d / 2) | ~1: Goal(0.35, d / 2) | ~1: Goal(w - 0.35, d / 2) }
+Pool(x, y, z, w, d) --> Split(Z) { ~1: BW(x, y, z, w, 0.35, d) | ~1: K(0, 0, x + 0.3, y + 0.02, z + 0.3, w - 0.6, 0.345, d - 0.6, 0) | ~1: BW(x + w / 2 - 0.06, y + 0.03, z + 0.29, 0.12, 0.345, d - 0.58) }
+PitchG(w, d) --> Mat("Leaf") B(0, 0, 0, w, 0.1, d)
+PitchC(x, z) --> Mat("Leaf") C(x, 0.02, z, 0.8, 0.095, 0)
+Line(x, z, w, d) --> BW(x, 0.02, z, w, 0.09, d)
+Goal(x, z) --> Split(Z) { ~1: LW(x, 0, z - 1, x, 1.5, z - 1.001, 0.05) | ~1: LW(x, 0, z + 1, x, 1.5, z + 1.001, 0.05) | ~1: LW(x, 1.48, z - 1.04, x, 1.481, z + 1.04, 0.05) }
+
+// -- an end wall, its face 8 cm back: the Wave goes on, and somebody moves over it --
+Side(i, h, y, b) --> Extrude(0.001) Split(Z) { ~1: SideR | ~1: Wave(0 - 0.068, y, b, 24) | ~1: SideS(i, scope.x, h, y) }
+SideS(i, w, h, y) --> when(h - y < 4.5): K(i, 4, w * 0.5, 0.5, 0 - 0.066, i % 4, y * 0.78, 0, 0) | else: Sign(i, w * 0.5, (y + 2 + h) / 2, 0 - 0.08, min(w * 0.32, (h - y - 2) * 0.42))
+SideR --> Translate(0, 0, -WallD) Size(scope.x, scope.y, 0) Mat("Render") Split(X) { WallD: NIL | ~1: SideW | WallD: NIL }
+SideW --> Extrude(WallD - 0.08) I("Wall")

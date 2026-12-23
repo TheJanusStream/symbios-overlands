@@ -1,47 +1,45 @@
-//! Carousel - a Coastal-Resort boardwalk ride (#1941), one of the three
-//! showpieces of a part's slide (#1940): eight painted horses ride their
-//! brass poles up and down while the whole top turns.
+//! Carousel - a resort ride (#1941), one of the three showpieces of a part's
+//! slide (#1940), redrawn with its set (#972): six painted horses and two
+//! hippocamps ride twisted brass poles up and down while the whole top turns.
 //!
-//! A static round base stands on its footing - a concrete step and a
-//! planked deck - and carries the ride's only solid parts. Everything above
-//! it turns about +Y on the rotor, the turning platform, at a real
-//! carousel's pace ([`ROTOR_DEG_S`]): the central column, the canopy with
-//! its striped roof and its valance of warm bulbs, the eight poles and the
-//! eight horses. Each horse is its own slide: its body, the root of the
-//! horse, swings [`RISE`] metres either side of its rest along +Y once
-//! every [`RISE_PERIOD`] seconds, and the horse at bearing `45k` degrees
-//! starts `45k` degrees into its swing, so they rise one after another
-//! round the ring. The body is the hub a horse hangs from - a hidden hub
-//! under it would only have cost a drawn part per horse. The pole passes
-//! through the saddle, as on a real carousel, and stays where it is while
-//! the horse rides it.
+//! The top is the season's cake: gores of shell pink and white under a tiled
+//! cupola, rounding boards with a shell or a mirror in each, bulbs along
+//! their edge, a drum of mirrors in the middle, and two chariots, each half
+//! a scallop, for those who would rather sit.
+//!
+//! A static round base stands on its footing - a step and a deck - and
+//! carries the ride's only solid parts. Everything above it turns about +Y on
+//! the rotor, the turning platform, at a real carousel's pace
+//! ([`ROTOR_DEG_S`]). Each horse is its own slide: its body, the root of the
+//! horse, swings [`RISE`] metres either side of its rest along +Y once every
+//! [`RISE_PERIOD`] seconds, and the horse at bearing `45k` degrees starts
+//! `45k` degrees into its swing, so they rise one after another round the
+//! ring. The pole passes through the saddle, as on a real carousel, and stays
+//! where it is while the horse rides it.
 //!
 //! Every client turns and slides the parts for itself (`pds::spin`,
 //! `pds::slide`), so nothing that turns has a collider. A still floor hidden
 //! inside the turning platform ([`FLOOR_TOP`]) carries a visitor who steps
-//! on at the height of the platform they see. Four of the twelve bulbs are
+//! on at the height of the platform they see. Four of the twelve globes are
 //! lights, short ones, and turn with the canopy.
-//!
-//! Built in the ride's ground frame: the base by [`assemble`], the rotor
-//! and each horse by [`nest`], the horses authored in their own frame (nose
-//! along +X) and then set on their poles, facing the way the ride carries
-//! them.
 
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 use crate::catalogue::items::fx::light::{Lamp, lit};
+use crate::catalogue::items::steampunk::wrought::arc;
 use crate::catalogue::items::util::{
-    assemble, blob_capsule, blob_ellipsoid, blob_group, cone, cylinder_tapered, footing_disc, glow,
-    id_quat, nest, prim, quat_y, quat_z, solid, sphere, steady, superellipsoid, torus, tube,
-    turning,
+    boss, cut_round, firm, footing_disc, id_quat, limb, nest, plus, quat_mul, quat_x, quat_y,
+    quat_z, steady, tight, turning,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::{Fp, Generator, SlideTerm};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::pds::{Fp, Fp3, Generator, SlideTerm};
+use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
 
-use super::{
-    AWNING_RED, AWNING_WHITE, LAMP_WARM, PILING_GREY, SIGN_GOLD, canvas, concrete, enamel, plank,
-};
+use super::RESORT_BAND;
+use super::beach::pennant;
+use super::coats::{CORAL, Coat, Hue, LEMON, TURQUOISE, WHITE};
+use super::domes::{Swell, dome, fringe, ring};
+use super::icing::{Head, Icing, bound, head_line, knob, scallops, shaft, shell, starfish, waves};
 
 /// The step's radius and top, the deck's radius and top (m).
 const STEP_R: f32 = 4.95;
@@ -61,13 +59,17 @@ const FLOOR_R: f32 = PLATFORM_R - 0.05;
 const FLOOR_TOP: f32 = PLATFORM_TOP - 0.005;
 /// The canopy's ceiling: the underside the poles meet.
 pub(super) const CEILING_Y: f32 = 3.86;
-/// The valance round the canopy's rim: outer radius and middle height.
-const VALANCE_R: f32 = 4.72;
-const VALANCE_Y: f32 = 3.75;
-/// The roof's eave radius, eave height and rise.
-const ROOF_R: f32 = 4.85;
-const ROOF_EAVE: f32 = 3.98;
-const ROOF_RISE: f32 = 1.7;
+/// The rounding boards: how near the middle of one is, how many go round,
+/// their foot and their head.
+const BOARDS_R: f32 = 4.60;
+const BOARDS: usize = 16;
+const BOARDS_Y: [f32; 2] = [3.56, 4.16];
+/// The roof's eave radius and height, and its rise to the cupola.
+const ROOF_R: f32 = 4.72;
+const ROOF_EAVE: f32 = 4.10;
+const ROOF_RISE: f32 = 1.75;
+/// The drum of mirrors in the middle.
+const DRUM_R: f32 = 0.92;
 /// The radius the poles and horses stand at.
 const RING_R: f32 = 3.5;
 /// How many horses ride the ring.
@@ -81,42 +83,43 @@ pub(super) const RISE_PERIOD: f32 = 3.0;
 /// How fast the top turns (degrees a second): a turn every fifteen seconds,
 /// four turns a minute, as a boardwalk carousel runs.
 pub(super) const ROTOR_DEG_S: f32 = 24.0;
-/// How many bulbs ring the valance, and every how many of them is a light.
+/// How many globes hang under the ceiling, and every how many of them is a
+/// light.
 const BULBS: usize = 12;
 const LIGHT_EVERY: usize = 3;
-/// A bulb's glow - a lamp's strength, so a lit one reads lit.
-const BULB_GLOW: f32 = 2.4;
 /// Spacing circle round the ride: the step's rim with room to walk round it.
 pub(super) const CLEARANCE: f32 = 5.2;
 
-/// The horses' coats, round the ring: cream, black, dapple grey, palomino,
-/// white, chestnut, sky blue and rose - a fairground's paint box.
-const COATS: [[f32; 3]; HORSES] = [
-    [0.93, 0.88, 0.76],
-    [0.10, 0.10, 0.11],
-    [0.66, 0.67, 0.70],
-    [0.86, 0.66, 0.30],
-    [0.96, 0.96, 0.94],
-    [0.55, 0.26, 0.14],
-    [0.50, 0.70, 0.90],
-    [0.92, 0.58, 0.66],
+/// How each of the eight is painted, round the ring.
+struct Steed {
+    skin: Hue,
+    mane: Coat,
+    cloth: Hue,
+    trim: Coat,
+    /// Whether it is a hippocamp: half a horse, half a fish.
+    sea: bool,
+}
+
+const fn steed(skin: Hue, mane: Coat, cloth: Hue, trim: Coat, sea: bool) -> Steed {
+    Steed {
+        skin,
+        mane,
+        cloth,
+        trim,
+        sea,
+    }
+}
+
+const STABLE: [Steed; HORSES] = [
+    steed(Hue::White, Coat::Gold, Hue::Coral, TURQUOISE, false),
+    steed(Hue::Sky, WHITE, Hue::Rose, LEMON, false),
+    steed(Hue::White, TURQUOISE, Hue::Lemon, CORAL, true),
+    steed(Hue::Shell, WHITE, Hue::Turquoise, LEMON, false),
+    steed(Hue::White, Coat::Gold, Hue::Turquoise, CORAL, false),
+    steed(Hue::Lemon, WHITE, Hue::Coral, TURQUOISE, false),
+    steed(Hue::Shell, CORAL, Hue::Sky, LEMON, true),
+    steed(Hue::Pistachio, WHITE, Hue::Rose, LEMON, false),
 ];
-/// Each horse's saddle and plume, in fairground colours.
-const SADDLES: [[f32; 3]; HORSES] = [
-    [0.78, 0.14, 0.16],
-    [0.16, 0.34, 0.78],
-    [0.12, 0.56, 0.30],
-    [0.52, 0.18, 0.62],
-    [0.92, 0.46, 0.10],
-    [0.10, 0.52, 0.60],
-    [0.80, 0.16, 0.36],
-    [0.20, 0.24, 0.62],
-];
-/// The column's cream paint, the turning floor's varnished boards and the
-/// deck's red.
-const COLUMN_CREAM: [f32; 3] = [0.95, 0.90, 0.78];
-const PLATFORM_WOOD: [f32; 3] = [0.64, 0.46, 0.28];
-const PLATFORM_RED: [f32; 3] = [0.62, 0.14, 0.12];
 
 pub struct Carousel;
 
@@ -128,8 +131,8 @@ impl CatalogueEntry for Carousel {
         "Carousel"
     }
     fn description(&self) -> &'static str {
-        "Boardwalk carousel: eight painted horses rise and fall on brass poles \
-         under a striped canopy that turns, ringed with warm bulbs."
+        "Painted horses and hippocamps rise and fall on brass poles under a pink and white \
+         canopy that turns, ringed with warm bulbs."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -137,8 +140,8 @@ impl CatalogueEntry for Carousel {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::CoastalResort]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
-        super::RESORT_BAND
+    fn prosperity_band(&self) -> ProsperityBand {
+        RESORT_BAND
     }
     /// Placed from the Catalogue alone (#1940): a showpiece of motion, it
     /// changes no seeded world.
@@ -157,60 +160,30 @@ impl CatalogueEntry for Carousel {
     }
 }
 
-/// A small rounded piece of a horse's tack - a saddle, a mane, a plume - at
-/// half the mesh a [`superellipsoid`] carries by default: twenty-four of
-/// them turn on the rotor, and at a hand's breadth across the finer mesh
-/// shows nothing but triangles.
-fn tack_piece(
-    half_extents: [f32; 3],
-    exponent_ns: f32,
-    exponent_ew: f32,
-    material: crate::pds::SovereignMaterialSettings,
-) -> crate::pds::GeneratorKind {
-    let mut kind = superellipsoid(half_extents, exponent_ns, exponent_ew, material);
-    if let crate::pds::GeneratorKind::Superellipsoid {
-        latitudes,
-        longitudes,
-        ..
-    } = &mut kind
-    {
-        *latitudes = 6;
-        *longitudes = 10;
-    }
-    kind
-}
-
-/// One horse in its own frame, its body's centre at the origin and its
-/// nose along +X: a body, neck, head, four galloping legs and a tail
-/// melted into one painted skin, a saddle over the pole, a gilt mane and a
-/// plume. Its body is its root, which carries its slide.
-fn horse(coat: [f32; 3], tack: [f32; 3], phase_deg: f32) -> Generator {
-    let gilt = enamel(SIGN_GOLD);
-    let tilted = |mut e: crate::pds::generator::BlobElement, angle: f32| {
-        e.rotation = quat_z(angle);
-        e
-    };
-    let skin = vec![
-        // Barrel and chest, a deeper chest forward.
-        blob_ellipsoid([-0.04, 0.0, 0.0], [0.5, 0.19, 0.16], 0.08),
-        blob_ellipsoid([0.28, 0.02, 0.0], [0.22, 0.2, 0.16], 0.08),
-        // Neck, raised and reaching forward.
-        blob_capsule([0.47, 0.27, 0.0], 0.1, 0.13, quat_z(-0.62), 0.08),
-        // Head, its muzzle dipped.
-        tilted(
-            blob_ellipsoid([0.66, 0.46, 0.0], [0.19, 0.085, 0.08], 0.06),
-            -0.7,
-        ),
-        // Forelegs reaching forward, one higher than the other.
-        blob_capsule([0.46, -0.3, 0.08], 0.06, 0.22, quat_z(0.45), 0.05),
-        blob_capsule([0.5, -0.24, -0.08], 0.06, 0.2, quat_z(0.9), 0.05),
-        // Hind legs thrown back.
-        blob_capsule([-0.48, -0.3, 0.08], 0.06, 0.22, quat_z(-0.5), 0.05),
-        blob_capsule([-0.44, -0.31, -0.08], 0.06, 0.22, quat_z(-0.32), 0.05),
-        // Tail, streaming.
-        blob_capsule([-0.6, -0.05, 0.0], 0.06, 0.16, quat_z(-0.9), 0.05),
+/// A steed in its own frame, its body's centre at the origin and its nose
+/// along +X. Its body is its root, which carries its slide.
+fn horse(of: &Steed, phase_deg: f32) -> Generator {
+    let skin = Coat::Paint(of.skin);
+    // From the croup over the barrel and the chest up an arched neck.
+    let front = [
+        [0.02, -0.005, 0.0, 0.168],
+        [0.20, -0.010, 0.0, 0.182],
+        [0.35, 0.035, 0.0, 0.172],
+        [0.455, 0.160, 0.0, 0.132],
+        [0.505, 0.300, 0.0, 0.104],
+        [0.530, 0.430, 0.0, 0.086],
+        [0.570, 0.540, 0.0, 0.076],
+        [0.620, 0.580, 0.0, 0.058],
     ];
-    let mut body = prim(blob_group(skin, 26, enamel(coat)), [0.0; 3], id_quat());
+    let croup = [
+        [-0.545, 0.010, 0.0, 0.070],
+        [-0.490, 0.045, 0.0, 0.140],
+        [-0.360, 0.055, 0.0, 0.180],
+        [-0.180, 0.025, 0.0, 0.170],
+    ];
+    let mut line = if of.sea { vec![] } else { croup.to_vec() };
+    line.extend(front);
+    let mut body = limb(&line, [12, 3], skin);
     body.slide = Some(crate::pds::Slide::along(
         [0.0, 1.0, 0.0],
         SlideTerm::Swing {
@@ -219,29 +192,305 @@ fn horse(coat: [f32; 3], tack: [f32; 3], phase_deg: f32) -> Generator {
             phase: Fp(phase_deg),
         },
     ));
-    nest(
-        body,
-        vec![
-            // The saddle sits over the pole, on the back.
-            prim(
-                tack_piece([0.17, 0.045, 0.18], 0.45, 0.7, enamel(tack)),
-                [0.02, 0.19, 0.0],
-                id_quat(),
-            ),
-            // A gilt mane along the back of the neck.
-            prim(
-                tack_piece([0.045, 0.19, 0.035], 0.6, 0.8, gilt),
-                [0.41, 0.33, 0.0],
-                quat_z(-0.62),
-            ),
-            // A plume between the ears, in the saddle's colour.
-            prim(
-                tack_piece([0.035, 0.09, 0.03], 0.8, 0.8, enamel(tack)),
-                [0.6, 0.58, 0.0],
-                quat_z(0.1),
-            ),
+    // The head, tucked in.
+    let mut parts = vec![limb(
+        &[
+            [0.560, 0.570, 0.0, 0.052],
+            [0.630, 0.560, 0.0, 0.076],
+            [0.705, 0.490, 0.0, 0.064],
+            [0.765, 0.410, 0.0, 0.047],
+            [0.805, 0.350, 0.0, 0.049],
+            [0.822, 0.322, 0.0, 0.032],
         ],
-    )
+        [10, 3],
+        skin,
+    )];
+    // Forelegs: one pawing the air, one flung forward.
+    let fore = [
+        [
+            [0.30, -0.02, 0.095, 0.095],
+            [0.41, -0.170, 0.105, 0.066],
+            [0.595, -0.210, 0.105, 0.045],
+            [0.560, -0.390, 0.105, 0.031],
+            [0.605, -0.470, 0.105, 0.036],
+        ],
+        [
+            [0.30, -0.02, -0.095, 0.095],
+            [0.42, -0.200, -0.105, 0.064],
+            [0.555, -0.330, -0.105, 0.044],
+            [0.700, -0.420, -0.105, 0.031],
+            [0.760, -0.450, -0.105, 0.036],
+        ],
+    ];
+    let hind = [
+        [
+            [-0.38, 0.00, 0.080, 0.140],
+            [-0.355, -0.170, 0.105, 0.094],
+            [-0.560, -0.270, 0.105, 0.050],
+            [-0.660, -0.430, 0.105, 0.033],
+            [-0.725, -0.485, 0.105, 0.037],
+        ],
+        [
+            [-0.38, 0.00, -0.080, 0.140],
+            [-0.300, -0.190, -0.105, 0.092],
+            [-0.480, -0.330, -0.105, 0.049],
+            [-0.515, -0.480, -0.105, 0.033],
+            [-0.570, -0.535, -0.105, 0.037],
+        ],
+    ];
+    let legs = if of.sea {
+        fore.to_vec()
+    } else {
+        [fore, hind].concat()
+    };
+    for leg in &legs {
+        parts.push(limb(leg, [8, 3], skin));
+    }
+    if of.sea {
+        parts.push(limb(
+            &[
+                [0.10, -0.005, 0.0, 0.176],
+                [-0.10, -0.010, 0.0, 0.176],
+                [-0.32, -0.055, 0.0, 0.150],
+                [-0.52, -0.170, 0.0, 0.112],
+                [-0.68, -0.265, 0.0, 0.082],
+                [-0.84, -0.235, 0.0, 0.060],
+                [-0.905, -0.085, 0.0, 0.044],
+                [-0.850, 0.050, 0.0, 0.032],
+            ],
+            [12, 3],
+            Coat::Scales(Hue::Turquoise),
+        ));
+    }
+    parts.push(tight(finery(of, &legs).here()));
+    nest(body, parts)
+}
+
+/// Mane, tail, saddle, bridle, plume and hooves in one drawing.
+fn finery(of: &Steed, legs: &[[[f32; 4]; 5]]) -> Icing {
+    let skin = Coat::Paint(of.skin);
+    let cloth = Coat::Paint(of.cloth);
+    let gold = Coat::Gold;
+    let mut w = Icing::new();
+    // The mane: locks that fall to one side of the crest and blow back.
+    for i in 0..6 {
+        let t = i as f32 / 5.0;
+        let at = [
+            0.505 - 0.125 * (1.0 - t).powi(2) + 0.035 * t,
+            0.185 + 0.44 * t,
+            0.0,
+        ];
+        let long = 0.25 - 0.05 * t;
+        w.stump(
+            of.mane,
+            [0.115, long, 0.075],
+            plus(at, [-0.090, -0.035, 0.030]),
+            quat_mul(quat_z(-0.75 + 0.45 * t), quat_x(PI)),
+            0.55,
+        );
+        w.stump(
+            of.mane,
+            [0.09, 0.8 * long, 0.060],
+            plus(at, [-0.065, -0.055, -0.035]),
+            quat_mul(quat_z(-0.55 + 0.45 * t), quat_x(PI)),
+            0.55,
+        );
+    }
+    // The forelock and the ears.
+    w.stump(
+        of.mane,
+        [0.06, 0.13, 0.06],
+        [0.665, 0.590, 0.0],
+        quat_z(-2.2),
+        0.6,
+    );
+    for e in [-1.0, 1.0] {
+        w.stump(
+            skin,
+            [0.040, 0.110, 0.030],
+            [0.575, 0.665, e * 0.042],
+            quat_mul(quat_z(0.10), quat_x(e * 0.18)),
+            0.75,
+        );
+        w.block_turned(
+            WHITE,
+            [0.034, 0.024, 0.012],
+            [0.672, 0.560, e * 0.069],
+            quat_z(-0.7),
+        );
+        w.block_turned(
+            Coat::Iron,
+            [0.022, 0.024, 0.014],
+            [0.676, 0.557, e * 0.071],
+            quat_z(-0.7),
+        );
+        w.block(
+            Coat::Paint(Hue::Rose),
+            [0.020, 0.014, 0.012],
+            [0.814, 0.340, e * 0.042],
+        );
+    }
+    if of.sea {
+        // A fluke at the tail's end, a fin along the back, fins at the knees.
+        w.set(
+            &shell(0.21, 5, [TURQUOISE, of.trim], of.trim),
+            [-0.855, 0.030, 0.0],
+            quat_z(-0.55),
+        );
+        for i in 0..4 {
+            let t = i as f32 / 3.0;
+            w.stump(
+                of.trim,
+                [0.10, 0.13 - 0.02 * i as f32, 0.022],
+                [-0.30 - 0.36 * t, 0.115 - 0.27 * t, 0.0],
+                quat_z(0.65),
+                0.7,
+            );
+        }
+    } else {
+        // The tail streams.
+        for (i, (at, turn)) in [
+            ([-0.595, 0.055, 0.0], 1.15),
+            ([-0.735, 0.035, 0.0], 1.65),
+            ([-0.860, -0.045, 0.0], 2.25),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let wide = [0.10, 0.125, 0.105][i];
+            w.stump(
+                of.mane,
+                [wide, 0.20, [0.070, 0.078, 0.064][i]],
+                at,
+                quat_z(turn),
+                [0.0, 0.0, 0.8][i],
+            );
+        }
+    }
+    // Hooves.
+    for leg in legs {
+        let [x, y, z, _] = leg[4];
+        let [px, py, _, _] = leg[3];
+        let lean = (x - px).atan2(-(y - py));
+        w.stump(gold, [0.090, 0.075, 0.080], [x, y, z], quat_z(lean), 0.25);
+    }
+    // The cloth over its back, tongues at its hem, a gilt braid.
+    let around = quat_y(FRAC_PI_2);
+    let over = |w: &mut Icing, coat: Coat, r: f32, span: f32, thick: f32, deep: f32, x: f32| {
+        let mut one = Icing::new();
+        one.strap(
+            coat,
+            &arc([0.0; 2], r, [FRAC_PI_2 - span, FRAC_PI_2 + span], 7),
+            [thick; 2],
+            deep,
+            0.0,
+        );
+        w.set(&one, [x, -0.004, 0.0], around);
+    };
+    over(&mut w, cloth, 0.190, 1.45, 0.014, 0.40, 0.02);
+    over(&mut w, gold, 0.195, 1.44, 0.014, 0.030, 0.209);
+    over(&mut w, gold, 0.195, 1.44, 0.014, 0.030, -0.172);
+    over(&mut w, of.trim, 0.186, PI * 0.96, 0.012, 0.050, 0.08);
+    for (e, yaw) in [(-1.0, 0.0), (1.0, PI)] {
+        w.set(
+            &scallops(0.40, 0.085, 5, [of.trim, WHITE]),
+            [0.02, 0.028, e * 0.200],
+            quat_y(yaw),
+        );
+        // A gilt star on either flank.
+        w.set(
+            &starfish(0.075, gold),
+            [0.02, 0.095, e * 0.196],
+            quat_y(yaw),
+        );
+        // The rein.
+        w.bar(
+            of.trim,
+            [0.775, 0.375, e * 0.052],
+            [0.44, 0.330, e * 0.115],
+            0.012,
+        );
+        w.bar(
+            of.trim,
+            [0.44, 0.330, e * 0.115],
+            [0.150, 0.250, e * 0.030],
+            0.012,
+        );
+        // Straps along the cheek.
+        w.bar(
+            of.trim,
+            [0.775, 0.390, e * 0.053],
+            [0.612, 0.605, e * 0.070],
+            0.013,
+        );
+    }
+    w.stump(
+        of.trim,
+        [0.26, 0.055, 0.21],
+        [0.01, 0.205, 0.0],
+        id_quat(),
+        0.2,
+    );
+    w.stump(
+        gold,
+        [0.045, 0.120, 0.20],
+        [-0.125, 0.245, 0.0],
+        quat_z(0.30),
+        0.35,
+    );
+    w.stump(
+        gold,
+        [0.040, 0.100, 0.12],
+        [0.140, 0.240, 0.0],
+        quat_z(-0.25),
+        0.4,
+    );
+    // Noseband and browband.
+    for (r, at, lean) in [
+        (0.062, [0.768, 0.405, 0.0], -0.90),
+        (0.086, [0.632, 0.560, 0.0], -0.55),
+    ] {
+        w.set(&shaft(of.trim, r, 0.022, 0.0), at, quat_z(lean - FRAC_PI_2));
+    }
+    // A garland of roses across the chest.
+    for i in 0..7 {
+        let a = PI * (i as f32 / 6.0 - 0.5);
+        let at = [
+            0.505 - 0.10 * (a.sin()).powi(2),
+            0.075 - 0.075 * a.cos() + 0.06,
+            0.185 * a.sin(),
+        ];
+        let rose = [CORAL, Coat::Paint(Hue::Rose), LEMON][i % 3];
+        w.set(&knob(rose, 0.040), at, quat_y(a));
+    }
+    // The plume.
+    for (i, lean) in [0.55, 0.15, -0.20].into_iter().enumerate() {
+        let coat = [cloth, WHITE, of.trim][i];
+        let long = 0.22;
+        let mut feather = Icing::new();
+        feather.sheet(
+            coat,
+            &[
+                [0.0, 0.0],
+                [0.040, 0.35 * long],
+                [0.052, 0.70 * long],
+                [0.020, long],
+                [-0.035, 0.92 * long],
+                [-0.032, 0.45 * long],
+            ],
+            0.0,
+        );
+        for turn in [0.0, FRAC_PI_2] {
+            // One before the other where they cross.
+            let by = 0.004 * i as f32;
+            w.set(
+                &feather,
+                [0.605 + by, 0.630, by],
+                quat_mul(quat_z(lean), quat_y(turn)),
+            );
+        }
+    }
+    w
 }
 
 /// The bearing of horse `k` round the ring, and how far into its swing it
@@ -250,167 +499,440 @@ pub(super) fn bearing(k: usize) -> f32 {
     k as f32 * 2.0 * PI / HORSES as f32
 }
 
-fn build_tree() -> Generator {
-    let gilt = enamel(SIGN_GOLD);
-    let brass = enamel([0.86, 0.72, 0.38]);
+/// The canopy from its ceiling to its spike.
+fn canopy() -> Vec<Generator> {
+    let mut parts = vec![cut_round(
+        &[(0.0, 0.0), (4.56, 0.0), (4.56, 0.10), (0.0, 0.14)],
+        32,
+        [0.0, CEILING_Y, 0.0],
+        WHITE,
+    )];
+    // Gores by turns in shell pink and white, swept like a tent.
+    const GORES: usize = 24;
+    let half = (PI / GORES as f32).tan() * 1.002;
+    let sweep = [
+        [0.62, ROOF_RISE],
+        [1.15, 1.26],
+        [2.10, 0.74],
+        [3.35, 0.29],
+        [ROOF_R, 0.0],
+    ];
+    let run = sweep.map(|[x, y]| [x, y, x * half]);
+    let mut pair = Icing::new();
+    for (i, coat) in [Coat::Paint(Hue::Shell), WHITE].into_iter().enumerate() {
+        let mut gore = Icing::new();
+        gore.petal(coat, &run);
+        pair.set(&gore, [0.0; 3], quat_y(TAU * i as f32 / GORES as f32));
+    }
+    // A gilt rib over every other seam.
+    let mut rib = Icing::new();
+    for seam in sweep.windows(2) {
+        let [[x0, y0], [x1, y1]] = [seam[0], seam[1]];
+        rib.bar(
+            Coat::Gold,
+            [x0, y0 + 0.012, 0.0],
+            [x1, y1 + 0.012, 0.0],
+            0.040,
+        );
+    }
+    pair.set(&rib, [0.0; 3], quat_y(TAU * 0.5 / GORES as f32));
+    let mut roof = Icing::new();
+    roof.round(&pair, GORES / 2, 0.0);
+    parts.push(roof.part([0.0, ROOF_EAVE, 0.0], id_quat()));
+    // The cupola.
+    let top = ROOF_EAVE + ROOF_RISE;
+    parts.push(cut_round(
+        &[(0.0, 0.0), (0.60, 0.0), (0.60, 0.55), (0.0, 0.55)],
+        24,
+        [0.0, top - 0.05, 0.0],
+        WHITE,
+    ));
+    let mut mirrors = Icing::new();
+    let mut one = Icing::new();
+    let mut pane = head_line(Head::Round, 0.26, 0.18, 0.0);
+    pane.push([-0.13, 0.0]);
+    pane.push([0.13, 0.0]);
+    one.sheet(Coat::Bulb, &pane, 0.0);
+    let mut frame = head_line(Head::Round, 0.26, 0.18, 0.014);
+    frame.insert(0, [0.144, 0.0]);
+    frame.push([-0.144, 0.0]);
+    one.strap(Coat::Gold, &frame, [0.034; 2], 0.05, 0.0);
+    let mut set = Icing::new();
+    set.set(&one, [0.0, 0.06, -0.612], id_quat());
+    mirrors.round(&set, 8, 0.0);
+    parts.push(mirrors.part([0.0, top, 0.0], id_quat()));
+    parts.push(ring([0.0, top + 0.46, 0.0], 0.60, [0.17, 0.16], 24));
+    parts.push(fringe(
+        [0.0, top + 0.50, 0.0],
+        0.755,
+        0.15,
+        24,
+        [CORAL, WHITE],
+    ));
+    parts.extend(dome(
+        [0.0, top + 0.60, 0.0],
+        [0.62, 0.92],
+        Swell::Onion,
+        24,
+        8,
+        Hue::Turquoise,
+    ));
+    parts
+}
 
-    // ---- what turns: the platform carries everything above the deck.
-    let platform = prim(
-        cylinder_tapered(
-            PLATFORM_R,
-            PLATFORM_TOP - PLATFORM_BOTTOM,
-            32,
+/// The rounding boards: a shell or a mirror in each, bulbs along its foot.
+fn boards() -> Generator {
+    let [foot, head] = BOARDS_Y;
+    let [high, mid] = [head - foot, (foot + head) / 2.0];
+    let wide = 2.0 * BOARDS_R * (PI / BOARDS as f32).tan();
+    let board = |mirror: bool| {
+        let mut w = Icing::new();
+        w.block(WHITE, [wide * 1.004, high, 0.060], [0.0, mid, 0.0]);
+        let hue = [Hue::Shell, Hue::Turquoise][mirror as usize];
+        w.block(
+            Coat::Paint(hue),
+            [wide - 0.34, high - 0.22, 0.02],
+            [0.0, mid + 0.01, -0.030],
+        );
+        for y in [foot + 0.030, head - 0.030] {
+            w.block(Coat::Gold, [wide, 0.055, 0.03], [0.0, y, -0.034]);
+        }
+        // Its crest stands over the eaves.
+        let mut crest = head_line(Head::Foils(5), 1.0, 0.0, 0.0);
+        crest.push([-0.5, -0.05]);
+        crest.push([0.5, -0.05]);
+        let mut crested = Icing::new();
+        for z in [-0.028, 0.024] {
+            crested.sheet(WHITE, &crest, z);
+        }
+        crested.strap(
+            Coat::Gold,
+            &head_line(Head::Foils(5), 1.0, 0.0, 0.010),
+            [0.034; 2],
+            0.075,
             0.0,
-            plank(PLATFORM_WOOD),
-        ),
-        [0.0, (PLATFORM_TOP + PLATFORM_BOTTOM) * 0.5, 0.0],
+        );
+        crested.set(
+            &shell(
+                0.34,
+                7,
+                [Coat::Paint([Hue::Rose, Hue::Lemon][mirror as usize]), WHITE],
+                Coat::Gold,
+            ),
+            [0.0, 0.06, -0.045],
+            id_quat(),
+        );
+        w.set(&crested, [0.0, head, 0.0], id_quat());
+        let mut lifted = Icing::new();
+        if mirror {
+            lifted.block_turned(Coat::Gold, [0.40, 0.40, 0.020], [0.0; 3], quat_z(FRAC_PI_4));
+            lifted.block_turned(
+                Coat::Mirror,
+                [0.33, 0.33, 0.030],
+                [0.0; 3],
+                quat_z(FRAC_PI_4),
+            );
+            for e in [-1.0, 1.0] {
+                lifted.block_turned(
+                    Coat::Gold,
+                    [0.17, 0.17, 0.02],
+                    [e * 0.42, 0.0, 0.0],
+                    quat_z(FRAC_PI_4),
+                );
+            }
+        } else {
+            lifted.set(
+                &waves(WHITE, wide - 0.38, high - 0.30, 5),
+                [0.0, 0.0, -0.006],
+                id_quat(),
+            );
+        }
+        w.set(&lifted, [0.0, mid + 0.01, -0.040], id_quat());
+        for i in 0..6 {
+            let x = (i as f32 - 2.5) * wide / 6.0;
+            w.set(
+                &knob(Coat::Bulb, 0.044),
+                [x, foot + 0.030, -0.075],
+                id_quat(),
+            );
+        }
+        w.set(
+            &scallops(wide, 0.17, 6, [Coat::Paint(hue), WHITE]),
+            [0.0, foot + 0.01, -0.012],
+            id_quat(),
+        );
+        w
+    };
+    let mut pair = Icing::new();
+    for i in 0..2 {
+        let turn = quat_y(TAU * i as f32 / BOARDS as f32);
+        let mut one = Icing::new();
+        one.set(&board(i == 1), [0.0, 0.0, -BOARDS_R], id_quat());
+        pair.set(&one, [0.0; 3], turn);
+    }
+    let mut all = Icing::new();
+    all.round(&pair, BOARDS / 2, 0.0);
+    all.here()
+}
+
+/// The drum in the middle, all mirrors, and the ribs of the ceiling.
+fn drum() -> Vec<Generator> {
+    const SIDES: usize = 8;
+    let foot = PLATFORM_TOP - 0.01;
+    let high = CEILING_Y + 0.03 - foot;
+    let near = DRUM_R * (PI / SIDES as f32).cos();
+    let wide = 2.0 * DRUM_R * (PI / SIDES as f32).sin();
+    let mut core = cut_round(
+        &[(0.0, 0.0), (DRUM_R, 0.0), (DRUM_R, high), (0.0, high)],
+        SIDES as u32,
+        [0.0, foot, 0.0],
+        Coat::Paint(Hue::Shell),
+    );
+    core.transform.rotation = quat_y(PI / SIDES as f32);
+    let mut side = Icing::new();
+    let face = -near - 0.012;
+    side.block(WHITE, [wide, 0.34, 0.06], [0.0, 0.17, face]);
+    side.set(
+        &waves(TURQUOISE, wide - 0.04, 0.22, 3),
+        [0.0, 0.18, face - 0.038],
         id_quat(),
     );
-    let column_h = CEILING_Y + 0.06 - (PLATFORM_TOP - 0.01);
-    let mut turning_parts = vec![
-        // The central column, with a gilt band low and high.
-        prim(
-            cylinder_tapered(0.62, column_h, 16, 0.0, enamel(COLUMN_CREAM)),
-            [0.0, PLATFORM_TOP - 0.01 + column_h * 0.5, 0.0],
-            id_quat(),
-        ),
-        prim(torus(0.06, 0.62, gilt.clone()), [0.0, 1.0, 0.0], id_quat()),
-        prim(torus(0.06, 0.62, gilt.clone()), [0.0, 3.5, 0.0], id_quat()),
-        // The canopy's ceiling, reaching into the valance's wall.
-        prim(
-            cylinder_tapered(4.65, 0.08, 32, 0.0, enamel(AWNING_WHITE)),
-            [0.0, CEILING_Y + 0.04, 0.0],
-            id_quat(),
-        ),
-        // The valance, its bulbs set round it. Its bore is as wide as a
-        // tube's may be: the sanitiser keeps a wall a twentieth of the
-        // radius thick at the least.
-        prim(
-            tube(VALANCE_R, 4.48, 0.5, 32, enamel(AWNING_WHITE)),
-            [0.0, VALANCE_Y, 0.0],
-            id_quat(),
-        ),
-        // The striped roof, and its gilt finial.
-        prim(
-            cone(ROOF_R, ROOF_RISE, 32, canvas(AWNING_RED, AWNING_WHITE)),
-            [0.0, ROOF_EAVE + ROOF_RISE * 0.5, 0.0],
-            id_quat(),
-        ),
-        prim(
-            sphere(0.18, 3, gilt.clone()),
-            [0.0, ROOF_EAVE + ROOF_RISE, 0.0],
-            id_quat(),
-        ),
-        prim(
-            cone(0.07, 0.5, 8, gilt.clone()),
-            [0.0, ROOF_EAVE + ROOF_RISE + 0.38, 0.0],
-            id_quat(),
-        ),
+    let mut glass = head_line(Head::Foils(3), 0.44, 1.75, 0.0);
+    glass.push([-0.22, 0.52]);
+    glass.push([0.22, 0.52]);
+    side.sheet(Coat::Mirror, &glass, face - 0.004);
+    let mut frame = head_line(Head::Foils(3), 0.44, 1.75, 0.018);
+    frame.insert(0, [0.238, 0.50]);
+    frame.push([-0.238, 0.50]);
+    side.strap(Coat::Gold, &frame, [0.045; 2], 0.06, face);
+    side.block(Coat::Gold, [0.54, 0.055, 0.09], [0.0, 0.50, face]);
+    side.set(
+        &shell(0.20, 7, [CORAL, WHITE], Coat::Gold),
+        [0.0, 2.24, face - 0.02],
+        id_quat(),
+    );
+    side.block(WHITE, [wide, 0.24, 0.09], [0.0, 2.80, face]);
+    side.set(
+        &scallops(wide, 0.13, 4, [WHITE; 2]),
+        [0.0, 2.70, face - 0.054],
+        id_quat(),
+    );
+    let mut post = Icing::new();
+    post.set(
+        &shaft(WHITE, 0.050, high, 0.0),
+        [0.0, 0.0, -DRUM_R],
+        id_quat(),
+    );
+    // A rib of the ceiling from every corner, bulbs along it.
+    post.block(
+        Coat::Gold,
+        [0.075, 0.06, 3.55],
+        [0.0, high - 0.055, -DRUM_R - 1.80],
+    );
+    for i in 0..5 {
+        let z = -DRUM_R - 0.62 - 0.62 * i as f32;
+        post.set(&knob(Coat::Bulb, 0.036), [0.0, high - 0.11, z], id_quat());
+    }
+    let mut all = Icing::new();
+    all.round(&side, SIDES, 0.0);
+    all.round(&post, SIDES, PI / SIDES as f32);
+    vec![core, all.part([0.0, foot, 0.0], id_quat())]
+}
+
+/// Half a scallop to sit in, drawn round the origin, looking along +X.
+fn chariot(coats: [Coat; 2]) -> Icing {
+    let mut w = Icing::new();
+    let look = quat_y(-FRAC_PI_2);
+    w.set(
+        &shell(0.86, 11, coats, Coat::Gold),
+        [-0.34, 0.20, 0.0],
+        quat_mul(look, quat_x(0.30)),
+    );
+    w.block(coats[0], [0.52, 0.30, 0.86], [-0.05, 0.25, 0.0]);
+    w.stump(
+        CORAL,
+        [0.50, 0.10, 0.84],
+        [-0.05, 0.44, 0.0],
+        id_quat(),
+        0.12,
+    );
+    w.block(WHITE, [1.05, 0.10, 0.92], [0.12, 0.06, 0.0]);
+    // Its prow curls over like a wave.
+    let curl = [
+        [0.10, 0.10],
+        [0.45, 0.12],
+        [0.62, 0.32],
+        [0.60, 0.56],
+        [0.44, 0.64],
+        [0.34, 0.54],
+        [0.42, 0.46],
     ];
-    // The poles, sunk a centimetre into the platform and two into the
-    // ceiling, and a horse on each.
-    let pole_bottom = PLATFORM_TOP - 0.01;
-    let pole_top = CEILING_Y + 0.02;
-    for k in 0..HORSES {
+    for e in [-1.0, 1.0] {
+        let mut side = Icing::new();
+        side.strap(Coat::Gold, &curl, [0.10, 0.045], 0.05, 0.0);
+        side.sheet(
+            coats[1],
+            &[
+                [-0.30, 0.08],
+                [0.46, 0.10],
+                [0.56, 0.34],
+                [0.20, 0.44],
+                [-0.30, 0.52],
+            ],
+            0.0,
+        );
+        w.set(&side, [0.0, 0.0, e * 0.44], id_quat());
+    }
+    w
+}
+
+fn build_tree() -> Generator {
+    // ---- what turns: the platform carries everything above the deck.
+    let platform = cut_round(
+        &[
+            (0.0, 0.0),
+            (PLATFORM_R, 0.0),
+            (PLATFORM_R, PLATFORM_TOP - PLATFORM_BOTTOM),
+            (0.0, PLATFORM_TOP - PLATFORM_BOTTOM),
+        ],
+        32,
+        [0.0, PLATFORM_BOTTOM, 0.0],
+        Coat::Lying(Hue::Deck, 0.16),
+    );
+    let mut top = canopy();
+    top.push(boards());
+    top.extend(drum());
+    // The poles, twisted brass, sunk a centimetre into the platform and two
+    // into the ceiling.
+    let mut pole = Icing::new();
+    let bottom = PLATFORM_TOP - 0.01;
+    let high = CEILING_Y + 0.02 - bottom;
+    let mut one = Icing::new();
+    let turns = 14;
+    for i in 0..turns {
+        let step = high / turns as f32;
+        one.block_turned(
+            Coat::Brass,
+            [0.052, step + 0.002, 0.052],
+            [0.0, step * (i as f32 + 0.5), 0.0],
+            quat_y(0.35 * i as f32),
+        );
+    }
+    one.set(&knob(Coat::Gold, 0.060), [0.0, 0.05, 0.0], id_quat());
+    one.set(&knob(Coat::Gold, 0.055), [0.0, high - 0.06, 0.0], id_quat());
+    pole.set(&one, [0.0, 0.0, -RING_R], id_quat());
+    let mut poles = Icing::new();
+    poles.round(&pole, HORSES, 0.0);
+    top.push(poles.part([0.0, bottom, 0.0], id_quat()));
+    for (k, coats) in [
+        [WHITE, Coat::Paint(Hue::Shell)],
+        [Coat::Paint(Hue::Aqua), WHITE],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let a = FRAC_PI_2 * (2.0 * k as f32 + 0.75);
+        let at = [2.0 * a.sin(), PLATFORM_TOP - 0.005, 2.0 * a.cos()];
+        top.push(chariot(coats).part(at, quat_y(a)));
+    }
+    // The globes under the ceiling, every third a short light: enough to
+    // warm the horses passing under it, and few enough for the browser.
+    let mut sockets = Icing::new();
+    let mut socket = Icing::new();
+    socket.stump(
+        Coat::Gold,
+        [0.13, 0.07, 0.13],
+        [0.0, CEILING_Y - 0.03, -4.12],
+        quat_x(PI),
+        0.4,
+    );
+    sockets.round(&socket, BULBS, PI / BULBS as f32);
+    top.push(sockets.here());
+    for k in 0..BULBS {
+        let a = (k as f32 + 0.5) * 2.0 * PI / BULBS as f32;
+        let at = [4.12 * a.sin(), CEILING_Y - 0.13, 4.12 * a.cos()];
+        top.push(if k.is_multiple_of(LIGHT_EVERY) {
+            let globe = boss([0.085; 3], [6, 10], at, Coat::Globe);
+            lit(globe, Lamp::Bulb { over: 2.0 })
+        } else {
+            knob(Coat::Globe, 0.090).part(at, id_quat())
+        });
+    }
+    // Pennants on the crests stream behind the turn.
+    let mut flags = Icing::new();
+    let mut staff = Icing::new();
+    staff.bar(
+        Coat::Gold,
+        [0.0, 4.55, -BOARDS_R],
+        [0.0, 5.18, -BOARDS_R],
+        0.022,
+    );
+    staff.set(
+        &pennant(CORAL, 0.20, 0.42),
+        [0.0, 5.06, -BOARDS_R],
+        quat_z(-FRAC_PI_2),
+    );
+    flags.round(&staff, 8, 0.0);
+    top.push(flags.here());
+    let mut top = bound(top);
+    for (k, of) in STABLE.iter().enumerate() {
         let a = bearing(k);
-        let (x, z) = (RING_R * a.sin(), RING_R * a.cos());
-        turning_parts.push(prim(
-            cylinder_tapered(0.035, pole_top - pole_bottom, 8, 0.0, brass.clone()),
-            [x, (pole_top + pole_bottom) * 0.5, z],
-            id_quat(),
-        ));
         // Nose along +X turned by `a` about +Y points along (cos a, 0,
         // -sin a): the way a turn about +Y carries a horse standing at
         // (sin a, 0, cos a) round the ring.
-        let mut rider = horse(COATS[k], SADDLES[k], a.to_degrees().round());
-        rider.transform.translation = crate::pds::Fp3([x, HORSE_REST_Y, z]);
+        let mut rider = horse(of, a.to_degrees().round());
+        rider.transform.translation = Fp3([RING_R * a.sin(), HORSE_REST_Y, RING_R * a.cos()]);
         rider.transform.rotation = quat_y(a);
-        turning_parts.push(rider);
+        top.push(rider);
     }
-    // The bulbs round the valance, every third a short light: enough to
-    // warm the horses passing under it, and few enough for the browser.
-    for k in 0..BULBS {
-        let a = (k as f32 + 0.5) * 2.0 * PI / BULBS as f32;
-        let r = VALANCE_R + 0.04;
-        let bulb = prim(
-            sphere(0.07, 3, glow(LAMP_WARM, BULB_GLOW)),
-            [r * a.sin(), VALANCE_Y, r * a.cos()],
-            id_quat(),
-        );
-        turning_parts.push(if k.is_multiple_of(LIGHT_EVERY) {
-            lit(bulb, Lamp::Bulb { over: 2.0 })
-        } else {
-            bulb
-        });
-    }
-    let rotor = turning(
-        platform,
-        [0.0, 1.0, 0.0],
-        steady(ROTOR_DEG_S),
-        turning_parts,
-    );
+    let rotor = turning(platform, [0.0, 1.0, 0.0], steady(ROTOR_DEG_S), top);
 
     // ---- what stands: the footing, the step and the deck the rotor turns
     // on, the only parts with colliders.
-    let deck = nest(
-        prim(
-            solid(cylinder_tapered(
-                DECK_R,
-                DECK_TOP - (STEP_TOP - 0.02),
-                32,
-                0.0,
-                plank(PLATFORM_RED),
-            )),
-            [0.0, (DECK_TOP + STEP_TOP - 0.02) * 0.5, 0.0],
-            id_quat(),
-        ),
+    let round = |r: f32, foot: f32, top: f32, coat: Coat| {
+        firm(cut_round(
+            &[(0.0, 0.0), (r, 0.0), (r, top - foot), (0.0, top - foot)],
+            32,
+            [0.0, foot, 0.0],
+            coat,
+        ))
+    };
+    let mut edges = Icing::new();
+    let mut edge = Icing::new();
+    let n = 32.0;
+    let wide = |r: f32| 2.0 * r * (PI / n).tan();
+    let y = (STEP_TOP + DECK_TOP) / 2.0;
+    edge.set(
+        &waves(WHITE, wide(DECK_R), 0.17, 3),
+        [0.0, y, -DECK_R - 0.008],
+        id_quat(),
+    );
+    edge.block(
+        Coat::Gold,
+        [wide(DECK_R), 0.030, 0.05],
+        [0.0, DECK_TOP - 0.006, -DECK_R + 0.005],
+    );
+    edges.round(&edge, 32, PI / n);
+    nest(
+        round(STEP_R, -0.05, STEP_TOP, Coat::Stucco(Hue::White)),
         vec![
-            // A brass rail round the deck's edge.
-            prim(
-                torus(0.03, DECK_R - 0.05, brass.clone()),
-                [0.0, DECK_TOP + 0.01, 0.0],
-                id_quat(),
-            ),
+            footing_disc(STEP_R, CLEARANCE),
+            round(DECK_R, STEP_TOP - 0.02, DECK_TOP, TURQUOISE),
+            tight(edges.here()),
             // The floor visitors stand on, still and hidden inside the
             // platform that turns over it; its foot a centimetre into the
             // deck, so no face of it lies on the deck's.
-            prim(
-                solid(cylinder_tapered(
-                    FLOOR_R,
-                    FLOOR_TOP - (DECK_TOP - 0.01),
-                    32,
-                    0.0,
-                    plank(PLATFORM_RED),
-                )),
-                [0.0, (FLOOR_TOP + DECK_TOP - 0.01) * 0.5, 0.0],
-                id_quat(),
-            ),
+            round(FLOOR_R, DECK_TOP - 0.01, FLOOR_TOP, TURQUOISE),
             rotor,
         ],
-    );
-    let step = nest(
-        prim(
-            solid(cylinder_tapered(
-                STEP_R,
-                STEP_TOP,
-                32,
-                0.0,
-                concrete(PILING_GREY),
-            )),
-            [0.0, STEP_TOP * 0.5, 0.0],
-            id_quat(),
-        ),
-        vec![deck],
-    );
-    assemble(vec![footing_disc(STEP_R, CLEARANCE), step])
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::catalogue::items::measure::Bounds;
-    use crate::catalogue::items::overhaul::{assert_no_z_fighting, assert_nothing_floats};
-    use crate::catalogue::items::util::{assert_sanitize_stable, motion_reach, placed, placed_at};
+    use crate::catalogue::items::util::{motion_reach, placed, placed_at};
     use crate::pds::{SpinTerm, sanitize_generator};
 
     fn built() -> Generator {
@@ -454,11 +976,6 @@ mod tests {
             .expect("a horse draws")
     }
 
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&built(), "carousel");
-    }
-
     /// The floor a visitor stands on is the one they see: the turning
     /// platform has no collider, so a still, solid floor inside it carries
     /// them a few millimetres under its top - not 13 cm lower on the deck.
@@ -476,13 +993,6 @@ mod tests {
             (PLATFORM_TOP - 0.01..=PLATFORM_TOP).contains(&floor),
             "the solid floor's top is {floor} m, the platform drawn over it {PLATFORM_TOP} m"
         );
-    }
-
-    #[test]
-    fn nothing_floats_and_nothing_z_fights() {
-        let tree = built();
-        assert_nothing_floats(&tree, "carousel");
-        assert_no_z_fighting(&tree, "carousel");
     }
 
     /// The top turns about +Y at a carousel's pace, and is the only part

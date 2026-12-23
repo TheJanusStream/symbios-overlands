@@ -997,15 +997,6 @@ pub(in crate::catalogue::items) fn strut(
     )
 }
 
-/// Default clear spacing between balusters, in metres - see [`railing`].
-///
-/// Real balustrades run a 100 mm gap, which on a twelve-metre boardwalk is
-/// ninety-odd prims for a handrail. This is the coarsest pitch that still
-/// reads as *balusters* rather than as a ladder at the distance these props
-/// are seen from, and it is a parameter rather than a constant because a
-/// two-metre porch run wants a tighter one than a promenade does.
-pub(in crate::catalogue::items) const BALUSTER_PITCH: f32 = 0.42;
-
 /// An open railing: two horizontal rails, balusters between them, and a
 /// heavier post at each end (#972).
 ///
@@ -1021,7 +1012,10 @@ pub(in crate::catalogue::items) const BALUSTER_PITCH: f32 = 0.42;
 /// `from` and `to` are the ends of the run at the level it stands on (the
 /// deck top, the balcony slab); they must share a `y` and lie on a common `X`
 /// or `Z` axis, which is every railing in this family. `height` is measured
-/// from that level to the top of the handrail.
+/// from that level to the top of the handrail. `pitch` is the clear spacing
+/// between balusters: a real 100 mm gap is ninety-odd parts on a twelve-metre
+/// run, and 0.42 m is the coarsest that still reads as balusters rather than
+/// as a ladder at the distance these props are seen from.
 ///
 /// Returns a flat list, so the caller decides what it hangs off - normally
 /// [`nest`]ed under the deck it stands on, which is also what makes the

@@ -17,7 +17,7 @@ use bevy_symbios_audio::{
 
 use crate::catalogue::items::fx::{Emitter, node, patch, wired};
 use crate::pds::{
-    EmitterShape, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig, SovereignPuffConfig,
+    EmitterShape, Fp, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig, SovereignPuffConfig,
     SovereignTextureConfig,
 };
 
@@ -48,6 +48,35 @@ pub(super) fn road_dust(pos: [f32; 3], seed: u64) -> Generator {
             seed: (seed ^ 0x0D05_7000) as u32,
             color_base: Fp3([0.74, 0.70, 0.60]),
             color_shadow: Fp3([0.50, 0.46, 0.38]),
+            ..Default::default()
+        }),
+    }
+    .at(pos, seed)
+}
+
+/// A thread of grey smoke from a stove whose pipe is somebody's coffee pot.
+pub(super) fn stove_smoke(pos: [f32; 3], seed: u64) -> Generator {
+    Emitter {
+        shape: EmitterShape::Cone {
+            half_angle: Fp(0.12),
+            height: Fp(0.1),
+        },
+        rate: 6.0,
+        burst: 0,
+        max: 32,
+        life: (2.0, 3.6),
+        speed: (0.35, 0.7),
+        gravity: -0.04,
+        accel: [0.10, 0.12, 0.03],
+        drag: 0.4,
+        size: (0.14, 0.75),
+        start_color: [0.62, 0.58, 0.56, 0.34],
+        end_color: [0.66, 0.62, 0.60, 0.0],
+        blend: ParticleBlendMode::Alpha,
+        sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
+            seed: (seed ^ 0x57EA_0000) as u32,
+            color_base: Fp3([0.70, 0.66, 0.64]),
+            color_shadow: Fp3([0.44, 0.40, 0.40]),
             ..Default::default()
         }),
     }

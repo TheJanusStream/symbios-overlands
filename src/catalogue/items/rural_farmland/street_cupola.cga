@@ -1,0 +1,7 @@
+// A louvred cupola about (x, z), its foot at y, and a weather cock on it:
+// read after street_roofs.cga.
+
+Cup(x, y, z) --> Split(Z) { ~1: B(x - .75, y, z - .75, 1.5, 1.6, 1.5) | ~1: BR(x - .5, y + .55, z - .78, 1, .8, 1.56) | ~1: BR(x - .78, y + .55, z - .5, 1.56, .8, 1)
+    | ~1: CupR(x - .95, y + 1.4, z - .95) | ~1: Vane(x, y + 2.05, z) }
+CupR(x, y, z) --> Translate(x, y, z) Size(1.9, 1, 1.9) Roof(Pyramid, 40, overhang=0) { Slope: Lid }
+Vane(x, y, z) --> when(Depth > 14): NIL | else: Split(Z) { ~1: CR(x, y, z, .03, .55, 0) | ~1: SC(3, x, y + .5, z, .85, .75, 10) }

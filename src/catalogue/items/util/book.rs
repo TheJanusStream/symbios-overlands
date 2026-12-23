@@ -13,15 +13,21 @@ use crate::pds::{
 
 use super::build::{aim_y, id_quat, prim, quat_mul};
 use super::shapes::{plus, turned};
+use super::tight::LIST;
 
 /// The most bytes of rules in one book; the sanitiser cuts a grammar off a
 /// little later.
 const FULL: usize = 14_500;
+/// The same for books that are [`tightened`](mod@super::tight), which takes a
+/// third to a half off them: the first that leaves none over `LONGEST` is it.
+const ROOMY: [usize; 6] = [30_000, 27_000, 24_000, 21_000, 18_000, FULL];
+/// The longest a tightened grammar gets.
+const LONGEST: usize = 16_200;
 /// The most calls in one list of a book, under the parser's own limit.
 const LISTED: usize = 240;
 
 /// The words of a rule: a name, a quoted text, or a sign.
-fn words(rule: &str) -> Vec<&str> {
+pub(super) fn words(rule: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut rest = rule;
     while let Some(first) = rest.chars().next() {
@@ -66,6 +72,9 @@ struct Book {
     round: Vec<String>,
     /// Whether it holds walls as well.
     firm: bool,
+    /// Whether [`tight`](mod@super::tight) goes over it: its pages lie on each
+    /// other as a smith's lists do, and no place counts its own number off.
+    thin: bool,
 }
 
 impl Book {
@@ -143,16 +152,26 @@ impl Book {
         name_now
     }
 
+    /// What a rule of a page starts with, and how a call of it is written.
+    fn step(&self) -> [&'static str; 2] {
+        if self.thin {
+            ["Translate(x,y,z)", "~1:"]
+        } else {
+            ["Translate(x-split.i,y,z)", "1:"]
+        }
+    }
+
     /// Call `rule` at `at`, turned by `turn`.
     fn place(&mut self, rule: &str, at: [f32; 3], turn: Fp4) {
+        let [step, one] = self.step();
         let call = if turn == id_quat() {
-            let by = self.name("(x,y,z)", &format!("Translate(x-split.i,y,z) {rule}"));
-            format!("1:{by}({})", numbers(&at))
+            let by = self.name("(x,y,z)", &format!("{step} {rule}"));
+            format!("{one}{by}({})", numbers(&at))
         } else {
             let Fp4([p, q, r, w]) = turn;
-            let does = format!("Translate(x-split.i,y,z) Rotate(w,p,q,r) {rule}");
+            let does = format!("{step} Rotate(w,p,q,r) {rule}");
             let by = self.name("(x,y,z,w,p,q,r)", &does);
-            format!("1:{by}({},{})", numbers(&at), turns(&[w, p, q, r]))
+            format!("{one}{by}({},{})", numbers(&at), turns(&[w, p, q, r]))
         };
         self.calls.push(call);
     }
@@ -179,16 +198,21 @@ impl Book {
         if let Some(narrower) = bit.rod {
             size = format!("{size},{}", numbers(&[narrower]));
         }
+        let [step, one] = self.step();
         let call = if turn == id_quat() {
-            let does = format!("Translate(x-split.i,y,z) {does}");
+            let does = format!("{step} {does}");
             let by = self.painted(&format!("(x,y,z,a,b,c{more})"), &coat, &does);
-            format!("1:{by}({},{size})", numbers(&at))
+            format!("{one}{by}({},{size})", numbers(&at))
         } else {
             let Fp4([p, q, r, w]) = turn;
-            let does = format!("Translate(x-split.i,y,z) Rotate(w,p,q,r) {does}");
+            let does = format!("{step} Rotate(w,p,q,r) {does}");
             let given = format!("(x,y,z,w,p,q,r,a,b,c{more})");
             let by = self.painted(&given, &coat, &does);
-            format!("1:{by}({},{},{size})", numbers(&at), turns(&[w, p, q, r]))
+            format!(
+                "{one}{by}({},{},{size})",
+                numbers(&at),
+                turns(&[w, p, q, r])
+            )
         };
         self.calls.push(call);
     }
@@ -204,15 +228,22 @@ impl Book {
         self.round.sort();
         let mut names = Vec::new();
         for (i, calls) in self.calls.chunks(LISTED).enumerate() {
-            let does = format!("Size({},1,1) Split(X) {{{}}}", calls.len(), calls.join("|"));
-            lists.push_str(&format!("\nPage{i}(n)-->Translate(-n,0,0) {does}"));
-            names.push(format!("1:Page{i}({i})"));
+            let calls = [calls.len().to_string(), calls.join("|")];
+            if self.thin {
+                lists.push_str(&format!("\nPage{i}-->{LIST}{{{}}}", calls[1]));
+                names.push(format!("~1:Page{i}"));
+            } else {
+                let does = format!("Size({},1,1) Split(X) {{{}}}", calls[0], calls[1]);
+                lists.push_str(&format!("\nPage{i}(n)-->Translate(-n,0,0) {does}"));
+                names.push(format!("1:Page{i}({i})"));
+            }
         }
-        let lot = format!(
-            "Lot-->Size({},1,1) Split(X) {{{}}}",
-            names.len(),
-            names.join("|")
-        );
+        let all = names.join("|");
+        let lot = if self.thin {
+            format!("Lot-->{LIST}{{{all}}}")
+        } else {
+            format!("Lot-->Size({},1,1) Split(X) {{{all}}}", names.len())
+        };
         let slot = |i: usize| char::from(b'A' + i as u8).to_string();
         let kind = GeneratorKind::Shape {
             grammar_source: lot + &lists + &self.rules,
@@ -374,17 +405,44 @@ fn ornament(part: &Generator, walls: bool) -> Option<[f32; 3]> {
 /// on each other, so a book says how much room its ornaments take up, and
 /// what may fall by itself - a gable - binds its own.
 pub(in crate::catalogue::items) fn bind(parts: Vec<Generator>) -> Vec<Generator> {
-    bound(parts, false)
+    bound(parts, false, FULL, false)
+}
+
+/// [`bind`] with the rules of every book, and of every drawing that hangs on
+/// a part, in fewer bytes ([`tight`](mod@super::tight)). The books are fuller for
+/// it, and there are fewer.
+pub(in crate::catalogue::items) fn bind_tight(parts: Vec<Generator>) -> Vec<Generator> {
+    let fits = |part: &Generator| match &part.kind {
+        GeneratorKind::Shape { grammar_source, .. } => grammar_source.len() <= LONGEST,
+        _ => true,
+    };
+    let tight = |full: usize| -> Vec<Generator> {
+        let books = bound(parts.clone(), false, full, true);
+        books.into_iter().map(super::tight::tight).collect()
+    };
+    let books = ROOMY.iter().map(|full| tight(*full));
+    let mut last = Vec::new();
+    for books in books {
+        last = books;
+        if last.iter().all(fits) {
+            break;
+        }
+    }
+    last
 }
 
 /// The same with the solid boxes too: what is built of many blocks is one
 /// mass, which stays when a town at war loses parts.
 pub(in crate::catalogue::items) fn bind_walls(parts: Vec<Generator>) -> Vec<Generator> {
-    bound(parts, true)
+    bound(parts, true, FULL, false)
 }
 
-fn bound(parts: Vec<Generator>, walls: bool) -> Vec<Generator> {
+fn bound(parts: Vec<Generator>, walls: bool, full: usize, thin: bool) -> Vec<Generator> {
     let known = |part: &Generator| ornament(part, walls);
+    let fresh = || Book {
+        thin,
+        ..Book::default()
+    };
     let spots: Vec<[f32; 3]> = parts.iter().filter_map(known).collect();
     if spots.len() < 2 {
         return parts;
@@ -429,15 +487,15 @@ fn bound(parts: Vec<Generator>, walls: bool) -> Vec<Generator> {
         };
         // What it shares with the open book costs nothing there, so only a
         // copy says whether it still fits.
-        let mut longer = books.last().cloned().unwrap_or_default();
+        let mut longer = books.last().cloned().unwrap_or_else(fresh);
         write(&mut longer);
-        if longer.long() <= FULL && longer.coats.len() <= 26 && !books.is_empty() {
+        if longer.long() <= full && longer.coats.len() <= 26 && !books.is_empty() {
             books.pop();
             books.push(longer);
         } else {
-            let mut fresh = Book::default();
-            write(&mut fresh);
-            books.push(fresh);
+            let mut next = fresh();
+            write(&mut next);
+            books.push(next);
         }
     }
     out.extend(books.into_iter().map(|book| book.closed(home, room)));

@@ -1,0 +1,13 @@
+// The season's round gables (street_season.rs, `season_rules!`),
+// read after street_season.cga.
+
+R(ax,ay,az,bx,by,bz,r) --> Translate(ax,ay,az) RT(bx - ax,by - ay,bz - az,r)
+RT(x,y,z,r) --> RL(x,y,z,sqrt(x*x + y*y + z*z),r)
+RL(x,y,z,l,r) --> Rotate(l + y,z,0,-x) Translate(-r,0,-r) Size(2*r,l,2*r) I("Tube")
+// a white roll about half a plate a wide each side and b high, t thick
+Rim(x,y,z,a,b,t) --> Mat("White") Split(Z) { ~1:RmH(x,y,z,a,b,t)|~1:RmH(x,y,z,-a,b,t) }
+RmH(x,y,z,a,b,t) --> Split(Z) { ~1:RmS(x,y,z,a,0,a*.924,b*.383,t)|~1:RmS(x,y,z,a*.924,b*.383,a*.707,b*.707,t)|~1:RmS(x,y,z,a*.707,b*.707,a*.383,b*.924,t)|~1:RmS(x,y,z,a*.383,b*.924,0,b,t) }
+RmS(x,y,z,p,q,u,v,t) --> R(x + p*1.05 - u*.05,y + q*1.05 - v*.05,z,x + u*1.05 - p*.05,y + v*1.05 - q*.05,z,t)
+
+// -- a round gable: the wall, a white roll about it, a shell, a spike --
+Gab(x,y,a,b) --> Split(Z) { ~1:HE(x,y,-.14,a,b)|~1:HE(x,y,-.42,a,b)|~1:Rim(x,y,-.27,a,b,.19)|~1:Shl(x,y + b*.12,-.125,b*.7)|~1:BW(x - a - .25,y - .03,-.44,2*a + .5,.2,.4)|~1:CG(x,y + b*1.04,-.27,.07*b,.5*b,.9) }

@@ -1,0 +1,7 @@
+// The gables that a front of the farm street ends in, read after
+// street_gables.cga: one great gable w wide, or two; j picks the quilt
+// square, h is the walls' height, d the house's depth.
+
+CrG(j, h, w, d) --> Split(Z) { ~1: Gam(0, h, w, d) | ~1: Q(j, w/2, h + w*.19, .01, w*.2) | ~1: Beak(w/2, h + w*.4555, max(.2, w*.165 - 1.8))
+    | ~1: Gwin(w*.23, h + .5) | ~1: Gwin(w*.77, h + .5) }
+CrT(j, h, w, d) --> Split(Z) { ~1: Gam(0, h, w/2, d) | ~1: Gam(w/2, h, w/2, d) | ~1: Q(j, w/4, h + w*.11, .01, w*.12) | ~1: Q(j + 1, w*.75, h + w*.11, .01, w*.12) }

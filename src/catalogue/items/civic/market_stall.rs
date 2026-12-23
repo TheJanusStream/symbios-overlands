@@ -159,7 +159,7 @@ fn metal(color: [f32; 3], roughness: f32) -> SovereignMaterialSettings {
 
 /// Boards `width` metres wide with their grain along the face. No stagger:
 /// it cuts each board into thirds, which is what made the old counter read
-/// as brick (`util::bonded_siding`).
+/// as brick (`util::upright_boards`).
 fn boards(color: [f32; 3], width: f32) -> SovereignMaterialSettings {
     SovereignMaterialSettings {
         base_color: Fp3(color),

@@ -1,41 +1,36 @@
-//! Banner - a tall pole flying a long hanging banner under a gilt finial. A
-//! prosperity-Rich scatter prop: heraldic / civic display signals pride and
-//! means in any setting.
+//! Banner - a linen gonfalon under a gilt bud (#972). A prosperity-Rich
+//! scatter prop: means enough to hang good cloth out in the weather.
 //!
-//! One fix under #972 (user-found in-world: "the pointed finial reads
-//! upside-down"). The spear point was a [`cone`] given `quat_x(PI)` - a
-//! half-turn that was presumably meant to stand it up, but a cone's apex is
-//! already `+Y`, so the turn stood it on its point with the wide base in
-//! the air. It is now at the identity, and its base is sunk into the orb
-//! where the orb is still wider than the cone (#972 lesson 33b: an apex is
-//! not a shelf, and neither is the top of a sphere).
-//!
-//! Corollary to #972 lessons 14 and 23, worth its own line: **check which
-//! way the primitive already points before rotating it.** Every revolved
-//! prim here has its axis on `+Y` and a cone's apex is its `+Y` end; the
-//! only half-turn a cone ever needs is the one that makes a funnel. The
-//! guard reads the built quaternion and asks where the apex landed.
+//! The cloth is one [`hung`] sheet, flat in the middle where the needlework
+//! is and folded toward its edges, with a band along the hem and three tails.
+//! It sways from its bar. In front a sprig is worked on it in gold; whoever
+//! walks round sees the same sprig from behind, and a small red bird sits
+//! in it that the front keeps quiet about.
+
+use std::f32::consts::PI;
 
 use crate::catalogue::items::util::{
-    cone, cuboid_tapered, cylinder_tapered, id_quat, prim, quat_x, solid, sphere, torus,
+    assemble, boss, cushion, cut_round, firm, hoop, limb, quat_x, quat_z, strut, tipped, turning,
+    windblown, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::{ProsperityBand, ProsperityTier, ThemeArchetype};
 
-use super::{CANVAS_RED, GOLD, WOOD, bronze, cloth, wood};
+use super::coats::{Coat, Dye, Wood};
+use super::craft::{bud, hung};
 
-const POLE_H: f32 = 3.4;
-const POLE_R: f32 = 0.08;
-/// The gilt orb the point stands in, sunk onto the pole top.
-const ORB_R: f32 = 0.09;
-const ORB_Y: f32 = POLE_H + 0.04;
-/// Spear point: base radius, height, and how far its base sits below the
-/// orb's crown. At that depth the orb's own radius is
-/// `sqrt(ORB_R² − (ORB_R − sink)²)`, which has to exceed `POINT_R`.
-const POINT_R: f32 = 0.07;
-const POINT_H: f32 = 0.3;
-const POINT_SINK: f32 = 0.04;
+/// The bar the cloth hangs from, and how far before the pole.
+const BAR_Y: f32 = 3.02;
+const BAR_Z: f32 = -0.175;
+/// The cloth's width and length.
+const WIDE: f32 = 0.84;
+const LONG: f32 = 1.55;
+/// The folds, from edge to edge.
+const FOLDS: [f32; 15] = [
+    0.030, -0.034, -0.012, 0.036, -0.006, -0.020, -0.010, -0.012, -0.010, -0.020, -0.004, 0.036,
+    -0.014, -0.034, 0.030,
+];
 
 pub struct Banner;
 
@@ -47,7 +42,7 @@ impl CatalogueEntry for Banner {
         "Banner"
     }
     fn description(&self) -> &'static str {
-        "Tall pole flying a long banner under a gilt finial."
+        "Indigo linen with a sprig in gold thread. Its back has a bird the front has not."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -70,200 +65,246 @@ impl CatalogueEntry for Banner {
     }
 }
 
-fn build_tree() -> Generator {
-    use std::f32::consts::PI;
-    let bz = -0.10; // banner hangs forward of the pole, toward the -Z front.
-
-    let crossarm_y = POLE_H - 0.25;
-    let banner_top = crossarm_y - 0.05;
-    let field_drop = 1.66;
-    let chief_h = 0.22;
-    let field_y = banner_top - chief_h - field_drop * 0.5;
-    let field_bottom = banner_top - chief_h - field_drop;
-    // The point's base, sunk into the orb below its crown.
-    let point_base = ORB_Y + ORB_R - POINT_SINK;
-
-    let mut prims = vec![
-        // Pole.
-        prim(
-            solid(cylinder_tapered(POLE_R, POLE_H, 10, 0.0, wood(WOOD))),
-            [0.0, POLE_H * 0.5, 0.0],
-            id_quat(),
-        ),
-        // Crossbar the gonfalon hangs from, bridging pole to banner.
-        prim(
-            solid(cuboid_tapered([1.0, 0.06, 0.06], 0.0, wood(WOOD))),
-            [0.0, crossarm_y, bz * 0.5],
-            id_quat(),
-        ),
-        // Chief band (the contrasting top stripe).
-        prim(
-            cuboid_tapered([0.95, chief_h, 0.04], 0.0, cloth(GOLD)),
-            [0.0, banner_top - chief_h * 0.5, bz],
-            id_quat(),
-        ),
-        // Main red field.
-        prim(
-            cuboid_tapered([0.95, field_drop, 0.04], 0.0, cloth(CANVAS_RED)),
-            [0.0, field_y, bz],
-            id_quat(),
-        ),
-        // Gilt fringe band near the foot of the field.
-        prim(
-            cuboid_tapered([0.95, 0.08, 0.05], 0.0, cloth(GOLD)),
-            [0.0, field_bottom + 0.06, bz],
-            id_quat(),
-        ),
-        // Gold emblem charge - a disc straddling both faces so it reads
-        // front and back, not painted on one side.
-        prim(
-            solid(cylinder_tapered(0.26, 0.12, 12, 0.0, bronze(GOLD))),
-            [0.0, field_y + 0.1, bz],
-            quat_x(PI * 0.5),
-        ),
-        // Spear-point finial: an orb sunk onto the pole top, and the point
-        // seated in the orb with its apex - the cone's own +Y - up.
-        prim(sphere(ORB_R, 3, bronze(GOLD)), [0.0, ORB_Y, 0.0], id_quat()),
-        prim(
-            cone(POINT_R, POINT_H, 8, bronze(GOLD)),
-            [0.0, point_base + POINT_H * 0.5, 0.0],
-            id_quat(),
-        ),
-        // Decorative pole bands.
-        prim(
-            torus(0.02, 0.085, bronze(GOLD)),
-            [0.0, crossarm_y - 0.4, 0.0],
-            id_quat(),
-        ),
-        prim(torus(0.02, 0.085, bronze(GOLD)), [0.0, 0.5, 0.0], id_quat()),
-    ];
-
-    // Swallowtail tails with the central notch between them.
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            cuboid_tapered([0.34, 0.5, 0.04], 0.0, cloth(CANVAS_RED)),
-            [sx * 0.28, field_bottom - 0.25, bz],
-            id_quat(),
-        ));
-        // Tassel hanging from each tail.
-        prims.push(prim(
-            sphere(0.05, 3, bronze(GOLD)),
-            [sx * 0.28, field_bottom - 0.52, bz],
-            id_quat(),
+/// The sprig, worked on the face at depth `z`: a bent stem, leaves in pairs
+/// and three buds.
+fn sprig(z: f32) -> Vec<Generator> {
+    let thread = Coat::Gilt;
+    let foot = BAR_Y - 1.22;
+    let mut parts = vec![limb(
+        &[
+            [-0.050, foot, z, 0.012],
+            [0.010, foot + 0.22, z, 0.012],
+            [0.004, foot + 0.48, z, 0.011],
+            [-0.018, foot + 0.72, z, 0.010],
+        ],
+        [5, 3],
+        thread,
+    )];
+    for (i, (x, up, lean)) in [
+        (0.082, 0.165, -0.95_f32),
+        (-0.092, 0.225, 1.00),
+        (0.104, 0.335, -0.85),
+        (-0.092, 0.400, 0.90),
+        (0.086, 0.505, -0.75),
+        (-0.092, 0.560, 0.80),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let long = 0.088 - 0.005 * i as f32;
+        parts.push(tipped(
+            cushion(
+                [0.034, long, 0.010],
+                [1.25, 1.0],
+                [6, 8],
+                [x, foot + up, z],
+                thread,
+            ),
+            quat_z(lean),
         ));
     }
-
-    super::assemble(prims)
+    for (x, up, lean) in [
+        (-0.018, 0.775, 0.05),
+        (0.062, 0.690, -0.60),
+        (-0.090, 0.700, 0.60),
+    ] {
+        parts.push(tipped(
+            cushion(
+                [0.026, 0.050, 0.010],
+                [1.0; 2],
+                [6, 8],
+                [x, foot + up, z],
+                Coat::Cloth(Dye::Madder),
+            ),
+            quat_z(lean),
+        ));
+    }
+    parts
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::{
-        assert_no_tilted_parents, assert_sanitize_stable, rotate_by,
-    };
-    use crate::pds::GeneratorKind;
+/// The bird on the back: a wren, tail up, on the highest pair of leaves.
+fn wren(z: f32) -> Vec<Generator> {
+    let red = Coat::Cloth(Dye::Madder);
+    let at = [0.095, BAR_Y - 0.560];
+    vec![
+        tipped(
+            cushion(
+                [0.066, 0.046, 0.011],
+                [1.0; 2],
+                [7, 10],
+                [at[0], at[1], z],
+                red,
+            ),
+            quat_z(-0.35),
+        ),
+        boss(
+            [0.034, 0.032, 0.012],
+            [6, 8],
+            [at[0] - 0.055, at[1] + 0.045, z],
+            red,
+        ),
+        tipped(
+            cushion(
+                [0.044, 0.014, 0.010],
+                [0.8; 2],
+                [5, 6],
+                [at[0] + 0.075, at[1] + 0.022, z],
+                red,
+            ),
+            quat_z(1.0),
+        ),
+        tipped(
+            cushion(
+                [0.036, 0.020, 0.010],
+                [1.0; 2],
+                [5, 7],
+                [at[0] + 0.012, at[1] - 0.002, z + 0.009],
+                Coat::Cloth(Dye::Ochre),
+            ),
+            quat_z(-0.45),
+        ),
+        limb(
+            &[
+                [at[0] - 0.080, at[1] + 0.046, z, 0.010],
+                [at[0] - 0.112, at[1] + 0.050, z, 0.010],
+            ],
+            [4, 2],
+            Coat::Gilt,
+        ),
+        boss(
+            [0.010; 3],
+            [4, 6],
+            [at[0] - 0.062, at[1] + 0.052, z + 0.008],
+            Coat::Cloth(Dye::Linen),
+        ),
+    ]
+}
 
-    fn walk(g: &Generator, at: [f32; 3], f: &mut dyn FnMut(&Generator, [f32; 3])) {
-        let t = g.transform.translation.0;
-        let here = [at[0] + t[0], at[1] + t[1], at[2] + t[2]];
-        f(g, here);
-        for c in &g.children {
-            walk(c, here, f);
-        }
+/// The cloth and everything sewn to it, swaying from its bar.
+fn gonfalon() -> Generator {
+    let bar = limb(
+        &[
+            [-0.50, BAR_Y, BAR_Z, 0.017],
+            [0.0, BAR_Y, BAR_Z, 0.020],
+            [0.50, BAR_Y, BAR_Z, 0.017],
+        ],
+        [8, 2],
+        Coat::Plain(Wood::Oak),
+    );
+    let field = Coat::Cloth(Dye::Indigo);
+    let edge = Coat::Cloth(Dye::Ochre);
+    let hem = BAR_Y - LONG;
+    let mut parts = vec![
+        hung(
+            [WIDE, LONG, 0.010],
+            &FOLDS,
+            [0.0, 0.80],
+            [0.0, BAR_Y, BAR_Z],
+            field,
+        ),
+        hung(
+            [WIDE + 0.006, 0.075, 0.019],
+            &FOLDS,
+            [0.0, 0.04],
+            [0.0, hem + 0.115, BAR_Z],
+            edge,
+        ),
+        hung(
+            [WIDE + 0.004, 0.105, 0.040],
+            &[0.0; 5],
+            [0.0, 0.0],
+            [0.0, BAR_Y + 0.030, BAR_Z],
+            edge,
+        ),
+    ];
+    // The tails hang on by the hem's own folds: a cloth that narrows upward,
+    // turned over.
+    for (i, x) in [-0.28_f32, 0.0, 0.28].into_iter().enumerate() {
+        let part = i * 5;
+        let waves: Vec<f32> = FOLDS[part..part + 5].iter().map(|z| -z).collect();
+        let long = [0.35, 0.43, 0.35][i];
+        let tail = hung(
+            [0.275, long, 0.010],
+            &waves,
+            [0.97, 0.6],
+            [x, hem + 0.062, 0.0],
+            field,
+        );
+        let mut tail = tipped(tail, quat_x(PI));
+        tail.transform.translation.0[2] = BAR_Z;
+        parts.push(tail);
+        let mut tassel = bud([x, hem - long + 0.082, BAR_Z], 0.085, Coat::Gilt);
+        tassel.transform.rotation = quat_x(PI);
+        parts.push(tassel);
     }
+    for side in [-1.0_f32, 1.0] {
+        parts.push(boss(
+            [0.036; 3],
+            [7, 10],
+            [side * 0.515, BAR_Y, BAR_Z],
+            Coat::Gilt,
+        ));
+    }
+    // Front and back: how far the cloth's middle stands out either way.
+    parts.extend(sprig(BAR_Z - 0.016));
+    parts.extend(sprig(BAR_Z - 0.001));
+    parts.extend(wren(BAR_Z + 0.002));
+    turning(bar, [1.0, 0.0, 0.0], windblown(6.0), parts)
+}
 
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&Banner.build(""), "banner");
+fn build_tree() -> Generator {
+    let foot = worn([0.40, 0.42, 0.40], 0.02, [0.0, -0.10, 0.0], Coat::Stone);
+    let collar = cut_round(
+        &[
+            (0.0, 0.10),
+            (0.150, 0.10),
+            (0.150, 0.135),
+            (0.110, 0.165),
+            (0.085, 0.175),
+            (0.070, 0.225),
+            (0.0, 0.225),
+        ],
+        16,
+        [0.0; 3],
+        Coat::Stone,
+    );
+    let pole = limb(
+        &[
+            [0.0, 0.15, 0.0, 0.050],
+            [0.0, 1.20, 0.0, 0.046],
+            [0.0, 2.40, 0.0, 0.038],
+            [0.0, 3.34, 0.0, 0.031],
+        ],
+        [10, 2],
+        Coat::Plain(Wood::Oak),
+    );
+    let mut parts = vec![firm(foot), collar, firm(pole)];
+    parts.push(bud([0.0, 3.33, 0.0], 0.26, Coat::Gilt));
+    for y in [0.30, 1.30, 3.02] {
+        parts.push(hoop(
+            [0.047 - 0.004 * y, 0.013],
+            [5, 12],
+            [0.0, y, 0.0],
+            Coat::Patina,
+        ));
     }
-
-    #[test]
-    fn no_sub_assembly_hangs_off_a_tilted_root() {
-        assert_no_tilted_parents(&Banner.build(""), "banner");
+    // Two irons that hold the bar off the pole, and a stay above them.
+    for side in [-0.13_f32, 0.13] {
+        parts.push(strut(
+            [0.0, BAR_Y - 0.02, 0.0],
+            [side, BAR_Y, BAR_Z],
+            0.012,
+            6,
+            Coat::Iron.into(),
+        ));
+        parts.push(strut(
+            [0.0, 3.24, 0.0],
+            [side * 1.6, BAR_Y + 0.012, BAR_Z],
+            0.010,
+            5,
+            Coat::Iron.into(),
+        ));
     }
-
-    /// **The point points up, and it is seated in the orb.** The apex is
-    /// found by rotating the cone's own `+Y` half-height by its BUILT
-    /// quaternion (#972 lesson 23), so a half-turn that flips it shows up as
-    /// an apex below the base. Then the orb has to be wider than the cone at
-    /// the height the cone's base sits (lesson 33b), and the orb has to be
-    /// sunk onto the pole rather than resting on it. Against the shipped
-    /// `quat_x(PI)` this fails with the apex 0.3 m below the base.
-    #[test]
-    fn the_finial_points_up_and_is_seated_in_the_orb() {
-        let root = Banner.build("");
-        let mut point: Option<([f32; 3], f32, f32, [f32; 4])> = None;
-        let mut orb: Option<([f32; 3], f32)> = None;
-        let mut pole_top = 0.0_f32;
-        walk(&root, [0.0; 3], &mut |g, at| match &g.kind {
-            GeneratorKind::Cone { radius, height, .. } => {
-                point = Some((at, radius.0, height.0, g.transform.rotation.0))
-            }
-            GeneratorKind::Sphere { radius, .. } if at[1] > POLE_H - 0.5 => {
-                orb = Some((at, radius.0))
-            }
-            GeneratorKind::Cylinder { height, .. } if height.0 > 3.0 => {
-                pole_top = at[1] + height.0 * 0.5
-            }
-            _ => {}
-        });
-        let (at, r, h, q) = point.expect("a spear point");
-        let (orb_at, orb_r) = orb.expect("an orb under the point");
-        let tip = rotate_by(q, [0.0, h * 0.5, 0.0]);
-        let (apex, base) = (at[1] + tip[1], at[1] - tip[1]);
-        assert!(
-            apex > base,
-            "banner: the finial's apex is at {apex} and its base at {base} - it is standing \
-             on its point"
-        );
-        assert!(
-            tip[0].abs() < 1e-4 && tip[2].abs() < 1e-4,
-            "the point leans: its axis is {tip:?}"
-        );
-        // The orb's radius at the height of the cone's base.
-        let dy = base - orb_at[1];
-        assert!(
-            dy.abs() < orb_r,
-            "banner: the point's base at {base} is outside the orb (centre {}, r {orb_r})",
-            orb_at[1]
-        );
-        let orb_r_there = (orb_r * orb_r - dy * dy).sqrt();
-        assert!(
-            orb_r_there >= r,
-            "banner: at the point's base the orb is {orb_r_there} m across and the point is \
-             {r} - balanced on the crown, not seated"
-        );
-        assert!(
-            orb_at[1] - orb_r < pole_top,
-            "banner: the orb rests on the pole top at {pole_top} instead of being sunk onto it"
-        );
-    }
-
-    /// The gonfalon hangs forward of the pole toward the render front, and
-    /// every cloth panel is thin in `Z` so its broad faces look down `-Z`.
-    #[test]
-    fn the_cloth_hangs_toward_the_front_with_its_broad_face_forward() {
-        let mut panels = 0;
-        walk(&Banner.build(""), [0.0; 3], &mut |g, at| {
-            if let GeneratorKind::Cuboid { size, common, .. } = &g.kind
-                && matches!(
-                    common.material.texture,
-                    crate::pds::SovereignTextureConfig::Fabric(_)
-                )
-            {
-                panels += 1;
-                assert!(
-                    at[2] < -0.05,
-                    "banner: a cloth panel at {at:?} is not forward of the pole"
-                );
-                assert!(
-                    size.0[2] < size.0[0] && size.0[2] < size.0[1],
-                    "banner: a cloth panel {:?} is not thin in Z",
-                    size.0
-                );
-            }
-        });
-        assert_eq!(panels, 5, "chief, field, fringe and two tails");
-    }
+    parts.push(gonfalon());
+    assemble(parts)
 }

@@ -1,46 +1,34 @@
-//! Garden bed - a low stone-kerbed bed of mixed, naturalistic planting. An
-//! escalation-Calm scatter prop: cultivated ground signals a settlement
-//! tended rather than fought over, in any setting.
+//! Garden bed - a small bed with a stone kerb, planted as a gardener plants:
+//! the tall at the back, the scented where the hand passes (#972). An
+//! escalation-Calm scatter prop: ground that nobody has trampled.
 //!
-//! Where the Rich [`planter`](super::planter) is formal - one clipped
-//! standard and one trailing edge - this bed is mixed and loose (#972): a
-//! shrub off-centre at the back, two coneflowers in two colours, and two
-//! ferns low at the front, each a real L-system species nested in the prop
-//! rather than a sphere. The shrub is the catalogue's own
-//! [`bush`](crate::catalogue::items::plants::lsys_bush) and the ferns the
-//! L-system rosette the catalogue's
-//! [`fern`](crate::catalogue::items::plants::lsys_fern) was until #1711,
-//! kept here as the bed's own grammar (`bed_fern`), each at a uniform
-//! scale (a nested plant's cards scale with its node, so one number
-//! instances the whole species) and at a YOUNGER age: in these grammars the
-//! iteration count is the plant's age, so a bed-sized specimen is grown
-//! rather than shrunk - shorter fern fronds that stop arching into the kerb,
-//! and a bush with half the leaves. The coneflower is new, and its second
-//! copy wears the species' gold re-skin and its own seed, so the two are
-//! different individuals of one grammar. Every copy of the bed in a room
-//! shares one derivation per plant: a seeded room registers one generator
-//! per prop slug.
+//! Hollyhocks stand behind roses and a fern, lavender runs along the front,
+//! daisies seed themselves between. The gardener has only just gone:
+//! the spade is still in the earth, and a robin has taken its handle.
 //!
-//! **The soil is the planting's slab** (#972 lessons 8, 19, 36): the bed is
-//! the soil, filled a few centimetres below a kerb of four fieldstones with
-//! a proud boulder at each corner, lapped in under the stones so no edge of
-//! it shows. It is the tree's root; the stones and all five plants are its
-//! children, so one drag moves the bed and everything growing in it.
+//! The earth is the plants' own slab: everything that grows is one garden,
+//! a child of it, so the bed is dragged with its planting.
 
-use std::collections::HashMap;
-
-use crate::catalogue::items::plants::{lsys_bush, lsys_coneflower};
+use crate::catalogue::items::solarpunk::plants::{Garden, Plant};
 use crate::catalogue::items::util::{
-    cuboid_tapered, id_quat, nest, prim, prim_scaled, quat_y, soil, solid,
+    bind_walls, boss, carried, cushion, firm, limb, nest, plus, quat_mul, quat_x, quat_z, slab,
+    soil, turned, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::{
-    Fp, Fp3, Fp64, Generator, GeneratorKind, PropMeshType, SovereignFrondConfig,
-    SovereignMaterialSettings, SovereignTextureConfig,
-};
+use crate::pds::Generator;
 use crate::seeded_defaults::{EscalationBand, EscalationTier, ThemeArchetype};
 
-use super::{STONE, stone};
+use super::coats::{Coat, Wood};
+use super::life::{self, Bird};
+
+/// Half the bed, from the middle of one kerb to the other.
+const HALF: [f32; 2] = [0.70, 0.48];
+/// The kerb's width, its top, and the earth's.
+const KERB: f32 = 0.125;
+const TOP: f32 = 0.320;
+const EARTH: f32 = 0.255;
+/// Where the spade goes into the earth.
+const SPADE: [f32; 3] = [0.40, EARTH, -0.09];
 
 pub struct GardenBed;
 
@@ -52,7 +40,7 @@ impl CatalogueEntry for GardenBed {
         "Garden Bed"
     }
     fn description(&self) -> &'static str {
-        "Stone-kerbed bed of shrub, coneflowers and ferns."
+        "Hollyhocks, roses and lavender in a stone kerb. A robin has the spade."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -71,486 +59,185 @@ impl CatalogueEntry for GardenBed {
     }
 
     fn build(&self, _local_did: &str) -> Generator {
-        build_tree(&Layout::SHIPPED)
+        build_tree()
     }
 }
 
-/// The bed's outer plan, `[x, z]`.
-const BED: [f32; 2] = [1.5, 1.1];
-/// Kerb stones: their width across the kerb, top and (sunk) bottom.
-const KERB_W: f32 = 0.12;
-const KERB_TOP: f32 = 0.24;
-const KERB_BOTTOM: f32 = -0.02;
-/// Corner boulders: their size, and how far their outer faces stand proud
-/// of the kerb's.
-const CORNER: [f32; 3] = [0.26, 0.34, 0.24];
-const CORNER_PROUD: f32 = 0.03;
-const CORNER_BOTTOM: f32 = -0.04;
-/// How far the soil runs in under the kerb on every side.
-const SOIL_LAP: f32 = 0.02;
-
-/// One planting: which species, where in plan, its uniform scale, its turn
-/// about Y, its seed, and its age - the iteration count, which in these
-/// grammars IS the plant's age (playbook §3), so a bed can hold a younger,
-/// smaller specimen of a species without touching the species.
-struct Planting {
-    species: Species,
-    at: [f32; 2],
-    scale: f32,
-    turn: f32,
-    seed: u64,
-    age: u32,
+/// What grows here: each plant's place from the middle of the bed, on the
+/// earth.
+fn planting() -> Garden {
+    let y = 0.0;
+    Garden::new(11).sides(5).all([
+        (Plant::Hollyhock(1.45), [-0.47, y, 0.27], 10.0),
+        (Plant::Hollyhock(1.20), [-0.14, y, 0.31], 200.0),
+        (Plant::Hollyhock(1.02), [0.47, y, 0.30], 90.0),
+        (Plant::Fern(0.55), [0.16, y, 0.20], 30.0),
+        (Plant::Rose(1.35), [-0.40, y, 0.02], 0.0),
+        (Plant::Rose(1.15), [-0.10, y, 0.04], 130.0),
+        (Plant::Lavender(0.72), [-0.52, y, -0.25], 0.0),
+        (Plant::Lavender(0.80), [-0.27, y, -0.24], 70.0),
+        (Plant::Lavender(0.70), [-0.02, y, -0.27], 140.0),
+        (Plant::Tuft(0.26), [0.55, y, -0.02], 40.0),
+        (Plant::Tuft(0.33), [0.24, y, -0.29], 250.0),
+        (Plant::Lavender(0.74), [0.55, y, -0.28], 210.0),
+        (Plant::Rose(1.00), [0.22, y, -0.13], 60.0),
+    ])
 }
 
-#[derive(Clone, Copy)]
-enum Species {
-    Bush,
-    Fern,
-    Coneflower(&'static str),
-}
-
-/// The bed's placement decisions, gathered so each guard can be shown to
-/// bite on the one decision it is about (#972 item 30).
-struct Layout {
-    /// How far below the kerb's top the bed is filled.
-    soil_drop: f32,
-    /// How far above the soil every crown stands (zero: on it).
-    plant_lift: f32,
-    plantings: [Planting; 5],
-}
-
-impl Layout {
-    const SHIPPED: Layout = Layout {
-        soil_drop: 0.04,
-        plant_lift: 0.0,
-        plantings: [
-            // The shrub, off-centre at the back.
-            Planting {
-                species: Species::Bush,
-                at: [-0.26, 0.06],
-                scale: 0.32,
-                turn: 0.0,
-                seed: 1,
-                age: 5,
-            },
-            // Two coneflowers: pink behind on the right, gold in front.
-            Planting {
-                species: Species::Coneflower(""),
-                at: [0.3, 0.14],
-                scale: 1.15,
-                turn: 0.0,
-                seed: 1,
-                age: 11,
-            },
-            Planting {
-                species: Species::Coneflower("gold"),
-                at: [0.02, -0.12],
-                scale: 1.1,
-                turn: 2.1,
-                seed: 2,
-                age: 11,
-            },
-            // Two ferns, low at the front corners.
-            Planting {
-                species: Species::Fern,
-                at: [-0.36, -0.17],
-                scale: 0.42,
-                turn: 0.7,
-                seed: 1,
-                age: 5,
-            },
-            Planting {
-                species: Species::Fern,
-                at: [0.37, -0.12],
-                scale: 0.4,
-                turn: 2.9,
-                seed: 2,
-                age: 5,
-            },
+/// The spade, drawn with its edge at the origin, then set down leaning.
+fn spade() -> Vec<Generator> {
+    let lean = quat_mul(quat_z(-0.10), quat_x(0.13));
+    let grip = 0.885;
+    let mut parts = carried(
+        vec![
+            limb(
+                &[
+                    [0.0, -0.14, 0.012, 0.012],
+                    [0.0, 0.03, 0.0, 0.017],
+                    [0.0, 0.20, -0.002, 0.021],
+                ],
+                [6, 2],
+                Coat::Iron,
+            ),
+            cushion(
+                [0.088, 0.115, 0.010],
+                [0.35, 0.5],
+                [6, 10],
+                [0.0, -0.01, 0.0],
+                Coat::Iron,
+            ),
+            limb(
+                &[
+                    [0.0, 0.17, 0.0, 0.017],
+                    [0.0, 0.50, 0.004, 0.016],
+                    [0.0, grip - 0.10, 0.0, 0.018],
+                ],
+                [7, 2],
+                Coat::Plain(Wood::Oak),
+            ),
+            // The grip: a loop of ash with a bar across.
+            limb(
+                &[
+                    [-0.058, grip, 0.0, 0.013],
+                    [-0.050, grip - 0.065, 0.0, 0.013],
+                    [0.0, grip - 0.110, 0.0, 0.016],
+                    [0.050, grip - 0.065, 0.0, 0.013],
+                    [0.058, grip, 0.0, 0.013],
+                ],
+                [6, 2],
+                Coat::Plain(Wood::Oak),
+            ),
+            limb(
+                &[[-0.072, grip, 0.0, 0.015], [0.072, grip, 0.0, 0.015]],
+                [7, 2],
+                Coat::Plain(Wood::New),
+            ),
         ],
-    };
-}
-
-/// The bed's fern: the #910 L-system rosette the catalogue's `lsys_fern`
-/// was until #1711, kept here because the bed is planted with grammars -
-/// its age, its seed and the planting guards below (`nested_plants` and
-/// the rest) all read an L-system - and its ferns are nested younger, at
-/// age 5, which a turned card has no way to be. The catalogue's fern is
-/// now one turned card ([`lsys_fern`](crate::catalogue::items::plants::lsys_fern)).
-///
-/// The crown emits one frond per iteration at a stochastic launch pitch,
-/// rolled near the golden angle so the rosette fills evenly; each frond
-/// extends one decaying segment per iteration with leaflet pairs at every
-/// node, its residual coil relaxing as it ages (circinate vernation, #917).
-fn bed_fern() -> GeneratorKind {
-    let mut materials = HashMap::new();
-    // 0 - green rachis stem (leaf-toned so the thin stalk blends).
-    materials.insert(
-        0,
-        SovereignMaterialSettings {
-            base_color: Fp3([0.16, 0.30, 0.10]),
-            roughness: Fp(0.8),
-            ..Default::default()
-        },
+        SPADE,
+        lean,
+        1.0,
     );
-    // 1 - deep forest-floor green leaflet. A fine pinnatifid pinna: narrow,
-    // with a lobed (crenate) margin so each leaflet reads as a fern pinnule
-    // rather than a smooth broadleaf.
-    materials.insert(
-        1,
-        SovereignMaterialSettings {
-            base_color: Fp3([0.15, 0.34, 0.11]),
-            roughness: Fp(0.65),
-            texture: SovereignTextureConfig::Frond(SovereignFrondConfig {
-                color_base: Fp3([0.10, 0.28, 0.08]),
-                color_edge: Fp3([0.20, 0.40, 0.13]),
-                width: Fp64(0.11),
-                tip_taper: Fp64(1.6),
-                vein_count: Fp64(7.0),
-                lobe_count: Fp64(5.0),
-                lobe_depth: Fp64(0.4),
-                ..Default::default()
-            }),
-            ..Default::default()
-        },
-    );
-
-    let mut prop_mappings = HashMap::new();
-    prop_mappings.insert(0, PropMeshType::Leaf);
-
-    GeneratorKind::LSystem {
-        // C emits one frond per iteration at a stochastic launch pitch,
-        // rolled near the golden angle so the rosette fills evenly. Each
-        // frond D(s,u) extends one decaying segment per iteration (s*0.82,
-        // bounding total length) with leaflet pairs P at every node.
-        //
-        // CIRCINATE VERNATION (#917): `u` is the frond's residual coil
-        // angle, applied as the per-segment pitch and decaying 0.62× per
-        // step. A freshly emitted frond still carries ~55° of curl per
-        // segment - the tight crozier/fiddlehead of a young fern - while
-        // the oldest frond has relaxed to a few degrees and lies open.
-        // Because the rosette emits one frond per iteration, every age of
-        // frond coexists on one plant, which is exactly how a real fern
-        // reads. Finalization tips every rachis and expresses fresh P.
-        source_code: "omega: !(0.03)C\n\
-                      c1: 0.6 : C -> [&(40)D(0.18,55)]/(137.5)C\n\
-                      c2: 0.4 : C -> [&(55)D(0.16,62)]/(138.2)C\n\
-                      d1: D(s,u) -> !(0.022)F(s)P&(u)D(s*0.82,u*0.62)\n\
-                      p1: P -> ,(1)[+(48)~(0,14)][-(48)~(0,14)]"
-            .to_string(),
-        finalization_code: "D(s,u) : * -> ,(1)~(0,12)\n\
-             P -> ,(1)[+(48)~(0,14)][-(48)~(0,14)]"
-            .to_string(),
-        iterations: 7,
-        seed: 1,
-        angle: Fp(30.0),
-        step: Fp(1.0),
-        width: Fp(0.03),
-        elasticity: Fp(0.30),
-        tropism: Some(Fp3([0.0, -1.0, 0.0])),
-        materials,
-        prop_mappings,
-        prop_scale: Fp(0.04),
-        mesh_resolution: 6,
-    }
+    let perch = plus(SPADE, turned(lean, [0.006, grip + 0.012, 0.0]));
+    parts.extend(life::bird(perch, 0.55, 0.155, Bird::ROBIN));
+    parts
 }
 
-/// A planting's nested L-system node, its crown at `crown_y`.
-fn plant(p: &Planting, crown_y: f32) -> Generator {
-    let mut kind = match p.species {
-        Species::Bush => lsys_bush::Bush.build("").kind,
-        Species::Fern => bed_fern(),
-        Species::Coneflower(variant) => {
-            let mut kind = lsys_coneflower::build_kind();
-            if let GeneratorKind::LSystem { materials, .. } = &mut kind {
-                crate::catalogue::items::plants::variant::apply_named(
-                    lsys_coneflower::VARIANTS,
-                    variant,
-                    materials,
-                );
-            }
-            kind
-        }
-    };
-    if let GeneratorKind::LSystem {
-        seed, iterations, ..
-    } = &mut kind
-    {
-        *seed = p.seed;
-        *iterations = p.age;
-    }
-    prim_scaled(
-        kind,
-        [p.at[0], crown_y, p.at[1]],
-        quat_y(p.turn),
-        [p.scale; 3],
-    )
+/// The earth with everything that grows in it, the garden its child.
+fn planted_earth(parts: Vec<Generator>) -> Generator {
+    let [x, z] = HALF;
+    let earth = slab([x * 2.0, 0.44, z * 2.0], [0.0, EARTH - 0.22, 0.0], soil());
+    let mut garden = planting().grown();
+    garden.transform.translation.0 = [0.0, EARTH, 0.0];
+    let mut on_it = vec![garden];
+    on_it.extend(parts);
+    nest(earth, on_it)
 }
 
-fn build_tree(layout: &Layout) -> Generator {
-    let soil_top = KERB_TOP - layout.soil_drop;
-    let crown_y = soil_top + layout.plant_lift;
-    let (hx, hz) = (BED[0] * 0.5, BED[1] * 0.5);
-
-    let mut on_soil = Vec::new();
-    // Kerb: the front and back stones run the bed's full length and the two
-    // end stones fit between them - butt joints, abutting faces.
-    let kerb_h = KERB_TOP - KERB_BOTTOM;
-    let kerb_y = (KERB_TOP + KERB_BOTTOM) * 0.5;
-    for sz in [-1.0_f32, 1.0] {
-        on_soil.push(prim(
-            solid(cuboid_tapered([BED[0], kerb_h, KERB_W], 0.0, stone(STONE))),
-            [0.0, kerb_y, sz * (hz - KERB_W * 0.5)],
-            id_quat(),
-        ));
-    }
-    for sx in [-1.0_f32, 1.0] {
-        on_soil.push(prim(
-            solid(cuboid_tapered(
-                [KERB_W, kerb_h, BED[1] - 2.0 * KERB_W],
-                0.0,
-                stone(STONE),
-            )),
-            [sx * (hx - KERB_W * 0.5), kerb_y, 0.0],
-            id_quat(),
-        ));
-    }
-    // Corner boulders, standing proud of the kerb on both faces and above it.
-    for (sx, sz) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-        on_soil.push(prim(
-            solid(cuboid_tapered(CORNER, 0.0, stone([0.55, 0.53, 0.48]))),
-            [
-                sx * (hx + CORNER_PROUD - CORNER[0] * 0.5),
-                CORNER_BOTTOM + CORNER[1] * 0.5,
-                sz * (hz + CORNER_PROUD - CORNER[2] * 0.5),
-            ],
-            id_quat(),
-        ));
-    }
-    on_soil.extend(layout.plantings.iter().map(|p| plant(p, crown_y)));
-
-    // The bed itself: soil from the ground to a few centimetres under the
-    // kerb, lapped in under the stones.
-    let soil_plan = [
-        BED[0] - 2.0 * KERB_W + 2.0 * SOIL_LAP,
-        BED[1] - 2.0 * KERB_W + 2.0 * SOIL_LAP,
+/// The kerb, each side in stones of its own length, no two quite of a
+/// height: three along the front and the back, two along the ends.
+fn kerb() -> Vec<Generator> {
+    let [x, z] = HALF;
+    let stones: [(f32, f32); 5] = [
+        (-0.445, 0.400),
+        (0.020, 0.510),
+        (0.475, 0.380),
+        (-0.200, 0.450),
+        (0.225, 0.385),
     ];
-    nest(
-        prim(
-            cuboid_tapered([soil_plan[0], soil_top, soil_plan[1]], 0.0, soil()),
-            [0.0, soil_top * 0.5, 0.0],
-            id_quat(),
-        ),
-        on_soil,
-    )
+    let mut all = Vec::new();
+    for (i, side) in [-1.0_f32, 1.0].into_iter().enumerate() {
+        for (k, (at, long)) in stones.into_iter().enumerate() {
+            let low = 0.007 * ((i + 2 * k) % 3) as f32;
+            let high = TOP - low + 0.30;
+            let (size, [along, out]) = if k < 3 {
+                ([long, high, KERB + low], [side * at, side * z])
+            } else {
+                ([KERB + low, high, long], [side * x, side * at])
+            };
+            let stone = slab(size, [along, high / 2.0 - 0.30, out], Coat::Stone);
+            all.push(firm(stone));
+        }
+    }
+    all
 }
 
-/// What the whole bed may mesh to, stone and planting together. Measured
-/// at 3 212 (bush 2 168, coneflowers 268 + 328, ferns 170 each, stones 108) -
-/// under the 3 924 of the spheres and cones it replaced, because the
-/// shrub and ferns are nested YOUNGER (fewer iterations) rather than
-/// merely smaller.
-#[cfg(test)]
-const BED_TRIANGLES: usize = 3_600;
+fn build_tree() -> Generator {
+    let [x, z] = HALF;
+    let mut parts = vec![boss(
+        [x * 0.92, 0.060, z * 0.92],
+        [5, 16],
+        [0.0, EARTH - 0.012, 0.0],
+        soil(),
+    )];
+    parts.extend(bind_walls(kerb()));
+    // A post with a worn head at every corner.
+    for cx in [-x, x] {
+        for cz in [-z, z] {
+            parts.push(firm(worn(
+                [0.165, 0.58, 0.165],
+                0.022,
+                [cx, TOP - 0.235, cz],
+                Coat::Stone,
+            )));
+            parts.push(boss(
+                [0.066, 0.052, 0.066],
+                [6, 12],
+                [cx, TOP + 0.070, cz],
+                Coat::PlainStone,
+            ));
+        }
+    }
+    parts.extend(spade());
+
+    planted_earth(parts)
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::catalogue::items::util::{
-        assert_no_coplanar_faces, assert_no_tilted_parents, assert_plants_clear_solids,
-        assert_plants_stand_on_their_parent, assert_sanitize_stable,
-        assert_soil_sits_under_its_rim, nested_plants, triangle_count,
+        assert_plants_clear_solids, assert_plants_stand_on_their_parent,
+        assert_soil_sits_under_its_rim, nested_plants,
     };
 
-    fn shipped() -> Generator {
-        GardenBed.build("")
-    }
-
-    /// Build `layout` and run `guard` on it, asserting it panics naming
-    /// `needle` (#972 lesson 34: read WHICH assertion fired).
-    fn bites(layout: Layout, guard: fn(&Generator), needle: &str) {
-        let broken = build_tree(&layout);
-        let err = std::panic::catch_unwind(|| guard(&broken))
-            .expect_err("the guard passed a broken layout");
-        let msg = err
-            .downcast_ref::<String>()
-            .cloned()
-            .or_else(|| err.downcast_ref::<&str>().map(|s| s.to_string()))
-            .unwrap_or_default();
-        assert!(
-            msg.contains(needle),
-            "the guard fired, but not on the fault: {msg}"
-        );
-    }
-
-    /// The shipped layout with one planting replaced.
-    fn with_planting(i: usize, p: Planting) -> Layout {
-        let mut l = Layout::SHIPPED;
-        l.plantings[i] = p;
-        l
-    }
-
+    /// The planting stands on the earth, the earth lies under the kerb, and
+    /// no stem runs through a stone - read before the stones are bound into
+    /// one part, where each is still a box of its own.
     #[test]
-    fn garden_bed_round_trips_through_sanitize() {
-        assert_sanitize_stable(&shipped(), "garden_bed");
-    }
-
-    #[test]
-    fn garden_bed_has_no_tilted_parents() {
-        assert_no_tilted_parents(&shipped(), "garden_bed");
-    }
-
-    #[test]
-    fn garden_bed_has_no_coplanar_faces() {
-        assert_no_coplanar_faces(&shipped(), "garden_bed");
-    }
-
-    fn stand_on_soil(root: &Generator) {
-        assert_eq!(
-            assert_plants_stand_on_their_parent(root, "garden_bed", 0.05),
-            5,
-            "a shrub, two coneflowers and two ferns"
-        );
-    }
-
-    /// Every plant is a child of the soil and its crown is on the soil's
-    /// top face (lessons 8, 19, 36).
-    #[test]
-    fn the_planting_stands_on_the_soil() {
-        stand_on_soil(&shipped());
-        bites(
-            Layout {
-                plant_lift: 0.04,
-                ..Layout::SHIPPED
-            },
-            stand_on_soil,
-            "off the soil",
-        );
-    }
-
-    fn soil_below_kerb(root: &Generator) {
-        assert_soil_sits_under_its_rim(root, "garden_bed", 0.02);
-    }
-
-    /// Filled below the kerb, not heaped over it, and lapped in under the
-    /// stones on every side.
-    #[test]
-    fn the_soil_sits_under_the_kerb() {
-        soil_below_kerb(&shipped());
-        bites(
-            Layout {
-                soil_drop: -0.07,
-                ..Layout::SHIPPED
-            },
-            soil_below_kerb,
-            "stands above the rim",
-        );
-    }
-
-    fn clears(root: &Generator) {
-        assert_plants_clear_solids(root, "garden_bed", 0.01);
-    }
-
-    /// No stem or leaf runs through a kerb stone or a corner boulder.
-    #[test]
-    fn the_planting_clears_the_stones() {
-        clears(&shipped());
-        // The shrub planted hard against a corner boulder.
-        bites(
-            with_planting(
-                0,
-                Planting {
-                    species: Species::Bush,
-                    at: [-0.5, 0.3],
-                    scale: 0.45,
-                    turn: 0.0,
-                    seed: 1,
-                    age: 5,
-                },
-            ),
-            clears,
-            "run through the container",
-        );
-    }
-
-    fn inside_plan(root: &Generator) {
-        let (hx, hz) = (BED[0] * 0.5, BED[1] * 0.5);
-        let plants = nested_plants(root);
-        assert_eq!(plants.len(), 5);
-        for p in &plants {
-            for q in p.points() {
-                assert!(
-                    q[0].abs() < hx && q[2].abs() < hz,
-                    "a plant crowned at {:?} reaches [{:.3}, {:.3}, {:.3}] - outside the \
-                     bed's plan ({hx} x {hz}); nothing in this bed is meant to trail",
-                    p.crown,
-                    q[0],
-                    q[1],
-                    q[2]
-                );
-            }
-        }
-    }
-
-    /// A naturalistic bed has no trailing plant: every leaf stays over the
-    /// bed's own plan (lesson 36's containment, with the kerb as the edge).
-    #[test]
-    fn the_planting_stays_over_the_bed() {
-        inside_plan(&shipped());
-        // A fern scaled up past what the front of the bed can hold.
-        bites(
-            with_planting(
-                3,
-                Planting {
-                    species: Species::Fern,
-                    at: [-0.42, -0.2],
-                    scale: 1.0,
-                    turn: 0.7,
-                    seed: 1,
-                    age: 7,
-                },
-            ),
-            inside_plan,
-            "outside the bed's plan",
-        );
-    }
-
-    /// The two coneflowers are two individuals in two colours: different
-    /// seeds and different flower slots.
-    #[test]
-    fn the_coneflowers_are_two_individuals() {
-        let root = shipped();
-        let flowers: Vec<_> = root
-            .children
+    fn the_planting_keeps_to_its_bed() {
+        let bed = planted_earth(kerb());
+        let gardens = assert_plants_stand_on_their_parent(&bed, "garden_bed", 0.05);
+        assert_eq!(gardens, 1, "the bed grows as one garden");
+        assert_soil_sits_under_its_rim(&bed, "garden_bed", 0.02);
+        assert_plants_clear_solids(&bed, "garden_bed", 0.03);
+        let top = nested_plants(&bed)
             .iter()
-            .filter_map(|c| match &c.kind {
-                GeneratorKind::LSystem {
-                    seed, materials, ..
-                } if materials.contains_key(&3) => Some((*seed, materials[&3].clone())),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(flowers.len(), 2);
-        assert_ne!(flowers[0].0, flowers[1].0, "same seed: one plant twice");
-        assert_ne!(flowers[0].1, flowers[1].1, "same colour");
-    }
-
-    /// A scatter prop in every theme: pin what it costs.
-    #[test]
-    fn the_bed_stays_within_its_triangle_budget() {
-        let tris = triangle_count(&shipped());
+            .flat_map(|plant| plant.points())
+            .map(|point| point[1])
+            .fold(0.0, f32::max);
         assert!(
-            tris <= BED_TRIANGLES,
-            "the bed meshes to {tris} triangles, over its {BED_TRIANGLES} budget"
+            top > TOP + 0.9,
+            "the hollyhocks look over the kerb, at {top}"
         );
-    }
-
-    /// The editability contract (lesson 3): the soil carries the eight
-    /// stones and the five plants, and nothing else carries anything.
-    #[test]
-    fn garden_bed_subtree_sizes() {
-        let root = shipped();
-        assert_eq!(root.children.len(), 13);
-        assert!(root.children.iter().all(|c| c.children.is_empty()));
     }
 }

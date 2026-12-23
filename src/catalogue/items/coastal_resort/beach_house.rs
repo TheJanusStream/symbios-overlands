@@ -1,175 +1,31 @@
-//! Beach house - a Coastal-Resort secondary. A pastel stucco bungalow raised
-//! on timber stilts above the tide line, with a railed veranda, shuttered
-//! windows over planted boxes, a lit front room and a ridged plank roof. The
-//! holiday let of the strip.
+//! Beach house - a resort secondary (#972): a villa somebody built with a
+//! first novel's money. Lemon boards and white fretwork, a round turret with
+//! a turquoise dome at one corner, a veranda under scalloped arches at the
+//! other and a balcony on the veranda. A sunburst fills the gable. Round the
+//! back are the kitchen's awning, a trellis in flower and a bicycle.
 //!
-//! Rebuilt as a shell under #972. Four faults, and the last is the one the
-//! guards were written for:
-//!
-//! 1. **The windows were slabs on a solid wall.** Two `Window`-textured
-//!    cuboids pinned to the stucco - the generator masks its panes away, so
-//!    each was a frame with holes onto the render behind it.
-//! 2. **The roof had a plateau.** `taper` 0.85 pinches a cuboid to a 15 % flat
-//!    top: a truncated wedge, not a ridge. At 0.99 it comes to a line, and the
-//!    gables it leaves are rendered like the walls.
-//! 3. **The railing was a plate.** One 0.5 m slab across seven metres on two
-//!    end posts, and only along the front - three sides of a deck 1.6 m off
-//!    the sand had nothing at all.
-//! 4. **The steps neither started nor finished anywhere.** Two treads at a
-//!    round `deck − 0.5` and `deck − 1.0`, floating 0.3 m clear of the deck's
-//!    front edge, with a half-metre drop off the top one and three quarters of
-//!    a metre off the bottom one to the sand. Every angle in a contact sheet
-//!    shows two plausible steps; none of them shows that you cannot use them.
+//! It looks to the water.
+
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 use crate::catalogue::items::fx::light::{Lamp, lit};
-use std::f32::consts::FRAC_PI_2;
-
+use crate::catalogue::items::steampunk::wrought::arc;
 use crate::catalogue::items::util::{
-    self, cuboid_tapered, cuboid_tapered_xz, cylinder_tapered, footing, glow, id_quat,
-    lit_interior, nest, plane, prim, quat_x, solid,
+    boss, cut_round, firm, footing, footing_disc, id_quat, nest, plus, quat_mul, quat_x, quat_y,
+    slab,
 };
-use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::generator::FaceKey;
-use crate::pds::{Generator, SovereignMaterialSettings};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::catalogue::{CatalogueEntry, Footprint, SitePreference, StructureRole};
+use crate::pds::{Fp3, Generator};
+use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
 
-use super::{
-    DECK_PALE, DECK_WOOD, GLASS_AQUA, LAMP_WARM, STEEL_GREY, pane_grid, plank, steel, stucco,
+use super::RESORT_BAND;
+use super::beach::{lemonade, oleander, palm, tub};
+use super::coats::{CORAL, Coat, Hue, TURQUOISE, WHITE};
+use super::domes::{Swell, dome, fringe, ring};
+use super::icing::{
+    Arch, Awning, Head, Icing, balustrade, bound, column, door, knob, lattice, rail, row, scallops,
+    shell, slope, steps, verge, window,
 };
-
-// --- Dimensions. Everything below derives from these. ----------------------
-
-/// Deck plan and how far the stilts carry it above the sand.
-const DECK_W: f32 = 7.2;
-const DECK_D: f32 = 6.2;
-const DECK_Y: f32 = 1.55;
-const DECK_T: f32 = 0.3;
-/// Top of the deck boards - the floor level, and the datum for everything
-/// above.
-const FLOOR: f32 = DECK_Y + DECK_T * 0.5;
-
-/// Bungalow plan and wall height above the floor.
-const W: f32 = 5.2;
-const D: f32 = 4.2;
-const WALL_H: f32 = 2.7;
-const WALL_T: f32 = 0.24;
-const WALL_TOP: f32 = FLOOR + WALL_H;
-/// The bungalow sits back on the deck, so the veranda is in front of it.
-const HOUSE_Z: f32 = 0.7;
-
-/// Outer face of the shore-facing wall - the `-Z` hero direction the render
-/// tool and the settlement placer both look down.
-const FRONT: f32 = HOUSE_Z - D * 0.5;
-const FRONT_MID: f32 = FRONT + WALL_T * 0.5;
-/// Glazing plane and the room panel behind it, inside the reveal.
-const GLAZE_Z: f32 = FRONT + WALL_T * 0.7;
-const ROOM_Z: f32 = FRONT + 0.6;
-/// Centre plane of proud trim - shutters, casings, window boxes.
-const TRIM_Z: f32 = FRONT - 0.05;
-
-/// Bay centres in X: window, door, window.
-const BAY_X: [f32; 3] = [-1.7, 0.0, 1.7];
-const DOOR_BAY: usize = 1;
-/// Window opening, and the door's.
-const WIN_W: f32 = 1.15;
-const WIN_H: f32 = 1.2;
-const WIN_SILL: f32 = 0.95;
-const DOOR_W: f32 = 1.0;
-const DOOR_H: f32 = 2.05;
-
-/// Ridge rise above the wall top, and the eaves overhang. There is no rake
-/// overhang: the gable triangle *is* the wall carried up, so it lands in the
-/// wall's own plane and the barge boards supply the overhang read.
-const RIDGE_RISE: f32 = 1.5;
-const EAVE_OVER: f32 = 0.55;
-/// The Z pinch that takes the roof to a ridge line. Not `1.0`: the record
-/// sanitiser clamps `taper` at 0.99, and a value it rewrites fails the
-/// entry's own round-trip guard rather than rendering differently.
-const RIDGE_TAPER: f32 = 0.99;
-
-/// Veranda rail height above the deck, and the clear width of the gap the
-/// steps land in - derived from the flight so the two cannot drift apart.
-const RAIL_H: f32 = 1.0;
-const STEP_W: f32 = 1.6;
-
-// --- Palette local to this entry. ------------------------------------------
-
-/// Pastel coral render of the bungalow walls - a brighter holiday-let plaster
-/// than the duskier hamlet sand, so it reads as a cheerful seaside cottage.
-const PASTEL_CORAL: [f32; 3] = [0.93, 0.79, 0.71];
-/// Painted teal shutters and trim against the coral walls.
-const TRIM_TEAL: [f32; 3] = [0.20, 0.50, 0.52];
-/// Window-box greenery.
-const PLANT_GREEN: [f32; 3] = [0.30, 0.46, 0.24];
-/// Front door paint - the one deeper note on the elevation.
-const DOOR_PAINT: [f32; 3] = [0.16, 0.38, 0.42];
-
-// --- Shared construction. --------------------------------------------------
-
-/// Pastel render laid in the wall's own frame, so the plaster's grain does
-/// not step at every wall break.
-fn render_mat(color: [f32; 3], center: [f32; 3], face: FaceKey) -> SovereignMaterialSettings {
-    let mut m = stucco(color);
-    m.uv_offset = util::face_uv_offset(face, center);
-    m
-}
-
-/// One rendered slab of the shell.
-fn wall(size: [f32; 3], center: [f32; 3], face: FaceKey) -> Generator {
-    prim(
-        solid(cuboid_tapered(
-            size,
-            0.0,
-            render_mat(PASTEL_CORAL, center, face),
-        )),
-        center,
-        id_quat(),
-    )
-}
-
-/// A proud painted board - shutter, casing, barge board, fascia. Always
-/// oversized against what it laps and always standing off the surface it
-/// laps, so it never shares a plane with its host.
-fn trim(size: [f32; 3], center: [f32; 3]) -> Generator {
-    prim(
-        solid(cuboid_tapered(
-            size,
-            0.0,
-            render_mat(TRIM_TEAL, center, FaceKey::SideNz),
-        )),
-        center,
-        id_quat(),
-    )
-}
-
-/// How far a glazing card oversails its opening on every edge (#972 lesson 7).
-const GLAZE_LAP: f32 = 0.05;
-
-/// Clear glazing filling one bay, on a flat quad at [`GLAZE_Z`].
-fn glazing(size: [f32; 2], center: [f32; 3], panes: (u32, u32)) -> Generator {
-    prim(
-        plane(
-            [size[0] + GLAZE_LAP, size[1] + GLAZE_LAP],
-            pane_grid(GLASS_AQUA, 0.0, panes),
-        ),
-        center,
-        quat_x(-FRAC_PI_2),
-    )
-}
-
-/// A lit room behind an opening - the surface a card's masked-away panes
-/// actually show.
-fn room(size: [f32; 2], center: [f32; 3], lit: f32) -> Generator {
-    prim(
-        cuboid_tapered(
-            [size[0], size[1], 0.08],
-            0.0,
-            lit_interior([0.70, 0.58, 0.40], lit),
-        ),
-        center,
-        id_quat(),
-    )
-}
 
 pub struct BeachHouse;
 
@@ -181,7 +37,7 @@ impl CatalogueEntry for BeachHouse {
         "Beach House"
     }
     fn description(&self) -> &'static str {
-        "Pastel stucco bungalow on stilts with a railed veranda and a ridged roof."
+        "A lemon villa with a domed turret, a veranda of scalloped arches and a sunburst gable."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -189,16 +45,15 @@ impl CatalogueEntry for BeachHouse {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::CoastalResort]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
-        super::RESORT_BAND
+    fn prosperity_band(&self) -> ProsperityBand {
+        RESORT_BAND
     }
-    fn site(&self) -> crate::catalogue::SitePreference {
-        crate::catalogue::SitePreference::Shore
+    fn site(&self) -> SitePreference {
+        SitePreference::Shore
     }
-
     fn footprint(&self) -> Footprint {
         Footprint {
-            clearance: 6.0,
+            clearance: CLEARANCE,
             min_spawn_dist: 32.0,
         }
     }
@@ -208,570 +63,595 @@ impl CatalogueEntry for BeachHouse {
     }
 }
 
-/// The house as a tree that stands the way it does: a stilt at the bottom
-/// carrying the rest, the deck on them, the bungalow on the deck, the roof on
-/// the bungalow - with the steps their own sub-assembly off the deck's edge.
-fn build_tree() -> Generator {
-    let (px, pz) = (DECK_W * 0.5 - 0.55, DECK_D * 0.5 - 0.55);
-    let mut parts = Vec::new();
-    for (sx, sz) in [
-        (1.0_f32, -1.0_f32),
-        (1.0, 0.0),
-        (1.0, 1.0),
-        (-1.0, 0.0),
-        (-1.0, 1.0),
-    ] {
-        parts.push(prim(
-            solid(cylinder_tapered(0.19, DECK_Y, 8, 0.08, plank(DECK_WOOD))),
-            [sx * px, DECK_Y * 0.5, sz * pz],
-            id_quat(),
-        ));
-    }
-    parts.push(deck());
-    // Buried footing under the deck's own plan, sized to the drop this
-    // footprint spans (#1009): the stilts stand on it, and it closes the gap
-    // a terrain-snapped placement leaves under the downhill edge. Authored
-    // around y=0 and rebased into the root stilt's frame by `nest`.
-    parts.push(footing(DECK_W, DECK_D, [0.0, 0.0], 6.0));
+const CLEARANCE: f32 = 6.0;
+const FLOOR: f32 = 0.66;
+/// The house: its middle on X, half its width, its front and back, the
+/// height of its eaves and of its ridge.
+const MID: f32 = 0.7;
+const HALF: f32 = 3.0;
+const WALL: [f32; 2] = [-1.0, 3.9];
+const EAVES: f32 = 3.72;
+const RIDGE: f32 = 6.30;
+/// The turret's middle and radius, and its cornice.
+const TURRET: [f32; 2] = [-2.62, -1.30];
+const ROUND: f32 = 1.40;
+const TOWER: f32 = 5.45;
+/// The veranda: its left end, its right end, its front, and the balcony on
+/// it.
+const PORCH: [f32; 3] = [-1.20, 3.70, -3.15];
+const BALCONY: f32 = 3.62;
 
-    let root = prim(
-        solid(cylinder_tapered(0.19, DECK_Y, 8, 0.08, plank(DECK_WOOD))),
-        [-px, DECK_Y * 0.5, -pz],
-        id_quat(),
+const LEMON_BOARDS: Coat = Coat::Lying(Hue::Lemon, 0.15);
+
+fn walls() -> Vec<Generator> {
+    let depth = WALL[1] - WALL[0];
+    let mid = (WALL[0] + WALL[1]) / 2.0;
+    let mut parts = vec![firm(slab(
+        [2.0 * HALF, EAVES - FLOOR + 0.12, depth],
+        [MID, (EAVES + FLOOR - 0.12) / 2.0, mid],
+        LEMON_BOARDS,
+    ))];
+    parts.push(firm(slab(
+        [2.0 * HALF + 0.12, FLOOR, depth + 0.12],
+        [MID, FLOOR / 2.0 - 0.03, mid],
+        Coat::Stucco(Hue::White),
+    )));
+    parts.push(footing(
+        2.0 * HALF,
+        depth + 1.8,
+        [MID, mid - 0.9],
+        CLEARANCE,
+    ));
+    let mut trim = Icing::new();
+    // Gables, white corner boards, a band under the eaves.
+    for z in [WALL[0] - 0.002, WALL[1] + 0.002] {
+        trim.sheet(
+            LEMON_BOARDS,
+            &[
+                [MID - HALF, EAVES - 0.05],
+                [MID + HALF, EAVES - 0.05],
+                [MID, RIDGE - 0.05],
+            ],
+            z,
+        );
+    }
+    for x in [MID - HALF, MID + HALF] {
+        for z in WALL {
+            trim.block(
+                WHITE,
+                [0.17, EAVES - FLOOR - 0.02, 0.17],
+                [x, (EAVES + FLOOR - 0.02) / 2.0, z],
+            );
+        }
+        trim.block(WHITE, [0.09, 0.20, depth], [x, EAVES - 0.28, mid]);
+    }
+    trim.block(
+        WHITE,
+        [2.0 * HALF, 0.17, 0.09],
+        [MID, EAVES - 0.12, WALL[1] + 0.01],
     );
-    nest(root, parts)
+    parts.push(trim.here());
+    // The roof of coral scales, its verge in fretwork.
+    let [front, back] = [WALL[0] - 0.55, WALL[1] + 0.42];
+    let rise = (RIDGE - EAVES) / HALF;
+    let out = HALF + 0.46;
+    for e in [-1.0, 1.0] {
+        parts.push(firm(slope(
+            [
+                MID + e * out,
+                RIDGE - rise * out + 0.13,
+                (front + back) / 2.0,
+            ],
+            [MID, RIDGE + 0.13, (front + back) / 2.0],
+            [back - front, 0.12],
+            Coat::Scales(Hue::Coral),
+        )));
+    }
+    let fret = verge(out, rise * out, 0.17, [WHITE; 2]);
+    parts.push(fret.part([MID, RIDGE + 0.02, front - 0.02], id_quat()));
+    parts.push(fret.part([MID, RIDGE + 0.02, back + 0.02], quat_y(PI)));
+    let mut crest = Icing::new();
+    crest.block(WHITE, [0.20, 0.09, back - front + 0.10], [0.0, 0.0, 0.0]);
+    let mut pearl = Icing::new();
+    pearl.set(&knob(WHITE, 0.085), [0.0, 0.12, 0.0], id_quat());
+    crest.set(&row(&pearl, 13, 0.44), [0.0; 3], quat_y(FRAC_PI_2));
+    parts.push(crest.part([MID, RIDGE + 0.13, (front + back) / 2.0], id_quat()));
+    for z in [front, back] {
+        parts.push(super::domes::finial([MID, RIDGE + 0.15, z], 0.62));
+    }
+    parts
 }
 
-/// The veranda deck, and on it the bungalow, the railing and the steps.
-fn deck() -> Generator {
-    let center = [0.0, DECK_Y, 0.0];
-    let deck = prim(
-        solid(cuboid_tapered(
-            [DECK_W, DECK_T, DECK_D],
-            0.0,
-            util::bonded_siding(plank(DECK_PALE), FaceKey::Top, center),
+fn turret() -> Vec<Generator> {
+    let [x, z] = TURRET;
+    let at = |y: f32| [x, y, z];
+    let mut parts = vec![
+        firm(cut_round(
+            &[
+                (0.0, 0.0),
+                (ROUND, 0.0),
+                (ROUND, TOWER - 0.4),
+                (0.0, TOWER - 0.4),
+            ],
+            28,
+            at(0.4),
+            LEMON_BOARDS,
         )),
-        center,
-        id_quat(),
-    );
-
-    let mut parts = vec![bungalow(), steps()];
-
-    // Railing round the veranda: both flanks in full, and the front in two
-    // runs either side of the step gap. The back edge is closed by the house.
-    let (hx, hz) = (DECK_W * 0.5 - 0.12, DECK_D * 0.5 - 0.12);
-    let rail = |a: [f32; 3], b: [f32; 3]| {
-        util::railing(a, b, RAIL_H, util::BALUSTER_PITCH, plank(DECK_PALE))
+        firm(cut_round(
+            &[
+                (0.0, 0.0),
+                (ROUND + 0.09, 0.0),
+                (ROUND + 0.09, FLOOR - 0.06),
+                (ROUND + 0.02, FLOOR + 0.03),
+                (0.0, FLOOR + 0.03),
+            ],
+            28,
+            at(0.0),
+            Coat::Stucco(Hue::White),
+        )),
+        footing_disc(1.2, 3.0),
+    ];
+    parts[2].transform.translation = {
+        let Fp3([_, y, _]) = parts[2].transform.translation;
+        Fp3([x, y, z])
     };
-    for sx in [-1.0_f32, 1.0] {
-        parts.extend(rail(
-            [sx * hx, FLOOR, -hz],
-            [sx * hx, FLOOR, HOUSE_Z + D * 0.5 - 0.2],
-        ));
-        parts.extend(rail([sx * hx, FLOOR, -hz], [sx * STEP_W * 0.5, FLOOR, -hz]));
+    parts.push(ring(at(3.30), ROUND, [0.10, 0.17], 28));
+    let mut round = Icing::new();
+    let low = window([0.66, 1.28], Head::Round, 3, None);
+    let high = window([0.66, 0.92], Head::Round, 2, None);
+    let badge = shell(0.26, 7, [Coat::Paint(Hue::Shell), WHITE], WHITE);
+    for (i, yaw) in [0.0, FRAC_PI_4, 2.0 * FRAC_PI_4, 3.0 * FRAC_PI_4]
+        .into_iter()
+        .enumerate()
+    {
+        let mut one = Icing::new();
+        let near = -ROUND - 0.012;
+        if i < 3 {
+            one.set(&low, [0.0, FLOOR + 0.42, near], id_quat());
+        }
+        one.set(&high, [0.0, 3.78, near], id_quat());
+        one.set(&badge, [0.0, 2.92, near - 0.02], id_quat());
+        round.set(&one, [0.0; 3], quat_y(yaw));
     }
-    // A pair of deck chairs' worth of life: a low table on the veranda.
-    parts.push(prim(
-        solid(cylinder_tapered(0.42, 0.1, 12, 0.0, plank(DECK_WOOD))),
-        [-2.1, FLOOR + 0.52, -1.5],
-        id_quat(),
+    parts.push(round.part(at(0.0), id_quat()));
+    parts.push(ring(at(TOWER - 0.06), ROUND, [0.24, 0.28], 28));
+    parts.push(fringe(at(TOWER + 0.07), ROUND + 0.20, 0.20, 28, [WHITE; 2]));
+    parts.extend(dome(
+        at(TOWER + 0.20),
+        [ROUND * 0.98, 1.95],
+        Swell::Onion,
+        28,
+        8,
+        Hue::Turquoise,
     ));
-    parts.push(prim(
-        solid(cylinder_tapered(0.07, 0.5, 8, 0.2, steel(STEEL_GREY))),
-        [-2.1, FLOOR + 0.25, -1.5],
-        id_quat(),
-    ));
-
-    nest(deck, parts)
+    parts
 }
 
-// --- The bungalow. ---------------------------------------------------------
-
-/// Floor, and on it everything the house is: the render that frames the three
-/// bays, the glazing, the lit room behind it, and - on the wall plate - the
-/// roof.
-fn bungalow() -> Generator {
-    let mut parts = Vec::new();
-    let mid_y = FLOOR + WALL_H * 0.5;
-    let inner_d = D - WALL_T * 2.0;
-
-    // Back and side walls - solid; only the shore face is cut.
-    parts.push(wall(
-        [W, WALL_H, WALL_T],
-        [0.0, mid_y, HOUSE_Z + D * 0.5 - WALL_T * 0.5],
-        FaceKey::SidePz,
-    ));
-    for sx in [-1.0_f32, 1.0] {
-        parts.push(wall(
-            [WALL_T, WALL_H, inner_d],
-            [sx * (W * 0.5 - WALL_T * 0.5), mid_y, HOUSE_Z],
-            if sx > 0.0 {
-                FaceKey::SidePx
-            } else {
-                FaceKey::SideNx
-            },
-        ));
-    }
-
-    shore_elevation(&mut parts);
-    parts.push(roof());
-
-    let floor = prim(
-        cuboid_tapered(
-            [W - WALL_T * 2.0, 0.06, inner_d],
-            0.0,
-            lit_interior([0.44, 0.36, 0.28], 0.16),
-        ),
-        [0.0, FLOOR + 0.03, HOUSE_Z],
-        id_quat(),
+/// The veranda, its arches, the balcony on it.
+fn porch() -> Vec<Generator> {
+    let [x0, x1, z] = PORCH;
+    let [wide, mid] = [x1 - x0, (x0 + x1) / 2.0];
+    let deep = WALL[0] - z;
+    let zm = (z + WALL[0]) / 2.0;
+    let mut parts = vec![firm(slab(
+        [wide + 0.24, 0.13, deep + 0.10],
+        [mid, FLOOR - 0.065, zm - 0.06],
+        Coat::Lying(Hue::Deck, 0.13),
+    ))];
+    let bays = 3;
+    let bay = wide / bays as f32;
+    let front = z + 0.06;
+    let arch = |long: f32| {
+        Arch {
+            long,
+            wide: long - 0.34,
+            spring: 1.74,
+            top: 2.80,
+            thick: 0.13,
+            head: Head::Foils(5),
+        }
+        .draw(WHITE, TURQUOISE)
+    };
+    let mut screen = Icing::new();
+    screen.set(&row(&arch(bay), bays, bay), [mid, FLOOR, front], id_quat());
+    screen.set(
+        &arch(deep - 0.10),
+        [x1 - 0.02, FLOOR, zm + 0.02],
+        quat_y(-FRAC_PI_2),
     );
-    nest(floor, parts)
-}
-
-/// The hero face: the render that *frames* two windows and the door, with
-/// shutters, casings and planted boxes proud of it.
-fn shore_elevation(parts: &mut Vec<Generator>) {
-    // Piers between and outside the three openings.
-    let mut edges = vec![-W * 0.5];
-    for (b, &x) in BAY_X.iter().enumerate() {
-        let half = if b == DOOR_BAY { DOOR_W } else { WIN_W } * 0.5;
-        edges.push(x - half);
-        edges.push(x + half);
+    let mut post = Icing::new();
+    post.set(&column(WHITE, 0.068, 1.80), [0.0; 3], id_quat());
+    post.block(WHITE, [0.19, 1.02, 0.19], [0.0, 2.30, 0.0]);
+    let posts: Vec<[f32; 3]> = (0..=bays)
+        .map(|i| [x0 + bay * i as f32, FLOOR, front])
+        .collect();
+    for at in &posts {
+        screen.set(&post, *at, id_quat());
+        parts.push(firm(slab(
+            [0.12, 1.70, 0.12],
+            plus(*at, [0.0, 0.86, 0.0]),
+            WHITE,
+        )));
     }
-    edges.push(W * 0.5);
-    for i in (0..edges.len() - 1).step_by(2) {
-        let (a, b) = (edges[i], edges[i + 1]);
-        parts.push(wall(
-            [b - a, WALL_H, WALL_T],
-            [(a + b) * 0.5, FLOOR + WALL_H * 0.5, FRONT_MID],
-            FaceKey::SideNz,
-        ));
-    }
-
-    // Over the door, and under and over each window.
-    parts.push(wall(
-        [DOOR_W, WALL_H - DOOR_H, WALL_T],
-        [BAY_X[DOOR_BAY], FLOOR + (DOOR_H + WALL_H) * 0.5, FRONT_MID],
-        FaceKey::SideNz,
-    ));
-    let win_head = WIN_SILL + WIN_H;
-    for (b, &x) in BAY_X.iter().enumerate() {
-        if b == DOOR_BAY {
+    // The foot in lattice, tongues and a cornice under the balcony.
+    for i in 0..bays {
+        if i == 1 {
             continue;
         }
-        parts.push(wall(
-            [WIN_W, WIN_SILL, WALL_T],
-            [x, FLOOR + WIN_SILL * 0.5, FRONT_MID],
-            FaceKey::SideNz,
-        ));
-        parts.push(wall(
-            [WIN_W, WALL_H - win_head, WALL_T],
-            [x, FLOOR + (win_head + WALL_H) * 0.5, FRONT_MID],
-            FaceKey::SideNz,
-        ));
-
-        // The glazing, its lit room, and the joinery round it.
-        let cy = FLOOR + WIN_SILL + WIN_H * 0.5;
-        parts.push(glazing([WIN_W, WIN_H], [x, cy, GLAZE_Z], (2, 2)));
-        parts.push(room([WIN_W + 0.5, WIN_H + 0.5], [x, cy, ROOM_Z], 0.42));
-        parts.push(trim(
-            [WIN_W + 0.4, 0.14, 0.2],
-            [x, cy + WIN_H * 0.5 + 0.12, TRIM_Z],
-        ));
-        // Shutters either side, hung on the render rather than in the reveal.
-        for sh in [-1.0_f32, 1.0] {
-            parts.push(trim(
-                [0.24, WIN_H + 0.06, 0.06],
-                [x + sh * (WIN_W * 0.5 + 0.15), cy, TRIM_Z - 0.02],
-            ));
-        }
-        // Window box and greenery, proud below the sill.
-        parts.push(prim(
-            solid(cuboid_tapered(
-                [WIN_W + 0.16, 0.24, 0.3],
-                0.0,
-                plank(DECK_WOOD),
-            )),
-            [x, cy - WIN_H * 0.5 - 0.2, TRIM_Z - 0.13],
+        let x = x0 + bay * (i as f32 + 0.5);
+        screen.set(
+            &lattice(WHITE, bay - 0.16, FLOOR - 0.12),
+            [x, 0.0, front],
             id_quat(),
-        ));
-        parts.push(prim(
-            cuboid_tapered([WIN_W + 0.04, 0.22, 0.24], 0.6, stucco(PLANT_GREEN)),
-            [x, cy - WIN_H * 0.5 - 0.02, TRIM_Z - 0.13],
+        );
+    }
+    screen.set(
+        &lattice(WHITE, deep - 0.2, FLOOR - 0.12),
+        [x1 + 0.02, 0.0, zm],
+        quat_y(-FRAC_PI_2),
+    );
+    for i in [0, bays - 1] {
+        let x = x0 + bay * (i as f32 + 0.5);
+        let mut fence = Icing::new();
+        fence.set(
+            &balustrade(WHITE, bay - 0.24, 0.84, false),
+            [0.0; 3],
             id_quat(),
-        ));
+        );
+        screen.set(&fence, [x, FLOOR, front], id_quat());
+        parts.push(rail(bay, 0.84, [x, FLOOR, front], 0.0));
     }
-
-    // The door: a painted leaf in the reveal, with a glazed light over it and
-    // a lit hall behind, so the doorway is depth rather than a flat panel.
-    let dx = BAY_X[DOOR_BAY];
-    parts.push(room(
-        [DOOR_W + 0.5, DOOR_H + 0.4],
-        [dx, FLOOR + DOOR_H * 0.5, ROOM_Z],
-        0.36,
-    ));
-    parts.push(prim(
-        solid(cuboid_tapered(
-            [DOOR_W + 0.06, DOOR_H - 0.42, 0.08],
-            0.0,
-            glow(DOOR_PAINT, 0.0),
-        )),
-        [dx, FLOOR + (DOOR_H - 0.42) * 0.5, GLAZE_Z - 0.05],
-        id_quat(),
-    ));
-    parts.push(glazing(
-        [DOOR_W, 0.3],
-        [dx, FLOOR + DOOR_H - 0.19, GLAZE_Z],
-        (2, 1),
-    ));
-    parts.push(trim(
-        [DOOR_W + 0.44, 0.16, 0.22],
-        [dx, FLOOR + DOOR_H + 0.11, TRIM_Z],
-    ));
-    // Veranda lantern beside the door - a small lens in a housing.
-    parts.push(prim(
-        solid(cuboid_tapered(
-            [0.18, 0.24, 0.13],
-            0.0,
-            steel([0.3, 0.3, 0.32]),
-        )),
-        [dx + 0.85, FLOOR + 1.85, FRONT - 0.065],
-        id_quat(),
-    ));
-    parts.push(lit(
-        prim(
-            cuboid_tapered([0.11, 0.14, 0.05], 0.0, glow(LAMP_WARM, 2.2)),
-            [dx + 0.85, FLOOR + 1.83, FRONT - 0.13],
-            id_quat(),
-        ),
-        Lamp::Bulb { over: 2.5 },
-    ));
-}
-
-/// The ridged plank roof, its gable ends rendered like the walls, plus barge
-/// boards at the roof's own pitch and an eaves fascia.
-///
-/// Pinching **Z alone** is what makes this a ridge rather than a truncated
-/// wedge; the `±X` faces it leaves are the gables, and they take a per-face
-/// override (#955) carrying the wall's own render at its own offset.
-fn roof() -> Generator {
-    let center = [0.0, WALL_TOP + RIDGE_RISE * 0.5, HOUSE_Z];
-    let mut kind = solid(cuboid_tapered_xz(
-        [W, RIDGE_RISE, D + EAVE_OVER * 2.0],
-        [0.0, RIDGE_TAPER],
-        util::bonded_siding(plank(DECK_WOOD), FaceKey::Top, center),
-    ));
-    for face in [FaceKey::SidePx, FaceKey::SideNx] {
-        kind = util::with_face(kind, face, render_mat(PASTEL_CORAL, center, face));
-    }
-
-    let mut parts = Vec::new();
-    for sz in [-1.0_f32, 1.0] {
-        parts.push(prim(
-            solid(cuboid_tapered([W + 0.1, 0.14, 0.1], 0.0, plank(DECK_PALE))),
-            [
-                0.0,
-                WALL_TOP + 0.03,
-                HOUSE_Z + sz * (D * 0.5 + EAVE_OVER - 0.05),
-            ],
-            id_quat(),
-        ));
-    }
-    let half = D * 0.5 + EAVE_OVER;
-    let slope = RIDGE_RISE.hypot(half);
-    let pitch = RIDGE_RISE.atan2(half);
-    for sx in [-1.0_f32, 1.0] {
-        for sz in [-1.0_f32, 1.0] {
-            parts.push(prim(
-                solid(cuboid_tapered([0.1, 0.18, slope], 0.0, plank(DECK_PALE))),
-                [
-                    sx * (W * 0.5 + 0.05),
-                    WALL_TOP + RIDGE_RISE * 0.5,
-                    HOUSE_Z + sz * half * 0.5,
-                ],
-                quat_x(sz * pitch),
-            ));
-        }
-    }
-    // Ridge cap along the apex.
-    parts.push(prim(
-        solid(cuboid_tapered([W + 0.06, 0.14, 0.3], 0.0, plank(DECK_PALE))),
-        [0.0, WALL_TOP + RIDGE_RISE + 0.05, HOUSE_Z],
-        id_quat(),
-    ));
-
-    nest(prim(kind, center, id_quat()), parts)
-}
-
-/// Steps down off the veranda.
-///
-/// Both ends are derived: the top tread meets the deck's own top, the bottom
-/// one meets the sand, and the risers between are equal. The shipped pair
-/// floated 0.3 m clear of the deck edge with a half-metre drop off the top
-/// and three quarters of a metre off the bottom, which no contact-sheet angle
-/// distinguishes from a usable flight (#972 lesson 8).
-fn steps() -> Generator {
-    let risers = 5;
-    let rise = FLOOR / risers as f32;
-    let going = 0.32;
-    let front_edge = -DECK_D * 0.5;
-
-    let mut parts = Vec::new();
-    for i in 0..risers - 1 {
-        let top = (i + 1) as f32 * rise;
-        parts.push(prim(
-            solid(cuboid_tapered([STEP_W, top, going], 0.0, plank(DECK_WOOD))),
-            [
-                0.0,
-                top * 0.5,
-                front_edge - going * (risers - 1 - i) as f32 - going * 0.5,
-            ],
-            id_quat(),
-        ));
-    }
-    // Cheek rails either side of the flight, standing on the treads.
-    let run = going * risers as f32;
-    for sx in [-1.0_f32, 1.0] {
-        for pz in [front_edge - 0.25, front_edge - run + 0.25] {
-            parts.push(prim(
-                solid(cuboid_tapered([0.09, 0.95, 0.09], 0.0, plank(DECK_PALE))),
-                [sx * (STEP_W * 0.5 - 0.06), 0.48, pz],
-                id_quat(),
-            ));
-        }
-        parts.push(prim(
-            cuboid_tapered([0.08, 0.08, run - 0.4], 0.0, plank(DECK_PALE)),
-            [
-                sx * (STEP_W * 0.5 - 0.06),
-                0.93,
-                front_edge - run * 0.5 + 0.05,
-            ],
-            id_quat(),
-        ));
-    }
-
-    // The top tread is the sub-root: what the flight hangs off, lapping under
-    // the deck's own edge so no tread can float.
-    let top_step = prim(
-        solid(cuboid_tapered(
-            [STEP_W, FLOOR, going + 0.12],
-            0.0,
-            plank(DECK_WOOD),
-        )),
-        [0.0, FLOOR * 0.5, front_edge - going * 0.5 + 0.06],
+    parts.push(screen.here());
+    let top = BALCONY;
+    parts.push(firm(slab(
+        [wide + 0.34, 0.14, deep + 0.16],
+        [mid, top - 0.07, zm - 0.08],
+        WHITE,
+    )));
+    let mut edge = Icing::new();
+    edge.set(
+        &scallops(wide + 0.30, 0.15, 24, [WHITE, TURQUOISE]),
+        [mid, top - 0.12, z - 0.105],
         id_quat(),
     );
-    nest(top_step, parts)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::{
-        assert_cards_do_not_overlap, assert_no_glazing_on_solids, assert_no_tilted_parents,
-        assert_sanitize_stable,
-    };
-    use crate::pds::PrimCommon;
-    use crate::pds::{GeneratorKind, SovereignTextureConfig};
-
-    fn walk(g: &Generator, at: [f32; 3], f: &mut dyn FnMut(&Generator, [f32; 3])) {
-        let t = g.transform.translation.0;
-        let here = [at[0] + t[0], at[1] + t[1], at[2] + t[2]];
-        f(g, here);
-        for c in &g.children {
-            walk(c, here, f);
-        }
-    }
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&BeachHouse.build(""), "beach_house");
-    }
-
-    #[test]
-    fn no_glazing_lands_on_a_solid() {
-        assert_no_glazing_on_solids(&BeachHouse.build(""), "beach_house");
-    }
-
-    #[test]
-    fn no_sub_assembly_hangs_off_a_tilted_root() {
-        assert_no_tilted_parents(&BeachHouse.build(""), "beach_house");
-    }
-
-    #[test]
-    fn glazed_surfaces_do_not_collide() {
-        assert_cards_do_not_overlap(&BeachHouse.build(""), "beach_house");
-    }
-
-    /// #972 lesson 1: two windows and the door's fanlight, each a card on a
-    /// `Plane` at `uv_scale` 1.0 over a real opening.
-    #[test]
-    fn every_opening_is_a_card_on_a_plane() {
-        let mut cards = 0;
-        walk(&BeachHouse.build(""), [0.0; 3], &mut |g, _| {
-            let is_plane = matches!(g.kind, GeneratorKind::Plane { .. });
-            for m in crate::pds::material_finish::node_materials_mut(&mut g.kind.clone()) {
-                if matches!(m.texture, SovereignTextureConfig::Window(_)) {
-                    assert!(is_plane, "Window card must sit on a Plane");
-                    assert_eq!(m.uv_scale.0, 1.0, "cards are clamp-to-edge");
-                    cards += 1;
-                }
-            }
-        });
-        assert_eq!(cards, 3, "two windows and the door's fanlight");
-    }
-
-    /// The roof comes to a ridge, and the gables it leaves are rendered like
-    /// the walls. `taper` 0.85 - what this carried - leaves a flat top 15 % of
-    /// the house's depth wide, which reads as a botched hip from anything
-    /// above eye level.
-    #[test]
-    fn the_roof_comes_to_a_ridge_over_rendered_gables() {
-        let mut found = false;
-        walk(&BeachHouse.build(""), [0.0; 3], &mut |g, _| {
-            let GeneratorKind::Cuboid {
-                common: PrimCommon { torture, faces, .. },
-                ..
-            } = &g.kind
-            else {
-                return;
-            };
-            let [tx, tz] = torture.taper.0;
-            // Select the roof by *size*, not by taper alone: a tapered
-            // window box is also a pinched cuboid, and the first version of
-            // this guard reported the greenery as a hipped roof.
-            if tz < 0.5 || !matches!(&g.kind, GeneratorKind::Cuboid { size, .. } if size.0[0] > 3.0)
-            {
-                return;
-            }
-            found = true;
-            assert_eq!(tx, 0.0, "the roof is pinched in X too - that is a hip");
-            assert!(tz > 0.9, "the ridge taper {tz} leaves a plateau on top");
-            let clad: Vec<_> = faces.iter().map(|o| o.face).collect();
-            assert!(
-                clad.contains(&FaceKey::SidePx) && clad.contains(&FaceKey::SideNx),
-                "the gables wear roof planking instead of render: {clad:?}"
-            );
-        });
-        assert!(found, "no ridged roof in the tree");
-    }
-
-    /// #972 lesson 8: the steps meet the deck at the top and the sand at the
-    /// bottom, in equal risers, and start at the deck's own front edge. The
-    /// shipped pair did none of those things.
-    #[test]
-    fn the_steps_reach_the_deck_in_even_risers() {
-        let root = BeachHouse.build("");
-        let mut treads: Vec<[f32; 3]> = Vec::new();
-        walk(&root, [0.0; 3], &mut |g, at| {
-            let GeneratorKind::Cuboid { size, .. } = &g.kind else {
-                return;
-            };
-            if (size.0[0] - STEP_W).abs() < 1e-3 && size.0[2] < 0.5 {
-                treads.push([at[0], at[1] + size.0[1] * 0.5, at[2]]);
-            }
-        });
-        assert_eq!(treads.len(), 5, "the flight has five treads");
-        treads.sort_by(|a, b| a[1].partial_cmp(&b[1]).unwrap());
-        assert!(
-            (treads.last().unwrap()[1] - FLOOR).abs() < 1e-3,
-            "the top tread at {} does not meet the deck at {FLOOR}",
-            treads.last().unwrap()[1]
+    edge.set(
+        &scallops(deep + 0.1, 0.15, 10, [WHITE, TURQUOISE]),
+        [x1 + 0.155, top - 0.12, zm - 0.05],
+        quat_y(-FRAC_PI_2),
+    );
+    edge.set(
+        &balustrade(WHITE, wide, 0.92, true),
+        [mid, top, z + 0.05],
+        id_quat(),
+    );
+    for x in [x0 + 0.02, x1 - 0.02] {
+        edge.set(
+            &balustrade(WHITE, deep - 0.35, 0.92, false),
+            [x, top, zm + 0.10],
+            quat_y(FRAC_PI_2),
         );
-        let rise = treads[0][1];
-        assert!(rise < 0.36, "a {rise} m riser is a climb, not a step");
-        for pair in treads.windows(2) {
-            assert!(
-                (pair[1][1] - pair[0][1] - rise).abs() < 1e-3,
-                "uneven riser between {} and {}",
-                pair[0][1],
-                pair[1][1]
-            );
-        }
-        for t in &treads {
-            assert!(
-                t[2] < -DECK_D * 0.5 + 0.13,
-                "a tread at z {} sits under the deck rather than off its edge",
-                t[2]
-            );
-        }
+        parts.push(rail(deep - 0.1, 0.92, [x, top, zm], FRAC_PI_2));
     }
-
-    /// The veranda is railed on the three open sides, with posts and
-    /// balusters, and the gap in the front rail is the one the steps land in.
-    #[test]
-    fn the_veranda_is_railed_on_every_open_side() {
-        let root = BeachHouse.build("");
-        let mut posts: Vec<[f32; 3]> = Vec::new();
-        let mut balusters = 0;
-        walk(&root, [0.0; 3], &mut |g, at| {
-            let GeneratorKind::Cuboid { size, .. } = &g.kind else {
-                return;
-            };
-            let [sx, sy, sz] = size.0;
-            // Balusters are `RAIL_H` less the handrail's own stock, so an
-            // exact height match finds only the end posts - which is how the
-            // first version of this guard counted zero balusters on a railed
-            // veranda.
-            if at[1] < FLOOR || !(RAIL_H * 0.7..=RAIL_H + 0.01).contains(&sy) {
-                return;
-            }
-            if (sx - 0.11).abs() < 1e-3 && (sz - 0.11).abs() < 1e-3 {
-                posts.push(at);
-            } else if sx < 0.09 && sz < 0.09 {
-                balusters += 1;
-            }
-        });
-        assert!(balusters >= 24, "only {balusters} balusters on the veranda");
-        // Both flanks and both front runs.
-        for sx in [-1.0_f32, 1.0] {
-            assert!(
-                posts
-                    .iter()
-                    .any(|p| (p[0] - sx * (DECK_W * 0.5 - 0.12)).abs() < 0.02),
-                "no railing down the {} flank",
-                if sx > 0.0 { "+X" } else { "-X" }
-            );
-        }
-        assert!(
-            posts
-                .iter()
-                .any(|p| (p[0].abs() - STEP_W * 0.5).abs() < 0.02),
-            "the front rail does not stop either side of the step gap"
-        );
-    }
-
-    /// The house keeps its lit rooms and lantern - escalation's
-    /// broken-emissive ruin pass needs something to snuff.
-    #[test]
-    fn has_lit_rooms() {
-        assert!(crate::catalogue::items::util::has_emissive(
-            &BeachHouse.build("")
+    parts.push(rail(wide, 0.92, [mid, top, z + 0.05], 0.0));
+    parts.push(edge.here());
+    // Doors and windows of both floors.
+    let face = WALL[0];
+    let mut openings = Icing::new();
+    openings.set(
+        &door([1.10, 1.92], Head::Round, TURQUOISE),
+        [mid, FLOOR, face],
+        id_quat(),
+    );
+    let glazed = window([0.72, 1.34], Head::Round, 3, None);
+    openings.set(&glazed, [mid + bay, FLOOR + 0.62, face], id_quat());
+    openings.set(
+        &door([0.92, 1.42], Head::Round, TURQUOISE),
+        [MID, top, face],
+        id_quat(),
+    );
+    parts.push(openings.here());
+    parts.extend(steps(
+        [mid, FLOOR, z - 0.03],
+        0.0,
+        1.72,
+        1,
+        0.38,
+        [Coat::Stucco(Hue::White), Coat::Paint(Hue::Deck)],
+    ));
+    for e in [-1.0, 1.0] {
+        parts.extend(tub(
+            [mid + e * 1.22, 0.0, z - 0.42],
+            0.27,
+            Coat::Bloom,
+            [0.42, 0.86],
         ));
     }
+    // A globe hangs in the veranda's middle.
+    let lamp = [mid, FLOOR + 2.30, zm];
+    let mut chain = Icing::new();
+    chain.bar(
+        Coat::Brass,
+        plus(lamp, [0.0, 0.10, 0.0]),
+        plus(lamp, [0.0, 0.52, 0.0]),
+        0.022,
+    );
+    chain.stump(
+        TURQUOISE,
+        [0.20, 0.07, 0.20],
+        plus(lamp, [0.0, 0.13, 0.0]),
+        id_quat(),
+        0.5,
+    );
+    parts.push(chain.here());
+    parts.push(lit(
+        boss([0.13; 3], [8, 12], lamp, Coat::Globe),
+        Lamp::Bulb { over: 2.3 },
+    ));
+    // A wicker chair and a table with a glass.
+    let seat = [x1 - 0.80, FLOOR, zm + 0.10];
+    parts.push(wicker().part(seat, quat_y(0.35)));
+    let table = [x1 - 1.55, FLOOR, zm - 0.12];
+    parts.push(cut_round(
+        &[
+            (0.0, 0.0),
+            (0.17, 0.0),
+            (0.03, 0.05),
+            (0.03, 0.48),
+            (0.26, 0.50),
+            (0.26, 0.54),
+            (0.0, 0.54),
+        ],
+        18,
+        table,
+        WHITE,
+    ));
+    parts.extend(lemonade(plus(table, [0.05, 0.54, -0.04])));
+    parts
+}
 
-    /// The editability contract: a stilt carries the deck, the deck carries
-    /// the bungalow and the steps, the bungalow carries the roof.
-    #[test]
-    fn subtrees_carry_what_they_hold_up() {
-        fn count(g: &Generator) -> usize {
-            1 + g.children.iter().map(count).sum::<usize>()
-        }
-        let root = BeachHouse.build("");
-        let deck = root
-            .children
-            .iter()
-            .find(|c| c.children.len() > 20)
-            .expect("a stilt carries the deck");
-        let house = deck
-            .children
-            .iter()
-            .find(|c| c.children.len() > 15)
-            .expect("the deck carries the bungalow");
-        assert!(
-            house.children.iter().any(|c| c.children.len() >= 7),
-            "the bungalow carries a roof that carries its own trim"
+/// A wicker armchair with a cushion, on the origin, facing the front.
+fn wicker() -> Icing {
+    let mut w = Icing::new();
+    let straw = Coat::Straw;
+    w.stump(
+        straw,
+        [0.62, 0.38, 0.58],
+        [0.0, 0.19, 0.0],
+        quat_x(PI),
+        0.10,
+    );
+    for i in 0..7 {
+        let a = PI * (i as f32 / 6.0);
+        let (s, c) = a.sin_cos();
+        // No two feet at one height in the seat.
+        let foot = 0.372 - 0.005 * (i % 2) as f32;
+        let high = 0.72 + 0.38 * s - foot;
+        w.block_turned(
+            straw,
+            [0.185, high, 0.045],
+            [0.30 * c, foot + high / 2.0, 0.05 + 0.24 * s],
+            quat_y(FRAC_PI_2 - a),
         );
-        assert!(count(&root) > 80, "the house lost most of its parts");
+        w.block_turned(
+            WHITE,
+            [0.195, 0.045, 0.070],
+            [0.30 * c, foot + high, 0.05 + 0.24 * s],
+            quat_y(FRAC_PI_2 - a),
+        );
     }
+    w.block(
+        Coat::Cloth(Hue::Rose),
+        [0.48, 0.10, 0.44],
+        [0.0, 0.42, -0.03],
+    );
+    w
+}
+
+/// A bicycle on its stand, along X about the origin.
+fn bicycle() -> Icing {
+    let mut wheel = Icing::new();
+    wheel.strap(
+        Coat::Iron,
+        &arc([0.0; 2], 0.31, [0.0, TAU], 15),
+        [0.030; 2],
+        0.030,
+        0.0,
+    );
+    for i in 0..4 {
+        let a = PI * i as f32 / 4.0;
+        let (s, c) = a.sin_cos();
+        wheel.bar(
+            WHITE,
+            [0.30 * c, 0.30 * s, 0.0],
+            [-0.30 * c, -0.30 * s, 0.0],
+            0.007,
+        );
+    }
+    let paint = CORAL;
+    let [rear, fore] = [[-0.50, 0.325, 0.0], [0.52, 0.325, 0.0]];
+    let [crank, saddle, head] = [[-0.06, 0.30, 0.0], [-0.22, 0.80, 0.0], [0.34, 0.84, 0.0]];
+    let mut w = Icing::new();
+    w.set(&wheel, rear, id_quat());
+    w.set(&wheel, fore, id_quat());
+    // No two of a thickness where they meet, nor any of the tyres'.
+    for (i, (a, b)) in [
+        (rear, crank),
+        (rear, saddle),
+        (crank, saddle),
+        (crank, head),
+        ([-0.19, 0.70, 0.0], head),
+        (head, fore),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        w.bar(paint, a, b, 0.040 - 0.0028 * i as f32);
+    }
+    w.bar(Coat::Iron, [0.35, 0.79, 0.0], [0.46, 0.80, 0.0], 0.020);
+    w.bar(Coat::Iron, saddle, [-0.25, 0.92, 0.0], 0.022);
+    w.stump(
+        Coat::Paint(Hue::Teak),
+        [0.24, 0.06, 0.16],
+        [-0.24, 0.94, 0.0],
+        id_quat(),
+        0.3,
+    );
+    w.bar(Coat::Iron, head, [0.30, 1.00, 0.0], 0.022);
+    w.bar(Coat::Iron, [0.30, 1.00, -0.24], [0.30, 1.00, 0.24], 0.022);
+    for e in [-1.0, 1.0] {
+        w.bar(
+            Coat::Paint(Hue::Teak),
+            [0.30, 1.00, e * 0.24],
+            [0.18, 0.98, e * 0.26],
+            0.028,
+        );
+    }
+    w.block(Coat::Straw, [0.22, 0.17, 0.32], [0.54, 0.86, 0.0]);
+    w.block(
+        Coat::Cloth(Hue::Lemon),
+        [0.18, 0.05, 0.28],
+        [0.54, 0.95, 0.0],
+    );
+    w
+}
+
+/// Sides and back.
+fn sides() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    let right = MID + HALF;
+    let glazed = window([0.82, 1.20], Head::Round, 2, Some(TURQUOISE));
+    let mut w = Icing::new();
+    for z in [0.45, 2.65] {
+        w.set(&glazed, [right, FLOOR + 0.80, z], quat_y(-FRAC_PI_2));
+    }
+    w.set(&glazed, [MID - HALF, FLOOR + 0.80, 2.30], quat_y(FRAC_PI_2));
+    // The kitchen: a door under an awning, a window beside it, one above.
+    let back = WALL[1];
+    w.set(
+        &door([0.92, 1.95], Head::Flat, TURQUOISE),
+        [MID + 1.35, FLOOR, back],
+        quat_y(PI),
+    );
+    w.set(
+        &Awning {
+            wide: 1.75,
+            out: 0.95,
+            fall: 0.42,
+            skirt: 0.17,
+            stripes: 7,
+            coats: [Coat::Cloth(Hue::Aqua), Coat::Cloth(Hue::White)],
+        }
+        .draw(),
+        [MID + 1.35, FLOOR + 2.62, back + 0.03],
+        quat_y(PI),
+    );
+    w.set(&glazed, [MID - 1.25, FLOOR + 0.80, back], quat_y(PI));
+    w.set(
+        &window([0.80, 0.62], Head::Round, 2, None),
+        [MID, EAVES + 0.42, back],
+        quat_y(PI),
+    );
+    parts.push(w.here());
+    parts.extend(steps(
+        [MID + 1.35, FLOOR, back + 0.07],
+        PI,
+        1.30,
+        1,
+        0.36,
+        [Coat::Stucco(Hue::White), Coat::Paint(Hue::Deck)],
+    ));
+    // A trellis in flower at the back's far corner, up to the eaves.
+    let mut climb = Icing::new();
+    climb.set(&lattice(WHITE, 0.96, 2.70), [0.0, 0.30, 0.0], id_quat());
+    let tuft = oleander(0.30, 0.34, Coat::Paint(Hue::Rose), 6);
+    for (i, [x, y]) in [
+        [-0.22, 0.50],
+        [0.20, 0.95],
+        [-0.16, 1.45],
+        [0.24, 1.90],
+        [-0.05, 2.45],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        climb.set(
+            &tuft,
+            [x, y, -0.16],
+            quat_mul(quat_y(1.3 * i as f32), quat_x(-0.3)),
+        );
+    }
+    parts.push(climb.part([MID - HALF + 0.44, 0.0, back + 0.06], quat_y(PI)));
+    parts.push(bicycle().part(
+        [right + 0.30, 0.0, 1.55],
+        quat_mul(quat_y(FRAC_PI_2), quat_x(0.10)),
+    ));
+    // The chimney, white with a turquoise pot.
+    let stack = [MID + 1.55, WALL[1] - 1.10];
+    let top = 6.45;
+    parts.push(firm(slab(
+        [0.56, top - 4.4, 0.56],
+        [stack[0], (top + 4.4) / 2.0, stack[1]],
+        Coat::Stucco(Hue::White),
+    )));
+    let mut cap = Icing::new();
+    cap.block(WHITE, [0.72, 0.10, 0.72], [0.0, 0.0, 0.0]);
+    cap.set(
+        &scallops(0.66, 0.12, 5, [WHITE; 2]),
+        [0.0, -0.04, -0.295],
+        id_quat(),
+    );
+    cap.set(
+        &scallops(0.66, 0.12, 5, [WHITE; 2]),
+        [0.0, -0.04, 0.295],
+        quat_y(PI),
+    );
+    cap.stump(
+        TURQUOISE,
+        [0.30, 0.40, 0.30],
+        [0.0, 0.24, 0.0],
+        id_quat(),
+        0.25,
+    );
+    cap.block(TURQUOISE, [0.30, 0.05, 0.30], [0.0, 0.46, 0.0]);
+    cap.block(Coat::Dark, [0.16, 0.05, 0.16], [0.0, 0.47, 0.0]);
+    parts.push(cap.part([stack[0], top, stack[1]], id_quat()));
+    parts.extend(palm([-3.55, -0.1, 2.35], 7.2, 1.75, [-0.10, 0.25]));
+    parts.push(oleander(0.55, 1.05, Coat::Bloom, 15).part([-3.0, 0.0, 1.1], id_quat()));
+    parts.push(
+        oleander(0.48, 0.85, Coat::Paint(Hue::White), 13).part([4.25, 0.0, -0.55], id_quat()),
+    );
+    parts.push(window_box());
+    parts
+}
+
+/// A window box in the turret's sunny side is all the garden there is.
+fn window_box() -> Generator {
+    let mut w = Icing::new();
+    w.block(TURQUOISE, [0.86, 0.17, 0.22], [0.0, 0.0, 0.0]);
+    w.set(
+        &scallops(0.86, 0.07, 6, [WHITE; 2]),
+        [0.0, -0.06, -0.115],
+        id_quat(),
+    );
+    w.set(
+        &oleander(0.24, 0.30, Coat::Bloom, 7),
+        [-0.18, 0.06, 0.0],
+        id_quat(),
+    );
+    w.set(
+        &oleander(0.24, 0.30, Coat::Bloom, 7),
+        [0.20, 0.06, 0.0],
+        quat_y(1.0),
+    );
+    let [x, z] = TURRET;
+    w.part([x, FLOOR + 0.26, z - ROUND - 0.18], id_quat())
+}
+
+fn build_tree() -> Generator {
+    let mut parts = walls();
+    parts.extend(turret());
+    parts.extend(porch());
+    parts.extend(sides());
+    let root = parts.remove(0);
+    nest(root, bound(parts))
 }

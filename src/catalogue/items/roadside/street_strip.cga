@@ -1,0 +1,74 @@
+// The strip's shapes and openings, read ahead of every roadside street
+// building's own rules (street_strip.rs, `strip_rules!`).
+//
+// Everything is drawn in the scope of the front (or the back) face: x along
+// it, y up, z out to the street, the building's depth on -z. Such a face is
+// made 1 mm deep (`Extrude(0.001)`) and split along that millimetre, so that
+// every child has the whole face: that is how one thing is laid over another
+// here. What extrudes the face again flattens it first (`Size(..,0)`). A
+// building is sunk 0.35 m into its footing.
+//
+// A record holds 16 KiB of rules, so names are short: B a box (x, y, z,
+// width, height, depth), C an upright drum about (x, z) (radius, height, how
+// far it tapers), U one that widens upward, R a rod from point to point, P a
+// plate that faces the street. The next letter is the coat: W cream, H
+// cherry, M mint, O sunset, A amber, S steel, K dusk, N pink neon, T green
+// neon, L bulbs. I is a box in cherry, mint or amber, by its first number.
+
+const WallD = 0.3
+const PaneSet = 0.1
+
+B(x,y,z,w,h,d)-->Translate(x,y,z) Size(w,h,d) I("Trim")
+BW(x,y,z,w,h,d)-->Mat("W") B(x,y,z,w,h,d)
+BH(x,y,z,w,h,d)-->Mat("H") B(x,y,z,w,h,d)
+BM(x,y,z,w,h,d)-->Mat("M") B(x,y,z,w,h,d)
+BO(x,y,z,w,h,d)-->Mat("O") B(x,y,z,w,h,d)
+BA(x,y,z,w,h,d)-->Mat("A") B(x,y,z,w,h,d)
+BS(x,y,z,w,h,d)-->Mat("S") B(x,y,z,w,h,d)
+BK(x,y,z,w,h,d)-->Mat("K") B(x,y,z,w,h,d)
+BN(x,y,z,w,h,d)-->Mat("N") B(x,y,z,w,h,d)
+BL(x,y,z,w,h,d)-->Mat("L") B(x,y,z,w,h,d)
+BI(i,x,y,z,w,h,d)-->when(i%3==0):BH(x,y,z,w,h,d)|when(i%3==1):BM(x,y,z,w,h,d)|else:BA(x,y,z,w,h,d)
+C(x,y,z,r,h,t)-->Translate(x-r,y,z-r) Size(2*r,h,2*r) Taper(t) I("Tube")
+CW(x,y,z,r,h,t)-->Mat("W") C(x,y,z,r,h,t)
+CH(x,y,z,r,h,t)-->Mat("H") C(x,y,z,r,h,t)
+CS(x,y,z,r,h,t)-->Mat("S") C(x,y,z,r,h,t)
+CV(x,y,z,r,h,t)-->Mat("V") C(x,y,z,r,h,t)
+CI(i,x,y,z,r,h,t)-->when(i%3==0):CH(x,y,z,r,h,t)|when(i%3==1):Mat("M") C(x,y,z,r,h,t)|else:Mat("A") C(x,y,z,r,h,t)
+U(x,y,z,r,h,t)-->Translate(x-r,y+h,z+r) Rotate(0,1,0,0) Size(2*r,h,2*r) Taper(t) I("Tube")
+R(ax,ay,az,bx,by,bz,r)-->Translate(ax,ay,az) RT(bx-ax,by-ay,bz-az,r)
+RT(x,y,z,r)-->RL(x,y,z,sqrt(x*x+y*y+z*z),r)
+RL(x,y,z,l,r)-->Rotate(l+y,z,0,-x) Translate(-r,0,-r) Size(2*r,l,2*r) I("Tube")
+RH(ax,ay,az,bx,by,bz,r)-->Mat("H") R(ax,ay,az,bx,by,bz,r)
+RS(ax,ay,az,bx,by,bz,r)-->Mat("S") R(ax,ay,az,bx,by,bz,r)
+RN(ax,ay,az,bx,by,bz,r)-->Mat("N") R(ax,ay,az,bx,by,bz,r)
+P(x,y,z,r,t)-->Translate(x-r,y+r,z) Rotate(1,1,0,0) Size(2*r,t,2*r) I("Disc")
+PH(x,y,z,r,t)-->Mat("H") P(x,y,z,r,t)
+PS(x,y,z,r,t)-->Mat("S") P(x,y,z,r,t)
+PK(x,y,z,r,t)-->Mat("K") P(x,y,z,r,t)
+PN(x,y,z,r,t)-->Mat("N") P(x,y,z,r,t)
+PL(x,y,z,r,t)-->Mat("L") P(x,y,z,r,t)
+
+// -- openings: a window under its eyebrow, a door with a round light, a skirt of fluted steel, a panel --
+Sill-->Extrude(WallD+0.08) Mat("S") I("Trim")
+Win-->Extrude(0.001) Split(Z){~1:WinG|~1:Brow(scope.x,scope.y)}
+WinG-->Size(scope.x,scope.y,0) Glazing
+Brow(w,h)-->BW(-0.12,h-0.03,WallD-0.06,w+0.24,0.1,0.42)
+Leaf(i)-->Extrude(0.001) Split(Z){~1:LeafF(i)|~1:Port(scope.x*0.5,1.5,WallD-0.1,0.18)}
+LeafF(i)-->Size(scope.x,scope.y,0) LeafP(i)
+LeafP(i)-->when(i%3==0):Mat("H") LeafD|when(i%3==1):Mat("M") LeafD|else:Mat("A") LeafD
+LeafD-->Extrude(WallD-0.08) I("Door")
+Port(x,y,z,r)-->Split(Z){~1:PS(x,y,z,r,0.05)|~1:PL(x,y,z+0.01,r*0.74,0.05)}
+Step-->Extrude(WallD+0.6) Mat("D") I("Roof")
+Foot-->Extrude(WallD+0.06) Mat("F") I("Wall")
+Pan(i)-->when(i%4==0):Mat("H") PnF|when(i%4==1):Mat("W") PnF|when(i%4==2):Mat("M") PnF|else:Mat("A") PnF
+PnF-->Extrude(WallD-0.05) I("Wall")
+Post-->Extrude(WallD+0.05) Mat("S") I("Trim")
+ShopG-->Extrude(WallD-PaneSet) Comp(Faces){Back:PaneCard|Front:LitRoom}
+// the sunset's three stripes along w metres
+Lines(y,z,w)-->Split(Z){~1:BH(0.01,y,z,w-0.02,0.11,0.07)|~1:BO(0.01,y+0.18,z,w-0.02,0.11,0.07)|~1:BA(0.01,y+0.36,z,w-0.02,0.11,0.07)}
+// a saguaro s tall, and a bed for it
+Sag(x,y,z,s)-->Split(Z){~1:CV(x,y,z,s*0.1,s,0.2)|~1:CV(x-s*0.27,y+s*0.4,z,s*0.07,s*0.36,0.2)|~1:CV(x+s*0.26,y+s*0.3,z,s*0.07,s*0.44,0.2)
+    |~1:SagA(x-s*0.3,y+s*0.36,z,s*0.3,s*0.1)|~1:SagA(x,y+s*0.26,z,s*0.3,s*0.1)}
+SagA(x,y,z,w,r)-->Mat("V") B(x,y,z-r*0.5,w,r,r)
+Bed(x,z,w)-->Split(Z){~1:BH(x,0.01,z,w,0.7,0.8)|~1:Sag(x+w*0.3,0.66,z+0.4,1.7)|~1:Sag(x+w*0.72,0.66,z+0.45,1.1)}

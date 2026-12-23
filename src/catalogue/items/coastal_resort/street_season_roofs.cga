@@ -1,0 +1,30 @@
+// What rises over the season's cornices (street_season.rs, `season_rules!`),
+// read after street_season.cga.
+
+// -- a round turret, h high from y on a swelling foot, a ring and three windows to every storey s, a dome --
+Tur(x,y,z,r,h,s) --> Split(Z) { ~1:TuF(x,y,z,r)|~1:TuT(x,y,z,r,h,s) }
+TuT(x,y,z,r,h,s) --> Split(Z) { ~1:C(x,y,z,r,h,0)|~1:TuS(x,y,z,r,h,s)|~1:Dom(x,y + h + .2,z,r) }
+TuF(x,y,z,r) --> Mat("White") Split(Z) { ~1:U(x,y - r*.5,z,r*1.05,r*.5,.45)|~1:U(x,y - r*.85,z,r*.57,r*.35,.75) }
+TuS(x,y,z,r,h,s) --> Translate(0,y,0) Size(scope.x,h,.001) Repeat(Y,s) { TuO(x,z,r) }
+TuO(x,z,r) --> Split(Z) { ~1:CW(x,0,z,r + .09,.16,0)|~1:TuA(x,z,r,0)|~1:TuA(x,z,r,.46)|~1:TuA(x,z,r,-.46) }
+TuA(x,z,r,q) --> Translate(x,0,z) Rotate(.9,0,q,0) TuW(r,scope.y)
+TuW(r,h) --> Split(Z) { ~1:BW(-.5,.7,r - .12,1,h - 1.3,.17)|~1:TuG(-.4,.8,r - .07,.8,h - 1.5,.14)|~1:ShW(0,h - .62,r + .02,.5)|~1:ShC(0,h - .58,r + .05,.4)|~1:TuX(r,h) }
+TuX(r,h) --> when(Storeys > 5): NIL | else: Split(Z) { ~1:ShR(0,h - .58,r + .07,.4)|~1:BW(-.03,.75,r - .05,.06,h - 1.4,.14) }
+TuG(x,y,z,w,h,d) --> 60% TuL(x,y,z,w,h,d) | 40% TuD(x,y,z,w,h,d)
+TuL(x,y,z,w,h,d) --> Mat("RoomLit") B(x,y,z,w,h,d)
+TuD(x,y,z,w,h,d) --> Mat("RoomDark") B(x,y,z,w,h,d)
+
+// -- a steep roof of scales along the street, white along its ridge, round dormers in it --
+Man(h,w,d) --> Split(Z) { ~1:ManR(h,w,d)|~1:BW(.2,h + 1.86 + d*.182,-d/2 - .1,w - .4,.16,.2)|~1:Knb(h + 2 + d*.182,-d/2,w) }
+ManR(h,w,d) --> Translate(0,h,-d) Size(w,1,d) Roof(Gambrel,70,20,overhang=0,ridge=X,tier=1.6/Depth) { LowerSlope: Til | UpperSlope: Til | GableEnd: Gbl }
+Til --> when(floor(Frontage/4) % 2 == 1): Mat("Rose") I("Roof") | else: Mat("Scales") I("Roof")
+Gbl --> I("Wall")
+Knb(y,z,w) --> Mat("Gold") Translate(.2,y,z) Size(w - .4,1,.001) Repeat(X,max(3.2,Frontage/11)) { KnB }
+KnB --> C(scope.x/2,0,0,.12,.7,.95)
+Dorms(x,h,w) --> Translate(x,h,0) Size(w - 2*x,1,.001) Repeat(X,3.6) { DorB }
+DorB --> Dor(scope.x/2,.95)
+Dor(x,y) --> Split(Z) { ~1:DoT(x,y)|~1:DoW(x,y)|~1:TuG(x - .42,y - .42,-.2,.84,.84,.1)|~1:BW(x - .03,y - .6,-.12,.06,1.2,.06)|~1:BW(x - .6,y - .03,-.12,1.2,.06,.055) }
+DoT(x,y) --> Translate(x - .86,y + .86,-2.3) Rotate(1,1,0,0) Size(1.72,2,1.72) DoS
+DoS --> when(floor(Frontage/4) % 2 == 1): Mat("Rose") I("Disc") | else: Mat("Scales") I("Disc")
+DoW(x,y) --> Mat("White") P(x,y,-.5,.78,.36)
+

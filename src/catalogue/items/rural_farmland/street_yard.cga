@@ -1,0 +1,15 @@
+// What stands about in the farm street, read after street_boards.cga by the
+// houses that put it out: pumpkins, crates, sunflowers, quilts on a rail.
+
+// a pumpkin of radius r: a drum that narrows both ways, and its stalk
+Pum(x, y, z, r) --> Split(Z) { ~1: PumA(x, y + r*.7, z, r) | ~1: PumB(x, y + r*.7, z, r) | ~1: CR(x, y + r*1.1, z, r*.14, r*.36, 0) }
+PumA(x, y, z, r) --> Translate(x - r, y, z - r) Size(2*r, r*.5, 2*r) Taper(.42) Mat("Pump") I("Tube")
+PumB(x, y, z, r) --> Translate(x - r, y, z + r) Rotate(0, 1, 0, 0) Size(2*r, r*.7, 2*r) Taper(.3) Mat("Pump") I("Tube")
+// a crate of what the season gives, in paint c
+Crate(c, x, y, z) --> Split(Z) { ~1: BR(x - .4, y, z - .26, .8, .32, .52) | ~1: BC(c, x - .36, y + .1, z - .22, .72, .27, .44) }
+// a sunflower h tall against the wall
+Sun(x, z, h) --> Split(Z) { ~1: SunS(x, z, h) | ~1: Gree(x, h*.3, z + .02, .7, .5) | ~1: SunF(x, h - .3, z + .06) | ~1: PC(0, x, h, z + .03, .12, .05) }
+SunS(x, z, h) --> Mat("Leaf") CX(x, .01, z, .025, h, 0)
+SunF(x, y, z) --> SC(3, x, y, z - .02, .6, .6, 0)
+// the i-th quilt over a rail at z 1.3 out from the wall, its edge at x
+Quil(i, x) --> Split(Z) { ~1: BC(i % 4, x, .28, 1.35, 1.7, .93, .04) | ~1: SC((i + 1) % 4, x + .45, .34, 1.4, .7, .8, i % 4) | ~1: SC((i + 1) % 4, x + 1.25, .34, 1.4, .7, .8, i % 4) }

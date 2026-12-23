@@ -1,0 +1,7 @@
+// The wing of a roof, read after street_roofs.cga by the buildings that have it.
+
+// the wing: a slab that climbs from (y, z) to the street at (t, f), w wide from x, cherry in front, lit from below
+Wing(x,y,z,t,f,w)-->WiT(x,y,z,t-y,f-z,w)
+WiT(x,y,z,a,b,w)-->WiL(x,y,z,a,b,sqrt(a*a+b*b),w)
+WiL(x,y,z,a,b,l,w)-->Translate(x,y,z) Rotate(l+b,-a,0,0) Size(w,1,0.001) Split(Z){~1:TrW(w,l)|~1:TrM(w,l)|~1:BH(-0.03,-0.1,l-0.1,w+0.06,0.36,0.2)|~1:BN(0.05,0.04,l+0.08,w-0.1,0.07,0.06)|~1:WiS(w,l)}
+WiS(w,l)-->Mat("E") B(0.3,-0.04,0.3,w-0.6,0.06,l-0.7)

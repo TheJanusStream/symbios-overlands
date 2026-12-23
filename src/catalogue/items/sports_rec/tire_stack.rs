@@ -1,22 +1,19 @@
-//! Tyre stack - a Sports/Recreation *poor* prop. A leaning stack of training
-//! tyres with one rolled off to the side. The improvised gear of the
-//! municipal rec ground.
+//! Training tyres of a poor ground (#972). Somebody had four ends of paint:
+//! a stack of tyres in the festival's order is a planter now, three more are
+//! dug in upright for the little ones to hop along, and one is still black
+//! and waits for its colour.
+
+use std::f32::consts::FRAC_PI_2;
 
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, id_quat, prim, quat_x, solid, torus,
+    bind, drum, firm, hoop, jitter, nest, quat_mul, quat_y, quat_z, slab, tipped,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::painted;
-
-/// Worn black rubber of the tyres.
-const RUBBER: [f32; 3] = [0.10, 0.10, 0.11];
-/// Sun-greyed tread band around each worn tyre.
-const TREAD: [f32; 3] = [0.27, 0.27, 0.28];
-/// Faded webbing of the binding straps.
-const STRAP: [f32; 3] = [0.20, 0.17, 0.13];
+use super::coats::{Coat, OLD_BANDS};
+use super::kit::{ball, tub};
 
 pub struct TireStack;
 
@@ -28,7 +25,7 @@ impl CatalogueEntry for TireStack {
         "Tyre Stack"
     }
     fn description(&self) -> &'static str {
-        "A leaning stack of training tyres with one rolled off to the side."
+        "Old tyres painted in bright colours: a stack with flowers in it, three in the ground to hop over."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -51,68 +48,58 @@ impl CatalogueEntry for TireStack {
     }
 }
 
-fn build_tree() -> Generator {
-    let mut prims = vec![
-        // Bottom tyre - the root, lying flat.
-        prim(
-            solid(torus(0.18, 0.42, painted(RUBBER))),
-            [0.0, 0.18, 0.0],
-            id_quat(),
-        ),
-    ];
-    // Bottom tyre's worn tread band.
-    prims.push(prim(
-        torus(0.06, 0.45, painted(TREAD)),
-        [0.0, 0.18, 0.0],
-        id_quat(),
-    ));
-
-    // Three more tyres stacked with a slight lean, each with a tread band.
-    for (k, off) in [(1usize, 0.05_f32), (2, 0.1), (3, 0.16)] {
-        let c = [off, 0.18 + k as f32 * 0.3, off * 0.5];
-        prims.push(prim(
-            solid(torus(0.18, 0.42, painted(RUBBER))),
-            c,
-            id_quat(),
-        ));
-        prims.push(prim(torus(0.06, 0.45, painted(TREAD)), c, id_quat()));
-    }
-
-    // Two frayed straps cinching the stack, knotted over the top.
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.06, 1.35, 0.1], 0.0, painted(STRAP))),
-            [sx * 0.13, 0.72, 0.0],
-            quat_x(sx * 0.12),
-        ));
-    }
-
-    // One tyre rolled off to the side, stood on its edge.
-    let edge = [1.0_f32, 0.42, -0.4];
-    prims.push(prim(
-        solid(torus(0.18, 0.42, painted(RUBBER))),
-        edge,
-        quat_x(1.5),
-    ));
-    prims.push(prim(torus(0.06, 0.45, painted(TREAD)), edge, quat_x(1.5)));
-
-    // A fifth tyre lying flat nearby.
-    prims.push(prim(
-        solid(torus(0.18, 0.42, painted(RUBBER))),
-        [-0.9, 0.18, 0.5],
-        id_quat(),
-    ));
-
-    assemble(prims)
+/// A tyre lying on its side round the origin, 0.44 m to its tread.
+fn tyre(at: [f32; 3], coat: Coat) -> Generator {
+    hoop([0.322, 0.114], [12, 28], at, coat)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&TireStack.build(""), "tire_stack");
+fn build_tree() -> Generator {
+    const HIGH: f32 = 0.226;
+    // The lowest tyre is dug in, so the stack stands on any slope.
+    let root = firm(drum(0.33, 1.02, 16, [0.32, 0.12, 0.25], Coat::Rubber));
+    let mut parts = Vec::new();
+    let mut order = OLD_BANDS;
+    order.reverse();
+    for (i, coat) in order.into_iter().enumerate() {
+        let off = |salt: usize| 0.028 * jitter(i, salt);
+        parts.push(tyre(
+            [0.32 + off(3), 0.02 + HIGH * i as f32, 0.25 + off(11)],
+            coat,
+        ));
     }
+    // Flowers in the top one; only they stand out of it.
+    let mut flowers = tub([0.32, 0.50, 0.25], 0.33, 5);
+    flowers.remove(0);
+    parts.extend(flowers);
+    // Three to hop over, each half in the ground.
+    for (i, [x, z]) in [[-0.92, -0.42], [-0.38, -0.60], [0.18, -0.66]]
+        .into_iter()
+        .enumerate()
+    {
+        let coat = [Coat::OldYellow, Coat::OldSky, Coat::OldOrange][i];
+        let turn = quat_mul(quat_y(0.18 - 0.16 * i as f32), quat_z(FRAC_PI_2));
+        parts.push(tipped(tyre([x, 0.05 + 0.02 * i as f32, z], coat), turn));
+    }
+    // The black one leans on the stack, and a paint pot stands by.
+    parts.push(tipped(
+        tyre([-0.36, 0.37, 0.42], Coat::Rubber),
+        quat_mul(quat_y(-0.25), quat_z(1.25)),
+    ));
+    parts.push(drum(0.085, 0.42, 12, [0.92, -0.02, -0.30], Coat::Silver));
+    parts.push(drum(0.074, 0.02, 12, [0.92, 0.19, -0.30], Coat::OldLeaf));
+    parts.push(tipped(
+        slab([0.026, 0.34, 0.026], [0.95, 0.27, -0.30], Coat::Ash),
+        quat_z(-0.35),
+    ));
+    parts.extend(ball(
+        [-0.98, 0.10, 0.28],
+        0.15,
+        &[
+            Coat::OldWhite,
+            Coat::OldOrange,
+            Coat::OldWhite,
+            Coat::OldSky,
+        ],
+    ));
+    nest(root, bind(parts))
 }

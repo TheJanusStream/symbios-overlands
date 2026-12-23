@@ -1,100 +1,29 @@
-//! Tractor - a Rural/Farmland prop. A classic farm tractor: a green chassis
-//! under a rounded hood with a grille, headlights, exhaust stack and
-//! pre-cleaner; an operator's platform with a sprung seat, a steering wheel
-//! on its column, a roll bar and a step; big dished rear wheels under curved
-//! fenders and small steers on a front axle; a drawbar behind and weights
-//! in front. Nose toward `+X`; the broadside is what reads.
+//! Tractor - a Rural/Farmland prop (#972). A small red farm tractor of the
+//! kind that is handed down: a long rounded hood over an open four-cylinder
+//! engine, a barred grille, mudguards arched over lugged tyres, a sprung pan
+//! seat with a patchwork cushion. Somebody painted a star on each of its
+//! yellow wheels. A crate of pumpkins rides on the carrier, and a hen on
+//! that.
 //!
-//! Rebuilt from scratch under #972 after an in-world check ("clumsy and
-//! blocky, wrongly rotated steering wheel and seat"). The steering wheel
-//! was a torus turned `quat_x(0.5)`, which tilts its ring about the axle
-//! line - so it faced the side of the tractor. The seat back was a box
-//! wide in `X` and thin in `Z`, a board across the driver's back rather
-//! than behind it. The fenders were flat slabs floating over the tyres, the
-//! rear tyres sat 30 mm above the ground, and the spokes' outer faces were
-//! flush with the hub dish's (a z-fight). Now the wheel is aimed at the
-//! driver with [`aim_y`] on the column's own direction - the column is a
-//! [`strut`], the wheel's normal is the same vector - the seat back is
-//! thin in `X` and stands on the cushion's rear edge, the fenders are cut
-//! tube shells concentric with the wheels ([`with_cut`]), the hood is a
-//! half-cylinder on the engine box, and every tyre's bottom is at `y = 0`.
-//!
-//! #972 lesson 39: **a wheel faces along its column.** A steering wheel,
-//! a dish, a lamp, a clock - anything that has to face somebody is aimed by
-//! ONE direction vector that also places its stalk: build the stalk with
-//! [`strut`] from the mount to the hub and aim the head with `aim_y` on the
-//! same vector, and the two cannot disagree. Guard by rotating the head's
-//! own `+Y` through the built quaternion and checking it is parallel to the
-//! built stalk and points at the seat. `quat_x(θ)` on a torus tilts it
-//! about `X` - sideways on a machine whose driver sits along `X`.
+//! It is drawn with its nose to -Z and set down with its nose to `+X`: the
+//! broadside is what reads. Its engine ticks over ([`fx::engine_idle`]).
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use crate::catalogue::items::solarpunk::plants::{Garden, Plant};
 use crate::catalogue::items::util::{
-    aim_y, assemble, cuboid_tapered, cylinder_tapered, glow, id_quat, prim, quat_x, quat_y, quat_z,
-    solid, sphere, strut, torus, tube, with_cut,
+    bind, bind_walls, boss, carried, cushion, cut_round, drum, firm, hoop, id_quat, limb, nest,
+    quat_x, quat_y, quat_z, slab, tipped, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{TRACTOR_GREEN, TRACTOR_YELLOW, enamel, fx};
-
-/// Tyre black, dark fittings, bare steel.
-const TIRE: [f32; 3] = [0.08, 0.08, 0.09];
-const DARK: [f32; 3] = [0.2, 0.2, 0.22];
-const STEEL: [f32; 3] = [0.6, 0.6, 0.62];
-
-/// Chassis rail, the root.
-const CHASSIS: [f32; 3] = [3.1, 0.3, 0.6];
-const CHASSIS_X: f32 = 0.1;
-const CHASSIS_Y: f32 = 0.75;
-/// Rear drive wheels and their fenders.
-const REAR_X: f32 = -0.9;
-const REAR_R: f32 = 0.82;
-const REAR_W: f32 = 0.44;
-const REAR_Z: f32 = 0.85;
-/// The shell's bore clears the tyre by 30 mm; it also has to stay under the
-/// sanitiser's 0.95 bore-to-radius cap, or the record is rewritten on the
-/// way to the PDS.
-const FENDER_IN: f32 = 0.85;
-const FENDER_OUT: f32 = 0.9;
-const FENDER_W: f32 = 0.5;
-/// The fender shell's kept arc, in turns of a cylinder turned
-/// `quat_x(+π/2)`: over the top from just above the rear horizontal to
-/// just above the front one, where its front end sinks into the platform.
-const FENDER_ARC: [f32; 2] = [0.53, 0.98];
-/// Front steer wheels on their axle.
-const FRONT_X: f32 = 1.3;
-const FRONT_R: f32 = 0.4;
-const FRONT_W: f32 = 0.26;
-const FRONT_Z: f32 = 0.6;
-/// Engine box and the half-round hood on it.
-const HOOD_BOX: [f32; 3] = [1.5, 0.5, 0.84];
-const HOOD_X: f32 = 0.85;
-const HOOD_BOX_Y: f32 = 1.05;
-const HOOD_R: f32 = HOOD_BOX[2] * 0.5;
-const HOOD_FLAT: f32 = HOOD_BOX_Y + HOOD_BOX[1] * 0.5;
-/// The half of a cylinder turned `quat_z(−π/2)` that faces up: angles
-/// π/2..3π/2.
-const HOOD_ARC: [f32; 2] = [0.25, 0.75];
-/// Sink the hood's flat and the stacks' feet by this much so no face meets
-/// another on one plane and nothing balances on a crown.
-const SINK: f32 = 0.03;
-/// Operator's platform on the chassis.
-const FLOOR: [f32; 3] = [1.15, 0.05, 1.24];
-const FLOOR_X: f32 = -0.35;
-const FLOOR_Y: f32 = CHASSIS_Y + CHASSIS[1] * 0.5 + FLOOR[1] * 0.5;
-const FLOOR_TOP: f32 = FLOOR_Y + FLOOR[1] * 0.5;
-/// Seat: a pedestal from the floor, a cushion, a back on its rear edge.
-const SEAT_X: f32 = -0.5;
-const CUSHION: [f32; 3] = [0.5, 0.12, 0.5];
-const CUSHION_Y: f32 = 1.36;
-const BACK: [f32; 3] = [0.08, 0.45, 0.48];
-/// Steering: the column from inside the cowl to the wheel's hub.
-const COLUMN_FOOT: [f32; 3] = [0.0, 1.45, 0.0];
-const WHEEL_HUB: [f32; 3] = [-0.25, 1.65, 0.0];
-const WHEEL_R: f32 = 0.19;
+use super::beasts::hen;
+use super::carpentry::{rod, stood};
+use super::coats::Coat;
+use super::fx;
+use super::quilts::{Block, Hex};
 
 pub struct Tractor;
 
@@ -106,7 +35,7 @@ impl CatalogueEntry for Tractor {
         "Tractor"
     }
     fn description(&self) -> &'static str {
-        "Classic green farm tractor with big rear wheels and an exhaust stack."
+        "Little red tractor with yellow wheels, a star painted on each, and the day's pumpkins on its carrier."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -129,464 +58,505 @@ impl CatalogueEntry for Tractor {
     }
 }
 
-/// The unit direction from the column's foot to the wheel's hub - the one
-/// vector that places the column and aims the wheel.
-fn column_dir() -> [f32; 3] {
-    let v = [
-        WHEEL_HUB[0] - COLUMN_FOOT[0],
-        WHEEL_HUB[1] - COLUMN_FOOT[1],
-        WHEEL_HUB[2] - COLUMN_FOOT[2],
+/// The rear wheels: where their axle lies, how large, how wide, how far out.
+const REAR: [f32; 3] = [0.0, 0.76, 0.78];
+const REAR_WIDE: f32 = 0.36;
+const REAR_OUT: f32 = 0.72;
+/// The front ones.
+const FORE: [f32; 3] = [0.0, 0.37, -1.10];
+const FORE_WIDE: f32 = 0.19;
+const FORE_OUT: f32 = 0.52;
+
+/// A tyre round the X axis with its middle on the origin, `lugs` pairs of
+/// them set in arrows round its tread.
+fn tyre(radius: f32, wide: f32, lugs: usize) -> Vec<Generator> {
+    let [r, h] = [radius, wide / 2.0];
+    let wall = [
+        (r * 0.64, -h * 0.72),
+        (r * 0.70, -h * 0.98),
+        (r * 0.90, -h),
+        (r * 0.955, -h * 0.80),
+        (r * 0.965, 0.0),
+        (r * 0.955, h * 0.80),
+        (r * 0.90, h),
+        (r * 0.70, h * 0.98),
+        (r * 0.64, h * 0.72),
     ];
-    let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    [v[0] / len, v[1] / len, v[2] / len]
+    let mut parts = vec![firm(tipped(
+        cut_round(&wall, 28, [0.0; 3], Coat::Rubber),
+        quat_z(FRAC_PI_2),
+    ))];
+    let mut tread = Vec::new();
+    for i in 0..lugs {
+        for (e, shift) in [(-1.0f32, 0.0), (1.0, 0.5)] {
+            let turn = TAU * (i as f32 + shift) / lugs as f32;
+            let lug = tipped(
+                slab(
+                    [wide * 0.54, r * 0.065, r * 0.060],
+                    [e * wide * 0.235, r * 0.970, 0.0],
+                    Coat::Rubber,
+                ),
+                quat_y(e * 0.55),
+            );
+            tread.extend(carried(vec![lug], [0.0; 3], quat_x(turn), 1.0));
+        }
+    }
+    parts.extend(bind(tread));
+    parts
+}
+
+/// A wheel whose outer side looks to -X, or to +X for `side` 1: the tyre and
+/// a dished rim with a star painted on it.
+fn wheel(at: [f32; 3], radius: f32, wide: f32, side: f32, lugs: usize) -> Vec<Generator> {
+    let mut parts = tyre(radius, wide, lugs);
+    let r = radius * 0.66;
+    let mut rim = Hex::Rosette.sign(
+        r * 0.90,
+        [0.0, 0.0, -wide * 0.30],
+        [Coat::Milk, Coat::Gold],
+        [Coat::Red, Coat::Indigo, Coat::Milk],
+    );
+    rim.push(rod(
+        [0.0, 0.0, wide * 0.42],
+        [0.0, 0.0, -wide * 0.28],
+        [r; 2],
+        Coat::Gold,
+    ));
+    rim.push(rod(
+        [0.0, 0.0, -wide * 0.30],
+        [0.0, 0.0, -wide * 0.62],
+        [r * 0.20, r * 0.14],
+        Coat::Gold,
+    ));
+    parts.extend(bind(stood(
+        rim,
+        [0.0; 3],
+        if side < 0.0 { 90.0 } else { -90.0 },
+    )));
+    carried(parts, at, id_quat(), 1.0)
+}
+
+/// The mudguard over a rear wheel: a band of sheet bent over it, its outer
+/// edge turned down.
+fn mudguard(side: f32) -> Vec<Generator> {
+    const STEPS: usize = 9;
+    const REACH: f32 = 0.875;
+    let on = |i: f32| {
+        // From behind the wheel over its top to the footplate.
+        let turn = -0.35 + (PI + 0.05) * i / STEPS as f32;
+        [REAR[1] + REACH * turn.sin(), REAR[2] + REACH * turn.cos()]
+    };
+    let mut parts = Vec::new();
+    for i in 0..STEPS {
+        let [a, b] = [on(i as f32), on(i as f32 + 1.0)];
+        let [dy, dz] = [b[0] - a[0], b[1] - a[1]];
+        let mid = [
+            side * (REAR_OUT + 0.01),
+            (a[0] + b[0]) / 2.0,
+            (a[1] + b[1]) / 2.0,
+        ];
+        let turn = quat_x(-dy.atan2(dz));
+        let long = dy.hypot(dz) + 0.022;
+        parts.push(firm(tipped(
+            slab([0.46, 0.030, long], mid, Coat::Red),
+            turn,
+        )));
+        // Neighbours lap, so every second one stands a hair further out.
+        let edge = [
+            mid[0] + side * (0.235 + 0.003 * (i % 2) as f32),
+            mid[1],
+            mid[2],
+        ];
+        parts.push(tipped(slab([0.026, 0.085, long], edge, Coat::Milk), turn));
+    }
+    bind_walls(parts)
+}
+
+/// Hood, engine, grille and everything that hangs on them.
+fn engine() -> Vec<Generator> {
+    let mut parts = vec![
+        // The hood: long and round-shouldered.
+        firm(worn(
+            [0.50, 0.36, 1.30],
+            0.13,
+            [0.0, 1.17, -0.56],
+            Coat::Red,
+        )),
+        cushion(
+            [0.255, 0.21, 0.28],
+            [0.5, 0.7],
+            [10, 18],
+            [0.0, 1.17, 0.10],
+            Coat::Red,
+        ),
+        firm(worn(
+            [0.36, 0.38, 0.96],
+            0.03,
+            [0.0, 0.80, -0.50],
+            Coat::Iron,
+        )),
+        // The grille's shell.
+        worn([0.54, 0.74, 0.13], 0.05, [0.0, 0.99, -1.205], Coat::Milk),
+        worn([0.44, 0.60, 0.10], 0.04, [0.0, 0.99, -1.232], Coat::Dark),
+        // The exhaust: up from the manifold through the hood.
+        limb(
+            &[
+                [-0.245, 0.93, -0.30, 0.036],
+                [-0.300, 0.97, -0.40, 0.036],
+                [-0.300, 1.10, -0.44, 0.036],
+                [-0.300, 1.42, -0.44, 0.036],
+            ],
+            [10, 2],
+            Coat::Rust,
+        ),
+        limb(
+            &[[-0.300, 1.38, -0.44, 0.058], [-0.300, 1.74, -0.44, 0.058]],
+            [12, 2],
+            Coat::Iron,
+        ),
+        limb(
+            &[
+                [-0.300, 1.72, -0.44, 0.034],
+                [-0.300, 1.90, -0.44, 0.034],
+                [-0.300, 1.97, -0.40, 0.036],
+                [-0.300, 1.99, -0.33, 0.040],
+            ],
+            [10, 2],
+            Coat::Iron,
+        ),
+        // The air cleaner's glass.
+        drum(0.050, 0.10, 12, [0.17, 1.43, -0.62], Coat::Jar),
+        boss(
+            [0.060, 0.036, 0.060],
+            [6, 12],
+            [0.17, 1.49, -0.62],
+            Coat::Iron,
+        ),
+    ];
+    let mut small = vec![
+        rod(
+            [0.17, 1.30, -0.62],
+            [0.17, 1.40, -0.62],
+            [0.026; 2],
+            Coat::Iron,
+        ),
+        slab([0.514, 0.035, 1.12], [0.0, 1.115, -0.56], Coat::Gold),
+        slab([0.10, 0.028, 0.10], [0.0, 1.355, -1.00], Coat::Gold),
+        // The front axle, its pivot, the crank.
+        rod(
+            [-FORE_OUT, FORE[1], FORE[2]],
+            [FORE_OUT, FORE[1], FORE[2]],
+            [0.045; 2],
+            Coat::Red,
+        ),
+        rod(
+            [0.0, FORE[1], FORE[2]],
+            [0.0, 0.76, FORE[2] + 0.06],
+            [0.075; 2],
+            Coat::Iron,
+        ),
+        rod(
+            [0.0, 0.72, -1.22],
+            [0.0, 0.72, -1.36],
+            [0.022; 2],
+            Coat::Iron,
+        ),
+        rod(
+            [0.0, 0.72, -1.35],
+            [0.13, 0.66, -1.35],
+            [0.014; 2],
+            Coat::Iron,
+        ),
+        rod(
+            [0.13, 0.66, -1.35],
+            [0.13, 0.66, -1.45],
+            [0.018; 2],
+            Coat::Oak,
+        ),
+        // The steering's long rod.
+        rod(
+            [0.15, 0.86, 0.22],
+            [0.36, 0.46, -1.00],
+            [0.018; 2],
+            Coat::Iron,
+        ),
+    ];
+    for i in 0..5 {
+        let x = -0.16 + 0.08 * i as f32;
+        small.push(slab([0.026, 0.56, 0.030], [x, 0.99, -1.285], Coat::Milk));
+    }
+    // Four cylinders: a pot, a plug and a pipe each.
+    for i in 0..4 {
+        let z = -0.84 + 0.22 * i as f32;
+        small.push(rod(
+            [-0.15, 0.93, z],
+            [-0.245, 0.93, z],
+            [0.036, 0.030],
+            Coat::Rust,
+        ));
+        small.push(rod(
+            [0.16, 0.86, z],
+            [0.235, 0.88, z],
+            [0.034, 0.026],
+            Coat::Zinc,
+        ));
+        small.push(rod(
+            [0.10, 0.74, z],
+            [0.205, 0.74, z],
+            [0.060; 2],
+            Coat::Red,
+        ));
+        small.push(rod(
+            [-0.10, 0.74, z],
+            [-0.205, 0.74, z],
+            [0.060; 2],
+            Coat::Red,
+        ));
+        small.push(rod(
+            [0.23, 0.88, z],
+            [0.20, 0.965, -0.51],
+            [0.008; 2],
+            Coat::Dark,
+        ));
+    }
+    small.push(rod(
+        [-0.245, 0.93, -0.90],
+        [-0.245, 0.93, -0.12],
+        [0.036; 2],
+        Coat::Rust,
+    ));
+    for e in [-1.0f32, 1.0] {
+        let at = |z: f32| [e * 0.345, 1.16, z];
+        small.push(rod(
+            [e * 0.22, 1.10, -1.12],
+            [e * 0.345, 1.13, -1.12],
+            [0.018; 2],
+            Coat::Iron,
+        ));
+        parts.push(tipped(
+            cut_round(
+                &[
+                    (0.0, 0.0),
+                    (0.045, 0.01),
+                    (0.090, 0.10),
+                    (0.100, 0.14),
+                    (0.085, 0.14),
+                    (0.0, 0.125),
+                ],
+                14,
+                at(-1.06),
+                Coat::Red,
+            ),
+            quat_x(-FRAC_PI_2),
+        ));
+        small.push(rod(at(-1.17), at(-1.196), [0.084, 0.070], Coat::Jar));
+    }
+    parts.extend(bind(small));
+    parts
+}
+
+/// Where the driver sits: gearbox, pan seat, wheel, pedals.
+fn stand() -> Vec<Generator> {
+    let mut parts = vec![
+        firm(worn(
+            [0.34, 0.40, 0.90],
+            0.06,
+            [0.0, 0.80, 0.42],
+            Coat::Iron,
+        )),
+        boss(
+            [0.27, 0.27, 0.27],
+            [10, 16],
+            [0.0, 0.78, REAR[2]],
+            Coat::Iron,
+        ),
+        limb(
+            &[
+                [0.0, 0.92, 0.98, 0.030],
+                [0.0, 1.02, 1.06, 0.028],
+                [0.0, 1.16, 1.00, 0.026],
+                [0.0, 1.22, 0.86, 0.024],
+            ],
+            [8, 2],
+            Coat::Iron,
+        ),
+        // The seat: a pan with a raised rim, a cushion somebody sewed.
+        cut_round(
+            &[
+                (0.0, 0.02),
+                (0.17, 0.0),
+                (0.235, 0.055),
+                (0.225, 0.075),
+                (0.16, 0.035),
+                (0.0, 0.045),
+            ],
+            18,
+            [0.0, 1.21, 0.82],
+            Coat::Red,
+        ),
+        tipped(
+            cushion(
+                [0.225, 0.13, 0.035],
+                [0.6, 0.9],
+                [8, 14],
+                [0.0, 1.36, 1.035],
+                Coat::Red,
+            ),
+            quat_x(0.22),
+        ),
+        worn([0.30, 0.06, 0.30], 0.025, [0.0, 1.265, 0.80], Coat::Linen),
+    ];
+    parts.extend(bind(carried(
+        Block::Pinwheel.sewn(0.14, [Coat::Red, Coat::Indigo, Coat::Gold]),
+        [0.0, 1.297, 0.80],
+        quat_x(FRAC_PI_2),
+        1.0,
+    )));
+    // The steering wheel looks along its column, at the driver.
+    let [foot, hub] = [[0.0, 1.16, 0.18], [0.0, 1.50, 0.42]];
+    let along = crate::catalogue::items::util::up_along([0.0, hub[1] - foot[1], hub[2] - foot[2]]);
+    parts.push(tipped(hoop([0.185, 0.015], [8, 24], hub, Coat::Oak), along));
+    let mut small = vec![
+        rod(foot, hub, [0.026, 0.020], Coat::Iron),
+        slab([1.10, 0.04, 0.46], [0.0, 0.60, 0.34], Coat::Grey),
+        rod(
+            [-REAR_OUT, REAR[1], REAR[2]],
+            [REAR_OUT, REAR[1], REAR[2]],
+            [0.105; 2],
+            Coat::Iron,
+        ),
+        rod(
+            [0.10, 1.00, 0.36],
+            [0.14, 1.34, 0.48],
+            [0.014; 2],
+            Coat::Iron,
+        ),
+        rod(
+            [0.14, 1.33, 0.48],
+            [0.143, 1.375, 0.485],
+            [0.026; 2],
+            Coat::Red,
+        ),
+    ];
+    small.extend(carried(
+        [0.0, TAU / 3.0, 2.0 * TAU / 3.0]
+            .map(|turn: f32| {
+                rod(
+                    [0.0; 3],
+                    [0.18 * turn.sin(), 0.0, 0.18 * turn.cos()],
+                    [0.012; 2],
+                    Coat::Iron,
+                )
+            })
+            .to_vec(),
+        hub,
+        along,
+        1.0,
+    ));
+    for e in [-1.0f32, 1.0] {
+        small.push(slab([0.08, 0.02, 0.11], [e * 0.27, 0.70, 0.20], Coat::Iron));
+        small.push(rod(
+            [e * 0.27, 0.70, 0.22],
+            [e * 0.17, 0.78, 0.34],
+            [0.014; 2],
+            Coat::Iron,
+        ));
+    }
+    parts.extend(bind(small));
+    parts
+}
+
+/// The carrier behind: a slatted shelf, a crate, a churn's worth of harvest.
+fn carrier() -> Vec<Generator> {
+    let mut parts = vec![
+        slab([0.10, 0.10, 0.86], [0.0, 0.52, 1.30], Coat::Iron),
+        slab([0.98, 0.05, 0.10], [0.0, 0.73, 1.28], Coat::Iron),
+    ];
+    for i in 0..4 {
+        parts.push(slab(
+            [1.06, 0.035, 0.125],
+            [0.0, 0.770, 1.34 + 0.150 * i as f32],
+            Coat::Grey,
+        ));
+    }
+    for e in [-1.0f32, 1.0] {
+        parts.push(rod(
+            [e * 0.40, 0.76, 1.80],
+            [e * 0.10, 0.50, 1.05],
+            [0.022; 2],
+            Coat::Iron,
+        ));
+        parts.push(slab(
+            [0.05, 0.05, 0.62],
+            [e * 0.40, 0.735, 1.55],
+            Coat::Iron,
+        ));
+        parts.push(slab(
+            [0.64, 0.10, 0.030],
+            [0.0, 0.86, 1.56 + e * 0.215],
+            Coat::Gold,
+        ));
+        parts.push(slab(
+            [0.64, 0.10, 0.030],
+            [0.0, 0.98, 1.56 + e * 0.215],
+            Coat::Gold,
+        ));
+        parts.push(slab(
+            [0.030, 0.10, 0.42],
+            [e * 0.322, 0.86, 1.56],
+            Coat::Gold,
+        ));
+        parts.push(slab(
+            [0.030, 0.10, 0.42],
+            [e * 0.322, 0.98, 1.56],
+            Coat::Gold,
+        ));
+        for f in [-1.0f32, 1.0] {
+            parts.push(slab(
+                [0.045, 0.26, 0.045],
+                [e * 0.292, 0.915, 1.56 + f * 0.182],
+                Coat::Grey,
+            ));
+        }
+    }
+    let mut parts = bind(parts);
+    parts.extend(carried(hen(false), [0.30, 1.03, 1.70], quat_y(-0.8), 0.92));
+    let bed = Garden::new(0x7AC7)
+        .sides(8)
+        .with(Plant::Gourd(0.33), [-0.13, 0.83, 1.50], 0.0)
+        .with(Plant::Gourd(0.27), [0.15, 0.84, 1.49], 90.0)
+        .with(Plant::Gourd(0.25), [0.12, 0.93, 1.66], 200.0)
+        .with(Plant::Gourd(0.24), [-0.12, 1.00, 1.66], 200.0)
+        .with(Plant::Wheat(0.44), [-0.26, 0.92, 1.70], 20.0);
+    parts.push(bed.grown());
+    parts
 }
 
 fn build_tree() -> Generator {
-    let green = || enamel(TRACTOR_GREEN);
-    let mut prims = vec![
-        // Chassis - the root.
-        prim(
-            solid(cuboid_tapered(CHASSIS, 0.0, green())),
-            [CHASSIS_X, CHASSIS_Y, 0.0],
-            id_quat(),
-        ),
-        // Engine box and the half-round hood, its flat sunk into the box.
-        prim(
-            solid(cuboid_tapered(HOOD_BOX, 0.0, green())),
-            [HOOD_X, HOOD_BOX_Y, 0.0],
-            id_quat(),
-        ),
-        prim(
-            solid(with_cut(
-                cylinder_tapered(HOOD_R, HOOD_BOX[0], 16, 0.0, green()),
-                HOOD_ARC,
-                [0.0, 1.0],
-                0.0,
-            )),
-            [HOOD_X, HOOD_FLAT - SINK * 0.1, 0.0],
-            quat_z(-FRAC_PI_2),
-        ),
-        // Grille proud of the engine box's face - and of the chassis nose,
-        // which reaches the same plane 25 mm out.
-        prim(
-            cuboid_tapered([0.05, 0.42, 0.7], 0.0, enamel(DARK)),
-            [HOOD_X + HOOD_BOX[0] * 0.5 + 0.04, HOOD_BOX_Y, 0.0],
-            id_quat(),
-        ),
-        // Front weights on the chassis nose.
-        prim(
-            solid(cuboid_tapered([0.14, 0.3, 0.5], 0.0, enamel(DARK))),
-            [CHASSIS_X + CHASSIS[0] * 0.5 + 0.07, CHASSIS_Y, 0.0],
-            id_quat(),
-        ),
-        // Exhaust stack and its rain cap, standing in the hood's crown. The
-        // engine is heard at the stack, left ticking over.
-        {
-            let mut stack = prim(
-                solid(cylinder_tapered(0.05, 0.9, 10, 0.0, enamel(DARK))),
-                [1.15, HOOD_FLAT + HOOD_R - SINK + 0.45, 0.0],
-                id_quat(),
-            );
-            stack.audio = fx::engine_idle();
-            stack
-        },
-        prim(
-            cylinder_tapered(0.075, 0.02, 10, 0.0, enamel(DARK)),
-            [1.15, HOOD_FLAT + HOOD_R - SINK + 0.9 + 0.01, 0.0],
-            id_quat(),
-        ),
-        // Air pre-cleaner: a thin pipe with a bowl on top.
-        prim(
-            cylinder_tapered(0.035, 0.35, 8, 0.0, enamel(DARK)),
-            [0.55, HOOD_FLAT + HOOD_R - SINK + 0.175, 0.0],
-            id_quat(),
-        ),
-        prim(
-            sphere(0.09, 4, enamel(STEEL)),
-            [0.55, HOOD_FLAT + HOOD_R - SINK + 0.35 + 0.05, 0.0],
-            id_quat(),
-        ),
-        // Operator's platform on the chassis.
-        prim(
-            solid(cuboid_tapered(FLOOR, 0.0, green())),
-            [FLOOR_X, FLOOR_Y, 0.0],
-            id_quat(),
-        ),
-        // Cowl behind the hood, the column's mount.
-        prim(
-            solid(cuboid_tapered([0.22, 0.6, 0.8], 0.0, green())),
-            [0.0, FLOOR_TOP - 0.01 + 0.3, 0.0],
-            id_quat(),
-        ),
-        // Seat: pedestal from the floor, cushion, back on the rear edge.
-        prim(
-            solid(cylinder_tapered(
-                0.05,
-                CUSHION_Y - CUSHION[1] * 0.5 - FLOOR_TOP + 0.02,
-                8,
-                0.0,
-                enamel(DARK),
-            )),
-            [
-                SEAT_X,
-                (CUSHION_Y - CUSHION[1] * 0.5 + FLOOR_TOP - 0.01) * 0.5,
-                0.0,
-            ],
-            id_quat(),
-        ),
-        prim(
-            solid(cuboid_tapered(CUSHION, 0.0, enamel(DARK))),
-            [SEAT_X, CUSHION_Y, 0.0],
-            id_quat(),
-        ),
-        prim(
-            solid(cuboid_tapered(BACK, 0.0, enamel(DARK))),
-            [
-                SEAT_X - CUSHION[0] * 0.5 + BACK[0] * 0.5,
-                CUSHION_Y + CUSHION[1] * 0.5 + BACK[1] * 0.5,
-                0.0,
-            ],
-            id_quat(),
-        ),
-        // Steering column, and the wheel aimed along it.
-        strut(COLUMN_FOOT, WHEEL_HUB, 0.018, 8, enamel(DARK)),
-        // Drawbar behind, sunk into the chassis.
-        prim(
-            solid(cuboid_tapered([0.5, 0.05, 0.12], 0.0, enamel(DARK))),
-            [CHASSIS_X - CHASSIS[0] * 0.5 - 0.22, CHASSIS_Y - 0.1, 0.0],
-            id_quat(),
-        ),
-        // Front axle beam.
-        prim(
-            solid(cylinder_tapered(0.05, FRONT_Z * 2.0, 8, 0.0, enamel(DARK))),
-            [FRONT_X, FRONT_R, 0.0],
-            quat_x(FRAC_PI_2),
-        ),
-    ];
-
-    // Steering wheel: a rim with two crossed spokes at its own origin, the
-    // whole aimed along the column.
-    let mut wheel = prim(
-        torus(0.02, WHEEL_R, enamel(DARK)),
-        WHEEL_HUB,
-        aim_y(column_dir()),
-    );
-    // Two stocks, not one: crossed bars of equal thickness tie for depth
-    // where they cross.
-    for (k, t) in [(0.0_f32, 0.015_f32), (1.0, 0.02)] {
-        wheel.children.push(prim(
-            cuboid_tapered([WHEEL_R * 2.0, t, 0.03], 0.0, enamel(DARK)),
-            [0.0, 0.0, 0.0],
-            quat_y(k * FRAC_PI_2),
+    let mut parts = Vec::new();
+    for e in [-1.0f32, 1.0] {
+        parts.extend(wheel(
+            [e * REAR_OUT, REAR[1], REAR[2]],
+            REAR[1],
+            REAR_WIDE,
+            e,
+            14,
         ));
-    }
-    prims.push(wheel);
-
-    // Headlights on the hood's face.
-    for sz in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            cylinder_tapered(0.09, 0.05, 12, 0.0, glow([1.0, 0.92, 0.6], 1.6)),
-            [
-                HOOD_X + HOOD_BOX[0] * 0.5 + 0.025,
-                HOOD_FLAT + 0.2,
-                sz * 0.26,
-            ],
-            quat_z(FRAC_PI_2),
+        parts.extend(wheel(
+            [e * FORE_OUT, FORE[1], FORE[2]],
+            FORE[1],
+            FORE_WIDE,
+            e,
+            0,
         ));
+        parts.extend(mudguard(e));
     }
-
-    // Rear drive wheels: tyre, yellow dish and hub cap each a little
-    // prouder than the last, and a fender shell over each.
-    for sz in [-1.0_f32, 1.0] {
-        let zc = sz * REAR_Z;
-        prims.push(prim(
-            solid(cylinder_tapered(REAR_R, REAR_W, 20, 0.0, enamel(TIRE))),
-            [REAR_X, REAR_R, zc],
-            quat_x(FRAC_PI_2),
-        ));
-        prims.push(prim(
-            cylinder_tapered(0.38, REAR_W + 0.02, 16, 0.0, enamel(TRACTOR_YELLOW)),
-            [REAR_X, REAR_R, zc],
-            quat_x(FRAC_PI_2),
-        ));
-        prims.push(prim(
-            cylinder_tapered(0.1, REAR_W + 0.06, 10, 0.0, enamel(DARK)),
-            [REAR_X, REAR_R, zc],
-            quat_x(FRAC_PI_2),
-        ));
-        prims.push(prim(
-            with_cut(
-                tube(FENDER_OUT, FENDER_IN, FENDER_W, 24, green()),
-                FENDER_ARC,
-                [0.0, 1.0],
-                0.0,
-            ),
-            [REAR_X, REAR_R, zc],
-            quat_x(FRAC_PI_2),
-        ));
-    }
-    // Front steer wheels with steel hubs.
-    for sz in [-1.0_f32, 1.0] {
-        let zc = sz * FRONT_Z;
-        prims.push(prim(
-            solid(cylinder_tapered(FRONT_R, FRONT_W, 16, 0.0, enamel(TIRE))),
-            [FRONT_X, FRONT_R, zc],
-            quat_x(FRAC_PI_2),
-        ));
-        prims.push(prim(
-            cylinder_tapered(0.15, FRONT_W + 0.02, 12, 0.0, enamel(STEEL)),
-            [FRONT_X, FRONT_R, zc],
-            quat_x(FRAC_PI_2),
-        ));
-    }
-
-    // Roll bar from the platform, and a step on the near side.
-    for sz in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.06, 1.3, 0.06], 0.0, green())),
-            [-0.85, FLOOR_TOP - 0.02 + 0.65, sz * 0.55],
-            id_quat(),
-        ));
-    }
-    // The crossbar is a heavier stock than the uprights and stops 5 mm
-    // short of their tops, so no face of it lies on a face of theirs.
-    prims.push(prim(
-        solid(cuboid_tapered([0.07, 0.07, 1.2], 0.0, green())),
-        [-0.85, FLOOR_TOP - 0.02 + 1.3 - 0.035 - 0.005, 0.0],
-        id_quat(),
-    ));
-    // The bracket's head is sunk into the floor and its foot passes through
-    // the step, so neither end shares a plane with either.
-    prims.push(prim(
-        cuboid_tapered([0.04, 0.415, 0.04], 0.0, enamel(DARK)),
-        [-0.15, FLOOR_TOP + 0.01 - 0.2075, -(FLOOR[2] * 0.5 - 0.03)],
-        id_quat(),
-    ));
-    // The plate's inboard edge stops inside the bracket, a centimetre short
-    // of its outer face.
-    prims.push(prim(
-        cuboid_tapered([0.3, 0.03, 0.26], 0.0, enamel(DARK)),
-        [-0.15, FLOOR_TOP - 0.4, -(FLOOR[2] * 0.5 - 0.03) - 0.12],
-        id_quat(),
-    ));
-
-    assemble(prims)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::{
-        assert_no_coplanar_faces, assert_no_tilted_parents, assert_sanitize_stable, rotate_by,
-    };
-    use crate::pds::{GeneratorKind, PrimCommon};
-
-    fn walk(g: &Generator, at: [f32; 3], f: &mut dyn FnMut(&Generator, [f32; 3])) {
-        let t = g.transform.translation.0;
-        let here = [at[0] + t[0], at[1] + t[1], at[2] + t[2]];
-        f(g, here);
-        for c in &g.children {
-            walk(c, here, f);
-        }
-    }
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&Tractor.build(""), "tractor");
-    }
-
-    #[test]
-    fn no_sub_assembly_hangs_off_a_tilted_root() {
-        assert_no_tilted_parents(&Tractor.build(""), "tractor");
-    }
-
-    /// Against the shipped build this names the spokes' outer faces flush
-    /// with the hub dish.
-    #[test]
-    fn no_two_faces_tie_for_depth() {
-        assert_no_coplanar_faces(&Tractor.build(""), "tractor");
-    }
-
-    /// **The steering wheel faces the driver, along its own column.** The
-    /// rim's normal is its local `+Y` rotated by the built quaternion; it
-    /// must be parallel to the built column and point back and up toward
-    /// the seat. Against the shipped `quat_x(0.5)` the normal is
-    /// `[0, 0.88, 0.48]` - sideways.
-    #[test]
-    fn the_steering_wheel_faces_the_driver_along_its_column() {
-        let root = Tractor.build("");
-        let mut rim: Option<([f32; 3], [f32; 3])> = None;
-        let mut column: Option<([f32; 3], [f32; 3])> = None;
-        walk(&root, [0.0; 3], &mut |g, at| match &g.kind {
-            GeneratorKind::Torus { major_radius, .. } if major_radius.0 > 0.1 => {
-                rim = Some((at, rotate_by(g.transform.rotation.0, [0.0, 1.0, 0.0])));
-            }
-            GeneratorKind::Cylinder { radius, height, .. }
-                if radius.0 < 0.03 && height.0 > 0.2 && height.0 < 0.5 && at[1] > 1.3 =>
-            {
-                let tip = rotate_by(g.transform.rotation.0, [0.0, height.0 * 0.5, 0.0]);
-                column = Some(([at[0] + tip[0], at[1] + tip[1], at[2] + tip[2]], tip));
-            }
-            _ => {}
-        });
-        let (hub, normal) = rim.expect("a steering wheel rim");
-        assert!(
-            normal[0] < -0.5 && normal[1] > 0.3 && normal[2].abs() < 0.05,
-            "tractor: the steering wheel's normal is {normal:?} - it does not face the seat"
-        );
-        let (top, tip) = column.expect("a steering column");
-        let len = (tip[0] * tip[0] + tip[1] * tip[1] + tip[2] * tip[2]).sqrt();
-        let dot = (tip[0] * normal[0] + tip[1] * normal[1] + tip[2] * normal[2]) / len;
-        assert!(dot.abs() > 0.99, "the wheel is not square to its column");
-        assert!(
-            (0..3).all(|i| (top[i] - hub[i]).abs() < 0.01),
-            "the column's head {top:?} is not at the hub {hub:?}"
-        );
-    }
-
-    /// **The seat back stands behind the cushion, thin in `X`**, and rises
-    /// from the cushion's top. Against the shipped build the back is a
-    /// 0.5 m board thin in `Z`.
-    #[test]
-    fn the_seat_back_stands_behind_the_cushion() {
-        let root = Tractor.build("");
-        let mut cushion: Option<([f32; 3], [f32; 3])> = None;
-        let mut boxes: Vec<([f32; 3], [f32; 3])> = Vec::new();
-        walk(&root, [0.0; 3], &mut |g, at| {
-            if let GeneratorKind::Cuboid { size, .. } = &g.kind {
-                let s = size.0;
-                if (s[0] - 0.5).abs() < 1e-4 && (s[2] - 0.5).abs() < 1e-4 && s[1] < 0.2 {
-                    cushion = Some((at, s));
-                } else {
-                    boxes.push((at, s));
-                }
-            }
-        });
-        let (c, cs) = cushion.expect("a seat cushion");
-        let (b, bs) = boxes
-            .iter()
-            .find(|(at, s)| {
-                at[0] < c[0]
-                    && at[1] > c[1]
-                    && s[1] > 0.3
-                    && at[2].abs() < 0.1
-                    && (at[0] - c[0]).abs() < 0.5
-            })
-            .copied()
-            .expect("a seat back behind and above the cushion");
-        assert!(
-            bs[0] < bs[2] * 0.5,
-            "tractor: the seat back is {:?} - thin in Z, a board across the driver's back \
-             instead of behind it",
-            bs
-        );
-        assert!(
-            (b[1] - bs[1] * 0.5 - (c[1] + cs[1] * 0.5)).abs() < 1e-3,
-            "the back does not rise from the cushion's top"
-        );
-        assert!(
-            b[0] - bs[0] * 0.5 >= c[0] - cs[0] * 0.5 - 1e-4,
-            "the back hangs off the cushion's rear edge"
-        );
-    }
-
-    /// **All four tyres touch the ground.** Against the shipped build the
-    /// rear pair float 30 mm.
-    #[test]
-    fn all_four_tyres_touch_the_ground() {
-        let mut tyres = 0;
-        walk(&Tractor.build(""), [0.0; 3], &mut |g, at| {
-            if let GeneratorKind::Cylinder { radius, common, .. } = &g.kind
-                && radius.0 >= 0.35
-                && common.material.base_color.0 == TIRE
-            {
-                tyres += 1;
-                assert!(
-                    (at[1] - radius.0).abs() < 0.005,
-                    "tractor: a tyre at {at:?} of radius {} floats at {}",
-                    radius.0,
-                    at[1] - radius.0
-                );
-            }
-        });
-        assert_eq!(tyres, 4);
-    }
-
-    /// **Each rear fender is a shell concentric with its wheel**, wider than
-    /// the tyre, with its crown up - the kept arc's midpoint rotated by the
-    /// built quaternion lands on `+Y`.
-    #[test]
-    fn the_fenders_are_concentric_shells_over_the_rear_wheels() {
-        let root = Tractor.build("");
-        let mut fenders = 0;
-        walk(&root, [0.0; 3], &mut |g, at| {
-            let GeneratorKind::Tube {
-                radius,
-                inner_radius,
-                height,
-                common: PrimCommon { torture, .. },
-                ..
-            } = &g.kind
-            else {
-                return;
-            };
-            fenders += 1;
-            assert!(
-                (at[0] - REAR_X).abs() < 1e-4 && (at[1] - REAR_R).abs() < 1e-4,
-                "a fender at {at:?} is not centred on the rear wheel"
-            );
-            assert!(
-                inner_radius.0 > REAR_R && height.0 > REAR_W,
-                "a fender does not clear the tyre"
-            );
-            let cut = torture.path_cut.0;
-            let mid = (cut[0] + cut[1]) * 0.5 * std::f32::consts::TAU;
-            let crown = rotate_by(g.transform.rotation.0, [mid.cos(), 0.0, mid.sin()]);
-            assert!(crown[1] > 0.99, "a fender's crown points {crown:?}");
-            assert!(radius.0 > inner_radius.0);
-        });
-        assert_eq!(fenders, 2);
-    }
-
-    /// The hood's crown is up, and the stack and pre-cleaner stand IN it
-    /// (their feet below the crown, above its flat) rather than balancing on
-    /// it (#972 lesson 33b).
-    #[test]
-    fn the_stacks_stand_in_the_hood_crown() {
-        let root = Tractor.build("");
-        let mut hood: Option<(f32, f32, f32)> = None;
-        let mut stacks: Vec<(f32, f32)> = Vec::new();
-        walk(&root, [0.0; 3], &mut |g, at| {
-            if let GeneratorKind::Cylinder {
-                radius,
-                height,
-                common: PrimCommon { torture, .. },
-                ..
-            } = &g.kind
-            {
-                let cut = torture.path_cut.0;
-                if cut != [0.0, 1.0] {
-                    let mid = (cut[0] + cut[1]) * 0.5 * std::f32::consts::TAU;
-                    let crown = rotate_by(g.transform.rotation.0, [mid.cos(), 0.0, mid.sin()]);
-                    assert!(crown[1] > 0.99, "the hood's crown points {crown:?}");
-                    hood = Some((at[1], radius.0, at[0]));
-                } else if g.transform.rotation.0 == [0.0, 0.0, 0.0, 1.0]
-                    && at[1] > 1.8
-                    && height.0 > 0.3
-                {
-                    stacks.push((at[1] - height.0 * 0.5, at[0]));
-                }
-            }
-        });
-        let (flat, r, hx) = hood.expect("a half-round hood");
-        assert_eq!(stacks.len(), 2, "an exhaust stack and a pre-cleaner");
-        for (foot, x) in stacks {
-            let crown_there = flat + r;
-            assert!((x - hx).abs() < r, "a stack at x {x} is off the hood");
-            assert!(
-                foot < crown_there && foot > flat,
-                "tractor: a stack's foot at {foot} is not in the hood (flat {flat}, crown {crown_there})"
-            );
-        }
-    }
+    parts.extend(engine());
+    parts.extend(stand());
+    parts.extend(carrier());
+    let parts = carried(parts, [0.35, 0.0, 0.0], quat_y(-FRAC_PI_2), 1.0);
+    // What carries it all: the frame under the engine, its engine's voice.
+    let mut root = firm(slab([2.10, 0.16, 0.30], [0.72, 0.58, 0.0], Coat::Iron));
+    root.audio = fx::engine_idle();
+    nest(root, bind(parts))
 }

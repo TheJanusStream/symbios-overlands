@@ -1,23 +1,30 @@
-//! Windmill - a Rural/Farmland secondary. An American farm wind pump: an open
-//! steel lattice tower carrying a multi-blade fan wheel and a tail vane that
-//! turns lazily, creaking and groaning in the breeze, to draw water for the
-//! stock.
+//! Windmill - a Rural/Farmland secondary that leads on a crest (#972). A
+//! small smock mill: eight boarded sides in buttermilk on a drum of
+//! fieldstone, a gallery round it, and four lattice sails whose canvas has
+//! been patched so often that they are quilts.
+//!
+//! The cap turns on the tower's axis until its tail board points downwind
+//! and the sails face into the room's wind; the sails turn on their shaft.
+//! At every heading they clear the tower, the gallery's rail and a visitor's
+//! head. Nothing that turns is solid.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use crate::catalogue::items::coastal_resort::{POOL_AQUA, water};
+use crate::catalogue::items::solarpunk::plants::{Garden, Plant};
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, cylinder_tapered, footing, id_quat, prim, quat_x, quat_z, solid,
-    steady, torus, tube, turning, vane,
+    bind, bind_walls, carried, cut_round, firm, footing_disc, id_quat, nest, quat_y, quat_z, slab,
+    steady, tipped, turning, turns, vane,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{STONE_GREY, TRACTOR_GREEN, enamel, fx, stone};
-
-/// Galvanised steel for the tower and fan.
-const STEEL: [f32; 3] = [0.58, 0.60, 0.62];
+use super::beasts::{Goose, goose};
+use super::carpentry::{Bracing, Roof, Window, leaf, rod, stood};
+use super::coats::{Coat, GREY, MILK, SLATE};
+use super::fx;
+use super::quilts::{Block, Hex};
+use super::yard::dry_wall;
 
 pub struct Windmill;
 
@@ -29,7 +36,7 @@ impl CatalogueEntry for Windmill {
         "Windmill"
     }
     fn description(&self) -> &'static str {
-        "Steel lattice wind pump with a multi-blade fan wheel and a tail vane."
+        "Little shingled smock mill, its four sails patched like quilts, turning into the wind over a gallery."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -60,201 +67,386 @@ impl CatalogueEntry for Windmill {
     }
 }
 
-fn build_tree() -> Generator {
-    let tower_h = 10.0_f32;
-    let half = 1.0_f32;
+/// The stone drum's top, the gallery's floor, the smock's top.
+const DRUM: f32 = 2.15;
+const DECK: f32 = 2.35;
+const CURB: f32 = 7.55;
+/// The smock's own top, up in the curb.
+const SMOCK: f32 = CURB + 0.03;
+/// The smock's half width at its foot and its head, corner to axis.
+const WIDE: [f32; 2] = [1.95, 1.28];
+const DECK_OUT: f32 = 2.92;
+/// The sails' shaft: how high, how far before the tower's axis the sails
+/// turn, and how long a sail is.
+const HUB: f32 = 8.20;
+const SAIL_Z: f32 = -2.02;
+const SAIL: f32 = 4.25;
 
-    let mut prims = vec![
-        // Concrete pad - the root.
-        prim(
-            solid(cuboid_tapered([3.0, 0.3, 3.0], 0.0, stone(STONE_GREY))),
-            [0.0, 0.15, 0.0],
-            id_quat(),
-        ),
-    ];
-    prims.push(footing(3.0, 3.0, [0.0, 0.0], 5.0));
-
-    // Four vertical lattice legs.
-    for (sx, sz) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.12, tower_h, 0.12], 0.0, enamel(STEEL))),
-            [sx * half, 0.3 + tower_h * 0.5, sz * half],
-            id_quat(),
-        ));
-    }
-    // Square ring braces up the tower.
-    for k in 1..=4 {
-        let y = 0.3 + tower_h * (k as f32 / 4.5);
-        for sx in [-1.0_f32, 1.0] {
-            prims.push(prim(
-                cuboid_tapered([0.08, 0.08, 2.0 * half], 0.0, enamel(STEEL)),
-                [sx * half, y, 0.0],
-                id_quat(),
-            ));
-        }
-        for sz in [-1.0_f32, 1.0] {
-            prims.push(prim(
-                cuboid_tapered([2.0 * half, 0.08, 0.08], 0.0, enamel(STEEL)),
-                [0.0, y, sz * half],
-                id_quat(),
-            ));
-        }
-    }
-    // Two diagonal cross-braces in the back face, leg to leg across the
-    // second and third bays up from the pad, between the first three ring
-    // braces. (They used to turn about X, which stood them out of
-    // the face at its middle, touching nothing: #1537.)
-    let ring_y = |k: f32| 0.3 + tower_h * (k / 4.5);
-    for (k, lean) in [(1.0_f32, -1.0_f32), (2.0, 1.0)] {
-        let (low, high) = (ring_y(k), ring_y(k + 1.0));
-        let rise = high - low;
-        prims.push(prim(
-            cuboid_tapered(
-                [0.07, (4.0 * half * half + rise * rise).sqrt(), 0.07],
-                0.0,
-                enamel(STEEL),
-            ),
-            [0.0, (low + high) * 0.5, half],
-            quat_z(lean * (2.0 * half).atan2(rise)),
-        ));
-    }
-    // A cap plate on the leg tops, and a gearbox head on it that the tail
-    // boom runs through: the head used to hang 0.35 m over the legs (#1537).
-    // The head turns to face the wind (#1604), so the plate must clear the
-    // wheel at every heading: 2.16 m across, still over the legs' outer faces
-    // (1.06 m out), its corner (1.527 m from the axis) short of the rim
-    // disc's back face (1.54 m out); and sunk half its thickness onto the
-    // legs, its top (10.35 m) under the wheel's hub (10.36 m), which a
-    // diagonal heading swings out over the corner.
-    let leg_top = 0.3 + tower_h;
-    prims.push(prim(
-        solid(cuboid_tapered([2.16, 0.1, 2.16], 0.0, enamel(STEEL))),
-        [0.0, leg_top, 0.0],
-        id_quat(),
-    ));
-
-    // Fan wheel at the top, authored facing the −Z front (the camera) so the
-    // multi-blade wheel reads head-on in a calm and on a contact sheet; the
-    // tail vane trails to the +Z back. In a world the head turns the wheel
-    // into the wind (below). A rotated cylinder/torus is fine here - these
-    // are non-first children, not the root.
-    let hub_y = 0.3 + tower_h + 0.4;
-    let hub_z = -(half + 0.6);
-    let blade_z = hub_z - 0.08; // blades stand proud on the front face
-    let mut fan = vec![
-        // Wheel rim disc and hub.
-        prim(
-            solid(cylinder_tapered(
-                1.7,
-                0.12,
-                24,
-                0.0,
-                enamel([0.66, 0.68, 0.70]),
-            )),
-            [0.0, hub_y, hub_z],
-            quat_x(FRAC_PI_2),
-        ),
-        prim(
-            solid(cylinder_tapered(0.34, 0.5, 12, 0.0, enamel(STEEL))),
-            [0.0, hub_y, hub_z],
-            quat_x(FRAC_PI_2),
-        ),
-    ];
-    // Radial sheet-steel blades around the wheel face.
-    // Neighbours overlap near the hub, so every other blade stands 4 mm
-    // further forward: in one plane their faces z-fought (#1537).
-    let blades = 16;
-    for k in 0..blades {
-        let th = k as f32 / blades as f32 * TAU;
-        let z = blade_z - if k % 2 == 1 { 0.004 } else { 0.0 };
-        fan.push(prim(
-            cuboid_tapered([1.1, 0.26, 0.03], 0.0, enamel([0.8, 0.82, 0.84])),
-            [0.95 * th.cos(), hub_y + 0.95 * th.sin(), z],
-            quat_z(th),
-        ));
-    }
-    // Outer band ring catching the blade tips.
-    fan.push(prim(
-        torus(0.05, 1.55, enamel(STEEL)),
-        [0.0, hub_y, blade_z],
-        quat_x(FRAC_PI_2),
-    ));
-    // The wheel turns on its axle (#1604): a square shaft through the hub, its
-    // nut proud of the face, and every blade and ring nested on it. Thin
-    // enough to stay inside the tail boom it runs into, however it turns.
-    let wheel = turning(
-        prim(
-            solid(cuboid_tapered([0.06, 0.06, 0.62], 0.0, enamel(STEEL))),
-            [0.0, hub_y, hub_z],
-            id_quat(),
-        ),
-        [0.0, 0.0, 1.0],
-        steady(-40.0),
-        fan,
-    );
-
-    // Tail boom and vane trailing to the +Z back. The boom starts 5 cm inside
-    // the hub (its back face is at hub_z + 0.25) - it used to stop 25 cm
-    // short - and runs through the gearbox head on the tower's cap.
-    let boom = prim(
-        solid(cuboid_tapered([0.1, 0.1, 2.5], 0.0, enamel(STEEL))),
-        [0.0, hub_y, hub_z + 1.45],
-        id_quat(),
-    );
-    let head_low = leg_top + 0.05 - 0.01;
-    let head_high = hub_y + 0.05 + 0.06;
-    // The vane stands 0.3 m up on the boom, so its foot clears the cap plate
-    // it hung 15 cm through (#1537's review).
-    let mut tail = prim(
-        solid(cuboid_tapered([0.06, 1.1, 1.5], 0.0, enamel(TRACTOR_GREEN))),
-        [0.0, hub_y + 0.3, hub_z + 2.6],
-        id_quat(),
-    );
-    tail.audio = fx::windmill_creak();
-    // The head the boom runs through turns on the tower's axis until the
-    // tail vane (+Z) points downwind and the wheel faces into the room's
-    // wind, hunting a little as it gusts (#1604). Every heading is clear:
-    // the rim disc's back face stays 1.54 m out, past the legs' outer
-    // corners (1.50 m) and the cap plate's (1.527 m).
-    prims.push(turning(
-        prim(
-            solid(cuboid_tapered(
-                [0.36, head_high - head_low, 0.5],
-                0.0,
-                enamel(STEEL),
-            )),
-            [0.0, (head_low + head_high) * 0.5, 0.0],
-            id_quat(),
-        ),
-        [0.0, 1.0, 0.0],
-        vane([0.0, 0.0, 1.0]),
-        vec![wheel, boom, tail],
-    ));
-
-    // Galvanised stock tank the pump fills - an open-topped ring of water
-    // (a real open vessel, not a sealed solid).
-    let tank_x = 2.7_f32;
-    prims.push(prim(
-        solid(tube(0.95, 0.82, 0.7, 20, enamel(STEEL))),
-        [tank_x, 0.35, 0.0],
-        id_quat(),
-    ));
-    prims.push(prim(
-        cylinder_tapered(0.84, 0.05, 20, 0.0, water(POOL_AQUA)),
-        [tank_x, 0.6, 0.0],
-        id_quat(),
-    ));
-
-    assemble(prims)
+/// The smock's half width at `y`, over a flat side.
+fn half_at(y: f32) -> f32 {
+    let t = (y - DRUM) / (SMOCK - DRUM);
+    (WIDE[0] + (WIDE[1] - WIDE[0]) * t) * 0.924
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&Windmill.build(""), "windmill");
+/// One sail up from the origin: a stock, its laths, four patches of canvas,
+/// the last one a quilt square.
+fn sail(coats: [Coat; 4]) -> Vec<Generator> {
+    let mut parts = vec![
+        rod([0.0; 3], [0.0, SAIL, 0.0], [0.075, 0.040], Coat::Oak),
+        slab(
+            [0.045, SAIL - 0.75, 0.035],
+            [-0.98, SAIL / 2.0 + 0.36, 0.02],
+            Coat::Oak,
+        ),
+        slab(
+            [0.040, SAIL - 0.75, 0.030],
+            [-0.50, SAIL / 2.0 + 0.36, 0.024],
+            Coat::Oak,
+        ),
+        slab(
+            [0.20, SAIL - 0.80, 0.030],
+            [0.145, SAIL / 2.0 + 0.36, 0.010],
+            Coat::Milk,
+        ),
+    ];
+    let from = 0.80;
+    let step = (SAIL - from - 0.03) / 4.0;
+    for i in 0..=8 {
+        let y = from + step * i as f32 / 2.0;
+        parts.push(slab(
+            [1.18, 0.040, 0.026],
+            [-0.42, y, 0.034 + 0.002 * (i % 2) as f32],
+            Coat::Oak,
+        ));
     }
+    for (i, coat) in coats.into_iter().enumerate() {
+        let y = from + step * (i as f32 + 0.5);
+        let z = -0.010 - 0.003 * (i % 2) as f32;
+        parts.push(slab([0.90, step - 0.035, 0.018], [-0.515, y, z], coat));
+        // Its stitches, and a mend on every second one.
+        if i % 2 == 0 {
+            parts.push(slab(
+                [0.26, 0.24, 0.010],
+                [-0.68, y - 0.14, z - 0.013],
+                Coat::Linen,
+            ));
+        }
+    }
+    parts.extend(carried(
+        Block::Pinwheel.sewn(0.35, [Coat::Red, Coat::Indigo, Coat::Gold]),
+        [-0.515, from + step * 3.5, -0.024],
+        id_quat(),
+        1.0,
+    ));
+    // Set to the wind.
+    carried(parts, [0.0; 3], quat_y(-0.17), 1.0)
+}
+
+/// The cap and all that turns with it.
+fn head() -> Generator {
+    let y = CURB + 0.05;
+    let roof = Roof {
+        line: &[[0.0, 1.42], [0.72, 1.10], [1.24, 0.34], [1.56, 0.02]],
+        long: 2.60,
+        out: 0.18,
+        tiles: Coat::Scales(SLATE),
+        trim: Coat::Milk,
+    };
+    let mut parts = vec![roof.of([0.0, y + 0.14, 0.0])];
+    let [front, back] = roof.gables([0.0, y + 0.14, 0.0], 1.18, 0.12, Coat::Red);
+    parts.extend(front);
+    parts.extend(back);
+    parts.extend(bind(Hex::Rosette.sign(
+        0.36,
+        [0.0, y + 0.62, 1.335],
+        [Coat::Milk, Coat::Indigo],
+        [Coat::Gold, Coat::Milk, Coat::Red],
+    )));
+    // The tail: two booms and a board that keeps the sails in the wind.
+    let mut tail = vec![
+        rod(
+            [0.0, HUB - 0.02, 1.0],
+            [0.0, HUB + 0.35, 3.35],
+            [0.070, 0.045],
+            Coat::Oak,
+        ),
+        rod(
+            [0.0, y + 0.10, 1.2],
+            [0.0, HUB + 0.12, 2.55],
+            [0.045, 0.035],
+            Coat::Oak,
+        ),
+        slab([0.05, 1.10, 1.10], [0.0, HUB + 0.42, 3.55], Coat::Indigo),
+        slab([0.07, 0.09, 1.18], [0.0, HUB + 1.00, 3.55], Coat::Gold),
+        slab([0.07, 0.09, 1.18], [0.0, HUB - 0.15, 3.55], Coat::Gold),
+    ];
+    for yaw in [90.0f32, -90.0] {
+        let star = Block::EightStar.sewn(0.46, [Coat::Gold, Coat::Red, Coat::Milk]);
+        let side = if yaw > 0.0 { -0.025 } else { 0.025 };
+        tail.extend(stood(star, [side, HUB + 0.42, 3.55], yaw));
+    }
+    let mut tail = bind(tail);
+    if let Some(first) = tail.first_mut() {
+        first.audio = fx::windmill_creak();
+    }
+    parts.extend(tail);
+    let sails = [
+        [Coat::Milk, Coat::Red, Coat::Milk, Coat::Milk],
+        [Coat::Gold, Coat::Milk, Coat::Indigo, Coat::Milk],
+        [Coat::Milk, Coat::Indigo, Coat::Gold, Coat::Milk],
+        [Coat::Red, Coat::Milk, Coat::Milk, Coat::Milk],
+    ];
+    let mut wheel = Vec::new();
+    for (i, coats) in sails.into_iter().enumerate() {
+        // Neighbouring stocks cross in the hub, one before the other.
+        let at = [0.0, HUB, SAIL_Z - 0.05 * (i % 2) as f32];
+        wheel.extend(carried(
+            sail(coats),
+            at,
+            quat_z(FRAC_PI_2 * i as f32 + 0.35),
+            1.0,
+        ));
+    }
+    wheel.push(rod(
+        [0.0, HUB, -1.2],
+        [0.0, HUB, SAIL_Z - 0.16],
+        [0.16; 2],
+        Coat::Iron,
+    ));
+    wheel.push(rod(
+        [0.0, HUB, SAIL_Z - 0.14],
+        [0.0, HUB, SAIL_Z - 0.34],
+        [0.20, 0.05],
+        Coat::Copper,
+    ));
+    let hub = slab([0.24, 0.24, 0.30], [0.0, HUB, SAIL_Z + 0.02], Coat::Oak);
+    parts.push(turning(hub, [0.0, 0.0, 1.0], steady(-20.0), bind(wheel)));
+    let drum = cut_round(
+        &[(0.0, 0.0), (1.36, 0.0), (1.36, 0.22), (0.0, 0.22)],
+        16,
+        [0.0, y - 0.04, 0.0],
+        Coat::Red,
+    );
+    turning(
+        loose(drum),
+        [0.0, 1.0, 0.0],
+        vane([0.0, 0.0, 1.0]),
+        parts.into_iter().map(loose).collect(),
+    )
+}
+
+/// `part` and all on it without colliders: what turns stops nobody.
+fn loose(mut part: Generator) -> Generator {
+    if let Some(common) = part.kind.common_mut() {
+        common.solid = false;
+    }
+    if let crate::pds::GeneratorKind::Shape { solid_meshes, .. } = &mut part.kind {
+        *solid_meshes = vec!["None".to_string()];
+    }
+    part.children = part.children.into_iter().map(loose).collect();
+    part
+}
+
+/// The gallery: boards on struts, a rail with a cross in every bay.
+fn gallery() -> Vec<Generator> {
+    let mut parts = vec![firm(cut_round(
+        &[
+            (1.50, DECK - 0.09),
+            (DECK_OUT, DECK - 0.09),
+            (DECK_OUT, DECK),
+            (1.50, DECK),
+        ],
+        16,
+        [0.0; 3],
+        Coat::Boards(GREY, 0.16),
+    ))];
+    let mut small = Vec::new();
+    let on = |turn: f32, out: f32, y: f32| crate::catalogue::items::util::round(turn, out, y);
+    let rail = DECK_OUT - 0.10;
+    for (i, turn) in turns(16) {
+        let next = turn + TAU / 16.0;
+        small.push(rod(
+            on(turn, rail, DECK - 0.02),
+            on(turn, rail, DECK + 0.98),
+            [0.036, 0.030],
+            Coat::Milk,
+        ));
+        for y in [0.94, 0.12] {
+            small.push(rod(
+                on(turn, rail, DECK + y),
+                on(next, rail, DECK + y),
+                [0.026; 2],
+                Coat::Milk,
+            ));
+        }
+        small.push(rod(
+            on(turn, rail, DECK + 0.14),
+            on(next, rail, DECK + 0.92),
+            [0.016; 2],
+            Coat::Milk,
+        ));
+        small.push(rod(
+            on(next, rail - 0.012, DECK + 0.14),
+            on(turn, rail - 0.012, DECK + 0.92),
+            [0.016; 2],
+            Coat::Milk,
+        ));
+        if i % 2 == 0 {
+            small.push(rod(
+                on(turn + 0.2, 2.02, 1.05),
+                on(turn + 0.2, DECK_OUT - 0.22, DECK - 0.06),
+                [0.055, 0.045],
+                Coat::Oak,
+            ));
+        }
+    }
+    parts.extend(bind(small));
+    parts
+}
+
+fn build_tree() -> Generator {
+    let root = firm(cut_round(
+        &[
+            (0.0, 0.0),
+            (2.28, 0.0),
+            (2.10, DRUM - 0.12),
+            (2.10, DRUM),
+            (0.0, DRUM),
+        ],
+        20,
+        [0.0; 3],
+        Coat::Fieldstone,
+    ));
+    let mut parts = vec![footing_disc(2.34, 5.0)];
+    // The smock: eight sides that lean in, one of them square to the front, a
+    // red board up every corner.
+    let corner = TAU / 16.0;
+    let smock = cut_round(
+        &[
+            (0.0, DRUM - 0.05),
+            (WIDE[0], DRUM - 0.05),
+            (WIDE[1], SMOCK),
+            (0.0, SMOCK),
+        ],
+        8,
+        [0.0; 3],
+        Coat::Lap(MILK),
+    );
+    parts.push(firm(tipped(smock, quat_y(corner))));
+    let mut trim = Vec::new();
+    for (_, turn) in turns(8) {
+        let on = |out: f32, y: f32| crate::catalogue::items::util::round(turn + corner, out, y);
+        trim.push(rod(
+            on(WIDE[0] - 0.01, DECK),
+            on(WIDE[1] - 0.01, CURB),
+            [0.085, 0.070],
+            Coat::Red,
+        ));
+    }
+    parts.extend(bind(trim));
+    parts.push(cut_round(
+        &[
+            (0.9, CURB - 0.20),
+            (1.40, CURB - 0.16),
+            (1.40, CURB),
+            (0.9, CURB),
+        ],
+        16,
+        [0.0; 3],
+        Coat::Red,
+    ));
+    parts.extend(gallery());
+    // A window on three sides over the gallery, and the gallery's own door.
+    let window = Window {
+        size: [0.62, 0.86],
+        panes: [2, 4],
+        trim: Coat::Milk,
+        shutters: Some(Coat::Indigo),
+        curtains: None,
+    };
+    let lean = ((WIDE[0] - WIDE[1]) * 0.924 / (SMOCK - DRUM)).atan();
+    let mut openings = Vec::new();
+    for (yaw, y) in [
+        (45.0f32, 5.6),
+        (-45.0, 4.7),
+        (135.0, 5.6),
+        (-135.0, 4.9),
+        (0.0, 6.3),
+    ] {
+        let shown = Window {
+            shutters: if y < 5.8 { window.shutters } else { None },
+            ..window
+        };
+        let tilted = carried(
+            shown.of([0.0; 3], -0.005),
+            [0.0, y, -half_at(y) - 0.012],
+            crate::catalogue::items::util::quat_x(lean),
+            1.0,
+        );
+        openings.extend(stood(tilted, [0.0; 3], yaw));
+    }
+    let door = carried(
+        leaf([0.86, 1.86], [0.0; 3], Bracing::Zed, Coat::Red, Coat::Milk),
+        [0.0, DECK, -half_at(DECK) - 0.02],
+        crate::catalogue::items::util::quat_x(lean),
+        1.0,
+    );
+    openings.extend(door);
+    parts.extend(bind(openings));
+    // The door to the stones below, a hex star over it.
+    let low = -2.22;
+    let mut foot = vec![
+        slab([1.30, 1.96, 0.22], [0.0, 0.97, low + 0.12], Coat::PaleStone),
+        firm(slab(
+            [1.7, 0.16, 0.9],
+            [0.0, 0.06, low - 0.42],
+            Coat::PaleStone,
+        )),
+    ];
+    foot.extend(leaf(
+        [1.02, 1.74],
+        [0.0, 0.12, low - 0.02],
+        Bracing::Zed,
+        Coat::Indigo,
+        Coat::Milk,
+    ));
+    parts.extend(bind_walls(foot));
+    // A millstone set against the drum, sacks, a dry wall, the geese.
+    let mut stone = cut_round(
+        &[
+            (0.10, -0.10),
+            (0.58, -0.10),
+            (0.62, -0.06),
+            (0.62, 0.06),
+            (0.58, 0.10),
+            (0.10, 0.10),
+        ],
+        22,
+        [0.0; 3],
+        Coat::PaleStone,
+    );
+    stone.transform.rotation = crate::catalogue::items::util::quat_x(FRAC_PI_2 - 0.18);
+    parts.extend(stood(vec![firm(stone)], [-1.62, 0.60, -1.86], 38.0));
+    parts.extend(dry_wall([1.95, -1.55], [4.05, -2.55], [0.62, 0.42], 4));
+    parts.extend(dry_wall([4.15, -2.35], [4.45, -0.35], [0.58, 0.42], 9));
+    parts.extend(stood(goose(Goose::Watching), [2.55, 0.0, -2.95], 30.0));
+    parts.extend(stood(goose(Goose::Grazing), [3.35, 0.0, -1.35], -60.0));
+    let bed = Garden::new(0x3111).all([
+        (Plant::Hollyhock(1.7), [2.30, 0.0, -1.05], -60.0),
+        (Plant::Hollyhock(1.4), [2.45, 0.0, -0.55], -80.0),
+        (Plant::Sunflower(1.9), [-2.42, 0.0, -0.75], 60.0),
+        (Plant::Sunflower(1.6), [-2.55, 0.0, -0.15], 80.0),
+        (Plant::Wheat(0.85), [2.65, 0.0, -1.75], 0.0),
+        (Plant::Wheat(0.80), [-2.25, 0.0, 1.25], 0.0),
+        (Plant::Wheat(0.90), [0.55, 0.0, 2.55], 40.0),
+        (Plant::Tuft(0.70), [-0.45, 0.0, 2.50], 0.0),
+        (Plant::Tuft(0.60), [1.25, 0.0, -2.20], 0.0),
+        (Plant::Tuft(0.60), [3.90, 0.0, -0.75], 0.0),
+        (Plant::Tuft(0.55), [-1.05, 0.0, -2.42], 30.0),
+        (Plant::Gourd(0.40), [1.00, 0.0, -2.50], 0.0),
+        (Plant::Gourd(0.32), [1.32, 0.0, -2.62], 70.0),
+    ]);
+    parts.push(bed.grown());
+    parts.push(head());
+    nest(root, bind(parts))
 }
