@@ -1,128 +1,45 @@
-// The solarpunk theme's street house (#1598): a timber town house. See
-// street_house.rs for the house, and catalogue::items::street for the
-// conventions and for what is declared ahead of these rules (Storeys,
-// Trade, Frontage, Depth, GroundH, FloorH) and after them (Glazing,
-// ShopGlazing, Wall).
+// The Solarpunk street house (street_house.rs). k names the house: 0 the
+// lily, 1 the terraces, 2 the scales, 3 the honey house. h is its walls'
+// height, p the wall that stands over it, w and d its width and depth. i is
+// the look, one of twelve: see street_petal.rs for why it hangs on the fit.
 
-const WallD = 0.4
-const PaneSet = 0.14
-const PlinthH = 0.6
-const StepH = 0.55
-const BeamH = 0.25
-const PostW = 0.3
-const ParapetH = 0.9
-const RoofH = 5.0
+Lot --> Look((floor(rand(0, 12)) + Frontage / 4 + Storeys * 5 + Depth * 2 + Trade * 3) % 12, GroundH + FloorH * (Storeys - 1))
+Look(i, h) --> Extrude(h + 0.35) Wash(i % 4, (i + floor(i / 4)) % 3, h, 0.35)
+FrontI(k, p) --> Translate(0, 0, -WallD) Split(Y) { GroundH: LowK(k) | ~1: Up(k) | p: Wall }
+LowK(k) --> when(k % 2 == 0): Mat("MosT") Low | else: Low
+Low --> Split(X) { ~1: Side | 2.6: Door | ~1: Side }
+Side --> when(Trade == 1): Shops | else: Run(2.2, 1)
+Up(k) --> when(k == 0): Split(X) { ~1: Run(2.2, 0) | 3.4: Run(1.6, 3) | ~1: Run(2.2, 0) } | when(k == 1): Run(2.3, 3) | when(k == 2): Split(X) { ~1: Run(2.6, 2) | 3.4: Wall | ~1: Run(2.6, 2) } | else: Run(2.3, 0)
 
-// -- 1. The house: its boards rolled once, then storeys, parapet, roof --
-Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + ParapetH + RoofH) Boards
-Boards --> 40% Mat("Larch") Massing | 30% Mat("Silver") Massing | 30% Mat("Honey") Massing
-Massing --> Split(Y) { GroundH: Ground | ~1: Uppers | ParapetH: Parapet | RoofH: RoofTop }
-// Party walls: the sides, the full depth, turning the corners.
-PartyIn --> Translate(0, 0, -WallD) Wall
+// -- what the front carries --
+Art(k, h, w) --> when(k == 0): Split(Z) { ~1: Lily(w / 2, h) | ~1: BC(0, h - 0.1, 0, w, 0.24, 0.07) } | when(k == 1): Terrs(h, w) | when(k == 2): Split(Z) { ~1: Oriel(w / 2, h) | ~1: BH(0, h - 0.1, 0, w, 0.3, 0.3) }
+    | else: Split(Z) { ~1: Vine(1.1, Trade * GroundH, 0.13, 2.6, h * 0.8 - Trade * GroundH) | ~1: BM(0, h - 0.1, 0, w, 0.3, 0.07) | ~1: Honey(h, w) | ~1: BA(w - 0.52, GroundH, -0.05, 0.2, h - GroundH - 0.9, 0.24) }
+// two ribs that branch round a stack of cups, and the crown they carry
+Lily(x, h) --> Split(Z) { ~1: Rib(x - 1.95, h, 1) | ~1: Rib(x + 1.95, h, -1) | ~1: LilyB(x, h) | ~1: Crown(x, h + 0.3, 2.3) }
+Rib(x, h, s) --> Split(Z) { ~1: BA(x - 0.13, 0.015, -0.046, 0.26, h - 1.985, 0.296) | ~1: Arc(x + s * 1.95, h - 2.02, 0.12 + s * 0.002, s * -1.95, 2.3, 0.12) | ~1: Arc(x - s * 1.95, h - 2.02, 0.115, s * 1.95, 2.3, 0.1) }
+LilyB(x, h) --> Translate(0, GroundH, 0) Size(1, h - GroundH, 0.001) Repeat(Y, FloorH) { LilyC(x) }
+LilyC(x) --> Bowl(x, 0.04, 1.6)
+Terrs(h, w) --> Split(Z) { ~1: TerrsB(h, w) | ~1: TerrsC(h, w) }
+TerrsB(h, w) --> Translate(0, GroundH, 0) Size(1, h - GroundH, 0.001) Repeat(Y, FloorH) { TerrsD(w) }
+TerrsD(w) --> Terr(0.15, 0, w - 0.3)
+TerrsC(h, w) --> Translate(0.2, 0, 0) Size(w - 0.4, 1, 0.001) Repeat(X, 3.6) { TerrsE(h) }
+TerrsE(h) --> Split(Z) { ~1: R(0.12, 0.03, 1, 0.12, h, 1, 0.1) | ~1: Arch(scope.x / 2, h - 1.3, 1, scope.x / 2 - 0.1, 1.4, 0.07) }
+// a larch oriel three rooms wide with a gable of scales over it
+Oriel(x, h) --> Translate(x, 0, 0) Split(Z) { ~1: OriB(h) | ~1: OriW(h) | ~1: BC(-1.75, GroundH - 0.02, -0.06, 3.5, 0.3, 1.1) | ~1: OriG(h) | ~1: OriF(h) }
+OriB(h) --> Mat("Larch") B(-1.6, GroundH + 0.2, -0.05, 3.2, h - GroundH - 0.07, 0.95)
+OriW(h) --> Translate(0, GroundH, 0.9) Size(1, h - GroundH, 0.001) Repeat(Y, FloorH) { OriP }
+OriP --> Split(Z) { ~1: Thin(-1.35, 1.2) | ~1: Thin(0.15, 1.2) | ~1: Box(-1.45, 0.72, 2.9) }
+Thin(x, w) --> Translate(x, 0.85, 0) Split(Z) { ~1: BA(-0.08, -0.08, -0.05, w + 0.16, FloorH - 1.2, 0.09) | ~1: ThinL(w) }
+ThinL(w) --> Translate(0, 0, 0.05) Size(w, FloorH - 1.36, 0.02) Comp(Faces) { Back: PaneCard | Front: ThinR }
+ThinR --> 42% LitRoom | 58% DarkRoom
+OriG(h) --> Translate(-2.3, h + 0.21, -3.6) Size(4.6, 1, 4.6) Roof(Gable, 56, overhang=0, ridge=Z) { Slope: Scal | GableEnd: Gab }
+Scal --> Extrude(0.14) Translate(0.004, 0, 0) Size(scope.x - 0.008, scope.y, 0.14) Mat("Scale") I("Roof")
+OriF(h) --> Split(Z) { ~1: Sun(0, h + 1.48, 1.02, 1.05) | ~1: R(-2.36, h + 0.16, 1.04, 0, h + 3.71, 1.04, 0.1) | ~1: R(2.36, h + 0.16, 1.043, 0, h + 3.71, 1.043, 0.1) }
+// ribs between the windows that branch under the roof
+Honey(h, w) --> Translate(WallD, 0, 0) Size(w - 2 * WallD, 1, 0.001) Repeat(X, 2.3) { HoneyR(h) }
+HoneyR(h) --> Split(Z) { ~1: BA(-0.09, GroundH, -0.05, 0.18, h - GroundH - 0.9, 0.24) | ~1: Arch(scope.x / 2, h - 0.95, 0.1, scope.x / 2, 0.98, 0.075) }
 
-// -- The frame: a beam at every floor line, cut from the full face so a
-// row's beams meet, and a post at each end of every storey --
-Beam --> Extrude(0.15) Mat("Frame") I("Frame")
-Post --> Extrude(WallD + 0.15) Mat("Frame") I("Frame")
-Greens --> 50% Mat("Leaf") Green | 30% Mat("Moss") Green | 20% Mat("Bloom") Green
-Green --> I("Green")
-Step --> Extrude(WallD + 0.3) Mat("Lime") I("Trim")
-DoorLeaf --> Extrude(WallD - 0.2) Mat("Door") I("Door")
-
-// -- 2. The ground storey: a greengrocer's or a cafe, or homes, in lime --
-Ground --> Mat("Lime") Comp(Faces) { Front: GroundFace | Back: RearGroundInset
-    | Left: PartyIn | Right: PartyIn | Top: NIL | Bottom: NIL }
-GroundFace --> Split(Y) { ~1: GroundFrontInset | BeamH: Beam }
-GroundFrontInset --> Split(X) { WallD: NIL | ~1: GroundFrontIn | WallD: NIL }
-GroundFrontIn --> Translate(0, 0, -WallD) GroundFront
-GroundFront --> when(Trade == 1): ShopFront | else: HomeFront
-ShopFront --> Split(X) { ~1: ShopRun | 2.1: Entrance | ~1: ShopRun }
-ShopRun --> Repeat(X, 3.6) { ShopBay }
-ShopBay --> Split(X) { 0.35: Wall | ~1: ShopUnit | 0.35: Wall }
-ShopUnit --> when(scope.x > 2.4): Split(X) { ~1: ShopWindow | 1.1: ShopDoor }
-    | else: ShopWindow
-// A shop window over crates of greens, under a timber fascia.
-ShopWindow --> Split(Y) { PlinthH: CrateZone | ~1: ShopGlazing | 0.6: Fascia }
-CrateZone --> Extrude(WallD + 0.55) Split(Z) { WallD: CrateWall | ~1: Crate }
-CrateWall --> I("Wall")
-Crate --> Split(Y) { 0.4: CrateBox | ~1: Greens }
-CrateBox --> Mat("Frame") I("Planter")
-ShopDoor --> Split(Y) { StepH: Step | 2.3: DoorLeaf | ~1: ShopGlazing | 0.6: Fascia }
-Fascia --> Extrude(WallD + 0.1) Mat("Frame") I("Fascia")
-HomeFront --> Split(X) { ~1: HomeRun | 2.1: Entrance | ~1: HomeRun }
-HomeRun --> Repeat(X, 2.6) { HomeBay }
-HomeBay --> Split(X) { ~1: Wall | 1.4: HomeWindow | ~1: Wall }
-HomeWindow --> Split(Y) { 1.3: Wall | 2.0: Glazing | ~1: Wall }
-// The house door: a timber leaf up a step, a fanlight over it.
-Entrance --> Split(X) { 0.3: Wall | ~1: EntranceDoor | 0.3: Wall }
-EntranceDoor --> Split(Y) { StepH: Step | 2.6: DoorLeaf | ~1: Fanlight }
-Fanlight --> Split(Y) { ~1: Glazing | 0.2: Wall }
-// The garden side: tall windows.
-RearGroundInset --> Split(X) { WallD: NIL | ~1: RearGroundIn | WallD: NIL }
-RearGroundIn --> Translate(0, 0, -WallD) RearGround
-RearGround --> Repeat(X, 2.8) { RearBay }
-RearBay --> Split(X) { ~1: Wall | 1.3: RearWindow | ~1: Wall }
-RearWindow --> Split(Y) { 1.0: Wall | 2.2: Glazing | ~1: Wall }
-
-// -- 3. The upper storeys: board between posts and beams, planted
-// balconies rolled bay by bay, a solar shade over every other window --
-Uppers --> Comp(Faces) { Front: UpperFace | Back: RearUpperInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-UpperFace --> Repeat(Y, FloorH) { StoreyFace }
-StoreyFace --> Split(Y) { ~1: StoreyInset | BeamH: Beam }
-StoreyInset --> Split(X) { WallD: NIL | ~1: StoreyIn | WallD: NIL }
-StoreyIn --> Translate(0, 0, -WallD) Storey
-Storey --> Split(X) { PostW: Post | ~1: Bays | PostW: Post }
-Bays --> Repeat(X, 2.8) { Bay }
-Bay --> 35% BalconyBay | 65% WinBay
-WinBay --> Split(X) { ~1: Pier | 1.5: WinCol | ~1: Pier }
-// A creeper climbs a pier here and there.
-Pier --> 22% Creeper | 78% Wall
-Creeper --> Extrude(WallD + 0.15) Ivy
-Ivy --> 60% Mat("Leaf") Green | 40% Mat("Moss") Green
-WinCol --> Split(Y) { 0.75: Wall | 0.1: Sill | 1.75: Glazing | 0.1: Shade | ~1: Wall }
-Sill --> Extrude(WallD + 0.06) Mat("Frame") I("Trim")
-// A solar shade: a blade of panel standing out over the window.
-Shade --> Extrude(WallD + 0.75) Mat("PV") I("Shade")
-// A planted balcony: a timber deck, a planter of greens along its edge
-// over a low wall, a glazed door behind.
-BalconyBay --> Split(X) { 0.25: Wall | ~1: BalconyCol | 0.25: Wall }
-BalconyCol --> Split(Y) { 0.18: BalconyDeck | 0.8: PlanterZone | 1.85: Glazing | ~1: Wall }
-BalconyDeck --> Extrude(WallD + 1.2) Mat("Frame") I("Balcony")
-PlanterZone --> Extrude(WallD + 1.2) Split(Z) { WallD: LowWall | ~1: NIL | 0.6: Planter }
-LowWall --> I("Wall")
-Planter --> Split(Y) { 0.35: PlanterBox | ~1: Greens }
-PlanterBox --> Mat("Frame") I("Planter")
-RearUpperInset --> Split(X) { WallD: NIL | ~1: RearUpperIn | WallD: NIL }
-RearUpperIn --> Translate(0, 0, -WallD) RearUpper
-RearUpper --> Repeat(Y, FloorH) { RearStorey }
-RearStorey --> Repeat(X, 2.8) { RearUpperBay }
-RearUpperBay --> Split(X) { ~1: Wall | 1.3: RearUpperWindow | ~1: Wall }
-RearUpperWindow --> Split(Y) { 0.8: Wall | 1.9: Glazing | ~1: Wall }
-
-// -- 4. The parapet: timber, a coping, a green roof inside it --
-Parapet --> Comp(Faces) { Front: ParapetFace | Back: ParapetFace | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: Deck }
-ParapetFace --> Split(Y) { ~1: ParapetInset | 0.12: Coping }
-ParapetInset --> Split(X) { WallD: NIL | ~1: ParapetIn | WallD: NIL }
-ParapetIn --> Translate(0, 0, -WallD) Wall
-Coping --> Extrude(0.08) Mat("Frame") I("Trim")
-// The deck fills the ring inside the parapet's walls: the bottom face's
-// inward is up.
-Deck --> Translate(WallD, WallD, -0.2) Size(scope.x - 2 * WallD, scope.y - 2 * WallD, 0)
-    Extrude(0.2) Mat("Moss") I("Roof")
-
-// -- 5. The roof: rows of panels on the green roof, or a roof of panels
-// along the street, its gable ends the party walls --
-RoofTop --> Pick("roof") { 60% PanelRows | 40% PanelRoof }
-PanelRows --> Translate(0, 0.2 - ParapetH, 0) Size(scope.x, scope.y + ParapetH - 0.2, scope.z)
-    Split(Z) { WallD + 0.4: NIL | ~1: PanelField | WallD + 0.4: NIL }
-PanelField --> Repeat(Z, 2.4) { PanelRow }
-PanelRow --> Split(Z) { ~1: PanelSlot | 0.7: NIL }
-PanelSlot --> Split(X) { 0.8: NIL | ~1: PanelFrame | 0.8: NIL }
-PanelFrame --> Split(Y) { 1.0: PanelTilt | ~1: NIL }
-PanelTilt --> Roof(Shed, 25, overhang=0, ridge=X) { Slope: PanelFace | All: PanelSide }
-PanelFace --> Mat("PV") I("PV")
-PanelSide --> Mat("Steel") I("Trim")
-PanelRoof --> Roof(Gable, 30, overhang=0, ridge=X) { Slope: PanelFace | GableEnd: RoofGable }
-RoofGable --> I("Wall")
+// -- the roof --
+Top(k, h, p, w, d) --> when(k == 0): Split(Z) { ~1: Flat(h, p, w, d) | ~1: Field(1, h + 0.1, -2, w - 2) | ~1: Flow(w * 0.24, h, -d * 0.5, 3, 1.1) | ~1: Flow(w * 0.76, h, -d * 0.6, 2.4, 0.9) }
+    | when(k == 1): Split(Z) { ~1: Flat(h, p, w, d) | ~1: Glas(w * 0.6, h + 0.05, -d * 0.55, w * 0.45, 3.4) | ~1: Field(1, h + 0.1, -1.3, w - 2) }
+    | when(k == 2): Steep(h + p, w, d, 46) | else: Split(Z) { ~1: Flat(h, p, w, d) | ~1: Petals(h + p, w) | ~1: Field(1, h + 0.1, -1.4, w - 2) | ~1: Field(1, h + 0.1, -d + 1.6, w - 2) | ~1: Flow(w * 0.5, h, -d * 0.45, 4.2, 1.6) }

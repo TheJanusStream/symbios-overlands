@@ -556,6 +556,20 @@ fn downtown() -> Vec<(&'static str, Value)> {
     .collect()
 }
 
+/// `rows` without those of the whale over the holo block's hanging garden: a
+/// hologram, of all the five buildings' pieces the only one that swims free.
+fn but_the_whale(mut rows: Vec<Value>) -> Vec<Value> {
+    rows.retain(|row| {
+        let part = row["part"].as_str().unwrap_or_default();
+        let mut path = part.trim_start_matches("/generators/").split('/');
+        let holo = path
+            .next()
+            .is_some_and(|name| name.starts_with("holo_billboard"));
+        !(holo && path.next() == Some("children") && path.next() == Some("1"))
+    });
+    rows
+}
+
 /// A seeded building's placement of `name` at the origin turned `yaw`: sunk
 /// 0.35 m and floored on the highest ground within `ground` m of it, as the
 /// settlement and the lot builder write one.
@@ -595,10 +609,10 @@ fn the_cyberpunk_downtown_floats_nothing_on_a_slope() {
             .expect("a downtown building declares its ground");
         for k in 0..8 {
             let yaw = k as f32 * std::f32::consts::FRAC_PI_4;
-            let rows = floating(
+            let rows = but_the_whale(floating(
                 &record(vec![(slug, wire.clone())], vec![seeded(slug, yaw, ground)]),
                 &map,
-            );
+            ));
             assert!(rows.is_empty(), "{slug} turned {k} x 45 deg: {rows:?}");
         }
     }
@@ -619,7 +633,7 @@ fn the_cyberpunk_downtown_ruins_leave_nothing_hanging() {
                 let mut tree = entry.build("");
                 crate::pds::ruin::apply_ruin_bounded(&mut tree, 0.95, seed, entry.ruin_max_lean());
                 let wire = serde_json::to_value(tree).expect("a generator encodes");
-                (format!("ruin_{seed}"), wire)
+                (format!("{slug}_{seed}"), wire)
             })
             .collect();
         let placements = ruins
@@ -630,7 +644,7 @@ fn the_cyberpunk_downtown_ruins_leave_nothing_hanging() {
             .iter()
             .map(|(name, wire)| (name.as_str(), wire.clone()))
             .collect();
-        let rows = floating(&record(generators, placements), &flat());
+        let rows = but_the_whale(floating(&record(generators, placements), &flat()));
         assert!(
             rows.is_empty(),
             "{slug}: {} parts float: {rows:?}",

@@ -1,93 +1,45 @@
-//! Berlin's street house in the cyberpunk theme's dress (#1598): an Altbau
-//! refitted for the neon city - dark panelled metal or grimy concrete, a
-//! neon tube along every floor line, air-conditioning boxes hung under its
-//! windows, holo-sign fascias over its ground floor, a blade sign down one
-//! end, and a lit billboard on its roof.
+//! The night market's street house (#1598, redrawn #972): the building a
+//! Berlin street is made of, and one of three kinds by its fit.
 //!
-//! - **One house, one skin, one neon.** The cladding is rolled once at the
-//!   lot, and the neon's colour - cyan, magenta, lime or amber - is
-//!   `Pick`ed once, for the floor-line tubes and the blade sign.
-//! - **Windows and their boxes**: window by window a `%` rule hangs an AC
-//!   unit under the sill or leaves the wall bare, and draws a grille
-//!   shutter half down over the glass or leaves it open.
-//! - **Shops or homes**: a trading house has shopfronts under glowing holo
-//!   fascias, each sign its own colour; a house of homes has shuttered
-//!   windows over a high sill and a lit door.
-//! - **The blade sign**: a lit panel standing out from the front at one
-//!   end, storey on storey from the first floor up, a tube along its edge,
-//!   where the house has one (`Pick`ed once, and its colour with it).
-//! - **The roof**: a deck behind a parapet with a steel coping, a mast,
-//!   and a billboard on legs, its two lit panels glowing toward the
-//!   street.
+//! - **The tenement**: a balcony to every flat, each with somebody's things
+//!   on it - washing, a bed of green, a lantern, a cooler.
+//! - **The frame**: every second field of a rose or petrol wall holds a
+//!   capsule, a lit porthole of a room hung out over the street.
+//! - **The shophouse**: verandas from end to end on red posts, lanterns under
+//!   one, green along the next.
+//!
+//! All stand on shops under striped awnings or a home's windows, a red door
+//! between two lanterns; a blade sign with two pictures in neon tube stands
+//! out over the pavement, and pipes climb the other end. On the roof, by the
+//! fit: a tea house, a water tank and a hut, a garden, or a picture in the
+//! sky.
+//!
+//! What it shares with the market's other four is in
+//! [`street_market`](super::street_market), and the conventions every theme's
+//! street buildings keep in [`crate::catalogue::items::street`].
 
-use std::collections::HashMap;
-
-use crate::catalogue::items::street::{self, Glazing, StreetKind, StreetSpec};
-use crate::catalogue::items::util::glow;
-use crate::pds::SovereignMaterialSettings;
+use crate::catalogue::items::street::{StreetKind, StreetSpec};
 use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
 
-use super::{DARK_METAL, NEON_CYAN, NEON_LIME, NEON_MAGENTA, concrete, grille, metal};
-
-/// The deep amber of the theme's warmer neon.
-const NEON_AMBER: [f32; 3] = [1.0, 0.50, 0.06];
+use super::street_market::{ROUND, SOLID, market_rules, materials};
 
 /// The house (see the module docs); its rules are `street_house.cga`.
 pub const SPEC: StreetSpec = StreetSpec {
     slug: "cyberpunk_street_house",
     name: "Neon Tenement",
-    description: "A tenement refitted for the neon city: dark metal or grimy concrete, a neon \
-                  tube on every floor, AC boxes under its windows and holo signs over its shops.",
+    description: "A tenement that kept growing: balconies, hung capsules or verandas, shops below, a garden or a tea house on top.",
     themes: &[ThemeArchetype::Cyberpunk],
     kind: StreetKind::House,
     band: ProsperityBand::ANY,
     // A shop's tall ground storey, then cramped flats.
     storey_m: (4.6, 3.2),
-    rules: include_str!("street_house.cga"),
+    rules: market_rules!(
+        "street_signs.cga",
+        "street_market_roof.cga",
+        "street_house.cga"
+    ),
     seed: 0x005E_EDA1_7BA3_0001,
     materials,
-    round_meshes: &["Mast"],
-    solid_meshes: &[
-        "Wall",
-        "Door",
-        "Pane",
-        "Roof",
-        "Trim",
-        "Neon",
-        "Sign",
-        "AC",
-        "Grille",
-        "Mast",
-        "Billboard",
-    ],
+    round_meshes: &ROUND,
+    solid_meshes: &SOLID,
 };
-
-/// Dark panelled metal and grimy concrete, the four neons and their holo
-/// signs, AC boxes and grilles.
-pub(crate) fn materials() -> HashMap<String, SovereignMaterialSettings> {
-    let mut m = street::opening_materials(Glazing {
-        frame: [0.10, 0.11, 0.14],
-        panes: (2, 2),
-        room: [0.70, 0.82, 1.0],
-        shop: [1.0, 0.62, 0.88],
-    });
-    m.extend([
-        ("Metal".to_string(), metal(DARK_METAL)),
-        ("Gunmetal".to_string(), metal([0.16, 0.17, 0.20])),
-        ("Concrete".to_string(), concrete([0.34, 0.34, 0.36])),
-        ("Stained".to_string(), concrete([0.24, 0.23, 0.24])),
-        ("Steel".to_string(), metal([0.30, 0.32, 0.36])),
-        ("AC".to_string(), metal([0.52, 0.54, 0.56])),
-        ("Grille".to_string(), grille()),
-        ("NeonCyan".to_string(), glow(NEON_CYAN, 4.0)),
-        ("NeonMagenta".to_string(), glow(NEON_MAGENTA, 4.0)),
-        ("NeonLime".to_string(), glow(NEON_LIME, 4.0)),
-        ("NeonAmber".to_string(), glow(NEON_AMBER, 4.0)),
-        ("HoloCyan".to_string(), glow(NEON_CYAN, 1.6)),
-        ("HoloMagenta".to_string(), glow(NEON_MAGENTA, 1.6)),
-        ("HoloAmber".to_string(), glow(NEON_AMBER, 1.6)),
-        ("Door".to_string(), metal([0.10, 0.10, 0.12])),
-        ("Deck".to_string(), concrete([0.16, 0.16, 0.17])),
-    ]);
-    m
-}

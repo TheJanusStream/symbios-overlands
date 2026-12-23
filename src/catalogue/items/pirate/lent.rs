@@ -19,9 +19,6 @@ const BRONZE_FITTING: [f32; 3] = [0.44, 0.37, 0.21];
 const GLASS_AMBER: [f32; 3] = [0.58, 0.42, 0.20];
 /// A lantern's flame at close range.
 const LAMP_TALLOW: [f32; 3] = [1.0, 0.82, 0.48];
-/// Deep amber for larger lit faces: it holds its hue where the pale gold of
-/// the flame would go white.
-pub(in crate::catalogue::items) const SIGN_AMBER: [f32; 3] = [0.95, 0.50, 0.12];
 
 /// Wrought iron, rusting: the rust is the generator's own channel, for a
 /// weathering block on every small fitting costs a record more than it shows.

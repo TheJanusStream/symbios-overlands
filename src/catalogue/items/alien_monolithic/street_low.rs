@@ -1,63 +1,33 @@
-//! Berlin's low building in the monolith's dress (#1598): where it houses
-//! people, a row of obsidian cells under one heavy capstone slab; where it
-//! trades, a glyph pavilion - a colonnade of black pillars before walls of
-//! light, the kind of hall that fills a gap in a monolith street with one
-//! or two storeys.
+//! Berlin's low building in black glass (#1598, redrawn #972): a battered
+//! body with deep notches cut into it, and a capstone that hangs over it on
+//! a sheet of light.
 //!
-//! - **The cells**: as many as the lot's frontage holds, each a glyph-lit
-//!   slit and a portal under a glowing lintel - every cell its own glyph
-//!   colour - and, where it has two storeys, two slits over them; one stone
-//!   rolled for the row, and a capstone slab over it, standing proud front
-//!   and back, its edge lit by a glyph line.
-//! - **The pavilion**: walls of light behind a colonnade of round obsidian
-//!   pillars, a portal where a bay is wide enough, a glyph sign band over
-//!   them; a ribbon of slits where it has two storeys; and the capstone
-//!   over it all.
-
-use std::collections::HashMap;
+//! - **Homes**: the masses lean back from the street, a notch every four
+//!   metres with a tall window at its bottom, the door in one of them.
+//! - **Trade**: a hall of light behind a row of black blades, under the same
+//!   capstone, the door between two of the blades.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::catalogue::items::util::glow;
-use crate::pds::SovereignMaterialSettings;
 use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
 
-use super::street_house::slit_materials;
-use super::{ENERGY_BLUE, GLYPH_CYAN, GLYPH_VIOLET, OBSIDIAN, obsidian, stone};
+use super::street_blackglass::{blackglass_rules, materials};
 
-/// The low building (see the module docs); its rules are `street_low.cga`.
+/// The low building (see the module docs); its rules are `street_blackglass.cga` and
+/// `street_low.cga`.
 pub const SPEC: StreetSpec = StreetSpec {
     slug: "alien_monolithic_street_low",
     name: "Glyph Pavilion",
-    description: "A row of obsidian cells with glyph-lit slits and portals under one capstone, \
-                  or - where the street trades - a pavilion of light behind black pillars.",
+    description: "A low battered body of black glass with deep notches of light, its \
+                  capstone hanging clear over it - or, where the street trades, a hall \
+                  of light behind black blades.",
     themes: &[ThemeArchetype::AlienMonolithic],
     kind: StreetKind::Low,
     band: ProsperityBand::ANY,
-    // A pavilion's tall ground storey, and a cell's upper one.
+    // A tall ground storey, and a lower one over it.
     storey_m: (4.0, 3.0),
-    rules: include_str!("street_low.cga"),
+    rules: blackglass_rules!("street_low.cga"),
     seed: 0x005E_EDA1_7BB4_0003,
     materials,
-    round_meshes: &["Pillar"],
-    solid_meshes: &[
-        "Wall", "Door", "Pane", "Trim", "Fin", "Cornice", "Fascia", "Cap", "Pillar",
-    ],
+    round_meshes: &[],
+    solid_meshes: &["Wall", "Door", "Pane", "Roof", "Trim"],
 };
-
-/// Obsidian in three casts, the portal and step stone, and the glyph-light
-/// of the lintels, lines and sign band.
-pub(crate) fn materials() -> HashMap<String, SovereignMaterialSettings> {
-    let mut m = slit_materials();
-    m.extend([
-        ("Obsidian".to_string(), obsidian(OBSIDIAN)),
-        ("ObsidianBlue".to_string(), obsidian([0.05, 0.07, 0.14])),
-        ("ObsidianViolet".to_string(), obsidian([0.09, 0.05, 0.13])),
-        ("Fin".to_string(), obsidian([0.11, 0.11, 0.16])),
-        ("Portal".to_string(), obsidian([0.03, 0.03, 0.05])),
-        ("Step".to_string(), stone([0.28, 0.28, 0.32])),
-        ("Glyph".to_string(), glow(GLYPH_CYAN, 2.0)),
-        ("GlyphViolet".to_string(), glow(GLYPH_VIOLET, 2.0)),
-        ("Energy".to_string(), glow(ENERGY_BLUE, 2.4)),
-    ]);
-    m
-}

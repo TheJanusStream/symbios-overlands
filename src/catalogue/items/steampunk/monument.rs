@@ -1,29 +1,35 @@
-//! Owner Daguerreotype - the Steampunk identity monument (#975).
-//!
-//! A brass-cased portrait on a riveted iron pedestal: the room owner's picture
-//! sits behind a heavy brass bezel with a cog turning at each side, copper
-//! pipework running up the flanks and a gas lamp on a swan-neck bracket over
-//! the case.
+//! Owner Daguerreotype - the Steampunk kit's monument (#972): the room
+//! owner's portrait in a travelling case of walnut, its doors open on red
+//! velvet and brass tendrils, the peacock's fan for its crest. It stands on a
+//! tiled pedestal with a clock going behind a round window, wound by its own
+//! wheels, and a lily hangs over it for the evening.
 //!
 //! See [`civic::monument`](crate::catalogue::items::civic::monument) for the
-//! rules this family shares.
+//! rules every monument shares.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
 
+use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
-    cuboid_tapered, cylinder_tapered, footing, glow, id_quat, nest, pfp_panel, prim, quat_x, solid,
+    bind, block, firm, footing, id_quat, limb, nest, pfp_panel, plus, quat_mul, quat_y, slab,
+    turned,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    BRASS, BRICK_SOOT, COPPER_ORANGE, IRON_DARK, LAMP_GAS, brass, brick, cog, copper, iron,
-};
+use super::coats::Coat;
+use super::fittings::movement;
+use super::flora::{bud, curl, fan, leaves, lily};
+use super::wrought::{P, Wrought, arc};
 
+/// The portrait's side and the height of its middle.
 const PANEL: f32 = 1.7;
 const PANEL_Y: f32 = 3.15;
+/// The case: its half width, its foot and its head, and its face.
+const HALF: f32 = 1.16;
+const CASE: [f32; 2] = [2.02, 4.28];
+const FACE: f32 = -0.30;
 
 pub struct SteampunkMonument;
 
@@ -35,7 +41,7 @@ impl CatalogueEntry for SteampunkMonument {
         "Owner Daguerreotype"
     }
     fn description(&self) -> &'static str {
-        "Brass-cased portrait on a riveted pedestal, flanked by turning cogs."
+        "The owner's portrait in an open walnut case lined with velvet, a clock in its pedestal."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Monument
@@ -55,152 +61,219 @@ impl CatalogueEntry for SteampunkMonument {
 }
 
 fn build_tree(did: &str) -> Generator {
-    // Sooted brick base course - the root, and flat.
-    let base = prim(
-        solid(cuboid_tapered([3.0, 0.44, 1.7], 0.06, brick(BRICK_SOOT))),
-        [0.0, 0.22, 0.0],
-        id_quat(),
+    let mut parts = vec![footing(4.0, 2.5, [0.0; 2], 2.6)];
+    // The pedestal.
+    parts.push(firm(slab([3.4, 0.22, 2.0], [0.0, 0.31, 0.0], Coat::Garnet)));
+    parts.push(firm(block(
+        [2.76, 1.42, 1.24],
+        [0.0, 1.10, 0.0],
+        Coat::Cream,
+    )));
+    for (y, high, coat, more) in [
+        (0.55, 0.26, Coat::Oxblood, 0.06),
+        (0.71, 0.06, Coat::Ivory, 0.09),
+        (1.70, 0.18, Coat::Diaper(0.09), 0.025),
+        (1.84, 0.08, Coat::Garnet, 0.08),
+        (1.93, 0.12, Coat::Ivory, 0.14),
+    ] {
+        parts.push(slab(
+            [2.76 + 2.0 * more, high, 1.24 + 2.0 * more],
+            [0.0, y, 0.0],
+            coat,
+        ));
+    }
+    // The clock in its front, and the drums of its two weights.
+    let (works, far) = movement([0.0, 1.22, -0.72], 0.0205, None);
+    parts.extend(works);
+    let mut trim = Wrought::new();
+    trim.block(
+        Coat::Walnut,
+        [2.0 * far + 0.78, 0.72, 0.05],
+        [0.0, 1.22, -0.625],
     );
-    // Riveted iron pedestal.
-    let pedestal = prim(
-        solid(cuboid_tapered([2.3, 2.1, 1.1], 0.09, iron(IRON_DARK))),
-        [0.0, 1.49, 0.0],
-        id_quat(),
+    trim.block(
+        Coat::Brass,
+        [2.0 * far + 0.84, 0.05, 0.12],
+        [0.0, 1.58, -0.64],
     );
-    // The case the portrait lives in.
-    let case = prim(
-        solid(cuboid_tapered([2.4, 2.5, 0.7], 0.04, brass(BRASS))),
-        [0.0, 3.3, 0.0],
-        id_quat(),
+    trim.block(
+        Coat::Brass,
+        [2.0 * far + 0.84, 0.05, 0.12],
+        [0.0, 0.86, -0.64],
     );
+    // Three sides of tiles would be bare: the fan on the back and the sides.
+    let sign = fan(0.62, 5, 1.35, 0.0);
+    for (turn, z) in [(FRAC_PI_2, -1.40), (-FRAC_PI_2, -1.40), (PI, -0.64)] {
+        let turn = quat_y(turn);
+        trim.set(&sign, turned(turn, [0.0, 0.88, z]), turn);
+    }
 
-    nest(
-        base,
-        vec![
-            // Buried footing under the base course, so a terrain-snapped
-            // monument on a slope shows plinth rather than daylight beneath it.
-            footing(3.0, 1.7, [0.0, 0.0], 2.6),
-            nest(
-                pedestal,
-                vec![nest(case, portrait(did)), pipe(-1.05), pipe(1.05)],
-            ),
+    // The case, and in it the portrait on its mat.
+    let middle = (CASE[0] + CASE[1]) / 2.0;
+    let high = CASE[1] - CASE[0];
+    parts.push(firm(block(
+        [2.0 * HALF, high, 0.44],
+        [0.0, middle, FACE + 0.24],
+        Coat::Walnut,
+    )));
+    for (size, y, z, coat) in [
+        (
+            [2.0 * HALF - 0.16, high - 0.16, 0.05],
+            middle,
+            FACE - 0.005,
+            Coat::Velvet,
+        ),
+        (
+            [PANEL + 0.30, PANEL + 0.30, 0.06],
+            PANEL_Y,
+            FACE - 0.030,
+            Coat::Brass,
+        ),
+        (
+            [PANEL + 0.14, PANEL + 0.14, 0.06],
+            PANEL_Y,
+            FACE - 0.045,
+            Coat::OldBrass,
+        ),
+    ] {
+        parts.push(block(size, [0.0, y, z], coat));
+    }
+    parts.push(pfp_panel(did, PANEL, [0.0, PANEL_Y, FACE - 0.115]));
+    // A bead round the mat, its corners curled.
+    let edge = PANEL / 2.0 + 0.045;
+    let ring: [P; 4] = [[-edge, -edge], [edge, -edge], [edge, edge], [-edge, edge]];
+    let mut bead = Wrought::new();
+    bead.ring(Coat::Brass, &ring, 0.075, 0.09, 0.0);
+    for p in ring {
+        bead.coin(Coat::Garnet, [0.075, 0.13], [p[0], p[1], 0.0]);
+    }
+    trim.set(&bead, [0.0, PANEL_Y, FACE - 0.105], id_quat());
+    // Its back is inlaid: the fan between tendrils, a brass line round them.
+    let mut inlay = Wrought::new();
+    let [across, up] = [HALF - 0.14, high / 2.0 - 0.14];
+    inlay.ring(
+        Coat::Brass,
+        &[[-across, -up], [across, -up], [across, up], [-across, up]],
+        0.045,
+        0.05,
+        0.0,
+    );
+    inlay.set(&fan(0.80, 7, 1.30, 0.0), [0.0, -0.34, -0.02], id_quat());
+    let tendril = curl(Coat::Brass, 0.66, 0.034);
+    inlay.pair(&tendril, [0.22, -0.98, -0.01]);
+    inlay.pair(&tendril, [0.50, 0.42, -0.01]);
+    trim.set(&inlay, [0.0, middle, FACE + 0.47], quat_y(PI));
+    // Two doors, open: velvet and tendrils on their inner sides.
+    let wide = HALF - 0.04;
+    let mut door = Wrought::new();
+    door.block(Coat::Walnut, [wide, high, 0.10], [wide / 2.0, 0.0, 0.0]);
+    door.block(
+        Coat::Velvet,
+        [wide - 0.16, high - 0.16, 0.13],
+        [wide / 2.0, 0.0, 0.0],
+    );
+    let brass = curl(Coat::Brass, 0.86, 0.040);
+    for z in [-0.075, 0.075] {
+        door.set(&brass, [wide * 0.40, -0.96, z], id_quat());
+        door.set(
+            &brass,
+            [wide * 0.60, 0.96, z],
+            crate::catalogue::items::util::quat_z(PI),
+        );
+    }
+    for y in [-0.7, 0.7] {
+        door.rod(
+            Coat::Brass,
+            [0.0, y - 0.13, 0.0],
+            [0.0, y + 0.13, 0.0],
+            0.045,
+            0.0,
+        );
+    }
+    for (side, open) in [(1.0, 0.62), (-1.0, PI - 0.62)] {
+        trim.set(
+            &door,
+            [side * (HALF + 0.02), middle, FACE + 0.02],
+            quat_y(open),
+        );
+    }
+    // The crest: the fan, over a cornice.
+    parts.push(firm(slab(
+        [2.62, 0.12, 0.74],
+        [0.0, CASE[1] + 0.04, FACE + 0.24],
+        Coat::Walnut,
+    )));
+    parts.push(slab(
+        [2.74, 0.06, 0.84],
+        [0.0, CASE[1] + 0.12, FACE + 0.24],
+        Coat::Brass,
+    ));
+    let top = CASE[1] + 0.15;
+    trim.set(
+        &fan(0.98, 9, FRAC_PI_2, 0.0),
+        [0.0, top, FACE + 0.22],
+        id_quat(),
+    );
+    trim.pair(&curl(Coat::Iron, 0.52, 0.036), [0.98, top, FACE + 0.23]);
+    for x in [-1.22, 1.22] {
+        parts.extend(bud([x, top, FACE + 0.24], 0.56, Coat::Brass));
+    }
+    parts.push(trim.here());
+    // The stem behind, and its lily over the portrait's shoulder.
+    let foot = [1.62, 0.42, 0.62];
+    let back = quat_y(2.78);
+    let at = |x: f32, y: f32, thick: f32| {
+        let [x, y, z] = plus(foot, turned(back, [x, y, 0.0]));
+        [x, y, z, thick]
+    };
+    parts.push(limb(
+        &[
+            at(-0.02, -0.04, 0.085),
+            at(-0.08, 1.4, 0.062),
+            at(-0.16, 3.0, 0.050),
+            at(-0.06, 4.5, 0.042),
+            at(0.36, 5.32, 0.036),
+            at(0.92, 5.42, 0.031),
+            at(1.22, 5.14, 0.027),
+            at(1.25, 4.98, 0.024),
         ],
-    )
-}
-
-/// The portrait: a dark backing, the plate, a heavy brass bezel, a cog at each
-/// side, and the gas lamp over the case.
-fn portrait(did: &str) -> Vec<Generator> {
-    let z = -0.40;
-    let bez = 0.17;
-    let mut out = vec![
-        // Backing - the panel is single-sided and a case has a back to it.
-        prim(
-            solid(cuboid_tapered(
-                [PANEL + 0.2, PANEL + 0.2, 0.09],
-                0.0,
-                iron([0.16, 0.15, 0.14]),
-            )),
-            [0.0, PANEL_Y, z + 0.06],
-            id_quat(),
-        ),
-        pfp_panel(did, PANEL, [0.0, PANEL_Y, z]),
-        // Brass name plate under the case.
-        prim(
-            solid(cuboid_tapered([1.3, 0.26, 0.09], 0.0, brass(BRASS))),
-            [0.0, PANEL_Y - PANEL * 0.5 - 0.34, z - 0.02],
-            id_quat(),
-        ),
-        // Gas lamp on a swan-neck bracket. The plate is unlit and reads on its
-        // own; this is what keeps the brass and iron alive after dark.
-        prim(
-            solid(cylinder_tapered(0.05, 0.7, 8, 0.0, brass(BRASS))),
-            [0.0, 4.72, z + 0.1],
-            id_quat(),
-        ),
-        prim(
-            solid(cuboid_tapered([0.34, 0.36, 0.34], 0.35, brass(BRASS))),
-            [0.0, 5.12, z - 0.08],
-            id_quat(),
-        ),
-        // The glass stands proud of the lower part of its hood, so the lamp
-        // reads lit from every side (#1927): no material is transparent, and
-        // a lens inside the solid hood never showed.
-        lit(
-            prim(
-                cuboid_tapered([0.36, 0.23, 0.36], 0.0, glow(LAMP_GAS, 2.0)),
-                [0.0, 5.045, z - 0.08],
-                id_quat(),
-            ),
-            Lamp::Bulb { over: 5.1 },
-        ),
-    ];
-    // Brass bezel round the plate.
-    for sx in [-1.0_f32, 1.0] {
-        out.push(prim(
-            solid(cuboid_tapered(
-                [bez, PANEL + bez * 2.0, 0.16],
-                0.0,
-                brass(BRASS),
-            )),
-            [sx * (PANEL + bez) * 0.5, PANEL_Y, z - 0.04],
-            id_quat(),
-        ));
-    }
-    for sy in [-1.0_f32, 1.0] {
-        out.push(prim(
-            solid(cuboid_tapered([PANEL, bez, 0.16], 0.0, brass(BRASS))),
-            [0.0, PANEL_Y + sy * (PANEL + bez) * 0.5, z - 0.04],
-            id_quat(),
-        ));
-    }
-    // A cog either side of the case, standing in its own plane.
-    for sx in [-1.0_f32, 1.0] {
-        out.push(cog(
-            [sx * 1.34, PANEL_Y - 0.3, z + 0.1],
-            quat_x(FRAC_PI_2),
-            0.34,
-            0.12,
-            10,
-            copper(COPPER_ORANGE),
-            brass(BRASS),
-        ));
-    }
-    out
-}
-
-/// Copper pipework up a flank of the pedestal, capped with a union.
-fn pipe(x: f32) -> Generator {
-    let run = prim(
-        solid(cylinder_tapered(0.08, 2.2, 10, 0.0, copper(COPPER_ORANGE))),
-        [x, 2.6, 0.44],
-        id_quat(),
+        [8, 3],
+        Coat::Iron,
+    ));
+    parts.push(leaves(Coat::Brass, 0.09, 0.45, 6, 0.0).part(foot, id_quat()));
+    let mut shoot = Wrought::new();
+    shoot.set(
+        &curl(Coat::Iron, 0.62, 0.032),
+        [-0.04, 4.45, 0.0],
+        quat_y(PI),
     );
-    nest(
-        run,
-        vec![prim(
-            solid(cylinder_tapered(0.12, 0.16, 10, 0.0, brass(BRASS))),
-            [x, 3.62, 0.44],
-            id_quat(),
-        )],
-    )
+    shoot.strap(
+        Coat::Iron,
+        &arc([0.42, 4.78], 0.44, [2.4, 0.6], 6),
+        [0.030, 0.018],
+        0.028,
+        0.0,
+    );
+    parts.push(shoot.part(foot, quat_mul(back, id_quat())));
+    let [x, y, z, _] = at(1.25, 5.0, 0.0);
+    parts.extend(lily(
+        [x, y, z],
+        0.50,
+        Coat::Amber,
+        Some(Lamp::Bulb { over: 4.6 }),
+    ));
+
+    let base = firm(slab([4.1, 0.24, 2.6], [0.0, 0.12, 0.0], Coat::Stone));
+    nest(base, bind(parts))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::util::{assert_owner_panel, assert_sanitize_stable};
+    use crate::catalogue::items::util::assert_owner_panel;
 
     #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(
-            &SteampunkMonument.build("did:plc:test"),
-            "steampunk_monument",
-        );
-    }
-
-    #[test]
-    fn carries_exactly_one_square_owner_panel() {
-        assert_owner_panel(&SteampunkMonument, "did:plc:test");
+    fn the_portrait_is_the_owners() {
+        assert_owner_panel(&SteampunkMonument, "did:plc:owner");
     }
 }

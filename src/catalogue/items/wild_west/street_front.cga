@@ -1,0 +1,48 @@
+// The boomtown's false fronts and porches, read after street_boomtown.cga by
+// the houses that stand in a row and by the saloon and the store: see there
+// for the scope they are drawn in and for the names.
+
+BW(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) I("Wall")
+P(x, y, z, r, t) --> Translate(x - r, y + r, z) Rotate(1, 1, 0, 0) Size(2*r, t, 2*r) T(2)
+PR(x, y, z, r, t) --> Mat("Raw") PW(x, y, z, r, t)
+
+// -- the false front's crown: five sorts over a front w wide, their boards on the wall's face at y --
+Crown(k, y, w) --> Split(Z) { ~1: CrownK(k, y, w) | ~1: Fin(.26, y) | ~1: Fin(w - .26, y) | ~1: RR(w*.3, y + 1, -.3, w*.3, y, -1.7, .05)
+    | ~1: RR(w*.7, y + 1, -.3, w*.7, y, -1.7, .05) | ~1: Cons(y, w) }
+CrownK(k, y, w) --> when(k == 0): Steps(y, w) | when(k == 1): Scal(y, w) | when(k == 2): Sun(y + 1.1, w, min(w*.3, 2.9)) | when(k == 3): Bow(y + 1.1, w, w*.62)
+    | else: Gab(y + 1.1, w, w*.66)
+Fin(x, y) --> Split(Z) { ~1: B(x - .23, y - .3, -.36, .46, 1.9, .5) | ~1: BA(x - .25, y + 1.6, -.39, .5, .14, .56) | ~1: C(x, y + 1.74, -.11, .2, .5, .6)
+    | ~1: CG(x, y + 2.2, -.11, .05, .4, 0) }
+Lath(x, y, w) --> Split(Z) { ~1: B(x, y, -.38, w, .15, .62) | ~1: BA(x + .02, y - .13, -.33, w - .04, .15, .5) }
+// painted before, raw boards behind
+Bd(x, y, w, h) --> Split(Z) { ~1: BW(x, y, -.25, w, h, .25) | ~1: BR(x + .02, y, -WallD, w - .04, h - .02, .06) }
+Foot(y, w) --> Split(Z) { ~1: Bd(0, y, w, 1.1) | ~1: Lath(.05, y + 1.1, w - .1) }
+Cons(y, w) --> Split(Z) { ~1: B(.04, y - .12, -.05, w - .08, .14, .39) | ~1: ConsR(y, w) }
+ConsR(y, w) --> Translate(.4, y - .5, -.07) Size(w - .8, .4, .33) Repeat(X, .62) { ConsB }
+ConsB --> Split(X) { ~1: NIL | .14: A(0) | ~1: NIL }
+Steps(y, w) --> Split(Z) { ~1: Foot(y, w) | ~1: Bd(w*.15, y + 1.1, w*.7, .9) | ~1: Bd(w*.3, y + 2, w*.4, .9)
+    | ~1: Lath(w*.13, y + 2, w*.74) | ~1: Lath(w*.28, y + 2.9, w*.44) | ~1: SG(w/2, y + 1.72, .02, .95, .95, 6) }
+Scal(y, w) --> Split(Z) { ~1: Foot(y, w) | ~1: Bd(w*.25, y + 1.1, w*.5, .7) | ~1: ScR(.5, y + 1.2, w*.25 - .5) | ~1: ScR(w*.75, y + 1.2, w*.25 - .5)
+    | ~1: ScR(w*.25, y + 1.8, w*.5) }
+ScR(x, y, w) --> Translate(x, y, 0) Size(w, 1, .001) Repeat(X, 1.25) { ScB }
+ScB --> ScD(scope.x/2)
+ScD(r) --> Split(Z) { ~1: P(r, 0, -.27, r, .21) | ~1: PR(r, 0, -.29, r*.95, .05) | ~1: PW(r, 0, -.04, r*.82, .06) | ~1: PG(r, r*.34, 0, r*.2, .05) }
+Sun(y, w, r) --> Split(Z) { ~1: Foot(y - 1.1, w) | ~1: ST(w/2, y, -.06, r*2.24, r*1.12, 7) | ~1: S(w/2, y, -.03, r*2, r, 7)
+    | ~1: SA(w/2, y, -.01, r*1.94, r*.97, 8) | ~1: PG(w/2, y + .05, -.02, r*.24, .09) | ~1: Bare(w/2, y, r*2.2, r*1.1) }
+Bare(x, y, u, h) --> Mat("Raw") S(x, y, -.09, u, h, 7)
+Bow(y, w, u) --> Split(Z) { ~1: Foot(y - 1.1, w) | ~1: ST(w/2, y, -.06, u + .4, 1.95, 7) | ~1: S(w/2, y, -.03, u, 1.75, 7) | ~1: PA(w/2, y + .75, -.04, .72, .08)
+    | ~1: SG(w/2, y + .33, .06, .86, .86, (Frontage/4 + Storeys + Depth) % 6) | ~1: Bare(w/2, y, u + .36, 1.92) }
+Gab(y, w, u) --> Split(Z) { ~1: Foot(y - 1.1, w) | ~1: GabW(w/2 - u/2, y, u) | ~1: ST(w/2, y + .1, .02, u + .5, 1.7, 9) | ~1: SA(w/2, y + .15, .01, u*.34, min(u*.17, 1.25), 7)
+    | ~1: CG(w/2, y + 1.6, -.1, .06, 1.2, 0) }
+GabW(x, y, u) --> Split(Z) { ~1: GabP(x, y, u) | ~1: GabB(x + .05, y, u - .1) }
+GabP(x, y, u) --> Translate(x, y, -.25) Size(u, 1.9, .25) Taper(.97) I("Wall")
+GabB(x, y, u) --> Translate(x, y, -WallD) Size(u, 1.82, .1) Taper(.97) Mat("Raw") I("Trim")
+
+// -- the boardwalk, and the porches over it: turned posts with sawn brackets --
+Walk(w) --> Split(Z) { ~1: BR(.03, .02, .01, w - .06, .48, 1.88) | ~1: BR(w/2 - 1.1, .04, 1.8, 2.2, .28, .19) }
+Row(w, y, h) --> Translate(.14, y, 1.66) Size(w - .28, h, .001) Split(Z) { ~1: RowR | ~1: Post(w - .28, h) }
+Porch(w, h) --> Split(Z) { ~1: Row(w, .5, h) | ~1: B(.04, .5 + h, 1.58, w - .08, .2, .16) | ~1: Eave(w, h + 1.18) }
+Eave(w, y) --> Translate(.05, y, 0) Rotate(.985, .174, 0, 0) Size(w - .1, .07, 1.98) Mat("Shake") I("Roof")
+// a gallery at y, its balustrade a card of turned bars
+Gall(w, y, h) --> Split(Z) { ~1: B(.03, y - .22, 0, w - .06, .22, 1.82) | ~1: Row(w, y, h) | ~1: BarsR(w, y) | ~1: B(.1, y + .93, 1.61, w - .2, .07, .1) }
+BarsR(w, y) --> Translate(.14, y, 1.66) Size(w - .28, .95, 0) Repeat(X, 2.7) { Bars }

@@ -1,0 +1,68 @@
+
+// The supertall tower (#972): see neon_megatower.rs for the building,
+// street_market.cga and its sisters for the shapes and openings read ahead
+// of these rules, towers.cga for the frame. Its lot is 18.4 m each way.
+//
+// Two towers out of one market hall, each a pile of blocks that were built
+// at another time by other people: k is a block's skin - 0 flats with
+// balconies, 1 capsules, 2 black glass, 3 verandas - and under every block
+// a floor is left open for a garden. Bridges with swept roofs tie the two,
+// ducts climb their backs, and four horns on the taller hold a paper lantern
+// nine metres high.
+
+const Fl = 3.1
+
+Whole --> Extrude(.001) Split(Z) { ~1:Hall(1,.5,-.5,17.4,17.4) | ~1:Yard | ~1:TowA | ~1:TowB | ~1:Ducts | ~1:Brgs | ~1:HeadA | ~1:HeadB }
+Yard --> Split(Z) { ~1:RlX(.5,9,-.5,17.4) | ~1:RlX(.5,9,-17.9,17.4) | ~1:RlZ(.5,9,-.5,17.4) | ~1:RlZ(17.9,9,-.5,17.4) | ~1:Pav(1.6,9,-4.7,6.4,3.2) | ~1:Garden(11.4,9,-17.1,5.6,2.6) | ~1:Tank(16,9,-12.9) | ~1:Hdg(8.8,9,-1.2,8.6) }
+
+// -- the towers: each segment is the open floor, then its block --
+TowA --> Split(Z) { ~1:Seg(3,1.1,9,-5.8,8.2,10.4) | ~1:Seg(1,1.4,28,-5.5,8,10.2) | ~1:Seg(0,1,47,-6,8.3,10.2) | ~1:Seg(2,1.3,66,-5.7,8,10.4) | ~1:Seg(3,1,85,-5.9,8.3,10.2) | ~1:Seg(4,1.4,104,-5.6,7.9,10.3) | ~1:Seg(1,1.2,123,-5.9,8,10.1) }
+TowB --> Split(Z) { ~1:Blk(2,12.3,9,-2.6,4.8,8.4,9.3) | ~1:Seg(1,12.2,18.3,-2.4,5,8.6) | ~1:Seg(4,12.4,37.3,-2.7,4.9,8.4) | ~1:Seg(3,12.2,56.3,-2.4,5,8.6) | ~1:Seg(2,12.4,75.3,-2.6,4.9,8.4) | ~1:Seg(0,12.2,94.3,-2.4,5,8.6) }
+Seg(k,x,y,z,w,d) --> Split(Z) { ~1:BS(x-.33,y-.25,z-d-.33,w+.66,.3,d+.66) | ~1:SegC(x,y,z,w,d) | ~1:SegL(x,y,z,w,d) | ~1:Hdg(x+.4,y+.04,z-.35,w-.8) | ~1:Hdg(x+.4,y+.04,.4+z-d,w-.8) | ~1:Rown(x+.2,y+3.21,z-.1,w-.4,1.6,.3) | ~1:Rown(x+.2,y+3.21,.1+z-d,w-.4,1.6,.3)
+  | ~1:Legs(x+.35,y,z,d) | ~1:Legs(x+w-.35,y,z,d) | ~1:RlX(x-.2,y+.05,z+.2,w+.4) | ~1:RlX(x-.2,y+.05,z-d-.2,w+.4) | ~1:BR(x-.12,y+3.2,z-d-.12,w+.24,.3,d+.24) | ~1:Blk(k,x,y+3.5,z,w,d,15.5) }
+SegC(x,y,z,w,d) --> Mat("Black") B(x+1.1,y,z-d+1.3,w-2.2,3.2,d-2.6)
+SegL(x,y,z,w,d) --> Mat("RoomLit") Split(Z) { ~1:B(x+1.5,y+.5,z-d+1.25,w-3,2.1,d-2.5) | ~1:B(x+1.05,y+.5,z-d+1.8,w-2.1,2.1,d-3.6) }
+Legs(x,y,z,d) --> Split(Z) { ~1:CR(x,y,z-.4,.2,3.25,0) | ~1:CR(x,y,.4+z-d,.2,3.25,0) }
+
+// -- a block, h high, and its four faces; n is 1 for a street front --
+Blk(k,x,y,z,w,d,h) --> Translate(x,y,z-d) Size(w,h,d) BlkM(k)
+BlkM(k) --> when(k == 0): Mat("Rose") BlkF(k) | when(k == 1): Mat("Petrol") BlkF(k) | when(k == 2): Mat("Black") BlkF(k) | when(k == 3): Mat("Mint") BlkF(k) | else: Mat("Plum") BlkF(0)
+BlkF(k) --> Comp(Faces) { Back: Fc(k,1) | Front: Fc(k,1) | Left: Fc(k,0) | Right: Fc(k,0) | Top: NIL | Bottom: NIL }
+Fc(k,n) --> Extrude(.001) Split(Z) { ~1:FcN(k,n) | ~1:FcA(k,n,scope.x) }
+FcN(k,n) --> Translate(0,0,-WallD) Size(scope.x,scope.y,0) FcM(k,n)
+FcM(k,n) --> when(n == 1): Split(X) { WallD: NIL | ~1:FcW(k) | WallD: NIL } | else: FcW(k)
+FcW(k) --> when(k == 1): Wall | when(k == 2): Wall | else: Split(X) { .45: Wall | ~1:FcB | .45: Wall }
+FcB --> Repeat(Y,Fl) { FcC }
+FcC --> Split(Y) { .75: Wall | .1: Sill | 1.75: Wins | .1: Hood | ~1:Wall }
+FcA(k,n,w) --> when(k == 0): FcF(n,w) | when(k == 1): Repeat(Y,Fl) { PodR } | when(k == 2): Repeat(Y,Fl) { CurR } | when(n == 1): Repeat(Y,Fl) { VerT } | else: Pipes(w*.4,.05,.19,15)
+FcF(n,w) --> when(n == 1): Split(Z) { ~1:Balc(w*.1,Fl+.15,2.4,0) | ~1:Balc(w*.5,Fl*2+.15,2.4,1) | ~1:Balc(w*.1,Fl*3+.15,2.4,3) | ~1:Balc(w*.5,Fl*4+.15,2.4,2) } | else: Split(Z) { ~1:Pipes(w*.42,.05,.19,15) | ~1:Cool(w*.12,Fl+.1,0) | ~1:Cool(w*.7,Fl*3+.1,0) }
+PodR --> PodS(split.i)
+PodS(j) --> Repeat(X,2.7) { PodT(j) }
+PodT(j) --> PodU((split.i+j)%2,(split.i*2+j)%3,scope.x,scope.y)
+PodU(a,c,w,h) --> when(a == 0): Pod(c,w,h) | else: Split(Z) { ~1:PodO(w) | ~1:BI(.7,.72,-.05,w-1.4,.1,.2) }
+PodO(w) --> Mat("RoomLit") B(.75,.8,-.05,w-1.5,1.5,.09)
+CurR --> Split(Z) { ~1:BZ(0,0,-.03,scope.x,.14,.14) | ~1:CurS(split.i) }
+CurS(j) --> Repeat(X,1.6) { CurT(j) }
+CurT(j) --> CurU((split.i*3+j*5)%7,scope.x)
+CurU(q,w) --> when(q < 3): Mat("RoomLit") B(.09,.35,-.03,w-.18,2.4,.08) | else: NIL
+VerT --> VerU(split.i%3,scope.x)
+VerU(j,w) --> Split(Z) { ~1:BS(.25,-.14,-.05,w-.5,.16,1.05) | ~1:VerP(j,w) | ~1:BI(.25,.95,.92,w-.5,.07,.08) | ~1:CR(.4,0,.88,.08,Fl-.14,0) | ~1:CR(w-.4,0,.88,.08,Fl-.14,0) | ~1:VerL(j,w) }
+VerP(j,w) --> when(j == 0): BR(.3,0,.94,w-.6,.72,.04) | when(j == 1): BY(.3,0,.94,w-.6,.66,.04) | else: BE(.3,0,.94,w-.6,.7,.04)
+VerL(j,w) --> when(j == 0): Rown(.6,Fl-.13,.6,w-1.2,1.7,.22) | else: Bed(.6,.5,.72,w-1.2)
+
+// -- what ties them: ducts up the backs, bridges with roofs of their own --
+Ducts --> Split(Z) { ~1:CZ(2,9,-16.85,.5,132,0) | ~1:CR(3,9,-16.75,.32,120,0) | ~1:CZ(3.75,9,-16.7,.26,96,0) | ~1:Clip7 | ~1:CZ(17,9,-11.5,.36,102,0) | ~1:CR(16.3,9,-11.45,.22,90,0) }
+Clip7 --> Translate(1.43,12,-17.17) Size(2.8,124,1) Repeat(Y,9.5) { ClipB }
+ClipB --> BI(0,0,0,2.75,.16,1)
+Brgs --> Split(Z) { ~1:Brg(28) | ~1:Brg(47) | ~1:Brg(65.8) | ~1:Brg(85) | ~1:Brg(97) }
+Brg(y) --> Split(Z) { ~1:BR(8.7,y+.02,-10.2,4,.3,3.2) | ~1:BrgC(y) | ~1:BrgL(y) | ~1:Swept(8.83,y+2.7,-10.4,3.7,3.6) | ~1:Rown(9.6,y+.03,-7.4,2.2,1.1,.34) }
+BrgC(y) --> Mat("Black") B(8.87,y+.3,-10,3.56,2.4,2.8)
+BrgL(y) --> Mat("RoomLit") B(9.7,y+.8,-10.05,2.1,1.3,2.9)
+
+// -- the lantern between its horns; a tea house of two roofs on the lower --
+HeadA --> Translate(5.2,142,-10.9) Split(Z) { ~1:BS(-4.6,-.25,-5.5,9.2,.4,11) | ~1:RlX(-4.4,.15,5.3,8.8) | ~1:RlX(-4.4,.15,-5.3,8.8) | ~1:Claw(1,1) | ~1:Claw(-1,1) | ~1:Claw(1,-1) | ~1:Claw(-1,-1) | ~1:Lt(0,12.6,0,4.5) | ~1:Hoops | ~1:Mast(0,12.5,0,6) | ~1:HeadC }
+Claw(a,b) --> Mat("Chrome") Split(Z) { ~1:R(a*3.9,0,b*4.6,a*5.1,5.5,b*5.4,.34) | ~1:R(a*5.1,5.5,b*5.4,a*4.3,11,b*4.5,.27) | ~1:R(a*4.3,11,b*4.5,a*1.6,16.4,b*1.7,.17) | ~1:R(a*4.2,11.2,b*4.4,0,12.7,0,.09) }
+Hoops --> Mat("Yellow") Split(Z) { ~1:C(0,10.6,0,3.85,.2,0) | ~1:C(0,8.86,0,4.72,.24,0) | ~1:C(0,7.6,0,4.72,.2,0) | ~1:C(0,6.3,0,4.72,.24,0) | ~1:C(0,4.7,0,3.85,.2,0) }
+HeadC --> Mat("Red") C(0,.1,0,2.2,3.6,.35)
+HeadB --> Translate(12.2,113.3,-11) Split(Z) { ~1:BS(-.2,-.25,-.2,5.4,.35,9) | ~1:RlX(-.1,.1,8.7,5.2) | ~1:Hdg(.2,.1,8.2,4.6) | ~1:Pav(.2,.1,1.6,4.6,5) | ~1:BR(1.2,3,2.6,2.6,1.9,3) | ~1:HeadW | ~1:Swept(.4,4.7,1.9,4.2,4.4) | ~1:Mast(2.5,5.8,4.1,5) }
+HeadW --> Mat("RoomLit") B(1.5,3.9,2.55,2,.7,3.1)

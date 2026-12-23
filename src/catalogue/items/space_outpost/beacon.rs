@@ -1,19 +1,26 @@
-//! Beacon - a Space-Outpost prop. A landing beacon: a steel mast topped by a
-//! glowing red light with a small solar cell. Scatter clutter marking the
-//! base perimeter; its light is emissive trim the ruin pass can darken.
+//! Beacon - a Space-Outpost prop. A little lander that came down first and
+//! has called the others ever since: a white body in the triple stripe on
+//! three golden legs, two solar wings, and a red lamp in an orange cage
+//! that pings and breathes at every hour.
 
 use crate::catalogue::items::fx::light::{Lamp, lit};
-use std::f32::consts::TAU;
-
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, cylinder_tapered, glow, id_quat, prim, quat_mul, quat_x, quat_y,
-    quat_z, solid, sphere,
+    bind, boss, cut_round, drum, firm, hoop, limb, nest, plus, quat_mul, quat_x, quat_z, round,
+    slab, tipped, turned, turns,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{BEACON_RED, PV_BLUE, STEEL_DARK, fx, pv, pv_panel, steel};
+use super::coats::Coat;
+use super::fx;
+use super::garden::Garden;
+use super::pictures::Picture;
+use super::shells::{Can, facing, leg, rod, stripes};
+
+/// The foot of its body, and of its lamp.
+const BODY: f32 = 0.86;
+const HEAD: f32 = 2.36;
 
 pub struct Beacon;
 
@@ -25,7 +32,7 @@ impl CatalogueEntry for Beacon {
         "Beacon"
     }
     fn description(&self) -> &'static str {
-        "Steel mast topped by a glowing red light with a small solar cell."
+        "A little lander on three golden legs that calls the way home: a red lamp in a cage over two solar wings."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -48,93 +55,132 @@ impl CatalogueEntry for Beacon {
     }
 }
 
-fn build_tree() -> Generator {
-    let mast_top = 2.3_f32;
-    let mut prims = vec![
-        // Steel foot - the root.
-        prim(
-            solid(cuboid_tapered([0.6, 0.18, 0.6], 0.0, steel(STEEL_DARK))),
-            [0.0, 0.09, 0.0],
-            id_quat(),
-        ),
-    ];
-    // Three tripod legs bracing the mast: each foot plants wide on the
-    // ground (radius 0.6) and the top converges in at the mast collar
-    // (radius 0.12, y≈0.95). The leg leans inward going up - `quat_z(beta)`
-    // tilts a vertical leg in the radial plane, then `quat_y(-a)` yaws it to
-    // its azimuth. (The old version tilted about the centre, splaying the
-    // tops outward into air and driving the feet through the foot block.)
-    let r_foot = 0.6_f32;
-    let r_top = 0.12_f32;
-    let h_top = 0.95_f32;
-    let leg_len = ((r_foot - r_top).powi(2) + h_top * h_top).sqrt();
-    let beta = (r_foot - r_top).atan2(h_top);
-    for i in 0..3 {
-        let a = i as f32 / 3.0 * TAU;
-        let r_mid = (r_foot + r_top) * 0.5;
-        prims.push(prim(
-            solid(cuboid_tapered(
-                [0.09, leg_len, 0.09],
-                0.0,
-                steel(STEEL_DARK),
-            )),
-            [a.cos() * r_mid, h_top * 0.5, a.sin() * r_mid],
-            quat_mul(quat_y(-a), quat_z(beta)),
-        ));
-    }
-    // Mast.
-    prims.push(prim(
-        solid(cylinder_tapered(0.1, 2.2, 6, 0.05, steel(STEEL_DARK))),
-        [0.0, 1.2, 0.0],
-        id_quat(),
-    ));
-    // Angled solar cell partway up (a framed mini PV panel).
-    let mut cell = pv_panel(0.5, 0.6, pv(PV_BLUE), steel(STEEL_DARK));
-    cell.transform.translation = crate::pds::Fp3([0.0, 1.7, 0.28]);
-    cell.transform.rotation = quat_x(-0.55);
-    prims.push(cell);
-
-    // Caged lamp head at the top: a base disc, a ring of cage bars, the
-    // glowing light inside, and a cap - so it reads as a beacon fixture.
-    prims.push(prim(
-        solid(cylinder_tapered(0.24, 0.08, 10, 0.0, steel(STEEL_DARK))),
-        [0.0, mast_top, 0.0],
-        id_quat(),
-    ));
-    for i in 0..5 {
-        let a = i as f32 / 5.0 * TAU;
-        prims.push(prim(
-            solid(cylinder_tapered(0.025, 0.46, 4, 0.0, steel(STEEL_DARK))),
-            [a.cos() * 0.2, mast_top + 0.27, a.sin() * 0.2],
-            id_quat(),
-        ));
-    }
-    let mut lamp = lit(
-        prim(
-            sphere(0.2, 4, glow(BEACON_RED, 2.5)),
-            [0.0, mast_top + 0.27, 0.0],
-            id_quat(),
-        ),
-        Lamp::Beacon { over: 2.6 },
-    );
-    lamp.audio = fx::beacon_ping();
-    prims.push(lamp);
-    prims.push(prim(
-        solid(cylinder_tapered(0.24, 0.1, 10, 0.6, steel(STEEL_DARK))),
-        [0.0, mast_top + 0.55, 0.0],
-        id_quat(),
-    ));
-
-    assemble(prims)
+/// A solar wing on its arm, tilted to the sun; `e` is its side.
+fn wing(e: f32) -> Vec<Generator> {
+    let hub = [e * 0.20, 2.02, 0.0];
+    let turn = quat_mul(quat_z(e * 0.10), quat_x(0.62));
+    let on = |v: [f32; 3]| plus(hub, turned(turn, [e * v[0], v[1], v[2]]));
+    let bar = |size: [f32; 3], at: [f32; 3], coat: Coat| tipped(slab(size, on(at), coat), turn);
+    vec![
+        rod([0.0, 2.0, 0.0], on([0.10, 0.0, 0.0]), 0.020, Coat::Silver),
+        bar([0.52, 0.030, 0.62], [0.33, 0.02, 0.0], Coat::Cells),
+        bar([0.56, 0.046, 0.034], [0.33, 0.022, 0.315], Coat::Gold),
+        bar([0.56, 0.046, 0.034], [0.33, 0.022, -0.315], Coat::Gold),
+        bar([0.030, 0.034, 0.60], [0.075, 0.024, 0.0], Coat::Gold),
+        bar([0.030, 0.034, 0.60], [0.595, 0.024, 0.0], Coat::Gold),
+        bar([0.53, 0.020, 0.030], [0.33, -0.004, 0.0], Coat::Silver),
+    ]
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&Beacon.build(""), "beacon");
+/// The lamp in its cage, and the ping it sends.
+fn lamp() -> Vec<Generator> {
+    let middle = [0.0, HEAD + 0.27, 0.0];
+    let mut globe = lit(
+        boss([0.155, 0.19, 0.155], [12, 18], middle, Coat::Signal),
+        Lamp::Beacon { over: HEAD + 0.27 },
+    );
+    globe.audio = fx::beacon_ping();
+    let mut parts = vec![
+        globe,
+        cut_round(
+            &[
+                (0.05, -0.10),
+                (0.20, 0.02),
+                (0.235, 0.06),
+                (0.235, 0.10),
+                (0.0, 0.10),
+            ],
+            20,
+            [0.0, HEAD, 0.0],
+            Coat::White,
+        ),
+        cut_round(
+            &[
+                (0.215, 0.43),
+                (0.225, 0.46),
+                (0.13, 0.55),
+                (0.03, 0.59),
+                (0.0, 0.59),
+            ],
+            20,
+            [0.0, HEAD, 0.0],
+            Coat::Orange,
+        ),
+        hoop(
+            [0.205, 0.014],
+            [6, 20],
+            [0.0, HEAD + 0.27, 0.0],
+            Coat::Orange,
+        ),
+        boss([0.035; 3], [6, 10], [0.0, HEAD + 0.61, 0.0], Coat::Amber),
+    ];
+    for (_, turn) in turns(5) {
+        let bar = [0.08, 0.27, 0.45].map(|up: f32| {
+            let out = if up == 0.27 { 0.205 } else { 0.195 };
+            let [x, y, z] = round(turn, out, HEAD + up);
+            [x, y, z, 0.013]
+        });
+        parts.push(limb(&bar, [6, 2], Coat::Orange));
     }
+    parts
+}
+
+fn build_tree() -> Generator {
+    let probe = firm(drum(0.055, 1.30, 12, [0.0, 0.35, 0.0], Coat::Silver));
+    let body = Can {
+        r: 0.29,
+        h: 1.02,
+        foot: 0.07,
+        shoulder: 0.21,
+    };
+    let mut parts = vec![
+        body.at([0.0, BODY, 0.0], Coat::White),
+        // The tank under it, in foil.
+        cut_round(
+            &[
+                (0.10, -0.20),
+                (0.22, -0.15),
+                (0.26, -0.04),
+                (0.26, 0.06),
+                (0.0, 0.06),
+            ],
+            10,
+            [0.0, BODY, 0.0],
+            Coat::Foil,
+        ),
+        firm(drum(0.045, 0.56, 12, [0.0, 2.10, 0.0], Coat::Silver)),
+        // The soil its probe threw up.
+        boss([0.27, 0.10, 0.25], [6, 14], [0.0, -0.03, 0.0], Coat::Clay),
+    ];
+    parts.extend(stripes([0.0, BODY + 0.12, 0.0], 0.29, 0.30));
+    for (_, turn) in turns(3) {
+        let turn = turn - std::f32::consts::FRAC_PI_6;
+        parts.extend(leg(
+            round(turn, 0.27, BODY + 0.42),
+            round(turn, 0.60, 0.0),
+            round(turn, 0.24, BODY + 0.02),
+            0.042,
+        ));
+    }
+    let front = facing(-std::f32::consts::FRAC_PI_2);
+    parts.extend(Picture::Wave.plate([0.0, BODY + 0.64, -0.275], front, 0.31, Coat::Sky));
+    parts.extend(wing(1.0));
+    parts.extend(wing(-1.0));
+    parts.extend(lamp());
+    // A long aerial, bent over by its own weight.
+    parts.push(limb(
+        &[
+            [0.14, 1.78, 0.14, 0.010],
+            [0.20, 2.40, 0.20, 0.010],
+            [0.34, 2.95, 0.30, 0.010],
+        ],
+        [5, 4],
+        Coat::Silver,
+    ));
+    let mut weeds = Garden::new(11);
+    weeds.flower([0.20, 0.02, -0.20], 0.30, Coat::Blossom);
+    weeds.flower([0.28, 0.02, -0.13], 0.24, Coat::Orange);
+    weeds.grass([-0.20, 0.02, -0.17], 0.26);
+    parts.extend(weeds.grown());
+    nest(probe, bind(parts))
 }

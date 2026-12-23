@@ -1,0 +1,55 @@
+// The black glass street's shapes and openings, read ahead of every
+// building's own rules (street_blackglass.rs, `blackglass_rules!`).
+//
+// Everything large is drawn in the lot's own scope: x along the street, y up,
+// z from the street back into the lot. A scope made 1 mm deep is split along
+// that millimetre, so that every child has the whole of it: that is how one
+// thing is laid beside another here. The walls that hold the openings stand
+// In behind the lot's line, and the black masses stand before them.
+//
+// Names are short, for a record holds 16 KiB of rules: M a mass of glass
+// (x, y, z, width, height, depth), L a sheet of light, T a head cut on the
+// slant, h high at its upper end, which lies toward +x, and N one toward -x.
+
+const WallD = 0.4
+const PaneSet = 0.16
+const In = 0.7
+
+M(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) I("Wall")
+MS(x, y, z, w, h, d) --> Mat("Satin") M(x, y, z, w, h, d)
+L(x, y, z, w, h, d) --> Mat("Seam") Translate(x, y, z) Size(w, h, d) I("Trim")
+T(x, y, z, w, h, d) --> Translate(x, y, z + d) Rotate(1, 0, 1, 0) Size(d, 1, w) Roof(Shed, height=h, overhang=0) { All: Head }
+N(x, y, z, w, h, d) --> Translate(x + w, y, z) Rotate(1, 0, -1, 0) Size(d, 1, w) Roof(Shed, height=h, overhang=0) { All: Head }
+Head --> I("Roof")
+Deck(h) --> Mat("Deck") Translate(0.05, h - 0.2, In + 0.05) Size(Frontage - 0.1, 0.22, Depth - 2 * In - 0.1) I("Roof")
+
+// writing on a face at z toward the street: a stem h long, marks to both sides
+Script(x, y, z, h) --> Translate(x - 0.8, y, z - 0.04) Size(1.6, h, 0.05) Split(X) { ~1: Marks | 0.06: Stem | ~1: Marks }
+Stem --> Mat("Line") I("Trim")
+Marks --> Repeat(Y, 0.42) { Row }
+Row --> Split(Y) { ~1: NIL | 0.07: Dash | ~1: NIL }
+Dash --> 26% Split(X) { ~1: NIL | 0.2: Ink | 0.12: NIL } | 26% Split(X) { ~1: NIL | 0.36: Ink | 0.12: NIL }
+    | 22% Split(X) { ~1: NIL | 0.14: Ink | 0.1: NIL | 0.22: Ink | 0.12: NIL } | 26% NIL
+Ink --> 82% Mat("Line") I("Trim") | 18% Mat("Mark") I("Trim")
+
+// -- openings: a cleft of glass with a line of light at every storey --
+Tall --> when(Storeys == 1): TallG | else: Split(Y) { GroundH: TallG | ~1: TallU }
+TallU --> Repeat(Y, FloorH) { TallW }
+TallG --> Split(Y) { 0.6: Wall | ~1: Glazing | 0.14: Line }
+TallW --> Split(Y) { ~1: Glazing | 0.14: Line }
+Line --> Extrude(WallD - 0.06) Mat("Seam") I("Trim")
+// a door between two strips of light, under a line
+Entry --> Split(Y) { 0.5: Step | 2.6: EntryR | 0.14: Line | ~1: Wall }
+EntryR --> Split(X) { ~1: Wall | 0.3: Glazing | 1.4: Leaf | 0.3: Glazing | ~1: Wall }
+Leaf --> Extrude(WallD - 0.2) Mat("Leaf") I("Door")
+Step --> Extrude(WallD + 0.9) Mat("Satin") I("Trim")
+// a blank wall with slits in it, one every 1.6 m
+Slits --> Repeat(X, 1.6) { SlitB }
+SlitB --> Split(X) { ~1: Wall | 0.4: SlitW | ~1: Wall }
+SlitW --> Split(Y) { 0.7: Wall | ~1: Glazing | 0.14: Line | 0.3: Wall }
+Shop --> Split(Y) { 0.55: Wall | ~1: ShopGlazing | 0.5: Wall }
+
+// -- an end wall: calm glass, hair lines of light in its joints --
+Flank --> Translate(0, 0, -WallD) Split(X) { ~1: Wall | 0.12: Hair | ~1.7: FlankM | 0.12: Hair | ~1: Wall }
+FlankM --> Split(Y) { ~1: Wall | 0.12: Hair | ~1.6: Wall }
+Hair --> Extrude(WallD - 0.1) Mat("Seam") I("Trim")

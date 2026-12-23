@@ -1,0 +1,130 @@
+// The colony's shapes and openings, read ahead of every Space Outpost street
+// building's own rules (street_colony.rs, `colony_rules!`).
+//
+// Everything is drawn in the scope of the front (or the back) face: x along
+// it, y up, z out to the street, the building's depth on -z. Such a face is
+// made 1 mm deep (`Extrude(0.001)`) and split along that millimetre, so that
+// every child has the whole face: that is how one thing is laid over another
+// here. What extrudes the face again flattens it first (`Size(.., 0)`). A
+// building is sunk 0.35 m into its footing, so what stands on the pavement
+// starts there.
+//
+// Names are short, for a record holds 16 KiB of rules: B a box (x, y, z,
+// width, height, depth), C an upright drum about (x, z) (radius, height, and
+// how far it tapers), U one that widens upward, L a rod from point to point,
+// P a plate that faces the street. A second letter is the coat: W white, S
+// shell, R red, O orange, A amber, N navy.
+
+const WallD = 0.4
+const PaneSet = 0.1
+
+B(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) I("Trim")
+BW(x, y, z, w, h, d) --> Mat("White") B(x, y, z, w, h, d)
+BR(x, y, z, w, h, d) --> Mat("Red") B(x, y, z, w, h, d)
+BO(x, y, z, w, h, d) --> Mat("Orange") B(x, y, z, w, h, d)
+BA(x, y, z, w, h, d) --> Mat("Amber") B(x, y, z, w, h, d)
+C(x, y, z, r, h, t) --> Translate(x - r, y, z - r) Size(2 * r, h, 2 * r) Taper(t) I("Tube")
+CW(x, y, z, r, h, t) --> Mat("White") C(x, y, z, r, h, t)
+CR(x, y, z, r, h, t) --> Mat("Red") C(x, y, z, r, h, t)
+CO(x, y, z, r, h, t) --> Mat("Orange") C(x, y, z, r, h, t)
+CA(x, y, z, r, h, t) --> Mat("Amber") C(x, y, z, r, h, t)
+U(x, y, z, r, h, t) --> Translate(x - r, y + h, z + r) Rotate(0, 1, 0, 0) Size(2 * r, h, 2 * r) Taper(t) I("Tube")
+UW(x, y, z, r, h, t) --> Mat("White") U(x, y, z, r, h, t)
+CS(x, y, z, r, h) --> Mat("Shell") C(x, y, z, r, h, 0)
+L(ax, ay, az, bx, by, bz, r) --> Translate(ax, ay, az) LT(bx - ax, by - ay, bz - az, r)
+LT(x, y, z, r) --> LL(x, y, z, sqrt(x * x + y * y + z * z), r)
+LL(x, y, z, l, r) --> Rotate(l + y, z, 0, 0 - x) Translate(-r, 0, -r) Size(2 * r, l, 2 * r) I("Tube")
+LA(ax, ay, az, bx, by, bz, r) --> Mat("Amber") L(ax, ay, az, bx, by, bz, r)
+LW(ax, ay, az, bx, by, bz, r) --> Mat("White") L(ax, ay, az, bx, by, bz, r)
+P(x, y, z, r, t) --> Translate(x - r, y + r, z) Rotate(1, 1, 0, 0) Size(2 * r, t, 2 * r) I("Tube")
+PW(x, y, z, r, t) --> Mat("White") P(x, y, z, r, t)
+PR(x, y, z, r, t) --> Mat("Red") P(x, y, z, r, t)
+PO(x, y, z, r, t) --> Mat("Orange") P(x, y, z, r, t)
+PA(x, y, z, r, t) --> Mat("Amber") P(x, y, z, r, t)
+PN(x, y, z, r, t) --> Mat("Navy") P(x, y, z, r, t)
+PL(x, y, z, r, t) --> Mat("RoomLit") P(x, y, z, r, t)
+Puff(x, y, z, r) --> Mat("Leaf") Split(Z) { ~1: U(x, y, z, r, r * 0.6, 0.4) | ~1: C(x, y + r * 0.6, z, r, r * 0.9, 0.6) }
+Sprig(x, y, z, r) --> Mat("Fresh") Split(Z) { ~1: U(x, y, z, r, r * 0.6, 0.4) | ~1: C(x, y + r * 0.6, z, r, r * 0.9, 0.6) }
+
+// -- the triple stripe: along a front, round a drum, and round a bend 1.66 m wide --
+Stripe(x, y, w) --> Split(Z) { ~1: BR(x, y + 0.76, 0, w, 0.3, 0.03) | ~1: BO(x, y + 0.29, 0, w, 0.42, 0.035) | ~1: BA(x, y, 0, w, 0.24, 0.03) }
+Hoop(x, y, z, r) --> Split(Z) { ~1: CR(x, y + 0.75, z, r + 0.05, 0.32, 0) | ~1: CO(x, y + 0.28, z, r + 0.055, 0.44, 0) | ~1: CA(x, y - 0.01, z, r + 0.05, 0.26, 0) }
+Fall(x, y, h) --> Split(Z) { ~1: BA(x, y, 0, 0.24, h, 0.03) | ~1: BO(x + 0.29, y, 0, 0.42, h, 0.035) | ~1: BR(x + 0.76, y, 0, 0.3, h, 0.03) }
+Bend(x, y) --> Translate(x, y, 0.032) Size(1.66, 1.66, 0.001) Split(Z) { ~1: BendA | ~1: BendB | ~1: BendC }
+BendA --> Mat("Amber") Polygon((0,1),(0.03,0.74),(0.13,0.5),(0.29,0.29),(0.5,0.13),(0.74,0.03),(1,0),(1,0.15),(0.78,0.17),(0.57,0.26),(0.4,0.4),(0.26,0.57),(0.17,0.78),(0.15,1)) I("Trim")
+BendB --> Mat("Orange") Polygon((0.18,1),(0.2,0.79),(0.29,0.59),(0.42,0.42),(0.59,0.29),(0.79,0.2),(1,0.18),(1,0.43),(0.85,0.45),(0.71,0.5),(0.6,0.6),(0.5,0.71),(0.45,0.85),(0.43,1)) I("Trim")
+BendC --> Mat("Red") Polygon((0.46,1),(0.48,0.86),(0.53,0.73),(0.62,0.62),(0.73,0.53),(0.86,0.48),(1,0.46),(1,0.64),(0.91,0.65),(0.82,0.69),(0.74,0.74),(0.69,0.82),(0.65,0.91),(0.64,1)) I("Trim")
+
+// -- signs: a planet, a rocket, a leaf, a sun or an orange in a round field, r its radius --
+Badge(i, x, y, z, r) --> Split(Z) { ~1: PO(x, y, z, r, 0.1) | ~1: Field(i, x, y, z + 0.1, r * 0.86) | ~1: Sign(i, x, y, z + 0.15, r) }
+Field(i, x, y, z, r) --> when(i % 2 == 0): PN(x, y, z, r, 0.03) | else: PW(x, y, z, r, 0.03)
+Sign(i, x, y, z, r) --> when(i == 0): Planet(x, y, z, r) | when(i == 1): Twig(x, y, z, r) | when(i == 2): Rocket(x, y, z, r) | when(i == 3): Fruit(x, y, z, r)
+    | else: Split(Z) { ~1: PA(x, y, z, r * 0.36, 0.05) | ~1: Beams(x, y, z, r) }
+Planet(x, y, z, r) --> Split(Z) { ~1: PA(x, y, z, r * 0.44, 0.03) | ~1: Belt(x, y, z, r) | ~1: PW(x + r * 0.5, y + r * 0.5, z, r * 0.09, 0.03) }
+Belt(x, y, z, r) --> Translate(x, y, z + 0.02) Rotate(0.985, 0, 0, 0.174) BW(-r * 0.74, -r * 0.05, 0, r * 1.48, r * 0.1, 0.03)
+Rocket(x, y, z, r) --> Translate(x - r * 0.6, y - r * 0.6, z) Rotate(0.985, 0, 0, 0 - 0.174) Size(r * 1.2, r * 1.2, 0.001) Split(Z) { ~1: RocketA | ~1: RocketB | ~1: RocketC }
+RocketA --> Mat("Orange") Polygon((0.34,0.3),(0.66,0.3),(0.8,0.04),(0.6,0.12),(0.5,0),(0.4,0.12),(0.2,0.04)) I("Trim")
+RocketB --> Translate(0, 0, 0.02) Mat("White") Polygon((0.34,0.14),(0.66,0.14),(0.72,0.45),(0.66,0.76),(0.5,1),(0.34,0.76),(0.28,0.45)) I("Trim")
+RocketC --> PL(scope.x / 2, scope.y * 0.56, 0.03, scope.x * 0.1, 0.02)
+Twig(x, y, z, r) --> Translate(x - r * 0.6, y - r * 0.6, z) Size(r * 1.2, r * 1.2, 0) Mat("Leaf") Polygon((0.46,0),(0.54,0),(0.54,0.3),(0.8,0.34),(1,0.6),(1,0.86),(0.74,0.82),
+    (0.53,0.55),(0.5,0.5),(0.44,0.72),(0.24,0.92),(0,0.94),(0,0.7),(0.18,0.48),(0.46,0.42)) I("Trim")
+Fruit(x, y, z, r) --> Split(Z) { ~1: PO(x, y - r * 0.12, z, r * 0.46, 0.04) | ~1: FruitL(x, y, z, r) }
+FruitL(x, y, z, r) --> Translate(x, y + r * 0.3, z + 0.02) Size(r * 0.5, r * 0.3, 0) Mat("Leaf") Polygon((0,0),(0.5,0.05),(1,0.6),(1,1),(0.4,0.85)) I("Trim")
+Beams(x, y, z, r) --> Translate(x, y, z + 0.01) Mat("Amber") Split(Z) { ~1: Beam(1, 0, r) | ~1: Beam(0.924, 0.383, r) | ~1: Beam(0.707, 0.707, r) | ~1: Beam(0.383, 0.924, r) }
+Beam(c, s, r) --> Rotate(c, 0, 0, s) B(-r * 0.68, -r * 0.05, 0, r * 1.36, r * 0.1, 0.02)
+
+// -- openings --
+Win --> Glazing
+Port --> 45% Extrude(WallD - PaneSet) Comp(Faces) { Back: PortCard | Front: LitRoom | _: NIL } | 55% Extrude(WallD - PaneSet) Comp(Faces) { Back: PortCard | Front: DarkRoom | _: NIL }
+PortCard --> Mat("PortGlass") I("Pane")
+// the round hatch, 1.42 m its radius, on a wall whose face is at z: a blue leaf with its wheel; with a round step and a globe at each side
+Hatch(x, z) --> Split(Z) { ~1: HatchD(x, z) | ~1: CW(x, 0.04, z + 0.33, 1.2, 0.47, 0) | ~1: Globe(x - 1.7, z) | ~1: Globe(x + 1.7, z) }
+HatchD(x, z) --> Split(Z) { ~1: PO(x, 1.82, z, 1.42, 0.2) | ~1: PW(x, 1.82, z + 0.2, 1.24, 0.04) | ~1: HatchLeaf(x, z + 0.24) | ~1: PW(x, 2.2, z + 0.3, 0.3, 0.05)
+    | ~1: PL(x, 2.2, z + 0.35, 0.22, 0.02) | ~1: LA(x - 0.3, 1.45, z + 0.31, x + 0.3, 1.45, z + 0.31, 0.04) }
+HatchLeaf(x, z) --> Translate(x - 0.58, 0.56, z) Size(1.16, 2.25, 0.06) Mat("Sky") I("Door")
+Globe(x, z) --> Split(Z) { ~1: CO(x, 2.05, z + 0.17, 0.09, 0.12, 0) | ~1: GlobeL(x, z + 0.17) }
+GlobeL(x, z) --> Mat("RoomLit") C(x, 2.17, z, 0.15, 0.3, 0.2)
+// shops: glass over a red foot under a striped awning
+Shops(p) --> when(scope.x < p): ShopB | else: Repeat(X, p) { ShopB }
+ShopB --> Split(X) { 0.24: Wall | ~1: ShopC | 0.24: Wall }
+ShopC --> Extrude(0.001) Split(Z) { ~1: ShopW | ~1: Awn(scope.x, scope.y) }
+ShopW --> Size(scope.x, scope.y, 0) Split(Y) { 0.7: Foot | ~1: ShopGlazing | 0.7: Wall }
+Foot --> Extrude(WallD + 0.05) Mat("Red") I("Trim")
+Awn(w, h) --> Translate(0, h - 0.62, WallD) Rotate(0.973, 0.231, 0, 0) Size(w, 0.06, 1.25) Repeat(X, 0.62) { Two }
+Two --> Split(X) { ~1: Dye | ~1: Pale }
+Dye --> Mat("Orange") I("Trim")
+Pale --> Mat("White") I("Trim")
+// a house door under a round head
+ArchDoor(x, z) --> Split(Z) { ~1: BO(x - 0.68, 0.3, z, 1.36, 1.85, 0.1) | ~1: PO(x, 2.14, z, 0.68, 0.104) | ~1: ArchLeaf(x, z + 0.1) | ~1: ArchHead(x, z + 0.1)
+    | ~1: PL(x, 2.05, z + 0.15, 0.24, 0.02) | ~1: CW(x, 0.02, z + 0.2, 0.85, 0.45, 0) }
+ArchLeaf(x, z) --> Translate(x - 0.5, 0.45, z) Size(1, 1.7, 0.04) Mat("Sky") I("Door")
+ArchHead(x, z) --> Mat("Sky") P(x, 2.14, z, 0.5, 0.043)
+
+// -- a round corner, and the pictures on an end wall whose face lies 0.13 m back --
+Corner(x, h) --> Split(Z) { ~1: CS(x, 0.01, 0 - 1.06, 1.1, h + 0.98) | ~1: CW(x, h + 0.96, 0 - 1.06, 1.14, 0.14, 0) }
+Mural(i, w, h, r) --> Translate(0, 0, 0 - 0.13) MuralOf(i, w, h, r)
+MuralOf(i, w, h, r) --> when(i == 0): Split(Z) { ~1: PR(w / 2, h * 0.55, 0, r, 0.03) | ~1: PO(w / 2, h * 0.55, 0.03, r * 0.72, 0.02) | ~1: PA(w / 2, h * 0.55, 0.05, r * 0.44, 0.02) }
+    | when(i == 1): Stripe(0.2, h - 1, w - 0.4) | when(i == 2): Split(Z) { ~1: Stripe(0.2, 0.5, w - 0.4) | ~1: Stripe(0.2, h - 1, w - 0.4) } | else: Badge(i - 3, w / 2, h * 0.55, 0 - 0.08, r * 0.8)
+
+// -- on the roof --
+Deck(h, w, d) --> Mat("Deck") B(0.2, h - 0.2, 0.2 - d, w - 0.4, 0.3, d - 0.4)
+// the same behind round corners at the front, and at the back where b is 1.2
+DeckR(h, w, d, b) --> Mat("Deck") Split(Z) { ~1: B(1.2, h - 0.2, 0.2 - d, w - 2.4, 0.3, d - 0.4) | ~1: B(0.2, h - 0.19, b - d, w - 0.4, 0.28, d - b - 1.2) }
+// a glass garden, w by d
+Green(x, y, z, w, d) --> Translate(x, y, z) Split(Z) { ~1: BW(0, 0, 0, w, 0.6, d) | ~1: GreenT(w, d) | ~1: GreenP(w, d) }
+GreenT(w, d) --> Translate(0.08, 0.6, 0.08) Size(w - 0.16, 1, d - 0.16) Roof(Gambrel, 68, 26, overhang=0, ridge=X) { LowerSlope: Lat | UpperSlope: Lat | GableEnd: Lat }
+Lat --> Mat("Lattice") I("Rail")
+GreenP(w, d) --> Size(w, 1, 0.001) Repeat(X, 1.3) { GreenQ(d) }
+GreenQ(d) --> GreenO(scope.x / 2, d)
+GreenO(x, d) --> Split(Z) { ~1: Puff(x, 0.5, d * 0.32, 0.5) | ~1: Sprig(x + 0.1, 0.55, d * 0.68, 0.45) }
+// a water ball on yellow legs
+Ball(x, y, z, r) --> Translate(x, y, z) Split(Z) { ~1: Legs(r, 1) | ~1: Legs(r, 0 - 1) | ~1: BallU(r) | ~1: BallT(r) | ~1: CO(0, r * 1.6, 0, r + 0.05, 0.16, 0) | ~1: CW(0, r * 2.48, 0, r * 0.24, r * 0.16, 0) }
+Legs(r, e) --> Split(Z) { ~1: LA(e * r * 1.05, 0, r * 0.9, e * r * 0.6, r * 1.6, r * 0.5, 0.06) | ~1: LA(e * r * 1.05, 0, 0 - r * 0.9, e * r * 0.6, r * 1.6, 0 - r * 0.5, 0.06) }
+BallU(r) --> Mat("Sky") Split(Z) { ~1: U(0, r * 1.15, 0, r, r * 0.5, 0.14) | ~1: U(0, r * 0.78, 0, r * 0.86, r * 0.37, 0.42) }
+BallT(r) --> Mat("Sky") Split(Z) { ~1: C(0, r * 1.65, 0, r, r * 0.5, 0.14) | ~1: C(0, r * 2.15, 0, r * 0.86, r * 0.37, 0.42) }
+// a dish that listens, r its radius
+Dish(x, y, z, r) --> Translate(x, y, z) Split(Z) { ~1: CW(0, 0, 0, r * 0.3, r * 1.1, 0.4) | ~1: DishB(r) }
+DishB(r) --> Translate(0, r * 1.2, 0) Rotate(0.906, 0.4, 0.13, 0) Split(Z) { ~1: UW(0, 0, 0, r, r * 0.35, 0.75) | ~1: CO(0, r * 0.35 - 0.02, 0, r * 1.03, 0.06, 0) | ~1: CW(0, r * 0.35, 0, r * 0.92, 0.07, 0) | ~1: LA(0, 0.1, 0, 0, r * 1.1, 0, 0.05) | ~1: CR(0, r * 1.05, 0, 0.12, 0.2, 0) }
+// a mast in red and white, its light at the top
+Mast(x, y, z, h) --> Split(Z) { ~1: CW(x, y, z, 0.11, h, 0.4) | ~1: CR(x, y + h * 0.55, z, 0.12, h * 0.14, 0) | ~1: CR(x, y + h * 0.83, z, 0.12, h * 0.1, 0) | ~1: MastL(x, y + h, z) }
+MastL(x, y, z) --> Mat("RoomLit") C(x, y - 0.02, z, 0.17, 0.3, 0.3)

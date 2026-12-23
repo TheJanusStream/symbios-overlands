@@ -1,0 +1,95 @@
+// What the five Solarpunk street buildings share (street_petal.rs), read
+// ahead of each building's own rules: boxes and ribs, petals of glass, plants
+// on cards, and the openings in a wall.
+//
+// A shape is laid out in a scope a millimetre deep on the wall's face: x
+// along the wall, y up, z out of it. A petal is a sheet from its foot up,
+// turned by half its angle (c, s); m is its glass: 0 rose, 1 amber, 2 leaf,
+// 3 sky.
+
+const WallD = 0.4
+const PaneSet = 0.16
+
+// -- boxes from a corner, ribs from point to point, drums --
+B(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) I("Trim")
+BA(x, y, z, w, h, d) --> Mat("Ash") B(x, y, z, w, h, d)
+BH(x, y, z, w, h, d) --> Mat("Honey") B(x, y, z, w, h, d)
+BM(x, y, z, w, h, d) --> Mat("MosT") B(x, y, z, w, h, d)
+BC(x, y, z, w, h, d) --> Mat("MosC") B(x, y, z, w, h, d)
+BS(x, y, z, w, h, d) --> Mat("Sod") B(x, y, z, w, h, d)
+R(ax, ay, az, bx, by, bz, r) --> Translate(ax, ay, az) RT(bx - ax, by - ay, bz - az, r)
+RT(x, y, z, r) --> RL(x, y, z, sqrt(x * x + y * y + z * z), r)
+RL(x, y, z, l, r) --> Rotate(l + y, z, 0, -x) Translate(-r, 0, -r) Size(2 * r, l, 2 * r) Mat("Ash") I("Trim")
+C(x, y, z, r, h, t) --> Translate(x - r, y, z - r) Size(2 * r, h, 2 * r) Taper(t) I("Tube")
+P(x, y, z, r, t) --> Translate(x - r, y + r, z) Rotate(1, 1, 0, 0) Size(2 * r, t, 2 * r) I("Disc")
+// half an arch of ribs from the wall end (x + w, y) to the crown (x, y + h), and a whole one
+Arc(x, y, z, w, h, r) --> Split(Z) { ~1: R(x + w, y, z, x + w * 0.87, y + h * 0.52, z, r) | ~1: R(x + w * 0.88, y + h * 0.48, z, x + w * 0.5, y + h * 0.88, z, r + 0.003) | ~1: R(x + w * 0.54, y + h * 0.85, z, x, y + h, z, r) }
+Arch(x, y, z, w, h, r) --> Split(Z) { ~1: Arc(x, y, z, w, h, r) | ~1: Arc(x, y, z + 0.003, -w, h, r) }
+
+// -- petals: one l long, a fan of five, a flower of eight --
+L --> Polygon((0.5, 0), (0.72, 0.12), (0.92, 0.36), (1, 0.58), (0.86, 0.8), (0.5, 1), (0.14, 0.8), (0, 0.58), (0.08, 0.36), (0.28, 0.12)) I("Petal")
+Pe(m, x, y, z, c, s, l) --> Translate(x, y, z) Rotate(c, 0, 0, s) Size(l * 0.52, l, 0.001) Split(Z) { ~1: PeR | ~1: PeM(m) }
+PeR --> Translate(scope.x * -0.5, 0, 0) Mat("Ash") L
+PeM(m) --> Translate(scope.x * -0.37, scope.y * 0.09, 0.022) Size(scope.x * 0.74, scope.y * 0.82, 0.001) PeG(m)
+PeG(m) --> when(m == 0): Mat("Ros") L | when(m == 1): Mat("Amb") L | when(m == 2): Mat("Lef") L | else: Mat("Sky") L
+Fan(x, y, z, l) --> Split(Z) { ~1: Pe(0, x, y, z + 0.06, 1, 0, l) | ~1: Pe(1, x, y, z + 0.03, 0.951, 0.309, l * 0.94) | ~1: Pe(1, x, y, z + 0.033, 0.951, -0.309, l * 0.94)
+    | ~1: Pe(2, x, y, z, 0.809, 0.588, l * 0.84) | ~1: Pe(2, x, y, z + 0.003, 0.809, -0.588, l * 0.84) }
+Sun(x, y, z, r) --> Translate(x, y, z) Split(Z) { ~1: SunA(r) | ~1: SunB(r * 0.9) | ~1: SunC(r * 0.24) }
+SunA(r) --> Split(Z) { ~1: Pe(1, 0, 0, 0.034, 1, 0, r) | ~1: Pe(1, 0, 0, 0.037, 0.707, 0.707, r) | ~1: Pe(1, 0, 0, 0.04, 0.707, -0.707, r) | ~1: Pe(1, 0, 0, 0.043, 0, 1, r) }
+SunB(r) --> Split(Z) { ~1: Pe(0, 0, 0, 0, 0.924, 0.383, r) | ~1: Pe(0, 0, 0, 0.003, 0.924, -0.383, r) | ~1: Pe(0, 0, 0, 0.006, 0.383, 0.924, r) | ~1: Pe(0, 0, 0, 0.009, 0.383, -0.924, r) }
+SunC(r) --> Mat("Honey") P(0, 0, -0.012, r, 0.09)
+
+// -- plants on cards: coral sage, a meadow, ferns that hang from the top, lavender --
+KP(x, y, z, w, h) --> Mat("Posy") K(x, y, z, w, h)
+KM(x, y, z, w, h) --> Mat("Mead") K(x, y, z, w, h)
+KD(x, y, z, w, h) --> Mat("Drip") K(x, y, z, w, h)
+KL(x, y, z, w, h) --> Mat("Lav") K(x, y, z, w, h)
+K(x, y, z, w, h) --> Translate(x, y, z) Size(w, h, 0) I("Leaf")
+Vine(x, y, z, w, h) --> Translate(x, y, z) Size(w, h, 0.001) VineA(clamp(h * 0.08, 0.9, 1.5))
+VineA(s) --> Repeat(Y, s) { VineR(s) }
+VineR(s) --> VineS(s, max(1, floor(scope.x / s * rand(0.6, 1) * min(0.5 + split.i / split.n, 1) + 0.2)), split.i % 3)
+VineS(s, n, i) --> Size(s * n, scope.y, 0.001) Repeat(X, s) { VineC(s, i) }
+VineC(s, i) --> Translate(s * 0.5, s * 1.2, 0.042 + i * 0.015 + split.i % 3 * 0.005) Rotate(1, 0, 0, rand(-0.3, 0.3)) Translate(s * -0.85, s * -0.85, 0) Size(s * 1.7, s * 1.7, 0) Mat("Vine") I("Leaf")
+// a flower box w wide under a sill at (x, y); a balcony like a cup, w its half width
+Box(x, y, w) --> Split(Z) { ~1: BH(x, y - 0.2, -0.04, w, 0.24, 0.36) | ~1: KP(x - 0.03, y - 0.06, 0.26, w + 0.06, 0.5) }
+Bowl(x, y, w) --> Translate(x, y, 0) Split(Z) { ~1: BowlU(w) | ~1: BowlT(w * 0.92) | ~1: KP(w * -0.6, 0.1, 1.05, w * 1.2, 0.66) | ~1: KD(w * -0.6, -0.86, 1.2, w * 1.2, 1.1) | ~1: BowlS(w, 1) | ~1: BowlS(w, -1) }
+BowlU(w) --> Translate(-w, 0.12, 1.18) Rotate(0, 1, 0, 0) Size(2 * w, 0.62, 2.36) Taper(0.62) Mat("Turq") I("Tube")
+BowlT(w) --> Translate(-w, 0.05, -1.08) Size(2 * w, 0.12, 2.16) Mat("Sod") I("Disc")
+BowlS(w, s) --> Translate(s * w * 0.78, 0, 0.74) Rotate(0.914, 0, s * 0.405, 0) Split(Z) { ~1: KM(-0.55, 0.06, 0, 1.1, 0.72) | ~1: KD(-0.55, -0.7, 0.1, 1.1, 0.92) }
+
+// a planted balcony w long
+Terr(x, y, w) --> Translate(x, y, 0) Split(Z) { ~1: BA(0, -0.2, -0.05, w, 0.18, 1.2) | ~1: BH(0.02, -0.1, 0.92, w - 0.04, 0.55, 0.3) | ~1: TerrP(w) }
+TerrP(w) --> Translate(0, 0, 1.24) Size(w, 1, 0.001) TerrQ
+TerrQ --> when(scope.x < 2.2): TerrC(1) | else: Repeat(X, 2.2) { TerrI }
+TerrI --> TerrC(split.i % 3)
+TerrC(i) --> Split(Z) { ~1: KD(0, -0.72, 0, scope.x, 1.2) | ~1: TerrU(i) }
+TerrU(i) --> when(i == 0): KM(0, 0.38, -0.18, scope.x, 0.7) | when(i == 1): KP(0, 0.36, -0.16, scope.x, 0.62) | else: NIL
+
+// -- openings: a run of windows b apart; j is what they wear: 0 a round head, 1 a flower box, 2 leaf shutters, 3 nothing, 4 a panel of tiles --
+Run(b, j) --> when(scope.x < b): SashB(j) | else: Repeat(X, b) { SashB(j) }
+SashB(j) --> Split(X) { ~1: Wall | 1.2: SashC(j) | ~1: Wall }
+SashC(j) --> Repeat(Y, FloorH) { SashW(j) }
+SashW(j) --> Extrude(0.001) Split(Z) { ~1: SashI | ~1: SashO(j) }
+SashI --> Size(scope.x, scope.y, 0) Split(Y) { 0.8: Wall | FloorH - 1.55: Glazing | ~1: Wall }
+SashO(j) --> Translate(0.6, 0, WallD) Split(Z) { ~1: BA(-0.73, 0.68, -0.05, 1.46, 0.14, 0.17) | ~1: Wear(j, FloorH - 0.765) }
+Wear(j, y) --> when(j == 0): Head(y, 0.6) | when(j == 1): Split(Z) { ~1: Box(-0.7, 0.8, 1.4) | ~1: BA(-0.7, y, -0.05, 1.4, 0.16, 0.13) } | when(j == 2): Split(Z) { ~1: Pe(3, -0.86, 0.6, 0.03, 1, 0, 1.5) | ~1: Pe(3, 0.86, 0.6, 0.03, 1, 0, 1.5) | ~1: BC(-0.7, y, -0.05, 1.4, 0.2, 0.12) } | when(j == 4): BM(-0.72, 0.06, -0.05, 1.44, 0.5, 0.09) | else: NIL
+Head(y, r) --> Split(Z) { ~1: HeadA(y, r + 0.1) | ~1: HeadG(y, r) | ~1: BA(-0.7, y - 0.05, -0.05, 1.4, 0.1, 0.15) | ~1: R(0, y, 0.06, r * 0.44, y + r * 0.9, 0.06, 0.03) | ~1: R(0, y, 0.065, r * -0.44, y + r * 0.9, 0.065, 0.03) }
+HeadA(y, r) --> Mat("Ash") A(0, y, 0.025, r)
+HeadG(y, r) --> Mat("Amb") A(0, y, 0.05, r)
+A(x, y, z, r) --> Translate(x - r, y, z) Size(2 * r, r, 0.001) Polygon((1, 0), (0.97, 0.34), (0.87, 0.67), (0.71, 0.91), (0.5, 1), (0.29, 0.91), (0.13, 0.67), (0.03, 0.34), (0, 0)) I("Petal")
+Door --> Extrude(0.001) Split(Z) { ~1: DoorI | ~1: DoorO(scope.x / 2) }
+DoorI --> Size(scope.x, scope.y, 0) Split(Y) { 0.5: Step | 2.1: DoorR | ~1: Wall }
+Step --> Extrude(WallD + 0.6) Mat("MosT") I("Trim")
+DoorR --> Split(X) { ~1: Wall | 0.75: Dr | 0.75: Dr | ~1: Wall }
+Dr --> Extrude(0.001) Split(Z) { ~1: DrW | ~1: Pe(1, 0.375, 0.5, WallD - 0.19, 1, 0, 1.3) }
+DrW --> Size(scope.x, scope.y, 0) Extrude(WallD - 0.2) Mat("Turq") I("Door")
+DoorO(x) --> Translate(x, 0, WallD) Split(Z) { ~1: BA(-0.92, 0.45, -0.04, 0.18, 2.2, 0.2) | ~1: BA(0.74, 0.45, -0.04, 0.18, 2.2, 0.2) | ~1: BH(-1.1, 2.58, -0.05, 2.2, 0.15, 0.42) | ~1: Fan(0, 2.72, 0.115, 1) | ~1: Pot(-1.05) | ~1: Pot(1.05) }
+Pot(x) --> Split(Z) { ~1: PotC(x) | ~1: KM(x - 0.35, 0.98, 0.32, 0.7, 0.8) | ~1: KP(x - 0.35, 0.96, 0.4, 0.7, 0.5) | ~1: Lamp(x) }
+PotC(x) --> Mat("MosC") Translate(x - 0.24, 1.05, 0.58) Rotate(0, 1, 0, 0) Size(0.48, 0.58, 0.48) Taper(0.4) I("Tube")
+Lamp(x) --> Mat("ShopLit") B(x - 0.08, 2.05, -0.02, 0.16, 0.3, 0.2)
+Shops --> when(scope.x < 3.1): ShopB | else: Repeat(X, 3.1) { ShopB }
+ShopB --> Extrude(0.001) Split(Z) { ~1: ShopI | ~1: ShopO(scope.x / 2, GroundH - 1.45) }
+ShopI --> Size(scope.x, scope.y, 0) Split(X) { 0.25: Wall | ~1: ShopC | 0.25: Wall }
+ShopC --> Split(Y) { 0.75: Wall | GroundH - 2.2: ShopGlazing | ~1: Wall }
+ShopO(x, y) --> Translate(x, 0, WallD) Split(Z) { ~1: HeadH(y, 1.2) | ~1: Fan(0, y + 0.04, 0.05, 1.08) | ~1: BA(-1.36, y - 0.08, -0.05, 2.72, 0.14, 0.2) | ~1: BH(-1.2, 0.03, -0.05, 2.4, 0.75, 0.45) | ~1: KP(-1.2, 0.7, 0.2, 1.2, 0.5) | ~1: KM(0, 0.7, 0.2, 1.2, 0.6) }
+HeadH(y, r) --> Mat("Honey") A(0, y, 0.025, r)

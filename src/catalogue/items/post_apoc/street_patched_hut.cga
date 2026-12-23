@@ -1,0 +1,10 @@
+// A hut on a flat roof of the years after: read after
+// street_patched.cga by the buildings that name it (street_patched.rs).
+
+// a hut under a quilt of road signs
+Hut(x, z, w, d) --> Translate(x, 0, z) Split(Z) { ~1: HutB(w, d) | ~1: HutR(w, d) | ~1: HutW(w*.62, .9, d) | ~1: B(2, w*.14, .02, d - .03, .9, 1.95, .08) | ~1: P(3, w*.14 + .45, 1.35, d + .03, .24, .04) }
+HutB(w, d) --> Size(w, 2.3, d) Mat("TinT") I("Wall")
+HutW(x, y, z) --> Split(Z) { ~1: B(3, x - .75, y - .08, z - .02, 1.5, 1.16, .05) | ~1: HutG(x - .65, y, z + .035) }
+HutG(x, y, z) --> Translate(x, y, z) Size(1.3, 1, 0) Mat("RoomLit") I("Pane")
+HutR(w, d) --> Translate(-.2, 2.3, -.2) Size(w + .4, 1, d + .4) Roof(Gable, 34, overhang=0, ridge=X) { Slope: Shin(.9) | GableEnd: HutE }
+HutE --> Mat("TinS") I("Wall")

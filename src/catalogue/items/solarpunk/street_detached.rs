@@ -1,59 +1,38 @@
-//! Berlin's detached house in the solarpunk theme's dress (#1600): a timber
-//! eco house standing free in its garden - board walls on a pale lime
-//! plinth, dark frame posts at its corners, solar shades over its windows
-//! and creepers on its piers, the street's own town house
-//! (`street_house`) let out of its row.
+//! Berlin's detached house in the solarpunk theme's dress (#1600, redrawn
+//! #972): a garden house of one to three storeys, one of four.
 //!
-//! - **It stands in from its lot.** Its walls stand `Eave` in from every
-//!   side, so its roof reaches out over them to the lot's edges and no
-//!   further.
-//! - **One house, one timber**, rolled once at the lot: larch, silvered or
-//!   honey board over a lime plinth, a dark frame post up every corner and
-//!   a beam at every floor.
-//! - **Windows on all four sides**, each under a blade of solar panel or
-//!   over a window box of greens, `%` rolled window by window; the garden
-//!   side opens a tall glazed door to the lawn in one bay of two.
-//! - **The door** stands up a lime step under a planted timber canopy, a
-//!   rain barrel beside it.
-//! - **One roof**, `Pick`ed once: a sod gable along the street with a field
-//!   of solar panels let into its garden slope, a mono-pitch of panels
-//!   rising to the back, or a flat green roof inside a timber parapet with
-//!   rows of panels on it.
-
-use std::collections::HashMap;
+//! - **The leaf**: cream plaster under a steep roof of turquoise scales,
+//!   its gable to the street filled with a rose window of petals.
+//! - **The burrow**: sage plaster under a roof of turf in flower that comes
+//!   far down over a verandah on branching ribs.
+//! - **The sunflower**: larch boards, a flat roof that is a meadow, and over
+//!   it a great flower of solar glass on a stalk.
+//! - **The glass one**: blush plaster and a glass house on its roof.
+//! - **All of them** have windows with flower boxes on every side, a
+//!   leaf-green door under a fan of glass, and a creeper or two.
+//!
+//! What it shares with the theme's other four is in
+//! [`street_petal`](super::street_petal).
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::pds::SovereignMaterialSettings;
 use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
 
-use super::{COB_EARTH, concrete};
+use super::street_petal::{materials, petal_rules};
 
-/// The house (see the module docs); its rules are `street_detached.cga`.
+/// The building (see the module docs); its rules are `street_detached.cga`.
 pub const SPEC: StreetSpec = StreetSpec {
     slug: "solarpunk_street_detached",
     name: "Garden Eco House",
-    description: "A timber eco house in its garden: board walls on a lime plinth, solar shades \
-                  and creepers, a rain barrel by its planted porch, and a sod roof, a roof of \
-                  panels or a green flat roof.",
+    description: "A plastered or larch house in its garden, flower boxes at every window, under \
+                  turquoise scales, flowering sod or a sunflower of solar glass.",
     themes: &[ThemeArchetype::Solarpunk],
     kind: StreetKind::Detached,
     band: ProsperityBand::ANY,
     // A family house's rooms: a little taller below, where it is entered.
     storey_m: (3.2, 2.9),
-    rules: include_str!("street_detached.cga"),
+    rules: petal_rules!("street_roof.cga", "street_detached.cga"),
     seed: 0x005E_EDA1_7BAF_0004,
     materials,
-    round_meshes: &["Barrel"],
-    solid_meshes: &[
-        "Wall", "Door", "Pane", "Roof", "Trim", "Frame", "Shade", "Green", "PV", "Barrel",
-        "Planter", "Canopy",
-    ],
+    round_meshes: &["Disc", "Tube"],
+    solid_meshes: &["Disc", "Door", "Pane", "Roof", "Trim", "Tube", "Wall"],
 };
-
-/// The town house's boards, lime, frame timber, greens and panels
-/// (`street_house::materials`), and cob for a plinth.
-pub(crate) fn materials() -> HashMap<String, SovereignMaterialSettings> {
-    let mut m = super::street_house::materials();
-    m.extend([("Cob".to_string(), concrete(COB_EARTH))]);
-    m
-}

@@ -1,0 +1,9 @@
+// The sunflower painted up a front of the years after: read after
+// street_patched.cga by the buildings that name it (street_patched.rs).
+
+// -- x its stem, y its foot, h up to the middle of its head, r its petals; it grows out of a trough over the door --
+Big(x, y, h, r) --> Split(Z) { ~1: B(5, x - .14, y + .6, -.02, .28, h - .6, .05) | ~1: S(1, x, y + h - r, .06, 2*r, 2*r, 2) | ~1: BigP(x, y + h, r) | ~1: P(6, x, y + h, .03, r*.5, .07) | ~1: BigL(x, y + .9, h - 1.6 - r)
+    | ~1: L(3, x - 1.1, y, -.04, 2.2, .6, .9) | ~1: B(5, x - 1, y + .55, 0, 2, .4, .8) | ~1: V(x - 1.05, y - .4, .865, 2.1, 1.05) }
+BigP(x, y, r) --> Translate(x, y, .072) Rotate(1, 0, 0, .12) Translate(-r*.8, -r*.8, 0) Size(1.6*r, 1.6*r, 0) K(2, 6)
+BigL(x, y, h) --> Translate(x, y, .035) Size(1, h, .001) Repeat(Y, 2.2) { BigA }
+BigA --> when(split.i % 2 == 0): S(5, .7, 0, 0, 1.25, 1.2, 3) | else: Rotate(0, 0, 1, 0) S(5, .7, 0, 0, 1.25, 1.2, 3)

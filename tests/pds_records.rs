@@ -435,13 +435,14 @@ fn shape_generator_round_trips() {
     // An empty turned- or solid-terminal list (#1506) must not appear on
     // the wire at all, so records written before the field round-trip
     // byte-identically.
-    let mut plain = record.clone();
-    if let Some(g) = plain.generators.get_mut("tower")
-        && let GeneratorKind::Shape {
-            round_meshes,
-            solid_meshes,
-            ..
-        } = &mut g.kind
+    // The tower's own form: the seeded world round it has pieces that turn
+    // terminals of theirs.
+    let mut plain = record.generators["tower"].clone();
+    if let GeneratorKind::Shape {
+        round_meshes,
+        solid_meshes,
+        ..
+    } = &mut plain.kind
     {
         round_meshes.clear();
         solid_meshes.clear();

@@ -46,8 +46,8 @@ mod tests;
 
 use super::util::{tile, tiles_per_metre};
 use crate::pds::{
-    Fp, Fp3, Fp64, SovereignBrickConfig, SovereignEnamelConfig, SovereignMaterialSettings,
-    SovereignPlankConfig, SovereignTextureConfig,
+    Fp, Fp3, Fp64, SovereignBrickConfig, SovereignMaterialSettings, SovereignPlankConfig,
+    SovereignTextureConfig,
 };
 use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
 
@@ -102,23 +102,6 @@ pub(super) fn brick(color: [f32; 3]) -> SovereignMaterialSettings {
             color_brick: Fp3(color),
             color_mortar: Fp3([0.80, 0.78, 0.74]),
             scale: Fp64(5.0),
-            ..Default::default()
-        }),
-        ..Default::default()
-    }
-}
-
-/// Smooth painted enamel.
-pub(super) fn enamel(color: [f32; 3]) -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        base_color: Fp3(color),
-        roughness: Fp(0.3),
-        metallic: Fp(0.5),
-        uv_scale: tiles_per_metre(tile::ENAMEL),
-        texture: SovereignTextureConfig::Enamel(SovereignEnamelConfig {
-            color: Fp3(color),
-            gloss_roughness: Fp(0.3),
-            metallic: Fp(0.5),
             ..Default::default()
         }),
         ..Default::default()

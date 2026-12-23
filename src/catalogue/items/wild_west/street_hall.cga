@@ -1,175 +1,67 @@
-// The frontier theme's hall (#1600): a livery barn, or - where it trades -
-// a boomtown emporium behind a long false front. See street_hall.rs for the
-// hall, and catalogue::items::street for the conventions and for what is
-// declared ahead of these rules (Storeys, Trade, Frontage, Depth, GroundH,
-// FloorH) and after them (Glazing, ShopGlazing, Wall).
+// The boomtown's livery barn (#1598, redrawn #972). See street_hall.rs for
+// the building, street_boomtown.cga for the shapes and the openings read
+// ahead of these rules, and catalogue::items::street for the conventions and
+// for what is declared ahead of both and after them.
+//
+// Barn n is one of the row, twelve metres wide or a little more; j is its
+// look: its paint, its picture. h is the walls' height, w and d a barn's
+// width and depth.
 
-const WallD = 0.3
-const PaneSet = 0.12
-const StepH = 0.55
-const PlinthH = 0.6
-const CanopyH = 0.2
-const RoofH = 1.0
-// The emporium's boardwalk and veranda reach this far out of the lot's
-// front; a post stands just inside their edge.
-const WalkOut = 1.75
-const PostOut = 1.55
-const PostD = 0.18
-// The false front: its boards, and its height over the walls, which hides
-// the row of low gables behind it.
-const FrontD = 0.3
-const FrontH = 3.4
+Lot --> Extrude(GroundH + FloorH*(Storeys - 1)) Comp(Faces) { Front: Street(scope.y, Depth) | Back: Rear(scope.y, scope.x) | Left: Party | Right: Party | Top: NIL | Bottom: NIL }
+Street(h, d) --> Extrude(.001) Split(Z) { ~1: Row12(h, d) | ~1: BR(.03, .02, .01, scope.x - .06, .4, 1.5) }
+Row12(h, d) --> Repeat(X, 11.9) { Nth(h, d) }
+Nth(h, d) --> Barn(split.i, split.n, h, d)
+Barn(n, m, h, d) --> Hued(n, m, (n*2 + Frontage/12 + Storeys + Depth/4) % 5, h, scope.x, d)
+Hued(n, m, j, h, w, d) --> when(j == 0): Mat("Oxbl") Faces(n, m, j, h, w, d) | when(j == 1): Mat("Turq") Faces(n, m, j, h, w, d) | when(j == 2): Mat("Must") Faces(n, m, j, h, w, d)
+    | when(j == 3): Mat("Oxbl") Faces(n, m, j, h, w, d) | else: Mat("Sage") Faces(n, m, j, h, w, d)
+Faces(n, m, j, h, w, d) --> Split(Z) { ~1: FrontR(n, m) | ~1: Loft(h, w, d) | ~1: Big(w/2) | ~1: Hay(h + .35, w/2) | ~1: B(.02, .36, -.02, .32, h - .42, .13) | ~1: B(w - .34, .36, -.02, .32, h - .42, .13)
+    | ~1: B(.32, h - .3, -.04, w - .64, .26, .17) | ~1: Quilt(j, w*.17, GroundH - .92) | ~1: Quilt(j, w*.83, GroundH - .92) }
+FrontR(n, m) --> Size(scope.x, scope.y, 0) Ends(n, m)
+Ends(n, m) --> when(m == 1): Split(X) { WallD: NIL | ~1: FrontI | WallD: NIL } | when(n == 0): Split(X) { WallD: NIL | ~1: FrontI } | when(n == m - 1): Split(X) { ~1: FrontI | WallD: NIL } | else: FrontI
+FrontI --> when(Storeys == 1): Translate(0, 0, -WallD) Low | else: Translate(0, 0, -WallD) Split(Y) { GroundH: Low | ~1: Up }
+Low --> Split(Y) { .42: Wall | ~1: LowR | 1.4: Wall }
+LowR --> Split(X) { ~1: Side | 3.6: Gate | ~1: Side }
+Side --> when(Trade == 1): Shops(3) | when(Frontage > 72): Home | else: Repeat(X, 2) { Home }
+Home --> Split(X) { ~1: Wall | 1.2: HomeW | ~1: Wall }
+HomeW --> Split(Y) { 1: Wall | .1: Sill | 1.4: Win | .16: Hood | ~1: Wall }
+Up --> Repeat(X, 3) { UpB }
+UpB --> Split(X) { ~1: Wall | 1.2: UpW | ~1: Wall }
+UpW --> Split(Y) { .8: Wall | .1: Sill | 1.5: Win | .16: Hood | ~1: Wall }
+// the great door: two leaves with crossed boards
+Gate --> Extrude(.001) Split(Z) { ~1: GateW | ~1: GateX(0, scope.x/2, scope.y) | ~1: GateX(scope.x/2, scope.x/2, scope.y) }
+GateW --> Size(scope.x, scope.y, 0) Extrude(WallD - .12) Mat("Raw") I("Door")
+GateX(x, w, h) --> Split(Z) { ~1: B(x + .04, 0, WallD - .12, .2, h, .1) | ~1: B(x + w - .24, 0, WallD - .12, .2, h, .1) | ~1: B(x + .22, .02, WallD - .14, w - .44, .24, .09)
+    | ~1: B(x + .22, h - .26, WallD - .14, w - .44, .24, .09) | ~1: B(x + .22, h*.52, WallD - .14, w - .44, .2, .09) | ~1: CrossB(x + .2, .2, w - .4, h*.52 - .1) }
+CrossB(x, y, w, h) --> Mat("Pale") Split(Z) { ~1: R(x, y, WallD - .06, x + w, y + h, WallD - .06, .05) | ~1: R(x + w, y, WallD - .05, x, y + h, WallD - .05, .05) }
+Big(x) --> Split(Z) { ~1: B(x - 2.04, .4, -.02, .25, 3.84, .14) | ~1: B(x + 1.79, .4, -.02, .25, 3.84, .14) | ~1: BA(x - 2.15, 4.22, -.04, 4.3, .3, .24) | ~1: Lamp(x - 2.5, 3.1, .3) | ~1: Lamp(x + 2.5, 3.1, .3) }
+// the loft: a gambrel of shakes, a front that stands over it, the hay door with its hoist
+Loft(h, w, d) --> Split(Z) { ~1: LoftR(h, w, d) | ~1: LoftF(h, w) }
+LoftR(h, w, d) --> Translate(0, h, -d) Size(w, 1, d) Roof(Gambrel, 58, 26, overhang=0, ridge=Z) { LowerSlope: Lid | UpperSlope: Lid | GableEnd: RawW }
+LoftF(h, w) --> Translate(0, h, -.1) Size(w, 1, .12) Roof(Gambrel, 58, 26, overhang=0, ridge=Z) { LowerSlope: NIL | UpperSlope: NIL | GableEnd: GabP }
+GabP --> I("Wall")
+Hay(y, x) --> Split(Z) { ~1: HayD(x - .9, y) | ~1: HayB(x, y) | ~1: B(x - 1.13, y - .1, -.05, 2.26, .16, .55) | ~1: B(x - 1.1, y, -.02, .2, 2.02, .14) | ~1: B(x + .9, y, -.02, .2, 2.02, .14) | ~1: BA(x - 1.2, y + 2, -.04, 2.4, .22, .24)
+    | ~1: BR(x - .12, y + 2.5, -1, .24, .26, 2.7) | ~1: CI(x, y + 1.5, 1.5, .02, 1, 0) | ~1: SG(x, y + 2.95, .04, 1, 1.05, 4) }
+HayD(x, y) --> Mat("RoomDark") BX(x, y, .01, 1.8, 2.01, .04)
+HayB(x, y) --> Mat("Hay") Split(Z) { ~1: CX(x - .35, y, .05, .5, .75, .7) | ~1: CX(x + .4, y + .02, .1, .45, .55, .7) }
+// a painted quilt square
+Quilt(j, x, y) --> Split(Z) { ~1: B(x - .6, y - .6, -.03, 1.2, 1.2, .08) | ~1: SA(x, y - .5, .07, 1, 1, 6) | ~1: PG(x, y - .12, .05, .14, .05) }
 
-Lot --> when(Trade == 1): Store | else: Barn
-// Party walls: the sides, the full depth, turning the corners. A hall's
-// ends are its boarding, blank.
-PartyIn --> Translate(0, 0, -WallD) Wall
-Trim --> Mat("Trim") I("Trim")
-Sill --> Extrude(WallD + 0.06) Trim
-Head --> Extrude(WallD + 0.1) Trim
-Post --> Mat("Post") I("Post")
-PierWall --> I("Wall")
-DoorLeaf --> Extrude(WallD - 0.1) Mat("Door") I("Door")
-Step --> Extrude(WallD + 0.4) Mat("Boardwalk") I("Boardwalk")
-Cover --> Pick("cover") { 55% TinCover | 45% ShakeCover }
-TinCover --> Mat("Tin") I("Roof")
-ShakeCover --> Mat("Shakes") I("Roof")
-Gable --> I("Wall")
-
-// -- 1. The barn: its boards rolled once, plank doors under hay hoists --
-Barn --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Boards
-Boards --> 40% Mat("BarnRed") BarnMass | 35% Mat("Weathered") BarnMass
-    | 25% Mat("ClapTan") BarnMass
-BarnMass --> when(Storeys == 1): Split(Y) { GroundH: BarnGround | RoofH: BarnRoof }
-    | else: Split(Y) { GroundH: BarnGround | ~1: Loft | RoofH: BarnRoof }
-BarnGround --> Comp(Faces) { Front: FrontInset | Back: BackInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-FrontInset --> Split(X) { WallD: NIL | ~1: FrontIn | WallD: NIL }
-FrontIn --> Translate(0, 0, -WallD) BarnFront
-// The barn's office at one end: a door up a step and a window; then bay
-// after bay, most a plank door, some a pair of stable windows.
-BarnFront --> Split(X) { 1.2: Wall | 1.1: ManDoor | 0.8: Wall | 1.3: ManWin | ~1: BayRun
-    | 1.2: Wall }
-ManDoor --> Split(Y) { StepH: Step | 2.2: DoorLeaf | 0.2: Head | ~1: Wall }
-ManWin --> Split(Y) { 1.2: Wall | 0.08: Sill | 1.4: Glazing | 0.2: Head | ~1: Wall }
-BayRun --> when(scope.x < 12): DoorBay | else: Repeat(X, 6.0) { Bay }
-Bay --> 70% DoorBay | 30% StableBay
-DoorBay --> Split(X) { ~1: Wall | 4.0: BarnDoorCol | ~1: Wall }
-StableBay --> Split(X) { ~1: Wall | 1.0: StableWin | 1.2: Wall | 1.0: StableWin | ~1: Wall }
-StableWin --> Split(Y) { 1.9: Wall | 0.08: Sill | 1.0: Glazing | 0.15: Head | ~1: Wall }
-// A plank door over its fieldstone apron, white rails across its leaves;
-// on a barn of one storey, a hay door over it under its hoist beam.
-BarnDoorCol --> Split(Y) { 0.45: Apron | 3.6: BarnDoor | 0.2: Lintel | ~1: OverDoor }
-Apron --> Extrude(WallD + 1.2) Mat("Fieldstone") I("Trim")
-Lintel --> Extrude(WallD + 0.08) Trim
-BarnDoor --> Split(X) { ~1: BarnLeaf | ~1: BarnLeaf }
-BarnLeaf --> Split(Y) { 0.14: DoorRail | ~1: DoorPanel | 0.14: DoorRail | ~1: DoorPanel
-    | 0.14: DoorRail }
-DoorRail --> Extrude(WallD - 0.04) Mat("Trim") I("Door")
-DoorPanel --> Extrude(WallD - 0.1) Mat("BarnDoor") I("Door")
-OverDoor --> when(Storeys == 1): Split(X) { ~1: Wall | 1.4: HayCol | ~1: Wall } | else: Wall
-HayCol --> Split(Y) { ~1: Wall | 1.0: HayDoor | 0.25: BeamRow }
-HayDoor --> Extrude(WallD - 0.1) Mat("BarnDoor") I("Door")
-BeamRow --> Split(X) { ~1: Wall | 0.25: Beam | ~1: Wall }
-Beam --> Extrude(WallD + 1.3) Mat("Beam") I("Beam")
-// The yard side: a plank door and a stable window to a bay.
-BackInset --> Split(X) { WallD: NIL | ~1: BackIn | WallD: NIL }
-BackIn --> Translate(0, 0, -WallD) BackFace
-BackFace --> Split(X) { 1.2: Wall | ~1: BackRun | 1.2: Wall }
-BackRun --> Repeat(X, 12.0) { BackBay }
-BackBay --> Split(X) { ~1: Wall | 4.0: BarnDoorCol | ~1: Wall | 1.0: StableWin | ~1: Wall }
-// The hayloft: windows, and here and there a hay door under its beam.
-Loft --> Comp(Faces) { Front: LoftInset | Back: LoftInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-LoftInset --> Split(X) { WallD: NIL | ~1: LoftIn | WallD: NIL }
-LoftIn --> Translate(0, 0, -WallD) LoftFace
-LoftFace --> Split(X) { 1.2: Wall | ~1: LoftRun | 1.2: Wall }
-LoftRun --> Repeat(X, 3.0) { LoftBay }
-LoftBay --> 75% Split(X) { ~1: Wall | 1.0: LoftWin | ~1: Wall }
-    | 25% Split(X) { ~1: Wall | 1.4: LoftHay | ~1: Wall }
-LoftWin --> Split(Y) { 0.9: Wall | 0.08: Sill | 1.2: Glazing | 0.15: Head | ~1: Wall }
-LoftHay --> Split(Y) { 0.5: Wall | 2.0: HayDoor | 0.25: BeamRow | ~1: Wall }
-// The roof: a row of steep gables to the street, barn after barn, or one
-// long gable along it.
-BarnRoof --> Pick("roof") { 55% Gables | 45% LongGable }
-Gables --> Repeat(X, 12.0) { Barnhead }
-Barnhead --> Roof(Gable, 32, overhang=0, ridge=Z) { Slope: Cover | GableEnd: Gable }
-LongGable --> Roof(Gable, 18, overhang=0, ridge=X) { Slope: Cover | GableEnd: Gable }
-
-// -- 2. The emporium: a boardwalk and a veranda the whole frontage,
-// display windows, and a long false front with its sign --
-Store --> Extrude(GroundH + FloorH * (Storeys - 1) + FrontH) StorePaint
-StorePaint --> 26% Mat("ClapWhite") StoreMass | 22% Mat("ClapRed") StoreMass
-    | 18% Mat("ClapTan") StoreMass | 18% Mat("ClapOchre") StoreMass
-    | 16% Mat("Weathered") StoreMass
-StoreMass --> when(Storeys == 1): Split(Y) { GroundH: StoreGround | FrontH: Crown }
-    | else: Split(Y) { GroundH: StoreGround | ~1: StoreUpper | FrontH: Crown }
-StoreGround --> Comp(Faces) { Front: StoreFace | Back: BackInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-// Plank decking a step high, a tin veranda over it, and over that a row of
-// high windows lighting the sales floor.
-StoreFace --> Split(Y) { StepH: Boardwalk | 3.6: StoreMid | CanopyH: Canopy | ~1: HighBand }
-Boardwalk --> Extrude(WalkOut) Mat("Boardwalk") I("Boardwalk")
-Canopy --> Extrude(WalkOut) Mat("Tin") I("Canopy")
-StoreMid --> Split(X) { WallD: EndPost | ~1: StoreFrontIn | WallD: EndPost }
-EndPost --> Extrude(PostOut) Split(Z) { ~1: NIL | PostD: Post }
-// A pier between two windows stands its post out at the veranda's edge.
-Pier --> Extrude(WallD + PostOut) Split(Z) { WallD: PierWall | ~1: NIL | PostD: Post }
-StoreFrontIn --> Translate(0, 0, -WallD) StoreFront
-// A double door to every section of fourteen metres or so.
-StoreFront --> Repeat(X, 14.0) { Section }
-Section --> Split(X) { ~1: DisplayRun | 2.4: DoubleDoor | ~1: DisplayRun }
-DisplayRun --> when(scope.x < 3.4): DisplayBay | else: Repeat(X, 3.4) { DisplayBay }
-DisplayBay --> Split(X) { 0.36: Pier | ~1: Display | 0.36: Wall }
-Display --> Split(Y) { PlinthH: Wall | ~1: ShopGlazing | 0.4: Wall }
-DoubleDoor --> Split(X) { 0.25: Wall | ~1: DoorLeaves | 0.25: Wall }
-DoorLeaves --> Split(Y) { 2.5: Leaves | ~1: Transom }
-Leaves --> Split(X) { ~1: DoorLeaf | 0.06: Wall | ~1: DoorLeaf }
-Transom --> Split(Y) { ~1: Glazing | 0.25: Wall }
-HighBand --> Split(X) { WallD: NIL | ~1: HighIn | WallD: NIL }
-HighIn --> Translate(0, 0, -WallD) HighRow
-HighRow --> Repeat(X, 3.4) { HighBay }
-HighBay --> Split(X) { ~1: Wall | 1.2: HighWin | ~1: Wall }
-HighWin --> Split(Y) { ~1: Wall | 0.7: Glazing | 0.3: Wall }
-// The store's upper floor: sashes under board heads, front and back.
-StoreUpper --> Comp(Faces) { Front: UpperInset | Back: UpperInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-UpperInset --> Split(X) { WallD: NIL | ~1: UpperIn | WallD: NIL }
-UpperIn --> Translate(0, 0, -WallD) UpperFace
-UpperFace --> Split(X) { 0.6: Wall | ~1: UpperBays | 0.6: Wall }
-UpperBays --> Repeat(X, 3.4) { UpperBay }
-UpperBay --> Split(X) { ~1: Wall | 1.0: UpperCol | ~1: Wall }
-UpperCol --> Split(Y) { 0.7: Wall | 0.1: Sill | 1.8: Glazing | 0.26: Head | ~1: Wall }
-// The false front: flat or pedimented, its sign across it; the roofs'
-// gable ends stand a hand's breadth behind it.
-Crown --> Split(Z) { FrontD: FrontSlab | 0.06: NIL | ~1: RoofBox }
-FrontSlab --> Comp(Faces) { Front: FalseFace | Back: NIL | Left: NIL | Right: NIL
-    | Top: NIL | Bottom: NIL }
-FalseFace --> Translate(0, 0, -FrontD) FalseFront
-FalseFront --> Pick("front") { 55% FrontFlat | 45% FrontPediment }
-FrontFlat --> Split(Y) { ~1: FrontBody | 0.3: FrontCap }
-FrontPediment --> Split(Y) { ~1: FrontBody | 0.3: FrontCap | 0.01: Pediment }
-Pediment --> Split(X) { ~1: NIL | 8.0: PedMid | ~1: NIL }
-PedMid --> Extrude(FrontD + 0.12) Roof(Gable, 22, overhang=0, ridge=Z)
-    { Slope: PedSlope | GableEnd: PedFace }
-PedSlope --> Mat("Trim") I("Cornice")
-PedFace --> I("Wall")
-FrontBody --> Split(Y) { 0.4: Board | ~1: SignRow | 0.3: Board }
-SignRow --> when(scope.x > 30): Split(X) { ~1: Board | 20.0: Sign | ~1: Board }
-    | else: Split(X) { ~1: Board | ~6: Sign | ~1: Board }
-Board --> Extrude(FrontD) I("Wall")
-FrontCap --> Extrude(FrontD + 0.24) Mat("Trim") I("Cornice")
-// The sign: a painted board, its lettering standing out of it.
-Sign --> Pick("sign") { 55% SignDark | 45% SignRed }
-SignDark --> Mat("Sign") SignBoard
-SignRed --> Mat("SignRed") SignBoard
-SignBoard --> Split(Y) { ~1: SignFill | ~2: Letters | ~1: SignFill }
-Letters --> Repeat(X, 1.0) { Glyph }
-// A letter or a space, glyph by glyph.
-Glyph --> 78% LetterGlyph | 22% SignFill
-LetterGlyph --> Split(X) { ~1: SignFill | 0.55: Letter | ~1: SignFill }
-SignFill --> Extrude(FrontD + 0.08) I("Fascia")
-Letter --> Extrude(FrontD + 0.12) Mat("Lettering") I("Fascia")
-// Behind it, a row of low tin gables, their ends to the street.
-RoofBox --> Repeat(X, 12.0) { StoreGable }
-StoreGable --> Roof(Gable, 20, overhang=0, ridge=Z) { Slope: TinCover | GableEnd: Gable }
+// -- the back --
+Rear(h, w) --> Mat("Raw") Extrude(.001) Split(Z) { ~1: RearR }
+RearR --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: RearI | WallD: NIL }
+// to each barn a great door with a window on either side of it, or on one where the row is long
+RearI --> Translate(0, 0, -WallD) Repeat(X, 11.6) { RearB }
+RearB --> when(Frontage > 72): Split(X) { ~1: Wall | 1.1: RearC | ~.7: Wall | 3.4: RearG | ~2.2: Wall }
+    | else: Split(X) { ~1: Wall | 1.1: RearC | ~.7: Wall | 3.4: RearG | ~.7: Wall | 1.1: RearC | ~1: Wall }
+RearG --> Split(Y) { .42: Wall | 3.4: GateR | ~1: Wall }
+GateR --> Extrude(.001) Split(Z) { ~1: GateB | ~1: GateS(scope.x, scope.y) }
+GateB --> Size(scope.x, scope.y, 0) Extrude(WallD - .12) Mat("Red") I("Door")
+GateS(w, h) --> Split(Z) { ~1: B(-.2, h - .1, WallD - .05, w + .4, .24, .2)
+    | ~1: CrossB(.1, .2, w/2 - .3, h - .5) | ~1: CrossB(w/2 + .2, .2, w/2 - .3, h - .5) }
+RearC --> when(Storeys == 1): Back | else: Split(Y) { GroundH: Back | ~1: RearU }
+RearU --> Repeat(Y, FloorH - .01) { Back }
+Mass(h) --> NIL
+// a coal-oil lamp under an iron shade, on an arm from the wall
+Lamp(x, y, z) --> Split(Z) { ~1: LampA(x, y + .46, z) | ~1: CI(x, y + .34, z, .17, .14, .8) | ~1: LampG(x, y, z) | ~1: CI(x, y - .04, z, .12, .06, 0) }
+LampA(x, y, z) --> Mat("Iron") R(x, y, -.05, x, y, z, .022)
+LampG(x, y, z) --> Mat("RoomLit") CX(x, y, z, .1, .34, .2)

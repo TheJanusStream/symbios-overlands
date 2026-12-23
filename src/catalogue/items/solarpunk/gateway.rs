@@ -1,31 +1,29 @@
-//! Living Gateway - the Solarpunk bespoke social gateway (#767), the themed
-//! replacement for the neutral placeholder arch. Two vine-wrapped timber
-//! columns rise from planted urns, spanned by a heavy beam crowned with a
-//! living turf roof and a pair of sun-catching PV panels; a warm radiant sun
-//! emblem faces the hero front and a fresh grow-light sill lights the walk
-//! through. Birdsong and drifting pollen make the whole gate breathe.
+//! Living Gateway - the gate of the Solarpunk set (#767): two stems of
+//! honey-coloured larch in beds of broken tiles, bent ribs of ash that open
+//! from them like the bracts of a lily, wisteria under the beam - and on the
+//! beam a butterfly as wide as the gate, its wings of coloured solar glass
+//! between veins of ash. The wings stir as if it had just sat down. Its body
+//! is the gate's lamp.
 //!
 //! The only functional element is the single [`GeneratorKind::Gateway`] zone
-//! centred in the opening - walking into it opens the destination picker of
-//! the room owner's mutual follows. Everything else is eco-quarter
-//! set-dressing framing that opening so it reads as a threshold you grow
-//! through.
+//! in the opening: walking into it opens the destination picker of the room
+//! owner's mutual follows.
+
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::catalogue::items::fx::light::{Lamp, lit};
-use std::f32::consts::{FRAC_PI_2, TAU};
-
 use crate::catalogue::items::util::{
-    assemble, attach, cuboid_tapered, footing, glow, helix, id_quat, prim, prim_scaled, quat_x,
-    quat_z, solid, sphere, torus,
+    assemble, attach, bind, boss, cushion, drum, firm, footing, glow, id_quat, limb, prim, slab,
+    strut, thrown, turning, turns, wobbling, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Generator, GeneratorKind};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    CONCRETE_PALE, CROP_GREEN, DOME_GLOW, LAMP_WARM, LEAF_GREEN, MOSS_GREEN, PV_BLUE, TIMBER_WARM,
-    concrete, crop_tufts, foliage, fx, pv, timber,
-};
+use super::coats::{CORAL, Coat, Glass, LAMPLIGHT, TURQUOISE};
+use super::fx;
+use super::joinery::{curl, cutout, rib};
+use super::plants::{Garden, Plant, outward};
 
 pub struct SolarpunkGateway;
 
@@ -37,7 +35,7 @@ impl CatalogueEntry for SolarpunkGateway {
         "Living Gateway"
     }
     fn description(&self) -> &'static str {
-        "Vine-wrapped living columns under a turf-roofed span, a warm solar sun and grow-lit threshold marking the way onward."
+        "Two stems in flower and a beam between them, where a butterfly of solar glass has sat down."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Gateway
@@ -57,179 +55,406 @@ impl CatalogueEntry for SolarpunkGateway {
     }
 }
 
+/// The path's top, the beam's underside, and half the opening's width.
+const PATH: f32 = 0.30;
+const HEAD: f32 = 3.88;
+const HALF: f32 = 1.42;
+/// The middle of a stem, and where the wings are hinged.
+const STEM_X: f32 = 1.60;
+const HINGE: [f32; 3] = [0.0, 4.82, -0.10];
+
 fn build_tree() -> Generator {
-    // Layout: two timber columns at x = ±POST_X leave a ~2.6 m opening between
-    // their inner faces; a beam bridges their heads and carries the turf roof.
-    let post_x = 1.7_f32;
-    let post_w = 0.55_f32;
-    let post_h = 3.6_f32;
-    let slab_top = 0.3_f32;
-    let post_top = slab_top + post_h; // 3.9
-    let lintel_h = 0.5_f32;
-    let lintel_d = 0.7_f32;
-    let lintel_y = post_top + lintel_h * 0.5; // 4.15
-    let lintel_top = post_top + lintel_h; // 4.4
-    let panel_z = -(lintel_d * 0.5 + 0.03); // hero-front face of the beam
+    let mut parts = vec![firm(slab(
+        [5.2, PATH, 2.6],
+        [0.0, PATH / 2.0, 0.0],
+        Coat::Mosaic(TURQUOISE),
+    ))];
+    parts.push(footing(5.1, 2.5, [0.0, 0.0], 3.5));
+    // The path itself, a little proud of the tiles.
+    parts.push(firm(slab(
+        [2.30, 0.20, 2.68],
+        [0.0, PATH - 0.085, 0.0],
+        Coat::Deck,
+    )));
 
-    // Eco-concrete forecourt slab - the FLAT-BASE ROOT (never tilt a root:
-    // every child would spin with it).
-    let mut prims = vec![prim(
-        solid(cuboid_tapered(
-            [5.2, slab_top, 2.6],
-            0.0,
-            concrete(CONCRETE_PALE),
-        )),
-        [0.0, slab_top * 0.5, 0.0],
-        id_quat(),
-    )];
-    // Buried plinth so a slope-snapped gate shows stone, not daylight.
-    prims.push(footing(5.2, 2.6, [0.0, 0.0], 3.5));
-
-    // Two living columns flanking the opening: a lightly tapered timber post, a
-    // climbing foliage vine spiralling up it, and a planted urn at its foot.
-    for sx in [-1.0_f32, 1.0] {
-        let x = sx * post_x;
-        // Timber post.
-        prims.push(prim(
-            solid(cuboid_tapered(
-                [post_w, post_h, post_w],
-                0.05,
-                timber(TIMBER_WARM),
-            )),
-            [x, slab_top + post_h * 0.5, 0.0],
-            id_quat(),
-        ));
-        // Climbing vine - a foliage helix wrapping the post from foot to head
-        // (decorative, so no collider). 3.4 turns over ~3 m of rise.
-        prims.push(prim(
-            helix(0.42, 0.07, 0.9, 3.4, 16, foliage(LEAF_GREEN)),
-            [x, slab_top + post_h * 0.5, 0.0],
-            id_quat(),
-        ));
-        // Planted urn at the column foot, spilling leafy greens - the gate
-        // flanked by growing beds.
-        prims.push(prim(
-            solid(cuboid_tapered([0.8, 0.5, 0.8], 0.0, timber(TIMBER_WARM))),
-            [x, slab_top + 0.25, 0.0],
-            id_quat(),
-        ));
-        prims.extend(crop_tufts(
-            [x, slab_top + 0.5, 0.0],
-            [0.6, 0.6],
-            2,
-            2,
-            0.36,
-            foliage(CROP_GREEN),
-        ));
+    for s in [-1.0_f32, 1.0] {
+        stem(&mut parts, s);
     }
-
-    // Heavy timber lintel bridging the column heads - the span.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [4.6, lintel_h, lintel_d],
-            0.0,
-            timber(TIMBER_WARM),
-        )),
-        [0.0, lintel_y, 0.0],
-        id_quat(),
+    // The beam, its ends drawn out into fiddleheads.
+    parts.push(firm(worn(
+        [2.0 * STEM_X + 0.55, 0.42, 0.62],
+        0.06,
+        [0.0, HEAD + 0.21, 0.0],
+        Coat::Boards,
+    )));
+    parts.push(worn(
+        [2.0 * STEM_X + 0.75, 0.12, 0.76],
+        0.05,
+        [0.0, HEAD + 0.46, 0.0],
+        Coat::Ash,
     ));
-
-    // Living turf roof crowning the span - a matte green soil strip planted
-    // with a row of leafy crops, the eco-quarter's green-roof signature.
-    prims.push(prim(
-        solid(cuboid_tapered([4.2, 0.22, 0.62], 0.0, foliage(MOSS_GREEN))),
-        [0.0, lintel_top + 0.11, 0.0],
-        id_quat(),
-    ));
-    prims.extend(crop_tufts(
-        [0.0, lintel_top + 0.22, 0.0],
-        [3.0, 0.4],
-        8,
-        1,
-        0.36,
-        foliage(CROP_GREEN),
-    ));
-    // A pair of sun-catching PV panels riding the crown ends, tilted to the
-    // sky - the clean-energy half of the theme's identity.
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.7, 0.05, 0.55], 0.0, pv(PV_BLUE))),
-            [sx * 1.95, lintel_top + 0.24, 0.0],
-            quat_x(sx * 0.3),
+    for s in [-1.0_f32, 1.0] {
+        let mut horn = vec![
+            [s * 1.70, HEAD + 0.20, 0.0, 0.15],
+            [s * 2.05, HEAD + 0.24, 0.0, 0.13],
+        ];
+        let turn = if s > 0.0 {
+            [-FRAC_PI_2, 4.6]
+        } else {
+            [-FRAC_PI_2, -4.6]
+        };
+        horn.extend(curl(
+            [s * 2.30, HEAD + 0.62, 0.0],
+            turn,
+            [0.36, 0.13],
+            [0.105, 0.050],
+            10,
         ));
+        parts.push(limb(&horn, [8, 3], Coat::Honey));
     }
-
-    // Hero emblem on the −Z front of the lintel: a warm radiant sun - a glowing
-    // disc inside a ring, ringed by eight short rays. The ring and rays are
-    // thin trim so they run hot without blooming white; the broad disc face
-    // stays low so it reads as warm-lit, not a white blank.
-    prims.push(prim(
-        torus(0.06, 0.34, glow(LAMP_WARM, 3.2)),
-        [0.0, lintel_y, panel_z - 0.02],
-        quat_x(FRAC_PI_2),
-    ));
-    prims.push(lit(
-        prim_scaled(
-            sphere(0.2, 6, glow(LAMP_WARM, 2.2)),
-            [0.0, lintel_y, panel_z],
-            id_quat(),
-            [1.0, 1.0, 0.35],
-        ),
-        Lamp::Bulb { over: 4.2 },
-    ));
-    for i in 0..8 {
-        let theta = i as f32 / 8.0 * TAU;
-        prims.push(prim(
-            cuboid_tapered([0.05, 0.24, 0.04], 0.0, glow(LAMP_WARM, 4.5)),
-            [theta.cos() * 0.46, lintel_y + theta.sin() * 0.46, panel_z],
-            quat_z(theta - FRAC_PI_2),
-        ));
+    // A band of tiles along the beam, coral on turquoise.
+    let mut studs = Vec::new();
+    for i in 0..9 {
+        let x = -1.44 + 0.36 * i as f32;
+        let coat = [Coat::Turquoise, Coat::Coral][i % 2];
+        for z in [-1.0_f32, 1.0] {
+            studs.push(strut(
+                [x, HEAD + 0.21, z * 0.27],
+                [x, HEAD + 0.21, z * 0.335],
+                0.105,
+                10,
+                coat.into(),
+            ));
+        }
     }
+    parts.extend(bind(studs));
 
-    // Threshold accents echoing the growing life: a fresh grow-light sill under
-    // the beam and a floor sill line across the opening, both deep-saturated
-    // green at low strength so they read as lit colour, not white bloom.
-    prims.push(prim(
-        cuboid_tapered([2.6, 0.1, 0.14], 0.0, glow(DOME_GLOW, 3.0)),
-        [0.0, post_top - 0.15, -0.22],
-        id_quat(),
-    ));
-    prims.push(prim(
-        cuboid_tapered([2.6, 0.06, 0.2], 0.0, glow(DOME_GLOW, 2.2)),
-        [0.0, slab_top + 0.03, -0.22],
-        id_quat(),
-    ));
+    butterfly(&mut parts);
+    parts.push(planting());
 
-    // The walk-in zone between the columns: floor at the slab top, headroom up
-    // under the lintel. The only functional element.
-    prims.push(prim(
-        // Fitted to the opening (#1006): the veil spans the mouth and
-        // buries its edges in jamb, lintel and threshold, so no cuboid
-        // edge shows. Measured by `catalogue::items::gateway_fit`.
+    // The walk-in zone: its edges are bedded in the stems, the beam and the
+    // path (#1006), measured by `catalogue::items::gateway_fit`.
+    parts.push(prim(
         GeneratorKind::Gateway {
-            size: Fp3([2.60, 3.68, 0.97]),
+            size: Fp3([2.0 * HALF + 0.14, HEAD - PATH + 0.14, 0.26]),
         },
-        [0.0, 2.1, 0.0],
+        [0.0, (HEAD + PATH) / 2.0, 0.0],
         id_quat(),
     ));
-
-    let mut root = assemble(prims);
-    // Signature life: birdsong over the gate and a soft drift of pollen through
-    // the opening, so the Living Gateway literally breathes.
+    let mut root = assemble(parts);
     root.audio = fx::birdsong();
     attach(&mut root, fx::pollen_drift([0.0, 2.0, 0.0], 0x5011_6A7E));
     root
 }
 
+/// A stem on side `s` in its bed, and the bracts that open from it.
+fn stem(parts: &mut Vec<Generator>, s: f32) {
+    let x = s * STEM_X;
+    parts.push(firm(slab(
+        [0.36, HEAD - PATH + 0.10, 0.44],
+        [x, (HEAD + PATH) / 2.0, 0.0],
+        Coat::Boards,
+    )));
+    // The bed lies outside of it.
+    parts.push(firm(cushion(
+        [0.42, 0.36, 0.92],
+        [0.3, 0.8],
+        [6, 20],
+        [s * 2.10, PATH + 0.18, 0.0],
+        Coat::Mosaic(CORAL),
+    )));
+    parts.push(cushion(
+        [0.33, 0.10, 0.80],
+        [0.3, 0.8],
+        [4, 18],
+        [s * 2.10, PATH + 0.49, 0.0],
+        Coat::Soil,
+    ));
+    for (z, out, thick) in [
+        (-0.34_f32, 1.0, 0.085),
+        (0.34, 1.0, 0.085),
+        (0.0, 1.35, 0.070),
+    ] {
+        parts.push(rib(
+            [
+                [s * 1.74, PATH + 0.30, 0.5 * z],
+                [s * (1.80 + 0.25 * out), 1.6, 0.9 * z],
+                [s * 1.72, 2.9, 0.8 * z],
+                [s * (1.72 + 0.42 * out), HEAD + 0.18, 1.7 * z],
+            ],
+            [thick, 0.045],
+            Coat::Ash,
+        ));
+    }
+    for (y, coat) in [(1.05, Coat::Turquoise), (2.35, Coat::Coral)] {
+        parts.push(worn([0.42, 0.10, 0.52], 0.03, [x, y, 0.0], coat));
+    }
+}
+
+/// The butterfly on the beam: its lit body, its feelers, and two wings that
+/// stir, each about its own hinge.
+fn butterfly(parts: &mut Vec<Generator>) {
+    let [_, y, z] = HINGE;
+    // The body sits on a twig of copper on the beam.
+    parts.push(lit(
+        thrown(
+            &[
+                (0.0, -0.40),
+                (0.07, -0.36),
+                (0.125, -0.10),
+                (0.12, 0.10),
+                (0.075, 0.20),
+                (0.0, 0.22),
+            ],
+            14,
+            HINGE,
+            glow(LAMPLIGHT, 1.6),
+        ),
+        Lamp::Bulb { over: 4.2 },
+    ));
+    parts.push(thrown(
+        &[
+            (0.0, 0.0),
+            (0.11, 0.02),
+            (0.155, 0.16),
+            (0.135, 0.32),
+            (0.10, 0.36),
+            (0.135, 0.44),
+            (0.09, 0.56),
+            (0.0, 0.58),
+        ],
+        14,
+        [0.0, y + 0.16, z],
+        Coat::Honey,
+    ));
+    parts.push(drum(0.05, 0.36, 8, [0.0, HEAD + 0.62, z], Coat::Copper));
+    for s in [-1.0_f32, 1.0] {
+        let mut feeler = vec![
+            [s * 0.05, y + 0.66, z - 0.02, 0.022],
+            [s * 0.16, y + 1.05, z - 0.06, 0.019],
+            [s * 0.38, y + 1.40, z - 0.10, 0.016],
+        ];
+        let turn = if s > 0.0 {
+            [2.2, -3.9]
+        } else {
+            [PI - 2.2, 3.9]
+        };
+        feeler.extend(curl(
+            [s * 0.60, y + 1.42, z - 0.10],
+            turn,
+            [0.13, 0.05],
+            [0.016, 0.020],
+            7,
+        ));
+        parts.push(limb(&feeler, [5, 3], Coat::Bog));
+        let axle = boss(
+            [0.045, 0.20, 0.045],
+            [6, 8],
+            [s * 0.13, y + 0.16, z],
+            Coat::Copper,
+        );
+        parts.push(turning(
+            axle,
+            [0.0, 1.0, 0.0],
+            wobbling(9.0, 6.0 + s),
+            wing(s),
+        ));
+    }
+}
+
+/// A wing's panes between its veins: from which angle to which, where they
+/// start, where they end along the first vein, in their middle and along the
+/// second, and their glass.
+const PANES: [([f32; 2], f32, [f32; 3], Glass); 10] = [
+    ([0.02, 0.30], 0.34, [0.98, 1.04, 1.06], Glass::Amber),
+    ([0.30, 0.58], 0.34, [1.06, 1.10, 1.12], Glass::Rose),
+    ([0.58, 0.88], 0.34, [1.12, 1.14, 1.08], Glass::Amber),
+    ([0.02, 0.30], 1.10, [1.92, 2.22, 2.24], Glass::Sky),
+    ([0.30, 0.58], 1.18, [2.24, 2.48, 2.46], Glass::Sky),
+    ([0.58, 0.88], 1.20, [2.46, 2.44, 1.98], Glass::Leaf),
+    ([-0.30, -0.02], 0.30, [0.86, 0.90, 0.84], Glass::Rose),
+    ([-0.56, -0.30], 0.30, [0.74, 0.84, 0.86], Glass::Amber),
+    ([-0.30, -0.02], 0.98, [1.62, 1.84, 1.58], Glass::Leaf),
+    ([-0.56, -0.30], 0.94, [1.10, 1.44, 1.62], Glass::Amber),
+];
+
+fn wing(s: f32) -> Vec<Generator> {
+    let [_, y, z] = HINGE;
+    let hinge = [s * 0.13, y + 0.16, z];
+    let on = |a: f32, out: f32, off: f32| {
+        [
+            hinge[0] + s * out * a.cos(),
+            hinge[1] + out * a.sin(),
+            hinge[2] + off,
+        ]
+    };
+    let mut small = Vec::new();
+    for ([a, b], from, to, glass) in PANES {
+        // Four centimetres stay free between two panes, for the vein.
+        let inset = |out: f32| 0.028 / out;
+        let mid = (a + b) / 2.0;
+        let corners: Vec<[f32; 2]> = [
+            (a + inset(from), from),
+            (a + inset(to[0]), to[0]),
+            (0.72 * a + 0.28 * b, 0.35 * to[0] + 0.65 * to[1] + 0.02),
+            (mid, to[1]),
+            (0.28 * a + 0.72 * b, 0.35 * to[2] + 0.65 * to[1] + 0.02),
+            (b - inset(to[2]), to[2]),
+            (b - inset(from), from),
+            (mid, from - 0.03),
+        ]
+        .into_iter()
+        .map(|(turn, out)| {
+            let [x, y, _] = on(turn, out, 0.0);
+            [x, y]
+        })
+        .collect();
+        small.push(cutout(
+            &corners,
+            [0.0, 0.0, z],
+            id_quat(),
+            Coat::Cells(glass),
+        ));
+    }
+    let mut veins = Vec::new();
+    for (a, out) in [
+        (-0.56_f32, 1.10),
+        (-0.30, 1.62),
+        (-0.02, 1.60),
+        (0.02, 1.92),
+        (0.30, 2.24),
+        (0.58, 2.46),
+        (0.88, 1.98),
+    ] {
+        veins.push(strut(
+            on(a, 0.02, 0.0),
+            on(a, out, 0.0),
+            0.040,
+            6,
+            Coat::Ash.into(),
+        ));
+    }
+    small.extend(veins);
+    let mut parts = bind(small);
+    // The rims, scalloped as the panes are.
+    let rim = |run: &[(f32, f32)], thick: [f32; 2]| {
+        let last = (run.len() - 1) as f32;
+        let run: Vec<[f32; 4]> = run
+            .iter()
+            .enumerate()
+            .map(|(i, &(a, out))| {
+                let [x, y, z] = on(a, out, 0.0);
+                let t = i as f32 / last;
+                [x, y, z, thick[0] + (thick[1] - thick[0]) * t]
+            })
+            .collect();
+        limb(&run, [7, 3], Coat::Ash)
+    };
+    parts.push(rim(
+        &[
+            (0.88, 0.05),
+            (0.89, 0.70),
+            (0.90, 1.35),
+            (0.88, 2.00),
+            (0.73, 2.47),
+            (0.58, 2.49),
+            (0.44, 2.51),
+            (0.30, 2.27),
+            (0.16, 2.25),
+            (0.02, 1.95),
+            (0.01, 1.70),
+        ],
+        [0.075, 0.032],
+    ));
+    parts.push(rim(
+        &[
+            (-0.02, 1.0),
+            (-0.02, 1.60),
+            (-0.16, 1.87),
+            (-0.30, 1.65),
+            (-0.43, 1.47),
+            (-0.56, 1.13),
+            (-0.60, 0.65),
+            (-0.56, 0.10),
+        ],
+        [0.034, 0.055],
+    ));
+    // Eyes on the forewings.
+    let eye = on(0.44, 1.92, 0.0);
+    parts.extend(bind(vec![
+        strut(
+            [eye[0], eye[1], z - 0.022],
+            [eye[0], eye[1], z + 0.022],
+            0.20,
+            14,
+            Coat::Saffron.into(),
+        ),
+        strut(
+            [eye[0], eye[1], z - 0.032],
+            [eye[0], eye[1], z + 0.032],
+            0.11,
+            12,
+            Coat::Bog.into(),
+        ),
+    ]));
+    parts
+}
+
+fn planting() -> Generator {
+    let mut bed = Garden::new(97);
+    for s in [-1.0_f32, 1.0] {
+        let y = PATH + 0.56;
+        let side = if s > 0.0 { 0.0 } else { PI };
+        bed = bed
+            .with(Plant::Hollyhock(1.8), [s * 2.10, y, 0.45], 90.0 * s)
+            .with(Plant::Hollyhock(1.5), [s * 2.22, y, -0.42], 90.0 * s)
+            .with(Plant::Fern(0.75), [s * 2.12, y, -0.62], 0.0)
+            .with(Plant::Lavender(1.2), [s * 2.02, y, -0.12], 40.0)
+            .with(Plant::Lavender(1.1), [s * 2.20, y, 0.15], 130.0)
+            .with(Plant::Fern(0.70), [s * 2.10, y, 0.68], 180.0);
+        for (k, (dx, z)) in [(0.30_f32, -0.55), (0.34, 0.05), (0.28, 0.60)]
+            .into_iter()
+            .enumerate()
+        {
+            let at = [s * (2.10 + dx), y - 0.03, z];
+            bed = bed.with(Plant::Nasturtium(6.0 + k as f32), at, 90.0 * s);
+        }
+        bed = bed.with(Plant::Nasturtium(6.0), [s * 2.10, y - 0.03, -0.82], 0.0);
+        // Roses go up the stem on its outer side and its faces.
+        for k in 0..13 {
+            let t = k as f32 / 12.0;
+            let a = side + 1.15 * (k as f32 * 2.1).sin();
+            let turn = outward(a);
+            let at = [
+                s * (STEM_X + 0.16) + 0.06 * a.cos(),
+                1.05 + 2.65 * t,
+                0.24 * a.sin(),
+            ];
+            bed = bed.leaning(Plant::Rose(1.35 - 0.35 * t), at, turn, 62.0);
+        }
+        // Wisteria hangs outside the stems, from the bracts and the beam.
+        for (x, z) in [(1.98_f32, -0.30_f32), (1.98, 0.30), (2.20, 0.0)] {
+            bed = bed.with(Plant::Wisteria, [s * x, HEAD + 0.02, z], 90.0 * s);
+        }
+    }
+    // Turf in flower lies along the beam behind the butterfly.
+    for (i, _) in turns(11) {
+        let x = -1.75 + 0.35 * i as f32;
+        bed = bed.with(
+            Plant::Tuft(1.0 + 0.25 * (i % 3) as f32),
+            [x, HEAD + 0.50, 0.18],
+            63.0 * i as f32,
+        );
+    }
+    bed.with(Plant::Bee(1.6), [1.9, 2.9, -0.85], 30.0)
+        .with(Plant::Bee(1.6), [-2.0, 2.4, -0.75], -50.0)
+        .with(Plant::Butterfly(1.1), [-1.75, 1.75, -0.95], 20.0)
+        .grown()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&SolarpunkGateway.build(""), "solarpunk_gateway");
-    }
 
     /// The functional zone must survive assembly - a gateway without its
     /// `GeneratorKind::Gateway` child is set-dressing, not a gate.

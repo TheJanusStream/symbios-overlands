@@ -1,0 +1,17 @@
+// The shops of the years after: read after street_patched.cga by the
+// buildings that name it (street_patched.rs).
+
+// -- a counter of patched tin, glass over it, a striped sail out over the pavement, a road sign above --
+Shops(p) --> when(scope.x < 2): Wall | when(scope.x < 2*p): Shop | else: Repeat(X, p) { Shop }
+Shop --> Split(X) { .22: ShopJ | ~1: ShopC | .22: ShopJ }
+ShopJ --> Split(Y) { 2.9: Jamb | ~1: Wall }
+ShopC --> Split(Y) { .62: Wall | .3: Wall | 1.86: ShopGlazing | .12: Sill | ~1: ShopT }
+ShopT --> Extrude(.001) Split(Z) { ~1: ShopW | ~1: Sails(scope.x) | ~1: Quilt(.02, -2.86, WallD - .03, scope.x - .04, .85, .8, .85) | ~1: L(8, -.06, -1.99, WallD - .02, scope.x + .12, .07, .5) | ~1: Ware(scope.x) }
+ShopW --> Size(scope.x, scope.y, 0) Wall
+Sails(w) --> Translate(-.1, .16, WallD - .02) Rotate(1, .17, 0, 0) Size(w + .2, .04, 1.45) Repeat(X, max(.7, Frontage/60)) { SailS }
+SailS --> when(split.i % 2 == 0): SailT(3, .24) | else: SailT(2, .3)
+SailT(c, l) --> Split(Z) { ~1: K(c, 0) | .04: Hem(c, l) }
+Hem(c, l) --> Translate(0, .04 - l, 0) Size(scope.x, l, .04) K(c, 0)
+// what lies on the counter: tomatoes, greens
+Ware(w) --> 36% Split(Z) { ~1: B(8, .1, -1.92, WallD + .06, .7, .16, .36) | ~1: C(2, .3, -1.8, WallD + .24, .14, .16, .3) | ~1: C(2, .6, -1.8, WallD + .24, .14, .14, .3) }
+    | 64% Split(Z) { ~1: B(1, w - .95, -1.92, WallD + .06, .8, .16, .36) | ~1: B(5, w - .9, -1.8, WallD + .1, .7, .2, .28) }

@@ -1,12 +1,12 @@
 seed 1	54b990bf04ed6117	18 generators
 seed 2	17defa3e7d5adc7d	24 generators
-seed 3	a2d43e22d4014c30	25 generators
-seed 4	12f5bdfb1dbdbd74	28 generators
+seed 3	5add5cfa7e1acf95	25 generators
+seed 4	78d80ff69b11f660	28 generators
 seed 5	c72980187473444f	31 generators
 seed 6	8cf538af2ee205f0	23 generators
 seed 7	e8342540632f8863	22 generators
 seed 8	d10f989d0011c199	22 generators
-seed 9	f3adf156c9c8ec7c	15 generators
-seed 10	2e0e28fb5665f1f4	22 generators
+seed 9	be250de22391512d	15 generators
+seed 10	43e4860a25443bf7	22 generators
 seed 11	83010cd4aaa03969	25 generators
-seed 12	d3ea711b37432b60	28 generators
+seed 12	2d3e58231527adaf	29 generators

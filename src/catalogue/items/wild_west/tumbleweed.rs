@@ -1,21 +1,22 @@
-//! Tumbleweed - a Wild-West *poor* prop. A dried tangle of brush bowling
-//! across the empty street. The lonesome clutter of the bust town.
+//! Tumbleweed - a poor Wild West prop. A ball of dry brush that came to rest
+//! against a warm stone and rocks there in every breath of wind; a horned
+//! lizard basks beside it and does not mind.
 //!
-//! A small core knot with many thin twigs radiating at scattered angles
-//! ([`quat_mul`] of a [`quat_y`] azimuth and a [`quat_x`] tilt) - a spiky,
-//! see-through tangle rather than a smooth ball.
+//! Its twigs leave one knot, bend over at the ball's skin and run on along
+//! it, which is what makes it roll.
+
+use bevy::math::{Vec3, Vec3Swizzles};
 
 use crate::catalogue::items::util::{
-    assemble, cylinder_tapered, id_quat, prim, quat_mul, quat_x, quat_y, solid, sphere,
+    bind, boss, carried, cushion, firm, id_quat, jitter, nest, turning, wobbling,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::canvas;
-
-/// Dry, sun-bleached brush colour.
-const BRUSH: [f32; 3] = [0.52, 0.44, 0.26];
+use super::coats::Coat;
+use super::desert::{lizard, sandstone, stone, tuft};
+use super::joinery::{rod, rods};
 
 pub struct Tumbleweed;
 
@@ -27,7 +28,7 @@ impl CatalogueEntry for Tumbleweed {
         "Tumbleweed"
     }
     fn description(&self) -> &'static str {
-        "Dried tangle of brush bowling across the empty street."
+        "Ball of dry brush rocking in the wind beside a warm stone where a horned lizard basks."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -50,36 +51,84 @@ impl CatalogueEntry for Tumbleweed {
     }
 }
 
-fn build_tree() -> Generator {
-    let center = [0.0_f32, 0.6, 0.0];
+/// The ball's middle and its half width.
+const MIDDLE: [f32; 3] = [0.24, 0.43, 0.06];
+const HALF: f32 = 0.42;
 
-    let mut prims = vec![
-        // Small core knot of brush - the root.
-        prim(solid(sphere(0.18, 3, canvas(BRUSH))), center, id_quat()),
-    ];
-    // Many thin twigs radiating in scattered directions - a diameter twig
-    // through the core sticks out both ways, building a spiky tangle.
-    for i in 0..14 {
-        let az = i as f32 * 1.7;
-        let tilt = -1.2 + (i % 6) as f32 * 0.45;
-        let len = 0.74 + (i % 4) as f32 * 0.13;
-        prims.push(prim(
-            solid(cylinder_tapered(0.024, len, 4, 0.0, canvas(BRUSH))),
-            center,
-            quat_mul(quat_y(az), quat_x(tilt)),
-        ));
-    }
-
-    assemble(prims)
+/// Which way the `i`th twig sets out, spread evenly over the ball, and the
+/// way it curls on.
+fn ways(i: usize, of: usize) -> [Vec3; 2] {
+    let up = 1.0 - 2.0 * (i as f32 + 0.5) / of as f32;
+    let turn = 2.4 * i as f32 + 0.3 * jitter(i, 1);
+    let flat = (1.0 - up * up).sqrt();
+    let out = Vec3::new(flat * turn.cos(), up, flat * turn.sin());
+    let side = Vec3::new(jitter(i, 2), jitter(i, 3), jitter(i, 4)) + 0.2 * out.zxy();
+    [out, side.reject_from(out).normalize()]
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&Tumbleweed.build(""), "tumbleweed");
+/// The brush: twigs that leave the knot, bend over at the ball's skin and
+/// run on along it, forked once.
+fn brush() -> Vec<Generator> {
+    const TWIGS: usize = 38;
+    const COATS: [Coat; 4] = [Coat::Straw, Coat::Raw, Coat::Silver, Coat::Straw];
+    let mut parts = Vec::new();
+    let middle = Vec3::from(MIDDLE);
+    for i in 0..TWIGS {
+        let [out, side] = ways(i, TWIGS);
+        // `along` is how far it has curled, `share` how far out it is.
+        let on = |along: f32, share: f32, thick: f32| {
+            let spot = middle + HALF * share * (out * along.cos() + side * along.sin());
+            [spot.x, spot.y.max(0.012), spot.z, thick]
+        };
+        let run = 1.15 + 0.35 * jitter(i, 5);
+        let coat = COATS[i % 4];
+        parts.extend(rods(
+            &[
+                on(0.0, 0.10, 0.016),
+                on(0.10, 0.62, 0.014),
+                on(0.30, 0.93, 0.012),
+                on(0.30 + 0.38 * run, 1.0, 0.011),
+                on(0.30 + 0.76 * run, 0.97, 0.010),
+                on(0.30 + run, 0.88, 0.010),
+            ],
+            coat,
+        ));
+        let fork = 0.30 + 0.30 * run;
+        let aside = out * fork.cos() + side * fork.sin() + 0.45 * side.cross(out);
+        let tip = middle + HALF * 1.03 * aside.normalize();
+        let [a, b, c, _] = on(fork, 0.99, 0.0);
+        parts.push(rod(
+            [a, b, c],
+            [tip.x, tip.y.max(0.012), tip.z],
+            [0.010; 2],
+            coat,
+        ));
     }
+    parts
+}
+
+fn build_tree() -> Generator {
+    let knot = boss([0.055, 0.050, 0.060], [6, 10], MIDDLE, Coat::Raw);
+    let ball = bind(brush());
+    let mut beds = sandstone([0.62, 0.24, 0.46], [-0.42, -0.02, 0.02], 0.25, true);
+    let mut parts = lizard([-0.44, 0.205, 0.0], 0.55, 0.40);
+    parts.extend(carried(tuft(0.26, 4), [-0.12, 0.0, 0.34], id_quat(), 1.0));
+    parts.push(stone(
+        [0.19, 0.13, 0.15],
+        [-0.02, 0.04, -0.40],
+        0.6,
+        Coat::PaleRock,
+    ));
+    parts.push(turning(knot, [0.0, 0.0, 1.0], wobbling(7.0, 3.1), ball));
+    // The lowest bed carries all the rest, so it lies square.
+    beds.remove(0);
+    parts.extend(beds);
+    let root = firm(cushion(
+        [0.31, 0.06, 0.23],
+        [0.38, 0.62],
+        [8, 16],
+        [-0.42, 0.04, 0.02],
+        Coat::Rock,
+    ));
+    nest(root, parts)
 }

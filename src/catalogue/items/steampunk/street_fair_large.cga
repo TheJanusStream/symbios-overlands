@@ -1,0 +1,42 @@
+// The larger things of the brass fair's streets (street_fair.rs,
+// `fair_rules!`), read after street_fair.cga.
+
+// -- a dome of copper scales on an iron ring, a brass spike on it --
+Dom(x,y,z,r) --> Split(Z) { ~1: DmS(x,y,z,r) | ~1: CI(x,y - 0.16,z,r * 1.12,0.2,0) | ~1: CG(x,y + r * 1.28,z,r * 0.09,r * 0.9,0.85) | ~1: CG(x,y + r * 1.42,z,r * 0.17,r * 0.15,0.4) }
+DmS(x,y,z,r) --> Mat("Scales") Split(Z) { ~1: U(x,y,z,r * 1.08,r * 0.3,0.08) | ~1: C(x,y + r * 0.3,z,r * 1.08,r * 0.36,0.11) | ~1: C(x,y + r * 0.66,z,r * 0.961,r * 0.36,0.32) | ~1: C(x,y + r * 1.02,z,r * 0.653,r * 0.32,0.85) }
+// -- a round tower of glass, h high from y, in iron stems, a tiled breast to every storey s --
+Lan(x,y,z,r,h,s) --> Split(Z) { ~1: LaF(x,y,z,r) | ~1: LaO(x,y,z,r,h,s) }
+LaO(x,y,z,r,h,s) --> Split(Z) { ~1: LaG(x,y + 0.03,z,r,h - 0.06) | ~1: LaR(x,y,z,r,h,s) | ~1: LaM(x,y + 0.04,z,r,h - 0.06) | ~1: Dom(x,y + h,z,r) }
+LaG(x,y,z,r,h) --> Mat("Room") C(x,y,z,r,h,0)
+LaF(x,y,z,r) --> Mat("Iron") Split(Z) { ~1: U(x,y - r * 0.5,z,r * 1.02,r * 0.5,0.55) | ~1: U(x,y - r * 0.75,z,r * 0.46,r * 0.25,0.8) }
+LaR(x,y,z,r,h,s) --> Translate(0,y,0) Size(scope.x,h,0.001) Repeat(Y,s) { LaS(x,z,r) }
+LaS(x,z,r) --> Split(Z) { ~1: LaB(x,z,r + 0.07) | ~1: CI(x,0.8,z,r + 0.12,0.1,0) | ~1: CI(x,0,z,r + 0.12,0.14,0) | ~1: LaT(x,scope.y - 0.72,z,r + 0.03) | ~1: CI(x,scope.y - 0.78,z,r + 0.1,0.08,0) }
+LaT(x,y,z,r) --> Mat("Blue") C(x,y,z,r,0.7,0)
+LaB(x,z,r) --> Mat("Enamel") C(x,0.1,z,r,0.72,0)
+LaM(x,y,z,r,h) --> Mat("Iron") Split(Z) { ~1: LaP(x + r,y,z,h) | ~1: LaP(x + r * 0.809,y,z + r * 0.588,h) | ~1: LaP(x + r * 0.309,y,z + r * 0.951,h) | ~1: LaP(x - r * 0.309,y,z + r * 0.951,h) | ~1: LaP(x - r * 0.809,y,z + r * 0.588,h) | ~1: LaP(x - r,y,z,h) }
+LaP(x,y,z,h) --> C(x,y,z,0.075,h,0)
+
+// -- a barrel of copper a wide each side and b high, d deep, and the iron rim about its mouth --
+Brl(x,y,a,b,d) --> Mat("Scales") BrG(x,y,a,b,d)
+BrG(x,y,a,b,d) --> Translate(x - a,y + b,0.46 - d) Rotate(1,1,0,0) Size(2 * a,d - 0.91,2 * b) I("Tube")
+Rim(x,y,z,a,b,t) --> Mat("Iron") Split(Z) { ~1: RmH(x,y,z,a,b,t) | ~1: RmH(x,y,z,-a,b,t) }
+RmH(x,y,z,a,b,t) --> Split(Z) { ~1: RmS(x,y,z,a,0,a * 0.924,b * 0.383,t) | ~1: RmS(x,y,z,a * 0.924,b * 0.383,a * 0.707,b * 0.707,t) | ~1: RmS(x,y,z,a * 0.707,b * 0.707,a * 0.383,b * 0.924,t) | ~1: RmS(x,y,z,a * 0.383,b * 0.924,0,b,t) }
+RmS(x,y,z,p,q,u,v,t) --> R(x + p * 1.06 - u * 0.06,y + q * 1.06 - v * 0.06,z,x + u * 1.06 - p * 0.06,y + v * 1.06 - q * 0.06,z,t)
+// a small barrel with a fan in its mouth, at the edge of a roof
+Gab(x,y,r,d) --> Split(Z) { ~1: Brl(x,y,r,r,d) | ~1: Rim(x,y,-0.24,r,r,0.24) | ~1: Fan(x,y,0.01,r * 0.96,r * 0.96) | ~1: BI(x - r * 1.09,y - 0.17,-0.3,r * 2.18,0.22,0.46) }
+// a roof along the street, steep below and flat above
+Man(h,w,d) --> Split(Z) { ~1: ManR(h,w,d) | ~1: Rdg(h + 2.08 + d * 0.182,-d / 2,w) }
+ManR(h,w,d) --> Translate(0,h,-d) Size(w,1,d) Roof(Gambrel,70,20,overhang=0,ridge=X,tier=2.4 / Depth) { LowerSlope: Til | UpperSlope: Til | GableEnd: Gbl }
+// iron along a ridge
+Rdg(y,z,w) --> Split(Z) { ~1: BI(0.3,y - 0.06,z - 0.07,w - 0.6,0.14,0.14) | ~1: RdgS(y,z,w) }
+RdgS(y,z,w) --> Translate(0.3,y,z) Size(w - 0.6,1,0.001) Repeat(X,1.6) { RdgU }
+RdgU --> Split(Z) { ~1: CI(scope.x / 2,0,0,0.05,0.62,0) | ~1: CG(scope.x / 2,0.4,0,0.13,0.36,0.9) }
+Til --> Mat("Scales") I("Roof")
+Gbl --> I("Wall")
+
+// -- a clock, and wheels in mesh --
+Clk(x,y,z,r) --> Split(Z) { ~1: ClI(x,y,z,r * 1.12) | ~1: ClD(x,y,z + 0.02,r) | ~1: ClH(x,y,z + 0.15,r) }
+ClI(x,y,z,r) --> Mat("Brass") P(x,y,z,r,0.1)
+ClD(x,y,z,r) --> Mat("Dial") P(x,y,z,r,0.11)
+ClH(x,y,z,r) --> Mat("Iron") Split(Z) { ~1: R(x,y - r * 0.15,z,x + r * 0.3,y + r * 0.72,z,r * 0.045) | ~1: R(x,y,z,x - r * 0.5,y + r * 0.1,z,r * 0.06) | ~1: ClT(x,y + r * 0.76,z,r) | ~1: ClT(x,y - r * 0.92,z,r) | ~1: ClT(x - r * 0.84,y - r * 0.08,z,r) | ~1: ClT(x + r * 0.84,y - r * 0.08,z,r) | ~1: P(x,y,z,r * 0.12,0.08) }
+ClT(x,y,z,r) --> B(x - r * 0.04,y,z - 0.03,r * 0.08,r * 0.16,0.05)

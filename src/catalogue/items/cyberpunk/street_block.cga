@@ -1,145 +1,83 @@
-// The cyberpunk theme's long block (#1598): a neon megablock slab. See
-// street_block.rs for the block, and catalogue::items::street for the
-// conventions and for what is declared ahead of these rules and after them.
 
-const WallD = 0.36
-const PaneSet = 0.14
-const PlinthH = 0.6
-const StepH = 0.5
-const NeonH = 0.12
-const JointH = 0.08
-const ParapetH = 1.0
-const RoofH = 7.0
-// One stair to a section, as a slab is built. Under twelve metres so the
-// frontages, less the party walls, hold two, three and four of them: a
-// Repeat floors its count.
-const SectionW = 11.5
+// The night market's street block (#1598, redrawn #972). See street_block.rs
+// for the building, street_market.cga and its sisters for the shapes and the
+// openings read ahead of these rules, and catalogue::items::street for the
+// conventions.
+//
+// k names the block: 0 streets in the air, an open gallery to every storey;
+// 1 the frame that capsules are hung in. A red shaft with the stairs climbs
+// one end of the front. h is its walls' height, i its look.
 
-// -- 1. The block: its skin rolled once, then arcade, storeys, parapet --
-Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + ParapetH + RoofH) Skin
-Skin --> 35% Mat("Concrete") Massing | 25% Mat("Stained") Massing
-    | 25% Mat("Metal") Massing | 15% Mat("Gunmetal") Massing
-Massing --> Split(Y) { GroundH: Ground | ~1: Uppers | ParapetH: Parapet | RoofH: RoofTop }
-// Party walls: the sides, the full depth, turning the corners.
-PartyIn --> Translate(0, 0, -WallD) Wall
+Lot --> Extrude(GroundH+FloorH*(Storeys-1)+1) Look((floor(rand(0,6))+Frontage/12+Storeys/2+Depth)%6)
+Look(i) --> when(i == 0): Mat("Rose") House(0,i) | when(i == 1): Mat("Petrol") House(1,i) | when(i == 2): Mat("Mint") House(0,i) | when(i == 3): Mat("Rose") House(1,i) | when(i == 4): Mat("Plum") House(0,i) | else: Mat("Mint") House(1,i)
+House(k,i) --> Comp(Faces) { Front: Front(k,i,scope.y-1,scope.x) | Back: Rear(i,scope.y-1,scope.x) | Left: Party | Right: Party | Top: NIL | Bottom: NIL }
+Front(k,i,h,w) --> Extrude(.001) Split(Z) { ~1:FrontR(k) | ~1:Art(k,i,h,w) | ~1:Flat(h,w,Depth) | ~1:Shaft(1.1,h) | ~1:Crown(i,h+.08,w) }
+FrontR(k) --> Size(scope.x,scope.y,0) Split(X) { WallD: NIL | ~1:FrontI(k) | WallD: NIL }
+FrontI(k) --> Translate(0,0,-WallD) Split(X) { 3.2: Wall | ~1:FrontU(k) | .5: Wall }
+FrontU(k) --> Split(Y) { GroundH: Low | ~1:Up(k) | 1: Wall }
 
-// -- The block's neon, Picked once: a part names its kind --
-Neon(k) --> Pick("neon") { 30% NeonCyan(k) | 30% NeonMagenta(k) | 20% NeonLime(k)
-    | 20% NeonAmber(k) }
-NeonCyan(k) --> Mat("NeonCyan") NeonPart(k)
-NeonMagenta(k) --> Mat("NeonMagenta") NeonPart(k)
-NeonLime(k) --> Mat("NeonLime") NeonPart(k)
-NeonAmber(k) --> Mat("NeonAmber") NeonPart(k)
-NeonPart(k) --> when(k == 1): Tube | when(k == 2): RailTube | else: DoorTube
-// A band along a floor line, cut from the full face: a row's bands meet.
-Tube --> Extrude(0.1) I("Neon")
-RailTube --> I("Neon")
-DoorTube --> Extrude(WallD + 0.08) I("Neon")
-Holo --> 35% Mat("HoloCyan") HoloSign | 35% Mat("HoloMagenta") HoloSign
-    | 30% Mat("HoloAmber") HoloSign
-HoloSign --> Extrude(WallD + 0.12) I("Sign")
-GrilleShut --> Extrude(WallD + 0.04) Mat("Grille") I("Grille")
+// -- the arcade --
+Low --> Split(Y) { ~1:LowR | .3: Hood }
+LowR --> Split(X) { ~1:Side | .4: Wall | 2: Door | .4: Wall | ~1:Side }
+Side --> when(Trade == 1): Shops(4.4) | else: Repeat(X,3.4) { HomeB }
+HomeB --> Split(X) { ~1:Wall | 1.6: HomeW | ~1:Wall }
+HomeW --> Split(Y) { 1.35: Wall | .12: Sill | 1.7: Glazing | .14: Hood | ~1:Wall }
 
-// -- 2. The arcade: shops under holo signs, or grilled flats, and a lit
-// doorway to each stair --
-Ground --> Mat("Stained") Comp(Faces) { Front: GroundFace | Back: RearGroundInset
-    | Left: PartyIn | Right: PartyIn | Top: NIL | Bottom: NIL }
-GroundFace --> Split(Y) { ~1: GroundFrontInset | NeonH: Neon(1) }
-GroundFrontInset --> Split(X) { WallD: NIL | ~1: GroundFrontIn | WallD: NIL }
-GroundFrontIn --> Translate(0, 0, -WallD) GroundFront
-GroundFront --> Repeat(X, SectionW) { GroundSection }
-GroundSection --> Split(X) { ~1: GroundRun | 2.4: Doorway | ~1: GroundRun }
-GroundRun --> when(Trade == 1): ShopRun | else: FlatRun
-ShopRun --> Repeat(X, 3.4) { ShopBay }
-ShopBay --> Split(X) { 0.3: Wall | ~1: ShopWindow | 0.3: Wall }
-ShopWindow --> Split(Y) { PlinthH: Wall | ~1: ShopGlazing | 0.12: Wall | 0.8: Holo
-    | 0.2: Wall }
-FlatRun --> Repeat(X, 2.9) { FlatBay }
-FlatBay --> Split(X) { ~1: Wall | 1.5: FlatWindow | ~1: Wall }
-FlatWindow --> Split(Y) { 1.3: Wall | 1.0: Glazing | 0.8: GrilleShut | ~1: Wall }
-Doorway --> Split(X) { 0.25: Wall | ~1: DoorCol | 0.25: Wall }
-DoorCol --> Split(Y) { StepH: Step | 2.3: DoorLeaf | NeonH: Neon(3) | 0.2: Canopy
-    | ~1: Glazing }
-Step --> Extrude(WallD + 0.35) Mat("Steel") I("Trim")
-DoorLeaf --> Extrude(WallD - 0.18) Mat("Door") I("Door")
-Canopy --> Extrude(WallD + 1.2) Mat("Steel") I("Canopy")
-RearGroundInset --> Split(X) { WallD: NIL | ~1: RearGroundIn | WallD: NIL }
-RearGroundIn --> Translate(0, 0, -WallD) RearGround
-RearGround --> Repeat(X, 4.2) { RearBay }
-RearBay --> Split(X) { ~1: Wall | 1.4: RearWindow | ~1: Wall }
-RearWindow --> Split(Y) { 1.3: Wall | 1.4: Glazing | ~1: Wall }
+// -- the storeys: flats along a gallery, or capsules in every second field --
+Up(k) --> Repeat(X,4) { UpC(k) }
+UpC(k) --> UpD(k,split.i)
+UpD(k,j) --> Repeat(Y,FloorH) { UpE(k,j) }
+UpE(k,j) --> when(k == 0): Split(X) { .95: FlatD | .3: Wall | 1.6: FlatW | ~1:Wall } | else: CapE((j+split.i)%2,(j*2+split.i)%3)
+FlatD --> Split(Y) { 2.2: Leafs | ~1:Wall }
+Leafs --> Extrude(WallD-.2) Mat("Red") I("Door")
+FlatW --> Split(Y) { .85: Wall | 1.45: Glazing | ~1:Wall }
+CapE(j,c) --> when(j == 0): Extrude(.001) Split(Z) { ~1:CapW | ~1:Pod(c,scope.x,scope.y) } | else: Split(X) { ~1:Wall | 1.7: CapO | ~1:Wall }
+CapW --> Size(scope.x,scope.y,0) Wall
+CapO --> Split(Y) { .8: Wall | .1: Sill | 1.5: Glazing | ~1:Wall }
+Pod(c,w,h) --> Split(Z) { ~1:PodB(c,w,h) | ~1:BI(.3,.62,WallD,w-.6,h-1.2,.86) | ~1:PodL(w,h) | ~1:BI(w/2-.03,.66,WallD+.88,.06,h-1.28,.04) }
+PodB(c,w,h) --> when(c == 0): BW(.14,.2,WallD-.02,w-.28,h-.36,.82) | when(c == 1): BE(.14,.2,WallD-.02,w-.28,h-.36,.82) | else: BY(.14,.2,WallD-.02,w-.28,h-.36,.82)
+PodL(w,h) --> 60% Mat("RoomLit") B(.38,.7,WallD+.8,w-.76,h-1.36,.09) | 40% Mat("RoomDark") B(.38,.7,WallD+.8,w-.76,h-1.36,.09)
 
-// -- 3. The storeys: a neon band at every other floor line, panel joints
-// at the rest, AC boxes, slit windows up each stair and capsule balconies
-// at the ends of each section's runs where the block has them --
-Uppers --> Comp(Faces) { Front: UpperFace | Back: RearUpperInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-UpperFace --> Repeat(Y, FloorH) { StoreyFace }
-StoreyFace --> when(split.i % 2 == 1): Split(Y) { ~1: StoreyInset | NeonH: Neon(1) }
-    | else: StoreyInset
-StoreyInset --> Split(X) { WallD: NIL | ~1: StoreyIn | WallD: NIL }
-StoreyIn --> Translate(0, 0, -WallD) Split(Y) { ~1: Band | JointH: Joint }
-Joint --> Extrude(WallD - 0.03) Mat("Gunmetal") I("Wall")
-Band --> Repeat(X, SectionW) { Section }
-Section --> Split(X) { ~1: Run | 2.4: StairCol | ~1: Run }
-Run --> when(split.i == 0): Split(X) { ~1: OuterBay | ~1: WinBay }
-    | else: Split(X) { ~1: WinBay | ~1: OuterBay }
-OuterBay --> Pick("capsules") { 55% CapsuleBay | 45% WinBay }
-WinBay --> Split(X) { ~1: Wall | 1.6: WinCol | ~1: Wall }
-WinCol --> Split(Y) { 0.9: Below | 1.4: Glazing | ~1: Wall }
-// Under some windows an AC box hangs.
-Below --> 25% Split(X) { 0.15: Wall | ~1: ACCol | 0.15: Wall } | 75% Wall
-ACCol --> Split(Y) { 0.4: Wall | 0.4: ACBox | ~1: Wall }
-ACBox --> Extrude(WallD + 0.5) Mat("AC") I("AC")
-// A stair: a slit window high in the band.
-StairCol --> Split(X) { ~1: Wall | 0.5: StairWin | ~1: Wall }
-StairWin --> Split(Y) { ~1: Wall | 1.6: Glazing | 0.3: Wall }
-// A capsule balcony: a pod's floor and hood in light metal, a lit rail.
-CapsuleBay --> Split(X) { 0.2: Wall | ~1: CapsuleCol | 0.2: Wall }
-CapsuleCol --> Split(Y) { 0.18: PodShell | 0.9: PodRail | 1.4: Glazing | 0.18: PodShell
-    | ~1: Wall }
-PodShell --> Extrude(WallD + 1.2) Mat("Capsule") I("Balcony")
-PodRail --> Extrude(WallD + 1.2) Split(Z) { WallD: PodWall | ~1: NIL | 0.08: PodFront }
-PodFront --> Split(Y) { ~1: PodPanel | 0.1: Neon(2) }
-PodPanel --> Mat("Capsule") I("Balcony")
-PodWall --> I("Wall")
-RearUpperInset --> Split(X) { WallD: NIL | ~1: RearUpperIn | WallD: NIL }
-RearUpperIn --> Translate(0, 0, -WallD) RearUpper
-RearUpper --> Repeat(Y, FloorH) { RearStorey }
-RearStorey --> Split(Y) { 0.8: Wall | 1.4: RearRow | ~1: Wall }
-RearRow --> Repeat(X, 4.2) { RearUpperBay }
-RearUpperBay --> Split(X) { ~1: Wall | 1.6: Glazing | ~1: Wall }
+// -- what the front carries: galleries, the great picture, lanterns --
+Art(k,i,h,w) --> Split(Z) { ~1:ArtK(k,i,h-GroundH,w) | ~1:Pic(i,w*.62,GroundH+FloorH*2.6,1.66,min(13,FloorH*Storeys*.42)) | ~1:Ties(w*.62,min(13,FloorH*Storeys*.42)) | ~1:Row(4.4,h+.85,.5,w-5.4,2.2,.24) | ~1:Pipes(w-.95,GroundH+.1,.19,h-GroundH) }
+Ties(x,s) --> Split(Z) { ~1:Tie(x,-.24*s,s) | ~1:Tie(x,.02*s,s) | ~1:Tie(x,.3*s,s) | ~1:TieV(x-.3*s,GroundH+FloorH*2.6-s*.45,s*.92) | ~1:TieV(x+.28*s,GroundH+FloorH*2.6-s*.45,s*.92) }
+TieV(x,y,h) --> Split(Z) { ~1:BI(x,y,1.52,.12,h,.1) | ~1:BI(x+.02,y+.03,-.05,.08,.1,1.6) | ~1:BI(x+.02,y+h-.13,-.05,.08,.1,1.6) }
+Tie(x,y,s) --> BI(x-.4*s,GroundH+FloorH*2.6+y,1.5,.8*s,.1,.1)
+ArtK(k,i,h,w) --> when(k == 0): Translate(3.63,GroundH+.01,0) Size(w-4.86,h,.001) Repeat(Y,FloorH) { Gal(i) } | else: Split(Z) { ~1:BS(3.6,GroundH+FloorH*4-.1,-.05,w-4.8,.2,1.6) | ~1:Hedge(3.8,GroundH+FloorH*4+.1,1.2,w-5.2) | ~1:BR(3.65,GroundH+FloorH*4+.06,1.46,w-4.9,.74,.06) }
+Gal(i) --> GalA(split.i,i,scope.x)
+GalA(j,i,w) --> Split(Z) { ~1:BS(0,-.16,-.05,w,.2,1.45) | ~1:BI(0,.95,1.3,w,.07,.08) | ~1:GalP(w,j) | ~1:GalL(w,j%4) }
+GalP(w,j) --> Translate(0,.04,1.32) Size(w,.92,.04) Repeat(X,7.2) { GalQ(j) }
+GalQ(j) --> GalR((split.i+j)%3)
+GalR(c) --> when(c == 0): Mat("Red") I("Trim") | when(c == 1): Mat("Yellow") I("Trim") | else: Mat("Enamel") I("Trim")
+GalL(w,j) --> when(j == 0): Hedge(.4,.6,1.1,w-.8) | when(j == 1): Wash(w*.12,2.2,1.33,w*.22,1.3) | when(j == 2): Row(.4,2.75,.9,w-.8,3.6,.24) | else: Wash(w*.55,2.2,1.33,w*.3,1.3)
+Hedge(x,y,z,w) --> Split(Z) { ~1:BS(x,y-.36,z-.18,w,.38,.36) | ~1:Hedg(x,y,z,w) }
+Hedg(x,y,z,w) --> Translate(x,y,z) Size(w,1,.001) Repeat(X,1.8) { Bush(.34) }
 
-// -- 4. The parapet: a neon line under its coping, the deck inside --
-Parapet --> Comp(Faces) { Front: ParapetFace | Back: ParapetBack | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: Deck }
-ParapetFace --> Split(Y) { ~1: ParapetInset | NeonH: Neon(1) | 0.14: Coping }
-ParapetBack --> Split(Y) { ~1: ParapetInset | 0.14: Coping }
-ParapetInset --> Split(X) { WallD: NIL | ~1: ParapetIn | WallD: NIL }
-ParapetIn --> Translate(0, 0, -WallD) Wall
-Coping --> Extrude(0.06) Mat("Steel") I("Trim")
-// The deck fills the ring inside the parapet's walls: the bottom face's
-// inward is up.
-Deck --> Translate(WallD, WallD, -0.2) Size(scope.x - 2 * WallD, scope.y - 2 * WallD, 0)
-    Extrude(0.2) Mat("Deck") I("Roof")
+// -- the red shaft: a lit slot up its front, a lantern on its head --
+Shaft(x,h) --> Split(Z) { ~1:BR(x,.02,-.02,2.2,h+3.4,1.5) | ~1:BE(x-.15,h+3.4,-.2,2.5,.2,2.15) | ~1:ShaftL(x,h) | ~1:ShaftM(x,h) | ~1:L(x+1.1,h+3.2,1.72,.24) | ~1:Mast(x+1.1,h+3.6,.5,4.5) }
+ShaftL(x,h) --> Mat("RoomLit") B(x+.6,GroundH-.03,1.48,1,h-GroundH+2.03,.05)
+ShaftM(x,h) --> Translate(x+.55,GroundH,1.45) Size(1.1,h-GroundH+2,.12) Repeat(Y,1.5) { ShaftN }
+ShaftN --> BI(0,0,0,1.1,.12,.12)
 
-// -- 5. The roof: a billboard toward the street, a mast over each stair --
-RoofTop --> Translate(0, 0.2 - ParapetH, 0) Size(scope.x, scope.y + ParapetH - 0.2, scope.z)
-    Split(Z) { WallD + 0.3: NIL | 0.4: BoardRow | ~1: NIL | 0.25: MastRow | 0.9: NIL }
-BoardRow --> Split(X) { ~1: NIL | ~1.6: Billboard | ~1: NIL }
-Billboard --> Split(Y) { 1.4: Legs | 4.0: Board | ~1: NIL }
-Legs --> Repeat(X, 3.0) { LegBay }
-LegBay --> Split(X) { ~1: NIL | 0.2: Leg | ~1: NIL }
-Leg --> Mat("Steel") I("Trim")
-Board --> Split(Z) { 0.06: Screen | ~1: BoardBack }
-// The screen: lit panels, each its own colour, in a dark frame.
-Screen --> Split(Y) { 0.25: BoardBack | ~1: ScreenArt | 0.25: BoardBack }
-ScreenArt --> Split(X) { 0.25: BoardBack | ~2: ScreenLit | 0.2: BoardBack | ~1: ScreenLit
-    | 0.2: BoardBack | ~1.4: ScreenLit | 0.25: BoardBack }
-ScreenLit --> 35% Mat("HoloMagenta") I("Billboard") | 35% Mat("HoloCyan") I("Billboard")
-    | 30% Mat("HoloAmber") I("Billboard")
-BoardBack --> Mat("Metal") I("Billboard")
-MastRow --> Repeat(X, SectionW) { MastSeg }
-MastSeg --> Split(X) { ~1: NIL | 0.25: Mast | ~1: NIL }
-Mast --> Split(Y) { 6.4: MastStem | ~1: NIL }
-MastStem --> Mat("Steel") I("Mast")
+// -- the roof --
+Deck(h,w,d) --> Mat("Deck") B(.2,h-.2,.2-d,w-.4,.3,d-.4)
+Crown(i,y,w) --> Split(Z) { ~1:Tank(w*.28,y,-Depth*.6) | ~1:Hut(w*.36,y,-Depth*.7,4) | ~1:Garden(w*.55,y,-Depth*.7,w*.13,3.6) | ~1:CrownA(i%3,y,w) }
+CrownA(i,y,w) --> when(i == 0): Pav(w*.72,y,-Depth*.72,w*.22,3.8) | when(i == 1): Split(Z) { ~1:Pic(1,w*.82,y+3.6,-1,5) | ~1:Stand(w*.82,y) } | else: Split(Z) { ~1:Tank(w-6.4,y,-Depth*.6) | ~1:Tank(w-2.6,y,-Depth*.5) }
+Stand(x,y) --> Split(Z) { ~1:BI(x-1.8,y,-1.14,.14,5.6,.12) | ~1:BI(x+1.7,y,-1.14,.14,5.6,.12) | ~1:BI(x-2.2,y+2.4,-1.12,4.4,.1,.08) | ~1:BI(x-2.2,y+4.8,-1.12,4.4,.1,.08) }
+PicOf(i,s) --> when(i%2 == 0): Bowl(s) | else: Fish(s)
+
+// -- the back --
+Rear(i,h,w) --> Extrude(.001) Split(Z) { ~1:RearR | ~1:RearA(h-GroundH,w) | ~1:RearP(floor((w-.8)/5.4),w,h) | ~1:BR(.02,GroundH-.3,0,w-.04,.22,.07) }
+// pipes on a strip of enamel up the back, between two rows of windows
+RearP(n,w,h) --> RearQ(.4+(w-.8)/n*floor(n/2),h)
+RearQ(x,h) --> Split(Z) { ~1:BE(x-1.1,GroundH-.06,-.06,2.2,h+.9-GroundH,.1) | ~1:Pipes(x-.3,.03,.19,h+.6) }
+RearR --> Size(scope.x,scope.y,0) Split(X) { WallD: NIL | ~1:RearI | WallD: NIL }
+RearI --> Translate(0,0,-WallD) Split(Y) { ~1:RearG | 1: Wall }
+RearG --> Repeat(X,5.4) { RearB }
+RearB --> Split(X) { ~1:Wall | 1.8: RearC | ~1:Wall }
+RearC --> Split(Y) { GroundH: HomeW | ~1:RearF }
+RearF --> Repeat(Y,FloorH) { FlatW }
+RearA(h,w) --> Translate(0,GroundH,0) Size(w,h,.001) Repeat(Y,FloorH*2) { RearS }
+RearS --> RearH(split.i)
+RearH(j) --> Repeat(X,14) { RearO(j) }
+RearO(j) --> Balc(scope.x/2+.5,.2,3,j+split.i)

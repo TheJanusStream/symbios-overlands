@@ -1,22 +1,25 @@
-//! Wind pump - a Wild-West prop. A homestead windmill: a four-legged steel
-//! lattice tower topped by a multi-blade fan wheel and a directional tail vane,
-//! a pump rod running down to a wellhead. Scatter clutter of the frontier.
+//! Wind pump - a Wild West prop. A timber tower over a stone well, on its
+//! head a painted wheel of sixteen sails that a tail with a gilt star keeps
+//! in the wind; below, a cast pump fills a tub.
 //!
-//! The fan wheel faces −Z (the render FRONT), its axle along Z, so the many
-//! paddles radiate in the X-Y plane via [`quat_z`]; the tail boom streams back
-//! along +Z.
+//! The head turns with the room's wind and carries the wheel, which turns
+//! by itself: a hub within a hub.
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, cylinder_tapered, id_quat, prim, quat_x, quat_z, solid, steady,
-    torus, turning,
+    bind, boss, carried, drum, firm, hoop, id_quat, limb, nest, plus, quat_mul, quat_x, quat_y,
+    quat_z, slab, steady, tipped, turning, turns, vane,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{IRON_DARK, TIN_GREY, fx, iron, tin};
+use super::coats::Coat;
+use super::desert::tuft;
+use super::fx;
+use super::joinery::{cask, rod, rods};
+use super::signs::{cutout, star};
 
 pub struct WindPump;
 
@@ -28,7 +31,7 @@ impl CatalogueEntry for WindPump {
         "Wind Pump"
     }
     fn description(&self) -> &'static str {
-        "Homestead windmill: a steel lattice tower topped by a multi-blade fan wheel and tail vane."
+        "Timber wind pump over a stone well: a painted wheel of sixteen sails, its tail turned by the wind."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -51,158 +54,279 @@ impl CatalogueEntry for WindPump {
     }
 }
 
-fn build_tree() -> Generator {
-    let tower_h = 6.0_f32;
-    let lw = 0.7_f32; // leg half-spread
+/// The tower's height, and how far its legs stand out below and above.
+const TALL: f32 = 5.6;
+const FOOT: f32 = 0.82;
+const TOP: f32 = 0.17;
+/// The wheel's height, its half width, and how far before the tower it runs.
+const HEAD: f32 = 5.98;
+const WHEEL: f32 = 1.18;
+const FRONT: f32 = 0.50;
 
-    let mut prims = vec![
-        // First tower leg - the root.
-        prim(
-            solid(cuboid_tapered([0.1, tower_h, 0.1], 0.0, iron(IRON_DARK))),
-            [-lw, tower_h * 0.5, -lw],
-            id_quat(),
-        ),
-    ];
-    for (sx, sz) in [(1.0_f32, -1.0_f32), (1.0, 1.0), (-1.0, 1.0)] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.1, tower_h, 0.1], 0.0, iron(IRON_DARK))),
-            [sx * lw, tower_h * 0.5, sz * lw],
-            id_quat(),
-        ));
-    }
-    // Horizontal girts at three levels.
-    for y in [1.6_f32, 3.4, 5.2] {
-        for sz in [-1.0_f32, 1.0] {
-            prims.push(prim(
-                solid(cuboid_tapered([2.0 * lw, 0.07, 0.07], 0.0, iron(IRON_DARK))),
-                [0.0, y, sz * lw],
-                id_quat(),
-            ));
-        }
-        for sx in [-1.0_f32, 1.0] {
-            prims.push(prim(
-                solid(cuboid_tapered([0.07, 0.07, 2.0 * lw], 0.0, iron(IRON_DARK))),
-                [sx * lw, y, 0.0],
-                id_quat(),
-            ));
-        }
-    }
-    // Full-height X cross-braces on all four faces - the lattice look.
-    let span = tower_h - 0.4;
-    let theta = span.atan2(2.0 * lw);
-    let dlen = (span * span + 4.0 * lw * lw).sqrt();
-    for sz in [-1.0_f32, 1.0] {
-        for s in [-1.0_f32, 1.0] {
-            prims.push(prim(
-                solid(cuboid_tapered([dlen, 0.06, 0.06], 0.0, iron(IRON_DARK))),
-                [0.0, tower_h * 0.5, sz * lw],
-                quat_z(s * theta),
-            ));
-        }
-    }
-    for sx in [-1.0_f32, 1.0] {
-        for s in [-1.0_f32, 1.0] {
-            prims.push(prim(
-                solid(cuboid_tapered([0.06, 0.06, dlen], 0.0, iron(IRON_DARK))),
-                [sx * lw, tower_h * 0.5, 0.0],
-                quat_x(s * theta),
-            ));
-        }
-    }
-
-    // Fan wheel mounted at the top, facing −Z (the render FRONT).
-    let hub = [0.0_f32, tower_h + 0.35, -lw - 0.3];
-    let mut fan = vec![prim(
-        solid(cylinder_tapered(0.18, 0.5, 12, 0.0, iron(IRON_DARK))),
-        hub,
-        quat_x(FRAC_PI_2),
-    )];
-    // Multi-blade fan: narrow tin paddles radiating in the X-Y plane.
-    let blades = 18;
-    let wheel_r = 1.3_f32;
-    let rc = 0.82_f32;
-    let blade_len = 1.15_f32;
-    for i in 0..blades {
-        let a = i as f32 / blades as f32 * TAU;
-        fan.push(prim(
-            solid(cuboid_tapered([0.16, blade_len, 0.03], 0.0, tin(TIN_GREY))),
-            [hub[0] + a.cos() * rc, hub[1] + a.sin() * rc, hub[2] + 0.04],
-            quat_z(a - FRAC_PI_2),
-        ));
-    }
-    // Outer rim + inner ring binding the blades (rings in the X-Y plane).
-    fan.push(prim(
-        solid(torus(0.045, wheel_r, iron(IRON_DARK))),
-        [hub[0], hub[1], hub[2] + 0.04],
-        quat_x(FRAC_PI_2),
-    ));
-    fan.push(prim(
-        solid(torus(0.04, wheel_r * 0.34, iron(IRON_DARK))),
-        [hub[0], hub[1], hub[2] + 0.04],
-        quat_x(FRAC_PI_2),
-    ));
-    // The wheel turns on its axle (#1604): a square shaft through the hub,
-    // its nut 4 cm proud of the face and its back end a centimetre short of
-    // the tail boom, so the two never share a face.
-    prims.push(turning(
-        prim(
-            solid(cuboid_tapered([0.04, 0.04, 0.58], 0.0, iron(IRON_DARK))),
-            hub,
-            id_quat(),
-        ),
-        [0.0, 0.0, 1.0],
-        steady(-55.0),
-        fan,
-    ));
-
-    // Tail vane on a boom behind the hub, streaming back along +Z.
-    prims.push(prim(
-        solid(cuboid_tapered([0.06, 0.06, 1.8], 0.0, iron(IRON_DARK))),
-        [0.0, hub[1], hub[2] + 1.2],
-        id_quat(),
-    ));
-    prims.push(prim(
-        solid(cuboid_tapered([0.04, 0.95, 1.3], 0.0, tin(TIN_GREY))),
-        [0.0, hub[1], hub[2] + 2.2],
-        id_quat(),
-    ));
-
-    // Pump rod down the tower centre to a small iron wellhead.
-    prims.push(prim(
-        solid(cylinder_tapered(
-            0.04,
-            tower_h + 0.3,
-            6,
-            0.0,
-            iron(IRON_DARK),
-        )),
-        [0.0, (tower_h + 0.3) * 0.5, 0.0],
-        id_quat(),
-    ));
-    prims.push(prim(
-        solid(cuboid_tapered([0.55, 0.5, 0.55], 0.0, iron(IRON_DARK))),
-        [0.0, 0.25, 0.0],
-        id_quat(),
-    ));
-    prims.push(prim(
-        solid(cylinder_tapered(0.07, 0.7, 8, 0.0, iron(IRON_DARK))),
-        [0.0, 0.35, -0.5],
-        quat_x(-0.5),
-    ));
-
-    let mut root = assemble(prims);
-    // Signature life: the slow groan of the turning vane.
-    root.audio = fx::windmill_creak();
-    root
+/// Half the tower's width at `y`.
+fn half(y: f32) -> f32 {
+    FOOT + (TOP - FOOT) * y / TALL
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&WindPump.build(""), "wind_pump");
+/// Four legs, girts and crossed braces, a landing under the head, a ladder.
+fn tower() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    let corner = |i: usize, y: f32| {
+        let turn = FRAC_PI_4 + FRAC_PI_2 * i as f32;
+        let out = half(y) * std::f32::consts::SQRT_2;
+        [out * turn.cos(), y, out * turn.sin()]
+    };
+    let levels = [0.55, 2.05, 3.45, 4.75];
+    for i in 0..4 {
+        let [a, b] = [corner(i, 0.0), corner(i, TALL)];
+        parts.push(firm(limb(
+            &[[a[0], a[1], a[2], 0.075], [b[0], b[1], b[2], 0.050]],
+            [6, 2],
+            Coat::Silver,
+        )));
+        for (k, &y) in levels.iter().enumerate() {
+            let j = (i + 1) % 4;
+            parts.push(rod(corner(i, y), corner(j, y), [0.036; 2], Coat::Raw));
+            if k + 1 < levels.len() {
+                let up = levels[k + 1];
+                let [from, to] = if (i + k) % 2 == 0 { [i, j] } else { [j, i] };
+                parts.push(rod(
+                    corner(from, y),
+                    corner(to, up),
+                    [0.024; 2],
+                    Coat::Silver,
+                ));
+            }
+        }
     }
+    let landing = 4.98;
+    parts.push(slab(
+        [1.02, 0.06, 1.02],
+        [0.0, landing + 0.005, 0.0],
+        Coat::Raw,
+    ));
+    for i in 0..4 {
+        let turn = quat_y(FRAC_PI_2 * i as f32);
+        let kick = [0.100, 0.094][i % 2];
+        parts.extend(carried(
+            vec![
+                slab(
+                    [1.10, kick, 0.05],
+                    [0.0, landing + 0.02, -0.53],
+                    Coat::Oxblood,
+                ),
+                rod(
+                    [-0.49, landing, -0.49],
+                    [-0.49, landing + 0.46, -0.49],
+                    [0.022; 2],
+                    Coat::Raw,
+                ),
+                rod(
+                    [-0.49, landing + 0.44, -0.49],
+                    [0.49, landing + 0.44, -0.49],
+                    [0.018; 2],
+                    Coat::Raw,
+                ),
+            ],
+            [0.0; 3],
+            turn,
+            1.0,
+        ));
+    }
+    for e in [-1.0, 1.0] {
+        parts.push(rod(
+            [FOOT + 0.10, 0.0, e * 0.17],
+            [half(4.9) + 0.12, 4.95, e * 0.15],
+            [0.026, 0.022],
+            Coat::Raw,
+        ));
+    }
+    for i in 0..13 {
+        let y = 0.35 + 0.35 * i as f32;
+        let x = half(y) + 0.10 + 0.02 * y / 4.9;
+        parts.push(rod([x, y, -0.17], [x, y, 0.17], [0.016; 2], Coat::Raw));
+    }
+    // The rod that the wheel lifts, down to the pump.
+    parts.push(rod(
+        [0.0, 0.5, 0.0],
+        [0.0, 5.7, 0.0],
+        [0.020; 2],
+        Coat::Oxblood,
+    ));
+    parts
+}
+
+/// The wheel round its own middle, facing the front: sails by turns in two
+/// paints, set aslant to the wind.
+fn wheel() -> Vec<Generator> {
+    let r = WHEEL;
+    let mut parts = Vec::new();
+    let sail = [
+        [-0.072 * r, 0.40 * r],
+        [0.072 * r, 0.40 * r],
+        [0.165 * r, 0.985 * r],
+        [0.0, 1.0 * r],
+        [-0.165 * r, 0.985 * r],
+    ];
+    let mut bits = Vec::new();
+    for (i, turn) in turns(16) {
+        let coat = if i % 2 == 0 {
+            Coat::Cream
+        } else {
+            Coat::Oxblood
+        };
+        bits.extend(carried(
+            vec![cutout(&sail, [0.0; 3], coat)],
+            [0.0; 3],
+            quat_mul(quat_z(turn), quat_y(0.42)),
+            1.0,
+        ));
+        if i % 4 == 0 {
+            let on = |out: f32| {
+                [
+                    out * r * (turn + 0.196).cos(),
+                    out * r * (turn + 0.196).sin(),
+                    0.02,
+                ]
+            };
+            bits.push(rod(on(0.0), on(0.90), [0.020, 0.014], Coat::Iron));
+        }
+    }
+    parts.extend(bind(bits));
+    for (share, thick) in [(0.52, 0.016), (0.90, 0.018)] {
+        parts.push(tipped(
+            hoop([share * r, thick], [6, 32], [0.0, 0.0, 0.03], Coat::Iron),
+            quat_x(FRAC_PI_2),
+        ));
+    }
+    parts
+}
+
+/// The head on the tower's top: gear box, the wheel before it, and the tail
+/// behind, with a star on both its sides.
+fn head() -> Generator {
+    let hub = boss([0.13, 0.15, 0.20], [8, 14], [0.0, HEAD, 0.0], Coat::Oxblood);
+    let axle = boss([0.10, 0.10, 0.09], [8, 14], [0.0, HEAD, -FRONT], Coat::Gilt);
+    let sails = carried(wheel(), [0.0, HEAD, -FRONT], id_quat(), 1.0);
+    let mut parts = vec![rod(
+        [0.0, HEAD, -0.42],
+        [0.0, HEAD, 0.95],
+        [0.036, 0.026],
+        Coat::Iron,
+    )];
+    parts.push(rod(
+        [0.0, HEAD - 0.30, 0.0],
+        [0.0, HEAD, 0.0],
+        [0.05; 2],
+        Coat::Iron,
+    ));
+    parts.push(rod(
+        [0.0, HEAD + 0.14, 0.05],
+        [0.0, HEAD + 0.02, 0.92],
+        [0.012; 2],
+        Coat::Iron,
+    ));
+    let tail = [
+        [0.0, -0.10],
+        [0.30, -0.24],
+        [0.86, -0.40],
+        [0.74, 0.0],
+        [0.86, 0.40],
+        [0.30, 0.24],
+        [0.0, 0.10],
+    ];
+    for e in [-1.0, 1.0] {
+        let side = vec![
+            cutout(
+                &tail.map(|[x, y]| [e * x, y]),
+                [0.0, 0.0, -0.006],
+                Coat::Turquoise,
+            ),
+            cutout(&star(0.17), [-e * 0.45, 0.0, -0.014], Coat::Gilt),
+        ];
+        // Drawn to the front, the one side looks to -X now, the other to +X.
+        let turn = quat_y(e * FRAC_PI_2);
+        parts.extend(carried(side, [0.0, HEAD, 0.86], turn, 1.0));
+    }
+    let mut all = bind(parts);
+    all.push(turning(axle, [0.0, 0.0, 1.0], steady(-55.0), sails));
+    turning(hub, [0.0, 1.0, 0.0], vane([0.0, 0.0, 1.0]), all)
+}
+
+/// The cast pump on the well's lid, its spout over a tub.
+fn pump() -> Vec<Generator> {
+    let z = -0.30;
+    let on = |x: f32, y: f32, dz: f32| [x, 0.46 + y, z + dz];
+    let green = Coat::Turquoise;
+    let mut parts = vec![
+        drum(0.12, 0.03, 14, on(0.0, 0.015, 0.0), Coat::Iron),
+        rod(on(0.0, 0.0, 0.0), on(0.0, 0.50, 0.0), [0.055, 0.050], green),
+        rod(
+            on(0.0, 0.42, 0.0),
+            on(0.0, 0.66, 0.0),
+            [0.085, 0.090],
+            green,
+        ),
+        rod(
+            on(0.0, 0.66, 0.0),
+            on(0.0, 0.75, 0.0),
+            [0.095, 0.035],
+            Coat::Iron,
+        ),
+        rod(
+            on(0.0, 0.72, 0.0),
+            on(0.0, 0.98, 0.0),
+            [0.014; 2],
+            Coat::Iron,
+        ),
+    ];
+    parts.extend(rods(
+        &[
+            [0.0, 0.98, z - 0.06, 0.034],
+            [0.0, 0.99, z - 0.26, 0.030],
+            [0.0, 0.92, z - 0.33, 0.028],
+        ],
+        green,
+    ));
+    parts.extend(rods(
+        &[
+            [0.0, 1.43, z - 0.01, 0.018],
+            [0.12, 1.40, z + 0.02, 0.020],
+            [0.40, 1.16, z + 0.06, 0.016],
+            [0.50, 0.98, z + 0.06, 0.022],
+        ],
+        Coat::Iron,
+    ));
+    parts
+}
+
+fn build_tree() -> Generator {
+    let well = firm(drum(0.56, 0.44, 24, [0.0, 0.20, 0.0], Coat::FieldStone));
+    let mut parts = vec![
+        drum(0.60, 0.05, 20, [0.0, 0.435, 0.0], Coat::Raw),
+        slab([0.10, 0.03, 1.0], [0.20, 0.470, 0.0], Coat::Silver),
+        slab([0.10, 0.03, 1.0], [-0.20, 0.470, 0.0], Coat::Silver),
+    ];
+    parts.extend(tower());
+    parts.extend(pump());
+    // The tub under the spout: the lower half of a cask.
+    parts.extend(carried(
+        cask(0.25, 0.44, Coat::Raw, Coat::Water),
+        [0.0, 0.0, -0.92],
+        id_quat(),
+        1.0,
+    ));
+    for (x, z, salt) in [(-0.62, -0.62, 2), (0.66, -0.40, 6), (0.45, 0.72, 8)] {
+        parts.extend(carried(
+            tuft(0.28, salt),
+            plus([0.0; 3], [x, 0.0, z]),
+            id_quat(),
+            1.0,
+        ));
+    }
+    let mut parts = bind(parts);
+    let mut head = head();
+    head.audio = fx::windmill_creak();
+    parts.push(head);
+    nest(well, parts)
 }

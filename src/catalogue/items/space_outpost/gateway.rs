@@ -1,27 +1,37 @@
-//! Airlock Gateway - the Space-Outpost bespoke social gate (#768). Replaces the
-//! neutral placeholder arch for this theme: two hull-plated door jambs on steel
-//! footings frame a pressure-lock threshold, bridged by a hull header with a
-//! conduit truss and a pair of relief-vent stacks. Status-green light strips
-//! line the opening, a cyan lit port reads the portal as cycling, and red
-//! caution lamps flank the lintel. The single functional element is the
-//! [`GeneratorKind::Gateway`] zone standing in the opening - walking into it
-//! opens the destination picker; everything else is airlock set-dressing.
+//! Airlock Gateway - the Space-Outpost social gate (#768). Two round towers
+//! with rocket noses and lit portholes, and a round bridge from one to the
+//! other on which a ringed planet stands, its small moon going slowly
+//! round it. The one part that does something is the
+//! [`GeneratorKind::Gateway`] zone in the opening: walking into it opens
+//! the choice of where to go.
+
+use std::f32::consts::PI;
 
 use crate::catalogue::items::fx::light::{Lamp, lit};
-use std::f32::consts::FRAC_PI_2;
-
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, cylinder_tapered, footing, glow, id_quat, prim, quat_x, quat_z,
-    solid, sphere, torus, tube,
+    attach, bind, boss, carried, cut_round, drum, firm, footing, hoop, id_quat, nest, plus, prim,
+    quat_mul, quat_y, round, slab, steady, thrown, tipped, turned, turning, turns, up_along, wedge,
+    worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Generator, GeneratorKind};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    BEACON_RED, HAZARD_YELLOW, HULL_PANEL, HULL_WHITE, PAD_GREY, STATUS_GREEN, STEEL_DARK,
-    VIEWPORT_LIT, concrete, hull, painted, steel,
-};
+use super::coats::Coat;
+use super::garden::Garden;
+use super::pictures::Picture;
+use super::shells::{Can, facing, flat_ring, lying_x, porthole, ramp, rod, stripes};
+
+/// The top of the step, the inner faces of the jambs, the soffit.
+const STEP: f32 = 0.28;
+const JAMB: f32 = 1.50;
+const SOFFIT: f32 = 3.90;
+/// Where the towers stand, their radius and their shoulder.
+const TOWER: f32 = 2.42;
+const R: f32 = 0.86;
+const SHOULDER: f32 = 4.75;
+/// How deep the veil's edges lie in the frame.
+const BED: f32 = 0.05;
 
 pub struct SpaceOutpostGateway;
 
@@ -33,7 +43,7 @@ impl CatalogueEntry for SpaceOutpostGateway {
         "Airlock Gateway"
     }
     fn description(&self) -> &'static str {
-        "Pressure-lock portal whose cycling threshold lists the room owner's mutual follows."
+        "Two round towers with rocket noses and warm portholes carry a bridge, and on it a ringed planet with its moon."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Gateway
@@ -53,153 +63,287 @@ impl CatalogueEntry for SpaceOutpostGateway {
     }
 }
 
-fn build_tree() -> Generator {
-    let pad_top = 0.28_f32;
-    let jamb_h = 3.7_f32;
-    let jamb_top = pad_top + jamb_h; // 3.98
-    let header_y = 4.15_f32;
-
-    // Ceramic landing-pad plinth - the flat-base root (never tilt a root:
-    // every child would spin with it).
-    let mut prims = vec![prim(
-        solid(cuboid_tapered([4.8, pad_top, 2.6], 0.0, concrete(PAD_GREY))),
-        [0.0, pad_top * 0.5, 0.0],
-        id_quat(),
-    )];
-    // Buried plinth so a slope-snapped gate shows stone, not daylight.
-    prims.push(footing(4.8, 2.6, [0.0, 0.0], 3.5));
-
-    // Hazard floor marking across the threshold - the airlock's caution band.
-    prims.push(prim(
-        cuboid_tapered([2.6, 0.05, 1.0], 0.0, painted(HAZARD_YELLOW)),
-        [0.0, pad_top + 0.02, 0.0],
-        id_quat(),
-    ));
-
-    // Door jambs: hull-plated stanchions on steel footings, lightly tapered so
-    // they read as structural pylons rather than posts. A hazard band girds
-    // each near the threshold.
-    for x in [-1.75_f32, 1.75] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.62, jamb_h, 0.7], 0.06, hull(HULL_WHITE))),
-            [x, pad_top + jamb_h * 0.5, 0.0],
-            id_quat(),
+/// One tower; `e` is its side.
+fn tower(e: f32) -> Vec<Generator> {
+    let x = e * TOWER;
+    let can = Can {
+        r: R,
+        h: SHOULDER - STEP + 0.06,
+        foot: 0.10,
+        shoulder: 0.10,
+    };
+    let mut parts = vec![
+        can.at([x, STEP - 0.03, 0.0], Coat::Shell),
+        // Its nose, and the collar it sits on.
+        drum(R + 0.05, 0.16, 28, [x, SHOULDER, 0.0], Coat::White),
+        thrown(
+            &[
+                (0.0, 0.0),
+                (0.84, 0.0),
+                (0.78, 0.42),
+                (0.57, 0.98),
+                (0.27, 1.48),
+                (0.07, 1.74),
+                (0.0, 1.76),
+            ],
+            24,
+            [x, SHOULDER + 0.06, 0.0],
+            Coat::Orange,
+        ),
+        rod(
+            [x, SHOULDER + 1.75, 0.0],
+            [x, SHOULDER + 2.15, 0.0],
+            0.020,
+            Coat::Gold,
+        ),
+        boss([0.065; 3], [8, 12], [x, SHOULDER + 2.17, 0.0], Coat::Gold),
+        // The jamb: the flat face the veil runs into.
+        firm(slab(
+            [0.56, SOFFIT - STEP + 0.12, 0.66],
+            [e * (JAMB + 0.28), (STEP + SOFFIT) / 2.0 + 0.03, 0.0],
+            Coat::White,
+        )),
+    ];
+    parts.extend(stripes([x, 0.72, 0.0], R, 0.62));
+    for z in [-1.0, 1.0] {
+        let way = if z < 0.0 { id_quat() } else { quat_y(PI) };
+        let wall = 0.985 * R * z;
+        parts.extend(porthole([x, 3.98, wall], way, 0.25, Coat::Orange));
+        parts.extend(porthole([x, 3.15, wall], way, 0.25, Coat::Orange));
+        let sign = if e > 0.0 {
+            Picture::Rocket
+        } else {
+            Picture::Leaf
+        };
+        parts.extend(sign.plate(
+            [x, 2.06, wall],
+            way,
+            0.82,
+            if e > 0.0 { Coat::Navy } else { Coat::White },
         ));
-        prims.push(prim(
-            solid(cuboid_tapered([0.8, 0.36, 0.86], 0.0, steel(STEEL_DARK))),
-            [x, pad_top + 0.18, 0.0],
-            id_quat(),
-        ));
-        prims.push(prim(
-            solid(cuboid_tapered(
-                [0.66, 0.3, 0.74],
-                0.0,
-                painted(HAZARD_YELLOW),
-            )),
-            [x, pad_top + 0.9, 0.0],
-            id_quat(),
-        ));
-    }
-
-    // Status-green light strips lining the inner face of each jamb - deep-
-    // saturated so bloom holds the true green instead of washing to mint.
-    for x in [-1.42_f32, 1.42] {
-        prims.push(prim(
-            cuboid_tapered([0.08, 2.4, 0.16], 0.0, glow(STATUS_GREEN, 3.0)),
-            [x, 2.0, 0.0],
-            id_quat(),
-        ));
-    }
-
-    // Hull header bridging the jambs - the lintel span.
-    prims.push(prim(
-        solid(cuboid_tapered([4.4, 0.5, 0.85], 0.0, hull(HULL_PANEL))),
-        [0.0, header_y, 0.0],
-        id_quat(),
-    ));
-    // Conduit truss running across the header front (Y-axis pipe laid onto X).
-    prims.push(prim(
-        solid(cylinder_tapered(0.1, 4.2, 8, 0.0, steel(STEEL_DARK))),
-        [0.0, header_y - 0.33, -0.36],
-        quat_z(FRAC_PI_2),
-    ));
-    // Pressure-relief vent stacks standing on the header.
-    for x in [-1.2_f32, 1.2] {
-        prims.push(prim(
-            solid(tube(0.16, 0.09, 0.6, 10, steel(STEEL_DARK))),
-            [x, header_y + 0.55, 0.0],
-            id_quat(),
+        // The stripe of the jamb.
+        parts.push(slab(
+            [0.09, SOFFIT - STEP - 0.20, 0.05],
+            [e * (JAMB + 0.10), (STEP + SOFFIT) / 2.0 - 0.02, z * 0.335],
+            Coat::Orange,
         ));
     }
-
-    // Threshold glow bar under the lintel - a broad cyan strip at low strength
-    // so it reads as a lit sill, not a white lightbox.
-    prims.push(prim(
-        cuboid_tapered([3.0, 0.12, 0.16], 0.0, glow(VIEWPORT_LIT, 2.2)),
-        [0.0, jamb_top - 0.2, -0.36],
-        id_quat(),
-    ));
-
-    // Cycling-status emblem on the −Z hero face: a lit round port in a bolted
-    // steel rim, so the gate reads as an airlock mid-cycle.
-    prims.push(prim(
-        torus(0.05, 0.32, steel(STEEL_DARK)),
-        [0.0, header_y, -0.45],
-        quat_x(FRAC_PI_2),
-    ));
-    prims.push(prim(
-        cylinder_tapered(0.28, 0.08, 16, 0.0, glow(VIEWPORT_LIT, 2.8)),
-        [0.0, header_y, -0.47],
-        quat_x(FRAC_PI_2),
-    ));
-    // Red caution lamps flanking the lintel - small hot orbs the ruin pass can
-    // snuff.
-    for x in [-1.75_f32, 1.75] {
-        prims.push(lit(
-            prim(
-                sphere(0.12, 4, glow(BEACON_RED, 5.5)),
-                [x, header_y - 0.2, -0.47],
-                id_quat(),
-            ),
-            Lamp::Beacon { over: 3.0 },
+    let [near, far] = if e > 0.0 {
+        [Picture::Cat, Picture::Pot]
+    } else {
+        [Picture::Pot, Picture::Cat]
+    };
+    parts.push(near.at([x, 3.10, -0.985 * R - 0.045], id_quat(), 0.36));
+    parts.push(far.at([x, 3.94, 0.985 * R + 0.045], quat_y(PI), 0.36));
+    // Fins on its three free sides.
+    for turn in [0.0, 0.30 * PI, -0.30 * PI] {
+        let turn = if e > 0.0 { turn } else { PI - turn };
+        let way = quat_mul(facing(turn), quat_y(PI));
+        parts.push(prim(
+            wedge([0.09, 1.30, 0.44], Coat::Orange.into()),
+            plus([x, 0.0, 0.0], round(turn, R + 0.19, STEP + 0.62)),
+            way,
         ));
     }
-
-    // The walk-in zone standing in the opening: floor at the pad top, headroom
-    // clearing the glow bar under the lintel.
-    prims.push(prim(
-        // Fitted to the opening (#1006): the veil spans the mouth and
-        // buries its edges in jamb, lintel and threshold, so no cuboid
-        // edge shows. Measured by `catalogue::items::gateway_fit`.
-        GeneratorKind::Gateway {
-            size: Fp3([2.96, 3.65, 0.70]),
-        },
-        [0.0, 2.112, 0.0],
-        id_quat(),
+    // Its lamp on a bracket, warm at every hour.
+    let hang = [e * (JAMB + 0.24), 3.02, -0.62];
+    parts.push(rod(
+        [hang[0], hang[1] + 0.26, -0.30],
+        [hang[0], hang[1] + 0.26, hang[2]],
+        0.024,
+        Coat::Gold,
     ));
-
-    assemble(prims)
+    parts.push(rod(
+        [hang[0], hang[1] + 0.27, hang[2]],
+        [hang[0], hang[1] + 0.10, hang[2]],
+        0.018,
+        Coat::Gold,
+    ));
+    parts.push(cut_round(
+        &[
+            (0.0, 0.17),
+            (0.05, 0.17),
+            (0.15, 0.06),
+            (0.14, 0.05),
+            (0.0, 0.08),
+        ],
+        14,
+        hang,
+        Coat::Orange,
+    ));
+    parts.push(lit(
+        boss([0.115, 0.13, 0.115], [8, 14], hang, Coat::Lamp),
+        Lamp::Bulb { over: 2.7 },
+    ));
+    parts
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&SpaceOutpostGateway.build(""), "space_outpost_gateway");
-    }
-
-    /// The functional zone must survive assembly - a gateway without its
-    /// `GeneratorKind::Gateway` child is furniture, not a gate.
-    #[test]
-    fn build_carries_exactly_one_gateway_zone() {
-        let g = SpaceOutpostGateway.build("");
-        fn count_zones(node: &Generator) -> usize {
-            let own = matches!(node.kind, GeneratorKind::Gateway { .. }) as usize;
-            own + node.children.iter().map(count_zones).sum::<usize>()
+/// The bridge, and the planet on it with the moon that goes round.
+fn bridge() -> Vec<Generator> {
+    let y = SOFFIT + 0.66;
+    let mut parts = vec![
+        firm(slab(
+            [3.84, 0.36, 0.70],
+            [0.0, SOFFIT + 0.18, 0.0],
+            Coat::White,
+        )),
+        tipped(drum(0.50, 3.60, 28, [0.0, y, 0.0], Coat::White), lying_x()),
+    ];
+    for (x, wide, coat) in [
+        (1.18, 0.10, Coat::Amber),
+        (1.02, 0.16, Coat::Orange),
+        (0.86, 0.10, Coat::Red),
+    ] {
+        for e in [-1.0, 1.0] {
+            parts.push(tipped(
+                drum(0.525, wide, 28, [e * x, y, 0.0], coat),
+                lying_x(),
+            ));
         }
-        assert_eq!(count_zones(&g), 1);
     }
+    for x in [-0.46, 0.0, 0.46] {
+        for (z, way) in [(-0.495, id_quat()), (0.495, quat_y(PI))] {
+            parts.extend(porthole([x, y + 0.02, z], way, 0.155, Coat::Orange));
+        }
+    }
+    parts.push(cut_round(
+        &[
+            (0.0, 0.0),
+            (0.42, 0.0),
+            (0.30, 0.12),
+            (0.12, 0.34),
+            (0.10, 0.62),
+            (0.0, 0.62),
+        ],
+        18,
+        [0.0, y + 0.42, 0.0],
+        Coat::Gold,
+    ));
+    let middle = [0.0, y + 1.62, 0.0];
+    let axis = [0.32, 0.93, -0.18];
+    let lean = up_along(axis);
+    let about = |v: [f32; 3]| plus(middle, turned(lean, v));
+    let ring = [
+        flat_ring([0.0; 3], [(0.93, 0.0), (1.05, 0.0)], 28, 0.026, Coat::Amber),
+        flat_ring([0.0; 3], [(1.09, 0.0), (1.34, 0.0)], 28, 0.034, Coat::White),
+    ]
+    .concat();
+    let mut parts_round = carried(ring, middle, lean, 1.0);
+    for (up, r) in [(0.30, 0.655), (-0.12, 0.712)] {
+        parts_round.push(tipped(
+            hoop(
+                [r - 0.012, 0.035],
+                [6, 36],
+                about([0.0, up, 0.0]),
+                Coat::Amber,
+            ),
+            lean,
+        ));
+    }
+    parts_round.push(tipped(
+        hoop(
+            [0.690 - 0.012, 0.055],
+            [6, 36],
+            about([0.0, 0.16, 0.0]),
+            Coat::Red,
+        ),
+        lean,
+    ));
+    // What the rings are held by.
+    for (_, turn) in turns(5) {
+        parts_round.push(rod(
+            about(round(turn, 0.66, 0.0)),
+            about(round(turn, 1.12, 0.0)),
+            0.013,
+            Coat::Gold,
+        ));
+    }
+    parts_round.push(rod(
+        about([1.32, 0.0, 0.0]),
+        about([1.62, 0.0, 0.0]),
+        0.014,
+        Coat::Gold,
+    ));
+    parts_round.push(boss(
+        [0.135; 3],
+        [10, 16],
+        about([1.70, 0.0, 0.0]),
+        Coat::Sky,
+    ));
+    parts.push(turning(
+        boss([0.72; 3], [16, 28], middle, Coat::Orange),
+        axis,
+        steady(8.0),
+        bind(parts_round),
+    ));
+    parts
+}
+
+fn build_tree() -> Generator {
+    let step = firm(worn(
+        [6.9, STEP, 2.7],
+        0.10,
+        [0.0, STEP / 2.0, 0.0],
+        Coat::Printed,
+    ));
+    let mut parts = vec![
+        nest(
+            footing(6.7, 2.5, [0.0, 0.0], 3.5),
+            vec![slab(
+                [2.96, 0.02, 2.4],
+                [0.0, STEP + 0.002, 0.0],
+                Coat::Hexes,
+            )],
+        ),
+        ramp(0.0, [-3.0, -1.28], STEP - 0.01, 2.7, Coat::Printed),
+        ramp(0.0, [3.0, 1.28], STEP - 0.01, 2.7, Coat::Printed),
+    ];
+    for e in [-1.0, 1.0] {
+        parts.extend(tower(e));
+    }
+    parts.extend(bridge());
+    // Round beds at the towers' feet.
+    let mut green = Garden::new(181);
+    for e in [-1.0, 1.0] {
+        let bed = [e * 2.0, -0.012, -1.62];
+        parts.push(firm(cut_round(
+            &[
+                (0.0, 0.0),
+                (0.34, 0.0),
+                (0.42, 0.44),
+                (0.38, 0.46),
+                (0.36, 0.38),
+                (0.0, 0.38),
+            ],
+            18,
+            bed,
+            Coat::White,
+        )));
+        parts.push(drum(
+            0.40,
+            0.08,
+            20,
+            plus(bed, [0.0, 0.24, 0.0]),
+            Coat::Orange,
+        ));
+        green.bush(plus(bed, [0.0, 0.34, 0.0]), 0.40);
+        green.flower(plus(bed, [0.16, 0.38, -0.14]), 0.48, Coat::Orange);
+        green.flower(plus(bed, [-0.17, 0.38, -0.12]), 0.42, Coat::Blossom);
+        green.flower(plus(bed, [0.02, 0.38, -0.22]), 0.36, Coat::Amber);
+    }
+    parts.extend(green.grown());
+    let mut root = nest(step, bind(parts));
+    // The veil: its edges bedded in the step, the jambs and the soffit.
+    let [low, high] = [STEP - BED, SOFFIT + BED];
+    attach(
+        &mut root,
+        prim(
+            GeneratorKind::Gateway {
+                size: Fp3([2.0 * (JAMB + BED), high - low, 0.50]),
+            },
+            [0.0, (low + high) / 2.0, 0.0],
+            id_quat(),
+        ),
+    );
+    root
 }

@@ -1,23 +1,25 @@
 //! Garden Arch Gateway - a family gate for gardened worlds (#1796), stood
 //! by suburban and solarpunk worlds beside their own. A white trellis arch
-//! over a brick path: latticed sides under a round top of ribs and rafters,
-//! dressed with climbing roses, a picket gate's two leaves standing open
-//! before it and a lamp post at the path's side.
+//! over a brick path, the half round of its top filled like a fanlight with
+//! a sunburst of slats, climbing roses up both sides and over it. A picket
+//! gate's two leaves stand open before it, a lamp post and a bird house
+//! beside them, and lavender grows along the path.
 //!
 //! `themes()` stays empty, as `civic_gateway`'s does: the gate reaches the
 //! suburban and solarpunk pools through `kindred_gates`.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::solarpunk::{LEAF_GREEN, MOSS_GREEN, foliage};
-use crate::catalogue::items::suburban::{BRICK_TAN, PORCH_WARM, WOOD_WHITE, brick, enamel, wood};
+use crate::catalogue::items::fx::light::{Lamp, lit};
+use crate::catalogue::items::solarpunk::coats::Coat;
+use crate::catalogue::items::solarpunk::plants::{Garden, Plant, outward};
+use crate::catalogue::items::suburban::{BRICK_TAN, PORCH_WARM, WOOD_WHITE, brick, wood};
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, cuboid_tapered_xz, cylinder_tapered, footing, glow, id_quat, prim,
-    prim_scaled, solid, sphere, strut,
+    assemble, bind, boss, cut_round, disc, drum, finish, firm, footing, glow, id_quat, limb, prim,
+    quat_y, quat_z, slab, strut, thrown, tipped, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::{Fp, Fp3, Generator, GeneratorKind, SovereignMaterialSettings};
+use crate::pds::{Fp3, Generator, GeneratorKind, SovereignMaterialSettings};
 
 pub struct GardenArchGateway;
 
@@ -29,7 +31,7 @@ impl CatalogueEntry for GardenArchGateway {
         "Garden Arch Gateway"
     }
     fn description(&self) -> &'static str {
-        "A white trellis arch dressed with climbing roses, its picket gate standing open."
+        "A white trellis arch in climbing roses with a sunburst in its top, its picket gate open."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Gateway
@@ -52,253 +54,326 @@ const PATH_TOP: f32 = 0.2;
 /// Underside of the headers, the head of the opening.
 const HEADER_UNDER: f32 = 3.2;
 /// Where the front and back posts stand.
-const POST_Z: f32 = 0.35;
-/// A deep rose red, and the lamp post's dark green iron.
-const ROSE_RED: [f32; 3] = [0.62, 0.06, 0.12];
-const IRON_GREEN: [f32; 3] = [0.10, 0.15, 0.12];
+const POST_Z: f32 = 0.42;
+/// The half round's foot, and how much flatter than a circle it is.
+const SPRING: f32 = HEADER_UNDER + 0.13;
+const FLAT: f32 = 0.82;
+
+/// White paint with no grain for the thin stuff.
+fn paint() -> SovereignMaterialSettings {
+    finish(WOOD_WHITE, 0.7, 0.0)
+}
+
+fn iron() -> SovereignMaterialSettings {
+    finish([0.10, 0.20, 0.15], 0.5, 0.2)
+}
 
 fn build_tree() -> Generator {
-    let white = || wood(WOOD_WHITE);
     let path_z = -0.4;
-    let mut prims = vec![footing(5.0, 3.0, [0.0, path_z], 3.5)];
-    // The brick path through the arch, running out in front to the gate.
-    prims.push(prim(
-        solid(cuboid_tapered([5.0, PATH_TOP, 3.0], 0.0, brick(BRICK_TAN))),
-        [0.0, PATH_TOP * 0.5, path_z],
-        id_quat(),
-    ));
-
-    let post_h = HEADER_UNDER + 0.05 - PATH_TOP + 0.02;
-    let post_y = PATH_TOP - 0.02 + post_h * 0.5;
-    for sx in [-1.0_f32, 1.0] {
-        let x = sx * POST_X;
-        // Front and back posts, and the centre stile the lattice is nailed
-        // to, each sunk 2 cm into the path.
-        for z in [-POST_Z, POST_Z] {
-            prims.push(prim(
-                solid(cuboid_tapered([0.12, post_h, 0.12], 0.0, white())),
-                [x, post_y, z],
-                id_quat(),
-            ));
-        }
-        prims.push(prim(
-            solid(cuboid_tapered([0.12, post_h, 0.28], 0.0, white())),
-            [x, post_y, 0.0],
-            id_quat(),
+    let mut parts = vec![firm(slab(
+        [3.3, PATH_TOP, 3.0],
+        [0.0, PATH_TOP / 2.0, path_z],
+        brick(BRICK_TAN),
+    ))];
+    parts.push(footing(4.9, 2.9, [0.0, path_z], 3.5));
+    // Beds with a kerb of brick on both sides of the path.
+    for s in [-1.0_f32, 1.0] {
+        parts.push(firm(worn(
+            [0.86, 0.25, 3.0],
+            0.04,
+            [s * 2.07, 0.125, path_z + 0.003],
+            finish([0.52, 0.27, 0.17], 0.9, 0.0),
+        )));
+        parts.push(slab(
+            [0.66, 0.06, 2.8],
+            [s * 2.07, 0.245, path_z],
+            Coat::Soil,
         ));
-        // The lattice: rails across, slats up, laid on either side of their
-        // shared face.
-        for k in 0..7 {
-            prims.push(prim(
-                cuboid_tapered([0.03, 0.04, 2.0 * POST_Z], 0.0, paint()),
-                [sx * (POST_X - 0.015), 0.62 + k as f32 * 0.38, 0.0],
-                id_quat(),
-            ));
-        }
-        for z in [-0.18_f32, 0.18] {
-            prims.push(prim(
-                cuboid_tapered([0.03, HEADER_UNDER - 0.6, 0.03], 0.0, paint()),
-                [sx * (POST_X + 0.015), (HEADER_UNDER + 0.4) * 0.5, z],
-                id_quat(),
-            ));
-        }
-        // Roses climbing the side, outside the opening.
-        prims.extend(rose_clump(
-            [sx * (POST_X + 0.1), 1.1, 0.05],
-            [0.16, 0.6, 0.42],
-            sx,
-        ));
-        prims.extend(rose_clump(
-            [sx * (POST_X + 0.08), 2.3, -0.08],
-            [0.15, 0.55, 0.38],
-            -sx,
-        ));
-        prims.extend(picket_leaf(sx));
+        side(&mut parts, s);
     }
-
-    // Front, centre and back headers over the opening.
-    for (z, d) in [(-POST_Z, 0.1_f32), (0.0, 0.27), (POST_Z, 0.1)] {
-        prims.push(prim(
-            solid(cuboid_tapered([2.0 * POST_X + 0.3, 0.14, d], 0.0, white())),
-            [0.0, HEADER_UNDER + 0.07, z],
-            id_quat(),
-        ));
-    }
-    // The round top: a rib of six chords over the front and the back,
-    // rafters across between them, roses along it.
-    let top = HEADER_UNDER + 0.14;
-    let rib_r = POST_X;
-    let arc = |a: f32| [rib_r * a.cos(), top + rib_r * a.sin() * 0.75];
-    for z in [-POST_Z, POST_Z] {
-        for i in 0..6 {
-            let [x0, y0] = arc(PI * i as f32 / 6.0);
-            let [x1, y1] = arc(PI * (i + 1) as f32 / 6.0);
-            prims.push(strut([x0, y0, z], [x1, y1, z], 0.05, 8, white()));
-        }
-    }
-    for i in 1..6 {
-        let [x, y] = arc(PI * i as f32 / 6.0);
-        prims.push(strut(
-            [x, y, -POST_Z - 0.05],
-            [x, y, POST_Z + 0.05],
-            0.03,
-            6,
-            paint(),
-        ));
-    }
-    for (k, a) in [0.5_f32, 1.25, 1.95, 2.65].into_iter().enumerate() {
-        let [x, y] = arc(a);
-        let flip = if k % 2 == 0 { 1.0 } else { -1.0 };
-        prims.extend(rose_clump([x, y + 0.08, 0.0], [0.42, 0.24, 0.5], flip));
-    }
-
-    prims.extend(lamp_post([-2.1, PATH_TOP, -1.35]));
+    top(&mut parts);
+    lamp_post(&mut parts, [-2.14, PATH_TOP, -1.40]);
+    bird_house(&mut parts, [2.14, PATH_TOP, -1.35]);
+    parts.push(roses());
 
     // The walk-in zone in the plane of the centre stiles, its edges bedded
     // 4 cm in the stiles, the centre header and the path (#1006).
     let veil_h = HEADER_UNDER - PATH_TOP + 0.08;
-    prims.push(prim(
+    parts.push(prim(
         GeneratorKind::Gateway {
             size: Fp3([2.0 * HALF_OPENING + 0.08, veil_h, 0.25]),
         },
         [0.0, PATH_TOP - 0.04 + veil_h * 0.5, 0.0],
         id_quat(),
     ));
-
-    assemble(prims)
+    assemble(parts)
 }
 
-/// White paint with no grain for the thin stuff - lattice, rafters,
-/// pickets - where a plank texture reads as nothing at their size and costs
-/// the record a texture each.
-fn paint() -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        base_color: Fp3(WOOD_WHITE),
-        roughness: Fp(0.8),
-        ..Default::default()
+/// One side of the trellis: three posts, a lattice of crossed slats, and the
+/// gate's leaf that stands open before it.
+fn side(parts: &mut Vec<Generator>, s: f32) {
+    let x = s * POST_X;
+    let tall = HEADER_UNDER + 0.07 - PATH_TOP;
+    let middle = PATH_TOP - 0.02 + tall / 2.0;
+    for (z, deep) in [(-POST_Z, 0.12), (0.0, 0.28), (POST_Z, 0.123)] {
+        parts.push(firm(slab(
+            [0.12, tall, deep],
+            [x, middle, z],
+            wood(WOOD_WHITE),
+        )));
     }
-}
-
-/// A clump of climbing rose at `centre`, its leaves an ellipsoid of
-/// `semi` axes, with blooms set half into its skin; `turn` mirrors the
-/// pattern of blooms so neighbouring clumps differ.
-fn rose_clump(centre: [f32; 3], semi: [f32; 3], turn: f32) -> Vec<Generator> {
-    let [cx, cy, cz] = centre;
-    let mut parts = vec![prim_scaled(
-        sphere(1.0, 4, foliage(LEAF_GREEN)),
-        centre,
-        id_quat(),
-        semi,
-    )];
-    // A darker under-leaf, offset so the clump reads as foliage, not a ball.
-    parts.push(prim_scaled(
-        sphere(1.0, 3, foliage(MOSS_GREEN)),
-        [cx, cy - semi[1] * 0.3, cz + 0.04],
-        id_quat(),
-        [semi[0] * 0.85, semi[1] * 0.8, semi[2] * 0.85],
-    ));
-    let bloom = SovereignMaterialSettings {
-        roughness: Fp(0.8),
-        ..foliage(ROSE_RED)
-    };
-    for k in 0..6 {
-        let a = turn * (k as f32 * 2.4 + 0.3);
-        let b = (k as f32 * 0.9).sin() * 0.9;
-        let dir = [a.cos() * b.cos(), b.sin(), a.sin() * b.cos()];
-        parts.push(prim(
-            sphere(0.075, 3, bloom.clone()),
-            [
-                cx + semi[0] * dir[0] * 0.92,
-                cy + semi[1] * dir[1] * 0.92,
-                cz + semi[2] * dir[2] * 0.92,
-            ],
-            id_quat(),
-        ));
+    let mut slats = Vec::new();
+    for (from, to) in [(-POST_Z, -0.12_f32), (0.12, POST_Z)] {
+        for k in 0..8 {
+            let y = 0.36 + 0.36 * k as f32;
+            slats.push(strut(
+                [x + 0.02, y, from],
+                [x + 0.02, y + 0.32, to],
+                0.016,
+                4,
+                paint(),
+            ));
+            slats.push(strut(
+                [x - 0.02, y + 0.32, from],
+                [x - 0.02, y, to],
+                0.016,
+                4,
+                paint(),
+            ));
+        }
     }
-    parts
-}
-
-/// One leaf of the picket gate on side `sx`, standing open: swung out from
-/// its front post to lie along the path's edge, pickets on two rails, a
-/// strap hinge bridging it to the post.
-fn picket_leaf(sx: f32) -> Vec<Generator> {
-    let x = sx * POST_X;
-    let z0 = -POST_Z - 0.08;
-    let len = 1.4;
-    let zc = z0 - len * 0.5;
-    let mut parts = Vec::new();
-    // Two rails, set in behind the pickets.
-    for y in [PATH_TOP + 0.3, PATH_TOP + 0.85] {
-        parts.push(prim(
-            cuboid_tapered([0.035, 0.08, len], 0.0, paint()),
-            [x - sx * 0.0375, y, zc],
-            id_quat(),
+    // The leaf: pickets whose heads follow a hanging line.
+    let from = -POST_Z - 0.10;
+    for y in [PATH_TOP + 0.26, PATH_TOP + 0.66] {
+        slats.push(slab(
+            [0.035, 0.07, 1.42],
+            [x - s * 0.036, y, from - 0.71],
+            paint(),
         ));
+        slats.push(slab([0.05, 0.05, 0.20], [x, y, from + 0.03], iron()));
     }
-    // Pickets with pointed tops, the first a stile at the hinge.
-    for k in 0..7 {
-        let z = z0 - 0.06 - k as f32 * 0.213;
-        let h = 1.0;
-        parts.push(prim(
-            cuboid_tapered([0.04, h, 0.09], 0.0, paint()),
-            [x, PATH_TOP + 0.08 + h * 0.5, z],
-            id_quat(),
+    for k in 0..8 {
+        let t = k as f32 / 7.0;
+        let z = from - 0.06 - 1.30 * t;
+        let tall = 1.12 - 0.34 * (PI * t).sin();
+        slats.push(slab(
+            [0.030, tall, 0.10],
+            [x, PATH_TOP + 0.06 + tall / 2.0, z],
+            paint(),
         ));
-        parts.push(prim(
-            cuboid_tapered_xz([0.04, 0.1, 0.09], [0.0, 0.95], paint()),
-            [x, PATH_TOP + 0.08 + h + 0.05, z],
-            id_quat(),
-        ));
-    }
-    // Strap hinges reaching back to the post.
-    for y in [PATH_TOP + 0.3, PATH_TOP + 0.85] {
-        parts.push(prim(
-            cuboid_tapered([0.05, 0.05, 0.16], 0.0, enamel([0.1, 0.1, 0.1])),
-            [x, y, z0 + 0.02],
-            id_quat(),
-        ));
-    }
-    parts
-}
-
-/// A garden lamp post standing on the path at `foot`: a cast base, a
-/// slender column and a lantern head lit warm.
-fn lamp_post(foot: [f32; 3]) -> Vec<Generator> {
-    let [x, y, z] = foot;
-    let iron = || enamel(IRON_GREEN);
-    let col_h = 2.4;
-    let head_y = y + col_h + 0.2;
-    vec![
-        prim(
-            solid(cylinder_tapered(0.14, 0.3, 12, 0.35, iron())),
-            [x, y + 0.14, z],
-            id_quat(),
-        ),
-        prim(
-            solid(cylinder_tapered(0.05, col_h, 10, 0.2, iron())),
-            [x, y + col_h * 0.5, z],
-            id_quat(),
-        ),
-        prim(
-            cylinder_tapered(0.11, 0.06, 10, 0.0, iron()),
-            [x, y + col_h + 0.02, z],
-            id_quat(),
-        ),
-        // The lantern's glass, small and warm.
-        lit(
-            prim(
-                cylinder_tapered(0.1, 0.3, 8, 0.0, glow(PORCH_WARM, 2.6)),
-                [x, head_y, z],
-                id_quat(),
+        slats.push(tipped(
+            slab(
+                [0.024, 0.071, 0.071],
+                [x, PATH_TOP + 0.06 + tall, z],
+                paint(),
             ),
-            Lamp::Bulb { over: 2.8 },
+            crate::catalogue::items::util::quat_x(FRAC_PI_2 / 2.0),
+        ));
+    }
+    parts.extend(bind(slats));
+    // A ball on the end of the leaf and on the outer posts.
+    let end = from - 0.06 - 1.30;
+    parts.push(boss(
+        [0.075; 3],
+        [7, 10],
+        [x, PATH_TOP + 1.27, end],
+        Coat::Coral,
+    ));
+}
+
+/// The headers and the half round over them, with its sunburst.
+fn top(parts: &mut Vec<Generator>) {
+    for (z, deep) in [(-POST_Z, 0.11_f32), (0.0, 0.27), (POST_Z, 0.113)] {
+        parts.push(firm(slab(
+            [2.0 * POST_X + 0.36, 0.14, deep],
+            [0.0, HEADER_UNDER + 0.07, z],
+            wood(WOOD_WHITE),
+        )));
+    }
+    let on = |a: f32, r: f32, z: f32| [r * a.cos(), SPRING + FLAT * r * a.sin(), z];
+    for z in [-POST_Z, POST_Z] {
+        let rib: Vec<[f32; 4]> = (0..=12)
+            .map(|i| {
+                let [x, y, z] = on(PI * i as f32 / 12.0, POST_X + 0.05, z);
+                // Its feet stand in the header.
+                let foot = if i % 12 == 0 { 0.03 } else { 0.0 };
+                [x, y - foot, z, 0.068]
+            })
+            .collect();
+        parts.push(limb(&rib, [7, 2], paint()));
+    }
+    let mut slats = Vec::new();
+    // Rafters over the ribs, their ends out in front.
+    for i in 1..12 {
+        let a = PI * i as f32 / 12.0;
+        slats.push(tipped(
+            slab(
+                [0.05, 0.075, 2.0 * POST_Z + 0.42],
+                on(a, POST_X + 0.13, 0.0),
+                paint(),
+            ),
+            quat_z(a),
+        ));
+    }
+    // The sunburst in the front's half round, and the same at the back.
+    for z in [-POST_Z, POST_Z] {
+        for i in 0..9 {
+            let a = PI * (0.07 + 0.86 * i as f32 / 8.0);
+            slats.push(strut(
+                on(a, 0.30, z),
+                on(a, POST_X + 0.02, z),
+                0.020,
+                5,
+                paint(),
+            ));
+        }
+    }
+    parts.extend(bind(slats));
+    for z in [-1.0_f32, 1.0] {
+        let sun = disc(
+            0.34,
+            0.07,
+            20,
+            [0.0, SPRING + 0.02, z * (POST_Z + 0.03)],
+            Coat::Saffron,
+        );
+        parts.push(sun);
+    }
+}
+
+/// A lamp post with a bell of a lantern on a bent arm.
+fn lamp_post(parts: &mut Vec<Generator>, [x, y, z]: [f32; 3]) {
+    parts.push(firm(cut_round(
+        &[
+            (0.0, 0.0),
+            (0.13, 0.0),
+            (0.12, 0.16),
+            (0.06, 0.30),
+            (0.045, 2.15),
+            (0.0, 2.15),
+        ],
+        10,
+        [x, y, z],
+        iron(),
+    )));
+    parts.push(limb(
+        &[
+            [x, y + 2.05, z, 0.040],
+            [x, y + 2.42, z, 0.036],
+            [x + 0.10, y + 2.66, z, 0.032],
+            [x + 0.28, y + 2.72, z, 0.028],
+            [x + 0.40, y + 2.58, z, 0.026],
+        ],
+        [7, 3],
+        iron(),
+    ));
+    let at = [x + 0.40, y + 2.32, z];
+    parts.push(lit(
+        thrown(
+            &[
+                (0.0, 0.17),
+                (0.07, 0.16),
+                (0.12, 0.0),
+                (0.09, -0.15),
+                (0.0, -0.18),
+            ],
+            12,
+            at,
+            glow(PORCH_WARM, 1.7),
         ),
-        prim(
-            cylinder_tapered(0.17, 0.14, 8, 0.9, iron()),
-            [x, head_y + 0.21, z],
-            id_quat(),
+        Lamp::Bulb { over: 2.3 },
+    ));
+    parts.push(cut_round(
+        &[
+            (0.0, 0.32),
+            (0.04, 0.29),
+            (0.20, 0.10),
+            (0.19, 0.08),
+            (0.0, 0.13),
+        ],
+        12,
+        at,
+        Coat::Coral,
+    ));
+}
+
+/// A bird house on its pole.
+fn bird_house(parts: &mut Vec<Generator>, [x, y, z]: [f32; 3]) {
+    parts.push(firm(drum(0.045, 1.75, 8, [x, y + 0.86, z], paint())));
+    let turn = quat_y(0.35);
+    let mut house = vec![
+        slab([0.30, 0.34, 0.28], [0.0, 0.17, 0.0], paint()),
+        slab([0.40, 0.035, 0.38], [0.0, 0.0, 0.0], Coat::Turquoise),
+        tipped(
+            slab([0.34, 0.035, 0.42], [0.115, 0.40, 0.0], Coat::Coral),
+            quat_z(-0.80),
         ),
-    ]
+        tipped(
+            slab([0.34, 0.032, 0.42], [-0.115, 0.40, 0.0], Coat::Coral),
+            quat_z(0.80),
+        ),
+        tipped(
+            slab([0.212, 0.212, 0.27], [0.0, 0.34, 0.0], paint()),
+            quat_z(PI / 4.0),
+        ),
+        strut(
+            [0.0, 0.10, -0.12],
+            [0.0, 0.10, -0.24],
+            0.012,
+            5,
+            Coat::Honey.into(),
+        ),
+        strut(
+            [0.0, 0.21, -0.10],
+            [0.0, 0.21, -0.148],
+            0.05,
+            10,
+            Coat::Shade.into(),
+        ),
+    ];
+    house = crate::catalogue::items::util::carried(house, [x, y + 1.72, z], turn, 1.0);
+    parts.extend(bind(house));
+}
+
+fn roses() -> Generator {
+    let mut bed = Garden::new(127);
+    for s in [-1.0_f32, 1.0] {
+        // Up the side, thick at the foot and loose above.
+        for k in 0..17 {
+            let t = k as f32 / 16.0;
+            let z = 0.40 * (2.4 * k as f32).sin();
+            let at = [s * (POST_X + 0.05), 0.35 + 2.95 * t, z];
+            let turn = 90.0 * s + 35.0 * (1.7 * k as f32).cos();
+            bed = bed.leaning(Plant::Rose(1.55 - 0.25 * t), at, turn, 66.0);
+        }
+        for (k, z) in [-1.65_f32, -1.25, -0.85, 0.35, 0.75]
+            .into_iter()
+            .enumerate()
+        {
+            let at = [s * (2.02 + 0.09 * (k % 2) as f32), 0.26, z];
+            bed = match k % 3 {
+                0 => bed.with(Plant::Lavender(1.2), at, 60.0 * k as f32),
+                1 => bed.with(Plant::Tuft(1.5), at, 60.0 * k as f32),
+                _ => bed.with(Plant::Lavender(1.05), at, 60.0 * k as f32),
+            };
+        }
+        bed = bed
+            .with(Plant::Hollyhock(1.7), [s * 2.18, 0.26, 0.55], 90.0 * s)
+            .with(Plant::Fern(0.8), [s * 2.08, 0.26, -0.15], 90.0 * s);
+    }
+    // Over the half round, most on its left shoulder.
+    for k in 0..19 {
+        let a = 0.10 + 2.95 * (k as f32 / 18.0).powf(0.85);
+        let z = 0.42 * (1.9 * k as f32).sin();
+        let r = POST_X + 0.14;
+        let at = [r * a.cos(), SPRING + FLAT * r * a.sin(), z];
+        // Each spray leans off the arch to its own side.
+        let turn = if a.cos() > 0.0 { 90.0 } else { -90.0 } + 50.0 * z;
+        let lean = (a - FRAC_PI_2).abs().to_degrees().min(80.0);
+        bed = bed.leaning(Plant::Rose(1.6), at, turn, lean);
+    }
+    bed.with(Plant::Butterfly(1.1), [1.45, 2.2, -1.0], outward(-1.2))
+        .grown()
 }
 
 #[cfg(test)]

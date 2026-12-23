@@ -2303,7 +2303,7 @@ pub mod state {
     /// the client hold, from 32 MiB to 96 MiB - and on wasm the heap never
     /// shrinks, so that is permanent for the session. The walk carries one
     /// [`MAX_INVENTORY_FETCH_BYTES`] budget across all of its pages
-    /// instead, which is *tighter* than the ceiling the two-page walk had.
+    /// instead: half of what six pages could spend.
     pub const MAX_INVENTORY_LIST_PAGES: usize = 6;
 
     /// Total decoded bytes the inventory fetch walk may consume across ALL
@@ -2313,12 +2313,13 @@ pub mod state {
     /// grow with the item cap without the hostile-input ceiling growing
     /// with it.
     ///
-    /// 32 MiB, what the old two-page walk allowed and no more (asserted
-    /// below): raised from 24 for the redrawn theme sets (#972), whose
-    /// pieces weigh up to 98 KiB each. A full stash at the catalogue's p90
-    /// took 25 MiB of it with six sets redrawn; the canary in
-    /// `pds::inventory` watches it as the rest follow.
-    pub const MAX_INVENTORY_FETCH_BYTES: usize = 32 * 1024 * 1024;
+    /// 48 MiB (#2039), three pages' worth: raised from 24 for the redrawn
+    /// theme sets (#972), whose pieces weigh up to 98 KiB each. A full stash
+    /// at the catalogue's p90 took 31 MiB with fifteen sets redrawn and
+    /// tends to 42 with all of them; the canary in `pds::inventory` watches
+    /// it. The answer it bounds comes from the owner's own data server, for
+    /// nobody else's stash is ever fetched.
+    pub const MAX_INVENTORY_FETCH_BYTES: usize = 48 * 1024 * 1024;
 
     /// Maximum characters in an inventory item's display name. Items whose
     /// fetched name exceeds this are cut to it by `InventoryRecord::sanitize`
@@ -3676,9 +3677,9 @@ const _: () = assert!(state::MAX_INVENTORY_LIST_PAGES * 100 >= state::MAX_INVENT
 // each page may spend MAX_FETCH_BODY_BYTES, so the two-page walk this replaced
 // allowed 32 MiB and six pages would allow 96 MiB - and on wasm the heap never
 // shrinks, so a login-time spike is resident for the session. The walk's own
-// budget must stay tighter than what two pages already allowed…
+// budget must stay within what three pages could spend (#2039)…
 const _: () =
-    assert!(state::MAX_INVENTORY_FETCH_BYTES <= 2 * crate::pds::xrpc::MAX_FETCH_BODY_BYTES);
+    assert!(state::MAX_INVENTORY_FETCH_BYTES <= 3 * crate::pds::xrpc::MAX_FETCH_BODY_BYTES);
 // …and it must be the binding limit, or the assertion above is satisfied by a
 // number that never applies because the per-page caps bind first.
 const _: () = assert!(

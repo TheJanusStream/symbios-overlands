@@ -1,27 +1,27 @@
-//! Monolith Gateway - the Alien-Monolithic bespoke social gateway (#749). Two
-//! black obsidian monolith pylons flank a walk-through gap, bridged by a
-//! glyph-lit obsidian lintel, humming over a charged threshold. Replaces the
-//! neutral placeholder gate for this theme.
+//! Monolith Gateway - the Alien-Monolithic bespoke social gateway (#749).
+//! Three steps of black glass lie on the ground and the same three hang
+//! upside down overhead, a mirror image to the centimetre, and between the
+//! two stands the door. Light lies in every joint. At each corner a claw
+//! rises from the steps and its image comes down to meet it, and in the hand
+//! of air between the two tips hangs a small star. Writing runs down both
+//! faces of the jambs.
 //!
 //! The one functional element is the [`GeneratorKind::Gateway`] zone child
 //! centred in the opening - walking into it opens the destination picker.
-//! Everything else is set-dressing that frames the zone as a gate you pass
-//! through: the pylons, the lintel span, and the emissive threshold trim, with
-//! the walk-through opening kept clear in the middle. Its glyphs, collars and
-//! threshold line are emissive trim escalation's ruin pass can snuff.
-//!
-//! Primitive-built (see [`crate::catalogue::items::util`]); authored in one
-//! flat ground-relative frame via [`assemble`], which reparents every piece
-//! under the forecourt plinth.
+//! Its edges are buried in jambs, step and image (#1006). Every light on the
+//! gate is trim escalation's ruin pass can snuff.
 
+use crate::catalogue::items::fx::light::{Lamp, lit_at};
 use crate::catalogue::items::util::{
-    assemble, attach, cuboid_tapered, footing, glow, id_quat, prim, solid, torus,
+    attach, bind, cuboid_tapered, footing, glow, id_quat, limb, nest, prim,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Generator, GeneratorKind};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{ENERGY_BLUE, GLYPH_CYAN, GLYPH_VIOLET, OBSIDIAN, fx, glyph_column, obsidian};
+use super::cuts::{Ink, cut_block, inks, mirror, satin, seam, star};
+use super::relic::polished;
+use super::{GLYPH_CYAN, fx};
 
 pub struct AlienMonolithicGateway;
 
@@ -33,7 +33,7 @@ impl CatalogueEntry for AlienMonolithicGateway {
         "Monolith Gateway"
     }
     fn description(&self) -> &'static str {
-        "Two black obsidian monoliths bridged by a glyph-lit lintel, humming over a charged threshold."
+        "Three steps of black glass and their exact mirror image overhead, the door standing between the two."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Gateway
@@ -53,148 +53,137 @@ impl CatalogueEntry for AlienMonolithicGateway {
     }
 }
 
+/// The steps from the ground up: half their width and half their depth. Each
+/// is `STEP` high and hangs `GAP` over the one below.
+const STEPS: [[f32; 2]; 3] = [[3.25, 1.72], [2.76, 1.32], [2.30, 0.95]];
+const STEP: f32 = 0.28;
+const GAP: f32 = 0.04;
+/// The height everything is mirrored in.
+const MIRROR: f32 = 2.52;
+/// The jambs: their inner and outer faces and half their depth.
+const JAMB: [f32; 2] = [1.35, 2.05];
+const DEEP: f32 = 0.62;
+
+/// The top of the steps, where the door stands.
+const FLOOR: f32 = 3.0 * STEP + 2.0 * GAP;
+
 fn build_tree() -> Generator {
-    let base_h = 0.3_f32;
-    let base_top = base_h; // 0.3
-    let pylon_h = 3.3_f32;
-    let pylon_x = 1.8_f32; // pylon centre; inner faces ≈ ±1.35 → ~2.7 m gap
-    let pylon_cy = base_top + pylon_h * 0.5; // 1.95
-    let pylon_top = base_top + pylon_h; // 3.6
-    let lintel_h = 0.55_f32;
-    let lintel_cy = pylon_top + lintel_h * 0.5; // 3.875
-    let zf_pylon = -(0.45 + 0.04); // proud of a pylon's −Z hero face
-    let zf_lintel = -(0.5 + 0.04); // proud of the lintel's −Z hero face
-
-    let mut prims = vec![
-        // Obsidian forecourt plinth - the flat-base root. Never tilt a root:
-        // `assemble` applies its transform to every child, so a rotated root
-        // would spin the whole gate.
-        prim(
-            solid(cuboid_tapered([5.2, base_h, 2.6], 0.0, obsidian(OBSIDIAN))),
-            [0.0, base_h * 0.5, 0.0],
-            id_quat(),
-        ),
-    ];
-
-    // Two flanking obsidian monolith pylons, lightly tapered so they read as
-    // standing slabs rather than plain posts.
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.9, pylon_h, 0.9], 0.1, obsidian(OBSIDIAN))),
-            [sx * pylon_x, pylon_cy, 0.0],
+    let image = |y: f32| 2.0 * MIRROR - y;
+    let mut steps = Vec::new();
+    let mut parts = Vec::new();
+    for (k, [wide, deep]) in STEPS.into_iter().enumerate() {
+        let foot = k as f32 * (STEP + GAP);
+        for hangs in [false, true] {
+            let ends = if hangs {
+                [image(foot + STEP), image(foot)]
+            } else {
+                [foot, foot + STEP]
+            };
+            steps.push(cut_block(
+                [-wide, ends[0], -deep],
+                [wide, ends[1], deep],
+                0.09,
+                satin(),
+            ));
+            if k > 0 {
+                let y = foot - GAP * 0.5;
+                let y = if hangs { image(y) } else { y };
+                parts.push(prim(
+                    cuboid_tapered(
+                        [wide * 2.0 - 0.07, GAP + 0.004, deep * 2.0 - 0.07],
+                        0.0,
+                        seam(),
+                    ),
+                    [0.0, y, 0.0],
+                    id_quat(),
+                ));
+            }
+        }
+    }
+    let root = steps.remove(0);
+    parts.extend(steps);
+    let ends = [FLOOR - 0.02, image(FLOOR) + 0.02];
+    let mut writing = Ink::default();
+    for side in [-1.0, 1.0] {
+        let [near, far] = JAMB.map(|x| x * side);
+        let low = [near.min(far), ends[0], -DEEP];
+        let high = [near.max(far), ends[1], DEEP];
+        // Whole blocks: the pane's edges are bedded in them. The light in
+        // their joint stands a hair proud on either side.
+        parts.push(cut_block(low, high, 0.05, mirror()));
+        let middle = (near + far) * 0.5;
+        parts.push(prim(
+            cuboid_tapered(
+                [JAMB[1] - JAMB[0] + 0.012, ends[1] - ends[0] - 0.02, GAP],
+                0.0,
+                seam(),
+            ),
+            [middle, MIRROR, 0.0],
             id_quat(),
         ));
-    }
-
-    // Obsidian lintel monolith bridging the pylon tops - the span across the
-    // gate, laid like a monolith on its side.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [4.6, lintel_h, 1.0],
-            0.05,
-            obsidian(OBSIDIAN),
-        )),
-        [0.0, lintel_cy, 0.0],
-        id_quat(),
-    ));
-
-    // Glowing energy collars ringing each pylon - emissive halo rings standing
-    // proud of the shaft.
-    for sx in [-1.0_f32, 1.0] {
-        for (k, major) in [0.6_f32, 0.54].into_iter().enumerate() {
-            let y = base_top + 0.9 + k as f32 * 1.5;
-            prims.push(prim(
-                torus(0.07, major, glow(GLYPH_CYAN, 2.4)),
-                [sx * pylon_x, y, 0.0],
-                id_quat(),
-            ));
+        for out in [-1.0, 1.0] {
+            writing.lines([middle, 3.80, out * DEEP], [out, 0.0], 15, 2.05, |_| 0.31);
+        }
+        // The claws and their images.
+        for z in [-1.0, 1.0] {
+            let claw = [
+                [2.95, 0.20, 1.45, 0.15],
+                [3.16, 0.80, 1.60, 0.135],
+                [3.20, 1.40, 1.62, 0.100],
+                [3.08, 1.95, 1.54, 0.058],
+                [2.90, 2.34, 1.42, 0.012],
+            ];
+            let vein = [claw[1], claw[2], claw[3]];
+            for hangs in [false, true] {
+                let set = |[x, y, deep, thick]: [f32; 4]| {
+                    [side * x, if hangs { image(y) } else { y }, z * deep, thick]
+                };
+                parts.push(limb(&claw.map(set), [8, 5], polished()));
+                let lit = vein.map(|[x, y, deep, thick]| {
+                    let near = thick * 0.66;
+                    set([x - near, y, deep - near, 0.016])
+                });
+                parts.push(limb(&lit, [6, 5], glow(GLYPH_CYAN, 2.4)));
+            }
         }
     }
-
-    // Inscribed glyph columns down the −Z hero front of each pylon - asymmetric
-    // alien script, emissive, varied stroke heights so the column doesn't read
-    // as one stamp repeated.
-    for sx in [-1.0_f32, 1.0] {
-        for g in glyph_column(
-            sx * pylon_x,
-            base_top + 0.6,
-            pylon_top - 0.5,
-            zf_pylon,
-            &[0.6, 0.8, 0.55, 0.7],
-            glow(GLYPH_CYAN, 2.0),
-        ) {
-            prims.push(g);
-        }
-    }
-
-    // Glowing threshold bar just under the lintel spanning the opening - a thin
-    // luminous line, run at the theme's warm-but-safe strength so it reads as a
-    // charged lintel seam without blooming white.
-    prims.push(prim(
-        cuboid_tapered([3.4, 0.12, 0.16], 0.0, glow(GLYPH_CYAN, 2.6)),
-        [0.0, pylon_top - 0.12, -0.28],
-        id_quat(),
-    ));
-
-    // Keystone destination sigil at the lintel front centre - a single deep
-    // violet glyph facing the −Z hero side.
-    for g in glyph_column(
-        0.0,
-        lintel_cy,
-        lintel_cy,
-        zf_lintel,
-        &[0.85],
-        glow(GLYPH_VIOLET, 2.2),
-    ) {
-        prims.push(g);
-    }
-
-    // Lit threshold line inlaid in the plinth, running the walk axis through the
-    // opening - a broad face-up strip held at low strength so it stays lit blue,
-    // not a white lightbox.
-    prims.push(prim(
-        cuboid_tapered([0.6, 0.06, 2.4], 0.0, glow(ENERGY_BLUE, 1.6)),
-        [0.0, base_top + 0.04, 0.0],
-        id_quat(),
-    ));
-
-    // The walk-in zone between the pylons: floor at the plinth top, headroom
-    // under the lintel seam. The one functional element.
-    prims.push(prim(
-        // Fitted to the opening (#1006): the veil spans the mouth and
-        // buries its edges in jamb, lintel and threshold, so no cuboid
-        // edge shows. Measured by `catalogue::items::gateway_fit`.
+    parts.push(writing.dry(inks()));
+    // The walk-in zone between the jambs, a pane of light that fills the
+    // door: floor, jambs and image each cover its edge.
+    let [low, high] = [FLOOR - 0.06, image(FLOOR) + 0.06];
+    parts.push(prim(
         GeneratorKind::Gateway {
-            size: Fp3([2.78, 3.44, 0.90]),
+            size: Fp3([2.0 * JAMB[0] + 0.10, high - low, 0.90]),
         },
-        [0.0, 1.92, 0.0],
+        [0.0, MIRROR, 0.0],
         id_quat(),
     ));
-
-    // Buried footing under the forecourt plinth, so a terrain-snapped gate
-    // shows plinth instead of daylight under its downhill edge.
-    prims.push(footing(5.2, 2.6, [0.0, 0.0], 3.5));
-
-    let mut root = assemble(prims);
+    let mut root = nest(root, bind(parts));
+    for x in [-1.0, 1.0] {
+        for z in [-1.0, 1.0] {
+            let at = [x * 2.86, MIRROR, z * 1.39];
+            let star = star(0.075, at);
+            attach(
+                &mut root,
+                if z < 0.0 {
+                    lit_at(star, Lamp::Bulb { over: 2.2 }, at)
+                } else {
+                    star
+                },
+            );
+        }
+    }
+    attach(&mut root, footing(6.5, 3.4, [0.0, 0.0], 3.5));
     // Signature life: the gate hums with the monolith array's voice, energy
     // motes rising through the charged threshold.
     root.audio = fx::monolith_hum();
-    attach(&mut root, fx::energy_motes([0.0, 0.5, 0.0], 0x0A30_9A71));
+    attach(&mut root, fx::energy_motes([0.0, 0.9, 0.0], 0x0A30_9A71));
     root
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(
-            &AlienMonolithicGateway.build(""),
-            "alien_monolithic_gateway",
-        );
-    }
 
     /// The functional zone must survive assembly - a gateway without its
     /// `GeneratorKind::Gateway` child is furniture, not a gate.

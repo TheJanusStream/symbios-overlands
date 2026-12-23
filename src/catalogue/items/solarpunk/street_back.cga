@@ -1,0 +1,36 @@
+// The Solarpunk street buildings' backs and party walls (street_petal.rs).
+// A back is seen across the courtyards: planted balconies, creepers and a
+// stair turret under a cone of scales. h is the walls' height, p the wall
+// that stands over it, w and d the building's width and depth.
+
+// -- how a building between neighbours is put together: k is its kind, b its wash; FrontI, Art and Top are its own --
+Wash(k, b, h, p) --> when(k == 3): Mat("Larch") House(k, h, p) | when(b == 0): Mat("Cream") House(k, h, p) | when(b == 1): Mat("Blush") House(k, h, p) | else: Mat("Sage") House(k, h, p)
+House(k, h, p) --> Comp(Faces) { Front: Front(k, h, p, scope.x, Depth) | Back: Rear(h, p, scope.x) | Left: Party | Right: Party | Top: NIL | Bottom: NIL }
+Front(k, h, p, w, d) --> Extrude(0.001) Split(Z) { ~1: FrontR(k, p) | ~1: BM(0, GroundH - 0.3, 0, w, 0.26, 0.07) | ~1: Art(k, h, w) | ~1: Top(k, h, p, w, d) }
+FrontR(k, p) --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: FrontI(k, p) | WallD: NIL }
+
+Rear(h, p, w) --> Extrude(0.001) Split(Z) { ~1: RearR(p) | ~1: BC(0, GroundH - 0.3, 0, w, 0.26, 0.06) | ~1: RearA(h, w) }
+RearR(p) --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: RearI(p) | WallD: NIL }
+RearI(p) --> Translate(0, 0, -WallD) Split(Y) { ~1: RearN | p: Wall }
+RearN --> when(scope.x < 22): RearG | else: Repeat(X, 11) { RearG }
+RearG --> Split(X) { ~1: Run(2.4, 3) | 2.9: Wall | ~1: Run(2.4, 3) }
+RearA(h, w) --> Translate(WallD, 0, 0) Size(w - 2 * WallD, h, 0.001) RearB(h)
+RearB(h) --> when(scope.x < 22): RearC(h, 0) | else: Repeat(X, 11) { RearD(h) }
+RearD(h) --> RearC(h, split.i % 2)
+RearC(h, i) --> when(i == 0): Split(Z) { ~1: Turr(scope.x / 2, h) | ~1: RearF(h, scope.x) | ~1: Vine(scope.x - 4.2, 0, 0, 2.9, h * 0.75) } | else: Split(Z) { ~1: Turr(scope.x / 2, h) | ~1: RearF(h, scope.x) }
+Turr(x, h) --> Translate(x, 0, 0.05) Split(Z) { ~1: TurrW(h) | ~1: TurrC(h) | ~1: TurrP(h) }
+TurrW(h) --> Mat("Blush") C(0, 0.03, 0, 1.3, h + 0.9, 0)
+TurrC(h) --> Mat("Scale") C(0, h + 0.86, 0, 1.6, 2.4, 0.95)
+TurrP(h) --> Translate(0, 1.2, 1.29) Size(1, h - 0.6, 0.001) Repeat(Y, max(1.9, h / 9)) { TurrL }
+TurrL --> Pe(split.i % 2 + 1, 0, 0, 0, 1, 0, 1.3)
+RearF(h, w) --> Size(w / 2 - 1.5, h, 0.001) Repeat(Y, FloorH) { RearH }
+RearH --> when(split.i < 1): NIL | when(split.i % floor(1 + Storeys / 5) > 0): NIL | else: Terr(0.2, 0.02, scope.x - 0.5)
+Party --> Ends((Frontage / 4 + Storeys * 2 + Depth) % 4)
+Ends(i) --> Extrude(0.001) Split(Z) { ~1: EndR | ~1: EndA(i, scope.x, scope.y) }
+EndR --> Translate(0, 0, -WallD) Size(scope.x, scope.y, 0) Split(X) { 0.9: Wall | ~1: EndF | 0.9: Wall }
+EndF --> Extrude(WallD - 0.12) Mat("Larch") I("Wall")
+EndA(i, w, h) --> when(i == 0): Mural(w / 2, h * 0.62, min(w * 0.3, h * 0.3)) | when(i == 1): Vine(1.1, 0, -0.12, min(w - 2.2, 6), h * 0.8) | when(i == 2): Leaves(w / 2, h, min(w * 0.4, h * 0.3)) | else: Mural(w * 0.45, h * 0.45, min(w * 0.34, h * 0.3))
+// a flower painted up a whole wall
+Mural(x, y, r) --> Translate(0, 0, -0.115) Split(Z) { ~1: BM(x - 0.1, 0.05, 0, 0.2, y, 0.03) | ~1: Sun(x, y, 0.01, r) | ~1: Pe(2, x, y * 0.15, 0.036, 0.9, 0.43, r) | ~1: Pe(2, x, y * 0.25, 0.039, 0.9, -0.43, r) }
+Leaves(x, h, l) --> Translate(0, 0, -0.115) Split(Z) { ~1: BM(x - 0.1, 0.05, 0, 0.2, h * 0.68, 0.03) | ~1: LeafP(x, h * 0.08, l) | ~1: LeafP(x, h * 0.28, l * 0.9) | ~1: LeafP(x, h * 0.48, l * 0.8) | ~1: Pe(1, x, h * 0.66, 0.036, 1, 0, l * 0.9) }
+LeafP(x, y, l) --> Split(Z) { ~1: Pe(2, x, y, 0.036, 0.88, 0.47, l) | ~1: Pe(3, x, y, 0.039, 0.88, -0.47, l) }

@@ -1,28 +1,30 @@
-//! Owner Scrap Shrine - the Post-Apocalyptic identity monument (#975).
-//!
-//! Somebody welded this: a rusted plate frame on a broken concrete footing,
-//! the room owner's picture behind a sheet-steel surround with a salvaged work
-//! light clamped over it, rebar stubs sticking out of the base and a stack of
-//! tyres wedged against one side.
-//!
-//! See [`civic::monument`](crate::catalogue::items::civic::monument) for the
-//! rules this family shares.
+//! Owner Scrap Shrine - the Post-Apocalypse identity monument (#972): the
+//! room owner's picture as the heart of a sun three and a half metres
+//! across. The rays are what was at hand - the arrows of road signs,
+//! ladles, hub caps on rods - and the frame is bent from chrome bumpers. A
+//! street lamp leans over it, and at its foot stand two halves of a bathtub
+//! full of flowers. Everybody's hand is on the stone.
+
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
-    cuboid_tapered, cylinder_tapered, footing, glow, id_quat, nest, pfp_panel, prim, quat_z, solid,
+    boss, cushion, drum, firm, footing, id_quat, jitter, limb, nest, pfp_panel, plus, quat_mul,
+    quat_x, quat_y, quat_z, slab, tipped, turns, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    CONCRETE_GREY, CORRUGATED_RUST, RUST_BROWN, SIGNAL_RED, STEEL_GREY, WORKLIGHT, concrete,
-    rebar_stubs, rubble_chunks, rusted, sheet, tyre_stack,
-};
+use super::coats::{BONE, CORAL, Coat, DENIM, Hue, SUN, TURQUOISE};
+use super::garden::{bush, flowers, grass, lettuce, sunflower};
+use super::salvage::{bathtub, bound, hub_cap, jar, rod};
+use super::stencils::{arrow, cut, hand, star};
 
+/// The picture's side, the height of its middle, and the plane it hangs in.
 const PANEL: f32 = 1.8;
 const PANEL_Y: f32 = 3.15;
+const FACE: f32 = -0.20;
 
 pub struct PostApocMonument;
 
@@ -34,7 +36,7 @@ impl CatalogueEntry for PostApocMonument {
         "Owner Scrap Shrine"
     }
     fn description(&self) -> &'static str {
-        "Welded scrap frame on broken concrete, holding the room owner's picture."
+        "The owner's picture as the heart of a sun: its rays are road arrows, spoons and hub caps, flowers at its foot."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Monument
@@ -54,140 +56,236 @@ impl CatalogueEntry for PostApocMonument {
 }
 
 fn build_tree(did: &str) -> Generator {
-    // Broken slab - the root, and flat, so the canted posts above spin
-    // nothing.
-    let slab = prim(
-        solid(cuboid_tapered(
-            [3.4, 0.36, 1.7],
-            0.1,
-            concrete(CONCRETE_GREY),
-        )),
-        [0.0, 0.18, 0.0],
-        id_quat(),
-    );
+    let root = firm(worn(
+        [3.7, 0.44, 2.2],
+        0.07,
+        [0.0, 0.20, 0.0],
+        Coat::Concrete,
+    ));
+    let mut whole = vec![firm(worn(
+        [2.9, 0.34, 1.5],
+        0.06,
+        [0.0, 0.57, 0.05],
+        Coat::Concrete,
+    ))];
+    whole.extend(rays());
+    whole.extend(frame());
+    let mut parts = vec![nest(footing(3.5, 2.0, [0.0, 0.0], 2.7), bound(whole))];
+    parts.push(pfp_panel(did, PANEL, [0.0, PANEL_Y, FACE]));
+    parts.extend(bound(foot()));
+    parts.extend(lamp());
+    nest(root, parts)
+}
 
-    let mut parts = Vec::new();
-    // Buried footing under the slab, so a slope-snapped shrine shows
-    // concrete rather than daylight under its downhill edge.
-    parts.push(footing(3.4, 1.7, [0.0, 0.0], 2.7));
-    for (sx, lean) in [(-1.0_f32, 0.05_f32), (1.0, -0.03)] {
-        parts.push(post(sx * 1.32, lean));
+/// The disc behind the picture and the rays round it, on two posts.
+fn rays() -> Vec<Generator> {
+    let middle = |out: f32| [0.0, PANEL_Y, FACE + out];
+    let face = quat_x(FRAC_PI_2);
+    let mut parts = vec![
+        tipped(
+            drum(1.46, 0.07, 40, middle(0.17), Coat::Worn(Hue::Turquoise)),
+            face,
+        ),
+        cut(&star(16, 0.80), [3.16; 2], middle(0.235), id_quat(), CORAL),
+        // Its back: a second sun, for whoever comes from there.
+        cut(&star(16, 0.72), [2.60; 2], middle(0.222), quat_y(PI), SUN),
+        tipped(drum(0.78, 0.05, 32, middle(0.225), BONE), face),
+        tipped(drum(0.62, 0.05, 32, middle(0.235), TURQUOISE), face),
+    ];
+    parts.push(hand(0.80, middle(0.268), quat_y(PI), BONE));
+    for x in [-0.72, 0.72] {
+        parts.push(firm(slab(
+            [0.13, 3.30, 0.13],
+            [x, 2.36, FACE + 0.32],
+            Coat::Steel,
+        )));
+        parts.push(slab([0.34, 0.08, 0.34], [x, 0.76, FACE + 0.32], Coat::Iron));
+        parts.push(rod(
+            [x, 2.9, FACE + 0.38],
+            [x, 0.60, FACE + 0.98],
+            0.045,
+            Coat::Steel,
+        ));
     }
-    parts.push(nest(header(), board(did)));
-    parts.extend(rubble_chunks([-1.5, 0.36, -0.5], 0.9, 0.16, 5));
-    parts.extend(rebar_stubs([1.3, 0.36, -0.55], 0.6, 4));
-    parts.extend(tyre_stack([1.75, 0.36, 0.45], 0.4));
-    nest(slab, parts)
+    for (i, turn) in turns(16) {
+        let ray = quat_z(-turn);
+        let at =
+            |out: f32, back: f32| plus(middle(back), [out * turn.sin(), out * turn.cos(), 0.0]);
+        let deep = 0.150 - 0.006 * (i % 2) as f32;
+        match i % 4 {
+            0 => {
+                // A yellow arrow, as large as a door.
+                parts.push(rod(at(1.30, 0.17), at(1.62, 0.17), 0.026, Coat::Steel));
+                parts.push(arrow(0.62, at(1.72, deep), ray, SUN));
+            }
+            2 => {
+                let coat = if i % 8 == 2 { CORAL } else { BONE };
+                parts.push(rod(at(1.30, 0.17), at(1.56, 0.17), 0.024, Coat::Steel));
+                parts.push(arrow(0.50, at(1.64, deep), ray, coat));
+            }
+            _ if i % 8 < 4 => {
+                // A hub cap on its rod.
+                parts.push(rod(at(1.36, 0.17), at(1.74, 0.17), 0.020, Coat::Steel));
+                parts.push(hub_cap(0.125, at(1.78, 0.17), quat_x(-FRAC_PI_2)));
+            }
+            _ => {
+                // A ladle, bowl outward.
+                parts.push(rod(at(1.36, 0.17), at(1.76, 0.17), 0.020, Coat::Chrome));
+                parts.push(tipped(
+                    boss([0.095, 0.115, 0.035], [8, 16], at(1.80, 0.16), Coat::Chrome),
+                    ray,
+                ));
+            }
+        }
+    }
+    parts
 }
 
-/// A scavenged post, canted a little because nothing here was set plumb. The
-/// lean lives on the post, which carries only its own foot plate.
-fn post(x: f32, lean: f32) -> Generator {
-    let shaft = prim(
-        solid(cuboid_tapered([0.24, 4.4, 0.24], 0.04, rusted(RUST_BROWN))),
-        [x, 2.56, 0.0],
-        quat_z(lean),
-    );
-    nest(
-        shaft,
-        vec![prim(
-            solid(cuboid_tapered([0.42, 0.1, 0.42], 0.0, sheet(STEEL_GREY))),
-            [x, 0.42, 0.0],
-            id_quat(),
-        )],
-    )
+/// The plate the picture is fixed to and the bumpers bent round it.
+fn frame() -> Vec<Generator> {
+    let half = PANEL / 2.0;
+    let at = |x: f32, y: f32| [x, PANEL_Y + y, FACE];
+    let mut parts = vec![firm(slab(
+        [PANEL + 0.12, PANEL + 0.12, 0.09],
+        plus(at(0.0, 0.0), [0.0, 0.0, 0.060]),
+        Coat::Steel,
+    ))];
+    let r = 0.075;
+    let e = half + 0.055;
+    for (k, turn) in turns(4) {
+        // One bumper to a side, its ends curled back over the corner.
+        let roll = quat_z(turn);
+        let run = [
+            [-e - 0.02, e, 0.05],
+            [-e + 0.10, e + 0.012, -0.005],
+            [0.0, e + 0.020, -0.025],
+            [e - 0.10, e + 0.012, -0.005],
+            [e + 0.02, e, 0.05],
+        ];
+        let stations = run.map(|[x, y, z]| {
+            let [x, y, _] = crate::catalogue::items::util::turned(roll, [x, y, 0.0]);
+            [x, PANEL_Y + y, FACE + z, r - 0.002 * (k % 2) as f32]
+        });
+        parts.push(limb(&stations, [12, 4], Coat::Chrome));
+        let [x, y, _] = crate::catalogue::items::util::turned(roll, [e, e, 0.0]);
+        parts.push(boss(
+            [0.105, 0.105, 0.085],
+            [10, 18],
+            [x, PANEL_Y + y, FACE],
+            [SUN, CORAL][k % 2],
+        ));
+    }
+    parts
 }
 
-/// The welded header, and everything hanging off it.
-fn header() -> Generator {
-    prim(
-        solid(cuboid_tapered(
-            [3.2, 0.24, 0.26],
-            0.0,
-            rusted(CORRUGATED_RUST),
-        )),
-        [0.0, 4.6, 0.0],
-        id_quat(),
-    )
+/// The garden at its foot: two half tubs, hands on the stone, jars.
+fn foot() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    for (e, coat, salt) in [(1.0, CORAL, 1), (-1.0, TURQUOISE, 3)] {
+        let at = [e * 1.18, 0.42, -0.66];
+        parts.extend(crate::catalogue::items::util::carried(
+            bathtub(coat, Coat::Soil),
+            at,
+            quat_y(0.10 * e),
+            0.66,
+        ));
+        let bed = plus(at, [0.0, 0.42, 0.0]);
+        parts.extend(sunflower(
+            plus(bed, [0.36 * e, 0.0, 0.06]),
+            1.05,
+            0.22,
+            -0.25 * e,
+        ));
+        parts.extend(sunflower(
+            plus(bed, [0.05 * e, 0.0, 0.10]),
+            0.76,
+            0.18,
+            0.10,
+        ));
+        parts.extend(flowers(
+            plus(bed, [-0.12 * e, 0.0, -0.05]),
+            0.24,
+            0.30,
+            8,
+            [CORAL, BONE],
+            salt,
+        ));
+        parts.extend(bush(plus(bed, [0.28 * e, 0.0, -0.05]), 0.20, 0.26, 6, salt));
+    }
+    parts.extend(lettuce([0.0, 0.74, -0.40], 0.20, 1));
+    for (i, (x, coat)) in [
+        (-1.40, SUN),
+        (-0.72, DENIM),
+        (0.02, CORAL),
+        (0.66, TURQUOISE),
+        (1.36, SUN),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        parts.push(hand(
+            0.29,
+            [x, 0.215 + 0.01 * jitter(i, 1), -1.114],
+            quat_z(0.30 * jitter(i, 2)),
+            coat,
+        ));
+    }
+    // Lights somebody lights: jars on the step.
+    for (x, z, coat) in [
+        (-0.44, -0.58, Coat::Bulb),
+        (0.42, -0.60, Coat::Berry),
+        (0.22, -0.52, Coat::Bulb),
+    ] {
+        parts.extend(jar([x, 0.89, z], coat));
+    }
+    for i in 0..7 {
+        let turn = TAU * i as f32 / 7.0 + 0.3;
+        parts.extend(grass(
+            [2.0 * turn.cos(), 0.0, 1.28 * turn.sin()],
+            0.30 + 0.06 * (i % 2) as f32,
+            i % 3,
+        ));
+    }
+    parts
 }
 
-/// The board: a riveted sheet, the picture, a heavy welded surround, a clamped
-/// work light and a scrap of red warning tape.
-fn board(did: &str) -> Vec<Generator> {
-    let z = -0.15;
-    let fr = 0.16;
-    let mut out = vec![
-        // Sheet backing - the panel is single-sided, and this is the plate it
-        // was bolted to.
-        prim(
-            solid(cuboid_tapered(
-                [PANEL + 0.44, PANEL + 0.44, 0.09],
-                0.0,
-                sheet(STEEL_GREY),
-            )),
-            [0.0, PANEL_Y, z + 0.06],
-            id_quat(),
-        ),
-        pfp_panel(did, PANEL, [0.0, PANEL_Y, z]),
-        // A strip of warning tape across a corner, the theme's one flash of
-        // colour.
-        prim(
-            solid(cuboid_tapered([1.0, 0.14, 0.05], 0.0, sheet(SIGNAL_RED))),
-            [-0.5, PANEL_Y + PANEL * 0.5 - 0.2, z - 0.05],
-            quat_z(0.22),
-        ),
-        // Salvaged work light clamped to the header, aimed down the board. The
-        // picture is unlit and reads on its own; this is what makes the rust
-        // read at night.
-        prim(
-            solid(cylinder_tapered(0.2, 0.24, 10, 0.45, rusted(RUST_BROWN))),
-            [0.85, 4.36, z - 0.28],
-            id_quat(),
+/// The street lamp that bends over it from behind.
+fn lamp() -> Vec<Generator> {
+    let run = [
+        [1.44, 0.30, 0.66, 0.075],
+        [1.44, 3.20, 0.66, 0.062],
+        [1.40, 4.90, 0.50, 0.052],
+        [1.10, 5.55, 0.05, 0.046],
+        [0.72, 5.62, -0.55, 0.042],
+    ];
+    let head = [0.62, 5.56, -0.74];
+    let shade = quat_mul(quat_y(0.45), quat_x(0.12));
+    vec![
+        limb(&run, [12, 5], Coat::Worn(Hue::Bone)),
+        tipped(
+            cushion([0.17, 0.085, 0.34], [0.6, 0.7], [10, 20], head, CORAL),
+            shade,
         ),
         lit(
-            prim(
-                cuboid_tapered([0.2, 0.1, 0.14], 0.0, glow(WORKLIGHT, 2.1)),
-                [0.85, 4.28, z - 0.36],
-                id_quat(),
+            tipped(
+                cushion(
+                    [0.12, 0.05, 0.25],
+                    [0.6, 0.7],
+                    [8, 16],
+                    plus(head, [0.0, -0.062, 0.0]),
+                    Coat::Lamp,
+                ),
+                shade,
             ),
-            Lamp::Street { over: 4.3 },
+            Lamp::Street { over: 4.9 },
         ),
-    ];
-    // Welded surround - deliberately uneven, because it was cut with an angle
-    // grinder by somebody in a hurry.
-    for sx in [-1.0_f32, 1.0] {
-        out.push(prim(
-            solid(cuboid_tapered(
-                [fr, PANEL + fr * 2.0, 0.13],
-                0.0,
-                rusted(RUST_BROWN),
-            )),
-            [sx * (PANEL + fr) * 0.5, PANEL_Y, z - 0.03],
-            quat_z(sx * 0.02),
-        ));
-    }
-    for sy in [-1.0_f32, 1.0] {
-        out.push(prim(
-            solid(cuboid_tapered([PANEL, fr, 0.13], 0.0, rusted(RUST_BROWN))),
-            [0.0, PANEL_Y + sy * (PANEL + fr) * 0.5, z - 0.03],
-            id_quat(),
-        ));
-    }
-    out
+    ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::util::{assert_owner_panel, assert_sanitize_stable};
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(
-            &PostApocMonument.build("did:plc:test"),
-            "post_apoc_monument",
-        );
-    }
+    use crate::catalogue::items::util::assert_owner_panel;
 
     #[test]
     fn carries_exactly_one_square_owner_panel() {

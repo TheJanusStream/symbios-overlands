@@ -50,8 +50,6 @@ pub mod fx;
 mod growth;
 mod ornament;
 
-use crate::catalogue::items::util::{cuboid_tapered, id_quat, prim, quat_z};
-use crate::pds::{Generator, SovereignMaterialSettings};
 use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the high-magic kit - wizard towers and crystal
@@ -64,39 +62,6 @@ pub(super) const FANTASY_BAND: ProsperityBand =
 /// Prosperity band for the hedge-magic kit - the destitute end of the theme,
 /// never picked for a modest or affluent fantasy room.
 pub(super) const FANTASY_POOR: ProsperityBand = ProsperityBand::only(ProsperityTier::Poor);
-
-/// A cluster of glowing rune strokes standing proud of a stone face - a
-/// central stave crossed by a couple of angled branches, the Elder-Futhark
-/// look. Thin, saturated strokes on dark stone *read*, where a single flat
-/// glowing panel over-brightens and washes to a pale blank. `center` is the
-/// face-centre world position (its Z already nudged proud of the wall), `h`
-/// the rune height. Returns the strokes for an `assemble` list. The Fantasy set
-/// has runes of its own (`ornament::rune`); the Alien Monolithic theme carves these.
-pub(super) fn rune_marks(
-    center: [f32; 3],
-    h: f32,
-    mat: SovereignMaterialSettings,
-) -> Vec<Generator> {
-    let [cx, cy, cz] = center;
-    let t = h * 0.13; // stroke thickness
-    let mut v = vec![
-        // Central stave.
-        prim(
-            cuboid_tapered([t, h, t * 0.7], 0.0, mat.clone()),
-            [cx, cy, cz],
-            id_quat(),
-        ),
-    ];
-    // Two angled branches off the stave (the ᚠ / ᚱ look).
-    for (dy, s) in [(h * 0.26, 1.0_f32), (-h * 0.06, 1.0_f32)] {
-        v.push(prim(
-            cuboid_tapered([h * 0.42, t, t * 0.7], 0.0, mat.clone()),
-            [cx + h * 0.2 * s, cy + dy, cz],
-            quat_z(-0.55 * s),
-        ));
-    }
-    v
-}
 
 #[cfg(test)]
 mod tests;

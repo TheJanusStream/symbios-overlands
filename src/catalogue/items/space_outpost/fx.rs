@@ -1,6 +1,6 @@
-//! Space-Outpost "bring-it-to-life" helpers: a thin drift of regolith dust,
-//! and two spatial-audio patches - a steady reactor hum for the habitat dome
-//! and a pulsing radio static for the comms dish.
+//! What moves the air over the colony: the smoke of a camp's stove, and its
+//! sounds - a steady hum from the dome's tower, radio static from the dish,
+//! the ping of a beacon, the hiss of a door's seal, a garden's pump.
 //!
 //! Particle emitters are returned as [`Generator`] nodes (a
 //! `GeneratorKind::ParticleSystem`) positioned in the prop's world frame,
@@ -17,7 +17,7 @@ use bevy_symbios_audio::{
 
 use crate::catalogue::items::fx::{Emitter, node, patch, wired};
 use crate::pds::{
-    EmitterShape, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig, SovereignPuffConfig,
+    EmitterShape, Fp, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig, SovereignPuffConfig,
     SovereignTextureConfig,
 };
 
@@ -25,29 +25,29 @@ use crate::pds::{
 // Particle emitters
 // ---------------------------------------------------------------------------
 
-/// A thin veil of rust-grey regolith dust skating low across the ground on
-/// the thin wind - the restless surface of the outpost world.
-pub(super) fn regolith_dust(pos: [f32; 3], seed: u64) -> Generator {
+/// Thin pale smoke from the pipe of a small stove.
+pub(super) fn stove_smoke(pos: [f32; 3], seed: u64) -> Generator {
     Emitter {
-        shape: EmitterShape::Box {
-            half_extents: Fp3([4.0, 0.15, 4.0]),
+        shape: EmitterShape::Cone {
+            half_angle: Fp(0.15),
+            height: Fp(0.2),
         },
-        rate: 7.0,
+        rate: 5.0,
         burst: 0,
-        max: 60,
-        life: (2.5, 5.0),
-        speed: (0.4, 1.0),
-        gravity: 0.02,
-        accel: [0.5, 0.04, 0.1],
-        drag: 0.6,
-        size: (0.2, 1.0),
-        start_color: [0.62, 0.50, 0.44, 0.2],
-        end_color: [0.66, 0.54, 0.48, 0.0],
+        max: 30,
+        life: (2.0, 4.0),
+        speed: (0.5, 0.9),
+        gravity: -0.04,
+        accel: [0.25, 0.15, 0.05],
+        drag: 0.5,
+        size: (0.18, 0.85),
+        start_color: [0.80, 0.77, 0.72, 0.42],
+        end_color: [0.86, 0.84, 0.80, 0.0],
         blend: ParticleBlendMode::Alpha,
         sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
-            seed: (seed ^ 0x5EA0_0700) as u32,
-            color_base: Fp3([0.68, 0.56, 0.50]),
-            color_shadow: Fp3([0.44, 0.34, 0.30]),
+            seed: (seed ^ 0x5EA0_0900) as u32,
+            color_base: Fp3([0.82, 0.79, 0.74]),
+            color_shadow: Fp3([0.52, 0.49, 0.46]),
             ..Default::default()
         }),
     }

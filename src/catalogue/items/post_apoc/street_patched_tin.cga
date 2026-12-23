@@ -1,0 +1,14 @@
+// Freight containers set in a front, windows cut in them: read after
+// street_patched.cga by the buildings that name it (street_patched.rs).
+
+// -- a container the scope's size and p proud of the wall, ribbed in tin c --
+Tin(c, p) --> when(c == 0): Mat("TinT") TinX(0, p) | when(c == 1): Mat("TinS") TinX(3, p) | when(c == 2): Mat("TinC") TinX(1, p) | else: Mat("TinB") TinX(2, p)
+TinX(t, p) --> Split(X) { .14: Rail(t, p) | ~1: TinY(t, p) | .14: Rail(t, p) }
+TinY(t, p) --> Split(Y) { .14: Rail(t, p) | .72: Sheet(p) | 1.5: TinW(t, p) | ~1: Sheet(p) | .14: Rail(t, p) }
+Rail(t, p) --> Extrude(WallD + p + .05) K(t, 3)
+Sheet(p) --> Extrude(WallD + p) I("Wall")
+TinW(t, p) --> when(scope.x < 4): Split(X) { ~1: Sheet(p) | 1.5: Hole(t, p) | ~1: Sheet(p) } | else: Split(X) { ~1: Sheet(p) | 1.5: Hole(t, p) | ~1.2: Sheet(p) | 1.5: Hole(t, p) | ~1: Sheet(p) }
+Hole(t, p) --> Extrude(.001) Split(Z) { ~1: HoleG(p) | ~1: B(t, -.07, -.02, WallD + p - .01, .08, 1.54, .06) | ~1: B(t, scope.x - .01, -.02, WallD + p - .01, .08, 1.54, .06) | ~1: HoleD(p) }
+HoleG(p) --> Translate(0, 0, p) Size(scope.x, scope.y, 0) Glazing
+HoleD(p) --> Translate(0, 0, p) HoleE
+HoleE --> 40% Boxy(1, 1.5) | 30% Boxy(0, 1.5) | 30% T(3, -.15, 1.35, WallD + .02, 1.8, .04, .8, .25)

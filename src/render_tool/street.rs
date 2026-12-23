@@ -83,8 +83,8 @@ pub(super) fn catalogue_generator(
 /// `--street-rules`' file where one is given - to the street conventions at
 /// its kind's sampled fits and `--street-fit`'s, each at its own grammar
 /// seed and the check's others, and whether its faces fight or its parts
-/// float at its smallest and largest fits. Prints each fault under the fit
-/// and seed it is found at; `false` when there is one.
+/// float at any of them. Prints each fault under the fit and seed it is
+/// found at; `false` when there is one.
 pub(super) fn street_check(
     slug: &str,
     street_fit: Option<&str>,
@@ -121,7 +121,7 @@ pub(super) fn street_check(
             );
         }
     }
-    for fit in [fits[0], fits[1]] {
+    for &fit in &fits {
         for &seed in &seeds {
             report("faces and parts", fit, seed, whole(spec, &rules, fit, seed));
         }

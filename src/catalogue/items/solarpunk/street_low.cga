@@ -1,105 +1,41 @@
-// The solarpunk theme's low building (#1598): a row of green-roofed
-// cottages, or - where it trades - a greenhouse market. See street_low.rs
-// for the building, and catalogue::items::street for the conventions and
-// for what is declared ahead of these rules and after them.
+// The Solarpunk low building (street_low.rs): cottages where it houses
+// people - k 0 under gables of turf, 1 under one roof of scales - and a
+// greenhouse market where it trades, 2 plastered or 3 in larch. h is its
+// walls' height, p the wall that stands over it, w and d its width and
+// depth. i is the look, one of six: see street_petal.rs for why it hangs on
+// the fit. A cottage is four metres wide.
 
-const WallD = 0.34
-const PaneSet = 0.12
-const PlinthH = 0.6
-const StepH = 0.5
-const RoofH = 1.0
-// A cottage's width along the street: a lot holds as many as fit.
-const CottageW = 5.2
+Lot --> Look((floor(rand(0, 6)) + Frontage / 4 + Depth + Storeys * 3) % 6, GroundH + FloorH * (Storeys - 1))
+Look(i, h) --> Extrude(h + 0.3) Wash(i % 2 + 2 * Trade, i % 3, h, 0.3)
 
-Lot --> when(Trade == 1): Market | else: Terrace
-// Party walls: the sides, the full depth, turning the corners.
-PartyIn --> Translate(0, 0, -WallD) Wall
-Greens --> 50% Mat("Leaf") Green | 30% Mat("Crop") Green | 20% Mat("Bloom") Green
-Green --> I("Green")
-Step --> Extrude(WallD + 0.3) Mat("Lime") I("Trim")
-DoorLeaf --> Extrude(WallD - 0.16) Mat("Door") I("Door")
-PlainWall --> I("Wall")
-// A planter before a plinth: a box of greens on the pavement.
-PlinthPlanter --> Extrude(WallD + 0.6) Split(Z) { WallD: PlainWall | ~1: Planter }
-Planter --> Split(Y) { 0.4: PlanterBox | ~1: Greens }
-PlanterBox --> Mat("Frame") I("Planter")
+FrontI(k, p) --> when(k > 1): Translate(0, 0, -WallD) Mark(p) | else: Translate(0, 0, -WallD) Repeat(X, scope.x * 4 / Frontage - 0.02) { Cott(p) }
+Mark(p) --> when(Storeys < 2): Split(Y) { ~1: MarkG | p: Wall } | else: Split(Y) { GroundH: MarkG | ~1: Run(2.2, 0) | p: Wall }
+MarkG --> Split(X) { ~1: Shops | 2.6: Door | ~1: Shops }
+Cott(p) --> Dye((split.i + Frontage / 4 + Storeys) % 3, p)
+Dye(b, p) --> when(b == 0): Mat("Cream") CottB(p) | when(b == 1): Mat("Blush") CottB(p) | else: Mat("Sage") CottB(p)
+CottB(p) --> when(Storeys < 2): Split(Y) { ~1: CottG | p: Wall } | else: Split(Y) { GroundH: CottG | ~1: Run(2.2, 0) | p: Wall }
+CottG --> Split(X) { ~1: Wall | 1: CottD | 0.5: Wall | 1.2: SashC(1) | ~1: Wall }
+CottD --> Extrude(0.001) Split(Z) { ~1: CottE | ~1: CottF }
+CottE --> Size(scope.x, scope.y, 0) Split(Y) { 0.5: Step | 2.1: Dr | ~1: Wall }
+CottF --> Translate(0.5, 0, WallD) Split(Z) { ~1: BA(-0.63, 0.45, -0.04, 0.14, 2.2, 0.16) | ~1: BA(0.49, 0.45, -0.04, 0.14, 2.2, 0.16) | ~1: BH(-0.76, 2.58, -0.05, 1.52, 0.15, 0.42) | ~1: Pe(0, 0, 2.71, 0.145, 1, 0, 0.84) | ~1: Pe(1, 0, 2.71, 0.115, 0.89, 0.46, 0.76) | ~1: Pe(1, 0, 2.71, 0.118, 0.89, -0.46, 0.76) | ~1: Lamp(-0.86) }
 
-// -- 1. The cottages: cob, lime or larch rolled once, a sod roof --
-Terrace --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Walls
-Walls --> 40% Mat("Cob") Cottages | 30% Mat("Lime") Cottages | 30% Mat("Larch") Cottages
-Cottages --> when(Storeys == 1): Split(Y) { GroundH: CotGround | RoofH: CotRoof }
-    | else: Split(Y) { GroundH: CotGround | ~1: CotUpper | RoofH: CotRoof }
-CotGround --> Comp(Faces) { Front: CotFrontInset | Back: CotRearInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-CotFrontInset --> Split(X) { WallD: NIL | ~1: CotFrontIn | WallD: NIL }
-CotFrontIn --> Translate(0, 0, -WallD) Repeat(X, CottageW) { Cottage }
-// Each cottage: a round-headed window, a door under a planted hood, a
-// rain barrel beside the door.
-Cottage --> Split(X) { ~1: Wall | 1.3: CotWindow | 0.6: Wall | 1.1: CotDoor | 0.75: BarrelStrip
-    | ~1: Wall }
-CotWindow --> Split(Y) { 0.9: Wall | 1.2: Glazing | 0.3: ArchHead | ~1: Wall }
-ArchHead --> Split(X) { 0.22: Wall | ~1: Glazing | 0.22: Wall }
-CotDoor --> Split(Y) { StepH: Step | 2.1: DoorLeaf | 0.12: HoodSlab | 0.3: HoodGreen
-    | ~1: Wall }
-HoodSlab --> Extrude(WallD + 0.5) Mat("Frame") I("Trim")
-HoodGreen --> Extrude(WallD + 0.5) Split(Z) { WallD: PlainWall | ~1: Greens }
-BarrelStrip --> Extrude(WallD + 0.7) Split(Z) { WallD: PlainWall | ~1: BarrelSlot }
-BarrelSlot --> Split(X) { 0.05: NIL | ~1: BarrelCol | 0.05: NIL }
-BarrelCol --> Split(Y) { 0.35: NIL | 0.9: Barrel | ~1: NIL }
-Barrel --> Mat("Frame") I("Barrel")
-CotRearInset --> Split(X) { WallD: NIL | ~1: CotRearIn | WallD: NIL }
-CotRearIn --> Translate(0, 0, -WallD) Repeat(X, 2.6) { CotRearBay }
-CotRearBay --> Split(X) { ~1: Wall | 1.2: CotRearWindow | ~1: Wall }
-CotRearWindow --> Split(Y) { 0.9: Wall | 1.4: Glazing | ~1: Wall }
-// A timber storey over the cottages: two windows to each.
-CotUpper --> Mat("Larch") Comp(Faces) { Front: CotUpInset | Back: CotUpInset
-    | Left: PartyIn | Right: PartyIn | Top: NIL | Bottom: NIL }
-CotUpInset --> Split(X) { WallD: NIL | ~1: CotUpIn | WallD: NIL }
-CotUpIn --> Translate(0, 0, -WallD) Repeat(X, 2.6) { CotUpBay }
-CotUpBay --> Split(X) { ~1: Wall | 1.2: CotUpWindow | ~1: Wall }
-CotUpWindow --> Split(Y) { 0.8: Wall | 1.3: Glazing | ~1: Wall }
-// A sod roof along the street, its gable ends the party walls.
-CotRoof --> Roof(Gable, 35, overhang=0, ridge=X) { Slope: Sod | GableEnd: CotGable }
-// Cottage by cottage, a panel set into the sod, or sod alone.
-Sod --> Repeat(X, CottageW) { SodBay }
-SodBay --> 55% Split(X) { ~1: SodPart | 2.4: PanelCol | ~1: SodPart } | 45% SodPart
-PanelCol --> Split(Y) { ~1: SodPart | ~1.4: Panel | ~1: SodPart }
-SodPart --> Mat("Sod") I("Roof")
-Panel --> Mat("PV") I("PV")
-CotGable --> I("Wall")
+// -- what stands on the walls --
+Art(k, h, w) --> when(k > 1): Split(Z) { ~1: BC(0, h - 0.03, 0, w, 0.2, 0.07) | ~1: Crown(w / 2, h + 0.3, 1.8) } | when(k == 1): Split(Z) { ~1: BH(0, h - 0.02, 0, w, 0.24, 0.3) | ~1: Eyes(h, w) } | else: Rows(h, w)
+Eyes(h, w) --> Size(w, 1, 0.001) Repeat(X, 3.99) { EyeB(h) }
+EyeB(h) --> Crown(scope.x / 2, h + 0.27, 1.2)
+Rows(h, w) --> Size(w, 1, 0.001) Repeat(X, 3.99) { RowA(h) }
+RowA(h) --> Split(Z) { ~1: RowB((split.i + Frontage / 4 + Storeys) % 3, h) | ~1: RowC(scope.x / 2, h, (split.i + Storeys) % 2) }
+RowB(b, h) --> when(b == 0): Mat("Cream") RowR(h) | when(b == 1): Mat("Blush") RowR(h) | else: Mat("Sage") RowR(h)
+RowR(h) --> Translate(0.14, h + 0.3, -Depth) Size(scope.x - 0.28, 1, Depth) Roof(Gable, 50, overhang=0, ridge=Z) { Slope: Turf | GableEnd: Gab }
+RowC(x, h, j) --> Split(Z) { ~1: R(0.16, h + 0.2, 0.05, x, h + 2.72, 0.05, 0.08) | ~1: R(2 * x - 0.16, h + 0.2, 0.053, x, h + 2.72, 0.053, 0.08) | ~1: RowS(x, h, j)
+    | ~1: Pe(1, x, h + 2.6, 0.06, 1, 0, 0.9) | ~1: Tufts(x, h + 2.6) | ~1: RowZ(x, h) | ~1: RowK(-0.7, h + 0.25, x) | ~1: RowK(-Depth * 0.4, h + 0.25, x) }
+RowS(x, h, j) --> when(j == 0): Sun(x, h + 1.08, 0.02, 0.62) | else: Fan(x, h + 0.62, 0.02, 1.05)
+RowZ(x, h) --> Translate(0, h + 0.6, -Depth) Split(Z) { ~1: RowY(x) | ~1: RowX(x) }
+RowY(x) --> Mat("Ash") A(x, 0, -0.012, 0.8)
+RowX(x) --> Mat("Amb") A(x, 0.05, -0.035, 0.68)
+RowK(z, y, x) --> Split(Z) { ~1: KM(0.05, y, z, 1.2, 1.1) | ~1: KL(2 * x - 1.25, y, z + 0.1, 1.2, 1) }
 
-// -- 2. The greenhouse market: tall glass between timber posts, crates of
-// greens under a green canopy, a glass roof along the street --
-Market --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Mat("Frame") MarketMass
-MarketMass --> when(Storeys == 1): Split(Y) { GroundH: MarketGround | RoofH: GlassRoof }
-    | else: Split(Y) { GroundH: MarketGround | ~1: Gallery | RoofH: GlassRoof }
-MarketGround --> Comp(Faces) { Front: MarketFace | Back: MarketRearInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-MarketFace --> Split(Y) { 2.85: MarketInset | 0.16: Canopy | ~1: ClerestoryInset }
-Canopy --> Extrude(1.4) Mat("Sod") I("Canopy")
-MarketInset --> Split(X) { WallD: NIL | ~1: MarketIn | WallD: NIL }
-MarketIn --> Translate(0, 0, -WallD) Split(X) { ~1: MarketRun | 1.6: MarketDoor | ~1: MarketRun }
-MarketRun --> Repeat(X, 2.4) { MarketBay }
-MarketBay --> Split(X) { 0.16: MarketPost | ~1: MarketWindow | 0.16: MarketPost }
-MarketPost --> Extrude(WallD + 0.1) I("Frame")
-MarketWindow --> Split(Y) { PlinthH: PlinthPlanter | ~1: ShopGlazing }
-MarketDoor --> Split(X) { 0.16: MarketPost | ~1: DoorCol | 0.16: MarketPost }
-DoorCol --> Split(Y) { StepH: Step | 2.2: DoorLeaf | ~1: ShopGlazing }
-ClerestoryInset --> Split(X) { WallD: NIL | ~1: ClerestoryIn | WallD: NIL }
-ClerestoryIn --> Translate(0, 0, -WallD) Repeat(X, 1.6) { ClerestoryBay }
-ClerestoryBay --> Split(X) { 0.12: MarketPost | ~1: ShopGlazing }
-MarketRearInset --> Split(X) { WallD: NIL | ~1: MarketRearIn | WallD: NIL }
-MarketRearIn --> Translate(0, 0, -WallD) Repeat(X, 2.4) { MarketRearBay }
-MarketRearBay --> Split(X) { ~1: Wall | 1.6: MarketRearWindow | ~1: Wall }
-MarketRearWindow --> Split(Y) { 0.9: Wall | 1.8: ShopGlazing | ~1: Wall }
-// A gallery over the market: one ribbon of windows.
-Gallery --> Comp(Faces) { Front: GalleryInset | Back: GalleryInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-GalleryInset --> Split(X) { WallD: NIL | ~1: GalleryIn | WallD: NIL }
-GalleryIn --> Translate(0, 0, -WallD) Split(Y) { 0.8: Wall | 1.5: Ribbon | ~1: Wall }
-Ribbon --> Repeat(X, 1.6) { RibbonBay }
-RibbonBay --> Split(X) { 0.14: MarketPost | ~1: Glazing }
-// The glass roof, its gable ends the party walls.
-GlassRoof --> Roof(Gable, 30, overhang=0, ridge=X) { Slope: GlassSlope | GableEnd: Gable }
-GlassSlope --> Mat("GlassRoof") I("Glasshouse")
-Gable --> I("Wall")
+// -- the roof --
+Top(k, h, p, w, d) --> when(k == 0): BS(0.2, h - 0.05, 0.2 - d, w - 0.4, 0.3, d - 0.4) | when(k == 1): Steep(h + p, w, d, 44)
+    | else: Split(Z) { ~1: Flat(h, p, w, d) | ~1: Glas(w / 2, h + 0.05, -min(d / 2, 4.2), w - 2.3, min(d - 2.4, 5)) | ~1: Field(0.8, h + 0.1, -0.9, w - 1.6) }
+RearC(h, i) --> Split(Z) { ~1: Vine(scope.x - 2.6, 0, 0, 1.8, h * 0.85) | ~1: BH(scope.x / 2 - 1.2, 0.03, -0.05, 2.4, 0.77, 0.6) | ~1: KM(scope.x / 2 - 1.2, 0.7, 0.3, 2.4, 0.9) | ~1: KP(scope.x / 2 - 1.2, 0.72, 0.4, 2.4, 0.6) | ~1: Fan(scope.x / 2, h - 1.3, 0.018, 1.1) }

@@ -1,0 +1,53 @@
+
+// The block round the whale (#972): see holo_billboard.rs for the building
+// and street_market.cga and its sisters for the shapes, openings and the hall
+// read ahead of these rules, towers.cga for the frame. Its lot is 13.2 m
+// each way.
+//
+// A market hall, two slim towers on its sides, and a great box laid over
+// them: the hole they leave is nine metres wide and goes right through.
+
+const Fl = 3
+
+Whole --> Extrude(.001) Split(Z) { ~1:Hall(0,.3,-.3,12.6,12.6) | ~1:Twr(0,.5,2.5) | ~1:Twr(1,10.2,2.5) | ~1:Lid(.2,-.2,12.8,12.8) | ~1:Pool | ~1:Top }
+
+// -- a tower: a capsule hung on every second storey --
+Twr(k,x,w) --> Mat("Petrol") Translate(x,9,-12.7) Size(w,Fl*5,12.2) Comp(Faces) { Back: TwF(k) | Front: TwF(k+1) | Left: TwS(1-k) | Right: TwS(k) | Top: NIL | Bottom: NIL }
+TwF(k) --> Repeat(Y,Fl) { TwC(k) }
+TwC(k) --> TwD((split.i+k)%2,split.i%3)
+TwD(j,c) --> when(j == 0): Extrude(.001) Split(Z) { ~1:TwW | ~1:Pod(c,scope.x,scope.y) } | else: Translate(0,0,-WallD) Split(X) { ~1:Wall | 1.3: TwO | ~1:Wall }
+TwW --> Translate(0,0,-WallD) Size(scope.x,scope.y,0) Wall
+TwO --> Split(Y) { .7: Wall | .1: Sill | 1.6: Glazing | ~1:Wall }
+// its flank: k is 1 to the outside, 0 to the hole
+TwS(k) --> Extrude(.001) Split(Z) { ~1:TwR | ~1:TwA(k,scope.x) }
+TwR --> Translate(0,0,-WallD) Size(scope.x,scope.y,0) Split(X) { WallD: NIL | ~1:TwRows | WallD: NIL }
+TwRows --> Repeat(X,3.8) { TwRow }
+TwRow --> Split(X) { ~1:Wall | 1.5: TwRowC | ~1:Wall }
+TwRowC --> Repeat(Y,Fl) { TwO }
+TwA(k,w) --> when(k == 1): Split(Z) { ~1:Pipes(w*.34,.05,.19,Fl*5-.2) | ~1:Balc(w*.55,Fl+.24,3,0) | ~1:Balc(w*.55,Fl*3+.24,3,1) | ~1:Cool(w*.12,Fl*2+.3,0) } | else: Row(.8,Fl*5-.1,.4,w-1.6,2.6,.24)
+
+// -- the box over them --
+Lid(x,z,w,d) --> Split(Z) { ~1:BS(x-.12,23.7,z-d-.12,w+.24,.4,d+.24) | ~1:BR(x-.05,24.1,z-d-.05,w+.1,.1,d+.1) | ~1:LidW(x,z,w,d) }
+LidW(x,z,w,d) --> Mat("Mint") Translate(x,24,z-d) Size(w,6.8,d) Comp(Faces) { Back: LidF(0) | Front: LidF(1) | Left: LidS | Right: LidS | Top: NIL | Bottom: NIL }
+LidF(k) --> Extrude(.001) Split(Z) { ~1:LidR | ~1:LidA(k) }
+LidR --> Translate(0,0,-WallD) Size(scope.x,scope.y,0) Split(X) { WallD: NIL | ~1:LidC | WallD: NIL }
+LidS --> Translate(0,0,-WallD) Split(X) { .8: Wall | ~1:LidC | .8: Wall }
+LidC --> Repeat(X,3) { LidB }
+LidB --> Split(X) { ~1:Wall | 1.6: LidO | ~1:Wall }
+LidO --> Split(Y) { .3: Wall | 2: Glazing | .12: Hood | .88: Wall | 2: Glazing | .12: Hood | ~1:Wall }
+LidA(k) --> Translate(WallD,0,0) Size(scope.x-.8,6,.001) Repeat(Y,3) { LidL(k) }
+LidL(k) --> LidM(k+split.i)
+LidM(j) --> Repeat(X,3) { LidN(j) }
+LidN(j) --> LidO2((split.i*3+j)%4,split.i+j)
+LidO2(q,i) --> when(q == 3): Cool(scope.x/2-.43,.12,0) | else: Balc(scope.x/2-1.1,.26,2.2,i)
+
+// -- the floor of the hole: a garden round the water the whale has left --
+Pool --> Split(Z) { ~1:PoolD | ~1:PoolW | ~1:BR(4,9,-10,5.2,.42,.3) | ~1:BR(4,9,-3.4,5.2,.42,.3) | ~1:BR(3.9,8.98,-9.98,.3,.42,6.86) | ~1:BR(9,8.98,-9.98,.3,.42,6.86) | ~1:Hdg(3.4,9.05,-.8,6.4) | ~1:Hdg(3.4,9.05,-12.2,6.4) | ~1:RlX(3,9.05,-.35,7.2) | ~1:RlX(3,9.05,-12.55,7.2) }
+PoolD --> Mat("Deck") B(3,8.95,-12.7,7.2,.1,12.2)
+PoolW --> Split(Z) { ~1:PoolB | ~1:PoolL(4.3,-9.7,4.6,.12) | ~1:PoolL(4.3,-3.52,4.6,.12) | ~1:PoolL(4.3,-9.58,.12,6.06) | ~1:PoolL(8.78,-9.58,.12,6.06) }
+PoolB --> Mat("Black") B(4.2,9.02,-9.8,4.8,.24,6.5)
+PoolL(x,z,w,d) --> Mat("Cyan") B(x,9.2,z,w,.1,d)
+
+// -- the roof --
+Top --> Split(Z) { ~1:TopD | ~1:RlX(.4,31,-.4,12.4) | ~1:RlX(.4,31,-12.8,12.4) | ~1:RlZ(.4,31,-.4,12.4) | ~1:RlZ(12.8,31,-.4,12.4) | ~1:Tank(3,31,-9) | ~1:Hut(6.6,31,-10.6,4) | ~1:Garden(1.2,31,-4.6,5,3) | ~1:Pav(7.2,31,-4.9,4.6,3.6) | ~1:Mast(11.8,31,-11.6,6) }
+TopD --> Mat("Deck") B(.3,30.75,-12.9,12.6,.25,12.6)

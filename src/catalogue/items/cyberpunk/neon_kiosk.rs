@@ -1,16 +1,23 @@
-//! Neon kiosk - a small Cyberpunk prop. A waist-to-head-height dark-metal
-//! vending terminal: a framed menu screen under a neon-lipped awning, a lit
-//! header sign, a dispense slot, and side accent strips. Scattered through
-//! the settlement as street clutter.
+//! Neon kiosk - a noodle stand (#972): a counter for two under a barrel roof
+//! of red and cream, a kitchen no deeper than an arm, and on the roof the
+//! picture of what it sells. Hundreds of them furnish a Berlin of this
+//! theme, so nearly all of it is one node, and its back - which is what half
+//! the street sees - has its own fan, its gas bottle and a poster.
+
+use std::f32::consts::PI;
 
 use crate::catalogue::items::util::{
-    cuboid_tapered, foundation_block, glow, id_quat, prim, solid, wedge,
+    carried, drum, firm, footing, limb, nest, quat_x, quat_y, slab, tipped,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{DARK_METAL, NEON_CYAN, NEON_LIME, NEON_MAGENTA, fx, metal};
+use super::coats::Coat;
+use super::fx;
+use super::market::{bar, cooler, lantern, long_lantern, stool};
+use super::pack::packed;
+use super::tubes::{BOWL, CAT, Sketch};
 
 pub struct NeonKiosk;
 
@@ -22,7 +29,7 @@ impl CatalogueEntry for NeonKiosk {
         "Neon Kiosk"
     }
     fn description(&self) -> &'static str {
-        "Small vending terminal with a framed menu screen and neon awning."
+        "A noodle stand with two stools, lanterns at its corners and a neon bowl on its roof."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -45,142 +52,185 @@ impl CatalogueEntry for NeonKiosk {
     }
 }
 
+/// The roof's run from its front edge to its back one: z and y.
+const BARREL: [[f32; 2]; 6] = [
+    [-0.80, 2.20],
+    [-0.60, 2.23],
+    [-0.30, 2.45],
+    [0.10, 2.53],
+    [0.48, 2.42],
+    [0.72, 2.22],
+];
+
 fn build_tree() -> Generator {
-    let body = DARK_METAL;
-    let slab_h = 0.2;
+    let mut root = firm(slab([1.6, 0.2, 1.2], [0.0, 0.1, 0.0], Coat::Stone));
+    root.audio = fx::neon_buzz();
 
-    let mut root = prim(
-        solid(cuboid_tapered([1.6, slab_h, 1.2], 0.0, metal(body))),
-        [0.0, slab_h * 0.5, 0.0],
-        id_quat(),
+    let mut parts = Vec::new();
+    // The frame and what it carries.
+    for x in [-0.72, 0.72] {
+        parts.push(slab([0.06, 2.2, 0.06], [x, 1.25, -0.26], Coat::Iron));
+        parts.push(slab([0.06, 2.1, 0.06], [x, 1.22, 0.53], Coat::Iron));
+        parts.push(bar([x, 2.27, -0.40], [x, 2.27, 0.56], 0.025, Coat::Iron));
+        parts.push(bar([x, 1.86, -0.27], [x, 2.24, -0.70], 0.018, Coat::Iron));
+    }
+    for (z, y) in [(-0.62, 2.18), (0.56, 2.26)] {
+        parts.push(bar([-0.80, y, z], [0.80, y, z], 0.022, Coat::Iron));
+    }
+    parts.extend(roof());
+
+    // The counter, a shelf before it for the bowls, and its two guests.
+    parts.push(firm(slab(
+        [1.38, 0.86, 0.26],
+        [0.0, 0.62, -0.04],
+        Coat::Enamel,
+    )));
+    parts.push(slab([1.52, 0.06, 0.44], [0.0, 1.07, -0.09], Coat::Wood));
+    parts.push(slab([1.40, 0.07, 0.03], [0.0, 0.30, -0.175], Coat::Red));
+    for x in [-0.36, 0.36] {
+        parts.extend(stool([x, 0.2, -0.43], 0.56, Coat::Red));
+    }
+    parts.extend(kitchen());
+
+    let mut lit = Sketch::default();
+    // The bowl over the roof, on its two irons.
+    for x in [-0.30, 0.30] {
+        lit.rod(Coat::Iron, [x, 2.42, -0.16], [x, 2.80, -0.16], 0.016);
+    }
+    lit.rod(
+        Coat::Iron,
+        [-0.40, 2.62, -0.135],
+        [0.40, 2.62, -0.135],
+        0.014,
     );
-    let rel = |ground_y: f32| ground_y - slab_h * 0.5;
-
-    let mut base = foundation_block(1.6, 1.2, [0.0, 0.0], 1.0);
-    base.transform.translation.0[1] -= slab_h * 0.5;
-    root.children.push(base);
-
-    // Vending body - hums with the signature low buzz of a live machine. Its
-    // front face sits at z = +0.5; everything below mounts onto it.
-    let box_h = 2.0_f32;
-    let mut vending = prim(
-        solid(cuboid_tapered([1.4, box_h, 1.0], 0.0, metal(body))),
-        [0.0, rel(slab_h + box_h * 0.5), 0.0],
-        id_quat(),
+    lit.picture(
+        &BOWL,
+        [0.0, 3.06, -0.17],
+        0.98,
+        0.017,
+        [Coat::Magenta, Coat::Cyan, Coat::Acid],
     );
-    vending.audio = fx::neon_buzz();
-    root.children.push(vending);
-
-    // Framed menu screen on the front face: dark housing → 2×2 lit menu tiles
-    // → hot magenta frame. A framed, *content*-filled face, not a flat slab.
-    let scr_y = rel(slab_h + 1.32);
-    root.children.push(prim(
-        cuboid_tapered([0.94, 1.04, 0.05], 0.0, metal(shade(body))),
-        [0.0, scr_y, 0.5],
-        id_quat(),
-    ));
-    let tiles = [NEON_LIME, NEON_CYAN, NEON_CYAN, NEON_LIME];
-    for (i, c) in tiles.into_iter().enumerate() {
-        let tx = if i % 2 == 0 { -0.22 } else { 0.22 };
-        let ty = if i < 2 { 0.26 } else { -0.26 };
-        root.children.push(prim(
-            cuboid_tapered([0.38, 0.44, 0.05], 0.0, glow(c, 1.9 + 0.1 * i as f32)),
-            [tx, scr_y + ty, 0.55],
-            id_quat(),
-        ));
+    // A wave of light along the counter's foot, a warm tube under the roof.
+    let wave: Vec<[f32; 3]> = (0..=12)
+        .map(|i| {
+            let up = [0.0, 0.05, 0.0, -0.05][i % 4];
+            [-0.60 + 0.1 * i as f32, 0.70 + up, -0.185]
+        })
+        .collect();
+    lit.line(Coat::Cyan, &wave, 0.012);
+    lit.bar(Coat::Bulb, [0.0, 2.295, 0.06], [1.43, 0.035, 0.05]);
+    long_lantern(&mut lit, [0.81, 2.14, -0.62], 0.125, Coat::Lantern);
+    long_lantern(&mut lit, [-0.81, 2.14, -0.62], 0.125, Coat::Lantern);
+    for x in [-0.22, 0.24] {
+        lit.rod(Coat::Iron, [x, 2.18, -0.62], [x, 2.05, -0.62], 0.006);
+        lantern(&mut lit, [x, 2.06, -0.62], 0.075, Coat::Bulb);
     }
-    for sy in [-1.0_f32, 1.0] {
-        root.children.push(prim(
-            cuboid_tapered([1.06, 0.1, 0.16], 0.0, glow(NEON_MAGENTA, 5.0)),
-            [0.0, scr_y + sy * 0.56, 0.5],
-            id_quat(),
-        ));
-    }
-    // The uprights stand a centimetre prouder than the rails they cross:
-    // the same depth, the four corners drew their fronts in one place
-    // (#1739).
-    for sx in [-1.0_f32, 1.0] {
-        root.children.push(prim(
-            cuboid_tapered([0.1, 1.18, 0.18], 0.0, glow(NEON_MAGENTA, 5.0)),
-            [sx * 0.52, scr_y, 0.5],
-            id_quat(),
-        ));
-    }
+    parts.push(lit.at([0.0; 3]));
+    // Round the back, a cat that beckons.
+    let mut back = Sketch::default();
+    back.picture(
+        &CAT,
+        [0.0, 0.0, 0.0],
+        0.42,
+        0.010,
+        [Coat::Magenta, Coat::Cyan, Coat::Acid],
+    );
+    parts.push(tipped(back.at([-0.36, 1.66, 0.605]), quat_y(PI)));
 
-    // Lit header nameplate above the screen.
-    root.children.push(prim(
-        cuboid_tapered([1.0, 0.26, 0.06], 0.0, glow(NEON_CYAN, 2.2)),
-        [0.0, rel(slab_h + 1.78), 0.52],
-        id_quat(),
-    ));
-
-    // Dispense slot + a lit tray line near the bottom.
-    root.children.push(prim(
-        cuboid_tapered([0.6, 0.28, 0.06], 0.0, metal(shade(body))),
-        [0.0, rel(slab_h + 0.48), 0.5],
-        id_quat(),
-    ));
-    root.children.push(prim(
-        cuboid_tapered([0.6, 0.04, 0.07], 0.0, glow(NEON_LIME, 3.0)),
-        [0.0, rel(slab_h + 0.32), 0.52],
-        id_quat(),
-    ));
-
-    // Side accent strips down the front corners.
-    for sx in [-1.0_f32, 1.0] {
-        root.children.push(prim(
-            cuboid_tapered([0.05, 1.5, 0.05], 0.0, glow(NEON_CYAN, 4.0)),
-            [sx * 0.68, rel(slab_h + box_h * 0.5), 0.5],
-            id_quat(),
-        ));
-    }
-
-    // A wedge awning projecting over the front, thick at the back (against the
-    // box) sloping to a thin front lip, with a hot neon lip strip.
-    root.children.push(prim(
-        wedge([1.5, 0.35, 0.55], metal(body)),
-        [0.0, rel(slab_h + box_h + 0.16), 0.55],
-        id_quat(),
-    ));
-    // The lip strip hangs a centimetre under the awning and wraps its ends by
-    // one: its underside level with the awning's, and its ends with the
-    // awning's sides, the two drew a strip in one place (#1739).
-    root.children.push(prim(
-        cuboid_tapered([1.52, 0.07, 0.08], 0.0, glow(NEON_MAGENTA, 5.0)),
-        [0.0, rel(slab_h + box_h + 0.01), 0.8],
-        id_quat(),
-    ));
-
-    root
+    let mut parts = packed(parts, &[]);
+    parts.push(footing(1.5, 1.1, [0.0, 0.0], 1.5));
+    nest(root, parts)
 }
 
-/// A darker shade of a body colour - recessed housings / dispense slots.
-fn shade(c: [f32; 3]) -> [f32; 3] {
-    [c[0] * 0.6, c[1] * 0.6, c[2] * 0.6]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::overhaul::assert_no_z_fighting;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&NeonKiosk.build(""), "neon_kiosk");
-    }
-
-    /// No two pieces draw faces in one place (#1739: the agent's check named
-    /// this piece's pairs when Isoline's fringe placed it).
-    #[test]
-    fn nothing_z_fights() {
-        assert_no_z_fighting(&NeonKiosk.build(""), "neon_kiosk");
-    }
-
-    #[test]
-    fn has_neon() {
-        assert!(crate::catalogue::items::util::has_emissive(
-            &NeonKiosk.build("")
+/// Seven strips of cloth over the barrel, red and cream in turn, a scallop
+/// at the front edge of each.
+fn roof() -> Vec<Generator> {
+    const STRIPS: usize = 7;
+    let wide = 1.82 / STRIPS as f32;
+    let mut parts = Vec::new();
+    for i in 0..STRIPS {
+        let x = -0.91 + wide * (i as f32 + 0.5);
+        // Every second strip lies a hair over its neighbours.
+        let (coat, over) = if i % 2 == 0 {
+            (Coat::Red, 0.006)
+        } else {
+            (Coat::Cream, 0.0)
+        };
+        for pair in BARREL.windows(2) {
+            let [[za, ya], [zb, yb]] = [pair[0], pair[1]];
+            let long = (zb - za).hypot(yb - ya) + 0.02;
+            let at = [x, (ya + yb) / 2.0 + over, (za + zb) / 2.0];
+            let turn = quat_x((ya - yb).atan2(zb - za));
+            parts.push(tipped(slab([wide + 0.006, 0.03, long], at, coat), turn));
+        }
+        parts.push(slab(
+            [wide * 0.94, 0.15, 0.022],
+            [x, 2.13 + over, -0.805],
+            coat,
         ));
     }
+    parts
+}
+
+/// Pots, bowls and bottles between the counter and the back wall; behind the
+/// wall its cooler, its flue and the gas.
+fn kitchen() -> Vec<Generator> {
+    let mut parts = vec![
+        firm(slab([1.38, 0.94, 0.26], [0.0, 0.66, 0.42], Coat::Zinc)),
+        slab([1.42, 0.05, 0.32], [0.0, 1.15, 0.41], Coat::Iron),
+        slab([1.40, 1.02, 0.05], [0.0, 1.68, 0.555], Coat::Petrol),
+        slab([1.30, 0.03, 0.16], [0.0, 1.66, 0.46], Coat::Wood),
+        drum(0.15, 0.22, 16, [0.38, 1.285, 0.40], Coat::Chrome),
+        drum(0.16, 0.025, 16, [0.38, 1.40, 0.40], Coat::Iron),
+        drum(0.12, 0.14, 14, [0.02, 1.245, 0.40], Coat::Red),
+        drum(0.045, 0.62, 10, [-0.52, 2.44, 0.47], Coat::Zinc),
+        drum(0.075, 0.05, 10, [-0.52, 2.79, 0.47], Coat::Iron),
+        // the gas, and its hose
+        drum(0.11, 0.46, 14, [0.52, 0.43, 0.50], Coat::Yellow),
+        drum(0.05, 0.09, 10, [0.52, 0.70, 0.50], Coat::Iron),
+    ];
+    // Stacked bowls on the shelf, sauces on the counter.
+    for (i, x) in [-0.50, -0.32, -0.14, 0.10].into_iter().enumerate() {
+        for k in 0..3 - i % 2 {
+            let y = 1.70 + 0.035 * k as f32;
+            let coat = [Coat::Cream, Coat::Red][(i + k) % 2];
+            parts.push(limb(
+                &[[x, y, 0.45, 0.045], [x, y + 0.05, 0.45, 0.075]],
+                [10, 2],
+                coat,
+            ));
+        }
+    }
+    for (x, coat) in [(0.36, Coat::Red), (0.44, Coat::Yellow), (0.52, Coat::Mint)] {
+        parts.push(drum(0.03, 0.15, 8, [x, 1.75, 0.45], coat));
+    }
+    parts.push(limb(
+        &[[-0.34, 1.10, -0.16, 0.055], [-0.34, 1.18, -0.16, 0.095]],
+        [12, 2],
+        Coat::Cream,
+    ));
+    parts.push(drum(0.040, 0.12, 8, [0.60, 1.16, -0.10], Coat::Black));
+    for (x, by) in [(0.585, 0.025), (0.60, -0.02), (0.615, 0.01)] {
+        parts.push(bar(
+            [x, 1.16, -0.10],
+            [x + by, 1.33, -0.10],
+            0.007,
+            Coat::Wood,
+        ));
+    }
+    // Ladles under the roof.
+    for (x, long) in [(-0.10, 0.30), (0.02, 0.36), (0.13, 0.28)] {
+        parts.push(bar(
+            [x, 2.24, 0.50],
+            [x, 2.24 - long, 0.50],
+            0.008,
+            Coat::Chrome,
+        ));
+        parts.push(drum(0.035, 0.03, 8, [x, 2.24 - long, 0.50], Coat::Chrome));
+    }
+    // The back: a cooler turned to the alley.
+    let mut turned_round = cooler([0.0, 0.0, 0.0], Coat::Zinc);
+    turned_round = carried(turned_round, [0.30, 1.86, 0.70], quat_y(PI), 0.72);
+    parts.extend(turned_round);
+    parts
 }

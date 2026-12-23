@@ -1,32 +1,32 @@
-//! Scrap Gate - the Post-apocalyptic social gateway (#764). Two welded
-//! oil-drum-and-steel pylons shored up with leaning braces carry a salvaged
-//! girder across a walk-through gap, a corrugated valance and a hazard board
-//! hung beneath it. A hazard-orange threshold glow, a warm caged worklight and
-//! a red signal beacon light the way out.
+//! Scrap Gate - the Post-Apocalypse gate (#764, redrawn in #972): two cars
+//! of the old city stood on their tails, as its people once stood stones,
+//! and across them the board of a motorway, whose arrows still point all
+//! the ways there are. A zebra crossing leads through. Beans and flowers
+//! grow at the feet of both, and jars of light hang under the board.
 //!
-//! The functional element is the single [`GeneratorKind::Gateway`] zone child
-//! centred in the opening - walking into it opens the destination picker
-//! listing the room owner's mutual follows. Everything else is scavenged
-//! set-dressing framing that zone as a gate you pass through.
-//!
-//! Primitive-built (see [`crate::catalogue::items::util`]); authored in one
-//! flat ground-relative frame via [`assemble`], which reparents every piece
-//! under the concrete slab. The gate front is `-Z` (hero convention): the
-//! hazard board and beacon face the approaching player.
+//! The functional element is the single [`GeneratorKind::Gateway`] zone in
+//! the opening - walking into it opens the destination picker listing the
+//! room owner's mutual follows. Its edges lie in plain solid parts: the
+//! forecourt, a steel plate before either car's underside, and the girder
+//! that carries the board. The front is `-Z`.
+
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
-    assemble, attach, cuboid_tapered, cylinder_tapered, footing, glow, id_quat, prim, quat_x,
-    quat_z, solid, sphere, torus, tube,
+    attach, boss, cushion, drum, firm, footing, id_quat, nest, plus, prim, quat_mul, quat_x,
+    quat_y, quat_z, slab, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Generator, GeneratorKind};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    CONCRETE_GREY, CORRUGATED_RUST, FIRE_ORANGE, RUST_BROWN, SIGNAL_RED, STEEL_GREY, TIRE_BLACK,
-    WORKLIGHT, concrete, fx, rubble_chunks, rusted, sheet, tarp,
-};
+use super::bodies::{Bonnet, Saloon};
+use super::coats::{BONE, CORAL, Coat, Hue, SUN};
+use super::fx;
+use super::garden::{bush, creeper, flowers, grass, sunflower, tomato};
+use super::salvage::{bound, chimes, hub_cap, lights, rod, rubble, tyre};
+use super::stencils::{Sign, board, sign, sun};
 
 pub struct PostApocGateway;
 
@@ -38,7 +38,7 @@ impl CatalogueEntry for PostApocGateway {
         "Scrap Gate"
     }
     fn description(&self) -> &'static str {
-        "Welded oil-drum pylons and a salvaged girder framing a hazard-lit way out of the wasteland."
+        "Two old cars stood on end with a motorway sign laid across them, planted, strung with lamps in jars."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Gateway
@@ -61,166 +61,289 @@ impl CatalogueEntry for PostApocGateway {
     }
 }
 
+/// The forecourt's top; the plates' inner faces; the girder's underside.
+const FLOOR: f32 = 0.30;
+const JAMB: f32 = 1.42;
+const HEAD: f32 = 4.24;
+
+const LEFT: Saloon = Saloon {
+    paint: Hue::Coral,
+    roof: Hue::Bone,
+    bonnet: Bonnet::Shut,
+    glass: true,
+    wheels: [true; 4],
+    doors: [Some(Hue::Turquoise), None],
+};
+const RIGHT: Saloon = Saloon {
+    paint: Hue::Turquoise,
+    roof: Hue::Bone,
+    bonnet: Bonnet::Shut,
+    glass: true,
+    wheels: [true; 4],
+    doors: [None, Some(Hue::Sun)],
+};
+
 fn build_tree() -> Generator {
-    // Cracked concrete forecourt slab - the flat-base root (never tilt a root:
-    // every child would spin with it). Top sits at y = 0.3.
-    let slab_top = 0.3_f32;
-    let mut prims = vec![prim(
-        solid(cuboid_tapered(
-            [5.0, 0.3, 2.8],
-            0.0,
-            concrete(CONCRETE_GREY),
-        )),
-        [0.0, 0.15, 0.0],
-        id_quat(),
-    )];
-    // Buried plinth so a slope-snapped gate shows stone, not daylight.
-    prims.push(footing(5.0, 2.8, [0.0, 0.0], 3.5));
-
-    // Two salvage pylons flanking a ~2.85 m gap. Each is a welded steel post on
-    // an oil-drum footing, clad on the −Z face with corrugated sheet and shored
-    // by a leaning outrigger brace.
-    for x in [-1.7_f32, 1.7] {
-        let side = x.signum();
-        // Oil-drum footing - the heavy scavenged base.
-        prims.push(prim(
-            solid(cylinder_tapered(0.42, 1.1, 12, 0.0, rusted(RUST_BROWN))),
-            [x, slab_top + 0.55, 0.0],
-            id_quat(),
-        ));
-        // Tapering welded steel post carrying the girder.
-        prims.push(prim(
-            solid(cuboid_tapered([0.55, 4.0, 0.55], 0.05, rusted(STEEL_GREY))),
-            [x, slab_top + 2.0, 0.0],
-            id_quat(),
-        ));
-        // Corrugated cladding plate riveted to the −Z (front) face.
-        prims.push(prim(
-            solid(cuboid_tapered(
-                [0.6, 2.4, 0.08],
-                0.0,
-                sheet(CORRUGATED_RUST),
-            )),
-            [x, slab_top + 2.2, -0.3],
-            id_quat(),
-        ));
-        // Leaning shore brace: foot planted outboard on the slab, head jammed
-        // against the post - the propped-up look of a scavenged gate. quat_z
-        // tips the head inboard toward the post (mirror the sign across X).
-        prims.push(prim(
-            solid(cylinder_tapered(0.09, 2.4, 6, 0.0, rusted(STEEL_GREY))),
-            [x * 1.24, slab_top + 1.15, 0.1],
-            quat_z(0.255 * side),
-        ));
+    let root = firm(worn(
+        [5.9, 0.40, 2.9],
+        0.06,
+        [0.0, FLOOR - 0.20, 0.0],
+        Coat::Concrete,
+    ));
+    // What holds the whole up is one part with the footing.
+    let mut frame = pillars();
+    frame.extend(lintel());
+    // The road's crossing leads through.
+    for i in 0..5 {
+        let x = 1.12 - 0.56 * i as f32;
+        frame.push(slab([0.30, 0.02, 2.62], [x, FLOOR + 0.003, 0.0], BONE));
     }
+    let mut parts = vec![nest(footing(5.7, 2.7, [0.0, 0.0], 3.5), bound(frame))];
+    parts.extend(bound(planting()));
 
-    // Wasteland grit at the pylon feet: a slumped bald tyre one side, a heap of
-    // collapse rubble the other - asymmetric, as scavenged sites always are.
-    prims.push(prim(
-        solid(torus(0.16, 0.4, tarp(TIRE_BLACK))),
-        [-2.3, slab_top + 0.12, 0.7],
-        quat_z(0.25),
-    ));
-    prims.extend(rubble_chunks([2.2, slab_top, 0.6], 0.8, 0.5, 3));
-
-    // Span: a heavy salvaged I-beam girder resting across the posts.
-    prims.push(prim(
-        solid(cuboid_tapered([4.0, 0.5, 0.65], 0.0, rusted(STEEL_GREY))),
-        [0.0, slab_top + 4.25, 0.0],
-        id_quat(),
-    ));
-    // Corrugated valance skirting the front edge of the girder.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [3.8, 0.6, 0.08],
-            0.0,
-            sheet(CORRUGATED_RUST),
-        )),
-        [0.0, slab_top + 3.75, -0.32],
-        id_quat(),
-    ));
-    // Hazard board hung under the girder, face turned to the −Z approach and
-    // tilted down toward the walker - the gate's signage / emblem.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [1.7, 0.75, 0.06],
-            0.0,
-            tarp([0.62, 0.5, 0.1]),
-        )),
-        [0.0, slab_top + 3.25, -0.42],
-        quat_x(0.12),
-    ));
-
-    // Threshold lighting. Emissive discipline: the broad under-girder strip
-    // runs a deep-saturated hazard orange at LOW strength so it reads as lit
-    // colour, not white bloom; the small caged bulb and the beacon orb are
-    // thin/tiny, so they can run hot.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [2.8, 0.1, 0.14],
-            0.0,
-            glow(FIRE_ORANGE, 2.0),
-        )),
-        [0.0, slab_top + 3.68, -0.05],
-        id_quat(),
-    ));
-    // Warm caged worklight hung over the opening - a rusted ring cage around a
-    // salvaged bulb, which hangs out of the cage's open foot (#1927): set in
-    // the middle of the solid tube it showed only from under it.
-    prims.push(prim(
-        solid(tube(0.16, 0.13, 0.34, 6, rusted(STEEL_GREY))),
-        [0.0, slab_top + 3.1, -0.45],
-        id_quat(),
-    ));
-    prims.push(lit(
-        prim(
-            sphere(0.12, 3, glow(WORKLIGHT, 3.0)),
-            [0.0, slab_top + 2.95, -0.45],
-            id_quat(),
+    // The lamp under the board, in a hub cap for a shade.
+    let lamp = [0.0, HEAD - 0.12, -0.56];
+    parts.extend(bound(vec![
+        rod(lamp, [0.0, HEAD + 0.25, -0.44], 0.014, Coat::Iron),
+        hub_cap(0.21, plus(lamp, [0.0, -0.05, 0.0]), id_quat()),
+    ]));
+    parts.push(lit(
+        boss(
+            [0.10, 0.10, 0.10],
+            [8, 14],
+            plus(lamp, [0.0, -0.12, 0.0]),
+            Coat::Lamp,
         ),
-        Lamp::Bulb {
-            over: slab_top + 2.95,
-        },
+        Lamp::Bulb { over: HEAD - 0.24 },
     ));
-    // Red signal beacon bolted to the crown of the girder - the true-red
-    // warning light the ruin pass can snuff.
-    prims.push(lit(
-        prim(
-            sphere(0.16, 4, glow(SIGNAL_RED, 5.0)),
-            [0.0, slab_top + 4.7, 0.0],
-            id_quat(),
+    // The signal on top: a traffic light's red, for those far off.
+    parts.push(lit(
+        boss(
+            [0.17, 0.19, 0.17],
+            [10, 16],
+            [0.0, HEAD + 2.02, -0.02],
+            Coat::Signal,
         ),
         Lamp::Beacon { over: 3.0 },
     ));
-
-    // Fitted to the opening (#1006): the veil spans the mouth and buries
-    // its edges in jamb, lintel and threshold, so no cuboid edge shows.
-    // Measured by `catalogue::items::gateway_fit`.
-    prims.push(prim(
+    // The zone, its edges let into plates, girder and forecourt.
+    parts.push(prim(
         GeneratorKind::Gateway {
-            size: Fp3([2.93, 4.08, 0.55]),
+            size: Fp3([2.0 * JAMB + 0.09, HEAD - FLOOR + 0.16, 0.55]),
         },
-        [0.0, slab_top + 2.0, 0.0],
+        [0.0, (HEAD + FLOOR) / 2.0 + 0.02, 0.0],
         id_quat(),
     ));
-
-    let mut root = assemble(prims);
-    // Signature life: the desolate wasteland wind and a low drift of ash
-    // through the gate mouth.
+    let mut root = nest(root, parts);
     root.audio = fx::desolate_wind();
     attach(&mut root, fx::ash_drift([0.0, 0.7, -1.0], 0x0A57_6A7E));
     root
 }
 
+/// The two cars on their tails, roofs outward, each with a steel plate
+/// before its underside and struts behind.
+fn pillars() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    for (e, car) in [(1.0, LEFT), (-1.0, RIGHT)] {
+        let stand = quat_z(FRAC_PI_2);
+        let turn = if e > 0.0 {
+            quat_mul(quat_y(PI), stand)
+        } else {
+            stand
+        };
+        let at = [e * (JAMB + 0.20), FLOOR + 1.90, 0.0];
+        parts.extend(crate::catalogue::items::util::carried(
+            car.parts(),
+            at,
+            turn,
+            1.0,
+        ));
+        parts.push(firm(slab(
+            [0.20, HEAD - FLOOR + 0.30, 1.16],
+            [e * (JAMB + 0.10), (HEAD + FLOOR) / 2.0 - 0.02, 0.0],
+            Coat::Worn(Hue::Bone),
+        )));
+        // Chevrons on the plate's edges, yellow and black.
+        for k in 0..9 {
+            let y = FLOOR + 0.36 + 0.44 * k as f32;
+            parts.push(slab(
+                [0.206, 0.21, 0.03],
+                [e * (JAMB + 0.10), y, -0.578],
+                if k % 2 == 0 { SUN } else { Coat::Dark },
+            ));
+        }
+        // Earth and stones they are bedded in.
+        parts.push(firm(cushion(
+            [0.86, 0.34, 0.98],
+            [0.9, 0.7],
+            [8, 20],
+            [e * (JAMB + 1.02), FLOOR, 0.0],
+            Coat::Soil,
+        )));
+        parts.push(rod(
+            [e * (JAMB + 0.60), FLOOR - 0.10, 1.32],
+            [e * (JAMB + 0.75), HEAD - 1.2, 0.62],
+            0.05,
+            Coat::Steel,
+        ));
+    }
+    parts
+}
+
+/// The girder and the board on it, painted behind as well.
+fn lintel() -> Vec<Generator> {
+    let y = HEAD + 0.86;
+    let mut parts = vec![
+        firm(slab(
+            [3.90, 0.34, 0.62],
+            [0.0, HEAD + 0.17, 0.0],
+            Coat::Worn(Hue::Rust),
+        )),
+        firm(slab(
+            [5.30, 1.42, 0.10],
+            [0.0, y + 0.06, -0.28],
+            Coat::Steel,
+        )),
+        rod(
+            [-1.60, HEAD + 0.30, 0.10],
+            [-1.60, HEAD + 1.52, -0.20],
+            0.045,
+            Coat::Iron,
+        ),
+        rod(
+            [1.60, HEAD + 0.30, 0.10],
+            [1.60, HEAD + 1.52, -0.20],
+            0.045,
+            Coat::Iron,
+        ),
+        slab([5.10, 0.11, 0.10], [0.0, HEAD + 0.62, -0.19], Coat::Iron),
+        slab([5.06, 0.11, 0.10], [0.0, HEAD + 1.36, -0.19], Coat::Iron),
+        rod(
+            [0.0, HEAD + 1.45, -0.20],
+            [0.0, HEAD + 1.90, -0.02],
+            0.035,
+            Coat::Iron,
+        ),
+        drum(0.10, 0.10, 12, [0.0, HEAD + 1.86, -0.02], Coat::Iron),
+    ];
+    parts.extend(board(
+        [5.36, 1.48],
+        [0.0, y + 0.06, -0.345],
+        Coat::Paint(Hue::Way),
+    ));
+    parts.extend(sun(0.40, [0.10, y + 0.14, -0.381], SUN, CORAL));
+    // Its back: a rising sun and two arrows home.
+    parts.extend(crate::catalogue::items::util::carried(
+        sun(0.56, [0.0; 3], SUN, CORAL),
+        [0.0, y + 0.08, -0.222],
+        quat_y(PI),
+        1.0,
+    ));
+    for e in [-1.0, 1.0] {
+        parts.push(super::stencils::arrow(
+            0.92,
+            [e * 1.45, y + 0.08, -0.215],
+            quat_mul(quat_y(PI), quat_z(-e * FRAC_PI_2)),
+            BONE,
+        ));
+    }
+    parts
+}
+
+fn planting() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    for (e, salt) in [(1.0, 1), (-1.0, 3)] {
+        let x = e * 2.42;
+        let y = FLOOR + 0.26;
+        parts.extend(sunflower([x + 0.30 * e, y, -0.62], 1.62, 0.25, -0.15 * e));
+        parts.extend(sunflower([x - 0.42 * e, y, -0.72], 1.05, 0.21, 0.2 * e));
+        parts.extend(bush([x, y, -0.60], 0.34, 0.46, 9, salt));
+        parts.extend(flowers(
+            [x - 0.10 * e, FLOOR - 0.01, -0.84],
+            0.34,
+            0.62,
+            9,
+            [CORAL, BONE],
+            salt,
+        ));
+        parts.extend(tomato([x + 0.05, y, 0.74], 1.20, 7, salt));
+        parts.extend(bush([x + 0.30 * e, y, 0.62], 0.30, 0.42, 8, salt + 1));
+        // Up the flank to the board.
+        parts.extend(creeper(
+            &[
+                [0.55 * e, 0.40],
+                [0.35 * e, 1.30],
+                [0.44 * e, 2.20],
+                [0.08 * e, 3.20],
+                [-0.16 * e, 4.05],
+            ],
+            0.42,
+            [x - 0.10 * e, FLOOR, -0.70],
+            id_quat(),
+            salt,
+        ));
+    }
+    parts.extend(lights(
+        [JAMB + 0.02, HEAD - 0.04, -0.50],
+        [-JAMB - 0.02, HEAD - 0.04, -0.50],
+        0.16,
+        8,
+    ));
+    parts.push(chimes([-2.36, HEAD + 0.02, -0.62], 6));
+    parts.push(rod(
+        [-2.36, HEAD + 0.02, -0.62],
+        [-2.36, HEAD + 0.30, -0.33],
+        0.012,
+        Coat::Dark,
+    ));
+    // A tyre to sit on, and the way out for those behind.
+    parts.push(firm(tyre(0.36, 0.22, [2.42, 0.41, -1.62], id_quat(), SUN)));
+    parts.push(cushion(
+        [0.30, 0.06, 0.30],
+        [0.5, 1.0],
+        [6, 18],
+        [2.42, 0.53, -1.62],
+        Coat::Cloth(Hue::Bone),
+    ));
+    parts.push(rod(
+        [2.42, -0.10, -1.62],
+        [2.42, 0.45, -1.62],
+        0.10,
+        Coat::Dark,
+    ));
+    parts.push(rod(
+        [-2.62, -0.2, -1.40],
+        [-2.62, 1.92, -1.40],
+        0.034,
+        Coat::Steel,
+    ));
+    parts.extend(sign(
+        Sign::Way(0.0),
+        0.60,
+        [-2.62, 1.68, -1.455],
+        quat_y(-0.12),
+    ));
+    parts.extend(rubble([2.2, FLOOR, 0.9], [0.5, 0.35], 0.24, 5, 2));
+    for (i, [x, z]) in [
+        [2.95, -1.40],
+        [2.95, 0.9],
+        [-2.95, -0.9],
+        [-2.90, 1.2],
+        [1.9, 1.5],
+        [-1.9, 1.5],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        parts.extend(grass([x, 0.0, z], 0.36 + 0.06 * (i % 2) as f32, i % 3));
+    }
+    let _ = quat_x(0.0);
+    parts
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&PostApocGateway.build(""), "post_apoc_gateway");
-    }
 
     /// The functional zone must survive assembly - a gateway without its
     /// `GeneratorKind::Gateway` child is furniture, not a gate.

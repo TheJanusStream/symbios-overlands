@@ -5,10 +5,10 @@
 //! [`light_disc`](super::light_disc), and lies dark on the
 //! [`glyph_rubble`](super::glyph_rubble).
 //!
-//! The larger pieces keep the kit's [`obsidian`](super::obsidian), whose
-//! base colour multiplies a texture of the same near-black: at a prop's
-//! distance that is flat black. Here the texture alone carries the colour,
-//! so the glass shows its flow bands and its edges catch the light.
+//! The texture alone carries the glass's colour, over a near-white base:
+//! multiplied by a base of the same near-black it is flat black at a prop's
+//! distance. So the glass shows its flow bands and its edges catch the light.
+//! The larger pieces are cut from the same glass ([`cuts`](super::cuts)).
 
 use bevy::math::{Quat, Vec3};
 use std::f32::consts::TAU;
@@ -142,7 +142,7 @@ pub(super) fn ring(
         *minor_resolution = 6;
         // A step of at most 7.5 degrees, and 9 cm on the widest rings.
         let steps = (radius * TAU / 0.09).max(48.0) * (to - from);
-        *major_resolution = (steps.ceil() as u32).max(8);
+        *major_resolution = (steps.ceil() as u32).clamp(8, 128);
     }
     if [from, to] != WHOLE {
         kind = with_cut(kind, [from, to], WHOLE, 0.0);

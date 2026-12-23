@@ -1,0 +1,13 @@
+// Balconies of the years after: read after
+// street_patched.cga by the buildings that name it (street_patched.rs).
+
+// -- a balcony w wide, its floor's top at y, its breastwork of kind i --
+Balc(x, y, w, i) --> Translate(x, y, 0) Split(Z) { ~1: L(3, 0, -.18, -.05, w, .18, 1.3) | ~1: BalF(w, i) | ~1: L(1, .01, -.02, .02, .07, 1.02, 1.17) | ~1: L(1, w - .08, -.02, .02, .07, 1.02, 1.17) | ~1: BalG(w, i) }
+BalF(w, i) --> when(i == 0): BalD(w, 2) | when(i == 1): Quilt(.05, -.12, 1.19, w - .1, 1.1, .62, .5) | else: BalD(w, 0)
+BalD(w, c) --> Split(Z) { ~1: B(3, .04, .96, 1.18, w - .08, .06, .08) | ~1: BalDs(w - .1, c) }
+BalDs(w, c) --> Translate(.05, -.1, 1.22 - WallD) Size(w, 1.1, .001) Repeat(X, .9) { BalDr(c) }
+BalDr(c) --> Pd((split.i + c) % 3, scope.x)
+Pd(c, w) --> Split(Z) { ~1: S(c, w/2, 0, WallD, w - .04, 1.12, 0) | ~1: S(7, w/2, 0, WallD + .008, w - .04, 1.12, 1) }
+BalG(w, i) --> when(i == 0): Split(Z) { ~1: B(5, .1, .7, .84, w - .2, .5, .32) | ~1: Sunf(w*.3, .8, .95, 1.1, .26) | ~1: Sunf(w*.72, .8, .95, .8, .22) }
+    | when(i == 1): Split(Z) { ~1: Umb(2, w/2, 0, .6, 2.3, .95) | ~1: B(5, .1, .7, .9, w - .2, .45, .26) }
+    | else: Split(Z) { ~1: V(.02, -.6, 1.262, w*.6, 1.3) | ~1: B(5, .1, .7, .86, w - .2, .4, .3) | ~1: Umb(1, w*.6, 0, .6, 2.25, .85) }

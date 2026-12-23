@@ -1,0 +1,47 @@
+
+// The helix tower (#972): see data_spire.rs for the building,
+// street_market.cga and its sisters for the shapes and openings read ahead
+// of these rules, towers.cga for the frame. Its lot is 14 m each way.
+//
+// Thirty square floors on one axis, each turned six degrees past the one
+// under it. What a floor keeps on each of its sides - red panels, a hedge,
+// petrol panels, lanterns - climbs the tower as a ribbon, and a tube of neon
+// from corner to corner as a thread. A turn is a quaternion, 1 and the
+// tangent of half its angle about y, here by its series: past a quarter turn
+// the tangent runs off, so the upper half is turned a quarter first.
+
+const Fl = 3.2
+
+Whole --> Extrude(.001) Split(Z) { ~1:Hall(1,1.2,-1.2,11.6,11.6) | ~1:Stem | ~1:Head }
+Stem --> Translate(7,9,-7) Size(1,Fl*30,.001) Repeat(Y,Fl) { Flr }
+Flr --> Trn(split.i)
+Trn(i) --> when(i < 15): TrnA(i,.05236*i) | else: Rotate(1,0,1,0) TrnA(i,.05236*(i-15))
+TrnA(i,t) --> Rotate(1,0,t+t*t*t/3+t*t*t*t*t*2/15+t*t*t*t*t*t*t*17/315,0) Floor(i)
+Floor(i) --> when(i % 10 == 5): Sky | else: Split(Z) { ~1:BS(-6.85,0,-6.85,13.7,.34,13.7) | ~1:Core | ~1:SdA(i) | ~1:SdB(i+2) | ~1:SdC(i+4) | ~1:SdD(i+1) }
+Core --> Mat("Black") B(-5.6,.34,-5.6,11.2,2.86,11.2)
+SdA(i) --> Split(Z) { ~1:Lits(i) | ~1:BR(-6.8,.34,6.74,13.6,.95,.07) | ~1:ThrM }
+SdB(i) --> Rotate(1,0,1,0) Split(Z) { ~1:Lits(i) | ~1:BR(-6.6,.34,6.3,13.2,.4,.46) | ~1:Hedg(-6.4,.7,6.55,12.8) | ~1:Leg }
+SdC(i) --> Rotate(0,0,1,0) Split(Z) { ~1:Lits(i) | ~1:BE(-6.8,.34,6.74,13.6,.95,.07) | ~1:ThrC }
+SdD(i) --> Rotate(1,0,-1,0) Split(Z) { ~1:Lits(i) | ~1:BI(-6.8,1.24,6.72,13.6,.07,.07) | ~1:Rown(-6.6,3.19,6.4,13.2,4.4,.42) | ~1:Leg }
+Lits(i) --> Translate(-5.6,.34,5.6) Size(11.2,2.86,.001) Repeat(X,2.8) { Lit(i) }
+Lit(i) --> LitA((split.i*3+i*5)%7,scope.x)
+LitA(q,w) --> when(q < 4): Mat("RoomLit") B(.18,.3,-.02,w-.36,2.2,.07) | when(q == 4): BZ(.18,.3,-.02,w-.36,2.2,.09) | else: NIL
+Hedg(x,y,z,w) --> Translate(x,y,z) Size(w,1,.001) Repeat(X,1.8) { Bush(.44) }
+// a corner's thread and a corner's red leg, up to where the next floor has it
+ThrC --> Mat("Cyan") R(6.95,0,6.95,7.638,Fl,6.185,.085)
+ThrM --> Mat("Magenta") R(6.95,0,6.95,7.638,Fl,6.185,.085)
+Leg --> Mat("Red") R(6.4,0,6.4,7.034,Fl,5.696,.17)
+// a floor left open: a garden in the air
+Sky --> Split(Z) { ~1:BS(-6.85,0,-6.85,13.7,.34,13.7) | ~1:SkyC | ~1:SkyL | ~1:SkyS(0) | ~1:SkyB | ~1:SkyD | ~1:SkyE }
+SkyC --> Mat("Black") B(-2.6,.34,-2.6,5.2,2.86,5.2)
+SkyL --> Mat("RoomLit") Split(Z) { ~1:B(-2.2,.7,-2.64,4.4,1.9,5.28) | ~1:B(-2.64,.7,-2.2,5.28,1.9,4.4) }
+SkyB --> Rotate(1,0,1,0) SkyS(1)
+SkyD --> Rotate(0,0,1,0) SkyS(0)
+SkyE --> Rotate(1,0,-1,0) SkyS(1)
+SkyS(k) --> Split(Z) { ~1:RlX(-6.7,.34,6.7,13.4) | ~1:Hdg(-5.6,.36,5.4,11.2) | ~1:Rown(-6.4,3.19,6.2,12.8,2.1,.34) | ~1:SkyT(k) }
+SkyT(k) --> when(k == 1): Leg | else: ThrC
+
+// -- the head: a tea house in a garden, and the frame of the moon --
+Head --> Translate(7,105,-7) Split(Z) { ~1:BS(-7.1,0,-7.1,14.2,.4,14.2) | ~1:Pav(-3.4,.4,-2.9,6.8,5.8) | ~1:RlX(-6.9,.4,6.9,13.8) | ~1:RlX(-6.9,.4,-6.9,13.8) | ~1:RlZ(-6.9,.4,6.9,13.8) | ~1:RlZ(6.9,.4,6.9,13.8)
+  | ~1:Hdg(-6,.42,5.6,12) | ~1:Hdg(-6,.42,-5.6,12) | ~1:RI(-5.6,.3,0,-5.2,12,0,.14) | ~1:RI(5.6,.3,0,5.2,12,0,.14) | ~1:Tip2(-5.2) | ~1:Tip2(5.2) }
+Tip2(x) --> Mat("Lantern") C(x,11.9,0,.2,.5,.3)

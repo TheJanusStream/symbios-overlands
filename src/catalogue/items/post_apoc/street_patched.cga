@@ -1,0 +1,87 @@
+// The shapes and openings of the years after, read ahead of every
+// Post-Apocalypse street building's own rules (street_patched.rs,
+// `patched_rules!`).
+//
+// Everything is drawn in the scope of the front (or the back) face: x along
+// it, y up, z out to the street, the building's depth on -z. Such a face is
+// made 1 mm deep (`Extrude(.001)`) and split along that millimetre, so that
+// every child has the whole face: that is how one thing is laid over another
+// here. What extrudes the face again flattens it first (`Size(.., 0)`). A
+// building is sunk 0.35 m into its footing.
+//
+// Names are short, for a record holds 16 KiB of rules: B a box (paint, x, y,
+// z, width, height, depth), L one that nobody walks through, T one tilted to
+// the street, C an upright drum about (x, z) (radius, height, taper), R a rod
+// from point to point, P a plate that faces the street, S a sheet cut to
+// picture p; x is the middle of a drum, a plate and a sheet, y a plate's too. Paints: 0 turquoise, 1 sun, 2 coral, 3 bone, 4 denim, 5 leaves,
+// 6 a sunflower's heart, 7 dark, 8 wood, 9 a lamp, and past that the
+// wall's own. V is a climber hanging, cut from cards of its leaves.
+
+const WallD = .32
+const PaneSet = .13
+
+K(c, m) --> when(c == 0): Mat("Turq") M(m) | when(c == 1): Mat("Sun") M(m) | when(c == 2): Mat("Coral") M(m) | when(c == 3): Mat("White") M(m)
+    | when(c == 4): Mat("Denim") M(m) | when(c == 5): Mat("Leaf") M(m) | when(c == 6): Mat("Seeds") M(m) | when(c == 7): Mat("RoomDark") M(m)
+    | when(c == 8): Mat("Wood") M(m) | when(c == 9): Mat("Bulb") M(m) | else: M(m)
+M(m) --> when(m == 0): I("Trim") | when(m == 1): I("Tube") | when(m == 2): I("Disc") | when(m == 3): I("Slab") | else: Pic(m - 4)
+
+// -- the shapes --
+B(c, x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) K(c, 0)
+L(c, x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) K(c, 3)
+T(c, x, y, z, w, h, d, q) --> Translate(x, y, z) Rotate(1, q, 0, 0) Size(w, h, d) K(c, 0)
+C(c, x, y, z, r, h, t) --> Translate(x - r, y, z - r) Size(2*r, h, 2*r) Taper(t) K(c, 1)
+R(c, ax, ay, az, bx, by, bz, r) --> Translate(ax, ay, az) RT(c, bx - ax, by - ay, bz - az, r)
+RT(c, x, y, z, r) --> RL(c, x, y, z, sqrt(x*x + y*y + z*z), r)
+RL(c, x, y, z, l, r) --> Rotate(l + y, z, 0, -x) Translate(-r, 0, -r) Size(2*r, l, 2*r) K(c, 1)
+P(c, x, y, z, r, t) --> Translate(x - r, y + r, z) Rotate(1, 1, 0, 0) Size(2*r, t, 2*r) K(c, 2)
+S(c, x, y, z, w, h, p) --> Translate(x - w/2, y, z) Size(w, h, 0) K(c, p + 4)
+V(x, y, z, w, h) --> Translate(x, y, z) Size(w, h, .02) Mat("Ivy") Repeat(X, min(w, h*.95)) { VI }
+VI --> I("Trim")
+
+// -- pictures: 0 a car door, 1 its glass, 2 petals, 3 a leaf, 4 a place where the plaster has come off --
+Pic(p) --> when(p == 0): CarD | when(p == 1): CarG | when(p == 2): Petals | when(p == 3): LeafP | when(p == 4): Scar | else: Pic2(p)
+CarD --> Polygon((.04,0),(.93,0),(1,.08),(1,.52),(.95,.57),(.74,.97),(.68,1),(.1,1),(.04,.96),(0,.55),(0,.06)) I("Trim")
+CarG --> Polygon((.1,.57),(.86,.57),(.68,.93),(.13,.93)) I("Trim")
+Petals --> Polygon((.5,1),(.57,.78),(.73,.94),(.69,.72),(.91,.78),(.77,.6),(1,.56),(.79,.47),(.97,.32),(.74,.34),(.83,.13),(.63,.24),(.62,.01),
+    (.5,.21),(.38,.01),(.37,.24),(.17,.13),(.26,.34),(.03,.32),(.21,.47),(0,.56),(.23,.6),(.09,.78),(.31,.72),(.27,.94),(.43,.78)) I("Trim")
+LeafP --> Polygon((0,.12),(.18,.5),(.45,.82),(.75,.97),(1,1),(.93,.7),(.78,.38),(.52,.12),(.24,0)) I("Trim")
+Scar --> Polygon((.05,.3),(.2,.05),(.42,.12),(.6,0),(.9,.14),(1,.45),(.86,.62),(.9,.9),(.62,.84),(.5,1),(.3,.8),(.12,.86),(0,.6)) I("Trim")
+Sc(x, y, w, h) --> Mat("Conc") S(10, x, y, .004, w, h, 4)
+
+// -- a flat face, its ends left to the walls that turn the corner; an end wall with a sun on it --
+Flat(j) --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: FlatI(j) | WallD: NIL }
+FlatI(j) --> Translate(0, 0, -WallD) Face(j)
+Party(h) --> Extrude(.001) Split(Z) { ~1: PartyI | ~1: SunAt(scope.x/2, h*.56, min(scope.x*.3, h*.26)) }
+PartyI --> Translate(0, 0, -WallD) Size(scope.x, scope.y, 0) Split(X) { .4: Wall | ~1: PartyF | .4: Wall }
+PartyF --> Extrude(WallD - .1) I("Wall")
+SunAt(x, y, r) --> Split(Z) { ~1: S(1, x, y - r, -.09, 2*r, 2*r, 2) | ~1: S(2, x, y - r*.8, -.075, 1.6*r, 1.6*r, 2) | ~1: P(1, x, y, -.12, r*.45, .06) }
+
+// -- openings: rows of windows under one sill; s 0 plain, 1 with something of their own --
+Sill --> Extrude(WallD + .12) K(3, 0)
+Row(lo, h, p, s) --> Split(Y) { lo: Wall | .1: Sill | h: WinR(p, s) | .12: Sill | ~1: Wall }
+WinR(p, s) --> when(scope.x < 1.5): Wall | when(scope.x < 2*p): WinB(s) | else: Repeat(X, p) { WinB(s) }
+WinB(s) --> Split(X) { ~1: Wall | 1.2: WinO(s) | ~1: Wall }
+WinO(s) --> when(s == 0): Glazing | else: Extrude(.001) Split(Z) { ~1: WinG | ~1: Deco(scope.x, scope.y) }
+WinG --> Size(scope.x, scope.y, 0) Glazing
+Deco(w, h) --> 22% CarDs(0, w, h) | 20% CarDs(2, w, h) | 24% Boxy(1, w) | 14% Boxy(0, w) | 12% T(1, -.15, h - .3, WallD + .02, w + .3, .04, .66, .25) | 8% NIL
+CarDs(c, w, h) --> Split(Z) { ~1: Dr(c, -.68, h, 1) | ~1: Dr(c, w + .68, h, 0) }
+// a car's door, its hinge at x; q 1 opens to the right, 0 to the left
+Dr(c, x, h, q) --> Split(Z) { ~1: DrS(c, x, h, q, .012, 4) | ~1: DrS(7, x, h, q, .02, 5) }
+DrS(c, x, h, q, z, m) --> Translate(x, .02, WallD + z) Rotate(q, 0, 1 - q, 0) Size(.64, h - .04, 0) K(c, m)
+Boxy(c, w) --> Split(Z) { ~1: B(c, -.1, 0, WallD - .04, w + .2, .22, .34) | ~1: B(5, -.05, .2, WallD, w + .1, .24, .27) | ~1: V(-.12, -.5, WallD + .301, w + .24, .7)
+    | ~1: S(2, .3, .26, WallD + .275, .3, .3, 2) | ~1: S(3, .85, .3, WallD + .275, .26, .26, 2) }
+
+// -- a door up a step, the porthole of a washing machine in it, a light over it --
+Door(c) --> Split(Y) { .5: Step | 2.05: DoorR(c) | .12: Sill | ~1: DoorT }
+DoorT --> when(scope.y < .8): Wall | else: Split(Y) { .5: Glazing | ~1: Wall }
+Step --> Extrude(WallD + .5) K(3, 0)
+DoorR(c) --> Split(X) { .16: Jamb | ~1: Leaf(c) | .16: Jamb }
+Jamb --> Extrude(WallD + .08) K(1, 0)
+Leaf(c) --> Extrude(.001) Split(Z) { ~1: LeafW(c) | ~1: P(3, scope.x/2, 1.35, WallD - .2, .3, .06) | ~1: P(7, scope.x/2, 1.35, WallD - .19, .22, .065) }
+LeafW(c) --> Size(scope.x, scope.y, 0) Extrude(WallD - .18) Lf(c)
+Lf(c) --> when(c == 0): Mat("Turq") I("Door") | else: Mat("Coral") I("Door")
+
+// -- a quilt of sheet metal from (x, y) up, its patches a by b --
+Quilt(x, y, z, w, h, a, b) --> Translate(x, y, z) Size(w, h, .05) Repeat(X, a) { QuR(b) }
+QuR(b) --> Repeat(Y, b) { Pa }
+Pa --> 22% K(0, 0) | 18% K(1, 0) | 17% K(2, 0) | 20% K(3, 0) | 12% K(4, 0) | 11% Mat("Rust") M(0)

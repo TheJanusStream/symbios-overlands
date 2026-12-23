@@ -1,0 +1,51 @@
+
+// The arcade block (#972): see arcade_block.rs for the building and
+// street_market.cga and its sisters for the shapes and openings read ahead
+// of these rules, towers.cga for the frame. Its lot is 14 m each way.
+//
+// Shops behind a red colonnade, and three great boxes of flats on them, each
+// of two storeys, each in a skin of its own and out of line with the next.
+
+const Fl = 3.25
+
+Whole --> Extrude(.001) Split(Z) { ~1:Base(.5,-2.6,13,11) | ~1:Cols | ~1:Boxes | ~1:Top }
+
+// -- the ground storey and its colonnade --
+Base(x,z,w,d) --> Mat("Rose") Translate(x,0,z-d) Size(w,5.3,d) Comp(Faces) { Back: BaseF | Front: BaseR | Left: BaseS | Right: BaseS | Top: NIL | Bottom: NIL }
+BaseF --> Translate(0,0,-WallD) Split(X) { WallD: NIL | ~1:Shops(5) | .3: Wall | 2: Door | .3: Wall | ~1:Shops(5) | WallD: NIL }
+BaseR --> Translate(0,0,-WallD) Split(X) { WallD: NIL | ~1:BaseH | 1.4: BackD | ~1:BaseH | WallD: NIL }
+BaseS --> Translate(0,0,-WallD) Split(X) { 1: Wall | ~1:BaseH | 1: Wall }
+BaseH --> Repeat(X,2.8) { HomeB }
+HomeB --> Split(X) { ~1:Wall | 1.5: HomeW | ~1:Wall }
+HomeW --> Split(Y) { 1.5: Wall | .12: Sill | 1.8: Glazing | .14: Hood | ~1:Wall }
+BackD --> Split(Y) { .4: Step | 2.3: Leaf | .14: Hood | ~1:Wall }
+Cols --> Split(Z) { ~1:Col(.75) | ~1:Col(4.9) | ~1:Col(9.1) | ~1:Col(13.25) | ~1:BR(.4,4.75,-.72,13.2,.3,.34) | ~1:Row(1,4.72,-.55,12,1.5,.24) | ~1:Pot(1.5,.02,-.8,.42) | ~1:Pot(12.5,.02,-.8,.42) }
+Col(x) --> Split(Z) { ~1:CR(x,0,-.55,.24,5.3,0) | ~1:CY(x,-.25,-.55) | ~1:BY(x-.34,4.6,-.9,.68,.16,.7) }
+
+// -- the three boxes; k is what a front carries: balconies or a sign --
+Boxes --> Split(Z) { ~1:BoxS(0,.1,5.3,-.15,13.3,13.2) | ~1:BoxE(1,.75,12.1,-1.05,13.05,12.5) | ~1:BoxM(0,.2,18.9,-.3,12.7,13) }
+BoxS(k,x,y,z,w,d) --> Mat("Rose") Box(k,x,y,z,w,d)
+BoxE(k,x,y,z,w,d) --> Mat("Petrol") Box(k,x,y,z,w,d)
+BoxM(k,x,y,z,w,d) --> Mat("Mint") Box(k,x,y,z,w,d)
+Box(k,x,y,z,w,d) --> Split(Z) { ~1:BS(x-.12,y,z-d-.12,w+.24,.3,d+.24) | ~1:BR(x-.05,y+.3,z-d-.05,w+.1,.1,d+.1) | ~1:BoxW(k,x,y+.3,z,w,d) | ~1:BoxT(x,y+.3+Fl*2,z,w,d) }
+BoxT(x,y,z,w,d) --> Mat("Deck") B(x+.08,y-.1,z-d+.08,w-.16,.16,d-.16)
+BoxW(k,x,y,z,w,d) --> Translate(x,y,z-d) Size(w,Fl*2,d) Comp(Faces) { Back: Fr(k,w) | Front: Fr(2,w) | Left: Sd(k,d) | Right: Sd(k+1,d) | Top: NIL | Bottom: NIL }
+Fr(k,w) --> Extrude(.001) Split(Z) { ~1:FrR | ~1:FrA(k,w) }
+FrR --> Translate(0,0,-WallD) Size(scope.x,scope.y,0) Split(X) { WallD: NIL | ~1:Flats | WallD: NIL }
+Flats --> Repeat(X,3) { FlatB }
+FlatB --> Split(X) { ~1:Wall | 1.6: FlatC | ~1:Wall }
+FlatC --> Repeat(Y,Fl) { FlatW }
+FlatW --> Split(Y) { .3: Wall | 2: Glazing | .12: Hood | ~1:Wall }
+FrA(k,w) --> when(k == 1): Pipes(w-.95,.02,.19,Fl*2-.3) | else: Translate(WallD,0,0) Size(w-.8,Fl*2,.001) Repeat(Y,Fl) { Lvl(k) }
+Lvl(k) --> LvlA(k,split.i)
+LvlA(k,j) --> Repeat(X,3) { LvlB(k,j) }
+LvlB(k,j) --> LvlC(k,(split.i*3+j)%5,split.i+j)
+LvlC(k,q,i) --> when(q == 4): Cool(scope.x/2-.43,.1,0) | when(k == 2 && q == 1): Lw(scope.x/2,2.9,.4,.24) | else: Balc(scope.x/2-1.15,.24,2.3,i)
+Sd(k,d) --> Extrude(.001) Split(Z) { ~1:SdR | ~1:SdA(k%2,d) }
+SdR --> Translate(0,0,-WallD) Size(scope.x,scope.y,0) Split(X) { .9: Wall | ~1:SdF | .9: Wall }
+SdF --> Repeat(X,3.6) { FlatB }
+SdA(k,d) --> when(k == 0): Split(Z) { ~1:Pipes(d*.36,.02,.19,Fl*2) | ~1:Cool(d*.7,Fl+.1,0) | ~1:Row(1,Fl*2-.15,.5,d-2,1.8,.2) } | else: Split(Z) { ~1:Balc(d*.1,Fl+.24,3,2) | ~1:Balc(d*.62,Fl+.24,3,3) | ~1:Cool(d*.44,.6,0) }
+
+// -- the roof: a garden, a tea house, a tank --
+Top --> Split(Z) { ~1:TopD | ~1:Pav(1.2,25.9,-7.6,6,4) | ~1:Tank(10.8,25.9,-9.6) | ~1:Garden(1,25.9,-12.4,6,2.8) | ~1:Hut(8.4,25.9,-4.8,3.6) | ~1:Mast(12.3,25.9,-1.4,6) | ~1:RlX(.4,25.9,-.5,12.3) | ~1:RlX(.4,25.9,-13.1,12.3) | ~1:RlZ(.4,25.9,-.5,12.6) | ~1:RlZ(12.7,25.9,-.5,12.6) }
+TopD --> Mat("Deck") B(.1,25.7,-13.4,12.9,.22,13.2)

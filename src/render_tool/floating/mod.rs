@@ -407,6 +407,23 @@ fn anchoring(body: &Body, grounded: &[bool]) -> Anchoring {
     }
 }
 
+/// How far a lone generator reaches along the ground from its own origin,
+/// in x or in z, with what it draws higher than `over` (m): the terminals of
+/// its shape grammars with its primitives, which is all that
+/// `catalogue::items::measure` sees. For a guard on the lot a building fits.
+#[cfg(test)]
+pub(crate) fn plan_reach(root: &crate::pds::Generator, over: f32) -> f32 {
+    Body::of(root)
+        .parts
+        .iter()
+        .filter(|part| part.max.y > over)
+        .map(|part| {
+            let far = part.min.abs().max(part.max.abs());
+            far.x.max(far.z)
+        })
+        .fold(0.0, f32::max)
+}
+
 /// The parts of a lone generator that float free of it, each by its node's
 /// path and as one line naming it: class a as the report reads a snapped
 /// placement, the ground the generator's own plane, y = 0. For the

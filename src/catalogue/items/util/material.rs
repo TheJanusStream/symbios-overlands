@@ -389,11 +389,6 @@ pub(in crate::catalogue::items) mod tile {
     /// Obsidian flow banding - a figure rather than a countable feature,
     /// sized like marble so the sheets read at architectural scale.
     pub(in crate::catalogue::items) const OBSIDIAN: f32 = 2.0;
-    /// One photovoltaic wafer. Real cells are 156 mm square, and the
-    /// generator lays four across a tile.
-    pub(in crate::catalogue::items) const SOLAR_CELL: f32 = 0.156;
-    /// The default four-by-four wafer array.
-    pub(in crate::catalogue::items) const SOLAR_PANEL: f32 = SOLAR_CELL * 4.0;
     /// Sawn-board **width**, not a whole tile - multiply by the config's
     /// `plank_count`.
     ///
@@ -411,17 +406,16 @@ pub(in crate::catalogue::items) mod tile {
     /// `SovereignShingleConfig::scale` courses per tile - 5 courses at a
     /// 300 mm slate or shingle.
     pub(in crate::catalogue::items) const SHINGLE: f32 = 1.5;
+    /// Thatch reads as a straw *mass* rather than a countable feature; sized
+    /// so a bundle layer lands near a 150 mm exposure.
+    pub(in crate::catalogue::items) const THATCH: f32 = 1.2;
     /// Stucco / lime-wash daub is near-scaleless - sized large so the render
     /// stays a surface tone rather than becoming visible noise.
     pub(in crate::catalogue::items) const STUCCO: f32 = 2.0;
     /// One woven thread, for configs whose
     /// `SovereignFabricConfig::thread_count` departs from the usual 20 (fine
-    /// silk runs 40, sailcloth 16). Multiply by that count; at the usual
-    /// count, prefer [`FABRIC`].
+    /// silk runs 40, sailcloth 16). Multiply by that count.
     pub(in crate::catalogue::items) const FABRIC_THREAD: f32 = 0.025;
-    /// The common 20-thread cloth. The weave *is* the feature, so this is
-    /// the tightest tile in the table.
-    pub(in crate::catalogue::items) const FABRIC: f32 = FABRIC_THREAD * 20.0;
 
     /// Rough rock face - undressed rubble masonry and natural stone.
     pub(in crate::catalogue::items) const ROCK: f32 = 1.5;

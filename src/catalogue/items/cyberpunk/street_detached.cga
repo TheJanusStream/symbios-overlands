@@ -1,115 +1,56 @@
-// The cyberpunk theme's detached house (#1600): a prefab capsule home on
-// its plot. See street_detached.rs for the house, and catalogue::items::street
-// for the conventions and for what is declared ahead of these rules
-// (Storeys, Trade, Frontage, Depth, GroundH, FloorH) and after them
-// (Glazing, ShopGlazing, Wall).
 
-const WallD = 0.3
-const PaneSet = 0.1
-const PadH = 0.4
-const NeonH = 0.1
-const RoofH = 1.0
-const SlabH = 0.3
-// How far the roof reaches past the walls: the walls stand this far in
-// from the lot's sides, so the slab's or the shed's eaves keep inside it.
-const Eave = 0.5
+// The night market's detached house (#1598, redrawn #972). See
+// street_detached.rs for the building, street_market.cga and its sisters for
+// the shapes and openings read ahead of these rules, and
+// catalogue::items::street for the conventions.
+//
+// A capsule to a storey, plugged into a red frame: each stands a little out
+// of line with the one below it, its corners round. All of it is drawn in
+// the frame of the lot's front, where the street is a box's Back. j is the
+// storey, i the house's look, c a capsule's paint.
 
-// -- 1. The capsule: its walls stand in from the lot, its skin rolled once --
-Lot --> Split(X) { Eave: NIL | ~1: LotRow | Eave: NIL }
-LotRow --> Split(Z) { Eave: NIL | ~1: Plot | Eave: NIL }
-Plot --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Skin
-Skin --> 30% Mat("Capsule") Massing | 25% Mat("Metal") Massing
-    | 20% Mat("BoxTeal") Massing | 15% Mat("Concrete") Massing
-    | 10% Mat("BoxRust") Massing
-Massing --> when(Storeys == 1): Split(Y) { GroundH: Ground | RoofH: RoofZone }
-    | else: Split(Y) { GroundH: Ground | ~1: Uppers | RoofH: RoofZone }
+Lot --> Extrude(1) Look((floor(rand(0,4))+Frontage/2+floor(Depth/4)+Storeys)%4)
+Look(i) --> Comp(Faces) { Front: House(i,GroundH+FloorH*(Storeys-1)) | Back: NIL | Left: NIL | Right: NIL | Top: NIL | Bottom: NIL }
+House(i,h) --> Extrude(.001) Split(Z) { ~1:Stack(i,h) | ~1:Frame(h) | ~1:Terr(h) | ~1:Crown(i,h+.16,Frontage) | ~1:Yard(i) }
+Stack(i,h) --> Size(Frontage,h+.01,.001) Split(Y) { GroundH: Cap(i,0) | ~1:Ups(i) }
+Ups(i) --> when(Storeys == 1): NIL | else: Repeat(Y,FloorH) { UpS(i) }
+UpS(i) --> Cap(i,split.i+1)
+Cap(i,j) --> CapA((i+j)%4,j,.4+.4*((i+j)%2),-.25-.5*((i+j+1)%2),Frontage-1.2,Depth-1.6)
+CapA(c,j,x,z,w,d) --> when(c == 0): Mat("Cream") CapB(j,x,z,w,d) | when(c == 1): Mat("Petrol") CapB(j,x,z,w,d) | when(c == 2): Mat("Red") CapB(j,x,z,w,d) | else: Mat("Mint") CapB(j,x,z,w,d)
+CapB(j,x,z,w,d) --> Split(Z) { ~1:Shell(j,x,z,w,d) | ~1:BI(x-.05,scope.y-.16,z-d-.05,w+.1,.15,d+.1) | ~1:C(x+.4,.2,z-.4,.4,scope.y-.36,0) | ~1:C(x+w-.4,.2,z-.4,.4,scope.y-.36,0) | ~1:C(x+.4,.2,z-d+.4,.4,scope.y-.36,0) | ~1:C(x+w-.4,.2,z-d+.4,.4,scope.y-.36,0) }
+Shell(j,x,z,w,d) --> Translate(x,0,z-d) Size(w,scope.y,d) Split(Y) { .2: Plate | ~1:Belly(j) }
+Plate --> Mat("Iron") I("Trim")
+Belly(j) --> Comp(Faces) { Back: Street(j) | Front: Side2 | Left: Side2 | Right: Side2 | Top: NIL | Bottom: NIL }
+Street(j) --> Translate(0,0,-WallD) Split(X) { WallD: NIL | ~1:StrA(j) | WallD: NIL }
+StrA(j) --> when(j == 0): Split(X) { ~1:Eye | .35: Wall | 1.1: HomeD | .3: Wall } | else: Split(X) { .4: Wall | ~1:Eye | .4: Wall }
+Eye --> Split(Y) { .45: Wall | .1: Sill | 1.5: Panes | .14: Hood | ~1:Wall }
+Panes --> Repeat(X,1.6) { Glazing }
+HomeD --> Split(Y) { .25: Step | 2.05: Leaf | .1: Hood | ~1:Wall }
+Side2 --> Translate(0,0,-WallD) Split(X) { WallD: NIL | ~1:SideR | WallD: NIL }
+SideR --> Repeat(X,3) { SideB }
+SideB --> Split(X) { ~1:Wall | 1.4: SideW | ~1:Wall }
+SideW --> Split(Y) { .65: Wall | .1: Sill | 1.25: Glazing | .12: Hood | ~1:Wall }
 
-// -- The capsule's neon, Picked once: a part names its kind --
-Neon(k) --> Pick("neon") { 30% NeonCyan(k) | 30% NeonMagenta(k) | 20% NeonLime(k)
-    | 20% NeonAmber(k) }
-NeonCyan(k) --> Mat("NeonCyan") NeonPart(k)
-NeonMagenta(k) --> Mat("NeonMagenta") NeonPart(k)
-NeonLime(k) --> Mat("NeonLime") NeonPart(k)
-NeonAmber(k) --> Mat("NeonAmber") NeonPart(k)
-NeonPart(k) --> when(k == 1): Tube | else: DoorTube
-// A tube round the waist, cut from the full face.
-Tube --> Extrude(0.1) I("Neon")
-DoorTube --> Extrude(WallD + 0.08) I("Neon")
-// A slot window: glazed, or half behind a grille shutter; an AC box under
-// one in three.
-Win --> 70% Glazing | 30% Split(Y) { ~1: Glazing | 0.4: GrilleShut }
-GrilleShut --> Extrude(WallD + 0.04) Mat("Grille") I("Grille")
-Below --> 35% Split(X) { 0.25: Wall | ~1: ACBox | 0.25: Wall } | 65% Wall
-ACBox --> Extrude(WallD + 0.4) Mat("AC") I("AC")
-Bay(b) --> Split(X) { ~1: Wall | 1.8: WinCol(b) | ~1: Wall }
-WinCol(b) --> Split(Y) { b: Wall | 0.4: Below | 0.08: Wall | 1.0: Win | ~1: Wall }
-// The pad the module stands on, round its foot.
-PadBand --> Mat("Pad") Split(X) { WallD: NIL | ~1: PadIn | WallD: NIL }
-PadIn --> Translate(0, 0, -WallD) Wall
-SidePad --> Mat("Pad") Translate(0, 0, -WallD) Wall
-// A band of the skin over each storey's tube, the walls' full height.
-CapBand --> Split(X) { WallD: NIL | ~1: CapIn | WallD: NIL }
-CapIn --> Translate(0, 0, -WallD) Wall
-SideCap --> Translate(0, 0, -WallD) Wall
+// -- the red frame, and the terrace it carries --
+Frame(h) --> Split(Z) { ~1:Leg(.16,-.16,h) | ~1:Leg(Frontage-.16,-.16,h) | ~1:Leg(.16,.16-Depth,h) | ~1:Leg(Frontage-.16,.16-Depth,h) | ~1:Ties(h) }
+Leg(x,z,h) --> CR(x,0,z,.13,h,0)
+Ties(h) --> Size(1,h+.01,.001) Split(Y) { GroundH: Tie | ~1:Ties2 }
+Ties2 --> when(Storeys == 1): NIL | else: Repeat(Y,FloorH) { Tie }
+Tie --> Split(Z) { ~1:TieX(-.16) | ~1:TieX(.16-Depth) | ~1:TieZ(.16) | ~1:TieZ(Frontage-.16) }
+TieX(z) --> BR(.16,scope.y-.2,z-.07,Frontage-.32,.18,.14)
+TieZ(x) --> BR(x-.07,scope.y-.19,.16-Depth,.14,.16,Depth-.32)
+Terr(h) --> Split(Z) { ~1:TerrD(h) | ~1:TerrR(h+1.05,.03) | ~1:TerrR(h+.6,.016) | ~1:TerrP(h) }
+TerrD(h) --> Mat("Deck") B(.08,h,.08-Depth,Frontage-.16,.16,Depth-.16)
+TerrR(y,r) --> Split(Z) { ~1:RI(.12,y,-.12,Frontage-.12,y,-.12,r) | ~1:RI(.12,y,.12-Depth,Frontage-.12,y,.12-Depth,r) | ~1:RI(.12,y,-.12,.12,y,.12-Depth,r) | ~1:RI(Frontage-.12,y,-.12,Frontage-.12,y,.12-Depth,r) }
+TerrP(h) --> Translate(0,h+.1,0) Size(Frontage,.95,.001) Repeat(X,1.4) { Posts }
+Posts --> Split(Z) { ~1:Pst(-.12) | ~1:Pst(.12-Depth) }
+Pst(z) --> RI(scope.x/2,0,z,scope.x/2,scope.y,z,.022)
+Crown(i,h,w) --> when(i == 0): Split(Z) { ~1:Pav(w/2-2.4,h,-Depth/2-1.7,4.8,3.4) | ~1:Pot(.9,h,-.9,.35) | ~1:Pot(w-.9,h,-.9,.4) | ~1:Mast(w-.8,h,1-Depth,4) }
+    | when(i == 1): Split(Z) { ~1:Tank(w-2.2,h,2.4-Depth) | ~1:Garden(.7,h,-3.4,w*.46,2.4) | ~1:Wash(.8,h+1.7,1-Depth,w*.5,1.7) } | when(i == 2): Split(Z) { ~1:Hut(w/2-.4,h,.6-Depth,w*.38) | ~1:Garden(.6,h,-3.2,w*.4,2.3) | ~1:Mast(1,h,1-Depth,4.5) }
+    | else: Split(Z) { ~1:Stand(w*.35,h) | ~1:Tank(w-2.2,h,2.4-Depth) | ~1:Bed(.8,h,1-Depth,w*.4) }
+Stand(x,h) --> Split(Z) { ~1:Pic(1,x,h+2.1,-.5,2.8) | ~1:BI(x-1,h,-.62,.1,3.4,.08) | ~1:BI(x+.9,h,-.62,.1,3.4,.08) | ~1:BI(x-1.2,h+2,-.6,2.4,.08,.066) }
 
-// -- 2. The ground module: the door under its hood, slot windows all round --
-Ground --> Comp(Faces) { Front: GroundFace | Back: BackFace | Left: SideFace
-    | Right: SideFace | Top: NIL | Bottom: NIL }
-GroundFace --> Split(Y) { PadH: PadBand | ~1: GroundInset | NeonH: Neon(1) | 0.12: CapBand }
-GroundInset --> Split(X) { WallD: NIL | ~1: GroundIn | WallD: NIL }
-GroundIn --> Translate(0, 0, -WallD) GroundFront
-GroundFront --> Split(X) { ~1: Run | 1.4: Entrance | ~1: Run }
-// A Repeat floors its count: a run narrower than one bay is one bay.
-Run --> when(scope.x < 3.0): Bay(0.3) | else: Repeat(X, 3.0) { Bay(0.3) }
-// The door: a dark leaf up a steel step, a tube over it, and a hood.
-Entrance --> Split(X) { ~1: Wall | 1.0: DoorCol | ~1: Wall }
-DoorCol --> Split(Y) { 0.15: Step | 2.0: DoorLeaf | NeonH: Neon(3) | 0.05: Wall | 0.12: Hood
-    | ~1: Wall }
-Step --> Extrude(WallD + 0.5) Mat("Steel") I("Trim")
-DoorLeaf --> Extrude(WallD - 0.12) Mat("Door") I("Door")
-Hood --> Extrude(WallD + 0.8) Mat("Steel") I("Canopy")
-BackFace --> Split(Y) { PadH: PadBand | ~1: BackInset | NeonH: Neon(1) | 0.12: CapBand }
-BackInset --> Split(X) { WallD: NIL | ~1: BackIn | WallD: NIL }
-BackIn --> Translate(0, 0, -WallD) Run
-// The sides: their walls run the full depth, turning the corners.
-SideFace --> Split(Y) { PadH: SidePad | ~1: SideIn | NeonH: Neon(1) | 0.12: SideCap }
-SideIn --> Translate(0, 0, -WallD) SideRow
-SideRow --> Split(X) { 0.6: Wall | ~1: SideRun | 0.6: Wall }
-SideRun --> when(scope.x < 2.9): Bay(0.3) | else: Repeat(X, 2.9) { Bay(0.3) }
-
-// -- 3. The modules stacked over it: slot windows on every side, a tube at
-// every floor line --
-Uppers --> Comp(Faces) { Front: UpFace | Back: UpFace | Left: UpSideFace
-    | Right: UpSideFace | Top: NIL | Bottom: NIL }
-UpFace --> Repeat(Y, FloorH) { UpStoreyFace }
-UpStoreyFace --> Split(Y) { ~1: UpInset | NeonH: Neon(1) | 0.12: CapBand }
-UpInset --> Split(X) { WallD: NIL | ~1: UpIn | WallD: NIL }
-UpIn --> Translate(0, 0, -WallD) UpRun
-UpRun --> when(scope.x < 3.0): Bay(0.6) | else: Repeat(X, 3.0) { Bay(0.6) }
-UpSideFace --> Repeat(Y, FloorH) { UpSideStoreyFace }
-UpSideStoreyFace --> Split(Y) { ~1: UpSideIn | NeonH: Neon(1) | 0.12: SideCap }
-UpSideIn --> Translate(0, 0, -WallD) UpSideRow
-UpSideRow --> Split(X) { 0.6: Wall | ~1: UpSideRun | 0.6: Wall }
-UpSideRun --> when(scope.x < 2.9): Bay(0.6) | else: Repeat(X, 2.9) { Bay(0.6) }
-
-// -- 4. The roof: a slab out to the lot's edges with its gear, or a
-// mono-pitch shed --
-RoofZone --> Pick("roof") { 60% SlabRoof | 40% ShedRoof }
-SlabRoof --> Split(Y) { SlabH: Slab | ~1: RoofGear }
-// The slab reaches out to the lot's edges.
-Slab --> Translate(-Eave, 0, -Eave) Size(scope.x + 2 * Eave, SlabH, scope.z + 2 * Eave)
-    Mat("Gunmetal") I("Roof")
-// On it, solar panels on their frames and an antenna mast at the back.
-RoofGear --> Split(Z) { ~1: NIL | ~3: SolarRow | 0.8: NIL | 0.25: MastRow | 0.5: NIL }
-SolarRow --> Split(X) { 0.6: NIL | ~1: Panels | 0.6: NIL }
-Panels --> when(scope.x < 1.3): Panel | else: Repeat(X, 1.3) { Panel }
-Panel --> Split(X) { 0.08: NIL | ~1: PanelBody | 0.08: NIL }
-PanelBody --> Split(Y) { 0.25: Frame | 0.06: SolarFace | ~1: NIL }
-Frame --> Mat("Steel") I("Trim")
-SolarFace --> Mat("Solar") I("Solar")
-MastRow --> Split(X) { ~1: NIL | 0.25: Mast | 0.8: NIL }
-Mast --> Size(scope.x, 4.0, scope.z) Mat("Steel") I("Mast")
-ShedRoof --> Roof(Shed, 12, overhang=Eave) { Slope: ShedSheet | Back: ShedBack
-    | GableEnd: ShedBack }
-ShedSheet --> Mat("Gunmetal") I("Roof")
-ShedBack --> I("Wall")
+// -- the front of it: lanterns on the first tie, pots, a balcony, a picture --
+Yard(i) --> Split(Z) { ~1:Row(.6,GroundH-.16,-.1,Frontage-1.2,1.2,.17) | ~1:Pot(.75,.35,.35,.3) | ~1:Pot(Frontage-.55,.35,.35,.26) | ~1:YardB(i) }
+YardB(i) --> when(Storeys == 1): NIL | else: Balc(1.1,GroundH+.13,Frontage-2.2,i)
+PicOf(i,s) --> when(i%2 == 0): Bowl(s) | else: Fish(s)

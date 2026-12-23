@@ -1,0 +1,36 @@
+// What the night market's five great buildings share over the shapes of its
+// streets (`street_market.cga`): their frame, the market hall most of them
+// stand on, a capsule, a hedge, the rail of a terrace. See towers.rs.
+//
+// A great building is drawn in the frame of its lot's front: x along it, y
+// up, z out to the street, all of it on -z, so a volume's street side is its
+// Back. Fl is the height of its storeys, said in its own rules.
+
+Lot --> Extrude(1) Comp(Faces) { Front: Whole | Back: NIL | Left: NIL | Right: NIL | Top: NIL | Bottom: NIL }
+
+// -- a rail on a deck at y, along x or back along z --
+RlX(x,y,z,w) --> Split(Z) { ~1:RI(x,y+1.05,z,x+w,y+1.05,z,.035) | ~1:RI(x,y+.5,z,x+w,y+.5,z,.02) | ~1:RlP(x,y,z,w) }
+RlP(x,y,z,w) --> Translate(x,y-.05,z) Size(w,1,.001) Repeat(X,1.7) { RlQ }
+RlQ --> RI(0,0,0,0,1.1,0,.03)
+RlZ(x,y,z,d) --> Split(Z) { ~1:RI(x,y+1.05,z,x,y+1.05,z-d,.035) | ~1:RI(x,y+.5,z,x,y+.5,z-d,.02) | ~1:RlS(x,y,z,d) }
+RlS(x,y,z,d) --> Translate(x,y-.05,z-d+.9) Size(1,1,d-.9) Repeat(Z,1.7) { RlQ }
+Hdg(x,y,z,w) --> Translate(x,y,z) Size(w,1,.001) Repeat(X,1.2) { Bush(.4) }
+
+// -- the hall: shops under a gallery of windows; k is 1 where its flanks trade too --
+Hall(k,x,z,w,d) --> Split(Z) { ~1:HallW(k,x,z,w,d) | ~1:BS(x-.15,8.7,z-d-.15,w+.3,.3,d+.3) | ~1:BR(x-.06,4.6,z-d-.06,w+.12,.26,d+.12) | ~1:Rown(x+.5,8.6,z+.65,w-1,1.45,.24) | ~1:RI(x+.5,8.6,z+.65,x+.5,8.75,z-.1,.02) | ~1:RI(x+w-.5,8.6,z+.65,x+w-.5,8.75,z-.1,.02) }
+HallW(k,x,z,w,d) --> Mat("Rose") Translate(x,0,z-d) Size(w,8.7,d) Comp(Faces) { Back: HallF | Front: HallR(k) | Left: HallS(k) | Right: HallS(k) | Top: NIL | Bottom: NIL }
+HallF --> Translate(0,0,-WallD) Split(X) { WallD: NIL | ~1:HallC | .3: Wall | 2: HallD | .3: Wall | ~1:HallC | WallD: NIL }
+HallC --> Split(Y) { 4.6: Shops(4) | .4: Wall | ~1:HallU }
+HallD --> Split(Y) { 4.6: Door | .4: Wall | ~1:HallU }
+HallU --> Split(Y) { .5: Wall | .12: Sill | 2: Wins | .14: Hood | ~1:Wall }
+Wins --> Repeat(X,1.7) { Glazing }
+HallR(k) --> Translate(0,0,-WallD) Split(X) { WallD: NIL | ~1:HallE(k) | WallD: NIL }
+HallS(k) --> Translate(0,0,-WallD) Split(X) { 1: Wall | ~1:HallE(k) | 1: Wall }
+HallE(k) --> when(k == 1): HallC | else: Repeat(X,2.9) { CellB }
+CellB --> Split(X) { ~1:Wall | 1.6: CellW | ~1:Wall }
+CellW --> Split(Y) { 1.5: Wall | .12: Sill | 1.8: Glazing | .14: Hood | 1.4: Wall | .12: Sill | 1.9: Glazing | .14: Hood | ~1:Wall }
+
+// -- a capsule on a wall's face, w by h; c is its paint --
+Pod(c,w,h) --> Split(Z) { ~1:PodB(c,w,h) | ~1:BI(.3,.62,0,w-.6,h-1.2,1.02) | ~1:PodL(w,h) | ~1:BI(w/2-.03,.66,1.02,.06,h-1.28,.06) }
+PodB(c,w,h) --> when(c == 0): BW(.12,.2,-.02,w-.24,h-.36,.98) | when(c == 1): BR(.12,.2,-.02,w-.24,h-.36,.98) | else: BY(.12,.2,-.02,w-.24,h-.36,.98)
+PodL(w,h) --> Mat("RoomLit") B(.38,.7,.98,w-.76,h-1.36,.07)

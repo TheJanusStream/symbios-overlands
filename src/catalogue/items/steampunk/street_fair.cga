@@ -1,0 +1,112 @@
+// The brass fair's shapes and openings, read ahead of every Steampunk street
+// building's own rules (street_fair.rs, `fair_rules!`).
+//
+// Everything is drawn in the scope of the front (or the back) face: x along
+// it, y up, z out to the street, the building's depth on -z. Such a face is
+// made 1 mm deep (`Extrude(0.001)`) and split along that millimetre, so that
+// every child has the whole face: that is how one thing is laid over another
+// here. What extrudes the face again flattens it first (`Size(.., 0)`). A
+// building is sunk 0.35 m into its footing, so what stands on the pavement
+// starts there.
+//
+// Names are short, for a record holds 16 KiB of rules: B a box (x, y, z,
+// width, height, depth), C an upright drum about (x, z) (radius, height, and
+// how far it tapers), U one that widens upward, R a rod from point to point,
+// P a plate that faces the street, HE half of one, a wide each side and b
+// high, standing on its cut. A second letter is the coat: I iron, G brass, D this
+// building's bands.
+
+const WallD = 0.4
+const PaneSet = 0.16
+
+B(x,y,z,w,h,d) --> Translate(x,y,z) Size(w,h,d) I("Trim")
+BI(x,y,z,w,h,d) --> Mat("Iron") B(x,y,z,w,h,d)
+BD(x,y,z,w,h,d) --> Translate(x,y,z) Size(w,h,d) Dye
+C(x,y,z,r,h,t) --> Translate(x - r,y,z - r) Size(2 * r,h,2 * r) Taper(t) I("Tube")
+CI(x,y,z,r,h,t) --> Mat("Iron") C(x,y,z,r,h,t)
+CG(x,y,z,r,h,t) --> Mat("Brass") C(x,y,z,r,h,t)
+U(x,y,z,r,h,t) --> Translate(x - r,y + h,z + r) Rotate(0,1,0,0) Size(2 * r,h,2 * r) Taper(t) I("Tube")
+R(ax,ay,az,bx,by,bz,r) --> Translate(ax,ay,az) RT(bx - ax,by - ay,bz - az,r)
+RT(x,y,z,r) --> RL(x,y,z,sqrt(x * x + y * y + z * z),r)
+RL(x,y,z,l,r) --> Rotate(l + y,z,0,-x) Translate(-r,0,-r) Size(2 * r,l,2 * r) I("Tube")
+P(x,y,z,r,t) --> Translate(x - r,y + r,z) Rotate(1,1,0,0) Size(2 * r,t,2 * r) I("Disc")
+HE(x,y,z,a,b) --> Translate(x - a,y,z) Size(2 * a,b,0.02) Polygon((0,0),(1,0),(0.976,0.309),(0.905,0.588),(0.794,0.809),(0.655,0.951),(0.5,1),(0.345,0.951),(0.206,0.809),(0.095,0.588),(0.024,0.309)) I("Trim")
+
+// -- the peacock's fan: amber at its heart, blue at its rim, an eye to every feather --
+Fan(x,y,z,a,b) --> Split(Z) { ~1: FnI(x,y,z - 0.02,a * 1.04 + 0.05,b * 1.04 + 0.05) | ~1: FnB(x,y,z,a,b) | ~1: FnS(x,y,z + 0.03,a * 0.72,b * 0.72) | ~1: FnA(x,y,z + 0.06,a,b) | ~1: FnR(x,y,z + 0.08,a,b) }
+FnI(x,y,z,a,b) --> Mat("Iron") HE(x,y,z,a,b)
+FnB(x,y,z,a,b) --> Mat("Blue") HE(x,y,z,a,b)
+FnS(x,y,z,a,b) --> Mat("Sea") HE(x,y,z,a,b)
+FnA(x,y,z,a,b) --> Mat("Amber") Split(Z) { ~1: HE(x,y,z,a * 0.4,b * 0.4) | ~1: Eye(x + a * 0.818,y + b * 0.266,z,b) | ~1: Eye(x - a * 0.818,y + b * 0.266,z,b) | ~1: Eye(x + a * 0.506,y + b * 0.696,z,b) | ~1: Eye(x - a * 0.506,y + b * 0.696,z,b) | ~1: Eye(x,y + b * 0.86,z,b) }
+Eye(x,y,z,b) --> P(x,y,z - 0.04,b * 0.1,0.05)
+FnR(x,y,z,a,b) --> Mat("Brass") Split(Z) { ~1: Ray(x,y,z,a * 0.809,b * 0.588,b) | ~1: Ray(x,y,z,a * 0.309,b * 0.951,b) | ~1: Ray(x,y,z,-a * 0.309,b * 0.951,b) | ~1: Ray(x,y,z,-a * 0.809,b * 0.588,b) | ~1: HE(x,y,z + 0.05,b * 0.15,b * 0.15) }
+Ray(x,y,z,u,v,b) --> R(x,y,z,x + u,y + v,z,0.03 + b * 0.012)
+// a small one over a window or a door
+Lun(x,y,z,r) --> Split(Z) { ~1: FnI(x,y,z,r + 0.1,r + 0.1) | ~1: FnB(x,y,z + 0.02,r,r) | ~1: LnA(x,y,z + 0.04,r * 0.5) | ~1: LnR(x,y,z + 0.05,r) }
+LnA(x,y,z,r) --> Mat("Amber") HE(x,y,z,r,r)
+LnR(x,y,z,r) --> Mat("Brass") Split(Z) { ~1: Ray(x,y,z,r * 0.707,r * 0.707,r) | ~1: Ray(x,y,z,0,r,r) | ~1: Ray(x,y,z,-r * 0.707,r * 0.707,r) }
+
+// -- an iron stem up the wall that parts in two under what it carries --
+Stm(x,y,h,w) --> Mat("Iron") Split(Z) { ~1: R(x,y,0.08,x,y + h,0.08,0.075) | ~1: StB(x,y + h - w * 1.3,w,w) | ~1: StB(x,y + h - w * 1.3,-w,w) }
+StB(x,y,u,w) --> Split(Z) { ~1: R(x,y,0.1,x + u * 0.6,y + w * 0.6,0.2,0.055) | ~1: R(x + u * 0.6,y + w * 0.6,0.2,x + u * 0.95,y + w * 1.3,0.36,0.045) }
+
+// -- the bands under a cornice, and a chimney of tiles; its cap is what a seeded world finds, by its mesh id, to light smoke over --
+Crs(y,w) --> Split(Z) { ~1: BD(0.02,y - 0.02,-0.03,w - 0.04,0.3,0.12) | ~1: BI(0.02,y + 0.28,-0.03,w - 0.04,0.1,0.22) }
+Crn(y,w) --> Split(Z) { ~1: BD(0.02,y - 0.32,-0.03,w - 0.04,0.32,0.18) | ~1: BI(0.02,y,-0.03,w - 0.04,0.14,0.42) | ~1: BD(0.02,y + 0.14,-0.03,w - 0.04,0.2,0.56) }
+Stk(x,y,z,h) --> Translate(x,y,z) Split(Z) { ~1: SkC(h) | ~1: CG(0,h * 0.6,0,0.5,0.16,0) | ~1: CG(0,h - 0.42,0,0.46,0.12,0) | ~1: SkT(h) }
+SkC(h) --> Mat("Ox") C(0,0,0,0.5,h,0.2)
+SkT(h) --> Mat("Brass") Translate(-0.56,h + 0.2,0.56) Rotate(0,1,0,0) Size(1.12,0.4,1.12) Taper(0.35) I("Stack")
+
+// -- an end wall between its corner piers: bands, and a fan laid in tiles, or creeper --
+Party --> Extrude(0.001) Split(Z) { ~1: EndR | ~1: EndP(floor(Frontage / 2 + Storeys) % 3,scope.x,scope.y) }
+EndR --> Translate(0,0,-WallD) Size(scope.x,scope.y,0) Split(X) { 0.8: Wall | ~1: EndF | 0.8: Wall }
+EndF --> Extrude(WallD - 0.1) I("Wall")
+EndP(i,w,h) --> Split(Z) { ~1: BD(0.8,h - 1.5,-0.12,w - 1.6,0.5,0.05) | ~1: BD(0.8,0.03,-0.12,w - 1.6,1.3,0.05) | ~1: BD(0.8,GroundH - 0.3,-0.12,w - 1.6,0.3,0.05) | ~1: EndO(i,w,h,min(w * 0.3,h * 0.3)) }
+EndO(i,w,h,r) --> when(i == 0): Split(Z) { ~1: RgA(w,h) | ~1: RgB(w,h) } | else: Split(Z) { ~1: EnE(w / 2,h - 2 - r,r) | ~1: EnI(w / 2,h - 2 - r,r * 0.72) | ~1: EnE(w / 2,h - 1.98 - r,r * 0.4) }
+EnE(x,y,r) --> Mat("Enamel") HE(x,y,-0.05 - r * 0.01,r,r)
+EnI(x,y,r) --> Mat("Brass") HE(x,y,-0.05 - r * 0.005,r,r)
+RgA(w,h) --> Mat("Leaf") Rag(0.8,0,w * 0.6,h * 0.72,0.04)
+RgB(w,h) --> Mat("Moss") Rag(w * 0.36,h * 0.12,w * 0.42,h * 0.46,0.09)
+Rag(x,y,w,h,t) --> Translate(x,y,-0.11) Size(w,h,t) Polygon((0.1,0),(0.9,0),(0.86,0.2),(1,0.4),(0.86,0.5),(0.9,0.7),(0.76,0.84),(0.66,0.8),(0.6,1),(0.45,0.9),(0.37,0.74),(0.26,0.8),(0.2,0.6),(0.08,0.62),(0.12,0.46),(0,0.36),(0.06,0.16)) I("Trim")
+
+// -- the court behind: a band to every storey, and a round stair of glass --
+Crt(p) --> Extrude(0.001) Split(Z) { ~1: CtR(p) | ~1: BD(0.02,GroundH - 0.3,-0.02,scope.x - 0.04,0.3,0.08) | ~1: CtF | ~1: CtS(scope.y - p) }
+CtF --> when(Storeys > 1): Translate(0,GroundH,0) Size(scope.x,FloorH * (Storeys - 1),0.001) Repeat(Y,FloorH) { CtB } | else: NIL
+CtB --> BD(0.02,FloorH - 0.3,-0.02,scope.x - 0.04,0.2,0.1)
+CtS(h) --> when(Storeys < 3): NIL | when(Frontage < 30): Lan(scope.x * 0.667,1.9,0.1,1.35,h - 1.6,FloorH) | else: Lan(scope.x / 2,1.9,0.1,1.35,h - 1.6,FloorH)
+CtR(p) --> Size(scope.x,scope.y,0) Split(X) { WallD: NIL | ~1: CtJ(p) | WallD: NIL }
+CtJ(p) --> Translate(0,0,-WallD) Split(Y) { ~1: CtG | p: Wall }
+CtG --> Repeat(X,scope.x / max(3,floor(Frontage / 8)) - 0.01) { CtC }
+CtC --> Split(X) { ~1: Wall | 1.5: CtW | ~1: Wall }
+CtW --> Split(Y) { GroundH - 0.01: CtL | ~1: CtU }
+CtU --> when(Storeys > 1): Repeat(Y,FloorH) { CtL } | else: Wall
+CtL --> Split(Y) { 0.95: Wall | 0.12: Sill | 1.75: Glazing | 0.14: Head | ~1: Wall }
+
+// -- openings --
+Sill --> Extrude(WallD + 0.1) Mat("Iron") I("Trim")
+Head --> Extrude(WallD + 0.06) Dye
+Foot --> Extrude(WallD + 0.05) Dye
+WlF --> Split(Y) { 1.2: Foot | ~1: Wall }
+Win(w,lo,hi) --> Split(X) { ~1: Wall | w: WinC(lo,hi) | ~1: Wall }
+WinC(lo,hi) --> Split(Y) { lo: Wall | 0.12: Sill | ~1: Glazing | hi: Wall }
+// a window with a small fan on its head
+WnL(w,lo) --> Extrude(0.001) Split(Z) { ~1: WnW(w,lo) | ~1: Lun(scope.x / 2,scope.y - w * 0.5 - 0.3,WallD + 0.01,w * 0.5) }
+WnW(w,lo) --> Size(scope.x,scope.y,0) Win(w,lo,w * 0.5 + 0.3)
+// shops: glass over a tiled foot, each under a round canopy of glass
+Shops(p) --> when(scope.x < p * 2): ShopB | else: Repeat(X,p) { ShopB }
+ShopB --> Extrude(0.001) Split(Z) { ~1: ShopR | ~1: Mrq(scope.x / 2,3.3,scope.x * 0.5 - 0.3) }
+ShopR --> Size(scope.x,scope.y,0) Split(X) { 0.25: WlF | ~1: ShopC | 0.25: WlF }
+ShopC --> Split(Y) { 0.65: Foot | 2.55: ShopGlazing | ~1: Wall }
+Mrq(x,y,w) --> MrO(x,y,min(w,1.55))
+MrO(x,y,r) --> Split(Z) { ~1: CI(x,y,WallD,r,0.12,0) | ~1: MrG(x,y + 0.12,r) | ~1: MrR(x,y,r) }
+MrG(x,y,r) --> Mat("Sea") C(x,y,WallD,r * 0.95,r * 0.3,0.55)
+MrR(x,y,r) --> Mat("Iron") Split(Z) { ~1: R(x,y + r * 0.75,WallD,x + r * 0.66,y + 0.1,WallD + r * 0.66,0.03) | ~1: R(x,y + r * 0.75,WallD,x - r * 0.66,y + 0.1,WallD + r * 0.66,0.03) }
+// the house door: up a step, two leaves of walnut with a round light each, a fan over them
+Door --> Extrude(0.001) Split(Z) { ~1: DoorS | ~1: Lun(scope.x / 2,3.02,WallD + 0.07,scope.x * 0.46) }
+DoorS --> Size(scope.x,scope.y,0) Split(Y) { 0.45: Step | 2.4: DoorR | 0.16: Frm | ~1: Wall }
+Step --> Extrude(WallD + 0.5) Mat("Ivory") I("Trim")
+Frm --> Extrude(WallD + 0.1) Mat("Iron") I("Trim")
+DoorR --> Split(X) { 0.2: Frm | ~1: Leaf | ~1: Leaf | 0.2: Frm }
+Leaf --> Extrude(0.001) Split(Z) { ~1: LeafW | ~1: LeafO(scope.x / 2,1.6) }
+LeafW --> Size(scope.x,scope.y,0) Extrude(WallD - 0.2) Mat("Board") I("Door")
+LeafO(x,y) --> Mat("Amber") P(x,y,WallD - 0.22,x * 0.5,0.06)

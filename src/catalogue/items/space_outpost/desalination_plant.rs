@@ -1,37 +1,48 @@
 //! Desalination plant - a Space-Outpost secondary that leads a settlement on
-//! its shore (#1796). The colony's water: three ribbed storage tanks behind a
-//! vaulted pump hall, intake pipes running out over the deck's -Z edge down
-//! into the water, and a slender control tower whose lit cab, catwalk,
-//! antennae and red beacon stand 24 m over the pad.
-//!
-//! Primitive-built on a footing; each part is a subtree rooted where it
-//! stands on the deck, so the ruin pass leans a tank or the tower whole.
+//! its shore (#1796). The colony drinks the sea: three painted pipes bend
+//! their necks over the edge of the deck down into the water, a long puffed
+//! hall makes it sweet, and three balls on golden legs keep it, blue and
+//! white. A saucer of glass on a slender stem looks out over the coast from
+//! 20 m, and at the end of the deck somebody fishes.
 
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::PI;
 
 use crate::catalogue::items::util::{
-    attach, cuboid_tapered, cylinder_tapered, footing, glow, id_quat, nest, prim, prim_scaled,
-    quat_x, quat_z, solid, sphere, torus, tube, with_cut,
+    bind, block, boss, cut_round, drum, firm, footing, hoop, id_quat, limb, nest, plus, quat_mul,
+    quat_x, quat_y, round, slab, thrown, tipped, turned, turns, upright,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    BEACON_RED, HAZARD_YELLOW, HULL_PANEL, HULL_WHITE, PAD_GREY, STATUS_GREEN, STEEL_DARK,
-    VIEWPORT_LIT, concrete, dome_ribs, fx, hull, painted, pressure_hatch, steel,
+use super::coats::Coat;
+use super::fx;
+use super::garden::Garden;
+use super::pictures::Picture;
+use super::shells::{
+    bellows, facing, girdle, globe_lamp, leg, porthole, puffed, ramp, rod, round_door,
 };
 
 /// The spacing circle the settlement keeps round the plant: the deck's
 /// half diagonal.
 const CLEARANCE: f32 = 14.5;
-/// The concrete deck: its width along the shore, its depth inland and the
-/// height of its top.
+/// The deck: its width along the shore, its depth inland and the height of
+/// its top.
 const DECK_W: f32 = 24.0;
 const DECK_D: f32 = 16.0;
-const DECK_TOP: f32 = 0.4;
+const DECK: f32 = 0.4;
+/// How much higher all of it stands than it is drawn, on a plinth of printed
+/// soil: a placement sinks into the ground, and so broad a deck lies in the
+/// sand of any slope else.
+const UP: f32 = 0.35;
 /// The deck's water-side (-Z) edge.
 const FRONT: f32 = -DECK_D * 0.5;
+/// The hall's axle, its radius and its two ends.
+const HALL: [f32; 2] = [2.52, -2.5];
+const HALL_R: f32 = 2.35;
+const HALL_X: [f32; 2] = [-5.3, 6.1];
+/// Where the tower stands.
+const TOWER: [f32; 2] = [-8.9, -2.7];
 
 pub struct DesalinationPlant;
 
@@ -43,7 +54,7 @@ impl CatalogueEntry for DesalinationPlant {
         "Desalination Plant"
     }
     fn description(&self) -> &'static str {
-        "Shore water works: domed storage tanks, a pump hall, intake pipes and a lit control tower."
+        "Three great balls of fresh water on golden legs, pipes that drink from the sea, a saucer on a tall white stem."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -74,514 +85,632 @@ impl CatalogueEntry for DesalinationPlant {
     }
 }
 
-fn build_tree() -> Generator {
-    let mut root = footing(DECK_W, DECK_D, [0.0, 0.0], CLEARANCE);
-    attach(&mut root, deck());
-    for (x, z, r, h) in [
-        (-7.5_f32, 4.2_f32, 3.2_f32, 5.0_f32),
-        (-0.8, 4.2, 3.2, 5.0),
-        (5.2, 5.0, 2.2, 3.6),
-    ] {
-        attach(&mut root, tank(x, z, r, h));
-    }
-    attach(&mut root, pump_hall());
-    for x in [-9.6_f32, -8.5, 1.95] {
-        attach(&mut root, intake(x));
-    }
-    attach(&mut root, control_tower());
-    // Signature life: the intake pumps stroking under the deck.
-    root.audio = fx::hydro_pump();
-    root
+/// The deck: printed soil, paved, a stripe along the water.
+fn deck() -> Vec<Generator> {
+    vec![
+        firm(slab(
+            [DECK_W, 0.30, DECK_D],
+            [0.0, DECK - 0.15, 0.0],
+            Coat::Printed,
+        )),
+        slab(
+            [DECK_W - 0.7, 0.03, DECK_D - 0.7],
+            [0.0, DECK + 0.004, 0.0],
+            Coat::Hexes,
+        ),
+        slab(
+            [DECK_W - 1.0, 0.03, 0.16],
+            [0.0, DECK + 0.022, FRONT + 0.98],
+            Coat::Amber,
+        ),
+        slab(
+            [DECK_W - 1.0, 0.03, 0.34],
+            [0.0, DECK + 0.024, FRONT + 0.67],
+            Coat::Orange,
+        ),
+        slab(
+            [DECK_W - 1.0, 0.03, 0.16],
+            [0.0, DECK + 0.022, FRONT + 0.36],
+            Coat::Red,
+        ),
+    ]
 }
 
-/// The concrete deck the works stand on, with a hazard stripe along its
-/// water edge.
-fn deck() -> Generator {
-    let slab = prim(
-        solid(cuboid_tapered(
-            [DECK_W, DECK_TOP, DECK_D],
-            0.0,
-            concrete(PAD_GREY),
-        )),
-        [0.0, DECK_TOP * 0.5, 0.0],
-        id_quat(),
-    );
-    let stripe = prim(
-        cuboid_tapered([DECK_W - 0.4, 0.06, 0.3], 0.0, painted(HAZARD_YELLOW)),
-        [0.0, DECK_TOP + 0.01, FRONT + 0.35],
-        id_quat(),
-    );
-    nest(slab, vec![stripe])
-}
-
-/// A storage tank at `(x, z)`: a white hull drum `h` tall of radius `r`,
-/// a hazard band round its waist, and a glazed-white dome caged in steel
-/// ribs with a hatch at its crown.
-fn tank(x: f32, z: f32, r: f32, h: f32) -> Generator {
-    let base = DECK_TOP - 0.02;
-    let top = base + h;
-    let drum = prim(
-        solid(cylinder_tapered(r, h, 24, 0.0, hull(HULL_WHITE))),
-        [x, base + h * 0.5, z],
-        id_quat(),
-    );
-    let mut parts = vec![
-        prim(
-            tube(
-                r + 0.04,
-                (r + 0.04) * 0.95,
-                0.45,
-                24,
-                painted(HAZARD_YELLOW),
-            ),
-            [x, base + h * 0.62, z],
-            id_quat(),
-        ),
-        prim(
-            solid(with_cut(
-                sphere(r - 0.06, 6, hull(HULL_PANEL)),
-                [0.0, 1.0],
-                [0.5, 1.0],
-                0.0,
-            )),
-            [x, top, z],
-            id_quat(),
-        ),
-        prim(
-            torus(0.1, r + 0.02, steel(STEEL_DARK)),
-            [x, top, z],
-            id_quat(),
-        ),
-        prim(
-            solid(cylinder_tapered(0.55, 0.3, 12, 0.2, steel(STEEL_DARK))),
-            [x, top + r - 0.12, z],
-            id_quat(),
-        ),
-    ];
-    parts.extend(dome_ribs([x, top, z], r, 4, steel(STEEL_DARK)));
-    nest(drum, parts)
-}
-
-/// The pump hall: a long white module under a low vault, its -Z face
-/// carrying a pressure hatch, a lit window band and a hazard-framed cargo
-/// door, and short feed pipes from its back into the two big tanks.
-fn pump_hall() -> Generator {
-    let (x0, x1) = (-10.5_f32, 2.5_f32);
-    let (z0, z1) = (-5.5_f32, 0.3_f32);
-    let (w, d) = (x1 - x0, z1 - z0);
-    let cx = (x0 + x1) * 0.5;
-    let cz = (z0 + z1) * 0.5;
-    let wall_h = 4.2_f32;
-    let wall_top = DECK_TOP + wall_h;
-    let body = prim(
-        solid(cuboid_tapered([w, wall_h + 0.02, d], 0.0, hull(HULL_PANEL))),
-        [cx, DECK_TOP - 0.02 + (wall_h + 0.02) * 0.5, cz],
-        id_quat(),
-    );
-    let mut parts = vec![
-        // The low vault: a cylinder laid along X, squashed to a shallow arch;
-        // its lower half is buried in the walls, its ends and eaves oversail.
-        prim_scaled(
-            solid(cylinder_tapered(
-                d * 0.5 + 0.08,
-                w + 0.3,
-                24,
-                0.0,
-                hull(HULL_WHITE),
-            )),
-            [cx, wall_top, cz],
-            quat_z(FRAC_PI_2),
-            [0.42, 1.0, 1.0],
-        ),
-    ];
-    // Two roof vents on the vault's crown.
-    for vx in [cx - 3.0, cx + 2.4] {
-        parts.push(prim(
-            solid(cylinder_tapered(0.45, 0.9, 12, 0.15, steel(STEEL_DARK))),
-            [vx, wall_top + d * 0.21 + 0.3, cz],
-            id_quat(),
+/// The rail where no pipe goes over the edge.
+fn rail() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    for [from, to] in [[-11.6, -5.0], [5.9, 11.6]] {
+        let n = ((to - from) / 1.1_f32).round() as usize;
+        for i in 0..=n {
+            let x = from + (to - from) * i as f32 / n as f32;
+            parts.push(drum(
+                0.045,
+                1.06,
+                10,
+                [x, DECK + 0.50, FRONT + 0.20],
+                Coat::White,
+            ));
+        }
+        parts.push(rod(
+            [from, DECK + 1.03, FRONT + 0.20],
+            [to, DECK + 1.03, FRONT + 0.20],
+            0.055,
+            Coat::Orange,
+        ));
+        parts.push(rod(
+            [from, DECK + 0.55, FRONT + 0.20],
+            [to, DECK + 0.55, FRONT + 0.20],
+            0.028,
+            Coat::White,
         ));
     }
-    // Personnel pressure hatch with a green status light either side.
-    let hatch_at = [-6.4_f32, DECK_TOP + 1.25, z0 - 0.05];
-    parts.extend(hatch(
-        hatch_at,
-        0.95,
-        hull(HULL_WHITE),
-        steel(STEEL_DARK),
-        crate::catalogue::items::street::lit_from_dusk(glow(VIEWPORT_LIT, 2.0)),
-    ));
-    for sx in [-1.0_f32, 1.0] {
-        parts.push(prim(
-            cuboid_tapered([0.2, 0.2, 0.1], 0.0, glow(STATUS_GREEN, 2.4)),
-            [hatch_at[0] + sx * 1.35, hatch_at[1] + 0.7, z0 - 0.04],
-            id_quat(),
-        ));
-    }
-    // The control-room window band: three lit panes on steel sills.
-    for wx in [-4.2_f32, -3.1, -2.0] {
-        parts.push(prim(
-            cuboid_tapered(
-                [0.9, 0.8, 0.08],
-                0.0,
-                crate::catalogue::items::street::lit_from_dusk(glow(VIEWPORT_LIT, 1.4)),
-            ),
-            [wx, DECK_TOP + 2.9, z0 - 0.02],
-            id_quat(),
-        ));
-        parts.push(prim(
-            cuboid_tapered([1.0, 0.1, 0.2], 0.0, steel(STEEL_DARK)),
-            [wx, DECK_TOP + 2.45, z0 - 0.08],
-            id_quat(),
-        ));
-    }
-    // Cargo door in a hazard-yellow frame.
-    let door_x = 0.0_f32;
-    let door_h = 3.0_f32;
-    parts.push(prim(
-        cuboid_tapered([2.4, door_h, 0.1], 0.0, steel(STEEL_DARK)),
-        [door_x, DECK_TOP + door_h * 0.5, z0 - 0.03],
-        id_quat(),
-    ));
-    for sx in [-1.0_f32, 1.0] {
-        parts.push(prim(
-            cuboid_tapered([0.22, door_h + 0.2, 0.16], 0.0, painted(HAZARD_YELLOW)),
-            [
-                door_x + sx * 1.3,
-                DECK_TOP + (door_h + 0.2) * 0.5,
-                z0 - 0.07,
-            ],
-            id_quat(),
-        ));
-    }
-    parts.push(prim(
-        cuboid_tapered([2.9, 0.22, 0.2], 0.0, painted(HAZARD_YELLOW)),
-        [door_x, DECK_TOP + door_h + 0.12, z0 - 0.07],
-        id_quat(),
-    ));
-    // Feed pipes from the hall's back wall into the two big tanks.
-    for tx in [-7.5_f32, -0.8] {
-        parts.push(prim(
-            solid(cylinder_tapered(0.3, 1.5, 12, 0.0, steel(STEEL_DARK))),
-            [tx, DECK_TOP + 2.6, z1 + 0.6],
-            quat_x(FRAC_PI_2),
-        ));
-    }
-    nest(body, parts)
-}
-
-/// One intake line at `x`: a pipe on a steel saddle running from the hall's
-/// front wall out to the deck's water edge, where it turns down over the
-/// edge into the water, flanged at both ends.
-fn intake(x: f32) -> Generator {
-    let r = 0.38_f32;
-    let y = DECK_TOP + 0.62;
-    let wall = -5.5_f32;
-    let elbow = FRONT - 0.3;
-    let saddle = prim(
-        solid(cuboid_tapered([0.9, 0.3, 0.45], 0.0, steel(STEEL_DARK))),
-        [x, DECK_TOP + 0.13, -7.0],
-        id_quat(),
-    );
-    let run = wall + 0.1 - elbow;
-    let drop_bottom = -1.6_f32;
-    let parts = vec![
-        prim(
-            solid(cylinder_tapered(r, run, 14, 0.0, steel(STEEL_DARK))),
-            [x, y, elbow + run * 0.5],
-            quat_x(FRAC_PI_2),
-        ),
-        prim(
-            sphere(r * 1.18, 5, steel(STEEL_DARK)),
-            [x, y, elbow],
-            id_quat(),
-        ),
-        prim(
-            solid(cylinder_tapered(
-                r,
-                y - drop_bottom,
-                14,
-                0.0,
-                steel(STEEL_DARK),
-            )),
-            [x, (y + drop_bottom) * 0.5, elbow],
-            id_quat(),
-        ),
-        // A bolted flange where the line meets the wall, and one on the drop.
-        prim(
-            torus(0.09, r + 0.04, hull(HULL_WHITE)),
-            [x, y, wall - 0.25],
-            quat_x(FRAC_PI_2),
-        ),
-        prim(
-            torus(0.09, r + 0.04, hull(HULL_WHITE)),
-            [x, DECK_TOP - 0.25, elbow],
-            id_quat(),
-        ),
-    ];
-    nest(saddle, parts)
-}
-
-/// The control tower at the plant's water corner: a white base drum, a
-/// slender ringed shaft, a lit control cab on a railed catwalk, and a roof
-/// carrying a comms dish, two whip antennae and a mast with a red beacon.
-fn control_tower() -> Generator {
-    let (x, z) = (8.6_f32, -3.0_f32);
-    let base_h = 3.2_f32;
-    let shaft_r = 1.0_f32;
-    let shaft_bottom = DECK_TOP + base_h;
-    let cab_bottom = 17.0_f32;
-    let cab_h = 3.0_f32;
-    let cab_r = 2.6_f32;
-    let cab_top = cab_bottom + cab_h;
-    let roof_top = cab_top + 0.25;
-
-    // The roof and what stands on it.
-    let roof = prim(
-        solid(cylinder_tapered(
-            cab_r + 0.25,
-            0.25,
-            24,
-            0.0,
-            steel(STEEL_DARK),
-        )),
-        [x, cab_top + 0.125, z],
-        id_quat(),
-    );
-    let mast_h = 4.2_f32;
-    let mut roof_parts = vec![
-        prim(
-            solid(cylinder_tapered(0.13, mast_h, 8, 0.3, steel(STEEL_DARK))),
-            [x, roof_top + mast_h * 0.5 - 0.02, z],
-            id_quat(),
-        ),
-        prim(
-            sphere(0.3, 4, glow(BEACON_RED, 2.6)),
-            [x, roof_top + mast_h + 0.1, z],
-            id_quat(),
-        ),
-    ];
-    for sx in [-1.0_f32, 1.0] {
-        roof_parts.push(prim(
-            cylinder_tapered(0.05, 2.4, 6, 0.4, steel(STEEL_DARK)),
-            [x + sx * 1.6, roof_top + 1.18, z + 1.0],
-            id_quat(),
-        ));
-    }
-    // A small comms dish on a post at the roof's -Z edge, tilted up and out.
-    let dish_c = [x - 1.2, roof_top + 1.25, z - 1.2];
-    roof_parts.push(prim(
-        solid(cylinder_tapered(0.12, 1.0, 8, 0.0, steel(STEEL_DARK))),
-        [dish_c[0], roof_top + 0.48, dish_c[2] + 0.2],
-        id_quat(),
-    ));
-    roof_parts.push(prim_scaled(
-        solid(with_cut(
-            sphere(0.9, 6, hull(HULL_WHITE)),
-            [0.0, 1.0],
-            [0.0, 0.5],
-            0.0,
-        )),
-        dish_c,
-        quat_x(-0.6),
-        [1.0, 0.5, 1.0],
-    ));
-    let roof = nest(roof, roof_parts);
-
-    // The cab: its lit window band behind steel mullions.
-    let cab = prim(
-        solid(cylinder_tapered(cab_r, cab_h, 24, 0.0, hull(HULL_WHITE))),
-        [x, cab_bottom + cab_h * 0.5, z],
-        id_quat(),
-    );
-    let band_y = cab_bottom + 1.6;
-    let mut cab_parts = vec![
-        prim(
-            cylinder_tapered(
-                cab_r + 0.04,
-                1.3,
-                24,
-                0.0,
-                crate::catalogue::items::street::lit_from_dusk(glow(VIEWPORT_LIT, 1.6)),
-            ),
-            [x, band_y, z],
-            id_quat(),
-        ),
-        roof,
-    ];
-    for i in 0..6 {
-        let a = i as f32 / 6.0 * TAU + PI / 6.0;
-        cab_parts.push(prim(
-            cuboid_tapered([0.14, 1.42, 0.14], 0.0, steel(STEEL_DARK)),
-            [
-                x + a.cos() * (cab_r + 0.06),
-                band_y,
-                z + a.sin() * (cab_r + 0.06),
-            ],
-            id_quat(),
-        ));
-    }
-    let cab = nest(cab, cab_parts);
-
-    // The catwalk the cab stands on, railed, over a flared collar.
-    let catwalk = prim(
-        solid(cylinder_tapered(
-            cab_r + 0.6,
-            0.14,
-            24,
-            0.0,
-            steel(STEEL_DARK),
-        )),
-        [x, cab_bottom + 0.05, z],
-        id_quat(),
-    );
-    let mut walk_parts = vec![
-        cab,
-        prim(
-            torus(0.05, cab_r + 0.52, steel(STEEL_DARK)),
-            [x, cab_bottom + 1.12, z],
-            id_quat(),
-        ),
-        // The flared collar under the catwalk: a frustum stood on its head.
-        prim(
-            solid(cylinder_tapered(
-                cab_r - 0.2,
-                1.4,
-                20,
-                0.6,
-                hull(HULL_PANEL),
-            )),
-            [x, cab_bottom - 0.66, z],
-            quat_x(PI),
-        ),
-    ];
-    for i in 0..6 {
-        let a = i as f32 / 6.0 * TAU;
-        walk_parts.push(prim(
-            cuboid_tapered([0.08, 1.06, 0.08], 0.0, steel(STEEL_DARK)),
-            [
-                x + a.cos() * (cab_r + 0.52),
-                cab_bottom + 0.6,
-                z + a.sin() * (cab_r + 0.52),
-            ],
-            id_quat(),
-        ));
-    }
-    let catwalk = nest(catwalk, walk_parts);
-
-    // The shaft, ringed, with a cable riser up its -Z face.
-    let shaft_h = cab_bottom - shaft_bottom + 0.1;
-    let shaft = prim(
-        solid(cylinder_tapered(
-            shaft_r,
-            shaft_h,
-            16,
-            0.08,
-            hull(HULL_WHITE),
-        )),
-        [x, shaft_bottom - 0.05 + shaft_h * 0.5, z],
-        id_quat(),
-    );
-    let mut shaft_parts = vec![catwalk];
-    for (k, ry) in [7.5_f32, 11.5, 15.0].into_iter().enumerate() {
-        // The shaft tapers, so each ring hugs the radius at its height.
-        let f = (ry - shaft_bottom) / shaft_h;
-        let rr = shaft_r * (1.0 - 0.08 * f) + 0.02;
-        shaft_parts.push(prim(
-            torus(0.12, rr, steel(STEEL_DARK)),
-            [x, ry + k as f32 * 0.01, z],
-            id_quat(),
-        ));
-    }
-    shaft_parts.push(prim(
-        cylinder_tapered(0.11, shaft_h - 0.6, 8, 0.0, steel(STEEL_DARK)),
-        [x, shaft_bottom + shaft_h * 0.5, z - shaft_r * 0.96],
-        id_quat(),
-    ));
-    let shaft = nest(shaft, shaft_parts);
-
-    // The base drum, with its own hatch on the -Z face.
-    let base = prim(
-        solid(cylinder_tapered(
-            2.3,
-            base_h + 0.02,
-            20,
-            0.12,
-            hull(HULL_PANEL),
-        )),
-        [x, DECK_TOP - 0.02 + (base_h + 0.02) * 0.5, z],
-        id_quat(),
-    );
-    let mut base_parts = vec![shaft];
-    base_parts.extend(hatch(
-        [x, DECK_TOP + 1.2, z - 2.25],
-        0.8,
-        hull(HULL_WHITE),
-        steel(STEEL_DARK),
-        glow(STATUS_GREEN, 2.2),
-    ));
-    nest(base, base_parts)
-}
-
-/// The kit's [`pressure_hatch`] on a -Z wall, with a steel boss behind its
-/// port: the port and its handle stand a few centimetres clear of the door
-/// plate, and the boss is what holds them to it.
-fn hatch(
-    center: [f32; 3],
-    radius: f32,
-    door: crate::pds::SovereignMaterialSettings,
-    rim: crate::pds::SovereignMaterialSettings,
-    port: crate::pds::SovereignMaterialSettings,
-) -> Vec<Generator> {
-    let [x, y, z] = center;
-    let mut parts = pressure_hatch(center, radius, -1.0, door, rim.clone(), port);
-    parts.push(prim(
-        cylinder_tapered(radius * 0.37, 0.1, 14, 0.0, rim),
-        [x, y, z - 0.08],
-        quat_x(FRAC_PI_2),
-    ));
     parts
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::overhaul::{assert_no_z_fighting, assert_nothing_floats};
-    use crate::catalogue::items::util::{assert_sanitize_stable, has_emissive};
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&DesalinationPlant.build(""), "desalination_plant");
+/// The hall, puffed up between its straps, with its door toward the water.
+fn hall() -> Vec<Generator> {
+    let [y, z] = HALL;
+    let [from, to] = HALL_X;
+    let mut parts = puffed(
+        [from, y, z],
+        [1.0, 0.0, 0.0],
+        [to - from, HALL_R],
+        7,
+        [Coat::Cloth, Coat::Orange],
+    );
+    parts[0].audio = fx::hydro_pump();
+    for x in [-4.0, -1.2, 2.3, 4.9] {
+        parts.push(firm(block(
+            [0.60, 1.30, 3.2],
+            [x, DECK + 0.30, z],
+            Coat::Clay,
+        )));
     }
-
-    #[test]
-    fn nothing_z_fights_and_nothing_floats() {
-        let built = DesalinationPlant.build("");
-        assert_no_z_fighting(&built, "desalination_plant");
-        assert_nothing_floats(&built, "desalination_plant");
+    parts.push(bellows(
+        [TOWER[0] + 1.0, y, z],
+        [from + 0.45, y, z],
+        1.30,
+        6,
+    ));
+    let skin = |up: f32| z - (HALL_R * HALL_R - up * up).sqrt();
+    for x in [-4.15, -2.62, 2.62, 3.95] {
+        parts.extend(porthole(
+            [x, y + 0.55, skin(0.55) + 0.02],
+            quat_x(0.23),
+            0.40,
+            Coat::Orange,
+        ));
     }
-
-    /// The beacon, the status lights and the cab keep the plant lit.
-    #[test]
-    fn keeps_its_lights() {
-        assert!(has_emissive(&DesalinationPlant.build("")));
+    parts.push(Picture::Pot.at([-2.62, y + 0.51, skin(0.55) - 0.05], quat_x(0.23), 0.58));
+    parts.extend(Picture::Drop.plate(
+        [-1.05, y + 0.40, skin(0.40) + 0.03],
+        quat_x(0.17),
+        1.35,
+        Coat::Sky,
+    ));
+    parts.extend(round_door(
+        [0.78, DECK + 1.18, z - 1.95],
+        id_quat(),
+        0.96,
+        0.52,
+    ));
+    parts.push(firm(slab(
+        [2.0, 0.17, 0.90],
+        [0.78, DECK + 0.07, z - 2.95],
+        Coat::Clay,
+    )));
+    for x in [-3.4, -0.2, 3.3] {
+        parts.extend(porthole(
+            [x, y + 0.55, 2.0 * z - skin(0.55) - 0.02],
+            quat_mul(quat_y(PI), quat_x(0.23)),
+            0.40,
+            Coat::Orange,
+        ));
     }
-
-    /// A landmark's record stays well inside the 100 KiB budget.
-    #[test]
-    fn stays_well_inside_the_record_budget() {
-        let bytes = crate::pds::record_size::serialized_record_bytes(&DesalinationPlant.build(""))
-            .expect("serialises");
-        assert!(bytes < 60_000, "{bytes} B");
+    for x in [-3.05, 1.55, 4.75] {
+        parts.push(drum(0.26, 0.70, 16, [x, y + HALL_R + 0.18, z], Coat::White));
+        parts.push(cut_round(
+            &[
+                (0.0, 0.0),
+                (0.40, 0.0),
+                (0.36, 0.16),
+                (0.14, 0.30),
+                (0.0, 0.30),
+            ],
+            16,
+            [x, y + HALL_R + 0.52, z],
+            Coat::Orange,
+        ));
     }
+    parts
+}
 
-    /// The control tower stands tall: its beacon tops 24 m.
-    #[test]
-    fn the_tower_stands_tall() {
-        let top = crate::catalogue::items::measure::solids(&DesalinationPlant.build(""))
-            .iter()
-            .map(|s| s.bounds.max.y)
-            .fold(0.0_f32, f32::max);
-        assert!(top > 22.0, "the tallest solid tops {top} m");
+/// A pipe that drinks: out of the hall, over the edge with a bent neck, and
+/// down under the water.
+fn intake(x: f32, coat: Coat, rim: Coat) -> Vec<Generator> {
+    let start = HALL[1] - 1.7;
+    let sea = FRONT - 0.86;
+    let run = [
+        [1.25, start],
+        [1.25, -5.6],
+        [1.42, -6.4],
+        [2.05, -6.95],
+        [2.62, -7.45],
+        [2.72, -8.10],
+        [2.35, -8.62],
+        [1.55, sea],
+        [0.0, sea],
+        [-1.6, sea],
+    ];
+    let stations = run.map(|[y, z]| [x, y, z, 0.30]);
+    let mut parts = vec![
+        limb(&stations, [14, 3], coat),
+        firm(block(
+            [0.86, 0.80, 0.52],
+            [x, DECK + 0.26, -5.62],
+            Coat::Clay,
+        )),
+        firm(drum(0.10, 1.05, 12, [x, DECK + 0.50, -6.72], Coat::Silver)),
+        tipped(
+            hoop([0.33, 0.075], [8, 22], [x, 1.25, -5.05], rim),
+            upright(),
+        ),
+        hoop([0.33, 0.075], [8, 22], [x, 0.62, sea], rim),
+        hoop([0.33, 0.075], [8, 22], [x, 0.10, sea], rim),
+        cut_round(
+            &[
+                (0.0, -1.95),
+                (0.44, -1.95),
+                (0.48, -1.50),
+                (0.30, -1.38),
+                (0.0, -1.38),
+            ],
+            16,
+            [x, 0.0, sea],
+            Coat::Silver,
+        ),
+        // The wheel that shuts it.
+        rod([x, 1.42, -5.35], [x, 1.86, -5.35], 0.032, Coat::Silver),
+        hoop([0.20, 0.026], [6, 20], [x, 1.86, -5.35], Coat::Red),
+        slab([0.38, 0.03, 0.045], [x, 1.86, -5.35], Coat::Red),
+        slab([0.045, 0.034, 0.38], [x, 1.86, -5.35], Coat::Red),
+    ];
+    parts.push(firm(slab(
+        [0.70, 0.26, 0.30],
+        [x, DECK + 0.92, -6.72],
+        Coat::Silver,
+    )));
+    parts
+}
+
+/// A ball of water: its middle, its radius, its two colours.
+fn ball([x, y, z]: [f32; 3], r: f32, blue: bool) -> Vec<Generator> {
+    let [skin, band] = if blue {
+        [Coat::Sky, Coat::White]
+    } else {
+        [Coat::White, Coat::Sky]
+    };
+    let mut parts = vec![
+        firm(boss([r; 3], [18, 32], [x, y, z], skin)),
+        cut_round(
+            &[
+                (0.0, 0.92 * r),
+                (0.52 * r, 0.875 * r),
+                (0.52 * r, 0.96 * r),
+                (0.30 * r, 1.02 * r),
+                (0.0, 1.03 * r),
+            ],
+            20,
+            [x, y, z],
+            band,
+        ),
+        firm(drum(
+            0.34,
+            y - r - DECK + 0.4,
+            16,
+            [x, (y - r + DECK) / 2.0 + 0.1, z],
+            Coat::White,
+        )),
+        // The walk round its waist.
+        hoop([r + 0.02, 0.10], [8, 40], [x, y - 0.02 * r, z], Coat::Gold),
+    ];
+    let outline: Vec<(f32, f32)> = (0..=24)
+        .map(|i| {
+            let a = PI * (i as f32 / 24.0 - 0.5);
+            (r * a.cos(), r * a.sin())
+        })
+        .collect();
+    let foot = [x, y, z];
+    if blue {
+        parts.push(girdle(
+            &outline,
+            [0.34 * r, 0.46 * r],
+            0.03,
+            foot,
+            Coat::White,
+        ));
+    } else {
+        for (from, to, coat) in [
+            (-0.50, -0.42, Coat::Amber),
+            (-0.38, -0.20, Coat::Orange),
+            (-0.16, -0.08, Coat::Red),
+        ] {
+            parts.push(girdle(&outline, [from * r, to * r], 0.03, foot, coat));
+        }
     }
+    for (_, turn) in turns(5) {
+        let turn = turn + 0.1 * PI;
+        let at = |out: f32, y: f32| plus([x, 0.0, z], round(turn, out, y));
+        parts.extend(leg(
+            at(0.90 * r, y - 0.30 * r),
+            at(0.98 * r, DECK),
+            at(0.62 * r, y - 0.74 * r),
+            0.125,
+        ));
+    }
+    parts
+}
+
+/// The three balls, and the pipes from one to the next.
+fn water() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    let balls = [
+        ([-6.2, 4.25, 4.0], 2.35, true),
+        ([0.3, 4.85, 4.3], 2.90, false),
+        ([6.9, 4.15, 3.9], 2.25, true),
+    ];
+    for (at, r, blue) in balls {
+        parts.extend(ball(at, r, blue));
+        let field = if blue { Coat::White } else { Coat::Sky };
+        parts.extend(Picture::Drop.plate(
+            plus(at, [0.0, 0.18 * r, -r + 0.05]),
+            quat_x(0.18),
+            0.52 * r,
+            field,
+        ));
+        parts.extend(Picture::Drop.plate(
+            plus(at, [0.0, 0.18 * r, r - 0.05]),
+            quat_mul(quat_y(PI), quat_x(0.18)),
+            0.52 * r,
+            field,
+        ));
+    }
+    for pair in balls.windows(2) {
+        let [(a, r, _), (b, s, _)] = [pair[0], pair[1]];
+        let [a, b] = [plus(a, [0.0, r, 0.0]), plus(b, [0.0, s, 0.0])];
+        let high = a[1].max(b[1]) + 0.75;
+        parts.push(limb(
+            &[
+                [a[0], a[1], a[2], 0.10],
+                [a[0] + 0.05, high - 0.2, a[2], 0.10],
+                [a[0] + 0.55, high, a[2], 0.10],
+                [b[0] - 0.55, high, b[2], 0.10],
+                [b[0] - 0.05, high - 0.2, b[2], 0.10],
+                [b[0], b[1], b[2], 0.10],
+            ],
+            [10, 4],
+            Coat::Orange,
+        ));
+    }
+    parts
+}
+
+/// The stem and the saucer on it.
+fn tower() -> Vec<Generator> {
+    let foot = [TOWER[0], DECK - 0.02, TOWER[1]];
+    let stem = [
+        (0.0, 0.0),
+        (1.95, 0.0),
+        (1.82, 0.50),
+        (1.30, 2.60),
+        (0.92, 6.0),
+        (0.80, 11.0),
+        (0.92, 14.8),
+        (1.55, 16.4),
+        (0.0, 16.4),
+    ];
+    let mut parts = vec![
+        firm(thrown(&stem, 24, foot, Coat::White)),
+        girdle(&stem, [8.30, 8.70], 0.035, foot, Coat::Amber),
+        girdle(&stem, [8.90, 9.80], 0.037, foot, Coat::Orange),
+        girdle(&stem, [10.0, 10.5], 0.035, foot, Coat::Red),
+        // The saucer's belly, its glass, its lid.
+        firm(thrown(
+            &[
+                (0.0, 16.0),
+                (1.50, 16.15),
+                (2.70, 16.95),
+                (3.45, 17.70),
+                (3.50, 17.86),
+                (3.35, 17.98),
+                (0.0, 17.98),
+            ],
+            32,
+            foot,
+            Coat::White,
+        )),
+        hoop(
+            [3.46, 0.11],
+            [8, 40],
+            plus(foot, [0.0, 17.82, 0.0]),
+            Coat::Orange,
+        ),
+        drum(2.55, 1.40, 32, plus(foot, [0.0, 18.62, 0.0]), Coat::Room),
+        firm(thrown(
+            &[
+                (0.0, 19.26),
+                (2.95, 19.30),
+                (3.10, 19.44),
+                (2.95, 19.60),
+                (2.05, 20.20),
+                (0.95, 20.66),
+                (0.0, 20.75),
+            ],
+            32,
+            foot,
+            Coat::White,
+        )),
+        hoop(
+            [3.06, 0.08],
+            [8, 40],
+            plus(foot, [0.0, 19.45, 0.0]),
+            Coat::Red,
+        ),
+        drum(0.62, 0.26, 20, plus(foot, [0.0, 20.72, 0.0]), Coat::Orange),
+        firm(drum(
+            0.085,
+            3.08,
+            12,
+            plus(foot, [0.0, 22.24, 0.0]),
+            Coat::White,
+        )),
+        drum(0.105, 0.50, 12, plus(foot, [0.0, 22.9, 0.0]), Coat::Red),
+        boss(
+            [0.24; 3],
+            [10, 16],
+            plus(foot, [0.0, 23.88, 0.0]),
+            Coat::Signal,
+        ),
+    ];
+    for (i, turn) in turns(14) {
+        let at = |out: f32, y: f32| plus(foot, round(turn, out, y));
+        parts.push(rod(at(2.62, 17.90), at(2.80, 19.36), 0.055, Coat::White));
+        if i % 2 == 0 {
+            parts.push(rod(at(3.34, 17.85), at(3.34, 18.62), 0.026, Coat::Gold));
+        }
+    }
+    parts.push(hoop(
+        [3.34, 0.032],
+        [6, 40],
+        plus(foot, [0.0, 18.62, 0.0]),
+        Coat::Gold,
+    ));
+    for (turn, high) in [(0.6, 2.4), (2.4, 1.9)] {
+        let low = plus(foot, round(turn, 1.5, 20.3));
+        parts.push(rod(low, plus(low, [0.1, high, 0.0]), 0.022, Coat::Silver));
+    }
+    // A dish that listens to the ships.
+    let mount = plus(foot, [1.15, 21.25, -0.75]);
+    let lean = quat_x(-0.9);
+    parts.push(rod(
+        plus(mount, [0.0, -1.0, 0.25]),
+        mount,
+        0.05,
+        Coat::Silver,
+    ));
+    parts.push(tipped(
+        cut_round(
+            &[
+                (0.0, 0.0),
+                (0.45, 0.07),
+                (0.85, 0.27),
+                (0.83, 0.29),
+                (0.44, 0.10),
+                (0.0, 0.03),
+            ],
+            20,
+            mount,
+            Coat::White,
+        ),
+        lean,
+    ));
+    parts.push(rod(
+        mount,
+        plus(mount, turned(lean, [0.0, 0.62, 0.0])),
+        0.022,
+        Coat::Red,
+    ));
+    parts.extend(round_door(
+        [foot[0], DECK + 1.02, foot[2] - 1.50],
+        id_quat(),
+        0.78,
+        0.36,
+    ));
+    for (turn, y) in [
+        (-0.72 * PI, 4.6),
+        (-0.28 * PI, 6.4),
+        (0.5 * PI, 5.4),
+        (-0.5 * PI, 12.6),
+        (PI, 4.2),
+    ] {
+        let r = if y > 10.0 {
+            0.80
+        } else {
+            1.30 - 0.38 * (y - 2.6) / 3.4
+        };
+        parts.extend(porthole(
+            plus(foot, round(turn, r - 0.02, y)),
+            facing(turn),
+            0.24,
+            Coat::Orange,
+        ));
+    }
+    parts
+}
+
+/// The free end of the deck: a basin to drink from, an orange tree in its
+/// tub, and somebody's stool, rod and pail at the edge.
+fn shore_end() -> Vec<Generator> {
+    let basin = [9.35, DECK, -2.2];
+    let mut parts = vec![
+        firm(thrown(
+            &[
+                (0.0, 0.0),
+                (1.35, 0.0),
+                (1.50, 0.12),
+                (1.50, 0.50),
+                (1.44, 0.56),
+                (0.0, 0.56),
+            ],
+            28,
+            basin,
+            Coat::Printed,
+        )),
+        drum(1.30, 0.03, 28, plus(basin, [0.0, 0.566, 0.0]), Coat::Sky),
+        hoop(
+            [1.40, 0.075],
+            [8, 36],
+            plus(basin, [0.0, 0.56, 0.0]),
+            Coat::White,
+        ),
+        limb(
+            &[
+                [basin[0] + 0.9, basin[1] + 0.40, basin[2], 0.065],
+                [basin[0] + 0.9, basin[1] + 1.35, basin[2], 0.060],
+                [basin[0] + 0.62, basin[1] + 1.72, basin[2], 0.055],
+                [basin[0] + 0.25, basin[1] + 1.70, basin[2], 0.050],
+                [basin[0] + 0.05, basin[1] + 1.45, basin[2], 0.050],
+            ],
+            [10, 4],
+            Coat::Gold,
+        ),
+        rod(
+            plus(basin, [0.05, 1.45, 0.0]),
+            plus(basin, [0.03, 0.56, 0.0]),
+            0.030,
+            Coat::Glint,
+        ),
+    ];
+    let tub = [10.6, DECK, -5.6];
+    parts.push(firm(thrown(
+        &[
+            (0.0, 0.0),
+            (0.55, 0.0),
+            (0.72, 0.62),
+            (0.68, 0.68),
+            (0.0, 0.60),
+        ],
+        22,
+        tub,
+        Coat::White,
+    )));
+    parts.push(drum(
+        0.60,
+        0.04,
+        20,
+        plus(tub, [0.0, 0.625, 0.0]),
+        Coat::Earth,
+    ));
+    parts.push(drum(
+        0.665,
+        0.12,
+        24,
+        plus(tub, [0.0, 0.32, 0.0]),
+        Coat::Orange,
+    ));
+    let mut green = Garden::new(171);
+    parts.push(green.tree(plus(tub, [0.0, 0.62, 0.0]), 2.9, 16));
+    parts.extend(green.grown());
+    // Whoever fishes has gone for a coffee.
+    let seat = [7.3, DECK, FRONT + 1.05];
+    parts.push(firm(drum(
+        0.21,
+        0.42,
+        18,
+        plus(seat, [0.0, 0.21, 0.0]),
+        Coat::White,
+    )));
+    parts.push(drum(
+        0.225,
+        0.05,
+        18,
+        plus(seat, [0.0, 0.43, 0.0]),
+        Coat::Red,
+    ));
+    parts.push(limb(
+        &[
+            [seat[0] + 0.40, DECK + 0.10, seat[2] - 0.20, 0.022],
+            [seat[0] + 0.42, DECK + 1.10, seat[2] - 0.92, 0.016],
+            [seat[0] + 0.45, DECK + 2.15, seat[2] - 1.95, 0.011],
+            [seat[0] + 0.46, DECK + 2.55, seat[2] - 2.75, 0.010],
+        ],
+        [6, 4],
+        Coat::Amber,
+    ));
+    parts.push(rod(
+        [seat[0] + 0.46, DECK + 2.55, seat[2] - 2.75],
+        [seat[0] + 0.46, -0.6, seat[2] - 2.95],
+        0.010,
+        Coat::White,
+    ));
+    let pail = plus(seat, [-0.52, 0.0, 0.0]);
+    parts.push(firm(cut_round(
+        &[
+            (0.0, 0.0),
+            (0.13, 0.0),
+            (0.17, 0.30),
+            (0.155, 0.30),
+            (0.15, 0.24),
+            (0.0, 0.24),
+        ],
+        16,
+        pail,
+        Coat::Sky,
+    )));
+    parts
+}
+
+fn build_tree() -> Generator {
+    let root = firm(slab(
+        [DECK_W - 0.06, UP + DECK - 0.12, DECK_D - 0.06],
+        [0.0, (UP + DECK) / 2.0 - 0.06, 0.0],
+        Coat::Printed,
+    ));
+    let raised = |mut parts: Vec<Generator>| {
+        for part in &mut parts {
+            part.transform.translation.0[1] += UP;
+        }
+        parts
+    };
+    let mut parts = rail();
+    parts.extend(hall());
+    for (x, coat, rim) in [
+        (-3.55, Coat::Orange, Coat::White),
+        (3.25, Coat::White, Coat::Orange),
+        (4.70, Coat::Orange, Coat::White),
+    ] {
+        parts.extend(intake(x, coat, rim));
+    }
+    parts.extend(water());
+    parts.extend(tower());
+    parts.extend(shore_end());
+    parts.extend(globe_lamp([-1.35, DECK, -6.3], 2.3, true));
+    parts.extend(globe_lamp([7.5, DECK, -4.4], 2.3, true));
+    let mut parts = raised(parts);
+    parts.extend([
+        // The deck one sees belongs to the footing: in a town in trouble all
+        // that is not dug in is knocked askew, each part by itself.
+        nest(
+            footing(DECK_W - 0.4, DECK_D - 0.4, [0.0, 0.0], CLEARANCE),
+            raised(deck()),
+        ),
+        ramp(
+            9.2,
+            [11.3, DECK_D / 2.0 - 0.10],
+            UP + DECK,
+            2.6,
+            Coat::Printed,
+        ),
+    ]);
+    nest(root, bind(parts))
 }

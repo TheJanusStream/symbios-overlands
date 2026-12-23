@@ -26,8 +26,7 @@ use bevy_symbios_audio::{
 use crate::catalogue::items::fx::{Emitter, node, patch};
 use crate::pds::{
     EmitterShape, Fp, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig,
-    SovereignFlameConfig, SovereignPuffConfig, SovereignSoftDiscConfig, SovereignSparkConfig,
-    SovereignTextureConfig,
+    SovereignFlameConfig, SovereignPuffConfig, SovereignSparkConfig, SovereignTextureConfig,
 };
 
 // ---------------------------------------------------------------------------
@@ -114,35 +113,6 @@ pub(super) fn brazier_flame(pos: [f32; 3], seed: u64) -> Generator {
         blend: ParticleBlendMode::Additive,
         sprite: SovereignTextureConfig::Flame(SovereignFlameConfig {
             seed: (seed ^ 0x00F1_A3E0) as u32,
-            ..Default::default()
-        }),
-    }
-    .at(pos, seed)
-}
-
-/// Faint glowing motes drifting upward in `color` - the holographic
-/// shimmer off the Cyberpunk gateway's marquee.
-pub(super) fn rising_motes(pos: [f32; 3], color: [f32; 3], seed: u64) -> Generator {
-    Emitter {
-        shape: EmitterShape::Box {
-            half_extents: Fp3([1.2, 0.3, 1.2]),
-        },
-        rate: 6.0,
-        burst: 0,
-        max: 48,
-        life: (2.5, 5.0),
-        speed: (0.1, 0.4),
-        gravity: -0.02,
-        accel: [0.0, 0.1, 0.0],
-        drag: 0.5,
-        size: (0.07, 0.02),
-        start_color: [color[0], color[1], color[2], 0.9],
-        end_color: [color[0], color[1], color[2], 0.0],
-        blend: ParticleBlendMode::Additive,
-        sprite: SovereignTextureConfig::SoftDisc(SovereignSoftDiscConfig {
-            seed: (seed ^ 0x0060_7E50) as u32,
-            color_core: Fp3(color),
-            color_halo: Fp3(color),
             ..Default::default()
         }),
     }

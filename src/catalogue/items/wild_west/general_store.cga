@@ -1,0 +1,37 @@
+// The general store (#972). See general_store.rs for the building, and
+// street_boomtown.cga for the shapes and the openings read ahead of these
+// rules.
+//
+// One storey of mustard siding on a lot of 7.4 by 6 m under a scalloped
+// crown: a door between two show windows one sees the shelves through, a
+// porch along the front, a lean-to at the back.
+
+const FloorH = 3
+const GroundH = 3.9
+const Depth = 6
+// for the shared rules that hang on a fit
+const Frontage = 8
+const Storeys = 1
+const Trade = 1
+const H = 3.9
+
+T(m) --> TO(1, m)
+A(m) --> AO(1, m)
+Lot --> Size(7.4, H, 6) Mat("Must") Comp(Faces) { Front: Front | Back: Rear | Left: End(0) | Right: End(1) | Top: NIL | Bottom: NIL }
+Front --> Extrude(.001) Split(Z) { ~1: FrontR | ~1: Crown(1, H, 7.4) | ~1: Gable(H, 7.4, 6) | ~1: Walk(7.4) | ~1: Porch(7.4, 2.6) | ~1: Belts | ~1: Pipe(1.9, H + .2, -3.9, 2.2) }
+FrontR --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: FrontI | WallD: NIL }
+FrontI --> Translate(0, 0, -WallD) Split(X) { ~1: Show | .15: Wall | 1.5: Way | .15: Wall | ~1: Show }
+Belts --> Split(Z) { ~1: B(.02, .36, -.02, .28, H - .5, .08) | ~1: B(7.1, .36, -.02, .28, H - .5, .08) }
+Way --> Split(Y) { .5: Wall | 2.35: DoorR | .1: Sill | .5: Glazing | ~1: Wall }
+Show --> Split(X) { .2: Jamb | ~1: ShowC | .2: Jamb }
+ShowC --> Split(Y) { .5: Wall | .55: Panel | .08: Sill | ~1: Clear | .1: Sill | .35: Glazing | .1: Sill | .35: Wall }
+Clear --> Extrude(WallD - PaneSet) Comp(Faces) { Back: ShopCard | _: NIL }
+End(p) --> Mat("Raw") Extrude(.001) Split(Z) { ~1: EndR | ~1: B(1.75, .95, -.11, 2.5, 2.5, .03) | ~1: BA(1.87, 1.07, -.1, 2.26, 2.26, .04) | ~1: ST(3, 1.35, -.045, 1.6, 1.7, p) }
+
+// -- the back: raw boards, one sash, a lean-to with a door --
+Rear --> Mat("Raw") Extrude(.001) Split(Z) { ~1: RearR | ~1: Shed(2.9, 3.6) | ~1: RR(.35, .3, .05, .35, H - .2, .05, .07) }
+RearR --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: RearI | WallD: NIL }
+RearI --> Translate(0, 0, -WallD) Split(X) { .9: Wall | 1: Back | ~1: Wall }
+Shed(x, w) --> Split(Z) { ~1: BR(x, .02, 0, w, 2.13, 1.5) | ~1: BR(x, 2.15, 0, w, .24, .95) | ~1: BR(x, 2.39, 0, w, .22, .4) | ~1: ShedT(x - .12, w + .24) | ~1: ShedD(x + .4) }
+ShedD(x) --> Mat("Red") BX(x, .12, 1.46, .95, 1.9, .08)
+ShedT(x, w) --> Translate(x, 2.78, 0) Rotate(.983, .183, 0, 0) Size(w, .07, 1.9) Mat("Tin") I("Roof")

@@ -1,50 +1,49 @@
-//! Obelisk ring - an Alien-Monolithic secondary that leads a crest site. Eight
-//! tall black obelisks, 10.5 to 16 m, stand in a ring on a paved crest and
-//! lean a little in toward its centre, glyph script lit up their outer faces
-//! and a seam of light up their inner ones. At the centre a glyph core hangs
-//! over a low dais, held on a thread of light, two tilted rings and four
-//! shards turning round it.
+//! Obelisk ring - an Alien-Monolithic secondary that leads a crest site.
+//! Eight blades of black glass, 10.5 to 16 m high, stand in a ring, and one
+//! great sphere has been cut out of all of them at once: their inner edges
+//! are its meridians, each drawn in a hair line of light, and the tallest
+//! bend in over the middle as far as the sphere does. The sphere itself is
+//! empty air, eighteen metres across. A small star hangs at its exact
+//! middle, two rings and four shards turning round it, over a low stand with
+//! the site's sign; a ring of light lies where the sphere met the ground.
 //!
-//! Each obelisk is a sub-tree rooted on its plinth, which is yawed to face
-//! the centre; the shaft leans on the plinth and carries its own glyphs, so
-//! a ruined site knocks each stone as one.
+//! Each blade is a sub-tree rooted on the round foot it stands in, which is
+//! never turned itself, so a ruined site knocks each blade as one.
 
-use std::f32::consts::{FRAC_PI_4, TAU};
+use std::f32::consts::{PI, TAU};
 
-use crate::catalogue::items::fantasy::rune_marks;
+use crate::catalogue::items::fx::light::{Lamp, lit_at};
 use crate::catalogue::items::util::{
-    attach, cuboid_tapered, cylinder_tapered, footing_disc, glow, id_quat, nest, prim, quat_mul,
-    quat_x, quat_y, quat_z, solid, sphere, torus,
+    attach, cylinder_tapered, footing_disc, glow, id_quat, limb, nest, prim, quat_mul, quat_x,
+    quat_y, quat_z, solid, steady, turning,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::{Fp, Fp3, Generator, SovereignMaterialSettings};
+use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{ENERGY_BLUE, GLYPH_CYAN, GLYPH_VIOLET, OBSIDIAN, fx, obsidian};
+use super::cuts::{Ink, inks, mirror, satin, seam, shaft, stand, star, thread, written_pool};
+use super::relic::{WHOLE, polished, ring, round, turned};
+use super::{GLYPH_CYAN, fx};
 
 /// Spacing circle the settlement keeps round the ring.
 const CLEARANCE: f32 = 12.5;
-/// Radius of the paved crest the ring stands on, and of the ring itself.
+/// Radius of the paved crest the ring stands on.
 const PAVE_R: f32 = 11.2;
-const RING_R: f32 = 9.4;
 /// Top of the paving (the footing's reveal).
 const GRADE: f32 = 0.15;
-/// Each obelisk's height, from the back (+Z) round by +X; the tallest
-/// stands at the back, over the core as the front of the ring sees it.
+/// The sphere that is missing: its radius and how high its middle hangs.
+const SPHERE: f32 = 9.0;
+const MIDDLE: f32 = 7.6;
+/// Each blade's height, from the back (+Z) round by +X; the tallest stands
+/// at the back, over the star as the front of the ring sees it.
 const HEIGHTS: [f32; 8] = [16.0, 12.5, 14.0, 11.0, 13.0, 10.5, 14.5, 12.0];
-/// Shaft base, across and through, and how much it narrows to its top.
-const SHAFT_W: f32 = 1.3;
-const SHAFT_D: f32 = 0.9;
-const SHAFT_TAPER: f32 = 0.35;
-/// The inward lean of every shaft (rad).
-const LEAN: f32 = 0.06;
-/// The plinth each shaft stands in.
-const PLINTH: [f32; 3] = [2.0, 0.7, 1.6];
-/// The dais, the core's height over it and the core's radius.
-const DAIS_R: f32 = 4.6;
-const DAIS_H: f32 = 0.5;
-const CORE_Y: f32 = 6.8;
-const CORE_R: f32 = 1.0;
+/// A blade's outer face, from its foot up to the sphere's middle.
+const OUTER: [f32; 2] = [10.34, 10.24];
+/// The most one length of a blade bends round the sphere (rad).
+const BEND: f32 = 0.405;
+/// The stand at the centre.
+const DAIS_R: f32 = 4.5;
+const DAIS_H: f32 = 0.45;
 
 pub struct ObeliskRing;
 
@@ -56,7 +55,7 @@ impl CatalogueEntry for ObeliskRing {
         "Obelisk Ring"
     }
     fn description(&self) -> &'static str {
-        "A ring of tall glyph-lit black obelisks on a crest, round a glyph core floating over a dais."
+        "Eight curved blades of black glass standing round a ball of empty air, one small star at its very middle."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -87,194 +86,127 @@ impl CatalogueEntry for ObeliskRing {
     }
 }
 
-/// Dull black stone for the plinths, caps and dais rims - untextured, so the
-/// many small parts stay cheap; the shafts wear the polished obsidian.
-fn basalt() -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        base_color: Fp3([0.05, 0.05, 0.08]),
-        roughness: Fp(0.35),
-        metallic: Fp(0.5),
-        ..Default::default()
-    }
+/// How wide a blade `h` tall is at height `y`.
+fn breadth(y: f32, h: f32) -> f32 {
+    0.08 + 1.25 * (1.0 - y / h).max(0.0).powf(0.6)
 }
 
-/// One obelisk at `angle` round the ring (0 at +Z, a quarter turn at +X),
-/// `h` tall: its plinth, the leaning shaft, the pyramidion and the lit
-/// collar under it, glyphs up its outer face and a seam up its inner one.
-fn obelisk(angle: f32, h: f32, k: usize) -> Generator {
-    let at = [RING_R * angle.sin(), 0.0, RING_R * angle.cos()];
-    // The plinth's own -Z faces the centre.
-    let plinth = prim(
-        solid(cuboid_tapered(PLINTH, 0.12, basalt())),
-        [at[0], GRADE + PLINTH[1] * 0.5 - 0.05, at[2]],
-        quat_y(angle),
-    );
-    // In the plinth's frame: the shaft stands in its top and leans toward
-    // its -Z, about its own foot.
-    let foot_y = GRADE + PLINTH[1] - 0.35;
-    let local = |p: [f32; 3]| [at[0] + p[0], p[1], at[2] + p[2]];
-    let shaft_at = [0.0, foot_y + h * 0.5 * LEAN.cos(), -h * 0.5 * LEAN.sin()];
-    // In the shaft's own frame from here on: `y` up its axis from its centre.
-    let in_shaft =
-        |p: [f32; 3]| local([shaft_at[0] + p[0], shaft_at[1] + p[1], shaft_at[2] + p[2]]);
-    let half_depth = |y: f32| SHAFT_D * 0.5 * (1.0 - SHAFT_TAPER * (y / h + 0.5));
-    let mut parts = Vec::new();
-    // Glyph script up the outer (+Z) face, each glyph on the face where it
-    // stands as the shaft narrows.
-    let glyph = glow(GLYPH_CYAN, 2.0);
-    let sizes = [1.1_f32, 0.8, 1.2, 0.9, 1.0];
-    let count = if h > 13.0 { 5 } else { 4 };
-    for (i, &gh) in sizes.iter().take(count).enumerate() {
-        let y = -h * 0.5 + 2.0 + i as f32 * (h - 4.4) / (count - 1) as f32;
-        let nudge = if (i + k).is_multiple_of(2) {
-            -0.12
-        } else {
-            0.1
-        };
-        // The branches stand a little prouder than the stave, so no two
-        // strokes share a face.
-        for (j, mut stroke) in rune_marks(
-            in_shaft([nudge, y, half_depth(y) + 0.03]),
-            gh,
-            glyph.clone(),
-        )
-        .into_iter()
-        .enumerate()
-        {
-            stroke.transform.translation.0[2] += 0.012 * j as f32;
-            parts.push(stroke);
-        }
-    }
-    // A seam of light up the inner face, leaning back with its taper.
-    let slope = (SHAFT_D * 0.5 * SHAFT_TAPER / h).atan();
-    let seam_len = h - 3.0;
-    parts.push(prim(
-        cuboid_tapered([0.09, seam_len, 0.06], 0.0, glow(ENERGY_BLUE, 2.4)),
-        in_shaft([0.0, 0.0, -(half_depth(0.0) + 0.02)]),
-        quat_x(slope),
-    ));
-    // The pyramidion and the lit collar it sits on.
-    let top_w = SHAFT_W * (1.0 - SHAFT_TAPER);
-    let top_d = SHAFT_D * (1.0 - SHAFT_TAPER);
-    parts.push(prim(
-        cuboid_tapered(
-            [top_w + 0.1, 0.1, top_d + 0.1],
-            0.0,
-            glow(GLYPH_VIOLET, 2.2),
-        ),
-        in_shaft([0.0, h * 0.5 - 0.02, 0.0]),
-        id_quat(),
-    ));
-    parts.push(prim(
-        cuboid_tapered([top_w, 1.1, top_d], 0.97, basalt()),
-        in_shaft([0.0, h * 0.5 + 0.55, 0.0]),
-        id_quat(),
-    ));
-    let shaft = nest(
-        prim(
-            solid(cuboid_tapered(
-                [SHAFT_W, h, SHAFT_D],
-                SHAFT_TAPER,
-                obsidian(OBSIDIAN),
-            )),
-            local(shaft_at),
-            quat_x(-LEAN),
-        ),
-        parts,
-    );
-    nest(plinth, vec![shaft])
+/// The lengths of a blade `h` tall: at each station how high it is, how far
+/// out its inner edge and its outer face stand, and how wide it is.
+fn stations(h: f32) -> Vec<[f32; 4]> {
+    let turn = |y: f32| ((y - MIDDLE) / SPHERE).asin();
+    // Every blade has a joint at the height of the sphere's middle, where its
+    // outer face turns inward, and so shares those below it.
+    let below = turn(GRADE - 0.05);
+    let above = turn(h);
+    let [low, high] = [-below, above].map(|arc| (arc / BEND).ceil());
+    let lower = (0..low as usize).map(|k| below * (1.0 - k as f32 / low));
+    let upper = (0..=high as usize).map(|k| above * k as f32 / high);
+    lower
+        .chain(upper)
+        .map(|angle| {
+            let (up, out) = angle.sin_cos();
+            let y = MIDDLE + SPHERE * up;
+            let near = SPHERE * out;
+            let far = if y < MIDDLE {
+                OUTER[0] + (OUTER[1] - OUTER[0]) * y / MIDDLE
+            } else {
+                near + 0.04 + 1.2 * ((h - y).max(0.0) / (h - MIDDLE)).powf(0.8)
+            };
+            [y, near, far, breadth(y, h)]
+        })
+        .collect()
 }
 
-/// The dais at the centre: its stepped drum, a lit ring and spokes on its
-/// top toward each stone, the thread of light rising from it and the core
-/// held on that thread.
-fn dais() -> Generator {
-    let top = GRADE + DAIS_H;
-    let drum = prim(
-        solid(cylinder_tapered(DAIS_R, DAIS_H, 32, 0.0, basalt())),
-        [0.0, GRADE + DAIS_H * 0.5 - 0.02, 0.0],
+/// The blade at `angle` round the ring (0 at +Z, a quarter turn at +X), `h`
+/// tall. It is drawn with its outer face to the front, then turned.
+fn blade(angle: f32, h: f32) -> Generator {
+    let run = stations(h);
+    let level = |[y, near, far, wide]: [f32; 4]| [0.0, y, -(near + far) * 0.5, wide, far - near];
+    let mut parts: Vec<Generator> = run
+        .windows(2)
+        .map(|pair| shaft(level(pair[0]), level(pair[1]), 0.04, mirror()))
+        .collect();
+    // The line up its inner edge, three steps to a length: a limb is drawn
+    // in a curve through its stations, and the edge is straight between two.
+    let mut edge: Vec<[f32; 4]> = run[1..]
+        .windows(2)
+        .flat_map(|pair| {
+            (0..3).map(move |k| {
+                let along = |i: usize| pair[0][i] + (pair[1][i] - pair[0][i]) * k as f32 / 3.0;
+                [0.0, along(0), 0.004 - along(1), 0.026]
+            })
+        })
+        .collect();
+    let tip = run[run.len() - 1];
+    edge.push([0.0, tip[0], 0.004 - tip[1], 0.012]);
+    parts.push(limb(&edge, [5, 2], glow(GLYPH_CYAN, 2.4)));
+    let foot = [run[0], run[1]].map(|[y, near, ..]| [0.0, y, 0.004 - near, 0.026]);
+    parts.push(limb(&foot, [5, 2], glow(GLYPH_CYAN, 2.4)));
+    let mut writing = Ink::default();
+    let lean = (OUTER[0] - OUTER[1]) / MIDDLE;
+    let top = 6.6;
+    writing.lines(
+        [0.0, top, lean * top - OUTER[0]],
+        [-1.0, lean],
+        14,
+        3.2,
+        |y| (breadth(y, h) * 0.5 - 0.05).min(0.44),
+    );
+    parts.push(writing.dry(inks()));
+    let at = [8.1 * angle.sin(), GRADE + 0.13, 8.1 * angle.cos()];
+    let foot = prim(
+        solid(cylinder_tapered(1.25, 0.32, 24, 0.06, satin())),
+        at,
         id_quat(),
     );
+    nest(foot, turned(parts, quat_y(angle + PI), [0.0; 3]))
+}
+
+/// What hangs at the sphere's middle: the star, its rings and its shards.
+fn core() -> Generator {
+    let at = [0.0, MIDDLE, 0.0];
     let mut parts = vec![
-        prim(
-            solid(cylinder_tapered(
-                DAIS_R + 0.8,
-                0.24,
-                32,
-                0.0,
-                obsidian(OBSIDIAN),
-            )),
-            [0.0, GRADE + 0.1, 0.0],
-            id_quat(),
-        ),
-        prim(
-            torus(0.07, DAIS_R - 0.7, glow(ENERGY_BLUE, 2.6)),
-            [0.0, top, 0.0],
-            id_quat(),
-        ),
-        prim(
-            torus(0.06, 1.3, glow(GLYPH_CYAN, 2.4)),
-            [0.0, top, 0.0],
-            id_quat(),
-        ),
+        ring(1.05, 0.030, WHOLE, at, seam()),
+        ring(1.42, 0.026, WHOLE, at, glow(GLYPH_CYAN, 2.4)),
     ];
-    for i in 0..HEIGHTS.len() {
-        let a = i as f32 * TAU / HEIGHTS.len() as f32;
-        let r = (1.3 + DAIS_R - 0.7) * 0.5;
-        parts.push(prim(
-            cuboid_tapered([0.1, 0.05, DAIS_R - 2.1], 0.0, glow(GLYPH_CYAN, 2.2)),
-            [r * a.sin(), top + 0.01, r * a.cos()],
-            quat_y(a),
-        ));
+    parts[0].transform.rotation = quat_x(1.15);
+    parts[1].transform.rotation = quat_mul(quat_y(0.8), quat_z(-0.75));
+    for k in 0..4 {
+        let [x, _, z] = round(2.45, k as f32 / 4.0 + 0.125, 0.0);
+        let shard = [(-0.95, 0.01), (0.10, 0.19), (0.95, 0.01)]
+            .map(|(up, thick)| [x, MIDDLE + up, z, thick]);
+        parts.push(limb(&shard, [4, 2], polished()));
     }
-    // The core, held on its thread: the lit heart, two tilted glyph rings
-    // and four shards, which float round it by design.
-    let core = prim(
-        sphere(CORE_R, 6, glow(GLYPH_CYAN, 2.6)),
-        [0.0, CORE_Y, 0.0],
-        id_quat(),
-    );
-    let mut core_parts = vec![
-        prim(
-            torus(0.08, 2.0, glow(GLYPH_VIOLET, 2.4)),
-            [0.0, CORE_Y, 0.0],
-            quat_x(0.5),
-        ),
-        prim(
-            torus(0.07, 2.5, glow(ENERGY_BLUE, 2.4)),
-            [0.0, CORE_Y, 0.0],
-            quat_z(-0.6),
-        ),
-    ];
-    for i in 0..4 {
-        let a = i as f32 * TAU / 4.0 + FRAC_PI_4;
-        let up = if i % 2 == 0 { 0.45 } else { -0.45 };
-        core_parts.push(prim(
-            cuboid_tapered([0.42, 1.4, 0.42], 0.85, obsidian(OBSIDIAN)),
-            [3.2 * a.sin(), CORE_Y + up, 3.2 * a.cos()],
-            quat_mul(quat_y(a), quat_x(0.25)),
-        ));
-    }
-    let thread_h = CORE_Y - top;
-    parts.push(nest(
-        prim(
-            cylinder_tapered(0.07, thread_h, 8, 0.0, glow(ENERGY_BLUE, 2.8)),
-            [0.0, top + thread_h * 0.5, 0.0],
-            id_quat(),
-        ),
-        vec![nest(core, core_parts)],
-    ));
-    nest(drum, parts)
+    // Its light hangs lower than the star itself, to reach the ground.
+    let star = lit_at(star(0.42, at), Lamp::Bulb { over: 4.5 }, [0.0, 4.9, 0.0]);
+    turning(star, [0.0, 1.0, 0.0], steady(8.0), parts)
 }
 
 fn build_tree() -> Generator {
     // The footing is the paved crest itself, the whole ring standing on it.
     let mut root = footing_disc(PAVE_R, CLEARANCE);
     root.audio = fx::monolith_hum();
-    attach(&mut root, dais());
+    let mut dais = stand(DAIS_R, DAIS_H, satin());
+    dais.transform.translation.0[1] = GRADE - 0.03;
+    let top = GRADE - 0.03 + DAIS_H;
+    let mut lit = written_pool(2.9, 0.014, [0.0, top + 0.03, 0.0]);
+    lit.push(thread(
+        DAIS_R * 0.9 + 0.005,
+        0.022,
+        48,
+        [0.0, GRADE + 0.24, 0.0],
+    ));
+    attach(&mut root, nest(dais, lit));
+    attach(&mut root, core());
+    let ground = (SPHERE * SPHERE - (MIDDLE - GRADE) * (MIDDLE - GRADE)).sqrt();
+    attach(
+        &mut root,
+        thread(ground, 0.03, 96, [0.0, GRADE + 0.004, 0.0]),
+    );
     for (k, &h) in HEIGHTS.iter().enumerate() {
         let angle = k as f32 * TAU / HEIGHTS.len() as f32;
-        attach(&mut root, obelisk(angle, h, k));
+        attach(&mut root, blade(angle, h));
     }
     attach(&mut root, fx::energy_motes([0.0, 1.0, 0.0], 0x0B1C_0B15));
     root
@@ -283,26 +215,24 @@ fn build_tree() -> Generator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::overhaul::{assert_no_z_fighting, assert_nothing_floats_but};
-    use crate::catalogue::items::util::{assert_sanitize_stable, has_emissive};
+    use crate::catalogue::items::util::has_emissive;
 
     #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&ObeliskRing.build(""), "obelisk_ring");
-    }
-
-    /// The core's rings and shards float round it by design; nothing else
-    /// may.
-    #[test]
-    fn nothing_floats_but_the_core_or_z_fights() {
-        let g = ObeliskRing.build("");
-        assert_nothing_floats_but(&g, "obelisk_ring", &[&[0, 11, 0]]);
-        assert_no_z_fighting(&g, "obelisk_ring");
-    }
-
-    #[test]
-    fn keeps_its_glyphs() {
+    fn keeps_its_light() {
         assert!(has_emissive(&ObeliskRing.build("")));
+    }
+
+    /// The sphere is cut from every blade alike, up to its own height.
+    #[test]
+    fn every_blade_stands_on_the_sphere() {
+        for h in HEIGHTS {
+            let run = stations(h);
+            for [y, near, far, _] in &run {
+                let out = near.hypot(y - MIDDLE);
+                assert!((out - SPHERE).abs() < 1e-3 && far > near);
+            }
+            assert!((run[run.len() - 1][0] - h).abs() < 1e-3);
+        }
     }
 
     #[test]

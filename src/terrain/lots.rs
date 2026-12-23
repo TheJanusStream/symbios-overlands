@@ -2149,14 +2149,7 @@ mod tests {
         // A lot just wider than the entry's widest part above the ground,
         // measured from its geometry rather than from what it declares.
         let lot_for = |entry: &dyn CatalogueEntry| {
-            let widest = crate::catalogue::items::measure::solids(&entry.build(""))
-                .iter()
-                .filter(|s| s.bounds.max.y > 0.05)
-                .map(|s| {
-                    let (a, b) = (s.bounds.min, s.bounds.max);
-                    a.x.abs().max(b.x.abs()).max(a.z.abs()).max(b.z.abs())
-                })
-                .fold(0.0_f32, f32::max);
+            let widest = crate::render_tool::plan_reach(&entry.build(""), 0.05);
             lot(0.0, 0.0, 2.0 * widest + 0.3, 70.0)
         };
         for slug in [

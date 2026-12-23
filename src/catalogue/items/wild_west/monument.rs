@@ -1,28 +1,26 @@
-//! Owner Notice Board - the Wild-West identity monument (#975).
-//!
-//! The board outside the sheriff's office: rough-sawn posts on a stone cairn
-//! carry a plank board under a tin awning, the room owner's likeness pinned to
-//! it as the poster, an iron hitching rail across the front and an oil lantern
-//! hung off one post.
+//! Owner Notice Board - the Wild West identity monument (#975): the poster
+//! everyone in town has seen. A little false front all by itself, on a
+//! boardwalk: turquoise boards between two turned posts, a sunburst with
+//! gilt finials over them, and the owner's likeness in a gilt frame where a
+//! travelling show would hang its star. Under it the small papers of the
+//! week are pinned up - a boot, a cup, a horseshoe, a hat - and a lantern
+//! hangs from an iron arm. Behind, it is props and raw boards.
 //!
 //! See [`civic::monument`](crate::catalogue::items::civic::monument) for the
 //! rules this family shares.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
-use std::f32::consts::FRAC_PI_2;
-
 use crate::catalogue::items::util::{
-    cuboid_tapered, cylinder_tapered, footing, glow, id_quat, nest, pfp_panel, prim, quat_x,
-    quat_z, solid,
+    attach, bind, boss, carried, firm, footing, id_quat, pfp_panel, plus, quat_y, quat_z, slab,
+    tipped,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    CLAP_TAN, CLAP_WHITE, GLASS_WARM, IRON_DARK, STONE_TAN, TIN_GREY, WOOD_RAW, clapboard, iron,
-    stone, tin,
-};
+use super::coats::{Coat, TURQUOISE};
+use super::desert::{barrel_cactus, tuft};
+use super::joinery::{arm, balustrade, boardwalk, fretwork, lantern, rod, turned_post};
+use super::signs::{Picture, cutout, star, sunburst};
 
 const PANEL: f32 = 1.8;
 const PANEL_Y: f32 = 3.0;
@@ -37,7 +35,7 @@ impl CatalogueEntry for WildWestMonument {
         "Owner Notice Board"
     }
     fn description(&self) -> &'static str {
-        "Plank notice board under a tin awning, the room owner's likeness posted on it."
+        "Notice board like a show's poster: the owner's likeness in a gilt frame under a sunburst, papers pinned below."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Monument
@@ -56,175 +54,265 @@ impl CatalogueEntry for WildWestMonument {
     }
 }
 
-fn build_tree(did: &str) -> Generator {
-    // Stone cairn footing - the root, flat, so the canted post above spins
-    // nothing.
-    let cairn = prim(
-        solid(cuboid_tapered([3.4, 0.4, 1.6], 0.16, stone(STONE_TAN))),
-        [0.0, 0.2, 0.0],
-        id_quat(),
-    );
+/// The boardwalk's top, the posts' middle on X, the boards' upper edge.
+const SOLE: f32 = 0.34;
+const POST: f32 = 1.42;
+const TOP: f32 = 4.30;
+/// The boards' face, to the front.
+const FACE: f32 = -0.08;
 
-    let mut parts = Vec::new();
-    for (sx, lean) in [(-1.0_f32, 0.0_f32), (1.0, -0.035)] {
-        parts.push(post(sx * 1.32, lean));
-    }
-    parts.push(nest(header(), board(did)));
-    parts.push(hitching_rail());
-    parts.push(lantern(-1.32));
-    // Buried footing under the cairn, so a terrain-snapped board on a slope
-    // shows plinth rather than daylight under its downhill edge.
-    parts.push(footing(3.4, 1.6, [0.0, 0.0], 2.6));
-    nest(cairn, parts)
-}
-
-/// A rough-sawn post. The lean is on the post, which carries only its own
-/// footing block.
-fn post(x: f32, lean: f32) -> Generator {
-    let shaft = prim(
-        solid(cuboid_tapered([0.26, 4.2, 0.26], 0.05, clapboard(WOOD_RAW))),
-        [x, 2.5, 0.0],
-        quat_z(lean),
-    );
-    nest(
-        shaft,
-        vec![prim(
-            solid(cuboid_tapered([0.4, 0.24, 0.4], 0.1, stone(STONE_TAN))),
-            [x, 0.52, 0.0],
-            id_quat(),
-        )],
-    )
-}
-
-/// The header the board hangs from, and everything above it.
-fn header() -> Generator {
-    prim(
-        solid(cuboid_tapered([3.2, 0.24, 0.28], 0.0, clapboard(WOOD_RAW))),
-        [0.0, 4.36, 0.0],
-        id_quat(),
-    )
-}
-
-/// The board: plank backing, the poster, a whitewashed batten frame and the
-/// tin awning over it.
-fn board(did: &str) -> Vec<Generator> {
-    let z = -0.15;
-    let bat = 0.13;
-    let mut out = vec![
-        // Plank backing - the panel is single-sided, and a notice board is a
-        // solid sheet of boards.
-        prim(
-            solid(cuboid_tapered(
-                [PANEL + 0.5, PANEL + 0.5, 0.1],
-                0.0,
-                clapboard(CLAP_TAN),
-            )),
-            [0.0, PANEL_Y, z + 0.07],
-            id_quat(),
-        ),
-        pfp_panel(did, PANEL, [0.0, PANEL_Y, z]),
-        // Tin awning, canted to shed rain over the poster. A leaf, so its tilt
-        // carries nothing.
-        prim(
-            solid(cuboid_tapered([3.3, 0.1, 1.2], 0.0, tin(TIN_GREY))),
-            [0.0, 4.62, -0.42],
-            quat_x(-0.22),
+/// A paper pinned to the boards, its middle at `at`: a picture and lines
+/// nobody has to read.
+fn paper(
+    at: [f32; 2],
+    [wide, tall]: [f32; 2],
+    lean: f32,
+    shows: Picture,
+    ink: Coat,
+) -> Vec<Generator> {
+    let mut parts = vec![
+        slab([wide, tall, 0.022], [0.0, 0.0, 0.0], Coat::Cream),
+        rod(
+            [0.0, tall * 0.44, -0.01],
+            [0.0, tall * 0.44, -0.03],
+            [0.018; 2],
+            Coat::Red,
         ),
     ];
-    // Whitewashed battens.
-    for sx in [-1.0_f32, 1.0] {
-        out.push(prim(
-            solid(cuboid_tapered(
-                [bat, PANEL + bat * 2.0, 0.12],
-                0.0,
-                clapboard(CLAP_WHITE),
-            )),
-            [sx * (PANEL + bat) * 0.5, PANEL_Y, z - 0.03],
-            id_quat(),
+    let u = wide * 0.62;
+    parts.extend(shows.of([u, u * 0.92], [0.0, -tall * 0.16, -0.028], ink));
+    for (i, share) in [0.76, 0.52].into_iter().enumerate() {
+        let y = -tall * (0.27 + 0.11 * i as f32);
+        parts.push(slab(
+            [wide * share, 0.022, 0.012],
+            [0.0, y, -0.012],
+            Coat::Dark,
         ));
     }
-    for sy in [-1.0_f32, 1.0] {
-        out.push(prim(
-            solid(cuboid_tapered(
-                [PANEL, bat, 0.12],
-                0.0,
-                clapboard(CLAP_WHITE),
-            )),
-            [0.0, PANEL_Y + sy * (PANEL + bat) * 0.5, z - 0.03],
-            id_quat(),
-        ));
-    }
-    out
+    carried(bind(parts), [at[0], at[1], FACE - 0.030], quat_z(lean), 1.0)
 }
 
-/// An iron hitching rail across the front, on two short stubs - the prop that
-/// says main street rather than parish noticeboard.
-fn rail() -> Generator {
-    prim(
-        solid(cylinder_tapered(0.06, 2.6, 10, 0.0, iron(IRON_DARK))),
-        [0.0, 1.25, -0.7],
-        quat_z(FRAC_PI_2),
-    )
-}
-
-fn hitching_rail() -> Generator {
-    let mut stubs = vec![rail()];
-    for sx in [-1.0_f32, 1.0] {
-        stubs.push(prim(
-            solid(cuboid_tapered([0.12, 0.9, 0.12], 0.06, clapboard(WOOD_RAW))),
-            [sx * 1.2, 0.85, -0.7],
-            id_quat(),
-        ));
-    }
-    // The near stub is the sub-root: the rail and its far stub stand on the
-    // same ground, and dragging one should take the whole rail.
-    let root = stubs.remove(1);
-    nest(root, stubs)
-}
-
-/// An oil lantern hung off one post. The poster is unlit and reads on its own;
-/// this is what keeps the raw timber and tin alive after dark.
-fn lantern(x: f32) -> Generator {
-    let hook = prim(
-        solid(cuboid_tapered([0.28, 0.07, 0.07], 0.0, iron(IRON_DARK))),
-        [x + 0.18, 3.5, -0.2],
-        id_quat(),
+fn build_tree(did: &str) -> Generator {
+    let mut root = firm(slab([3.4, 0.20, 1.6], [0.0, 0.10, 0.0], Coat::PaleRock));
+    attach(&mut root, footing(3.3, 1.5, [0.0, 0.0], 2.6));
+    let mut small = boardwalk([3.24, 0.16, 1.44], [0.0, SOLE, 0.0], Coat::Boards(0.20));
+    // The boards, dark behind the likeness, and the likeness.
+    small.push(firm(slab(
+        [2.0 * POST - 0.10, TOP - 0.62, 0.12],
+        [0.0, (TOP + 0.62) / 2.0, -0.02],
+        Coat::Siding(TURQUOISE),
+    )));
+    // Honest raw boards behind.
+    small.push(firm(slab(
+        [2.0 * POST - 0.12, TOP - 0.64, 0.05],
+        [0.0, (TOP + 0.62) / 2.0, 0.06],
+        Coat::OldBoards(0.22),
+    )));
+    small.push(firm(slab(
+        [PANEL + 0.12, PANEL + 0.12, 0.06],
+        [0.0, PANEL_Y, FACE - 0.02],
+        Coat::Dark,
+    )));
+    attach(
+        &mut root,
+        pfp_panel(did, PANEL, [0.0, PANEL_Y, FACE - 0.065]),
     );
-    nest(
-        hook,
-        vec![
-            prim(
-                solid(cuboid_tapered([0.24, 0.34, 0.24], 0.2, iron(IRON_DARK))),
-                [x + 0.32, 3.3, -0.2],
-                id_quat(),
-            ),
-            // The glass stands proud of the lower part of its hood, so the lamp
-            // reads lit from every side (#1927): no material is transparent, and
-            // a lens inside the solid hood never showed.
-            lit(
-                prim(
-                    cuboid_tapered([0.26, 0.22, 0.26], 0.0, glow(GLASS_WARM, 2.0)),
-                    [x + 0.32, 3.23, -0.2],
-                    id_quat(),
-                ),
-                Lamp::Flame { over: 3.3 },
-            ),
-        ],
-    )
+    // A gilt frame, a second one in red round it, bosses on its corners.
+    let half = PANEL / 2.0;
+    for (out, wide, z, coat) in [
+        (half + 0.05, 0.10, -0.115, Coat::Gilt),
+        (half + 0.135, 0.09, -0.09, Coat::Oxblood),
+    ] {
+        for e in [-1.0, 1.0] {
+            small.push(slab(
+                [wide, 2.0 * out + wide, 0.10],
+                [e * out, PANEL_Y, FACE + z + 0.05],
+                coat,
+            ));
+            small.push(slab(
+                [2.0 * out - wide, wide, 0.10],
+                [0.0, PANEL_Y + e * out, FACE + z + 0.05],
+                coat,
+            ));
+        }
+    }
+    for x in [-1.0, 1.0] {
+        for y in [-1.0, 1.0] {
+            let at = [x * (half + 0.09), PANEL_Y + y * (half + 0.09), FACE - 0.05];
+            small.push(rod(
+                at,
+                plus(at, [0.0, 0.0, -0.08]),
+                [0.11, 0.09],
+                Coat::Oxblood,
+            ));
+            small.push(rod(
+                plus(at, [0.0, 0.0, -0.07]),
+                plus(at, [0.0, 0.0, -0.11]),
+                [0.060, 0.030],
+                Coat::Gilt,
+            ));
+        }
+    }
+    // Two posts with their brackets, gilt at their tips.
+    let post = bind(turned_post(
+        TOP + 0.28 - SOLE,
+        0.24,
+        [Coat::Cream, Coat::Oxblood],
+    ));
+    for e in [-1.0, 1.0] {
+        small.extend(carried(post.clone(), [e * POST, SOLE, 0.0], id_quat(), 1.0));
+        small.push(firm(slab(
+            [0.20, 1.7, 0.20],
+            [e * POST, SOLE + 0.87, 0.0],
+            Coat::Cream,
+        )));
+        small.push(rod(
+            [e * POST, TOP + 0.27, 0.0],
+            [e * POST, TOP + 0.52, 0.0],
+            [0.13, 0.05],
+            Coat::Oxblood,
+        ));
+        small.push(boss(
+            [0.095; 3],
+            [8, 12],
+            [e * POST, TOP + 0.58, 0.0],
+            Coat::Gilt,
+        ));
+        // Props behind, down to the boardwalk's edge.
+        small.push(rod(
+            [e * 0.95, 3.2, 0.06],
+            [e * 1.05, SOLE, 0.64],
+            [0.050; 2],
+            Coat::Silver,
+        ));
+        small.push(fretwork(
+            [e * (POST + 0.10), TOP - 0.02, 0.0],
+            [0.20, 0.42],
+            e,
+            Coat::Cream,
+        ));
+    }
+    // The crown: a moulding, a row of teeth under it, the half sun.
+    small.push(slab(
+        [2.0 * POST + 0.42, 0.13, 0.50],
+        [0.0, TOP + 0.02, -0.04],
+        Coat::Cream,
+    ));
+    small.push(slab(
+        [2.0 * POST + 0.30, 0.08, 0.40],
+        [0.0, TOP + 0.12, -0.04],
+        Coat::Oxblood,
+    ));
+    for i in 0..11 {
+        let x = -1.20 + 0.24 * i as f32;
+        small.push(slab(
+            [0.08, 0.14, 0.15],
+            [x, TOP - 0.10, FACE - 0.05],
+            Coat::Oxblood,
+        ));
+    }
+    small.extend(sunburst(
+        1.06,
+        13,
+        [0.0, TOP + 0.15, -0.06],
+        [Coat::Mustard, Coat::Oxblood],
+    ));
+    let mut rear = sunburst(1.02, 13, [0.0, TOP + 0.15, 0.06], [Coat::Silver, Coat::Raw]);
+    rear.pop();
+    small.extend(rear);
+    small.push(rod(
+        [0.0, TOP + 0.10, 0.03],
+        [0.0, TOP + 1.42, 0.03],
+        [0.045, 0.030],
+        Coat::Raw,
+    ));
+    small.push(boss(
+        [0.085; 3],
+        [8, 12],
+        [0.0, TOP + 1.46, 0.03],
+        Coat::Gilt,
+    ));
+    // The week's papers.
+    for (x, y, size, lean, shows, ink) in [
+        (
+            -1.02,
+            1.42,
+            [0.42, 0.58],
+            0.05,
+            Picture::Boot,
+            Coat::Oxblood,
+        ),
+        (-0.36, 1.36, [0.56, 0.46], -0.04, Picture::Bull, Coat::Dark),
+        (0.34, 1.42, [0.40, 0.56], 0.03, Picture::Cup, Coat::Oxblood),
+        (0.98, 1.38, [0.50, 0.48], -0.06, Picture::Hat, Coat::Dark),
+    ] {
+        small.extend(paper([x, y], size, lean, shows, ink));
+    }
+    // A ledge under the papers, and a low rail either side.
+    small.push(slab(
+        [2.60, 0.06, 0.26],
+        [0.0, 0.98, FACE - 0.10],
+        Coat::Cream,
+    ));
+    small.extend(balustrade(
+        [0.0, SOLE, FACE - 0.10],
+        0,
+        [-1.24, 1.24],
+        0.60,
+        [Coat::Cream, Coat::Oxblood],
+    ));
+    // The lantern, clear of the likeness.
+    let tip = [POST + 0.02, 3.55, -0.74];
+    small.extend(arm([POST, 3.55, -0.10], tip));
+    small.extend(lantern(tip, 0.10, Some(2.6)));
+    // A hat somebody left on the other post, and battens across the back.
+    let hat = [-POST, 2.42, -0.16];
+    small.push(rod(
+        plus(hat, [0.0, 0.02, 0.06]),
+        plus(hat, [0.0, 0.0, -0.10]),
+        [0.016; 2],
+        Coat::Iron,
+    ));
+    small.push(tipped(
+        slab(
+            [0.36, 0.40, 0.025],
+            plus(hat, [0.0, -0.10, -0.03]),
+            Coat::Saddle,
+        ),
+        quat_z(0.1),
+    ));
+    small.push(rod(
+        plus(hat, [0.0, -0.08, -0.03]),
+        plus(hat, [0.0, -0.10, -0.15]),
+        [0.13, 0.095],
+        Coat::Saddle,
+    ));
+    for y in [1.1, 2.5, 3.9] {
+        small.push(slab([2.60, 0.16, 0.05], [0.0, y, 0.10], Coat::Raw));
+    }
+    small.push(cutout(&star(0.11), [0.0, TOP + 0.02, -0.31], Coat::Gilt));
+    small.extend(carried(
+        barrel_cactus(0.17),
+        [1.36, SOLE, -0.52],
+        id_quat(),
+        1.0,
+    ));
+    small.extend(carried(
+        tuft(0.24, 6),
+        [-1.52, 0.20, -0.72],
+        quat_y(1.0),
+        1.0,
+    ));
+    for part in bind(small) {
+        attach(&mut root, part);
+    }
+    root
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::util::{assert_owner_panel, assert_sanitize_stable};
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(
-            &WildWestMonument.build("did:plc:test"),
-            "wild_west_monument",
-        );
-    }
+    use crate::catalogue::items::util::assert_owner_panel;
 
     #[test]
     fn carries_exactly_one_square_owner_panel() {

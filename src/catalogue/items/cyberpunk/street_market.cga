@@ -1,0 +1,111 @@
+// The night market's shapes and openings, read ahead of every Cyberpunk
+// street building's own rules, and of its great towers' (street_market.rs).
+//
+// Everything is drawn in the scope of the front (or the back) face: x along
+// it, y up, z out to the street, the building's depth on -z. Such a face is
+// made 1 mm deep (`Extrude(0.001)`) and split along that millimetre, so that
+// every child has the whole face: that is how one thing is laid over another
+// here. What extrudes the face again flattens it first (`Size(.., 0)`). A
+// building is sunk 0.35 m into its footing, so what stands on the pavement
+// starts there.
+//
+// Names are short, for a record holds 16 KiB of rules: B a box (x, y, z,
+// width, height, depth), C an upright drum about (x, z) (radius, height, and
+// how far it tapers), U one that widens upward, R a rod from point to point,
+// P a plate that faces the street, L a paper lantern by its hook. A second
+// letter is the coat: S rose stone, E petrol enamel, I iron, Z zinc, R red
+// lacquer, Y yellow, W cream, F green.
+
+const WallD = .4
+const PaneSet = .18
+
+B(x,y,z,w,h,d) --> Translate(x,y,z) Size(w,h,d) I("Trim")
+BS(x,y,z,w,h,d) --> Mat("Stone") B(x,y,z,w,h,d)
+BE(x,y,z,w,h,d) --> Mat("Enamel") B(x,y,z,w,h,d)
+BI(x,y,z,w,h,d) --> Mat("Iron") B(x,y,z,w,h,d)
+BZ(x,y,z,w,h,d) --> Mat("Zinc") B(x,y,z,w,h,d)
+BR(x,y,z,w,h,d) --> Mat("Red") B(x,y,z,w,h,d)
+BY(x,y,z,w,h,d) --> Mat("Yellow") B(x,y,z,w,h,d)
+BW(x,y,z,w,h,d) --> Mat("Cream") B(x,y,z,w,h,d)
+C(x,y,z,r,h,t) --> Translate(x-r,y,z-r) Size(2*r,h,2*r) Taper(t) I("Tube")
+CI(x,y,z,r,h,t) --> Mat("Iron") C(x,y,z,r,h,t)
+CZ(x,y,z,r,h,t) --> Mat("Zinc") C(x,y,z,r,h,t)
+CR(x,y,z,r,h,t) --> Mat("Red") C(x,y,z,r,h,t)
+U(x,y,z,r,h,t) --> Translate(x-r,y+h,z+r) Rotate(0,1,0,0) Size(2*r,h,2*r) Taper(t) I("Tube")
+R(ax,ay,az,bx,by,bz,r) --> Translate(ax,ay,az) RT(bx-ax,by-ay,bz-az,r)
+RT(x,y,z,r) --> RL(x,y,z,sqrt(x*x+y*y+z*z),r)
+RL(x,y,z,l,r) --> Rotate(l+y,z,0,-x) Translate(-r,0,-r) Size(2*r,l,2*r) I("Tube")
+RI(ax,ay,az,bx,by,bz,r) --> Mat("Iron") R(ax,ay,az,bx,by,bz,r)
+P(x,y,z,r,t) --> Translate(x-r,y+r,z) Rotate(1,1,0,0) Size(2*r,t,2*r) I("Disc")
+
+// -- lanterns: Lt by its string's end, L on 0.3 m of string, Lw on a bracket
+// (Br) from the wall, a Row on a line between two brackets, Rown on a line alone --
+Lt(x,y,z,r) --> Translate(x,y,z) Split(Z) { ~1:LP(r) | ~1:CI(0,-r*.24,0,r*.48,r*.26,.2) }
+LP(r) --> Mat("Lantern") Split(Z) { ~1:C(0,-r*.8,0,r,r*.58,.42) | ~1:C(0,-r*1.36,0,r*1.02,r*.57,0) | ~1:U(0,-r*1.93,0,r,r*.58,.42) }
+L(x,y,z,r) --> Split(Z) { ~1:Lt(x,y,z,r) | ~1:RI(x,y,z,x,y+.3,z,.012) }
+Br(x,y,z) --> RI(x,y,z,x,y+.1,-.1,.02)
+Lw(x,y,z,r) --> Split(Z) { ~1:Lt(x,y,z,r) | ~1:Br(x,y,z) }
+Row(x,y,z,w,p,r) --> Split(Z) { ~1:Rown(x,y,z,w,p,r) | ~1:Br(x,y,z) | ~1:Br(x+w,y,z) }
+Rown(x,y,z,w,p,r) --> Translate(x,y,z) Size(w,1,.001) Split(Z) { ~1:RI(0,0,0,w,0,0,.014) | ~1:Rows(p,r) }
+Rows(p,r) --> Repeat(X,p) { Lm(r) }
+Lm(r) --> Lt(scope.x/2,0,0,r)
+
+// -- on a ledge or a wall: a cooler, pipes in a bundle, green in a box, washing --
+Cool(x,y,z) --> Split(Z) { ~1:BZ(x,y,z,.86,.6,.36) | ~1:CoolF(x+.33,y+.3,z+.35) | ~1:BI(x-.04,y-.05,z-.04,.94,.06,.42) }
+CoolF(x,y,z) --> Mat("Iron") P(x,y,z,.23,.03)
+Pipes(x,y,z,h) --> Split(Z) { ~1:CZ(x,y,z,.17,h,0) | ~1:CR(x+.32,y,z-.06,.1,h*.92,0) | ~1:CZ(x+.53,y,z-.08,.08,h*.8,0) | ~1:Clips(x,y,z,h) }
+Clips(x,y,z,h) --> Translate(x-.22,y,z-.18) Size(.88,h*.94,.4) Repeat(Y,3.6) { Clip }
+Clip --> BI(0,scope.y/2,0,.88,.09,.33)
+Pot(x,y,z,r) --> Split(Z) { ~1:CR(x,0,z,r*.7,y+r,0) | ~1:Tuft(x,y+r,z,r) }
+Tuft(x,y,z,r) --> Mat("Frond") Split(Z) { ~1:U(x,y-.03,z,r*1.2,r*.8,.6) | ~1:C(x,y+r*.75,z,r*1.2,r*1.2,.8) }
+Bed(x,y,z,w) --> Split(Z) { ~1:BR(x,y,z,w,.28,.34) | ~1:Tufts(x,y+.22,z+.17,w) }
+Tufts(x,y,z,w) --> Translate(x,y,z) Size(w,1,.001) Repeat(X,.84+.012*w) { Bush(.29) }
+Bush(r) --> Tuft(scope.x/2,0,0,r+.04*(split.i%3))
+Wash(x,y,z,w,h) --> Translate(x,y,z) Size(w,1,.001) Split(Z) { ~1:RI(0,0,0,w,0,0,.012) | ~1:Wash1(w) | ~1:RI(0,-h,0,0,0,0,.02) | ~1:RI(w,-h,0,w,0,0,.02) }
+Wash1(w) --> Repeat(X,.64+.01*w) { Wash2 }
+Wash2 --> Shirt(split.i%4,scope.x)
+Shirt(i,w) --> when(i == 0): BW(.05,-.75,-.015,w-.12,.75,.03) | when(i == 1): BR(.08,-.55,-.015,w-.2,.55,.03)
+  | when(i == 2): BY(.04,-.85,-.015,w-.1,.85,.03) | else: BE(.1,-.6,-.015,w-.24,.6,.03)
+// a balcony w wide: its floor, a panel, a rail, and what its i keeps there
+Balc(x,y,w,i) --> Translate(x,y,0) Split(Z) { ~1:BS(0,-.16,-.12,w,.16,1.22) | ~1:BalcP(w,i) | ~1:BI(.02,.98,1.0,w-.04,.06,.07)
+  | ~1:BI(.04,0,1.02,.05,1,.04) | ~1:BI(w-.09,0,1.02,.05,1,.04) | ~1:BalcL(w,i % 4) }
+BalcP(w,i) --> when(i % 3 == 0): BE(.06,0,1.01,w-.12,.78,.04) | when(i % 3 == 1): BR(.06,0,1.01,w-.12,.7,.04) | else: BY(.06,0,1.01,w-.12,.74,.04)
+BalcL(w,i) --> when(i == 0): Bed(.2,.56,.8,w-.4) | when(i == 1): Wash(.1,2.1,1.03,w-.2,1.1) | when(i == 2): Cool(.3,.05,.35) | else: Lamp(w*.3)
+
+// a lantern on a pole of the rail
+Lamp(x) --> Split(Z) { ~1:RI(x,.9,1.03,x,2.24,1.03,.022) | ~1:RI(x,2.2,1.05,x,2.2,.7,.016) | ~1:Lt(x,2.2,.74,.2) }
+
+// -- an end wall: rose concrete between corner piers, a band of colour, pipes, coolers --
+Party --> PartyOf(floor(Frontage/2+Storeys+Depth) % 4)
+PartyOf(i) --> Extrude(.001) Split(Z) { ~1:EndR | ~1:EndB(i,scope.x,scope.y) | ~1:EndP(i,scope.x,scope.y) }
+EndR --> Translate(0,0,-WallD) Size(scope.x,scope.y,0) Mat("Rose") Split(X) { .9: Wall | ~1:EndF | .9: Wall }
+EndF --> Extrude(WallD-.12) I("Wall")
+EndB(i,w,h) --> when(i % 2 == 0): BE(.9,h*.3,-.13,w-1.8,h*.32,.05) | else: BR(.9,h-2.6,-.13,w-1.8,1.1,.05)
+EndP(i,w,h) --> when(i < 2): Pipes(w*.62,.03,-.18,h-.4) | else: Pipes(w*.24,.03,-.18,h*.8)
+
+// -- openings --
+Sill --> Extrude(WallD+.1) Mat("Stone") I("Trim")
+Hood --> Extrude(WallD+.22) Mat("Red") I("Trim")
+Panel --> Extrude(WallD-.05) Mat("Enamel") I("Trim")
+// shops: glass over a foot of enamel, a lantern in every bay, a striped awning
+Shops(p) --> when(scope.x < p): ShopB | else: Repeat(X,p) { ShopB }
+ShopB --> Split(X) { .25: Wall | ~1:ShopC | .25: Wall }
+ShopC --> Extrude(.001) Split(Z) { ~1:ShopW | ~1:Awn(scope.x,scope.y) | ~1:L(.45,scope.y-1.68,WallD+1.1,.2) }
+ShopW --> Size(scope.x,scope.y,0) Split(Y) { .66: Panel | .1: Sill | ~1:ShopGlazing | .7: Panel }
+Awn(w,h) --> Translate(0,h-.62,WallD-.04) Size(w,1,.001) Split(Z) { ~1:AwnT | ~1:AwnH }
+AwnT --> Rotate(.973,.231,0,0) Size(scope.x,.05,1.35) Repeat(X,.9) { Two }
+AwnH --> Translate(0,-.83,1.14) Size(scope.x,.24,.04) Dye
+Two --> Split(X) { ~1:Dye | ~1:Pale }
+Dye --> when((Frontage/4+Storeys) % 2 == 1): Mat("Red") I("Trim") | else: Mat("Yellow") I("Trim")
+Pale --> Mat("Cream") I("Trim")
+// the house door: a step, two red leaves with lit glass, a swept hood, a lantern at each side
+Door --> Extrude(.001) Split(Z) { ~1:DoorS | ~1:DoorH(scope.x) | ~1:L(-.1,2.75,WallD+.45,.2) | ~1:L(scope.x+.1,2.75,WallD+.45,.2) }
+DoorH(w) --> Translate(-.45,3.02,WallD-.06) Split(Z) { ~1:BE(0,0,0,w+.9,.14,.95) | ~1:BR(.2,.14,0,w+.5,.16,.6) | ~1:HornR(0,-.3) | ~1:HornR(w+.9,.3) }
+HornR(x,a) --> Mat("Red") R(x-a*.4,.08,.85,x+a,.36,1.05,.06)
+DoorS --> Size(scope.x,scope.y,0) Split(Y) { .5: Step | 2.5: DoorR | ~1:Panel }
+Step --> Extrude(WallD+.5) Mat("Stone") I("Trim")
+DoorR --> Split(X) { .25: Jamb | ~1:Leaf | ~1:Leaf | .25: Jamb }
+Jamb --> Extrude(WallD+.1) Mat("Iron") I("Trim")
+Leaf --> Extrude(.001) Split(Z) { ~1:LeafW | ~1:LeafP }
+LeafW --> Size(scope.x,scope.y,0) Extrude(WallD-.2) Mat("Red") I("Door")
+LeafP --> Translate(.14,.9,WallD-.22) Size(scope.x-.28,scope.y*.5,.04) Mat("RoomLit") I("Trim")

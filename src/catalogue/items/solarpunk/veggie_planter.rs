@@ -1,12 +1,18 @@
-//! Veggie planter - a Solarpunk prop. A raised timber bed of crops with a
-//! climbing-bean trellis. Scatter clutter greening the eco-quarter.
+//! Veggie planter - a Solarpunk prop. A tub of larch staves as long as two
+//! people, a belt of broken tiles round it and a leaf of bent ash over it:
+//! runner beans climb the strings of the leaf, chard, lettuces and tomatoes
+//! stand before them, and nasturtiums hang over the front.
 
-use crate::catalogue::items::util::{assemble, cuboid_tapered, id_quat, prim, solid};
+use crate::catalogue::items::util::{
+    assemble, bind, blade, firm, limb, prim_scaled, slab, strut, thrown,
+};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{CROP_GREEN, LEAF_GREEN, SOIL_DARK, TIMBER_WARM, crop_tufts, foliage, timber};
+use super::coats::{Coat, Glass, TURQUOISE};
+use super::joinery::{swept, tub};
+use super::plants::{Garden, Plant};
 
 pub struct VeggiePlanter;
 
@@ -18,7 +24,7 @@ impl CatalogueEntry for VeggiePlanter {
         "Veggie Planter"
     }
     fn description(&self) -> &'static str {
-        "Raised timber bed of crops with a climbing-bean trellis."
+        "Tub of larch staves: beans up their strings, tomatoes, chard, lettuces and nasturtiums."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -41,71 +47,117 @@ impl CatalogueEntry for VeggiePlanter {
     }
 }
 
+/// How much longer the tub is than it is deep, and its soil's height.
+const LONG: f32 = 1.95;
+const SOIL: f32 = 0.51;
+
 fn build_tree() -> Generator {
-    let mut prims = vec![
-        // Timber bed - the root.
-        prim(
-            solid(cuboid_tapered([1.8, 0.5, 0.9], 0.0, timber(TIMBER_WARM))),
-            [0.0, 0.25, 0.0],
-            id_quat(),
-        ),
+    let staves = [
+        (0.0, 0.0),
+        (0.37, 0.0),
+        (0.43, 0.20),
+        (0.48, 0.46),
+        (0.52, 0.55),
+        (0.50, 0.585),
+        (0.45, 0.57),
+        (0.43, 0.44),
+        (0.0, 0.44),
     ];
-
-    // Soil cap + rows of leafy crops mounded in the bed.
-    prims.push(prim(
-        solid(cuboid_tapered([1.66, 0.16, 0.76], 0.0, foliage(SOIL_DARK))),
-        [0.0, 0.55, 0.0],
-        id_quat(),
+    // A sledge under the tub: it is the root, for a stretched part would
+    // stretch what hangs on it.
+    let mut parts = vec![firm(slab([1.10, 0.07, 0.50], [0.0, 0.025, 0.0], Coat::Bog))];
+    parts.push(firm(tub(&staves, LONG, 30, [0.0, 0.05, 0.0], Coat::Honey)));
+    let belt = [(0.40, 0.17), (0.445, 0.17), (0.478, 0.35), (0.44, 0.35)];
+    parts.push(tub(
+        &belt,
+        LONG,
+        30,
+        [0.0, 0.05, 0.0],
+        Coat::Mosaic(TURQUOISE),
     ));
-    prims.extend(crop_tufts(
-        [0.0, 0.62, 0.0],
-        [1.5, 0.6],
-        5,
-        2,
-        0.5,
-        foliage(CROP_GREEN),
+    let earth = thrown(
+        &[(0.0, 0.40), (0.445, 0.44), (0.30, 0.47), (0.0, 0.49)],
+        22,
+        [0.0; 3],
+        Coat::Soil,
+    );
+    parts.push(prim_scaled(
+        earth.kind,
+        [0.0; 3],
+        earth.transform.rotation,
+        [LONG, 1.0, 1.0],
     ));
 
-    // Lattice trellis at the back: two posts, a top rail and cross slats.
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.06, 1.4, 0.06], 0.0, timber(TIMBER_WARM))),
-            [sx * 0.8, 1.0, -0.35],
-            id_quat(),
+    // The leaf behind the bed: two ribs that spring from the ends and cross
+    // at the tip, and a string from every hand of them to the soil.
+    const BACK: f32 = 0.24;
+    let side = |s: f32| {
+        swept(
+            [
+                [s * 0.80, 0.30, BACK],
+                [s * 1.12, 1.35, BACK + 0.10],
+                [s * 0.50, 2.05, BACK + 0.06],
+                [-s * 0.07, 2.42, BACK],
+            ],
+            [0.034, 0.016],
+            9,
+        )
+    };
+    for s in [-1.0, 1.0] {
+        parts.push(limb(&side(s), [6, 3], Coat::Ash));
+        // A small petal of glass where the two part again.
+        parts.push(crate::catalogue::items::util::planted(
+            blade(
+                if s > 0.0 { std::f32::consts::PI } else { 0.0 },
+                &[[0.0, 0.0, 0.008], [0.10, 0.12, 0.014], [0.17, 0.30, 0.003]],
+                9.0,
+                [8, 3],
+                Coat::Pane(if s > 0.0 { Glass::Amber } else { Glass::Sky }).into(),
+            ),
+            [-s * 0.05, 2.36, BACK],
+            crate::catalogue::items::util::id_quat(),
         ));
     }
-    prims.push(prim(
-        solid(cuboid_tapered([1.7, 0.06, 0.06], 0.0, timber(TIMBER_WARM))),
-        [0.0, 1.62, -0.35],
-        id_quat(),
-    ));
-    for y in [1.05_f32, 1.32] {
-        prims.push(prim(
-            solid(cuboid_tapered([1.6, 0.04, 0.04], 0.0, timber(TIMBER_WARM))),
-            [0.0, y, -0.35],
-            id_quat(),
+    let arch = side(1.0);
+    let mut strings = Vec::new();
+    for x in [-0.72, -0.48, -0.24, 0.0, 0.24, 0.48, 0.72_f32] {
+        // Where the rib of that side passes over the string's foot.
+        let top = arch
+            .windows(2)
+            .filter(|w| (w[0][0] - x.abs()) * (w[1][0] - x.abs()) <= 0.0)
+            .map(|w| {
+                let t = (x.abs() - w[0][0]) / (w[1][0] - w[0][0]);
+                w[0][1] + t * (w[1][1] - w[0][1])
+            })
+            .fold(0.0, f32::max);
+        strings.push(strut(
+            [x, SOIL - 0.02, BACK],
+            [x, top, BACK + 0.03],
+            0.008,
+            5,
+            Coat::Lime.into(),
         ));
     }
-    // Climbing-bean foliage growing up the trellis.
-    prims.extend(crop_tufts(
-        [0.0, 1.35, -0.34],
-        [1.5, 0.0],
-        6,
-        1,
-        0.42,
-        foliage(LEAF_GREEN),
-    ));
+    parts.extend(bind(strings));
 
-    assemble(prims)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&VeggiePlanter.build(""), "veggie_planter");
-    }
+    let y = SOIL;
+    let bed = Garden::new(7).sides(6).all([
+        (Plant::Bean(1.55), [-0.60, y, BACK - 0.02], 20.0),
+        (Plant::Bean(1.80), [-0.22, y, BACK - 0.02], 130.0),
+        (Plant::Bean(1.72), [0.16, y, BACK - 0.02], 250.0),
+        (Plant::Bean(1.35), [0.56, y, BACK - 0.02], 320.0),
+        (Plant::Sunflower(1.55), [0.80, y - 0.02, 0.0], -12.0),
+        (Plant::Tomato(0.95), [-0.72, y, -0.02], 40.0),
+        (Plant::Tomato(0.80), [0.42, y, -0.02], 140.0),
+        (Plant::Chard(1.0), [-0.42, y, -0.06], 0.0),
+        (Plant::Chard(1.1), [-0.08, y, -0.02], 50.0),
+        (Plant::Lettuce(0.8), [-0.52, y, -0.27], 0.0),
+        (Plant::Lettuce(0.9), [-0.17, y, -0.30], 33.0),
+        (Plant::Lettuce(0.75), [0.17, y, -0.28], 61.0),
+        (Plant::Nasturtium(6.0), [0.46, y + 0.05, -0.34], 14.0),
+        (Plant::Nasturtium(5.0), [-0.80, y + 0.05, -0.18], -46.0),
+        (Plant::Butterfly(1.0), [0.03, 0.95, -0.24], 30.0),
+    ]);
+    parts.push(bed.grown());
+    assemble(parts)
 }

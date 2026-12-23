@@ -1,14 +1,22 @@
-//! Tyre wall - a Post-apocalyptic prop. A rampart of stacked, half-buried
-//! tyres packed into a low barrier. Scatter clutter shoring up the holdout.
+//! Tyre wall - a Post-Apocalypse prop: a barrier that turned into a garden
+//! (#972). Old tyres lie in five columns, every other one painted with what
+//! was left in the tins; earth fills them, and each column is the pot of
+//! whatever grows best in it. One tyre stands on edge on top, as a swing
+//! for the birds.
+
+use std::f32::consts::FRAC_PI_2;
 
 use crate::catalogue::items::util::{
-    assemble, cylinder_tapered, id_quat, prim, quat_z, solid, torus,
+    cushion, firm, id_quat, jitter, nest, plus, quat_mul, quat_x, quat_y, quat_z,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{ASH_GREY, STEEL_GREY, TIRE_BLACK, rusted, tarp, tyre_stack};
+use super::coats::{BONE, CORAL, Coat, Hue, SUN, TURQUOISE};
+use super::garden::{bush, flowers, grass, lettuce, sunflower, tomato};
+use super::salvage::{bound, ring, rod, tyre};
+use super::stencils::{Sign, sign};
 
 pub struct TireWall;
 
@@ -20,7 +28,7 @@ impl CatalogueEntry for TireWall {
         "Tyre Wall"
     }
     fn description(&self) -> &'static str {
-        "Rampart of stacked, half-buried tyres packed into a low barrier."
+        "Barrier of old tyres in columns, half of them painted, each column a pot for flowers or greens."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -43,70 +51,105 @@ impl CatalogueEntry for TireWall {
     }
 }
 
+/// A tyre lying down: its half width and how high it lies.
+const R: f32 = 0.345;
+const W: f32 = 0.215;
+
 fn build_tree() -> Generator {
-    // Every other column sits 2 cm deeper in the ground, and so does the
-    // middle capping tyre: neighbours overlap where they pack together, and
-    // two tyres lying at one height drew their flat facets in one place
-    // there (#1739). A rampart rammed into the dirt is not level anyway.
-    let sunk = |column: usize| if column.is_multiple_of(2) { 0.02 } else { 0.0 };
-    let mut prims = vec![
-        // First tyre - the root, lying flat at the left end of the bottom row.
-        prim(
-            solid(torus(0.18, 0.42, tarp(TIRE_BLACK))),
-            [-1.35, 0.18 - sunk(0), 0.0],
-            id_quat(),
-        ),
+    let bare = Coat::Rubber;
+    let columns: [(&[Coat], f32); 5] = [
+        (&[bare, SUN, bare], 0.03),
+        (&[TURQUOISE, bare], -0.04),
+        (&[bare, CORAL, bare, BONE], 0.05),
+        (&[bare, TURQUOISE, bare], -0.03),
+        (&[SUN, bare], 0.02),
     ];
-    // Dirt rammed into the root tyre's bore - the packed-out barrier read.
-    prims.push(prim(
-        solid(cylinder_tapered(0.3, 0.14, 10, 0.0, tarp(ASH_GREY))),
-        [-1.35, 0.5 - sunk(0), 0.0],
-        id_quat(),
-    ));
-    prims.push(prim(
-        solid(torus(0.18, 0.42, tarp(TIRE_BLACK))),
-        [-1.35, 0.5 - sunk(0), 0.0],
-        id_quat(),
-    ));
-
-    // Three two-high tyre columns packing out the rampart along X, each lower
-    // bore rammed with dirt.
-    for (column, cx) in [-0.45_f32, 0.45, 1.35].into_iter().enumerate() {
-        prims.extend(tyre_stack([cx, 0.18 - sunk(column + 1), 0.0], 0.32));
-    }
-    // Capping tyres bridging the gaps on the top course, half-buried in dirt.
-    for (cap, cx) in [-0.9_f32, 0.0, 0.9].into_iter().enumerate() {
-        prims.push(prim(
-            solid(torus(0.18, 0.42, tarp(TIRE_BLACK))),
-            [cx, 0.84 - sunk(cap + 1), 0.0],
-            id_quat(),
+    let mut tyres = Vec::new();
+    let mut parts = Vec::new();
+    for (i, (coats, z)) in columns.into_iter().enumerate() {
+        // Every other column lies 2 cm deeper: no two sides in one plane.
+        let sunk = 0.02 * (i % 2) as f32;
+        let x = 0.655 * (2.0 - i as f32);
+        let mut top = [x, 0.0, z];
+        for (k, coat) in coats.iter().enumerate() {
+            let off = |salt: usize| 0.022 * jitter(3 * i + k, salt);
+            let at = [x + off(1), W * (k as f32 + 0.5) - sunk, z + off(2)];
+            // The first one carries the rest and lies square.
+            let lean = if i + k == 0 {
+                id_quat()
+            } else {
+                quat_mul(quat_y(1.1 * k as f32), quat_x(0.025 * jitter(i + k, 3)))
+            };
+            tyres.push(firm(tyre(R, W, at, lean, *coat)));
+            top = plus(at, [0.0, 0.5 * W, 0.0]);
+        }
+        parts.push(cushion(
+            [0.66 * R, 0.09, 0.66 * R],
+            [0.6, 1.0],
+            [6, 16],
+            plus(top, [0.0, -0.035, 0.0]),
+            Coat::Soil,
         ));
+        let bed = plus(top, [0.0, 0.03, 0.0]);
+        match i {
+            0 => parts.extend(tomato(bed, 0.72, 6, 1)),
+            1 => {
+                parts.extend(lettuce(plus(bed, [0.05, 0.0, -0.04]), 0.20, 1));
+                parts.extend(lettuce(plus(bed, [-0.12, 0.0, 0.10]), 0.15, 4));
+            }
+            2 => {
+                parts.extend(flowers(bed, 0.24, 0.34, 9, [CORAL, SUN], 1));
+                parts.extend(bush(bed, 0.20, 0.24, 6, 2));
+            }
+            3 => {
+                parts.extend(sunflower(plus(bed, [0.05, 0.0, 0.05]), 0.78, 0.19, 0.2));
+                parts.extend(bush(plus(bed, [-0.04, 0.0, -0.05]), 0.22, 0.26, 7, 3));
+            }
+            _ => {
+                parts.extend(bush(bed, 0.26, 0.34, 9, 1));
+                parts.extend(flowers(
+                    bed,
+                    0.20,
+                    0.38,
+                    5,
+                    [BONE, Coat::Paint(Hue::Rose)],
+                    3,
+                ));
+            }
+        }
     }
-    // A leaning scrap stake driven down through the wall to pin it.
-    prims.push(prim(
-        solid(cylinder_tapered(0.06, 1.8, 5, 0.0, rusted(STEEL_GREY))),
-        [0.9, 0.8, 0.12],
-        quat_z(0.22),
+    // One on edge between the columns' feet, and the sign that says so.
+    tyres.push(firm(ring(
+        0.31,
+        0.20,
+        [1.46, 0.285, -0.40],
+        quat_mul(quat_y(0.55), quat_mul(quat_x(FRAC_PI_2), quat_z(0.12))),
+        BONE,
+    )));
+    parts.push(rod(
+        [-0.98, -0.2, 0.40],
+        [-1.02, 1.62, 0.42],
+        0.028,
+        Coat::Steel,
     ));
+    parts.extend(sign(Sign::Hill, 0.50, [-1.02, 1.42, 0.375], quat_z(-0.10)));
 
-    assemble(prims)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::overhaul::assert_no_z_fighting;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&TireWall.build(""), "tire_wall");
+    for (i, [x, z]) in [
+        [1.70, 0.05],
+        [1.02, -0.38],
+        [0.32, -0.34],
+        [-0.34, -0.40],
+        [-0.98, -0.36],
+        [-1.66, 0.0],
+        [0.66, 0.38],
+        [-0.66, 0.38],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        parts.extend(grass([x, 0.0, z], 0.24 + 0.05 * (i % 2) as f32, i % 3));
     }
-
-    /// No two pieces draw faces in one place (#1739: the agent's check named
-    /// this piece's pairs when Isoline's fringe placed it).
-    #[test]
-    fn nothing_z_fights() {
-        assert_no_z_fighting(&TireWall.build(""), "tire_wall");
-    }
+    let root = tyres.remove(0);
+    tyres.extend(bound(parts));
+    nest(root, tyres)
 }

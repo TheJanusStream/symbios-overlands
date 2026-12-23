@@ -1,102 +1,46 @@
-// The wasteland theme's detached house (#1600): a family house that
-// outlived its suburb. See street_detached.rs for the house, and
-// catalogue::items::street for the conventions and for what is declared
-// ahead of these rules (Storeys, Trade, Frontage, Depth, GroundH, FloorH)
-// and after them (Glazing, ShopGlazing, Wall).
+// The patched family house (#1600, redrawn #972). See street_detached.rs for
+// the building, street_patched.cga for the shapes and the openings read ahead
+// of these rules, and catalogue::items::street for the conventions and for
+// what is declared ahead of both and after them.
+//
+// It stands alone, so all four walls are painted and have windows. h is the
+// walls' height, w and d the house's own width and depth.
 
-const WallD = 0.36
-const PaneSet = 0.14
-const StepH = 0.5
-const RoofH = 1.0
-// How far the roof reaches past the walls: the walls stand this far in
-// from the lot's sides, so the eaves and verges keep inside it.
-const Eave = 0.45
+Lot --> Split(Z) { .8: NIL | ~1: LotX | .7: NIL }
+LotX --> Split(X) { .7: NIL | ~1: Paint((Frontage/2 + Storeys + Depth) % 4, GroundH + FloorH*(Storeys - 1)) | .7: NIL }
+Paint(i, h) --> when(i == 0): Mat("Aqua") Mass(h) | when(i == 1): Mat("Bone") Mass(h) | when(i == 2): Mat("Honey") Mass(h) | else: Mat("Blush") Mass(h)
+Mass(h) --> Extrude(h) Comp(Faces) { Front: Front(h, Frontage - 1.4, Depth - 1.5) | Back: Rear(h, Frontage - 1.4) | Left: SideL(h, Depth - 1.5) | Right: Side | Top: NIL | Bottom: NIL }
+Front(h, w, d) --> Extrude(.001) Split(Z) { ~1: Flat(1) | ~1: Porch(w) | ~1: B(3, -.04, .02, -.1, w + .08, .34, .16) | ~1: Roofs((Frontage/2 + Depth) % 2, h, w, d) }
 
-// -- 1. The house: its walls stand in from the lot, the render rolled once --
-Lot --> Split(X) { Eave: NIL | ~1: LotRow | Eave: NIL }
-LotRow --> Split(Z) { Eave: NIL | ~1: Plot | Eave: NIL }
-Plot --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Render
-Render --> 30% Mat("Soot") Massing | 25% Mat("Ochre") Massing
-    | 25% Mat("Concrete") Massing | 20% Mat("BrickRed") Massing
-Massing --> when(Storeys == 1): Split(Y) { GroundH: Ground | RoofH: RoofZone }
-    | else: Split(Y) { GroundH: Ground | ~1: Uppers | RoofH: RoofZone }
+// -- the walls: e 1 with a door in it --
+Face(e) --> when(Storeys == 1): Low(e) | else: Split(Y) { GroundH: Low(e) | ~1: Ups }
+Low(e) --> when(e == 1): Split(X) { ~1: Win1 | 1.5: Door(2) | ~1: Win1 } | else: Win1
+Win1 --> Row(.95, 1.4, 2.7, 1)
+Ups --> Repeat(Y, FloorH - .01) { Row(.75, 1.4, 2.7, 1) }
+Side --> Extrude(.001) Split(Z) { ~1: SideW }
+SideW --> Translate(0, 0, -WallD) Size(scope.x, scope.y, 0) Split(X) { .5: Wall | ~1: Face(0) | .5: Wall }
+SideL(h, w) --> Extrude(.001) Split(Z) { ~1: SideW | ~1: Quilt(.1, .36, -.02, w - .2, .5, .9, .5) }
 
-// -- Every window is a window still: glazed, boarded or half sheeted --
-Win --> 45% Glazing | 30% Boarded | 25% Sheeted
-Boarded --> Split(Y) { ~1: Glazing | 0.2: Board | ~1: Glazing | 0.2: Board | ~1: Glazing }
-Board --> Extrude(WallD + 0.05) Mat("Plank") I("Board")
-Sheeted --> Split(Y) { ~1.3: SheetOver | ~1: Glazing }
-SheetOver --> 45% Mat("RustSheet") Patch | 30% Mat("Sheet") Patch | 25% Mat("Tarp") Patch
-// A scrap patch: sheet nailed over a hole, proud of the wall it replaced.
-Patch --> Extrude(WallD + 0.05) I("Patch")
-Sill --> Extrude(WallD + 0.06) Mat("Trim") I("Trim")
-Step --> Extrude(WallD + 0.3) Mat("Trim") I("Trim")
-DoorLeaf --> Extrude(WallD - 0.16) Mat("Door") I("Door")
-// A bay: a window, or here and there a window beside a scrap patch.
-Bay --> 80% Split(X) { ~1: Wall | 1.1: WinCol | ~1: Wall }
-    | 20% Split(X) { ~1: SheetOver | 1.1: WinCol | ~1: Wall }
-WinCol --> Split(Y) { 0.9: Wall | 0.1: Sill | 1.4: Win | ~1: Wall }
-UpBay --> 80% Split(X) { ~1: Wall | 1.1: UpWinCol | ~1: Wall }
-    | 20% Split(X) { ~1: Wall | 1.1: UpWinCol | ~1: SheetOver }
-UpWinCol --> Split(Y) { 0.8: Wall | 0.1: Sill | 1.3: Win | ~1: Lintel }
-// Smoke from an old fire has blackened the wall over some windows.
-Lintel --> 25% Mat("Soot") Wall | 75% Wall
+// -- the porch: a striped sail on steel tubes, tyres full of sunflowers, lamps --
+Porch(w) --> Split(Z) { ~1: L(8, w/2 - 2, .02, -.04, 4, .46, 1.1) | ~1: R(1, w/2 - 1.8, .3, .98, w/2 - 1.8, 2.7, .981, .05) | ~1: R(1, w/2 + 1.8, .3, .98, w/2 + 1.8, 2.7, .981, .05) | ~1: Sail4(w/2 - 2.1) | ~1: Str(w/2 - 1.8, 2.5, 1.05, 3.6) | ~1: Tyre(2, .7, .75) | ~1: Tyre(0, w - .7, .75) }
+Sail4(x) --> Translate(x, 2.98, -.03) Rotate(1, .13, 0, 0) Size(4.2, .05, 1.35) Repeat(X, .6) { SailB }
+SailB --> when(split.i % 2 == 0): K(3, 0) | else: K(2, 0)
 
-// -- 2. The ground storey: a door up a step, windows all round --
-Ground --> Comp(Faces) { Front: FrontInset | Back: BackInset | Left: SideIn
-    | Right: SideIn | Top: NIL | Bottom: NIL }
-FrontInset --> Split(X) { WallD: NIL | ~1: FrontIn | WallD: NIL }
-FrontIn --> Translate(0, 0, -WallD) Split(X) { ~1: Run | 2.4: Entrance | ~1.4: Run }
-Run --> when(scope.x > 2.4): Repeat(X, 2.4) { Bay } | else: Bay
-// The door, a rain drum beside it; or the door under a lean-to porch of
-// corrugated sheet on rusted posts.
-Entrance --> Pick("porch") { 50% DrumEntrance | 50% PorchEntrance }
-DrumEntrance --> Split(X) { 0.2: Wall | 1.0: DoorCol | 0.25: Wall | 0.75: DrumCol | ~1: Wall }
-DoorCol --> Split(Y) { StepH: Step | 2.1: DoorLeaf | ~1: Wall }
-DrumCol --> Split(Y) { 1.0: Drum | ~1: Wall }
-Drum --> Extrude(WallD + 0.75) Split(Z) { WallD: DrumWall | ~1: DrumTank }
-DrumWall --> I("Wall")
-DrumTank --> Mat("Rust") I("Tank")
-PorchEntrance --> Split(Y) { 2.75: PorchBody | 0.1: PorchRoof | ~1: Wall }
-PorchBody --> Split(X) { 0.14: PostStrip | ~1: Wall | 1.0: DoorCol | ~1: Wall | 0.14: PostStrip }
-// A post's strip of the front is the wall behind it and the post at the
-// porch's edge.
-PostStrip --> Extrude(WallD + 1.5) Split(Z) { WallD: DrumWall | ~1: NIL | 0.14: Post }
-Post --> Mat("Rust") I("Post")
-PorchRoof --> Extrude(WallD + 1.6) Mat("RustSheet") I("Awning")
-BackInset --> Split(X) { WallD: NIL | ~1: BackIn | WallD: NIL }
-BackIn --> Translate(0, 0, -WallD) Run
-// The flanks: their walls the full depth, turning the corners.
-SideIn --> Translate(0, 0, -WallD) Split(X) { 0.6: Wall | ~1: SideRun | 0.6: Wall }
-SideRun --> when(scope.x > 2.8): Repeat(X, 2.8) { Bay } | else: Bay
+// -- the roof: a quilt of road signs, its ridge along the street or across it; a windmill --
+Roofs(e, h, w, d) --> when(e == 0): Split(Z) { ~1: RoofX(h, w, d) | ~1: Mill(w*.2, h + .5, -d/2, d*.34 + 1.6, 1.1) | ~1: Dorm(w/2 - 1, h + .5) } | else: Split(Z) { ~1: RoofZ(h, w, d) | ~1: Mill(w*.24, h + .4, -d*.6, w*.3 + 1.7, 1.1) | ~1: GabS(w/2, h) }
+RoofX(h, w, d) --> Translate(0, h, -d) Size(w, 1, d) Roof(Gable, 36, overhang=.35, ridge=X) { Slope: Shin(Frontage/16 + .4) | GableEnd: GabP }
+RoofZ(h, w, d) --> Translate(0, h, -d) Size(w, 1, d) Roof(Gable, 36, overhang=.35, ridge=Z) { Slope: Shin(Frontage/16 + .4) | GableEnd: GabP }
+GabP --> I("Wall")
+GabS(x, h) --> Split(Z) { ~1: S(1, x, h + .15, .012, 1.8, 1.8, 2) | ~1: S(2, x, h + .33, .02, 1.44, 1.44, 2) | ~1: P(6, x, h + 1.05, -.02, .4, .06) }
+Dorm(x, y) --> Split(Z) { ~1: L(1, x, y, -2.4, 2, 1.45, 2.3) | ~1: DormR(x - .15, y + 1.45) | ~1: B(3, x + .4, y + .3, -.12, 1.2, 1.05, .05) | ~1: DormW(x + .5, y + .4, -.06) }
+DormR(x, y) --> Translate(x, y, -2.8) Size(2.3, 1, 2.9) Roof(Gable, 34, overhang=0, ridge=Z) { Slope: DormS | GableEnd: DormS }
+DormS --> Mat("Turq") I("Roof")
+DormW(x, y, z) --> Translate(x, y, z) Size(1, .85, 0) Mat("RoomLit") I("Pane")
+Mill(x, y, z, h, r) --> Split(Z) { ~1: C(3, x, y, z, .07, h, 0) | ~1: S(2, x, y + h - r, z + .1, 2*r, 2*r, 6) | ~1: MillV(x, y + h, z + .108, r) | ~1: P(1, x, y + h, z, .16, .14) }
+MillV(x, y, z, r) --> Translate(x, y, z) Rotate(.924, 0, 0, .383) Translate(-r, -r, 0) Size(2*r, 2*r, 0) K(3, 10)
 
-// -- 3. The upper storeys: windows over the ground floor's, all round --
-Uppers --> Comp(Faces) { Front: UpInset | Back: UpInset | Left: UpSideIn
-    | Right: UpSideIn | Top: NIL | Bottom: NIL }
-UpInset --> Split(X) { WallD: NIL | ~1: UpIn | WallD: NIL }
-UpIn --> Translate(0, 0, -WallD) Repeat(Y, FloorH) { UpStorey }
-UpStorey --> when(scope.x > 2.4): Repeat(X, 2.4) { UpBay } | else: UpBay
-UpSideIn --> Translate(0, 0, -WallD) Repeat(Y, FloorH) { UpSideStorey }
-UpSideStorey --> Split(X) { 0.6: Wall | ~1: UpSideRun | 0.6: Wall }
-UpSideRun --> when(scope.x > 2.8): Repeat(X, 2.8) { UpBay } | else: UpBay
+// -- the back: a door, washing, a table under an umbrella --
+Rear(h, w) --> Extrude(.001) Split(Z) { ~1: Flat(1) | ~1: Wash(.3, GroundH - .35, w*.36) | ~1: Umb(2, w - 1.3, .1, .7, 2.5, 1.2) | ~1: C(1, w - 1.3, .04, .7, .5, .6, 0) | ~1: Tyre(3, w/2 + 1.3, .6) | ~1: Sc(w*.72, GroundH - .4, 1.9, min(1.05, h - GroundH + .38)) }
+Pic2(p) --> Vanes
 
-// -- 4. The roof, patched: a gable, a hip, or a lean-to of sheet --
-RoofZone --> Pick("roof") { 45% GableRoof | 30% HipRoof | 25% LeanTo }
-Tiles --> Pick("tiles") { 60% TileRed | 40% TileDark }
-TileRed --> Mat("Tiles") I("Roof")
-TileDark --> Mat("TilesDark") I("Roof")
-RustPatch --> Mat("RustSheet") I("Roof")
-SheetPatch --> Mat("Sheet") I("Roof")
-GableWall --> I("Wall")
-// The gable's slopes are patched strip by strip with rusted and bare
-// sheet where the tiles are gone.
-GableRoof --> Roof(Gable, 35, overhang=Eave, ridge=X) { Slope: Patched | GableEnd: GableWall }
-Patched --> Repeat(X, 1.6) { Strip }
-Strip --> 65% Tiles | 20% RustPatch | 15% SheetPatch
-// A hip's slopes are not strips: a slope is patched whole, or not.
-HipRoof --> Roof(Hip, 30, overhang=Eave) { Slope: HipSlope }
-HipSlope --> 70% Tiles | 30% RustPatch
-// The lean-to rises to the back, its sheets of two kinds.
-LeanTo --> Roof(Shed, 12, overhang=Eave) { Slope: Corrugated | Back: GableWall | GableEnd: GableWall }
-Corrugated --> Repeat(X, 2.0) { CorrStrip }
-CorrStrip --> 60% Mat("Roof") I("Roof") | 40% Mat("RustSheet") I("Roof")
+Vanes --> Polygon((.5,1),(.74,.94),(.55,.55),(1,.5),(.94,.26),(.55,.45),(.5,0),(.26,.06),(.45,.45),(0,.5),(.06,.74),(.45,.55)) I("Trim")

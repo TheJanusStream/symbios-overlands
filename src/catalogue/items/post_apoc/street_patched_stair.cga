@@ -1,0 +1,12 @@
+// The stair up a back of the years after: read after
+// street_patched.cga by the buildings that name it (street_patched.rs).
+
+// -- the stair up a back: landings at x, from storey to storey, its flights by turns --
+Esc(x, n) --> Translate(x, GroundH, 0) Size(4.4, FloorH*n, .001) Split(Z) { ~1: EscF(-GroundH + .1, GroundH - .1, 1) | ~1: EscR }
+EscR --> Repeat(Y, FloorH - .01) { EscI }
+EscI --> EscS(split.i, split.n)
+EscS(i, n) --> Split(Z) { ~1: L(3, 0, -.12, -.05, 4.4, .14, 1.15) | ~1: B(1, 0, .95, 1.03, 4.4, .06, .06) | ~1: Quilt(.03, .01, 1.06, 4.34, .95, 1.4, .95) | ~1: EscU(i, n) }
+EscU(i, n) --> when(i == n - 1): NIL | else: EscF(0, FloorH, i % 2)
+EscF(y, h, e) --> when(e == 1): Fl(4, y, -3.4, h) | else: Fl(.4, y, 3.4, h)
+Fl(x, y, dx, dy) --> Split(Z) { ~1: FlL(x, y, dx, dy, sqrt(dx*dx + dy*dy)) | ~1: R(1, x, y + .9, 1, x + dx, y + dy + .9, 1.001, .035) }
+FlL(x, y, dx, dy, l) --> Translate(x, y, .16) Rotate(1, 0, 0, (l - dx)/dy) Size(l, .12, .78) K(8, 0)

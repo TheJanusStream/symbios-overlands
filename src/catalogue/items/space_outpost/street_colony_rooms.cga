@@ -1,0 +1,14 @@
+// The colony's living tubes and its balconies like bowls, read after
+// street_colony.cga by the street buildings that have them.
+
+// tubes, one to a room: a white drum with a bright rim and a round window, every other one further out
+TubeRun --> Repeat(Y, FloorH) { TubeY }
+TubeY --> TubeR(split.i)
+TubeR(j) --> Repeat(X, 3) { TubeX(j) }
+TubeX(j) --> TubeA(split.i + j, scope.x / 2, min(scope.x / 2, FloorH / 2) - 0.06)
+TubeA(i, x, r) --> TubeB(i, x, r, 0.8 + (i % 2) * 0.85)
+TubeB(i, x, r, e) --> Split(Z) { ~1: PW(x, FloorH / 2, 0, r, e) | ~1: Rim(i % 3, x, r + 0.04, e - 0.34) | ~1: PO(x, FloorH / 2, e, r * 0.7, 0.05) | ~1: TubeL(x, r * 0.6, e + 0.05) }
+Rim(i, x, r, z) --> when(i == 0): PO(x, FloorH / 2, z, r, 0.24) | when(i == 1): PA(x, FloorH / 2, z, r, 0.24) | else: PR(x, FloorH / 2, z, r, 0.24)
+TubeL(x, r, z) --> 50% PL(x, FloorH / 2, z, r, 0.02) | 50% Mat("RoomDark") P(x, FloorH / 2, z, r, 0.02)
+// a balcony like a saucer, green round its rim
+Bowl --> Split(Z) { ~1: UW(0, 0 - 0.75, 0, 1.95, 0.75, 0.55) | ~1: CW(0, 0, 0, 1.95, 0.75, 0) | ~1: CO(0, 0.55, 0, 2, 0.16, 0) | ~1: Puff(0 - 1.1, 0.6, 1.25, 0.42) | ~1: Sprig(0, 0.6, 1.6, 0.36) | ~1: Puff(1.15, 0.6, 1.2, 0.45) }

@@ -55,6 +55,35 @@ pub(super) fn steam_vent(pos: [f32; 3], seed: u64) -> Generator {
     .at(pos, seed)
 }
 
+/// A thread of steam from a valve that does not quite close, or a kettle.
+pub(super) fn wisp(pos: [f32; 3], seed: u64) -> Generator {
+    Emitter {
+        shape: EmitterShape::Cone {
+            half_angle: Fp(0.12),
+            height: Fp(0.05),
+        },
+        rate: 7.0,
+        burst: 0,
+        max: 24,
+        life: (0.9, 1.8),
+        speed: (0.35, 0.7),
+        gravity: -0.05,
+        accel: [0.06, 0.2, 0.0],
+        drag: 0.4,
+        size: (0.05, 0.38),
+        start_color: [0.94, 0.94, 0.92, 0.42],
+        end_color: [0.95, 0.95, 0.93, 0.0],
+        blend: ParticleBlendMode::Alpha,
+        sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
+            seed: (seed ^ 0x57EA_0000) as u32,
+            color_base: Fp3([0.95, 0.95, 0.93]),
+            color_shadow: Fp3([0.72, 0.72, 0.70]),
+            ..Default::default()
+        }),
+    }
+    .at(pos, seed)
+}
+
 /// A dark column of sooty smoke rolling up off a chimney - the foundry in
 /// full blast.
 pub(super) fn furnace_smoke(pos: [f32; 3], seed: u64) -> Generator {

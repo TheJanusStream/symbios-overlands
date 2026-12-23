@@ -1,22 +1,18 @@
 //! Light Ring Gateway - a family gate for the far future (#1796), stood by
-//! space outpost, monolith and neon-city worlds beside their own. A tall
-//! hoop of dark housing with a ring of light run round it, sunk in a tech
-//! plinth: conduits run across the plinth into its feet, a field frame of
-//! two emitter posts and a header stands in it round the walk-in field, and
-//! two marker pylons stand at the plinth's front corners.
+//! space outpost, monolith and neon-city worlds beside their own. A black
+//! disc stands before a light, as a planet stands before its sun: a ring of
+//! dark blocks with the light in their seams, golden rays, a star map in
+//! gold on its face, and through its middle a door.
 //!
 //! `themes()` stays empty, as `civic_gateway`'s does: the gate reaches the
 //! space outpost, alien monolithic and cyberpunk pools through
 //! `kindred_gates`.
 
 use crate::catalogue::items::fx::light::{Lamp, lit};
-use std::f32::consts::FRAC_PI_2;
-
-use crate::catalogue::items::space_outpost::{
-    BEACON_RED, HAZARD_YELLOW, STEEL_DARK, hull, painted, steel,
-};
+use crate::catalogue::items::space_outpost::eclipse::{corona, gold, lamp, light, star_map, stone};
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, footing, glow, id_quat, prim, quat_x, solid, sphere, spine, torus,
+    attach, battered, bind_walls, boss, drum, firm, footing, id_quat, nest, prim, quat_y, slab,
+    wedge, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Generator, GeneratorKind};
@@ -31,7 +27,7 @@ impl CatalogueEntry for LightRingGateway {
         "Light Ring Gateway"
     }
     fn description(&self) -> &'static str {
-        "A tall ring of light sunk in a tech plinth, fed by conduits and flanked by marker pylons."
+        "A black disc before a ring of light, a star map in gold on its face, and through its middle a door."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Gateway
@@ -45,185 +41,200 @@ impl CatalogueEntry for LightRingGateway {
     }
 }
 
-/// The ring's light: a deep cyan that reads as energy in any of the three
-/// worlds the gate stands in.
-const FIELD_CYAN: [f32; 3] = [0.12, 0.72, 1.0];
-/// Half the field frame's opening (m).
-const HALF_OPENING: f32 = 1.3;
-/// Top of the plinth.
-const PLINTH_TOP: f32 = 0.6;
-/// Underside of the field frame's header, the head of the opening.
-const HEADER_UNDER: f32 = 4.0;
-/// The ring's centre height, its radius and its housing's tube radius.
-const RING_Y: f32 = 2.6;
-const RING_R: f32 = 3.0;
-const HOUSING_R: f32 = 0.3;
+/// The top of the step, half the door's width, and the door's head.
+const STEP: f32 = 0.32;
+const HALF: f32 = 1.32;
+const HEAD: f32 = 3.86;
+/// The disc's middle, the radius its blocks stand on, and half its depth.
+const MIDDLE: [f32; 3] = [0.0, 2.95, 0.0];
+const R: f32 = 2.80;
+const DEEP: f32 = 0.22;
+/// How deep the veil's edges lie in the frame.
+const BED: f32 = 0.045;
 
-fn build_tree() -> Generator {
-    let gunmetal = [0.22, 0.23, 0.26];
-    let mut prims = vec![footing(6.0, 2.6, [0.0, 0.0], 3.5)];
-    // The plinth, and a step up to it across the front.
-    prims.push(prim(
-        solid(cuboid_tapered([6.0, PLINTH_TOP, 2.6], 0.0, hull(gunmetal))),
-        [0.0, PLINTH_TOP * 0.5, 0.0],
-        id_quat(),
-    ));
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [3.4, PLINTH_TOP * 0.5 + 0.02, 0.5],
-            0.0,
-            hull(gunmetal),
-        )),
-        [0.0, PLINTH_TOP * 0.25 - 0.01, -1.5],
-        id_quat(),
-    ));
-    // Hazard banding along the plinth's front edge.
-    prims.push(prim(
-        cuboid_tapered([5.9, 0.08, 0.04], 0.0, painted(HAZARD_YELLOW)),
-        [0.0, PLINTH_TOP - 0.1, -1.31],
-        id_quat(),
-    ));
-
-    // The hoop: dark housing sunk in the plinth, a ring of light round each
-    // face of it and a thin lit rim round its inside edge.
-    prims.push(prim(
-        solid(hoop(HOUSING_R, RING_R, steel(STEEL_DARK))),
-        [0.0, RING_Y, 0.0],
-        quat_x(FRAC_PI_2),
-    ));
-    for sz in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            hoop(0.1, RING_R, glow(FIELD_CYAN, 5.0)),
-            [0.0, RING_Y, sz * (HOUSING_R - 0.06)],
-            quat_x(FRAC_PI_2),
-        ));
+/// The disc, cut round its door: the two jambs and the head stay parts of
+/// their own, for the veil's fit is measured on them.
+fn disc() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    for e in [-1.0, 1.0] {
+        for (i, [from, to, half]) in [[HALF, 1.82, 2.28], [1.82, 2.26, 1.86], [2.26, 2.62, 1.28]]
+            .into_iter()
+            .enumerate()
+        {
+            let low = (MIDDLE[1] - half).max(STEP - 0.06 - 0.01 * i as f32);
+            let high = MIDDLE[1] + half;
+            // Each a hair thinner than the last, and bedded in it.
+            let deep = 2.0 * DEEP - 0.012 * i as f32;
+            let lap = if i == 0 { 0.0 } else { 0.03 };
+            parts.push(firm(slab(
+                [to - from + lap, high - low, deep],
+                [e * (from + to - lap) / 2.0, (low + high) / 2.0, 0.0],
+                stone(0),
+            )));
+        }
     }
-    prims.push(prim(
-        hoop(0.05, RING_R - HOUSING_R + 0.02, glow(FIELD_CYAN, 6.5)),
-        [0.0, RING_Y, 0.0],
-        quat_x(FRAC_PI_2),
-    ));
+    let top = MIDDLE[1] + 2.56;
+    parts.push(firm(slab(
+        [2.0 * HALF + 0.06, top - HEAD, 2.0 * DEEP - 0.006],
+        [0.0, (HEAD + top) / 2.0, 0.0],
+        stone(0),
+    )));
+    parts
+}
 
-    // Clamps where the hoop's feet enter the plinth, and the conduits run
-    // across the plinth into them from the back.
-    let foot_x = 2.2;
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered([1.0, 0.42, 0.9], 0.2, steel(STEEL_DARK))),
-            [sx * foot_x, PLINTH_TOP + 0.2, 0.0],
-            id_quat(),
-        ));
-        for (k, dz) in [0.0_f32, 0.22].into_iter().enumerate() {
-            let r = 0.07 - 0.015 * k as f32;
-            let x0 = sx * (2.75 - 0.18 * k as f32);
-            prims.push(prim(
-                spine(
-                    &[
-                        ([x0, PLINTH_TOP + r - 0.01, 1.25], r),
-                        ([x0, PLINTH_TOP + r - 0.01, 0.7 + dz], r),
-                        ([sx * (foot_x + 0.25), PLINTH_TOP + 0.12, 0.3 + dz * 0.5], r),
-                    ],
-                    8,
-                    4,
-                    steel([0.12, 0.12, 0.14]),
-                ),
-                [0.0, 0.0, 0.0],
-                id_quat(),
+/// A golden line round the door, and light along its inner edge.
+fn trim() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    for z in [-1.0, 1.0] {
+        let face = z * (DEEP + 0.004);
+        for e in [-1.0, 1.0] {
+            parts.push(slab(
+                [0.045, HEAD - STEP + 0.12, 0.05],
+                [e * (HALF + 0.10), (HEAD + STEP) / 2.0 + 0.06, face],
+                gold(),
+            ));
+            parts.push(slab(
+                [0.030, HEAD - STEP - 0.10, 0.036],
+                [e * (HALF - 0.004), (HEAD + STEP) / 2.0, z * (DEEP - 0.05)],
+                light(),
             ));
         }
-        prims.extend(pylon([sx * 2.6, PLINTH_TOP, -0.95], sx));
-    }
-
-    // The field frame: two emitter posts and a header, the header's ends
-    // bedded in the hoop's housing, a lit strip down each post's inner face.
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered(
-                [0.3, HEADER_UNDER - PLINTH_TOP + 0.04, 0.6],
-                0.0,
-                steel(STEEL_DARK),
-            )),
-            [
-                sx * (HALF_OPENING + 0.15),
-                (HEADER_UNDER + PLINTH_TOP - 0.02) * 0.5,
-                0.0,
-            ],
-            id_quat(),
-        ));
-        prims.push(prim(
-            cuboid_tapered([0.04, 3.0, 0.1], 0.0, glow(FIELD_CYAN, 3.0)),
-            [
-                sx * (HALF_OPENING - 0.01),
-                (HEADER_UNDER + PLINTH_TOP) * 0.5,
-                -0.2,
-            ],
-            id_quat(),
+        parts.push(slab(
+            [2.0 * HALF + 0.245, 0.045, 0.054],
+            [0.0, HEAD + 0.12, face],
+            gold(),
         ));
     }
-    prims.push(prim(
-        solid(cuboid_tapered([4.3, 0.36, 0.64], 0.0, steel(STEEL_DARK))),
-        [0.0, HEADER_UNDER + 0.18, 0.0],
-        id_quat(),
-    ));
-    prims.push(prim(
-        cuboid_tapered([2.5, 0.06, 0.1], 0.0, glow(FIELD_CYAN, 3.0)),
-        [0.0, HEADER_UNDER - 0.02, -0.2],
-        id_quat(),
-    ));
-
-    // The walk-in field, its edges bedded 4 cm in the posts, the header and
-    // the plinth (#1006).
-    let veil_h = HEADER_UNDER - PLINTH_TOP + 0.08;
-    prims.push(prim(
-        GeneratorKind::Gateway {
-            size: Fp3([2.0 * HALF_OPENING + 0.08, veil_h, 0.5]),
-        },
-        [0.0, PLINTH_TOP - 0.04 + veil_h * 0.5, 0.0],
-        id_quat(),
-    ));
-
-    assemble(prims)
+    parts
 }
 
-/// A torus fine enough round its length to read as a true circle at the
-/// hoop's three metres.
-fn hoop(minor: f32, major: f32, mat: crate::pds::SovereignMaterialSettings) -> GeneratorKind {
-    let mut kind = torus(minor, major, mat);
-    if let GeneratorKind::Torus {
-        major_resolution, ..
-    } = &mut kind
-    {
-        *major_resolution = 64;
-    }
-    kind
+/// The gold on the disc: a map of stars nobody has named yet.
+fn map() -> Vec<Generator> {
+    const STARS: [[f32; 3]; 19] = [
+        [-2.30, 0.95, 0.050],
+        [-1.98, 0.30, 0.036],
+        [-2.38, -0.22, 0.062],
+        [-1.72, -0.70, 0.040],
+        [-2.12, -1.32, 0.034],
+        [-1.66, 1.42, 0.034],
+        [-1.05, 1.78, 0.058],
+        [-0.42, 1.52, 0.036],
+        [0.10, 2.06, 0.072],
+        [0.74, 1.62, 0.040],
+        [1.28, 1.92, 0.034],
+        [1.70, 1.26, 0.060],
+        [2.36, 0.62, 0.036],
+        [1.92, 0.06, 0.050],
+        [2.40, -0.62, 0.040],
+        [1.74, -0.98, 0.064],
+        [2.02, -1.55, 0.034],
+        [-0.80, 2.26, 0.030],
+        [0.62, 2.30, 0.030],
+    ];
+    const JOINED: [[usize; 2]; 15] = [
+        [0, 1],
+        [1, 2],
+        [2, 3],
+        [3, 4],
+        [0, 5],
+        [5, 6],
+        [6, 7],
+        [7, 8],
+        [8, 9],
+        [9, 10],
+        [11, 12],
+        [12, 13],
+        [13, 14],
+        [14, 15],
+        [15, 16],
+    ];
+    star_map(MIDDLE, DEEP, &STARS, &JOINED)
 }
 
-/// A marker pylon standing on the plinth at `foot`, on side `sx`: a
-/// tapered post with a lit strip down its front and a beacon on its head.
-fn pylon(foot: [f32; 3], sx: f32) -> Vec<Generator> {
-    let [x, y, z] = foot;
-    let h = 2.2;
-    let beacon = if sx < 0.0 { BEACON_RED } else { FIELD_CYAN };
+/// A dark post at the step's front corner with a warm lamp on its head.
+fn post(e: f32) -> Vec<Generator> {
+    let [x, z] = [e * 2.55, -1.02];
+    let high = 1.45;
     vec![
-        prim(
-            solid(cuboid_tapered([0.34, h, 0.34], 0.25, steel(STEEL_DARK))),
-            [x, y + h * 0.5 - 0.01, z],
-            id_quat(),
-        ),
-        prim(
-            cuboid_tapered([0.06, h * 0.7, 0.04], 0.0, glow(FIELD_CYAN, 3.0)),
-            [x, y + h * 0.45, z - 0.165],
-            id_quat(),
-        ),
+        firm(battered(
+            [0.36, high, 0.36],
+            [x, STEP - 0.02, z],
+            [0.35, 0.35],
+            0.03,
+            stone(1),
+        )),
+        slab([0.27, 0.045, 0.27], [x, STEP + high - 0.01, z], gold()),
+        slab([0.040, 0.80, 0.05], [x, STEP + 0.62, z - 0.140], light()),
         lit(
-            prim(
-                sphere(0.1, 3, glow(beacon, 6.0)),
-                [x, y + h + 0.06, z],
-                id_quat(),
+            boss(
+                [0.13, 0.15, 0.13],
+                [10, 14],
+                [x, STEP + high + 0.13, z],
+                lamp(),
             ),
-            Lamp::Beacon { over: 2.9 },
+            Lamp::Beacon { over: 1.8 },
         ),
     ]
+}
+
+/// The slope up to the step, on the side `z`.
+fn slope(z: f32) -> Generator {
+    let turn = if z < 0.0 {
+        quat_y(std::f32::consts::PI)
+    } else {
+        id_quat()
+    };
+    firm(prim(
+        wedge([2.5, STEP, 1.55], stone(2)),
+        [0.0, STEP / 2.0 - 0.012, z * (1.40 + 0.755)],
+        turn,
+    ))
+}
+
+fn build_tree() -> Generator {
+    let step = firm(worn(
+        [4.6, STEP, 2.84],
+        0.04,
+        [0.0, STEP / 2.0, 0.0],
+        stone(1),
+    ));
+    let mut parts = Vec::new();
+    for e in [-1.0, 1.0] {
+        parts.push(firm(drum(
+            1.40,
+            STEP - 0.008,
+            32,
+            [e * 2.02, STEP / 2.0 - 0.002, 0.0],
+            stone(1),
+        )));
+        parts.push(drum(1.43, 0.05, 32, [e * 2.02, 0.12, 0.0], light()));
+        parts.extend(post(e));
+    }
+    for z in [-1.0, 1.0] {
+        parts.push(slope(z));
+    }
+    parts.extend(corona(MIDDLE, R, [0.50, 0.62], 26, STEP));
+    parts.extend(trim());
+    parts.extend(map());
+    let mut root = nest(step, bind_walls(parts));
+    attach(&mut root, footing(4.5, 2.6, [0.0, 0.0], 3.5));
+    for part in disc() {
+        attach(&mut root, part);
+    }
+    // The walk-in field, its edges bedded in the jambs, the head and the
+    // step (#1006).
+    let [low, high] = [STEP - BED, HEAD + BED];
+    attach(
+        &mut root,
+        prim(
+            GeneratorKind::Gateway {
+                size: Fp3([2.0 * (HALF + BED), high - low, 0.34]),
+            },
+            [0.0, (low + high) / 2.0, 0.0],
+            id_quat(),
+        ),
+    );
+    root
 }
 
 #[cfg(test)]

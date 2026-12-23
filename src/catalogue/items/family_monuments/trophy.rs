@@ -13,14 +13,17 @@ use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::sports_rec::{
     CONCRETE_GREY, FLOOD_LIT, SEAT_BLUE, SEAT_RED, STEEL_GREY, concrete, enamel, steel,
 };
-use crate::catalogue::items::steampunk::brass;
 use crate::catalogue::items::util::{
     cuboid_tapered, cylinder_tapered, footing, glow, id_quat, lathe, nest, pfp_panel, prim, quat_x,
-    quat_z, solid, torus,
+    quat_z, solid, tile, tiles_per_metre, torus,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::Generator;
+use crate::pds::{
+    Fp, Fp3, Fp64, Generator, SovereignMaterialSettings, SovereignMetalConfig,
+    SovereignTextureConfig,
+};
 use crate::seeded_defaults::ThemeArchetype;
+use bevy_symbios_texture::metal::MetalStyle;
 use std::f32::consts::FRAC_PI_2;
 
 const PANEL: f32 = 1.36;
@@ -35,6 +38,26 @@ const MARBLE_DARK: [f32; 3] = [0.16, 0.18, 0.24];
 const CLEARANCE: f32 = 2.7;
 
 pub struct TrophyMonument;
+
+/// Polished metal of this colour: the cup, the medal's rim.
+fn brass(color: [f32; 3]) -> SovereignMaterialSettings {
+    SovereignMaterialSettings {
+        base_color: Fp3(color),
+        roughness: Fp(0.3),
+        metallic: Fp(0.9),
+        uv_scale: tiles_per_metre(tile::METAL),
+        texture: SovereignTextureConfig::Metal(SovereignMetalConfig {
+            style: MetalStyle::Brushed,
+            color_metal: Fp3(color),
+            color_rust: Fp3([0.4, 0.3, 0.12]),
+            roughness: Fp64(0.3),
+            metallic: Fp(0.9),
+            rust_level: Fp64(0.05),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
 
 impl CatalogueEntry for TrophyMonument {
     fn slug(&self) -> &'static str {

@@ -623,9 +623,19 @@ impl SettlementPlan {
     /// alone. Each draws its landmark among the theme's buildings that lead
     /// too, by its ground (#1783, [`draw_landmark`]), in the one draw its
     /// landmark always took, so the plan's later draws keep their places.
+    ///
+    /// Where none of them has a viewpoint - on broken ground a landmark a
+    /// little taller or lower asks for a distance no level spot lies at -
+    /// more are drawn, one at a time, until one has or [`LAST_CANDIDATE`] is
+    /// reached: a world without a viewpoint goes without its paths, its
+    /// feature and its crafts too.
     pub fn best_sited(scene: &SceneCharacter, room_seed: u64, probe: &TerrainProbe) -> Self {
         let mut best: Option<(f32, Self)> = None;
-        for stream in 0..CANDIDATES {
+        for stream in 0..LAST_CANDIDATE {
+            let viewed = |(_, plan): &(f32, Self)| plan.viewpoint.is_some();
+            if stream >= CANDIDATES && best.as_ref().is_some_and(viewed) {
+                break;
+            }
             let plan = Self::sited_on_stream(scene, room_seed, probe, stream, true);
             let merit = plan.merit(probe);
             if best.as_ref().is_none_or(|(kept, _)| merit > *kept) {
@@ -984,6 +994,10 @@ const SPAWN_SQUARE_KEEP: f32 = 10.0;
 /// How many plans a world on its own ground is drawn as before the best is
 /// kept ([`SettlementPlan::best_sited`], #1778).
 const CANDIDATES: u64 = 4;
+
+/// How many plans are drawn at the most for a world none of whose first
+/// [`CANDIDATES`] has a viewpoint ([`SettlementPlan::best_sited`]).
+const LAST_CANDIDATE: u64 = 24;
 
 /// What each building the first frame shows besides the landmark adds to a
 /// plan's [merit](SettlementPlan::merit) (#1778): the settlement round its

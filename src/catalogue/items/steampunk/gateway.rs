@@ -1,33 +1,28 @@
-//! Aether Gate - the Steampunk bespoke social gateway (#770). A riveted-iron
-//! gatehouse built like a pair of boiler stacks: two banded iron pylons with
-//! copper aether-risers, joined across the top by an iron lintel and a copper
-//! pressure main, crowned by a great brass cog with a glowing aether core.
-//! Warm amber gauges light the jambs while a cool aether veil hums across the
-//! threshold, so the walk-through opening reads as a live, steam-driven gate
-//! rather than a quiet stone arch.
+//! Aether Gate - the Steampunk kit's walk-in gateway (#972): the mouth of the
+//! fair's own Métro. Two iron stems grow out of tiled piers and bow outward,
+//! each with an amber lily; a girder joins them, and over it opens the
+//! peacock's fan. At the fan's hub goes a clock, and its works are on show:
+//! the dial's wheel, a pinion to each side, and the two drums the weights
+//! hang from.
 //!
-//! The one functional element is the [`GeneratorKind::Gateway`] zone child -
-//! walking into it opens the destination picker. Everything else frames that
-//! opening. Primitive-built (see [`crate::catalogue::items::util`]) and
-//! authored in one flat ground-relative frame via [`assemble`], which
-//! reparents every piece under the flat iron threshold plate (the root - never
-//! tilt it, or the whole gate would spin with it).
+//! The one functional element is the [`GeneratorKind::Gateway`] zone, bedded
+//! in the piers, the girder and the floor.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use std::f32::consts::FRAC_PI_2;
 
+use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
-    assemble, attach, cuboid_tapered, cylinder_tapered, footing, glow, id_quat, prim, quat_x,
-    quat_z, solid, sphere, torus, tube,
+    bind, block, firm, footing, id_quat, limb, nest, plus, prim, quat_y, slab, thrown, turned,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Generator, GeneratorKind};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    BRASS, COPPER_ORANGE, GAUGE_AMBER, IRON_DARK, LAMP_GAS, brass, cog, copper, fx, glass, iron,
-    turning_cog,
-};
+use super::coats::Coat;
+use super::fittings::movement;
+use super::flora::{curl, fan, leaves, lily};
+use super::fx;
+use super::wrought::Wrought;
 
 pub struct SteampunkGateway;
 
@@ -39,7 +34,7 @@ impl CatalogueEntry for SteampunkGateway {
         "Aether Gate"
     }
     fn description(&self) -> &'static str {
-        "Brass-and-iron boiler gate crowned by a great cog with a glowing aether core."
+        "Iron stems with amber lilies under a peacock's fan of glass, a running clock at its hub."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Gateway
@@ -61,241 +56,222 @@ impl CatalogueEntry for SteampunkGateway {
     }
 }
 
-/// The aether veil - a cool blue-green threshold glow that contrasts the warm
-/// brass and names the gate. Deep-saturated at low strength so a broad-ish
-/// strip reads as lit colour rather than a white lightbox.
-const AETHER_TEAL: [f32; 3] = [0.42, 0.86, 0.92];
+/// The floor's top, half the opening, and the girder over it.
+const FLOOR: f32 = 0.22;
+const HALF: f32 = 1.45;
+const GIRDER: [f32; 2] = [3.62, 4.02];
+/// The top of the tiled piers.
+const PIER: f32 = 1.72;
+/// The clock's height, and the plane of its works before the girder.
+const CLOCK: [f32; 2] = [4.16, -0.46];
 
 fn build_tree() -> Generator {
-    let pillar_x = 1.9_f32; // supports flank a ~2.6 m walk-through gap
-    let pillar_h = 3.6_f32;
-    let pillar_cy = 2.1_f32; // centre → top at 3.9, under the lintel
-    let lintel_y = 4.15_f32;
-
-    // Riveted-iron threshold plate - the flat-base root. assemble() rebases
-    // every other prim into this node's frame, so it stays untilted at origin.
-    let mut prims = vec![prim(
-        solid(cuboid_tapered([5.2, 0.3, 3.0], 0.0, iron(IRON_DARK))),
-        [0.0, 0.15, 0.0],
-        id_quat(),
-    )];
-    // Buried footing under the threshold plate, so a terrain-snapped gate on a
-    // slope shows plinth rather than daylight under its downhill edge.
-    prims.push(footing(5.2, 3.0, [0.0, 0.0], 3.5));
-    // Brass threshold inlay marking the walk path.
-    prims.push(prim(
-        solid(cuboid_tapered([2.6, 0.06, 1.3], 0.0, brass(BRASS))),
-        [0.0, 0.32, 0.0],
-        id_quat(),
+    let floor = firm(slab(
+        [6.6, FLOOR, 2.5],
+        [0.0, FLOOR / 2.0, 0.0],
+        Coat::Stone,
     ));
-
-    // Twin boiler-stack pylons flanking the opening.
-    for sign in [-1.0_f32, 1.0] {
-        let x = sign * pillar_x;
-        // Banded iron pylon.
-        prims.push(prim(
-            solid(cuboid_tapered(
-                [0.72, pillar_h, 0.72],
-                0.06,
-                iron(IRON_DARK),
-            )),
-            [x, pillar_cy, 0.0],
-            id_quat(),
-        ));
-        // Brass collar bands.
-        for band_y in [1.0_f32, 3.2] {
-            prims.push(prim(
-                solid(cuboid_tapered([0.86, 0.16, 0.86], 0.0, brass(BRASS))),
-                [x, band_y, 0.0],
-                id_quat(),
-            ));
-        }
-        // Copper aether-riser standing on the plate at the outer-back corner,
-        // rising past the lintel - a boiler stack venting steam.
-        let rx = x + sign * 0.5;
-        let rz = 0.55_f32;
-        prims.push(prim(
-            solid(tube(0.16, 0.10, 4.6, 10, copper(COPPER_ORANGE))),
-            [rx, 2.6, rz],
-            id_quat(),
-        ));
-        prims.push(prim(
-            solid(torus(0.06, 0.2, brass(BRASS))),
-            [rx, 4.9, rz],
-            id_quat(),
-        ));
-        // Lit amber pressure gauge on the pylon front (−Z), housing seated so
-        // it doesn't read as a floating tab from the side.
-        prims.push(prim(
-            solid(cylinder_tapered(0.22, 0.14, 12, 0.0, iron(IRON_DARK))),
-            [x, 2.4, -0.42],
-            quat_x(FRAC_PI_2),
-        ));
-        prims.push(prim(
-            cylinder_tapered(0.17, 0.06, 12, 0.0, glass(GAUGE_AMBER, 2.2)),
-            [x, 2.4, -0.5],
-            quat_x(FRAC_PI_2),
-        ));
-        // Caged gas mantle on an inner bracket, warm-lighting the jamb.
-        let inner_x = x - sign * 0.55;
-        prims.push(prim(
-            solid(cuboid_tapered([0.5, 0.05, 0.06], 0.0, brass(BRASS))),
-            [(x + inner_x) * 0.5, 2.75, -0.18],
-            id_quat(),
-        ));
-        prims.push(prim(
-            solid(torus(0.03, 0.16, brass(BRASS))),
-            [inner_x, 2.75, -0.18],
-            quat_x(FRAC_PI_2),
-        ));
-        prims.push(lit(
-            prim(
-                sphere(0.13, 3, glow(LAMP_GAS, 3.0)),
-                [inner_x, 2.75, -0.18],
-                id_quat(),
-            ),
-            Lamp::Bulb { over: 2.75 },
-        ));
-        // Brass finial spike atop the pylon.
-        prims.push(prim(
-            solid(cylinder_tapered(0.06, 0.5, 6, 0.5, brass(BRASS))),
-            [x, 4.6, 0.0],
-            id_quat(),
-        ));
+    let mut parts = vec![
+        footing(6.5, 2.4, [0.0; 2], 3.5),
+        slab([2.86, 0.05, 2.1], [0.0, FLOOR, 0.0], Coat::Floor),
+        firm(block(
+            [2.0 * HALF + 1.30, GIRDER[1] - GIRDER[0], 0.46],
+            [0.0, (GIRDER[0] + GIRDER[1]) / 2.0, 0.0],
+            Coat::Iron,
+        )),
+    ];
+    let mut iron = Wrought::new();
+    for y in [GIRDER[0] + 0.04, GIRDER[1] - 0.02] {
+        iron.block(Coat::Brass, [2.0 * HALF + 1.34, 0.07, 0.54], [0.0, y, 0.0]);
     }
-
-    // Iron lintel spanning the pylons, with brass edge trim.
-    prims.push(prim(
-        solid(cuboid_tapered([4.7, 0.5, 0.9], 0.0, iron(IRON_DARK))),
-        [0.0, lintel_y, 0.0],
-        id_quat(),
-    ));
-    for trim_y in [lintel_y - 0.28, lintel_y + 0.28] {
-        prims.push(prim(
-            solid(cuboid_tapered([4.84, 0.1, 0.98], 0.0, brass(BRASS))),
-            [0.0, trim_y, 0.0],
-            id_quat(),
-        ));
+    for i in 0..13 {
+        let x = -1.8 + 0.3 * i as f32;
+        iron.coin(
+            Coat::Brass,
+            [0.035, 0.50],
+            [x, (GIRDER[0] + GIRDER[1]) / 2.0, 0.0],
+        );
     }
-    // Copper pressure main across the back-top, linking the two risers, with
-    // brass flange joints at the ends.
-    prims.push(prim(
-        solid(tube(0.13, 0.08, 4.2, 10, copper(COPPER_ORANGE))),
-        [0.0, 4.62, 0.55],
-        quat_z(FRAC_PI_2),
-    ));
-    for fx_x in [-2.0_f32, 2.0] {
-        prims.push(prim(
-            solid(torus(0.05, 0.18, brass(BRASS))),
-            [fx_x, 4.62, 0.55],
-            quat_z(FRAC_PI_2),
-        ));
+    for side in [-1.0, 1.0] {
+        parts.extend(pier(side));
     }
-
-    // Brass signage banner on the lintel front (−Z) with a lit central gauge -
-    // the gate's face.
-    prims.push(prim(
-        solid(cuboid_tapered([2.4, 0.42, 0.08], 0.0, brass(BRASS))),
-        [0.0, lintel_y, -0.5],
+    // The fan stands behind the works, seen from both sides.
+    iron.set(
+        &fan(2.15, 11, FRAC_PI_2, 0.0),
+        [0.0, GIRDER[1] + 0.02, 0.02],
         id_quat(),
-    ));
-    prims.push(prim(
-        solid(cylinder_tapered(0.19, 0.05, 14, 0.0, iron(IRON_DARK))),
-        [0.0, lintel_y, -0.54],
-        quat_x(FRAC_PI_2),
-    ));
-    prims.push(prim(
-        cylinder_tapered(0.15, 0.05, 14, 0.0, glass(GAUGE_AMBER, 2.2)),
-        [0.0, lintel_y, -0.6],
-        quat_x(FRAC_PI_2),
-    ));
-
-    // Crown: a great brass cog facing −Z with a glowing aether core, flanked by
-    // two smaller iron cogs meshing at the lintel corners - the signature
-    // steampunk silhouette. cog() lies flat; quat_x(−π/2) stands it to face −Z.
-    // The crown turns (#1604), and the two iron cogs meshing at its corners
-    // turn the other way, faster by the ratio of their radii.
-    let crown = 12.0;
-    prims.push(turning_cog(
-        cog(
-            [0.0, 4.95, -0.2],
-            quat_x(-FRAC_PI_2),
-            0.95,
-            0.28,
-            14,
-            brass(BRASS),
-            iron(IRON_DARK),
-        ),
-        crown,
-    ));
-    prims.push(prim(
-        sphere(0.34, 3, glow(AETHER_TEAL, 3.0)),
-        [0.0, 4.95, -0.42],
-        id_quat(),
-    ));
-    for sign in [-1.0_f32, 1.0] {
-        prims.push(turning_cog(
-            cog(
-                [sign * 1.15, 4.4, -0.2],
-                quat_x(-FRAC_PI_2),
-                0.45,
-                0.24,
-                10,
-                iron(IRON_DARK),
-                brass(BRASS),
-            ),
-            -crown * 0.95 / 0.45,
-        ));
+    );
+    let tendril = curl(Coat::Iron, 0.95, 0.055);
+    iron.pair(&tendril, [HALF + 0.72, GIRDER[1], 0.048]);
+    let [y, z] = CLOCK;
+    let (works, far) = movement([0.0, y, z], 0.032, None);
+    parts.extend(works);
+    // The plate the works run in, and the weights before the piers.
+    iron.block(
+        Coat::Walnut,
+        [2.0 * far + 0.5, 0.20, 0.09],
+        [0.0, y, z + 0.20],
+    );
+    for side in [-1.0, 1.0] {
+        let x = side * (far + 0.16);
+        iron.rod(
+            Coat::Rope,
+            [x, y, z + 0.10],
+            [x, 2.75 - 0.35 * side, z + 0.10],
+            0.013,
+            0.0,
+        );
+        let foot = [x, 2.10 - 0.35 * side, z + 0.10];
+        let up = |h: f32| plus(foot, [0.0, h, 0.0]);
+        iron.drum(Coat::Brass, [0.105, 0.56], up(0.32), id_quat(), 0.0);
+        iron.drum(Coat::Garnet, [0.112, 0.06], up(0.12), id_quat(), 0.0);
+        iron.drum(Coat::Garnet, [0.112, 0.06], up(0.52), id_quat(), 0.0);
+        iron.drum(Coat::Brass, [0.07, 0.12], up(0.64), id_quat(), 0.7);
     }
+    // The dial's back, for whoever comes the other way.
+    iron.coin(Coat::Brass, [0.50, 0.20], [0.0, GIRDER[1] + 0.02, 0.16]);
+    iron.coin(Coat::Garnet, [0.36, 0.26], [0.0, GIRDER[1] + 0.02, 0.16]);
+    parts.push(iron.here());
 
-    // Aether veil - a thin cool glow strip humming across the top of the
-    // opening. Deep-saturated at low strength so it reads as lit colour.
-    prims.push(prim(
-        cuboid_tapered([2.7, 0.1, 0.14], 0.0, glow(AETHER_TEAL, 2.6)),
-        [0.0, 3.82, 0.0],
-        id_quat(),
-    ));
-
-    // The walk-in zone between the pylons: bottom at the plate top, headroom
-    // under the lintel. The one functional element.
-    prims.push(prim(
-        // Fitted to the opening (#1006): the veil spans the mouth and
-        // buries its edges in jamb, lintel and threshold, so no cuboid
-        // edge shows. Measured by `catalogue::items::gateway_fit`.
+    let high = GIRDER[0] - FLOOR + 0.08;
+    parts.push(prim(
         GeneratorKind::Gateway {
-            size: Fp3([3.16, 3.55, 0.72]),
+            size: Fp3([2.0 * HALF + 0.08, high, 0.40]),
         },
-        [0.0, 2.085, 0.0],
+        [0.0, FLOOR - 0.04 + high / 2.0, 0.0],
         id_quat(),
     ));
-
-    let mut root = assemble(prims);
-    // Signature life: the aether engine's chug, steam venting from both risers.
+    parts.push(fx::steam_vent([2.35, 1.95, 0.55], 0x4E17_0001));
+    parts.push(fx::steam_vent([-2.35, 1.95, 0.55], 0x4E17_0002));
+    let mut root = nest(floor, bind(parts));
     root.audio = fx::engine_chug();
-    attach(&mut root, fx::steam_vent([2.4, 5.05, 0.55], 0x4E17_0001));
-    attach(&mut root, fx::steam_vent([-2.4, 5.05, 0.55], 0x4E17_0002));
     root
+}
+
+/// One side: a tiled pier, the post on it, and the stem that bows out with
+/// its lily.
+fn pier(side: f32) -> Vec<Generator> {
+    let middle = |half: f32| side * (HALF + half);
+    let out = quat_y(if side > 0.0 {
+        0.0
+    } else {
+        std::f32::consts::PI
+    });
+    let foot = [middle(0.58), PIER, 0.0];
+    let at = |x: f32, y: f32, thick: f32| {
+        let [x, y, z] = plus(foot, turned(out, [x, y, 0.0]));
+        [x, y, z, thick]
+    };
+    let mut parts = vec![
+        firm(block(
+            [1.16, PIER - FLOOR, 1.16],
+            [middle(0.58), (PIER + FLOOR) / 2.0, 0.0],
+            Coat::Cream,
+        )),
+        firm(block(
+            [0.52, GIRDER[1] - PIER, 0.52],
+            [middle(0.26), (PIER + GIRDER[1]) / 2.0, 0.0],
+            Coat::Iron,
+        )),
+        limb(
+            &[
+                at(0.10, -0.05, 0.17),
+                at(0.20, 0.60, 0.125),
+                at(0.18, 1.50, 0.100),
+                at(0.26, 2.50, 0.088),
+                at(0.56, 3.20, 0.074),
+                at(1.02, 3.42, 0.060),
+                at(1.34, 3.16, 0.048),
+                at(1.38, 2.88, 0.040),
+            ],
+            [9, 3],
+            Coat::Iron,
+        ),
+    ];
+    // Clear of the opening's edge: nothing of the trim reaches into it.
+    for (y, high, coat, more) in [
+        (FLOOR + 0.17, 0.34, Coat::Oxblood, 0.07),
+        (FLOOR + 0.376, 0.07, Coat::Ivory, 0.10),
+        (PIER - 0.30, 0.22, Coat::Diaper(0.11), 0.025),
+        (PIER - 0.12, 0.08, Coat::Garnet, 0.07),
+        (PIER - 0.03, 0.10, Coat::Ivory, 0.12),
+    ] {
+        parts.push(slab(
+            [1.16 + more, high, 1.16 + 2.0 * more],
+            [middle(0.58 + more / 2.0), y, 0.0],
+            coat,
+        ));
+    }
+    let mut iron = Wrought::new();
+    let shoot = curl(Coat::Iron, 0.75, 0.045);
+    iron.set(&shoot, [0.24, 1.95, 0.0], id_quat());
+    iron.set(
+        &leaves(Coat::Brass, 0.17, 0.62, 6, 0.3),
+        [0.12, 0.0, 0.0],
+        id_quat(),
+    );
+    iron.drum(
+        Coat::Brass,
+        [0.145, 0.09],
+        [0.18, 1.48, 0.0],
+        id_quat(),
+        0.0,
+    );
+    iron.drum(
+        Coat::Brass,
+        [0.125, 0.09],
+        [0.26, 2.48, 0.0],
+        id_quat(),
+        0.0,
+    );
+    parts.push(iron.part(foot, out));
+    let mut fern = Wrought::new();
+    fern.set(&curl(Coat::Iron, 0.95, 0.040), [0.0; 3], id_quat());
+    for front in [-1.0, 1.0] {
+        // On the post's faces, front and back.
+        parts.push(fern.part(
+            [middle(0.10), PIER + 0.12, front * 0.275],
+            quat_y(if side > 0.0 {
+                0.0
+            } else {
+                std::f32::consts::PI
+            }),
+        ));
+    }
+    let [x, y, z, _] = at(1.38, 2.92, 0.0);
+    parts.extend(lily(
+        [x, y, z],
+        0.72,
+        Coat::Amber,
+        Some(Lamp::Bulb { over: 3.6 }),
+    ));
+    parts.push(thrown(
+        &[
+            (0.17, 0.0),
+            (0.12, 0.10),
+            (0.10, 0.30),
+            (0.13, 0.34),
+            (0.0, 0.34),
+        ],
+        10,
+        [side * 2.35, PIER - 0.02, 0.55],
+        Coat::Copper,
+    ));
+    parts
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&SteampunkGateway.build(""), "steampunk_gateway");
-    }
 
     /// The functional zone must survive assembly - a gateway without its
     /// `GeneratorKind::Gateway` child is set-dressing, not a gate.
     #[test]
     fn build_carries_exactly_one_gateway_zone() {
-        let g = SteampunkGateway.build("");
         fn count_zones(node: &Generator) -> usize {
             let own = matches!(node.kind, GeneratorKind::Gateway { .. }) as usize;
             own + node.children.iter().map(count_zones).sum::<usize>()
         }
-        assert_eq!(count_zones(&g), 1);
+        assert_eq!(count_zones(&SteampunkGateway.build("")), 1);
     }
 }

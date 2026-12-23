@@ -1,37 +1,27 @@
-//! Radio mast - a Post-apocalyptic secondary. A tall scrap-lattice mast braced
-//! with salvaged steel, a dish hung off its face, an antenna whip on the plate
-//! that caps it and a red warning light on the whip's tip. The lifeline of the
-//! holdout; its light is emissive trim the ruin pass can darken.
-//!
-//! Overhauled under #972 for #1439, two defects the owner found live (#1435).
-//! The whip started in the open middle of the lattice, held by nothing; now
-//! the legs end in a cap plate and the whip stands on it. The dish was a solid
-//! half-ball as wide as the mast, the front legs running through it and its
-//! feed horn floating off its axis; now it is a shallow shell hung in front of
-//! the lattice on a bracket from a front cross-bar, aimed along that bracket,
-//! with the horn at its focus on a tripod from the rim. Both are the owner's
-//! live fixes, built here, and the guards below read each relation off the
-//! built tree.
-//!
-//! Built as a tree that stands the way the mast does (#972 lesson 3): the base
-//! carries the lattice, the cap plate the antenna and the front cross-bar the
-//! dish, so one drag in the editor moves a whole sub-assembly. Its sound is
-//! the kit's desolate wind, heard steady: the bake holds its 0.18 Hz swell
-//! still (#1385).
+//! Radio mast - a Post-Apocalypse secondary: the voice of the camps (#972).
+//! A power line's pylon, painted in bands again, carries a dish that has
+//! become a daisy, three loudspeaker horns in three colours, and a red lamp
+//! at its head; the glass of its insulators is still there. Lines of
+//! bunting run down from it to the ground on four sides, and the programme
+//! is made in the round caravan at its foot.
 
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_6};
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::catalogue::items::util::{
-    aim_y, assemble, cuboid_tapered, cylinder_tapered, footing, glow, id_quat, nest, prim, quat_x,
-    quat_z, solid, sphere, strut, with_cut,
+    boss, cushion, drum, firm, footing, id_quat, limb, plus, quat_mul, quat_x, quat_y, slab,
+    thrown, tipped, turned, turns, up_along,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    CONCRETE_GREY, DISH_WHITE, RUST_BROWN, SIGNAL_RED, STEEL_GREY, concrete, enamel, fx, rusted,
-};
+use super::bodies::{ALL, Shell};
+use super::coats::{BONE, CORAL, Coat, Hue, SUN, TURQUOISE};
+use super::fx;
+use super::garden::{flowers, grass, row, sunflower, tomato};
+use super::salvage::{bunting, chimes, hub_cap, jar, pot, rim, rod, stamped, tyre};
+use super::stencils::{Sign, cut, dot, petals, sign};
+use super::yard::{G, door, stood, window, yard};
 
 pub struct RadioMast;
 
@@ -43,7 +33,7 @@ impl CatalogueEntry for RadioMast {
         "Radio Mast"
     }
     fn description(&self) -> &'static str {
-        "Tall scrap-lattice mast with a salvaged dish, an antenna whip and a red warning light."
+        "Power pylon turned radio: a dish painted as a daisy, horns for the news, flags to the ground, a caravan studio."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -74,516 +64,500 @@ impl CatalogueEntry for RadioMast {
     }
 }
 
-/// Height of the concrete base the legs stand on.
-const BASE_H: f32 = 0.5;
-/// Length of the lattice legs, from the base to the cap plate.
-const MAST_H: f32 = 12.0;
-/// Half the span between leg centres.
-const SPREAD: f32 = 0.9;
-const LEG_R: f32 = 0.1;
-/// The cap plate the antenna stands on: its side and thickness. It oversails
-/// the legs' outer faces (`2 * (SPREAD + LEG_R)` across), and the legs end at
-/// its mid-plane, buried in it.
-const PLATE: f32 = 2.2;
-const PLATE_T: f32 = 0.06;
-/// The antenna whip: its height and foot radius. It tapers to half at the tip.
-const WHIP_H: f32 = 3.0;
-const WHIP_R: f32 = 0.05;
-/// The dish: the top quarter of a sphere's profile (`DISH_CUT`, 45 degrees
-/// round from the pole) of this radius, as a shell `1 - DISH_HOLLOW` of it
-/// thick - 1.7 m across and 0.35 m deep, its focus half the radius in front
-/// of its vertex.
-const DISH_R: f32 = 1.2;
-const DISH_CUT: [f32; 2] = [0.75, 1.0];
-const DISH_HOLLOW: f32 = 0.95;
-/// How far above the horizon the dish looks, out over the front (`-Z`).
-const DISH_ELEVATION: f32 = 0.35;
-/// Height of the front cross-bar the dish's bracket is clamped to.
-const DISH_BAR_Y: f32 = BASE_H + 8.5;
-/// The bracket's length from the bar to the dish's vertex: long enough that
-/// the dish's back, which rises a little behind its vertex, clears the front
-/// legs.
-const BRACKET: f32 = 0.4;
-/// The feed horn, a short can flaring to its mouth, which faces the dish.
-const HORN_R: f32 = 0.07;
-const HORN_L: f32 = 0.24;
-/// How far round from the dish's axis the tripod's feet leave the shell -
-/// inside its 45-degree rim, so each foot is buried in it.
-const TRIPOD_FOOT: f32 = 0.733;
+/// The pylon's middle, and its levels: how high, and half how wide there.
+const AT: [f32; 2] = [0.0, 0.95];
+const LEVELS: [[f32; 2]; 8] = [
+    [0.0, 1.16],
+    [2.45, 0.96],
+    [4.70, 0.78],
+    [6.75, 0.62],
+    [8.60, 0.48],
+    [10.20, 0.37],
+    [11.55, 0.30],
+    [12.70, 0.25],
+];
+/// Its crossarms: their height and their reach.
+const ARMS: [[f32; 2]; 2] = [[10.20, 2.35], [12.10, 1.70]];
+
+/// The caravan, along X before the pylon.
+const VAN: Shell = Shell {
+    half: [1.62, 0.93, 0.94],
+    at: [0.35, G + 1.32, -1.75],
+    rise: 0.62,
+    plan: 0.62,
+};
 
 fn build_tree() -> Generator {
-    let mast_top = BASE_H + MAST_H;
-
-    let mut prims = vec![
-        // Concrete base - the root.
-        prim(
-            solid(cuboid_tapered(
-                [2.0, BASE_H, 2.0],
-                0.0,
-                concrete(CONCRETE_GREY),
-            )),
-            [0.0, BASE_H * 0.5, 0.0],
-            id_quat(),
-        ),
-    ];
-    prims.push(footing(2.0, 2.0, [0.0, 0.0], 5.0));
-
-    // Four lattice legs.
-    for (sx, sz) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-        prims.push(prim(
-            solid(cylinder_tapered(LEG_R, MAST_H, 6, 0.0, rusted(STEEL_GREY))),
-            [sx * SPREAD, BASE_H + MAST_H * 0.5, sz * SPREAD],
-            id_quat(),
-        ));
-    }
-    // Horizontal cross-braces ringing the lattice at four heights.
-    let levels = [BASE_H, BASE_H + 3.0, BASE_H + 7.0, BASE_H + 10.5];
-    for &h in &levels[1..] {
-        for sx in [-1.0_f32, 1.0] {
-            prims.push(prim(
-                solid(cuboid_tapered(
-                    [0.06, 0.06, 2.0 * SPREAD],
-                    0.0,
-                    rusted(STEEL_GREY),
-                )),
-                [sx * SPREAD, h, 0.0],
-                id_quat(),
-            ));
-        }
-        for sz in [-1.0_f32, 1.0] {
-            prims.push(prim(
-                solid(cuboid_tapered(
-                    [2.0 * SPREAD, 0.06, 0.06],
-                    0.0,
-                    rusted(STEEL_GREY),
-                )),
-                [0.0, h, sz * SPREAD],
-                id_quat(),
-            ));
-        }
-    }
-    // Zig-zag diagonal braces filling each bay - the scrap-lattice density a
-    // bare four-post frame lacks. Direction alternates per bay for the truss.
-    let span = 2.0 * SPREAD;
-    for (b, w) in levels.windows(2).enumerate() {
-        let (y0, y1) = (w[0], w[1]);
-        let dy = y1 - y0;
-        let len = (span * span + dy * dy).sqrt();
-        let ang = dy.atan2(span) * if b % 2 == 0 { 1.0 } else { -1.0 };
-        let ymid = (y0 + y1) * 0.5;
-        // Front + back faces (bar along X, tilted about Z).
-        for sz in [-1.0_f32, 1.0] {
-            prims.push(prim(
-                solid(cuboid_tapered([len, 0.05, 0.05], 0.0, rusted(STEEL_GREY))),
-                [0.0, ymid, sz * SPREAD],
-                quat_z(ang),
-            ));
-        }
-        // Left + right faces (bar along Z, tilted about X).
-        for sx in [-1.0_f32, 1.0] {
-            prims.push(prim(
-                solid(cuboid_tapered([0.05, 0.05, len], 0.0, rusted(STEEL_GREY))),
-                [sx * SPREAD, ymid, 0.0],
-                quat_x(-ang),
-            ));
-        }
-    }
-
-    prims.push(antenna(mast_top));
-    prims.push(dish_mount());
-
-    let mut root = assemble(prims);
-    // Signature life: desolate wind through the lattice.
+    let mut whole = pylon();
+    whole.extend(caravan());
+    let mut root = stood(
+        yard([4.4, 3.8]),
+        footing(7.0, 6.0, [0.0, 0.0], 5.0),
+        whole,
+        vec![daisy(), horns(), flags(), porch()],
+    );
     root.audio = fx::desolate_wind();
     root
 }
 
-/// The cap plate on the leg tops and the antenna it carries (#1439): the
-/// whip stands on the plate, its foot let into it, the cross-element rides
-/// the whip and the warning light sits on its tip - nested in that order,
-/// so the plate carries the lot.
-fn antenna(mast_top: f32) -> Generator {
-    let foot = mast_top + PLATE_T * 0.5 - 0.02;
-    let tip = foot + WHIP_H;
-    // Warning light - emissive.
-    let light = prim(
-        sphere(0.18, 3, glow(SIGNAL_RED, 3.0)),
-        [0.0, tip + 0.1, 0.0],
-        id_quat(),
-    );
-    let cross = prim(
-        solid(cuboid_tapered([1.6, 0.06, 0.06], 0.0, rusted(RUST_BROWN))),
-        [0.0, foot + 0.6, 0.0],
-        id_quat(),
-    );
-    let whip = nest(
-        prim(
-            solid(cylinder_tapered(WHIP_R, WHIP_H, 6, 0.5, rusted(RUST_BROWN))),
-            [0.0, foot + WHIP_H * 0.5, 0.0],
-            id_quat(),
-        ),
-        vec![cross, light],
-    );
-    nest(
-        prim(
-            solid(cuboid_tapered(
-                [PLATE, PLATE_T, PLATE],
-                0.0,
-                rusted(STEEL_GREY),
-            )),
-            [0.0, mast_top, 0.0],
-            id_quat(),
-        ),
-        vec![whip],
-    )
-}
-
-/// The salvaged dish (#1439) and what holds it, one decision (#972 lesson
-/// 39, a head faces along its stalk): a front cross-bar between the front
-/// legs, a bracket out from it along the dish's aim, the dish on the
-/// bracket's end, and the feed horn at the focus on three struts from the
-/// rim. The bar is the sub-root, square to the lattice; everything turned
-/// hangs off it as a leaf (#972 lesson 22).
-fn dish_mount() -> Generator {
-    let (rise, run) = DISH_ELEVATION.sin_cos();
-    let aim = [0.0, rise, -run];
-    let along = |p: [f32; 3], t: f32| [p[0] + aim[0] * t, p[1] + aim[1] * t, p[2] + aim[2] * t];
-
-    let bar_at = [0.0, DISH_BAR_Y, -SPREAD];
-    let vertex = along(bar_at, BRACKET);
-    let shell = DISH_R * (1.0 - DISH_HOLLOW);
-    // A sphere cut to its top cap is concave toward the sphere's centre, down
-    // its own -Y: turning +Y against the aim faces the aperture along it, and
-    // puts the centre a radius out in front of the vertex.
-    let centre = along(vertex, DISH_R);
-    let focus = along(vertex, DISH_R * 0.5);
-
-    let dish = prim(
-        solid(with_cut(
-            sphere(DISH_R, 4, enamel(DISH_WHITE)),
-            [0.0, 1.0],
-            DISH_CUT,
-            DISH_HOLLOW,
-        )),
-        centre,
-        aim_y([-aim[0], -aim[1], -aim[2]]),
-    );
-    // The bracket's dish end lands mid-shell at the vertex.
-    let bracket = strut(
-        bar_at,
-        along(vertex, shell * 0.5),
-        0.05,
-        6,
-        rusted(STEEL_GREY),
-    );
-    // Mouth at the focus, flaring toward the dish.
-    let horn = prim(
-        cylinder_tapered(HORN_R, HORN_L, 8, 0.4, rusted(RUST_BROWN)),
-        along(focus, HORN_L * 0.5),
-        aim_y(aim),
-    );
-
-    let mut parts = vec![bracket, dish, horn];
-    // The tripod: one foot below, two above, each from mid-shell just inside
-    // the rim to a point on the horn's axis inside the horn.
-    let across = [0.0, run, rise]; // square to the aim, upward
-    let mid_shell = DISH_R - shell * 0.5;
-    let (out, back) = TRIPOD_FOOT.sin_cos();
-    let into_horn = along(focus, HORN_L * 0.4);
-    for theta in [-FRAC_PI_2, FRAC_PI_6, 5.0 * FRAC_PI_6] {
-        let (s, c) = theta.sin_cos();
-        let foot = [
-            centre[0] + mid_shell * (-back * aim[0] + out * (c + s * across[0])),
-            centre[1] + mid_shell * (-back * aim[1] + out * s * across[1]),
-            centre[2] + mid_shell * (-back * aim[2] + out * s * across[2]),
-        ];
-        parts.push(strut(foot, into_horn, 0.018, 4, rusted(RUST_BROWN)));
-    }
-
-    nest(
-        prim(
-            solid(cuboid_tapered(
-                [2.0 * SPREAD, 0.06, 0.06],
-                0.0,
-                rusted(STEEL_GREY),
-            )),
-            bar_at,
-            id_quat(),
-        ),
-        parts,
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::overhaul::{assert_no_z_fighting, assert_nothing_floats};
-    use crate::catalogue::items::util::{
-        Placed, assert_no_tilted_parents, assert_sanitize_stable, placed,
+fn pylon() -> Vec<Generator> {
+    let [ax, az] = AT;
+    let corner = |k: usize, [y, half]: [f32; 2]| {
+        let (sx, sz) = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)][k % 4];
+        [ax + sx * half, G + y, az + sz * half]
     };
-    use crate::pds::{GeneratorKind, PrimCommon};
-    use bevy::prelude::{Vec2, Vec3};
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&RadioMast.build(""), "radio_mast");
+    let mut parts = Vec::new();
+    for k in 0..4 {
+        let [x, _, z] = corner(k, LEVELS[0]);
+        parts.push(firm(slab(
+            [0.52, 0.42, 0.52],
+            [x, G + 0.12, z],
+            Coat::Concrete,
+        )));
     }
-
-    /// The overhaul's two checks (#972, #1575): no faces drawn in one place,
-    /// and nothing free of the body - which the whip, with its cross-element
-    /// and light, and the feed horn all were (#1439).
-    #[test]
-    fn nothing_z_fights_and_nothing_floats() {
-        let built = RadioMast.build("");
-        assert_no_z_fighting(&built, "radio_mast");
-        assert_nothing_floats(&built, "radio_mast");
-    }
-
-    /// The dish, its bracket, horn and struts are turned leaves under a
-    /// square bar, and the whip stands square on the plate (lesson 22).
-    #[test]
-    fn no_sub_assembly_hangs_off_a_tilted_parent() {
-        assert_no_tilted_parents(&RadioMast.build(""), "radio_mast");
-    }
-
-    fn drawn(p: &Placed) -> crate::catalogue::items::measure::Bounds {
-        p.drawn.expect("a primitive is drawn")
-    }
-
-    /// The four lattice legs: the drums drawn taller than 10 m.
-    fn legs<'a>(parts: &'a [Placed<'a>]) -> Vec<&'a Placed<'a>> {
-        let legs: Vec<&Placed> = parts
-            .iter()
-            .filter(|p| {
-                matches!(p.node.kind, GeneratorKind::Cylinder { .. }) && drawn(p).size().y > 10.0
-            })
-            .collect();
-        assert_eq!(legs.len(), 4, "radio_mast: four lattice legs");
-        legs
-    }
-
-    /// **The antenna stands on the mast** (#1439; #972 lesson 33, a mast is
-    /// a stack and chains from the ground to its top). Read from the drawn
-    /// boxes: the four legs end in one cap, the whip - the one upright drum
-    /// standing above the legs - has its foot in that cap, and the warning
-    /// light overlaps the whip's tip on its axis. Against the shipped build
-    /// the legs ended in the open air and the whip stood on nothing.
-    #[test]
-    fn the_antenna_stands_on_a_capped_mast() {
-        let built = RadioMast.build("");
-        let parts = placed(&built);
-        let tops: Vec<Vec3> = legs(&parts)
-            .iter()
-            .map(|leg| {
-                let b = drawn(leg);
-                Vec3::new(b.center().x, b.max.y, b.center().z)
-            })
-            .collect();
-        let caps: Vec<&Placed> = parts
-            .iter()
-            .filter(|p| {
-                matches!(p.node.kind, GeneratorKind::Cuboid { .. })
-                    && tops.iter().all(|t| drawn(p).contains(*t, 0.0))
-            })
-            .collect();
-        assert_eq!(
-            caps.len(),
-            1,
-            "radio_mast: the leg tops {tops:?} should all end in one cap"
-        );
-        let cap = drawn(caps[0]);
-
-        let legs_end = tops.iter().map(|t| t.y).fold(f32::MIN, f32::max);
-        let whips: Vec<&Placed> = parts
-            .iter()
-            .filter(|p| {
-                matches!(p.node.kind, GeneratorKind::Cylinder { .. })
-                    && p.toward([0.0, 1.0, 0.0]).y > 0.999
-                    && drawn(p).min.y > legs_end - 0.1
-                    && drawn(p).size().y > 1.0
-            })
-            .collect();
-        assert_eq!(whips.len(), 1, "radio_mast: one whip above the legs");
-        let whip = drawn(whips[0]);
-        let foot = Vec3::new(whip.center().x, whip.min.y, whip.center().z);
-        assert!(
-            cap.contains(foot, 0.0),
-            "radio_mast: the whip's foot {foot} is not let into the cap {cap:?}"
-        );
-
-        let lights: Vec<&Placed> = parts
-            .iter()
-            .filter(|p| {
-                matches!(&p.node.kind, GeneratorKind::Sphere { common, .. }
-                    if common.material.emission_strength.0 > 0.0)
-            })
-            .collect();
-        assert_eq!(lights.len(), 1, "radio_mast: one warning light");
-        let light = drawn(lights[0]);
-        assert!(
-            light.min.y < whip.max.y && light.max.y > whip.max.y,
-            "radio_mast: the light spans {}..{}, not the whip's tip at {}",
-            light.min.y,
-            light.max.y,
-            whip.max.y
-        );
-        let off_axis = Vec2::new(
-            light.center().x - whip.center().x,
-            light.center().z - whip.center().z,
-        )
-        .length();
-        assert!(
-            off_axis < 0.01,
-            "radio_mast: the light is {off_axis} m off the whip's axis"
-        );
-    }
-
-    /// **The dish faces its feed horn along its bracket, and hangs clear of
-    /// the lattice** (#1439; #972 lesson 39, a head faces along its stalk).
-    /// The dish is the one cut sphere: a cap of it, concave toward the
-    /// sphere's centre, so its aperture faces the way its own `-Y` is
-    /// turned, its vertex is its pole and its focus is halfway from the pole
-    /// to the centre. Read off the built tree: the aperture looks out over
-    /// the front; exactly two drums lie on its axis, both along it - the
-    /// horn in front, mouth at the focus, and the bracket behind, one end in
-    /// the shell at the vertex and the other in a bar; three thin struts
-    /// reach from the rim to the horn's axis; and the dish is drawn wholly
-    /// in front of the front legs. Against the shipped build: a half-ball
-    /// the front legs ran through, and a horn lying along `Z` off its axis.
-    #[test]
-    fn the_dish_faces_its_horn_along_its_bracket() {
-        let built = RadioMast.build("");
-        let parts = placed(&built);
-        let dishes: Vec<&Placed> = parts
-            .iter()
-            .filter(|p| {
-                matches!(&p.node.kind, GeneratorKind::Sphere {
-                    common: PrimCommon { torture, .. }, ..
-                } if torture.profile_cut.0 != [0.0, 1.0])
-            })
-            .collect();
-        assert_eq!(dishes.len(), 1, "radio_mast: one dish");
-        let dish = dishes[0];
-        let GeneratorKind::Sphere { radius, common, .. } = &dish.node.kind else {
-            unreachable!("selected as a sphere")
-        };
-        let (r, hollow) = (radius.0, common.torture.hollow.0);
-        // Everything below reads the cap round the sphere's +Y pole; a cut
-        // kept elsewhere on the profile would be drawn somewhere else.
-        let cut = common.torture.profile_cut.0;
-        assert!(
-            cut[1] > 0.999 && cut[0] > 0.5,
-            "radio_mast: the dish keeps {cut:?} of its sphere's profile, not a cap round \
-             its +Y pole"
-        );
-        let aim = dish.toward([0.0, -1.0, 0.0]);
-        let centre = dish.at([0.0; 3]);
-        let vertex = dish.at([0.0, r, 0.0]);
-        let focus = dish.at([0.0, r * 0.5, 0.0]);
-        assert!(
-            aim.z < -0.8 && aim.y > 0.0,
-            "radio_mast: the dish looks {aim}, not out over the front and up"
-        );
-
-        let ends = |p: &Placed, h: f32| [p.at([0.0, -h * 0.5, 0.0]), p.at([0.0, h * 0.5, 0.0])];
-        let on_axis = |q: Vec3, base: Vec3| {
-            let rel = q - base;
-            (rel - aim * rel.dot(aim)).length()
-        };
-        let drums: Vec<(&Placed, f32)> = parts
-            .iter()
-            .filter_map(|p| match &p.node.kind {
-                GeneratorKind::Cylinder { height, .. }
-                    if on_axis(p.at([0.0; 3]), vertex) < 0.01 =>
-                {
-                    Some((p, height.0))
-                }
-                _ => None,
-            })
-            .collect();
-        assert_eq!(
-            drums.len(),
-            2,
-            "radio_mast: the dish's axis should carry its horn and its bracket"
-        );
-        for (drum, _) in &drums {
-            assert!(
-                drum.toward([0.0, 1.0, 0.0]).dot(aim).abs() > 0.999,
-                "radio_mast: a drum on the dish's axis lies across it"
-            );
+    for (i, pair) in LEVELS.windows(2).enumerate() {
+        let coat = if i % 2 == 0 { CORAL } else { BONE };
+        let thick = 0.062 - 0.004 * i as f32;
+        for k in 0..4 {
+            parts.push(rod(corner(k, pair[0]), corner(k, pair[1]), thick, coat));
+            parts.push(rod(corner(k, pair[1]), corner(k + 1, pair[1]), 0.026, coat));
+            // Braces crosswise in each face, one passing before the other.
+            let half = 0.024;
+            parts.push(rod(corner(k, pair[0]), corner(k + 1, pair[1]), half, coat));
+            parts.push(rod(corner(k + 1, pair[0]), corner(k, pair[1]), half, coat));
         }
-        let ahead = |p: &Placed| (p.at([0.0; 3]) - vertex).dot(aim);
-        let &(horn, horn_h) = drums
-            .iter()
-            .find(|(p, _)| ahead(p) > 0.0)
-            .expect("radio_mast: no horn in front of the dish");
-        let &(bracket, bracket_h) = drums
-            .iter()
-            .find(|(p, _)| ahead(p) < 0.0)
-            .expect("radio_mast: no bracket behind the dish");
-
-        let mouth = ends(horn, horn_h)
-            .into_iter()
-            .min_by(|a, b| a.distance(vertex).total_cmp(&b.distance(vertex)))
-            .expect("two ends");
-        assert!(
-            mouth.distance(focus) < 0.02,
-            "radio_mast: the horn's mouth is {} m from the focus",
-            mouth.distance(focus)
-        );
-
-        let [a, b] = ends(bracket, bracket_h);
-        let (near, far) = if a.distance(vertex) < b.distance(vertex) {
-            (a, b)
-        } else {
-            (b, a)
-        };
-        let into_shell = (near - vertex).dot(aim);
-        assert!(
-            (0.0..=r * (1.0 - hollow)).contains(&into_shell) && on_axis(near, vertex) < 0.01,
-            "radio_mast: the bracket ends {into_shell} m along the axis from the vertex, \
-             not in the shell"
-        );
-        assert!(
-            parts.iter().any(|p| {
-                matches!(p.node.kind, GeneratorKind::Cuboid { .. }) && drawn(p).contains(far, 0.0)
-            }),
-            "radio_mast: the bracket's foot {far} is clamped to no bar"
-        );
-
-        let horn_mid = horn.at([0.0; 3]);
-        let in_horn =
-            |q: Vec3| on_axis(q, horn_mid) < 0.01 && (q - horn_mid).dot(aim).abs() < horn_h * 0.5;
-        let in_rim = |q: Vec3| {
-            let d = q - centre;
-            let round = d.normalize().dot(-aim).acos();
-            (r * hollow..=r).contains(&d.length())
-                && (0.6..std::f32::consts::FRAC_PI_4).contains(&round)
-        };
-        let struts = parts
-            .iter()
-            .filter(|p| match &p.node.kind {
-                GeneratorKind::Cylinder { height, radius, .. } if radius.0 < 0.03 => {
-                    let [a, b] = ends(p, height.0);
-                    (in_horn(a) && in_rim(b)) || (in_horn(b) && in_rim(a))
-                }
-                _ => false,
-            })
-            .count();
-        assert_eq!(
-            struts, 3,
-            "radio_mast: the horn should ride three struts from the dish's rim"
-        );
-
-        let legs_front = legs(&parts)
-            .iter()
-            .map(|leg| drawn(leg).min.z)
-            .fold(f32::MAX, f32::min);
-        let reach = drawn(dish).max.z;
-        assert!(
-            reach < legs_front - 0.05,
-            "radio_mast: the dish reaches back to z {reach} and the front legs start at \
-             {legs_front}"
-        );
     }
+    let peak = [ax, G + 14.30, az];
+    for k in 0..4 {
+        parts.push(rod(corner(k, LEVELS[7]), peak, 0.028, CORAL));
+    }
+    // The arms, and on each the glass that held the wires.
+    for [y, reach] in ARMS {
+        for side in [-1.0, 1.0] {
+            let tip = [ax + side * reach, G + y + 0.10, az];
+            for z in [-0.30, 0.30] {
+                parts.push(rod([ax + side * 0.30, G + y, az + z], tip, 0.028, BONE));
+            }
+            parts.push(rod([ax + side * 0.26, G + y + 0.62, az], tip, 0.024, BONE));
+            for (k, share) in [1.0, 0.62].into_iter().enumerate() {
+                let x = ax + side * reach * share;
+                for d in 0..4 {
+                    let at = [x, G + y - 0.02 - 0.085 * d as f32, az];
+                    let r = 0.085 - 0.004 * ((d + k) % 2) as f32;
+                    parts.push(drum(
+                        r,
+                        0.045,
+                        12,
+                        at,
+                        if d == 0 { Coat::Iron } else { Coat::Mint },
+                    ));
+                }
+                parts.push(rod(
+                    [x, G + y + 0.08, az],
+                    [x, G + y - 0.33, az],
+                    0.014,
+                    Coat::Iron,
+                ));
+                if k == 1 {
+                    // It hangs from a bar between the arm's two rods.
+                    let t = (share * reach - 0.30) / (reach - 0.30);
+                    let bar = |z: f32| [x, G + y + 0.10 * t, az + z * (1.0 - t)];
+                    parts.push(rod(bar(-0.31), bar(0.31), 0.020, BONE));
+                }
+            }
+        }
+    }
+    // The lamp for whoever still flies, and the aerial past it.
+    parts.push(drum(0.09, 0.10, 12, [ax, G + 14.26, az], Coat::Iron));
+    parts.push(boss(
+        [0.15, 0.17, 0.15],
+        [10, 16],
+        [ax, G + 14.42, az],
+        Coat::Signal,
+    ));
+    parts.push(rod(
+        [ax, G + 14.55, az],
+        [ax, G + 15.35, az],
+        0.014,
+        Coat::Steel,
+    ));
+    parts
+}
+
+/// The dish: turquoise behind, a daisy before, its three legs and its horn.
+fn daisy() -> Vec<Generator> {
+    const R: f32 = 1.22;
+    let look = quat_mul(quat_y(-0.42), quat_x(-1.20));
+    let at = [AT[0] - 0.30, G + 6.55, AT[1] - 1.22];
+    let on = |x: f32, up: f32, z: f32| plus(at, turned(look, [x, up, z]));
+    let outline = [
+        (0.0, -0.05),
+        (0.40, -0.02),
+        (0.80, 0.10),
+        (R, 0.30),
+        (R + 0.03, 0.315),
+        (R, 0.33),
+        (0.80, 0.135),
+        (0.40, 0.02),
+        (0.0, 0.0),
+    ];
+    let flat = quat_mul(look, quat_x(FRAC_PI_2));
+    let mut parts = vec![
+        tipped(thrown(&outline, 36, at, TURQUOISE), look),
+        cut(&petals(13), [2.0; 2], on(0.0, 0.165, 0.0), flat, BONE),
+        tipped(drum(0.34, 0.05, 24, on(0.0, 0.175, 0.0), SUN), look),
+        tipped(drum(0.20, 0.05, 20, on(0.0, 0.19, 0.0), Coat::Amber), look),
+        // What holds it to the pylon.
+        rod(
+            on(0.0, -0.02, 0.0),
+            [AT[0], G + 6.72, AT[1] - 0.60],
+            0.075,
+            Coat::Iron,
+        ),
+        rod(
+            on(0.35, 0.0, 0.0),
+            [AT[0] + 0.60, G + 6.75, AT[1] - 0.62],
+            0.035,
+            Coat::Iron,
+        ),
+        rod(
+            on(-0.35, 0.0, 0.0),
+            [AT[0] - 0.60, G + 6.75, AT[1] - 0.62],
+            0.035,
+            Coat::Iron,
+        ),
+    ];
+    for (_, turn) in turns(3) {
+        let turn = turn + 0.52;
+        parts.push(rod(
+            on(1.12 * turn.cos(), 0.26, 1.12 * turn.sin()),
+            on(0.05 * turn.cos(), 1.12, 0.05 * turn.sin()),
+            0.016,
+            Coat::Steel,
+        ));
+    }
+    parts.push(tipped(
+        drum(0.085, 0.20, 14, on(0.0, 1.14, 0.0), CORAL),
+        look,
+    ));
+    parts
+}
+
+/// Three loudspeaker horns, trumpets of three colours.
+fn horns() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    for (yaw, y, coat, heart) in [
+        (0.75, 5.02, CORAL, SUN),
+        (-0.62, 4.78, SUN, CORAL),
+        (2.36, 4.95, TURQUOISE, BONE),
+    ] {
+        let out = turned(quat_y(yaw), [0.0, 0.0, -1.0]);
+        let half = 0.80;
+        let foot = [AT[0] + out[0] * half, G + y, AT[1] + out[2] * half];
+        let aim = up_along([out[0], -0.14, out[2]]);
+        let bell = [
+            (0.05, -0.10),
+            (0.06, 0.16),
+            (0.11, 0.38),
+            (0.22, 0.58),
+            (0.42, 0.72),
+            (0.43, 0.735),
+            (0.40, 0.735),
+            (0.20, 0.61),
+            (0.09, 0.40),
+            (0.0, 0.32),
+        ];
+        parts.push(tipped(thrown(&bell, 26, foot, coat), aim));
+        parts.push(tipped(
+            boss(
+                [0.055, 0.12, 0.055],
+                [8, 12],
+                plus(foot, turned(aim, [0.0, 0.44, 0.0])),
+                heart,
+            ),
+            aim,
+        ));
+        parts.push(tipped(
+            drum(
+                0.13,
+                0.24,
+                16,
+                plus(foot, turned(aim, [0.0, -0.14, 0.0])),
+                Coat::Iron,
+            ),
+            aim,
+        ));
+        parts.push(rod(
+            foot,
+            [AT[0] + out[0] * 0.55, G + y - 0.02, AT[1] + out[2] * 0.55],
+            0.030,
+            Coat::Iron,
+        ));
+    }
+    parts
+}
+
+/// Bunting from the pylon to four posts.
+fn flags() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    for (i, [x, z, high]) in [
+        [3.95_f32, -2.55_f32, 1.70],
+        [-3.95, -2.75, 2.45],
+        [3.80, 3.30, 1.45],
+        [-3.80, 3.30, 1.45],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let top = [
+            AT[0] + 0.45 * x.signum(),
+            G + 8.90,
+            AT[1] + 0.42 * (z - AT[1]).signum(),
+        ];
+        let post = [x, G + high, z];
+        parts.push(rod(
+            [x, G - 0.15, z],
+            plus(post, [0.0, 0.08, 0.0]),
+            0.040,
+            SUN,
+        ));
+        parts.push(drum(
+            0.055,
+            0.05,
+            10,
+            plus(post, [0.0, 0.09, 0.0]),
+            Coat::Chrome,
+        ));
+        parts.extend(bunting(top, post, 0.55, 15 + i % 2));
+    }
+    // The arrow to the studio on the post by the path.
+    parts.extend(sign(
+        Sign::Way(-FRAC_PI_2),
+        0.56,
+        [-3.95, G + 2.10, -2.812],
+        quat_y(-0.1),
+    ));
+    parts
+}
+
+fn caravan() -> Vec<Generator> {
+    let [x, y, z] = VAN.at;
+    let share = |h: f32| VAN.share_at(y + h);
+    let mut parts = vec![
+        VAN.body([20, 40], Coat::Worn(Hue::Bone)),
+        VAN.skin(
+            0.010,
+            [share(-0.80), share(-0.20)],
+            ALL,
+            [6, 44],
+            Coat::Worn(Hue::Turquoise),
+        ),
+        VAN.skin(0.016, [share(-0.205), share(-0.11)], ALL, [4, 44], SUN),
+        slab([2.5, 0.14, 1.2], [x, G + 0.46, z], Coat::Dark),
+        rod(
+            [x + 1.35, G + 0.50, z],
+            [x + 2.15, G + 0.46, z],
+            0.045,
+            Coat::Iron,
+        ),
+        rod(
+            [x + 2.12, G + 0.46, z],
+            [x + 2.12, G - 0.05, z],
+            0.035,
+            Coat::Iron,
+        ),
+        drum(0.085, 0.09, 12, [x + 2.14, G + 0.50, z], CORAL),
+    ];
+    for side in [-1.0, 1.0] {
+        let out = quat_x(side * FRAC_PI_2);
+        let hub = [x - 0.12, G + 0.29, z + side * 0.80];
+        parts.push(firm(tyre(0.31, 0.19, hub, out, Coat::Rubber)));
+        parts.extend(rim(0.31, plus(hub, [0.0, 0.0, side * 0.055]), out, CORAL));
+    }
+    // The studio's window, wide and lit, flowers under it; the door by it.
+    let front = -VAN.half_width(x, y + 0.22);
+    let pane = [x + 0.55, y + 0.24, z + front - 0.030];
+    let lean = quat_x(0.10);
+    parts.extend(window([0.98, 0.60], pane, lean, CORAL, Coat::Room));
+    parts.push(slab(
+        [1.02, 0.17, 0.20],
+        [pane[0], y - 0.26, z + front - 0.10],
+        CORAL,
+    ));
+    parts.push(slab(
+        [0.96, 0.03, 0.15],
+        [pane[0], y - 0.18, z + front - 0.10],
+        Coat::Soil,
+    ));
+    parts.extend(row([pane[0], y - 0.165, z + front - 0.10], 0.92, 0.20, 1));
+    parts.extend(door(
+        [0.62, 1.44],
+        [x - 0.52, G + 0.52, z - VAN.half_width(x - 0.5, y) - 0.012],
+        id_quat(),
+        [SUN, BONE],
+        Coat::Room,
+    ));
+    parts.push(firm(slab(
+        [0.74, 0.30, 0.34],
+        [x - 0.52, G + 0.13, z - 1.22],
+        Coat::Wood,
+    )));
+    // Portholes at the back and at the round end.
+    for (dx, coat) in [(-0.80, Coat::Honey), (0.0, Coat::Room), (0.80, Coat::Honey)] {
+        let mut glass = super::salvage::bulb([0.0; 3], [0.36, 0.03], coat);
+        let face = quat_x(-FRAC_PI_2);
+        let out = VAN.half_width(x + dx, y + 0.24);
+        let at = [x + dx, y + 0.24, z + out + 0.012];
+        glass.transform.translation.0 = plus(at, turned(face, [-0.18, -0.015, -0.18]));
+        glass.transform.rotation = face;
+        parts.push(glass);
+        parts.push(dot(
+            0.215,
+            0.03,
+            [x + dx, y + 0.24, z + out + 0.002],
+            Coat::Chrome,
+        ));
+    }
+    // On its roof: the lamp that says somebody is speaking, a rack of tins.
+    let roof = y + VAN.half[1];
+    parts.push(drum(0.08, 0.08, 12, [x - 0.55, roof - 0.02, z], Coat::Iron));
+    parts.push(boss(
+        [0.085, 0.11, 0.085],
+        [8, 14],
+        [x - 0.55, roof + 0.08, z],
+        Coat::Signal,
+    ));
+    parts.push(limb(
+        &[
+            [x + 0.45, roof - 0.06, z + 0.10, 0.022],
+            [x + 0.50, roof + 0.60, z + 0.90, 0.022],
+            [x + 0.10, roof + 1.40, z + 1.60, 0.022],
+            [AT[0] + 0.55, G + 4.40, AT[1] - 0.78, 0.022],
+        ],
+        [6, 5],
+        Coat::Dark,
+    ));
+    parts.push(hub_cap(0.17, [x + 0.05, roof - 0.02, z], id_quat()));
+    parts
+}
+
+/// The sail before the door, the chimes and the garden.
+fn porch() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    let [x, y, z] = VAN.at;
+    let [high, low] = [y + 0.80, y + 0.42];
+    let [near, far] = [z - 0.62, z - 1.86];
+    let slope = (high - low).atan2(near - far);
+    let long = (near - far).hypot(high - low);
+    for i in 0..5 {
+        let coat = if i % 2 == 0 { CORAL } else { BONE };
+        let at = [
+            x - 0.02 - 0.27 * i as f32,
+            (high + low) / 2.0,
+            (near + far) / 2.0,
+        ];
+        let size = [0.272, 0.028 + 0.004 * (i % 2) as f32, long];
+        parts.push(tipped(slab(size, at, coat), quat_x(-slope)));
+        parts.push(slab(
+            [0.255, 0.15, 0.024],
+            [at[0], low - 0.065, far - 0.008 - 0.004 * (i % 2) as f32],
+            coat,
+        ));
+    }
+    for dx in [0.10, -1.20] {
+        parts.push(rod(
+            [x + dx, G - 0.05, far + 0.03],
+            [x + dx, low + 0.06, far + 0.03],
+            0.026,
+            Coat::Steel,
+        ));
+    }
+    parts.push(chimes([x - 1.20, low - 0.06, far - 0.06], 5));
+    parts.extend(jar([x - 0.55, low - 0.02, far + 0.10], Coat::Bulb));
+    parts.push(rod(
+        [x - 0.55, low - 0.02, far + 0.10],
+        [x - 0.55, low + 0.05, far + 0.10],
+        0.010,
+        Coat::Dark,
+    ));
+    // A radio on a crate, its aerial up, and a chair of cushions to hear it.
+    let set = [x - 1.95, G, z - 0.62];
+    parts.push(firm(slab(
+        [0.52, 0.44, 0.40],
+        plus(set, [0.0, 0.20, 0.0]),
+        Coat::Wood,
+    )));
+    parts.push(cushion(
+        [0.21, 0.14, 0.10],
+        [0.3; 2],
+        [8, 18],
+        plus(set, [0.0, 0.56, 0.0]),
+        TURQUOISE,
+    ));
+    parts.push(dot(0.085, 0.03, plus(set, [0.08, 0.56, -0.10]), BONE));
+    parts.push(dot(
+        0.030,
+        0.03,
+        plus(set, [-0.10, 0.60, -0.10]),
+        Coat::Chrome,
+    ));
+    parts.push(rod(
+        plus(set, [-0.14, 0.66, 0.04]),
+        plus(set, [-0.34, 1.06, 0.04]),
+        0.010,
+        Coat::Chrome,
+    ));
+    for (i, (dx, dz, coat)) in [(3.35, 0.30, SUN), (-1.35, 1.10, BONE)]
+        .into_iter()
+        .enumerate()
+    {
+        let at = [x + dx, G, z + dz];
+        parts.push(firm(tyre(
+            0.36,
+            0.22,
+            plus(at, [0.0, 0.10, 0.0]),
+            id_quat(),
+            coat,
+        )));
+        parts.push(drum(0.23, 0.10, 16, plus(at, [0.0, 0.15, 0.0]), Coat::Soil));
+        let bed = plus(at, [0.0, 0.20, 0.0]);
+        if i == 0 {
+            parts.extend(sunflower(bed, 1.70, 0.26, 0.3));
+            parts.extend(flowers(bed, 0.22, 0.34, 5, [CORAL, BONE], 1));
+        } else {
+            parts.extend(tomato(bed, 0.95, 7, 1));
+        }
+    }
+    parts.extend(stamped(
+        pot(0.12, 0.24, [0.0; 3], TURQUOISE),
+        [x - 0.98, G, z - 1.24],
+        id_quat(),
+    ));
+    parts.extend(flowers(
+        [x - 0.98, G + 0.24, z - 1.24],
+        0.10,
+        0.28,
+        6,
+        [SUN, CORAL],
+        2,
+    ));
+    for (i, [x, z]) in [
+        [1.35, -0.35],
+        [-1.25, -0.30],
+        [1.30, 2.30],
+        [-1.40, 2.25],
+        [3.95, -2.40],
+        [-3.90, -2.60],
+        [2.60, -1.55],
+        [-2.80, 0.60],
+        [3.30, 1.20],
+        [0.10, 3.40],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        parts.extend(grass([x, G, z], 0.30 + 0.07 * (i % 2) as f32, i % 3));
+    }
+    let _ = PI;
+    parts
 }

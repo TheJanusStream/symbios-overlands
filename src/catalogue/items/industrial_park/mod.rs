@@ -16,8 +16,7 @@
 //! (`lorry`), what grows over the closed ones (`ruin`), and the rules of the
 //! street (`street_works`), from which the two great buildings are raised as
 //! well (`works`). The stack smokes, the cooling tower steams and the
-//! machinery hums from [`fx`]. [`cladding`], [`concrete`] and [`brick`] are
-//! what the family's works gate and plaque are built of.
+//! machinery hums from [`fx`].
 
 mod coats;
 pub mod container_crane_quay;
@@ -51,12 +50,6 @@ pub mod scrap_heap;
 
 pub mod fx;
 
-use super::util::{ageing, tile, tiles_per_metre};
-
-use crate::pds::{
-    Fp, Fp3, Fp64, SovereignBrickConfig, SovereignConcreteConfig, SovereignCorrugatedConfig,
-    SovereignMaterialSettings, SovereignTextureConfig,
-};
 use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
 
 /// The band of the working kit; the poor end is the closed works
@@ -66,75 +59,6 @@ pub(super) const INDUSTRIAL_BAND: ProsperityBand =
 
 /// The band of what has closed: never picked for a modest or a rich room.
 pub(super) const INDUSTRIAL_POOR: ProsperityBand = ProsperityBand::only(ProsperityTier::Poor);
-
-/// Ribbed corrugated cladding.
-pub(super) fn cladding(color: [f32; 3]) -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        base_color: Fp3(color),
-        roughness: Fp(0.6),
-        metallic: Fp(0.7),
-        // Broad surface. See `CORRUGATED_BROAD`.
-        uv_scale: tiles_per_metre(tile::CORRUGATED_PITCH * tile::CORRUGATED_BROAD * 16.0),
-        texture: SovereignTextureConfig::Corrugated(SovereignCorrugatedConfig {
-            color_metal: Fp3(color),
-            color_rust: Fp3([0.42, 0.24, 0.12]),
-            ridges: Fp64(16.0),
-            ridge_depth: Fp64(0.9),
-            roughness: Fp64(0.55),
-            metallic: Fp(0.7),
-            rust_level: Fp64(0.12),
-            weathering: ageing::corroded(0x11, 0.75),
-            ..Default::default()
-        }),
-        ..Default::default()
-    }
-}
-
-/// Board-formed concrete.
-pub(super) fn concrete(color: [f32; 3]) -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        base_color: Fp3(color),
-        roughness: Fp(0.9),
-        uv_scale: tiles_per_metre(tile::CONCRETE),
-        texture: SovereignTextureConfig::Concrete(SovereignConcreteConfig {
-            color_base: Fp3(color),
-            formwork_lines: Fp64(5.0),
-            formwork_depth: Fp64(0.12),
-            pit_density: Fp64(0.12),
-            weathering: ageing::stained(0x12, 0.8),
-            ..Default::default()
-        }),
-        ..Default::default()
-    }
-}
-
-/// Sooty red brick.
-pub(super) fn brick(color: [f32; 3]) -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        base_color: Fp3(color),
-        roughness: Fp(0.9),
-        uv_scale: tiles_per_metre(tile::BRICK),
-        texture: SovereignTextureConfig::Brick(SovereignBrickConfig {
-            color_brick: Fp3(color),
-            color_mortar: Fp3([0.45, 0.43, 0.40]),
-            scale: Fp64(5.0),
-            cell_variance: Fp64(0.2),
-            weathering: ageing::stained(0x14, 0.6),
-            ..Default::default()
-        }),
-        ..Default::default()
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Shared industrial construction helpers
-// ---------------------------------------------------------------------------
-
-/// The greys and the brick of the family's works gate and plaque.
-pub(super) const STEEL_BLUE: [f32; 3] = [0.42, 0.46, 0.50];
-pub(super) const CONCRETE_GREY: [f32; 3] = [0.55, 0.55, 0.56];
-pub(super) const BRICK_DARK: [f32; 3] = [0.40, 0.25, 0.21];
-pub(super) const WINDOW_LIT: [f32; 3] = [0.85, 0.86, 0.70];
 
 #[cfg(test)]
 mod tests;

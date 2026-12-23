@@ -1,0 +1,26 @@
+// What stands on the night market's roofs, for its street buildings and its
+// great towers alike; the shapes are `street_market.cga`'s.
+
+// -- on the roof: a tank, a hut, a garden with its umbrella, a mast, a pavilion --
+Tank(x,y,z) --> Translate(x,y,z) Split(Z) { ~1:BI(-1,0,-1,.14,1.5,.14) | ~1:BI(.86,0,-1,.14,1.5,.14) | ~1:BI(-1,0,.86,.14,1.5,.14) | ~1:BI(.86,0,.86,.14,1.5,.14)
+  | ~1:CI(0,1.4,0,1.45,.16,0) | ~1:Tub | ~1:CI(0,2.2,0,1.38,.08,0) | ~1:CI(0,3.2,0,1.38,.08,0) | ~1:CR(0,3.74,0,1.46,.75,.96) }
+Tub --> Mat("Cream") C(0,1.55,0,1.34,2.2,0)
+Hut(x,y,z,w) --> Translate(x,y,z) Split(Z) { ~1:BY(0,0,0,w,2.4,2.6) | ~1:BE(-.2,2.4,-.2,w+.4,.16,3.1) | ~1:BR(.3,.02,2.58,.95,2,.08) | ~1:HutW(w) | ~1:Cool(w-1.1,2.62,.6) }
+HutW(w) --> Mat("RoomLit") B(1.6,.9,2.59,w-1.95,.9,.05)
+Garden(x,y,z,w,d) --> Translate(x,y,z) Split(Z) { ~1:Bed(0,0,0,w) | ~1:Bed(0,0,d,w) | ~1:RI(w/2,0,d/2,w/2,2.3,d/2,.05) | ~1:CR(w/2,2,d/2,1.4,.5,.95) | ~1:CY(w/2,0,d/2) }
+CY(x,y,z) --> Mat("Yellow") C(x,y+.6,z,.55,.07,0)
+Mast(x,y,z,h) --> Translate(x,y,z) Split(Z) { ~1:RI(0,0,0,0,h,0,.06) | ~1:RI(-.7,h*.7,0,.7,h*.7,0,.03) | ~1:RI(-.5,h*.82,0,.5,h*.82,0,.03) | ~1:Tip(h) }
+Tip(h) --> Mat("Lantern") C(0,h-.04,0,.11,.26,.2)
+// a tea house in the open: red posts, a swept roof, lanterns at its eaves; w by d
+Pav(x,y,z,w,d) --> Translate(x,y,z) Split(Z) { ~1:Post(.1,.1) | ~1:Post(w-.3,.1) | ~1:Post(.1,d-.3) | ~1:Post(w-.3,d-.3) | ~1:BR(0,2.4,0,w,.18,d) | ~1:Swept(-.5,2.55,-.5,w+1,d+1)
+  | ~1:Rown(0,2.54,d+.25,w,.9,.17) | ~1:BY(w*.3,0,d*.35,w*.4,.6,d*.3) }
+Post(x,z) --> BR(x,0,z,.2,2.45,.2)
+Swept(x,y,z,w,d) --> Translate(x,y,z) Split(Z) { ~1:Slope(w,d) | ~1:Horn(0,0,w*.14,d*.14) | ~1:Horn(w,0,-w*.14,d*.14) | ~1:Horn(0,d,w*.14,-d*.14) | ~1:Horn(w,d,-w*.14,-d*.14)
+  | ~1:BE(.02,-.02,.02,w-.04,.14,d-.04) | ~1:BR(d*.3,d*.3,d/2-.12,w-d*.6,.22,.24) }
+Slope(w,d) --> Translate(0,.1,0) Size(w,1,d) Roof(Hip,32,overhang=0) { Slope: Tile }
+Tile --> Mat("Enamel") I("Roof")
+Horn(x,z,a,b) --> Mat("Red") R(x+a,.24,z+b,x-a*.35,.62,z-b*.35,.07)
+// a roof's floor (Deck, each building's own) behind its parapet, h the walls' height, the parapet 1 m over it
+Flat(h,w,d) --> Split(Z) { ~1:Deck(h,w,d) | ~1:BS(0,h+1,-d,.46,.14,d) | ~1:BS(w-.46,h+1,-d,.46,.14,d)
+  | ~1:BS(.46,h+1,-.46,w-.92,.14,.52) | ~1:BS(.46,h+1,-d-.06,w-.92,.14,.52) }
+

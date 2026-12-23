@@ -75,7 +75,7 @@ const fn begins_a_fraction(rules: &[u8], at: usize) -> bool {
 /// `rules` as one line to a statement, without comments, without the space
 /// that no two words need between them and without a fraction's nought, and
 /// how long that is.
-pub(super) const fn squeezed<const N: usize>(rules: &str) -> ([u8; N], usize) {
+pub(in crate::catalogue::items) const fn squeezed<const N: usize>(rules: &str) -> ([u8; N], usize) {
     let rules = rules.as_bytes();
     let mut out = [0; N];
     let (mut long, mut at, mut from) = (0, 0, 0);

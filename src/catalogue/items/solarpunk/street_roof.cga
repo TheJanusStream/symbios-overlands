@@ -1,0 +1,44 @@
+// The Solarpunk street buildings' roofs (street_petal.rs): turf behind a
+// parapet, rows of meadow, a glass house, flowers of solar glass on stalks
+// and slopes of scales. h is the walls' height, w and d the building's
+// width and depth, p the wall that stands over the walls' height.
+
+Flat(h, p, w, d) --> Split(Z) { ~1: BS(0.2, h - 0.2, 0.2 - d, w - 0.4, 0.3, d - 0.4) | ~1: BA(0, h + p, -d, 0.46, 0.14, d) | ~1: BA(w - 0.46, h + p, -d, 0.46, 0.14, d)
+    | ~1: BA(0.46, h + p, -0.46, w - 0.92, 0.14, 0.56) | ~1: BA(0.46, h + p, -d - 0.1, w - 0.92, 0.14, 0.56) }
+// a row of meadow and flowers w long, its cards two metres each and out of line
+Field(x, y, z, w) --> Translate(x, y, z) Size(w, 1, 0.001) Repeat(X, 2) { FieldA }
+FieldA --> FieldB(split.i % 3, rand(-0.7, 0.7), rand(-0.3, 0.3))
+FieldB(i, z, s) --> Translate(0, 0, z) Rotate(1, 0, s, 0) FieldC(i)
+FieldC(i) --> when(i == 1): Split(Z) { ~1: KM(-0.1, -0.05, 0, 2.3, 0.9) | ~1: KL(0, -0.06, 0.06, 1.9, 0.8) } | else: KM(-0.1, -0.05, 0, 2.3, 0.75 + i * 0.12)
+// a glass house, its corner timbers and a garden in it
+Glas(x, y, z, w, d) --> Translate(x - w / 2, y, z - d / 2) Split(Z) { ~1: BH(0, 0, 0, w, 0.5, d) | ~1: GlasB(w, d) | ~1: GlasT(w, d) | ~1: BA(-0.08, 1.94, -0.08, w + 0.16, 0.1, 0.12) | ~1: BA(-0.08, 1.94, d - 0.04, w + 0.16, 0.1, 0.12)
+    | ~1: KM(0.3, 0.4, d * 0.35, w - 0.6, 1.1) | ~1: KL(0.3, 0.42, d * 0.65, w - 0.6, 1.2) }
+GlasB(w, d) --> Translate(0.03, 0.48, 0.03) Size(w - 0.06, 1.5, d - 0.06) Comp(Faces) { Top: NIL | Bottom: NIL | _: Panes }
+GlasT(w, d) --> Translate(0, 1.97, 0) Size(w, 1, d) Roof(Gable, 40, overhang=0, ridge=X) { Slope: Panes | GableEnd: NIL }
+Panes --> when(scope.x < 2.4): Card | else: Repeat(X, max(1.8, scope.x / 8)) { Card }
+Card --> Mat("Net") I("Pane")
+// a flower of solar glass, its middle h over (x, y), r its petals
+Flow(x, y, z, h, r) --> Translate(x, y, z) Split(Z) { ~1: R(0, -0.13, 0, 0, h, 0, 0.07) | ~1: Sun(0, h, 0.1, r) | ~1: Pe(2, 0, h * 0.2, 0.09, 0.93, 0.36, r * 0.8) | ~1: Pe(2, 0, h * 0.32, 0.093, 0.93, -0.36, r * 0.8) | ~1: FlowB(h, r) }
+FlowB(h, r) --> Mat("Turq") P(0, h, -0.04, r * 0.45, 0.13)
+// a half round on the parapet with a fan of glass on it, l its radius - its
+// drum behind the wall, or it would show in the windows - and a row of petals
+Crown(x, y, l) --> Split(Z) { ~1: CrownD(x, y, l) | ~1: Fan(x, y + 0.05, 0.11, l * 1.12) }
+CrownD(x, y, l) --> Mat("Honey") Split(Z) { ~1: P(x, y, -0.8, l * 0.88, 0.38) | ~1: A(x, y, 0.085, l * 0.9) }
+Petals(y, w) --> Translate(0, y, 0) Size(w, 1, 0.001) Repeat(X, max(1.5, w / 20)) { PetalB }
+PetalB --> Pe(split.i % 3, scope.x / 2, 0, -0.1 + split.i % 2 * 0.03, 1, 0, 1.5)
+// a gable roof of scales along the street, a petal here and there on it
+Steep(h, w, d, a) --> Translate(0, h, -d) Size(w, 1, d) Roof(Gable, a, overhang=0, ridge=X) { Slope: Scaly | GableEnd: Gab }
+Gab --> I("Wall")
+Scaly --> Extrude(0.12) Split(Z) { ~1: ScalyA | ~1: ScalyB }
+ScalyA --> Translate(0.004, 0, 0) Size(scope.x - 0.008, scope.y, 0.12) Mat("Scale") I("Roof")
+ScalyB --> Translate(0.8, scope.y * 0.3, 0.075) Size(scope.x - 1.6, 1, 0.001) Repeat(X, 1.7) { ScalyC }
+ScalyC --> Pe(split.i % 3, scope.x / 2, split.i % 2 * 0.7, 0, 1, 0, 2.1)
+Turf --> Extrude(0.16) TurfA
+Turfy --> Extrude(0.16) Split(Z) { ~1: TurfA | ~1: TurfB }
+TurfA --> Translate(0.004, 0, 0) Size(scope.x - 0.008, scope.y, 0.16) Mat("Sod") I("Roof")
+TurfB --> Translate(0.4, 0, 0.05) Size(scope.x - 0.8, scope.y, 0.001) Repeat(X, 2) { TurfC }
+TurfC --> Translate(0, scope.y * rand(0.1, 0.75), 0) Rotate(1, 0.53, 0, 0) FieldC(split.i % 3)
+// tufts along a ridge that runs back from the street over (x, y)
+Tufts(x, y) --> Translate(x - 0.42, y - 0.42, -Depth + 0.5) Size(0.84, 1, Depth - 1) Repeat(Z, max(1.9, Depth / 7)) { TuftA }
+TuftA --> TuftB(split.i % 3, rand(0.75, 1.1))
+TuftB(i, s) --> when(i == 1): Split(Z) { ~1: KM(0, 0, 0, 0.84, s) | ~1: KL(0, 0, 0.06, 0.84, s) } | else: KM(0, 0, 0, 0.84, s)

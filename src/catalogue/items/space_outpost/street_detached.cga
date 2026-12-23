@@ -1,120 +1,48 @@
-// The outpost's detached house (#1600): a crew's hab pod on its own plot.
-// See street_detached.rs for the pod, and catalogue::items::street for the
-// conventions and for what is declared ahead of these rules (Storeys,
-// Trade, Frontage, Depth, GroundH, FloorH) and after them (Glazing,
-// ShopGlazing, Wall).
+// The colony's house that stands free (#1598, redrawn #972). See
+// street_detached.rs for the building, street_colony.cga for the shapes and
+// the openings read ahead of these rules, and catalogue::items::street for
+// the conventions and for what is declared ahead of both and after them.
+//
+// A pod with round corners, inset by a; on a square lot with an upper storey
+// a saucer of radius r has landed on it and is that storey. h is its walls' height, i its look.
 
-const WallD = 0.4
-const PaneSet = 0.14
-const StepH = 0.5
-const RingH = 0.3
-const RoofH = 1.0
-// How far the pod stands in from the lot's sides.
-const Eave = 0.5
+Lot --> when(Frontage == Depth && Storeys > 1): Start(1, floor(rand(0, 5)) + Frontage / 2 + Storeys, 0.85, GroundH + FloorH * (Storeys - 1)) | else: Start(0, floor(rand(0, 5)) + Frontage / 2 + Depth + Storeys, 0.35, GroundH + FloorH * (Storeys - 1))
+Start(k, i, a, h) --> Translate(a, 0, a) Size(Frontage - 2 * a, h + 1 - k * (FloorH + 0.6), Depth - 2 * a) Comp(Faces) { Front: Front(k, i, h, scope.x, scope.z) | Back: Rear(k, i, h, scope.x) | Left: Flank(k) | Right: Flank(k) | Top: NIL | Bottom: NIL }
 
-// -- 1. The pod: it stands in from the lot, its livery rolled once --
-Lot --> Split(X) { Eave: NIL | ~1: LotRow | Eave: NIL }
-LotRow --> Split(Z) { Eave: NIL | ~1: Plot | Eave: NIL }
-Plot --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Livery
-Livery --> 30% Mat("HullWhite") Massing | 25% Mat("HullGrey") Massing
-    | 25% Mat("HullSand") Massing | 20% Mat("HullBlue") Massing
-Massing --> when(Storeys == 1): Split(Y) { GroundH: Ground | RoofH: RoofZone }
-    | else: Split(Y) { GroundH: Ground | ~1: Uppers | RoofH: RoofZone }
-// A steel ring frame round the pod at the top of every storey, on every
-// face, the wall's own top course behind it; and a steel corner frame up
-// every corner, cut from the strips each face's inset leaves.
-Ring --> Extrude(WallD + 0.14) Split(Z) { WallD: RingWall | ~1: RingSteel }
-RingWall --> I("Wall")
-RingSteel --> Mat("Steel") I("Ring")
-Corner --> Extrude(0.14) Mat("Frame") I("Frame")
-// A viewport in its frame: steel jambs, sill and hood round the port.
-PortBay --> Split(X) { ~1: Wall | 1.4: PortCol | ~1: Wall }
-PortCol --> Split(Y) { 0.9: Wall | 0.14: Sill | 1.5: Port | 0.14: Hood | ~1: Wall }
-UpPortBay --> Split(X) { ~1: Wall | 1.4: UpPortCol | ~1: Wall }
-UpPortCol --> Split(Y) { 0.3: Wall | 0.14: Sill | 1.4: Port | 0.14: Hood | ~1: Wall }
-Port --> Split(X) { 0.14: Jamb | ~1: Glazing | 0.14: Jamb }
-Jamb --> Extrude(WallD + 0.08) Mat("Frame") I("Frame")
-Sill --> Extrude(WallD + 0.12) Mat("Frame") I("Frame")
-Hood --> Extrude(WallD + 0.16) Mat("Frame") I("Frame")
+// -- walls with windows all round, between round corners --
+Face(e) --> Translate(0, 0, -WallD) Size(scope.x, scope.y, 0) Mat("Shell") Split(X) { 1.19: NIL | ~1: FaceIn(e) | 1.19: NIL }
+FaceIn(e) --> Split(Y) { GroundH: Low(e) | ~1: Ups }
+Low(e) --> when(e == 1): Split(X) { 1.45: Wall | ~1: LowW | 0.7: Wall } | else: Split(X) { 0.7: Wall | ~1: LowW | 0.7: Wall }
+LowW --> Split(Y) { 0.95: Wall | 1.5: Row | ~1: Wall }
+Ups --> when(scope.y < FloorH): Wall | else: Split(X) { 0.7: Wall | ~1: UpS | 0.7: Wall }
+UpS --> Split(Y) { floor(scope.y / FloorH) * FloorH: UpR | ~1: Wall }
+UpR --> Repeat(Y, FloorH) { Up }
+Up --> Split(Y) { 0.75: Wall | 1.5: Row | ~1: Wall }
+Row --> when(scope.x < 1.9): Bay | else: Repeat(X, 1.9) { Bay }
+Bay --> Split(X) { ~1: Wall | 1.5: Win | ~1: Wall }
 
-// -- 2. The entry deck: the airlock on the front, ports all round --
-Ground --> Comp(Faces) { Front: GroundFace | Back: GroundRound | Left: GroundRound
-    | Right: GroundRound | Top: NIL | Bottom: NIL }
-GroundFace --> Split(X) { WallD: Corner | ~1: GroundMid | WallD: Corner }
-GroundMid --> Translate(0, 0, -WallD) Split(Y) { ~1: GroundFront | RingH: Ring }
-GroundFront --> Split(X) { ~1: PortRun | 2.6: Airlock | ~1.3: PortRun }
-PortRun --> when(scope.x > 2.6): Repeat(X, 2.6) { PortBay } | else: PortBay
-// The airlock: a hatch in hazard-striped jambs, a status lamp over it.
-Airlock --> Split(X) { 0.2: Wall | 0.22: HazJamb | ~1: AirCol | 0.22: HazJamb | 0.2: Wall }
-HazJamb --> Split(Y) { StepH: Wall | ~1: Stripes | 0.4: Wall }
-Stripes --> Repeat(Y, 0.5) { Stripe }
-Stripe --> Split(Y) { ~1: StripeY | ~1: StripeD }
-StripeY --> Extrude(WallD + 0.08) Mat("Hazard") I("Trim")
-StripeD --> Extrude(WallD + 0.08) Mat("HazardDark") I("Trim")
-AirCol --> Split(Y) { StepH: Step | 2.1: Hatch | 0.12: Lintel | 0.26: LampRow | ~1: Wall }
-// A grated step, standing out of the plating: the sink buries all but
-// the top of it, so the hatch starts above the ground.
-Step --> Extrude(WallD + 0.4) Mat("Steel") I("Trim")
-Hatch --> 40% Mat("HatchGrey") Leaves | 30% Mat("HatchOrange") Leaves
-    | 30% Mat("HatchBlue") Leaves
-Leaves --> Split(X) { ~1: HatchLeaf | 0.06: HatchSeam | ~1: HatchLeaf }
-HatchLeaf --> Extrude(WallD - 0.18) I("Door")
-HatchSeam --> Extrude(WallD - 0.24) Mat("HazardDark") I("Door")
-Lintel --> Extrude(WallD + 0.1) Mat("Frame") I("Frame")
-LampRow --> Split(X) { ~1: Wall | 0.5: Lamp | ~1: Wall }
-Lamp --> Extrude(WallD + 0.08) Mat("Status") I("Trim")
-// The back and the sides: a port a bay, the sides' plating the full
-// depth between their corner frames.
-GroundRound --> Split(X) { WallD: Corner | ~1: RoundMid | WallD: Corner }
-RoundMid --> Translate(0, 0, -WallD) Split(Y) { ~1: RoundIn | RingH: Ring }
-RoundIn --> Split(X) { 0.3: Wall | ~1: PortRun | 0.3: Wall }
+Front(k, i, h, w, d) --> Extrude(0.001) Split(Z) { ~1: Face(1) | ~1: Ends(k, h, w) | ~1: ArchDoor(1.85, 0) | ~1: Top(k, i, h, w, d) | ~1: Pots(w) }
+Rear(k, i, h, w) --> Extrude(0.001) Split(Z) { ~1: Face(0) | ~1: Ends(k, h, w) | ~1: Nook(w) }
+Flank(k) --> Extrude(0.001) Split(Z) { ~1: Face(0) | ~1: Lines(k, scope.x) }
+Ends(k, h, w) --> Split(Z) { ~1: End(k, h, 1.19) | ~1: End(k, h, w - 1.19) | ~1: Lines(k, w) }
+End(k, h, x) --> when(k == 0): Split(Z) { ~1: Corner(x, h) | ~1: Hoop(x, GroundH - 0.45, 0 - 1.06, 1.1) } | else: Split(Z) { ~1: CS(x, 0.01, 0 - 1.06, 1.1, h - FloorH + 0.35) | ~1: Hoop(x, 0.05, 0 - 1.06, 1.1) }
+Lines(k, w) --> when(k == 0): Stripe(1.39, GroundH - 0.45, w - 2.78) | else: Stripe(1.39, 0.05, w - 2.78)
+Pots(w) --> Split(Z) { ~1: CO(w - 1.6, 0.03, 0.27, 0.28, 0.75, 0) | ~1: Puff(w - 1.6, 0.7, 0.32, 0.38) }
+Nook(w) --> Split(Z) { ~1: CW(w * 0.5, 0.02, 0.45, 0.85, 0.65, 0) | ~1: CO(w * 0.5, 0.5, 0.45, 0.9, 0.1, 0) | ~1: Puff(w * 0.5 - 0.3, 0.6, 0.6, 0.5) | ~1: Sprig(w * 0.5 + 0.35, 0.6, 0.6, 0.4) }
 
-// -- 3. The crew decks: a ring at each floor, a livery stripe under the
-// ports, all round --
-Uppers --> Comp(Faces) { Front: UpFace | Back: UpFace | Left: UpFace
-    | Right: UpFace | Top: NIL | Bottom: NIL }
-UpFace --> Split(X) { WallD: Corner | ~1: UpMid | WallD: Corner }
-UpMid --> Translate(0, 0, -WallD) Repeat(Y, FloorH) { DeckFace }
-DeckFace --> Split(Y) { ~1: DeckIn | RingH: Ring }
-DeckIn --> Split(Y) { 0.3: LiveryBand | ~1: DeckBody }
-DeckBody --> Split(X) { 0.3: Wall | ~1: UpPortRun | 0.3: Wall }
-UpPortRun --> when(scope.x > 2.6): Repeat(X, 2.6) { UpPortBay } | else: UpPortBay
-// A livery stripe along every deck, its colour picked once a pod.
-LiveryBand --> Pick("livery") { 30% StripeOrange | 25% StripeBlue | 20% StripeRed
-    | 25% StripeSteel }
-StripeOrange --> Mat("LiveryOrange") LiveryStrip
-StripeBlue --> Mat("LiveryBlue") LiveryStrip
-StripeRed --> Mat("LiveryRed") LiveryStrip
-StripeSteel --> Mat("Steel") LiveryStrip
-LiveryStrip --> Extrude(WallD + 0.03) I("Trim")
-
-// -- 4. The roof: a deck over the walls, and on it a pressure vault along
-// the street or a solar rack and a comms mast --
-RoofZone --> Split(Y) { 0.22: DeckSlab | ~1: RoofKit }
-DeckSlab --> Mat("Deck") I("Roof")
-RoofKit --> Pick("roof") { 55% VaultZone | 45% DeckKit }
-// A pressure vault: a hull laid on its side, short of the pod's ends,
-// steel hoops along it.
-VaultZone --> Split(X) { 0.2: NIL | 0.3: VaultHoop | ~1: VaultRun | 0.2: NIL }
-VaultRun --> Repeat(X, 2.4) { VaultSeg }
-VaultSeg --> Split(X) { ~1: VaultPlate | 0.3: VaultHoop }
-// A plate and a hoop, each laid on its side: its length along the street,
-// its centre on the deck, the depth less the walls at each end.
-VaultPlate --> Translate(scope.x, -scope.z * 0.18 - 0.4, WallD)
-    Rotate(0.70710678, 0, 0, 0.70710678)
-    Size(scope.z * 0.36 + 0.8, scope.x, scope.z - 2 * WallD) I("Vault")
-VaultHoop --> Translate(scope.x, -scope.z * 0.18 - 0.55, WallD - 0.15)
-    Rotate(0.70710678, 0, 0, 0.70710678)
-    Size(scope.z * 0.36 + 1.1, scope.x, scope.z - 2 * WallD + 0.3) Mat("Steel") I("Hoop")
-// A solar rack and a mast with its beacon, set on the deck.
-DeckKit --> Split(Z) { ~1: NIL | ~3: KitRow | ~1: NIL }
-KitRow --> Split(X) { ~1: NIL | ~4: SolarRack | ~1: NIL | 0.32: MastFoot | ~1: NIL }
-SolarRack --> Split(Y) { 0.3: RackBase | ~1: RackTilt }
-RackBase --> Mat("Steel") I("Housing")
-RackTilt --> Roof(Shed, 14, overhang=0) { Slope: SolarFace | _: RackSide }
-SolarFace --> Mat("Solar") I("Panel")
-RackSide --> Mat("Steel") I("Housing")
-MastFoot --> Split(Z) { ~1: NIL | 0.32: Mast | ~1: NIL }
-Mast --> Size(scope.x, 5.0, scope.z) Split(Y) { ~1: MastPole | 0.4: BeaconLamp }
-MastPole --> Mat("Steel") I("Mast")
-BeaconLamp --> Mat("Beacon") I("Mast")
+// -- on top: a garden behind glass and a dish, or the saucer --
+Top(k, i, h, w, d) --> when(k == 0): Split(Z) { ~1: DeckR(h, w, d, 1.2) | ~1: Green(0.7, h + 0.05, 0.7 - d, w - 2.6, min(d - 2.2, 3.4)) | ~1: Extra(i % 3, w - 1.1, h, 0 - 1.6) | ~1: Badge(i % 5, 1.19, h + 0.55, 0.06, 0.62) }
+    | else: Split(Z) { ~1: BW(0.45, h - FloorH - 0.05, 0.45 - d, w - 0.9, 0.3, d - 0.9) | ~1: Saucer(w / 2, h - FloorH, 0 - d / 2, Frontage / 2 - 0.16, i) }
+Extra(i, x, h, z) --> when(i == 0): Dish(x, h, z, 0.95) | when(i == 1): Mast(x, h, z, 5) | else: Ball(x - 0.4, h, z - 0.3, 0.95)
+Saucer(x, y, z, r, i) --> Translate(x, y, z) Split(Z) { ~1: UW(0, 0.02, 0, r, 0.9, 0.35) | ~1: CS(0, 0.92, 0, r - 0.02, 1.45) | ~1: CO(0, 0.86, 0, r + 0.05, 0.2, 0) | ~1: CO(0, 2.26, 0, r + 0.05, 0.2, 0)
+    | ~1: CW(0, 2.46, 0, r - 0.05, r * 0.13 + 0.55, 0.62) | ~1: Crown(r * 0.4, r * 0.13 + 2.95) | ~1: Eyes(r) | ~1: Eyes2(r) | ~1: Heart }
+Heart --> Translate(0 - 1, 0.03, 0 - 1) Size(2, FloorH - 0.03, 2) Mat("Shell") I("Wall")
+Crown(r, y) --> Split(Z) { ~1: CrownL(r, y) | ~1: CA(0, y + 0.55, 0, r + 0.12, 0.12, 0) | ~1: CO(0, y + 0.67, 0, r, 0.6, 0.85) | ~1: Mast(0, y + 1.1, 0, 2.6) }
+CrownL(r, y) --> Mat("RoomLit") C(0, y, 0, r, 0.6, 0)
+// portholes round the rim, twelve of them, a quarter turn at a time
+Eyes(r) --> Split(Z) { ~1: Three(1, 0, r) | ~1: Three(0.707, 0.707, r) | ~1: Three(0, 1, r) | ~1: Three(0.707, 0 - 0.707, r) }
+Eyes2(r) --> when(r < 5): NIL | else: Split(Z) { ~1: Eye(0.981, 0.195, r) | ~1: Eye(0.831, 0.556, r) | ~1: Eye(0.981, 0 - 0.195, r) | ~1: Eye(0.831, 0 - 0.556, r) }
+Three(c, s, r) --> Rotate(c, 0, s, 0) Split(Z) { ~1: Eye(1, 0, r) | ~1: Eye(0.924, 0.383, r) }
+Eye(c, s, r) --> Rotate(c, 0, s, 0) Split(Z) { ~1: PO(0, 1.66, r - 0.3, 0.6, 0.31) | ~1: EyeP(r + 0.02) }
+EyeP(z) --> Translate(0 - 0.42, 1.24, z) Size(0.84, 0.84, 0) Extrude(0.02) Comp(Faces) { Back: PortCard | Front: EyeR | _: NIL }
+EyeR --> 55% LitRoom | 45% DarkRoom

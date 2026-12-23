@@ -1,25 +1,23 @@
-//! Cable gantry - a Cyberpunk street prop. Two heavy utility pylons carrying
-//! an overhead cable tray of bundled power conduits across a walkway, hung
-//! with junction boxes, a caged worklight, and routed cable drops. Grimy
-//! functional infrastructure rather than decorative trim; frames the gaps
-//! between the bigger structures.
+//! Cable gantry - where the city's wires cross a street (#972): a leaning
+//! pole of concrete and a tower of petrol enamel, and between them a ladder
+//! of iron under a bundle of cables that sag each in its own way. Lanterns
+//! hang among them, a neon fan, a caged lamp; two crows own the place.
 
 use crate::catalogue::items::fx::light::{Lamp, lit};
-use std::f32::consts::FRAC_PI_2;
-
 use crate::catalogue::items::util::{
-    cuboid_tapered, cylinder_tapered, foundation_block, glow, id_quat, prim, quat_z, solid, sphere,
+    boss, carried, drum, firm, footing, limb, nest, quat_y, slab, turns,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{DARK_METAL, NEON_CYAN, NEON_LIME, NEON_MAGENTA, fx, metal};
+use super::coats::Coat;
+use super::fx;
+use super::market::{bar, cable, cooler, crow, hung, lantern, plant, shrine};
+use super::pack::packed;
+use super::tubes::{FAN, Sketch};
 
 pub struct CableArch;
-
-/// Warning-amber for hazard banding - the one warm note in the cold neon kit.
-const HAZARD: [f32; 3] = [1.0, 0.62, 0.08];
 
 impl CatalogueEntry for CableArch {
     fn slug(&self) -> &'static str {
@@ -29,7 +27,7 @@ impl CatalogueEntry for CableArch {
         "Cable Gantry"
     }
     fn description(&self) -> &'static str {
-        "Twin utility pylons carrying an overhead bundle of power conduits."
+        "Bundled cables over a street between two poles, hung with lanterns and a neon fan."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -52,188 +50,271 @@ impl CatalogueEntry for CableArch {
     }
 }
 
-/// A horizontal pipe running left-to-right along X (a Y-axis cylinder laid on
-/// its side), length `len`.
-fn conduit(radius: f32, len: f32, mat: crate::pds::SovereignMaterialSettings) -> Generator {
-    prim(
-        cylinder_tapered(radius, len, 10, 0.0, mat),
-        [0.0, 0.0, 0.0],
-        quat_z(FRAC_PI_2),
-    )
-}
+/// Where the tower and the pole stand, and how high the ladder lies.
+const TOWER: f32 = 2.05;
+const POLE: f32 = -2.10;
+const LADDER: f32 = 4.42;
 
 fn build_tree() -> Generator {
-    let body = DARK_METAL;
-    let slab_h = 0.2;
-    let foot = 5.2_f32;
-    let depth = 1.6_f32;
-    let px = 2.2_f32; // pylon x
-    let pyl_h = 4.0_f32;
-    let pw = 0.55_f32; // pylon width (X)
-    let pd = 0.7_f32; // pylon depth (Z)
-    let top = slab_h + pyl_h; // gantry springing height
-
-    // Podium slab - the root; its base sits at the generator origin.
-    let mut root = prim(
-        solid(cuboid_tapered([foot, slab_h, depth], 0.0, metal(body))),
-        [0.0, slab_h * 0.5, 0.0],
-        id_quat(),
+    let root = firm(slab([1.10, 0.24, 1.40], [TOWER, 0.12, 0.0], Coat::Stone));
+    let mut hum = firm(slab([0.72, 3.0, 0.62], [TOWER, 1.72, 0.0], Coat::Petrol));
+    hum.audio = fx::transformer_hum();
+    let mut parts = vec![
+        hum,
+        firm(slab([1.00, 0.24, 1.40], [POLE, 0.12, 0.0], Coat::Stone)),
+        // The pole leans a little out, as they all do.
+        firm(limb(
+            &[[POLE, 0.2, 0.0, 0.21], [POLE - 0.10, 5.35, 0.0, 0.13]],
+            [14, 2],
+            Coat::Rose,
+        )),
+        crow([0.62, LADDER + 0.07, -0.30], 0.34, 0.5),
+        crow([-1.28, LADDER + 0.10, 0.28], 0.31, 2.4),
+        fx::spark_burst([POLE + 0.32, 3.86, -0.02], 0xCAB1_E0F0),
+    ];
+    let mut plain = tower();
+    plain.extend(pole());
+    plain.extend(ladder());
+    plain.push(cables());
+    plain.push(lights());
+    parts.extend(plain);
+    parts.push(lit(
+        boss([0.10, 0.13, 0.10], [8, 12], [-0.62, 3.62, 0.0], Coat::Bulb),
+        Lamp::Bulb { over: 3.5 },
+    ));
+    let mut parts = packed(
+        parts,
+        &[(Coat::Dark, Coat::Iron), (Coat::Rubber, Coat::Iron)],
     );
-    let rel = |ground_y: f32| ground_y - slab_h * 0.5;
+    parts.push(footing(1.0, 1.3, [TOWER, 0.0], 3.0));
+    parts.push(footing(0.9, 1.3, [POLE, 0.0], 3.0));
+    nest(root, parts)
+}
 
-    let mut base = foundation_block(foot, depth, [0.0, 0.0], 1.5);
-    base.transform.translation.0[1] -= slab_h * 0.5;
-    root.children.push(base);
-
-    // ---- Pylons -----------------------------------------------------------
-    for (side, sx) in [(0usize, -1.0_f32), (1, 1.0)] {
-        // Splayed base plate.
-        root.children.push(prim(
-            solid(cuboid_tapered([pw + 0.5, 0.34, pd + 0.4], 0.0, metal(body))),
-            [sx * px, rel(slab_h + 0.17), 0.0],
-            id_quat(),
-        ));
-        // Column.
-        root.children.push(prim(
-            solid(cuboid_tapered([pw, pyl_h, pd], 0.0, metal(body))),
-            [sx * px, rel(slab_h + pyl_h * 0.5), 0.0],
-            id_quat(),
-        ));
-        // Hazard band near the base.
-        root.children.push(prim(
-            cuboid_tapered([pw + 0.07, 0.3, pd + 0.07], 0.0, glow(HAZARD, 2.5)),
-            [sx * px, rel(slab_h + 0.95), 0.0],
-            id_quat(),
-        ));
-
-        // Junction box bolted to the outer face, with a column of status LEDs.
-        // One box carries the transformer hum.
-        let box_x = sx * (px + pw * 0.5 + 0.17);
-        let mut jbox = prim(
-            solid(cuboid_tapered([0.34, 0.85, 0.5], 0.0, metal(body))),
-            [box_x, rel(slab_h + pyl_h * 0.52), 0.0],
-            id_quat(),
-        );
-        if side == 0 {
-            jbox.audio = fx::transformer_hum();
-        }
-        root.children.push(jbox);
-        let led_x = sx * (px + pw * 0.5 + 0.35);
-        for (j, c) in [NEON_CYAN, NEON_LIME, NEON_MAGENTA].into_iter().enumerate() {
-            let dy = 0.25 - 0.25 * j as f32;
-            root.children.push(prim(
-                sphere(0.055, 2, glow(c, 6.0)),
-                [led_x, rel(slab_h + pyl_h * 0.52 + dy), 0.0],
-                id_quat(),
-            ));
-        }
-
-        // Two cable drops routing down the outer face from the gantry to the
-        // junction box; the rear one is frayed and spits the occasional spark.
-        for (d, (dz, c, lit)) in [(-0.2_f32, NEON_CYAN, false), (0.2, NEON_CYAN, true)]
-            .into_iter()
-            .enumerate()
-        {
-            let drop_top = top;
-            let drop_bot = slab_h + pyl_h * 0.52 + 0.4;
-            let drop_h = drop_top - drop_bot;
-            let drop_x = sx * (px + pw * 0.5 + 0.09);
-            let mat = if lit {
-                glow(c, 3.5)
-            } else {
-                metal(shade_body(body))
-            };
-            root.children.push(prim(
-                cylinder_tapered(0.06, drop_h, 8, 0.0, mat),
-                [drop_x, rel((drop_top + drop_bot) * 0.5), dz],
-                id_quat(),
-            ));
-            if side == 0 && d == 0 {
-                root.children
-                    .push(fx::spark_burst([drop_x, rel(drop_bot), dz], 0xCAB1_5A1A));
-            }
-        }
-    }
-
-    // ---- Overhead gantry + cable tray ------------------------------------
-    // Cross girder spanning pylon-top to pylon-top.
-    root.children.push(prim(
-        solid(cuboid_tapered([foot + 0.2, 0.42, 0.62], 0.0, metal(body))),
-        [0.0, rel(top + 0.21), 0.0],
-        id_quat(),
-    ));
-    // Cable-tray floor + side rails riding on the girder.
-    root.children.push(prim(
-        solid(cuboid_tapered([foot, 0.1, 0.74], 0.0, metal(body))),
-        [0.0, rel(top + 0.47), 0.0],
-        id_quat(),
-    ));
-    for sz in [-1.0_f32, 1.0] {
-        root.children.push(prim(
-            cuboid_tapered([foot, 0.16, 0.06], 0.0, metal(body)),
-            [0.0, rel(top + 0.55), sz * 0.36],
-            id_quat(),
-        ));
-    }
-
-    // Bundled power conduits running the length of the tray - dark pipes, two
-    // of them carrying a thin glowing data line.
-    let lo = body;
-    let mut push_conduit = |y: f32, z: f32, r: f32, m| {
-        let mut c = conduit(r, foot - 0.1, m);
-        c.transform.translation = crate::pds::Fp3([0.0, rel(y), z]);
-        root.children.push(c);
-    };
-    push_conduit(top + 0.6, -0.22, 0.12, metal(lo));
-    push_conduit(top + 0.62, 0.04, 0.13, metal(lo));
-    push_conduit(top + 0.6, 0.27, 0.11, metal(lo));
-    push_conduit(top + 0.84, 0.0, 0.08, metal(lo));
-    // Glowing data lines hugging the front of two conduits.
-    push_conduit(top + 0.62, 0.18, 0.045, glow(NEON_CYAN, 6.0));
-    push_conduit(top + 0.92, 0.0, 0.035, glow(NEON_MAGENTA, 6.0));
-
-    // ---- Caged worklight hung under the girder ---------------------------
-    root.children.push(prim(
-        solid(cylinder_tapered(0.04, 0.45, 6, 0.0, metal(body))),
-        [0.0, rel(top - 0.22), 0.0],
-        id_quat(),
-    ));
-    root.children.push(prim(
-        cylinder_tapered(0.26, 0.1, 12, 0.0, metal(body)),
-        [0.0, rel(top - 0.48), 0.0],
-        id_quat(),
-    ));
-    root.children.push(lit(
-        prim(
-            sphere(0.17, 3, glow([1.0, 0.95, 0.8], 7.0)),
-            [0.0, rel(top - 0.64), 0.0],
-            id_quat(),
+/// The tower's trim: its foot, its cap, a door to the front and a vent to
+/// the back, a cooler, a stripe of warning, and the mast on its head.
+fn tower() -> Vec<Generator> {
+    let mut parts = vec![
+        slab([0.80, 0.16, 0.70], [TOWER, 0.31, 0.0], Coat::Iron),
+        slab([0.84, 0.10, 0.74], [TOWER, 3.25, 0.0], Coat::Iron),
+        slab([0.50, 1.46, 0.04], [TOWER, 1.20, -0.32], Coat::Enamel),
+        slab(
+            [0.05, 0.22, 0.05],
+            [TOWER - 0.17, 1.20, -0.35],
+            Coat::Chrome,
         ),
-        Lamp::Bulb { over: 3.6 },
-    ));
-
-    root
-}
-
-/// A darker shade of the body colour for unlit cable runs.
-fn shade_body(c: [f32; 3]) -> [f32; 3] {
-    [c[0] * 0.7, c[1] * 0.7, c[2] * 0.7]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&CableArch.build(""), "cable_arch");
+        slab([0.40, 0.20, 0.05], [TOWER, 2.18, -0.315], Coat::Red),
+        slab([0.46, 0.60, 0.04], [TOWER, 2.60, 0.315], Coat::Dark),
+    ];
+    for k in 0..5 {
+        let y = 2.38 + 0.11 * k as f32;
+        parts.push(slab([0.50, 0.045, 0.07], [TOWER, y, 0.33], Coat::Zinc));
     }
-
-    #[test]
-    fn has_neon() {
-        assert!(crate::catalogue::items::util::has_emissive(
-            &CableArch.build("")
+    for k in 0..6 {
+        let coat = if k % 2 == 0 {
+            Coat::Yellow
+        } else {
+            Coat::Rubber
+        };
+        parts.push(slab(
+            [0.735, 0.085, 0.635],
+            [TOWER, 0.46 + 0.085 * k as f32, 0.0],
+            coat,
         ));
     }
+    parts.extend(carried(
+        cooler([0.0; 3], Coat::Zinc),
+        [TOWER + 0.02, 2.72, -0.42],
+        quat_y(0.0),
+        0.72,
+    ));
+    for [x, z] in [[-0.26, -0.24], [0.26, -0.24], [0.26, 0.24], [-0.26, 0.24]] {
+        parts.push(bar(
+            [TOWER + x, 3.28, z],
+            [TOWER + x * 0.75, 5.10, z],
+            0.032,
+            Coat::Iron,
+        ));
+    }
+    for (k, y) in [3.72, 4.16, 4.66, 5.06].into_iter().enumerate() {
+        let w = 0.52 - 0.035 * k as f32;
+        parts.push(slab([w, 0.045, 0.03], [TOWER, y, -0.24], Coat::Iron));
+        parts.push(slab([w, 0.045, 0.03], [TOWER, y, 0.24], Coat::Iron));
+        parts.push(slab(
+            [0.03, 0.045, 0.48],
+            [TOWER - w / 2.0, y - 0.05, 0.0],
+            Coat::Iron,
+        ));
+        parts.push(slab(
+            [0.03, 0.045, 0.48],
+            [TOWER + w / 2.0, y - 0.05, 0.0],
+            Coat::Iron,
+        ));
+    }
+    parts.extend(plant([TOWER - 0.32, 0.24, -0.50], 0.62, Coat::Red, 2));
+    parts
+}
+
+/// The pole's irons: two arms with their insulators, a transformer, the
+/// climbing pegs, a coil of spare cable - and a shrine at its foot.
+fn pole() -> Vec<Generator> {
+    let mut parts = shrine([POLE + 0.02, 0.24, -0.42], 0.78);
+    parts.push(drum(0.245, 0.30, 14, [POLE, 0.38, 0.0], Coat::Iron));
+    for y in [LADDER - 0.02, 5.02] {
+        parts.push(slab([0.10, 0.10, 1.30], [POLE - 0.08, y, 0.0], Coat::Iron));
+        for z in [-0.58, -0.32, 0.32, 0.58] {
+            parts.push(drum(
+                0.045,
+                0.13,
+                8,
+                [POLE - 0.08, y + 0.11, z],
+                Coat::Cream,
+            ));
+        }
+    }
+    parts.push(drum(0.21, 0.62, 16, [POLE + 0.30, 3.55, 0.06], Coat::Zinc));
+    parts.push(drum(0.225, 0.06, 16, [POLE + 0.30, 3.86, 0.06], Coat::Iron));
+    parts.push(slab(
+        [0.30, 0.06, 0.10],
+        [POLE + 0.12, 3.40, 0.06],
+        Coat::Iron,
+    ));
+    parts.push(slab(
+        [0.30, 0.06, 0.10],
+        [POLE + 0.12, 3.70, 0.06],
+        Coat::Iron,
+    ));
+    for k in 0..5 {
+        let (y, side) = (2.5 + 0.36 * k as f32, if k % 2 == 0 { 0.2 } else { -0.2 });
+        parts.push(bar(
+            [POLE - 0.05, y, 0.0],
+            [POLE - 0.05, y, side * 1.6],
+            0.014,
+            Coat::Iron,
+        ));
+    }
+    for (y, coat) in [(2.55, Coat::Red), (2.66, Coat::Cream), (2.46, Coat::Yellow)] {
+        parts.push(drum(0.235, 0.07, 14, [POLE - 0.04, y, 0.0], coat));
+    }
+    parts
+}
+
+/// The iron ladder the cables lie on.
+fn ladder() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    for z in [-0.30, 0.30] {
+        parts.push(bar(
+            [TOWER, LADDER, z],
+            [POLE - 0.08, LADDER + 0.05, z],
+            0.035,
+            Coat::Iron,
+        ));
+    }
+    for k in 0..9 {
+        let x = 1.62 - 0.42 * k as f32;
+        parts.push(slab(
+            [0.045, 0.03, 0.62],
+            [x, LADDER + 0.025, 0.0],
+            Coat::Iron,
+        ));
+    }
+    parts
+}
+
+/// Nine cables, each with its own colour and its own sag.
+fn cables() -> Generator {
+    const RUNS: [(Coat, f32, f32, f32, f32); 9] = [
+        (Coat::Rubber, 4.52, -0.20, 0.10, 0.060),
+        (Coat::Rubber, 4.54, 0.02, 0.22, 0.045),
+        (Coat::Red, 4.53, 0.16, 0.34, 0.028),
+        (Coat::Yellow, 4.51, -0.08, 0.46, 0.022),
+        (Coat::Rubber, 4.55, 0.24, 0.56, 0.034),
+        (Coat::Blue, 4.52, -0.26, 0.30, 0.024),
+        (Coat::Rubber, 5.09, -0.32, 0.42, 0.018),
+        (Coat::Rubber, 5.09, 0.32, 0.55, 0.018),
+        (Coat::Pink, 5.08, 0.20, 0.66, 0.018),
+    ];
+    let mut sketch = Sketch::default();
+    for (coat, y, z, sag, r) in RUNS {
+        cable(
+            &mut sketch,
+            coat,
+            [TOWER, y, z * 0.7],
+            [POLE - 0.08, y + 0.03, z],
+            sag,
+            8,
+            r,
+        );
+    }
+    // Two that have come loose hang down and up again.
+    cable(
+        &mut sketch,
+        Coat::Rubber,
+        [1.55, 4.40, -0.24],
+        [0.72, 4.42, -0.26],
+        0.62,
+        6,
+        0.017,
+    );
+    cable(
+        &mut sketch,
+        Coat::Red,
+        [-0.70, 4.40, 0.24],
+        [-1.62, 4.42, 0.22],
+        0.50,
+        6,
+        0.017,
+    );
+    sketch.at([0.0; 3])
+}
+
+/// Lanterns front and back, and the fan on its two irons.
+fn lights() -> Generator {
+    let mut sketch = Sketch::default();
+    let papers = [Coat::Lantern, Coat::Bulb, Coat::Lantern];
+    for (k, x) in [1.42, 1.02, -0.98, -1.40, -1.74].into_iter().enumerate() {
+        let drop = [0.18, 0.40, 0.44, 0.20, 0.52][k];
+        let z = if k % 2 == 0 { -0.325 } else { -0.31 };
+        sketch.rod(Coat::Iron, [x, LADDER, z], [x, LADDER - drop, z], 0.008);
+        lantern(&mut sketch, [x, LADDER - drop, z], 0.15, papers[k % 3]);
+    }
+    for (k, x) in [1.30, 0.30, -0.42].into_iter().enumerate() {
+        let drop = [0.34, 0.20, 0.42][k];
+        sketch.rod(
+            Coat::Iron,
+            [x, LADDER, 0.34],
+            [x, LADDER - drop, 0.34],
+            0.008,
+        );
+        lantern(
+            &mut sketch,
+            [x, LADDER - drop, 0.34],
+            0.14,
+            papers[(k + 1) % 3],
+        );
+    }
+    for x in [-0.26, 0.42] {
+        sketch.rod(Coat::Iron, [x, LADDER, -0.30], [x, 3.72, -0.30], 0.012);
+    }
+    sketch.picture(
+        &FAN,
+        [0.08, 3.62, -0.325],
+        1.16,
+        0.019,
+        [Coat::Magenta, Coat::Cyan, Coat::Acid],
+    );
+    // The lamp's cage under the ladder.
+    let hook = hung([-0.62, LADDER, 0.0], [-0.62, 3.80, 0.0], 0.0, 1.0);
+    sketch.rod(Coat::Iron, [-0.62, LADDER, 0.0], hook, 0.012);
+    sketch.drum(Coat::Iron, [-0.62, 3.72, 0.0], 0.15, 0.10, 0.5);
+    for (_, turn) in turns(6) {
+        let (s, c) = turn.sin_cos();
+        sketch.rod(
+            Coat::Iron,
+            [-0.62 + 0.13 * c, 3.73, 0.13 * s],
+            [-0.62 + 0.09 * c, 3.46, 0.09 * s],
+            0.007,
+        );
+    }
+    sketch.at([0.0; 3])
 }

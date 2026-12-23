@@ -1,105 +1,58 @@
-// The wasteland theme's low building (#1598): a row of scrap shanties, or
-// - where it trades - a scrap trader's shop. See street_low.rs for the
-// building, and catalogue::items::street for the conventions and for what
-// is declared ahead of these rules and after them.
+// The shanty row (#1598, redrawn #972): a bus, containers and a shed side by
+// side. See street_low.rs for the building, street_patched.cga for the
+// shapes and the openings read ahead of these rules, and
+// catalogue::items::street for the conventions and for what is declared
+// ahead of both and after them.
+//
+// A plot of the row is eight metres or a little more; j says what stands on
+// it: 0 a bus, 1 containers, 2 a shed under road signs. h is the walls'
+// height, w a plot's width.
 
-const WallD = 0.3
-const PaneSet = 0.1
-const StepH = 0.5
-const RoofH = 1.0
-const ParapetH = 0.7
-const AwningD = 1.8
-// A shack's width along the street: a lot holds as many as fit.
-const ShackW = 3.6
+Lot --> Mat("Bone") Mass(GroundH + FloorH*(Storeys - 1))
+Mass(h) --> Extrude(h) Comp(Faces) { Front: Front(h) | Back: Rear(h) | Left: Party(h) | Right: Party(h) | Top: NIL | Bottom: NIL }
+Front(h) --> Extrude(.001) Split(Z) { ~1: Flat(0) | ~1: Plots(h) }
+Face(j) --> when(j == 0): Repeat(X, 7.3) { PlotI } | when(Storeys == 1): Row(.95, 1.4, 3.6, 0) | else: Split(Y) { GroundH: Row(.95, 1.4, 3.6, 0) | ~1: Row(.8, 1.3, 3.6, 1) }
+PlotI --> Plot(split.i)
+Plot(i) --> PlotOf((i + Frontage/4 + Depth + Storeys) % 3)
+PlotOf(j) --> when(Storeys == 1): Low(j) | else: Split(Y) { GroundH: Low(j) | ~1: Up(j) }
+Plots(h) --> Translate(WallD, 0, 0) Size(Frontage - 2*WallD, h, .001) Repeat(X, 7.3) { PlotA(h) }
+PlotA(h) --> PlotB((split.i + Frontage/4 + Depth + Storeys) % 3, h, scope.x)
+PlotB(j, h, w) --> when(j == 0): Split(Z) { ~1: BusA(w) | ~1: Garden(h, w) } | when(j == 1): Split(Z) { ~1: TinG(w) | ~1: Garden(h, w) | ~1: Tyre(2, .9, .8) | ~1: Tyre(0, w - .9, .8) }
+    | else: Split(Z) { ~1: ShedR(h, w) | ~1: Tyre(1, .8, .8) | ~1: B(2, .02, h - .16, -.04, w - .04, .2, .2) | ~1: ShedF(h, w) }
 
-Lot --> when(Trade == 1): Trader | else: Shanties
-// Party walls: the sides, the full depth, turning the corners.
-PartyIn --> Translate(0, 0, -WallD) Wall
+// -- what stands at the street: walls, windows, a door each --
+Low(j) --> when(j == 0): Mat("Sun") Bus | when(j == 1): TinL | else: Mat("Turq") Shed
+Bus --> Split(X) { ~1: BusW | 1.5: BusD | ~1.5: BusW }
+BusW --> when(Trade == 1): Shops(2.6) | else: Split(Y) { 1.35: Wall | 1.05: BusG | ~1: Wall }
+BusG --> Repeat(X, 1.1) { BusP }
+BusP --> Split(X) { .1: BusJ | ~1: Glazing | .1: BusJ }
+BusJ --> Extrude(WallD + .03) K(7, 0)
+BusD --> Split(Y) { .5: Step | 2.1: DoorR(0) | ~1: Wall }
+TinL --> Split(X) { ~1: Tin(2, .3) | 1.6: Door(0) | ~1: Tin(0, .5) }
+Shed --> Split(X) { ~1: ShedW | 1.6: Door(2) | ~1: ShedW }
+ShedW --> when(Trade == 1): Shops(2.6) | else: Row(.95, 1.5, 2.4, 1)
+Up(j) --> when(j == 0): Repeat(X, 3.4) { UpT } | when(j == 1): Split(X) { ~1: Tin(3, .2) | ~1: Tin(1, .7) } | else: Mat("Honey") Row(.7, 1.3, 2.4, 1)
+UpT --> Tin((split.i + Frontage/4) % 3, .4*(split.i % 2))
+// a bus's side: black rails, a round shoulder, wheels, the board over its windows
+BusA(w) --> Split(Z) { ~1: BusRa(.95, w) | ~1: BusRa(1.12, w) | ~1: R(3, .04, GroundH - .2, -.02, w - .04, GroundH - .199, -.02, .24) | ~1: Wheel(1.5) | ~1: Wheel(w - 1.4) | ~1: BusL(w) }
+BusRa(y, w) --> when(Trade == 1): NIL | else: B(7, .02, y, -.02, w - .04, .07, .06)
+Wheel(x) --> Split(Z) { ~1: P(7, x, .55, -.03, .52, .1) | ~1: P(3, x, .55, -.02, .27, .12) | ~1: P(2, x, .55, -.01, .1, .14) }
+BusL(w) --> Split(Z) { ~1: L(4, w/2 - 1.5, GroundH - .1, -.1, 3, .6, .16) | ~1: S(3, w/2, GroundH - .02, .068, .8, .44, 8) | ~1: Str(.2, GroundH + .3, .3, w - .4) | ~1: C(3, .22, GroundH - .2, .3, .04, .55, 0) | ~1: C(3, w - .22, GroundH - .2, .3, .04, .55, 0) }
+TinG(w) --> B(5, .2, GroundH - .02, 0, w*.36, .4, .28)
 
-// -- Every window is a window still: glazed, boarded or half sheeted --
-Win --> 45% Glazing | 30% Boarded | 25% Sheeted
-Boarded --> Split(Y) { ~1: Glazing | 0.25: Board | ~1.4: Glazing }
-Board --> Extrude(WallD + 0.05) Mat("Plank") I("Board")
-Sheeted --> Split(Y) { ~1.2: SheetOver | ~1: Glazing }
-SheetOver --> 60% Mat("RustSheet") Patch | 40% Mat("Sheet") Patch
-Patch --> Extrude(WallD + 0.05) I("Patch")
-Step --> Extrude(WallD + 0.3) Mat("Block") I("Trim")
-DoorLeaf --> Extrude(WallD - 0.12) Mat("Door") I("Door")
+// -- what grows on a flat roof; the shed's roof of road signs --
+Garden(h, w) --> Split(Z) { ~1: Deck(0, w, h) | ~1: Umb(2, w*.7, h, -1.9, 2.3, 1.15) | ~1: Bed(w*.1, h, w*.42) | ~1: Bed(w*.54, h, w*.37) | ~1: Yon(h, w) }
+Deck(x, w, h) --> Split(Z) { ~1: DeckB(x + .15, h - .3, w - .3) | ~1: L(3, x, h, -.3, w, .34, .34) | ~1: L(3, x + .01, h, .02 - Depth, w - .02, .34, .3) | ~1: L(3, x + .02, h, -Depth + .32, .28, .3, Depth - .62) | ~1: L(3, x + w - .3, h, -Depth + .32, .28, .3, Depth - .62) }
+DeckB(x, y, w) --> Translate(x, y, .1 - Depth) Size(w, .28, Depth - .2) Mat("Deck") I("Roof")
+Yon(h, w) --> when(Depth < 9): NIL | else: Split(Z) { ~1: BedB(w*.08, h, w*.5, 1 - Depth) | ~1: Umb(1, w*.78, h, 1.9 - Depth, 2.3, 1.1) }
+Bed(x, h, w) --> BedB(x, h, w, -.95 - x*.2)
+BedB(x, h, w, z) --> Split(Z) { ~1: L(1, x, h - .04, z, w, .46, .6) | ~1: B(5, x + .06, h + .38, z + .06, w - .12, .3, .48) | ~1: Sunf(x + w*.4, h + .4, z + .3, 1.5, .32) }
+ShedR(h, w) --> Translate(0, h, -Depth) Size(w, 1, Depth) Roof(Gable, 30, overhang=0, ridge=Z) { Slope: Shin(1.15) | GableEnd: ShedG }
+ShedG --> Mat("Coral") I("Wall")
+ShedF(h, w) --> Split(Z) { ~1: S(1, w/2, h + .15, .012, w*.24, w*.24, 2) | ~1: P(6, w/2, h + .15 + w*.12, -.02, w*.06, .05) }
 
-// -- 1. The shanties: shack by shack, each its own sheet, a lean-to roof --
-Shanties --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Shell
-Shell --> 50% Mat("Block") ShantyMass | 50% Mat("RustSheet") ShantyMass
-ShantyMass --> when(Storeys == 1): Split(Y) { GroundH: ShackGround | RoofH: ShackRoof }
-    | else: Split(Y) { GroundH: ShackGround | ~1: Loft | RoofH: ShackRoof }
-ShackGround --> Comp(Faces) { Front: ShackFrontInset | Back: RearInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-ShackFrontInset --> Split(X) { WallD: NIL | ~1: ShackFrontIn | WallD: NIL }
-ShackFrontIn --> Translate(0, 0, -WallD) Repeat(X, ShackW) { Shack }
-Shack --> 30% Mat("RustSheet") ShackFace | 25% Mat("Sheet") ShackFace
-    | 20% Mat("BlueSheet") ShackFace | 15% Mat("GreenSheet") ShackFace
-    | 10% Mat("Plank") ShackFace
-// Each shack: a door under a sheet hood, a window, a post at its edge.
-ShackFace --> Split(X) { 0.12: ShackPost | ~1: Wall | 1.0: ShackDoor | 0.3: Wall
-    | 1.1: ShackWindow | ~1: Wall }
-ShackPost --> Extrude(WallD + 0.12) Mat("Rust") I("Trim")
-ShackDoor --> Split(Y) { StepH: Step | 2.1: DoorLeaf | 0.1: Hood | ~1: Wall }
-Hood --> Extrude(WallD + 0.6) Mat("Sheet") I("Roof")
-ShackWindow --> Split(Y) { 1.0: Wall | 1.2: Win | ~1: Wall }
-RearInset --> Split(X) { WallD: NIL | ~1: RearIn | WallD: NIL }
-RearIn --> Translate(0, 0, -WallD) Repeat(X, 3.6) { RearBay }
-RearBay --> Split(X) { ~1: Wall | 1.0: RearWindow | ~1: Wall }
-RearWindow --> Split(Y) { 1.2: Wall | 1.0: Glazing | ~1: Wall }
-// A plank loft over the shacks, a window to each.
-Loft --> Mat("Plank") Comp(Faces) { Front: LoftInset | Back: LoftInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-LoftInset --> Split(X) { WallD: NIL | ~1: LoftIn | WallD: NIL }
-LoftIn --> Translate(0, 0, -WallD) Repeat(X, 3.0) { LoftBay }
-LoftBay --> Split(X) { ~1: Wall | 1.1: LoftWindow | ~1: Wall }
-LoftWindow --> Split(Y) { 0.8: Wall | 1.1: Win | ~1: Wall }
-// A lean-to of sheet, falling to the street.
-ShackRoof --> Roof(Shed, 10, overhang=0, ridge=X) { Slope: RoofSheet | All: RoofWall }
-RoofSheet --> Mat("Roof") I("Roof")
-RoofWall --> I("Wall")
-
-// -- 2. The trader's shop: counters behind shutters, a tarp awning on
-// posts, a sign plank and a worklight --
-Trader --> Extrude(GroundH + FloorH * (Storeys - 1) + ParapetH) TraderShell
-TraderShell --> 50% Mat("Block") TraderMass | 50% Mat("RustSheet") TraderMass
-TraderMass --> when(Storeys == 1): Split(Y) { GroundH: TraderGround | ParapetH: Parapet }
-    | else: Split(Y) { GroundH: TraderGround | ~1: Loft | ParapetH: Parapet }
-TraderGround --> Comp(Faces) { Front: TraderFace | Back: RearInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-TraderFace --> Split(Y) { ~1: TraderInset | 0.12: Awning | 0.55: SignInset }
-TraderInset --> Split(X) { WallD: NIL | ~1: TraderIn | WallD: NIL }
-TraderIn --> Translate(0, 0, -WallD) TraderFront
-TraderFront --> Split(X) { 0.14: PostStrip | ~1: Stalls | 0.14: PostStrip }
-// A post's strip of the front is the wall behind it and the post at the
-// awning's edge.
-PostStrip --> Extrude(WallD + AwningD - 0.05) Split(Z) { WallD: PostWall | ~1: NIL
-    | 0.14: Post }
-PostWall --> I("Wall")
-Post --> Mat("Rust") I("Post")
-Awning --> 55% Mat("Tarp") AwningSheet | 45% Mat("TarpRed") AwningSheet
-AwningSheet --> Extrude(AwningD) I("Awning")
-Stalls --> Split(X) { ~1: StallRun | 1.2: TraderDoor | ~1: StallRun }
-StallRun --> Repeat(X, 2.6) { StallBay }
-StallBay --> Split(X) { 0.3: Wall | ~1: Stall | 0.3: Wall }
-// A stall: a counter under the shop's glass, a shutter half drawn.
-Stall --> Split(Y) { 0.9: Wall | 0.08: Counter | ~1: ShopGlazing | 0.7: Shutter }
-Counter --> Extrude(WallD + 0.4) Mat("Plank") I("Trim")
-Shutter --> Extrude(WallD + 0.05) Mat("Sheet") I("Shutter")
-TraderDoor --> Split(Y) { StepH: Step | 2.2: DoorLeaf | ~1: Wall }
-SignInset --> Split(X) { WallD: NIL | ~1: SignIn | WallD: NIL }
-SignIn --> Translate(0, 0, -WallD) Split(X) { ~1: Wall | 4.2: Sign | 0.3: Wall | 0.5: Lamp
-    | ~1: Wall }
-Sign --> 55% Mat("Sign") Fascia | 45% Mat("Plank") Fascia
-Fascia --> Extrude(WallD + 0.1) I("Fascia")
-Lamp --> Split(Y) { ~1: Wall | 0.3: LampBox | 0.1: Wall }
-LampBox --> Extrude(WallD + 0.3) Mat("Lamp") I("Lamp")
-// The parapet, and a roof of sheet inside it.
-Parapet --> Comp(Faces) { Front: ParapetInset | Back: ParapetInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: Deck }
-ParapetInset --> Split(X) { WallD: NIL | ~1: ParapetIn | WallD: NIL }
-ParapetIn --> Translate(0, 0, -WallD) Wall
-Deck --> Translate(WallD, WallD, -0.15) Size(scope.x - 2 * WallD, scope.y - 2 * WallD, 0)
-    Extrude(0.15) Mat("Roof") I("Roof")
+// -- the back --
+Rear(h) --> Extrude(.001) Split(Z) { ~1: Flat(1) | ~1: Wash(Frontage*.5, h - .35, Frontage*.42) | ~1: Quilt(.1, .36, -.02, Frontage - .2, .55, 1.5, .55) | ~1: BackD | ~1: Sc(Frontage*.28, GroundH - .95, 1.8, .9) | ~1: Tyre(1, Frontage*.72, .8) }
+BackD --> Translate(3.6, .4, -.02) Size(1, 2, .1) Mat("Coral") I("Door")
+Pic2(p) --> Arrow
+Arrow --> Polygon((0,.32),(.6,.32),(.6,0),(1,.5),(.6,1),(.6,.68),(0,.68)) I("Trim")

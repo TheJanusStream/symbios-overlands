@@ -1,0 +1,61 @@
+// The saloon (#972). See saloon.rs for the building, and
+// street_boomtown.cga for the shapes and the openings read ahead of these
+// rules.
+//
+// Two storeys of turquoise siding on a lot of 9.2 by 6.4 m: an open way in
+// under a light of coloured panes, etched windows with a red half curtain
+// that show the barroom, tall sashes on a roofed gallery, a sunburst for a
+// crown. The back is raw boards with a door at the head of an outside stair.
+
+const FloorH = 3.7
+const GroundH = 3.8
+const Depth = 6.4
+// for the shared rules that hang on a fit
+const Frontage = 8
+const Storeys = 2
+const Trade = 1
+const H = 7.5
+
+T(m) --> TO(0, m)
+A(m) --> AO(0, m)
+Lot --> Size(9.2, H, 6.4) Mat("Turq") Comp(Faces) { Front: Front | Back: Rear | Left: End(2) | Right: End(5) | Top: NIL | Bottom: NIL }
+Front --> Extrude(.001) Split(Z) { ~1: FrontR | ~1: Crown(2, H, 9.2) | ~1: Gable(H, 9.2, 6.4) | ~1: Walk(9.2) | ~1: Gall(9.2, GroundH, 2.3) | ~1: Row(9.2, .5, GroundH - .72)
+    | ~1: B(.04, 6.1, 1.58, 9.12, .17, .16) | ~1: Eave(9.2, 6.9) | ~1: Belts | ~1: Pipe(2.2, H + .3, -4.2, 2.1) | ~1: Pipe(7.2, H + .3, -2.6, 1.8) }
+FrontR --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: FrontI | WallD: NIL }
+FrontI --> Translate(0, 0, -WallD) Split(Y) { GroundH: Low | ~1: Up }
+Belts --> Split(Z) { ~1: B(.02, .36, -.02, .32, H - .5, .08) | ~1: B(8.86, .36, -.02, .32, H - .5, .08) }
+
+// -- the barroom's front --
+Low --> Split(X) { ~1: Side | .2: Wall | 1.7: Way | .2: Wall | ~1: Side }
+Way --> Split(X) { .14: Jamb | ~1: WayI | .14: Jamb }
+WayI --> Split(Y) { .5: Wall | 2.5: NIL | .12: Sill | .5: Fan | ~1: Wall }
+Fan --> Repeat(X, .35) { FanB }
+FanB --> FanC(split.i % 3)
+FanC(i) --> when(i == 0): Mat("Red") FanP | when(i == 1): Mat("Gold") FanP | else: Mat("Blue") FanP
+FanP --> Extrude(WallD - .1) I("Trim")
+Side --> Repeat(X, 1.5) { Etch }
+Etch --> Split(X) { ~1: Wall | 1.16: EtchC | ~1: Wall }
+EtchC --> Split(Y) { 1.05: Wall | .1: Sill | 1.95: EtchW | .16: Hood | ~1: Wall }
+EtchW --> Split(X) { .1: Jamb | ~1: EtchG | .1: Jamb }
+EtchG --> Extrude(.001) Split(Z) { ~1: Clear | ~1: BA(.02, 0, .05, scope.x - .04, .6, .02) | ~1: BG(.02, .6, .05, scope.x - .04, .03, .03) }
+Clear --> Size(scope.x, scope.y, 0) Extrude(WallD - PaneSet) Comp(Faces) { Back: PaneCard | _: NIL }
+BG(x, y, z, w, h, d) --> Mat("Gilt") BX(x, y, z, w, h, d)
+
+// -- the rooms on the gallery --
+Up --> Repeat(X, 2.05) { UpB }
+UpB --> Split(X) { ~1: Wall | 1.24: UpW | ~1: Wall }
+UpW --> Split(Y) { .1: Sill | 2.35: Win | .16: Hood | ~1: Wall }
+
+// -- the ends: raw boards with a painted picture --
+End(p) --> Mat("Raw") Extrude(.001) Split(Z) { ~1: EndR | ~1: BA(1.45, 3.5, -.11, 3.5, 3.1, .03) | ~1: B(1.6, 3.65, -.1, 3.2, 2.8, .04) | ~1: SA(3.2, 4, -.045, 2.2, 2.1, p) }
+
+// -- the back --
+Rear --> Mat("Raw") Extrude(.001) Split(Z) { ~1: RearR | ~1: RR(8.9, .3, .05, 8.9, H - .3, .05, .07) }
+RearR --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: RearI | WallD: NIL }
+RearI --> Translate(0, 0, -WallD) Split(Y) { GroundH: RearL | ~1: RearU }
+RearL --> Split(X) { ~1: Wall | 1.3: RearD | .6: Wall }
+RearD --> Split(Y) { .5: Wall | 2.35: DoorR | ~1: Wall }
+RearU --> Split(X) { 1.2: Wall | 1.3: RearE | ~1: RearV }
+RearE --> Split(Y) { 2.35: DoorR | ~1: Wall }
+RearV --> Repeat(X, 2.6) { RearB }
+RearB --> Split(X) { ~1: Wall | 1: Back | ~1: Wall }

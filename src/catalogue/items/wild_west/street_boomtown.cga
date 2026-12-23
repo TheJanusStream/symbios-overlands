@@ -1,0 +1,124 @@
+// The boomtown's shapes and openings, read ahead of every Wild West street
+// building's own rules (street_boomtown.rs, `boomtown_rules!`).
+//
+// Everything is drawn in the scope of the front (or the back) face: x along
+// it, y up, z out to the street, the building's depth on -z. Such a face is
+// made 1 mm deep (`Extrude(0.001)`) and split along that millimetre, so that
+// every child has the whole face: that is how one thing is laid over another
+// here. What extrudes the face again flattens it first (`Size(.., 0)`). A
+// building is sunk 0.35 m into its footing; its boardwalk's top is at 0.5.
+//
+// Names are short, for a record holds 16 KiB of rules: B a box (x, y, z,
+// width, height, depth), C an upright drum about (x, z) (radius, height, and
+// how far it tapers), R a rod from point to point, P a plate that faces the
+// street, S a sheet cut to picture p. A second letter is the coat: none for
+// the trim, A the accent, W the wall's own paint, R raw boards, G gilt, I
+// iron. For the same reason products close up (w*.5), and what only some
+// houses have stands in files of its own: street_front.cga, the crowns and
+// the porches, and street_stair.cga, the stair outside.
+
+const WallD = .3
+const PaneSet = .13
+
+// -- the paints: five walls, each with its trim and its accent. The fit says which, the seed shifts them --
+Paint(h) --> Pick("s") { 50% Hue(0, h) | 50% Hue(2, h) }
+Hue(k, h) --> HueOf((Frontage/4 + Storeys*3 + Depth + k) % 5, h)
+HueOf(i, h) --> when(i == 0): Mat("Turq") Mass(h) | when(i == 1): Mat("Must") Mass(h) | when(i == 2): Mat("Oxbl") Mass(h)
+    | when(i == 3): Mat("Sage") Mass(h) | else: Mat("Crea") Mass(h)
+T(m) --> Pick("s") { 50% TK(0, m) | 50% TK(2, m) }
+TK(k, m) --> TO((Frontage/4 + Storeys*3 + Depth + k) % 5, m)
+TO(i, m) --> when(i == 1): Mat("Red") M(m) | when(i == 4): Mat("Blue") M(m) | else: Mat("Pale") M(m)
+A(m) --> Pick("s") { 50% AK(0, m) | 50% AK(2, m) }
+AK(k, m) --> AO((Frontage/4 + Storeys*3 + Depth + k) % 5, m)
+AO(i, m) --> when(i == 1): Mat("Pale") M(m) | when(i == 2): Mat("Gold") M(m) | else: Mat("Red") M(m)
+M(m) --> when(m == 0): I("Trim") | when(m == 1): I("Tube") | when(m == 2): I("Disc") | else: Pic(m - 3)
+
+// -- the shapes --
+B(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) T(0)
+BA(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) A(0)
+BX(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) I("Trim")
+BR(x, y, z, w, h, d) --> Mat("Raw") BX(x, y, z, w, h, d)
+C(x, y, z, r, h, t) --> Translate(x - r, y, z - r) Size(2*r, h, 2*r) Taper(t) T(1)
+CX(x, y, z, r, h, t) --> Translate(x - r, y, z - r) Size(2*r, h, 2*r) Taper(t) I("Tube")
+CI(x, y, z, r, h, t) --> Mat("Iron") CX(x, y, z, r, h, t)
+CG(x, y, z, r, h, t) --> Mat("Gilt") CX(x, y, z, r, h, t)
+R(ax, ay, az, bx, by, bz, r) --> Translate(ax, ay, az) RT(bx - ax, by - ay, bz - az, r)
+RT(x, y, z, r) --> RL(x, y, z, sqrt(x*x + y*y + z*z), r)
+RL(x, y, z, l, r) --> Rotate(l + y, z, 0, -x) Translate(-r, 0, -r) Size(2*r, l, 2*r) I("Tube")
+RR(ax, ay, az, bx, by, bz, r) --> Mat("Raw") R(ax, ay, az, bx, by, bz, r)
+PA(x, y, z, r, t) --> Translate(x - r, y + r, z) Rotate(1, 1, 0, 0) Size(2*r, t, 2*r) A(2)
+PW(x, y, z, r, t) --> Translate(x - r, y + r, z) Rotate(1, 1, 0, 0) Size(2*r, t, 2*r) I("Disc")
+PG(x, y, z, r, t) --> Mat("Gilt") PW(x, y, z, r, t)
+S(x, y, z, w, h, p) --> Translate(x - w/2, y, z) Size(w, h, 0) Pic(p)
+ST(x, y, z, w, h, p) --> Translate(x - w/2, y, z) Size(w, h, 0) T(p + 3)
+SA(x, y, z, w, h, p) --> Translate(x - w/2, y, z) Size(w, h, 0) A(p + 3)
+SG(x, y, z, w, h, p) --> Mat("Gilt") S(x, y, z, w, h, p)
+
+// -- what is sawn from a board: pictures 0 to 6, the half sun and its rays, a peak, a bracket --
+Pic(p) --> when(p == 0): Boot | when(p == 1): Cup | when(p == 2): Bull | when(p == 3): Mortar | when(p == 4): Shoe | when(p == 5): Hat
+    | when(p == 6): Star | when(p == 7): Half | when(p == 8): Rays | when(p == 9): Peak | else: Fret
+Boot --> Polygon((.12,1),(.3,.94),(.44,.94),(.62,1),(.58,.45),(.68,.35),(.87,.28),(.99,.18),(.97,.05),(.62,.05),
+    (.48,.13),(.36,.13),(.34,0),(.12,0),(.08,.34),(.16,.56)) I("Trim")
+Cup --> Polygon((.1,.7),(.72,.7),(.74,.63),(.92,.62),(.98,.45),(.85,.24),(.64,.2),(.56,.1),(.8,.06),(.78,0),(0,0),
+    (0,.06),(.24,.1),(.14,.24)) I("Trim")
+Bull --> Polygon((.5,.67),(.62,.69),(.86,.78),(.92,1),(1,.86),(.99,.74),(.91,.61),(.76,.55),(.87,.5),(.84,.42),(.7,.45),
+    (.64,.1),(.5,0),(.36,.1),(.3,.45),(.16,.42),(.13,.5),(.24,.55),(.09,.61),(.01,.74),(0,.86),(.08,1),(.14,.78),(.38,.69)) I("Trim")
+Mortar --> Polygon((.06,.64),(.48,.64),(.76,.97),(.86,1),(.91,.92),(.63,.64),(.94,.64),(.94,.54),(.85,.54),(.78,.3),
+    (.6,.14),(.78,.05),(.78,0),(.22,0),(.22,.05),(.4,.14),(.22,.3),(.15,.54),(.06,.54)) I("Trim")
+Shoe --> Polygon((.22,0),(.05,.32),(0,.6),(.1,.86),(.32,.99),(.68,.99),(.9,.86),(1,.6),(.95,.32),(.78,0),(.62,.08),
+    (.77,.36),(.8,.6),(.7,.76),(.5,.82),(.3,.76),(.2,.6),(.23,.36),(.38,.08)) I("Trim")
+Hat --> Polygon((0,.3),(.1,.12),(.32,0),(.68,0),(.9,.12),(1,.3),(.75,.24),(.72,.7),(.64,.98),(.5,.84),(.36,.98),(.28,.7),(.25,.24)) I("Trim")
+Star --> Polygon((.5,1),(.38,.65),(.02,.65),(.31,.43),(.2,.08),(.5,.29),(.8,.08),(.69,.43),(.98,.65),(.62,.65)) I("Trim")
+Half --> Polygon((1,0),(.97,.26),(.93,.5),(.85,.71),(.75,.87),(.63,.97),(.5,1),(.37,.97),(.25,.87),(.15,.71),(.07,.5),(.03,.26),(0,0)) I("Trim")
+Rays --> Polygon((.62,0),(.95,0),(.96,.31),(.61,.1),(.86,.57),(.73,.78),(.55,.21),(.58,.88),(.42,.88),(.45,.21),(.27,.78),
+    (.14,.57),(.39,.1),(.04,.31),(.05,0),(.38,0)) I("Trim")
+Peak --> Polygon((0,0),(.5,1),(1,0),(1,.24),(.5,1.3),(0,.24)) I("Trim")
+Fret --> Polygon((0,1),(1,1),(1,.9),(.84,.89),(.72,.76),(.76,.62),(.62,.5),(.47,.55),(.35,.45),(.37,.3),(.25,.21),(.11,.12),(.1,0),(0,0)) I("Trim")
+
+
+// -- behind the front: a gable of tin or shakes that the crown hides, stovepipes --
+Gable(h, w, d) --> Translate(0, h, -d) Size(w, 1, d - .32) Roof(Gable, height=w*.09, overhang=0, ridge=Z) { Slope: Lid | GableEnd: RawW }
+Lid --> LidOf((Frontage/4 + Storeys + Depth) % 2)
+LidOf(i) --> when(i == 0): Mat("Tin") I("Roof") | else: Mat("Shake") I("Roof")
+RawW --> Mat("Raw") I("Wall")
+Pipe(x, y, z, h) --> Split(Z) { ~1: CI(x, y, z, .13, h, 0) | ~1: CI(x, y + h + .1, z, .28, .26, .9) | ~1: CI(x, y + h - .1, z, .05, .3, 0) }
+
+// -- an end wall: raw boards, and a picture painted on them for whoever comes along the street --
+Party --> Mat("Raw") Extrude(.001) Split(Z) { ~1: EndR | ~1: Ad((Frontage/4 + Storeys*2 + Depth) % 4, scope.x, scope.y, min(scope.x*.66, scope.y*.6)) }
+EndR --> Translate(0, 0, -WallD) Size(scope.x, scope.y, 0) Split(X) { .4: Wall | ~1: EndF | .4: Wall }
+EndF --> Extrude(WallD - .1) I("Wall")
+Ad(i, w, h, u) --> when(i == 3): NIL | else: Split(Z) { ~1: BA(w/2 - u/2, h*.55 - u*.4, -.11, u, u*.8, .03) | ~1: B(w/2 - u*.46, h*.55 - u*.36, -.1, u*.92, u*.72, .04)
+    | ~1: SA(w/2, h*.55 - u*.26, -.045, u*.52, u*.52, i*(3*i - 1)/2) }
+
+// -- openings: a sash in its casing, its blind down here and there --
+Sill --> Extrude(WallD + .1) T(0)
+Jamb --> Extrude(WallD + .05) T(0)
+Hood --> Extrude(.001) Split(Z) { ~1: HoodB | ~1: ST(scope.x/2, scope.y, WallD + .1, scope.x + .1, .24, 9) }
+HoodB --> Size(scope.x, scope.y, 0) Extrude(WallD + .14) A(0)
+Win --> Split(X) { .1: Jamb | ~1: WinC | .1: Jamb }
+WinC --> 26% Extrude(.001) Split(Z) { ~1: WinF | ~1: Blind } | 74% Glazing
+WinF --> Size(scope.x, scope.y, 0) Glazing
+Blind --> Translate(.03, scope.y*.5, WallD - PaneSet - .06) Size(scope.x - .06, scope.y*.49, .02) A(0)
+// a plain one in raw boards
+Back --> Split(Y) { .9: Wall | .1: BackS | 1.5: Glazing | .12: BackS | ~1: Wall }
+BackS --> Extrude(WallD + .06) T(0)
+// shops: glass over a panelled foot, small lights, a board with the trade's picture in gilt
+Shops(p) --> when(scope.x < p): ShopB | else: Repeat(X, p) { ShopB }
+ShopB --> Split(X) { .2: Jamb | ~1: ShopC | .2: Jamb }
+ShopC --> Split(Y) { .6: Panel | .08: Sill | ~1: ShopGlazing | .1: Sill | .45: Glazing | .1: Sill }
+Panel --> Extrude(.001) Split(Z) { ~1: PanB | ~1: BA(.14, .12, WallD - .04, scope.x - .28, scope.y - .24, .05) }
+PanB --> Size(scope.x, scope.y, 0) Extrude(WallD - .02) T(0)
+// the house door: two leaves with etched glass that shows the lamp within, a light over them
+Door --> Split(Y) { 2.35: DoorR | .1: Sill | ~1: Glazing }
+DoorR --> Split(X) { .16: Jamb | ~1: Leaf | ~1: Leaf | .16: Jamb }
+Leaf --> Extrude(.001) Split(Z) { ~1: LeafW | ~1: LeafP | ~1: BA(.12, .15, WallD - .2, scope.x - .24, .6, .03) }
+LeafW --> Size(scope.x, scope.y, 0) Extrude(WallD - .18) Mat("Raw") I("Door")
+LeafP --> Translate(.14, .95, WallD - .19) Size(scope.x - .28, scope.y*.5, .03) Mat("RoomLit") I("Trim")
+
+RowR --> Repeat(X, 2.7) { RowB }
+RowB --> Split(Z) { ~1: Post(0, scope.y) | ~1: FretL(scope.y) | ~1: FretR(scope.x, scope.y) }
+Post(x, h) --> Split(Z) { ~1: B(x - .1, 0, -.1, .2, .9, .2) | ~1: C(x, .9, 0, .085, h - 1.3, .25) | ~1: BA(x - .12, h - .44, -.12, .24, .07, .24)
+    | ~1: B(x - .1, h - .37, -.1, .2, .37, .2) }
+FretL(h) --> Translate(.1, h - .6, 0) Size(.62, .6, 0) A(13)
+FretR(w, h) --> Translate(w - .1, h - .6, 0) Rotate(0, 0, 1, 0) Size(.62, .6, 0) A(13)
+Bars --> Mat("Bars") I("Rail")

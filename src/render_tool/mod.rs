@@ -138,6 +138,8 @@ mod floating;
 // overhaul guard and census (#1575) and to the street buildings' check
 // (#1598).
 pub(crate) use floating::free_parts;
+#[cfg(test)]
+pub(crate) use floating::plan_reach;
 mod first_view;
 mod generator_file;
 mod gif;

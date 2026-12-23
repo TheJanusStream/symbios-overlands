@@ -1,0 +1,67 @@
+
+// The robot garage (#972): see parking_stack.rs for the building and
+// street_market.cga and its sisters for the shapes and openings read ahead
+// of these rules, towers.cga for the frame. Its lot is 16.9 m by 14.9 m.
+//
+// An open rack of red steel, a car in every cell with its lights to the
+// street, beside a petrol tower with the lift. Fl is a cell's height.
+
+const Fl = 2.95
+
+Whole --> Extrude(.001) Split(Z) { ~1:Core(.4,-1.6,3.4,7.4) | ~1:Ground | ~1:Rack | ~1:Lift | ~1:Roof1 }
+
+// -- the tower with the machines, and somebody's flat on its head --
+Core(x,z,w,d) --> Split(Z) { ~1:CoreW(x,z,w,d) | ~1:BR(x-.1,15.6,z-d-.1,w+.2,.24,d+.2) | ~1:BE(x-.2,19.5,z-d-.2,w+.4,.24,d+.4) | ~1:Tank(x+1.7,19.74,z-2.2) | ~1:Garden(x+.2,19.74,z-7,3,2.4) | ~1:Mast(x+3,19.74,z-.5,5) | ~1:Pipes(x+.4,.02,z-d-.19,16) }
+CoreW(x,z,w,d) --> Mat("Petrol") Translate(x,0,z-d) Size(w,19.5,d) Comp(Faces) { Back: CoreF | Front: CoreR | Left: CoreS | Right: CoreT | Top: NIL | Bottom: NIL }
+CoreF --> Translate(0,0,-WallD) Split(X) { WallD: NIL | ~1:Wall | 1.2: CoreD | .3: Wall | WallD: NIL }
+CoreD --> Split(Y) { .4: Step | 2.2: Leaf | .14: Hood | 1.1: Wall | ~1:Lofts }
+Lofts --> Repeat(Y,Fl) { LoftW }
+LoftW --> Split(Y) { .8: Wall | .1: Sill | 1.4: Glazing | ~1:Wall }
+CoreR --> Translate(0,0,-WallD) Split(X) { WallD: NIL | ~1:Wall | 1.3: CoreV | ~1:Wall | WallD: NIL }
+CoreV --> Split(Y) { 3.8: Wall | ~1:Lofts }
+CoreT --> Translate(0,0,-WallD) Wall
+CoreS --> Translate(0,0,-WallD) Split(X) { 1: Wall | ~1:CoreV | 1.6: Wall | ~1:CoreV | 1: Wall }
+
+// -- the ground storey: the gate to the lift, a cookshop --
+Ground --> Mat("Rose") Translate(4,0,-14.3) Size(12.4,3.5,12.9) Comp(Faces) { Back: GrF | Front: GrR | Left: GrS | Right: GrS | Top: NIL | Bottom: NIL }
+GrF --> Translate(0,0,-WallD) Split(X) { WallD: NIL | 4.4: ShopB | .4: Wall | ~1:GateB | .4: Wall | 3: GateB | WallD: NIL }
+GateB --> Split(Y) { .05: Panel | 2.8: Roll | .3: Hood | ~1:Wall }
+Roll --> Extrude(WallD-.16) Mat("RibY") I("Door")
+GrR --> Translate(0,0,-WallD) Split(X) { WallD: NIL | ~1:GrW | WallD: NIL }
+GrS --> Translate(0,0,-WallD) Split(X) { .8: Wall | ~1:GrW | .8: Wall }
+GrW --> Repeat(X,3) { GrB }
+GrB --> Split(X) { ~1:Wall | 1.5: GrO | ~1:Wall }
+GrO --> Split(Y) { 1.2: Wall | .12: Sill | 1.3: Glazing | .14: Hood | ~1:Wall }
+
+// -- the rack: decks, posts, braces, and what stands in it --
+Rack --> Split(Z) { ~1:Decks | ~1:PostsX(-.75) | ~1:PostsX(-7.35) | ~1:PostsX(-14.2) | ~1:Cells(0,-1.1) | ~1:Cells(3,-8) | ~1:Strips }
+Decks --> Translate(3.9,3.5,-14.4) Size(12.6,Fl*5,13.8) Repeat(Y,Fl) { DeckS }
+DeckS --> Size(scope.x,.24,scope.z) Mat("Stone") I("Trim")
+PostsX(z) --> Translate(3.95,3.53,z) Size(12.5,Fl*4,.001) Split(X) { 3.05: PostR(1) | 3.05: PostR(0) | 3.05: PostR(0) | 3.05: PostR(1) | ~1:PostR(2) }
+PostR(k) --> when(k == 2): PostC | else: Split(Z) { ~1:PostC | ~1:Brace(k) }
+PostC --> BR(0,0,-.12,.24,scope.y,.24)
+Brace(k) --> when(k == 1): Repeat(Y,Fl*2) { BraceB } | else: Translate(0,Fl-.3,0) Repeat(Y,Fl) { BeamB }
+BraceB --> Split(Z) { ~1:RI(.24,.3,.05,scope.x,scope.y,.05,.05) | ~1:RI(scope.x,.3,.05,.24,scope.y,.05,.05) }
+BeamB --> BI(.2,0,-.05,scope.x-.2,.08,.1)
+Strips --> Translate(4.2,3.5+Fl-.06,-1.2) Size(12,Fl*4,.001) Repeat(Y,Fl) { Strip }
+Strip --> Mat("RoomLit") B(0,0,0,12,.07,.12)
+Cells(s,z) --> Translate(4.2,3.72,z) Size(12.2,Fl*4,.001) Repeat(Y,Fl) { CellR(s) }
+CellR(s) --> CellS(s+split.i)
+CellS(j) --> Repeat(X,3.05) { CellT(j) }
+CellT(j) --> CellU((split.i*3+j*2)%7)
+CellU(c) --> when(c == 6): NIL | else: Car(c%5,scope.x/2,0)
+// a car, its nose to the street
+Car(c,x,y) --> Split(Z) { ~1:CarP(c,x,y) | ~1:CarG(x,y) | ~1:CarL(x,y) | ~1:BI(x-.95,y,-1.35,1.9,.56,.66) | ~1:BI(x-.95,y,-4.1,1.9,.56,.66) }
+CarP(c,x,y) --> when(c == 0): Mat("Red") CarB(x,y) | when(c == 1): Mat("Yellow") CarB(x,y) | when(c == 2): Mat("Mint") CarB(x,y) | when(c == 3): Mat("Cream") CarB(x,y) | else: Mat("Enamel") CarB(x,y)
+CarB(x,y) --> Split(Z) { ~1:B(x-.9,y+.24,-4.6,1.8,.52,4.5) | ~1:B(x-.82,y+.7,-4.3,1.64,.16,3.9) | ~1:B(x-.66,y+1.32,-3.5,1.32,.09,1.9) }
+CarG(x,y) --> Mat("Black") Translate(x-.78,y+.8,-3.85) Size(1.56,.6,2.6) Taper(.22) I("Trim")
+CarL(x,y) --> Mat("ShopLit") Split(Z) { ~1:B(x-.8,y+.5,-.14,.42,.14,.08) | ~1:B(x+.38,y+.5,-.14,.42,.14,.08) }
+
+// -- the lift: two rails up the front of the tower, a car on its way --
+Lift --> Split(Z) { ~1:BY(.5,.02,-.55,.2,19,.24) | ~1:BY(3.5,.02,-.55,.2,19,.24) | ~1:BY(.42,18.9,-1.7,3.36,.3,1.5) | ~1:Rungs | ~1:BY(.45,9.3,-1.6,3.3,.2,1.7) | ~1:Cage | ~1:RI(1.2,11.4,-.8,1.2,18.9,-.8,.04) | ~1:RI(3,11.4,-.8,3,18.9,-.8,.04) }
+Rungs --> Translate(.6,3.6,-.5) Size(3,15,.001) Repeat(Y,1.9) { Rung }
+Rung --> BI(0,0,0,3,.09,.09)
+Cage --> Translate(2.1,9.5,-.9) Rotate(1,0,1,0) Translate(0,0,2.3) Car(0,0,0)
+
+// -- the top deck: cars in the sun, and people who would rather have a garden --
+Roof1 --> Translate(0,3.74+Fl*4,0) Split(Z) { ~1:Car(1,5.8,0) | ~1:Car(3,11.9,0) | ~1:RlX(4.05,0,-.7,12.3) | ~1:RlX(4.05,0,-14.25,12.3) | ~1:RlZ(16.35,0,-.7,13.5) | ~1:Garden(9.4,0,-13.2,5.6,2.8) | ~1:Hut(4.6,0,-13.4,3.8) | ~1:Row(4.2,2.6,-6.9,12,1.5,.2) | ~1:RI(4.2,0,-6.9,4.2,2.6,-6.9,.05) | ~1:RI(16.2,0,-6.9,16.2,2.6,-6.9,.05) }

@@ -1,0 +1,6 @@
+// A roof's slope as a quilt of ribbed sheets, a by a*1.2 each: read after
+// street_patched.cga by the buildings that name it (street_patched.rs).
+
+Shin(a) --> Repeat(Y, a) { ShinR(a) }
+ShinR(a) --> Repeat(X, a*1.2) { ShinP }
+ShinP --> 22% Mat("TinT") I("Roof") | 17% Mat("TinS") I("Roof") | 18% Mat("TinC") I("Roof") | 18% Mat("TinB") I("Roof") | 9% Mat("Denim") I("Roof") | 16% Mat("Rust") I("Roof")
