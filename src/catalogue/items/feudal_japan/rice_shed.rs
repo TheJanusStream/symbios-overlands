@@ -1,19 +1,19 @@
-//! Rice shed - a Feudal-Japan *poor* secondary. A raised storehouse
-//! (takakura): a small timber granary lifted on four posts with rat-guard
-//! discs, a thatch roof, and a notched-log ladder. Keeps the harvest dry
-//! and out of reach beside the [`minka`](super::minka).
+//! Rice shed - a poor Feudal-Japan secondary (#972). A hamlet's granary: a
+//! box of silvered boards high on four posts, a round board on each against
+//! the rats, a steep mossy straw roof with crossed poles, and the last
+//! sheaves hung out to dry.
 
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, cylinder_tapered, footing, id_quat, prim, quat_x, solid,
+    bind, cut_round, drum, firm, footing, jitter, limb, nest, slab,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    PLASTER_WHITE, STONE_GREY, THATCH_STRAW, TIMBER_BROWN, TIMBER_DARK, plaster, stone, thatch,
-    timber,
-};
+use super::coats::Coat;
+use super::garden::rock;
+use super::joinery::{column, set, straw_rope, timber_frame};
+use super::roofs::{Crest, Ends, Roof, Skin, bar};
 
 pub struct RiceShed;
 
@@ -25,7 +25,7 @@ impl CatalogueEntry for RiceShed {
         "Rice Shed"
     }
     fn description(&self) -> &'static str {
-        "Raised timber granary on stilts with rat-guards under a thatch roof."
+        "Granary of silvered boards on four rat-guarded posts under a steep mossy straw roof."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -52,89 +52,205 @@ impl CatalogueEntry for RiceShed {
     }
 }
 
+/// The floor of the box and the top of its walls; half its walls' sides.
+const FLOOR: f32 = 1.72;
+const HEAD: f32 = 3.32;
+const HALF: [f32; 2] = [1.32, 0.98];
+
 fn build_tree() -> Generator {
-    let post_h = 2.0;
-    let box_y = post_h + 1.0;
-
-    let mut prims = vec![
-        // Stone pad - the root.
-        prim(
-            solid(cuboid_tapered([3.4, 0.3, 2.8], 0.0, stone(STONE_GREY))),
-            [0.0, 0.15, 0.0],
-            id_quat(),
-        ),
-    ];
-
-    // Four posts with rat-guard discs.
-    for (sx, sz) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-        let x = sx * 1.2;
-        let z = sz * 0.9;
-        prims.push(prim(
-            solid(cylinder_tapered(0.14, post_h, 8, 0.0, timber(TIMBER_DARK))),
-            [x, 0.3 + post_h * 0.5, z],
-            id_quat(),
+    let root = firm(slab([3.3, 0.30, 2.7], [0.0, 0.05, 0.0], Coat::Granite));
+    let mut parts = vec![footing(3.3, 2.7, [0.0, 0.0], 4.0)];
+    let mut plain = Vec::new();
+    for (i, (x, z)) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+        .into_iter()
+        .enumerate()
+    {
+        let at = [x * 1.08, z * 0.76];
+        parts.push(rock(
+            [at[0], 0.20, at[1]],
+            [0.25, 0.13, 0.24],
+            i as f32,
+            Coat::Stone,
         ));
-        prims.push(prim(
-            solid(cylinder_tapered(0.4, 0.12, 12, 0.1, timber(TIMBER_BROWN))),
-            [x, 0.3 + post_h, z],
-            id_quat(),
-        ));
-    }
-
-    // Raised granary body.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [3.0, 2.0, 2.4],
-            0.05,
-            plaster(PLASTER_WHITE),
-        )),
-        [0.0, box_y, 0.0],
-        id_quat(),
-    ));
-    // Timber corner battens.
-    for (sx, sz) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.2, 2.0, 0.2], 0.0, timber(TIMBER_DARK))),
-            [sx * 1.45, box_y, sz * 1.15],
-            id_quat(),
+        parts.push(column(at, [0.25, FLOOR], 0.115, Coat::SilverPlain));
+        // The rats' board, a little out of true.
+        parts.push(cut_round(
+            &[
+                (0.0, 0.0),
+                (0.40, 0.0),
+                (0.42, 0.035),
+                (0.30, 0.075),
+                (0.0, 0.085),
+            ],
+            16,
+            [at[0], FLOOR - 0.24, at[1]],
+            Coat::CypressEdge,
         ));
     }
-
-    // Small raised granary door on the −Z front (hero face), reached by the
-    // ladder.
-    prims.push(prim(
-        solid(cuboid_tapered([0.9, 1.0, 0.15], 0.0, timber(TIMBER_DARK))),
-        [0.0, box_y - 0.4, -1.28],
-        id_quat(),
-    ));
-
-    // Steep pyramidal thatch roof.
-    prims.push(prim(
-        solid(cuboid_tapered([3.8, 1.9, 3.2], 0.7, thatch(THATCH_STRAW))),
-        [0.0, box_y + 1.95, 0.0],
-        id_quat(),
-    ));
-
-    // Notched-log ladder leaning against the front door.
-    prims.push(prim(
-        solid(cylinder_tapered(0.1, 2.8, 6, 0.0, timber(TIMBER_BROWN))),
-        [0.0, box_y - 0.7, -1.7],
-        quat_x(-0.4),
-    ));
-
-    // Buried footing under the stone pad.
-    prims.push(footing(3.4, 2.8, [0.0, 0.0], 4.0));
-
-    assemble(prims)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&RiceShed.build(""), "rice_shed");
+    for z in [-0.76, 0.76] {
+        plain.push(slab(
+            [2.95, 0.17, 0.17],
+            [0.0, FLOOR - 0.075, z],
+            Coat::CedarPlain,
+        ));
     }
+    for x in [-1.08, 0.0, 1.08] {
+        plain.push(slab(
+            [0.15, 0.14, 2.35],
+            [x, FLOOR + 0.07, 0.0],
+            Coat::CedarPlain,
+        ));
+    }
+    // The box, of boards laid flat, its frame outside.
+    let high = HEAD + 0.15 - FLOOR - 0.12;
+    parts.push(firm(slab(
+        [2.0 * HALF[0], high, 2.0 * HALF[1]],
+        [0.0, FLOOR + 0.12 + high / 2.0, 0.0],
+        Coat::Silver(0.17),
+    )));
+    plain.extend(timber_frame(
+        HALF,
+        [FLOOR + 0.10, HEAD + 0.1],
+        [3, 2],
+        &[FLOOR + 0.19, HEAD - 0.02],
+        0.12,
+        Coat::CedarPlain,
+    ));
+    // The hatch in the front with its bar, and a paper charm on it.
+    let z = -HALF[1] - 0.035;
+    plain.push(slab(
+        [0.80, 0.98, 0.06],
+        [0.0, FLOOR + 0.72, z],
+        Coat::HinokiPlain,
+    ));
+    for x in [-0.28, 0.0, 0.28] {
+        plain.push(slab(
+            [0.03, 0.96, 0.03],
+            [x, FLOOR + 0.72, z - 0.03],
+            Coat::CedarPlain,
+        ));
+    }
+    plain.push(slab(
+        [1.02, 0.085, 0.085],
+        [0.0, FLOOR + 0.62, z - 0.075],
+        Coat::CedarPlain,
+    ));
+    plain.push(slab(
+        [0.15, 0.34, 0.012],
+        [0.13, FLOOR + 0.98, z - 0.05],
+        Coat::White,
+    ));
+    plain.push(slab(
+        [0.07, 0.07, 0.014],
+        [0.13, FLOOR + 1.06, z - 0.055],
+        Coat::Vermilion,
+    ));
+    plain.push(slab(
+        [0.022, 0.16, 0.014],
+        [0.13, FLOOR + 0.93, z - 0.055],
+        Coat::Cord,
+    ));
+    // The ladder: a log with notches cut into it, leaning on the sill.
+    parts.push(limb(
+        &[
+            [0.42, 0.12, -2.05, 0.12],
+            [0.40, 1.0, -1.55, 0.105],
+            [0.38, FLOOR + 0.35, -1.10, 0.09],
+        ],
+        [8, 2],
+        Coat::SilverPlain,
+    ));
+    for k in 0..6 {
+        let t = (k as f32 + 0.6) / 6.0;
+        let (y, z) = (0.12 + 1.85 * t, -2.05 + 0.98 * t);
+        plain.push(slab(
+            [0.26, 0.035, 0.13],
+            [0.405, y, z - 0.075],
+            Coat::HinokiPlain,
+        ));
+    }
+    // The last sheaves of the year hang from a cane along the front, drying.
+    for x0 in [-1.32_f32, 0.78] {
+        for i in 0..3 {
+            let x = x0 + 0.26 * i as f32;
+            let long = 0.62 + 0.05 * jitter(i, 4);
+            let y = HEAD - 0.62;
+            parts.push(limb(
+                &[
+                    [x, y + 0.04, -1.24, 0.035],
+                    [x, y - 0.10, -1.25, 0.042],
+                    [x + 0.01, y - long * 0.7, -1.27, 0.105],
+                    [x + 0.02, y - long, -1.28, 0.050],
+                ],
+                [8, 2],
+                Coat::StrawPlain,
+            ));
+        }
+    }
+    plain.push(bar(
+        [-1.55, HEAD - 0.26, -1.24],
+        [1.55, HEAD - 0.25, -1.24],
+        [0.05, 0.05],
+        Coat::OldBamboo,
+    ));
+    for x in [-1.40, 1.40] {
+        plain.push(bar(
+            [x, HEAD - 0.25, -1.27],
+            [x, HEAD - 0.12, -0.90],
+            [0.05, 0.05],
+            Coat::SilverPlain,
+        ));
+    }
+    // A hoe and a straw hat left against a post.
+    plain.push(bar(
+        [1.42, 0.18, -0.98],
+        [1.22, 1.52, -0.90],
+        [0.036, 0.036],
+        Coat::HinokiPlain,
+    ));
+    plain.push(bar(
+        [1.44, 0.23, -0.98],
+        [1.36, 0.20, -1.24],
+        [0.15, 0.022],
+        Coat::Iron,
+    ));
+    parts.extend(bind(plain));
+    let mut hat = cut_round(
+        &[
+            (0.0, 0.17),
+            (0.05, 0.16),
+            (0.27, 0.0),
+            (0.25, 0.0),
+            (0.0, 0.13),
+        ],
+        14,
+        [-1.08, 0.98, -0.89],
+        Coat::StrawPlain,
+    );
+    hat.transform.rotation = crate::catalogue::items::util::quat_x(-1.35);
+    parts.push(hat);
+    parts.push(drum(0.03, 0.10, 6, [-1.08, 1.05, -0.84], Coat::CedarPlain));
+    parts.extend(set(
+        straw_rope([-0.62, 0.0, 0.0], [0.62, 0.0, 0.0], [0.09, 0.05], 3),
+        [0.0, FLOOR + 1.27, -HALF[1] - 0.12],
+        0.0,
+    ));
+    parts.push(
+        Roof {
+            half: [2.02, 1.72],
+            run: 1.72,
+            rise: 1.75,
+            straight: 0.86,
+            ends: Ends::Gablet(0.92, 0.30),
+            lift: 0.20,
+            reach: 1.3,
+            over: 0.62,
+            skin: Skin::OldStraw,
+            frame: Coat::CedarPlain,
+            tips: Coat::SilverPlain,
+            crest: Crest::Poles,
+        }
+        .on([0.0, HEAD, 0.0]),
+    );
+    nest(root, parts)
 }

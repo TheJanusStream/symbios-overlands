@@ -1,32 +1,22 @@
-//! Campus gateway - the Civic/Campus bespoke social gate (#753). A
-//! collegiate propylaeum: two dressed-stone piers on marble plinths flank
-//! the walk-through, a marble architrave and pedimented gable span the top,
-//! a verdigris copper wreath crest faces the quad and a warm lit nameplate
-//! reads over the opening. Warm lantern globes crown the piers and a lit
-//! sill lines the threshold. The neutral placeholder gate ([`super::super`]'s
-//! `social_gateway`) is retired for this theme in its favour.
+//! The gate of the university town (#972).
 //!
-//! The only functional element is the single [`GeneratorKind::Gateway`] zone
-//! child between the piers - walking into it opens the destination picker.
-//! Everything else is themed set-dressing framing that opening, authored in
-//! one flat ground-relative frame via [`assemble`], which reparents every
-//! piece under the base slab.
+//! `civic_gate.cga` builds it: two brick piers banded with limestone, each
+//! under a copper dome, a lintel between them, and over it a round gable with
+//! a blue clock to each side; iron gates with gilt points stand open. On the
+//! gable sits the university's gilt owl, a lantern hangs on each pier, and
+//! leaves blow through. The veil's edges lie 4 cm deep in the piers, the
+//! lintel and the sill.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
-use std::f32::consts::FRAC_PI_2;
-
-use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, cuboid_tapered_xz, cylinder_tapered, footing, glow, id_quat, prim,
-    quat_x, solid, sphere, torus,
-};
+use crate::catalogue::items::util::{carried, firm, id_quat, limb, prim, quat_y, slab};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Generator, GeneratorKind};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    COPPER_VERDIGRIS, LAMP_WARM, MARBLE_WHITE, STONE_PALE, WINDOW_WARM, copper, fx, marble,
-    painted, stone,
-};
+use super::coats::Coat;
+use super::emblems::{fallen, lantern, owl};
+use super::fx;
+use super::halls::{FLOOR, on_flags, pumpkins, raised};
+use super::street_college::college_rules;
 
 pub struct CivicCampusGateway;
 
@@ -38,7 +28,7 @@ impl CatalogueEntry for CivicCampusGateway {
         "Campus Gateway"
     }
     fn description(&self) -> &'static str {
-        "Neoclassical campus gate: two stone piers under a pedimented marble lintel, a copper crest and a warm lit nameplate over the walk-through."
+        "Brick campus gate: two piers under copper domes, a clock in the gable, a gilt owl over open iron gates."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Gateway
@@ -61,232 +51,96 @@ impl CatalogueEntry for CivicCampusGateway {
     }
 }
 
-/// How far either side of the middle the lanterns stand on the architrave
-/// (m): near its ends (it spans 2.4 either way), clear of all but the foot
-/// of the pediment's slope.
-const LANTERN_X: f32 = 2.2;
+/// The gate's lot (m).
+const LOT: [f32; 2] = [5.4, 2.0];
 
-/// One gate pier at `x`, standing on `base_y` (the slab top): a marble plinth
-/// foot, a dressed stone ashlar shaft and a marble cornice cap - the solid
-/// support, echoing the town-hall portico's stone-and-marble register. Its
-/// lantern stands over it on the architrave ([`corner_lantern`]).
-fn gate_pier(x: f32, base_y: f32) -> Vec<Generator> {
-    let foot_h = 0.4_f32;
-    let shaft_h = 3.2_f32;
-    let cap_h = 0.34_f32;
-    let foot_top = base_y + foot_h;
-    let shaft_top = foot_top + shaft_h;
-    vec![
-        // Marble plinth foot, oversailing the shaft so its base is not flush.
-        prim(
-            solid(cuboid_tapered(
-                [0.98, foot_h, 0.98],
-                0.0,
-                marble(MARBLE_WHITE),
-            )),
-            [x, base_y + foot_h * 0.5, 0.0],
-            id_quat(),
-        ),
-        // Dressed stone ashlar shaft, lightly tapered so it reads as masonry.
-        prim(
-            solid(cuboid_tapered(
-                [0.72, shaft_h, 0.72],
-                0.04,
-                stone(STONE_PALE),
-            )),
-            [x, foot_top + shaft_h * 0.5, 0.0],
-            id_quat(),
-        ),
-        // Marble cornice cap, proud of the shaft on every side.
-        prim(
-            solid(cuboid_tapered(
-                [0.96, cap_h, 0.96],
-                0.0,
-                marble(MARBLE_WHITE),
-            )),
-            [x, shaft_top + cap_h * 0.5, 0.0],
-            id_quat(),
-        ),
-    ]
-}
+const RULES: &str = college_rules!("street_signs.cga", "hall_turned.cga", "civic_gate.cga");
 
-/// A warm copper lantern crown at `x`, standing on `top` - a corner of the
-/// architrave, over a pier. Its globe is emissive trim the ruin pass darkens.
-///
-/// It stood on the pier's own cap until #1927, under the architrave that
-/// spans both caps, where it and its light were buried in the beam: the
-/// gate showed no lamp at all beside the pools its lanterns lit.
-fn corner_lantern(x: f32, top: f32) -> Vec<Generator> {
-    vec![
-        // Verdigris copper lantern base.
-        prim(
-            solid(cuboid_tapered(
-                [0.3, 0.32, 0.3],
-                0.1,
-                copper(COPPER_VERDIGRIS),
-            )),
-            [x, top + 0.16, 0.0],
-            id_quat(),
-        ),
-        // Warm lit globe - emissive trim.
-        lit(
-            prim(
-                sphere(0.16, 3, glow(LAMP_WARM, 3.0)),
-                [x, top + 0.44, 0.0],
-                id_quat(),
-            ),
-            Lamp::Bulb { over: 5.2 },
-        ),
-        // Copper finial spike.
-        prim(
-            solid(cylinder_tapered(
-                0.06,
-                0.28,
-                8,
-                0.9,
-                copper(COPPER_VERDIGRIS),
-            )),
-            [x, top + 0.74, 0.0],
-            id_quat(),
-        ),
-    ]
-}
+/// The opening: its half width between the limestone jambs, its sill and its
+/// lintel (m), and how deep the veil's edges lie in them.
+const HALF: f32 = 1.45;
+const SILL: f32 = 0.26;
+const LINTEL: f32 = 4.2;
+const BED: f32 = 0.05;
 
 fn build_tree() -> Generator {
-    let base_h = 0.3_f32;
-    let base_y = base_h; // slab top; piers stand here.
-    let pier_x = 1.9_f32;
-    let cap_top = base_y + 0.4 + 3.2 + 0.34; // matches gate_pier internals.
-
-    // Marble forecourt stylobate - the flat-base root. Never tilt a root:
-    // every child would spin with it.
-    let mut prims = vec![prim(
-        solid(cuboid_tapered(
-            [5.4, base_h, 2.4],
-            0.0,
-            marble(MARBLE_WHITE),
+    let mut parts = vec![
+        raised(RULES, LOT, 1),
+        prim(
+            GeneratorKind::Gateway {
+                size: Fp3([2.0 * (HALF + BED), LINTEL - SILL + 2.0 * BED, 0.72]),
+            },
+            [0.0, (SILL + LINTEL) / 2.0, 0.0],
+            id_quat(),
+        ),
+        firm(slab(
+            [3.24, 0.24, 1.5],
+            [0.0, SILL - 0.12, 0.0],
+            Coat::Stone,
         )),
-        [0.0, base_h * 0.5, 0.0],
-        id_quat(),
-    )];
-    // Buried plinth so a terrain-snapped gate shows stone, not daylight, on a
-    // downhill edge. Its depth is sized to the drop this footprint spans
-    // rather than picked by eye (#1009).
-    prims.push(footing(5.4, 2.4, [0.0, 0.0], 3.5));
-
-    // Two piers flanking the ~2.6 m walk-through.
-    for x in [-pier_x, pier_x] {
-        prims.extend(gate_pier(x, base_y));
-    }
-
-    // Marble architrave beam spanning both cap tops.
-    let arch_bot = cap_top;
-    prims.push(prim(
-        solid(cuboid_tapered([4.8, 0.5, 0.95], 0.0, marble(MARBLE_WHITE))),
-        [0.0, arch_bot + 0.25, 0.0],
-        id_quat(),
-    ));
-    // Triangular pediment gable over the architrave - pinch the front X width
-    // to an apex ridge, keep the full depth (a pediment, not a hipped pyramid).
-    let arch_top = arch_bot + 0.5;
-    // A lantern at each end of the architrave, where an acroterion stands,
-    // seated a little into the foot of the pediment's slope.
-    for x in [-LANTERN_X, LANTERN_X] {
-        prims.extend(corner_lantern(x, arch_top));
-    }
-    prims.push(prim(
-        solid(cuboid_tapered_xz(
-            [4.8, 1.1, 0.95],
-            [0.99, 0.0],
-            marble(MARBLE_WHITE),
+        firm(slab(
+            [3.04, 0.42, 1.0],
+            [0.0, LINTEL + 0.21, 0.0],
+            Coat::Stone,
         )),
-        [0.0, arch_top + 0.55, 0.0],
-        id_quat(),
-    ));
-
-    // Copper wreath crest in the pediment tympanum, facing the -Z front - the
-    // campus emblem, so the gate MEANS a gate and not a plain arch.
-    let ped_front = -0.95 * 0.5 - 0.03;
-    prims.push(prim(
-        cylinder_tapered(0.28, 0.1, 16, 0.0, painted([0.66, 0.54, 0.26])),
-        [0.0, arch_top + 0.36, ped_front + 0.02],
-        quat_x(FRAC_PI_2),
-    ));
-    prims.push(prim(
-        torus(0.06, 0.4, copper(COPPER_VERDIGRIS)),
-        [0.0, arch_top + 0.36, ped_front],
-        quat_x(FRAC_PI_2),
-    ));
-
-    // Brass nameplate mounted under the architrave on the -Z front, standing
-    // proud of the pier caps.
-    let name_z = -0.5_f32;
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [3.0, 0.44, 0.1],
-            0.0,
-            painted([0.66, 0.54, 0.26]),
-        )),
-        [0.0, arch_bot - 0.22, name_z],
-        id_quat(),
-    ));
-    // Warm lit inscription channel proud of the brass plate - a thin lit strip
-    // (low strength: it reads as warm lettering, not a white lightbox).
-    prims.push(prim(
-        cuboid_tapered([2.7, 0.18, 0.05], 0.0, glow(WINDOW_WARM, 2.0)),
-        [0.0, arch_bot - 0.22, name_z - 0.06],
-        id_quat(),
-    ));
-
-    // Lit threshold sill lining the front of the opening - a warm line the
-    // visitor crosses stepping into the zone. Thin trim, so it can run warm.
-    prims.push(prim(
-        cuboid_tapered([2.6, 0.1, 0.16], 0.0, glow(LAMP_WARM, 2.4)),
-        [0.0, base_y + 0.06, -0.3],
-        id_quat(),
-    ));
-
-    // A lazy drift of seed-fluff out front - signature life on the quad.
-    prims.push(fx::seed_drift([0.0, 1.4, -3.2], 0x0C1F_6A73));
-
-    // The walk-in zone between the piers: floor at the slab top, headroom to
-    // just under the architrave.
-    prims.push(prim(
-        // Fitted to the opening (#1006): the veil spans the mouth and
-        // buries its edges in jamb, lintel and threshold, so no cuboid
-        // edge shows. Measured by `catalogue::items::gateway_fit`.
-        GeneratorKind::Gateway {
-            size: Fp3([3.16, 4.02, 0.72]),
-        },
-        [0.0, 2.27, 0.0],
-        id_quat(),
-    ));
-
-    let mut root = assemble(prims);
-    // Signature life: a calm airy quad bed at the gate.
-    root.audio = fx::campus_calm();
-    root
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&CivicCampusGateway.build(""), "civic_campus_gateway");
+        fx::leaf_drift([0.0, 2.4, -2.4], 0x0C1F_6A73),
+    ];
+    for e in [-1.0_f32, 1.0] {
+        parts.push(firm(slab(
+            [0.15, LINTEL - SILL + 0.04, 0.9],
+            [e * (HALF + 0.075), (SILL + LINTEL) / 2.0, 0.0],
+            Coat::Stone,
+        )));
     }
-
-    /// The functional zone must survive assembly - a gateway without its
-    /// `GeneratorKind::Gateway` child is furniture, not a gate.
-    #[test]
-    fn build_carries_exactly_one_gateway_zone() {
-        let g = CivicCampusGateway.build("");
-        fn count_zones(node: &Generator) -> usize {
-            let own = matches!(node.kind, GeneratorKind::Gateway { .. }) as usize;
-            own + node.children.iter().map(count_zones).sum::<usize>()
-        }
-        assert_eq!(count_zones(&g), 1);
+    parts.extend(carried(
+        owl(Coat::Gilt, Coat::Stone),
+        [0.0, 6.55, 0.0],
+        id_quat(),
+        0.95,
+    ));
+    for e in [-1.0_f32, 1.0] {
+        let x = e * 2.1;
+        // A lantern before each pier, under a scrolled bracket.
+        parts.push(limb(
+            &[
+                [x, 3.30, -0.60, 0.024],
+                [x, 3.72, -0.74, 0.022],
+                [x, 3.84, -0.98, 0.020],
+                [x, 3.70, -1.08, 0.020],
+            ],
+            [8, 4],
+            Coat::Iron,
+        ));
+        parts.extend(carried(
+            lantern(Coat::Iron, Some(2.9)),
+            [x, 2.92, -1.08],
+            id_quat(),
+            1.2,
+        ));
+        // The university's owl in stone on each pier's front.
+        parts.extend(carried(
+            owl(Coat::Stone, Coat::Gilt),
+            [x, 2.02, -0.60],
+            quat_y(0.0),
+            0.62,
+        ));
     }
+    parts.extend(pumpkins(&[
+        ([2.62, FLOOR, -1.02], 0.21),
+        ([2.22, FLOOR, -1.18], 0.14),
+    ]));
+    parts.extend(fallen(
+        &[
+            [-0.7, SILL, -0.5],
+            [0.9, SILL, 0.4],
+            [0.3, FLOOR, -1.2],
+            [-1.0, FLOOR, -1.25],
+            [1.8, FLOOR, 1.1],
+            [-2.6, FLOOR, 1.0],
+        ],
+        1,
+    ));
+    let mut gate = on_flags([6.2, 2.9], [0.0, 0.0], 3.5, parts);
+    gate.audio = fx::campus_calm();
+    gate
 }

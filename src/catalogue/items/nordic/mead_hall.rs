@@ -1,30 +1,27 @@
-//! Mead hall - the Nordic landmark. A long timber-staved hall on a dressed
-//! stone footing under a steep thatched gable roof, ridged end-to-end and
-//! crowned at each gable by a carved dragon-head finial on crossed
-//! bargeboards. A roof louver breathes hearth smoke and the great timbers
-//! moan in the wind; the long shore-facing wall carries the carved door and
-//! firelit windows. ~22 m long, so it anchors the steading and reads as the
-//! chieftain's seat from across the home region.
-//!
-//! Primitive-built (see [`crate::catalogue::items::util`]); authored in one
-//! flat ground-relative frame via [`assemble`], which reparents every piece
-//! under the stone footing.
+//! Mead hall - the Nordic landmark. A long house that bows out like a ship:
+//! its ridge rises to the middle as a keel does, raking posts prop its eaves
+//! from outside, shields hang between them. Before the door a carved porch
+//! between two fires; beasts rear from both ends of the ridge and cross over
+//! every gable, and the hearths' smoke goes up through the louvre.
 
+use std::f32::consts::{FRAC_PI_2, PI};
+
+use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
-    assemble, attach, cuboid_tapered, cuboid_tapered_xz, footing, glow, id_quat, prim, quat_x,
-    solid,
+    attach, carried, cushion, drum, firm, footing, id_quat, nest, quat_y, slab, thrown, turning,
+    windblown, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    DRAGON_EYE, FIRE_ORANGE, STONE_GREY, THATCH_STRAW, WOOD_DARK, WOOD_WARM, dragon_head, fx,
-    gable_roof, stone, thatch, timber,
-};
-
-/// Warm window light, a touch deeper than the hearth glow.
-const HALL_LIGHT: [f32; 3] = [1.0, 0.66, 0.28];
+use super::arms::{fire_bowl, shields_of, torch};
+use super::beasts::{DARK, HONEYED};
+use super::carving::{Carving, joined};
+use super::coats::Coat;
+use super::fx;
+use super::hall::{Dress, Hall, door, windows};
+use super::roofs::{Gable, beam, gilt_vane, louvre, pennant, pole};
 
 pub struct MeadHall;
 
@@ -36,7 +33,7 @@ impl CatalogueEntry for MeadHall {
         "Mead Hall"
     }
     fn description(&self) -> &'static str {
-        "Long timber hall under a steep thatch roof, gables carved with dragon heads."
+        "Bow-walled hall under a keel-curved scale roof, beasts on its ridge, shields and fires at its carved porch."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Landmark
@@ -59,209 +56,342 @@ impl CatalogueEntry for MeadHall {
     }
 }
 
-fn build_tree() -> Generator {
-    let l = 22.0_f32; // length (X) - ridge runs this way
-    let w = 8.0_f32; // width (Z)
-    let foot_h = 0.6;
-    let wall_h = 3.6;
-    let wall_top = foot_h + wall_h;
-    let roof_h = 5.0; // steep thatch
-    let ridge_y = wall_top + roof_h;
-    let eave = 1.0; // roof overhang each side
+const HALL: Hall = Hall {
+    long: 17.6,
+    end: 2.55,
+    bow: 1.15,
+    foot: 0.60,
+    wall: 2.85,
+    steep: 1.42,
+    eave: 0.80,
+    past: 0.75,
+};
+/// The porch's front, half its width, and its ridge.
+const PORCH: f32 = -6.35;
+const PORCH_HALF: f32 = 1.62;
+const PORCH_EAVES: f32 = 3.35;
+const PORCH_RIDGE: f32 = 6.20;
 
-    let mut prims = vec![
-        // Dressed stone footing - the root.
-        prim(
-            solid(cuboid_tapered(
-                [l + 1.5, foot_h, w + 1.5],
-                0.0,
-                stone(STONE_GREY),
-            )),
-            [0.0, foot_h * 0.5, 0.0],
-            id_quat(),
-        ),
-    ];
-
-    // Long timber stave walls (front -Z + back +Z).
-    for sz in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered([l, wall_h, 0.4], 0.0, timber(WOOD_WARM))),
-            [0.0, foot_h + wall_h * 0.5, sz * (w * 0.5 - 0.2)],
-            id_quat(),
+/// The hall's own walls, roof and beasts.
+fn hall() -> Vec<Generator> {
+    let roof = HALL.roof(8, 0.095, Coat::Scales);
+    let mut parts = HALL.walls(Coat::Pine(0.24), Coat::Knots);
+    parts.extend(HALL.posts(
+        &[-8.0, -6.45, -4.9, -3.35, 3.35, 4.9, 6.45, 8.0],
+        0.155,
+        Some(1.30),
+        Coat::Tarred,
+    ));
+    parts.extend(roof.slopes());
+    parts.push(roof.beam(0.17, 0.75, 0.55, Coat::DarkKnots));
+    parts.extend(roof.finials(0.75, 0.55, 1.50, DARK));
+    for e in [-1.0, 1.0] {
+        parts.push(roof.wall(e, 0.72, 0.16, Coat::TarStaves(0.24)));
+        parts.extend(roof.barge(e, 0.44, 0.10, Coat::Red, &[Coat::DarkKnots], None));
+        // A tie beam across the gable, a window over it, and one below.
+        let x = e * (HALL.long / 2.0 + 0.04);
+        parts.push(slab(
+            [0.26, 0.40, 2.0 * HALL.end - 0.11],
+            [x, HALL.foot + HALL.wall - 0.08, 0.0],
+            Coat::DarkKnots,
         ));
     }
-    // Gable end walls, carried up into the roof triangle so no daylight
-    // shows under the thatch.
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.4, wall_h, w], 0.0, timber(WOOD_DARK))),
-            [sx * (l * 0.5 - 0.2), foot_h + wall_h * 0.5, 0.0],
-            id_quat(),
-        ));
-        // Triangular timber gable infill above the eave (thin in X, pinched
-        // in Z to the ridge) - the stave-built gable face.
-        prims.push(prim(
-            solid(cuboid_tapered_xz(
-                [0.4, roof_h, w],
-                [0.0, 0.94],
-                timber(WOOD_DARK),
-            )),
-            [sx * (l * 0.5 - 0.2), wall_top + roof_h * 0.5, 0.0],
-            id_quat(),
-        ));
-    }
-
-    // Vertical stave posts proud of each long wall - the timber rhythm of a
-    // stave hall.
-    for sz in [-1.0_f32, 1.0] {
-        for k in 0..7 {
-            let x = -l * 0.5 + 1.6 + k as f32 * ((l - 3.2) / 6.0);
-            prims.push(prim(
-                solid(cuboid_tapered([0.34, wall_h, 0.22], 0.0, timber(WOOD_DARK))),
-                [x, foot_h + wall_h * 0.5, sz * (w * 0.5 + 0.02)],
-                id_quat(),
-            ));
+    // Between the posts: shields, and in every other bay a window.
+    let mut spots = Vec::new();
+    let mut lights = Vec::new();
+    for e in [-1.0, 1.0] {
+        for (i, x) in [-7.22_f32, -5.67, -4.12, 4.12, 5.67, 7.22]
+            .into_iter()
+            .enumerate()
+        {
+            let slope = (HALL.out(x + 0.1) - HALL.out(x - 0.1)) / 0.2;
+            let yaw = if e < 0.0 {
+                slope.atan()
+            } else {
+                PI - slope.atan()
+            };
+            let z = e * (HALL.out(x) + 0.02);
+            if i % 3 == 1 {
+                lights.push(([x, HALL.foot + 1.35, z], yaw));
+            } else {
+                spots.push(([x, HALL.foot + 1.50, z + e * 0.09], quat_y(yaw)));
+            }
         }
     }
-
-    // Steep thatched gable roof.
-    prims.push(gable_roof(
-        [l + 2.0, roof_h, w + 2.0 * eave],
-        [0.0, wall_top + roof_h * 0.5, 0.0],
-        thatch(THATCH_STRAW),
-    ));
-    // Ridge beam running the length of the roof, overhanging the gables.
-    prims.push(prim(
-        solid(cuboid_tapered([l + 2.4, 0.42, 0.5], 0.0, timber(WOOD_DARK))),
-        [0.0, ridge_y - 0.15, 0.0],
-        id_quat(),
-    ));
-
-    // Crossed gable bargeboards rising into carved dragon heads at each
-    // apex - the hall's signature crown.
-    for sx in [-1.0_f32, 1.0] {
-        let x = sx * (l * 0.5 + 0.1);
-        // Two boards crossing at the peak (an X over the gable).
-        for sz in [-1.0_f32, 1.0] {
-            prims.push(prim(
-                solid(cuboid_tapered(
-                    [0.26, roof_h * 0.95, 0.3],
-                    0.0,
-                    timber(WOOD_WARM),
-                )),
-                [x, wall_top + roof_h * 0.55, sz * 0.0],
-                quat_x(sz * (w * 0.5 / roof_h).atan()),
-            ));
-        }
-        // Dragon head springing outward off the apex.
-        let yaw = if sx > 0.0 { 0.0 } else { std::f32::consts::PI };
-        prims.push(dragon_head(
-            [x + sx * 0.25, ridge_y - 0.1, 0.0],
-            1.05,
-            yaw,
-            WOOD_WARM,
-            DRAGON_EYE,
+    // The back has no porch: three more, over a bench.
+    for x in [-1.9, 0.0, 1.9] {
+        spots.push(([x, HALL.foot + 1.65, HALL.out(x) + 0.11], quat_y(PI)));
+    }
+    // Each hangs on a peg in the wall, clear of the carved plate.
+    for &([x, y, z], _) in &spots {
+        parts.push(slab(
+            [0.06, 0.06, 0.20],
+            [x, y, z - 0.06 * z.signum()],
+            Coat::Tarred,
         ));
     }
-
-    // Roof smoke louver, off-centre over the hearth, venting woodsmoke - a
-    // raised timber lantern.
-    let louver_x = -4.0;
-    prims.push(prim(
-        solid(cuboid_tapered([1.6, 0.8, 1.2], 0.25, timber(WOOD_DARK))),
-        [louver_x, ridge_y - 0.1, 0.0],
-        id_quat(),
+    parts.extend(shields_of(4, 0.50, &spots, 0));
+    parts.push(windows(&lights, [0.62, 0.62], Coat::Chalk, None));
+    let gables = |up: f32, out: f32| {
+        [-1.0, 1.0].map(|e| {
+            let face = e * (HALL.long / 2.0 + out);
+            ([face, HALL.foot + up, 0.0], -e * FRAC_PI_2)
+        })
+    };
+    parts.push(windows(
+        &gables(1.45, 0.07),
+        [0.95, 0.80],
+        Coat::Chalk,
+        Some(Coat::Blue),
     ));
-
-    // Shore-facing (-Z) entrance: a carved door under a small gabled porch,
-    // with a warm hearth glow spilling out.
-    let zf = -(w * 0.5 - 0.05);
-    prims.push(prim(
-        solid(cuboid_tapered([2.0, 2.8, 0.3], 0.0, timber(WOOD_DARK))),
-        [0.0, foot_h + 1.4, zf - 0.08],
-        id_quat(),
+    parts.push(windows(
+        &gables(HALL.wall + 1.15, 0.14),
+        [0.55, 0.62],
+        Coat::Chalk,
+        None,
     ));
-    prims.push(prim(
-        cuboid_tapered([1.5, 2.2, 0.2], 0.0, glow(FIRE_ORANGE, 2.4)),
-        [0.0, foot_h + 1.2, zf - 0.2],
-        id_quat(),
+    let top = roof.ridge[1] + roof.lift(-3.1);
+    parts.extend(louvre(
+        [-3.1, top - 0.30, 0.0],
+        [1.9, 0.85, 1.15],
+        Coat::HoneyScales,
     ));
-    // Porch posts + a little gabled hood over the door (kept shallow so it
-    // does not occlude the wall from the elevated camera).
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.22, 2.7, 0.22], 0.0, timber(WOOD_WARM))),
-            [sx * 1.3, foot_h + 1.35, zf - 1.2],
-            id_quat(),
-        ));
-    }
-    prims.push(prim(
-        solid(cuboid_tapered_xz(
-            [3.2, 1.0, 1.6],
-            [0.6, 0.0],
-            thatch(THATCH_STRAW),
-        )),
-        [0.0, wall_top - 0.4, zf - 0.6],
-        id_quat(),
-    ));
-
-    // Firelit shuttered windows flanking the door along the -Z wall.
-    for sx in [-1.0_f32, 1.0] {
-        for &dx in &[3.6_f32, 7.2] {
-            prims.push(prim(
-                solid(cuboid_tapered([1.0, 1.1, 0.18], 0.0, timber(WOOD_DARK))),
-                [sx * dx, foot_h + 2.4, zf + 0.04],
-                id_quat(),
-            ));
-            prims.push(prim(
-                cuboid_tapered(
-                    [0.66, 0.78, 0.1],
-                    0.0,
-                    crate::catalogue::items::street::lit_from_dusk(glow(HALL_LIGHT, 2.0)),
-                ),
-                [sx * dx, foot_h + 2.4, zf - 0.06],
-                id_quat(),
-            ));
-        }
-    }
-
-    // Leaning buttress timbers along the long walls.
-    for sz in [-1.0_f32, 1.0] {
-        for k in 0..3 {
-            let x = -l * 0.35 + (k as f32) * (l * 0.35);
-            prims.push(prim(
-                solid(cuboid_tapered(
-                    [0.32, wall_h + 1.0, 0.32],
-                    0.0,
-                    timber(WOOD_DARK),
-                )),
-                [x, foot_h + (wall_h + 1.0) * 0.5, sz * (w * 0.5 + 0.3)],
-                quat_x(sz * 0.12),
-            ));
-        }
-    }
-
-    // Buried footing under the dressed stone course, carrying the hall down
-    // to grade where the steading ground falls away.
-    prims.push(footing(l + 1.5, w + 1.5, [0.0, 0.0], 16.0));
-
-    let mut root = assemble(prims);
-    // Signature life: woodsmoke from the louver, the hall's low wind moan.
-    attach(
-        &mut root,
-        fx::hearth_smoke([louver_x, ridge_y + 0.5, 0.0], 0x4EAD_DA11),
-    );
-    root.audio = fx::wind_moan();
-    root
+    parts.extend(gilt_vane([0.0, roof.ridge[1] + roof.keel, 0.0], 1.85, 1.05));
+    parts
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&MeadHall.build(""), "mead_hall");
+/// The porch: four carved posts, a steep gable of its own, a braid up
+/// everything one meets, and the door behind.
+fn porch() -> Vec<Generator> {
+    let wall = -HALL.out(0.0);
+    let deep = wall - PORCH;
+    let mid = (wall + PORCH) / 2.0;
+    let mut parts = Vec::new();
+    for e in [-1.0, 1.0] {
+        let x = e * PORCH_HALF;
+        parts.push(firm(slab(
+            [0.40, PORCH_EAVES - 0.75, 0.40],
+            [x, (PORCH_EAVES + 0.05) / 2.0, PORCH + 0.05],
+            Coat::DarkKnots,
+        )));
+        parts.push(firm(worn(
+            [0.62, 0.30, 0.62],
+            0.05,
+            [x, 0.72, PORCH + 0.05],
+            Coat::Granite,
+        )));
+        let capital = [
+            (0.0, 0.0),
+            (0.24, 0.0),
+            (0.33, 0.12),
+            (0.33, 0.20),
+            (0.24, 0.30),
+            (0.0, 0.30),
+        ];
+        parts.push(thrown(
+            &capital,
+            16,
+            [x, PORCH_EAVES - 0.76, PORCH + 0.05],
+            Coat::Yellow,
+        ));
+        // Low side walls one sees over.
+        parts.push(firm(slab(
+            [0.14, 1.05, deep - 0.3],
+            [x, HALL.foot + 0.50, mid + 0.05],
+            Coat::Staves(0.2),
+        )));
+        parts.push(slab(
+            [0.24, 0.13, deep - 0.2],
+            [x, HALL.foot + 1.06, mid + 0.05],
+            Coat::Red,
+        ));
+        parts.push(slab(
+            [0.30, 0.34, deep + 0.5],
+            [x, PORCH_EAVES - 0.32, mid - 0.15],
+            Coat::Knots,
+        ));
+        parts.push(beam(
+            [x, PORCH_EAVES - 1.05, PORCH + 0.03],
+            [x - e * 0.95, PORCH_EAVES + 0.02, PORCH + 0.03],
+            [0.20, 0.18],
+            [0.0, 0.0, -1.0],
+            Coat::Red,
+        ));
+        parts.extend(torch([x, 2.35, PORCH - 0.16], id_quat(), 2.2));
     }
+    // The tie beam, a strip of knots let into it.
+    parts.push(slab(
+        [2.0 * PORCH_HALF - 0.14, 0.44, 0.37],
+        [0.0, PORCH_EAVES, PORCH + 0.02],
+        Coat::Red,
+    ));
+    parts.push(slab(
+        [2.0 * PORCH_HALF - 0.30, 0.25, 0.06],
+        [0.0, PORCH_EAVES, PORCH - 0.175],
+        Coat::DarkKnots,
+    ));
+    let rise = PORCH_RIDGE - PORCH_EAVES;
+    let roof = Gable {
+        ridge: [-(PORCH - 0.6 - 1.2) / 2.0, PORCH_RIDGE, 0.0],
+        long: -PORCH + 0.6 - 1.2,
+        run: PORCH_HALF + 0.55,
+        fall: (PORCH_HALF + 0.55) * rise / PORCH_HALF,
+        keel: 0.0,
+        courses: 5,
+        thick: 0.085,
+        kick: 0.14,
+        coat: Coat::HoneyScales,
+    };
+    let mut over = roof.slopes();
+    over.push(roof.beam(0.11, 0.40, 0.30, Coat::Red));
+    over.push(roof.wall(1.0, 0.72, 0.14, Coat::TarStaves(0.18)));
+    over.extend(roof.barge(
+        1.0,
+        0.36,
+        0.75,
+        Coat::Red,
+        &[Coat::Yellow, Coat::Chalk],
+        Some((1.20, HONEYED)),
+    ));
+    parts.extend(carried(over, [0.0; 3], quat_y(FRAC_PI_2), 1.0));
+    // A sun wheel in the gable: rays round a boss, in paint.
+    let mut sun = Carving::new();
+    sun.plate(Coat::Yellow, [0.0, 0.0, 0.0], [0.50, 0.50], 0.06);
+    sun.plate(Coat::Red, [0.0, 0.0, -0.02], [0.42, 0.42], 0.06);
+    for i in 0..8 {
+        let (s, c) = (PI * i as f32 / 4.0).sin_cos();
+        let z = -0.056 - 0.001 * i as f32;
+        sun.stroke(
+            Coat::Chalk,
+            [0.08 * c, 0.08 * s, z],
+            [0.40 * c, 0.40 * s, z],
+            [0.13, 0.02],
+            0.8,
+        );
+    }
+    sun.knob(Coat::Gilt, [0.0, 0.0, -0.07], [0.12, 0.12], 0.10, 0.5);
+    parts.push(sun.at([0.0, PORCH_EAVES + 1.18, PORCH + 0.05], id_quat()));
+    parts.extend(carried(
+        door([1.55, 2.35], Coat::Staves(0.2), Dress::Carved),
+        [0.0, HALL.foot, wall - 0.04],
+        id_quat(),
+        1.0,
+    ));
+    parts
+}
+
+/// The terrace the hall stands on and the steps up to it.
+fn terrace() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    for (i, (top, z)) in [(0.40, PORCH - 0.62), (0.20, PORCH - 1.12)]
+        .into_iter()
+        .enumerate()
+    {
+        parts.push(firm(worn(
+            [4.6 + 0.8 * i as f32, 0.60, 1.0],
+            0.06,
+            [0.0, top - 0.30, z],
+            Coat::Granite,
+        )));
+    }
+    parts.push(firm(worn(
+        [4.4, 0.90, 3.2],
+        0.08,
+        [0.0, HALL.foot - 0.43, PORCH + 1.20],
+        Coat::FieldStone,
+    )));
+    parts
+}
+
+/// The fires, the banners, the benches and the ale outside.
+fn forecourt() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    for e in [-1.0, 1.0] {
+        parts.extend(fire_bowl(
+            [e * 3.05, 0.0, PORCH - 0.75],
+            1.15,
+            Lamp::Fire { over: 1.2 },
+        ));
+        // A banner on a tall mast, a raven on its cloth.
+        let at = [e * 4.75, 0.0, PORCH - 0.25];
+        parts.push(firm(pole(
+            [at[0], -0.3, at[2]],
+            [at[0], 6.3, at[2]],
+            0.085,
+            Coat::Honey,
+        )));
+        let hub = [at[0], 5.9, at[2]];
+        let coat = if e < 0.0 { Coat::Madder } else { Coat::Woad };
+        parts.push(turning(
+            drum(0.105, 0.50, 9, hub, Coat::Gilt),
+            [0.0, 1.0, 0.0],
+            windblown(12.0),
+            vec![
+                pennant([hub[0], hub[1] + 0.12, hub[2]], PI, 2.3, coat),
+                pennant([hub[0], hub[1] - 0.10, hub[2]], PI, 1.6, Coat::Yellow),
+            ],
+        ));
+        // A bench under the shields.
+        let x = e * 5.7;
+        let z = -HALL.out(5.7) - 0.62;
+        parts.push(firm(worn(
+            [2.3, 0.11, 0.46],
+            0.03,
+            [x, 0.56, z],
+            Coat::Pine(0.15),
+        )));
+        for f in [-0.9, 0.9] {
+            parts.push(firm(slab(
+                [0.13, 0.72, 0.38],
+                [x + f, 0.17, z],
+                Coat::Tarred,
+            )));
+        }
+    }
+    // A cask of mead at the porch.
+    let cask = [
+        (0.0, 0.0),
+        (0.34, 0.0),
+        (0.42, 0.28),
+        (0.44, 0.50),
+        (0.42, 0.72),
+        (0.34, 1.0),
+        (0.30, 1.0),
+        (0.30, 0.93),
+        (0.0, 0.93),
+    ];
+    let mut hoops = Carving::new();
+    let (x, z) = (2.55, -4.50);
+    parts.push(firm(thrown(&cask, 18, [x, 0.0, z], Coat::Staves(0.10))));
+    for (y, r) in [(0.14, 0.40), (0.80, 0.41)] {
+        hoops.rod(Coat::Iron, [x, y, z], [x, y + 0.055, z], r);
+    }
+    parts.push(hoops.at([0.0; 3], id_quat()));
+
+    parts
+}
+
+fn build_tree() -> Generator {
+    // The terrace of field stones, bowed as the walls are.
+    let plinth = firm(cushion(
+        [HALL.long / 2.0 + 0.75, 0.62, HALL.end + HALL.bow + 0.55],
+        [0.2, 0.55],
+        [8, 40],
+        [0.0, 0.0, 0.0],
+        Coat::FieldStone,
+    ));
+    let mut parts = hall();
+    parts.extend(porch());
+    parts.extend(terrace());
+    parts.extend(forecourt());
+    let mut house = nest(plinth, joined(parts));
+    attach(&mut house, footing(17.0, 5.6, [0.0, 0.0], 16.0));
+    attach(&mut house, footing(3.9, 4.0, [0.0, PORCH + 1.4], 16.0));
+    let top = HALL.foot + HALL.wall + (HALL.end + HALL.bow) * HALL.steep;
+    attach(
+        &mut house,
+        fx::hearth_smoke([-3.1, top + 1.5, 0.0], 0x4EAD_DA11),
+    );
+    house.audio = fx::wind_moan();
+    house
 }

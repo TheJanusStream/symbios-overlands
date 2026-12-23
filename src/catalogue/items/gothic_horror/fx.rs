@@ -58,6 +58,30 @@ pub(super) fn ground_mist(pos: [f32; 3], seed: u64) -> Generator {
 // Spatial audio patches
 // ---------------------------------------------------------------------------
 
+/// Marsh light: a few cold wisps that rise, waver and go out over ground
+/// that holds more than it should. For the poor pieces only.
+pub(super) fn marsh_light(pos: [f32; 3], seed: u64) -> Generator {
+    Emitter {
+        shape: EmitterShape::Box {
+            half_extents: Fp3([1.4, 0.2, 1.0]),
+        },
+        rate: 0.8,
+        burst: 0,
+        max: 6,
+        life: (3.0, 6.0),
+        speed: (0.05, 0.16),
+        gravity: 0.0,
+        accel: [0.02, 0.03, 0.0],
+        drag: 0.6,
+        size: (0.05, 0.14),
+        start_color: [0.20, 0.85, 0.60, 0.75],
+        end_color: [0.10, 0.45, 0.50, 0.0],
+        blend: ParticleBlendMode::Additive,
+        sprite: SovereignTextureConfig::SoftDisc(Default::default()),
+    }
+    .at(pos, seed)
+}
+
 /// A cold hollow wind - band-limited noise breathing slowly through a lowpass,
 /// keening through the bell-tower louvers.
 pub(super) fn cold_wind() -> SovereignAudioConfig {

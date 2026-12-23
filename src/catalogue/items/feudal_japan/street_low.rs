@@ -1,56 +1,35 @@
-//! Berlin's low building in the Edo theme's dress (#1598): a machiya of one
-//! or two storeys - a lattice-fronted town house, or where the street
-//! trades a shop open under noren - beneath a tiled pent eave and a tiled
-//! gable along the street.
+//! Berlin's low building in the Edo town's dress (#1598, redrawn #972): a row
+//! of town houses under one tiled roof.
 //!
-//! - **One house, one plaster**, rolled once; posts, lattices, the skirt
-//!   board and the tiles name their own.
-//! - **A shop or a home.** A trading machiya opens its front under noren,
-//!   each curtain its own colour, a lantern at the door; a home is a close
-//!   lattice front with a sliding door, and its lattice is dark or bengara
-//!   red (`Pick`ed once).
-//! - **A loft** where it has two storeys: the low mushiko storey of plaster
-//!   with barred windows, under the main roof.
-//! - **The roof**: a tiled gable along the street, its ends the party
-//!   walls, over a pent eave across the shop front.
+//! - **A house every six metres or so**: a door up a step with a paper
+//!   lantern beside it, and next to it a shop under dyed cloths or a room
+//!   behind close bars.
+//! - **The loft** has windows barred with plaster, or paper ones under blinds.
+//! - **Fire walls** at both ends stand out through the eaves under caps of tile.
+//! - **The roof** runs along the street in a hanging curve, its eaves lifted at
+//!   the ends, its ridge between finned tails.
+//!
+//! What it shares with the town's other four is in
+//! [`street_edo`](super::street_edo).
 
-use std::collections::HashMap;
-
-use crate::catalogue::items::street::{self, Glazing, StreetKind, StreetSpec};
-use crate::pds::SovereignMaterialSettings;
+use crate::catalogue::items::street::{StreetKind, StreetSpec};
 use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
 
-use super::street_house::feudal_street_palette;
+use super::street_edo::{edo_rules, materials};
 
 /// The low building (see the module docs); its rules are `street_low.cga`.
 pub const SPEC: StreetSpec = StreetSpec {
     slug: "feudal_japan_street_low",
     name: "Machiya Town House",
-    description: "A one- or two-storey machiya: a lattice front or a shop under noren and \
-                  lanterns, a tiled pent eave, a barred loft, and a tiled gable along the \
-                  street.",
+    description: "A row of town houses: dyed cloths or close bars below, a barred loft, one long lifted roof of tile.",
     themes: &[ThemeArchetype::FeudalJapan],
     kind: StreetKind::Low,
     band: ProsperityBand::ANY,
     // The shop storey, and the low loft over it.
     storey_m: (3.4, 2.6),
-    rules: include_str!("street_low.cga"),
+    rules: edo_rules!("street_low.cga"),
     seed: 0x005E_EDA1_7BA5_0003,
     materials,
-    round_meshes: &["Lantern"],
-    solid_meshes: &[
-        "Wall", "Door", "Pane", "Roof", "Trim", "Post", "Eave", "Fascia",
-    ],
+    round_meshes: &["Tube"],
+    solid_meshes: &["Wall", "Door", "Pane", "Room", "Trim", "Post", "Eave"],
 };
-
-/// The Edo street palette behind close lattice glazing.
-pub(crate) fn materials() -> HashMap<String, SovereignMaterialSettings> {
-    let mut m = street::opening_materials(Glazing {
-        frame: [0.20, 0.14, 0.10],
-        panes: (6, 3),
-        room: [1.0, 0.80, 0.52],
-        shop: [1.0, 0.86, 0.62],
-    });
-    m.extend(feudal_street_palette());
-    m
-}

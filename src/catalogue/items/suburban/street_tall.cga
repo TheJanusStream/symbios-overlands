@@ -1,0 +1,19 @@
+// What the taller buildings share, read after street_ends.cga by the
+// apartment house and the slab: a stair behind breeze blocks, the canopy over
+// its door, a television aerial.
+
+// the stair: a front door at its foot, breeze blocks before a lit well over it
+Stair(c) --> Split(Y) { GroundH: StD(c) | ~1: StU }
+StD(c) --> Split(X) { ~1: Wall | 1.2: StE(c) | ~1: Wall }
+StE(c) --> Split(Y) { 0.5: Step | 2.2: Leaf(c) | 0.2: Wall | 0.6: Glazing | ~1: Wall }
+StU --> Split(X) { 0.25: Post | ~1: StB | 0.25: Post }
+Post --> Extrude(WallD + 0.12) Mat("White") I("Trim")
+StB --> Split(Y) { 0.2: Wall | ~1: StS | 0.4: Wall }
+StS --> Extrude(0.001) Split(Z) { ~1: StG | ~1: StV }
+StG --> Size(scope.x, scope.y, 0.1) Mat("RoomLit") I("Wall")
+StV --> Translate(0, 0, WallD - 0.05) Size(scope.x, scope.y, 0) Screen
+Canopy(x) --> Split(Z) { ~1: BW(x, 3.1, -0.05, 2.4, 0.14, 1.7) | ~1: BK(x + 0.1, 0.02, 1.45, 0.06, 3.1, 0.06) | ~1: BK(x + 2.24, 0.02, 1.45, 0.06, 3.1, 0.06)
+    | ~1: Lamp(x + 0.4, 2.3, 0.05) }
+// a television aerial
+Aerial(x, y, z) --> Split(Z) { ~1: CK(x, y, z, 0.03, 2.6, 0) | ~1: BK(x - 0.03, y + 2.4, z - 0.9, 0.05, 0.04, 1.6) | ~1: BK(x - 0.6, y + 2.41, z - 0.85, 1.2, 0.04, 0.04)
+    | ~1: BK(x - 0.45, y + 2.41, z + 0.1, 0.9, 0.04, 0.04) }

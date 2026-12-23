@@ -1,14 +1,11 @@
-//! Civic / Campus "bring-it-to-life" helpers: a thin drift of seed-fluff
-//! across the quad, and two spatial-audio patches - a soft resonant hum for
-//! the clock tower and a calm airy bed for the town-hall lawn.
+//! What moves and sounds in the university town (#972): leaves that come
+//! down on the wind before the gate and the town hall, a soft resonant hum in
+//! the clock tower, and the calm air of the quad.
 //!
-//! Particle emitters are returned as [`Generator`] nodes (a
-//! `GeneratorKind::ParticleSystem`) positioned in the prop's world frame,
-//! so they drop straight into an [`assemble`](super::super::util::assemble)
-//! list. Counts stay small (signature, not spectacle) and well within the
-//! particle sanitiser's bounds. Audio patches return a
-//! [`SovereignAudioConfig`] to assign to a node's `audio` field; the world
-//! compiler plays it spatially at that node's position.
+//! Particle emitters are returned as [`Generator`] nodes positioned in the
+//! prop's own frame, so they go into its list of parts; their counts stay
+//! small. Audio patches return a [`SovereignAudioConfig`] for a node's
+//! `audio` field, played at that node's place.
 
 use bevy_symbios_audio::{
     BiquadLowpass, Connection, Gain, GraphNode, Lfo, LfoShape, NodeId, NodeKind, SineOsc,
@@ -17,7 +14,7 @@ use bevy_symbios_audio::{
 
 use crate::catalogue::items::fx::{Emitter, node, patch};
 use crate::pds::{
-    EmitterShape, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig, SovereignPuffConfig,
+    EmitterShape, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig, SovereignLeafConfig,
     SovereignTextureConfig,
 };
 
@@ -25,29 +22,28 @@ use crate::pds::{
 // Particle emitters
 // ---------------------------------------------------------------------------
 
-/// A lazy drift of pale seed-fluff carried across the quad on the breeze -
-/// the soft motion of a still campus afternoon.
-pub(super) fn seed_drift(pos: [f32; 3], seed: u64) -> Generator {
+/// Leaves coming down round `pos`, scarlet going over to gold, a dozen in
+/// the air at a time.
+pub(super) fn leaf_drift(pos: [f32; 3], seed: u64) -> Generator {
     Emitter {
         shape: EmitterShape::Box {
-            half_extents: Fp3([3.0, 1.2, 3.0]),
+            half_extents: Fp3([3.4, 0.6, 1.6]),
         },
-        rate: 5.0,
+        rate: 2.2,
         burst: 0,
-        max: 50,
-        life: (3.0, 6.0),
-        speed: (0.2, 0.7),
-        gravity: -0.02,
-        accel: [0.25, 0.05, 0.1],
-        drag: 0.5,
-        size: (0.05, 0.04),
-        start_color: [0.94, 0.93, 0.86, 0.55],
-        end_color: [0.94, 0.93, 0.86, 0.0],
+        max: 16,
+        life: (4.0, 6.5),
+        speed: (0.1, 0.4),
+        gravity: 0.03,
+        accel: [0.18, -0.10, 0.06],
+        drag: 0.6,
+        size: (0.15, 0.13),
+        start_color: [1.0, 0.95, 0.9, 1.0],
+        end_color: [1.0, 0.8, 0.45, 0.0],
         blend: ParticleBlendMode::Alpha,
-        sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
-            seed: (seed ^ 0x0C1F_0F00) as u32,
-            color_base: Fp3([0.96, 0.95, 0.90]),
-            color_shadow: Fp3([0.80, 0.80, 0.74]),
+        sprite: SovereignTextureConfig::Leaf(SovereignLeafConfig {
+            color_base: Fp3([0.62, 0.075, 0.022]),
+            color_edge: Fp3([0.72, 0.30, 0.040]),
             ..Default::default()
         }),
     }

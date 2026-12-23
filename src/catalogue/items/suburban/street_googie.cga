@@ -1,0 +1,12 @@
+// What a shop of the subdivision shouts with, read after street_sunday.cga
+// and street_ends.cga by the buildings that trade.
+
+// a tray that rises toward the street: from (y, z) at the back to (t, f) in front, w wide from x
+Swoop(x, y, z, t, f, w) --> SwT(x, y, z, t - y, f - z, w)
+SwT(x, y, z, a, b, w) --> SwL(x, y, z, a, b, sqrt(a * a + b * b), w)
+SwL(x, y, z, a, b, l, w) --> Translate(x, y, z) Rotate(l + b, -a, 0, 0) Size(w, 1, 0.001) Split(Z) { ~1: Tray(w, l) | ~1: Skin(w, l) }
+// the sign on its two poles: panels in three paints set out of line, a neon tube, an arrow, a star on top
+Sign(i, x, z, h) --> Split(Z) { ~1: BW(x - 0.62, 0.02, z - 0.07, 0.14, h, 0.14) | ~1: BW(x + 0.42, 0.02, z - 0.07, 0.14, h - 0.5, 0.14)
+    | ~1: A(i, x - 1.1, h - 2.3, z - 0.13, 2.3, 1.15, 0.26) | ~1: A(i + 1, x - 0.8, h - 1.2, z - 0.17, 2.1, 0.7, 0.34) | ~1: A(i + 2, x - 1.25, h - 2.95, z - 0.1, 1.5, 0.6, 0.2)
+    | ~1: BN(x - 0.85, h - 1.78, z - 0.17, 1.8, 0.1, 0.34) | ~1: BN(x - 0.55, h - 0.9, z - 0.21, 1.6, 0.1, 0.42) | ~1: Star(i + 2, x - 0.55, h + 0.75, z, 0.95) | ~1: BW(x - 0.59, h - 0.2, z - 0.06, 0.08, 1, 0.07) }
+BN(x, y, z, w, h, d) --> Mat("Neon") B(x, y, z, w, h, d)

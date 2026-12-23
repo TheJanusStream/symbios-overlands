@@ -1,116 +1,80 @@
-// The medieval theme's detached house (#1600): a timber-framed hall house
-// in its garden. See street_detached.rs for the house, and
-// catalogue::items::street for the conventions and for what is declared
-// ahead of these rules (Storeys, Trade, Frontage, Depth, GroundH, FloorH)
-// and after them (Glazing, ShopGlazing, Wall).
+// The town's detached house (#1600, redrawn #972): a merchant's house in its
+// garden, with a round stair turret. See street_detached.rs for the house,
+// street_town.cga for the shapes read ahead of these rules, and
+// catalogue::items::street for the conventions, for what is declared ahead of
+// both (Storeys, Trade, Frontage, Depth, GroundH, FloorH) and after them
+// (Glazing, ShopGlazing, Wall).
 
-const WallD = 0.3
-const PaneSet = 0.12
-const StepH = 0.5
-const SoleH = 0.45
-const RoofH = 0.5
-// How far the roof reaches past the walls: the walls stand this far in
-// from the lot's sides, so the eaves and verges keep inside it.
-const Eave = 0.5
-// One frame bay: a post, and a window between daub panels.
-const BayW = 2.6
-// The roof's pitch, and its rise over a run of one: tan(48).
-const Pitch = 48
-const Rise = 1.11
-const ChimW = 1.0
+const BayW = 3.4
+const Eave = 0.55
+const Jetty = 0.34
+const TurretR = 1.05
+const Main = 1.1106
 
-// -- 1. The house: its walls stand in from the lot, the daub rolled once --
 Lot --> Split(X) { Eave: NIL | ~1: LotRow | Eave: NIL }
 LotRow --> Split(Z) { Eave: NIL | ~1: Plot | Eave: NIL }
-Plot --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Daub
-Daub --> 30% Mat("DaubCream") Massing | 25% Mat("DaubWhite") Massing
-    | 25% Mat("DaubOchre") Massing | 20% Mat("DaubRose") Massing
-Massing --> when(Storeys == 1): Split(Y) { GroundH: Ground | ~1: RoofZone }
-    | else: Split(Y) { GroundH: Ground | FloorH * (Storeys - 1): Uppers | ~1: RoofZone }
-// The frame's timber is Picked once per house, whatever member it is.
-Beam --> Pick("frame") { 50% OakBeam | 30% DarkBeam | 20% RedBeam }
-OakBeam --> Mat("Oak") I("Timber")
-DarkBeam --> Mat("DarkOak") I("Timber")
-RedBeam --> Mat("Oxblood") I("Timber")
-Post --> Extrude(WallD + 0.05) Beam
-Rail --> Extrude(WallD + 0.04) Beam
-Plate --> Extrude(WallD + 0.06) Beam
-Sole --> Mat("Stone") Wall
+Plot --> Extrude(GroundH + FloorH * (Storeys - 1) + 1) Daub
+Daub --> 34% Mat("Cream") Massing | 24% Mat("Rose") Massing | 20% Mat("Ochre") Massing | 22% Mat("Lime") Massing
+Massing --> when(Storeys == 1): Split(Y) { GroundH: Ground | 1: RoofZone(scope.x, scope.z) } | else: Split(Y) { GroundH: Ground
+    | ~1: Uppers | 1: UpperRoof }
 
-// -- 2. The frame: in bands, so each rail runs the face's width. A plain
-// band has a post closing every bay, a window band a window in each bay
-// between daub panels; the bays of every band line up --
-Band(c) --> Split(X) { 0.2: CapPost(c) | ~1: BandRun(c) }
-BandRun(c) --> when(scope.x > BayW): Repeat(X, BayW) { BandBay(c) } | else: BandBay(c)
-BandBay(c) --> Split(X) { ~1: Wall | 0.2: CapPost(c) }
-// Under the eaves a post stops short by c, so the eaves do not cut its top.
-CapPost(c) --> when(c > 0): Split(Y) { ~1: Post | c: Wall } | else: Post
-WinBand --> Split(X) { 0.2: Post | ~1: WinRun }
-WinRun --> when(scope.x > BayW): Repeat(X, BayW) { WinBay } | else: WinBay
-WinBay --> 45% Split(X) { ~1: Wall | 0.42: ShutterLeaf | 0.9: Glazing | ~1: Wall | 0.2: Post }
-    | 55% Split(X) { ~1: Wall | 0.9: Glazing | ~1: Wall | 0.2: Post }
-// A shutter stands open beside its window, one in two.
-ShutterLeaf --> Extrude(WallD + 0.05) Mat("Shutter") I("Shutter")
-// A framed storey: a stone sole and a sill beam under the ground storey's,
-// a plate under an upper one's. The top storey's top band is capped.
-GroundBands --> when(Storeys == 1): GroundStorey(0.08) | else: GroundStorey(0)
-GroundStorey(c) --> Split(Y) { SoleH: Sole | 0.16: Plate | 0.55: Band(0) | 0.14: Rail
-    | 1.2: WinBand | 0.14: Rail | ~1: Band(c) }
-UpperBands --> when(split.i == split.n - 1): UpperStorey(0.08) | else: UpperStorey(0)
-UpperStorey(c) --> Split(Y) { 0.2: Plate | 0.5: Band(0) | 0.14: Rail | 1.1: WinBand | 0.14: Rail
-    | ~1: Band(c) }
-
-// -- 3. The ground storey: the door on the front, windows all round, the
-// chimney stack in the left gable --
-Ground --> Comp(Faces) { Front: FrontInset | Back: BackInset | Left: ChimSideIn
-    | Right: SideIn | Top: NIL | Bottom: NIL }
+// -- the ground storey: a foot of field stone, the frame on it, the door in the middle --
+Ground --> Comp(Faces) { Front: FrontInset | Back: BackInset | Left: SideIn | Right: SideIn | Top: NIL | Bottom: NIL }
 FrontInset --> Split(X) { WallD: NIL | ~1: FrontIn | WallD: NIL }
-FrontIn --> Translate(0, 0, -WallD) Split(X) { ~1: GroundBands | 1.6: DoorBay | ~1: GroundBands }
-// The door up a stone step between posts, under a lintel.
-DoorBay --> Split(X) { 0.2: DoorPost | ~1: DoorCol | 0.2: DoorPost }
-DoorPost --> Split(Y) { SoleH: Sole | ~1: Post | 0.08: Wall }
-DoorCol --> Split(Y) { StepH: Step | 2.1: DoorLeaf | 0.16: Plate | ~1: Wall }
-Step --> Extrude(WallD + 0.3) Mat("Dressing") I("Trim")
-DoorLeaf --> 40% Mat("Door") Leaf | 35% Mat("Shutter") Leaf | 25% Mat("Oxblood") Leaf
-Leaf --> Extrude(WallD - 0.14) I("Door")
+FrontIn --> Translate(0, 0, -WallD) Split(X) { ~1: FrontWall(scope.x) | ~1: Garden(scope.x) }
+FrontWall(w) --> Size(w, scope.y, 0) Split(X) { ~1: Footed | 1.6: DoorCol | ~1: Footed }
+Garden(w) --> Translate(0.1 - scope.x, 0, WallD + 0.07) Size(w - 0.2, 0.66, 0.6) Split(X) { ~1: GardenBed | 2.1: NIL | ~1: NIL }
+GardenBed --> Split(Y) { ~1: BedStone | 0.18: Leaves | 0.07: PetalRow }
+BedStone --> Mat("Field") I("Trim")
+PetalRow --> Repeat(X, 0.7) { PetalSlot }
+PetalSlot --> Split(X) { ~1: NIL | ~2: Petals | ~1: NIL }
 BackInset --> Split(X) { WallD: NIL | ~1: BackIn | WallD: NIL }
-BackIn --> Translate(0, 0, -WallD) GroundBands
-// The sides: their walls run the full depth, turning the corners.
-SideIn --> Translate(0, 0, -WallD) GroundBands
-ChimSideIn --> Translate(0, 0, -WallD) Split(X) { ~1: GroundBands | ChimW: Chimney
-    | ~1: GroundBands }
-// The stack: from the ground up through the roof, the wall's depth and a
-// hearth behind it, standing a hand proud of the gable so it shares no
-// plane with it; how high, the roof Picked once decides - over the ridge
-// of a gable, a little over the slope of a hip.
-Chimney --> Pick("roof") { 40% HipStack | 30% GableStack | 30% GableStack }
-HipStack --> Stack(GroundH + FloorH * (Storeys - 1) + 2.6)
-GableStack --> Stack(GroundH + FloorH * (Storeys - 1) + (Depth - 2 * Eave + WallD) / 2 * Rise + 0.9)
-Stack(h) --> Translate(0, 0, -0.8) Size(scope.x, h, 0) Extrude(WallD + 0.95) Mat("Rubble")
-    I("Chimney")
+BackIn --> Translate(0, 0, -WallD) Footed
+SideIn --> Translate(0, 0, -WallD) Footed
+Footed --> FootedOf(scope.x)
+FootedOf(w) --> Split(Y) { 0.45: Plinth | ~1: Framed(w, GroundH - 0.45, 0.7, 0.5) }
+Plinth --> Extrude(WallD + 0.09) Mat("Field") I("Wall")
 
-// -- 4. The upper storeys: the front jettied out a wall's depth on its
-// bressumer, the whole frontage; the back and sides in their planes --
-Uppers --> Comp(Faces) { Front: UpFront | Back: UpBackInset | Left: UpChimSideIn
-    | Right: UpSideIn | Top: NIL | Bottom: NIL }
-UpFront --> Repeat(Y, FloorH) { UpperBands }
-UpBackInset --> Split(X) { WallD: NIL | ~1: UpBackIn | WallD: NIL }
-UpBackIn --> Translate(0, 0, -WallD) Repeat(Y, FloorH) { UpperBands }
-UpSideIn --> Translate(0, 0, -WallD) Repeat(Y, FloorH) { UpperBands }
-UpChimSideIn --> Translate(0, 0, -WallD) Split(X) { ~1: UpSide | ChimW: NIL | ~1: UpSide }
-UpSide --> Repeat(Y, FloorH) { UpperBands }
+// -- the storeys over it, out over the front; a stair turret at the corner --
+Uppers --> Split(X) { ~1: UpperBox(scope.x, scope.z) | ~1: Turret(scope.y) }
+UpperBox(w, d) --> Translate(0, 0, -Jetty) Size(w, scope.y, d + Jetty) Comp(Faces) { Front: UpFront | Back: UpInset
+    | Left: UpSide | Right: UpSide | Top: NIL | Bottom: NIL }
+UpFront --> Split(X) { ~1: UpInsetOf(scope.x) | ~1: UpNoses(scope.x) }
+UpNoses(w) --> Translate(0.3 - scope.x, -0.19, -0.26) Size(w - 0.6, 0.2, 0.42) Repeat(X, 1.15) { NoseSlot }
+UpInsetOf(w) --> Size(w, scope.y, 0) UpInset
+UpInset --> Split(X) { WallD: NIL | ~1: UpSide | WallD: NIL }
+UpSide --> Translate(0, 0, -WallD) Repeat(Y, FloorH) { UpStorey }
+UpStorey --> UpStoreyOf(scope.x)
+UpStoreyOf(w) --> Split(Y) { 0.26: Belt | ~1: Framed(w, FloorH - 0.26, 0.76, 0.5) }
+Belt --> Extrude(WallD + 0.1) Mat("Oak") I("Timber")
+Turret(h) --> Translate(TurretR + 0.12 - scope.x, 0 - GroundH, 0 - 0.3) Size(8, 1, 1) Split(X) {
+    1: Round(TurretR, 0.06, GroundH + h + 1.04, 0) | 1: Round(TurretR + 0.14, 0, 0.6, 1) | 1: Round(TurretR + 0.1, GroundH - 0.1, 0.22, 1)
+    | 1: Round(TurretR + 0.2, GroundH + h + 0.95, 0.24, 1) | 1: Cone(GroundH + h + 1.15) | 1: TurretTip(GroundH + h + 1.1 + 3.6)
+    | 1: TurretLight(GroundH * 0.47) | 1: TurretLight(GroundH + h - 1.43) }
+Round(r, y, h, s) --> Translate(-split.i - r, y, -r) Size(2 * r, h, 2 * r) RoundOf(s)
+RoundOf(s) --> when(s == 0): Mat("Lime") I("Tower") | else: Mat("Stone") I("Tower")
+Cone(y) --> Translate(-split.i - TurretR - 0.36, y, -TurretR - 0.36) Size(2 * TurretR + 0.72, 3.6, 2 * TurretR + 0.72) Taper(0.98) Mat("Slate") I("Tower")
+TurretTip(y) --> Translate(-split.i, 0, 0) Finial(0, y - 0.12, 0)
+TurretLight(y) --> Translate(-split.i, y, -TurretR + 0.035) Rotate(0, 0, 1, 0) Size(1, 1, 1) Split(X) { 1: GLight(0, 1) }
 
-// -- 5. The roof: steep, Picked once - a thatched hip, a thatched gable
-// or a tiled gable along the street; over a jettied front it reaches out
-// with the jetty, so its eave covers the jettied wall's top --
-RoofZone --> when(Storeys == 1): RoofPick
-    | else: Translate(0, 0, -WallD) Size(scope.x, scope.y, scope.z + WallD) RoofPick
-RoofPick --> Pick("roof") { 40% HipThatch | 30% GableThatch | 30% GableTile }
-HipThatch --> Roof(Hip, Pitch, overhang=Eave) { Slope: Thatch }
-GableThatch --> Roof(Gable, Pitch, overhang=Eave, ridge=X) { Slope: Thatch | GableEnd: Gable }
-GableTile --> Roof(Gable, Pitch, overhang=Eave, ridge=X) { Slope: Tiles | GableEnd: Gable }
-Thatch --> Mat("Thatch") I("Roof")
-Tiles --> Pick("tiles") { 60% TileSlope | 40% SlateSlope }
-TileSlope --> Mat("Tile") I("Roof")
-SlateSlope --> Mat("Slate") I("Roof")
-Gable --> I("Wall")
+// -- the roof: a steep one along the street, half of it a gable over the front --
+UpperRoof --> UpperRoofOf(scope.x, scope.z)
+UpperRoofOf(w, d) --> Translate(0, 0, -Jetty) RoofZone(w, d + Jetty)
+RoofZone(w, d) --> Size(9, 1, 1) Split(X) { 1: MainRoof(w, d) | 1: MainEnds(w, d) | 1: SideFront(d, 0, 0, -0.7071068)
+    | 1: SideFront(d, w, d, 0.7071068) | 1: Ridge(w, d) | 1: Hearth(w * 0.24 - 5, d * 0.2, d * 0.62, 1, d * 0.4 + 0.6, 0.8)
+    | 1: CrossRoof(w - 0.5, 3 + w * 0.2) | 1: CrossFront(w - 0.5, 3 + w * 0.2) | 1: CrossFloor(w - 0.5, 3 + w * 0.2) }
+// the hearth's chimney: its cap is drawn as a Chimney, which is where a seeded world lights the smoke (seeded_defaults::room::life)
+Hearth(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) Mat("Stone") Split(Y) { ~1: BareWall | 0.2: HearthCap | 0.5: Pots }
+HearthCap --> Translate(-0.1, 0, -0.1) Size(scope.x + 0.2, 0.2, scope.z + 0.2) I("Chimney")
+MainRoof(w, d) --> Translate(0.03 - Eave, -0.4 * Main, -0.4) Size(w + 2 * Eave - 0.06, 0, d + 0.8) Roof(Gable, 48, ridge=X) { Slope: Shingled | GableEnd: NIL }
+MainEnds(w, d) --> Translate(-1, 0, 0) Size(w, 0, d) Roof(Gable, 48, ridge=X) { Slope: NIL | GableEnd: GableWall }
+Shingled --> Pick("roof") { 62% TileShell | 38% StrawShell }
+TileShell --> Mat("Tile") Shell
+StrawShell --> Mat("Thatch") Shell
+SideFront(d, x, z, y) --> Translate(x - split.i, 0, z) Rotate(0.7071068, 0, y, 0) GableFront(d, d / 2 * Main)
+Ridge(w, d) --> Translate(-split.i - 0.4, d / 2 * Main + 0.05, d / 2 - 0.17) Size(w + 0.8, 0.26, 0.34) Mat("Oak") I("Timber")
+// the gable over the front: it stands out past the eave, on a floor of its own; its right side is at x, its width g
+CrossRoof(x, g) --> Translate(x - g - split.i, 0, -0.45) Size(2, 1, 1) Split(X) { 1: Ends(g, 0.8 * g + 0.6) | 1: CrossSlopes(g) }
+CrossSlopes(g) --> Translate(-0.85, 0, -0.36) Size(g - 0.3, 0, 0.8 * g + 1) Roof(Gable, Pitch, ridge=Z) { Slope: Shingled | GableEnd: NIL }
+CrossFront(x, g) --> Translate(x - split.i, 0, -0.45) Rotate(0, 0, 1, 0) GableFront(g, (g - 0.3) / 2 * Rise)
+CrossFloor(x, g) --> Translate(x - g + 0.2 - split.i, -0.02, -0.4) Size(g - 0.4, 0.16, 0.7) Mat("Oak") I("Timber")

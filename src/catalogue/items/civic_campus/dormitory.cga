@@ -1,0 +1,43 @@
+// The student house (dormitory.rs), drawn like a street building from the
+// scope of its front, back and side walls: x along the wall, y up, z out.
+// Two shaped gables over stone oriels, a steep roof between tall chimneys,
+// the door between two lanterns, and a stair turret behind.
+
+const Storeys = 3
+const Trade = 0
+const Frontage = 12
+const Depth = 7.6
+const GroundH = 4.2
+const FloorH = 3.4
+
+Lot --> Extrude(11.3) Mat("Amber") Comp(Faces) { Front: Face(1) | Back: Face(2) | Left: Face(0) | Right: Face(0) | Top: NIL | Bottom: NIL }
+Face(i) --> Extrude(0.001) Split(Z) { ~1: Skin(i) | ~1: Dress(i, scope.x) }
+Skin(i) --> when(i == 0): Translate(0, 0, -WallD) Size(scope.x, scope.y, 0) Floors(i) | else: Translate(WallD, 0, -WallD) Size(scope.x - 2 * WallD, scope.y, 0) Floors(i)
+Floors(i) --> Split(Y) { GroundH: Low(i) | ~1: Up(i) | 0.3: Wall }
+Low(i) --> when(i == 1): Split(X) { ~1: Run(2.1) | 2.8: Door | ~1: Run(2.1) } | else: Run(2.4)
+Up(i) --> when(i == 1): Split(X) { ~1: Sides | 2.6: Run(2.2) | ~1: Sides } | else: Run(2.4)
+Sides --> Split(X) { ~1: SashB | 2: Wall | ~1: SashB }
+
+Dress(i, w) --> when(i == 1): Split(Z) { ~1: Belts(w) | ~1: GabS(2.75) | ~1: GabS(w - 2.75) | ~1: Quoin(0.02, 11) | ~1: Quoin(w - 0.72, 11) | ~1: Roofs(w) | ~1: Vine(w - 0.5, 0, 0.12, -3.6, 9.4) }
+    | when(i == 2): Split(Z) { ~1: Behind(w / 2, 11) | ~1: BalcA(0.9) | ~1: BalcA(w - 3.7) | ~1: Vine(0.5, 0, 0.12, 2.6, 7) | ~1: DormB(w) }
+    | else: Split(Z) { ~1: Vine(0.5, 0, 0.12, 3.2, 8.6) }
+Belts(w) --> Mat("Stone") Split(Z) { ~1: B(-0.07, 3.98, -7.67, w + 0.14, 0.24, 7.74) | ~1: B(-0.12, 10.92, -7.72, w + 0.24, 0.3, 7.84) | ~1: B(-0.08, 0.02, -7.68, w + 0.16, 0.6, 7.76) }
+BalcA(x) --> Split(Z) { ~1: Balc(x, 4.25, 2.8) | ~1: Balc(x, 7.55, 2.8) }
+
+// -- a shaped gable, its roof, and the stone oriel under it --
+GabS(x) --> Translate(x, 0, 0) Split(Z) { ~1: Oriel(4.3, 6.4) | ~1: GabF(11.2) | ~1: GabR }
+GabR --> Translate(-2, 11.25, -3.8) Size(4, 1, 3.5) Roof(Gable, 48, overhang=0, ridge=Z) { Slope: TileS | GableEnd: NIL }
+Oriel(y, t) --> Translate(0, y, 0) Size(1, t, 0.001) Split(Z) { ~1: OriF(-0.8, 0.68, 1, 0, 1.6) | ~1: OriF(-1.55, 0, 0.934, -0.358, 1.01) | ~1: OriF(0.8, 0.68, 0.934, 0.358, 1.01) | ~1: OriT(t) | ~1: OriK }
+OriF(x, z, c, s, w) --> Translate(x, s * 0.05, z) Rotate(c, 0, s, 0) Size(w, scope.y, 0) Mat("Stone") Repeat(Y, 3.2) { OriB }
+OriB --> Translate(0, 0, -0.2) Split(Y) { 0.7: OriG | 0.1: OriS | ~1: OriW | 0.3: OriG }
+OriG --> Extrude(0.2) I("Trim")
+OriS --> Extrude(0.28) I("Trim")
+OriW --> Split(X) { 0.12: OriG | ~1: Thin | 0.12: OriG }
+OriT(y) --> Translate(-1.7, y, -0.95) Size(3.4, 0.4, 1.95) Taper(0.35) Mat("Copper") I("Tube")
+OriK --> Mat("Stone") U(0, -0.9, 0, 0.95, 0.92, 0.75)
+
+// -- the roof --
+Roofs(w) --> Split(Z) { ~1: Steep(w) | ~1: Stack(0.7, 12, -3.8, 4.6) | ~1: Stack(w - 0.7, 12, -3.8, 4.6) | ~1: Cupola(w / 2, 14, -3.8, 0.62) }
+Steep(w) --> Translate(0, 11.3, -7.6) Size(w, 1, 7.6) Roof(Gable, 46, overhang=0, ridge=X) { Slope: TileS | GableEnd: Gable }
+TileS --> Mat("Tile") I("Roof")
+DormB(w) --> Dorms(1.2, 11, w - 2.4)

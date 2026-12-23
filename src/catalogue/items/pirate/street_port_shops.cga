@@ -1,0 +1,15 @@
+// The free port's shops: a carved counter, a wide window between masts, a striped
+// sail on a spar. Read after street_port.cga.
+
+// -- a shop: a carved counter, a wide window between masts, a striped sail over it on a spar --
+Shops(p) --> when(scope.x < 1.7): GWall | when(scope.x < p): Shop | else: Repeat(X, p) { Shop }
+GWall --> Split(Y) { PlinthH: Plinth | ~1: Wall }
+Shop --> Split(X) { 0.2: ShopPost | ~1: ShopCol | 0.2: ShopPost }
+ShopPost --> Extrude(WallD + 0.1) Mat("Red") I("Trim")
+ShopCol --> Split(Y) { PlinthH: Plinth | 0.4: Counter | 1.75: ShopGlazing | 0.16: Sill | ~1: SailWall }
+Counter --> Extrude(WallD + 0.4) Split(Y) { ~1: Scroll | 0.09: Gilt }
+SailWall --> Extrude(WallD + 0.1) Split(Z) { WallD: BareWall | ~1: Sails(scope.x) }
+Sails(w) --> Split(X) { ~1: Sail(w) | ~1: Spar(w) | ~1: Stay(0.05, w, 2) | ~1: Stay(w - 0.05, w, 3) }
+Sail(w) --> Translate(-0.2, 0.3, -0.04) Rotate(0.9816, 0.1908, 0, 0) Size(w + 0.4, 0.05, 1.35) Repeat(X, max(0.4, min(0.9, Frontage / 55))) { Cloth }
+Spar(w) --> Translate(-scope.x, 0, 0) Mat("Sun") Seg(-0.17, -0.19, 1.16, w + 0.17, -0.189, 1.16, 0.055, 0.055)
+Stay(x, w, i) --> Translate(-i * scope.x, 0, 0) Mat("Sun") Seg(x, 0.95, 0, x, -0.17, 1.16, 0.025, 0.025)

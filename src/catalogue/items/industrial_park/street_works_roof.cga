@@ -1,0 +1,22 @@
+// What the works town keeps on its roofs (street_works.rs, `works_rules!`):
+// h the walls' height, w and d the lot's width and depth.
+
+// a pale deck behind its coping, the parapet p high
+Flat(h, p, w, d) --> Split(Z) { ~1: Deck(h, w, d) | ~1: BW(0, h + p, -d, 0.46, 0.14, d) | ~1: BW(w - 0.46, h + p, -d, 0.46, 0.14, d)
+    | ~1: BW(0.46, h + p, -0.46, w - 0.92, 0.14, 0.54) | ~1: BW(0.46, h + p, -d - 0.08, w - 0.92, 0.14, 0.54) }
+Deck(h, w, d) --> Mat("Deck") B(0.2, h - 0.25, 0.2 - d, w - 0.4, 0.35, d - 0.4)
+// a white tank with a painted hoop, on a steel foot
+Tank(x, y, z) --> Translate(x, y, z) Split(Z) { ~1: CS(0, 0, 0, 1.2, 0.9, 0.2) | ~1: CW(0, 0.7, 0, 1.45, 2.6, 0) | ~1: CW(0, 3.3, 0, 1.45, 0.7, 0.85)
+    | ~1: CD(0, 0.95, 0, 1.48, 0.34) | ~1: CD(0, 2.65, 0, 1.48, 0.34) | ~1: BS(-0.2, 0, 1.4, 0.4, 3.5, 0.1) }
+// painted pipes along the roof, over the parapet and down the front
+Lines(h, x, z, l) --> Split(Z) { ~1: Line(0, x, h, z, l) | ~1: Line(3, x + 0.34, h, z, l) | ~1: Line(1, x + 0.68, h, z, l) }
+Line(c, x, h, z, l) --> Split(Z) { ~1: Pipe(c, x, h, z, 0.11, 0.75) | ~1: PipeZ(c, x, h + 0.75, z - l, 0.11, l + 0.11) }
+PipeZ(c, x, y, z, r, l) --> Translate(x - r, y + r, z) Rotate(1, 1, 0, 0) Size(2 * r, l, 2 * r) PpO(c)
+// a saw's tooth in a scope as wide as it: zinc up one side, green glass down the other, d deep, r high
+Tooth(a, b, r, d) --> Split(Z) { ~1: ToE(r, -0.5) | ~1: ToE(r, 0.5 - d) | ~1: ToTop(a, r, d, sqrt(a * a + r * r)) | ~1: ToP(a, b, r, d, sqrt(b * b + r * r)) }
+ToE(r, z) --> Translate(0, 0, z) Size(scope.x, r, 0) Mat("White") Polygon((0, 0), (1, 0), (0.7, 1)) I("Trim")
+ToTop(a, r, d, l) --> Translate(0, 0, 0.2 - d) Rotate(l + a, 0, 0, r) Size(l, 0.14, d - 0.4) Mat("Zinc") I("Roof")
+ToP(a, b, r, d, l) --> Translate(a + 0.06, r, 0.4 - d) Rotate(l + b, 0, 0, -r) Size(l, 0.1, d - 0.8) Comp(Faces) { Top: ToG | _: NIL }
+ToG --> Extrude(0.001) Split(Z) { ~1: ToR | ~1: ToB }
+ToR --> 60% Mat("RoomLit") I("Roof") | 40% Mat("RoomDark") I("Roof")
+ToB --> Translate(0, 0, 0.03) Mat("North") I("Rail")

@@ -1,0 +1,17 @@
+// The dressed stone of the university town's fronts (street_college.rs,
+// `college_rules!`): a cornice on its blocks, corner stones, flat pilasters
+// from the first floor up, and a pediment with a dial.
+
+Corn(h, w) --> Mat("Stone") Split(Z) { ~1: B(0, h - 0.42, 0, w, 0.24, 0.12) | ~1: B(0, h + 0.04, 0, w, 0.27, 0.62) | ~1: Dents(h, w) }
+Dents(h, w) --> Translate(0, h - 0.17, 0) Size(w, 0.23, 0.44) Repeat(X, max(0.7, scope.x / 36)) { DentB }
+DentB --> Split(X) { ~1: NIL | 0.2: Bit | ~1: NIL }
+Bit --> I("Trim")
+Quoin(x, h) --> Translate(x, GroundH + 0.02, 0) Size(0.7, h - GroundH - 0.5, 0) Mat("Stone") Repeat(Y, 0.75) { QuoinB }
+QuoinB --> Split(Y) { ~1: QuoinC(split.i % 2) | 0.06: NIL }
+QuoinC(i) --> Translate(0.13 * i, 0, 0) Size(0.7 - 0.26 * i, scope.y, 0.07) I("Trim")
+Pil(x, h) --> Split(Z) { ~1: BS(x, GroundH + 0.01, 0, 0.5, h - GroundH - 0.45, 0.17) | ~1: BS(x - 0.08, h - 0.95, -0.03, 0.66, 0.4, 0.28) | ~1: BS(x - 0.08, GroundH, -0.03, 0.66, 0.36, 0.28) }
+Ped(x, y, r) --> Translate(x, y, 0) Split(Z) { ~1: PedT(r) | ~1: PedR(r) | ~1: Dial(0, r * 0.18, 0.28, r * 0.13) }
+PedT(r) --> Translate(-r + 0.2, 0.08, 0.1 - r * 0.7) Size(2 * r - 0.4, 1, r * 0.7 + 0.2) Roof(Gable, 25, overhang=0, ridge=Z) { Slope: NIL | GableEnd: Gab }
+Gab --> I("Wall")
+PedR(r) --> Translate(-r, 0, -r * 0.7) Size(2 * r, 1, r * 0.7 + 0.6) Roof(Gable, 25, overhang=0, ridge=Z) { Slope: PedS | GableEnd: NIL }
+PedS --> Extrude(0.2) Mat("Stone") I("Roof")

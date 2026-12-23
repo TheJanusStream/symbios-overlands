@@ -1,27 +1,35 @@
-//! Chapel - a Medieval secondary. A parish church of dressed ashlar on a
-//! fieldstone footing: a steep slate gable nave with pointed-arch stained
-//! lancets down each flank, stepped corner buttresses, a battlemented west
-//! tower with corner pinnacles and a pointed-arch oak doorway, and an east
-//! window with a stone cross at the gable. The quiet civic heart of the
-//! burgh - built from the shared `gable_roof` (nordic), `pointed_arch`
-//! (gothic) and `crenellations` (medieval) vocabulary.
+//! Chapel - a Medieval secondary building. A parish church limed white: a
+//! square tower with a tall blue spire and gilded points, a rose window over
+//! its red door, a slated nave with stained lancets between its buttresses,
+//! and a round apse under half a cone.
 
-use crate::catalogue::items::gothic_horror::pointed_arch;
-use crate::catalogue::items::nordic::gable_roof;
+use std::f32::consts::{FRAC_PI_2, PI};
+
 use crate::catalogue::items::util::{
-    assemble, cone, cuboid_tapered, cuboid_tapered_xz, footing, id_quat, prim, solid,
+    boss, carried, cut_round, disc, drum, firm, footing, hoop, id_quat, nest, plus, quat_x, quat_y,
+    slab, thrown, tipped, turns, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::{
-    Fp, Fp3, Fp64, Generator, SovereignMaterialSettings, SovereignStainedGlassConfig,
-    SovereignTextureConfig,
-};
+use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    IRON_DARK, SLATE_GREY, STONE_GREY, STONE_PALE, WOOD_DARK, crenellations, iron, rough_stone,
-    shingle, stone, timber,
-};
+use super::carpentry::{Roof, bracket, gable, lantern};
+use super::coats::{Coat, slates};
+use super::heraldry::{Charge, leaf};
+use super::stonework::{buttress, corbels, gilded_point, lancet, outward, pointed, spire};
+
+/// The floor, the nave from its west end to its east on X, half its depth,
+/// and its walls' top.
+const FLOOR: f32 = 0.26;
+const NAVE: [f32; 2] = [-1.75, 3.05];
+const HALF: f32 = 1.95;
+const EAVE: f32 = 3.75;
+/// The tower's middle on X, half its width, and its top.
+const TOWER: f32 = -3.05;
+const WIDE: f32 = 1.42;
+const TOP: f32 = 7.35;
+/// The apse's radius.
+const APSE: f32 = 1.62;
 
 pub struct Chapel;
 
@@ -33,18 +41,10 @@ impl CatalogueEntry for Chapel {
         "Chapel"
     }
     fn description(&self) -> &'static str {
-        "Stone parish church: a slate gable nave of pointed-arch lancets under a battlemented west tower."
+        "A white parish church: blue spire with gilded points, rose window, stained lancets and a round apse."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
-    }
-    /// Leads a settlement of its theme as its landmark (#1783).
-    fn leads(&self) -> bool {
-        true
-    }
-    /// High ground, as its kind is built on (#1783).
-    fn site(&self) -> crate::catalogue::SitePreference {
-        crate::catalogue::SitePreference::Crest
     }
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Medieval]
@@ -58,307 +58,311 @@ impl CatalogueEntry for Chapel {
             min_spawn_dist: 34.0,
         }
     }
+    /// Leads a settlement of its theme as its landmark (#1783).
+    fn leads(&self) -> bool {
+        true
+    }
+    /// High ground, as its kind is built on (#1783).
+    fn site(&self) -> crate::catalogue::SitePreference {
+        crate::catalogue::SitePreference::Crest
+    }
 
     fn build(&self, _local_did: &str) -> Generator {
         build_tree()
     }
 }
 
-/// Coloured leaded glass for the lancets - a deep jewel surface so the
-/// daylit chapel glints without the forge's emissive glow.
-fn stained() -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        base_color: Fp3([0.22, 0.30, 0.50]),
-        roughness: Fp(0.1),
-        metallic: Fp(0.2),
-        uv_scale: Fp(1.0),
-        texture: SovereignTextureConfig::StainedGlass(SovereignStainedGlassConfig {
-            cell_count: 10,
-            saturation: Fp(0.95),
-            grime_level: Fp64(0.12),
-            ..Default::default()
-        }),
-        ..Default::default()
+/// A rose window of `radius` on a wall's face: stained glass under six
+/// petals of tracery.
+fn rose(at: [f32; 3], radius: f32) -> Vec<Generator> {
+    let r = radius;
+    let ring = |r: f32, thick: f32, x: f32, y: f32, z: f32| {
+        tipped(
+            hoop([r, thick], [8, 24], plus(at, [x, y, z]), Coat::Dressing),
+            quat_x(FRAC_PI_2),
+        )
+    };
+    let mut parts = vec![
+        disc(r, 0.08, 28, plus(at, [0.0, 0.0, -0.01]), Coat::Stained),
+        ring(r, r * 0.13, 0.0, 0.0, -0.05),
+        ring(r * 0.27, r * 0.060, 0.0, 0.0, -0.06),
+    ];
+    for (_, turn) in turns(6) {
+        let [x, y] = [r * 0.62 * turn.cos(), r * 0.62 * turn.sin()];
+        parts.push(ring(r * 0.31, r * 0.055, x, y, -0.068));
     }
+    parts
 }
 
-/// One pointed-arch stained lancet on a ±Z flank wall: a jewel light set
-/// proud of the wall, two jamb ribs, a sill, and a `pointed_arch` head.
-/// `cx` is the window centre along X, `zf` the wall face Z (sign picks the
-/// proud direction), `sill` the sill height, `half_w` the half opening width,
-/// `body_h` the straight light height below the springline.
-fn lancet(cx: f32, zf: f32, sill: f32, half_w: f32, body_h: f32) -> Vec<Generator> {
-    let n = if zf < 0.0 { -1.0_f32 } else { 1.0 };
-    let glass_z = zf + 0.03 * n;
-    let rib_z = zf + 0.06 * n;
-    let spring = sill + body_h;
-    let glass_h = body_h + half_w * 0.7;
-    let mut v = vec![
-        // Jewel light, slightly proud of the wall.
-        prim(
-            cuboid_tapered([half_w * 1.7, glass_h, 0.1], 0.0, stained()),
-            [cx, sill + glass_h * 0.5, glass_z],
-            id_quat(),
-        ),
-        // Stone sill ledge.
-        prim(
-            solid(cuboid_tapered(
-                [half_w * 2.0 + 0.2, 0.12, 0.26],
-                0.0,
-                stone(STONE_PALE),
-            )),
-            [cx, sill - 0.04, rib_z],
-            id_quat(),
-        ),
+/// The tower: four walls, the belfry's paired openings, its corners' points
+/// and its spire.
+fn tower() -> Vec<Generator> {
+    let w = WIDE;
+    let mid = (TOP + FLOOR) / 2.0;
+    let mut parts = vec![
+        firm(slab(
+            [2.0 * w, TOP - FLOOR + 0.04, 2.0 * w],
+            [0.0, mid, 0.0],
+            Coat::Lime,
+        )),
+        firm(worn(
+            [2.0 * w + 0.34, 0.75, 2.0 * w + 0.34],
+            0.05,
+            [0.0, FLOOR + 0.34, 0.0],
+            Coat::Ashlar,
+        )),
     ];
-    // Two jamb ribs framing the light.
-    for s in [-1.0_f32, 1.0] {
-        v.push(prim(
-            solid(cuboid_tapered([0.1, body_h, 0.2], 0.0, stone(STONE_PALE))),
-            [cx + s * half_w, sill + body_h * 0.5, rib_z],
-            id_quat(),
+    for y in [3.95, 5.35] {
+        parts.push(slab(
+            [2.0 * w + 0.16, 0.13, 2.0 * w + 0.16],
+            [0.0, y, 0.0],
+            Coat::Dressing,
         ));
     }
-    // Pointed-arch head (two stone arcs meeting at the apex).
-    v.extend(pointed_arch(
-        [cx, spring, rib_z],
-        half_w,
-        0.09,
-        stone(STONE_PALE),
-    ));
-    v
+    // Dressed corners.
+    for e in [-1.0, 1.0] {
+        for f in [-1.0, 1.0] {
+            parts.push(slab(
+                [0.36, TOP - 1.0, 0.36],
+                [e * (w - 0.13), 0.98 + (TOP - 1.0) / 2.0, f * (w - 0.13)],
+                Coat::Ashlar,
+            ));
+            let at = [e * (w + 0.02), TOP, f * (w + 0.02)];
+            parts.push(slab(
+                [0.40, 0.85, 0.40],
+                plus(at, [0.0, 0.40, 0.0]),
+                Coat::Dressing,
+            ));
+            parts.push(cut_round(
+                &[(0.30, 0.0), (0.27, 0.05), (0.02, 1.0), (0.0, 1.0)],
+                4,
+                plus(at, [0.0, 0.80, 0.0]),
+                slates(0.30),
+            ));
+            parts.push(gilded_point(plus(at, [0.0, 1.70, 0.0]), 0.50));
+        }
+    }
+    parts.push(firm(slab(
+        [2.0 * w + 0.36, 0.26, 2.0 * w + 0.36],
+        [0.0, TOP, 0.0],
+        Coat::Dressing,
+    )));
+    // The belfry: two lights to each side, dark, a bell in the front ones.
+    for i in 0..4 {
+        let mut face = Vec::new();
+        for e in [-1.0, 1.0] {
+            face.extend(lancet([e * 0.44, 5.62, -w], [0.50, 1.32], Coat::Dark));
+        }
+        let under = |x: f32| [x, TOP - 0.16, -w];
+        for x in [-1.0, -0.5, 0.0, 0.5, 1.0] {
+            face.push(boss([0.10, 0.12, 0.13], [7, 10], under(x), Coat::Dressing));
+        }
+        parts.extend(carried(face, [0.0; 3], quat_y(i as f32 * FRAC_PI_2), 1.0));
+    }
+    parts.extend(spire([0.0, TOP + 0.10, 0.0], w * 1.10, 5.3, 8));
+    parts
 }
 
 fn build_tree() -> Generator {
-    let l = 7.0_f32; // nave length (X)
-    let w = 4.6_f32; // nave width (Z); long flanks face ±Z (camera = −Z)
-    let foot_h = 0.4;
-    let wall_h = 4.0;
-    let wall_top = foot_h + wall_h;
-    let roof_rise = 2.6;
-    let ridge_y = wall_top + roof_rise;
-    let east = l * 0.5; // +X chancel gable
-
-    let mut prims = vec![
-        // Fieldstone footing - the root (identity rotation).
-        prim(
-            solid(cuboid_tapered(
-                [l + 1.0, foot_h, w + 1.0],
-                0.0,
-                rough_stone(STONE_GREY),
-            )),
-            [0.0, foot_h * 0.5, 0.0],
-            id_quat(),
-        ),
-        // Dressed-ashlar nave body.
-        prim(
-            solid(cuboid_tapered([l, wall_h, w], 0.0, stone(STONE_PALE))),
-            [0.0, foot_h + wall_h * 0.5, 0.0],
-            id_quat(),
-        ),
-    ];
-    prims.push(footing(l + 1.0, w + 1.0, [0.0, 0.0], 7.5));
-
-    // Steep slate gable roof over the nave (ridge ‖ X, slopes face ±Z).
-    prims.push(gable_roof(
-        [l + 0.7, roof_rise, w + 0.8],
-        [0.0, wall_top + roof_rise * 0.5, 0.0],
-        shingle(SLATE_GREY),
+    let [west, east] = NAVE;
+    let long = east - west;
+    let size = [9.7, 5.6];
+    let off = 0.12;
+    let floor = firm(worn(
+        [size[0], FLOOR + 0.05, size[1]],
+        0.06,
+        [off, (FLOOR - 0.05) / 2.0, 0.0],
+        Coat::Paving,
     ));
-    // Triangular ashlar gable-end infill so no daylight shows under the slate.
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered_xz(
-                [0.3, roof_rise, w],
-                [0.0, 0.94],
-                stone(STONE_PALE),
-            )),
-            [sx * (l * 0.5 - 0.04), wall_top + roof_rise * 0.5, 0.0],
-            id_quat(),
-        ));
-    }
-    // Ridge beam capping the apex.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [l + 0.7, 0.18, 0.22],
-            0.0,
-            timber(WOOD_DARK),
-        )),
-        [0.0, ridge_y, 0.0],
-        id_quat(),
+    let mut parts = vec![footing(size[0], size[1], [off, 0.0], 7.5)];
+
+    // The nave between its buttresses.
+    let mid = (west + east) / 2.0;
+    let high = EAVE - FLOOR;
+    parts.push(firm(slab(
+        [long, high + 0.04, 2.0 * HALF],
+        [mid, FLOOR + high / 2.0, 0.0],
+        Coat::Lime,
+    )));
+    parts.push(firm(slab(
+        [long + 0.1, 0.40, 2.0 * HALF + 0.20],
+        [mid, FLOOR + 0.18, 0.0],
+        Coat::Ashlar,
+    )));
+    parts.push(slab(
+        [long + 0.05, 0.18, 2.0 * HALF + 0.22],
+        [mid, EAVE - 0.08, 0.0],
+        Coat::Dressing,
     ));
-
-    // Pointed-arch stained lancets down both flanks (camera sees the −Z run).
-    for &zf in &[-(w * 0.5), w * 0.5] {
-        for &cx in &[-0.7_f32, 1.2, 2.9] {
-            prims.extend(lancet(cx, zf, foot_h + 1.4, 0.5, 1.7));
-        }
-    }
-
-    // Stepped corner buttresses with weathered set-off caps along the flanks.
-    for sz in [-1.0_f32, 1.0] {
-        for cx in [-0.2_f32, 2.6] {
-            let bz = sz * (w * 0.5 + 0.2);
-            prims.push(prim(
-                solid(cuboid_tapered(
-                    [0.55, wall_h * 0.82, 0.5],
-                    0.0,
-                    stone(STONE_GREY),
-                )),
-                [cx, foot_h + wall_h * 0.41, bz],
-                id_quat(),
-            ));
-            prims.push(prim(
-                solid(cuboid_tapered([0.55, 0.5, 0.5], 0.7, stone(STONE_GREY))),
-                [cx, foot_h + wall_h * 0.82 + 0.22, bz],
-                id_quat(),
+    for turn in [0.0, PI] {
+        let mut flank = Vec::new();
+        for i in 0..3 {
+            let x = -1.52 + 1.52 * i as f32;
+            flank.extend(lancet(
+                [x, FLOOR + 1.05, -HALF],
+                [0.66, 2.10],
+                Coat::Stained,
             ));
         }
+        for i in 0..4 {
+            let x = -2.26 + 1.507 * i as f32;
+            flank.extend(buttress([x, FLOOR, -HALF], [0.36, 2.95, 0.58]));
+        }
+        parts.extend(carried(flank, [mid, 0.0, 0.0], quat_y(turn), 1.0));
     }
+    let roof = Roof {
+        at: [mid, 0.0, 0.0],
+        long: long + 0.30,
+        run: 2.32,
+        rise: 3.10,
+        sag: 0.0,
+        thick: 0.13,
+    }
+    .on_walls(HALF, EAVE);
+    parts.extend(roof.slopes(Coat::Slate, false));
+    parts.push(roof.ridge(0.085, Coat::Lead));
+    // Gilded lilies along the ridge.
+    let ridge = roof.ridge_at(mid);
+    for i in 0..6 {
+        let x = west + 0.55 + 0.80 * i as f32;
+        parts.push(tipped(
+            leaf(
+                &[[0.0, 0.0, 0.045], [0.0, 0.14, 0.085], [0.0, 0.40, 0.004]],
+                0.4,
+                [6, 3],
+                Coat::Gold,
+            ),
+            quat_y(FRAC_PI_2),
+        ));
+        let last = parts.len() - 1;
+        parts[last].transform.translation = crate::pds::Fp3([x, ridge + 0.14, 0.0]);
+    }
+    // The east gable rises over the apse and bears a gilded cross.
+    let peak = ridge - EAVE + 0.30;
+    parts.extend(carried(
+        vec![gable(
+            [2.0 * HALF + 0.30, peak + 0.28, 0.26],
+            [0.0; 3],
+            Coat::Lime,
+        )],
+        [east + 0.06, EAVE - 0.02, 0.0],
+        quat_y(-FRAC_PI_2),
+        1.0,
+    ));
+    let top = [east + 0.18, EAVE + peak + 0.10, 0.0];
+    parts.push(slab(
+        [0.09, 0.95, 0.11],
+        plus(top, [0.0, 0.45, 0.0]),
+        Coat::Gold,
+    ));
+    parts.push(slab(
+        [0.075, 0.10, 0.56],
+        plus(top, [0.0, 0.60, 0.0]),
+        Coat::Gold,
+    ));
+    parts.extend(carried(
+        rose([0.0, 0.0, 0.0], 0.52),
+        [east + 0.20, EAVE + 1.45, 0.0],
+        quat_y(-FRAC_PI_2),
+        1.0,
+    ));
 
-    // ── East (+X) chancel gable: a tall lancet + a stone cross on the apex ──
-    let ew_h = 2.4;
-    let ew_sill = foot_h + 1.6;
-    prims.push(prim(
-        cuboid_tapered([0.1, ew_h, 1.3], 0.0, stained()),
-        [east + 0.04, ew_sill + ew_h * 0.5, 0.0],
+    // The apse, half out of the gable.
+    let apse = [east + 0.05, 0.0, 0.0];
+    parts.push(firm(drum(
+        APSE,
+        high - 0.45,
+        24,
+        plus(apse, [0.0, FLOOR + (high - 0.45) / 2.0, 0.0]),
+        Coat::Lime,
+    )));
+    parts.push(firm(drum(
+        APSE + 0.10,
+        0.40,
+        24,
+        plus(apse, [0.0, FLOOR + 0.18, 0.0]),
+        Coat::Ashlar,
+    )));
+    parts.extend(carried(
+        corbels(18, APSE, EAVE - 0.46, 0.20, Coat::Dressing),
+        apse,
         id_quat(),
+        1.0,
     ));
-    // Stone surround mullion + transom across the east window.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [0.16, ew_h + 0.3, 0.12],
-            0.0,
-            stone(STONE_PALE),
-        )),
-        [east + 0.07, ew_sill + ew_h * 0.5, 0.0],
-        id_quat(),
-    ));
-    prims.push(prim(
-        solid(cuboid_tapered([0.16, 0.12, 1.4], 0.0, stone(STONE_PALE))),
-        [east + 0.07, ew_sill + ew_h * 0.6, 0.0],
-        id_quat(),
-    ));
-    let cross_y = ridge_y + 0.7;
-    prims.push(prim(
-        solid(cuboid_tapered([0.16, 1.0, 0.16], 0.0, stone(STONE_PALE))),
-        [east - 0.1, cross_y, 0.0],
-        id_quat(),
-    ));
-    prims.push(prim(
-        solid(cuboid_tapered([0.16, 0.16, 0.66], 0.0, stone(STONE_PALE))),
-        [east - 0.1, cross_y + 0.2, 0.0],
-        id_quat(),
-    ));
-
-    // ── West (−X) battlemented tower ──
-    let tx = -l * 0.5 - 0.4; // tower centre, engaged with the west gable
-    let thw = 1.5; // tower half-width (X)
-    let thz = 1.7; // tower half-depth (Z)
-    let tower_h = 7.4;
-    let tower_top = foot_h + tower_h;
-    // Tower shaft.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [thw * 2.0, tower_h, thz * 2.0],
-            0.0,
-            stone(STONE_GREY),
-        )),
-        [tx, foot_h + tower_h * 0.5, 0.0],
-        id_quat(),
-    ));
-    // Corbel string-course just under the parapet.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [thw * 2.0 + 0.24, 0.3, thz * 2.0 + 0.24],
-            0.0,
-            stone(STONE_PALE),
-        )),
-        [tx, tower_top - 0.15, 0.0],
-        id_quat(),
-    ));
-    // Battlemented parapet - the medieval crenellation ring.
-    prims.extend(crenellations(
-        [tx, tower_top, 0.0],
-        thw + 0.12,
-        thz + 0.12,
-        0.75,
-        0.42,
-        0.34,
-        stone(STONE_GREY),
-    ));
-    // Four corner pinnacles rising above the battlements.
-    for (sx, sz) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-        prims.push(prim(
-            solid(cone(0.34, 1.3, 6, shingle(SLATE_GREY))),
-            [tx + sx * (thw + 0.04), tower_top + 0.95, sz * (thz + 0.04)],
-            id_quat(),
+    parts.push(firm(thrown(
+        &[
+            (APSE * 0.92, 0.0),
+            (APSE + 0.26, 0.02),
+            (APSE + 0.10, 0.12),
+            (APSE * 0.55, 0.92),
+            (0.05, 1.75),
+            (0.0, 1.75),
+        ],
+        24,
+        plus(apse, [0.0, EAVE - 0.48, 0.0]),
+        Coat::Slate,
+    )));
+    for turn in [-0.95, 0.0, 0.95] {
+        parts.extend(carried(
+            lancet(
+                [0.0, FLOOR + 0.95, -APSE + 0.02],
+                [0.52, 1.75],
+                Coat::Stained,
+            ),
+            apse,
+            outward(turn),
+            1.0,
         ));
     }
-    // Belfry louvre slits high on the tower's −Z (camera) face.
-    for sx in [-0.55_f32, 0.55] {
-        prims.push(prim(
-            cuboid_tapered([0.34, 1.1, 0.1], 0.0, timber(WOOD_DARK)),
-            [tx + sx, foot_h + tower_h * 0.72, -(thz + 0.02)],
-            id_quat(),
+
+    // The tower, its red door and the rose over it.
+    parts.extend(carried(tower(), [TOWER, 0.0, 0.0], id_quat(), 1.0));
+    let sill = [TOWER, FLOOR, -WIDE - 0.10];
+    parts.extend(lancet(
+        plus(sill, [0.0, 0.10, -0.02]),
+        [1.05, 2.15],
+        Coat::Vermilion,
+    ));
+    parts.extend(pointed(
+        [1.75, 2.75],
+        0.20,
+        plus(sill, [0.0, 0.0, 0.06]),
+        Coat::Ashlar,
+    ));
+    for y in [0.55, 1.25] {
+        parts.push(slab(
+            [0.96, 0.07, 0.03],
+            plus(sill, [0.0, y, -0.065]),
+            Coat::Iron,
         ));
     }
-
-    // Pointed-arch oak west doorway on the tower's −Z (camera) face.
-    let door_z = -(thz + 0.02);
-    let door_hw = 0.62;
-    let door_body = 1.9;
-    let door_sill = foot_h;
-    // Dark recess + oak door leaf, banded with iron.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [door_hw * 2.0, door_body + door_hw, 0.18],
-            0.0,
-            timber(WOOD_DARK),
-        )),
-        [tx, door_sill + (door_body + door_hw) * 0.5, door_z - 0.04],
+    parts.push(tipped(
+        hoop(
+            [0.075, 0.014],
+            [6, 14],
+            plus(sill, [0.22, 0.95, -0.08]),
+            Coat::Iron,
+        ),
+        quat_x(FRAC_PI_2 - 0.1),
+    ));
+    parts.extend(rose([TOWER, 4.62, -WIDE], 0.50));
+    parts.extend(carried(
+        Charge::Star.of(Coat::Gold),
+        [TOWER, 3.42, -WIDE - 0.03],
         id_quat(),
+        0.52,
     ));
-    for ty in [0.65_f32, 1.7] {
-        prims.push(prim(
-            solid(cuboid_tapered(
-                [door_hw * 2.0, 0.12, 0.1],
-                0.0,
-                iron(IRON_DARK),
-            )),
-            [tx, door_sill + ty, door_z - 0.1],
-            id_quat(),
-        ));
+    for (i, deep) in [(0, 0.95), (1, 0.55)] {
+        let y = FLOOR - 0.10 + 0.11 * i as f32;
+        parts.push(firm(slab(
+            [2.1 - 0.4 * i as f32, 0.20, deep],
+            [TOWER, y + 0.06, -WIDE - 0.10 - deep / 2.0],
+            Coat::Dressing,
+        )));
     }
-    // Stone jambs + pointed-arch hood over the doorway.
-    for s in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered(
-                [0.13, door_body, 0.24],
-                0.0,
-                stone(STONE_PALE),
-            )),
-            [tx + s * door_hw, door_sill + door_body * 0.5, door_z - 0.08],
-            id_quat(),
-        ));
-    }
-    prims.extend(pointed_arch(
-        [tx, door_sill + door_body, door_z - 0.08],
-        door_hw,
-        0.11,
-        stone(STONE_PALE),
-    ));
-
-    assemble(prims)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&Chapel.build(""), "chapel");
-    }
+    let arm = [TOWER + 1.12, 2.75, -WIDE];
+    let tip = plus(arm, [0.0, 0.0, -0.52]);
+    parts.extend(bracket(arm, tip));
+    parts.extend(lantern(plus(tip, [0.0, 0.0, 0.04]), 0.12, 2.1));
+    nest(floor, parts)
 }

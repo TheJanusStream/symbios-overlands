@@ -1,109 +1,94 @@
-// The Edo theme's detached house (#1600): a minka in its garden. See
-// street_detached.rs for the house, and catalogue::items::street for the
-// conventions and for what is declared ahead of these rules (Storeys,
-// Trade, Frontage, Depth, GroundH, FloorH) and after them (Glazing,
-// ShopGlazing, Wall).
+// The Edo town's detached house (#1600, redrawn #972): a farmhouse under a
+// roof of straw. See street_detached.rs for the house, street_edo.cga for the
+// shapes and the openings read ahead of these rules, and
+// catalogue::items::street for the conventions and for what is declared ahead
+// of both (Storeys, Trade, Frontage, Depth, GroundH, FloorH) and after them
+// (Glazing, ShopGlazing, Wall).
 
-const WallD = 0.3
-const PaneSet = 0.1
-const PlinthH = 0.5
-const RoofH = 0.5
-// A corner post: wider than the wall is deep, so a side's first window
-// stands clear of the front's corner post.
-const PostW = 0.4
-// How far the deep roof reaches past the walls: the walls stand this far
-// in from the lot's sides, so the eaves keep inside it.
-const Eave = 0.8
-// The engawa: its floor's height, how far it stands out from the wall.
-const DeckH = 0.6
-const DeckD = 0.6
-// The pent eave over the ground storey: how far it reaches out, how far
-// its low edge hangs under the storey's top.
-const EaveOut = 0.7
-const EaveDrop = 0.56
-const BayW = 2.2
-// How far a post under the roof's eave stops short of it.
-const Cap = 0.08
+const EndW = 0.6
+const Eave = 1.15
 
-// -- 1. The minka: its walls stand in from the lot, the plaster rolled
-// once; a centimetre's layer at its front carries the pent eave, the body
-// behind it the storeys and the roof --
 Lot --> Split(X) { Eave: NIL | ~1: LotRow | Eave: NIL }
-LotRow --> Split(Z) { Eave: NIL | ~1: Plot | Eave: NIL }
-Plot --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Plaster
-Plaster --> 46% Mat("Plaster") Massing | 30% Mat("Earth") Massing | 24% Mat("Ash") Massing
-Massing --> Split(Z) { 0.01: FrontLayer | ~1: Body }
-Body --> when(Storeys == 1): Split(Y) { GroundH: Ground | ~1: RoofZone }
-    | else: Split(Y) { GroundH: Ground | FloorH * (Storeys - 1): Uppers | ~1: RoofZone }
-Post --> Extrude(WallD + 0.06) Pick("lattice") { 60% DarkPost | 40% RedPost }
-DarkPost --> Mat("TimberDark") I("Post")
-RedPost --> Mat("Bengara") I("Post")
-// Under an eave a post stops short by c, so the eave does not cut its top.
-CapPost(c) --> when(c > 0): Split(Y) { ~1: Post | c: Wall } | else: Post
-Rail --> Extrude(WallD + 0.03) Mat("TimberDark") I("Trim")
-Sill --> Extrude(WallD + 0.05) Mat("Stone") I("Trim")
+LotRow --> Split(Z) { 0.6: NIL | ~1: Plot | Eave: NIL }
+Plot --> Extrude(GroundH + FloorH * (Storeys - 1) + 1) Coat
+// A town draws its houses from two seeds: the plaster goes by the plot, or a whole street wears one.
+Coat --> CoatAt((floor(rand(0, 9)) + Frontage / 2 + Storeys * 3 + Depth + Trade * 2) % 9)
+CoatAt(k) --> when(k < 4): Mat("White") Massing
+    | when(k < 7): Mat("Earth") Massing
+    | else: Mat("RedEarth") Massing
+Massing --> when(Storeys == 1): Split(Y) { ~1: Ground | 1: Crown }
+    | else: Split(Y) { GroundH: Ground | ~1: Uppers | 1: Crown }
 
-// -- 2. The lattice walls: posts at the corners and between the bays, a
-// lattice window in each bay over a plaster panel, tall or set high --
-Bays(c) --> Split(X) { PostW: CapPost(c) | ~1: BayRun(c) | PostW: CapPost(c) }
-BayRun(c) --> when(scope.x > BayW): Repeat(X, BayW) { Bay(c) } | else: Bay(c)
-Bay(c) --> Split(X) { ~1: BayUnit | 0.16: CapPost(c) }
-BayUnit --> 55% Split(Y) { 0.4: Wall | 0.08: Rail | ~1: Glazing | 0.08: Rail | 0.7: Wall }
-    | 45% Split(Y) { 0.9: Wall | 0.08: Rail | ~1: Glazing | 0.08: Rail | 0.7: Wall }
-// A storey of them: a stone sill under the ground storey's, the top
-// storey's posts capped.
-GroundBays --> when(Storeys == 1): GroundStorey(Cap) | else: GroundStorey(0)
-GroundStorey(c) --> Split(Y) { PlinthH: Sill | ~1: Bays(c) }
-UpperBays --> when(split.i == split.n - 1): Bays(Cap) | else: Bays(0)
-
-// -- 3. The ground storey: the engawa and the door on the front, lattice
-// windows all round --
-Ground --> Comp(Faces) { Front: FrontFace | Back: BackInset | Left: SideIn
-    | Right: SideIn | Top: NIL | Bottom: NIL }
-// The engawa: a timber deck the whole frontage, standing out from the
-// wall's foot; the front over it.
-FrontFace --> Split(Y) { DeckH: Engawa | ~1: FrontInset }
-Engawa --> Extrude(DeckD) Mat("Boards") I("Deck")
+// -- the ground storey: a veranda along the front, a door up its step --
+Ground --> Comp(Faces) { Front: GroundFace | Back: BackInset | Left: SideIn | Right: SideIn | Top: NIL | Bottom: NIL }
+GroundFace --> when(Storeys == 1): Split(Y) { 0.02: Veranda | ~1: FrontInset }
+    | else: Split(Y) { 0.02: Veranda | ~1: FrontInset | 0.02: GroundTop }
+Veranda --> Size(scope.x, 0.48, 0.9) Split(X) { ~1: Deck | 2.1: NIL | ~1: Deck }
+Deck --> Split(Y) { ~1: DeckFoot | 0.11: DeckBoards }
+DeckFoot --> Size(scope.x, scope.y, 0.78) Mat("Stone") I("Trim")
+DeckBoards --> Mat("Deck") I("Trim")
+GroundTop --> Pent(scope.x, 1.1, 0.52)
 FrontInset --> Split(X) { WallD: NIL | ~1: FrontIn | WallD: NIL }
-FrontIn --> Translate(0, 0, -WallD) Split(X) { ~1: FrontRun | 1.8: Entry | ~1: FrontRun }
-// Under the pent eave the front's posts stop where the eave meets the wall.
-FrontRun --> when(Storeys == 1): Bays(Cap) | else: Bays(EaveDrop)
-// The entry: a sliding plank door up a step from the engawa, between posts.
-Entry --> when(Storeys == 1): EntryPosts(Cap) | else: EntryPosts(EaveDrop)
-EntryPosts(c) --> Split(X) { 0.16: CapPost(c) | ~1: EntryDoor | 0.16: CapPost(c) }
-EntryDoor --> Split(Y) { 0.15: Step | 2.0: DoorLeaf | 0.08: Rail | ~1: Wall }
-Step --> Extrude(WallD + 0.3) Mat("Stone") I("Trim")
-DoorLeaf --> Extrude(WallD - 0.12) Mat("Timber") I("Door")
+FrontIn --> Translate(0, 0, -WallD) Split(X) { 0.18: Post | ~1: Side | 0.16: Post | 1.8: Entry | 0.16: Post | ~1: Side
+    | 0.18: Post }
+Entry --> Split(Y) { 0.5: Step | 2: DoorRow | 0.14: Beam | ~1: Wall }
+Side --> when(scope.x < 2.2): SideCell | else: Repeat(X, 2.2) { SideCell }
+SideCell --> Split(X) { ~1: Win(0.62, 0.75) | 0.12: Post }
 BackInset --> Split(X) { WallD: NIL | ~1: BackIn | WallD: NIL }
-BackIn --> Translate(0, 0, -WallD) GroundBays
-// The sides: their walls run the full depth, turning the corners.
-SideIn --> Translate(0, 0, -WallD) GroundBays
+BackIn --> Translate(0, 0, -WallD) Repeat(Y, 2.8) { BackStorey }
+SideIn --> Translate(0, 0, -WallD) Repeat(Y, 2.8) { BackStorey }
+BackStorey --> Back(3)
 
-// -- 4. The upper storeys: lattice bays between posts, all round --
-Uppers --> Comp(Faces) { Front: UpInset | Back: UpInset | Left: UpSideIn
-    | Right: UpSideIn | Top: NIL | Bottom: NIL }
+// -- the upper storeys --
+Uppers --> Comp(Faces) { Front: UpInset | Back: BackInset | Left: SideIn | Right: SideIn | Top: NIL | Bottom: NIL }
 UpInset --> Split(X) { WallD: NIL | ~1: UpIn | WallD: NIL }
-UpIn --> Translate(0, 0, -WallD) Repeat(Y, FloorH) { UpperBays }
-UpSideIn --> Translate(0, 0, -WallD) Repeat(Y, FloorH) { UpperBays }
+UpIn --> Translate(0, 0, -WallD) Repeat(Y, FloorH) { UpStorey }
+UpStorey --> Split(X) { 0.18: Post | ~1: UpBays }
+UpBays --> Repeat(X, 2.8) { UpBay }
+UpBay --> Split(X) { ~1: Wall | 1.7: Win(0.65, 0.75) | ~1: Wall | 0.18: Post }
 
-// -- 5. The front layer: a tiled pent eave over the ground storey, sloping
-// to the street, where the house has an upper storey --
-FrontLayer --> when(Storeys == 1): NIL | else: Split(Y) { GroundH: Eave | ~1: NIL }
-// The eave: a shed of tiles from a sliver of the storey's top, its high
-// edge at the wall, a timber fascia under its low one.
-Eave --> Translate(0, scope.y - EaveDrop, -EaveOut) Size(scope.x, 0.2, EaveOut + 0.01)
-    Roof(Shed, 25, overhang=0, fascia=0.14) { Slope: EaveTiles | Fascia: EaveFascia
-    | GableEnd: EaveEnd | Back: NIL }
-EaveTiles --> Mat("Tile") I("Eave")
-EaveFascia --> Mat("TimberDark") I("Fascia")
-EaveEnd --> Mat("TimberDark") I("Eave")
-
-// -- 6. The roof, deep over all four sides, Picked once: a thatched hip, a
-// tiled irimoya - a hip with a gable over it - or a tiled hip --
-RoofZone --> Pick("roof") { 40% ThatchHip | 35% Irimoya | 25% TileHip }
-ThatchHip --> Roof(Hip, 45, overhang=Eave) { Slope: Thatch }
-Irimoya --> Roof(DutchGable, 30, overhang=Eave, ridge=X) { Slope: Tiles | GableEnd: Gable }
-TileHip --> Roof(Hip, 28, overhang=Eave) { Slope: Tiles }
-Thatch --> Mat("Thatch") I("Roof")
-Tiles --> Mat("Tile") I("Roof")
-Gable --> I("Wall")
+// -- the roof of straw, a half its length and b half its width over the eaves, r its rise: slopes on
+// four sides that lift to the corners, a smoke gable at either end, crossed poles on the ridge --
+Crown --> Translate(scope.x / 2, 0.1, scope.z / 2) Along(Frontage / 2 - 0.08, Depth / 2 + 0.195)
+Along(a, b) --> when(a >= b): Straw(a, b, min(1.04 * b, 5.4)) | else: Rotate(1, 0, 1, 0) Straw(b, a, min(1.04 * a, 5.4))
+Straw(a, b, r) --> Translate(0, 0 - r * (0.6 * Eave / b + 0.4 * Eave * Eave / b / b), 0) Size(8, 1, 1) Split(X) {
+    1: Face(a, b, b, r, 1, 0) | 1: Face(a, b, b, r, 0, 1) | 1: Face(b, a, b * 0.52, r, 0.7071, 0.7071)
+    | 1: Face(b, a, b * 0.52, r, 0.7071, 0 - 0.7071) | 1: Hips(a, b, r) | 1: StrawEnd(a - b * 0.52, b, r, 1)
+    | 1: StrawEnd(a - b * 0.52, b, r, 0 - 1) | 1: Top(a - b * 0.52 + 0.5, r) }
+// a side of the roof: w half its length, d how far out its eaves lie, m how far in it runs
+Face(w, d, m, r, c, s) --> Translate(-split.i, 0, 0) Rotate(c, 0, s, 0) Size(2, 1, 1) Split(X) {
+    1: Strips(w, d, m, r, rint(w / 0.42), min(w, d)) | 1: Edges(w, d) }
+Strips(w, d, m, r, n, b) --> Mat("Thatch") Size(n, 1, 1) Repeat(X, 1) { StripI(w, d, m, r, n, b) }
+StripI(w, d, m, r, n, b) --> Translate(-split.i, 0, 0) StripU(w - abs((split.i + 0.5) * 2 * w / n - w), (split.i + 0.5) * 2 * w / n - w + 0.013,
+    d - 0.007 * (split.i % 2), m, r, 2 * w / n, b)
+StripU(c, u, d, m, r, p, b) --> when(m == b && c > b * 0.52 - 0.5): StripN(c, u, d, m - 0.08, r, p, b) | else: StripN(c, u, d, min(c, b * 0.52), r, p, b)
+StripN(c, u, d, m, r, p, b) --> Size(ceil(m / b * 4), 1, 1) Repeat(X, 1) { StripA(u, d, r, p, b, m / ceil(m / b * 4), 0.3 * pow(max(0, 1 - c / 2.4), 2)) }
+StripA(u, d, r, p, b, l, j) --> Translate(-split.i, 0, 0) StripB(u, d, p, (split.i + 1) * l, split.i * l, r / b, r / b / b, j)
+StripB(u, d, p, s, t, e, f, j) --> Slab(u, p, 0.6 * e * s + 0.4 * f * s * s + j * (1 - 0.2 * s), d - s, 0.6 * e * t + 0.4 * f * t * t + j * (1 - 0.2 * t),
+    d - t, ((u > 0) - (u < 0)) * 0.456 * sqrt(j) * (1 - 0.2 * s))
+Edges(w, d) --> Translate(-1, 0, 0) Size(8, 1, 1) Repeat(X, 1) { EdgeI(w, d) }
+EdgeI(w, d) --> Translate(-split.i, 0, 0) Edge(split.i * w / 4 - w, w / 4, d - 0.012 * (split.i % 2), 0.3 * pow(max(0, 1 - (w - abs(split.i * w / 4 - w)) / 2.4), 2),
+    0.3 * pow(max(0, 1 - (w - abs(split.i * w / 4 + w / 4 - w)) / 2.4), 2))
+Edge(x, b, d, i, j) --> Size(2, 1, 1) Split(X) { 1: EdgeStraw(x, b, d, i, j) | 1: EdgeSeam(x - 1, b, d, i, j) }
+EdgeStraw(x, b, d, i, j) --> Mat("StrawEdge") Lath(x, i - 0.3, d - 0.38, b, j - i, 0.42, 0.28)
+EdgeSeam(x, b, d, i, j) --> Mat("Frame") Lath(x + 0.006, i - 0.4, d - 0.34, b, j - i, 0.283, 0.12)
+Hips(a, b, r) --> Translate(-4, 0.13, 0) Mat("StrawEdge") Size(4, 1, 1) Repeat(X, 1) { Hip(a, b, r) }
+Hip(a, b, r) --> Translate(-split.i, 0, 0) HipAt(a * ((split.i < 2) - (split.i > 1)), b * ((split.i % 3 == 0) - (split.i % 3 > 0)), split.i, b, r)
+HipAt(x, z, i, b, r) --> Translate(x, 0, z) Rotate(((i == 0) + (i == 3)) * 0.9239 + ((i == 1) - (i == 2)) * 0.3827, 0,
+    ((i == 0) - (i == 3)) * 0.3827 + ((i == 1) + (i == 2)) * 0.9239, 0) Size(3, 1, 1) Repeat(X, 1) { HipBit(b * 0.173, r / b) }
+HipBit(l, e) --> Translate(-split.i, 0, 0) HipBar((split.i + 1) * l, split.i * l + 0.27 * (split.i == 0), e, e / l * 0.173)
+HipBar(s, t, e, f) --> Slab(0, 0.8, 0.6 * e * s + 0.4 * f * s * s + 0.3 * pow(max(0, 1 - s / 2.4), 2), 0 - 1.4142 * s,
+    0.6 * e * t + 0.4 * f * t * t + 0.3 * pow(max(0, 1 - t / 2.4), 2), 0 - 1.4142 * t, 0)
+// the wall under a smoke gable and the straw's cut edge over it
+StrawEnd(x, b, r, e) --> Translate(x * e - 5.5 + e / 2, 0, 0) Rotate(0.7071, 0, 0.7071 * e, 0) Size(2, 1, 1) Split(X) {
+    1: SmokeWall(b * 0.48, r) | 1: SmokeEdge(b, r) }
+SmokeWall(w, r) --> Translate(-w, r * 0.4, 0) Size(2 * w, r * 0.58, 0) Mat("Boards") Polygon((0, 0), (1, 0), (0.75, 0.44), (0.5, 0.98),
+    (0.25, 0.44)) I("Wall")
+SmokeEdge(b, r) --> Translate(-1, 0, 0.12) Mat("StrawEdge") Size(2, 1, 1) Repeat(X, 1) { SmokeBar(b * 0.5, r) }
+SmokeBar(w, r) --> Translate(-split.i, 0, 0) SmokeAt((split.i - 1) * w, r * (0.4 + 0.58 * split.i), w, r * (0.58 - 1.16 * split.i))
+SmokeAt(x, y, w, h) --> Lath(x, y - 0.12, 0, w, h, 0.45, 0.24)
+Top(l, r) --> Translate(-7, r - 0.05, 0) Size(2, 1, 1) Split(X) { 1: TopRoll(l) | 1: Poles(l) }
+TopRoll(l) --> Translate(-l, 0, -0.36) Size(2 * l, 0.36, 0.72) Mat("StrawEdge") I("Trim")
+Poles(l) --> Translate(-1 - l + 0.2, 0.05, 0) Size(2 * l - 0.4, 1, 1) Mat("Frame") Repeat(X, 1.15) { Cross }
+Cross --> Split(X) { ~1: Pole(1) | ~1: Pole(0 - 1) }
+Pole(e) --> Rotate(0.96, 0.28 * e, 0, 0) Translate(0, -0.5, -0.05) Size(0.1, 1.6, 0.1) I("Trim")

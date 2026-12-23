@@ -1,0 +1,22 @@
+// The back of a street building (street_college.rs), which is seen across
+// courtyards: by the fit ochre or cream plaster, common brick or what the
+// front is built of, and to every eleven metres a stair or a porch (`Behind`) between
+// iron balconies, with ivy to every other one. h is the walls' height, p the
+// wall that stands over it, w the width.
+
+Rear(h, p, w) --> RearM((floor(Frontage / 5) + Storeys + floor(Depth / 3)) % 4, h, p, w)
+RearM(i, h, p, w) --> when(i == 0): Mat("End") RearV(h, p, w) | when(i == 1): Mat("Buff") RearV(h, p, w) | when(i == 3): Mat("Cream") RearV(h, p, w) | else: RearV(h, p, w)
+RearV(h, p, w) --> Extrude(0.001) Split(Z) { ~1: RearR(p) | ~1: BS(0, GroundH - 0.3, 0, w, 0.24, 0.06) | ~1: RearX(h, w) }
+RearX(h, w) --> Translate(WallD, 0, 0) Size(w - 2 * WallD, h, 0.001) RearY(h)
+RearY(h) --> when(scope.x < 22): RearD(h, scope.x) | else: Repeat(X, 11) { RearZ(h) }
+RearZ(h) --> when(split.i % 2 == 1): RearP(h, scope.x) | else: RearD(h, scope.x)
+RearP(h, w) --> Split(Z) { ~1: Behind(w / 2, h) | ~1: RearA(w, h) }
+RearD(h, w) --> Split(Z) { ~1: RearP(h, w) | ~1: Vine(w - 0.95, 0, 0.03, max(2.3 - w / 2, -4.4), min(h * 0.55, 10)) }
+RearR(p) --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: RearI(p) | WallD: NIL }
+RearI(p) --> Translate(0, 0, -WallD) Split(Y) { ~1: RearS | p: Wall }
+RearS --> when(scope.x < 22): RearG | else: Repeat(X, 11) { RearG }
+RearG --> Split(X) { ~1: RearN | 2.9: Wall | ~1: RearN }
+RearN --> Repeat(X, min(max(2.14, Storeys * 0.47), 4.1)) { RearB }
+RearB --> Split(X) { ~1: Wall | 1.1: SashC | ~1: Wall }
+RearA(w, h) --> Size(w / 2 - 1.55, h, 0.001) Repeat(Y, FloorH) { RearF }
+RearF --> when(split.i < 1): NIL | when(split.i % floor(1 + Storeys / 10) == 1): NIL | else: Balc(0.3, 0.05, scope.x - 0.4)

@@ -1,0 +1,72 @@
+// The tower a city is known by (#972). See glass_skyscraper.rs for the
+// building, and street_metropolis.cga for the shapes and the openings read
+// ahead of these rules.
+//
+// A limestone podium with arcades to two sides, a shaft of sky glass between
+// stone fins with its corners cut back, a shorter shaft in a step, and a
+// crown of steel vaults that cross, each a step in and up from the last, a
+// star of lit triangles in every end.
+
+Lot --> Size(24, 60, 20) Split(Y) { 7: Pod | 23.8: ShaftA | 6: ShaftB | ~1: Top }
+
+// -- the podium: tall arches of glass, a course and a planted roof --
+Pod --> Mat("Lime") Comp(Faces) { Front: PodF | Back: PodL | Left: PodS | Right: PodS | Top: PodT | Bottom: NIL }
+PodF --> Extrude(0.001) Split(Z) { ~1: PodFW | ~1: PodC(scope.x, 0) | ~1: Porch(12) }
+PodL --> Extrude(0.001) Split(Z) { ~1: PodLW | ~1: PodC(scope.x, 0) }
+PodS --> Extrude(0.001) Split(Z) { ~1: PodSW | ~1: PodC(scope.x, 0.02) }
+PodC(w, e) --> Split(Z) { ~1: BS(0 - 0.14, 6.1 + e, 0 - 0.1, w + 0.28, 0.34, 0.36) | ~1: BY(0 - 0.1, 5.9 + e, 0 - 0.06, w + 0.2, 0.07, 0.2) }
+PodFW --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: PodB | 5: Gate | ~1: PodB | WallD: NIL }
+PodLW --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: PodB | WallD: NIL }
+PodSW --> Size(scope.x, scope.y, 0) PodB
+PodB --> Translate(0, 0, -WallD) Repeat(X, 3.3) { PodD }
+PodD --> Split(X) { 0.5: Wall | ~1: PodG | 0.5: Wall }
+PodG --> Split(Y) { 0.35: Wall | 0.45: Foot | 2.7: ShopGlazing | 0.4: Foil | 1.4: Glazing | ~1: Wall }
+Gate --> Translate(0, 0, -WallD) Split(X) { ~1: Wall | 1.6: GateD | 0.25: Wall | 1.6: GateD | ~1: Wall }
+GateD --> Split(Y) { 0.4: Step | 2.8: DoorR | ~1: Wall }
+Porch(x) --> Split(Z) { ~1: BS(x - 2.5, 0.02, 0.02, 5, 0.2, 1.3) | ~1: BS(x - 2.4, 0.03, 0 - 0.03, 0.5, 6.6, 0.75) | ~1: BS(x + 1.9, 0.03, 0 - 0.03, 0.5, 6.6, 0.75)
+    | ~1: BG(x - 1.9, 3.35, 0, 3.8, 0.24, 1.7) | ~1: BY(x - 1.92, 3.43, 1.66, 3.84, 0.08, 0.07) | ~1: Fan(x, 3.62, 0.2, 1.75) | ~1: BS(x - 2.55, 6.6, 0 - 0.05, 5.1, 0.95, 0.72)
+    | ~1: BY(x - 0.9, 6.86, 0.64, 1.8, 0.42, 0.08) }
+PodT --> Extrude(0.001) Split(Z) { ~1: PodDk | ~1: Bed(1, 0.9, 6.2, 1.5) | ~1: Bed(16.8, 0.9, 6.2, 1.5) | ~1: Bed(1, 17.6, 22, 1.5) | ~1: Rim(0.3, 0.3, 23.4, 0.4) | ~1: Rim(0.3, 19.3, 23.4, 0.4)
+    | ~1: Rim(0.3, 0.7, 0.4, 18.6) | ~1: Rim(23.3, 0.7, 0.4, 18.6) }
+PodDk --> Translate(0.1, 0.1, 0 - 0.3) Size(23.8, 19.8, 0.32) Mat("Deck") I("Trim")
+Rim(x, y, w, d) --> BS(x, y, 0 - 0.05, w, d, 0.7)
+Bed(x, y, w, d) --> Split(Z) { ~1: BS(x, y, 0 - 0.05, w, d, 0.55) | ~1: BL(x + 0.08, y + 0.08, 0.5, w - 0.16, d - 0.16, 0.55) }
+
+// -- the shafts: two boxes that cross, so that every corner is cut back --
+ShaftA --> Split(X) { 1: SA1 | ~1: SA2 }
+SA1 --> Translate(5, 0, 4.7) Size(14, scope.y, 10.6) Comp(Faces) { Front: Ends(1.9, 0.02) | Back: Ends(1.9, 0.02) | Left: Glz | Right: Glz | Top: Roof2(0.02) | Bottom: NIL }
+SA2 --> Translate(5.8, 0, 3) Size(10.4, scope.y, 14) Comp(Faces) { Front: Glz | Back: Glz | Left: Ends(1.8, 0.05) | Right: Ends(1.8, 0.05) | Top: Roof2(0) | Bottom: NIL }
+ShaftB --> Split(X) { 1: SB1 | ~1: SB2 }
+SB1 --> Translate(6.4, 0 - 0.34, 5.7) Size(11.2, scope.y + 0.34, 8.6) Comp(Faces) { Front: Ends(1.4, 0.02) | Back: Ends(1.4, 0.02) | Left: Glz | Right: Glz | Top: Roof2(0.02) | Bottom: NIL }
+SB2 --> Translate(6.8, 0 - 0.34, 4.2) Size(8.4, scope.y + 0.34, 11.6) Comp(Faces) { Front: Glz | Back: Glz | Left: Ends(1.5, 0.05) | Right: Ends(1.5, 0.05) | Top: Roof2(0) | Bottom: NIL }
+Roof2(e) --> Translate(0.1, 0.1, e - 0.25) Size(scope.x - 0.2, scope.y - 0.2, 0.2) Mat("Deck") I("Trim")
+// a face's two ends, the rest of it inside the other box
+Ends(w, e) --> Split(X) { w: Corner(e) | ~1: NIL | w: Corner(e) }
+Corner(e) --> Split(X) { 0.4: FinC(e) | ~1: Strip | 0.4: FinC(e) }
+FinC(e) --> Translate(0, e, 0 - 0.22) Size(scope.x, scope.y + 1, 0.6) Mat("Stone") I("Trim")
+Glz --> Repeat(X, 1.9) { GlzB }
+GlzB --> Split(X) { 0.24: Fin | ~1: Strip | 0.24: Fin }
+Fin --> Translate(0, 0, 0 - 0.36) Size(scope.x, scope.y + 0.9, 0.72) Mat("Stone") I("Trim")
+Strip --> Extrude(0.001) Split(Z) { ~1: Skin | ~1: Floors | ~1: Mull(scope.x, scope.y) }
+Skin --> Translate(0, 0, 0 - 0.3) Size(scope.x, scope.y + 0.3, 0.3) Mat("Sky") I("Pane")
+Mull(w, h) --> Mat("Steel") B(w / 2 - 0.035, 0.05, 0 - 0.1, 0.07, h + 0.4, 0.2)
+Floors --> Translate(0, 0.03, 0) Repeat(Y, 3.1) { FloorG }
+FloorG --> 26% Split(Y) { 0.55: Span | ~1: LitG | 0.1: NIL } | 74% Split(Y) { 0.55: Span | ~1: NIL }
+Span --> Translate(0, 0, 0 - 0.1) Size(scope.x, scope.y, 0.17) Mat("Fluted") I("Trim")
+LitG --> Translate(0.06, 0.1, 0 - 0.1) Size(scope.x - 0.12, scope.y - 0.1, 0.13) Mat("RoomLit") I("Pane")
+
+// -- the crown: vaults of steel that cross, and a needle --
+Top --> Translate(6, 0, 4) Size(12, 20, 12) Comp(Faces) { Front: Crn(1) | Right: Crn(2) | Back: Crn(0) | Left: Crn(0) | Top: NIL | Bottom: NIL }
+Crn(v) --> Extrude(0.001) Split(Z) { ~1: Va(v, 0, 4.1, 5.3) | ~1: Va(v, 1.9, 3.7, 4.6) | ~1: Va(v, 3.7, 3.2, 3.9) | ~1: Va(v, 5.4, 2.65, 3.1)
+    | ~1: Va(v, 7, 2.05, 2.4) | ~1: Va(v, 8.5, 1.45, 1.7) | ~1: Ndl(v) }
+Va(v, y, r, l) --> Split(Z) { ~1: Vb(v, y, r, l) | ~1: Hem(v, y, r, l) | ~1: Star(y, r, l) }
+Vb(v, y, r, l) --> when(v > 0): Mat("Steel") P(6, y, 0 - 6 - l, r, 2 * l) | else: NIL
+Hem(v, y, r, l) --> when(v > 0): PY(6, y, 0 - 6.06 - l, r - 0.1, 2 * l + 0.12) | else: NIL
+Star(y, r, l) --> Translate(6 - r, y, l - 5.925) Size(2 * r, r, 0) Burst
+Ndl(v) --> when(v == 1): Split(Z) { ~1: Nd(9.4, 0.75, 1.6, 0.3) | ~1: Nd(10.9, 0.36, 8.4, 0.92) | ~1: PYb } | else: NIL
+Nd(y, r, h, t) --> Mat("Steel") C(6, y, 0 - 6, r, h, t)
+PYb --> Mat("Gilt") C(6, 10.9, 0 - 6, 0.62, 0.22, 0.1)
+Burst --> Mat("RoomLit") Polygon((0.836, 0.26), (0.903, 0.465), (0.78, 0.452), (0.771, 0.474), (0.799, 0.712), (0.686, 0.616),
+    (0.674, 0.631), (0.659, 0.874), (0.57, 0.706), (0.555, 0.711), (0.5, 0.93), (0.445, 0.711), (0.43, 0.706), (0.341, 0.874),
+    (0.326, 0.631), (0.314, 0.616), (0.201, 0.712), (0.229, 0.474), (0.22, 0.452), (0.097, 0.465), (0.164, 0.26), (0.19, 0.226),
+    (0.311, 0.541), (0.5, 0.66), (0.689, 0.541), (0.81, 0.226)) I("Trim")

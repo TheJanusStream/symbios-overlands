@@ -1,0 +1,9 @@
+// The front door of a round hall (halls.rs): a limestone porch that stands
+// out to z, blue leaves under a lit fan, white columns under a copper gable
+// between two lanterns, and two steps. y is the floor inside.
+
+Entry(y, z) --> Translate(0, y, z) Split(Z) { ~1: EntryB(y) | ~1: BN(-0.8, 0.02, 0, 0.78, 2.4, 0.07) | ~1: BN(0.02, 0.02, 0, 0.78, 2.4, 0.07) | ~1: EntryK | ~1: Arch(0, 2.5, 0, 0.8) | ~1: EntryP
+    | ~1: BS(-1.9, 0.02 - y, -0.1, 3.8, y - 0.03, 1.3) | ~1: BS(-2.2, 0.01 - y, 1.1, 4.4, y / 2, 0.6) }
+EntryB(y) --> Mat("Lime") B(-1.75, 0.03 - y, -1.6, 3.5, y + 4.2, 1.6)
+EntryK --> Split(Z) { ~1: BY(-0.2, 1.1, 0.05, 0.09, 0.09, 0.09) | ~1: BY(0.11, 1.1, 0.05, 0.09, 0.09, 0.09) }
+EntryP --> Translate(0, -0.5, -WallD) Porch(0)

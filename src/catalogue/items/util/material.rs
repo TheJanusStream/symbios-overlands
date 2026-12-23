@@ -323,7 +323,7 @@ pub(in crate::catalogue::items) mod ageing {
 /// Most constants here are a whole tile, because the generator's feature
 /// count barely moves between uses. Where that count *does* swing widely,
 /// the constant is one **feature** instead and the call site multiplies by
-/// the config's own count - [`tile::BRICK_COURSE`], [`tile::ASHLAR_BLOCK`],
+/// the config's own count - [`tile::BRICK_COURSE`],
 /// [`tile::PLANK_BOARD`], [`tile::CORRUGATED_PITCH`]. That keeps the brick (or board,
 /// or rib) the same physical size between two neighbouring buildings, which
 /// is the property that actually reads; pinning the tile instead would pin
@@ -376,10 +376,6 @@ pub(in crate::catalogue::items) mod tile {
     /// Precast paving slabs, at a 0.6 m slab across the default five-cell
     /// grid.
     pub(in crate::catalogue::items) const PAVERS: f32 = 3.0;
-    /// Glazed floor tile - the default five cells at a 0.2 m tile.
-    pub(in crate::catalogue::items) const ENCAUSTIC: f32 = 1.0;
-    /// One framed wall panel.
-    pub(in crate::catalogue::items) const WAINSCOTING: f32 = 0.9;
     /// Sheet metal - plate seams and brushing.
     pub(in crate::catalogue::items) const METAL: f32 = 1.2;
     /// Fired enamel / glazed ceramic. The clear coat is near-scaleless - the
@@ -398,12 +394,6 @@ pub(in crate::catalogue::items) mod tile {
     pub(in crate::catalogue::items) const SOLAR_CELL: f32 = 0.156;
     /// The default four-by-four wafer array.
     pub(in crate::catalogue::items) const SOLAR_PANEL: f32 = SOLAR_CELL * 4.0;
-    /// One dressed-ashlar block, for configs whose
-    /// `SovereignAshlarConfig::cols` departs from the usual 4. Multiply by
-    /// that count; at the usual count, prefer [`ASHLAR`].
-    pub(in crate::catalogue::items) const ASHLAR_BLOCK: f32 = 0.45;
-    /// The common 4-column ashlar config.
-    pub(in crate::catalogue::items) const ASHLAR: f32 = ASHLAR_BLOCK * 4.0;
     /// Sawn-board **width**, not a whole tile - multiply by the config's
     /// `plank_count`.
     ///
@@ -418,22 +408,9 @@ pub(in crate::catalogue::items) mod tile {
     /// `SovereignCobblestoneConfig::scale` stones per tile - 6 stones at a
     /// 150 mm fieldstone cobble.
     pub(in crate::catalogue::items) const COBBLE: f32 = 0.9;
-    /// One stone of loose gravel or rubble - multiply by
-    /// `SovereignGravelConfig::scale`, which swings from 8 (coarse rubble,
-    /// the medieval castle's ruined keep) to 20 (roadbase), so pinning the
-    /// tile would pin the stone to `1 / scale`. A 150 mm lump of broken
-    /// masonry.
-    pub(in crate::catalogue::items) const GRAVEL_STONE: f32 = 0.15;
-    /// One course of a dry-stone or rubble wall - multiply by
-    /// `SovereignDryStoneConfig::courses`, which ranges from 3 to 20. A
-    /// 0.3 m course of roughly squared stone, the medieval castle's walls.
-    pub(in crate::catalogue::items) const DRY_STONE_COURSE: f32 = 0.3;
     /// `SovereignShingleConfig::scale` courses per tile - 5 courses at a
     /// 300 mm slate or shingle.
     pub(in crate::catalogue::items) const SHINGLE: f32 = 1.5;
-    /// Thatch reads as a straw *mass* rather than a countable feature; sized
-    /// so a bundle layer lands near a 150 mm exposure.
-    pub(in crate::catalogue::items) const THATCH: f32 = 1.2;
     /// Stucco / lime-wash daub is near-scaleless - sized large so the render
     /// stays a surface tone rather than becoming visible noise.
     pub(in crate::catalogue::items) const STUCCO: f32 = 2.0;
@@ -461,8 +438,6 @@ pub(in crate::catalogue::items) mod tile {
     /// Sand. Aliases [`GROUND`] - same granular reasoning - but named
     /// so a beach material does not read as though it borrowed soil's tile.
     pub(in crate::catalogue::items) const SAND: f32 = GROUND;
-    /// Snow / ice. Aliases [`GROUND`], as [`SAND`] does.
-    pub(in crate::catalogue::items) const ICE: f32 = GROUND;
     /// Bark mulch on a planted bed - seven chips across, so a chip is a
     /// few centimetres. Unlike [`GROUND`] this is a countable feature,
     /// because the surfaces it lands on (a planter's soil, a garden bed)

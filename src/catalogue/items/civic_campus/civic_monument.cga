@@ -1,0 +1,20 @@
+// The owner's monument of the university town (monument.rs), drawn from its
+// middle, z out to the front: a small temple on two steps, its brick wall
+// between white columns under a copper roof, with a pedestal for a lamp at
+// each side.
+
+const Storeys = 1
+const Frontage = 5
+
+Lot --> Translate(2.5, 0, 1.2) Rotate(0, 0, 1, 0) Size(1, 1, 0.001) Split(Z) { ~1: BS(-2.5, 0.02, -1.15, 5, 0.26, 2.5) | ~1: BS(-2.15, 0.27, -0.9, 4.3, 0.25, 1.95) | ~1: Wall1 | ~1: Side1(1) | ~1: Side1(-1) | ~1: Head | ~1: Behind1 }
+Wall1 --> Split(Z) { ~1: WallR | ~1: BS(-1.5, 0.5, -0.57, 3, 0.55, 0.94) | ~1: BS(-1.47, 4, -0.54, 2.94, 0.4, 0.88) }
+WallR --> Mat("Red") B(-1.42, 0.5, -0.5, 2.84, 3.9, 0.8)
+Side1(e) --> Translate(e * 1.72, 0, 0) Size(1, 1, 0.001) Split(Z) { ~1: BS(-0.32, 0.5, -0.06, 0.64, 0.56, 0.64) | ~1: CW(0, 1.03, 0.26, 0.27, 0.12, 0) | ~1: CW(0, 1.14, 0.26, 0.21, 2.9, 0.12) | ~1: CW(0, 4.02, 0.26, 0.26, 0.14, 0) | ~1: BW(-0.3, 4.14, -0.04, 0.6, 0.27, 0.6) | ~1: Foot(e * 0.42) }
+Foot(x) --> Split(Z) { ~1: BS(x - 0.3, 0.27, 0.62, 0.6, 0.12, 0.6) | ~1: BS(x - 0.24, 0.38, 0.68, 0.48, 0.72, 0.48) | ~1: BS(x - 0.31, 1.08, 0.61, 0.62, 0.12, 0.62) }
+Head --> Split(Z) { ~1: BS(-2.26, 4.4, -0.66, 4.52, 0.36, 1.36) | ~1: BN(-1.9, 4.47, 0.66, 3.8, 0.2, 0.07) | ~1: HeadT | ~1: HeadS(0, 1.62) | ~1: HeadS(0.2, 1.46) | ~1: HeadB }
+HeadT --> Translate(-2.28, 4.75, -0.62) Size(4.56, 1, 1.24) Roof(Gable, 27, overhang=0, ridge=Z) { Slope: NIL | GableEnd: HeadN }
+HeadN --> Mat("Navy") I("Wall")
+HeadS(y, d) --> Translate(-2.3, 4.75 + y, -d / 2 + 0.02) Size(4.6, 1, d) Roof(Gable, 27, overhang=0, ridge=Z) { Slope: HeadC(y) | GableEnd: NIL }
+HeadC(y) --> when(y < 0.1): Extrude(0.18) Mat("Stone") I("Roof") | else: Extrude(0.05) Mat("Copper") I("Roof")
+HeadB --> Translate(0, 5.2, 0.61) Split(Z) { ~1: PW(0, 0, 0, 0.32, 0.04) | ~1: PN(0, 0, 0.005, 0.28, 0.05) | ~1: Pages(0, 0, 0.32) }
+Behind1 --> Rotate(0, 0, 1, 0) Split(Z) { ~1: Arch(0, 2.6, 0.5, 0.75) | ~1: BN(-0.75, 1.05, 0.48, 1.5, 1.56, 0.06) | ~1: BW(-0.86, 1.04, 0.47, 0.12, 1.58, 0.12) | ~1: BW(0.74, 1.04, 0.47, 0.12, 1.58, 0.12) | ~1: Sprig(1.1, 0.5, 0.6, -0.62, 3) }

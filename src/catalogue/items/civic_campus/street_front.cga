@@ -1,0 +1,10 @@
+// How a street building with neighbours is put together (street_college.rs):
+// the ground storey (`Low`), the storeys over it (`Up`), a wall p high over
+// them, then what the front carries (`Art`) and the roof (`Top`). k is the
+// kind of building, b its brick, h its walls' height, w and d its width and
+// depth.
+
+Brick(k, b, h, p) --> when(b == 0): Mat("Red") House(k, h, p) | when(b == 1): Mat("Amber") House(k, h, p) | else: Mat("Plum") House(k, h, p)
+House(k, h, p) --> Comp(Faces) { Front: Front(k, h, p, scope.x, Depth) | Back: Rear(h, p, scope.x) | Left: Party | Right: Party | Top: NIL | Bottom: NIL }
+Front(k, h, p, w, d) --> Extrude(0.001) Split(Z) { ~1: FrontR(k, p) | ~1: Art(k, h, w) | ~1: Top(k, h, w, d) }
+FrontR(k, p) --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: FrontI(k, p) | WallD: NIL }

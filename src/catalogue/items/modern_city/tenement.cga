@@ -1,0 +1,59 @@
+// The walk-up tenement (#972). See tenement.rs for the building, and
+// street_metropolis.cga and street_metropolis_bays.cga for the shapes and
+// the openings read ahead of these rules.
+//
+// Five storeys on a lot of 12 by 9 m: a shop and a door at the pavement,
+// sashes in tired terracotta over it, a fire escape down the middle of the
+// front, and a roof people live on.
+
+const FloorH = 2.9
+const GroundH = 3.5
+const Depth = 9
+// for the shared rules that hang on a fit
+const Frontage = 12
+const Storeys = 5
+const H = 15.1
+
+Lot --> Size(12, H + 1, 9) Mat("Terra") Comp(Faces) { Front: Front | Back: Back | Left: Party | Right: Party | Top: NIL | Bottom: NIL }
+Front --> Extrude(0.001) Split(Z) { ~1: Face | ~1: Art }
+Face --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: FaceI | WallD: NIL }
+FaceI --> Translate(0, 0, -WallD) Split(Y) { GroundH: Low | ~1: Up | 1: Wall }
+Low --> Mat("Green") Split(X) { ~1: Shops(3) | 0.3: Wall | 1.9: Entry | 0.3: Wall }
+Entry --> Split(Y) { 0.5: Step | 2.2: DoorR | ~1: Sign }
+Up --> Split(X) { ~1: Pair | 3.5: Pair | ~1: Pair }
+Pair --> Split(X) { ~1: Wall | 1.1: Col | ~0.7: Wall | 1.1: Col | ~1: Wall }
+Col --> Repeat(Y, FloorH) { ColW }
+ColW --> Split(Y) { 0.75: Wall | 0.12: Sill | 1.6: Win | 0.2: Hood | ~1: Wall }
+
+// -- what the front carries: the fire escape, a cornice that lost a piece, a course, boxes of geraniums --
+Art --> Split(Z) { ~1: BS(0.02, 3.38, 0 - 0.02, 11.96, 0.24, 0.2) | ~1: Esc(4.3, 3.7, 4) | ~1: Corn2(0, 7.6) | ~1: Corn2(9.4, 2.6)
+    | ~1: Boxes(1.1, 4.29) | ~1: Boxes(9.3, 7.19) | ~1: Boxes(1.1, 12.99) | ~1: Roofs | ~1: Drop }
+Corn2(x, w) --> Translate(x, 0.5, 0) Corn(H, w)
+Boxes(x, y) --> Split(Z) { ~1: BI(x, y, 0.02, 1.2, 0.26, 0.3) | ~1: BL(x + 0.06, y + 0.2, 0.05, 1.08, 0.24, 0.26) | ~1: Reds(x, y) }
+Reds(x, y) --> Mat("Red") B(x + 0.2, y + 0.38, 0.1, 0.8, 0.12, 0.16)
+// the last flight hangs over the pavement
+Drop --> Split(Z) { ~1: RI(4.7, 1.5, 0.3, 4.7, 3.66, 0.3, 0.03) | ~1: RI(5.2, 1.5, 0.3, 5.2, 3.66, 0.3, 0.03) | ~1: Rung(0) | ~1: Rung(1) | ~1: Rung(2) | ~1: Rung(3) | ~1: Rung(4) }
+Rung(i) --> RI(4.7, 1.65 + i * 0.4, 0.3, 5.2, 1.65 + i * 0.4, 0.3, 0.022)
+Esc(x, y, n) --> Translate(x, y, 0) Size(3.4, FloorH * n, 0.001) Repeat(Y, FloorH) { EscB }
+EscB --> EscO(split.i % 2)
+EscO(i) --> Split(Z) { ~1: BI(0, 0 - 0.08, 0 - 0.05, 3.4, 0.08, 1.15) | ~1: Rail(3.4) | ~1: EscS(0.6 + i * 2.2, 2.2 - i * 4.4, FloorH) }
+EscS(x, a, b) --> Split(Z) { ~1: EscT(x, a, b, sqrt(a * a + b * b)) | ~1: RI(x, 0 - 0.03, 0.2, x + a, b - 0.03, 0.2, 0.04) | ~1: RI(x, 0 - 0.03, 0.8, x + a, b - 0.03, 0.8, 0.04) }
+EscT(x, a, b, l) --> Translate(x, 0, 0.18) Rotate(l + a, 0, 0, b) Size(l, 0.03, 0.6) Bars
+
+// -- the roof: a tank, a stair house, a chimney; the loft and the washing are the piece's own --
+Roofs --> Split(Z) { ~1: Flat(H, 12, 9) | ~1: Tank(9.4, H + 0.1, 0 - 5.9) | ~1: Hut(5.9, H + 0.1, 0 - 6.4) | ~1: Stack(0.8, H, 0 - 2.4, 2.4) }
+
+// -- the back: brick, sashes, a wooden gallery to a floor --
+Back --> Extrude(0.001) Split(Z) { ~1: BackW | ~1: Gal }
+BackW --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: BackI | WallD: NIL }
+BackI --> Translate(0, 0, -WallD) Mat("End") Split(Y) { GroundH: BackL | ~1: BackU | 1: Wall }
+BackL --> Repeat(X, 2.8) { BackB }
+BackU --> Repeat(X, 2.8) { BackC }
+BackB --> Split(X) { ~1: Wall | 1.1: ColL | ~1: Wall }
+ColL --> Split(Y) { 1.2: Wall | 0.12: Sill | 1.4: Win | ~1: Wall }
+BackC --> Split(X) { ~1: Wall | 1.1: Col | ~1: Wall }
+Gal --> Translate(3.2, GroundH, 0) Size(5.6, FloorH * 4, 0.001) Repeat(Y, FloorH) { GalF }
+GalF --> Split(Z) { ~1: GalW(0 - 0.1, 0.12, 1.5) | ~1: GalW(0.92, 0.1, 1.5) | ~1: GalP(0) | ~1: GalP(2.7) | ~1: GalP(5.46) | ~1: GalR }
+GalW(y, h, d) --> when(y < 0): Mat("Wood") B(0, y, 0 - 0.05, 5.6, h, d) | else: Mat("Wood") B(0, y, d - 0.16, 5.6, h, 0.08)
+GalP(x) --> Mat("Wood") B(x + 0.01, 0 - 0.04, 1.32, 0.12, FloorH - 0.02, 0.11)
+GalR --> Translate(0.05, 0.04, 1.36) Size(5.5, 0.9, 0.04) Bars

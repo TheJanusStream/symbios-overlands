@@ -1,0 +1,18 @@
+// The free port's hulls: a prize turned keel up over a front. Read after
+// street_port.cga (street_port.rs, `port_rules!`).
+
+// A hull's roof across a front w wide: Roof(Gambrel, 64, 26, ridge=Z, tier=0.34) breaks 0.17 w in and 0.349 w up,
+// its keel lies 0.51 w up. HullTrim is its transom's gilt rake over eaves at y
+HullRoof --> Roof(Gambrel, 64, 26, overhang=0, ridge=Z, tier=0.34) { LowerSlope: Blues | UpperSlope: Copper | GableEnd: Transom }
+HullTrim(w, y) --> Translate(0, y, 0) Size(5, 1, 1) Split(X) { 1: Rake(0.14, 0.1, w * 0.17, w * 0.349, 0)
+    | 1: Rake(w - 0.14, 0.1, w * 0.83, w * 0.349, 1) | 1: Rake(w * 0.17, w * 0.349, w / 2, w * 0.51, 2)
+    | 1: Rake(w * 0.83, w * 0.349, w / 2, w * 0.51, 3) | 1: Wale(w) }
+Rake(a, b, c, d, i) --> Translate(-i, 0, 0) Mat("Gold") Seg(a, b, 0.04 + 0.015 * i, c, d, 0.04 + 0.015 * i, 0.13, 0.13)
+Wale(w) --> Translate(-4, 0, 0) Mat("Red") Seg(0.05, 0.03, 0.05, w - 0.05, 0.031, 0.05, 0.15, 0.15)
+// what the transom carries: a sun, a round window to either side
+HullFace(w, y) --> Size(2, 1, 1) Split(X) { 1: HullSun(w, y) | 1: HullPorts(w, y) }
+HullSun(w, y) --> Sun(w / 2, y + w * 0.31, -0.03, w * 0.13)
+HullPorts(w, y) --> Translate(-1, y, 0) Size(4, 1, 1) Split(X) { 2: Port(w * 0.3, w * 0.13, 0) | 2: Port(w * 0.7, w * 0.13, 2) }
+Port(x, y, i) --> Translate(x - i, y, 0) Split(X) { ~1: PortRim | ~1: PortPane }
+PortRim --> Mat("Gold") Plate(0, 0, -0.05, 0.46, 0.13)
+PortPane --> Translate(-1, 0, 0) Mat("RoomLit") Plate(0, 0, -0.03, 0.34, 0.15)

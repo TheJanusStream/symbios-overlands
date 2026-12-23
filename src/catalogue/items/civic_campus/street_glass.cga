@@ -1,0 +1,7 @@
+// A glass house of plants (street_college.rs), w wide and d deep about (x, z).
+
+Glas(x, y, z, w, d) --> Translate(x - w / 2, y, z - d / 2) Split(Z) { ~1: BE(0, 0, 0, w, 0.5, d) | ~1: BL(0.35, 0.4, 0.35, w - 0.7, 0.9, d - 0.7) | ~1: GlasB(w, d) | ~1: GlasT(w, d) }
+GlasB(w, d) --> Translate(0.03, 0.48, 0.03) Size(w - 0.06, 1.5, d - 0.06) Comp(Faces) { Top: NIL | Bottom: NIL | _: Panes }
+GlasT(w, d) --> Translate(0, 1.97, 0) Size(w, 1, d) Roof(Gable, 38, overhang=0, ridge=X) { Slope: Panes | GableEnd: NIL }
+Panes --> when(scope.x < 2.4): Card | else: Repeat(X, max(1.6, scope.x / 9)) { Card }
+Card --> Mat("Glass") I("Pane")

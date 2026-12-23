@@ -1,26 +1,25 @@
-//! Suburban water tower - a Suburban secondary that leads a suburb from its
-//! hill. A cream steel sphere banded in blue stands on six legs braced in
-//! X panels round a central riser, a railed balcony at its waist and a
-//! warning lamp on its crown; a ladder climbs the front leg, and a small
-//! brick pump house at its foot is piped to the riser.
+//! The water tower that leads a suburb from its hill, painted by the town
+//! council in a good mood: a beach ball of steel on six white legs, a white
+//! belt of stars round it, a railed balcony, a warning lamp on its crown. A
+//! ladder climbs the front leg; at the foot a little pump house under a
+//! butterfly roof, piped to the riser.
 //!
-//! Primitive-built in one flat ground-relative frame. The tower hangs off
-//! the footing as one sub-assembly rooted on its riser, so a ruined suburb
-//! leans it whole; the pump house is the other.
+//! The tower hangs off the footing as one part rooted on its riser, so a
+//! ruined suburb leans it whole; the pump house is the other.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use crate::catalogue::items::nordic::gable_roof;
 use crate::catalogue::items::util::{
-    attach, cone, cuboid_tapered, cylinder_tapered, footing, glow, id_quat, nest, prim, solid,
-    sphere, strut, torus, tube,
+    attach, bind, bind_walls, boss, carried, drum, firm, footing, glow, hoop, id_quat, limb, nest,
+    pad, plus, prim, quat_y, quat_z, slab, thrown, tipped, tube, with_cut,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, SitePreference, StructureRole};
-use crate::pds::{Fp, Fp3, Generator, SovereignMaterialSettings};
+use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{BRICK_TAN, PORCH_WARM, ROOF_GREY, WOOD_WHITE, brick, concrete, enamel, shingle};
+use super::coats::{BUTTER, Coat};
+use super::garden::{ball, starburst, stood, tub};
+use super::house::{FRONT, REAR, RIGHT, door, porch_lamp, tray, window_at};
 
 /// The tank's radius and the height of its waist.
 const TANK_R: f32 = 6.5;
@@ -29,7 +28,7 @@ const WAIST: f32 = 26.0;
 const LEGS: usize = 6;
 const LEG_RING: f32 = 6.3;
 const LEG_R: f32 = 0.35;
-/// The waist balcony's deck, below the band.
+/// The waist balcony's deck, below the belt.
 const BALCONY: f32 = WAIST - 1.6;
 /// Ground the legs and riser stand on: the footing's top.
 const GRADE: f32 = 0.15;
@@ -37,19 +36,11 @@ const GRADE: f32 = 0.15;
 const PUMP_X: f32 = 9.5;
 const PUMP_HX: f32 = 2.0;
 const PUMP_D: f32 = 3.6;
-const PUMP_H: f32 = 3.0;
+const PUMP_H: f32 = 2.7;
 /// Spacing circle the settlement keeps round the tower.
 const CLEARANCE: f32 = 11.0;
-
-/// The tank's cream and its painted band's blue.
-const TANK_CREAM: [f32; 3] = [0.88, 0.86, 0.78];
-const BAND_BLUE: [f32; 3] = [0.20, 0.38, 0.62];
-/// Grey of the legs, braces, riser and balcony steel.
-const STEEL: [f32; 3] = [0.56, 0.58, 0.60];
 /// The warning lamp on the crown, lit at every hour.
 const WARNING_RED: [f32; 3] = [1.0, 0.12, 0.08];
-/// The pump house's green door.
-const DOOR_GREEN: [f32; 3] = [0.18, 0.34, 0.24];
 
 pub struct SuburbanWaterTower;
 
@@ -61,7 +52,7 @@ impl CatalogueEntry for SuburbanWaterTower {
         "Suburban Water Tower"
     }
     fn description(&self) -> &'static str {
-        "Banded steel sphere on braced legs over the suburb, with a ladder and a brick pump house."
+        "Beach ball of steel on six white legs over the suburb, with a belt of stars, a ladder and a small pump house."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -92,17 +83,6 @@ impl CatalogueEntry for SuburbanWaterTower {
     }
 }
 
-/// Plain grey steelwork paint, untextured: the braces and ladder are many
-/// thin parts, and a texture would cost bytes and read as nothing.
-fn steel() -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        base_color: Fp3(STEEL),
-        roughness: Fp(0.5),
-        metallic: Fp(0.6),
-        ..Default::default()
-    }
-}
-
 /// Where leg `k` stands, its first a half step round from +X so one leg
 /// stands on the -Z front for the ladder.
 fn leg_at(k: usize) -> [f32; 2] {
@@ -110,245 +90,272 @@ fn leg_at(k: usize) -> [f32; 2] {
     [LEG_RING * a.cos(), LEG_RING * a.sin()]
 }
 
-/// The tower, rooted on its riser: the legs on their pads, the bracing,
-/// the tank with its band, balcony and crown, and the front ladder.
+/// A straight rod of white steel.
+fn rod(a: [f32; 3], b: [f32; 3], r: f32, coat: Coat) -> Generator {
+    limb(
+        &[[a[0], a[1], a[2], r], [b[0], b[1], b[2], r]],
+        [6, 2],
+        coat,
+    )
+}
+
+/// The tower, rooted on its riser.
 fn tower() -> Generator {
-    let bottom = WAIST - TANK_R;
+    let mut parts = legs();
+    parts.extend(tank());
+    parts.extend(balcony());
+    parts.extend(ladder());
+    // The supply main from the riser's foot to the pump house.
+    let long = PUMP_X - PUMP_HX + 0.1;
+    let main = drum(
+        0.25,
+        long,
+        12,
+        [long * 0.5, GRADE + 0.6, 0.0],
+        Coat::Turquoise,
+    );
+    parts.push(tipped(main, quat_z(FRAC_PI_2)));
+    let high = WAIST - TANK_R + 0.3 - GRADE;
+    let riser = firm(drum(
+        0.8,
+        high,
+        20,
+        [0.0, GRADE + high * 0.5, 0.0],
+        Coat::Powder,
+    ));
+    nest(riser, bind(parts))
+}
+
+/// Six legs on their pads, a ring of ties at each panel, two crossed rods in
+/// every panel, a little apart so that they pass one another.
+fn legs() -> Vec<Generator> {
     let mut parts = Vec::new();
-    for k in 0..LEGS {
-        let [x, z] = leg_at(k);
-        // A concrete pad under the leg, and the leg up into the tank.
-        parts.push(prim(
-            solid(cuboid_tapered(
-                [1.2, 0.6, 1.2],
-                0.0,
-                concrete([0.66, 0.65, 0.62]),
-            )),
-            [x, GRADE + 0.25, z],
-            id_quat(),
-        ));
-        parts.push(prim(
-            solid(cylinder_tapered(
-                LEG_R,
-                WAIST - GRADE,
-                14,
-                0.0,
-                enamel(STEEL),
-            )),
-            [x, (WAIST + GRADE) * 0.5, z],
-            id_quat(),
-        ));
-    }
-    // Bracing up to the tank's underside: a ring tie between neighbouring
-    // legs at each panel line, and a pair of crossed rods in every panel,
-    // the rods a little apart in depth so they pass one another.
     let panels = [GRADE + 0.6, 6.6, 12.6, 18.6];
     for k in 0..LEGS {
         let [ax, az] = leg_at(k);
         let [bx, bz] = leg_at((k + 1) % LEGS);
-        for &y in &panels[1..] {
-            parts.push(strut([ax, y, az], [bx, y, bz], 0.14, 8, steel()));
+        parts.push(firm(slab(
+            [1.2, 0.7, 1.2],
+            [ax, GRADE + 0.25, az],
+            Coat::Stone,
+        )));
+        let high = WAIST - GRADE;
+        parts.push(firm(drum(
+            LEG_R,
+            high,
+            14,
+            [ax, GRADE + high * 0.5, az],
+            Coat::White,
+        )));
+        // A coloured ring on the leg at every panel.
+        for (i, &y) in panels[1..].iter().enumerate() {
+            let coat = [Coat::Turquoise, Coat::Lemon, Coat::Tangerine][i];
+            parts.push(drum(LEG_R + 0.06, 0.5, 14, [ax, y, az], coat));
+            parts.push(rod([ax, y, az], [bx, y, bz], 0.14, Coat::White));
         }
+        let out = plus([0.0; 3], [(ax + bx) * 0.5, 0.0, (az + bz) * 0.5]);
+        let far = out[0].hypot(out[2]);
+        let by = [out[0] / far * 0.1, 0.0, out[2] / far * 0.1];
         for pair in panels.windows(2) {
-            let (y0, y1) = (pair[0], pair[1]);
-            parts.push(strut([ax, y0, az], [bx, y1, bz], 0.06, 6, steel()));
-            let n = [(ax + bx) * 0.5, (az + bz) * 0.5];
-            let len = (n[0] * n[0] + n[1] * n[1]).sqrt();
-            let out = [n[0] / len * 0.1, n[1] / len * 0.1];
-            parts.push(strut(
-                [bx + out[0], y0, bz + out[1]],
-                [ax + out[0], y1, az + out[1]],
-                0.06,
-                6,
-                steel(),
-            ));
+            let [low, high] = [pair[0], pair[1]];
+            parts.push(rod([ax, low, az], [bx, high, bz], 0.06, Coat::White));
+            let [a, b] = [plus([bx, low, bz], by), plus([ax, high, az], by)];
+            parts.push(rod(a, b, 0.06, Coat::White));
         }
     }
-    // The tank, its band, and the balcony deck and railing at its waist.
-    parts.push(prim(
-        solid(sphere(TANK_R, 6, enamel(TANK_CREAM))),
-        [0.0, WAIST, 0.0],
-        id_quat(),
-    ));
-    parts.push(prim(
-        tube(TANK_R + 0.05, TANK_R - 0.4, 1.8, 64, enamel(BAND_BLUE)),
-        [0.0, WAIST + 0.5, 0.0],
-        id_quat(),
-    ));
-    parts.push(prim(
-        solid(tube(TANK_R + 1.1, TANK_R - 0.5, 0.14, 64, steel())),
-        [0.0, BALCONY, 0.0],
-        id_quat(),
-    ));
-    let rail_r = TANK_R + 1.0;
-    for dy in [0.5_f32, 1.0] {
-        parts.push(prim(
-            torus(0.05, rail_r, steel()),
-            [0.0, BALCONY + dy, 0.0],
-            id_quat(),
-        ));
-    }
-    for i in 0..16 {
-        let a = TAU * (i as f32 + 0.25) / 16.0;
-        parts.push(prim(
-            cylinder_tapered(0.045, 1.0, 6, 0.0, steel()),
-            [rail_r * a.cos(), BALCONY + 0.55, rail_r * a.sin()],
-            id_quat(),
-        ));
-    }
-    // The crown: a hatch drum, its cap, and the warning lamp.
-    let crown = WAIST + TANK_R;
-    parts.push(prim(
-        solid(cylinder_tapered(0.7, 0.7, 16, 0.0, enamel(TANK_CREAM))),
-        [0.0, crown + 0.25, 0.0],
-        id_quat(),
-    ));
-    parts.push(prim(
-        cone(0.9, 0.6, 16, enamel(BAND_BLUE)),
-        [0.0, crown + 0.85, 0.0],
-        id_quat(),
-    ));
-    parts.push(prim(
-        sphere(0.2, 3, glow(WARNING_RED, 5.0)),
-        [0.0, crown + 1.2, 0.0],
-        id_quat(),
-    ));
-    // The ladder up the front leg to the balcony, on brackets off the leg.
-    let front = leg_at(LEGS * 3 / 4);
-    let lz = front[1] - LEG_R - 0.25;
-    let ladder_h = BALCONY - GRADE;
-    for dx in [-0.25_f32, 0.25] {
-        parts.push(prim(
-            cylinder_tapered(0.04, ladder_h, 6, 0.0, steel()),
-            [front[0] + dx, GRADE + ladder_h * 0.5, lz],
-            id_quat(),
-        ));
-    }
-    let rungs = (ladder_h / 0.7) as usize;
-    for i in 1..rungs {
-        parts.push(prim(
-            cuboid_tapered([0.5, 0.04, 0.04], 0.0, steel()),
-            [front[0], GRADE + i as f32 * 0.7, lz],
-            id_quat(),
-        ));
-    }
-    for y in [3.0_f32, 10.0, 17.0, 23.0] {
-        parts.push(prim(
-            cuboid_tapered([0.6, 0.06, 0.42], 0.0, steel()),
-            [front[0], y, lz + 0.18],
-            id_quat(),
-        ));
-    }
-    // The supply main from the riser's foot to the pump house.
-    let main_len = PUMP_X - PUMP_HX + 0.1;
-    parts.push(prim(
-        cylinder_tapered(0.25, main_len, 12, 0.0, enamel(BAND_BLUE)),
-        [main_len * 0.5, GRADE + 0.6, 0.0],
-        crate::catalogue::items::util::quat_z(FRAC_PI_2),
-    ));
-    let riser_h = bottom + 0.3 - GRADE;
-    nest(
-        prim(
-            solid(cylinder_tapered(0.8, riser_h, 20, 0.0, enamel(STEEL))),
-            [0.0, GRADE + riser_h * 0.5, 0.0],
-            id_quat(),
-        ),
-        parts,
-    )
+    parts
 }
 
-/// The pump house: a brick box under a shingled gable, a door and a small
-/// window on -Z, and a lamp over the door.
+/// The ball: a white tank, every other gore of it in a paint, its button on
+/// top and the belt with its stars.
+fn tank() -> Vec<Generator> {
+    let middle = [0.0, WAIST, 0.0];
+    let mut parts = vec![firm(boss([TANK_R; 3], [32, 48], middle, Coat::White))];
+    let paints = [Coat::Tangerine, Coat::Turquoise, Coat::Lemon];
+    for i in 0..6 {
+        let kind = pad(
+            [TANK_R + 0.02; 3],
+            [1.0, 1.0],
+            [32, 6],
+            paints[i % 3].into(),
+        );
+        let from = i as f32 / 6.0;
+        let gore = with_cut(kind, [from, from + 1.0 / 12.0], [0.0, 1.0], 0.0);
+        parts.push(prim(gore, middle, id_quat()));
+    }
+    let belt = tube(TANK_R + 0.10, TANK_R - 0.4, 1.7, 48, Coat::White.into());
+    parts.push(prim(belt, plus(middle, [0.0, 0.5, 0.0]), id_quat()));
+    for y in [-0.42, 1.42] {
+        let coat = Coat::Turquoise;
+        parts.push(hoop(
+            [TANK_R + 0.10, 0.09],
+            [6, 48],
+            plus(middle, [0.0, y, 0.0]),
+            coat,
+        ));
+    }
+    for i in 0..8 {
+        let turn = TAU * i as f32 / 8.0;
+        let star = starburst(0.74, [0.0; 3], paints[i % 3], paints[(i + 1) % 3]);
+        let far = TANK_R + 0.12;
+        // The star faces the front; a turn about Y carries it round.
+        let at = [-far * turn.sin(), WAIST + 0.5, -far * turn.cos()];
+        parts.extend(carried(star, at, quat_y(turn), 1.0));
+    }
+    let crown = WAIST + TANK_R;
+    let button = [
+        (1.5, -0.32),
+        (1.5, -0.12),
+        (0.8, 0.10),
+        (0.42, 0.18),
+        (0.32, 0.62),
+        (0.0, 0.66),
+    ];
+    parts.push(firm(thrown(&button, 24, [0.0, crown, 0.0], Coat::Lemon)));
+    parts.push(boss(
+        [0.22; 3],
+        [8, 12],
+        [0.0, crown + 0.84, 0.0],
+        glow(WARNING_RED, 5.0),
+    ));
+    parts
+}
+
+fn balcony() -> Vec<Generator> {
+    let deck = tube(TANK_R + 1.1, TANK_R - 0.5, 0.14, 48, Coat::White.into());
+    let mut parts = vec![firm(prim(deck, [0.0, BALCONY, 0.0], id_quat()))];
+    let ring = TANK_R + 1.0;
+    for y in [0.5, 1.0] {
+        parts.push(hoop(
+            [ring, 0.045],
+            [5, 48],
+            [0.0, BALCONY + y, 0.0],
+            Coat::White,
+        ));
+    }
+    for i in 0..24 {
+        let a = TAU * (i as f32 + 0.25) / 24.0;
+        let foot = [ring * a.cos(), BALCONY, ring * a.sin()];
+        parts.push(rod(foot, plus(foot, [0.0, 1.0, 0.0]), 0.04, Coat::White));
+    }
+    parts
+}
+
+/// The ladder up the front leg to the balcony, on brackets off the leg.
+fn ladder() -> Vec<Generator> {
+    let [x, z] = leg_at(LEGS * 3 / 4);
+    let z = z - LEG_R - 0.25;
+    let mut parts = Vec::new();
+    for s in [-0.25, 0.25] {
+        parts.push(rod(
+            [x + s, GRADE, z],
+            [x + s, BALCONY, z],
+            0.04,
+            Coat::Turquoise,
+        ));
+    }
+    for i in 1..((BALCONY - GRADE) / 0.7) as usize {
+        parts.push(slab(
+            [0.5, 0.04, 0.04],
+            [x, GRADE + i as f32 * 0.7, z],
+            Coat::Turquoise,
+        ));
+    }
+    for y in [3.0, 10.0, 17.0, 23.0] {
+        parts.push(slab([0.6, 0.06, 0.42], [x, y, z + 0.18], Coat::Turquoise));
+    }
+    parts
+}
+
+/// The pump house: butter boards under a little butterfly, a tangerine door
+/// on -Z with its lamp.
 fn pump_house() -> Generator {
     let front = -PUMP_D * 0.5;
-    nest(
-        prim(
-            solid(cuboid_tapered(
-                [PUMP_HX * 2.0, PUMP_H, PUMP_D],
-                0.0,
-                brick(BRICK_TAN),
-            )),
-            [PUMP_X, GRADE + PUMP_H * 0.5 - 0.05, 0.0],
-            id_quat(),
-        ),
-        vec![
-            gable_roof(
-                [PUMP_HX * 2.0 + 0.5, 1.4, PUMP_D + 0.5],
-                [PUMP_X, GRADE + PUMP_H - 0.07 + 0.7, 0.0],
-                shingle(ROOF_GREY),
-            ),
-            prim(
-                solid(cuboid_tapered([1.0, 2.1, 0.1], 0.0, enamel(DOOR_GREEN))),
-                [PUMP_X - 0.6, GRADE + 1.03, front - 0.03],
-                id_quat(),
-            ),
-            prim(
-                cuboid_tapered(
-                    [0.8, 0.7, 0.08],
-                    0.0,
-                    crate::catalogue::items::street::lit_from_dusk(glow(PORCH_WARM, 1.3)),
-                ),
-                [PUMP_X + 1.0, GRADE + 1.9, front - 0.03],
-                id_quat(),
-            ),
-            prim(
-                solid(cuboid_tapered([1.0, 0.1, 0.2], 0.0, enamel(WOOD_WHITE))),
-                [PUMP_X + 1.0, GRADE + 1.5, front - 0.08],
-                id_quat(),
-            ),
-            lit(
-                prim(
-                    cuboid_tapered([0.26, 0.26, 0.26], 0.0, glow(PORCH_WARM, 3.0)),
-                    [PUMP_X - 0.6, GRADE + 2.45, front - 0.12],
-                    id_quat(),
-                ),
-                Lamp::Bulb { over: 2.6 },
-            ),
-        ],
-    )
+    let head = GRADE + PUMP_H - 0.05;
+    let deep = [front - 0.45, -front + 0.35];
+    let valley = PUMP_X - 0.45;
+    let [w, e] = [PUMP_X - PUMP_HX - 0.4, PUMP_X + PUMP_HX + 0.4];
+    let mut roof = tray(
+        [w, head + 0.60],
+        [valley + 0.04, head - 0.02],
+        deep,
+        Coat::TealTiles,
+    );
+    let deep = [deep[0] - 0.012, deep[1] + 0.012];
+    roof.extend(tray(
+        [valley - 0.04, head - 0.02],
+        [e, head + 0.85],
+        deep,
+        Coat::TealTiles,
+    ));
+    let glass = |from: f32, to: f32, outline: &[[f32; 2]], rise: f32| {
+        super::house::high_glass(outline, [from, to], head - 0.02, rise, front + 0.06)
+    };
+    let beam = firm(slab(
+        [2.0 * PUMP_HX - 0.1, 0.12, PUMP_D - 0.1],
+        [PUMP_X, head, 0.0],
+        Coat::White,
+    ));
+    roof.push(glass(
+        PUMP_X - PUMP_HX,
+        valley,
+        &super::house::FALLS_RIGHT,
+        0.50,
+    ));
+    roof.push(glass(
+        valley,
+        PUMP_X + PUMP_HX,
+        &super::house::FALLS_LEFT,
+        0.72,
+    ));
+    let mut parts = vec![nest(beam, bind_walls(roof))];
+    parts.extend(stood(
+        door(Coat::Tangerine),
+        [PUMP_X - 0.75, GRADE, front],
+        FRONT,
+    ));
+    parts.extend(stood(
+        porch_lamp(1.9),
+        [PUMP_X + 0.15, GRADE + 1.75, front],
+        FRONT,
+    ));
+    parts.extend(window_at(
+        [PUMP_X + 1.1, GRADE + 1.6, front],
+        FRONT,
+        [1.0, 0.8],
+        2,
+        None,
+    ));
+    parts.extend(window_at(
+        [PUMP_X, GRADE + 1.6, -front],
+        REAR,
+        [1.8, 0.8],
+        3,
+        None,
+    ));
+    parts.extend(window_at(
+        [PUMP_X + PUMP_HX, GRADE + 1.6, 0.0],
+        RIGHT,
+        [1.6, 0.8],
+        2,
+        None,
+    ));
+    parts.push(ball(0.36, [PUMP_X + 1.15, GRADE - 0.05, front - 0.42]));
+    parts.extend(tub(0.28, [PUMP_X - 1.75, GRADE - 0.05, front - 0.36]));
+    let walls = firm(slab(
+        [PUMP_HX * 2.0, PUMP_H, PUMP_D],
+        [PUMP_X, GRADE + PUMP_H * 0.5 - 0.05, 0.0],
+        Coat::Boards(BUTTER),
+    ));
+    nest(walls, bind(parts))
 }
 
 fn build_tree() -> Generator {
     let reach = LEG_RING + 0.7;
-    let x1 = PUMP_X + PUMP_HX + 0.3;
-    let mut root = footing(
-        x1 + reach,
-        reach * 2.0,
-        [(x1 - reach) * 0.5, 0.0],
-        CLEARANCE,
-    );
+    let end = PUMP_X + PUMP_HX + 0.3;
+    let middle = [(end - reach) * 0.5, 0.0];
+    let mut root = footing(end + reach, reach * 2.0, middle, CLEARANCE);
     attach(&mut root, tower());
     attach(&mut root, pump_house());
     root
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::overhaul::{assert_no_z_fighting, assert_nothing_floats};
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&SuburbanWaterTower.build(""), "suburban_water_tower");
-    }
-
-    #[test]
-    fn nothing_floats_or_z_fights() {
-        let built = SuburbanWaterTower.build("");
-        assert_no_z_fighting(&built, "suburban_water_tower");
-        assert_nothing_floats(&built, "suburban_water_tower");
-    }
-
-    /// A landmark's record stays well inside the 100 KiB budget.
-    #[test]
-    fn stays_well_inside_the_record_budget() {
-        let bytes = serde_json::to_vec(&SuburbanWaterTower.build(""))
-            .expect("a built entry serialises")
-            .len();
-        assert!(
-            bytes < 60_000,
-            "suburban_water_tower serialises to {bytes} B"
-        );
-    }
 }

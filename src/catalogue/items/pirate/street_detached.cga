@@ -1,136 +1,75 @@
-// The pirate theme's detached house (#1600): a planter's house in its
-// garden above the harbour. See street_detached.rs for the house, and
+// The free port's detached house (#1598, redrawn #972): a captain's house
+// that stands free behind its gallery. See street_detached.rs for the house,
+// street_port.cga for the shapes and openings read ahead of these rules, and
 // catalogue::items::street for the conventions and for what is declared
-// ahead of these rules (Storeys, Trade, Frontage, Depth, GroundH, FloorH)
-// and after them (Glazing, ShopGlazing, Wall).
+// ahead of both and after them.
 
-const WallD = 0.45
-const PaneSet = 0.16
-// The coral-stone plinth round the house, which the gallery's floor and
-// the door stand on.
-const PlinthH = 0.9
-const CanopyH = 0.2
-const RoofH = 1.0
-// How far the roof reaches past the walls: the walls stand this far in
-// from the lot's sides, so the eaves and verges keep inside it.
-const Eave = 0.6
-// The gallery: how far its floor and roof stand out of the front wall,
-// its posts just inside their edge.
-const GalleryOut = 1.9
-const PostOut = 1.75
-const PostD = 0.18
+const Rich = 30
+const PlinthH = 0.65
+const StepH = 0.55
+const SternN = 1
+const SternW = 0.5
+// The walls stand in from the lot's sides, so the eaves keep inside it.
+const Eave = 0.42
 
-// -- 1. The house: its walls stand in from the lot, its limewash rolled once --
 Lot --> Split(X) { Eave: NIL | ~1: LotRow | Eave: NIL }
 LotRow --> Split(Z) { Eave: NIL | ~1: Plot | Eave: NIL }
-Plot --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Limewash
-Limewash --> 22% Mat("Ochre") Massing | 20% Mat("Coral") Massing
-    | 20% Mat("SeaGreen") Massing | 18% Mat("Sky") Massing | 20% Mat("Lime") Massing
-Massing --> when(Storeys == 1): Split(Y) { GroundH: Ground | RoofH: RoofZone }
-    | else: Split(Y) { GroundH: Ground | ~1: Uppers | RoofH: RoofZone }
-Trim --> Mat("Trim") I("Trim")
-Sill --> Extrude(WallD + 0.06) Trim
-Hood --> Extrude(WallD + 0.12) Trim
-Post --> Mat("Post") I("Post")
-PierWall --> I("Wall")
-DoorLeaf --> Extrude(WallD - 0.2) Mat("Door") I("Door")
-// A louvred leaf either side of a window, one colour a house.
-Shutter --> Pick("shutters") { 40% ShutGreen | 30% ShutBlue | 30% ShutRed }
-ShutGreen --> Mat("ShutGreen") ShutterLeaf
-ShutBlue --> Mat("ShutBlue") ShutterLeaf
-ShutRed --> Mat("ShutRed") ShutterLeaf
-ShutterLeaf --> Extrude(WallD + 0.05) I("Shutter")
-// The coral-stone plinth: a band round the foot of every wall.
-SidePlinth --> Mat("Stone") Translate(0, 0, -WallD) Wall
+Plot --> Extrude(GroundH + FloorH * (Storeys - 1) + 0.5) Paint
+Paint --> 50% Hue((Frontage / 2 + Storeys + Depth / 2) % 4, (Frontage / 2 + Depth / 2 + Storeys) % 2)
+    | 50% Hue((Frontage / 2 + Storeys + Depth / 2 + 1) % 4, (Frontage / 2 + Depth / 2 + Storeys) % 2)
+Hue(c, k) --> when(c < 1): Mat("Sunny") Look(k) | when(c < 2): Mat("Rose") Look(k) | when(c < 3): Mat("White") Look(k)
+    | else: Mat("Sea") Look(k)
+// 0 tiles with a crow's nest over them, 1 a prize's hull, her transom to the street
+Look(k) --> Split(X) { ~1: Body(scope.x, k) | ~1: Over(scope.x, k) }
+Body(w, k) --> Size(w, scope.y, scope.z) Stack(k)
+Stack(k) --> when(Storeys == 1): Split(Y) { ~1: Ground | 0.5: RoofZone(k) }
+    | else: Split(Y) { GroundH: Ground | FloorH * (Storeys - 1): Uppers | ~1: RoofZone(k) }
 
-// -- 2. The ground storey: the gallery or a stoop on the front, shuttered
-// windows all round over the plinth --
-Ground --> Comp(Faces) { Front: GroundFace | Back: BackFace | Left: SideFace
-    | Right: SideFace | Top: NIL | Bottom: NIL }
-GroundFace --> Pick("gallery") { 60% Gallery | 40% Stoop }
-// The gallery: a stone floor up at the plinth's height the whole front, a
-// railing between oak posts, and a timber roof over it.
-Gallery --> Split(Y) { PlinthH: GalleryFloor | 2.5: GalleryMid | CanopyH: Canopy
-    | ~1: TopBand }
-GalleryFloor --> Extrude(GalleryOut) Mat("Stone") I("Trim")
-Canopy --> Extrude(GalleryOut) Mat("Gallery") Split(Z) { ~1: CanopyDeck | 0.08: CanopyEdge }
-CanopyDeck --> I("Canopy")
-// Over a storey, the gallery's roof the upper gallery's floor, a railing at
-// its edge.
-CanopyEdge --> when(Storeys == 1): CanopyDeck
-    | else: Size(scope.x, CanopyH + 1.0, scope.z) Split(Y) { CanopyH: CanopyDeck | ~1: Railing }
-Railing --> Mat("Rail") Split(Y) { ~1: Balusters | 0.1: RailBand }
-Balusters --> Repeat(X, 0.4) { BalusterBay }
-BalusterBay --> Split(X) { ~1: NIL | 0.07: RailBand | ~1: NIL }
-RailBand --> I("Balcony")
-GalleryMid --> Split(X) { WallD: EndPost | ~1: GalleryFrontIn | WallD: EndPost }
-EndPost --> Extrude(PostOut) Split(Z) { ~1: NIL | PostD: Post }
-// A pier between two windows stands its post out at the gallery's edge,
-// a stretch of railing either side of it.
-Pier --> Extrude(WallD + PostOut) Split(Z) { WallD: PierWall | ~1: NIL | PostD: Post }
-GalleryFrontIn --> Translate(0, 0, -WallD) GalleryFront
-GalleryFront --> Split(X) { ~1: GalleryRun | 1.6: Entrance | ~1: GalleryRun }
-// A Repeat floors its count: a run narrower than one bay is one bay.
-GalleryRun --> when(scope.x < 3.0): GalleryBay | else: Repeat(X, 3.0) { GalleryBay }
-GalleryBay --> Split(X) { 0.3: Pier | ~1: WinBay(0.15) }
-Entrance --> Split(X) { ~1: Wall | 1.1: EntranceDoor | ~1: Wall }
-EntranceDoor --> Split(Y) { 2.25: DoorLeaf | ~1: Wall }
-TopBand --> Split(X) { WallD: NIL | ~1: TopBandIn | WallD: NIL }
-TopBandIn --> Translate(0, 0, -WallD) Wall
-// The stoop: the door alone up stone steps, under a timber hood.
-Stoop --> Split(Y) { PlinthH: StoopPlinth | ~1: StoopInset }
-StoopPlinth --> Mat("Stone") Split(X) { WallD: NIL | ~1: StoopPlinthIn | WallD: NIL }
-StoopPlinthIn --> Translate(0, 0, -WallD) Split(X) { ~1: Wall | 1.8: StoopSteps | ~1: Wall }
-StoopSteps --> Split(X) { 0.2: Wall | ~1: Steps | 0.2: Wall }
-StoopInset --> Split(X) { WallD: NIL | ~1: StoopIn | WallD: NIL }
-StoopIn --> Translate(0, 0, -WallD) StoopFront
-StoopFront --> Split(X) { ~1: Run | 1.8: StoopEntrance | ~1: Run }
-StoopEntrance --> Split(Y) { 2.3: StoopDoor | 0.18: StoopHood | ~1: Wall }
-StoopDoor --> Split(X) { ~1: Wall | 1.1: DoorLeaf | ~1: Wall }
-StoopHood --> Extrude(WallD + 0.9) Mat("Gallery") I("Canopy")
-// The steps stand out of the plinth under a door, two treads.
-Steps --> Split(Y) { 0.45: StepLow | ~1: StepHigh }
-StepLow --> Extrude(WallD + 0.9) I("Trim")
-StepHigh --> Extrude(WallD + 0.45) I("Trim")
-Run --> when(scope.x < 3.0): WinBay(0.3) | else: Repeat(X, 3.0) { WinBay(0.3) }
-// A window: a sill and a hood across it and its shutters, `b` over the
-// foot of its storey.
-WinBay(b) --> Split(X) { ~1: Wall | 1.84: WinStack(b) | ~1: Wall }
-WinStack(b) --> Split(Y) { b: Wall | 0.08: Sill | 1.9: WinRow | 0.18: Hood | ~1: Wall }
-WinRow --> Split(X) { 0.42: Shutter | ~1: Glazing | 0.42: Shutter }
-// The garden side: shuttered windows and a door up a step.
-BackFace --> Split(Y) { PlinthH: BackPlinth | ~1: BackInset }
-BackPlinth --> Mat("Stone") Split(X) { WallD: NIL | ~1: BackPlinthIn | WallD: NIL }
-BackPlinthIn --> Translate(0, 0, -WallD) Split(X) { ~1: Wall | 1.4: BackSteps | ~1.4: Wall }
-BackSteps --> Split(X) { 0.15: Wall | ~1: Steps | 0.15: Wall }
-BackInset --> Split(X) { WallD: NIL | ~1: BackIn | WallD: NIL }
-BackIn --> Translate(0, 0, -WallD) BackRow
-BackRow --> Split(X) { ~1: Run | 1.4: BackDoor | ~1.4: Run }
-BackDoor --> Split(X) { 0.15: Wall | ~1: BackDoorCol | 0.15: Wall }
-BackDoorCol --> Split(Y) { 2.25: DoorLeaf | ~1: Wall }
-// The sides: their walls run the full depth, turning the corners.
-SideFace --> Split(Y) { PlinthH: SidePlinth | ~1: SideIn }
-SideIn --> Translate(0, 0, -WallD) SideRow
-SideRow --> Split(X) { 0.7: Wall | ~1: SideRun | 0.7: Wall }
-SideRun --> when(scope.x < 2.9): WinBay(0.3) | else: Repeat(X, 2.9) { WinBay(0.3) }
+// -- the ground storey: a door between windows behind the gallery, windows all round --
+Ground --> Comp(Faces) { Front: FrontFace(scope.x) | Back: BackInset | Left: SideIn | Right: SideIn | _: NIL }
+FrontFace(w) --> Split(X) { ~1: FrontWall(w) | ~1: Veranda(w) }
+FrontWall(w) --> Size(w, scope.y, 0) Split(X) { WallD: NIL | ~1: FrontIn | WallD: NIL }
+FrontIn --> Translate(0, 0, -WallD) Split(X) { 0.3: Edge | ~1: GSide | 1.8: Door(2.1) | ~1: GSide | 0.3: Edge }
+GSide --> Split(Y) { PlinthH: Plinth | ~1: Bays(2.7, 0.4, 1.5) }
+BackInset --> Split(X) { WallD: NIL | ~1: SideIn | WallD: NIL }
+SideIn --> Translate(0, 0, -WallD) Split(X) { 0.3: Edge | ~1: GSide | 0.3: Edge }
+// four masts carry a striped sail before the front; its middle is open to the door
+Veranda(w) --> Translate(-scope.x, 0, 0) Size(4, 1, 1) Split(X) { 1: VerSail(w) | 1: VerSpar(w) | 1: VerMast(0.3, 2) | 1: VerMast(w - 0.3, 3) }
+VerSail(w) --> Translate(0.02, 3.55, 0) Rotate(0.9816, 0.1908, 0, 0) Size(w - 0.04, 0.05, 1.6) Repeat(X, 0.44) { Cloth }
+VerSpar(w) --> Translate(-1, 0, 0) Mat("Sun") Seg(0, 2.98, 1.42, w, 2.981, 1.42, 0.065, 0.065)
+VerMast(x, i) --> Translate(-i, 0, 0) Size(3, 1, 1) Split(X) { 1: VerPole(x) | 1: VerRing(x) | 1: VerLamp(x) }
+VerPole(x) --> Mat("Red") Seg(x, 0.03, 1.42, x, 3.3, 1.42, 0.1, 0.085)
+VerRing(x) --> Translate(-1, 0, 0) Mat("Gold") Seg(x, 1.1, 1.42, x, 1.25, 1.42, 0.14, 0.14)
+VerLamp(x) --> Translate(-2, 0, 0) Lantern(x, 3.28, 1.42, 0.62)
 
-// -- 3. The upper storeys: shuttered windows on every side --
-Uppers --> Comp(Faces) { Front: UpInset | Back: UpInset | Left: UpSideIn
-    | Right: UpSideIn | Top: NIL | Bottom: NIL }
-UpInset --> Split(X) { WallD: NIL | ~1: UpIn | WallD: NIL }
-UpIn --> Translate(0, 0, -WallD) UpFace
+// -- the upper storeys: a carved band at each foot --
+Uppers --> Comp(Faces) { Front: UpFace | Back: UpFace | Left: UpSide | Right: UpSide | _: NIL }
 UpFace --> Repeat(Y, FloorH) { UpStorey }
-UpStorey --> when(scope.x < 3.0): WinBay(0.75) | else: Repeat(X, 3.0) { WinBay(0.75) }
-UpSideIn --> Translate(0, 0, -WallD) UpSide
+UpStorey --> Split(X) { ~1: UpBand(scope.x) | ~1: UpWall(scope.x) }
+UpBand(w) --> Translate(0.015, 0, -0.01) Size(w - 0.03, 0.32, 0) Band
+UpWall(w) --> Translate(-scope.x, 0, 0) Size(w, scope.y, 0) Split(X) { WallD: NIL | ~1: UpIn | WallD: NIL }
+UpIn --> Translate(0, 0, -WallD) UpRow
 UpSide --> Repeat(Y, FloorH) { UpSideStorey }
-UpSideStorey --> Split(X) { 0.7: Wall | ~1: UpSideRun | 0.7: Wall }
-UpSideRun --> when(scope.x < 2.9): WinBay(0.75) | else: Repeat(X, 2.9) { WinBay(0.75) }
+// It wraps the front's band at the corners.
+UpSideStorey --> Split(X) { ~1: UpSideBand(scope.x) | ~1: UpSideWall(scope.x) }
+UpSideBand(w) --> Translate(-0.14, 0, -0.01) Size(w + 0.28, 0.32, 0) Band
+UpSideWall(w) --> Translate(-scope.x, 0, -WallD) Size(w, scope.y, 0) UpRow
+UpRow --> Split(Y) { 0.12: NIL | ~1: UpBays }
+UpBays --> Split(X) { 0.3: Edge | ~1: Bays(2.9, 0.75, 1.45) | 0.3: Edge }
 
-// -- 4. The roof: the islands' deep hip, or a steep gable, its eaves out --
-RoofZone --> Pick("roof") { 60% HipRoof | 40% GableRoof }
-HipRoof --> Roof(Hip, 30, overhang=Eave) { Slope: Cover }
-GableRoof --> Roof(Gable, 38, overhang=Eave, ridge=X) { Slope: Cover | GableEnd: Gable }
-Cover --> Pick("cover") { 60% GreyShingle | 40% RedShingle }
-GreyShingle --> Mat("Shingle") I("Roof")
-RedShingle --> Mat("ShingleRed") I("Roof")
-Gable --> I("Wall")
+// -- over the front and on the roof --
+Over(w, k) --> Translate(-scope.x, 0, 0) Size(w, scope.y, scope.z) Split(X) { ~1: OverFront(scope.x, k) | ~1: OverTop(scope.x, scope.z, k) }
+OverFront(w, k) --> Size(w, scope.y, scope.z) Comp(Faces) { Front: Crest(scope.x, k, scope.y - 0.5) | Back: BackCrest(scope.x, k, scope.y - 0.5) | _: NIL }
+Crest(w, k, h) --> when(k < 1): Crown(w / 2, h - 0.3, 0.2, w * 0.2, w * 0.17) | else: HullEnd(w, h)
+BackCrest(w, k, h) --> when(k < 1): NIL | else: HullEnd(w, h)
+HullEnd(w, h) --> Split(X) { ~1: HullTrim(w, h) | ~1: HullOver(w, h) }
+HullOver(w, h) --> Translate(-scope.x, 0, 0) HullFace(w, h)
+OverTop(w, d, k) --> when(k < 1): Translate(w / 2 - scope.x, scope.y - 0.5 + 0.31 * min(w, d), d / 2) Nest | else: NIL
+// the crow's nest on the ridge: a tub on a mast, its lantern, a pennant
+Nest --> Size(6, 1, 1) Split(X) { 1: NestPole | 1: NestTub | 1: NestRim(0.75, 2) | 1: NestRim(1.5, 3) | 1: NestLamp | 1: NestFlag }
+NestPole --> Mat("Sun") Seg(0, -0.6, 0, 0, 3.6, 0, 0.13, 0.07)
+NestTub --> Translate(-1, 0, 0) Mat("Red") Seg(0, 0.7, 0, 0, 1.55, 0, 0.5, 0.72)
+NestRim(y, i) --> Translate(-i, 0, 0) Mat("Gold") Seg(0, y, 0, 0, y + 0.09, 0, 0.3 + y * 0.3, 0.3 + y * 0.3)
+NestLamp --> Translate(-4, 0, 0) Lantern(0.42, 1.55, -0.3, 0.7)
+NestFlag --> Translate(-5, 3, -0.03) Size(1.7, 0.45, 0) Mat("Red") Polygon((0, 0), (1, 0.42), (1, 0.58), (0, 1)) I("Crest")
+RoofZone(k) --> when(k < 1): Roof(Hip, 32, overhang=0.38) { Slope: Tiles | HipEnd: Tiles } | else: HullRoof

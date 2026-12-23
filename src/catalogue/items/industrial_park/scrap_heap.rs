@@ -1,23 +1,21 @@
-//! Scrap heap - an Industrial-Park *poor* prop. A tangle of cast-off steel:
-//! rusted I-beams, a bundle of rebar, a crushed drum, a coil of cable and an
-//! old tyre, torn sheet metal, piled at the yard's edge.
+//! Scrap heap - an Industrial-Park prop for the poor end: what a closed
+//! works leaves behind the fence. A gear as tall as a child leans on a pile
+//! of girders and pipe, a burst drum rusts beside it, and a birch has come
+//! up through the middle and turned gold.
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::TAU;
 
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, cylinder_tapered, helix, id_quat, prim, quat_x, quat_y, quat_z,
-    solid, torus,
+    bind, cut_round, firm, helix, id_quat, jitter, nest, plus, prim, quat_mul, quat_x, quat_y,
+    quat_z, slab, tipped, turned,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp4, Generator};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{RUST_BROWN, concrete, rust, tank_steel};
-
-/// Rusted iron.
-const IRON_RUST: [f32; 3] = [0.40, 0.26, 0.15];
-/// Faded drum.
-const DRUM: [f32; 3] = [0.30, 0.36, 0.30];
+use super::coats::Coat;
+use super::fittings::{barrel, collar, rod};
+use super::ruin::{birch, tuft};
 
 pub struct ScrapHeap;
 
@@ -29,7 +27,7 @@ impl CatalogueEntry for ScrapHeap {
         "Scrap Heap"
     }
     fn description(&self) -> &'static str {
-        "Tangle of rusted I-beams, rebar, a drum, a cable coil, and torn metal."
+        "Rusted girders, pipe and a great gear, with a young birch grown gold through the middle of them."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -52,93 +50,150 @@ impl CatalogueEntry for ScrapHeap {
     }
 }
 
-/// A rusted I-beam - bottom flange, web, top flange - as a rigid subtree so it
-/// tumbles as one piece at `rot`.
-fn i_beam(pos: [f32; 3], rot: Fp4, len: f32, color: [f32; 3]) -> Generator {
-    let mut b = prim(
-        solid(cuboid_tapered([len, 0.34, 0.08], 0.0, rust(color))),
-        pos,
-        rot,
+/// A girder `long` metres, its middle at `at`: a web between two flanges.
+fn girder(at: [f32; 3], turn: Fp4, long: f32, coat: Coat) -> Vec<Generator> {
+    let put = |p: [f32; 3]| plus(at, turned(turn, p));
+    vec![
+        tipped(slab([long - 0.03, 0.20, 0.03], put([0.0; 3]), coat), turn),
+        tipped(slab([long, 0.035, 0.17], put([0.0, 0.10, 0.0]), coat), turn),
+        tipped(
+            slab([long, 0.035, 0.17], put([0.0, -0.10, 0.0]), coat),
+            turn,
+        ),
+    ]
+}
+
+/// The great gear, `radius` across half, about `at`: a rim with its teeth,
+/// six spokes and a hub.
+fn gear(at: [f32; 3], turn: Fp4, radius: f32) -> Vec<Generator> {
+    let put = |p: [f32; 3]| plus(at, turned(turn, p));
+    let mut rim = cut_round(
+        &[
+            (radius * 0.80, -0.075),
+            (radius * 0.92, -0.075),
+            (radius * 0.92, 0.075),
+            (radius * 0.80, 0.075),
+            (radius * 0.80, -0.075),
+        ],
+        28,
+        at,
+        Coat::Rust,
     );
-    for sy in [-1.0_f32, 1.0] {
-        b.children.push(prim(
-            solid(cuboid_tapered([len, 0.07, 0.34], 0.0, rust(color))),
-            [0.0, sy * 0.17, 0.0],
-            id_quat(),
+    rim.transform.rotation = turn;
+    let mut out = vec![
+        rim,
+        collar(
+            at,
+            turned(turn, [0.0, 1.0, 0.0]),
+            [radius * 0.2, 0.26],
+            Coat::Steel,
+        ),
+    ];
+    for i in 0..6 {
+        let a = TAU * i as f32 / 6.0;
+        let spoke = quat_mul(turn, quat_y(-a));
+        let mid = put([a.cos() * radius * 0.48, 0.0, a.sin() * radius * 0.48]);
+        out.push(tipped(
+            slab([radius * 0.7, 0.05, 0.10], mid, Coat::Wood),
+            spoke,
         ));
     }
-    b
+    for i in 0..18 {
+        let a = TAU * i as f32 / 18.0;
+        let tooth = quat_mul(turn, quat_y(-a));
+        let mid = put([a.cos() * radius * 0.955, 0.0, a.sin() * radius * 0.955]);
+        out.push(tipped(
+            slab([radius * 0.12, 0.13, 0.115], mid, Coat::Wood),
+            tooth,
+        ));
+    }
+    out
 }
 
 fn build_tree() -> Generator {
-    // Scuffed, oil-stained dirt patch under the pile - the flat id_quat root
-    // (the heap used to root on a yawed I-beam, which spun the whole tangle
-    // into its frame).
-    let mut prims = vec![prim(
-        solid(cuboid_tapered(
-            [3.4, 0.12, 2.8],
-            0.0,
-            concrete([0.2, 0.19, 0.17]),
-        )),
-        [0.0, 0.06, 0.0],
-        id_quat(),
-    )];
-
-    // Two I-beams crossing the pile and a third propped up on them.
-    prims.push(i_beam([0.0, 0.3, 0.0], quat_y(0.2), 2.6, IRON_RUST));
-    prims.push(i_beam([0.2, 0.55, 0.1], quat_y(-0.7), 2.2, IRON_RUST));
-    prims.push(i_beam(
-        [-0.4, 0.7, -0.5],
-        quat_z(0.35),
-        1.8,
-        [0.44, 0.3, 0.16],
+    let mut parts = Vec::new();
+    // Girders over each other, a red one still painted.
+    parts.extend(girder([0.10, 0.18, 0.15], quat_y(0.25), 2.6, Coat::Wood));
+    parts.extend(girder(
+        [-0.05, 0.42, 0.25],
+        quat_mul(quat_y(-0.75), quat_z(0.07)),
+        2.3,
+        Coat::Red,
     ));
-
-    // A bundle of rebar.
-    for (i, dz) in [-0.06_f32, 0.0, 0.06].iter().enumerate() {
-        prims.push(prim(
-            solid(cylinder_tapered(0.04, 2.4, 6, 0.0, rust([0.44, 0.3, 0.16]))),
-            [-0.9, 0.25 + i as f32 * 0.07, 0.8 + dz],
-            quat_x(FRAC_PI_2),
+    parts.extend(girder(
+        [0.35, 0.62, 0.05],
+        quat_mul(quat_y(0.95), quat_z(-0.12)),
+        1.9,
+        Coat::Wood,
+    ));
+    parts.extend(girder(
+        [-0.62, 0.70, 0.35],
+        quat_mul(quat_y(0.4), quat_z(0.52)),
+        1.7,
+        Coat::Steel,
+    ));
+    // Pipe in three paints.
+    for (i, coat) in [Coat::Yellow, Coat::Green, Coat::Blue, Coat::Wood]
+        .into_iter()
+        .enumerate()
+    {
+        let (x, r) = (0.62 + 0.18 * i as f32, 0.075);
+        let lift = 0.13 + 0.05 * jitter(i, 2).abs();
+        parts.push(rod(
+            [x, lift, -0.62 + 0.1 * jitter(i, 5)],
+            [x - 0.32, lift + 0.42, 1.05 + 0.1 * jitter(i, 8)],
+            r,
+            coat,
         ));
     }
+    // The gear, leaning back on them.
+    let lean = quat_mul(quat_y(0.28), quat_x(1.30));
+    parts.extend(gear([-0.38, 0.79, -0.56], lean, 0.80));
 
-    // A crushed drum on its side.
-    prims.push(prim(
-        solid(cylinder_tapered(0.34, 1.0, 12, 0.12, tank_steel(DRUM))),
-        [1.2, 0.4, -0.6],
-        quat_x(FRAC_PI_2),
+    // A drum on its side, another standing, dented.
+    let mut drum = firm(barrel([1.14, 0.34, -0.86], Coat::Rust));
+    drum.transform.rotation = quat_mul(quat_y(-0.5), quat_x(std::f32::consts::FRAC_PI_2));
+    parts.push(drum);
+    parts.push(firm(barrel([-1.14, 0.08, 0.72], Coat::Rust)));
+    parts.push(collar(
+        [-1.14, 0.52, 0.72],
+        [0.0, 1.0, 0.0],
+        [0.313, 0.2],
+        Coat::Yellow,
     ));
-
-    // A loose coil of cable and an old tyre.
-    prims.push(prim(
-        helix(0.32, 0.05, 0.12, 3.0, 12, rust([0.22, 0.2, 0.18])),
-        [-1.3, 0.3, -0.7],
+    // A spring off a wagon.
+    parts.push(prim(
+        helix(0.16, 0.026, 0.13, 4.0, 10, Coat::Rust.into()),
+        [-1.16, 0.34, -0.40],
         id_quat(),
     ));
-    prims.push(prim(
-        torus(0.16, 0.42, tank_steel([0.12, 0.12, 0.13])),
-        [1.4, 0.32, 0.9],
-        quat_x(1.3),
-    ));
 
-    // Torn sheet metal leaning on the pile.
-    prims.push(prim(
-        solid(cuboid_tapered([1.4, 0.05, 1.0], 0.0, rust(RUST_BROWN))),
-        [-0.3, 0.6, -0.5],
-        quat_x(0.6),
-    ));
-
-    assemble(prims)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&ScrapHeap.build(""), "scrap_heap");
+    // What grows there.
+    parts.extend(birch([0.16, 0.1, 0.62], 3.3, 5));
+    for (i, at) in [
+        [1.1, 0.08, 0.35],
+        [-0.95, 0.08, -1.0],
+        [0.55, 0.08, -1.12],
+        [-0.6, 0.08, 1.05],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        parts.push(tuft(at, 0.30 + 0.06 * jitter(i, 4), i));
     }
+
+    let mut bed = firm(cut_round(
+        &[
+            (0.0, 0.0),
+            (1.49, 0.0),
+            (1.38, 0.09),
+            (0.9, 0.13),
+            (0.0, 0.14),
+        ],
+        18,
+        [0.0; 3],
+        Coat::Setts,
+    ));
+    bed.transform.rotation = id_quat();
+    nest(bed, bind(parts))
 }

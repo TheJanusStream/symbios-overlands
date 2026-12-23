@@ -1,0 +1,65 @@
+// The works (#972). See factory.rs for the building, street_works.cga and
+// street_works_roof.cga for the shapes read ahead of these rules, and
+// works.rs for what is declared ahead of them all.
+//
+// The casting hall, 13 m wide under one barrel of zinc, and the offices
+// beside it, three storeys and a round stair tower at their corner.
+Lot --> Size(22, 0, 13) Split(X) { 13: HallL | ~1: WingL }
+HallL --> Extrude(8.4) Mat("Buff") Hall
+WingL --> Split(Z) { 0.8: NIL | ~1: WingE | 0.6: NIL }
+WingE --> Extrude(GroundH + 2 * FloorH + 1) Mat("Ox") Wing
+// a side wall: the front reaches the corners, and so does the hall's back
+In --> Size(scope.x, scope.y, 0) Translate(0, 0, -WallD) Split(X) { WallD: NIL | ~1: Wall | WallD: NIL }
+InL --> Size(scope.x, scope.y, 0) Translate(0, 0, -WallD) Split(X) { WallD: NIL | ~1: Wall }
+
+// -- the hall: round pylons, green glass between them, the casting bay open --
+Hall --> Comp(Faces) { Front: HallF(scope.x / 2) | Back: HallB | Left: HallS | Right: In | Top: NIL | Bottom: NIL }
+HallF(x) --> Extrude(0.001) Split(Z) { ~1: HallW | ~1: Pyl(0.9) | ~1: Pyl(12.1) | ~1: Crs(7.93, 13) | ~1: Mouth(x) | ~1: Vault(x) }
+HallW --> Size(scope.x, scope.y, 0) Translate(0, 0, -WallD) Split(X) { 1.6: Wall | ~1: HallG | 1.6: Wall }
+HallG --> Split(Y) { 4.5: HallLow | 0.4: Beam | 2.7: Panes | ~1: Wall }
+HallLow --> Split(X) { ~1: Side | 4.6: NIL | ~1: Side }
+Side --> Split(Y) { 1.3: Foot | 0.12: FootL | ~1: Panes }
+Panes --> Repeat(X, 1.25) { Glazing }
+Beam --> Extrude(WallD + 0.2) Dye
+Pyl(x) --> Split(Z) { ~1: C(x, 0.02, -0.2, 1.05, 9.5, 0) | ~1: CD(x, 0.03, -0.2, 1.09, 1.3) | ~1: CW(x, 1.33, -0.2, 1.08, 0.12, 0) | ~1: CW(x, 9.5, -0.2, 1.16, 0.26, 0) | ~1: CD(x, 8.5, -0.2, 1.09, 0.3) | ~1: CD(x, 9, -0.2, 1.09, 0.3) }
+Crs(y, w) --> Split(Z) { ~1: BW(0.02, y, -0.03, w - 0.04, 0.5, 0.3) | ~1: BD(0.02, y - 0.24, -0.03, w - 0.04, 0.24, 0.22) }
+// the bay the metal is poured in: a steel frame, and a room behind it in the glow
+Mouth(x) --> Split(Z) { ~1: BS(x - 2.42, 0.02, -0.36, 0.24, 4.5, 0.6) | ~1: BS(x + 2.18, 0.02, -0.36, 0.24, 4.5, 0.6) | ~1: MouthB(x) | ~1: MouthS(x - 2.5) | ~1: MouthS(x + 2.4)
+    | ~1: BS(x - 2.4, 4.4, -4, 4.8, 0.1, 3.59) | ~1: MouthC(x) }
+MouthC(x) --> Translate(0, 0, -WallD) Can(x - 2.7, 4.42, 5.4)
+MouthB(x) --> Mat("ShopLit") B(x - 2.5, 0.02, -4.1, 5, 4.5, 0.1)
+MouthS(x) --> Mat("Milk") B(x, 0.02, -4, 0.1, 4.4, 3.59)
+// the barrel, its white rim, and the fan of glass in its end
+Vault(x) --> Split(Z) { ~1: VaultZ(x) | ~1: VaultR(x) | ~1: VaultG(x) | ~1: Spokes(x) | ~1: Sign(0, x, 9.95, -0.55, 1.2) | ~1: BW(0, 8.4, -13, 0.46, 0.14, 12.6) | ~1: BW(12.54, 8.4, -13, 0.46, 0.14, 12.6) }
+Oval(x, z, r, h, t) --> Translate(x - r, 8.3 + h, z) Rotate(1, 1, 0, 0) Size(2 * r, t, 2 * h) I("Disc")
+VaultZ(x) --> Mat("Zinc") Oval(x, -12.4, 6.2, 3.3, 11.6)
+VaultR(x) --> Mat("White") Split(Z) { ~1: Oval(x, -1.15, 6.4, 3.6, 0.5) | ~1: Oval(x, -12.55, 6.4, 3.6, 0.5) }
+VaultG(x) --> Mat("RoomLit") Oval(x, -0.7, 5.6, 2.95, 0.1)
+Spokes(x) --> Split(Z) { ~1: Spoke(x, 4.75, 1.45) | ~1: Spoke(x, 2.75, 2.5) | ~1: Spoke(x, 0.01, 2.9) | ~1: Spoke(x, -2.75, 2.5) | ~1: Spoke(x, -4.75, 1.45) }
+Spoke(x, u, v) --> RS(x, 8.3, -0.55, x + u, 8.3 + v, -0.55, 0.07)
+HallS --> Extrude(0.001) Split(Z) { ~1: HallSW | ~1: Piers }
+HallB --> Extrude(0.001) Split(Z) { ~1: HallBW | ~1: Piers }
+HallSW --> Size(scope.x, scope.y, 0) Translate(0, 0, -WallD) Split(X) { WallD: NIL | 0.1: Wall | 4: Bay | 4: Bay | 4: Bay | 0.1: Wall | ~1: NIL }
+HallBW --> Size(scope.x, scope.y, 0) Translate(0, 0, -WallD) Split(X) { 0.5: Wall | 4: Bay | 4: Bay | 4: Bay | ~1: Wall }
+Piers --> Split(Z) { ~1: Pier(0.32) | ~1: Pier(4.32) | ~1: Pier(8.32) | ~1: Pier(12.32) }
+Pier(x) --> BS(x, 0.03, -0.3, 0.36, 7.8, 0.54)
+Bay --> Split(Y) { 1.3: Foot | 0.12: FootL | 5.8: BayG | ~1: Wall }
+BayG --> Repeat(Y, 2.9) { Panes }
+
+// -- the offices --
+Wing --> Comp(Faces) { Front: WingF(scope.x, scope.y - 1) | Back: Crt(1) | Left: InL | Right: WingS | Top: NIL | Bottom: NIL }
+WingF(w, h) --> Extrude(0.001) Split(Z) { ~1: WingW | ~1: Flat(h, 1, w, 11.6) | ~1: Crs(GroundH - 0.1, w) | ~1: Crs(h + 0.3, w) | ~1: Tower(1.3, h) | ~1: Tank(w * 0.6, h + 0.05, -7) }
+WingW --> Size(scope.x, scope.y, 0) Translate(0, 0, -WallD) Split(X) { 2.9: Wall | ~1: WingM | 0.4: Wall }
+WingM --> Split(Y) { GroundH: WingG | FloorH: WingU | FloorH: WingU | ~1: Wall }
+WingG --> Split(X) { 0.3: WlF | 2.2: Door | 0.3: WlF | ~1: HomeB }
+WingU --> Split(Y) { 0.95: Tiles | 0.12: Sill | 1.9: Ribbon | 0.12: Sill | ~1: Wall }
+Ribbon --> Repeat(X, 1.4) { Glazing }
+Tiles --> Extrude(WallD - 0.05) Mat("Diaper") I("Trim")
+WingS --> Size(scope.x, scope.y, 0) Translate(0, 0, -WallD) Split(X) { 2.2: Wall | ~1: WingT | 0.6: Wall | WallD: NIL }
+WingT --> Split(Y) { GroundH: WingH | FloorH: WingU | FloorH: WingU | ~1: Wall }
+WingH --> Repeat(X, 2.7) { HomeB }
+Tower(x, h) --> Split(Z) { ~1: CW(x, 0.02, 0, 1.7, h + 1.9, 0) | ~1: CD(x, 0.03, 0, 1.74, 1.3) | ~1: TowerG(x, h) | ~1: CD(x, h + 1.9, 0, 1.86, 0.24) | ~1: TowerL(x, h + 2.14) | ~1: CS(x, h + 3.5, 0, 1.6, 0.18, 0.1)
+    | ~1: Sign(2, x, h + 0.75, 1.57, 0.8) | ~1: Balcony(x, h + 3.68) }
+TowerG(x, h) --> Mat("Block") B(x - 0.6, 1.9, 1.1, 1.2, h - 2.3, 0.62)
+TowerL(x, y) --> Mat("Block") C(x, y, 0, 1.3, 1.36, 0)
+Balcony(x, y) --> CS(x, y, 0, 0.06, 2.6, 0.5)

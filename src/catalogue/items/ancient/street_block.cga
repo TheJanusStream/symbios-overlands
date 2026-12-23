@@ -1,120 +1,64 @@
-// The classical theme's long block (#1598): a long insula block over a
-// stoa. See street_block.rs for the block, and catalogue::items::street for
-// the conventions and for what is declared ahead of these rules and after
-// them.
+// The painted town's long block (#1598, redrawn #972): storeys over a painted stoa.
+// See street_block.rs for the building, street_stoa.cga for the shapes and
+// the openings read ahead of these rules, and catalogue::items::street for the
+// conventions and for what is declared ahead of both (Storeys, Trade,
+// Frontage, Depth, GroundH, FloorH) and after them (Glazing, ShopGlazing,
+// Wall).
 
-const WallD = 0.5
-const PaneSet = 0.18
-const PlinthH = 0.7
-const StepH = 0.55
-const CrownH = 1.0
-const RoofH = 0.6
-// How far the shops stand back behind the colonnade, within the lot.
-const StoaD = 0.6
-// One stair to a section: under twelve metres so the frontages, less the
-// party walls, hold two, three and four of them (a Repeat floors its count).
 const SectionW = 11.5
+const ShopW = 3.3
+const BandP = 1.1
+Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + 1.9) Wash
+Wash --> 38% Mat("CreamWall") Massing | 36% Mat("OchreWall") Massing | 26% Mat("Red") Massing
+Massing --> Split(Y) { GroundH: Ground | ~1: Uppers | 0.9: CrownBox | 1: TileRoof(1.1) }
 
-// -- 1. The block: its face rolled once, then stoa, storeys, crown, roof --
-Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + CrownH + RoofH) Face
-Face --> 40% Mat("Brick") Massing | 22% Mat("PlasterOchre") Massing
-    | 20% Mat("PlasterCream") Massing | 18% Mat("PlasterRed") Massing
-Massing --> Split(Y) { GroundH: Ground | ~1: Uppers | CrownH: Crown | RoofH: RoofZone }
-// Party walls: the sides, the full depth, turning the corners.
-PartyIn --> Translate(0, 0, -WallD) Wall
+// -- the ground storey behind a stoa: red-footed columns, a blue frieze, leaf tiles --
+Ground --> Comp(Faces) { Front: GroundFace | Back: RearInset | Left: PartyIn | Right: PartyIn | Top: NIL
+    | Bottom: NIL }
+GroundFace --> Split(Y) { ~1: GroundInset | 0.02: Stoa }
+GroundInset --> Split(X) { WallD: NIL | ~1: GroundIn | WallD: NIL }
+GroundIn --> Translate(0, 0, -WallD) Repeat(X, SectionW) { Section }
+Section --> Split(X) { ~1: Side | 0.3: Pier | 1.7: PlainDoor | 0.3: Pier | ~1: Side }
+PlainDoor --> Split(Y) { 0.5: Step | 2.15: DoorRow | 0.22: Lintel | ~1: Wall }
+Side --> when(Trade == 1): Counters | else: Split(Y) { 1.5: Foot | ~1: Bays(2.4, 0.1, 1.25) }
+Counters --> when(scope.x < ShopW): StoaShop | else: Repeat(X, ShopW) { StoaShop }
+StoaShop --> Split(X) { 0.36: Pier | ~1: OpenShop | 0.36: Pier }
+OpenShop --> Split(Y) { 1: Counter | 1.75: ShopGlazing | 0.22: Lintel | ~1: Wall }
+Stoa --> Translate(0, 0.02 - GroundH, 0) Size(scope.x, GroundH, 0) Extrude(1.85) Split(Y) { 0.45: StoaRow(0)
+    | ~1: StoaRow(1) | 0.16: Block | 0.42: StoaFrieze | 0.16: Block | 0.01: StoaLeaves }
+StoaRow(k) --> Split(Z) { ~1: NIL | 0.66: StoaBays(k) | 0.1: NIL }
+StoaBays(k) --> Repeat(X, 2.9) { StoaBay(k) }
+StoaBay(k) --> Split(X) { ~1: NIL | 0.66: StoaCol(k) | ~1: NIL }
+StoaCol(k) --> when(k == 0): Block | else: Column
+StoaFrieze --> Split(Z) { ~1: FriezeSlab | 0.06: StoaRoses }
+StoaRoses --> Translate(0, 0, 0) RoseRow
+StoaLeaves --> Leaves(scope.z - 0.05)
+RearInset --> Split(X) { WallD: NIL | ~1: RearIn | WallD: NIL }
+RearIn --> Translate(0, 0, -WallD) Repeat(Y, 3.1) { RearStorey }
+RearStorey --> Repeat(X, 7.8) { RearBay }
+RearBay --> Split(X) { ~1: Wall | 2: RearWin | ~1: Wall }
+RearWin --> Split(Y) { 1.2: Wall | ~1: Glazing | 0.7: Wall }
 
-// -- 2. The stoa: a colonnade along the street, the shops behind it --
-Ground --> Split(Z) { StoaD: Stoa | ~1: GroundBody }
-Stoa --> Comp(Faces) { Front: StoaFace | All: NIL }
-StoaFace --> Split(Y) { ~1: Colonnade | 0.6: Architrave | 0.3: StoaCornice }
-Colonnade --> Repeat(X, 3.0) { ColBay }
-ColBay --> Split(X) { ~1: NIL | 0.6: ColSlot | ~1: NIL }
-// Each column stands out from the face on a square plinth; its depth is
-// its width, so the turned shaft is round in plan.
-ColSlot --> Translate(0, 0, 1.15) Extrude(0.6) Split(Y) { 0.4: ColBase | ~1: Column }
-ColBase --> Mat("Travertine") I("Trim")
-Column --> Taper(0.1) Mat("Marble") I("Column")
-Architrave --> Extrude(1.9) Mat("Travertine") I("Cornice")
-StoaCornice --> Extrude(1.98) Mat("Travertine") I("Cornice")
-GroundBody --> Comp(Faces) { Front: GroundFrontInset | Back: RearGroundInset
-    | Left: PartyIn | Right: PartyIn | Top: NIL | Bottom: NIL }
-GroundFrontInset --> Split(X) { WallD: NIL | ~1: GroundFrontIn | WallD: NIL }
-GroundFrontIn --> Translate(0, 0, -WallD) GroundFront
-GroundFront --> Repeat(X, SectionW) { GroundSection }
-GroundSection --> Split(X) { ~1: GroundRun | 2.6: Doorway | ~1: GroundRun }
-GroundRun --> when(Trade == 1): ShopRun | else: HomeRun
-// The tabernae: wide openings between travertine piers, each over a
-// counter and under a lintel and a painted sign.
-ShopRun --> Repeat(X, 3.6) { Taberna }
-Taberna --> Split(X) { 0.5: Pier | ~1: TabUnit | 0.5: Pier }
-Pier --> Mat("Travertine") Wall
-TabUnit --> when(scope.x > 2.3): Split(X) { ~1: TabWindow | 1.0: TabDoor }
-    | else: TabWindow
-TabWindow --> Split(Y) { PlinthH: Counter | 2.1: ShopGlazing | 0.3: Lintel | 0.6: Sign
-    | ~1: Wall }
-TabDoor --> Split(Y) { StepH: Step | 2.25: DoorLeaf | 0.3: Lintel | 0.6: Sign | ~1: Wall }
-Counter --> Extrude(WallD + 0.25) Mat("Travertine") I("Trim")
-Sign --> Extrude(WallD + 0.06) Mat("Sign") I("Fascia")
-Lintel --> Extrude(WallD + 0.08) Mat("Travertine") I("Trim")
-Step --> Extrude(WallD + 0.3) Mat("Travertine") I("Trim")
-DoorLeaf --> Extrude(WallD - 0.2) Mat("Door") I("Door")
-// Homes behind the colonnade: small windows set high.
-HomeRun --> Repeat(X, 2.8) { HomeBay }
-HomeBay --> Split(X) { ~1: Wall | 0.9: HomeWindow | ~1: Wall }
-HomeWindow --> Split(Y) { 2.2: Wall | 1.1: Glazing | 0.25: Lintel | ~1: Wall }
-// Each stair's door, between travertine jambs.
-Doorway --> Split(X) { 0.35: Jamb | ~1: DoorCol | 0.35: Jamb }
-Jamb --> Extrude(WallD + 0.12) Mat("Travertine") I("Trim")
-DoorCol --> Split(Y) { StepH: Step | 2.9: DoorLeaf | 0.35: Lintel | ~1: Wall }
-// The courtyard side: small windows over high sills.
-RearGroundInset --> Split(X) { WallD: NIL | ~1: RearGroundIn | WallD: NIL }
-RearGroundIn --> Translate(0, 0, -WallD) RearGround
-RearGround --> Repeat(X, 3.0) { RearBay }
-RearBay --> Split(X) { ~1: Wall | 0.9: RearWindow | ~1: Wall }
-RearWindow --> Split(Y) { 1.6: Wall | 1.2: Glazing | ~1: Wall }
-
-// -- 3. The storeys: shuttered windows under brick flat arches, a
-// travertine course at every third floor, a stair's landing windows on
-// each section's axis --
-Uppers --> Comp(Faces) { Front: UpperFrontInset | Back: RearUpperInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-UpperFrontInset --> Split(X) { WallD: NIL | ~1: UpperFrontIn | WallD: NIL }
-UpperFrontIn --> Translate(0, 0, -WallD) UpperFront
+// -- the storeys: a blue panel with a balcony on each stair's axis, windows to either side --
+Uppers --> Comp(Faces) { Front: UpperFront | Back: RearInset | Left: PartyIn | Right: PartyIn | Top: NIL
+    | Bottom: NIL }
 UpperFront --> Repeat(Y, FloorH) { Storey }
-Storey --> when(split.i % 3 == 2): Split(Y) { ~1: Band | 0.22: UpperCourse } | else: Band
-UpperCourse --> Extrude(WallD + 0.08) Mat("Travertine") I("Trim")
-Band --> Repeat(X, SectionW) { Section }
-Section --> Split(X) { ~1: Run | 2.0: StairCol | ~1: Run }
-Run --> Repeat(X, 2.7) { WinBay }
-WinBay --> 60% ShutBay | 40% OpenBay
-ShutBay --> Split(X) { ~1: Wall | 0.46: ShutterCol | 0.95: WinCol | 0.46: ShutterCol
-    | ~1: Wall }
-OpenBay --> Split(X) { ~1: Wall | 0.95: WinCol | ~1: Wall }
-WinCol --> Split(Y) { 0.9: Wall | 0.1: Sill | 1.4: Glazing | 0.28: Arch | ~1: Wall }
-Sill --> Extrude(WallD + 0.06) Mat("Travertine") I("Trim")
-Arch --> Extrude(WallD + 0.04) Mat("Brick") I("Trim")
-ShutterCol --> Split(Y) { 1.0: Wall | 1.4: Shutter | ~1: Wall }
-Shutter --> Extrude(WallD + 0.05) Mat("Timber") I("Trim")
-StairCol --> Split(X) { 0.55: Wall | ~1: StairWin | 0.55: Wall }
-StairWin --> Split(Y) { ~1: Wall | 0.9: Glazing | 0.25: Arch | 0.3: Wall }
-RearUpperInset --> Split(X) { WallD: NIL | ~1: RearUpperIn | WallD: NIL }
-RearUpperIn --> Translate(0, 0, -WallD) RearUpper
-RearUpper --> Repeat(Y, FloorH) { RearStorey }
-RearStorey --> Repeat(X, 3.8) { RearUpperBay }
-RearUpperBay --> Split(X) { ~1: Wall | 0.9: RearUpperWindow | ~1: Wall }
-RearUpperWindow --> Split(Y) { 0.9: Wall | 1.2: Glazing | ~1: Wall }
-
-// -- 4. The crown: a heavy travertine cornice the whole frontage --
-Crown --> Comp(Faces) { Front: Cornice | Back: RearCrownInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-Cornice --> Split(Y) { 0.3: CorniceBed | 0.35: CorniceCorona | ~1: Attic }
-CorniceBed --> Extrude(0.2) Mat("Travertine") I("Cornice")
-CorniceCorona --> Extrude(0.65) Mat("Travertine") I("Cornice")
-Attic --> Extrude(0.1) I("Wall")
-RearCrownInset --> Split(X) { WallD: NIL | ~1: RearCrownIn | WallD: NIL }
-RearCrownIn --> Translate(0, 0, -WallD) Wall
-
-// -- 5. The roof: low tiles along the street, gable ends the party walls --
-RoofZone --> Roof(Gable, 22, overhang=0, ridge=X) { Slope: Tiles | GableEnd: Gable }
-Tiles --> Mat("Tile") I("Roof")
-Gable --> I("Wall")
+Storey --> Split(Y) { ~1: StoreyInset(split.i) | 0.2: StoreyBand(split.i) }
+StoreyBand(i) --> when(i % 2 == 0): PlainBand | else: Mould
+PlainBand --> Extrude(0.08) Mat("Blue") I("Frieze")
+StoreyInset(i) --> Split(X) { WallD: NIL | ~1: StoreyIn(i) | WallD: NIL }
+StoreyIn(i) --> Translate(0, 0, -WallD) Repeat(X, SectionW) { UpSection(i) }
+UpSection(i) --> Split(X) { ~1: WideBay(i) | 0.42: Pilaster | 2.1: Axis(i) | 0.42: Pilaster | ~1: WideBay(i) }
+Pilaster --> Extrude(WallD + 0.16) Mat("Red") I("Lintel")
+WideBay(i) --> when(i % 2 == 0): ShutBay(0.85, 1.35) | else: OpenBay(0.85, 1.35)
+Axis(i) --> when(i % 2 == 0): Balcony | else: OpenBay(0.85, 1.35)
+Balcony --> Split(Y) { 0.16: Deck | ~1: BalDoor | 0.2: Lintel | 0.3: BalTop }
+Deck --> Extrude(WallD + 1) Mat("Cream") I("Trim")
+BalDoor --> Split(X) { ~1: Foot | 1.1: BalLight | ~1: Foot }
+BalLight --> Split(Y) { 0.8: Parapet | ~1: Glazing }
+Parapet --> Extrude(WallD + 0.92) Split(Z) { WallD: BareWall | ~1: NIL | 0.12: BalRail }
+BalRail --> Split(X) { ~1: RailRun(scope.x) }
+RailRun(w) --> Translate(-0.42, 0, 0) Size(w + 0.84, scope.y, scope.z) Split(Y) { ~1: RailBoard | 0.12: RailTop }
+RailTop --> Mat("Wood") I("Trim")
+RailBoard --> Mat("Blue") I("Frieze")
+BalTop --> Wall

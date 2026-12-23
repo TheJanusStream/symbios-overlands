@@ -1,0 +1,7 @@
+// A shaped gable (street_college.rs) five metres wide about x = 0 on a wall h
+// high: brick under a stone coping, a dial over two windows, a gilt ball.
+
+GabF(h) --> Translate(0, h, 0) Split(Z) { ~1: GabW(-0.39, 0) | ~1: GabC | ~1: Dial(0, 2.75, 0.02, 0.5) | ~1: GabL(-0.5) | ~1: GabL(0.5) | ~1: Ball(4.42, 0.2) }
+GabW(z, g) --> Split(Z) { ~1: B(-2.5 - g, 0, z, 5 + 2 * g, 1.1, 0.4) | ~1: B(-1.5 - g, 1, z + 0.02, 3 + 2 * g, 1.9, 0.4) | ~1: P(-1.5, 1.2, z + 0.01, 0.72 + g, 0.4) | ~1: P(1.5, 1.2, z + 0.01, 0.72 + g, 0.4) | ~1: P(0, 2.9, z + 0.03, 1.36 + g, 0.4) }
+GabC --> Mat("Stone") GabW(-0.46, 0.14)
+GabL(x) --> Translate(x - 0.38, 0.35, -0.06) Size(0.76, 1.5, 0) Thin

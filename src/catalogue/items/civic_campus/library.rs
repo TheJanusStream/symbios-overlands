@@ -1,19 +1,26 @@
-//! Library - a Civic/Campus secondary. A stone reading hall behind a small
-//! marble colonnade, tall lit windows down its front and a balustraded flat
-//! roof. The scholarly heart of the quad.
+//! The round library (#972): the university's reading room under a copper
+//! dome.
 //!
-//! Primitive-built; authored in one flat ground-relative frame via
-//! [`assemble`], which reparents every piece under the base.
+//! - **The rotunda** is raised by `library.cga`: a limestone storey, a brick
+//!   drum between twelve columns with an urn over each, a white attic, and a
+//!   dome with twelve seams under a lantern that is lit at dusk.
+//! - **The reading room** has twelve windows four metres high, and in each,
+//!   behind the sashes, stand shelves of books in five colours.
+//! - **Before the door**: an owl on a pile of books as high as a person, a
+//!   bench with a book left open, two bicycles and a lantern.
 
-use crate::catalogue::items::modern_city::curtain_wall;
-use crate::catalogue::items::util::{assemble, cuboid_tapered, footing, id_quat, prim, solid};
+use crate::catalogue::items::util::{
+    carried, cut_round, firm, footing_disc, nest, quat_mul, quat_x, quat_y,
+};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    COPPER_VERDIGRIS, GLASS_TINT, MARBLE_WHITE, STONE_PALE, column, copper, glass, marble, stone,
-};
+use super::bicycles::bicycle;
+use super::coats::Coat;
+use super::emblems::{fallen, open_book};
+use super::halls::{FLOOR, bench, lamp_post, pile_of_books, raised, tub};
+use super::street_college::college_rules;
 
 pub struct Library;
 
@@ -25,7 +32,7 @@ impl CatalogueEntry for Library {
         "Library"
     }
     fn description(&self) -> &'static str {
-        "Stone reading hall with a marble colonnade and tall lit windows."
+        "Round brick reading room under a copper dome, shelves of books in its twelve tall windows."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -52,118 +59,59 @@ impl CatalogueEntry for Library {
     }
 }
 
+/// The rotunda's lot (m).
+const LOT: [f32; 2] = [15.0, 15.0];
+
+const RULES: &str = college_rules!(
+    "street_signs.cga",
+    "hall_turned.cga",
+    "hall_entry.cga",
+    "library.cga"
+);
+
 fn build_tree() -> Generator {
-    let base_h = 0.6_f32;
-    let body_h = 5.0_f32;
-    let body_top = base_h + body_h;
-    // Colonnade, windows, doors and steps face the -Z render front; the body
-    // sits a touch back so the portico has room.
-    let fz = -1.0_f32;
-
-    let mut prims = vec![
-        // Stone base - the root.
-        prim(
-            solid(cuboid_tapered(
-                [12.0, base_h, 8.0],
-                0.0,
-                marble(MARBLE_WHITE),
-            )),
-            [0.0, base_h * 0.5, 0.0],
-            id_quat(),
-        ),
-    ];
-    // Buried footing under the base, sized to the drop this footprint spans
-    // (#1009), so a terrain-snapped hall shows stone rather than daylight
-    // under its downhill edge.
-    prims.push(footing(12.0, 8.0, [0.0, 0.0], 9.0));
-
-    // Stone body.
-    prims.push(prim(
-        solid(cuboid_tapered([10.0, body_h, 6.5], 0.0, stone(STONE_PALE))),
-        [0.0, base_h + body_h * 0.5, 0.3],
-        id_quat(),
+    // A round floor of flags.
+    let floor = firm(cut_round(
+        &[(0.0, -0.08), (8.9, -0.08), (8.9, FLOOR), (0.0, FLOOR)],
+        36,
+        [0.0; 3],
+        Coat::Flags,
     ));
-    // Tall lit windows across the front - a marble-mullioned glazed grid set
-    // into the -2.95 front wall.
-    prims.extend(curtain_wall(
-        [0.0, base_h + 2.5, fz * 2.95],
-        [8.0, 3.4],
-        (5, 4),
-        fz * 0.18,
-        crate::catalogue::items::util::from_dusk(glass(GLASS_TINT, 1.2)),
-        marble(MARBLE_WHITE),
+    let mut parts = vec![footing_disc(8.7, 9.0), raised(RULES, LOT, 11)];
+    parts.extend(pile_of_books([-3.55, FLOOR, -7.15], 4));
+    parts.extend(bench([3.75, FLOOR, -7.05], 0.50));
+    parts.extend(carried(
+        open_book(Coat::Wine, true),
+        [3.95, FLOOR + 0.485, -7.12],
+        quat_y(0.75),
+        0.36,
     ));
-    // Bronze doors.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [1.8, 2.6, 0.3],
-            0.0,
-            copper(COPPER_VERDIGRIS),
-        )),
-        [0.0, base_h + 1.3, fz * 3.12],
-        id_quat(),
-    ));
-
-    // Four marble columns across the front.
-    for x in [-3.0_f32, -1.0, 1.0, 3.0] {
-        prims.extend(column(
-            x,
-            fz * 3.4,
-            base_h,
-            body_h - 0.5,
-            0.4,
-            marble(MARBLE_WHITE),
+    parts.extend(lamp_post([2.45, FLOOR, -8.15], 2.9, 2.9));
+    parts.extend(tub([-2.45, FLOOR, -8.05], Coat::Gold));
+    for (turn, coat, carries) in [
+        (0.95_f32, Coat::Blue, Coat::Gold),
+        (1.10, Coat::Wine, Coat::Paper),
+    ] {
+        let [x, z] = [7.62 * turn.sin(), -7.62 * turn.cos()];
+        parts.extend(carried(
+            bicycle(coat, carries),
+            [x, FLOOR, z],
+            quat_mul(quat_y(-turn), quat_x(0.10)),
+            1.0,
         ));
     }
-    // Entablature beam over the colonnade.
-    prims.push(prim(
-        solid(cuboid_tapered([9.0, 0.7, 1.0], 0.0, marble(MARBLE_WHITE))),
-        [0.0, body_top - 0.35, fz * 3.3],
-        id_quat(),
+    parts.extend(fallen(
+        &[
+            [-0.9, FLOOR, -8.75],
+            [1.2, FLOOR, -8.7],
+            [-5.2, FLOOR, -6.2],
+            [5.3, FLOOR, -6.1],
+            [-7.8, FLOOR, 0.6],
+            [7.9, FLOOR, 1.4],
+            [-4.1, FLOOR, 7.0],
+            [3.0, FLOOR, 7.6],
+        ],
+        2,
     ));
-
-    // Roof parapet with a balustrade along the front edge.
-    prims.push(prim(
-        solid(cuboid_tapered([10.4, 0.5, 6.9], 0.0, marble(MARBLE_WHITE))),
-        [0.0, body_top + 0.25, 0.3],
-        id_quat(),
-    ));
-    // Balusters threaded on a top rail and a bottom rail (no coplanar plinth).
-    for rail_y in [body_top + 0.55_f32, body_top + 1.05] {
-        prims.push(prim(
-            solid(cuboid_tapered([8.6, 0.12, 0.22], 0.0, marble(MARBLE_WHITE))),
-            [0.0, rail_y, fz * 3.05],
-            id_quat(),
-        ));
-    }
-    for x in [-4.0_f32, -2.0, 0.0, 2.0, 4.0] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.26, 0.5, 0.26], 0.3, marble(MARBLE_WHITE))),
-            [x, body_top + 0.8, fz * 3.05],
-            id_quat(),
-        ));
-    }
-
-    // Two front steps, each lower and further out so no treads are coplanar.
-    for k in 0..2 {
-        let kf = k as f32;
-        prims.push(prim(
-            solid(cuboid_tapered([9.0, 0.3, 0.9], 0.0, marble(MARBLE_WHITE))),
-            [0.0, base_h - 0.2 - kf * 0.3, fz * (4.2 + kf * 0.8)],
-            id_quat(),
-        ));
-    }
-
-    assemble(prims)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&Library.build(""), "library");
-    }
+    nest(floor, parts)
 }

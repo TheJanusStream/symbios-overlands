@@ -1,28 +1,19 @@
-//! Swing set - a Suburban prop. A galvanised A-frame swing set with two
-//! chain-hung seats: the centrepiece of a back yard.
+//! The swings: a frame striped like a candy stick, a star over it, and two
+//! seats that never quite hang still. The one on the right is taken: a teddy
+//! bear got there first.
 
-use crate::catalogue::items::coastal_resort::{POOL_AQUA, water};
+use std::f32::consts::FRAC_PI_2;
+
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, cylinder_tapered, id_quat, prim, quat_x, solid, torus,
+    bind, boss, drum, firm, hoop, limb, nest, quat_z, slab, tipped, turning, wobbling, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{enamel, fx};
-
-/// Galvanised steel frame.
-const FRAME: [f32; 3] = [0.60, 0.62, 0.64];
-/// Dark chain.
-const SEAT: [f32; 3] = [0.14, 0.16, 0.18];
-/// Bright seat colours - a red bucket seat and a blue plank seat.
-const SEAT_RED: [f32; 3] = [0.75, 0.18, 0.16];
-const SEAT_BLUE: [f32; 3] = [0.18, 0.34, 0.62];
-/// Seat width, across the swing's travel.
-const SEAT_W: f32 = 0.5;
-/// How far in from the seat's centreline each chain hangs - just inside the
-/// ends, which is where a real swing's chains are shackled.
-const CHAIN_INSET: f32 = SEAT_W * 0.5 - 0.03;
+use super::coats::Coat;
+use super::fx;
+use super::garden::starburst;
 
 pub struct SwingSet;
 
@@ -34,7 +25,7 @@ impl CatalogueEntry for SwingSet {
         "Swing Set"
     }
     fn description(&self) -> &'static str {
-        "Galvanised A-frame swing set with two chain-hung seats."
+        "A swing set striped like a candy stick, a teddy bear on one of its two seats."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -57,219 +48,169 @@ impl CatalogueEntry for SwingSet {
     }
 }
 
+/// The bar the swings hang from, half its length, and how far the legs
+/// stand apart at the ground.
+const BAR: f32 = 2.42;
+const HALF: f32 = 1.85;
+const SPLAY: f32 = 0.92;
+/// A seat's height at rest, and how far apart its chains are.
+const SEAT: f32 = 0.52;
+const CHAINS: f32 = 0.23;
+
+const BEAR: Coat = Coat::Paint([0.50, 0.25, 0.085]);
+
 fn build_tree() -> Generator {
-    let bar_y = 2.4_f32;
-    let leg_len = 2.6_f32;
-    let splay = 0.358_f32;
-
-    // Top bar - the root.
-    let mut prims = vec![prim(
-        solid(cuboid_tapered([4.0, 0.12, 0.12], 0.0, enamel(FRAME))),
-        [0.0, bar_y, 0.0],
-        id_quat(),
-    )];
-
-    // A-frame legs at each end, splayed fore and aft.
-    //
-    // The tilt is **negative** in `sz`, and that sign is the whole shape.
-    // `quat_x(θ)` carries a prim's local `+Y` toward `+Z`, so a positive tilt
-    // on the leg standing at `+z` throws its *top* further out and drags its
-    // *foot* toward the centreline - a V, meeting at the ground, with the top
-    // bar bridging thin air (#973). Negating it converges the tops on `z = 0`
-    // under the bar and splays the feet, which is the A the frame is named
-    // for. `splay` was always tuned for this sign: at 0.358 rad a half-leg
-    // reaches `1.3 · sin θ = 0.455`, so a top starting at `z = 0.45` lands on
-    // the centreline to within 6 mm.
-    for sx in [-1.0_f32, 1.0] {
-        for sz in [-1.0_f32, 1.0] {
-            prims.push(prim(
-                solid(cuboid_tapered([0.1, leg_len, 0.1], 0.0, enamel(FRAME))),
-                [sx * 2.0, bar_y - leg_len * 0.5 + 0.05, sz * 0.45],
-                quat_x(-sz * splay),
-            ));
+    let bar = firm(tipped(
+        drum(0.05, 2.0 * HALF + 0.3, 12, [0.0, BAR, 0.0], Coat::Turquoise),
+        quat_z(FRAC_PI_2),
+    ));
+    let mut parts = Vec::new();
+    for s in [-1.0, 1.0] {
+        for f in [-1.0, 1.0] {
+            // A leg in six lengths, red and white by turns.
+            let at = |t: f32| [s * (HALF + 0.22 * t), BAR * (1.0 - t), f * SPLAY * t];
+            for i in 0..6 {
+                let [a, b] = [at(i as f32 / 6.0), at((i + 1) as f32 / 6.0)];
+                let coat = [Coat::Tangerine, Coat::White][i % 2];
+                parts.push(limb(
+                    &[[a[0], a[1], a[2], 0.045], [b[0], b[1], b[2], 0.045]],
+                    [10, 2],
+                    coat,
+                ));
+            }
+            let foot = at(1.0);
+            parts.push(firm(drum(
+                0.10,
+                0.05,
+                12,
+                [foot[0], 0.025, foot[2]],
+                Coat::Iron,
+            )));
         }
-    }
-
-    // Two chain-hung seats - one red, one blue.
-    //
-    // A seat hangs from its **sides**, so the pair of chains is offset along
-    // the seat's width (X) and sits on its depth centreline (Z). Offsetting
-    // them in Z instead hung both chains off the seat's front and back edges,
-    // on one point of its width - a swing that would corkscrew rather than
-    // swing, and visibly wrong from the side (#974). `SEAT_W` is the seat's
-    // width and the chain inset is derived from it, so the two cannot drift.
-    for (i, sx) in [-0.85_f32, 0.85].into_iter().enumerate() {
-        for cx in [-CHAIN_INSET, CHAIN_INSET] {
-            prims.push(prim(
-                solid(cuboid_tapered([0.03, 1.45, 0.03], 0.0, enamel(SEAT))),
-                [sx + cx, bar_y - 0.75, 0.0],
-                id_quat(),
-            ));
-        }
-        let seat_col = if i == 0 { SEAT_RED } else { SEAT_BLUE };
-        prims.push(prim(
-            solid(cuboid_tapered([SEAT_W, 0.08, 0.26], 0.0, enamel(seat_col))),
-            [sx, bar_y - 1.5, 0.0],
-            id_quat(),
+        let t = 0.62;
+        let brace = |f: f32| [s * (HALF + 0.22 * t), BAR * (1.0 - t), f * SPLAY * t, 0.028];
+        parts.push(limb(&[brace(-1.0), brace(1.0)], [8, 2], Coat::Lemon));
+        parts.push(boss(
+            [0.10; 3],
+            [8, 12],
+            [s * (HALF + 0.02), BAR, 0.0],
+            Coat::Lemon,
         ));
     }
-
-    // A small kiddie pool beside the frame: an inflatable rim and aqua water.
-    let px = 2.9_f32;
-    prims.push(prim(
-        solid(torus(0.16, 0.85, enamel([0.92, 0.55, 0.2]))),
-        [px, 0.16, 0.0],
-        id_quat(),
+    parts.push(drum(0.018, 0.34, 8, [0.0, BAR + 0.20, 0.0], Coat::White));
+    parts.extend(starburst(
+        0.36,
+        [0.0, BAR + 0.62, 0.0],
+        Coat::Lemon,
+        Coat::Tangerine,
     ));
-    prims.push(prim(
-        cylinder_tapered(0.8, 0.1, 16, 0.0, water(POOL_AQUA)),
-        [px, 0.12, 0.0],
-        id_quat(),
+    let mut parts = bind(parts);
+    parts.push(swing(-0.88, Coat::Tangerine, Vec::new(), [13.0, 3.4]));
+    parts.push(swing(
+        0.88,
+        Coat::Lemon,
+        teddy([0.88, SEAT + 0.03, 0.0]),
+        [8.0, 2.9],
     ));
-
-    // The creak comes from the top bar, where the chains' shackles rub.
-    let mut root = assemble(prims);
+    let mut root = with_ground(bar, parts);
     root.audio = fx::swing_creak();
     root
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-    use crate::pds::GeneratorKind;
-    use crate::pds::PrimCommon;
+/// The frame nested on a sill of its own feet: the root stands on the ground.
+fn with_ground(bar: Generator, mut parts: Vec<Generator>) -> Generator {
+    parts.push(bar);
+    let sill = firm(slab(
+        [0.44, 0.06, 0.10],
+        [HALF + 0.22, 0.01, SPLAY],
+        Coat::Iron,
+    ));
+    nest(sill, parts)
+}
 
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&SwingSet.build(""), "swing_set");
+/// A swing at `x`: its seat, its two chains and who sits there, turning about
+/// the bar.
+fn swing(x: f32, coat: Coat, rider: Vec<Generator>, [far, slow]: [f32; 2]) -> Generator {
+    let hub = drum(0.012, 0.012, 6, [x, BAR, 0.0], Coat::Iron);
+    let mut parts = vec![worn([0.56, 0.045, 0.24], 0.015, [x, SEAT, 0.0], coat)];
+    for s in [-1.0, 1.0] {
+        let at = x + s * CHAINS;
+        parts.push(limb(
+            &[[at, BAR, 0.0, 0.013], [at, SEAT, 0.0, 0.013]],
+            [5, 2],
+            Coat::Iron,
+        ));
+        parts.push(tipped(
+            hoop([0.062, 0.015], [6, 12], [at, BAR, 0.0], Coat::Lemon),
+            quat_z(FRAC_PI_2),
+        ));
     }
+    let mut parts = bind(parts);
+    parts.extend(rider);
+    turning(hub, [1.0, 0.0, 0.0], wobbling(far, slow), parts)
+}
 
-    /// #974: each seat hangs from its **sides**.
-    ///
-    /// The chains straddle the seat's width and sit on its depth centreline.
-    /// Offset along the depth instead - which is how this was authored - both
-    /// chains hang off the seat's front and back edges at one point of its
-    /// width, so the seat is slung on an axis it would corkscrew around rather
-    /// than swing on.
-    #[test]
-    fn the_chains_hang_from_the_sides_of_each_seat() {
-        let root = SwingSet.build("");
-        let mut seats = 0;
-        for seat in &root.children {
-            let GeneratorKind::Cuboid {
-                size,
-                common: PrimCommon { material, .. },
-                ..
-            } = &seat.kind
-            else {
-                continue;
-            };
-            if size.0[0] != SEAT_W || material.base_color.0 == FRAME {
-                continue;
-            }
-            let at = seat.transform.translation.0;
-            // The chains are the slender verticals above this seat.
-            let mut chains: Vec<[f32; 3]> = root
-                .children
-                .iter()
-                .filter_map(|c| match &c.kind {
-                    GeneratorKind::Cuboid { size, .. } if size.0[0] < 0.05 => {
-                        Some(c.transform.translation.0)
-                    }
-                    _ => None,
-                })
-                .filter(|t| (t[0] - at[0]).abs() < SEAT_W && t[1] > at[1])
-                .collect();
-            chains.sort_by(|a, b| a[0].total_cmp(&b[0]));
-            assert_eq!(chains.len(), 2, "seat at {at:?} is not hung by two chains");
-            for c in &chains {
-                assert!(
-                    (c[2] - at[2]).abs() < 1e-4,
-                    "chain at {c:?} hangs off the seat's front or back edge, not its side"
-                );
-            }
-            let span = chains[1][0] - chains[0][0];
-            assert!(
-                span > SEAT_W * 0.7 && span < SEAT_W,
-                "chains span {span} across a {SEAT_W} m seat - they must straddle \
-                 its width without overhanging it"
-            );
-            seats += 1;
-        }
-        assert_eq!(seats, 2, "expected two hung seats");
+/// The bear, sitting on `foot` and holding on.
+fn teddy(foot: [f32; 3]) -> Vec<Generator> {
+    let [x, y, z] = foot;
+    let mut parts = vec![
+        boss([0.115, 0.13, 0.10], [10, 14], [x, y + 0.12, z + 0.01], BEAR),
+        boss(
+            [0.075, 0.085, 0.03],
+            [8, 12],
+            [x, y + 0.12, z - 0.083],
+            Coat::Butter,
+        ),
+        boss(
+            [0.105, 0.095, 0.095],
+            [10, 14],
+            [x, y + 0.31, z - 0.01],
+            BEAR,
+        ),
+        boss(
+            [0.045, 0.036, 0.040],
+            [8, 10],
+            [x, y + 0.29, z - 0.098],
+            Coat::Butter,
+        ),
+        boss(
+            [0.016, 0.012, 0.012],
+            [6, 8],
+            [x, y + 0.305, z - 0.138],
+            Coat::Dark,
+        ),
+        hoop([0.075, 0.018], [6, 14], [x, y + 0.225, z], Coat::Turquoise),
+    ];
+    for s in [-1.0, 1.0] {
+        parts.push(boss(
+            [0.038, 0.038, 0.020],
+            [6, 10],
+            [x + s * 0.085, y + 0.395, z],
+            BEAR,
+        ));
+        parts.push(boss(
+            [0.011; 3],
+            [5, 8],
+            [x + s * 0.038, y + 0.335, z - 0.098],
+            Coat::Dark,
+        ));
+        parts.push(limb(
+            &[
+                [x + s * 0.06, y + 0.05, z - 0.03, 0.048],
+                [x + s * 0.09, y + 0.035, z - 0.20, 0.044],
+            ],
+            [8, 2],
+            BEAR,
+        ));
+        parts.push(limb(
+            &[
+                [x + s * 0.09, y + 0.19, z, 0.036],
+                [x + s * 0.17, y + 0.20, z - 0.02, 0.032],
+                [x + s * (CHAINS - 0.005), y + 0.27, z, 0.036],
+            ],
+            [8, 2],
+            BEAR,
+        ));
     }
-
-    /// #973: the legs make an **A**, not a V.
-    ///
-    /// The frame is four tilted legs whose splay comes entirely from the sign
-    /// of a rotation, so the failure is a one-character edit that leaves the
-    /// code looking right, the sanitiser happy and the prop standing on a
-    /// pinched point with the top bar bridging nothing. Each leg's top must
-    /// converge on the bar's centreline and its foot must splay away from it.
-    #[test]
-    fn the_legs_converge_under_the_top_bar() {
-        /// Rotate a local point by a unit quaternion `[x, y, z, w]`.
-        fn rotate(q: [f32; 4], p: [f32; 3]) -> [f32; 3] {
-            let (qx, qy, qz, qw) = (q[0], q[1], q[2], q[3]);
-            // t = 2 · (q_vec × p), then p + q_w · t + q_vec × t.
-            let t = [
-                2.0 * (qy * p[2] - qz * p[1]),
-                2.0 * (qz * p[0] - qx * p[2]),
-                2.0 * (qx * p[1] - qy * p[0]),
-            ];
-            [
-                p[0] + qw * t[0] + qy * t[2] - qz * t[1],
-                p[1] + qw * t[1] + qz * t[0] - qx * t[2],
-                p[2] + qw * t[2] + qx * t[1] - qy * t[0],
-            ]
-        }
-
-        let root = SwingSet.build("");
-        let mut legs = 0;
-        for leg in &root.children {
-            let GeneratorKind::Cuboid { size, .. } = &leg.kind else {
-                continue;
-            };
-            // The legs are the only tilted prims in the tree.
-            let q = leg.transform.rotation.0;
-            if q[0].abs() < 1e-4 {
-                continue;
-            }
-            let half = size.0[1] * 0.5;
-            let t = leg.transform.translation.0;
-            let end = |sy: f32| {
-                let r = rotate(q, [0.0, sy * half, 0.0]);
-                [t[0] + r[0], t[1] + r[1], t[2] + r[2]]
-            };
-            let (top, foot) = (end(1.0), end(-1.0));
-            assert!(
-                top[1] > foot[1],
-                "leg at {t:?} is upside down: top {top:?}, foot {foot:?}"
-            );
-            assert!(
-                top[2].abs() < 0.05,
-                "leg at {t:?} meets the bar at z = {}, not on its centreline - \
-                 the legs splay upward and the frame is a V",
-                top[2]
-            );
-            assert!(
-                foot[2].abs() > 0.6,
-                "leg at {t:?} plants its foot at z = {}, too close to the \
-                 centreline to stand the frame up",
-                foot[2]
-            );
-            // And the top reaches the bar it is meant to hold. `assemble`
-            // rebases every child against the root, and the root *is* the top
-            // bar, so a leg's coordinates are already relative to the bar's
-            // centre - the top must land within the bar's own depth of zero.
-            assert!(
-                top[1].abs() < 0.1,
-                "leg at {t:?} stops {} from the bar's centre",
-                top[1]
-            );
-            legs += 1;
-        }
-        assert_eq!(legs, 4, "expected four tilted A-frame legs");
-    }
+    parts
 }

@@ -1,0 +1,13 @@
+// The butterfly, read after street_roofs.cga by the buildings that have it.
+
+// a butterfly over walls w wide and d deep whose top is h, its valley at the share m; o its eaves at the sides
+Fly(h, w, d, m, o) --> FlyT(h + 0.12, w, d, m * w, o, 0.24)
+FlyT(h, w, d, v, o, s) --> Split(Z) { ~1: V(-o, h + s * (v + o), v + 0.05, h, -d - 0.75, d + 1.85)
+    | ~1: V(v - 0.05, h, w + o, h + s * (w - v + o), -d - 0.76, d + 1.87) | ~1: Tri(0.01, h - 0.12, -0.05, v, 0.12 + s * v, 0)
+    | ~1: Tri(v, h - 0.12, -0.05, w - v - 0.01, 0.12 + s * (w - v), 1) | ~1: Tri(0.01, h - 0.12, 0.05 - d, v, 0.12 + s * v, 0)
+    | ~1: Tri(v, h - 0.12, 0.05 - d, w - v - 0.01, 0.12 + s * (w - v), 1)
+    | ~1: FS(0.01, h, s * v, d) | ~1: FS(w - 0.21, h, s * (w - v), d)
+    | ~1: FB(v * 0.33, h, s * v * 0.67) | ~1: FB(v * 0.66, h, s * v * 0.34) | ~1: FB(v + (w - v) * 0.3, h, s * (w - v) * 0.3)
+    | ~1: FB(v + (w - v) * 0.6, h, s * (w - v) * 0.6) | ~1: CK(v, h + 0.05, -d * 0.7, 0.16, 0.3, 0) }
+FS(x, h, r, d) --> Translate(x, h - 0.2, -d + 0.02) Size(0.2, 0.2 + r, d - 0.04) I("Wall")
+FB(x, h, r) --> BW(x - 0.05, h - 0.12, -0.09, 0.1, 0.13 + r, 0.1)

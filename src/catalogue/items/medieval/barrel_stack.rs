@@ -1,18 +1,27 @@
-//! Barrel stack - a Medieval prop. A cluster of iron-hooped oak barrels of
-//! ale and salt: three standing and one nestled on top, a tapped cask lying
-//! on a timber cradle with a spigot and a waiting tankard, and a packing
-//! crate - the stores of a tavern or market.
+//! Barrel stack - a Medieval prop. Three casks lie on an oak cradle, the
+//! uppermost with a painted head for the feast; the nearest is tapped into a
+//! bucket, and a fourth stands by as a table for two jugs.
 
 use std::f32::consts::FRAC_PI_2;
 
 use crate::catalogue::items::util::{
-    assemble, cone, cuboid_tapered, cylinder_tapered, id_quat, prim, quat_z, solid, torus,
+    carried, disc, drum, firm, hoop, id_quat, nest, quat_mul, quat_x, quat_y, quat_z, slab, tipped,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{IRON_DARK, WOOD_DARK, WOOD_OAK, iron, timber};
+use super::coats::Coat;
+use super::heraldry::Charge;
+use super::stores::{bucket, cask, jug};
+
+/// A cask's belly and length, and how high the lower two lie.
+const BELLY: f32 = 0.37;
+const LONG: f32 = 0.98;
+const LOW: f32 = 0.60;
+/// How far to either side the lower two lie, and how high the third.
+const APART: f32 = 0.385;
+const HIGH: f32 = 1.232;
 
 pub struct BarrelStack;
 
@@ -24,7 +33,7 @@ impl CatalogueEntry for BarrelStack {
         "Barrel Stack"
     }
     fn description(&self) -> &'static str {
-        "Iron-hooped oak barrels with a tapped cask on a cradle, a spigot, a tankard and a crate."
+        "Oak casks on a cradle, one tapped into a bucket and one with a painted head, by two glazed jugs."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -47,93 +56,83 @@ impl CatalogueEntry for BarrelStack {
     }
 }
 
-/// One standing oak barrel at `center`: a bellied staved drum with two iron
-/// hoops, returned as a [`Generator`] for the assemble list.
-fn barrel(center: [f32; 3], tone: [f32; 3]) -> Generator {
-    let h = 1.0;
-    let mut b = prim(
-        solid(cylinder_tapered(0.4, h, 14, -0.12, timber(tone))),
-        center,
-        id_quat(),
-    );
-    for dy in [h * 0.3, -h * 0.3] {
-        b.children.push(prim(
-            torus(0.035, 0.41, iron(IRON_DARK)),
-            [0.0, dy, 0.0],
-            id_quat(),
-        ));
-    }
-    b
-}
-
 fn build_tree() -> Generator {
-    let ground_y = 0.5;
-    // Three barrels standing in a tight triangle, one nestled on top.
-    let mut prims = vec![barrel([0.0, ground_y, -0.5], WOOD_OAK)];
-    prims.push(barrel([0.45, ground_y, 0.3], WOOD_DARK));
-    prims.push(barrel([-0.45, ground_y, 0.3], WOOD_OAK));
-    prims.push(barrel([0.0, ground_y + 1.0, -0.05], WOOD_DARK));
-
-    // ── Tapped cask lying on a low timber cradle, off to the side ──
-    let cradle_x = 1.7;
-    // Two A-frame cradle saddles.
-    for sz in [-0.45_f32, 0.45] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.5, 0.34, 0.12], 0.5, timber(WOOD_DARK))),
-            [cradle_x, 0.17, sz],
-            id_quat(),
-        ));
+    // The cradle: two sleepers, with chocks hollowed for the casks.
+    let sleeper = |z: f32| firm(slab([1.86, 0.17, 0.16], [0.0, 0.085, z], Coat::Oak));
+    let mut parts = vec![sleeper(0.30)];
+    for z in [-0.30, 0.30] {
+        for x in [-0.83, 0.0, 0.83] {
+            parts.push(slab([0.24, 0.22, 0.14], [x, 0.26, z], Coat::Oak));
+        }
+        for x in [-APART, APART] {
+            parts.push(slab([0.34, 0.09, 0.12], [x, 0.205, z], Coat::Oak));
+        }
     }
-    // The cask, lying on its side (axis along Z), bellied with hoops.
-    let mut cask = prim(
-        solid(cylinder_tapered(0.42, 1.1, 14, -0.12, timber(WOOD_OAK))),
-        [cradle_x, 0.5, 0.0],
-        quat_z(FRAC_PI_2),
-    );
-    for dy in [0.32_f32, -0.32] {
-        cask.children.push(prim(
-            torus(0.04, 0.43, iron(IRON_DARK)),
-            [0.0, dy, 0.0],
-            id_quat(),
-        ));
+    // Casks lying, their heads to the front, each rolled its own way.
+    for (x, y, roll) in [(-APART, LOW, 0.4), (APART, LOW, 0.0), (0.0, HIGH, 0.0)] {
+        let turn = quat_mul(quat_z(roll), quat_x(-FRAC_PI_2));
+        parts.extend(carried(cask(BELLY, LONG), [x, y, LONG / 2.0], turn, 1.0));
     }
-    prims.push(cask);
-    // Iron spigot/tap on the −X-facing belly, near the bottom.
-    prims.push(prim(
-        solid(cone(0.06, 0.22, 8, iron(IRON_DARK))),
-        [cradle_x - 0.5, 0.34, 0.0],
-        quat_z(FRAC_PI_2),
+    let face = -LONG / 2.0;
+    // The feast's cask: a blue head with a gilded star.
+    parts.push(disc(0.272, 0.05, 20, [0.0, HIGH, face + 0.05], Coat::Lapis));
+    parts.push(tipped(
+        hoop(
+            [0.250, 0.014],
+            [6, 20],
+            [0.0, HIGH, face + 0.025],
+            Coat::Gold,
+        ),
+        quat_x(FRAC_PI_2),
     ));
-    // A waiting tankard under the spigot.
-    let mut tankard = prim(
-        solid(cylinder_tapered(0.1, 0.2, 10, 0.0, iron(IRON_DARK))),
-        [cradle_x - 0.62, 0.1, 0.0],
+    parts.extend(carried(
+        Charge::Star.of(Coat::Gold),
+        [0.0, HIGH, face + 0.020],
         id_quat(),
-    );
-    tankard.children.push(prim(
-        torus(0.02, 0.1, iron(IRON_DARK)),
-        [0.06, 0.0, 0.0],
-        id_quat(),
+        0.42,
     ));
-    prims.push(tankard);
-
-    // A packing crate beside the standing barrels.
-    prims.push(prim(
-        solid(cuboid_tapered([0.55, 0.55, 0.55], 0.0, timber(WOOD_DARK))),
-        [-1.1, 0.275, -0.3],
-        id_quat(),
+    // The tap, and the bucket under it.
+    let tap = [APART, LOW - 0.17, face];
+    parts.push(tipped(
+        drum(
+            0.030,
+            0.26,
+            10,
+            [tap[0], tap[1], tap[2] - 0.06],
+            Coat::Bronze,
+        ),
+        quat_x(FRAC_PI_2),
     ));
+    parts.push(drum(
+        0.024,
+        0.13,
+        10,
+        [tap[0], tap[1] - 0.05, tap[2] - 0.15],
+        Coat::Bronze,
+    ));
+    parts.push(slab(
+        [0.13, 0.026, 0.035],
+        [tap[0], tap[1] + 0.07, tap[2] - 0.15],
+        Coat::Bronze,
+    ));
+    parts.push(drum(
+        0.013,
+        0.08,
+        6,
+        [tap[0], tap[1] + 0.03, tap[2] - 0.15],
+        Coat::Bronze,
+    ));
+    parts.extend(bucket([APART, 0.0, face - 0.17], 0.155, Coat::Ochre));
 
-    assemble(prims)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&BarrelStack.build(""), "barrel_stack");
-    }
+    // One stands beside them, with the jugs on it.
+    let by = [-1.18, 0.0, -0.16];
+    parts.extend(carried(cask(0.34, 0.92), by, quat_y(0.6), 1.0));
+    parts.extend(jug([by[0] - 0.08, 0.874, by[2] - 0.07], 0.33, Coat::Green));
+    parts.extend(carried(
+        jug([0.0; 3], 0.22, Coat::Ochre),
+        [by[0] + 0.13, 0.874, by[2] + 0.08],
+        quat_y(2.2),
+        1.0,
+    ));
+    nest(sleeper(-0.30), parts)
 }

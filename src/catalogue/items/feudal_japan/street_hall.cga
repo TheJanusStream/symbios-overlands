@@ -1,117 +1,81 @@
-// The Edo theme's hall (#1600): a kura warehouse, or - where it trades - a
-// wholesaler's hall open under noren. See street_hall.rs for the hall, and
-// catalogue::items::street for the conventions and for what is declared
-// ahead of these rules (Storeys, Trade, Frontage, Depth, GroundH, FloorH)
-// and after them (Glazing, ShopGlazing, Wall).
+// The Edo town's hall (#1600, redrawn #972): storehouses side by side, a
+// gable of each to the street. See street_hall.rs for the hall,
+// street_edo.cga for the shapes and the openings read ahead of these rules,
+// and catalogue::items::street for the conventions and for what is declared
+// ahead of both (Storeys, Trade, Frontage, Depth, GroundH, FloorH) and after
+// them (Glazing, ShopGlazing, Wall).
 
-const WallD = 0.4
-const PaneSet = 0.12
-const PlinthH = 0.5
-const StepH = 0.5
-const RoofH = 0.8
-const PostW = 0.25
-// The namako skirt's height.
-const SkirtH = 1.4
-// A kura bay along the front: a heavy door, or barred windows.
-const BayW = 7.0
-// The pent eave: how far it reaches out, how far its low edge hangs under
-// the storey's top.
-const EaveOut = 1.4
-const EaveDrop = 0.6
+const EndW = 1.5
 
-// -- 1. The hall: its plaster rolled once; a centimetre's layer at its
-// front carries the pent eave, the body behind it the storeys and roof --
-Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Plaster
-Plaster --> when(Trade == 1): ShopPlaster | else: KuraPlaster
-KuraPlaster --> 70% Mat("Plaster") Massing | 30% Mat("Ash") Massing
-ShopPlaster --> 46% Mat("Plaster") Massing | 30% Mat("Earth") Massing | 24% Mat("Ash") Massing
-Massing --> Split(Z) { 0.01: FrontLayer | ~1: Body }
-Body --> when(Storeys == 1): Split(Y) { GroundH: Ground | RoofH: RoofZone }
-    | else: Split(Y) { GroundH: Ground | ~1: Upper | RoofH: RoofZone }
-// Party walls: the sides, the full depth, turning the corners.
-PartyIn --> Translate(0, 0, -WallD) Wall
-Post --> Extrude(WallD + 0.06) Pick("lattice") { 60% DarkPost | 40% RedPost }
-DarkPost --> Mat("TimberDark") I("Post")
-RedPost --> Mat("Bengara") I("Post")
-Rail --> Extrude(WallD + 0.03) Mat("TimberDark") I("Trim")
-Jamb --> Extrude(WallD + 0.08) Mat("TimberDark") I("Trim")
-Sill --> Extrude(WallD + 0.05) Mat("Stone") I("Trim")
-Step --> Extrude(WallD + 0.3) Mat("Stone") I("Trim")
-// The namako skirt: dark tiles on the diagonal, standing a little proud.
-Namako --> Extrude(WallD + 0.04) Mat("Namako") I("Wall")
-Skirt --> Split(Y) { SkirtH: Namako | ~1: Wall }
-// A barred window set high over the skirt, between dark jambs.
-SkirtWall --> Split(X) { ~1: Skirt | 1.0: BarCol | ~1: Skirt }
-BarCol --> Split(Y) { SkirtH: Namako | 1.9: Wall | 0.12: Jamb | 1.1: Glazing | 0.12: Jamb
-    | ~1: Wall }
+Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + 1) Coat
+// A town draws its houses from two seeds: the plaster goes by the plot, or a whole street wears one.
+Coat --> CoatAt((floor(rand(0, 4)) + Frontage / 8 + Storeys * 3 + Depth + Trade * 2) % 4)
+CoatAt(k) --> when(k < 3): Mat("White") Massing
+    | else: Mat("Earth") Massing
+Massing --> when(Storeys == 1): Split(Y) { ~1: Ground | 1: Crown }
+    | else: Split(Y) { GroundH: Ground | ~1: Upper | 1: Crown }
 
-// -- 2. The ground storey: a kura's heavy doors, or a shop under noren --
-Ground --> Comp(Faces) { Front: FrontInset | Back: BackInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-FrontInset --> Split(X) { WallD: NIL | ~1: FrontIn | WallD: NIL }
-FrontIn --> Translate(0, 0, -WallD) GroundFront
-GroundFront --> when(Trade == 1): ShopFront | else: KuraFront
-// The kura: bays of heavy doors in thick plaster frames over stone sills,
-// the first bay always a door, between bays of barred windows.
-KuraFront --> Split(X) { 0.8: Skirt | ~1: KuraRun | 0.8: Skirt }
-KuraRun --> when(scope.x > BayW): Repeat(X, BayW) { KuraBay } | else: KuraBay
-KuraBay --> when(split.i == 0): DoorBay | else: AnyBay
-AnyBay --> 60% DoorBay | 40% Split(X) { ~1: SkirtWall | ~1: SkirtWall }
-DoorBay --> Split(X) { ~1: SkirtWall | 3.0: KuraDoor | ~1: SkirtWall }
-KuraDoor --> Split(X) { 0.4: DoorFrame | ~1: DoorCol | 0.4: DoorFrame }
-DoorFrame --> Split(Y) { 0.45: Namako | 3.8: FrameJamb | ~1: Wall }
-FrameJamb --> Extrude(WallD + 0.25) I("Trim")
-DoorCol --> Split(Y) { 0.45: DoorSill | 3.4: KuraLeaf | 0.4: DoorHead | ~1: Wall }
-DoorSill --> Extrude(WallD + 0.5) Mat("Stone") I("Trim")
-KuraLeaf --> Extrude(WallD - 0.15) Mat("TimberDark") I("Door")
-DoorHead --> Extrude(WallD + 0.25) I("Trim")
-// The wholesaler's: shop bays between posts, each its glazing over a stone
-// sill under a noren of its own colour and a lattice over that; the door
-// between lantern posts under a sign board.
-ShopFront --> Split(X) { PostW: Post | ~1: ShopRun | 2.4: Entry | ~1: ShopRun | PostW: Post }
-ShopRun --> when(scope.x > 2.8): Repeat(X, 2.8) { ShopBay } | else: ShopBay
-ShopBay --> Split(X) { ~1: ShopUnit | 0.16: Post }
-ShopUnit --> Split(Y) { PlinthH: Sill | 2.6: ShopGlazing | 0.9: Noren | 0.3: Wall | 0.08: Rail
-    | 0.9: Glazing | 0.08: Rail | ~1: Wall }
-Noren --> 40% Mat("Indigo") Cloth | 30% Mat("Madder") Cloth | 30% Mat("Undyed") Cloth
-Cloth --> Extrude(WallD + 0.04) I("Noren")
-Entry --> Split(X) { PostW: LanternPost | ~1: EntryDoor | PostW: LanternPost }
-EntryDoor --> Split(Y) { StepH: Step | 2.6: DoorLeaf | 0.08: Rail | 0.2: Wall | 0.8: SignBoard
-    | ~1: Wall }
-DoorLeaf --> Extrude(WallD - 0.12) Mat("Timber") I("Door")
-SignBoard --> Extrude(WallD + 0.08) Mat("SignBoard") I("Sign")
-// A sliver at the post's top carries its lantern, so one post draws both.
-LanternPost --> Split(Y) { ~1: Post | 0.01: LanternSliver }
-LanternSliver --> Translate(-0.135, -3.2, WallD + 0.06) Size(0.52, 0.75, 0) Extrude(0.52)
-    Mat("Lantern") I("Lantern")
-// The yard side: barred windows over the skirt.
-BackInset --> Split(X) { WallD: NIL | ~1: BackIn | WallD: NIL }
-BackIn --> Translate(0, 0, -WallD) Split(X) { 0.8: Skirt | ~1: BackRun | 0.8: Skirt }
-BackRun --> when(scope.x > 6.0): Repeat(X, 6.0) { SkirtWall } | else: SkirtWall
+// -- the ground storey: heavy doors between barred windows over a tiled skirt, or a store's cloths --
+Ground --> Comp(Faces) { Front: GroundFace | Back: RearInset | Left: PartyIn | Right: PartyIn | Top: NIL
+    | Bottom: NIL }
+GroundFace --> when(Trade == 1): Split(Y) { ~1: GroundInset | 1.9: ShopTop } | else: GroundInset
+ShopTop --> Split(Y) { 0.02: ShopPent | ~1: ShopTopInset }
+ShopPent --> Pent(scope.x, 1.5, 0.75)
+ShopTopInset --> Split(X) { WallD: NIL | ~1: ShopTopIn | WallD: NIL }
+ShopTopIn --> Translate(0, 0, -WallD) Repeat(X, scope.x / rint(Frontage / (9 + 1.7 * (Frontage > 80))) - 0.01) { ShopTopBay }
+ShopTopBay --> Split(X) { ~1: Wall | 2.4: BarWin(0.45, 0.35) | ~1: Wall }
+GroundInset --> Split(X) { WallD: NIL | ~1: GroundIn | WallD: NIL }
+GroundIn --> Translate(0, 0, -WallD) Repeat(X, scope.x / rint(Frontage / (9 + 1.7 * (Frontage > 80))) - 0.01) { Store }
+Store --> when(Trade == 1): ShopFront | else: KuraFront
+ShopFront --> Split(X) { 0.24: Post | ~1: ShopRun | 0.2: Post | 2.1: ShopDoor | 0.2: Post | ~1: ShopRun | 0.24: Post }
+ShopRun --> Repeat(X, 2.6) { ShopCell }
+ShopCell --> Split(X) { ~1: ShopBay(1.1) | 0.14: Post }
+ShopDoor --> Split(Y) { 3.2: DoorCol | ~1: DoorHead }
+DoorCol --> Split(Y) { 0.5: Step | 2.5: DoorRow | ~1: Beam }
+DoorHead --> Extrude(WallD + 1) Split(Z) { WallD: BareWall | ~1: DoorLamp }
+DoorLamp --> Lamp(scope.x / 2, 0 - 0.1, 0.6, 0.3, 0.76, 0.29)
+KuraFront --> Split(X) { ~1: KuraWall | 3.4: KuraDoor | ~1: KuraWall }
+KuraWall --> Split(Y) { 0.4: Sill | 1.7: Skirt | 0.12: Band | ~1: KuraHigh | 0.12: Band | 0.9: Wall }
+Skirt --> Extrude(WallD + 0.05) Mat("Namako") I("Wall")
+Band --> Extrude(WallD + 0.1) Mat("White") I("Trim")
+KuraHigh --> Split(X) { ~1: Wall | 1.2: BarWin(0.5, 0.45) | ~1: Wall }
+// a small window in a thick frame, its black leaves standing open, a tiled lid over it
+BarWin(lo, hi) --> Split(Y) { lo: Wall | 0.12: Band | ~1: Glazing | hi: LidWall }
+LidWall --> Extrude(WallD + 0.7) Split(Z) { WallD: BareWall | ~1: Leaves }
+Leaves --> LeavesOf(scope.x)
+LeavesOf(w) --> Size(3, 1, 1) Split(X) { 1: Shutter(0 - 0.42) | 1: Shutter(w - 0.98) | 1: Lid(w) }
+Shutter(x) --> Translate(x, -1.12, -0.03) Size(0.4, 1.2, 0.1) Mat("Black") I("Cloth")
+Lid(w) --> Translate(-2.45, 0.12, 0) Size(w + 0.9, 0.1, 0.45) Mat("Rib") I("Cloth")
+KuraDoor --> Split(X) { 0.35: Jamb | ~1: DoorPair | 0.35: Jamb }
+Jamb --> Split(Y) { 4: JambLow | ~1: Wall }
+JambLow --> Extrude(WallD + 0.24) Mat("Black") I("Trim")
+DoorPair --> Split(Y) { 0.45: KuraStep | 3.2: KuraLeaves | 0.35: JambLow | ~1: HoodWall }
+KuraStep --> Extrude(WallD + 0.6) Mat("Stone") I("Trim")
+KuraLeaves --> Split(X) { ~1: KuraLeaf | 0.06: Strap | ~1: KuraLeaf }
+KuraLeaf --> Split(Y) { 0.5: LeafBoard | 0.12: Strap | ~1: LeafBoard | 0.12: Strap | ~1: LeafBoard | 0.12: Strap | 0.5: LeafBoard }
+Strap --> Extrude(WallD - 0.04) Mat("Gold") I("Trim")
+HoodWall --> Extrude(WallD + 1) Split(Z) { WallD: BareWall | ~1: DoorHood }
+DoorHood --> Translate(-0.7, 0.85, 0) DoorPent(scope.x + 1.4)
+DoorPent(w) --> Size(2, 1, 1) Split(X) { 1: Pent(w, 1.2, 0.6) | 1: Hang(w) }
+Hang(w) --> Translate(-1, 0, 0) Lamp(0.55, 0 - 1.15, 0.72, 0.26, 0.66, 0.5)
+RearInset --> Split(X) { WallD: NIL | ~1: RearIn | WallD: NIL }
+RearIn --> Translate(0, 0, -WallD) Repeat(X, scope.x / rint(Frontage / (9 + 1.7 * (Frontage > 80))) - 0.01) { RearStore }
+RearStore --> Split(X) { ~1: Wall | 1.4: RearWin | ~1: Wall }
+RearWin --> Split(Y) { ~1: Boards | 1.4: Glazing | 1: Wall }
 
-// -- 3. An upper storey: the loft, barred mushiko windows in the plaster --
-Upper --> Comp(Faces) { Front: UpInset | Back: UpBackInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
+// -- the loft over it --
+Upper --> Comp(Faces) { Front: UpInset | Back: RearInset | Left: PartyIn | Right: PartyIn | Top: NIL | Bottom: NIL }
 UpInset --> Split(X) { WallD: NIL | ~1: UpIn | WallD: NIL }
-UpIn --> Translate(0, 0, -WallD) Repeat(X, 3.0) { LoftBay }
-UpBackInset --> Split(X) { WallD: NIL | ~1: UpBackIn | WallD: NIL }
-UpBackIn --> Translate(0, 0, -WallD) Repeat(X, 6.0) { LoftBay }
-LoftBay --> Split(X) { ~1: Wall | 1.4: Mushiko | ~1: Wall }
-Mushiko --> Split(Y) { 0.9: Wall | 0.12: Jamb | 1.2: Glazing | 0.12: Jamb | ~1: Wall }
+UpIn --> Translate(0, 0, -WallD) Split(Y) { 0.3: UpBand | ~1: UpRow }
+UpBand --> Extrude(WallD + 0.12) Mat("Black") I("Trim")
+UpRow --> Repeat(X, scope.x / rint(Frontage / (9 + 1.7 * (Frontage > 80))) - 0.01) { UpStore }
+UpStore --> Split(X) { ~1: Wall | 2.4: BarWin(1, 0.9) | ~1: Wall }
 
-// -- 4. The front layer: a tiled pent eave over the ground storey, sloping
-// to the street, the whole frontage --
-FrontLayer --> Split(Y) { GroundH: Eave | ~1: NIL }
-// The eave: a shed of tiles from a sliver of the storey's top, its high
-// edge at the wall, a timber fascia under its low one.
-Eave --> Translate(0, scope.y - EaveDrop, -EaveOut) Size(scope.x, 0.2, EaveOut + 0.01)
-    Roof(Shed, 25, overhang=0, fascia=0.14) { Slope: EaveTiles | Fascia: EaveFascia
-    | GableEnd: EaveEnd | Back: NIL }
-EaveTiles --> Mat("Tile") I("Eave")
-EaveFascia --> Mat("TimberDark") I("Fascia")
-EaveEnd --> Mat("TimberDark") I("Eave")
-
-// -- 5. The roof: a tiled gable along the street, its ends the party walls --
-RoofZone --> Roof(Gable, 20, overhang=0, ridge=X) { Slope: Tiles | GableEnd: Gable }
-Tiles --> Mat("Tile") I("Roof")
-Gable --> I("Wall")
+// -- the roofs: side by side, each its gable to the street, white, with a crest --
+Crown --> Comp(Faces) { Front: Roofs(rint(Frontage / (9 + 1.7 * (Frontage > 80)))) | Back: NIL | Left: NIL | Right: NIL | Top: NIL | Bottom: NIL }
+Roofs(n) --> Repeat(X, scope.x / n - 0.05) { StoreRoof(scope.x / n / 2) }
+StoreRoof(g) --> Size(3, 1, 1) Split(X) { 1: Gable(g, g - 0.24, g * 0.8, 0 - Depth - 0.8, 1.05, 0, 3) | 1: RearGable(g - 0.24, g * 0.8)
+    | 1: Valley(g) }
+RearGable(g, h) --> Translate(-0.76, 0, 0) GableFace2(g, h)
+GableFace2(g, h) --> Translate(0, 0, 0.1 - Depth) Size(2 * g, h, 0) Mat("White") GableShape(0)
+Valley(g) --> Translate(-1.98, -0.12, -Depth - 0.7) Size(2 * g - 0.04, 0.16, Depth + 1.6) Mat("Rib") I("Trim")

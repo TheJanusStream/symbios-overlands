@@ -1,0 +1,19 @@
+// The subdivision's roofs, read after street_sunday.cga by the buildings that
+// have them. h is always the top of the walls, w and d how wide and deep they
+// stand, o how far the eaves reach past them at the sides.
+
+// -- a roof's tray from (ax, ay) to (bx, by), d deep from z: a white edge, its own skin --
+V(ax, ay, bx, by, z, d) --> Translate(ax, ay, z) VT(bx - ax, by - ay, d)
+VT(x, y, d) --> VL(x, y, sqrt(x * x + y * y), d)
+VL(x, y, l, d) --> Rotate(l + x, 0, 0, y) Size(l, 1, 0.001) Split(Z) { ~1: Tray(l, d) | ~1: Skin(l, d) }
+Tray(l, d) --> Size(l, 0.17, d) Mat("White") Rf
+// its courses lie across the fall
+Skin(l, d) --> Translate(0.09, 0.1, d - 0.09) Rotate(1, 0, 1, 0) Size(d - 0.18, 0.11, l - 0.18) Top
+Top --> TopOf((Frontage / 2 + floor(Depth / 3) + Storeys) % 3)
+TopOf(i) --> when(i == 0): Mat("Teal") Rf | when(i == 1): Mat("Shake") Rf | else: Mat("Rose") Rf
+Rf --> I("Roof")
+// a folded plate over the same walls, a fold to about every u
+Folds(h, w, d, u, o) --> Translate(-o, h, -d - 0.75) Size(w + 2 * o, 1, 0.001) Repeat(X, u) { Fold(d) }
+Fold(d) --> FoldT(scope.x, 0.27 * scope.x, d)
+FoldT(u, r, d) --> Split(Z) { ~1: V(-0.03, 0.02, u / 2 + 0.04, r, 0, d + 1.85) | ~1: V(u / 2 - 0.04, r, u + 0.03, 0.02, -0.01, d + 1.87)
+    | ~1: Tri(0, -0.01, 0.8, u, r, 0.5) | ~1: Tri(0, -0.01, d + 0.7, u, r, 0.5) | ~1: BW(u / 2 - 0.05, -0.01, d + 0.66, 0.1, r + 0.03, 0.1) }

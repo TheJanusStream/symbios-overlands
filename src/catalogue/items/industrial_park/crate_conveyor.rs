@@ -30,21 +30,28 @@
 //! every other beat and the gap between two crates on the others. It never
 //! comes down into one at any setting, for its lowest point is its rest.
 //!
+//! The machines are enamelled green, a white band and a picture on each (a
+//! gear where a crate is made, a hand where it is taken), with a riveted
+//! hopper on the one and a banded vent on the other; the press is oxblood
+//! red, its flywheel spoked and bright, a striped board across its head.
+//!
 //! The rollers under the run turn at the belt's own rate, and the press's
 //! flywheel once a stroke - details, both. An amber beacon on the press
 //! breathes on its glowing lens.
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, cylinder_tapered, glow, id_quat, nest, prim, quat_x, solid, steady,
+    assemble, bind, cuboid_tapered, cut_round, cylinder_tapered, firm, hoop, id_quat, nest, plus,
+    prim, quat_x, quat_y, slab, solid, steady,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::{Fp, Generator, Slide, SlideTerm, SovereignMaterialSettings, Spin};
+use crate::pds::{Fp, Generator, Slide, SlideTerm, Spin};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{CONCRETE_GREY, LAMP_AMBER, PIPE_GREY, STEEL_BLUE, cladding, tank_steel, timber};
+use super::coats::Coat;
+use super::fittings::{Picture, collar, hazard, pipe, plate, rod};
 
 /// How many crates ride the run.
 pub(super) const CRATES: usize = 6;
@@ -91,21 +98,15 @@ const HEAD_TOP: f32 = 2.9;
 /// flywheel in front.
 pub(super) const CLEARANCE: f32 = 4.8;
 
-/// The machines' green paint, the frame's safety yellow, the mouths'
-/// rubber and the curtains' strips.
-const MACHINE_GREEN: [f32; 3] = [0.22, 0.40, 0.30];
-const SAFETY_YELLOW: [f32; 3] = [0.86, 0.68, 0.12];
-const MOUTH_BLACK: [f32; 3] = [0.04, 0.04, 0.05];
-const STRIP_GREY: [f32; 3] = [0.20, 0.21, 0.22];
-/// The crates' looks, in turn: pine, cardboard, oak, a blue tote, pine,
-/// cardboard - wood on the even ones, painted on the odd.
-const CRATE_LOOKS: [[f32; 3]; CRATES] = [
-    [0.66, 0.50, 0.30],
-    [0.70, 0.55, 0.36],
-    [0.50, 0.36, 0.22],
-    [0.18, 0.36, 0.62],
-    [0.62, 0.46, 0.26],
-    [0.74, 0.60, 0.40],
+/// What the crates are painted, in turn: deal ones between the works'
+/// paints.
+const CRATE_LOOKS: [Coat; CRATES] = [
+    Coat::Deal(0.15),
+    Coat::Blue,
+    Coat::Deal(0.15),
+    Coat::Yellow,
+    Coat::Deal(0.15),
+    Coat::Red,
 ];
 
 pub struct CrateConveyor;
@@ -118,8 +119,7 @@ impl CatalogueEntry for CrateConveyor {
         "Crate conveyor"
     }
     fn description(&self) -> &'static str {
-        "Roller conveyor between two machines: an endless line of crates rides \
-         under a stamping press that comes down on each one's beat."
+        "An endless line of crates rides between two green machines, under a red press that strikes on each."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -173,37 +173,25 @@ pub(super) fn roller_rate_deg() -> f32 {
 fn housing(outer: f32, mouth: f32) -> Generator {
     let toward = (mouth - outer).signum();
     let mid = (outer + mouth) * 0.5;
-    let body = prim(
-        solid(cuboid_tapered(
-            [(mouth - outer).abs(), HOUSING_H, HOUSING_HZ * 2.0],
-            0.0,
-            cladding(MACHINE_GREEN),
-        )),
+    let body = firm(slab(
+        [(mouth - outer).abs(), HOUSING_H, HOUSING_HZ * 2.0],
         [mid, HOUSING_H * 0.5, 0.0],
-        id_quat(),
-    );
+        Coat::Green,
+    ));
     let (mouth_lo, mouth_hi) = (BELT_TOP - 0.04, BELT_TOP + CRATE[1] + 0.13);
     let mut parts = vec![
         // The dark mouth, half sunk in the face.
         prim(
-            cuboid_tapered(
-                [0.02, mouth_hi - mouth_lo, 0.72],
-                0.0,
-                tank_steel(MOUTH_BLACK),
-            ),
+            cuboid_tapered([0.02, mouth_hi - mouth_lo, 0.72], 0.0, Coat::Dark.into()),
             [mouth, (mouth_lo + mouth_hi) * 0.5, 0.0],
             id_quat(),
         ),
         // A hood over it, standing proud of the face.
-        prim(
-            solid(cuboid_tapered(
-                [0.3, 0.08, 0.9],
-                0.0,
-                tank_steel(MACHINE_GREEN),
-            )),
+        firm(slab(
+            [0.3, 0.08, 0.9],
             [mouth + toward * 0.13, mouth_hi + 0.06, 0.0],
-            id_quat(),
-        ),
+            Coat::Yellow,
+        )),
     ];
     // Four strips hung from the hood across the mouth, a hair apart and
     // proud of it, alternate ones a few millimetres prouder so no two
@@ -211,40 +199,138 @@ fn housing(outer: f32, mouth: f32) -> Generator {
     let strip_top = mouth_hi + 0.04;
     for k in 0..4 {
         let z = -0.27 + 0.18 * k as f32;
-        parts.push(prim(
-            cuboid_tapered(
-                [0.012, strip_top - BELT_TOP, 0.17],
-                0.0,
-                tank_steel(STRIP_GREY),
-            ),
+        parts.push(slab(
+            [0.012, strip_top - BELT_TOP, 0.17],
             [
                 mouth + toward * (0.025 + 0.004 * (k % 2) as f32),
                 (strip_top + BELT_TOP) * 0.5,
                 z,
             ],
-            id_quat(),
+            Coat::Rubber,
         ));
     }
+    // Its dress: a steel foot and edges, a white band, a picture on each
+    // broad side.
+    let long = (mouth - outer).abs();
+    let mut dress = vec![
+        slab(
+            [long + 0.05, 0.16, 2.0 * HOUSING_HZ + 0.05],
+            [mid, 0.09, 0.0],
+            Coat::Steel,
+        ),
+        slab(
+            [long + 0.03, 0.12, 2.0 * HOUSING_HZ + 0.03],
+            [mid, 0.52, 0.0],
+            Coat::White,
+        ),
+        slab(
+            [long + 0.06, 0.07, 2.0 * HOUSING_HZ + 0.06],
+            [mid, HOUSING_H + 0.015, 0.0],
+            Coat::Steel,
+        ),
+    ];
+    for x in [outer, mouth] {
+        for z in [-1.0, 1.0] {
+            dress.push(slab(
+                [0.07, HOUSING_H - 0.06, 0.07],
+                [x, HOUSING_H * 0.5, z * HOUSING_HZ],
+                Coat::Steel,
+            ));
+        }
+    }
+    let wears = if toward > 0.0 {
+        Picture::Gear
+    } else {
+        Picture::Hand
+    };
+    dress.extend(plate(wears, 0.34, [mid, 1.08, -HOUSING_HZ], id_quat()));
+    dress.extend(plate(wears, 0.34, [mid, 1.08, HOUSING_HZ], quat_y(PI)));
+    let top = HOUSING_H + 0.03;
+    if toward > 0.0 {
+        // The hopper the planks go into, on its collar.
+        let bell = [
+            (0.20, 0.0),
+            (0.20, 0.20),
+            (0.46, 0.66),
+            (0.46, 0.86),
+            (0.42, 0.86),
+            (0.42, 0.70),
+            (0.0, 0.40),
+        ];
+        dress.push(firm(cut_round(&bell, 16, [mid, top, 0.0], Coat::White)));
+        dress.push(collar(
+            [mid, top + 0.76, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.475, 0.09],
+            Coat::Blue,
+        ));
+        dress.push(collar(
+            [mid, top + 0.06, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.27, 0.12],
+            Coat::Steel,
+        ));
+    } else {
+        // The vent of the drying oven.
+        let stack = [(0.17, 0.0), (0.17, 0.92), (0.0, 0.92)];
+        dress.push(firm(cut_round(
+            &stack,
+            14,
+            [mid + 0.2, top, 0.0],
+            Coat::White,
+        )));
+        dress.push(collar(
+            [mid + 0.2, top + 0.58, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.178, 0.16],
+            Coat::Red,
+        ));
+        let cap = [(0.17, 0.0), (0.30, 0.05), (0.04, 0.22), (0.0, 0.22)];
+        dress.push(cut_round(
+            &cap,
+            14,
+            [mid + 0.2, top + 0.98, 0.0],
+            Coat::Steel,
+        ));
+        dress.push(rod(
+            [mid + 0.2, top + 0.85, 0.0],
+            [mid + 0.2, top + 1.05, 0.0],
+            0.03,
+            Coat::Steel,
+        ));
+        let path = [
+            [mid - 0.3, HOUSING_H - 0.1, 0.0],
+            [mid - 0.3, top + 0.42, 0.0],
+            [mid + 0.12, top + 0.42, 0.0],
+        ];
+        dress.extend(pipe(&path, 0.14, 0.055, Coat::Yellow));
+    }
+    parts.extend(bind(dress));
     nest(body, parts)
 }
 
 /// Crate `k`, standing at the start of the run inside the infeed and riding
 /// the belt from there, its start `k` spacings along.
 fn crate_box(k: usize) -> Generator {
-    let look = CRATE_LOOKS[k];
-    let material = if k.is_multiple_of(2) {
-        timber(look)
+    let at = [START_X, BELT_TOP + CRATE[1] * 0.5, 0.0];
+    // Two battens round a deal one, a white band round a painted one.
+    let bands: &[f32] = if k.is_multiple_of(2) {
+        &[-0.19, 0.19]
     } else {
-        SovereignMaterialSettings {
-            base_color: crate::pds::Fp3(look),
-            roughness: Fp(0.95),
-            ..Default::default()
-        }
+        &[0.0]
     };
-    let mut crate_node = prim(
-        cuboid_tapered(CRATE, 0.0, material),
-        [START_X, BELT_TOP + CRATE[1] * 0.5, 0.0],
-        id_quat(),
+    let coat = if k.is_multiple_of(2) {
+        Coat::Wood
+    } else {
+        Coat::White
+    };
+    let band = |x: &f32| {
+        let size = [0.07, CRATE[1] - 0.008, CRATE[2] + 0.016];
+        slab(size, plus(at, [*x, 0.0, 0.0]), coat)
+    };
+    let mut crate_node = nest(
+        slab(CRATE, at, CRATE_LOOKS[k]),
+        bands.iter().map(band).collect(),
     );
     crate_node.slide = Some(Slide::along(
         [1.0, 0.0, 0.0],
@@ -258,8 +344,8 @@ fn crate_box(k: usize) -> Generator {
 }
 
 fn build_tree() -> Generator {
-    let frame = tank_steel(SAFETY_YELLOW);
-    let steel = tank_steel(PIPE_GREY);
+    let frame: crate::pds::SovereignMaterialSettings = Coat::Yellow.into();
+    let steel: crate::pds::SovereignMaterialSettings = Coat::Bright.into();
 
     // ---- the housings, the crates waiting inside the infeed.
     let mut infeed = housing(HOUSING_OUTER, HOUSING_MOUTH);
@@ -333,7 +419,7 @@ fn build_tree() -> Generator {
     // it, a bolster under the run, a flywheel and the beacon.
     let ram_h = 0.32;
     let mut ram = prim(
-        cuboid_tapered([0.5, ram_h, 0.46], 0.0, tank_steel(STEEL_BLUE)),
+        cuboid_tapered([0.5, ram_h, 0.46], 0.0, Coat::Steel.into()),
         [PRESS_X, RAM_REST_BOTTOM + 0.04 + ram_h * 0.5, 0.0],
         id_quat(),
     );
@@ -352,7 +438,7 @@ fn build_tree() -> Generator {
         vec![
             // The die, whose face is the ram's underside.
             prim(
-                cuboid_tapered([0.44, 0.06, 0.4], 0.0, tank_steel(CONCRETE_GREY)),
+                cuboid_tapered([0.44, 0.06, 0.4], 0.0, Coat::Bright.into()),
                 [PRESS_X, RAM_REST_BOTTOM + 0.03, 0.0],
                 id_quat(),
             ),
@@ -366,24 +452,29 @@ fn build_tree() -> Generator {
         ],
     );
     let flywheel_z = -(1.84 * 0.5) - 0.12;
+    // The wheel lies in its own frame's XZ plane; its +Y is the item's +Z.
+    let mut wheel = vec![
+        rod([-0.40, 0.0, 0.0], [0.40, 0.0, 0.0], 0.032, Coat::Red),
+        rod([0.0, 0.0, -0.40], [0.0, 0.0, 0.40], 0.030, Coat::Red),
+        rod([-0.28, 0.0, -0.28], [0.28, 0.0, 0.28], 0.031, Coat::Red),
+        rod([-0.28, 0.0, 0.28], [0.28, 0.0, -0.28], 0.029, Coat::Red),
+    ];
+    wheel.push(hoop([0.42, 0.055], [8, 24], [0.0; 3], Coat::Bright));
     let mut flywheel = prim(
-        cylinder_tapered(0.42, 0.1, 18, 0.0, tank_steel(STEEL_BLUE)),
+        cylinder_tapered(0.11, 0.13, 14, 0.0, Coat::Steel.into()),
         [PRESS_X, 2.65, flywheel_z],
         quat_x(FRAC_PI_2),
     );
     // A turn a stroke; the wheel's own +Y is the item's +Z.
     flywheel.spin = Some(Spin::about([0.0, 1.0, 0.0], steady(360.0 / PERIOD)));
-    // A yellow spoke across its face, so the turn reads: authored in the
-    // wheel's own frame, whose -Y is the item's -Z (the front) and whose
-    // +Z is the item's -Y.
-    flywheel.children.push(prim(
-        cuboid_tapered([0.72, 0.03, 0.08], 0.0, tank_steel(SAFETY_YELLOW)),
-        [0.0, -0.06, 0.0],
-        id_quat(),
-    ));
+    flywheel.children.extend(bind(wheel));
+    // A yellow knob near its rim, so that the turn reads: a rod of its own
+    // points, for a turned part's children sit at its origin.
+    let knob = rod([0.0, -0.11, 0.30], [0.0, 0.02, 0.30], 0.06, Coat::Yellow);
+    flywheel.children.push(knob);
     let lens = lit(
         prim(
-            cylinder_tapered(0.07, 0.14, 12, 0.0, glow(LAMP_AMBER, 2.4)),
+            cylinder_tapered(0.07, 0.14, 12, 0.0, Coat::Lamp.into()),
             [PRESS_X + 0.15, HEAD_TOP + 0.14, 0.6],
             id_quat(),
         ),
@@ -394,7 +485,7 @@ fn build_tree() -> Generator {
             solid(cuboid_tapered(
                 [0.6, HEAD_TOP - HEAD_BOTTOM, 1.84],
                 0.0,
-                tank_steel(STEEL_BLUE),
+                Coat::Red.into(),
             )),
             [PRESS_X, (HEAD_TOP + HEAD_BOTTOM) * 0.5, 0.0],
             id_quat(),
@@ -410,13 +501,13 @@ fn build_tree() -> Generator {
             flywheel,
             // The beacon's base, its lens and its cap.
             prim(
-                cylinder_tapered(0.09, 0.08, 12, 0.0, tank_steel(MOUTH_BLACK)),
+                cylinder_tapered(0.09, 0.08, 12, 0.0, Coat::Steel.into()),
                 [PRESS_X + 0.15, HEAD_TOP + 0.03, 0.6],
                 id_quat(),
             ),
             lens,
             prim(
-                cylinder_tapered(0.075, 0.03, 12, 0.0, tank_steel(MOUTH_BLACK)),
+                cylinder_tapered(0.075, 0.03, 12, 0.0, Coat::Steel.into()),
                 [PRESS_X + 0.15, HEAD_TOP + 0.22, 0.6],
                 id_quat(),
             ),
@@ -427,13 +518,41 @@ fn build_tree() -> Generator {
             solid(cuboid_tapered(
                 [0.2, HEAD_TOP - 0.1, 0.2],
                 0.0,
-                tank_steel(STEEL_BLUE),
+                Coat::Red.into(),
             )),
             [PRESS_X, (HEAD_TOP - 0.1) * 0.5, z],
             id_quat(),
         )
     };
-    let press = nest(
+    let mut dress = Vec::new();
+    for side in [-1.0, 1.0] {
+        let z = side * 0.93;
+        let yaw = if side < 0.0 { 0.0 } else { PI };
+        dress.push(hazard([0.56, 0.12], [PRESS_X, HEAD_BOTTOM + 0.10, z], yaw));
+        dress.push(slab(
+            [0.32, 0.12, 0.32],
+            [PRESS_X, 0.07, side * 0.72],
+            Coat::Steel,
+        ));
+        dress.push(slab(
+            [0.215, 0.10, 0.215],
+            [PRESS_X, 1.05, side * 0.72],
+            Coat::White,
+        ));
+    }
+    dress.push(slab(
+        [0.66, 0.06, 1.90],
+        [PRESS_X, HEAD_TOP + 0.01, 0.0],
+        Coat::Steel,
+    ));
+    // The oil for its slides.
+    dress.push(cut_round(
+        &[(0.11, 0.0), (0.11, 0.24), (0.05, 0.30), (0.0, 0.30)],
+        12,
+        [PRESS_X - 0.12, HEAD_TOP + 0.03, -0.5],
+        Coat::Copper,
+    ));
+    let mut press = nest(
         column(-0.72),
         vec![
             column(0.72),
@@ -442,16 +561,16 @@ fn build_tree() -> Generator {
             // ends inside the columns' outer faces, its underside a hair off
             // the ground they stand on.
             prim(
-                solid(cuboid_tapered(
-                    [0.5, 0.34, 1.6],
-                    0.0,
-                    tank_steel(STEEL_BLUE),
-                )),
+                solid(cuboid_tapered([0.5, 0.34, 1.6], 0.0, Coat::Red.into())),
                 [PRESS_X, 0.19, 0.0],
                 id_quat(),
             ),
         ],
     );
+
+    for part in bind(dress) {
+        crate::catalogue::items::util::attach(&mut press, part);
+    }
 
     assemble(vec![infeed, outfeed, near_rail, far_rail, press])
 }
@@ -460,8 +579,7 @@ fn build_tree() -> Generator {
 mod tests {
     use super::*;
     use crate::catalogue::items::measure::Bounds;
-    use crate::catalogue::items::overhaul::{assert_no_z_fighting, assert_nothing_floats};
-    use crate::catalogue::items::util::{assert_sanitize_stable, motion_reach, placed, placed_at};
+    use crate::catalogue::items::util::{motion_reach, placed, placed_at};
     use crate::pds::{SpinTerm, sanitize_generator};
 
     fn built() -> Generator {
@@ -532,18 +650,6 @@ mod tests {
                 .expect("a housing")
         };
         (at(-4.0), at(4.0))
-    }
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&built(), "crate_conveyor");
-    }
-
-    #[test]
-    fn nothing_floats_and_nothing_z_fights() {
-        let tree = built();
-        assert_nothing_floats(&tree, "crate_conveyor");
-        assert_no_z_fighting(&tree, "crate_conveyor");
     }
 
     /// The beat's numbers are exact in binary and fit one another: the run

@@ -1,31 +1,25 @@
-//! Rune Gateway - the Nordic bespoke social gateway (#763). Two carved
-//! standing stones flank the walk-through opening, spanned by a heavy
-//! carved-timber lintel whose ends rear up into dragon-head finials; a
-//! glowing runic serpent ring (the Jelling loop) marks the threshold and
-//! glyph columns run down each stone's shore-facing (-Z) front. Replaces
-//! the neutral placeholder gate for a Nordic room.
+//! Rune Gateway - the Nordic theme's own gate. Two painted rune stones, a
+//! serpent winding up each with an epitaph on its body, bear a braided beam
+//! on which two beasts turn their backs to one another; over it stand the
+//! jaws of a whale, tip to tip, as at the way down to a harbour.
 //!
-//! The functional element is the single [`GeneratorKind::Gateway`] zone
-//! child between the stones - walking into it opens the destination
-//! picker. Everything else is Norse set-dressing framing that opening.
+//! The veil's edges lie in the stones, the beam and the threshold.
 
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::PI;
 
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, footing, glow, id_quat, prim, quat_x, solid, torus,
+    attach, battered, boss, cushion, firm, footing, id_quat, jitter, limb, nest, prim, quat_y,
+    slab, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Generator, GeneratorKind};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    DRAGON_EYE, IRON_DARK, STONE_COLD, WOOD_DARK, WOOD_WARM, dragon_head, iron, rough_stone, stone,
-    timber,
-};
-
-/// Cold rune-light worked into the carved faces and threshold - the same
-/// glacial blue as the rune stones, so the gate reads as one steading.
-const RUNE_GLOW: [f32; 3] = [0.42, 0.62, 0.92];
+use super::arms::torch;
+use super::beasts::{HONEYED, bird, dragon};
+use super::carving::{Braid, Carving, curl, ribbon};
+use super::coats::Coat;
+use super::green::grass;
 
 pub struct NordicGateway;
 
@@ -37,7 +31,7 @@ impl CatalogueEntry for NordicGateway {
         "Rune Gateway"
     }
     fn description(&self) -> &'static str {
-        "Rune-carved standing stones spanned by a dragon-headed lintel, a glowing serpent ring marking the way through."
+        "Two red-painted rune stones under a braided beam with two beasts, a whale's jaws arching over them."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Gateway
@@ -57,164 +51,339 @@ impl CatalogueEntry for NordicGateway {
     }
 }
 
-fn build_tree() -> Generator {
-    // Layout: two standing stones at x = ±STONE_X leave a 2.6 m opening
-    // between their inner faces; a timber lintel bridges their heads.
-    let stone_x = 1.7_f32;
-    let stone_w = 0.8_f32;
-    let stone_d = 0.7_f32;
-    let stone_h = 3.8_f32;
-    let slab_top = 0.3_f32;
-    let stone_top = slab_top + stone_h; // 4.1
-    let beam_h = 0.5_f32;
-    let beam_y = stone_top + beam_h * 0.5; // 4.35
-    let beam_top = beam_y + beam_h * 0.5; // 4.6
+/// Half the opening at its foot, the threshold's top and the beam's
+/// underside.
+const HALF: f32 = 1.32;
+const SILL: f32 = 0.30;
+const BEAM: f32 = 4.05;
+/// A stone's width, and the plane of its front.
+const STONE: f32 = 0.98;
+const FRONT: f32 = -0.36;
 
-    // Flagstone threshold slab - the flat-base root (never tilt a root:
-    // every child would spin with it).
-    let mut prims = vec![prim(
-        solid(cuboid_tapered(
-            [5.6, slab_top, 2.4],
-            0.0,
-            rough_stone(STONE_COLD),
+/// One rune stone at the side `e`: its face, the serpent that climbs it, and
+/// a whirl at its foot.
+fn stone(e: f32) -> Vec<Generator> {
+    let x = e * (HALF + STONE / 2.0);
+    let mut parts = vec![
+        firm(battered(
+            [STONE, BEAM - SILL + 0.20, 0.72],
+            [x, SILL - 0.05, 0.0],
+            [0.02, 0.10],
+            0.07,
+            Coat::Granite,
         )),
-        [0.0, slab_top * 0.5, 0.0],
-        id_quat(),
-    )];
+        // A heap of stones holds its foot.
+        firm(cushion(
+            [0.34, 0.34, 0.62],
+            [0.7, 0.7],
+            [8, 14],
+            [x + e * 0.62, SILL + 0.10, 0.05],
+            Coat::Granite,
+        )),
+    ];
+    // The stone leans back a little: its front recedes as it rises.
+    let lean = |y: f32| 0.036 * (y - SILL) / (BEAM - SILL);
+    let line: Vec<[f32; 3]> = (0..13)
+        .map(|i| {
+            let t = i as f32 / 12.0;
+            let y = SILL + 0.72 + 2.55 * t;
+            let swing = 0.235 * (PI * 2.0 * 1.25 * t + 0.4).sin() * e;
+            [x + swing, y, -lean(y)]
+        })
+        .collect();
+    parts.push(ribbon(&line, FRONT, [0.105, 0.050], Coat::Red));
+    // Its head looks down at who comes in, its tail curls at the foot.
+    let [hx, hy, _] = line[12];
+    parts.push(ribbon(
+        &[
+            [hx, hy - 0.04, 0.03],
+            [hx - e * 0.10, hy + 0.16, 0.03],
+            [hx - e * 0.26, hy + 0.17, 0.03],
+            [hx - e * 0.36, hy + 0.04, 0.03],
+        ],
+        FRONT,
+        [0.115, 0.065],
+        Coat::Red,
+    ));
+    let [tx, ty, _] = line[0];
+    parts.push(curl(
+        [tx + e * 0.02, ty - 0.24, FRONT - 0.015],
+        [0.21, 0.050],
+        PI / 2.0,
+        if e > 0.0 { 1.2 } else { -1.2 },
+        Coat::Red,
+    ));
+    let mut c = Carving::new();
+    let mut path: Vec<[f32; 2]> = line[1..12].iter().map(|[x, y, _]| [*x, *y]).collect();
+    // Read upward on one stone, down the other.
+    if e > 0.0 {
+        path.reverse();
+    }
+    c.runes(
+        Coat::Chalk,
+        if e > 0.0 {
+            "bruniTuisi:kuTum"
+        } else {
+            "uarTi:hrafnZ:uiTi"
+        },
+        &path,
+        FRONT - 0.052,
+        [0.155, 0.021],
+    );
+    c.plate(
+        Coat::Chalk,
+        [hx - e * 0.18, hy + 0.17, FRONT - 0.100],
+        [0.056, 0.046],
+        0.02,
+    );
+    c.plate(
+        Coat::Black,
+        [hx - e * 0.18, hy + 0.17, FRONT - 0.112],
+        [0.026, 0.026],
+        0.02,
+    );
+    // Its crest, and the fork of its tongue.
+    for (k, [ox, oy, long]) in [[0.02, 0.10, 0.24], [0.12, 0.02, 0.20]]
+        .into_iter()
+        .enumerate()
+    {
+        c.stroke(
+            Coat::Yellow,
+            [hx + e * ox, hy + oy + 0.10, FRONT],
+            [
+                hx + e * (ox + long * 0.8),
+                hy + oy + 0.10 + long * (0.7 - 0.5 * k as f32),
+                FRONT + 0.01,
+            ],
+            [0.07, 0.10],
+            0.8,
+        );
+    }
+    for up in [-0.16, -0.24] {
+        c.stroke(
+            Coat::Yellow,
+            [hx - e * 0.37, hy - 0.02, FRONT],
+            [hx - e * (0.24 - up * 0.6), hy + up, FRONT + 0.005],
+            [0.028, 0.09],
+            0.6,
+        );
+    }
 
-    // Two carved standing stones flanking the opening, lightly tapered to a
-    // weathered crown, with a glyph column glowing down each shore-facing
-    // (-Z) front.
-    let front_z = -(stone_d * 0.5 + 0.02);
-    for sx in [-1.0_f32, 1.0] {
-        let x = sx * stone_x;
-        prims.push(prim(
-            solid(cuboid_tapered(
-                [stone_w, stone_h, stone_d],
-                0.12,
-                stone(STONE_COLD),
-            )),
-            [x, slab_top + stone_h * 0.5, 0.0],
-            id_quat(),
+    parts.push(c.at([0.0; 3], id_quat()));
+    // What one sees going home: a sun wheel, and a ship under sail.
+    let mut back = Carving::new();
+    let y = SILL + 2.55;
+    back.plate(Coat::Red, [0.0, y, -0.325], [0.36, 0.36], 0.06);
+    back.plate(Coat::Chalk, [0.0, y, -0.336], [0.29, 0.29], 0.06);
+    back.plate(Coat::Red, [0.0, y, -0.347], [0.12, 0.12], 0.06);
+    for i in 0..8 {
+        let (s, c) = (PI * i as f32 / 4.0).sin_cos();
+        back.stroke(
+            Coat::Red,
+            [0.10 * c, y + 0.10 * s, -0.372 - 0.001 * i as f32],
+            [0.30 * c, y + 0.30 * s, -0.372 - 0.001 * i as f32],
+            [0.09, 0.03],
+            0.7,
+        );
+    }
+    let y = SILL + 1.15;
+    for (k, [x0, y0, x1, y1]) in [
+        [-0.24, 0.0, 0.24, 0.0],
+        [0.22, 0.0, 0.36, 0.16],
+        [0.36, 0.14, 0.34, 0.34],
+        [-0.22, 0.0, -0.36, 0.16],
+        [-0.36, 0.14, -0.34, 0.34],
+        [0.0, 0.0, 0.0, 0.84],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        back.bar(
+            Coat::Red,
+            [x0, y + y0, -0.352 - 0.002 * k as f32],
+            [x1, y + y1, -0.352 - 0.002 * k as f32],
+            [if k == 0 { 0.13 } else { 0.06 }, 0.05],
+        );
+    }
+    for i in 0..4 {
+        back.bar(
+            if i % 2 == 0 { Coat::Chalk } else { Coat::Red },
+            [-0.24 + 0.16 * i as f32, y + 0.30, -0.368],
+            [-0.24 + 0.16 * i as f32, y + 0.74, -0.366],
+            [0.155, 0.03],
+        );
+    }
+    parts.push(back.at([x, 0.0, 0.0], quat_y(PI)));
+    parts
+}
+
+/// The beam over the stones, braided front and back, red caps on its ends
+/// and a beast over each stone.
+fn over() -> Vec<Generator> {
+    let mut parts = vec![firm(slab(
+        [2.0 * (HALF + STONE) + 0.50, 0.56, 0.62],
+        [0.0, BEAM + 0.28, 0.0],
+        Coat::Tar(0.28),
+    ))];
+    for (up, coat) in [(0.02, Coat::Red), (0.54, Coat::Red)] {
+        parts.push(slab(
+            [2.0 * (HALF + STONE) + 0.56, 0.09, 0.70],
+            [0.0, BEAM + up, 0.0],
+            coat,
         ));
-        // Rune glyph column carved down the front.
-        for k in 0..3 {
-            prims.push(prim(
-                cuboid_tapered([0.14, 0.42, 0.05], 0.0, glow(RUNE_GLOW, 1.7)),
-                [x, slab_top + 1.0 + k as f32 * 0.75, front_z],
-                id_quat(),
-            ));
+    }
+    for face in [-1.0, 1.0] {
+        for e in [-1.0, 1.0] {
+            parts.extend(
+                Braid {
+                    from: [e * (HALF + STONE + 0.10), BEAM + 0.28, face * 0.315],
+                    to: [0.0, BEAM + 0.28, face * 0.315],
+                    face: [0.0, 0.0, face],
+                    swing: 0.135,
+                    cord: 0.044,
+                    waves: 2.5,
+                }
+                .of(&[Coat::Yellow, Coat::Chalk]),
+            );
         }
     }
-
-    // Heavy carved-timber lintel bridging the stone heads.
-    let beam_d = 0.7_f32;
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [4.4, beam_h, beam_d],
-            0.0,
-            timber(WOOD_WARM),
-        )),
-        [0.0, beam_y, 0.0],
-        id_quat(),
+    parts.push(slab(
+        [0.46, 0.62, 0.74],
+        [0.0, BEAM + 0.28, 0.0],
+        Coat::DarkKnots,
     ));
-    // Iron straps wrapping the lintel over each stone head.
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered(
-                [0.18, beam_h + 0.14, beam_d + 0.08],
-                0.0,
-                iron(IRON_DARK),
-            )),
-            [sx * stone_x, beam_y, 0.0],
-            id_quat(),
+    for (e, yaw) in [(1.0, 0.0), (-1.0, PI)] {
+        parts.extend(dragon(
+            [e * (HALF + 0.72), BEAM + 0.66, 0.0],
+            yaw,
+            1.05,
+            HONEYED,
+            true,
         ));
     }
+    parts
+}
 
-    // Carved rune panel across the lintel front, holding the serpent ring.
-    let panel_z = -(beam_d * 0.5 + 0.03);
-    prims.push(prim(
-        solid(cuboid_tapered([1.6, 0.42, 0.06], 0.0, timber(WOOD_DARK))),
-        [0.0, beam_y, panel_z],
-        id_quat(),
-    ));
-    // Glowing runic serpent ring - the Jelling loop, the hero emblem on the
-    // -Z front. Thin trim, so it runs a touch hot without blooming white.
-    prims.push(prim(
-        torus(0.05, 0.5, glow(RUNE_GLOW, 1.9)),
-        [0.0, beam_y, panel_z - 0.04],
-        quat_x(FRAC_PI_2),
-    ));
+/// The whale's jaws, from the ground outside the stones to where they meet.
+fn jaws() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    for e in [-1.0, 1.0] {
+        parts.push(limb(
+            &[
+                [2.62, 0.10, 0.62, 0.215],
+                [2.72, 1.20, 0.62, 0.165],
+                [2.66, 2.60, 0.62, 0.145],
+                [2.38, 4.00, 0.62, 0.130],
+                [1.80, 5.20, 0.62, 0.115],
+                [1.00, 6.05, 0.62, 0.100],
+                [0.06, 6.52, 0.62, 0.080],
+            ]
+            .map(|[x, y, z, t]| [e * x, y, z + 0.015 * e, t]),
+            [11, 4],
+            Coat::Bone,
+        ));
+    }
+    let mut c = Carving::new();
+    for i in -2..=2 {
+        c.bar(
+            Coat::Rope,
+            [0.055 * i as f32, 6.36, 0.62],
+            [0.055 * i as f32, 6.66, 0.62],
+            [0.045, 0.22],
+        );
+    }
+    // A bronze bell between them would ring; here hangs a hammer.
+    c.bar(
+        Coat::Rope,
+        [0.0, 5.80, 0.62],
+        [0.0, 6.42, 0.62],
+        [0.025, 0.025],
+    );
+    c.bar(
+        Coat::Gilt,
+        [0.0, 5.38, 0.62],
+        [0.0, 5.82, 0.62],
+        [0.075, 0.075],
+    );
+    c.bar(
+        Coat::Gilt,
+        [-0.20, 5.36, 0.62],
+        [0.20, 5.36, 0.62],
+        [0.17, 0.12],
+    );
+    c.stroke(
+        Coat::Gilt,
+        [0.0, 5.29, 0.62],
+        [0.0, 5.14, 0.62],
+        [0.24, 0.12],
+        0.9,
+    );
+    parts.push(c.at([0.0; 3], id_quat()));
+    parts
+}
 
-    // Dragon-head finials rearing up-and-outward off each lintel end - the
-    // Norse signature that turns the span into a guarded gate. Each is a
-    // positioned subtree, so its yaw is safe (never the assemble root).
-    prims.push(dragon_head(
-        [-stone_x, beam_top, 0.0],
-        0.65,
-        PI, // left head faces -X, outward
-        WOOD_DARK,
-        DRAGON_EYE,
+fn build_tree() -> Generator {
+    let sill = firm(worn(
+        [5.9, 0.62, 2.4],
+        0.08,
+        [0.0, SILL - 0.31, 0.0],
+        Coat::Granite,
     ));
-    prims.push(dragon_head(
-        [stone_x, beam_top, 0.0],
-        0.65,
-        0.0, // right head faces +X, outward
-        WOOD_DARK,
-        DRAGON_EYE,
+    let mut parts = Vec::new();
+    for e in [-1.0, 1.0] {
+        parts.extend(stone(e));
+        parts.extend(torch(
+            [e * (HALF + STONE + 0.02), 2.55, -0.02],
+            quat_y(-e * PI / 2.0),
+            2.4,
+        ));
+    }
+    parts.extend(over());
+    parts.extend(jaws());
+    parts.extend(bird([0.42, BEAM + 0.585, -0.08], -2.0, 0.85, false));
+    let tufts: Vec<_> = (0..16)
+        .map(|i| {
+            let e = if i % 2 == 0 { 1.0 } else { -1.0 };
+            [
+                e * (2.0 + 1.05 * (i as f32 / 16.0)),
+                if i > 11 { 0.02 } else { SILL - 0.02 },
+                0.85 * jitter(i, 5) - 0.15,
+            ]
+        })
+        .collect();
+    parts.extend(grass(&tufts, 0.28, 12));
+    parts.push(boss(
+        [0.20, 0.13, 0.17],
+        [7, 10],
+        [-2.45, SILL + 0.06, -0.80],
+        Coat::Stone,
     ));
-
-    // Cold-blue threshold accents echoing the zone veil without bloom: a
-    // lintel-underside strip and a floor sill line across the opening.
-    prims.push(prim(
-        cuboid_tapered([2.6, 0.1, 0.14], 0.0, glow(RUNE_GLOW, 2.4)),
-        [0.0, stone_top - 0.15, -0.24],
-        id_quat(),
-    ));
-    prims.push(prim(
-        cuboid_tapered([2.6, 0.06, 0.2], 0.0, glow(RUNE_GLOW, 2.0)),
-        [0.0, slab_top + 0.03, front_z + 0.1],
-        id_quat(),
-    ));
-
-    // The walk-through zone between the stones: floor at the slab top,
-    // headroom up under the lintel. The only functional element.
-    prims.push(prim(
-        // Fitted to the opening (#1006): the veil spans the mouth and
-        // buries its edges in jamb, lintel and threshold, so no cuboid
-        // edge shows. Measured by `catalogue::items::gateway_fit`.
+    // The veil: its edges lie bedded in the stones, the beam and the sill.
+    let high = BEAM - SILL + 0.08;
+    parts.push(prim(
         GeneratorKind::Gateway {
-            size: Fp3([2.68, 3.88, 0.70]),
+            size: Fp3([2.0 * HALF + 0.14, high, 0.40]),
         },
-        [0.0, 2.2, 0.0],
+        [0.0, SILL - 0.04 + high / 2.0, 0.0],
         id_quat(),
     ));
-
-    // Buried footing under the flagstone threshold slab.
-    prims.push(footing(5.6, 2.4, [0.0, 0.0], 3.5));
-
-    assemble(prims)
+    let mut gate = nest(sill, parts);
+    attach(&mut gate, footing(5.6, 2.1, [0.0, 0.0], 3.5));
+    gate
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&NordicGateway.build(""), "nordic_gateway");
-    }
 
     /// The functional zone must survive assembly - a gateway without its
     /// `GeneratorKind::Gateway` child is furniture, not a gate.
     #[test]
     fn build_carries_exactly_one_gateway_zone() {
-        let g = NordicGateway.build("");
         fn count_zones(node: &Generator) -> usize {
             let own = matches!(node.kind, GeneratorKind::Gateway { .. }) as usize;
             own + node.children.iter().map(count_zones).sum::<usize>()
         }
-        assert_eq!(count_zones(&g), 1);
+        assert_eq!(count_zones(&NordicGateway.build("")), 1);
     }
 }

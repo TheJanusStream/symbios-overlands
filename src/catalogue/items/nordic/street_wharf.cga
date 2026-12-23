@@ -1,0 +1,128 @@
+// The carved wharf's shapes and openings, read ahead of every nordic street
+// building's own rules (street_wharf.rs, `wharf_rules!`).
+//
+// In a Split, `scope.x` in a child's argument is the PARENT's: so a child
+// learns the whole width w, and steps back over its own scope.x.
+// A grammar has no sine: a bar is laid from one point to another by the
+// quaternion that turns +Y onto their difference, unnormalised. Where parts
+// of one place overlap, a Split(X) hands each its own slice and the part
+// steps back over the slices before it. A building is sunk 0.35 m.
+
+const WallD = 0.25
+const PaneSet = 0.1
+
+// -- a bar from a to b, w across its run and t toward the street; a round plate --
+Bar(ax, ay, az, bx, by, bz, w, t) --> Translate(ax, ay, az) BarT(bx - ax, by - ay, bz - az, w, t)
+BarT(x, y, z, w, t) --> BarL(x, y, z, sqrt(x * x + y * y + z * z), w, t)
+BarL(x, y, z, l, w, t) --> Rotate(l + y, z, 0, 0 - x) Translate(-w / 2, -0.02, -t / 2) Size(w, l + 0.04, t) I("Bar")
+Plate(x, y, z, r, t) --> Translate(x - r, y + r, z) Rotate(1, 1, 0, 0) Size(2 * r, t, 2 * r) I("Disc")
+
+// -- a beast's head on a board's end at (x, y), looking to f, s high --
+Beast(x, y, z, f, s) --> Translate(x, y, z) Size(6, 1, 1) Split(X) { 1: BNeck(f, s) | 1: BHead(f, s) | 1: BNose(f, s)
+    | 1: BJaw(f, s) | 1: BCrest(f, s) | 1: BLock(f, s) }
+BNeck(f, s) --> Mat("Yellow") Bar(0, -0.1 * s, 0, 0.18 * f * s, 0.62 * s, 0.01, 0.3 * s, 0.13)
+BHead(f, s) --> Translate(-1, 0, 0) Mat("Yellow") Bar(0.04 * f * s, 0.62 * s, 0, 0.92 * f * s, 0.7 * s, 0.01, 0.25 * s, 0.17)
+BNose(f, s) --> Translate(-2, 0, 0) Mat("Yellow") Bar(0.84 * f * s, 0.68 * s, 0, 0.98 * f * s, 0.98 * s, 0.01, 0.15 * s, 0.15)
+BJaw(f, s) --> Translate(-3, 0, 0) Mat("Yellow") Bar(0.2 * f * s, 0.45 * s, 0, 0.78 * f * s, 0.36 * s, 0.01, 0.13 * s, 0.14)
+BCrest(f, s) --> Translate(-4, 0, 0) Mat("Red") Bar(0.16 * f * s, 0.74 * s, 0, -0.3 * f * s, 0.98 * s, 0.01, 0.16 * s, 0.15)
+BLock(f, s) --> Translate(-5, 0, 0) Mat("Red") Bar(-0.24 * f * s, 0.92 * s, 0, -0.16 * f * s, 1.24 * s, 0.01, 0.13 * s, 0.14)
+
+// -- what dresses a gable w wide whose eaves lie e up and whose peak rises r to a metre:
+// two painted boards that cross over the peak and end in beasts, a sun wheel under them --
+GableTrim(w, e, r, s) --> Size(5, 1, 1) Split(X) { 1: RakeAt(w, e, r, 0.05) | 1: RakeBack(w, e, r, 0.14)
+    | 1: RakeBeast(w, e, r, s, 1) | 1: RakeBeast(w, e, r, s, 0) | 1: SunAt(w, e, r) }
+RakeAt(w, e, r, z) --> Mat("Red") Bar(0.16, e + 0.02 + 0.16 * r, z, w / 2 + 0.3, e + 0.02 + r * (w / 2 + 0.3), z + 0.001, 0.34, 0.12)
+RakeBack(w, e, r, z) --> Translate(-1, 0, 0) Mat("Red")
+    Bar(w - 0.16, e + 0.02 + 0.16 * r, z, w / 2 - 0.3, e + 0.02 + r * (w / 2 + 0.3), z + 0.001, 0.34, 0.12)
+RakeBeast(w, e, r, s, k) --> Translate(k - 3, 0, 0) Beast(w / 2 - 0.34 + 0.68 * k, e + r * (w / 2 + 0.3), 0.14 - 0.09 * k, 2 * k - 1, s)
+SunAt(w, e, r) --> Translate(-4, 0, 0) Size(2, 1, 1) Split(X) { 1: SunDisc(w, e, r) | 1: SunHeart(w, e, r) }
+SunDisc(w, e, r) --> Mat("Yellow") Plate(w / 2, e + r * w / 2 - 0.95, 0.02, 0.26, 0.1)
+SunHeart(w, e, r) --> Translate(-1, 0, 0) Mat("Red") Plate(w / 2, e + r * w / 2 - 0.95, 0.1, 0.17, 0.06)
+
+// -- walls: party walls, carved corner posts, stone foot, a carved band --
+PartyIn --> Translate(0, 0, -WallD) Wall
+BareWall --> I("Wall")
+Corner --> Extrude(WallD + 0.1) Mat("Knots") I("Trim")
+Post --> Extrude(WallD + 0.07) Mat("White") I("Trim")
+GWall --> Split(Y) { PlinthH: Plinth | ~1: Wall }
+GCorner --> Split(Y) { PlinthH + 0.12: Plinth | ~1: Corner }
+Plinth --> Extrude(WallD + 0.12) Mat("Stone") I("Plinth")
+Band --> Extrude(0.16) Split(Y) { 0.07: BandLine | ~1: BandKnots | 0.07: BandLine }
+BandLine --> Mat("Yellow") I("Trim")
+BandKnots --> Split(Z) { ~1: KnotSlab | 0.03: NIL }
+KnotSlab --> Mat("Knots") I("Trim")
+
+// -- openings: a white frame, a head board, painted shutters beside some --
+Frame --> Extrude(WallD + 0.06) Mat("White") I("Trim")
+Sill --> Extrude(WallD + 0.14) Mat("White") I("Trim")
+Head --> Extrude(WallD + 0.12) Mat("Yellow") I("Trim")
+Framed --> Split(X) { 0.09: Frame | ~1: Glazing | 0.09: Frame }
+Shutter --> Extrude(WallD + 0.05) Mat("Blue") I("Door")
+Win(lo, h) --> Split(Y) { lo: Wall | 0.1: Sill | h: Framed | 0.16: Head | ~1: Wall }
+ShutWin(lo, h) --> Split(Y) { lo: Wall | 0.1: Sill | h: ShutRow | 0.16: Head | ~1: Wall }
+ShutRow --> Split(X) { 0.42: Shutter | ~1: Framed | 0.42: Shutter }
+// a front past Rich storey-metres has its windows in rows, under one head board: parts
+Bays(p, lo, h) --> when(Frontage * Storeys > Rich): Row(lo, h) | when(scope.x < 1.9): SlimBay(lo, h) | when(scope.x < p): Bay(lo, h) | else: Repeat(X, p) { Bay(lo, h) }
+Row(lo, h) --> Split(Y) { lo: Wall | h: RowWins | 0.16: Head | ~1: Wall }
+RowWins --> when(scope.x < 4.5): RowWin | else: Repeat(X, 4.5) { RowWin }
+RowWin --> Split(X) { ~1: Wall | 0.42: Shutter | 1.1: Glazing | 0.42: Shutter | ~1: Wall }
+SlimBay(lo, h) --> Split(X) { ~1: Wall | 0.8: Win(lo, h) | ~1: Wall }
+Bay(lo, h) --> 60% Split(X) { ~1: Wall | 1.84: ShutWin(lo, h) | ~1: Wall } | 40% Split(X) { ~1: Wall | 1: Win(lo, h) | ~1: Wall }
+GBays(p, lo, h) --> Split(Y) { PlinthH: Plinth | ~1: Bays(p, lo, h) }
+// a plank door between carved jambs, up a stone step, under a painted head
+Door(h) --> Split(X) { 0.24: Corner | ~1: DoorCol(h) | 0.24: Corner }
+DoorCol(h) --> Split(Y) { StepH: Step | h: DoorLeaf | 0.3: DoorHead | ~1: Wall }
+Step --> Extrude(WallD + 0.45) Mat("Stone") I("Plinth")
+DoorLeaf --> when(Frontage * Storeys > Rich): Extrude(WallD - 0.08) Leaf | else: Extrude(WallD - 0.08) Split(Y) { 0.3: Leaf | 0.09: Strap | ~1: Leaf | 0.09: Strap | 0.34: Leaf }
+Leaf --> Mat("Blue") I("Door")
+Strap --> Translate(0, 0, 0.03) Mat("Yellow") I("Door")
+// a hatch on a gable's boards, its scope a tenth behind their face
+Hatch --> Split(Y) { 0.12: Sill | ~1: DoorLeaf | 0.16: Head }
+DoorHead --> Extrude(WallD + 0.2) Mat("Yellow") I("Trim")
+Leaves(h) --> Split(X) { ~1: DoorLeaf | 0.1: Frame | ~1: DoorLeaf }
+
+// -- a shop: a carved counter, an opening, a woollen cloth on a slant, two shields over it --
+Shops(p) --> when(scope.x < p): ShopBay | else: Repeat(X, p) { ShopBay }
+ShopBay --> when(scope.x < 2.7): Shop | else: Split(X) { ~1: GWall | 2.5: Shop | ~1: GWall }
+Shop --> Split(Y) { PlinthH: Plinth | 0.35: Counter | 1.7: ShopGlazing | 0.18: Head | ~1: ClothWall }
+Counter --> Extrude(WallD + 0.42) Split(Y) { ~1: KnotSlab | 0.09: CounterTop }
+CounterTop --> Mat("White") I("Trim")
+ClothWall --> Extrude(WallD + 0.1) Split(Z) { WallD: BareWall | ~1: Cloths(scope.x) }
+Cloths(w) --> Split(X) { ~1: Cloth(w) | ~1: Shield(1, w, 0.27) | ~1: Shield(2, w, 0.73) }
+Cloth(w) --> Translate(-0.12, 0.2, -0.04) Rotate(0.9816, 0.1908, 0, 0) Size(w + 0.24, 0.05, 1.2)
+    Repeat(X, 0.42) { ClothBit }
+ClothBit --> when(split.i % 2 == 0): Mat("Red") I("Canopy") | else: Mat("White") I("Canopy")
+Shield(k, w, u) --> Translate(-k * scope.x, 0, 0) Size(2, 1, 1) Split(X) { 1: ShieldRim(w * u) | 1: ShieldFace(w * u) }
+ShieldRim(x) --> Mat("Yellow") Plate(x, 0.62, 0.02, 0.32, 0.18)
+ShieldFace(x) --> Translate(-1, 0, 0) Mat("Blue") Plate(x, 0.62, 0.08, 0.22, 0.14)
+
+// -- a gallery: a deck, carved posts, crossed boards under a rail; its scope is the space before the wall --
+Gallery --> Split(Y) { 0.16: Deck | ~1: GalRow }
+Deck --> Mat("Tar") I("Gallery")
+GalRow --> Split(Z) { ~1: NIL | 0.16: GalFront }
+GalFront --> Split(X) { ~1: GalBays | 0.16: GalPost }
+GalBays --> when(Frontage * Storeys > Rich): Repeat(X, 3.6) { GalBay } | when(scope.x < 2.2): GalBay | else: Repeat(X, 2.2) { GalBay }
+GalBay --> Split(X) { 0.16: GalPost | ~1: GalSide }
+GalPost --> Mat("Knots") I("Gallery")
+GalSide --> Split(Y) { 0.06: NIL | 0.72: GalCross | 0.1: GalRail | ~1: NIL | 0.14: GalBeam }
+GalRail --> Mat("Red") I("Gallery")
+GalBeam --> Mat("Yellow") I("Gallery")
+GalCross --> when(scope.x < 1.4): Crossed | when(Frontage * Storeys > Rich): Crossed | else: Repeat(X, 0.85) { Crossed }
+Crossed --> Split(X) { ~1: CrossUp(scope.x) | ~1: CrossDown(scope.x) }
+CrossUp(w) --> Mat("Yellow") Bar(0, 0, 0.05, w, scope.y, 0.051, 0.09, 0.06)
+CrossDown(w) --> Translate(-scope.x, 0, 0) Mat("Yellow") Bar(w, 0, 0.11, 0, scope.y, 0.111, 0.09, 0.06)
+
+// -- the yard side, and the eaves behind --
+RearInset(lo) --> Split(X) { WallD: NIL | ~1: RearIn(lo) | WallD: NIL }
+RearIn(lo) --> when(Frontage * Storeys > Rich): Translate(0, 0, -WallD) RearRow(lo)
+    | else: Translate(0, 0, -WallD) Bays(3.4, lo, 1.15)
+RearRow(lo) --> Split(Y) { lo: Wall | 1.15: RearWins | ~1: Wall }
+RearWins --> Repeat(X, 4.5) { RearWin }
+RearWin --> Split(X) { ~1: Wall | 1.1: Glazing | ~1: Wall }
+RearEave --> Split(X) { WallD: NIL | ~1: PartyIn | WallD: NIL }
+
+// -- roofs: split scales, or turf --
+Scales --> Mat("Scales") I("Roof")
+Turfed --> Mat("Turf") I("Roof")
+GableWall --> I("Wall")
+RidgeBar(w, d, r) --> Translate(-scope.x, 0, 0) Mat("Knots") Bar(0.07, r * d / 2, d / 2, w - 0.07, r * d / 2 + 0.001, d / 2, 0.2, 0.24)

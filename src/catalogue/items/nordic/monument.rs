@@ -1,32 +1,24 @@
-//! Owner Rune-Stone - the Nordic identity monument (#975).
-//!
-//! A raised standing stone on a packed cairn: the room owner's portrait is set
-//! into the face inside a carved timber knotwork border, with two smaller
-//! guardian stones flanking it and an iron fire-bowl at its foot. The memorial
-//! stone a family raises by the road, with the face it commemorates on it.
-//!
-//! See [`civic::monument`](crate::catalogue::items::civic::monument) for the
-//! rules this family shares.
+//! Owner Rune-Stone - the Nordic theme's monument. The owner's portrait on a
+//! raised stone, a red serpent wound round it with its rune letters, under a
+//! small gabled roof of scales whose beasts keep the rain and worse off it.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
+use std::f32::consts::{FRAC_PI_2, PI};
+
+use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
-    cuboid_tapered, cylinder_tapered, footing, glow, id_quat, nest, pfp_panel, prim, quat_z, solid,
+    attach, battered, carried, cushion, firm, footing, id_quat, jitter, nest, pfp_panel, quat_y,
+    slab, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    FIRE_ORANGE, IRON_DARK, STONE_COLD, STONE_GREY, WOOD_DARK, iron, rough_stone, stone, timber,
-};
-
-// The slab is `rough_stone` rather than dressed `stone`: a raised memorial is
-// a split boulder, not masonry, and the rougher surface is also the paler of
-// the two - which matters because the border, the field and a blank panel are
-// all dark, and the whole monument was reading as one unlit mass.
-
-const PANEL: f32 = 1.7;
-const PANEL_Y: f32 = 3.15;
+use super::arms::fire_bowl;
+use super::beasts::{HONEYED, bird};
+use super::carving::{Braid, Carving, ribbon};
+use super::coats::Coat;
+use super::green::grass;
+use super::roofs::Gable;
 
 pub struct NordicMonument;
 
@@ -38,7 +30,7 @@ impl CatalogueEntry for NordicMonument {
         "Owner Rune-Stone"
     }
     fn description(&self) -> &'static str {
-        "Raised standing stone in a knotwork border, carrying the room owner's likeness."
+        "The owner's portrait on a raised stone, in the coils of a red rune serpent under a small beast-gabled roof."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Monument
@@ -57,138 +49,244 @@ impl CatalogueEntry for NordicMonument {
     }
 }
 
-fn build_tree(did: &str) -> Generator {
-    // Packed cairn - the root, flat, so the leaning guardian stones above
-    // cannot spin anything.
-    let cairn = prim(
-        solid(cuboid_tapered(
-            [3.8, 0.5, 2.2],
-            0.18,
-            rough_stone(STONE_COLD),
-        )),
-        [0.0, 0.25, 0.0],
-        id_quat(),
-    );
+/// The portrait's side and its middle's height, and the stone's front.
+const PANEL: f32 = 1.55;
+const MIDDLE: f32 = 2.42;
+const FRONT: f32 = -0.30;
 
-    // The stone itself: wide, slightly tapered, with a rounded shoulder - the
-    // silhouette that says rune-stone rather than slab.
-    let slab = prim(
-        solid(cuboid_tapered(
-            [2.5, 4.4, 0.6],
-            0.16,
-            rough_stone(STONE_GREY),
-        )),
-        [0.0, 2.7, 0.1],
-        id_quat(),
-    );
-
-    let mut parts = vec![nest(slab, face(did)), fire_bowl()];
-    for sx in [-1.0_f32, 1.0] {
-        parts.push(guardian(sx * 1.55, sx * 0.14));
-    }
-    // Buried footing under the cairn. `nest` rebases it out of the ground
-    // frame into the cairn's local one.
-    parts.push(footing(3.8, 2.2, [0.0, 0.0], 2.7));
-    nest(cairn, parts)
-}
-
-/// The carved face: knotwork border, the portrait, and a painted rune band.
+/// The stone's face: the dark ground of the portrait, its frame, and the
+/// serpent with its letters.
 fn face(did: &str) -> Vec<Generator> {
-    let z = -0.24;
-    let bar = 0.18;
-    let mut out = vec![
-        // Sunk field - the backing the portrait is carved into, and what
-        // stops the stone being see-through from behind.
-        prim(
-            solid(cuboid_tapered(
-                [PANEL + 0.16, PANEL + 0.16, 0.1],
-                0.0,
-                stone([0.66, 0.65, 0.62]),
-            )),
-            [0.0, PANEL_Y, z + 0.06],
-            id_quat(),
-        ),
-        pfp_panel(did, PANEL, [0.0, PANEL_Y, z]),
-        // Rune band across the foot of the stone.
-        prim(
-            solid(cuboid_tapered([2.0, 0.3, 0.1], 0.0, timber(WOOD_DARK))),
-            [0.0, PANEL_Y - PANEL * 0.5 - 0.5, z - 0.02],
-            id_quat(),
-        ),
-    ];
-    // Knotwork border - four carved timber bars around the field.
-    for sx in [-1.0_f32, 1.0] {
-        out.push(prim(
-            solid(cuboid_tapered(
-                [bar, PANEL + bar * 2.0, 0.14],
-                0.0,
-                timber(WOOD_DARK),
-            )),
-            [sx * (PANEL + bar) * 0.5, PANEL_Y, z - 0.03],
-            id_quat(),
-        ));
-    }
-    for sy in [-1.0_f32, 1.0] {
-        out.push(prim(
-            solid(cuboid_tapered([PANEL, bar, 0.14], 0.0, timber(WOOD_DARK))),
-            [0.0, PANEL_Y + sy * (PANEL + bar) * 0.5, z - 0.03],
-            id_quat(),
-        ));
-    }
-    out
-}
-
-/// A smaller stone leaning at the base. The lean is on the leaf, never on a
-/// parent: a tilted sub-root would spin everything above it.
-fn guardian(x: f32, lean: f32) -> Generator {
-    prim(
-        solid(cuboid_tapered(
-            [0.7, 1.7, 0.4],
-            0.3,
-            rough_stone(STONE_GREY),
+    let z = FRONT - 0.04;
+    let mut parts = vec![
+        firm(slab(
+            [PANEL + 0.14, PANEL + 0.14, 0.10],
+            [0.0, MIDDLE, z + 0.03],
+            Coat::Black,
         )),
-        [x, 1.35, -0.35],
-        quat_z(lean),
-    )
+        pfp_panel(did, PANEL, [0.0, MIDDLE, z - 0.045]),
+    ];
+    let half = PANEL / 2.0;
+    let mut frame = Carving::new();
+    for e in [-1.0, 1.0] {
+        let far = e * (half + 0.045);
+        frame.bar(
+            Coat::Yellow,
+            [far, MIDDLE - half - 0.09, z - 0.04],
+            [far, MIDDLE + half + 0.09, z - 0.04],
+            [0.09, 0.09],
+        );
+        frame.bar(
+            Coat::Yellow,
+            [-half, MIDDLE + far, z - 0.036],
+            [half, MIDDLE + far, z - 0.036],
+            [0.09, 0.09],
+        );
+    }
+    // The serpent: round the portrait from its tail at the left foot to its
+    // head at the right, a body broad enough for letters.
+    let (wide, tall) = (half + 0.27, half + 0.28);
+    let path: Vec<[f32; 2]> = [
+        [0.62, -1.02],
+        [0.94, -0.86],
+        [1.0, -0.40],
+        [1.0, 0.30],
+        [0.97, 0.74],
+        [0.70, 1.0],
+        [0.25, 1.05],
+        [-0.25, 1.05],
+        [-0.70, 1.0],
+        [-0.97, 0.74],
+        [-1.0, 0.30],
+        [-1.0, -0.40],
+        [-0.94, -0.86],
+        [-0.62, -1.02],
+    ]
+    .map(|[x, y]| [x * wide, MIDDLE + y * tall])
+    .to_vec();
+    let body: Vec<[f32; 3]> = path.iter().map(|[x, y]| [*x, *y, 0.0]).collect();
+    parts.push(ribbon(&body, FRONT, [0.135, 0.055], Coat::Red));
+    frame.runes(
+        Coat::Chalk,
+        "hiar:uarTaZ:sa:Tis:lantit:a",
+        &path[1..13],
+        FRONT - 0.060,
+        [0.19, 0.024],
+    );
+    // Neck and head cross under the portrait, the tail's tip beneath them.
+    let foot = MIDDLE - tall;
+    parts.push(ribbon(
+        &[
+            [-0.62 * wide, foot - 0.02, 0.0],
+            [-0.25, foot - 0.07, 0.03],
+            [0.10, foot - 0.18, 0.05],
+            [0.34, foot - 0.14, 0.05],
+            [0.50, foot - 0.22, 0.05],
+        ],
+        FRONT,
+        [0.125, 0.065],
+        Coat::Red,
+    ));
+    parts.push(ribbon(
+        &[
+            [0.62 * wide, foot - 0.02, 0.0],
+            [0.25, foot - 0.02, 0.0],
+            [-0.05, foot - 0.26, 0.0],
+            [-0.34, foot - 0.30, 0.0],
+        ],
+        FRONT,
+        [0.075, 0.050],
+        Coat::Red,
+    ));
+    frame.plate(
+        Coat::Chalk,
+        [0.42, foot - 0.13, FRONT - 0.14],
+        [0.045, 0.035],
+        0.03,
+    );
+    frame.plate(
+        Coat::Black,
+        [0.42, foot - 0.13, FRONT - 0.155],
+        [0.020, 0.020],
+        0.03,
+    );
+    parts.push(frame.at([0.0; 3], id_quat()));
+    parts
 }
 
-/// Iron fire-bowl on a tripod at the stone's foot - for the granite, which
-/// goes flat at dusk; the portrait is unlit and reads on its own.
-fn fire_bowl() -> Generator {
-    let legs = prim(
-        solid(cylinder_tapered(0.26, 0.7, 8, 0.5, iron(IRON_DARK))),
-        [0.0, 0.85, -0.95],
+/// The roof on its two carved posts.
+fn shelter() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    for e in [-1.0, 1.0] {
+        let x = e * 1.52;
+        parts.push(firm(slab(
+            [0.26, 3.75, 0.30],
+            [x, 0.40 + 1.80, 0.08],
+            Coat::DarkKnots,
+        )));
+        parts.push(firm(worn(
+            [0.46, 0.34, 0.52],
+            0.05,
+            [x, 0.48, 0.08],
+            Coat::Granite,
+        )));
+    }
+    parts.push(firm(slab([3.7, 0.30, 0.36], [0.0, 4.02, 0.08], Coat::Red)));
+    for e in [-1.0, 1.0] {
+        parts.extend(
+            Braid {
+                from: [e * 1.72, 4.02, -0.115],
+                to: [0.0, 4.02, -0.115],
+                face: [0.0, 0.0, -1.0],
+                swing: 0.085,
+                cord: 0.030,
+                waves: 2.5,
+            }
+            .of(&[Coat::Yellow, Coat::Chalk]),
+        );
+    }
+    // Plates over the posts, front to back, bear the roof.
+    for e in [-1.0, 1.0] {
+        parts.push(slab(
+            [0.22, 0.26, 1.56],
+            [e * 1.52, 4.07, 0.06],
+            Coat::Knots,
+        ));
+    }
+    let roof = Gable {
+        ridge: [-0.08, 5.55, 0.0],
+        long: 1.55,
+        run: 2.05,
+        fall: 1.62,
+        keel: 0.0,
+        courses: 4,
+        thick: 0.07,
+        kick: 0.12,
+        coat: Coat::Scales,
+    };
+    let mut over = roof.slopes();
+    over.push(roof.beam(0.075, 0.12, 0.05, Coat::Red));
+    for e in [-1.0, 1.0] {
+        over.push(roof.wall(e, 0.34, 0.10, Coat::Staves(0.16)));
+    }
+    over.extend(roof.barge(
+        1.0,
+        0.25,
+        0.48,
+        Coat::Red,
+        &[Coat::Yellow, Coat::Chalk],
+        Some((0.72, HONEYED)),
+    ));
+    over.extend(roof.barge(-1.0, 0.22, 0.30, Coat::Red, &[], None));
+    parts.extend(carried(over, [0.0; 3], quat_y(FRAC_PI_2), 1.0));
+    parts
+}
+
+fn build_tree(did: &str) -> Generator {
+    let mound = firm(cushion(
+        [2.05, 0.46, 1.25],
+        [0.4, 0.5],
+        [8, 28],
+        [0.0, 0.0, 0.0],
+        Coat::Turf,
+    ));
+    let mut parts = vec![firm(battered(
+        [2.62, 3.72, 0.60],
+        [0.0, 0.15, 0.0],
+        [0.06, 0.0],
+        0.09,
+        Coat::Granite,
+    ))];
+    parts.extend(face(did));
+    parts.extend(shelter());
+    // Its back is carved as well: two serpents knotted round a cross.
+    parts.extend(carried(
+        super::rune_stones::reverse(),
+        [0.0, -0.45, 0.062],
         id_quat(),
-    );
-    nest(
-        legs,
-        vec![
-            prim(
-                solid(cylinder_tapered(0.42, 0.26, 12, 0.4, iron(IRON_DARK))),
-                [0.0, 1.28, -0.95],
-                id_quat(),
-            ),
-            lit(
-                prim(
-                    cuboid_tapered([0.42, 0.3, 0.42], 0.6, glow(FIRE_ORANGE, 2.4)),
-                    [0.0, 1.44, -0.95],
-                    id_quat(),
-                ),
-                Lamp::Flame { over: 1.4 },
-            ),
-        ],
-    )
+        1.0,
+    ));
+
+    parts.extend(fire_bowl(
+        [-1.62, 0.26, -0.98],
+        0.72,
+        Lamp::Flame { over: 0.9 },
+    ));
+    parts.extend(bird([1.22, 0.42, -0.62], PI * 0.75, 0.80, false));
+    for (i, [x, z, r]) in [
+        [-1.75, 0.55, 0.30],
+        [1.72, -0.72, 0.27],
+        [1.30, 0.85, 0.24],
+        [-0.6, 0.95, 0.22],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        parts.push(firm(cushion(
+            [r, r * 0.85, r * 0.8],
+            [0.7; 2],
+            [7, 11],
+            [x, 0.42 - 0.05 * i as f32, z],
+            Coat::Granite,
+        )));
+    }
+    let tufts: Vec<_> = (0..14)
+        .map(|i| {
+            let x = 1.75 * (2.0 * (i as f32 + 0.5) / 14.0 - 1.0);
+            let z = if i % 2 == 0 { -0.72 } else { 0.75 } + 0.16 * jitter(i, 2);
+            [x, 0.40, z]
+        })
+        .collect();
+    parts.extend(grass(&tufts, 0.24, 17));
+    let mut stone = nest(mound, parts);
+    attach(&mut stone, footing(3.3, 1.7, [0.0, 0.0], 2.7));
+    stone
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::util::{assert_owner_panel, assert_sanitize_stable};
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&NordicMonument.build("did:plc:test"), "nordic_monument");
-    }
+    use crate::catalogue::items::util::assert_owner_panel;
 
     #[test]
     fn carries_exactly_one_square_owner_panel() {

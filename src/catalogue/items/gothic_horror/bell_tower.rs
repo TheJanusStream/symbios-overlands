@@ -1,22 +1,34 @@
-//! Bell tower - a Gothic-Horror secondary. A tall dark stone campanile with
-//! louvered belfry openings, a hung bronze bell, a lit lancet low on the shaft
-//! and a steep pinnacle. A cold wind keens through it. Its window is emissive
-//! trim the ruin pass can darken.
-//!
-//! Primitive-built; authored in one flat ground-relative frame via
-//! [`assemble`], which reparents every piece under the base.
+//! Bell Tower - a thin campanile that stands alone: a door, one lancet over
+//! another, a pale dial whose hands stand at three to midnight, and over it
+//! an open lantern stage where the bell hangs and stirs in the wind. The lead
+//! spire has settled out of true.
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
 
+use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, cylinder_tapered, footing, id_quat, prim, quat_x, solid, sphere,
-    torus, with_cut,
+    attach, battered, drum, firm, footing, id_quat, nest, quat_mul, quat_x, quat_y, quat_z, slab,
+    thrown, turned, turning, windblown, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{IRON_BLACK, STONE_DARK, fx, iron, lancet, pointed_arch, spire, stone};
+use super::coats::Coat;
+use super::fx;
+use super::haunts::{ivy, lantern, raven, spout};
+use super::ironwork::cross;
+use super::stonework::{Portal, Window, arcade, door_leaf, face, parapet, pinnacle, spire};
+use super::tracery::{Arch, P, Tracery, moved, ring};
+
+/// The floor inside, half the shaft's width, and the heads of its stages.
+const FLOOR: f32 = 0.55;
+const H: f32 = 1.32;
+const FIRST: f32 = 4.2;
+const SECOND: f32 = 8.9;
+const BELFRY: f32 = 12.3;
+/// The axle the bell hangs from.
+const AXLE: f32 = 11.35;
 
 pub struct BellTower;
 
@@ -28,7 +40,7 @@ impl CatalogueEntry for BellTower {
         "Bell Tower"
     }
     fn description(&self) -> &'static str {
-        "Dark stone campanile with louvered belfry, a hung bronze bell and a steep pinnacle."
+        "Thin stone campanile: a pale dial, an open stage where the bronze bell stirs in the wind, a crooked lead spire."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -59,154 +71,345 @@ impl CatalogueEntry for BellTower {
     }
 }
 
-fn build_tree() -> Generator {
-    let base_h = 0.7_f32;
-    let floor_y = 9.0_f32; // belfry floor (top of the solid shaft)
-    let belfry_h = 2.6_f32; // open belfry stage
-    let cornice_y = floor_y + belfry_h;
-    let shaft_h = floor_y - base_h;
-    let st = || stone(STONE_DARK);
-    let bronze = || iron([0.46, 0.34, 0.16]);
-
-    let mut prims = vec![
-        // Stepped stone base - the root.
-        prim(
-            solid(cuboid_tapered([3.8, base_h, 3.8], 0.0, st())),
-            [0.0, base_h * 0.5, 0.0],
-            id_quat(),
-        ),
-    ];
-    prims.push(footing(3.8, 3.8, [0.0, 0.0], 5.0));
-    // Plinth step.
-    prims.push(prim(
-        solid(cuboid_tapered([3.2, 0.4, 3.2], 0.0, st())),
-        [0.0, base_h + 0.2, 0.0],
-        id_quat(),
-    ));
-
-    // Solid stone shaft up to the belfry floor.
-    prims.push(prim(
-        solid(cuboid_tapered([2.8, shaft_h, 2.8], 0.03, st())),
-        [0.0, base_h + shaft_h * 0.5, 0.0],
-        id_quat(),
-    ));
-
-    // Corner colonnettes (clasping buttress shafts) up the edges.
-    for (sx, sz) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-        prims.push(prim(
-            solid(cylinder_tapered(0.16, shaft_h, 8, 0.02, st())),
-            [sx * 1.45, base_h + shaft_h * 0.5, sz * 1.45],
-            id_quat(),
-        ));
+/// The dial: a pale round of glass with twelve strokes and two hands.
+fn dial() -> Tracery {
+    const R: f32 = 0.70;
+    let mut t = Tracery::new();
+    t.plate(Coat::Moon, &ring([0.0; 2], R, 20), -0.03);
+    t.roll(Coat::Trim, &ring([0.0; 2], R, 20), 0.13, -0.05, true);
+    t.bars(
+        Coat::Iron,
+        &ring([0.0; 2], R * 0.52, 12),
+        [0.02, 0.02],
+        -0.045,
+        true,
+    );
+    let mut stroke = Tracery::new();
+    stroke.block(Coat::Iron, [0.045, 0.17, 0.02], [0.0, R * 0.74, -0.045]);
+    let stroke = t.motif(stroke);
+    for k in 0..12 {
+        t.set(stroke, [0.0; 3], quat_z(k as f32 * PI / 6.0));
     }
-
-    // String courses banding the shaft.
-    for y in [5.2_f32, 7.6] {
-        prims.push(prim(
-            solid(cuboid_tapered([3.0, 0.22, 3.0], 0.0, st())),
-            [0.0, y, 0.0],
-            id_quat(),
-        ));
+    for (long, w, z, minutes) in [
+        (0.36, 0.075, -0.066, 57.0 / 5.0),
+        (0.56, 0.052, -0.082, 57.0),
+    ] {
+        let whole = if minutes > 12.0 { 60.0 } else { 12.0 };
+        let mut hand = Tracery::new();
+        let blade: Vec<P> = vec![
+            [-w * 0.3, -0.12],
+            [w * 0.3, -0.12],
+            [w * 0.5, long * 0.62],
+            [0.0, long],
+            [-w * 0.5, long * 0.62],
+        ];
+        hand.plate(Coat::Iron, &blade, z);
+        // Past twelve is toward -X on a face that looks at -Z.
+        t.add(hand, [0.0; 3], quat_z(minutes / whole * 2.0 * PI));
     }
-
-    // Lit lancet low on the -Z hero face.
-    prims.extend(lancet(0.0, base_h + 1.7, -1.42, 0.42, 1.7, 2.0));
-
-    // ---- Open belfry stage: corner piers framing a visible hung bell. ----
-    // Belfry floor slab.
-    prims.push(prim(
-        solid(cuboid_tapered([2.8, 0.25, 2.8], 0.0, st())),
-        [0.0, floor_y + 0.12, 0.0],
-        id_quat(),
-    ));
-    // Four corner piers.
-    for (sx, sz) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.55, belfry_h, 0.55], 0.0, st())),
-            [sx * 1.12, floor_y + belfry_h * 0.5, sz * 1.12],
-            id_quat(),
-        ));
-    }
-    // Pointed-arch heads over the front (-Z) and back (+Z) openings.
-    for nz in [-1.0_f32, 1.0] {
-        prims.extend(pointed_arch(
-            [0.0, floor_y + 0.95, nz * 1.18],
-            0.82,
-            0.11,
-            st(),
-        ));
-    }
-    // Hung bronze bell in the open centre, visible through every arch.
-    {
-        let by = floor_y + belfry_h * 0.46;
-        // Yoke beam across the belfry, carried on the piers.
-        prims.push(prim(
-            solid(cuboid_tapered([2.4, 0.2, 0.24], 0.0, iron(IRON_BLACK))),
-            [0.0, floor_y + belfry_h * 0.92, 0.0],
-            id_quat(),
-        ));
-        // Headstock + hanger strap.
-        prims.push(prim(
-            solid(cuboid_tapered([0.46, 0.24, 0.24], 0.0, bronze())),
-            [0.0, by + 0.62, 0.0],
-            id_quat(),
-        ));
-        // Bell skirt (flared frustum, mouth down).
-        prims.push(prim(
-            solid(cylinder_tapered(0.5, 0.9, 16, 0.42, bronze())),
-            [0.0, by, 0.0],
-            id_quat(),
-        ));
-        // Domed crown.
-        prims.push(prim(
-            solid(with_cut(
-                sphere(0.31, 6, bronze()),
-                [0.0, 1.0],
-                [0.5, 1.0],
-                0.0,
-            )),
-            [0.0, by + 0.45, 0.0],
-            id_quat(),
-        ));
-        // Sound-bow mouth ring.
-        prims.push(prim(
-            solid(torus(0.06, 0.49, bronze())),
-            [0.0, by - 0.45, 0.0],
-            quat_x(FRAC_PI_2),
-        ));
-    }
-
-    // Belfry cornice.
-    prims.push(prim(
-        solid(cuboid_tapered([2.9, 0.3, 2.9], 0.0, st())),
-        [0.0, cornice_y + 0.12, 0.0],
-        id_quat(),
-    ));
-
-    // Tall broach spire + four corner pinnacles.
-    prims.extend(spire([0.0, cornice_y + 0.27, 0.0], 1.45, 4.4, st()));
-    for (sx, sz) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-        prims.extend(spire(
-            [sx * 1.12, cornice_y + 0.27, sz * 1.12],
-            0.3,
-            1.5,
-            st(),
-        ));
-    }
-
-    let mut root = assemble(prims);
-    // Signature life: a cold wind keening through the belfry.
-    root.audio = fx::cold_wind();
-    root
+    t
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&BellTower.build(""), "bell_tower");
+/// The shaft up to the belfry's floor.
+fn shaft() -> Tracery {
+    let mut t = Tracery::new();
+    t.solid(
+        Coat::Dark,
+        [2.0 * H - 0.9, SECOND, 2.0 * H - 0.9],
+        [0.0, SECOND / 2.0, 0.0],
+    );
+    let portal = Portal {
+        arch: Arch {
+            half: 0.80,
+            spring: 1.45,
+            sharp: 1.1,
+        },
+        steps: 2,
+        inward: 0.13,
+        back: 0.16,
+    };
+    let (mouth, deep) = portal.mouth();
+    let mut front = Tracery::new();
+    let wall = [[-H, FLOOR], [H, FLOOR], [H, FIRST], [-H, FIRST]];
+    let sill = [0.0, FLOOR];
+    front.pierced(
+        Coat::Stone,
+        &wall,
+        &[moved(&portal.arch.opening(0.012, 6), sill)],
+        0.0,
+    );
+    front.add(portal.orders(), [0.0, FLOOR, 0.0], id_quat());
+    for e in [-1.0, 1.0] {
+        front.add(
+            door_leaf(mouth, -e),
+            [e * mouth.half, FLOOR, deep + 0.05],
+            id_quat(),
+        );
     }
+    t.add(front, [0.0, 0.0, -H], id_quat());
+    let low = Window {
+        arch: Arch {
+            half: 0.30,
+            spring: 3.0,
+            sharp: 1.25,
+        },
+        sill: 1.7,
+        lights: 1,
+        deep: 0.18,
+        glass: Some([Coat::Cobalt, Coat::Ruby]),
+    };
+    let low = t.motif(face(H, [FLOOR, FIRST], &[(0.0, low)]));
+    let high = Window {
+        arch: Arch {
+            half: 0.30,
+            spring: 5.95,
+            sharp: 1.25,
+        },
+        sill: 4.75,
+        lights: 1,
+        deep: 0.18,
+        glass: Some([Coat::Ruby, Coat::Amber]),
+    };
+    let mut stage = face(H, [FIRST, SECOND], &[(-0.47, high), (0.47, high)]);
+    stage.add(dial(), [0.0, 7.62, 0.0], id_quat());
+    stage.block(Coat::Trim, [2.0 * H + 0.12, 0.17, 0.26], [0.0, FIRST, 0.02]);
+    stage.add(
+        arcade(2.0 * H - 0.5, 6, 0.30),
+        [0.0, SECOND - 0.32, 0.0],
+        id_quat(),
+    );
+    stage.block(
+        Coat::Trim,
+        [2.0 * H + 0.30, 0.20, 0.36],
+        [0.0, SECOND + 0.06, 0.02],
+    );
+    let stage = t.motif(stage);
+    for k in 0..4 {
+        let turn = quat_y(k as f32 * FRAC_PI_2);
+        let at = turned(turn, [0.0, 0.0, -H]);
+        if k > 0 {
+            t.set(low, at, turn);
+        }
+        t.set(stage, at, turn);
+    }
+    // The corners: piers that come in twice on their way up.
+    let mut pier = Tracery::new();
+    for (foot, top, w) in [(0.0, 3.6, 0.72), (3.6, 7.2, 0.58), (7.2, SECOND, 0.46)] {
+        pier.block(
+            Coat::Stone,
+            [w, top - foot, w],
+            [0.0, (top + foot) / 2.0, 0.0],
+        );
+        if top < SECOND {
+            pier.spike(
+                Coat::Trim,
+                [w + 0.10, 0.30, w + 0.10],
+                [0.0, top - 0.05, 0.0],
+                id_quat(),
+                0.38,
+            );
+        }
+    }
+    pier.block(Coat::Trim, [0.84, 0.20, 0.84], [0.0, FLOOR + 0.35, 0.0]);
+    let pier = t.motif(pier);
+    for [x, z] in [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]] {
+        t.set(pier, [x * (H - 0.06), 0.0, z * (H - 0.06)], id_quat());
+    }
+    t
+}
+
+/// The open stage, its parapet and the spire.
+fn head() -> Tracery {
+    let mut t = Tracery::new();
+    t.solid(
+        Coat::Flags,
+        [2.0 * H + 0.1, 0.26, 2.0 * H + 0.1],
+        [0.0, SECOND + 0.07, 0.0],
+    );
+    let arch = Arch {
+        half: 0.80,
+        spring: SECOND + 1.75,
+        sharp: 1.1,
+    };
+    let mut side = Tracery::new();
+    let foot = SECOND + 0.18;
+    let wall = [[-H, foot], [H, foot], [H, BELFRY], [-H, BELFRY]];
+    let hole = arch.opening(SECOND + 0.62, 6);
+    side.wall(Coat::Stone, &wall, &[hole], [0.0, 0.30]);
+    side.roll(Coat::Trim, &arch.inset(-0.05).head(6), 0.10, 0.0, false);
+    side.block(Coat::Trim, [1.86, 0.12, 0.42], [0.0, SECOND + 0.60, 0.13]);
+    // Cusps in the arch's head.
+    let edge = arch.inset(0.03);
+    let mut cusps = Tracery::new();
+    let foils = super::tracery::foil([0.0, arch.spring + 0.42], 0.80, 3, 4, FRAC_PI_2);
+    cusps.bars(Coat::Trim, &foils, [0.07, 0.10], 0.14, true);
+    cusps.bars(Coat::Trim, &edge.head(5), [0.07, 0.12], 0.14, false);
+    side.add(cusps, [0.0; 3], id_quat());
+    side.add(
+        arcade(2.0 * H - 0.3, 6, 0.26),
+        [0.0, BELFRY - 0.28, 0.0],
+        id_quat(),
+    );
+    side.block(
+        Coat::Trim,
+        [2.0 * H + 0.26, 0.18, 0.34],
+        [0.0, BELFRY + 0.05, 0.02],
+    );
+    side.add(
+        parapet(2.0 * H - 0.36, 4, 0.52),
+        [0.0, BELFRY + 0.12, -0.04],
+        id_quat(),
+    );
+    let side = t.motif(side);
+    let corner = t.motif(pinnacle(0.44, 2.7));
+    for k in 0..4 {
+        let turn = quat_y(k as f32 * FRAC_PI_2);
+        t.set(side, turned(turn, [0.0, 0.0, -H]), turn);
+        let at = turned(turn, [-H + 0.06, 0.0, -H + 0.06]);
+        t.block(
+            Coat::Stone,
+            [0.44, BELFRY - foot, 0.44],
+            [at[0], (BELFRY + foot) / 2.0, at[2]],
+        );
+        t.set(corner, [at[0], BELFRY + 0.10, at[2]], id_quat());
+    }
+    // The two beams the bell's axle lies on.
+    for z in [-0.78, 0.78] {
+        t.block(Coat::Oak(0.12), [2.24, 0.16, 0.13], [0.0, AXLE - 0.12, z]);
+    }
+    t.solid(
+        Coat::Lead,
+        [2.0 * H - 0.1, 0.20, 2.0 * H - 0.1],
+        [0.0, BELFRY + 0.085, 0.0],
+    );
+    let mut top = Tracery::new();
+    top.add(spire(Coat::Lead, 1.80, 5.6, 6), [0.0; 3], id_quat());
+    top.add(cross(1.1), [0.0, 5.45, 0.0], quat_y(0.3));
+    t.add(
+        top,
+        [0.0, BELFRY + 0.08, 0.0],
+        quat_mul(quat_z(-0.040), quat_x(0.022)),
+    );
+    t
+}
+
+/// The bell on its headstock, which stirs in the wind.
+fn bell() -> Generator {
+    let hub = slab([0.24, 0.24, 1.34], [0.0, AXLE, 0.0], Coat::Oak(0.12));
+    let y = AXLE - 1.12;
+    let skin = [
+        (0.50, 0.0),
+        (0.575, 0.02),
+        (0.545, 0.09),
+        (0.455, 0.24),
+        (0.390, 0.46),
+        (0.360, 0.72),
+        (0.290, 0.88),
+        (0.110, 0.95),
+        (0.02, 0.96),
+        (0.02, 0.86),
+        (0.24, 0.80),
+        (0.33, 0.50),
+        (0.40, 0.22),
+        (0.50, 0.0),
+    ];
+    let mut parts = vec![
+        thrown(&skin, 22, [0.0, y, 0.0], Coat::Bronze),
+        drum(0.05, 0.62, 8, [0.0, y + 0.36, 0.0], Coat::Iron),
+        thrown(
+            &[
+                (0.0, 0.0),
+                (0.09, 0.05),
+                (0.10, 0.11),
+                (0.05, 0.20),
+                (0.0, 0.22),
+            ],
+            10,
+            [0.0, y - 0.10, 0.0],
+            Coat::Iron,
+        ),
+    ];
+    let mut straps = Tracery::new();
+    for z in [-0.13, 0.13] {
+        straps.block(Coat::Iron, [0.30, 0.44, 0.06], [0.0, AXLE - 0.06, z]);
+    }
+    straps.block(Coat::Iron, [0.10, 0.10, 1.70], [0.0, AXLE, 0.0]);
+    parts.push(straps.at([0.0; 3]));
+    turning(hub, [0.0, 0.0, 1.0], windblown(9.0), parts)
+}
+
+fn build_tree() -> Generator {
+    let plinth = firm(battered(
+        [3.75, 0.95, 3.75],
+        [0.0, -0.40, 0.0],
+        [0.05; 2],
+        0.08,
+        Coat::Rubble,
+    ));
+    let mut parts = vec![
+        shaft().at([0.0; 3]),
+        head().at([0.0; 3]),
+        bell(),
+        firm(worn(
+            [1.9, 0.34, 0.75],
+            0.04,
+            [0.0, 0.19, -2.10],
+            Coat::Flags,
+        )),
+    ];
+    for k in 0..4 {
+        let turn = PI / 4.0 + k as f32 * FRAC_PI_2;
+        let [x, _, z] = turned(quat_y(turn), [0.0, 0.0, -1.80]);
+        parts.extend(spout([x, SECOND + 0.02, z], turn, 0.85));
+    }
+    // A lantern by the door, one on the belfry's floor under the bell.
+    let at = [0.0, 3.15, -H - 0.46];
+    parts.extend(lantern(
+        at,
+        0.62,
+        Coat::Candle,
+        Some(Lamp::Flame { over: 2.8 }),
+    ));
+    let mut arm = Tracery::new();
+    arm.strut(
+        Coat::Iron,
+        [0.0, 0.40, 0.50],
+        [0.0, 0.40, -0.05],
+        [0.035, 0.045],
+        0.0,
+        0.0,
+    );
+    arm.strut(
+        Coat::Iron,
+        [0.0, 0.72, 0.50],
+        [0.0, 0.41, 0.04],
+        [0.025, 0.025],
+        0.0,
+        0.0,
+    );
+    arm.block(Coat::Iron, [0.025, 0.24, 0.025], [0.0, 0.30, 0.0]);
+    parts.push(arm.at(at));
+    let glim = [0.0, SECOND + 0.385, 0.0];
+    parts.extend(lantern(
+        glim,
+        0.56,
+        Coat::Candle,
+        Some(Lamp::Flame { over: 1.6 }),
+    ));
+    let climb: [&[P]; 2] = [
+        &[
+            [1.45, 0.3],
+            [1.30, 1.8],
+            [1.50, 3.4],
+            [1.20, 4.9],
+            [1.35, 6.4],
+        ],
+        &[[1.30, 2.6], [0.95, 3.7], [0.70, 4.5]],
+    ];
+    parts.push(ivy(&climb, 0.20, 0.20, 4.2).at([0.0, 0.0, -H - 0.36]));
+    parts.extend(raven([-0.35, SECOND + 0.655, -H + 0.02], 0.7, 1.1));
+    let mut tower = nest(plinth, parts);
+    attach(&mut tower, footing(3.7, 3.7, [0.0, 0.0], 5.0));
+    tower.audio = fx::cold_wind();
+    tower
 }

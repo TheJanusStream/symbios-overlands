@@ -1,23 +1,32 @@
-//! Well house - a Medieval secondary. The village draw-well: a round
-//! fieldstone kerb over dark water, four oak posts under a steep thatched
-//! gable canopy, a windlass roller with an iron crank winding a rope down to
-//! a hanging bucket, and a second pail resting on the coping. The gathering
-//! point of the square.
+//! Well house - a Medieval secondary building. A round kerb of field stones
+//! under a little red roof: oak posts with curved knees, a windlass with its
+//! rope and bucket over the dark water, a gilded star at the gable.
+
+use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::catalogue::items::fx::WaterDrip;
-use crate::catalogue::items::nordic::gable_roof;
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, cuboid_tapered_xz, cylinder_tapered, footing_disc, id_quat, prim,
-    quat_x, solid,
+    boss, carried, cut_round, disc, drum, firm, footing_disc, hoop, id_quat, limb, nest, plus,
+    quat_y, quat_z, slab, tipped,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::{Fp, Fp3, Generator, SovereignMaterialSettings};
+use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    IRON_DARK, STONE_GREY, THATCH_STRAW, WOOD_DARK, WOOD_OAK, iron, rough_stone, stone, thatch,
-    timber,
-};
+use super::carpentry::{Roof, beam, finial, knee};
+use super::coats::Coat;
+use super::heraldry::Charge;
+use super::stores::{band, bucket};
+
+/// The paving's top, the kerb's outer and inner radius, and its top.
+const FLOOR: f32 = 0.22;
+const KERB: [f32; 2] = [1.02, 0.74];
+const RIM: f32 = 1.04;
+/// The posts' half span, and the height of the plates they bear.
+const SPAN: f32 = 1.20;
+const PLATE: f32 = 2.55;
+/// The windlass's height.
+const AXLE: f32 = 1.72;
 
 pub struct WellHouse;
 
@@ -29,7 +38,7 @@ impl CatalogueEntry for WellHouse {
         "Well House"
     }
     fn description(&self) -> &'static str {
-        "Round fieldstone draw-well under a steep thatched gable canopy, with a windlass and bucket."
+        "A draw-well of field stones under a little red-tiled roof, with windlass, bucket and gilded star."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -52,163 +61,190 @@ impl CatalogueEntry for WellHouse {
     }
 }
 
-/// Still dark well-water, faintly reflective.
-fn water() -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        base_color: Fp3([0.05, 0.07, 0.09]),
-        roughness: Fp(0.1),
-        metallic: Fp(0.3),
-        ..Default::default()
+/// The windlass: a roller between the posts, its rope wound on it, a crank
+/// at one end and the bucket hanging at the kerb's middle.
+fn windlass() -> Vec<Generator> {
+    let mut parts = vec![tipped(
+        drum(0.095, 2.0 * SPAN + 0.30, 12, [0.0, AXLE, 0.0], Coat::Withy),
+        quat_z(FRAC_PI_2),
+    )];
+    for i in 0..7 {
+        let x = (i as f32 - 3.0) * 0.052;
+        parts.push(tipped(
+            hoop([0.108, 0.027], [6, 14], [x, AXLE, 0.0], Coat::Rope),
+            quat_z(FRAC_PI_2),
+        ));
     }
-}
-
-/// An iron-hooped oak pail at `center`: a small bellied drum with a hoop and
-/// a bail handle, returned as one [`Generator`] for the assemble list.
-fn pail(center: [f32; 3]) -> Generator {
-    let mut b = prim(
-        solid(cylinder_tapered(0.18, 0.3, 10, 0.1, timber(WOOD_OAK))),
-        center,
-        id_quat(),
-    );
-    b.children.push(prim(
-        crate::catalogue::items::util::torus(0.025, 0.18, iron(IRON_DARK)),
-        [0.0, 0.1, 0.0],
-        id_quat(),
+    let end = SPAN + 0.17;
+    parts.push(beam(
+        [end, AXLE, 0.0],
+        [end, AXLE - 0.34, -0.12],
+        [0.05, 0.05],
+        Coat::Iron,
     ));
-    b
+    parts.push(tipped(
+        drum(
+            0.030,
+            0.26,
+            8,
+            [end + 0.12, AXLE - 0.33, -0.115],
+            Coat::Withy,
+        ),
+        quat_z(FRAC_PI_2),
+    ));
+    parts.push(drum(0.018, 0.44, 6, [0.0, AXLE - 0.31, -0.11], Coat::Rope));
+    parts.extend(carried(
+        bucket([0.0; 3], 0.17, Coat::Water),
+        [0.0, AXLE - 0.97, -0.11],
+        quat_y(0.35),
+        1.0,
+    ));
+    parts
 }
 
 fn build_tree() -> Generator {
-    let kerb_h = 0.9;
-    let post_h = 2.6;
-    let post_top = kerb_h + post_h;
-    let phw = 0.95; // post half-spacing X
-    let phz = 0.85; // post half-spacing Z
+    let paving = firm(cut_round(
+        &[
+            (0.0, 0.0),
+            (1.72, 0.0),
+            (1.72, FLOOR - 0.03),
+            (1.68, FLOOR),
+            (0.0, FLOOR),
+        ],
+        16,
+        [0.0; 3],
+        Coat::Paving,
+    ));
+    let [out, inside] = KERB;
+    let mut parts = vec![footing_disc(1.72, 3.0)];
+    // The kerb, open to the water; its cope overlaps it in and out.
+    let ring = |out: f32, inside: f32, from: f32, to: f32, coat: Coat| {
+        let middle = [0.0, (from + to) / 2.0, 0.0];
+        firm(band([out, inside], to - from, 24, middle, coat))
+    };
+    parts.push(ring(
+        out,
+        inside,
+        FLOOR - 0.02,
+        RIM - 0.08,
+        Coat::FieldStone,
+    ));
+    parts.push(ring(
+        out + 0.07,
+        inside - 0.05,
+        RIM - 0.10,
+        RIM + 0.03,
+        Coat::Dressing,
+    ));
+    let mut water = drum(inside + 0.05, 0.06, 20, [0.0, RIM - 0.42, 0.0], Coat::Water);
+    water.audio = WaterDrip {
+        pitch_hz: 1250.0,
+        per_sec: 3,
+        echo: 0.85,
+    }
+    .patch();
+    parts.push(water);
 
-    let mut prims = vec![
-        // Fieldstone kerb ring - the root (solid drum).
-        prim(
-            solid(cylinder_tapered(
-                1.0,
-                kerb_h,
-                16,
-                0.0,
-                rough_stone(STONE_GREY),
-            )),
-            [0.0, kerb_h * 0.5, 0.0],
-            id_quat(),
-        ),
-        // Dark water surface, recessed just inside the kerb, and the drip
-        // off the hanging pail ringing in the shaft.
-        {
-            let mut surface = prim(
-                cylinder_tapered(0.82, 0.1, 16, 0.0, water()),
-                [0.0, kerb_h - 0.18, 0.0],
-                id_quat(),
-            );
-            surface.audio = WaterDrip {
-                pitch_hz: 1250.0,
-                per_sec: 3,
-                echo: 0.85,
+    // Two posts with a knee to each side bear the plates.
+    for e in [-1.0_f32, 1.0] {
+        let x = e * SPAN;
+        parts.push(firm(slab(
+            [0.30, 0.16, 0.34],
+            [x, FLOOR + 0.07, 0.0],
+            Coat::Dressing,
+        )));
+        parts.push(firm(slab(
+            [0.17, PLATE, 0.19],
+            [x, FLOOR + PLATE / 2.0, 0.0],
+            Coat::Oak,
+        )));
+        let mut side = Vec::new();
+        for f in [-1.0, 1.0] {
+            side.push(knee(
+                [f * 0.07, -0.06, 0.0],
+                [f, -1.0],
+                0.56,
+                [0.12, 0.10],
+                Coat::Oak,
+            ));
+        }
+        side.push(slab([1.80, 0.16, 0.15], [0.0, 0.0, 0.0], Coat::Oak));
+        parts.extend(carried(side, [x, PLATE, 0.0], quat_y(FRAC_PI_2), 1.0));
+        // An ivy climbs one post.
+        if e < 0.0 {
+            parts.push(limb(
+                &(0..12)
+                    .map(|i| {
+                        let t = i as f32 / 11.0;
+                        let a = t * 1.6 * TAU;
+                        [x + 0.13 * a.cos(), FLOOR + 1.95 * t, 0.14 * a.sin(), 0.018]
+                    })
+                    .collect::<Vec<_>>(),
+                [5, 3],
+                Coat::Withy,
+            ));
+            for i in 0..22 {
+                let t = (i as f32 + 0.5) / 22.0;
+                let a = t * 1.6 * TAU;
+                let r = 0.19 - 0.04 * t;
+                let at = [x + r * a.cos(), FLOOR + 1.98 * t, r * a.sin()];
+                let size = 0.095 - 0.035 * t;
+                parts.push(boss([size, size * 0.8, size], [5, 7], at, Coat::Leaf));
             }
-            .patch();
-            surface
-        },
-        // Dressed coping band around the kerb top.
-        prim(
-            solid(cylinder_tapered(1.05, 0.18, 16, 0.0, stone(STONE_GREY))),
-            [0.0, kerb_h - 0.09, 0.0],
-            id_quat(),
-        ),
-    ];
-    prims.push(footing_disc(1.0, 3.0));
-
-    // Four oak corner posts carrying the canopy.
-    for (sx, sz) in [(-1.0_f32, -1.0_f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-        prims.push(prim(
-            solid(cylinder_tapered(0.11, post_h, 8, 0.06, timber(WOOD_OAK))),
-            [sx * phw, kerb_h + post_h * 0.5, sz * phz],
-            id_quat(),
+        }
+    }
+    for z in [-0.72, 0.72] {
+        parts.push(slab(
+            [2.0 * SPAN + 0.56, 0.13, 0.13],
+            [0.0, PLATE + 0.12, z],
+            Coat::Oak,
         ));
     }
-    // Tie-beams along the ridge axis (X) linking the post tops.
-    for sz in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered(
-                [phw * 2.0 + 0.2, 0.12, 0.1],
-                0.0,
-                timber(WOOD_DARK),
-            )),
-            [0.0, post_top - 0.1, sz * phz],
+    parts.extend(windlass());
+
+    // The roof, and the gables under its ends.
+    let roof = Roof {
+        at: [0.0; 3],
+        long: 3.10,
+        run: 1.18,
+        rise: 1.35,
+        sag: 0.09,
+        thick: 0.10,
+    }
+    .on_walls(0.72, PLATE + 0.17);
+    parts.extend(roof.slopes(Coat::Tile, false));
+    parts.push(roof.ridge(0.075, Coat::Tile));
+    parts.extend(roof.barges(Coat::Oak));
+    for end in [-1.0, 1.0] {
+        parts.extend(roof.gable_end(end, 0.14, [0.76, PLATE + 0.16], Coat::Cream, Coat::Oak));
+        let x = end * (roof.long / 2.0 + 0.02);
+        parts.push(finial([x, roof.ridge_at(x) + 0.08, 0.0], 0.46, Coat::Gold));
+        // A gilded star on a blue round, where the king post meets the collar.
+        let mut star = vec![disc(0.27, 0.05, 20, [0.0; 3], Coat::Lapis)];
+        star.extend(carried(
+            Charge::Star.of(Coat::Gold),
+            [0.0, 0.0, -0.035],
             id_quat(),
+            0.46,
+        ));
+        let face = end * (roof.long / 2.0 - 0.04);
+        parts.extend(carried(
+            star,
+            [face, PLATE + 0.70, 0.0],
+            quat_y(-end * FRAC_PI_2),
+            1.0,
         ));
     }
-
-    // Steep thatched gable canopy (ridge ‖ X) + gable-end infill panels.
-    let roof_rise = 1.3;
-    prims.push(gable_roof(
-        [phw * 2.0 + 1.0, roof_rise, phz * 2.0 + 1.0],
-        [0.0, post_top + roof_rise * 0.5, 0.0],
-        thatch(THATCH_STRAW),
+    // A stone step to stand on, and a second bucket waiting.
+    parts.push(firm(slab(
+        [0.80, 0.14, 0.40],
+        [0.0, FLOOR + 0.06, -1.20],
+        Coat::Dressing,
+    )));
+    parts.extend(bucket(
+        plus([1.05, FLOOR, 0.0], [0.0, 0.0, -0.92]),
+        0.17,
+        Coat::Dark,
     ));
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered_xz(
-                [0.18, roof_rise, phz * 2.0 + 1.0],
-                [0.0, 0.94],
-                thatch(THATCH_STRAW),
-            )),
-            [sx * (phw + 0.5), post_top + roof_rise * 0.5, 0.0],
-            id_quat(),
-        ));
-    }
-
-    // Windlass roller across the posts (axis along Z), with an iron crank.
-    let roller_y = kerb_h + 1.4;
-    prims.push(prim(
-        solid(cylinder_tapered(
-            0.13,
-            phz * 2.0 + 0.3,
-            10,
-            0.0,
-            timber(WOOD_DARK),
-        )),
-        [0.0, roller_y, 0.0],
-        quat_x(std::f32::consts::FRAC_PI_2),
-    ));
-    // Crank: a stub off the +Z end and a perpendicular handle.
-    prims.push(prim(
-        solid(cuboid_tapered([0.05, 0.05, 0.4], 0.0, iron(IRON_DARK))),
-        [0.0, roller_y, phz + 0.35],
-        id_quat(),
-    ));
-    prims.push(prim(
-        solid(cuboid_tapered([0.05, 0.4, 0.05], 0.0, iron(IRON_DARK))),
-        [0.18, roller_y - 0.2, phz + 0.5],
-        id_quat(),
-    ));
-
-    // Rope down to a hanging bucket over the water.
-    prims.push(prim(
-        cylinder_tapered(0.02, roller_y - kerb_h - 0.1, 6, 0.0, timber(WOOD_DARK)),
-        [0.0, kerb_h + (roller_y - kerb_h) * 0.5, 0.0],
-        id_quat(),
-    ));
-    prims.push(pail([0.0, kerb_h + 0.15, 0.0]));
-
-    // A second pail resting on the coping.
-    prims.push(pail([0.7, kerb_h + 0.12, 0.55]));
-
-    assemble(prims)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&WellHouse.build(""), "well_house");
-    }
+    nest(paving, parts)
 }

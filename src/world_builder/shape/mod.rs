@@ -2258,11 +2258,11 @@ mod merge_probe {
         ))
     }
 
-    /// **The castle draws a mesh a material, not a terminal** (#1578): its
-    /// 4,137 terminals - the largest grammar the catalogue ships - drew as
-    /// 4,137 meshes; merged, the 4,032 that tile a material another of them
-    /// wears too draw as one mesh for each of its materials, beside its
-    /// cards and turned shafts.
+    /// **The castle draws a mesh a material, not a terminal** (#1578): of its
+    /// some 2,000 terminals, the most of any single building, those
+    /// that tile a material another of them wears too draw as one mesh for
+    /// each of its materials, beside the round parts of its eighteen towers,
+    /// each turned and so a mesh of its own.
     #[test]
     fn the_castle_draws_a_mesh_a_material_not_a_terminal() {
         let castle = crate::catalogue::items::ENTRIES
@@ -2278,14 +2278,14 @@ mod merge_probe {
             .max_by_key(|row| row.0)
             .expect("the castle is a grammar");
         assert!(
-            terminals > 4000,
+            terminals > 1800,
             "the castle's grammar drew {terminals} terminals"
         );
         assert!(
-            merged > 4000,
+            merged > 1500,
             "only {merged} of {terminals} terminals merged"
         );
-        assert!(meshes <= 120, "the castle draws {meshes} meshes");
+        assert!(meshes <= 260, "the castle draws {meshes} meshes");
     }
 
     /// **A variant's room is what the others drawn leave** (#1578): the

@@ -1,0 +1,6 @@
+// A flat roof (street_college.rs): pale flags behind a coping, the walls h
+// high and their parapet a metre over them.
+
+Flat(h, w, d) --> Split(Z) { ~1: Deck(h, w, d) | ~1: BS(0, h + 1, -d, 0.46, 0.16, d) | ~1: BS(w - 0.46, h + 1, -d, 0.46, 0.16, d)
+    | ~1: BS(0.46, h + 1, -0.46, w - 0.92, 0.16, 0.54) | ~1: BS(0.46, h + 1, -d - 0.08, w - 0.92, 0.16, 0.54) }
+Deck(h, w, d) --> Mat("Deck") B(0.2, h - 0.2, 0.2 - d, w - 0.4, 0.3, d - 0.4)

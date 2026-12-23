@@ -1,0 +1,27 @@
+// What the terraced houses of the great city share besides
+// (street_metropolis.rs, `metropolis_rules!`): a mansard over walls h high,
+// with its dormers and a chimney at each end; a bronze cornice on consoles;
+// and a canted bay n storeys up from y, under a copper cap.
+
+Mans(h, w, d) --> Split(Z) { ~1: MansR(h, w, d) | ~1: Dorms(h, w) | ~1: Stack(0.8, h + 1, 0 - d / 2, d * 0.2 + 2.8) | ~1: Stack(w - 0.8, h + 1, 0 - d / 2, d * 0.2 + 2.8) }
+MansR(h, w, d) --> Translate(0, h + 0.3, 0 - d) Size(w, 1, d) Roof(Gambrel, 70, 22, overhang=0, ridge=X, tier=2.4 / Depth)
+    { LowerSlope: Tiled | UpperSlope: TileL | GableEnd: Gable }
+Gable --> Mat("End") I("Wall")
+Dorms(h, w) --> Translate(1.5, h + 0.42, 0 - 0.12) Size(w - 3, 2, 0.001) Repeat(X, 2.7) { DormAt }
+DormAt --> Translate(scope.x / 2, 0, 0) Dorm
+
+Corn(h, w) --> Mat("Green") Split(Z) { ~1: B(0, h - 0.3, 0, w, 0.36, 0.2) | ~1: B(0, h + 0.06, 0, w, 0.24, 0.62) | ~1: Cons(h, w) }
+Cons(h, w) --> Translate(0, h - 0.28, 0) Size(w, 0.34, 0.5) Repeat(X, 0.95) { ConsB }
+ConsB --> Split(X) { ~1: NIL | 0.16: Bit | ~1: NIL }
+Bit --> I("Trim")
+
+Oriel(x, y, n) --> Translate(x, y, 0) Size(1, FloorH * n, 0.001) Split(Z) { ~1: OriF(0 - 0.75, 0.7, 1, 0, 1.5)
+    | ~1: OriF(0 - 1.45, 0, 0.92388, 0 - 0.38268, 0.99) | ~1: OriF(0.75, 0.7, 0.92388, 0.38268, 0.99) | ~1: OriC(scope.y) }
+OriF(x, z, c, s, w) --> Translate(x, 0, z) Rotate(c, 0, s, 0) Size(w, scope.y, 0) Repeat(Y, FloorH) { OriB }
+OriB --> Translate(0, 0, 0 - 0.2) Split(Y) { 0.7: OriG | 0.1: OriS | ~1: OriW | 0.4: OriG }
+OriG --> Extrude(0.2) Mat("Fluted") I("Trim")
+OriS --> Extrude(0.28) Mat("Stone") I("Trim")
+OriW --> Split(X) { 0.12: OriP | ~1: Thin | 0.12: OriP }
+OriP --> Extrude(0.2) Mat("Stone") I("Trim")
+OriC(y) --> Translate(0 - 1.6, y, 0 - 0.9) Size(3.2, 0.9, 1.8) Taper(0.75) Mat("Copper") I("Tube")
+Corb(x, y) --> Translate(x - 1.5, y + 0.02, 0.8) Rotate(0, 1, 0, 0) Size(3, 0.92, 1.6) Taper(0.75) Mat("Stone") I("Tube")

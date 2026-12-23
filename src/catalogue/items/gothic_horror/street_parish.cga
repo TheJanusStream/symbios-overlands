@@ -1,0 +1,171 @@
+// The haunted parish's openings, gables and roofs, read ahead of every
+// Gothic Horror street building's own rules (street_parish.rs,
+// `parish_rules!`).
+//
+// Tracery is a flat sheet cut like a net, a hand before the glass: every
+// opening is a square hole, and the net makes it pointed. A building is sunk
+// 0.35 m into its footing, so what stands on the pavement starts there.
+
+const WallD = 0.45
+const PaneSet = 0.17
+
+// -- what its walls are of: 0 ashlar, 1 brick, 2 an ashlar foot under black boards --
+Foot(k) --> when(k == 1): Mat("Brick") Ground | else: Mat("Stone") Ground
+Up(k) --> when(k == 0): Mat("Stone") Uppers | when(k == 1): Mat("Brick") Uppers | else: Mat("Boards") Uppers
+Top(k) --> when(k == 0): Mat("Stone") Crown | when(k == 1): Mat("Brick") Crown | else: Mat("Boards") Crown
+
+// -- a face stands inside its mass: the side walls turn its corners --
+PartyIn --> Translate(0, 0, -WallD) Wall
+Solid --> I("Wall")
+Dressed --> Mat("Dressing") I("Trim")
+Leads --> Mat("Slate") I("Roof")
+Rod --> Mat("Iron") I("Iron")
+
+Quoins(e) --> Repeat(Y, 0.5) { Quoin(e) }
+Quoin(e) --> QuoinAt(e, WallD - 0.17 * (split.i % 2))
+QuoinAt(e, w) --> Translate(e * (WallD - w), 0.02, 0) Size(w, scope.y - 0.04, 0) Extrude(0.06) Dressed
+
+// -- a pointed window: a sill, a room behind glass, a net before it, a peaked hood over it --
+Win(lo, hi) --> Split(Y) { lo: Wall | 0.14: Sill | ~1: Lancets | hi: Hooded }
+Plain(lo, hi) --> Split(Y) { lo: Wall | ~1: Lancets | hi: Wall }
+Sill --> Extrude(WallD + 0.1) Dressed
+Lancets --> Extrude(WallD) Split(Z) { WallD - 0.06: PaneBox | ~1: Net }
+PaneBox --> 92% PaneAt | 5% Stained(0) | 3% Stained(1)
+PaneAt --> Size(scope.x, scope.y, 0) Glazing
+Stained(k) --> Size(scope.x, scope.y, 0) Extrude(WallD - PaneSet) Comp(Faces) { Back: PaneCard | Front: Saint(k) }
+Saint(k) --> when(k == 0): Split(Y) { ~1: Red | 0.5: Blue | ~1: Red } | else: Split(Y) { ~1: Blue | 0.5: Gold | ~1: Blue }
+Red --> Mat("Ruby") I("Room")
+Blue --> Mat("Cobalt") I("Room")
+Gold --> Mat("Amber") I("Room")
+Net --> Size(scope.x, scope.y, 0) Mat("Dressing") Polygon(
+    (0, 0), (.1, .04), (.1, .55), (.12, .64), (.18, .71), (.28, .77), (.37, .71), (.39, .78), (.39, .84),
+    (.39, .86), (.39, .93), (.48, .93), (.52, .93), (.61, .93), (.61, .86), (.61, .84), (.61, .78), (.52, .78),
+    (.48, .78), (.39, .78), (.37, .71), (.43, .64), (.45, .55), (.55, .55), (.57, .64), (.63, .71), (.72, .77),
+    (.82, .71), (.88, .64), (.9, .55), (.9, .04), (.55, .04), (.55, .55), (.45, .55), (.45, .04), (.1, .04), (0, 0),
+    (1, 0), (1, 1), (0, 1)) I("Net")
+Hooded --> Extrude(WallD + 0.24) Split(Z) { WallD: Solid | ~1: HoodOut }
+HoodOut --> Split(Y) { 0.1: Dressed | ~1: PeakAt }
+PeakAt --> Split(Z) { 0.03: NIL | ~1: Peak }
+Peak --> Roof(Gable, height=scope.y * min(scope.x, scope.z) / scope.x, ridge=Z) { Slope: Dressed | GableEnd: Dressed }
+Bays(w, lo, hi) --> when(scope.x < 1.5): Wall | when(scope.x < 2 * w): Bay(lo, hi)
+    | else: Repeat(X, w) { Bay(lo, hi) }
+Bay(lo, hi) --> when(scope.x < 2.1): Split(X) { ~1: Wall | 1.25: Win(lo, hi) | ~1: Wall }
+    | else: Split(X) { ~1: Wall | 0.36: Shut(lo, hi) | 1.25: Win(lo, hi) | 0.36: Shut(lo, hi) | ~1: Wall }
+Shut(lo, hi) --> Split(Y) { lo + 0.1: Wall | ~1: Shutter | hi - 0.1: Wall }
+Shutter --> Extrude(WallD + 0.06) Mat("Oxblood") I("Fascia")
+Rear(w, lo, hi) --> Split(X) { WallD: NIL | ~1: RearIn(w, lo, hi) | WallD: NIL }
+RearIn(w, lo, hi) --> Translate(0, 0, -WallD) Repeat(X, w) { RearBay(lo, hi) }
+RearBay(lo, hi) --> Split(X) { ~1: Wall | 1.2: Plain(lo, hi) | ~1: Wall }
+
+// -- a window that stands out on its own floor, two lights wide --
+Oriel --> Extrude(WallD + 0.6) Split(Z) { WallD: Solid | ~1: OrielOut }
+OrielOut --> Split(Y) { 0.55: OrielSill | ~1: OrielGlass | 0.3: Dressed }
+OrielSill --> Split(Y) { ~1: Solid | 0.12: Dressed }
+OrielGlass --> Comp(Faces) { Back: OrielFront | Left: OrielSide | Right: OrielSide | All: NIL }
+OrielSide --> Translate(0, 0, -0.14) Extrude(0.14) Dressed
+OrielFront --> Translate(0, 0, -WallD) Split(X) { 0.14: NIL | ~1: Lancets | 0.14: Mullion | ~1: Lancets
+    | 0.14: NIL }
+Mullion --> Extrude(WallD) Dressed
+
+// -- an oxblood door up a step, in a pointed arch under a peak, a lantern to each side --
+Entry --> Split(X) { 0.7: LampWall | 1.7: DoorCol | 0.7: LampWall }
+DoorCol --> Split(Y) { 0.5: Stoop | 2.1: DoorSlot | 0.95: DoorPeak | ~1: Wall }
+Stoop --> Extrude(WallD + 0.8) Dressed
+DoorSlot --> Extrude(WallD) Split(Z) { 0.2: Leaf | 0.05: Straps | ~1: NIL | 0.01: Arch }
+Leaf --> Mat("Oxblood") I("Door")
+Straps --> Split(Y) { ~1: NIL | 0.09: Rod | ~2: NIL | 0.09: Rod | ~2: NIL }
+Arch --> Size(scope.x, scope.y, 0) Mat("Dressing") Polygon(
+    (0, 0), (.11, 0), (.11, .57), (.13, .69), (.21, .8), (.34, .89), (.5, .96), (.66, .89), (.79, .8), (.87, .69),
+    (.89, .57), (.89, 0), (1, 0), (1, 1), (0, 1)) I("Net")
+DoorPeak --> Extrude(WallD + 0.7) Split(Z) { WallD: Solid | ~1: HoodOut }
+LampWall --> Extrude(WallD + 0.42) Split(Z) { WallD: Solid | ~1: LampOut }
+LampOut --> Split(X) { ~1: NIL | 0.24: LampCol | ~1: NIL }
+LampCol --> Split(Y) { 2.1: NIL | 0.4: LampAt | 0.05: Rod | 0.3: LampCap | ~1: NIL }
+LampAt --> Split(Z) { 0.16: NIL | ~1: Lamp }
+Lamp --> Mat("Amber") I("Lamp")
+LampCap --> Split(Z) { 0.16: NIL | ~1: Spike }
+Spike --> Taper(0.9) Rod
+
+// -- a black shopfront under pointed heads --
+Shops --> when(scope.x < 1.6): Wall | when(scope.x < 6): Shop | else: Repeat(X, 3.2) { Shop }
+Shop --> Split(X) { 0.22: ShopPost | ~1: ShopCol | 0.22: ShopPost }
+ShopPost --> Extrude(WallD + 0.12) Mat("Timber") I("Fascia")
+ShopCol --> Split(Y) { 0.75: ShopFoot | 2.35: ShopSlot | 0.5: ShopSign | ~1: Wall }
+ShopFoot --> Extrude(WallD + 0.06) Mat("Timber") I("Fascia")
+ShopSign --> Extrude(WallD + 0.22) Mat("Oxblood") I("Fascia")
+ShopSlot --> Extrude(WallD) Split(Z) { WallD - 0.06: ShopBox | ~1: ShopNet }
+ShopBox --> Size(scope.x, scope.y, 0) ShopGlazing
+ShopNet --> Split(Y) { ~1: NIL | 0.85: ShopHeads }
+ShopHeads --> Size(scope.x, scope.y, 0) Mat("Timber") Heads
+Heads --> Polygon(
+    (1, 1), (1, 0), (.98, 0), (.98, .03), (.97, .34), (.93, .61), (.88, .81), (.82, .61), (.78, .34), (.77, .03),
+    (.77, 0), (.73, 0), (.73, .03), (.72, .34), (.68, .61), (.62, .81), (.57, .61), (.53, .34), (.52, .03),
+    (.52, 0), (.48, 0), (.48, .03), (.47, .34), (.43, .61), (.38, .81), (.32, .61), (.28, .34), (.27, .03),
+    (.27, 0), (.23, 0), (.23, .03), (.22, .34), (.18, .61), (.12, .81), (.07, .61), (.03, .34), (.02, .03),
+    (.02, 0), (0, 0), (0, 1)) I("Net")
+
+// A roof's `height` is measured over half its narrower side: `min` takes that back out.
+// -- a steep gable to the street, `len` deep: cusped boards, leads, a rose or a lancet, an iron finial --
+Gable(len) --> Size(scope.x, scope.y, 1) Split(Z) { 0.02: Barge | 0.02: GableLeads(len) | 0.02: Finial | 0.19: Pinnacle
+    | 0.026: RoseNet | 0.026: RoseGlass | 0.02: GableWall | ~1: Ledger }
+Barge --> Size(scope.x, scope.y, 0) Mat("Dressing") Polygon(
+    (0, 0), (.09, 0), (.1, .08), (.17, .16), (.18, .25), (.25, .33), (.26, .41), (.34, .49), (.34, .57), (.42, .66),
+    (.42, .74), (.5, .82), (.58, .74), (.58, .66), (.66, .57), (.66, .49), (.74, .41), (.75, .33), (.82, .25),
+    (.83, .16), (.9, .08), (.91, 0), (1, 0), (.5, 1)) I("Net")
+GableLeads(len) --> Size(scope.x, scope.y, len) Roof(Gable, height=scope.y * min(scope.x, scope.z) / scope.x, ridge=Z) { Slope: Leads
+    | GableEnd: NIL }
+Finial --> Translate(scope.x / 2 - 0.3, scope.y - 0.25, 0) Size(0.6, 1.5, 0.08) Split(X) { ~1: FinialArm
+    | 0.08: Spike | ~1: FinialArm }
+FinialArm --> Split(Y) { 0.75: NIL | 0.07: Rod | ~1: NIL }
+Pinnacle --> Translate(0.02, -0.5, 0) Size(0.34, 2.5, 0.34) Split(Y) { 1.1: Dressed | 0.1: PinnacleCap | ~1: Needle }
+PinnacleCap --> Translate(-0.02, 0, -0.04) Size(0.42, scope.y, 0.42) Dressed
+Needle --> Taper(0.94) Dressed
+RoseNet --> Pick("rose") { 60% RoseIron | 40% AtticNet }
+RoseGlass --> Pick("rose") { 60% RoseLight | 40% Attic }
+RoseIron --> Translate(scope.x / 2 - 0.95, scope.y * 0.31 - 0.95, 0) Size(1.9, 1.9, 0) Mat("Dressing") Polygon(
+    (.99, .6), (.94, .5), (.88, .43), (.78, .42), (.68, .5), (.63, .5), (.57, .45), (.56, .42), (.5, .37),
+    (.5, .32), (.57, .22), (.65, .25), (.63, .37), (.75, .35), (.82, .28), (.81, .19), (.72, .18), (.65, .25),
+    (.57, .22), (.57, .12), (.5, .06), (.43, .12), (.42, .22), (.5, .32), (.5, .37), (.45, .42), (.42, .45),
+    (.37, .5), (.32, .5), (.22, .42), (.25, .35), (.37, .37), (.35, .25), (.28, .18), (.19, .19), (.18, .28),
+    (.25, .35), (.22, .42), (.12, .43), (.06, .5), (.12, .57), (.22, .57), (.32, .5), (.37, .5), (.42, .56),
+    (.45, .57), (.5, .63), (.5, .68), (.42, .78), (.35, .75), (.37, .63), (.25, .65), (.18, .72), (.19, .81),
+    (.28, .82), (.35, .75), (.42, .78), (.43, .88), (.5, .94), (.57, .88), (.57, .78), (.5, .68), (.5, .63),
+    (.56, .57), (.57, .56), (.63, .5), (.68, .5), (.78, .57), (.75, .65), (.63, .63), (.65, .75), (.72, .82),
+    (.81, .81), (.82, .72), (.75, .65), (.78, .57), (.88, .57), (.94, .5), (.99, .6), (.92, .78), (.78, .92),
+    (.6, .99), (.4, .99), (.22, .92), (.08, .78), (.01, .6), (.01, .4), (.08, .22), (.22, .08), (.4, .01),
+    (.6, .01), (.78, .08), (.92, .22), (.99, .4)) I("Net")
+RoseLight --> Translate(scope.x / 2 - 0.93, scope.y * 0.31 - 0.93, 0) Size(1.86, 1.86, 0) RoseHue
+RoseHue --> 45% Mat("Ruby") Disc | 25% Mat("Cobalt") Disc | 30% Mat("Amber") Disc
+Disc --> Polygon(
+    (.98, .63), (.85, .85), (.63, .98), (.37, .98), (.15, .85), (.02, .63), (.02, .37), (.15, .15), (.37, .02),
+    (.63, .02), (.85, .15), (.98, .37)) I("Rose")
+AtticNet --> Translate(scope.x / 2 - 0.65, scope.y * 0.12, 0) Size(1.3, 2.1, 0) Net
+Attic --> Split(Z) { 0.013: AtticLeads | ~1: AtticLight }
+AtticLeads --> Translate(scope.x / 2 - 0.62, scope.y * 0.12 + 0.03, 0) Size(1.24, 2.04, 0) PaneCard
+AtticLight --> Translate(scope.x / 2 - 0.62, scope.y * 0.12 + 0.03, 0) Size(1.24, 2.04, 0) Mat("Amber") I("Rose")
+GableWall --> Size(scope.x, scope.y, 0) Polygon((0, 0), (1, 0), (0.5, 1)) I("Wall")
+Ledger --> Translate(0.03, -0.2, -0.2) Size(scope.x - 0.06, 0.3, 0.8) Dressed
+
+// -- the roof along the street behind them, its cresting, and tall chimneys that lean --
+Along(h) --> Size(scope.x, h, scope.z) Roof(Gable, height=h * min(scope.x, scope.z) / scope.z, ridge=X) { Slope: Leads | GableEnd: Solid }
+Crest(h) --> Translate(0.1, h - 0.12, scope.z / 2 - 0.03) Size(scope.x - 0.2, 0.6, 0.06) Split(Y) { 0.18: Rod
+    | ~1: CrestRow }
+CrestRow --> Repeat(X, 0.8) { CrestBit }
+CrestBit --> Split(X) { ~1: NIL | 0.09: Spike | ~1: NIL }
+Stack(lean) --> Rotate(0.9997, 0, 0, lean) Split(Y) { scope.y * 0.5: Shaft | 0.16: StackCap | ~1: Flues }
+Shaft --> Mat("Brick") I("Chimney")
+StackCap --> Translate(-0.08, 0, -0.08) Size(scope.x + 0.16, scope.y, scope.z + 0.16) Dressed
+Flues --> Split(Z) { ~1: Flue | 0.12: NIL | ~1: Flue | 0.12: NIL | ~1: Flue }
+Flue --> Split(X) { ~1: NIL | 0.42: FlueUp(rand(0.1, 0.5)) | ~1: NIL }
+FlueUp(d) --> Split(Y) { ~1: Shaft | 0.1: FlueCap | 0.3: Pot | d: NIL }
+FlueCap --> Translate(-0.05, 0, -0.05) Size(scope.x + 0.1, scope.y, scope.z + 0.1) Dressed
+Pot --> Taper(0.4) Mat("Brick") I("Chimney")
+
+// -- a crow-stepped gable, eleven steps, the roof `len` deep behind it --
+CrowGable(len) --> Size(scope.x, scope.y, 1) Split(Z) { 0.026: RoseNet | 0.026: RoseGlass | 0.3: Crow
+    | 0.02: GableLeads(len) | 0.02: CrowRod | ~1: NIL }
+Crow --> Size(scope.x, scope.y, 0.42) Repeat(X, scope.x / 11.2) { CrowCol }
+CrowCol --> CrowAt(scope.y * min(1, 1 - (abs(2 * split.i + 1 - split.n) - 1) / split.n) + 0.3)
+CrowAt(h) --> Size(scope.x, h, scope.z) Split(Y) { ~1: Solid | 0.12: CrowCap }
+CrowCap --> Translate(0, 0, -0.05) Size(scope.x, scope.y, scope.z + 0.1) Dressed
+CrowRod --> Translate(0, 0.35, -0.2) Finial

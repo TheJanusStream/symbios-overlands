@@ -760,14 +760,21 @@ mod tests {
     #[test]
     fn shape_grammars_stand_at_grade() {
         let mut checked = 0;
+        let mut sunk = Vec::new();
         for e in ENTRIES {
             let built = e.build("");
             if !has_shape_node(&built) {
                 continue;
             }
             checked += 1;
-            super::shape_grammar_test::assert_shape_nodes_stand_at_grade(&built, e.slug());
+            let depths = super::shape_grammar_test::sunk_shape_nodes(&built);
+            sunk.extend(depths.into_iter().map(|y| (e.slug(), y)));
         }
+        assert!(
+            sunk.is_empty(),
+            "grammars sunk into their foundation - hang them with util::attach, not \
+             root.children.push: {sunk:?}"
+        );
         assert!(
             checked >= 6,
             "expected the shape entries to be covered, saw {checked}"
@@ -906,7 +913,7 @@ mod tests {
         assert!(
             bad.is_empty(),
             "LogEnd is a border-masking card and must sit on a Plane \
-             (see `nordic::log_end`); found: {bad:?}"
+             (see `nordic::coats::Coat::LogEnd`); found: {bad:?}"
         );
     }
 
@@ -963,12 +970,21 @@ mod tests {
         }
         got.sort();
         let want = [
+            "aqueduct [1, 0, 0] wind 16",
+            "aqueduct [1, 0, 0] wind 18",
+            "aqueduct [1, 0, 0] wind 20",
+            "aqueduct [1, 0, 0] wind 22",
             "banner_pole [0, 1, 0] vane [0, 0, 1]",
+            "banner_pole [1, 0, 0] wind 6",
+            "bell_tower [0, 0, 1] wind 9",
             "biolume_stalk [0, 0, 1] sway 5/4.4s",
             "biolume_stalk [0, 0, 1] sway 5/4.4s",
             "biolume_stalk [0, 0, 1] sway 5/4.4s",
             "biolume_stalk [0, 0, 1] sway 5/4.4s",
             "biolume_stalk [0, 0, 1] sway 5/4.4s",
+            "blacksmith [0, 0, 1] wind 9",
+            "boathouse [0, 1, 0] vane [1, 0, 0]",
+            "campus_lamp [1, 0, 0] wind 5",
             "carousel [0, 1, 0] steady 24",
             "chitinous_hive [0, 0, 1] sway 5/5s",
             "chitinous_hive [0, 0, 1] sway 5/5s",
@@ -976,6 +992,10 @@ mod tests {
             "cog_tower [0, 0, -1] steady -20",
             "cog_tower [0, 0, -1] steady -28",
             "cog_tower [0, 0, -1] steady 10",
+            "community_center [1, 0, 0] wind 24",
+            "community_center [1, 0, 0] wind 24",
+            "community_center [1, 0, 0] wind 24",
+            "craftsman_bungalow [1, 0, 0] wobble 4/4.1s",
             "crate_conveyor [0, 0, -1] steady 597",
             "crate_conveyor [0, 0, -1] steady 597",
             "crate_conveyor [0, 0, -1] steady 597",
@@ -987,11 +1007,15 @@ mod tests {
             "crate_conveyor [0, 0, -1] steady 597",
             "crate_conveyor [0, 0, -1] steady 597",
             "crate_conveyor [0, 0, 1] steady 180",
+            "dojo [1, 0, 0] wind 9",
+            "dojo [1, 0, 0] wind 9",
+            "dormitory [1, 0, 0] wind 7",
             "drone_perch [0, 1, 0] steady -900",
             "drone_perch [0, 1, 0] steady -900",
             "drone_perch [0, 1, 0] steady 900",
             "drone_perch [0, 1, 0] steady 900",
             "drone_perch [0, 1, 0] wobble 8/7s",
+            "drying_rack [1, 0, 0] wind 7",
             "enchanted_library [0, 0, 1] sway -16/1.8s",
             "enchanted_library [0, 0, 1] sway -16/1.8s",
             "enchanted_library [0, 0, 1] sway -16/1.8s",
@@ -1009,20 +1033,67 @@ mod tests {
             "gantry_crane [-1, 0, 0] Roll",
             "gantry_crane [-1, 0, 0] Roll",
             "gantry_crane [-1, 0, 0] Roll",
+            "gibbet_cage [0, 0, 1] wind 5",
+            "harbour_battery [0, 1, 0] vane [1, 0, 0]",
+            "harbour_tavern [0, 1, 0] vane [1, 0, 0]",
             "harbour_tavern [1, 0, 0] wind 12",
+            "headland_redoubt [0, 1, 0] vane [1, 0, 0]",
+            "lake_castle [0, 1, 0] vane [0, 0, 1]",
+            "lighthouse [0, 1, 0] steady 20",
+            "longship [0, 1, 0] vane [1, 0, 0]",
+            "machiya_row [1, 0, 0] wind 7",
+            "machiya_row [1, 0, 0] wind 7",
+            "machiya_row [1, 0, 0] wind 7",
             "market_stall [1, 0, 0] wind 10",
             "market_stall [1, 0, 0] wind 10",
             "market_stall [1, 0, 0] wind 3",
+            "mead_hall [0, 1, 0] vane [1, 0, 0]",
+            "mead_hall [0, 1, 0] wind 12",
+            "mead_hall [0, 1, 0] wind 12",
+            "medieval_castle [0, 1, 0] vane [0, 0, 1]",
+            "medieval_castle [0, 1, 0] vane [0, 0, 1]",
+            "medieval_hill_fort [0, 1, 0] vane [0, 0, 1]",
+            "minka [1, 0, 0] wind 7",
+            "nordic_ring_fort [0, 1, 0] vane [1, 0, 0]",
+            "nordic_ring_fort [0, 1, 0] wind 13",
+            "nordic_ring_fort [0, 1, 0] wind 15",
+            "observatory [0, 1, 0] steady 9",
+            "office_block [0, 1, 0] vane [1, 0, 0]",
+            "palisade_gateway [0, 1, 0] wind 15",
+            "palisade_gateway [0, 1, 0] wind 17",
+            "parking_garage [0, 1, 0] vane [1, 0, 0]",
+            "powder_magazine [0, 1, 0] vane [1, 0, 0]",
+            "prize_warehouse [0, 1, 0] vane [1, 0, 0]",
+            "rotting_hulk [1, 0, 0] wind 7",
             "ships_lantern [1, 0, 0] lean 2.5/0.8s",
+            "signal_beacon [0, 1, 0] wind 16",
+            "signal_mast [0, 1, 0] vane [1, 0, 0]",
             "spell_circle [0, 1, 0] steady 9",
             "standing_stone [1, 0, 0] wind 22",
             "standing_stone [1, 0, 0] wind 22",
             "standing_stone [1, 0, 0] wind 22",
             "standing_stone [1, 0, 0] wind 22",
             "standing_stone [1, 0, 0] wind 22",
+            "stave_church [0, 1, 0] vane [1, 0, 0]",
             "steampunk_gateway [0, 0, -1] steady -25",
             "steampunk_gateway [0, 0, -1] steady -25",
             "steampunk_gateway [0, 0, -1] steady 12",
+            "swing_set [1, 0, 0] wobble 13/3.4s",
+            "swing_set [1, 0, 0] wobble 8/2.9s",
+            "tenement [0, 1, 0] steady -26",
+            "tenement [1, 0, 0] wind 20",
+            "tenement [1, 0, 0] wind 20",
+            "tenement [1, 0, 0] wind 20",
+            "tenement [1, 0, 0] wind 20",
+            "tenement [1, 0, 0] wind 20",
+            "tenement [1, 0, 0] wind 20",
+            "turf_house [1, 0, 0] wind 7",
+            "turf_house [1, 0, 0] wind 8",
+            "turf_house [1, 0, 0] wind 9",
+            "watchtower [0, 1, 0] vane [0, 0, 1]",
+            "waterfront_concert_hall [0, 1, 0] vane [1, 0, 0]",
+            "waterfront_concert_hall [0, 1, 0] vane [1, 0, 0]",
+            "waterfront_concert_hall [0, 1, 0] vane [1, 0, 0]",
             "watermill [0, 0, 1] steady -12",
             "wind_pump [0, 0, 1] steady -55",
             "wind_turbine [0, 1, 0] vane [-1, 0, 0]",

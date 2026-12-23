@@ -1,0 +1,4 @@
+// A mansard along the street (street_college.rs) between brick gables.
+
+MansR(h, w, d) --> Translate(0, h + 0.3, -d) Size(w, 1, d) Roof(Gambrel, 70, 22, overhang=0, ridge=X, tier=2.4 / Depth) { LowerSlope: Tiled | UpperSlope: Tiled | GableEnd: Gable }
+Gable --> Mat("End") I("Wall")

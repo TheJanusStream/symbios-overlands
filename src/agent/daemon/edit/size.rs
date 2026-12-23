@@ -93,6 +93,7 @@ fn readout(size: SizeReadout) -> Value {
 mod tests {
     use super::*;
     use crate::pds::Generator;
+    use crate::pds::record_size::serialized_record_bytes;
 
     /// THE CASE THAT ASKED FOR THIS (#1455): the agent weighed its whole
     /// world, 91 KB, against the 100 KiB budget and started rationing - but a
@@ -101,16 +102,21 @@ mod tests {
     #[test]
     fn a_world_is_weighed_by_its_largest_record_not_its_whole() {
         let mut record = RoomRecord::default_for_did("did:plc:sizes");
-        let big: Generator = serde_json::from_value(serde_json::json!({
-            "$type": "network.symbios.gen.cuboid", "size": [10000, 10000, 10000], "solid": true,
-            // Larger than any seeded building's record: this world's
-            // largest runs to 48 KB (#1796).
-            "children": (0..600).map(|i| serde_json::json!({
-                "$type": "network.symbios.gen.cuboid", "size": [1000, 1000, 1000], "solid": false,
-                "transform": {"translation": [i * 1000, 0, 0]}
-            })).collect::<Vec<_>>()
-        }))
-        .expect("wire JSON");
+        let boxed = |size: i32, x: i32, solid: bool| -> Generator {
+            serde_json::from_value(serde_json::json!({
+                "$type": "network.symbios.gen.cuboid", "size": [size, size, size], "solid": solid,
+                "transform": {"translation": [x, 0, 0]}
+            }))
+            .expect("wire JSON")
+        };
+        // Larger than any seeded building's record: a catalogue piece leaves
+        // 2 KiB of the budget to its world (`items::overhaul`, #972), and
+        // this wall ends inside those.
+        let mut big = boxed(10000, 0, true);
+        while serialized_record_bytes(&big).expect("serialises") < SOFT_RECORD_BUDGET_BYTES - 1500 {
+            let x = big.children.len() as i32 * 1000;
+            big.children.push(boxed(1000, x, false));
+        }
         record.generators.insert("wall_of_boxes".into(), big);
         let whole = serde_json::to_vec(&record).expect("serialises").len();
 

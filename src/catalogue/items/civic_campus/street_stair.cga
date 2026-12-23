@@ -1,0 +1,7 @@
+// A stair turret at the back, of the back's own walls, under a
+// copper cone (street_college.rs).
+
+Behind(x, h) --> Translate(x, 0, 0.05) Split(Z) { ~1: C(0, 0.03, 0, 1.35, h + 1.47, 0) | ~1: CS(0, h + 1.4, 0, 1.45, 0.2, 0) | ~1: CG(0, h + 1.6, 0, 1.55, 1.9, 0.95) | ~1: Ball(h + 3.4, 0.13) | ~1: StairW(h) }
+StairW(h) --> Translate(0, 1.6, 0) Size(1, h - 1, 0.001) Repeat(Y, 1.9) { StairL }
+StairL --> StairF(split.i % 3 - 1)
+StairF(i) --> Rotate(1 - 0.05 * i * i, 0, i * 0.3, 0) Translate(-0.28, 0, 1.27) Size(0.56, 1.3, 0) Thin

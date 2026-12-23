@@ -1,0 +1,93 @@
+// The free port's shapes and openings, read ahead of every pirate street
+// building's own rules (street_port.rs, `port_rules!`).
+//
+// In a Split, `scope.x` in a child's argument is the PARENT's: so a child
+// learns the whole width w, and steps back over its own scope.x. What stands
+// at one place in several parts gets a slice each of a Split(X) of whole
+// metres and steps back over the slices before it. A tube is laid from one
+// point to another by the quaternion that turns +Y onto their difference,
+// unnormalised. A building is sunk 0.35 m into its footing.
+
+const WallD = 0.34
+const PaneSet = 0.14
+
+// -- a tube from a to b, a round plate that faces the street, a sheet of half a round standing on y --
+Seg(ax, ay, az, bx, by, bz, ra, rb) --> Translate(ax, ay, az) SegT(bx - ax, by - ay, bz - az, ra, rb)
+SegT(x, y, z, ra, rb) --> SegL(x, y, z, sqrt(x * x + y * y + z * z), ra, rb)
+SegL(x, y, z, l, ra, rb) --> Rotate(l + y, z, 0, 0 - x) Translate(-ra, -0.02, -ra)
+    Size(2 * ra, l + 0.04, 2 * ra) Taper(1 - rb / ra) I("Tube")
+Plate(x, y, z, r, t) --> Translate(x - r, y + r, z) Rotate(1, 1, 0, 0) Size(2 * r, t, 2 * r) I("Disc")
+Half(x, y, z, r, h) --> Translate(x - r, y, z) Size(2 * r, h, 0) Polygon((1, 0), (0.933, 0.5), (0.75, 0.866), (0.5, 1),
+    (0.25, 0.866), (0.067, 0.5), (0, 0)) I("Crest")
+
+// -- the sun with a face, r to the tips of its rays --
+Sun(x, y, z, r) --> Translate(x, y, z) Size(8, 1, 1) Split(X) { 1: SunFace(r) | 1: SunEye(r, 1) | 1: SunEye(r, 2)
+    | 1: SunLip(r) | 4: SunRays(r * 0.8) }
+SunFace(r) --> Mat("Gold") Plate(0, 0, 0, r * 0.6, 0.12)
+SunEye(r, i) --> Translate(-i, 0, 0) Mat("Teal") Plate(r * (0.46 * i - 0.69), r * 0.13, 0.1, r * 0.1, 0.04)
+SunLip(r) --> Translate(-3, -r * 0.12, 0.14) Rotate(0, 0, 0, 1) Mat("Red") Half(0, 0, 0, r * 0.3, r * 0.24)
+SunRays(r) --> Translate(-4, 0, 0) Mat("Gold") Repeat(X, 1) { SunRayI(r) }
+SunRayI(r) --> Translate(-split.i, 0, 0) Ray(r * min(1, 2 - split.i), r * min(1, split.i), 0.02 + 0.01 * split.i)
+Ray(a, b, z) --> Seg(-a, -b, z, a, b, z + 0.001, 0.075, 0.075)
+
+// -- a stern's crown on y, r to either side: a red board in a gilt rope, the sun --
+Crown(x, y, z, r, h) --> Translate(x, y, z) Size(8, 1, 1) Split(X) { 1: CrownBoard(r, h) | 1: CrownSun(h) | 6: CrownRims(r, h) }
+CrownBoard(r, h) --> Mat("Red") Half(0, 0, 0.1, r, h)
+CrownSun(h) --> Translate(-1, 0, 0) Sun(0, h * 0.46, 0.09, h * 0.42)
+CrownRims(r, h) --> Translate(-2, 0, 0) Mat("Gold") Split(X) { ~1: Rim(-r, 0, -r * 0.866, h / 2, 0) | ~1: Rim(-r * 0.866, h / 2, -r / 2, h * 0.866, 1)
+    | ~1: Rim(-r / 2, h * 0.866, 0, h, 2) | ~1: Rim(0, h, r / 2, h * 0.866, 3) | ~1: Rim(r / 2, h * 0.866, r * 0.866, h / 2, 4)
+    | ~1: Rim(r * 0.866, h / 2, r, 0, 5) }
+Rim(a, b, c, d, i) --> Translate(-i, 0, 0) Seg(a, b, 0.08 + 0.01 * i, c, d, 0.08 + 0.01 * i, 0.1, 0.1)
+
+// -- a ship's lantern h high with its foot on (x, y, z) --
+Lantern(x, y, z, h) --> Translate(x, y, z) Size(4, 1, 1) Split(X) { 1: LampFoot(h) | 1: LampGlass(h) | 1: LampCap(h) | 1: LampTip(h) }
+LampFoot(h) --> Mat("Gold") Seg(0, 0, 0, 0, h * 0.2, 0, h * 0.05, h * 0.17)
+LampGlass(h) --> Translate(-1, 0, 0) Mat("Lamp") Seg(0, h * 0.2, 0, 0, h * 0.6, 0, h * 0.27, h * 0.15)
+LampCap(h) --> Translate(-2, 0, 0) Mat("Gold") Seg(0, h * 0.62, 0, 0, h * 0.84, 0, h * 0.32, h * 0.1)
+LampTip(h) --> Translate(-3, 0, 0) Mat("Gold") Seg(0, h * 0.84, 0, 0, h, 0, h * 0.07, h * 0.05)
+
+// -- walls: party walls, a white corner, a foot of coral blocks, a band of gilt scrolls --
+PartyIn --> Translate(0, 0, -WallD) Wall
+BareWall --> I("Wall")
+Edge --> Extrude(WallD + 0.08) Mat("Cream") I("Trim")
+Gilt --> Mat("Gold") I("Trim")
+Plinth --> Extrude(WallD + 0.12) Mat("Stone") I("Plinth")
+Band --> Extrude(0.16) Split(Y) { 0.07: Gilt | ~1: BandCut | 0.07: Gilt }
+BandCut --> Split(Z) { ~1: Scroll | 0.03: NIL }
+Scroll --> Mat("Scrolls") I("Trim")
+
+// -- openings: cream frames, turquoise louvres --
+Frame --> Extrude(WallD + 0.06) Mat("Cream") I("Trim")
+Sill --> Extrude(WallD + 0.16) Mat("Cream") I("Trim")
+Slat --> Extrude(WallD + 0.05) Mat("Teal") I("Door")
+// windows in rows under one sill, as few parts as may be
+Row(lo, h) --> Split(Y) { lo: Wall | 0.1: Sill | h: RowWins | ~1: Wall }
+RowWins --> when(scope.x < 4.2): RowWin | else: Repeat(X, 4.2) { RowWin }
+RowWin --> when(scope.x < 1.2): Wall | when(scope.x < 2.3): Split(X) { ~1: Wall | 0.95: Glazing | ~1: Wall } | else: Split(X) { ~1: Wall | 0.5: Slat | 1.05: Glazing | 0.5: Slat | ~1: Wall }
+
+// -- a door up a step between white jambs, under a fan of gold rays, a lantern to either side --
+Door(h) --> Split(X) { 0.24: Edge | ~1: DoorCol(h) | 0.24: Edge }
+DoorCol(h) --> Split(Y) { StepH: Step | h: Leaves | 0.14: Sill | ~1: FanWall }
+Step --> Extrude(WallD + 0.45) Mat("Stone") I("Plinth")
+Leaves --> Split(X) { ~1: Leaf | 0.08: Frame | ~1: Leaf }
+Leaf --> Extrude(WallD - 0.08) Mat("Teal") I("Door")
+FanWall --> Extrude(WallD + 0.2) Split(Z) { WallD: BareWall | ~1: Fan(scope.x / 2) }
+Fan(m) --> Size(7, 1, 1) Split(X) { 1: FanRim(m) | 1: FanRed(m) | 1: FanRay(m, 0, 0.98, 2) | 1: FanRay(m, 0.7, 0.68, 3)
+    | 1: FanRay(m, -0.7, 0.68, 4) | 1: FanLamp(m, -1, 5) | 1: FanLamp(m, 1, 6) }
+FanRim(m) --> Mat("Cream") Half(m, 0, 0.05, m + 0.06, m * 0.9 + 0.06)
+FanRed(m) --> Translate(-1, 0, 0) Mat("Red") Half(m, 0, 0.07, m - 0.1, m * 0.9 - 0.1)
+FanRay(m, a, b, i) --> Translate(-i, 0, 0) Mat("Gold") Seg(m, 0.06, 0.13, m + a * (m - 0.16), b * (m - 0.2), 0.131, 0.04, 0.075)
+FanLamp(m, e, i) --> Translate(m + e * (m + 0.12) - i, 0, 0) Size(2, 1, 1) Split(X) { 1: LampArm | 1: LampAt }
+LampArm --> Mat("Gold") Seg(0, 0.05, 0, 0, 0.2, 0.32, 0.04, 0.03)
+LampAt --> Translate(-1, 0, 0) Lantern(0, -0.42, 0.34, 0.62)
+Cloth --> when(split.i % 2 == 0): Mat("Red") Tongue(0.3) | else: Mat("Cream") Tongue(0.22)
+Tongue(l) --> Split(Z) { ~1: Canvas | 0.05: Hem(l) }
+Canvas --> I("Canopy")
+Hem(l) --> Translate(0, -l, 0) Size(scope.x, l + 0.05, 0.05) I("Canopy")
+
+// -- what roofs are of: clay tiles, a prize's copper and blue planks --
+Tiles --> Mat("Tile") I("Roof")
+Copper --> Mat("Copper") I("Roof")
+Blues --> Mat("Blue") I("Roof")
+GableWall --> I("Wall")
+Transom --> Mat("Blue") I("Wall")

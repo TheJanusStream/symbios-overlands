@@ -596,11 +596,10 @@ pub(in crate::catalogue::items) fn assert_no_glazing_on_solids(root: &Generator,
 ///
 /// A tilted parent is perfectly safe when its children sit at its own origin,
 /// because then the rotation moves nothing and only *orientation* propagates -
-/// which is the whole point of authoring a rig as one turned assembly. The
-/// kit's [`valve_wheel`](crate::catalogue::items::industrial_park::valve_wheel)
-/// is exactly that: a rim turned to face a pipe, with its hub and spokes at
-/// `[0, 0, 0]` so they ride the turn. `nest`'s own note calls the same thing
-/// the point on a leaning mast.
+/// which is the whole point of authoring a rig as one turned assembly. A
+/// valve's wheel is exactly that: a rim turned to face a pipe, with its hub
+/// and spokes at `[0, 0, 0]` so they ride the turn. `nest`'s own note calls
+/// the same thing the point on a leaning mast.
 ///
 /// So the rule is about **offset children under a turn**, which is the only
 /// form that displaces anything. The fix when it fires is always the same:

@@ -1,0 +1,8 @@
+// Shop windows, read after street_sunday.cga by the buildings that trade.
+
+// shop windows between slim piers, sandstone under the glass, a strong panel over it
+Shops(i, p) --> when(scope.x < p): Shop(i) | else: Repeat(X, p) { Shop(i) }
+Shop(i) --> Split(X) { 0.12: Pier | ~1: ShopC(i) | 0.12: Pier }
+Pier --> Extrude(WallD + 0.12) Mat("White") I("Trim")
+ShopC(i) --> Split(Y) { 0.6: Foot | ~1: ShopGlazing | 0.1: Sill | 0.6: Panel(i + split.n) }
+Foot --> Extrude(WallD + 0.08) Mat("Stone") I("Wall")

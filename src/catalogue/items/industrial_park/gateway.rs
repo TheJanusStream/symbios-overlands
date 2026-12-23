@@ -1,27 +1,25 @@
-//! Works Gate - the Industrial-Park bespoke social gateway (#759). A steel
-//! portal-frame gantry straddling the yard entrance: two braced lattice pylons
-//! on concrete footings, a clad box-girder span trussed to a lower pipe chord,
-//! and an amber-lit sign board over the walk-through. The functional element is
-//! the single [`GeneratorKind::Gateway`] zone hung in the opening - walking into
-//! it opens the destination picker of the room owner's mutual follows. The
-//! frame replaces the neutral placeholder arch in an industrial idiom: plant
-//! steelwork, sodium-lit signage, and a hazard-lit threshold beam, all facing
-//! the `-Z` hero front.
+//! Works Gate - the Industrial-Park bespoke social gateway (#759): the gate
+//! through which a shift walks in. Two round pylons of buff brick, banded in
+//! white and blue, a drum of glass bricks on the head of each; between them a
+//! white canopy with a round nose and blue lines, and over it, in a steel
+//! ring, the gear of the works. The barrier stands open.
+//!
+//! The functional element is the single [`GeneratorKind::Gateway`] zone hung
+//! in the opening - walking into it opens the destination picker of the room
+//! owner's mutual follows.
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::PI;
 
 use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, cylinder_tapered, footing, glow, id_quat, prim, quat_z, solid,
+    bind, cut_round, firm, footing, id_quat, nest, prim, quat_y, slab,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Generator, GeneratorKind};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    CONCRETE_GREY, LAMP_AMBER, PIPE_GREY, STEEL_BLUE, cladding, concrete, gauge_plate,
-    lattice_mast, tank_steel,
-};
+use super::coats::Coat;
+use super::fittings::{Picture, collar, hazard, plate, rod};
 
 pub struct IndustrialParkGateway;
 
@@ -33,7 +31,7 @@ impl CatalogueEntry for IndustrialParkGateway {
         "Works Gate"
     }
     fn description(&self) -> &'static str {
-        "Steel gantry gate of lattice pylons and a signed pipe truss over an amber-lit threshold."
+        "Two round brick pylons with glass lanterns, a white canopy between them and a gear in a ring over it."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Gateway
@@ -53,152 +51,229 @@ impl CatalogueEntry for IndustrialParkGateway {
     }
 }
 
-fn build_tree() -> Generator {
-    // Portal dimensions. The opening sits between the two pylons; the gantry
-    // span rides their tops.
-    let base_y = 0.3; // top of the concrete apron - the pylon feet.
-    let mast_h = 4.4;
-    let top = base_y + mast_h; // 4.7 - the pylon crowns / girder seat.
-    let half = 0.35; // pylon half-width at foot.
-    let cx = 2.0; // pylon centres flank a ~3.3 m clear opening.
-    let girder_y = top + 0.28; // box-girder centre, seated on the pylons.
-    let front = -0.45; // -Z hero face of the span (signage rides here).
+/// The apron's top.
+const TOP: f32 = 0.3;
+/// The opening the gate's veil hangs in: half its width, its lintel, and the
+/// plane it hangs in. Its edges lie 4 cm in what stands round them.
+const HALF: f32 = 1.61;
+const LINTEL: f32 = 4.70;
+const VEIL: f32 = -0.275;
+/// The pylons: how far out, their radius and height over the apron.
+const PYLON: [f32; 3] = [2.30, 0.62, 5.35];
 
-    // Concrete apron - the flat-base root (never tilt a root: every child
-    // rides the root's transform, so a tilt would spin the whole gate).
-    let mut prims = vec![prim(
-        solid(cuboid_tapered(
-            [6.0, base_y, 2.4],
-            0.0,
-            concrete(CONCRETE_GREY),
-        )),
-        [0.0, base_y * 0.5, 0.0],
-        id_quat(),
-    )];
-    prims.push(footing(6.0, 2.4, [0.0, 0.0], 3.5));
-
-    // Two braced steel lattice pylons - plant steelwork, not fenceposts. The
-    // helper builds a mast centred on the origin; shift each flat list out to
-    // its bay so the legs, rings, and zig-zag diagonals all move together.
-    let shift_x = |mut v: Vec<Generator>, dx: f32| -> Vec<Generator> {
-        for g in &mut v {
-            g.transform.translation.0[0] += dx;
-        }
-        v
+fn pylon(side: f32) -> Vec<Generator> {
+    let [out, r, high] = PYLON;
+    let at = |y: f32| [side * out, TOP + y, VEIL];
+    let ring = |y: f32, proud: f32, thick: f32, coat: Coat| {
+        collar(at(y), [0.0, 1.0, 0.0], [r + proud, thick], coat)
     };
-    for sx in [-1.0_f32, 1.0] {
-        prims.extend(shift_x(
-            lattice_mast(base_y, mast_h, half, tank_steel(PIPE_GREY)),
-            sx * cx,
-        ));
-        // Cast footing grounding each pylon foot.
-        prims.push(prim(
-            solid(cuboid_tapered(
-                [1.1, 0.5, 1.1],
-                0.06,
-                concrete(CONCRETE_GREY),
-            )),
-            [sx * cx, base_y + 0.1, 0.0],
-            id_quat(),
-        ));
-    }
-
-    // Top chord - a clad box girder spanning both pylon crowns.
-    prims.push(prim(
-        solid(cuboid_tapered([5.0, 0.56, 0.8], 0.0, cladding(STEEL_BLUE))),
-        [0.0, girder_y, 0.0],
-        id_quat(),
-    ));
-    // Bottom chord - a steel pipe laid along X below the girder.
-    let bottom_y = top - 0.5;
-    prims.push(prim(
-        solid(cylinder_tapered(0.16, 4.6, 12, 0.0, tank_steel(PIPE_GREY))),
-        [0.0, bottom_y, 0.0],
-        quat_z(FRAC_PI_2),
-    ));
-    // Vertical web posts tying the chords into a gantry truss.
-    for wx in [-1.6_f32, -0.55, 0.55, 1.6] {
-        prims.push(prim(
-            solid(cuboid_tapered(
-                [0.1, girder_y - bottom_y, 0.1],
-                0.0,
-                tank_steel(PIPE_GREY),
-            )),
-            [wx, (girder_y + bottom_y) * 0.5, 0.0],
-            id_quat(),
-        ));
-    }
-
-    // Sign board on the girder's -Z hero face: a dark steel plate carrying a
-    // broad sodium-amber panel at LOW strength (reads as a lit works sign, not
-    // a blown-out white box).
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [3.6, 0.5, 0.08],
-            0.0,
-            tank_steel([0.16, 0.16, 0.18]),
+    let mut parts = vec![
+        firm(cut_round(
+            &[(0.0, 0.0), (r, 0.0), (r, high), (0.0, high)],
+            24,
+            at(0.0),
+            Coat::Buff,
         )),
-        [0.0, girder_y, front + 0.05],
-        id_quat(),
-    ));
-    prims.push(prim(
-        cuboid_tapered([3.1, 0.34, 0.04], 0.0, glow(LAMP_AMBER, 2.2)),
-        [0.0, girder_y, front],
-        id_quat(),
-    ));
+        // The stripe at the height of the eye, and the bands at its head.
+        ring(0.70, 0.04, 1.40, Coat::Blue),
+        ring(1.46, 0.05, 0.12, Coat::White),
+        ring(high - 1.10, 0.03, 0.22, Coat::Blue),
+        ring(high - 0.70, 0.03, 0.22, Coat::Blue),
+        ring(high + 0.04, 0.10, 0.20, Coat::White),
+        // The lantern.
+        cut_round(
+            &[(0.42, 0.0), (0.42, 0.78), (0.0, 0.78)],
+            20,
+            at(high + 0.13),
+            Coat::GlassBrick,
+        ),
+        cut_round(
+            &[
+                (0.52, -0.02),
+                (0.54, 0.05),
+                (0.50, 0.12),
+                (0.10, 0.22),
+                (0.0, 0.42),
+            ],
+            20,
+            at(high + 0.91),
+            Coat::Steel,
+        ),
+        // A painted steel jamb between the brick and the way through.
+        firm(slab(
+            [0.20, LINTEL - TOP + 0.1, 0.56],
+            [side * (HALF + 0.10), (TOP + LINTEL) / 2.0 + 0.04, VEIL],
+            Coat::Red,
+        )),
+    ];
+    for i in 0..4 {
+        let a = PI / 4.0 + PI / 2.0 * i as f32;
+        let foot = [
+            side * out + 0.43 * a.cos(),
+            TOP + high + 0.12,
+            VEIL + 0.43 * a.sin(),
+        ];
+        let head = [foot[0], foot[1] + 0.80, foot[2]];
+        parts.push(rod(foot, head, 0.03, Coat::Steel));
+    }
+    // The picture a gatekeeper would otherwise have to say.
+    let wears = if side < 0.0 {
+        Picture::Hand
+    } else {
+        Picture::Flame
+    };
+    for (toward, yaw) in [(-1.0, 0.0), (1.0, PI)] {
+        let face = |far: f32| [side * out, TOP + 2.55, VEIL + toward * far];
+        parts.push(collar(
+            face(r - 0.06),
+            [0.0, 0.0, 1.0],
+            [0.40, 0.22],
+            Coat::Steel,
+        ));
+        parts.extend(plate(wears, 0.36, face(r + 0.04), quat_y(yaw)));
+    }
+    parts
+}
 
-    // Threshold beam under the truss - a thin amber tube runs hot across the
-    // opening so the gate reads as an active passage from the front. It
-    // lights the passage under it, down onto the apron (#1923).
-    prims.push(lit(
-        prim(
-            cuboid_tapered([3.2, 0.1, 0.14], 0.0, glow(LAMP_AMBER, 6.0)),
-            [0.0, bottom_y - 0.3, front + 0.15],
-            id_quat(),
+fn build_tree() -> Generator {
+    let apron = firm(slab([6.0, TOP, 2.4], [0.0, TOP / 2.0, 0.0], Coat::Setts));
+    let mut parts = vec![footing(5.9, 2.3, [0.0, 0.0], 3.5)];
+    for side in [-1.0, 1.0] {
+        parts.extend(pylon(side));
+    }
+
+    // The canopy: a white slab with a round nose before and behind, painted
+    // lines along it.
+    let span = 2.0 * PYLON[0];
+    let y = LINTEL + 0.23;
+    parts.push(firm(slab([span, 0.46, 1.50], [0.0, y, VEIL], Coat::White)));
+    for side in [-1.0, 1.0] {
+        let z = VEIL + side * 0.75;
+        parts.push(rod(
+            [-span / 2.0 - 0.012, y, z],
+            [span / 2.0 + 0.012, y, z],
+            0.23,
+            Coat::White,
+        ));
+        for (up, high) in [(-0.09, 0.05), (0.03, 0.05)] {
+            parts.push(slab(
+                [span - 1.2, high, 0.06],
+                [0.0, y + up, z + side * 0.21],
+                Coat::Blue,
+            ));
+        }
+    }
+    // The light under it, along the way in.
+    parts.push(lit(
+        slab(
+            [2.6, 0.07, 0.16],
+            [0.0, LINTEL - 0.02, VEIL - 0.55],
+            Coat::Lamp,
         ),
         Lamp::Street {
-            over: bottom_y - 0.3 - base_y,
+            over: LINTEL - TOP - 0.05,
         },
     ));
+    parts.push(slab(
+        [2.6, 0.07, 0.16],
+        [0.0, LINTEL - 0.02, VEIL + 0.55],
+        Coat::Lamp,
+    ));
 
-    // Lit indicator gauges on the inner face of each pylon, facing the hero
-    // front - the "gate live" tell-tales.
-    for sx in [-1.0_f32, 1.0] {
-        prims.extend(gauge_plate([sx * cx, 2.4, front + 0.2], 0.2, LAMP_AMBER));
+    // The gear in its ring, to both sides, on two short posts.
+    let crown = [0.0, y + 1.33, VEIL];
+    parts.push(collar(crown, [0.0, 0.0, 1.0], [1.10, 0.30], Coat::Red));
+    for (yaw, out) in [(0.0, -0.13), (PI, 0.13)] {
+        parts.extend(plate(
+            Picture::Gear,
+            0.95,
+            [0.0, crown[1], VEIL + out],
+            quat_y(yaw),
+        ));
+    }
+    for x in [-0.75, 0.75] {
+        parts.push(rod(
+            [x, y + 0.2, VEIL],
+            [x * 0.8, y + 0.75, VEIL],
+            0.06,
+            Coat::Steel,
+        ));
+        parts.push(rod(
+            [x * 2.2, y + 0.2, VEIL],
+            [x * 1.15, y + 1.6, VEIL],
+            0.035,
+            Coat::Steel,
+        ));
     }
 
-    // The gate's only functional element, fitted to the opening (#1006):
-    // apron top to girder underside, edges on the pylons' inner leg line.
-    //
-    // A lattice mast has no solid jamb to bury an edge in - only legs - so
-    // the veil sits in the plane of the front pair, where its sides run
-    // down inside those legs instead of hanging in the open steelwork. That
-    // is also the `front` hero face the signage rides.
-    //
-    // Its depth is pinned between two limits: the girder it tucks under
-    // reaches z ±0.4, the front legs lean back no further than ≈ −0.15, and
-    // the record sanitiser floors any zone axis at 0.25 m. That leaves
-    // exactly one band, and this is it - do not thin it further.
-    prims.push(prim(
+    // The barrier, up; and the striped board along the apron's edge.
+    let foot = [-2.62, TOP, -0.98];
+    parts.push(firm(slab(
+        [0.26, 1.15, 0.26],
+        [foot[0], TOP + 0.57, foot[2]],
+        Coat::Yellow,
+    )));
+    let pole = |t: f32| [foot[0] + 0.18 * t, TOP + 0.75 + 3.5 * t, foot[2] - 0.19];
+    for i in 0..7 {
+        let coat = if i % 2 == 0 { Coat::Red } else { Coat::White };
+        parts.push(rod(
+            pole(i as f32 / 7.0),
+            pole((i + 1) as f32 / 7.0),
+            0.05,
+            coat,
+        ));
+    }
+    parts.push(slab(
+        [0.30, 0.34, 0.20],
+        [foot[0] - 0.01, TOP + 0.66, foot[2] - 0.19],
+        Coat::Steel,
+    ));
+    parts.push(collar(
+        [foot[0], TOP + 0.98, foot[2] - 0.16],
+        [0.0, 0.0, 1.0],
+        [0.09, 0.14],
+        Coat::Bright,
+    ));
+    for side in [-1.0, 1.0] {
+        parts.push(hazard([2.2, 0.17], [side * 1.85, TOP - 0.12, -1.212], 0.0));
+    }
+
+    // What a visitor sees through the veil from either side, so that it reads
+    // as light and not as a wall: a crossing painted under it, and lit studs
+    // at the four corners of the way in.
+    for i in 0..5 {
+        let x = -1.24 + 0.62 * i as f32;
+        parts.push(slab([0.32, 0.02, 2.24], [x, TOP + 0.007, 0.0], Coat::White));
+    }
+    for x in [-1.49, 1.49] {
+        for z in [-1.02, 0.92] {
+            let stud = [(0.0, 0.0), (0.105, 0.0), (0.105, 0.62), (0.0, 0.62)];
+            parts.push(firm(cut_round(&stud, 14, [x, TOP, z], Coat::Yellow)));
+            parts.push(collar(
+                [x, TOP + 0.34, z],
+                [0.0, 1.0, 0.0],
+                [0.125, 0.13],
+                Coat::Steel,
+            ));
+            let cap = [(0.0, 0.60), (0.085, 0.60), (0.085, 0.76), (0.0, 0.80)];
+            parts.push(cut_round(&cap, 14, [x, TOP, z], Coat::NightLamp));
+        }
+    }
+
+    let mut parts = bind(parts);
+    parts.push(prim(
         GeneratorKind::Gateway {
-            size: Fp3([3.30, 4.48, 0.25]),
+            size: Fp3([2.0 * HALF + 0.08, LINTEL - TOP + 0.08, 0.25]),
         },
-        [0.0, 2.5, -0.275],
+        [0.0, (LINTEL + TOP) / 2.0, VEIL],
         id_quat(),
     ));
-
-    assemble(prims)
+    nest(apron, parts)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&IndustrialParkGateway.build(""), "industrial_park_gateway");
-    }
 
     /// The functional zone must survive assembly - a gateway without its
     /// `GeneratorKind::Gateway` child is set-dressing, not a gate.

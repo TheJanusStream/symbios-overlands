@@ -1,0 +1,36 @@
+// The free port's house fronts: galleries on masts, and which of three looks a
+// front wears. Read after street_port.cga, the sterns and the gables.
+
+// -- a gallery: masts carry its deck and its roof, its breastwork is a ship's; its scope is the space before the wall --
+Gallery --> Split(Y) { 0.16: Deck | ~1: GalRow }
+Deck --> Mat("Sun") I("Gallery")
+GalRow --> Split(Z) { ~1: NIL | 0.2: GalFront }
+GalFront --> Split(X) { ~1: GalBays | 0.2: Mast }
+GalBays --> when(scope.x < 2.6): GalBay | else: Repeat(X, 2.6) { GalBay }
+GalBay --> Split(X) { 0.2: Mast | ~1: GalSide }
+Mast --> Mat("Sun") I("Tube")
+GalSide --> Split(Y) { 0.09: GalLine | 0.66: GalCut | 0.09: GalLine | ~1: NIL | 0.12: GalLine }
+GalLine --> Mat("Gold") I("Gallery")
+GalCut --> Split(Z) { 0.05: NIL | ~1: GalPanel | 0.05: NIL }
+GalPanel --> Mat("Scrolls") I("Gallery")
+
+// -- the yard side: washing on a line between two poles at height y --
+Washing(w, y) --> Translate(w * 0.22, y, 0) Size(6, 1, 1) Split(X) { 1: WashPole(0, 0) | 1: WashPole(w * 0.56, 1) | 1: WashLine(w * 0.56)
+    | 3: WashRow(w * 0.56) }
+WashPole(x, i) --> Translate(-i, 0, 0) Mat("Sun") Seg(x, 0.3, -0.05, x, 0.301, 1.35, 0.05, 0.05)
+WashLine(w) --> Translate(-2, 0, 0) Mat("Cream") Seg(0, 0.26, 1.25, w, 0.261, 1.25, 0.02, 0.02)
+WashRow(w) --> Translate(0.3 - 3, 0, 1.215) Size(w - 0.6, 0.28, 0.045) Repeat(X, 0.95) { WashBit }
+WashBit --> when(split.i % 3 == 0): Mat("Red") Cloth2(0.9) | when(split.i % 3 == 1): Mat("Cream") Cloth2(1.25) | else: Mat("Teal") Cloth2(0.7)
+Cloth2(l) --> Translate(0.1, 0.26 - l, 0) Size(scope.x - 0.2, l, scope.z) I("Canopy")
+GalStorey --> Split(X) { ~1: Storey2(scope.x) | ~1: GalHang(scope.x) }
+Storey2(w) --> Size(w, scope.y, 0) Split(X) { WallD: NIL | ~1: Behind | WallD: NIL }
+Behind --> Translate(0, 0, -WallD) Split(X) { 0.3: Edge | ~1: Bays(2.8, 0.4, 2) | 0.3: Edge }
+GalHang(w) --> Translate(-scope.x, 0, 0) Size(w, scope.y, 0) Extrude(1.4) Gallery
+
+// -- a front w wide whose eaves lie at h: 0 a stern under a hull, 1 galleries under a roof of tiles, 2 masts up to a
+// scrolled gable --
+LookArt(w, k, h) --> when(k == 0): Stern(w / 2, h - FloorH * min(Storeys - 1, SternN), w * SternW, min(Storeys - 1, SternN), 1.15)
+    | when(k == 1): GalRoof(w, h) | else: Size(3, 1, 1) Split(X) { 1: Curly(w, w * 0.44, h) | 1: Pole2(0.62, h, 1) | 1: Pole2(w - 0.62, h, 2) }
+GalRoof(w, h) --> Size(2, 1, 1) Split(X) { 1: GalTiles(w, h) | 1: GalSun(w, h) }
+GalTiles(w, h) --> Translate(0, h + 0.62, -0.1) Rotate(0.9763, 0.2164, 0, 0) Size(w, 0.12, 1.78) Mat("Tile") I("Roof")
+GalSun(w, h) --> Translate(-1, 0, 0) Crown(w / 2, h - 0.03, 1.17, min(2.1, w * 0.17), 1.45)

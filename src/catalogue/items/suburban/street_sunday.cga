@@ -1,0 +1,66 @@
+// The subdivision's shapes and openings, read ahead of every suburban street
+// building's own rules (street_sunday.rs, `sunday_rules!`).
+//
+// Everything is drawn in the scope of the front (or the back) face: x along
+// it, y up, z out to the street, the building's depth on -z. Such a face is
+// made 1 mm deep (`Extrude(0.001)`) and split along that millimetre, so that
+// every child has the whole face: that is how one thing is laid over another
+// here. What extrudes the face again flattens it first (`Size(.., 0)`). A
+// building is sunk 0.35 m into its footing, so what stands on the pavement
+// starts there.
+//
+// Names are short, for a record holds 16 KiB of rules: B a box (x, y, z,
+// width, height, depth), C an upright drum about (x, z) (radius, height, and
+// how far it tapers), U one that widens upward, R a rod from point to point,
+// P a plate that faces the street. A second letter is the coat: W white, S
+// sandstone, T redwood, K iron, L leaf, G glowing. A is a box in one of the
+// three strong paints, by its first number.
+
+const WallD = 0.3
+const PaneSet = 0.1
+
+B(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) I("Trim")
+BW(x, y, z, w, h, d) --> Mat("White") B(x, y, z, w, h, d)
+BS(x, y, z, w, h, d) --> Mat("Stone") B(x, y, z, w, h, d)
+BT(x, y, z, w, h, d) --> Mat("Wood") B(x, y, z, w, h, d)
+BK(x, y, z, w, h, d) --> Mat("Iron") B(x, y, z, w, h, d)
+BG(x, y, z, w, h, d) --> Mat("RoomLit") B(x, y, z, w, h, d)
+A(i, x, y, z, w, h, d) --> when(i % 3 == 0): Mat("Tang") B(x, y, z, w, h, d) | when(i % 3 == 1): Mat("Turq") B(x, y, z, w, h, d)
+    | else: Mat("Lemon") B(x, y, z, w, h, d)
+C(x, y, z, r, h, t) --> Translate(x - r, y, z - r) Size(2 * r, h, 2 * r) Taper(t) I("Tube")
+CW(x, y, z, r, h, t) --> Mat("White") C(x, y, z, r, h, t)
+CK(x, y, z, r, h, t) --> Mat("Iron") C(x, y, z, r, h, t)
+CG(x, y, z, r, h, t) --> Mat("RoomLit") C(x, y, z, r, h, t)
+CA(i, x, y, z, r, h, t) --> when(i % 3 == 0): Mat("Tang") C(x, y, z, r, h, t) | when(i % 3 == 1): Mat("Turq") C(x, y, z, r, h, t)
+    | else: Mat("Lemon") C(x, y, z, r, h, t)
+CN(x, y, z, r, h, t) --> Mat("Lawn") C(x, y, z, r, h, t)
+U(x, y, z, r, h, t) --> Translate(x - r, y + h, z + r) Rotate(0, 1, 0, 0) Size(2 * r, h, 2 * r) Taper(t) I("Tube")
+R(ax, ay, az, bx, by, bz, r) --> Translate(ax, ay, az) RT(bx - ax, by - ay, bz - az, r)
+RT(x, y, z, r) --> RL(x, y, z, sqrt(x * x + y * y + z * z), r)
+RL(x, y, z, l, r) --> Rotate(l + y, z, 0, -x) Translate(-r, 0, -r) Size(2 * r, l, 2 * r) I("Tube")
+P(x, y, z, r, t) --> Translate(x - r, y + r, z) Rotate(1, 1, 0, 0) Size(2 * r, t, 2 * r) I("Disc")
+PW(x, y, z, r, t) --> Mat("White") P(x, y, z, r, t)
+// a clipped ball of box, r in radius, standing on y
+Ball(x, y, z, r) --> Mat("Leaf") Split(Z) { ~1: U(x, y, z, r, r * 0.8, 0.45) | ~1: C(x, y + r * 0.8, z, r, r, 0.6) }
+// a triangle of lit glass: its peak at the share p of its width
+Tri(x, y, z, w, h, p) --> Translate(x, y, z) Size(w, h, 0) Mat("Cler") TriP(p)
+TriP(p) --> when(p == 0): Polygon((0, 0), (1, 0), (0, 1)) I("Trim") | when(p == 1): Polygon((0, 0), (1, 0), (1, 1)) I("Trim")
+    | else: Polygon((0, 0), (1, 0), (0.5, 1)) I("Trim")
+
+// -- openings: a picture window with its curtains drawn aside, a panel, a front door, a breeze-block screen --
+Sill --> Extrude(WallD + 0.1) Mat("White") I("Trim")
+Win --> Extrude(0.001) Split(Z) { ~1: WinG | ~1: Drapes(scope.x, scope.y) }
+WinG --> Size(scope.x, scope.y, 0) Glazing
+Drapes(w, h) --> Split(Z) { ~1: BW(-0.02, 0.03, 0.06, w * 0.2, h - 0.06, 0.05) | ~1: BW(w * 0.8 + 0.02, 0.03, 0.06, w * 0.2, h - 0.06, 0.05) }
+Panel(i) --> when(i % 3 == 0): Mat("Tang") PnF | when(i % 3 == 1): Mat("Turq") PnF | else: Mat("Lemon") PnF
+PnF --> Extrude(WallD - 0.05) I("Wall")
+Step --> Extrude(WallD + 0.7) Mat("White") I("Roof")
+Leaf(i) --> Extrude(0.001) Split(Z) { ~1: LeafF(i) | ~1: BG(0.17, 1.62, WallD - 0.1, 0.2, 0.2, 0.03) | ~1: BG(0.45, 1.3, WallD - 0.1, 0.2, 0.2, 0.03)
+    | ~1: BG(0.73, 0.98, WallD - 0.1, 0.2, 0.2, 0.03) | ~1: BW(0.08, 0.92, WallD - 0.1, 0.06, 0.26, 0.07) }
+LeafF(i) --> Size(scope.x, scope.y, 0) LeafP(i)
+LeafP(i) --> when(i % 3 == 0): Mat("Tang") LeafD | when(i % 3 == 1): Mat("Turq") LeafD | else: Mat("Lemon") LeafD
+LeafD --> Extrude(WallD - 0.08) I("Door")
+Lamp(x, y, z) --> Split(Z) { ~1: BK(x - 0.03, y, z - 0.12, 0.06, 0.06, 0.2) | ~1: CG(x, y - 0.12, z + 0.08, 0.13, 0.3, 0.3) }
+Screen --> Repeat(Y, 0.75) { ScreenR }
+ScreenR --> Repeat(X, 0.75) { Block }
+Block --> Mat("Breeze") I("Block")

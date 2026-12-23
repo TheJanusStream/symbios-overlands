@@ -1,0 +1,13 @@
+// The town's high signs, for a street building (street_college.rs): a blue
+// dial with gilt hands and the owl's round face, a copper dome with a gilt
+// point, and a white cupola with its light on at dusk.
+
+Dial(x, y, z, r) --> Translate(x, y, z) Split(Z) { ~1: PS(0, 0, 0, r * 1.22, 0.1) | ~1: PN(0, 0, 0.01, r, 0.14) | ~1: BY(-r * 0.06, -r * 0.9, 0.1, r * 0.12, r * 1.8, 0.07)
+    | ~1: BY(-r * 0.9, -r * 0.06, 0.1, r * 1.8, r * 0.12, 0.075) | ~1: PN(0, 0, 0.02, r * 0.62, 0.17) | ~1: RY(0, 0, 0.2, r * 0.42, r * 0.3, 0.2, r * 0.07) | ~1: RY(0, 0, 0.22, -r * 0.36, r * 0.6, 0.22, r * 0.055) }
+Dome(x, y, z, r) --> Translate(x, y, z) Split(Z) { ~1: CG(0, 0, 0, r, r * 0.32, 0.07) | ~1: CG(0, r * 0.32, 0, r * 0.93, r * 0.3, 0.2)
+    | ~1: CG(0, r * 0.62, 0, r * 0.744, r * 0.22, 0.34) | ~1: CG(0, r * 0.84, 0, r * 0.49, r * 0.14, 0.55) | ~1: CG(0, r * 0.98, 0, r * 0.22, r * 0.5, 0.7)
+    | ~1: CY(0, r * 1.44, 0, 0.07, r * 0.4 + 0.5, 0.6) | ~1: Ball(r * 1.5, 0.05 + r * 0.1) }
+Cupola(x, y, z, s) --> Translate(x, y, z) Split(Z) { ~1: BW(-s * 1.15, 0, -s * 1.15, s * 2.3, s * 1.1, s * 2.3) | ~1: BS(-s * 1.27, s * 1.1, -s * 1.27, s * 2.54, s * 0.12, s * 2.54)
+    | ~1: Core(s) | ~1: Posts(s, s * 0.82) | ~1: Posts(s, -s * 0.82) | ~1: BW(-s * 1.12, s * 2.6, -s * 1.12, s * 2.24, s * 0.26, s * 2.24) | ~1: Dome(0, s * 2.84, 0, s * 1.02) }
+Posts(s, z) --> Split(Z) { ~1: CW(-s * 0.82, s * 1.2, z, s * 0.17, s * 1.45, 0) | ~1: CW(s * 0.82, s * 1.2, z, s * 0.17, s * 1.45, 0) }
+Core(s) --> Mat("RoomLit") B(-s * 0.62, s * 1.15, -s * 0.62, s * 1.24, s * 1.5, s * 1.24)

@@ -1,22 +1,16 @@
-//! Trash bags - a Modern-City *poor* prop. A heap of black refuse sacks
-//! against a tipped-over steel can with a spill of litter: the alley clutter
-//! of the inner city.
-
-use std::f32::consts::FRAC_PI_2;
+//! What waits for the morning's cart (#972): three sacks tied at the neck, a
+//! fruit crate somebody has planted with geraniums and nobody has the heart
+//! to take away, a newspaper bundle, and a pigeon that has found the bread.
 
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, cylinder_tapered, id_quat, prim, quat_x, solid, sphere,
+    assemble, boss, carried, firm, jitter, limb, quat_y, slab, turns,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{STEEL_GREY, enamel, steel};
-
-/// Glossy black bin-bag plastic.
-const BAG_BLACK: [f32; 3] = [0.08, 0.08, 0.09];
-/// Scattered paper litter.
-const LITTER_PALE: [f32; 3] = [0.72, 0.70, 0.64];
+use super::coats::Coat;
+use super::ornament::pigeon;
 
 pub struct TrashBags;
 
@@ -28,7 +22,7 @@ impl CatalogueEntry for TrashBags {
         "Trash Bags"
     }
     fn description(&self) -> &'static str {
-        "Heap of black refuse sacks by a tipped steel can with spilled litter."
+        "Three tied sacks and a bundle of papers beside a crate of geraniums, a pigeon at the crumbs."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -47,90 +41,122 @@ impl CatalogueEntry for TrashBags {
     }
 
     fn build(&self, _local_did: &str) -> Generator {
-        build_tree()
-    }
-}
-
-fn build_tree() -> Generator {
-    let bag = |r: f32| solid(sphere(r, 3, enamel(BAG_BLACK)));
-
-    // Big bag - the root.
-    let mut prims = vec![prim(bag(0.5), [0.0, 0.45, 0.0], id_quat())];
-    // More bags heaped around it, each cinched with a pinched tie knot on top.
-    for (r, x, y, z) in [
-        (0.5_f32, 0.0_f32, 0.45_f32, 0.0_f32),
-        (0.42, 0.7, 0.38, 0.2),
-        (0.4, -0.55, 0.36, 0.3),
-        (0.38, 0.2, 0.8, 0.1),
-    ] {
-        if r != 0.5 {
-            prims.push(prim(bag(r), [x, y, z], id_quat()));
+        let mut parts = sack([-0.30, 0.0, 0.20], 0.42, 0);
+        parts.extend(sack([0.30, 0.0, 0.42], 0.34, 1));
+        parts.extend(sack([-0.62, 0.0, -0.28], 0.27, 2));
+        parts.extend(geraniums([0.45, 0.0, -0.18]));
+        parts.extend(papers([-0.12, 0.0, -0.46]));
+        parts.extend(pigeon([0.16, 0.0, -0.74], 2.2));
+        for (i, turn) in turns(6) {
+            let (s, c) = turn.sin_cos();
+            parts.push(boss(
+                [0.022, 0.012, 0.018],
+                [4, 6],
+                [
+                    0.24 + 0.12 * c,
+                    0.008,
+                    -0.86 + (0.05 + 0.02 * jitter(i, 3)) * s,
+                ],
+                Coat::Cream,
+            ));
         }
-        // Gathered-neck tie knot.
-        prims.push(prim(
-            solid(sphere(r * 0.34, 3, enamel([0.05, 0.05, 0.06]))),
-            [x, y + r * 0.95, z],
-            id_quat(),
-        ));
+        assemble(parts)
     }
-
-    // Tipped steel can on its side, lid spilled beside it.
-    prims.push(prim(
-        solid(cylinder_tapered(0.4, 1.0, 12, 0.0, steel(STEEL_GREY))),
-        [-1.3, 0.4, -0.3],
-        quat_x(FRAC_PI_2),
-    ));
-    prims.push(prim(
-        solid(cylinder_tapered(
-            0.42,
-            0.08,
-            12,
-            0.0,
-            steel([0.45, 0.47, 0.5]),
-        )),
-        [-1.95, 0.08, 0.1],
-        id_quat(),
-    ));
-
-    // A spill of assorted litter - paper, a flattened pizza box, a bottle.
-    for (x, z) in [(-1.9_f32, -0.3_f32), (-1.6, 0.4), (1.0, -0.5)] {
-        prims.push(prim(
-            cuboid_tapered([0.22, 0.04, 0.18], 0.0, enamel(LITTER_PALE)),
-            [x, 0.04, z],
-            id_quat(),
-        ));
-    }
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [0.5, 0.08, 0.5],
-            0.0,
-            enamel([0.78, 0.62, 0.4]),
-        )),
-        [1.35, 0.05, -0.55],
-        id_quat(),
-    ));
-    prims.push(prim(
-        solid(cylinder_tapered(
-            0.07,
-            0.4,
-            10,
-            0.0,
-            enamel([0.2, 0.42, 0.26]),
-        )),
-        [0.55, 0.07, -0.75],
-        quat_x(FRAC_PI_2),
-    ));
-
-    assemble(prims)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&TrashBags.build(""), "trash_bags");
+/// A sack with its weight in its foot, gathered and tied at the neck.
+fn sack([x, y, z]: [f32; 3], r: f32, salt: usize) -> Vec<Generator> {
+    let lean = 0.10 * jitter(salt, 1);
+    let foot = [r, r * 0.78, r * 0.92];
+    let mut parts = vec![
+        firm(boss(foot, [10, 16], [x, y + r * 0.70, z], Coat::Black)),
+        limb(
+            &[
+                [x, y + r * 1.15, z, r * 0.62],
+                [x + lean * 0.6, y + r * 1.50, z, r * 0.24],
+                [x + lean, y + r * 1.62, z, r * 0.12],
+                [x + lean * 1.2, y + r * 1.76, z, r * 0.20],
+                [x + lean * 1.4, y + r * 1.88, z + 0.02, r * 0.26],
+            ],
+            [9, 3],
+            Coat::Black,
+        ),
+        boss(
+            [r * 0.16, r * 0.07, r * 0.16],
+            [6, 10],
+            [x + lean, y + r * 1.62, z],
+            Coat::Taxi,
+        ),
+    ];
+    // Folds that run up to the knot.
+    for (i, turn) in turns(5) {
+        let (s, c) = (turn + 0.4 * jitter(i, salt + 7)).sin_cos();
+        parts.push(limb(
+            &[
+                [x + 0.97 * r * c, y + r * 0.62, z + 0.89 * r * s, r * 0.03],
+                [x + 0.80 * r * c, y + r * 1.12, z + 0.74 * r * s, r * 0.07],
+                [
+                    x + 0.22 * r * c + lean,
+                    y + r * 1.50,
+                    z + 0.2 * r * s,
+                    r * 0.05,
+                ],
+            ],
+            [5, 3],
+            Coat::Black,
+        ));
     }
+    parts
+}
+
+/// The crate: slats on corner posts, earth, leaves and red heads.
+fn geraniums(at: [f32; 3]) -> Vec<Generator> {
+    let mut parts = vec![firm(slab([0.50, 0.22, 0.32], [0.0, 0.13, 0.0], Coat::Dark))];
+    for side in [-1.0f32, 1.0] {
+        for y in [0.06, 0.15, 0.24] {
+            parts.push(slab([0.56, 0.07, 0.02], [0.0, y, side * 0.175], Coat::Wood));
+            parts.push(slab([0.02, 0.07, 0.33], [side * 0.265, y, 0.0], Coat::Wood));
+        }
+    }
+    for i in 0..5 {
+        let x = -0.20 + 0.10 * i as f32;
+        let z = 0.07 * jitter(i, 2);
+        let high = 0.42 + 0.05 * jitter(i, 4);
+        parts.push(boss(
+            [0.085, 0.07, 0.085],
+            [6, 9],
+            [x, 0.29, z],
+            Coat::Green,
+        ));
+        parts.push(limb(
+            &[[x, 0.28, z, 0.010], [x + 0.02, high, z, 0.010]],
+            [4, 2],
+            Coat::Green,
+        ));
+        parts.push(boss(
+            [0.050, 0.042, 0.050],
+            [6, 9],
+            [x + 0.02, high + 0.02, z],
+            Coat::Red,
+        ));
+    }
+    carried(parts, at, quat_y(-0.25), 1.0)
+}
+
+/// Yesterday's papers, tied both ways.
+fn papers(at: [f32; 3]) -> Vec<Generator> {
+    let mut parts: Vec<Generator> = (0..4)
+        .map(|i| {
+            let mut sheet = slab(
+                [0.36, 0.055, 0.26],
+                [0.0, 0.03 + 0.057 * i as f32, 0.0],
+                if i % 2 == 0 { Coat::Cream } else { Coat::Ivory },
+            );
+            sheet.transform.rotation = quat_y(0.05 * jitter(i, 6));
+            sheet
+        })
+        .collect();
+    parts.push(slab([0.025, 0.245, 0.29], [0.0, 0.118, 0.0], Coat::Wood));
+    parts.push(slab([0.39, 0.24, 0.025], [0.0, 0.118, 0.0], Coat::Wood));
+    carried(parts, at, quat_y(0.5), 1.0)
 }

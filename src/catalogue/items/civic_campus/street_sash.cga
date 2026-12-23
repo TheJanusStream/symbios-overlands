@@ -1,0 +1,7 @@
+// Sash windows in ranks (street_college.rs): a run of bays b wide, in each a
+// window to every storey over a stone sill and under a keyed lintel.
+
+Run(b) --> when(scope.x < b): SashB | else: Repeat(X, b) { SashB }
+SashB --> Split(X) { ~1: Wall | 1.14: SashC | ~1: Wall }
+SashC --> Repeat(Y, FloorH) { SashW }
+SashW --> Split(Y) { 0.75: Wall | 0.12: Sill | 2.15: Glazing | 0.32: Keyed | ~1: Wall }

@@ -418,7 +418,7 @@ FrontInset --> Split(X) { WallD: NIL | ~1: FrontIn | WallD: NIL }
 FrontIn --> Translate(0, 0, -WallD) FrontRun
 FrontRun --> Split(X) { ~1: Wall | 1.1: DoorCol | 0.5: Wall | 1.2: Tall | ~1: Wall }
 DoorCol --> Split(Y) { 0.5: Wall | 2.2: Leaf | ~1: Wall }
-Leaf --> Extrude(WallD - 0.16) Mat(\"DoorWood\") I(\"Door\")
+Leaf --> Extrude(WallD - 0.16) Mat(\"Wood\") I(\"Door\")
 Tall --> Split(Y) { 0.5: Wall | ~1: Glazing | 0.5: Wall }
 BackInset --> Split(X) { WallD: NIL | ~1: BackIn | WallD: NIL }
 BackIn --> Translate(0, 0, -WallD) Wall
@@ -463,13 +463,10 @@ BackIn --> Translate(0, 0, -WallD) Wall
             conventions(&DETACHED, DETACHED.rules, fit, None),
             Vec::<String>::new()
         );
-        let blank = DETACHED
-            .rules
-            .replace("SideRun --> Repeat(X, 2.3) { WinBay }", "SideRun --> Wall")
-            .replace(
-                "UpSideRun --> Repeat(X, 2.3) { UpBay }",
-                "UpSideRun --> Wall",
-            );
+        let blank = DETACHED.rules.replace(
+            "SideRun(p) --> Repeat(X, 2.6) { WinBay(p) }",
+            "SideRun(p) --> Wall",
+        );
         assert_ne!(blank, DETACHED.rules, "the probe edits the rules");
         let problems = conventions(&DETACHED, &blank, fit, None);
         assert!(

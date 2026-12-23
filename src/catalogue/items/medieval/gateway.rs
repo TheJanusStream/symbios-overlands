@@ -1,32 +1,34 @@
-//! Town Gate - the Medieval social gateway (#760). A fortified burgh
-//! gatehouse replacing the neutral placeholder arch for this theme: two
-//! battlemented dressed-ashlar towers flank a round-arched carriage passage,
-//! their crenellated wall-walk bridging the span above a raised iron
-//! portcullis. Iron cresset torches flank the threshold and warm shutter-glow
-//! windows light the tower fronts, so the gate reads as the manned entrance to
-//! a walled town at dusk. The lord's colours hang over the arch on the −Z
-//! (camera) face.
-//!
-//! The only functional element is the single [`GeneratorKind::Gateway`] zone
-//! standing in the passage - walking into it opens the destination picker of
-//! the room owner's mutual follows. Everything else is masonry framing that
-//! reads the box as a gate you pass under.
+//! Town Gate - the Medieval gateway: a passage framed in oak between two slim
+//! white towers with blue cones, the guard's chamber jutting over it in cream
+//! daub, the grate drawn up under its floor, and a lantern to each side.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::catalogue::items::util::{
-    assemble, cone, cuboid_tapered, cylinder_tapered, footing, glow, id_quat, prim, quat_x, solid,
-    torus, with_cut,
+    carried, firm, footing, id_quat, nest, plus, prim, quat_y, slab, tooth, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Generator, GeneratorKind};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    FORGE_ORANGE, HERALD_BLUE, HERALD_GOLD, IRON_DARK, STONE_GREY, STONE_PALE, WOOD_DARK, cloth,
-    crenellations, iron, rough_stone, stone, timber,
-};
+use super::carpentry::{Framing, along, bracket, casement, corners, framed, knee, lantern, noses};
+use super::coats::Coat;
+use super::heraldry::{Charge, Gonfalon, shield};
+use super::stonework::{Tower, flare, hipped, spire};
+
+/// The step's top.
+const FLOOR: f32 = 0.30;
+/// The passage: half its width, its height, and half its depth.
+const HALF: f32 = 1.30;
+const HEAD: f32 = 4.20;
+const DEEP: f32 = 0.86;
+/// The towers' middles and radius.
+const APART: f32 = 2.26;
+const RADIUS: f32 = 0.90;
+/// The chamber: half its width and depth, its floor and its plate.
+const ROOM: [f32; 2] = [1.62, 1.12];
+const SILL: f32 = 4.62;
+const PLATE: f32 = 6.12;
 
 pub struct MedievalGateway;
 
@@ -38,7 +40,7 @@ impl CatalogueEntry for MedievalGateway {
         "Town Gate"
     }
     fn description(&self) -> &'static str {
-        "Fortified burgh gatehouse: two crenellated ashlar towers over a round-arched, portcullis-hung passage lit by iron cressets."
+        "A passage between two white towers with blue cones, the guard's painted chamber jutting over it."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Gateway
@@ -58,260 +60,180 @@ impl CatalogueEntry for MedievalGateway {
     }
 }
 
-fn build_tree() -> Generator {
-    // ── Key dimensions ──
-    let slab_top = 0.3_f32;
-    let tcx = 2.2_f32; // tower centre offset along X (± flanks the passage)
-    let thw = 0.9_f32; // tower half-width (X); inner face at 1.3 → 2.6 m gap
-    let thz = 0.95_f32; // tower half-depth (Z)
-    let tower_h = 4.9_f32;
-    let tower_top = slab_top + tower_h; // 5.2
-    let arch_r = 1.3_f32; // round-arch radius = half the passage width
-    let spring_y = 2.9_f32; // arch springline; apex at spring_y + arch_r = 4.2
-    let apex_y = spring_y + arch_r;
-    let front = -1.0_f32; // hero convention: gate front faces −Z
-
-    // ── Cobbled threshold slab: the flat-base root (never tilt a root - every
-    //    child inherits its transform). ──
-    let mut prims = vec![prim(
-        solid(cuboid_tapered(
-            [6.4, slab_top, 2.8],
-            0.0,
-            rough_stone(STONE_GREY),
-        )),
-        [0.0, slab_top * 0.5, 0.0],
-        id_quat(),
-    )];
-    prims.push(footing(6.4, 2.8, [0.0, 0.0], 3.5));
-
-    // ── Two flanking gatehouse towers ──
-    for sx in [-1.0_f32, 1.0] {
-        let cx = sx * tcx;
-        // Dressed-ashlar shaft, lightly battered.
-        prims.push(prim(
-            solid(cuboid_tapered(
-                [thw * 2.0, tower_h, thz * 2.0],
-                0.04,
-                stone(STONE_PALE),
-            )),
-            [cx, slab_top + tower_h * 0.5, 0.0],
-            id_quat(),
-        ));
-        // Oversailing corbel string-course under the parapet.
-        prims.push(prim(
-            solid(cuboid_tapered(
-                [thw * 2.0 + 0.28, 0.3, thz * 2.0 + 0.28],
-                0.0,
-                stone(STONE_GREY),
-            )),
-            [cx, tower_top - 0.15, 0.0],
-            id_quat(),
-        ));
-        // Battlemented parapet ring - the defining medieval silhouette.
-        prims.extend(crenellations(
-            [cx, tower_top, 0.0],
-            thw + 0.14,
-            thz + 0.14,
-            0.55,
-            0.38,
-            0.32,
-            stone(STONE_GREY),
-        ));
-        // Cross-shaped arrow loop on the tower's −Z (camera) face.
-        let loop_z = front * (thz + 0.02);
-        prims.push(prim(
-            cuboid_tapered([0.1, 1.0, 0.08], 0.0, iron(IRON_DARK)),
-            [cx, 2.6, loop_z],
-            id_quat(),
-        ));
-        prims.push(prim(
-            cuboid_tapered([0.42, 0.12, 0.08], 0.0, iron(IRON_DARK)),
-            [cx, 2.75, loop_z],
-            id_quat(),
-        ));
-        // Warm shutter-glow window high on the tower front - the gate reads
-        // inhabited at dusk. Broad lit face → low strength so it holds colour.
-        // A room's light, lit from dusk to dawn (#1794).
-        prims.push(prim(
-            cuboid_tapered(
-                [0.42, 0.55, 0.08],
-                0.0,
-                crate::catalogue::items::street::lit_from_dusk(glow(FORGE_ORANGE, 2.6)),
-            ),
-            [cx, 4.0, loop_z],
-            id_quat(),
-        ));
-    }
-
-    // ── Springer / impost blocks the arch rises from, on each tower's inner
-    //    face at the springline. ──
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.56, 0.24, 1.95], 0.0, stone(STONE_GREY))),
-            [sx * 1.25, spring_y - 0.12, 0.0],
-            id_quat(),
-        ));
-    }
-
-    // ── Round-arch barrel across the passage: four ashlar ribs stepping
-    //    through the depth so the opening reads as a masonry vault, plus a
-    //    proud archivolt hood ring on the front face. ──
-    for z in [-0.85_f32, -0.28, 0.28, 0.85] {
-        prims.push(prim(
-            with_cut(
-                torus(0.18, arch_r, stone(STONE_GREY)),
-                [0.0, 0.5],
-                [0.0, 1.0],
-                0.0,
-            ),
-            [0.0, spring_y, z],
-            quat_x(-FRAC_PI_2),
-        ));
-    }
-    // Archivolt / dripstone hood standing proud of the front face.
-    prims.push(prim(
-        with_cut(
-            torus(0.14, arch_r + 0.2, stone(STONE_PALE)),
-            [0.0, 0.5],
-            [0.0, 1.0],
-            0.0,
-        ),
-        [0.0, spring_y, front * 0.98],
-        quat_x(-FRAC_PI_2),
-    ));
-
-    // ── Curtain wall bridging the towers above the arch - the horizontal span
-    //    tying the gatehouse together - with its own crenellated wall-walk. ──
-    let wall_h = 0.85_f32;
-    let wall_cy = apex_y + wall_h * 0.5; // bottom flush with the arch apex
-    prims.push(prim(
-        solid(cuboid_tapered([5.0, wall_h, 1.0], 0.0, stone(STONE_GREY))),
-        [0.0, wall_cy, 0.0],
-        id_quat(),
-    ));
-    // Machicolation string-course oversailing the front of the wall-walk.
-    prims.push(prim(
-        solid(cuboid_tapered([3.0, 0.2, 0.28], 0.0, stone(STONE_PALE))),
-        [0.0, apex_y + 0.12, front * 0.52],
-        id_quat(),
-    ));
-    // Wall-walk battlements over the gate (hz small → merlons only front/back).
-    let wall_top = wall_cy + wall_h * 0.5;
-    prims.extend(crenellations(
-        [0.0, wall_top, 0.0],
-        1.45,
-        0.5,
-        0.5,
-        0.36,
-        0.3,
-        stone(STONE_GREY),
-    ));
-
-    // ── Raised iron portcullis, hoisted clear of head height under the arch:
-    //    a grille of vertical and horizontal bars set just behind the front
-    //    arch rib. ──
-    let port_z = front * 0.5;
-    for bx in [-1.0_f32, -0.5, 0.0, 0.5, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.06, 0.95, 0.06], 0.0, iron(IRON_DARK))),
-            [bx, 3.72, port_z],
-            id_quat(),
-        ));
-    }
-    for by in [3.34_f32, 4.05] {
-        prims.push(prim(
-            solid(cuboid_tapered([2.1, 0.06, 0.06], 0.0, iron(IRON_DARK))),
-            [0.0, by, port_z],
-            id_quat(),
-        ));
-    }
-
-    // ── Heraldic banner over the arch on the solid curtain-wall front (−Z),
-    //    with an applied gold cross device - the town's colours. Each layer
-    //    steps further toward the camera so the cross reads proud on the cloth.
-    prims.push(prim(
-        solid(cuboid_tapered([1.0, 0.06, 0.06], 0.0, timber(WOOD_DARK))),
-        [0.0, wall_top - 0.08, front * 0.55],
-        id_quat(),
-    ));
-    prims.push(prim(
-        cuboid_tapered([0.9, 0.9, 0.05], 0.0, cloth(HERALD_BLUE, HERALD_GOLD)),
-        [0.0, 4.5, front * 0.56],
-        id_quat(),
-    ));
-    prims.push(prim(
-        cuboid_tapered([0.16, 0.6, 0.05], 0.0, cloth(HERALD_GOLD, HERALD_GOLD)),
-        [0.0, 4.5, front * 0.6],
-        id_quat(),
-    ));
-    prims.push(prim(
-        cuboid_tapered([0.5, 0.16, 0.05], 0.0, cloth(HERALD_GOLD, HERALD_GOLD)),
-        [0.0, 4.66, front * 0.6],
-        id_quat(),
-    ));
-
-    // ── Iron cresset torches flanking the threshold - the emissive accent. An
-    //    iron sconce cup and a hot little flame on each tower's inner-front
-    //    corner, framing the mouth of the passage. Thin flame → runs hot. ──
-    for sx in [-1.0_f32, 1.0] {
-        let cx = sx * 1.22;
-        prims.push(prim(
-            solid(cylinder_tapered(0.1, 0.2, 8, 0.3, iron(IRON_DARK))),
-            [cx, 2.5, front * 0.7],
-            id_quat(),
-        ));
-        prims.push(lit(
-            prim(
-                cone(0.11, 0.4, 8, glow(FORGE_ORANGE, 5.5)),
-                [cx, 2.78, front * 0.7],
-                id_quat(),
-            ),
-            Lamp::Flame { over: 2.8 },
-        ));
-    }
-
-    // ── The single functional zone: the walk-in gateway box, centred in the
-    //    passage, floor-to-lintel. ──
-    prims.push(prim(
-        // Fitted to the opening (#1006): the veil spans the passage and
-        // buries its edges in the towers, the slab and the curtain wall,
-        // so no cuboid edge shows.
-        //
-        // A round arch cannot be filled by a box. Stopping at the
-        // springline would draw the very edge this overhaul removes,
-        // straight across the opening - so the veil carries on up past the
-        // apex into the wall that sits on it, and the arch ribs read in
-        // front of the glow. That wall is the shallower piece, so the veil
-        // takes its depth rather than the towers'.
-        GeneratorKind::Gateway {
-            size: Fp3([2.68, 3.98, 1.00]),
-        },
-        [0.0, 2.25, 0.0],
-        id_quat(),
-    ));
-
-    assemble(prims)
+/// One tower on the origin, its cone and its slits.
+fn tower() -> Vec<Generator> {
+    let shaft = Tower {
+        radius: RADIUS,
+        tall: 5.75,
+        batter: [0.13, 1.5],
+        sides: 24,
+        coat: Coat::Lime,
+    };
+    let mut parts = shaft.shaft();
+    parts.push(flare(RADIUS, 5.25, 0.26, 24));
+    parts.extend(spire([0.0, 5.60, 0.0], 1.42, 3.35, 24));
+    parts.extend(shaft.slits(&[(-FRAC_PI_2, 2.35), (FRAC_PI_2, 2.35)], [0.13, 0.80]));
+    parts
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&MedievalGateway.build(""), "medieval_gateway");
+/// The guard's chamber over the passage, drawn from its floor.
+fn chamber() -> Vec<Generator> {
+    let [x, z] = ROOM;
+    let tall = PLATE - SILL;
+    let wall = Framing {
+        wide: 2.0 * x,
+        tall,
+        member: 0.13,
+        posts: &[-0.56, 0.56],
+        rails: &[0.46],
+        knees: &[
+            ([-x + 0.09, tall - 0.09], [1.0, -1.0], 0.78),
+            ([x - 0.09, tall - 0.09], [-1.0, -1.0], 0.78),
+        ],
+    };
+    let mut parts = vec![firm(slab(
+        [2.0 * x - 0.04, 0.16, 2.0 * z - 0.04],
+        [0.0, SILL - 0.05, 0.0],
+        Coat::Boards(0.2),
+    ))];
+    for turn in [0.0, PI] {
+        let out = if turn == 0.0 { -z } else { z };
+        let mut face = framed(&wall, Coat::Cream, Coat::Oak);
+        face.extend(casement([0.0, 0.93, 0.0], [0.78, 0.66], [4, 3]));
+        parts.extend(carried(face, [0.0, SILL, out], quat_y(turn), 1.0));
+        parts.extend(noses(
+            &along(6, 2.0 * x - 0.4),
+            SILL - 0.20,
+            out * 1.04,
+            0.13,
+        ));
     }
+    for e in [-1.0, 1.0] {
+        parts.push(firm(slab(
+            [0.16, tall - 0.05, 2.0 * z - 0.2],
+            [e * (x - 0.10), SILL + tall / 2.0, 0.0],
+            Coat::Cream,
+        )));
+    }
+    parts.extend(corners(
+        [0.0, SILL - 0.08, 0.0],
+        [x, z],
+        tall + 0.08,
+        0.18,
+        Coat::Oak,
+    ));
+    parts.extend(hipped(
+        [0.0, PLATE - 0.02, 0.0],
+        [2.0 * x + 0.45, 2.0 * z + 0.45],
+        1.95,
+        1.7,
+        Coat::Tile,
+    ));
+    parts
+}
 
-    /// The functional zone must survive assembly - a gateway without its
-    /// `GeneratorKind::Gateway` child is masonry, not a gate.
-    #[test]
-    fn build_carries_exactly_one_gateway_zone() {
-        let g = MedievalGateway.build("");
-        fn count_zones(node: &Generator) -> usize {
-            let own = matches!(node.kind, GeneratorKind::Gateway { .. }) as usize;
-            own + node.children.iter().map(count_zones).sum::<usize>()
+fn build_tree() -> Generator {
+    let step = firm(worn(
+        [6.4, FLOOR + 0.05, 2.8],
+        0.05,
+        [0.0, (FLOOR - 0.05) / 2.0, 0.0],
+        Coat::Paving,
+    ));
+    let mut parts = vec![footing(6.4, 2.8, [0.0, 0.0], 3.5)];
+    for e in [-1.0_f32, 1.0] {
+        parts.extend(carried(
+            tower(),
+            [e * APART, FLOOR - 0.04, 0.0],
+            id_quat(),
+            1.0,
+        ));
+        // The passage's stone jambs, which the towers grow out of.
+        let wide = 0.62;
+        parts.push(firm(slab(
+            [wide, HEAD - FLOOR + 0.05, 2.0 * DEEP],
+            [e * (HALF + wide / 2.0), (HEAD + FLOOR) / 2.0, 0.0],
+            Coat::Ashlar,
+        )));
+        // Oak posts and knees before them, to each side of the gate.
+        for f in [-1.0_f32, 1.0] {
+            let z = f * (DEEP + 0.06);
+            parts.push(slab(
+                [0.20, HEAD - FLOOR, 0.16],
+                [e * (HALF + 0.11), (HEAD + FLOOR) / 2.0, z],
+                Coat::Oak,
+            ));
+            parts.push(knee(
+                [e * (HALF + 0.03), HEAD + 0.02, z],
+                [-e, -1.0],
+                0.78,
+                [0.17, 0.14],
+                Coat::Oak,
+            ));
         }
-        assert_eq!(count_zones(&g), 1);
     }
+    // The lintel, one great oak, and the grate drawn up into the floor.
+    parts.push(firm(slab(
+        [2.0 * HALF + 1.0, 0.34, 2.0 * DEEP + 0.24],
+        [0.0, HEAD + 0.17, 0.0],
+        Coat::Oak,
+    )));
+    for i in 0..5 {
+        let x = -1.0 + 0.5 * i as f32;
+        let z = -DEEP + 0.16;
+        parts.push(slab([0.07, 0.50, 0.07], [x, HEAD - 0.21, z], Coat::Iron));
+        parts.push(tooth(0.06, 0.18, 6, [x, HEAD - 0.53, z], Coat::Iron));
+    }
+    parts.push(slab(
+        [2.0 * HALF - 0.1, 0.07, 0.06],
+        [0.0, HEAD - 0.26, -DEEP + 0.16],
+        Coat::Iron,
+    ));
+    parts.extend(chamber());
+
+    // Arms and banners on the towers, to the front and the back.
+    for turn in [0.0, PI] {
+        for (e, charge) in [(-1.0_f32, Charge::Lily), (1.0, Charge::Lily)] {
+            let banner = Gonfalon {
+                wide: 0.62,
+                tall: 1.75,
+                field: Coat::BlueCloth,
+                border: Coat::GoldCloth,
+                charge,
+                metal: Coat::Gold,
+            };
+            parts.extend(carried(
+                banner.hung([e * (APART + 0.12), 5.05, -RADIUS - 0.10]),
+                [0.0; 3],
+                quat_y(turn),
+                1.0,
+            ));
+        }
+        parts.extend(carried(
+            shield(
+                [0.0, HEAD + 0.12, -DEEP - 0.36],
+                0.66,
+                Coat::Vermilion,
+                (Charge::Lion, Coat::Gold),
+            ),
+            [0.0; 3],
+            quat_y(turn),
+            1.0,
+        ));
+    }
+    // A lantern on its iron beside the way in, to each hand.
+    for e in [-1.0, 1.0] {
+        let arm = [e * (HALF + 0.30), 3.30, -DEEP - 0.02];
+        let tip = plus(arm, [0.0, 0.0, -0.40]);
+        parts.extend(bracket(arm, tip));
+        parts.extend(lantern(plus(tip, [0.0, 0.0, 0.04]), 0.10, 2.6));
+    }
+
+    parts.push(prim(
+        GeneratorKind::Gateway {
+            size: Fp3([2.0 * HALF + 0.08, HEAD - FLOOR + 0.08, 1.00]),
+        },
+        [0.0, (HEAD + FLOOR) / 2.0, 0.0],
+        id_quat(),
+    ));
+    nest(step, parts)
 }

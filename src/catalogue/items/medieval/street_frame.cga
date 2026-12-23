@@ -1,0 +1,103 @@
+// The town's framed houses: what the four street buildings of oak and daub
+// share, read after street_town.cga and ahead of their own rules. A building
+// sets its own measure of a bay (BayW), of a shop (ShopW) and of the stripes
+// of its cloth (StripeW).
+
+const Pitch = 55
+const Rise = 1.428
+
+// -- a framed wall w by h: daub, windows between painted shutters, rails, posts, curved braces under the sills --
+Framed(w, h, lo, hi) --> Split(X) { ~1: Infill(w, lo, hi) | ~1: Rails(w, h, lo, hi) | ~1: Posts(w, h)
+    | ~1: Braces(w, lo) | ~1: EndPost(w, h) }
+Infill(w, lo, hi) --> Size(w, scope.y, 0) Split(Y) { lo: Wall | ~1: WinRun | hi: Wall }
+WinRun --> when(scope.x < BayW): WinBay | else: Repeat(X, BayW) { WinBay }
+WinBay --> Split(X) { ~1: Wall | 0.4: Shutter | 1: WinCol | 0.4: Shutter | ~1: Wall }
+Shutter --> Extrude(WallD + 0.07) Paint
+Paint --> Pick("paint") { 40% RedP | 34% BlueP | 26% LeafP }
+RedP --> Mat("Red") I("Shutter")
+BlueP --> Mat("Blue") I("Shutter")
+LeafP --> Mat("Leaf") I("Shutter")
+WinCol --> 32% Boxed | 68% Glazing
+Boxed --> Split(Y) { 0.17: Trough | 0.16: Blooms | ~1: Glazing }
+Trough --> Extrude(WallD + 0.26) Mat("Oak") I("Trim")
+Blooms --> Extrude(WallD + 0.32) Split(Y) { ~1: Leaves | 0.05: Petals }
+Leaves --> Mat("Leaf") I("Trim")
+Petals --> Hue
+Rails(w, h, lo, hi) --> Translate(-scope.x, 0, 0) Size(2, 1, 1) Mat("Oak") Split(X) { 1: Rail(lo - 0.125, w)
+    | 1: Rail(h - hi - 0.015, w) }
+Rail(y, w) --> Translate(-split.i, 0, 0) Bar(0.04, y, WallD - 0.11, w - 0.08, 0.14, 0.163)
+Posts(w, h) --> Translate(-2 * scope.x, 0, 0) Size(w, h, 0) Mat("Oak") PostRun(h)
+PostRun(h) --> when(scope.x < BayW): PostAt(0.012, h) | else: Repeat(X, BayW) { PostBay(h) }
+PostBay(h) --> when(split.i == 0): PostAt(0.012, h) | else: PostAt(0 - 0.1, h)
+PostAt(x, h) --> Bar(x, -0.03, WallD - 0.13, 0.2, h + 0.06, 0.19)
+EndPost(w, h) --> Translate(-4 * scope.x, 0, 0) Mat("Oak") PostAt(w - 0.212, h)
+Braces(w, lo) --> Translate(-3 * scope.x, 0, 0) Size(w, lo, 0) Mat("Oak") BraceRun(lo - 0.12)
+BraceRun(t) --> when(scope.x < BayW): BraceBay(t) | else: Repeat(X, BayW) { BraceBay(t) }
+BraceBay(t) --> BraceIn(scope.x, t)
+BraceIn(b, t) --> 62% Bows(b, t) | 38% Cross(b, t)
+Cross(b, t) --> Size(2, 1, 1) Split(X) { 1: StrutI(0.12, 0, b - 0.24, t) | 1: StrutI(b - 0.12, 0, 0.24 - b, t) }
+Bows(b, t) --> Size(4, 1, 1) Split(X) { 1: StrutI(0.09, t, 0.17, 0 - t * 0.62) | 1: StrutI(0.25, t * 0.4, 0.58, 0 - t * 0.4)
+    | 1: StrutI(b - 0.09, t, 0 - 0.17, 0 - t * 0.62) | 1: StrutI(b - 0.25, t * 0.4, 0 - 0.58, 0 - t * 0.4) }
+StrutI(ax, ay, x, y) --> Translate(-split.i, 0, 0) Strut(ax, ay, x, y, 0.15, WallD - 0.1 - 0.004 * split.i, 0.126 + 0.011 * split.i)
+
+// -- a jetty: a bressumer j out from the wall below, painted beam ends under it --
+Bress(j, w) --> Split(X) { ~1: BressBeam(j, w) | ~1: Noses(j, w) }
+BressBeam(j, w) --> Size(w, scope.y, 0) Extrude(j + 0.08) Mat("Oak") I("Timber")
+Noses(j, w) --> Translate(0.1 - scope.x, -0.17, j - 0.3) Size(w - 0.2, 0.2, 0.44) Repeat(X, 1.15) { NoseSlot }
+NoseSlot --> Split(X) { ~1: NIL | 0.19: Hue | ~1: NIL }
+
+// -- the front of a gable w wide and h high: collars, a king post, two lit windows, painted barge boards --
+GableFront(w, h) --> Size(10, 1, 1) Split(X) { 1: GOak(w, h) | 1: GStruts(w, h) | 1: GLight(w / 2 - 0.62, h)
+    | 1: GLight(w / 2 + 0.62, h) | 1: GBarge(0.16, 0, w / 2 - 0.16, h) | 1: GBarge(w - 0.16, 0, 0.16 - w / 2, h)
+    | 1: GTop(w, h) | 1: GHatch(w, h) | 1: GNoses(w) | 1: GMore(w, h) }
+GOak(w, h) --> Mat("Oak") Size(5, 1, 1) Split(X) { 1: GBar(0.1, -0.04, w - 0.2, 0.22, 0.2) | 1: GBar(w * 0.2, h * 0.4, w * 0.6, 0.16, 0.13)
+    | 1: GBar(w * 0.35, h * 0.7, w * 0.3, 0.14, 0.13) | 1: GBar(w * 0.24, 0.1, 0.16, h * 0.42, 0.12)
+    | 1: GBar(w * 0.76 - 0.16, 0.1, 0.16, h * 0.42, 0.12) }
+GBar(x, y, w, h, d) --> Translate(-split.i, 0, 0) Bar(x, y, 0 - 0.05 - 0.004 * split.i, w, h, d + 0.01 * split.i)
+GStruts(w, h) --> Translate(-split.i, 0, 0) Mat("Oak") Size(4, 1, 1) Split(X) { 1: GStrut(w * 0.28, h * 0.42, w * 0.18, h * 0.28)
+    | 1: GStrut(w * 0.72, h * 0.42, 0 - w * 0.18, h * 0.28) | 1: GStrut(w * 0.23, 0.2, 0 - w * 0.08, h * 0.23)
+    | 1: GStrut(w * 0.77, 0.2, w * 0.08, h * 0.23) }
+GStrut(ax, ay, x, y) --> Translate(-split.i, 0, 0) Strut(ax, ay, x, y, 0.14, 0 - 0.04 - 0.003 * split.i, 0.1 + 0.007 * split.i)
+GBarge(ax, ay, x, y) --> Translate(-split.i, 0, 0) BargeP(ax, ay, x, y, 0.3 + 0.012 * (split.i - 4))
+BargeP(ax, ay, x, y, z) --> Pick("paint") { 40% BargeR(ax, ay, x, y, z) | 34% BargeB(ax, ay, x, y, z) | 26% BargeO(ax, ay, x, y, z) }
+BargeR(ax, ay, x, y, z) --> Mat("Red") Strut(ax, ay, x, y, 0.3, z, 0.1)
+BargeB(ax, ay, x, y, z) --> Mat("Blue") Strut(ax, ay, x, y, 0.3, z, 0.1)
+BargeO(ax, ay, x, y, z) --> Mat("Oak") Strut(ax, ay, x, y, 0.3, z, 0.1)
+GTop(w, h) --> Translate(-split.i, 0, 0) Finial(w / 2, h + 0.02, 0.32)
+GHatch(w, h) --> Translate(w / 2 - 0.3 - split.i, h * 0.48, -0.05) Size(0.6, h * 0.16, 0.12) Paint
+GMore(w, h) --> when(w > 7.6): GWide(w, h) | else: NIL
+GWide(w, h) --> Translate(-split.i, 0, 0) Size(4, 1, 1) Split(X) { 1: GLight(w / 2 - 1.86, h) | 1: GLight(w / 2 + 1.86, h)
+    | 1: GHigh(w / 2 - 0.8, h * 0.4) | 1: GHigh(w / 2 + 0.8, h * 0.4) }
+GHigh(x, y) --> Translate(0, y - 0.1, 0) GLight(x, 0)
+GNoses(w) --> Translate(0.3 - split.i, -0.2, -0.1) Size(w - 0.6, 0.18, 0.32) Repeat(X, 1.15) { NoseSlot }
+
+// a roof over a gable unit w wide and d deep whose front is Z 0: f out in front, b out behind
+RoofOver(w, d, f, b) --> Translate(0.15, 0, -f) Size(w - 0.3, 0, d + f + b) Roof(Gable, Pitch, ridge=Z) { Slope: Shell | GableEnd: NIL }
+Ends(w, d) --> Translate(0.15, 0, 0) Size(w - 0.3, 0, d) Roof(Gable, Pitch, ridge=Z) { Slope: NIL | GableEnd: GableWall }
+Shell --> Extrude(0.15) I("Roof")
+// a chimney h high of w by d, with pots
+Stack(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) Mat("Stone") Split(Y) { ~1: BareWall | 0.2: StackCap | 0.5: Pots }
+StackCap --> Translate(-0.1, 0, -0.1) Size(scope.x + 0.2, 0.2, scope.z + 0.2) I("Trim")
+Pots --> Split(X) { ~1: PotSlot | ~1: PotSlot }
+PotSlot --> Size(0.34, scope.y, 0.34) Center(XZ) Mat("Tile") I("Tube")
+
+// -- a shop: a counter with its wares, a lit window, a striped cloth over it --
+Shops --> when(scope.x < ShopW): ShopBay | else: Repeat(X, ShopW) { ShopBay }
+ShopBay --> Split(X) { 0.28: Pier | ~1: ShopUnit(scope.x - 0.56) | 0.28: Pier }
+ShopUnit(w) --> Split(Y) { 0.72: Wall | 0.12: Counter | 1.6: ShopGlazing | 0.2: Lintel | ~1: Over }
+Counter --> Split(X) { ~1: Board(scope.x) | ~1: Wares(scope.x) }
+Board(w) --> Size(w, scope.y, 0) Extrude(WallD + 0.6) Mat("Oak") I("Trim")
+Wares(w) --> Translate(0.1 - scope.x, 0.11, WallD + 0.14) Size(w - 0.2, 0.17, 0.3) Repeat(X, StripeW + 0.06) { Ware }
+Ware --> Split(X) { ~1: NIL | 0.3: WareHue | ~1: NIL }
+WareHue --> 30% Mat("Red") WareAt | 34% Mat("Gold") WareAt | 36% Mat("Leaf") WareAt
+WareAt --> Taper(0.35) I("Tube")
+Over --> Extrude(WallD + 1) Split(Z) { WallD: BareWall | ~1: Cloth }
+Cloth --> Translate(-0.12, 0.35, -0.05) Size(scope.x + 0.24, 0.05, 1.3) Rotate(0.975, 0.222, 0, 0) ClothHue
+ClothHue --> 50% Repeat(X, StripeW) { RedStripe } | 50% Repeat(X, StripeW) { BlueStripe }
+RedStripe --> when(split.i % 2 == 0): Mat("Red") I("Canopy") | else: Mat("Gold") I("Canopy")
+BlueStripe --> when(split.i % 2 == 0): Mat("Blue") I("Canopy") | else: Mat("Gold") I("Canopy")
+
+// -- the back of a house --
+Rear(lo, h) --> Repeat(X, 3) { RearBay(lo, h) }
+RearBay(lo, h) --> Split(X) { ~1: Wall | 1: RearWin(lo, h) | ~1: Wall }
+RearWin(lo, h) --> Split(Y) { lo: Wall | h: Glazing | ~1: Wall }

@@ -1,77 +1,66 @@
-// The modern city's detached house (#1600): a Berlin house in its garden.
-// See street_detached.rs for the house, and catalogue::items::street for the
-// conventions and for what is declared ahead of these rules (Storeys, Trade,
-// Frontage, Depth, GroundH, FloorH) and after them (Glazing, ShopGlazing,
-// Wall).
+// The modern city's detached house (#1598, redrawn #972). See
+// street_detached.rs for the building, street_metropolis.cga for the shapes
+// and the openings read ahead of these rules, and catalogue::items::street
+// for the conventions and for what is declared ahead of both and after them.
+//
+// k names the house: 0 the brick villa under its hipped roof, 1 the white
+// streamlined one with a round stair and a roof to sit on. i is its look, by
+// its fit (street_metropolis.rs).
 
-const WallD = 0.36
-const PaneSet = 0.14
-const StepH = 0.5
-const RoofH = 1.0
-// How far the roof reaches past the walls: the walls stand this far in
-// from the lot's sides, so the eaves and verges keep inside it.
-const Eave = 0.45
+Lot --> Look((floor(rand(0, 6)) + Frontage / 2 + Depth + Storeys) % 6, GroundH + FloorH * (Storeys - 1))
+Look(i, h) --> when(i % 3 == 1): Translate(0.1, 0, 0) Size(Frontage - 0.2, h + 1, Depth) Mat("Ivory") House(1, h, 1) | else: Translate(0.5, 0, 0.5) Size(Frontage - 1, h + 0.2, Depth - 1) Villa(i, h)
+Villa(i, h) --> when(i == 0): Mat("Terra") House(0, h, 0.2) | when(i == 2): Mat("Buff") House(0, h, 0.2)
+    | when(i == 3): Mat("Rose") House(0, h, 0.2) | else: Mat("Ivory") House(0, h, 0.2)
+House(k, h, p) --> Comp(Faces) { Front: Front(k, h, p, scope.x, scope.z) | Back: Rear(k, h, p, scope.x) | Left: Flank(p) | Right: Flank(p)
+    | Top: NIL | Bottom: NIL }
+Front(k, h, p, w, d) --> Extrude(0.001) Split(Z) { ~1: FrontRow(k, p) | ~1: Art(k, h, w, d) }
+FrontRow(k, p) --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: FrontIn(k, p) | WallD: NIL }
+FrontIn(k, p) --> Translate(0, 0, -WallD) Split(X) { ~1: FrontBays(p) | 0.3: Wall | 1.7: DoorBay(p) | 0.3: Wall | ~1: FrontSide(k, p) }
+FrontSide(k, p) --> when(k == 1): Wall | else: FrontBays(p)
 
-// -- 1. The house: its walls stand in from the lot, the render rolled once --
-Lot --> Split(X) { Eave: NIL | ~1: LotRow | Eave: NIL }
-LotRow --> Split(Z) { Eave: NIL | ~1: Plot | Eave: NIL }
-Plot --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Render
-Render --> 30% Mat("White") Massing | 25% Mat("Cream") Massing
-    | 20% Mat("Ochre") Massing | 25% Mat("Grey") Massing
-Massing --> when(Storeys == 1): Split(Y) { GroundH: Ground | RoofH: RoofZone }
-    | else: Split(Y) { GroundH: Ground | ~1: Uppers | RoofH: RoofZone }
+// -- walls with windows all round: lights on every storey, shutters on a front --
+FrontBays(p) --> Repeat(X, 2.1) { WinBay(p) }
+WinBay(p) --> Split(X) { ~1: Wall | 1.15: WinCol(p) | ~1: Wall }
+WinCol(p) --> when(Storeys == 1): Split(Y) { GroundH: LowWin | ~1: Wall } | else: Split(Y) { GroundH: LowWin | ~1: UpWins | p: Wall }
+UpWins --> Repeat(Y, FloorH) { UpWin }
+LowWin --> Split(Y) { 1.05: Wall | 0.1: Sill | 1.45: Win | 0.16: Sill | ~1: Wall }
+UpWin --> Split(Y) { 0.8: Wall | 0.1: Sill | 1.35: Win | 0.16: Sill | ~1: Wall }
+DoorBay(p) --> when(Storeys == 1): Split(Y) { GroundH: Entry | ~1: Wall } | else: Split(Y) { GroundH: Entry | ~1: UpWins | p: Wall }
+Entry --> Split(Y) { 0.5: Step | 2.1: DoorR | ~1: Wall }
+Flank(p) --> Translate(0, 0, -WallD) Split(X) { 1: Wall | ~1: SideRun(p) | 1: Wall }
+SideRun(p) --> Repeat(X, 2.6) { WinBay(p) }
 
-// -- 2. The ground storey: the door on the front, windows all round --
-Ground --> Comp(Faces) { Front: FrontInset | Back: BackInset | Left: SideIn
-    | Right: SideIn | Top: NIL | Bottom: NIL }
-FrontInset --> Split(X) { WallD: NIL | ~1: FrontIn | WallD: NIL }
-FrontIn --> Translate(0, 0, -WallD) GroundFront
-GroundFront --> Split(X) { ~1: Run | 1.7: Entrance | ~2: Run }
-Run --> Repeat(X, 1.5) { WinBay }
-WinBay --> Split(X) { ~1: Wall | 1.1: WinCol | ~1: Wall }
-WinCol --> Split(Y) { 0.9: Wall | 0.08: Sill | 1.45: Glazing | ~1: Wall }
-Sill --> Extrude(WallD + 0.06) Mat("Trim") I("Trim")
-// The door up a step, under a flat canopy.
-Entrance --> Split(X) { ~1: Wall | 1.1: DoorCol | ~1: Wall }
-DoorCol --> Split(Y) { StepH: Step | 2.1: DoorLeaf | 0.12: Canopy | ~1: Wall }
-Step --> Extrude(WallD + 0.35) Mat("Stone") I("Trim")
-DoorLeaf --> 40% Mat("DoorWood") Leaf | 35% Mat("DoorGrey") Leaf | 25% Mat("DoorRed") Leaf
-Leaf --> Extrude(WallD - 0.16) I("Door")
-Canopy --> Extrude(WallD + 0.9) Mat("Metal") I("Canopy")
-BackInset --> Split(X) { WallD: NIL | ~1: BackIn | WallD: NIL }
-BackIn --> Translate(0, 0, -WallD) BackRun
-BackRun --> Repeat(X, 2.0) { BackBay }
-// The garden side: a wide window to the terrace, one in two.
-BackBay --> 50% Split(X) { ~1: Wall | 1.1: WinCol | ~1: Wall }
-    | 50% Split(X) { ~1: Wall | 1.5: TerraceCol | ~1: Wall }
-TerraceCol --> Split(Y) { 0.45: Wall | 2.05: Glazing | ~1: Wall }
-// The sides: their walls run the full depth, turning the corners.
-SideIn --> Translate(0, 0, -WallD) SideFace
-SideFace --> Split(X) { 0.7: Wall | ~1: SideRun | 0.7: Wall }
-SideRun --> Repeat(X, 2.3) { WinBay }
+// -- what the front carries --
+Art(k, h, w, d) --> when(k == 0): Split(Z) { ~1: Porch(w / 2) | ~1: BayLow(w * 0.2 + 0.4) | ~1: VillaTop(h, w, d) | ~1: Tubs(w) }
+    | else: Split(Z) { ~1: Turm(h, w - 1.9) | ~1: Lines(h, w) | ~1: Slab(w / 2) | ~1: ModernTop(h, w, d) | ~1: Tubs(w * 0.55) }
+Porch(x) --> Split(Z) { ~1: Post(x - 1.15) | ~1: Post(x + 1.15) | ~1: PorchStep(x) | ~1: PorchTop(x) | ~1: PorchRail(x) | ~1: Fan(x, 2.66, 0.03, 0.8) }
+Post(x) --> CS(x, 0.4, 1.15, 0.13, 2.45, 0.15)
+PorchStep(x) --> BS(x - 1.4, 0.01, 0.45, 2.8, 0.45, 0.95)
+PorchTop(x) --> BG(x - 1.45, 2.84, 0 - 0.02, 2.9, 0.24, 1.45)
+PorchRail(x) --> Translate(x - 1.35, 3.08, 0) Size(2.7, 0.7, 1.32) Comp(Faces) { Back: Bars | Left: Bars | Right: Bars | _: NIL }
+BayLow(x) --> Split(Z) { ~1: Oriel(x, 0.4, 1) | ~1: BayFoot(x) }
+BayFoot(x) --> BS(x - 1.2, 0.03, 0 - 0.03, 2.4, 0.39, 0.62)
+Tubs(w) --> Split(Z) { ~1: Urn(w * 0.5 + 1.75) | ~1: Urn(w * 0.5 - 1.75) }
+Urn(x) --> Split(Z) { ~1: UrnPot(x) | ~1: Puff(x, 0.75, 0.4, 0.4) }
+UrnPot(x) --> CS(x, 0.02, 0.4, 0.26, 0.85, 0)
+VillaTop(h, w, d) --> Split(Z) { ~1: Eaves(h, w, d) | ~1: Hip(h, w, d) | ~1: Stack(w * 0.24, h + 1, 0 - d * 0.5, d * 0.3 + 0.6) | ~1: OneDorm(h, w / 2) }
+Eaves(h, w, d) --> BS(0 - 0.3, h - 0.06, 0 - d - 0.3, w + 0.6, 0.24, d + 0.6)
+Hip(h, w, d) --> Translate(0, h + 0.2, 0 - d) Size(w, 1, d) Roof(Hip, 36, overhang=0.45) { Slope: Tiled }
+OneDorm(h, x) --> Translate(x, h + 0.35, 0 - 0.5) Dorm
 
-// -- 3. The upper storeys: windows over the ground floor's, all round --
-Uppers --> Comp(Faces) { Front: UpFrontInset | Back: UpFrontInset | Left: UpSideIn
-    | Right: UpSideIn | Top: NIL | Bottom: NIL }
-UpFrontInset --> Split(X) { WallD: NIL | ~1: UpFrontIn | WallD: NIL }
-UpFrontIn --> Translate(0, 0, -WallD) UpFront
-UpFront --> Repeat(Y, FloorH) { UpStorey }
-UpStorey --> Repeat(X, 2.4) { UpBay }
-UpBay --> Split(X) { ~1: Wall | 1.1: UpWinCol | ~1: Wall }
-UpWinCol --> Split(Y) { 0.85: Wall | 0.08: Sill | 1.35: Glazing | ~1: Wall }
-UpSideIn --> Translate(0, 0, -WallD) UpSide
-UpSide --> Repeat(Y, FloorH) { UpSideStorey }
-UpSideStorey --> Split(X) { 0.7: Wall | ~1: UpSideRun | 0.7: Wall }
-UpSideRun --> Repeat(X, 2.3) { UpBay }
+// the streamlined house: a round stair with a lit slot, lines, a slab over the door, a roof garden
+Turm(h, x) --> Split(Z) { ~1: C(x, 0.03, 0, 1.7, h + 2.28, 0) | ~1: DrumCap(h, x) | ~1: DrumSlot(h, x) | ~1: Stairs(h, x)
+    | ~1: BS(x - 0.54, 0.94, 1.4, 0.1, h + 0.72, 0.38) | ~1: BS(x + 0.44, 0.94, 1.4, 0.1, h + 0.72, 0.38) }
+DrumCap(h, x) --> CG(x, h + 2.3, 0, 1.85, 0.2, 0)
+DrumSlot(h, x) --> Translate(x - 0.45, 1, 1.63) Size(0.9, h + 0.6, 0.001) Repeat(Y, 1.2) { DrumLight }
+DrumLight --> Translate(0, 0, 0.12) Size(scope.x, scope.y, 0) PaneCard
+Stairs(h, x) --> Mat("RoomLit") B(x - 0.45, 1, 1.5, 0.9, h + 0.6, 0.225)
+Lines(h, w) --> Mat("Green") Split(Z) { ~1: B(0.02, h + 0.2, 0 - 0.02, w - 0.04, 0.08, 0.08) | ~1: B(0.02, h + 0.42, 0 - 0.02, w - 0.04, 0.08, 0.08) | ~1: B(0.02, h + 0.64, 0 - 0.02, w - 0.04, 0.08, 0.08) }
+Slab(x) --> BS(x - 1.3, 2.75, 0 - 0.02, 2.6, 0.16, 1.4)
+ModernTop(h, w, d) --> Split(Z) { ~1: Flat(h, w, d) | ~1: Garden(w * 0.18, h + 0.05, 0 - d * 0.5 - 1.5, w * 0.45, 3.2) | ~1: Sky(w * 0.76, h + 0.05, 0 - d * 0.66, 1.8, 1.5) }
 
-// -- 4. The roof: a tiled gable or hip, or a flat slab, its eaves out --
-RoofZone --> Pick("roof") { 45% GableRoof | 30% HipRoof | 25% FlatRoof }
-GableRoof --> Roof(Gable, 40, overhang=Eave, ridge=X) { Slope: Tiles | GableEnd: Gable }
-HipRoof --> Roof(Hip, 32, overhang=Eave) { Slope: Tiles }
-Tiles --> Pick("tiles") { 55% TileRed | 45% TileDark }
-TileRed --> Mat("TilesRed") I("Roof")
-TileDark --> Mat("TilesDark") I("Roof")
-Gable --> I("Wall")
-// The slab reaches out to the lot's edges, its fascia the house's trim.
-FlatRoof --> Translate(-Eave, 0, -Eave)
-    Size(scope.x + 2 * Eave, 0.3, scope.z + 2 * Eave) Mat("Trim") I("Roof")
+// -- the back: the same windows, a terrace, creeper --
+Rear(k, h, p, w) --> Extrude(0.001) Split(Z) { ~1: RearRow(p) | ~1: Balc(w / 2 - 1.5, GroundH - 0.05, 3) | ~1: Creep(k, h, w) }
+RearRow(p) --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: RearIn(p) | WallD: NIL }
+RearIn(p) --> Translate(0, 0, -WallD) FrontBays(p)
+Creep(k, h, w) --> when(k == 0): Translate(0 - 0.75, 0, 0.09) Vine(2.9, h * 0.96) | else: NIL

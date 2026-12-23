@@ -1,0 +1,10 @@
+// The free port's sign: a gilt fish on a blue board. Read after street_port.cga.
+
+// -- a sign at x out over the pavement on y: a gilt fish on a blue board, seen along the street --
+FishSign(x, y) --> Translate(x, y, 0) Size(4, 1, 1) Split(X) { 1: SignArm | 1: SignRim | 1: SignBoard | 1: SignFish }
+SignArm --> Mat("Gold") Seg(0, 0.72, 0, 0, 0.721, 1.55, 0.04, 0.04)
+SignRim --> Translate(-1, 0, 0.88) Rotate(1, 0, 1, 0) Mat("Gold") Plate(0, 0, -0.04, 0.68, 0.08)
+SignBoard --> Translate(-2, 0, 0.88) Rotate(1, 0, 1, 0) Mat("Blue") Plate(0, 0, -0.06, 0.6, 0.12)
+SignFish --> Translate(-3, 0, 0.88) Mat("Gold") Split(X) { ~1: SignBody | ~1: SignTail }
+SignBody --> Translate(0, 0, 0.12) Rotate(1, 1, 1, -1) Translate(-0.32, -0.1, -0.17) Size(0.64, 0.2, 0.34) I("Disc")
+SignTail --> Translate(-scope.x, 0, 0) Seg(0, 0, -0.45, 0, 0, -0.12, 0.19, 0.03)

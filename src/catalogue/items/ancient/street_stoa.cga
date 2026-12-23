@@ -1,0 +1,157 @@
+// The painted town's shapes and openings, read ahead of every Ancient
+// Classical street building's own rules (street_stoa.rs, `stoa_rules!`).
+//
+// A grammar has no sine: a tube is laid from one point to another by the
+// quaternion that turns +Y onto their difference, unnormalised, and a petal
+// points along (a, b). Where parts of one place overlap, a Split(X) hands
+// each its own slice and the part steps back over the slices before it. A
+// building is sunk 0.35 m, so what stands on the pavement starts there.
+
+const WallD = 0.5
+const PaneSet = 0.2
+// Each building says how wide a shop is (ShopW) and how close its bands repeat (BandP).
+
+// -- a tube from a to b, a round plate that faces the street, a petal along (a, b) --
+Seg(ax, ay, az, bx, by, bz, ra, rb) --> Translate(ax, ay, az) SegT(bx - ax, by - ay, bz - az, ra, rb)
+SegT(x, y, z, ra, rb) --> SegL(x, y, z, sqrt(x * x + y * y + z * z), ra, rb)
+SegL(x, y, z, l, ra, rb) --> Rotate(l + y, z, 0, 0 - x) Translate(-ra, -0.02, -ra)
+    Size(2 * ra, l + 0.04, 2 * ra) Taper(1 - rb / ra) I("Tube")
+Plate(x, y, z, r, t) --> Translate(x - r, y + r, z) Rotate(1, 1, 0, 0) Size(2 * r, t, 2 * r) I("Disc")
+Petal(x, y, z, a, b, w, l) --> Translate(x, y, z) Rotate(1 + b, 0, 0, 0 - a) Translate(-w / 2, l, 0)
+    Rotate(1, 1, 0, 0) Size(w, 0.07, l) I("Disc")
+// five petals in a fan, s high
+Palmette(x, y, z, s) --> Translate(x, y, z) Size(5, 1, 1) Mat("Gold") Repeat(X, 1) { PalmLeaf(s) }
+PalmLeaf(s) --> Translate(-split.i, 0, 0) PalmAt(s)
+PalmAt(s) --> when(split.i == 0): Petal(0, 0, 0.04, 0, 1, s * 0.34, s)
+    | when(split.i == 1): Petal(0, 0, 0.025, 0.6, 0.8, s * 0.3, s * 0.86)
+    | when(split.i == 2): Petal(0, 0, 0.03, -0.6, 0.8, s * 0.3, s * 0.86)
+    | when(split.i == 3): Petal(0, 0, 0.01, 0.95, 0.312, s * 0.27, s * 0.68)
+    | else: Petal(0, 0, 0.015, -0.95, 0.312, s * 0.27, s * 0.68)
+
+// -- a column in its box: red below, cream above, a gold neck, a spreading head --
+Column --> Split(Y) { 0.12: Block | 0.12: Ring | ~1: LowShaft | ~1.7: HighShaft | 0.07: NeckRing
+    | 0.24: Bell | 0.1: Block }
+Block --> Mat("Cream") I("Trim")
+Ring --> Mat("Cream") I("Tube")
+LowShaft --> Mat("Red") Shaft(0.76)
+HighShaft --> Mat("Cream") Shaft(0.72)
+NeckRing --> Mat("Gold") Shaft(0.8)
+Shaft(k) --> Translate(scope.x * (1 - k) / 2, 0, scope.z * (1 - k) / 2) Size(scope.x * k, scope.y, scope.z * k)
+    I("Tube")
+Bell --> Mat("Cream") Translate(0, scope.y, scope.z) Rotate(0, 1, 0, 0) Taper(0.32) I("Tube")
+
+// -- a gable w wide and d deep over a door: a blue field, a gold shield, palmettes --
+Pediment(w, d, h) --> Translate(0, 0, 0.03) Size(6, 1, 1) Split(X) { 1: PedRoof(w, d, h) | 1: PedShield(w, d, h)
+    | 1: PedRake(w, d, h, 0) | 1: PedRake(w, d, h, w) | 1: PedCrown(w, d, h) | 1: PedCorners(w, d) }
+PedRoof(w, d, h) --> Size(w, h, d) Roof(Gable, 20, overhang=0, ridge=Z) { Slope: Tiles | GableEnd: PedField }
+PedField --> Mat("Blue") I("Trim")
+PedShield(w, d, h) --> Translate(-1, 0, 0) Mat("Gold") Plate(w / 2, h * 0.42, d - 0.04, h * 0.27, 0.09)
+PedRake(w, d, h, x) --> Translate(-split.i, 0, 0) Mat("Cream") Seg(x, 0.05, d, w / 2, h + 0.05, d + 0.001, 0.08, 0.08)
+PedCrown(w, d, h) --> Translate(-4, 0, 0) Palmette(w / 2, h + 0.06, d - 0.04, w * 0.15)
+PedCorners(w, d) --> Translate(-5, 0, 0) Size(2, 1, 1) Repeat(X, 1) { PedCorner(w, d) }
+PedCorner(w, d) --> Translate(-split.i, 0, 0) Palmette(0.1 + split.i * (w - 0.2), 0.06, d - 0.04, w * 0.1)
+
+// -- Openings: a sill or a box of flowers under each window, a lintel over it --
+PartyIn --> Translate(0, 0, -WallD) Wall
+BareWall --> I("Wall")
+Lintel --> Extrude(WallD + 0.09) Mat("Cream") I("Lintel")
+Sill --> 64% PlainSill | 36% Planter
+PlainSill --> Extrude(WallD + 0.14) Mat("Cream") I("Lintel")
+Planter --> Extrude(WallD + 0.32) Split(Z) { WallD: BareWall | ~1: PlantBox }
+PlantBox --> Split(X) { ~1: PlantTub(scope.x) | ~1: PlantRow(scope.x) }
+PlantTub(w) --> Translate(0, -0.1, 0) Size(w, scope.y + 0.1, scope.z) Mat("Tile") I("Trim")
+PlantRow(w) --> Translate(-scope.x, scope.y - 0.04, 0.03) Size(w, 0.4, 0.28) Repeat(X, 0.24) { Bush }
+Bush --> when(split.i % 3 == 1): Mat("Red") BushAt(0.24) | else: Mat("Green") BushAt(0.36)
+BushAt(h) --> Size(scope.x, h, scope.z) Taper(0.62) I("Tube")
+Win(lo, h) --> Split(Y) { lo: Wall | 0.14: Sill | h: Glazing | 0.2: Lintel | ~1: Wall }
+Bays(w, lo, h) --> when(scope.x < 2): SlimBay(lo, h) | when(scope.x < w): Bay(lo, h) | else: Repeat(X, w) { Bay(lo, h) }
+SlimBay(lo, h) --> Split(X) { ~1: Wall | 0.8: Win(lo, h) | ~1: Wall }
+Bay(lo, h) --> 62% ShutBay(lo, h) | 38% OpenBay(lo, h)
+OpenBay(lo, h) --> Split(X) { ~1: Wall | 1: Win(lo, h) | ~1: Wall }
+ShutBay(lo, h) --> Split(X) { ~1: Wall | 1.9: ShutWin(lo, h) | ~1: Wall }
+ShutWin(lo, h) --> Split(Y) { lo: Wall | 0.14: Sill | h: ShutRow | 0.2: Lintel | ~1: Wall }
+ShutRow --> Split(X) { 0.45: Shutter | ~1: Glazing | 0.45: Shutter }
+Shutter --> Extrude(WallD + 0.07) Mat("Blue") I("Lintel")
+Foot --> Extrude(WallD + 0.06) Mat("Red") I("Wall")
+
+// -- a door between two columns, c high, under a gable; its box is as wide as they stand --
+Portal(c) --> Split(Y) { c: PortalLow | ~1: PortalCap(scope.x) }
+PortalLow --> Split(X) { 0.6: PortalCol | ~1: PortalDoor | 0.6: PortalCol }
+PortalCol --> Extrude(WallD + 0.7) Split(Z) { WallD: BareWall | ~1: NIL | 0.6: ColStand }
+ColStand --> Split(Y) { 0.5: Block | ~1: Column }
+PortalDoor --> Split(Y) { 0.5: Step | 2.15: DoorRow | ~1: Lintel }
+Step --> Extrude(WallD + 0.95) Mat("Cream") I("Trim")
+DoorRow --> Split(X) { 0.16: Jamb | ~1: DoorLeaf | 0.16: Jamb }
+Jamb --> Extrude(WallD + 0.09) Mat("Cream") I("Lintel")
+DoorLeaf --> Extrude(WallD - 0.2) Mat("Wood") I("Door")
+PortalCap(w) --> Extrude(WallD + 0.78) Split(Z) { WallD: BareWall | ~1: CapFront(w) }
+CapFront(w) --> Split(Y) { 0.12: Block | 0.3: CapFrieze | 0.1: Block | ~1: Pediment(w, scope.z - 0.03, w * 0.182) }
+CapFrieze --> Split(Z) { ~1: FriezeSlab | 0.05: NIL }
+FriezeSlab --> Mat("Blue") I("Frieze")
+
+// -- a shop: a red counter with jars let into it, an opening, a cloth on a slant --
+Shops --> when(scope.x < ShopW): ShopBay | else: Repeat(X, ShopW) { ShopBay }
+ShopBay --> Split(X) { 0.36: Pier | ~1: Shop | 0.36: Pier }
+Pier --> Split(Y) { 1.5: Foot | ~1: Wall }
+Shop --> Split(Y) { 1: Counter | 1.75: ShopGlazing | 0.22: Lintel | ~1: ClothWall }
+Counter --> Extrude(WallD + 0.5) Split(Y) { ~1: CounterBox | 0.09: Block | 0.07: Jars }
+CounterBox --> Mat("Red") I("Trim")
+Jars --> Translate(0, 0, scope.z - 0.44) Size(scope.x, scope.y, 0.38) Repeat(X, 0.62) { JarSlot }
+JarSlot --> Translate(scope.x / 2 - 0.19, 0, 0) Size(0.38, scope.y, 0.38) Mat("Tile") I("Tube")
+ClothWall --> Extrude(WallD + 0.1) Split(Z) { WallD: BareWall | ~1: Cloth }
+Cloth --> 36% Mat("Blue") ClothAt | 34% Mat("Red") ClothAt | 30% Mat("CreamWall") ClothAt
+ClothAt --> Translate(-0.12, 0.42, -0.04) Rotate(0.9816, 0.1908, 0, 0) Size(scope.x + 0.24, 0.06, 1.55)
+    Split(Z) { ~1: ClothBit | 0.2: ClothHem }
+ClothHem --> Mat("Cream") ClothBit
+ClothBit --> I("Canopy")
+
+// -- Bands: a blue frieze with gold roses, a moulding, teeth, a row of leaf tiles, garlands --
+Frieze --> Extrude(0.12) Split(Z) { ~1: FriezeSlab | 0.02: RoseRow }
+RoseRow --> Mat("Gold") Repeat(X, BandP * 1.8) { RoseCell }
+RoseCell --> Plate(scope.x / 2, scope.y / 2, 0, scope.y * 0.32, 0.07)
+Mould --> Extrude(0.2) Mat("Cream") I("Cornice")
+Teeth --> Extrude(0.3) Mat("Cream") Split(Z) { 0.08: ToothBack | ~1: ToothRow }
+ToothBack --> I("Cornice")
+ToothRow --> Repeat(X, BandP) { ToothSlot }
+ToothSlot --> Split(X) { ~1: NIL | 0.28: Tooth | ~1: NIL }
+Tooth --> I("Trim")
+Leaves(z) --> Translate(0, -0.03, z) Size(scope.x, 0.4, 1) Repeat(X, BandP * 1.8) { LeafCell }
+LeafCell --> Split(X) { ~1: LeafTile(scope.x / 2) | ~1: LeafSide(scope.x / 6, 0 - 0.7, 0.03) | ~1: LeafSide(0 - scope.x / 6, 0.7, 0.045) }
+LeafTile(x) --> Mat("Cream") Petal(x, 0, -0.06, 0, 1, 0.26, 0.5)
+LeafSide(x, a, z) --> Mat("Tile") Petal(x, 0.02, z - 0.07, a, 0.714, 0.2, 0.4)
+Garlands(z) --> Size(scope.x, 1, 1) Repeat(X, 1.7) { Garland(z) }
+Garland(z) --> Split(X) { ~1: Swag(scope.x, z) | ~1: SwagRose(scope.x, z) }
+Swag(w, z) --> Size(4, 1, 1) Mat("Green") Repeat(X, 1) { SwagBit(w, z) }
+SwagBit(w, z) --> Translate(-split.i, 0, 0) SwagAt(w, z)
+SwagAt(w, z) --> when(split.i == 0): Seg(0.1, 0, z, w * 0.27, -0.26, z, 0.05, 0.08)
+    | when(split.i == 1): Seg(w * 0.27, -0.26, z, w * 0.5, -0.34, z, 0.08, 0.1)
+    | when(split.i == 2): Seg(w * 0.73, -0.26, z, w * 0.5, -0.34, z, 0.08, 0.1)
+    | else: Seg(w - 0.1, 0, z, w * 0.73, -0.26, z, 0.05, 0.08)
+SwagRose(w, z) --> Translate(-scope.x, 0, 0) Mat("Gold") Plate(0.1, 0, z - 0.03, 0.12, 0.12)
+// the crown: a frieze, teeth, a cornice, leaf tiles along its edge
+Cornice --> Split(Y) { ~1: Frieze | 0.16: Teeth | 0.16: Corona | 0.01: Leaves(0.5) }
+Corona --> Extrude(0.52) Mat("Cream") I("Cornice")
+CrownBox --> Comp(Faces) { Front: Cornice | Back: CrownBack | Left: PartyIn | Right: PartyIn | Top: NIL | Bottom: NIL }
+CrownBack --> Split(X) { WallD: NIL | ~1: PartyIn | WallD: NIL }
+
+// -- a low roof along the street: tiles, and round covers p apart up its front --
+TileRoof(p) --> Split(X) { ~1: RoofBody(scope.x) | ~1: Covers(scope.x, scope.z, p) | ~1: Ridge(scope.x, scope.z) }
+RoofBody(w) --> Size(w, scope.y, scope.z) Roof(Gable, 20, overhang=0, ridge=X) { Slope: Tiles | GableEnd: GableWall }
+Covers(w, d, p) --> Translate(-scope.x, 0, 0) Size(w, 1, 1) Mat("Tile") Repeat(X, p) { Cover(d) }
+Cover(d) --> Seg(scope.x / 2, 0.02, 0, scope.x / 2 + 0.001, 0.02 + d * 0.18199, d / 2, 0.085, 0.085)
+Ridge(w, d) --> Translate(-2 * scope.x, 0, 0) Mat("Tile")
+    Seg(0.05, d * 0.18199, d / 2, w - 0.05, d * 0.18199 + 0.001, d / 2, 0.16, 0.16)
+Tiles --> Mat("Tiles") I("Roof")
+GableWall --> I("Wall")
+
+// -- on the pavement, z from the wall: a cypress in a tub, a wine jar --
+Cypress(x, z, h) --> Translate(x, 0, z) Size(4, 1, 1) Split(X) { 1: TreeTub | 1: TreeRim | 1: TreeLow(h) | 1: TreeTop(h) }
+TreeTub --> Mat("Tile") Seg(0, 0.62, 0, 0.001, 0.02, 0, 0.32, 0.22)
+TreeRim --> Translate(-1, 0, 0) Mat("Tile") Seg(0, 0.6, 0, 0.001, 0.72, 0, 0.36, 0.36)
+TreeLow(h) --> Translate(-2, 0, 0) Mat("Green") Seg(0, 0.62 + h * 0.3, 0, 0.001, 0.7, 0, h * 0.13, h * 0.07)
+TreeTop(h) --> Translate(-3, 0, 0) Mat("Green") Seg(0, 0.6 + h * 0.3, 0, 0.001, 0.7 + h, 0, h * 0.13, 0.02)
+Amphora(x, z) --> Translate(x, 0, z) Size(4, 1, 1) Mat("Tile") Split(X) { 1: AmphLow | 1: AmphHigh | 1: AmphNeck | 1: AmphLip }
+AmphLow --> Seg(0, 0.86, 0, 0.001, 0.32, 0, 0.21, 0.09)
+AmphHigh --> Translate(-1, 0, 0) Seg(0, 0.84, 0, 0.001, 1.08, 0, 0.21, 0.075)
+AmphNeck --> Translate(-2, 0, 0) Seg(0, 1.06, 0, 0.001, 1.26, 0, 0.07, 0.07)
+AmphLip --> Translate(-3, 0, 0) Seg(0, 1.27, 0, 0.001, 1.32, 0, 0.115, 0.115)

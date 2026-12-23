@@ -1,143 +1,70 @@
-// The suburb's street house (#1598): a stacked-porch apartment house in lap
-// siding. See street_house.rs for the house, and catalogue::items::street for
-// the conventions and for what is declared ahead of these rules (Storeys,
-// Trade, Frontage, Depth, GroundH, FloorH) and after them (Glazing,
-// ShopGlazing, Wall).
+// The subdivision's apartment house (#1598, redrawn #972). See
+// street_house.rs for the building, street_sunday.cga for the shapes and the
+// openings read ahead of these rules, and catalogue::items::street for the
+// conventions and for what is declared ahead of both and after them.
+//
+// k names the roof: 0 the garden, 1 the butterfly, 2 the folded plate, 3 the
+// tiled gable. c is the paint, m the front's sort (Cell), h the
+// walls' height, x where the stair begins.
 
-const WallD = 0.3
-const PaneSet = 0.12
-const StepH = 0.6
-const FriezeH = 0.55
-const RoofH = 1.0
-// The porch stack: its width along the front and how far it stands out.
-const PorchW = 3.6
-const PorchD = 1.8
-const CornerW = 0.3
+Lot --> Extrude(GroundH + FloorH * (Storeys - 1)) Seed(floor(rand(0, 12)), Frontage / 4, floor(Depth / 3), scope.y)
+Seed(r, a, b, h) --> Look((r + a + b + Storeys) % 4, r + a * 2 + b + Storeys * 3, (r + a + b * 2 + Storeys * 2) % 3, h, (a + b + Storeys) % 2)
+Look(k,c,m,h,s) --> when(c % 4 == 0): Mat("MintS") Sides(k,c,m,h,s) | when(c % 4 == 1): Mat("ButterS") Sides(k,c,m,h,s)
+    | when(c % 4 == 2): Mat("CoralS") Sides(k,c,m,h,s) | else: Mat("PowderS") Sides(k,c,m,h,s)
+Sides(k,c,m,h,s) --> Comp(Faces) { Front: Front(k,c,m,h,scope.x,0.3 + s * (Frontage / 2 - 1.5)) | Back: Rear(c,m,scope.x) | Left: Party(c) | Right: Party(c + 2) | Top: NIL | Bottom: NIL }
 
-// -- 1. The house: its siding rolled once, then storeys, frieze, roof --
-Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + FriezeH + RoofH) Cladding
-Cladding --> 24% Mat("SidingBlue") Massing | 22% Mat("SidingCream") Massing
-    | 20% Mat("SidingSage") Massing | 18% Mat("SidingYellow") Massing
-    | 16% Mat("SidingGrey") Massing
-Massing --> Split(Y) { GroundH: Ground | ~1: Uppers | FriezeH: Frieze | RoofH: RoofZone }
-// Party walls: the sides, the full depth, turning the corners.
-PartyIn --> Translate(0, 0, -WallD) Wall
-// White corner boards at both ends of the front, standing proud.
-Corner --> Extrude(WallD + 0.05) Mat("Trim") I("Trim")
+// -- the front --
+Front(k, c, m, h, w, x) --> Extrude(0.001) Split(Z) { ~1: FrontW(c, m, x) | ~1: Crown(k, c, h, w, Depth, x) | ~1: Canopy(x) | ~1: Fore(w) }
+FrontW(c, m, x) --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: FrontIn(c, m, x) | WallD: NIL }
+FrontIn(c, m, x) --> Translate(0, 0, -WallD) FrontR(c, m, x)
+FrontR(c, m, x) --> when(x < 1): Split(X) { 2.4: StM(c) | ~1: Flats(c, m) } | else: Split(X) { ~1: Flats(c, m) | 2.4: StM(c) | ~1: Flats(c + 1, m) }
+StM(c) --> Mat("Cream") Stair(c)
+Flats(c, m) --> Split(Y) { GroundH: Ground(c) | ~1: Upper(c, m) }
+Ground(c) --> when(Trade == 1): Shops(c, 2.6) | else: Repeat(X, 3.8) { Home }
+Home --> Split(X) { 0.3: Wall | ~1: HomeC | 0.3: Wall }
+HomeC --> Split(Y) { 0.7: Foot | 0.1: Sill | 1.9: Win | 0.1: Sill | ~1: Wall }
+Fore(w) --> when(Trade == 1): Marq(w) | else: Lawn(w - 2.4, 0.9)
+Marq(w) --> Split(Z) { ~1: BW(0.04, GroundH - 0.3, -0.04, w - 0.08, 0.2, 1.4) | ~1: BN(0.1, GroundH - 0.37, 1.14, w - 0.2, 0.08, 0.1) }
+BN(x, y, z, w, h, d) --> Mat("Neon") B(x, y, z, w, h, d)
 
-// -- 2. The ground storey: a porch and windows, or a corner store --
-Ground --> Comp(Faces) { Front: GroundFrontInset | Back: RearGroundInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-GroundFrontInset --> Split(X) { WallD: NIL | ~1: GroundFrontIn | WallD: NIL }
-GroundFrontIn --> Translate(0, 0, -WallD) GroundFront
-GroundFront --> Split(X) { CornerW: Corner | ~1: GroundField | CornerW: Corner }
-GroundField --> when(Trade == 1): ShopFront | else: HomeFront
-// The porch stands where the stack above it does: the same Pick key.
-HomeFront --> Pick("porch") { 40% HomeL | 30% HomeM | 30% HomeR }
-HomeL --> Split(X) { PorchW: GroundPorchSlot | ~1: Bays }
-HomeM --> Split(X) { ~1: Bays | PorchW: GroundPorchSlot | ~1: Bays }
-HomeR --> Split(X) { ~1: Bays | PorchW: GroundPorchSlot }
-GroundPorchSlot --> Extrude(WallD + PorchD) Split(Z) { WallD: GroundWallSlab | ~1: GroundPorch }
-GroundWallSlab --> Comp(Faces) { Back: GroundPorchFace | Front: NIL | Left: NIL | Right: NIL
-    | Top: NIL | Bottom: NIL }
-GroundPorchFace --> Translate(0, 0, -WallD) GroundPorchBack
-// The front door up on the porch, a window beside it.
-GroundPorchBack --> Split(X) { ~1: Wall | 1.1: FrontDoor | 0.5: Wall | 1.0: WinCol | ~1: Wall }
-FrontDoor --> Split(Y) { StepH: Wall | 2.3: DoorLeaf | 0.15: Head | ~1: Wall }
-DoorLeaf --> Pick("door") { 40% RedLeaf | 30% BlueLeaf | 30% WoodLeaf }
-RedLeaf --> Mat("DoorRed") Leaf
-BlueLeaf --> Mat("DoorBlue") Leaf
-WoodLeaf --> Mat("DoorWood") Leaf
-Leaf --> Extrude(WallD - 0.12) I("Door")
-// The porch: a raised deck, posts and a spindle rail.
-GroundPorch --> Split(Y) { StepH: Platform | ~1: PorchAir }
-Platform --> Mat("Deck") I("Porch")
-// The corner store: windows on a brick plinth, an awning, a lit sign.
-ShopFront --> Split(Y) { ~1: ShopLevel | 0.25: AwningStrip | 0.7: SignBand | 0.15: Wall }
-ShopLevel --> Split(X) { ~1: ShopRun | 1.4: ShopDoor | ~1: ShopRun }
-ShopRun --> Repeat(X, 3.2) { ShopBay }
-ShopBay --> Split(X) { 0.3: Wall | ~1: ShopWindow | 0.3: Wall }
-ShopWindow --> Split(Y) { 0.65: ShopPlinth | ~1: ShopGlazing }
-ShopPlinth --> Mat("ShopBrick") Wall
-ShopDoor --> Split(Y) { 0.5: Step | ~1: ShopLeaf | 0.3: ShopGlazing }
-ShopLeaf --> Extrude(WallD - 0.12) Mat("DoorRed") I("Door")
-Step --> Extrude(WallD + 0.3) Mat("Base") I("Trim")
-AwningStrip --> Extrude(WallD + 1.3) Pick("awning") { 55% GreenAwning | 45% RedAwning }
-GreenAwning --> Mat("Awning") I("Awning")
-RedAwning --> Mat("AwningRed") I("Awning")
-SignBand --> Extrude(WallD + 0.1) Split(Z) { WallD + 0.06: Fascia | ~1: Letters }
-Fascia --> Mat("Fascia") I("Fascia")
-Letters --> Split(Y) { 0.22: NIL | ~1: LetterRow | 0.22: NIL }
-LetterRow --> Split(X) { ~1: NIL | 3.6: Cells | ~1: NIL }
-Cells --> Repeat(X, 0.45) { Cell }
-Cell --> Split(X) { 0.1: NIL | ~1: CellLit }
-CellLit --> Mat("SignLit") I("Sign")
-RearGroundInset --> Split(X) { WallD: NIL | ~1: RearGroundIn | WallD: NIL }
-RearGroundIn --> Translate(0, 0, -WallD) RearFloor
+// -- a storey: m 0 balconies, 1 panels like a chequerboard, 2 windows set out in white frames; n counts the cells --
+Upper(c, m) --> Repeat(Y, FloorH) { Level(c, m) }
+Level(c, m) --> LvN(c, m, split.i)
+LvN(c, m, j) --> Repeat(X, 3.8) { Cell(c, m, j) }
+Cell(c, m, j) --> CeN(c, m, j + split.i)
+CeN(c, m, n) --> when(m == 0): Balc(c + n) | when(m == 1): Board(c, n) | when(n % 2 == 0): Crate(c) | else: Board(c, 1)
+Balc(i) --> Extrude(0.001) Split(Z) { ~1: BalcW | ~1: BalcR(i, scope.x) }
+BalcW --> Size(scope.x, scope.y, 0) Split(X) { 0.35: Wall | ~1: BalcC | 0.35: Wall }
+BalcC --> Split(Y) { 0.25: Wall | 2.15: Win | 0.1: Sill | ~1: Wall }
+BalcR(i, w) --> Translate(0, 0, WallD) Rail(i, 0.12, 0.26, w - 0.24)
+Board(c, n) --> Split(X) { 0.2: Wall | ~1: BoardC(c, n) | 0.2: Wall }
+BoardC(c, n) --> Split(Y) { 0.25: Wall | 0.6: BoardP(c, n) | 0.1: Sill | 1.4: Win | 0.1: Sill | ~1: Wall }
+BoardP(c, n) --> when(n % 2 == 0): Panel(c) | else: Mat("White") PnF
+Crate(c) --> Split(Y) { 0.15: Wall | 2.55: CrateR(c) | ~1: Wall }
+CrateR(c) --> Split(X) { 0.3: Wall | 0.12: Fin | ~1: CrateC(c) | 0.12: Fin | 0.3: Wall }
+CrateC(c) --> Split(Y) { 0.12: Fin | 0.6: CrateP(c) | ~1: CrateG | 0.12: Fin }
+Fin --> Extrude(WallD + 0.75) Mat("White") I("Trim")
+CrateP(c) --> Translate(0, 0, 0.5) Panel(c)
+CrateG --> Translate(0, 0, 0.5) Win
 
-// -- 3. The upper storeys: corner boards, a porch on each storey --
-Uppers --> Comp(Faces) { Front: UpperFrontInset | Back: RearUpperInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-UpperFrontInset --> Split(X) { WallD: NIL | ~1: UpperFrontIn | WallD: NIL }
-UpperFrontIn --> Translate(0, 0, -WallD) UpperFront
-UpperFront --> Split(X) { CornerW: Corner | ~1: UpperField | CornerW: Corner }
-UpperField --> Repeat(Y, FloorH) { Storey }
-// The top storey's porch carries a roof of its own.
-Storey --> when(split.i == split.n - 1): Floor(1) | else: Floor(0)
-Floor(top) --> Pick("porch") { 40% FloorL(top) | 30% FloorM(top) | 30% FloorR(top) }
-FloorL(top) --> Split(X) { PorchW: PorchSlot(top) | ~1: Bays }
-FloorM(top) --> Split(X) { ~1: Bays | PorchW: PorchSlot(top) | ~1: Bays }
-FloorR(top) --> Split(X) { ~1: Bays | PorchW: PorchSlot(top) }
-PorchSlot(top) --> Extrude(WallD + PorchD) Split(Z) { WallD: WallSlab | ~1: Porch(top) }
-WallSlab --> Comp(Faces) { Back: PorchFace | Front: NIL | Left: NIL | Right: NIL | Top: NIL
-    | Bottom: NIL }
-PorchFace --> Translate(0, 0, -WallD) PorchBack
-// Each flat's own door onto its porch, a window beside it.
-PorchBack --> Split(X) { ~1: Wall | 1.0: FlatDoor | 0.5: Wall | 1.0: WinCol | ~1: Wall }
-FlatDoor --> Split(Y) { 0.22: Wall | 2.15: DoorLeaf | ~1: Wall }
-Porch(top) --> when(top == 1): Split(Y) { 0.22: Deck | ~1: PorchAir | 0.2: PorchRoof }
-    | else: Split(Y) { 0.22: Deck | ~1: PorchAir }
-Deck --> Mat("Deck") I("Porch")
-PorchRoof --> Mat("Trim") I("Porch")
-// Posts at the porch's outer corners, a spindle rail between them.
-PorchAir --> Split(X) { 0.16: PostCol | ~1: RailCol | 0.16: PostCol }
-PostCol --> Split(Z) { ~1: NIL | 0.16: Post }
-Post --> Mat("Trim") I("Porch")
-RailCol --> Split(Z) { ~1: NIL | 0.07: RailPlane }
-RailPlane --> Split(Y) { 0.12: NIL | 0.07: RailBar | 0.7: Spindles | 0.08: RailBar | ~1: NIL }
-RailBar --> Mat("Trim") I("Porch")
-Spindles --> Repeat(X, 0.3) { SpindleBay }
-SpindleBay --> Split(X) { ~1: NIL | 0.06: Spindle | ~1: NIL }
-Spindle --> Mat("Trim") I("Porch")
-// The windows: shutters either side, a sill and a head board.
-Bays --> Repeat(X, 2.7) { Bay }
-Bay --> Split(X) { ~1: Wall | 0.42: Shutter | 1.0: WinCol | 0.42: Shutter | ~1: Wall }
-WinCol --> Split(Y) { 0.8: Wall | 0.08: Sill | 1.65: Glazing | 0.15: Head | ~1: Wall }
-Sill --> Extrude(WallD + 0.06) Mat("Trim") I("Trim")
-Head --> Extrude(WallD + 0.08) Mat("Trim") I("Trim")
-Shutter --> Split(Y) { 0.88: Wall | 1.65: ShutterLeaf | ~1: Wall }
-ShutterLeaf --> Pick("shutters") { 40% BlueLouvre | 30% WhiteLouvre | 30% RedLouvre }
-BlueLouvre --> Mat("DoorBlue") Louvre
-WhiteLouvre --> Mat("Trim") Louvre
-RedLouvre --> Mat("DoorRed") Louvre
-Louvre --> Extrude(WallD + 0.04) I("Trim")
-RearUpperInset --> Split(X) { WallD: NIL | ~1: RearUpperIn | WallD: NIL }
-RearUpperIn --> Translate(0, 0, -WallD) RearUpper
-RearUpper --> Repeat(Y, FloorH) { RearFloor }
-RearFloor --> Repeat(X, 2.8) { RearBay }
-RearBay --> Split(X) { ~1: Wall | 1.0: RearWindow | ~1: Wall }
-RearWindow --> Split(Y) { 0.85: Wall | 1.55: Glazing | ~1: Wall }
+// -- the roofs, and the star over the stair --
+Crown(k, c, h, w, d, x) --> when(k == 0): Split(Z) { ~1: Garden(c, h, w, d) | ~1: Head(c, x, h) }
+    | else: Split(Z) { ~1: Lid(k, c, h, w, d) | ~1: Star(c, x + 1.2, h - 1.1, -0.01, 0.94) }
+Lid(k, c, h, w, d) --> when(k == 1): Fly(h, w, d, 0.4, -0.07) | when(k == 2): Folds(h, w, d, 3, -0.12) | else: Gab(c, h, w, d)
+Garden(c,h,w,d) --> Split(Z) { ~1: Parapet(h,w,d) | ~1: Flat(h,w,d) | ~1: Shade(c,w * 0.62,h + 0.1,-d * 0.3) | ~1: Lounge(c + 1,w * 0.72,h + 0.1,-d * 0.42)
+    | ~1: Dome(w * 0.7,h + 0.1,-d * 0.74,1) | ~1: Dome(w * 0.32,h + 0.1,-d * 0.72,0.8) | ~1: Tub(w - 1.5,h + 0.1,-1.4) }
+Head(c, x, h) --> Split(Z) { ~1: HeadW(x, h) | ~1: BW(x - 0.1, h + 2.8, -3.3, 2.6, 0.16, 3.6) | ~1: Star(c, x + 1.2, h + 1.85, 0.02, 0.9) }
+HeadW(x, h) --> Mat("Cream") Translate(x, h - 0.1, -3.2) Size(2.4, 2.92, 3.19) I("Wall")
+Gab(c,h,w,d) --> Split(Z) { ~1: GabR(h,w,d) | ~1: BW(0.03,h - 0.04,-0.28,w - 0.06,0.2,0.83) | ~1: BW(0.03,h - 0.04,-d - 0.55,w - 0.06,0.2,0.83)
+    | ~1: Dorm(c,w * 0.22 - 0.8,h) | ~1: Dorm(c,w * 0.5 - 0.8,h) | ~1: Dorm(c,w * 0.78 - 0.8,h) | ~1: Hearth(w * 0.34,h + d * 0.18,-d * 0.5 - 0.4,1.1,d * 0.14 + 1.2,0.8)
+    | ~1: CK(w * 0.34 + 0.55,h + d * 0.32 + 1.15,-d * 0.5,0.16,0.4,0) | ~1: Aerial(w * 0.66,h + d * 0.3,-d * 0.5) }
+GabR(h, w, d) --> Translate(0.02, h + 0.1, -d) Size(w - 0.04, 1, d) Roof(Gable, 32, overhang=0, ridge=X) { Slope: Shell | GableEnd: GableWall }
+Dorm(c, x, h) --> Split(Z) { ~1: DormW(x, h) | ~1: DormG(x, h) | ~1: A(c, x - 0.15, h + 1.95, -3, 1.9, 0.12, 2.5) }
+DormW(x, h) --> Translate(x, h + 0.3, -2.7) Size(1.6, 1.66, 2) I("Wall")
+DormG(x, h) --> Mat("Cler") B(x + 0.2, h + 0.95, -0.8, 1.2, 0.8, 0.13)
 
-// -- 4. The frieze: a white board under the eaves, the whole frontage --
-Frieze --> Comp(Faces) { Front: FriezeBoard | Back: RearFriezeInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-FriezeBoard --> Extrude(0.12) Mat("Trim") I("Trim")
-RearFriezeInset --> Split(X) { WallD: NIL | ~1: RearFriezeIn | WallD: NIL }
-RearFriezeIn --> Translate(0, 0, -WallD) Wall
-
-// -- 5. The roof: a shingled gable to the street, or along it --
-RoofZone --> Pick("roof") { 55% FrontGable | 45% SideGable }
-FrontGable --> Roof(Gable, 30, overhang=0, ridge=Z) { Slope: Shingles | GableEnd: Gable }
-SideGable --> Roof(Gable, 36, overhang=0, ridge=X) { Slope: Shingles | GableEnd: Gable }
-Shingles --> Mat("Shingle") I("Roof")
-Gable --> I("Wall")
+// -- the back: another of the three fronts, and a garden --
+Rear(c, m, w) --> Extrude(0.001) Split(Z) { ~1: RearW(c, m) | ~1: BT(0.2, 0.02, 0.01, w - 0.4, 0.42, 1.8) | ~1: Lounge(c, w * 0.25, 0.44, -0.3) | ~1: Tub(w * 0.6, 0.44, 0.7) }
+RearW(c, m) --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: RearIn(c, m) | WallD: NIL }
+RearIn(c, m) --> Translate(0, 0, -WallD) Split(Y) { GroundH: RearG(c) | ~1: Upper(c + 1, (m + 1) % 3) }
+RearG(c) --> Repeat(X, 3.8) { Home }

@@ -1,0 +1,67 @@
+// The lecture hall of 1965 (lecture_hall.rs), drawn from its middle, z out to
+// the front: an auditorium of warm concrete over a glass foyer. Fins carry a
+// folded roof that is highest in the middle; between them stands a honeycomb
+// of coloured glass, the flanks have tall slots of colour between ribs, and a
+// tower of two blades carries the clock.
+
+const Storeys = 1
+const Frontage = 13
+
+Lot --> Translate(6.5, 0, 5) Rotate(0, 0, 1, 0) Size(1, 1, 0.001) Split(Z) { ~1: Hall | ~1: Side(1, 0, 1) | ~1: Side(0, 1, 0) | ~1: Flank(1) | ~1: Flank(-1) | ~1: Folds | ~1: Tower }
+K(x, y, z, w, h, d) --> Mat("Conc") B(x, y, z, w, h, d)
+
+// -- a front, i 1 the one with the doors: six fins, coloured glass in the honeycomb between them, the foyer below --
+Side(c, s, i) --> Rotate(c, 0, s, 0) Split(Z) { ~1: Fins | ~1: Cells | ~1: CombV | ~1: CombH | ~1: Ground(i) }
+Fins --> Translate(-6.3, 0, 0) Size(12.65, 1, 0.001) Repeat(X, 2.529) { FinB }
+FinB --> when(split.i == 4): Split(Z) { ~1: FinK(0) | ~1: FinK(2.52) } | else: FinK(0)
+FinK(x) --> Split(Z) { ~1: K(x - 0.17, 0.02, 3.9, 0.34, 8.9, 1.75) | ~1: K(x - 0.24, 0.01, 3.8, 0.48, 0.5, 2.05) }
+Cells --> Translate(-6.3, 3.92, 4.69) Size(12.6, 4.28, 0) Repeat(X, 1.26) { CellC }
+CellC --> CellD(split.i)
+CellD(i) --> Repeat(Y, 1.07) { CellE(i) }
+CellE(i) --> CellF((i * 3 + split.i * 5 + floor(i * split.i / 2)) % 7)
+CellF(j) --> when(j == 0): Mat("Ruby") CellG | when(j == 2): Mat("AmberG") CellG | when(j == 4): Mat("Cobalt") CellG | when(j == 5): Mat("AmberG") CellG | when(j == 6): Mat("Cobalt") CellG | else: Mat("Glass") I("Pane")
+CellG --> Extrude(0.05) I("Trim")
+CombV --> Translate(-5.04, 3.9, 0) Size(12.6, 1, 0.001) Repeat(X, 2.52) { CombB }
+CombB --> K(-0.05, 0, 4.6, 0.1, 4.3, 0.6)
+CombH --> Split(Z) { ~1: K(-6.3, 3.8, 4.5, 12.6, 0.2, 0.75) | ~1: K(-6.3, 4.93, 4.6, 12.6, 0.1, 0.56) | ~1: K(-6.3, 6, 4.6, 12.6, 0.1, 0.56) | ~1: K(-6.3, 7.07, 4.6, 12.6, 0.1, 0.56) | ~1: K(-6.3, 8.12, 4.5, 12.6, 0.3, 0.75) }
+Ground(i) --> when(i == 1): Split(Z) { ~1: Lobby(-6.1) | ~1: Lobby(1.4) | ~1: Doors } | else: Split(Z) { ~1: Vine(-6, 0, 4.74, 5, 7) | ~1: Lobby(1.4) }
+Lobby(x) --> Translate(x, 0.42, 4.26) Size(4.7, 2.86, 0) Repeat(X, 1.56) { Lob }
+Lob --> Split(X) { ~1: ShopGlazing | 0.12: Fin }
+Fin --> Extrude(0.4) Mat("Conc") I("Trim")
+Doors --> Split(Z) { ~1: DoorL | ~1: BN(-0.96, 0.42, 4.24, 0.94, 2.3, 0.1) | ~1: BN(0.02, 0.42, 4.24, 0.94, 2.3, 0.1) | ~1: BY(-0.2, 1.1, 4.33, 0.07, 0.9, 0.08) | ~1: BY(0.13, 1.1, 4.33, 0.07, 0.9, 0.08) | ~1: K(-1.05, 3.2, 4.2, 2.1, 0.2, 1.4) }
+DoorL --> Mat("ShopLit") B(-1, 2.74, 4.25, 2, 0.24, 0.08)
+
+// -- the auditorium, and the foyer set back under its front --
+Hall --> Split(Z) { ~1: K(-6.5, 0.03, -5.4, 13, 0.36, 10.9) | ~1: K(-6.18, 0.3, -4.25, 12.36, 3.4, 8.5) | ~1: K(-6.2, 3.6, -4.68, 12.4, 4.85, 9.36) }
+
+// -- a flank: ribs from the ground to the eaves, tall slots of colour between --
+Flank(s) --> Rotate(1, 0, s, 0) Translate(-4.3, 0, 6.2) Size(8.8, 8.46, 0.001) Repeat(X, 1.75) { Rib }
+Rib --> RibI(split.i)
+RibI(i) --> Split(Z) { ~1: K(-0.02, 0.36, -0.6, 0.34, 7.84, 1.35) | ~1: RibG((i * 2 + 1) % 3) | ~1: RibG2((i * 2 + 2) % 3) }
+RibG(j) --> Translate(0.55, 1.5, 0) Size(0.4, 6, 0.001) Tint(j)
+RibG2(j) --> Translate(1.08, 2.7, 0) Size(0.4, 4.8, 0.001) Tint(j)
+Tint(j) --> when(j == 0): Mat("Ruby") Pane3 | when(j == 1): Mat("AmberG") Pane3 | else: Mat("Cobalt") Pane3
+Pane3 --> B(0, 0, -0.05, scope.x, scope.y, 0.11)
+
+// -- the folded roof, highest in the middle, coloured glass in its gables --
+Folds --> Translate(-6.3, 0, 0) Size(12.65, 1, 0.001) Repeat(X, 2.529) { FoldU }
+FoldU --> FoldH(split.i, (split.i - 2) * (split.i - 2))
+FoldH(i, j) --> when(j == 0): Fold(i, 73, 3.7) | when(j == 1): Fold(i, 67, 2.66) | else: Fold(i, 61, 2.04)
+Fold(i, a, h) --> Split(Z) { ~1: FoldR(a, i % 2 * 0.03) | ~1: FoldG(i % 3, a) | ~1: Lead(h, 5.02) | ~1: Lead(h, -5.12) }
+FoldR(a, o) --> Translate(0.13, 8.4, -5.9 - o) Size(2.27, 1, 11.8 + 2 * o) Roof(Gable, a, overhang=0, ridge=Z) { Slope: FoldS | GableEnd: NIL }
+FoldS --> Extrude(0.16) Mat("Conc") I("Roof")
+FoldG(i, a) --> when(i == 0): Mat("Ruby") FoldT(a) | when(i == 1): Mat("Cobalt") FoldT(a) | else: Mat("AmberG") FoldT(a)
+FoldT(a) --> Translate(0.13, 8.4, -5.04) Size(2.27, 1, 10.08) Roof(Gable, a, overhang=0, ridge=Z) { Slope: NIL | GableEnd: Gab }
+Gab --> I("Wall")
+Lead(h, z) --> Translate(1.265, 8.4, z) Split(Z) { ~1: K(-0.05, 0, 0, 0.1, h - 0.1, 0.1) | ~1: K(-0.84, h * 0.24, 0.01, 1.68, 0.08, 0.08) | ~1: K(-0.56, h * 0.5, 0.01, 1.12, 0.08, 0.08) }
+
+// -- the tower: two blades, a ladder of coloured glass between, the clock --
+Tower --> Translate(-7.7, 0, 1.6) Size(1, 1, 0.001) Split(Z) { ~1: K(-1.05, 0.03, -1.1, 0.34, 15.2, 2.2) | ~1: K(0.71, 0.03, -0.9, 0.34, 14, 2) | ~1: K(-0.8, 0.3, -0.5, 1.6, 12.6, 0.9) | ~1: Rungs | ~1: K(-0.9, 12.8, -0.8, 1.8, 0.25, 1.7) | ~1: TowerC }
+Rungs --> Translate(-0.6, 1, -0.49) Size(1.2, 11.2, 0.88) Comp(Faces) { Front: RungF | Back: RungF | _: NIL }
+RungF --> Repeat(Y, 1.11) { RungA }
+RungA --> RungB(split.i % 4)
+RungB(j) --> when(j == 0): Mat("Ruby") RungC | when(j == 1): Mat("AmberG") RungC | when(j == 2): Mat("Cobalt") RungC | else: Mat("White") RungC
+RungC --> Split(Y) { 0.2: NIL | ~1: RungD }
+RungD --> Extrude(0.05) I("Trim")
+TowerC --> Split(Z) { ~1: TowerD(1, 0) | ~1: TowerD(0, 1) }
+TowerD(c, s) --> Rotate(c, 0, s, 0) Dial(0, 11.4, 0.55, 0.62)

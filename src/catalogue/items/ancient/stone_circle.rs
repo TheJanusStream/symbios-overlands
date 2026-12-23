@@ -1,25 +1,29 @@
-//! Stone circle - a ring of eight tapered monoliths with two lintel
-//! capstones and a low central altar carrying a faintly glowing orb.
-//! The wilderness landmark: no walls, no roof, just megaliths that
-//! read at any scale and fit every biome from tundra to volcanic.
+//! Stone circle - older than the town, and never painted: raw stones on
+//! end, some still capped, some down in the grass, gold lichen on their
+//! weather side and spirals pecked into the two at the entrance. On the
+//! altar stands the one made thing, a bronze disc gone green, with the sun,
+//! the moon and the seven stars on it in gold.
 //!
-//! Frame convention mirrors the lighthouse: the root is the altar
-//! block whose base sits at the generator origin; the monolith ring is
-//! positioned relative to it. The placement's terrain snap puts the
-//! altar on the ground - on slopes the outer stones float or sink a
-//! little, which suits a ruin.
+//! The root is the altar; every stone goes its own way down into the
+//! ground, so a slope shows no daylight under any.
 
-use crate::catalogue::items::util::{tile, tiles_per_metre};
-use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::{
-    Fp, Fp3, Fp64, Generator, SovereignMaterialSettings, SovereignRockConfig,
-    SovereignTextureConfig,
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
+use crate::catalogue::items::fx::light::{Lamp, lit};
+use crate::catalogue::items::util::{
+    attach, boss, carried, cushion, disc, firm, footing, hoop, id_quat, jitter, limb, nest, plus,
+    quat_mul, quat_x, quat_y, quat_z, tipped, turned, upright,
 };
+use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::pds::{Fp, Fp2, Generator};
 use crate::seeded_defaults::ThemeArchetype;
 
-use crate::catalogue::items::util::{
-    cuboid_tapered, footing, glow, id_quat, prim, quat_x, quat_y, solid, sphere,
-};
+use super::coats::Coat;
+use super::fx;
+use super::garden::poppies;
+use super::order::bowl;
+use super::relief::Relief;
+use crate::catalogue::items::util::bind;
 
 pub struct StoneCircle;
 
@@ -31,7 +35,7 @@ impl CatalogueEntry for StoneCircle {
         "Stone Circle"
     }
     fn description(&self) -> &'static str {
-        "Ring of eight tapered monoliths with lintel capstones and a glowing altar orb."
+        "Ring of raw standing stones, some capped, some fallen; a bronze disc of sun, moon and stars on the altar."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Landmark
@@ -56,152 +60,295 @@ impl CatalogueEntry for StoneCircle {
     }
 }
 
-fn megalith_mat() -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        base_color: Fp3([0.48, 0.47, 0.45]),
-        roughness: Fp(0.95),
-        uv_scale: tiles_per_metre(tile::ROCK),
-        texture: SovereignTextureConfig::Rock(SovereignRockConfig {
-            scale: Fp64(6.0),
-            ..Default::default()
-        }),
-        ..Default::default()
+/// The ring's radius, and how deep a stone is rooted.
+const RING: f32 = 5.0;
+const ROOT: f32 = 1.5;
+
+/// A raw stone standing `tall` over the ground at `at`, its broad face to
+/// the front once turned by `turn`: it narrows as it rises, twists a little
+/// and leans its own way.
+fn menhir([wide, tall, deep]: [f32; 3], [x, z]: [f32; 2], turn: f32, salt: usize) -> Generator {
+    let full = tall + ROOT;
+    let mut stone = cushion(
+        [wide / 2.0, full / 2.0, deep / 2.0],
+        [0.34, 0.50],
+        [14, 20],
+        [x, tall - full / 2.0, z],
+        Coat::Megalith,
+    );
+    if let Some(torture) = stone.kind.torture_mut() {
+        torture.taper = Fp2([0.20 + 0.08 * jitter(salt, 1), 0.14 + 0.08 * jitter(salt, 2)]);
+        torture.twist = Fp(0.10 * jitter(salt, 3));
+        torture.shear = Fp2([0.05 * jitter(salt, 6), 0.0]);
     }
+    let lean = quat_mul(
+        quat_x(0.045 * jitter(salt, 4)),
+        quat_z(0.05 * jitter(salt, 5)),
+    );
+    firm(tipped(stone, quat_mul(quat_y(turn), lean)))
+}
+
+/// A place on the ring, `turn` round from the front toward -X, and which
+/// way a stone there faces to look outward.
+fn on_ring(turn: f32, out: f32) -> [f32; 2] {
+    [-out * turn.sin(), -out * turn.cos()]
+}
+
+/// Gold and grey lichen in patches on a face.
+fn lichen(at: [f32; 3], turn: f32, n: usize, salt: usize) -> Generator {
+    let mut patches = Relief::new(1.0);
+    for i in 0..n {
+        let r = 0.10 + 0.06 * jitter(i, salt);
+        patches = patches.oval(
+            [Coat::Lichen, Coat::PaleClay, Coat::Lichen][i % 3],
+            [
+                0.42 * jitter(i, salt + 1),
+                0.85 * jitter(i, salt + 2),
+                0.055 + 0.0024 * i as f32,
+            ],
+            [r, r * (0.75 + 0.2 * jitter(i, salt + 3))],
+            0.16,
+            jitter(i, salt + 4),
+        );
+    }
+    patches.at(at, quat_y(turn))
+}
+
+/// A spiral pecked into a face, `radius` wide.
+fn spiral(at: [f32; 3], radius: f32, turn: f32, hand: f32) -> Generator {
+    let facing = quat_y(turn);
+    let line: Vec<[f32; 4]> = (0..15)
+        .map(|i| {
+            let t = i as f32 / 14.0;
+            let a = hand * (0.6 + 2.55 * TAU * t.sqrt());
+            let r = radius * (0.10 + 0.90 * t.sqrt());
+            let [x, y, z] = plus(at, turned(facing, [r * a.cos(), r * a.sin(), 0.0]));
+            [x, y, z, 0.026]
+        })
+        .collect();
+    limb(&line, [6, 3], Coat::PaleClay)
+}
+
+/// The disc of the sky: 1.3 m of green bronze, gold on it.
+fn sky_disc(at: [f32; 3]) -> Vec<Generator> {
+    let r = 0.66;
+    let mut sky = Relief::new(r)
+        // The full moon or the sun, and the young moon beside it.
+        .oval(Coat::Gold, [0.30, 0.12, -0.06], [0.24, 0.24], 0.06, 0.0)
+        .oval(Coat::Gold, [-0.40, 0.10, -0.06], [0.24, 0.24], 0.05, 0.0)
+        .oval(
+            Coat::Verdigris,
+            [-0.50, 0.19, -0.065],
+            [0.225, 0.225],
+            0.065,
+            0.0,
+        );
+    for i in 0..7 {
+        let a = TAU * i as f32 / 6.0;
+        let out = if i == 6 { 0.0 } else { 0.115 };
+        sky = sky.oval(
+            Coat::Gold,
+            [-0.06 + out * a.cos(), 0.58 + out * a.sin(), -0.06],
+            [0.038, 0.038],
+            0.06,
+            0.0,
+        );
+    }
+    for i in 0..14 {
+        let a = TAU * (i as f32 * 0.618).fract();
+        let out = 0.62 + 0.20 * jitter(i, 8);
+        let [x, y] = [out * a.cos(), out * a.sin()];
+        if y > 0.42 && x.abs() < 0.3 {
+            continue;
+        }
+        sky = sky.oval(
+            Coat::Gold,
+            [x, y, -0.06 - 0.0025 * (i % 5) as f32],
+            [0.034, 0.034],
+            0.054,
+            0.0,
+        );
+    }
+    // The horizon at the sides, the boat of the sun below.
+    for i in 0..7 {
+        let t = i as f32 / 6.0 - 0.5;
+        for (middle, wide) in [(0.0, 0.92), (PI, 0.92), (-FRAC_PI_2, 0.64)] {
+            let a = middle + t * wide;
+            let lean = FRAC_PI_2 - a;
+            let out = if middle == -FRAC_PI_2 { 0.74 } else { 0.90 };
+            sky = sky.bar(
+                Coat::Gold,
+                [out * a.cos(), out * a.sin(), -0.06 + 0.004 * (i % 2) as f32],
+                [0.14, 0.09, 0.055],
+                lean,
+            );
+        }
+    }
+    let parts = vec![
+        disc(r, 0.07, 40, [0.0; 3], Coat::Verdigris),
+        tipped(hoop([r, 0.032], [7, 40], [0.0; 3], Coat::Bronze), upright()),
+        sky.at([0.0; 3], id_quat()),
+    ];
+    carried(parts, at, quat_x(0.10), 1.0)
 }
 
 fn build_tree() -> Generator {
-    let orb_glow = [0.55, 0.85, 1.0];
-
-    // Altar block - the root; base at the generator origin.
-    let altar_h = 0.9;
-    let mut root = prim(
-        solid(cuboid_tapered([2.4, altar_h, 1.6], 0.10, megalith_mat())),
-        [0.0, altar_h * 0.5, 0.0],
-        id_quat(),
+    // The altar: a slab as it was found, on two others.
+    let top = 0.98;
+    let mut table = cushion(
+        [1.30, 0.19, 0.74],
+        [0.34, 0.45],
+        [10, 24],
+        [0.0, top - 0.19, 0.0],
+        Coat::Megalith,
     );
-    let rel = |ground_y: f32| ground_y - altar_h * 0.5;
-
-    // Buried footing under the altar, re-anchored from the entry ground frame
-    // into the altar's frame, so the terrain-snapped root keeps ground under
-    // it on a slope. (The ring stones carry their own `root_depth` below.)
-    let mut base = footing(2.4, 1.6, [0.0, 0.0], 10.0);
-    base.transform.translation.0[1] -= altar_h * 0.5;
-    root.children.push(base);
-
-    root.children.push(prim(
-        sphere(0.32, 3, glow(orb_glow, 4.0)),
-        [0.0, altar_h * 0.5 + 0.34, 0.0],
-        id_quat(),
+    if let Some(torture) = table.kind.torture_mut() {
+        torture.taper = Fp2([0.05, 0.08]);
+    }
+    let foot = firm(cushion(
+        [0.36, 0.92, 0.55],
+        [0.3, 0.45],
+        [10, 16],
+        [0.0, -0.10, 0.02],
+        Coat::Megalith,
     ));
+    let mut parts = vec![firm(table)];
+    for (e, turn) in [(-1.0, 0.12), (1.0, -0.08)] {
+        parts.push(firm(tipped(
+            cushion(
+                [0.20, 0.80, 0.52],
+                [0.3, 0.45],
+                [10, 16],
+                [e * 0.84, 0.02, 0.0],
+                Coat::Megalith,
+            ),
+            quat_y(turn),
+        )));
+    }
+    parts.extend(sky_disc([0.0, top + 0.62, 0.20]));
+    // Two stones wedge the disc, and what people still bring.
+    for e in [-1.0, 1.0] {
+        parts.push(firm(cushion(
+            [0.15, 0.13, 0.17],
+            [0.6, 0.6],
+            [8, 12],
+            [e * 0.30, top + 0.09, 0.20],
+            Coat::Megalith,
+        )));
+    }
+    parts.push(bowl(0.17, [-0.72, top - 0.02, -0.22], Coat::Clay));
+    parts.push(boss(
+        [0.13, 0.05, 0.13],
+        [6, 12],
+        [-0.72, top + 0.13, -0.22],
+        Coat::Red,
+    ));
+    parts.push(poppies([0.76, top - 0.05, -0.18], 5, 0.26, 21));
 
-    // Monolith ring: eight massive tapered sarsens on a tight ring, three
-    // adjacent pairs raised to carry trilithon lintels (a horseshoe of
-    // capped uprights) with two plainer stones closing the back. Chunky
-    // proportions on a close ring read as an imposing henge instead of the
-    // scatter of thin slabs the old wide, slender ring produced.
-    let ring_r = 5.0;
-    let stone_count = 8usize;
-    let step = std::f32::consts::TAU / stone_count as f32;
-    let pairs = [0usize, 2, 4]; // trilithon upright pairs
-    let is_pair = |i: usize| pairs.iter().any(|&p| i == p || i == p + 1);
-    let tall = 4.0;
-    let stone_height = |i: usize| if is_pair(i) { tall } else { 3.0 };
-    // Each upright extends `root_depth` below grade - the henge's per-stone
-    // "foundation" - so slope-snapped rings never show daylight under a
-    // stone. Trilithon uprights take their *lintel's* yaw (the chord
-    // mid-angle) so their rotated top corners tuck under the lintel ends
-    // instead of jutting out as "ears"; the plain stones face the centre.
-    let pair_yaw = |i: usize| {
-        for &p in &pairs {
-            if i == p || i == p + 1 {
-                return (p as f32 + 0.5) * step;
-            }
+    // The ring. Turns run from the entrance; the entrance itself is open.
+    let step = TAU / 10.0;
+    let capped = [1.5, 4.0, 6.0, 8.5];
+    for (k, middle) in capped.into_iter().enumerate() {
+        let turn = middle * step;
+        let half = 1.32;
+        let [mx, mz] = on_ring(turn, RING);
+        let tall = 3.75 + 0.10 * jitter(k, 11);
+        for e in [-1.0, 1.0] {
+            let [dx, _, dz] = turned(quat_y(turn), [e * half, 0.0, 0.0]);
+            parts.push(menhir(
+                [1.34 + 0.12 * jitter(k, 12), tall + 0.06, 0.92],
+                [mx + dx, mz + dz],
+                turn,
+                k * 2 + usize::from(e > 0.0),
+            ));
         }
-        i as f32 * step
-    };
-    let root_depth = 1.4;
-    for i in 0..stone_count {
-        let angle = i as f32 * step;
-        let height = stone_height(i);
-        let full = height + root_depth;
-        root.children.push(prim(
-            solid(cuboid_tapered([1.7, full, 1.15], 0.12, megalith_mat())),
-            [
-                angle.sin() * ring_r,
-                rel(height - full * 0.5),
-                angle.cos() * ring_r,
-            ],
-            quat_y(pair_yaw(i)),
+        let mut lintel = cushion(
+            [2.12, 0.40, 0.52],
+            [0.32, 0.42],
+            [12, 24],
+            [mx, tall + 0.32, mz],
+            Coat::Megalith,
+        );
+        if let Some(torture) = lintel.kind.torture_mut() {
+            torture.taper = Fp2([0.05, 0.10]);
+        }
+        parts.push(firm(tipped(
+            lintel,
+            quat_mul(quat_y(turn), quat_z(0.025 * jitter(k, 13))),
+        )));
+        // Lichen where the weather comes from.
+        let [x, z] = on_ring(turn, RING + 0.40);
+        let [dx, _, dz] = turned(quat_y(turn), [half, 0.0, 0.0]);
+        parts.push(lichen([x + dx, 2.45, z + dz], turn, 9, 30 + k));
+    }
+    // Stones that stand alone.
+    for (k, (at, tall)) in [(2.75, 2.7), (5.0, 3.1), (7.25, 2.3)]
+        .into_iter()
+        .enumerate()
+    {
+        let turn = at * step;
+        parts.push(menhir(
+            [1.25, tall, 0.80],
+            on_ring(turn, RING),
+            turn,
+            20 + k,
         ));
     }
-
-    // Lintel capstones bridging each trilithon pair (adjacent uprights 45°
-    // apart) - the trilithon silhouette. Each sits at its pair's chord
-    // midpoint, yawed to run along the chord, overhanging both uprights and
-    // sunk a touch so its underside overlaps the upright tops rather than
-    // resting coplanar with them.
-    let chord = 2.0 * ring_r * (step * 0.5).sin();
-    let mid_r = ring_r * (step * 0.5).cos();
-    for &p in &pairs {
-        let a = p as f32 * step;
-        let b = (p + 1) as f32 * step;
-        let mid = (a + b) * 0.5;
-        root.children.push(prim(
-            solid(cuboid_tapered(
-                [chord + 1.3, 0.75, 1.15],
-                0.06,
-                megalith_mat(),
-            )),
-            [
-                mid.sin() * mid_r,
-                rel(tall + 0.75 * 0.5 - 0.08),
-                mid.cos() * mid_r,
-            ],
-            quat_y(mid),
+    // The two at the entrance, spirals on them.
+    for (e, tall) in [(-1.0, 3.15), (1.0, 2.85)] {
+        let [x, z] = [e * 1.55, -RING - 0.35];
+        parts.push(tipped(
+            menhir([1.30, tall, 0.80], [x, z], 0.0, 40),
+            quat_y(-e * 0.10),
+        ));
+        let face = z - 0.375;
+        parts.push(spiral([x, 1.72, face], 0.36, -e * 0.10, e));
+        parts.push(spiral(
+            [x + e * 0.10, 0.98, face - 0.02],
+            0.22,
+            -e * 0.10,
+            -e,
         ));
     }
-
-    // Ruin flavour: two toppled slabs and one leaning stump just outside the
-    // ring, half-sunk so they read as casualties of the same centuries that
-    // weathered the standing stones.
-    let fallen = [
-        // (size, position angle, radius, yaw, extra sink)
-        ([1.6, 0.6, 2.9], 1.85_f32, 6.4_f32, 0.7_f32, 0.18_f32),
-        ([1.4, 0.5, 2.3], 5.6, 6.6, 2.1, 0.14),
-    ];
-    for (size, angle, radius, yaw, half_h) in fallen {
-        root.children.push(prim(
-            solid(cuboid_tapered(size, 0.05, megalith_mat())),
-            [angle.sin() * radius, rel(half_h), angle.cos() * radius],
-            quat_y(yaw),
+    // Down in the grass: a cap that slid, an upright that broke.
+    for (size, [x, z], turn, lean) in [
+        ([1.95, 0.42, 0.62], on_ring(2.9 * step, 6.9), 0.5, 0.10),
+        ([1.25, 0.36, 0.66], on_ring(7.35 * step, 6.7), 1.9, -0.08),
+        ([0.52, 0.34, 0.46], on_ring(7.0 * step, 7.7), 0.7, 0.2),
+        ([0.42, 0.26, 0.36], on_ring(3.4 * step, 3.2), 2.1, 0.1),
+    ] {
+        parts.push(firm(tipped(
+            cushion(size, [0.34, 0.45], [10, 18], [x, 0.10, z], Coat::Megalith),
+            quat_mul(quat_y(turn), quat_z(lean)),
+        )));
+    }
+    for (i, turn) in [0.55, 2.3, 4.4, 5.6, 7.9, 9.4].into_iter().enumerate() {
+        let [x, z] = on_ring(turn * step, RING - 1.0 + 0.4 * jitter(i, 50));
+        parts.push(poppies([x, 0.0, z], 6, 0.46, 60 + i));
+    }
+    // Two fires in stone bowls before the altar.
+    for e in [-1.0, 1.0] {
+        let [x, z] = [e * 1.95, -1.35];
+        parts.push(firm(cushion(
+            [0.36, 0.72, 0.36],
+            [0.36, 0.7],
+            [10, 18],
+            [x, 0.0, z],
+            Coat::Megalith,
+        )));
+        parts.push(firm(bowl(0.40, [x, 0.62, z], Coat::Megalith)));
+        parts.push(lit(
+            boss([0.33, 0.12, 0.33], [7, 16], [x, 0.99, z], Coat::Coals),
+            Lamp::Flame { over: 1.0 },
         ));
     }
-    // Leaning stump: a shortened upright caught mid-fall, tilted and buried
-    // past its base.
-    root.children.push(prim(
-        solid(cuboid_tapered([1.5, 2.6, 1.0], 0.16, megalith_mat())),
-        [6.5_f32.sin() * 6.2, rel(0.9), 6.5_f32.cos() * 6.2],
-        quat_x(0.42),
-    ));
-
-    root
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&StoneCircle.build(""), "stone_circle");
+    let mut circle = nest(foot, bind(parts));
+    attach(&mut circle, footing(1.8, 1.0, [0.0, 0.0], 10.0));
+    for (i, e) in [-1.0_f32, 1.0].into_iter().enumerate() {
+        attach(
+            &mut circle,
+            fx::brazier_flame([e * 1.95, 1.02, -1.35], 0x57C1 + i as u64),
+        );
     }
-
-    #[test]
-    fn ring_has_eight_stones_plus_lintels_orb_and_ruins() {
-        let g = StoneCircle.build("");
-        // 1 footing + 1 orb + 8 stones + 3 lintels + 3 fallen/leaning = 16
-        // children under the altar root.
-        assert_eq!(g.children.len(), 16);
-    }
+    circle
 }

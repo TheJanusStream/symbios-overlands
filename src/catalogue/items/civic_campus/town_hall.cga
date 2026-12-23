@@ -1,0 +1,59 @@
+// The town hall (town_hall.rs), drawn like a street building from the scope
+// of its front, back and side walls: x along the wall, y up, z out. A
+// limestone basement 1.3 m high, two storeys of brick, a portico as high as
+// both, and over the roof a square clock stage under a white rotunda.
+
+const Storeys = 3
+const Frontage = 16
+const GroundH = 1.3
+const FloorH = 4
+
+Lot --> Extrude(9.6) Mat("Red") Comp(Faces) { Front: Face(1) | Back: Face(2) | Left: Face(0) | Right: Face(0) | Top: NIL | Bottom: NIL }
+Face(i) --> Extrude(0.001) Split(Z) { ~1: Skin(i) | ~1: Dress(i, scope.x) }
+Skin(i) --> when(i == 0): Translate(0, 0, -WallD) Size(scope.x, scope.y, 0) Floors(i) | else: Translate(WallD, 0, -WallD) Size(scope.x - 2 * WallD, scope.y, 0) Floors(i)
+Floors(i) --> Split(Y) { GroundH: Plinth | ~1: Tall(i) | 0.3: Wall }
+Plinth --> Mat("Lime") Wall
+Tall(i) --> when(i == 1): Split(X) { ~1: Run(1.65) | 8.4: Hall | ~1: Run(1.65) } | else: Run(2.3)
+Hall --> Split(Y) { FloorH: HallG | ~1: Run(2.7) }
+HallG --> Split(X) { ~1: ArcB | 2.8: HallD | ~1: ArcB }
+HallD --> Extrude(0.001) Split(Z) { ~1: HallL | ~1: Arch(scope.x / 2, 2.92, WallD, 0.8) }
+HallL --> Size(scope.x, scope.y, 0) Split(Y) { 2.9: DoorR | ~1: Wall }
+
+Dress(i, w) --> when(i == 1): Split(Z) { ~1: Teeth(w) | ~1: Ends(w) | ~1: Cornice(w) | ~1: Portico(w / 2) | ~1: Roofs(w) | ~1: Crown(w / 2) }
+    | when(i == 2): Split(Z) { ~1: Teeth(w) | ~1: Ends(w) | ~1: Ped(w / 2, 9.61, 3) | ~1: Glas(w / 2, 0.02, 1.42, 7, 2.6) | ~1: Vine(0.5, 0, 0.03, 3.4, 7.6) }
+    | else: Split(Z) { ~1: Teeth(w) | ~1: Ends(w) | ~1: Vine(w - 0.5, 0, 0.03, -3, 6.4) }
+Teeth(w) --> Mat("Stone") Dents(9.3, w)
+Ends(w) --> Split(Z) { ~1: Quoin(0.02, 9.2) | ~1: Quoin(w - 0.72, 9.2) }
+Cornice(w) --> Mat("Stone") Split(Z) { ~1: B(-0.12, 8.88, -10.12, w + 0.24, 0.24, 10.24) | ~1: B(-0.6, 9.34, -10.6, w + 1.2, 0.27, 11.2) | ~1: B(-0.1, 1.2, -10.1, w + 0.2, 0.16, 10.2) }
+
+// -- the portico: four columns on a flight of steps --
+Portico(x) --> Translate(x, 0, 0) Split(Z) { ~1: BS(-5, 0.02, -0.1, 10, 1.26, 3.7) | ~1: Flight | ~1: Shafts | ~1: Flats | ~1: BS(-4.85, 8.93, -0.1, 9.7, 0.8, 3.65) | ~1: BN(-4.6, 9.12, 3.5, 9.2, 0.42, 0.08) | ~1: Gable5 }
+Flight --> Mat("Stone") Split(Z) { ~1: Tread(1) | ~1: Tread(2) | ~1: Tread(3) | ~1: Tread(4) | ~1: B(-5.02, 0.03, 3.5, 0.95, 1.36, 1.85) | ~1: B(4.07, 0.03, 3.5, 0.95, 1.36, 1.85) }
+Tread(i) --> B(-4.1 - i * 0.004, 0.03 + i * 0.004, 3.2 + 0.36 * i, 8.2 + i * 0.008, 1.28 - 0.256 * i - 0.03, 0.4)
+Shafts --> Split(Z) { ~1: Col(-4.15) | ~1: Col(-1.5) | ~1: Col(1.5) | ~1: Col(4.15) }
+Col(x) --> Split(Z) { ~1: BS(x - 0.52, 1.27, 2.43, 1.04, 0.24, 1.04) | ~1: CS(x, 1.5, 2.95, 0.46, 0.14, 0) | ~1: CS(x, 1.63, 2.95, 0.4, 6.85, 0.14) | ~1: CS(x, 8.45, 2.95, 0.47, 0.2, 0) | ~1: BS(x - 0.54, 8.64, 2.41, 1.08, 0.3, 1.08) }
+Flats --> Split(Z) { ~1: Flat1(-4.15) | ~1: Flat1(-1.5) | ~1: Flat1(1.5) | ~1: Flat1(4.15) }
+Flat1(x) --> Split(Z) { ~1: BS(x - 0.27, 1.3, -0.03, 0.54, 7.4, 0.2) | ~1: BS(x - 0.36, 8.45, -0.04, 0.72, 0.5, 0.32) }
+Gable5 --> Split(Z) { ~1: GabT | ~1: GabS(0, 7.25, 1) | ~1: GabS(0.23, 6.95, 2) }
+GabT --> Translate(-4.9, 9.72, -3.5) Size(9.8, 1, 6.9) Roof(Gable, 24, overhang=0, ridge=Z) { Slope: NIL | GableEnd: GabN }
+GabN --> Mat("Navy") I("Wall")
+GabS(y, d, k) --> Translate(-5.2, 9.72 + y, -3.5) Size(10.4, 1, d) Roof(Gable, 24, overhang=0, ridge=Z) { Slope: GabC(k) | GableEnd: NIL }
+GabC(k) --> when(k == 1): Extrude(0.2) Mat("Stone") I("Roof") | else: Extrude(0.05) Mat("Copper") I("Roof")
+
+// -- the roof, its dormers and chimneys --
+Roofs(w) --> Split(Z) { ~1: Hip(w) | ~1: DormX(1.5) | ~1: DormX(w - 1.5) | ~1: Stack(2.9, 10.6, -5, 3) | ~1: Stack(w - 2.9, 10.6, -5, 3) }
+Hip(w) --> Translate(0, 9.6, -10) Size(w, 1, 10) Roof(Hip, 33, overhang=0.5) { Slope: Slates }
+Slates --> Mat("Slate") I("Roof")
+DormX(x) --> Translate(x, 9.85, -0.45) Dorm
+
+// -- the crown: a clock on each side, eight columns round a lit room, a copper dome --
+Crown(x) --> Translate(x, 0, -5) Split(Z) { ~1: Stage | ~1: Clocks(12.55, 2.32, 1.02) | ~1: SlabS(14.1, 5.4, 0.32) | ~1: SlabW(14.4, 4.7, 0.5) | ~1: Urns | ~1: Ring8 | ~1: Cap }
+Stage --> Split(Z) { ~1: SlabR(10, 4.6, 4.2) | ~1: Edge(2.12, 2.12) | ~1: Edge(-2.12, 2.12) | ~1: Edge(2.12, -2.12) | ~1: Edge(-2.12, -2.12) | ~1: SlabS(10.9, 4.86, 0.2) }
+Edge(x, z) --> BS(x - 0.3, 10.01, z - 0.3, 0.6, 4.1, 0.6)
+Urns --> Split(Z) { ~1: Urn(2.05, 2.05) | ~1: Urn(-2.05, 2.05) | ~1: Urn(2.05, -2.05) | ~1: Urn(-2.05, -2.05) }
+Urn(x, z) --> Translate(x, 14.88, z) Split(Z) { ~1: CS(0, 0, 0, 0.2, 0.7, 0.3) | ~1: Ball(0.69, 0.17) }
+Ring8 --> Translate(0, 14.2, 0) Split(Z) { ~1: CW(0, 0.6, 0, 2, 0.34, 0) | ~1: RingC | ~1: Pillars | ~1: CW(0, 3.7, 0, 2.02, 0.3, 0) | ~1: CS(0, 3.98, 0, 2.2, 0.2, 0) }
+RingC --> Mat("RoomLit") C(0, 0.9, 0, 1.2, 2.85, 0)
+Pillars --> Split(Z) { ~1: Pill(1, 0) | ~1: Pill(1, 0.414) | ~1: Pill(1, 1) | ~1: Pill(0.414, 1) | ~1: Pill(0, 1) | ~1: Pill(-0.414, 1) | ~1: Pill(-1, 1) | ~1: Pill(-1, 0.414) }
+Pill(c, s) --> Rotate(c, 0, s, 0) CW(0, 0.9, 1.68, 0.19, 2.84, 0.08)
+Cap --> Translate(0, 18.36, 0) Split(Z) { ~1: Bowl(1.95) | ~1: Lantern(1.86, 0.5) }

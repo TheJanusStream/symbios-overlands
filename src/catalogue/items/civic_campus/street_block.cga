@@ -1,111 +1,68 @@
-// The civic campus's long block (#1598): a modernist lecture block behind a
-// screen of concrete fins. See street_block.rs for the block, and
-// catalogue::items::street for the conventions and for what is declared ahead
-// of these rules and after them.
+// The university town's long block (#1598, redrawn #972). See street_block.rs
+// for the building, street_college.rs for the files read ahead of this one,
+// and catalogue::items::street for the conventions and for what is declared
+// ahead of them all (Storeys, Trade, Frontage, Depth, GroundH, FloorH).
+//
+// k names the block: 0 the hall of residence under a copper roof with a
+// cupola; 1 the concrete one of 1965; 2 the banded one of 1925 with its
+// stacks of round balconies. Everything repeats in sections of eleven or
+// twelve metres, a door to each.
 
-const WallD = 0.4
-const PaneSet = 0.16
-const StepH = 0.5
-const CanopyH = 0.35
-const AtticH = 2.0
-const PlantH = 4.0
-// The fins: how far apart, how wide, how far they stand out.
-const FinBay = 1.8
-const FinW = 0.25
-const FinOut = 0.7
-// One entrance to a section: under twelve metres so the frontages, less
-// the party walls, hold two, three and four of them.
-const SectionW = 11.5
+Lot --> Look((floor(rand(0, 9)) + Frontage / 12 + (Depth - 8) / 3 * 2 + Storeys * 2 + Trade) % 9, GroundH + FloorH * (Storeys - 1))
+Look(i, h) --> when(i % 3 == 1): Extrude(h + 1) Mat("Conc") House(1, h, 1) | when(i % 3 == 2): Extrude(h + 1) Brick(2, floor(i / 3), h, 1) | else: Extrude(h + 0.3) Brick(0, floor(i / 3), h, 0.3)
 
-// -- 1. The block: its panels rolled once, then storeys, attic, plant --
-Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + AtticH + PlantH) Panels
-Panels --> 40% Mat("PanelBrick") Massing | 30% Mat("PanelStone") Massing
-    | 30% Mat("PanelConcrete") Massing
-Massing --> Split(Y) { GroundH: Ground | ~1: Uppers | AtticH: Attic | PlantH: RoofTop }
-// Party walls: the sides, the full depth, turning the corners.
-PartyIn --> Translate(0, 0, -WallD) Wall
-// A white concrete fin, standing out of the front.
-Fin --> Mat("White") Extrude(WallD + FinOut) I("Fin")
+FrontI(k, p) --> Translate(0, 0, -WallD) Split(Y) { GroundH: Low(k) | ~1: Up(k) | p: Wall }
 
-// -- 2. The lobby storey: glazed, an entrance to each section, under a
-// long canopy on round columns --
-Ground --> Comp(Faces) { Front: GroundFrontInset | Back: RearGroundInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-GroundFrontInset --> Split(X) { WallD: NIL | ~1: GroundFrontIn | WallD: NIL }
-GroundFrontIn --> Translate(0, 0, -WallD) Mat("Base") GroundFront
-GroundFront --> Split(Y) { ~1: GroundLevel | CanopyH: Canopy }
-Canopy --> Extrude(WallD + 1.9) Mat("White") I("Canopy")
-GroundLevel --> Extrude(WallD + 1.9) Split(Z) { WallD: GroundSlab | ~1: Colonnade }
-GroundSlab --> Comp(Faces) { Back: GroundFace | Front: NIL | Left: NIL | Right: NIL | Top: NIL
-    | Bottom: NIL }
-GroundFace --> Translate(0, 0, -WallD) Lobby
-// The canopy's columns, near its edge.
-Colonnade --> Split(Z) { ~1: NIL | 0.45: ColumnLine | 0.15: NIL }
-ColumnLine --> Repeat(X, 3.8) { ColumnBay }
-ColumnBay --> Split(X) { ~1: NIL | 0.45: Column | ~1: NIL }
-Column --> Mat("White") I("Column")
-Lobby --> Repeat(X, SectionW) { Section }
-Section --> Split(X) { ~1: GroundRun | 3.0: Entrance | ~1: GroundRun }
-Entrance --> Split(Y) { StepH: Step | 2.6: Doors | ~1: Glazing }
-Step --> Extrude(WallD + 0.35) Mat("Base") I("Trim")
-Doors --> Split(X) { 0.25: Wall | ~1: DoorLeaf | 0.1: Wall | ~1: DoorLeaf | 0.25: Wall }
-DoorLeaf --> Extrude(WallD - 0.16) Mat("Door") I("Door")
-GroundRun --> when(Trade == 1): ShopRun | else: LobbyRun
-LobbyRun --> Split(X) { ~1: LobbyBays | 0.12: Mullion }
-LobbyBays --> Repeat(X, 1.6) { LobbyBay }
-LobbyBay --> Split(X) { 0.12: Mullion | ~1: LobbyGlass }
-LobbyGlass --> Split(Y) { 0.5: Wall | ~1: Glazing }
-Mullion --> Extrude(WallD - 0.1) Mat("Steel") I("Trim")
-// A campus bookshop or cafe: windows on a plinth, a door, a sign band.
-ShopRun --> Split(Y) { ~1: ShopLevel | 0.6: SignBand | 0.2: Wall }
-ShopLevel --> Repeat(X, 3.2) { ShopBay }
-ShopBay --> Split(X) { 0.2: Wall | ~1: ShopUnit | 0.2: Wall }
-ShopUnit --> when(scope.x > 2.4): Split(X) { ~1: ShopWindow | 1.0: ShopDoor } | else: ShopWindow
-ShopWindow --> Split(Y) { 0.55: Wall | ~1: ShopGlazing }
-ShopDoor --> Split(Y) { StepH: Step | 2.3: DoorLeaf | ~1: Wall }
-SignBand --> Extrude(WallD + 0.08) Mat("Fascia") I("Fascia")
-RearGroundInset --> Split(X) { WallD: NIL | ~1: RearGroundIn | WallD: NIL }
-RearGroundIn --> Translate(0, 0, -WallD) RearGround
-RearGround --> Repeat(X, 3.6) { RearBay }
-RearBay --> Split(X) { ~1: Wall | 2.0: RearWindow | ~1: Wall }
-RearWindow --> Split(Y) { 1.0: Wall | 2.2: Glazing | ~1: Wall }
+// -- the ground storey: limestone, brick, or a glass lobby --
+Low(k) --> when(k == 1): Repeat(X, 11) { Lobby } | when(k == 0): Mat("Lime") Split(Y) { ~1: Secs | 0.3: Sill } | else: Split(Y) { ~1: Secs | 0.3: Sill }
+Secs --> Repeat(X, 11) { Sec }
+Sec --> Split(X) { ~1: Side | 2.8: Door | ~1: Side }
+Side --> when(Trade == 1): Shops(3) | else: Repeat(X, 2.1) { ArcB }
+Lobby --> Split(X) { ~1: Lobs | 2.8: Door | ~1: Lobs }
+Lobs --> Repeat(X, 2) { LobB }
+LobB --> Split(X) { ~1: Wall | 1.7: LobW | ~1: Wall }
+LobW --> Split(Y) { 0.5: Wall | ~1: ShopGlazing | 0.7: Wall }
 
-// -- 3. The storeys: a screen of fins the full height, and between each
-// pair a window over a panel in every storey --
-Uppers --> Comp(Faces) { Front: UpperFrontInset | Back: RearUpperInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-UpperFrontInset --> Split(X) { WallD: NIL | ~1: UpperFrontIn | WallD: NIL }
-UpperFrontIn --> Translate(0, 0, -WallD) UpperFront
-UpperFront --> Split(X) { 0.9: EndFin | ~1: FinRun | 0.9: EndFin }
-EndFin --> Mat("White") Extrude(WallD + 0.2) I("Fin")
-FinRun --> Repeat(X, FinBay) { FinBayCol }
-FinBayCol --> when(split.i == split.n - 1): WinStack | else: Split(X) { ~1: WinStack | FinW: Fin }
-WinStack --> Repeat(Y, FloorH) { FinWindow }
-FinWindow --> Split(Y) { 1.0: Wall | ~1: Glazing | 0.3: Wall }
-RearUpperInset --> Split(X) { WallD: NIL | ~1: RearUpperIn | WallD: NIL }
-RearUpperIn --> Translate(0, 0, -WallD) RearUpper
-RearUpper --> Repeat(Y, FloorH) { RearStorey }
-RearStorey --> Repeat(X, 3.6) { RearUpperBay }
-RearUpperBay --> Split(X) { ~1: Wall | 2.0: RearUpperWindow | ~1: Wall }
-RearUpperWindow --> Split(Y) { 1.0: Wall | 2.0: Glazing | ~1: Wall }
+// -- the study floors --
+Up(k) --> when(k == 0): Run(2.2 + Storeys / 12) | when(k == 1): Repeat(X, 3 + Frontage / 120) { RibB } | else: Repeat(X, 11) { BandB }
+RibB --> RibC(split.i)
+RibC(i) --> Repeat(Y, FloorH) { RibD(i) }
+RibD(i) --> RibE((i * 2 + split.i * 3 + floor(i * split.i / 3)) % 8)
+RibE(j) --> Split(Y) { 0.95: Glow(j) | ~1: Wide | 0.35: Wall }
+Glow(j) --> when(j == 0): Extrude(WallD - 0.08) Mat("Ruby") I("Trim") | when(j == 3): Extrude(WallD - 0.08) Mat("AmberG") I("Trim") | when(j == 6): Extrude(WallD - 0.08) Mat("Cobalt") I("Trim") | else: Wall
+Wide --> 42% Extrude(WallD - PaneSet) Comp(Faces) { Back: ShopCard | Front: LitRoom } | 58% Extrude(WallD - PaneSet) Comp(Faces) { Back: ShopCard | Front: DarkRoom }
+BandB --> Split(X) { ~1: BandR | 3: BandC | ~1: BandR }
+BandR --> Repeat(X, 2.6 + Storeys / 40) { BandW }
+BandW --> Split(X) { ~1: Wall | 2: BandC | ~1: Wall }
+BandC --> Repeat(Y, FloorH) { BandP }
+BandP --> Split(Y) { 0.9: Wall | ~1: Wide | 0.7: Wall }
 
-// -- 4. The attic: a deep white band standing out as far as the fins, a
-// steel coping, the deck behind it --
-Attic --> Comp(Faces) { Front: AtticFront | Back: AtticBack | Left: PartyIn | Right: PartyIn
-    | Top: NIL | Bottom: Deck }
-AtticFront --> Split(X) { WallD: NIL | ~1: AtticFrontIn | WallD: NIL }
-AtticFrontIn --> Translate(0, 0, -WallD) Split(Y) { ~1: AtticBand | 0.1: AtticCoping }
-AtticBand --> Extrude(WallD + FinOut) Mat("White") I("Trim")
-AtticCoping --> Extrude(WallD + FinOut + 0.05) Mat("Steel") I("Trim")
-AtticBack --> Split(X) { WallD: NIL | ~1: AtticBackIn | WallD: NIL }
-AtticBackIn --> Translate(0, 0, -WallD) Wall
-Deck --> Translate(WallD, WallD, -0.2) Size(scope.x - 2 * WallD, scope.y - 2 * WallD, 0)
-    Extrude(0.2) Mat("Deck") I("Roof")
+// -- what the front carries --
+Art(k, h, w) --> when(k == 0): Split(Z) { ~1: Corn(h, w) | ~1: Quoin(0.02, h) | ~1: Quoin(w - 0.72, h) | ~1: Pil(w / 2 - 3.9, h) | ~1: Pil(w / 2 + 3.4, h) | ~1: Ped(w / 2, h + 0.31, 4.3)
+    | ~1: Ped(2.6, h + 0.31, 2.4) | ~1: Ped(w - 2.6, h + 0.31, 2.4) | ~1: Vine(1.2, 0, 0.03, 3.4, min(h * 0.6, 14)) }
+    | when(k == 1): Split(Z) { ~1: K(0, GroundH - 0.35, 0, w, 0.35, 1.3) | ~1: K(0.02, h - 0.5, -0.02, w - 0.04, 1.45, 0.64) | ~1: Ribs(h, w) | ~1: Legs(w) }
+    | else: Split(Z) { ~1: Strips(h, w) | ~1: Stacks(h, w) | ~1: Vine(w - 1.3, 0, 0.15, -3.4, min(h * 0.7, 14)) }
+K(x, y, z, w, h, d) --> Mat("Conc") B(x, y, z, w, h, d)
+Ribs(h, w) --> Translate(WallD, GroundH - 0.02, 0) Size(w - 2 * WallD, h - GroundH - 0.45, 0.001) Repeat(X, 3 + Frontage / 120) { RibS }
+RibS --> Split(Z) { ~1: K(-0.1, 0, 0, 0.2, scope.y, 0.6) | ~1: K(scope.x / 2 - 0.05, 0, 0.01, 0.1, scope.y, 0.3) }
+Legs(w) --> Translate(0, 0.02, 0) Size(w, GroundH - 0.3, 0.001) Repeat(X, 5.5) { Leg }
+Leg --> Mat("Conc") U(scope.x / 2, 0, 0.9, 0.3, scope.y, 0.4)
+Strips(h, w) --> Translate(0, GroundH, 0) Size(w, h - GroundH, 0.001) Mat("White") Repeat(Y, FloorH) { Strip }
+Strip --> Split(Z) { ~1: B(0, 0.55, 0, scope.x, 0.33, 0.12) | ~1: B(0, 2.92, 0, scope.x, 0.3, 0.09) }
+Stacks(h, w) --> Translate(WallD, GroundH + FloorH, 0) Size(w - 2 * WallD, h - GroundH - FloorH, 0.001) Repeat(X, 11) { Stack2 }
+Stack2 --> Split(Z) { ~1: Drums | ~1: CW(scope.x / 2, scope.y - 0.3, 0, 1.95, 0.24, 0) }
+Drums --> Repeat(Y, FloorH) { Drum }
+Drum --> Split(Z) { ~1: CW(scope.x / 2, -0.2, 0.1, 1.75, 1.12, 0) | ~1: Box(scope.x / 2) }
+Box(x) --> Mat("Ivy") C(x, 0.8, 0.1, 1.62, 0.32, 0.12)
 
-// -- 5. The plant house: a copper-clad box on the deck --
-RoofTop --> Split(X) { ~1: NIL | min(Frontage * 0.5, 18): PlantSlot | ~1: NIL }
-PlantSlot --> Split(Z) { 2.0: NIL | ~1: Plant | 2.0: NIL }
-Plant --> Translate(0, 0.2 - AtticH, 0) Size(scope.x, AtticH - 0.2 + 3.4, scope.z)
-    Split(Y) { ~1: PlantWall | 0.25: PlantCap }
-PlantWall --> Mat("Copper") I("Wall")
-PlantCap --> Mat("White") I("Trim")
+// -- the roof: a copper hip with a cupola, a row of thin shells, a garden --
+Top(k, h, w, d) --> when(k == 0): Split(Z) { ~1: Hip(h, w, d) | ~1: Cupola(w / 2, h + d * 0.36 - 0.8, -d / 2, 1.05) | ~1: Stack(w * 0.25, h + d * 0.2, -d / 2, d * 0.15 + 2) | ~1: Stack(w * 0.75, h + d * 0.2, -d / 2, d * 0.15 + 2) }
+    | when(k == 1): Split(Z) { ~1: Flat(h, w, d) | ~1: Vaults(h, w, d) }
+    | else: Split(Z) { ~1: Flat(h, w, d) | ~1: Garden(w * 0.06, h + 0.1, -d * 0.8, w * 0.36, d * 0.55) | ~1: Glas(w * 0.6, h + 0.05, -d / 2, w * 0.2, d * 0.42) }
+Hip(h, w, d) --> Translate(0, h + 0.3, -d) Size(w, 1, d) Roof(Hip, 36, overhang=0) { Slope: Tiled }
+
+Vaults(h, w, d) --> Translate(0, h + 0.9, 0) Size(w, 1, 0.001) Repeat(X, 3 + Frontage / 120) { Vault(d) }
+Vault(d) --> VaultI(d, scope.x / 2, split.i % 3)
+VaultI(d, r, i) --> Split(Z) { ~1: Shell(d, r) | ~1: Fan(i, r, 0.41) | ~1: Fan(i, r, -d) }
+Shell(d, r) --> Mat("Conc") P(r, 0, 0.02 - d, r - 0.04, d + 0.38)
+Fan(i, r, z) --> when(i == 0): Mat("Ruby") A(r, 0.1, z, r - 0.28) | when(i == 1): Mat("AmberG") A(r, 0.1, z, r - 0.28) | else: Mat("Cobalt") A(r, 0.1, z, r - 0.28)

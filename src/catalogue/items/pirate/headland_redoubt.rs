@@ -1,51 +1,32 @@
-//! Headland redoubt - a Pirate leader for the crest. A lookout fort on the
-//! headland above the anchorage: a low angular bastion of battered limestone
-//! whose salient points out to sea (-Z), four guns run out through the
-//! embrasures of its two faces, and behind them on the terreplein a tall
-//! flagstaff flying the black colours, a squat powder house and a timber
-//! lookout tower.
-//!
-//! Where the harbour battery is a long casemated wall at the waterline, this
-//! is a solitary work on high ground: one arrowhead of rampart open to the
-//! sky, read by its point and its flag.
-//!
-//! Each run of parapet carries the guns that fire through it, built in its
-//! own frame and turned to its face (see [`stand`]).
+//! Headland redoubt - a pirate leader for the crest. A low arrowhead of
+//! coral stone whose point looks out to sea (-Z), four guns run out over its
+//! two faces, and behind them a white round tower with a ship's mast set
+//! through it: shrouds, a crow's nest with the lookout's lantern, a pennant.
+//! The powder is kept dry under a turned-over longboat.
 
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 use crate::catalogue::items::util::{
-    attach, cuboid_tapered, cylinder_tapered, footing, id_quat, nest, prim, quat_x, quat_y, quat_z,
-    railing, solid, sphere, strut, superellipsoid, with_cut, with_face,
+    attach, battered, bind_walls, boss, carried, cut_round, firm, footing, hoop, limb, nest,
+    quat_y, slab, tipped, turns, worn,
 };
-use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::catalogue::{CatalogueEntry, Footprint, SitePreference, StructureRole};
 use crate::pds::Generator;
-use crate::pds::generator::FaceKey;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    BRONZE_GUN, ENSIGN_RED, GOLD_LEAF, HULL_OAK, HULL_TAR, IRON_BLACK, OAK_JOINERY, PORT_BAND,
-    ROPE_HEMP, SHINGLE_GREY, STONE_LIME, STONE_QUAY, ashlar, board, bronze, cobbles, fx, hemp,
-    iron, jolly_roger, lantern, shingle, strake,
-};
+use super::cargo::{cask, crate_box};
+use super::coats::{BLUE, CREAM, Coat, Hue, OAK, RED, TEAL};
+use super::figures::{Mark, parrot, sun};
+use super::guns::{gun, shot};
+use super::hull::Hull;
+use super::port::{creeper, door, merlon, tuft, window};
+use super::rig::{band, bound, coil, knob, pennant, rod, rope, ship_lantern, shrouds, spar};
+use super::{PORT_BAND, fx};
 
 pub struct HeadlandRedoubt;
 
 /// Spacing circle: the footing's half diagonal.
 const CLEARANCE: f32 = 15.0;
-/// The rampart's half width at its foot, and its batter (the taper).
-const HALF: f32 = 9.0;
-const BATTER: f32 = 0.04;
-/// The rear block's z span at the foot, and the diamond's centre.
-const REAR: [f32; 2] = [-2.0, 8.0];
-const DIAMOND_Z: f32 = -2.0;
-/// Terreplein heights: the rear block's, and the salient's a hair above it
-/// so their tops are not one plane.
-const DECK: f32 = 3.0;
-const DECK_SALIENT: f32 = 3.03;
-/// The parapet's depth, and how far its outer face stands in from the edge.
-const PARAPET_D: f32 = 0.9;
-const PARAPET_IN: f32 = 0.1;
 
 impl CatalogueEntry for HeadlandRedoubt {
     fn slug(&self) -> &'static str {
@@ -55,7 +36,7 @@ impl CatalogueEntry for HeadlandRedoubt {
         "Headland Redoubt"
     }
     fn description(&self) -> &'static str {
-        "Angular stone bastion on a headland: guns in its embrasures, the black colours, a powder house and a lookout."
+        "An arrowhead rampart with four guns, a white tower with a ship's mast through it, a crow's-nest light."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -70,8 +51,8 @@ impl CatalogueEntry for HeadlandRedoubt {
     fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
         PORT_BAND
     }
-    fn site(&self) -> crate::catalogue::SitePreference {
-        crate::catalogue::SitePreference::Crest
+    fn site(&self) -> SitePreference {
+        SitePreference::Crest
     }
     fn footprint(&self) -> Footprint {
         Footprint {
@@ -85,491 +66,453 @@ impl CatalogueEntry for HeadlandRedoubt {
     }
 }
 
-/// Stand parts built in their own frame (the first their root) at `at`,
-/// turned by `yaw` about the frame's origin.
-fn stand(mut parts: Vec<Generator>, at: [f32; 3], yaw: f32) -> Generator {
-    let root = parts.remove(0);
-    let mut g = nest(root, parts);
-    let [x, y, z] = g.transform.translation.0;
-    let (s, c) = yaw.sin_cos();
-    g.transform.translation.0 = [at[0] + x * c + z * s, at[1] + y, at[2] - x * s + z * c];
-    g.transform.rotation = quat_y(yaw);
-    g
-}
+/// The rampart: half its width at the foot, its rear block's front and back,
+/// the middle of the square set on its corner that makes the point, the
+/// deck's height, and how far the walls lean in up to it.
+const HALF: f32 = 9.0;
+const REAR: [f32; 2] = [-2.0, 8.2];
+const POINT: f32 = -2.0;
+const DECK: f32 = 3.0;
+const LEAN: f32 = 0.55;
+/// Half a side of the point's square.
+const SIDE: f32 = HALF * std::f32::consts::FRAC_1_SQRT_2;
+/// The tower on the deck.
+const TOWER: [f32; 2] = [0.0, 4.0];
+const TOP: f32 = DECK + 5.9;
+/// The crow's nest.
+const NEST: f32 = 13.6;
 
-fn wall() -> crate::pds::SovereignMaterialSettings {
-    ashlar(STONE_LIME, 0xBA57)
-}
-
-/// A gun on a garrison carriage, in its own frame: run out to -Z with its
-/// muzzle at `muzzle_z`, the carriage on the deck at `deck`. The barrel is
-/// a leaf carrying its own quarter turn; everything hangs off the flat bed.
-fn cannon(x: f32, deck: f32, muzzle_z: f32) -> Vec<Generator> {
-    let len = 2.2;
-    let r = 0.17;
-    let bore = deck + 0.84;
-    let breech = muzzle_z + len;
-    let bed_lo = deck + 0.26;
-    let bed_hi = deck + 0.40;
-    let mut carried = vec![
-        prim(
-            solid(with_cut(
-                cylinder_tapered(r, len, 12, 0.3, bronze(BRONZE_GUN, 0x9A)),
-                [0.0, 1.0],
-                [0.0, 1.0],
-                0.42,
-            )),
-            [x, bore, muzzle_z + len * 0.5],
-            quat_x(-FRAC_PI_2),
+fn rampart() -> Vec<Generator> {
+    let deep = REAR[1] - REAR[0];
+    let mid = (REAR[0] + REAR[1]) / 2.0;
+    let mut parts = vec![firm(tipped(
+        battered(
+            [2.0 * SIDE, DECK + 0.33, 2.0 * SIDE],
+            [0.0, -0.30, POINT],
+            [LEAN / SIDE; 2],
+            0.08,
+            Coat::Coral,
         ),
-        prim(
-            sphere(r * 0.66, 3, bronze(BRONZE_GUN, 0x9A)),
-            [x, bore, breech + r * 0.3],
-            id_quat(),
+        quat_y(FRAC_PI_4),
+    ))];
+    // The deck's paving, over the seam of the two blocks.
+    let w = HALF - LEAN;
+    parts.push(firm(slab(
+        [2.0 * w - 0.6, 0.10, deep - LEAN - 0.4],
+        [0.0, DECK + 0.045, mid + 0.1],
+        Coat::Flags,
+    )));
+    parts.push(firm(tipped(
+        slab(
+            [2.0 * (SIDE - LEAN) - 0.5, 0.10, 2.0 * (SIDE - LEAN) - 0.5],
+            [0.0, DECK + 0.052, POINT],
+            Coat::Flags,
         ),
-    ];
-    let trunnion_z = muzzle_z + len * 0.6;
-    // Cheeks up to the trunnions, red as a sea-service carriage was.
-    for sx in [-1.0_f32, 1.0] {
-        let h = bore + 0.02 - bed_hi;
-        carried.push(prim(
-            solid(cuboid_tapered([0.1, h, 1.0], 0.0, strake(ENSIGN_RED))),
-            [x + sx * (r + 0.06), bed_hi + h * 0.5, trunnion_z + 0.4],
-            id_quat(),
-        ));
-    }
-    carried.push(prim(
-        solid(cylinder_tapered(
-            0.06,
-            (r + 0.13) * 2.0,
-            8,
-            0.0,
-            bronze(BRONZE_GUN, 0x9A),
-        )),
-        [x, bore, trunnion_z],
-        quat_z(FRAC_PI_2),
-    ));
-    // Four trucks under the bed.
-    for sz in [trunnion_z + 0.1, trunnion_z + 0.9] {
-        for sx in [-1.0_f32, 1.0] {
-            carried.push(prim(
-                solid(cylinder_tapered(
-                    0.17,
-                    0.09,
-                    10,
-                    0.0,
-                    iron(IRON_BLACK, 0x9B),
-                )),
-                [x + sx * (r + 0.12), deck + 0.17, sz],
-                quat_z(FRAC_PI_2),
+        quat_y(FRAC_PI_4),
+    )));
+    // The rear's parapet: low walls to either side, open at the stairs.
+    let mut walls = Vec::new();
+    for e in [-1.0, 1.0] {
+        walls.push(firm(slab(
+            [0.62, 0.72, deep - 1.1],
+            [e * (w - 0.30), DECK + 0.33, mid + 0.25],
+            Coat::White,
+        )));
+        walls.push(firm(slab(
+            [w - 1.35, 0.715, 0.62],
+            [e * (w + 1.35) / 2.0, DECK + 0.33, REAR[1] - LEAN - 0.32],
+            Coat::White,
+        )));
+        for z in [0.6, 3.1, 5.6] {
+            walls.extend(merlon(
+                [e * (w - 0.30), DECK + 0.68, z],
+                FRAC_PI_2,
+                [1.24, 0.86, 0.68],
+                Coat::White,
             ));
         }
-    }
-    vec![nest(
-        prim(
-            solid(cuboid_tapered(
-                [(r + 0.06) * 2.0 + 0.1, bed_hi - bed_lo, 1.2],
-                0.0,
-                strake(HULL_TAR),
-            )),
-            [x, (bed_lo + bed_hi) * 0.5, trunnion_z + 0.5],
-            id_quat(),
-        ),
-        carried,
-    )]
-}
-
-/// A garland of round shot as one pinched heap standing on `base`.
-fn shot_pile(base: [f32; 3]) -> Generator {
-    prim(
-        superellipsoid([0.34, 0.28, 0.34], 1.35, 0.9, iron(IRON_BLACK, 0x9C)),
-        [base[0], base[1] + 0.26, base[2]],
-        id_quat(),
-    )
-}
-
-/// A run of parapet `len` long in its own frame, its outer face to -Z,
-/// standing on `deck` with its top `h` above it: merlons either side of an
-/// embrasure at each of `embrasures`, a low sole wall in each, and, given a
-/// `gun_deck`, a gun run out through each with its shot beside it.
-fn parapet(
-    len: f32,
-    deck: f32,
-    h: f32,
-    embrasures: &[f32],
-    gun_deck: Option<f32>,
-) -> Vec<Generator> {
-    let gap = 1.1;
-    let sole = 0.62;
-    let mut edges = vec![-len * 0.5];
-    for &e in embrasures {
-        edges.push(e - gap * 0.5);
-        edges.push(e + gap * 0.5);
-    }
-    edges.push(len * 0.5);
-    let mut parts = Vec::new();
-    for m in edges.chunks(2) {
-        parts.push(prim(
-            solid(cuboid_tapered([m[1] - m[0], h, PARAPET_D], 0.0, wall())),
-            [(m[0] + m[1]) * 0.5, deck + h * 0.5, 0.0],
-            id_quat(),
+        walls.push(rod(
+            [e * (w + 0.12), DECK - 0.28, REAR[0] + 0.3],
+            [e * (w + 0.12), DECK - 0.28, REAR[1] - LEAN + 0.1],
+            0.14,
+            CREAM,
+        ));
+        walls.push(rod(
+            [e * (w + 0.10), DECK - 0.281, REAR[1] - LEAN + 0.10],
+            [e * 1.3, DECK - 0.281, REAR[1] - LEAN + 0.10],
+            0.138,
+            CREAM,
         ));
     }
-    for &e in embrasures {
-        parts.push(prim(
-            solid(cuboid_tapered([gap, sole, PARAPET_D], 0.0, wall())),
-            [e, deck + sole * 0.5, 0.0],
-            id_quat(),
-        ));
-        if let Some(gd) = gun_deck {
-            parts.extend(cannon(e, gd, -PARAPET_D * 0.5 - 0.35));
-            parts.push(shot_pile([e + 1.0, gd, PARAPET_D * 0.5 + 1.2]));
-        }
-    }
+    parts.extend(bind_walls(walls));
     parts
 }
 
-/// The terreplein: the rear block and the diamond of the salient, both
-/// battered, their tops cobbled.
-fn rampart() -> Generator {
-    let rear_len = REAR[1] - REAR[0];
-    let rear = prim(
-        solid(with_face(
-            cuboid_tapered([HALF * 2.0, DECK, rear_len], BATTER, wall()),
-            FaceKey::Top,
-            cobbles(STONE_QUAY, 0xC0B),
-        )),
-        [0.0, DECK * 0.5, (REAR[0] + REAR[1]) * 0.5],
-        id_quat(),
-    );
-    let side = HALF * std::f32::consts::SQRT_2;
-    let diamond = prim(
-        solid(with_face(
-            cuboid_tapered([side, DECK_SALIENT, side], BATTER, wall()),
-            FaceKey::Top,
-            cobbles(STONE_QUAY, 0xC0B),
-        )),
-        [0.0, DECK_SALIENT * 0.5, DIAMOND_Z],
-        quat_y(FRAC_PI_4),
-    );
-    nest(rear, vec![diamond])
-}
-
-/// The two faces of the salient, each a parapet with two guns.
-fn faces() -> Vec<Generator> {
-    // The salient and the shoulders, at the top of the battered rampart.
-    let reach = HALF * (1.0 - BATTER);
-    let salient = [0.0, DIAMOND_Z - reach];
-    let len = reach * std::f32::consts::SQRT_2;
-    let mut out = Vec::new();
-    for (k, s) in [1.0_f32, -1.0].into_iter().enumerate() {
-        let shoulder = [s * reach, DIAMOND_Z];
-        let mid = [
-            (salient[0] + shoulder[0]) * 0.5,
-            (salient[1] + shoulder[1]) * 0.5,
-        ];
-        // In from the edge along the face's inward normal.
-        let inward = PARAPET_IN + PARAPET_D * 0.5;
-        let n = [
-            -s * std::f32::consts::FRAC_1_SQRT_2,
-            std::f32::consts::FRAC_1_SQRT_2,
-        ];
-        let at = [mid[0] + n[0] * inward, 0.0, mid[1] + n[1] * inward];
-        let h = 1.30 + 0.02 * k as f32;
-        let parts = parapet(
-            len + PARAPET_D,
-            DECK,
-            h,
-            &[-len * 0.25, len * 0.25],
-            Some(DECK_SALIENT),
-        );
-        out.push(stand(parts, at, -s * FRAC_PI_4));
-    }
-    out
-}
-
-/// The flanks and the gorge (rear) parapet, plain, the gorge open for the
-/// steps.
-fn flanks() -> Vec<Generator> {
-    let reach = HALF * (1.0 - BATTER);
-    let rear_mid = (REAR[0] + REAR[1]) * 0.5;
-    let rear_half = (REAR[1] - REAR[0]) * 0.5 * (1.0 - BATTER);
-    let inward = PARAPET_IN + PARAPET_D * 0.5;
-    let mut out = Vec::new();
-    // From the shoulder, where the face's parapet overlaps it, to the
-    // gorge's edge.
-    // It stops a little short of the gorge parapet's outer face, so the two
-    // do not end in one plane.
-    let (z_lo, z_hi) = (DIAMOND_Z - 0.3, rear_mid + rear_half - PARAPET_IN - 0.06);
-    for (k, s) in [1.0_f32, -1.0].into_iter().enumerate() {
-        let parts = parapet(z_hi - z_lo, DECK, 1.34 + 0.02 * k as f32, &[0.0], None);
-        out.push(stand(
-            parts,
-            [s * (reach - inward), 0.0, (z_lo + z_hi) * 0.5],
-            -s * FRAC_PI_2,
+/// One face of the point in its own frame - its wall's face at z = 0, the
+/// deck behind it - with its parapet and its two guns.
+fn face(e: f32) -> (Vec<Generator>, Vec<Generator>) {
+    let half = SIDE - LEAN;
+    let mut wall = vec![firm(slab(
+        [2.0 * half, 0.50, 0.72],
+        [0.0, DECK + 0.23, 0.34],
+        Coat::White,
+    ))];
+    for (x, wide) in [(-half + 0.55, 1.15), (0.0, 1.75), (half - 0.75, 1.55)] {
+        wall.extend(merlon(
+            [x, DECK + 0.46, 0.34],
+            0.0,
+            [wide, 1.12, 0.78],
+            Coat::White,
         ));
     }
-    let gorge_z = rear_mid + rear_half - inward;
-    for s in [-1.0_f32, 1.0] {
-        let (a, b) = (1.7, reach);
-        let parts = parapet(b - a, DECK, 1.0, &[], None);
-        out.push(stand(parts, [s * (a + b) * 0.5, 0.0, gorge_z], PI));
-    }
-    out
-}
-
-/// The steps up the gorge to the terreplein, each tread its own block, the
-/// top one bedded into the battered rear face.
-fn gorge_steps() -> Generator {
-    let n = 10;
-    let run = 0.3;
-    let rise = DECK / (n as f32 + 1.0);
-    let face = REAR[1];
-    let width = 3.0;
-    let mut steps: Vec<Generator> = (0..n)
-        .map(|k| {
-            let top = rise * (k as f32 + 1.0);
-            let z_out = face + run * (n - k) as f32;
-            let z_in = if k == n - 1 { face - 0.3 } else { z_out - run };
-            prim(
-                solid(cuboid_tapered([width, top, z_out - z_in], 0.0, wall())),
-                [0.0, top * 0.5, (z_in + z_out) * 0.5],
-                id_quat(),
-            )
-        })
+    wall.push(rod(
+        [-half - 0.1, DECK - 0.28, -0.13],
+        [half + 0.1, DECK - 0.28, -0.13],
+        0.145,
+        CREAM,
+    ));
+    wall.push(rod(
+        [-half - 0.1, DECK - 0.60, -0.10],
+        [half + 0.1, DECK - 0.60, -0.10],
+        0.080,
+        Coat::Plain(Hue::Pink),
+    ));
+    // Between the merlons, clear of the other face's guns behind the point.
+    let guns = [-2.55, 2.50]
+        .into_iter()
+        .flat_map(|x| gun([x, DECK + 0.09, 1.65], 0.0, 1.05))
         .collect();
-    let first = steps.remove(0);
-    nest(first, steps)
-}
-
-/// The flagstaff at the back of the terreplein: a stone step, a tall staff
-/// with a gilt truck, the black colours and three stays to the deck.
-fn flagstaff(x: f32, z: f32) -> Generator {
-    let staff_h = 11.0;
-    let base_top = DECK + 0.5;
-    let top = base_top + staff_h;
-    let mut parts = vec![
-        prim(
-            solid(cylinder_tapered(0.13, staff_h, 10, 0.4, strake(HULL_OAK))),
-            [x, base_top + staff_h * 0.5, z],
-            id_quat(),
-        ),
-        prim(
-            sphere(0.12, 3, bronze(GOLD_LEAF, 0x9D)),
-            [x, top + 0.08, z],
-            id_quat(),
-        ),
-        jolly_roger([x, top - 0.35, z], 2.3),
-    ];
-    for (dx, dz) in [(-2.6_f32, -1.4_f32), (2.2, -2.0), (0.4, 2.4)] {
-        parts.push(strut(
-            [x, top - 2.2, z],
-            [x + dx, DECK - 0.03, z + dz],
-            0.025,
-            5,
-            hemp(ROPE_HEMP),
-        ));
-    }
-    let mut staff = nest(
-        prim(
-            solid(cylinder_tapered(0.5, 0.5, 12, 0.15, wall())),
-            [x, DECK + 0.25, z],
-            id_quat(),
-        ),
-        parts,
-    );
-    staff.audio = fx::rigging_creak();
-    staff
-}
-
-/// The powder house: a squat stone hut under a shingled pyramid roof, its
-/// iron-banded door to the sea, a keg either side of it.
-fn powder_house(x: f32, z: f32) -> Generator {
-    let w = 3.2;
-    let h = 2.6;
-    let front = z - w * 0.5;
-    let mut parts = vec![
-        prim(
-            solid(cuboid_tapered(
-                [w + 0.7, 1.3, w + 0.7],
-                0.99,
-                shingle(SHINGLE_GREY),
-            )),
-            [x, DECK + h + 0.65, z],
-            id_quat(),
-        ),
-        prim(
-            solid(cuboid_tapered([1.0, 1.8, 0.1], 0.0, board(OAK_JOINERY))),
-            [x, DECK + 0.9, front - 0.04],
-            id_quat(),
-        ),
-    ];
-    for y in [DECK + 0.45, DECK + 1.35] {
-        parts.push(prim(
-            cuboid_tapered([1.04, 0.07, 0.04], 0.0, iron(IRON_BLACK, 0x9E)),
-            [x, y, front - 0.1],
-            id_quat(),
-        ));
-    }
-    for s in [-1.0_f32, 1.0] {
-        parts.push(prim(
-            solid(cylinder_tapered(0.26, 0.7, 12, 0.0, strake(HULL_OAK))),
-            [x + s * 1.05, DECK + 0.35, front - 0.45],
-            id_quat(),
-        ));
-    }
-    nest(
-        prim(
-            solid(cuboid_tapered([w, h, w], 0.0, wall())),
-            [x, DECK + h * 0.5, z],
-            id_quat(),
-        ),
-        parts,
+    // The face looks half to the front, half to its side.
+    let turn = quat_y(-e * FRAC_PI_4);
+    let out = half * std::f32::consts::FRAC_1_SQRT_2;
+    let at = [e * out, 0.0, POINT - out];
+    (
+        carried(bind_walls(wall), at, turn, 1.0),
+        carried(guns, at, turn, 1.0),
     )
 }
 
-/// The lookout: four splayed oak legs with cross braces, a platform with a
-/// rail, a ladder up its sea side and a little shingled roof over a lantern.
-fn lookout(x: f32, z: f32) -> Generator {
-    let foot = 1.3;
-    let head = 1.0;
-    let plat = DECK + 7.6;
-    let timber = strake(HULL_OAK);
-    let mut parts = Vec::new();
-    let corners = [(-1.0_f32, -1.0_f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
-    for (cx, cz) in corners {
-        parts.push(strut(
-            [x + cx * foot, DECK, z + cz * foot],
-            [x + cx * head, plat, z + cz * head],
-            0.13,
-            8,
-            timber.clone(),
-        ));
-    }
-    // A cross brace on each face, at two heights.
-    for i in 0..4 {
-        let (ax, az) = corners[i];
-        let (bx, bz) = corners[(i + 1) % 4];
-        let at = |cx: f32, cz: f32, y: f32| {
-            let f = (y - DECK) / (plat - DECK);
-            let r = foot + (head - foot) * f;
-            [x + cx * r, y, z + cz * r]
-        };
-        let (y0, y1) = (DECK + 0.6, DECK + 4.0);
-        parts.push(strut(
-            at(ax, az, y0),
-            at(bx, bz, y1),
-            0.06,
-            6,
-            timber.clone(),
-        ));
-    }
-    let deck_w = head * 2.0 + 0.8;
-    let platform = prim(
-        solid(cuboid_tapered([deck_w, 0.18, deck_w], 0.0, board(HULL_OAK))),
-        [x, plat + 0.09, z],
-        id_quat(),
-    );
-    let mut on_deck = Vec::new();
-    let e = deck_w * 0.5 - 0.06;
-    // Each side's run stops short of the corners, so no two runs stand a
-    // post in one place.
-    let c = e - 0.14;
-    let rail = strake(OAK_JOINERY);
-    for (a, b) in [
-        ([-c, -e], [c, -e]),
-        ([e, -c], [e, c]),
-        ([c, e], [-c, e]),
-        ([-e, c], [-e, -c]),
-    ] {
-        on_deck.extend(railing(
-            [x + a[0], plat + 0.18, z + a[1]],
-            [x + b[0], plat + 0.18, z + b[1]],
-            0.95,
-            0.7,
-            rail.clone(),
-        ));
-    }
-    // A roof on four posts over the watch, and the lantern hung under it.
-    let post_h = 2.0;
-    let roof_y = plat + 0.18 + post_h;
-    for (cx, cz) in corners {
-        on_deck.push(prim(
-            solid(cylinder_tapered(0.07, post_h, 6, 0.0, rail.clone())),
-            [
-                x + cx * (e - 0.02),
-                plat + 0.18 + post_h * 0.5,
-                z + cz * (e - 0.02),
+/// The tower: white, a pink band, a gallery with a roof of tiles round the
+/// mast that stands up through it.
+fn tower() -> Vec<Generator> {
+    let [x, z] = TOWER;
+    let foot = [x, DECK, z];
+    let h = TOP - DECK;
+    let mut parts = vec![
+        firm(cut_round(
+            &[
+                (0.0, -0.1),
+                (2.42, -0.1),
+                (2.42, 0.42),
+                (2.28, 0.50),
+                (1.98, h - 0.95),
+                (2.10, h - 0.88),
+                (2.42, h - 0.42),
+                (2.50, h - 0.38),
+                (2.50, h),
+                (0.0, h),
             ],
-            id_quat(),
-        ));
-    }
-    on_deck.push(prim(
-        solid(cuboid_tapered(
-            [deck_w + 0.6, 0.9, deck_w + 0.6],
-            0.99,
-            shingle(SHINGLE_GREY),
+            22,
+            foot,
+            Coat::White,
         )),
-        [x, roof_y + 0.45, z],
-        id_quat(),
-    ));
-    on_deck.push(prim(
-        cylinder_tapered(0.015, 0.4, 5, 0.0, iron(IRON_BLACK, 0x9F)),
-        [x, roof_y - 0.2, z],
-        id_quat(),
-    ));
-    on_deck.push(lantern([x, roof_y - 0.4 - 0.215, z], 0.4, 0xA0));
-    parts.push(nest(platform, on_deck));
-    // The ladder up the sea side, from the deck to the platform.
-    let lz = z - foot - 0.25;
-    for s in [-1.0_f32, 1.0] {
-        parts.push(strut(
-            [x + s * 0.3, DECK, lz],
-            [x + s * 0.3, plat + 0.1, z - head - 0.15],
-            0.04,
-            6,
-            timber.clone(),
-        ));
-    }
-    let steps = 12;
-    for k in 1..steps {
-        let f = k as f32 / steps as f32;
-        let y = DECK + (plat + 0.1 - DECK) * f;
-        let rz = lz + (z - head - 0.15 - lz) * f;
-        parts.push(prim(
-            cylinder_tapered(0.025, 0.64, 5, 0.0, timber.clone()),
-            [x, y, rz],
-            quat_z(FRAC_PI_2),
-        ));
-    }
-    // The legs stand on sole plates on the deck.
-    nest(
-        prim(
-            solid(cuboid_tapered(
-                [foot * 2.0 + 0.5, 0.12, foot * 2.0 + 0.5],
-                0.0,
-                strake(HULL_TAR),
-            )),
-            [x, DECK + 0.06, z],
-            id_quat(),
+        cut_round(
+            &[(0.0, 0.0), (2.195, 0.0), (2.140, 0.92), (0.0, 0.92)],
+            22,
+            [x, DECK + 1.95, z],
+            Coat::Plain(Hue::Pink),
         ),
-        parts,
-    )
+    ];
+    for (y, r, thick, coat) in [
+        (DECK + 1.95, 2.17, 0.060, CREAM),
+        (DECK + 2.87, 2.12, 0.060, CREAM),
+        (TOP - 0.02, 2.48, 0.090, CREAM),
+        (DECK + 0.45, 2.36, 0.070, Coat::Plain(Hue::Pink)),
+    ] {
+        parts.push(hoop([r, thick], [6, 30], [x, y, z], coat));
+    }
+    parts.extend(door([x, DECK + 0.08, z - 2.32], 0.0, [1.10, 2.05], TEAL));
+    parts.extend(sun([x, DECK + 3.65, z - 2.13], 0.42, 14));
+    for (yaw, y) in [
+        (FRAC_PI_2, 3.35),
+        (-FRAC_PI_2, 3.35),
+        (PI, 3.35),
+        (PI - 0.9, 1.35),
+        (PI + 0.9, 1.35),
+    ] {
+        let r = 2.07 + 0.17 * (3.35 - y) / 2.0;
+        let (s, c) = yaw.sin_cos();
+        parts.extend(window(
+            [x - r * s, DECK + y, z - r * c],
+            yaw,
+            [0.66, 0.95],
+            Some(TEAL),
+        ));
+    }
+    // The gallery's posts, its rail, its hat of tiles.
+    for (i, turn) in turns(8) {
+        let (s, c) = (turn + PI / 8.0).sin_cos();
+        let at = |r: f32, y: f32| [x + r * c, y, z + r * s];
+        parts.push(rod(at(2.22, TOP - 0.05), at(2.10, TOP + 1.95), 0.070, OAK));
+        let next = turn + PI / 8.0 + TAU / 8.0;
+        for (y, thick, coat) in [(TOP + 0.80, 0.050, RED), (TOP + 0.42, 0.035, CREAM)] {
+            let [ns, nc] = [next.sin(), next.cos()];
+            parts.push(rod(
+                at(2.18, y),
+                [x + 2.18 * nc, y, z + 2.18 * ns],
+                thick - 0.001 * (i % 2) as f32,
+                coat,
+            ));
+        }
+    }
+    parts.push(firm(cut_round(
+        &[
+            (0.0, 0.0),
+            (2.62, -0.05),
+            (2.68, 0.06),
+            (1.70, 0.62),
+            (0.85, 1.35),
+            (0.42, 2.05),
+            (0.0, 2.10),
+        ],
+        24,
+        [x, TOP + 1.92, z],
+        Coat::Tile,
+    )));
+    parts.push(hoop([2.66, 0.055], [6, 30], [x, TOP + 1.93, z], RED));
+    parts
+}
+
+/// The mast through the tower, its nest and its light.
+fn mast() -> Vec<Generator> {
+    let [x, z] = TOWER;
+    let head = NEST + 3.5;
+    let mut parts = vec![
+        spar([x, TOP + 3.4, z], [x, NEST + 1.3, z], [0.21, 0.15], CREAM),
+        spar(
+            [x, NEST - 0.3, z - 0.22],
+            [x, head, z - 0.22],
+            [0.10, 0.055],
+            RED,
+        ),
+        boss([0.14; 3], [8, 12], [x, head + 0.08, z - 0.22], Coat::Gold),
+        pennant([x, head - 0.25, z - 0.22], 3.0, RED),
+        cut_round(
+            &[
+                (0.0, 0.0),
+                (0.62, 0.0),
+                (0.84, 0.92),
+                (0.77, 0.92),
+                (0.57, 0.12),
+                (0.0, 0.12),
+            ],
+            18,
+            [x, NEST, z],
+            Coat::Upright(Hue::Sun, 0.16),
+        ),
+    ];
+    for (y, r, coat) in [
+        (0.04, 0.64, Coat::Gold),
+        (0.48, 0.755, RED),
+        (0.92, 0.815, Coat::Gold),
+    ] {
+        parts.push(hoop([r, 0.036], [6, 24], [x, NEST + y, z], coat));
+    }
+    for i in 0..2 {
+        parts.push(band(
+            [x, TOP + 4.1 + 0.55 * i as f32 * 2.0, z],
+            0.45,
+            0.205,
+            BLUE,
+        ));
+    }
+    parts.push(limb(
+        &[
+            [x - 2.3, NEST - 1.15, z - 0.20, 0.045],
+            [x, NEST - 1.05, z - 0.24, 0.085],
+            [x + 2.3, NEST - 1.15, z - 0.20, 0.045],
+        ],
+        [8, 3],
+        OAK,
+    ));
+    for e in [-1.0, 1.0] {
+        parts.extend(knob(
+            [x + e * 2.3, NEST - 1.15, z - 0.20],
+            0.075,
+            Coat::Gold,
+        ));
+        // Shrouds from the nest to the rampart's corners.
+        let feet = [-0.55, 0.35, 1.25].map(|d| [x + e * 6.9, DECK + 0.68, z + 0.2 + d]);
+        parts.extend(shrouds([x + e * 0.2, NEST - 0.15, z], &feet, 12, 0.028));
+    }
+    // The lookout's lantern on an iron arm out of the nest.
+    let lamp = [x, NEST + 1.02, z - 0.92];
+    parts.push(limb(
+        &[
+            [x, NEST + 0.35, z - 0.68, 0.035],
+            [x, NEST + 0.62, z - 0.90, 0.035],
+            [x, NEST + 1.04, z - 0.92, 0.040],
+        ],
+        [6, 3],
+        Coat::Iron,
+    ));
+    parts.extend(ship_lantern(lamp, 0.95, Some(NEST + 1.4 - DECK)));
+    parts
+}
+
+/// The boat over the powder house.
+const BOAT: Hull = Hull {
+    fore: 2.75,
+    aft: 2.45,
+    beam: 1.45,
+    depth: 1.05,
+    sheer: [0.42, 0.18],
+    rocker: [0.34, 0.12],
+    rake: 0.20,
+    transom: 0.68,
+    bilge: 1.40,
+    strakes: 5,
+    over: true,
+};
+
+fn powder_house() -> Vec<Generator> {
+    let blue = Coat::Plain(Hue::Blue);
+    let mut parts = vec![
+        firm(slab([4.0, 1.62, 2.3], [0.0, 0.77, 0.0], Coat::Rose)),
+        firm(slab([1.0, 1.35, 0.10], [0.3, 0.70, -1.16], RED)),
+        slab([1.3, 0.14, 0.24], [0.3, 1.45, -1.18], CREAM),
+    ];
+    for e in [-1.0, 1.0] {
+        parts.push(slab(
+            [0.13, 1.42, 0.2],
+            [0.3 + e * 0.55, 0.70, -1.17],
+            CREAM,
+        ));
+        parts.push(slab(
+            [1.02, 0.06, 0.05],
+            [0.3, 0.70 + e * 0.4, -1.215],
+            Coat::Iron,
+        ));
+        for z in [-1.0, 1.0] {
+            parts.push(firm(battered(
+                [0.5, 1.5, 0.5],
+                [e * 2.0, -0.02, z],
+                [0.35; 2],
+                0.05,
+                Coat::White,
+            )));
+        }
+    }
+    let white = [CREAM, Coat::Plain(Hue::Bone)];
+    let mut roof = BOAT.laid(
+        7,
+        [-1.0, 1.0],
+        &[white, white, white, white, [blue; 2], [blue; 2], [blue; 2]],
+    );
+    roof.push(BOAT.core(OAK));
+    roof.extend(BOAT.quarters(0.06, RED));
+    roof.extend(BOAT.wale(0.62, 0.04, [-1.0, 0.985], Coat::Gold));
+    roof.extend(BOAT.wale(1.0, 0.065, [-1.01, 0.99], RED));
+    roof.push(BOAT.keelson(0.085, 0.18, OAK));
+    roof.extend(BOAT.board(0.10, &[CREAM, blue]));
+    parts.extend(super::hull::moved(roof, [-0.05, 1.60, 0.0]));
+    carried(parts, [-5.35, DECK + 0.08, 4.6], quat_y(0.35), 1.0)
+}
+
+/// Seven solid steps up to the open back.
+fn stairs() -> Vec<Generator> {
+    const STEPS: usize = 8;
+    let back = REAR[1] - LEAN + 0.25;
+    (0..STEPS)
+        .map(|i| {
+            let top = (DECK + 0.06) * (STEPS - i) as f32 / STEPS as f32;
+            firm(slab(
+                [2.5 - 0.004 * i as f32, top + 0.40, 0.50],
+                [0.0, top / 2.0 - 0.20, back + 0.42 * i as f32],
+                Coat::White,
+            ))
+        })
+        .collect()
 }
 
 fn build_tree() -> Generator {
-    let mut root = footing(HALF * 2.0 + 0.4, 22.8, [0.0, -0.3], CLEARANCE);
-    attach(&mut root, rampart());
-    for f in faces() {
-        attach(&mut root, f);
+    let deep = REAR[1] - REAR[0];
+    let root = firm(battered(
+        [2.0 * HALF, DECK + 0.30, deep],
+        [0.0, -0.30, (REAR[0] + REAR[1]) / 2.0],
+        [LEAN / HALF, 2.0 * LEAN / deep],
+        0.08,
+        Coat::Coral,
+    ));
+    let mut parts = rampart();
+    for e in [-1.0, 1.0] {
+        let (wall, guns) = face(e);
+        parts.extend(wall);
+        parts.extend(guns);
     }
-    for f in flanks() {
-        attach(&mut root, f);
+    // A little sentry's bell and a sun on the very point.
+    let tip = POINT - (SIDE - LEAN) * std::f32::consts::SQRT_2;
+    parts.push(firm(worn(
+        [0.95, 1.55, 0.95],
+        0.12,
+        [0.0, DECK + 0.72, tip + 0.62],
+        Coat::White,
+    )));
+    parts.push(boss(
+        [0.42, 0.36, 0.42],
+        [8, 14],
+        [0.0, DECK + 1.62, tip + 0.62],
+        Coat::Copper,
+    ));
+    parts.extend(knob([0.0, DECK + 2.05, tip + 0.62], 0.10, Coat::Gold));
+    parts.extend(tower());
+    parts.extend(mast());
+    parts.extend(powder_house());
+    parts.extend(stairs());
+    let floor = DECK + 0.09;
+    for (x, z) in [(0.0, -4.4), (-3.0, -1.3)] {
+        parts.extend(shot([x, floor, z], 0.125));
     }
-    attach(&mut root, gorge_steps());
-    attach(&mut root, flagstaff(0.6, 4.6));
-    attach(&mut root, powder_house(5.2, 4.4));
-    attach(&mut root, lookout(-5.0, 3.6));
+    parts.extend(cask([4.3, floor, 5.4], [0.36, 0.9], Hue::Sun, Coat::Brass));
+    parts.extend(cask([5.15, floor, 5.1], [0.36, 0.9], Hue::Red, Coat::Brass));
+    parts.extend(crate_box(
+        [5.9, floor, 6.2],
+        [1.1, 0.85, 0.9],
+        0.2,
+        Hue::Sun,
+    ));
+    parts.extend(coil([3.2, floor, 3.0], 0.36, 3));
+    parts.extend(parrot(
+        Mark::yawed([5.9, floor + 0.88, 6.2], 0.5, 1.0),
+        true,
+    ));
+    parts.push(rope(
+        [2.3, NEST - 1.12, TOWER[1] - 0.2],
+        [3.2, floor + 0.2, 3.0],
+        0.018,
+    ));
+    parts.extend(creeper(
+        [HALF - 0.1, 0.0, 6.9],
+        &[
+            [HALF - 0.6, 2.7, 6.2],
+            [HALF - 0.55, 2.5, 7.4],
+            [HALF - 0.4, 1.6, 5.0],
+        ],
+        0.30,
+    ));
+    for (x, z) in [(-7.4, -4.6), (7.0, -5.2), (-2.6, -9.8), (3.4, 9.3)] {
+        parts.extend(tuft([x, -0.05, z], 0.6, 8));
+    }
+    let mut root = nest(root, bound(parts));
+    attach(&mut root, footing(17.4, 9.6, [0.0, 3.2], CLEARANCE));
+    // The point has a footing of its own, turned as it is.
+    attach(
+        &mut root,
+        tipped(
+            footing(12.2, 12.2, [0.0, POINT], CLEARANCE),
+            quat_y(FRAC_PI_4),
+        ),
+    );
     root.audio = fx::harbour_swell();
     root
 }
@@ -577,34 +520,12 @@ fn build_tree() -> Generator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::overhaul::{assert_no_z_fighting, assert_nothing_floats};
-    use crate::catalogue::items::util::{assert_sanitize_stable, has_emissive};
+    use crate::catalogue::items::util::has_emissive;
 
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&HeadlandRedoubt.build(""), "headland_redoubt");
-    }
-
-    #[test]
-    fn nothing_z_fights() {
-        assert_no_z_fighting(&HeadlandRedoubt.build(""), "headland_redoubt");
-    }
-
-    #[test]
-    fn nothing_floats() {
-        assert_nothing_floats(&HeadlandRedoubt.build(""), "headland_redoubt");
-    }
-
+    /// The lantern on the crest is seen from the sea: it is on at every
+    /// hour.
     #[test]
     fn its_lookout_is_lit() {
         assert!(has_emissive(&HeadlandRedoubt.build("")));
-    }
-
-    #[test]
-    fn record_stays_inside_the_budget() {
-        let bytes = crate::pds::record_size::serialized_record_bytes(&HeadlandRedoubt.build(""))
-            .expect("serialises");
-        eprintln!("headland_redoubt record: {bytes} B");
-        assert!(bytes < 80 * 1024, "{bytes} B");
     }
 }

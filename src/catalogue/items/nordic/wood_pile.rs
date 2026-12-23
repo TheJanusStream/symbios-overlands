@@ -1,17 +1,21 @@
-//! Wood pile - a Nordic *poor* prop. A neat stack of split logs laid
-//! end-out, their sawn faces showing the growth rings, beside a chopping
-//! stump with the axe still buried in it: the winter fuel of a croft.
+//! Wood pile - a poor Nordic prop. The winter's birch, split and stacked
+//! between stakes under a roof of bark and sods, with the chopping block and
+//! the axe beside it and the farm's cat asleep on top.
 
 use std::f32::consts::FRAC_PI_2;
 
 use crate::catalogue::items::util::{
-    assemble, cone, cylinder_tapered, id_quat, plane, prim, quat_x, solid,
+    boss, cushion, cylinder_tapered, firm, jitter, limb, nest, plane, prim, quat_mul, quat_x,
+    quat_y, quat_z, slab, tipped,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{IRON_DARK, WOOD_DARK, WOOD_WARM, iron, log_end, timber};
+use super::carving::Carving;
+use super::coats::Coat;
+use super::green::grass;
+use super::roofs::pole;
 
 pub struct WoodPile;
 
@@ -23,7 +27,7 @@ impl CatalogueEntry for WoodPile {
         "Wood Pile"
     }
     fn description(&self) -> &'static str {
-        "Stacked split firewood laid end-out beside a chopping stump with a buried axe."
+        "Split birch stacked under a bark roof with grass on it, a chopping block, and a cat asleep."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -46,112 +50,223 @@ impl CatalogueEntry for WoodPile {
     }
 }
 
-fn build_tree() -> Generator {
-    // The log bodies are timber; the growth rings are a separate alpha card
-    // laid on the sawn face (#940). `log_end` masks away everything outside
-    // its round slice, so wrapping it around a cylinder erases the barrel -
-    // it only works on a flat quad. Only the -Z faces are capped: the pile
-    // is laid end-out, so the far ends are never in shot, and a second card
-    // per log would double the prop's node count for nothing.
-    const LOG_R: f32 = 0.15;
-    const LOG_LEN: f32 = 0.85;
-    // Card sits just proud of the sawn face so it cannot z-fight the cap.
-    let face_z = -(LOG_LEN * 0.5) - 0.005;
+/// The stack's middle on X, half its width and half a log's length.
+const STACK: f32 = -0.30;
+const HALF: f32 = 0.80;
+const LOG: f32 = 0.30;
 
-    // Chopping stump (root), with its sawn top capped the same way.
-    let stump_r = 0.44;
-    let stump_h = 0.72;
-    let mut prims = vec![
-        prim(
-            solid(cylinder_tapered(
-                stump_r,
-                stump_h,
-                12,
-                0.05,
-                timber(WOOD_WARM),
-            )),
-            [1.35, stump_h * 0.5, 0.0],
-            id_quat(),
-        ),
-        // Stump top faces +Y, which is the plane's own normal - no rotation.
-        // The taper narrows the top, so the card matches the smaller radius.
-        prim(
-            plane(
-                [stump_r * 2.0 * 0.95, stump_r * 2.0 * 0.95],
-                log_end(WOOD_WARM),
+/// The logs, a sawn end on each: the big ones first, small ones between.
+fn stack() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    let mut log = |x: f32, y: f32, r: f32, i: usize| {
+        let shove = 0.045 * jitter(i, 4);
+        parts.push(prim(
+            cylinder_tapered(
+                r,
+                2.0 * LOG,
+                10,
+                0.0,
+                if i % 3 == 1 {
+                    Coat::Tarred.into()
+                } else {
+                    Coat::Birch.into()
+                },
             ),
-            [1.35, stump_h + 0.005, 0.0],
-            id_quat(),
-        ),
-    ];
-
-    // Stacked split logs laid horizontally with their ring-faces out toward
-    // the -Z front. A grid in X (across) and Y (up), each row nudged.
-    let cols = 5;
-    let rows = 4;
-    for r in 0..rows {
-        let y = 0.17 + r as f32 * 0.3;
-        let shove = if r % 2 == 0 { 0.0 } else { 0.15 };
-        let n = if r % 2 == 0 { cols } else { cols - 1 };
-        for c in 0..n {
-            let x = -1.35 + c as f32 * 0.3 + shove;
-            let tone = if (r + c) % 2 == 0 {
-                WOOD_WARM
-            } else {
-                WOOD_DARK
-            };
-            prims.push(prim(
-                solid(cylinder_tapered(LOG_R, LOG_LEN, 10, 0.0, timber(tone))),
-                [x, y, 0.0],
-                quat_x(FRAC_PI_2),
-            ));
-            // Ring face on the -Z end. `quat_x(-FRAC_PI_2)` turns the
-            // plane's +Y normal to face -Z.
-            prims.push(prim(
-                plane([LOG_R * 2.0, LOG_R * 2.0], log_end(tone)),
-                [x, y, face_z],
-                quat_x(-FRAC_PI_2),
+            [x, y, shove],
+            quat_x(FRAC_PI_2),
+        ));
+        for (e, turn) in [(-1.0, -FRAC_PI_2), (1.0, FRAC_PI_2)] {
+            parts.push(prim(
+                plane([2.0 * r, 2.0 * r], Coat::LogEnd.into()),
+                [x, y, shove + e * (LOG + 0.009)],
+                quat_mul(quat_x(turn), quat_y(1.7 * jitter(i, 6))),
             ));
         }
+    };
+    let mut i = 0;
+    for row in 0..5 {
+        let odd = row % 2;
+        for c in 0..(6 - odd) {
+            let r = 0.128 + 0.012 * jitter(i, 2);
+            let x = STACK - 0.665 + 0.266 * (c as f32 + 0.5 * odd as f32);
+            log(x, 0.17 + 0.232 * row as f32, r, i);
+            i += 1;
+        }
     }
-
-    // Axe buried in the stump: a leaning haft with the iron head at its
-    // lower end, half-sunk into the sawn top.
-    //
-    // The head has to be placed ON the haft's axis, which is easy to get
-    // wrong by eye: `quat_x(HAFT_TILT)` swings the haft's +Y toward +Z, so
-    // its *lower* end travels to negative Z. The head used to sit at
-    // `z = +0.2` - the opposite side of the stump from the end it belongs
-    // to - which went unnoticed while the mis-masked stump was see-through
-    // (#940). Deriving the position from the tilt keeps the two joined.
-    const HAFT_TILT: f32 = 0.35;
-    const HAFT_LEN: f32 = 1.0;
-    let haft_mid_y = 1.0;
-    let (sin_t, cos_t) = HAFT_TILT.sin_cos();
-    // Walk down the haft axis from its midpoint to just under the stump top,
-    // so the head straddles the surface instead of vanishing inside it.
-    let drop = (haft_mid_y - (stump_h - 0.06)) / cos_t;
-    prims.push(prim(
-        solid(cylinder_tapered(0.04, HAFT_LEN, 6, 0.0, timber(WOOD_WARM))),
-        [1.35, haft_mid_y, 0.0],
-        quat_x(HAFT_TILT),
-    ));
-    prims.push(prim(
-        solid(cone(0.1, 0.3, 6, iron(IRON_DARK))),
-        [1.35, haft_mid_y - drop * cos_t, -drop * sin_t],
-        quat_x(HAFT_TILT),
-    ));
-
-    assemble(prims)
+    parts
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&WoodPile.build(""), "wood_pile");
+/// The stakes that hold it and the bark roof on them, its sods grown over.
+fn shed() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    for e in [-1.0, 1.0] {
+        for f in [-1.0, 1.0] {
+            let x = STACK + e * (HALF + 0.07);
+            parts.push(firm(pole(
+                [x, -0.12, f * 0.24],
+                [x + e * 0.10, 1.62 + f * 0.12, f * 0.25],
+                0.052,
+                Coat::Tarred,
+            )));
+        }
     }
+    let lean = 0.24;
+    let on = |part: Generator| tipped(part, quat_x(-lean));
+    parts.push(firm(on(slab(
+        [2.20, 0.045, 1.16],
+        [STACK, 1.55, 0.0],
+        Coat::Birch,
+    ))));
+    parts.push(firm(on(cushion(
+        [1.03, 0.085, 0.54],
+        [0.5, 0.35],
+        [8, 20],
+        [STACK, 1.62, 0.0],
+        Coat::Turf,
+    ))));
+    for z in [-0.52, 0.52] {
+        let y = 1.60 + z * lean.tan() + 0.03;
+        parts.push(tipped(
+            prim(
+                cylinder_tapered(0.045, 2.32, 8, 0.1, Coat::Tarred.into()),
+                [STACK, y, z],
+                quat_z(FRAC_PI_2),
+            ),
+            quat_z(FRAC_PI_2 + 0.02 * z),
+        ));
+    }
+    let blades: Vec<_> = (0..14)
+        .map(|i| {
+            let x = STACK - 0.92 + 1.84 * (i as f32 + 0.5) / 14.0;
+            let z = 0.36 * jitter(i, 12);
+            [x, 1.675 + z * lean.tan(), z]
+        })
+        .collect();
+    parts.extend(grass(&blades, 0.22, 3));
+    parts
+}
+
+/// The cat, curled on the sods where the sun is.
+fn cat(at: [f32; 3]) -> Vec<Generator> {
+    let on = |x: f32, y: f32, z: f32| [at[0] + x, at[1] + y, at[2] + z];
+    let mut parts = vec![
+        boss(
+            [0.19, 0.095, 0.14],
+            [8, 14],
+            on(0.0, 0.07, 0.0),
+            Coat::Stone,
+        ),
+        boss(
+            [0.078, 0.066, 0.070],
+            [8, 12],
+            on(0.155, 0.095, -0.085),
+            Coat::Stone,
+        ),
+        limb(
+            &[
+                [-0.17, 0.05, 0.03, 0.036],
+                [-0.19, 0.04, -0.09, 0.034],
+                [-0.08, 0.035, -0.17, 0.030],
+                [0.07, 0.04, -0.175, 0.024],
+            ]
+            .map(|[x, y, z, t]| {
+                let [a, b, c] = on(x, y, z);
+                [a, b, c, t]
+            }),
+            [7, 3],
+            Coat::Chalk,
+        ),
+    ];
+    for z in [-0.13, -0.05] {
+        parts.push(tipped(
+            crate::catalogue::items::util::tooth(0.026, 0.06, 5, on(0.145, 0.165, z), Coat::Stone),
+            quat_x(0.0),
+        ));
+    }
+    parts
+}
+
+/// The block with the axe in it, and what has been split round its foot.
+fn chopping() -> Vec<Generator> {
+    const BLOCK: [f32; 3] = [0.86, 0.0, -0.22];
+    let [x, _, z] = BLOCK;
+    let mut parts = vec![
+        firm(prim(
+            cylinder_tapered(0.27, 0.62, 14, 0.06, Coat::Birch.into()),
+            [x, 0.22, z],
+            quat_x(0.0),
+        )),
+        prim(
+            plane([0.52, 0.52], Coat::LogEnd.into()),
+            [x, 0.538, z],
+            quat_y(0.4),
+        ),
+    ];
+    let mut c = Carving::new();
+    // The haft leans back out of the cut its blade stands in.
+    c.bar(
+        Coat::Honey,
+        [0.10, 0.10, 0.0],
+        [0.52, 0.62, 0.0],
+        [0.042, 0.034],
+    );
+    c.stroke(
+        Coat::Iron,
+        [0.20, 0.17, 0.0],
+        [0.045, -0.05, 0.0],
+        [0.13, 0.045],
+        0.0,
+    );
+    c.stroke(
+        Coat::Steel,
+        [0.045, -0.05, 0.0],
+        [0.02, -0.085, 0.0],
+        [0.15, 0.020],
+        0.0,
+    );
+    for (i, [a, b, turn]) in [
+        [-0.35, -0.34, 0.4],
+        [0.02, -0.44, 1.5],
+        [0.28, -0.30, 2.5],
+        [-0.42, 0.10, 0.9],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (s, co) = f32::sin_cos(turn);
+        let y = -0.53 + 0.045 + 0.004 * i as f32;
+        c.bar(
+            Coat::Honey,
+            [a - 0.20 * co, y, b - 0.20 * s],
+            [a + 0.20 * co, y + 0.02, b + 0.20 * s],
+            [0.12, 0.09],
+        );
+    }
+    parts.push(c.at([x, 0.53, z], quat_y(0.0)));
+    parts
+}
+
+fn build_tree() -> Generator {
+    // The two sills the stack lies on, off the wet ground.
+    let sill = firm(slab(
+        [2.0 * HALF + 0.30, 0.10, 0.12],
+        [STACK, 0.03, -0.17],
+        Coat::Tarred,
+    ));
+    let mut parts = vec![firm(slab(
+        [2.0 * HALF + 0.30, 0.10, 0.12],
+        [STACK, 0.03, 0.17],
+        Coat::Tarred,
+    ))];
+    // One solid heart for the whole stack: nobody walks between its logs.
+    parts.push(firm(slab(
+        [2.0 * HALF - 0.16, 1.04, 2.0 * LOG - 0.12],
+        [STACK, 0.62, 0.0],
+        Coat::Dark,
+    )));
+    parts.extend(stack());
+    parts.extend(shed());
+    parts.extend(cat([STACK + 0.35, 1.66, 0.02]));
+    parts.extend(chopping());
+    nest(sill, parts)
 }

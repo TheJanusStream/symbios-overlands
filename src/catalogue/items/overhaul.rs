@@ -296,38 +296,17 @@ pub(in crate::catalogue::items) const KNOWN_DEFECTS: &[(&str, &str, &str)] = &[(
 /// bytes, so re-bless tests/prim_wire.rs on purpose. The test below fails
 /// for a listed entry that lists them all, and for a grammar entry that
 /// does not and is not listed.
-pub(in crate::catalogue::items) const SOLID_MESHES_OWED: &[&str] = &[
-    "ruined_temple",
-    "villa",
-    "watchtower",
-    "rowhouse_terrace",
-    "machiya_row",
-    "sawtooth_mill",
-    "stave_church",
-    "craftsman_bungalow",
-];
+pub(in crate::catalogue::items) const SOLID_MESHES_OWED: &[&str] = &[];
 
 /// Items that seemed, when a generator arrived, to fake by hand or with an
 /// older texture what it draws: (slug, generator, why). Hints for the
 /// texture refresh, not findings - the overhaul judges by render whether
 /// the newer generator fits better, and deletes the row either way.
-pub(in crate::catalogue::items) const TEXTURE_HINTS: &[(&str, &str, &str)] = &[
-    (
-        "villa",
-        "RoofTile",
-        "its doc: terracotta roofs of terracotta tile",
-    ),
-    (
-        "well_house",
-        "DryStone",
-        "its doc: a fieldstone kerb over dark water",
-    ),
-    (
-        "farmhouse",
-        "DryStone",
-        "its doc: a fieldstone foundation and a fieldstone chimney",
-    ),
-];
+pub(in crate::catalogue::items) const TEXTURE_HINTS: &[(&str, &str, &str)] = &[(
+    "farmhouse",
+    "DryStone",
+    "its doc: a fieldstone foundation and a fieldstone chimney",
+)];
 
 /// Every texture generator symbios-texture offers, by the release it
 /// arrived in. An overhaul's texture refresh lists the item's materials

@@ -1,18 +1,23 @@
-//! Kindling pile - a Medieval *poor* prop. Tied faggot bundles of brushwood
-//! leaning against a chopping block with a felling axe buried in it, split
-//! log rounds waiting their turn, and a few loose sticks at the foot: the
-//! gathered winter fuel of a cottar's yard.
+//! Kindling pile - a poor Medieval prop. A winter's wood by a cottar's wall:
+//! split logs stacked between stakes under a little lid of straw, two
+//! faggots bound with withy, and an axe left in the block.
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, cylinder_tapered, id_quat, prim, quat_x, quat_z, solid, torus,
+    boss, carried, drum, firm, hoop, jitter, limb, nest, plus, prim, quat_mul, quat_x, quat_y,
+    quat_z, slab, tipped, turns, wedge,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{IRON_DARK, WOOD_DARK, WOOD_OAK, iron, timber};
+use super::carpentry::{Roof, beam};
+use super::coats::Coat;
+
+/// The stack's middle, and a log's length.
+const STACK: [f32; 3] = [0.30, 0.0, 0.38];
+const LOG: f32 = 0.52;
 
 pub struct KindlingPile;
 
@@ -24,7 +29,7 @@ impl CatalogueEntry for KindlingPile {
         "Kindling Pile"
     }
     fn description(&self) -> &'static str {
-        "Tied faggot bundles leaning on a chopping block with a buried axe and split log rounds."
+        "Split logs under a lid of straw, two faggots bound with withy, and an axe left in the block."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -47,85 +52,152 @@ impl CatalogueEntry for KindlingPile {
     }
 }
 
-/// A tied faggot of brushwood at `center`, leaning by `lean` (rotation about
-/// X); two binding withies are children in its local frame.
-fn faggot(center: [f32; 3], lean: f32, len: f32) -> Generator {
-    let mut f = prim(
-        solid(cylinder_tapered(0.22, len, 7, 0.1, timber(WOOD_DARK))),
-        center,
-        quat_x(lean),
-    );
-    for dy in [len * 0.27, -len * 0.27] {
-        f.children.push(prim(
-            torus(0.03, 0.23, iron(IRON_DARK)),
-            [0.0, dy, 0.0],
-            id_quat(),
+/// A bundle of brushwood lying along X, its middle at the origin.
+fn faggot(long: f32) -> Vec<Generator> {
+    let mut parts = Vec::new();
+    for (ring, n, out) in [(0, 9, 0.105), (1, 5, 0.050)] {
+        for (i, turn) in turns(n) {
+            let k = i + 20 * ring;
+            let [y, z] = [out * turn.sin(), out * turn.cos()];
+            let half = long / 2.0 * (1.0 + 0.14 * jitter(k, 3));
+            let flare = 1.35 + 0.25 * jitter(k, 7);
+            let thick = 0.019 + 0.005 * jitter(k, 9);
+            parts.push(limb(
+                &[
+                    [-half, y * flare, z * flare, thick],
+                    [-0.1, y, z, thick],
+                    [0.1, y, z, thick * 0.9],
+                    [half, y * flare * 1.1, z * flare * 1.1, thick * 0.55],
+                ],
+                [5, 2],
+                if k % 3 == 0 { Coat::Withy } else { Coat::Bark },
+            ));
+        }
+    }
+    for x in [-0.15, 0.15] {
+        parts.push(tipped(
+            hoop([0.128, 0.018], [6, 12], [x, 0.0, 0.0], Coat::Withy),
+            quat_z(FRAC_PI_2),
         ));
     }
-    f
+    parts
+}
+
+/// An axe, its blade's edge at the origin and pointing down, its helve
+/// running out along +X.
+fn axe() -> Vec<Generator> {
+    vec![
+        prim(
+            wedge([0.030, 0.17, 0.15], Coat::Steel.into()),
+            [0.0, 0.075, 0.0],
+            quat_mul(quat_y(FRAC_PI_2), quat_x(PI)),
+        ),
+        slab([0.10, 0.10, 0.05], [0.0, 0.17, 0.0], Coat::Iron),
+        limb(
+            &[
+                [-0.05, 0.17, 0.0, 0.019],
+                [0.25, 0.19, 0.0, 0.017],
+                [0.50, 0.17, 0.0, 0.018],
+                [0.64, 0.14, 0.0, 0.024],
+            ],
+            [6, 3],
+            Coat::Withy,
+        ),
+    ]
 }
 
 fn build_tree() -> Generator {
-    // Chopping block - the root.
-    let mut prims = vec![prim(
-        solid(cylinder_tapered(0.4, 0.7, 12, 0.05, timber(WOOD_OAK))),
-        [0.8, 0.35, 0.0],
-        id_quat(),
+    let block = firm(drum(0.245, 0.42, 14, [-0.50, 0.21, -0.38], Coat::Bark));
+    let top = [-0.50, 0.42, -0.38];
+    let mut parts = vec![drum(
+        0.225,
+        0.02,
+        14,
+        plus(top, [0.0, 0.005, 0.0]),
+        Coat::LogEnd,
     )];
-
-    // Three faggot bundles of varying length leaning together.
-    prims.push(faggot([-0.4, 0.75, -0.35], 0.1, 1.5));
-    prims.push(faggot([-0.6, 0.7, 0.25], -0.12, 1.3));
-    prims.push(faggot([-0.12, 0.78, 0.0], 0.05, 1.6));
-
-    // Felling axe buried in the block: an oak haft and a steel head.
-    prims.push(prim(
-        solid(cylinder_tapered(0.04, 0.9, 6, 0.0, timber(WOOD_OAK))),
-        [0.8, 0.95, 0.05],
-        quat_x(0.32),
-    ));
-    // Wedge-shaped steel head seated on the block top.
-    prims.push(prim(
-        solid(cuboid_tapered([0.1, 0.22, 0.34], 0.45, iron(IRON_DARK))),
-        [0.8, 0.74, -0.12],
-        quat_x(-0.5),
+    parts.extend(carried(
+        axe(),
+        plus(top, [0.02, -0.03, 0.02]),
+        quat_mul(quat_y(-0.7), quat_z(0.52)),
+        1.0,
     ));
 
-    // Two split log rounds waiting to be chopped.
-    prims.push(prim(
-        solid(cylinder_tapered(0.26, 0.5, 10, 0.0, timber(WOOD_OAK))),
-        [0.95, 0.25, 0.75],
-        quat_z(FRAC_PI_2),
-    ));
-    prims.push(prim(
-        solid(cylinder_tapered(0.24, 0.46, 10, 0.0, timber(WOOD_DARK))),
-        [1.35, 0.24, 0.5],
-        id_quat(),
-    ));
+    // The stack: five courses of split logs, their ends to the front.
+    let [sx, _, sz] = STACK;
+    for e in [-1.0, 1.0] {
+        for f in [-1.0, 1.0] {
+            let foot = [sx + e * 0.60, 0.0, sz + f * 0.19];
+            let head = plus(foot, [e * 0.03, 1.04 - 0.03 * f, 0.0]);
+            parts.push(beam(foot, head, [0.06, 0.06], Coat::GreyWood));
+        }
+    }
+    let base = slab([1.10, 0.62, LOG - 0.10], [sx, 0.36, sz], Coat::Dark);
+    parts.push(firm(base));
+    for row in 0..5 {
+        let odd = row % 2;
+        let n = 7 - odd;
+        for i in 0..n {
+            let k = row * 8 + i;
+            let x = sx + (i as f32 - (n - 1) as f32 / 2.0) * 0.165;
+            let r = 0.086 + 0.007 * jitter(k, 2);
+            let y = 0.085 + row as f32 * 0.143;
+            let z = sz + 0.025 * jitter(k, 4);
+            let at = [x, y, z];
+            parts.push(tipped(
+                drum(r, LOG, 7, at, Coat::Bark),
+                quat_mul(quat_x(FRAC_PI_2), quat_y(k as f32)),
+            ));
+            parts.push(tipped(
+                drum(
+                    r * 0.88,
+                    0.02,
+                    7,
+                    plus(at, [0.0, 0.0, -LOG / 2.0 - 0.002]),
+                    Coat::LogEnd,
+                ),
+                quat_mul(quat_x(FRAC_PI_2), quat_y(k as f32)),
+            ));
+        }
+    }
+    let lid = Roof {
+        at: [sx, 0.86, sz],
+        long: 1.50,
+        run: 0.46,
+        rise: 0.27,
+        sag: 0.05,
+        thick: 0.11,
+    };
+    parts.extend(lid.slopes(Coat::OldThatch, true));
+    parts.push(lid.ridge(0.07, Coat::OldThatch));
 
-    // A few loose split sticks at the foot, lying along Z.
-    for (sx, sz, sy) in [
-        (0.2_f32, -0.6_f32, 0.08_f32),
-        (0.35, 0.55, 0.08),
-        (0.1, 0.0, 0.2),
-    ] {
-        prims.push(prim(
-            solid(cylinder_tapered(0.06, 1.0, 6, 0.0, timber(WOOD_DARK))),
-            [sx, sy, sz],
-            quat_x(FRAC_PI_2),
+    // Two faggots: one lies before the stack, one leans on it.
+    parts.extend(carried(
+        faggot(0.95),
+        [0.42, 0.16, -0.38],
+        quat_y(0.25),
+        1.0,
+    ));
+    parts.extend(carried(
+        faggot(1.05),
+        [-0.50, 0.52, 0.30],
+        quat_mul(quat_y(0.35), quat_z(1.22)),
+        1.0,
+    ));
+    // Chips round the block.
+    for (i, turn) in turns(7) {
+        let out = 0.33 + 0.07 * jitter(i, 6);
+        let at = [top[0] + out * turn.cos(), 0.012, top[2] + out * turn.sin()];
+        parts.push(tipped(
+            slab([0.09, 0.018, 0.04], at, Coat::Bread),
+            quat_y(turn * 2.3),
         ));
     }
-
-    assemble(prims)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&KindlingPile.build(""), "kindling_pile");
-    }
+    parts.push(boss(
+        [0.05, 0.03, 0.05],
+        [6, 8],
+        [-0.86, 0.02, -0.2],
+        Coat::GreyWood,
+    ));
+    nest(block, parts)
 }

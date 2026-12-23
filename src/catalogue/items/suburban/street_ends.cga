@@ -1,0 +1,27 @@
+// The starburst, and what the subdivision paints on a blank end wall, read
+// after street_sunday.cga by the buildings that stand in a row.
+
+// the starburst, r from its heart to its longest point, in a strong paint
+Star(i,x,y,z,r) --> Split(Z) { ~1: StI(i,x-r,y-r,z,2*r) | ~1: PW(x,y,z-0.02,r*0.17,0.04) }
+StI(i,x,y,z,s) --> when(i % 3 == 0): Mat("Tang") Rays(x,y,z,s) | when(i % 3 == 1): Mat("Turq") Rays(x,y,z,s)
+    | else: Mat("Lemon") Rays(x,y,z,s)
+Rays(x,y,z,s) --> Translate(x,y,z) Size(s,s,0) Polygon((0.5,0),(0.525,0.41),(0.66,0.2),(0.58,0.44),(0.85,0.35),(0.6,0.485),(1,0.5),(0.6,0.515),
+    (0.85,0.65),(0.58,0.56),(0.66,0.8),(0.525,0.59),(0.5,1),(0.475,0.59),(0.34,0.8),(0.42,0.56),(0.15,0.65),(0.4,0.515),(0,0.5),(0.4,0.485),
+    (0.15,0.35),(0.42,0.44),(0.34,0.2),(0.475,0.41)) I("Trim")
+
+// -- an end wall, and what is painted or grows on it --
+Party(c) --> PaO((c+split.i) % 4, scope.x, scope.y)
+PaO(i,w,h) --> Translate(0,0,-WallD) Extrude(WallD-0.07) Split(Z) { WallD-0.071: PaW(w,h) | ~1: Mural(i,w,h) }
+PaW(w,h) --> Size(w,h,WallD-0.07) I("Wall")
+Mural(i,w,h) --> when(i == 0): Burst(w*0.5,h*0.56,min(w*0.4,h*0.38)) | when(i == 1): Stripes(w*0.5-1.2,h) | when(i == 2): Vine(w,h*0.9) | else: Sunny(w,h)
+Burst(x,y,r) --> Split(Z) { ~1: PW(x,y,-0.02,r*0.8,0.04) | ~1: Star(1,x,y,0.045,r*0.97) | ~1: Star(0,x-r*0.62,y+r*0.78,0.05,r*0.34) }
+Stripes(x,h) --> Split(Z) { ~1: BW(x,0.02,-0.02,0.5,h*0.62,0.05) | ~1: A(0,x+0.62,0.02,-0.02,0.5,h*0.7,0.05)
+    | ~1: A(2,x+1.24,0.02,-0.02,0.5,h*0.78,0.05) | ~1: A(1,x+1.86,0.02,-0.02,0.5,h*0.86,0.05) }
+// the sun over a hedge
+Sunny(w,h) --> Split(Z) { ~1: Vine(w,h*0.6) | ~1: Star(0,w*0.5,h*0.68,0.04,min(w*0.36,h*0.26)) }
+// creeper in two greens: a ragged sheet of light leaves over a larger one of dark
+Vine(w,h) --> Split(Z) { ~1: IvD(w,h) | ~1: IvL(w,h) }
+IvD(w,h) --> Mat("Ivy") Rag(0.4,0.03,w*0.66,h)
+IvL(w,h) --> Mat("Sprig") Rag(0.9,0.05,w*0.5,h*0.7)
+Rag(x,z,w,h) --> Translate(x,0,z) Size(w,h,0) Polygon((0.1,0),(0.9,0),(0.86,0.16),(0.97,0.24),(0.9,0.36),(1,0.47),(0.88,0.53),(0.9,0.68),(0.78,0.7),(0.76,0.84),
+    (0.66,0.8),(0.6,1),(0.5,0.88),(0.42,0.93),(0.37,0.76),(0.26,0.8),(0.22,0.64),(0.1,0.66),(0.13,0.5),(0,0.42),(0.08,0.3),(0.02,0.18)) I("Trim")

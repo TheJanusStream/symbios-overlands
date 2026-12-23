@@ -1,104 +1,65 @@
-// The Edo theme's long block (#1598): a merchant-row block of shop-houses
-// and storehouses stacked under a tiled eave at every storey. See
-// street_block.rs for the block, and catalogue::items::street for the
-// conventions and for what is declared ahead of these rules and after them.
+// The Edo town's long block (#1598, redrawn #972): merchants' towers in a
+// row under one roof. See street_block.rs for the building, street_edo.cga
+// for the shapes and the openings read ahead of these rules, and
+// catalogue::items::street for the conventions and for what is declared
+// ahead of both (Storeys, Trade, Frontage, Depth, GroundH, FloorH) and after
+// them (Glazing, ShopGlazing, Wall).
 
-const WallD = 0.34
-const PaneSet = 0.1
-const PlinthH = 0.5
-const StepH = 0.5
-const RoofH = 1.0
-const PostW = 0.18
-const SkirtH = 1.15
-const EaveOut = 1.2
-const EaveDrop = 0.56
-const EaveClear = 0.8
-// A shop-house to a section: under twelve metres so the steps' frontages,
-// less the party walls, hold two, three and four of them.
-const SectionW = 11.5
-const PierW = 0.55
+const EndW = 1.3
 
-// -- 1. The range: its plaster rolled once; a centimetre's layer at its
-// front carries the eaves, the body behind it the storeys and the roof --
-Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Plaster
-Plaster --> 50% Mat("Plaster") Massing | 26% Mat("Earth") Massing | 24% Mat("Ash") Massing
-Massing --> Split(Z) { 0.01: FrontLayer | ~1: Body }
-Body --> Split(Y) { GroundH: Ground | ~1: Uppers | RoofH: RoofZone }
-// Party walls: the sides, the full depth, turning the corners.
-PartyIn --> Translate(0, 0, -WallD) Wall
-Post --> Extrude(WallD + 0.05) Mat("TimberDark") I("Post")
-// A fire-wall pier between two shop-houses: plaster standing out of the
-// front, the eaves running on over it.
-FirePier --> Extrude(WallD + 0.3) I("Firewall")
-SkirtWall --> Split(Y) { SkirtH: Namako | ~1: Wall }
-Namako --> Extrude(WallD + 0.03) Mat("Namako") I("Wall")
+Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + 1) Coat
+// A town draws its houses from two seeds: the plaster goes by the plot, or a whole street wears one.
+Coat --> CoatAt((floor(rand(0, 9)) + Frontage / 4 + Storeys * 3 + Depth + Trade * 2) % 9)
+CoatAt(k) --> when(k < 5): Mat("White") Massing
+    | when(k < 7): Mat("Earth") Massing
+    | else: Mat("RedEarth") Massing
+Massing --> Split(Y) { GroundH: Ground | ~1: Uppers | 1: Crown }
 
-// -- 2. The ground storey: a namako skirt, and to each section a door
-// with its lanterns and shops under noren or barred windows --
-Ground --> Comp(Faces) { Front: GroundFrontInset | Back: RearGroundInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-GroundFrontInset --> Split(X) { WallD: NIL | ~1: GroundFrontIn | WallD: NIL }
-GroundFrontIn --> Translate(0, 0, -WallD) Repeat(X, SectionW) { GroundSection }
-GroundSection --> Split(X) { PierW: FirePier | ~1: GroundRun | 2.2: Entry | ~1: GroundRun }
-GroundRun --> when(Trade == 1): Repeat(X, 2.8) { ShopBay } | else: Repeat(X, 2.4) { BarBay }
-ShopBay --> Split(X) { PostW: Post | ~1: ShopUnit }
-ShopUnit --> Split(Y) { PlinthH: Sill | ~1: ShopGlazing | 0.8: Noren | EaveClear: Wall }
-Sill --> Extrude(WallD + 0.05) Mat("Stone") I("Trim")
-Noren --> 40% Mat("Indigo") Cloth | 30% Mat("Madder") Cloth | 30% Mat("Undyed") Cloth
-Cloth --> Extrude(WallD + 0.04) I("Noren")
-BarBay --> Split(X) { ~1: SkirtWall | 1.2: BarCol | ~1: SkirtWall }
-BarCol --> Split(Y) { SkirtH: Namako | ~1: KuraWindow | EaveClear: Wall }
-// A storehouse window: barred lattice between thick plaster jambs.
-KuraWindow --> Split(X) { 0.16: Jamb | ~1: Glazing | 0.16: Jamb }
-Jamb --> Extrude(WallD + 0.1) I("Trim")
-// The door: a sliding plank door up a step, a lantern hung each side.
-Entry --> Split(X) { PostW: LanternPost | ~1: EntryDoor | PostW: LanternPost }
-EntryDoor --> Split(Y) { StepH: Step | 2.2: DoorLeaf | ~1: Wall }
-Step --> Extrude(WallD + 0.3) Mat("Stone") I("Trim")
-DoorLeaf --> Extrude(WallD - 0.12) Mat("Timber") I("Door")
-// A sliver at the post's top carries its lantern, so one post draws both.
-LanternPost --> Split(Y) { ~1: Post | 0.01: LanternSliver }
-LanternSliver --> Translate(-0.17, -1.6, WallD + 0.05) Size(0.52, 0.72, 0) Extrude(0.52)
-    Mat("Lantern") I("Lantern")
-RearGroundInset --> Split(X) { WallD: NIL | ~1: RearGroundIn | WallD: NIL }
-RearGroundIn --> Translate(0, 0, -WallD) Repeat(X, 4.0) { RearBay }
-RearBay --> Split(X) { ~1: SkirtWall | 1.2: RearCol | ~1: SkirtWall }
-RearCol --> Split(Y) { SkirtH: Namako | ~1: Glazing | 0.8: Wall }
+// -- the ground storey: a row of shops or of homes behind close bars, a door to each tower --
+Ground --> Comp(Faces) { Front: GroundFace | Back: RearInset | Left: PartyIn | Right: PartyIn | Top: NIL
+    | Bottom: NIL }
+GroundFace --> Split(Y) { ~1: GroundInset | 0.02: GroundTop }
+GroundTop --> Pent(scope.x, 1.4, 0.7)
+GroundInset --> Split(X) { WallD: NIL | ~1: GroundIn | WallD: NIL }
+GroundIn --> Translate(0, 0, -WallD) Repeat(X, 11.5) { House }
+House --> Split(X) { 0.7: Pier | ~1: Side | 0.2: Post | 2: Entry | 0.2: Post | ~1: Side | 0.7: Pier }
+Entry --> Split(Y) { 2.9: DoorCol | ~1: EntryHead }
+DoorCol --> Split(Y) { 0.5: Step | 2.2: DoorRow | ~1: Beam }
+EntryHead --> Extrude(WallD + 1) Split(Z) { WallD: BareWall | ~1: EntryLamps }
+EntryLamps --> Split(X) { ~1: EntryLamp | ~1: EntryLamp }
+EntryLamp --> Lamp(scope.x / 2, 0 - 0.1, 0.45, 0.22, 0.56, 0.42)
+Side --> when(Trade == 1): Repeat(X, 3) { ShopCell } | else: Repeat(X, 2.8) { HomeCell }
+ShopCell --> Split(X) { ~1: ShopBay(1.05) | 0.14: Post }
+HomeCell --> Split(X) { ~1: HomeBay | 0.14: Post }
+HomeBay --> Split(Y) { 0.5: Sill | 0.45: Boards | ~1: Glazing | 0.1: Beam | 1.15: KoshiHead(1.6) }
+Pier --> Split(Y) { 1.5: PierFoot | ~1: PierTop }
+PierFoot --> Extrude(WallD + 0.34) Mat("Namako") I("Wall")
+PierTop --> Extrude(WallD + 0.3) Mat("Boards") I("Wall")
+RearInset --> Split(X) { WallD: NIL | ~1: RearIn | WallD: NIL }
+RearIn --> Translate(0, 0, -WallD) Repeat(Y, 3.1) { RearStorey }
+RearStorey --> Back(7.2 + (Frontage > 40))
 
-// -- 3. The storehouse storeys: framed barred windows between the fire
-// piers --
-Uppers --> Comp(Faces) { Front: UpperFrontInset | Back: RearUpperInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-UpperFrontInset --> Split(X) { WallD: NIL | ~1: UpperFrontIn | WallD: NIL }
-UpperFrontIn --> Translate(0, 0, -WallD) Repeat(Y, FloorH) { Storey }
-Storey --> Repeat(X, SectionW) { Section }
-Section --> Split(X) { PierW: FirePier | ~1: Run }
-// Each storey on a wainscot of dark boards, the plaster over it.
-Run --> Split(Y) { 0.7: Wainscot | ~1: RunMain }
-Wainscot --> Extrude(WallD + 0.03) Mat("TimberDark") I("Wall")
-RunMain --> Repeat(X, 3.4) { Bay }
-Bay --> Split(X) { ~1: Wall | 1.6: WinCol | ~1: Wall }
-WinCol --> Split(Y) { ~1: KuraWindow | EaveClear: Wall }
-RearUpperInset --> Split(X) { WallD: NIL | ~1: RearUpperIn | WallD: NIL }
-RearUpperIn --> Translate(0, 0, -WallD) Repeat(Y, FloorH) { RearStorey }
-RearStorey --> Repeat(X, 4.0) { RearUpperBay }
-RearUpperBay --> Split(X) { ~1: Wall | 1.1: RearUpperWindow | ~1: Wall }
-RearUpperWindow --> Split(Y) { 0.8: Wall | 1.3: Glazing | ~1: Wall }
+// -- the upper storeys: an eave over every third, balconies under the eaves, piers between the towers --
+Uppers --> Comp(Faces) { Front: UpperFace | Back: RearInset | Left: PartyIn | Right: PartyIn | Top: NIL
+    | Bottom: NIL }
+UpperFace --> Repeat(Y, FloorH) { Storey }
+Storey --> when((split.n - 1 - split.i) % 3 == 0): Split(Y) { 0.02: StoreyFoot | ~1: StoreyInset }
+    | when((split.n - 1 - split.i) % 3 == 1): Split(Y) { ~1: StoreyInset | 0.02: MidTop } | else: StoreyInset
+StoreyFoot --> Balcony(0.95)
+MidTop --> Pent(scope.x, 1.3, 0.64)
+StoreyInset --> Split(X) { WallD: NIL | ~1: StoreyIn | WallD: NIL }
+StoreyIn --> Translate(0, 0, -WallD) Repeat(X, 11.5) { Tower }
+Tower --> Split(X) { 0.7: PierTop | ~1: Bays | 0.7: PierTop }
+Bays --> Split(Y) { ~1: BayRow | 0.16: Beam }
+BayRow --> Repeat(X, 3.3) { Bay }
+Bay --> Split(X) { ~1: Wall | 2: BayWin | 0.2: Post }
+BayWin --> Split(Y) { 0.8: Boards | ~1: Glazing | 0.75: Head }
 
-// -- 4. The front layer: a tiled pent eave over every storey --
-FrontLayer --> Split(Y) { GroundH: Eave | ~1: UpperEaves | RoofH: NIL }
-UpperEaves --> Repeat(Y, FloorH) { Eave }
-// The eave: a shed of tiles from a sliver of the storey's top, its high
-// edge at the wall, a timber fascia under its low one.
-Eave --> Translate(0, scope.y - EaveDrop, -EaveOut) Size(scope.x, 0.2, EaveOut + 0.01)
-    Roof(Shed, 25, overhang=0, fascia=0.14) { Slope: EaveTiles | Fascia: EaveFascia
-    | GableEnd: EaveEnd | Back: NIL }
-EaveTiles --> Mat("Tile") I("Eave")
-EaveFascia --> Mat("TimberDark") I("Fascia")
-EaveEnd --> Mat("TimberDark") I("Eave")
-
-// -- 5. The roof: a long tiled gable along the street, its ends the party
-// walls --
-RoofZone --> Roof(Gable, 28, overhang=0, ridge=X) { Slope: Tiles | GableEnd: Gable }
-Tiles --> Mat("Tile") I("Roof")
-Gable --> I("Wall")
+// -- the roof: a ridge along the street, and a great gable over every tower --
+Crown --> Comp(Faces) { Front: CrownFront(scope.x, Depth / 2 + Over) | Back: CrownBack(scope.x, Depth / 2 + Over)
+    | Left: CrownEnd(Depth / 2 + Over) | Right: CrownEnd(Depth / 2 + Over) | Top: NIL | Bottom: NIL }
+CrownFront(w, d) --> Size(2, 1, 1) Split(X) { 1: RoofFront(w, d, 0.62 * d) | 1: Gables(w, d) }
+Gables(w, d) --> Translate(WallD - 1, -0.36, 0) Size(w - 2 * WallD, 1, 1) Repeat(X, 11.5) { TowerGable(d) }
+TowerGable(d) --> Gable(scope.x / 2, 3.5, 3, Over + 0.2 - d, 0.85, 0, 3)
+CrownBack(w, d) --> Slope(w, Over, d, 0.62 * d)
+CrownEnd(d) --> RoofEnd(d, 0.62 * d)

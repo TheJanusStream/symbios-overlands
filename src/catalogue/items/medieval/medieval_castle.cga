@@ -1,0 +1,208 @@
+// The castle's grammar, one statement after another; a line that begins
+// indented goes on with the one before it.
+//
+// Everything is laid out from the middle of the lot. A rule that draws
+// several things over one place splits a row one metre a part and moves each
+// part back by its number (`Translate(-split.i, 0, 0)`). Y is up, the front
+// is -Z, and a round part is a box of the mesh `Tower`, `Ring` or `Cone`.
+
+const Court = 0.34
+const WallH = 8.4
+const Out = 31.5
+
+// ---- 1. The castle: ground, ring wall, gate, keep, halls, garden
+Lot --> Translate(37.5, 0, 37.5) Size(8, 1, 1) Split(X) { 1: Ground | 1: Ring | 1: Gate | 1: Keep
+    | 1: WestHall | 1: EastRange | 1: Garden | 1: Chapel }
+
+Ground --> Translate(-split.i, 0, 0) Size(6, 1, 1) Split(X) { 1: Lawn | 1: Path(-2.6, -37.4, 5.2, 34.4)
+    | 1: Path(-15, -4.6, 30, 5.6) | 1: Path(17, -20, 4, 40) | 1: Path(-21, -20, 4, 40) | 1: Verge }
+Lawn --> Translate(-split.i - 31, 0, -31) Size(62, Court, 62) Mat("Turf") I("Floor")
+Verge --> Translate(-split.i - 38.3, 0, -38.3) Size(76.6, 0.24, 76.6) Mat("Paving") I("Floor")
+Path(x, z, w, d) --> Translate(x - split.i, 0, z) Size(w, Court + 0.05 + 0.012 * split.i, d) Mat("Paving") I("Floor")
+
+// ---- 2. The ring wall: four sides, eight towers of unequal height
+Ring --> Translate(-split.i, 0, 0) Size(13, 1, 1) Split(X) { 1: FrontWall(-1) | 1: FrontWall(1)
+    | 1: SideWall(0.7071068, 0.7071068) | 1: SideWall(0, 1) | 1: SideWall(0.7071068, -0.7071068)
+    | 1: T(-Out, -Out, 3.5, 13.5, 9.5, 1) | 1: T(Out, -Out, 3.5, 15.5, 10.5, 0)
+    | 1: T(-Out, Out, 3.5, 14.5, 10, 0) | 1: T(Out, Out, 3.5, 12.5, 9, 1)
+    | 1: T(-Out, 1, 2.7, 11.5, 7.5, 0) | 1: T(Out, -4, 2.7, 12.5, 8, 0)
+    | 1: T(-11, Out, 2.7, 11.5, 7.5, 0) | 1: T(12, Out, 2.7, 13, 8, 1) }
+FrontWall(e) --> Translate(e * 19.2 - split.i, 0, -Out) Curtain(21.5, 3)
+SideWall(w, y) --> Translate(-split.i, 0, 0) Rotate(w, 0, y, 0) Translate(0, 0, -Out) Curtain(60, 9)
+Curtain(l, n) --> Size(6, 1, 1) Split(X) { 1: CurtainBody(l) | 1: CurtainFoot(l) | 1: CurtainCorbels(l)
+    | 1: CurtainWalk(l) | 1: CurtainTeeth(l) | 1: CurtainSlits(l, n) }
+CurtainBody(l) --> Translate(-split.i - l / 2, 0, -1) Size(l, WallH, 2) Mat("Lime") I("Wall")
+CurtainFoot(l) --> Translate(-split.i - l / 2, 0, -1.35) Size(l, 1.6, 2.6) Mat("Stone") I("Wall")
+CurtainCorbels(l) --> Translate(-split.i - l / 2, WallH - 0.78, -1.45) Size(l, 0.75, 0.6) Mat("Trim")
+    Repeat(X, 1.15) { Corbel }
+Corbel --> Split(X) { ~1: NIL | ~1: CorbelBit | ~1: NIL }
+CorbelBit --> Split(Y) { ~1: CorbelLow | ~1: CorbelTop }
+CorbelLow --> Translate(0, 0, 0.22) Size(scope.x, scope.y, 0.38) I("Trim")
+CorbelTop --> I("Trim")
+CurtainWalk(l) --> Translate(-split.i - l / 2, WallH, -1.55) Size(l, 0.95, 0.55) Mat("Lime") I("Wall")
+CurtainTeeth(l) --> Translate(-split.i - l / 2, WallH + 0.94, -1.53) Size(l, 1.15, 0.51) Repeat(X, 2.3) { ToothSlot }
+ToothSlot --> Split(X) { ~1: NIL | ~1.5: Tooth | ~1: NIL }
+Tooth --> Split(Y) { ~1: ToothBody | 0.16: ToothCap }
+ToothBody --> Mat("Lime") I("Merlon")
+ToothCap --> Translate(-0.07, 0, -0.07) Size(scope.x + 0.14, 0.16, scope.z + 0.14) Mat("Trim") I("Trim")
+CurtainSlits(l, n) --> Translate(-split.i - l / 2, 3.4, -1.06) Size(l, 1.5, 0.3) Repeat(X, l / n) { SlitSlot }
+SlitSlot --> Split(X) { ~1: NIL | 0.62: SlitFrame | ~1: NIL }
+SlitFrame --> Split(Z) { ~1: SlitDark | 0.04: NIL }
+SlitDark --> Size(2, scope.y, scope.z) Split(X) { 1: SlitStone | 1: SlitHole }
+SlitStone --> Size(0.62, scope.y, scope.z) Mat("Trim") I("Trim")
+SlitHole --> Translate(-0.79, 0.2, -0.03) Size(0.2, scope.y - 0.4, 0.2) Mat("Dark") I("Slit")
+
+// ---- 3. A round tower: r wide, h high to its gallery, a cone of k; o is 1 for a gallery of oak
+T(x, z, r, h, k, o) --> Translate(x - split.i, 0, z) TowerOf(r, h, k, o)
+TowerOf(r, h, k, o) --> Size(8, 1, 1) Split(X) { 1: Shaft(r, h) | 1: FootA(r) | 1: FootB(r) | 1: Collar(r, h)
+    | 1: Gallery(r, h, o) | 1: Slots(r, h) | 1: Spire(r + 1.15, h + 2.15, k) | 1: TowerLights(r, h) }
+Shaft(r, h) --> Translate(-split.i - r, 0, -r) Size(2 * r, h + 0.6, 2 * r) Mat("Lime") I("Tower")
+FootA(r) --> Translate(-split.i - r * 1.24, 0, -r * 1.24) Size(2.48 * r, 3.4, 2.48 * r) Taper(0.186) Mat("Stone") I("Tower")
+FootB(r) --> Translate(-split.i - r - 0.12, 3.3, -r - 0.12) Size(2 * r + 0.24, 0.26, 2 * r + 0.24) Mat("Trim") I("Ring")
+Collar(r, h) --> Translate(-split.i, h - 0.9, 0) Size(1, 0.9, 1) Split(Y) { ~1: CollarRing(r + 0.26) | ~1.2: CollarRing(r + 0.64) }
+CollarRing(q) --> Translate(-q, 0, -q) Size(2 * q, scope.y, 2 * q) Mat("Trim") I("Ring")
+Gallery(r, h, o) --> Translate(-split.i - r - 0.6, h, -r - 0.6) Size(2 * r + 1.2, 2.2, 2 * r + 1.2)
+    GalleryOf(o)
+GalleryOf(o) --> when(o == 1): Mat("Planks") I("Tower") | else: Mat("Lime") I("Tower")
+Slots(r, h) --> Translate(-split.i, h + 0.65, 0) Size(8, 1, 1) Split(X) { 1: Slot(1, 0, r) | 1: Slot(0.9238795, 0.3826834, r)
+    | 1: Slot(0.7071068, 0.7071068, r) | 1: Slot(0.3826834, 0.9238795, r) | 1: Slot(0, 1, r)
+    | 1: Slot(0.3826834, -0.9238795, r) | 1: Slot(0.7071068, -0.7071068, r) | 1: Slot(0.9238795, -0.3826834, r) }
+Slot(w, y, r) --> Translate(-split.i, 0, 0) Rotate(w, 0, y, 0) Translate(-0.17, 0, -r - 0.64) Size(0.34, 0.95, 0.3) Mat("Dark") I("Slit")
+TowerLights(r, h) --> Translate(-split.i, h * 0.62, 0) Size(4, 1, 1) Split(X) { 1: TowerLight(1, 0, r) | 1: TowerLight(0, 1, r)
+    | 1: TowerLight(0.8191520, 0.5735764, r) | 1: TowerLight(0.8191520, -0.5735764, r) }
+TowerLight(w, y, r) --> Translate(-split.i, 0, 0) Rotate(w, 0, y, 0) Translate(-0.55, 0, -r - 0.13) Size(1.1, 2.1, 0.4) MayLight
+MayLight --> 62% Light | 38% NIL
+
+// a cone k high over eaves of q: a skirt, the cone, a gilded ball and point
+Spire(q, y, k) --> Translate(-split.i, y, 0) Size(4, 1, 1) Split(X) { 1: Skirt(q, k) | 1: Cone(q, k)
+    | 1: Ball(k) | 1: Needle(k) }
+Skirt(q, k) --> Translate(-split.i - q, 0, -q) Size(2 * q, k * 0.09, 2 * q) Taper(0.17) Mat("Slate") I("Cone")
+Cone(q, k) --> Translate(-split.i - q * 0.86, k * 0.075, -q * 0.86) Size(1.72 * q, k * 0.925, 1.72 * q) Taper(0.985) Mat("Slate") I("Cone")
+Ball(k) --> Translate(-split.i - 0.27, k * 1.0, -0.27) Size(0.54, 0.42, 0.54) Split(Y) { ~1: BallLow | ~1: BallTop }
+BallLow --> Translate(0, 0.21, 0.54) Rotate(0, 1, 0, 0) Taper(0.5) Mat("Gold") I("Ring")
+BallTop --> Taper(0.5) Mat("Gold") I("Ring")
+Needle(k) --> Translate(-split.i - 0.1, k + 0.4, -0.1) Size(0.2, 1.3, 0.2) Taper(0.95) Mat("Gold") I("Ring")
+
+// ---- 4. A window: a stone frame, two lights that glow from dusk, a little gable over it
+Light --> Size(4, scope.y, scope.z) Split(X) { 1: LightFrame | 1: LightPane | 1: LightBars | 1: LightHood }
+LightFrame --> Size(1.1, scope.y, 0.3) Translate(0, 0, 0.1) Mat("Trim") I("Trim")
+LightPane --> Translate(-0.84, 0.16, 0.04) Size(0.78, scope.y - 0.32, 0.2) Mat("Lit") I("Pane")
+LightBars --> Translate(-2, 0, 0) Size(2, scope.y, 0.2) Split(X) { 1: BarUp | 1: BarAcross }
+BarUp --> Translate(0.51, 0.1, 0) Size(0.08, scope.y - 0.2, 0.2) Mat("Trim") I("Trim")
+BarAcross --> Translate(-0.9, scope.y * 0.58, 0.01) Size(0.9, 0.08, 0.2) Mat("Trim") I("Trim")
+LightHood --> Translate(-3.12, scope.y - 0.05, -0.05) Size(1.34, 0.24, 0.4) Mat("Trim") I("Trim")
+
+// ---- 5. A body with a roof: walls, a foot, a cornice, rows of windows on all four sides, a steep hip
+Body(x, z, w, d, h, a) --> Translate(x - split.i - w / 2, 0, z - d / 2) Size(w, h, d) BodyOf(w, a)
+BodyOf(w, a) --> Split(X) { ~1: BodyBox(w) | ~1: BodyFoot(w) | ~1: BodyTop(w) | ~1: BodyRoof(w, a) | ~1: BodyFaces(w) }
+BodyBox(w) --> Size(w, scope.y, scope.z) Mat("Lime") I("Wall")
+BodyFoot(w) --> Translate(-w * 0.2 - 0.25, 0, -0.25) Size(w + 0.5, 1.9, scope.z + 0.5) Mat("Stone") I("Wall")
+BodyTop(w) --> Translate(-w * 0.4 - 0.3, scope.y - 0.35, -0.3) Size(w + 0.6, 0.5, scope.z + 0.6) Mat("Trim") I("Trim")
+BodyRoof(w, a) --> Translate(-w * 0.6 - 0.45, scope.y + 0.14, -0.45) Size(w + 0.9, 0, scope.z + 0.9)
+    Roof(Hip, a) { Slope: SlateSlope }
+SlateSlope --> Translate(0, 0, -0.12) Extrude(0.22) Mat("Slate") I("Roof")
+BodyFaces(w) --> Translate(-w * 0.8, 0, 0) Size(w, scope.y, scope.z) Comp(Faces) { Side: Storeys | _: NIL }
+Storeys --> Split(Y) { 2.6: NIL | { ~5.2: Storey }* | 0.6: NIL }
+Storey --> Split(Y) { ~1: LightRow | 0.2: Course | 0.5: NIL }
+Course --> Extrude(0.12) Mat("Trim") I("Trim")
+LightRow --> Split(X) { 2.6: NIL | { ~3.4: LightBay }* | 2.6: NIL }
+LightBay --> Split(X) { ~1: NIL | 1.1: LightCol | ~1: NIL }
+LightCol --> Split(Y) { ~1: NIL | 2.3: Facing | ~1.4: NIL }
+Facing --> Translate(1.1, 0, 0.3) Rotate(0, 0, 1, 0) Size(1.1, scope.y, 0.4) Light
+
+// a tall window that breaks through an eave, under a gable of slate; its face looks to -Z
+Lucarne(x, y, z) --> Translate(x - split.i, y, z) Size(5, 1, 1) Split(X) { 1: LucBox | 1: LucGable | 1: LucRoof(1) | 1: LucRoof(-1) | 1: LucLight }
+LucBox --> Translate(-split.i - 1.05, 0, 0) Size(2.1, 3.4, 3.6) Mat("Lime") I("Trim")
+LucGable --> Translate(-split.i - 1.05, 3.38, 0.05) Size(2.1, 0, 3.4) Roof(Gable, height=2.7, ridge=Z) { Slope: NIL | GableEnd: LucStone }
+LucStone --> Mat("Lime") I("Gable")
+LucRoof(e) --> Translate(-split.i, 6.2, -0.25 + 0.012 * e) Rotate(0.9510565, 0, 0, e * 0.3090170) Translate(-0.09, -3.55, 0) Size(0.18, 3.6, 4) Mat("Slate") I("Trim")
+LucLight --> Translate(-split.i - 0.55, 0.7, -0.14) Size(1.1, 2.5, 0.4) Light
+
+// ---- 6. The keep: a great house between four towers, a stair tower before it with the tallest cone
+Keep --> Translate(-split.i, 0, 11) Size(14, 1, 1) Split(X) { 1: Body(0, 0, 21, 14.5, 19, 62)
+    | 1: T(-10.5, -7.2, 3.1, 23, 13, 0) | 1: T(10.5, -7.2, 3.1, 19.5, 11.5, 1)
+    | 1: T(-10.5, 7.2, 3.1, 18.5, 11, 1) | 1: T(10.5, 7.2, 3.1, 26, 14, 0)
+    | 1: T(0, -8.2, 2.3, 27.5, 14.5, 0) | 1: KeepDoor
+    | 1: Lucarne(-5.2, 16.4, -7.7) | 1: Lucarne(5.2, 16.4, -7.7)
+    | 1: LucarneBack(-5.2) | 1: LucarneBack(0) | 1: LucarneBack(5.2) | 1: KeepCrest | 1: Body(0, 12, 11, 11, 11.5, 58) }
+LucarneBack(x) --> Translate(x - split.i, 16.4, 7.7) Rotate(0, 0, 1, 0) Size(1, 1, 1) Split(X) { 1: Lucarne(0, 0, 0) }
+KeepCrest --> Translate(-split.i - 3.3, 33.5, -0.1) Size(6.6, 1.4, 0.2) Mat("Gold") Repeat(X, 0.66) { Crest }
+Crest --> Split(X) { ~1: NIL | ~1.2: CrestLeaf | ~1: NIL }
+CrestLeaf --> Taper(0.9) I("Trim")
+KeepDoor --> Translate(-split.i, 0, -10.75) Size(5, 1, 1) Split(X) { 1: StairOf(5.6, 0.2, 2.9) | 1: StairOf(4.8, 0.4, 2.1)
+    | 1: StairOf(4, 0.6, 1.3) | 1: DoorStone | 1: DoorLeaf }
+StairOf(w, h, d) --> Translate(-split.i - w / 2, 0, -d) Size(w, Court + h, d + 0.8) Mat("Trim") I("Floor")
+DoorStone --> Translate(-split.i - 1.5, 0, -0.1) Size(3, 5.1, 1.2) Mat("Trim") I("Wall")
+DoorLeaf --> Translate(-split.i - 0.95, Court + 0.6, -0.16) Size(1.9, 3.4, 0.4) Mat("Red") I("Gate")
+
+// ---- 7. The gate: a passage between two towers, a chamber over it under a steep roof
+Gate --> Translate(-split.i, 0, -Out - 0.5) Size(9, 1, 1) Split(X) { 1: GateSide(-1) | 1: GateSide(1) | 1: GateHead
+    | 1: GateRoof | 1: T(-6.2, 0, 3.2, 14.6, 10, 0) | 1: T(6.2, 0, 3.2, 14.6, 10, 0) | 1: Grate | 1: GateLights | 1: GateArch }
+GateSide(e) --> Translate(e * 3.6 - 1.2 - split.i, 0, -2.6) Size(2.4, 6, 7) Mat("Lime") I("Wall")
+GateHead --> Translate(-split.i - 4.8, 6, -2.6) Size(9.6, 7.4, 7) Mat("Lime") I("Wall")
+GateRoof --> Translate(-split.i - 5, 13.4, -3) Size(10, 0, 7.8) Roof(Hip, 60) { Slope: SlateSlope }
+GateArch --> Translate(-split.i, 0, 0) Size(3, 1, 1) Split(X) { 1: ArchLeg(-1) | 1: ArchLeg(1) | 1: ArchTop }
+ArchLeg(e) --> Translate(e * 2.65 - 0.42 - split.i, 0, -2.85) Size(0.84, 6, 0.5) Mat("Stone") I("Trim")
+ArchTop --> Translate(-split.i - 3.15, 5.75, -2.9) Size(6.3, 0.9, 0.6) Mat("Trim") I("Trim")
+Grate --> Translate(-split.i - 2.4, 4.3, -1.6) Size(4.8, 1.9, 0.16) Mat("Iron") Split(X) { ~1: Bar | { ~2.6: NIL | ~1: Bar }* }
+Bar --> I("Trim")
+GateLights --> Translate(-split.i - 4, 8.2, -2.74) Size(8, 2.3, 0.4) Repeat(X, 4) { GateLight }
+GateLight --> Split(X) { ~1: NIL | 1.1: Light | ~1: NIL }
+
+// ---- 8. A white hall down the west side; a range of oak and daub under red tiles down the east
+WestHall --> Translate(-split.i - 24.4, 0, -10) Size(3, 1, 1) Split(X) { 1: Body(0, 0, 10, 24, 9.4, 58)
+    | 1: T(5, -12, 1.9, 13, 8.5, 0) | 1: T(5, 12, 1.7, 11, 7, 0) }
+EastRange --> Translate(-split.i + 24.6, 0, 11) Size(3, 1, 1) Split(X) { 1: Lodging(0, -1, 9.4, 27, 5.2) | 1: Stack(1.5, -9) | 1: Stack(-1.5, 6) }
+Lodging(x, z, w, d, h) --> Translate(x - split.i - w / 2, 0, z - d / 2) Size(w, 2 * h, d) Split(X) { ~1: LodgeLow(w, h) | ~1: LodgeHigh(w, h)
+    | ~1: LodgeRoof(w) | ~1: LodgeBeam(w, h) }
+LodgeLow(w, h) --> Size(w, h, scope.z) Mat("Stone") I("Wall")
+LodgeBeam(w, h) --> Translate(-w * 0.75 - 0.55, h - 0.2, -0.55) Size(w + 1.1, 0.34, scope.z + 1.1) Mat("Oak") I("Trim")
+LodgeHigh(w, h) --> Translate(-w * 0.25 - 0.4, h, -0.4) Size(w + 0.8, h, scope.z + 0.8) Split(X) { ~1: LodgeBox(w + 0.8) | ~1: LodgeFaces(w + 0.8) }
+LodgeBox(w) --> Size(w, scope.y, scope.z) Mat("Cream") I("Wall")
+LodgeFaces(w) --> Translate(-w / 2, 0, 0) Size(w, scope.y, scope.z) Comp(Faces) { Side: Frame | _: NIL }
+Frame --> Split(X) { 0.34: Post | { ~2.5: FrameBay | 0.28: Post }* }
+Post --> Extrude(0.16) Mat("Oak") I("Trim")
+FrameBay --> Split(Y) { 0.3: Rail | 1.3: Brace | 0.24: Rail | ~1: FrameTop | 0.36: Rail }
+Rail --> Extrude(0.12) Mat("Oak") I("Trim")
+Brace --> 50% BraceA | 50% NIL
+BraceA --> Split(X) { ~1: NIL | 0.26: Rail | ~1: NIL }
+FrameTop --> 60% FrameLight | 40% NIL
+FrameLight --> Split(X) { ~1: NIL | 1.1: LightTall | ~1: NIL }
+LightTall --> Split(Y) { ~1: NIL | 2.1: Facing | ~1: NIL }
+LodgeRoof(w) --> Translate(-w * 0.5 - 1, scope.y - 0.05, -1) Size(w + 2, 0, scope.z + 2) Roof(Jerkinhead, 54, tier=0.35) { Slope: TileSlope
+    | HipEnd: TileSlope | GableEnd: Pediment }
+TileSlope --> Translate(0, 0, -0.12) Extrude(0.22) Mat("Tile") I("Roof")
+Pediment --> Translate(0, 0, -0.75) Mat("Cream") I("Gable")
+Stack(x, z) --> Translate(x - split.i - 0.75, 9, z - 0.6) Size(1.5, 9.4, 1.2) Split(Y) { ~1: StackBody | 0.3: StackCap | 0.8: Pots }
+StackBody --> Mat("Stone") I("Wall")
+StackCap --> Translate(-0.14, 0, -0.14) Size(1.78, 0.3, 1.48) Mat("Trim") I("Trim")
+Pots --> Split(X) { ~1: Pot | ~1: Pot }
+Pot --> Size(0.52, scope.y, 0.52) Center(XZ) Mat("Tile") I("Ring")
+
+// ---- 9. A chapel in the west corner behind the hall
+Chapel --> Translate(-split.i - 22, 0, 18.5) Size(3, 1, 1) Split(X) { 1: Body(0, 0, 9, 15, 8.6, 64) | 1: T(4.8, -7.4, 1.8, 14.5, 11, 0) | 1: Buttresses }
+Buttresses --> Translate(-split.i + 4.4, 0, -6.535) Size(1.3, 6.8, 13.07) Mat("Lime") Repeat(Z, 3.267) { ButtressSlot }
+ButtressSlot --> Split(Z) { ~1: NIL | 0.8: Buttress | ~1: NIL }
+Buttress --> I("Wall")
+
+// ---- 10. The garden before the keep: four beds with clipped hedges and round trees about a fountain
+Garden --> Translate(-split.i, 0, -14.5) Size(6, 1, 1) Split(X) { 1: Bed(-9.4, -4.8) | 1: Bed(9.4, -4.8) | 1: Bed(-9.4, 4.4) | 1: Bed(9.4, 4.4)
+    | 1: Fountain(-2.6) | 1: Cross }
+Cross --> Translate(-split.i - 15, 0, -1.3) Size(30, Court + 0.045, 2.2) Mat("Paving") I("Floor")
+Bed(x, z) --> Translate(x - split.i - 5, Court - 0.02, z - 2.9) Size(10, 1, 5.8) Split(X) { ~1: HedgeRing | ~1: BedRows | ~1: Trees }
+HedgeRing --> Size(10, 0.62, 5.8) Split(Z) { 0.5: Hedge | ~1: HedgeSides | 0.5: Hedge }
+HedgeSides --> Split(X) { 0.5: Hedge | ~1: NIL | 0.5: Hedge }
+Hedge --> Mat("Leaf") I("Hedge")
+BedRows --> Translate(-3.333, 0, 0) Size(10, 0.34, 5.8) Split(Z) { 1: NIL | { ~0.62: FlowerRow | ~0.62: NIL }* | 1: NIL }
+FlowerRow --> Split(X) { 1: NIL | ~1: Flowers | 1: NIL }
+Flowers --> 34% Mat("Red") I("Hedge") | 33% Mat("Gold") I("Hedge") | 33% Mat("Blue") I("Hedge")
+Trees --> Translate(-6.667, 0, 0) Size(10, 1, 5.8) Split(X) { 1.6: TreePair | ~1: NIL | 1.6: TreePair }
+TreePair --> Split(Z) { 1.6: Tree | ~1: NIL | 1.6: Tree }
+Tree --> Size(2, 1, 1) Split(X) { 1: Trunk | 1: Crown }
+Trunk --> Translate(0.72, 0, 0.72) Size(0.16, 1.5, 0.16) Mat("Oak") I("Trim")
+Crown --> Translate(-1, 1.2, 0) Size(1.6, 2.5, 1.6) Taper(0.86) Mat("Leaf") I("Cone")
+Fountain(z) --> Translate(-split.i, 0, 1.0) Size(6, 1, 1) Split(X) { 1: Basin(2.1, 0, 0.8, 0) | 1: Pool(1.8, 0.75) | 1: Basin(0.3, 0.7, 1.5, 0)
+    | 1: Basin(0.95, 2.1, 0.25, 0) | 1: Pool(0.8, 2.3) | 1: Jet }
+Basin(q, y, h, t) --> Translate(-split.i - q, y + Court, -q) Size(2 * q, h, 2 * q) Mat("Trim") I("Ring")
+Pool(q, y) --> Translate(-split.i - q, y + Court, -q) Size(2 * q, 0.08, 2 * q) Mat("Water") I("Ring")
+Jet --> Translate(-split.i - 0.16, 2.3 + Court, -0.16) Size(0.32, 1.1, 0.32) Taper(0.8) Mat("Gold") I("Ring")

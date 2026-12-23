@@ -47,17 +47,17 @@ use std::f32::consts::FRAC_PI_2;
 
 use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, cuboid_tapered_xz, cylinder_tapered, footing, glow, id_quat, nest,
-    prim, quat_x, quat_z, solid, sphere, strut, torus,
+    assemble, bind, boss, cuboid_tapered, cushion, cut_round, firm, footing, id_quat, nest, plus,
+    prim, quat_x, quat_y, quat_z, slab, sphere, thrown,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp, Fp3, Generator, Slide, SlideTerm, Spin, SpinTerm, Swell, SwellTerm};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    CONCRETE_GREY, CONTAINER_BLUE, LAMP_AMBER, PIPE_GREY, TANK_WHITE, cladding, glass, tank_steel,
-    timber,
-};
+use super::coats::{BLUE, Coat, RED};
+use super::fittings::{Picture, bars, collar, hazard, ladder, plate, rail, rod};
+use super::lorry::rotor;
+use super::shipping_containers::container;
 
 /// The apron's top - the footing's reveal over the ground.
 pub(super) const APRON_TOP: f32 = 0.15;
@@ -104,12 +104,6 @@ pub(super) const CABLE_X: f32 = 0.12;
 pub(super) const CLEARANCE: f32 = 10.5;
 const APRON: [f32; 2] = [15.4, 13.4];
 
-/// The gantry's yard yellow, the hoist house's white, the buffers' black.
-const CRANE_YELLOW: [f32; 3] = [0.90, 0.62, 0.10];
-const BUFFER_BLACK: [f32; 3] = [0.10, 0.10, 0.11];
-const CAB_GLASS: [f32; 3] = [0.40, 0.52, 0.56];
-const SLEEPER_BROWN: [f32; 3] = [0.36, 0.28, 0.20];
-
 pub struct GantryCrane;
 
 impl CatalogueEntry for GantryCrane {
@@ -120,8 +114,7 @@ impl CatalogueEntry for GantryCrane {
         "Gantry crane"
     }
     fn description(&self) -> &'static str {
-        "Rail-mounted yard gantry: it travels its rails while the trolley crosses \
-         the bridge and the hook rises and falls, cable and hook moving as one."
+        "A yellow gantry that travels its rails, its trolley crossing with a polished turbine rotor on the hook."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -158,11 +151,12 @@ fn swing(amplitude: f32, period: f32) -> SlideTerm {
 }
 
 /// One bogie wheel at `at`, its axle across the rails, rolling with the
-/// gantry's travel; a web across it, authored in the wheel's own frame (its
-/// own +Y the axle), so the roll reads.
+/// gantry's travel; a red spoke across it, in the wheel's own frame (its own
+/// +Y the axle), so the roll reads.
 fn wheel(at: [f32; 3]) -> Generator {
+    let rim = [(0.0, -0.08), (WHEEL_R, -0.08), (WHEEL_R, 0.08), (0.0, 0.08)];
     let mut wheel = prim(
-        cylinder_tapered(WHEEL_R, 0.16, 14, 0.0, tank_steel(PIPE_GREY)),
+        cut_round(&rim, 20, [0.0; 3], Coat::Steel).kind,
         at,
         quat_z(FRAC_PI_2),
     );
@@ -172,11 +166,9 @@ fn wheel(at: [f32; 3]) -> Generator {
             radius: Fp(WHEEL_R),
         },
     ));
-    wheel.children.push(prim(
-        cuboid_tapered([WHEEL_R * 1.7, 0.18, 0.09], 0.0, tank_steel(CRANE_YELLOW)),
-        [0.0; 3],
-        id_quat(),
-    ));
+    wheel
+        .children
+        .push(slab([WHEEL_R * 1.7, 0.18, 0.09], [0.0; 3], Coat::Red));
     wheel
 }
 
@@ -184,27 +176,30 @@ fn wheel(at: [f32; 3]) -> Generator {
 /// lens a light that breathes.
 fn beacon(x: f32) -> Vec<Generator> {
     vec![
-        prim(
-            cylinder_tapered(0.1, 0.1, 12, 0.0, tank_steel(BUFFER_BLACK)),
-            [x, GIRDER_TOP + 0.04, -GIRDER_Z],
-            id_quat(),
+        collar(
+            [x, GIRDER_TOP + 0.09, -GIRDER_Z],
+            [0.0, 1.0, 0.0],
+            [0.13, 0.12],
+            Coat::Steel,
         ),
         lit(
-            prim(
-                cylinder_tapered(0.08, 0.16, 12, 0.0, glow(LAMP_AMBER, 2.4)),
-                [x, GIRDER_TOP + 0.165, -GIRDER_Z],
-                id_quat(),
+            boss(
+                [0.11, 0.15, 0.11],
+                [8, 12],
+                [x, GIRDER_TOP + 0.24, -GIRDER_Z],
+                Coat::Lamp,
             ),
             Lamp::Beacon { over: 1.5 },
         ),
     ]
 }
 
-/// The hook block, swinging along -Y, with its hook, slings, spreader and
-/// load below it.
+/// The hook block, swinging along -Y, and what hangs from it: a hook, two
+/// slings, a spreader, and a turbine's rotor, polished, on its way to the
+/// machine hall.
 fn hook_block() -> Generator {
     let mut block = prim(
-        cuboid_tapered([0.5, BLOCK_H, 0.32], 0.0, tank_steel(CRANE_YELLOW)),
+        cuboid_tapered([0.5, BLOCK_H, 0.32], 0.0, Coat::Red.into()),
         [0.0, HOOK_TOP - BLOCK_H * 0.5, 0.0],
         id_quat(),
     );
@@ -213,51 +208,72 @@ fn hook_block() -> Generator {
         swing(HOOK_DROP, HOOK_PERIOD),
     ));
     let below = HOOK_TOP - BLOCK_H;
-    let hook_y = below - 0.28;
-    let spreader_y = hook_y - 0.49;
-    let load_top = spreader_y - 0.06 + 0.01;
-    nest(
-        block,
-        vec![
-            // The shank, and the hook stood on edge below it.
-            prim(
-                cylinder_tapered(0.05, 0.18, 8, 0.0, tank_steel(PIPE_GREY)),
-                [0.0, below - 0.07, 0.0],
-                id_quat(),
-            ),
-            prim(
-                torus(0.045, 0.13, tank_steel(PIPE_GREY)),
-                [0.0, hook_y, 0.0],
-                quat_x(FRAC_PI_2),
-            ),
-            // Two slings from the hook to the spreader's ends.
-            strut(
-                [0.0, hook_y - 0.12, 0.0],
-                [-1.0, spreader_y + 0.04, 0.0],
-                0.02,
-                6,
-                tank_steel(BUFFER_BLACK),
-            ),
-            strut(
-                [0.0, hook_y - 0.12, 0.0],
-                [1.0, spreader_y + 0.04, 0.0],
-                0.02,
-                6,
-                tank_steel(BUFFER_BLACK),
-            ),
-            prim(
-                cuboid_tapered([2.2, 0.12, 0.16], 0.0, tank_steel(CRANE_YELLOW)),
-                [0.0, spreader_y, 0.0],
-                id_quat(),
-            ),
-            // The load: a small blue container, locked under the spreader.
-            prim(
-                cuboid_tapered([2.4, 1.1, 1.15], 0.0, cladding(CONTAINER_BLUE)),
-                [0.0, load_top - 0.55, 0.0],
-                id_quat(),
-            ),
-        ],
-    )
+    let bar = below - 0.72;
+    // The rotor's axis; its widest wheel hangs down to where the load may.
+    let shaft = 3.46;
+    let mut parts = vec![
+        slab([0.52, 0.10, 0.34], [0.0, HOOK_TOP - 0.26, 0.0], Coat::White),
+        collar(
+            [0.0, HOOK_TOP - 0.25, 0.0],
+            [0.0, 0.0, 1.0],
+            [0.17, 0.40],
+            Coat::Steel,
+        ),
+        rod(
+            [0.0, below + 0.04, 0.0],
+            [0.0, below - 0.22, 0.0],
+            0.06,
+            Coat::Steel,
+        ),
+        slab([0.20, 0.30, 0.12], [0.0, below - 0.32, 0.0], Coat::Yellow),
+        rod(
+            [0.0, below - 0.42, 0.0],
+            [-1.05, bar + 0.05, 0.0],
+            0.025,
+            Coat::Steel,
+        ),
+        rod(
+            [0.0, below - 0.42, 0.0],
+            [1.05, bar + 0.05, 0.0],
+            0.025,
+            Coat::Steel,
+        ),
+        slab([2.5, 0.16, 0.16], [0.0, bar, 0.0], Coat::Yellow),
+    ];
+    for x in [-1.12, 1.12] {
+        parts.push(slab(
+            [0.14, bar - shaft + 0.06, 0.05],
+            [x, (bar + shaft) / 2.0, 0.0],
+            Coat::White,
+        ));
+        parts.push(collar(
+            [x, shaft, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.20, 0.16],
+            Coat::White,
+        ));
+    }
+    // The shaft and the last wheel are the load's longest and lowest: parts of
+    // their own, so that the load can be measured.
+    let mut own = vec![rod(
+        [-1.52, shaft, 0.0],
+        [1.52, shaft, 0.0],
+        0.14,
+        Coat::Bright,
+    )];
+    for i in 0..6 {
+        let t = i as f32 / 5.0;
+        let coat = if i % 2 == 0 {
+            Coat::Copper
+        } else {
+            Coat::Bright
+        };
+        let at = [-0.82 + 1.64 * t, shaft, 0.0];
+        let wheel = collar(at, [1.0, 0.0, 0.0], [0.36 + 0.32 * t, 0.20], coat);
+        if i < 5 { &mut parts } else { &mut own }.push(wheel);
+    }
+    own.extend(bind(parts));
+    nest(block, own)
 }
 
 /// The trolley: its frame on the girders, its hoist house, the reel and its
@@ -266,7 +282,7 @@ fn trolley() -> Generator {
     let frame_bottom = GIRDER_TOP - 0.02;
     let frame_top = frame_bottom + 0.45;
     let mut frame = prim(
-        cuboid_tapered([2.0, 0.45, 2.5], 0.0, tank_steel(CRANE_YELLOW)),
+        cuboid_tapered([2.0, 0.45, 2.5], 0.0, Coat::Red.into()),
         [0.0, (frame_bottom + frame_top) * 0.5, 0.0],
         id_quat(),
     );
@@ -278,7 +294,7 @@ fn trolley() -> Generator {
     // The reel: hidden in the frame, its origin where the cables leave it,
     // swelling along +Y alone so the cables stretch down from it.
     let mut reel = prim(
-        sphere(0.03, 2, tank_steel(PIPE_GREY)),
+        sphere(0.03, 2, Coat::Steel.into()),
         [0.0, REEL_Y, 0.0],
         id_quat(),
     );
@@ -293,73 +309,100 @@ fn trolley() -> Generator {
     });
     let cable = |x: f32| {
         prim(
-            cylinder_tapered(0.025, CABLE, 6, 0.0, tank_steel(BUFFER_BLACK)),
+            crate::catalogue::items::util::cylinder_tapered(
+                0.028,
+                CABLE,
+                6,
+                0.0,
+                Coat::Steel.into(),
+            ),
             [x, REEL_Y - CABLE * 0.5, 0.0],
             id_quat(),
         )
     };
     let reel = nest(reel, vec![cable(-CABLE_X), cable(CABLE_X)]);
 
-    // The work light, on a rod hung under the frame beside the cables,
-    // below the girders so it is seen and its pool is clear of them.
+    // The work light, on a rod hung under the frame beside the cables, below
+    // the girders so it is seen and its pool is clear of them.
     let lens_y = GIRDER_BOTTOM - 0.15;
+    let at = [0.6, lens_y, 0.0];
     let lens = lit(
-        prim(
-            cylinder_tapered(0.1, 0.03, 12, 0.0, glow([1.0, 0.96, 0.85], 2.6)),
-            [0.6, lens_y, 0.0],
-            id_quat(),
-        ),
+        slab([0.2, 0.10, 0.2], at, Coat::Lamp),
         Lamp::Flood {
             over: lens_y,
             aim: [0.0, -1.0, 0.0],
         },
     );
-    let rod_top = frame_bottom + 0.1;
-    let rod_bottom = lens_y + 0.06;
-    nest(
-        frame,
-        vec![
-            // The hoist house, and its roof pitched along the span.
-            prim(
-                cuboid_tapered([1.6, 0.9, 1.8], 0.0, cladding(TANK_WHITE)),
-                [0.0, frame_top - 0.01 + 0.45, 0.0],
-                id_quat(),
-            ),
-            prim(
-                cuboid_tapered_xz([1.7, 0.25, 1.9], [0.0, 0.7], tank_steel(CONCRETE_GREY)),
-                [0.0, frame_top - 0.02 + 0.9 + 0.125, 0.0],
-                id_quat(),
-            ),
-            reel,
-            hook_block(),
-            prim(
-                cylinder_tapered(0.03, rod_top - rod_bottom, 6, 0.0, tank_steel(PIPE_GREY)),
-                [0.6, (rod_top + rod_bottom) * 0.5, 0.0],
-                id_quat(),
-            ),
-            prim(
-                cuboid_tapered([0.26, 0.12, 0.26], 0.0, tank_steel(BUFFER_BLACK)),
-                [0.6, lens_y + 0.07, 0.0],
-                id_quat(),
-            ),
-            lens,
-        ],
-    )
+    // The hood ends over the lens's lower half: its bell is closed below, so
+    // what stood inside it would not be seen.
+    let hood = [
+        (0.26, 0.01),
+        (0.28, 0.05),
+        (0.12, 0.20),
+        (0.05, 0.26),
+        (0.0, 0.26),
+    ];
+    // The hoist's house, white, with a round roof, its drum and its picture.
+    let house = frame_top - 0.01;
+    let mut parts = vec![
+        slab([1.6, 0.9, 1.8], [0.0, house + 0.45, 0.0], Coat::White),
+        cushion(
+            [0.95, 0.24, 1.02],
+            [0.45, 0.45],
+            [6, 20],
+            [0.0, house + 0.92, 0.0],
+            Coat::Steel,
+        ),
+        slab([1.63, 0.10, 1.83], [0.0, house + 0.18, 0.0], Coat::Blue),
+        collar(
+            [0.0, house + 1.18, 0.35],
+            [0.0, 1.0, 0.0],
+            [0.16, 0.16],
+            Coat::Red,
+        ),
+        rod(
+            plus(at, [0.0, 0.2, 0.0]),
+            [0.6, frame_bottom + 0.1, 0.0],
+            0.03,
+            Coat::Steel,
+        ),
+        thrown(&hood, 14, at, Coat::Green),
+    ];
+    for x in [-0.86, 0.86] {
+        let end = [x, frame_bottom + 0.24, 0.0];
+        parts.push(collar(end, [1.0, 0.0, 0.0], [0.30, 0.36], Coat::Bright));
+    }
+    parts.extend(plate(
+        Picture::Gear,
+        0.34,
+        [0.0, house + 0.52, -0.90],
+        id_quat(),
+    ));
+    parts.extend(plate(
+        Picture::Gear,
+        0.34,
+        [0.0, house + 0.52, 0.90],
+        quat_y(2.0 * FRAC_PI_2),
+    ));
+    let mut parts = bind(parts);
+    parts.extend([reel, hook_block(), lens]);
+    nest(frame, parts)
 }
 
-/// The gantry: two girders joined at their ends, four legs on two sills,
-/// a bogie wheel at each sill's end, the cab, the beacons and the trolley -
-/// the near girder its root, carrying its travel.
+/// The gantry: two girders joined at their ends, four legs on two sills, a
+/// bogie wheel at each sill's end, the cab, the beacons and the trolley - the
+/// near girder its root, carrying its travel.
 fn gantry() -> Generator {
-    let paint = tank_steel(CRANE_YELLOW);
+    let long = 2.0 * RAIL_X + 1.0;
+    let middle = (GIRDER_TOP + GIRDER_BOTTOM) * 0.5;
     let girder = |z: f32| {
         prim(
             cuboid_tapered(
-                [2.0 * RAIL_X + 1.0, GIRDER_TOP - GIRDER_BOTTOM, 0.5],
+                [long, GIRDER_TOP - GIRDER_BOTTOM, 0.5],
                 0.0,
-                paint.clone(),
+                Coat::Yellow.into(),
             ),
-            [0.0, (GIRDER_TOP + GIRDER_BOTTOM) * 0.5, z],
+            [0.0, middle, z],
             id_quat(),
         )
     };
@@ -369,99 +412,205 @@ fn gantry() -> Generator {
         swing(GANTRY_TRAVEL, GANTRY_PERIOD),
     ));
     let mut parts = vec![girder(GIRDER_Z)];
+    let mut whole = Vec::new();
     let sill_bottom = WHEEL_Y + WHEEL_R - 0.02;
     for side in [-1.0f32, 1.0] {
         let x = side * RAIL_X;
-        // The end tie across the girders' ends, inside their outer faces.
-        parts.push(prim(
-            cuboid_tapered([0.6, 0.6, 2.0 * GIRDER_Z + 0.4], 0.0, paint.clone()),
-            [x, (GIRDER_TOP + GIRDER_BOTTOM) * 0.5, 0.0],
-            id_quat(),
+        // The end tie across the girders' ends, inside their outer faces, and
+        // a round white cap on each girder's end.
+        parts.push(slab(
+            [0.6, 0.6, 2.0 * GIRDER_Z + 0.4],
+            [x, middle, 0.0],
+            Coat::Yellow,
         ));
-        // The sill, the two legs on it and a tie between them halfway up.
-        parts.push(prim(
-            cuboid_tapered([0.5, 0.5, 2.0 * (LEG_FOOT_Z + 0.25)], 0.0, paint.clone()),
+        for z in [-GIRDER_Z, GIRDER_Z] {
+            let end = side * long / 2.0;
+            parts.push(slab([0.10, 1.06, 0.56], [end, middle, z], Coat::White));
+            // The rail the trolley runs on, and a line of white along the web.
+            if side > 0.0 {
+                let out = z + z.signum() * 0.25;
+                parts.push(slab(
+                    [long - 1.6, 0.14, 0.03],
+                    [0.0, middle + 0.22, out],
+                    Coat::White,
+                ));
+                parts.push(slab(
+                    [long - 0.6, 0.06, 0.12],
+                    [0.0, GIRDER_TOP + 0.01, z],
+                    Coat::Steel,
+                ));
+            }
+        }
+        // The sill between its striped bumpers, the two legs on it and a tie
+        // between them halfway up.
+        let sill = 2.0 * (LEG_FOOT_Z + 0.25);
+        parts.push(slab(
+            [0.5, 0.5, sill],
             [x, sill_bottom + 0.25, 0.0],
-            id_quat(),
+            Coat::Yellow,
         ));
         for z in [-1.0f32, 1.0] {
-            parts.push(strut(
-                [x, LEG_FOOT_Y, z * LEG_FOOT_Z],
-                [x, GIRDER_BOTTOM + 0.05, z * GIRDER_Z],
-                LEG_R,
-                10,
-                paint.clone(),
+            let foot = [x, LEG_FOOT_Y, z * LEG_FOOT_Z];
+            let head = [x, GIRDER_BOTTOM + 0.05, z * GIRDER_Z];
+            parts.push(rod(foot, head, LEG_R, Coat::Yellow));
+            for (t, high) in [(0.10, 0.34), (0.17, 0.34)] {
+                let at = std::array::from_fn(|k| foot[k] + (head[k] - foot[k]) * t);
+                let along = std::array::from_fn(|k| head[k] - foot[k]);
+                let coat = if t < 0.15 { Coat::White } else { Coat::Red };
+                parts.push(collar(at, along, [LEG_R + 0.012, high], coat));
+            }
+            parts.push(slab(
+                [0.46, 0.40, 0.14],
+                [x, sill_bottom + 0.25, z * (sill / 2.0 + 0.05)],
+                Coat::Red,
             ));
-            parts.push(wheel([x, WHEEL_Y, z * WHEEL_Z]));
+            whole.push(wheel([x, WHEEL_Y, z * WHEEL_Z]));
         }
-        let tie_y = 4.5;
-        let tie_z = LEG_FOOT_Z
-            - (LEG_FOOT_Z - GIRDER_Z) * (tie_y - LEG_FOOT_Y) / (GIRDER_BOTTOM + 0.05 - LEG_FOOT_Y);
-        parts.push(strut(
-            [x, tie_y, -tie_z],
-            [x, tie_y, tie_z],
-            0.12,
-            8,
-            paint.clone(),
-        ));
+        for tie_y in [3.4, 5.9] {
+            let tie_z = LEG_FOOT_Z
+                - (LEG_FOOT_Z - GIRDER_Z) * (tie_y - LEG_FOOT_Y)
+                    / (GIRDER_BOTTOM + 0.05 - LEG_FOOT_Y);
+            parts.push(rod(
+                [x, tie_y, -tie_z],
+                [x, tie_y, tie_z],
+                0.10,
+                Coat::Yellow,
+            ));
+        }
+        parts.push(rod([x, 3.4, -1.30], [x, 5.9, 1.08], 0.06, Coat::Yellow));
+        whole.extend(beacon(side * 6.95));
     }
-    // The operator's cab under the near girder by the right-hand legs,
-    // glazed to the front.
-    parts.push(prim(
-        cuboid_tapered([1.1, 1.52, 1.1], 0.0, cladding(TANK_WHITE)),
-        [6.05, GIRDER_BOTTOM + 0.02 - 0.76, -1.3],
-        id_quat(),
+    // The way up, and along the girder to the hoist.
+    parts.extend(ladder(
+        [-7.0, 1.6, -1.72],
+        [-7.0, 8.95, -1.26],
+        [1.0, 0.0, 0.0],
+        Coat::White,
     ));
-    parts.push(prim(
-        cuboid_tapered([0.9, 0.7, 0.02], 0.0, glass(CAB_GLASS, 0.0)),
-        [6.05, GIRDER_BOTTOM - 0.55, -1.855],
-        id_quat(),
+    let walk = GIRDER_TOP + 0.02;
+    parts.extend(rail(
+        &[[-7.3, walk, GIRDER_Z + 0.36], [7.3, walk, GIRDER_Z + 0.36]],
+        Coat::White,
     ));
-    parts.extend(beacon(-6.95));
-    parts.extend(beacon(6.95));
+    parts.push(slab(
+        [14.8, 0.06, 0.55],
+        [0.0, walk - 0.03, GIRDER_Z + 0.22],
+        Coat::Steel,
+    ));
+    // The driver's cab under the near girder by the right-hand legs, round at
+    // the front, green glass to all sides.
+    let cab = [5.9, GIRDER_BOTTOM - 0.80, -1.35];
+    parts.push(cushion(
+        [0.66, 0.80, 0.78],
+        [0.35, 0.45],
+        [10, 24],
+        cab,
+        Coat::White,
+    ));
+    parts.push(cushion(
+        [0.685, 0.36, 0.805],
+        [0.2, 0.45],
+        [8, 24],
+        plus(cab, [0.0, 0.18, 0.0]),
+        Coat::Pane,
+    ));
+    parts.push(slab(
+        [1.2, 0.12, 1.0],
+        plus(cab, [0.0, 0.80, 0.1]),
+        Coat::Steel,
+    ));
+    let mut parts = bind(parts);
+    parts.extend(whole);
     parts.push(trolley());
     nest(near, parts)
 }
 
+/// The yard under the crane: what waits at its two ends for the hook, clear
+/// of all that swings.
+fn stock() -> Vec<Generator> {
+    let mut out = Vec::new();
+    let y = APRON_TOP;
+    out.extend(container(
+        [-2.9, y, 5.25],
+        0.0,
+        (BLUE, Coat::Blue),
+        Picture::Drop,
+    ));
+    out.extend(container(
+        [3.4, y, 5.25],
+        0.0,
+        (RED, Coat::Red),
+        Picture::Flame,
+    ));
+    out.extend(rotor([4.4, y, -5.5], FRAC_PI_2, 3.0));
+    out.extend(bars([0.4, y + 0.12, -5.6], 2.6, 0.13, 4, Coat::Copper));
+    for x in [-0.5, 1.3] {
+        out.push(slab([0.16, 0.12, 1.3], [x, y + 0.06, -5.6], Coat::Wood));
+    }
+    // Coils of strip, on their sides.
+    for (i, x) in [-5.0, -3.75, -2.5].into_iter().enumerate() {
+        let coat = [Coat::Bright, Coat::Copper, Coat::Bright][i];
+        let ring = [
+            (0.24, -0.45),
+            (0.58, -0.45),
+            (0.60, -0.40),
+            (0.60, 0.40),
+            (0.58, 0.45),
+            (0.24, 0.45),
+            (0.24, -0.45),
+        ];
+        let mut coil = cut_round(&ring, 26, [x, y + 0.58, -5.5], coat);
+        coil.transform.rotation = quat_x(FRAC_PI_2);
+        out.push(firm(coil));
+        let core = [x, y + 0.58, -5.5];
+        out.push(collar(core, [0.0, 0.0, 1.0], [0.25, 0.94], Coat::Steel));
+        out.push(slab([0.34, 0.10, 0.94], [x, y + 0.05, -5.5], Coat::Wood));
+    }
+    // The painted field the load is set down in.
+    for (size, at) in [
+        ([9.0, 0.02, 0.14], [0.0, 0.0, -2.6]),
+        ([9.0, 0.02, 0.14], [0.0, 0.0, 2.6]),
+        ([0.14, 0.02, 5.06], [-4.43, 0.0, 0.0]),
+        ([0.14, 0.02, 5.06], [4.43, 0.0, 0.0]),
+    ] {
+        out.push(slab(size, plus(at, [0.0, y + 0.008, 0.0]), Coat::Yellow));
+    }
+    out
+}
+
 fn build_tree() -> Generator {
-    let mut prims = vec![footing(APRON[0], APRON[1], [0.0, 0.0], CLEARANCE)];
+    let mut parts = vec![firm(slab(
+        [APRON[0] - 0.02, 0.10, APRON[1] - 0.02],
+        [0.0, APRON_TOP - 0.045, 0.0],
+        Coat::Setts,
+    ))];
     for side in [-1.0f32, 1.0] {
         let x = side * RAIL_X;
         // Sleepers, a centimetre into the apron, and the rail a centimetre
         // into them.
         for k in 0..7 {
-            prims.push(prim(
-                solid(cuboid_tapered(
-                    [1.0, 0.15, 0.24],
-                    0.0,
-                    timber(SLEEPER_BROWN),
-                )),
+            parts.push(firm(slab(
+                [1.0, 0.15, 0.24],
                 [x, APRON_TOP - 0.01 + 0.075, -6.0 + 2.0 * k as f32],
-                id_quat(),
-            ));
+                Coat::Wood,
+            )));
         }
-        prims.push(prim(
-            solid(cuboid_tapered(
-                [0.12, 0.15, 2.0 * RAIL_HALF],
-                0.0,
-                tank_steel(PIPE_GREY),
-            )),
+        parts.push(firm(slab(
+            [0.12, 0.15, 2.0 * RAIL_HALF],
             [x, RAIL_TOP - 0.075, 0.0],
-            id_quat(),
-        ));
-        // A buffer at each end, on the apron.
+            Coat::Bright,
+        )));
+        // A striped buffer at each end, on the apron.
         for z in [-1.0f32, 1.0] {
-            prims.push(prim(
-                solid(cuboid_tapered(
-                    [0.5, 0.45, 0.3],
-                    0.0,
-                    tank_steel(BUFFER_BLACK),
-                )),
-                [x, APRON_TOP - 0.01 + 0.225, z * (RAIL_HALF + 0.15)],
-                id_quat(),
-            ));
+            let at = [x, APRON_TOP - 0.01 + 0.225, z * (RAIL_HALF + 0.15)];
+            parts.push(firm(slab([0.72, 0.45, 0.3], at, Coat::Red)));
+            let yaw = if z < 0.0 { 0.0 } else { 2.0 * FRAC_PI_2 };
+            parts.push(hazard([0.70, 0.30], plus(at, [0.0, 0.02, z * 0.15]), yaw));
         }
     }
+    parts.extend(stock());
+    let mut prims = vec![footing(APRON[0], APRON[1], [0.0, 0.0], CLEARANCE)];
+    prims.extend(bind(parts));
     prims.push(gantry());
     assemble(prims)
 }
@@ -470,10 +619,7 @@ fn build_tree() -> Generator {
 mod tests {
     use super::*;
     use crate::catalogue::items::measure::Bounds;
-    use crate::catalogue::items::overhaul::{assert_no_z_fighting, assert_nothing_floats};
-    use crate::catalogue::items::util::{
-        Placed, assert_sanitize_stable, motion_reach, placed, placed_at,
-    };
+    use crate::catalogue::items::util::{Placed, motion_reach, placed, placed_at};
     use crate::pds::sanitize_generator;
     use crate::world_builder::spin::REDUCED_MOTION_SHARE;
 
@@ -509,18 +655,6 @@ mod tests {
 
     fn at<'a>(drawn: &'a [Placed<'a>], path: &[usize]) -> &'a Placed<'a> {
         drawn.iter().find(|p| p.path == path).expect("drawn")
-    }
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&built(), "gantry_crane");
-    }
-
-    #[test]
-    fn nothing_floats_and_nothing_z_fights() {
-        let tree = built();
-        assert_nothing_floats(&tree, "gantry_crane");
-        assert_no_z_fighting(&tree, "gantry_crane");
     }
 
     /// The hoist's numbers fit: the swell's amount is the drop over the

@@ -1,105 +1,84 @@
-// The modern city's street house (#1598): a Berlin Altbau. See
-// street_house.rs for the house, and catalogue::items::street for the
-// conventions and for what is declared ahead of these rules (Storeys, Trade,
+// The modern city's street house (#1598, redrawn #972). See street_house.rs
+// for the building, street_metropolis.cga for the shapes and the openings
+// read ahead of these rules, and catalogue::items::street for the
+// conventions and for what is declared ahead of both (Storeys, Trade,
 // Frontage, Depth, GroundH, FloorH) and after them (Glazing, ShopGlazing,
 // Wall).
+//
+// k names the house: 0 the apartment house of 1931, 1 the terraced house
+// with its bays, 2 the cast-iron loft. h is its walls' height, p what stands
+// over it: a parapet, or the wall under a cornice. i is the look, one of ten:
+// see street_metropolis.rs for why it hangs on the fit.
 
-const WallD = 0.42
-const PaneSet = 0.16
-const PlinthH = 0.65
-const CourseH = 0.3
-const StepH = 0.55
-const CrownH = 1.1
-const RoofH = 1.0
+Lot --> Look((floor(rand(0, 10)) + Frontage / 4 + Storeys * 3 + Depth + Trade * 5) % 10, GroundH + FloorH * (Storeys - 1))
+Look(i, h) --> when(i % 5 == 0): Extrude(h + 1) Mat("Buff") House(0, h, 1) | when(i == 3): Extrude(h + 1) Mat("Lime") House(0, h, 1)
+    | when(i == 2): Extrude(h + 1) Mat("Ivory") House(2, h, 1) | when(i == 6): Extrude(h + 1) Mat("Terra") House(2, h, 1)
+    | else: Extrude(h + 0.3) Bayed(i, h)
+Bayed(i, h) --> when(i == 1): Mat("Terra") House(1, h, 0.3) | when(i == 4): Mat("Rose") House(1, h, 0.3)
+    | when(i == 7): Mat("Buff") House(1, h, 0.3) | when(i == 8): Mat("Ivory") House(1, h, 0.3) | else: Mat("Lime") House(1, h, 0.3)
+House(k, h, p) --> Comp(Faces) { Front: Front(k, h, p, scope.x, Depth) | Back: Rear(k, h, p, scope.x) | Left: Party | Right: Party
+    | Top: NIL | Bottom: NIL }
+Front(k, h, p, w, d) --> Extrude(0.001) Split(Z) { ~1: FrontR(k, p) | ~1: Art(k, h, w) | ~1: Top(k, h, w, d) }
+FrontR(k, p) --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: FrontI(k, p) | WallD: NIL }
+FrontI(k, p) --> Translate(0, 0, -WallD) Split(Y) { GroundH: Low | ~1: Up(k) | p: Wall }
 
-// -- 1. The house: its cladding rolled once, then storeys, crown, roof --
-Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + CrownH + RoofH) Cladding
-Cladding --> 24% Mat("Ochre") Massing | 20% Mat("Grey") Massing
-    | 20% Mat("Cream") Massing | 14% Mat("Rose") Massing
-    | 22% Mat("YellowBrick") Massing
-Massing --> Split(Y) { GroundH: Ground | ~1: Uppers | CrownH: Crown | RoofH: RoofZone }
-// Party walls: the sides, the full depth, turning the corners.
-PartyIn --> Translate(0, 0, -WallD) Wall
+// -- the ground storey: shops or a home either side of the door, a stone course over it --
+Low --> Mat("Lime") Split(Y) { ~1: LowR | 0.3: Hood }
+LowR --> Split(X) { ~1: Side | 0.5: Wall | 1.9: Door | 0.5: Wall | ~1: Side }
+Side --> when(Trade == 1): Shops(2.6) | else: Repeat(X, 2.4) { HomeB }
+HomeB --> Split(X) { ~1: Wall | 1.3: HomeW | ~1: Wall }
+HomeW --> Split(Y) { 1.35: Wall | 0.12: Sill | 2: Win | ~1: Wall }
 
-// -- 2. The ground storey: shops or homes, under the string course --
-Ground --> Comp(Faces) { Front: GroundFace | Back: RearGroundInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-GroundFace --> Split(Y) { ~1: GroundFrontInset | CourseH: Course }
-Course --> Extrude(0.12) Mat("Trim") I("Trim")
-GroundFrontInset --> Split(X) { WallD: NIL | ~1: GroundFrontIn | WallD: NIL }
-GroundFrontIn --> Translate(0, 0, -WallD) GroundFront
-GroundFront --> when(Trade == 1): ShopFront | else: HomeFront
-ShopFront --> Split(X) { ~1: ShopRun | 2.1: Entrance | ~1: ShopRun }
-ShopRun --> Repeat(X, 3.6) { ShopBay }
-ShopBay --> Split(X) { 0.4: Wall | ~1: ShopUnit | 0.4: Wall }
-ShopUnit --> when(scope.x > 2.4): Split(X) { ~1: ShopWindow | 1.1: ShopDoor }
-    | else: ShopWindow
-ShopWindow --> Split(Y) { PlinthH: Wall | ~1: ShopGlazing | 0.75: Fascia }
-ShopDoor --> Split(Y) { StepH: Step | 2.3: DoorLeaf | ~1: ShopGlazing | 0.75: Fascia }
-Fascia --> Extrude(WallD + 0.08) Mat("Fascia") I("Fascia")
-DoorLeaf --> Extrude(WallD - 0.2) Mat("Door") I("Door")
-// A stone step, standing out of the wall: the sink buries all but the top
-// of it, so a door starts above the pavement.
-Step --> Extrude(WallD + 0.3) Mat("Trim") I("Trim")
-HomeFront --> Split(X) { ~1: HomeRun | 2.1: Entrance | ~1: HomeRun }
-HomeRun --> Repeat(X, 2.6) { HomeBay }
-HomeBay --> Split(X) { ~1: Wall | 1.25: HomeWindow | ~1: Wall }
-HomeWindow --> Split(Y) { 1.45: Wall | 2.15: Glazing | ~1: Wall }
-// The house door: a tall leaf under a fanlight, up a step.
-Entrance --> Split(X) { 0.3: Wall | ~1: EntranceDoor | 0.3: Wall }
-EntranceDoor --> Split(Y) { StepH: Step | 2.75: DoorLeaf | ~1: Fanlight }
-Fanlight --> Split(Y) { ~1: Glazing | 0.3: Wall }
-// The courtyard side: windows over high sills.
-RearGroundInset --> Split(X) { WallD: NIL | ~1: RearGroundIn | WallD: NIL }
-RearGroundIn --> Translate(0, 0, -WallD) RearGround
-RearGround --> Repeat(X, 2.8) { RearBay }
-RearBay --> Split(X) { ~1: Wall | 1.1: RearWindow | ~1: Wall }
-RearWindow --> Split(Y) { 1.45: Wall | 2.0: Glazing | ~1: Wall }
+// -- the storeys over it --
+Up(k) --> when(k == 0): Repeat(X, 2.5) { DecoB } | when(k == 1): BayR | else: Repeat(X, 2.3) { LoftB }
+// 1931: piers that run on past the roof, fluted bronze between the windows
+DecoB --> Split(X) { 0.24: Pier | 0.2: Wall | ~1: DecoC | 0.2: Wall | 0.24: Pier }
+Pier --> Translate(0, 0, 0.02) Size(scope.x, scope.y + 1.35, WallD + 0.14) I("Trim")
+DecoC --> Repeat(Y, FloorH) { DecoW }
+DecoW --> Split(Y) { 0.85: Foil | 0.1: Sill | 2.3: Win | ~1: Wall }
+// the terraced house: hooded sashes, and a blind wall behind each bay
+BayR --> Split(X) { ~1: Sash | 2.9: Wall | ~1.4: Sash | 2.9: Wall | ~1: Sash }
+Sash --> when(scope.x < 2.2): SashB | else: Repeat(X, 2) { SashB }
+SashB --> Split(X) { ~1: Wall | 1.1: SashC | ~1: Wall }
+SashC --> Repeat(Y, FloorH) { SashW }
+SashW --> Split(Y) { 0.75: Wall | 0.12: Sill | 2.15: Win | 0.24: Hood | ~1: Wall }
+// the loft: glass from pier to pier, a band over every storey
+LoftB --> Split(X) { 0.22: Wall | ~1: LoftC | 0.22: Wall }
+LoftC --> Repeat(Y, FloorH) { LoftW }
+LoftW --> Split(Y) { 0.5: LoftF | 2.55: Win | ~1: Wall }
+LoftF --> Extrude(WallD - 0.08) I("Wall")
 
-// -- 3. The upper storeys: banded, then bayed --
-Uppers --> Comp(Faces) { Front: UpperFrontInset | Back: RearUpperInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-UpperFrontInset --> Split(X) { WallD: NIL | ~1: UpperFrontIn | WallD: NIL }
-UpperFrontIn --> Translate(0, 0, -WallD) UpperFront
-UpperFront --> Repeat(Y, FloorH) { Storey }
-Storey --> Split(X) { 0.9: Wall | ~1: Bays | 0.9: Wall }
-Bays --> Repeat(X, 2.4) { Bay }
-// The end bays carry the balconies, where the house has them. A guard
-// holds no nested parentheses: one guard per end bay.
-Bay --> when(split.n >= 3 && split.i == 0): SideBay
-    | when(split.n >= 3 && split.i == split.n - 1): SideBay | else: WinBay
-SideBay --> Pick("balconies") { 45% BalconyBay | 55% WinBay }
-WinBay --> Split(X) { ~1: Wall | 1.3: WinCol | ~1: Wall }
-WinCol --> Split(Y) { 0.72: Wall | 0.12: Sill | 2.25: Glazing | 0.2: Hood | ~1: Wall }
-Sill --> Extrude(WallD + 0.07) Mat("Trim") I("Trim")
-Hood --> Extrude(WallD + 0.11) Mat("Trim") I("Trim")
-BalconyBay --> Split(X) { 0.35: Wall | ~1: BalconyCol | 0.35: Wall }
-BalconyCol --> Split(Y) { 1.1: Balcony | 1.95: Glazing | 0.2: Hood | ~1: Wall }
-Balcony --> Extrude(WallD + 1.15) Mat("Trim") I("Balcony")
-RearUpperInset --> Split(X) { WallD: NIL | ~1: RearUpperIn | WallD: NIL }
-RearUpperIn --> Translate(0, 0, -WallD) RearUpper
-RearUpper --> Repeat(Y, FloorH) { RearStorey }
-RearStorey --> Repeat(X, 2.8) { RearUpperBay }
-RearUpperBay --> Split(X) { ~1: Wall | 1.1: RearUpperWindow | ~1: Wall }
-RearUpperWindow --> Split(Y) { 0.9: Wall | 2.0: Glazing | ~1: Wall }
+// -- what the front carries --
+Art(k, h, w) --> when(k == 0): Split(Z) { ~1: Block(h, w / 2, 3.27, 1.7, 0.1) | ~1: Block(h, w / 2, 2.17, 2.7, 0.2)
+    | ~1: Fan(w / 2, h + 0.62, 0.24, 1.75) | ~1: BS(w / 2 - 2.3, h + 2.7, 0 - 0.46, 4.6, 0.16, 0.76) }
+    | when(k == 1): Split(Z) { ~1: Corn(h, w) | ~1: BayAt((w - 6.6) / 3.4 + 1.85) | ~1: BayAt(w - (w - 6.6) / 3.4 - 1.85) }
+    | else: Split(Z) { ~1: Corn(h + 0.5, w) | ~1: Bands(w, h) | ~1: Esc(0.9, GroundH + 0.03, Storeys - 1) }
+Block(h, x, r, t, z) --> B(x - r, h - 0.1, z - 0.46, 2 * r, t + 0.1, 0.46)
+BayAt(x) --> Split(Z) { ~1: Oriel(x, GroundH, Storeys - 2) | ~1: Corb(x, GroundH) }
+Bands(w, h) --> Translate(0, GroundH + FloorH - 0.42, 0) Size(w, h - GroundH - FloorH, 0) Repeat(Y, FloorH) { BandB }
+BandB --> B(0, 0, 0, scope.x, 0.36, 0.2)
+// a fire escape n storeys up from y
+Esc(x, y, n) --> Translate(x, y, 0) Size(3.4, FloorH * n, 0.001) Repeat(Y, FloorH) { EscB }
+EscB --> EscO(split.i % 2)
+EscO(i) --> Split(Z) { ~1: BI(0, 0 - 0.08, 0 - 0.05, 3.4, 0.08, 1.15) | ~1: Rail(3.4) | ~1: EscS(0.6 + i * 2.2, 2.2 - i * 4.4, FloorH) }
+EscS(x, a, b) --> Split(Z) { ~1: EscT(x, a, b, sqrt(a * a + b * b)) | ~1: RI(x, 0 - 0.03, 0.2, x + a, b - 0.03, 0.2, 0.04) | ~1: RI(x, 0 - 0.03, 0.8, x + a, b - 0.03, 0.8, 0.04) }
+EscT(x, a, b, l) --> Translate(x, 0, 0.18) Rotate(l + a, 0, 0, b) Size(l, 0.03, 0.6) Bars
 
-// -- 4. The crown: a cornice the whole frontage, an attic over it --
-Crown --> Comp(Faces) { Front: Cornice | Back: RearCrownInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-Cornice --> Split(Y) { 0.3: CorniceBed | 0.22: CorniceCorona | ~1: Attic }
-CorniceBed --> Extrude(0.16) Mat("Trim") I("Cornice")
-CorniceCorona --> Extrude(0.48) Mat("Trim") I("Cornice")
-Attic --> Extrude(0.1) I("Wall")
-RearCrownInset --> Split(X) { WallD: NIL | ~1: RearCrownIn | WallD: NIL }
-RearCrownIn --> Translate(0, 0, -WallD) Wall
+// -- the roof: a deck with what a city keeps on it, or a mansard with its dormers --
+Top(k, h, w, d) --> when(k == 1): Mans(h, w, d) | else: Split(Z) { ~1: Flat(h, w, d) | ~1: Hut(w * 0.74, h + 0.05, 0 - d * 0.62)
+    | ~1: Stack(0.8, h, 0 - d * 0.4, 2.2) | ~1: Own(h + 0.05, w, d) }
+Own(y, w, d) --> when((Frontage / 4 + Storeys) % 2 == 0): Tank(w * 0.3, y, 0 - d * 0.62) | else: Green(y, w, d)
+Green(y, w, d) --> Split(Z) { ~1: Garden(1.4, y, 0 - d * 0.5 - 1.7, w * 0.42, 3.4) | ~1: Sky(w * 0.72, y, 0 - d * 0.24, 2.6, 1.6) }
 
-// -- 5. The roof: a mansard along the street, or a deck --
-RoofZone --> Pick("roof") { 58% Mansard | 42% FlatTop }
-// The break is a storey up whatever the depth: Gambrel breaks at `tier` of
-// the half-depth, half by default - an 11 m roof on a 14 m house. A 1.2 m
-// run at 70 degrees rises 3.3 m, the attic storey.
-Mansard --> Roof(Gambrel, 70, 22, overhang=0, ridge=X, tier=2.4 / Depth)
-    { LowerSlope: Slate | UpperSlope: Slate | GableEnd: Gable }
-Slate --> Mat("Slate") I("Roof")
-Gable --> I("Wall")
-FlatTop --> Size(scope.x, 0.22, scope.z) Mat("Deck") I("Roof")
+// -- the back: common brick, sashes over stone sills, balconies in iron, a stone band --
+Rear(k, h, p, w) --> Extrude(0.001) Split(Z) { ~1: RearR(p) | ~1: BS(0, GroundH - 0.3, 0, w, 0.24, 0.06) | ~1: RearA(w) }
+RearR(p) --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: RearI(p) | WallD: NIL }
+RearI(p) --> Translate(0, 0, -WallD) Mat("End") Split(Y) { ~1: RearG | p: Wall }
+RearG --> Repeat(X, 2.8) { RearB }
+RearB --> Split(X) { ~1: Wall | 1.15: RearC | ~1: Wall }
+RearC --> Split(Y) { GroundH: RearW | ~1: RearU }
+RearU --> Repeat(Y, FloorH) { RearW }
+RearW --> Split(Y) { 0.95: Wall | 0.1: Sill | 2: Win | 0.2: Sill | ~1: Wall }
+RearA(w) --> Translate(0, GroundH, 0) Size(w, FloorH * (Storeys - 1), 0.001) Repeat(Y, FloorH) { RearF }
+RearF --> Repeat(X, 5.6) { RearO }
+RearO --> 70% Balc(scope.x / 2 - 1.2, 0.05, 2.4) | 30% NIL

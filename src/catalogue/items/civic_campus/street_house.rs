@@ -1,77 +1,64 @@
-//! Berlin's street house in the civic campus's dress (#1598): the civic
-//! townhouse of a university quarter - an institute, a society, a faculty
-//! house - in dressed ashlar over a rusticated ground floor, marble
-//! pilasters between its bays, pedimented window hoods, a porticoed door,
-//! and a copper roof behind a balustraded cornice.
+//! Berlin's street house in the university town's dress (#1598, redrawn
+//! #972): four kinds of house of three to seven storeys, no two neighbours
+//! alike.
 //!
-//! - **One house, one stone**, rolled once at the lot: pale, buff or grey
-//!   ashlar, or red brick with stone dressings; the ground floor is a
-//!   darker rusticated stone whatever it is.
-//! - **The portico**: the door up marble steps between two round columns
-//!   carrying an entablature and a copper-roofed pediment, standing out
-//!   from the front.
-//! - **Shops or a hall.** A trading house has a bookshop's or a cafe's
-//!   windows either side of its portico under a painted sign band; one
-//!   that does not has tall windows over a high sill.
-//! - **Pilasters and hoods.** Marble pilasters stand the height of the
-//!   upper storeys between its bays, and each window has a marble sill and
-//!   a hood over it, a pediment on the first storey's.
-//! - **The crown**: a marble cornice the whole frontage, an attic over it,
-//!   and a copper mansard along the street or a flat roof, `Pick`ed once.
+//! - **The society's house**: ranks of white sashes in brick with limestone
+//!   quoins, two tall pilasters under a pediment with a blue dial in it, a
+//!   mansard, and a white cupola with a copper dome.
+//! - **The college's**: shaped gables with stone copings, each over a canted
+//!   oriel, a steep roof behind them and tall chimneys at the ends.
+//! - **The banded one**: stripes of limestone in the brick, a round turret
+//!   on its corner under a copper dome, dormers in the mansard.
+//! - **The palace**: limestone all over, arched windows between half columns,
+//!   and on its flat roof a glass house and an astronomer's dome.
+//! - **All of them** stand on a limestone storey: shops where the ground
+//!   floor trades, a home's sashes where it does not, and the blue door in
+//!   its white porch between two lanterns. The back has a stair turret, iron
+//!   balconies and scarlet ivy.
+//!
+//! What it shares with the town's other four is in
+//! [`street_college`](super::street_college).
 
-use std::collections::HashMap;
-
-use crate::catalogue::items::street::{self, Glazing, StreetKind, StreetSpec};
-use crate::pds::SovereignMaterialSettings;
+use crate::catalogue::items::street::{StreetKind, StreetSpec};
 use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
 
-use super::{
-    BRICK_RED, COPPER_VERDIGRIS, LAMP_WARM, MARBLE_WHITE, NOTICE_GREEN, STONE_PALE, WINDOW_WARM,
-    brick, concrete, copper, marble, painted, plank, stone,
-};
+use super::street_college::{college_rules, materials};
 
-/// The townhouse (see the module docs); its rules are `street_house.cga`.
+/// The building (see the module docs); its rules are `street_house.cga`.
 pub const SPEC: StreetSpec = StreetSpec {
     slug: "civic_campus_street_house",
     name: "Civic Townhouse",
-    description: "An institute's townhouse in dressed ashlar: a porticoed door between two \
-                  columns, marble pilasters and window hoods, a balustraded cornice and a \
-                  copper roof.",
+    description: "A brick or limestone house of the university quarter: white sashes, a blue door \
+                  in a white porch, and a cupola, gables or a domed turret on its roof.",
     themes: &[ThemeArchetype::CivicCampus],
     kind: StreetKind::House,
     band: ProsperityBand::ANY,
     // The piano nobile's tall rooms: the ground storey, and every storey
     // above it.
     storey_m: (4.6, 3.8),
-    rules: include_str!("street_house.cga"),
+    rules: college_rules!(
+        "street_party.cga",
+        "street_signs.cga",
+        "street_roof.cga",
+        "street_dorm.cga",
+        "street_mansard.cga",
+        "street_deck.cga",
+        "street_glass.cga",
+        "street_dome.cga",
+        "street_shops.cga",
+        "street_front.cga",
+        "street_order.cga",
+        "street_sash.cga",
+        "street_turret.cga",
+        "street_gable.cga",
+        "street_rear.cga",
+        "street_stair.cga",
+        "street_house.cga"
+    ),
     seed: 0x005E_EDA1_7BAC_0001,
     materials,
-    round_meshes: &["Column"],
+    round_meshes: &["Disc", "Tube"],
     solid_meshes: &[
-        "Wall", "Door", "Pane", "Roof", "Trim", "Cornice", "Column", "Fascia",
+        "Disc", "Door", "Pane", "Rail", "Roof", "Trim", "Tube", "Wall",
     ],
 };
-
-/// Three ashlars and a red brick, the rusticated base, marble dressings,
-/// the door, the sign band and the copper roof.
-pub(crate) fn materials() -> HashMap<String, SovereignMaterialSettings> {
-    let mut m = street::opening_materials(Glazing {
-        frame: [0.90, 0.89, 0.85],
-        panes: (2, 4),
-        room: WINDOW_WARM,
-        shop: LAMP_WARM,
-    });
-    m.extend([
-        ("StonePale".to_string(), stone(STONE_PALE)),
-        ("StoneBuff".to_string(), stone([0.74, 0.66, 0.52])),
-        ("StoneGrey".to_string(), stone([0.58, 0.58, 0.56])),
-        ("BrickRed".to_string(), brick(BRICK_RED)),
-        ("Rustic".to_string(), stone([0.50, 0.48, 0.44])),
-        ("Marble".to_string(), marble(MARBLE_WHITE)),
-        ("Door".to_string(), plank([0.30, 0.20, 0.13])),
-        ("Fascia".to_string(), painted(NOTICE_GREEN)),
-        ("Copper".to_string(), copper(COPPER_VERDIGRIS)),
-        ("Deck".to_string(), concrete([0.30, 0.30, 0.31])),
-    ]);
-    m
-}

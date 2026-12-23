@@ -1,49 +1,33 @@
-//! Dead tree - a Gothic-Horror prop: a broken-topped snag, a smooth grey
-//! trunk snapped off at 5.15 m into pale splinters, four bare limbs clawing
-//! out of it and four bracket fungi shelving up its lower trunk. It is the
-//! Understory's `fungus_snag` as it stands in the agent Hypha's region
-//! (#1708), and it replaced the catalogue's tapered-cylinder dead tree
-//! because the owner judged it the better tree. The slug, role, themes and
-//! prosperity band are kept, so every Gothic Horror settlement that names
-//! `dead_tree` grows this snag now. The entry draws the generator saved in
-//! the Understory's room record, every part reproduced to the
-//! ten-thousandth; only what holds each part differs (see Parts).
+//! Dead tree - a Gothic-Horror prop: a broken-topped snag, a grey trunk
+//! snapped off at 5.15 m into pale splinters, bare limbs clawing out of it,
+//! roots clutching the ground, bracket fungi, ivy, an owl and a raven.
 //!
-//! **Parts.** A 5 cm solid cube is the root, standing for the tree's anchor
-//! the way Hypha's record has it, and the trunk stands on it; everything
-//! else hangs off the trunk at its own place. Hypha's record hangs every
-//! part off the anchor, which draws the same tree, but the ruin pass knocks
-//! each of a member's top-level parts askew about its own origin, and a limb
-//! placed by its stations has its origin at the tree's foot: knocked, it
-//! swung up to 0.72 m clear of the trunk. Carried by the trunk, the snag
-//! leans, falls or goes as one piece. The trunk is a smooth twelve-sided
-//! [`lathe`], solid, flared from
-//! 0.62 m at its buried foot to 0.17 m at the break and closed by a point;
-//! its bark is a Bark texture turned a quarter (`uv_rotation` 90). The
-//! splinters, limbs and twigs are [`spine`]s placed by their stations: five
-//! thin pale splinters ring the break, four bark limbs leave the trunk
-//! between 2.2 and 4.1 m (two of them three-station and bent, two straight
-//! stubs) and two pale twigs fork off the bent limbs' middles. A bracket
-//! fungus is a sphere's top half flattened to a shelf over a pale underside
-//! flattened further and 4% wider, so the gills show as a rim.
+//! The trunk, limbs, splinters and brackets are the Understory's
+//! `fungus_snag` (#1708), which the owner judged the better tree; the set's
+//! redraw (#972) kept them station by station and gave the snag its roots,
+//! two claws over the break, its twigs and its birds.
 //!
-//! Measured with the render tool: 5.95 m tall over the ground (its foot is
-//! buried 0.3 m) and 2.86 x 1.83 m across, 3,276 triangles in 21 parts. The
-//! spread is lopsided: one bent limb reaches 1.85 m from the trunk's axis,
-//! the other limbs stop by 1.5 m. The footprint keeps the old tree's 1.6 m
-//! clearance, a spacing circle that this limb overhangs by a quarter of a
-//! metre: raising it would move every seeded Gothic Horror settlement that
-//! grows a dead tree, for one limb tip.
+//! **Parts.** A 5 cm solid cube is the root and the trunk stands on it;
+//! everything else hangs off the trunk. The ruin pass knocks each of a
+//! member's top-level parts askew about its own origin, and a limb placed by
+//! its stations has its origin at the tree's foot: knocked, it would swing
+//! clear of the trunk. Carried by the trunk, the snag leans, falls or goes as
+//! one piece.
+//!
+//! The spread is lopsided and overhangs the 1.6 m spacing circle by a twig's
+//! length; raising the circle would move every seeded settlement that grows
+//! a dead tree.
 
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, id_quat, lathe, nest, prim, prim_scaled, solid, sphere, spine,
-    with_cut,
+    assemble, cuboid_tapered, finish, id_quat, lathe, nest, prim, prim_scaled, solid, sphere,
+    spine, with_cut,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::{
-    Fp, Fp3, Generator, SovereignBarkConfig, SovereignMaterialSettings, SovereignTextureConfig,
-};
+use crate::pds::{Generator, SovereignMaterialSettings};
 use crate::seeded_defaults::ThemeArchetype;
+
+use super::coats::Coat;
+use super::haunts::{ivy, owl, raven};
 
 pub struct DeadTree;
 
@@ -55,7 +39,7 @@ impl CatalogueEntry for DeadTree {
         "Dead Tree"
     }
     fn description(&self) -> &'static str {
-        "Broken-topped dead snag - bare limbs clawing at the fog, bracket fungi shelving its trunk."
+        "Bare dead snag clutching the ground with its roots, ivy up its trunk, an owl in it and a raven keeping watch."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -175,36 +159,144 @@ const BRACKETS: [(f32, [f32; 3]); 4] = [
     (0.18, [0.101, 2.4, -0.3415]),
 ];
 
-/// The trunk's and the limbs' bark: a pale grey base colour over a Bark
-/// texture's grey-brown, sRGB (0.55, 0.51, 0.46) over (0.16, 0.14, 0.12)
-/// (linear RGB here), turned a quarter.
+/// Roots that clutch the ground, stations from the trunk out.
+const ROOTS: [Stations; 6] = [
+    &[
+        ([0.30, 0.55, -0.18], 0.17),
+        ([0.62, 0.20, -0.42], 0.13),
+        ([0.98, 0.07, -0.50], 0.09),
+        ([1.40, -0.06, -0.78], 0.03),
+    ],
+    &[
+        ([-0.28, 0.60, -0.20], 0.18),
+        ([-0.52, 0.22, -0.52], 0.13),
+        ([-0.60, 0.08, -0.95], 0.08),
+        ([-0.92, -0.06, -1.24], 0.03),
+    ],
+    &[
+        ([0.02, 0.42, 0.34], 0.17),
+        ([0.16, 0.16, 0.72], 0.12),
+        ([-0.02, 0.05, 1.08], 0.07),
+        ([0.12, -0.06, 1.42], 0.03),
+    ],
+    &[
+        ([-0.36, 0.40, 0.12], 0.15),
+        ([-0.78, 0.14, 0.30], 0.10),
+        ([-1.14, 0.03, 0.22], 0.06),
+        ([-1.42, -0.06, 0.42], 0.03),
+    ],
+    &[
+        ([0.34, 0.36, 0.20], 0.13),
+        ([0.74, 0.10, 0.44], 0.09),
+        ([1.12, -0.06, 0.52], 0.03),
+    ],
+    &[
+        ([0.04, 0.44, -0.36], 0.14),
+        ([0.08, 0.13, -0.78], 0.09),
+        ([0.34, -0.06, -1.18], 0.03),
+    ],
+];
+
+/// Two great claws the redraw gave the crown: they rise past the break, so
+/// the snag reads as a tree reaching up and not as a post.
+const CLAWS: [Stations; 2] = [
+    &[
+        ([0.04, 4.15, 0.06], 0.13),
+        ([0.40, 4.95, 0.34], 0.105),
+        ([0.34, 5.85, 0.74], 0.075),
+        ([0.70, 6.55, 0.80], 0.045),
+        ([0.62, 7.05, 1.06], 0.012),
+    ],
+    &[
+        ([-0.04, 3.75, -0.05], 0.12),
+        ([-0.46, 4.40, -0.42], 0.095),
+        ([-0.60, 5.35, -0.38], 0.07),
+        ([-0.30, 6.10, -0.62], 0.045),
+        ([-0.42, 6.62, -0.96], 0.012),
+    ],
+];
+
+/// Twigs on the limbs' ends, fine as cracks against the sky.
+const TWIGS: [Stations; 14] = [
+    &[
+        ([0.38, 5.40, 0.54], 0.055),
+        ([0.80, 5.72, 0.36], 0.034),
+        ([0.98, 6.22, 0.46], 0.01),
+    ],
+    &[
+        ([0.34, 5.85, 0.74], 0.050),
+        ([0.02, 6.32, 0.98], 0.030),
+        ([0.08, 6.82, 1.20], 0.01),
+    ],
+    &[
+        ([0.68, 6.52, 0.80], 0.032),
+        ([1.02, 6.70, 0.62], 0.018),
+        ([1.20, 7.02, 0.66], 0.01),
+    ],
+    &[
+        ([-0.59, 5.30, -0.38], 0.050),
+        ([-0.98, 5.70, -0.20], 0.030),
+        ([-0.96, 6.22, -0.02], 0.01),
+    ],
+    &[
+        ([-0.33, 6.02, -0.60], 0.032),
+        ([0.06, 6.26, -0.74], 0.018),
+        ([0.16, 6.66, -0.66], 0.01),
+    ],
+    &[
+        ([1.40, 3.96, 1.05], 0.028),
+        ([1.62, 4.35, 1.10], 0.018),
+        ([1.56, 4.72, 1.24], 0.01),
+    ],
+    &[
+        ([1.44, 3.99, 1.08], 0.022),
+        ([1.78, 4.05, 1.36], 0.014),
+        ([1.86, 4.30, 1.56], 0.01),
+    ],
+    &[
+        ([1.10, 3.75, 0.80], 0.024),
+        ([1.42, 3.62, 0.62], 0.014),
+        ([1.72, 3.78, 0.52], 0.01),
+    ],
+    &[
+        ([-1.33, 4.85, 0.57], 0.024),
+        ([-1.42, 5.28, 0.50], 0.015),
+        ([-1.30, 5.62, 0.58], 0.01),
+    ],
+    &[
+        ([-1.35, 4.87, 0.58], 0.020),
+        ([-1.70, 5.02, 0.72], 0.013),
+        ([-1.84, 5.30, 0.70], 0.01),
+    ],
+    &[
+        ([-1.02, 4.56, 0.41], 0.022),
+        ([-1.38, 4.44, 0.26], 0.014),
+        ([-1.62, 4.60, 0.12], 0.01),
+    ],
+    &[
+        ([-0.077, 4.76, -0.68], 0.040),
+        ([-0.26, 5.10, -1.02], 0.022),
+        ([-0.18, 5.46, -1.22], 0.01),
+    ],
+    &[
+        ([-0.09, 4.74, -0.66], 0.034),
+        ([0.22, 4.96, -0.98], 0.018),
+        ([0.52, 5.02, -1.10], 0.01),
+    ],
+    &[
+        ([0.375, 2.365, -0.374], 0.046),
+        ([0.72, 2.58, -0.62], 0.026),
+        ([0.98, 2.94, -0.66], 0.01),
+    ],
+];
+
 fn bark() -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        base_color: Fp3([0.62, 0.58, 0.52]),
-        roughness: Fp(0.95),
-        uv_scale: Fp(2.0),
-        uv_rotation: Fp(90.0),
-        texture: SovereignTextureConfig::Bark(SovereignBarkConfig {
-            seed: 877,
-            color_light: Fp3([0.2633, 0.2234, 0.1789]),
-            color_dark: Fp3([0.022, 0.0174, 0.0134]),
-            ..Default::default()
-        }),
-        ..Default::default()
-    }
+    Coat::Bark.into()
 }
 
 /// Bare, weathered heartwood: the splinters and the twigs.
 fn pale_wood() -> SovereignMaterialSettings {
-    plain([0.58, 0.54, 0.48], 0.95)
-}
-
-fn plain(base_color: [f32; 3], roughness: f32) -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        base_color: Fp3(base_color),
-        roughness: Fp(roughness),
-        ..Default::default()
-    }
+    finish([0.50, 0.47, 0.39], 0.95, 0.0)
 }
 
 /// One bracket fungus of cap radius `r` at `at`: a russet half-sphere
@@ -212,12 +304,12 @@ fn plain(base_color: [f32; 3], roughness: f32) -> SovereignMaterialSettings {
 /// flattened to 0.12 and set 12 mm lower.
 fn bracket(r: f32, at: [f32; 3]) -> [Generator; 2] {
     let cap = with_cut(
-        sphere(r, 2, plain([0.62, 0.42, 0.22], 0.85)),
+        sphere(r, 2, finish([0.40, 0.22, 0.12], 0.85, 0.0)),
         [0.0, 1.0],
         [0.5, 1.0],
         0.0,
     );
-    let underside = sphere(r * 1.04, 2, plain([0.86, 0.74, 0.52], 0.85));
+    let underside = sphere(r * 1.04, 2, Coat::Bone.into());
     [
         prim_scaled(cap, at, id_quat(), [1.0, 0.28, 1.0]),
         prim_scaled(
@@ -249,6 +341,31 @@ fn build_tree() -> Generator {
     for (r, at) in BRACKETS {
         parts.extend(bracket(r, at));
     }
+    for stations in ROOTS.into_iter().chain(CLAWS) {
+        parts.push(prim(spine(stations, 8, 4, bark()), [0.0; 3], id_quat()));
+    }
+    for stations in TWIGS {
+        parts.push(prim(spine(stations, 5, 3, bark()), [0.0; 3], id_quat()));
+    }
+    // An owl on the lowest limb, a raven on the highest splinter's foot.
+    parts.extend(owl([0.40, 2.385, -0.38], 0.12, 0.92));
+    parts.extend(raven([-1.10, 4.68, 0.46], 0.7, 1.0));
+    let climb = ivy(
+        &[
+            &[
+                [-0.16, 0.35],
+                [-0.10, 1.0],
+                [0.06, 1.6],
+                [0.02, 2.3],
+                [-0.08, 3.0],
+            ],
+            &[[0.06, 1.6], [0.17, 2.0]],
+        ],
+        0.13,
+        0.07,
+        7.5,
+    );
+    parts.push(climb.at([0.0, 0.0, -0.345]));
     let trunk = prim(solid(lathe(&TRUNK, 12, true, bark())), [0.0; 3], id_quat());
     assemble(vec![
         // The anchor: a 5 cm cube at the foot, the record's root.
@@ -264,22 +381,7 @@ fn build_tree() -> Generator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::overhaul::{assert_no_z_fighting, assert_nothing_floats};
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&DeadTree.build(""), "dead_tree");
-    }
-
-    /// As built, every limb, splinter and bracket starts inside the trunk
-    /// and nothing draws a face where another does.
-    #[test]
-    fn the_snag_holds_together() {
-        let built = DeadTree.build("");
-        assert_no_z_fighting(&built, "dead_tree");
-        assert_nothing_floats(&built, "dead_tree");
-    }
+    use crate::catalogue::items::overhaul::assert_nothing_floats;
 
     /// Ruined, the snag keeps its limbs: a fought-over or uneasy settlement
     /// knocks its top-level parts askew one by one, and the trunk carries

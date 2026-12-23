@@ -1,0 +1,80 @@
+// The Edo town's eaves, walls and openings, read ahead of every Feudal Japan
+// street building's own rules (street_edo.rs, `edo_rules!`).
+//
+// An eave is drawn in the frame of the wall it hangs on: x along the wall, y
+// up, z out to the street. Its strips lie on a slope that hangs in a curve,
+// y = h (0.52 a + 0.48 a^2) for `a` from its edge up, and its last three
+// strips to either side lift towards the corner. A building is sunk 0.35 m
+// into its footing, so what stands on the pavement starts there.
+
+const WallD = 0.32
+const PaneSet = 0.12
+const Lift = 0.42
+const Over = 1.1
+
+// -- a slab p wide round u, from (y, z) out and down to (yb, zb), rolled by g --
+Slab(u, p, y, z, yb, zb, g) --> Translate(u, y, z) SlabL(p, y - yb, zb - z, g)
+SlabL(p, h, d, g) --> Rotate(sqrt(h * h + d * d) + d, h, 0, 0) Rotate(sqrt(1 + g * g) + 1, 0, 0, g)
+    Translate(-p / 2 - 0.07 * g, -0.07, 0) Size(p * sqrt(1 + g * g), 0.07, sqrt(h * h + d * d)) I("Eave")
+// a bar in the wall's plane from (x, y) on by (dx, dy), its back at z, d deep and t thick
+Lath(x, y, z, dx, dy, d, t) --> Translate(x, y, z) Rotate(sqrt(dx * dx + dy * dy) + dx, 0, 0, dy)
+    Size(sqrt(dx * dx + dy * dy) + 0.002, t, d) I("Trim")
+
+// -- an eave w long, o out over the wall, its slope d deep and h high in n steps --
+Hood(w, o, d, h, n) --> Translate(0, 0.08 - h * (0.52 * o / d + 0.48 * o * o / d / d), 0) Size(3, 1, 1)
+    Split(X) { 1: Strip(w / 2, w - 3.66, 0, 0, o, d, h, n) | 1: HoodEnd(w, o, d, h, n, 0 - 1)
+    | 1: HoodEnd(w, o, d, h, n, 1) }
+HoodEnd(w, o, d, h, n, e) --> Translate(-1.5 - e / 2, 0, 0) Size(3, 1, 1) Repeat(X, 1) { HoodSt(w, o, d, h, n, e) }
+HoodSt(w, o, d, h, n, e) --> Translate(-split.i, 0, 0) HoodAt(w, o, d, h, n, e, (split.i + 0.5) / 3)
+HoodAt(w, o, d, h, n, e, s) --> Strip(w / 2 + e * (w / 2 - s * 1.8 - 0.03), 0.6, Lift * (1 - s) * (1 - s),
+    e * Lift * (1 - s) / 0.9, o, d, h, n)
+Strip(u, p, j, g, o, d, h, n) --> Size(3, 1, 1) Split(X) { 1: Pans(u, p, j, g, o, d, h, n) | 1: EaveEdge(u, p, j, g, o)
+    | 1: EaveEnds(u, p, j, g, o) }
+Pans(u, p, j, g, o, d, h, n) --> Mat("Tile") Size(n, 1, 1) Repeat(X, 1) { PanI(u, p, j, g, o, d, h, n) }
+PanI(u, p, j, g, o, d, h, n) --> Translate(-split.i, 0, 0) Pan(u, p, j, g, o, d, h, split.i / n, split.i / n + 1 / n)
+Pan(u, p, j, g, o, d, h, a, b) --> Slab(u, p, h * (0.52 * b + 0.48 * b * b) + j * (1 - 0.85 * b), o - b * d,
+    h * (0.52 * a + 0.48 * a * a) + j * (1 - 0.85 * a), o - a * d, g * (1 - 0.85 * a))
+EaveEdge(u, p, j, g, o) --> Translate(u - 1, j, o - 0.02 - 0.05 * abs(g)) Rotate(sqrt(1 + g * g) + 1, 0, 0, g)
+    Translate(-p / 2 - 0.2 * g, -0.2, -0.1) Size(p * sqrt(1 + g * g), 0.15, 0.1) Mat("White") I("Trim")
+EaveEnds(u, p, j, g, o) --> Translate(u - 2, j, o + 0.015) Rotate(sqrt(1 + g * g) + 1, 0, 0, g)
+    Translate(-p / 2, -0.13, 0) Size(p, 0.2, 0) Mat("TileEnd") Repeat(X, EndW) { EaveTile }
+EaveTile --> Translate(scope.x / 2 - 0.1, 0, 0) Size(0.2, 0.2, 0) Oct
+Oct --> Polygon((1, 0.7), (0.7, 1), (0.3, 1), (0, 0.7), (0, 0.3), (0.3, 0), (0.7, 0), (1, 0.3)) I("Disc")
+// a pent eave along the top of a storey, a white course where it meets the wall
+Pent(w, o, h) --> Size(2, 1, 1) Split(X) { 1: Hood(w, o, o, h, 2) | 1: PentTop(w) }
+PentTop(w) --> Translate(-1, -0.02, 0) Size(w, 0.2, 0.09) Mat("White") I("Trim")
+
+// -- walls: posts and beams of dark cedar, boards, paper windows, bamboo blinds, close bars --
+PartyIn --> Translate(0, 0, -WallD) Wall
+BareWall --> I("Wall")
+Post --> Extrude(WallD + 0.08) Mat("Frame") I("Post")
+Beam --> Extrude(WallD + 0.05) Mat("Frame") I("Trim")
+Sill --> Extrude(WallD + 0.12) Mat("Stone") I("Trim")
+Boards --> Extrude(WallD + 0.03) Mat("Boards") I("Wall")
+Win(lo, hi) --> Split(Y) { lo: Boards | 0.1: Beam | ~1: Glazing | 0.1: Beam | hi: Head }
+Head --> 36% Extrude(WallD + 0.2) Split(Z) { WallD: BareWall | ~1: Blind } | 64% Wall
+Blind --> Translate(-0.05, -0.95, -0.01) Size(scope.x + 0.1, 1, 0.05) Split(Y) { 0.09: Rod | ~1: Reeds }
+Reeds --> Mat("Reed") I("Cloth")
+Rod --> Mat("Madder") I("Cloth")
+KoshiHead(h) --> Extrude(WallD + 0.12) Split(Z) { WallD: BareWall | ~1: Koshi(h) }
+Koshi(h) --> Translate(0, -h, 0.02) Size(scope.x, h + 0.06, 0.06) Mat("Frame") Repeat(X, 0.25) { KoshiSlot }
+KoshiSlot --> Split(X) { ~1: NIL | 0.08: Bar | ~1: NIL }
+Bar --> I("Trim")
+// a door up a step, its upper leaf of paper
+Door --> Split(Y) { 0.5: Step | 2.2: DoorRow | 0.18: Beam | ~1: Wall }
+Step --> Extrude(WallD + 0.45) Mat("Stone") I("Trim")
+DoorRow --> Split(X) { 0.14: Post | ~1: Leaf | 0.07: Post | ~1: Leaf | 0.14: Post }
+Leaf --> Split(Y) { 0.8: LeafBoard | ~1: LeafPaper | 0.12: LeafBoard }
+LeafBoard --> Extrude(WallD - 0.1) Mat("Boards") I("Door")
+LeafPaper --> Extrude(WallD - 0.16) Mat("Paper") I("Door")
+// a balcony d deep with a red railing
+Balcony(d) --> Size(scope.x, 0.95, d) Split(Z) { ~1: BalFloor | 0.08: BalFront }
+BalFloor --> Translate(0.02, 0.035, 0) Size(scope.x - 0.04, 0.12, scope.z) Mat("Boards") I("Trim")
+BalFront --> Mat("Red") Split(Y) { 0.15: Bar | 0.2: BalPosts | 0.06: Bar | ~1: BalPosts | 0.09: Bar }
+BalPosts --> Repeat(X, 1.9) { BalPost }
+BalPost --> Split(X) { ~1: NIL | 0.09: Bar | ~1: NIL }
+// a rear or side wall: posts, a band, windows
+Back(b) --> Split(Y) { ~1: BackRow(b) | 0.18: Beam }
+BackRow(b) --> Repeat(X, b) { BackBay }
+BackBay --> Split(X) { 0.14: Post | ~1: Wall | 1.3: BackWin | ~1: Wall }
+BackWin --> Split(Y) { 0.95: Boards | ~1: Glazing | 0.75: Wall }

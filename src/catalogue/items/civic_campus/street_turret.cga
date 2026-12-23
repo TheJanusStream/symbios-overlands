@@ -1,0 +1,9 @@
+// A round corner turret (street_college.rs) on a stone corbel under a copper
+// dome: about x, its foot at y, t high.
+
+Turr(x, y, t) --> Translate(x, y, 0.1) Split(Z) { ~1: TurrC(t) | ~1: CS(0, t, 0, 1.6, 0.3, 0) | ~1: Dome(0, t + 0.3, 0, 1.5) | ~1: TurrF | ~1: TurrW(t) }
+TurrC(t) --> C(0, 0, 0, 1.42, t, 0)
+TurrF --> Mat("Stone") Split(Z) { ~1: U(0, -1.5, 0, 1.55, 1.52, 0.85) | ~1: C(0, -0.02, 0, 1.6, 0.24, 0) }
+TurrW(t) --> Size(1, t - 1.2, 0.001) Repeat(Y, FloorH) { TurrS }
+TurrS --> Split(Z) { ~1: CS(0, 0.62, 0, 1.49, 0.16, 0) | ~1: CS(0, 3.02, 0, 1.49, 0.16, 0) | ~1: Face(1, 0) | ~1: Face(0.927, 0.375) | ~1: Face(0.927, -0.375) }
+Face(c, s) --> Translate(0, 0.78, 0) Rotate(c, 0, s, 0) Translate(-0.42, 0, 1.33) Size(0.84, 2.24, 0) Thin

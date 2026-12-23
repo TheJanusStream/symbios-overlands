@@ -1,36 +1,31 @@
-//! Owner Toro - a family monument for Feudal-Japan worlds (#1796).
-//!
-//! A tall stone lantern of the kasuga kind - hexagonal foot, lotus collar,
-//! round pole, platform, the fire box lit at every hour between its six
-//! stone posts, a hipped hat and a jewel finial - standing on a dressed slab
-//! beside a small roofed board on two dark posts, which hangs the room
-//! owner's portrait in a lacquered frame under a fold of paper shide.
+//! Owner Toro - a family monument for Feudal-Japan worlds (#1796). A stone
+//! lantern twice a visitor's height, its flame lit at every hour, beside a
+//! small tiled board on red posts that carries the owner's picture; a
+//! cloud-pruned pine leans over both.
 //!
 //! See [`civic::monument`](crate::catalogue::items::civic::monument) for the
 //! rules this family shares.
 
-use crate::catalogue::items::feudal_japan::{
-    LACQUER_RED, LANTERN_GLOW, PAPER_CREAM, STONE_GREY, TILE_SLATE, TIMBER_DARK, lacquer, paper,
-    roof_tile, rough_stone, stone, timber,
-};
-use crate::catalogue::items::fx::light::{Lamp, lit};
-use crate::catalogue::items::util::{
-    cuboid_tapered, cuboid_tapered_xz, cylinder_tapered, footing, glow, id_quat, nest, pfp_panel,
-    prim, solid, sphere,
-};
+use crate::catalogue::items::feudal_japan::coats::Coat;
+use crate::catalogue::items::feudal_japan::garden::{Tree, rock, stone_lantern};
+use crate::catalogue::items::feudal_japan::joinery::{column, straw_rope};
+use crate::catalogue::items::feudal_japan::roofs::{Crest, Ends, Roof, Skin};
+use crate::catalogue::items::util::{bind, drum, firm, footing, nest, pfp_panel, slab};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
 const PANEL: f32 = 1.5;
 const PANEL_Y: f32 = 2.35;
-/// The board's centre line, left of the slab's middle; the lantern stands
-/// to its right.
-const BOARD_X: f32 = -0.75;
-const LANTERN_X: f32 = 1.35;
-/// Paler weathered granite for the lantern, so it reads against the board.
-const GRANITE: [f32; 3] = [0.62, 0.61, 0.57];
+/// The board's middle, left of the slab's; the lantern stands to its right.
+const BOARD_X: f32 = -0.85;
+const LANTERN_X: f32 = 1.45;
 const CLEARANCE: f32 = 2.7;
+/// The slab's top and the posts' heads.
+const STEP: f32 = 0.30;
+const HEAD: f32 = 3.52;
+/// How much larger than a garden's own the lantern is.
+const SIZE: f32 = 2.05;
 
 pub struct StoneLanternMonument;
 
@@ -42,7 +37,7 @@ impl CatalogueEntry for StoneLanternMonument {
         "Owner Toro"
     }
     fn description(&self) -> &'static str {
-        "Tall stone lantern beside a small roofed board hanging the owner's portrait."
+        "Stone lantern twice a visitor's height, lit, beside a tiled board with the owner's picture."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Monument
@@ -64,177 +59,101 @@ impl CatalogueEntry for StoneLanternMonument {
 }
 
 fn build_tree(did: &str) -> Generator {
-    let slab = prim(
-        solid(cuboid_tapered([4.0, 0.3, 1.8], 0.03, stone(STONE_GREY))),
-        [0.0, 0.15, 0.0],
-        id_quat(),
-    );
-    nest(
-        slab,
-        vec![toro(), board(did), footing(4.0, 1.8, [0.0, 0.0], CLEARANCE)],
-    )
-}
-
-/// The lantern, foot to finial, each course standing on the one below.
-fn toro() -> Generator {
-    let x = LANTERN_X;
-    let course = |r: f32, h: f32, res: u32, taper: f32, y: f32| {
-        prim(
-            solid(cylinder_tapered(r, h, res, taper, stone(GRANITE))),
-            [x, y, 0.0],
-            id_quat(),
-        )
-    };
-    let foot = course(0.48, 0.36, 6, 0.1, 0.48);
-    let lotus = course(0.36, 0.2, 12, -0.3, 0.75);
-    let pole = course(0.16, 1.82, 12, 0.08, 1.75);
-    let platform = course(0.46, 0.24, 6, -0.25, 2.77);
-    let hat = course(0.68, 0.38, 6, 0.78, 3.63);
-    let jewel_seat = course(0.13, 0.13, 12, 0.0, 3.87);
-    let mut fire_box = vec![
-        // The fire seen through the box: deep amber at low strength, so it
-        // reads as a lit lantern rather than a white blank.
-        lit(
-            prim(
-                cylinder_tapered(0.25, 0.6, 6, 0.0, glow(LANTERN_GLOW, 1.8)),
-                [x, 3.17, 0.0],
-                id_quat(),
-            ),
-            Lamp::Flame { over: 3.2 },
-        ),
-        nest(
-            hat,
-            vec![nest(
-                jewel_seat,
-                vec![nest(
-                    prim(
-                        solid(sphere(0.17, 6, stone(GRANITE))),
-                        [x, 4.06, 0.0],
-                        id_quat(),
-                    ),
-                    vec![prim(
-                        solid(cuboid_tapered([0.12, 0.22, 0.12], 0.95, stone(GRANITE))),
-                        [x, 4.28, 0.0],
-                        id_quat(),
-                    )],
-                )],
-            )],
-        ),
-    ];
-    // Six stone posts round the fire box, carrying the hat.
-    for k in 0..6 {
-        let a = (k as f32 * 60.0 + 30.0).to_radians();
-        fire_box.push(prim(
-            solid(cuboid_tapered([0.09, 0.6, 0.09], 0.0, stone(GRANITE))),
-            [x + 0.3 * a.cos(), 3.17, 0.3 * a.sin()],
-            id_quat(),
-        ));
+    let root = firm(slab(
+        [4.9, 0.36, 2.1],
+        [0.0, STEP - 0.18, 0.0],
+        Coat::Blocks,
+    ));
+    let mut parts = vec![footing(4.8, 2.0, [0.0, 0.0], CLEARANCE)];
+    let red = Coat::Vermilion;
+    let mut plain = Vec::new();
+    for e in [-1.0, 1.0] {
+        let x = BOARD_X + e * 1.02;
+        parts.push(column([x, 0.0], [STEP - 0.05, HEAD], 0.095, red));
+        parts.push(drum(0.12, 0.34, 12, [x, STEP + 0.17, 0.0], Coat::Black));
+        plain.push(slab([0.13, 0.14, 0.95], [x, HEAD - 0.08, 0.0], red));
+        for f in [-1.0, 1.0] {
+            plain.push(slab(
+                [0.10, 0.10, 0.03],
+                [x, HEAD - 0.08, f * 0.485],
+                Coat::White,
+            ));
+        }
     }
-    nest(
-        foot,
-        vec![nest(
-            lotus,
-            vec![nest(pole, vec![nest(platform, fire_box)])],
-        )],
-    )
-}
-
-/// The roofed board: a stone kerb, two dark posts, a head beam, the tiled
-/// roof over it, and the lacquer-framed portrait hung between the posts.
-fn board(did: &str) -> Generator {
-    let x = BOARD_X;
-    let kerb = prim(
-        solid(cuboid_tapered(
-            [2.3, 0.16, 0.44],
-            0.0,
-            rough_stone(STONE_GREY),
-        )),
-        [x, 0.38, 0.0],
-        id_quat(),
-    );
-    let beam = prim(
-        solid(cuboid_tapered([2.4, 0.2, 0.24], 0.0, timber(TIMBER_DARK))),
-        [x, 3.3, 0.0],
-        id_quat(),
-    );
-    let backing = prim(
-        solid(cuboid_tapered(
-            [PANEL + 0.3, PANEL + 0.3, 0.08],
-            0.0,
-            timber([0.52, 0.42, 0.30]),
-        )),
-        [x, PANEL_Y, 0.02],
-        id_quat(),
-    );
-    let mut face = vec![pfp_panel(did, PANEL, [x, PANEL_Y, -0.04])];
-    for sy in [-1.0_f32, 1.0] {
-        face.push(prim(
-            solid(cuboid_tapered(
-                [PANEL + 0.34, 0.12, 0.12],
-                0.0,
-                lacquer(LACQUER_RED),
-            )),
-            [x, PANEL_Y + sy * (PANEL * 0.5 + 0.1), -0.03],
-            id_quat(),
-        ));
+    for (y, tall) in [(3.30, 0.14), (1.38, 0.13), (0.92, 0.10)] {
+        plain.push(slab([2.46, tall, 0.10], [BOARD_X, y, 0.0], red));
     }
-    let mut parts = vec![
-        nest(
-            beam,
-            vec![
-                // Kirizuma roof: a ridge along X, so a gable faces each side.
-                prim(
-                    solid(cuboid_tapered_xz(
-                        [2.7, 0.62, 1.2],
-                        [0.06, 0.94],
-                        roof_tile(TILE_SLATE),
-                    )),
-                    [x, 3.71, 0.0],
-                    id_quat(),
-                ),
-                // Paper shide hanging from the beam.
-                prim(
-                    solid(cuboid_tapered([1.9, 0.22, 0.04], 0.0, paper(PAPER_CREAM))),
-                    [x, 3.11, -0.14],
-                    id_quat(),
-                ),
-            ],
-        ),
-        nest(backing, face),
-    ];
-    for sx in [-1.0_f32, 1.0] {
-        parts.push(prim(
-            solid(cylinder_tapered(0.1, 2.96, 12, 0.05, timber(TIMBER_DARK))),
-            [x + sx * 1.0, 1.94, 0.0],
-            id_quat(),
-        ));
-    }
-    nest(kerb, parts)
+    // The picture's frame: black, then gold, then the dark behind it.
+    plain.push(slab(
+        [PANEL + 0.34, PANEL + 0.34, 0.09],
+        [BOARD_X, PANEL_Y, -0.02],
+        Coat::Black,
+    ));
+    plain.push(slab(
+        [PANEL + 0.17, PANEL + 0.17, 0.10],
+        [BOARD_X, PANEL_Y, -0.03],
+        Coat::Gold,
+    ));
+    parts.push(slab(
+        [PANEL + 0.05, PANEL + 0.05, 0.05],
+        [BOARD_X, PANEL_Y, -0.070],
+        Coat::Black,
+    ));
+    parts.push(pfp_panel(did, PANEL, [BOARD_X, PANEL_Y, -0.130]));
+    parts.extend(bind(plain));
+    parts.push(
+        Roof {
+            straight: 0.56,
+            lift: 0.20,
+            reach: 1.0,
+            frame: red,
+            crest: Crest::Tile,
+            skin: Skin::Tiles(0.24),
+            ..Roof::tiled([1.62, 0.86], 0.72, Ends::Gable, 0.52)
+        }
+        .on([BOARD_X, HEAD, 0.0]),
+    );
+    parts.extend(stone_lantern(
+        [LANTERN_X, STEP - 0.02, -0.10],
+        SIZE,
+        Some(3.1),
+    ));
+    // A rope with streamers round the shaft: the stone is honoured.
+    parts.extend(straw_rope(
+        [LANTERN_X - 0.30, STEP + 1.62, -0.392],
+        [LANTERN_X + 0.30, STEP + 1.62, -0.392],
+        [0.06, 0.055],
+        2,
+    ));
+    parts.extend(Tree::Pine.planted([2.0, 0.0, 1.25], 2.7, 1.12, 31));
+    parts.push(rock(
+        [1.55, 0.15, 0.90],
+        [0.46, 0.32, 0.36],
+        0.4,
+        Coat::Granite,
+    ));
+    parts.push(rock(
+        [2.30, 0.10, 0.62],
+        [0.40, 0.24, 0.40],
+        1.2,
+        Coat::Moss,
+    ));
+    parts.push(rock(
+        [0.62, STEP - 0.02, 0.66],
+        [0.40, 0.13, 0.26],
+        0.2,
+        Coat::Moss,
+    ));
+    nest(root, parts)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::overhaul::{assert_no_z_fighting, assert_nothing_floats};
-    use crate::catalogue::items::util::{assert_owner_panel, assert_sanitize_stable};
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(
-            &StoneLanternMonument.build("did:plc:test"),
-            "stone_lantern_monument",
-        );
-    }
+    use crate::catalogue::items::util::assert_owner_panel;
 
     #[test]
     fn carries_exactly_one_square_owner_panel() {
         assert_owner_panel(&StoneLanternMonument, "did:plc:test");
-    }
-
-    #[test]
-    fn nothing_z_fights_or_floats() {
-        let built = StoneLanternMonument.build("did:plc:test");
-        assert_no_z_fighting(&built, "stone_lantern_monument");
-        assert_nothing_floats(&built, "stone_lantern_monument");
     }
 }

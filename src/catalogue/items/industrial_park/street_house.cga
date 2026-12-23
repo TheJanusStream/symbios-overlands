@@ -1,121 +1,102 @@
-// The industrial park's street house (#1598): a brick loft building. See
-// street_house.rs for the building, and catalogue::items::street for the
-// conventions and for what is declared ahead of these rules (Storeys, Trade,
-// Frontage, Depth, GroundH, FloorH) and after them (Glazing, ShopGlazing,
-// Wall).
+// The works town's street house (#1598, redrawn #972). See street_house.rs
+// for the building, street_works.cga and street_works_roof.cga for the
+// shapes and the openings read ahead of these rules, and
+// catalogue::items::street for the conventions and for what is declared ahead
+// of them all (Storeys, Trade, Frontage, Depth, GroundH, FloorH) and after
+// them (Glazing, ShopGlazing, Wall).
+//
+// k names the house: 0 the loft with its stair tower, 1 the workers' house
+// with its round balconies, 2 the warehouse with its gable to the street. h
+// is its walls' height, p the wall over it. i is the look, one of nine: see
+// street_works.rs for why it hangs on the fit. The last two sections write
+// their arguments without blanks: a record holds 16 KiB of rules, and this
+// building fills them.
 
-const WallD = 0.45
-const PaneSet = 0.18
-const StepH = 0.5
-const CourseH = 0.5
-const ParapetH = 1.4
-const TankH = 6.0
-// How far the piers stand out of the brick between them.
-const PierOut = 0.2
+Lot --> Look((floor(rand(0, 9)) + Frontage / 4 + Storeys * 2 + Depth + Trade * 5) % 9, GroundH + FloorH * (Storeys - 1))
+Look(i, h) --> when(i == 0): Mat("Buff") Kind(0, h) | when(i == 1): Mat("Ochre") Kind(1, h) | when(i == 2): Mat("Plum") Kind(2, h) | when(i == 3): Mat("Milk") Kind(0, h) | when(i == 4): Mat("Sky") Kind(1, h)
+    | when(i == 5): Mat("Buff") Kind(2, h) | when(i == 6): Mat("Ox") Kind(0, h) | when(i == 7): Mat("Rose") Kind(1, h) | else: Mat("Ox") Kind(2, h)
+Kind(k, h) --> when(k == 0): Extrude(h + 1) House(0, h, 1) | when(k == 1): Extrude(h + 0.3) House(1, h, 0.3) | else: Extrude(h + 0.05) House(2, h, 0.05)
+House(k, h, p) --> Comp(Faces) { Front: Front(k, h, p, scope.x, Depth) | Back: Crt(p) | Left: Party | Right: Party | Top: NIL | Bottom: NIL }
+Front(k, h, p, w, d) --> Extrude(0.001) Split(Z) { ~1: FrontR(k, p) | ~1: Art(k, h, w) | ~1: Top(k, h, w, d) }
+FrontR(k, p) --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: FrontI(k, p) | WallD: NIL }
+FrontI(k, p) --> Translate(0, 0, -WallD) Split(Y) { GroundH: Low(k) | ~1: Up(k) | p: Wall }
 
-// -- 1. The building: its brick rolled once, then storeys, parapet, roof --
-Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + ParapetH + TankH) Brick
-Brick --> 40% Mat("BrickRed") Massing | 35% Mat("BrickDark") Massing
-    | 25% Mat("BrickBrown") Massing
-Massing --> Split(Y) { GroundH: Ground | ~1: Uppers | ParapetH: Parapet | TankH: RoofTop }
-// Party walls: the sides, the full depth, turning the corners.
-PartyIn --> Translate(0, 0, -WallD) Wall
-// A brick pier, standing proud of the front.
-Pier --> Extrude(WallD + PierOut) I("Wall")
+// -- the ground storey: shops, or a home, on either side of the door --
+Low(k) --> when(k == 0): Split(X) { ~1: Side | 0.6: WlF | 2.2: Door | 0.6: WlF | 2.6: Side } | else: Split(X) { ~1: Side | 0.4: WlF | 2.2: Door | 0.4: WlF | ~1: Side }
+Side --> when(Trade == 1): Shops(2.7) | else: Repeat(X, 2.5) { HomeB }
 
-// -- 2. The ground storey: a loading door or a showroom, under a concrete
-// band the whole frontage --
-Ground --> Comp(Faces) { Front: GroundFace | Back: RearGroundInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-GroundFace --> Split(Y) { ~1: GroundFrontInset | CourseH: Course }
-Course --> Extrude(0.16) Mat("Concrete") I("Trim")
-GroundFrontInset --> Split(X) { WallD: NIL | ~1: GroundFrontIn | WallD: NIL }
-GroundFrontIn --> Translate(0, 0, -WallD) GroundFront
-GroundFront --> Split(X) { 0.7: Pier | ~1: GroundField | 0.7: Pier }
-GroundField --> Split(X) { ~1: GroundA | 2.0: Entrance | ~1: GroundB }
-GroundA --> when(Trade == 1): Showroom | else: LoadingBay
-GroundB --> when(Trade == 1): Showroom | else: HighWindows
-// The stair door: steel, up a step, under a glazed transom.
-Entrance --> Split(X) { 0.3: Wall | ~1: EntranceDoor | 0.3: Wall }
-EntranceDoor --> Split(Y) { StepH: Step | 2.5: DoorLeaf | 0.2: Lintel | ~1: Glazing }
-Step --> Extrude(WallD + 0.3) Mat("Concrete") I("Trim")
-DoorLeaf --> Extrude(WallD - 0.2) Mat("SteelDark") I("Door")
-Lintel --> Extrude(WallD + 0.08) Mat("Concrete") I("Trim")
-// The loading door: a roller shutter under a steel lintel.
-LoadingBay --> Split(X) { ~1: Wall | 3.0: Roller | ~1: Wall }
-Roller --> Split(Y) { 0.4: Wall | 3.0: RollerDoor | 0.22: SteelLintel | ~1: Wall }
-RollerDoor --> Extrude(WallD - 0.15) Mat("Roller") I("Door")
-SteelLintel --> Extrude(WallD + 0.06) Mat("Steel") I("Steel")
-HighWindows --> Repeat(X, 2.1) { HighBay }
-HighBay --> Split(X) { ~1: Wall | 1.5: HighWindow | ~1: Wall }
-HighWindow --> Split(Y) { 1.4: Wall | 2.0: Glazing | 0.2: Lintel | ~1: Wall }
-// The showroom: big windows on a concrete plinth under a painted fascia.
-Showroom --> Split(Y) { ~1: ShowLevel | 0.7: ShowFascia | 0.25: Wall }
-ShowLevel --> Repeat(X, 3.4) { ShowBay }
-ShowBay --> Split(X) { 0.25: Wall | ~1: ShowWindow | 0.25: Wall }
-ShowWindow --> Split(Y) { 0.6: ShowPlinth | ~1: ShopGlazing }
-ShowPlinth --> Mat("Concrete") Wall
-ShowFascia --> Extrude(WallD + 0.08) Mat("Fascia") I("Fascia")
-RearGroundInset --> Split(X) { WallD: NIL | ~1: RearGroundIn | WallD: NIL }
-RearGroundIn --> Translate(0, 0, -WallD) RearGround
-RearGround --> Repeat(X, 3.2) { RearBay }
-RearBay --> Split(X) { ~1: Wall | 1.6: RearWindow | ~1: Wall }
-RearWindow --> Split(Y) { 1.2: Wall | 2.0: Glazing | ~1: Wall }
+// -- the storeys over it --
+Up(k) --> when(k == 0): Split(X) { ~1: Loft | 3.4: Wall | 2.6: Loft } | when(k == 1): Split(X) { ~1: Lod | 1.7: Wall | ~1: Lod } | else: Split(X) { ~1: Store | 2.6: Hoist | ~1: Store }
+// the loft: tall green panes from pier to pier, tiles set on their corners under them
+Loft --> Repeat(X, 2.6) { LoftB }
+LoftB --> Split(X) { 0.26: Pier | ~1: LoftC | 0.26: Pier }
+Pier --> Translate(0, 0, 0.02) Size(scope.x, scope.y + 0.6, 0.5) I("Trim")
+LoftC --> Repeat(Y, FloorH) { LoftW }
+LoftW --> Split(Y) { 0.75: Tiles | 0.1: Sill | 2.8: Glazing | ~1: Wall }
+Tiles --> Extrude(WallD - 0.06) Mat("Diaper") I("Trim")
+// the workers' house: a round balcony to every other window
+Lod --> Repeat(X, 2.7) { LodB }
+LodB --> LodC(split.i % 2)
+LodC(i) --> Repeat(Y, FloorH) { LodF(i) }
+LodF(i) --> when(i == 0): Extrude(0.001) Split(Z) { ~1: LodW | ~1: Balc(scope.x / 2) } | else: LodV
+LodW --> Size(scope.x, scope.y, 0) Split(X) { ~1: Wall | 1.7: LodD | ~1: Wall }
+LodD --> Split(Y) { 0.85: Wall | 2.3: Ssh | 0.12: Frm | ~1: Wall }
+LodV --> Split(X) { ~1: Wall | 1.5: LodS | ~1: Wall }
+LodS --> Split(Y) { 1.05: Wall | 0.12: Frm | 1.9: Ssh | 0.12: Frm | ~1: Wall }
+Balc(x) --> Split(Z) { ~1: CW(x, -0.16, WallD, 1.18, 1, 0) | ~1: CD(x, -0.34, WallD, 1.1, 0.3) | ~1: BalcL(x) }
+BalcL(x) --> 60% Mat("Leaf") C(x, 0.8, WallD, 1.02, 0.36, 0.25) | 40% NIL
+// the warehouse: small windows in banded brick, and a door to every storey under the hoist
+Store --> Repeat(X, 2.4) { StoreB }
+StoreB --> Split(X) { ~1: Wall | 1.35: StoreC | ~1: Wall }
+StoreC --> Repeat(Y, FloorH) { StoreW }
+StoreW --> Split(Y) { 1: Wall | 0.12: Sill | 1.9: Glazing | 0.3: Sill | ~1: Wall }
+Hoist --> Split(X) { 0.3: Wall | ~1: HoiC | 0.3: Wall }
+HoiC --> Repeat(Y, FloorH) { HoiF }
+HoiF --> Extrude(0.001) Split(Z) { ~1: HoiD | ~1: BS(-0.2, 0, WallD - 0.05, scope.x + 0.4, 0.12, 1) }
+HoiD --> Size(scope.x, scope.y, 0) Split(Y) { 0.14: Wall | 2.7: HoiL | 0.3: Sill | ~1: Wall }
+HoiL --> Split(X) { ~1: Flap | ~1: Flap }
+Flap --> Translate(0.02, 0, 0) Size(scope.x - 0.04, scope.y, WallD - 0.1) Dye
 
-// -- 3. The upper storeys: brick piers, and between each pair a stack of
-// big steel-framed windows on concrete sills under concrete lintels --
-Uppers --> Comp(Faces) { Front: UpperFrontInset | Back: RearUpperInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-UpperFrontInset --> Split(X) { WallD: NIL | ~1: UpperFrontIn | WallD: NIL }
-UpperFrontIn --> Translate(0, 0, -WallD) UpperFront
-UpperFront --> Split(X) { 0.7: Pier | ~1: BayRun | 0.7: Pier }
-BayRun --> Repeat(X, 3.8) { PierBay }
-PierBay --> when(split.i == split.n - 1): WinStack | else: Split(X) { ~1: WinStack | 0.55: Pier }
-WinStack --> Split(X) { ~1: Wall | 2.5: LoftCol | ~1: Wall }
-LoftCol --> Repeat(Y, FloorH) { LoftWin }
-LoftWin --> Split(Y) { 0.85: Wall | 0.14: Sill | 2.45: Glazing | 0.32: Lintel | ~1: Wall }
-Sill --> Extrude(WallD + 0.08) Mat("Concrete") I("Trim")
-RearUpperInset --> Split(X) { WallD: NIL | ~1: RearUpperIn | WallD: NIL }
-RearUpperIn --> Translate(0, 0, -WallD) RearUpper
-RearUpper --> Repeat(Y, FloorH) { RearStorey }
-RearStorey --> Repeat(X, 3.2) { RearUpperBay }
-RearUpperBay --> Split(X) { ~1: Wall | 1.8: RearUpperWindow | ~1: Wall }
-RearUpperWindow --> Split(Y) { 0.9: Wall | 2.3: Glazing | ~1: Wall }
+// -- what the front carries --
+Art(k,h,w) --> when(k == 0): Split(Z) { ~1: Tower(w - 4.7,GroundH,h) | ~1: Crs(GroundH - 0.12,w) | ~1: Crs(h + 0.2,w) | ~1: Lines(h + 1,0.8,0.22,Depth * 0.6) | ~1: Drop(h - GroundH + 1.65) }
+    | when(k == 1): Split(Z) { ~1: Crs(GroundH - 0.12,w) | ~1: Slot(w / 2,GroundH + 0.3,h - GroundH - 0.6) | ~1: BW(0.02,h - 0.15,-0.05,w - 0.04,0.3,0.55) }
+    | else: Split(Z) { ~1: Belts(w) | ~1: Beam(w / 2,h + 0.1) }
+Crs(y,w) --> Split(Z) { ~1: BW(0.02,y,-0.03,w - 0.04,0.3,0.17) | ~1: BD(0.02,y - 0.26,-0.03,w - 0.04,0.2,0.1) }
+Drop(l) --> Split(Z) { ~1: DrP(0,0.8,l) | ~1: DrP(3,1.14,l) | ~1: DrP(1,1.48,l) }
+DrP(c,x,l) --> Pipe(c,x,GroundH + 0.2,0.22,0.11,l)
+// a round white stair, glass bricks up its front, a lit lantern on its head
+Tower(x,y,h) --> Split(Z) { ~1: TwU(x,y) | ~1: CW(x,y,0,1.55,h - y + 1.7,0) | ~1: TwG(x,y + 0.3,h - y - 0.4) | ~1: TwL(x,h + 1.7)
+    | ~1: Sign(Frontage / 2 + Depth,x,h + 0.75,1.42,0.72) }
+TwU(x,y) --> Mat("White") U(x,y - 0.55,0,1.55,0.55,0.45)
+TwG(x,y,l) --> Mat("Block") B(x - 0.5,y,1,1,l,0.55)
+TwL(x,y) --> Split(Z) { ~1: CD(x,y,0,1.68,0.22) | ~1: TwB(x,y + 0.22) | ~1: CS(x,y + 1.3,0,1.4,0.16,0.1) }
+TwB(x,y) --> Mat("Block") C(x,y,0,1.15,1.1,0)
+Slot(x,y,l) --> Split(Z) { ~1: SlotB(x,y,l) | ~1: BD(x - 0.72,y,-0.02,0.16,l,0.2) | ~1: BD(x + 0.56,y,-0.02,0.16,l,0.2) }
+SlotB(x,y,l) --> Mat("Block") B(x - 0.56,y,-0.02,1.12,l,0.1)
+Belts(w) --> Translate(0,GroundH - 0.45,0) Size(w,FloorH * (Storeys - 1),0.001) Repeat(Y,FloorH) { Belt }
+Belt --> Split(Z) { ~1: BeA(0.05) | ~1: BeA(0.42) }
+BeA(y) --> Mat("Ox") B(0.02,y,-0.03,scope.x - 0.04,0.18,0.07)
+// the beam of the hoist, its rope, and a crate on it
+Beam(x,y) --> Split(Z) { ~1: BD(x - 0.16,y,-0.6,0.32,0.4,2.3) | ~1: RS(x,GroundH + 3.5,1.45,x,y + 0.1,1.45,0.03) | ~1: BeamC(x,GroundH + 2.4) }
+BeamC(x,y) --> Mat("Board") B(x - 0.6,y,0.85,1.2,1.2,1.1)
 
-// -- 4. The parapet: a corbelled brick band, a concrete coping, and the
-// deck inside it --
-Parapet --> Comp(Faces) { Front: ParapetFront | Back: ParapetBack | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: Deck }
-ParapetFront --> Split(Y) { 0.35: Corbel | ~1: ParapetInset | 0.2: Coping }
-Corbel --> Extrude(0.14) I("Trim")
-ParapetBack --> Split(Y) { ~1: ParapetInset | 0.2: Coping }
-ParapetInset --> Split(X) { WallD: NIL | ~1: ParapetIn | WallD: NIL }
-ParapetIn --> Translate(0, 0, -WallD) Wall
-Coping --> Split(X) { WallD: NIL | ~1: CopingIn | WallD: NIL }
-CopingIn --> Translate(0, 0, -WallD) Extrude(WallD + 0.06) Mat("Concrete") I("Trim")
-// The deck fills the ring inside the parapet's walls.
-Deck --> Translate(WallD, WallD, -0.2) Size(scope.x - 2 * WallD, scope.y - 2 * WallD, 0)
-    Extrude(0.2) Mat("Deck") I("Roof")
-
-// -- 5. The roof: a stepped brick gable over the middle of the front, and
-// a timber water tank on steel legs where the building has one --
-RoofTop --> Split(Z) { WallD: FrontTop | ~1: BackTop }
-FrontTop --> Split(X) { ~1: NIL | 5.0: StepGable | ~1: NIL }
-StepGable --> Split(Y) { 1.1: StepWall | 0.2: StepCoping | ~1: NIL }
-StepWall --> I("Wall")
-StepCoping --> Mat("Concrete") I("Trim")
-BackTop --> Pick("tank") { 65% TankZone | 35% NIL }
-TankZone --> Split(X) { ~1: NIL | 3.4: TankSlot | 1.4: NIL }
-TankSlot --> Split(Z) { ~1: NIL | 3.4: TankSquare | 1.2: NIL }
-// Hung from the deck: the legs stand on it (0.2 m over the walls) through
-// the parapet's height.
-TankSquare --> Translate(0, 0.2 - ParapetH, 0) Size(scope.x, ParapetH - 0.2 + TankH, scope.z)
-    Split(Y) { ParapetH + 1.7: Legs | 0.2: Platform | 2.6: Drum | 0.9: Lid | ~1: NIL }
-Legs --> Split(X) { 0.22: LegRow | ~1: NIL | 0.22: LegRow }
-LegRow --> Split(Z) { 0.22: Leg | ~1: NIL | 0.22: Leg }
-Leg --> Mat("Steel") I("Steel")
-Platform --> Mat("SteelDark") I("Steel")
-Drum --> Size(scope.x - 0.3, scope.y, scope.z - 0.3) Translate(0.15, 0, 0.15) Mat("Tank")
-    I("Tank")
-Lid --> Size(scope.x - 0.2, scope.y, scope.z - 0.2) Translate(0.1, 0, 0.1) Taper(0.92)
-    Mat("TankLid") I("Tank")
+// -- the roof --
+Top(k,h,w,d) --> when(k == 0): Split(Z) { ~1: Flat(h,1,w,d) | ~1: On(h + 0.05,w,d) } | when(k == 1): Homes(h,w,d) | else: Gab(h,w,d)
+On(y,w,d) --> when((Frontage / 4 + Storeys) % 2 == 0): Split(Z) { ~1: Tank(w * 0.32,y,-d * 0.55) | ~1: Stk(w - 2,y,-d * 0.75,5.5) }
+    | else: Split(Z) { ~1: Saw(y,w,d) | ~1: Stk(w - 1.6,y,-d * 0.75,4.5) }
+Saw(y,w,d) --> Translate(0.9,y,-1) Size(w - 7.6,2.2,0.001) Repeat(X,3.6) { SawT(d - 2) }
+SawT(d) --> Tooth(scope.x * 0.7,scope.x * 0.3,2.2,d)
+// red tiles over the workers, a long dormer in white, chimneys at both ends
+Homes(h,w,d) --> Split(Z) { ~1: HomR(h,w,d) | ~1: Stk(1.2,h + 1,-d * 0.56,d * 0.3 + 2) | ~1: Stk(w - 1.2,h + 1,-d * 0.56,d * 0.3 + 2) | ~1: Dorm(h,w) }
+HomR(h,w,d) --> Translate(0,h + 0.3,-d) Size(w,1,d) Roof(Gable,36,overhang=0,ridge=X) { Slope: Til | GableEnd: Gable }
+Til --> Mat("Tile") I("Roof")
+Gable --> Mat("End") I("Wall")
+Dorm(h,w) --> Translate(2.2,h + 0.7,-3.4) Size(w - 4.4,1.6,0.001) Split(Z) { ~1: BW(0,0,0,scope.x,1.6,2.7) | ~1: BD(-0.1,1.6,-0.1,scope.x + 0.2,0.14,3.05) | ~1: DoR }
+DoR --> Repeat(X,2) { DoW }
+DoW --> Translate(0.3,0.35,2.69) Size(scope.x - 0.6,1.05,0) Extrude(0.1) Comp(Faces) { Back: SashC | Front: DarkRoom | _: DoJ }
+DoJ --> Extrude(0.04) Dye
+// the warehouse's gable, with a round picture in it
+Gab(h,w,d) --> Split(Z) { ~1: GabR(h,w,d) | ~1: Sign(Frontage / 2 + Storeys,w / 2,h + w * 0.18,-0.03,w * 0.08) | ~1: Verge(0.2,h,w / 2,w * 0.363) | ~1: Verge(w - 0.2,h,w / 2,w * 0.363) }
+GabR(h,w,d) --> Translate(0,h + 0.05,-d) Size(w,1,d) Roof(Gable,36,overhang=0,ridge=Z) { Slope: Til | GableEnd: GaB }
+GaB --> I("Wall")
+Verge(a,h,x,t) --> Mat("White") R(a,h + 0.2,-0.1,x,h + t + 0.12,-0.1,0.16)

@@ -1,0 +1,121 @@
+// The works town's shapes and openings, read ahead of every Industrial Park
+// street building's own rules (street_works.rs, `works_rules!`).
+//
+// Everything is drawn in the scope of the front (or the back) face: x along
+// it, y up, z out to the street, the building's depth on -z. Such a face is
+// made 1 mm deep (`Extrude(0.001)`) and split along that millimetre, so that
+// every child has the whole face: that is how one thing is laid over another
+// here. What extrudes the face again flattens it first (`Size(.., 0)`). A
+// building is sunk 0.35 m into its footing, so what stands on the pavement
+// starts there.
+//
+// Names are short, for a record holds 16 KiB of rules: B a box (x, y, z,
+// width, height, depth), C an upright drum about (x, z) (radius, height, and
+// how far it tapers), U one that widens upward, R a rod from point to point,
+// P a plate that faces the street. A second letter is the coat: S steel, W
+// white, Y yellow, D this building's own paint, one of four.
+
+const WallD = 0.4
+const PaneSet = 0.16
+
+B(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) I("Trim")
+BS(x, y, z, w, h, d) --> Mat("Steel") B(x, y, z, w, h, d)
+BW(x, y, z, w, h, d) --> Mat("White") B(x, y, z, w, h, d)
+BD(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) Dye
+C(x, y, z, r, h, t) --> Translate(x - r, y, z - r) Size(2 * r, h, 2 * r) Taper(t) I("Tube")
+CS(x, y, z, r, h, t) --> Mat("Steel") C(x, y, z, r, h, t)
+CW(x, y, z, r, h, t) --> Mat("White") C(x, y, z, r, h, t)
+U(x, y, z, r, h, t) --> Translate(x - r, y + h, z + r) Rotate(0, 1, 0, 0) Size(2 * r, h, 2 * r) Taper(t) I("Tube")
+R(ax, ay, az, bx, by, bz, r) --> Translate(ax, ay, az) RT(bx - ax, by - ay, bz - az, r)
+RT(x, y, z, r) --> RL(x, y, z, sqrt(x * x + y * y + z * z), r)
+RL(x, y, z, l, r) --> Rotate(l + y, z, 0, -x) Translate(-r, 0, -r) Size(2 * r, l, 2 * r) I("Tube")
+RS(ax, ay, az, bx, by, bz, r) --> Mat("Steel") R(ax, ay, az, bx, by, bz, r)
+P(x, y, z, r, t) --> Translate(x - r, y + r, z) Rotate(1, 1, 0, 0) Size(2 * r, t, 2 * r) I("Disc")
+
+// -- paint: one of four, by the fit --
+Dye --> DyeOf((Frontage / 2 + Storeys + Depth) % 4)
+DyeOf(c) --> when(c < 1): Mat("Blue") I("Trim") | when(c < 2): Mat("Red") I("Trim") | when(c < 3): Mat("Green") I("Trim") | else: Mat("Yellow") I("Trim")
+
+// -- the pictures: a gear, a flame, a hand, on a white plate --
+Sign(i, x, y, z, r) --> Split(Z) { ~1: SignR(x, y, z, r) | ~1: SignD(x, y, z, r) | ~1: Pic(i, x - r * 0.72, y - r * 0.72, z + 0.1, r * 1.44) }
+SignR(x, y, z, r) --> Mat("Steel") P(x, y, z, r * 1.08, 0.08)
+SignD(x, y, z, r) --> Mat("SignLit") P(x, y, z + 0.02, r, 0.09)
+Pic(i, x, y, z, s) --> Translate(x, y, z) Size(s, s, 0.05) PicOf(floor(i) % 3)
+PicOf(i) --> when(i == 0): Gear | when(i == 1): Flame | else: Hand
+Gear --> Mat("Ink") Polygon((0.88,0.4),(1,0.42),(1,0.58),(0.88,0.6),(0.84,0.7),(0.91,0.8),(0.8,0.91),(0.7,0.84),(0.6,0.88),(0.58,1),(0.42,1),(0.4,0.88),(0.3,0.84),(0.2,0.91),
+    (0.09,0.8),(0.16,0.7),(0.12,0.6),(0,0.58),(0,0.42),(0.12,0.4),(0.16,0.3),(0.09,0.2),(0.2,0.09),(0.3,0.16),(0.4,0.12),(0.42,0),(0.49,0),(0.49,0.3),(0.36,0.36),(0.3,0.5),(0.36,0.64),(0.5,0.7),(0.64,0.64),(0.7,0.5),
+    (0.64,0.36),(0.51,0.3),(0.51,0),(0.58,0),(0.6,0.12),(0.7,0.16),(0.8,0.09),(0.91,0.2),(0.84,0.3)) I("Trim")
+Flame --> Mat("Red") Polygon((0.5,0),(0.76,0.07),(0.9,0.27),(0.84,0.5),(0.74,0.66),(0.7,0.5),(0.6,0.7),(0.54,1),(0.4,0.8),(0.36,0.58),(0.28,0.68),
+    (0.14,0.46),(0.1,0.26),(0.24,0.07)) I("Trim")
+Hand --> Mat("Green") Polygon((0.3,0),(0.7,0),(0.76,0.26),(0.98,0.5),(0.88,0.6),(0.72,0.44),(0.7,0.86),(0.6,0.86),(0.58,0.52),(0.56,1),(0.45,1),
+    (0.44,0.52),(0.41,0.96),(0.31,0.94),(0.31,0.5),(0.26,0.82),(0.17,0.8),(0.2,0.3)) I("Trim")
+
+// -- an end wall: brick between corner piers, and a picture on it, or creeper, or pipes --
+Party --> PtO(floor(Frontage / 2 + Storeys + Depth) % 5)
+PtO(i) --> Extrude(0.001) Split(Z) { ~1: EndR | ~1: EndP(i, scope.x, scope.y) }
+EndR --> Translate(0, 0, -WallD) Size(scope.x, scope.y, 0) Split(X) { 0.9: Wall | ~1: EndF | 0.9: Wall }
+EndF --> Extrude(WallD - 0.1) Mat("End") I("Wall")
+EndP(i, w, h) --> when(i < 3): Split(Z) { ~1: Brs(w, h) | ~1: Gho(i, w / 2, h * 0.5, min(w * 0.3, h * 0.24)) }
+    | when(i == 3): Split(Z) { ~1: ViD(w, h) | ~1: ViL(w, h) } | else: Split(Z) { ~1: Brs(w, h) | ~1: EndT(1, w * 0.4, h) | ~1: EndT(0, w * 0.4 + 0.4, h) | ~1: EndT(3, w * 0.4 + 0.8, h) }
+Brs(w, h) --> Split(Z) { ~1: BD(0.9, h - 2.2, -0.12, w - 1.8, 0.8, 0.05) | ~1: BW(0.9, h - 2.5, -0.12, w - 1.8, 0.3, 0.05) | ~1: BD(0.9, 0.03, -0.12, w - 1.8, 1.6, 0.05) }
+Gho(i, x, y, r) --> Split(Z) { ~1: GhD(x, y, r) | ~1: Pic(i, x - r * 0.74, y - r * 0.74, -0.08, r * 1.48) }
+GhD(x, y, r) --> Mat("White") P(x, y, -0.11, r, 0.05)
+EndT(c, x, h) --> Pipe(c, x, 0.03, -0.16, 0.13, h - 0.1)
+CD(x, y, z, r, h) --> Pipe((Frontage / 2 + Storeys + Depth) % 4, x, y, z, r, h)
+Pipe(c, x, y, z, r, h) --> Translate(x - r, y, z - r) Size(2 * r, h, 2 * r) PpO(c)
+PpO(c) --> when(c == 0): Mat("Blue") I("Tube") | when(c == 1): Mat("Red") I("Tube") | when(c == 2): Mat("Green") I("Tube") | else: Mat("Yellow") I("Tube")
+ViD(w, h) --> Mat("Ivy") Rag(0.9, 0, w * 0.62, h * 0.7, 0.05)
+ViL(w, h) --> Mat("Sprig") Split(Z) { ~1: Rag(0.8 + w * 0.1, h * 0.2, w * 0.36, h * 0.42, 0.07) | ~1: Rag(w * 0.4, h * 0.07, w * 0.36, h * 0.42, 0.08) }
+Rag(x, y, w, h, t) --> Translate(x, y, -0.11) Size(w, h, t) Polygon((0.1,0),(0.9,0),(0.86,0.2),(1,0.4),(0.86,0.5),(0.9,0.7),(0.76,0.84),(0.66,0.8),(0.6,1),(0.45,0.9),
+    (0.37,0.74),(0.26,0.8),(0.2,0.6),(0.08,0.62),(0.12,0.46),(0,0.36),(0.06,0.16)) I("Trim")
+
+// -- the court behind: white glazed brick, a blue band to every storey --
+Crt(p) --> Extrude(0.001) Split(Z) { ~1: CtR(p) | ~1: CtB(GroundH - 0.36) | ~1: CtB(0.6) | ~1: CtF | ~1: Pipe(3, 0.95, 0.03, 0.14, 0.09, scope.y - p) }
+CtF --> when(Storeys > 1): Translate(0, GroundH, 0) Size(scope.x, FloorH * (Storeys - 1), 0.001) Repeat(Y, FloorH) { CtB(FloorH - 0.36) } | else: NIL
+CtB(y) --> BD(0.02, y, -0.02, scope.x - 0.04, 0.24, 0.07)
+CtR(p) --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: CtI(p) | WallD: NIL }
+CtI(p) --> when((Frontage / 4 + Depth) % 3 == 0): CtJ(p) | else: Mat("Milk") CtJ(p)
+CtJ(p) --> Translate(0, 0, -WallD) Split(Y) { ~1: CtG | p: Wall }
+CtG --> Repeat(X, 3 + floor(Frontage / 24)) { CtC }
+CtC --> CtD(split.i)
+CtD(i) --> when(i == 1): Split(X) { ~1: Wall | 1.7: St | ~1: Wall } | else: Split(X) { ~1: Wall | 2: CtW | ~1: Wall }
+St --> Split(Y) { 0.36: Step | 2.4: Leaf | 0.2: Sill | ~1: StB }
+StB --> Extrude(WallD - 0.05) Mat("Block") I("Trim")
+CtW --> Split(Y) { GroundH - 0.02: CtL | ~1: CtU }
+CtU --> when(Storeys > 1): Repeat(Y, FloorH) { CtL } | else: Wall
+CtL --> Split(Y) { 0.9: Wall | 0.1: Sill | 2: Glazing | ~1: Wall }
+
+// a round chimney h high, white and red about its head
+// a banded chimney; its cap is what a seeded world finds, by its mesh id, to light smoke over
+Stk(x, y, z, h) --> Translate(x, y, z) Split(Z) { ~1: SkB(h) | ~1: CW(0, h * 0.62, 0, 0.56, 0.5, 0) | ~1: Pipe(1, 0, h * 0.62 + 0.5, 0, 0.55, 0.5)
+    | ~1: CW(0, h * 0.62 + 1, 0, 0.54, 0.5, 0) | ~1: SkC(h) }
+SkC(h) --> Mat("Steel") Translate(-0.52, h - 0.12, -0.52) Size(1.04, 0.2, 1.04) I("Stack")
+SkB(h) --> Mat("Ox") C(0, 0, 0, 0.66, h, 0.28)
+
+// -- openings --
+Sill --> Extrude(WallD + 0.08) Mat("Stone") I("Trim")
+Frm --> Extrude(WallD + 0.12) Dye
+Foot --> Extrude(WallD + 0.03) Dye
+FootL --> Extrude(WallD + 0.05) Mat("White") I("Trim")
+WlF --> Split(Y) { 1.3: Foot | 0.12: FootL | ~1: Wall }
+HomeB --> Split(X) { ~1: WlF | 1.5: HomeW | ~1: WlF }
+HomeW --> Split(Y) { 1.3: Foot | 0.12: FootL | 2.1: Glazing | ~1: Wall }
+// white sashes, for a home
+Ssh --> 45% Extrude(WallD - PaneSet) Comp(Faces) { Back: SashC | Front: LitRoom | _: NIL } | 55% Extrude(WallD - PaneSet) Comp(Faces) { Back: SashC | Front: DarkRoom | _: NIL }
+SashC --> Mat("Sash") I("Pane")
+// shops: glass over a painted foot, under a canopy with a round nose and a light under it
+Shops(p) --> when(scope.x < p): ShopB | else: Repeat(X, p) { ShopB }
+ShopB --> Split(X) { 0.3: WlF | ~1: ShopC | 0.3: WlF }
+ShopC --> Extrude(0.001) Split(Z) { ~1: ShopW | ~1: Can(-0.15, 3.2, scope.x + 0.3) }
+ShopW --> Size(scope.x, scope.y, 0) Split(Y) { 0.6: Foot | 2.55: ShopGlazing | ~1: Wall }
+Can(x, y, w) --> Translate(x, y, WallD) Split(Z) { ~1: BD(0, 0, -0.02, w, 0.3, 1.2) | ~1: CanN(w) | ~1: BW(0, 0.3, -0.02, w, 0.06, 1.24) | ~1: CanL(w) }
+CanN(w) --> Mat("White") R(0.01, 0.15, 1.18, w - 0.01, 0.15, 1.18, 0.14)
+CanL(w) --> Mat("RoomLit") B(0.2, -0.05, 0.3, w - 0.4, 0.06, 0.3)
+// the house door: up a step, two leaves with a round light each, and the works' picture over them
+Door --> Extrude(0.001) Split(Z) { ~1: DoorS | ~1: Sign(Frontage / 2 + Storeys + Depth, scope.x / 2, 3.85, WallD, 0.56) }
+DoorS --> Size(scope.x, scope.y, 0) Split(Y) { 0.45: Step | 2.4: DoorR | 0.22: Frm | ~1: Wall }
+Step --> Extrude(WallD + 0.5) Mat("Stone") I("Trim")
+DoorR --> Split(X) { 0.22: Frm | ~1: Leaf | ~1: Leaf | 0.22: Frm }
+Leaf --> Extrude(0.001) Split(Z) { ~1: LeafW | ~1: Port(scope.x / 2, 1.62) }
+LeafW --> Size(scope.x, scope.y, 0) Extrude(WallD - 0.2) Mat("Board") I("Door")
+Port(x, y) --> Mat("SignLit") P(x, y, WallD - 0.22, x * 0.5, 0.06)

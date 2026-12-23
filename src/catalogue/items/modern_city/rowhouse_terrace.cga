@@ -1,0 +1,71 @@
+// The brownstone row (#972). See rowhouse_terrace.rs for the building, and
+// street_metropolis.cga and street_metropolis_bays.cga for the shapes and the
+// openings read ahead of these rules.
+//
+// Four houses of 5.3 m under party walls, their parlour floors 1.25 m up
+// over a basement: 0 brownstone and 2 buff, flat roofs behind a parapet; 1
+// terracotta and 3 rose, bays to the street and a mansard over them.
+
+const FloorH = 3.2
+const GroundH = 4.45
+const Depth = 8.6
+// for the shared rules that hang on a fit: red tile, a painted end wall
+const Frontage = 22
+const Storeys = 5.4
+const H = 10.85
+
+Lot --> Translate(0, 0, 2.3) Size(22, H + 0.3, 8.6) Mat("Brown") Comp(Faces) { Front: Front | Back: Back | Left: Party | Right: Party
+    | Top: NIL | Bottom: NIL }
+Front --> Extrude(0.001) Split(Z) { ~1: Face | ~1: Art }
+Face --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: FaceI | WallD: NIL }
+FaceI --> Translate(0, 0, -WallD) Split(X) { ~1: H0 | ~1: H1 | ~1: H2 | ~1: H3 }
+H0 --> Mat("Brown") Plain
+H1 --> Mat("Terra") WithBay
+H2 --> Mat("Buff") Plain
+H3 --> Mat("Rose") WithBay
+Plain --> Split(X) { ~1: Wall | 1.15: Col | 0.5: Wall | 1.15: Col | ~0.7: Wall | 1.6: DoorC | 0.35: Wall }
+WithBay --> Split(X) { 0.15: Wall | 2.9: BayC | ~1: Wall | 1.6: DoorC | 0.35: Wall }
+Col --> Split(Y) { 0.5: Wall | 0.55: Glazing | 0.2: Hood | ~1: ColUp }
+ColUp --> Repeat(Y, FloorH) { ColW }
+ColW --> Split(Y) { 0.72: Wall | 0.12: Sill | 1.85: Win | 0.24: Hood | ~1: Wall }
+BayC --> Split(Y) { 7.65: Wall | ~1: BayT }
+BayT --> Split(X) { ~1: Wall | 1: TopW | 0.25: Wall | 1: TopW | ~1: Wall }
+TopW --> Split(Y) { 0.9: Wall | 0.12: Sill | 1.67: Win | 0.24: Hood | ~1: Wall }
+DoorC --> Split(Y) { 1.25: Wall | 2.35: DoorR | 0.85: Wall | ~1: DoorU }
+DoorU --> Repeat(Y, FloorH) { ColW }
+
+// -- what the fronts carry --
+Art --> Split(Z) { ~1: Stoop(4.15) | ~1: Stoop(9.45) | ~1: Stoop(14.75) | ~1: Stoop(20.05) | ~1: BayAt(7.3) | ~1: BayAt(17.9)
+    | ~1: Crown(0.4) | ~1: Crown(11) | ~1: Mansd(5.7) | ~1: Mansd(16.3) | ~1: Yard(0.3) | ~1: Yard(5.65) | ~1: Yard(10.9) | ~1: Yard(16.25) }
+// six steps between cheeks with a rail, a hood on brackets with its fan, a globe at each side
+Stoop(x) --> Translate(x, 0, 0) Split(Z) { ~1: Tread(0) | ~1: Tread(1) | ~1: Tread(2) | ~1: Tread(3) | ~1: Tread(4) | ~1: Tread(5)
+    | ~1: Cheek(0 - 1.06) | ~1: Cheek(0.86) | ~1: BS(0 - 1, 3.62, 0 - 0.06, 2, 1.05, 0.19) | ~1: Fan(0, 3.7, 0.17, 0.82)
+    | ~1: BS(0 - 1.2, 4.62, 0 - 0.05, 2.4, 0.2, 0.62) | ~1: BS(0 - 0.98, 1.22, 0 - 0.04, 0.22, 2.34, 0.23) | ~1: BS(0.76, 1.22, 0 - 0.04, 0.22, 2.34, 0.23) }
+Tread(i) --> BS(0 - 0.87 - i * 0.008, 0.03 + i * 0.008, 0.02 + i * 0.008, 1.74 + i * 0.016, 1.2 - i * 0.202, 0.7 + i * 0.27)
+Cheek(x) --> Split(Z) { ~1: BS(x, 0.02, 0 - 0.02, 0.2, 1.28, 0.8) | ~1: BS(x - 0.05, 0, 1.86, 0.3, 0.95, 0.3) | ~1: BS(x + 0.02, 0.04, 0.7, 0.16, 0.46, 1.2)
+    | ~1: RI(x + 0.1, 2.05, 0.06, x + 0.1, 1.45, 2, 0.03) | ~1: RI(x + 0.1, 1.2, 0.74, x + 0.1, 1.85, 0.74, 0.025) | ~1: RI(x + 0.1, 0.45, 1.36, x + 0.1, 1.66, 1.36, 0.025)
+    | ~1: RI(x + 0.1, 0.9, 2, x + 0.1, 1.5, 2, 0.05) }
+BayAt(x) --> Split(Z) { ~1: Oriel(x, 1.25, 2) | ~1: BS(x - 1.35, 0, 0 - 0.02, 2.7, 1.27, 0.66) }
+// the yard before a house: a low rail on a kerb, a clipped hedge
+Yard(x) --> Translate(x, 0, 0) Split(Z) { ~1: BS(0, 0, 1.96, 2.7, 0.2, 0.2) | ~1: YardR | ~1: BL(0.25, 0, 1.25, 2.2, 0.75, 0.5) }
+YardR --> Translate(0.02, 0.18, 2.04) Size(2.66, 0.85, 0.04) Bars
+// a flat roof: a cornice, a parapet, a deck; one with a tank, one with a stepped gable and a garden
+Crown(x) --> Translate(x, 0, 0) Split(Z) { ~1: Corn(H, 5.3) | ~1: Rim(x) | ~1: OnRoof(x) }
+Rim(x) --> Mat("Stone") Split(Z) { ~1: B(0.02, H + 0.2, 0 - 0.42, 5.26, 0.95, 0.4) | ~1: B(0.02, H + 0.2, 0 - 8.58, 5.26, 0.95, 0.4)
+    | ~1: B(0.04, H + 0.23, 0 - 8.3, 0.3, 0.88, 8) | ~1: B(4.94, H + 0.23, 0 - 8.3, 0.3, 0.88, 8) | ~1: DeckOf }
+DeckOf --> Mat("Deck") B(0.1, H + 0.05, 0 - 8.5, 5.1, 0.3, 8.4)
+OnRoof(x) --> when(x < 5): Split(Z) { ~1: Tank(2.7, H + 0.3, 0 - 4.6) | ~1: Stack(0.7, H, 0 - 1.7, 2) }
+    | else: Split(Z) { ~1: Garden(0.6, H + 0.33, 0 - 6.4, 4.1, 3.2) | ~1: Mat2(0.9) | ~1: Fan(2.65, H + 1.05, 0.06, 1.15) | ~1: BS(1.1, H + 2.42, 0 - 0.5, 3.1, 0.16, 0.64) }
+Mat2(x) --> Mat("Buff") B(1.25, H + 0.3, 0 - 0.4, 2.8, 2.14, 0.44)
+// a mansard on one house, its two dormers, its chimney
+Mansd(x) --> Translate(x, 0, 0) Split(Z) { ~1: Corn(H, 5.3) | ~1: MansR(H, 5.3, 8.6) | ~1: MansW(1.55) | ~1: MansW(3.75) | ~1: Stack(4.6, H + 1, 0 - 4.3, 4.2) }
+MansW(x) --> Translate(x, H + 0.42, 0 - 0.12) Dorm
+
+// -- the back: brick, sashes, a balcony to a floor --
+Back --> Extrude(0.001) Split(Z) { ~1: BackW | ~1: Balcs | ~1: BS(0, 4.2, 0, 22, 0.24, 0.06) }
+BackW --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: BackI | WallD: NIL }
+BackI --> Translate(0, 0, -WallD) Mat("End") Repeat(X, 2.65) { BackB }
+BackB --> Split(X) { ~1: Wall | 1.15: Col | ~1: Wall }
+Balcs --> Translate(0.4, 4.45, 0) Size(21.2, 6.4, 0.001) Repeat(Y, FloorH) { BalcF }
+BalcF --> Repeat(X, 5.3) { BalcB }
+BalcB --> Balc(1.4, 0.05, 2.5)

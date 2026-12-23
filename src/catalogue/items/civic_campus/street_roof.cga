@@ -1,0 +1,9 @@
+// What stands on a pitched roof (street_college.rs): a brick chimney with two
+// pots, h high about (x, z); and the roof's cover, slate, tile or copper by
+// the fit.
+
+Stack(x, y, z, h) --> Translate(x, y, z) Split(Z) { ~1: BE(-0.36, 0, -0.75, 0.72, h, 1.5) | ~1: BS(-0.42, h - 0.75, -0.81, 0.84, 0.14, 1.62)
+    | ~1: BS(-0.46, h, -0.85, 0.92, 0.18, 1.7) | ~1: Pot(h, -0.35) | ~1: Pot(h, 0.35) }
+Pot(h, z) --> CE(0, h + 0.12, z, 0.16, 0.62, 0.25)
+Tiled --> TileOf((Frontage / 4 + Storeys + Depth) % 3)
+TileOf(i) --> when(i == 0): Mat("Slate") I("Roof") | when(i == 1): Mat("Tile") I("Roof") | else: Mat("Copper") I("Roof")

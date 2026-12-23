@@ -36,8 +36,8 @@ use super::ShapeInstance;
 /// merge draws each as its own mesh, as before. A merged terminal costs its
 /// vertices once more on the GPU and once on the CPU, where the scene's
 /// picking reads them - a box about 1.3 KiB each way - so this holds one
-/// building's merged meshes under 8 MiB each way. The largest grammar the
-/// catalogue ships, the castle, merges 4,032.
+/// building's merged meshes under 8 MiB each way. The castle, the
+/// largest single building of the catalogue, merges fewer than 2,000.
 pub(super) const MERGE_MAX_TERMINALS: usize = 6144;
 
 /// The most terminals the meshes merged for a room's buildings draw, every

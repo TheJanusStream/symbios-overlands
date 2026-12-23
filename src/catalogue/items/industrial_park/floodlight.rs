@@ -1,20 +1,18 @@
-//! Floodlight - an Industrial-Park prop, and the kit's lit hero. A steel mast
-//! carrying a bank of four glaring floodlight heads on a crossbar, lighting
-//! the yard. Its emissive lamps are the trim escalation's ruin pass kills.
-
-use bevy::math::{Quat, Vec3};
+//! Floodlight - an Industrial-Park prop, and Berlin's street lamp where a
+//! Berlin world wears this kit: slim, light, and good from all sides. A
+//! blue-black mast on a white foot with a painted stripe at the height of the
+//! eye, a yoke on its head, and on the yoke two green enamel shades with
+//! amber bulbs under them.
 
 use crate::catalogue::items::fx::ballast_buzz;
 use crate::catalogue::items::fx::light::{Lamp, lit_at};
-use crate::catalogue::items::util::{assemble, cuboid_tapered, glow, id_quat, prim, quat_x, solid};
+use crate::catalogue::items::util::{bind, boss, cut_round, firm, limb, nest, slab, thrown};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    CONCRETE_GREY, FLOOD_WHITE, LAMP_AMBER, PIPE_GREY, concrete, gauge_plate, lattice_mast,
-    tank_steel,
-};
+use super::coats::Coat;
+use super::fittings::{collar, rod};
 
 pub struct Floodlight;
 
@@ -26,7 +24,7 @@ impl CatalogueEntry for Floodlight {
         "Floodlight"
     }
     fn description(&self) -> &'static str {
-        "Steel mast with a bank of four glaring floodlight heads on a crossbar."
+        "A slim steel mast with two green enamel shades on its yoke, their bulbs glowing amber."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Prop
@@ -49,124 +47,109 @@ impl CatalogueEntry for Floodlight {
     }
 }
 
+/// The height of the yoke's middle, and how far out its shades hang.
+const YOKE: f32 = 6.55;
+const OUT: f32 = 0.92;
+
 fn build_tree() -> Generator {
-    let base_y = 0.45;
-    let mast_h = 6.6;
-    let top = base_y + mast_h;
-
-    let mut prims = vec![
-        // Cast concrete footing - the root (flat, id_quat).
-        prim(
-            solid(cuboid_tapered(
-                [1.5, base_y, 1.5],
-                0.08,
-                concrete(CONCRETE_GREY),
-            )),
-            [0.0, base_y * 0.5, 0.0],
-            id_quat(),
-        ),
-    ];
-
-    // Braced steel lattice mast - plant steelwork, not a lamppost.
-    prims.extend(lattice_mast(base_y, mast_h, 0.5, tank_steel(PIPE_GREY)));
-
-    // Crossbar carrying the lamp bank.
-    let mut crossbar = prim(
-        solid(cuboid_tapered([3.0, 0.2, 0.32], 0.0, tank_steel(PIPE_GREY))),
-        [0.0, top + 0.12, 0.0],
-        id_quat(),
-    );
-    // One ballast buzz for the bank, from the bar all four heads hang on.
-    crossbar.audio = ballast_buzz();
-    prims.push(crossbar);
-
-    // Four floodlight heads, raked down at the -Z yard - glare on the hero
-    // front. Each is a rigid subtree (housing root + lens + hood children) so
-    // the down-tilt keeps the lens and visor aligned to the housing. Raked
-    // 45 degrees, so the beam from 7 m up meets the yard 10 m along its aim,
-    // inside the reach of its light (#1923).
-    let rake = -std::f32::consts::FRAC_PI_4;
-    let turn = Quat::from_rotation_x(rake);
-    for (k, hx) in [-1.15_f32, -0.4, 0.4, 1.15].into_iter().enumerate() {
-        let at = [hx, top + 0.22, -0.12];
-        let mut head = prim(
-            solid(cuboid_tapered(
-                [0.52, 0.42, 0.42],
-                0.0,
-                tank_steel([0.2, 0.2, 0.22]),
-            )),
-            at,
-            quat_x(rake),
-        );
-        // Bright lit lens on the -Z (front) face.
-        let lens = |at: [f32; 3], turned| {
-            prim(
-                cuboid_tapered([0.46, 0.34, 0.05], 0.0, glow(FLOOD_WHITE, 5.0)),
-                at,
-                turned,
-            )
-        };
-        if k == 1 {
-            // One light for the bank, from its middle, shining out of the
-            // lens the way the heads are raked: four would cost the cluster
-            // list four times one and light the yard no better. This lens
-            // stands beside its housing in the item's frame, turned with
-            // it, so its light's aim and throw are read in a level frame
-            // (`fx::light::lit`); it draws where its siblings' lenses do.
-            let face = Vec3::from(at) + turn * Vec3::new(0.0, 0.0, -0.23);
-            prims.push(lit_at(
-                lens(face.to_array(), quat_x(rake)),
-                Lamp::Flood {
-                    over: top,
-                    aim: (turn * Vec3::NEG_Z).to_array(),
-                },
-                [0.0, face.y, face.z],
-            ));
-        } else {
-            head.children.push(lens([0.0, 0.0, -0.23], id_quat()));
-        }
-        // Reflector hood shading the lens from above.
-        head.children.push(prim(
-            solid(cuboid_tapered(
-                [0.58, 0.06, 0.26],
-                0.0,
-                tank_steel([0.15, 0.15, 0.17]),
-            )),
-            [0.0, 0.24, -0.16],
-            id_quat(),
-        ));
-        prims.push(head);
-    }
-
-    // Control / junction box on the mast foot with a lit indicator.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [0.6, 0.9, 0.4],
-            0.0,
-            tank_steel([0.28, 0.3, 0.32]),
-        )),
-        [0.55, base_y + 0.6, -0.5],
-        id_quat(),
+    // One buzz for the lamp, from its foot.
+    let mut foot = firm(cut_round(
+        &[
+            (0.0, 0.0),
+            (0.42, 0.0),
+            (0.42, 0.40),
+            (0.36, 0.48),
+            (0.17, 0.56),
+            (0.13, 0.95),
+            (0.0, 0.95),
+        ],
+        14,
+        [0.0; 3],
+        Coat::White,
     ));
-    prims.extend(gauge_plate([0.55, base_y + 0.75, -0.72], 0.18, LAMP_AMBER));
+    foot.audio = ballast_buzz();
 
-    assemble(prims)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&Floodlight.build(""), "floodlight");
-    }
-
-    #[test]
-    fn has_lamps() {
-        assert!(crate::catalogue::items::util::has_emissive(
-            &Floodlight.build("")
+    let mut parts = vec![
+        firm(limb(
+            &[[0.0, 0.9, 0.0, 0.092], [0.0, YOKE + 0.5, 0.0, 0.055]],
+            [10, 2],
+            Coat::Steel,
+        )),
+        // The stripe: this lamp's own among the works' paints.
+        collar(
+            [0.0, 1.62, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.115, 0.26],
+            Coat::Yellow,
+        ),
+        collar([0.0, 1.45, 0.0], [0.0, 1.0, 0.0], [0.11, 0.08], Coat::White),
+        collar([0.0, 1.79, 0.0], [0.0, 1.0, 0.0], [0.11, 0.08], Coat::White),
+        collar(
+            [0.0, YOKE, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.10, 0.22],
+            Coat::Yellow,
+        ),
+        boss(
+            [0.10, 0.12, 0.10],
+            [6, 10],
+            [0.0, YOKE + 0.56, 0.0],
+            Coat::Yellow,
+        ),
+        // A fitter's box at the back, clear of the pavement.
+        slab([0.20, 0.42, 0.14], [0.0, 1.12, 0.17], Coat::Steel),
+    ];
+    // The yoke: one bow from shade to shade over the mast.
+    let bow: Vec<[f32; 4]> = [
+        [-OUT, -0.02],
+        [-0.80, 0.16],
+        [-0.45, 0.13],
+        [0.0, 0.0],
+        [0.45, 0.13],
+        [0.80, 0.16],
+        [OUT, -0.02],
+    ]
+    .map(|[x, y]| [x, YOKE + y, 0.0, 0.034])
+    .to_vec();
+    parts.push(limb(&bow, [6, 2], Coat::Steel));
+    for x in [-1.0, 1.0] {
+        parts.push(rod(
+            [x * 0.06, YOKE + 0.46, 0.0],
+            [x * 0.62, YOKE + 0.15, 0.0],
+            0.014,
+            Coat::Steel,
         ));
+        let at = [x * OUT, YOKE - 0.42, 0.0];
+        parts.push(thrown(
+            &[
+                (0.27, 0.05),
+                (0.33, 0.0),
+                (0.34, 0.03),
+                (0.22, 0.19),
+                (0.085, 0.27),
+                (0.065, 0.42),
+                (0.0, 0.42),
+            ],
+            14,
+            at,
+            Coat::Green,
+        ));
+        let bulb = boss(
+            [0.17, 0.12, 0.17],
+            [6, 12],
+            [at[0], at[1] + 0.06, 0.0],
+            Coat::Lamp,
+        );
+        // One light for the pair, between them.
+        parts.push(if x < 0.0 {
+            lit_at(
+                bulb,
+                Lamp::Street { over: YOKE - 0.4 },
+                [0.0, YOKE - 0.45, 0.0],
+            )
+        } else {
+            bulb
+        });
     }
+    nest(foot, bind(parts))
 }

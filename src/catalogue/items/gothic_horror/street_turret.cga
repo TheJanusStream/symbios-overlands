@@ -1,0 +1,24 @@
+// The turret of the parish's two tallest kinds, the town house and the long
+// block, read between the shared rules and their own (street_parish.rs,
+// `parish_rules!`).
+
+// -- a round turret 2 m across on a corbel, amber slits, a witch's hat: `h` of it stands over the eaves --
+TurretOf(k, h) --> when(k == 1): Mat("Brick") Turret(h) | when(k == 0): Mat("Stone") Turret(h)
+    | else: Mat("Boards") Turret(h)
+Turret(h) --> Split(Y) { 0.3: Drum(0.5) | 0.3: Drum(0.72) | 0.3: Drum(0.9) | ~1: TurretUp(h) | h: TurretTop | 0.2: Drum(1.1)
+    | 4.2: Hat | 1: HatRod }
+Drum(k) --> Translate(scope.x * (1 - k) / 2, 0, scope.z * (1 - k) / 2) Size(scope.x * k, scope.y, scope.z * k)
+    Mat("Dressing") I("Drum")
+TurretUp(h) --> Split(X) { ~1: TurretWall | 0.01: Slits }
+TurretWall --> Size(2, scope.y, 2) I("Drum")
+Slits --> Translate(-1.99, 0, 0) SlitRun
+SlitRun --> when(Storeys > 9): Repeat(Y, 2 * FloorH) { Slit } | else: Repeat(Y, FloorH) { Slit }
+Slit --> Split(Y) { ~1: NIL | 1.7: SlitBox | ~1: NIL }
+SlitBox --> Translate(0.55, 0, -0.16) Size(0.9, scope.y, 1) Split(Z) { 0.026: Net | 0.013: Leaded | 0.013: SlitGlass
+    | 0.4: Dressed | ~1: NIL }
+Leaded --> Size(scope.x, scope.y, 0) PaneCard
+SlitGlass --> Size(scope.x, scope.y, 0) Mat("Amber") I("Rose")
+TurretTop --> Split(X) { ~1: TurretWall | 0.01: SlitTop }
+SlitTop --> Translate(-1.99, 0.3, 0) SlitBox
+Hat --> Translate(-0.2, 0, -0.2) Size(2.4, scope.y, 2.4) Taper(0.97) Mat("Slate") I("Drum")
+HatRod --> Translate(0.95, -0.2, 0.95) Size(0.1, 1.2, 0.1) Spike

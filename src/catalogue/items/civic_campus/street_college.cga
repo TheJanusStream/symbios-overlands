@@ -1,0 +1,88 @@
+// The university town's shapes and openings, read ahead of every Civic
+// Campus street building's own rules (street_college.rs, `college_rules!`).
+//
+// Everything is drawn in the scope of the front (or the back) face: x along
+// it, y up, z out to the street, the building's depth on -z. Such a face is
+// made 1 mm deep (`Extrude(0.001)`) and split along that millimetre, so that
+// every child has the whole face: that is how one thing is laid over another
+// here. What extrudes the face again flattens it first (`Size(.., 0)`). A
+// building is sunk 0.35 m into its footing, so what stands on the pavement
+// starts there.
+//
+// Names are short, for a record holds 16 KiB of rules. B is a box (x, y, z,
+// width, height, depth), C an upright drum about (x, z) (radius, height, how
+// far it tapers), U one that widens upward, R a rod from point to point, P a
+// plate that faces the street, A a half disc. A second letter is the coat: S
+// stone, W white, G green copper, N navy, Y gilt, I iron, E end brick, L leaf.
+
+const WallD = 0.4
+const PaneSet = 0.16
+
+B(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) I("Trim")
+BS(x, y, z, w, h, d) --> Mat("Stone") B(x, y, z, w, h, d)
+BW(x, y, z, w, h, d) --> Mat("White") B(x, y, z, w, h, d)
+BN(x, y, z, w, h, d) --> Mat("Navy") B(x, y, z, w, h, d)
+BY(x, y, z, w, h, d) --> Mat("Gilt") B(x, y, z, w, h, d)
+BI(x, y, z, w, h, d) --> Mat("Iron") B(x, y, z, w, h, d)
+BE(x, y, z, w, h, d) --> Mat("End") B(x, y, z, w, h, d)
+BL(x, y, z, w, h, d) --> Mat("Leaf") B(x, y, z, w, h, d)
+C(x, y, z, r, h, t) --> Translate(x - r, y, z - r) Size(2 * r, h, 2 * r) Taper(t) I("Tube")
+CS(x, y, z, r, h, t) --> Mat("Stone") C(x, y, z, r, h, t)
+CW(x, y, z, r, h, t) --> Mat("White") C(x, y, z, r, h, t)
+CG(x, y, z, r, h, t) --> Mat("Copper") C(x, y, z, r, h, t)
+CY(x, y, z, r, h, t) --> Mat("Gilt") C(x, y, z, r, h, t)
+CI(x, y, z, r, h, t) --> Mat("Iron") C(x, y, z, r, h, t)
+CE(x, y, z, r, h, t) --> Mat("End") C(x, y, z, r, h, t)
+U(x, y, z, r, h, t) --> Translate(x - r, y + h, z + r) Rotate(0, 1, 0, 0) Size(2 * r, h, 2 * r) Taper(t) I("Tube")
+R(ax, ay, az, bx, by, bz, r) --> Translate(ax, ay, az) RT(bx - ax, by - ay, bz - az, r)
+RT(x, y, z, r) --> RL(x, y, z, sqrt(x * x + y * y + z * z), r)
+RL(x, y, z, l, r) --> Rotate(l + y, z, 0, -x) Translate(-r, 0, -r) Size(2 * r, l, 2 * r) I("Tube")
+RY(ax, ay, az, bx, by, bz, r) --> Mat("Gilt") R(ax, ay, az, bx, by, bz, r)
+P(x, y, z, r, t) --> Translate(x - r, y + r, z) Rotate(1, 1, 0, 0) Size(2 * r, t, 2 * r) I("Disc")
+PS(x, y, z, r, t) --> Mat("Stone") P(x, y, z, r, t)
+PN(x, y, z, r, t) --> Mat("Navy") P(x, y, z, r, t)
+PW(x, y, z, r, t) --> Mat("White") P(x, y, z, r, t)
+A(x, y, z, r) --> Translate(x - r, y, z) Size(2 * r, r, 0.001) Polygon((1, 0), (0.96, 0.38), (0.85, 0.71), (0.69, 0.92), (0.5, 1), (0.31, 0.92), (0.15, 0.71), (0.04, 0.38), (0, 0)) I("Trim")
+
+Ball(y, r) --> Mat("Gilt") Split(Z) { ~1: U(0, y, 0, r, r, 0.6) | ~1: C(0, y + r, 0, r, r, 0.6) }
+
+DormS --> Extrude(0.08) Mat("Copper") I("Roof")
+DormE --> Mat("White") I("Wall")
+
+// ivy that has climbed from (x, y) to the right by w, or to the left where w is negative: rows, each as wide as it happens to
+// be, of cards of leaves turned this way and that, over a dark back
+Vine(x, y, z, w, h) --> Translate(x, y, z) Size(1, h, 0.001) VineL(w, max(0.9, h * 0.1))
+VineL(w, s) --> Repeat(Y, s * 1.15) { VineR(w, s) }
+VineR(w, s) --> VineS(w * rand(0.7, 1) * min(0.3 + split.i / split.n, 1), s, split.i % 3)
+VineS(u, s, i) --> Translate(min(u, 0), 0, 0) Size(max(u, -u), scope.y, 0.001) Split(Z) { ~1: VineX(s, i) | ~1: VineB }
+VineX(s, i) --> Repeat(X, min(s, scope.x * 0.9)) { VineC(s, i) }
+VineC(s, i) --> Translate(scope.x / 2, scope.y / 2 + s * 0.6, 0.0537 + i * 0.013 + split.i % 3 * 0.004) Rotate(1, 0, 0, rand(-0.25, 0.25)) Translate(s * -0.85, s * -0.85, 0) Size(s * 1.7, s * 1.7, 0) Mat("Vine") I("Leaf")
+VineB --> Translate(scope.x * 0.15, 0, 0.033) Size(scope.x * 0.7, scope.y, 0) Mat("Scarlet") I("Trim")
+// -- openings: stone sills and keyed lintels; Thin, a white window frame that stands on a wall --
+Sill --> Extrude(WallD + 0.1) Mat("Stone") I("Trim")
+Keyed --> when(Storeys * Frontage > 160): Lint | else: Split(X) { ~1: Lint | 0.24: Key | ~1: Lint }
+Lint --> Extrude(WallD + 0.05) Mat("Stone") I("Trim")
+Key --> Extrude(WallD + 0.13) Mat("Stone") I("Trim")
+Thin --> Extrude(0.001) Split(Z) { ~1: BW(-0.07, -0.07, -0.1, scope.x + 0.14, scope.y + 0.14, 0.16) | ~1: ThinL }
+ThinL --> Translate(0, 0, 0.075) Size(scope.x, scope.y, 0.02) Comp(Faces) { Back: PaneCard | Front: ThinR }
+ThinR --> 42% LitRoom | 58% DarkRoom
+// an arched head over an opening at (x, y), r wide each way: a stone ring, a fan of white bars
+Arch(x, y, z, r) --> Translate(x, y, z) Split(Z) { ~1: ArchS(r) | ~1: ArchG(r) | ~1: ArchB(r) | ~1: BS(-0.12, r * 0.86, 0, 0.24, 0.42, 0.13) }
+ArchS(r) --> Mat("Stone") A(0, 0, 0.05, r + 0.2)
+ArchG(r) --> Mat("RoomLit") A(0, 0, 0.07, r)
+ArchB(r) --> Mat("White") Split(Z) { ~1: B(-r, -0.05, 0.04, 2 * r, 0.1, 0.06) | ~1: R(0, 0, 0.08, 0, r, 0.08, 0.025) | ~1: R(0, 0, 0.08, r * 0.7, r * 0.7, 0.08, 0.025) | ~1: R(0, 0, 0.08, -r * 0.7, r * 0.7, 0.08, 0.025) }
+// the house door, 2.6 wide: up a step, blue leaves under a lit fan, white columns under a pediment, a lantern at each side
+Door --> Extrude(0.001) Split(Z) { ~1: DoorS | ~1: Arch(scope.x / 2, 3.02, WallD, 0.8) | ~1: Porch(scope.x / 2) }
+DoorS --> Size(scope.x, scope.y, 0) Split(Y) { 0.5: Step | 2.5: DoorR | ~1: Wall }
+Step --> Extrude(WallD + 0.75) Mat("Stone") I("Trim")
+DoorR --> Split(X) { ~1: Wall | 0.8: Leaf | 0.8: Leaf | ~1: Wall }
+Leaf --> Extrude(0.001) Split(Z) { ~1: LeafW | ~1: BY(0.36, 1.05, WallD - 0.21, 0.08, 0.08, 0.07) | ~1: BN(0.12, 1.25, WallD - 0.21, scope.x - 0.24, 1, 0.03) }
+LeafW --> Size(scope.x, scope.y, 0) Extrude(WallD - 0.2) Mat("Navy") I("Door")
+Porch(x) --> Translate(x, 0, WallD) Split(Z) { ~1: CW(-1.1, 0.48, 0.42, 0.16, 3.5, 0.14) | ~1: CW(1.1, 0.48, 0.42, 0.16, 3.5, 0.14) | ~1: BW(-1.42, 3.92, -0.05, 2.84, 0.32, 0.74) | ~1: PorchT | ~1: Lamp(-1.6) | ~1: Lamp(1.6) }
+PorchT --> Translate(-1.5, 4.24, -0.05) Size(3, 1, 0.84) Roof(Gable, 26, overhang=0, ridge=Z) { Slope: DormS | GableEnd: DormE }
+Lamp(x) --> Split(Z) { ~1: BI(x - 0.03, 2.95, -0.02, 0.06, 0.06, 0.24) | ~1: CI(x, 2.86, 0.18, 0.13, 0.12, 0.7) | ~1: LampL(x) }
+LampL(x) --> Mat("ShopLit") U(x, 2.5, 0.18, 0.13, 0.36, 0.35)
+// iron: a balcony, w wide
+Balc(x, y, w) --> Translate(x, y, 0) Split(Z) { ~1: BS(0, -0.16, -0.05, w, 0.16, 1.05) | ~1: Rail(w) }
+Rail(w) --> Translate(0.03, 0, 0) Size(w - 0.06, 1, 0.95) Comp(Faces) { Back: Bars | Left: Bars | Right: Bars | _: NIL }
+Bars --> Mat("Rail") I("Rail")

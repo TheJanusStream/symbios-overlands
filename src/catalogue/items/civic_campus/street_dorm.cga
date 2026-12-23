@@ -1,0 +1,8 @@
+// White dormers (street_college.rs): one about x = 0, its foot at y = 0 and
+// its face at z = 0; and a row of them, l long from x, on a wall h high.
+
+Dorm --> Split(Z) { ~1: BW(-0.72, 0, -1.5, 1.44, 1.7, 1.5) | ~1: DormR | ~1: DormW }
+DormR --> Translate(-0.9, 1.6, -2.3) Size(1.8, 1, 2.45) Roof(Gable, 34, overhang=0, ridge=Z) { Slope: DormS | GableEnd: DormE }
+DormW --> Translate(-0.48, 0.25, -0.02) Size(0.96, 1.26, 0) Thin
+Dorms(x, h, l) --> Translate(x, h + 0.45, -0.12) Size(l, 2, 0.001) Repeat(X, 2.7) { DormAt }
+DormAt --> Translate(scope.x / 2, 0, 0) Dorm

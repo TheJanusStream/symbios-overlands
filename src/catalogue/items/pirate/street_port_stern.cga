@@ -1,0 +1,39 @@
+// The free port's sterns: a galleon's stern hung on a front, the storeys behind
+// it and the yard side. Read after street_port.cga (street_port.rs, `port_rules!`).
+
+// -- a stern on the front at x, w wide, its foot at y, n storeys of windows, out by o --
+Stern(x, y, w, n, o) --> Translate(x - w / 2, y, 0) Size(6, 1, 1) Split(X) { 1: SternFace(w, n, o) | 1: SternSide(0, n, o, 1)
+    | 1: SternSide(w - 0.24, n, o, 2) | 1: SternTuck(w, o) | 1: SternLid(w, n, o) | 1: SternTop(w, n, o) }
+SternFace(w, n, o) --> Translate(0.2, 0, o - WallD) Size(w - 0.4, FloorH * n, 0) Repeat(Y, FloorH) { SternRow }
+SternRow --> Split(Y) { 0.1: SternLine(0.18) | 0.72: SternBreast | 0.09: SternLine(0.12) | ~1: SternWins | 0.12: SternLine(0.1)
+    | 0.34: SternBoard }
+SternLine(d) --> Extrude(WallD + d) Gilt
+SternBreast --> Extrude(WallD + 0.06) Scroll
+SternBoard --> Extrude(WallD) Mat("Blue") I("Wall")
+SternWins --> Split(X) { ~1: SternLights | 0.14: SternPost }
+SternLights --> Repeat(X, 0.95) { SternLight }
+SternLight --> Split(X) { 0.14: SternPost | ~1: Glazing }
+SternPost --> Extrude(WallD + 0.05) Mat("Gold") I("Trim")
+SternSide(x, n, o, i) --> Translate(x - i, 0.015, -0.1) Size(0.24, FloorH * n - 0.025, o + 0.13) Mat("Blue") I("Wall")
+SternTuck(w, o) --> Translate(-3, 0.02, 0) Rotate(0, 0, 0, 1) Translate(-w, 0, 0.04 - o) Size(w, 0.95, 2 * o - 0.08) Taper(0.42)
+    Mat("Blue") I("Tuck")
+SternLid(w, n, o) --> Translate(-4.12, FloorH * n - 0.02, -0.08) Size(w + 0.24, 0.16, o + 0.28) Gilt
+SternTop(w, n, o) --> Translate(-5, FloorH * n + 0.12, 0) Size(3, 1, 1) Split(X) { 1: Crown(w / 2, 0, o - 0.3, w * 0.4, w * 0.3)
+    | 1: SternLamp(0.3, o, 1) | 1: SternLamp(w - 0.3, o, 2) }
+SternLamp(x, o, i) --> Translate(x - i, 0, 0) Lantern(0, 0, o - 0.25, 1.15)
+
+// -- a storey of a front between white corners; with s = 1 a blank wall where a stern hangs before it --
+Storey(s) --> Split(Y) { ~1: StoreyInset(s) | 0.32: Band }
+StoreyInset(s) --> Split(X) { WallD: NIL | ~1: StoreyIn(s) | WallD: NIL }
+StoreyIn(s) --> Translate(0, 0, -WallD) StoreyRow(s)
+StoreyRow(s) --> when(s == 1): Split(X) { 0.3: Edge | ~1: StoreyBays | (scope.x + 0.68) * SternW: Wall | ~1: StoreyBays
+    | 0.3: Edge } | else: Split(X) { 0.3: Edge | ~1: StoreyBays | 0.3: Edge }
+StoreyBays --> Bays(2.8, 0.75, 1.5)
+SternStorey --> when(split.i < Storeys - 1 - SternN): Storey(0) | else: Storey(1)
+
+// -- the yard side: every storey a white line, its windows shuttered --
+RearStoreys --> Repeat(Y, FloorH) { RearStorey }
+RearStorey --> Split(Y) { 0.16: RearLine | ~1: RearIn(0.75) }
+RearLine --> Extrude(0.1) Mat("Cream") I("Trim")
+RearIn(lo) --> Split(X) { WallD: NIL | ~1: RearAt(lo) | WallD: NIL }
+RearAt(lo) --> Translate(0, 0, -WallD) Split(X) { 0.3: Edge | ~1: Bays(3.4, lo, 1.4) | 0.3: Edge }

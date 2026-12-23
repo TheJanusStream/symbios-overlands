@@ -1,131 +1,127 @@
-// The medieval theme's long block (#1598): a guild hall or a merchants'
-// warehouse. See street_block.rs for the block, and catalogue::items::street
-// for the conventions and for what is declared ahead of these rules and
-// after them.
+// The town's long block (#1598, redrawn #972): the guild hall, white walls
+// under blue slate. See street_block.rs for the building, street_town.cga for
+// the shapes read ahead of these rules, and catalogue::items::street for the
+// conventions, for what is declared ahead of both (Storeys, Trade, Frontage,
+// Depth, GroundH, FloorH) and after them (Glazing, ShopGlazing, Wall).
 
-const WallD = 0.45
-const PaneSet = 0.15
-const StepH = 0.55
-const ParapetH = 1.2
-const RoofH = 0.5
-// One merchant's bay to a section: under twelve metres so the frontages,
-// less the party walls, hold two, three and four (a Repeat floors its count).
-const SectionW = 11.5
-// The hoist gable over each section's middle, and how deep it runs back.
-const HoistW = 3.2
-const HoistD = 3.0
+const SectionW = 11
+const OrielD = 0.75
+const GableW = 4.6
 
-// -- 1. The hall: its stone rolled once, then storeys, parapet, roof --
-Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + ParapetH + RoofH) Masonry
-Masonry --> 40% Mat("StonePale") Massing | 35% Mat("Stone") Massing
-    | 25% Mat("Rubble") Massing
-Massing --> Split(Y) { GroundH: Ground | ~1: Uppers | ParapetH: Parapet | RoofH: RoofZone }
-// Party walls: the sides, the full depth, turning the corners.
-PartyIn --> Translate(0, 0, -WallD) Wall
+Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + 1) Mat("Lime") Split(Y) { GroundH: Ground | ~1: Uppers | 1: RoofZone }
+Ground --> Comp(Faces) { Front: GroundFace | Back: RearInset | Left: PartyIn | Right: PartyIn | Top: NIL
+    | Bottom: NIL }
+Uppers --> Split(X) { ~1: UpperBox(scope.x) | ~1: Turrets(scope.x, scope.y) }
+UpperBox(w) --> Size(w, scope.y, scope.z) Comp(Faces) { Front: UpperFace | Back: RearInset | Left: PartyIn | Right: PartyIn
+    | Top: NIL | Bottom: NIL }
 
-// -- 2. The ground storey: a market arcade or small windows, a hall door
-// to each section --
-Ground --> Comp(Faces) { Front: GroundFace | Back: RearGroundInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-GroundFace --> Split(Y) { ~1: GroundFrontInset | 0.3: Course }
-Course --> Extrude(0.12) Mat("Dressing") I("Trim")
-GroundFrontInset --> Split(X) { WallD: NIL | ~1: GroundFrontIn | WallD: NIL }
-GroundFrontIn --> Translate(0, 0, -WallD) GroundFront
-GroundFront --> Repeat(X, SectionW) { GroundSection }
-GroundSection --> Split(X) { ~1: GroundRun | 2.6: HallDoor | ~1: GroundRun }
-GroundRun --> when(Trade == 1): Arcade | else: StoreRun
-// The arcade: market bays between heavy piers, a shutter let down as a
-// counter under each.
-Arcade --> Repeat(X, 3.4) { ArcadeBay }
-ArcadeBay --> Split(X) { 0.7: Pier | ~1: Stall | 0.7: Pier }
-Pier --> Extrude(WallD + 0.15) Mat("Dressing") I("Trim")
-Stall --> Split(Y) { 0.8: Wall | 0.1: Counter | 2.0: ShopGlazing | 0.35: Lintel | ~1: Wall }
-Counter --> Extrude(WallD + 0.6) Mat("Shutter") I("Shutter")
-StoreRun --> Repeat(X, 3.0) { StoreBay }
-StoreBay --> Split(X) { ~1: Wall | 0.9: StoreWin | ~1: Wall }
-StoreWin --> Split(Y) { 2.0: Wall | 1.1: Glazing | 0.25: Lintel | ~1: Wall }
-HallDoor --> Split(X) { 0.3: Jamb | ~1: HallDoorCol | 0.3: Jamb }
-HallDoorCol --> Split(Y) { StepH: Step | 2.9: DoorLeaf | 0.35: Lintel | ~1: Wall }
-Jamb --> Extrude(WallD + 0.1) Mat("Dressing") I("Trim")
-Lintel --> Extrude(WallD + 0.06) Mat("Dressing") I("Trim")
-Step --> Extrude(WallD + 0.3) Mat("Dressing") I("Trim")
-DoorLeaf --> Extrude(WallD - 0.18) Mat("Door") I("Door")
-// The yard side: small windows.
-RearGroundInset --> Split(X) { WallD: NIL | ~1: RearGroundIn | WallD: NIL }
-RearGroundIn --> Translate(0, 0, -WallD) RearGround
-RearGround --> Repeat(X, 3.6) { RearBay }
-RearBay --> Split(X) { ~1: Wall | 0.9: RearWindow | ~1: Wall }
-RearWindow --> Split(Y) { 1.5: Wall | 1.1: Glazing | ~1: Wall }
+// -- the ground storey: pointed arches between buttresses, a portal in the middle of a section --
+GroundFace --> Split(Y) { ~1: GroundInset | 0.3: Course(0.3) }
+Course(d) --> Extrude(d) Mat("Stone") I("Trim")
+GroundInset --> Split(X) { WallD: NIL | ~1: GroundIn | WallD: NIL }
+GroundIn --> Translate(0, 0, -WallD) Repeat(X, SectionW) { Section }
+Section --> Split(X) { ~1: Arches | 3: Portal | ~1: Arches }
+Arches --> Repeat(X, 1.9) { ArchBay }
+ArchBay --> Split(X) { 0.24: ArchPier | ~1: ArchUnit | 0.24: ArchPier }
+ArchPier --> Extrude(WallD + 0.24) Mat("Stone") I("Trim")
+ArchUnit --> Split(Y) { 0.7: Wall | 1.9: ArchGlass | 0.12: ArchBar | ~1: ArchHead }
+ArchGlass --> when(Trade == 1): ShopGlazing | else: Glazing
+ArchBar --> Extrude(WallD + 0.1) Mat("Stone") I("Trim")
+ArchHead --> Extrude(WallD + 1) Split(Z) { WallD: BareWall | ~1: Pointed(scope.x) }
+// a pointed head w wide over an opening: a painted field in two steps, a star in it, a stone hood
+Pointed(w) --> Size(6, 1, 1) Split(X) { 1: Field(0.06, 0, w - 0.12, w * 0.4, 0.3) | 1: Field(w * 0.15 + 0.03, w * 0.4, w * 0.7 - 0.06, w * 0.48, 0.97)
+    | 1: Hood(0.05, 0, w * 0.13, w * 0.42) | 1: Hood(w * 0.15, w * 0.38, w * 0.36, w * 0.5)
+    | 1: Hood(w - 0.05, 0, 0 - w * 0.13, w * 0.42) | 1: Hood(w * 0.85, w * 0.38, 0 - w * 0.36, w * 0.5) }
+Field(x, y, w, h, t) --> Translate(x - split.i, y, -0.1) Size(w, h, 0.14 + 0.01 * split.i) Taper(t) Mat("Blue") I("Trim")
+Hood(ax, ay, x, y) --> Translate(-split.i, 0, 0) Mat("Stone") Strut(ax, ay, x, y, 0.16, 0 - 0.09 - 0.004 * split.i, 0.2 + 0.012 * split.i)
+Portal --> Split(X) { 0.4: ArchPier | ~1: PortalIn(scope.x - 0.8) | 0.4: ArchPier }
+PortalIn(w) --> Split(Y) { 0.5: Step | 2.1: PortalDoors | 0.12: ArchBar | ~1: PortalHead(w) }
+PortalDoors --> Split(X) { ~1: DoorLeaf | 0.1: ArchBar | ~1: DoorLeaf }
+PortalHead(w) --> Extrude(WallD + 1) Split(Z) { WallD: BareWall | ~1: PortalArt(w * 0.62) }
+PortalArt(w) --> Translate(w * 0.306, 0, 0) Pointed(w)
 
-// -- 3. The storeys: two-light windows under hoods either side of each
-// section's column of loading doors, a guild banner over its hall door --
-Uppers --> Comp(Faces) { Front: UpperFrontInset | Back: RearUpperInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-UpperFrontInset --> Split(X) { WallD: NIL | ~1: UpperFrontIn | WallD: NIL }
-UpperFrontIn --> Translate(0, 0, -WallD) UpperFront
-UpperFront --> Repeat(Y, FloorH) { Storey }
-Storey --> when(split.i == 0): Repeat(X, SectionW) { BannerSection }
-    | else: Repeat(X, SectionW) { Section }
-Section --> Split(X) { ~1: Run | 1.6: LoadCol | ~1: Run }
-BannerSection --> Split(X) { ~1: Run | 1.6: BannerCol | ~1: Run }
-Run --> Repeat(X, 3.0) { WinBay }
-WinBay --> Split(X) { ~1: Wall | 1.5: WinCol | ~1: Wall }
-WinCol --> Split(Y) { 0.85: Wall | 0.12: Sill | 1.5: Lights | 0.2: Hood | ~1: Wall }
-Lights --> Split(X) { ~1: Glazing | 0.18: Mullion | ~1: Glazing }
-Mullion --> Extrude(WallD - PaneSet + 0.02) Mat("Dressing") I("Trim")
-Sill --> Extrude(WallD + 0.06) Mat("Dressing") I("Trim")
-Hood --> Extrude(WallD + 0.1) Mat("Dressing") I("Trim")
-// A loading door each storey up the section's axis.
-LoadCol --> Split(X) { ~1: Wall | 1.2: LoadDoorCol | ~1: Wall }
-LoadDoorCol --> Split(Y) { 0.3: Wall | 2.2: LoadDoor | ~1: Wall }
-LoadDoor --> Extrude(WallD - 0.12) Mat("Shutter") I("Shutter")
-// Over the hall door, the guild's banner instead.
-BannerCol --> Split(X) { ~1: Wall | 1.1: BannerSlot | ~1: Wall }
-BannerSlot --> Split(Y) { 0.15: Wall | 2.6: Banner | ~1: Wall }
-Banner --> Extrude(WallD + 0.06) Mat("Banner") I("Banner")
-RearUpperInset --> Split(X) { WallD: NIL | ~1: RearUpperIn | WallD: NIL }
-RearUpperIn --> Translate(0, 0, -WallD) RearUpper
-RearUpper --> Repeat(Y, FloorH) { RearStorey }
-RearStorey --> Repeat(X, 3.8) { RearUpperBay }
-RearUpperBay --> Split(X) { ~1: Wall | 0.9: RearUpperWindow | ~1: Wall }
-RearUpperWindow --> Split(Y) { 0.9: Wall | 1.3: Glazing | ~1: Wall }
+// -- the storeys: tall windows in stone, an oriel up the middle of a section, banners between --
+UpperFace --> Repeat(Y, FloorH) { Storey }
+Storey --> Split(Y) { ~1: StoreyInset(split.i) | 0.18: Course(0.13) }
+StoreyInset(i) --> Split(X) { WallD: NIL | ~1: StoreyIn(i) | WallD: NIL }
+StoreyIn(i) --> Translate(0, 0, -WallD) Repeat(X, SectionW) { UpSection(i) }
+UpSection(i) --> Split(X) { ~1: Pair(i, scope.x / 2 - 1.5) | 3: Oriel(i) | ~1: Pair(i, scope.x / 2 - 1.5) }
+Pair(i, w) --> Split(X) { ~1: PairWall(w) | ~1: PairArt(i, w) }
+PairWall(w) --> Size(w, scope.y, 0) Split(Y) { 0.55: Wall | 1.8: PairRow | ~1: Wall }
+PairRow --> Split(X) { ~1: Wall | 1.2: TallLight | ~1.6: Wall | 1.2: TallLight | ~1: Wall }
+TallLight --> Split(X) { ~1: TallGlass(scope.x) | ~1: TallTrim(scope.x, scope.y) }
+TallGlass(w) --> Size(w, scope.y, 0) Glazing
+TallTrim(w, h) --> Translate(-scope.x, 0, WallD - 0.08) Size(2, 1, 1) Mat("Stone") Split(X) { 1: TrimBox(-0.12, -0.16, w + 0.24, 0.17, 0.24)
+    | 1: TrimBox(-0.16, h - 0.01, w + 0.32, 0.17, 0.22) }
+TrimBox(x, y, w, h, d) --> Translate(x - split.i, y, 0.007 * split.i) Size(w, h, d) I("Trim")
+PairArt(i, w) --> when(i % 4 == 1): Banner(w) | else: NIL
+Banner(w) --> Translate(w / 2 - 0.42 - scope.x, 0 - FloorH + 0.7, WallD + 0.16) Size(0.84, 2 * FloorH - 1.5, 0.05) BannerHue
+BannerHue --> 55% Split(Y) { 0.5: GoldBand | ~1: RedCloth | 0.2: GoldBand } | 45% Split(Y) { 0.5: GoldBand | ~1: BlueCloth | 0.2: GoldBand }
+GoldBand --> Mat("Gold") I("Banner")
+RedCloth --> Mat("Red") Split(Y) { ~1: BannerBit | 0.86: Charge | ~1: BannerBit }
+BlueCloth --> Mat("Blue") Split(Y) { ~1: BannerBit | 0.86: Charge | ~1: BannerBit }
+BannerBit --> I("Banner")
+Charge --> Split(X) { ~1: ChargeBack(scope.x) | ~1: ChargeStar }
+ChargeBack(w) --> Size(w, scope.y, scope.z) I("Banner")
+ChargeStar --> Translate(0.42 - scope.x, 0.43, 0) Size(2, 1, 1) Mat("Gold") Split(X) { 1: StarBar(1, 0) | 1: StarBar(0.924, 0.383) }
+StarBar(w, z) --> Translate(-split.i, 0, 0.02 + 0.006 * split.i) Rotate(w, 0, 0, z) Translate(-0.22, -0.22, 0) Size(0.44, 0.44, 0.06) I("Trim")
+// the oriel: a bay of glass between stone posts, a painted field under it
+Oriel(i) --> Split(X) { ~1: OrielBack(scope.x) | ~1: OrielFront(scope.x, i) }
+OrielBack(w) --> Size(w, scope.y, 0) Wall
+OrielFront(w, i) --> Translate(0.3 - scope.x, 0, OrielD) Size(w - 0.6, scope.y, 0) Split(Y) { 0.8: OrielSill(i) | ~1: OrielGlass | 0.4: OrielHead }
+OrielSill(i) --> when(i % 2 == 0): Split(X) { ~1: OrielBox(scope.x) | ~1: OrielPanels(scope.x) } | else: OrielBox(scope.x)
+OrielBox(w) --> Translate(0, 0.03, -OrielD + 0.1) Size(w, scope.y - 0.03, WallD + OrielD - 0.1) Mat("Stone") I("Trim")
+OrielPanels(w) --> Translate(0.12 - scope.x, 0.14, WallD - 0.05) Size(w - 0.24, 0.5, 0.1) Repeat(X, 0.7) { PanelSlot }
+PanelSlot --> Split(X) { 0.05: NIL | ~1: Hue | 0.05: NIL }
+OrielGlass --> Split(X) { 0.22: OrielPost | ~1: Glazing | 0.22: OrielPost }
+OrielPost --> Translate(0, 0, -OrielD + 0.1) Size(scope.x, scope.y, WallD + OrielD - 0.06) Mat("Stone") I("Trim")
+OrielHead --> Translate(-0.08, 0, -OrielD + 0.1) Size(scope.x + 0.16, scope.y - 0.03, WallD + OrielD) Mat("Stone") I("Trim")
+RearInset --> Split(X) { WallD: NIL | ~1: RearIn | WallD: NIL }
+RearIn --> Translate(0, 0, -WallD) Repeat(Y, FloorH) { RearStorey }
+RearStorey --> Split(Y) { 0.8: Wall | 1.5: RearRow | ~1: Wall }
+RearRow --> Repeat(X, 7) { RearBay }
+RearBay --> Split(X) { ~1: Wall | 1.2: Glazing | ~1: Wall }
 
-// -- 4. The parapet: merlons on a corbel course, and over each section's
-// loading doors a hoist gable, its beam standing out of its foot --
-// Its party walls stop where the roof's gable ends start, sunk into it.
-Parapet --> Comp(Faces) { Front: ParapetInset | Back: RearParapetInset | Left: ParapetSide
-    | Right: ParapetSide | Top: NIL | Bottom: Gutter }
-// The gutter behind the parapet: a stone deck under the sunk roof's foot,
-// inside the walls, so the crenels look down onto stone rather than into
-// the hall. It stands clear of the walls' tops, which the hoist blocks
-// start from, and under the roof's eaves.
-Gutter --> Translate(WallD, WallD, -0.25) Size(scope.x - 2 * WallD, scope.y - 2 * WallD, 0)
-    Extrude(0.1) Mat("Dressing") I("Roof")
-ParapetSide --> Split(Y) { 0.3: PartyIn | ~1: NIL }
-ParapetInset --> Split(X) { WallD: NIL | ~1: ParapetIn | WallD: NIL }
-ParapetIn --> Translate(0, 0, -WallD) ParapetFront
-ParapetFront --> Repeat(X, SectionW) { CrownSection }
-CrownSection --> Split(X) { ~1: Battlement | HoistW: Hoist | ~1: Battlement }
-Battlement --> Split(Y) { 0.3: Corbel | ~1: Merlons }
-Corbel --> Extrude(WallD + 0.2) Mat("Dressing") I("Trim")
-Merlons --> Repeat(X, 1.1) { MerlonBay }
-MerlonBay --> Split(X) { ~1: Wall | 0.45: NIL }
-// The hoist gable: a block of wall run back into the roof, a gable turned
-// to the street on it, and the hoist beam split out of the block's top.
-Hoist --> Translate(0, 0, -HoistD) Size(scope.x, ParapetH + 1.0, 0) Extrude(HoistD + WallD)
-    Split(Y) { ParapetH: HoistBase | ~1: HoistRoof }
-HoistBase --> Split(X) { ~1: HoistWall | 0.3: BeamCol | ~1: HoistWall }
-HoistWall --> I("Wall")
-BeamCol --> Split(Y) { ~1: HoistWall | 0.3: HoistBeam }
-HoistBeam --> Translate(0, 0, 1.3) Mat("Oak") I("Timber")
-HoistRoof --> Roof(Gable, 55, overhang=0, ridge=Z) { Slope: RoofSlope | GableEnd: HoistWall }
-RearParapetInset --> Split(X) { WallD: NIL | ~1: RearParapetIn | WallD: NIL }
-RearParapetIn --> Translate(0, 0, -WallD) Wall
+// -- a turret with a tall cone where two sections meet, hung out from the wall --
+Turrets(w, h) --> Translate(-scope.x, 0, 0) Size(w, 1, 1) Repeat(X, SectionW) { TurretSlot(h) }
+TurretSlot(h) --> when(split.i == 0): Turret(1.15, h) | else: Turret(0, h)
+Turret(x, h) --> Translate(x, 0, 0) Size(7, 1, 1) Split(X) { 1: Round(0.85, FloorH * 1.4, h - FloorH * 1.4 + 1.57)
+    | 1: Rim(1, FloorH * 1.4 - 0.1, 0.24) | 1: Foot(FloorH * 1.4 - 1.3) | 1: Rim(1, h + 1.4, 0.24) | 1: Cone(h + 1.62)
+    | 1: TurretTip(h + 1.62 + 5.4) | 1: TurretLight(h - 0.4) }
+Round(r, y, h) --> Translate(-split.i - r, y, -r) Size(2 * r, h, 2 * r) I("Tower")
+Rim(r, y, h) --> Translate(-split.i - r, y, -r) Size(2 * r, h, 2 * r) Mat("Stone") I("Tower")
+Foot(y) --> Translate(-split.i, y + 1.25, 0) Rotate(0, 0, 0, 1) Translate(-0.9, 0, -0.9) Size(1.8, 1.25, 1.8) Taper(0.8) Mat("Stone") I("Tower")
+Cone(y) --> Translate(-split.i - 1.13, y, -1.13) Size(2.26, 5.4, 2.26) Taper(0.98) Mat("Slate") I("Tower")
+TurretTip(y) --> Translate(-split.i, 0, 0) Finial(0, y - 0.1, 0)
+TurretLight(y) --> Translate(-split.i, y, -0.74) Rotate(0, 0, 1, 0) Size(1, 1, 1) Split(X) { 1: GLight(0, 1) }
 
-// -- 5. The roof: steep, along the street, sunk behind the parapet --
-RoofZone --> Translate(0, 0.3 - ParapetH, WallD + 0.3)
-    Size(scope.x, scope.y, scope.z - 2 * WallD - 0.6) HallRoof
-HallRoof --> Roof(Gable, 48, overhang=0, ridge=X) { Slope: RoofSlope | GableEnd: HoistWall }
-RoofSlope --> Pick("roof") { 50% TileSlope | 50% SlateSlope }
-TileSlope --> Mat("Tile") I("Roof")
-SlateSlope --> Mat("Slate") I("Roof")
+// -- the roof: a steep hip of slate behind a cornice, a white gable over each oriel, dormers between --
+RoofZone --> RoofParts(scope.x, scope.z)
+RoofParts(w, d) --> Size(5, 1, 1) Split(X) { 1: Cornice(w) | 1: Slates(w, d) | 1: Crest(w, d) | 1: Tops(w) | 1: Attic(w, d) }
+Cornice(w) --> Size(3, 1, 1) Split(X) { 1: CorniceBar(w) | 1: Frieze(w) | 1: FriezeStars(w) }
+CorniceBar(w) --> Translate(0.02, -0.12, -0.4) Size(w - 0.04, 0.4, 0.9) Mat("Stone") I("Trim")
+Frieze(w) --> Translate(0.03 - 1, -0.62, -0.09) Size(w - 0.06, 0.52, 0.2) Mat("Blue") I("Trim")
+FriezeStars(w) --> Translate(0.03 - 2, -0.53, -0.14) Size(w - 0.06, 0.34, 0.1) Mat("Gold") Repeat(X, 1.8) { FriezeStar }
+FriezeStar --> Split(X) { ~1: NIL | 0.34: FriezeBit | ~1: NIL }
+FriezeBit --> I("Trim")
+Attic(w, d) --> Translate(-split.i + 0.05, -0.05, 0.45) Size(w - 0.1, 0.16, d - 0.3) Mat("Stone") I("Trim")
+Slates(w, d) --> Translate(-split.i + 0.1, 0.1, -0.1) Size(w - 0.2, 0, d + 0.2) Roof(Hip, 50) { Slope: SlateShell }
+SlateShell --> Extrude(0.1) Mat("Slate") I("Roof")
+Crest(w, d) --> Translate(d / 2 - split.i + 0.1, (d + 0.2) / 2 * 1.1918 + 0.05, d / 2 - 0.1) Size(w - d - 0.2, 0.7, 0.2) Mat("Gold") Split(Y) { 0.2: CrestBar | ~1: CrestRow }
+CrestBar --> I("Trim")
+CrestRow --> Repeat(X, 0.9) { CrestSlot }
+CrestSlot --> Split(X) { ~1: NIL | ~1.4: CrestLeaf | ~1: NIL }
+CrestLeaf --> Taper(0.9) I("Trim")
+Tops(w) --> Translate(-split.i, 0, 0) Size(w, 1, 1) Repeat(X, SectionW) { TopOf }
+TopOf --> TopAt(scope.x)
+TopAt(w) --> Size(3, 1, 1) Split(X) { 1: Gablet(w / 2) | 1: Dorm(w * 0.24) | 1: Dorm(w * 0.76) }
+Dorm(x) --> Translate(-split.i, 0, 0) Size(1, 1, 1) Dormer(x, 0.95, 0.45)
+DormHat --> Mat("Slate") DormShell(0.1)
+Gablet(x) --> Translate(x - GableW / 2, 0.24, -0.5) Size(5, 1, 1) Split(X) { 1: GabletWall | 1: GabletRoof | 1: GabletArt | 1: GabletCoping(0.12, 1) | 1: GabletCoping(GableW - 0.12, -1) }
+GabletWall --> Size(GableW, 0, 3.4) Roof(Gable, 60, ridge=Z) { Slope: NIL | GableEnd: GableWall }
+GabletRoof --> Translate(-0.95, 0, 0.12) Size(GableW - 0.1, 0, 4.1) Roof(Gable, 60, ridge=Z) { Slope: SlateShell | GableEnd: NIL }
+GabletCoping(x, e) --> Translate(x + -split.i, 0, 0.16) Rotate(0, 0, 1, 0) Mat("Stone") Strut(0, 0, 0 - e * (GableW / 2 - 0.12), GableW / 2 * 1.732 - 0.05, 0.3, 0 - 0.02 * e, 0.3)
+GabletArt --> Translate(GableW - 2, 0, 0) Rotate(0, 0, 1, 0) Size(4, 1, 1) Split(X) { 1: GLight(GableW / 2 - 0.6, 1) | 1: GLight(GableW / 2 + 0.6, 1)
+    | 1: GabletStar | 1: GabletTip }
+GabletStar --> Translate(GableW / 2 - 2, 2.2, 0) Size(2, 1, 1) Mat("Gold") Split(X) { 1: StarBar(1, 0) | 1: StarBar(0.924, 0.383) }
+GabletTip --> Translate(GableW / 2 - 3, 0, 0) Finial(0, GableW / 2 * 1.732 - 0.02, 0 - 0.02)

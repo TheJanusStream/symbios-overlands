@@ -1,0 +1,11 @@
+// The free port's windows one by one, each in its own white frame. A front past
+// Rich storey-metres has them in rows instead (street_port.cga, `Row`): fewer
+// parts. Read after street_port.cga (street_port.rs, `port_rules!`).
+
+Bays(p, lo, h) --> when(Frontage * Storeys > Rich): Row(lo, h) | when(scope.x < 1.2): Wall
+    | when(scope.x < p): Bay(lo, h) | else: Repeat(X, p) { Bay(lo, h) }
+Bay(lo, h) --> when(scope.x < 2.2): Slim(lo, h) | else: Split(X) { ~1: Wall | 2: Win(lo, h) | ~1: Wall }
+Slim(lo, h) --> Split(X) { ~1: Wall | 0.95: SlimCol(lo, h) | ~1: Wall }
+SlimCol(lo, h) --> Split(Y) { lo: Wall | 0.1: Sill | h: Glazing | 0.18: Sill | ~1: Wall }
+Win(lo, h) --> Split(Y) { lo: Wall | 0.1: Sill | h: WinRow | 0.18: Sill | ~1: Wall }
+WinRow --> Split(X) { 0.48: Slat | 0.08: Frame | ~1: Glazing | 0.08: Frame | 0.48: Slat }

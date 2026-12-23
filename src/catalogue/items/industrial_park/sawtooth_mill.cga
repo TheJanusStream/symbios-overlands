@@ -1,0 +1,51 @@
+// The spinning mill (#972). See sawtooth_mill.rs for the building,
+// street_works.cga and street_works_roof.cga for the shapes read ahead of
+// these rules, and works.rs for what is declared ahead of them all.
+//
+// On its lot the shed stands behind an apron, 6.9 m to its gutters, and the
+// engine house beside it, 10 m high, a drum of glass bricks before it.
+Lot --> Split(Z) { 1.9: NIL | ~1: Lots | 0.1: NIL }
+Lots --> Split(X) { 0.1: NIL | 13.6: ShedL | ~1: EngL | 0.1: NIL }
+ShedL --> Extrude(6.9) Mat("Ox") Shed
+EngL --> Split(Z) { 1.5: NIL | ~1: EngE }
+EngE --> Extrude(10) Mat("Milk") Eng
+
+// -- the shed: a bay under every tooth --
+Shed --> Comp(Faces) { Front: ShedF | Back: Crt(0.4) | Left: ShedS | Right: NIL | Top: NIL | Bottom: NIL }
+ShedF --> Extrude(0.001) Split(Z) { ~1: ShedW | ~1: Crs(6.4, 13.6) | ~1: Teeth | ~1: Mains }
+ShedW --> Size(scope.x, scope.y, 0) Translate(0, 0, -WallD) Split(X) { 3.4: BayB | 3.4: BayB | 3.4: BayB | ~1: BayD }
+BayB --> Split(X) { 0.42: Pier | ~1: BayC | 0.42: Pier }
+BayC --> Split(Y) { 1.3: Foot | 0.12: FootL | 3.4: BayG | ~1: Wall }
+BayG --> Repeat(X, 1.3) { Glazing }
+BayD --> Split(X) { 0.62: Pier | ~1: BayE | 0.62: Pier }
+BayE --> Split(Y) { 3.5: BayP | ~1: Wall }
+BayP --> Extrude(0.001) Split(Z) { ~1: DoorT | ~1: Can(0, 3.1, scope.x) }
+DoorT --> Size(scope.x, scope.y, 0) Split(Y) { 0.2: Step | 2.8: DoorR | ~1: Wall }
+Pier --> Translate(0, 0, 0.02) Size(scope.x, scope.y, WallD + 0.18) I("Trim")
+ShedS --> Size(scope.x, scope.y, 0) Translate(0, 0, -WallD) Split(X) { WallD - 0.02: NIL | ~1: BayB | ~1: BayB | ~1: BayB | WallD: Wall }
+Crs(y, w) --> Split(Z) { ~1: BW(0.02, y, -0.03, w - 0.04, 0.54, 0.3) | ~1: BD(0.02, y - 0.24, -0.03, w - 0.04, 0.24, 0.24) }
+Teeth --> Split(Z) { ~1: TeethF | ~1: Deck(6.86, 13.6, 12) }
+TeethF --> Translate(0.05, 6.86, 0.45) Size(13.5, 3, 0.001) Repeat(X, 3.375) { TeethU }
+TeethU --> TeethT(split.i)
+TeethT(i) --> Split(Z) { ~1: Tooth(scope.x * 0.7, scope.x * 0.3, 3, 12.3) | ~1: Sign(i, scope.x * 0.63, 1.12, -0.52, 0.62) }
+// what the engine house sends along the front, each in its paint
+Mains --> Split(Z) { ~1: Main(0, 5.25, 0.36) | ~1: Main(3, 5.5, 0.62) | ~1: Main(1, 4.98, 0.62) }
+Main(c, y, z) --> Split(Z) { ~1: MainX(c, y, z) | ~1: Pipe(c, y + 8, 0.03, z, 0.11, y - 0.03) | ~1: MainB(y, z) }
+MainX(c, y, z) --> when(c == 0): Mat("Blue") MainR(y, z) | when(c == 1): Mat("Red") MainR(y, z) | else: Mat("Yellow") MainR(y, z)
+MainR(y, z) --> R(-0.5, y, z, y + 8.11, y, z, 0.11)
+MainB(y, z) --> Translate(0, y - 0.18, 0) Size(13.6, 0.1, 0.001) Repeat(X, 3.4) { BS(0.1, 0, 0, 0.1, 0.08, z + 0.14) }
+
+// -- the engine house: a white block, and its drum --
+Eng --> Comp(Faces) { Front: EngF(scope.x) | Back: EngB | Left: Wall1 | Right: EngS | Top: NIL | Bottom: NIL }
+Wall1 --> Size(scope.x, scope.y, 0) Translate(0, 0, -WallD) Split(X) { WallD: NIL | ~1: Wall | WallD: NIL }
+EngF(w) --> Extrude(0.001) Split(Z) { ~1: Wall0 | ~1: Flat(9.4, 0.6, w, 10.5) | ~1: Crs(8.9, w) | ~1: Drum(w / 2) | ~1: Tank(w * 0.32, 9.5, -4) }
+Wall0 --> Size(scope.x, scope.y, 0) Translate(0, 0, -WallD) Wall
+Drum(x) --> Split(Z) { ~1: CW(x, 0.02, 0, 2.95, 9, 0) | ~1: DrumG(x) | ~1: CD(x, 0.03, 0, 3, 1.3) | ~1: CD(x, 7.7, 0, 3.02, 0.24) | ~1: CS(x, 4.6, 0, 3.05, 0.14, 0)
+    | ~1: CS(x, 9, 0, 3.12, 0.22, 0) | ~1: DrumT(x) | ~1: DrumM(x) }
+DrumG(x) --> Mat("Block") C(x, 1.7, 0, 2.98, 5.9, 0)
+DrumM(x) --> Split(Z) { ~1: BS(x - 1.2, 1.73, 2.6, 0.12, 5.84, 0.24) | ~1: BS(x + 1.08, 1.73, 2.6, 0.12, 5.84, 0.24) | ~1: BS(x - 2.72, 1.73, 1.3, 0.2, 5.84, 0.12) | ~1: BS(x + 2.52, 1.73, 1.3, 0.2, 5.84, 0.12) }
+DrumT(x) --> Split(Z) { ~1: CW(x, 9.2, 0, 2.7, 0.7, 0.5) | ~1: Sign(1, x, 8.42, 2.93, 0.62) }
+EngS --> Size(scope.x, scope.y, 0) Translate(0, 0, -WallD) Split(X) { WallD: NIL | ~1: Wall | 1.9: EngW | 0.8: Wall | 1.9: EngW | 0.8: Wall | 1.9: EngW | ~1: Wall | WallD: NIL }
+EngW --> Split(Y) { 1.3: Foot | 0.12: FootL | 6: EngG | 0.24: Frm | ~1: Wall }
+EngG --> Repeat(Y, 3) { Glazing }
+EngB --> Size(scope.x, scope.y, 0) Translate(0, 0, -WallD) Split(X) { ~1: Wall | 1.9: EngW | 0.7: Wall | 1.9: EngW | ~1: Wall }

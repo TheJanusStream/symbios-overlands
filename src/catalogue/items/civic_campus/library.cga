@@ -1,0 +1,45 @@
+// The round library (library.rs), drawn from its middle, z out to the front:
+// a limestone storey, a brick drum with twelve tall windows between limestone
+// columns, a white attic and a copper dome with twelve seams and a lantern.
+// Behind the glass of the reading room stand its books.
+
+const Storeys = 2
+const Frontage = 15
+
+Lot --> Translate(7.5, 0, 7.5) Rotate(0, 0, 1, 0) Size(1, 1, 0.001) Split(Z) { ~1: Drum | ~1: Rings | ~1: Bays | ~1: Orders | ~1: Entry(0.6, 7.1) | ~1: Top }
+
+Drum --> Split(Z) { ~1: CS(0, 0.02, 0, 7.2, 0.31, 0) | ~1: CS(0, 0.3, 0, 6.85, 0.3, 0) | ~1: DrumL | ~1: DrumR | ~1: CW(0, 10.6, 0, 5.2, 1.6, 0) }
+DrumL --> Mat("Lime") C(0, 0.5, 0, 6.3, 3.6, 0)
+DrumR --> Mat("Red") C(0, 4.1, 0, 5.7, 6.2, 0)
+Rings --> Split(Z) { ~1: CS(0, 1.2, 0, 6.4, 0.16, 0) | ~1: CS(0, 3.98, 0, 6.52, 0.3, 0) | ~1: CS(0, 10.12, 0, 6.3, 0.3, 0) | ~1: CS(0, 10.4, 0, 6.6, 0.26, 0) | ~1: CS(0, 12.1, 0, 5.45, 0.28, 0) }
+
+// -- twelve bays: a window below, one of the reading room, one in the attic --
+Bays --> Split(Z) { ~1: Bay(1, 0, 0) | ~1: Bay(1, 0.268, 1) | ~1: Bay(1, 0.577, 1) | ~1: Bay(1, 1, 1) | ~1: Bay(0.577, 1, 1) | ~1: Bay(0.268, 1, 1)
+    | ~1: Bay(0, 1, 1) | ~1: Bay(-0.268, 1, 1) | ~1: Bay(-0.577, 1, 1) | ~1: Bay(-1, 1, 1) | ~1: Bay(-1, 0.577, 1) | ~1: Bay(-1, 0.268, 1) }
+Bay(c, s, i) --> Rotate(c, 0, s, 0) Split(Z) { ~1: Read | ~1: BayL(i) | ~1: BayT | ~1: BayS }
+BayL(i) --> when(i == 1): Translate(-0.55, 1.62, 6.3) Size(1.1, 1.7, 0) Thin | else: NIL
+BayT --> Translate(-0.42, 11, 5.22) Size(0.84, 0.8, 0) Thin
+BayS --> Translate(0, 12.36, 0) Seam(5)
+
+// a tall window: a lit room, the shelves in it, sashes in a white frame under an arch
+Read --> Split(Z) { ~1: ReadR | ~1: Shelves | ~1: ReadG | ~1: BW(-0.98, 4.98, 5.5, 0.16, 3.3, 0.56) | ~1: BW(0.82, 4.98, 5.5, 0.16, 3.3, 0.56) | ~1: BS(-1.1, 4.78, 5.5, 2.2, 0.22, 0.68) | ~1: BW(-1, 8.12, 5.49, 2, 0.165, 0.55) | ~1: Arch(0, 8.24, 5.83, 0.8) | ~1: ReadA }
+ReadR --> Mat("RoomLit") B(-0.84, 4.98, 5.5, 1.68, 3.2, 0.24)
+ReadA --> Mat("White") P(0, 7.24, 5.4, 1, 0.42)
+ReadG --> Translate(-0.84, 4.98, 6) Size(1.68, 3.16, 0) Mat("Glass") I("Pane")
+Shelves --> Translate(-0.82, 5, 5.74) Size(1.64, 2.48, 0) Repeat(Y, 0.62) { Shelf }
+Shelf --> Split(Y) { ~1: Books | 0.06: Board }
+Board --> Extrude(0.17) Mat("Navy") I("Trim")
+Books --> Repeat(X, 0.2) { Book }
+Book --> Split(X) { ~1: BookH | 0.012: NIL }
+BookH --> 35% Split(Y) { 0.44: BookC | ~1: NIL } | 35% Split(Y) { 0.38: BookC | ~1: NIL } | 20% Split(Y) { 0.5: BookC | ~1: NIL } | 10% NIL
+BookC --> 26% Extrude(0.13) Mat("Scarlet") I("Trim") | 24% Extrude(0.12) Mat("Navy") I("Trim") | 20% Extrude(0.14) Mat("Leaf") I("Trim") | 16% Extrude(0.125) Mat("Gilt") I("Trim") | 14% Extrude(0.135) Mat("White") I("Trim")
+
+// -- the columns between them, an urn over each --
+Orders --> Split(Z) { ~1: Order(1, 0.132) | ~1: Order(1, 0.414) | ~1: Order(1, 0.767) | ~1: Order(0.767, 1) | ~1: Order(0.414, 1) | ~1: Order(0.132, 1)
+    | ~1: Order(-0.132, 1) | ~1: Order(-0.414, 1) | ~1: Order(-0.767, 1) | ~1: Order(-1, 0.767) | ~1: Order(-1, 0.414) | ~1: Order(-1, 0.132) }
+Order(c, s) --> Rotate(c, 0, s, 0) Split(Z) { ~1: BS(-0.4, 4.2, 5.5, 0.8, 0.5, 0.86) | ~1: CS(0, 4.68, 5.95, 0.29, 5, 0.12) | ~1: CS(0, 9.6, 5.95, 0.35, 0.2, 0) | ~1: BS(-0.42, 9.78, 5.5, 0.84, 0.36, 0.88)
+    | ~1: CS(0, 10.64, 6.22, 0.13, 0.42, 0.3) | ~1: UrnB }
+UrnB --> Mat("Stone") Split(Z) { ~1: U(0, 11, 6.22, 0.24, 0.22, 0.6) | ~1: C(0, 11.2, 6.22, 0.24, 0.26, 0.7) }
+
+Top --> Split(Z) { ~1: Cap | ~1: Lantern(17.2, 0.92) }
+Cap --> Translate(0, 12.36, 0) Bowl(5)

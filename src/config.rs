@@ -2313,11 +2313,12 @@ pub mod state {
     /// grow with the item cap without the hostile-input ceiling growing
     /// with it.
     ///
-    /// 24 MiB against a measured 4.2 MiB for 600 median items and 14 MiB
-    /// for 600 at the catalogue's p90 - headroom for a stash of unusually
-    /// heavy items, and still below the 32 MiB the old two-page walk
-    /// allowed.
-    pub const MAX_INVENTORY_FETCH_BYTES: usize = 24 * 1024 * 1024;
+    /// 32 MiB, what the old two-page walk allowed and no more (asserted
+    /// below): raised from 24 for the redrawn theme sets (#972), whose
+    /// pieces weigh up to 98 KiB each. A full stash at the catalogue's p90
+    /// took 25 MiB of it with six sets redrawn; the canary in
+    /// `pds::inventory` watches it as the rest follow.
+    pub const MAX_INVENTORY_FETCH_BYTES: usize = 32 * 1024 * 1024;
 
     /// Maximum characters in an inventory item's display name. Items whose
     /// fetched name exceeds this are cut to it by `InventoryRecord::sanitize`

@@ -1,81 +1,45 @@
-//! Berlin's street house in the modern city's dress (#1598): the Altbau of
-//! the Gruenderzeit as the inner districts stand - a rendered or
-//! yellow-brick front over a ground floor of shops, tall windows under
-//! stucco hoods, a stack of balconies at each end where the house has them,
-//! a heavy cornice, and a slate mansard or a flat roof behind the attic.
+//! The street house in the great city's dress (#1598, redrawn #972): the
+//! building a Berlin street is made of, and one of three ages by its fit.
+//!
+//! - **The apartment house of 1931**: buff brick or limestone, piers that run
+//!   on past the roof, fluted bronze between the windows, and a stepped
+//!   parapet with a gilded sunburst.
+//! - **The terraced house**: canted bays from the course to a copper cap,
+//!   hooded sashes, a bronze cornice on consoles, and a mansard in zinc,
+//!   copper or red tile with barrel dormers and its chimneys.
+//! - **The cast-iron loft**: glass from pier to pier, a band over every
+//!   storey, and a fire escape down the front.
+//!
+//! All stand on a limestone storey with shops under striped awnings or a
+//! home's windows, a door under a fan between two globes. What a flat roof
+//! carries hangs on the fit too: a cedar water tank, or a garden and a skylight.
 //!
 //! The reference street building: the conventions every theme's street
 //! buildings keep are in [`crate::catalogue::items::street`], and this, with
-//! its rules in `street_house.cga`, is how they read in a grammar.
-//!
-//! - **One house, one cladding.** The cladding is rolled once at the lot
-//!   and inherited by every wall below it that names no material of its
-//!   own; trim, doors, the fascia and the roof name theirs.
-//! - **Shops or a home.** A trading house (`Trade`) has shop bays either
-//!   side of its entrance, each a window over a plinth, a door where the
-//!   bay is wide enough, and a fascia for its sign; a house of homes has
-//!   raised ground-floor windows over a high sill.
-//! - **Proud parts are cut from the full face**, never from the inset one:
-//!   the string course over the ground floor and the cornice run the whole
-//!   frontage, standing outside the wall's plane, so a row of houses shows
-//!   one unbroken line where its neighbours' courses meet at the party
-//!   wall. Behind them is nothing - the course is the wall there.
-//! - **Balconies stack.** `Pick` decides once per house whether its end
-//!   bays carry balconies, so a house has a balcony on every storey of its
-//!   end bays or none: a solid balustrade, as the Altbau's often are.
-//! - **The roof is a mansard or flat**, `Pick`ed once: a gambrel along the
-//!   street, its gable ends the party walls - so a row's mansards meet
-//!   gable to gable - or a deck behind the attic.
+//! its rules in `street_house.cga`, is how they read in a grammar. What it
+//! shares with the city's other four is in
+//! [`street_metropolis`](super::street_metropolis).
 
-use std::collections::HashMap;
-
-use crate::catalogue::items::street::{self, Glazing, StreetKind, StreetSpec};
-use crate::pds::SovereignMaterialSettings;
+use crate::catalogue::items::street::{StreetKind, StreetSpec};
 use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
 
-use super::{LAMP_WARM, brick, concrete, enamel, slate, stucco, timber};
+use super::street_metropolis::{materials, metropolis_rules};
 
 /// The house (see the module docs); its rules are `street_house.cga`.
 pub const SPEC: StreetSpec = StreetSpec {
     slug: "city_street_house",
     name: "City Street House",
-    description: "A Berlin Altbau: a rendered or yellow-brick front over shops, tall windows \
-                  under stucco hoods, a cornice, and a slate mansard or a flat roof.",
+    description: "A city house of three ages: bronze and a sunburst, bays under a mansard, or a cast-iron loft.",
     themes: &[ThemeArchetype::ModernCity],
     kind: StreetKind::House,
     band: ProsperityBand::ANY,
-    // The Altbau's tall rooms: the ground storey, plinth to string course,
-    // and every storey above it.
+    // Tall rooms: the ground storey under its stone course, then the others.
     storey_m: (4.4, 3.6),
-    rules: include_str!("street_house.cga"),
+    rules: metropolis_rules!("street_metropolis_bays.cga", "street_house.cga"),
     seed: 0x005E_EDA1_7BA0_0001,
     materials,
-    round_meshes: &[],
+    round_meshes: &["Tube", "Disc"],
     solid_meshes: &[
-        "Wall", "Door", "Pane", "Roof", "Trim", "Cornice", "Fascia", "Balcony",
+        "Wall", "Door", "Pane", "Roof", "Trim", "Rail", "Tube", "Disc",
     ],
 };
-
-/// Berlin's render colours, its yellow clinker, and the trim, doors, signs
-/// and roofs over them.
-pub(crate) fn materials() -> HashMap<String, SovereignMaterialSettings> {
-    let mut m = street::opening_materials(Glazing {
-        frame: [0.88, 0.87, 0.83],
-        panes: (2, 3),
-        room: LAMP_WARM,
-        shop: [1.0, 0.93, 0.78],
-    });
-    m.extend([
-        ("Ochre".to_string(), stucco([0.80, 0.66, 0.44])),
-        ("Grey".to_string(), stucco([0.66, 0.66, 0.64])),
-        ("Cream".to_string(), stucco([0.86, 0.82, 0.72])),
-        ("Rose".to_string(), stucco([0.80, 0.63, 0.57])),
-        ("YellowBrick".to_string(), brick([0.78, 0.66, 0.43])),
-        ("Trim".to_string(), stucco([0.88, 0.86, 0.80])),
-        ("Fascia".to_string(), enamel([0.10, 0.17, 0.15])),
-        ("Door".to_string(), timber([0.33, 0.22, 0.14])),
-        ("Slate".to_string(), slate([0.26, 0.28, 0.32])),
-        ("Deck".to_string(), concrete([0.21, 0.21, 0.22])),
-    ]);
-    m
-}

@@ -1,0 +1,17 @@
+// The walls towards the neighbours (street_college.rs), which show wherever a
+// neighbour is lower: common brick between corner piers under a white band,
+// and on it by the fit a painted owl, a chimney breast, scarlet ivy or the
+// painted sign its building brings (`Sign`).
+
+Party --> EndK((Frontage / 4 + Storeys * 2 + Depth) % 5)
+EndK(i) --> Extrude(0.001) Split(Z) { ~1: EndR | ~1: BW(0.9, scope.y - 2.3, -0.12, scope.x - 1.8, 0.7, 0.04) | ~1: EndA(i, scope.x, scope.y) }
+EndR --> Translate(0, 0, -WallD) Size(scope.x, scope.y, 0) Split(X) { 0.9: Wall | ~1: EndF | 0.9: Wall }
+EndF --> Extrude(WallD - 0.1) Mat("End") I("Wall")
+EndA(i, w, h) --> when(i == 0): Owl(w / 2, h * 0.3, min(w * 0.3, h * 0.24 - 0.7)) | when(i == 1): Vine(1.4, 0, -0.12, min(w - 2.8, 5.6), min(h * 0.62, 14)) | when(i == 2): Flue(w * 0.66, h)
+    | when(i == 3): Sign(w / 2, h * 0.44, min(w * 0.3, h * 0.24 - 0.7)) | else: Vine(w - 1.4, 0, -0.12, max(2.8 - w, -5.6), min(h * 0.8, 14))
+Owl(x, y, r) --> Translate(x, y, -0.13) Split(Z) { ~1: OwlB(r) | ~1: PN(0, r * 1.2, 0, r * 0.98, 0.045) | ~1: PW(-r * 0.42, r * 1.35, 0, r * 0.4, 0.06) | ~1: PW(r * 0.42, r * 1.35, 0, r * 0.4, 0.06)
+    | ~1: PN(-r * 0.38, r * 1.35, 0, r * 0.17, 0.075) | ~1: PN(r * 0.38, r * 1.35, 0, r * 0.17, 0.075) | ~1: OwlN(r) }
+OwlB(r) --> Translate(-r, -r * 1.1, 0.04) Size(2 * r, 3.5 * r, 0.001) Mat("Navy") Polygon((0.3, 0), (0.7, 0), (1, 0.4), (0.97, 0.7), (1, 1), (0.72, 0.9), (0.28, 0.9),
+    (0, 1), (0.03, 0.7), (0, 0.4)) I("Trim")
+OwlN(r) --> Translate(-r * 0.12, r * 0.8, 0.07) Size(r * 0.24, r * 0.42, 0.001) Mat("Gilt") Polygon((0.5, 0), (1, 1), (0, 1)) I("Trim")
+Flue(x, h) --> Split(Z) { ~1: BE(x - 0.7, 0.03, -0.2, 1.4, h - 0.06, 0.18) | ~1: BE(x - 1.1, 0.05, -0.21, 2.2, h * 0.3, 0.2) }

@@ -1,0 +1,54 @@
+// The town's shapes and openings, read ahead of every medieval street
+// building's own rules (street_town.rs, `town_rules!`).
+//
+// A wall face is laid out with X along it, Y up and Z out of it: Z 0 is the
+// wall's inner plane and Z WallD its outer one. A rule that lays several
+// things over one place splits a row and moves each part back by its number.
+// Each kind of timber stands out by a depth of its own, so that no two of
+// them share a plane.
+
+const WallD = 0.34
+const PaneSet = 0.1
+
+// -- a timber w by h by d; a strut in the wall's plane from (ax, ay) by (x, y); a gilded finial --
+Bar(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) I("Timber")
+Strut(ax, ay, x, y, w, z, d) --> StrutL(ax, ay, x, y, sqrt(x * x + y * y), w, z, d)
+StrutL(ax, ay, x, y, l, w, z, d) --> Translate(ax, ay, z) Rotate(l + y, 0, 0, 0 - x) Translate(-w / 2, 0, 0)
+    Size(w, l, d) I("Timber")
+Finial(x, y, z) --> Translate(x, y, z) Size(3, 1, 1) Mat("Gold") Split(X) { 1: FinLow | 1: FinPoint | 1: FinHigh }
+FinLow --> Translate(-0.17, 0.2, 0.17) Rotate(0, 1, 0, 0) Size(0.34, 0.2, 0.34) Taper(0.6) I("Tube")
+FinHigh --> Translate(-2.17, 0.2, -0.17) Size(0.34, 0.18, 0.34) Taper(0.7) I("Tube")
+FinPoint --> Translate(-1.08, 0.3, -0.08) Size(0.16, 0.75, 0.16) Taper(0.95) I("Tube")
+Hue --> 36% Mat("Red") I("Trim") | 34% Mat("Gold") I("Trim") | 30% Mat("Blue") I("Trim")
+
+// -- walls
+BareWall --> I("Wall")
+Pier --> Extrude(WallD + 0.1) Mat("Oak") I("Timber")
+Lintel --> Extrude(WallD + 0.1) Mat("Oak") I("Timber")
+GableWall --> I("Wall")
+PartyIn --> Translate(0, 0, -WallD) Wall
+
+// -- a lit window of leaded panes between oak posts, x along a wall whose face is Z 0 --
+GLight(x, h) --> Translate(x - split.i, 0.42, -0.05) Size(5, 1, 1) Split(X) { 1: GPane | 1: GPost(-0.42) | 1: GPost(0.34)
+    | 1: GPost(-0.03) | 1: GSill }
+GPane --> Translate(-0.38, 0.02, 0.026) Size(0.76, 0.95, 0.09) Mat("Lit") I("Trim")
+GPost(x) --> Translate(x - split.i, -0.04, 0.02) Size(0.08, 1.04, 0.12) Mat("Oak") I("Timber")
+GSill --> Translate(-split.i - 0.5, -0.1, 0) Size(1, 0.1, 0.2) Mat("Oak") I("Timber")
+
+// -- a door up a step between posts, under a lintel --
+DoorCol --> Split(X) { 0.2: Pier | ~1: DoorMid | 0.2: Pier }
+DoorMid --> Split(Y) { 0.5: Step | 2.2: DoorLeaf | 0.2: Lintel | ~1: Wall }
+Step --> Extrude(WallD + 0.45) Mat("Stone") I("Trim")
+DoorLeaf --> Extrude(WallD - 0.12) DoorP
+DoorP --> Pick("door") { 36% DoorR | 34% DoorB | 30% DoorO }
+DoorR --> Mat("Red") I("Door")
+DoorB --> Mat("Blue") I("Door")
+DoorO --> Mat("Oak") I("Door")
+
+// -- a dormer in a frame whose Z runs into the roof: its face at (x, y, z); DormHat is each building's own roof --
+Dormer(x, y, z) --> Translate(x, y, z) Size(4, 1, 1) Split(X) { 1: DormBody | 1: DormFace | 1: DormHat | 1: DormPeak }
+DormPeak --> Translate(-3.9, 1.32, 0.03) Size(1.8, 0, 2.6) Roof(Gable, 52, ridge=Z) { Slope: NIL | GableEnd: GableWall }
+DormBody --> Translate(-0.75, 0, 0) Size(1.5, 1.35, 2.6) I("Wall")
+DormFace --> Translate(-1, -0.12, 0) Rotate(0, 0, 1, 0) Size(1, 1, 1) Split(X) { 1: GLight(0, 1) }
+DormShell(t) --> Translate(-2.95, 1.3, -0.3) Size(1.9, 0, 3.4) Roof(Gable, 52, ridge=Z) { Slope: DormSlope(t) | GableEnd: NIL }
+DormSlope(t) --> Extrude(t) I("Roof")

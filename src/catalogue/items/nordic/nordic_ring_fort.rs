@@ -1,33 +1,35 @@
-//! Ring fort - a Nordic secondary that crowns a crest. One circular rampart
-//! of turf on a dry-stone footing course, entered through a timber-lined
-//! gate passage on -Z under a carved lintel with dragon heads at its ends,
-//! and inside a turf-roofed longhouse and a lookout platform on posts.
+//! Ring fort - a Nordic secondary that crowns a crest. One round bank of turf
+//! on a course of field stones, a palisade of sharpened staves along its
+//! crown; a passage through it on -Z under a gatehouse whose gable ends in
+//! beasts; and inside a longhouse with a bowed turf roof, a lookout on four
+//! logs, and the yard's fire.
 //!
 //! The rampart is a flattened torus and its stone course a tube, each
 //! path-cut for the gate; a cut ring's gap sits at its own +X, so both are
 //! turned a quarter about Y to bring it round to -Z, and neither is solid
-//! (a ring's collider is the box round the whole of it). The bailey floor,
+//! (a ring's collider is the hull of the whole of it). The bailey floor,
 //! which is not turned, is the earthworks' root.
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::catalogue::items::street::lit_from_dusk;
+use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
-    attach, cuboid_tapered, cuboid_tapered_xz, cylinder_tapered, footing_disc, glow, id_quat, nest,
-    prim, prim_scaled, quat_x, quat_y, solid, strut, tile, tiles_per_metre, tint, torus, tube,
-    upright_boards, with_cut,
+    attach, battered, boss, carried, cylinder_tapered, drum, firm, footing_disc, id_quat, jitter,
+    nest, prim, prim_scaled, quat_y, round, slab, thrown, tube, turning, turns, windblown,
+    with_cut,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::{
-    Fp, Fp3, Fp64, Generator, GeneratorKind, PrimCommon, SovereignGroundConfig,
-    SovereignMaterialSettings, SovereignTextureConfig,
-};
+use crate::pds::{Fp, Generator, GeneratorKind, PrimCommon};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{
-    DRAGON_EYE, FIRE_ORANGE, IRON_DARK, NORDIC_BAND, STONE_GREY, TURF_GREEN, WOOD_DARK, WOOD_WARM,
-    dragon_head, gable_roof, iron, rough_stone, timber, turf,
-};
+use super::arms::{flame, shields, torch};
+use super::beasts::{HONEYED, goat};
+use super::carving::{Carving, joined};
+use super::coats::Coat;
+use super::fx;
+use super::green::grass;
+use super::hall::{Dress, Hall, door, window, windows};
+use super::roofs::{Gable, beam, gilt_vane, pennant, pole};
 
 /// Spacing circle the settlement keeps round the fort.
 const CLEARANCE: f32 = 16.0;
@@ -41,13 +43,16 @@ const RING_MINOR: f32 = 4.0;
 const RING_SQUASH: f32 = 0.55;
 
 /// The gate passage: half its clear width, the half-thickness of its plank
-/// linings, and the height of its turf bridge's underside.
+/// linings, and the height of the floor over it.
 const PASS_HALF: f32 = 1.5;
 const LINING_T: f32 = 0.5;
-const PASS_TOP: f32 = 2.25;
+const PASS_TOP: f32 = 2.45;
 
 /// The bailey floor's top, just above the footing's 0.15 m reveal.
 const FLOOR_TOP: f32 = 0.24;
+
+/// The palisade's line on the bank's crown.
+const FENCE_R: f32 = 12.1;
 
 pub struct RingFort;
 
@@ -59,7 +64,7 @@ impl CatalogueEntry for RingFort {
         "Ring Fort"
     }
     fn description(&self) -> &'static str {
-        "Round turf rampart on a stone course, a carved timber gate, a turf longhouse and a lookout within."
+        "Green ring bank crowned with a palisade, a gabled gatehouse, a turf longhouse and a lookout within."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -76,7 +81,7 @@ impl CatalogueEntry for RingFort {
         &[ThemeArchetype::Nordic]
     }
     fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
-        NORDIC_BAND
+        super::NORDIC_BAND
     }
     fn footprint(&self) -> Footprint {
         Footprint {
@@ -90,31 +95,6 @@ impl CatalogueEntry for RingFort {
     }
 }
 
-/// Cropped grass - the bailey floor.
-fn sward() -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        base_color: Fp3([0.22, 0.30, 0.14]),
-        roughness: Fp(0.95),
-        uv_scale: tiles_per_metre(tile::GROUND),
-        texture: SovereignTextureConfig::Ground(SovereignGroundConfig {
-            color_dry: Fp3([0.36, 0.40, 0.22]),
-            color_moist: Fp3([0.20, 0.27, 0.13]),
-            macro_scale: Fp64(4.0),
-            ..Default::default()
-        }),
-        ..Default::default()
-    }
-}
-
-/// The unlit dark of a doorway with a room behind it.
-fn void() -> SovereignMaterialSettings {
-    SovereignMaterialSettings {
-        base_color: Fp3([0.04, 0.035, 0.03]),
-        roughness: Fp(1.0),
-        ..Default::default()
-    }
-}
-
 /// A ring path-cut to leave `gap` metres clear at radius `r`, as
 /// [`with_cut`] takes it.
 fn ring_cut(gap: f32, r: f32) -> [f32; 2] {
@@ -122,431 +102,495 @@ fn ring_cut(gap: f32, r: f32) -> [f32; 2] {
     [g, 1.0 - g]
 }
 
+/// How high the bank stands `r` metres from the middle.
+fn bank_top(r: f32) -> f32 {
+    RING_SQUASH * (RING_MINOR.powi(2) - (r - RING_R).powi(2)).max(0.0).sqrt()
+}
+
 /// The earthworks as one level piece: the bailey floor, sunk deep enough to
 /// count as footing for the ruin pass, carrying the turf rampart and its
 /// stone course.
 fn earthworks() -> Generator {
     let floor_depth = 1.4;
-    let floor = prim(
-        solid(cylinder_tapered(9.8, floor_depth, 48, 0.0, sward())),
+    let floor = firm(prim(
+        cylinder_tapered(9.8, floor_depth, 48, 0.0, Coat::Turf.into()),
         [0.0, FLOOR_TOP - floor_depth * 0.5, 0.0],
         id_quat(),
-    );
+    ));
     let bank = with_cut(
         GeneratorKind::Torus {
             minor_radius: Fp(RING_MINOR),
             major_radius: Fp(RING_R),
-            minor_resolution: 12,
+            minor_resolution: 14,
             major_resolution: 72,
-            common: PrimCommon::with_material(turf(tint(TURF_GREEN, [0.8, 0.82, 0.75]))),
+            common: PrimCommon::with_material(Coat::Turf.into()),
         },
         ring_cut(2.0 * (PASS_HALF + LINING_T) - 0.2, RING_R),
         [0.0, 1.0],
         0.0,
     );
-    // The crest: a flatter, narrower ring of cropped sward whose top stands
-    // 3 cm over the bank's, so the rough darker turf shows only on the
-    // slopes below it. Its cut stands 5 cm back from the bank's at the gate,
-    // so the two cut faces never share a plane.
-    let (crest_r, crest_s) = (RING_MINOR * 0.85, RING_SQUASH * 0.75);
-    let crest = with_cut(
-        GeneratorKind::Torus {
-            minor_radius: Fp(crest_r),
-            major_radius: Fp(RING_R),
-            minor_resolution: 12,
-            major_resolution: 72,
-            common: PrimCommon::with_material(sward()),
-        },
-        ring_cut(2.0 * (PASS_HALF + LINING_T) - 0.1, RING_R),
-        [0.0, 1.0],
-        0.0,
-    );
-    let crest_y = RING_MINOR * RING_SQUASH + 0.03 - crest_r * crest_s;
-    // The dry-stone course the turf is laid on, showing at the bank's foot.
+    // The field stones the turf is laid on, showing at the bank's foot.
     let course_r = RING_R + RING_MINOR + 0.1;
     let course = with_cut(
-        tube(course_r, course_r * 0.948, 1.6, 96, rough_stone(STONE_GREY)),
+        tube(course_r, course_r * 0.948, 1.6, 72, Coat::FieldStone.into()),
         ring_cut(2.0 * (PASS_HALF + LINING_T) + 0.6, course_r),
         [0.0, 1.0],
         0.0,
     );
-    nest(
-        floor,
-        vec![
-            prim_scaled(
-                bank,
-                [0.0, 0.0, 0.0],
-                quat_y(FRAC_PI_2),
-                [1.0, RING_SQUASH, 1.0],
-            ),
-            prim_scaled(
-                crest,
-                [0.0, crest_y, 0.0],
-                quat_y(FRAC_PI_2),
-                [1.0, crest_s, 1.0],
-            ),
-            prim(course, [0.0, 0.2, 0.0], quat_y(FRAC_PI_2)),
-        ],
-    )
+    let mut parts = vec![
+        prim_scaled(bank, [0.0; 3], quat_y(FRAC_PI_2), [1.0, RING_SQUASH, 1.0]),
+        prim(course, [0.0, 0.12, 0.0], quat_y(FRAC_PI_2)),
+    ];
+    // Grass and flowers on both slopes.
+    let tufts: Vec<_> = (0..46)
+        .map(|i| {
+            let turn = -FRAC_PI_2 + 0.26 + (TAU - 0.52) * (i as f32 + 0.5) / 46.0;
+            let r = [13.3, 9.9, 14.4, 10.6][i % 4] + 0.4 * jitter(i, 3);
+            round(turn, r, bank_top(r) - 0.02)
+        })
+        .collect();
+    parts.extend(grass(&tufts, 0.52, 21));
+    nest(floor, parts)
 }
 
-/// The gate: plank linings either side of the passage through the rampart,
-/// each running from foot to foot and battered at its ends as the bank is,
-/// a turf bridge over it at the crest, the gate leaves swung in, and at the
-/// front a carved lintel with an interlace of rings and a dragon head at
-/// each end.
+/// The palisade: straight lengths of staves on the bank's crown, solid, the
+/// points and the rails of all of them one node.
+fn palisade() -> Vec<Generator> {
+    const LENGTHS: usize = 17;
+    // What the gatehouse takes of the ring, each side of -Z.
+    let gap = (PASS_HALF + LINING_T + 0.55) / FENCE_R;
+    let share = (TAU - 2.0 * gap) / LENGTHS as f32;
+    let long = 2.0 * FENCE_R * (share / 2.0).sin() + 0.10;
+    let foot = bank_top(FENCE_R) - 0.25;
+    const HIGH: f32 = 1.45;
+    let mut parts = Vec::new();
+    let mut spots = Vec::new();
+    for i in 0..LENGTHS {
+        let turn = -FRAC_PI_2 + gap + share * (i as f32 + 0.5);
+        let r = FENCE_R * (share / 2.0).cos();
+        let mut length = firm(slab(
+            [long, HIGH, 0.15],
+            round(turn, r, foot + HIGH / 2.0),
+            Coat::TarStaves(0.24),
+        ));
+        // Drawn for the front, it looks out from the middle.
+        length.transform.rotation = quat_y(-FRAC_PI_2 - turn);
+        spots.push((round(turn, r, foot), length.transform.rotation));
+        parts.push(length);
+    }
+    let mut points = Carving::new();
+    let count = 16;
+    for k in 0..count {
+        let x = long * ((k as f32 + 0.5) / count as f32 - 0.5);
+        let up = HIGH + 0.09 * ((k * 5 % 3) as f32 - 1.0);
+        points.bar(
+            Coat::Tarred,
+            [x, 0.10, -0.03 - 0.02 * (k % 2) as f32],
+            [x, up, -0.03 - 0.02 * (k % 2) as f32],
+            [long / count as f32 * 0.86, 0.20],
+        );
+        points.stroke(
+            Coat::Honey,
+            [x, up - 0.01, -0.03 - 0.02 * (k % 2) as f32],
+            [x, up + 0.34, -0.03 - 0.02 * (k % 2) as f32],
+            [long / count as f32 * 0.86, 0.20],
+            0.9,
+        );
+    }
+    for y in [0.55, 1.12] {
+        points.bar(
+            Coat::Honey,
+            [0.028 - long / 2.0, y, -0.17],
+            [long / 2.0 - 0.028, y, -0.17],
+            [0.13, 0.09],
+        );
+    }
+    parts.push(points.each(&spots));
+    parts
+}
+
+/// The way through the bank and the gatehouse over it: plank linings, a
+/// floor, a breastwork hung with shields, and a steep gable that looks out
+/// between two beasts.
 fn gate() -> Generator {
-    let (z0, z1) = (-(RING_R - RING_MINOR) + 0.1, -RING_R - RING_MINOR - 0.35);
-    // How much shorter a lining is along its top than along its foot.
-    let batter = 0.7_f32;
+    let (z0, z1) = (-(RING_R - RING_MINOR) + 0.1, -RING_R - RING_MINOR + 0.55);
     let zc = (z0 + z1) * 0.5;
     let len = z0 - z1;
     let lx = PASS_HALF + LINING_T * 0.5;
     let lining = |sx: f32| {
-        prim(
-            solid(cuboid_tapered_xz(
-                [LINING_T, PASS_TOP + 0.1, len],
-                [0.0, batter],
-                upright_boards(timber(WOOD_WARM)),
-            )),
-            [sx * lx, (0.1 + PASS_TOP + 0.2) * 0.5, zc],
-            id_quat(),
-        )
+        firm(battered(
+            [LINING_T, PASS_TOP + 0.05, len],
+            [sx * lx, 0.0, zc],
+            [0.0, 0.55],
+            0.02,
+            Coat::TarStaves(0.24),
+        ))
     };
     let mut parts = vec![lining(1.0)];
     // The trodden way through the passage, out past the stone course.
-    parts.push(prim(
-        solid(cuboid_tapered(
-            [2.0 * PASS_HALF + 0.3, 0.3, len + 1.2],
-            0.0,
-            rough_stone(STONE_GREY),
-        )),
-        [0.0, 0.08, zc - 0.4],
-        id_quat(),
-    ));
-    // Turf bridge carrying the rampart over the passage.
-    parts.push(prim(
-        solid(cuboid_tapered(
-            [
-                2.0 * (PASS_HALF + LINING_T) + 0.3,
-                0.4,
-                len * (1.0 - batter) + 0.1,
-            ],
-            0.0,
-            turf(TURF_GREEN),
-        )),
-        [0.0, PASS_TOP + 0.2, zc],
-        id_quat(),
-    ));
-    // Door posts and the carved lintel across the front.
-    let front = z1 - 0.12;
-    for sx in [-1.0_f32, 1.0] {
-        parts.push(prim(
-            solid(cylinder_tapered(
-                0.26,
-                PASS_TOP + 0.45,
-                10,
-                0.0,
-                timber(WOOD_DARK),
-            )),
-            [sx * lx, (0.05 + PASS_TOP + 0.5) * 0.5, front],
-            id_quat(),
+    parts.push(firm(slab(
+        [2.0 * PASS_HALF + 0.3, 0.3, len + 1.6],
+        [0.0, 0.08, zc - 0.5],
+        Coat::FieldStone,
+    )));
+    // The house over it.
+    let (back, front) = (-10.4, -13.9);
+    let mid = (back + front) / 2.0;
+    let half = PASS_HALF + LINING_T + 0.25;
+    let deep = back - front;
+    parts.push(firm(slab(
+        [2.0 * half + 0.3, 0.24, deep + 0.4],
+        [0.0, PASS_TOP + 0.12, mid],
+        Coat::Pine(0.2),
+    )));
+    let wall = PASS_TOP + 0.20;
+    let head = wall + 2.0;
+    for e in [-1.0, 1.0] {
+        parts.push(firm(slab(
+            [0.14, 2.0, deep - 0.1],
+            [e * half, wall + 1.0, mid],
+            Coat::Staves(0.2),
+        )));
+        // Corner posts from the ground up, carved on the face one meets.
+        for z in [front, back] {
+            parts.push(firm(slab(
+                [0.34, head + 0.10, 0.34],
+                [e * half, (head - 0.30) / 2.0, z],
+                if z == front {
+                    Coat::DarkKnots
+                } else {
+                    Coat::Tarred
+                },
+            )));
+        }
+        parts.push(beam(
+            [e * half, PASS_TOP - 0.95, front - 0.03],
+            [e * (half - 1.0), PASS_TOP + 0.02, front - 0.03],
+            [0.20, 0.16],
+            [0.0, 0.0, -1.0],
+            Coat::Red,
         ));
     }
-    let lintel_w = 2.0 * (PASS_HALF + LINING_T) + 1.0;
-    let lintel_y = PASS_TOP + 0.3;
-    parts.push(prim(
-        solid(cuboid_tapered(
-            [lintel_w, 0.6, 0.45],
-            0.0,
-            timber(WOOD_DARK),
-        )),
-        [0.0, lintel_y, front],
-        id_quat(),
+    parts.push(firm(slab(
+        [2.0 * half - 0.1, 0.95, 0.14],
+        [0.0, wall + 0.48, front + 0.02],
+        Coat::Staves(0.2),
+    )));
+    parts.push(firm(slab(
+        [2.0 * half - 0.1, 2.0, 0.14],
+        [0.0, wall + 1.0, back],
+        Coat::Staves(0.2),
+    )));
+    parts.push(slab(
+        [2.0 * half + 0.5, 0.36, 0.40],
+        [0.0, PASS_TOP + 0.12, front - 0.04],
+        Coat::Knots,
     ));
-    // Interlace carved on its face: a chain of rings proud of the beam.
-    for k in -2..=2 {
-        parts.push(prim(
-            torus(0.045, 0.2, timber(WOOD_WARM)),
-            [
-                k as f32 * 0.34,
-                lintel_y,
-                front - 0.24 - (k as f32).abs() * 0.015,
-            ],
-            quat_x(FRAC_PI_2),
-        ));
-    }
-    // A dragon head rising off each end of the lintel, glaring outward.
-    for sx in [-1.0_f32, 1.0] {
-        parts.push(dragon_head(
-            [sx * (lintel_w * 0.5 - 0.25), lintel_y + 0.2, front],
-            0.85,
-            FRAC_PI_2,
-            WOOD_WARM,
-            DRAGON_EYE,
-        ));
-    }
+    parts.push(slab(
+        [2.0 * half + 0.1, 0.14, 0.24],
+        [0.0, wall + 0.99, front - 0.01],
+        Coat::Red,
+    ));
+    let spots: Vec<_> = (0..4)
+        .map(|i| {
+            let x = -1.35 + 0.90 * i as f32;
+            ([x, wall + 0.50, front - 0.10], id_quat())
+        })
+        .collect();
+    parts.extend(shields(0.42, &spots, 0));
+    let roof = Gable {
+        ridge: [-mid, head + 2.55, 0.0],
+        long: deep + 1.1,
+        run: half + 0.45,
+        fall: (half + 0.45) * (2.55 / half),
+        keel: 0.0,
+        courses: 4,
+        thick: 0.085,
+        kick: 0.14,
+        coat: Coat::Scales,
+    };
+    let mut over = roof.slopes();
+    over.push(roof.beam(0.10, 0.30, 0.20, Coat::Red));
+    over.push(roof.wall(1.0, 0.62, 0.12, Coat::Staves(0.2)));
+    over.push(roof.wall(-1.0, 0.62, 0.12, Coat::Staves(0.2)));
+    over.extend(roof.barge(
+        1.0,
+        0.30,
+        0.62,
+        Coat::Red,
+        &[Coat::DarkKnots],
+        Some((0.95, HONEYED)),
+    ));
+    over.extend(roof.barge(-1.0, 0.26, 0.45, Coat::Red, &[], None));
+    parts.extend(carried(over, [0.0; 3], quat_y(FRAC_PI_2), 1.0));
+    parts.extend(window(
+        [0.0, head + 0.95, front + 0.02],
+        0.0,
+        [0.5, 0.6],
+        Coat::Chalk,
+        None,
+    ));
     // Gate leaves, swung inward on hinges just behind the posts.
     let leaf_w = PASS_HALF - 0.05;
-    let open = 1.2_f32;
+    let open = 1.25_f32;
     for sx in [-1.0_f32, 1.0] {
-        let hinge = [sx * (PASS_HALF - 0.06), z1 + 0.35];
-        let mut leaf = prim(
-            solid(cuboid_tapered(
-                [leaf_w, PASS_TOP - 0.3, 0.12],
-                0.0,
-                upright_boards(timber(WOOD_DARK)),
-            )),
+        let hinge = [sx * (PASS_HALF - 0.06), front + 0.55];
+        let mut leaf = vec![firm(slab(
+            [leaf_w, PASS_TOP - 0.35, 0.12],
+            [0.0; 3],
+            Coat::Staves(0.18),
+        ))];
+        for up in [-0.6, 0.6] {
+            leaf.push(slab([leaf_w - 0.1, 0.10, 0.18], [0.0, up, 0.0], Coat::Iron));
+        }
+        parts.extend(carried(
+            leaf,
             [
                 hinge[0] - sx * leaf_w * 0.5 * open.cos(),
-                (0.15 + PASS_TOP - 0.15) * 0.5,
+                PASS_TOP * 0.5 + 0.05,
                 hinge[1] + leaf_w * 0.5 * open.sin(),
             ],
             quat_y(sx * open),
-        );
-        leaf.children.push(prim(
-            cuboid_tapered([leaf_w - 0.1, 0.1, 0.18], 0.0, iron(IRON_DARK)),
-            [0.0, 0.5, 0.0],
-            id_quat(),
+            1.0,
         ));
-        parts.push(leaf);
+        parts.extend(torch([sx * half, 2.0, front - 0.17], id_quat(), 2.0));
     }
-    nest(lining(-1.0), parts)
+    nest(lining(-1.0), joined(parts))
 }
 
-/// The longhouse: stave walls under a turf gable, its gable ends boarded
-/// and crowned by crossed bargeboards, a smoke louver over the hearth and
-/// its door on the side that faces the gate.
-fn longhouse() -> Generator {
-    let (l, w) = (11.0_f32, 5.4_f32);
-    let cz = 1.6_f32;
-    let base = FLOOR_TOP - 0.1;
-    let wall_top = base + 2.3;
-    let rise = 2.9_f32;
-    let (roof_l, span) = (l + 1.4, w + 1.5);
-    let front = cz - w * 0.5;
-    let mut parts = Vec::new();
-
-    // The turf roof, bedded on birch bark: a low thick gable.
-    parts.push(gable_roof(
-        [roof_l, rise, span],
-        [0.0, wall_top + rise * 0.5, cz],
-        turf(TURF_GREEN),
+/// The longhouse across the yard, its door to the gate.
+fn longhouse() -> Vec<Generator> {
+    const HALL: Hall = Hall {
+        long: 10.4,
+        end: 1.95,
+        bow: 0.75,
+        foot: 0.10,
+        wall: 2.0,
+        steep: 1.05,
+        eave: 0.55,
+        past: 0.45,
+    };
+    let roof = HALL.roof(3, 0.20, Coat::Turf);
+    let mut parts = HALL.walls(Coat::Pine(0.2), Coat::Knots);
+    parts.extend(HALL.posts(
+        &[-4.4, -2.9, -1.35, 1.35, 2.9, 4.4],
+        0.12,
+        Some(0.85),
+        Coat::Tarred,
     ));
-    // Boarded gable triangles over the roof's ends, standing proud of the
-    // turf.
-    for sx in [-1.0_f32, 1.0] {
-        parts.push(prim(
-            solid(cuboid_tapered_xz(
-                [0.12, rise * 0.96, span * 0.96],
-                [0.0, 0.94],
-                upright_boards(timber(WOOD_DARK)),
-            )),
-            [
-                sx * (roof_l * 0.5 + 0.04),
-                wall_top + 0.04 + rise * 0.48,
-                cz,
-            ],
-            id_quat(),
+    parts.extend(roof.slopes());
+    parts.push(roof.beam(0.20, 0.05, 0.05, Coat::Turf));
+    for e in [-1.0, 1.0] {
+        parts.push(roof.wall(e, 0.42, 0.14, Coat::TarStaves(0.2)));
+        parts.extend(roof.barge(e, 0.24, 0.55, Coat::Red, &[], None));
+    }
+    let front = -HALL.out(0.0) - 0.02;
+    parts.extend(carried(
+        door([1.05, 1.68], Coat::Red, Dress::Plain),
+        [0.0, 0.14, front],
+        id_quat(),
+        1.0,
+    ));
+    let lights = [-2.12, 2.12].map(|x| ([x, 1.30, -HALL.out(x) - 0.01], 0.0));
+    parts.push(windows(&lights, [0.5, 0.5], Coat::Chalk, None));
+
+    let tufts: Vec<_> = (0..24)
+        .map(|i| {
+            let x = -4.6 + 9.2 * (i as f32 + 0.5) / 24.0;
+            let z = if i % 2 == 0 { -1.0 } else { 1.0 } * (0.5 + 0.55 * (i % 5) as f32 / 1.4);
+            [x, roof.top(x, z) - 0.03, z]
+        })
+        .collect();
+    parts.extend(grass(&tufts, 0.36, 5));
+    carried(parts, [0.8, FLOOR_TOP - 0.1, 2.9], id_quat(), 1.0)
+}
+
+/// The lookout: four logs raked together beside the gate, a railed deck on
+/// them, and a steep small roof with a gilt vane.
+fn lookout() -> Vec<Generator> {
+    const DECK: f32 = 5.4;
+    let mut parts = Vec::new();
+    let leg = |y: f32| 1.35 - 0.45 * y / DECK;
+    for (sx, sz) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+        parts.push(firm(pole(
+            [sx * leg(0.0), -0.1, sz * leg(0.0)],
+            [sx * leg(DECK), DECK, sz * leg(DECK)],
+            0.15,
+            Coat::Tarred,
+        )));
+        parts.push(slab(
+            [0.13, 2.75, 0.13],
+            [sx * 1.0, DECK + 1.375, sz * 1.0],
+            Coat::Tarred,
         ));
     }
-    // Crossed bargeboards proud of each roof end.
-    let a = (rise / (span * 0.5)).atan();
-    let board = (rise * rise + span * span * 0.25).sqrt() + 0.9;
-    for sx in [-1.0_f32, 1.0] {
-        for sz in [-1.0_f32, 1.0] {
-            // The two of a pair a little apart in X where they cross.
-            let x = sx * (roof_l * 0.5 + 0.08 + if sz < 0.0 { 0.04 } else { 0.0 });
-            // Centred on the slope, pushed up past the apex so the two cross.
-            let along = 0.45;
-            parts.push(prim(
-                solid(cuboid_tapered([0.14, 0.3, board], 0.0, timber(WOOD_WARM))),
-                [
-                    x,
-                    wall_top + rise * 0.5 + along * a.sin() + 0.12,
-                    cz + sz * (span * 0.25 - along * a.cos()),
-                ],
-                quat_x(sz * a),
+    for (k, turn) in turns(4) {
+        let (s, c) = turn.sin_cos();
+        let on = |across: f32, y: f32, out: f32| {
+            let r = leg(y) + out;
+            [c * r - s * across * leg(y), y, s * r + c * across * leg(y)]
+        };
+        for (e, out) in [(-1.0, 0.04), (1.0, 0.11)] {
+            parts.push(beam(
+                on(-e, 0.6, out),
+                on(e, 4.7, out),
+                [0.12, 0.07],
+                [c, 0.0, s],
+                Coat::Honey,
             ));
         }
-    }
-    // Smoke louver over the hearth, and its smoke.
-    let ridge = wall_top + rise;
-    parts.push(prim(
-        solid(cuboid_tapered([1.2, 0.7, 0.9], 0.2, timber(WOOD_DARK))),
-        [-2.5, ridge - 0.05, cz],
-        id_quat(),
-    ));
-    parts.push(super::fx::hearth_smoke(
-        [-2.5, ridge + 0.3, cz],
-        0x0F02_71A6,
-    ));
-    // The door: a dark opening in a plank frame, a strip of the hearth's
-    // light showing in it from dusk.
-    parts.push(prim(
-        cuboid_tapered([1.3, 2.0, 0.08], 0.0, void()),
-        [0.0, base + 1.0, front - 0.02],
-        id_quat(),
-    ));
-    parts.push(prim(
-        cuboid_tapered([0.5, 1.9, 0.06], 0.0, lit_from_dusk(glow(FIRE_ORANGE, 1.6))),
-        [0.3, base + 0.98, front - 0.05],
-        id_quat(),
-    ));
-    for sx in [-1.0_f32, 1.0] {
-        parts.push(prim(
-            solid(cuboid_tapered([0.22, 2.3, 0.22], 0.0, timber(WOOD_DARK))),
-            [sx * 0.78, base + 1.15, front - 0.06],
-            id_quat(),
+        let at = |across: f32, y: f32| [c * 1.12 - s * across, y, s * 1.12 + c * across];
+        let mut rail = firm(slab(
+            [2.36 - 0.03 * (k % 2) as f32, 0.90, 0.10],
+            at(0.0, DECK + 0.55),
+            Coat::Staves(0.16),
+        ));
+        rail.transform.rotation = quat_y(-FRAC_PI_2 - turn);
+        parts.push(rail);
+        parts.push(beam(
+            at(-1.24, DECK + 1.02 + 0.015 * (k % 2) as f32),
+            at(1.24, DECK + 1.02 + 0.015 * (k % 2) as f32),
+            [0.12, 0.16],
+            [c, 0.0, s],
+            Coat::Red,
         ));
     }
-    parts.push(prim(
-        solid(cuboid_tapered([1.9, 0.24, 0.24], 0.0, timber(WOOD_DARK))),
-        [0.0, base + 2.2, front - 0.07],
-        id_quat(),
-    ));
-    nest(
-        prim(
-            solid(cuboid_tapered(
-                [l, wall_top + 0.1 - base, w],
-                0.0,
-                upright_boards(timber(WOOD_WARM)),
-            )),
-            [0.0, (base + wall_top + 0.1) * 0.5, cz],
-            id_quat(),
-        ),
-        parts,
-    )
+    parts.push(firm(slab(
+        [2.5, 0.18, 2.5],
+        [0.0, DECK + 0.05, 0.0],
+        Coat::Pine(0.2),
+    )));
+    let roof = Gable {
+        ridge: [0.0, DECK + 4.0, 0.0],
+        long: 3.1,
+        run: 1.65,
+        fall: 2.0,
+        keel: 0.0,
+        courses: 3,
+        thick: 0.075,
+        kick: 0.14,
+        coat: Coat::Scales,
+    };
+    let mut over = roof.slopes();
+    over.push(roof.beam(0.08, 0.25, 0.16, Coat::Red));
+    for e in [-1.0, 1.0] {
+        over.push(roof.wall(e, 0.35, 0.10, Coat::Staves(0.2)));
+        over.extend(roof.barge(e, 0.20, 0.36, Coat::Red, &[], None));
+    }
+    parts.extend(carried(over, [0.0; 3], quat_y(FRAC_PI_2), 1.0));
+
+    let mut rungs = Carving::new();
+    let (foot, top) = ([0.0, 0.05, 2.9], [0.0, DECK + 1.0, 1.20]);
+    for e in [-0.24, 0.24] {
+        rungs.bar(
+            Coat::Honey,
+            [e, foot[1], foot[2]],
+            [e, top[1], top[2]],
+            [0.08, 0.08],
+        );
+    }
+    for i in 0..14 {
+        let t = (i as f32 + 0.5) / 14.5;
+        let [y, z] = [1, 2].map(|k| foot[k] + (top[k] - foot[k]) * t);
+        rungs.bar(Coat::Tarred, [-0.26, y, z], [0.26, y, z], [0.05, 0.05]);
+    }
+    parts.push(rungs.at([0.0; 3], id_quat()));
+    let at = [-5.1, FLOOR_TOP - 0.05, -3.2];
+    let mut parts = carried(parts, at, quat_y(0.30), 1.0);
+    // The vane turns: its hub stands square to the world.
+    let ridge = [at[0], at[1] + DECK + 3.95, at[2]];
+    parts.extend(gilt_vane(ridge, 1.15, 0.72));
+    parts
 }
 
-/// The lookout: a plank platform on four braced posts beside the gate, a
-/// breastwork round it and a little roof over it, reached by a ladder.
-fn lookout() -> Generator {
-    let (cx, cz) = (-4.2_f32, -4.6_f32);
-    let base = FLOOR_TOP - 0.1;
-    let deck = 5.6_f32;
-    let roof_at = deck + 2.4;
-    let h = 1.0_f32;
+/// The yard's fire under a cauldron, wood for it, a sheep, and two banners.
+fn yard() -> Vec<Generator> {
     let mut parts = Vec::new();
-    for sx in [-1.0_f32, 1.0] {
-        for sz in [-1.0_f32, 1.0] {
-            if sx < 0.0 && sz < 0.0 {
-                continue; // the sub-root
-            }
-            parts.push(post(cx + sx * h, cz + sz * h, base, roof_at + 0.2));
-        }
+    let at = [3.7, FLOOR_TOP, -3.6];
+    let mut kerb = Carving::new();
+    for (_, a) in turns(9) {
+        kerb.plate(
+            Coat::Stone,
+            [0.62 * a.cos(), 0.10, 0.62 * a.sin()],
+            [0.19, 0.16],
+            0.28,
+        );
     }
-    // X-bracing on the two faces seen from the gate side, the second brace
-    // of each pair set a little outward where the two cross.
-    let o = 0.06;
-    for (a, b) in [
-        ([cx - h, base + 0.4, cz - h], [cx + h, deck - 0.5, cz - h]),
-        (
-            [cx + h, base + 0.4, cz - h - o],
-            [cx - h, deck - 0.5, cz - h - o],
-        ),
-        ([cx - h, base + 0.4, cz - h], [cx - h, deck - 0.5, cz + h]),
-        (
-            [cx - h - o, base + 0.4, cz + h],
-            [cx - h - o, deck - 0.5, cz - h],
-        ),
-    ] {
-        parts.push(strut(a, b, 0.08, 6, timber(WOOD_DARK)));
+    for (_, a) in turns(3) {
+        let (s, c) = (a + 0.3).sin_cos();
+        kerb.bar(
+            Coat::Tarred,
+            [0.85 * c, 0.0, 0.85 * s],
+            [-0.05 * c, 2.0, -0.05 * s],
+            [0.06, 0.06],
+        );
     }
-    // Deck and breastwork.
-    parts.push(prim(
-        solid(cuboid_tapered(
-            [2.0 * h + 0.6, 0.2, 2.0 * h + 0.6],
-            0.0,
-            timber(WOOD_WARM),
-        )),
-        [cx, deck - 0.1, cz],
-        id_quat(),
+    kerb.bar(
+        Coat::Iron,
+        [0.0, 1.05, 0.0],
+        [0.0, 1.95, 0.0],
+        [0.025, 0.025],
+    );
+    parts.push(kerb.at(at, id_quat()));
+    parts.push(boss(
+        [0.52, 0.14, 0.52],
+        [6, 16],
+        [at[0], at[1] + 0.05, at[2]],
+        Coat::Coals,
     ));
-    for (dx, dz, sx, sz) in [
-        (0.0, -1.0, 2.0 * h + 0.6, 0.1),
-        (0.0, 1.0, 2.0 * h + 0.6, 0.1),
-        (-1.0, 0.0, 0.1, 2.0 * h + 0.4),
-        (1.0, 0.0, 0.1, 2.0 * h + 0.4),
-    ] {
-        parts.push(prim(
-            solid(cuboid_tapered(
-                [sx, 0.9, sz],
-                0.0,
-                upright_boards(timber(WOOD_WARM)),
-            )),
-            [cx + dx * (h + 0.25), deck + 0.45, cz + dz * (h + 0.25)],
-            id_quat(),
+    parts.extend(flame(
+        [at[0], at[1] + 0.10, at[2]],
+        0.85,
+        Lamp::Fire { over: 0.8 },
+    ));
+    let pot = [
+        (0.0, 0.0),
+        (0.22, 0.02),
+        (0.33, 0.18),
+        (0.31, 0.36),
+        (0.34, 0.42),
+        (0.28, 0.38),
+        (0.0, 0.30),
+    ];
+    parts.push(thrown(&pot, 18, [at[0], at[1] + 0.72, at[2]], Coat::Iron));
+    parts.extend(goat([5.6, FLOOR_TOP, -1.7], 2.2, true));
+
+    for (k, (x, coat)) in [(-3.35, Coat::Madder), (3.35, Coat::Woad)]
+        .into_iter()
+        .enumerate()
+    {
+        let z = -11.4;
+        let foot = bank_top(12.0);
+        parts.push(firm(pole(
+            [x, foot - 0.3, z],
+            [x, foot + 5.2, z],
+            0.075,
+            Coat::Honey,
+        )));
+        let hub = [x, foot + 5.03, z];
+        parts.push(turning(
+            drum(0.09, 0.40, 8, hub, Coat::Gilt),
+            [0.0, 1.0, 0.0],
+            windblown(13.0 + 2.0 * k as f32),
+            vec![pennant(hub, PI, 2.4, coat)],
         ));
     }
-    // Low pyramid roof of shakes over the platform.
-    parts.push(prim(
-        solid(cuboid_tapered(
-            [2.0 * h + 1.2, 1.0, 2.0 * h + 1.2],
-            0.9,
-            timber(WOOD_DARK),
-        )),
-        [cx, roof_at + 0.5, cz],
-        id_quat(),
-    ));
-    // Ladder up the back face, leant from the ground to the deck.
-    parts.push(strut(
-        [cx + 0.3, base, cz + h + 1.4],
-        [cx + 0.3, deck, cz + h + 0.15],
-        0.12,
-        4,
-        upright_boards(timber(WOOD_WARM)),
-    ));
-    nest(post(cx - h, cz - h, base, roof_at + 0.2), parts)
-}
-
-/// One lookout post from `bottom` to `top`.
-fn post(x: f32, z: f32, bottom: f32, top: f32) -> Generator {
-    prim(
-        solid(cylinder_tapered(
-            0.16,
-            top - bottom,
-            8,
-            0.0,
-            timber(WOOD_DARK),
-        )),
-        [x, (top + bottom) * 0.5, z],
-        id_quat(),
-    )
+    parts
 }
 
 fn build_tree() -> Generator {
+    let mut parts = palisade();
+    parts.push(gate());
+    parts.extend(longhouse());
+    parts.extend(lookout());
+    parts.extend(yard());
+
+    let mut fort = earthworks();
+    for part in joined(parts) {
+        attach(&mut fort, part);
+    }
     // Round footing under the rampart: its rim stays inside the turf.
-    let mut root = footing_disc(12.6, CLEARANCE);
-    attach(&mut root, earthworks());
-    attach(&mut root, gate());
-    attach(&mut root, longhouse());
-    attach(&mut root, lookout());
-    root
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::overhaul::{assert_no_z_fighting, assert_nothing_floats};
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&RingFort.build(""), "nordic_ring_fort");
-    }
-
-    #[test]
-    fn nothing_floats_or_z_fights() {
-        let g = RingFort.build("");
-        assert_nothing_floats(&g, "nordic_ring_fort");
-        assert_no_z_fighting(&g, "nordic_ring_fort");
-    }
-
-    #[test]
-    fn the_record_stays_light() {
-        let bytes = serde_json::to_vec(&RingFort.build("")).unwrap().len();
-        eprintln!("nordic_ring_fort record: {bytes} B");
-        assert!(bytes < 60_000, "{bytes} B");
-    }
+    attach(&mut fort, footing_disc(12.6, CLEARANCE));
+    attach(&mut fort, fx::hearth_smoke([3.7, 2.2, -3.6], 0x0F02_71A6));
+    fort
 }

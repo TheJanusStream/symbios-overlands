@@ -1,86 +1,58 @@
-// The industrial park's low building (#1598): a sawtooth workshop hall, or
-// live-work lofts in one. See street_low.rs for the building, and
-// catalogue::items::street for the conventions and for what is declared ahead
-// of these rules and after them.
+// The works town's low building (#1598, redrawn #972). See street_low.rs for
+// the building, street_works.cga and street_works_roof.cga for the shapes and
+// the openings read ahead of these rules, and catalogue::items::street for
+// the conventions and for what is declared ahead of them all and after them.
+//
+// h is its walls' height; i is the look, one of four, which hangs on the fit.
 
-const WallD = 0.3
-const PaneSet = 0.12
-const StepH = 0.5
-const PlinthH = 1.1
-const FasciaH = 0.7
-// The sawtooth: one tooth to so many metres of frontage, each rising so far.
-const ToothW = 4.0
-const ToothH = 1.8
+Lot --> Look((floor(rand(0, 4)) + Frontage / 4 + Storeys * 3 + Depth) % 4, GroundH + FloorH * (Storeys - 1))
+Look(i, h) --> when(Trade == 0): Extrude(h + 0.05) Mat("Buff") Row(h) | when(i == 0): Extrude(h + 0.5) Mat("Buff") Shop(0, h) | when(i == 1): Extrude(h + 0.5) Mat("Milk") Shop(1, h)
+    | when(i == 2): Extrude(h + 0.5) Mat("Ox") Shop(0, h) | else: Extrude(h + 0.5) Mat("Buff") Shop(1, h)
 
-// -- 1. The hall: its cladding rolled once, then storeys and sawtooth --
-Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + ToothH) Cladding
-Cladding --> 30% Mat("CladBlue") Hall | 25% Mat("CladGrey") Hall | 25% Mat("CladGreen") Hall
-    | 20% Mat("CladRed") Hall
-Hall --> when(Storeys == 1): Split(Y) { GroundH: Ground | ToothH: SawRoof }
-    | else: Split(Y) { GroundH: Ground | ~1: Upper | ToothH: SawRoof }
-// Party walls: the sides, the full depth, turning the corners.
-PartyIn --> Translate(0, 0, -WallD) Wall
-// A full-height panel of the front: concrete plinth wall, cladding over it.
-Panel --> Split(Y) { PlinthH: BaseWall | ~1: Wall }
-BaseWall --> Mat("Base") Wall
+// -- a row of cottages, each its own brick, its gable to the street --
+Row(h) --> Comp(Faces) { Front: RowF(h, scope.x) | Back: Crt(0.05) | Left: Party | Right: Party | Top: NIL | Bottom: NIL }
+RowF(h, w) --> Extrude(0.001) Split(Z) { ~1: RowR | ~1: RowT(h, w) }
+RowR --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: RowI | WallD: NIL }
+RowI --> Translate(0, 0, -WallD) Repeat(X, 4.6) { Home }
+Home --> HomeOf((split.i + Frontage / 4 + Storeys + Depth) % 4)
+HomeOf(i) --> when(i == 0): Mat("Buff") HomeR | when(i == 1): Mat("Ox") HomeR | when(i == 2): Mat("Milk") HomeR | else: Mat("Plum") HomeR
+HomeR --> Split(X) { ~1: Lights | 0.25: Wall | 1.5: Entry | 0.45: Wall }
+Lights --> Split(X) { ~1: Wall | 1.7: LightC | ~1: Wall }
+LightC --> Split(Y) { GroundH: LightL | ~1: LightU }
+LightL --> Split(Y) { 1.1: Wall | 0.12: Sill | 2: Ssh | 0.2: Head | ~1: Wall }
+LightU --> when(Storeys == 1): Wall | else: Split(Y) { 0.7: Wall | 0.12: Sill | 1.6: Ssh | 0.2: Head | ~1: Wall }
+Head --> Extrude(WallD + 0.06) Dye
+Entry --> Split(Y) { GroundH: EntryL | ~1: LightU }
+EntryL --> Split(Y) { 0.45: Step | 2.2: DoorR | 0.18: Frm | 0.3: Wall | 0.9: Ssh | ~1: Wall }
+RowT(h, w) --> Translate(0, h, 0) Size(w, 1, 0.001) Repeat(X, 4.6) { RowG((split.i + Frontage / 4) % 3) }
+RowG(i) --> RowGable(i, scope.x, Depth)
+RowGable(i, w, d) --> Split(Z) { ~1: RowRoof(w, d) | ~1: Sign(i, w / 2, w * 0.17, -0.04, w * 0.11) | ~1: Stk(w - 0.75, 0.2, -d * 0.55, w * 0.42 + 1.4)
+    | ~1: Hedge(w * 0.46, -GroundH - FloorH * (Storeys - 1)) }
+RowRoof(w, d) --> Translate(0, 0.05, -d) Size(w, 1, d) Roof(Gable, 40, overhang=0, ridge=Z) { Slope: Til | GableEnd: GaB }
+Til --> Mat("Tile") I("Roof")
+GaB --> Mat("White") I("Wall")
+Hedge(w, y) --> Mat("Leaf") B(0.3, y + 0.03, 0.05, w, 1.15, 0.7)
 
-// -- 2. The ground storey: roller doors, or lofts, under a steel fascia --
-Ground --> Comp(Faces) { Front: GroundFrontInset | Back: RearGroundInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-GroundFrontInset --> Split(X) { WallD: NIL | ~1: GroundFrontIn | WallD: NIL }
-GroundFrontIn --> Translate(0, 0, -WallD) GroundFront
-GroundFront --> when(Storeys == 1): Split(Y) { ~1: HallFront | FasciaH: Fascia }
-    | else: HallFront
-Fascia --> Extrude(WallD + 0.12) Mat("Fascia") I("Fascia")
-HallFront --> Repeat(X, 4.2) { HallBay }
-HallBay --> when(Trade == 1): WorkBay(split.i) | else: LoftBay
-// The workshop: roller doors, every other bay a door and a window; a
-// workshop one bay wide has its roller door and a window side by side.
-WorkBay(n) --> when(split.n == 1): SoloBay | when(n % 2 == 0): RollerBay | else: DoorBay
-SoloBay --> Split(X) { ~1: Panel | 3.2: Roller | 0.5: Panel | 1.6: SideWindow | ~1: Panel }
-RollerBay --> Split(X) { ~1: Panel | 3.2: Roller | ~1: Panel }
-Roller --> Split(Y) { 0.4: BaseWall | 3.6: RollerDoor | 0.22: Lintel | ~1: Wall }
-RollerDoor --> Extrude(WallD - 0.1) Mat("Roller") I("Door")
-Lintel --> Extrude(WallD + 0.06) Mat("Steel") I("Trim")
-DoorBay --> Split(X) { ~1: Panel | 1.1: SideDoor | 0.5: Panel | 1.6: SideWindow | ~1: Panel }
-SideDoor --> Split(Y) { StepH: Step | 2.2: DoorLeaf | 0.22: Lintel | ~1: Wall }
-Step --> Extrude(WallD + 0.3) Mat("Base") I("Trim")
-DoorLeaf --> Extrude(WallD - 0.1) Mat("Door") I("Door")
-SideWindow --> Split(Y) { PlinthH: BaseWall | 1.6: Glazing | ~1: Wall }
-// The lofts: a door up a step and a big steel-framed window to each.
-LoftBay --> Split(X) { ~1: Panel | 1.1: SideDoor | 0.4: Panel | 2.2: LoftWindow | ~1: Panel }
-LoftWindow --> Split(Y) { 0.8: BaseWall | 2.6: Glazing | 0.22: Lintel | ~1: Wall }
-RearGroundInset --> Split(X) { WallD: NIL | ~1: RearGroundIn | WallD: NIL }
-RearGroundIn --> Translate(0, 0, -WallD) RearGround
-RearGround --> Repeat(X, 3.4) { RearBay }
-RearBay --> Split(X) { ~1: Wall | 1.6: RearWindow | ~1: Wall }
-RearWindow --> Split(Y) { 1.6: Wall | 1.6: Glazing | ~1: Wall }
-
-// -- 3. The office floor over it, where it has one: a ribbon of windows --
-Upper --> Comp(Faces) { Front: UpFrontInset | Back: UpRearInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-UpFrontInset --> Split(X) { WallD: NIL | ~1: UpFrontIn | WallD: NIL }
-UpFrontIn --> Translate(0, 0, -WallD) UpFront
-UpFront --> Split(Y) { 0.9: Wall | 1.4: Ribbon | ~1: Wall | FasciaH: Fascia }
-Ribbon --> Split(X) { ~1: RibbonRun | 0.12: Mullion }
-RibbonRun --> Repeat(X, 1.4) { RibbonBay }
-RibbonBay --> Split(X) { 0.12: Mullion | ~1: Glazing }
-Mullion --> Extrude(WallD - 0.06) Mat("Steel") I("Trim")
-UpRearInset --> Split(X) { WallD: NIL | ~1: UpRearIn | WallD: NIL }
-UpRearIn --> Translate(0, 0, -WallD) UpRear
-UpRear --> Repeat(X, 3.4) { UpRearBay }
-UpRearBay --> Split(X) { ~1: Wall | 1.6: UpRearWindow | ~1: Wall }
-UpRearWindow --> Split(Y) { 0.9: Wall | 1.4: Glazing | ~1: Wall }
-
-// -- 4. The sawtooth: shed teeth across the street, so their profile is
-// the hall's front, each one's glazed northlight facing along the street.
-// A shed slopes along its scope's Z, so the roof's scope is turned a
-// quarter about Y first: its corner moved to the back, its Z then the
-// frontage --
-SawRoof --> Translate(0, 0, scope.z) Rotate(0.7071068, 0, 0.7071068, 0)
-    Size(scope.z, scope.y, scope.x) Repeat(Z, ToothW) { Tooth }
-Tooth --> Roof(Shed, height=ToothH, overhang=0) { Slope: Sheet | Back: Northlight
-    | _: ToothEnd }
-Sheet --> Mat("RoofSheet") I("Roof")
-Northlight --> Mat("Northlight") I("Roof")
-ToothEnd --> I("Wall")
+// -- the workshop: k 0 under teeth of glass, 1 under white vaults --
+Shop(k, h) --> Comp(Faces) { Front: ShopF(k, h, scope.x) | Back: Crt(0.5) | Left: Party | Right: Party | Top: NIL | Bottom: NIL }
+ShopF(k, h, w) --> Extrude(0.001) Split(Z) { ~1: ShopR | ~1: Flat(h, 0.5, w, Depth) | ~1: Crs(GroundH - 0.5, w) | ~1: Over(k, h + 0.05, w, Depth) }
+ShopR --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: ShopI | WallD: NIL }
+ShopI --> Translate(0, 0, -WallD) Split(Y) { GroundH: ShopL | ~1: ShopU }
+ShopL --> Split(X) { ~1: Shops(2.8) | 0.3: WlF | 1.8: Door | 0.3: WlF | ~1: Shops(2.8) }
+ShopU --> when(Storeys == 1): Wall | else: Split(Y) { 0.8: Wall | 0.12: Sill | 1.7: Office | 0.12: Sill | ~1: Wall }
+Office --> Repeat(X, 2.2) { OfficeB }
+OfficeB --> Split(X) { ~1: Glazing | 0.24: Wall }
+Crs(y, w) --> Split(Z) { ~1: BW(0.02, y, -0.03, w - 0.04, 0.24, 0.17) | ~1: BD(0.02, y + 0.24, -0.03, w - 0.04, 0.2, 0.11) }
+Over(k, y, w, d) --> when(k == 0): Split(Z) { ~1: Saw(y, w, d) | ~1: Stk(w - 0.9, y, -d + 1.4, 6.5) } | else: Split(Z) { ~1: Vaults(y, w, d) | ~1: Cowl(0.7, y, -d * 0.4) | ~1: Cowl(0.7, y, -d * 0.7) }
+Saw(y, w, d) --> Translate(0.5, y, -0.1) Size(w - 2.2, 2.3, 0.001) Repeat(X, 3.6) { SawT(d - 1) }
+SawT(d) --> Tooth(scope.x * 0.7, scope.x * 0.3, 2.3, d)
+Vaults(y, w, d) --> Translate(0.5, y, 0) Size(w - 1, 1, 0.001) Repeat(X, 7) { Vault(d) }
+Vault(d) --> VaultOf(scope.x / 2, min(scope.x * 0.42, 2.9), d)
+VaultOf(x, r, d) --> Split(Z) { ~1: VaultB(x, r, d) | ~1: VaultW(x, r) | ~1: VaultR(x, r) | ~1: Sign(Frontage / 4 + Depth, x, r * 0.5, -0.38, r * 0.34) }
+VaultB(x, r, d) --> Mat("White") Translate(x - r, r + 0.3, 0.6 - d) Rotate(1, 1, 0, 0) Size(2 * r, d - 1.05, 2 * r) I("Disc")
+VaultW(x, r) --> Mat("RoomLit") P(x, 0.3, -0.47, r * 0.88, 0.06)
+VaultR(x, r) --> Mat("North") Translate(x - r * 0.8, 0.5, -0.34) Size(r * 1.6, r * 0.5, 0) I("Rail")
+// a ventilator that turns in the wind
+Cowl(x, y, z) --> Translate(x, y, z) Split(Z) { ~1: CS(0, 0, 0, 0.2, 0.5, 0) | ~1: CowlB | ~1: CowlC }
+CowlB --> Mat("Bright") U(0, 0.5, 0, 0.36, 0.26, 0.35)
+CowlC --> Mat("Bright") C(0, 0.76, 0, 0.36, 0.3, 0.6)

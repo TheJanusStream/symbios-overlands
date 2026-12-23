@@ -1,20 +1,36 @@
-//! Stone watchtower - a slender garrison tower with stochastic height,
-//! arrow slits, ember lamp niches, and either battlements or a
-//! shingled spire, plus a small gabled annex hut at its foot.
-//!
-//! Footprint 12 × 12. The grammar reuses the castle's tower idiom
-//! (Repeat facades, weighted tops) at a scale that fits a seeded home
-//! region landmark - see `crate::seeded_defaults::room::landmark`.
+//! Watchtower - a Medieval secondary building. One slim round tower limed
+//! white, with a stair turret on its side, an oak hoarding round its head and
+//! a tall cone of blue slate under a gilded vane; a warden's cottage in oak
+//! and rose daub leans on it inside a low wall.
 
-use std::collections::HashMap;
+use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::util::{tile, tiles_per_metre};
-use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::{
-    Fp, Fp3, Fp64, Generator, GeneratorKind, SovereignGroundConfig, SovereignMaterialSettings,
-    SovereignPlankConfig, SovereignRockConfig, SovereignShingleConfig, SovereignTextureConfig,
+use crate::catalogue::items::util::{
+    boss, carried, disc, firm, footing, id_quat, nest, plus, quat_x, quat_y, slab, tipped, worn,
 };
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier, ThemeArchetype};
+use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::pds::Generator;
+use crate::seeded_defaults::ThemeArchetype;
+
+use super::carpentry::{
+    Framing, Roof, beam, bracket, casement, corners, door, finial, framed, lantern, shutters,
+};
+use super::coats::Coat;
+use super::heraldry::{Charge, Gonfalon, shield, weathervane};
+use super::stonework::{Tower, lancet, outward, pointed, spire, string, taken_round};
+use super::stores::{cask, sheaf};
+
+/// The yard's top, and half its width.
+const YARD: f32 = 0.24;
+const HALF: f32 = 6.3;
+/// Where the tower stands.
+const AT: [f32; 3] = [-1.75, YARD - 0.04, 0.95];
+const RADIUS: f32 = 2.15;
+const TALL: f32 = 14.2;
+/// The cottage's middle, half its width and depth, and its plate.
+const COTTAGE: [f32; 3] = [2.75, YARD, 1.25];
+const ROOM: [f32; 2] = [2.05, 1.70];
+const PLATE: f32 = 2.62;
 
 pub struct Watchtower;
 
@@ -26,218 +42,320 @@ impl CatalogueEntry for Watchtower {
         "Watchtower"
     }
     fn description(&self) -> &'static str {
-        "Slender stone garrison tower with battlements or a spire, ember lamps, and an annex hut."
+        "A slim white round tower with an oak hoarding under a tall blue cone, and a warden's cottage."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
     }
-    /// Leads a settlement of its theme as its landmark (#1783).
-    fn leads(&self) -> bool {
-        true
-    }
-    fn prosperity_band(&self) -> ProsperityBand {
-        ProsperityBand::range(ProsperityTier::Modest, ProsperityTier::Rich)
-    }
-
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Medieval, ThemeArchetype::AncientClassical]
     }
-    fn site(&self) -> crate::catalogue::SitePreference {
-        crate::catalogue::SitePreference::Crest
+    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+        super::MEDIEVAL_BAND
     }
-
     fn footprint(&self) -> Footprint {
         Footprint {
             clearance: 9.5,
             min_spawn_dist: 35.0,
         }
     }
+    /// Leads a settlement of its theme as its landmark (#1783).
+    fn leads(&self) -> bool {
+        true
+    }
+    /// High ground, as its kind is built on (#1783).
+    fn site(&self) -> crate::catalogue::SitePreference {
+        crate::catalogue::SitePreference::Crest
+    }
 
     fn build(&self, _local_did: &str) -> Generator {
-        // Centred foundation root + corner-origin 12×12 grammar child
-        // offset by -footprint/2 (see the villa for the rationale).
-        let mut root = crate::catalogue::items::util::footing(13.0, 13.0, [0.0, 0.0], 9.5);
-        let mut tower = Generator::from_kind(build_kind());
-        tower.transform.translation = crate::pds::Fp3([-6.0, 0.0, -6.0]);
-        // `attach` (not a bare push): `footing` returns a root whose own
-        // transform is sunk by half the buried plinth, and a plain child
-        // inherits it - which drops the whole building below grade (#1039).
-        crate::catalogue::items::util::attach(&mut root, tower);
-        root
+        build_tree()
     }
 }
 
-fn build_kind() -> GeneratorKind {
-    let mut materials = HashMap::new();
-
-    materials.insert(
-        "Stone".to_string(),
-        SovereignMaterialSettings {
-            base_color: Fp3([0.52, 0.50, 0.47]),
-            roughness: Fp(0.9),
-            uv_scale: tiles_per_metre(tile::ROCK),
-            texture: SovereignTextureConfig::Rock(SovereignRockConfig::default()),
-            ..Default::default()
-        },
-    );
-    materials.insert(
-        "Shingle".to_string(),
-        SovereignMaterialSettings {
-            base_color: Fp3([0.26, 0.24, 0.22]),
-            roughness: Fp(0.8),
-            uv_scale: tiles_per_metre(tile::SHINGLE),
-            texture: SovereignTextureConfig::Shingle(SovereignShingleConfig::default()),
-            ..Default::default()
-        },
-    );
-    materials.insert(
-        "Wood".to_string(),
-        SovereignMaterialSettings {
-            base_color: Fp3([0.36, 0.21, 0.10]),
-            roughness: Fp(0.7),
-            uv_scale: tiles_per_metre(tile::PLANK_BOARD * 5.0),
-            texture: SovereignTextureConfig::Plank(SovereignPlankConfig {
-                color_wood_light: Fp3([0.4, 0.22, 0.10]),
-                color_wood_dark: Fp3([0.2, 0.11, 0.04]),
-                ..Default::default()
-            }),
-            ..Default::default()
-        },
-    );
-    materials.insert(
-        "Dark".to_string(),
-        SovereignMaterialSettings {
-            base_color: Fp3([0.02, 0.02, 0.03]),
-            roughness: Fp(1.0),
-            ..Default::default()
-        },
-    );
-    // Warm window-glow niches - the tower reads inhabited at night. A lamp
-    // in each (the grammar's `Lamp`), lit at every hour as a lamp is (#1794).
-    materials.insert(
-        "Ember".to_string(),
-        SovereignMaterialSettings {
-            base_color: Fp3([1.0, 0.62, 0.25]),
-            emission_color: Fp3([1.0, 0.55, 0.2]),
-            emission_strength: Fp(3.0),
-            roughness: Fp(0.5),
-            ..Default::default()
-        },
-    );
-    materials.insert(
-        "Grass".to_string(),
-        SovereignMaterialSettings {
-            base_color: Fp3([0.20, 0.32, 0.14]),
-            roughness: Fp(0.9),
-            uv_scale: tiles_per_metre(tile::GROUND),
-            texture: SovereignTextureConfig::Ground(SovereignGroundConfig {
-                color_dry: Fp3([0.28, 0.38, 0.18]),
-                color_moist: Fp3([0.14, 0.24, 0.10]),
-                macro_scale: Fp64(4.0),
-                ..Default::default()
-            }),
-            ..Default::default()
-        },
-    );
-
-    let grammar_source = [
-        // ── 1. Massing: tower plot + annex strip ──
-        "Lot --> Split(X) { 8: TowerPlot | 4: AnnexPlot }",
-        // ── 2. Tower (stochastic height) ──
-        "TowerPlot --> 30% Extrude(16) TowerSub | 40% Extrude(22) TowerSub | 30% Extrude(28) TowerSub",
-        "TowerSub --> Split(Y) { ~1: TowerBody | 3.5: TowerUpper }",
-        "TowerBody --> Comp(Faces) { Side: TowerFacade }",
-        "TowerFacade --> Repeat(Y, 4) { TowerFloor }",
-        "TowerFloor --> Repeat(X, 3) { TowerBay }",
-        "TowerBay --> 55% SolidWall | 30% ArrowSlitBay | 15% LampNiche",
-        "LampNiche --> Split(Y) { ~1: SolidWall | 1.2: GlowSlot | ~1: SolidWall }",
-        "GlowSlot --> Extrude(0.15) Mat(\"Ember\") I(\"Lamp\")",
-        "TowerUpper --> Split(Y) { 0.6: CorbelBand | ~1: TowerTop }",
-        "CorbelBand --> Comp(Faces) { Side: CorbelFace }",
-        "CorbelFace --> Extrude(0.25) Mat(\"Stone\") I(\"Wall\")",
-        "TowerTop --> 55% Battlements | 45% TowerSpire",
-        "TowerSpire --> 60% Roof(Pyramid, 65, 0.25) { Slope: ShingleRoof } | 40% Roof(PyramidHip, 60, 0.25) { Slope: ShingleRoof }",
-        // ── 3. Battlements ──
-        "Battlements --> Comp(Faces) { Side: BattlementSide }",
-        "BattlementSide --> Repeat(X, 1.4) { Crenellation }",
-        "Crenellation --> Split(X) { 0.7: Merlon | ~1: Crenel }",
-        "Merlon --> Extrude(0.25) Mat(\"Stone\") I(\"Wall\")",
-        "Crenel --> Extrude(0.05) Mat(\"Dark\") I(\"Wall\")",
-        // ── 4. Annex hut ──
-        "AnnexPlot --> Split(Z) { ~1: AnnexYard | 6: AnnexHut }",
-        "AnnexYard --> Mat(\"Grass\") I(\"Yard\")",
-        "AnnexHut --> Extrude(4) Split(Y) { 3: HutBody | ~1: HutRoof }",
-        "HutBody --> Comp(Faces) { Front: HutFacade | Back: SolidWall | Left: SolidWall | Right: SolidWall }",
-        "HutFacade --> Split(X) { ~1: SolidWall | 1.6: HutDoor | ~1: SolidWall }",
-        "HutDoor --> Split(Y) { 2.2: DoorPanel | ~1: SolidWall }",
-        "DoorPanel --> Extrude(0.15) Mat(\"Wood\") I(\"Door\")",
-        "HutRoof --> Roof(Gable, 35, 0.3) { Slope: ShingleRoof | GableEnd: SolidWall }",
-        // ── 5. Shared terminals ──
-        "ShingleRoof --> Mat(\"Shingle\") I(\"Roof\")",
-        "SolidWall --> Extrude(0.4) Mat(\"Stone\") I(\"Wall\")",
-        "ArrowSlitBay --> Split(X) { ~1: SolidWall | 0.4: ArrowSlit | ~1: SolidWall }",
-        "ArrowSlit --> Split(Y) { 1.4: SolidWall | 2.2: SlitHole | ~1: SolidWall }",
-        "SlitHole --> Extrude(0.1) Mat(\"Dark\") I(\"Hole\")",
-    ]
-    .join("\n");
-
-    GeneratorKind::Shape {
-        grammar_source,
-        root_rule: "Lot".to_string(),
-        footprint: Fp3([12.0, 0.0, 12.0]),
-        seed: 7,
-        materials,
-        // Nothing turned: the tower is a square-plan garrison keep.
-        round_meshes: Vec::new(),
-        solid_meshes: Vec::new(),
+fn tower() -> Vec<Generator> {
+    let shaft = Tower {
+        radius: RADIUS,
+        tall: TALL,
+        batter: [0.62, 2.5],
+        sides: 28,
+        coat: Coat::Lime,
+    };
+    let mut parts = shaft.shaft();
+    parts.push(string(RADIUS, 7.4, 28));
+    let (gallery, eave) = shaft.hoarding(12, 0.78, Coat::Vermilion);
+    parts.extend(gallery);
+    parts.extend(spire([0.0, eave, 0.0], RADIUS + 1.22, 7.6, 24));
+    parts.push(weathervane([0.0, eave + 8.1, 0.0], 1.25));
+    parts.extend(shaft.slits(
+        &[
+            (-2.45, 5.2),
+            (0.35, 6.4),
+            (1.2, 10.6),
+            (2.3, 9.2),
+            (-0.75, 11.4),
+        ],
+        [0.17, 1.05],
+    ));
+    // Two lit chambers look out over the door.
+    for y in [5.45, 10.35] {
+        parts.extend(taken_round(
+            lancet([0.0, y, -RADIUS + 0.03], [0.72, 1.75], Coat::Candlelit),
+            -FRAC_PI_2,
+        ));
     }
+    // The door, and the arms over it.
+    let front = -RADIUS - 0.50;
+    let mut entry = pointed([1.80, 2.80], 0.70, [0.0, 0.0, front + 0.26], Coat::Ashlar);
+    entry.extend(lancet(
+        [0.0, 0.16, front - 0.10],
+        [1.08, 2.20],
+        Coat::Vermilion,
+    ));
+    for y in [0.62, 1.35] {
+        entry.push(slab(
+            [0.98, 0.075, 0.03],
+            [0.0, 0.16 + y, front - 0.155],
+            Coat::Iron,
+        ));
+    }
+    entry.push(firm(slab(
+        [1.86, 0.20, 0.75],
+        [0.0, 0.08, front - 0.42],
+        Coat::Dressing,
+    )));
+    parts.extend(entry);
+    parts.extend(shield(
+        [0.0, 3.75, -RADIUS - 0.02],
+        1.15,
+        Coat::Lapis,
+        (Charge::Lion, Coat::Gold),
+    ));
+    // Two long banners hang from the gallery.
+    let banner = Gonfalon {
+        wide: 0.92,
+        tall: 3.6,
+        field: Coat::BlueCloth,
+        border: Coat::GoldCloth,
+        charge: Charge::Lily,
+        metal: Coat::Gold,
+    };
+    for turn in [-FRAC_PI_2 - 0.62, -FRAC_PI_2 + 0.62] {
+        parts.extend(taken_round(
+            banner.hung([0.0, TALL - 1.75, -RADIUS - 0.13]),
+            turn,
+        ));
+    }
+    // The stair climbs in a turret of its own.
+    let stair = Tower {
+        radius: 0.88,
+        tall: 10.4,
+        batter: [0.30, 1.7],
+        sides: 18,
+        coat: Coat::Lime,
+    };
+    let mut turret = stair.shaft();
+    turret.extend(super::stonework::corbels(
+        12,
+        0.88,
+        10.38,
+        0.22,
+        Coat::Dressing,
+    ));
+    turret.extend(spire([0.0, 10.36, 0.0], 1.18, 3.3, 18));
+    turret.extend(stair.slits(&[(2.7, 3.2), (-2.6, 5.8), (2.9, 8.4)], [0.14, 0.75]));
+    parts.extend(carried(turret, [-2.05, 0.0, 0.85], id_quat(), 1.0));
+    parts
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::shape_grammar_test::assert_grammar_parses_and_derives;
-    use crate::pds::PrimCommon;
-    use crate::pds::sanitize_generator;
+/// The warden's cottage, one room under red tiles.
+fn cottage() -> Vec<Generator> {
+    let [x, z] = ROOM;
+    let mut parts = Vec::new();
+    let front = Framing {
+        wide: 2.0 * x,
+        tall: PLATE,
+        member: 0.15,
+        posts: &[-0.62, 0.62],
+        rails: &[0.86],
+        knees: &[
+            ([-1.95, PLATE - 0.10], [1.0, -1.0], 0.95),
+            ([1.95, PLATE - 0.10], [-1.0, -1.0], 0.95),
+        ],
+    };
+    let mut wall = framed(&front, Coat::Rose, Coat::Oak);
+    wall.extend(door([0.0, 0.10, -0.04], [0.88, 1.92], Coat::Green));
+    wall.extend(casement([1.30, 1.60, 0.0], [0.62, 0.78], [3, 4]));
+    parts.extend(carried(wall, [0.0, 0.0, -z], id_quat(), 1.0));
+    let mut back = framed(&front, Coat::Rose, Coat::Oak);
+    back.extend(casement([0.0, 1.62, 0.0], [0.82, 0.80], [3, 4]));
+    back.extend(shutters([0.0, 1.62, 0.0], [0.82, 0.80], Coat::Green));
+    parts.extend(carried(back, [0.0, 0.0, z], quat_y(PI), 1.0));
+    let side = Framing {
+        wide: 2.0 * z - 0.10,
+        tall: PLATE,
+        member: 0.15,
+        posts: &[0.0],
+        rails: &[0.86],
+        knees: &[],
+    };
+    for e in [-1.0, 1.0] {
+        parts.extend(carried(
+            framed(&side, Coat::Rose, Coat::Oak),
+            [e * x, 0.0, 0.0],
+            quat_y(-e * FRAC_PI_2),
+            1.0,
+        ));
+    }
+    parts.extend(corners([0.0; 3], [x, z], PLATE, 0.21, Coat::Oak));
+    let roof = Roof {
+        at: [0.0; 3],
+        long: 2.0 * x + 0.80,
+        run: 2.20,
+        rise: 2.45,
+        sag: 0.15,
+        thick: 0.12,
+    }
+    .on_walls(z, PLATE);
+    parts.extend(roof.slopes(Coat::Tile, false));
+    parts.push(roof.ridge(0.10, Coat::Tile));
+    parts.extend(roof.barges(Coat::Oak));
+    for e in [-1.0, 1.0] {
+        parts.extend(roof.gable_end(e, 0.34, [z, PLATE - 0.02], Coat::Rose, Coat::Oak));
+        let tip = e * (roof.long / 2.0 + 0.03);
+        parts.push(finial(
+            [tip, roof.ridge_at(tip) + 0.09, 0.0],
+            0.5,
+            Coat::Gold,
+        ));
+    }
+    parts.push(firm(worn(
+        [0.66, 2.3, 0.66],
+        0.05,
+        [1.25, PLATE + 2.1, 0.75],
+        Coat::FieldStone,
+    )));
+    parts.push(slab(
+        [0.80, 0.12, 0.80],
+        [1.25, PLATE + 3.24, 0.75],
+        Coat::Dressing,
+    ));
+    parts
+}
 
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        let mut g = Watchtower.build("");
-        sanitize_generator(&mut g);
-        // The entry root is now the centred foundation plinth; the
-        // grammar hangs beneath it as the first child.
-        assert!(
-            matches!(
-                g.kind,
-                GeneratorKind::Cuboid {
-                    common: PrimCommon { solid: true, .. },
-                    ..
-                }
+fn build_tree() -> Generator {
+    let yard = firm(worn(
+        [2.0 * HALF, YARD + 0.05, 2.0 * HALF],
+        0.08,
+        [0.0, (YARD - 0.05) / 2.0, 0.0],
+        Coat::Turf,
+    ));
+    let mut parts = vec![footing(2.0 * HALF, 2.0 * HALF, [0.0, 0.0], 9.5)];
+    // A trodden way in to both doors.
+    parts.push(slab(
+        [1.9, 0.05, 4.54],
+        [AT[0], YARD + 0.01, -4.0],
+        Coat::Earth,
+    ));
+    parts.push(slab(
+        [4.8, 0.05, 1.2],
+        [AT[0] + 2.6, YARD, -1.65],
+        Coat::Earth,
+    ));
+
+    parts.extend(carried(tower(), AT, id_quat(), 1.0));
+    parts.extend(carried(cottage(), COTTAGE, id_quat(), 1.0));
+
+    // The yard's wall, open at the way in.
+    // Each stretch lies a hair lower than the one it meets.
+    let run = |from: [f32; 2], to: [f32; 2], sunk: f32| {
+        let [dx, dz] = [to[0] - from[0], to[1] - from[1]];
+        let size = [dx.abs().max(0.46), 0.95, dz.abs().max(0.46)];
+        let mid = [(from[0] + to[0]) / 2.0, -sunk, (from[1] + to[1]) / 2.0];
+        vec![
+            firm(slab(
+                size,
+                plus(mid, [0.0, YARD + 0.42, 0.0]),
+                Coat::FieldStone,
+            )),
+            worn(
+                [size[0] + 0.10, 0.14, size[2] + 0.10],
+                0.05,
+                plus(mid, [0.0, YARD + 0.94, 0.0]),
+                Coat::Dressing,
             ),
-            "{} root must be the solid foundation plinth",
-            "watchtower"
-        );
-        let shape = &g.children[0];
-        match &shape.kind {
-            GeneratorKind::Shape {
-                root_rule,
-                materials,
-                ..
-            } => {
-                assert_eq!(root_rule, "Lot");
-                for slot in ["Stone", "Shingle", "Wood", "Dark", "Ember", "Grass"] {
-                    assert!(
-                        materials.contains_key(slot),
-                        "missing material slot: {slot}"
-                    );
-                }
-            }
-            other => panic!("watchtower root must remain Shape; got {other:?}"),
-        }
+        ]
+    };
+    let edge = HALF - 0.36;
+    let way = [AT[0] - 1.15, AT[0] + 1.15];
+    parts.extend(run([-edge + 0.24, -edge], [way[0], -edge], 0.0));
+    parts.extend(run([way[1], -edge], [edge - 0.24, -edge], 0.0));
+    parts.extend(run([-edge, -edge - 0.25], [-edge, 0.0], 0.012));
+    parts.extend(run([edge, -edge - 0.25], [edge, 0.0], 0.012));
+    for px in way {
+        parts.push(firm(worn(
+            [0.62, 1.55, 0.62],
+            0.05,
+            [px, YARD + 0.74, -edge],
+            Coat::Ashlar,
+        )));
+        parts.push(boss(
+            [0.24; 3],
+            [10, 16],
+            [px, YARD + 1.72, -edge],
+            Coat::Dressing,
+        ));
     }
 
-    #[test]
-    fn grammar_parses_and_derives() {
-        assert_grammar_parses_and_derives(build_kind(), "watchtower");
-    }
+    // A butt to shoot at, a cask, a sheaf, and the lantern at the door.
+    let butt = [4.1, YARD, -3.6];
+    let straw = [
+        tipped(
+            disc(0.62, 0.30, 22, [0.0, 1.05, 0.0], Coat::Hay),
+            quat_x(-FRAC_PI_2 + 0.10),
+        ),
+        tipped(
+            disc(0.42, 0.04, 22, [0.0, 1.05, -0.155], Coat::Vermilion),
+            quat_x(-FRAC_PI_2 + 0.10),
+        ),
+        tipped(
+            disc(0.26, 0.04, 18, [0.0, 1.05, -0.172], Coat::White),
+            quat_x(-FRAC_PI_2 + 0.10),
+        ),
+        tipped(
+            disc(0.11, 0.04, 14, [0.0, 1.05, -0.189], Coat::Gold),
+            quat_x(-FRAC_PI_2 + 0.10),
+        ),
+        beam(
+            [-0.62, 0.0, 0.0],
+            [-0.10, 1.80, 0.22],
+            [0.08, 0.08],
+            Coat::Oak,
+        ),
+        beam(
+            [0.62, 0.0, 0.0],
+            [0.10, 1.80, 0.22],
+            [0.08, 0.08],
+            Coat::Oak,
+        ),
+        beam([0.0, 0.0, 0.85], [0.0, 1.80, 0.22], [0.08, 0.08], Coat::Oak),
+    ];
+    parts.extend(carried(
+        straw.to_vec(),
+        butt,
+        outward(-FRAC_PI_2 - 0.9),
+        1.0,
+    ));
+    parts.extend(carried(
+        cask(0.38, 1.0),
+        [1.05, YARD, -1.35],
+        quat_y(0.3),
+        1.0,
+    ));
+    parts.extend(sheaf([4.35, YARD, -1.0], 1.05, Coat::Hay, Coat::Withy));
+    let arm = [AT[0] + 1.24, YARD + 2.75, AT[2] - 1.70];
+    let tip = plus(arm, [0.16, 0.0, -0.75]);
+    parts.extend(bracket(arm, tip));
+    parts.extend(lantern(plus(tip, [0.0, 0.0, 0.05]), 0.14, 2.2));
+    nest(yard, parts)
 }

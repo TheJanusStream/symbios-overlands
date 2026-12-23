@@ -1,72 +1,40 @@
-//! Berlin's long block in the classical theme's dress (#1598): a long
-//! insula block over a stoa - a marble colonnade along the street carrying
-//! a travertine entablature, the shops or the homes set back behind it, and
-//! storeys of brick and plaster over it to a cornice and a low tiled roof.
+//! Berlin's long block in the painted town's dress (#1598, redrawn #972):
+//! storeys of homes over a stoa.
 //!
-//! - **One block, one face**, rolled once at the lot: plaster or brick.
-//! - **The stoa**: columns in a steady rhythm the whole frontage, standing
-//!   out from the ground storey under an entablature, so a row of blocks
-//!   shows one unbroken colonnade where their porticoes meet.
-//! - **Sections of twelve metres**, each a stair: a doorway between
-//!   travertine jambs behind the colonnade, and a column of landing
-//!   windows on its axis; shuttered windows under brick flat arches either
-//!   side of it, and a travertine course at every third floor.
-//! - **Tabernae or homes** behind the colonnade: a trading block has shop
-//!   bays between travertine piers, each over a counter under a painted
-//!   sign; one of homes has small windows set high.
-//! - **A low tiled roof** along the street over a heavy cornice.
+//! - **The stoa** runs the whole frontage: columns red below and cream above
+//!   under a blue frieze with gold roses and a row of leaf-shaped tiles, so
+//!   that a row of blocks shows one unbroken colonnade.
+//! - **Sections of twelve metres**, each a stair: its door behind the stoa,
+//!   and over it an axis between two pilasters, a balcony on every other
+//!   storey.
+//! - **Shops or homes** behind the stoa: red counters with jars let into
+//!   them, or windows over a red foot.
+//! - **A band to every storey**, blue and cream by turns; blue shutters.
+//! - **The crown and the roof** are the street house's.
+//!
+//! What it shares with the town's other four is in
+//! [`street_stoa`](super::street_stoa).
 
-use std::collections::HashMap;
-
-use crate::catalogue::items::street::{self, Glazing, StreetKind, StreetSpec};
-use crate::pds::SovereignMaterialSettings;
+use crate::catalogue::items::street::{StreetKind, StreetSpec};
 use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
 
-use super::{
-    MARBLE_WHITE, TERRACOTTA, adobe, brick, marble, roof_tile, sandstone, terracotta, wood,
-};
+use super::street_stoa::{materials, stoa_rules};
 
 /// The long block (see the module docs); its rules are `street_block.cga`.
 pub const SPEC: StreetSpec = StreetSpec {
     slug: "ancient_street_block",
     name: "Roman Stoa Block",
-    description: "A long Roman insula block over a marble stoa: shops behind a colonnade, \
-                  storeys of brick and plaster with paired windows, a heavy cornice and a low \
-                  tiled roof.",
+    description: "A long block over a painted stoa: red-footed columns, balconies, blue shutters, a tiled roof.",
     themes: &[ThemeArchetype::AncientClassical],
     kind: StreetKind::Block,
     band: ProsperityBand::ANY,
-    // The stoa's tall ground storey, and the block's storeys over it.
+    // A stoa two storeys of a poor house would fit in, and low homes over it.
     storey_m: (4.6, 3.1),
-    rules: include_str!("street_block.cga"),
+    rules: stoa_rules!("street_block.cga"),
     seed: 0x005E_EDA1_7BA1_0002,
     materials,
-    round_meshes: &["Column"],
+    round_meshes: &["Tube", "Disc"],
     solid_meshes: &[
-        "Wall", "Door", "Pane", "Roof", "Trim", "Cornice", "Fascia", "Column",
+        "Wall", "Door", "Pane", "Roof", "Trim", "Cornice", "Lintel", "Frieze", "Disc", "Tube",
     ],
 };
-
-/// The insula's plasters and brick, the marble of the colonnade, travertine
-/// dressings, timber, doors, signs and the tiles over them.
-pub(crate) fn materials() -> HashMap<String, SovereignMaterialSettings> {
-    let mut m = street::opening_materials(Glazing {
-        frame: [0.36, 0.25, 0.15],
-        panes: (2, 2),
-        room: [1.0, 0.70, 0.40],
-        shop: [1.0, 0.80, 0.52],
-    });
-    m.extend([
-        ("PlasterOchre".to_string(), adobe([0.90, 0.70, 0.46])),
-        ("PlasterRed".to_string(), adobe([0.64, 0.30, 0.22])),
-        ("PlasterCream".to_string(), adobe([0.94, 0.88, 0.74])),
-        ("Brick".to_string(), brick([0.68, 0.38, 0.25])),
-        ("Travertine".to_string(), sandstone([0.84, 0.79, 0.68])),
-        ("Marble".to_string(), marble(MARBLE_WHITE)),
-        ("Timber".to_string(), wood([0.42, 0.27, 0.15])),
-        ("Door".to_string(), wood([0.30, 0.18, 0.10])),
-        ("Tile".to_string(), roof_tile(TERRACOTTA)),
-        ("Sign".to_string(), terracotta([0.56, 0.14, 0.10])),
-    ]);
-    m
-}

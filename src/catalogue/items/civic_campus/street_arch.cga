@@ -1,0 +1,6 @@
+// An arched window (street_college.rs): sashes over a stone sill, and over
+// them the lit fan in its stone ring.
+
+ArcB --> Extrude(0.001) Split(Z) { ~1: ArcW | ~1: Arch(scope.x / 2, 2.72, WallD, 0.64) }
+ArcW --> Size(scope.x, scope.y, 0) Split(X) { ~1: Wall | 1.28: ArcC | ~1: Wall }
+ArcC --> Split(Y) { 0.8: Wall | 0.12: Sill | 1.8: Glazing | ~1: Wall }

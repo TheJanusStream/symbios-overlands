@@ -1,0 +1,13 @@
+// What the larger houses add, read after street_roofs.cga: a balcony with a
+// strong panel in its rail, and a slope for the roofs the grammar has.
+
+Rail(i, x, y, w) --> Split(Z) { ~1: BW(x, y - 0.18, -0.05, w, 0.18, 1.15) | ~1: RailP(i, x, y, w) | ~1: BW(x, y + 0.95, 1, w, 0.07, 0.1)
+    | ~1: BW(x + 0.03, y, 1.01, 0.08, 0.96, 0.08) | ~1: BW(x + w - 0.11, y, 1.01, 0.08, 0.96, 0.08) }
+RailP(i, x, y, w) --> A(i, x + 0.1, y + 0.1, 1.02, w - 0.2, 0.78, 0.04)
+// a slope with a white edge all round and its skin, for the roofs the grammar has
+Shell --> Extrude(0.001) Split(Z) { ~1: ShellT(scope.x, scope.y) | ~1: ShellS(scope.x, scope.y) }
+ShellT(w, l) --> Size(w, l, 0.14) Mat("White") I("Roof")
+ShellS(w, l) --> Translate(0.1, 0.1, 0.05) Size(w - 0.2, l - 0.12, 0.15) Top
+GableWall --> I("Wall")
+// the shaft of a hearth: a seeded world lights its smoke over what is drawn as a "Chimney"
+Hearth(x, y, z, w, h, d) --> Translate(x, y, z) Size(w, h, d) Mat("Stone") I("Chimney")

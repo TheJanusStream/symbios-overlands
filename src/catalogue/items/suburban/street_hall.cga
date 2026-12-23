@@ -1,131 +1,95 @@
-// The suburb's hall (#1600): a big-box store, or - where nothing trades - a
-// self-storage depot of roll-up doors. See street_hall.rs for the hall, and
-// catalogue::items::street for the conventions and for what is declared
-// ahead of these rules (Storeys, Trade, Frontage, Depth, GroundH, FloorH)
-// and after them (Glazing, ShopGlazing, Wall).
+// The subdivision's hall (#1600, redrawn #972). See street_hall.rs for the
+// building, street_sunday.cga for the shapes and the openings read ahead of
+// these rules, and catalogue::items::street for the conventions and for what
+// is declared ahead of both and after them.
+//
+// k names the roof: 0 a row of low vaults, 1 the folded plate, 2 cars parked
+// on the deck, 3 sheds of glass that look at the street. c is the paint, h
+// the walls' height.
 
-const WallD = 0.3
-const PaneSet = 0.12
-const StepH = 0.5
-// The roof zone: a store's parapet, a depot's eaves.
-const RoofH = 1.2
-// The store's entrance porch: how far it stands out of the front.
-const PorchD = 1.8
+Lot --> Extrude(GroundH + FloorH * (Storeys - 1)) Seed(floor(rand(0, 12)), floor(Frontage / 12), Depth / 12, scope.y)
+Seed(r, a, b, h) --> Look((r + a + floor(b) + Storeys * 2) % 4, r + a + floor(b * 2) + Storeys, h)
+Look(k, c, h) --> when(c % 4 == 0): Mat("ButterS") Sides(k, c, h) | when(c % 4 == 1): Mat("MintS") Sides(k, c, h) | when(c % 4 == 2): Mat("CoralS") Sides(k, c, h)
+    | else: Mat("PowderS") Sides(k, c, h)
+Sides(k, c, h) --> Comp(Faces) { Front: Front(k, c, h, scope.x) | Back: Rear(k, c, h, scope.x) | Left: End(c) | Right: End(c + 2) | Top: NIL | Bottom: NIL }
+End(c) --> Repeat(X, 12) { Party(c) }
 
-// -- 1. The hall: its skin rolled once, then storeys and a roof --
-Lot --> Extrude(GroundH + FloorH * (Storeys - 1) + RoofH) Skin
-Skin --> 40% Mat("MallBrick") Massing | 35% Mat("MallRender") Massing
-    | 25% Mat("SidingGrey") Massing
-Massing --> when(Storeys == 1): Split(Y) { GroundH: Ground | RoofH: RoofZone }
-    | else: Split(Y) { GroundH: Ground | ~1: Upper | RoofH: RoofZone }
-// Party walls: the sides, the full depth, turning the corners.
-PartyIn --> Translate(0, 0, -WallD) Wall
-Step --> Extrude(WallD + 0.4) Mat("Base") I("Trim")
-Head --> Extrude(WallD + 0.06) Mat("Trim") I("Trim")
-Shingles --> Mat("Shingle") I("Roof")
-BrownShingles --> Mat("ShingleBrown") I("Roof")
+// -- the front of a market, all glass under a folded marquee; or of a garage, each door in another paint --
+Front(k, c, h, w) --> Extrude(0.001) Split(Z) { ~1: FrontW(c) | ~1: Crown(k, c, h, w, Depth) | ~1: Show(c, h, w) }
+FrontW(c) --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: FrontIn(c) | WallD: NIL }
+FrontIn(c) --> Translate(0, 0, -WallD) FrontS(c)
+FrontS(c) --> when(Storeys == 1): FrontG(c) | else: Split(Y) { GroundH: FrontG(c) | ~1: Office(c) }
+FrontG(c) --> when(Trade == 1): Split(X) { ~1: Market(c) | 3.4: Entry(c) | ~1: Market(c + 1) } | else: Split(X) { 3.2: Foreman(c) | ~1: Doors(c) }
+Market(c) --> Repeat(X, 4.6) { MarketB(c + split.i) }
+Pier --> Extrude(WallD + 0.12) Mat("White") I("Trim")
+Foot --> Extrude(WallD + 0.08) Mat("Stone") I("Wall")
+MarketB(c) --> Split(X) { 0.2: Pier | ~1: MarketC(c) | 0.2: Pier }
+MarketC(c) --> Split(Y) { 0.7: Foot | 3.5: ShopGlazing | 0.12: Sill | 0.9: Panel(c + split.i) | ~1: Wall }
+Entry(c) --> Mat("Cream") Split(X) { 0.3: Pier | ~1: EntryC(c) | ~1: EntryC(c + 1) | 0.3: Pier }
+EntryC(c) --> Split(Y) { 0.42: Step | 2.4: Leaf(c) | ~1: Glazing | 0.8: Wall }
+Foreman(c) --> Split(X) { 0.4: Wall | 1.1: ForeD(c) | ~1: Wall }
+ForeD(c) --> Split(Y) { 0.42: Step | 2.2: Leaf(c + 2) | 0.3: Wall | 0.9: Glazing | ~1: Wall }
+Doors(c) --> Repeat(X, 5.2) { DoorB(c) }
+DoorB(c) --> DoorN(c + split.i)
+DoorN(c) --> Split(X) { ~1: Wall | 4.2: DoorC(c) | ~1: Wall }
+DoorC(c) --> Split(Y) { 0.4: Apron | 3.7: DoorL(c) | 0.15: Sill | 0.9: Glazing | ~1: Wall }
+Apron --> Extrude(WallD + 1.5) Mat("White") I("Roof")
+DoorL(c) --> Extrude(0.001) Split(Z) { ~1: LeafF(c) | ~1: DoorG(0.7) | ~1: DoorG(2.2) }
+DoorG(y) --> Translate(0.2, y, WallD - 0.06) Size(scope.x - 0.4, 0.8, 0) Mat("White") Repeat(X, 0.9) { Gem }
+Gem --> Polygon((0.5, 0), (1, 0.5), (0.5, 1), (0, 0.5)) I("Trim")
+Office(c) --> Repeat(X, 3.4) { OfficeB(c) }
+OfficeB(c) --> OfficeC(c, split.i)
+OfficeC(c, n) --> Split(Y) { 0.5: Wall | 0.8: OfficeP(c, n) | 1.5: OfficeW | 0.1: Sill | ~1: Wall }
+OfficeP(c, n) --> when(n % 3 == 0): Panel(c) | else: Mat("White") PnF
+OfficeW --> Split(X) { ~1: Glazing | 0.25: Wall }
 
-// -- 2. The ground storey: a depot's doors, or a store's front --
-Ground --> Comp(Faces) { Front: FrontInset | Back: BackInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-FrontInset --> Split(X) { WallD: NIL | ~1: FrontIn | WallD: NIL }
-FrontIn --> Translate(0, 0, -WallD) GroundFront
-GroundFront --> when(Trade == 1): StoreFront | else: DepotFront
-// The depot: a door for people at one end, roll-up doors along the rest
-// over concrete aprons, some bays blank, small high windows over them.
-DepotFront --> Split(Y) { ~1: DepotDoors | 0.9: HighRow | 0.5: Wall }
-DepotDoors --> Split(X) { 1.4: Wall | 1.1: ManDoor | 1.0: Wall | ~1: DoorRun | 1.4: Wall }
-ManDoor --> Split(Y) { StepH: Step | 2.15: ManLeaf | 0.12: Head | ~1: Wall }
-ManLeaf --> Extrude(WallD - 0.12) Mat("DoorBlue") I("Door")
-DoorRun --> when(scope.x > 4.0): Repeat(X, 4.0) { DoorBay } | else: DoorBay
-DoorBay --> 75% Split(X) { ~1: Wall | 3.0: RollCol | ~1: Wall } | 25% Wall
-RollCol --> Split(Y) { 0.42: Apron | 3.0: RollUp | 0.15: Head | ~1: Wall }
-Apron --> Extrude(WallD + 1.2) Mat("Apron") I("Trim")
-RollUp --> Extrude(WallD - 0.1) Mat("Roller") I("Door")
-HighRow --> Repeat(X, 3.0) { HighBay }
-HighBay --> Split(X) { ~1: Wall | 1.6: Glazing | ~1: Wall }
-// The store: a gabled entrance porch out of the middle of its front, and
-// either side of it display windows under a shingled mansard canopy and
-// the store's lit sign.
-StoreFront --> when(scope.x < 30): Split(X) { ~1: StoreSide | 8.0: Entrance | ~1: StoreSide }
-    | else: Split(X) { ~1: StoreSide | 12.0: Entrance | ~1: StoreSide }
-StoreSide --> Split(Y) { 0.45: Wall | 2.6: Displays | 0.3: Wall | 1.1: MansardStrip | 0.3: Wall
-    | 1.0: SignBand | ~1: Wall }
-Displays --> when(scope.x > 4.0): Repeat(X, 4.0) { Display } | else: Display
-Display --> Split(X) { ~1: Wall | 2.6: ShopGlazing | ~1: Wall }
-// The mansard: a little shingled gable along the front over a soffit,
-// standing out over the walk.
-MansardStrip --> Extrude(WallD + 1.2) Split(Z) { WallD: MansardSlab | ~1: Mansard }
-MansardSlab --> Comp(Faces) { Back: MansardFace | Front: NIL | Left: NIL | Right: NIL
-    | Top: NIL | Bottom: NIL }
-MansardFace --> Translate(0, 0, -WallD) Wall
-Mansard --> Split(Y) { 0.16: Soffit | ~1: MansardRoof }
-Soffit --> Mat("Canopy") I("Canopy")
-MansardRoof --> Roof(Gable, 50, overhang=0, ridge=X) { Slope: Shingles | GableEnd: MansardEnd }
-MansardEnd --> Mat("Trim") I("Trim")
-// The sign: a dark board with lit letters on it.
-SignBand --> when(scope.x > 10): Split(X) { ~1: Wall | 8.0: SignBoard | ~1: Wall }
-    | else: Split(X) { ~1: Wall | ~4: SignBoard | ~1: Wall }
-SignBoard --> Extrude(WallD + 0.1) Split(Z) { WallD + 0.06: Fascia | ~1: Letters }
-Fascia --> Mat("Fascia") I("Fascia")
-Letters --> Split(Y) { 0.25: NIL | ~1: LetterRow | 0.25: NIL }
-LetterRow --> Split(X) { 0.4: NIL | ~1: Cells | 0.4: NIL }
-Cells --> Repeat(X, 0.45) { Cell }
-Cell --> Split(X) { 0.1: NIL | ~1: CellLit }
-CellLit --> Mat("SignLit") I("Sign")
-// The entrance porch: glass doors and windows in the wall behind it, a
-// deck, two square posts, a beam and a shingled gable turned to the lot.
-Entrance --> Extrude(WallD + PorchD) Split(Z) { WallD: EntrySlab | ~1: Portico }
-EntrySlab --> Comp(Faces) { Back: EntryFace | Front: NIL | Left: NIL | Right: NIL | Top: NIL
-    | Bottom: NIL }
-EntryFace --> Translate(0, 0, -WallD) Split(Y) { 0.45: Wall | 3.0: EntryLevel | ~1: Wall }
-EntryLevel --> Split(X) { ~1: EntryRun | 2.6: GlassDoors | ~1: EntryRun }
-EntryRun --> Split(X) { 0.3: Wall | ~1: ShopGlazing | 0.3: Wall }
-GlassDoors --> Extrude(WallD - 0.12) Mat("DoorGlass") I("Door")
-Portico --> Split(Y) { 0.45: Platform | 4.1: PorticoAir | 0.4: Beam | ~1: PorticoTop }
-Platform --> Mat("Base") I("Trim")
-Beam --> Mat("Trim") I("Trim")
-PorticoAir --> Split(X) { 0.45: PostCol | ~1: NIL | 0.45: PostCol }
-PostCol --> Split(Z) { ~1: NIL | 0.45: Post }
-Post --> Mat("Trim") I("Trim")
-// The gable stands clear of the wall by a hair, so its back never lies
-// in the wall's face.
-PorticoTop --> Split(Z) { 0.03: NIL | ~1: PorticoGable | 0.03: NIL }
-PorticoGable --> Roof(Gable, 25, overhang=0, ridge=Z) { Slope: Shingles | GableEnd: Pediment }
-Pediment --> Mat("Trim") I("Trim")
-// The yard side: roll-up doors here and there, the high windows over them.
-BackInset --> Split(X) { WallD: NIL | ~1: BackIn | WallD: NIL }
-BackIn --> Translate(0, 0, -WallD) BackFace
-BackFace --> Split(Y) { ~1: BackDoors | 0.9: HighRow | 0.5: Wall }
-BackDoors --> Split(X) { 1.4: Wall | ~1: BackRun | 1.4: Wall }
-BackRun --> when(scope.x > 12): Repeat(X, 12) { DoorBay } | else: DoorBay
+// -- what it shouts with: a marquee, a sign, and one thing far too large --
+Show(c, h, w) --> when(Trade == 1): Split(Z) { ~1: Folds(4.45, w, 0.3, 4.6, -0.12) | ~1: Sign(c, w * 0.5 + 3.4, 1.62, h + 3.4) | ~1: BW(w * 0.5 - 4.6, 4.3, -0.02, 2.8, 0.4, 1.7) | ~1: Big(c % 3, w * 0.5 - 3.2, 4.7, 0.9) }
+    | else: Split(Z) { ~1: Star(c, 1.9, 4.6, 0.02, 1) | ~1: Lamp(0.35, 2.6, 0.05) | ~1: Tub(2.2, 0.02, 0.1) }
+Big(i, x, y, z) --> when(i == 0): Pin(x, y, z) | when(i == 1): Cone(x, y, z) | else: Shake(x, y, z)
+Pin(x, y, z) --> Split(Z) { ~1: PinB(x, y, z) | ~1: CA(0, x, y + 2.3, z, 0.42, 0.14, 0) | ~1: CW(x, y + 2.4, z, 0.36, 0.3, 0) | ~1: CW(x, y + 2.7, z, 0.46, 0.75, 0.45) | ~1: CA(1, x - 1.1, y - 0.02, z, 0.42, 0.72, 0) }
+PinB(x, y, z) --> Mat("White") Split(Z) { ~1: U(x, y, z, 0.8, 0.9, 0.45) | ~1: C(x, y + 0.9, z, 0.8, 1.45, 0.55) }
+Cone(x, y, z) --> Split(Z) { ~1: ConeB(x, y, z) | ~1: ConeP(x, y + 1.9, z) | ~1: CW(x, y + 2.6, z, 0.66, 0.65, 0.6) | ~1: CA(0, x, y + 3.2, z, 0.2, 0.35, 0.4) }
+ConeB(x, y, z) --> Mat("Shake") U(x, y, z, 0.8, 1.95, 0.9)
+ConeP(x, y, z) --> Mat("Pink") C(x, y, z, 1, 0.75, 0.4)
+Shake(x, y, z) --> Split(Z) { ~1: ConeP(x, y + 2, z) | ~1: ShakeB(x, y, z) | ~1: CW(x, y + 2.7, z, 0.5, 0.3, 0.6) | ~1: CA(1, x + 0.3, y + 2.5, z, 0.09, 1.4, 0) | ~1: CA(0, x - 0.1, y + 2.95, z, 0.2, 0.3, 0.4) }
+ShakeB(x, y, z) --> Mat("Turq") U(x, y, z, 0.85, 2.02, 0.35)
 
-// -- 3. An upper storey: offices, one row of windows front and back --
-Upper --> Comp(Faces) { Front: UpInset | Back: UpInset | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: NIL }
-UpInset --> Split(X) { WallD: NIL | ~1: UpIn | WallD: NIL }
-UpIn --> Translate(0, 0, -WallD) Split(Y) { 0.9: Wall | 1.3: Offices | ~1: Wall }
-Offices --> Repeat(X, 2.4) { OfficeBay }
-OfficeBay --> Split(X) { 0.35: Wall | ~1: Glazing | 0.35: Wall }
+// -- the roofs --
+Crown(k, c, h, w, d) --> when(k == 0): Split(Z) { ~1: DeckB(h, w, d) | ~1: Vaults(h, w) | ~1: BW(0.02, h - 0.02, -0.29, w - 0.04, 0.16, 1.2) } | when(k == 1): Folds(h, w, d, 6, -0.12) | when(k == 2): Split(Z) { ~1: Parapet(h, w, d) | ~1: Flat(h, w, d) | ~1: Cars(c, h + 0.1, w, d) }
+    | else: Split(Z) { ~1: DeckB(h, w, d) | ~1: Sheds(h, w, 0) }
+DeckB(h, w, d) --> Mat("Deck") B(0.03, h - 0.2, 0.02 - d, w - 0.06, 0.32, d - 0.04)
+Vaults(h, w) --> Translate(0.1, h, 0) Size(w - 0.2, 1, 0.001) Repeat(X, 7.8) { VaultB }
+VaultB --> VaultU(scope.x)
+VaultU(u) --> VaultC(u / 2, u * 0.32)
+VaultC(r, t) --> Split(Z) { ~1: VaultW(r, t) | ~1: VaultS(r, t) | ~1: VaultG(r, t) }
+VaultW(r, t) --> Mat("White") Lie(r, 0, -0.34, r - 0.01, t, Depth - 0.68)
+VaultS(r, t) --> Lie(r, 0.02, -0.46, r + 0.02, t + 0.06, Depth - 0.92)
+VaultG(r, t) --> Mat("Cler") Lie(r, 0, -0.32, r - 0.35, t - 0.3, Depth - 0.64)
+Lie(x, y, z, r, t, d) --> Translate(x - r, y + t, z - d) Rotate(1, 1, 0, 0) Size(2 * r, d, 2 * t) I("Tube")
+// sheds, one behind the other: a tray that rises toward the street over a front of glass
+Sheds(h, w, z) --> when(z > Depth - 5): NIL | else: Split(Z) { ~1: Swoop(0.02, h + 0.08, -z - 6, h + 2.3, 0.5 - z, w - 0.04) | ~1: ShedG(h, w, z) | ~1: ShedE(0.08, h, z) | ~1: ShedE(w - 0.29, h, z) | ~1: Sheds(h, w, z + 6) }
+ShedG(h, w, z) --> Mat("Cler") B(0.28, h - 0.05, -z - 0.27, w - 0.56, 2.12, 0.2)
+ShedE(x, h, z) --> Translate(x + z % 12 / 600, h, -z - 6) Rotate(13, -2.2, 0, 0) Translate(0, -2.15, 0) Size(0.2, 2.2, 6.4) I("Wall")
+// cars on the deck, nose to the parapet: one row, or two where there is a lane between them
+Cars(c, h, w, d) --> when(d < 20): Split(Z) { ~1: CarR(c,h,w,-5.4) | ~1: Domes(h,w,-0.76*d) }
+    | else: Split(Z) { ~1: CarR(c,h,w,-5.4) | ~1: CarR(c+2,h,w,0.9-d) | ~1: Domes(h,w,-0.5*d) }
+Domes(h, w, z) --> Split(Z) { ~1: Dome(w*0.3,h,z,0.9) | ~1: Dome(w*0.7,h,z,0.9) }
+CarR(c, h, w, z) --> Translate(1.2, h, z) Size(w - 2.4, 1, 0.001) Repeat(X, 2.9) { Stall(c) }
+Stall(c) --> StallN(c + split.i * 4)
+StallN(n) --> Split(Z) { ~1: BW(0, -0.02, 0, 0.12, 0.06, 4.6) | ~1: Car(n) }
+Car(n) --> when(n % 5 < 2): NIL | else: Split(Z) { ~1: CarB(n) | ~1: BK(0.66, 0, 0.75, 1.72, 0.55, 0.62) | ~1: BK(0.66, 0, 3, 1.72, 0.55, 0.62) | ~1: CarG | ~1: BW(0.86, 1.32, 1.35, 1.32, 0.07, 1.4) | ~1: BW(0.6, 0.34, 0.06, 1.84, 0.12, 4.4) }
+CarB(n) --> A(n, 0.62, 0.3, 0.15, 1.8, 0.55, 4.2)
+CarG --> Mat("RoomDark") Translate(0.72, 0.84, 1) Size(1.6, 0.5, 2.1) Taper(0.25) I("Trim")
 
-// -- 4. The roof: a store's flat deck, a depot's low shingled gable or a
-// mansard edge round a deck --
-RoofZone --> when(Trade == 1): Parapet | else: DepotRoof
-DepotRoof --> Pick("roof") { 55% LowGable | 45% MansardTop }
-LowGable --> Roof(Gable, 9, overhang=0, ridge=X) { Slope: GableShingles | GableEnd: Gable }
-GableShingles --> Pick("tiles") { 60% Shingles | 40% BrownShingles }
-Gable --> I("Wall")
-Parapet --> Comp(Faces) { Front: ParapetFace | Back: ParapetFace | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: Deck }
-ParapetFace --> Split(Y) { ~1: ParapetInset | 0.12: Coping }
-ParapetInset --> Split(X) { WallD: NIL | ~1: ParapetIn | WallD: NIL }
-ParapetIn --> Translate(0, 0, -WallD) Wall
-Coping --> Extrude(0.05) Mat("Trim") I("Trim")
-// A depot's mansard edge: the shingled strip along its front, over the
-// parapet's wall, the deck behind it.
-MansardTop --> Comp(Faces) { Front: MansardEdge | Back: ParapetFace | Left: PartyIn
-    | Right: PartyIn | Top: NIL | Bottom: Deck }
-MansardEdge --> Split(X) { WallD: NIL | ~1: MansardEdgeIn | WallD: NIL }
-MansardEdgeIn --> Translate(0, 0, -WallD) MansardStrip
-Deck --> Translate(WallD, WallD, -0.2) Size(scope.x - 2 * WallD, scope.y - 2 * WallD, 0)
-    Extrude(0.2) Mat("Deck") I("Roof")
+// -- the back --
+Rear(k, c, h, w) --> Extrude(0.001) Split(Z) { ~1: RearW(c) | ~1: BW(0, 5.3, -0.02, w, 0.16, 0.1) | ~1: Tub(w * 0.4, 0.02, 0.3) }
+RearW(c) --> Size(scope.x, scope.y, 0) Split(X) { WallD: NIL | ~1: RearIn(c) | WallD: NIL }
+RearIn(c) --> Translate(0, 0, -WallD) RearS(c)
+RearS(c) --> when(Storeys == 1): RearG(c) | else: Split(Y) { GroundH: RearG(c) | ~1: Office(c + 1) }
+RearG(c) --> Repeat(X, 7) { RearB(c) }
+RearB(c) --> RearN(c, split.i)
+RearN(c, n) --> when(n % 2 == 0): DoorN(c + n) | else: RearP
+RearP --> Split(Y) { 1.2: Foot | 0.1: Sill | 1.8: RearP2 | 0.1: Sill | ~1: Wall }
+RearP2 --> Repeat(X, 2.4) { RearP3 }
+RearP3 --> Split(X) { 0.3: Wall | ~1: Win | 0.3: Wall }

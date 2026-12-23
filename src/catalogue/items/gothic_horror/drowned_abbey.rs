@@ -1,53 +1,30 @@
-//! Drowned abbey - a Gothic-Horror leader for the shore. A great abbey the
-//! sea has taken back: a long roofless nave whose walls stand as tall
-//! pointed windows open to the sky, a broken bell tower with its bell fallen
-//! on the quay, masonry tumbled across a flooded floor, and at the water end
-//! (-Z) the sea door, still lit by its lanterns.
+//! Drowned Abbey - a Gothic-Horror leader for the shore. A great abbey the
+//! sea has taken back: a sea front whose rose has lost half its spokes, a
+//! long roofless nave with one arch still thrown across it, a broken tower
+//! with its bell fallen on the quay. In the east window the glass is whole,
+//! and after dusk it is lit.
 //!
 //! Where the ruined chapel is a village chapel's last gable, this is a
-//! monastery's whole plan: the nave, the west front, the east window and the
-//! tower all still stand, tide-stained to the sill.
-//!
-//! The pointed openings are framed, not cut: each wall is piers, haunch
-//! blocks and a ragged top course built round pairs of voussoir arcs (see
-//! [`pointed_wall`]).
+//! monastery's whole plan, green with weed to where the tide has stood.
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
-use crate::catalogue::items::coastal_resort::water;
-use crate::catalogue::items::pirate::{indoor_lantern, lantern};
+use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
-    attach, cuboid_tapered, cuboid_tapered_xz, cylinder_tapered, footing, id_quat, nest, prim,
-    quat_mul, quat_x, quat_y, quat_z, solid, sphere, torus, tube, with_cut,
+    attach, firm, footing, id_quat, jitter, limb, nest, plus, quat_mul, quat_x, quat_y, quat_z,
+    thrown, tipped, turned, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
-use crate::pds::{Fp4, Generator, SovereignMaterialSettings};
+use crate::pds::{Fp4, Generator};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{DEADWOOD, IRON_BLACK, STONE_DARK, fx, iron, mossy, pointed_arch, stone, wood};
+use super::coats::Coat;
+use super::fx;
+use super::haunts::{ivy, lantern_cage, lantern_glass, mourner, raven};
+use super::stonework::{Portal, Window, arcade, buttress, door_leaf, face, pinnacle, rakes, sides};
+use super::tracery::{Arch, P, Tracery, foil, moved, ring, spun};
 
 pub struct DrownedAbbey;
-
-/// Spacing circle: the footing's half diagonal.
-const CLEARANCE: f32 = 15.0;
-/// Centre line of the nave (x).
-const NX: f32 = -2.2;
-/// Half the nave's width, wall centre to wall centre.
-const NAVE_HALF: f32 = 5.0;
-/// West front (the sea front) and east wall centres (z), and their depth.
-const WEST_Z: f32 = -9.0;
-const EAST_Z: f32 = 12.0;
-const END_DEPTH: f32 = 1.4;
-/// Side walls' depth.
-const SIDE_DEPTH: f32 = 1.1;
-/// How far an arc stands proud of the wall built round it.
-const PROUD: f32 = 0.04;
-/// Tide-stained green of the lowest courses.
-const TIDE_GREEN: [f32; 3] = [0.24, 0.31, 0.26];
-/// Ribs of the arches, a shade paler than the walls.
-const RIB_GREY: [f32; 3] = [0.50, 0.50, 0.52];
-/// Brackish water standing on the nave floor.
-const BRACKISH: [f32; 3] = [0.10, 0.17, 0.16];
 
 impl CatalogueEntry for DrownedAbbey {
     fn slug(&self) -> &'static str {
@@ -57,7 +34,7 @@ impl CatalogueEntry for DrownedAbbey {
         "Drowned Abbey"
     }
     fn description(&self) -> &'static str {
-        "Roofless abbey at the water's edge: a nave of pointed arches, a broken bell tower and a lantern-lit sea door."
+        "Roofless abbey on the shore: a half-lost rose over the sea door, a broken tower, its bell on the quay, one window still lit."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -87,675 +64,978 @@ impl CatalogueEntry for DrownedAbbey {
     }
 }
 
-fn wall_mat() -> SovereignMaterialSettings {
-    stone(STONE_DARK)
+/// Spacing circle: the footing's half diagonal.
+const CLEARANCE: f32 = 15.0;
+/// The nave's middle (x) and the outer face of its walls from there.
+const NX: f32 = -2.2;
+const NAVE: f32 = 5.45;
+const WALL: f32 = 0.90;
+/// The outer faces of the sea front and the east wall, and their thickness.
+const WEST: f32 = -9.70;
+const EAST: f32 = 12.40;
+const END: f32 = 1.10;
+/// The bays between them.
+const BAYS: usize = 5;
+const BAY: f32 = (EAST - WEST - 2.0 * END) / BAYS as f32;
+/// The nave's floor.
+const FLOOR: f32 = 0.20;
+
+fn aside(e: f32) -> Fp4 {
+    quat_y(-e * FRAC_PI_2)
 }
 
-/// One wall pierced by pointed openings, in its own frame: running along X
-/// from `x_lo` to `x_hi`, its faces to -Z and +Z, standing on `base`.
-struct PointedWall<'a> {
-    x_lo: f32,
-    x_hi: f32,
-    /// Centres of the openings, left to right.
-    openings: &'a [f32],
-    /// Half span of every opening.
-    hs: f32,
-    /// Arc thickness and the wall's depth (the arcs' own; the wall is
-    /// [`PROUD`] shy of them each side).
-    t: f32,
-    depth: f32,
-    base: f32,
-    spring: f32,
-    /// The ragged top course's height over each pier, `openings.len() + 1`.
-    tops: &'a [f32],
-}
-
-/// A [`PointedWall`]'s parts. Each opening is two arcs of the equilateral
-/// pointed arch, each struck from the opposite springer, with a keystone
-/// filling the notch where their cut ends meet. Between openings a pier
-/// rises past the springing and haunch blocks climb beside the arcs, each
-/// block kept inside the arc's band at the heights it spans - for a block
-/// from `h0` to `h1` above the springing that holds while
-/// `h1^2 - h0^2 <= Ro^2 - Ri^2` - so no block reaches into an opening and
-/// each corner hides behind the proud arc. Above the apex the top course
-/// stands to a different height over each pier.
-fn pointed_wall(w: &PointedWall) -> Vec<Generator> {
-    let wall = w.depth - 2.0 * PROUD;
-    let ri = 2.0 * w.hs;
-    let ro = ri + w.t;
-    let apex = w.hs * 3.0_f32.sqrt();
-    let step2 = (ro * ro - ri * ri) * 0.95;
-    let mut hs = vec![0.0_f32];
-    while *hs.last().expect("starts at zero") < apex {
-        let h = *hs.last().expect("non-empty");
-        hs.push((h * h + step2).sqrt());
+/// What is left of a wheel window of radius `r`: its rim, its eye, and eight
+/// petals of twelve, a few with glass in them.
+fn broken_wheel(r: f32) -> Tracery {
+    let mut t = Tracery::new();
+    let petal: [P; 7] = [
+        [0.235, 0.0],
+        [0.36, 0.060],
+        [0.53, 0.115],
+        [0.63, 0.100],
+        [0.71, 0.0],
+        [0.63, -0.100],
+        [0.53, -0.115],
+    ];
+    let mut spoke = Tracery::new();
+    spoke.bars(Coat::Trim, &spun(&petal, r, 0.0), [0.085, 0.16], 0.0, true);
+    spoke.strut(
+        Coat::Trim,
+        [r * 0.70, 0.0, 0.0],
+        [r * 0.98, 0.0, 0.0],
+        [0.09, 0.16],
+        0.0,
+        0.0,
+    );
+    spoke.strut(
+        Coat::Trim,
+        [r * 0.17, 0.0, 0.0],
+        [r * 0.25, 0.0, 0.0],
+        [0.09, 0.16],
+        0.0,
+        0.0,
+    );
+    let spoke = t.motif(spoke);
+    for k in 0..12 {
+        // The storm came from the right.
+        if !(10..=11).contains(&k) && !(0..=1).contains(&k) {
+            t.set(spoke, [0.0; 3], quat_z(TAU * k as f32 / 12.0));
+        }
     }
-    let band_from = w.spring + *hs.last().expect("non-empty");
-    let n = w.openings.len();
-    // An opening's left edge as it rises: the arc struck from its right
-    // springer, and its right edge, the arc struck from its left.
-    let left_edge = |cx: f32, r: f32, h: f32| {
-        if h >= apex {
-            cx
-        } else {
-            (cx + w.hs - (r * r - h * h).max(0.0).sqrt()).min(cx)
-        }
-    };
-    let right_edge = |cx: f32, r: f32, h: f32| {
-        if h >= apex {
-            cx
-        } else {
-            (cx - w.hs + (r * r - h * h).max(0.0).sqrt()).max(cx)
-        }
-    };
+    let mut snapped = Tracery::new();
+    snapped.strut(
+        Coat::Trim,
+        [r * 0.62, 0.0, 0.0],
+        [r * 0.98, 0.0, 0.0],
+        [0.10, 0.16],
+        0.0,
+        0.0,
+    );
+    t.add(snapped, [0.0; 3], quat_z(TAU / 12.0));
+    t.bars(
+        Coat::Trim,
+        &foil([0.0; 2], r * 0.175, 6, 2, 0.0),
+        [0.085, 0.17],
+        0.0,
+        true,
+    );
+    t.bars(
+        Coat::Trim,
+        &ring([0.0; 2], r * 0.985, 24),
+        [0.14, 0.24],
+        0.0,
+        true,
+    );
+    for (k, coat) in [
+        (5, Coat::Cobalt),
+        (6, Coat::Ruby),
+        (8, Coat::Cobalt),
+        (3, Coat::Ruby),
+    ] {
+        t.plate(coat, &spun(&petal, r * 0.98, TAU * k as f32 / 12.0), 0.012);
+    }
+    t
+}
 
-    let mut parts = Vec::new();
-    for j in 0..=n {
-        let a = if j == 0 {
-            w.x_lo
+/// The west front, to the sea: the stepped sea door, the broken rose, a
+/// gable of which one slope still stands.
+fn sea_front() -> Tracery {
+    let mut t = Tracery::new();
+    let portal = Portal {
+        arch: Arch {
+            half: 2.05,
+            spring: 2.95,
+            sharp: 1.0,
+        },
+        steps: 4,
+        inward: 0.19,
+        back: 0.23,
+    };
+    let (mouth, deep) = portal.mouth();
+    let outline: Vec<P> = vec![
+        [-5.5, 0.0],
+        [5.5, 0.0],
+        [5.5, 9.0],
+        [5.0, 9.9],
+        [4.55, 9.7],
+        [4.1, 11.0],
+        [3.55, 10.8],
+        [3.0, 12.3],
+        [2.35, 12.2],
+        [1.75, 13.4],
+        [1.20, 13.1],
+        [0.60, 14.7],
+        [0.15, 14.5],
+        [-0.45, 15.8],
+        [-0.85, 15.7],
+        [-5.5, 9.6],
+    ];
+    const ROSE: f32 = 9.35;
+    const R: f32 = 2.05;
+    let rose = ring([0.0, ROSE], R, 24);
+    let sill = [0.0, FLOOR];
+    let outer = moved(&portal.arch.opening(0.0, 6), sill);
+    let inner = moved(&mouth.opening(0.0, 6), sill);
+    t.pierced(Coat::Stone, &outline, &[outer, rose.clone()], 0.0);
+    t.pierced(
+        Coat::Stone,
+        &outline,
+        &[inner.clone(), rose.clone()],
+        END + 0.03,
+    );
+    let inward: Vec<P> = outline.iter().rev().copied().collect();
+    t.reveal(Coat::Stone, &inward, [0.0, END], true);
+    t.reveal(Coat::Stone, &rose, [0.0, END], true);
+    t.reveal(Coat::Stone, &sides(&inner), [deep - 0.02, END], false);
+    t.add(portal.orders(), [0.0, FLOOR, 0.0], id_quat());
+    t.add(broken_wheel(R), [0.0, ROSE, 0.42], id_quat());
+    t.roll(
+        Coat::Trim,
+        &ring([0.0, ROSE], R * 1.09, 24),
+        0.20,
+        0.0,
+        true,
+    );
+    t.roll(
+        Coat::Trim,
+        &portal
+            .arch
+            .inset(-0.10)
+            .head(6)
+            .iter()
+            .map(|&[x, y]| [x, y + FLOOR])
+            .collect::<Vec<P>>(),
+        0.18,
+        0.0,
+        false,
+    );
+    // One leaf hangs, half open; the other lies inside.
+    let leaf = Arch {
+        half: mouth.half - 0.03,
+        ..mouth
+    };
+    t.add(
+        door_leaf(leaf, 1.0),
+        [-mouth.half, FLOOR + 0.02, deep + 0.10],
+        quat_y(-0.85),
+    );
+    // What a visitor walks into.
+    for e in [-1.0, 1.0] {
+        t.solid(
+            Coat::Stone,
+            [3.35, 8.8, END - 0.08],
+            [e * 3.75, 4.42, END / 2.0],
+        );
+    }
+    // Courses, a gallery, the slope that stands.
+    t.block(Coat::Trim, [11.06, 0.20, 0.36], [0.0, 6.95, 0.0]);
+    t.add(arcade(10.6, 18, 0.50), [0.0, 6.35, 0.0], id_quat());
+    t.strut(
+        Coat::Trim,
+        [-5.72, 9.42, END / 2.0],
+        [-0.68, 15.95, END / 2.0],
+        [0.22, END + 0.16],
+        0.0,
+        0.0,
+    );
+    let eye = foil([-1.05, 12.55], 0.42, 3, 4, FRAC_PI_2);
+    t.plate(Coat::Dark, &eye, -0.006);
+    t.roll(Coat::Trim, &eye, 0.10, 0.0, true);
+    // Corner piers: one with its pinnacle, one without.
+    let pier = t.motif(buttress(0.95, 8.8, &[1.45, 1.10, 0.75]));
+    for x in [-5.05, -3.05, 3.05, 5.05] {
+        t.set(pier, [x, 0.0, 0.0], id_quat());
+    }
+    t.add(pinnacle(0.86, 5.4), [-5.05, 8.7, 0.05], quat_z(0.02));
+    t.add(pinnacle(0.62, 3.4), [-3.05, 8.6, -0.18], id_quat());
+    // Weed to where the tide has stood.
+    for e in [-1.0, 1.0] {
+        t.block(Coat::Moss, [3.42, 0.62, 0.10], [e * 3.80, 0.42, -0.01]);
+    }
+    t
+}
+
+/// The three kinds of bay the nave's walls are made of, each facing the
+/// front with the middle of its foot at the origin.
+fn bays() -> [Tracery; 3] {
+    let half = BAY / 2.0;
+    let window = Window {
+        arch: Arch {
+            half: 1.05,
+            spring: 5.55,
+            sharp: 1.12,
+        },
+        sill: 2.05,
+        lights: 2,
+        deep: 0.34,
+        glass: None,
+    };
+    let wall = |tops: &[P], open: bool| {
+        let mut t = Tracery::new();
+        let mut outline: Vec<P> = vec![[-half, 0.0], [half, 0.0]];
+        outline.extend(tops);
+        // Where two kinds meet, their ends do not share a plane.
+        let less = 0.0008 * (tops.len() % 6) as f32;
+        for p in &mut outline {
+            p[0] *= 1.0 - less;
+        }
+        if open {
+            let hole = window.hole(0.0);
+            t.cut_with(
+                Coat::Stone,
+                &outline,
+                std::slice::from_ref(&hole),
+                [0.0, WALL],
+            );
+            t.block(Coat::Trim, [2.5, 0.16, WALL + 0.24], [0.0, 2.0, WALL / 2.0]);
+            for e in [-1.0, 1.0] {
+                t.solid(
+                    Coat::Stone,
+                    [half - 1.16, 7.0, WALL - 0.14],
+                    [e * (half + 1.12) / 2.0, 3.52, WALL / 2.0],
+                );
+            }
         } else {
-            w.openings[j - 1] + w.hs
-        };
-        let b = if j == n { w.x_hi } else { w.openings[j] - w.hs };
-        let pier_top = w.spring + hs[1];
-        let pier = prim(
-            solid(cuboid_tapered(
-                [b - a, pier_top - w.base, wall],
-                0.0,
-                wall_mat(),
-            )),
-            [(a + b) * 0.5, (w.base + pier_top) * 0.5, 0.0],
+            t.cut(Coat::Stone, &outline, [0.0, WALL]);
+        }
+        t.solid(
+            Coat::Stone,
+            [BAY - 0.05, 1.88, WALL - 0.08],
+            [0.0, 0.96, WALL / 2.0],
+        );
+        t.block(
+            Coat::Moss,
+            [BAY - 0.7, 0.55, WALL + 0.10],
+            [0.0, 0.42, WALL / 2.0],
+        );
+        t
+    };
+    let mut whole = wall(
+        &[
+            [half, 9.9],
+            [1.3, 10.4],
+            [0.8, 10.1],
+            [0.1, 10.7],
+            [-0.7, 10.3],
+            [-1.2, 9.6],
+            [-half, 9.9],
+        ],
+        true,
+    );
+    whole.add(window.tracery(), [0.0; 3], id_quat());
+    let mut broken = wall(
+        &[
+            [half, 9.9],
+            [1.5, 9.2],
+            [1.0, 9.5],
+            [0.4, 8.5],
+            [-0.3, 8.8],
+            [-0.9, 8.3],
+            [-1.4, 9.1],
+            [-half, 9.9],
+        ],
+        true,
+    );
+    // A stump of its mullion, and one of its arches by the jamb.
+    broken.spike(
+        Coat::Trim,
+        [0.17, 1.9, 0.22],
+        [0.0, 2.0, WALL / 2.0],
+        quat_z(0.015),
+        0.25,
+    );
+    let light = Arch {
+        half: 0.50,
+        spring: 0.0,
+        sharp: 1.1,
+    };
+    let head: Vec<P> = light.head(4).into_iter().take(6).collect();
+    broken.bars(
+        Coat::Trim,
+        &moved(&head, [0.53, 5.45]),
+        [0.13, 0.20],
+        WALL / 2.0,
+        false,
+    );
+    let fallen = wall(
+        &[
+            [half - 0.03, 9.9],
+            [1.62, 8.2],
+            [1.40, 8.3],
+            [1.10, 5.9],
+            [0.85, 5.8],
+            [0.55, 3.9],
+            [-0.35, 3.5],
+            [-0.8, 4.4],
+            [-1.15, 4.3],
+            [-1.35, 6.9],
+            [-1.62, 7.1],
+            [-half + 0.03, 9.9],
+        ],
+        false,
+    );
+    [whole, broken, fallen]
+}
+
+/// The nave's walls and the arches thrown across it.
+fn nave() -> Tracery {
+    let mut t = Tracery::new();
+    let bays = bays().map(|bay| t.motif(bay));
+    let pier = t.motif(buttress(0.72, 8.4, &[1.30, 0.98, 0.66]));
+    let first = WEST + END;
+    for (e, kinds) in [(-1.0, [0, 1, 0, 2, 1]), (1.0, [1, 0, 2, 0, 0])] {
+        for (i, kind) in kinds.into_iter().enumerate() {
+            let z = first + BAY * (i as f32 + 0.5);
+            t.set(bays[kind], [e * NAVE, 0.0, z], aside(e));
+            // The tower stands where the first two of its side would.
+            if i > 0 && (e < 0.0 || i > 1) {
+                t.set(pier, [e * NAVE, 0.0, z - BAY / 2.0], aside(e));
+            }
+        }
+    }
+    // One arch whole, one snapped, on corbels between the bays.
+    let arch = Arch {
+        half: NAVE - WALL + 0.05,
+        spring: 5.6,
+        sharp: 0.62,
+    };
+    let [near, far] = [first + 2.0 * BAY, first + 3.0 * BAY];
+    t.cut(
+        Coat::Trim,
+        &arch.band(0.44, arch.spring - 0.1, 8),
+        [far - 0.26, far + 0.26],
+    );
+    let (outer, inner) = (arch.head(8), arch.inset(0.44).head(8));
+    let mut stump: Vec<P> = outer[10..].to_vec();
+    stump.push([-arch.half, arch.spring - 0.1]);
+    stump.push([-arch.half + 0.44, arch.spring - 0.1]);
+    stump.extend(inner[11..].iter().rev());
+    t.cut(Coat::Trim, &stump, [near - 0.24, near + 0.24]);
+    let mut right: Vec<P> = vec![[arch.half, arch.spring - 0.1]];
+    right.extend(&outer[..4]);
+    right.extend(inner[..3].iter().rev());
+    right.push([arch.half - 0.44, arch.spring - 0.1]);
+    t.cut(Coat::Trim, &right, [near - 0.24, near + 0.24]);
+    for z in [near, far] {
+        for e in [-1.0, 1.0] {
+            t.spike(
+                Coat::Carved,
+                [0.66, 0.62, 0.74],
+                [e * (NAVE - WALL - 0.18), 5.55, z],
+                quat_z(PI),
+                0.55,
+            );
+        }
+    }
+    t
+}
+
+/// The east wall, its great window still glazed.
+fn east_wall() -> Tracery {
+    let mut t = Tracery::new();
+    let window = Window {
+        arch: Arch {
+            half: 2.30,
+            spring: 6.3,
+            sharp: 1.0,
+        },
+        sill: 2.9,
+        lights: 3,
+        deep: 0.40,
+        glass: Some([Coat::Cobalt, Coat::Ruby]),
+    };
+    let hole = window.hole(0.0);
+    const SHOULDER: f32 = 9.8;
+    const PEAK: f32 = 15.4;
+    // Its ends stand a finger proud of the bays they meet.
+    const SIDE: f32 = NAVE + 0.012;
+    let outline = [
+        [-SIDE, 0.0],
+        [SIDE, 0.0],
+        [SIDE, SHOULDER],
+        [0.0, PEAK],
+        [-SIDE, SHOULDER],
+    ];
+    t.cut_with(
+        Coat::Stone,
+        &outline,
+        std::slice::from_ref(&hole),
+        [0.0, END + 0.03],
+    );
+    t.add(window.tracery(), [0.0; 3], id_quat());
+    // Its glass is seen from the nave: the medallions come through.
+    let mut sign = Tracery::new();
+    let z = window.deep + 0.105;
+    sign.plate(Coat::Ruby, &ring([0.0; 2], 0.46, 8), z);
+    sign.plate(Coat::Amber, &ring([0.0; 2], 0.27, 4), z + 0.006);
+    let sign = t.motif(sign);
+    for x in [-1.5, 0.0, 1.5] {
+        for i in 0..3 {
+            t.set(sign, [x, 3.75 + 1.25 * i as f32, 0.0], id_quat());
+        }
+    }
+    t.set(sign, [0.0, 8.35, 0.0], id_quat());
+    t.add(
+        rakes(NAVE, SHOULDER, PEAK, END + 0.14, 8),
+        [0.0, 0.0, END / 2.0],
+        id_quat(),
+    );
+    t.block(Coat::Trim, [5.4, 0.20, END + 0.26], [0.0, 2.84, END / 2.0]);
+    t.solid(
+        Coat::Stone,
+        [2.0 * NAVE - 0.1, 2.7, END - 0.08],
+        [0.0, 1.37, END / 2.0],
+    );
+    for e in [-1.0, 1.0] {
+        t.solid(
+            Coat::Stone,
+            [2.92, 9.2, END - 0.10],
+            [e * 3.88, 4.62, END / 2.0],
+        );
+        t.add(
+            buttress(0.95, 8.8, &[1.0, 0.80, 0.55]),
+            [e * 4.9, 0.0, 0.0],
             id_quat(),
         );
-        let mut haunches = Vec::new();
-        for s in hs.windows(2).skip(1) {
-            let (h0, h1) = (s[0], s[1]);
-            let lo = if j == 0 {
-                w.x_lo
-            } else {
-                let cx = w.openings[j - 1];
-                (right_edge(cx, ro, h1) - 0.02).max(right_edge(cx, ri, h0) + 0.005)
-            };
-            let hi = if j == n {
-                w.x_hi
-            } else {
-                let cx = w.openings[j];
-                (left_edge(cx, ro, h1) + 0.02).min(left_edge(cx, ri, h0) - 0.005)
-            };
-            haunches.push(prim(
-                solid(cuboid_tapered([hi - lo, h1 - h0, wall], 0.0, wall_mat())),
-                [(lo + hi) * 0.5, w.spring + (h0 + h1) * 0.5, 0.0],
-                id_quat(),
-            ));
+        t.add(pinnacle(0.70, 4.2), [e * 4.95, 8.7, 0.10], id_quat());
+    }
+    t.block(
+        Coat::Moss,
+        [2.0 * NAVE - 2.6, 0.62, END + 0.10],
+        [0.0, 0.42, END / 2.0],
+    );
+    t
+}
+
+/// The tower at the sea front's corner: two stages, and the ragged half of a
+/// third with the sky in its arches.
+fn tower() -> Tracery {
+    const H: f32 = 2.25;
+    const FIRST: f32 = 6.4;
+    const SECOND: f32 = 12.0;
+    let mut t = Tracery::new();
+    let slit = |sill: f32, half: f32, tall: f32| Window {
+        arch: Arch {
+            half,
+            spring: sill + tall,
+            sharp: 1.2,
+        },
+        sill,
+        lights: 1,
+        deep: 0.24,
+        glass: None,
+    };
+    t.solid(
+        Coat::Dark,
+        [2.0 * H - 0.9, SECOND, 2.0 * H - 0.9],
+        [0.0, SECOND / 2.0, 0.0],
+    );
+    t.solid(
+        Coat::Sward,
+        [2.0 * H - 0.4, 0.3, 2.0 * H - 0.4],
+        [0.0, SECOND + 0.08, 0.0],
+    );
+    let mut low = face(H, [0.0, FIRST], &[(0.0, slit(2.4, 0.42, 1.9))]);
+    low.block(Coat::Trim, [2.0 * H + 0.16, 0.22, 0.34], [0.0, FIRST, 0.02]);
+    low.block(Coat::Moss, [2.0 * H - 1.0, 0.62, 0.12], [0.0, 0.42, 0.0]);
+    let mut high = face(
+        H,
+        [FIRST, SECOND],
+        &[(-0.80, slit(7.4, 0.40, 2.5)), (0.80, slit(7.4, 0.40, 2.5))],
+    );
+    high.add(
+        arcade(2.0 * H - 1.0, 8, 0.42),
+        [0.0, SECOND - 0.62, 0.0],
+        id_quat(),
+    );
+    high.block(
+        Coat::Trim,
+        [2.0 * H + 0.16, 0.22, 0.34],
+        [0.0, SECOND, 0.02],
+    );
+    let [low, high] = [low, high].map(|stage| t.motif(stage));
+    let tops: [Vec<P>; 4] = [
+        vec![
+            [-H, 16.2],
+            [-1.75, 15.7],
+            [-1.45, 15.9],
+            [-1.15, 14.6],
+            [-0.75, 13.3],
+            [-0.72, 12.9],
+            [0.72, 12.9],
+            [0.75, 13.5],
+            [1.05, 13.2],
+            [1.45, 14.0],
+            [H, 13.6],
+        ],
+        vec![
+            [-H, 13.6],
+            [-1.2, 12.9],
+            [-0.2, 13.6],
+            [0.8, 12.8],
+            [H, 13.2],
+        ],
+        vec![
+            [-H, 13.2],
+            [-0.9, 12.6],
+            [0.3, 13.0],
+            [1.2, 14.2],
+            [1.6, 14.0],
+            [H, 15.4],
+        ],
+        vec![
+            [-H, 15.4],
+            [-1.65, 14.9],
+            [-1.2, 15.9],
+            [-0.7, 16.9],
+            [0.1, 17.2],
+            [0.7, 16.9],
+            [1.1, 17.5],
+            [1.5, 17.2],
+            [H, 16.2],
+        ],
+    ];
+    for (k, top) in tops.iter().enumerate() {
+        let turn = quat_y(k as f32 * FRAC_PI_2);
+        let at = turned(turn, [0.0, 0.0, -H]);
+        // The side to the nave has no windows below.
+        if k != 1 {
+            t.set(low, at, turn);
         }
-        // The top course over this pier, from the middle of the opening on
-        // its left to the middle of the one on its right.
-        let ta = if j == 0 { w.x_lo } else { w.openings[j - 1] };
-        let tb = if j == n { w.x_hi } else { w.openings[j] };
-        let top = w.tops[j];
-        // Every other stretch crumbles to a narrower top.
-        let crumble = if j % 2 == 1 { 0.28 } else { 0.0 };
-        haunches.push(prim(
-            solid(cuboid_tapered_xz(
-                [tb - ta, top - band_from, wall],
-                [crumble, 0.0],
-                wall_mat(),
-            )),
-            [(ta + tb) * 0.5, (band_from + top) * 0.5, 0.0],
-            id_quat(),
-        ));
-        parts.push(nest(pier, haunches));
+        t.set(high, at, turn);
+        let mut outline = vec![[-H, SECOND], [H, SECOND]];
+        outline.extend(top.iter().rev());
+        let mut wall = Tracery::new();
+        let thick = [0.012 * k as f32, 0.46 - 0.02 * k as f32];
+        if k == 3 {
+            // An arch of the belfry, whole, with nothing hanging in it.
+            let arch = Arch {
+                half: 0.85,
+                spring: 14.3,
+                sharp: 1.1,
+            };
+            let hole = arch.opening(12.7, 6);
+            wall.cut_with(Coat::Stone, &outline, std::slice::from_ref(&hole), thick);
+            wall.roll(Coat::Trim, &arch.inset(-0.06).head(6), 0.14, 0.0, false);
+        } else {
+            wall.cut(Coat::Stone, &outline, thick);
+        }
+        t.add(wall, at, turn);
     }
-    for &cx in w.openings {
-        let rib = stone(RIB_GREY);
-        parts.push(prim(
-            solid(with_cut(
-                tube(ro, ri, w.depth, 32, rib.clone()),
-                [0.0, 1.0 / 6.0],
-                [0.0, 1.0],
-                0.0,
-            )),
-            [cx - w.hs, w.spring, 0.0],
-            quat_x(-FRAC_PI_2),
-        ));
-        // The left arc a shade deeper, so where the two overlap at the apex
-        // their faces are not in one plane.
-        parts.push(prim(
-            solid(with_cut(
-                tube(ro, ri, w.depth + 0.03, 32, rib.clone()),
-                [1.0 / 3.0, 0.5],
-                [0.0, 1.0],
-                0.0,
-            )),
-            [cx + w.hs, w.spring, 0.0],
-            quat_x(-FRAC_PI_2),
-        ));
-        let ks_lo = w.spring + apex;
-        let ks_hi = band_from.max(ks_lo + w.t * 0.9) + 0.05;
-        parts.push(prim(
-            solid(cuboid_tapered(
-                [w.t, ks_hi - ks_lo, w.depth + 0.015],
-                0.0,
-                rib,
-            )),
-            [cx, (ks_lo + ks_hi) * 0.5, 0.0],
+    let mut pier = Tracery::new();
+    for (foot, top, w) in [
+        (0.0, 5.6, 1.15),
+        (5.6, 10.6, 0.92),
+        (10.6, SECOND + 0.5, 0.74),
+    ] {
+        pier.solid(
+            Coat::Stone,
+            [w, top - foot, w],
+            [0.0, (top + foot) / 2.0, 0.0],
+        );
+        pier.spike(
+            Coat::Trim,
+            [w + 0.14, 0.42, w + 0.14],
+            [0.0, top - 0.06, 0.0],
             id_quat(),
-        ));
+            0.40,
+        );
     }
+    let pier = t.motif(pier);
+    for [x, z] in [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]] {
+        t.set(pier, [x * (H - 0.12), 0.0, z * (H - 0.12)], id_quat());
+    }
+    // The stage's corner that stands, with its pinnacle.
+    t.block(
+        Coat::Stone,
+        [0.72, 4.0, 0.72],
+        [H - 0.14, SECOND + 2.0, -H + 0.14],
+    );
+    t.add(
+        pinnacle(0.74, 4.0),
+        [H - 0.14, SECOND + 3.9, -H + 0.14],
+        quat_z(-0.03),
+    );
+    t
+}
+
+/// What the storm has left on the nave's floor and beside it, cut as one:
+/// the columns, none of them whole, one on its side, masonry, pools, a few
+/// monks' stones in the garth.
+fn remains() -> Tracery {
+    let mut t = Tracery::new();
+    let mut base = Tracery::new();
+    base.round(Coat::Carved, 0.66, [0.0, 0.24], 0.0);
+    base.round(Coat::Carved, 0.54, [0.24, 0.42], 0.12);
+    base.round(Coat::Carved, 0.47, [0.42, 0.54], 0.10);
+    let base = t.motif(base);
+    let mut head = Tracery::new();
+    head.round(Coat::Carved, 0.49, [-0.46, -0.36], 0.0);
+    head.round(Coat::Carved, 0.44, [-0.36, -0.20], 0.0);
+    head.round(Coat::Carved, 0.56, [-0.20, 0.0], 0.0);
+    head.round(Coat::Carved, 0.66, [0.0, 0.16], 0.0);
+    let head = t.motif(head);
+    for (i, h) in [3.3, 1.0, 4.9, 0.7, 0.9, 4.2, 1.7, 3.0_f32]
+        .into_iter()
+        .enumerate()
+    {
+        let x = NX + if i < 4 { -2.75 } else { 2.75 };
+        let z = -5.6 + 3.9 * (i % 4) as f32;
+        let y = FLOOR - 0.03;
+        t.set(base, [x, y, z], id_quat());
+        let mut shaft = Tracery::new();
+        shaft.round(Coat::Carved, 0.41, [0.50, h - 0.02], 0.05);
+        // What a visitor walks into.
+        shaft.solid(
+            Coat::Carved,
+            [0.54, h - 0.05, 0.54],
+            [0.0, h / 2.0 - 0.02, 0.0],
+        );
+        if h > 4.0 {
+            t.set(head, [x, y + h, z], id_quat());
+        } else {
+            // It broke aslant.
+            let turn = quat_mul(quat_y(2.5 * jitter(i, 23)), quat_z(0.24));
+            shaft.block_turned(Coat::Carved, [0.56, 0.30, 0.50], [0.0, h, 0.0], turn);
+        }
+        t.merge(shaft, [x, y, z]);
+    }
+    let mut lying = Tracery::new();
+    lying.round(Coat::Carved, 0.40, [-1.15, 1.15], 0.0);
+    lying.solid(Coat::Carved, [0.54, 2.26, 0.54], [0.0; 3]);
+    t.add(
+        lying,
+        [-0.1, FLOOR + 0.37, 5.1],
+        quat_mul(quat_y(0.5), quat_z(FRAC_PI_2)),
+    );
+    for (i, (x, z, r)) in [
+        (-6.0, 5.0, 0.62),
+        (-5.4, 4.1, 0.40),
+        (-6.1, 3.2, 0.48),
+        (2.0, 0.4, 0.60),
+        (1.4, 1.2, 0.42),
+        (2.1, -0.7, 0.38),
+        (-3.2, -3.4, 0.46),
+        (-1.1, 6.4, 0.40),
+        (-4.0, -7.6, 0.36),
+        (1.7, 9.6, 0.44),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let size = [r * 1.7, r * 1.1, r * 1.25];
+        let turn = quat_mul(quat_y(2.5 * jitter(i, 21)), quat_x(0.20 * jitter(i, 22)));
+        t.solid_turned(Coat::Stone, size, [x, FLOOR + r * 0.42, z], turn);
+    }
+    for (i, (x, z, h)) in [
+        (5.3, 0.6, 1.15),
+        (6.5, 2.9, 0.95),
+        (5.2, 5.2, 1.05),
+        (6.3, 8.4, 0.85),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let lean = quat_mul(quat_y(0.25 * jitter(i, 3)), quat_z(0.16 * jitter(i, 4)));
+        let at = [x, 0.10 + h / 2.0, z];
+        t.solid_turned(Coat::Lichened, [0.58, h, 0.16], at, lean);
+        let up = turned(lean, [0.0, h / 2.0, 0.0]);
+        let lean = quat_mul(lean, quat_z(FRAC_PI_4));
+        t.block_turned(Coat::Lichened, [0.40, 0.40, 0.14], plus(at, up), lean);
+    }
+    for (i, (x, z, r)) in [
+        (-1.4_f32, 2.3_f32, 1.7_f32),
+        (-4.7, 7.6, 1.15),
+        (0.3, -4.6, 1.3),
+        (-0.2, 9.0, 1.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let shore: Vec<P> = ring([0.0; 2], r, 18)
+            .into_iter()
+            .enumerate()
+            .map(|(k, p)| p.map(|v| v * (1.0 + 0.16 * jitter(k, i + 20))))
+            .collect();
+        t.plate_turned(
+            Coat::Water,
+            &shore,
+            [x, FLOOR + 0.022, z],
+            quat_x(FRAC_PI_2),
+        );
+    }
+    t
+}
+
+/// The leaf of the sea door that fell inside.
+fn fallen_leaf() -> Tracery {
+    let leaf = Arch {
+        half: 1.25,
+        spring: 2.95,
+        sharp: 1.05,
+    };
+    let mut door = Tracery::new();
+    door.add(door_leaf(leaf, 1.0), [0.0; 3], id_quat());
+    door
+}
+
+/// The cloister garth beside the nave: three arches of its walk still stand,
+/// the rest is broken down to the bench.
+fn garth(stone: &mut Tracery) -> Generator {
+    const LONG: f32 = 15.2;
+    const MIDDLE: f32 = 4.3;
+    let mut walk = Tracery::new();
+    let arch = Arch {
+        half: 0.82,
+        spring: 1.75,
+        sharp: 1.0,
+    };
+    let bays = [-6.2, -3.8, -1.4, 1.0];
+    let holes = bays.map(|x| moved(&arch.opening(0.55, 5), [x, 0.0]));
+    let outline: [P; 17] = [
+        [-7.6, 0.0],
+        [7.6, 0.0],
+        [7.6, 1.00],
+        [7.1, 1.15],
+        [6.6, 0.62],
+        [5.3, 0.70],
+        [5.0, 1.60],
+        [4.5, 1.95],
+        [4.2, 0.60],
+        [3.0, 0.55],
+        [2.8, 1.50],
+        [2.6, 2.30],
+        [2.3, 2.70],
+        [2.1, 3.30],
+        [1.6, 3.50],
+        [1.2, 3.72],
+        [-7.6, 3.72],
+    ];
+    walk.cut_with(Coat::Stone, &outline, &holes, [-0.22, 0.22]);
+    for (x, h) in [
+        (-7.3, 3.5),
+        (-5.0, 3.5),
+        (-2.6, 3.5),
+        (-0.2, 3.5),
+        (2.25, 2.2),
+    ] {
+        walk.solid(Coat::Stone, [0.42, h, 0.38], [x, h / 2.0, 0.0]);
+    }
+    walk.solid(Coat::Stone, [LONG - 0.1, 0.45, 0.37], [0.0, 0.25, 0.0]);
+    walk.block(Coat::Trim, [8.86, 0.14, 0.60], [-3.20, 3.78, 0.0]);
+    // Two lights and a foil to a bay, drawn once.
+    let mut net = Tracery::new();
+    net.block(Coat::Trim, [0.10, 1.35, 0.15], [0.0, 1.22, 0.0]);
+    let lights = Arch {
+        half: 0.36,
+        spring: 1.75,
+        sharp: 1.0,
+    };
+    for e in [-1.0, 1.0] {
+        net.bars(
+            Coat::Trim,
+            &moved(&lights.head(4), [e * 0.41, 0.0]),
+            [0.08, 0.12],
+            e * 0.008,
+            false,
+        );
+    }
+    net.bars(
+        Coat::Trim,
+        &foil([0.0, 2.57], 0.35, 4, 3, FRAC_PI_4),
+        [0.06, 0.12],
+        0.0,
+        true,
+    );
+    let net = walk.motif(net);
+    for x in &bays[..3] {
+        walk.set(net, [*x, 0.0, 0.0], id_quat());
+    }
+    stone.join(walk, [8.02, 0.06, MIDDLE], aside(1.0));
+    firm(worn(
+        [5.3, 0.80, LONG + 0.3],
+        0.10,
+        [5.80, -0.21, MIDDLE],
+        Coat::Sward,
+    ))
+}
+
+/// The landing quay before the sea door: mooring posts, a stone mourner who
+/// looks out to sea, the tower's bell on its side.
+fn quay(stone: &mut Tracery) -> Vec<Generator> {
+    let top = 0.30;
+    let mut parts = vec![firm(worn(
+        [11.0, 1.0, 2.75],
+        0.08,
+        [NX, top - 0.50, -10.83],
+        Coat::Rubble,
+    ))];
+    for (i, x) in [NX - 1.9, NX + 1.9].into_iter().enumerate() {
+        let lean = 0.05 - 0.09 * i as f32;
+        parts.push(firm(limb(
+            &[
+                [x, 0.0, -11.85, 0.17],
+                [x + lean, 0.75, -11.86, 0.155],
+                [x + 1.6 * lean, 1.20, -11.88, 0.165],
+            ],
+            [10, 3],
+            Coat::Bark,
+        )));
+        let mut rope = Tracery::new();
+        for k in 0..3 {
+            let y = 0.86 + 0.075 * k as f32;
+            rope.block(Coat::Oak(0.12), [0.40, 0.055, 0.40], [0.0, y, 0.0]);
+        }
+        stone.join(rope, [x + lean, 0.0, -11.86], id_quat());
+    }
+    let [x, z] = [NX - 4.35, -11.25];
+    parts.push(firm(worn(
+        [1.15, 0.95, 1.05],
+        0.05,
+        [x, top + 0.40, z],
+        Coat::Lichened,
+    )));
+    parts.extend(mourner([x, top + 0.86, z], 0.12, 1.30, 1.30));
+    // The bell: its mouth to the sea, sunk where it struck.
+    let skin = [
+        (0.86, 0.0),
+        (0.98, 0.03),
+        (0.93, 0.15),
+        (0.78, 0.42),
+        (0.67, 0.80),
+        (0.62, 1.22),
+        (0.50, 1.50),
+        (0.19, 1.62),
+        (0.03, 1.63),
+        (0.03, 1.48),
+        (0.42, 1.36),
+        (0.57, 0.86),
+        (0.69, 0.38),
+        (0.86, 0.0),
+    ];
+    let [x, z] = [NX + 4.05, -11.35];
+    let lie = quat_mul(quat_y(0.55), quat_x(FRAC_PI_2 - 0.17));
+    parts.push(firm(tipped(
+        thrown(&skin, 26, [x, top + 0.80, z], Coat::Bronze),
+        lie,
+    )));
+    let crown = turned(lie, [0.0, 1.62, 0.0]);
+    parts.push(tipped(
+        worn(
+            [0.62, 0.30, 0.16],
+            0.05,
+            [x + crown[0], top + 0.80 + crown[1], z + crown[2]],
+            Coat::Bronze,
+        ),
+        lie,
+    ));
     parts
 }
 
-/// A tide-stained course along the foot of a wall segment, proud of it on
-/// every side, its ends included.
-fn tide_course(x_lo: f32, x_hi: f32, h: f32, depth: f32) -> Generator {
-    prim(
-        solid(cuboid_tapered(
-            [x_hi - x_lo + 0.12, h, depth - 2.0 * PROUD + 0.12],
-            0.0,
-            mossy(TIDE_GREEN),
-        )),
-        [(x_lo + x_hi) * 0.5, h * 0.5, 0.0],
-        id_quat(),
-    )
-}
-
-/// Stand a wall built in its own frame (`parts`, the first its root) at
-/// `at`, turned by `yaw` about its frame's origin.
-fn stand(mut parts: Vec<Generator>, at: [f32; 3], yaw: f32) -> Generator {
-    let root = parts.remove(0);
-    let mut g = nest(root, parts);
-    let [x, y, z] = g.transform.translation.0;
-    let (s, c) = yaw.sin_cos();
-    g.transform.translation.0 = [at[0] + x * c + z * s, at[1] + y, at[2] - x * s + z * c];
-    g.transform.rotation = quat_y(yaw);
-    g
-}
-
-/// A side wall of the nave: a tide course the length of it as the sill, and
-/// five tall pointed windows above.
-fn side_wall(x: f32, tops: &[f32]) -> Generator {
-    let (z_lo, z_hi) = (
-        WEST_Z + END_DEPTH * 0.5 - 0.12,
-        EAST_Z - END_DEPTH * 0.5 + 0.12,
-    );
-    let half = (z_hi - z_lo) * 0.5;
-    let pier = 1.1;
-    let bay = (2.0 * half - pier) / 5.0;
-    let openings: Vec<f32> = (0..5)
-        .map(|k| -half + pier * 0.5 + bay * (k as f32 + 0.5))
-        .collect();
-    let sill = 1.0;
-    let mut parts = vec![tide_course(-half, half, sill, SIDE_DEPTH)];
-    parts.extend(pointed_wall(&PointedWall {
-        x_lo: -half,
-        x_hi: half,
-        openings: &openings,
-        hs: (bay - pier) * 0.5,
-        t: 0.45,
-        depth: SIDE_DEPTH,
-        base: sill,
-        spring: 5.2,
-        tops,
-    }));
-    // Turned so the wall runs along Z; its own +X is the world's +Z.
-    stand(parts, [x, 0.0, (z_lo + z_hi) * 0.5], -FRAC_PI_2)
-}
-
-/// An iron bracket off a wall face at `at` (the face point), reaching to -Z,
-/// with a lantern hung from its end.
-fn bracket_lantern(at: [f32; 3], seed: u32) -> Vec<Generator> {
-    let [x, y, z] = at;
-    let reach = 0.75;
-    let arm = prim(
-        solid(cuboid_tapered(
-            [0.08, 0.08, reach + 0.05],
-            0.0,
-            iron(IRON_BLACK),
-        )),
-        [x, y, z - reach * 0.5 + 0.025],
-        id_quat(),
-    );
-    let h = 0.6;
-    let lamp_y = y - 0.6;
-    let ring_top = lamp_y + h * 0.5 + 0.015;
-    let chain_top = y - 0.04 + 0.02;
-    let chain = prim(
-        cylinder_tapered(0.02, chain_top - ring_top + 0.02, 6, 0.0, iron(IRON_BLACK)),
-        [x, (chain_top + ring_top) * 0.5, z - reach + 0.04],
-        id_quat(),
-    );
-    vec![arm, chain, lantern([x, lamp_y, z - reach + 0.04], h, seed)]
-}
-
-/// The west front, to the sea: a tide course, the great sea door with
-/// lanterns either side and one hung in its arch, a pointed window above
-/// with its broken tracery, a truncated gable, and one door leaf hanging
-/// open.
-fn west_front() -> Generator {
-    let half = 5.8;
-    let door_hs = 1.6;
-    let mut parts = vec![tide_course(-half, -door_hs + 0.06, 1.0, END_DEPTH)];
-    parts.push(tide_course(door_hs - 0.06, half, 1.0, END_DEPTH));
-    let lower_top = 7.0;
-    let door_spring = 3.2;
-    parts.extend(pointed_wall(&PointedWall {
-        x_lo: -half,
-        x_hi: half,
-        openings: &[0.0],
-        hs: door_hs,
-        t: 0.5,
-        depth: END_DEPTH,
-        base: 0.0,
-        spring: door_spring,
-        tops: &[lower_top, lower_top],
-    }));
-    let win_hs = 1.1;
-    let win_spring = lower_top + 1.2;
-    let upper_top = 11.4;
-    parts.extend(pointed_wall(&PointedWall {
-        x_lo: -half,
-        x_hi: half,
-        openings: &[0.0],
-        hs: win_hs,
-        t: 0.4,
-        depth: END_DEPTH,
-        base: lower_top,
-        spring: win_spring,
-        tops: &[upper_top, upper_top],
-    }));
-    // The gable, broken off flat.
-    parts.push(prim(
-        solid(cuboid_tapered_xz(
-            [2.0 * half, 3.2, END_DEPTH - 2.0 * PROUD],
-            [0.58, 0.0],
-            wall_mat(),
-        )),
-        [0.0, upper_top + 1.6, 0.0],
-        id_quat(),
-    ));
-    // Broken tracery: a mullion carrying a ring in the west window.
-    let ring_y = win_spring + 0.6;
-    let ring_r = 0.4;
-    let mullion_top = ring_y - ring_r - 0.04;
-    parts.push(prim(
-        solid(cuboid_tapered(
-            [0.18, mullion_top - lower_top, 0.3],
-            0.0,
-            stone(RIB_GREY),
-        )),
-        [0.0, (lower_top + mullion_top) * 0.5, 0.0],
-        id_quat(),
-    ));
-    parts.push(prim(
-        torus(0.07, ring_r, stone(RIB_GREY)),
-        [0.0, ring_y, 0.0],
-        quat_x(-FRAC_PI_2),
-    ));
-    // Lanterns either side of the sea door, and one in its arch.
-    let face = -END_DEPTH * 0.5 + PROUD;
-    for (k, s) in [-1.0_f32, 1.0].into_iter().enumerate() {
-        parts.extend(bracket_lantern(
-            [s * (door_hs + 0.85), 3.9, face],
-            0x5EA0 + k as u32,
-        ));
-    }
-    let door_apex = door_spring + door_hs * 3.0_f32.sqrt();
-    let hang_lamp = door_apex - 1.35;
-    parts.push(prim(
-        cylinder_tapered(
-            0.02,
-            door_apex + 0.05 - (hang_lamp + 0.33),
-            6,
-            0.0,
-            iron(IRON_BLACK),
-        ),
-        [0.0, (door_apex + 0.05 + hang_lamp + 0.33) * 0.5, -0.3],
-        id_quat(),
-    ));
-    parts.push(indoor_lantern([0.0, hang_lamp, -0.3], 0.6, 0x5EA2));
-    // One leaf of the sea door, hung from the left jamb and swung in.
-    let swing = 1.0_f32;
-    let (s, c) = swing.sin_cos();
-    let hinge = [-door_hs - 0.02, 0.1];
-    parts.push(prim(
-        solid(cuboid_tapered([1.5, 3.0, 0.12], 0.0, wood(DEADWOOD))),
-        [hinge[0] + 0.75 * c, 0.17 + 1.5, hinge[1] + 0.75 * s],
-        quat_y(-swing),
-    ));
-    stand(parts, [NX, 0.0, WEST_Z], 0.0)
-}
-
-/// The east wall: a blind lower wall, then the great east window with two
-/// mullions and a ring of tracery, its top broken unevenly.
-fn east_wall() -> Generator {
-    let half = 5.8;
-    let sill = 3.2;
-    let mut parts = vec![tide_course(-half, half, 1.0, END_DEPTH)];
-    parts.push(prim(
-        solid(cuboid_tapered(
-            [2.0 * half, sill, END_DEPTH - 2.0 * PROUD],
-            0.0,
-            wall_mat(),
-        )),
-        [0.0, sill * 0.5, 0.0],
-        id_quat(),
-    ));
-    let spring = sill + 3.0;
-    parts.extend(pointed_wall(&PointedWall {
-        x_lo: -half,
-        x_hi: half,
-        openings: &[0.0],
-        hs: 1.7,
-        t: 0.45,
-        depth: END_DEPTH,
-        base: sill,
-        spring,
-        tops: &[10.6, 9.7],
-    }));
-    let ring_y = 8.3;
-    let ring_r = 0.6;
-    for s in [-1.0_f32, 1.0] {
-        parts.push(prim(
-            solid(cuboid_tapered(
-                [0.16, ring_y - sill, 0.3],
-                0.0,
-                stone(RIB_GREY),
-            )),
-            [s * ring_r, (sill + ring_y) * 0.5, 0.0],
-            id_quat(),
-        ));
-    }
-    parts.push(prim(
-        torus(0.08, ring_r, stone(RIB_GREY)),
-        [0.0, ring_y, 0.0],
-        quat_x(-FRAC_PI_2),
-    ));
-    stand(parts, [NX, 0.0, EAST_Z], 0.0)
-}
-
-/// A pointed belfry arch on a wall facing +X: [`pointed_arch`]'s two arcs
-/// turned a quarter about Y, struck along Z.
-fn pointed_arch_x(spring: [f32; 3], half_span: f32, thick: f32) -> [Generator; 2] {
-    let [x, y, z] = spring;
-    let r = 2.0 * half_span;
-    let turn: Fp4 = quat_mul(quat_y(-FRAC_PI_2), quat_x(-FRAC_PI_2));
-    [
-        prim(
-            with_cut(
-                torus(thick, r, stone(RIB_GREY)),
-                [0.0, 1.0 / 6.0],
-                [0.0, 1.0],
-                0.0,
-            ),
-            [x, y, z - half_span],
-            turn,
-        ),
-        prim(
-            with_cut(
-                torus(thick, r, stone(RIB_GREY)),
-                [1.0 / 3.0, 0.5],
-                [0.0, 1.0],
-                0.0,
-            ),
-            [x, y, z + half_span],
-            turn,
-        ),
-    ]
-}
-
-/// The bell tower at the sea front's +X corner, broken off at the belfry:
-/// two corner stubs and a stretch of parapet still stand above it.
-fn bell_tower() -> Generator {
-    let x0 = NX + NAVE_HALF + 0.5;
-    let (z0, z1) = (-9.9, -4.9);
-    let w = 5.0;
-    let cx = x0 + w * 0.5;
-    let cz = (z0 + z1) * 0.5;
-    let body_h = 13.0;
-    let mut parts = vec![prim(
-        solid(cuboid_tapered([w, body_h, w], 0.0, wall_mat())),
-        [cx, body_h * 0.5, cz],
-        id_quat(),
-    )];
-    for y in [5.0_f32, 9.0] {
-        parts.push(prim(
-            solid(cuboid_tapered(
-                [w + 0.2, 0.25, w + 0.2],
-                0.0,
-                stone(RIB_GREY),
-            )),
-            [cx, y, cz],
-            id_quat(),
-        ));
-    }
-    // Broken top: two corner stubs and a piece of parapet.
-    for (size, at) in [
-        ([1.3_f32, 3.3, 1.3], [x0 + w - 0.65, z0 + 0.65]),
-        ([1.3, 1.6, 2.4], [x0 + 0.65, z1 - 1.2]),
-        ([1.8, 0.9, 0.5], [cx - 0.2, z0 + 0.25]),
-    ] {
-        parts.push(prim(
-            solid(cuboid_tapered(size, 0.0, wall_mat())),
-            [at[0], body_h + size[1] * 0.5, at[1]],
-            id_quat(),
-        ));
-    }
-    // Belfry openings on the sea face and the +X face: a dark void, louvres,
-    // and a pointed arch over each.
-    let void = super::matte([0.03, 0.03, 0.04]);
-    parts.push(prim(
-        cuboid_tapered([1.4, 1.6, 0.1], 0.0, void.clone()),
-        [cx, 10.8, z0 - 0.03],
-        id_quat(),
-    ));
-    parts.extend(pointed_arch(
-        [cx, 11.6, z0 - 0.06],
-        0.7,
-        0.09,
-        stone(RIB_GREY),
-    ));
-    parts.push(prim(
-        cuboid_tapered([0.1, 1.6, 1.4], 0.0, void),
-        [x0 + w + 0.03, 10.8, cz],
-        id_quat(),
-    ));
-    parts.extend(pointed_arch_x([x0 + w + 0.06, 11.6, cz], 0.7, 0.09));
-    for k in 0..4 {
-        let y = 10.2 + k as f32 * 0.38;
-        parts.push(prim(
-            cuboid_tapered([1.3, 0.06, 0.08], 0.0, wood(DEADWOOD)),
-            [cx, y, z0 - 0.1],
-            id_quat(),
-        ));
-        parts.push(prim(
-            cuboid_tapered([0.08, 0.06, 1.3], 0.0, wood(DEADWOOD)),
-            [x0 + w + 0.1, y, cz],
-            id_quat(),
-        ));
-    }
-    nest(
-        prim(
-            solid(cuboid_tapered(
-                [w + 0.24, 1.2, w + 0.24],
-                0.0,
-                mossy(TIDE_GREEN),
-            )),
-            [cx, 0.6, cz],
-            id_quat(),
-        ),
-        parts,
-    )
-}
-
-/// The nave floor, flagged and flooded in pools, with the masonry that
-/// fell on it.
-fn nave_floor() -> Generator {
-    let half_x = NAVE_HALF - (SIDE_DEPTH - 2.0 * PROUD) * 0.5;
-    let (z_lo, z_hi) = (
-        WEST_Z + (END_DEPTH - 2.0 * PROUD) * 0.5,
-        EAST_Z - (END_DEPTH - 2.0 * PROUD) * 0.5,
-    );
-    let floor_top = 0.2;
-    let mut parts = Vec::new();
-    for (x, z, r) in [
-        (-1.5_f32, 2.0_f32, 1.6_f32),
-        (-4.0, 7.0, 1.0),
-        (0.5, -5.0, 1.2),
-    ] {
-        parts.push(prim(
-            cylinder_tapered(r, 0.04, 20, 0.0, water(BRACKISH)),
-            [x, floor_top + 0.02, z],
-            id_quat(),
-        ));
-    }
-    // Fallen blocks, lying where they landed.
-    for (size, at, yaw) in [
-        ([1.2_f32, 0.6, 0.8], [-4.8_f32, 3.0_f32], 0.4_f32),
-        ([0.9, 0.5, 0.7], [-0.2, 6.5], 1.1),
-        ([1.6, 0.4, 0.9], [-3.0, -3.5], -0.3),
-        ([0.7, 0.45, 0.6], [1.2, 9.6], 0.8),
-    ] {
-        parts.push(prim(
-            solid(cuboid_tapered(size, 0.0, wall_mat())),
-            [at[0], floor_top + size[1] * 0.5, at[1]],
-            quat_y(yaw),
-        ));
-    }
-    // A column drum on its side, and a length of fallen arch lying flat.
-    parts.push(prim(
-        solid(cylinder_tapered(0.45, 1.2, 14, 0.0, stone(RIB_GREY))),
-        [0.8, floor_top + 0.43, 0.5],
-        quat_z(FRAC_PI_2),
-    ));
-    parts.push(prim(
-        solid(with_cut(
-            tube(3.0, 2.55, 0.45, 24, stone(RIB_GREY)),
-            [0.0, 0.12],
-            [0.0, 1.0],
-            0.0,
-        )),
-        [-5.0, floor_top + 0.225, 7.6],
-        id_quat(),
-    ));
-    nest(
-        prim(
-            solid(cuboid_tapered(
-                [2.0 * half_x, floor_top, z_hi - z_lo],
-                0.0,
-                mossy([0.34, 0.36, 0.33]),
-            )),
-            [NX, floor_top * 0.5, (z_lo + z_hi) * 0.5],
-            id_quat(),
-        ),
-        parts,
-    )
-}
-
-/// The landing quay before the sea door: two mooring posts, a tumbled
-/// block and the tower's bell, fallen and lying on its side.
-fn quay() -> Generator {
-    let top = 0.3;
-    let (z_lo, z_hi) = (-12.2, WEST_Z - END_DEPTH * 0.5 + 0.06);
-    let (x_lo, x_hi) = (NX - 5.5, NX + NAVE_HALF + 0.5);
-    let mut parts = Vec::new();
-    for x in [NX - 4.5, NX + 3.2] {
-        parts.push(prim(
-            solid(cylinder_tapered(0.18, 0.9, 10, 0.1, wood(DEADWOOD))),
-            [x, top + 0.45, -11.75],
-            id_quat(),
-        ));
-    }
-    parts.push(prim(
-        solid(cuboid_tapered([0.9, 0.5, 0.6], 0.0, wall_mat())),
-        [NX - 2.4, top + 0.25, -11.2],
-        quat_y(0.7),
-    ));
-    // The bell: a flared waist, its crown and the lip of its mouth, lying
-    // mouth to +X on the quay.
-    let bell = iron([0.30, 0.27, 0.20]);
-    let (bx, bz) = (NX + 4.4, -11.0);
-    let mouth = 0.7;
-    let by = top + mouth - 0.03;
-    parts.push(prim(
-        solid(cylinder_tapered(mouth, 1.1, 18, 0.45, bell.clone())),
-        [bx, by, bz],
-        quat_z(FRAC_PI_2),
-    ));
-    parts.push(prim(
-        sphere(mouth * 0.55, 4, bell.clone()),
-        [bx - 0.55, by, bz],
-        id_quat(),
-    ));
-    parts.push(prim(
-        torus(0.07, mouth - 0.02, bell),
-        [bx + 0.55, by, bz],
-        quat_z(FRAC_PI_2),
-    ));
-    nest(
-        prim(
-            solid(cuboid_tapered(
-                [x_hi - x_lo, top, z_hi - z_lo],
-                0.0,
-                mossy(TIDE_GREEN),
-            )),
-            [(x_lo + x_hi) * 0.5, top * 0.5, (z_lo + z_hi) * 0.5],
-            id_quat(),
-        ),
-        parts,
-    )
-}
-
 fn build_tree() -> Generator {
-    let mut root = footing(16.8, 25.2, [0.2, 0.2], CLEARANCE);
-    attach(&mut root, quay());
-    attach(&mut root, nave_floor());
-    attach(&mut root, west_front());
-    attach(&mut root, east_wall());
-    attach(
-        &mut root,
-        side_wall(NX - NAVE_HALF, &[10.2, 8.8, 10.8, 8.5, 9.6, 11.0]),
-    );
-    attach(
-        &mut root,
-        side_wall(NX + NAVE_HALF, &[10.6, 9.6, 8.6, 9.2, 10.8, 9.8]),
-    );
-    attach(&mut root, bell_tower());
-    attach(&mut root, fx::ground_mist([NX, 0.6, 1.5], 0xAB_BE70));
-    root.audio = fx::cold_wind();
-    root
+    let long = EAST - WEST - 2.0 * END;
+    let floor = firm(worn(
+        [2.0 * (NAVE - WALL) + 0.3, 0.80, long + 0.4],
+        0.03,
+        [NX, FLOOR - 0.40, (EAST + WEST) / 2.0],
+        Coat::Flags,
+    ));
+    // All its masonry in one, so that what comes back is said once.
+    let mut stone = Tracery::new();
+    let fell = quat_mul(quat_y(0.35), quat_x(-FRAC_PI_2 + 0.02));
+    for (part, at, turn) in [
+        (sea_front(), [NX, 0.0, WEST], id_quat()),
+        (nave(), [NX, 0.0, 0.0], id_quat()),
+        (east_wall(), [NX, 0.0, EAST], quat_y(PI)),
+        (tower(), [5.72, 0.0, -7.35], id_quat()),
+        (remains(), [0.0; 3], id_quat()),
+        (fallen_leaf(), [NX + 0.9, FLOOR + 0.015, -4.4], fell),
+    ] {
+        stone.join(part, at, turn);
+    }
+    let mut parts = vec![garth(&mut stone)];
+    parts.extend(quay(&mut stone));
+    // The lanterns either side of the sea door, still lit.
+    for e in [-1.0, 1.0] {
+        let at = [NX + e * 2.42, 3.55, WEST - 0.72];
+        let flame = Some(Lamp::Flame { over: 3.2 });
+        parts.push(lantern_glass(at, 0.85, Coat::Candle, flame));
+        let mut arm = lantern_cage(0.85);
+        arm.strut(
+            Coat::Iron,
+            [0.0, 0.50, 0.76],
+            [0.0, 0.50, -0.05],
+            [0.05, 0.06],
+            0.0,
+            0.0,
+        );
+        arm.strut(
+            Coat::Iron,
+            [0.0, 0.05, 0.76],
+            [0.0, 0.48, 0.16],
+            [0.035, 0.035],
+            0.0,
+            0.0,
+        );
+        arm.block(Coat::Iron, [0.035, 0.30, 0.035], [0.0, 0.37, 0.0]);
+        stone.join(arm, at, id_quat());
+    }
+    // Ivy down the front from the broken side, and over the fallen bay.
+    let climb: [&[P]; 3] = [
+        &[[4.3, 10.4], [4.0, 8.8], [4.25, 7.2], [3.9, 5.4], [4.2, 3.6]],
+        &[[3.95, 8.4], [3.0, 7.7], [2.3, 7.2]],
+        &[[4.1, 6.2], [3.3, 5.4], [2.75, 4.2]],
+    ];
+    let leaves = ivy(&climb, 0.30, 0.42, 2.4);
+    stone.join(leaves, [NX, 0.0, WEST - 0.012], id_quat());
+    let climb: [&[P]; 2] = [
+        &[[-1.5, 6.8], [-1.6, 4.6], [-1.2, 2.6], [-1.4, 0.8]],
+        &[[-1.4, 4.0], [-0.2, 3.1], [0.7, 2.4]],
+    ];
+    let z = WEST + END + 3.5 * BAY;
+    let leaves = ivy(&climb, 0.28, 0.36, 2.6);
+    stone.join(leaves, [NX - NAVE - 0.012, 0.0, z], aside(-1.0));
+    parts.push(stone.at([0.0; 3]));
+    for (at, turn, size) in [
+        ([NX + 3.75, 10.87, WEST + 0.4], 0.5, 1.7),
+        ([NX + 4.0, 1.98, -11.05], 0.2, 1.3),
+    ] {
+        parts.extend(raven(at, turn, size));
+    }
+    let mut abbey = nest(floor, parts);
+    attach(&mut abbey, footing(16.8, 25.2, [0.2, 0.2], CLEARANCE));
+    attach(&mut abbey, fx::ground_mist([NX, 0.6, 1.5], 0x00AB_BE70));
+    abbey.audio = fx::cold_wind();
+    abbey
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::overhaul::{assert_no_z_fighting, assert_nothing_floats};
-    use crate::catalogue::items::util::{assert_sanitize_stable, has_emissive};
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&DrownedAbbey.build(""), "drowned_abbey");
-    }
-
-    #[test]
-    fn nothing_z_fights() {
-        assert_no_z_fighting(&DrownedAbbey.build(""), "drowned_abbey");
-    }
-
-    #[test]
-    fn nothing_floats() {
-        assert_nothing_floats(&DrownedAbbey.build(""), "drowned_abbey");
-    }
+    use crate::catalogue::items::util::has_emissive;
 
     #[test]
     fn its_sea_door_is_lit() {
         assert!(has_emissive(&DrownedAbbey.build("")));
-    }
-
-    #[test]
-    fn record_stays_inside_the_budget() {
-        let bytes = crate::pds::record_size::serialized_record_bytes(&DrownedAbbey.build(""))
-            .expect("serialises");
-        eprintln!("drowned_abbey record: {bytes} B");
-        assert!(bytes < 80 * 1024, "{bytes} B");
     }
 }

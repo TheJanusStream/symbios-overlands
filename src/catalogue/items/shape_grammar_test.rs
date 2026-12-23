@@ -110,8 +110,8 @@ pub(super) fn assert_grammar_parses_and_derives(kind: GeneratorKind, entry_name:
     );
 }
 
-/// Every `GeneratorKind::Shape` node in the catalogue must sit with its own
-/// origin at the entry's grade (world `y == 0`).
+/// The grammars of `built` that stand below its grade (world `y == 0`), with
+/// how far each does.
 ///
 /// A shape grammar always builds **upward** from its own `y = 0`, so the
 /// node's world Y is the building's floor level. [`util::footing`] returns
@@ -121,24 +121,27 @@ pub(super) fn assert_grammar_parses_and_derives(kind: GeneratorKind, entry_name:
 /// offset and sink the whole building - leaving the plinth standing proud
 /// around its base. [`util::attach`] rebases out of the root's frame and
 /// is the correct way to hang it.
+///
+/// A piece may carry grammars above its grade: what is carved, laid or bound
+/// on it (`util::bind`, #972) hangs where it belongs. And what nobody can
+/// walk into - a tuft, a stone's edge - may be sunk in the ground, as may
+/// blocks bound into one mass, which hang at the lowest one's middle.
 #[cfg(test)]
-pub(super) fn assert_shape_nodes_stand_at_grade(built: &crate::pds::Generator, entry_name: &str) {
-    fn walk(node: &crate::pds::Generator, world_y: f32, entry_name: &str, found: &mut usize) {
+pub(super) fn sunk_shape_nodes(built: &crate::pds::Generator) -> Vec<f32> {
+    fn walk(node: &crate::pds::Generator, world_y: f32, sunk: &mut Vec<f32>) {
         let y = world_y + node.transform.translation.0[1];
-        if matches!(node.kind, GeneratorKind::Shape { .. }) {
-            *found += 1;
-            assert!(
-                y.abs() < 1e-3,
-                "{entry_name}: shape grammar sits at world y = {y:.3}, not grade - \
-                 the building is sunk into (or floating above) its foundation. \
-                 Hang it with util::attach, not root.children.push"
-            );
+        if let GeneratorKind::Shape { solid_meshes, .. } = &node.kind
+            && solid_meshes[..] != ["None"]
+            && solid_meshes[..] != super::util::BOUND_WALLS
+            && y < -1e-3
+        {
+            sunk.push(y);
         }
         for child in &node.children {
-            walk(child, y, entry_name, found);
+            walk(child, y, sunk);
         }
     }
-    let mut found = 0;
-    walk(built, 0.0, entry_name, &mut found);
-    assert!(found > 0, "{entry_name}: no Shape node found to check");
+    let mut sunk = Vec::new();
+    walk(built, 0.0, &mut sunk);
+    sunk
 }

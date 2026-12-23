@@ -1,0 +1,12 @@
+// What only the buildings of one or two storeys have, read after
+// street_roofs.cga: the prow, and a screen of breeze blocks in the garden.
+
+// the prow: one broad low gable to the street, its front all glass between white bars, its beams showing
+Prow(h, w, d, o) --> ProwT(h + 0.1, w, d, o, 0.34, w / 2)
+ProwT(h, w, d, o, s, c) --> Split(Z) { ~1: V(-o, h - s * o, c + 0.04, h + s * c, -d - 0.75, d + 2) | ~1: V(c - 0.04, h + s * c, w + o, h - s * o, -d - 0.76, d + 2.02)
+    | ~1: Tri(0.01, h - 0.12, -0.05, w - 0.02, 0.12 + s * c, 0.5) | ~1: Tri(0.01, h - 0.12, 0.05 - d, w - 0.02, 0.12 + s * c, 0.5)
+    | ~1: FB(c, h, s * c) | ~1: FB(c * 0.5, h, s * c * 0.5) | ~1: FB(c * 1.5, h, s * c * 0.5) | ~1: BW(c - 0.06, h - 0.13, -0.01 - d, 0.12, 0.13 + s * c, 0.1)
+    | ~1: BT(c - 0.1, h + s * c - 0.32, -0.3, 0.2, 0.34, 1.42) | ~1: BT(0.1, h - 0.28, -0.3, 0.16, 0.32, 1.3) | ~1: BT(w - 0.26, h - 0.28, -0.3, 0.16, 0.32, 1.3) }
+// a free-standing screen w by h, its foot at (x, z)
+Scr(x, z, w, h) --> Split(Z) { ~1: BW(x - 0.08, 0.02, z - 0.1, w + 0.16, 0.42, 0.2) | ~1: BW(x - 0.08, h + 0.4, z - 0.1, w + 0.16, 0.1, 0.2) | ~1: ScrS(x, z, w, h) }
+ScrS(x, z, w, h) --> Translate(x, 0.42, z) Size(w, h, 0) Screen

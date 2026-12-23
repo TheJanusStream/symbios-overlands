@@ -1,24 +1,21 @@
-//! Torii Gateway - the Feudal-Japan bespoke social gateway (#757), the
-//! themed replacement for the neutral placeholder arch. A vermilion torii
-//! read as a walk-through: two lacquered pillars on stone footings carry a
-//! pierced nuki tie beam and the upswept Myōjin crown (shimaki + kasagi),
-//! with a shrine plaque on the hero face and warm paper lanterns lighting
-//! the threshold.
+//! Torii gateway - the Feudal-Japan theme's own gate (#972). A vermilion
+//! gate on four side posts, black at the jambs, its lintel swept up under a
+//! ridge of indigo tiles; an old wisteria climbs one pillar and lets its
+//! blossom hang from the beams' ends; two paper lanterns light the way.
 //!
-//! The only functional element is the single [`GeneratorKind::Gateway`]
-//! zone centred in the opening - walking into it opens the destination
-//! picker of the room owner's mutual follows. Everything else frames that
-//! zone so it reads as a sacred threshold you pass through.
+//! The veil's edges lie in the jambs, the tie beam and the sill.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, cylinder_tapered, footing, glow, id_quat, prim, quat_z, solid,
+    bind, boss, drum, firm, footing, id_quat, limb, nest, prim, quat_z, slab, tipped,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Generator, GeneratorKind};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{LACQUER_RED, LANTERN_GLOW, STONE_GREY, TIMBER_DARK, lacquer, stone, timber};
+use super::coats::Coat;
+use super::garden::{head, iris, paper_lantern, racemes, rock};
+use super::joinery::{Mon, column, straw_rope};
+use super::roofs::{bar, course};
 
 pub struct FeudalJapanGateway;
 
@@ -30,7 +27,7 @@ impl CatalogueEntry for FeudalJapanGateway {
         "Torii Gateway"
     }
     fn description(&self) -> &'static str {
-        "Vermilion torii threshold whose lantern-lit span opens the way to the owner's mutual follows."
+        "Vermilion torii with a tiled, upswept lintel, wisteria on its beams, paper lanterns beside the way."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Gateway
@@ -50,181 +47,241 @@ impl CatalogueEntry for FeudalJapanGateway {
     }
 }
 
+/// Half the way between the pillars' middles, and the top of the sill.
+const PILLAR: f32 = 1.80;
+const SILL: f32 = 0.34;
+/// Half the opening between the jambs, and the underside of the tie beam.
+const OPEN: f32 = 1.38;
+const BEAM: f32 = 3.50;
+/// The height of the lintel's line in the middle, and half the length of its
+/// red beam.
+const TOP: f32 = 4.95;
+const LINTEL: f32 = 2.72;
+
 fn build_tree() -> Generator {
-    let span = 1.7_f32; // half the pillar spacing - inner faces bracket a ~2.6 m opening
-    let pillar_r = 0.3_f32;
-    let pillar_h = 4.6_f32;
-    let base_top = 0.4_f32; // top of the stone footing strip the pillars stand on
-    let nuki_y = base_top + pillar_h * 0.72; // pierced tie beam height
-    let top = base_top + pillar_h; // pillar tops / crown springing line
-
-    // Slightly darkened lacquer for the crown, so the kasagi reads apart from
-    // the pillars.
-    let crown_mat = || {
-        lacquer([
-            LACQUER_RED[0] * 0.85,
-            LACQUER_RED[1] * 0.85,
-            LACQUER_RED[2] * 0.85,
-        ])
+    let root = firm(slab(
+        [5.1, 0.40, 2.7],
+        [0.0, SILL - 0.20, 0.0],
+        Coat::Blocks,
+    ));
+    let mut parts = vec![footing(5.0, 2.6, [0.0, 0.0], 3.5)];
+    let mut plain = Vec::new();
+    let red = Coat::Vermilion;
+    // Where the curved beam's underside lies over a pillar, and how steeply:
+    // the pillars reach up to it and carry it.
+    let t = PILLAR / LINTEL;
+    let seat = TOP + 0.50 * t.powf(2.4) + 0.13 - 0.15;
+    let slope = (0.50 * 2.4 * t.powf(1.4) / LINTEL).atan();
+    for e in [-1.0, 1.0] {
+        let x = e * PILLAR;
+        parts.push(firm(boss(
+            [0.50, 0.22, 0.50],
+            [7, 16],
+            [x, SILL, 0.0],
+            Coat::White,
+        )));
+        parts.push(column([x, 0.0], [SILL, seat - 0.04], 0.27, red));
+        parts.push(drum(0.30, 0.66, 16, [x, SILL + 0.45, 0.0], Coat::Black));
+        parts.push(tipped(
+            drum(0.32, 0.13, 16, [x, seat - 0.045, 0.0], Coat::Black),
+            quat_z(e * slope),
+        ));
+        parts.push(drum(0.292, 0.07, 16, [x, SILL + 0.85, 0.0], Coat::Gold));
+        // The jamb the veil's edge lies in.
+        parts.push(firm(slab(
+            [0.28, BEAM - SILL + 0.1, 0.50],
+            [e * (OPEN + 0.14), (BEAM + SILL) / 2.0, 0.0],
+            Coat::Black,
+        )));
+        for y in [SILL + 0.35, BEAM - 0.35] {
+            plain.push(slab(
+                [0.30, 0.10, 0.52],
+                [e * (OPEN + 0.14), y, 0.0],
+                Coat::Gold,
+            ));
+        }
+        // Two short posts before and behind steady each pillar.
+        for f in [-1.0, 1.0] {
+            let z = f * 0.98;
+            parts.push(column([x, z], [SILL - 0.1, 2.55], 0.13, red));
+            parts.push(drum(0.155, 0.40, 12, [x, SILL + 0.18, z], Coat::Black));
+            plain.push(slab([0.44, 0.10, 0.44], [x, 2.57, z], Coat::Tile));
+            plain.push(slab([0.28, 0.08, 0.28], [x, 2.65, z], Coat::Rib));
+        }
+        for y in [1.12, 2.16] {
+            plain.push(slab([0.13, 0.19, 2.42], [x, y, 0.0], red));
+            for f in [-1.0, 1.0] {
+                plain.push(slab([0.10, 0.15, 0.03], [x, y, f * 1.215], Coat::White));
+            }
+        }
+        plain.push(slab(
+            [0.03, 0.27, 0.20],
+            [e * 2.475, BEAM + 0.17, 0.0],
+            Coat::Gold,
+        ));
+    }
+    // The tie beam over the opening.
+    parts.push(firm(slab([4.92, 0.34, 0.48], [0.0, BEAM + 0.17, 0.0], red)));
+    // The lintel: red beam, red board, a small roof of tiles along it.
+    let line = |half: f32| -> Vec<[f32; 3]> {
+        (0..=12)
+            .map(|k| k as f32 / 6.0 - 1.0)
+            .map(|t| [half * t, TOP + 0.50 * t.abs().powf(2.4), 0.0])
+            .collect()
     };
-
-    // Stone footing strip - the FLAT-BASE ROOT (never tilt a root: every
-    // child would spin with it).
-    let mut prims = vec![prim(
-        solid(cuboid_tapered(
-            [2.0 * span + 1.4, 0.4, 1.2],
-            0.0,
-            stone(STONE_GREY),
-        )),
-        [0.0, 0.2, 0.0],
-        id_quat(),
-    )];
-    // Buried plinth so a slope-snapped gate shows stone, not daylight.
-    prims.push(footing(2.0 * span + 1.4, 1.2, [0.0, 0.0], 3.5));
-
-    // Two lacquered pillars on stone footings, tapering up.
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.8, 0.5, 0.8], 0.0, stone(STONE_GREY))),
-            [sx * span, base_top + 0.05, 0.0],
-            id_quat(),
-        ));
-        prims.push(prim(
-            solid(cylinder_tapered(
-                pillar_r,
-                pillar_h,
-                12,
-                0.12,
-                lacquer(LACQUER_RED),
-            )),
-            [sx * span, base_top + pillar_h * 0.5, 0.0],
-            id_quat(),
+    plain.extend(course(&line(LINTEL), [0.46, 0.30], 0.13, red));
+    plain.extend(course(&line(2.92), [0.62, 0.20], 0.37, red));
+    plain.extend(course(&line(3.00), [0.98, 0.09], 0.51, Coat::Tile));
+    plain.extend(course(&line(3.00), [0.66, 0.09], 0.60, Coat::Tile));
+    plain.extend(course(&line(3.02), [0.36, 0.05], 0.67, Coat::Mortar));
+    plain.extend(course(&line(3.04), [0.28, 0.12], 0.74, Coat::Rib));
+    for i in 0..19 {
+        let t = (i as f32 - 9.0) / 9.4;
+        let y = TOP + 0.50 * t.abs().powf(2.4);
+        for f in [-1.0, 1.0] {
+            plain.push(bar(
+                [3.0 * t, y + 0.565, f * 0.52],
+                [3.0 * t, y + 0.685, f * 0.16],
+                [0.085, 0.06],
+                Coat::Rib,
+            ));
+        }
+    }
+    for e in [-1.0, 1.0] {
+        let y = TOP + 0.50 * (2.92_f32 / 3.0).powf(2.4);
+        plain.push(bar(
+            [e * 2.86, y + 0.35, 0.0],
+            [e * 2.98, y + 0.38, 0.0],
+            [0.50, 0.14],
+            Coat::Gold,
         ));
     }
-
-    // Nuki tie beam pierced through the pillars.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [2.0 * span + 0.8, 0.42, 0.55],
-            0.0,
-            lacquer(LACQUER_RED),
-        )),
-        [0.0, nuki_y, 0.0],
-        id_quat(),
-    ));
-
-    // Shimaki (lower crown beam) hugging the pillar tops.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [2.0 * span + 1.2, 0.5, 0.7],
-            0.0,
-            lacquer(LACQUER_RED),
-        )),
-        [0.0, top + 0.25, 0.0],
-        id_quat(),
-    ));
-    // Central kasagi crown beam.
-    let kasagi_w = 2.0 * span + 0.6;
-    let kasagi_y = top + 0.78;
-    prims.push(prim(
-        solid(cuboid_tapered([kasagi_w, 0.55, 0.95], 0.0, crown_mat())),
-        [0.0, kasagi_y, 0.0],
-        id_quat(),
-    ));
-    // Two upswept tips angling out and up from the crown ends - the Myōjin
-    // curve that names the gate.
-    let tip_len = 1.5_f32;
-    let phi = 0.32_f32;
-    let dx = kasagi_w * 0.5 + tip_len * 0.5 * phi.cos();
-    let dy = tip_len * 0.5 * phi.sin();
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered([tip_len, 0.5, 0.9], 0.2, crown_mat())),
-            [sx * dx, kasagi_y + dy, 0.0],
-            quat_z(sx * phi),
-        ));
+    // The tablet: the moon on indigo, framed in gold.
+    plain.push(slab([0.30, 1.1, 0.22], [0.0, 4.38, 0.0], red));
+    for f in [-1.0_f32, 1.0] {
+        plain.push(slab([0.72, 0.84, 0.07], [0.0, 4.42, f * 0.16], Coat::Gold));
+        plain.push(slab([0.60, 0.72, 0.08], [0.0, 4.42, f * 0.167], Coat::Tile));
     }
-
-    // Gakuzuka strut carrying the shrine plaque, between nuki and shimaki.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [0.45, top - nuki_y - 0.2, 0.25],
-            0.0,
-            timber(TIMBER_DARK),
-        )),
-        [0.0, (nuki_y + top) * 0.5, 0.0],
-        id_quat(),
+    plain.extend(Mon::Moon.drawn([0.0, 4.42, -0.213], 0.23, Coat::Gold, Coat::Tile));
+    parts.extend(bind(plain));
+    parts.extend(straw_rope(
+        [-1.56, 4.22, -0.27],
+        [1.56, 4.22, -0.27],
+        [0.24, 0.115],
+        4,
     ));
-    // Shrine plaque (gaku) hung on the strut, facing the hero front (−Z).
-    prims.push(prim(
-        solid(cuboid_tapered([0.85, 0.7, 0.1], 0.0, lacquer(LACQUER_RED))),
-        [0.0, nuki_y + 0.7, -0.28],
-        id_quat(),
+    // The wisteria: up the right pillar, along the beams, and down at both
+    // ends, clear of the way.
+    parts.push(limb(
+        &[
+            [2.32, 0.10, 0.62, 0.105],
+            [2.02, 0.85, 0.30, 0.082],
+            [2.14, 1.65, -0.12, 0.070],
+            [1.78, 2.45, -0.34, 0.062],
+            [2.10, 3.20, -0.22, 0.056],
+            [2.02, 4.05, 0.24, 0.050],
+            [2.40, 4.95, 0.34, 0.040],
+            [2.05, 5.62, 0.10, 0.026],
+        ],
+        [8, 3],
+        Coat::Bark,
     ));
-
-    // Threshold accent: a warm lantern-glow sill spanning the opening just
-    // under the nuki - a thin edge strip, so it runs hotter than a broad face
-    // without blooming white.
-    prims.push(prim(
-        cuboid_tapered([2.6, 0.1, 0.14], 0.0, glow(LANTERN_GLOW, 4.0)),
-        [0.0, nuki_y - 0.34, 0.0],
-        id_quat(),
-    ));
-    // Two hanging paper lanterns flanking the opening on the hero face, each
-    // on a short timber cord. Broad lit lantern bodies stay at low strength so
-    // they read as warm-lit paper, not white orbs.
-    for sx in [-1.0_f32, 1.0] {
-        let lx = sx * (span - 0.5);
-        prims.push(prim(
-            solid(cylinder_tapered(0.02, 0.5, 6, 0.0, timber(TIMBER_DARK))),
-            [lx, nuki_y - 0.45, -0.34],
-            id_quat(),
+    for (k, (x, y, z, wide)) in [
+        (2.55, 5.42, 0.10, 1.25),
+        (1.75, 5.72, 0.12, 0.95),
+        (2.42, 3.86, 0.05, 0.85),
+        (-2.62, 5.62, 0.05, 0.95),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let coat = [Coat::LeafLight, Coat::Leaf][k % 2];
+        parts.push(head([x, y, z], [wide, 0.15], 60 + k, coat));
+    }
+    let mut spots = Vec::new();
+    for i in 0..15 {
+        let j = crate::catalogue::items::util::jitter;
+        let turn = 2.4 * i as f32;
+        let out = 0.50 * ((i as f32 + 0.5) / 15.0).sqrt();
+        spots.push([
+            2.55 + out * turn.cos(),
+            5.36,
+            0.05 + out * turn.sin(),
+            0.80 + 0.22 * j(i, 5),
+        ]);
+        if i < 7 {
+            spots.push([
+                2.45 + 0.7 * out * turn.cos(),
+                3.80,
+                0.7 * out * turn.sin(),
+                0.62 + 0.16 * j(i, 6),
+            ]);
+        }
+        if i < 9 {
+            spots.push([
+                -2.64 + 0.75 * out * turn.cos(),
+                5.55,
+                0.75 * out * turn.sin(),
+                0.70 + 0.2 * j(i, 7),
+            ]);
+        }
+    }
+    parts.extend(racemes(&spots));
+    // A lantern on an arm outside each pillar.
+    for e in [-1.0, 1.0] {
+        let x = e * 2.36;
+        parts.extend(paper_lantern(
+            [x, 2.74, -0.36],
+            [0.20, 0.50],
+            0.70,
+            Some(2.4),
         ));
-        prims.push(lit(
-            prim(
-                cylinder_tapered(0.16, 0.42, 12, 0.1, glow(LANTERN_GLOW, 2.2)),
-                [lx, nuki_y - 0.9, -0.34],
-                id_quat(),
+        parts.extend(bind(vec![
+            bar(
+                [e * 1.9, 3.42, -0.18],
+                [x + e * 0.04, 3.42, -0.38],
+                [0.07, 0.07],
+                red,
             ),
-            Lamp::Flame { over: 2.8 },
-        ));
+            slab([0.05, 0.06, 0.05], [x, 3.42, -0.36], Coat::Gold),
+        ]));
     }
-
-    // The walk-in zone between the pillars: bottom near the footing top,
-    // headroom under the nuki.
-    prims.push(prim(
-        // Fitted to the opening (#1006): the veil spans the mouth and
-        // buries its edges in jamb, lintel and threshold, so no cuboid
-        // edge shows. Measured by `catalogue::items::gateway_fit`.
+    parts.push(rock(
+        [-2.42, SILL, 0.86],
+        [0.30, 0.20, 0.24],
+        0.5,
+        Coat::Granite,
+    ));
+    parts.push(rock(
+        [2.42, SILL, 0.96],
+        [0.34, 0.12, 0.28],
+        1.2,
+        Coat::Moss,
+    ));
+    parts.extend(iris([-2.36, SILL, 0.48], 0.72, 3, 4));
+    // The veil.
+    parts.push(prim(
         GeneratorKind::Gateway {
-            size: Fp3([2.88, 3.24, 0.60]),
+            size: Fp3([2.0 * OPEN + 0.08, BEAM - SILL + 0.08, 0.36]),
         },
-        [0.0, 1.921, 0.0],
+        [0.0, (BEAM + SILL) / 2.0, 0.0],
         id_quat(),
     ));
-
-    assemble(prims)
+    nest(root, parts)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&FeudalJapanGateway.build(""), "feudal_japan_gateway");
-    }
 
     /// The functional zone must survive assembly - a gateway without its
     /// `GeneratorKind::Gateway` child is set-dressing, not a gate.
     #[test]
     fn build_carries_exactly_one_gateway_zone() {
-        let g = FeudalJapanGateway.build("");
         fn count_zones(node: &Generator) -> usize {
             let own = matches!(node.kind, GeneratorKind::Gateway { .. }) as usize;
             own + node.children.iter().map(count_zones).sum::<usize>()
         }
-        assert_eq!(count_zones(&g), 1);
+        assert_eq!(count_zones(&FeudalJapanGateway.build("")), 1);
     }
 }

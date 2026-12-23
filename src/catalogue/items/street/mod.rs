@@ -599,7 +599,7 @@ pub(crate) struct Glazing {
 /// cut away at the mask), a warm room or a dark one behind it, and a shop's
 /// card over a brighter shop. The room is a plain surface lit flat, never
 /// a tinted card: a tint on the card lights the frame too (see
-/// `modern_city::rowhouse_terrace::sash_glass`). Low strengths (#972 lesson
+/// `modern_city::street_metropolis`). Low strengths (#972 lesson
 /// 30): a room is a broad surface.
 ///
 /// A lit room's light is on from dusk to dawn (#1782): by day it is the

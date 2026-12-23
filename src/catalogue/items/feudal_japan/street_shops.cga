@@ -1,0 +1,84 @@
+// What stands on the Edo town's roofs and hangs before its shops, read
+// after street_edo.cga ahead of the own rules of the four street buildings
+// that stand in a row (street_edo.rs, `edo_rules!`).
+
+// -- a roof over a wall's top, w long, its run d and its rise h: a slope with a verge at either
+// end, in the wall's frame; the ridge from the front; the wall under its end, in the side's --
+RoofFront(w, d, h) --> Size(2, 1, 1) Split(X) { 1: Slope(w, Over, d, h) | 1: RoofRidge(w, d, h) }
+RoofRidge(w, d, h) --> Translate(-0.94, 0.02 + h * (1 - 0.52 * Over / d - 0.48 * Over * Over / d / d), Over - d) Ridge(w - 0.12)
+RoofEnd(d, h) --> Translate(0, -0.03, -0.05) Size(scope.x, h * (1 - 0.52 * Over / d - 0.48 * Over * Over / d / d) + 0.05, 0)
+    Polygon((0, 0), (1, 0), (0.875, 0.16), (0.75, 0.385), (0.625, 0.66), (0.5, 0.99), (0.375, 0.66), (0.25, 0.385),
+    (0.125, 0.16)) I("Wall")
+Slope(w, o, d, h) --> Size(3, 1, 1) Split(X) { 1: Hood(w, o, d, h, 4) | 1: Verge(0.19, w, o, d, h, 0 - 1)
+    | 1: Verge(w - 0.19, w, o, d, h, 1) }
+Verge(u, w, o, d, h, e) --> Translate(-1.5 - e / 2, 0.18 - h * (0.52 * o / d + 0.48 * o * o / d / d), 0)
+    Mat("Rib") Size(4, 1, 1) Repeat(X, 1) { PanV(u, o, d, h, e) }
+PanV(u, o, d, h, e) --> Translate(-split.i, 0, 0) Pan(u, 0.26, Lift * 0.85, e * 0.43, o, d, h, split.i / 4, split.i / 4 + 0.25)
+// the ridge w long over the origin: four courses, its ends lifted, a finned tail on each
+Ridge(w) --> Size(6, 1, 1) Split(X) { 1: Lime(w, 0, 0, 0.16, 0.42) | 1: Clay(w, 1, 0.14, 0.2, 0.32)
+    | 1: Lime(w, 2, 0.33, 0.05, 0.38) | 1: Clay(w, 3, 0.37, 0.16, 0.24)
+    | 1: Fin(0.44 - 4, 1) | 1: Fin(w - 0.44 - 5, 0 - 1) }
+Lime(w, i, y, t, b) --> Mat("White") Course(w, i, y, t, b)
+Clay(w, i, y, t, b) --> Mat("Rib") Course(w, i, y, t, b)
+Course(w, i, y, t, b) --> Translate(-i, 0, 0) Size(5, 1, 1) Repeat(X, 1) { CourseI(w, y, t, b) }
+CourseI(w, y, t, b) --> Translate(-split.i, 0, 0) CourseAt(w, y, t, b - 0.012 * (split.i % 2), split.i)
+CourseAt(w, y, t, b, i) --> Lath(0.9 * (i - (i > 2)) + (i > 2) * (w - 3.6), y + 0.085 * pow(max(0, max(2 - i, i - 3)), 2),
+    0 - b / 2, 0.9 + (i == 2) * (w - 4.5),
+    0.085 * (pow(max(0, max(1 - i, i - 2)), 2) - pow(max(0, max(2 - i, i - 3)), 2)), b, t)
+Fin(x, e) --> Translate(x, 0.66, 0) Mat("Rib") Size(3, 1, 1) Split(X) { 1: FinBit(0, 0, 0.44, 0.42, 0.1, 0)
+    | 1: FinBit(0 - 1 - 0.05 * e, 0.34, 0.36, 0.5, 0.3, 0.16 * e) | 1: FinBit(0 - 2 - 0.2 * e, 0.76, 0.24, 0.6, 0.85, 0 - 0.24 * e) }
+FinBit(x, y, b, h, k, r) --> Translate(x, y, 0) Rotate(1, 0, 0, r) Translate(-b / 2, 0, -b / 2) Size(b, h, b) Taper(k) I("Fin")
+
+// -- a gable to the street, its foot's middle at u, half w wide, h high, from zb out to zf: cusped where
+// k is 1 (n 5 bars to a side), hanging in a curve where it is 0 (n 3) --
+Gable(u, w, h, zb, zf, k, n) --> Translate(u, 0, 0) Size(4, 1, 1) Split(X) { 1: GableBars(w, h, zb, zf, k, n)
+    | 1: GableWall(w, h, zf - 0.24, k) | 1: GableRidge(h, zb, zf) | 1: GableDrop(h, zf) }
+GableBars(w, h, zb, zf, k, n) --> Size(2 * n, 1, 1) Repeat(X, 1) { GableI(w, h, zb, zf, k, n) }
+GableI(w, h, zb, zf, k, n) --> Translate(-split.i, 0, 0) GableJ(w, h, zb + 0.012 * (split.i % 2), zf + 0.012 * (split.i % 2), k,
+    split.i / n - 1, (split.i + 1) / n - 1)
+GableJ(w, h, zb, zf, k, a, b) --> GableK(w * a, w * (b - a), zb, zf,
+    h * ((1 - k) * (1 - abs(a)) * (1 - 0.35 * abs(a)) + k * (1 - a * a * (3 - 2 * abs(a)))),
+    h * ((1 - k) * (1 - abs(b)) * (1 - 0.35 * abs(b)) + k * (1 - b * b * (3 - 2 * abs(b)))))
+GableK(x, dx, zb, zf, ya, yb) --> Size(3, 1, 1) Split(X) { 1: GableTile(x, ya, zb, dx, yb - ya, zf - zb + 0.12)
+    | 1: GableBoard(x - 1, ya - 0.3, zf - 0.1, dx, yb - ya) | 1: GableLime(x - 2, ya - 0.08, zf - 0.05, dx, yb - ya) }
+GableTile(x, y, z, dx, dy, d) --> Mat("TileZ") Lath(x, y, z, dx, dy, d, 0.09)
+GableBoard(x, y, z, dx, dy) --> Mat("Board") Lath(x, y, z, dx, dy, 0.1, 0.27)
+GableLime(x, y, z, dx, dy) --> Mat("White") Lath(x, y, z, dx, dy, 0.12, 0.09)
+GableWall(w, h, z, k) --> Translate(-1, 0, 0) Size(2, 1, 1) Split(X) { 1: GableFace(w, h, z, k)
+    | 1: GableCrest(h, z) }
+GableCrest(h, z) --> Translate(-1, h * 0.36, z + 0.012) Mat("Black") Crest(h * 0.17)
+GableFace(w, h, z, k) --> Translate(-w, 0, z) Size(2 * w, h, 0) Mat("White") GableShape(k)
+GableShape(k) --> when(k == 1): Polygon((0, 0), (1, 0), (0.9, 0.1), (0.8, 0.345), (0.7, 0.64), (0.6, 0.89), (0.5, 0.99),
+    (0.4, 0.89), (0.3, 0.64), (0.2, 0.345), (0.1, 0.1)) I("Wall")
+    | else: Polygon((0, 0), (1, 0), (0.8333, 0.25), (0.6667, 0.585), (0.5, 0.99), (0.3333, 0.585), (0.1667, 0.25)) I("Wall")
+GableRidge(h, zb, zf) --> Translate(-2.14, h - 0.02, zb + 0.05) Size(0.28, 0.27, zf - zb + 0.15) Mat("Rib") I("Trim")
+GableDrop(h, zf) --> Translate(-3.17, h - 0.72, zf + 0.02) Size(0.34, 0.5, 0) Mat("Gold")
+    Polygon((0.5, 0), (1, 0.5), (0.75, 1), (0.25, 1), (0, 0.5)) I("Disc")
+
+// -- a round crest r high about the origin, its ground white; one of three, none a family's --
+Crest(r) --> Size(2, 1, 1) Split(X) { 1: CrestGround(r) | 1: CrestMark(r) }
+CrestMark(r) --> Translate(-1 - r * 0.7, 0 - r * 0.7, 0.012) Size(1.4 * r, 1.4 * r, 0) Motif
+CrestGround(r) --> Translate(-r, -r, 0) Size(2 * r, 2 * r, 0) Mat("White") Oct
+Motif --> 34% Polygon((0.95, 0.35), (0.8, 0.12), (0.5, 0), (0.2, 0.1), (0.02, 0.4), (0.08, 0.72), (0.32, 0.95), (0.55, 0.98),
+    (0.36, 0.78), (0.3, 0.52), (0.42, 0.3), (0.68, 0.24)) I("Disc")
+    | 33% Polygon((0.38, 0.57), (0.27, 0.75), (0.33, 0.94), (0.5, 1), (0.67, 0.94), (0.73, 0.75), (0.62, 0.57), (0.63, 0.57), (0.85, 0.58), (0.98, 0.43),
+    (0.95, 0.25), (0.81, 0.14), (0.62, 0.17), (0.52, 0.36), (0.48, 0.36), (0.38, 0.17), (0.19, 0.14), (0.05, 0.25), (0.02, 0.43), (0.15, 0.58), (0.37, 0.57)) I("Disc")
+    | 33% Polygon((0, 0.1), (1, 0.1), (1, 0.35), (0.8, 0.3), (0.62, 0.45), (0.68, 0.62), (0.85, 0.6), (0.72, 0.85),
+    (0.45, 0.88), (0.2, 0.65), (0.1, 0.35)) I("Disc")
+// a paper lantern r wide and h high about (x, y, z), on a cord c long
+Lamp(x, y, z, r, h, c) --> Translate(x, y, z) Size(5, 1, 1) Split(X) { 1: LampUp(r, h / 2) | 1: LampDown(r, h / 2)
+    | 1: Rim(2, h / 2 - 0.02, r * 0.66, 0.08) | 1: Rim(3, 0 - h / 2 - 0.06, r * 0.66, 0.08) | 1: Rim(4, h / 2, 0.02, c) }
+LampUp(r, h) --> Mat("Lantern") Can(0, 0, r, h, 0.3)
+LampDown(r, h) --> Mat("Lantern") Translate(-1 - r, 0, r) Rotate(0, 1, 0, 0) Size(2 * r, h, 2 * r) Taper(0.3) I("Tube")
+Rim(i, y, r, h) --> Mat("Black") Can(i, y, r, h, 0)
+Can(i, y, r, h, k) --> Translate(-i - r, y, -r) Size(2 * r, h, 2 * r) Taper(k) I("Tube")
+
+// a shop's bay under its cloth, and the cloth: three hues, a crest on each
+ShopBay(hi) --> Split(Y) { 0.5: Sill | ~1: ShopGlazing | 0.18: Beam | hi: NorenHead }
+NorenHead --> Extrude(WallD + 0.3) Split(Z) { WallD: BareWall | ~1: NorenAt }
+NorenAt --> 50% Mat("Indigo") Noren | 28% Mat("Madder") Noren | 22% Mat("Undyed") Noren
+Noren --> Split(Z) { 0.07: NIL | 0.03: Cloths | 0.02: NIL | ~1: NorenMark }
+NorenMark --> Translate(scope.x / 2, -0.5, 0) Mat("Indigo") Crest(0.3)
+Cloths --> Translate(0.06, -0.98, 0) Size(scope.x - 0.12, 1.02, 0.03) Repeat(X, 0.75) { ClothSlot }
+ClothSlot --> Split(X) { ~1: Cloth | 0.035: NIL }
+Cloth --> I("Cloth")

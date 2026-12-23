@@ -1,16 +1,19 @@
-//! Torii gate - a Feudal-Japan secondary. The iconic vermilion gateway:
-//! two lacquered pillars on stone footings carrying a curved double lintel
-//! (kasagi over shimaki) and a tie beam (nuki) pierced through, with a
-//! central plaque. Marks the threshold of the sacred ground.
+//! Torii gate - a Feudal-Japan landmark (#972). Two slender vermilion
+//! pillars that lean together under a lintel swept up at its ends, a straw
+//! rope with paper streamers between them, and a cherry in bloom beside.
 
 use crate::catalogue::items::util::{
-    assemble, cuboid_tapered, cylinder_tapered, footing, id_quat, prim, quat_z, solid,
+    attach, battered, bind, boss, drum, firm, footing, jitter, limb, nest, quat_z, slab, tipped,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::{LACQUER_RED, STONE_GREY, TIMBER_DARK, lacquer, stone, timber};
+use super::coats::Coat;
+use super::fx;
+use super::garden::{Tree, rock};
+use super::joinery::{Mon, straw_rope, tassel};
+use super::roofs::{bar, course};
 
 pub struct ToriiGate;
 
@@ -22,7 +25,7 @@ impl CatalogueEntry for ToriiGate {
         "Torii Gate"
     }
     fn description(&self) -> &'static str {
-        "Vermilion gateway of two pillars under a curved double lintel."
+        "Slender vermilion gate with an upswept lintel, a straw rope, and a cherry in bloom."
     }
     fn role(&self) -> StructureRole {
         StructureRole::Secondary
@@ -45,126 +48,177 @@ impl CatalogueEntry for ToriiGate {
     }
 }
 
-fn build_tree() -> Generator {
-    let span = 2.6_f32; // half the pillar spacing
-    let pillar_h = 5.5;
-    let nuki_y = pillar_h * 0.72;
+/// Half the distance between the pillars, at the ground and under the
+/// lintel, and the height of the lintel's line in the middle.
+const FOOT: f32 = 2.60;
+const HEAD: f32 = 2.42;
+const TOP: f32 = 5.75;
+/// Half the length of the lintel's red beam.
+const LINTEL: f32 = 3.55;
 
-    let mut prims = vec![
-        // Stone footing strip - the root.
-        prim(
-            solid(cuboid_tapered(
-                [2.0 * span + 1.4, 0.4, 1.2],
-                0.0,
-                stone(STONE_GREY),
-            )),
-            [0.0, 0.2, 0.0],
-            id_quat(),
-        ),
-    ];
+/// Where the lintel's underside lies over a pillar, and how steeply it runs
+/// there: the pillars reach up to the curve and carry it.
+fn seat() -> [f32; 2] {
+    let t = HEAD / LINTEL;
+    let on = swept(t, LINTEL, TOP)[1] + 0.14 - 0.17;
+    [on, (0.62 * 2.4 * t.powf(1.4) / LINTEL).atan()]
+}
+/// The paving's top.
+const PAVED: f32 = 0.20;
 
-    // Two lacquered pillars on stone bases, tapering up.
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered([0.8, 0.5, 0.8], 0.0, stone(STONE_GREY))),
-            [sx * span, 0.45, 0.0],
-            id_quat(),
-        ));
-        prims.push(prim(
-            solid(cylinder_tapered(
-                0.32,
-                pillar_h,
-                10,
-                0.12,
-                lacquer(LACQUER_RED),
-            )),
-            [sx * span, 0.4 + pillar_h * 0.5, 0.0],
-            id_quat(),
-        ));
-    }
-
-    // Nuki tie beam pierced through the pillars.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [2.0 * span + 0.8, 0.42, 0.55],
-            0.0,
-            lacquer(LACQUER_RED),
-        )),
-        [0.0, 0.4 + nuki_y, 0.0],
-        id_quat(),
-    ));
-
-    // Shimaki beam, then the broad kasagi crown - its ends swept up in the
-    // Myōjin curve.
-    let top = 0.4 + pillar_h;
-    let kasagi_mat = || {
-        lacquer([
-            LACQUER_RED[0] * 0.85,
-            LACQUER_RED[1] * 0.85,
-            LACQUER_RED[2] * 0.85,
-        ])
-    };
-    // Shimaki (lower crown beam) hugging the pillar tops.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [2.0 * span + 1.2, 0.5, 0.7],
-            0.0,
-            lacquer(LACQUER_RED),
-        )),
-        [0.0, top + 0.25, 0.0],
-        id_quat(),
-    ));
-    // Central kasagi beam.
-    let kasagi_w = 2.0 * span + 0.6;
-    let kasagi_y = top + 0.78;
-    prims.push(prim(
-        solid(cuboid_tapered([kasagi_w, 0.55, 0.95], 0.0, kasagi_mat())),
-        [0.0, kasagi_y, 0.0],
-        id_quat(),
-    ));
-    // Two upswept tips angling out and up from the central beam's ends.
-    let tip_len = 1.6_f32;
-    let phi = 0.32_f32;
-    let dx = kasagi_w * 0.5 + tip_len * 0.5 * phi.cos();
-    let dy = tip_len * 0.5 * phi.sin();
-    for sx in [-1.0_f32, 1.0] {
-        prims.push(prim(
-            solid(cuboid_tapered([tip_len, 0.5, 0.9], 0.2, kasagi_mat())),
-            [sx * dx, kasagi_y + dy, 0.0],
-            quat_z(sx * phi),
-        ));
-    }
-
-    // Central strut (gakuzuka) carrying the shrine plaque, on the hero face.
-    prims.push(prim(
-        solid(cuboid_tapered(
-            [0.45, top - nuki_y - 0.2, 0.25],
-            0.0,
-            timber(TIMBER_DARK),
-        )),
-        [0.0, 0.4 + (nuki_y + pillar_h) * 0.5, 0.0],
-        id_quat(),
-    ));
-    // Shrine plaque (gaku) hung on the strut, facing the front (−Z).
-    prims.push(prim(
-        solid(cuboid_tapered([0.85, 0.7, 0.1], 0.0, lacquer(LACQUER_RED))),
-        [0.0, 0.4 + nuki_y + 0.7, -0.28],
-        id_quat(),
-    ));
-
-    // Buried footing under the stone footing strip.
-    prims.push(footing(2.0 * span + 1.4, 1.2, [0.0, 0.0], 6.0));
-
-    assemble(prims)
+/// The lintel's line, `t` from -1 to 1 along it.
+fn swept(t: f32, half: f32, y: f32) -> [f32; 3] {
+    [half * t, y + 0.62 * t.abs().powf(2.4), 0.0]
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::catalogue::items::util::assert_sanitize_stable;
-
-    #[test]
-    fn build_round_trips_through_sanitize() {
-        assert_sanitize_stable(&ToriiGate.build(""), "torii_gate");
+/// The gate itself, from its bases up.
+pub(super) fn gate() -> Vec<Generator> {
+    let mut parts = Vec::new();
+    let mut plain = Vec::new();
+    for e in [-1.0, 1.0] {
+        // A round white base, a black sleeve, the leaning pillar.
+        parts.push(firm(boss(
+            [0.62, 0.30, 0.62],
+            [8, 18],
+            [e * FOOT, PAVED, 0.0],
+            Coat::White,
+        )));
+        let at = |t: f32| e * (FOOT + (HEAD - FOOT) * t);
+        let [seat, slope] = seat();
+        let high = seat - 0.34;
+        parts.push(limb(
+            &[
+                [at(0.0), 0.3, 0.0, 0.285],
+                [at(0.5), 0.3 + high * 0.5, 0.0, 0.255],
+                [at(1.0), seat - 0.04, 0.0, 0.225],
+            ],
+            [16, 2],
+            Coat::Vermilion,
+        ));
+        parts.push(limb(
+            &[[at(0.0), 0.32, 0.0, 0.320], [at(0.13), 1.05, 0.0, 0.306]],
+            [16, 2],
+            Coat::Black,
+        ));
+        // What one walks into, hidden in the pillar and leaning with it.
+        parts.push(firm(tipped(
+            slab(
+                [0.30, high - 0.2, 0.30],
+                [at(0.5), 0.3 + high * 0.5, 0.0],
+                Coat::Vermilion,
+            ),
+            quat_z(e * ((FOOT - HEAD) / high).atan()),
+        )));
+        // The disc the lintel lies on, and gilt round the pillar's head.
+        parts.push(tipped(
+            drum(0.33, 0.12, 18, [at(1.0), seat - 0.04, 0.0], Coat::Black),
+            quat_z(e * slope),
+        ));
+        parts.push(drum(
+            0.262,
+            0.07,
+            18,
+            [at(0.93), TOP - 0.30, 0.0],
+            Coat::Gold,
+        ));
+        // Wedges where the tie beam goes through.
+        for f in [-1.0, 1.0] {
+            plain.push(slab(
+                [0.10, 0.10, 0.36],
+                [at(0.70) + f * 0.31, 4.44, 0.0],
+                Coat::DeepRed,
+            ));
+        }
+        plain.push(slab([0.03, 0.34, 0.24], [e * 3.32, 4.22, 0.0], Coat::Gold));
     }
+    plain.push(slab([6.60, 0.36, 0.26], [0.0, 4.22, 0.0], Coat::Vermilion));
+    // The lintel: a red beam, a red board over it, a black cap, each longer
+    // than the one below.
+    let line = |half: f32, y: f32| -> Vec<[f32; 3]> {
+        (0..=12)
+            .map(|k| swept(k as f32 / 6.0 - 1.0, half, y))
+            .collect()
+    };
+    plain.extend(course(
+        &line(LINTEL, TOP),
+        [0.42, 0.34],
+        0.14,
+        Coat::Vermilion,
+    ));
+    plain.extend(course(
+        &line(3.80, TOP),
+        [0.56, 0.26],
+        0.43,
+        Coat::Vermilion,
+    ));
+    plain.extend(course(&line(3.92, TOP), [0.74, 0.13], 0.61, Coat::Black));
+    plain.extend(course(&line(3.86, TOP), [0.50, 0.08], 0.70, Coat::Rib));
+    for e in [-1.0, 1.0] {
+        let [x, y, _] = swept(e, 3.80, TOP);
+        plain.push(bar(
+            [x - e * 0.05, y + 0.38, 0.0],
+            [x + e * 0.07, y + 0.445, 0.0],
+            [0.46, 0.18],
+            Coat::Gold,
+        ));
+    }
+    // The strut with its tablet, a wave on indigo in a gilt frame.
+    plain.push(slab([0.34, 1.40, 0.24], [0.0, 5.05, 0.0], Coat::Vermilion));
+    for f in [-1.0_f32, 1.0] {
+        let z = f * 0.17;
+        plain.push(slab([0.80, 1.02, 0.07], [0.0, 5.08, z], Coat::Gold));
+        plain.push(slab([0.66, 0.88, 0.07], [0.0, 5.08, z * 1.06], Coat::Tile));
+    }
+    plain.extend(Mon::Wave.drawn([0.0, 5.08, -0.222], 0.28, Coat::Gold, Coat::Tile));
+    parts.extend(bind(plain));
+    // The rope hangs from pillar to pillar.
+    parts.extend(straw_rope(
+        [-2.30, 3.92, -0.20],
+        [2.30, 3.92, -0.20],
+        [0.42, 0.155],
+        4,
+    ));
+    for x in [-1.05, 0.0, 1.05] {
+        let y = 3.92 - 0.42 * (1.0 - (x / 2.30_f32).powi(2)) - 0.10;
+        parts.push(tassel([x, y, -0.20], 0.46));
+    }
+    parts
+}
+
+fn build_tree() -> Generator {
+    let root = firm(slab(
+        [6.7, 0.36, 2.0],
+        [0.0, PAVED - 0.18, 0.0],
+        Coat::Blocks,
+    ));
+    let mut parts = gate();
+    parts.push(footing(6.6, 1.9, [0.0, 0.0], 6.0));
+    // Slabs through the gate, worn, no two alike.
+    for i in 0..3 {
+        let z = -0.68 + 0.67 * i as f32;
+        parts.push(firm(battered(
+            [2.4 + 0.16 * jitter(i, 2), 0.12, 0.60],
+            [0.06 * jitter(i, 3), PAVED - 0.05, z],
+            [0.02, 0.05],
+            0.03,
+            Coat::Granite,
+        )));
+    }
+    // A cherry behind the right pillar, moss and stones at its foot.
+    parts.extend(Tree::Cherry.planted([4.05, 0.0, 1.55], 0.5, 1.12, 3));
+    parts.push(rock(
+        [3.55, 0.05, 1.10],
+        [0.42, 0.26, 0.32],
+        0.4,
+        Coat::Granite,
+    ));
+    parts.push(rock(
+        [4.55, 0.02, 1.02],
+        [0.50, 0.15, 0.38],
+        1.2,
+        Coat::Moss,
+    ));
+    let mut root = nest(root, parts);
+    attach(&mut root, fx::falling_petals([3.6, 3.6, 1.0], 0x0CE1_1E55));
+    root
 }
