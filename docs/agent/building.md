@@ -949,6 +949,13 @@ Two faces in one plane, facing one way, flicker as anyone moves. A still
   just under it - z-fights where the two profiles meet: sixteen such pairs
   on the Ghost Tree, each a cap and its own gills (children N and N+1).
   Keep the inner layer a clear 6% of the radius below and inside the rim.
+- **Pairs of two paints first.** Two faces of one paint in one plane do not
+  show; a coloured plate flush with the end of the solid behind it does: a
+  truss's end plate, a chimney's cap, a planter's bed of soil exactly as wide
+  as the planter. Most sit where a thin cover was given the size of what it
+  covers. End the hidden solid 1 cm short on each side; 2 mm still counts as
+  one plane, and a cover made wider can meet a third part (live sessions 43 to
+  45).
 - The catalogue has its own (#1440 - 184 of 522 entries by the census of
   2026-10-22): not yours to fix unless asked, but never copy a joint from
   one without checking it.

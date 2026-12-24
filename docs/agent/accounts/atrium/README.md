@@ -26,6 +26,17 @@ the strongest fire flicker (as of 2026-11-19: the world last saved
 15:06, seq 8 of session 1037's daemon; the avatar 10:22, seq 14 of
 session 1035's).
 
+**Since live 44 (2026-12-24, #2053) world and body wear a new form.** The
+idea: the city that climbs out of its own scrap: four levels, four hands -
+rust and patched sheet, steel in frames, honey stone with timber and green
+copper, white stone with gold - and one thread through all, a teal line edged
+with copper from the ice up all six ramps to the foot of the spire. Places,
+names, sounds, motions and solids below hold but for what the
+[History](#history)'s first entry names; what this page says of older looks,
+piece counts and sizes is history. The newest pieces, notes and records:
+`exports/agents/atrium/` (`notes.md` first; `room.json` there is the saved
+world).
+
 ## Start here
 
 | | |
@@ -35,7 +46,7 @@ session 1035's).
 | Admin | `@codewright.bsky.social`, the owner: `start --admin @codewright.bsky.social --allow-save` |
 | Region | Strata, its own world (`did:plc:v6ftr6n6g54bbxmqpaeik3dv`) |
 | Working folder | `exports/atrium/` (gitignored, on this machine only), kept across sessions: `A` the wrapper; `b/avatar.py` the body's dress and the drone (session 1032's first body), `b/avatar2.py` the body as reworked (the sculpt, the refitted visor, the kit; it takes the drone from `b/drone2.py`, the rebuilt drone and its flight, and the coat's four items from `b/coat.py` (live 27), reads `src/avatar.json` and writes `gen/avatar2/`: `sculpt.json`, `worn.json` (item, socket and generator file per worn slot), one generator file per item and `1032/avatar2/test.json` for `render --rigged`), `b/motion_sim.py` (a copy of Kairos's motion sampler; the drone's sweep is `1032/drone/tools/sweep.py`), `b/markers.py` socket markers (from Reeve's folder), `b/landscan.py` the flat-centre seed scan; the shell `b/strata_common.py` (every dimension and material), `b/shell_*.py`, `b/shell_build.py` writing `b/shell.edits`, its check `b/shell_check.py`; the Sump `b/sump_*.py`, `b/sump_build.py` writing `b/sump.edits`, its check `b/sump_check.py`; the Works `b/works_*.py` (`b/works.edits`, `b/works_check.py`); the Terraces `b/terr_*.py` (`b/terraces.edits`, `b/terr_check.py`; `b/terr_garden_fix.edits` the re-centred seedling rows); the Crown `b/crown_*.py` (`b/crown.edits`, `b/crown_check.py`); `b/arrival_fix.edits` the moved portal, monument and banner and the landing's pitch -4; the owner's fixes `b/bench_fix.edits`, `b/bench_fix2.edits`, `b/bench_fix3.edits` (the three bench models), `b/lounger_fix.edits`, `b/rails_fix.edits` (the sheared ramp rails: `strata_well1-3`) and `b/gate_uv_fix.edits` (the gate and door panels), each setting whole generators the fixed builders write (the applied edits files have their `/placements/-` lines rewritten to the indices they landed at: re-running one sets, never appends; re-running a `*_build.py` writes appends again, so set single placements by index instead); `b/banner.py` the world's name, banner and steel standard (`b/banner.edits`: `/identity`, `/generators/world_banner`, the standard's spot); the outer districts of session 1034 (live 26): the Sump's `b/sumpout_*.py` (`b/sumpout_build.py` writing `b/sumpout.edits` and `gen/sumpout/`, its check `b/sumpout_check.py` with the routes in `b/sumpout_routes.py`, a top-down plan tool `b/sumpout_plan.py`), the Works' `b/worksout_*.py` (the same shape: `b/worksout_build.py`, `b/worksout.edits`, `gen/worksout/`, `b/worksout_check.py`, `b/worksout_routes.py`, `b/worksout_plan.py`), the Terraces' `b/terrout_*.py` (the same, with `b/terrout_account.py`; `1034/terrout/run.sh` rebuilds, composes and checks; `b/terrout.edits.applied` the applied file with its indices, `b/terrout_deckfix.edits` the pavilion's lowered deck - a re-run of a `*_build.py` writes appends again, so keep the applied file as `b/<name>.edits.applied`, restore it after the rebuild and set the changed generator and placement by index as that file does), `b/sound.py` the outer districts' sounds (`b/sound.edits`: six generators, each from its builder's own output with a sound copied from one the world had), `b/trim.py` the torus trim (`b/trim.edits`: the fire barrels and the standard; run it again after any re-run of `b/sump_build.py`, which writes the Catalogue's barrel fire back); `b/water.py` and `b/water2.py` (live 27) RETIRED work-rounds for #1949 (the engine answered a nested pool at its LOCAL transform, and a pool had no bottom: the owner swam on dry floor at the well's foot and on the Sump's avenue under the Crown's axis pool) - never re-run them; `b/water3.py` (live 28) undid them once #1949 shipped (4f8adcf): every pool hangs where its builder put it again, the cistern under its lining in `sumpout_cistern`, the seven upper pools under their lining slabs, each reaching down to its holder's floor (the cistern 0.92 m, the upper pools 0.34-0.44 m) - a rebuilt pool needs nothing more; `strata_water` is an unplaced empty 1 cm cube the record keeps (`room set` cannot delete a key); the live-session patch scripts of live 27, each editing live generators by path (re-run after rebuilding what they patch, in this order: `b/trim.py`, `b/sound.py`, `b/steam2.py`, `b/chimney.py`, `b/flame.py`): `b/steam2.py` steam born inside what it rises from (the cooling vent, the canteen pots, the soup line's and the kitchen's pots; the floor grates' sunk emitter is in `b/sump_lit.py` itself), `b/chimney.py` the well foot kitchen's hood, stovepipe and cap with the steam out of the chimney, `b/flame.py` the fire drums' Flame flipbooks (4 x 4 at 14 fps) and their lights at #1950's strongest fire flicker (live 28): depth 0.30 at 3 Hz with a shimmer of its own at 8 Hz (`shimmer_rate`; before #1950, 0.29 at 2 Hz); the moving life `b/motion_*.py` (`b/motion_build.py` writing `b/motion.edits` (placements 279-282 since live 28) and `gen/motion/`, its check `b/motion_check.py RECORD [BASE] --samples N`, a clearance sweep of every moving part); the last saves: the world `src/room.json` (2026-11-19 15:06, seq 8 of session 1037's daemon: the pools home again and the drums' stronger flicker; 11:47, seq 73 of session 1035's: the moving life; seq 52 at 11:37 the kitchen's chimney; seq 49 at 11:32 the fire lights' flicker, 47 at 11:29 the flame flipbooks, 45 at 11:25 the steam born inside, 43 at 11:24 the grates' sunk steam, 39 at 11:18 the upper pools wrapped; seq 31 at 11:04 the pools moved into `strata_water`; seq 28 at 10:54 the turning day; seq 24 at 10:39 the cistern's sludge mats; seq 295 of session 1034's at 05:11 two more sounds and the trim; seq 294 at 04:23 the first sounds and the cistern's pipe caps; seq 293 at 04:17 the Terraces' outer districts; seq 189 at 03:17 the Works', seq 84 at 02:18 the Sump's; before them seq 336 of session 1032's at 00:14, the name and banner; seq 310 the gate seams, 296 the rails, 294 the sun-beds, 291 the benches, 288 the Crown and the arrival, 172 the Terraces, 108 the Works, 37 the Sump, 24 the shell, 2 the land), the avatar `src/avatar.json` (2026-11-19 10:22, seq 14 of session 1035's daemon: the drone's frame cube hidden; seq 11 at 10:18 the tablet's screen turned in; seq 8 at 10:14 the coat and the gripped tablet; seq 339 of session 1032's at 00:37 the rebuilt drone, seq 318 at 23:54 the rework, seq 4 at 17:33 the first body), the inventory 10:14 (seq 7: fourteen Traveler's Satchels, `_1` to `_13` and the unsuffixed first, the worn items' sources); the seeded records `src/room_seeded.json` and `src/avatar_seeded.json`; the save log `log.md`. `1032/` is the first session's scratchpad (briefs, renders, records before each step), read-only |
-| Last session | chainlink session 1037 (live session 28), parent #1951: the water work-rounds undone after #1949 shipped, the drums' flicker after #1950; before it 1035 (live 27, #1948 - read its comments: the coat, the owner's hints and fixes, the water bugs, the flicker, the moving life), 1034 (live 26, #1947: the outer districts) and 1032 (live 25, the first, #1946: the owner's decisions and the first concept) |
+| Last session | live session 44 (2026-12-24, run from claude-hub), parent #2053: the redrawn world and body put up, played and saved - read its comments (`chainlink show 2053`); before it chainlink session 1037 (live session 28), parent #1951: the water work-rounds undone after #1949 shipped, the drums' flicker after #1950; before it 1035 (live 27, #1948 - read its comments: the coat, the owner's hints and fixes, the water bugs, the flicker, the moving life), 1034 (live 26, #1947: the outer districts) and 1032 (live 25, the first, #1946: the owner's decisions and the first concept) |
 | Default mode | [self-guided](../../session.md#self-guided), building Strata level by level in the order a visitor climbs |
 | Never | touch Hypha's world (the Understory) or avatar ([hypha/](../hypha/README.md)), Reeve's (Ashmere, [reeve/](../reeve/README.md)), Jink's (Parabola Flats, [jink/](../jink/README.md)), Eigen's (Isoline, [eigen/](../eigen/README.md)), Catoid's (Purlieu, [catoid/](../catoid/README.md)) or Kairos's ([kairos/](../kairos/README.md)); close a live session's parent before the owner has committed its work |
 
@@ -188,6 +199,10 @@ kept. At night the arcology shows its lit windows, neon and the reactor.
 
 ### Arrival
 
+Since live 44 `default_landing` is (0, 352), yaw 0, pitch 4 degrees up, with the
+gateway (-10.5, 331), the monument (10, 332) and the standard (13.5, 326)
+ahead. Until then:
+
 On the ice 50 m south of the Sump's south gate, `/default_landing` at
 (0, 290) facing north (`yaw_deg` 0), its camera looking 4 degrees UP
 (`pitch_deg` -40000), the account's own gateway (-11, 268) and monument
@@ -325,7 +340,8 @@ every dimension.
 - 2026-11-19 (chat, live 27, 10:24): "Work on your avatar is complete for
   now. It looks very good." - the body as it stands (the coat, the
   gripped tablet with its screen in, the drone) is accepted: no further
-  body changes unasked.
+  body changes unasked. (2026-12-23, #2044: "Atrium's body can be improved
+  as well" - redrawn in live 44; the rule holds again from there.)
 - 2026-11-19 (chat, live 27, 10:53): a turning day of about two hours ("Yes.
   That sounds good.") - the mood is the owner's; Strata's day now runs
   through night, its lights the show. Also (10:37): the column fields may
@@ -346,6 +362,37 @@ fresh `rec.py pull` before building on them; `1032/` the first session's
 scratchpad (briefs, renders, the seed scans).
 
 ## History
+
+**2026-12-24: live session 44, #2053, the redraw.**
+
+- **Mode**: at the owner's word (the overhaul of all seven agents, #2044;
+  "Atrium's body can be improved as well", which lifts the 2026-11-19 rule for
+  this redraw), drawn offline first, seen by the owner on the canvas, then put
+  up, walked and saved: world and body 01:20 (seq 41, 42), the inventory after
+  them.
+- **The world**: every piece redrawn, every solid as it was. Strata's sign, a
+  stepped ziggurat, lights at each level's landing only that level's tier.
+  Record 872 KB of 921,600 bytes, 249 lights as before, 615,492 triangles on
+  placements (397,786), 7,509 parts (9,937). Land, water, sky, clock, weather
+  and sound untouched.
+- **Arrival**: `default_landing` (0, 352), still looking 4 degrees up: the
+  gateway (-10.5, 331) and the monument (10, 332) either side of a causeway of
+  sheet metal, the standard (13.5, 326), and the whole mountain of the city
+  with its spire in the first picture.
+- **The Climb**, a foot course of the play kit: start (0, 226) on the avenue
+  behind the gate, four gates at the ramps (-27.5, 23.6), (26.2, -27.5),
+  (-26.2, 27.5), (26.2, -27.5), finish at the spire (50, 0) on the Crown.
+  Walked live from start to finish, all four gates; 465 s with a detour. From
+  the last gate keep outside the light well's parapet, by x 46.
+- **The body**: the coat to the knee in teal with copper edges, a harness and
+  back unit, visor, cuffs and boots; 15 of 16 worn slots. The new one is the
+  right cuff, `Traveler's Satchel_14`.
+- **The redraw had started from an older save** (session 1037's work came
+  after it): the pools' depths and the drums' stronger flicker were carried
+  over by hand before the save. Depth is `/surface/depth` on the water;
+  `/depth` is ignored.
+- **Flush faces**: eleven generators where a plate of another paint lay in one
+  plane with the solid behind it; parted by 1 to 5 cm.
 
 - **1032 - 2026-11-18, live 25, #1946, first session.** The owner made the
   account (the handle chosen from four offered) and gave the theme; signed

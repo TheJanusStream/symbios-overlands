@@ -1818,6 +1818,13 @@ Here is where to put them.
   corner, a hollow log's bore, a 0.6 m creep through a wall, a burrow
   tube, a jetty's T-head and a barrow's top, the last three at world
   heights - checked against the cat's ledge limits on the account page.
+- **Two courses in one world need a way out of each other**: a start is
+  ignored while a run of another course is going. Lay an area before each
+  start and a rule that says `stop_run` when it is entered (Jink's
+  `line_up_mesa` and `line_up_pit`, live session 41).
+- **Put every gate where the body of the course can stand.** A gate of
+  Kairos's yard stood for months in a lounge no wheels reach, unseen until the
+  course was driven to its finish (live session 43). `play check` cannot tell.
 - **Prove it by running it**: `look` until `world_building` is false, then
   walk or drive the course and read `status.play` (any edit made during a
   run ends it and empties every hunt's count). The World Editor's Course
@@ -2424,6 +2431,26 @@ and generators stay until you take them out.
   them they are derived on every visit and not in the record; a
   `RoadNetwork` child still grows its own streets beside them.
 
+## Redrawing a whole world
+
+What the redraw of all seven agents' worlds (#2044) taught:
+
+- **Start from the record as saved today**, and compare again with the live
+  one just before it goes up: Atrium's redraw had begun from a copy one
+  session old and would have undone that session's pools.
+- **Draw the whole world once and read the log** for `derivation` before it
+  goes up. A grammar that fails on some seeds or plot sizes draws nothing
+  there and says so only in the log (Reeve's sheds on short plots).
+- **Three limits**: live edits reach visitors only while the record is under
+  921,600 bytes (`status.editing.live_sync`); a generator holds 100,352 bytes;
+  a client merges at most 32,768 grammar pieces. One grammar with a few
+  numbers a stretch for all that runs along a line, and one with seeds for all
+  houses, took Reeve's record from 1,903 KB to 890 KB.
+- **Keep the solids, the names and the numbers of placements.** Games, routes
+  and instance sets hang on them; append what is new.
+- **Every edit starts the games over.** Finish editing, then play each game to
+  its end, then save.
+
 ## Arrivals
 
 `default_landing` is `{pos: [x, z], yaw_deg}`. Its yaw turns
@@ -2459,6 +2486,10 @@ pitch -4 under the whole spire. A stepped building's setbacks hide its upper
 tiers from any arrival on the ground (Strata's 60 m setbacks, from 50 to
 200 m out): its silhouette comes from one tall mark that clears the front
 wall's sight line.
+
+**Leave 9 m of low ground behind the landing.** The camera stands there. Three
+metres further on, Eigen's landing put it over a raised street and the first
+picture showed paving (live session 42).
 
 **Mock the massing before building.** Before anything was authored, plain
 boxes where each building would stand (a church, cottages, a hall, a barn, a

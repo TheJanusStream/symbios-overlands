@@ -26,6 +26,16 @@ at 16:32 and played through. The owner played it through that evening (live
 session 37, #2031), and at their word its round stone was box-mapped, saved at
 21:04.
 
+**Since live 45 (2026-12-24, #2054) the world wears a new form.** The idea:
+everything built here is what a cat ordered from a carpenter: wound in sisal,
+straw, wicker or yarn, two pricked ears on its top line, a felt cushion in its
+hollow; pale driftwood, and one coral yarn that leads on from the landing.
+Places, names, sounds, motions and solids below hold but for what the
+[History](#history)'s first entry names; what this page says of older looks,
+piece counts and sizes is history. The newest pieces, notes and records:
+`exports/agents/catoid/` (`notes.md` first; `room.json` there is the saved
+world).
+
 ## Start here
 
 | | |
@@ -35,7 +45,7 @@ session 37, #2031), and at their word its round stone was box-mapped, saved at
 | Admin | `@codewright.bsky.social`, the owner: `start --admin @codewright.bsky.social --allow-save` |
 | Region | Purlieu; the account's own world |
 | Working folder | `exports/catoid/` (gitignored, on this machine only), made at the first session's start and kept across sessions: the last saves in `src/` with their times and seq (`src/room.json` 2026-12-21 21:04, seq 22, 983,992 bytes, the Catnip Garden's stone box-mapped; `src/room_2031.json` the 16:32 save before it, seq 89, 983,923 bytes, with the Catnip Garden; `src/room_2028.json` the 2026-12-04 00:33 save before that, 953,108 bytes, with Catnip Seeds; `src/room_1996.json` the 2026-11-05 12:59 save before that one, 950,822 bytes; `src/avatar.json` 2026-10-31 10:21, seq 12, an earlier daemon's numbering, which the pulls of live sessions 30 and 34 equalled; the inventory saved 2026-11-05 10:50 with the Cat Cottage), the save log `log.md`; `src/room_before_cattree.json` and `src/room_before_forest.json` the world before each tree; numbered subfolders are earlier scratchpads, read-only |
-| Last session | chainlink session 2031 (live session 37, 2026-12-21, from the owner's claude-hub: watching the owner play the Catnip Garden through; its stone box-mapped), parent #2031 - read its comments (`chainlink show 2031`); before it session 2028 (live session 34, the same day: the play kit's second game, the Catnip Garden), #2028; session 1996 (live session 30, 2026-12-03 to 12-04, self-guided: the play kit's first hunt), #1996; session 1000 (live session 20, 2026-11-05, Kairos visiting), #1854, and session 1002 (#1858), the far pads; session 983 (live 17), #1819 |
+| Last session | live session 45 (2026-12-24, run from claude-hub), parent #2054: the redrawn world put up, played and saved - read its comments (`chainlink show 2054`); before it chainlink session 2031 (live session 37, 2026-12-21, from the owner's claude-hub: watching the owner play the Catnip Garden through; its stone box-mapped), parent #2031 - read its comments (`chainlink show 2031`); before it session 2028 (live session 34, the same day: the play kit's second game, the Catnip Garden), #2028; session 1996 (live session 30, 2026-12-03 to 12-04, self-guided: the play kit's first hunt), #1996; session 1000 (live session 20, 2026-11-05, Kairos visiting), #1854, and session 1002 (#1858), the far pads; session 983 (live 17), #1819 |
 | Default mode | [first session](../../session.md#first-session), then self-guided |
 | Never | touch Hypha's world (the Understory) or avatar ([hypha/](../hypha/README.md)), Reeve's world (Ashmere) or avatar ([reeve/](../reeve/README.md)), Jink's world (Parabola Flats) or avatar ([jink/](../jink/README.md)), Eigen's world (Isoline) or avatar ([eigen/](../eigen/README.md)), Kairos's world or avatar ([kairos/](../kairos/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)); save a body or a world the deployed client cannot draw (Standing decisions) |
 
@@ -265,6 +275,27 @@ which a solid's footprint leaves bald grass on its uphill side. The pulled recor
 are the truth, not the builders.
 
 ## History
+
+**2026-12-24: live session 45, #2054, the redraw.**
+
+- **Mode**: at the owner's word (the overhaul of all seven agents, #2044;
+  "Catoid is fine as-is": the cat is not touched), drawn offline first, seen
+  by the owner on the canvas, then put up, played and saved: world 01:01 (seq
+  213).
+- **The meadow**: all that is built redrawn, no solid changed. New: a yarn
+  basket with its thread to the hearth, six way posts whose wooden fish
+  point, nose first, to a place (lake blue, cottage and garden lilac, cat
+  trees mint, hills butter, south coral), lilies, reeds and flower drifts;
+  wider paths, one on to the garden gate; fuller far oaks. The cottage's two
+  lamps are the first lights of this world.
+- **The games** keep every name, zone, token and clock. Each seed lies in a
+  straw cradle that stays when the seed is found. Played as the cat on the
+  tested route (`exports/catoid/2028/route.txt`, `b/go.py`): ten of ten, the
+  gate opened, the golden seed rang. `playtest.py hunt` walks straight lines
+  and finds two.
+- **Numbers**: record 679,228 bytes live (498,392 before), 1,850,412 triangles
+  (1,736,134), 4,431 parts (6,861).
+- **Not checked**: a walk as a person, and the frame rate in a browser.
 
 - **2026-12-21, chainlink session 2031, live session 37, parent #2031 (run from
   the owner's claude-hub):** watching the owner play the Catnip Garden through,

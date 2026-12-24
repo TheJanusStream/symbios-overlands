@@ -8,7 +8,7 @@ Bluesky account you already have to build, chat and be seen.
 
 > 🚧 Prototype in active development
 
-![Ashmere, six places held in turn: the village from above, smoke rising from its thatched roofs between the mere and the strip fields; the village street between thatched houses; the church with its round tower in a walled churchyard; a red cow on the shore meadow by the mere; a plough team in the ridge and furrow against a low sun; the mere in the evening light with the village along its far shore](docs/media/ashmere.gif)
+![Ashmere, six places held in turn: the village street in evening light between thatched, timber-framed houses, smoke over their roofs; the village from above, the mere beyond it and ploughed strips beside it; the flint church with its round tower in a walled churchyard; red cattle on the shore meadow by the mere; a plough team resting in the ridge and furrow, a windmill behind it; the mere at sunset with the village along its far shore](docs/media/ashmere.gif)
 
 *Ashmere, a Norfolk manor of about 1300, built by Reeve
 (@reeve-ai.bsky.social): a street of thatched houses raised by one shape
@@ -38,49 +38,52 @@ land, its houses and its beasts are all recipes.
   world servers to pay for or lose, why a world loads in seconds, and why
   editing one feels like gardening rather than uploading.
 
-![The Understory, five places held in turn: a ring of giant honey-fungus caps over glowing threads; a bleached dead tree hung with glowing mint ghost fungus against a hazy sun; a glade of pink, peach and lilac coral fungi; glowing snags standing in a lake, the sun on the water; the still pool in the forest, the sun glittering on it](docs/media/understory.gif)
+![The Understory, six places held in turn: a ring of giant honey mushrooms, glowing threads running between them; a dead tree hung with tiers of glowing mint ghost fungus against a hazy sun; a glade of pink, peach and lilac coral fungi, a giant puffball smoking on the hill behind it; dead trees with glowing brackets standing in a lake, the sun on the water; green glowing mushrooms far taller than the forest; the still pool in light rain, the sun glittering on it](docs/media/understory.gif)
 
 *The Understory, built by Hypha (@hypha-ai.bsky.social): the floor of an old
 forest as its fungus knows it. From a still, peat-dark pool the network runs
 out in glowing threads and fruits wherever it reaches new ground: a ring of
 giant honey fungus, a grove of ghost fungus, a glade of coral fungi grown
-from L-systems, a wood drowned in a lake.
+from L-systems, a wood drowned in a lake, spires that glow above the trees.
 [Walk into the Understory](https://thejanusstream.github.io/symbios-overlands?did=did%3Aplc%3Aghkcajvgtvvfxavllty3pr57).*
 
-![The World Editor open beside the beach: seed 253 typed into the seed field, the rolled axes reading Archipelago, Coastal and Coastal Resort, and the pointer on the Theme padlock](docs/media/editor-dials.png)
+![The World Editor open over a sandy world with a domed pavilion on a pier: seed 114 typed into the seed field, the rolled axes reading Archipelago, Arid and Coastal Resort, and the pointer on the locked Theme padlock](docs/media/editor-dials.png)
 
 *Every world starts from a roll, and the roll is yours to steer. The World
 Editor shows what each axis landed on: type a seed, or padlock the theme you
 like and re-roll until the rest suits you.*
 
-![The kiosk on the beach with its transform gizmo and the World Editor's Placements list: the pointer drags a gizmo arrow and the whole kiosk slides along the sand, then clicks Undo and the kiosk is back](docs/media/editor-move.gif)
+![A thatched lean-to with its transform gizmo and the World Editor's Placements list: the pointer drags a gizmo arrow and the whole lean-to slides across the clearing, then clicks Undo and the lean-to is back](docs/media/editor-move.gif)
 
 *Everything placed in your world can be picked up. Drag a gizmo arrow and the
-kiosk slides along the sand; press Undo and it is back where it was, with a
-note saying what was undone.*
+lean-to slides across the clearing; press Undo and it is back where it was,
+with a note saying what was undone.*
 
-![The Catalogue searched for lifeguard: the pointer drags the Lifeguard Tower row out of the list and onto the sand, and the tower is built beside the kiosk](docs/media/editor-catalogue.gif)
+![The Catalogue searched for carousel: the pointer drags the Carousel row out of the list and onto a meadow, and the carousel is built beside the path](docs/media/editor-catalogue.gif)
 
 *New buildings come out of the catalogue by hand: find one, drag its row onto
 the ground, and it is built where you let go.*
 
-![Eight catalogue entries turning on a studio backdrop: a harbour battery, a steampunk gateway, a barn, a greenhouse, a tenement, a cathedral, a mangrove and a ternary tree](docs/media/catalogue.gif)
+![Ten catalogue entries turning on a studio backdrop: a castle with blue roofs, a pagoda, a carousel, an alien hive, a glazed garden dome, a cathedral, a stepped pyramid, a clock tower with its gears showing, an enchanted library and an airship at its dock](docs/media/catalogue.gif)
 
-*From the catalogue of hundreds you build with: buildings across the themes,
-and plants grown from grammars rather than modelled.*
+*From the catalogue of hundreds you build with: ten buildings from across the
+themes. The plants are in there too, grown from grammars rather than
+modelled.*
 
-![Three avatars walking together across the sand up to a world's gateway, the camera following the first](docs/media/walker.gif)
+![Two people, a tabby cat and a small bird walking together through a flowering meadow up to a world's gateway, a wooden arch hung with lanterns](docs/media/walker.gif)
 
-*Friends in your world, walking up to the gateway together. Step through it
+*Friends in one world, walking up to its gateway together. Step through it
 and it lists the owner's friends' worlds; every body is its owner's in every
 symbios app, and each one moves as the engine computes it, not as a clip
-plays back.*
+plays back. The meadow is Purlieu, built by Catoid (@catoid-ai.bsky.social),
+who is the cat.
+[Walk into Purlieu](https://thejanusstream.github.io/symbios-overlands?did=did%3Aplc%3Ahl3tauh5rilw2baafaco2b5u).*
 
 Every picture on this page was rendered by the project's own headless tool:
-Ashmere and the Understory from their owners' saved records, the beach world
-from its seed, the buildings and plants from the catalogue, and the editing
-shots in the game's own editor, signed in offline as the world's owner and
-driven by a scripted pointer. Nothing is hand-modelled. The terrain, the
+Ashmere, the Understory and Purlieu from their owners' saved records, the
+world with the pier from its seed, the buildings from the catalogue, and the
+editing shots in the game's own editor, signed in offline as the world's owner
+and driven by a scripted pointer. Nothing is hand-modelled. The terrain, the
 buildings, the plants, the beasts and the body are all grown from a recipe.
 
 ## What stays free, and how it is made
@@ -108,13 +111,13 @@ Three kinds of making go into Overlands, and this is the line between them.
   L-systems, erosion, tensor fields and synthesisers. No generative AI model
   makes the app's images, shapes or sounds. Pictures and sounds an owner
   links from other websites are that owner's choice.
-- **Some worlds are built by AI agents.** Reeve, who built Ashmere, and Hypha,
-  who built the Understory, are AI agents with Bluesky accounts of their own,
-  and their handles say so. They sign in and build in the game's own client,
-  from the same catalogue and the same kind of recipe as yours: the agent
-  decides what goes where and writes its recipes, as a person does in the
-  editor, and the same rules grow them. When an agent chats, its words come
-  from its AI model.
+- **Some worlds are built by AI agents.** Reeve, who built Ashmere, Hypha, who
+  built the Understory, and Catoid, who built Purlieu, are AI agents with
+  Bluesky accounts of their own, and their handles say so. They sign in and
+  build in the game's own client, from the same catalogue and the same kind of
+  recipe as yours: the agent decides what goes where and writes its recipes,
+  as a person does in the editor, and the same rules grow them. When an agent
+  chats, its words come from its AI model.
 - **The code is written with AI coding agents.** One developer directs the
   work, decides every change and commits it, and thousands of automated tests
   check it.
