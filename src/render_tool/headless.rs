@@ -69,6 +69,7 @@ use crate::pds::avatar::wardrobe::engine_default_for_seed;
 use crate::pds::avatar::{AttachmentRecord, ResolvedAttachment};
 use crate::pds::{Environment, Generator, Placement, RoomRecord, TransformData};
 use crate::player::attachments::{ensure_joint_visibility, placements};
+use crate::player::headgear::hat_worn;
 use crate::player::visuals::{AvatarSpawnDeps, spawn_visual_tree};
 use crate::state::LiveRoomRecord;
 use crate::terrain::FinishedHeightMap;
@@ -978,17 +979,23 @@ pub(super) fn setup(
                 // here would be built and never drawn. Leaving it off is also
                 // what keeps this sheet a control - the same bodies the take
                 // was measured against, with nothing extra spawned.
+                let mut record = AttachmentRecord::with_fit((**item).clone(), *socket, *fit);
+                record.sanitize();
+                let worn = vec![ResolvedAttachment {
+                    rkey: format!("wear-{row}"),
+                    record,
+                }];
+                let body = engine_default_for_seed(seed);
                 let avatar = symbios_avatar::Avatar::build_with(
-                    &engine_default_for_seed(seed),
+                    &body,
                     &symbios_avatar::AvatarConfig {
                         atlas: WEAR_ATLAS,
+                        hat: hat_worn(&body, &worn),
                         ..Default::default()
                     },
                 )
                 .unwrap_or_else(|| panic!("seeded body {seed} did not build"));
                 let pose = pose_spec.evaluate(&avatar.rig);
-                let mut worn = AttachmentRecord::with_fit((**item).clone(), *socket, *fit);
-                worn.sanitize();
                 // The game's facing bridge: engine bodies face +Z, the
                 // orbit's "front" angle assumes -Z (`rigged_root_transform`).
                 let root = commands
@@ -997,10 +1004,7 @@ pub(super) fn setup(
                             .with_rotation(Quat::from_rotation_y(std::f32::consts::PI)),
                         Visibility::default(),
                         AvatarPose(pose),
-                        PendingWear(vec![ResolvedAttachment {
-                            rkey: format!("wear-{row}"),
-                            record: worn,
-                        }]),
+                        PendingWear(worn),
                     ))
                     .id();
                 spawn_avatar(

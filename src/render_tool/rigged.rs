@@ -616,7 +616,8 @@ const MAX_UNREAD: usize = 24;
 ///
 /// * what did not read as written (`written` against `read`): a key the
 ///   reader skipped - a misspelt one, whose real key then takes its default
-///   and is named too - and a value read as another
+///   and is named too, where a key merely left out is not - and a value read
+///   as another
 ///   ([`unread_on_the_way_in`]);
 /// * what the sanitiser changed (`read` against `kept`): a value pulled into
 ///   range, a repeated reference dropped - what `agent avatar set` answers as
@@ -691,6 +692,17 @@ fn unread_on_the_way_in(written: &Value, read: &Value, at: &str) -> Vec<String> 
         .collect();
     unwritten.push("/record".to_owned());
     unwritten.retain(|part| read.pointer(part).is_none_or(Value::is_null));
+    // A key the file leaves out is only worth a line where a skipped one
+    // beside it may have been meant for it. Alone it is what every record has
+    // that was saved before the key existed, and reads the same everywhere.
+    let misspelt_beside = |here: &str| {
+        let within = |pointer: &str| pointer.rfind('/').map(|end| pointer[..end].to_owned());
+        differences.iter().any(|other| {
+            matches!(other, Difference::Dropped(_))
+                && within(other.pointer()) == within(here)
+                && is_ignored(written, other.pointer())
+        })
+    };
     let mut notes = Vec::new();
     for difference in &differences {
         let here = difference.pointer();
@@ -719,7 +731,7 @@ fn unread_on_the_way_in(written: &Value, read: &Value, at: &str) -> Vec<String> 
                     ));
                 }
             }
-            (Difference::Added(_), _, Some(now)) => {
+            (Difference::Added(_), _, Some(now)) if misspelt_beside(here) => {
                 notes.push(format!(
                     "{at}{here}: not in the file - drawn as {}",
                     shown(now)
@@ -983,7 +995,9 @@ pub(crate) fn build_rigged(avatar: &RiggedAvatar) -> Result<RiggedBuilt, String>
     let resolved = avatar
         .resolved()
         .ok_or("the avatar has no resolved rigged body")?;
-    let built = match rigged_build_job(&resolved.body, settled_atlas()).run() {
+    let worn = dressed_by(&avatar.record).unwrap_or_default().to_vec();
+    let hat = crate::player::headgear::hat_worn(&resolved.body, &worn);
+    let built = match rigged_build_job(&resolved.body, settled_atlas(), hat).run() {
         GenResult::Avatar(Some(body)) => *body,
         GenResult::Avatar(None) => {
             return Err(
@@ -995,7 +1009,6 @@ pub(crate) fn build_rigged(avatar: &RiggedAvatar) -> Result<RiggedBuilt, String>
         }
         _ => return Err("the avatar build returned another job's result".to_owned()),
     };
-    let worn = dressed_by(&avatar.record).unwrap_or_default().to_vec();
     let seating = seating(&built, &worn);
     Ok(RiggedBuilt {
         head: head_frame(&built.rig),
@@ -1138,7 +1151,7 @@ const HAIR_ROOM: f32 = 1.8;
 /// How much larger than half the neck-to-hair span the close-up's sphere is:
 /// air around the head, so a jaw ahead of the neck's line and an ear beside
 /// it are not cropped.
-const HEAD_MARGIN: f32 = 1.1;
+const HEAD_MARGIN: f32 = 1.25;
 
 /// The head, from the rig's own landmarks: the sphere over the span from the
 /// base of the neck ([`Socket::Neck`]'s anchor) to [`HAIR_ROOM`] skull radii
@@ -1939,6 +1952,13 @@ pub(crate) mod tests {
             .expect("a seed");
         let quiet: Vec<(&str, Value)> = vec![
             (
+                "a record saved before its engine had this slider",
+                edited(&|v| {
+                    let face = v["body"]["face"].as_object_mut().expect("a face");
+                    assert!(face.remove("style").is_some(), "the premise: it is written");
+                }),
+            ),
+            (
                 "the seed as a bare number, which the engine reads too",
                 edited(&|v| v["body"]["seed"] = json!(seed)),
             ),
@@ -2047,9 +2067,11 @@ pub(crate) mod tests {
                 rigged_camera(tile, rigged_stage(short.body), head, None),
                 rigged_camera(tile, rigged_stage(tall.body), head, None),
             );
+            // A taller body is a little deeper too, which moves the camera back
+            // by a share of its distance too small to see.
+            let off = a.translation.distance(b.translation) / a.translation.length();
             assert!(
-                a.translation.distance(b.translation) < 0.02
-                    && a.rotation.angle_between(b.rotation) < 0.01,
+                off < 0.01 && a.rotation.angle_between(b.rotation) < 0.01,
                 "tile {tile}: the short body's camera {a:?}, the tall one's {b:?}"
             );
             for body in [short.body, tall.body, giant] {

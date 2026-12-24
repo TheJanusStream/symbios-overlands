@@ -2,7 +2,7 @@
 //! whose worn size is a *measurement*, not an authored constant. The entry
 //! declares one fit dimension ([`WearFit::HeadBand`]) - the band's authored
 //! inner diameter - and at dress time every client scales the worn subtree
-//! so that diameter matches the wearer's brow circumference / π, read off
+//! so that the round band becomes the oval of the wearer's head, read off
 //! the closed head surface at the hat line (`hat_line` in
 //! crates/gen-jobs/src/head.rs, which the web worker measures beside the
 //! body since #1815; the fit is `src/player/attachments.rs`). Placed as world
@@ -27,11 +27,9 @@ use crate::pds::Generator;
 use super::{gemstone, gold};
 
 /// The band's authored **inner** diameter, in TRUE worn metres - the
-/// declared fit dimension. 0.178 m is the equivalent-circle diameter of a
-/// 0.559 m brow circumference, the middle of the seeded-body spread
-/// (measured over seeds 0..8: 0.499–0.829 m), so the fit scale stays near 1
-/// on a typical head and the decor size reads as "a circlet somebody could
-/// wear".
+/// declared fit dimension: between the breadth and the length of a typical
+/// head's band, so the fit scale stays near 1 and the decor size reads as "a
+/// circlet somebody could wear".
 const BAND_INNER_DIAMETER: f32 = 0.178;
 
 /// The size the circlet is DRAWN at, relative to the size it is worn at.

@@ -541,6 +541,14 @@ pub enum GenJob {
         /// before.
         #[serde(default)]
         measure_head: bool,
+        /// The hat this body is about to be dressed in, which its hair is
+        /// grown to lie flat under. Worn props hang on the finished body, so
+        /// only the caller knows of one.
+        ///
+        /// `serde(default)` for the same cached-bundle reason as `far_hair`:
+        /// a job without it asks for a bare head, as it always did.
+        #[serde(default)]
+        hat: Option<symbios_avatar::Hat>,
     },
 }
 
@@ -598,12 +606,14 @@ impl GenJob {
                 atlas,
                 far_hair,
                 measure_head,
+                hat,
             } => {
                 let body = symbios_avatar::Avatar::build_with(
                     &record,
                     &symbios_avatar::AvatarConfig {
                         atlas,
                         far_hair,
+                        hat,
                         ..symbios_avatar::AvatarConfig::default()
                     },
                 )
@@ -1042,6 +1052,7 @@ mod tests {
             atlas: 64,
             far_hair: true,
             measure_head: false,
+            hat: None,
         }
         .run() else {
             unreachable!("an avatar job must return an avatar result");
@@ -1106,6 +1117,7 @@ mod tests {
             atlas: 64,
             far_hair: true,
             measure_head: false,
+            hat: None,
         }
         .run() else {
             unreachable!("an avatar job must return an avatar result");
@@ -1172,6 +1184,7 @@ mod tests {
             atlas: 64,
             far_hair: false,
             measure_head: false,
+            hat: None,
         }
         .run() else {
             unreachable!("an avatar job must return an avatar result");
@@ -1252,6 +1265,7 @@ mod tests {
                 atlas: 64,
                 far_hair,
                 measure_head: false,
+                hat: None,
             }
             .run() else {
                 unreachable!("an avatar job must return an avatar result");
@@ -1284,12 +1298,13 @@ mod tests {
             atlas: 64,
         })
         .expect("encode the older job");
-        let GenJob::AvatarBuild { far_hair, .. } =
+        let GenJob::AvatarBuild { far_hair, hat, .. } =
             rmp_serde::from_slice(&older).expect("a job with no far_hair key still decodes")
         else {
             unreachable!("the variant is unchanged by dropping one of its fields");
         };
         assert!(!far_hair, "a missing far_hair must default to near-only");
+        assert_eq!(hat, None, "a missing hat must ask for a bare head");
     }
 
     /// A job that asks for a person's head measure gets it beside the body,
@@ -1312,6 +1327,7 @@ mod tests {
                 atlas: 16,
                 far_hair: false,
                 measure_head: true,
+                hat: None,
             }
             .run();
             let GenResult::MeasuredAvatar {
@@ -1350,9 +1366,9 @@ mod tests {
         let person =
             measured(symbios_avatar::Archetype::default()).expect("a person's head measures");
         assert!(
-            (0.3..1.2).contains(&person.circumference),
-            "a brow circumference of {} m is not a head's",
-            person.circumference
+            person.size.iter().all(|size| (0.1..0.4).contains(size)),
+            "a band of {:?} m is not a head's",
+            person.size
         );
         assert_eq!(
             measured(symbios_avatar::Archetype::Quadruped(Default::default())),
@@ -1367,6 +1383,7 @@ mod tests {
             atlas: 64,
             far_hair: true,
             measure_head: true,
+            hat: None,
         })
         .expect("encode the job");
         // Today's worker's job, as it was before the key existed.

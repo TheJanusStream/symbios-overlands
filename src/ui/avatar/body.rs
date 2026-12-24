@@ -538,6 +538,9 @@ fn draw_body_sections(
             changed |= sections::face_axes(ui, engine);
             changed |= sections::hair_axes(ui, engine);
             changed |= sections::outfit_axes(ui, engine);
+            // Horns, wings, tails and the rest of what no person is born with
+            // (bevy_symbios_avatar 0.30): a person's alone, off until picked.
+            changed |= sections::extra_axes(ui, engine);
             ui.separator();
             sections::derived(ui, engine);
             if changed || noted {
@@ -1762,7 +1765,7 @@ mod tests {
         );
     }
 
-    /// **A colour picker held open on seed 17's trousers reports nothing**
+    /// **A colour picker held open on woven trousers reports nothing**
     /// (#1811), the way a person reaches it: the outfit, the trousers and
     /// every section of their Fabric panel opened by a click on its header,
     /// then each colour well drawn clicked open in turn and held for twenty
@@ -1770,17 +1773,17 @@ mod tests {
     /// panel's warp colour and its corrosion, crevice-dirt and streak
     /// colours - reported a change on every one of those frames.
     #[test]
-    fn a_colour_picker_held_open_on_seed_17s_trousers_reports_nothing() {
+    fn a_colour_picker_held_open_on_woven_trousers_reports_nothing() {
         use egui::accesskit::{Action, Role};
-        let person = EngineAvatarRecord::rolled(
+        let mut person = EngineAvatarRecord::rolled(
             "Rolled",
             symbios_avatar::Archetype::Humanoid(Default::default()),
             17,
         );
-        assert!(
-            person.outfit.trousers.texture.is_some(),
-            "the premise: seed 17's person wears textured trousers"
-        );
+        // Put on, not rolled: what a seed wears moves with the wardrobe.
+        person.outfit.trousers.style = "jeans".into();
+        person.outfit.trousers.texture =
+            symbios_avatar::SurfaceConfig::named("Fabric").map(symbios_avatar::GarmentTexture::new);
         let mut record = wearing(person);
         let before = record.clone();
         let mut tab = Tab::new();

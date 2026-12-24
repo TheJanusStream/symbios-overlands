@@ -156,6 +156,12 @@ pub(super) fn walker_record(
     if let Some(outfit) = outfit {
         record.outfit.top.colour = outfit.top;
         record.outfit.trousers.colour = outfit.trousers;
+        // Both have to be seen: nothing over the top, and no dress in the
+        // trousers' place.
+        record.outfit.over.style = symbios_avatar::dress::NONE.into();
+        if record.outfit.top.style == "dress" {
+            record.outfit.top.style = symbios_avatar::dress::TOPS[0].into();
+        }
         if let Some((sleeve, leg)) = outfit.lengths {
             record.outfit.top.length = sleeve;
             record.outfit.trousers.length = leg;
@@ -636,19 +642,6 @@ struct Dressed {
 /// among the seeds, `nth`), dressed in every `--walker-wear` item; `index`
 /// is its place in the whole group, which names its worn items.
 fn seeded_walker(spec: &WalkerSpec, index: usize, seed: u64, nth: usize) -> Dressed {
-    // With the far tier, because a walker is the one subject this tool draws
-    // at a distance: `--dist` past `HairLod::switch` is exactly the shot the
-    // switch exists for, and a body built without one draws its near hair at
-    // every distance and shows nothing (#1358).
-    let avatar = symbios_avatar::Avatar::build_with(
-        &walker_record(seed, spec.outfits.get(nth).copied()),
-        &symbios_avatar::AvatarConfig {
-            far_hair: true,
-            ..symbios_avatar::AvatarConfig::default()
-        },
-    )
-    .unwrap_or_else(|| panic!("--walker {seed}: the seeded body did not build"));
-
     let worn: Vec<ResolvedAttachment> = spec
         .wear
         .iter()
@@ -671,6 +664,20 @@ fn seeded_walker(spec: &WalkerSpec, index: usize, seed: u64, nth: usize) -> Dres
             }
         })
         .collect();
+    // With the far tier, because a walker is the one subject this tool draws
+    // at a distance: `--dist` past `HairLod::switch` is exactly the shot the
+    // switch exists for, and a body built without one draws its near hair at
+    // every distance and shows nothing (#1358).
+    let body = walker_record(seed, spec.outfits.get(nth).copied());
+    let avatar = symbios_avatar::Avatar::build_with(
+        &body,
+        &symbios_avatar::AvatarConfig {
+            far_hair: true,
+            hat: crate::player::headgear::hat_worn(&body, &worn),
+            ..symbios_avatar::AvatarConfig::default()
+        },
+    )
+    .unwrap_or_else(|| panic!("--walker {seed}: the seeded body did not build"));
     Dressed {
         name: seed.to_string(),
         idle_seed: seed,
@@ -1131,8 +1138,9 @@ mod tests {
             o.trousers.colour
         );
         assert_eq!(
-            o.top.length, plain.outfit.top.length,
-            "lengths not asked for keep"
+            (o.over.style.as_str(), o.top.length),
+            (symbios_avatar::dress::NONE, plain.outfit.top.length),
+            "nothing hides the top, and lengths not asked for keep"
         );
         let cut = walker_record(
             3,

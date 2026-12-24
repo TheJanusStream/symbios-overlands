@@ -916,10 +916,15 @@ fn skate_through(
                 .map(|(ankle, sole)| {
                     sole.iter()
                         .map(|&joint| {
+                            // The point of the sole under the joint, carried
+                            // by the ankle on a foot of one rigid piece and
+                            // by the joint itself on a person's, whose toes
+                            // bend at the ball.
+                            let by = if rig.build.is_some() { joint } else { *ankle };
                             let rest = rig.joints[joint].position;
-                            at + posed.positions[*ankle]
-                                + posed.rotations[*ankle]
-                                    * (Vec3::new(rest.x, 0.0, rest.z) - rig.joints[*ankle].position)
+                            at + posed.positions[by]
+                                + posed.rotations[by]
+                                    * (Vec3::new(rest.x, 0.0, rest.z) - rig.joints[by].position)
                         })
                         .collect()
                 })
@@ -1876,6 +1881,7 @@ fn a_standing_full_atlas_body_latches_out_of_the_per_frame_compare() {
             RiggedApplied {
                 record: body,
                 atlas: symbios_avatar::AvatarConfig::default().atlas,
+                hat: None,
             },
         ))
         .id();
@@ -1925,6 +1931,7 @@ fn editing_the_record_releases_the_latch_and_kicks_a_rebuild() {
             RiggedApplied {
                 record: body,
                 atlas: symbios_avatar::AvatarConfig::default().atlas,
+                hat: None,
             },
         ))
         .id();
@@ -1950,6 +1957,57 @@ fn editing_the_record_releases_the_latch_and_kicks_a_rebuild() {
     );
 }
 
+/// Putting a hat on is owed a build though the body's own record stays as it
+/// is: the hair is grown to lie flat under it. Anything worn elsewhere is not.
+#[test]
+fn putting_on_a_hat_kicks_a_rebuild_and_a_satchel_does_not() {
+    bevy::tasks::AsyncComputeTaskPool::get_or_init(Default::default);
+    let body = engine_default_for_did("did:plc:rigged-test");
+    for (slug, hat) in [
+        ("satchel", None),
+        ("headlamp_helmet", Some(symbios_avatar::Hat::Cap)),
+    ] {
+        let piece = crate::catalogue::by_slug(slug).expect("a catalogue piece");
+        let mut app = test_app();
+        app.insert_resource(LiveAvatarRecord(rigged_record(ResolvedRig {
+            body: body.clone(),
+            attachments: vec![crate::pds::avatar::ResolvedAttachment {
+                rkey: slug.into(),
+                record: crate::pds::AttachmentRecord::with_fit(
+                    piece.build("did:plc:rigged-test"),
+                    piece.wear_socket().expect("a piece to wear"),
+                    piece.wear_fit(),
+                ),
+            }],
+        })));
+        let chassis = app
+            .world_mut()
+            .spawn((
+                LocalPlayer,
+                Transform::default(),
+                GlobalTransform::default(),
+                RiggedApplied {
+                    record: body.clone(),
+                    atlas: symbios_avatar::AvatarConfig::default().atlas,
+                    hat: None,
+                },
+            ))
+            .id();
+        app.world_mut()
+            .spawn((RiggedRoot, Transform::default(), ChildOf(chassis)));
+        app.world_mut()
+            .run_system_once(kick_rigged_builds)
+            .expect("runs");
+        assert_eq!(
+            app.world()
+                .get::<RiggedBuild>(chassis)
+                .map(|build| build.hat),
+            hat.map(Some),
+            "{slug}"
+        );
+    }
+}
+
 /// The settle ladder (#1059) is time-driven with no record change behind
 /// it, so a DRAFT-atlas body must keep being re-evaluated. This is the
 /// case the issue warns a pure `Changed<>` gate would break, and the
@@ -1972,6 +2030,7 @@ fn a_draft_atlas_body_does_not_latch_so_the_settle_rung_still_arrives() {
             RiggedApplied {
                 record: body,
                 atlas: DRAFT_ATLAS,
+                hat: None,
             },
         ))
         .id();
@@ -2898,6 +2957,7 @@ fn doomed_build(target: crate::pds::avatar::wardrobe::EngineAvatarRecord) -> Rig
     RiggedBuild {
         target,
         atlas: symbios_avatar::AvatarConfig::default().atlas,
+        hat: None,
         offset: 0.0,
         kicked_at: 0.0,
         announced: false,
@@ -3057,6 +3117,7 @@ fn a_doomed_record_is_not_rebuilt_every_frame() {
             RiggedApplied {
                 record: body,
                 atlas: symbios_avatar::AvatarConfig::default().atlas,
+                hat: None,
             },
             RiggedBuildFailed,
         ))
@@ -3349,6 +3410,7 @@ fn a_name_a_seed_or_a_lock_does_not_rebuild_the_body() {
             RiggedApplied {
                 record: body.clone(),
                 atlas: symbios_avatar::AvatarConfig::default().atlas,
+                hat: None,
             },
         ))
         .id();
@@ -3699,7 +3761,8 @@ fn the_render_tools_rigged_body_is_the_one_the_game_builds() {
     // Cancelled before the build it would duplicate, so a copy still queued on
     // the shared pool never takes its worker from a neighbouring test.
     drop(kicked.task);
-    let built = crate::player::visuals::rigged_build_job(&kicked.target, kicked.atlas).run();
+    let built =
+        crate::player::visuals::rigged_build_job(&kicked.target, kicked.atlas, kicked.hat).run();
     app.world_mut().entity_mut(chassis).insert(RiggedBuild {
         task: finished(built),
         ..kicked

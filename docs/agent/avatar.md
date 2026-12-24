@@ -257,12 +257,44 @@ wrong and the offsets need tuning".
   cut, root and tip colours, and a skin layer (stubble); a chin and flank
   skin density of 0.8/0.7 darkened the whole lower face, 0.52/0.26 read as
   a close shave.
-- **An outfit's colour is on the avatar's 1000 scale and multiplies its
-  texture** (symbios-avatar `dress/cloth.rs`): written on the record's
-  10,000 scale it is clamped to white; a white colour lets a Fabric weave's
-  own colours show, the way Atrium's teal twill does (live session 25). The
-  outfit is close-fitting only - a top's `length` is its sleeve, a
-  trousers' its leg - and has no coat or skirt.
+- **An outfit has four slots** (engine 0.27): `top`, `over`, `trousers` and
+  `shoes`, each `{"style", "colour", "accent", "length", "texture"}`. The
+  styles, with `none` for an empty slot:
+  - `top`: tee, top, sweater, tank, tunic, dress (a dress leaves no room for
+    trousers)
+  - `over`: jacket, shirt, coat, overcoat, hoodie, waistcoat, robe, cloak,
+    breastplate, suit
+  - `trousers`: jeans, slims, cargo, skirt, longskirt
+  - `shoes`: sneakers, boots, tallboots, sandals, techboots
+
+  `length` is a sleeve, a leg or a coat's hem. Skirts, robes, coats and cloaks
+  move with the legs by themselves, so **look here first and hang a sculpted
+  worn item only for what no style gives**: a coat, a hood or a pair of boots
+  built from worn parts cannot bend as these do. A `style` this build does not
+  know is kept and drawn as the slot's first.
+- **An outfit's colours are on the avatar's 1000 scale, and `colour`
+  multiplies the texture** (symbios-avatar `dress/cloth.rs`): written on the
+  record's 10,000 scale it is clamped to white; a white colour lets a Fabric
+  weave's own colours show, the way Atrium's teal twill does (live session
+  25). `accent` is the second colour (a hem, a belt, a lining, a sole) and
+  comes out as it is named: the texture lends it its weave, not its dye.
+- **Extras are what nobody is born with**: up to twelve pieces in the body's
+  `extras`, each `{"kind", "style"}` with nine sliders (`size`, `length`,
+  `width`, `curve`, `twist`, `spread`, `lean`, `place`, `detail`; 0 is as
+  designed, 1000 = 1.0, to +-3), `colour`, `tip` and `glow`. The kinds:
+  - on the head: antennae, antlers, crown, crystals, ears, flames, halo,
+    horns, tech, unicorn
+  - on the face: brow, eyes, mask, teeth
+  - on the body: aura, claws, familiar, feet, fins, limbs, shoulders, spell
+  - on the back: cape, machines, spines, tail, wings
+  - in the skin: cracks, facepaint, fade, scales, skin, spots, stripes,
+    tattoo, veins
+
+  The Body tab's Extras section lists every style of each and names what its
+  sliders do. Wings beat and tails swing by themselves. A kind or a style this
+  build does not know draws nothing and is kept as written.
+- **Something worn at the `crown` that goes round the head** (the circlet, the
+  headlamp helmet) is told to the engine, and the hair lies flat under it.
 - **A worn thing that orbits the head**: Atrium's survey drone is a hub
   hidden inside the head turning about +Y, the drone 0.42 m out on it; a
   hub over the crown showed as a speck. The `crown` socket sits at the
@@ -288,14 +320,19 @@ wrong and the offsets need tuning".
   overhead, and from behind. Sweep its clearance with the motion sampler
   (`exports/kairos/b/motion_sim.py`) against boxes measured on the body,
   walking and running too.
-- **The engine dresses a body in a top and trousers only.** Anything else
-  is a worn item, and a worn item's own record is editable: stash a
+- **What neither the outfit nor the extras give is a worn item**, and a worn
+  item's own record is editable: stash a
   catalogue wearable (each stash is named anew - `Traveler's Satchel_1`,
   `_2`; `wear`, `take-off` and `unstash` given the slug name it back since
   #1484), `wear` it by that name,
   then `avatar set /worn/N/item/item` (your generator) and
   `/worn/N/item/socket`. Save the inventory too, so every worn item's
   source exists.
+- **Offsets authored before engine 0.27 have to be set anew.** Every person's
+  body changed with it, and a socket now sits on the dressed body, over the
+  cloth, where some stood a little beside it; a hand's is the middle of its
+  grip. The numbers below are the older body's: right in kind, not to the
+  centimetre.
 - **Measure the socket frames before authoring; do not assume them.** Hang
   a ruled marker (a bar with a coloured ball each 10 cm along X, Y and Z)
   on each socket and render once, against the bare body (hide the worn

@@ -142,6 +142,7 @@ mod tests {
                 atlas: 16,
                 far_hair: false,
                 measure_head: false,
+                hat: None,
             }
             .run();
             let crate::offload::GenResult::Avatar(Some(here)) = &built else {

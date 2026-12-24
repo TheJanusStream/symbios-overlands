@@ -708,7 +708,8 @@ walks them from the record's landing toward the origin (`--walk-from x,z` /
 #top,#trousers[,sleeve,leg]` - the two garments' colours in hex and
 optionally their lengths as shares of the limb, 0.5 being the elbow or the
 knee, the flag repeated once per body in seed order - holds their clothes
-fixed; without it each body wears the outfit its seed rolls, since engine
+fixed, with nothing worn over the top and a tee where a seed rolled a dress;
+without it each body wears the outfit its seed rolls, since engine
 0.10 dresses a re-roll (#1404)). The first seed is the body
 `--focus walker` follows; the others walk beside it, `--walker-spread`
 metres apart (default 1.6) on alternate sides and each half a metre further

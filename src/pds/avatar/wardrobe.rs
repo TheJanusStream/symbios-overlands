@@ -209,7 +209,7 @@ pub struct AttachmentRecord {
     /// Measurement-fit declaration (#1089), copied from the catalogue
     /// entry's [`WearFit`](crate::catalogue::WearFit) at Wear time: the
     /// item's **authored band inner diameter in whole millimetres**, which
-    /// each client fits to the wearer's measured brow circumference at
+    /// each client fits to the wearer's measured head at
     /// dress time (`src/player/attachments.rs`, `fit_scale`). Carried on
     /// the record - not looked up - because a peer dresses from the wire
     /// alone. `0` (elided) means no fit: the prop is worn at authored

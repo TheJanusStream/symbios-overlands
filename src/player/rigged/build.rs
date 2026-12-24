@@ -7,6 +7,7 @@ use crate::player::attachments::{CarriedHatLine, HatLine};
 // The three questions a rigged body is built and hung by live beside the
 // avatar spawn path (#1482), so the render tool's `--rigged` asks them the
 // same way; `rigged_root_transform` is re-exported for this module's tests.
+use crate::player::headgear::HatMemo;
 pub(super) use crate::player::visuals::rigged_root_transform;
 use crate::player::visuals::{rigged_build_job, rigged_root_offset, settled_atlas};
 use crate::state::{LiveAvatarRecord, LocalPlayer, RemotePeer};
@@ -78,6 +79,8 @@ pub(in crate::player) fn kick_rigged_builds(
     // #1255: the last build for this chassis produced no body. Only
     // meaningful alongside `RiggedApplied.record` - see the component.
     failed: Query<(), With<RiggedBuildFailed>>,
+    // Asked for on every frame a body is not yet reconciled on.
+    mut hats: Local<HatMemo>,
 ) {
     let now = time.elapsed_secs();
     // One pass over the roots instead of one per body (#1135). The inner scan
@@ -164,8 +167,12 @@ pub(in crate::player) fn kick_rigged_builds(
                     // Compared on the build identity, not the whole record
                     // (#1257 f110): a name, a seed number or a lock toggle
                     // changes the record and not the body.
+                    // The hat it wears counts too, for the hair is grown under
+                    // it.
+                    let hat = hats.hat_worn(&resolved.body, &resolved.attachments);
                     let same_record = built.is_some_and(|built| {
-                        build_identity(&built.record) == build_identity(&resolved.body)
+                        built.hat == hat
+                            && build_identity(&built.record) == build_identity(&resolved.body)
                     });
                     // The draft/settle ladder (#1059): while a record is moving -
                     // an editor slider mid-drag, a stream of peer previews - a
@@ -208,10 +215,11 @@ pub(in crate::player) fn kick_rigged_builds(
                     // lands on `AsyncComputeTaskPool` inside `offload`. The job
                     // itself - the far hair tier included - is
                     // `rigged_build_job`'s, which says why.
-                    let task = crate::offload::offload(rigged_build_job(&target, atlas));
+                    let task = crate::offload::offload(rigged_build_job(&target, atlas, hat));
                     commands.entity(chassis).try_insert(RiggedBuild {
                         target,
                         atlas,
+                        hat,
                         offset,
                         kicked_at: now as f64,
                         announced: false,
@@ -311,6 +319,7 @@ pub(in crate::player) fn land_rigged_builds(
         commands.entity(chassis).try_insert(RiggedApplied {
             record: build.target.clone(),
             atlas: build.atlas,
+            hat: build.hat,
         });
         // How long the chassis stood bodiless, and whether it got one (#1078).
         // Reported before the failure branch so a doomed record is visible in

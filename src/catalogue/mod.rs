@@ -251,7 +251,7 @@ pub enum SitePreference {
 
 /// A measurement-fit declaration on a wearable entry (#1089): which body
 /// measurement the worn subtree is scaled to match, and the authored
-/// dimension that measurement replaces. The scale is uniform and computed at
+/// dimension that measurement replaces. The scale is computed at
 /// dress time from the wearer's *built* body (`src/player/attachments.rs`,
 /// `fit_scale`), so the same record fits every head it lands on; the
 /// authored size stays what world placement and the decor sheets show, and
@@ -260,9 +260,9 @@ pub enum SitePreference {
 pub enum WearFit {
     /// A band encircling the head at the hat line - a circlet, a crown, a
     /// hat brim. `inner_diameter` is the authored band's inner diameter in
-    /// metres; worn, the subtree is scaled so that diameter matches the
-    /// wearer's brow circumference / π (the equivalent-circle diameter of
-    /// the head's widest line above the eyes).
+    /// metres; worn, the subtree is scaled across and from front to back so
+    /// that the round band becomes the oval of the head's widest line from the
+    /// middle of the forehead up.
     ///
     /// **Authoring convention: the band circles the origin**, in the X–Z
     /// plane at `y = 0`, ornament rising above it - because the fitted

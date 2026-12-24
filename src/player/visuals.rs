@@ -227,7 +227,9 @@ pub(crate) fn draft_atlas() -> u32 {
     super::rigged::DRAFT_ATLAS
 }
 
-/// The job that builds a rigged body's engine record at `atlas`.
+/// The job that builds a rigged body's engine record at `atlas`, its hair
+/// lying flat under the `hat` it is about to wear
+/// ([`super::headgear::hat_worn`]).
 ///
 /// With the far hair tier. Every body the game installs is drawn by the
 /// chase camera, which orbits from 2 m to 200 m (`cfg::camera`), so every
@@ -244,12 +246,14 @@ pub(crate) fn draft_atlas() -> u32 {
 pub(crate) fn rigged_build_job(
     body: &crate::pds::avatar::EngineAvatarRecord,
     atlas: u32,
+    hat: Option<symbios_avatar::Hat>,
 ) -> crate::offload::GenJob {
     crate::offload::GenJob::AvatarBuild {
         record: Box::new(body.clone()),
         atlas,
         far_hair: true,
         measure_head: cfg!(target_arch = "wasm32"),
+        hat,
     }
 }
 

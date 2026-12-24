@@ -21,8 +21,8 @@
 //!     body instead of embedded in a chest ([`SEAT_MARGIN`] of air);
 //!   - an identity offset **with a fit declaration** (#1089) → the prop is
 //!     seated on the measured body itself: origin on the head axis at the
-//!     measured hat line, subtree scaled uniformly so the declared band
-//!     diameter matches the wearer's brow circumference ([`fitted_seat`],
+//!     measured hat line, subtree scaled across and along so the declared
+//!     round band becomes the oval the head there needs ([`fitted_seat`],
 //!     [`hat_line`]); an unmeasurable head falls back to the plain seat at
 //!     authored size. A body built on the web's worker arrives without the
 //!     closed surface the measure reads, so the worker measures it before it
@@ -467,8 +467,8 @@ pub(crate) fn placements<'a>(
     desired: &'a [ResolvedAttachment],
 ) -> Vec<(usize, Transform, &'a ResolvedAttachment)> {
     let mut out = Vec::new();
-    // One head measurement dresses the whole outfit: `Skull::measure` walks
-    // the full body mesh, so it runs at most once per dress, and only when
+    // One head measurement dresses the whole outfit: `hat_line` walks the
+    // full body mesh, so it runs at most once per dress, and only when
     // something worn actually declares a fit - and not at all for a body
     // that brought its measure with it.
     let mut measured: Option<Option<HatLine>> = None;
@@ -532,7 +532,7 @@ pub(crate) fn placements<'a>(
                 .then(|| {
                     let hat =
                         (*measured.get_or_insert_with(|| carried.or_else(|| hat_line(avatar))))?;
-                    let scale = fit_scale(Some(hat.circumference), attachment.record.fit_band_mm)?;
+                    let scale = fit_scale(hat.size, attachment.record.fit_band_mm)?;
                     Some(fitted_seat(&hat, avatar, socket, joint, scale))
                 })
                 .flatten();
@@ -549,24 +549,32 @@ pub(crate) fn placements<'a>(
     out
 }
 
-/// The uniform worn-subtree scale a fit declaration asks for (#1089): the
-/// wearer's measured brow circumference as an equivalent-circle diameter,
-/// over the item's authored band inner diameter. `None` - no measurement,
-/// or no fit declared - is the authored-size fallback, deliberately quiet:
-/// a creature head or an unmeasurable body wears the prop exactly as a
+/// The worn-subtree scale a fit declaration asks for (#1089): the oval the
+/// wearer's head leaves a band, over the item's authored band inner diameter.
+/// A head is longer than it is broad, and a round band on it would sink into
+/// the forehead and stand off at the temples, so each way has its own scale
+/// and the height the mean of the two.
+///
+/// `None` - no fit declared, or a measure that is none - is the authored-size
+/// fallback, deliberately quiet: such a body wears the prop exactly as a
 /// pre-fit client would.
-pub(crate) fn fit_scale(circumference: Option<f32>, fit_band_mm: u32) -> Option<f32> {
+pub(crate) fn fit_scale(size: [f32; 2], fit_band_mm: u32) -> Option<Vec3> {
     if fit_band_mm == 0 {
         return None;
     }
-    let authored = fit_band_mm as f32 / 1000.0;
-    let fitted = circumference? / std::f32::consts::PI / authored;
-    fitted.is_finite().then_some(fitted)
+    let [x, z] = size.map(|size| size / (fit_band_mm as f32 / 1000.0));
+    let scale = Vec3::new(x, (x * z).sqrt(), z);
+    (scale.is_finite() && scale.min_element() > 0.0).then_some(scale)
 }
 
-/// The seat of a **fitted** headband (#1089): the prop origin lands on the
-/// head's vertical axis at the measured hat line, with the fit scale
-/// applied uniformly.
+/// Where the middle of a wearer's hat line lies in the standing body.
+fn band_middle(hat: &HatLine, avatar: &symbios_avatar::Avatar) -> Vec3 {
+    let [x, z] = hat.middle;
+    avatar.rig.joints[hat.head].position + Vec3::new(x, hat.height, z)
+}
+
+/// The seat of a **fitted** headband (#1089): the prop origin lands in the
+/// middle of the measured hat line, at the fit's scale.
 ///
 /// Deliberately NOT [`symbios_avatar::Socket::seat`]: the generic seat
 /// pushes an anchor *out of* the body so a first-attach prop is visible -
@@ -581,13 +589,13 @@ fn fitted_seat(
     avatar: &symbios_avatar::Avatar,
     socket: symbios_avatar::Socket,
     joint: usize,
-    scale: f32,
+    scale: Vec3,
 ) -> Transform {
-    let world = avatar.rig.joints[hat.head].position + Vec3::Y * hat.height;
+    let world = band_middle(hat, avatar);
     Transform {
         translation: world - avatar.rig.joints[joint].position,
         rotation: outward_yaw(socket),
-        scale: Vec3::splat(scale),
+        scale,
     }
 }
 
@@ -618,7 +626,7 @@ fn seated_default(
     match socket.seat(&avatar.rig, &avatar.parts.surface, SEAT_MARGIN) {
         Some(anchor) => Transform {
             translation: anchor.position - avatar.rig.joints[joint].position,
-            rotation: outward_yaw(socket),
+            rotation: upright_in_hand(socket, avatar) * outward_yaw(socket),
             ..Transform::default()
         },
         None => Transform::default(),
@@ -645,6 +653,21 @@ fn outward_yaw(socket: symbios_avatar::Socket) -> Quat {
         Socket::LeftShoulder | Socket::LeftHip => Quat::from_rotation_y(FRAC_PI_2),
         Socket::RightShoulder | Socket::RightHip => Quat::from_rotation_y(-FRAC_PI_2),
         Socket::Back | Socket::Tail => Quat::from_rotation_y(PI),
+        _ => Quat::IDENTITY,
+    }
+}
+
+/// What stands a held thing upright in a hand that hangs.
+///
+/// A body is built with its arms held out and stands with them down
+/// ([`symbios_avatar::Rig::arm_drop`]), so a thing seated level in the hand of
+/// the built body hung forty degrees off plumb in the standing one's: a
+/// lantern leaned into the leg beside it. It is turned back by as much.
+fn upright_in_hand(socket: symbios_avatar::Socket, avatar: &symbios_avatar::Avatar) -> Quat {
+    use symbios_avatar::Socket;
+    match socket {
+        Socket::LeftHand => Quat::from_rotation_z(avatar.rig.arm_drop),
+        Socket::RightHand => Quat::from_rotation_z(-avatar.rig.arm_drop),
         _ => Quat::IDENTITY,
     }
 }
@@ -753,6 +776,7 @@ pub(super) mod tests {
             atlas: 16,
             far_hair: false,
             measure_head: true,
+            hat: None,
         }
         .run();
         let bytes = rmp_serde::to_vec_named(&built).expect("a result encodes");
@@ -2040,7 +2064,7 @@ pub(super) mod tests {
     /// a fit that answers the same number on every head is an authored
     /// constant wearing a measurement's name. And the scale is not just
     /// computed but applied: the worn transform out of [`placements`]
-    /// carries it uniformly.
+    /// carries it.
     #[test]
     fn the_fit_scale_tracks_head_sizes_across_seeds() {
         use crate::pds::avatar::wardrobe::engine_default_for_seed;
@@ -2065,22 +2089,17 @@ pub(super) mod tests {
             .unwrap_or_else(|| panic!("seeded body {seed} builds"));
             let hat = hat_line(&avatar)
                 .unwrap_or_else(|| panic!("seed {seed}: a humanoid head measures"));
-            assert!(
-                (0.3..1.2).contains(&hat.circumference),
-                "seed {seed}: brow circumference {} is not a head's",
-                hat.circumference
-            );
-            let scale = fit_scale(Some(hat.circumference), band_mm)
+            let scale = fit_scale(hat.size, band_mm)
                 .unwrap_or_else(|| panic!("seed {seed}: a measured head fits"));
             assert!(
-                (0.5..2.0).contains(&scale),
+                scale.min_element() > 0.5 && scale.max_element() < 2.0,
                 "seed {seed}: fit scale {scale} is outside the wearable range \
                  - either the measurement or the authored diameter is off"
             );
-            scales.push((seed, scale));
+            scales.push((seed, scale.y));
 
             // And placements() applies it: a fitted identity-offset record
-            // dresses at exactly that uniform scale, seated on the head's
+            // dresses at exactly that scale, seated on the head's
             // own axis at the hat line - NOT at the generic crown seat,
             // which stands 8-9 cm forward of the head (the render finding
             // that produced `fitted_seat`) - while an unfitted one keeps
@@ -2093,13 +2112,12 @@ pub(super) mod tests {
             let placed = placements(&avatar, None, &outfit);
             assert_eq!(placed.len(), 2);
             assert!(
-                (placed[0].1.scale - Vec3::splat(scale)).length() < 1e-5,
+                (placed[0].1.scale - scale).length() < 1e-5,
                 "seed {seed}: worn scale {:?} is not the computed fit {scale}",
                 placed[0].1.scale
             );
             let joint = placed[0].0;
-            let expected = avatar.rig.joints[hat.head].position + Vec3::Y * hat.height
-                - avatar.rig.joints[joint].position;
+            let expected = band_middle(&hat, &avatar) - avatar.rig.joints[joint].position;
             assert!(
                 (placed[0].1.translation - expected).length() < 1e-5,
                 "seed {seed}: a fitted band seats at {:?}, expected the hat line {expected:?}",
@@ -2130,13 +2148,18 @@ pub(super) mod tests {
     /// and a creature head must dress exactly as they always did.
     #[test]
     fn the_fit_falls_back_to_authored_size() {
-        assert_eq!(fit_scale(Some(0.56), 0), None, "no fit declared");
-        assert_eq!(fit_scale(None, 178), None, "no measurable head");
-        let snug = fit_scale(Some(std::f32::consts::PI * 0.178), 178)
-            .expect("a measured head and a declared fit scale");
+        assert_eq!(fit_scale([0.16, 0.2], 0), None, "no fit declared");
+        assert_eq!(fit_scale([f32::NAN, 0.2], 178), None, "no measurable head");
+        let snug =
+            fit_scale([0.178, 0.178], 178).expect("a measured head and a declared fit scale");
         assert!(
-            (snug - 1.0).abs() < 1e-4,
-            "a head whose equivalent diameter equals the authored band wears at 1.0, got {snug}"
+            snug.distance(Vec3::ONE) < 1e-4,
+            "a head as wide as the authored band wears it at 1.0, got {snug}"
+        );
+        let oval = fit_scale([0.089, 0.356], 178).expect("an oval head");
+        assert!(
+            oval.distance(Vec3::new(0.5, 1.0, 2.0)) < 1e-4,
+            "an oval head draws the band out to its own shape, got {oval}"
         );
     }
 
@@ -2155,14 +2178,20 @@ pub(super) mod tests {
             let placed = placements(&avatar, None, std::slice::from_ref(&attachment));
             let (joint, transform, _) = placed.first().expect("wearable");
             let world = avatar.rig.joints[*joint].position + transform.translation;
-            let clearance = avatar
-                .parts
-                .surface
-                .clearance(&avatar.rig, world, SEAT_MARGIN * 0.5);
-            assert_eq!(
-                clearance,
-                Vec3::ZERO,
-                "{socket:?} seated inside the body, still owing {clearance}"
+            // Over the nearest of the skin and the clothes, seen from the
+            // body's middle at that height.
+            let nearest = avatar
+                .meshes
+                .iter()
+                .flat_map(|drawn| &drawn.mesh.positions)
+                .copied()
+                .min_by(|a, b| a.distance(world).total_cmp(&b.distance(world)))
+                .expect("a drawn body");
+            let out = Vec3::new(world.x, 0.0, world.z).normalize_or_zero();
+            let clearance = (world - nearest).dot(out);
+            assert!(
+                (SEAT_MARGIN * 0.25..SEAT_MARGIN * 3.0).contains(&clearance),
+                "{socket:?} seated {clearance} m off the body"
             );
         }
     }

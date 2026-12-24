@@ -189,6 +189,7 @@ use crate::offload::GenResult;
 use crate::pds::avatar::{EngineAvatarRecord, ResolvedAttachment};
 use crate::pds::{AvatarRecord, Generator, InventoryRecord};
 use crate::player::attachments::{HatLine, dressed_by, ensure_joint_visibility, placements};
+use crate::player::headgear::hat_worn;
 use crate::player::visuals::{
     AvatarSpawnDeps, draft_atlas, rigged_build_job, rigged_root_offset, rigged_root_transform,
     spawn_visual_tree, standing_box, standing_pose,
@@ -377,6 +378,8 @@ impl ItemPreview {
 struct WantedBody {
     record: EngineAvatarRecord,
     worn: Vec<ResolvedAttachment>,
+    /// The hat among them, which its hair is grown for.
+    hat: Option<symbios_avatar::Hat>,
     offset: f32,
 }
 
@@ -385,9 +388,11 @@ impl WantedBody {
     /// rigged body.
     fn of(record: &AvatarRecord) -> Option<Self> {
         let resolved = record.body.rigged_ref()?.resolved.as_ref()?;
+        let worn = dressed_by(record).unwrap_or_default().to_vec();
         Some(Self {
             record: resolved.body.clone(),
-            worn: dressed_by(record).unwrap_or_default().to_vec(),
+            hat: hat_worn(&resolved.body, &worn),
+            worn,
             offset: rigged_root_offset(record),
         })
     }
@@ -396,6 +401,7 @@ impl WantedBody {
 /// The stage's one build in flight, and the record it builds.
 struct StageBuild {
     record: EngineAvatarRecord,
+    hat: Option<symbios_avatar::Hat>,
     task: StageTask,
 }
 
@@ -423,6 +429,7 @@ impl StageTask {
 /// The body built last, by the engine record it was built from.
 struct KeptBody {
     record: EngineAvatarRecord,
+    hat: Option<symbios_avatar::Hat>,
     state: Kept,
 }
 
@@ -973,21 +980,23 @@ pub(crate) fn take_build_kicks() -> usize {
     KICKS.with(|n| n.replace(0))
 }
 
-/// Start the stage's build of `record`: the game's own job at the draft
+/// Start the stage's build of the body it wants: the game's own job at the draft
 /// atlas, offloaded - on the web, to the worker.
-fn kick_body_build(record: &EngineAvatarRecord) -> StageBuild {
+fn kick_body_build(wants: &WantedBody) -> StageBuild {
     #[cfg(test)]
     KICKS.with(|n| n.set(n.get() + 1));
-    let job = rigged_build_job(record, draft_atlas());
+    let job = rigged_build_job(&wants.record, draft_atlas(), wants.hat);
     #[cfg(test)]
     if let Some(task) = held::hold(&job) {
         return StageBuild {
-            record: record.clone(),
+            record: wants.record.clone(),
+            hat: wants.hat,
             task,
         };
     }
     StageBuild {
-        record: record.clone(),
+        record: wants.record.clone(),
+        hat: wants.hat,
         task: StageTask::Offloaded(crate::offload::offload(job)),
     }
 }
@@ -1055,6 +1064,7 @@ fn stand_staged_body(
             }
             preview.kept = Some(KeptBody {
                 record: build.record,
+                hat: build.hat,
                 state: avatar.map_or(Kept::Failed, |avatar| Kept::Built(avatar, hat_line)),
             });
         }
@@ -1067,10 +1077,10 @@ fn stand_staged_body(
     let answered = preview
         .kept
         .as_ref()
-        .is_some_and(|kept| kept.record == wants.record);
+        .is_some_and(|kept| kept.hat == wants.hat && kept.record == wants.record);
     if !answered {
         if preview.build.is_none() {
-            preview.build = Some(kick_body_build(&wants.record));
+            preview.build = Some(kick_body_build(wants));
         }
         return;
     }

@@ -119,6 +119,9 @@ pub(super) struct RiggedSteady;
 pub(super) struct RiggedApplied {
     pub(super) record: EngineAvatarRecord,
     atlas: u32,
+    /// The hat its hair was grown to lie flat under: putting one on or taking
+    /// it off is owed a build, though the record stays as it is.
+    hat: Option<symbios_avatar::Hat>,
 }
 
 /// The last build dispatched for this chassis came back with no body
@@ -152,6 +155,9 @@ pub(super) struct RiggedBuild {
     /// The atlas this build runs at, stamped onto [`RiggedApplied`] so the
     /// settle pass knows a draft still owes the full build.
     atlas: u32,
+    /// The hat this build grows the hair for, stamped onto [`RiggedApplied`]
+    /// with the atlas.
+    hat: Option<symbios_avatar::Hat>,
     /// Vertical drop from chassis centre to the engine's ground plane,
     /// captured at kick time from the record's locomotion half.
     offset: f32,

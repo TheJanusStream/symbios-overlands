@@ -34,11 +34,9 @@ use crate::pds::{Fp, Fp3, Generator, SovereignMaterialSettings};
 use super::{aged_iron, brass};
 
 /// The rim's authored **bore** (inner diameter), in worn metres - the
-/// declared fit dimension, chosen as the circlet's is: 0.178 m is the
-/// equivalent-circle diameter of a 0.559 m brow, the circlet's typical head
-/// (the seeded heads measure 0.499-0.829 m round), so the fit scale stays
-/// near 1 on a typical head and the decor size reads as a hat somebody
-/// could wear.
+/// declared fit dimension, chosen as the circlet's is: between the breadth and
+/// the length of a typical head's band, so the fit scale stays near 1 and the
+/// decor size reads as a hat somebody could wear.
 const RIM_BORE: f32 = 0.178;
 
 /// The rim's wall, outward from the bore (m): a rolled edge standing a

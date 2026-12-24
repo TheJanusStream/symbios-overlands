@@ -119,6 +119,7 @@ fn land(app: &mut App, chassis: Entity, body: &EngineAvatarRecord, atlas: u32, o
     app.world_mut().entity_mut(chassis).insert(RiggedBuild {
         target: body.clone(),
         atlas,
+        hat: None,
         offset,
         kicked_at: 0.0,
         announced: false,
@@ -1307,7 +1308,7 @@ fn probe_a_beasts_triangles() {
         println!(
             "default {family:?}: {:?}, far hair {}, fur {}",
             triangles(&avatar),
-            avatar.parts.far_hair.is_some(),
+            avatar.far_hair.is_some(),
             avatar.parts.fur.is_some()
         );
     }
@@ -1352,10 +1353,7 @@ fn probe_a_beasts_triangles() {
     .expect("the body builds");
     println!(
         "its far hair: {:?}",
-        far.parts
-            .far_hair
-            .as_ref()
-            .map(|growth| faces(&growth.mesh))
+        far.far_hair.as_ref().map(|growth| faces(&growth.mesh))
     );
 }
 

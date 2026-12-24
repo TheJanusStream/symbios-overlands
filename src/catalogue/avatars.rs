@@ -464,45 +464,44 @@ pub static AVATARS: [AvatarEntry; 45] = [
         "Young woman",
         "A young woman on foot, with a face, hair and clothes of her own.",
         (Frame::Feminine, Age::Young, Build::Any),
-        // Moved from 1_840_068 by engine generation 12 (#1953), which rolls
-        // that start's seed a masculine frame: this seed draws a woman of 25
-        // under generations 11 and 12 both (femininity 1.613 and 1.898).
-        1_839_987,
+        // The six people's starts were chosen by render from engine
+        // generation 13's own (symbios-avatar #571), each the seed itself.
+        668,
     ),
     AvatarEntry::person(
         "avatar_person_young_man",
         "Young man",
         "A young man on foot, with a face, hair and clothes of his own.",
         (Frame::Masculine, Age::Young, Build::Any),
-        1_840_031,
+        1_783,
     ),
     AvatarEntry::person(
         "avatar_person_older_woman",
         "Older woman",
         "A woman in her later years, on foot.",
         (Frame::Feminine, Age::Older, Build::Any),
-        1_840_101,
+        1_094,
     ),
     AvatarEntry::person(
         "avatar_person_older_man",
         "Older man",
         "A man in his later years, on foot.",
         (Frame::Masculine, Age::Older, Build::Any),
-        1_840_466,
+        2_425,
     ),
     AvatarEntry::person(
         "avatar_person_heavy_set_woman",
         "Heavy-set woman",
         "A broad, heavy-set woman, on foot.",
         (Frame::Feminine, Age::Any, Build::Heavy),
-        1_840_074,
+        192,
     ),
     AvatarEntry::person(
         "avatar_person_slight_man",
         "Slight man",
         "A slight, slender man, on foot.",
         (Frame::Masculine, Age::Any, Build::Slight),
-        1_840_073,
+        1_279,
     ),
     // ---- Beasts: the engine's family, and its crosses ----
     AvatarEntry::beast(

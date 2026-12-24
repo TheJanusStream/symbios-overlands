@@ -2132,12 +2132,16 @@ mod turning {
                 soles: soles.clone().map(|(ankle, sole)| {
                     sole.iter()
                         .map(|&joint| {
+                            // A person's toes bend at the ball, so each
+                            // point of the sole rides its own joint; a foot of
+                            // one rigid piece rides the ankle.
+                            let by = if rig.build.is_some() { joint } else { ankle };
                             let at_rest = rig.joints[joint].position;
                             rendered.transform_point(
-                                posed.positions[ankle]
-                                    + posed.rotations[ankle]
+                                posed.positions[by]
+                                    + posed.rotations[by]
                                         * (Vec3::new(at_rest.x, 0.0, at_rest.z)
-                                            - rig.joints[ankle].position),
+                                            - rig.joints[by].position),
                             )
                         })
                         .collect()
@@ -2530,7 +2534,14 @@ mod turning {
     /// The splay bound is the engine's: a hold yields past half of its limb's
     /// lateral offset (`HOLD_ACROSS`, symbios-avatar #337), and half of each
     /// foot's offset is a quarter of the rest stance; the margin takes it to
-    /// 0.35 of the rest separation.
+    /// 0.35 of the rest separation. That is for feet going **apart**. A person
+    /// walks with the feet nearly under the body (the engine's #569), at 0.54 to
+    /// 0.60 of the distance they stand at, and turns by a step across, so what
+    /// bounds them coming together is how near they come over the ground: a
+    /// quarter of that distance, with one of them in the air. The engine sends a
+    /// swinging foot round the standing one (its
+    /// `a_foot_goes_round_the_other_in_a_sharp_turn`), where the turn read
+    /// 30.9 mm before and 55.6 since.
     ///
     /// Figures, walk, on this harness (did:plc:stop-test, seed 7, 64 Hz):
     ///
@@ -2587,20 +2598,30 @@ mod turning {
                 .iter()
                 .map(|frame| frame.root)
                 .fold(f32::MAX, f32::min);
-            let splay = frames
+            let beyond = |side: f32| {
+                frames
+                    .iter()
+                    .map(|frame| (frame.separation - run.rest_separation) * side)
+                    .fold(0.0f32, f32::max)
+            };
+            let splay = beyond(1.0);
+            let apart = frames
                 .iter()
-                .map(|frame| (frame.separation - run.rest_separation).abs())
-                .fold(0.0f32, f32::max);
+                .map(|frame| frame.separation.hypot(frame.split))
+                .fold(f32::MAX, f32::min);
             let strained = frames.iter().filter(|frame| frame.strained).count();
             let slid = slide(&frames);
             let splay_bound = 0.35 * run.rest_separation;
+            let apart_bound = 0.25 * run.rest_separation;
             println!(
-                "{name}: pelvis {:+.1} mm (steady bob {:+.1}); |splay| {:.1} mm (bound {:.1}); \
-                 slide {:.1} mm; strained {strained}",
+                "{name}: pelvis {:+.1} mm (steady bob {:+.1}); splay {:.1} mm (bound {:.1}); \
+                 at least {:.1} mm apart (bound {:.1}); slide {:.1} mm; strained {strained}",
                 pelvis * 1000.0,
                 steady * 1000.0,
                 splay * 1000.0,
                 splay_bound * 1000.0,
+                apart * 1000.0,
+                apart_bound * 1000.0,
                 slid * 1000.0,
             );
             assert!(
@@ -2614,6 +2635,12 @@ mod turning {
                 "{name}: the feet splayed {:.1} mm, over {:.1}",
                 splay * 1000.0,
                 splay_bound * 1000.0
+            );
+            assert!(
+                apart >= apart_bound,
+                "{name}: the feet came within {:.1} mm of each other, under {:.1}",
+                apart * 1000.0,
+                apart_bound * 1000.0
             );
             assert_eq!(strained, 0, "{name}: {strained} strained frames");
             assert!(

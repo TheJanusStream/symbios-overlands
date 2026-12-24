@@ -178,10 +178,13 @@ in your inventory.
 one of five physics presets - `HoverBoat`, `Humanoid`, `Airplane`, `Helicopter`
 or `Car`. Vehicles - hover-boats, airships, land-skiffs, helicopters, airplanes - are generator trees
 built from the same vocabulary the world is. People are parametric skinned
-bodies from the `symbios-avatar` engine: a few dozen sculpting axes, no
-imported mesh, and every motion computed rather than played back - the walk,
-the run, the jump, the swim and the idle all fall out of what the body is
-doing. That body lives in a wardrobe on your PDS under a *cross-app* lexicon,
+bodies from the `symbios-avatar` engine, grown from one figure taken from a free
+scan model: well over a hundred sliders that run from true to life to comically
+out of proportion, hair cut on your own head, clothes in four layers whose
+skirts and cloaks swing with your step, and three dozen kinds of extras, from
+antlers and fangs to wings and glowing runes. Every motion is computed rather
+than played back - the walk, the run, the jump, the swim and the idle all fall
+out of what the body is doing. That body lives in a wardrobe on your PDS under a *cross-app* lexicon,
 so it is your face in any symbios application, not just this one, and you can
 hang up to sixteen props on it - anything from your inventory, pinned to a rig
 socket and nudged into place with an in-world gizmo. Visual and locomotion
@@ -257,3 +260,8 @@ grows around its spawn.
 ## License
 
 [Apache-2.0](LICENSE).
+
+The shape of its people derives from Google's
+[GNM](https://google.github.io/GNM/) (Apache-2.0, changed); the avatar engine's
+[notice](https://github.com/TheJanusStream/symbios-avatar/blob/main/assets/NOTICE-GNM.md)
+says what was taken and what was made of it.

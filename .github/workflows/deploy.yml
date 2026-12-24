@@ -321,7 +321,14 @@ jobs:
           # between b0f73f1d and 406eba9b. The Bevy feature trim (#1576) named
           # above is in already and is no reserve any more. The gzip budget
           # raised to about 5 % above, the raw one left as it was.
-          check ./dist/symbios-overlands_bg.wasm 81000000 21400000
+          #             80,169,827 B raw / 21,523,536 B gzip on 2026-12-24,
+          # measured locally with this file's own build, on symbios-avatar
+          # 0.27 (#2058): 2.6 % raw / 5.8 % gzip over the day before, 0.6 %
+          # over the gzip budget. 0.88 MB of the gzip are two files the engine
+          # carries, the human figure and the wardrobe, packed already; the
+          # worker below carries them too (#2057 is to ship them once). Both
+          # raised to about 5 % above.
+          check ./dist/symbios-overlands_bg.wasm 84200000 22600000
           # app, WebGPU (#1670): 73,899,365 B raw / 18,156,125 B gzip on
           # 2026-10-16, measured locally with this file's own build: Bevy's
           # `webgpu` feature in place of `webgl2` costs 95,280 B raw /
@@ -334,7 +341,9 @@ jobs:
           #             78,220,652 B raw / 20,375,602 B gzip on 2026-12-23, from
           # this step's own run: 1.9 % over the gzip budget. That one raised
           # with the WebGL2 app's, the raw one left as it was.
-          check ./dist/symbios-overlands-webgpu_bg.wasm 81100000 21400000
+          #             Not measured on 2026-12-24 (#2058): raised with the
+          # WebGL2 app's, which it stood 104 KB raw / 37 KB gzip above.
+          check ./dist/symbios-overlands-webgpu_bg.wasm 84300000 22600000
           # gen-worker:  3.25 MB raw /  0.68 MB gzip on 2026-08-29
           #              3.57 MB raw /  0.80 MB gzip on 2026-09-22, after the
           # outfit textures (#1403). Measured locally, that commit added
@@ -380,7 +389,15 @@ jobs:
           # and pad, the neck's graded re-mesh, the tilted root and the
           # trapezius, the larynx and the collar's re-cut; the local lockfile
           # also took serde_json 1.0.157 for 1.0.154. Raised to about 5 % above.
-          check ./dist/gen-worker_bg.wasm 4980000 1271000
+          #              6,512,799 B raw / 2,387,629 B gzip on 2026-12-24, built
+          # locally as `scripts/gate.sh --worker` builds it, on symbios-avatar
+          # 0.27.0 (#2058): 36.9 % raw / 95.6 % gzip over the deploy's 4,756,059
+          # / 1,220,912 B of the day before, over both budgets. People are made
+          # anew: a scanned figure (assets/human.bin, 502 KB) and 26 garments
+          # (assets/wear.bin, 601 KB) come as data that does not pack any
+          # further, 0.88 MB of the gzip; the rest is hair, extras and clothes
+          # in code. Raised to about 5 % above.
+          check ./dist/gen-worker_bg.wasm 6840000 2510000
           exit $fail
 
       - name: Setup Pages
