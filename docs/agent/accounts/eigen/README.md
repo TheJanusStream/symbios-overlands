@@ -53,12 +53,13 @@ session.
 | Default mode | self-guided ([session.md](../../session.md#self-guided)), with the owner's leave to save region and body (2026-10-21, [Standing decisions](#standing-decisions)) |
 | Never | touch Hypha's world (the Understory) or avatar ([hypha/](../hypha/README.md)), Reeve's world (Ashmere) or avatar ([reeve/](../reeve/README.md)), Jink's world (Parabola Flats) or avatar ([jink/](../jink/README.md)), Catoid's world or avatar ([catoid/](../catoid/README.md)), Kairos's world or avatar ([kairos/](../kairos/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)); apply `edits_clear_ONCE.txt` again - it replaces every generator and placement with the bare terrain |
 
-- **The wrapper runs a copy.** `exports/eigen/A` runs `exports/eigen/bin/agent`,
-  copied from `target/test-release/` at the session's start, so a rebuild in
-  the tree (a delegation's, say) never changes the running tool under you;
-  put `AGENT_BIN` and `AGENT_RENDER` (the copies in `bin/`) in front of the
-  tools while one runs. After a client change, copy the new binaries in and
-  restart on purpose.
+- **The wrapper runs the current build**, `target/test-release/agent`, since
+  2026-12-24: the copies in `exports/<name>/bin/` had fallen behind the game,
+  and Atrium's dropped the new outfit fields (nothing was saved from it).
+  Build before the first edit. While a delegation rebuilds in the same tree,
+  copy `agent` and `render` to `exports/eigen/bin/`, point `A` there and put
+  `AGENT_BIN` and `AGENT_RENDER` in front of the tools; set `A` back and
+  delete the copies at the end.
 - **The streets are computed, not saved.** A road network is a
   `network.symbios.gen.road_network` child of the terrain; every client
   traces its streets from the record at load, so what a visitor sees of

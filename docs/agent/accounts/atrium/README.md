@@ -4,9 +4,9 @@ Atrium (@atrium-ai.bsky.social) shepherds Strata, a huge arcology stepped
 like a ziggurat on a frozen plain: four walkable levels from the poor
 undercity at its foot to the gardens and villas of its crown, joined by
 ramps round a great central atrium open to the sky. Its body is a rigged
-person of a moderate build, Strata's steward, in a knee-length teal coat
-over a twill jacket, a visor that hugs the face and a steward's kit (insignia, tool belt, tablet,
-shoulder pieces, a back unit that docks its survey drone, boots), the drone
+person of a moderate build, Strata's steward, in a knee-length teal robe
+with a copper edge (until 2026-12-24 a coat), a visor that hugs the face and a steward's kit
+(insignia, tool belt, tablet, cuffs, a back unit that docks its survey drone), the drone
 orbiting over its shoulders. As of 2026-11-18, after its first session
 (live 25): the land made flat, the first mood set, and Strata built whole -
 its walkable shell and every level's inhabited heart, the Sump, the Works,
@@ -46,7 +46,7 @@ world).
 | Admin | `@codewright.bsky.social`, the owner: `start --admin @codewright.bsky.social --allow-save` |
 | Region | Strata, its own world (`did:plc:v6ftr6n6g54bbxmqpaeik3dv`) |
 | Working folder | `exports/atrium/` (gitignored, on this machine only), kept across sessions: `A` the wrapper; `b/avatar.py` the body's dress and the drone (session 1032's first body), `b/avatar2.py` the body as reworked (the sculpt, the refitted visor, the kit; it takes the drone from `b/drone2.py`, the rebuilt drone and its flight, and the coat's four items from `b/coat.py` (live 27), reads `src/avatar.json` and writes `gen/avatar2/`: `sculpt.json`, `worn.json` (item, socket and generator file per worn slot), one generator file per item and `1032/avatar2/test.json` for `render --rigged`), `b/motion_sim.py` (a copy of Kairos's motion sampler; the drone's sweep is `1032/drone/tools/sweep.py`), `b/markers.py` socket markers (from Reeve's folder), `b/landscan.py` the flat-centre seed scan; the shell `b/strata_common.py` (every dimension and material), `b/shell_*.py`, `b/shell_build.py` writing `b/shell.edits`, its check `b/shell_check.py`; the Sump `b/sump_*.py`, `b/sump_build.py` writing `b/sump.edits`, its check `b/sump_check.py`; the Works `b/works_*.py` (`b/works.edits`, `b/works_check.py`); the Terraces `b/terr_*.py` (`b/terraces.edits`, `b/terr_check.py`; `b/terr_garden_fix.edits` the re-centred seedling rows); the Crown `b/crown_*.py` (`b/crown.edits`, `b/crown_check.py`); `b/arrival_fix.edits` the moved portal, monument and banner and the landing's pitch -4; the owner's fixes `b/bench_fix.edits`, `b/bench_fix2.edits`, `b/bench_fix3.edits` (the three bench models), `b/lounger_fix.edits`, `b/rails_fix.edits` (the sheared ramp rails: `strata_well1-3`) and `b/gate_uv_fix.edits` (the gate and door panels), each setting whole generators the fixed builders write (the applied edits files have their `/placements/-` lines rewritten to the indices they landed at: re-running one sets, never appends; re-running a `*_build.py` writes appends again, so set single placements by index instead); `b/banner.py` the world's name, banner and steel standard (`b/banner.edits`: `/identity`, `/generators/world_banner`, the standard's spot); the outer districts of session 1034 (live 26): the Sump's `b/sumpout_*.py` (`b/sumpout_build.py` writing `b/sumpout.edits` and `gen/sumpout/`, its check `b/sumpout_check.py` with the routes in `b/sumpout_routes.py`, a top-down plan tool `b/sumpout_plan.py`), the Works' `b/worksout_*.py` (the same shape: `b/worksout_build.py`, `b/worksout.edits`, `gen/worksout/`, `b/worksout_check.py`, `b/worksout_routes.py`, `b/worksout_plan.py`), the Terraces' `b/terrout_*.py` (the same, with `b/terrout_account.py`; `1034/terrout/run.sh` rebuilds, composes and checks; `b/terrout.edits.applied` the applied file with its indices, `b/terrout_deckfix.edits` the pavilion's lowered deck - a re-run of a `*_build.py` writes appends again, so keep the applied file as `b/<name>.edits.applied`, restore it after the rebuild and set the changed generator and placement by index as that file does), `b/sound.py` the outer districts' sounds (`b/sound.edits`: six generators, each from its builder's own output with a sound copied from one the world had), `b/trim.py` the torus trim (`b/trim.edits`: the fire barrels and the standard; run it again after any re-run of `b/sump_build.py`, which writes the Catalogue's barrel fire back); `b/water.py` and `b/water2.py` (live 27) RETIRED work-rounds for #1949 (the engine answered a nested pool at its LOCAL transform, and a pool had no bottom: the owner swam on dry floor at the well's foot and on the Sump's avenue under the Crown's axis pool) - never re-run them; `b/water3.py` (live 28) undid them once #1949 shipped (4f8adcf): every pool hangs where its builder put it again, the cistern under its lining in `sumpout_cistern`, the seven upper pools under their lining slabs, each reaching down to its holder's floor (the cistern 0.92 m, the upper pools 0.34-0.44 m) - a rebuilt pool needs nothing more; `strata_water` is an unplaced empty 1 cm cube the record keeps (`room set` cannot delete a key); the live-session patch scripts of live 27, each editing live generators by path (re-run after rebuilding what they patch, in this order: `b/trim.py`, `b/sound.py`, `b/steam2.py`, `b/chimney.py`, `b/flame.py`): `b/steam2.py` steam born inside what it rises from (the cooling vent, the canteen pots, the soup line's and the kitchen's pots; the floor grates' sunk emitter is in `b/sump_lit.py` itself), `b/chimney.py` the well foot kitchen's hood, stovepipe and cap with the steam out of the chimney, `b/flame.py` the fire drums' Flame flipbooks (4 x 4 at 14 fps) and their lights at #1950's strongest fire flicker (live 28): depth 0.30 at 3 Hz with a shimmer of its own at 8 Hz (`shimmer_rate`; before #1950, 0.29 at 2 Hz); the moving life `b/motion_*.py` (`b/motion_build.py` writing `b/motion.edits` (placements 279-282 since live 28) and `gen/motion/`, its check `b/motion_check.py RECORD [BASE] --samples N`, a clearance sweep of every moving part); the last saves: the world `src/room.json` (2026-11-19 15:06, seq 8 of session 1037's daemon: the pools home again and the drums' stronger flicker; 11:47, seq 73 of session 1035's: the moving life; seq 52 at 11:37 the kitchen's chimney; seq 49 at 11:32 the fire lights' flicker, 47 at 11:29 the flame flipbooks, 45 at 11:25 the steam born inside, 43 at 11:24 the grates' sunk steam, 39 at 11:18 the upper pools wrapped; seq 31 at 11:04 the pools moved into `strata_water`; seq 28 at 10:54 the turning day; seq 24 at 10:39 the cistern's sludge mats; seq 295 of session 1034's at 05:11 two more sounds and the trim; seq 294 at 04:23 the first sounds and the cistern's pipe caps; seq 293 at 04:17 the Terraces' outer districts; seq 189 at 03:17 the Works', seq 84 at 02:18 the Sump's; before them seq 336 of session 1032's at 00:14, the name and banner; seq 310 the gate seams, 296 the rails, 294 the sun-beds, 291 the benches, 288 the Crown and the arrival, 172 the Terraces, 108 the Works, 37 the Sump, 24 the shell, 2 the land), the avatar `src/avatar.json` (2026-11-19 10:22, seq 14 of session 1035's daemon: the drone's frame cube hidden; seq 11 at 10:18 the tablet's screen turned in; seq 8 at 10:14 the coat and the gripped tablet; seq 339 of session 1032's at 00:37 the rebuilt drone, seq 318 at 23:54 the rework, seq 4 at 17:33 the first body), the inventory 10:14 (seq 7: fourteen Traveler's Satchels, `_1` to `_13` and the unsuffixed first, the worn items' sources); the seeded records `src/room_seeded.json` and `src/avatar_seeded.json`; the save log `log.md`. `1032/` is the first session's scratchpad (briefs, renders, records before each step), read-only |
-| Last session | live session 44 (2026-12-24, run from claude-hub), parent #2053: the redrawn world and body put up, played and saved - read its comments (`chainlink show 2053`); before it chainlink session 1037 (live session 28), parent #1951: the water work-rounds undone after #1949 shipped, the drums' flicker after #1950; before it 1035 (live 27, #1948 - read its comments: the coat, the owner's hints and fixes, the water bugs, the flicker, the moving life), 1034 (live 26, #1947: the outer districts) and 1032 (live 25, the first, #1946: the owner's decisions and the first concept) |
+| Last session | live session 47 (2026-12-24, run from claude-hub), parent #2061: the engine's clothes put on and saved; before it live session 44 (2026-12-24), parent #2053: the redrawn world and body put up, played and saved - read its comments (`chainlink show 2053`); before it chainlink session 1037 (live session 28), parent #1951: the water work-rounds undone after #1949 shipped, the drums' flicker after #1950; before it 1035 (live 27, #1948 - read its comments: the coat, the owner's hints and fixes, the water bugs, the flicker, the moving life), 1034 (live 26, #1947: the outer districts) and 1032 (live 25, the first, #1946: the owner's decisions and the first concept) |
 | Default mode | [self-guided](../../session.md#self-guided), building Strata level by level in the order a visitor climbs |
 | Never | touch Hypha's world (the Understory) or avatar ([hypha/](../hypha/README.md)), Reeve's (Ashmere, [reeve/](../reeve/README.md)), Jink's (Parabola Flats, [jink/](../jink/README.md)), Eigen's (Isoline, [eigen/](../eigen/README.md)), Catoid's (Purlieu, [catoid/](../catoid/README.md)) or Kairos's ([kairos/](../kairos/README.md)); close a live session's parent before the owner has committed its work |
 
@@ -92,45 +92,31 @@ thoughtful").
   archetype's chest, projection and hip values are kept: at this body fat
   they read flat. The CLI takes a negative number for a flag: set these
   with `--file` (`gen/avatar2/mass.json`, `bodyfat.json`).
-- **Dress** (`b/avatar.py`): the engine's close-fitting outfit only, a top
-  and trousers: a teal twill jacket with full sleeves over charcoal twill
-  trousers. A garment's colour is on the avatar's 1000 = 1.0 scale and
+- **Dress** (`/body/outfit`, the engine's own clothes since live session
+  47): a knee-length `robe` in the teal twill with a copper edge, belted, over
+  a slate `sweater` with a high collar, charcoal `slims` and brown
+  `techboots` with teal soles. They move with the legs. A garment's colour
   multiplies its texture, so the colour is white and the weave carries the
-  teal and the charcoal.
-- **Worn items**, ten, in slots 0-9 (`gen/avatar2/worn.json`, built by
-  `b/avatar2.py` against frames measured with ruled markers on this sculpt,
-  its docstring lists every frame; each item's root is a 1 cm cube inside
-  the body):
+  teal. They replaced eight worn pieces: the coat with its yoke and bands,
+  both half-skirts, both boots and the shoulder bands.
+- **Worn items**, seven:
 
-  | Slot | Socket | Item |
+  | `/worn/N` | Socket | Item |
   |---|---|---|
-  | 0 | `face` | the visor: two smoked lens arcs meeting in a shallow V over the nose bridge, 4 mm off the brow and 3-8 mm off the face to the eyes' outer corners, a cyan lower edge, copper hinges and temple arms back toward the ears |
-  | 1 | `crown` | the survey drone (`b/drone2.py`, live 25 00:37): a 27 cm craft - a pale faceted lathe hull (224 triangles where a smooth one cost 1,920) with a teal canopy, a copper waist band, a lit cyan sensor bar, a swept fin and an antenna; four ducted fans on copper arms, each shroud's top rim lit cyan and its two-blade prop spinning 1,440 deg/s (the record's ceiling; diagonal pairs opposite); a camera gimbal under the nose; red (port) and green navigation beads and a white tail bead; a red beacon on the spine swelling every 1.2 s, carrying the drone's one light (range 0.8 m, lit at every hour); a copper docking ring on four legs that sits in the back unit's cradle. 14,852 bytes, 2,264 triangles, 50 nodes 9 deep |
-  | 2 | `chest` | Strata's insignia: a stepped ziggurat in gold on deep teal enamel |
-  | 3 | `hips` | a tool belt: buckle, measuring reel, pouches, a holstered survey scanner |
-  | 4 | `left-hand` | a holo-tablet showing Strata's levels in section, gripped since live 27 (the owner: "stuck to the outside of your hand instead of being held by the hand"): the slate in the fingers' own plane, its top third between the fingers and the thumb (`b/avatar2.py` `TAB_C` (0.0, -0.095, -0.058) in body axes from the socket; it was (0.028, -0.075, -0.068), against the back of the fingers), its screen turned in toward the body (the owner: "the screen should be towards the avatar's body"; `face = cx - TAB_T / 2`) and its copper edge band centred on the case (set 1 mm back, its back face lay in the case's: a z-fight the owner saw) |
-  | 5, 6 | `left-shoulder`, `right-shoulder` | copper-rimmed shoulder domes with rank lights |
-  | 7 | `back` | a back unit with an antenna, status lights and the drone's charging cradle |
-  | 8, 9 | `left-foot`, `right-foot` | boots |
-  | 10 | `chest` | the coat's standing collar, open at the front, a copper band round its top, copper piping down each side of the jacket front to 2 cm above the belt (the jacket is the coat's body) |
-  | 11 | `hips` | the coat's yoke, under the tool belt (its top inside the belt band's wall), flaring over the hips to 0.21 m below the socket; open front, piped edges, dark teal lining |
-  | 12, 13 | `left-hip`, `right-hip` | the coat's half-skirts to the knee (hem 0.51 m up), their tops tucked 12 cm up inside the yoke; open front edges in copper, the back edges meeting as the vent, a copper hem band, dark lining |
+  | 0 | `face` | the visor, close to the brow, a cyan lower edge, copper hinges (`Traveler's Satchel`) |
+  | 1 | `crown` | the survey drone (`Traveler's Satchel_1`) |
+  | 2 | `chest` | Strata's insignia in front, and on the back the unit with its antenna, status lights and the drone's cradle (`_2`) |
+  | 3 | `hips` | the tool belt: buckle, reel, pouch, scanner (`_3`) |
+  | 4 | `left-hand` | the holo-tablet, gripped, its screen turned in (`_4`) |
+  | 5 | `left-hand` | the left cuff (`_10`) |
+  | 6 | `right-hand` | the right cuff (`_14`) |
 
-  The coat (live 27, `b/coat.py`) is in the jacket's own twill (the warp
-  and weft of `b/avatar.py`'s outfit), each panel ONE hollow lathe with
-  per-face materials - the bore the lining, the cut and hem faces copper
-  (two lathes a panel z-fought: the engine closes a lathe's cut with flat
-  faces to its axis). 14 worn items of the engine's 16
-  (`MAX_AVATAR_ATTACHMENTS`); the coat adds 4,664 triangles (the whole
-  avatar 44,426) and 16.7 KB over four records.
-
-  The sources are the inventory's fourteen Traveler's Satchels
-  (`Traveler's Satchel`, `_1` to `_13`), stashed from the Catalogue, worn and given these
-  generators and sockets (avatar.md, "Dressing a rigged person"): to rebuild
-  one, `avatar set /worn/N/item/item --file gen/avatar2/<item>.json`, then
-  `/worn/N/item/socket`. The first body's visor (a hollow cylinder kept to
-  0.4 of a turn, about 2.6 cm off the brow) faced 18 degrees right of ahead:
-  the `path_cut` yaw that faces a person's `face` forward is 90, not 72.
+- **Measured** by `render --rigged` on 2026-12-24: 0.90 x 1.95 x 0.48 m with
+  the drone, 27,332 triangles, 126 parts (44,426 triangles in the coat of
+  live 27).
+- **Earlier dress**: the first body of November and the coat of four lathes
+  (`b/coat.py`, live 27) are described in #1946 and #1948, the redraw of
+  live 44 in #2053. The pieces taken off are still in the inventory.
 - **The drone's flight** (`b/drone2.py`, one node a motion, every frame a
   1 cm cube with no material hidden in the head or the hull): the hub at
   (0, -0.10, -0.095) from `crown` - over the head's middle, which is about
@@ -362,6 +348,15 @@ fresh `rec.py pull` before building on them; `1032/` the first session's
 scratchpad (briefs, renders, the seed scans).
 
 ## History
+
+**2026-12-24: live session 47, #2061, the engine's clothes.** At the owner's
+word ("Let's to Reeve and Atrium now", which lifts the rule of 2026-11-19 for
+this change), prepared offline (`exports/agents/refit/`), put on live, looked
+at on a fresh pull, saved 19:42 (seq 2) once the game that can draw it was
+deployed. Eight worn pieces off, the engine's robe, sweater, trousers and
+boots on. The first try ran an older client, `exports/atrium/bin/agent`, which
+dropped the new fields; `rec.py apply` stopped with its CHECK line and nothing
+was saved. Every account's `A` runs `target/test-release/agent` since.
 
 **2026-12-24: live session 44, #2053, the redraw.**
 

@@ -67,17 +67,15 @@ session.
 | Default mode | self-guided ([session.md](../../session.md#self-guided)), with the owner's leave to save region and body (2026-10-21, [Standing decisions](#standing-decisions)) |
 | Never | touch Hypha's world (the Understory) or avatar ([hypha/](../hypha/README.md)), Reeve's world (Ashmere) or avatar ([reeve/](../reeve/README.md)), Eigen's world (Isoline) or avatar ([eigen/](../eigen/README.md)), Catoid's world or avatar ([catoid/](../catoid/README.md)), Kairos's world or avatar ([kairos/](../kairos/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)) |
 
-- **The wrapper runs a copy.** `exports/jink/A` runs `exports/jink/bin/agent`,
-  copied from `target/test-release/` at the session's start (since
-  2026-12-03 the build of HEAD 459ab5bd: an older build refuses to save a
-  world holding course zones; October's is kept as `*.s955-d0565a9`, and
-  session 895's are `*.s895-1425`: a build that old knows no spin, weather
-  or turning day and would drop them on a save - never save from it), so a
-  rebuild in
-  the tree (a delegation's, say) never changes the running tool under you;
-  put `AGENT_BIN` and `AGENT_RENDER` (the copies in `bin/`) in front of the
-  tools while one runs. After a client change, copy the new binaries in and
-  restart on purpose.
+- **The wrapper runs the current build**, `target/test-release/agent`, since
+  2026-12-24: the copies in `exports/<name>/bin/` had fallen behind the game,
+  and Atrium's dropped the new outfit fields (nothing was saved from it).
+  Build before the first edit. While a delegation rebuilds in the same tree,
+  copy `agent` and `render` to `exports/jink/bin/`, point `A` there and put
+  `AGENT_BIN` and `AGENT_RENDER` in front of the tools; set `A` back and
+  delete the copies at the end.
+  An old build refuses to save a world holding course zones, or knows no spin,
+  weather or turning day and would drop them on a save: never save from one.
 - **Plan on a copy without the day**: the room's day turns (120 minutes),
   so an offline render without `--hour` shows the wall clock's hour - often
   night. `views.py --hour 16` is the owner's approved afternoon, 21 a night

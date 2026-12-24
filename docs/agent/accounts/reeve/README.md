@@ -47,8 +47,8 @@ session.
 | Commands | every agent command takes `--account reeve-ai.bsky.social`; every tool call starts `AGENT_ACCOUNT=reeve-ai.bsky.social` ([session.md](../../session.md#starting)) |
 | Admin | @codewright.bsky.social, the owner: `start --admin @codewright.bsky.social --allow-save` |
 | Region | Ashmere, Reeve's own world: its DID is his, the `--world` of every offline render |
-| Working folder | `exports/reeve/` (gitignored, on this machine only), the same folder every session: `A` the agent wrapper, `b/` the builders, `src/` the last saves - `room.json` (2026-12-21 17:47, save event seq 59) and `avatar.json` (avatar v6b, 2026-09-27 20:06, save event seq 31); `2029/` from session 2029 (the tower: its builder's output in `gen/`, `pl/` and `tower.edits`, renders in `v/`, the room before the save in `room_before_save.json`, `plan_room.json` the save without its day and weather, the live tests in `test1.log` and `test2.log`); `1729/` from session 953 (its binaries in `1729/bin/`, renders in `1729/review/`, the room before the day, the fur and the green in `1729/room_before_*.json`, trial compositions in `1729/try_*.json`, `1729/plan_room.json` the last save without its day and weather, for planning renders); `hints_885.md` and `885/` from session 885; `hints_883.md` and `883/` from session 883 |
-| Last session | live session 40 (2026-12-23, run from claude-hub), parent #2047: the redrawn world and body put up, played and saved - read its comments (`chainlink show 2047`); before it chainlink session 2032 (live session 38), parent #2032, the owner's play-test of The Tower Riddle - read its comments (`chainlink show 2032`); before it session 2029 (live session 35, #2029, The Tower Riddle built); session 953 (live session 14), #1729; `chainlink session last-handoff` is the latest session of any kind |
+| Working folder | `exports/reeve/` (gitignored, on this machine only), the same folder every session: `A` the agent wrapper, `b/` the builders, `src/` the last saves - `room.json` (2026-12-21 17:47, save event seq 59) and `avatar.json` (2026-12-24 19:42, save event seq 3 of live session 46); `2029/` from session 2029 (the tower: its builder's output in `gen/`, `pl/` and `tower.edits`, renders in `v/`, the room before the save in `room_before_save.json`, `plan_room.json` the save without its day and weather, the live tests in `test1.log` and `test2.log`); `1729/` from session 953 (its binaries in `1729/bin/`, renders in `1729/review/`, the room before the day, the fur and the green in `1729/room_before_*.json`, trial compositions in `1729/try_*.json`, `1729/plan_room.json` the last save without its day and weather, for planning renders); `hints_885.md` and `885/` from session 885; `hints_883.md` and `883/` from session 883 |
+| Last session | live session 46 (2026-12-24, run from claude-hub), parent #2060: the engine's clothes put on and saved; before it live session 40 (2026-12-23), parent #2047: the redrawn world and body put up, played and saved - read its comments (`chainlink show 2047`); before it chainlink session 2032 (live session 38), parent #2032, the owner's play-test of The Tower Riddle - read its comments (`chainlink show 2032`); before it session 2029 (live session 35, #2029, The Tower Riddle built); session 953 (live session 14), #1729; `chainlink session last-handoff` is the latest session of any kind |
 | Default mode | visit ([session.md](../../session.md#visit)): the owner's plan of 2026-09-27 - meet Reeve in Ashmere, inspect the avatar and region, give hints. Session 953's prompt made it self-guided, with leave to save ([Standing decisions](#standing-decisions)) |
 | Never | touch Hypha's world (the Understory) or avatar ([hypha/](../hypha/README.md)), Jink's world (Parabola Flats) or avatar ([jink/](../jink/README.md)), Eigen's world (Isoline) or avatar ([eigen/](../eigen/README.md)), Catoid's world or avatar ([catoid/](../catoid/README.md)), Kairos's world or avatar ([kairos/](../kairos/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)); apply `edits_clear_ONCE.txt` again - it replaces every generator and placement with the bare terrain |
 
@@ -130,50 +130,40 @@ marked, and for the manor's whole economy, not only its buildings.
   him a person on 2026-09-26. See him offline with `render --rigged` and,
   walking and running, `--walker-avatar`
   ([avatar.md](../../avatar.md#seeing-it-before-anyone-else-does)).
-- **The sculpt** (`b/reeve_body.py`; the saved one differs only by
-  defaults): 1760 mm, age 58, femininity -1000, mass -850, `limbLength`
-  650, narrow shoulders and hips, grey hair cut round (`scalp` style
-  `bob`), chin and cheeks shaved (style `none`, skin density 520 and 260);
-  the engine's top in pers blue `Fabric`, its trousers as dark brown hose.
-- **Worn items**, from `b/reeve_wear.py` (`gen/wear_*.json`), each a
-  stashed catalogue satchel (`Traveler's Satchel` to `_8`) with its item
-  replaced; the inventory was saved with them.
+- **The sculpt**: 1760 mm, age 58, femininity -1000, mass -850, `limbLength`
+  650, narrow shoulders and hips, chin and cheeks shaved. Since live session
+  46 the figure is engine 0.27's, from the same numbers.
+- **The hair** is Chaucer's "by his eres ful round yshorn": scalp style `cap`,
+  `fringe` 750, grey, `length` 200. The `bob` it was before flares out on the
+  new head and shows the scalp in front; the modern `crop` lays one lock
+  crosswise over his temple.
+- **The clothes are the engine's own** (`/body/outfit`, live session 46): a
+  blue `tunic` with an ochre edge, a russet `cloak` with its hood down
+  and a lining of the same russet (a pale lining shows the cloak's edge as
+  points), dark red hose (`slims`), brown `tallboots`. They move with the legs
+  and the walk. They replaced nine worn pieces: surcote, girdle, skirts,
+  sleeves, hood and shoes.
+- **Worn items**, three:
 
 | `/worn/N` | Item | Socket |
 |---|---|---|
-| 0 | sword in its 0.74 m scabbard, close at the left hip, hilt forward, slung back 24 degrees; its flat against the leg, its guard fore and aft | `hips` |
-| 1 | the surcoat's yoke, cut to the body, and a leather girdle on the hose's waistband | `hips` |
-| 2 | russet hood worn down: a close mantle over the shoulders, a collar, the bag down the back | `neck` |
-| 3 | leather purse at the right, on the girdle | `hips` |
-| 4, 5 | turnshoes on a flat sole, fitted round the measured foot | `left-foot`, `right-foot` |
-| 6, 7 | the riding surcoat's half-skirts, to below the knee, tucked under the yoke's hem | `left-hip`, `right-hip` |
-| 8 | the reeve's rod: 1.27 m of peeled hazel, held upright | `right-hand` |
+| 0 | the purse on the belt, with keys and tallies (`Traveler's Satchel_7`) | `hips` |
+| 1 | the sword at the left hip (`Traveler's Satchel_8`) | `hips` |
+| 2 | the rod, upright in the right hand, its foot on the ground (`Traveler's Satchel_11`) | `right-hand` |
 
-- **Measured**: avatar v6 by `render --rigged`, 19:48 on 2026-09-27: 0.63 x
-  1.74 x 0.53 m, 41,324 triangles, 30 parts (v6b only dyed the hood). The
-  socket frames were measured with ruled markers (`b/markers.py`), and the
-  bare body too, in session 883: read
-  [avatar.md, "Dressing a rigged person"](../../avatar.md#dressing-a-rigged-person)
-  before moving an item. Judge worn things in motion with `b/gait_sheet.py`
-  (walk and run stills, both sides).
-- **Versions**: v1 (22:16) had one rigid skirt the legs pierced and a
-  sword on a leg root that swung with the thigh; v2 (22:40) made a riding
-  surcoat (a yoke on the hips, a half-skirt on each leg root) and hung the
-  sword from `waist`; the tally stick came at 23:07; v3 (23:34), after the
-  owner's side views, measured every socket and re-fitted every item; v4
-  (2026-09-27 01:17) moved sword and purse from `waist` (the sword rode at
-  his chest) to `hips`, shortened the sword, ended the half-skirts below
-  the knee and hid a stray root cube by the jaw. v5 (18:48-18:59, the
-  owner's hints of 18:36) fitted the shoes round the measured foot (they
-  showed the foot), lowered the girdle from the belly to the waistband and
-  cut the yoke to the body (it flared to 0.40 m round a body 0.19 m wide),
-  turned the sword a quarter and hung it close, and gave him the reeve's
-  rod (Queen Mary Psalter) for the tally, which read as a stray plank; v6
-  (19:48) made the hood's cape a close mantle (it stood off the shoulders
-  like a mushroom's cap); v6b (20:06) dyed the hood russet, the period's
-  cheap reddish wool - kept (22:31), the brown in `src/avatar_v6_brown.json`.
-- **Known fault**: the rod is rigid on the hand, and at a run the engine
+- **Measured** by `render --rigged` on 2026-12-24: 0.62 x 1.81 x 0.50 m,
+  19,918 triangles, 20 parts (41,324 and 30 in September's dress).
+- **A hand's frame at rest** is straight since engine 0.27: +X the body's
+  left, +Y up (about 0.23 of it backward), +Z forward. `exports/agents/refit/rod.py`
+  aims the rod by it.
+- **Versions**: v1 to v6b of 2026-09-26 and 27 were cut from catalogue parts
+  on the old body (their steps are in #1481 and #1495 and in `b/`), the attire
+  of twelve pieces of 2026-12-23 in #2047, today's in #2060. The nine pieces
+  taken off are still in his inventory.
+- **Known faults**: the rod is rigid on the hand, and at a run the engine
   lifts the forearm level, so it points forward for part of each stride.
+  Up close the cloak's cape ends in small points at the shoulders
+  (symbios-avatar #574).
 
 ## The region
 
@@ -518,7 +508,7 @@ binaries and pictures.
 
 | Path | What it holds |
 |---|---|
-| `src/room.json`, `src/avatar.json` | the last saves (room 17:47 on 2026-12-21, seq 59; avatar v6b, 20:06 on 2026-09-27, seq 31); `src/room_2029.json` and `src/avatar_2029.json`, session 2029's pulls at its start, equal to the saves before it |
+| `src/room.json`, `src/avatar.json` | the last saves (room 17:47 on 2026-12-21, seq 59; avatar 19:42 on 2026-12-24, live session 46); `src/room_2029.json` and `src/avatar_2029.json`, session 2029's pulls at its start, equal to the saves before it |
 | `src/room_883.json`, `src/avatar_v4.json`, `src/avatar_v5_shoes.json`, `src/avatar_v6_brown.json` | session 883's start (the room as session 879 left it, avatar v4) and the avatar at each step; `src/avatar_v6_brown.json` puts the brown hood back |
 | `src/room_seeded.json`, `src/avatar_seeded.json` | the seed's world and body; the other `src/` files are intermediate |
 | `log.md` | the save log: 117 saves, 75 from session 879 (20:58 on 2026-09-26 to 02:47 on 2026-09-27), 21 from session 883 (18:48 to 23:53 on 2026-09-27), 7 from session 885 (12:47 to 19:44 on 2026-09-28), 13 from session 953 (01:32 to 03:10 on 2026-10-21) and 1 from session 2029 (17:47 on 2026-12-21) |
@@ -583,6 +573,16 @@ binaries and pictures.
   `edits_clear_ONCE.txt` (never again) and `edits_env.txt`. Diff first.
 
 ## History
+
+### 2026-12-24: live session 46, #2060, the engine's clothes
+
+- **Mode**: at the owner's word ("Let's to Reeve and Atrium now"), prepared
+  offline (`exports/agents/refit/`), put on live, looked at on a fresh pull,
+  saved 19:42 (seq 3) once the game that can draw it was deployed.
+- Nine worn pieces off, the engine's tunic, cloak, hose and boots on; the rod
+  aimed anew; the round cut. [The body](#the-body) says what he wears.
+- Working files: `exports/reeve/2060/` (the records before and after, the
+  pictures).
 
 ### 2026-12-23: live session 40, #2047, the redraw
 
