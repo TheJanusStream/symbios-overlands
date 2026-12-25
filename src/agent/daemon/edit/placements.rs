@@ -155,6 +155,15 @@ fn row(
             row["count"] = json!(copies.len());
             row["variants"] = json!(variants.len().max(1));
             row["solid"] = json!(solid.word());
+            // Laid along a line (#2084), whose points `lay --again` moves.
+            if let Some(points) = crate::editor_gizmo::lay::rows::row_points(record, index) {
+                row["line"] = json!(
+                    points
+                        .iter()
+                        .map(|p| [hundredths(p.x), hundredths(p.y)])
+                        .collect::<Vec<_>>()
+                );
+            }
             row["yaw_deg"] = json!(hundredths(yaw_of(quat(&transform.rotation))));
         }
         Placement::Unknown => row["layout"] = json!("unknown"),
@@ -384,6 +393,100 @@ pub(super) fn place(
         }
     }
     Ok(answer)
+}
+
+/// Lay `what` along `points` (#2084), as a person's clicks do
+/// ([`crate::editor_gizmo::lay`]): a path is paint on the ground, anything
+/// else a row, one placement. Or lay the row `again` anew, through other
+/// points, `every` so many metres, or both.
+pub(super) fn lay(
+    world: &mut World,
+    what: Option<&str>,
+    again: Option<usize>,
+    points: Option<&[[f32; 2]]>,
+    every: Option<f32>,
+) -> Result<Value, String> {
+    use crate::editor_gizmo::lay::rows::{self, Group, PIECES, Row};
+    let mut record = super::room_for_edit(world)?;
+    let points: Option<Vec<Vec2>> =
+        points.map(|points| points.iter().copied().map(Vec2::from_array).collect());
+    if points.iter().flatten().any(|point| !point.is_finite())
+        || every.is_some_and(|every| !every.is_finite())
+    {
+        return Err("a point or the distance is not a number".to_owned());
+    }
+    if let Some(index) = again {
+        if points.is_none() && every.is_none() {
+            return Err("say what to change: --points, --every or both".to_owned());
+        }
+        rows::set_row(&mut record, index, points.as_deref(), every)?;
+        let name = crate::editor_gizmo::hold::name_of(&record, index);
+        super::write_room(world, record, format!("laying {name} anew"))?;
+        return Ok(json!({ "laid": laid_row(world, index) }));
+    }
+    let (what, points) = what
+        .zip(points)
+        .ok_or("say what to lay, and through which --points")?;
+    if what == "path" {
+        let index = rows::add_path(&mut record, &points)?;
+        super::write_room(world, record, "laying of a path".to_owned())?;
+        return Ok(json!({ "laid": { "path": index, "name": "path" } }));
+    }
+    let piece = Group::ALL
+        .into_iter()
+        .find(|group| group.word().eq_ignore_ascii_case(what))
+        .map(|group| &PIECES[rows::first_of(group)])
+        .or_else(|| PIECES.iter().find(|piece| piece.slug == what));
+    let mut row = match piece {
+        Some(piece) => {
+            let did = world
+                .get_resource::<crate::state::CurrentRoomDid>()
+                .map(|did| did.0.clone())
+                .unwrap_or_default();
+            Row::of(piece, &did).ok_or("the catalogue has no such piece")?
+        }
+        None => {
+            let found = find(world, &record, what, false)?;
+            let wide = found
+                .generator
+                .as_ref()
+                .or_else(|| record.generators.get(what))
+                .and_then(rows::long)
+                .unwrap_or(found.clearance.max(1.0) * 2.0);
+            let item = found.generator.map(|generator| settled(what, generator));
+            Row::of_item(what, item, wide)
+        }
+    };
+    if let Some(every) = every {
+        row.every = every;
+    }
+    let index = rows::add_row(&mut record, &row, &points)?;
+    let name = crate::editor_gizmo::hold::name_of(&record, index);
+    super::write_room(world, record, format!("laying of {name}"))?;
+    Ok(json!({ "laid": laid_row(world, index) }))
+}
+
+/// The row `index` as [`lay`] answers with it.
+fn laid_row(world: &World, index: usize) -> Value {
+    let record = &world.resource::<LiveRoomRecord>().0;
+    let Some(Placement::Instances {
+        generator_ref,
+        copies,
+        line: Some(line),
+        ..
+    }) = record.placements.get(index)
+    else {
+        return Value::Null;
+    };
+    let points: Vec<[f32; 2]> = line.metres().collect();
+    json!({
+        "index": index,
+        "pointer": format!("/placements/{index}"),
+        "name": generator_ref,
+        "count": copies.len(),
+        "every_m": hundredths(line.every.0),
+        "length_m": hundredths(crate::pds::line::length(&points)),
+    })
 }
 
 /// What [`place`] found to put down: where it came from (`world`,
@@ -933,6 +1036,52 @@ mod tests {
         assert!((yaw_of(rotation(placement)) - 90.0).abs() < 0.01);
     }
 
+    /// A fence laid is one placement that says its line, is laid anew
+    /// through other points, and a path is the ground's (#2084).
+    #[test]
+    fn a_line_is_laid_as_one_thing_and_laid_anew() {
+        let (mut app, _) = app_in(AGENT);
+        let before = record(&app).placements.len();
+        let corners = [[40.0, 40.0], [64.0, 40.0], [64.0, 52.0]];
+        let laid = lay(app.world_mut(), Some("fence"), None, Some(&corners), None).expect("laid");
+        let index = laid["laid"]["index"].as_u64().expect("an index") as usize;
+        assert_eq!(index, before);
+        assert_eq!(record(&app).placements.len(), before + 1);
+        assert_eq!(laid["laid"]["count"], 15, "36 m of 2.4 m panels: {laid}");
+
+        let again = [[40.0, 40.0], [52.0, 40.0]];
+        let laid = lay(app.world_mut(), None, Some(index), Some(&again), None).expect("anew");
+        assert_eq!(laid["laid"]["count"], 5);
+        assert_eq!(record(&app).placements.len(), before + 1);
+        let listed = list(app.world_mut(), None).expect("listed");
+        let line = &listed["placements"][index]["line"];
+        assert_eq!(line[1][0], 52.0, "{line}");
+
+        let lamps = lay(app.world_mut(), Some("lamps"), None, Some(&corners), None).expect("lit");
+        assert_eq!(lamps["laid"]["every_m"], 8.0);
+
+        let paths = |app: &App| {
+            crate::editor_gizmo::lay::rows::paths(record(app)).map_or(0, |paths| paths.lines.len())
+        };
+        let had = paths(&app);
+        lay(app.world_mut(), Some("path"), None, Some(&corners), None).expect("painted");
+        assert_eq!(paths(&app), had + 1);
+        assert_eq!(record(&app).placements.len(), before + 2);
+
+        let why = lay(
+            app.world_mut(),
+            Some("no_such_thing"),
+            None,
+            Some(&corners),
+            None,
+        );
+        assert!(why.expect_err("refused").contains("agent catalogue"));
+        assert!(
+            lay(app.world_mut(), None, Some(0), None, Some(4.0)).is_err(),
+            "no row"
+        );
+    }
+
     /// Dropped twice, one entry is one generator placed twice - the drop's
     /// own keying - rather than two copies of the same tree to save.
     #[test]
@@ -1330,6 +1479,7 @@ mod tests {
                 InstanceCopy::at(2.0, 0.0, 0.0),
                 InstanceCopy::at(4.0, 0.0, 0.0),
             ],
+            line: None,
         };
         let copies = |app: &App| match &record(app).placements[index] {
             Placement::Instances { copies, .. } => copies.clone(),

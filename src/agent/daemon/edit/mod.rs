@@ -96,6 +96,12 @@ pub(super) fn answer(world: &mut World, request: EditRequest) -> Result<Value, S
             yaw_deg,
             inventory,
         } => placements::place(world, &slug, at, yaw_deg, inventory),
+        EditRequest::Lay {
+            what,
+            again,
+            points,
+            every,
+        } => placements::lay(world, what.as_deref(), again, points.as_deref(), every),
         EditRequest::Move {
             index,
             copy: None,

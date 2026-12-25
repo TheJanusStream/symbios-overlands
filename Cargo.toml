@@ -119,6 +119,10 @@ bevy = { version = "0.20.1", default-features = false, features = [
 # The sky light's environment maps are half floats (#1680); already in the
 # graph through bevy_image, so this adds no crate.
 half = "2"
+# The letters of a sign's words (#2084), drawn with the typefaces egui brings.
+# Both are in the program through egui already, so they add nothing to it.
+ab_glyph = "0.2.33"
+epaint_default_fonts = "0.36.2"
 # 0.43.1, not 0.43.0: that release broke egui's shader on wasm. No default
 # features (#1576): its `bevy_ui` default would pull Bevy UI back in.
 bevy_egui = { version = "0.43.1", default-features = false, features = [

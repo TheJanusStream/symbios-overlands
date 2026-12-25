@@ -140,6 +140,8 @@ fn area(shape: ZoneShape, size: [f32; 3]) -> GeneratorKind {
 ///   generator's, so one generator placed twice is one gate;
 /// - a tree holding an area (#2021): a rule names an area by its item, so
 ///   two plates of one item would be one plate;
+/// - a tree with words on it (#2084): what is written on one sign is not
+///   what the next one says;
 /// - the kit's lit pieces, the Flame and the Beacon as they come from the
 ///   catalogue (#2021): a rule shows and hides a piece by its item, so two
 ///   flames of one item would come and go together. A copy edited since
@@ -147,6 +149,7 @@ fn area(shape: ZoneShape, size: [f32; 3]) -> GeneratorKind {
 pub fn keeps_its_own_item(generator: &Generator) -> bool {
     crate::play::check::holds_a_course_gate(generator)
         || crate::play::check::holds_area(generator)
+        || !crate::pds::sign_words::words_of(generator).is_empty()
         || *generator == flame::tree()
         || *generator == beacon::tree()
 }

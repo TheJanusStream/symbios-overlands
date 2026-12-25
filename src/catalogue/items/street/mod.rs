@@ -104,6 +104,7 @@ use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod check;
+pub(crate) mod dials;
 
 /// How far a street building may reach out from its lot's front or back
 /// (m): steps, balconies, oriels, a cornice, an awning. Never from its
@@ -326,26 +327,7 @@ impl StreetSpec {
     /// lot by the fit's grammar values where `by_values` ([`sized_by_values`]).
     fn shaped(&self, fit: StreetFit, rules: &str, by_values: bool) -> GeneratorKind {
         let fit = fit.snapped(self.kind);
-        let declarations = [
-            format!("const Storeys = {}", fit.storeys),
-            format!("const Trade = {}", u8::from(fit.trade)),
-            format!("const Frontage = {}", fit.frontage),
-            format!("const Depth = {}", fit.depth),
-            format!("const GroundH = {}", self.storey_m.0),
-            format!("const FloorH = {}", self.storey_m.1),
-        ];
-        let grammar_source = declarations
-            .into_iter()
-            .chain(statements(rules).into_iter().map(|statement| {
-                if by_values {
-                    sized_by_values(&statement)
-                } else {
-                    statement
-                }
-            }))
-            .chain(OPENINGS.iter().map(|s| s.to_string()))
-            .collect::<Vec<_>>()
-            .join("\n");
+        let grammar_source = self.source(fit, rules, by_values);
         // Only what the rules name: a theme's buildings may share one
         // palette, and a slot no `Mat` names would cost every record that
         // keeps a copy its bytes for nothing.
@@ -360,6 +342,31 @@ impl StreetSpec {
             round_meshes: canonical(self.round_meshes),
             solid_meshes: canonical(self.solid_meshes),
         }
+    }
+
+    /// The text of [`Self::shaped`]: what `fit` declares, the rules, and the
+    /// [`OPENINGS`].
+    fn source(&self, fit: StreetFit, rules: &str, by_values: bool) -> String {
+        let declarations = [
+            format!("const Storeys = {}", fit.storeys),
+            format!("const Trade = {}", u8::from(fit.trade)),
+            format!("const Frontage = {}", fit.frontage),
+            format!("const Depth = {}", fit.depth),
+            format!("const GroundH = {}", self.storey_m.0),
+            format!("const FloorH = {}", self.storey_m.1),
+        ];
+        declarations
+            .into_iter()
+            .chain(statements(rules).into_iter().map(|statement| {
+                if by_values {
+                    sized_by_values(&statement)
+                } else {
+                    statement
+                }
+            }))
+            .chain(OPENINGS.iter().map(|s| s.to_string()))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     /// The building at `fit`, snapped to its kind's steps: on a footing its

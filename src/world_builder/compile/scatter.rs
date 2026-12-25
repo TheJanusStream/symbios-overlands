@@ -1780,6 +1780,7 @@ mod tests {
             solid: crate::pds::InstanceSolid::Shell,
             variants: vec![lot(8.0, 8.0), lot(12.0, 10.0)],
             copies: copies.clone(),
+            line: None,
         };
         let kept = |placement: crate::pds::Placement| {
             let mut record = crate::pds::RoomRecord {

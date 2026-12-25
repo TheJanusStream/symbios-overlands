@@ -3274,6 +3274,15 @@ pub enum Placement {
         variants: Vec<InstanceVariant>,
         #[serde(default, deserialize_with = "super::instances::deserialize_copies")]
         copies: Vec<InstanceCopy>,
+        /// The line its copies were laid along (#2084), for an editor to
+        /// move its points and lay them anew; what is drawn is the copies.
+        /// A set with a line also draws its item's lights ([`super::line`]).
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "super::line::deserialize_line"
+        )]
+        line: Option<super::line::LaidLine>,
     },
 
     #[serde(other, skip_serializing)]

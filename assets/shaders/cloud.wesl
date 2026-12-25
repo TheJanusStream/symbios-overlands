@@ -66,6 +66,10 @@ const MOON_TINT: vec3<f32> = vec3<f32>(0.86, 0.90, 1.0);
 // of the sky's light overhead every cloud takes.
 const SUN_DIFFUSE: f32 = 0.20;
 const SKY_DIFFUSE: f32 = 1.0;
+// How white that sky light has become: a droplet scatters every colour alike
+// and a cloud is lit from the whole bright sky, not from the blue overhead
+// alone, so by day it stands white against the blue (#2089).
+const SKY_WHITENED: f32 = 0.7;
 // The tops, seen from above the deck, take the sun whole.
 const TOP_DIFFUSE: f32 = 0.25;
 // The silver lining: the forward scatter's strength and how tightly it
@@ -102,7 +106,8 @@ fn fragment(in: VertexOutput) -> FragmentOutput {
     let opacity = 1.0 - pow(1.0 - min(thickness, 0.999), slant);
 
     // The sky's light overhead, hazed as the sky shows it.
-    let sky = sky_toward(vec3<f32>(0.0, 1.0, 0.0), cloud.sky_zenith.rgb, cloud.sky_look);
+    let overhead = sky_toward(vec3<f32>(0.0, 1.0, 0.0), cloud.sky_zenith.rgb, cloud.sky_look);
+    let sky = mix(overhead, vec3<f32>(dot(overhead, vec3<f32>(0.2126, 0.7152, 0.0722))), SKY_WHITENED);
     var body = cloud.shadow_color.rgb * sky * SKY_DIFFUSE;
 
     if lights.n_directional_lights > 0u {

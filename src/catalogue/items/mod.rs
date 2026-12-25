@@ -652,6 +652,10 @@ pub const ENTRIES: &[&dyn CatalogueEntry] = &[
     &family_monuments::trophy::TrophyMonument,
     &family_monuments::living_frame::LivingFrameMonument,
     &civic::world_banner::WorldBanner,
+    // Pieces with words on them (#2084), their owner's to write.
+    &civic::signpost::Signpost,
+    &civic::message_board::MessageBoard,
+    &civic::note::PaperNote,
     &civic_campus::gateway::CivicCampusGateway,
     &civic_campus::monument::CivicCampusMonument,
     &coastal_resort::gateway::CoastalResortGateway,

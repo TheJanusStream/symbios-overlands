@@ -89,6 +89,8 @@ pub(crate) mod footing;
 #[cfg(test)]
 mod footing_tests;
 pub(crate) mod gait;
+#[cfg(test)]
+mod gateway_walk_tests;
 pub(crate) mod headgear;
 pub(crate) mod helicopter;
 mod hotswap;

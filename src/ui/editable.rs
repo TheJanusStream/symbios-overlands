@@ -160,6 +160,9 @@ pub struct SaveRow<'a> {
     pub kind: RecordKind,
     /// The live record differs from its stored mirror.
     pub dirty: bool,
+    /// The account holds no copy at all yet: the record can be saved as it
+    /// stands, without an edit (#2079).
+    pub never_saved: bool,
     /// A session and refresh context exist to write with (and, for the
     /// stash, the item cap is not exceeded).
     pub can_publish: bool,
@@ -267,6 +270,7 @@ pub fn save_load_reset_row(ui: &mut egui::Ui, row: SaveRow<'_>) -> RecordAction 
     let SaveRow {
         kind,
         dirty,
+        never_saved,
         can_publish,
         can_reset,
         size,
@@ -278,7 +282,8 @@ pub fn save_load_reset_row(ui: &mut egui::Ui, row: SaveRow<'_>) -> RecordAction 
     let publishing = status.is_publishing();
     // Resolved before the closure borrows `status` mutably; the row reads
     // the record's last outcome to know whether a retry can work at all.
-    let refusal = save_refusal(dirty, can_publish, size, publishing, status);
+    let to_save = dirty || never_saved;
+    let refusal = save_refusal(to_save, can_publish, size, publishing, status);
     let mut action = RecordAction::None;
     ui.horizontal(|ui| {
         // While a publish is in flight the button reads "Saving…" and is
@@ -286,7 +291,7 @@ pub fn save_load_reset_row(ui: &mut egui::Ui, row: SaveRow<'_>) -> RecordAction 
         // the first (#838).
         let publish_label = if publishing { "Saving…" } else { "Save" };
         let publish = egui::Button::new(egui::RichText::new(publish_label).color(
-            if dirty && !publishing {
+            if to_save && !publishing {
                 crate::ui::theme::current(ui.ctx()).status.ok
             } else {
                 crate::ui::theme::current(ui.ctx()).text_weak
@@ -295,7 +300,11 @@ pub fn save_load_reset_row(ui: &mut egui::Ui, row: SaveRow<'_>) -> RecordAction 
         let enabled = refusal.is_none();
         if ui
             .add_enabled(enabled, publish)
-            .on_hover_text("Save your edits to your account (Ctrl+S)")
+            .on_hover_text(if dirty {
+                "Save your edits to your account (Ctrl+S)"
+            } else {
+                "Keep this as it is, in your account (Ctrl+S)"
+            })
             .on_disabled_hover_text(format!(
                 "Can't save: {}",
                 refusal.as_deref().unwrap_or_default()
@@ -728,8 +737,8 @@ pub fn audience_line(visibility: EditVisibility, peers: usize, noun: &str) -> St
             format!("Others see your last saved {noun} - Save to show these edits.")
         }
         (EditVisibility::Live, 0) => String::from(
-            "Nobody else is here - but anyone who arrives sees these unsaved \
-             edits, not your last save.",
+            "Nobody else is here - but anyone who arrives sees your changes as \
+             you make them, saved or not.",
         ),
         (EditVisibility::Live, n) => format!(
             "{n} {} here {} these edits as you make them.",
@@ -1231,6 +1240,7 @@ pub fn reroll_section<R>(
     egui::CollapsingHeader::new(title)
         .id_salt(id_salt)
         .default_open(false)
+        .open(crate::ui::own_land::opened_by_the_card(ui.ctx(), id_salt))
         .show(ui, body)
         .body_returned
 }

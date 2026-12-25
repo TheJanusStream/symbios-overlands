@@ -105,6 +105,26 @@ build that finds a newer version's record, with fields it would drop, asks
 before it saves over them. Builds from before the signature cannot know, so this
 protects from the first release that has it.
 
+**Unsaved work is kept on the machine it was made on** (#2082,
+[`ui/drafts`](../src/ui/drafts/mod.rs)): a *draft* of each changed record - the
+world, the avatar, the inventory - is written a few seconds after a change, to
+`drafts/` beside the preferences on the desktop and to the site's own cache
+storage in a browser. It is never uploaded. A slot belongs to one account and
+one record, and nothing is kept in somebody else's world or in a guest visit.
+A draft names the saved copy it was made on. On the next arrival its owner is
+asked - continue or discard - and where the account holds a newer copy by then
+the question names what going on would remove. Continuing changes the live
+record alone, so the save after it is careful as any other. The toolbar's
+"Save - 12 changes" counts the same difference and runs the editors' own saves.
+The daemon keeps no drafts.
+
+Two windows of one account share a slot, and the one that changed something
+last has it. A draft is signed by its session, and only that session, or one
+that asked its owner about it, throws it away. A slot that could not be read,
+or that holds a later version's draft, is not written to for the rest of the
+visit; the person is told that their changes are not kept. A write that failed
+is tried again every half minute.
+
 ## State machine and the loading gate
 
 A three-stage `AppState` (`Login` → `Loading` → `InGame`). The loading gate
@@ -283,7 +303,8 @@ rule, and labels that do not read count as opted out, with no PDS fallback):
 - the gateway list: `social.rs` marks a mutual `opted_out`, and `gateway_rows`
   leaves those rows out of a guest's list - and the font loader's script scan
   (`fonts.rs`, `detect_script_needs`) skips their names, which a guest is never
-  shown;
+  shown; the front door's worlds below them pass the door's own check
+  (`ui::login::judge`) before a guest sees them (#2074);
 - profile pictures: `avatar::fetch_avatar_bytes(did, for_guest)` fetches no
   picture and keeps no handle for such an account, `for_guest` stamped into the
   image cache;
@@ -738,7 +759,11 @@ generation cores shared with the wasm Web Worker.
   water's reflection), with the sun's or the moon's disc and the stars by
   night; and the sky light (#1680), an environment map built on the CPU
   from that same sky, which lights every PBR surface on a sky-lit camera in
-  place of a flat ambient light.
+  place of a flat ambient light. By day the sky, the clouds, the haze and the
+  water's mirror are drawn brighter than the record's colours (#2089,
+  `sky::drawn_sky`, `sky::drawn_fog`, `config::lighting::level`); the sky
+  light keeps those colours and is lifted only as far as the shade needs
+  (`sky_light::shade_fill`).
 - [`src/drawn_environment.rs`](../src/drawn_environment.rs) - the room's
   `Environment` as it is drawn now (#1677, #1678): the record's, at the
   hour of its time of day and under its weather, as the `DrawnEnvironment`
@@ -749,7 +774,8 @@ generation cores shared with the wasm Web Worker.
   (#1677): its `Environment` taken as its noon and drawn at the hour its
   record sets or the clock (UTC) turns it to - the sun along its arc,
   dimmed and reddened by the air, the moon by night, the sky, the horizon
-  and the ambient light with it; it also tells the sky whether the key
+  and the ambient light with it, and a blue hour of its own round sunset
+  (#2089); it also tells the sky whether the key
   light is the sun or the moon. [`visit.rs`](../src/time_of_day/visit.rs)
   (#2075) is the one exception to the common hour: a guest who is alone in a
   world whose day turns sees it from mid-morning on, and an owner's first
@@ -884,8 +910,11 @@ generation cores shared with the wasm Web Worker.
   built off the frame),
   [diagnostics](../src/ui/diagnostics.rs) (the 5-tab metrics/anomaly HUD),
   [settings](../src/ui/settings.rs), the
-  [gateway destination picker](../src/ui/gateway.rs) (the room owner's mutuals,
-  listed on contact with the gate), and the owner-only
+  [gateway destination picker](../src/ui/gateway.rs) (opened by walking at the
+  front of the gate, #2074; the room owner's mutuals, those who
+  [have a world](../src/ui/gateway_worlds.rs) first - one `describeRepo` for
+  each row on screen, a few at a time - and the front door's worlds), and the
+  owner-only
   [world editor](../src/ui/room/) (Environment / Items /
   Placements / Effects / Raw JSON tabs, a footer Save to Inventory that
   copies the live world into the stash, plus a pop-out
@@ -901,7 +930,9 @@ generation cores shared with the wasm Web Worker.
   the [unsaved-edit guard](../src/ui/unsaved_guard.rs), the
   [arrival's lines](../src/ui/arrival.rs) (#2075: one small line at a time at
   the bottom of the screen, each gone once done and remembered on this device
-  as learnt), the
+  as learnt), the [card in somebody's first own land](../src/ui/own_land.rs)
+  (#2079: four lines that open a window each and tick themselves off, kept in
+  the account's `LocalSettings` so it comes once), the
   [travel surfaces](../src/ui/travel.rs) (in-flight overlay and portal approach
   prompt), and the bounded [undo/redo ring](../src/ui/undo/) - 32 whole-record
   clones, labelled, shared by the world and avatar editors on Ctrl+Z /
@@ -1010,12 +1041,20 @@ generation cores shared with the wasm Web Worker.
   Editor closed, and the bar beside it
   ([`bar.rs`](../src/editor_gizmo/bar.rs)) says in words what can be done:
   move, turn, smaller, bigger, copy, remove, edit parts - each one step of
-  the same undo list. What is dragged out of the Inventory or the Catalogue,
+  the same undo list. A sign's bar also says "Write on it" and a street
+  house's "Change this house" (#2084); both open the thing's own page of the
+  World Editor, whose front is
+  [`ui/room/this_thing.rs`](../src/ui/room/this_thing.rs). What is dragged out of the Inventory or the Catalogue,
   placed with a click, or lifted by the bar's Move is drawn under the pointer
   until it is set down
   ([`ui/inventory/carry.rs`](../src/ui/inventory/carry.rs), #2083): one
   function finds the spot, on the ground or on a solid top, and the drop goes
-  where the thing was drawn. Includes [`face_pick.rs`](../src/editor_gizmo/face_pick.rs) - the viewport
+  where the thing was drawn. [`lay/`](../src/editor_gizmo/lay/) lays things
+  along a line (#2084): clicks on the ground become a painted path, or a row
+  of fence, hedge, trees, lamps or anything held - one instance set that
+  remembers its line ([`pds/line.rs`](../src/pds/line.rs)), with dots to move
+  its points by; the agent client's `lay` goes through the same functions.
+  Includes [`face_pick.rs`](../src/editor_gizmo/face_pick.rs) - the viewport
   half of the Faces panel's "Pick from scene": a mesh raycast (the only query
   that reports a triangle index, which Avian's convex-hull rays cannot)
   resolves the clicked triangle to a face key and hands it to the override

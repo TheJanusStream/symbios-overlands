@@ -257,7 +257,7 @@ const HANDLE_CHIP_MAX_CHARS: usize = 22;
 /// the whole thing is too long for a toolbar to promise (#1261 f235).
 ///
 /// Pure so the width measurement and the render read the same string -
-/// [`trailing_needed`] measures exactly what gets drawn. The full handle
+/// [`standing_width`] measures exactly what gets drawn. The full handle
 /// stays in the chip's hover text and in the menu it opens, so nothing
 /// is lost, only deferred.
 fn account_chip_label(handle: &str) -> String {
@@ -352,6 +352,8 @@ enum BarItem {
     Wireframe,
     /// The way from a visit to a land of one's own.
     OwnLand,
+    /// What is changed and not saved, and the way to save it (#2082).
+    Save,
     Account,
     Link,
 }
@@ -371,19 +373,31 @@ enum For {
     Account,
 }
 
+/// What a thing on the bar does when there is no room for all of them, from
+/// the first to give way to the last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Folds {
+    /// Into the `…` menu, before anything else (#1261 f235).
+    First,
+    /// Goes, and is in no menu: it is a name and does nothing (#2082).
+    Goes,
+    /// Into the `…` menu, once nothing else is left to give way.
+    Last,
+    Never,
+}
+
 /// The bar (#2078): what is on it, for whom, and where - a guest's and an
 /// account's from one list, so that neither is a pile of exceptions to the
 /// other. A guest's used to be the account's with six of its toggles greyed;
-/// now it has the few things a visitor can use. A row that `folds` goes into
-/// the `…` menu when the bar has no room for it (#1261 f235).
+/// now it has the few things a visitor can use.
 struct BarRow {
     item: BarItem,
     whose: For,
     side: Side,
-    folds: bool,
+    folds: Folds,
 }
 
-const fn row(item: BarItem, whose: For, side: Side, folds: bool) -> BarRow {
+const fn row(item: BarItem, whose: For, side: Side, folds: Folds) -> BarRow {
     BarRow {
         item,
         whose,
@@ -393,32 +407,44 @@ const fn row(item: BarItem, whose: For, side: Side, folds: bool) -> BarRow {
 }
 
 const BAR: &[BarRow] = &[
-    row(BarItem::Place, For::Guest, Side::Left, false),
-    row(BarItem::Places, For::Guest, Side::Left, true),
-    row(BarItem::Sound, For::Guest, Side::Left, true),
-    row(BarItem::Controls, For::Guest, Side::Left, true),
-    row(BarItem::SettingsWheel, For::Guest, Side::Right, true),
-    row(BarItem::OwnLand, For::Guest, Side::Right, false),
-    row(BarItem::Wireframe, For::Guest, Side::Right, false),
-    row(BarItem::Wordmark, For::Account, Side::Left, false),
-    row(BarItem::Chat, For::Account, Side::Left, false),
-    row(BarItem::People, For::Account, Side::Left, false),
-    row(BarItem::Avatar, For::Account, Side::Left, false),
-    row(BarItem::Inventory, For::Account, Side::Left, false),
-    row(BarItem::Catalogue, For::Account, Side::Left, false),
-    row(BarItem::WorldEditor, For::Account, Side::Left, false),
+    row(BarItem::Place, For::Guest, Side::Left, Folds::Never),
+    row(BarItem::Places, For::Guest, Side::Left, Folds::First),
+    row(BarItem::Sound, For::Guest, Side::Left, Folds::First),
+    row(BarItem::Controls, For::Guest, Side::Left, Folds::First),
+    row(
+        BarItem::SettingsWheel,
+        For::Guest,
+        Side::Right,
+        Folds::First,
+    ),
+    row(BarItem::OwnLand, For::Guest, Side::Right, Folds::Never),
+    row(BarItem::Wireframe, For::Guest, Side::Right, Folds::Never),
+    row(BarItem::Wordmark, For::Account, Side::Left, Folds::Goes),
+    row(BarItem::Chat, For::Account, Side::Left, Folds::Never),
+    row(BarItem::People, For::Account, Side::Left, Folds::Never),
+    row(BarItem::Avatar, For::Account, Side::Left, Folds::Last),
+    row(BarItem::Inventory, For::Account, Side::Left, Folds::Last),
+    row(BarItem::Catalogue, For::Account, Side::Left, Folds::Last),
+    row(BarItem::WorldEditor, For::Account, Side::Left, Folds::Last),
     // Whether the client is connected outranks who it is connected as.
-    row(BarItem::Link, For::Account, Side::Right, false),
-    row(BarItem::Account, For::Account, Side::Right, false),
-    row(BarItem::Sound, For::Account, Side::Right, true),
-    row(BarItem::Diagnostics, For::Account, Side::Right, true),
+    row(BarItem::Link, For::Account, Side::Right, Folds::Never),
+    row(BarItem::Account, For::Account, Side::Right, Folds::Never),
+    // That there is unsaved work must not hide inside a menu.
+    row(BarItem::Save, For::Account, Side::Right, Folds::Never),
+    row(BarItem::Sound, For::Account, Side::Right, Folds::First),
+    row(
+        BarItem::Diagnostics,
+        For::Account,
+        Side::Right,
+        Folds::First,
+    ),
     // Beside the Diagnostics toggle it belongs to; it never folds, because
     // a session that has gone wrong must not be able to hide in a menu. The
     // wireframe's way out is the same: a mode one cannot see the cause of.
-    row(BarItem::Anomalies, For::Account, Side::Right, false),
-    row(BarItem::Wireframe, For::Account, Side::Right, false),
-    row(BarItem::Settings, For::Account, Side::Right, true),
-    row(BarItem::Controls, For::Account, Side::Right, true),
+    row(BarItem::Anomalies, For::Account, Side::Right, Folds::Never),
+    row(BarItem::Wireframe, For::Account, Side::Right, Folds::Never),
+    row(BarItem::Settings, For::Account, Side::Right, Folds::First),
+    row(BarItem::Controls, For::Account, Side::Right, Folds::First),
 ];
 
 /// The rows of a guest's bar or an account's, on one side, in order.
@@ -444,6 +470,10 @@ fn folding_label(item: BarItem) -> &'static str {
         BarItem::Settings => "Settings",
         BarItem::SettingsWheel => SETTINGS_WHEEL,
         BarItem::Diagnostics => "Diagnostics",
+        BarItem::Avatar => "Avatar",
+        BarItem::Inventory => "Inventory",
+        BarItem::Catalogue => "Catalogue",
+        BarItem::WorldEditor => "World Editor",
         _ => "",
     }
 }
@@ -454,31 +484,50 @@ const SETTINGS_WHEEL: &str = "⚙";
 /// The button that leads from a visit to an account's own land (#2078).
 const GET_OWN_LAND: &str = "Get your own land";
 
-/// The left group's variable-width toggles. Measurement only: the render
-/// spells them out because each carries its own hover text and the World
-/// Editor one has an ownership branch. The Chat, People and wordmark
-/// slots are not here - they have reserved-width constants of their own.
-#[cfg(test)]
-const LEADING_LABELS: [&str; 4] = ["Avatar", "Inventory", "Catalogue", "World Editor"];
+/// The `…` menu's button.
+const MORE: &str = "…";
 
-/// Width of the things that fold, all drawn.
-fn folding_width(ui: &egui::Ui, guest: bool) -> f32 {
+/// Width of the things that `fold` that way, all drawn.
+fn folding_width(ui: &egui::Ui, guest: bool, fold: Folds) -> f32 {
     [Side::Left, Side::Right]
         .into_iter()
         .flat_map(|side| bar_rows(guest, side))
-        .filter(|row| row.folds)
+        .filter(|row| row.folds == fold)
         .map(|row| button_width(ui, folding_label(row.item)))
         .sum()
 }
 
-/// Width the trailing group of an account's bar needs to draw everything
-/// unfolded.
-///
-/// The connection chip, the account chip and the anomaly slot never fold. A
-/// link state, who you are signed in as, and a session that has gone wrong
-/// are the three things a bar this size must keep saying.
-fn trailing_needed(ui: &egui::Ui, account_chip: &str) -> f32 {
-    LINK_CHIP_WIDTH + ANOMALY_DOT_WIDTH + button_width(ui, account_chip) + folding_width(ui, false)
+/// Width of what an account's bar always shows: who is here and what they
+/// say, the link's state, who one is signed in as, a session that has gone
+/// wrong, and unsaved work.
+fn standing_width(ui: &egui::Ui, account_chip: &str) -> f32 {
+    let gap = ui.spacing().item_spacing.x;
+    CHAT_TOGGLE_WIDTH
+        + PEOPLE_TOGGLE_WIDTH
+        + LINK_CHIP_WIDTH
+        + ANOMALY_DOT_WIDTH
+        + 4.0 * gap
+        + button_width(ui, account_chip)
+        + crate::ui::drafts::save_button_width(ui)
+}
+
+/// The things of an account's bar that give way in `room` points, up to and
+/// with the one returned; `None` when there is room for all.
+fn giving_way(ui: &egui::Ui, account_chip: &str, room: f32) -> Option<Folds> {
+    // The wordmark brings a separator along.
+    let wordmark = WORDMARK_WIDTH + 3.0 * ui.spacing().item_spacing.x;
+    let building = folding_width(ui, false, Folds::Last);
+    let standing = standing_width(ui, account_chip);
+    let folded = standing + button_width(ui, MORE);
+    if standing + building + wordmark + folding_width(ui, false, Folds::First) <= room {
+        None
+    } else if folded + building + wordmark <= room {
+        Some(Folds::First)
+    } else if folded + building <= room {
+        Some(Folds::Goes)
+    } else {
+        Some(Folds::Last)
+    }
 }
 
 /// How the reserved anomaly slot senses input (#1260 f248).
@@ -1283,11 +1332,15 @@ pub fn toolbar_ui(
                 .as_deref()
                 .map(|sess| account_chip_label(&sess.handle))
                 .unwrap_or_default();
-            let guest_folds = guest && {
+            let gives_way = if guest {
                 let (name, whose) = chip.place_label();
                 let place = button_width(ui, &format!("{name}  {}", whose.unwrap_or_default()));
-                place + own_land(ui) + folding_width(ui, true) > room
+                let all = place + own_land(ui) + folding_width(ui, true, Folds::First);
+                (all > room).then_some(Folds::First)
+            } else {
+                giving_way(ui, &account_chip, room)
             };
+            let stays = |row: &&BarRow| gives_way.is_none_or(|last| row.folds > last);
             // One way to draw each thing, wherever it stands: on the bar or
             // in the `…` menu, a guest's or an account's.
             let mut draw = |ui: &mut egui::Ui, item: BarItem| match item {
@@ -1541,6 +1594,7 @@ pub fn toolbar_ui(
                 // "Connecting…" cannot shove the row about (#1213). Not on a
                 // guest's bar (#1968): a guest opens no connection by design.
                 BarItem::Link => link_chip(ui, link.phase()),
+                BarItem::Save => crate::ui::drafts::save_button(ui, &mut commands),
                 BarItem::Account => {
                     // Account chip - next in the right-to-left layout. The only
                     // 2-click route to logout and location sharing (#835);
@@ -1676,20 +1730,18 @@ pub fn toolbar_ui(
                     }
                 }
             };
-            for row in bar_rows(guest, Side::Left).filter(|row| !(row.folds && guest_folds)) {
+            for row in bar_rows(guest, Side::Left).filter(stays) {
                 draw(ui, row.item);
             }
-            let folds = guest_folds
-                || (!guest && trailing_needed(ui, &account_chip) > ui.available_width());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                for row in bar_rows(guest, Side::Right).filter(|row| !(row.folds && folds)) {
+                for row in bar_rows(guest, Side::Right).filter(stays) {
                     draw(ui, row.item);
                 }
-                if folds {
+                if gives_way.is_some() {
                     // Folded rather than clipped: the theme picker a
                     // low-vision user needs has exactly one route (Settings),
                     // so losing it off the edge would lose it for good.
-                    ui.menu_button("…", |ui| {
+                    ui.menu_button(MORE, |ui| {
                         let right: Vec<&BarRow> = bar_rows(guest, Side::Right).collect();
                         // As they would have read on the bar, left to right.
                         for row in bar_rows(guest, Side::Left).chain(right.into_iter().rev()) {
@@ -1698,7 +1750,7 @@ pub fn toolbar_ui(
                                 BarItem::SettingsWheel => BarItem::Settings,
                                 item => item,
                             };
-                            if row.folds {
+                            if !stays(&row) && row.folds != Folds::Goes {
                                 draw(ui, item);
                             }
                         }
@@ -3098,7 +3150,7 @@ mod tests {
             for row in [Side::Left, Side::Right]
                 .into_iter()
                 .flat_map(|side| bar_rows(guest, side))
-                .filter(|row| row.folds)
+                .filter(|row| matches!(row.folds, Folds::First | Folds::Last))
             {
                 let label = folding_label(row.item);
                 assert!(
@@ -3107,65 +3159,83 @@ mod tests {
                 );
             }
         }
-        let source = include_str!("toolbar.rs");
-        for label in LEADING_LABELS {
-            assert!(source.contains(&format!("\"{label}\"")), "{label:?}");
-        }
     }
 
-    /// #1261 f235, measured with the app's own fonts rather than argued
-    /// from the review's ~1100 pt estimate.
+    /// #1261 f235, #2082: on no screen from a tablet's up do two things on an
+    /// account's bar lie on each other or outside it, with unsaved work to
+    /// show and without. What gives way is in the `…` menu, and what must be
+    /// seen never gives way. Drawn with the app's own fonts.
     ///
-    /// THE SEQUENCE: a browser window narrowed to 1024 CSS px - or
-    /// 1280x720 at 125% OS scaling, or two presses of the #1259 f239
-    /// zoom. The bar is one non-wrapping `ui.horizontal`, so the tail of
-    /// the right-to-left group runs leftward past its own rect and
-    /// overpaints the toggles there. Losing that tail means losing
-    /// Settings (the theme picker a low-vision user needs) and Controls,
-    /// with no error and no keyboard alternative.
-    ///
-    /// The claim is a LOWER bound: it adds only the reserved-width
-    /// constants and the labels both arrays name, and ignores separators
-    /// and the account menu's own padding. The real bar is wider than
-    /// this, so a failure here is unambiguous.
+    /// THE SEQUENCE: a browser window narrowed to 1024 CSS px - or 1280x720 at
+    /// 125% OS scaling, or two presses of the #1259 f239 zoom. The bar is one
+    /// row that does not wrap, so what had no room was painted over the
+    /// toggles on the left.
     #[test]
-    fn the_bar_does_not_fit_a_1024_point_viewport_and_folds() {
-        let ctx = egui::Context::default();
-        ctx.set_fonts(crate::ui::fonts::build_font_definitions(None));
-        let mut measured = (0.0_f32, 0.0_f32);
-        // Fonts are not available until the context has run a pass.
-        let _ = ctx.run_headless(
-            egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1920.0, 200.0),
-                )),
-                ..Default::default()
-            },
-            |ui| {
-                let leading = WORDMARK_WIDTH
-                    + CHAT_TOGGLE_WIDTH
-                    + PEOPLE_TOGGLE_WIDTH
-                    + LEADING_LABELS
+    fn an_accounts_bar_makes_room_in_order_and_nothing_overlaps() {
+        const FIRST: [&str; 4] = ["Controls", "Settings", "Diagnostics", "🔊 Sound on"];
+        const LAST: [&str; 4] = ["Avatar", "Inventory", "Catalogue", "World Editor"];
+        let mut folded = Vec::new();
+        for unsaved in [0, 128] {
+            for width in [1600.0, 1366.0, 1280.0, 1100.0, 1024.0, 960.0, 800.0, 768.0] {
+                let mut bar = Bar::new(false);
+                bar.ctx
+                    .set_fonts(crate::ui::fonts::build_font_definitions(None));
+                bar.width = width;
+                let _ = bar.frame(Vec::new());
+                crate::ui::drafts::pretend_unsaved(&bar.ctx, unsaved);
+                let (nodes, painted) = bar.frame(Vec::new());
+                let place = |label: &str| {
+                    nodes
                         .iter()
-                        .map(|label| button_width(ui, label))
-                        .sum::<f32>();
-                // A handle already elided by `account_chip_label`, so this
-                // is the WIDEST the chip can be - not a pathological one.
-                let chip = account_chip_label(&"z".repeat(200));
-                measured = (leading, trailing_needed(ui, &chip));
-            },
-        );
-        let (leading, trailing) = measured;
-        assert!(leading > 0.0 && trailing > 0.0, "nothing was measured");
-        assert!(
-            leading + trailing > 1024.0,
-            "the bar was supposed to overflow 1024 pt: {leading:.0} + {trailing:.0}"
-        );
-        assert!(
-            leading + trailing < 1600.0,
-            "and to fit a full-width desktop unfolded: {leading:.0} + {trailing:.0}"
-        );
+                        .find(|(_, node)| is_named(node, label))
+                        .and_then(|(_, node)| node.bounds())
+                };
+                let mut there: Vec<(String, egui::accesskit::Rect)> = Vec::new();
+                for (_, node) in &nodes {
+                    let named = matches!(
+                        node.role(),
+                        egui::accesskit::Role::Button | egui::accesskit::Role::Label
+                    );
+                    if let (true, Some(label), Some(at)) = (named, node.label(), node.bounds()) {
+                        there.push((label.to_owned(), at));
+                    }
+                }
+                there.sort_by(|a, b| a.1.x0.total_cmp(&b.1.x0));
+                for pair in there.windows(2) {
+                    assert!(
+                        pair[0].1.x1 <= pair[1].1.x0 + 0.5,
+                        "at {width}, {unsaved} unsaved: {pair:?}"
+                    );
+                }
+                for (label, at) in &there {
+                    assert!(
+                        at.x0 >= 0.0 && at.x1 <= f64::from(width),
+                        "{label} at {width}: {at:?}"
+                    );
+                }
+                for label in ["Chat", "People (1)"] {
+                    assert!(place(label).is_some(), "{label} at {width}");
+                }
+                assert_eq!(
+                    painted.iter().any(|text| text.starts_with("Save")),
+                    unsaved > 0,
+                    "at {width}: {painted:?}"
+                );
+                let on_bar = |labels: [&str; 4]| {
+                    let n = labels.iter().filter(|l| place(l).is_some()).count();
+                    assert!(n == 0 || n == 4, "{labels:?} at {width}: {n}");
+                    n == 4
+                };
+                let (first, last) = (on_bar(FIRST), on_bar(LAST));
+                assert!(last || !first, "the building toggles go last");
+                assert_eq!(place(MORE).is_some(), !first || !last, "at {width}");
+                folded.push((unsaved, width, first, last));
+            }
+        }
+        // The wide desktop shows everything, and each step is really taken.
+        assert_eq!(folded[0], (0, 1600.0, true, true));
+        assert!(folded.iter().any(|(.., first, last)| !first && *last));
+        assert!(folded.iter().any(|(.., last)| !last), "{folded:?}");
     }
 
     /// #1260 f248: no dead tab stop where nothing is drawn.
@@ -3558,11 +3628,15 @@ mod tests {
             BarItem::Diagnostics,
             BarItem::Link,
             BarItem::Account,
+            BarItem::Save,
         ] {
             assert!(!items(true).contains(&item), "{item:?} on a guest's bar");
             assert!(items(false).contains(&item), "{item:?}");
         }
-        for row in BAR.iter().filter(|row| row.folds) {
+        for row in BAR
+            .iter()
+            .filter(|row| matches!(row.folds, Folds::First | Folds::Last))
+        {
             assert!(
                 !folding_label(row.item).is_empty(),
                 "{:?} is not measured",

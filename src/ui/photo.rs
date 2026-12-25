@@ -195,6 +195,9 @@ pub(crate) struct DialogFacts {
     /// A save held back over another session's copy (`SaveQuestions`,
     /// unless `OffersAnsweredElsewhere`: the agent's is asked in words).
     pub save_question: bool,
+    /// Unsaved changes of an earlier visit wait for their answer
+    /// (`DraftQuestion`, #2082).
+    pub draft_question: bool,
     /// A gift offer the person answers (`IncomingOfferDialog`, unless
     /// `OffersAnsweredElsewhere`).
     pub incoming_offer: bool,
@@ -223,6 +226,7 @@ pub(crate) fn dialog_waiting(facts: DialogFacts) -> Option<&'static str> {
         || facts.session_expired
         || facts.other_session_room
         || facts.save_question
+        || facts.draft_question
         || facts.incoming_offer
         || facts.egui_modal
     {
@@ -238,6 +242,7 @@ pub(crate) fn dialog_waiting(facts: DialogFacts) -> Option<&'static str> {
 pub struct OtherDialogs<'w> {
     other_session_room: Option<Res<'w, crate::state::OtherSessionRoom>>,
     save_questions: Option<Res<'w, crate::state::SaveQuestions>>,
+    draft_question: Option<Res<'w, crate::ui::drafts::DraftQuestion>>,
     incoming_offer: Option<Res<'w, crate::state::IncomingOfferDialog>>,
     offers_elsewhere: Option<Res<'w, crate::ui::people::OffersAnsweredElsewhere>>,
     gateway_picker: Option<Res<'w, crate::ui::gateway::GatewayPicker>>,
@@ -258,6 +263,7 @@ impl OtherDialogs<'_> {
             session_expired: session_expired.is_some_and(|expired| !expired.dismissed),
             other_session_room: self.other_session_room.is_some(),
             save_question: self.save_questions.is_some() && self.offers_elsewhere.is_none(),
+            draft_question: self.draft_question.is_some(),
             incoming_offer: self.incoming_offer.is_some() && self.offers_elsewhere.is_none(),
             gateway_picker: self.gateway_picker.is_some(),
             egui_modal,
@@ -1783,6 +1789,13 @@ mod tests {
                 },
             ),
             (
+                "the unsaved changes of last time",
+                DialogFacts {
+                    draft_question: true,
+                    ..base
+                },
+            ),
+            (
                 "a gift offer",
                 DialogFacts {
                     incoming_offer: true,
@@ -1982,6 +1995,7 @@ mod tests {
     const MODALS: &[(&str, usize, Option<&str>)] = &[
         ("src/ui/other_session.rs", 1, Some("OtherSessionRoom")),
         ("src/ui/save_question.rs", 1, Some("SaveQuestions")),
+        ("src/ui/drafts/question.rs", 1, Some("DraftQuestion")),
         ("src/ui/reauth.rs", 1, Some("SessionExpired")),
         ("src/ui/unsaved_guard.rs", 1, Some("UnsavedGuard")),
         ("src/ui/people.rs", 1, Some("IncomingOfferDialog")),

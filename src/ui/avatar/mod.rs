@@ -1482,6 +1482,7 @@ pub fn avatar_ui(
                             crate::ui::editable::SaveRow {
                                 kind: RecordKind::Avatar,
                                 dirty,
+                                never_saved: false,
                                 can_publish,
                                 can_reset,
                                 size: &size,

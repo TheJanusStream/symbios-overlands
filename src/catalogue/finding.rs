@@ -339,6 +339,9 @@ const EVERYDAY: &[(&str, &[&str])] = &[
     (
         "sign signpost board",
         &[
+            "signpost",
+            "message_board",
+            "paper_note",
             "road_sign",
             "notice_board",
             "billboard",
@@ -346,7 +349,14 @@ const EVERYDAY: &[(&str, &[&str])] = &[
             "roadside_gateway",
         ],
     ),
-    ("message poster news", &["notice_board", "billboard"]),
+    (
+        "message poster news",
+        &["message_board", "paper_note", "notice_board", "billboard"],
+    ),
+    (
+        "text words write writing letters note letter label",
+        &["message_board", "paper_note", "signpost"],
+    ),
     (
         "flag",
         &["banner", "banner_pole", "world_banner", "sashimono"],
@@ -759,7 +769,8 @@ mod tests {
             ("path", "lantern"),
             ("flowers", "garden_bed"),
             ("christmas tree", "lsys_monopodial_tree"),
-            ("sign", "notice_board"),
+            ("sign", "signpost"),
+            ("write", "message_board"),
             ("car", "parked_car"),
             ("boat", "dinghy"),
             ("portal", "my_teleporter"),

@@ -367,6 +367,15 @@ fn filtered(c: [f32; 3], filter: Vec3) -> [f32; 3] {
     srgb(linear(c) * filter)
 }
 
+/// The share of the sun's direct light the weather `now` lets through: 1
+/// under a clear one.
+pub(crate) fn sun_let_through(now: &WeatherNow) -> f32 {
+    let left = |share: f32, by: f32| 1.0 + (share - 1.0) * by;
+    left(cfg::OVERCAST_SUN, now.overcast)
+        * left(cfg::STORM_SUN, now.storm)
+        * left(cfg::DUST_SUN, now.dust)
+}
+
 /// Room environment `env` (at its hour) under the weather `now` (see the
 /// module docs). Under a clear weather it is `env` itself.
 pub fn environment_in(env: &Environment, now: &WeatherNow) -> Environment {
@@ -394,9 +403,7 @@ pub fn environment_in(env: &Environment, now: &WeatherNow) -> Environment {
     let dark = (now.rain * cfg::RAIN_DARK)
         .max(storm * cfg::STORM_DARK)
         .max(dust * cfg::DUST_DARK);
-    let sun = lerp(1.0, cfg::OVERCAST_SUN, o)
-        * lerp(1.0, cfg::STORM_SUN, storm)
-        * lerp(1.0, cfg::DUST_SUN, dust);
+    let sun = sun_let_through(now);
     let ambient =
         lerp(1.0, cfg::OVERCAST_AMBIENT, o) * (1.0 - dark) * (1.0 + now.cover * cfg::SNOW_GLARE);
     out.sun_illuminance = Fp(env.sun_illuminance.0 * sun);

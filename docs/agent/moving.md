@@ -107,7 +107,10 @@ too.
   lanes as waypoints (the builder scripts have them) and walk them.
 - **Keep clear of portals and gateways** (`status.nearby[]` with kind
   `portal` or `gateway`): they lead to other worlds. The landing point sits
-  right in front of the world's social gateway.
+  4.5 m in front of the world's social gateway, and walking at a gateway's
+  front opens its list from 2.5 m out (#2074); while that is open the walk
+  stops at the pane, and a `walk-to` through it ends `stuck`. Walk round, or
+  turn and go: 5 m off the list closes by itself.
 - Step out of anything you are about to build on.
 - **A flying walk-to lands on whatever is at the point**, a landmark's top
   included: asked for a spot 11 m from the Spore Spires' centre, the airship
@@ -152,7 +155,7 @@ too.
   walked up without stopping, and down again without falling; a small body
   takes 0.6 of its own height (a cat about 0.3 m). A flight of steps is
   walked, up to about 50 degrees: a step 0.3 m high wants a tread 0.25 m
-  deep. A slope is walked up to 42 degrees, the steeper the slower: at 38
+  deep. It is climbed at a slant too, along its side wall. A slope is walked up to 42 degrees, the steeper the slower: at 38
   a person makes 1.0 m/s where the flat gives 1.4, and a run climbs no
   faster than 1.5 m of height a second. Standing on a slope does not slide.
   Steeper, or higher, is a wall, as it was. A step needs room over it for the

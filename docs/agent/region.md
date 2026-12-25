@@ -1335,19 +1335,24 @@ A forest is a few generators and a scatter placement each:
   flattened root flattens everything on it. Give a piece a tiny root with no
   transform, hidden inside a part, and scale only leaves.
 - A world's gateway is any generator with a
-  `network.symbios.gen.gateway` child: `size` is the walk-in zone, centred
-  on its translation. Build the frame round it in the world's own style.
+  `network.symbios.gen.gateway` child: `size` is the pane that is drawn,
+  centred on its translation. Build the frame round it in the world's own
+  style, and turn its front, its -Z, to the path people come by: walking at
+  the front opens it from 2.5 m out, passing beside or behind it does not
+  (#2074). The pane itself opens it from any side.
 - **A gateway must be proven by walking into it.** Hypha's first gate looked
   right and did nothing (#1453): its generator's ROOT was a tiny non-solid
   node, and under a non-solid root every collider - the walk-in zone
   included - collides at its offset from the world's origin instead of where
   it is drawn, in every client built before #1453's fix. Make the root of
   any generator with a gateway, a portal or a solid part itself `solid`
-  (a few centimetres, buried), then walk or fly in and read `status.zone`:
-  `{"kind": "gateway", "picker": "open"}` is the proof; `null` inside it
-  means the zone is not where it is drawn.
-- Let people walk in: stand the zone from about 0.4 m BELOW the ground to
-  above head height, 0.8-1 m deep, on the path arrivals take (a seeded
+  (a few centimetres, buried), then walk at its front, or fly in, and read
+  `status.zone`: `{"kind": "gateway", "picker": "open"}` is the proof;
+  `not_open` after walking up to it means its front looks the other way, and
+  `null` inside it that the zone is not where it is drawn.
+- Let people walk in: a step or a threshold up to 0.4 m is walked up, a
+  higher one needs a ramp or a stair. Stand the pane from the threshold to
+  above head height on the path arrivals take (a seeded
   world stands its gate a few metres from the landing, facing it: beside the
   view on its own ground, ahead of it on a Berlin square). A hand-placed gate
   wants `avoid_water: false`: with it true (as copied from a seeded
@@ -1625,6 +1630,43 @@ The crown matches the forest because it is the forest's grammar.
   116 m, it tops the treeline), on ground the report says is flat.
 
 ## Long things: paths and threads
+
+### Laid along a line: `lay`
+
+`A lay <what> --points "X,Z X,Z ..."` (#2084) lays something through points on
+the ground, as a person does by clicking them (right-click the ground, "Lay
+along a line from here"; or Row on the bar of a thing that stands there):
+
+- `path`: one more of the terrain's `paths.lines`, painted 2.5 m wide with
+  the world's other paths (their `width` and `layer` are shared). At most 64
+  paths, 2,048 points and 4 km a world. The answer's `path` is its number:
+  `room set /generators/base_terrain/paths/lines/N` moves its points.
+- `fence`, `hedge`: panels end to end, each stretch filled exactly from
+  corner to corner - so give the corners, and no `--every`.
+- `trees` (young oaks, 9 m apart, each turned and sized a little
+  differently), `lamps` (street lamps, one every 8 m, lit): `--every M` sets
+  how far apart they stand.
+- One kind by its name: `wooden_fence`, `iron_fence`, `bamboo_fence`,
+  `garden_hedge`, `lsys_young_oak`, `lsys_oak`, `lsys_bush`, `street_lamp`,
+  `gas_lamp`, `stone_lantern`; or anything `place` finds, evenly spaced.
+
+A row is ONE placement: an instance set ("Many copies" above) with a `line`
+beside its `copies`: `{"points": [[x, z], ...], "every": M, "style":
+"joined" | "spaced" | "loose"}`, the points in the set's own frame. The
+copies are what is drawn, each on the ground under it, at most 1,024 a row;
+the line is what they were laid from. So move the points with `A lay --again
+N --points "..."` or `--every M`, never by writing `line` alone, which moves
+nothing. `move N X Z` moves the row, `remove N` takes it away, `placements`
+shows its `line` in world metres. Two things a row does that a set without
+a line does not: it draws its item's lights, and one click takes all of it.
+A build older than the line draws the copies as they stand, unlit, and
+cannot move the points; if it saves, the line is gone and the copies stay.
+
+`fence.py` and `hedge.py` still do what `lay` does not: panels TILTED to the
+slope, gates left open, a curve through the points. `lay`'s panels stand
+upright and step with a slope.
+
+### Threads and lanes as spines
 
 The mycelial web (session 874) is one generator of glowing spines running
 round the pool on land between the landmarks - the network, and a way to

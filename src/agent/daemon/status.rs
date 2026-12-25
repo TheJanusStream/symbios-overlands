@@ -274,18 +274,33 @@ fn nearby(world: &mut World, pose: Option<&Pose>) -> Vec<Value> {
 
 /// The way out the agent's body stands in, if it stands in one (#1452): a
 /// gateway's walk-in zone or a portal's, found among what the body touches -
-/// the contacts the game's own zone watchers read - and named by the
-/// placement it belongs to. For a gateway, `picker` says what the game made
+/// the contacts the game's own zone watchers read - or a gateway it stands in
+/// front of, where walking on opens it (#2074), and named by the placement it
+/// belongs to. For a gateway, `picker` says what the game made
 /// of it: `open` (its list of destinations is up, which the agent never
 /// reads), `dismissed` (closed while the body still stands in it), or
 /// `not_open`. Walking into a gateway the agent built and reading `open`
 /// here is how it knows the gateway works.
 fn zone(world: &mut World) -> Value {
-    let touching: Vec<Entity> = world
+    let mut touching: Vec<Entity> = world
         .query_filtered::<&CollidingEntities, With<LocalPlayer>>()
         .iter(world)
         .flat_map(|touching| touching.iter().copied())
         .collect();
+    let body = world
+        .query_filtered::<&GlobalTransform, With<LocalPlayer>>()
+        .iter(world)
+        .next()
+        .map(GlobalTransform::translation);
+    if let Some(body) = body {
+        touching.extend(
+            world
+                .query::<(Entity, &GatewayMarker, &GlobalTransform)>()
+                .iter(world)
+                .filter(|(_, gateway, at)| gateway.seen_from(at, body).in_front())
+                .map(|(entity, ..)| entity),
+        );
+    }
     let mut zones = world.query::<(
         Has<GatewayMarker>,
         Has<PortalMarker>,
@@ -1172,7 +1187,10 @@ mod tests {
     fn a_body_in_a_gateway_names_it_and_whether_its_picker_is_up() {
         let mut world = standing_in(|world, gateway| {
             let ground = world.spawn(PlacementUnit(0)).id();
-            let zone = world.spawn((GatewayMarker, PlacementUnit(gateway))).id();
+            let marker = GatewayMarker {
+                size: Vec3::new(2.0, 3.0, 0.2),
+            };
+            let zone = world.spawn((marker, PlacementUnit(gateway))).id();
             vec![ground, zone]
         });
 
@@ -1185,6 +1203,25 @@ mod tests {
         world.remove_resource::<GatewayPicker>();
         world.insert_resource(GatewayDismissed);
         assert_eq!(snapshot(&mut world)["zone"]["picker"], "dismissed");
+    }
+
+    /// Standing in front of a gateway counts, a body's length from its pane
+    /// (#2074), and standing behind it does not.
+    #[test]
+    fn a_body_in_front_of_a_gateway_is_at_it() {
+        for (ahead, at_it) in [(1.5, true), (-1.5, false), (4.5, false)] {
+            let mut world = standing_in(|world, gateway| {
+                let marker = GatewayMarker {
+                    size: Vec3::new(2.0, 3.0, 0.2),
+                };
+                // Its front is its -Z, so the body at the origin is `ahead`.
+                let at = GlobalTransform::from_xyz(0.0, 0.6, ahead);
+                world.spawn((marker, at, PlacementUnit(gateway)));
+                Vec::new()
+            });
+            let zone = snapshot(&mut world)["zone"].clone();
+            assert_eq!(zone["kind"] == "gateway", at_it, "{ahead}: {zone}");
+        }
     }
 
     /// A portal is a way out too, with no picker: it takes the body away.

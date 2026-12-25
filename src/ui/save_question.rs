@@ -532,7 +532,7 @@ fn settle<R: Send + Sync + 'static>(world: &mut World) {
 
 /// Start the save an answer asked for, as the Save button does. Quietly
 /// nothing without a session, as the button is not there either.
-fn save_again(world: &mut World, kind: RecordKind) {
+pub(crate) fn save_again(world: &mut World, kind: RecordKind) {
     let now = world.resource::<Time>().elapsed_secs_f64();
     let mut queue = CommandQueue::default();
     {

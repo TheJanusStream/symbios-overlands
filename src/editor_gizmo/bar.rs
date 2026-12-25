@@ -1,7 +1,7 @@
 //! The small bar beside the thing somebody holds (#2080): its name, and
 //! what can be done with it in words - move, turn, smaller, bigger, copy,
-//! remove, edit parts - for a person who has never seen a 3D program and
-//! will not find a right-click menu or a tab. With a part selected it says
+//! remove, write on it, edit parts - for a person who has never seen a 3D
+//! program and will not find a right-click menu or a tab. With a part selected it says
 //! how many copies an edit of that part changes, and gives this one an item
 //! of its own.
 //!
@@ -16,6 +16,7 @@ use transform_gizmo_bevy::GizmoTarget;
 
 use crate::pds::{Placement, RoomRecord};
 use crate::state::LiveRoomRecord;
+use crate::ui::layout::UiWindow;
 use crate::ui::room::RoomEditorState;
 use crate::world_builder::{PlacementMarker, PrimMarker};
 
@@ -51,8 +52,15 @@ enum Act {
     Lift,
     Show(Handles),
     Size(f32),
+    /// Lay a row's things so far apart (m, #2084).
+    Every(f32),
+    /// Lay more of it along a line (#2084).
+    LayMore,
     Copy,
     Remove,
+    /// Open the World Editor at the front of this thing's own panel: a
+    /// sign's words, a house's floors (#2084).
+    ThisThing,
     EditParts,
     MakeItsOwn,
     BackToWhole,
@@ -82,7 +90,10 @@ pub(super) fn placed_bar_ui(
     mut room: ResMut<RoomEditorState>,
     mut hold: ResMut<Hold>,
     record: Option<ResMut<LiveRoomRecord>>,
-    mut carrying: ResMut<crate::ui::inventory::PendingGeneratorDrop>,
+    (mut carrying, mut laying): (
+        ResMut<crate::ui::inventory::PendingGeneratorDrop>,
+        ResMut<super::lay::Laying>,
+    ),
     targets: Query<(
         &GlobalTransform,
         &GizmoTarget,
@@ -122,6 +133,7 @@ pub(super) fn placed_bar_ui(
     if targets.iter().any(|(_, gizmo, ..)| gizmo.is_active())
         || crate::ui::confirm::modal_is_open(ctx)
         || carrying.generator_name.is_some()
+        || laying.is_drawing()
     {
         return;
     }
@@ -169,19 +181,26 @@ pub(super) fn placed_bar_ui(
     let size = ctx
         .memory(|memory| memory.area_rect(id))
         .map_or(egui::vec2(420.0, 64.0), |rect| rect.size());
-    // Beside the editor's window where there is room, and under it where
-    // there is none: the window is what somebody opened to read.
-    let window = ctx.memory(|memory| {
-        memory.area_rect(crate::ui::shortcuts::window_area_id(
-            crate::ui::layout::UiWindow::WorldEditor,
-        ))
-    });
-    let at = beside(
-        keep_in(screen.shrink(8.0), foot, size),
-        size,
-        window.filter(|_| panels.world_editor),
-        screen.shrink(8.0),
-    );
+    // Beside the windows somebody builds from where there is room, and under
+    // them where there is none: they are what was opened to read.
+    let windows: Vec<(egui::Id, egui::Rect)> = [
+        (UiWindow::WorldEditor, panels.world_editor),
+        (UiWindow::Catalogue, panels.catalogue),
+    ]
+    .into_iter()
+    .filter(|(_, open)| *open)
+    .map(|(window, _)| crate::ui::shortcuts::window_area_id(window))
+    .filter_map(|window| {
+        let rect = ctx.memory(|memory| memory.area_rect(window))?;
+        Some((window, rect))
+    })
+    .collect();
+    let at = windows
+        .iter()
+        .fold(keep_in(screen.shrink(8.0), foot, size), |at, (_, rect)| {
+            beside(at, size, Some(*rect), screen.shrink(8.0))
+        });
+    let at = under_the_pointer(ctx, id).unwrap_or(at);
     // Up at once, but never under a pointer that may be half way through a
     // double click: the second press would land on a button.
     let now = time.elapsed_secs_f64();
@@ -194,6 +213,7 @@ pub(super) fn placed_bar_ui(
     {
         return;
     }
+    stay_under(ctx, id, egui::Rect::from_min_size(at, size), &windows);
     let mut asked = None;
     egui::Area::new(id)
         .order(OVER_THE_WORLD)
@@ -221,17 +241,36 @@ pub(super) fn placed_bar_ui(
             hold.handles = handles;
             Ok(None)
         }
+        Act::LayMore => {
+            if let Some(item) = record.0.placements[held.placement].generator_ref() {
+                laying.begin_with(item, focus.half.x.max(focus.half.z) * 2.0);
+            }
+            Ok(None)
+        }
+        Act::Every(every) => super::lay::rows::set_row(
+            &mut record.bypass_change_detection().0,
+            held.placement,
+            None,
+            Some(every),
+        )
+        .map(|()| Some(format!("spacing of {name}"))),
         Act::Lift => {
             if let Some(item) = record.0.placements[held.placement].generator_ref() {
                 carrying.lift(held.placement, item);
             }
             Ok(None)
         }
+        Act::ThisThing => {
+            // Held whole, it is already the one its panel shows.
+            panels.world_editor = true;
+            crate::ui::shortcuts::expand_window(ctx, UiWindow::WorldEditor);
+            Ok(None)
+        }
         Act::EditParts => {
             if let Some(item) = record.0.placements[held.placement].generator_ref() {
                 room.enter_parts(item, held.stands.translation);
                 panels.world_editor = true;
-                crate::ui::shortcuts::expand_window(ctx, crate::ui::layout::UiWindow::WorldEditor);
+                crate::ui::shortcuts::expand_window(ctx, UiWindow::WorldEditor);
             }
             Ok(None)
         }
@@ -319,7 +358,7 @@ fn in_view(screen: egui::Rect, foot: egui::Pos2, handles: egui::Pos2) -> bool {
 
 /// The bar's corner: over `foot`, moved no farther than keeps it whole on
 /// `screen`.
-fn keep_in(screen: egui::Rect, foot: egui::Pos2, size: egui::Vec2) -> egui::Pos2 {
+pub(super) fn keep_in(screen: egui::Rect, foot: egui::Pos2, size: egui::Vec2) -> egui::Pos2 {
     let within = |at: f32, lo: f32, hi: f32| at.min(hi).max(lo);
     egui::pos2(
         within(
@@ -354,6 +393,47 @@ fn beside(
         .map_or(at, |x| egui::pos2(x, at.y))
 }
 
+/// Where the bar stands while the pointer is on it: it does not move then.
+/// Bigger lifts the thing's top, and a bar that went along would slip away
+/// from the next press.
+fn under_the_pointer(ctx: &egui::Context, bar: egui::Id) -> Option<egui::Pos2> {
+    let layer = egui::LayerId::new(OVER_THE_WORLD, bar);
+    let stands = ctx.memory(|memory| {
+        memory
+            .areas()
+            .visible_last_frame(&layer)
+            .then(|| memory.area_rect(bar))
+            .flatten()
+    })?;
+    ctx.pointer_latest_pos()
+        .filter(|pointer| stands.contains(*pointer))
+        .map(|_| stands.min)
+}
+
+/// Put `windows` back over the bar where it lies across them. egui lifts
+/// what has just come up over everything, and the bar comes up anew with
+/// every edit that builds its thing again - over the close button of the
+/// very window the edit was made in. A frame after it came up, because two
+/// that rise in the same frame keep the order they had.
+fn stay_under(
+    ctx: &egui::Context,
+    bar: egui::Id,
+    lies: egui::Rect,
+    windows: &[(egui::Id, egui::Rect)],
+) {
+    let layer = egui::LayerId::new(OVER_THE_WORLD, bar);
+    let comes_up = !ctx.memory(|memory| memory.areas().visible_last_frame(&layer));
+    let came_up = ctx.data_mut(|data| {
+        let flag = data.get_temp_mut_or_default::<bool>(bar);
+        std::mem::replace(flag, comes_up)
+    });
+    if came_up && !comes_up {
+        for (window, _) in windows.iter().filter(|(_, rect)| rect.intersects(lies)) {
+            ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, *window));
+        }
+    }
+}
+
 /// Which way, and how far, a copy is set down beside a thing half as big as
 /// `half`: to the right as the person sees it, clear of the first.
 fn aside(eye: &GlobalTransform, half: Vec3) -> Vec3 {
@@ -372,11 +452,14 @@ fn whole_row(ui: &mut egui::Ui, record: &RoomRecord, held: &Held, handles: Handl
             let note = (!size.is_one()).then(|| format!("{:.0} % of its size", size.0 * 100.0));
             (true, true, note)
         }
-        Placement::Instances { copies, .. } => {
-            let note = held
-                .copy
-                .is_none()
-                .then(|| format!("{} together", copies.len()));
+        Placement::Instances { copies, line, .. } => {
+            let note = held.copy.is_none().then(|| {
+                if line.is_some() {
+                    format!("{} in a line. Drag a dot to move it.", copies.len())
+                } else {
+                    format!("{} together", copies.len())
+                }
+            });
             (true, held.copy.is_some(), note)
         }
         Placement::Grid { counts, .. } => (
@@ -453,12 +536,52 @@ fn whole_row(ui: &mut egui::Ui, record: &RoomRecord, held: &Held, handles: Handl
             }
             ui.separator();
         }
+        if let Placement::Instances {
+            line: Some(line), ..
+        } = placement
+            && held.copy.is_none()
+            && line.style != crate::pds::line::LineStyle::Joined
+        {
+            ui.label("one every");
+            // Written when the hand is off it, so a drag is one step to
+            // undo.
+            let id = ui.id().with("row_every");
+            let mut every = ui
+                .data(|data| data.get_temp::<f32>(id))
+                .unwrap_or(line.every.0);
+            let response = ui
+                .add(
+                    crate::ui::num::drag(&mut every)
+                        .range(crate::pds::line::LINE_EVERY)
+                        .speed(0.1)
+                        .max_decimals(1)
+                        .suffix(" m"),
+                )
+                .on_hover_text("How far apart they stand");
+            if response.dragged() || response.has_focus() {
+                ui.data_mut(|data| data.insert_temp(id, every));
+            } else {
+                ui.data_mut(|data| data.remove::<f32>(id));
+                if (every - line.every.0).abs() > 0.01 {
+                    asked = Some(Act::Every(every));
+                }
+            }
+            ui.separator();
+        }
         if ui
             .button("Copy")
             .on_hover_text("Put another one beside it")
             .clicked()
         {
             asked = Some(Act::Copy);
+        }
+        if matches!(placement, Placement::Absolute { .. })
+            && ui
+                .button("Row")
+                .on_hover_text("Lay more of these along a line")
+                .clicked()
+        {
+            asked = Some(Act::LayMore);
         }
         if ui
             .button("Remove")
@@ -468,6 +591,11 @@ fn whole_row(ui: &mut egui::Ui, record: &RoomRecord, held: &Held, handles: Handl
             asked = Some(Act::Remove);
         }
         ui.separator();
+        if let Some((word, hover)) = crate::ui::room::this_thing::way_in(record, held.placement)
+            && ui.button(word).on_hover_text(hover).clicked()
+        {
+            asked = Some(Act::ThisThing);
+        }
         if ui
             .button("Edit parts")
             .on_hover_text("Change what it is made of. A double click on a part does the same.")
@@ -680,6 +808,90 @@ mod tests {
             copy: None,
             part: None,
             stands: Transform::from_translation(at.into()),
+        }
+    }
+
+    /// The bar does not slip away from under a pointer that is on it, and
+    /// follows its thing again as soon as the pointer has left.
+    #[test]
+    fn the_bar_holds_still_under_the_pointer() {
+        let ctx = egui::Context::default();
+        let bar = egui::Id::new("placed_thing_bar");
+        let stands = egui::pos2(100.0, 100.0);
+        let frame = |pointer: egui::Pos2, drawn: bool| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                events: vec![egui::Event::PointerMoved(pointer)],
+                ..Default::default()
+            };
+            let mut kept = None;
+            let mut out = ctx.run_ui(input, |ui| {
+                kept = under_the_pointer(ui.ctx(), bar);
+                if drawn {
+                    egui::Area::new(bar)
+                        .order(OVER_THE_WORLD)
+                        .fixed_pos(stands)
+                        .show(ui.ctx(), |ui| ui.allocate_space(egui::vec2(200.0, 60.0)));
+                }
+            });
+            out.textures_delta.clear();
+            kept
+        };
+        let (on, off) = (egui::pos2(150.0, 130.0), egui::pos2(400.0, 400.0));
+        assert_eq!(frame(on, true), None, "it was not up yet");
+        frame(on, true);
+        assert_eq!(frame(on, true), Some(stands));
+        assert_eq!(frame(off, true), None, "the pointer has left");
+        frame(on, false);
+        assert_eq!(frame(on, false), None, "it was taken down");
+    }
+
+    /// A bar that comes up across a window goes under it, and does not hide
+    /// the window's own buttons.
+    #[test]
+    fn the_bar_comes_up_under_an_open_window() {
+        let ctx = egui::Context::default();
+        let (bar, window) = (egui::Id::new("placed_thing_bar"), egui::Id::new("editor"));
+        let lies = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(200.0, 60.0));
+        let opened = egui::Rect::from_min_size(egui::pos2(50.0, 50.0), egui::vec2(400.0, 300.0));
+        let frame = |bar_drawn: bool| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                let area = |id: egui::Id, at: egui::Rect| {
+                    egui::Area::new(id)
+                        .order(OVER_THE_WORLD)
+                        .fixed_pos(at.min)
+                        .show(ui.ctx(), |ui| ui.allocate_space(at.size()));
+                };
+                area(window, opened);
+                if bar_drawn {
+                    stay_under(ui.ctx(), bar, lies, &[(window, opened)]);
+                    area(bar, lies);
+                }
+            });
+            out.textures_delta.clear();
+            ctx.layer_id_at(lies.center()).map(|layer| layer.id)
+        };
+        for _ in 0..3 {
+            frame(false);
+        }
+        // Twice: the second time the bar was above the window once already.
+        for _ in 0..2 {
+            for _ in 0..3 {
+                frame(true);
+            }
+            assert_eq!(frame(true), Some(window));
+            frame(false);
+            frame(false);
         }
     }
 

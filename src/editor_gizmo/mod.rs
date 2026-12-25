@@ -96,6 +96,7 @@ mod drag;
 mod face_pick;
 mod highlight;
 pub(crate) mod hold;
+pub(crate) mod lay;
 /// The subtree-bounds walk behind the selection wire box, shared with the
 /// peer nametag surface (#1226) - see [`highlight::subtree_world_bounds`].
 pub(crate) use commit::append_sibling_at_path;
@@ -541,6 +542,23 @@ impl Plugin for EditorGizmoPlugin {
             .init_resource::<GizmoFocus>()
             .init_resource::<hold::Hold>()
             .init_resource::<crate::ui::inventory::carry::Carried>()
+            // Laying along a line (#2084). Its clicks come after the
+            // picker's look at them, so that the click that ends a line
+            // takes nothing under it.
+            .init_resource::<lay::Laying>()
+            .add_systems(
+                Update,
+                (lay::lay_clicks.after(pick_on_scene_click), lay::show_plan)
+                    .chain()
+                    .run_if(in_state(AppState::InGame)),
+            )
+            .add_systems(
+                EguiPrimaryContextPass,
+                lay::lay_ui
+                    .after(bar::placed_bar_ui)
+                    .before(crate::ui::room::room_admin_ui)
+                    .in_set(crate::ui::photo::InGameUi),
+            )
             // The carried thing (#2083): found and drawn before the drop
             // that sets it down reads its spot.
             .add_systems(
@@ -731,7 +749,19 @@ fn pick_on_scene_click(
         // for the parameter ceiling.
         Option<Res<crate::guest::GuestVisit>>,
     ),
-    (mut face_pick, face_groups, meshes, time, sets, copy_views, copy_tags, record, play, carrying): (
+    (
+        mut face_pick,
+        face_groups,
+        meshes,
+        time,
+        sets,
+        copy_views,
+        copy_tags,
+        record,
+        play,
+        carrying,
+        mut laying,
+    ): (
         ResMut<face_pick::FacePick>,
         Query<(&PrimFaceGroup, &Mesh3d)>,
         Res<Assets<Mesh>>,
@@ -749,10 +779,12 @@ fn pick_on_scene_click(
         Option<Res<crate::state::LiveRoomRecord>>,
         Option<Res<crate::play::PlayProgress>>,
         Res<crate::ui::inventory::PendingGeneratorDrop>,
+        ResMut<lay::Laying>,
     ),
 ) {
-    // A click with a thing in hand sets it down (#2083).
-    if carrying.generator_name.is_some() {
+    // A click with a thing in hand sets it down (#2083), and one while a
+    // line is drawn makes a point (#2084).
+    if carrying.generator_name.is_some() || laying.is_drawing() {
         return;
     }
     // Left button only - the orbit/pan camera owns Right/Middle, so this
@@ -1027,7 +1059,21 @@ fn pick_on_scene_click(
             let item = record
                 .as_deref()
                 .and_then(|record| record.0.placements.get(placement)?.generator_ref());
-            if first == Some(placement)
+            // A fence is one thing (#2084): the first click takes all of
+            // it, the second the panel under the pointer.
+            let is_row = record
+                .as_deref()
+                .is_some_and(|record| lay::rows::row_points(&record.0, placement).is_some());
+            if is_row
+                && first != Some(placement)
+                && room_state
+                    .picked_copy()
+                    .is_none_or(|(held, _)| held != placement)
+            {
+                room_state.take_whole(placement);
+                hold.took(placement, pointer, now);
+            } else if !is_row
+                && first == Some(placement)
                 && let Some(item) = item
             {
                 room_state.enter_parts(item, hit.map_or(ray.origin, |hit| hit.point()));
@@ -1083,8 +1129,19 @@ fn pick_on_scene_click(
     } else if let Some(index) = whole.or(picked_placement.filter(|_| panels.world_editor)) {
         room_state.take_whole(index);
         hold.took(index, pointer, now);
-    } else if !face_pick.is_armed() && room_state.has_selection() {
-        room_state.clear_selection();
+    } else if !face_pick.is_armed() {
+        if room_state.has_selection() {
+            room_state.clear_selection();
+        }
+        // The ground's own things to take hold of are the paths painted on
+        // it (#2084).
+        let path = match hit {
+            Some(SceneHit::Terrain { point, .. }) => record
+                .as_deref()
+                .and_then(|record| lay::rows::path_at(&record.0, point.xz())),
+            _ => None,
+        };
+        laying.bypass_change_detection().take_path(path);
     }
 }
 

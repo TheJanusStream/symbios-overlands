@@ -359,6 +359,7 @@ mod tests {
                     variant: 0,
                     ..InstanceCopy::at(2.0, 3.0, 0.0)
                 }],
+                line: None,
             }],
             ..RoomRecord::default()
         }

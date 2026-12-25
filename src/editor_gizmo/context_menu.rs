@@ -238,6 +238,8 @@ pub(super) struct AvatarHits<'w, 's> {
 /// borrow of the resource. `Create` carries the fully-built generator so the
 /// (borrow-checked) egui closures only ever *record* a choice.
 enum MenuChoice {
+    /// Begin a line at the clicked point (#2084).
+    LayLine,
     SelectItem,
     SelectPlacement,
     /// Open the Avatar editor on the clicked visuals node (#824 / W1).
@@ -501,7 +503,10 @@ pub(super) fn scene_context_menu_ui(
     session: Option<Res<AtprotoSession>>,
     room_did: Option<Res<CurrentRoomDid>>,
     guest: Option<Res<crate::guest::GuestVisit>>,
-    mut undo_labels: ResMut<crate::ui::undo::PendingUndoLabels>,
+    (mut undo_labels, mut laying): (
+        ResMut<crate::ui::undo::PendingUndoLabels>,
+        ResMut<super::lay::Laying>,
+    ),
     mut toasts: ResMut<crate::notify::Toasts>,
     time: Res<Time>,
 ) {
@@ -759,6 +764,14 @@ pub(super) fn scene_context_menu_ui(
         }
         if !room_available {
             return;
+        }
+        if ui
+            .button("Lay along a line from here…")
+            .on_hover_text("A path, a fence, a hedge, trees or lamps: click where it goes")
+            .clicked()
+        {
+            *chosen.borrow_mut() = Some(MenuChoice::LayLine);
+            ui.close();
         }
         ui.menu_button("Create new…", |ui| {
             // A game's rules stand nowhere (#2021): the World Editor's
@@ -1079,6 +1092,7 @@ pub(super) fn scene_context_menu_ui(
                 editor.clear_selection();
             }
         }
+        MenuChoice::LayLine => laying.begin_at(world_pos.xz()),
         MenuChoice::Create { prefix, generator } => {
             // `room.is_none()` was rejected above, so this always resolves.
             let Some(room) = room.as_mut() else {

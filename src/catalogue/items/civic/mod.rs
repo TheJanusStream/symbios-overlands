@@ -46,6 +46,11 @@ pub mod gateway;
 pub mod monument;
 // The world's own banner on a standard (#1783), an identity monument too.
 pub mod world_banner;
+// What carries its owner's words (#2084), themeless as well.
+pub mod message_board;
+pub mod note;
+pub mod signpost;
+mod words;
 // Prosperity Poor.
 pub mod barrel_fire;
 pub mod laundry_line;

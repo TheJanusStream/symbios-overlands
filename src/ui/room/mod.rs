@@ -75,7 +75,9 @@ mod seed_source;
 mod shape;
 pub(crate) mod stash;
 mod terrain;
+pub(crate) mod this_thing;
 pub(crate) mod widgets;
+mod words;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -1788,6 +1790,11 @@ pub fn room_admin_ui(
                             crate::ui::editable::SaveRow {
                                 kind: crate::diagnostics::event::RecordKind::Room,
                                 dirty,
+                                // A land nobody has saved can be kept as it
+                                // is; a copy that could not be read is no
+                                // such land.
+                                never_saved: recovery.is_none()
+                                    && stored.as_ref().is_some_and(|s| s.0.saved.is_blank()),
                                 can_publish: true,
                                 can_reset,
                                 size: &size,

@@ -450,7 +450,10 @@ fn derive(scene: &SceneCharacter, rng: &mut ChaCha8Rng) -> RoomPalette {
     let sky_h = sample(rng, profile.sky.hue) + cast * 0.5;
     let sky_c = chroma_span(rng, profile.sky.chroma) * lerp(1.0, 0.75, tod);
     let sky_l = (sample(rng, profile.sky.l) * lerp(1.0, 0.72, tod)).clamp(0.30, 0.90);
-    let sky_color = col(sky_l, sky_c, sky_h);
+    // Drawn a little deeper than the light it gives (#2089): the sky is
+    // drawn brighter than its colour (`crate::sky::sky_gain`), and a pale
+    // blue brightened is white. The haze below is mixed from the light.
+    let sky_color = col(sky_l - 0.04, sky_c * 1.35, sky_h);
 
     // ---------------- FOG ----------------
     // Haze is scattered light: the sky's and the sun's together, the sun's

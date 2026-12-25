@@ -560,6 +560,11 @@ pub(super) fn unit_fingerprint(
         && let Some(fields) = placement_value.as_object_mut()
     {
         fields.remove("copies");
+        // Nor is the line they were laid along (#2084), but that there is
+        // one: its copies are drawn with their lights.
+        if fields.contains_key("line") {
+            fields.insert("line".into(), true.into());
+        }
     }
     // A terrain's grass (#1700) is drawn by the grass's and the ground's
     // shaders from the live record: no unit builds it, so the terrain's own

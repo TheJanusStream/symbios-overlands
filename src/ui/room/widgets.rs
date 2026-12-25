@@ -813,6 +813,14 @@ pub(super) fn draw_asset_reference_editor(
                 not_loaded_here(ui, class, "This world's banner");
             }
         }
+        // Not offered here, where a picture is wrapped round a shape; a
+        // record may hold some all the same.
+        SovereignAssetReference::Text(words) => {
+            *dirty |= super::words::draw_words(ui, words, (salt, "reference"));
+            if !allow_did_pfp {
+                not_loaded_here(ui, class, "Words");
+            }
+        }
         SovereignAssetReference::Unknown => {
             unrecognised_value_line(ui, "source", None);
         }

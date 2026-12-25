@@ -202,6 +202,33 @@ fn lathe_outline(
     out
 }
 
+/// Every solid part of `tree` as the game collides with it, and where it
+/// stands under the tree's own origin: what a physics test puts in a body's
+/// way (#2074).
+#[cfg(test)]
+pub(crate) fn solid_parts(
+    tree: &crate::pds::Generator,
+) -> Vec<(bevy::prelude::Transform, avian3d::prelude::Collider)> {
+    fn walk(
+        node: &crate::pds::Generator,
+        under: bevy::prelude::Transform,
+        out: &mut Vec<(bevy::prelude::Transform, avian3d::prelude::Collider)>,
+    ) {
+        let at = under * bevy::prelude::Transform::from(&node.transform);
+        if prim_parts(&node.kind).is_some_and(|parts| parts.solid)
+            && let Some(collider) = collider_for_primitive(&node.kind)
+        {
+            out.push((at, collider));
+        }
+        for child in &node.children {
+            walk(child, at, out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(tree, bevy::prelude::Transform::IDENTITY, &mut out);
+    out
+}
+
 /// What the vehicle guards' touch helper reads a prim with
 /// (`pds::avatar::default_visuals::common::touch`, #1393): the mesher's own
 /// stations, deform rows and deform, rather than copies of them that could

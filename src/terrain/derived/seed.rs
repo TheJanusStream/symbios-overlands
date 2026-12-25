@@ -183,6 +183,7 @@ pub(crate) fn kiez_of(plans: &[Plan], ground: &dyn Fn(f32, f32) -> f32) -> Kiez 
                 solid: gathered.solid.clone(),
                 variants: gathered.variants.clone(),
                 copies: copies.to_vec(),
+                line: None,
             });
         }
     }
@@ -631,6 +632,7 @@ pub(super) mod tests {
             solid: InstanceSolid::Shell,
             variants: Vec::new(),
             copies: vec![InstanceCopy::at(0.0, 0.0, 0.0); copies],
+            line: None,
         };
         let mut unbounded = berlin_room();
         assert!(seed(&mut unbounded, &did, &heightmap));

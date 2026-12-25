@@ -49,8 +49,9 @@
 //! **`--album a..b`** draws each procedural seed's arrival frame through this
 //! binary's own `--world N --focus arrival`, `--album-jobs` at a time, and
 //! lays the frames out in one contact sheet, each tile marked with its seed,
-//! written to `--out`. `--hour`, `--weather`, `--effects` and `--grass` pass
-//! through to every frame.
+//! written to `--out` - and says how bright each frame came out (#2089),
+//! which are dark ([`DAY_FLOOR`], [`NIGHT_FLOOR`]). `--hour`, `--weather`,
+//! `--effects` and `--grass` pass through to every frame.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -60,7 +61,7 @@ use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 
 use crate::catalogue::items::measure::{is_primitive, transform_of};
-use crate::pds::{Environment, Generator, Placement, RoomRecord};
+use crate::pds::{Environment, Generator, Placement, RoomRecord, TimeOfDay};
 use crate::terrain::FinishedHeightMap;
 
 /// How far ahead of the body the first view's trees, rocks and buildings are
@@ -88,6 +89,13 @@ const AXIS_SAMPLES: usize = 12;
 /// The heights over its ground a tree, a rock or a building is looked for at
 /// in the frame, metres: a trunk, a boulder and a wall reach this high.
 const STANDS_UP_M: [f32; 6] = [0.3, 1.0, 2.0, 3.5, 5.5, 8.0];
+
+/// The mean brightness, of 255, an arrival's frame should have by day and in
+/// the evening, and with the sun down (#2089): under it a visitor does not
+/// see where they are. What the album holds its frames against; a world of
+/// dark ground can fall short in the best light.
+pub(super) const DAY_FLOOR: f32 = 80.0;
+pub(super) const NIGHT_FLOOR: f32 = 60.0;
 
 /// The most frames one album holds.
 const MAX_ALBUM: usize = 48;
@@ -753,6 +761,17 @@ pub(super) fn passthrough(args: impl IntoIterator<Item = String>) -> Vec<String>
     out
 }
 
+/// The hour among [`passthrough`]'s flags, which every frame is drawn at:
+/// none when none was asked, and each world stands at its own.
+fn passed_hour(pass: &[String]) -> Option<f32> {
+    let at = pass.iter().position(|flag| flag.starts_with("--hour"))?;
+    let word = match pass[at].split_once('=') {
+        Some((_, word)) => word,
+        None => pass.get(at + 1)?,
+    };
+    word.parse().ok()
+}
+
 /// A tile's size in the sheet: half a frame's.
 const TILE: (u32, u32) = (448, 252);
 /// The frame each tile is drawn from.
@@ -762,12 +781,25 @@ const FRAME: (u32, u32) = (896, 504);
 /// out as one contact sheet (see the module docs). Exits non-zero when a
 /// frame fails.
 pub(super) fn album(request: &AlbumRequest<'_>) {
-    let seeds: Vec<u64> = seeds(request.seeds)
+    let now = now_unix_secs();
+    let asked = passed_hour(&request.pass);
+    // Each seed with whether its sun is down, at the hour asked for.
+    let (seeds, dark): (Vec<u64>, Vec<bool>) = seeds(request.seeds)
         .unwrap_or_else(|e| panic!("--album {e}"))
         .into_iter()
-        .filter(|&seed| procedural(seed).is_some())
+        .filter_map(|seed| {
+            let (mut record, ..) = procedural(seed)?;
+            if let Some(hour) = asked {
+                record.environment.time_of_day = Some(TimeOfDay {
+                    hour: TimeOfDay::clock_hour(hour),
+                    ..TimeOfDay::default()
+                });
+            }
+            let (toward, moon, _) = key_light(&record.environment, now);
+            Some((seed, moon || toward.y <= 0.0))
+        })
         .take(MAX_ALBUM)
-        .collect();
+        .unzip();
     if seeds.is_empty() {
         eprintln!("--album {}: no procedural seed in it", request.seeds);
         std::process::exit(1);
@@ -800,6 +832,7 @@ pub(super) fn album(request: &AlbumRequest<'_>) {
     let columns = (seeds.len() as f32).sqrt().ceil().clamp(1.0, 8.0) as u32;
     let rows = (seeds.len() as u32).div_ceil(columns);
     let mut sheet = image::RgbImage::new(columns * TILE.0, rows * TILE.1);
+    let mut light = Vec::new();
     for (i, &seed) in seeds.iter().enumerate() {
         let (left, top) = ((i as u32 % columns) * TILE.0, (i as u32 / columns) * TILE.1);
         if let Ok(frame) = image::open(frame_path(&frames, seed)) {
@@ -810,6 +843,8 @@ pub(super) fn album(request: &AlbumRequest<'_>) {
                 image::imageops::FilterType::Triangle,
             );
             image::imageops::replace(&mut sheet, &tile, i64::from(left), i64::from(top));
+            let floor = if dark[i] { NIGHT_FLOOR } else { DAY_FLOOR };
+            light.push((seed, mean_brightness(&tile), floor));
         }
         super::terrain_report::draw_number(
             i64::from(left) + 6,
@@ -840,9 +875,32 @@ pub(super) fn album(request: &AlbumRequest<'_>) {
             .collect::<Vec<_>>()
             .join(" ")
     );
+    println!(
+        "brightness of 255 ({} under {DAY_FLOOR:.0}, or {NIGHT_FLOOR:.0} with the sun down): {}",
+        light.iter().filter(|(_, mean, floor)| mean < floor).count(),
+        light
+            .iter()
+            .map(|(seed, mean, floor)| {
+                format!("{seed}:{mean:.0}{}", if mean < floor { "!" } else { "" })
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
     if !failed.is_empty() {
         std::process::exit(1);
     }
+}
+
+/// How bright a frame is, 0 to 255: the mean of its pixels' luma, as an
+/// image editor's grey copy has it.
+fn mean_brightness(frame: &image::RgbImage) -> f32 {
+    let sum: f64 = frame
+        .pixels()
+        .map(|image::Rgb([r, g, b])| {
+            0.299 * f64::from(*r) + 0.587 * f64::from(*g) + 0.114 * f64::from(*b)
+        })
+        .sum();
+    (sum / f64::from((frame.width() * frame.height()).max(1))) as f32
 }
 
 fn frame_path(frames: &Path, seed: u64) -> PathBuf {
@@ -1076,6 +1134,17 @@ mod tests {
                 "--grass=low"
             ]
         );
+    }
+
+    /// The hour the frames are drawn at is the one their floor is taken at
+    /// (#2089), written either way.
+    #[test]
+    fn an_albums_floor_knows_the_hour_asked_for() {
+        let pass =
+            |line: &[&str]| passed_hour(&line.iter().map(|w| w.to_string()).collect::<Vec<_>>());
+        assert_eq!(pass(&["--grass=low", "--hour", "21"]), Some(21.0));
+        assert_eq!(pass(&["--hour=17.5"]), Some(17.5));
+        assert_eq!(pass(&["--grass", "low"]), None);
     }
 
     /// The seeds a survey reads: a range, or one.

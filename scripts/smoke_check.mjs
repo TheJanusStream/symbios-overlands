@@ -27,8 +27,8 @@
 // it starts seeding ("Attract backdrop: seeding demo world from ...") also
 // appeared when #1958 left the world undrawn. After that line, screenshots
 // are decoded (node:zlib), shrunk by averaging BLOCK x BLOCK pixel blocks, and
-// their colours counted, quantised to QUANT_BITS a channel, in the screen's
-// margins that no login UI covers (BACKDROP_RECTS) - backdropScore.
+// their colours counted, quantised to QUANT_BITS a channel, in the parts of the
+// screen that no login UI covers (BACKDROP_RECTS) - backdropScore.
 //
 // - The count is per row, averaged over the rows (rowColours): the clear
 //   colour the world draws over can be a vertical gradient, a couple of dozen
@@ -77,7 +77,9 @@
 // times the blocked load and 2.54 times under the plainest healthy shot,
 // where 3.2 would leave that shot only 2.06 times over. The egui login UI does
 // not keep its CSS layout at scale 0.5 - it draws at half its share of the
-// screen, around the centre - so the margins stay clear of it.
+// screen, around the centre - so the counted parts stay clear of it. Both
+// calibrations are of the margins that were counted then, round a card in the
+// middle; the parts counted now read higher (BACKDROP_RECTS).
 //
 // The backdrop is a different world on every visit, so a red check on this
 // line alone wants a look at last.png before anything else.
@@ -322,16 +324,19 @@ export function rowColours({ width, height, rgba }, rects, bits = QUANT_BITS, mi
 
 /**
  * The screen outside the login UI at 1280x800 CSS px, as fractions of the
- * screenshot so they hold at any device scale: a strip down each side edge, a
- * band across the top and one along the bottom, clear of the hero (462-817 x
- * 96-216 px), the login card (217-650 x 240-555), the dev-updates card
- * (673-1066 x 240-707) and the reroll buttons (1163-1264 x 723-784).
+ * screenshot so they hold at any device scale: left and right of the hero
+ * (437-842 x 16-124 px), above the door's card (15-1264 x 388-784 px), which
+ * holds seven coloured pictures. Anything of either in here and an undrawn
+ * world counts as drawn. At scale 0.5 the login UI is half as wide and as
+ * high, in the middle of the same two edges.
+ *
+ * Checked 2026-12-25 on five loads of the door: healthy worlds 16 to 33
+ * colours a row at scale 1, 16 and 19 at 0.5; the same shots with the world
+ * painted flat 1.0.
  */
 export const BACKDROP_RECTS = [
-  { x0: 0.0, y0: 0.0, x1: 0.16, y1: 1.0 },
-  { x0: 0.84, y0: 0.0, x1: 1.0, y1: 0.88 },
-  { x0: 0.0, y0: 0.0, x1: 1.0, y1: 0.11 },
-  { x0: 0.0, y0: 0.9, x1: 0.88, y1: 1.0 },
+  { x0: 0.0, y0: 0.0, x1: 0.32, y1: 0.47 },
+  { x0: 0.68, y0: 0.0, x1: 1.0, y1: 0.47 },
 ];
 
 /** The backdrop threshold at a device scale (calibrated at 1 and 0.5). */

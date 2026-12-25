@@ -68,7 +68,7 @@ pub(crate) const THIS_BUILD: &str = env!("CARGO_PKG_VERSION");
 /// Two halves because neither side always has both. The server names a CID
 /// for what it holds; this client cannot compute one for what it just wrote,
 /// so its own writes are known by content.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct RecordMark {
     cid: Option<String>,
     print: Option<u64>,
@@ -104,6 +104,24 @@ impl RecordMark {
     /// Whether the two are known to say the same, word for word.
     pub(crate) fn same_content(&self, other: &Self) -> bool {
         self.print.is_some() && self.print == other.print
+    }
+
+    /// Whether two sets of marks are known to name the same saved copy, record
+    /// by record. Not when one names a record the other does not, not when
+    /// neither names any - and, other than for a save, not when two marks
+    /// have nothing in common to compare: a question too many is asked once,
+    /// a newer copy hidden is lost (#2082).
+    pub(crate) fn same_copies(a: &BTreeMap<String, Self>, b: &BTreeMap<String, Self>) -> bool {
+        !a.is_empty()
+            && a.len() == b.len()
+            && a.iter()
+                .all(|(key, mark)| b.get(key).is_some_and(|other| mark.known_same(other)))
+    }
+
+    fn known_same(&self, other: &Self) -> bool {
+        let common = (self.cid.is_some() && other.cid.is_some())
+            || (self.print.is_some() && other.print.is_some());
+        common && self.same(other)
     }
 
     /// Whether the two name the same version. By CID where both have one,
@@ -156,6 +174,12 @@ impl SavedMark {
         format!("{collection}/{rkey}")
     }
 
+    /// What the server is known to hold, by `collection/rkey`: what a draft
+    /// remembers of the copy it was made on (#2082).
+    pub(crate) fn held(&self) -> &BTreeMap<String, RecordMark> {
+        &self.held
+    }
+
     /// Note that the server holds `mark` at `key`.
     pub(crate) fn note(&mut self, key: String, mark: RecordMark) {
         self.held.insert(key, mark);
@@ -178,6 +202,20 @@ impl SavedMark {
     /// Whether anything was tried since the server's copy was last known.
     pub(crate) fn has_tried(&self) -> bool {
         !self.tried.is_empty()
+    }
+
+    /// Whether no saved copy was ever read or written: a first save is
+    /// still to come. A save that was tried and failed leaves it so.
+    pub fn is_blank(&self) -> bool {
+        self.held.is_empty()
+    }
+
+    /// What a save leaves behind, for the tests of what asks for it.
+    #[cfg(test)]
+    pub(crate) fn of_a_save() -> Self {
+        let mut mark = Self::default();
+        mark.note(Self::key("world", "self"), RecordMark::of_cid(None));
+        mark
     }
 
     /// Whether this session has read (or written) the record at `key`.
@@ -486,6 +524,16 @@ impl<'a> Committer<'a> {
 /// older build's record can hold fields that were since retired, and those
 /// are meant to go.
 pub(crate) fn may_hold_newer_fields(by: Option<&str>) -> bool {
+    against_this_build(by).is_some_and(std::cmp::Ordering::is_ge)
+}
+
+/// Whether `by` names a later version than this build's.
+pub(crate) fn is_later_build(by: &str) -> bool {
+    against_this_build(Some(by)).is_some_and(std::cmp::Ordering::is_gt)
+}
+
+/// How the version `by` stands to this build's; `None` where it is none.
+fn against_this_build(by: Option<&str>) -> Option<std::cmp::Ordering> {
     fn parts(version: &str) -> Option<[u64; 3]> {
         let core = version.split(['-', '+']).next()?;
         let mut out = [0; 3];
@@ -495,10 +543,7 @@ pub(crate) fn may_hold_newer_fields(by: Option<&str>) -> bool {
         }
         Some(out)
     }
-    match (by.and_then(parts), parts(THIS_BUILD)) {
-        (Some(theirs), Some(ours)) => theirs >= ours,
-        _ => false,
-    }
+    Some(parts(by?)?.cmp(&parts(THIS_BUILD)?))
 }
 
 /// Sign `value`, a record about to be written, with this build.

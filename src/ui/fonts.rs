@@ -70,7 +70,7 @@ use bevy::tasks::Task;
 use bevy_egui::{EguiContexts, egui};
 
 /// Noto Sans Regular, compiled in. OFL-1.1 - see `assets/fonts/README.md`.
-const BASE_FONT: &[u8] = include_bytes!("../../assets/fonts/NotoSans-Regular.ttf");
+const BASE_FONT: &[u8] = crate::text::NOTO_SANS;
 
 /// Runtime path of the CJK fallback, relative to the app root on both
 /// targets (native: the working directory; wasm: the deploy origin,

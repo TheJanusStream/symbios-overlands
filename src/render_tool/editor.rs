@@ -71,6 +71,8 @@ pub(super) struct EditorOpening {
     /// The Settings window's Interface scale, applied through
     /// `LocalSettings::ui_scale` exactly as the slider applies it.
     pub(super) ui_scale: Option<f32>,
+    /// Where unsaved changes are kept (#2082); without it they are not.
+    pub(super) drafts: Option<std::path::PathBuf>,
     /// Window rects seeded into the persisted layout, by layout key.
     pub(super) windows: Vec<(&'static str, [f32; 4])>,
     /// `--editor-avatar`: open the Avatar editor on its Body tab instead of
@@ -169,6 +171,7 @@ pub(super) fn register(
     }
     // Read before `opening` is moved into the world below.
     let avatar_editor = opening.avatar;
+    let drafts = opening.drafts.clone();
     app.add_plugins(EguiPlugin::default())
         .insert_resource(crate::camera::egui_global_settings())
         .insert_state(AppState::InGame)
@@ -294,6 +297,12 @@ pub(super) fn register(
                 .run_if(in_state(AppState::InGame)),
         );
     register_avatar_editor(app);
+    if let Some(folder) = drafts {
+        app.init_resource::<PublishFeedback<crate::pds::InventoryRecord>>()
+            .add_plugins(ui::drafts::DraftsPlugin {
+                folder: Some(folder),
+            });
+    }
     if let Some(script) = script {
         app.insert_resource(script::ScriptProgress {
             setup_done: script.start == 0,

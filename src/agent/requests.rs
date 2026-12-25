@@ -7,8 +7,8 @@ use std::process::ExitCode;
 
 use super::cli::{
     CatalogueArgs, DetachArgs, DriveArgs, EventsArgs, FaceArgs, FollowArgs, GiftAction, GiftArgs,
-    JsonAction, LoadArgs, LookArgs, MoveArgs, PlaceArgs, PlacementsArgs, PlayAction, PlayArgs,
-    RecordJsonArgs, RemoveArgs, SaveArgs, TravelArgs, UiAction, UiArgs, WalkToArgs,
+    JsonAction, LayArgs, LoadArgs, LookArgs, MoveArgs, PlaceArgs, PlacementsArgs, PlayAction,
+    PlayArgs, RecordJsonArgs, RemoveArgs, SaveArgs, TravelArgs, UiAction, UiArgs, WalkToArgs,
 };
 use super::control::protocol::{
     DriveSegment, LookSpec, Request, Response, SaveAnswer, UnsavedEdits,
@@ -417,6 +417,32 @@ pub(super) fn place(args: PlaceArgs) -> Result<ExitCode, String> {
             inventory: args.inventory,
         },
     )
+}
+
+pub(super) fn lay(args: LayArgs) -> Result<ExitCode, String> {
+    ask(
+        args.account.name.as_deref(),
+        Request::Lay {
+            what: args.what,
+            again: args.again,
+            points: args.points.as_deref().map(line_points).transpose()?,
+            every: args.every,
+        },
+    )
+}
+
+/// The points of a line as they are written: "0,0 12,0 12,-8".
+fn line_points(text: &str) -> Result<Vec<[f32; 2]>, String> {
+    text.split_whitespace()
+        .map(|point| {
+            let (x, z) = point.split_once(',')?;
+            Some([x.parse().ok()?, z.parse().ok()?])
+        })
+        .collect::<Option<Vec<_>>>()
+        .filter(|points| points.len() >= 2)
+        .ok_or_else(|| {
+            "--points takes two or more points, as x,z in metres: \"0,0 12,0 12,-8\"".to_owned()
+        })
 }
 
 pub(super) fn move_placement(args: MoveArgs) -> Result<ExitCode, String> {

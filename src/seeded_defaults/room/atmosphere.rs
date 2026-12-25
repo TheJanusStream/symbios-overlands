@@ -23,6 +23,11 @@ use crate::seeded_defaults::scene::{BiomeArchetype, LandformArchetype, SceneChar
 /// Sub-stream salt distinct from palette / terrain / textures.
 const ATMOSPHERE_STREAM_SALT: u64 = 0xA1A2_A3A4_A5A6_A7A8;
 
+/// How far one sees in a seeded world, against its biome's band (#2089): the
+/// haze is drawn as bright as the sky it lies under, and at the bands' own
+/// distances that light covered the middle of the first view.
+const SIGHT: f32 = 2.0;
+
 /// Per-volume water dynamics - apply to a [`crate::pds::WaterSurface`].
 #[derive(Clone, Copy, Debug)]
 pub struct WaterDynamics {
@@ -209,7 +214,8 @@ fn derive_atmosphere(scene: &SceneCharacter, rng: &mut ChaCha8Rng) -> Atmosphere
     let ambient_brightness = ambient_base * (1.0 - 0.15 * cloud_cover);
 
     // -- Fog ----------------------------------------------------------------
-    // Alpine = far-seeing, volcanic = hazy, coastal = humid mid-distance.
+    // Alpine = far-seeing, volcanic = hazy, coastal = humid mid-distance:
+    // the biomes against each other, all of them [`SIGHT`] times as far.
     let (vis_lo, vis_hi) = match scene.biome {
         BiomeArchetype::Alpine | BiomeArchetype::Glacial => (400.0, 600.0),
         BiomeArchetype::Tundra => (350.0, 550.0),
@@ -224,7 +230,7 @@ fn derive_atmosphere(scene: &SceneCharacter, rng: &mut ChaCha8Rng) -> Atmosphere
         BiomeArchetype::Volcanic => (180.0, 320.0),
         BiomeArchetype::Meadow => (350.0, 520.0),
     };
-    let fog_visibility = range_f32(rng, vis_lo, vis_hi);
+    let fog_visibility = range_f32(rng, vis_lo, vis_hi) * SIGHT;
     // A horizon-hugging sun throws a broader glow lobe than a high one:
     // lower exponent = wider glow, so scale the sampled exponent down as
     // the sun drops toward the horizon.

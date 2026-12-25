@@ -225,6 +225,24 @@ fn why_nothing(tree: &Generator, variant: &InstanceVariant) -> String {
     "it draws nothing".to_owned()
 }
 
+/// Every light of `tree`, whose parent stands at `at`, into `found`.
+fn lights_of(
+    tree: &Generator,
+    at: Transform,
+    path: &mut Vec<usize>,
+    found: &mut Vec<(Transform, crate::pds::LightSource, Vec<usize>)>,
+) {
+    let here = at * Transform::from(&tree.transform);
+    if let Some(light) = &tree.light {
+        found.push((here, light.clone(), path.clone()));
+    }
+    for (n, child) in tree.children.iter().enumerate() {
+        path.push(n);
+        lights_of(child, here, path, found);
+        path.pop();
+    }
+}
+
 /// What a set is drawn from, but its copies: a change here is a change the
 /// compile builds the set's unit anew for (its fingerprint), not one the
 /// build follows in place.
@@ -236,6 +254,7 @@ fn unit_key(record: &RoomRecord, placement: &Placement) -> u64 {
             snap_to_terrain,
             solid,
             variants,
+            line,
             ..
         } => serde_json::json!({
             "generator": record.generators.get(generator_ref),
@@ -244,6 +263,7 @@ fn unit_key(record: &RoomRecord, placement: &Placement) -> u64 {
             "snap": snap_to_terrain,
             "solid": solid,
             "variants": variants,
+            "lit": line.is_some(),
         }),
         _ => serde_json::Value::Null,
     };
@@ -346,6 +366,9 @@ fn size_class(form: &Form, scale: f32) -> Option<SizeClass> {
 
 /// One set being drawn, or drawn.
 pub(super) struct Build {
+    /// Each light of its item, where it hangs in it and on which node: none
+    /// but in a set laid along a line (#2084).
+    lights: Vec<(Transform, crate::pds::LightSource, Vec<usize>)>,
     /// The anchor the compile spawned, which every copy hangs under.
     root: Entity,
     /// Its placement's index, which every copy's entities carry.
@@ -396,12 +419,19 @@ impl Build {
             solid,
             variants,
             copies,
+            line,
             ..
         } = placement
         else {
             return None;
         };
         let mut tree = record.generators.get(generator_ref)?.clone();
+        // A row of lamps laid along a line is lit (#2084). A set without
+        // one draws its copies dark, as it always has.
+        let mut lights = Vec::new();
+        if line.is_some() {
+            lights_of(&tree, Transform::IDENTITY, &mut Vec::new(), &mut lights);
+        }
         strip_for_distance(&mut tree);
         let tree_json = serde_json::to_string(&tree).ok()?;
         let variants: Vec<InstanceVariant> = if variants.is_empty() {
@@ -456,6 +486,7 @@ impl Build {
             copies: stood.into_iter().map(|(_, stood)| stood).collect(),
             record_copies: copies.clone(),
             drawn: copies.iter().map(|_| None).collect(),
+            lights,
             anchor,
             snap: *snap_to_terrain,
             unit: unit_key(record, placement),
@@ -837,6 +868,21 @@ impl Build {
         } else {
             return None;
         };
+        if matches!(cost, Cost::Near(_)) {
+            for (at, light, path) in &self.lights {
+                let lit = commands
+                    .spawn((pose * *at, Visibility::Inherited, tag, ChildOf(root)))
+                    .id();
+                let seed = crate::world_builder::light::light_seed(
+                    &self.generator_ref,
+                    path,
+                    0.0,
+                    index as u32,
+                );
+                crate::world_builder::light::attach(commands, lit, light, seed);
+                entities.push(lit);
+            }
+        }
         if let Some((collider, at)) = collider(&self.solid, &form, pose) {
             let mut solid = commands.spawn((collider, at, tag, ChildOf(root)));
             if matches!(self.solid, InstanceSolid::Shell | InstanceSolid::Other(_)) {
@@ -1136,6 +1182,7 @@ mod tests {
             solid: InstanceSolid::Shell,
             variants,
             copies,
+            line: None,
         });
         record
     }

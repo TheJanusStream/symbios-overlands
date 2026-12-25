@@ -563,7 +563,9 @@ pub fn unsaved_guard_ui(
                 // task - render the holding state below.
             } else if !dirty.blocks(&guard.action) {
                 // Every relevant publish succeeded (the polls pinned
-                // stored = live) - nothing left to lose.
+                // stored = live) - nothing left to lose, a kept draft of it
+                // included (#2082).
+                commands.queue(crate::ui::drafts::let_go(guard.action.clone()));
                 proceed(
                     &guard.action,
                     &mut commands,
@@ -591,6 +593,7 @@ pub fn unsaved_guard_ui(
                 // Clean (or only irrelevant records differ): proceed
                 // without ever showing the dialog. This is the everyday
                 // path - callers open the guard unconditionally.
+                commands.queue(crate::ui::drafts::let_go(guard.action.clone()));
                 proceed(
                     &guard.action,
                     &mut commands,
@@ -687,6 +690,7 @@ pub fn unsaved_guard_ui(
                     .clicked()
                 {
                     answered = true;
+                    commands.queue(crate::ui::drafts::let_go(guard.action.clone()));
                     proceed(
                         &guard.action,
                         &mut commands,
@@ -811,8 +815,10 @@ pub fn unsaved_guard_ui(
                 {
                     // No revert needed: portal travel overwrites the live
                     // room record with the destination's, and logout
-                    // removes every record resource outright.
+                    // removes every record resource outright. The draft kept
+                    // on this machine goes with them (#2082).
                     answered = true;
+                    commands.queue(crate::ui::drafts::let_go(guard.action.clone()));
                     proceed(
                         &guard.action,
                         &mut commands,

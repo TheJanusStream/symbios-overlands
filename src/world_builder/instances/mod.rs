@@ -609,6 +609,7 @@ pub(crate) mod test_support {
                 solid: InstanceSolid::Shell,
                 variants: Vec::new(),
                 copies,
+                line: None,
             });
         }
         let mut app = App::new();

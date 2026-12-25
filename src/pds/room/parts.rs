@@ -215,6 +215,7 @@ pub(crate) fn split(
         solid,
         variants,
         copies,
+        line,
     } = placement
     else {
         return Ok((ManifestPlacement::Inline(placement.clone()), Vec::new()));
@@ -237,6 +238,7 @@ pub(crate) fn split(
         solid: solid.clone(),
         variants: variants.clone(),
         copies: Vec::new(),
+        line: line.clone(),
     };
     let mut value = serde_json::to_value(&bare).map_err(|e| format!("serialize: {e}"))?;
     let Some(fields) = value.as_object_mut() else {
@@ -357,6 +359,7 @@ mod tests {
                 params: Default::default(),
             }],
             copies,
+            line: None,
         }
     }
 

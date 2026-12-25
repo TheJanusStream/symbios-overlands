@@ -6,10 +6,16 @@
 //! `ui::toolbar` - so a rule about anomaly counts made the anomaly rules
 //! import the toolbar (#1297).
 //!
-//! English-only, and that is fine: there is no i18n framework in the tree
+//! Since #2084 it also holds the bytes of [`NOTO_SANS`], which the interface
+//! and the signs of a world both draw with.
+//!
+//! The words are English-only, and that is fine: there is no i18n framework in the tree
 //! (no fluent, gettext or rust-i18n dependency), so this is not a
 //! translation layer - it is the seam to route through if one is ever
 //! added.
+
+/// Noto Sans Regular, compiled in. OFL-1.1 - see `assets/fonts/README.md`.
+pub(crate) const NOTO_SANS: &[u8] = include_bytes!("../assets/fonts/NotoSans-Regular.ttf");
 
 /// Pick the singular or plural noun for a count (#1264 f374).
 ///

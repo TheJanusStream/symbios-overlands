@@ -556,10 +556,16 @@ mod tests {
     /// Modal renderers that deliberately refuse Esc, and the reason. A
     /// file listed here must SAY so on the dialog instead - a silent
     /// refusal is what #1236 f53 is about; a stated one is defensible.
-    const MODALS_THAT_REFUSE_DISMISSAL: &[(&str, &str)] = &[(
-        "other_session.rs",
-        "both answers are consequential and there is no neutral third",
-    )];
+    const MODALS_THAT_REFUSE_DISMISSAL: &[(&str, &str)] = &[
+        (
+            "other_session.rs",
+            "both answers are consequential and there is no neutral third",
+        ),
+        (
+            "question.rs",
+            "a kept draft left waiting would be written over by the next change",
+        ),
+    ];
 
     /// #1236 f53. Sequence: hit "Log out" by accident, the unsaved-changes
     /// dialog appears, press Esc as on every other dialog in this app -

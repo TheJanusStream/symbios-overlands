@@ -49,9 +49,8 @@ pub(crate) mod gift_world;
 pub(crate) mod world;
 
 pub use browser::InventoryBrowser;
-/// The drop's generator keying, for the agent's `place` (#1422) -
-/// Unix-only like the agent.
-#[cfg(unix)]
+/// The drop's generator keying, for a row laid along a line (#2084) and
+/// the agent's `place` (#1422).
 pub(crate) use drop::choose_room_generator_key;
 /// The gift's send path, shared with the agent's `gift give` (#1423) -
 /// Unix-only like the agent.
@@ -948,6 +947,7 @@ pub fn inventory_ui(
                     crate::ui::editable::SaveRow {
                         kind: RecordKind::Inventory,
                         dirty,
+                        never_saved: false,
                         can_publish: within_cap,
                         can_reset,
                         size: &size,

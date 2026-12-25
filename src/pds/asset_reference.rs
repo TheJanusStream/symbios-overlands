@@ -26,6 +26,8 @@
 //!   this variant from its sub-picker since a JPEG isn't an audio source.
 //! * [`WorldBanner`](SovereignAssetReference::WorldBanner) - the banner of
 //!   the world it is shown in (#1783), drawn from its record, never fetched.
+//! * [`Text`](SovereignAssetReference::Text) - words (#2084), drawn on the
+//!   machine of whoever looks at them, never fetched.
 //! * [`Unknown`](SovereignAssetReference::Unknown) - forward-compat seam.
 //!   A record authored by a newer engine version round-trips intact
 //!   through older clients.
@@ -35,12 +37,17 @@
 //! The `$type` tags remain `network.symbios.sign.*` for backwards
 //! compatibility with already-published records. They are NSID-style
 //! tokens, not user-visible; the variant rename is purely a code-level
-//! change.
+//! change. [`wire`] has the shapes; words travel as an address there, so a
+//! version older than they are keeps them ([`crate::pds::sign_words`]).
 //!
 //! [`SignSource`]: crate::pds::SignSource
 //! [`SovereignTextureConfig::Referenced`]: crate::pds::texture::SovereignTextureConfig
 
 use serde::{Deserialize, Serialize};
+
+use super::sign_words::SignWords;
+
+mod wire;
 
 /// Image- / blob-source open union shared by every "URL or DID" reference
 /// in the engine. All variants resolve through the shared
@@ -51,20 +58,21 @@ use serde::{Deserialize, Serialize};
 ///
 /// [`BlobImageCache`]: crate::world_builder::image_cache::BlobImageCache
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[serde(tag = "$type")]
+#[serde(
+    from = "wire::SovereignAssetReference",
+    into = "wire::SovereignAssetReference"
+)]
 pub enum SovereignAssetReference {
     /// Direct HTTPS URL. Bytes are decoded by the consumer-specific
     /// pipeline (image, audio, …); on WASM the request goes through the
     /// same `reqwest` client as every other HTTP fetch. CORS is the
     /// host's responsibility on web; a server that doesn't serve
     /// `Access-Control-Allow-Origin: *` will fail to load on web.
-    #[serde(rename = "network.symbios.sign.url")]
     Url { url: String },
     /// ATProto blob ref pinned to a specific DID. Resolves the DID's PDS
     /// then calls `com.atproto.sync.getBlob?did=…&cid=…`. Use this when
     /// the asset is hosted on a known PDS as a content-addressed blob -
     /// the CID makes the reference reproducible.
-    #[serde(rename = "network.symbios.sign.atproto_blob")]
     AtprotoBlob { did: String, cid: String },
     /// "This DID's current profile picture" - fetches `app.bsky.actor.
     /// getProfile` and resolves the avatar URL through the same path
@@ -72,17 +80,17 @@ pub enum SovereignAssetReference {
     /// up a new pfp without changing the record.
     ///
     /// Image-only. Audio consumers should treat this as `Unknown`.
-    #[serde(rename = "network.symbios.sign.did_pfp")]
     DidPfp { did: String },
     /// "This world's banner" (#1783) - the banner of the world it is shown
     /// in, drawn from that world's record ([`crate::banner`]) rather than
     /// fetched, so an owner's change to it recolours every one at once; a
     /// world with no banner of its own flies undyed linen. Image-only, and
     /// local: it names no host and discloses nothing.
-    #[serde(rename = "network.symbios.sign.world_banner")]
     WorldBanner,
+    /// Words on a sign (#2084), drawn here from the record alone. Image-only.
+    Text(SignWords),
 
-    #[serde(other, skip_serializing)]
+    /// A kind of source this version does not know. It cannot be written.
     Unknown,
 }
 
@@ -101,6 +109,7 @@ impl SovereignAssetReference {
             Self::AtprotoBlob { .. } => "ATProto Blob (DID + CID)",
             Self::DidPfp { .. } => "DID Profile Picture",
             Self::WorldBanner => "This world's banner",
+            Self::Text(_) => "Words",
             Self::Unknown => "Unknown",
         }
     }

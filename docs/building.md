@@ -818,7 +818,9 @@ the width its content needs); `--editor-avatar` opens the **Avatar** editor
 on its Body tab instead of the World Editor, which is how the sculpting
 sections this app hosts from `bevy_symbios_avatar::editor` are checked after
 an adapter bump; `--editor-ui-scale` is the Settings window's
-Interface scale. `--downscale N` writes any single-camera still or clip N
+Interface scale; `--editor-drafts <folder>` keeps unsaved changes there as the
+game does beside its preferences, so a second run is asked about what the
+first one left (#2082). `--downscale N` writes any single-camera still or clip N
 times smaller than it renders, each pixel the mean of an N x N block.
 
 `--editor-script <file>` plays gestures on the tool's clock. The steps above
@@ -1407,7 +1409,8 @@ placed neither. A player silent for two minutes - a tab asleep in the
 background - is `peer_left`, and `peer_joined` again on the first thing
 they send when it wakes (#1429). `status.zone` names the gateway or portal
 the body stands in, from what the body touches - the contacts the game's own
-zone watchers read - and for a gateway whether the game has its list of
+zone watchers read - or a gateway it stands in front of, up to 2.5 m from the
+pane (#2074), and for a gateway whether the game has its list of
 destinations up (`picker`: `open`, `dismissed` or `not_open`; the agent never
 reads the list): walking into a gateway it built and reading `open` is how
 the agent knows it works (#1452). The play kit's pieces are in

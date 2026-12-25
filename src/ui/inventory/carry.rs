@@ -108,6 +108,19 @@ impl Surfaces<'_, '_> {
         .is_some_and(|marker| Some(marker.0) != but)
     }
 
+    /// Where a ray meets the ground, whatever stands before it.
+    pub(crate) fn ground(&self, ray: Ray3d) -> Option<Vec3> {
+        let hit = self.spatial.cast_ray_predicate(
+            ray.origin,
+            ray.direction,
+            REACH_M,
+            true,
+            &SpatialQueryFilter::default(),
+            &|entity| self.terrain.contains(entity),
+        )?;
+        Some(ray.origin + *ray.direction * hit.distance)
+    }
+
     /// The nearest surface along a ray: where, which way it faces, and
     /// whether it is the ground.
     fn first(&self, from: Vec3, toward: Dir3, but: Option<usize>) -> Option<(Vec3, Vec3, bool)> {
@@ -288,7 +301,7 @@ pub(crate) fn carry_thing(
                     Visibility::Hidden,
                 ))
                 .id();
-            draw(
+            draw_ghost(
                 &mut commands,
                 ghost,
                 &item,
@@ -336,6 +349,8 @@ pub(crate) fn hint(ctx: &bevy_egui::egui::Context, lifted: bool) {
         egui::Id::new("carried_thing_hint"),
         egui::PopupAnchor::Pointer,
     )
+    // Clear of the pointer, which would lie on the first letter.
+    .gap(26.0)
     .show(|ui| {
         ui.label("Click where it should stand");
         ui.weak(if lifted {
@@ -391,7 +406,7 @@ fn lift_of(kept: Option<&Placement>, on_ground: bool) -> Vec3 {
 
 /// Spawn `item` as a picture of itself: no colliders, no marker an editor
 /// picks by, no light.
-fn draw(
+pub(crate) fn draw_ghost(
     commands: &mut Commands,
     ghost: Entity,
     item: &Generator,

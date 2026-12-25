@@ -489,6 +489,8 @@ pub struct EscLadder<'w, 's> {
     audio_requests: MessageWriter<'w, bevy_symbios_audio::ui::MonitorRequest>,
     picker: Option<Res<'w, crate::ui::gateway::GatewayPicker>>,
     pending_drop: ResMut<'w, crate::ui::inventory::PendingGeneratorDrop>,
+    /// A line being laid, or a path held (#2084): on the drag's own rung.
+    laying: ResMut<'w, crate::editor_gizmo::lay::Laying>,
     /// Photo mode (#1972): its own rung, and the gate's `framing`.
     photo: Option<Res<'w, crate::ui::photo::PhotoMode>>,
 }
@@ -516,7 +518,7 @@ impl EscLadder<'_, '_> {
             mouse_look: false,
             gizmo_dragging: self.gizmo_dragging(),
             blob_element: self.blob_ctx.selected_element.is_some(),
-            drag_armed: self.pending_drop.generator_name.is_some(),
+            drag_armed: self.pending_drop.generator_name.is_some() || self.laying.is_up(),
             has_selection: self.room_editor.has_selection()
                 || self.avatar_editor.has_gizmo_selection(),
             audio_popout: self.room_editor.audio_editor.open
@@ -685,6 +687,7 @@ pub fn global_shortcuts(
             // the press exactly as before.
             EscStep::GizmoDrag | EscStep::BlobElement => {}
             EscStep::DragToPlace => {
+                esc.laying.bypass_change_detection().put_away();
                 // #1236 f37. This used to be read independently in
                 // `handle_generator_drop`, off the ladder entirely, so one
                 // press disarmed the drag AND cleared the selection under
@@ -765,6 +768,8 @@ pub fn global_shortcuts(
     // semantics untouched, and a modal answers its own Enter.
     if (keyboard.just_pressed(KeyCode::Enter) || keyboard.just_pressed(KeyCode::NumpadEnter))
         && gate.allows_enter()
+        // Enter finishes a line being laid (#2084).
+        && !esc.laying.takes_enter()
     {
         panels.chat = true;
         chat_focus.0 = true;

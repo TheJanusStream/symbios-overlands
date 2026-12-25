@@ -354,6 +354,13 @@ impl WorldItem {
         self.slices.as_ref()
     }
 
+    /// This item with its parts' text back in memory: out of a draft kept on
+    /// this machine (#2082), where a world not saved yet has them only.
+    pub(crate) fn with_slices(mut self, slices: Vec<String>) -> Self {
+        self.slices = Some(slices.into());
+        self
+    }
+
     /// Let the parts' text go - after a save has written them, so a session
     /// that saved a large world does not keep it twice (wasm's heap never
     /// shrinks). A load fetches them again.

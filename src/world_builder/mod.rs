@@ -101,7 +101,7 @@ pub mod avatar_spawn;
 pub(crate) mod blob_fetch;
 pub(crate) mod compile;
 pub(crate) mod draw_distance;
-mod gateway;
+pub mod gateway;
 mod generator_cache;
 pub(crate) mod grammar_budget;
 pub mod grammar_diag;
@@ -124,6 +124,7 @@ pub(crate) mod spin;
 mod surface_bake;
 mod tangents;
 pub mod voice_budget;
+pub(crate) mod words;
 
 use crate::pds::{Placement, PropMeshType, RoomRecord, ScatterBounds};
 use crate::state::{AppState, LiveRoomRecord};
@@ -141,6 +142,8 @@ pub use lsystem::{LSystemMaterialCache, LSystemMeshCache};
 pub(crate) use material::rough_reflectance;
 #[cfg(test)]
 pub(crate) use prim::for_touch;
+#[cfg(test)]
+pub(crate) use prim::solid_parts;
 pub use prim::{
     FaceTable, PrimMesh, build_primitive_mesh, enumerate_faces, primitive_outline, primitive_points,
 };
@@ -222,6 +225,8 @@ pub fn register_headless_spawn(app: &mut App) {
     spin::register(app, spin::SpinClock::Scene);
     // The world's banner (#1783), so a render shows it as the game does.
     crate::banner::register(app);
+    // And the words on its signs (#2084).
+    app.add_systems(Update, words::draw_words);
     // Authored lights (#1921), so a render lights the world as the game does.
     light::register(app);
     // The play pieces' looks (#1988), drawn as the game draws them.
@@ -290,8 +295,11 @@ pub struct PortalMarker {
 /// player-side interaction system opens the destination picker, which
 /// lists the *current room owner's* mutual follows at interaction time
 /// (see [`crate::social::MutualsCache`]).
-#[derive(Component, Clone, Copy)]
-pub struct GatewayMarker;
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct GatewayMarker {
+    /// The pane as authored (m): its width, height and thickness.
+    pub size: Vec3,
+}
 
 /// Marker attached to every entity spawned from the active `RoomRecord`.
 /// Despawning all of these is how the compiler applies a record update
@@ -705,6 +713,8 @@ impl Plugin for WorldBuilderPlugin {
         spin::register(app, spin::SpinClock::utc());
         // The world's banner (#1783), drawn for every sign that shows it.
         crate::banner::register(app);
+        // The words on signs (#2084), a picture a frame.
+        app.add_systems(Update, words::draw_words);
         // Authored lights (#1921): the nearest drawn, faded in and out.
         light::register(app);
         // The play pieces' looks (#1988): their shared assets, and the

@@ -65,6 +65,10 @@ const LIFT: f32 = 28.0;
 /// The line's text size (points).
 const TEXT_SIZE: f32 = 17.0;
 
+/// And in a window narrower than [`NARROW`], where the longest line would run
+/// out at both sides.
+const NARROW_TEXT_SIZE: f32 = 14.0;
+
 /// One thing a visitor is told on arrival, in the order they are told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Hint {
@@ -308,8 +312,9 @@ type Busy<'w> = (
     Option<Res<'w, GatewayDismissed>>,
 );
 
-/// The window's width under which the gateway's line is two lines (points).
-const TWO_LINES_BELOW: f32 = 480.0;
+/// The window's width under which the gateway's line is two lines, and every
+/// line in the smaller size (points).
+const NARROW: f32 = 480.0;
 
 /// Draw the arrival's line (see the module docs). In the in-game interface's
 /// set, so a photo hides it, and its clock stands still meanwhile.
@@ -376,10 +381,19 @@ pub fn arrival_line_ui(
         .next()
         .map_or(Vec3::NEG_Z, |camera| camera.forward().as_vec3());
     let theme = crate::ui::theme::current(ctx);
+    let narrow = ctx.content_rect().width() < NARROW;
+    let size = if narrow { NARROW_TEXT_SIZE } else { TEXT_SIZE };
     egui::Area::new(egui::Id::new("arrival-line"))
         .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -LIFT))
-        // Under every window: somebody who opens one has found their way.
-        .order(egui::Order::Background)
+        // Under every window: somebody who opens one has found their way. The
+        // line with a button is on the windows' own order: egui does not
+        // count the lowest as its own, and a press there also lands on
+        // whatever of the world is behind it.
+        .order(if hint == Hint::Sound {
+            egui::Order::Middle
+        } else {
+            egui::Order::Background
+        })
         .interactable(hint == Hint::Sound)
         .show(ctx, |ui| {
             ui.set_opacity((stood / FADE_IN_SECS).min(1.0));
@@ -390,7 +404,7 @@ pub fn arrival_line_ui(
                         ui.add(
                             egui::Label::new(
                                 egui::RichText::new(text)
-                                    .size(TEXT_SIZE)
+                                    .size(size)
                                     .color(theme.text_strong),
                             )
                             // One line, whatever the area made of it.
@@ -405,7 +419,7 @@ pub fn arrival_line_ui(
                         Hint::Sound => {
                             ui.horizontal(|ui| {
                                 say(ui, "This world has sound");
-                                let on = egui::RichText::new("Turn it on").size(TEXT_SIZE);
+                                let on = egui::RichText::new("Turn it on").size(size);
                                 if ui.button(on).clicked() {
                                     muted.0 = false;
                                 }
@@ -417,14 +431,14 @@ pub fn arrival_line_ui(
                                 if let Some(gateway) = gateway {
                                     ui.label(
                                         egui::RichText::new(whereabouts(from, forward, gateway))
-                                            .size(TEXT_SIZE)
+                                            .size(size)
                                             .color(theme.text_weak),
                                     );
                                 }
                             };
                             // Under each other where a phone held upright
                             // has no room for both on one line.
-                            if ui.ctx().content_rect().width() < TWO_LINES_BELOW {
+                            if narrow {
                                 ui.vertical(line);
                             } else {
                                 ui.horizontal(line);

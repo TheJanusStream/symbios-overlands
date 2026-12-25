@@ -169,13 +169,17 @@ particle emitters. Every widget in the owner-only World Editor mutates the live
 recipe in place: the world recompiles around you, remote peers mirror each edit
 before you press **Save**, and nothing is a one-way door - Undo, or Ctrl+Z,
 walks back through a labelled history of the last thirty-two edits, in the
-avatar editor as well as the world. An item is a whole tree - a house, a
+avatar editor as well as the world. What you have not saved is counted on the
+toolbar and kept on your own computer, so a closed tab costs you nothing: you
+are asked when you come back. An item is a whole tree - a house, a
 forest, a market square - that you place once, scatter or lay out on a grid,
 drag in from the Catalogue's shelves of pictures, or stash in your inventory.
 What you carry is there under the pointer, the mouse wheel turns it, and it lands
 where you see it. Click it where it stands and you hold the whole thing, with a
 small bar of plain words beside it; click again and you are at the part under the
-pointer.
+pointer. A path, a fence, a hedge, a row of trees or of lamps is laid by clicking
+where it goes, and stays one thing whose corners you can drag. Signs say what
+you write on them, and a street house has dials for its floors and its shops.
 
 **Avatars are recipes too.** Your body is one of two kinds, and either rides
 one of five physics presets - `HoverBoat`, `Humanoid`, `Airplane`, `Helicopter`
@@ -204,8 +208,9 @@ touches a knob.
 **The web is seamless.** Walk through a portal doorway and the engine hot-swaps
 the destination world and the peer mesh in the background. Every homeworld also
 grows a themed gateway beside its spawn - it is where you land when you log in,
-and stepping into it lists the room owner's mutual follows, so you can walk out
-of a stranger's world into their friends' worlds without ever typing a DID. A
+and walking up to it lists the room owner's mutual follows, those with a world
+of their own first, so you can walk out of a stranger's world into their
+friends' worlds without ever typing a DID. A
 monument next to the gate carries the owner's profile picture, so you always
 know whose ground you are standing on. Shareable landmark links bundle a
 destination, position and heading into a URL so anyone can drop into a specific

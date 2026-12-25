@@ -6,6 +6,7 @@
 
 use super::{Sanitize, limits};
 use crate::pds::instances::{GrammarParams, InstanceCopy, InstanceSolid, InstanceVariant};
+use crate::pds::line::LaidLine;
 use crate::pds::{Fp, Fp3, Placement};
 
 /// Whether `name` may name a grammar value: a grammar identifier - a
@@ -68,8 +69,12 @@ pub(crate) fn sanitize_placements(placements: &mut [Placement]) {
                 solid,
                 variants,
                 copies,
+                line,
                 ..
             } => {
+                if !line.as_mut().is_none_or(LaidLine::sanitize) {
+                    *line = None;
+                }
                 transform.sanitize();
                 // A set's anchor is drawn at its own size, as a grid's is
                 // (each copy has its own): a scale the record held would
@@ -131,6 +136,7 @@ mod tests {
             solid: InstanceSolid::Shell,
             variants,
             copies,
+            line: None,
         }
     }
 
@@ -250,6 +256,7 @@ mod tests {
             solid: InstanceSolid::Other("w".repeat(500)),
             variants: Vec::new(),
             copies: Vec::new(),
+            line: None,
         }];
         sanitize_placements(&mut placements);
         assert!(matches!(
@@ -266,6 +273,7 @@ mod tests {
             solid: InstanceSolid::Other("hull".into()),
             variants: Vec::new(),
             copies: Vec::new(),
+            line: None,
         }];
         sanitize_placements(&mut kept);
         assert!(matches!(

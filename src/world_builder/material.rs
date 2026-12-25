@@ -35,7 +35,7 @@ use super::compile::SpawnCtx;
 /// through this function so the egui widgets, raw JSON edits, and peer
 /// broadcasts all converge on the same GPU state.
 fn build_water_uniforms(surface: &WaterSurface, env: &Environment) -> WaterUniforms {
-    let sky = crate::sky::sky_uniforms(env);
+    let sky = crate::sky::drawn_sky(env);
     WaterUniforms {
         shallow_color: Vec4::from_array(surface.shallow_color.0),
         deep_color: Vec4::from_array(surface.deep_color.0),

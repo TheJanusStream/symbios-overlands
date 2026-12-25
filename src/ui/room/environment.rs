@@ -22,6 +22,7 @@ use geodata::square::{SIZE_MAX_M, SIZE_MIN_M, SIZE_STEP_M};
 
 use crate::pds::geo_source::BERLIN;
 use crate::pds::{DefaultLanding, Environment, Fp, Fp2, GeoSource};
+use crate::ui::own_land::{NAME_PART, opened_by_the_card};
 
 use super::widgets::{color_picker, color_picker_rgba, fp_slider};
 
@@ -393,8 +394,9 @@ pub(super) fn draw_environment_tab(
 
     // The world's own name and banner (#1783), first: what it is called.
     egui::CollapsingHeader::new(super::identity::header(identity.as_ref()))
-        .id_salt("name_and_banner")
+        .id_salt(NAME_PART)
         .default_open(false)
+        .open(opened_by_the_card(ui.ctx(), NAME_PART))
         .show(ui, |ui| {
             super::identity::draw_identity(ui, identity, suggestions, dirty)
         });

@@ -3057,6 +3057,7 @@ mod tests {
             solid: crate::pds::InstanceSolid::Shell,
             variants: Vec::new(),
             copies: vec![crate::pds::InstanceCopy::at(1.0, 1.0, 0.0); 3],
+            line: None,
         });
         let mut app = compile_app(record);
         settle(&mut app);
@@ -3091,6 +3092,7 @@ mod tests {
             solid: crate::pds::InstanceSolid::Shell,
             variants: Vec::new(),
             copies: vec![crate::pds::InstanceCopy::at(1.0, 1.0, 0.0)],
+            line: None,
         });
         let mut app = compile_app(record);
         settle(&mut app);

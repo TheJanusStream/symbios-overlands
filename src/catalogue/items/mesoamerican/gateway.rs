@@ -203,7 +203,14 @@ fn lintel() -> Vec<Generator> {
 
 fn build_tree() -> Generator {
     let forecourt = firm(worn([6.4, 0.50, 3.6], 0.08, [0.0, 0.25, 0.0], Coat::Stone));
-    let mut parts = Vec::new();
+    // The forecourt is half a metre high, more than anybody steps up: a step
+    // before it, buried where a world sinks its gate (#2074).
+    let mut parts = vec![firm(worn(
+        [3.4, 0.65, 0.60],
+        0.06,
+        [0.0, -0.075, -2.05],
+        Coat::Stone,
+    ))];
     for e in [-1.0, 1.0] {
         parts.extend(pylon(e));
         parts.extend(guardian(e));

@@ -33,6 +33,7 @@ use bevy::prelude::*;
 use crate::config::rover as cfg;
 use crate::pds::{HumanoidParams, LocomotionConfig};
 use crate::state::{LiveAvatarRecord, LocalPlayer};
+use crate::world_builder::gateway::HeldAtGateway;
 
 /// The steepest ground a body on foot walks up, and stands on without sliding,
 /// is 42 degrees; steeper is a wall to it. This is its cosine: the least a
@@ -139,9 +140,38 @@ pub struct Footing {
     /// The walk ran this step. What it did not run for, [`stand_on_slopes`]
     /// sees to.
     walked: bool,
+    /// The way the keys ask for (level, a unit) while it does not get on that
+    /// way, and for how long that has been so (s).
+    pushes: Option<(Vec3, f32)>,
 }
 
+/// Slower than this along the way it is asked to go, a body does not get on
+/// (m/s).
+const GETS_ON_M_S: f32 = 0.3;
+
+/// For how long it has to push before that counts (s): longer than a body takes
+/// to set off from standing.
+const PUSHES_S: f32 = 0.3;
+
 impl Footing {
+    /// What the keys ask for this step, and how fast the body really went
+    /// after the last one.
+    pub(super) fn asked(&mut self, desired: Vec3, went: Vec3, dt: f32) {
+        self.pushes = desired
+            .try_normalize()
+            .filter(|way| went.dot(*way) < GETS_ON_M_S)
+            .map(|way| (way, self.pushes.map_or(0.0, |(_, long)| long) + dt));
+    }
+
+    /// The way a body pushes that has something in front of it (level, a
+    /// unit), once it has done so for a moment: a gateway whose base is too
+    /// high to step on opens to that as well (#2074).
+    pub(crate) fn pushes(&self) -> Option<Vec3> {
+        self.pushes
+            .filter(|(_, long)| *long >= PUSHES_S)
+            .map(|(way, _)| way)
+    }
+
     /// The walk has this step.
     pub(super) fn walked(&mut self) {
         self.walked = true;
@@ -173,6 +203,8 @@ pub(super) struct Ground<'w, 's> {
     gravity: Option<Res<'w, Gravity>>,
     bodies: Query<'w, 's, &'static RigidBody>,
     owners: Query<'w, 's, &'static ColliderOf>,
+    /// The gateway whose window is open (#2074).
+    pub(super) gateway: Option<Res<'w, HeldAtGateway>>,
 }
 
 impl Ground<'_, '_> {
@@ -197,6 +229,22 @@ impl Ground<'_, '_> {
     /// The normals, pointing up out of it, of all the walkable ground `body`
     /// rests on by the last step's contacts.
     fn walkable_contacts(&self, body: Entity) -> Vec<Vec3> {
+        self.touched(body, |normal| normal.y >= WALKABLE_Y)
+    }
+
+    /// The normals, pointing out of it, of every wall `body` leans on: level,
+    /// units.
+    fn walls(&self, body: Entity) -> Vec<Vec3> {
+        let mut walls = self.touched(body, |normal| normal.y.abs() < 0.3);
+        for wall in &mut walls {
+            *wall = wall.with_y(0.0).normalize();
+        }
+        walls
+    }
+
+    /// The normals, pointing out of what is touched, of `body`'s contacts of
+    /// the last step that are `wanted`.
+    fn touched(&self, body: Entity, wanted: impl Fn(Vec3) -> bool) -> Vec<Vec3> {
         let mut found = Vec::new();
         let Some(contacts) = self.contacts.as_deref() else {
             return found;
@@ -217,7 +265,7 @@ impl Ground<'_, '_> {
             }
             for manifold in &pair.manifolds {
                 let normal = manifold.normal * out;
-                if normal.y >= WALKABLE_Y
+                if wanted(normal)
                     && manifold
                         .points
                         .iter()
@@ -636,6 +684,15 @@ struct Stepping<'a, 'w, 's> {
     speed: f32,
 }
 
+/// What a body finds ahead of it.
+enum Ahead {
+    Nothing,
+    /// Something that is no step it can take.
+    Shut,
+    /// A step, and how far off it is (m).
+    Step(StepUp, f32),
+}
+
 /// How a body goes over a step.
 struct Over {
     /// Its rise (m/s).
@@ -714,61 +771,108 @@ impl Stepping<'_, '_, '_> {
         step.top < last.top || (step.top - last.top) <= STEEPEST_FLIGHT * run
     }
 
-    /// Whether the head of a standing body lifted by `up` has nothing in its way
-    /// for `reach` (m).
-    fn head_fits(&self, up: Vec3, reach: f32) -> bool {
-        let Ok(ahead) = Dir3::new(self.way) else {
-            return false;
-        };
+    /// What the head of a standing body at `at` meets within `reach` (m).
+    fn head_meets(&self, at: Vec3, ahead: Dir3, reach: f32) -> Option<ShapeHitData> {
         let radius = self.walker.radius();
         let head = self.walker.params.total_height() * 0.5 - radius;
         let config = ShapeCastConfig {
             ignore_origin_penetration: true,
             ..ShapeCastConfig::from_max_distance(reach)
         };
-        self.ground
-            .spatial
-            .cast_shape(
-                &Collider::sphere(radius - SLIMMER_M),
-                self.walker.at + Vec3::Y * head + up,
-                Quat::IDENTITY,
-                ahead,
-                &config,
-                self.filter,
-            )
-            .is_none()
+        self.ground.spatial.cast_shape(
+            &Collider::sphere(radius - SLIMMER_M),
+            at + Vec3::Y * head,
+            Quat::IDENTITY,
+            ahead,
+            &config,
+            self.filter,
+        )
     }
 
     /// The step in the body's way, if there is one it can take, and how far
     /// off it is (m).
+    ///
+    /// A body that walks slantwise into a wall goes along it, so with the way
+    /// shut the steps along the walls it leans on are looked for as well: up a
+    /// stair beside its cheek, up a passage at a slant.
     fn find(&self) -> Option<(StepUp, f32)> {
+        let at = self.walker.at;
+        match self.look(self.way, at) {
+            Ahead::Nothing => None,
+            Ahead::Step(step, off) => Some((step, off)),
+            Ahead::Shut => {
+                let mut ways: Vec<(Vec3, Vec3)> = self
+                    .ground
+                    .walls(self.walker.entity)
+                    .into_iter()
+                    .filter(|wall| wall.dot(self.way) < -0.02)
+                    .map(|wall| (self.way - wall * wall.dot(self.way), wall))
+                    .filter(|(along, _)| along.length() > 0.2)
+                    .collect();
+                // Along the one that turns the body aside the least: a riser
+                // it leans on is a wall as well.
+                ways.sort_by(|a, b| b.0.length().total_cmp(&a.0.length()));
+                ways.into_iter().find_map(|(along, wall)| {
+                    match self.look(along.normalize(), at + wall * SLIMMER_M) {
+                        Ahead::Step(step, off) => Some((step, off)),
+                        Ahead::Nothing | Ahead::Shut => None,
+                    }
+                })
+            }
+        }
+    }
+
+    /// The body, a little slimmer, cast from `from`.
+    fn cast(&self, from: Vec3, toward: Dir3, reach: f32) -> Option<ShapeHitData> {
+        let config = ShapeCastConfig {
+            ignore_origin_penetration: true,
+            ..ShapeCastConfig::from_max_distance(reach)
+        };
+        self.ground.spatial.cast_shape(
+            &super::preset::on_foot_collider(self.walker.params, SLIMMER_M),
+            from,
+            self.walker.rotation,
+            toward,
+            &config,
+            self.filter,
+        )
+    }
+
+    /// What is ahead of a body at `at` that goes `way` (level, a unit).
+    fn look(&self, way: Vec3, at: Vec3) -> Ahead {
+        let Ok(ahead) = Dir3::new(way) else {
+            return Ahead::Nothing;
+        };
+        let radius = self.walker.radius();
+        let clear = CLEAR_M.min(radius * 0.15);
+        let reach = self.speed * self.walker.step_up() / RISE_M_S + 0.05 + radius * 0.6;
+        match self.cast(at + Vec3::Y * clear, ahead, reach) {
+            None => Ahead::Nothing,
+            Some(hit) => self
+                .step_at(ahead, at, clear, &hit)
+                .map_or(Ahead::Shut, |(step, off)| Ahead::Step(step, off)),
+        }
+    }
+
+    /// The step at `hit`, which a body at `at` that goes `ahead` came against
+    /// `clear` over its feet, and how far off it is (m).
+    fn step_at(
+        &self,
+        ahead: Dir3,
+        at: Vec3,
+        clear: f32,
+        hit: &ShapeHitData,
+    ) -> Option<(StepUp, f32)> {
         let Self {
             ground,
             walker,
             filter,
-            way,
-            speed,
+            ..
         } = *self;
+        let way = *ahead;
         let radius = walker.radius();
         let feet = walker.feet();
         let most = walker.step_up();
-        let clear = CLEAR_M.min(radius * 0.15);
-        let shape = super::preset::on_foot_collider(walker.params, SLIMMER_M);
-        let ahead = Dir3::new(way).ok()?;
-        let cast = |from: Vec3, toward: Dir3, reach: f32| {
-            let config = ShapeCastConfig {
-                ignore_origin_penetration: true,
-                ..ShapeCastConfig::from_max_distance(reach)
-            };
-            ground
-                .spatial
-                .cast_shape(&shape, from, walker.rotation, toward, &config, filter)
-        };
-        let hit = cast(
-            walker.at + Vec3::Y * clear,
-            ahead,
-            speed * most / RISE_M_S + 0.05 + radius * 0.6,
-        )?;
         let into = Vec3::new(-hit.normal1.x, 0.0, -hit.normal1.z);
         let inward = if into.length_squared() > 0.01 {
             into.normalize()
@@ -780,21 +884,25 @@ impl Stepping<'_, '_, '_> {
         }
         // The tread, a little way in from the edge.
         let edge = hit.point1;
-        let onto = 0.02;
         let beside = walker.ball() + 0.005;
         let drop = |at: Vec3| walker.drop(ground, filter, at, most + 0.05, 0.1);
-        let tread = drop(edge + inward * onto)?;
+        // A round edge is met below its top: there the tread begins further in.
+        let (onto, tread) = [0.02, radius * 0.3].into_iter().find_map(|onto| {
+            drop(edge + inward * onto)
+                .filter(|tread| tread.normal.y >= WALKABLE_Y)
+                .map(|tread| (onto, tread))
+        })?;
         let high = tread.height - feet;
-        if high <= 0.01
-            || high > most + 0.02
-            || tread.normal.y < WALKABLE_Y
-            || !ground.is_fixed(tread.collider)
-        {
+        if high <= 0.01 || high > most + 0.02 || !ground.is_fixed(tread.collider) {
             return None;
         }
-        // A slope rises too: a step does it at once.
-        let foot = drop(edge - inward * beside).map_or(feet, |s| s.height);
-        if tread.height - foot < STEEPEST_FLIGHT * (onto + beside) {
+        // A slope rises too: a step does it at once, a rounded one within a
+        // hand's breadth.
+        let at_once = |beside: f32| {
+            let foot = drop(edge - inward * beside).map_or(feet, |s| s.height);
+            tread.height - foot >= STEEPEST_FLIGHT * (onto + beside)
+        };
+        if !at_once(beside) && !at_once(radius * 0.3) {
             return None;
         }
         // Ground on the far side, and not the top edge of a board.
@@ -806,11 +914,28 @@ impl Stepping<'_, '_, '_> {
         // Room for the body over it: straight up, a little way in - a flight's
         // next riser is no further - and for its head all the way.
         let up = Vec3::Y * (high + 0.02);
-        if cast(walker.at, Dir3::Y, up.y).is_some()
-            || cast(walker.at + up, ahead, hit.distance + radius * 0.5).is_some()
-            || !(walker.params.is_lying() || self.head_fits(up, hit.distance + radius * 1.5))
-        {
+        if self.cast(at, Dir3::Y, up.y).is_some() {
             return None;
+        }
+        let shut = |ahead: Dir3| {
+            self.cast(at + up, ahead, hit.distance + radius * 0.5)
+                .or_else(|| {
+                    (!walker.params.is_lying())
+                        .then(|| self.head_meets(at + up, ahead, hit.distance + radius * 1.5))
+                        .flatten()
+                })
+        };
+        if let Some(wall) = shut(ahead) {
+            // A wall beside the step, and not one that stands on it: over the
+            // step the body goes on along it.
+            let wall = wall.normal1.with_y(0.0).try_normalize()?;
+            let along = way - wall * wall.dot(way);
+            if wall.dot(inward) < -0.5
+                || along.length() < 0.2
+                || shut(Dir3::new(along).ok()?).is_some()
+            {
+                return None;
+            }
         }
         // The body is round underneath and meets a low edge under itself,
         // which the lifted cast is not as near to.
@@ -859,7 +984,11 @@ pub(super) fn stand_on_slopes(
     let Ok((entity, mut velocity, at, rotation, mut footing, flight)) = bodies.single_mut() else {
         return;
     };
-    if std::mem::take(&mut footing.walked) || flight.is_some_and(|f| f.mode().airborne()) {
+    if std::mem::take(&mut footing.walked) {
+        return;
+    }
+    footing.pushes = None;
+    if flight.is_some_and(|f| f.mode().airborne()) {
         return;
     }
     let walker = Walker {

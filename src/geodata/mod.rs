@@ -29,7 +29,7 @@ mod fetcher;
 mod request;
 mod store;
 #[cfg(target_arch = "wasm32")]
-mod store_browser;
+pub(crate) mod store_browser;
 
 use std::sync::Arc;
 

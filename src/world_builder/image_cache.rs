@@ -46,6 +46,7 @@ use crate::pds::SignSource;
 use crate::weathered::WeatheredMaterial;
 
 use super::asset_failure::{AssetFailure, AssetFetchError, AssetStatus};
+use super::words::{Board, WordsArt, request_words};
 
 /// Hard cap on the number of bytes a single fetched image body may
 /// contribute to the cache. A hostile [`Sign`](crate::pds::GeneratorKind::Sign)
@@ -229,6 +230,23 @@ impl PaintTarget {
     }
 }
 
+impl PaintTarget {
+    /// [`Self::paint`] for a picture that has the board's colour in it
+    /// already (#2084): the material's own would tint the letters.
+    pub(super) fn paint_untinted(
+        &self,
+        standard: &mut Assets<StandardMaterial>,
+        weathered: &mut Assets<WeatheredMaterial>,
+        image: &Handle<Image>,
+    ) {
+        match self {
+            Self::Standard(handle) => PaintInto::Standard(standard, handle),
+            Self::Weathered(handle) => PaintInto::Weathered(weathered, handle),
+        }
+        .paint_untinted(image.clone());
+    }
+}
+
 /// The material a request paints, with the store it is kept in, for a
 /// cache hit's paint there and then.
 pub enum PaintInto<'a> {
@@ -244,10 +262,30 @@ pub enum PaintInto<'a> {
 
 impl PaintInto<'_> {
     /// The material, to wait on a fetch.
-    fn target(&self) -> PaintTarget {
+    pub(super) fn target(&self) -> PaintTarget {
         match self {
             Self::Standard(_, handle) => PaintTarget::Standard((*handle).clone()),
             Self::Weathered(_, handle) => PaintTarget::Weathered((*handle).clone()),
+        }
+    }
+
+    /// [`PaintTarget::paint_untinted`], now.
+    pub(super) fn paint_untinted(self, image: Handle<Image>) {
+        let whiten = |material: &mut StandardMaterial| {
+            material.base_color = Color::WHITE;
+            material.base_color_texture = Some(image);
+        };
+        match self {
+            Self::Standard(materials, handle) => {
+                if let Some(mut mat) = materials.get_mut(handle) {
+                    whiten(&mut mat);
+                }
+            }
+            Self::Weathered(materials, handle) => {
+                if let Some(mut mat) = materials.get_mut(handle) {
+                    whiten(&mut mat.base);
+                }
+            }
         }
     }
 
@@ -360,6 +398,8 @@ pub struct BlobImageCache {
     /// it is no fetch, and it is redrawn in place for the next world.
     world_banner: Option<Handle<Image>>,
     banner_waiting: Vec<PaintTarget>,
+    /// The words of signs (#2084), drawn here and never fetched either.
+    pub(super) words: WordsArt,
     /// Whether anything has asked for a picture at a web address since the
     /// last [`Self::clear`] or [`Self::forget_asked_external`], allowed or
     /// refused (#1976): what tells a switch of outside media whether the
@@ -384,6 +424,7 @@ impl Default for BlobImageCache {
             for_guest: false,
             world_banner: None,
             banner_waiting: Vec::new(),
+            words: WordsArt::default(),
             asked_external: false,
         }
     }
@@ -395,6 +436,7 @@ impl BlobImageCache {
         self.insert_order.clear();
         self.decoded_bytes = 0;
         self.banner_waiting.clear();
+        self.words.clear();
         self.asked_external = false;
     }
 
@@ -626,6 +668,12 @@ pub fn request_blob_image_filtered(
             Some(image) => into.paint(image.clone()),
             None => cache.banner_waiting.push(into.target()),
         }
+        return;
+    }
+    // Words (#2084): drawn here too. A sign asks with its own board and
+    // size (`super::sign`); anything else that shows some gets a white sheet.
+    if let SignSource::Text(words) = source {
+        request_words(cache, into, words, Board::Painted([255; 3]), [1.0, 1.0]);
         return;
     }
     let Some(source_key) = SignSourceKey::from_source(source) else {

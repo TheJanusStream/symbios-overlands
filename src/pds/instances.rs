@@ -657,6 +657,7 @@ mod tests {
                 },
             ],
             copies,
+            line: None,
         });
         record
     }
@@ -1094,6 +1095,7 @@ mod tests {
             solid: InstanceSolid::Shell,
             variants: Vec::new(),
             copies: vec![InstanceCopy::at(1.0, 2.0, 0.0)],
+            line: None,
         }
     }
 
@@ -1137,6 +1139,7 @@ mod tests {
                     ..InstanceCopy::at(-3.0, 7.25, 271.5)
                 },
             ],
+            line: None,
         };
         let wire = serde_json::to_value(&set).expect("serialises");
         assert_eq!(wire["solid"], serde_json::json!("trunk"));
@@ -1228,5 +1231,48 @@ mod tests {
         assert_ne!(fit(5.0).shape_key(99), 7);
         assert_ne!(fit(5.0).shape_key(99), fit(6.0).shape_key(99));
         assert_eq!(fit(5.0).shape_key(99), fit(5.00001).shape_key(99));
+    }
+
+    /// A set says the line it was laid along (#2084) only when it was, and a
+    /// line this build cannot read costs the set nothing but the line.
+    #[test]
+    fn a_line_is_written_with_its_set_and_a_bad_one_is_left_out() {
+        use crate::pds::line::{LaidLine, LineStyle};
+        let set = |line| crate::pds::Placement::Instances {
+            generator_ref: "fence".into(),
+            transform: Default::default(),
+            snap_to_terrain: true,
+            solid: InstanceSolid::Box,
+            variants: Vec::new(),
+            copies: vec![InstanceCopy::at(1.0, 2.0, 0.0)],
+            line,
+        };
+        let bare = serde_json::to_value(set(None)).expect("written");
+        assert!(bare.get("line").is_none(), "{bare}");
+        let laid = LaidLine {
+            points: vec![crate::pds::Fp2([0.0, 0.0]), crate::pds::Fp2([2.0, 4.0])],
+            every: Fp(2.4),
+            style: LineStyle::Joined,
+        };
+        let mut wire = serde_json::to_value(set(Some(laid.clone()))).expect("written");
+        assert_eq!(wire["line"]["style"], "joined");
+        let read = |wire: &serde_json::Value| match serde_json::from_value(wire.clone()) {
+            Ok(crate::pds::Placement::Instances { line, copies, .. }) => (line, copies.len()),
+            other => panic!("a set: {other:?}"),
+        };
+        assert_eq!(read(&wire), (Some(laid), 1));
+        wire["line"]["style"] = "in_a_spiral".into();
+        assert_eq!(
+            read(&wire).0.map(|line| line.style),
+            Some(LineStyle::Spaced)
+        );
+        for bad in [
+            serde_json::json!(7),
+            serde_json::json!({ "points": 3 }),
+            serde_json::json!({}),
+        ] {
+            wire["line"] = bad;
+            assert_eq!(read(&wire), (None, 1), "the copies stay");
+        }
     }
 }

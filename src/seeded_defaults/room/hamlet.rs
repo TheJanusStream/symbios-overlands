@@ -217,6 +217,7 @@ impl Hamlet {
                     y_cm: centimetres(-MEMBER_SINK),
                 })
                 .collect(),
+            line: None,
         }
     }
 }

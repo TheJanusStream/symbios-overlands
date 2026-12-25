@@ -6,25 +6,35 @@
 //! `target_pos: None` so arrival resolves the destination record's
 //! `default_landing` (#745).
 //!
-//! Lifecycle: [`watch_gateway_zone`] opens the picker on zone entry and
-//! closes it on exit; the window's Close button instead sets
-//! [`GatewayDismissed`], which suppresses re-opening until the player
-//! leaves the zone once - otherwise the standing overlap would pop the
-//! window right back the next frame.
+//! Lifecycle: [`watch_gateway_zone`] opens the window when somebody walks at
+//! the front of a gateway, from a few metres out (#2074): the pane itself may
+//! stand on a threshold or a flight of steps, and whoever walks at it means
+//! it. The window stays until it is closed or the person has gone several
+//! metres; meanwhile the walk stops at the pane ([`HeldAtGateway`]). Closing
+//! it sets [`GatewayDismissed`], which keeps it closed until they have been
+//! away that far.
+//!
+//! What it lists below the handle field is [`super::gateway_worlds`]; the word
+//! over the arch is [`super::gateway_word`].
 
-use avian3d::prelude::CollidingEntities;
+use avian3d::prelude::{CollidingEntities, LinearVelocity};
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use bevy_symbios_multiuser::auth::AtprotoSession;
 
 use crate::avatar::BskyProfileCache;
 use crate::guest::GuestVisit;
+use crate::player::footing::Footing;
 use crate::social::{MutualEntry, MutualsCache, MutualsState, request_mutuals};
 use crate::state::{CurrentRoomDid, LocalPlayer, TravelingTo};
 use crate::ui::avatar::draw_avatar_icon;
 use crate::ui::chat::AVATAR_ICON_PX;
 use crate::ui::unsaved_guard::{GuardedAction, UnsavedGuard};
 use crate::world_builder::GatewayMarker;
+use crate::world_builder::gateway::{HeldAt, HeldAtGateway};
+
+use super::gateway_worlds::{Arranged, KnownWorlds, Settled, arrange, door_row, door_worlds};
+use super::login::DoorWorlds;
 
 /// Present while the destination picker is open. Carries the live search
 /// text; the mutuals themselves stay in [`MutualsCache`].
@@ -41,6 +51,11 @@ pub struct GatewayPicker {
     pub destination: String,
     /// Why the last attempt at `destination` was refused.
     pub destination_error: Option<String>,
+    /// The rows' order as shown (#2074), held while the pointer is on the
+    /// window.
+    settled: Settled,
+    /// Where the window was drawn last.
+    drawn: Option<egui::Rect>,
 }
 
 /// In-flight `@handle` → DID resolve for the destination row.
@@ -111,49 +126,92 @@ pub(crate) fn gateway_rows<'a>(
     }
 }
 
-/// Present after the user closed the picker while still standing in the
-/// zone. Cleared by [`watch_gateway_zone`] the moment they step out, so
-/// the next walk-in opens the picker again.
+/// Present after the user closed the picker near its gateway. Cleared by
+/// [`watch_gateway_zone`] once they have gone several metres from it, or to
+/// another world, so the next walk-in opens the picker again.
 #[derive(Resource)]
 pub struct GatewayDismissed;
 
-/// Open/close the picker from the player's overlap with gateway zones.
+/// Open and close the picker by where the player is and where they are going,
+/// and hold the walk at the pane while it is open (#2074).
+///
+/// Going into the pane itself opens it from any side, as it always did; from
+/// the front, being on the way in a few metres before it does, and so does
+/// pushing at a base too high to step on. Standing there does not, so a
+/// visitor who arrives in front of a gateway is left alone.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn watch_gateway_zone(
     mut commands: Commands,
-    players: Query<&CollidingEntities, With<LocalPlayer>>,
-    gateways: Query<(), With<GatewayMarker>>,
+    players: Query<
+        (
+            &GlobalTransform,
+            Option<&LinearVelocity>,
+            Option<&CollidingEntities>,
+            Option<&Footing>,
+        ),
+        With<LocalPlayer>,
+    >,
+    gateways: Query<(Entity, &GatewayMarker, &GlobalTransform)>,
+    room: Option<Res<CurrentRoomDid>>,
+    mut last_room: Local<Option<String>>,
+    mut held: ResMut<HeldAtGateway>,
     picker: Option<Res<GatewayPicker>>,
     dismissed: Option<Res<GatewayDismissed>>,
     traveling: Option<Res<TravelingTo>>,
     guard: Option<Res<UnsavedGuard>>,
 ) {
-    let Ok(collisions) = players.single() else {
+    let Ok((body, velocity, touching, footing)) = players.single() else {
+        held.set_if_neq(HeldAtGateway(None));
         return;
     };
-    let in_zone = collisions.iter().any(|e| gateways.contains(*e));
-
-    if !in_zone {
-        if picker.is_some() {
-            commands.remove_resource::<GatewayPicker>();
-        }
-        if dismissed.is_some() {
-            commands.remove_resource::<GatewayDismissed>();
-        }
-        return;
+    let velocity = velocity.map_or(Vec3::ZERO, |v| v.0);
+    let pushes = footing.and_then(Footing::pushes);
+    // Closed in another world: a visitor lands within reach of the next
+    // world's own gateway, and that one has not been closed.
+    let room = room.as_deref().map(|room| room.0.as_str());
+    let moved = last_room.as_deref() != room;
+    if moved {
+        *last_room = room.map(str::to_owned);
     }
-    // In the zone: open unless suppressed - an in-flight travel, a pending
-    // unsaved-edits prompt, or an explicit dismissal that hasn't been
-    // walked off yet.
-    if picker.is_none() && dismissed.is_none() && traveling.is_none() && guard.is_none() {
+
+    let mut nearest: Option<(f32, HeldAt)> = None;
+    let mut walks_in = false;
+    for (entity, gateway, at) in &gateways {
+        let seen = gateway.seen_from(at, body.translation());
+        let touches = touching.is_some_and(|touching| touching.contains(&entity));
+        if !touches && !seen.still_near() {
+            continue;
+        }
+        walks_in |= touches || seen.opens_to(velocity, pushes);
+        let distance = if touches { 0.0 } else { seen.distance() };
+        if nearest.is_none_or(|(least, _)| distance < least) {
+            let (gateway, at) = (*gateway, *at);
+            nearest = Some((distance, HeldAt { gateway, at }));
+        }
+    }
+
+    held.set_if_neq(HeldAtGateway(
+        nearest.map(|(_, at)| at).filter(|_| picker.is_some()),
+    ));
+    if nearest.is_none() && picker.is_some() {
+        commands.remove_resource::<GatewayPicker>();
+    }
+    let dismissed = dismissed.is_some();
+    if dismissed && (nearest.is_none() || moved) {
+        commands.remove_resource::<GatewayDismissed>();
+    }
+    // Open unless suppressed: an in-flight travel, a pending unsaved-edits
+    // prompt, or a window closed and not yet walked away from.
+    if walks_in && picker.is_none() && !dismissed && traveling.is_none() && guard.is_none() {
         commands.insert_resource(GatewayPicker::default());
     }
 }
 
-/// Small re-open chip while the player stands in a gateway zone with the
-/// picker dismissed (#842): the only way back in used to be walking out
-/// of the zone and back ([`GatewayDismissed`] clears on exit only).
-/// Registered behind `resource_exists::<GatewayDismissed>`, whose
-/// presence already implies "still in the zone".
+/// Small re-open chip while the player is still near a gateway whose picker
+/// they closed (#842): the only way back in used to be walking off and back
+/// ([`GatewayDismissed`]). Registered behind
+/// `resource_exists::<GatewayDismissed>`, whose presence already implies
+/// "still near".
 pub fn gateway_reopen_chip_ui(
     mut commands: Commands,
     mut contexts: EguiContexts,
@@ -173,9 +231,8 @@ pub fn gateway_reopen_chip_ui(
         .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -24.0])
         .show(ctx, |ui| {
             if ui.button("⌖ Gateway - choose a destination").clicked() {
-                // The zone watcher sees the dismissal gone and reopens
-                // the picker on its next run.
                 commands.remove_resource::<GatewayDismissed>();
+                commands.insert_resource(GatewayPicker::default());
             }
         });
 }
@@ -194,6 +251,8 @@ pub fn gateway_picker_ui(
     profile_cache: Res<BskyProfileCache>,
     time: Res<Time>,
     resolve_tasks: Query<(), With<GatewayDestinationTask>>,
+    mut known: ResMut<KnownWorlds>,
+    mut front_door: Option<ResMut<DoorWorlds>>,
 ) {
     // Guarded-dirty (#879, generalised by #1274 f177): the widgets below take
     // `&mut` fields of this resource, and `ResMut::deref_mut` stamps the change
@@ -202,7 +261,14 @@ pub fn gateway_picker_ui(
     // today, and copying its strings in and out each frame to find that out
     // would cost more than the tick does. If a consumer is ever added, call
     // `set_changed()` on a real edit rather than deleting this line.
+    if picker.is_added() {
+        known.bypass_change_detection().opened();
+        if let Some(front_door) = front_door.as_mut() {
+            front_door.ask_again();
+        }
+    }
     let picker = picker.bypass_change_detection();
+    let known = known.bypass_change_detection();
     let Some(room) = current_room.as_deref() else {
         return;
     };
@@ -229,10 +295,19 @@ pub fn gateway_picker_ui(
     /// field beside it does not resize as the button enables.
     const GO_BUTTON_WIDTH: f32 = 44.0;
     let mut go_to: Option<String> = None;
+    let mut door_to: Option<(String, String)> = None;
     let mut retry_mutuals = false;
     let mut close = false;
+    // Nothing moves under a pointer that is in use on the window; one that only
+    // lay where the window opened holds nothing up.
+    let pointing = ctx
+        .pointer_latest_pos()
+        .zip(picker.drawn)
+        .is_some_and(|(pointer, window)| window.contains(pointer))
+        && ctx.input(|i| i.pointer.time_since_last_movement()) < 3.0;
+    let mut seen: Vec<String> = Vec::new();
 
-    egui::Window::new("Gateway")
+    let window = egui::Window::new("Gateway")
         .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -64.0])
         .resizable(false)
         .collapsible(false)
@@ -283,7 +358,7 @@ pub fn gateway_picker_ui(
             }
 
             ui.separator();
-            ui.label("…or a mutual follow of this world's owner:");
+            ui.label("…or pick a world:");
             ui.add_space(4.0);
             crate::ui::affordances::text_edit(
                 ui,
@@ -319,11 +394,17 @@ pub fn gateway_picker_ui(
                 ui.separator();
             }
 
+            let self_did = session.as_deref().map(|s| s.did.as_str());
+            let mut people = GatewayRows {
+                rows: Vec::new(),
+                hidden_from_guest: 0,
+            };
+            let mut listed = false;
             match mutuals.get(&owner_did).map(|c| &c.state) {
                 None | Some(MutualsState::Loading) => {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label("Looking up mutuals…");
+                        ui.label("Looking up who this world's owner knows…");
                     });
                 }
                 Some(MutualsState::Failed(reason)) => {
@@ -342,11 +423,8 @@ pub fn gateway_picker_ui(
                     });
                 }
                 Some(MutualsState::Ready(list)) => {
-                    let self_did = session.as_deref().map(|s| s.did.as_str());
-                    let GatewayRows {
-                        rows,
-                        hidden_from_guest,
-                    } = gateway_rows(
+                    listed = true;
+                    people = gateway_rows(
                         &list.mutuals,
                         &owner_did,
                         self_did,
@@ -360,82 +438,89 @@ pub fn gateway_picker_ui(
                     // mutuals, and says so rather than passing for all of
                     // them (#1970). Who was left out is the one thing it
                     // must not say.
-                    if hidden_from_guest > 0 {
+                    if people.hidden_from_guest > 0 {
                         ui.small(GUEST_HIDDEN_NOTE);
                     }
-                    if rows.is_empty() {
-                        // Every empty state names the rule (#1232 f24). The
-                        // reachable set here is a function of somebody
-                        // else's follow graph, which is not a thing a
-                        // visitor can be expected to infer from "No
-                        // matches." - and the row above is the way out.
-                        ui.label(if !picker.search.is_empty() {
-                            "No mutual follows match that filter - enter a \
-                             handle above to go somewhere else."
-                        } else if hidden_from_guest > 0 {
-                            "None of this world's owner's mutual follows can be \
-                             shown to guests - enter a handle above to go somewhere."
-                        } else {
-                            "This world's owner has no mutual follows yet - \
-                             enter a handle above to go somewhere."
-                        });
-                    }
-                    // Scale the list cap with the screen instead of a
-                    // flat 240px (#834): ~1/3 of the height keeps the
-                    // bottom-anchored window clear of the scene on a
-                    // laptop while letting a tall monitor show more
-                    // mutuals; the old 240px stays as the floor.
-                    let list_cap = (ui.ctx().content_rect().height() / 3.0).max(240.0);
-                    egui::ScrollArea::vertical()
-                        .max_height(list_cap)
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| {
-                            for m in rows {
-                                ui.horizontal(|ui| {
-                                    draw_avatar_icon(
-                                        ui,
-                                        Some(m.did.as_str()),
-                                        Some(m.handle.as_str()),
-                                        &profile_cache,
-                                        AVATAR_ICON_PX,
-                                    );
-                                    // Handle first, display name after
-                                    // (#1222 f295). The handle is verified by
-                                    // the network; the display name is
-                                    // whatever its owner typed, and rendering
-                                    // the spoofable field large with the
-                                    // verified one greyed beside it inverted
-                                    // the trust order the rest of the app
-                                    // gets right - a display name set to
-                                    // somebody else's handle produced a row
-                                    // that read as that person. Chat and the
-                                    // People roster show only the verified
-                                    // handle; this surface is the one
-                                    // strangers browse.
-                                    ui.monospace(format!("@{}", m.handle));
-                                    if let Some(name) = &m.display_name {
-                                        ui.label(egui::RichText::new(name).weak());
-                                    }
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            if ui.button("Go").clicked() {
-                                                travel_to =
-                                                    Some((m.did.clone(), format!("@{}", m.handle)));
-                                            }
-                                        },
-                                    );
-                                });
-                            }
-                        });
                 }
             }
+            picker.settled.settle(known, &people.rows, pointing);
+            let Arranged {
+                people,
+                door,
+                without,
+            } = arrange(
+                people.rows,
+                &picker.settled,
+                door_worlds(
+                    guest.is_some(),
+                    front_door.as_mut().map(|worlds| worlds.reborrow()),
+                ),
+                &[owner_did.as_str(), self_did.unwrap_or_default()],
+                &picker.search,
+            );
+            if listed && people.is_empty() && door.is_empty() && without.is_empty() {
+                // Every empty state says the way out (#1232 f24): the row
+                // above.
+                ui.label(if picker.search.is_empty() {
+                    "Nobody to list here yet - enter a handle above to go \
+                     somewhere."
+                } else {
+                    "Nothing matches that filter - enter a handle above to go \
+                     somewhere else."
+                });
+            }
+
+            // The list grows with the screen (#834), and takes the height it
+            // is given: this window has none of its own, and a scroll area in
+            // one shows two rows (#2074). Under a quarter of the screen, so
+            // that the gateway and whoever stands in it stay in sight.
+            let list_cap = (ui.ctx().content_rect().height() * 0.22).clamp(96.0, 320.0);
+            egui::ScrollArea::vertical()
+                .max_height(list_cap)
+                .min_scrolled_height(list_cap)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    let mut person = |ui: &mut egui::Ui, m: &MutualEntry| {
+                        let (go, visible) = person_row(ui, m, &profile_cache);
+                        if go {
+                            travel_to = Some((m.did.clone(), format!("@{}", m.handle)));
+                        }
+                        if visible {
+                            seen.push(m.did.clone());
+                        }
+                    };
+                    if !people.is_empty() {
+                        ui.small("People this world's owner knows");
+                    }
+                    for m in people {
+                        person(ui, m);
+                    }
+                    if !door.is_empty() {
+                        ui.add_space(6.0);
+                        ui.small(DOOR_HEADING);
+                        for world in door {
+                            if door_row(ui, world) {
+                                door_to = Some((world.did.to_owned(), world.name.to_owned()));
+                            }
+                        }
+                    }
+                    if !without.is_empty() {
+                        ui.add_space(6.0);
+                        ui.small("They have not built a world yet");
+                    }
+                    for m in without {
+                        person(ui, m);
+                    }
+                });
 
             ui.add_space(6.0);
             if ui.button("Close").clicked() {
                 close = true;
             }
         });
+    picker.drawn = window.map(|window| window.response.rect);
+    known.want(seen);
+    let mut travel_to = travel_to.or(door_to);
 
     if retry_mutuals {
         // Dropping the slot is the whole retry: `request_mutuals` runs at
@@ -501,6 +586,44 @@ pub fn gateway_picker_ui(
         commands.remove_resource::<GatewayPicker>();
         commands.insert_resource(GatewayDismissed);
     }
+}
+
+/// Over the front door's worlds in the window. True of every one of them, as
+/// the door's own line is (#1984).
+const DOOR_HEADING: &str = "Worlds to visit, built by AI agents";
+
+/// One person's row: whether its button was pressed, and whether the row is
+/// on screen.
+fn person_row(
+    ui: &mut egui::Ui,
+    m: &MutualEntry,
+    profile_cache: &BskyProfileCache,
+) -> (bool, bool) {
+    let row = ui.horizontal(|ui| {
+        draw_avatar_icon(
+            ui,
+            Some(m.did.as_str()),
+            Some(m.handle.as_str()),
+            profile_cache,
+            AVATAR_ICON_PX,
+        );
+        // Handle first, display name after (#1222 f295). The handle is
+        // verified by the network; the display name is whatever its owner
+        // typed, and rendering the spoofable field large with the verified
+        // one greyed beside it inverted the trust order the rest of the app
+        // gets right - a display name set to somebody else's handle produced
+        // a row that read as that person. Chat and the People roster show
+        // only the verified handle; this surface is the one strangers browse.
+        ui.monospace(format!("@{}", m.handle));
+        if let Some(name) = &m.display_name {
+            ui.label(egui::RichText::new(name).weak());
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.button("Go").clicked()
+        })
+        .inner
+    });
+    (row.inner, ui.is_rect_visible(row.response.rect))
 }
 
 /// The note under a guest's mutuals list when accounts were left out of it

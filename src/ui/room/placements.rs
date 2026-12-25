@@ -300,6 +300,7 @@ pub(super) fn new_instances_placement(target: String, anchor: [f32; 2]) -> Place
         solid: crate::pds::InstanceSolid::default(),
         variants: Vec::new(),
         copies: vec![crate::pds::InstanceCopy::at(0.0, 0.0, 0.0)],
+        line: None,
     }
 }
 
@@ -707,6 +708,10 @@ pub(super) fn draw_placements_tab(
                 };
                 ui.heading(placement_label(idx, p));
                 ui.add_space(4.0);
+                *dirty |= super::this_thing::draw_this_thing(ui, record, idx);
+                let Some(p) = record.placements.get_mut(idx) else {
+                    return;
+                };
                 let asked = draw_placement_detail(
                     ui,
                     idx,
@@ -1161,6 +1166,7 @@ fn draw_placement_detail(
             solid,
             variants,
             copies: set_copies,
+            line: _,
         } => {
             generator_combo(ui, "Item", generator_ref, eligible_names, dirty);
             if snap_toggle(
@@ -1604,6 +1610,7 @@ mod tests {
                     },
                     InstanceCopy::at(0.01, -0.01, 0.1),
                 ],
+                line: None,
             },
             Placement::Absolute {
                 generator_ref: "tree".into(),
@@ -1680,6 +1687,7 @@ mod tests {
                 copies: (0..4)
                     .map(|i| InstanceCopy::at(i as f32, 0.0, 0.0))
                     .collect(),
+                line: None,
             }],
             ..RoomRecord::default()
         };

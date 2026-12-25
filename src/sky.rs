@@ -23,12 +23,20 @@
 //! `config::lighting::sky` has them and where they come from. A time of day
 //! (#1677) tells the sky outright whether the key light is the moon, and a
 //! weather (#1678) has it read off the room before the weather dims it
-//! (`DrawnEnvironment::moon`). WebGL2-safe: one uniform block, no textures.
+//! (`DrawnEnvironment::moon`).
+//!
+//! **How bright it is drawn** (#2089). The colours a room stores end at 1,
+//! which the tone curve draws a light grey, while the sun lights the ground
+//! past it: so by day the sky and everything that takes its colour are drawn
+//! brighter than the colours say ([`sky_gain`]), and the horizon at least as
+//! bright as the sky over it ([`drawn_fog`]).
+//!
+//! WebGL2-safe: one uniform block, no textures.
 
 use bevy::{
     math::Vec4,
     mesh::MeshVertexBufferLayoutRef,
-    pbr::{Material, MaterialPipeline, MaterialPipelineKey},
+    pbr::{FogFalloff, Material, MaterialPipeline, MaterialPipelineKey},
     prelude::*,
     render::render_resource::{
         AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
@@ -36,7 +44,7 @@ use bevy::{
     shader::ShaderRef,
 };
 
-use crate::config::lighting::sky as cfg;
+use crate::config::lighting::{level, sky as cfg};
 use crate::pds::Environment;
 
 const SKY_SHADER_PATH: &str = "shaders/sky.wesl";
@@ -111,13 +119,12 @@ impl Material for SkyMaterial {
 /// The sky's uniforms for a room's environment. Pure, so what each room
 /// gets is testable without a GPU.
 pub(crate) fn sky_uniforms(env: &Environment) -> SkyUniforms {
-    let [r, g, b] = env.sky_color.0;
-    let zenith = Color::srgb(r, g, b).to_linear();
-    let luminance = 0.2126 * zenith.red + 0.7152 * zenith.green + 0.0722 * zenith.blue;
+    let zenith = linear(env.sky_color.0);
+    let luminance = luminance(zenith);
     // The fog's own extinction at its visibility, as Bevy derives it.
-    let beta = bevy::pbr::FogFalloff::koschmieder(
+    let beta = FogFalloff::koschmieder(
         env.fog_visibility.0,
-        bevy::pbr::FogFalloff::REVISED_KOSCHMIEDER_CONTRAST_THRESHOLD,
+        FogFalloff::REVISED_KOSCHMIEDER_CONTRAST_THRESHOLD,
     );
     // A visibility the sanitiser would never pass (it holds 10-10,000 m):
     // none at all is fog through and through, a negative one or one that is
@@ -154,9 +161,92 @@ pub(crate) fn sky_uniforms(env: &Environment) -> SkyUniforms {
         )) * clear;
     SkyUniforms {
         // No lightning: `weather::lightning` sets `w` while a flash lasts.
-        zenith: Vec4::new(zenith.red, zenith.green, zenith.blue, 0.0),
+        zenith: zenith.extend(0.0),
         look: Vec4::new(haze, moon, stars, crate::config::lighting::SKY_SCALE),
     }
+}
+
+/// How much of a day's light the sky overhead holds: 0 a night's, 1 a day's,
+/// between them a dusk's or a storm's
+/// ([`SKY_GAIN_LUMINANCE`](level::SKY_GAIN_LUMINANCE)). Read off the sky as
+/// drawn - at its hour, under its weather - so a room with neither has one
+/// too.
+fn daylight(env: &Environment) -> f32 {
+    let (night, day) = level::SKY_GAIN_LUMINANCE;
+    smoothstep(night, day, luminance(linear(env.sky_color.0)))
+}
+
+/// How much brighter than its colours a room's sky is drawn (#2089):
+/// [`SKY_GAIN`](level::SKY_GAIN) by day, 1 at night. Applied once, where the
+/// colours become uniforms ([`drawn_sky`], [`drawn_fog`]), so the sky, the
+/// clouds, the haze on the land and the water's mirror all take it and no
+/// seam opens between them.
+pub(crate) fn sky_gain(env: &Environment) -> f32 {
+    1.0 + (level::SKY_GAIN - 1.0) * daylight(env)
+}
+
+/// The sky's uniforms as they are drawn: [`sky_uniforms`] at the light of
+/// its hour ([`sky_gain`]). The moon, the stars and the haze's depth are read
+/// off the room's own colours.
+pub(crate) fn drawn_sky(env: &Environment) -> SkyUniforms {
+    let mut sky = sky_uniforms(env);
+    sky.zenith = (sky.zenith.truncate() * sky_gain(env)).extend(sky.zenith.w);
+    sky
+}
+
+/// The room's fog colour as it is drawn (#2089), linear RGB and the record's
+/// alpha: at the sky's own light ([`sky_gain`]), and by day lifted where the
+/// horizon it makes would be darker than the sky overhead
+/// ([`HORIZON_SHARE`](level::HORIZON_SHARE)). Its hue is the room's.
+pub(crate) fn drawn_fog(env: &Environment) -> Vec4 {
+    let [r, g, b, a] = env.fog_color.0;
+    let fog = linear([r, g, b]);
+    let lift = 1.0 + (horizon_lift(env, fog) - 1.0) * daylight(env);
+    (fog * lift * sky_gain(env)).extend(a)
+}
+
+/// What `fog` has to be multiplied by for the horizon - what the room's fog
+/// makes of the sky at its distance, as `sky_common.wesl` draws it - to be
+/// [`HORIZON_SHARE`](level::HORIZON_SHARE) of the sky overhead: from 1, for
+/// one that is, to [`HORIZON_LIFT_MAX`](level::HORIZON_LIFT_MAX).
+fn horizon_lift(env: &Environment, fog: Vec3) -> f32 {
+    let [er, eg, eb] = env.fog_extinction.0;
+    let [ir, ig, ib] = env.fog_inscattering.0;
+    let FogFalloff::Atmospheric {
+        extinction,
+        inscattering,
+    } = FogFalloff::from_visibility_colors(
+        env.fog_visibility.0,
+        Color::srgb(er, eg, eb),
+        Color::srgb(ir, ig, ib),
+    )
+    else {
+        return 1.0;
+    };
+    let far = crate::config::lighting::SKY_SCALE;
+    let zenith = linear(env.sky_color.0);
+    // What is left of the sky's own light that far off, and what the fog
+    // brings in.
+    let left = luminance(zenith * (-extinction * far).exp());
+    let haze = luminance(fog * (Vec3::ONE - (-inscattering * far).exp()));
+    let lift = (luminance(zenith) * level::HORIZON_SHARE - left) / haze;
+    // A fog of no light has none to lift.
+    if lift.is_finite() {
+        lift.clamp(1.0, level::HORIZON_LIFT_MAX)
+    } else {
+        1.0
+    }
+}
+
+/// An sRGB colour as linear light.
+fn linear([r, g, b]: [f32; 3]) -> Vec3 {
+    let c = Color::srgb(r, g, b).to_linear();
+    Vec3::new(c.red, c.green, c.blue)
+}
+
+/// Luminance of a linear colour.
+fn luminance(c: Vec3) -> f32 {
+    c.dot(Vec3::new(0.2126, 0.7152, 0.0722))
 }
 
 /// GLSL's `smoothstep`, with a value that is not a number read as the
@@ -318,5 +408,93 @@ mod tests {
                 "{visibility}: {u:?}"
             );
         }
+    }
+
+    /// The horizon as `sky_common.wesl` draws it, without the sun's glow.
+    fn horizon(env: &Environment) -> f32 {
+        let fog = drawn_fog(env).truncate();
+        let [er, eg, eb] = env.fog_extinction.0;
+        let [ir, ig, ib] = env.fog_inscattering.0;
+        let FogFalloff::Atmospheric {
+            extinction,
+            inscattering,
+        } = FogFalloff::from_visibility_colors(
+            env.fog_visibility.0,
+            Color::srgb(er, eg, eb),
+            Color::srgb(ir, ig, ib),
+        )
+        else {
+            unreachable!("a room's fog is atmospheric")
+        };
+        let far = crate::config::lighting::SKY_SCALE;
+        let sky = drawn_sky(env).zenith.truncate();
+        luminance(sky * (-extinction * far).exp() + fog * (Vec3::ONE - (-inscattering * far).exp()))
+    }
+
+    /// A day's sky is drawn past its colours, a night's as they are - or the
+    /// stars, the moon and the lamps would pale with it - and between them a
+    /// brighter sky is never drawn darker than a dimmer one (#2089).
+    #[test]
+    fn a_days_sky_is_drawn_brighter_and_a_nights_as_it_is() {
+        assert_eq!(
+            sky_gain(&env([0.61, 0.71, 0.79], 13_495.0)),
+            level::SKY_GAIN
+        );
+        let night = env([0.1, 0.12, 0.2], 1_000.0);
+        assert_eq!(sky_gain(&night), 1.0);
+        assert_eq!(drawn_sky(&night), sky_uniforms(&night));
+        let fog = night.fog_color.0;
+        assert!(
+            drawn_fog(&night)
+                .truncate()
+                .abs_diff_eq(linear([fog[0], fog[1], fog[2]]), 1e-6)
+        );
+        let drawn = |grey: f32| {
+            let sky = drawn_sky(&env([grey; 3], 10_000.0));
+            luminance(sky.zenith.truncate())
+        };
+        for i in 0..100 {
+            let grey = i as f32 / 100.0;
+            assert!(drawn(grey + 0.01) > drawn(grey), "{grey}");
+        }
+    }
+
+    /// The gain is the light's alone: what the sky reads off a room - the
+    /// moon, the stars, the haze's depth - it reads off the room's colours.
+    #[test]
+    fn the_gain_moves_neither_the_moon_nor_the_stars() {
+        for sky in [[0.61, 0.71, 0.79], [0.3, 0.3, 0.36], [0.2, 0.17, 0.23]] {
+            let env = env(sky, 958.0);
+            assert_eq!(drawn_sky(&env).look, sky_uniforms(&env).look);
+        }
+    }
+
+    /// By day no horizon is darker than the sky over it, as far as the lift
+    /// goes (#2089); a fog already brighter keeps its own colour.
+    #[test]
+    fn a_days_horizon_is_no_darker_than_its_sky() {
+        // Seed 8's noon, whose far land stood under a dark band.
+        let mut day = env([0.55, 0.72, 0.86], 13_000.0);
+        day.fog_visibility = Fp(711.0);
+        day.fog_color.0 = [0.65, 0.74, 0.82, 1.0];
+        day.fog_extinction = Fp3([0.42, 0.45, 0.47]);
+        day.fog_inscattering = Fp3([0.70, 0.74, 0.77]);
+        let zenith = luminance(drawn_sky(&day).zenith.truncate());
+        assert!(horizon(&day) > zenith, "{} {zenith}", horizon(&day));
+
+        let bright = Environment {
+            fog_color: crate::pds::Fp4([0.95, 0.96, 0.98, 1.0]),
+            fog_inscattering: Fp3([0.95, 0.95, 0.95]),
+            ..day.clone()
+        };
+        let own = linear([0.95, 0.96, 0.98]) * sky_gain(&bright);
+        assert!(drawn_fog(&bright).truncate().abs_diff_eq(own, 1e-5));
+
+        // A black fog has no light to lift, and stays black.
+        let black = Environment {
+            fog_color: crate::pds::Fp4([0.0, 0.0, 0.0, 1.0]),
+            ..day
+        };
+        assert_eq!(drawn_fog(&black).truncate(), Vec3::ZERO);
     }
 }

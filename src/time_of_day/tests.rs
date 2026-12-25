@@ -143,7 +143,10 @@ fn the_low_sun_is_dim_red_and_warms_the_horizon() {
     let noon = environment_at(&env, 12.0).env;
     let low = environment_at(&env, 17.6).env;
     assert!(altitude(toward(&low)) > 0.0 && altitude(toward(&low)) < 8.0);
-    assert!(low.sun_illuminance.0 < noon.sun_illuminance.0 * 0.5);
+    // The light that arrives, its colour counted: a red sun's lux is a number
+    // for its red alone.
+    let light = |e: &Environment| e.sun_illuminance.0 * luminance(linear(e.sun_color.0));
+    assert!(light(&low) < light(&noon) * 0.7);
     let warmth = |c: [f32; 3]| c[0] / c[2].max(1e-3);
     assert!(warmth(low.sun_color.0) > warmth(noon.sun_color.0) * 1.5);
     let rgb = |c: Fp4| [c.0[0], c.0[1], c.0[2]];
@@ -155,9 +158,70 @@ fn the_low_sun_is_dim_red_and_warms_the_horizon() {
     for env in [env, dim] {
         for quarter in 0..96 {
             let hour = quarter as f32 / 4.0;
-            let lux = environment_at(&env, hour).env.sun_illuminance.0;
-            assert!(lux <= env.sun_illuminance.0 * 1.0001, "{hour}: {lux}");
+            let lit = light(&environment_at(&env, hour).env);
+            assert!(lit <= light(&env) * 1.001, "{hour}: {lit}");
         }
+    }
+}
+
+/// No hour leaves the shade black (#2089): what stands in it - a wall, a
+/// path, a face, as a dark matte surface that sends back an eighth of the
+/// light - is drawn above these levels of 255, through the tone curve, by the
+/// sky's light alone, lifted as `sky_light::shade_fill` lifts it. Before, a
+/// wall at three in the afternoon drew at about 40 and a night's at 15.
+#[test]
+fn no_hour_leaves_the_shade_black() {
+    use crate::config::lighting::sky_light::BEVY_AMBIENT_DIFFUSE;
+    let env = room(55.0);
+    for quarter in 0..96 {
+        let hour = quarter as f32 / 4.0;
+        let at = environment_at(&env, hour);
+        let drawn = crate::drawn_environment::DrawnEnvironment {
+            env: at.env,
+            hour: Some(hour),
+            moon: Some(at.moon),
+            ..Default::default()
+        };
+        let light = drawn.env.ambient_brightness.0
+            * crate::sky_light::shade_fill(&drawn)
+            * bevy::camera::Exposure::default().exposure()
+            * BEVY_AMBIENT_DIFFUSE;
+        // The tone curve the cameras draw through, for a grey.
+        let drawn = 0.97 * (1.0 - (-light / 8.0).exp());
+        let level = Color::linear_rgb(drawn, drawn, drawn).to_srgba().red * 255.0;
+        let up = altitude(sun_toward(noon_toward(&env), hour));
+        let floor = if up > 25.0 { 48.0 } else { 35.0 };
+        assert!(
+            level > floor,
+            "{hour}: {level:.0} of 255, the sun at {up:.0}"
+        );
+    }
+}
+
+/// Dusk is blue (#2089): with the sun just under the horizon the sky overhead
+/// is a clear blue whatever colour the room's noon has, a grey or a brown one
+/// too, and still brighter than the night's.
+#[test]
+fn the_dusk_sky_is_blue_over_any_room() {
+    for sky in [
+        [0.533; 3],
+        [0.43, 0.62, 0.9],
+        [0.6, 0.65, 0.6],
+        [0.8, 0.6, 0.5],
+    ] {
+        let env = Environment {
+            sky_color: Fp3(sky),
+            ..room(50.0)
+        };
+        let blueness = |e: &Environment| {
+            let c = linear(e.sky_color.0);
+            c.z / luminance(c)
+        };
+        let dusk = environment_at(&env, 18.2).env;
+        let night = environment_at(&env, 0.0).env;
+        // A grey's is 1, a clear noon's about 2.3.
+        assert!(blueness(&dusk) > 1.6, "{sky:?}: {}", blueness(&dusk));
+        assert!(luminance(linear(dusk.sky_color.0)) > luminance(linear(night.sky_color.0)));
     }
 }
 

@@ -299,6 +299,32 @@ fn banner_image(banner: Option<&WorldBanner>) -> Image {
     image
 }
 
+/// sRGB bytes to linear light and back by table: asked of the curve itself, a
+/// texel at a time, a sign's picture took 40 ms (#2084).
+struct Tones {
+    /// The light of each byte.
+    light: [f32; 256],
+    /// The light from which on a byte is one more than the entry's place.
+    steps: [f32; 255],
+}
+
+impl Tones {
+    fn byte(&self, light: f32) -> u8 {
+        self.steps.partition_point(|step| *step <= light) as u8
+    }
+}
+
+fn tones() -> &'static Tones {
+    static TONES: std::sync::OnceLock<Tones> = std::sync::OnceLock::new();
+    TONES.get_or_init(|| {
+        let light = |tone: f32| LinearRgba::from(Srgba::rgb(tone / 255.0, 0.0, 0.0)).red;
+        Tones {
+            light: std::array::from_fn(|byte| light(byte as f32)),
+            steps: std::array::from_fn(|byte| light(byte as f32 + 0.5)),
+        }
+    })
+}
+
 /// `rgba`, straight-alpha sRGB bytes `width` by `height`, followed by every
 /// level of its mip chain, each half the last's size a side and at least a
 /// texel - and how many levels that is, its own included. Each texel of a
@@ -306,7 +332,8 @@ fn banner_image(banner: Option<&WorldBanner>) -> Image {
 /// is one texel, three at the end of an odd side, so none is left out -
 /// averaged in linear light and weighted by how much each covers, so a
 /// cut-away texel neither darkens nor tints the cloth beside it.
-fn mipped(rgba: &[u8], width: u32, height: u32) -> (Vec<u8>, u32) {
+pub(crate) fn mipped(rgba: &[u8], width: u32, height: u32) -> (Vec<u8>, u32) {
+    let tones = tones();
     let mut data = rgba.to_vec();
     // Each texel premultiplied, in linear light.
     let mut level: Vec<[f32; 4]> = rgba
@@ -314,9 +341,9 @@ fn mipped(rgba: &[u8], width: u32, height: u32) -> (Vec<u8>, u32) {
         .0
         .iter()
         .map(|&[r, g, b, a]| {
-            let linear = LinearRgba::from(Srgba::rgba_u8(r, g, b, a));
-            let a = linear.alpha;
-            [linear.red * a, linear.green * a, linear.blue * a, a]
+            let a = f32::from(a) / 255.0;
+            let light = |byte: u8| tones.light[usize::from(byte)] * a;
+            [light(r), light(g), light(b), a]
         })
         .collect();
     let (mut w, mut h, mut levels) = (width.max(1), height.max(1), 1);
@@ -342,12 +369,8 @@ fn mipped(rgba: &[u8], width: u32, height: u32) -> (Vec<u8>, u32) {
             })
             .collect();
         for &[r, g, b, a] in &next {
-            let straight = if a > 0.0 {
-                LinearRgba::new(r / a, g / a, b / a, a)
-            } else {
-                LinearRgba::new(0.0, 0.0, 0.0, 0.0)
-            };
-            data.extend(Srgba::from(straight).to_u8_array());
+            let byte = |light: f32| if a > 0.0 { tones.byte(light / a) } else { 0 };
+            data.extend([byte(r), byte(g), byte(b), (a * 255.0).round() as u8]);
         }
         (level, w, h) = (next, next_w, next_h);
         levels += 1;
@@ -583,6 +606,21 @@ mod tests {
             shared_raster(None).as_slice(),
             "its own level first"
         );
+    }
+
+    /// The tables say what the curve does, to the byte.
+    #[test]
+    fn the_tone_tables_are_the_curve() {
+        for byte in 0..=255_u8 {
+            let light = LinearRgba::from(Srgba::rgba_u8(byte, 0, 0, 255)).red;
+            assert_eq!(tones().light[usize::from(byte)], light, "{byte}");
+            assert_eq!(tones().byte(light), byte);
+        }
+        for part in 0..=9973 {
+            let light = part as f32 / 9973.0;
+            let curve = Srgba::from(LinearRgba::rgb(light, 0.0, 0.0)).to_u8_array()[0];
+            assert!(tones().byte(light).abs_diff(curve) <= 1, "{light}");
+        }
     }
 
     /// #1796: a level averages the texels under it in linear light, each by

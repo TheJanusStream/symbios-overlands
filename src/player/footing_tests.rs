@@ -12,7 +12,7 @@ use crate::state::{TravelPhase, TravelingTo};
 use symbios_avatar::WingedFamily;
 use symbios_avatar::plan::Family;
 
-fn person() -> AvatarRecord {
+pub(super) fn person() -> AvatarRecord {
     let mut record = AvatarRecord::default_for_did("did:plc:footing-bench");
     record.locomotion = LocomotionConfig::Humanoid(Box::default());
     record
@@ -417,6 +417,83 @@ fn a_flight_of_steps_is_walked_up_and_down() {
         "not walked as steps:\n{}",
         wrong.join("\n")
     );
+}
+
+/// A flight of `count` steps between two tall walls 2 m apart, a landing behind
+/// it, turned by `turn` about its mouth 1.5 m ahead of the body.
+fn stair_between_walls(bench: &mut WalkBench, rise: f32, run: f32, count: usize, turn: f32) {
+    let turned = Transform::from_xyz(0.0, 0.0, -1.5).with_rotation(Quat::from_rotation_y(turn));
+    let (long, top) = (run * count as f32 + 8.0, rise * count as f32);
+    for i in 0..count {
+        let high = rise * (i + 1) as f32 * 0.5;
+        let front = run * i as f32;
+        bench.block(
+            turned * Transform::from_xyz(0.0, high, -(front + long) * 0.5),
+            Vec3::new(1.2, high, (long - front) * 0.5),
+        );
+    }
+    let high = (top + 3.0) * 0.5;
+    for side in [-1.1, 1.1] {
+        bench.block(
+            turned * Transform::from_xyz(side, high, -long * 0.5),
+            Vec3::new(0.1, high, long * 0.5),
+        );
+    }
+    bench.step();
+}
+
+/// A stair is climbed at a slant too, along the wall beside it: a body that
+/// leans on the cheek goes on up.
+#[test]
+fn a_stair_is_climbed_along_its_side_wall() {
+    let mut stuck = Vec::new();
+    for (name, record) in [("person", person()), ("dog", beast_record(Family::Dog))] {
+        for (keys, pace) in [(WALK, "walking"), (RUN, "running")] {
+            for deg in [-45.0f32, -30.0, -15.0, 15.0, 30.0, 45.0] {
+                for (rise, run) in [(0.17, 0.29), (0.3, 0.4)] {
+                    let mut bench = WalkBench::standing(&record, 0.0, 0.0);
+                    stair_between_walls(&mut bench, rise, run, 8, deg.to_radians());
+                    let top = rise * 8.0;
+                    let mut up = Trace::take(&mut bench, keys, 0.5);
+                    while up.at.len() < 1000 && up.climbed() < top - 0.03 {
+                        up.add(&mut bench, keys);
+                    }
+                    let (rising, _) = up.vertical();
+                    if up.climbed() < top - 0.03 || rising >= DRAWN_WALKING {
+                        stuck.push(format!(
+                            "{name} {pace}, {rise} x {run} at {deg} deg: {} of {top} up, at {}, \
+                             rising {rising}",
+                            up.climbed(),
+                            bench.position()
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(stuck.is_empty(), "not climbed:\n{}", stuck.join("\n"));
+}
+
+/// And a plain wall at a slant lifts nobody.
+#[test]
+fn a_wall_at_a_slant_is_no_step() {
+    for (name, record) in [("person", person()), ("dog", beast_record(Family::Dog))] {
+        for keys in [WALK, RUN] {
+            for deg in [15.0f32, 45.0, 75.0] {
+                let mut bench = WalkBench::standing(&record, 0.0, 0.0);
+                bench.block(
+                    Transform::from_xyz(0.0, 1.5, -2.0)
+                        .with_rotation(Quat::from_rotation_y(deg.to_radians())),
+                    Vec3::new(20.0, 1.5, 0.1),
+                );
+                bench.step();
+                let along = Trace::take(&mut bench, keys, 4.0);
+                let start = along.at[0].y;
+                let most = along.at.iter().map(|at| at.y - start).fold(0.0, f32::max);
+                assert!(most < 0.02, "{name} at {deg} deg: rose {most}");
+            }
+        }
+    }
 }
 
 /// Off a drop deeper than a step a body falls, as it did.

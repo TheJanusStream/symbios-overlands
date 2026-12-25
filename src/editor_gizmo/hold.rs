@@ -121,14 +121,16 @@ impl Hold {
     }
 }
 
-/// A click with a thing in hand sets it down (#2083), and may not also be a
-/// pull at a handle of what is selected: that would put it back where it
-/// was as the button comes up.
+/// A click with a thing in hand sets it down (#2083), and one while a line
+/// is drawn makes a point (#2084). Neither may also be a pull at a handle of
+/// what is selected: that would put a moved thing back where it was as the
+/// button comes up.
 pub(super) fn note_hands(
     carrying: Res<crate::ui::inventory::PendingGeneratorDrop>,
+    laying: Res<super::lay::Laying>,
     mut hold: ResMut<Hold>,
 ) {
-    let busy = carrying.generator_name.is_some();
+    let busy = carrying.generator_name.is_some() || laying.is_drawing();
     if hold.busy != busy {
         hold.busy = busy;
     }
@@ -304,6 +306,7 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<Hold>()
             .init_resource::<crate::ui::inventory::PendingGeneratorDrop>()
+            .init_resource::<crate::editor_gizmo::lay::Laying>()
             .add_systems(Update, note_hands);
         app.world_mut()
             .resource_mut::<crate::ui::inventory::PendingGeneratorDrop>()

@@ -1956,6 +1956,7 @@ mod split_wire_tests {
                         y_cm: 0,
                     })
                     .collect(),
+                line: None,
             });
         record
     }

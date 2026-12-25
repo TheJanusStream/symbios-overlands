@@ -84,6 +84,19 @@ pub enum Request {
         #[serde(default)]
         inventory: bool,
     },
+    /// Lay `what` along `points` (#2084): a path painted on the ground, or
+    /// a row of a fence, a hedge, trees, lamps or anything `place` finds, as
+    /// one placement. With `again` in place of `what`, lay that row anew.
+    Lay {
+        #[serde(default)]
+        what: Option<String>,
+        #[serde(default)]
+        again: Option<usize>,
+        #[serde(default)]
+        points: Option<Vec<[f32; 2]>>,
+        #[serde(default)]
+        every: Option<f32>,
+    },
     /// Move the placement `index` to (`x`, `z`), keeping its height above
     /// the ground, and turn it to `yaw_deg` when given.
     Move {
@@ -477,6 +490,12 @@ pub enum EditRequest {
         yaw_deg: Option<f32>,
         inventory: bool,
     },
+    Lay {
+        what: Option<String>,
+        again: Option<usize>,
+        points: Option<Vec<[f32; 2]>>,
+        every: Option<f32>,
+    },
     Move {
         index: usize,
         copy: Option<usize>,
@@ -623,6 +642,17 @@ impl Request {
                 at,
                 yaw_deg,
                 inventory,
+            }),
+            Self::Lay {
+                what,
+                again,
+                points,
+                every,
+            } => edit(EditRequest::Lay {
+                what,
+                again,
+                points,
+                every,
             }),
             Self::Move {
                 index,
@@ -872,6 +902,18 @@ mod tests {
                 at: Some([1.5, -2.0]),
                 yaw_deg: None,
                 inventory: false
+            }
+        );
+        assert_eq!(
+            serde_json::from_str::<Request>(
+                r#"{"command":"lay","what":"fence","points":[[0,0],[4.5,-2]]}"#
+            )
+            .unwrap(),
+            Request::Lay {
+                what: Some("fence".into()),
+                again: None,
+                points: Some(vec![[0.0, 0.0], [4.5, -2.0]]),
+                every: None,
             }
         );
         assert_eq!(

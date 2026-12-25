@@ -63,6 +63,9 @@
 //! * [`gateway`]      - gateway destination picker (#748): walking into a
 //!   gateway zone lists the **room owner's** mutual follows, so a visitor
 //!   browses the owner's social neighbourhood rather than their own.
+//! * [`gateway_worlds`] - what that window lists (#2074): who really has a
+//!   world, and the front door's worlds below them.
+//! * [`gateway_word`] - the word over a gateway's arch (#2074).
 //! * [`settings`]     - the Settings window (#857): client-side
 //!   preferences (theme pick, remote-peer smoothing, …), kept per account
 //!   on this machine by [`crate::prefs`] (#1407).
@@ -101,9 +104,12 @@ pub mod chat;
 pub mod confirm;
 pub mod crosshair;
 pub mod diagnostics;
+pub mod drafts;
 pub mod editable;
 pub mod fonts;
 pub mod gateway;
+pub mod gateway_word;
+pub mod gateway_worlds;
 pub mod inventory;
 pub mod item_picture;
 pub mod layout;
@@ -114,6 +120,7 @@ pub mod modes;
 pub mod nametag;
 pub mod num;
 pub mod other_session;
+pub mod own_land;
 pub mod people;
 pub mod perf;
 pub mod photo;

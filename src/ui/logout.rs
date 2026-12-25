@@ -518,6 +518,8 @@ pub(crate) fn cleanup_on_logout(
     // so a `Failed` slot from the old session suppressed the new user's
     // first retry and a `Ready` one showed a list no fetch had run for.
     commands.insert_resource(crate::social::MutualsCache::default());
+    // Who has a world (#2074) ages by the same clock.
+    commands.insert_resource(crate::ui::gateway_worlds::KnownWorlds::default());
     // The signed-in owner's mute list (#1223 f292) is NOT reset here any
     // more (#1407). `prefs::follow_session_prefs` saves it to the departing
     // account on the first frame without a session and only then empties

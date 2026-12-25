@@ -116,6 +116,11 @@ const LISTED: &[(Shelf, &str, &[&str])] = &[
     ),
     (
         Shelf::Garden,
+        "Signs to write on",
+        &["signpost", "message_board", "paper_note"],
+    ),
+    (
+        Shelf::Garden,
         "Beds, pots and water",
         &[
             "garden_bed",

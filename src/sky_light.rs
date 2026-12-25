@@ -24,9 +24,12 @@
 //! the ground, a roof, most of what is on screen - is lit as Bevy's ambient
 //! light at the room's `ambient_brightness` lit it (Bevy's two paths light a
 //! matte surface differently; `config::lighting::sky_light` has the
-//! factors): rooms keep their level, walls and undersides gain their
-//! shape. The specular map is the sky
-//! at its own brightness, so a reflection is as bright as the sky it shows.
+//! factors), lifted where its shade needs it ([`shade_fill`], #2089): walls
+//! and undersides gain their shape. By day the lift has the colour of the
+//! light on open ground, so what the sun lights is not paled by it. The
+//! specular map is the sky at its colours' own brightness, not the brighter
+//! one it is drawn with by day (`crate::sky::sky_gain`): that one would shine
+//! on every shaded gloss.
 //! A sky-lit camera's own ambient light is turned off (`AmbientLight` on the
 //! camera, brightness 0); the global one stays for the item previews, which
 //! have no sky.
@@ -53,7 +56,8 @@ use bevy::{
     },
 };
 
-use crate::config::lighting::sky_light as cfg;
+use crate::config::lighting::{level, sky_light as cfg};
+use crate::drawn_environment::DrawnEnvironment;
 use crate::pds::Environment;
 
 /// Marker for a camera the sky lights. [`update_sky_light`] gives every one
@@ -278,9 +282,7 @@ fn cube_image(size: u32, mips: u32, data: Vec<u8>) -> Image {
 pub(crate) fn diffuse_texels(model: &SkyModel, ambient_brightness: f32) -> Vec<Vec3> {
     let coeffs = sky_sh(model);
     let up = luminance(diffuse_from_sh(&coeffs, Vec3::Y));
-    let target =
-        ambient_brightness.max(0.0) * Exposure::default().exposure() * cfg::BEVY_AMBIENT_DIFFUSE
-            / cfg::ENV_MAP_DIFFUSE;
+    let target = sky_on_ground(ambient_brightness);
     // A sky with no light to speak of has no hue to spread either: the
     // room's ambient level falls on every face alike.
     let flat = up < cfg::MIN_UP_LUMINANCE;
@@ -301,6 +303,67 @@ pub(crate) fn diffuse_texels(model: &SkyModel, ambient_brightness: f32) -> Vec<V
         }
     }
     texels
+}
+
+/// The light level ground takes from the room's sun, in the diffuse map's
+/// units: none from the moon or from under the horizon.
+fn sun_on_ground(drawn: &DrawnEnvironment) -> Vec3 {
+    let env = &drawn.env;
+    let [r, g, b] = env.sun_color.0;
+    let colour = Color::srgb(r, g, b).to_linear();
+    let level = env.sun_illuminance.0.max(0.0)
+        * drawn.key_altitude().to_radians().sin().max(0.0)
+        * (1.0 - drawn.moonlit())
+        * Exposure::default().exposure()
+        / (PI * cfg::ENV_MAP_DIFFUSE);
+    Vec3::new(colour.red, colour.green, colour.blue) * level
+}
+
+/// The light level ground takes from the sky at an ambient level, in the
+/// diffuse map's units.
+fn sky_on_ground(ambient_brightness: f32) -> f32 {
+    ambient_brightness.max(0.0) * Exposure::default().exposure() * cfg::BEVY_AMBIENT_DIFFUSE
+        / cfg::ENV_MAP_DIFFUSE
+}
+
+/// How far the sky's light on the land is lifted over the room's own level
+/// (#2089), from 1 to [`SHADE_FILL`](level::SHADE_FILL). By day as far as the
+/// shade needs: until it has its share of the sunlit ground's light
+/// ([`SHADE_SHARE`](level::SHADE_SHARE)) or is light enough on its own
+/// ([`SHADE_ENOUGH`](level::SHADE_ENOUGH)), so a room that is there already
+/// keeps its shadows as they were. All the way with the sun down, under the
+/// moon, and as far as a weather hides the sun: no shadow is there to keep.
+pub(crate) fn shade_fill(drawn: &DrawnEnvironment) -> f32 {
+    let ambient = drawn.env.ambient_brightness.0.max(1.0e-3);
+    let share = level::SHADE_SHARE / (1.0 - level::SHADE_SHARE);
+    let beside_the_sun = share * luminance(sun_on_ground(drawn)) / sky_on_ground(ambient);
+    let day = beside_the_sun
+        .min(level::SHADE_ENOUGH / ambient)
+        .clamp(1.0, level::SHADE_FILL);
+    let (low, high) = level::SHADE_FULL_DEG;
+    let whole = (1.0 - smoothstep(low, high, drawn.key_altitude()))
+        .max(drawn.moonlit())
+        .max(1.0 - crate::weather::sun_let_through(&drawn.weather))
+        .clamp(0.0, 1.0);
+    day + (level::SHADE_FILL - day) * whole
+}
+
+/// Lift a diffuse map's `texels` by [`shade_fill`], the added light turned
+/// from the sky's colour toward that of all the light on open ground
+/// ([`SHADE_HUE`](level::SHADE_HUE)).
+fn lift(texels: &mut [Vec3], drawn: &DrawnEnvironment) {
+    let added = shade_fill(drawn) - 1.0;
+    // The +Y face's middle texel faces straight up.
+    let size = cfg::DIFFUSE_SIZE as usize;
+    let ground = texels[2 * size * size + (size / 2) * size + size / 2] + sun_on_ground(drawn);
+    let hue = ground / luminance(ground).max(1.0e-6);
+    let (from, to) = level::SHADE_HUE_DEG;
+    let share = level::SHADE_HUE
+        * smoothstep(from, to, drawn.key_altitude())
+        * (1.0 - drawn.moonlit()).clamp(0.0, 1.0);
+    for texel in texels {
+        *texel += texel.lerp(hue * luminance(*texel), share) * added;
+    }
 }
 
 /// The specular map's levels, finest first: the sky at
@@ -350,11 +413,13 @@ pub(crate) fn specular_levels(model: &SkyModel) -> Vec<Vec<Vec<Vec3>>> {
     levels
 }
 
-/// The two cube images for a room's environment.
-fn sky_images(env: &Environment) -> (Image, Image) {
-    let model = SkyModel::from_environment(env);
+/// The two cube images for a room's environment as it is drawn.
+fn sky_images(drawn: &DrawnEnvironment) -> (Image, Image) {
+    let model = SkyModel::from_environment(&drawn.env);
+    let mut lit = diffuse_texels(&model, drawn.env.ambient_brightness.0);
+    lift(&mut lit, drawn);
     let mut diffuse = Vec::new();
-    for c in diffuse_texels(&model, env.ambient_brightness.0) {
+    for c in lit {
         push_texel(&mut diffuse, c);
     }
     let levels = specular_levels(&model);
@@ -374,14 +439,15 @@ fn sky_images(env: &Environment) -> (Image, Image) {
 
 /// Startup: the maps for an environment the record has not yet replaced.
 pub(crate) fn setup_sky_light(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
-    let (diffuse, specular) = sky_images(&Environment::default());
+    let (diffuse, specular) = sky_images(&DrawnEnvironment::default());
     commands.insert_resource(SkyLight {
         diffuse: images.add(diffuse),
         specular: images.add(specular),
     });
 }
 
-/// Rewrite the maps when the room's drawn sky or ambient level changes -
+/// Rewrite the maps when the room's drawn sky, its ambient level or the lift
+/// of its shade changes -
 /// the drawn environment (`crate::drawn_environment`) follows the record,
 /// the editor's preview lane frame by frame through a drag, a turning day's
 /// hour (#1677) and a changing weather (#1678) - and give every new
@@ -391,12 +457,12 @@ pub(crate) fn setup_sky_light(mut commands: Commands, mut images: ResMut<Assets<
 /// preview lane fires for a drag on any editor tab, and each rewrite makes
 /// two new textures ([`cube_image`] says why).
 pub(crate) fn update_sky_light(
-    drawn: Option<Res<crate::drawn_environment::DrawnEnvironment>>,
+    drawn: Option<Res<DrawnEnvironment>>,
     sky_light: Option<Res<SkyLight>>,
     mut images: ResMut<Assets<Image>>,
     cameras: Query<Entity, (With<SkyLit>, Without<EnvironmentMapLight>)>,
     mut commands: Commands,
-    mut built: Local<Option<(SkyModel, f32)>>,
+    mut built: Local<Option<(SkyModel, [f32; 3], Vec3)>>,
 ) {
     let Some(sky_light) = sky_light else {
         return;
@@ -404,13 +470,18 @@ pub(crate) fn update_sky_light(
     if let Some(drawn) = drawn
         && drawn.is_changed()
     {
-        let env = &drawn.env;
-        let wanted = (SkyModel::from_environment(env), env.ambient_brightness.0);
+        let ambient = drawn.env.ambient_brightness.0;
+        // The altitude for the lift's colour, the sun's light for both.
+        let wanted = (
+            SkyModel::from_environment(&drawn.env),
+            [ambient, shade_fill(&drawn), drawn.key_altitude()],
+            sun_on_ground(&drawn),
+        );
         if built.as_ref() == Some(&wanted) {
             return;
         }
         *built = Some(wanted);
-        let (diffuse, specular) = sky_images(env);
+        let (diffuse, specular) = sky_images(&drawn);
         if let Some(mut image) = images.get_mut(&sky_light.diffuse) {
             *image = diffuse;
         }
@@ -498,6 +569,93 @@ mod tests {
         );
     }
 
+    /// A room drawn at an hour of its day, its noon sun 55 degrees up.
+    fn at(lux: f32, ambient: f32, hour: f32) -> DrawnEnvironment {
+        let env = Environment {
+            sun_position: Fp3([0.0, 81.9, 57.4]),
+            sun_illuminance: Fp(lux),
+            ambient_brightness: Fp(ambient),
+            ..Environment::default()
+        };
+        let at = crate::time_of_day::environment_at(&env, hour);
+        DrawnEnvironment {
+            env: at.env,
+            hour: Some(hour),
+            moon: Some(at.moon),
+            ..Default::default()
+        }
+    }
+
+    /// By day the shade is lifted as far as it needs (#2089): not in a room
+    /// whose shade is light, beside its sun or on its own, all the way in a
+    /// dark one under a strong sun - and in every room at night and as far
+    /// as a weather hides the sun.
+    #[test]
+    fn the_shade_is_lifted_only_where_it_is_dark() {
+        assert_eq!(shade_fill(&at(15_000.0, 700.0, 12.0)), 1.0, "light enough");
+        assert_eq!(shade_fill(&at(2_000.0, 400.0, 12.0)), 1.0, "a weak sun's");
+        assert_eq!(shade_fill(&at(20_000.0, 150.0, 12.0)), level::SHADE_FILL);
+        let some = shade_fill(&at(15_000.0, 400.0, 12.0));
+        assert!((some - level::SHADE_ENOUGH / 400.0).abs() < 1e-3, "{some}");
+        for ambient in [150.0, 400.0, 700.0] {
+            let night = shade_fill(&at(15_000.0, ambient, 0.0));
+            assert_eq!(night, level::SHADE_FILL, "{ambient}");
+        }
+        let mut storm = at(15_000.0, 700.0, 12.0);
+        storm.weather.overcast = 1.0;
+        storm.weather.storm = 1.0;
+        storm.env = crate::weather::environment_in(&storm.env, &storm.weather);
+        assert!(shade_fill(&storm) > 2.0, "{}", shade_fill(&storm));
+    }
+
+    /// The lift passes from the day's to the night's with no jump: from one
+    /// minute of the day to the next the shade's light moves by a level or so
+    /// of 255 at most, whatever the room, and its colour with it. (Unlifted
+    /// it moves by up to 0.018 in a minute of dusk.)
+    #[test]
+    fn the_shades_light_never_jumps_over_the_day() {
+        for (lux, ambient) in [(20_000.0, 150.0), (15_000.0, 400.0), (3_000.0, 700.0)] {
+            let up = |minute: u32| {
+                let drawn = at(lux, ambient, (minute % 1440) as f32 / 60.0);
+                let model = SkyModel::from_environment(&drawn.env);
+                let mut texels = diffuse_texels(&model, drawn.env.ambient_brightness.0);
+                lift(&mut texels, &drawn);
+                let size = cfg::DIFFUSE_SIZE as usize;
+                texels[2 * size * size + (size / 2) * size + size / 2]
+            };
+            let mut last = up(0);
+            for minute in 1..=1440 {
+                let now = up(minute);
+                let moved = (now - last).abs().max_element() / luminance(last);
+                assert!(moved < 0.04, "{lux} lux, {ambient}: {minute} min, {moved}");
+                last = now;
+            }
+        }
+    }
+
+    /// The lift leaves the colour of sunlit ground nearly as it was: warm
+    /// ground stays warm, where a sky-blue lift paled it.
+    #[test]
+    fn the_lift_does_not_pale_what_the_sun_lights() {
+        let mut drawn = at(15_000.0, 260.0, 16.0);
+        drawn.env.sky_color = Fp3([0.35, 0.55, 0.9]);
+        let model = SkyModel::from_environment(&drawn.env);
+        let own = diffuse_texels(&model, drawn.env.ambient_brightness.0);
+        let mut lifted = own.clone();
+        lift(&mut lifted, &drawn);
+        let size = cfg::DIFFUSE_SIZE as usize;
+        let up = 2 * size * size + (size / 2) * size + size / 2;
+        let sun = sun_on_ground(&drawn);
+        let warmth = |light: Vec3| light.x / light.z;
+        assert!(shade_fill(&drawn) > 1.3);
+        let blue = own[up] * shade_fill(&drawn) + sun;
+        assert!(warmth(lifted[up] + sun) > warmth(own[up] + sun) * 0.95);
+        assert!(
+            warmth(blue) < warmth(own[up] + sun) * 0.85,
+            "the test sees it"
+        );
+    }
+
     /// The model is the sky shader's: overhead the sky colour hazed by the
     /// optical depth straight up, at the horizon the fogged horizon, and
     /// below it the ground's share.
@@ -543,7 +701,7 @@ mod tests {
     /// carry the usage (see [`cube_image`]).
     #[test]
     fn the_maps_are_never_rewritten_in_place() {
-        let (diffuse, specular) = sky_images(&Environment::default());
+        let (diffuse, specular) = sky_images(&DrawnEnvironment::default());
         for image in [&diffuse, &specular] {
             assert!(
                 !image
@@ -565,9 +723,9 @@ mod tests {
     /// chain after the last one's.
     #[test]
     fn each_face_starts_where_layer_major_puts_it() {
-        let env = Environment::default();
-        let (_, specular) = sky_images(&env);
-        let levels = specular_levels(&SkyModel::from_environment(&env));
+        let drawn = DrawnEnvironment::default();
+        let (_, specular) = sky_images(&drawn);
+        let levels = specular_levels(&SkyModel::from_environment(&drawn.env));
         let s = cfg::SPECULAR_SIZE;
         let per_face: usize = (0..levels.len() as u32)
             .map(|m| ((s >> m) * (s >> m)) as usize)
@@ -585,7 +743,7 @@ mod tests {
     /// mip chain for the specular map, eight bytes a texel.
     #[test]
     fn the_images_hold_what_their_descriptors_say() {
-        let (diffuse, specular) = sky_images(&Environment::default());
+        let (diffuse, specular) = sky_images(&DrawnEnvironment::default());
         let d = cfg::DIFFUSE_SIZE as usize;
         assert_eq!(diffuse.data.as_ref().map(Vec::len), Some(6 * d * d * 8));
         let s = cfg::SPECULAR_SIZE;

@@ -543,6 +543,11 @@ mod sweep {
             1,
         ),
         ("src/ui/unsaved_guard.rs", "spawn_room_publish_task(", 1),
+        // The kept drafts (#2082) read which way somebody leaves; no control.
+        // Their Save button and their question are the game's: the daemon
+        // keeps no drafts and so never draws either.
+        ("src/ui/drafts/mod.rs", "GuardedAction::Logout", 1),
+        ("src/ui/drafts/mod.rs", "GuardedAction::PortalTravel", 1),
         // The answer to a held-back save (#2068): a dialog the daemon never
         // draws. The agent's is `agent save --keep-mine` or `--take-theirs`.
         ("src/ui/save_question.rs", "spawn_publish_avatar_task(", 1),
@@ -561,6 +566,9 @@ mod sweep {
         ("src/ui/photo.rs", ".copy(", 2),
         ("src/ui/photo.rs", "save_photo(", 2),
         ("src/ui/photo.rs", "download_bytes(", 1),
+        // The card in somebody's first own land (#2079): a card and no
+        // window, so the agent neither reads nor works it.
+        ("src/ui/own_land.rs", ".copy(", 1),
         // The login screen: never the agent's.
         ("src/ui/login/begin.rs", "webbrowser::open", 1),
         ("src/ui/login/mod.rs", ".copy(", 1),

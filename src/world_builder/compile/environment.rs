@@ -138,7 +138,6 @@ pub(crate) fn apply_environment_state(
     ambient_light.color = sky_ambient_color(own_sky, [own_fog[0], own_fog[1], own_fog[2]]);
 
     let Fp3(sky_c) = env.sky_color;
-    let Fp4(fog_c) = env.fog_color;
     for mut grade in grading.iter_mut() {
         apply_grade(env, &mut grade);
     }
@@ -149,7 +148,10 @@ pub(crate) fn apply_environment_state(
     // the clouds and the water take the same. A time of day knows which
     // light is the key (#1677): a low sun is a dim light under a darkening
     // sky, which the sky alone reads as the moon.
-    let mut sky = crate::sky::sky_uniforms(env);
+    // Both at the light of the hour (#2089), which every shader that takes
+    // them - Bevy's own fog on the land among them - follows.
+    let mut sky = crate::sky::drawn_sky(env);
+    let fog_now = crate::sky::drawn_fog(env);
     if let Some(moon) = drawn.moon {
         sky.look.y = moon;
     }
@@ -166,7 +168,7 @@ pub(crate) fn apply_environment_state(
     let Fp3(ext_c) = env.fog_extinction;
     let Fp3(in_c) = env.fog_inscattering;
     for mut dfog in fog.iter_mut() {
-        dfog.color = Color::srgba(fog_c[0], fog_c[1], fog_c[2], fog_c[3]);
+        dfog.color = Color::linear_rgba(fog_now.x, fog_now.y, fog_now.z, fog_now.w);
         dfog.directional_light_color =
             Color::srgba(fog_sun_c[0], fog_sun_c[1], fog_sun_c[2], fog_sun_c[3]);
         dfog.directional_light_exponent = env.fog_sun_exponent.0;

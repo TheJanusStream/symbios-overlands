@@ -47,7 +47,7 @@ use cli::{Cli, Command};
 use control::protocol::Request;
 use lifecycle::{list_accounts, run_daemon, run_login, start_daemon};
 use requests::{
-    JsonRecord, ask, catalogue, detach, drive, face, follow, gift, load, look, move_placement,
+    JsonRecord, ask, catalogue, detach, drive, face, follow, gift, lay, load, look, move_placement,
     place, placements, play, record_json, remove, save, travel, ui, walk_to, watch_events,
 };
 
@@ -85,6 +85,7 @@ fn execute(command: Command) -> Result<ExitCode, String> {
         Command::Placements(args) => placements(args),
         Command::Catalogue(args) => catalogue(args),
         Command::Place(args) => place(args),
+        Command::Lay(args) => lay(args),
         Command::Move(args) => move_placement(args),
         Command::Remove(args) => remove(args),
         Command::Detach(args) => detach(args),

@@ -40,7 +40,8 @@ use crate::state::{CurrentRoomDid, LiveRoomRecord, RemotePeer};
 pub const GOOD_HOUR: f32 = 10.5;
 
 /// The lowest a standing hour's sun may stand for its light to be good
-/// (degrees): the golden hour's lowest (`seeded_defaults::room::hour`).
+/// (degrees): under the golden hour's lowest, 7
+/// (`seeded_defaults::room::hour`), so every golden hour is a good one.
 const GOOD_SUN_DEG: f32 = 4.0;
 
 /// How long a day takes while the light of an unsaved land runs on to the

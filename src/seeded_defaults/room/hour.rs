@@ -77,12 +77,13 @@ impl Mood {
     /// sits where the engine's fades put the look: the golden hour inside
     /// the horizon's glow over a sun still lit, the blue hour where the sun
     /// has faded and the moon not yet risen, night past the moon's fade
-    /// (`config::lighting::time_of_day`).
+    /// (`config::lighting::time_of_day`). Under seven degrees a hill or a
+    /// tree puts the whole of the first view in its shade (#2089).
     pub fn sun_altitude_deg(self) -> (f32, f32) {
         match self {
             Mood::Day => (32.0, 50.0),
             Mood::Low => (14.0, 24.0),
-            Mood::Golden => (4.0, 9.0),
+            Mood::Golden => (7.0, 12.0),
             Mood::Blue => (-2.5, -0.5),
             Mood::Night => (-28.0, -16.0),
         }

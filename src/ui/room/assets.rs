@@ -225,6 +225,7 @@ fn reference_as_sign_source(reference: &SovereignAssetReference) -> Option<SignS
         },
         SovereignAssetReference::DidPfp { did } => SignSource::DidPfp { did: did.clone() },
         SovereignAssetReference::WorldBanner => SignSource::WorldBanner,
+        SovereignAssetReference::Text(words) => SignSource::Text(words.clone()),
         SovereignAssetReference::Unknown => return None,
     })
 }

@@ -772,6 +772,11 @@ struct EditorArgs {
     /// on an 853x480 screen with every glyph half again as tall.
     #[arg(long)]
     editor_ui_scale: Option<f32>,
+    /// With `--editor`: keep unsaved changes in this folder as the game keeps
+    /// them beside its preferences (#2082), and ask about what an earlier run
+    /// left there. Without it none are kept.
+    #[arg(long)]
+    editor_drafts: Option<std::path::PathBuf>,
     /// With `--editor`: seed a window's rect the way a prefs file restores
     /// one, `<window>=x,y,w,h` in frame pixels, the window by its layout key
     /// (`world_editor`, `catalogue`, `inventory`, ...). Repeat the flag per
@@ -1788,11 +1793,12 @@ pub fn run() {
             || (args.edit.editor_tab.is_none()
                 && args.edit.editor_select.is_none()
                 && args.edit.editor_ui_scale.is_none()
+                && args.edit.editor_drafts.is_none()
                 && args.edit.editor_window.is_empty()
                 && args.edit.editor_script.is_none()
                 && !args.walk.editor_avatar),
-        "--editor-tab, --editor-select, --editor-ui-scale, --editor-window, --editor-script and \
-         --editor-avatar need --editor"
+        "--editor-tab, --editor-select, --editor-ui-scale, --editor-drafts, --editor-window, \
+         --editor-script and --editor-avatar need --editor"
     );
     assert!(
         !args.walk.editor_avatar || args.edit.editor_tab.is_none(),
@@ -1879,6 +1885,7 @@ pub fn run() {
                     .unwrap_or_default(),
                 select: args.edit.editor_select.clone(),
                 ui_scale: args.edit.editor_ui_scale,
+                drafts: args.edit.editor_drafts.clone(),
                 windows: args
                     .edit
                     .editor_window

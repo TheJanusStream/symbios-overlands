@@ -843,6 +843,10 @@ pub struct LocalSettings {
     /// three settings above, never a change of them. Off holds them as they
     /// are, whatever the frames do.
     pub ease_off: bool,
+    /// The card in this account's first own land (#2079, `ui::own_land`):
+    /// whether it is still to come, stands, or was put away for good, and
+    /// what is ticked off on it.
+    pub own_land_card: crate::ui::own_land::OwnLandCard,
 }
 
 /// How much of a room's authored contact effects a visitor accepts
@@ -941,6 +945,7 @@ impl Default for LocalSettings {
             grass_quality: None,
             sun_shadows: crate::detail::SunShadows::default(),
             ease_off: true,
+            own_land_card: crate::ui::own_land::OwnLandCard::default(),
         }
     }
 }

@@ -115,7 +115,7 @@ pub(super) fn draw_generator_sign(
 }
 
 /// Source-variant picker for a Sign generator. Combo box selects the
-/// variant (URL / atproto_blob / did_pfp); the per-variant payload
+/// variant (words / URL / atproto_blob / did_pfp); the per-variant payload
 /// fields render below. Switching variants reseeds the payload from the
 /// previous variant where possible (e.g. URL → did_pfp keeps the URL
 /// in the URL field if the user switches back) - implemented by
@@ -140,6 +140,7 @@ pub(super) fn draw_sign_source(
         SignSource::AtprotoBlob { .. } => "ATProto blob",
         SignSource::DidPfp { .. } => "DID profile picture",
         SignSource::WorldBanner => super::super::widgets::WORLD_BANNER,
+        SignSource::Text(_) => super::super::words::WORDS,
         SignSource::Unknown => "Unknown",
     };
 
@@ -148,6 +149,15 @@ pub(super) fn draw_sign_source(
         egui::ComboBox::from_id_salt(format!("{}_sign_source", salt))
             .selected_text(current)
             .show_ui(ui, |ui| {
+                // Not for a particle's picture (`status`): words on a spark.
+                let words = super::super::words::WORDS;
+                if !status
+                    && ui.selectable_label(current == words, words).clicked()
+                    && !matches!(source, SignSource::Text(_))
+                {
+                    *source = SignSource::Text(Default::default());
+                    *dirty = true;
+                }
                 if ui.selectable_label(current == "URL", "URL").clicked()
                     && !matches!(source, SignSource::Url { .. })
                 {
@@ -257,6 +267,9 @@ pub(super) fn draw_sign_source(
         }
         SignSource::WorldBanner => {
             ui.weak(super::super::widgets::WORLD_BANNER_NOTE);
+        }
+        SignSource::Text(words) => {
+            *dirty |= super::super::words::draw_words(ui, words, (salt, "sign"));
         }
         SignSource::Unknown => {
             super::super::widgets::unrecognised_value_line(ui, "source", None);

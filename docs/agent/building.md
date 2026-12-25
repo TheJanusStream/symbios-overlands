@@ -43,6 +43,10 @@ A placement can be bigger or smaller than its item: `A room set
 ([region.md](region.md) has the details). `A placements` shows `size`
 where it is not 1.
 
+A path, a fence, a hedge, a row of trees or lamps: `A lay fence --points "0,0
+12,0 12,-8"` lays one thing through those points ([region.md](region.md),
+"Laid along a line").
+
 Many catalogue pieces at once are a script's job: `render --catalogue <slug>
 --dump` prints exactly the generator `A place` writes, so a script can set
 it in `/generators` once and write an absolute placement per piece (a yaw
@@ -53,9 +57,22 @@ way (session 956, `exports/eigen/b/fringe956.py`; [region.md](region.md),
 
 An unplaced generator is kept but drawn nowhere: a safe place to try JSON.
 
-A `sign` generator shows an IMAGE (a URL, an uploaded blob or a profile
-picture), never text: there is no way to write words into a world, so a
-welcome or a direction has to be said by the place itself - a glowing
+Words go on a `sign` generator: its `source` is
+`{"$type": "network.symbios.sign.text", "text": "Welcome", "face": "plain",
+"align": "center", "color": "#2b2118", "size": 100}`. Only `text` is needed:
+up to 200 characters, `\n` for a new line, twelve lines at most. `face` is
+`plain`, `light` or `typewriter`; `align` is `left`, `center` or `right`;
+`size` is percent of the largest letters that fit the panel, so words never
+run off it - shorter text is larger text. An opaque sign paints its
+`base_color` behind the letters; one with `alpha_mode` Blend shows the
+letters alone, on whatever is behind it. Read back, the source is a
+`sign.url` starting `https://words.invalid/`: the same words in the form an
+older Overlands keeps when it saves (it shows the board bare). Edit the text
+after its `#`, or write the plain form again. The catalogue has three pieces
+ready: `signpost`, `message_board` and `paper_note`; each placed copy is an
+item of its own, so set the words in its generator. A sign's other sources
+are images (a URL, an uploaded blob or a profile picture). A sign is read
+from a few steps away, so let the place itself say what it can: a glowing
 thread to follow, a landmark in view.
 `A undo` takes it out again.
 

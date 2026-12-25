@@ -180,12 +180,9 @@ fn shelter_the_volume(
 pub(crate) fn uniforms(env: &Environment, now: &WeatherNow) -> PrecipitationUniforms {
     let [x, z] = env.cloud_wind_dir.0;
     let wind = Vec2::new(x, z).normalize_or_zero() * env.cloud_speed.0.max(0.0);
-    let linear = |c: [f32; 3]| {
-        let l = Color::srgb(c[0], c[1], c[2]).to_linear();
-        Vec3::new(l.red, l.green, l.blue)
-    };
-    let fog = env.fog_color.0;
-    let light = (linear(env.sky_color.0) + linear([fog[0], fog[1], fog[2]])) * 0.5;
+    // The sky's light as it is drawn (#2089), so rain by day shows against it.
+    let sky = crate::sky::drawn_sky(env).zenith.truncate();
+    let light = (sky + crate::sky::drawn_fog(env).truncate()) * 0.5;
     PrecipitationUniforms {
         fall: Vec4::new(now.rain, now.snow, wind.x, wind.y),
         light: light.extend(now.storm),

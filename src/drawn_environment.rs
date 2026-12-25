@@ -46,6 +46,24 @@ pub struct DrawnEnvironment {
 }
 
 impl DrawnEnvironment {
+    /// Whether the key light is the moon (1) or the sun (0): as told
+    /// ([`Self::moon`]), or as the sky reads it off the light.
+    pub(crate) fn moonlit(&self) -> f32 {
+        self.moon
+            .unwrap_or_else(|| crate::sky::sky_uniforms(&self.env).look.y)
+    }
+
+    /// The key light's altitude, degrees; one with no direction stands
+    /// overhead.
+    pub(crate) fn key_altitude(&self) -> f32 {
+        let toward = Vec3::from_array(self.env.sun_position.0).normalize_or_zero();
+        if toward == Vec3::ZERO {
+            90.0
+        } else {
+            toward.y.clamp(-1.0, 1.0).asin().to_degrees()
+        }
+    }
+
     /// How far the lights that show from dusk to dawn are on (#1782), 0 by
     /// day to 1 in the dark: all on while the key light is the moon - what
     /// the hour says, or what the sky reads off the room (`crate::sky`) -
@@ -53,15 +71,8 @@ impl DrawnEnvironment {
     /// ([`LIGHTS_DEG`](crate::config::lighting::time_of_day::LIGHTS_DEG)).
     /// A key light with no direction stands overhead.
     pub fn lights(&self) -> f32 {
-        let moon = self
-            .moon
-            .unwrap_or_else(|| crate::sky::sky_uniforms(&self.env).look.y);
-        let toward = Vec3::from_array(self.env.sun_position.0).normalize_or_zero();
-        let altitude = if toward == Vec3::ZERO {
-            90.0
-        } else {
-            toward.y.clamp(-1.0, 1.0).asin().to_degrees()
-        };
+        let moon = self.moonlit();
+        let altitude = self.key_altitude();
         let (on, off) = day_cfg::LIGHTS_DEG;
         let t = ((altitude - on) / (off - on)).clamp(0.0, 1.0);
         // With the moon the key light, its altitude is the moon's.

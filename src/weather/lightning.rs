@@ -421,7 +421,7 @@ fn flash_lightning(
         lightning.flash = flash;
     }
     let added = Vec3::from_array(cfg::FLASH_SKY) * flash;
-    let base = crate::sky::sky_uniforms(&drawn.env).zenith;
+    let base = crate::sky::drawn_sky(&drawn.env).zenith;
     let zenith = (base.truncate() + added).extend(flash);
     for handle in &sky_box {
         if skies
@@ -468,14 +468,10 @@ fn flash_lightning(
     } else {
         0.0
     };
-    let [r, g, b, a] = drawn.env.fog_color.0;
-    let fog = Color::srgba(r, g, b, a).to_linear();
-    let fog = Color::LinearRgba(LinearRgba::new(
-        fog.red + added.x,
-        fog.green + added.y,
-        fog.blue + added.z,
-        fog.alpha,
-    ));
+    // The very colour `apply_environment_state` writes, or the haze would
+    // jump as a flash goes out.
+    let fog = crate::sky::drawn_fog(&drawn.env);
+    let fog = Color::linear_rgba(fog.x + added.x, fog.y + added.y, fog.z + added.z, fog.w);
     let ev100 = Exposure::default().ev100 - stops;
     for (camera, exposure, haze) in &mut cameras {
         // `try_`: a camera despawned before the commands land is no fault

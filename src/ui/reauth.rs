@@ -28,10 +28,10 @@
 //! Authorization is a full-page redirect on the web build
 //! (`oauth::wasm::navigate_to`), so the tab - and with it every unsaved
 //! edit - is gone the moment the flow starts. The in-place install is
-//! therefore native-only in effect, and the modal says so rather than
-//! offering a recovery it cannot deliver. Persisting the dirty records
-//! across that redirect would fix it and is a larger piece of work than
-//! this door: see the note left on #1214.
+//! therefore native-only in effect. What the redirect takes along comes back
+//! by the drafts ([`crate::ui::drafts`], #2082): they are written before the
+//! page goes, and offered to the same account when it has signed in again.
+//! Only where the browser keeps nothing does the modal say that it is lost.
 
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
@@ -117,19 +117,27 @@ impl ReauthInFlight<'_, '_> {
     }
 }
 
-/// The one sentence naming what the browser build cannot preserve.
+/// What signing in again does to the unsaved work, and whether that is a
+/// loss. `None` where it does nothing at all.
 ///
 /// Kept beside the flow rather than at the button, so the modal body and
 /// the confirm label cannot end up describing different outcomes.
-pub fn redirect_cost() -> Option<&'static str> {
-    if cfg!(target_arch = "wasm32") {
-        Some(
+fn redirect_cost(kept: bool) -> Option<(&'static str, bool)> {
+    if !cfg!(target_arch = "wasm32") {
+        None
+    } else if kept {
+        Some((
+            "Signing in reloads this page. Your unsaved changes are kept in this \
+             browser, and you are asked about them when you are back.",
+            false,
+        ))
+    } else {
+        Some((
             "Signing in reloads this page, and unsaved edits are lost with it. \
              Nothing else on this screen can save them either - the session that \
              would have written them is gone.",
-        )
-    } else {
-        None
+            true,
+        ))
     }
 }
 
@@ -147,6 +155,7 @@ pub fn reauth_modal(
     room_did: Option<Res<CurrentRoomDid>>,
     oauth_client: Option<Res<crate::oauth::OauthClientRes>>,
     in_flight: ReauthInFlight,
+    drafts: Option<Res<crate::ui::drafts::Drafts>>,
 ) {
     if expired.dismissed {
         return;
@@ -157,6 +166,9 @@ pub fn reauth_modal(
     let waiting = in_flight.any();
     let mut begin = false;
     let mut dismiss = false;
+    let cost = redirect_cost(drafts.as_deref().is_some_and(|drafts| drafts.keeps()));
+    // The page goes with the click, so the drafts have to be down first.
+    let writing = cost.is_some() && drafts.is_some_and(|drafts| !drafts.all_kept());
 
     crate::ui::confirm::note_modal_open(ctx);
     let modal = egui::Modal::new(egui::Id::new("session-expired")).show(ctx, |ui| {
@@ -168,9 +180,13 @@ pub fn reauth_modal(
              be saved until you sign in again.",
             expired.handle
         ));
-        if let Some(cost) = redirect_cost() {
+        if let Some((cost, loses)) = cost {
             ui.add_space(4.0);
-            ui.colored_label(th.status.warn, cost);
+            if loses {
+                ui.colored_label(th.status.warn, cost);
+            } else {
+                ui.label(cost);
+            }
         } else {
             ui.add_space(4.0);
             ui.label("Your unsaved edits stay exactly as they are while you do.");
@@ -185,13 +201,14 @@ pub fn reauth_modal(
             return;
         }
         ui.horizontal(|ui| {
-            let label = if redirect_cost().is_some() {
+            let label = if cost.is_some() {
                 "Sign in again (reloads the page)"
             } else {
                 "Sign in again"
             };
             begin = ui
-                .button(label)
+                .add_enabled(!writing, egui::Button::new(label))
+                .on_disabled_hover_text("Writing your changes down first")
                 .on_hover_text(format!(
                     "Opens your browser to sign in as @{} again",
                     expired.handle
@@ -537,18 +554,23 @@ mod tests {
     }
 
     /// The web build cannot keep the page across an authorization redirect,
-    /// so the modal must not promise that unsaved edits survive it. One
-    /// sentence, read by both the body and the button label.
+    /// so the modal must not promise that unsaved edits survive it - unless
+    /// they are kept (#2082). One answer, read by both the body and the
+    /// button label.
     #[test]
     fn the_web_build_says_what_the_redirect_costs() {
-        let cost = redirect_cost();
-        if cfg!(target_arch = "wasm32") {
-            assert!(cost.expect("wasm names the cost").contains("lost"));
-        } else {
-            assert!(
-                cost.is_none(),
-                "native keeps the process, so there is no cost to name"
-            );
+        for kept in [false, true] {
+            let cost = redirect_cost(kept);
+            if cfg!(target_arch = "wasm32") {
+                let (says, loses) = cost.expect("wasm names the cost");
+                assert_eq!(says.contains("lost"), !kept);
+                assert_eq!(loses, !kept);
+            } else {
+                assert!(
+                    cost.is_none(),
+                    "native keeps the process, so there is no cost to name"
+                );
+            }
         }
     }
 }

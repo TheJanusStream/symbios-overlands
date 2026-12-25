@@ -18,8 +18,9 @@ use bevy::prelude::*;
 use crate::pds::{AlphaModeKind, Fp2, SignSource, SovereignMaterialSettings};
 
 use super::compile::SpawnCtx;
-use super::image_cache::{SamplerFilter, request_blob_image_filtered};
+use super::image_cache::{PaintInto, SamplerFilter, request_blob_image_filtered};
 use super::material::{rough_reflectance, sovereign_uv_transform};
+use super::words::{Board, request_words};
 
 /// Spawn a Sign entity: a textured plane with the StandardMaterial
 /// toggles surfaced by the [`GeneratorKind::Sign`](crate::pds::GeneratorKind::Sign) variant. Returns the
@@ -52,13 +53,20 @@ pub(super) fn spawn_sign_entity(
     // request is a no-op for `SignSource::Unknown` and for sources with
     // empty required fields, so a freshly-defaulted Sign with no URL set
     // yet simply renders flat-coloured until the user fills in a source.
-    request_blob_image_filtered(
-        ctx.commands,
-        ctx.blob_image_cache,
-        super::image_cache::PaintInto::Standard(ctx.std_materials, &material_handle),
-        source,
-        SamplerFilter::from_record(texture_filter),
-    );
+    let into = PaintInto::Standard(ctx.std_materials, &material_handle);
+    if let SignSource::Text(words) = source {
+        // Words are drawn for the board they stand on (#2084).
+        let board = board_of(material_settings, alpha_mode);
+        request_words(ctx.blob_image_cache, into, words, board, size.0);
+    } else {
+        request_blob_image_filtered(
+            ctx.commands,
+            ctx.blob_image_cache,
+            into,
+            source,
+            SamplerFilter::from_record(texture_filter),
+        );
+    }
 
     let mut cmd = ctx.commands.spawn((
         Mesh3d(mesh_handle.clone()),
@@ -74,8 +82,19 @@ pub(super) fn spawn_sign_entity(
     sign
 }
 
+/// What the words of a sign stand on: a sign that is see-through shows the
+/// letters alone, any other its own colour behind them.
+fn board_of(settings: &SovereignMaterialSettings, alpha_mode: &AlphaModeKind) -> Board {
+    match alpha_mode {
+        AlphaModeKind::Mask { .. } | AlphaModeKind::Blend => Board::Clear,
+        AlphaModeKind::Opaque | AlphaModeKind::Unknown => {
+            Board::Painted(settings.base_color.0.map(|c| (c * 255.0).round() as u8))
+        }
+    }
+}
+
 /// Build the textured-plane mesh for a Sign: a 4-vertex quad lying in the
-/// local XZ plane (Y-up normal) whose UVs span `0..1` exactly once.
+/// local XZ plane, facing -Y, whose UVs span `0..1` exactly once.
 ///
 /// Geometry only - the UV window used to be baked into these four vertices
 /// (#964 moved it onto the material), which meant re-meshing to pan an image
@@ -89,7 +108,10 @@ fn build_sign_mesh(size: &Fp2) -> Mesh {
         [half_x, 0.0, half_z],
         [-half_x, 0.0, half_z],
     ];
-    let normals: Vec<[f32; 3]> = vec![[0.0, 1.0, 0.0]; 4];
+    // Toward whoever reads it: the wound front is -Y (below). They pointed up
+    // until #2084, which nothing showed on an unlit picture, but a lit panel
+    // took its light from behind - a note in the sun was grey.
+    let normals: Vec<[f32; 3]> = vec![[0.0, -1.0, 0.0]; 4];
 
     // U runs along local **−X**, V along local +Z, spanning the image once -
     // the `Fit` convention every alpha card wants, and the identity the
@@ -97,10 +119,8 @@ fn build_sign_mesh(size: &Fp2) -> Mesh {
     //
     // The `−X` is the fix for #976, and it is forced by this quad's winding.
     // The index order below makes the **−Y** side the front face (the
-    // right-hand normal of `0,1,2` is `−Y`, whatever the `+Y` normal
-    // attribute says - and with `unlit` signs, which is what a profile
-    // picture wants, only the winding is observable). Stand such a quad up to
-    // face a viewer and you need a transform taking `−Y → −Z`, `V+ → down`
+    // right-hand normal of `0,1,2` is `−Y`). Stand such a quad up to face a
+    // viewer and you need a transform taking `−Y → −Z`, `V+ → down`
     // and `U+ → the viewer's right`; with `U+` on `+X` those three demand a
     // determinant of −1, which no rotation has. The panel could be turned to
     // face front, or drawn the right way up, or drawn unmirrored - never all
@@ -117,8 +137,10 @@ fn build_sign_mesh(size: &Fp2) -> Mesh {
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
+    // No tangents. A sign has no normal map to need them, and a mesh that has
+    // them without one keeps its front's light on its back: Bevy turns the
+    // normal of a back face only where there are none (#2084).
     mesh.insert_indices(indices);
-    super::tangents::generate(&mut mesh);
     mesh
 }
 
@@ -212,11 +234,8 @@ mod tests {
     /// #976: the quad's wound front face is `−Y`, and the standing rotation
     /// the catalogue uses puts it on `−Z` - facing whoever the prop faces.
     ///
-    /// The normal *attribute* says `+Y` and disagrees; that is harmless for
-    /// the unlit panels a profile picture wants, and this test exists so the
-    /// discrepancy is recorded rather than rediscovered. Fixing the attribute
-    /// instead of the UVs would flip which side of every existing sign is
-    /// visible, so the winding is the thing held still here.
+    /// The normals say the same (#2084), so a lit panel takes its light from
+    /// the side it is read on.
     #[test]
     fn the_wound_front_face_is_negative_y() {
         let mesh = build_sign_mesh(&PdsFp2([2.0, 2.0]));
@@ -235,6 +254,16 @@ mod tests {
             (n - Vec3::NEG_Y).length() < 1e-5,
             "wound front is {n:?}, not −Y - the catalogue's standing rotation \
              assumes −Y and would turn every owner panel away from the viewer"
+        );
+        let Some(VertexAttributeValues::Float32x3(normals)) =
+            mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+        else {
+            panic!("no normals")
+        };
+        assert!(normals.iter().all(|n| Vec3::from_array(*n) == Vec3::NEG_Y));
+        assert!(
+            mesh.attribute(Mesh::ATTRIBUTE_TANGENT).is_none(),
+            "a panel seen from both sides would be lit alike on both"
         );
     }
 

@@ -857,6 +857,9 @@ pub(super) fn apply_humanoid_walk(
                 any_input = true;
             }
             let mut desired = desired.normalize_or_zero() * walk_speed;
+            if let Some(footing) = footing.as_deref_mut() {
+                footing.asked(desired, lin_vel.0, dt);
+            }
 
             // Exclude self + every sensor so a gateway veil / portal never
             // counts as ground, for the walk or for the jump check (#813) -
@@ -880,6 +883,12 @@ pub(super) fn apply_humanoid_walk(
                 }
                 under
             });
+
+            // A gateway's window is open (#2074): up to its pane and no
+            // further, and any other way as ever.
+            if let Some(held) = ground.gateway.as_deref().and_then(|held| held.0) {
+                desired = held.hold(chassis_pos, p.capsule_radius.0, desired);
+            }
 
             let current_h = Vec3::new(lin_vel.0.x, 0.0, lin_vel.0.z);
             // The record's approach held to the ramp (#1323). Land and

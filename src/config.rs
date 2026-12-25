@@ -104,6 +104,58 @@ pub(crate) mod lighting {
         pub const STARS_CLOUD_DIMMING: f32 = 0.8;
     }
 
+    /// The level of the light (#2089): how bright the sky, the haze and the
+    /// shade are drawn against the sunlit ground. Drawn only - no record
+    /// holds any of it, so every room, saved or seeded, is lit by it.
+    pub mod level {
+        /// How much brighter than its colours a day's sky is drawn, and with
+        /// it the clouds' share of its light, the haze and what the water
+        /// mirrors. The colours stop at 1, sunlit ground does not: through
+        /// the tone curve a white sky came out at 205 of 255 beside snow at
+        /// 238, and every clear day looked overcast. The sky light
+        /// (`crate::sky_light`) keeps the colours as they are, or the shade
+        /// would brighten by as much and its shape be lost.
+        pub const SKY_GAIN: f32 = 1.65;
+        /// The gain fades in between these luminances of the sky overhead
+        /// (linear): none at night, so the stars, the moon and the lamps
+        /// keep their dark, part of it at dusk and under a storm.
+        pub const SKY_GAIN_LUMINANCE: (f32, f32) = (0.04, 0.25);
+        /// By day the horizon is at least this much brighter than the sky
+        /// overhead: a clear sky is brightest at its foot, where the eye
+        /// looks through the most lit air. A room's fog hides what is behind
+        /// it sooner than it brings its own light in, so many a horizon came
+        /// out darker than the sky - a dark band over the land's edge.
+        pub const HORIZON_SHARE: f32 = 1.15;
+        /// How far the haze is lifted for it at most: a room whose fog was
+        /// meant dark keeps a darker one.
+        pub const HORIZON_LIFT_MAX: f32 = 2.0;
+        /// The most the sky's light on the land is lifted over the room's
+        /// `ambient_brightness`, which is what fills the shade
+        /// (`crate::sky_light::shade_fill`): all of it at dusk and at night,
+        /// where nothing else lights the land. By day a room is lifted only
+        /// as far as its shade needs, or its shadows go.
+        pub const SHADE_FILL: f32 = 2.6;
+        /// By day the shade is lifted until level ground in it has this share
+        /// of the light of the ground beside it in the sun. Much past it a
+        /// weak sun's shadows fade: at a third, paving in the sun and in the
+        /// shade nearly merged.
+        pub const SHADE_SHARE: f32 = 0.22;
+        /// Or until the sky's light is as strong as an `ambient_brightness`
+        /// of this, whichever comes first: there a dark wall shows its
+        /// boards, and more only turns the dark parts milky.
+        pub const SHADE_ENOUGH: f32 = 600.0;
+        /// The day's rule passes into the whole lift as the sun sinks from
+        /// the second altitude to the first (degrees).
+        pub const SHADE_FULL_DEG: (f32, f32) = (2.0, 17.0);
+        /// How far the lift takes the colour of all the light on open ground,
+        /// sun and sky together, in place of the sky's alone: at 1 it leaves
+        /// a sunlit colour's hue as it is. A blue lift paled warm sand.
+        pub const SHADE_HUE: f32 = 0.85;
+        /// That colour comes in over these altitudes of the sun: a dusk's
+        /// shade is the sky's blue.
+        pub const SHADE_HUE_DEG: (f32, f32) = (4.0, 9.0);
+    }
+
     /// Time of day (#1677): how a room's noon light becomes the light of
     /// its other hours (`crate::time_of_day`). Angles are the sun's
     /// altitude above the horizon, in degrees.
@@ -112,13 +164,22 @@ pub(crate) mod lighting {
         /// blue scatters most, so the sun reddens as it sinks and its light
         /// crosses more air.
         pub const EXTINCTION: [f32; 3] = [0.08, 0.14, 0.30];
+        /// How much of that dimming is drawn, as a power of the share that
+        /// comes through: 1 is the air's own, 0 none. An eye opens as the
+        /// light goes, and this is that, at the camera's one exposure (as
+        /// [`MOON_SHARE`] is by night): at 5 degrees the sun keeps about
+        /// half of noon's light in place of a quarter (#2089).
+        pub const DIMMING: f32 = 0.45;
+        /// How much of the reddening, the same way: more than the air's own,
+        /// for the shade's fill pales a low sun's gold.
+        pub const REDDENING: f32 = 1.4;
         /// The sun's light fades in over these altitudes, from none to all.
         pub const SUN_FADE_DEG: (f32, f32) = (-4.0, 6.0);
         /// The lights that show from dusk to dawn (#1782, a lit room behind
         /// a window): all on with the sun under the first altitude, out over
-        /// the second. A golden hour's low sun (4 to 9 degrees) has some on,
+        /// the second. A golden hour's low sun (7 to 12 degrees) has some on,
         /// a blue hour's nearly all.
-        pub const LIGHTS_DEG: (f32, f32) = (-2.0, 10.0);
+        pub const LIGHTS_DEG: (f32, f32) = (-2.0, 14.0);
         /// The moon's fades out over these sun altitudes, from all to none:
         /// clear of the sun's, so the key light passes from one to the other
         /// where neither gives any, and the moon's disc brightens in rather
@@ -128,8 +189,8 @@ pub(crate) mod lighting {
         /// these bounds (lux) and never above the noon sun's own. An eye
         /// adapts to the night; the compressed range is that adaptation, at
         /// the camera's one exposure.
-        pub const MOON_SHARE: f32 = 0.07;
-        pub const MOON_LUX: (f32, f32) = (400.0, 2_000.0);
+        pub const MOON_SHARE: f32 = 0.09;
+        pub const MOON_LUX: (f32, f32) = (800.0, 2_000.0);
         /// The moon's colour (sRGB): a cool silver.
         pub const MOON_COLOR: [f32; 3] = [0.78, 0.86, 1.0];
         /// The sky's light goes from night's to day's over these altitudes.
@@ -139,22 +200,35 @@ pub(crate) mod lighting {
         /// altitude up. The horizon dims with the rest: it is what the water
         /// reflects at a glance and what far land hazes into, and a horizon
         /// kept at noon's brightness over a dimmed land paints both pale.
-        pub const LOW_SKY_SHARE: f32 = 0.45;
-        pub const LOW_SKY_FULL_DEG: f32 = 40.0;
+        pub const LOW_SKY_SHARE: f32 = 0.65;
+        pub const LOW_SKY_FULL_DEG: f32 = 25.0;
         /// Night's sky and horizon: this share of noon's (linear), with this
         /// dark blue (linear) beneath - dark enough that the stars come out.
         pub const NIGHT_SHARE: f32 = 0.05;
-        pub const NIGHT_SKY: [f32; 3] = [0.003, 0.006, 0.022];
+        pub const NIGHT_SKY: [f32; 3] = [0.0072, 0.0144, 0.0528];
+        /// The blue hour (#2089): round sunset the sky overhead goes toward
+        /// this blue (linear), which is there whatever the room's noon - the
+        /// high air still in the sun - and the horizon, a little brighter
+        /// (`TWILIGHT_HORIZON`), less far, so it keeps its glow. It comes in
+        /// over the first pair of altitudes and goes over the second. A noon
+        /// sky darkened alone is brown-black.
+        pub const TWILIGHT: [f32; 3] = [0.05, 0.10, 0.26];
+        pub const TWILIGHT_SHARE: f32 = 0.6;
+        pub const TWILIGHT_HORIZON: f32 = 1.4;
+        pub const TWILIGHT_HORIZON_SHARE: f32 = 0.3;
+        pub const TWILIGHT_RISE_DEG: (f32, f32) = (-12.0, -5.0);
+        pub const TWILIGHT_FADE_DEG: (f32, f32) = (-1.0, 6.0);
         /// The horizon's glow round sunrise and sunset: it rises over the
         /// first pair of altitudes and fades over the second.
         pub const GLOW_RISE_DEG: (f32, f32) = (-8.0, -1.0);
-        pub const GLOW_FADE_DEG: (f32, f32) = (3.0, 18.0);
+        pub const GLOW_FADE_DEG: (f32, f32) = (6.0, 22.0);
         /// How far the glow warms the horizon toward the low sun's colour.
-        pub const GLOW_SHARE: f32 = 0.55;
+        pub const GLOW_SHARE: f32 = 0.65;
         /// The ambient light: this share of noon's at night, all of noon's
-        /// from the second altitude, rising over the pair.
-        pub const NIGHT_AMBIENT_SHARE: f32 = 0.25;
-        pub const AMBIENT_FADE_DEG: (f32, f32) = (-10.0, 20.0);
+        /// from the second altitude, rising over the pair. It goes later than
+        /// the sun does, so a dusk with neither sun nor moon has light.
+        pub const NIGHT_AMBIENT_SHARE: f32 = 0.36;
+        pub const AMBIENT_FADE_DEG: (f32, f32) = (-14.0, 32.0);
         /// How far a turning day's hour moves before the room's light is
         /// drawn anew: a minute of its day, a quarter degree of the sun's
         /// arc. Each new drawing rebuilds the sky light's maps. The shortest

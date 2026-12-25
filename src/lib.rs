@@ -99,6 +99,7 @@ pub mod play;
 pub mod player;
 pub mod prefs;
 pub mod protocol;
+pub(crate) mod record_cut;
 pub mod seeded_defaults;
 pub mod shadow_reach;
 pub mod sky;
@@ -483,6 +484,7 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
         // the hover link between a People row and the body it names.
         .init_resource::<ui::nametag::PeerNametags>()
         .init_resource::<ui::nametag::PeerFocus>()
+        .init_resource::<ui::gateway_word::GatewayWords>()
         .init_resource::<boot_params::ClipboardQueue>()
         .init_resource::<world_builder::grammar_diag::GrammarDiagnostics>()
         .init_resource::<ui::catalogue::CatalogueBrowser>()
@@ -579,6 +581,7 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
             PostUpdate,
             (
                 ui::nametag::measure_peer_nametags,
+                ui::gateway_word::measure_gateway_words,
                 // Not over a photo (#1972): the box names nobody, but it is
                 // the interface's, and a stale hover would frame a body.
                 ui::nametag::draw_focused_peer_highlight.run_if(not(ui::photo::photo_hides_ui)),
@@ -817,7 +820,10 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 // TopBottomPanel is what `ctx.available_rect()` clips the
                 // tags to; before `people_ui`, so a tag hovered this frame
                 // highlights its roster row in the same frame.
-                ui::nametag::peer_nametags_ui,
+                (
+                    ui::nametag::peer_nametags_ui,
+                    ui::gateway_word::gateway_words_ui,
+                ),
                 ui::diagnostics::diagnostics_ui,
                 // A window `panel_refusal` refuses does not run (#1968): a
                 // guest's Chat, People, Avatar and Inventory stay off screen
@@ -846,10 +852,17 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 // running after the toolbar carves the top strip.
                 ui::travel::travel_overlay_ui,
                 ui::travel::portal_prompt_ui,
-                // The world's name and banner as a visitor arrives (#1783).
-                ui::world_title::world_title_ui,
-                // The first minute's small lines, at the bottom (#2075).
-                ui::arrival::arrival_line_ui,
+                (
+                    // The world's name and banner as a visitor arrives
+                    // (#1783).
+                    ui::world_title::world_title_ui,
+                    // The first minute's small lines, at the bottom (#2075).
+                    ui::arrival::arrival_line_ui,
+                    // The card in somebody's first own land (#2079), at the
+                    // side.
+                    ui::own_land::own_land_ui,
+                )
+                    .chain(),
                 // The photo in hand (#1973), in its window, while previewing.
                 ui::photo::photo_preview_ui.run_if(ui::photo::photo_previewing),
                 // Mouse look's crosshair (#1754), on the Foreground order.
@@ -919,6 +932,18 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
             Update,
             ui::gateway::poll_gateway_destination.run_if(in_state(AppState::InGame)),
         )
+        // Who among the people a gateway lists has a world of their own
+        // (#2074): asked for the rows on screen, a few at a time.
+        .init_resource::<ui::gateway_worlds::KnownWorlds>()
+        .add_systems(
+            Update,
+            (
+                ui::gateway_worlds::hear_who_has_a_world,
+                ui::gateway_worlds::ask_who_has_a_world,
+            )
+                .chain()
+                .run_if(in_state(AppState::InGame)),
+        )
         // The editors' Referenced-clip auditions (#1330 A8): started,
         // replaced and stopped from the marks the last egui pass left. Not
         // state-gated, so a voice never outlives the editor that started it.
@@ -960,6 +985,9 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 .run_if(resource_exists::<state::SaveQuestions>)
                 .run_if(not(resource_exists::<ui::people::OffersAnsweredElsewhere>)),
         )
+        // Unsaved work kept on this machine, and the question about it on
+        // coming back (#2082).
+        .add_plugins(ui::drafts::DraftsPlugin::default())
         // Global keyboard shortcuts (#836): Esc back-out ladder,
         // Enter-to-chat, Ctrl+S publish, Ctrl+Z/Ctrl+Shift+Z undo (#864).
         // Update (not the egui pass) so the ladder's state checks land
@@ -977,7 +1005,8 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 .run_if(in_state(AppState::InGame)),
         )
         // The first minute (#2075): what the visitor has done, for the
-        // arrival's lines, and `?` for the Controls sheet.
+        // arrival's lines, and `?` for the Controls sheet; and what has been
+        // ticked off on the first own land's card (#2079).
         .init_resource::<ui::arrival::ArrivalLines>()
         .add_systems(
             Update,
@@ -985,6 +1014,7 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 ui::arrival::notice_what_is_done,
                 ui::arrival::help_key,
                 ui::arrival::mirror_visit_light,
+                ui::own_land::follow_own_land,
             )
                 .run_if(in_state(AppState::InGame)),
         )
@@ -1018,8 +1048,10 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
             ui::modes::movement_mode_ui.in_set(ui::photo::InGameUi),
         )
         // Gateway destination picker (#748): the zone watcher opens/closes
-        // the picker from the player's sensor overlap, the window renders
+        // the picker from where the player is and where they are going, and
+        // holds their walk at the pane meanwhile (#2074); the window renders
         // only while the picker resource is present.
+        .init_resource::<world_builder::gateway::HeldAtGateway>()
         .add_systems(
             Update,
             ui::gateway::watch_gateway_zone.run_if(in_state(AppState::InGame)),
@@ -1030,9 +1062,9 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 .in_set(ui::photo::InGameUi)
                 .run_if(resource_exists::<ui::gateway::GatewayPicker>),
         )
-        // Re-open chip while standing in a dismissed gateway zone (#842):
+        // Re-open chip near a gateway whose picker was closed (#842):
         // `GatewayDismissed` exists exactly between "picker closed" and
-        // "walked out of the zone".
+        // "walked several metres off".
         .add_systems(
             EguiPrimaryContextPass,
             ui::gateway::gateway_reopen_chip_ui

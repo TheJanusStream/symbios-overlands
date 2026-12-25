@@ -144,6 +144,10 @@ pub enum Command {
     /// inventory thing, or a catalogue entry. Everyone there sees it at
     /// once; it stays only once saved.
     Place(PlaceArgs),
+    /// Lay something along a line on the ground of the agent's own world: a
+    /// path, a fence, a hedge, trees, lamps, or a row of anything `place`
+    /// finds. It is one thing, whose points `lay --again` moves.
+    Lay(LayArgs),
     /// Move something placed in the agent's own world to another point,
     /// keeping its height above the ground - or one copy of an instance set,
     /// named `N.c`.
@@ -492,6 +496,33 @@ pub struct PlaceArgs {
     /// already holds.
     #[arg(long)]
     pub inventory: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct LayArgs {
+    #[command(flatten)]
+    pub account: AccountArg,
+    /// What to lay: `path`, `fence`, `hedge`, `trees` or `lamps`; one kind
+    /// of these by its name (`iron_fence`, `gas_lamp`); or anything `place`
+    /// takes, one beside the next.
+    #[arg(required_unless_present = "again", conflicts_with = "again")]
+    pub what: Option<String>,
+    /// The points it goes through, x and z in world metres: "0,0 12,0 12,-8".
+    #[arg(
+        long,
+        value_name = "X,Z X,Z ...",
+        allow_hyphen_values = true,
+        required_unless_present = "again"
+    )]
+    pub points: Option<String>,
+    /// How far apart they stand, in metres. A fence's panels and a hedge's
+    /// bushes always meet, and need none.
+    #[arg(long, value_name = "METRES")]
+    pub every: Option<f32>,
+    /// Lay the row at this placement anew, through other points or with
+    /// another distance, in place of laying a new one.
+    #[arg(long, value_name = "INDEX")]
+    pub again: Option<usize>,
 }
 
 /// A placement by the index `placements` gives it, or one copy of an
@@ -1306,6 +1337,23 @@ mod tests {
         };
         assert_eq!(place.slug, "Cat Cottage");
         assert!(place.inventory);
+        let Command::Lay(laid) = parse(&[
+            "lay",
+            "fence",
+            "--points",
+            "-4,2 8,2.5 8,-9",
+            "--every",
+            "3",
+        ])
+        .unwrap() else {
+            panic!("lay");
+        };
+        assert_eq!(laid.what.as_deref(), Some("fence"));
+        assert_eq!(laid.points.as_deref(), Some("-4,2 8,2.5 8,-9"));
+        assert_eq!((laid.every, laid.again), (Some(3.0), None));
+        assert!(parse(&["lay", "fence"]).is_err(), "through which points");
+        assert!(parse(&["lay", "--again", "3", "--every", "10"]).is_ok());
+        assert!(parse(&["lay", "fence", "--again", "3"]).is_err());
 
         let Command::Follow(follow) = parse(&["follow", "@friend", "--standing"]).unwrap() else {
             panic!("follow");

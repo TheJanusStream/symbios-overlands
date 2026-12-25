@@ -17,9 +17,10 @@
 //!   in the south, as it does north of the tropics, and anticlockwise under
 //!   one in the north, as south of them (#1731).
 //! * **Its light.** A lower sun's light crosses more air (the air mass), so
-//!   it is dimmer and redder: blue scatters most ([`EXTINCTION`]). Noon's
-//!   colour and level are the room's own, and every other hour's are noon's
-//!   times the air's change. Below the horizon the sun's light fades out
+//!   it is dimmer and redder: blue scatters most ([`EXTINCTION`]) - drawn
+//!   less dim than it is, as an eye that opens sees it ([`DIMMING`], #2089).
+//!   Noon's colour and level are the room's own, and every other hour's are
+//!   noon's times the air's change. Below the horizon the sun's light fades out
 //!   and then, opposite it, the moon's fades in: by night the key light is
 //!   the moon, at a small share of the noon sun ([`MOON_SHARE`]), the
 //!   adaptation of an eye to the night. The sky draws the key light's disc
@@ -28,8 +29,9 @@
 //!   red sun among them.
 //! * **The sky.** Overhead and at the horizon it darkens as the sun sinks
 //!   and goes to night's deep blue, dark enough for the stars; the horizon
-//!   takes a warm glow round sunrise and sunset; and the ambient light
-//!   falls to a quarter of a high noon's. The fog's glow toward the key
+//!   takes a warm glow round sunrise and sunset, the sky over it the blue
+//!   of the blue hour ([`TWILIGHT`], #2089); and the ambient light falls to
+//!   a third of a high noon's. The fog's glow toward the key
 //!   light stays the room's own: Bevy draws it in the light's colour and at
 //!   its level, so it reddens and dims with the sun and is the moon's by
 //!   night.
@@ -46,6 +48,8 @@
 //! meet others sees the common hour.
 //!
 //! [`EXTINCTION`]: crate::config::lighting::time_of_day::EXTINCTION
+//! [`DIMMING`]: crate::config::lighting::time_of_day::DIMMING
+//! [`TWILIGHT`]: crate::config::lighting::time_of_day::TWILIGHT
 //! [`HOUR_STEP`]: crate::config::lighting::time_of_day::HOUR_STEP
 //! [`MOON_SHARE`]: crate::config::lighting::time_of_day::MOON_SHARE
 
@@ -216,6 +220,10 @@ pub fn environment_at(env: &Environment, hour: f32) -> AtHour {
         smoothstep(cfg::GLOW_RISE_DEG.0, cfg::GLOW_RISE_DEG.1, a)
             * (1.0 - smoothstep(cfg::GLOW_FADE_DEG.0, cfg::GLOW_FADE_DEG.1, a))
     };
+    let twilight_at = |a: f32| {
+        smoothstep(cfg::TWILIGHT_RISE_DEG.0, cfg::TWILIGHT_RISE_DEG.1, a)
+            * (1.0 - smoothstep(cfg::TWILIGHT_FADE_DEG.0, cfg::TWILIGHT_FADE_DEG.1, a))
+    };
     let ambient_at = |a: f32| {
         cfg::NIGHT_AMBIENT_SHARE
             + (1.0 - cfg::NIGHT_AMBIENT_SHARE)
@@ -226,13 +234,16 @@ pub fn environment_at(env: &Environment, hour: f32) -> AtHour {
     let sky_day = (sky_up(altitude) / sky_up(noon_altitude)).min(1.0);
     let low = (sky_high(altitude) / sky_high(noon_altitude)).min(1.0);
     let glow = (glow_at(altitude) - glow_at(noon_altitude)).max(0.0);
+    let twilight = (twilight_at(altitude) - twilight_at(noon_altitude)).max(0.0);
     let ambient = (ambient_at(altitude) / ambient_at(noon_altitude)).min(1.0);
 
     // The air between the sun and the room now, against noon's.
     let noon_through = transmission(noon_altitude);
     let now_through = transmission(altitude);
-    let dimming = (luminance(now_through) / luminance(noon_through)).min(1.0);
-    let reddening = now_through / noon_through;
+    let dimming = (luminance(now_through) / luminance(noon_through))
+        .min(1.0)
+        .powf(cfg::DIMMING);
+    let reddening = (now_through / noon_through).powf(cfg::REDDENING);
     let sun_light = linear(env.sun_color.0);
 
     let mut out = env.clone();
@@ -274,6 +285,12 @@ pub fn environment_at(env: &Environment, hour: f32) -> AtHour {
     let horizon_now = (horizon * low).lerp(warm * low, cfg::GLOW_SHARE * glow);
     let sky_now = (sky * cfg::NIGHT_SHARE + night_blue).lerp(sky * low, sky_day);
     let horizon_now = (horizon * cfg::NIGHT_SHARE + night_blue).lerp(horizon_now, sky_day);
+    let blue = Vec3::from_array(cfg::TWILIGHT);
+    let sky_now = sky_now.lerp(blue, cfg::TWILIGHT_SHARE * twilight);
+    let horizon_now = horizon_now.lerp(
+        blue * cfg::TWILIGHT_HORIZON,
+        cfg::TWILIGHT_HORIZON_SHARE * twilight,
+    );
     out.sky_color = Fp3(srgb(sky_now));
     let [r, g, b] = srgb(horizon_now);
     out.fog_color = Fp4([r, g, b, env.fog_color.0[3]]);
