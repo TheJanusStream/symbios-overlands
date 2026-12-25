@@ -39,12 +39,15 @@
 //! * [`ramp`] - [`EmitterMaterialRamp`] + the quantised-fade builder.
 //! * [`atlas`] - shared quad mesh, the per-frame atlas-mesh cache, and
 //!   frame-index math.
+//! * [`fire`] - emitters drawn from flame books: standing flames, smoke
+//!   and embers.
 //! * [`spawn`] - emitter spawn helpers, the record→snapshot translator,
 //!   the per-frame emission system and per-particle spawn.
 //! * [`tick`] - emitter motion tracking, particle integration /
 //!   fade / collision / orientation, and end-of-life despawn.
 
 mod atlas;
+pub mod fire;
 mod ramp;
 mod spawn;
 mod tick;
@@ -121,6 +124,9 @@ pub struct ParticleEmitter {
     /// Already converted from the wire `SovereignTextureConfig` to the
     /// upstream native config at compile time.
     pub procedural_texture: Option<bevy_symbios_texture::TextureConfig>,
+    /// How it is drawn as a fire ([`fire`]); `None` draws every setting
+    /// above.
+    pub fire: Option<crate::pds::FireLook>,
 }
 
 /// An emitter of the default particle params, for a test outside this

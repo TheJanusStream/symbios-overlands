@@ -177,7 +177,7 @@ fn painting() -> Vec<Generator> {
         let t = i as f32 / 8.0;
         let sag = -0.95 * t * (1.0 - t);
         paint = paint.oval(
-            [Coat::Laurel, Coat::Cypress][i % 2],
+            [Coat::Leaf, Coat::DarkLeaf][i % 2],
             [-1.80 + 1.10 * t, 1.66 + sag, -0.056],
             [0.055, 0.085],
             0.024,

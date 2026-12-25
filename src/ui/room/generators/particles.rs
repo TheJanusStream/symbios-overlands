@@ -5,12 +5,13 @@
 use bevy_egui::egui;
 
 use crate::pds::{
-    AnimationFrameMode, EmitterShape, Fp, Fp3, ParticleBlendMode, ParticleParams, SignSource,
-    SimulationSpace, SovereignTextureConfig, TextureAtlas, TextureFilter,
+    AnimationFrameMode, EmitterShape, FireBookName, FireLook, Fp, Fp3, ParticleBlendMode,
+    ParticleParams, SignSource, SimulationSpace, SovereignTextureConfig, TextureAtlas,
+    TextureFilter,
 };
 
 use super::super::material::draw_texture_bridge_opts;
-use super::super::widgets::{color_picker_rgba, drag_u32, fp_slider};
+use super::super::widgets::{color_picker_rgba, drag_u32, fp_slider, linear_color_button};
 use super::sign::draw_sign_source;
 
 /// Editor for [`crate::pds::GeneratorKind::ParticleSystem`]. Groups the
@@ -61,7 +62,13 @@ pub(super) fn draw_generator_particles(
         frame_mode,
         texture_filter,
         procedural_texture,
+        fire,
     } = p;
+    egui::CollapsingHeader::new("Fire")
+        .id_salt(format!("{}_pe_fire", salt))
+        .default_open(fire.is_some())
+        .show(ui, |ui| draw_fire(ui, fire, salt, dirty));
+
     egui::CollapsingHeader::new("Emitter shape")
         .id_salt(format!("{}_pe_shape", salt))
         .default_open(false)
@@ -537,6 +544,99 @@ fn draw_blend_mode(ui: &mut egui::Ui, mode: &mut ParticleBlendMode, salt: &str, 
                 }
             });
     });
+}
+
+/// What a book is called on screen.
+fn fire_book_label(book: &FireBookName) -> &str {
+    match book {
+        FireBookName::Calm => "Candle flame",
+        FireBookName::Tongues => "Licking flames",
+        FireBookName::Sheet => "Roaring fire",
+        FireBookName::Jet => "Jet of flame",
+        FireBookName::Smoke => "Smoke",
+        FireBookName::Embers => "Embers",
+        FireBookName::Other(word) => word,
+    }
+}
+
+/// One of a fire's colours, which are linear light.
+fn fire_colour(ui: &mut egui::Ui, label: &str, value: &mut Fp3, dirty: &mut bool) {
+    ui.horizontal(|ui| {
+        ui.label(label);
+        linear_color_button(ui, value, dirty);
+    });
+}
+
+/// The settings of a fire drawn from the flame books ([`FireLook`]): on or
+/// off, which, and only the sliders that one is drawn by.
+fn draw_fire(ui: &mut egui::Ui, fire: &mut Option<Box<FireLook>>, salt: &str, dirty: &mut bool) {
+    let mut burns = fire.is_some();
+    if ui
+        .checkbox(&mut burns, "Draw as fire")
+        .on_hover_text(
+            "Moving flames, smoke or embers in place of this emitter's own \
+             dots. Its other settings are kept: people with an older version \
+             of the program still see those.",
+        )
+        .changed()
+    {
+        *fire = burns.then(Box::default);
+        *dirty = true;
+    }
+    let Some(look) = fire.as_deref_mut() else {
+        return;
+    };
+    ui.horizontal(|ui| {
+        ui.label("What burns:");
+        egui::ComboBox::from_id_salt(format!("{}_pe_fire_book", salt))
+            .selected_text(fire_book_label(&look.book))
+            .show_ui(ui, |ui| {
+                for book in FireBookName::KNOWN {
+                    let picked = look.book == book;
+                    if ui
+                        .selectable_label(picked, fire_book_label(&book))
+                        .clicked()
+                        && !picked
+                    {
+                        look.book = book;
+                        *dirty = true;
+                    }
+                }
+            });
+    });
+    if let FireBookName::Other(_) = look.book {
+        super::super::widgets::unrecognised_value_line(
+            ui,
+            "kind of fire",
+            Some("it is drawn by the settings below"),
+        );
+        return;
+    }
+    if look.book.stands() {
+        drag_u32(ui, "Flames", &mut look.count, 1, 8, dirty);
+        let [width, height] = &mut look.size.0;
+        for (label, side) in [("Width (m)", width), ("Height (m)", height)] {
+            let mut value = Fp(*side);
+            fp_slider(ui, label, &mut value, 0.01, 40.0, dirty);
+            *side = value.0;
+        }
+        fp_slider(ui, "Spread (m)", &mut look.spread, 0.0, 20.0, dirty);
+        fp_slider(ui, "Speed", &mut look.pace, 0.0, 4.0, dirty);
+    }
+    let brightness = if look.book == FireBookName::Smoke {
+        "Firelight on it"
+    } else {
+        "Brightness"
+    };
+    fp_slider(ui, brightness, &mut look.strength, 0.0, 8.0, dirty);
+    if look.book == FireBookName::Smoke {
+        fire_colour(ui, "Firelight colour", &mut look.body, dirty);
+        return;
+    }
+    fire_colour(ui, "Edge colour", &mut look.rim, dirty);
+    fire_colour(ui, "Flame colour", &mut look.body, dirty);
+    fire_colour(ui, "Hottest colour", &mut look.heart, dirty);
+    fp_slider(ui, "Hides what is behind", &mut look.cover, 0.0, 1.0, dirty);
 }
 
 /// Combo for [`SimulationSpace`].

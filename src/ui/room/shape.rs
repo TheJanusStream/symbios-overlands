@@ -11,7 +11,9 @@ use bevy_egui::egui;
 
 use crate::pds::{Fp3, SovereignMaterialSettings};
 
-use super::material::{draw_dusk_to_dawn_row, draw_texture_bridge, draw_uv_transform_rows};
+use super::material::{
+    draw_base_colour_row, draw_dusk_to_dawn_row, draw_material_texture, draw_uv_transform_rows,
+};
 use super::widgets::{color_picker, fp_slider, grammar_status_line, u64_row};
 
 /// A comma-separated list of terminal mesh ids (`I("...")` literals),
@@ -268,7 +270,7 @@ pub(super) fn draw_shape_forge(
                             to_remove = Some(name.clone());
                         }
                     });
-                    color_picker(ui, "Base colour", &mut m.base_color, dirty);
+                    draw_base_colour_row(ui, m, dirty);
                     color_picker(ui, "Emission", &mut m.emission_color, dirty);
                     fp_slider(
                         ui,
@@ -285,7 +287,7 @@ pub(super) fn draw_shape_forge(
                     draw_uv_transform_rows(ui, m, "m", dirty);
 
                     let salt = format!("shape_mat_{}", name);
-                    draw_texture_bridge(ui, &mut m.texture, &salt, dirty, assets);
+                    draw_material_texture(ui, m, &salt, dirty, assets);
                 });
             }
             if let Some(name) = to_remove {

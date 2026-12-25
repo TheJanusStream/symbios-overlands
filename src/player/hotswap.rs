@@ -470,17 +470,26 @@ pub(super) fn lift_player_above_new_ground(
     >,
     // The play kit's count of moves the body did not make itself (#1988).
     relocations: Option<ResMut<super::BodyRelocations>>,
+    // The piece of the standing ground somebody shaped, where one landed.
+    reshaped: Option<Res<crate::terrain::LastReshaped>>,
 ) {
     let Some(hm_res) = hm_res else {
         return;
     };
-    if !hm_res.is_added() {
+    if !hm_res.is_changed() {
         return;
     }
     let Ok((mut pos, mut lin_vel, mut ang_vel, lift, (throttle, flight))) = query.single_mut()
     else {
         return;
     };
+    // A hill raised in place lifts who stands where it rose, and nobody else:
+    // the rest of the ground is where it was, and so is a body rolling on it.
+    if !hm_res.is_added()
+        && reshaped.is_some_and(|moved| !moved.0.touches(Vec2::new(pos.x, pos.z), 0.0))
+    {
+        return;
+    }
     let clearance = live.as_deref().map_or(cfg::SPAWN_HEIGHT_OFFSET, |live| {
         super::preset::set_down_height(&live.0.locomotion)
     });
@@ -541,6 +550,52 @@ mod tests {
             });
         }
         body
+    }
+
+    /// Whoever stands where somebody raises a hill ends on top of it, and
+    /// whoever stands beside it - or hangs over it - is left alone.
+    #[test]
+    fn who_stands_where_a_hill_rises_ends_on_top_of_it() {
+        use crate::terrain::{FinishedHeightMap, GroundArea, LastReshaped};
+        let stand = |at: Vec3| {
+            let mut app = App::new();
+            app.insert_resource(FinishedHeightMap(
+                bevy_symbios_ground::HeightMap::new(65, 65, 2.0),
+                None,
+            ))
+            .add_systems(Update, lift_player_above_new_ground);
+            app.update();
+            let falls = LinearVelocity(Vec3::NEG_Y);
+            let body = app
+                .world_mut()
+                .spawn((LocalPlayer, Position(at), falls, AngularVelocity::ZERO))
+                .id();
+            {
+                let mut ground = app.world_mut().resource_mut::<FinishedHeightMap>();
+                for z in 0..65 {
+                    for x in 40..65 {
+                        ground.0.set(x, z, 12.0);
+                    }
+                }
+            }
+            app.insert_resource(LastReshaped(GroundArea {
+                lo: Vec2::new(14.0, -64.0),
+                hi: Vec2::splat(64.0),
+            }));
+            app.update();
+            let body = app.world().entity(body);
+            (
+                body.get::<Position>().expect("placed").0,
+                body.get::<LinearVelocity>().expect("moving").0,
+            )
+        };
+        let (on_top, still) = stand(Vec3::new(40.0, 1.0, 0.0));
+        assert_eq!((on_top.x, on_top.z, still), (40.0, 0.0, Vec3::ZERO));
+        assert!(on_top.y > 12.0 && on_top.y < 16.0, "{on_top}");
+        let beside = Vec3::new(-40.0, 0.2, 0.0);
+        assert_eq!(stand(beside), (beside, Vec3::NEG_Y), "not on that piece");
+        let above = Vec3::new(40.0, 40.0, 0.0);
+        assert_eq!(stand(above), (above, Vec3::NEG_Y), "in the air");
     }
 
     /// **A peer's seeded vehicle arrives lit** (#1924): its record crosses

@@ -140,6 +140,11 @@ pub struct SovereignTerrainConfig {
     /// The paths painted on the ground (#1779): none unless a seeded world
     /// routed them, or its owner kept them.
     pub paths: crate::pds::SovereignPathsConfig,
+
+    /// What somebody shaped into the ground by hand, in the order they did
+    /// it: laid over the generated land after its rain, see
+    /// [`land_shapes`](crate::pds::land_shapes).
+    pub shapes: Vec<crate::pds::LandShape>,
 }
 
 crate::pds::serde_util::impl_default_eliding_serialize!(SovereignTerrainConfig {
@@ -168,6 +173,7 @@ crate::pds::serde_util::impl_default_eliding_serialize!(SovereignTerrainConfig {
     material,
     grass,
     paths,
+    shapes,
 });
 
 impl SovereignTerrainConfig {
@@ -207,6 +213,27 @@ impl SovereignTerrainConfig {
             paths: crate::pds::SovereignPathsConfig::default(),
             ..self.land()
         }
+    }
+
+    /// This terrain as it was before anybody shaped it: the land its own
+    /// numbers make. The streets and lots go on reading it, so a hill never
+    /// tears down a saved city, and what stands on the ground is keyed on
+    /// it, the shaped ground's landing saying itself what it moved.
+    pub fn unshaped(&self) -> SovereignTerrainConfig {
+        SovereignTerrainConfig {
+            shapes: Vec::new(),
+            ..self.clone()
+        }
+    }
+
+    /// Its shapes as the ground's builder takes them: those this build can
+    /// draw, in the world's X and Z.
+    pub fn engine_shapes(&self) -> Vec<gen_jobs::ground::Shape> {
+        self.shapes
+            .iter()
+            .filter_map(crate::pds::LandShape::piece)
+            .map(crate::pds::ShapedPiece::engine)
+            .collect()
     }
 
     /// How far this terrain runs from its middle to its edge (m): half its
@@ -254,6 +281,8 @@ impl Default for SovereignTerrainConfig {
             grass: SovereignGrassConfig::default(),
 
             paths: crate::pds::SovereignPathsConfig::default(),
+
+            shapes: Vec::new(),
         }
     }
 }

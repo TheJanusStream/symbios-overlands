@@ -272,7 +272,7 @@ fn shrine(top: f32) -> Vec<Generator> {
     parts.extend(crest.of(&[Coat::Green, Coat::Teal, Coat::Green, Coat::Scarlet]));
     let hearth = [0.0, top - 0.02, PLATFORM_Z - 2.75];
     parts.extend(brazier(hearth, 1.25, Some(Lamp::Fire { over: 2.0 })));
-    parts.extend(blaze(hearth, 1.25, 0xCA05_E7A1));
+    parts.push(blaze(hearth, 1.25, 0xCA05_E7A1));
     parts
 }
 

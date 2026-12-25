@@ -54,6 +54,7 @@ fn sample_particles(
         frame_mode: AnimationFrameMode::Still,
         texture_filter: TextureFilter::Linear,
         procedural_texture: SovereignTextureConfig::None,
+        fire: None,
     })))
 }
 

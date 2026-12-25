@@ -226,6 +226,7 @@ pub(super) fn maybe_rebuild_roads(
     record: Res<LiveRoomRecord>,
     did: Option<Res<CurrentRoomDid>>,
     heightmap: Option<Res<FinishedHeightMap>>,
+    generated: Option<Res<super::GeneratedLand>>,
     mut state: ResMut<RoadRebuild>,
     mut stats: ResMut<super::RoadPanelStats>,
     time: Res<Time>,
@@ -252,12 +253,15 @@ pub(super) fn maybe_rebuild_roads(
         return;
     };
     let now = time.elapsed_secs_f64();
+    // Traced on the land as it was generated and laid over the ground as it
+    // was shaped: a hill moves no street, it lifts it.
+    let land = super::generated_land(&heightmap, generated.as_deref());
 
     // 1 - change detection arms (or cancels) the trailing debounce. A fresh
     // heightmap (initial load / terrain regen) always re-meshes, since the
     // draped geometry depends on the new surface.
     if heightmap.is_changed() || record.is_changed() {
-        let (_, want) = current_configs(&record.0, Some(&heightmap));
+        let (_, want) = current_configs(&record.0, Some(land));
         if heightmap.is_changed() || want != state.live {
             state.due = Some(now + ROAD_EDIT_DEBOUNCE_SECS);
         } else if state.building.is_none() {
@@ -272,7 +276,7 @@ pub(super) fn maybe_rebuild_roads(
     // folded in), or sweep synchronously when the network went away.
     if state.due.is_some_and(|d| now >= d) {
         state.due = None;
-        let (configs, want) = current_configs(&record.0, Some(&heightmap));
+        let (configs, want) = current_configs(&record.0, Some(land));
         if want != state.live || heightmap.is_changed() {
             if configs.is_empty() {
                 for e in &existing {
@@ -290,12 +294,16 @@ pub(super) fn maybe_rebuild_roads(
             } else {
                 // One task builds every network (#895) - the heightmap copy
                 // is shared and the swap stays atomic across districts.
-                let hm = copy_heightmap(&heightmap.0);
-                let water = crate::world_builder::compile::drawn_water(&record.0, Some(&heightmap));
+                let ground = copy_heightmap(&heightmap.0);
+                let hm = generated.as_deref().map(|land| copy_heightmap(&land.0.0));
+                let water = crate::world_builder::compile::drawn_water(&record.0, Some(land));
                 let task = bevy::tasks::AsyncComputeTaskPool::get().spawn(async move {
                     configs
                         .iter()
-                        .map(|c| crate::urban::build_road_geometry(&hm, c, &water))
+                        .map(|c| {
+                            let land = hm.as_ref().unwrap_or(&ground);
+                            crate::urban::build_road_geometry_over(land, &ground, c, &water)
+                        })
                         .collect::<Vec<_>>()
                 });
                 state.building = Some((want.unwrap_or_default(), task));

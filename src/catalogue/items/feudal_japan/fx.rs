@@ -15,6 +15,7 @@ use bevy_symbios_audio::{
     SineOsc, WhiteNoise,
 };
 
+use crate::catalogue::items::fx::fire::as_smoke;
 use crate::catalogue::items::fx::{Emitter, node, patch};
 use crate::pds::{
     EmitterShape, Fp, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig,
@@ -85,31 +86,33 @@ pub(super) fn incense_wisp(pos: [f32; 3], seed: u64) -> Generator {
 /// A lazy grey-blue column of hearth smoke rising and spreading - the
 /// farmhouse hearth venting through its roof.
 pub(super) fn hearth_smoke(pos: [f32; 3], seed: u64) -> Generator {
-    Emitter {
-        shape: EmitterShape::Cone {
-            half_angle: Fp(0.28),
-            height: Fp(0.4),
-        },
-        rate: 8.0,
-        burst: 0,
-        max: 70,
-        life: (2.5, 5.0),
-        speed: (0.4, 1.0),
-        gravity: -0.05,
-        accel: [0.1, 0.25, 0.0],
-        drag: 0.6,
-        size: (0.3, 1.4),
-        start_color: [0.62, 0.63, 0.66, 0.35],
-        end_color: [0.72, 0.73, 0.76, 0.0],
-        blend: ParticleBlendMode::Alpha,
-        sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
-            seed: (seed ^ 0x0057_0E00) as u32,
-            color_base: Fp3([0.70, 0.71, 0.74]),
-            color_shadow: Fp3([0.42, 0.43, 0.46]),
-            ..Default::default()
-        }),
-    }
-    .at(pos, seed)
+    as_smoke(
+        Emitter {
+            shape: EmitterShape::Cone {
+                half_angle: Fp(0.28),
+                height: Fp(0.4),
+            },
+            rate: 8.0,
+            burst: 0,
+            max: 70,
+            life: (2.5, 5.0),
+            speed: (0.4, 1.0),
+            gravity: -0.05,
+            accel: [0.1, 0.25, 0.0],
+            drag: 0.6,
+            size: (0.3, 1.4),
+            start_color: [0.62, 0.63, 0.66, 0.35],
+            end_color: [0.72, 0.73, 0.76, 0.0],
+            blend: ParticleBlendMode::Alpha,
+            sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
+                seed: (seed ^ 0x0057_0E00) as u32,
+                color_base: Fp3([0.70, 0.71, 0.74]),
+                color_shadow: Fp3([0.42, 0.43, 0.46]),
+                ..Default::default()
+            }),
+        }
+        .at(pos, seed),
+    )
 }
 
 // ---------------------------------------------------------------------------

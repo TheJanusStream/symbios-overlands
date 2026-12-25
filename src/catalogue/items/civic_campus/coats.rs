@@ -11,16 +11,17 @@
 //! A surface with a texture leaves its base colour white and lets the
 //! texture carry the colour, for a base colour multiplies its texture.
 
+use bevy_symbios_texture::foliage::FoliageConfig;
 use bevy_symbios_texture::metal::MetalStyle;
 
 use crate::catalogue::items::util::{
-    finish, glow, quarter_turn, textured, tile, tiles_per_metre, tint, window_card,
+    finish, glow, leafage, quarter_turn, textured, tile, tiles_per_metre, tint, window_card,
 };
 use crate::pds::{
     Fp, Fp3, Fp64, SovereignAshlarConfig, SovereignBrickConfig, SovereignBroadleafConfig,
     SovereignConcreteConfig, SovereignFabricConfig, SovereignMaterialSettings,
-    SovereignMetalConfig, SovereignMossConfig, SovereignPaversConfig, SovereignPlankConfig,
-    SovereignRoofTileConfig, SovereignStuccoConfig, SovereignTextureConfig,
+    SovereignMetalConfig, SovereignPaversConfig, SovereignPlankConfig, SovereignRoofTileConfig,
+    SovereignStuccoConfig, SovereignTextureConfig,
 };
 
 /// The warm light of a room, a lantern or a dial.
@@ -337,22 +338,7 @@ pub(super) fn flags() -> SovereignMaterialSettings {
 /// Leaves close together: deep in the shade, bright at their tips, turning
 /// here and there.
 fn foliage(deep: [f32; 3], tip: [f32; 3], turning: [f32; 3]) -> SovereignMaterialSettings {
-    textured(
-        0.95,
-        0.0,
-        0.55,
-        SovereignTextureConfig::Moss(SovereignMossConfig {
-            cushion_scale: Fp64(7.0),
-            filament_scale: Fp64(18.0),
-            filament_weight: Fp64(0.6),
-            color_deep: Fp3(deep),
-            color_tip: Fp3(tip),
-            color_dry: Fp3(turning),
-            dry_patches: Fp64(0.35),
-            normal_strength: Fp(3.0),
-            ..Default::default()
-        }),
-    )
+    leafage(FoliageConfig::default(), 0.07, [deep, tip, turning])
 }
 
 /// Ivy in October: five by five leaves on a card, deep red in the middle and

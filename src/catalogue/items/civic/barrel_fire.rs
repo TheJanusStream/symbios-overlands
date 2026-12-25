@@ -9,6 +9,7 @@
 //! The fire itself is particles ([`super::fx`]): two layers of flame,
 //! embers and two of smoke. Only the coals, which do lie still, are drawn.
 
+use crate::catalogue::items::fx::fire::{Blaze, Fire};
 use crate::catalogue::items::fx::light::{Lamp, lit_at};
 use crate::catalogue::items::util::{
     assemble, blob_ellipsoid, blob_group, carried, cushion, cut_round, cylinder_tapered, drum,
@@ -342,15 +343,13 @@ fn build_tree() -> Generator {
     parts.extend(stool([-0.74, 0.0, -0.20]));
     parts.extend(firewood([0.70, 0.0, 0.05]));
 
-    // From the coals up: flame, embers, soot, and the pale smoke over it.
-    let mut body = fx::flame_body([0.0, COALS + 0.12, 0.0], FX_SEED);
-    body.audio = fx::fire_crackle();
-    parts.extend([
-        body,
-        fx::flame_core([0.0, COALS + 0.18, 0.0], FX_SEED ^ 0x11),
-        fx::embers([0.0, COALS + 0.32, 0.0], FX_SEED ^ 0x22),
-        fx::smoke_soot([0.0, 1.20, 0.0], FX_SEED ^ 0x33),
-        fx::smoke_plume([0.0, 1.98, 0.0], FX_SEED ^ 0x44),
-    ]);
+    // The fire on its coals, burning rubbish and paint: thick smoke.
+    parts.push(
+        Fire::of(Blaze::Campfire, 1.7)
+            .on(0.07)
+            .smoky(0.30)
+            .crackling(fx::fire_crackle())
+            .at([0.0, COALS + 0.10, 0.0], FX_SEED),
+    );
     assemble(parts)
 }

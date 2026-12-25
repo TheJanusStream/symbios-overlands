@@ -28,6 +28,7 @@ pub mod fae_lake_palace;
 pub mod fae_ring;
 pub mod gateway;
 pub mod glow_mushroom;
+pub mod magic_flame;
 pub mod mana_font;
 pub mod monument;
 pub mod runestone;

@@ -697,6 +697,7 @@ pub(crate) fn build_room_planned(
             frame_mode: AnimationFrameMode::RandomFrame,
             texture_filter: TextureFilter::default(),
             procedural_texture: p.sprite_texture(),
+            fire: None,
         })));
     generators.insert("ambient_particles".to_string(), particle_gen);
     placements.push(Placement::Absolute {

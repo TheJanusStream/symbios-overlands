@@ -86,6 +86,9 @@ pub(super) fn cleanup_terrain(
     last_cfg.0 = None;
     pending_cfg.0 = None;
     commands.remove_resource::<FinishedHeightMap>();
+    commands.remove_resource::<super::GeneratedLand>();
+    commands.remove_resource::<super::LastReshaped>();
+    commands.remove_resource::<super::reshape::ReshapedGround>();
     commands.remove_resource::<super::HeightMapSource>();
     commands.remove_resource::<SplatMaterialHandle>();
     commands.remove_resource::<TextureTasksStarted>();
@@ -160,6 +163,9 @@ pub(super) fn maybe_regenerate_terrain(
     terrain_task: Option<Res<TerrainTask>>,
     geo_job: Option<Res<super::geo::GeoTerrainJob>>,
     mut fetcher: Option<ResMut<crate::geodata::GeoFetcher>>,
+    heightmap: Option<Res<FinishedHeightMap>>,
+    generated: Option<Res<super::GeneratedLand>>,
+    time: Res<Time>,
 ) {
     // Capture the terrain *target* of any observed change *before* we
     // decide whether to act on it. `Res::is_changed` is a per-system tick
@@ -176,16 +182,16 @@ pub(super) fn maybe_regenerate_terrain(
     // orphaned phantom mesh. We only skip updating the target on a
     // serialisation failure, which preserves the old "leave it alone"
     // behaviour for that (vanishingly rare) case.
+    let berlin = record
+        .0
+        .geo_source
+        .as_ref()
+        .and_then(crate::pds::GeoSource::berlin_square)
+        .is_some();
     if record.is_changed() {
         // Only the terrain config gates a heightmap regen. A road-config edit
         // does *not* regenerate terrain - `roads::maybe_rebuild_roads` re-meshes
         // the road from the existing heightmap instead.
-        let berlin = record
-            .0
-            .geo_source
-            .as_ref()
-            .and_then(crate::pds::GeoSource::berlin_square)
-            .is_some();
         // No terrain generator, but a region built from real Berlin: its
         // ground is built on the default grid, exactly as the start system
         // builds it (#1584), so the default terrain's keys are the target.
@@ -224,22 +230,51 @@ pub(super) fn maybe_regenerate_terrain(
     enum Apply {
         Nothing,
         Repaint,
+        /// The shapes alone, and the paint too where that changed with them.
+        Reshape {
+            repaint: bool,
+        },
         Regenerate,
         Teardown,
     }
+    // Shapes are laid on the generated land that is here. A Berlin region's
+    // streets are lifted as they land with their ground, and its next
+    // landing is a fetch from its own store: it is built again.
+    let land = heightmap
+        .as_deref()
+        .filter(|ground| geo_job.is_none() && ground.ground().is_none() && !berlin)
+        .map(|ground| super::generated_land(ground, generated.as_deref()));
     let apply = match (&last_cfg.0, &target) {
         (Some(prev), Some(keys)) if prev == keys => Apply::Nothing,
         // The same ground, painted otherwise (#1743).
         (Some(prev), Some(keys)) if prev.ground == keys.ground => Apply::Repaint,
+        // The same land, shaped otherwise.
+        (Some(prev), Some(keys)) if prev.generated == keys.generated && land.is_some() => {
+            Apply::Reshape {
+                repaint: prev.painted != keys.painted,
+            }
+        }
         (Some(_), Some(_)) => Apply::Regenerate,
         (Some(_), None) => Apply::Teardown, // terrain generator deleted
         (None, _) => Apply::Nothing,        // first observation / nothing built
     };
     last_cfg.0 = target;
 
+    if let (Apply::Reshape { .. }, Some(land)) = (&apply, land) {
+        // Somebody shaped the ground: it stands while the shapes are laid on
+        // the land under it, and is given its new heights when they land.
+        commands.insert_resource(TerrainTask::reshape(
+            land.0.clone(),
+            super::reshape::Shaping::of(&record.0),
+            time.elapsed_secs_f64(),
+            super::terrain_source_key(&record.0),
+        ));
+        info!("Ground shaped - laying the shapes on the standing land");
+    }
+
     match apply {
-        Apply::Nothing => {}
-        Apply::Repaint => {
+        Apply::Nothing | Apply::Reshape { repaint: false } => {}
+        Apply::Repaint | Apply::Reshape { repaint: true } => {
             // Only what is painted on the ground changed (#1743) - a splat
             // layer's texture or colours, a rule, the tile scale, a path -
             // and the heightmap job reads none of it: the ground stands,
@@ -285,6 +320,7 @@ pub(super) fn maybe_regenerate_terrain(
                 commands.entity(e).despawn();
             }
             commands.remove_resource::<FinishedHeightMap>();
+            commands.remove_resource::<super::GeneratedLand>();
             commands.remove_resource::<SplatMaterialHandle>();
             commands.remove_resource::<TextureTasksStarted>();
             commands.remove_resource::<TerrainTask>();
@@ -313,6 +349,7 @@ pub(super) fn maybe_regenerate_terrain(
                 commands.entity(e).despawn();
             }
             commands.remove_resource::<FinishedHeightMap>();
+            commands.remove_resource::<super::GeneratedLand>();
             commands.remove_resource::<SplatMaterialHandle>();
             commands.remove_resource::<TextureTasksStarted>();
             commands.remove_resource::<TerrainTask>();
@@ -702,6 +739,8 @@ mod tests {
                     super::maybe_regenerate_terrain,
                     heightmap::poll_terrain_task.run_if(resource_exists::<TerrainTask>),
                     the_landing_brings_its_ground,
+                    super::super::reshape::swap_reshaped_ground
+                        .run_if(resource_exists::<super::super::reshape::ReshapedGround>),
                     heightmap::spawn_terrain_mesh.run_if(
                         resource_exists::<FinishedHeightMap>
                             .and_then(not(resource_exists::<SplatMaterialHandle>)),
@@ -846,5 +885,147 @@ mod tests {
             wanted.data(),
             "the heights are not the second edit's"
         );
+    }
+
+    /// What a hand shaped into `record`'s ground: a hill a little off its
+    /// middle, on land small enough to build fast.
+    fn raise_a_hill(record: &mut RoomRecord) {
+        use crate::pds::{LandShapeKind, ShapedPiece};
+        let mut hill = ShapedPiece::new(LandShapeKind::Hill, [[6.0, -4.0]]);
+        hill.width = Fp(6.0);
+        hill.sides = Fp(8.0);
+        terrain(record).shapes.push(hill.into());
+    }
+
+    fn bits(hm: &HeightMap) -> Vec<u32> {
+        hm.data().iter().map(|v| v.to_bits()).collect()
+    }
+
+    /// Shaping lays its shapes on the land that is there: the ground that
+    /// stands keeps its body and its material and is given the heights a
+    /// visitor who loads the world builds; the land under it is kept as it
+    /// was generated; and with the last shape gone the ground is that land
+    /// again, to the bit.
+    #[test]
+    fn a_shaped_ground_is_swapped_in_where_it_stands() {
+        let plain = world();
+        let mut app = ground_app(plain.clone());
+        let (mut landed, mut frame) = (false, 0);
+        settle(&mut app, &mut landed, &mut frame);
+        let body = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query_filtered::<Entity, With<super::TerrainMesh>>()
+                .single(world)
+                .expect("one ground")
+        };
+        let (stood, wore) = (
+            body(&mut app),
+            app.world().resource::<SplatMaterialHandle>().0.id(),
+        );
+        let generated = bits(&app.world().resource::<FinishedHeightMap>().0);
+
+        let mut shaped = plain.clone();
+        raise_a_hill(&mut shaped);
+        app.world_mut().resource_mut::<LiveRoomRecord>().0 = shaped.clone();
+        settle(&mut app, &mut landed, &mut frame);
+        assert_eq!(body(&mut app), stood, "the body that stood");
+        let world = app.world();
+        assert_eq!(world.resource::<SplatMaterialHandle>().0.id(), wore);
+        let ground = &world.resource::<FinishedHeightMap>().0;
+        assert_ne!(bits(ground), generated);
+        assert_eq!(
+            bits(ground),
+            bits(&super::super::rebuild_heightmap_for_record(&shaped)),
+            "what a visitor builds"
+        );
+        let under = &world.resource::<super::super::GeneratedLand>().0.0;
+        assert_eq!(bits(under), generated);
+        let moved = world.resource::<super::super::LastReshaped>().0;
+        assert!(moved.touches(Vec2::new(6.0, -4.0), 0.0));
+
+        // A visitor who loads it lands on the same ground and land.
+        let mut visitor = ground_app(shaped);
+        let (mut landed_there, mut frame_there) = (false, 0);
+        settle(&mut visitor, &mut landed_there, &mut frame_there);
+        let there = visitor.world();
+        assert_eq!(bits(&there.resource::<FinishedHeightMap>().0), bits(ground));
+        assert_eq!(
+            bits(&there.resource::<super::super::GeneratedLand>().0.0),
+            generated
+        );
+
+        app.world_mut().resource_mut::<LiveRoomRecord>().0 = plain;
+        settle(&mut app, &mut landed, &mut frame);
+        assert_eq!(body(&mut app), stood);
+        assert_eq!(
+            bits(&app.world().resource::<FinishedHeightMap>().0),
+            generated
+        );
+        assert!(
+            !app.world()
+                .contains_resource::<super::super::GeneratedLand>()
+        );
+    }
+
+    /// Another seed under a shaped ground is another land, built whole, with
+    /// the shapes on it.
+    #[test]
+    fn a_new_land_under_the_shapes_is_built_whole() {
+        let mut record = world();
+        raise_a_hill(&mut record);
+        let mut app = ground_app(record.clone());
+        let (mut landed, mut frame) = (false, 0);
+        settle(&mut app, &mut landed, &mut frame);
+        terrain(&mut record).seed ^= 1;
+        app.world_mut().resource_mut::<LiveRoomRecord>().0 = record.clone();
+        settle(&mut app, &mut landed, &mut frame);
+        let world = app.world();
+        assert_eq!(
+            bits(&world.resource::<FinishedHeightMap>().0),
+            bits(&super::super::rebuild_heightmap_for_record(&record))
+        );
+        assert_eq!(
+            bits(&world.resource::<super::super::GeneratedLand>().0.0),
+            bits(&super::super::rebuild_generated_land_for_record(&record).0)
+        );
+        assert_eq!(terrain(&mut record).shapes.len(), 1, "they stay");
+    }
+
+    /// Heights that moved under laid textures are given their weights again
+    /// and keep the textures they wear.
+    #[test]
+    fn a_reshaped_ground_is_painted_again_with_the_textures_it_wears() {
+        let mut app = live_app(world());
+        until_applied(&mut app, |_| {});
+        let worn = |app: &App| {
+            let world = app.world();
+            let handle = &world.resource::<SplatMaterialHandle>().0;
+            let material = world
+                .resource::<Assets<SplatTerrainMaterial>>()
+                .get(handle)
+                .expect("the ground's material");
+            (
+                material.extension.albedo_array.id(),
+                material.extension.normal_array.id(),
+                material.extension.weight_map.id(),
+            )
+        };
+        let before = worn(&app);
+        app.update();
+        assert_eq!(worn(&app), before, "nothing is owed");
+        app.world_mut()
+            .resource_mut::<FinishedHeightMap>()
+            .0
+            .set(16, 16, 9.0);
+        app.world_mut()
+            .resource_mut::<TerrainSplatState>()
+            .owe_weights();
+        app.update();
+        let after = worn(&app);
+        assert_eq!((after.0, after.1), (before.0, before.1), "the same layers");
+        assert_ne!(after.2, before.2, "weights of the new heights");
+        app.update();
+        assert_eq!(worn(&app), after, "once");
     }
 }

@@ -841,8 +841,8 @@ below it advances one captured frame at a time:
 A target is `widget "label"`, the one control whose AccessKit label or value
 is that text (a name that matches nothing, or more than one control, stops
 the run and lists what it found); `right-of "label"`, the nearest control to
-the right of a label on its row; `px x,y`, a frame pixel; `gizmo <axis>`, the
-middle of the selected gizmo's arrow for that axis; or `ground x,z`, the
+the right of a label on its row; `px x,y`, a frame pixel; `by x,y`, so many
+pixels from where the pointer is; `gizmo <axis>`, the middle of the selected gizmo's arrow for that axis; or `ground x,z`, the
 terrain there. The one pointer is written everywhere the game reads a real
 one - egui's input, bevy_picking's mouse pointer (which the gizmo hovers
 with), the window cursor and the mouse button - and an arrow is painted

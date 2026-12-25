@@ -211,7 +211,7 @@ fn owl() -> Relief {
         for i in 0..5 {
             let along = 0.26 + 0.115 * i as f32;
             owl = owl.oval(
-                Coat::Laurel,
+                Coat::Leaf,
                 [e * along, -0.165 + 0.03 * (i % 2) as f32, 0.0],
                 [0.030, 0.085],
                 0.06,

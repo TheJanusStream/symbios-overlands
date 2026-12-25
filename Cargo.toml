@@ -144,12 +144,12 @@ bevy_symbios_ground = { version = "0.8", features = ["physics"] }
 # `auth::AtprotoSession.session` is a proto-blue-oauth 0.3 session, so the two
 # proto-blue lines below move with it.
 bevy_symbios_multiuser = "0.8"
-bevy_symbios_texture = { version = "0.14", features = ["egui"] }
+bevy_symbios_texture = { version = "0.14.1", features = ["egui"] }
 # The Bevy-free core, for its per-field texture registry: the mirrors in
 # `pds::texture` are generated from it (#1304). `bevy_symbios_texture`
 # re-exports the types, but a `$crate` path inside an exported macro
 # resolves to the crate that declared it.
-symbios-texture = "0.8"
+symbios-texture = "0.8.2"
 bevy_symbios_audio = { version = "0.7", features = ["egui"] }
 # Our copy of upstream 0.11.0's Bevy integration, ported to Bevy 0.20
 # (crates/transform-gizmo-bevy, README there): upstream lags Bevy releases
@@ -159,7 +159,7 @@ symbios-avatar = "0.27"
 symbios = "1.5"
 symbios-turtle-3d = "0.7"
 symbios-shape = "0.5"
-bevy_symbios_shape = "0.11"
+bevy_symbios_shape = "0.11.1"
 symbios-tensor = "0.7"
 bevy_symbios_avatar = "0.30"
 gen-jobs = { path = "crates/gen-jobs" }

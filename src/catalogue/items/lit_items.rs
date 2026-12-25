@@ -17,7 +17,7 @@ use bevy::math::{Affine3A, UVec2, Vec3};
 use super::ENTRIES;
 use super::fx::light::ITEM_CLUSTER_COST;
 use crate::catalogue::CatalogueEntry;
-use crate::pds::{Fp3, Generator, LightFlicker, LightShape, LightSource};
+use crate::pds::{FireLook, Fp3, Generator, GeneratorKind, LightFlicker, LightShape, LightSource};
 use crate::world_builder::light::{ClusterView, Cone};
 
 /// Every lit item and its lights, by kind: `B` a steady point light (a
@@ -145,6 +145,7 @@ const LIT: &[(&str, &str)] = &[
     ("fortified_ruin", "1S 1F"),
     ("fuel_depot", "1S"),
     ("beached_hulk", "1S 1F"),
+    ("burning_wreck", "1F"),
     ("signal_fire", "1F"),
     ("survivor_lean_to", "1F"),
     ("saloon", "2F"),
@@ -240,6 +241,7 @@ const LIT: &[(&str, &str)] = &[
     ("glow_mushroom", "1B"),
     ("spell_circle", "1B"),
     ("mana_font", "1B"),
+    ("magic_flame", "1F"),
     ("crystal_cluster", "1B"),
     ("hedge_hut", "1B 1F"),
     ("fantasy_gateway", "2F"),
@@ -313,6 +315,7 @@ const FLAMES: &[&str] = &[
     "pauper_graves",
     "bone_pile",
     "signal_fire",
+    "burning_wreck",
     "survivor_lean_to",
     "saloon",
     "water_tower",
@@ -361,6 +364,7 @@ const FLAMES: &[&str] = &[
     "pirate_gateway",
     "pirate_monument",
     "fae_lake_palace",
+    "magic_flame",
     "fantasy_gateway",
     "fantasy_monument",
     "wild_west_gateway",
@@ -543,6 +547,29 @@ fn built(entry: &dyn CatalogueEntry) -> Generator {
     entry.build("did:plc:lit-items")
 }
 
+/// What a lit node glows in: its material's glow, or the body of the flames it
+/// draws - a fire of the kit ([`super::fx::fire`]) carries its light on its
+/// flames, which have no surface.
+fn glow_of(node: &Generator) -> Option<[f32; 3]> {
+    if let Some(look) = flames_of(node) {
+        return Some(look.body.0);
+    }
+    node.kind
+        .material()
+        .filter(|m| m.emission_strength.0 > 0.0)
+        .map(super::fx::light::glow_color)
+}
+
+/// The standing flames `node` draws, if it is a fire's.
+fn flames_of(node: &Generator) -> Option<&FireLook> {
+    match &node.kind {
+        GeneratorKind::ParticleSystem(params) => {
+            params.fire.as_deref().filter(|look| look.book.stands())
+        }
+        _ => None,
+    }
+}
+
 /// `tree` as a placement carries it: sanitised, as a publish leaves it, and
 /// written to the wire and read back, as a peer reads it.
 fn on_the_wire(mut tree: Generator) -> Generator {
@@ -569,7 +596,11 @@ fn lamp_faults(tag: &str, tree: &Generator, min_glow: f32) -> Vec<String> {
         .map(|fault| format!("{tag}: {fault}"))
         .collect();
     let read = lamp_glows(tree).len();
-    let lit = lights(tree).len();
+    // A light on standing flames is seen by them: they glow and hide nothing.
+    let lit = lights(tree)
+        .iter()
+        .filter(|(node, ..)| flames_of(node).is_none())
+        .count();
     if read != lit {
         faults.push(format!(
             "{tag}: {lit} lights, {read} of them on a drawn part"
@@ -607,21 +638,23 @@ fn every_lamp_in_the_catalogue_carries_its_lights() {
 /// is lit by day.
 #[test]
 fn every_light_shines_its_own_glow_and_only_by_night() {
+    use super::fx::light::{FIRELIGHT, FLAMELIGHT, firelight};
     let mut seen = 0;
     for entry in ENTRIES {
         let tree = built(*entry);
         for (node, light, _) in lights(&tree) {
             seen += 1;
-            let glow = node
-                .kind
-                .material()
-                .filter(|m| m.emission_strength.0 > 0.0)
-                .unwrap_or_else(|| {
-                    panic!("{}: a light on a part that does not glow", entry.slug())
-                });
-            assert_eq!(
-                light.color,
-                Fp3(super::fx::light::glow_color(glow)).on_wire(),
+            let glow = glow_of(node).unwrap_or_else(|| {
+                panic!("{}: a light on a part that does not glow", entry.slug())
+            });
+            // A wood fire's coals light as the fire over them (`firelight`).
+            let own = if matches!(light.flicker, Some(LightFlicker::Flicker { .. })) {
+                [FIRELIGHT, FLAMELIGHT].map(|burning| firelight(glow, burning))
+            } else {
+                [glow; 2]
+            };
+            assert!(
+                own.iter().any(|&own| light.color == Fp3(own).on_wire()),
                 "{}: a light not of its glow's colour",
                 entry.slug()
             );

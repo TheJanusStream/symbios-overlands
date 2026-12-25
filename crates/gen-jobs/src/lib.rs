@@ -27,6 +27,10 @@ use symbios_texture::generator::{TextureGenerator, TextureMap};
 mod head;
 pub use head::{HatLine, hat_line, reads_a_persons_head};
 
+/// The land and the shapes laid on it, for the app: one crate names the
+/// version both are built with.
+pub use symbios_ground as ground;
+
 /// Re-export of the texture core's registry macro so the app can generate its
 /// own per-generator tables (e.g. the `TextureConfig` → [`TextureBakeJob`]
 /// mapper) in lock-step with [`TextureBakeJob`] itself, without taking a
@@ -162,6 +166,21 @@ pub struct HeightmapParams {
     pub thermal_enabled: bool,
     pub thermal_iterations: u32,
     pub thermal_talus_angle: f32,
+}
+
+/// A baked flame book ([`symbios_texture::fire_book`]): one image of moments,
+/// with its mips.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct FireBookData {
+    /// The image's size (texels), all its cells together.
+    pub width: u32,
+    pub height: u32,
+    /// Mip levels in `pixels`, the base included. The book's own number, not
+    /// a full chain's: past it a level would mix moments.
+    pub mip_level_count: u32,
+    /// Linear RGBA8, level after level.
+    #[serde(with = "serde_bytes")]
+    pub pixels: Vec<u8>,
 }
 
 /// Generated heightmap data - plain row-major `f32` heights plus the dimensions
@@ -431,6 +450,9 @@ macro_rules! define_texture_bake {
         #[derive(Serialize, Deserialize, Clone)]
         pub enum TextureBakeJob {
             $( $variant($config_ty), )*
+            /// One of the kinds that came after the list was closed; the
+            /// texture crate's `unlisted` module tells why it was.
+            Unlisted(symbios_texture::unlisted::Unlisted),
         }
 
         impl TextureBakeJob {
@@ -441,6 +463,7 @@ macro_rules! define_texture_bake {
                             <$generator_ty>::new(config).generate(width, height)
                         }
                     )*
+                    TextureBakeJob::Unlisted(kind) => kind.generate(width, height),
                 };
                 // Mip-chain inside the job (worker thread), mirroring the
                 // upstream async path's `f().map(TextureMap::with_mips)` -
@@ -465,6 +488,21 @@ symbios_texture::for_each_generator!(define_texture_bake);
 #[derive(Serialize, Deserialize, Clone)]
 pub enum GenJob {
     Heightmap(HeightmapParams),
+    /// Lay the shapes somebody made by hand on a land already generated: no
+    /// noise and no rain of the whole land again, however often one shape is
+    /// moved. Answered with a [`GenResult::Heightmap`].
+    ///
+    /// Its own job rather than a field of [`HeightmapParams`], for a page
+    /// whose worker is an older one from a browser cache: that worker would
+    /// skip the unknown field and answer with ground without the shapes. A
+    /// job it does not know it refuses, and the page says so.
+    ShapeLand {
+        land: HeightmapData,
+        shapes: Vec<symbios_ground::Shape>,
+        /// The height of the sea a bay is sunk under. `None` in a world
+        /// without one, whose bays are sunk under its lowest ground.
+        sea: Option<f32>,
+    },
     /// Procedural audio bake (patch or sequence) → WAV bytes.
     AudioBake(AudioBakeJob),
     /// Procedural texture bake at `width`×`height` → RGBA pixel buffers.
@@ -550,6 +588,14 @@ pub enum GenJob {
         #[serde(default)]
         hat: Option<symbios_avatar::Hat>,
     },
+    /// Bake a flame book: a small simulation of burning gas, run once and
+    /// kept as pictures.
+    ///
+    /// On the worker because the widest one takes seconds in a browser. A
+    /// worker from before it (a `gen-worker.js` left in a browser cache)
+    /// cannot read the job and never answers; the page gives it up in time
+    /// and draws its fires the old way.
+    FireBook(symbios_texture::fire_book::FireBook),
 }
 
 /// The output of a [`GenJob`], paired by variant with the job that produced it.
@@ -564,6 +610,8 @@ pub enum GenResult {
     /// WAV bytes (mono 16-bit PCM).
     Audio(#[serde(with = "serde_bytes")] Vec<u8>),
     Texture(TextureData),
+    /// The answer to a [`GenJob::FireBook`].
+    FireBook(FireBookData),
     /// A built body, or `None` for a record describing one that cannot be
     /// meshed - the engine's single failure mode (limbs overlapping at a
     /// joint). Boxed because a built avatar owns its atlas.
@@ -601,9 +649,21 @@ impl GenJob {
     pub fn run(self) -> GenResult {
         match self {
             GenJob::Heightmap(p) => GenResult::Heightmap(run_heightmap(p)),
+            GenJob::ShapeLand { land, shapes, sea } => {
+                GenResult::Heightmap(shape_land(land, &shapes, sea))
+            }
             GenJob::AudioBake(j) => GenResult::Audio(j.run()),
             GenJob::TextureBake { job, width, height } => {
                 GenResult::Texture(job.generate(width, height))
+            }
+            GenJob::FireBook(book) => {
+                let atlas = book.bake().with_mips();
+                GenResult::FireBook(FireBookData {
+                    width: atlas.width(),
+                    height: atlas.height(),
+                    mip_level_count: atlas.mip_level_count,
+                    pixels: atlas.pixels,
+                })
             }
             GenJob::AvatarBuild {
                 record,
@@ -679,6 +739,26 @@ fn run_heightmap(p: HeightmapParams) -> HeightmapData {
         height: hm.height() as u32,
         scale: hm.scale(),
         data: hm.data().to_vec(),
+    }
+}
+
+/// `land` with `shapes` laid on it. Ground no shape reaches keeps every bit.
+fn shape_land(
+    land: HeightmapData,
+    shapes: &[symbios_ground::Shape],
+    sea: Option<f32>,
+) -> HeightmapData {
+    let mut generated = HeightMap::new(land.width as usize, land.height as usize, land.scale);
+    if generated.data().len() != land.data.len() {
+        return land;
+    }
+    generated.data_mut().copy_from_slice(&land.data);
+    let sea = sea.unwrap_or_else(|| land.data.iter().copied().fold(f32::INFINITY, f32::min));
+    HeightmapData {
+        data: symbios_ground::shape_land(generated, shapes, sea)
+            .data()
+            .to_vec(),
+        ..land
     }
 }
 
@@ -1707,5 +1787,28 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A flame book crosses to the worker and back whole, as a compact blob.
+    #[test]
+    fn a_fire_book_crosses_the_wire() {
+        use symbios_texture::fire_book::{FireBook, FireBookKind};
+        let job = GenJob::FireBook(FireBook {
+            kind: FireBookKind::Calm,
+            seeds: vec![1, 2],
+            detail: 0.25,
+        });
+        let wire = rmp_serde::to_vec_named(&job).expect("encode job");
+        let back: GenJob = rmp_serde::from_slice(&wire).expect("decode job");
+        let GenResult::FireBook(book) = back.run() else {
+            panic!("a book job answers with a book");
+        };
+        assert!(book.mip_level_count > 1);
+        let wire = rmp_serde::to_vec_named(&GenResult::FireBook(book.clone())).expect("encode");
+        assert!(wire.len() < book.pixels.len() + 200, "sent as bytes");
+        let GenResult::FireBook(back) = rmp_serde::from_slice(&wire).expect("decode") else {
+            panic!("still a book");
+        };
+        assert_eq!(back, book);
     }
 }

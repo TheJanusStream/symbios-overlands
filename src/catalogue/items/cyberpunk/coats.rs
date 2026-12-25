@@ -14,14 +14,15 @@
 //! A surface with a texture leaves its base colour white and lets the
 //! texture carry the colour, for a base colour multiplies its texture.
 
+use bevy_symbios_texture::foliage::FoliageConfig;
 use bevy_symbios_texture::metal::MetalStyle;
 
 use crate::catalogue::items::street::lit_from_dusk;
-use crate::catalogue::items::util::{ageing, finish, glow, textured, tint};
+use crate::catalogue::items::util::{ageing, finish, glow, leafage, textured, tint};
 use crate::pds::{
     Fp, Fp3, Fp64, SovereignBrickConfig, SovereignConcreteConfig, SovereignCorrugatedConfig,
-    SovereignGravelConfig, SovereignMaterialSettings, SovereignMetalConfig, SovereignMossConfig,
-    SovereignPlankConfig, SovereignTextureConfig, SovereignWeatheringConfig,
+    SovereignGravelConfig, SovereignMaterialSettings, SovereignMetalConfig, SovereignPlankConfig,
+    SovereignTextureConfig, SovereignWeatheringConfig,
 };
 
 /// Sunlit concrete with some rose in it, and the enamel beside it.
@@ -251,15 +252,10 @@ fn deck() -> SovereignMaterialSettings {
 
 /// A roof garden's green.
 pub(super) fn leaves(deep: [f32; 3], tip: [f32; 3]) -> SovereignMaterialSettings {
-    textured(
-        0.95,
-        0.0,
-        0.9,
-        SovereignTextureConfig::Moss(SovereignMossConfig {
-            color_deep: Fp3(deep),
-            color_tip: Fp3(tip),
-            ..Default::default()
-        }),
+    leafage(
+        FoliageConfig::default(),
+        0.08,
+        [tint(deep, [0.4; 3]), tip, tint(tip, [1.5, 1.3, 1.2])],
     )
 }
 

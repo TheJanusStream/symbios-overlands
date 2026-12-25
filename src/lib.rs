@@ -1154,6 +1154,7 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
     // The small pictures on the sign-in screen (#2077).
     ui::login::register_door_pictures(app);
     weather::precipitation::register(app);
+    world_builder::particles::fire::register(app);
     weather::lightning::register(app);
     // The weather's own sound, and the ambient bed under it (#1771).
     weather::sound::register(app);
@@ -1197,6 +1198,7 @@ pub(crate) fn register_headless_atmosphere(app: &mut App) {
         );
     drawn_environment::register(app);
     weather::precipitation::register(app);
+    world_builder::particles::fire::register(app);
     weather::lightning::register(app);
 }
 

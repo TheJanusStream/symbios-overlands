@@ -228,12 +228,14 @@ impl Walker {
 #[derive(SystemParam)]
 pub(super) struct BakesInFlight<'w, 's> {
     native: Query<'w, 's, (), With<bevy_symbios_texture::async_gen::PendingTexture>>,
+    /// Flame books on their way: a fire is not drawn before its book is.
+    books: Option<Res<'w, crate::world_builder::particles::fire::FireBooks>>,
 }
 
 impl BakesInFlight<'_, '_> {
     /// Bakes dispatched and not yet patched into their materials.
     pub(super) fn count(&self) -> usize {
-        self.native.iter().count()
+        self.native.iter().count() + self.books.as_ref().map_or(0, |books| books.baking())
     }
 }
 

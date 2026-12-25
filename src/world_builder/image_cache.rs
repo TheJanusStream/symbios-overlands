@@ -162,6 +162,8 @@ impl SignSourceKey {
     /// empty string would 404 every time and we'd spin the cache).
     pub fn from_source(source: &SignSource) -> Option<Self> {
         match source {
+            // A texture drawn here has an address nobody is at (#2095).
+            SignSource::Url { url } if crate::pds::drawn_texture::is_drawn_address(url) => None,
             SignSource::Url { url } if !url.is_empty() => Some(SignSourceKey::Url(url.clone())),
             SignSource::AtprotoBlob { did, cid } if !did.is_empty() && !cid.is_empty() => {
                 Some(SignSourceKey::AtprotoBlob {

@@ -96,7 +96,9 @@ pub(super) fn start_texture_tasks(
         // The decoded image overrides the procedural placeholder once
         // bytes arrive - until then the placeholder ground texture is
         // what the splat shader samples.
-        if let SovereignTextureConfig::Referenced { source } = layer {
+        if let SovereignTextureConfig::Referenced { source } = layer
+            && layer.is_fetched()
+        {
             // Not unconditional any more (#1246 f347 / #1247 f346): a
             // layer already resolved at this size reuses its handles, one
             // still inside its failure backoff issues nothing, and only a
@@ -136,6 +138,9 @@ pub(super) struct SplatTexTask {
 /// shader samples all four unconditionally).
 fn texture_bake_job(layer: &SovereignTextureConfig) -> gen_jobs::TextureBakeJob {
     use gen_jobs::TextureBakeJob as Job;
+    if let Some(kind) = layer.as_drawn() {
+        return Job::Unlisted(kind);
+    }
     match layer {
         SovereignTextureConfig::Ground(c) => Job::Ground(c.to_native()),
         SovereignTextureConfig::CrackedEarth(c) => Job::CrackedEarth(c.to_native()),
@@ -329,24 +334,37 @@ pub(super) fn apply_splat_textures(
     // embedders build terrain without the network plugin that owns it.
     mut digest: Option<ResMut<crate::world_digest::WorldDigest>>,
 ) {
-    if state.applied || !state.all_ready() {
+    // Heights moved under the layers (`super::reshape`): the ground keeps the
+    // arrays it wears and is given its weights alone.
+    let worn = splat_mat
+        .as_ref()
+        .filter(|_| state.applied && state.weights_owed)
+        .and_then(|mat| materials.get(&mat.0))
+        .map(|mat| {
+            let worn = &mat.extension;
+            (worn.albedo_array.clone(), worn.normal_array.clone())
+        });
+    if worn.is_none() && (state.applied || !state.all_ready()) {
         return;
     }
     let (Some(hm_res), Some(splat_mat)) = (hm_res, splat_mat) else {
         return;
     };
 
-    // Collect layer pixel data into flat buffers (immutable phase).
-    let Some(albedo_img) = build_texture_array(&state.layer_albedo, &images) else {
-        return;
-    };
-    let Some(normal_img) = build_texture_array(&state.layer_normal, &images) else {
-        return;
-    };
+    let (albedo_array, normal_array) = if let Some(worn) = worn {
+        worn
+    } else {
+        // Collect layer pixel data into flat buffers (immutable phase).
+        let Some(albedo_img) = build_texture_array(&state.layer_albedo, &images) else {
+            return;
+        };
+        let Some(normal_img) = build_texture_array(&state.layer_normal, &images) else {
+            return;
+        };
 
-    // Mutable phase - add new assets after all immutable reads are done.
-    let albedo_array = images.add(albedo_img);
-    let normal_array = images.add(normal_img);
+        // Mutable phase - add new assets after all immutable reads are done.
+        (images.add(albedo_img), images.add(normal_img))
+    };
 
     // Generate the RGBA weight map (one texel per cell): from the record's
     // height and slope rules, or - for ground built from real Berlin - from
@@ -508,7 +526,7 @@ pub(super) fn apply_splat_textures(
             c.material
                 .layers
                 .iter()
-                .any(|l| matches!(l, SovereignTextureConfig::Referenced { .. }))
+                .any(SovereignTextureConfig::is_fetched)
         });
     if !has_referenced {
         state.layer_albedo = Default::default();
@@ -516,6 +534,7 @@ pub(super) fn apply_splat_textures(
     }
 
     state.applied = true;
+    state.weights_owed = false;
 }
 
 /// Flip a ground material from its placeholder to splat blending: its

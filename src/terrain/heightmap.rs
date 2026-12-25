@@ -22,6 +22,11 @@ pub(super) struct BuiltGround {
     /// The heights and, for a Berlin region, what covers them: what lands as
     /// the [`FinishedHeightMap`].
     heights: FinishedHeightMap,
+    /// The land under the shapes laid on it, where there are any.
+    generated: Option<super::reshape::GeneratedLand>,
+    /// Whether it takes the place of a standing ground that differs only by
+    /// its shapes, instead of being spawned.
+    in_place: bool,
     /// The job's own grid and the content digest of its samples (#1146),
     /// for the session log and the world digest.
     width: u32,
@@ -43,35 +48,86 @@ pub(super) struct BuiltGround {
 /// web the task pool is the main thread, so there it is the same work at
 /// another moment; what took it from a second to a few tens of milliseconds
 /// on both is [`super::tangents`].
-pub(super) fn build_ground(
+pub(super) async fn build_ground(
     result: GenResult,
-    ground: Option<super::geo::GeoGround>,
+    mut ground: Option<super::geo::GeoGround>,
+    shaping: Option<super::reshape::Shaping>,
 ) -> Option<BuiltGround> {
     let GenResult::Heightmap(data) = result else {
         return None;
     };
-    let (width, height) = (data.width, data.height);
-    // Content digest of what the generator produced (#1146). This is the
-    // part of the world digest that the cross-target determinism work
-    // (#1132) actually moves: erosion and the octave amplitudes run on
-    // `exp`/`powf`, whose results Rust documents as platform-dependent. It
-    // is quantised to a millimetre, so it reports a terrain two peers would
-    // SEE differently and stays quiet about last-bit arithmetic.
-    let digest = crate::world_digest::heightmap_digest(width, height, &data.data);
-    let hm = heightmap_from_data(data);
+    let land = heightmap_from_data(data);
+    let Some(shaping) = shaping else {
+        return Some(finish_ground(land, ground.take(), None, false));
+    };
+    let shaped = shaping.laid_on(&land).await;
+    // Berlin's streets come meshed on Berlin's ground: they are lifted with
+    // it, and run where they ran.
+    if let Some(streets) = ground.as_ref().and_then(|ground| ground.streets()) {
+        streets.lift(|x, z| shaped.get_height_at(x, z) - land.get_height_at(x, z));
+    }
+    let under = super::reshape::GeneratedLand(FinishedHeightMap(land, ground.clone()));
+    Some(finish_ground(shaped, ground, Some(under), false))
+}
+
+/// Build the ground that takes the standing one's place when only its shapes
+/// changed: `land`, the generated one, with `shaping` laid on it.
+pub(super) async fn build_reshaped(
+    land: HeightMap,
+    shaping: Option<super::reshape::Shaping>,
+) -> Option<BuiltGround> {
+    let Some(shaping) = shaping else {
+        return Some(finish_ground(land, None, None, true));
+    };
+    let shaped = shaping.laid_on(&land).await;
+    let under = super::reshape::GeneratedLand(FinishedHeightMap(land, None));
+    Some(finish_ground(shaped, None, Some(under), true))
+}
+
+/// The mesh and the collider of `hm`, and what lands with them.
+fn finish_ground(
+    hm: HeightMap,
+    ground: Option<super::geo::GeoGround>,
+    generated: Option<super::reshape::GeneratedLand>,
+    in_place: bool,
+) -> BuiltGround {
+    let (width, height) = (hm.width() as u32, hm.height() as u32);
+    let digest = crate::world_digest::heightmap_digest(width, height, hm.data());
     let mesh = build_terrain_mesh(&hm, (hm.width() - 1) as f32 * hm.scale());
     // Built with parry's internal-edge fix since bevy_symbios_ground 0.6: on
     // the plain heightfield a box meeting the ground at speed took the edge
     // between two cells for a wall and lost most of its speed in one step
     // (#1538).
     let collider = build_heightfield_collider(&hm);
-    Some(BuiltGround {
+    BuiltGround {
         heights: FinishedHeightMap(hm, ground),
+        generated,
+        in_place,
         width,
         height,
         digest,
         mesh,
         collider,
+    }
+}
+
+/// The mesh and the collider the terrain task built for `hm`, or, for one
+/// inserted without them, built here.
+pub(super) fn ground_parts(
+    commands: &mut Commands,
+    prebuilt: &mut Option<ResMut<PrebuiltGround>>,
+    hm: &HeightMap,
+) -> (Mesh, Collider) {
+    let parts = prebuilt.as_mut().and_then(|prebuilt| prebuilt.0.take());
+    if prebuilt.is_some() {
+        commands.remove_resource::<PrebuiltGround>();
+    }
+    parts.unwrap_or_else(|| {
+        let world_extent = (hm.width() - 1) as f32 * hm.scale();
+        (
+            build_terrain_mesh(hm, world_extent),
+            build_heightfield_collider(hm),
+        )
     })
 }
 
@@ -143,9 +199,16 @@ pub(super) fn start_terrain_generation(
             job: "heightmap".into(),
         },
     );
-    commands.insert_resource(TerrainTask::new(task, now, source, None));
+    commands.insert_resource(TerrainTask::new(
+        task,
+        now,
+        source,
+        None,
+        super::reshape::Shaping::of(&record.0),
+    ));
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn poll_terrain_task(
     mut commands: Commands,
     mut task_res: ResMut<TerrainTask>,
@@ -158,6 +221,7 @@ pub(super) fn poll_terrain_task(
     // without the network plugin that owns the digest resource, and a digest
     // nobody exchanges is not worth making them insert.
     mut digest: Option<ResMut<crate::world_digest::WorldDigest>>,
+    mut standing: Option<ResMut<FinishedHeightMap>>,
 ) {
     if let Some(result) =
         futures_lite::future::block_on(futures_lite::future::poll_once(&mut task_res.0))
@@ -207,7 +271,22 @@ pub(super) fn poll_terrain_task(
                 // reader of the heights sees them while the old ground
                 // still stands (#1904). A geodata region's ground rides in
                 // the heights (#1586).
-                commands.insert_resource(built.heights);
+                match standing.as_deref_mut().filter(|_| built.in_place) {
+                    // Only its shapes changed: the ground stands, and what
+                    // moved of it is said.
+                    Some(standing) => {
+                        super::reshape::land_in_place(&mut commands, standing, built.heights.0)
+                    }
+                    None => {
+                        commands.insert_resource(built.heights);
+                        commands.insert_resource(super::GroundMoved::Everywhere);
+                        commands.remove_resource::<super::LastReshaped>();
+                    }
+                }
+                match built.generated {
+                    Some(generated) => commands.insert_resource(generated),
+                    None => commands.remove_resource::<super::GeneratedLand>(),
+                }
                 commands.insert_resource(super::HeightMapSource(task_res.2.clone()));
                 commands.insert_resource(PrebuiltGround(Some((built.mesh, built.collider))));
             }
@@ -300,16 +379,7 @@ pub(super) fn spawn_terrain_mesh(
 
     // The ground the terrain task built off the main thread (#1904); one
     // inserted directly, by a test or a tool, is built here.
-    let parts = prebuilt.as_mut().and_then(|prebuilt| prebuilt.0.take());
-    if prebuilt.is_some() {
-        commands.remove_resource::<PrebuiltGround>();
-    }
-    let (mesh, collider) = parts.unwrap_or_else(|| {
-        (
-            build_terrain_mesh(hm, world_extent),
-            build_heightfield_collider(hm),
-        )
-    });
+    let (mesh, collider) = ground_parts(&mut commands, &mut prebuilt, hm);
 
     // Generate D2Array placeholders to satisfy WGPU validation until the real arrays load
     let albedo_placeholder = images.add(Image::new(

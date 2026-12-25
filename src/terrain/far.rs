@@ -757,6 +757,7 @@ fn lay_far_land(
     terrain: Query<Entity, (With<TerrainMesh>, Without<OutgoingTerrain>)>,
     standing: Query<Entity, With<FarLand>>,
     meshes: Option<ResMut<Assets<Mesh>>>,
+    reshaped: Option<Res<super::LastReshaped>>,
     mut laid: Local<Option<(FarPlan, String)>>,
 ) {
     let (Some(record), Some(heightmap), Some(material), Some(mut meshes)) =
@@ -764,7 +765,14 @@ fn lay_far_land(
     else {
         return;
     };
-    let fresh = material.is_changed();
+    // Somebody shaped the ground where this land begins: it has to begin at
+    // the new heights, and nothing else says so.
+    let at_the_edge = reshaped.is_some_and(|piece| {
+        let inside = heightmap.walkable_half_extent() - cfg::SLOPE_OVER - heightmap.0.scale();
+        piece.is_changed()
+            && (piece.0.lo.min_element() < -inside || piece.0.hi.max_element() > inside)
+    });
+    let fresh = material.is_changed() || at_the_edge;
     if !fresh && !record.is_changed() {
         return;
     }

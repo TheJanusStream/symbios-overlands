@@ -12,6 +12,7 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use crate::catalogue::items::fx::fire::{Blaze, Fire};
 use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, battered, boss, carried, cylinder_tapered, drum, firm, footing_disc, id_quat, jitter,
@@ -22,7 +23,7 @@ use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp, Generator, GeneratorKind, PrimCommon};
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::arms::{flame, shields, torch};
+use super::arms::{shields, torch};
 use super::beasts::{HONEYED, goat};
 use super::carving::{Carving, joined};
 use super::coats::Coat;
@@ -538,11 +539,12 @@ fn yard() -> Vec<Generator> {
         [at[0], at[1] + 0.05, at[2]],
         Coat::Coals,
     ));
-    parts.extend(flame(
-        [at[0], at[1] + 0.10, at[2]],
-        0.85,
-        Lamp::Fire { over: 0.8 },
-    ));
+    parts.push(
+        Fire::of(Blaze::Campfire, 1.15)
+            .on(0.22)
+            .lit(Lamp::Fire { over: 0.8 })
+            .at([at[0], at[1] + 0.15, at[2]], 0x21F0_F12E),
+    );
     let pot = [
         (0.0, 0.0),
         (0.22, 0.02),

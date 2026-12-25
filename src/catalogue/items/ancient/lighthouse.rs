@@ -563,11 +563,7 @@ fn build_tree() -> Generator {
     parts.push(bollards.at([0.0, QUAY, -3.55], id_quat()));
     let mut tower = nest(quay, bind(parts));
     attach(&mut tower, footing(10.0, 8.6, [0.0, 0.0], 7.5));
-    attach(&mut tower, fx::flame([0.0, FIRE + 0.85, 0.0], 2.0, 0xFA05));
-    attach(
-        &mut tower,
-        fx::brazier_embers([0.0, FIRE + 1.2, 0.0], 0xFA06),
-    );
+    attach(&mut tower, fx::beacon([0.0, FIRE + 0.92, 0.0], 0xFA05));
     tower
 }
 

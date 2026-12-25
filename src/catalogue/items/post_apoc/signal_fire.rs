@@ -8,8 +8,8 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
-    attach, boss, cone, drum, firm, hoop, id_quat, jitter, nest, plus, prim, quat_mul, quat_x,
-    quat_y, quat_z, thrown, tipped, turned, turns, up_along,
+    attach, boss, drum, firm, hoop, jitter, nest, plus, quat_mul, quat_x, quat_y, quat_z, thrown,
+    tipped, turned, turns,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
@@ -118,7 +118,7 @@ fn build_tree() -> Generator {
         );
         parts.push(rod(foot, tip, 0.036, Coat::Dark));
     }
-    // The fire's heart: the lamp. Tongues round it.
+    // The fire's heart: the lamp. The flames stand on it.
     let mut fire = lit(
         boss(
             [0.25, 0.17, 0.25],
@@ -130,22 +130,6 @@ fn build_tree() -> Generator {
     );
     fire.audio = fx::fire_crackle();
     parts.push(fire);
-    for (i, turn) in turns(5) {
-        let at = plus(
-            middle,
-            [
-                0.13 * turn.cos(),
-                0.34 + 0.03 * jitter(i, 6),
-                0.13 * turn.sin(),
-            ],
-        );
-        let lean = up_along([0.16 * turn.cos(), 1.0, 0.16 * turn.sin()]);
-        let high = 0.34 + 0.08 * jitter(i, 7);
-        parts.push(tipped(
-            prim(cone(0.075, high, 8, Coat::Ember.into()), at, id_quat()),
-            lean,
-        ));
-    }
 
     // The dish behind it, on an arm from the post.
     let back = quat_x(-1.38);
@@ -218,7 +202,7 @@ fn build_tree() -> Generator {
     let mut root = nest(root, bound(parts));
     attach(
         &mut root,
-        fx::fire_flame([0.0, middle[1] + 0.42, 0.0], 0x0A57_F2E2),
+        fx::fire_flame([0.0, middle[1] + 0.26, 0.0], 1.4, 0x0A57_F2E2),
     );
     root
 }

@@ -14,10 +14,11 @@ use bevy_symbios_audio::{
     BiquadLowpass, Connection, Gain, GraphNode, Lfo, LfoShape, NodeId, NodeKind, WhiteNoise,
 };
 
+use crate::catalogue::items::fx::fire::{Blaze, Fire};
 use crate::catalogue::items::fx::{Emitter, FireCrackle, node, patch};
 use crate::pds::{
-    EmitterShape, Fp, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig,
-    SovereignFlameConfig, SovereignPuffConfig, SovereignTextureConfig,
+    EmitterShape, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig, SovereignPuffConfig,
+    SovereignTextureConfig,
 };
 
 // ---------------------------------------------------------------------------
@@ -53,31 +54,10 @@ pub(super) fn ash_drift(pos: [f32; 3], seed: u64) -> Generator {
     .at(pos, seed)
 }
 
-/// A guttering barrel-fire flame leaping from a burning drum.
-pub(super) fn fire_flame(pos: [f32; 3], seed: u64) -> Generator {
-    Emitter {
-        shape: EmitterShape::Cone {
-            half_angle: Fp(0.34),
-            height: Fp(0.3),
-        },
-        rate: 20.0,
-        burst: 0,
-        max: 100,
-        life: (0.5, 1.2),
-        speed: (0.7, 1.6),
-        gravity: -0.1,
-        accel: [0.1, 0.3, 0.0],
-        drag: 0.3,
-        size: (0.35, 0.0),
-        start_color: [1.0, 0.7, 0.22, 1.0],
-        end_color: [0.7, 0.15, 0.05, 0.0],
-        blend: ParticleBlendMode::Additive,
-        sprite: SovereignTextureConfig::Flame(SovereignFlameConfig {
-            seed: (seed ^ 0x0A57_F1E0) as u32,
-            ..Default::default()
-        }),
-    }
-    .at(pos, seed)
+/// A fire of whatever burns, in a drum or a hearth: `high` metres, `pos` the
+/// top of its coals, and thick smoke off it.
+pub(super) fn fire_flame(pos: [f32; 3], high: f32, seed: u64) -> Generator {
+    Fire::of(Blaze::Campfire, high).smoky(0.3).at(pos, seed)
 }
 
 // ---------------------------------------------------------------------------

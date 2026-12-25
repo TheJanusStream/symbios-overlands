@@ -268,7 +268,7 @@ impl Goddess {
                         [0.56, 2.02, -0.28, 0.012],
                     ],
                     [7, 4],
-                    Coat::Laurel,
+                    Coat::Leaf,
                 ));
             }
             Holds::Jar => {

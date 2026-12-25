@@ -733,9 +733,16 @@ pub(super) fn poll_geo_terrain(
     mut fetcher: Option<ResMut<GeoFetcher>>,
     time: Res<Time>,
     mut session_log: ResMut<crate::diagnostics::SessionLog>,
+    record: Option<Res<crate::state::LiveRoomRecord>>,
 ) {
     let now = time.elapsed_secs_f64();
     let log = &mut *session_log;
+    // What was shaped into the region by hand lies over Berlin's ground too.
+    let shaping = || {
+        record
+            .as_deref()
+            .and_then(|r| super::reshape::Shaping::of(&r.0))
+    };
     match &*job {
         GeoTerrainJob::Fetching {
             requests,
@@ -756,6 +763,7 @@ pub(super) fn poll_geo_terrain(
                     started,
                     source.clone(),
                     reason,
+                    shaping(),
                 );
                 return;
             };
@@ -792,6 +800,7 @@ pub(super) fn poll_geo_terrain(
                     started,
                     source.clone(),
                     reason,
+                    shaping(),
                 ),
             }
         }
@@ -859,6 +868,7 @@ pub(super) fn poll_geo_terrain(
                         *started,
                         source.clone(),
                         ground,
+                        shaping(),
                     );
                 }
                 Err(reason) => {
@@ -871,6 +881,7 @@ pub(super) fn poll_geo_terrain(
                         *started,
                         source.clone(),
                         reason,
+                        shaping(),
                     );
                 }
             }
@@ -880,6 +891,7 @@ pub(super) fn poll_geo_terrain(
 
 /// Hand `task` on as the terrain task, with the `ground` its heightmap
 /// lands beside, logged as the heightmap offload it is or stands in for.
+#[allow(clippy::too_many_arguments)] // Each is a thing the hand-over logs or lands.
 fn land(
     commands: &mut Commands,
     log: &mut crate::diagnostics::SessionLog,
@@ -888,6 +900,7 @@ fn land(
     started: f64,
     source: Option<String>,
     ground: Option<GeoGround>,
+    shaping: Option<super::reshape::Shaping>,
 ) {
     log.info(
         now,
@@ -895,11 +908,12 @@ fn land(
             job: "heightmap".into(),
         },
     );
-    commands.insert_resource(TerrainTask::new(task, started, source, ground));
+    commands.insert_resource(TerrainTask::new(task, started, source, ground, shaping));
     commands.remove_resource::<GeoTerrainJob>();
 }
 
 /// Start the region's procedural ground instead, and say why.
+#[allow(clippy::too_many_arguments)] // As [`land`].
 fn fall_back(
     commands: &mut Commands,
     log: &mut crate::diagnostics::SessionLog,
@@ -908,6 +922,7 @@ fn fall_back(
     started: f64,
     source: Option<String>,
     reason: String,
+    shaping: Option<super::reshape::Shaping>,
 ) {
     warn!("geodata terrain: {reason} - drawing the region's procedural ground");
     commands.insert_resource(GeoTerrainFallback {
@@ -915,7 +930,7 @@ fn fall_back(
         lost: GeoLoss::Terrain,
     });
     let task = crate::offload::offload(crate::offload::GenJob::Heightmap(fallback.clone()));
-    land(commands, log, now, task, started, source, None);
+    land(commands, log, now, task, started, source, None, shaping);
 }
 
 /// Say in game why a Berlin region shows less of Berlin than its record
@@ -1835,9 +1850,12 @@ pub(crate) mod tests {
         let mut app = App::new();
         app.init_resource::<TerrainSplatState>()
             .init_resource::<PendingTerrainConfigJson>()
+            .init_resource::<Time>()
             .insert_resource(LastTerrainConfigJson(Some(super::super::TerrainKeys {
                 ground: "an earlier square".into(),
                 drawn: "an earlier square".into(),
+                generated: "an earlier square".into(),
+                painted: "an earlier square".into(),
             })))
             .insert_resource(LiveRoomRecord(record.clone()))
             .add_systems(Update, lifecycle::maybe_regenerate_terrain);

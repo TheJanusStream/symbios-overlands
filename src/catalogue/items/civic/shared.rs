@@ -55,10 +55,6 @@ pub(in crate::catalogue::items) fn marble(color: [f32; 3]) -> SovereignMaterialS
 
 pub(super) const WATER_BLUE: [f32; 3] = [0.30, 0.62, 0.82];
 
-/// Deep-saturated firelight - a broad cone at high strength blooms near-white,
-/// so the colour carries the heat and the strength stays moderate.
-pub(super) const FIRE: [f32; 3] = [1.0, 0.42, 0.08];
-
 /// Warm lamplight - deep amber so a lit housing reads incandescent rather
 /// than washing to a pale near-white box.
 pub(super) const LANTERN_WARM: [f32; 3] = [1.0, 0.74, 0.36];

@@ -112,6 +112,7 @@ const LISTED: &[(Shelf, &str, &[&str])] = &[
             "solar_lamp",
             "brazier",
             "fire_bowl",
+            "magic_flame",
         ],
     ),
     (
@@ -260,6 +261,7 @@ const LISTED: &[(Shelf, &str, &[&str])] = &[
             "wagon",
             "handcart",
             "wrecked_car",
+            "burning_wreck",
             "dinghy",
             "longboat",
             "longship",

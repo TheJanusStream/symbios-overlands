@@ -238,6 +238,7 @@ mod tests {
     use bevy::math::{Affine3A, Mat4, UVec2, Vec3};
 
     use super::*;
+    use crate::catalogue::items::fx::light;
     use crate::pds::{LightFlicker, LightShape, LightSource};
     use crate::seeded_defaults::{
         AirplaneType, AirshipType, BoatType, ChassisFamily, CraftType, HelicopterType, SkiffType,
@@ -862,7 +863,12 @@ mod tests {
     fn glow_of(root: &Generator) -> Vec<crate::pds::Fp3> {
         fn visit(g: &Generator, out: &mut Vec<crate::pds::Fp3>) {
             if let Some(m) = g.kind.material().filter(|m| m.emission_strength.0 > 0.0) {
-                out.push(m.emission_color.on_wire());
+                let glow = m.emission_color;
+                out.push(glow.on_wire());
+                // A fire's coals glow red and its flames light orange.
+                for flame in [light::FIRELIGHT, light::FLAMELIGHT] {
+                    out.push(crate::pds::Fp3(light::firelight(glow.0, flame)).on_wire());
+                }
             }
             for child in &g.children {
                 visit(child, out);

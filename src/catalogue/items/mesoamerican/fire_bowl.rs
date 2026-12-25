@@ -157,7 +157,6 @@ fn fire() -> Vec<Generator> {
     let mut flame = fx::sacred_flame([0.0, FIRE_Y, 0.0], 1.0, 0xF1A0_B0E1);
     flame.audio = fx::fire_crackle();
     parts.push(flame);
-    parts.push(fx::fire_embers([0.0, FIRE_Y + 0.3, 0.0], 1.0, 0xE3BE_B0E1));
     parts
 }
 

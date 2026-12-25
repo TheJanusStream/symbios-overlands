@@ -6,12 +6,13 @@ use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::{RngCore, SeedableRng};
 
 use crate::pds::{
-    AnimationFrameMode, EmitterShape, ParticleParams, SimulationSpace, SovereignTextureConfig,
-    TextureAtlas,
+    AnimationFrameMode, EmitterShape, FireBookName, ParticleParams, SimulationSpace,
+    SovereignTextureConfig, TextureAtlas,
 };
 
 use super::super::compile::SpawnCtx;
 use super::atlas::{ParticleAtlasMeshes, ParticleQuadMesh};
+use super::fire::{FireDrawn, FireMaterial, FireQuad, puff_parts};
 use super::ramp::{EmitterMaterialRamp, build_emitter_ramp};
 use super::{
     EmitterMotionTracker, EmitterState, Particle, ParticleEmitter, ParticleEmitterMarker, lerp_unit,
@@ -177,6 +178,7 @@ pub(in super::super) fn snapshot_from_record(p: &ParticleParams) -> ParticleEmit
         frame_mode: p.frame_mode.clone(),
         texture_filter: p.texture_filter.clone(),
         procedural_texture: procedural_native,
+        fire: p.fire.as_deref().cloned(),
     }
 }
 
@@ -209,6 +211,7 @@ pub fn tick_emitter_spawn(
     mut texture_cache: ResMut<bevy_symbios_texture::TextureCache>,
     mut meshes: ResMut<Assets<Mesh>>,
     quad_mesh: Res<ParticleQuadMesh>,
+    fire_quad: Option<Res<FireQuad>>,
     mut atlas_meshes: ResMut<ParticleAtlasMeshes>,
     mut blob_image_cache: ResMut<super::super::image_cache::BlobImageCache>,
     mut emitters: Query<
@@ -219,6 +222,7 @@ pub fn tick_emitter_spawn(
             &EmitterMotionTracker,
             &GlobalTransform,
             Option<&EmitterMaterialRamp>,
+            Option<&FireDrawn>,
             Has<super::super::RoomEntity>,
         ),
         Without<super::EmitterHeld>,
@@ -228,7 +232,17 @@ pub fn tick_emitter_spawn(
     if dt <= 0.0 {
         return;
     }
-    for (entity, emitter, mut state, tracker, gxform, ramp, room_owned) in emitters.iter_mut() {
+    for (entity, emitter, mut state, tracker, gxform, ramp, fire, room_owned) in emitters.iter_mut()
+    {
+        // A fire whose flames stand lets nothing go, and one whose book is
+        // still on its way waits for it with its clock still.
+        let puffs = match (&emitter.fire, fire) {
+            (None, _) | (Some(_), Some(FireDrawn::Classic)) => None,
+            (Some(look), Some(FireDrawn::Puffs(material))) => {
+                Some((material, look.book == FireBookName::Smoke))
+            }
+            (Some(_), Some(FireDrawn::Flames) | None) => continue,
+        };
         let prev_cycle_age = state.cycle_age;
         state.age += dt;
         state.cycle_age += dt;
@@ -275,6 +289,25 @@ pub fn tick_emitter_spawn(
         let budget = emitter.max_particles.saturating_sub(state.alive_count);
         let to_spawn = to_spawn.min(budget);
         if to_spawn == 0 {
+            continue;
+        }
+
+        if let Some((material, smoke)) = puffs
+            && let Some(quad) = fire_quad.as_deref()
+        {
+            for _ in 0..to_spawn {
+                spawn_one_puff(
+                    &mut commands,
+                    entity,
+                    emitter,
+                    &mut state,
+                    tracker,
+                    gxform,
+                    (quad, material, smoke),
+                    room_owned,
+                );
+                state.alive_count += 1;
+            }
             continue;
         }
 
@@ -337,24 +370,7 @@ fn spawn_one_particle(
     quad_mesh: &ParticleQuadMesh,
     emitter_room_owned: bool,
 ) {
-    let (local_pos, mut local_dir) = sample_emitter_shape(&emitter.shape, &mut state.rng);
-    if local_dir.length_squared() < 1e-6 {
-        local_dir = Vec3::Y;
-    }
-    let speed = lerp_unit(
-        unit_f32(&mut state.rng),
-        emitter.speed_min,
-        emitter.speed_max,
-    );
-    let lifetime = lerp_unit(
-        unit_f32(&mut state.rng),
-        emitter.lifetime_min,
-        emitter.lifetime_max,
-    );
-
-    let local_velocity = local_dir.normalize_or_zero() * speed;
-    let world_velocity = emitter_gxform.affine().transform_vector3(local_velocity)
-        + emitter.inherit_velocity * tracker.world_velocity;
+    let launch = launch(emitter, state, tracker, emitter_gxform);
 
     // Materials are shared bucket handles from the emitter's ramp -
     // a fresh particle starts at bucket 0 (the start colour). Any
@@ -387,8 +403,7 @@ fn spawn_one_particle(
         None => quad_mesh.0.clone(),
     };
 
-    let world_pos = emitter_gxform.affine().transform_point3(local_pos);
-    let mut transform = Transform::from_translation(world_pos);
+    let mut transform = Transform::from_translation(launch.at);
     transform.scale = Vec3::splat(emitter.start_size);
 
     let mut cmd = commands.spawn((
@@ -397,8 +412,8 @@ fn spawn_one_particle(
         transform,
         Particle {
             age: 0.0,
-            lifetime,
-            velocity: world_velocity,
+            lifetime: launch.lifetime,
+            velocity: launch.velocity,
             emitter: emitter_entity,
             atlas_dim,
             frame_index: initial_frame,
@@ -407,6 +422,94 @@ fn spawn_one_particle(
         },
     ));
 
+    settle_in(&mut cmd, emitter, emitter_entity, emitter_room_owned);
+}
+
+/// Where a new particle starts, how it moves and how long it lasts.
+struct Launch {
+    at: Vec3,
+    velocity: Vec3,
+    lifetime: f32,
+}
+
+/// Draw a new particle's [`Launch`] from the emitter's shape and ranges.
+fn launch(
+    emitter: &ParticleEmitter,
+    state: &mut EmitterState,
+    tracker: &EmitterMotionTracker,
+    emitter_gxform: &GlobalTransform,
+) -> Launch {
+    let (local_pos, mut local_dir) = sample_emitter_shape(&emitter.shape, &mut state.rng);
+    if local_dir.length_squared() < 1e-6 {
+        local_dir = Vec3::Y;
+    }
+    let speed = lerp_unit(
+        unit_f32(&mut state.rng),
+        emitter.speed_min,
+        emitter.speed_max,
+    );
+    let lifetime = lerp_unit(
+        unit_f32(&mut state.rng),
+        emitter.lifetime_min,
+        emitter.lifetime_max,
+    );
+
+    let local_velocity = local_dir.normalize_or_zero() * speed;
+    let velocity = emitter_gxform.affine().transform_vector3(local_velocity)
+        + emitter.inherit_velocity * tracker.world_velocity;
+    Launch {
+        at: emitter_gxform.affine().transform_point3(local_pos),
+        velocity,
+        lifetime,
+    }
+}
+
+/// Let go one puff of smoke or one ember of a fire drawn from the books
+/// ([`super::fire`]): the emitter's own particle, launched and retired like
+/// any other, on the fires' quad and in the fire's material. `drawn` is that
+/// quad, that material, and whether it is smoke.
+#[allow(clippy::too_many_arguments)]
+fn spawn_one_puff(
+    commands: &mut Commands,
+    emitter_entity: Entity,
+    emitter: &ParticleEmitter,
+    state: &mut EmitterState,
+    tracker: &EmitterMotionTracker,
+    emitter_gxform: &GlobalTransform,
+    (quad, material, smoke): (&FireQuad, &Handle<FireMaterial>, bool),
+    emitter_room_owned: bool,
+) {
+    let launch = launch(emitter, state, tracker, emitter_gxform);
+    // A local particle is scaled by its emitter already, being its child.
+    let scale = match emitter.simulation_space {
+        SimulationSpace::Local => 1.0,
+        _ => emitter_gxform.scale().max_element(),
+    };
+    let mut cmd = commands.spawn((
+        puff_parts(quad, material, smoke, scale, &mut state.rng),
+        Transform::from_translation(launch.at).with_scale(Vec3::splat(emitter.start_size * scale)),
+        Particle {
+            age: 0.0,
+            lifetime: launch.lifetime,
+            velocity: launch.velocity,
+            emitter: emitter_entity,
+            atlas_dim: None,
+            frame_index: 0,
+            frame_mode: AnimationFrameMode::Still,
+            ramp_index: 0,
+        },
+    ));
+    settle_in(&mut cmd, emitter, emitter_entity, emitter_room_owned);
+}
+
+/// Put a new particle in the space its emitter simulates in, and in whose
+/// clean-up it belongs.
+fn settle_in(
+    cmd: &mut EntityCommands,
+    emitter: &ParticleEmitter,
+    emitter_entity: Entity,
+    emitter_room_owned: bool,
+) {
     match emitter.simulation_space {
         SimulationSpace::Local => {
             // Local space - re-parent under the emitter so the particle

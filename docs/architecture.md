@@ -805,7 +805,12 @@ generation cores shared with the wasm Web Worker.
 - [`src/terrain/`](../src/terrain/), [`src/urban/`](../src/urban/),
   [`src/splat.rs`](../src/splat.rs), [`src/water.rs`](../src/water.rs),
   [`src/clouds.rs`](../src/clouds.rs), [`src/wind.rs`](../src/wind.rs) -
-  heightmap + Avian heightfield collider, four-layer splat material extension,
+  heightmap + Avian heightfield collider, what somebody shaped of the
+  generated land by hand (the terrain's `shapes`, laid over it after its
+  erosion by [`reshape.rs`](../src/terrain/reshape.rs), which keeps the land
+  under them: an edit of a shape rains on nothing again, lands in the standing
+  ground and builds only what stands on the piece that moved, and streets and
+  lots go on reading the unshaped land), four-layer splat material extension,
   Gerstner-wave water shader and the room's water at more than one level
   ([`src/water/bodies.rs`](../src/water/bodies.rs), #1594: its sea, and
   bodies - lakes round a terrain water layer's point, Berlin's own - each a
@@ -1067,6 +1072,11 @@ generation cores shared with the wasm Web Worker.
   of fence, hedge, trees, lamps or anything held - one instance set that
   remembers its line ([`pds/line.rs`](../src/pds/line.rs)), with dots to move
   its points by; the agent client's `lay` goes through the same functions.
+  [`shaping/`](../src/editor_gizmo/shaping/) shapes the ground - a hill, a
+  level place, a river, a ramp, a bay - with the same clicks and dots
+  ([`on_ground.rs`](../src/editor_gizmo/on_ground.rs), a finger's too), shown
+  as a net over the scene until the hand lets go; the agent client's `shape`
+  goes through the same functions.
   Includes [`face_pick.rs`](../src/editor_gizmo/face_pick.rs) - the viewport
   half of the Faces panel's "Pick from scene": a mesh raycast (the only query
   that reports a triangle index, which Avian's convex-hull rays cannot)

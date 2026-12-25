@@ -11,7 +11,9 @@
 //! parts take the plain paints: every textured part costs a record 200
 //! bytes and more.
 
-use crate::catalogue::items::util::{finish, glow, textured, tint};
+use bevy_symbios_texture::foliage::FoliageConfig;
+
+use crate::catalogue::items::util::{finish, glow, leafage, textured, tint};
 use crate::pds::{
     Fp, Fp3, Fp64, SovereignConcreteConfig, SovereignDryStoneConfig, SovereignGravelConfig,
     SovereignMaterialSettings, SovereignMossConfig, SovereignPlankConfig, SovereignRoofTileConfig,
@@ -105,8 +107,16 @@ impl From<Coat> for SovereignMaterialSettings {
             Coat::TealTiles => tiles([0.035, 0.225, 0.235]),
             Coat::RoseTiles => tiles([0.42, 0.105, 0.065]),
             Coat::Pebbles => pebbles(),
-            Coat::Box => leaves([0.045, 0.16, 0.030], [0.13, 0.31, 0.055]),
-            Coat::Lawn => leaves([0.085, 0.21, 0.030], [0.20, 0.38, 0.065]),
+            Coat::Box => leafage(
+                FoliageConfig::default(),
+                0.05,
+                [
+                    [0.018, 0.050, 0.012],
+                    [0.085, 0.215, 0.038],
+                    [0.16, 0.33, 0.060],
+                ],
+            ),
+            Coat::Lawn => lawn([0.085, 0.21, 0.030], [0.20, 0.38, 0.065]),
             Coat::Terrazzo => terrazzo(),
             Coat::Pool => finish([0.03, 0.46, 0.52], 0.08, 0.2),
             Coat::Sky => finish([0.13, 0.29, 0.38], 0.10, 0.35),
@@ -267,25 +277,16 @@ fn pebbles() -> SovereignMaterialSettings {
     )
 }
 
-/// Creeper on a wall: leaves of a hand's breadth, light ones over dark ones,
-/// which is what a gravel's stones are in green.
+/// Ivy on a wall: five-pointed leaves of a hand's breadth that hang.
 pub(super) fn creeper(color: [f32; 3]) -> SovereignMaterialSettings {
-    textured(
-        1.0,
-        0.0,
-        0.45,
-        SovereignTextureConfig::Gravel(SovereignGravelConfig {
-            scale: Fp64(14.0),
-            color_stone: Fp3(tint(color, [1.35, 1.25, 1.2])),
-            color_dark: Fp3(tint(color, [0.42, 0.50, 0.55])),
-            color_fines: Fp3(tint(color, [0.75; 3])),
-            normal_strength: Fp(5.0),
-            ..Default::default()
-        }),
+    leafage(
+        FoliageConfig::ivy(),
+        0.12,
+        [tint(color, [0.2; 3]), color, tint(color, [1.8, 1.5, 1.5])],
     )
 }
 
-fn leaves(deep: [f32; 3], tip: [f32; 3]) -> SovereignMaterialSettings {
+fn lawn(deep: [f32; 3], tip: [f32; 3]) -> SovereignMaterialSettings {
     textured(
         0.95,
         0.0,

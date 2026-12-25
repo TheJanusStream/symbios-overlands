@@ -341,6 +341,15 @@ impl RoadParts {
             surfaces.iter().filter(|g| !g.is_empty()).count(),
         )
     }
+
+    /// Lift every point by what `by` says of its place.
+    pub(crate) fn lift(&mut self, by: impl Fn(f32, f32) -> f32) {
+        for surface in [&mut self.deck, &mut self.structure, &mut self.neon] {
+            for [x, y, z] in &mut surface.vertices {
+                *y += by(*x, *z);
+            }
+        }
+    }
 }
 
 /// Build terrain-conforming road geometry from a [`RoadConfig`], or `None` if
@@ -355,7 +364,24 @@ pub fn build_road_geometry(
     config: &RoadConfig,
     water: &RoomWater,
 ) -> Option<RoadParts> {
-    let (graph, sub, lo) = build_road_graph(hm, config, water)?;
+    build_road_geometry_over(hm, hm, config, water)
+}
+
+/// [`build_road_geometry`] traced on `land` and laid over `ground`: the land
+/// as it was generated, and what somebody shaped of it by hand. The streets
+/// run where they ran before the hill, and climb it.
+pub fn build_road_geometry_over(
+    land: &HeightMap,
+    ground: &HeightMap,
+    config: &RoadConfig,
+    water: &RoomWater,
+) -> Option<RoadParts> {
+    let (graph, mut sub, lo) = build_road_graph(land, config, water)?;
+    for z in 0..sub.height() {
+        for x in 0..sub.width() {
+            sub.set(x, z, ground.get(lo[0] + x, lo[1] + z));
+        }
+    }
     let parts = mesh_road_graph(&graph, &sub, lo, &Dims::from_config(config));
     (!parts.deck.is_empty() || !parts.structure.is_empty()).then_some(parts)
 }
@@ -1427,6 +1453,46 @@ mod tests {
             ..cfg(7)
         };
         assert!(build_road_geometry(&sloped_heightmap(), &c, &RoomWater::default()).is_none());
+    }
+
+    /// A hill raised under a street lifts it where it runs: the network is
+    /// the one traced before anybody shaped the land.
+    #[test]
+    fn a_street_climbs_a_shaped_hill_and_runs_where_it_ran() {
+        let land = pilot_heightmap();
+        let config = cfg(PILOT_ROAD_SEED);
+        let water = RoomWater::default();
+        let plain = build_road_geometry(&land, &config, &water).expect("streets");
+        let mut ground = land.clone();
+        let middle = ground.width() as f32 * 0.5;
+        for z in 0..ground.height() {
+            for x in 0..ground.width() {
+                let off = (x as f32 - middle).hypot(z as f32 - middle) / 40.0;
+                let lift = 12.0 * (1.0 - off).max(0.0);
+                ground.set(x, z, land.get(x, z) + lift);
+            }
+        }
+        let over = build_road_geometry_over(&land, &ground, &config, &water).expect("streets");
+        assert_eq!(over.chains, plain.chains);
+        assert_eq!(over.junctions, plain.junctions);
+        let half = middle * land.scale();
+        let ways = |parts: &RoadParts| {
+            let ends = |f: fn(f32, f32) -> f32, from: f32| {
+                parts
+                    .deck
+                    .vertices
+                    .iter()
+                    .fold([from; 2], |e, v| [f(e[0], v[0]), f(e[1], v[2])])
+            };
+            (ends(f32::min, f32::MAX), ends(f32::max, f32::MIN))
+        };
+        assert_eq!(ways(&over), ways(&plain), "as far as it ran");
+        for [x, y, z] in &over.deck.vertices {
+            let ground = ground.get_height_at(*x, *z);
+            assert!(*y > ground - 1.0, "a deck in the hill at {x}, {z}");
+            let off = (x - half).hypot(z - half);
+            assert!(*y < ground + 8.0, "a deck in the air, {off} m from the top");
+        }
     }
 
     /// The record-build ↔ client-render contract rests on the layout being

@@ -152,8 +152,9 @@ fn porch() -> Vec<Generator> {
             0.36,
             0.075,
         ));
-        parts.push(painted([1.10, 1.55]).at([x, FLOOR + 1.85, FACE - 0.045], id_quat()));
     }
+    let pictures = [-2.35, 2.35].map(|x| [x, FLOOR + 1.85, FACE - 0.045]);
+    parts.push(painted([1.10, 1.55]).each(&pictures, id_quat()));
     parts
 }
 
@@ -172,20 +173,8 @@ fn painted([wide, high]: [f32; 2]) -> Relief {
             [wide * 0.72, 0.035, 0.05],
             0.12,
         )
-        .oval(
-            Coat::Laurel,
-            [-0.22, -0.22, -0.022],
-            [0.045, 0.12],
-            0.05,
-            0.6,
-        )
-        .oval(
-            Coat::Laurel,
-            [0.10, -0.20, -0.022],
-            [0.045, 0.12],
-            0.05,
-            -0.5,
-        )
+        .oval(Coat::Leaf, [-0.22, -0.22, -0.022], [0.045, 0.12], 0.05, 0.6)
+        .oval(Coat::Leaf, [0.10, -0.20, -0.022], [0.045, 0.12], 0.05, -0.5)
         .oval(Coat::Red, [0.28, -0.24, -0.022], [0.06, 0.06], 0.05, 0.0)
 }
 
@@ -328,11 +317,8 @@ fn wings(roofs: &mut Vec<Generator>) -> Vec<Generator> {
             inward,
             [Coat::Blue, Coat::Cream],
         ));
-        for z in [1.45, 5.75] {
-            parts.push(
-                painted([0.95, 1.25]).at([e * (COURT - 0.02), FLOOR + 1.95, z], quat_y(inward)),
-            );
-        }
+        let pictures = [1.45, 5.75].map(|z| [e * (COURT - 0.02), FLOOR + 1.95, z]);
+        parts.push(painted([0.95, 1.25]).each(&pictures, quat_y(inward)));
         // The walk's roof leans on the wing.
         let slope = 0.24_f32;
         let run = 1.62;
@@ -466,7 +452,7 @@ fn court() -> Vec<Generator> {
             )));
             parts.push(poppies(
                 [e * 2.65, FLOOR, z + 0.55],
-                7,
+                5,
                 0.44,
                 if e > 0.0 { 5 } else { 9 },
             ));
@@ -534,7 +520,7 @@ fn build_tree() -> Generator {
     let mut villa = nest(base, bind_walls(parts));
     attach(&mut villa, footing(20.7, 16.7, [0.0, 0.0], 13.5));
     for (i, fire) in fires.into_iter().enumerate() {
-        attach(&mut villa, fx::brazier_flame(fire, 0x511A + i as u64));
+        attach(&mut villa, fx::porch_flame(fire, 0x511A + i as u64));
     }
     villa
 }

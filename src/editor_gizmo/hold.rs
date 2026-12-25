@@ -145,9 +145,22 @@ const TOOLBAR: &str = "overlands-toolbar";
 /// a toolbar button would also let go of what is held (#2080).
 pub(crate) fn pointer_on_interface(ctx: &egui::Context) -> bool {
     ctx.is_pointer_over_egui()
-        || egui::containers::panel::PanelState::load(ctx, egui::Id::new(TOOLBAR))
-            .zip(ctx.pointer_latest_pos())
-            .is_some_and(|(bar, at)| bar.outer_rect.contains(at))
+        || ctx
+            .pointer_latest_pos()
+            .is_some_and(|at| on_toolbar(ctx, at))
+}
+
+/// The same of a place on the screen: a finger's, which egui hears of only
+/// after the frame it came down in.
+pub(super) fn interface_at(ctx: &egui::Context, at: egui::Pos2) -> bool {
+    ctx.layer_id_at(at)
+        .is_some_and(|layer| layer.order != egui::Order::Background)
+        || on_toolbar(ctx, at)
+}
+
+fn on_toolbar(ctx: &egui::Context, at: egui::Pos2) -> bool {
+    egui::containers::panel::PanelState::load(ctx, egui::Id::new(TOOLBAR))
+        .is_some_and(|bar| bar.outer_rect.contains(at))
 }
 
 /// Whether what is selected in the room may be held and changed: anything

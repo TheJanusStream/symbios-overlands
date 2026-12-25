@@ -79,6 +79,16 @@ impl StreetMeshes {
         self.0.lock().ok()?.take()
     }
 
+    /// Lift every point of the meshes by what `by` says of its place, in the
+    /// core's own corner frame, while they are not yet taken.
+    pub(crate) fn lift(&self, by: impl Fn(f32, f32) -> f32) {
+        if let Ok(mut parts) = self.0.lock()
+            && let Some(parts) = parts.as_mut()
+        {
+            parts.lift(by);
+        }
+    }
+
     /// What `read` says of the meshes, while they are not yet taken.
     pub(crate) fn with<R>(&self, read: impl FnOnce(&RoadParts) -> R) -> Option<R> {
         self.0.lock().ok()?.as_ref().map(read)

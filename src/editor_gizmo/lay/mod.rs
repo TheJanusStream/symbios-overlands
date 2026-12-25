@@ -14,32 +14,25 @@
 pub(crate) mod rows;
 
 use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
 use bevy_egui::{EguiContexts, egui};
 
 use crate::pds::line::{self, LaidLine, LineStyle};
 use crate::pds::{Fp, Fp2, Generator, Placement, RoomRecord};
 use crate::state::LiveRoomRecord;
-use crate::ui::inventory::carry::{Ghost, Surfaces, draw_ghost};
+use crate::ui::inventory::carry::{Ghost, draw_ghost};
 use crate::ui::room::RoomEditorState;
 use crate::world_builder::PlacementMarker;
 
 use super::hold;
+use super::on_ground::{self, Clicks, Grab, Pointer};
+use super::shaping::LandTool;
 use rows::{Group, PIECES, Row};
-
-/// How soon a second click is the second half of a double click (s), and
-/// how far it may stray (logical px): the scene's own ([`hold`]).
-const DOUBLE_CLICK_S: f64 = 0.4;
-const CLICK_SLOP_PX: f32 = 6.0;
 
 /// The most things shown see-through at once: past these the line on the
 /// ground says where the rest go.
 const MAX_GHOSTS: usize = 60;
 /// How many of them are built in a frame.
 const GHOSTS_PER_FRAME: usize = 3;
-
-/// Past this a dot is not drawn: it would be nobody's to grab (m).
-const DOTS_SEEN_M: f32 = 400.0;
 
 /// What is being laid.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -51,27 +44,6 @@ enum What {
     Piece(usize),
     /// More of an item that stands in the world already, this wide (m).
     Thing { name: String, wide: f32 },
-}
-
-/// A line being drawn.
-#[derive(Default)]
-struct Drawing {
-    points: Vec<Vec2>,
-    /// The ground under the pointer.
-    at: Option<Vec2>,
-    /// Where the button went down.
-    pressed: Option<Vec2>,
-    /// The last click that made a point: when, and where on the screen.
-    last: Option<(f64, Vec2)>,
-    /// The panel's Done, or Enter, or a double click.
-    done: bool,
-}
-
-/// A dot in somebody's hand.
-struct Grab {
-    /// The line with that dot where the pointer is.
-    points: Vec<Vec2>,
-    which: usize,
 }
 
 /// What [`show_plan`] draws.
@@ -90,10 +62,10 @@ struct Plan {
 /// The tool: see the module docs.
 #[derive(Resource, Default)]
 pub(crate) struct Laying {
-    drawing: Option<Drawing>,
-    /// This frame's Enter finished the line, which is no longer being drawn
-    /// when the shortcuts ask.
-    took_enter: bool,
+    drawing: Option<Clicks>,
+    /// This frame's Enter finished the line or the shape, which is no longer
+    /// being drawn when the shortcuts ask.
+    pub(super) took_enter: bool,
     what: What,
     /// The row of `what`, built once.
     row: Option<(What, Row)>,
@@ -106,23 +78,23 @@ pub(crate) struct Laying {
     /// What `ghosts` are drawn for.
     drawn: Option<String>,
     hidden: Option<usize>,
+    /// The other tool of the ground: one of the two is up at a time,
+    /// so whoever waits for a line to be finished waits for a hill as well.
+    pub(super) land: LandTool,
 }
 
 impl Laying {
     /// Begin a line of whatever was laid last, a path at first. What a
     /// button anywhere calls; only the world's owner can lay anything.
     pub(crate) fn begin(&mut self) {
-        self.drawing = Some(Drawing::default());
-        self.path = None;
-        self.grab = None;
+        self.put_away();
+        self.drawing = Some(Clicks::default());
     }
 
     /// [`Self::begin`] with its first point at `at` (world XZ).
     pub(crate) fn begin_at(&mut self, at: Vec2) {
-        self.begin();
-        if let Some(drawing) = &mut self.drawing {
-            drawing.points.push(at);
-        }
+        self.put_away();
+        self.drawing = Some(Clicks::from(at));
     }
 
     /// Begin a row of the item `name`, `wide` metres across.
@@ -137,7 +109,7 @@ impl Laying {
 
     /// Whether clicks in the world make points.
     pub(crate) fn is_drawing(&self) -> bool {
-        self.drawing.is_some()
+        self.drawing.is_some() || self.land.is_drawing()
     }
 
     /// Whether Enter is this tool's: it finishes a line, and must not open
@@ -148,11 +120,13 @@ impl Laying {
 
     /// Whether Esc has something to put away here.
     pub(crate) fn is_up(&self) -> bool {
-        self.drawing.is_some() || self.path.is_some()
+        self.drawing.is_some() || self.path.is_some() || self.land.is_up()
     }
 
-    /// Put away the line being drawn, or let go of the path.
+    /// Put away the line or the shape being drawn, or let go of the one
+    /// that is held.
     pub(crate) fn put_away(&mut self) {
+        self.land.put_away();
         self.drawing = None;
         self.path = None;
         self.grab = None;
@@ -160,29 +134,14 @@ impl Laying {
 
     /// Take hold of the painted path `index`.
     pub(super) fn take_path(&mut self, index: Option<usize>) {
+        self.put_away();
         self.path = index;
-        self.grab = None;
-    }
-}
-
-/// Where the ray of the pointer meets the ground.
-#[derive(bevy::ecs::system::SystemParam)]
-pub(super) struct Pointer<'w, 's> {
-    windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
-    cameras:
-        Query<'w, 's, (&'static Camera, &'static GlobalTransform), crate::camera::IsWorldCamera>,
-    surfaces: Surfaces<'w, 's>,
-}
-
-impl Pointer<'_, '_> {
-    fn screen(&self) -> Option<Vec2> {
-        self.windows.single().ok()?.cursor_position()
     }
 
-    fn ground(&self) -> Option<Vec2> {
-        let (camera, eye) = self.cameras.single().ok()?;
-        let ray = camera.viewport_to_world(eye, self.screen()?).ok()?;
-        self.surfaces.ground(ray).map(|at| at.xz())
+    /// Shape the land instead: whatever else was up is put away.
+    pub(super) fn turn_to_land(&mut self) -> &mut LandTool {
+        self.put_away();
+        &mut self.land
     }
 }
 
@@ -214,7 +173,6 @@ fn line_through(points: &[Vec2], every: f32, style: LineStyle) -> LaidLine {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn lay_clicks(
     mut contexts: EguiContexts,
-    mouse: Res<ButtonInput<MouseButton>>,
     keyboard: Res<ButtonInput<KeyCode>>,
     pointer: Pointer,
     mut laying: ResMut<Laying>,
@@ -248,50 +206,17 @@ pub(super) fn lay_clicks(
         return;
     };
     let now = time.elapsed_secs_f64();
-    let over_window = crate::editor_gizmo::hold::pointer_on_interface(ctx);
-    let typing = ctx.egui_wants_keyboard_input();
-    let screen = pointer.screen();
     let Some(drawing) = laying.drawing.as_mut() else {
         return;
     };
-    drawing.at = (!over_window).then(|| pointer.ground()).flatten();
-    if mouse.just_pressed(MouseButton::Left) {
-        drawing.pressed = screen.filter(|_| !over_window);
-    }
-    if mouse.just_released(MouseButton::Left)
-        && let Some((from, to)) = drawing.pressed.take().zip(screen)
-        && from.distance(to) <= CLICK_SLOP_PX
-        && !over_window
-    {
-        let again = drawing.last.is_some_and(|(at, was)| {
-            now - at <= DOUBLE_CLICK_S && was.distance(to) <= CLICK_SLOP_PX
-        });
-        if again {
-            drawing.done = true;
-        } else if let Some(at) = drawing.at {
-            if drawing.points.len() < line::MAX_LINE_POINTS {
-                drawing.points.push(at);
-                drawing.last = Some((now, to));
-            }
-        } else {
-            toasts.info("Click on the ground", now);
-        }
-    }
-    if !typing {
-        if keyboard.just_pressed(KeyCode::Enter) || keyboard.just_pressed(KeyCode::NumpadEnter) {
-            drawing.done = true;
-            laying.took_enter = true;
-        }
-        if keyboard.just_pressed(KeyCode::Backspace) {
-            drawing.points.pop();
-            drawing.last = None;
-        }
+    let missed = drawing.read(ctx, &pointer, &keyboard, line::MAX_LINE_POINTS, now);
+    laying.took_enter = drawing.entered;
+    if let Some(missed) = missed {
+        toasts.info(missed, now);
     }
     let done = std::mem::take(&mut drawing.done);
     let points = drawing.points.clone();
-    let next = drawing
-        .at
-        .filter(|_| drawing.last.is_none_or(|(at, _)| now - at > DOUBLE_CLICK_S));
+    let next = drawing.next(now);
 
     // The row of what is chosen, built when it is chosen.
     if laying.what == What::Path {
@@ -601,22 +526,14 @@ pub(super) fn lay_ui(
         return;
     };
     let screen = free.0.unwrap_or_else(|| ctx.content_rect()).shrink(8.0);
+    let ground = heightmap.as_deref();
+    let height = |at: Vec2| ground.map_or(0.0, |ground| ground.world_height_at(at.x, at.y));
     if laying.drawing.is_some() {
         panel(ctx, screen, laying);
         let Some(drawing) = &laying.drawing else {
             return;
         };
-        let painter = ctx.layer_painter(egui::LayerId::background());
-        for point in &drawing.points {
-            if let Some(at) = seen(ctx, &pointer, heightmap.as_deref(), *point) {
-                painter.circle(
-                    at,
-                    6.0,
-                    egui::Color32::from_rgb(255, 214, 90),
-                    egui::Stroke::new(2.0, egui::Color32::from_black_alpha(180)),
-                );
-            }
-        }
+        on_ground::mark_points(ctx, &pointer, &drawing.points, &height);
         return;
     }
 
@@ -645,11 +562,18 @@ pub(super) fn lay_ui(
     {
         return;
     }
-    let ground = heightmap.as_deref();
-    let mut ask = dots(ctx, laying, &points, &pointer, ground);
+    let mut ask = on_ground::dots(
+        ctx,
+        &mut laying.grab,
+        &points,
+        (2, line::MAX_LINE_POINTS),
+        &pointer,
+        &height,
+    )
+    .map(|(points, pulled)| Ask::Points(points, pulled.verb()));
     if is_path {
         let layer = rows::paths(&record.0).map_or(1, |paths| paths.layer);
-        ask = path_bar(ctx, screen, &points, layer, &pointer, ground).or(ask);
+        ask = path_bar(ctx, screen, &points, layer, &pointer, &height).or(ask);
     }
     // What the dot in hand would make of it.
     if let Some(grab) = &laying.grab {
@@ -746,156 +670,6 @@ fn plan_of_row(
     }
 }
 
-/// Where the ground at `point` is on the screen, if it is before the camera
-/// and not too far off.
-fn seen(
-    ctx: &egui::Context,
-    pointer: &Pointer,
-    ground: Option<&crate::terrain::FinishedHeightMap>,
-    point: Vec2,
-) -> Option<egui::Pos2> {
-    let (camera, eye) = pointer.cameras.single().ok()?;
-    let height = ground.map_or(0.0, |ground| ground.world_height_at(point.x, point.y));
-    let at = Vec3::new(point.x, height + 0.15, point.y);
-    if eye.translation().distance(at) > DOTS_SEEN_M {
-        return None;
-    }
-    let at = camera.world_to_viewport(eye, at).ok()?;
-    Some(crate::ui::theme::window_to_egui(ctx, at)).filter(|at| ctx.content_rect().contains(*at))
-}
-
-/// The dots of a held line: one on each point, to be dragged, and a small
-/// one between each two, which adds a point there. A double click on a dot
-/// takes it out.
-fn dots(
-    ctx: &egui::Context,
-    laying: &mut Laying,
-    points: &[Vec2],
-    pointer: &Pointer,
-    ground: Option<&crate::terrain::FinishedHeightMap>,
-) -> Option<Ask> {
-    let mut ask = None;
-    let shown = laying
-        .grab
-        .as_ref()
-        .map_or_else(|| points.to_vec(), |grab| grab.points.clone());
-    let which = laying.grab.as_ref().map(|grab| grab.which);
-    // The dot in hand keeps its place among the rest, so the drag stays its
-    // own while the line it is on changes under it.
-    let mut spots: Vec<(usize, bool, Vec2)> = Vec::new();
-    for (i, point) in shown.iter().enumerate() {
-        spots.push((i, false, *point));
-        if which.is_none()
-            && let Some(next) = shown.get(i + 1)
-            && shown.len() < line::MAX_LINE_POINTS
-        {
-            spots.push((i + 1, true, (*point + *next) / 2.0));
-        }
-    }
-    for (i, between, point) in spots {
-        let Some(at) = seen(ctx, pointer, ground, point) else {
-            continue;
-        };
-        let radius = if between { 6.0 } else { 9.0 };
-        // Held, a dot between is a point: the same dot under the hand.
-        let id = egui::Id::new("line_dot")
-            .with(i)
-            .with(between && which.is_none());
-        let id = match (&laying.grab, which) {
-            (Some(_), Some(held)) if held == i => laying_id(ctx).unwrap_or(id),
-            _ => id,
-        };
-        let response = egui::Area::new(id)
-            .order(super::bar::OVER_THE_WORLD)
-            .fixed_pos(at - egui::Vec2::splat(radius + 3.0))
-            .constrain(false)
-            .show(ctx, |ui| {
-                let (rect, response) = ui.allocate_exact_size(
-                    egui::Vec2::splat((radius + 3.0) * 2.0),
-                    egui::Sense::click_and_drag(),
-                );
-                let hot = response.hovered() || response.dragged();
-                let fill = if between {
-                    egui::Color32::from_rgba_unmultiplied(
-                        255,
-                        255,
-                        255,
-                        if hot { 255 } else { 170 },
-                    )
-                } else if hot {
-                    egui::Color32::from_rgb(255, 240, 180)
-                } else {
-                    egui::Color32::from_rgb(255, 214, 90)
-                };
-                ui.painter().circle(
-                    rect.center(),
-                    if hot { radius + 1.5 } else { radius },
-                    fill,
-                    egui::Stroke::new(2.0, egui::Color32::from_black_alpha(190)),
-                );
-                response
-            })
-            .inner;
-        if response.drag_started() {
-            let mut held = points.to_vec();
-            if between {
-                held.insert(i, point);
-            }
-            keep_laying_id(ctx, id);
-            laying.grab = Some(Grab {
-                points: held,
-                which: i,
-            });
-        }
-        if response.dragged()
-            && let Some(grab) = laying.grab.as_mut()
-            && let Some(to) = pointer.ground()
-            && let Some(point) = grab.points.get_mut(grab.which)
-        {
-            *point = to;
-        }
-        if response.drag_stopped()
-            && let Some(grab) = laying.grab.take()
-        {
-            let verb = if grab.points.len() > points.len() {
-                "new point in"
-            } else {
-                "move of a point of"
-            };
-            ask = Some(Ask::Points(grab.points, verb));
-        } else if between && response.clicked() {
-            let mut more = points.to_vec();
-            more.insert(i, point);
-            ask = Some(Ask::Points(more, "new point in"));
-        } else if !between && response.double_clicked() && points.len() > 2 {
-            let mut fewer = points.to_vec();
-            fewer.remove(i);
-            ask = Some(Ask::Points(fewer, "removal of a point of"));
-        }
-        response.on_hover_text(if between {
-            "Drag to bend the line here"
-        } else if points.len() > 2 {
-            "Drag to move this point. Double click takes it out."
-        } else {
-            "Drag to move this point"
-        });
-    }
-    // A hand let go of outside the window, or a dot gone behind the camera.
-    if laying.grab.is_some() && !ctx.input(|input| input.pointer.any_down()) && ask.is_none() {
-        laying.grab = None;
-    }
-    ask
-}
-
-/// The id of the dot a drag began on, kept while it is in hand.
-fn laying_id(ctx: &egui::Context) -> Option<egui::Id> {
-    ctx.data(|data| data.get_temp(egui::Id::new("line_dot_in_hand")))
-}
-
-fn keep_laying_id(ctx: &egui::Context, id: egui::Id) {
-    ctx.data_mut(|data| data.insert_temp(egui::Id::new("line_dot_in_hand"), id));
-}
-
 /// The ground's four layers as a person would call them, in their order.
 const PAINTS: [&str; 4] = ["Grass", "Earth", "Stone", "Snow"];
 
@@ -907,12 +681,12 @@ fn path_bar(
     points: &[Vec2],
     layer: u8,
     pointer: &Pointer,
-    ground: Option<&crate::terrain::FinishedHeightMap>,
+    height: &dyn Fn(Vec2) -> f32,
 ) -> Option<Ask> {
     // Over the highest dot on the screen.
     let foot = points
         .iter()
-        .filter_map(|point| seen(ctx, pointer, ground, *point))
+        .filter_map(|point| pointer.seen(ctx, Vec3::new(point.x, height(*point), point.y)))
         .min_by(|a, b| a.y.total_cmp(&b.y))?;
     let id = egui::Id::new("held_path_bar");
     let size = ctx
@@ -980,104 +754,72 @@ fn path_bar(
 /// The panel of a line being drawn: what it lays, how far apart, and what
 /// to do next.
 fn panel(ctx: &egui::Context, screen: egui::Rect, laying: &mut Laying) {
-    let id = egui::Id::new("laying_panel");
-    let size = ctx
-        .memory(|memory| memory.area_rect(id))
-        .map_or(egui::vec2(420.0, 110.0), |rect| rect.size());
-    let at = egui::pos2(
-        (screen.center().x - size.x / 2.0).max(screen.left()),
-        (screen.bottom() - size.y - 12.0).max(screen.top()),
-    );
     let before = laying.what.clone();
     let mut what = before.clone();
     let mut cancel = false;
-    egui::Area::new(id)
-        .order(super::bar::OVER_THE_WORLD)
-        .fixed_pos(at)
-        .constrain(false)
-        .show(ctx, |ui| {
-            egui::Frame::popup(ui.style()).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.strong("Lay along a line:");
-                    ui.selectable_value(&mut what, What::Path, "Path");
-                    for group in Group::ALL {
-                        let on = matches!(&what, What::Piece(n) if PIECES[*n].group == group);
-                        if ui.selectable_label(on, group.word()).clicked() && !on {
-                            what = What::Piece(rows::first_of(group));
-                        }
+    on_ground::panel_at_foot(
+        ctx,
+        screen,
+        "laying_panel",
+        egui::vec2(420.0, 110.0),
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.strong("Lay along a line:");
+                ui.selectable_value(&mut what, What::Path, "Path");
+                for group in Group::ALL {
+                    let on = matches!(&what, What::Piece(n) if PIECES[*n].group == group);
+                    if ui.selectable_label(on, group.word()).clicked() && !on {
+                        what = What::Piece(rows::first_of(group));
                     }
-                    if let What::Thing { name, .. } = &before {
-                        let on = matches!(what, What::Thing { .. });
-                        if ui.selectable_label(on, hold::item_name(name)).clicked() {
-                            what = before.clone();
-                        }
+                }
+                if let What::Thing { name, .. } = &before {
+                    let on = matches!(what, What::Thing { .. });
+                    if ui.selectable_label(on, hold::item_name(name)).clicked() {
+                        what = before.clone();
                     }
-                });
-                ui.horizontal(|ui| {
-                    if let What::Piece(n) = &mut what {
-                        let group = PIECES[*n].group;
-                        egui::ComboBox::from_id_salt("laying_piece")
-                            .selected_text(PIECES[*n].name)
-                            .show_ui(ui, |ui| {
-                                for (k, piece) in PIECES.iter().enumerate() {
-                                    if piece.group == group {
-                                        ui.selectable_value(n, k, piece.name);
-                                    }
-                                }
-                            });
-                    }
-                    if let Some((_, row)) = laying.row.as_mut().filter(|(of, _)| *of == what)
-                        && row.style != LineStyle::Joined
-                    {
-                        ui.label("one every");
-                        ui.add(
-                            crate::ui::num::drag(&mut row.every)
-                                .range(line::LINE_EVERY)
-                                .speed(0.1)
-                                .max_decimals(1)
-                                .suffix(" m"),
-                        )
-                        .on_hover_text("Drag this, or click and type a number");
-                    }
-                    if what == What::Path {
-                        ui.weak("painted on the ground, where no grass grows");
-                    }
-                });
-                let Some(drawing) = laying.drawing.as_mut() else {
-                    return;
-                };
-                ui.label(match drawing.points.len() {
-                    0 => "Click on the ground where it begins.",
-                    1 => "Click where it goes next.",
-                    _ => "Go on clicking. A double click or Enter finishes it.",
-                });
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(drawing.points.len() > 1, egui::Button::new("Done"))
-                        .on_disabled_hover_text("A line needs two points")
-                        .clicked()
-                    {
-                        drawing.done = true;
-                    }
-                    if ui
-                        .add_enabled(
-                            !drawing.points.is_empty(),
-                            egui::Button::new("Take back a point"),
-                        )
-                        .on_hover_text("Backspace does the same")
-                        .on_disabled_hover_text("There is no point to take back yet")
-                        .clicked()
-                    {
-                        drawing.points.pop();
-                        drawing.last = None;
-                    }
-                    cancel = ui
-                        .button("Cancel")
-                        .on_hover_text("Esc does the same. Nothing is laid.")
-                        .clicked();
-                });
+                }
             });
-        });
+            ui.horizontal(|ui| {
+                if let What::Piece(n) = &mut what {
+                    let group = PIECES[*n].group;
+                    egui::ComboBox::from_id_salt("laying_piece")
+                        .selected_text(PIECES[*n].name)
+                        .show_ui(ui, |ui| {
+                            for (k, piece) in PIECES.iter().enumerate() {
+                                if piece.group == group {
+                                    ui.selectable_value(n, k, piece.name);
+                                }
+                            }
+                        });
+                }
+                if let Some((_, row)) = laying.row.as_mut().filter(|(of, _)| *of == what)
+                    && row.style != LineStyle::Joined
+                {
+                    ui.label("one every");
+                    ui.add(
+                        crate::ui::num::drag(&mut row.every)
+                            .range(line::LINE_EVERY)
+                            .speed(0.1)
+                            .max_decimals(1)
+                            .suffix(" m"),
+                    )
+                    .on_hover_text("Drag this, or click and type a number");
+                }
+                if what == What::Path {
+                    ui.weak("painted on the ground, where no grass grows");
+                }
+            });
+            let Some(drawing) = laying.drawing.as_mut() else {
+                return;
+            };
+            ui.label(match drawing.points.len() {
+                0 => "Click on the ground where it begins.",
+                1 => "Click where it goes next.",
+                _ => "Go on clicking. A double click or Enter finishes it.",
+            });
+            cancel = drawing.buttons(ui, 2, "Nothing is laid.");
+        },
+    );
     if cancel {
         laying.put_away();
     }

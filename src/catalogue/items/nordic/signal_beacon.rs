@@ -5,6 +5,7 @@
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
+use crate::catalogue::items::fx::fire::{Blaze, Fire};
 use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, boss, cut_round, drum, firm, footing_disc, hoop, id_quat, jitter, limb, nest, quat_y,
@@ -14,7 +15,7 @@ use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::arms::{flame, shields};
+use super::arms::shields;
 use super::beasts::{HONEYED, dragon};
 use super::carving::Carving;
 use super::coats::Coat;
@@ -260,9 +261,13 @@ fn fire() -> Vec<Generator> {
         );
     }
     parts.push(logs.at([0.0; 3], id_quat()));
-    let mut tongues = flame([0.0, y + 0.88, 0.0], 1.75, Lamp::Fire { over: 6.2 });
-    tongues[0].audio = fx::fire_crackle();
-    parts.extend(tongues);
+    parts.push(
+        Fire::of(Blaze::Bonfire, 3.8)
+            .on(0.11)
+            .lit(Lamp::Fire { over: 6.2 })
+            .crackling(fx::fire_crackle())
+            .at([0.0, y + 1.0, 0.0], 0xB3AC_0F12),
+    );
     parts
 }
 
@@ -390,11 +395,5 @@ fn build_tree() -> Generator {
     parts.extend(grass(&tufts, 0.30, 6));
     let mut beacon = nest(cairn, parts);
     attach(&mut beacon, footing_disc(2.2, 4.0));
-    let up = DECK + 1.6;
-    attach(&mut beacon, fx::beacon_flame([0.0, up, 0.0], 0xB3AC_0F12));
-    attach(
-        &mut beacon,
-        fx::rising_embers([0.0, up + 0.3, 0.0], 0xE3BE_0F12),
-    );
     beacon
 }

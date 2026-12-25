@@ -73,6 +73,9 @@
 //! * [`highlight`] - selection wire boxes (#822 / W5): the selected
 //!   node's subtree bright, sibling scatter instances dim, so the
 //!   gizmo's blast radius is visible before a drag.
+//! * [`lay`] - things laid along a line of clicked points (#2084), and
+//!   [`shaping`] - the ground shaped by hand; [`on_ground`] is what the two
+//!   have in common: points, dots, a finger beside the mouse.
 //! * [`hold`] - whole thing or part (#2080): what a click takes, when it
 //!   may, and the item of its own a copy can be given.
 //! * [`bar`] - the small bar beside what is held (#2080): move, turn, size,
@@ -97,6 +100,8 @@ mod face_pick;
 mod highlight;
 pub(crate) mod hold;
 pub(crate) mod lay;
+mod on_ground;
+pub(crate) mod shaping;
 /// The subtree-bounds walk behind the selection wire box, shared with the
 /// peer nametag surface (#1226) - see [`highlight::subtree_world_bounds`].
 pub(crate) use commit::append_sibling_at_path;
@@ -548,13 +553,18 @@ impl Plugin for EditorGizmoPlugin {
             .init_resource::<lay::Laying>()
             .add_systems(
                 Update,
-                (lay::lay_clicks.after(pick_on_scene_click), lay::show_plan)
+                (
+                    lay::lay_clicks.after(pick_on_scene_click),
+                    lay::show_plan,
+                    shaping::show_net,
+                )
                     .chain()
                     .run_if(in_state(AppState::InGame)),
             )
             .add_systems(
                 EguiPrimaryContextPass,
-                lay::lay_ui
+                (lay::lay_ui, shaping::land_ui)
+                    .chain()
                     .after(bar::placed_bar_ui)
                     .before(crate::ui::room::room_admin_ui)
                     .in_set(crate::ui::photo::InGameUi),
@@ -837,6 +847,12 @@ fn pick_on_scene_click(
         }
     }
     let first = second.then(|| hold.take_first()).flatten();
+    // Whatever this click takes, it is not the shape held before; the same
+    // one clicked again is let go.
+    let shape_before = laying.land.held();
+    if shape_before.is_some() {
+        laying.bypass_change_detection().put_away();
+    }
     if second {
         hold.withhold();
     }
@@ -1141,7 +1157,22 @@ fn pick_on_scene_click(
                 .and_then(|record| lay::rows::path_at(&record.0, point.xz())),
             _ => None,
         };
-        laying.bypass_change_detection().take_path(path);
+        // A hill is taken hold of by its ground, but only with the window
+        // open: whoever walks about their world clicks on its ground all day.
+        let shape = match hit {
+            Some(SceneHit::Terrain { point, .. }) if path.is_none() && panels.world_editor => {
+                record
+                    .as_deref()
+                    .and_then(|record| shaping::shapes::at(&record.0, point.xz()))
+                    .filter(|shape| Some(*shape) != shape_before)
+            }
+            _ => None,
+        };
+        let laying = laying.bypass_change_detection();
+        laying.take_path(path);
+        if let Some(shape) = shape {
+            laying.turn_to_land().hold(shape);
+        }
     }
 }
 

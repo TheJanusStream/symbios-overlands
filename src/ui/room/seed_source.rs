@@ -20,6 +20,7 @@
 use bevy_egui::egui;
 use geodata::berlin::{Borough, Coverage};
 
+use crate::editor_gizmo::shaping::shapes;
 use crate::pds::{GeoSource, RoomRecord};
 use crate::seeded_defaults::{RegionSource, ScenePins, SourceKind};
 use crate::ui::editable::pin_axis_row_gated;
@@ -45,6 +46,8 @@ struct Drawn {
 pub(crate) struct SourceRow {
     /// Whether re-rolls keep the room's own ground.
     keep_square: bool,
+    /// Whether re-rolls keep what the owner shaped into the ground by hand.
+    keep_shapes: bool,
     /// The source the last seed shown draws, by seed: its borough costs a
     /// walk of the map, too much for every frame.
     drawn: Option<(u64, Drawn)>,
@@ -139,6 +142,31 @@ impl SourceRow {
         ui.weak(ground_summary(record.geo_source.as_ref()))
             .on_hover_text("This world's own ground, as it stands now.");
         ui.end_row();
+    }
+
+    /// The tick box that keeps the hand-made shapes of the ground through a
+    /// re-roll, in a world that has any. Off until somebody ticks it: a new
+    /// world is a new world, and a hill made for another one is a surprise.
+    pub(crate) fn shapes_tick(&mut self, ui: &mut egui::Ui, record: &RoomRecord) {
+        let count = shapes::shapes(record).len();
+        if count == 0 {
+            return;
+        }
+        ui.checkbox(&mut self.keep_shapes, "Keep my shapes")
+            .on_hover_text(format!(
+                "What you shaped into the ground by hand - {count} so far - is laid on the new \
+                 world's land too, in the same places."
+            ));
+    }
+
+    /// Lay the shapes of the world being replaced on the one `rolled` for
+    /// it, where the owner keeps them.
+    pub(crate) fn carry_shapes(&self, from: &RoomRecord, rolled: &mut RoomRecord) {
+        if self.keep_shapes
+            && let Some(terrain) = crate::editor_gizmo::lay::rows::terrain_mut(rolled)
+        {
+            terrain.shapes = shapes::shapes(from).to_vec();
+        }
     }
 
     /// The ground a re-roll from `seed` builds on: the room's own while the
@@ -264,6 +292,26 @@ mod tests {
             "1.00 km of Berlin in Mitte"
         );
         assert_eq!(ground_summary(None), "its own terrain");
+    }
+
+    /// A new world leaves the old one's hills behind unless its owner ticks
+    /// that they stay.
+    #[test]
+    fn a_new_world_keeps_the_shapes_only_when_asked() {
+        use crate::pds::{LandShapeKind, ShapedPiece};
+        let mut old = RoomRecord::default_for_seed(0, "did:plc:row");
+        shapes::add(
+            &mut old,
+            ShapedPiece::new(LandShapeKind::Hill, [[20.0, 20.0]]),
+        )
+        .expect("a hill");
+        let mut row = SourceRow::default();
+        let mut next = RoomRecord::default_for_seed(1, "did:plc:row");
+        row.carry_shapes(&old, &mut next);
+        assert!(shapes::shapes(&next).is_empty(), "off by default");
+        row.keep_shapes = true;
+        row.carry_shapes(&old, &mut next);
+        assert_eq!(shapes::shapes(&next), shapes::shapes(&old));
     }
 
     #[test]

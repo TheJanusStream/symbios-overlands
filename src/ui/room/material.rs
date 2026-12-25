@@ -5,6 +5,7 @@
 
 use bevy_egui::egui;
 
+use crate::pds::drawn_texture;
 use crate::pds::{
     Fp, Fp2, SovereignAshlarConfig, SovereignAsphaltConfig, SovereignBarkConfig,
     SovereignBrickConfig, SovereignBroadleafConfig, SovereignCactusSkinConfig,
@@ -238,6 +239,77 @@ pub(super) fn draw_texture_bridge(
     draw_texture_bridge_opts(ui, texture, salt, dirty, true, assets);
 }
 
+/// [`draw_texture_bridge`] for the texture of a whole material: a texture that
+/// asks something of the part around it has it
+/// ([`drawn_texture::dress`]).
+pub(super) fn draw_material_texture(
+    ui: &mut egui::Ui,
+    m: &mut SovereignMaterialSettings,
+    salt: &str,
+    dirty: &mut bool,
+    assets: &mut super::assets::AssetPanel<'_>,
+) {
+    let before = m.texture.clone();
+    draw_texture_bridge(ui, &mut m.texture, salt, dirty, assets);
+    if m.texture != before {
+        drawn_texture::dress(m);
+    }
+}
+
+/// The base colour of a part, but for one that wears leaves, panels or a front:
+/// those bring their own (#2095).
+pub(super) fn draw_base_colour_row(
+    ui: &mut egui::Ui,
+    m: &mut SovereignMaterialSettings,
+    dirty: &mut bool,
+) {
+    if m.texture.as_drawn().is_some() {
+        ui.label(
+            egui::RichText::new("This texture brings its own colours. They are further down.")
+                .small()
+                .color(crate::ui::theme::current(ui.ctx()).text_weak),
+        );
+        return;
+    }
+    super::widgets::color_picker(ui, "Base colour", &mut m.base_color, dirty);
+}
+
+/// The settings of leaves, panels or a front, and what one may start from.
+fn draw_drawn_texture(
+    ui: &mut egui::Ui,
+    texture: &mut SovereignTextureConfig,
+    id: egui::Id,
+    dirty: &mut bool,
+) {
+    let Some(mut kind) = texture.as_drawn() else {
+        super::widgets::unrecognised_value_line(
+            ui,
+            "texture",
+            Some("the surface shows its flat colour instead"),
+        );
+        return;
+    };
+    let mut chosen = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Start from");
+        for (name, start, _) in drawn_texture::starts() {
+            if drawn_texture::label(&start) == drawn_texture::label(&kind)
+                && ui.selectable_label(start == kind, name).clicked()
+            {
+                chosen = Some(start);
+            }
+        }
+    });
+    let (edited, _regen) = bevy_symbios_texture::ui::unlisted_config_editor(ui, &mut kind, id);
+    if let Some(kind) = chosen.or(edited.then_some(kind)) {
+        let new = SovereignTextureConfig::drawn(&kind);
+        if new != *texture {
+            *texture = new;
+            *dirty = true;
+        }
+    }
+}
+
 /// Body of [`draw_texture_bridge`] with an `allow_referenced` switch.
 /// Particle emitters pass `false`: their procedural slot sits alongside a
 /// dedicated legacy fetched-source picker, so the `Referenced` asset
@@ -281,6 +353,15 @@ pub(super) fn draw_ground_texture_bridge(
         super::widgets::ReferenceClass::Ground,
         assets,
     );
+}
+
+/// The texture [`drawn_texture::starts`] has under `name`.
+fn drawn_start(name: &str) -> SovereignTextureConfig {
+    drawn_texture::starts()
+        .iter()
+        .find(|(known, ..)| *known == name)
+        .map(|(_, kind, _)| SovereignTextureConfig::drawn(kind))
+        .unwrap_or_default()
 }
 
 /// The body of the texture bridges: `class` is who loads a `Referenced`
@@ -351,6 +432,20 @@ fn draw_texture_bridge_in(
                         source: Default::default()
                     }
                 );
+            }
+            // Drawn from a record like the rest, and written as an address
+            // (#2095); a particle has no use for them.
+            if allow_referenced {
+                macro_rules! start {
+                    ($label:literal, $name:literal) => {
+                        opt!($label, drawn_start($name))
+                    };
+                }
+                group!("Leaves, panels and fronts");
+                start!("Leaves", "Hedge");
+                start!("Panels", "Ship's hull");
+                start!("House front", "Town house");
+                group!("Surfaces and cards");
             }
             opt!("Leaf", SovereignTextureConfig::Leaf(Default::default()));
             opt!("Twig", SovereignTextureConfig::Twig(Default::default()));
@@ -528,6 +623,11 @@ fn draw_texture_bridge_in(
                 }
             }
         }};
+    }
+
+    if matches!(texture, SovereignTextureConfig::Referenced { .. }) && !texture.is_fetched() {
+        draw_drawn_texture(ui, texture, id, dirty);
+        return;
     }
 
     match texture {

@@ -97,6 +97,12 @@ pub enum Request {
         #[serde(default)]
         every: Option<f32>,
     },
+    /// Shape the ground of the agent's own world by hand, or say what is
+    /// shaped into it.
+    Shape {
+        #[serde(flatten)]
+        action: ShapeRequest,
+    },
     /// Move the placement `index` to (`x`, `z`), keeping its height above
     /// the ground, and turn it to `yaw_deg` when given.
     Move {
@@ -126,6 +132,12 @@ pub enum Request {
     /// Detach copy `copy` of the instance set `index` into a placement of
     /// its own (#1644).
     Detach { index: usize, copy: usize },
+    /// Exchange the old fires of what placement `index` stands - or, without
+    /// it, of everything in the world - for today's.
+    RenewFire {
+        #[serde(default)]
+        index: Option<usize>,
+    },
     /// The world's record as the JSON the World Editor's Raw JSON tab
     /// shows, or the part of it at `pointer` (RFC 6901; empty for all).
     RoomGet {
@@ -467,6 +479,55 @@ pub enum WorldRequest {
     Play(PlayRequest),
 }
 
+/// What `shape` does to the ground.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum ShapeRequest {
+    /// Every shape, by its index in the terrain's list.
+    List,
+    /// Lay a new one of `kind` through `points`, over those already there.
+    Add {
+        kind: String,
+        points: Vec<[f32; 2]>,
+        #[serde(default)]
+        numbers: ShapeNumbers,
+        /// Leave what stands there at a height of its own where it is.
+        #[serde(default)]
+        leave: bool,
+    },
+    /// Change one: the whole of it carried so that its middle is at `to`,
+    /// or its line through other `points`, and any of its numbers.
+    Move {
+        index: usize,
+        #[serde(default)]
+        to: Option<[f32; 2]>,
+        #[serde(default)]
+        points: Option<Vec<[f32; 2]>>,
+        #[serde(default)]
+        numbers: ShapeNumbers,
+        #[serde(default)]
+        leave: bool,
+    },
+    /// Take one off the ground.
+    Remove {
+        index: usize,
+        #[serde(default)]
+        leave: bool,
+    },
+}
+
+/// A shape's numbers, each as it is or left alone.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShapeNumbers {
+    pub width: Option<f32>,
+    pub sides: Option<f32>,
+    pub height: Option<f32>,
+    /// `0..1`.
+    pub weathered: Option<f32>,
+    pub seed: Option<u32>,
+}
+
 /// A request that offers a gift, or answers one (#1423).
 #[derive(Debug, Clone, PartialEq)]
 pub enum GiftRequest {
@@ -490,6 +551,7 @@ pub enum EditRequest {
         yaw_deg: Option<f32>,
         inventory: bool,
     },
+    Shape(ShapeRequest),
     Lay {
         what: Option<String>,
         again: Option<usize>,
@@ -510,6 +572,9 @@ pub enum EditRequest {
     Detach {
         index: usize,
         copy: usize,
+    },
+    RenewFire {
+        index: Option<usize>,
     },
     Get {
         record: EditRecord,
@@ -643,6 +708,7 @@ impl Request {
                 yaw_deg,
                 inventory,
             }),
+            Self::Shape { action } => edit(EditRequest::Shape(action)),
             Self::Lay {
                 what,
                 again,
@@ -685,6 +751,7 @@ impl Request {
                 copy: Some(copy),
             }),
             Self::Detach { index, copy } => edit(EditRequest::Detach { index, copy }),
+            Self::RenewFire { index } => edit(EditRequest::RenewFire { index }),
             Self::RoomGet { pointer } => edit(EditRequest::Get {
                 record: EditRecord::Room,
                 pointer,
@@ -975,6 +1042,7 @@ mod tests {
                 yaw_deg: None,
             },
             Request::Detach { index: 0, copy: 3 },
+            Request::RenewFire { index: None },
             Request::RoomSet {
                 pointer: String::new(),
                 value: serde_json::json!({}),

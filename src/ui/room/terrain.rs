@@ -43,6 +43,14 @@ pub(super) fn draw_terrain_forge(
     );
     ui.add_space(4.0);
 
+    // What a hand shapes over all of this. Only a world's own ground has the
+    // tool: a terrain kept in the Inventory has no ground to click on.
+    if grass.is_some() {
+        egui::CollapsingHeader::new("Shape it by hand")
+            .default_open(true)
+            .show(ui, |ui| crate::editor_gizmo::shaping::section(ui, cfg));
+    }
+
     egui::CollapsingHeader::new("Grid")
         .default_open(false)
         .show(ui, |ui| {

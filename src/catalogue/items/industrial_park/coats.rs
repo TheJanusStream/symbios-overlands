@@ -12,15 +12,16 @@
 //! texture carry the colour, for a base colour multiplies its texture.
 
 use bevy_symbios_texture::encaustic::EncausticPattern;
+use bevy_symbios_texture::foliage::FoliageConfig;
 use bevy_symbios_texture::metal::MetalStyle;
 
 use crate::catalogue::items::street::lit_from_dusk;
-use crate::catalogue::items::util::{ageing, finish, glow, textured, tint};
+use crate::catalogue::items::util::{ageing, finish, glow, leafage, textured, tint};
 use crate::pds::{
     Fp, Fp3, Fp64, SovereignBrickConfig, SovereignConcreteConfig, SovereignCorrugatedConfig,
     SovereignEncausticConfig, SovereignGravelConfig, SovereignLichenConfig,
-    SovereignMaterialSettings, SovereignMetalConfig, SovereignMossConfig, SovereignPaversConfig,
-    SovereignPlankConfig, SovereignRoofTileConfig, SovereignTextureConfig,
+    SovereignMaterialSettings, SovereignMetalConfig, SovereignPaversConfig, SovereignPlankConfig,
+    SovereignRoofTileConfig, SovereignTextureConfig,
 };
 
 /// Sodium light: a works at night, and the rooms behind its panes.
@@ -371,35 +372,23 @@ fn birch() -> SovereignMaterialSettings {
 
 /// Leaves of this colour, dark in their depth.
 pub(super) fn leaves(color: [f32; 3]) -> SovereignMaterialSettings {
-    textured(
-        0.95,
-        0.0,
-        0.9,
-        SovereignTextureConfig::Moss(SovereignMossConfig {
-            color_deep: Fp3(tint(color, [0.32, 0.42, 0.5])),
-            color_tip: Fp3(color),
-            color_dry: Fp3(tint(color, [1.9, 1.1, 1.0])),
-            normal_strength: Fp(4.0),
-            ..Default::default()
-        }),
+    leafage(
+        FoliageConfig::default(),
+        0.07,
+        [
+            tint(color, [0.22, 0.26, 0.3]),
+            color,
+            tint(color, [1.9, 1.35, 1.2]),
+        ],
     )
 }
 
-/// Creeper on a wall: leaves of a hand's breadth, light ones over dark ones,
-/// which is what a gravel's stones are in green.
+/// Ivy on a wall: five-pointed leaves of a hand's breadth that hang.
 pub(super) fn creeper(color: [f32; 3]) -> SovereignMaterialSettings {
-    textured(
-        1.0,
-        0.0,
-        0.45,
-        SovereignTextureConfig::Gravel(SovereignGravelConfig {
-            scale: Fp64(14.0),
-            color_stone: Fp3(tint(color, [1.35, 1.25, 1.2])),
-            color_dark: Fp3(tint(color, [0.42, 0.50, 0.55])),
-            color_fines: Fp3(tint(color, [0.75; 3])),
-            normal_strength: Fp(5.0),
-            ..Default::default()
-        }),
+    leafage(
+        FoliageConfig::ivy(),
+        0.12,
+        [tint(color, [0.2; 3]), color, tint(color, [1.8, 1.5, 1.5])],
     )
 }
 

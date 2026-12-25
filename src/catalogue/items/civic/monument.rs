@@ -27,10 +27,11 @@
 //!    without one the monument is see-through from behind. The plate is also
 //!    what the portrait reads as being fixed *to*.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
+use crate::catalogue::items::fx::fire::{Blaze, Fire};
+use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
-    assemble, blade, boss, carried, cushion, cut_round, disc, firm, footing, id_quat, limb,
-    pfp_panel, planted, quat_y, quat_z, slab, thrown, tipped, worn,
+    assemble, boss, carried, cushion, cut_round, disc, firm, footing, id_quat, limb, pfp_panel,
+    quat_y, quat_z, slab, thrown, tipped, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
@@ -302,45 +303,14 @@ fn lamp(x: f32) -> Vec<Generator> {
         [x, 0.0, z],
         Coat::Patina,
     );
-    let flame = thrown(
-        &[
-            (0.0, 0.0),
-            (0.095, 0.010),
-            (0.122, 0.070),
-            (0.100, 0.160),
-            (0.052, 0.260),
-            (0.020, 0.340),
-            (0.0, 0.385),
-        ],
-        12,
-        [x, 1.505, z],
-        Coat::Lamp,
-    );
-    let tongue = |dx: f32, dz: f32, lean: f32, size: f32| {
-        planted(
-            blade(
-                0.0,
-                &[
-                    [0.0, 0.0, 0.034 * size],
-                    [0.020, 0.090 * size, 0.040 * size],
-                    [0.010, 0.190 * size, 0.022 * size],
-                    [0.030, 0.265 * size, 0.004],
-                ],
-                1.5,
-                [6, 2],
-                Coat::Embers.into(),
-            ),
-            [x + dx, 1.500, z + dz],
-            quat_z(lean),
-        )
-    };
     vec![
         stone,
         bowl,
-        lit(flame, Lamp::Flame { over: 1.70 }),
-        tongue(-0.105, 0.030, 0.10, 1.0),
-        tongue(0.085, -0.055, -0.14, 0.85),
-        tongue(0.020, 0.110, 0.0, 0.72),
+        Fire::of(Blaze::Campfire, 0.72)
+            .on(0.07)
+            .smokeless()
+            .lit(Lamp::Flame { over: 1.70 })
+            .at([x, 1.525, z], 0x00E7_E2A1),
         boss([0.185, 0.034, 0.185], [5, 14], [x, 1.500, z], Coat::Dark),
     ]
 }

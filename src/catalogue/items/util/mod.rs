@@ -36,7 +36,7 @@ pub(super) use checks::{
     motion_reach, nested_plants, placed, placed_at, rotate_by, triangle_count,
 };
 pub(super) use material::{
-    ageing, bonded_brick, face_uv_offset, foundation_mat, from_dusk, glow, lit_interior,
+    ageing, bonded_brick, face_uv_offset, foundation_mat, from_dusk, glow, leafage, lit_interior,
     quarter_turn, soil, tile, tiles_per_metre, tint, upright_boards, uv_for_scale, window_card,
 };
 pub(super) use shapes::{

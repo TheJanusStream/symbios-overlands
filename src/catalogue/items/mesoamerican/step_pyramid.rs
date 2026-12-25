@@ -318,7 +318,7 @@ fn comb(roof: f32) -> Vec<Generator> {
 fn fires(summit: f32) -> Vec<Generator> {
     let hearth = [0.0, summit - 0.02, -2.75];
     let mut parts = brazier(hearth, 1.45, Some(Lamp::Fire { over: 2.0 }));
-    parts.extend(blaze(hearth, 1.45, 0x5AC0_F1E0));
+    parts.push(blaze(hearth, 1.45, 0x5AC0_F1E0));
     for e in [-1.0, 1.0] {
         parts.extend(brazier([e * 3.35, summit - 0.02, -3.35], 0.95, None));
     }

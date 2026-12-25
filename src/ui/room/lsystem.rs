@@ -5,7 +5,9 @@ use bevy_egui::egui;
 
 use crate::pds::{Fp, Fp3, PropMeshType, SovereignMaterialSettings};
 
-use super::material::{draw_dusk_to_dawn_row, draw_texture_bridge, draw_uv_transform_rows};
+use super::material::{
+    draw_base_colour_row, draw_dusk_to_dawn_row, draw_material_texture, draw_uv_transform_rows,
+};
 use super::widgets::{color_picker, drag_u32, fp_slider, grammar_status_line, u64_row};
 
 #[allow(clippy::too_many_arguments)]
@@ -158,7 +160,7 @@ pub(super) fn draw_lsystem_forge(
                             to_remove = Some(id);
                         }
                     });
-                    color_picker(ui, "Base colour", &mut m.base_color, dirty);
+                    draw_base_colour_row(ui, m, dirty);
                     color_picker(ui, "Emission", &mut m.emission_color, dirty);
                     fp_slider(
                         ui,
@@ -175,7 +177,7 @@ pub(super) fn draw_lsystem_forge(
                     draw_uv_transform_rows(ui, m, "m", dirty);
 
                     let salt = format!("mat_{}", id);
-                    draw_texture_bridge(ui, &mut m.texture, &salt, dirty, assets);
+                    draw_material_texture(ui, m, &salt, dirty, assets);
                 });
             }
             if let Some(id) = to_remove {

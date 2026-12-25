@@ -237,9 +237,13 @@ pub(super) struct AvatarHits<'w, 's> {
 /// The action a menu click selected, applied after the popup releases its
 /// borrow of the resource. `Create` carries the fully-built generator so the
 /// (borrow-checked) egui closures only ever *record* a choice.
-enum MenuChoice {
+pub(super) enum MenuChoice {
     /// Begin a line at the clicked point (#2084).
     LayLine,
+    /// Begin a shape of the ground there.
+    Shape(crate::pds::LandShapeKind),
+    /// Take hold of the shape that is there.
+    ChangeShape(usize),
     SelectItem,
     SelectPlacement,
     /// Open the Avatar editor on the clicked visuals node (#824 / W1).
@@ -773,6 +777,12 @@ pub(super) fn scene_context_menu_ui(
             *chosen.borrow_mut() = Some(MenuChoice::LayLine);
             ui.close();
         }
+        if let Some(asked) =
+            super::shaping::menu(ui, room.as_deref().map(|room| &room.0), world_pos.xz())
+        {
+            *chosen.borrow_mut() = Some(asked);
+            ui.close();
+        }
         ui.menu_button("Create new…", |ui| {
             // A game's rules stand nowhere (#2021): the World Editor's
             // "+ New" makes one.
@@ -1093,6 +1103,11 @@ pub(super) fn scene_context_menu_ui(
             }
         }
         MenuChoice::LayLine => laying.begin_at(world_pos.xz()),
+        MenuChoice::Shape(kind) => laying.turn_to_land().begin(kind, Some(world_pos.xz())),
+        MenuChoice::ChangeShape(index) => {
+            editor.clear_selection();
+            laying.turn_to_land().hold(index);
+        }
         MenuChoice::Create { prefix, generator } => {
             // `room.is_none()` was rejected above, so this always resolves.
             let Some(room) = room.as_mut() else {

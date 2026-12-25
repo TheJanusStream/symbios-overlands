@@ -153,14 +153,61 @@ ones: one procedural world per theme, one square of real Berlin per borough
 
 ## The land is a recipe, not a sculpt
 
-There is no brush. The ground is generated from `base_terrain`'s fields:
+First choose the land, then shape what you need of it: a hill, a level
+place, a river bed, a ramp ("Shaped by hand" below). The land itself has no
+brush. It is generated from `base_terrain`'s fields:
 `generator_kind` (`FbmNoise` for soft hills, `DiamondSquare` for rough
 ridging, `VoronoiTerracing` for steps), `seed`, `height_scale` (metres),
 `base_frequency` (bigger = smaller hills), `octaves`, `persistence`
 (smaller = smoother), and hydraulic and thermal erosion (drops carve gullies
-and fill valley floors). You shape land by choosing a recipe and scanning
+and fill valley floors). You get the land by choosing a recipe and scanning
 seeds until one falls the way you want - the same seed always gives the
 same ground.
+
+### Shaped by hand: `shape`
+
+`A shape add <kind> --points "X,Z X,Z ..."` lays one shape over the
+generated ground, as a person does with the World Editor's "Shape it by
+hand" or a right click on the ground. `A shape list` gives each its index,
+`A shape move N` changes it and `A shape remove N` takes it off: the land
+under it is as it was.
+
+| kind | points | `--width` | `--sides` | `--height` |
+| --- | --- | --- | --- | --- |
+| `hill` | one, or a line for a ridge | its top, 12 | 50 | 18 up; below 0 a hollow |
+| `level` | one, or a line | the flat, 30 | 18 | 0: at the land's own height |
+| `river` | two or more, from its spring down | the bed, 8 | 14 | 2 deep |
+| `ramp` | two or more | the way, 5 | 10 | none: from ground to ground |
+| `bay` | one, or a line | 80 | 50 | 6 under the sea |
+| `crater` | one | the bowl, 50 | 35 | 12 deep |
+
+All in metres; the numbers are what each starts with. `--weathered 0..1`
+says how much rain had of it: 1, the start, gullies its slopes and heaps
+what they lost at their foot, 0 leaves it smooth as drawn. A level place
+stays flat either way. `--seed` picks other crags.
+
+- **Heights are said over the land beneath.** A hill of 18 m is 18 m higher
+  than what was there, so it is still a hill after the terrain's `seed` or
+  `height_scale` changes. Shapes are laid in their order, each on what the
+  ones before it left: a level place after a hill cuts a terrace into it.
+- **A river only falls.** Its bed starts at the ground of its first point
+  and is dug through whatever rises after it. It holds water where it lies
+  under the sea; for water higher up, give it a lake of its own (below).
+- **A bay needs a sea.** In a world without water it is refused.
+- `A shape move N --to X Z` carries the whole of it, `--points` runs it
+  elsewhere, and the numbers above change one at a time.
+- **What stands there comes along.** Whatever snaps to the ground stands on
+  the new one; of the rest, what stands on the ground (its foot within
+  1.5 m of it) goes up or down with it, in the same step to undo. `--leave`
+  leaves it where it is. Water keeps its level.
+- **Streets and lots stay where they are.** They are traced on the land as
+  it was generated and laid over the shaped one, so a hill beside a village
+  moves no house of it - and a hill on it is climbed by its streets.
+- At most 200 shapes, 64 points each. They are the terrain's `shapes`; a
+  kind your build does not know is kept and not drawn.
+- The answer comes before the ground does: it is rebuilt in the background,
+  which takes a second or two. `look` until `world_building` is false
+  before you read a height or judge a picture.
 
 The water is **a sea, and lakes over it** (#1760). The terrain's lowest
 water child is the sea: its `transform.translation` y is its level, and
@@ -207,8 +254,8 @@ wanted soft hills. `FbmNoise`, `height_scale` 30 m, `base_frequency` 2.2,
 `octaves` 5, `persistence` 0.42, 60,000 erosion drops gave rolling
 lowland; a seed scan of 24 seeds (6 s) found one with a mere below a gentle
 ridge, and dropping the water from 6 to 5.2 m shrank the mere to a lake with
-an outflow. FBM makes blobby lakes, never a river: plan water mills and
-streams out. A tarn on the hill above that mere is a second water child,
+an outflow. FBM makes blobby lakes, never a river: that is a `shape river`
+of your own ([above](#shaped-by-hand-shape)). A tarn on the hill above that mere is a second water child,
 set where the hollow is and as high as it should fill
 ([a sea, and lakes over it](#the-land-is-a-recipe-not-a-sculpt)).
 
@@ -2128,6 +2175,35 @@ What made the Understory's outer ring read, and what did not:
   texture, big pale puffs (1.1 -> 4.8 m, alpha 0.26 fading to 0) rising
   slowly (speed 0.12-0.3, `gravity_multiplier` -0.035) for 8-12 s at 3-5 a
   second. Small, dark, fast puffs drew thin streaks shooting straight up.
+- **A fire's flames** are a `particles` node with a `fire` key: flames drawn
+  from a book of moving pictures, standing on the node's own spot, which
+  belongs a little inside the coals or the logs. `"fire": {}` is a campfire
+  1.5 m high; every setting is left out at its default:
+
+  | Setting | What it is | Default |
+  | --- | --- | --- |
+  | `book` | `calm` (a candle), `tongues`, `sheet` (a bonfire), `jet` (along the node's up), `smoke`, `embers` | `tongues` |
+  | `count` | how many flames stand together, 1 to 8 | 3 |
+  | `size` | width and height of the tallest, in metres | 0.8 x 1.5 |
+  | `spread` | how far from the middle the others stand | 0.15 |
+  | `pace` | how fast it burns | 1 |
+  | `strength` | how bright, in plain whites; for smoke, how strongly the fire lights it from below | 2.5 |
+  | `rim`, `body`, `heart` | its colours from edge to core, linear | burning wood |
+  | `cover` | how much of what is behind it a flame hides | 1 |
+
+  On the wire every number is times 10,000, as everywhere. `smoke` and
+  `embers` keep the node's own rate, speed, life, size and colour, and are
+  only drawn otherwise: smoke rolls and is lit by the sky and the fire,
+  embers are streaks. A client from before the books draws the node's other
+  settings, so give a flame node those of soft drops too.
+  The Catalogue's fires are such nodes ready made, each with its embers,
+  smoke, light and crackle: copy one from `brazier`, `fire_bowl`,
+  `barrel_fire`, `signal_beacon`, `burning_wreck` or `magic_flame`.
+- **A fire placed before the books** still burns in soft drops, or stands as
+  solid cones: a world's items are its own. `agent renew-fire N` exchanges
+  the old fires of what placement `N` stands, `agent renew-fire --all` every
+  one in the world, at their size, place and light and in one step of
+  `undo`; the World Editor offers both under "This fire".
 
 ## Filling the land round a village
 

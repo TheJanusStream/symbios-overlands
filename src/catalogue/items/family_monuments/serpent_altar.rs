@@ -365,7 +365,7 @@ fn gifts() -> Vec<Generator> {
     for (e, seed) in [(-1.0, 0x5E2_BE27), (1.0, 0x5E2_BE28)] {
         let foot = [e * 1.86, DECK - 0.02, -1.36];
         parts.extend(brazier(foot, 0.72, Some(Lamp::Flame { over: 1.5 })));
-        parts.extend(blaze(foot, 0.72, seed));
+        parts.push(blaze(foot, 0.72, seed));
     }
     let belted = Jar {
         foot: [0.52, DECK, -1.42],

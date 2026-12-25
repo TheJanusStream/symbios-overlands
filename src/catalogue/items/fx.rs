@@ -24,6 +24,9 @@
 //! [`ballast_buzz`] are shared outright, and [`wired`] builds a node together
 //! with its inputs, which is most of the text of any patch.
 //!
+//! What burns is made in [`fire`]: a candle to a burning wreck, each one node
+//! with its flames, embers and smoke.
+//!
 //! The lights a lamp, a lantern, a flame or a beacon carries are made in
 //! [`light`] (#1923): [`light::lit`] lights a glowing part in one line, its
 //! light's colour its glow's, its reach and brightness its mount's.
@@ -43,7 +46,9 @@
 //! [`WaterDrip`] does. `gain_troughs` measures it, and a catalogue test
 //! holds every shipped patch to it (#1348).
 
+pub(crate) mod fire;
 pub(crate) mod light;
+pub(crate) mod renew;
 
 use bevy_symbios_audio::{
     AudioPatch, BiquadBandpass, BiquadLowpass, Connection, Gain, GraphNode, Lfo, LfoShape,
@@ -116,6 +121,7 @@ impl Emitter {
                 frame_mode: AnimationFrameMode::RandomFrame,
                 texture_filter: TextureFilter::Linear,
                 procedural_texture: self.sprite,
+                fire: None,
             })),
             transform: TransformData {
                 translation: Fp3(pos),

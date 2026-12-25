@@ -75,7 +75,7 @@ pub mod market_stall;
 use crate::seeded_defaults::ThemeArchetype;
 
 pub(super) use shared::marble;
-use shared::{FIRE, LANTERN_WARM, WATER_BLUE, cloth};
+use shared::{LANTERN_WARM, WATER_BLUE, cloth};
 
 /// Every theme - the cross-theme props belong to a tier, not a theme, so
 /// they advertise membership in all of them. Returned as the shared

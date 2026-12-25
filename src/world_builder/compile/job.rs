@@ -448,7 +448,7 @@ impl FingerprintPass {
             .collect();
         // The land a scatter samples, not its grass (#1700) nor its fields'
         // colours (#1791).
-        let land = crate::pds::find_terrain_config(record).map(|terrain| terrain.land());
+        let land = crate::pds::find_terrain_config(record).map(|terrain| terrain.unshaped().land());
         // The paths every scatter keeps off (#1779): their lines and width,
         // the tracks (#1782), each at its own, and the fields' ground (#1791).
         let paths = land
@@ -577,7 +577,9 @@ pub(super) fn unit_fingerprint(
             },
         ) => {
             let mut land = generator.clone();
-            land.kind = crate::pds::GeneratorKind::Terrain(terrain.land());
+            // Nor its shapes: the ground says itself what they moved, when
+            // it lands (`terrain::GroundMoved`).
+            land.kind = crate::pds::GeneratorKind::Terrain(terrain.unshaped().land());
             generator_value(&land)
         }
         Some(generator) => generator_value(generator),

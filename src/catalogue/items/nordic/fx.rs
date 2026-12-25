@@ -16,10 +16,11 @@ use bevy_symbios_audio::{
     BiquadLowpass, Connection, Gain, GraphNode, Lfo, LfoShape, NodeId, NodeKind, WhiteNoise,
 };
 
+use crate::catalogue::items::fx::fire::as_smoke;
 use crate::catalogue::items::fx::{Emitter, FireCrackle, node, patch};
 use crate::pds::{
-    EmitterShape, Fp, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig,
-    SovereignFlameConfig, SovereignPuffConfig, SovereignSparkConfig, SovereignTextureConfig,
+    EmitterShape, Fp, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig, SovereignPuffConfig,
+    SovereignTextureConfig,
 };
 
 // ---------------------------------------------------------------------------
@@ -29,87 +30,33 @@ use crate::pds::{
 /// A lazy grey-blue column of woodsmoke rising and spreading - the hearth
 /// venting through a hall's roof louver or a croft's smoke hole.
 pub(super) fn hearth_smoke(pos: [f32; 3], seed: u64) -> Generator {
-    Emitter {
-        shape: EmitterShape::Cone {
-            half_angle: Fp(0.28),
-            height: Fp(0.4),
-        },
-        rate: 8.0,
-        burst: 0,
-        max: 70,
-        life: (2.5, 5.0),
-        speed: (0.4, 1.0),
-        gravity: -0.05,
-        accel: [0.1, 0.25, 0.0],
-        drag: 0.6,
-        size: (0.3, 1.4),
-        start_color: [0.62, 0.63, 0.66, 0.35],
-        end_color: [0.72, 0.73, 0.76, 0.0],
-        blend: ParticleBlendMode::Alpha,
-        sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
-            seed: (seed ^ 0x0057_0E00) as u32,
-            color_base: Fp3([0.70, 0.71, 0.74]),
-            color_shadow: Fp3([0.42, 0.43, 0.46]),
-            ..Default::default()
-        }),
-    }
-    .at(pos, seed)
-}
-
-/// A tall licking bonfire flame - the signal beacon's brazier ablaze atop
-/// its pole.
-pub(super) fn beacon_flame(pos: [f32; 3], seed: u64) -> Generator {
-    Emitter {
-        shape: EmitterShape::Cone {
-            half_angle: Fp(0.32),
-            height: Fp(0.3),
-        },
-        rate: 22.0,
-        burst: 0,
-        max: 110,
-        life: (0.6, 1.4),
-        speed: (0.8, 1.8),
-        gravity: -0.10,
-        accel: [0.0, 0.3, 0.0],
-        drag: 0.3,
-        size: (0.4, 0.0),
-        start_color: [1.0, 0.72, 0.22, 1.0],
-        end_color: [0.78, 0.16, 0.05, 0.0],
-        blend: ParticleBlendMode::Additive,
-        sprite: SovereignTextureConfig::Flame(SovereignFlameConfig {
-            seed: (seed ^ 0x00F1_A3E0) as u32,
-            ..Default::default()
-        }),
-    }
-    .at(pos, seed)
-}
-
-/// Glowing embers torn loose from a fire and carried upward on the heat -
-/// the beacon's sparks streaming into the cold air.
-pub(super) fn rising_embers(pos: [f32; 3], seed: u64) -> Generator {
-    Emitter {
-        shape: EmitterShape::Sphere { radius: Fp(0.2) },
-        rate: 5.0,
-        burst: 0,
-        max: 50,
-        life: (1.0, 2.4),
-        speed: (0.6, 1.6),
-        gravity: -0.25,
-        accel: [0.05, 0.4, 0.0],
-        drag: 0.2,
-        size: (0.05, 0.0),
-        start_color: [1.0, 0.78, 0.36, 1.0],
-        end_color: [0.9, 0.30, 0.06, 0.0],
-        blend: ParticleBlendMode::Additive,
-        sprite: SovereignTextureConfig::Spark(SovereignSparkConfig {
-            seed: (seed ^ 0x0E_3BE0) as u32,
-            points: 4,
-            color_core: Fp3([1.0, 0.95, 0.7]),
-            color_tip: Fp3([1.0, 0.5, 0.12]),
-            ..Default::default()
-        }),
-    }
-    .at(pos, seed)
+    as_smoke(
+        Emitter {
+            shape: EmitterShape::Cone {
+                half_angle: Fp(0.28),
+                height: Fp(0.4),
+            },
+            rate: 8.0,
+            burst: 0,
+            max: 70,
+            life: (2.5, 5.0),
+            speed: (0.4, 1.0),
+            gravity: -0.05,
+            accel: [0.1, 0.25, 0.0],
+            drag: 0.6,
+            size: (0.3, 1.4),
+            start_color: [0.62, 0.63, 0.66, 0.35],
+            end_color: [0.72, 0.73, 0.76, 0.0],
+            blend: ParticleBlendMode::Alpha,
+            sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
+                seed: (seed ^ 0x0057_0E00) as u32,
+                color_base: Fp3([0.70, 0.71, 0.74]),
+                color_shadow: Fp3([0.42, 0.43, 0.46]),
+                ..Default::default()
+            }),
+        }
+        .at(pos, seed),
+    )
 }
 
 // ---------------------------------------------------------------------------

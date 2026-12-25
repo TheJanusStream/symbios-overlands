@@ -8,10 +8,11 @@ use std::process::ExitCode;
 use super::cli::{
     CatalogueArgs, DetachArgs, DriveArgs, EventsArgs, FaceArgs, FollowArgs, GiftAction, GiftArgs,
     JsonAction, LayArgs, LoadArgs, LookArgs, MoveArgs, PlaceArgs, PlacementsArgs, PlayAction,
-    PlayArgs, RecordJsonArgs, RemoveArgs, SaveArgs, TravelArgs, UiAction, UiArgs, WalkToArgs,
+    PlayArgs, RecordJsonArgs, RemoveArgs, RenewFireArgs, SaveArgs, ShapeAction, ShapeArgs,
+    ShapeNumberArgs, TravelArgs, UiAction, UiArgs, WalkToArgs,
 };
 use super::control::protocol::{
-    DriveSegment, LookSpec, Request, Response, SaveAnswer, UnsavedEdits,
+    DriveSegment, LookSpec, Request, Response, SaveAnswer, ShapeNumbers, ShapeRequest, UnsavedEdits,
 };
 use super::{config, control, find_session, print_json, resolve_name, session_file};
 
@@ -425,23 +426,73 @@ pub(super) fn lay(args: LayArgs) -> Result<ExitCode, String> {
         Request::Lay {
             what: args.what,
             again: args.again,
-            points: args.points.as_deref().map(line_points).transpose()?,
+            points: args
+                .points
+                .as_deref()
+                .map(|text| line_points(text, 2))
+                .transpose()?,
             every: args.every,
         },
     )
 }
 
-/// The points of a line as they are written: "0,0 12,0 12,-8".
-fn line_points(text: &str) -> Result<Vec<[f32; 2]>, String> {
+pub(super) fn shape(args: ShapeArgs) -> Result<ExitCode, String> {
+    let numbers = |numbers: &ShapeNumberArgs| ShapeNumbers {
+        width: numbers.width,
+        sides: numbers.sides,
+        height: numbers.height,
+        weathered: numbers.weathered,
+        seed: numbers.seed,
+    };
+    let (account, action) = match args.action {
+        ShapeAction::List(account) => (account, ShapeRequest::List),
+        ShapeAction::Add(add) => (
+            add.account,
+            ShapeRequest::Add {
+                kind: add.kind,
+                points: line_points(&add.points, 1)?,
+                numbers: numbers(&add.numbers),
+                leave: add.numbers.leave,
+            },
+        ),
+        ShapeAction::Move(change) => (
+            change.account,
+            ShapeRequest::Move {
+                index: change.index,
+                to: change.to.as_deref().map(|to| [to[0], to[1]]),
+                points: change
+                    .points
+                    .as_deref()
+                    .map(|text| line_points(text, 1))
+                    .transpose()?,
+                numbers: numbers(&change.numbers),
+                leave: change.numbers.leave,
+            },
+        ),
+        ShapeAction::Remove(remove) => (
+            remove.account,
+            ShapeRequest::Remove {
+                index: remove.index,
+                leave: remove.leave,
+            },
+        ),
+    };
+    ask(account.name.as_deref(), Request::Shape { action })
+}
+
+/// The points of a line as they are written, `least` of them at least:
+/// "0,0 12,0 12,-8".
+fn line_points(text: &str, least: usize) -> Result<Vec<[f32; 2]>, String> {
     text.split_whitespace()
         .map(|point| {
             let (x, z) = point.split_once(',')?;
             Some([x.parse().ok()?, z.parse().ok()?])
         })
         .collect::<Option<Vec<_>>>()
-        .filter(|points| points.len() >= 2)
+        .filter(|points| points.len() >= least)
         .ok_or_else(|| {
-            "--points takes two or more points, as x,z in metres: \"0,0 12,0 12,-8\"".to_owned()
+            let many = if least > 1 { "two" } else { "one" };
+            format!("--points takes {many} or more points, as x,z in metres: \"0,0 12,0 12,-8\"")
         })
 }
 
@@ -490,6 +541,13 @@ pub(super) fn detach(args: DetachArgs) -> Result<ExitCode, String> {
             index: args.copy.index,
             copy,
         },
+    )
+}
+
+pub(super) fn renew_fire(args: RenewFireArgs) -> Result<ExitCode, String> {
+    ask(
+        args.account.name.as_deref(),
+        Request::RenewFire { index: args.index },
     )
 }
 

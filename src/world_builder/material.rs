@@ -14,7 +14,9 @@
 
 use bevy::math::Affine2;
 use bevy::prelude::*;
-use bevy_symbios_texture::{TextureCache, apply_generated_handles};
+#[cfg(not(target_arch = "wasm32"))]
+use bevy_symbios_texture::async_gen::PendingTexture;
+use bevy_symbios_texture::{TextureCache, TextureCacheKey, apply_generated_handles};
 
 use crate::config::material::{ROUGH_REFLECTANCE_AT, ROUGH_REFLECTANCE_FROM};
 use crate::config::terrain::splat::MATERIAL_REFLECTANCE;
@@ -337,7 +339,17 @@ pub fn build_procedural_material(
     let size = crate::config::textures::SURFACE;
 
     let mut material = native.standard_material();
-    let cache_key = native.cache_key(size, size);
+    // Leaves, panels and fronts (#2095) come under a picture's address and are
+    // drawn here. Their picture has all the colour there is: the part's own is
+    // for versions that cannot draw them.
+    let drawn = settings.texture.as_drawn();
+    let cache_key = match &drawn {
+        Some(kind) => {
+            material.base_color = Color::WHITE;
+            Some(TextureCacheKey::unlisted(kind, size, size))
+        }
+        None => native.cache_key(size, size),
+    };
     // #957: UV offset / rotation live overlands-side only - the upstream
     // `MaterialSettings` has no such fields - so they're applied over the
     // upstream material rather than inside it. `standard_material` sets a
@@ -373,7 +385,10 @@ pub fn build_procedural_material(
     // starve) and the upstream `patch_material_textures` system, registered
     // for this material, patches the base's slots + writes the cache.
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(pending) = native.texture.spawn(size, size) {
+    if let Some(pending) = match drawn {
+        Some(kind) => Some(PendingTexture::unlisted(kind, size, size)),
+        None => native.texture.spawn(size, size),
+    } {
         commands.spawn((
             pending,
             bevy_symbios_texture::PatchMaterialTextures {
@@ -391,10 +406,16 @@ pub fn build_procedural_material(
     #[cfg(target_arch = "wasm32")]
     if let (Some(key), Some(job)) = (
         cache_key,
-        super::surface_bake::surface_bake_job(&native.texture),
+        match &drawn {
+            Some(kind) => Some(gen_jobs::TextureBakeJob::Unlisted(kind.clone())),
+            None => super::surface_bake::surface_bake_job(&native.texture),
+        },
     ) {
         let target = handle.clone();
-        let is_card = native.texture.render_properties().is_card;
+        let is_card = match &drawn {
+            Some(kind) => kind.is_card(),
+            None => native.texture.render_properties().is_card,
+        };
         commands.queue(move |world: &mut World| {
             super::surface_bake::dispatch_surface_bake(world, key, job, size, target, is_card);
         });

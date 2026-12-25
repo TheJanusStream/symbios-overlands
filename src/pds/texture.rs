@@ -388,6 +388,11 @@ impl SovereignTextureConfig {
             // entry in a list of fifty-seven whose behaviour depends on
             // the network, sitting among plain-English materials like
             // Brick and Thatch under a word from the record schema.
+            // Leaves, panels and fronts are drawn here (#2095), whatever
+            // they are written as.
+            Self::Referenced { .. } if !self.is_fetched() => self
+                .as_drawn()
+                .map_or("Unknown", |kind| super::drawn_texture::label(&kind)),
             Self::Referenced { .. } => "External image",
             Self::Leaf(_) => "Leaf",
             Self::Twig(_) => "Twig",

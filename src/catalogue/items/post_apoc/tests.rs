@@ -11,6 +11,7 @@ const SET: RedrawnSet = RedrawnSet {
         &radio_mast::RadioMast,
         &beached_hulk::BeachedHulk,
         &wrecked_car::WreckedCar,
+        &burning_wreck::BurningWreck,
         &scrap_wall::ScrapWall,
         &tire_wall::TireWall,
         &signal_fire::SignalFire,

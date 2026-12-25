@@ -301,6 +301,7 @@ fn transient_base() -> ParticleEmitter {
         frame_mode: AnimationFrameMode::Still,
         texture_filter: TextureFilter::Linear,
         procedural_texture: None,
+        fire: None,
     }
 }
 

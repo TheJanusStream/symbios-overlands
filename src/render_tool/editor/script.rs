@@ -23,6 +23,7 @@
 //! shift up
 //! move ground 118,-3 over 20        # onto the terrain at x,z
 //! move px 640,360                   # onto a frame pixel (default: one frame)
+//! move by 0,-60 over 10             # so far from where it is: pull a held dot up
 //! ```
 //!
 //! **One pointer, four readers.** The tool has no mouse, so each frame's
@@ -118,6 +119,8 @@ pub(crate) enum Target {
     RightOf(String),
     /// A pixel of the rendered frame.
     Px(Vec2),
+    /// So many pixels from where the pointer is.
+    By(Vec2),
     /// The middle of the selected gizmo's translate arrow for this axis.
     Gizmo(Axis),
     /// The terrain surface at this `x,z`.
@@ -351,7 +354,7 @@ fn step(words: &[Word]) -> Result<Step, String> {
 fn target(words: &[Word]) -> Result<(Target, &[Word]), String> {
     let (kind, rest) = words
         .split_first()
-        .ok_or("expected a target: widget, right-of, px, gizmo or ground")?;
+        .ok_or("expected a target: widget, right-of, px, by, gizmo or ground")?;
     let kind = kind
         .bare()
         .ok_or("expected a target kind before the quoted text")?;
@@ -370,6 +373,7 @@ fn target(words: &[Word]) -> Result<(Target, &[Word]), String> {
                 .to_string(),
         ),
         "px" => Target::Px(pair(arg).ok_or("`px` takes x,y")?),
+        "by" => Target::By(pair(arg).ok_or("`by` takes x,y")?),
         "gizmo" => Target::Gizmo(
             arg.bare()
                 .and_then(Axis::parse)
@@ -378,7 +382,7 @@ fn target(words: &[Word]) -> Result<(Target, &[Word]), String> {
         "ground" => Target::Ground(pair(arg).ok_or("`ground` takes x,z")?),
         other => {
             return Err(format!(
-                "unknown target `{other}`: expected widget, right-of, px, gizmo or ground"
+                "unknown target `{other}`: expected widget, right-of, px, by, gizmo or ground"
             ));
         }
     };
@@ -582,6 +586,11 @@ impl ScriptRunner {
         };
         let to = match target {
             Target::Px(at) => *at,
+            Target::By(by) => {
+                self.pointer
+                    .ok_or("`by` needs a pointer to start from: move it somewhere first")?
+                    + *by
+            }
             Target::Widget(text) => match found(scene.widget(text), &format!("widget {text:?}"))? {
                 Ok(at) => at,
                 Err(what) => return Ok(Resolved::NotYet(what)),
@@ -1163,6 +1172,24 @@ mod tests {
         fn project(&self, world: Vec3) -> Option<Vec2> {
             Some(Vec2::new(world.x * 10.0, world.z * 10.0))
         }
+    }
+
+    /// `by` counts from where the pointer is, and needs it to be somewhere.
+    #[test]
+    fn a_held_dot_is_pulled_from_where_it_is() {
+        let scene = FakeScene {
+            widgets: vec![("Height", Vec2::new(300.0, 200.0))],
+            handle: None,
+        };
+        let frames = play(
+            "move widget \"Height\"\npress\nmove by 0,-60 over 4\nrelease",
+            &scene,
+            7,
+        );
+        assert_eq!(frames[6].pointer, Some(Vec2::new(300.0, 140.0)));
+        assert!(frames[6].release);
+        let script = EditorScript::parse("move by 5,5").unwrap();
+        assert!(ScriptRunner::default().advance(&script, &scene).is_err());
     }
 
     fn play(source: &str, scene: &FakeScene, frames: usize) -> Vec<FrameInput> {

@@ -1,0 +1,431 @@
+//! The ground somebody shaped by hand, over the land that was generated.
+//!
+//! The terrain's numbers make a land and rain on it, which takes seconds;
+//! the record's shapes ([`crate::pds::land_shapes`]) are laid over it after,
+//! which takes a fraction of one. So the generated land is kept
+//! ([`GeneratedLand`]) and an edit that only shapes ([`super::TerrainTask::reshape`])
+//! starts from it. The standing ground is not torn down for that: its heights
+//! are replaced where they are, its collider and mesh swapped under the
+//! material it already wears ([`swap_reshaped_ground`]), and only its weights
+//! are laid anew (`splat::apply_splat_textures`).
+//!
+//! Two readers go on reading the generated land: the streets, which are
+//! traced on it and laid over the shaped ground, and the lots cut between
+//! them ([`generated_land`]). A hill raised beside a saved city moves no
+//! house of it.
+//!
+//! What stands on the ground is told which piece of it moved
+//! ([`GroundMoved`]), so that a hill in one corner does not build the whole
+//! world again.
+
+use bevy::camera::primitives::Aabb;
+use bevy::prelude::*;
+use bevy_symbios_ground::HeightMap;
+
+use super::{FinishedHeightMap, OutgoingTerrain, TerrainMesh};
+use crate::offload::{GenJob, GenResult};
+use crate::pds::{LandShapeKind, RoomRecord, find_terrain_config};
+use crate::splat::SplatTerrainMaterial;
+
+/// What a record lays over its generated land: `None` where nobody shaped
+/// it, and nothing of the way the ground is built changes.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Shaping {
+    shapes: Vec<gen_jobs::ground::Shape>,
+    /// The sea a bay is sunk under, in a world with one.
+    sea: Option<f32>,
+}
+
+impl Shaping {
+    pub(crate) fn of(record: &RoomRecord) -> Option<Self> {
+        let shapes = find_terrain_config(record)?.engine_shapes();
+        (!shapes.is_empty()).then(|| Self {
+            shapes,
+            sea: sea(record),
+        })
+    }
+
+    /// `land` with the shapes on it, worked out here and now.
+    pub(crate) fn lay(&self, land: &HeightMap) -> HeightMap {
+        match self.job(land).run() {
+            GenResult::Heightmap(shaped) => super::heightmap::heightmap_from_data(shaped),
+            _ => unreachable!("a shaping job yields a heightmap"),
+        }
+    }
+
+    fn job(&self, land: &HeightMap) -> GenJob {
+        GenJob::ShapeLand {
+            land: gen_jobs::HeightmapData {
+                width: land.width() as u32,
+                height: land.height() as u32,
+                scale: land.scale(),
+                data: land.data().to_vec(),
+            },
+            shapes: in_corner_frame(&self.shapes, half(land)),
+            sea: self.sea,
+        }
+    }
+
+    /// [`Self::lay`] off the main thread. A worker that has no answer - one
+    /// from a browser's cache, older than shapes - costs this page a moment
+    /// of its own instead of the ground: a world is never shown without the
+    /// hill its other visitors stand on.
+    pub(super) async fn laid_on(&self, land: &HeightMap) -> HeightMap {
+        match crate::offload::offload(self.job(land)).await {
+            GenResult::Heightmap(shaped) => super::heightmap::heightmap_from_data(shaped),
+            _ => self.lay(land),
+        }
+    }
+}
+
+/// From a land's middle, which is the world's, to its corner (m).
+fn half(land: &HeightMap) -> Vec2 {
+    Vec2::new(
+        land.width().saturating_sub(1) as f32,
+        land.height().saturating_sub(1) as f32,
+    ) * land.scale()
+        * 0.5
+}
+
+/// `shapes` as a heightmap counts its metres, whose corner lies `corner`
+/// before the world's middle.
+fn in_corner_frame(
+    shapes: &[gen_jobs::ground::Shape],
+    corner: Vec2,
+) -> Vec<gen_jobs::ground::Shape> {
+    shapes
+        .iter()
+        .cloned()
+        .map(|mut shape| {
+            shape.move_by(corner.to_array());
+            shape
+        })
+        .collect()
+}
+
+/// The height of the sea in `record`'s world, where it has water.
+pub(crate) fn sea(record: &RoomRecord) -> Option<f32> {
+    use crate::water::bodies::{sea_level, terrain_layers};
+    sea_level(&terrain_layers(record))
+}
+
+/// What of the record beside the terrain moves its shaped ground, for its
+/// key: the sea where a bay reaches for it, and nothing else.
+pub(super) fn key_of_sea(
+    cfg: &crate::pds::SovereignTerrainConfig,
+    record: &RoomRecord,
+) -> Option<String> {
+    cfg.shapes
+        .iter()
+        .filter_map(crate::pds::LandShape::piece)
+        .any(|piece| piece.kind == LandShapeKind::Bay)
+        .then(|| format!("|sea={:?}", sea(record)))
+}
+
+/// The land under a shaped ground, as it was generated, with what a Berlin
+/// region's ground carries beside its heights. Here only while shapes lie on
+/// the land: without them the [`FinishedHeightMap`] is that land.
+#[derive(Resource)]
+pub(crate) struct GeneratedLand(pub(crate) FinishedHeightMap);
+
+/// The land the streets and the lots are read off: the one under the shapes.
+pub(crate) fn generated_land<'a>(
+    ground: &'a FinishedHeightMap,
+    generated: Option<&'a GeneratedLand>,
+) -> &'a FinishedHeightMap {
+    generated.map_or(ground, |land| &land.0)
+}
+
+/// A piece of the land with shapes on it, roughly and at once: what a hand
+/// that still pulls at one of them is shown. Coarser than the ground it
+/// stands for and without the rain, and nothing is built from it.
+pub(crate) struct Sketch {
+    laid: gen_jobs::ground::ShapedLand,
+    /// Its lowest X and Z in the world.
+    corner: Vec2,
+}
+
+impl Sketch {
+    /// The most samples it has from side to side.
+    const MOST: f32 = 96.0;
+
+    /// The piece `area` of `land` under `shapes`; `None` past its edges.
+    pub(crate) fn of(
+        land: &HeightMap,
+        shapes: &[gen_jobs::ground::Shape],
+        sea: Option<f32>,
+        area: GroundArea,
+    ) -> Option<Self> {
+        let size = Vec2::new(land.width() as f32, land.height() as f32) - 1.0;
+        let half = half(land);
+        let cell = |at: Vec2| (at + half) / land.scale();
+        let lo = cell(area.lo).floor().clamp(Vec2::ZERO, size);
+        let hi = cell(area.hi).ceil().clamp(Vec2::ZERO, size);
+        let step = ((hi - lo).max_element() / Self::MOST).ceil().max(1.0);
+        let count = ((hi - lo) / step).floor() + 1.0;
+        if !count.is_finite() || count.min_element() < 2.0 {
+            return None;
+        }
+        let mut piece = HeightMap::new(count.x as usize, count.y as usize, land.scale() * step);
+        for z in 0..piece.height() {
+            for x in 0..piece.width() {
+                let at = [lo.x + x as f32 * step, lo.y + z as f32 * step].map(|v| v as usize);
+                piece.set(x, z, land.data()[at[1] * land.width() + at[0]]);
+            }
+        }
+        let away = lo * land.scale();
+        let shapes = in_corner_frame(shapes, half - away);
+        let sea = sea.unwrap_or_else(|| piece.data().iter().copied().fold(f32::MAX, f32::min));
+        let mut laid = gen_jobs::ground::ShapedLand::new(piece);
+        laid.lay_dry(&shapes, sea);
+        Some(Self {
+            laid,
+            corner: away - half,
+        })
+    }
+
+    /// The land at `at` in the world's X and Z: before the shapes, and with
+    /// them.
+    pub(crate) fn heights(&self, at: Vec2) -> [f32; 2] {
+        let at = (at - self.corner).max(Vec2::ZERO);
+        [self.laid.generated(), self.laid.land()].map(|land| land.get_height_at(at.x, at.y))
+    }
+}
+
+/// A piece of the ground in the world's X and Z (m).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct GroundArea {
+    pub(crate) lo: Vec2,
+    pub(crate) hi: Vec2,
+}
+
+impl GroundArea {
+    /// The smallest piece holding every sample the two differ in and what is
+    /// drawn between those and their neighbours; `None` where they are one
+    /// ground.
+    fn between(before: &HeightMap, after: &HeightMap) -> Option<Self> {
+        let width = after.width();
+        let (mut lo, mut hi) = ([usize::MAX; 2], [0usize; 2]);
+        for (n, (a, b)) in before.data().iter().zip(after.data()).enumerate() {
+            if a.to_bits() != b.to_bits() {
+                let at = [n % width, n / width];
+                for j in 0..2 {
+                    lo[j] = lo[j].min(at[j]);
+                    hi[j] = hi[j].max(at[j]);
+                }
+            }
+        }
+        if lo[0] == usize::MAX {
+            return None;
+        }
+        let half = half(after);
+        let cell = Vec2::splat(after.scale());
+        let world = |p: [usize; 2]| Vec2::new(p[0] as f32, p[1] as f32) * after.scale() - half;
+        Some(Self {
+            lo: world(lo) - cell,
+            hi: world(hi) + cell,
+        })
+    }
+
+    fn join(self, other: Self) -> Self {
+        Self {
+            lo: self.lo.min(other.lo),
+            hi: self.hi.max(other.hi),
+        }
+    }
+
+    /// Whether a disc of `radius` round `at` touches it.
+    pub(crate) fn touches(&self, at: Vec2, radius: f32) -> bool {
+        at.distance_squared(at.clamp(self.lo, self.hi)) <= radius * radius
+    }
+}
+
+/// How much of the ground has moved since the world was last built on it:
+/// what [`crate::world_builder`] builds again when the heights change. A
+/// heights' change nobody put here counts as all of it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum GroundMoved {
+    #[default]
+    Unsaid,
+    Everywhere,
+    Within(GroundArea),
+}
+
+impl GroundMoved {
+    fn note(&mut self, area: GroundArea) {
+        *self = match *self {
+            Self::Unsaid => Self::Within(area),
+            Self::Within(before) => Self::Within(before.join(area)),
+            Self::Everywhere => Self::Everywhere,
+        };
+    }
+
+    /// The piece that moved, where only one did; nothing is left to say.
+    pub(crate) fn take(&mut self) -> Option<GroundArea> {
+        match std::mem::take(self) {
+            Self::Within(area) => Some(area),
+            Self::Unsaid | Self::Everywhere => None,
+        }
+    }
+}
+
+/// The piece the last landing moved, while a ground reshaped in place
+/// stands: who is somewhere else on it is left alone.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LastReshaped(pub(crate) GroundArea);
+
+/// Present for the frame a reshaped ground landed in: its mesh and collider
+/// wait in [`super::heightmap::PrebuiltGround`] to be swapped in.
+#[derive(Resource)]
+pub(super) struct ReshapedGround;
+
+/// Put `heights` in the place of the `standing` ones and say what moved.
+pub(super) fn land_in_place(
+    commands: &mut Commands,
+    standing: &mut FinishedHeightMap,
+    heights: HeightMap,
+) {
+    let area = GroundArea::between(&standing.0, &heights);
+    standing.0 = heights;
+    if let Some(area) = area {
+        commands.insert_resource(LastReshaped(area));
+        commands.queue(move |world: &mut World| {
+            world.get_resource_or_init::<GroundMoved>().note(area);
+        });
+    }
+    commands.insert_resource(ReshapedGround);
+}
+
+/// Give the standing ground the collider and the mesh of its new heights:
+/// the same body and the same material, in one frame, so nobody ever stands
+/// on nothing and nothing flashes. Its weights are owed after.
+#[allow(clippy::type_complexity)]
+pub(super) fn swap_reshaped_ground(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    heights: Res<FinishedHeightMap>,
+    mut prebuilt: Option<ResMut<super::heightmap::PrebuiltGround>>,
+    terrain: Query<(Entity, &Children), (With<TerrainMesh>, Without<OutgoingTerrain>)>,
+    drawn: Query<(), With<MeshMaterial3d<SplatTerrainMaterial>>>,
+    mut splat: ResMut<super::TerrainSplatState>,
+) {
+    commands.remove_resource::<ReshapedGround>();
+    let (mesh, collider) = super::heightmap::ground_parts(&mut commands, &mut prebuilt, &heights.0);
+    let Ok((root, children)) = terrain.single() else {
+        return;
+    };
+    let mesh = meshes.add(mesh);
+    commands.entity(root).insert(collider);
+    for child in children.iter().filter(|child| drawn.contains(*child)) {
+        // Its bounds are the old hill's: worked out anew without them.
+        commands
+            .entity(child)
+            .insert(Mesh3d(mesh.clone()))
+            .remove::<Aabb>();
+    }
+    splat.owe_weights();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flat(n: usize) -> HeightMap {
+        HeightMap::new(n, n, 2.0)
+    }
+
+    /// What a hand is shown while it pulls is where the ground will be, but
+    /// for the grid it is seen through.
+    #[test]
+    fn a_sketch_stands_where_the_ground_will() {
+        use crate::pds::{LandShapeKind, ShapedPiece};
+        let mut land = flat(257);
+        land.data_mut().fill(4.0);
+        let mut hill = ShapedPiece::new(LandShapeKind::Hill, [[60.0, -80.0]]);
+        hill.weathered = crate::pds::Fp(0.0);
+        let shapes = vec![hill.engine()];
+        let area = GroundArea {
+            lo: Vec2::new(0.0, -140.0),
+            hi: Vec2::new(400.0, -20.0),
+        };
+        let sketch = Sketch::of(&land, &shapes, None, area).expect("a piece of it");
+        let shaped = Shaping { shapes, sea: None }.lay(&land);
+        for at in [
+            Vec2::new(60.0, -80.0),
+            Vec2::new(80.0, -90.0),
+            Vec2::new(30.0, -60.0),
+            Vec2::new(200.0, -100.0),
+        ] {
+            let [before, after] = sketch.heights(at);
+            assert_eq!(before, 4.0);
+            let stands = super::super::ground_height(&shaped, at.x, at.y);
+            assert!(
+                (after - stands).abs() < 0.5,
+                "{at}: {after} against {stands}"
+            );
+        }
+        assert!(sketch.heights(Vec2::new(60.0, -80.0))[1] > 15.0);
+        let off = GroundArea {
+            lo: Vec2::splat(900.0),
+            hi: Vec2::splat(950.0),
+        };
+        assert!(Sketch::of(&land, &[], None, off).is_none());
+    }
+
+    /// A Berlin square is as large as the square, whatever its record's grid
+    /// says: a shape stands where it was put on a land of any size.
+    #[test]
+    fn a_shape_stands_where_it_was_put_on_a_land_of_any_size() {
+        use crate::pds::{LandShapeKind, ShapedPiece};
+        let hill = ShapedPiece::new(LandShapeKind::Hill, [[60.0, -80.0]]);
+        let shaping = Shaping {
+            shapes: vec![hill.engine()],
+            sea: None,
+        };
+        for (cells, scale) in [(257, 2.0), (301, 1.0), (129, 3.7)] {
+            let shaped = shaping.lay(&HeightMap::new(cells, cells, scale));
+            let height = |x, z| super::super::ground_height(&shaped, x, z);
+            assert!(height(60.0, -80.0) > 12.0, "{cells} by {scale}");
+            assert_eq!(height(-60.0, 80.0), 0.0, "{cells} by {scale}");
+        }
+    }
+
+    #[test]
+    fn the_area_holds_what_differs_and_its_neighbours() {
+        let before = flat(11);
+        assert_eq!(GroundArea::between(&before, &before), None);
+        let mut after = flat(11);
+        after.set(5, 5, 1.0);
+        after.set(7, 6, 1.0);
+        let area = GroundArea::between(&before, &after).expect("two samples moved");
+        assert_eq!(area.lo, Vec2::new(-2.0, -2.0));
+        assert_eq!(area.hi, Vec2::new(6.0, 4.0));
+        assert!(area.touches(Vec2::ZERO, 0.0));
+        assert!(!area.touches(Vec2::new(9.0, 0.0), 2.0));
+        assert!(area.touches(Vec2::new(9.0, 0.0), 3.5));
+    }
+
+    /// Two pieces moved before the world is built again are both built; a
+    /// ground that landed whole is never taken for a piece of one.
+    #[test]
+    fn what_moved_is_kept_until_it_is_taken() {
+        let at = |x: f32| GroundArea {
+            lo: Vec2::splat(x),
+            hi: Vec2::splat(x + 1.0),
+        };
+        let mut moved = GroundMoved::default();
+        assert_eq!(moved.take(), None, "nobody said: all of it");
+        moved.note(at(0.0));
+        moved.note(at(5.0));
+        assert_eq!(
+            moved.take(),
+            Some(GroundArea {
+                lo: Vec2::ZERO,
+                hi: Vec2::splat(6.0)
+            })
+        );
+        moved = GroundMoved::Everywhere;
+        moved.note(at(0.0));
+        assert_eq!(moved.take(), None);
+    }
+}

@@ -11,15 +11,16 @@
 //! A surface with a texture leaves its base colour white and lets the
 //! texture carry the colour, for a base colour multiplies its texture.
 
+use bevy_symbios_texture::foliage::FoliageConfig;
 use bevy_symbios_texture::metal::MetalStyle;
 
 use crate::catalogue::items::street::lit_from_dusk;
-use crate::catalogue::items::util::{ageing, finish, from_dusk, glow, textured, tint};
+use crate::catalogue::items::util::{ageing, finish, from_dusk, glow, leafage, textured, tint};
 use crate::pds::{
     Fp, Fp3, Fp64, SovereignBroadleafConfig, SovereignConcreteConfig, SovereignCorrugatedConfig,
     SovereignFabricConfig, SovereignForestFloorConfig, SovereignMaterialSettings,
-    SovereignMetalConfig, SovereignMossConfig, SovereignPlankConfig, SovereignSandConfig,
-    SovereignStuccoConfig, SovereignTextureConfig,
+    SovereignMetalConfig, SovereignPlankConfig, SovereignSandConfig, SovereignStuccoConfig,
+    SovereignTextureConfig,
 };
 
 /// The paints in the tins, and what they are painted on. They are a third
@@ -349,21 +350,14 @@ fn sand() -> SovereignMaterialSettings {
 /// Leaves close together, for a street's window boxes and beds: deep in the
 /// shade, bright at their tips.
 pub(super) fn hedge() -> SovereignMaterialSettings {
-    textured(
-        0.95,
-        0.0,
-        0.8,
-        SovereignTextureConfig::Moss(SovereignMossConfig {
-            cushion_scale: Fp64(7.0),
-            filament_scale: Fp64(18.0),
-            filament_weight: Fp64(0.6),
-            color_deep: Fp3([0.045, 0.160, 0.030]),
-            color_tip: Fp3([0.330, 0.540, 0.090]),
-            color_dry: Fp3([0.500, 0.550, 0.100]),
-            dry_patches: Fp64(0.25),
-            normal_strength: Fp(3.0),
-            ..Default::default()
-        }),
+    leafage(
+        FoliageConfig::default(),
+        0.07,
+        [
+            [0.022, 0.058, 0.014],
+            [0.165, 0.320, 0.062],
+            [0.36, 0.42, 0.085],
+        ],
     )
 }
 

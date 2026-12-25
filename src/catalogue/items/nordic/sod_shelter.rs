@@ -4,6 +4,7 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
+use crate::catalogue::items::fx::fire::{Blaze, Fire};
 use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, boss, carried, cushion, drum, firm, footing, hoop, id_quat, limb, nest, quat_mul,
@@ -13,7 +14,6 @@ use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::seeded_defaults::ThemeArchetype;
 
-use super::arms::flame;
 use super::beasts::bird;
 use super::carving::Carving;
 use super::coats::Coat;
@@ -170,7 +170,11 @@ fn within() -> Vec<Generator> {
         [at[0], 0.22, at[2]],
         Coat::Coals,
     ));
-    parts.extend(flame([at[0], 0.24, at[2]], 0.42, Lamp::Flame { over: 0.6 }));
+    parts.push(
+        Fire::of(Blaze::Campfire, 0.8)
+            .lit(Lamp::Flame { over: 0.6 })
+            .at([at[0], 0.27, at[2]], 0x50D_F12E),
+    );
     let mut tripod = Carving::new();
     for i in 0..3 {
         let a = 2.094 * i as f32 + 0.5;

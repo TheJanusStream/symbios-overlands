@@ -319,9 +319,9 @@ fn palm(foot: [f32; 3], tall: f32, salt: usize) -> Vec<Generator> {
     let top = plus(foot, [lean[0], tall - 0.05, lean[1]]);
     let mut parts = vec![firm(limb(&trunk, [9, 2], Coat::Bark))];
     let fronds = [
-        frond(0.62, 1.75, Coat::Laurel),
-        frond(0.40, 1.95, Coat::Cypress),
-        frond(0.16, 1.80, Coat::Laurel),
+        frond(0.62, 1.75, Coat::Leaf),
+        frond(0.40, 1.95, Coat::DarkLeaf),
+        frond(0.16, 1.80, Coat::Leaf),
     ];
     for i in 0..11 {
         let turn = i as f32 * 2.4 + 0.4 * jitter(i, salt);

@@ -9,8 +9,9 @@
 use super::Sanitize;
 use super::common::clamp_finite;
 use super::limits;
+use crate::pds::fire::{FireBookName, FireLook};
 use crate::pds::generator::{AnimationFrameMode, EmitterShape, ParticleParams};
-use crate::pds::types::Fp4;
+use crate::pds::types::{Fp2, Fp3, Fp4};
 
 impl Sanitize for ParticleParams {
     fn sanitize(&mut self) {
@@ -110,6 +111,10 @@ impl Sanitize for ParticleParams {
             fps.0 = clamp_finite(fps.0, 0.0, limits::MAX_PARTICLE_FRAME_FPS, 0.0);
         }
 
+        if let Some(fire) = &mut self.fire {
+            fire.sanitize();
+        }
+
         match &mut self.emitter_shape {
             EmitterShape::Sphere { radius } => {
                 radius.0 = clamp_finite(radius.0, 0.0, limits::MAX_PARTICLE_SHAPE_RADIUS, 0.5);
@@ -127,5 +132,44 @@ impl Sanitize for ParticleParams {
             }
             EmitterShape::Point | EmitterShape::Unknown => {}
         }
+    }
+}
+
+impl Sanitize for FireLook {
+    fn sanitize(&mut self) {
+        let fresh = Self::default();
+        // A word this client does not know is a newer client's, so it is
+        // kept - but only as much of it as a word is long.
+        if let FireBookName::Other(word) = &mut self.book
+            && word.chars().count() > limits::MAX_FIRE_BOOK_WORD
+        {
+            *word = word.chars().take(limits::MAX_FIRE_BOOK_WORD).collect();
+        }
+        self.count = self.count.clamp(1, limits::MAX_FIRE_FLAMES);
+        let side = |v: f32, default: f32| {
+            clamp_finite(v, limits::MIN_FIRE_SIZE, limits::MAX_FIRE_SIZE, default)
+        };
+        self.size = Fp2([
+            side(self.size.0[0], fresh.size.0[0]),
+            side(self.size.0[1], fresh.size.0[1]),
+        ]);
+        self.spread.0 = clamp_finite(self.spread.0, 0.0, limits::MAX_FIRE_SPREAD, 0.0);
+        self.pace.0 = clamp_finite(self.pace.0, 0.0, limits::MAX_FIRE_PACE, 1.0);
+        self.strength.0 = clamp_finite(
+            self.strength.0,
+            0.0,
+            limits::MAX_FIRE_STRENGTH,
+            fresh.strength.0,
+        );
+        for (colour, default) in [
+            (&mut self.rim, fresh.rim),
+            (&mut self.body, fresh.body),
+            (&mut self.heart, fresh.heart),
+        ] {
+            *colour = Fp3(core::array::from_fn(|i| {
+                clamp_finite(colour.0[i], 0.0, 1.0, default.0[i])
+            }));
+        }
+        self.cover.0 = clamp_finite(self.cover.0, 0.0, 1.0, fresh.cover.0);
     }
 }

@@ -155,9 +155,10 @@ pub(super) fn tally<'a>(
 pub(super) fn print_triangle_report(world: &str, record: &RoomRecord) {
     // The ground first: the road layer grows its districts on it (#1554),
     // and the copies to grow are the grown record's.
+    let land = crate::terrain::rebuild_generated_land_for_record(record);
     let heightmap = crate::terrain::rebuild_terrain_for_record(record);
     let mut grown = record.clone();
-    let grown_count = crate::terrain::grow_missing_districts(&mut grown, &heightmap, world);
+    let grown_count = crate::terrain::grow_missing_districts(&mut grown, &land, world);
     let record = &grown;
     let copies = copies_to_grow(record);
     let labels: Vec<(String, Generator)> = copies
@@ -176,7 +177,7 @@ pub(super) fn print_triangle_report(world: &str, record: &RoomRecord) {
             None => each.insert(name, tally),
         };
     }
-    let streets = street_costs(record, &heightmap);
+    let streets = street_costs(record, &land, &heightmap);
     let mut report = world_report(world, record, &heightmap, &each, &seeded, &streets);
     report.insert(4, ("grown", json!(grown_count)));
     println!("{}", one_row_a_line(&report));
@@ -229,16 +230,21 @@ const NOT_COUNTED: &str = "live particle quads, which come and go with an emitte
 const GROUND_PARTS: u64 = 1;
 
 /// Each enabled road network's streets as the game meshes them on this
-/// ground (#1554): `(network index, streets, junctions, triangles, parts)`.
-/// A network whose tracer finds nothing draws nothing and is left out.
-fn street_costs(record: &RoomRecord, heightmap: &FinishedHeightMap) -> Vec<(usize, Value, Tally)> {
-    let water = crate::world_builder::compile::drawn_water(record, Some(heightmap));
+/// `ground` (#1554), traced on the generated `land` under it: `(network
+/// index, streets, junctions, triangles, parts)`. A network whose tracer
+/// finds nothing draws nothing and is left out.
+fn street_costs(
+    record: &RoomRecord,
+    land: &FinishedHeightMap,
+    ground: &FinishedHeightMap,
+) -> Vec<(usize, Value, Tally)> {
+    let water = crate::world_builder::compile::drawn_water(record, Some(land));
     crate::pds::find_road_configs(record)
         .into_iter()
         .enumerate()
         .filter(|(_, c)| c.enabled)
         .filter_map(|(i, c)| {
-            let parts = crate::urban::build_road_geometry(&heightmap.0, c, &water)?;
+            let parts = crate::urban::build_road_geometry_over(&land.0, &ground.0, c, &water)?;
             let (triangles, drawn) = parts.draw_cost();
             let tally = Tally {
                 triangles: triangles as u64,
@@ -966,7 +972,7 @@ mod tests {
             }),
         ));
         let map = FinishedHeightMap(crate::urban::test_support::pilot_heightmap(), None);
-        let streets = street_costs(&record, &map);
+        let streets = street_costs(&record, &map, &map);
         assert_eq!(streets.len(), 1, "one network, one row");
         let (_, row, tally) = &streets[0];
         assert!(tally.triangles > 1000, "a district's streets: {row}");

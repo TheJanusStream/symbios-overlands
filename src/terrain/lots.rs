@@ -1112,6 +1112,7 @@ pub(super) fn maybe_populate_lots(
     mut record: ResMut<LiveRoomRecord>,
     did: Option<Res<CurrentRoomDid>>,
     heightmap: Option<Res<FinishedHeightMap>>,
+    generated: Option<Res<super::GeneratedLand>>,
     mut undo_signals: ResMut<crate::state::RoomWriteSignals>,
     mut stats: ResMut<super::RoadPanelStats>,
     time: Res<Time>,
@@ -1160,6 +1161,9 @@ pub(super) fn maybe_populate_lots(
     let Some(heightmap) = heightmap else {
         return;
     };
+    // The land as it was generated, whatever was shaped into it since: a hill
+    // beside a saved city tears down none of it.
+    let land = super::generated_land(&heightmap, generated.as_deref());
     let now = time.elapsed_secs_f64();
     let did_str = did.as_ref().map_or("", |d| d.0.as_str());
 
@@ -1213,7 +1217,7 @@ pub(super) fn maybe_populate_lots(
     // The ground, not the whole terrain (#1741): the terrain carries the
     // splat material, and a recolour moves no lot. The heightmap's own key
     // is the ground's since #1743, a recolour building no heightmap at all.
-    let terrain = super::terrain_source_key(&record.0);
+    let terrain = super::generated_land_key(&record.0);
     let terrain_moved = heightmap.is_changed()
         && session_terrain.is_some()
         && *session_terrain != terrain
@@ -1278,13 +1282,13 @@ pub(super) fn maybe_populate_lots(
         // district the edit left behind.
         let edited_meanwhile =
             session_fp.is_none() && session_layout.as_deref().is_some_and(|k| k != layout);
-        let water = crate::world_builder::compile::drawn_water(&record.0, Some(&heightmap));
-        let fp = combined_fingerprint(did_str, &networks, Some(&heightmap.0), &water);
+        let water = crate::world_builder::compile::drawn_water(&record.0, Some(land));
+        let fp = combined_fingerprint(did_str, &networks, Some(&land.0), &water);
         // Only a fresh session asks whether the record is complete (the
         // pure `lot_action` reads it for nothing else); a layer that grows
         // nothing is as complete as one whose buildings are saved.
         let populated = session_fp.is_some()
-            || districts_complete(&record.0, &heightmap.0, did_str, &configs, &water);
+            || districts_complete(&record.0, &land.0, did_str, &configs, &water);
         let action = if terrain_moved || edited_meanwhile {
             LotAction::Repopulate
         } else {
@@ -1342,11 +1346,11 @@ pub(super) fn maybe_populate_lots(
         stats.pending = false;
         return; // the change branch above already swept
     }
-    let water = crate::world_builder::compile::drawn_water(&record.0, Some(&heightmap));
+    let water = crate::world_builder::compile::drawn_water(&record.0, Some(land));
     let networks = configs.iter().map(|(_, c)| c.clone()).collect::<Vec<_>>();
-    let fp = combined_fingerprint(did_str, &networks, Some(&heightmap.0), &water);
-    let populated = session_fp.is_some()
-        || districts_complete(&record.0, &heightmap.0, did_str, &configs, &water);
+    let fp = combined_fingerprint(did_str, &networks, Some(&land.0), &water);
+    let populated =
+        session_fp.is_some() || districts_complete(&record.0, &land.0, did_str, &configs, &water);
     // The deadline re-evaluates against the CURRENT record, so it asks the
     // pure question again rather than trusting the arming decision - but a
     // forced repopulate has to survive that re-ask (see `forced`).
@@ -1380,7 +1384,7 @@ pub(super) fn maybe_populate_lots(
     stats.clamps = super::LotClamps::default();
     for (i, config) in &configs {
         if config.populate_lots {
-            let lots = crate::urban::extract_building_lots(&heightmap.0, config, &water);
+            let lots = crate::urban::extract_building_lots(&land.0, config, &water);
             if !lots.is_empty() {
                 let report = inject_lots(
                     &mut record_mut.0,
@@ -1404,7 +1408,7 @@ pub(super) fn maybe_populate_lots(
         }
         // Street furniture (#893) - independent of the building layer.
         if config.furniture.enabled {
-            let spots = crate::urban::extract_furniture_spots(&heightmap.0, config, &water);
+            let spots = crate::urban::extract_furniture_spots(&land.0, config, &water);
             let report = inject_street_furniture(
                 &mut record_mut.0,
                 &spots,
@@ -3686,6 +3690,49 @@ mod tests {
         assert!(
             !crate::state::records_differ(&edited, &app.world().resource::<LiveRoomRecord>().0),
             "the recoloured record's buildings were replaced"
+        );
+    }
+
+    /// A hill shaped into the ground moves no lot: the district goes on
+    /// reading the land it was cut from, which lands beside the shaped one.
+    #[test]
+    fn a_hill_shaped_by_hand_keeps_the_saved_district() {
+        use crate::pds::{LandShapeKind, ShapedPiece};
+        let did = "did:test:shaped";
+        let saved = grown_and_saved(road_room(did, &[pilot_network()]), did);
+        let land = crate::urban::test_support::pilot_heightmap;
+        let mut app = lot_app_on(saved.clone(), did, land());
+        run_frames(&mut app, 4);
+        let mut edited = saved.clone();
+        crate::editor_gizmo::shaping::shapes::add(
+            &mut edited,
+            ShapedPiece::new(LandShapeKind::Hill, [[0.0, 0.0]]),
+        )
+        .expect("a hill");
+        app.world_mut().resource_mut::<LiveRoomRecord>().0 = edited.clone();
+        run_frames(&mut app, 2);
+        let mut ground = land();
+        for height in ground.data_mut() {
+            *height = *height * 1.5 + 7.0;
+        }
+        let source = super::super::terrain_source_key(&edited);
+        assert_ne!(source, super::super::terrain_source_key(&saved));
+        app.world_mut()
+            .insert_resource(super::super::GeneratedLand(FinishedHeightMap(land(), None)));
+        app.world_mut()
+            .insert_resource(FinishedHeightMap(ground, None));
+        app.world_mut().insert_resource(HeightMapSource(source));
+        run_frames(&mut app, 4);
+        assert_eq!(
+            app.world()
+                .resource::<super::super::RoadPanelStats>()
+                .last_replaced,
+            0,
+            "a hill tore the saved district down"
+        );
+        assert!(
+            !crate::state::records_differ(&edited, &app.world().resource::<LiveRoomRecord>().0),
+            "the buildings are the saved ones"
         );
     }
 

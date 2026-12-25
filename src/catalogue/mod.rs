@@ -914,7 +914,8 @@ mod tests {
     }
 
     /// The entries listed in the Catalogue alone (#1940) are exactly the
-    /// three showpieces of a part's slide and swell, and no seeded world can
+    /// three showpieces of a part's slide and swell and the two fires that
+    /// came with the flame books, and no seeded world can
     /// draw one: no theme's pool of any role holds it, at any prosperity or
     /// escalation, though the Catalogue still files it under its theme.
     #[test]
@@ -924,7 +925,16 @@ mod tests {
             .filter(|e| !e.seeds_worlds())
             .map(|e| e.slug())
             .collect();
-        assert_eq!(only, ["crate_conveyor", "gantry_crane", "carousel"]);
+        assert_eq!(
+            only,
+            [
+                "crate_conveyor",
+                "gantry_crane",
+                "carousel",
+                "magic_flame",
+                "burning_wreck",
+            ]
+        );
         let roles = [
             StructureRole::Landmark,
             StructureRole::Secondary,

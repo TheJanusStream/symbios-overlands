@@ -187,6 +187,14 @@ impl ImpactMaterial {
 /// New variants in [`SovereignTextureConfig`] should be added here as
 /// they're introduced; the compiler will catch any missing arm.
 fn classify(texture: &SovereignTextureConfig) -> ImpactMaterial {
+    use bevy_symbios_texture::unlisted::Unlisted;
+    // Leaves, sheet metal and house fronts travel as an address (#2095).
+    match texture.as_drawn() {
+        Some(Unlisted::Foliage(_)) => return ImpactMaterial::Soft,
+        Some(Unlisted::Panel(_)) => return ImpactMaterial::Metal,
+        Some(Unlisted::Facade(_)) => return ImpactMaterial::Stone,
+        _ => {}
+    }
     match texture {
         SovereignTextureConfig::Rock(_) => ImpactMaterial::Rock,
         // Loose aggregate grinds rather than rings - closest to stone.

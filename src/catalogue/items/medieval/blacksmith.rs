@@ -479,7 +479,7 @@ fn build_tree() -> Generator {
     let [fx_x, fx_y, fx_z] = FORGE;
     parts.push(fx::forge_smoke([fx_x, fx_y + 6.5, fx_z + 0.1], 0x510E_DA11));
     parts.push(fx::forge_flame(
-        [fx_x, fx_y + HEARTH + 0.22, fx_z - 0.12],
+        [fx_x, fx_y + HEARTH + 0.24, fx_z - 0.12],
         0xF1A3_0E12,
     ));
     parts.push(fx::forge_sparks([0.55, FLOOR + 0.92, -0.62], 0x0E3B_E012));

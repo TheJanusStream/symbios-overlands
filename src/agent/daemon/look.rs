@@ -593,6 +593,8 @@ fn finish(world: &mut World, looking: Looking) {
         world
             .get_resource::<CompileJob>()
             .is_some_and(|job| job.progress().is_some())
+            // The ground of an edit that shaped it is on its way.
+            || world.contains_resource::<crate::terrain::TerrainTask>()
     );
     answer["frames"] = json!(frames);
     let written = std::thread::Builder::new()

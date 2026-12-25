@@ -708,7 +708,7 @@ pub(super) fn draw_placements_tab(
                 };
                 ui.heading(placement_label(idx, p));
                 ui.add_space(4.0);
-                *dirty |= super::this_thing::draw_this_thing(ui, record, idx);
+                *dirty |= super::this_thing::draw_this_thing(ui, record, idx, label);
                 let Some(p) = record.placements.get_mut(idx) else {
                     return;
                 };

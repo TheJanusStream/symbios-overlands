@@ -16,6 +16,7 @@ const SET: RedrawnSet = RedrawnSet {
         &crystal_cluster::CrystalCluster,
         &glow_mushroom::GlowMushroom,
         &mana_font::ManaFont,
+        &magic_flame::MagicFlame,
         &runestone::Runestone,
         &spell_circle::SpellCircle,
         &hedge_hut::HedgeHut,

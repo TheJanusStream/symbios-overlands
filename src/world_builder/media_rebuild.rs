@@ -306,12 +306,13 @@ fn outside_soundtrack(record: &RoomRecord) -> Option<&SovereignAudioConfig> {
 fn has_outside_ground_layer(record: &RoomRecord) -> bool {
     crate::pds::find_terrain_config(record).is_some_and(|terrain| {
         terrain.material.layers.iter().any(|layer| {
-            matches!(
-                layer,
-                SovereignTextureConfig::Referenced {
-                    source: SovereignAssetReference::Url { .. }
-                }
-            )
+            layer.is_fetched()
+                && matches!(
+                    layer,
+                    SovereignTextureConfig::Referenced {
+                        source: SovereignAssetReference::Url { .. }
+                    }
+                )
         })
     })
 }
@@ -327,10 +328,15 @@ fn instance_sets_ask_the_web(record: &RoomRecord) -> bool {
     fn names_a_url(value: &serde_json::Value) -> bool {
         match value {
             serde_json::Value::Object(map) => {
-                // Words are written as an address too, one nobody asks (#2084).
-                let words = map.get("url").and_then(serde_json::Value::as_str);
+                // Words and the textures drawn here are written as an address
+                // too, one nobody asks (#2084, #2095).
+                let nobodys = |url: &str| {
+                    crate::pds::sign_words::is_words(url)
+                        || crate::pds::drawn_texture::is_drawn_address(url)
+                };
+                let url = map.get("url").and_then(serde_json::Value::as_str);
                 map.get("$type").and_then(serde_json::Value::as_str) == Some(URL_TAG)
-                    && !words.is_some_and(crate::pds::sign_words::is_words)
+                    && !url.is_some_and(nobodys)
                     || map.values().any(names_a_url)
             }
             serde_json::Value::Array(items) => items.iter().any(names_a_url),

@@ -4,11 +4,13 @@
 
 use avian3d::prelude::*;
 use bevy::ecs::hierarchy::ChildOf;
+use bevy::mesh::MeshTag;
 use bevy::prelude::*;
 
-use crate::pds::AnimationFrameMode;
+use crate::pds::{AnimationFrameMode, FireBookName};
 
 use super::atlas::{ParticleAtlasMeshes, current_frame_index};
+use super::fire::{FireAir, Puff};
 use super::ramp::EmitterMaterialRamp;
 use super::{EmitterMotionTracker, EmitterState, Particle, ParticleEmitter, lerp_unit};
 
@@ -74,13 +76,17 @@ pub fn tick_particles(
     mut meshes: ResMut<Assets<Mesh>>,
     mut atlas_meshes: ResMut<ParticleAtlasMeshes>,
     cameras: Query<(&GlobalTransform, &Projection), crate::camera::IsWorldCamera>,
+    air: Option<Res<FireAir>>,
     mut emitters: Query<&mut EmitterState>,
     emitter_lookup: Query<(&ParticleEmitter, Option<&EmitterMaterialRamp>)>,
     mut particles: Query<(
         Entity,
         &mut Particle,
         &mut Transform,
-        &mut MeshMaterial3d<StandardMaterial>,
+        // A fire's puffs and embers wear one material from end to end and
+        // carry their age in their tag instead (`super::fire`).
+        Option<&mut MeshMaterial3d<StandardMaterial>>,
+        Option<(&Puff, &mut MeshTag)>,
         &mut Mesh3d,
     )>,
 ) {
@@ -96,7 +102,9 @@ pub fn tick_particles(
         .next()
         .map(|(camera, projection)| billboard_eye(camera, projection));
 
-    for (entity, mut particle, mut transform, mut material, mut mesh3d) in particles.iter_mut() {
+    for (entity, mut particle, mut transform, mut material, mut puff, mut mesh3d) in
+        particles.iter_mut()
+    {
         particle.age += dt;
         if particle.age >= particle.lifetime {
             commands.entity(entity).despawn();
@@ -142,6 +150,18 @@ pub fn tick_particles(
             );
         }
 
+        // Smoke goes with the wind, and an ember eddies on its way.
+        if let Some((puff, _)) = &puff {
+            if puff.drifts {
+                new_pos += air
+                    .as_deref()
+                    .map_or(Vec3::ZERO, |a| a.drift(particle.age, dt));
+            } else {
+                let push = puff.eddy(particle.age) * dt;
+                particle.velocity += push;
+            }
+        }
+
         transform.translation = new_pos;
 
         // Fade size / colour over lifetime. Size is continuous (scale);
@@ -152,10 +172,18 @@ pub fn tick_particles(
         // emission and its deferred component insert; the colour swap
         // just waits that frame out.
         let t = (particle.age / particle.lifetime).clamp(0.0, 1.0);
-        let size = lerp_unit(t, emitter.start_size, emitter.end_size);
+        let size = match &mut puff {
+            Some((puff, tag)) => {
+                tag.value = puff.tag(t, particle.age);
+                puff.scale * lerp_unit(puff.grown(t), emitter.start_size, emitter.end_size)
+            }
+            None => lerp_unit(t, emitter.start_size, emitter.end_size),
+        };
         transform.scale = Vec3::splat(size);
 
-        if let Some(ramp) = ramp {
+        if let Some(ramp) = ramp
+            && let Some(material) = material.as_mut()
+        {
             let bucket = ramp.bucket_for(t);
             if bucket != particle.ramp_index {
                 particle.ramp_index = bucket;
@@ -185,21 +213,50 @@ pub fn tick_particles(
             }
         }
 
-        // Orient the quad: billboard towards the camera, or align with
-        // the velocity vector. If neither is meaningful (no camera in
-        // scene, zero velocity), leave the previous orientation.
-        if emitter.billboard {
-            if let Some(eye) = eye {
-                let to_cam = eye.toward(transform.translation);
-                if to_cam.length_squared() > 1e-6 {
-                    transform.look_to(to_cam, Vec3::Y);
-                }
+        // Orient the quad: billboard towards the camera, or a streak along
+        // the velocity. If neither is meaningful (no camera in scene, zero
+        // velocity), leave the previous orientation.
+        let Some(eye) = eye else {
+            continue;
+        };
+        let to_cam = eye.toward(transform.translation);
+        // An ember is a streak whatever `billboard` says: that setting is what
+        // a client without the flame books draws it by, and to that client a
+        // streak was a quad seen edge on.
+        let streaks = !emitter.billboard
+            || puff.is_some()
+                && emitter
+                    .fire
+                    .as_ref()
+                    .is_some_and(|look| look.book == FireBookName::Embers);
+        if streaks {
+            if let Some((rotation, length)) = streak(particle.velocity, to_cam) {
+                transform.rotation = rotation;
+                transform.scale.y += length;
             }
-        } else if particle.velocity.length_squared() > 1e-6 {
-            let dir = particle.velocity.normalize();
-            transform.rotation = Quat::from_rotation_arc(Vec3::Z, dir);
+        } else if to_cam.length_squared() > 1e-6 {
+            transform.look_to(to_cam, Vec3::Y);
         }
     }
+}
+
+/// How long the shutter that blurs a flying spark into a streak stays open:
+/// its trail is what it covers in this time (s).
+const STREAK_SECONDS: f32 = 0.03;
+
+/// How a streak lies: the turn that puts a quad's upright along `velocity`
+/// with its face to the eye, `to_cam` away, and how much longer than wide it
+/// is drawn (m). `None` for a particle that hardly moves, or flies straight at
+/// the eye, which has no streak to show.
+fn streak(velocity: Vec3, to_cam: Vec3) -> Option<(Quat, f32)> {
+    let along = velocity.try_normalize()?;
+    let across = along.cross(to_cam).try_normalize()?;
+    let face = across.cross(along);
+    // Foreshortening is the camera's work: the trail is as long as it is.
+    Some((
+        Quat::from_mat3(&Mat3::from_cols(across, along, face)),
+        velocity.length() * STREAK_SECONDS,
+    ))
 }
 
 /// Where a billboard faces (#1603): the eye's position under a perspective
@@ -282,6 +339,33 @@ fn apply_collisions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **A streak lies along its flight and shows its face** - not its edge,
+    /// which is what every velocity-aligned particle showed before: seen from
+    /// the side it was a line of no width, and seen head on a square.
+    #[test]
+    fn a_streak_lies_along_its_flight_with_its_face_to_the_eye() {
+        for (velocity, to_cam) in [
+            (Vec3::new(0.0, 2.0, 0.0), Vec3::new(0.0, 0.0, 5.0)),
+            (Vec3::new(3.0, 1.0, -0.5), Vec3::new(-2.0, 4.0, 1.0)),
+            (Vec3::new(0.0, -1.0, 0.0), Vec3::new(1.0, 0.2, 0.0)),
+        ] {
+            let (rotation, length) = streak(velocity, to_cam).expect("a streak");
+            assert!(rotation.is_normalized());
+            assert!(
+                (rotation * Vec3::Y).abs_diff_eq(velocity.normalize(), 1e-5),
+                "its long side lies along the flight"
+            );
+            let face = rotation * Vec3::Z;
+            assert!(
+                face.dot(to_cam) > 0.0 && face.dot(velocity).abs() < 1e-4,
+                "and its face is turned to the eye as far as that allows"
+            );
+            assert!((length - velocity.length() * STREAK_SECONDS).abs() < 1e-6);
+        }
+        assert!(streak(Vec3::ZERO, Vec3::Z).is_none(), "nothing moves");
+        assert!(streak(Vec3::Z, Vec3::Z).is_none(), "straight at the eye");
+    }
 
     /// Under a perspective camera a billboard turns toward the eye, so two
     /// quads apart turn differently; under an orthographic one (#1603) every

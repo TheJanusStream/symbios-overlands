@@ -66,6 +66,7 @@ pub(super) fn sprinkler_mist(pos: [f32; 3], seed: u64) -> Generator {
                 color_halo: Fp3([0.7, 0.82, 0.95]),
                 ..Default::default()
             }),
+            fire: None,
         })),
         transform: TransformData {
             translation: Fp3(pos),

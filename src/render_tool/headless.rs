@@ -74,7 +74,8 @@ use crate::player::visuals::{AvatarSpawnDeps, spawn_visual_tree};
 use crate::state::LiveRoomRecord;
 use crate::terrain::FinishedHeightMap;
 use crate::world_builder::light::LightOwner;
-use crate::world_builder::particles::{Particle, ParticleEmitterMarker};
+use crate::world_builder::particles::fire::Flame;
+use crate::world_builder::particles::{Particle, ParticleEmitter, ParticleEmitterMarker};
 
 use super::driver::{Driver, driver_pose};
 use super::rig::{
@@ -198,13 +199,19 @@ pub(super) type SubjectQuery<'w, 's> = Query<
     'w,
     's,
     (&'static GlobalTransform, &'static Aabb),
-    (Without<TileCam>, Without<Particle>, Without<GroundPlane>),
+    (
+        Without<TileCam>,
+        Without<Particle>,
+        Without<Flame>,
+        Without<GroundPlane>,
+    ),
 >;
 
 /// The meshes [`SubjectQuery`] bounds, filter for filter, as the handles
 /// whose triangles and parts the `subject size` line and `--catalogue-sizes`
 /// count (#1471, #1479): the box and the counts always read the same
-/// entities. A live particle quad is left out of all of them.
+/// entities. A live particle quad and a fire's flame are left out of all of
+/// them.
 pub(super) type SubjectMeshQuery<'w, 's> = Query<
     'w,
     's,
@@ -213,6 +220,7 @@ pub(super) type SubjectMeshQuery<'w, 's> = Query<
         With<Aabb>,
         Without<TileCam>,
         Without<Particle>,
+        Without<Flame>,
         Without<GroundPlane>,
     ),
 >;
@@ -224,6 +232,8 @@ pub(super) type SubjectMeshQuery<'w, 's> = Query<
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct SubjectParts<'w, 's> {
     emitters: Query<'w, 's, &'static GlobalTransform, With<ParticleEmitterMarker>>,
+    /// The emitters again, for the height their flames will have.
+    fires: Query<'w, 's, (&'static GlobalTransform, &'static ParticleEmitter)>,
     meshes: SubjectMeshQuery<'w, 's>,
     assets: Res<'w, Assets<Mesh>>,
     /// A rigged body's two hair tiers (#1482): only one of them is drawn at
@@ -253,11 +263,25 @@ type UnskinnedQuery<'w, 's> = Query<
         Without<SkinnedMesh>,
         Without<TileCam>,
         Without<Particle>,
+        Without<Flame>,
         Without<GroundPlane>,
     ),
 >;
 
 impl SubjectParts<'_, '_> {
+    /// The box a turntable frames: the subject's own, and the tips of the
+    /// flames standing on it. Read off the fires' records, because the flames
+    /// themselves come some frames after the framing (their book is baked
+    /// first).
+    fn with_flames(&self, (min, max): (Vec3, Vec3)) -> (Vec3, Vec3) {
+        self.fires
+            .iter()
+            .filter_map(|(at, emitter)| Some((at, emitter.fire.as_ref()?)))
+            .filter(|(_, fire)| fire.book.stands())
+            .map(|(at, fire)| at.transform_point(Vec3::Y * fire.size.0[1]))
+            .fold((min, max), |(min, max), tip| (min.min(tip), max.max(tip)))
+    }
+
     /// The triangles every subject mesh draws, one mesh an entity, and the
     /// parts those entities are.
     fn tally(&self) -> super::triangles::Tally {
@@ -1747,7 +1771,9 @@ fn frame_subject(
         if let Some((min, max)) = measured {
             println!("{}", describe_box(min, max, parts.tally()));
         }
-        let bounds = subject_bounds(subject, emitters)
+        let bounds = measured
+            .map(|bounds| parts.with_flames(bounds))
+            .map(|(min, max)| ((min + max) * 0.5, ((max - min) * 0.5).length().max(0.1)))
             .or_else(|| (capture.waited > FRAME_GRACE).then_some((Vec3::Y * 0.5, 0.5)));
         let Some((center, radius)) = bounds else {
             return false;
@@ -2328,28 +2354,19 @@ fn cam_offset(yaw: f32, dist: f32, radius: f32, elev: Option<f32>) -> Vec3 {
     }
 }
 
-/// Union the world-space AABB of every mesh entity → (centre, bounding radius).
-/// The ground plane is excluded by its [`GroundPlane`] marker (through
-/// [`SubjectQuery`]) so a room frames on its buildings rather than its floor,
-/// and live [`Particle`] quads are excluded so a drifting smoke plume can't
-/// jitter the framing from run to run.
+/// The world box the subject's meshes (and particle emitters) fill, as
+/// `(min, max)` - what the turntable frames, with the flames that stand on it
+/// ([`SubjectParts::with_flames`]), and what `--generator` and `--catalogue`
+/// print as the subject's size (#1448). The ground plane is excluded by its
+/// [`GroundPlane`] marker (through [`SubjectQuery`]) so a room frames on its
+/// buildings rather than its floor, and live [`Particle`] quads are excluded
+/// so a drifting smoke plume can't jitter the framing from run to run.
 ///
 /// Emitter *anchors* are folded in as points instead. An FX-heavy prop -
 /// a fire whose smoke column is authored 2 m above a 0.9 m barrel - is
 /// mostly not geometry, and framing on the geometry alone crops the very
 /// thing an FX review is looking at. The anchors are static, so unlike the
 /// particles they cost nothing in stability.
-fn subject_bounds(
-    q: &SubjectQuery,
-    emitters: &Query<&GlobalTransform, With<ParticleEmitterMarker>>,
-) -> Option<(Vec3, f32)> {
-    subject_box(q, emitters)
-        .map(|(min, max)| ((min + max) * 0.5, ((max - min) * 0.5).length().max(0.1)))
-}
-
-/// The world box the subject's meshes (and particle emitters) fill, as
-/// `(min, max)` - what the turntable frames, and what `--generator` and
-/// `--catalogue` print as the subject's size (#1448).
 pub(super) fn subject_box(
     q: &SubjectQuery,
     emitters: &Query<&GlobalTransform, With<ParticleEmitterMarker>>,

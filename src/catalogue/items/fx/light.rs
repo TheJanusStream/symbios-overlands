@@ -8,7 +8,9 @@
 //! headlamp worn on a helmet is a headlight too (#1998).
 //!
 //! A light goes on the glowing part that is its source, and takes that
-//! part's glow for its colour: the lamp's glass, the flame's core. Which
+//! part's glow for its colour: the lamp's glass, the flame's core. (A wood
+//! fire's coals glow deeper than the fire over them shines, so those light as
+//! the fire: [`firelight`].) Which
 //! glowing parts are sources and which stay a glow alone (a lit window, a
 //! neon tube, a screen, a rune) is decided item by item where the item is
 //! built; only a part someone would call the lamp gets one, and only out of
@@ -206,6 +208,26 @@ const HEADLIGHT_CONE_DEG: [f32; 2] = crate::pds::light::DEFAULT_SPOT_CONE_DEG;
 /// sanitiser holds any light to.
 const STROBE_PULSE: (f32, f32) = (0.8, 1.0);
 
+/// The light of burning wood on what stands round it: orange-yellow, as warm
+/// as 1,900 K of a real one. A small flame's is a little deeper.
+pub(crate) const FIRELIGHT: [f32; 3] = [1.0, 0.6, 0.25];
+pub(crate) const FLAMELIGHT: [f32; 3] = [1.0, 0.55, 0.2];
+
+/// What a fire glowing `glow` lights its surroundings with, given what a
+/// burning one does (`burning`).
+///
+/// The glowing part of a fire is its coals or its core, which are drawn deep
+/// red to look hot - and lit by that colour the ground round a brazier was
+/// blood red. It is the flame over them that lights the ground. So a glow of
+/// coals, redder than firelight, takes firelight's colour; a glow already as
+/// pale (a candle's, a lantern's) and one of no wood fire's hue (a green or a
+/// violet flame, a deep red with as much blue as green) stay their own.
+pub(crate) fn firelight(glow: [f32; 3], burning: [f32; 3]) -> [f32; 3] {
+    let [r, g, b] = glow;
+    let coals = r > 0.0 && g < r * burning[1] && b <= g * 0.6;
+    if coals { burning } else { glow }
+}
+
 impl Lamp {
     /// Which way a spot shines, as a unit vector in the frame its part
     /// stands in; `None` for a light that shines every way.
@@ -299,6 +321,11 @@ impl Lamp {
             amount: Fp(amount),
             rate: Fp(rate),
             shimmer_rate: None,
+        };
+        let color = match self {
+            Lamp::Fire { .. } => firelight(color, FIRELIGHT),
+            Lamp::Flame { .. } => firelight(color, FLAMELIGHT),
+            _ => color,
         };
         let mut light = LightSource {
             color: Fp3(color),
@@ -611,6 +638,25 @@ mod tests {
             let mut again = light.clone();
             crate::pds::sanitize::Sanitize::sanitize(&mut again);
             assert_eq!(again.flicker, light.flicker, "{lamp:?}");
+        }
+    }
+
+    /// **A fire lights the ground orange, whatever its coals glow** - and a
+    /// flame of another hue, or a lamp's, keeps its own.
+    #[test]
+    fn coals_light_as_fire_and_other_flames_as_themselves() {
+        let of = |lamp: Lamp, glow: [f32; 3]| lamp.light(glow).color.0;
+        let coals = [1.0, 0.28, 0.03];
+        assert_eq!(of(Lamp::Fire { over: 1.5 }, coals), FIRELIGHT);
+        assert_eq!(of(Lamp::Flame { over: 1.5 }, coals), FLAMELIGHT);
+        assert_eq!(of(Lamp::Bulb { over: 1.5 }, coals), coals, "a red lamp");
+        for own in [
+            [1.0, 0.8, 0.5],
+            [0.2, 1.0, 0.4],
+            [0.6, 0.2, 1.0],
+            [1.0, 0.1, 0.12],
+        ] {
+            assert_eq!(of(Lamp::Fire { over: 1.5 }, own), own);
         }
     }
 

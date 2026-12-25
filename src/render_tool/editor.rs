@@ -296,6 +296,7 @@ pub(super) fn register(
                 .chain()
                 .run_if(in_state(AppState::InGame)),
         );
+    crate::terrain::register_headless_edits(app);
     register_avatar_editor(app);
     if let Some(folder) = drafts {
         app.init_resource::<PublishFeedback<crate::pds::InventoryRecord>>()

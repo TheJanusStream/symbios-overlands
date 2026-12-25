@@ -279,12 +279,7 @@ pub(in crate::catalogue::items) fn brazier(
     ]
 }
 
-/// The fire over a [`brazier`] of `size` at `foot`: flames and what they
-/// throw up.
-pub(in crate::catalogue::items) fn blaze(foot: [f32; 3], size: f32, seed: u64) -> [Generator; 2] {
-    let [x, y, z] = plus(foot, [0.0, 0.82 * size, 0.0]);
-    [
-        fx::sacred_flame([x, y, z], 0.8 * size, seed),
-        fx::fire_embers([x, y + 0.3, z], 0.8 * size, seed),
-    ]
+/// The fire over a [`brazier`] of `size` at `foot`.
+pub(in crate::catalogue::items) fn blaze(foot: [f32; 3], size: f32, seed: u64) -> Generator {
+    fx::sacred_flame(plus(foot, [0.0, 0.80 * size, 0.0]), 0.8 * size, seed)
 }

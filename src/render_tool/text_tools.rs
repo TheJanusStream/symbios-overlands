@@ -425,7 +425,8 @@ pub(super) fn dump_road_graph(room: &str, record: Option<RoomRecord>) {
         );
         return;
     }
-    let terrain = crate::terrain::rebuild_terrain_for_record(&record);
+    // The streets are traced on the land as it was generated.
+    let terrain = crate::terrain::rebuild_generated_land_for_record(&record);
     let water = crate::world_builder::compile::drawn_water(&record, Some(&terrain));
     let hm = terrain.0;
     for (i, config) in configs.into_iter().enumerate() {

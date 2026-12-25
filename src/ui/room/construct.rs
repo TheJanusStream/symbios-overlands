@@ -11,7 +11,9 @@ use crate::pds::{
     Fp2, Fp3, Generator, GeneratorKind, SovereignMaterialSettings, TortureParams, WaterSurface,
 };
 
-use super::material::{draw_dusk_to_dawn_row, draw_texture_bridge, draw_uv_transform_rows};
+use super::material::{
+    draw_base_colour_row, draw_dusk_to_dawn_row, draw_material_texture, draw_uv_transform_rows,
+};
 use super::widgets::{color_picker, fp_slider};
 
 /// Whether a node carrying this kind is allowed to own children. Water and
@@ -305,7 +307,7 @@ pub(crate) fn draw_universal_material(
     dirty: &mut bool,
     assets: &mut super::assets::AssetPanel<'_>,
 ) {
-    color_picker(ui, "Base colour", &mut m.base_color, dirty);
+    draw_base_colour_row(ui, m, dirty);
     color_picker(ui, "Emission", &mut m.emission_color, dirty);
     fp_slider(
         ui,
@@ -321,7 +323,7 @@ pub(crate) fn draw_universal_material(
     fp_slider(ui, "UV scale", &mut m.uv_scale, 0.1, 10.0, dirty);
     draw_uv_transform_rows(ui, m, "m", dirty);
 
-    draw_texture_bridge(ui, &mut m.texture, salt, dirty, assets);
+    draw_material_texture(ui, m, salt, dirty, assets);
 }
 
 /// Vertex-torture editor for the [`TortureParams`] every primitive carries:

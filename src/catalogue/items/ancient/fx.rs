@@ -5,100 +5,67 @@
 //! straight among the piece's parts. A sound goes on the node it comes from;
 //! the world plays it there.
 
+use crate::catalogue::items::fx::fire::{Blaze, Fire, as_smoke};
 use crate::catalogue::items::fx::{Emitter, FireCrackle};
 use crate::pds::{
-    EmitterShape, Fp, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig,
-    SovereignFlameConfig, SovereignPuffConfig, SovereignSparkConfig, SovereignTextureConfig,
+    EmitterShape, Fp, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig, SovereignPuffConfig,
+    SovereignTextureConfig,
 };
 
-/// A low altar flame licking up out of the brazier bowl.
+/// The fire in a tripod's bowl, `pos` a hand over its coals.
 pub(super) fn brazier_flame(pos: [f32; 3], seed: u64) -> Generator {
-    flame(pos, 1.0, seed)
+    fire(pos, 1.05, seed)
 }
 
-/// A flame `size` times a brazier's.
-pub(super) fn flame(pos: [f32; 3], size: f32, seed: u64) -> Generator {
-    Emitter {
-        burst: 0,
-        shape: EmitterShape::Cone {
-            half_angle: Fp(0.3),
-            height: Fp(0.25),
-        },
-        rate: 18.0,
-        max: 80,
-        life: (0.5, 1.2),
-        speed: (0.6 * size, 1.4 * size),
-        gravity: -0.1,
-        accel: [0.0, 0.3, 0.0],
-        drag: 0.3,
-        size: (0.32 * size, 0.0),
-        start_color: [1.0, 0.72, 0.24, 1.0],
-        end_color: [0.80, 0.20, 0.05, 0.0],
-        blend: ParticleBlendMode::Additive,
-        sprite: SovereignTextureConfig::Flame(SovereignFlameConfig {
-            seed: (seed ^ 0x00F1_A3E0) as u32,
-            ..Default::default()
-        }),
-    }
-    .at(pos, seed)
+/// The same under a porch, where smoke would hang in the ceiling. The villa's
+/// record is as full as a record may be, and has no room for smoke either.
+pub(super) fn porch_flame([x, y, z]: [f32; 3], seed: u64) -> Generator {
+    Fire::of(Blaze::Campfire, 1.05)
+        .smokeless()
+        .at([x, y - 0.03, z], seed)
 }
 
-/// Glowing embers drifting up off the coals into the warm air.
-pub(super) fn brazier_embers(pos: [f32; 3], seed: u64) -> Generator {
-    Emitter {
-        burst: 0,
-        shape: EmitterShape::Sphere { radius: Fp(0.22) },
-        rate: 5.0,
-        max: 44,
-        life: (1.0, 2.4),
-        speed: (0.5, 1.4),
-        gravity: -0.22,
-        accel: [0.04, 0.36, 0.0],
-        drag: 0.22,
-        size: (0.05, 0.0),
-        start_color: [1.0, 0.80, 0.38, 1.0],
-        end_color: [0.9, 0.30, 0.06, 0.0],
-        blend: ParticleBlendMode::Additive,
-        sprite: SovereignTextureConfig::Spark(SovereignSparkConfig {
-            seed: (seed ^ 0x0E_3BE0) as u32,
-            points: 4,
-            color_core: Fp3([1.0, 0.95, 0.7]),
-            color_tip: Fp3([1.0, 0.5, 0.12]),
-            ..Default::default()
-        }),
-    }
-    .at(pos, seed)
+/// A fire leaping `high` metres, `pos` a hand over its coals.
+pub(super) fn fire([x, y, z]: [f32; 3], high: f32, seed: u64) -> Generator {
+    Fire::of(Blaze::Campfire, high).at([x, y - 0.03, z], seed)
+}
+
+/// The great fire of a lighthouse, the top of its coals at `pos`.
+pub(super) fn beacon(pos: [f32; 3], seed: u64) -> Generator {
+    Fire::of(Blaze::Bonfire, 2.8).on(0.10).at(pos, seed)
 }
 
 /// A thin column of smoke or steam, `size` times what a small oven gives,
 /// `color` where it leaves.
 pub(super) fn wisp(pos: [f32; 3], size: f32, color: [f32; 3], seed: u64) -> Generator {
     let [r, g, b] = color;
-    Emitter {
-        burst: 0,
-        shape: EmitterShape::Cone {
-            half_angle: Fp(0.22),
-            height: Fp(0.2),
-        },
-        rate: 6.0,
-        max: 40,
-        life: (2.5, 4.5),
-        speed: (0.3, 0.7),
-        gravity: -0.05,
-        accel: [0.06, 0.2, 0.0],
-        drag: 0.6,
-        size: (0.18 * size, 0.9 * size),
-        start_color: [r, g, b, 0.30],
-        end_color: [r, g, b, 0.0],
-        blend: ParticleBlendMode::Alpha,
-        sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
-            seed: (seed ^ 0x0057_0E00) as u32,
-            color_base: Fp3(color),
-            color_shadow: Fp3(color.map(|part| part * 0.7)),
-            ..Default::default()
-        }),
-    }
-    .at(pos, seed)
+    as_smoke(
+        Emitter {
+            burst: 0,
+            shape: EmitterShape::Cone {
+                half_angle: Fp(0.22),
+                height: Fp(0.2),
+            },
+            rate: 6.0,
+            max: 40,
+            life: (2.5, 4.5),
+            speed: (0.3, 0.7),
+            gravity: -0.05,
+            accel: [0.06, 0.2, 0.0],
+            drag: 0.6,
+            size: (0.18 * size, 0.9 * size),
+            start_color: [r, g, b, 0.30],
+            end_color: [r, g, b, 0.0],
+            blend: ParticleBlendMode::Alpha,
+            sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
+                seed: (seed ^ 0x0057_0E00) as u32,
+                color_base: Fp3(color),
+                color_shadow: Fp3(color.map(|part| part * 0.7)),
+                ..Default::default()
+            }),
+        }
+        .at(pos, seed),
+    )
 }
 
 /// Smoke's grey and steam's white.

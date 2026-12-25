@@ -61,6 +61,8 @@ enum Act {
     /// Open the World Editor at the front of this thing's own panel: a
     /// sign's words, a house's floors (#2084).
     ThisThing,
+    /// Exchange its old flames for ones that move (#2096).
+    RenewFire,
     EditParts,
     MakeItsOwn,
     BackToWhole,
@@ -134,6 +136,7 @@ pub(super) fn placed_bar_ui(
         || crate::ui::confirm::modal_is_open(ctx)
         || carrying.generator_name.is_some()
         || laying.is_drawing()
+        || laying.land.is_up()
     {
         return;
     }
@@ -265,6 +268,16 @@ pub(super) fn placed_bar_ui(
             panels.world_editor = true;
             crate::ui::shortcuts::expand_window(ctx, UiWindow::WorldEditor);
             Ok(None)
+        }
+        Act::RenewFire => {
+            use crate::ui::room::this_thing::renew_fire;
+            match renew_fire(&mut record.bypass_change_detection().0, held.placement) {
+                0 => Err(GONE.to_string()),
+                _ => {
+                    toasts.info("New flames. Ctrl+Z brings the old ones back.", now);
+                    Ok(Some(String::from("new fire")))
+                }
+            }
         }
         Act::EditParts => {
             if let Some(item) = record.0.placements[held.placement].generator_ref() {
@@ -591,10 +604,18 @@ fn whole_row(ui: &mut egui::Ui, record: &RoomRecord, held: &Held, handles: Handl
             asked = Some(Act::Remove);
         }
         ui.separator();
-        if let Some((word, hover)) = crate::ui::room::this_thing::way_in(record, held.placement)
-            && ui.button(word).on_hover_text(hover).clicked()
+        use crate::ui::room::this_thing;
+        if let Some((word, hover)) = this_thing::way_in(record, held.placement) {
+            if ui.button(word).on_hover_text(hover).clicked() {
+                asked = Some(Act::ThisThing);
+            }
+        } else if this_thing::has_old_fire(record, held.placement)
+            && ui
+                .button("Renew this fire")
+                .on_hover_text("Exchange its old flames for new ones that move")
+                .clicked()
         {
-            asked = Some(Act::ThisThing);
+            asked = Some(Act::RenewFire);
         }
         if ui
             .button("Edit parts")

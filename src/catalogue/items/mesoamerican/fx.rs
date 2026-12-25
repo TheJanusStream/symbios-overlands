@@ -14,129 +14,86 @@ use bevy_symbios_audio::{
     BiquadLowpass, Connection, Gain, GraphNode, Lfo, LfoShape, NodeId, NodeKind, SineOsc,
 };
 
+use crate::catalogue::items::fx::fire::{Blaze, Fire, as_smoke};
 use crate::catalogue::items::fx::{Emitter, FireCrackle, node, patch};
 use crate::pds::{
-    EmitterShape, Fp, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig,
-    SovereignFlameConfig, SovereignPuffConfig, SovereignSparkConfig, SovereignTextureConfig,
+    EmitterShape, Fp, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig, SovereignPuffConfig,
+    SovereignTextureConfig,
 };
 
 // ---------------------------------------------------------------------------
 // Particle emitters
 // ---------------------------------------------------------------------------
 
-/// A tall sacrificial flame - the temple fire atop the pyramid or a fire
-/// bowl ablaze, `size` times a fire bowl's.
-pub(super) fn sacred_flame(pos: [f32; 3], size: f32, seed: u64) -> Generator {
-    Emitter {
-        shape: EmitterShape::Cone {
-            half_angle: Fp(0.3),
-            height: Fp(0.3),
-        },
-        rate: 20.0,
-        burst: 0,
-        max: 100,
-        life: (0.6, 1.3),
-        speed: (0.7, 1.6),
-        gravity: -0.10,
-        accel: [0.0, 0.3, 0.0],
-        drag: 0.3,
-        size: (0.35 * size, 0.0),
-        start_color: [1.0, 0.70, 0.22, 1.0],
-        end_color: [0.80, 0.16, 0.05, 0.0],
-        blend: ParticleBlendMode::Additive,
-        sprite: SovereignTextureConfig::Flame(SovereignFlameConfig {
-            seed: (seed ^ 0x00F1_A3E0) as u32,
-            ..Default::default()
-        }),
-    }
-    .at(pos, seed)
-}
-
-/// Embers torn off the fire and lofted on the heat, `size` times a fire
-/// bowl's.
-pub(super) fn fire_embers(pos: [f32; 3], size: f32, seed: u64) -> Generator {
-    Emitter {
-        shape: EmitterShape::Sphere { radius: Fp(0.18) },
-        rate: 5.0,
-        burst: 0,
-        max: 48,
-        life: (1.0, 2.2),
-        speed: (0.6, 1.5),
-        gravity: -0.22,
-        accel: [0.05, 0.4, 0.0],
-        drag: 0.2,
-        size: (0.05 * size, 0.0),
-        start_color: [1.0, 0.78, 0.36, 1.0],
-        end_color: [0.9, 0.30, 0.06, 0.0],
-        blend: ParticleBlendMode::Additive,
-        sprite: SovereignTextureConfig::Spark(SovereignSparkConfig {
-            seed: (seed ^ 0x0E_3BE0) as u32,
-            points: 4,
-            color_core: Fp3([1.0, 0.95, 0.7]),
-            color_tip: Fp3([1.0, 0.5, 0.12]),
-            ..Default::default()
-        }),
-    }
-    .at(pos, seed)
+/// A sacrificial fire - the temple's atop the pyramid or a fire bowl ablaze,
+/// `size` times a fire bowl's - `pos` a hand over its embers.
+pub(super) fn sacred_flame([x, y, z]: [f32; 3], size: f32, seed: u64) -> Generator {
+    Fire::of(Blaze::Campfire, 1.6 * size)
+        .on(0.2 * size)
+        .at([x, y - 0.06 * size, z], seed)
 }
 
 /// A thick white column of copal incense smoke - ritual offering at the
 /// shrine, `size` times that one's.
 pub(super) fn copal_smoke(pos: [f32; 3], size: f32, seed: u64) -> Generator {
-    Emitter {
-        shape: EmitterShape::Cone {
-            half_angle: Fp(0.22),
-            height: Fp(0.3),
-        },
-        rate: 9.0,
-        burst: 0,
-        max: 70,
-        life: (3.0, 5.5),
-        speed: (0.3, 0.8),
-        gravity: -0.05,
-        accel: [0.05, 0.22, 0.0],
-        drag: 0.6,
-        size: (0.25 * size, 1.3 * size),
-        start_color: [0.88, 0.88, 0.86, 0.4],
-        end_color: [0.92, 0.92, 0.9, 0.0],
-        blend: ParticleBlendMode::Alpha,
-        sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
-            seed: (seed ^ 0x00C0_9A10) as u32,
-            color_base: Fp3([0.92, 0.92, 0.90]),
-            color_shadow: Fp3([0.70, 0.70, 0.68]),
-            ..Default::default()
-        }),
-    }
-    .at(pos, seed)
+    as_smoke(
+        Emitter {
+            shape: EmitterShape::Cone {
+                half_angle: Fp(0.22),
+                height: Fp(0.3),
+            },
+            rate: 9.0,
+            burst: 0,
+            max: 70,
+            life: (3.0, 5.5),
+            speed: (0.3, 0.8),
+            gravity: -0.05,
+            accel: [0.05, 0.22, 0.0],
+            drag: 0.6,
+            size: (0.25 * size, 1.3 * size),
+            start_color: [0.88, 0.88, 0.86, 0.4],
+            end_color: [0.92, 0.92, 0.9, 0.0],
+            blend: ParticleBlendMode::Alpha,
+            sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
+                seed: (seed ^ 0x00C0_9A10) as u32,
+                color_base: Fp3([0.92, 0.92, 0.90]),
+                color_shadow: Fp3([0.70, 0.70, 0.68]),
+                ..Default::default()
+            }),
+        }
+        .at(pos, seed),
+    )
 }
 
 /// A lazy grey column of hearth smoke - the adobe hut's cookfire venting.
 pub(super) fn hearth_smoke(pos: [f32; 3], seed: u64) -> Generator {
-    Emitter {
-        shape: EmitterShape::Cone {
-            half_angle: Fp(0.28),
-            height: Fp(0.4),
-        },
-        rate: 8.0,
-        burst: 0,
-        max: 70,
-        life: (2.5, 5.0),
-        speed: (0.4, 1.0),
-        gravity: -0.05,
-        accel: [0.1, 0.25, 0.0],
-        drag: 0.6,
-        size: (0.3, 1.4),
-        start_color: [0.60, 0.59, 0.56, 0.35],
-        end_color: [0.70, 0.69, 0.66, 0.0],
-        blend: ParticleBlendMode::Alpha,
-        sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
-            seed: (seed ^ 0x0057_0E00) as u32,
-            color_base: Fp3([0.66, 0.65, 0.62]),
-            color_shadow: Fp3([0.40, 0.39, 0.36]),
-            ..Default::default()
-        }),
-    }
-    .at(pos, seed)
+    as_smoke(
+        Emitter {
+            shape: EmitterShape::Cone {
+                half_angle: Fp(0.28),
+                height: Fp(0.4),
+            },
+            rate: 8.0,
+            burst: 0,
+            max: 70,
+            life: (2.5, 5.0),
+            speed: (0.4, 1.0),
+            gravity: -0.05,
+            accel: [0.1, 0.25, 0.0],
+            drag: 0.6,
+            size: (0.3, 1.4),
+            start_color: [0.60, 0.59, 0.56, 0.35],
+            end_color: [0.70, 0.69, 0.66, 0.0],
+            blend: ParticleBlendMode::Alpha,
+            sprite: SovereignTextureConfig::Puff(SovereignPuffConfig {
+                seed: (seed ^ 0x0057_0E00) as u32,
+                color_base: Fp3([0.66, 0.65, 0.62]),
+                color_shadow: Fp3([0.40, 0.39, 0.36]),
+                ..Default::default()
+            }),
+        }
+        .at(pos, seed),
+    )
 }
 
 // ---------------------------------------------------------------------------

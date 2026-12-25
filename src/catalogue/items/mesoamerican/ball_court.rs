@@ -277,7 +277,7 @@ fn ends() -> Vec<Generator> {
             parts.extend(brazier(foot, 0.70, None));
             if s < 0.0 {
                 let seed = if e < 0.0 { 0xBA11_F1E0 } else { 0xBA11_F1E1 };
-                parts.extend(blaze(foot, 0.70, seed));
+                parts.push(blaze(foot, 0.70, seed));
             }
         }
     }

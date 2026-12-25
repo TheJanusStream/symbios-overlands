@@ -64,6 +64,12 @@ pub(crate) use paths::drawn as track_drawn;
 pub(crate) use paths::fields as path_fields;
 pub(crate) use paths::ways as path_ways;
 pub mod referenced;
+mod reshape;
+mod take_along;
+pub(crate) use reshape::{
+    GeneratedLand, GroundArea, GroundMoved, LastReshaped, Sketch, generated_land, sea,
+};
+pub(crate) use take_along::TakeAlong;
 mod roads;
 mod splat;
 pub(crate) mod tangents;
@@ -182,7 +188,19 @@ pub(crate) fn terrain_fingerprint(
         .geo_source
         .as_ref()
         .map(|source| (source.dataset.as_str(), source.square()));
-    serde_json::to_string(&(cfg.land(), square)).ok()
+    let mut key = serde_json::to_string(&(cfg.land(), square)).ok()?;
+    key.extend(reshape::key_of_sea(cfg, record));
+    Some(key)
+}
+
+/// The key of the land `record`'s terrain generates, whatever was shaped
+/// into it: what the streets and lots are cut from, so shaping regrows no
+/// district.
+pub(crate) fn generated_land_key(record: &crate::pds::RoomRecord) -> Option<String> {
+    let cfg = crate::pds::find_terrain_config(record)
+        .cloned()
+        .unwrap_or_default();
+    terrain_fingerprint(&cfg.unshaped().ground(), record)
 }
 
 /// What the live regenerate tells a terrain edit by (#1743): the key of the
@@ -196,6 +214,10 @@ pub(crate) fn terrain_fingerprint(
 pub(crate) struct TerrainKeys {
     ground: String,
     drawn: String,
+    /// The two of the land without its shapes: where the first is the same
+    /// and the ground is not, the shapes alone are laid anew.
+    generated: String,
+    painted: String,
 }
 
 impl TerrainKeys {
@@ -206,9 +228,12 @@ impl TerrainKeys {
         let cfg = crate::pds::find_terrain_config(record)
             .cloned()
             .unwrap_or_default();
+        let unshaped = cfg.unshaped();
         Some(Self {
             ground: terrain_fingerprint(&cfg.ground(), record)?,
             drawn: terrain_fingerprint(&cfg, record)?,
+            generated: terrain_fingerprint(&unshaped.ground(), record)?,
+            painted: terrain_fingerprint(&unshaped, record)?,
         })
     }
 }
@@ -390,9 +415,24 @@ impl TerrainTask {
         started: f64,
         source: Option<String>,
         ground: Option<geo::GeoGround>,
+        shaping: Option<reshape::Shaping>,
     ) -> Self {
         let task = bevy::tasks::AsyncComputeTaskPool::get()
-            .spawn(async move { heightmap::build_ground(job.await, ground) });
+            .spawn(async move { heightmap::build_ground(job.await, ground, shaping).await });
+        Self(task, started, source)
+    }
+
+    /// The task for the standing ground with other shapes on `land`, the
+    /// generated one: no noise and no rain of the whole land again. It lands
+    /// in the standing ground's place.
+    pub(crate) fn reshape(
+        land: HeightMap,
+        shaping: Option<reshape::Shaping>,
+        started: f64,
+        source: Option<String>,
+    ) -> Self {
+        let task = bevy::tasks::AsyncComputeTaskPool::get()
+            .spawn(heightmap::build_reshaped(land, shaping));
         Self(task, started, source)
     }
 }
@@ -418,12 +458,21 @@ struct TerrainSplatState {
     /// was laid with the placeholder. `collect_texture_results` leaves a
     /// marked slot alone.
     referenced: [bool; 4],
+    /// The heights moved under layers already laid: only the weights are
+    /// owed, and the arrays the ground wears stay as they are.
+    weights_owed: bool,
 }
 
 impl TerrainSplatState {
     fn all_ready(&self) -> bool {
         self.layer_albedo.iter().all(|h| h.is_some())
             && self.layer_normal.iter().all(|h| h.is_some())
+    }
+
+    /// Ask for the weights again, for heights that changed in place. Layers
+    /// still baking read the new heights when they land.
+    fn owe_weights(&mut self) {
+        self.weights_owed = self.applied;
     }
 }
 
@@ -494,6 +543,19 @@ pub(crate) fn rebuild_heightmap_for_record(record: &crate::pds::RoomRecord) -> H
 /// When any part of a Berlin region's ground cannot be fetched or read.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn rebuild_terrain_for_record(record: &crate::pds::RoomRecord) -> FinishedHeightMap {
+    let land = rebuild_generated_land_for_record(record);
+    match reshape::Shaping::of(record) {
+        Some(shaping) => FinishedHeightMap(shaping.lay(&land.0), land.1),
+        None => land,
+    }
+}
+
+/// [`rebuild_terrain_for_record`] before anybody shaped it: the land the
+/// streets and the lots are read off.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn rebuild_generated_land_for_record(
+    record: &crate::pds::RoomRecord,
+) -> FinishedHeightMap {
     let cfg = crate::pds::find_terrain_config(record)
         .cloned()
         .unwrap_or_default();
@@ -573,6 +635,7 @@ pub(crate) fn register_headless_terrain(app: &mut App) {
                         .and_then(not(resource_exists::<TextureTasksStarted>)),
                 ),
                 heightmap::poll_terrain_task.run_if(resource_exists::<TerrainTask>),
+                reshape::swap_reshaped_ground.run_if(resource_exists::<reshape::ReshapedGround>),
                 heightmap::spawn_terrain_mesh.run_if(
                     resource_exists::<FinishedHeightMap>
                         .and_then(not(resource_exists::<SplatMaterialHandle>)),
@@ -598,6 +661,32 @@ pub(crate) fn register_headless_terrain(app: &mut App) {
             splat::show_the_grass
                 .in_set(splat::GroundGrassSet)
                 .before(bevy::asset::AssetEventSystems),
+        );
+}
+
+/// Register what follows an edit of the ground in the game and has nothing
+/// to do in a picture of a world that stands still: the land made anew, its
+/// shapes laid anew, and what stands there taken along. The drawing tool's
+/// `--editor` adds it to [`register_headless_terrain`].
+///
+/// **Keep in step with [`TerrainPlugin`]**, as above. Native-only (#1321).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn register_headless_edits(app: &mut App) {
+    app.init_resource::<LastTerrainConfigJson>()
+        .init_resource::<PendingTerrainConfigJson>()
+        .init_resource::<TakeAlong>()
+        .init_resource::<crate::state::RoomWriteSignals>()
+        .add_systems(
+            Update,
+            (
+                lifecycle::maybe_regenerate_terrain
+                    .run_if(resource_exists::<LiveRoomRecord>)
+                    .before(geo::poll_geo_terrain)
+                    .before(heightmap::poll_terrain_task),
+                take_along::carry_what_stands
+                    .run_if(resource_exists::<LiveRoomRecord>)
+                    .after(heightmap::poll_terrain_task),
+            ),
         );
 }
 
@@ -679,6 +768,7 @@ impl Plugin for TerrainPlugin {
             .init_resource::<referenced::ReferencedLayerStatus>()
             .init_resource::<LastTerrainConfigJson>()
             .init_resource::<PendingTerrainConfigJson>()
+            .init_resource::<TakeAlong>()
             .init_resource::<roads::RoadRebuild>()
             .init_resource::<RoadPanelStats>()
             // Terrain + texture + mesh spawning runs as conditional Update
@@ -716,6 +806,12 @@ impl Plugin for TerrainPlugin {
                             .and_then(not(resource_exists::<TextureTasksStarted>)),
                     ),
                     heightmap::poll_terrain_task.run_if(resource_exists::<TerrainTask>),
+                    // Only its shapes changed: the standing ground is given
+                    // its new heights in the frame they land.
+                    reshape::swap_reshaped_ground
+                        .run_if(resource_exists::<reshape::ReshapedGround>)
+                        .after(heightmap::poll_terrain_task)
+                        .before(splat::apply_splat_textures),
                     heightmap::spawn_terrain_mesh.run_if(
                         resource_exists::<FinishedHeightMap>
                             .and_then(not(resource_exists::<SplatMaterialHandle>)),
@@ -760,6 +856,17 @@ impl Plugin for TerrainPlugin {
                     // (#897) widens the gate so the login screen's demo
                     // world builds through this same pipeline.
                     .run_if(crate::attract::world_pipeline_active),
+            )
+            // What stood on a piece of ground somebody shaped, taken along as
+            // the new one lands.
+            .add_systems(
+                Update,
+                take_along::carry_what_stands
+                    .run_if(
+                        resource_exists::<LiveRoomRecord>
+                            .and_then(resource_exists::<crate::state::RoomWriteSignals>),
+                    )
+                    .after(heightmap::poll_terrain_task),
             )
             // `not(Login)` rather than `in_state(InGame)`: the splat
             // array assembly (~4 × full-mipchain layers concatenated

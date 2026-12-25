@@ -23,10 +23,11 @@ use bevy_symbios_audio::{
     SawtoothOsc, SineOsc, TriangleOsc, WhiteNoise,
 };
 
+use crate::catalogue::items::fx::fire::{Blaze, Fire};
 use crate::catalogue::items::fx::{Emitter, node, patch};
 use crate::pds::{
-    EmitterShape, Fp, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig,
-    SovereignFlameConfig, SovereignPuffConfig, SovereignSparkConfig, SovereignTextureConfig,
+    EmitterShape, Fp, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig, SovereignPuffConfig,
+    SovereignSparkConfig, SovereignTextureConfig,
 };
 
 // ---------------------------------------------------------------------------
@@ -91,32 +92,9 @@ pub(super) fn steam_vent(pos: [f32; 3], seed: u64) -> Generator {
     .at(pos, seed)
 }
 
-/// A small licking flame with embers - a brazier / burn barrel warming the
-/// undercity.
+/// A small fire of rubbish in a burn barrel, warming the undercity.
 pub(super) fn brazier_flame(pos: [f32; 3], seed: u64) -> Generator {
-    Emitter {
-        shape: EmitterShape::Cone {
-            half_angle: Fp(0.35),
-            height: Fp(0.2),
-        },
-        rate: 18.0,
-        burst: 0,
-        max: 80,
-        life: (0.5, 1.2),
-        speed: (0.5, 1.2),
-        gravity: -0.08,
-        accel: [0.0, 0.0, 0.0],
-        drag: 0.3,
-        size: (0.18, 0.0),
-        start_color: [1.0, 0.70, 0.20, 1.0],
-        end_color: [0.8, 0.15, 0.05, 0.0],
-        blend: ParticleBlendMode::Additive,
-        sprite: SovereignTextureConfig::Flame(SovereignFlameConfig {
-            seed: (seed ^ 0x00F1_A3E0) as u32,
-            ..Default::default()
-        }),
-    }
-    .at(pos, seed)
+    Fire::of(Blaze::Campfire, 0.8).smoky(0.18).at(pos, seed)
 }
 
 // ---------------------------------------------------------------------------

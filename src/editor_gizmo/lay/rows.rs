@@ -9,12 +9,15 @@
 //! moved, and taken away as one.
 
 use bevy::prelude::*;
+use bevy_symbios_texture::foliage::FoliageConfig;
+use bevy_symbios_texture::unlisted::Unlisted;
 
+use crate::pds::drawn_texture;
 use crate::pds::instances::{InstanceSolid, room_copies};
 use crate::pds::line::{self, LaidLine, LineStyle};
 use crate::pds::{
-    Fp, Fp2, Fp3, Fp4, Generator, GeneratorKind, Placement, RoomRecord, SovereignPathsConfig,
-    TransformData, limits,
+    Fp, Fp2, Fp3, Fp4, Generator, GeneratorKind, Placement, RoomRecord, SovereignMaterialSettings,
+    SovereignPathsConfig, SovereignTerrainConfig, SovereignTextureConfig, TransformData, limits,
 };
 use crate::ui::room::caps::Cap;
 
@@ -235,23 +238,18 @@ fn garden_hedge() -> Generator {
             "blend": 3_000,
         })
     };
+    let mut leaves = SovereignMaterialSettings {
+        roughness: Fp(0.9),
+        uv_scale: Fp(1.2),
+        texture: SovereignTextureConfig::drawn(&Unlisted::Foliage(FoliageConfig::default())),
+        ..Default::default()
+    };
+    drawn_texture::dress(&mut leaves);
     written(serde_json::json!({
         "$type": "network.symbios.gen.blob_group",
         "resolution": 28,
         "solid": true,
-        "material": {
-            "base_color": [10_000, 10_000, 10_000],
-            "roughness": 9_000,
-            "uv_scale": 16_000,
-            "texture": {
-                "$type": "Moss",
-                "seed": 71,
-                "color_deep": [100, 245, 57],
-                "color_tip": [550, 1_065, 176],
-                "color_dry": [950, 220, 100],
-                "dry_patches": 1_000,
-            },
-        },
+        "material": leaves,
         "elements": [
             mound(-0.62, [0.62, 0.84, 0.46]),
             mound(0.0, [0.66, 0.88, 0.5]),
@@ -416,8 +414,8 @@ pub(crate) fn add_row(
 }
 
 /// The world's terrain, the one every peer draws
-/// ([`crate::pds::find_terrain_config`]), its paths to be changed.
-fn paths_mut(record: &mut RoomRecord) -> Option<&mut SovereignPathsConfig> {
+/// ([`crate::pds::find_terrain_config`]), to be changed.
+pub(crate) fn terrain_mut(record: &mut RoomRecord) -> Option<&mut SovereignTerrainConfig> {
     let key = record
         .generators
         .iter()
@@ -426,9 +424,14 @@ fn paths_mut(record: &mut RoomRecord) -> Option<&mut SovereignPathsConfig> {
         .min()?
         .clone();
     match &mut record.generators.get_mut(&key)?.kind {
-        GeneratorKind::Terrain(cfg) => Some(&mut cfg.paths),
+        GeneratorKind::Terrain(cfg) => Some(cfg),
         _ => None,
     }
+}
+
+/// Its paths.
+fn paths_mut(record: &mut RoomRecord) -> Option<&mut SovereignPathsConfig> {
+    terrain_mut(record).map(|cfg| &mut cfg.paths)
 }
 
 /// The world's painted paths.

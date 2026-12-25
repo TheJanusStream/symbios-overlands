@@ -308,7 +308,7 @@ fn stair_side(e: f32) -> Vec<Generator> {
     let hearth = [e * 4.55, PODIUM - 0.02, -6.55];
     parts.extend(brazier(hearth, 1.25, Some(Lamp::Fire { over: 2.0 })));
     let seed = if e < 0.0 { 0x9A1A_CE01 } else { 0x9A1A_CE02 };
-    parts.extend(blaze(hearth, 1.25, seed));
+    parts.push(blaze(hearth, 1.25, seed));
     parts.extend(standard(
         [e * 2.55, PODIUM - 0.02, -6.6],
         3.6,

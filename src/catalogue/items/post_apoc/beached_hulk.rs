@@ -14,7 +14,8 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::{Lamp, lit, lit_at};
+use crate::catalogue::items::fx::fire::{Blaze, Fire};
+use crate::catalogue::items::fx::light::{Lamp, lit_at};
 use crate::catalogue::items::util::{
     attach, boss, cuboid_tapered_xz, cushion, cylinder_tapered, drum, firm, footing, hoop, id_quat,
     jitter, limb, nest, plus, prim, prim_scaled, quat_mul, quat_x, quat_y, quat_z, slab, tipped,
@@ -868,18 +869,20 @@ fn barrel_fire(at: [f32; 2]) -> Generator {
         ));
     }
     let mut parts = bound(parts);
-    let mut fire = lit(
-        boss(
-            [0.25, 0.30, 0.25],
-            [8, 16],
-            plus(foot, [0.0, 0.90, 0.0]),
-            Coat::Ember,
-        ),
-        Lamp::Fire { over: 1.5 },
+    parts.push(boss(
+        [0.25, 0.20, 0.25],
+        [8, 16],
+        plus(foot, [0.0, 0.80, 0.0]),
+        Coat::Ember,
+    ));
+    // Its coals lie down in the drum: the flames over them light the deck.
+    parts.push(
+        Fire::of(Blaze::Campfire, 1.4)
+            .smoky(0.3)
+            .lit(Lamp::Fire { over: 1.5 })
+            .crackling(fx::fire_crackle())
+            .at(plus(foot, [0.0, 0.96, 0.0]), 0x0B1C_F112),
     );
-    fire.audio = fx::fire_crackle();
-    parts.push(fire);
-    parts.push(fx::fire_flame(plus(foot, [0.0, 1.25, 0.0]), 0x0B1C_F112));
     nest(body, parts)
 }
 

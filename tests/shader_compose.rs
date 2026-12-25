@@ -846,6 +846,16 @@ fn uses() -> Vec<Use> {
                 pipeline("forward-bare", Forward(BARE_CAMERA), COLOURED, Blend),
             ],
         },
+        // src/world_builder/particles/fire.rs: a `Material`, both stages,
+        // light and cover together.
+        Use {
+            shader: "fire",
+            stages: BOTH,
+            pipelines: vec![
+                pipeline("forward", Forward(GAME_CAMERA), PLAIN, Premultiplied),
+                pipeline("forward-bare", Forward(BARE_CAMERA), PLAIN, Premultiplied),
+            ],
+        },
     ]
 }
 
@@ -1520,7 +1530,7 @@ fn every_shader_the_game_loads_has_a_row_in_the_matrix() {
         &mut loaded,
     );
     let rows: BTreeSet<String> = uses().iter().map(|u| u.shader.to_owned()).collect();
-    assert_eq!(rows.len(), 10, "the ten entry shaders: {rows:?}");
+    assert_eq!(rows.len(), 11, "the eleven entry shaders: {rows:?}");
     assert_eq!(
         loaded, rows,
         "the shaders src/ loads, and the matrix's rows"

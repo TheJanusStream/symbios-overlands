@@ -165,14 +165,22 @@ fn draw(exe: &Path, thing: Thing, drawings: &Path) -> Result<(), String> {
                 .build("did:render:catalogue")
                 .ok_or("the entry found no seed")?;
             let seed = seed.to_string();
-            let focus = landmark_of(&room)
-                .map_or_else(|| "settlement".into(), |[x, _, z]| format!("{x},{z}"));
+            let (focus, yaw) = match landmark_of(&room) {
+                Some([x, _, z]) => (
+                    format!("{x},{z}"),
+                    side_of_arrival(&room, [x, z]).unwrap_or(145.0),
+                ),
+                None => ("settlement".into(), 145.0),
+            };
+            let yaw = format!("--yaw={yaw:.0}");
             let (width, height) = (FRAME.0.to_string(), FRAME.1.to_string());
             // Its landmark, from a little above, at ten in the morning: at the
             // size of a stamp the view on arrival is mostly grass, and in a
-            // dark world mostly dark.
+            // dark world mostly dark. From the side one arrives on, though:
+            // no wood stands between there and the landmark, where from any
+            // other side a tree can fill the picture.
             add(&["--world", &seed, &format!("--focus={focus}")]);
-            add(&["--dist", "54", "--elev", "15", "--yaw", "145"]);
+            add(&["--dist", "54", "--elev", "15", &yaw]);
             add(&["--lift", "6", "--hour", "10"]);
             add(&["--width", &width, "--height", &height]);
         }
@@ -210,6 +218,14 @@ fn draw(exe: &Path, thing: Thing, drawings: &Path) -> Result<(), String> {
     let path = size_path(drawings, thing);
     std::fs::write(&path, format!("{w} {h} {d}"))
         .map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+/// The camera's yaw, in degrees, that sees `landmark` from the side its
+/// visitors arrive on. `None` where nothing says where that is.
+fn side_of_arrival(room: &crate::pds::RoomRecord, landmark: [f32; 2]) -> Option<f32> {
+    let [x, z] = room.default_landing.as_ref()?.pos.0;
+    let (east, south) = (x - landmark[0], z - landmark[1]);
+    (east.hypot(south) > 1.0).then(|| east.atan2(south).to_degrees())
 }
 
 /// Where a world's landmark stands.

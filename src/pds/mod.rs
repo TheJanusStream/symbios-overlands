@@ -203,12 +203,15 @@ pub mod asset_reference;
 pub mod audio;
 pub mod avatar;
 pub mod contact_effects;
+pub mod drawn_texture;
+pub mod fire;
 pub mod generator;
 pub mod geo_source;
 pub mod grass;
 pub mod identity;
 pub mod instances;
 pub mod inventory;
+pub mod land_shapes;
 pub mod light;
 pub mod line;
 pub mod material_finish;
@@ -257,6 +260,7 @@ pub use contact_effects::{
     ContactPhaseKind, ContactSurfaceKind, CountModel, DecalParams, RecipeParticle,
     default_contact_effects,
 };
+pub use fire::{FireBookName, FireLook};
 pub use generator::{
     AlphaModeKind, AnimationFrameMode, EmitterShape, Generator, GeneratorKind, ParticleBlendMode,
     ParticleParams, Placement, PrimCommon, SignSource, SimulationSpace, TextureAtlas,
@@ -269,6 +273,7 @@ pub use instances::{GrammarParams, InstanceCopy, InstanceSolid, InstanceVariant}
 pub use inventory::{
     InventoryItemRecord, InventoryRecord, fetch_inventory_record, publish_inventory_record,
 };
+pub use land_shapes::{LandShape, LandShapeKind, ShapedPiece};
 pub use light::{LightFlicker, LightShape, LightSource};
 pub use paths::{SovereignField, SovereignPathsConfig, SovereignTrack};
 pub use play::{

@@ -913,6 +913,37 @@ pub(super) fn detach(world: &mut World, (index, copy): (usize, usize)) -> Result
     }))
 }
 
+/// Exchange the old fires of the item placement `index` stands - or of every
+/// item, without one - for today's (`catalogue::items::fx::renew`): one edit,
+/// so one step to undo.
+pub(super) fn renew_fire(world: &mut World, index: Option<usize>) -> Result<Value, String> {
+    use crate::catalogue::items::fx::renew;
+    let mut record = super::room_for_edit(world)?;
+    let (renewed, name) = match index {
+        None => (renew::renew_world(&mut record), None),
+        Some(index) => {
+            let count = record.placements.len();
+            let name = record
+                .placements
+                .get(index)
+                .ok_or_else(|| no_such(index, count))?
+                .generator_ref()
+                .ok_or_else(|| format!("placement {index} stands no item, so it has no fire"))?
+                .to_owned();
+            let renewed = record.generators.get_mut(&name).map_or(0, renew::renew);
+            (renewed, Some(name))
+        }
+    };
+    if renewed == 0 {
+        return Err(match name {
+            Some(name) => format!("{name} has no old fire: one it has burns as they do today"),
+            None => "no fire of this world is an old one".to_owned(),
+        });
+    }
+    super::write_room(world, record, format!("{renewed} new fires"))?;
+    Ok(json!({ "renewed": renewed, "name": name }))
+}
+
 /// The item the instance set `index` places, and its copy `copy`'s
 /// numbers - or why there is no such copy.
 fn copy_of(
@@ -1442,6 +1473,47 @@ mod tests {
         assert_eq!(translation(record(&app).placements.last().unwrap())[0], 2.0);
         let why = remove(app.world_mut(), count).expect_err("refused");
         assert!(why.contains(&format!("has {}", count - 1)), "{why}");
+    }
+
+    /// An old fire is renewed by its placement, and every other with `None`;
+    /// where there is none left the answer says so.
+    #[test]
+    fn an_old_fire_is_renewed_once() {
+        let (mut app, _) = app_in(AGENT);
+        let old = crate::catalogue::items::play::flame::solid_tree();
+        // Two of a game's flames are two items; both as an older world has them.
+        let mut names = Vec::new();
+        for along in [20.0, 40.0] {
+            place(
+                app.world_mut(),
+                "play_flame",
+                Some([along, 10.0]),
+                None,
+                false,
+            )
+            .expect("placed");
+            let live = &mut app.world_mut().resource_mut::<LiveRoomRecord>().0;
+            let name = live
+                .placements
+                .last()
+                .and_then(generator_ref)
+                .expect("an item")
+                .to_owned();
+            live.generators.insert(name.clone(), old.clone());
+            names.push(name);
+        }
+        let index = record(&app).placements.len() - 2;
+        let one = renew_fire(app.world_mut(), Some(index)).expect("renewed");
+        assert_eq!(
+            (&one["renewed"], &one["name"]),
+            (&json!(1), &json!(names[0]))
+        );
+        assert_ne!(record(&app).generators[&names[0]], old);
+        assert_eq!(record(&app).generators[&names[1]], old, "that one alone");
+        assert!(renew_fire(app.world_mut(), Some(index)).is_err());
+        let rest = renew_fire(app.world_mut(), None).expect("renewed");
+        assert_eq!(rest["renewed"], json!(1));
+        assert!(renew_fire(app.world_mut(), None).is_err());
     }
 
     /// #1644: a copy of an instance set is moved in the world's frame - read

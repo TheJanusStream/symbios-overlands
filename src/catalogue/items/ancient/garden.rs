@@ -68,7 +68,7 @@ pub(super) fn cypress(foot: [f32; 3], height: f32, salt: usize) -> Vec<Generator
             1.5 * blend,
         ),
     ];
-    for (i, turn) in turns(6) {
+    for (i, turn) in turns(4) {
         let turn = 2.4 * i as f32 + 0.2 * turn + 0.4 * jitter(i, salt);
         let up = [-0.22, -0.04, 0.13][i % 3] + 0.03 * jitter(i, salt + 3);
         let wide = [0.46, 0.42, 0.32][i % 3] * r;
@@ -119,7 +119,7 @@ pub(super) fn potted_cypress(
 pub(super) fn laurel(foot: [f32; 3], height: f32, crown: f32, salt: usize) -> Vec<Generator> {
     let middle = plus(foot, [0.0, height - crown, 0.0]);
     let mut lumps = vec![blob_ellipsoid([0.0; 3], [crown * 0.84; 3], 0.06)];
-    for (i, turn) in turns(6) {
+    for (i, turn) in turns(5) {
         let up = [0.42, -0.10, -0.50][i % 3] + 0.12 * jitter(i, salt);
         let at = round(
             2.4 * i as f32 + 0.2 * turn,
@@ -164,7 +164,7 @@ pub(super) fn poppies(foot: [f32; 3], n: usize, tall: f32, salt: usize) -> Gener
         let nod = quat_mul(quat_y(-turn), quat_z(-0.55));
         let flat = quat_mul(nod, quat_x(FRAC_PI_2));
         tuft = tuft
-            .tube(Coat::Laurel, base, top, [0.009, 0.007])
+            .tube(Coat::Leaf, base, top, [0.009, 0.007])
             .leaf(
                 Coat::Red,
                 plus(top, [0.0, 0.012, 0.0]),
@@ -188,7 +188,7 @@ pub(super) fn poppies(foot: [f32; 3], n: usize, tall: f32, salt: usize) -> Gener
             let lean = quat_mul(quat_y(-turn), quat_z(-0.5));
             let half = up * 0.30;
             let middle = plus(base, turned(lean, [0.0, half * 0.92, 0.0]));
-            tuft = tuft.leaf(Coat::Laurel, middle, [0.022, 0.006, half], lean);
+            tuft = tuft.leaf(Coat::Leaf, middle, [0.022, 0.006, half], lean);
         }
     }
     tuft.at(foot, quat_y(salt as f32 * 1.3))
@@ -214,7 +214,7 @@ pub(super) fn ivy(stations: &[[f32; 3]], leaves: usize, salt: usize) -> Vec<Gene
         let cut = i % 6;
         let size = 0.075 + 0.025 * jitter(cut, 2);
         leaf = leaf.leaf(
-            [Coat::Laurel, Coat::Cypress][cut % 2],
+            [Coat::Leaf, Coat::DarkLeaf][cut % 2],
             [0, 1, 2].map(|c| at[c] - home[c] + off[c]),
             [size * 0.85, 0.012, size],
             quat_mul(quat_z(1.4 * jitter(cut, 3)), quat_x(0.35 * jitter(cut, 4))),
@@ -242,7 +242,7 @@ pub(super) fn garland(a: [f32; 3], b: [f32; 3], sag: f32, thick: f32) -> Vec<Gen
         let long = run.iter().map(|v| v * v).sum::<f32>().sqrt();
         let e = [-1.0, 1.0][i % 2];
         trim = trim.leaf(
-            [Coat::Cypress, Coat::Laurel][i / 2 % 2],
+            [Coat::DarkLeaf, Coat::Leaf][i / 2 % 2],
             plus(
                 [0, 1, 2].map(|k| (p[k] + q[k]) / 2.0),
                 [0.0, e * girth(t) * 0.55, -girth(t) * 0.55],
@@ -292,7 +292,7 @@ pub(super) fn wreath(at: [f32; 3], radius: f32, turn: Fp4) -> Vec<Generator> {
         // The leaves climb both sides from the foot to the crown.
         let lean = if sin >= 0.0 { a + 2.2 } else { a - 2.2 };
         leaves = leaves.oval(
-            [Coat::Gold, Coat::Laurel][i % 2],
+            [Coat::Gold, Coat::Leaf][i % 2],
             [0.98 * sin, 0.98 * cos, -0.12],
             [0.085, 0.23],
             0.14,
@@ -305,7 +305,7 @@ pub(super) fn wreath(at: [f32; 3], radius: f32, turn: Fp4) -> Vec<Generator> {
         .bar(Coat::Red, [0.14, -1.30, -0.10], [0.11, 0.55, 0.06], -0.35);
     vec![
         tipped(
-            hoop([radius, radius * 0.13], [8, 24], at, Coat::Laurel),
+            hoop([radius, radius * 0.13], [8, 24], at, Coat::Leaf),
             quat_mul(turn, upright()),
         ),
         leaves.at(at, turn),

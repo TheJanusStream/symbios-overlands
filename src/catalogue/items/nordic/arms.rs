@@ -1,8 +1,9 @@
 //! Shields, spears and fire (#972): what hangs along a gunwale, under the
 //! hall's eaves and on a rack, and the torches beside every door.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
-use crate::catalogue::items::util::{boss, firm, glow, hoop, limb, plus, thrown, turned};
+use crate::catalogue::items::fx::fire::{Blaze, Fire};
+use crate::catalogue::items::fx::light::Lamp;
+use crate::catalogue::items::util::{boss, firm, hoop, limb, plus, thrown, turned};
 use crate::pds::{Fp4, Generator};
 
 use super::carving::Carving;
@@ -167,44 +168,6 @@ pub(in crate::catalogue::items) fn shields_of(
         .collect()
 }
 
-/// A flame of three tongues over `at`, the middle one the light.
-pub(in crate::catalogue::items) fn flame(at: [f32; 3], size: f32, lamp: Lamp) -> Vec<Generator> {
-    let tongue = |x: f32, z: f32, high: f32, wide: f32| {
-        [
-            [x, 0.0, z, wide * 0.55],
-            [x * 1.5, high * 0.22, z * 1.5, wide],
-            [x * 1.2 + 0.02, high * 0.55, z * 1.1, wide * 0.62],
-            [x * 0.8 - 0.01, high, z * 0.6, 0.01],
-        ]
-        .map(|[a, b, c, t]| {
-            [
-                at[0] + a * size,
-                at[1] + b * size,
-                at[2] + c * size,
-                (t * size).max(0.01),
-            ]
-        })
-    };
-    let core = limb(
-        &tongue(0.0, -0.01, 0.95, 0.20),
-        [8, 4],
-        glow([1.0, 0.42, 0.06], 3.4),
-    );
-    vec![
-        lit(core, lamp),
-        limb(
-            &tongue(0.13, 0.05, 0.62, 0.13),
-            [7, 3],
-            glow([1.0, 0.20, 0.02], 2.6),
-        ),
-        limb(
-            &tongue(-0.13, 0.04, 0.72, 0.13),
-            [7, 3],
-            glow([1.0, 0.24, 0.02], 2.6),
-        ),
-    ]
-}
-
 /// A torch in an iron cresset on the face at `at`, held out along `turn`
 /// (none: to the front), `over` what it lights.
 pub(in crate::catalogue::items) fn torch(at: [f32; 3], turn: Fp4, over: f32) -> Vec<Generator> {
@@ -236,9 +199,14 @@ pub(in crate::catalogue::items) fn torch(at: [f32; 3], turn: Fp4, over: f32) -> 
         ),
         thrown(&cup, 12, out(0.0, 0.0, -0.26), Coat::Iron),
     ];
-    // Two tongues are enough for a flame this small.
-    let tongues = flame(out(0.0, 0.07, -0.26), 0.42, Lamp::Flame { over });
-    parts.extend(tongues.into_iter().take(2));
+    // Its fire is its own from torch to torch: two beside one door do not
+    // burn alike.
+    let seed = (at[0] * 97.0) as i64 as u64 ^ (at[2] * 31.0) as i64 as u64;
+    parts.push(
+        Fire::of(Blaze::Torch, 0.62)
+            .lit(Lamp::Flame { over })
+            .at(out(0.0, 0.09, -0.26), 0x70FC ^ seed),
+    );
     parts
 }
 
@@ -291,11 +259,11 @@ pub(in crate::catalogue::items) fn fire_bowl(
         });
         parts.push(limb(&leg, [6, 3], Coat::Iron));
     }
-    parts.extend(flame(
-        plus(foot, [0.0, high * 0.88, 0.0]),
-        high * 0.95,
-        lamp,
-    ));
+    parts.push(
+        Fire::of(Blaze::Campfire, high * 1.1)
+            .lit(lamp)
+            .at(plus(foot, [0.0, high * 0.95, 0.0]), 0xB0_0F1E),
+    );
     parts
 }
 

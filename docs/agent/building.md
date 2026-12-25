@@ -47,6 +47,10 @@ A path, a fence, a hedge, a row of trees or lamps: `A lay fence --points "0,0
 12,0 12,-8"` lays one thing through those points ([region.md](region.md),
 "Laid along a line").
 
+A hill, a level place to build on, a river bed, a ramp or a bay in the
+ground itself: `A shape add level --points "40,-12"` ([region.md](region.md),
+"Shaped by hand").
+
 Many catalogue pieces at once are a script's job: `render --catalogue <slug>
 --dump` prints exactly the generator `A place` writes, so a script can set
 it in `/generators` once and write an absolute placement per piece (a yaw
@@ -514,6 +518,24 @@ along).
   squares are then `1 / (2 x uv_scale)` metres. One cuboid is a chequered
   start line or banner, and one flattened spine along a bend is a red and
   white kerb (session 893's circuit). Its `glaze_roughness` caps at 0.15.
+- **Leaves, panels and house fronts** are three more textures, written as the
+  `source` of a `Referenced` one: `"texture": {"$type": "Referenced", "source":
+  {"$type": "network.symbios.sign.texture", "kind": "foliage", "leaves": 20}}`.
+  Only `kind` is needed. `foliage` is a hedge, or a wall grown over: `leaves`
+  end to end across a tile, `leaf_width`, `fingers` (1 a plain leaf, 5 ivy),
+  `hang` (0 every way, 1 all down), `cover`, `color_deep`, `color_leaf`,
+  `color_accent` with its share `accent`. `panel` has a `style` (`enamel`,
+  `hull`, `container`, `tech`), `across` and `down`, `ribs`, `rivets`, `lamps`,
+  `hazard` stripes and its colours. `facade` is a whole front with `bays`
+  across and `storeys` up, one tile of it, `lit` the share of rooms with a
+  light on; give its material `emission_color` white, `emission_strength` 2 and
+  `dusk_to_dawn` and the rooms light up at night. Colours are LINEAR. Read
+  back, the source is a `sign.url` starting `https://texture.invalid/`: the
+  form an older Overlands keeps when it saves (it shows the plain
+  `base_color`, so set that to the texture's rough colour in sRGB; here the
+  texture alone carries the colour and `base_color` does not tint it).
+- `uv_rotation` turns a texture with its relief: a board or a slate turned by
+  90 is still lit from the side the sun is on.
 - **A texture field outside its envelope is pulled in, and the answer says
   so** (`adjusted_at`): a Fabric `thread_count` of 6 became 8, its floor, on
   every fence panel (session 883). The render tool keeps a record as a

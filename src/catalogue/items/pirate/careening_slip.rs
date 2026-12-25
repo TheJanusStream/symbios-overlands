@@ -6,10 +6,11 @@
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
+use crate::catalogue::items::fx::fire::{Blaze, Fire};
 use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
-    attach, blade, boss, carried, cushion, cut_round, drum, firm, footing, hoop, id_quat, limb,
-    nest, planted, quat_mul, quat_x, quat_y, quat_z, slab, tipped, turns, worn,
+    attach, boss, carried, cushion, cut_round, drum, firm, footing, hoop, limb, nest, quat_mul,
+    quat_x, quat_y, quat_z, slab, tipped, turns, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, SitePreference, StructureRole};
 use crate::pds::Generator;
@@ -385,7 +386,7 @@ fn fire([x, y, z]: [f32; 3]) -> Vec<Generator> {
         ));
     }
     parts.push(lit(
-        boss([0.34, 0.20, 0.34], [8, 14], [x, y + 0.12, z], Coat::Amber),
+        boss([0.34, 0.12, 0.34], [8, 14], [x, y + 0.08, z], Coat::Amber),
         Lamp::Fire { over: 0.3 },
     ));
     for i in 0..5 {
@@ -397,18 +398,12 @@ fn fire([x, y, z]: [f32; 3]) -> Vec<Generator> {
             0.055,
             OAK,
         ));
-        let run = [
-            [0.0, 0.0, 0.05],
-            [0.10, 0.22, 0.06],
-            [0.05, 0.46, 0.035],
-            [0.09, 0.66, 0.004],
-        ];
-        parts.push(planted(
-            blade(turn, &run, 2.0, [6, 2], Coat::Amber.into()),
-            [x + 0.12 * c, y + 0.12, z + 0.12 * s],
-            id_quat(),
-        ));
     }
+    parts.push(
+        Fire::of(Blaze::Campfire, 0.95)
+            .on(0.24)
+            .at([x, y + 0.17, z], 0x5EA_F12E),
+    );
     for (_, turn) in turns(3) {
         let (s, c) = (turn + 0.4).sin_cos();
         parts.push(rod(

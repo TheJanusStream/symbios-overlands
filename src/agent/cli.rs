@@ -148,6 +148,10 @@ pub enum Command {
     /// path, a fence, a hedge, trees, lamps, or a row of anything `place`
     /// finds. It is one thing, whose points `lay --again` moves.
     Lay(LayArgs),
+    /// Shape the ground of the agent's own world: a hill, a level place, a
+    /// river, a ramp, a bay, a crater, laid over the land as it was
+    /// generated. The land under them stays, and so do its streets.
+    Shape(ShapeArgs),
     /// Move something placed in the agent's own world to another point,
     /// keeping its height above the ground - or one copy of an instance set,
     /// named `N.c`.
@@ -158,6 +162,9 @@ pub enum Command {
     /// Take one copy of an instance set, named `N.c`, out of its set as a
     /// placement of its own, drawn as it was.
     Detach(DetachArgs),
+    /// Exchange the old fires of something placed in the agent's own world
+    /// for new ones, with moving flames - or, with `--all`, of everything.
+    RenewFire(RenewFireArgs),
     /// Read or write the agent's world record as JSON, as the World
     /// Editor's Raw JSON tab does.
     Room(RecordJsonArgs),
@@ -525,6 +532,96 @@ pub struct LayArgs {
     pub again: Option<usize>,
 }
 
+#[derive(Args, Debug)]
+pub struct ShapeArgs {
+    #[command(subcommand)]
+    pub action: ShapeAction,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ShapeAction {
+    /// List what is shaped into the ground, by index.
+    List(AccountArg),
+    /// Lay a new shape on the ground, over those already there.
+    Add(ShapeAddArgs),
+    /// Move a shape, or change its points or its numbers.
+    Move(ShapeMoveArgs),
+    /// Take a shape off the ground again.
+    Remove(ShapeRemoveArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct ShapeAddArgs {
+    #[command(flatten)]
+    pub account: AccountArg,
+    /// `hill`, `level`, `river`, `ramp`, `bay` or `crater`.
+    pub kind: String,
+    /// Where, x and z in world metres: one point ("40,-12"), or the line it
+    /// follows ("40,-12 60,0 90,4"). A river and a ramp need two or more.
+    #[arg(long, value_name = "X,Z ...", allow_hyphen_values = true)]
+    pub points: String,
+    #[command(flatten)]
+    pub numbers: ShapeNumberArgs,
+}
+
+#[derive(Args, Debug)]
+pub struct ShapeMoveArgs {
+    #[command(flatten)]
+    pub account: AccountArg,
+    /// Which shape, by the index `shape list` gives it.
+    pub index: usize,
+    /// Carry the whole of it, its middle to this x and z.
+    #[arg(
+        long,
+        num_args = 2,
+        value_names = ["X", "Z"],
+        allow_negative_numbers = true,
+        conflicts_with = "points"
+    )]
+    pub to: Option<Vec<f32>>,
+    /// Run it through other points.
+    #[arg(long, value_name = "X,Z ...", allow_hyphen_values = true)]
+    pub points: Option<String>,
+    #[command(flatten)]
+    pub numbers: ShapeNumberArgs,
+}
+
+#[derive(Args, Debug)]
+pub struct ShapeRemoveArgs {
+    #[command(flatten)]
+    pub account: AccountArg,
+    /// Which shape, by the index `shape list` gives it.
+    pub index: usize,
+    /// Leave what stands there at a height of its own where it is.
+    #[arg(long)]
+    pub leave: bool,
+}
+
+/// A shape's numbers: what is not given stays, or starts, as it is.
+#[derive(Args, Debug)]
+pub struct ShapeNumberArgs {
+    /// How wide its middle is, in metres.
+    #[arg(long, value_name = "METRES")]
+    pub width: Option<f32>,
+    /// How far its sides run out past the middle, in metres.
+    #[arg(long, value_name = "METRES")]
+    pub sides: Option<f32>,
+    /// How far it lifts the ground, or sinks it, in metres. Below 0 a hill
+    /// is a hollow and a level place lies deeper. A ramp has none.
+    #[arg(long, value_name = "METRES", allow_negative_numbers = true)]
+    pub height: Option<f32>,
+    /// From 0, smooth as drawn, to 1, as wind and rain leave it.
+    #[arg(long, value_name = "0..1")]
+    pub weathered: Option<f32>,
+    /// Another number, another set of crags.
+    #[arg(long)]
+    pub seed: Option<u32>,
+    /// Leave what stands there at a height of its own where it is. Without
+    /// it, it goes up and down with the ground.
+    #[arg(long)]
+    pub leave: bool,
+}
+
 /// A placement by the index `placements` gives it, or one copy of an
 /// instance set as `N.c`: copy `c` of the set at index `N` (#1644).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -587,6 +684,19 @@ pub struct DetachArgs {
     /// Which copy, as `N.c`: copy `c` of the set at index `N`. The copies
     /// after it move down one, and the new placement is the world's last.
     pub copy: PlacementTarget,
+}
+
+#[derive(Args, Debug)]
+pub struct RenewFireArgs {
+    #[command(flatten)]
+    pub account: AccountArg,
+    /// Which placement, by the index `placements` gives it. Everything else
+    /// that stands the same item changes with it.
+    #[arg(required_unless_present = "all", conflicts_with = "all")]
+    pub index: Option<usize>,
+    /// Every old fire in the world.
+    #[arg(long)]
+    pub all: bool,
 }
 
 #[derive(Args, Debug)]
@@ -1354,6 +1464,25 @@ mod tests {
         assert!(parse(&["lay", "fence"]).is_err(), "through which points");
         assert!(parse(&["lay", "--again", "3", "--every", "10"]).is_ok());
         assert!(parse(&["lay", "fence", "--again", "3"]).is_err());
+        let Command::Shape(ShapeArgs {
+            action: ShapeAction::Add(hill),
+        }) = parse(&[
+            "shape", "add", "hill", "--points", "-40,12", "--height", "-6",
+        ])
+        .unwrap()
+        else {
+            panic!("shape add");
+        };
+        assert_eq!(
+            (hill.kind.as_str(), hill.points.as_str()),
+            ("hill", "-40,12")
+        );
+        assert_eq!(hill.numbers.height, Some(-6.0));
+        assert!(parse(&["shape", "add", "hill"]).is_err(), "where");
+        assert!(parse(&["shape", "move", "2", "--to", "-4", "9.5"]).is_ok());
+        assert!(parse(&["shape", "move", "2", "--to", "1", "2", "--points", "1,2"]).is_err());
+        assert!(parse(&["shape", "remove", "0", "--leave"]).is_ok());
+        assert!(parse(&["shape", "list"]).is_ok());
 
         let Command::Follow(follow) = parse(&["follow", "@friend", "--standing"]).unwrap() else {
             panic!("follow");
@@ -1381,6 +1510,15 @@ mod tests {
             parse(&["remove", "-1"]).is_err(),
             "an index is never negative"
         );
+        let Command::RenewFire(one) = parse(&["renew-fire", "3"]).unwrap() else {
+            panic!("renew-fire");
+        };
+        assert_eq!((one.index, one.all), (Some(3), false));
+        let Command::RenewFire(all) = parse(&["renew-fire", "--all"]).unwrap() else {
+            panic!("renew-fire");
+        };
+        assert_eq!((all.index, all.all), (None, true));
+        assert!(parse(&["renew-fire"]).is_err(), "one, or all by name");
         // A copy of an instance set (#1644).
         let Command::Remove(removed) = parse(&["remove", "4.17"]).unwrap() else {
             panic!("remove");

@@ -40,6 +40,7 @@ mod dispatch;
 mod environment;
 mod executor;
 pub(super) mod job;
+mod moved;
 pub(crate) mod pad;
 pub(crate) mod scatter;
 mod slope;

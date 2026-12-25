@@ -5,10 +5,10 @@
 //! element is the [`GeneratorKind::Gateway`] zone the player walks into to
 //! open the destination picker; everything else is set-dressing.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
+use crate::catalogue::items::fx::fire::{Blaze, Fire};
+use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
-    attach, boss, firm, footing, glow, hoop, id_quat, limb, nest, plus, prim, slab, strut, thrown,
-    worn,
+    attach, boss, firm, footing, hoop, id_quat, limb, nest, plus, prim, slab, strut, thrown, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Generator, GeneratorKind};
@@ -121,16 +121,15 @@ fn torch(e: f32) -> [Generator; 3] {
         (0.16, 0.10),
         (0.0, 0.08),
     ];
-    let flame = boss(
-        [0.11, 0.15, 0.11],
-        [8, 12],
-        plus(at, [0.0, 0.18, 0.0]),
-        glow([1.0, 0.42, 0.08], 4.5),
-    );
     let arm = plus(at, [0.0, -0.15, 0.0]);
     [
         thrown(&cup, 12, at, Coat::Gold),
-        lit(flame, Lamp::Flame { over: 2.4 }),
+        Fire::of(Blaze::Torch, 0.70)
+            .lit(Lamp::Flame { over: 2.4 })
+            .at(
+                plus(at, [0.0, 0.09, 0.0]),
+                if e < 0.0 { 0x70FC } else { 0x70FD },
+            ),
         strut(
             arm,
             [arm[0] + e * 0.05, arm[1], -0.50],

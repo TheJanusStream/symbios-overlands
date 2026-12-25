@@ -168,11 +168,7 @@ fn build_tree() -> Generator {
     let mut brazier = nest(base, bind(parts));
     attach(
         &mut brazier,
-        fx::brazier_flame([0.0, RIM + 0.05, 0.0], 0x00F1_A3E0),
-    );
-    attach(
-        &mut brazier,
-        fx::brazier_embers([0.0, RIM + 0.15, 0.0], 0x0E3B_E0A1),
+        fx::fire([0.0, RIM - 0.01, 0.0], 1.35, 0x00F1_A3E0),
     );
     brazier
 }

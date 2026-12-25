@@ -11,16 +11,16 @@
 //! A surface with a texture leaves its base colour white and lets the
 //! texture carry the colour, for a base colour multiplies its texture.
 
+use bevy_symbios_texture::foliage::FoliageConfig;
 use bevy_symbios_texture::metal::MetalStyle;
 
 use crate::catalogue::items::street::lit_from_dusk;
-use crate::catalogue::items::util::{finish, glow, textured, tint};
+use crate::catalogue::items::util::{finish, glow, leafage, textured, tint};
 use crate::pds::{
     Fp, Fp3, Fp64, SovereignAshlarConfig, SovereignBrickConfig, SovereignConcreteConfig,
     SovereignCorrugatedConfig, SovereignCreviceDirt, SovereignGravelConfig,
-    SovereignMaterialSettings, SovereignMetalConfig, SovereignMossConfig, SovereignPaversConfig,
-    SovereignPlankConfig, SovereignRoofTileConfig, SovereignTextureConfig,
-    SovereignWeatheringConfig,
+    SovereignMaterialSettings, SovereignMetalConfig, SovereignPaversConfig, SovereignPlankConfig,
+    SovereignRoofTileConfig, SovereignTextureConfig, SovereignWeatheringConfig,
 };
 
 /// The warm light of a room, a globe or a marquee.
@@ -321,34 +321,22 @@ fn cedar(width: f32) -> SovereignMaterialSettings {
 
 /// Ivy, box and geranium leaves: whatever grows on a roof or up a wall.
 pub(super) fn leaves() -> SovereignMaterialSettings {
-    textured(
-        0.95,
-        0.0,
-        0.9,
-        SovereignTextureConfig::Moss(SovereignMossConfig {
-            color_deep: Fp3([0.020, 0.080, 0.022]),
-            color_tip: Fp3([0.070, 0.180, 0.045]),
-            color_dry: Fp3([0.15, 0.19, 0.045]),
-            normal_strength: Fp(4.0),
-            ..Default::default()
-        }),
+    leafage(
+        FoliageConfig::default(),
+        0.06,
+        [
+            [0.010, 0.028, 0.010],
+            [0.062, 0.158, 0.040],
+            [0.135, 0.235, 0.055],
+        ],
     )
 }
 
-/// Creeper on a wall: leaves of a hand's breadth, light ones over dark ones,
-/// which is what a gravel's stones are in green.
+/// Ivy on a wall: five-pointed leaves of a hand's breadth that hang.
 pub(super) fn creeper(color: [f32; 3]) -> SovereignMaterialSettings {
-    textured(
-        1.0,
-        0.0,
-        0.45,
-        SovereignTextureConfig::Gravel(SovereignGravelConfig {
-            scale: Fp64(14.0),
-            color_stone: Fp3(tint(color, [1.35, 1.25, 1.2])),
-            color_dark: Fp3(tint(color, [0.42, 0.50, 0.55])),
-            color_fines: Fp3(tint(color, [0.75; 3])),
-            normal_strength: Fp(5.0),
-            ..Default::default()
-        }),
+    leafage(
+        FoliageConfig::ivy(),
+        0.12,
+        [tint(color, [0.2; 3]), color, tint(color, [1.8, 1.5, 1.5])],
     )
 }

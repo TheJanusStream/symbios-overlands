@@ -1555,6 +1555,7 @@ pub fn room_admin_ui(
                                 );
                             });
                         crate::ui::editable::hunt_disclosure_line(ui, start, effective);
+                        seed_source.shapes_tick(ui, record_mut);
                         (action, start, effective)
                     },
                 )
@@ -1593,6 +1594,7 @@ pub fn room_admin_ui(
                         if let Some(kept) = ground.kept {
                             rolled.geo_source = kept;
                         }
+                        seed_source.carry_shapes(record_mut, &mut rolled);
                         // The path a world loaded from the Inventory takes
                         // too (#1839).
                         replace_world(
@@ -2015,7 +2017,9 @@ pub fn room_admin_ui(
                     }
                     other => {
                         egui::ScrollArea::vertical()
-                            .auto_shrink([true, false])
+                            // As wide as the window: with short rows its bar
+                            // stood in the middle of it, over their ends.
+                            .auto_shrink([false, false])
                             .max_height(body_height)
                             .show(ui, |ui| match other {
                                 EditorTab::Environment => {

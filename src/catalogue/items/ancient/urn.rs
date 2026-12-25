@@ -255,7 +255,7 @@ fn build_tree() -> Generator {
             [0.020, 0.017, 0.026],
             [6, 8],
             [x, STEP + 0.013, z],
-            [Coat::Laurel, Coat::Black][i % 2],
+            [Coat::Leaf, Coat::Black][i % 2],
         ));
     }
     parts.extend(dove([-0.52, STEP, -0.24], -0.7, Coat::Cream));

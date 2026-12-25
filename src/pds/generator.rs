@@ -1583,6 +1583,12 @@ pub struct ParticleParams {
     /// the legacy meaning.
     #[serde(default)]
     pub procedural_texture: super::texture::SovereignTextureConfig,
+
+    /// Draw this emitter as a fire from the flame books - see
+    /// [`super::fire`]. `None`, left off the wire, is drawn as every setting
+    /// above says, and so is any fire on a client that does not know the key.
+    /// Boxed so an emitter without one carries a pointer.
+    pub fire: Option<Box<super::fire::FireLook>>,
 }
 
 crate::pds::serde_util::impl_default_eliding_serialize!(ParticleParams {
@@ -1618,6 +1624,7 @@ crate::pds::serde_util::impl_default_eliding_serialize!(ParticleParams {
     frame_mode,
     texture_filter,
     procedural_texture(always),
+    fire,
 });
 
 impl Default for ParticleParams {
@@ -1665,6 +1672,7 @@ impl Default for ParticleParams {
             procedural_texture: super::texture::SovereignTextureConfig::SoftDisc(
                 super::texture::SovereignSoftDiscConfig::default(),
             ),
+            fire: None,
         }
     }
 }

@@ -152,7 +152,7 @@ fn tower() -> Vec<Generator> {
         parts.extend(octagon(SIDE + out, high, [0.0, y, 0.0], coat));
     }
     let gowns = [Coat::Red, Coat::Ochre, Coat::Cream, Coat::Purple];
-    let gifts = [Coat::Ochre, Coat::Laurel, Coat::Red, Coat::Bronze];
+    let gifts = [Coat::Ochre, Coat::Leaf, Coat::Red, Coat::Bronze];
     for i in 0..8 {
         let (turn, at) = side(i, 8, SIDE + 0.02, FRIEZE + HIGH / 2.0);
         let facing = quat_y(turn);

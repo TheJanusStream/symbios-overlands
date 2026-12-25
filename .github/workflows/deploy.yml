@@ -336,7 +336,12 @@ jobs:
           # carries, the human figure and the wardrobe, packed already; the
           # worker below carries them too (#2057 is to ship them once). Both
           # raised to about 5 % above.
-          check ./dist/symbios-overlands_bg.wasm 84200000 22600000
+          #             83,708,893 B raw / 22,539,688 B gzip on 2026-12-25,
+          # measured locally the same way, with the redrawn textures, the
+          # drawn fires (#2096), shaping the ground by hand (#2094) and the
+          # seeded worlds' own sounds (#2097) in: 99.4 % and 99.7 % of the
+          # budgets. Both raised to about 5 % above.
+          check ./dist/symbios-overlands_bg.wasm 87900000 23700000
           # app, WebGPU (#1670): 73,899,365 B raw / 18,156,125 B gzip on
           # 2026-10-16, measured locally with this file's own build: Bevy's
           # `webgpu` feature in place of `webgl2` costs 95,280 B raw /
@@ -351,7 +356,10 @@ jobs:
           # with the WebGL2 app's, the raw one left as it was.
           #             Not measured on 2026-12-24 (#2058): raised with the
           # WebGL2 app's, which it stood 104 KB raw / 37 KB gzip above.
-          check ./dist/symbios-overlands-webgpu_bg.wasm 84300000 22600000
+          #             83,825,712 B raw / 22,579,618 B gzip on 2026-12-25,
+          # measured locally: 99.9 % of the gzip budget. Raised with the
+          # WebGL2 app's.
+          check ./dist/symbios-overlands-webgpu_bg.wasm 88000000 23700000
           # gen-worker:  3.25 MB raw /  0.68 MB gzip on 2026-08-29
           #              3.57 MB raw /  0.80 MB gzip on 2026-09-22, after the
           # outfit textures (#1403). Measured locally, that commit added
@@ -405,7 +413,12 @@ jobs:
           # (assets/wear.bin, 601 KB) come as data that does not pack any
           # further, 0.88 MB of the gzip; the rest is hair, extras and clothes
           # in code. Raised to about 5 % above.
-          check ./dist/gen-worker_bg.wasm 6840000 2510000
+          #             6,824,361 B raw / 2,483,178 B gzip on 2026-12-25,
+          # measured locally: the texture generators written anew (#2095,
+          # symbios-texture 0.8.2), the flame books (#2096) and the ground's
+          # shapes (symbios-ground 0.4.3) are drawn here. 99.8 % of the raw
+          # budget. Both raised to about 5 % above.
+          check ./dist/gen-worker_bg.wasm 7170000 2610000
           exit $fail
 
       - name: Setup Pages

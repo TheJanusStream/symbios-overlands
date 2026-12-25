@@ -105,7 +105,7 @@ fn build_tree() -> Generator {
     attach(&mut root, fire);
     attach(
         &mut root,
-        fx::fire_flame(plus(HEARTH, [0.0, 0.60, 0.0]), 0x0A57_F1E1),
+        fx::fire_flame(plus(HEARTH, [0.0, 0.56, 0.0]), 1.1, 0x0A57_F1E1),
     );
     root
 }

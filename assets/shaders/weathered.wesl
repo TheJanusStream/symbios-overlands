@@ -44,6 +44,8 @@
 import bevy_pbr::{
     render::{
         pbr_types,
+        pbr_bindings,
+        mesh_bindings::mesh,
         pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
         pbr_fragment::pbr_input_from_standard_material,
         forward_io::{VertexOutput, FragmentOutput},
@@ -54,6 +56,9 @@ import bevy_pbr::{
 
 @if(VISIBILITY_RANGE_DITHER)
 import bevy_pbr::render::pbr_functions::visibility_range_dither;
+
+@if(BINDLESS)
+import bevy_pbr::render::pbr_bindings::material_indices;
 
 @if(MATERIAL_OIT_ENABLED)
 import bevy_core_pipeline::oit::draw::oit_draw;
@@ -202,6 +207,25 @@ fn stain_place(p: vec3<f32>, instance: u32) -> vec3<f32> {
     return vec3<f32>(dot(off, frame[0].xyz), dot(off, frame[1].xyz), dot(off, frame[2].xyz)) / size;
 }
 
+// The axis along which the relief's red runs, where the material turns its
+// picture (`uv_transform`, a roof's boards laid down the slope). Bevy turns
+// the picture and lights its relief along the mesh's own axes, unturned: the
+// two halves of a gable, turned to either side, were lit from opposite ends,
+// and one of them was always wrong (#2095).
+@if(VERTEX_TANGENTS)
+fn turned_tangent(in: VertexOutput) -> vec4<f32> {
+    @if(BINDLESS)
+    let slot = mesh[in.instance_index].material_and_lightmap_bind_group_slot & 0xffffu;
+    @if(BINDLESS)
+    let turned = pbr_bindings::material_array[material_indices[slot].material].uv_transform[0].xy;
+    @else
+    let turned = pbr_bindings::material.uv_transform[0].xy;
+    let turn = turned / max(length(turned), 1e-6);
+    let along = in.world_tangent;
+    let up = along.w * cross(in.world_normal, along.xyz);
+    return vec4<f32>(along.xyz * turn.x + up * turn.y, along.w);
+}
+
 @fragment
 fn fragment(
     vertex_output: VertexOutput,
@@ -211,6 +235,10 @@ fn fragment(
 
     @if(VISIBILITY_RANGE_DITHER)
     visibility_range_dither(in.position, in.visibility_range_dither);
+
+    @if(VERTEX_TANGENTS) {
+        in.world_tangent = turned_tangent(in);
+    }
 
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     pbr_input.material.base_color = alpha_discard(

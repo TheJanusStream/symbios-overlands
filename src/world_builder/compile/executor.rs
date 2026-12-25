@@ -76,15 +76,21 @@ pub(crate) fn compile_room_record(
     // The world's water, and a full rebuild asked for without a record
     // change (#1976) - paired for Bevy's sixteen. `Option` for the headless
     // embedders, which never ask for one.
-    (mut water_surfaces, mut replan): (
+    // The piece of the ground that moved, where somebody shaped only one.
+    (mut water_surfaces, mut replan, mut ground_moved): (
         ResMut<WaterSurfaces>,
         Option<ResMut<super::job::ReplanRequest>>,
+        Option<ResMut<crate::terrain::GroundMoved>>,
     ),
 ) {
     let Some(record) = record else {
         return;
     };
     let heightmap_changed = heightmap.as_ref().is_some_and(|h| h.is_changed());
+    let moved = ground_moved
+        .as_mut()
+        .filter(|_| heightmap_changed)
+        .and_then(|moved| moved.take());
     // A rebuild of the shown world under the record as it stands (#1976):
     // planned as a record change, from an empty `CompiledWorld`, so every
     // unit is built anew - and `LiveRoomRecord` is left unstamped, which
@@ -117,7 +123,8 @@ pub(crate) fn compile_room_record(
             &mut commands,
             &existing,
             record,
-            heightmap_changed,
+            heightmap_changed && moved.is_none(),
+            moved.as_ref(),
             // Its sea and its lakes (#1760) - or Berlin's own bodies where a
             // geodata region's core has water (#1586, #1724).
             super::water::drawn_water(record, heightmap.as_deref()),
@@ -417,6 +424,7 @@ fn plan_job(
     existing: &Query<(Entity, Option<&PlacementUnit>), With<RoomEntity>>,
     record: &RoomRecord,
     heightmap_changed: bool,
+    moved: Option<&crate::terrain::GroundArea>,
     room_water: crate::water::bodies::RoomWater,
     world: &mut CompiledWorld,
     job: &mut CompileJob,
@@ -516,7 +524,11 @@ fn plan_job(
         }
         for (index, placement) in record.placements.iter().enumerate() {
             let fingerprint = unit_fingerprint(record, index, placement, &fp_pass);
-            if fingerprint.is_some() && world.units[index].fingerprint == fingerprint {
+            // Built as it is, and on ground that is where it was.
+            if fingerprint.is_some()
+                && world.units[index].fingerprint == fingerprint
+                && !moved.is_some_and(|area| super::moved::stands_on(area, record, placement))
+            {
                 continue;
             }
             // Stale unit: retire its spawned tree and its water planes

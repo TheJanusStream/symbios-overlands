@@ -97,6 +97,8 @@ impl Sanitize for SovereignTerrainConfig {
         // The paths on the terrain itself (#1779).
         let reach = self.reach();
         self.paths.sanitize_within(reach);
+        // What was shaped into it by hand.
+        crate::pds::land_shapes::sanitize(&mut self.shapes);
     }
 }
 

@@ -33,6 +33,7 @@ mod inventory;
 mod json;
 mod placements;
 mod save;
+mod shapes;
 mod size;
 mod stash;
 mod zfight;
@@ -102,6 +103,7 @@ pub(super) fn answer(world: &mut World, request: EditRequest) -> Result<Value, S
             points,
             every,
         } => placements::lay(world, what.as_deref(), again, points.as_deref(), every),
+        EditRequest::Shape(request) => shapes::answer(world, request),
         EditRequest::Move {
             index,
             copy: None,
@@ -122,6 +124,7 @@ pub(super) fn answer(world: &mut World, request: EditRequest) -> Result<Value, S
             copy: Some(copy),
         } => placements::remove_copy(world, (index, copy)),
         EditRequest::Detach { index, copy } => placements::detach(world, (index, copy)),
+        EditRequest::RenewFire { index } => placements::renew_fire(world, index),
         EditRequest::Get {
             record: EditRecord::Room,
             pointer,

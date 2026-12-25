@@ -103,8 +103,11 @@ pub fn offload(job: GenJob) -> Task<GenResult> {
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub(crate) fn time_limit(job: &GenJob) -> std::time::Duration {
     std::time::Duration::from_secs(match job {
-        GenJob::Heightmap(_) => 120,
-        GenJob::AudioBake(_) | GenJob::TextureBake { .. } | GenJob::AvatarBuild { .. } => 60,
+        GenJob::Heightmap(_) | GenJob::ShapeLand { .. } => 120,
+        GenJob::AudioBake(_)
+        | GenJob::TextureBake { .. }
+        | GenJob::AvatarBuild { .. }
+        | GenJob::FireBook(_) => 60,
     })
 }
 
@@ -174,9 +177,11 @@ pub mod census {
     pub fn label(job: &GenJob) -> &'static str {
         match job {
             GenJob::Heightmap(_) => "heightmap",
+            GenJob::ShapeLand { .. } => "shape_land",
             GenJob::AudioBake(_) => "audio_bake",
             GenJob::TextureBake { .. } => "texture_bake",
             GenJob::AvatarBuild { .. } => "avatar_build",
+            GenJob::FireBook(_) => "fire_book",
         }
     }
 

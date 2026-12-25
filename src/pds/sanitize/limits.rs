@@ -34,6 +34,17 @@ pub const MAX_PATH_LENGTH: f32 = 4_000.0;
 pub const MAX_PATH_REACH: f32 = 10_000.0;
 pub const MIN_PATH_WIDTH: f32 = 0.5;
 pub const MAX_PATH_WIDTH: f32 = 8.0;
+
+/// The most shapes laid on one terrain by hand, and the most points one of
+/// them follows. The engine takes a few more of both, so its bound is never
+/// met before this one is.
+pub const MAX_LAND_SHAPES: usize = 200;
+pub const MAX_LAND_SHAPE_POINTS: usize = 64;
+/// How wide a shape's middle may be, how far its sides may run out and how
+/// far it may lift or sink the ground (m): the engine's own bounds.
+pub const MAX_LAND_SHAPE_WIDTH: f32 = 1_000.0;
+pub const MAX_LAND_SHAPE_SIDES: f32 = 500.0;
+pub const MAX_LAND_SHAPE_HEIGHT: f32 = 500.0;
 /// A world's tracks (#1782): how many, how many points and metres in all,
 /// and how wide each - an airstrip's 12 m, a car's track's 6 m.
 pub const MAX_TRACKS: usize = 4;
@@ -406,6 +417,23 @@ pub const MAX_PARTICLE_ATLAS_DIM: u32 = 16;
 /// matches the typical render cadence; values above that just
 /// stutter visually since the tick system samples at frame rate.
 pub const MAX_PARTICLE_FRAME_FPS: f32 = 60.0;
+/// Flames one fire may stand together. Each is one quad; eight round a bed
+/// already hide each other.
+pub const MAX_FIRE_FLAMES: u32 = 8;
+/// A flame picture's side (m). A burning ship is about 20 m high; past 40
+/// one flame would be a wall of drawn-over picture for whoever stands near.
+pub const MIN_FIRE_SIZE: f32 = 0.01;
+pub const MAX_FIRE_SIZE: f32 = 40.0;
+/// How far from the middle a fire's flames may stand (m).
+pub const MAX_FIRE_SPREAD: f32 = 20.0;
+/// How fast a fire may burn, as a share of its natural speed.
+pub const MAX_FIRE_PACE: f32 = 4.0;
+/// How bright a flame may be, as a multiple of plain white. The bloom is fed
+/// by what is over white, so this is also what keeps one fire from washing
+/// out a view.
+pub const MAX_FIRE_STRENGTH: f32 = 8.0;
+/// The longest book name kept from a record (characters).
+pub const MAX_FIRE_BOOK_WORD: usize = 32;
 
 /// Max authored contact-effect recipes per room (#246). Excess
 /// recipes are dropped (keeping the lexicographically-first by name so

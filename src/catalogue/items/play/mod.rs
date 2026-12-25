@@ -151,6 +151,7 @@ pub fn keeps_its_own_item(generator: &Generator) -> bool {
         || crate::play::check::holds_area(generator)
         || !crate::pds::sign_words::words_of(generator).is_empty()
         || *generator == flame::tree()
+        || *generator == flame::solid_tree()
         || *generator == beacon::tree()
 }
 
@@ -273,6 +274,10 @@ pub(super) mod tests {
                     }
                     GeneratorKind::Zone(p) => assert!(!p.is_inert() && p.course == COURSE),
                     GeneratorKind::Collectible(p) => assert!(!p.is_inert() && p.hunt == HUNT),
+                    // The Flame's fire, which is drawn and not built.
+                    GeneratorKind::ParticleSystem(p) if slug == "play_flame" => {
+                        assert!(p.fire.is_some(), "{slug}")
+                    }
                     other if BUILT_OF_PRIMITIVES.contains(&slug) => {
                         assert!(other.material().is_some(), "{slug} holds {other:?}")
                     }

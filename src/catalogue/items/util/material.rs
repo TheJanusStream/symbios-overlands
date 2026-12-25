@@ -3,6 +3,9 @@
 //! board UV rules, and the self-lit surfaces. Geometry lives in
 //! [`super::build`].
 
+use bevy_symbios_texture::foliage::FoliageConfig;
+use bevy_symbios_texture::unlisted::Unlisted;
+
 use crate::pds::generator::FaceKey;
 use crate::pds::{Fp, Fp2, Fp3, Fp64, SovereignMaterialSettings, SovereignTextureConfig};
 
@@ -53,6 +56,32 @@ pub(in crate::catalogue::items) fn soil() -> SovereignMaterialSettings {
             coverage: Fp64(0.9),
             ..Default::default()
         }),
+        ..Default::default()
+    }
+}
+
+/// Leaves close together - a clipped hedge, a wall grown over, the crown of
+/// a cypress - each `leaf` metres long: deep between them, lit on top, and
+/// some of them turning.
+pub(in crate::catalogue::items) fn leafage(
+    kind: FoliageConfig,
+    leaf: f32,
+    [deep, lit, turning]: [[f32; 3]; 3],
+) -> SovereignMaterialSettings {
+    // Three places are finer than anyone sees, and keep the record short.
+    let short = |color: [f32; 3]| color.map(|c| (c * 1000.0).round() / 1000.0);
+    SovereignMaterialSettings {
+        // What a version without the texture shows: the leaves in the light,
+        // which is about what the drawn ones come to.
+        base_color: Fp3(short(lit.map(|c| c.powf(1.0 / 2.2)))),
+        roughness: Fp(0.95),
+        uv_scale: Fp(1.0 / (kind.leaves as f32 * leaf)),
+        texture: SovereignTextureConfig::drawn(&Unlisted::Foliage(FoliageConfig {
+            color_deep: short(deep),
+            color_leaf: short(lit),
+            color_accent: short(turning),
+            ..kind
+        })),
         ..Default::default()
     }
 }

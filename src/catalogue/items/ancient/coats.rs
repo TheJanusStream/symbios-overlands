@@ -13,8 +13,9 @@
 use std::f32::consts::TAU;
 
 use bevy_symbios_texture::encaustic::EncausticPattern;
+use bevy_symbios_texture::foliage::FoliageConfig;
 
-use crate::catalogue::items::util::{finish, from_dusk, glow, textured, tint};
+use crate::catalogue::items::util::{finish, from_dusk, glow, leafage, textured, tint};
 use crate::pds::{
     Fp, Fp3, Fp64, SovereignAshlarConfig, SovereignBrickConfig, SovereignCorrugatedConfig,
     SovereignEncausticConfig, SovereignLavaConfig, SovereignMarbleConfig,
@@ -68,10 +69,15 @@ pub(in crate::catalogue::items) enum Coat {
     Dark,
     /// Timber in boards this wide.
     Timber(f32),
-    /// Leaves: cypress, laurel, ivy.
+    /// Leaves close together: cypress, laurel, olive.
     Cypress,
     Laurel,
     Olive,
+    /// One leaf by itself, or a stalk, in the colours of the first two: a
+    /// part that is a leaf has no picture of many on it, and its record is a
+    /// quarter as long.
+    Leaf,
+    DarkLeaf,
     Bark,
     /// Embers between black crusts.
     Coals,
@@ -136,6 +142,8 @@ impl From<Coat> for SovereignMaterialSettings {
             Coat::Cypress => leaves([0.055, 0.125, 0.045], [0.014, 0.040, 0.016]),
             Coat::Laurel => leaves([0.13, 0.25, 0.055], [0.035, 0.085, 0.020]),
             Coat::Olive => leaves([0.245, 0.285, 0.150], [0.075, 0.100, 0.045]),
+            Coat::Leaf => finish([0.115, 0.220, 0.049], 0.9, 0.0),
+            Coat::DarkLeaf => finish([0.045, 0.105, 0.038], 0.9, 0.0),
             Coat::Bark => finish([0.22, 0.13, 0.075], 0.9, 0.0),
             Coat::Coals => coals(),
             Coat::Skin => finish([0.56, 0.30, 0.17], 0.6, 0.0),
@@ -323,19 +331,15 @@ fn timber(width: f32) -> SovereignMaterialSettings {
     )
 }
 
-/// Clipped leaves: a coarse plaster, light where a twig stands out.
+/// Small leaves close together, lighter where a shoot is young.
 fn leaves(light: [f32; 3], dark: [f32; 3]) -> SovereignMaterialSettings {
-    textured(
-        0.9,
-        0.0,
-        1.4,
-        SovereignTextureConfig::Stucco(SovereignStuccoConfig {
-            color_base: Fp3(light),
-            color_shadow: Fp3(dark),
-            scale: Fp64(12.0),
-            normal_strength: Fp(6.0),
-            ..Default::default()
-        }),
+    leafage(
+        FoliageConfig {
+            leaf_width: 0.4,
+            ..FoliageConfig::default()
+        },
+        0.05,
+        [tint(dark, [0.6; 3]), light, tint(light, [1.7, 1.5, 1.5])],
     )
 }
 

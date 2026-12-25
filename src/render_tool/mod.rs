@@ -2002,6 +2002,15 @@ pub fn run() {
     // As the game does: a world-space particle draws on its emitter's layers
     // (#1748), so a `--first-person` body's trail is out of its picture.
     crate::world_builder::particles::register_layer_follow(&mut app);
+    // A fire burns in every picture (#2096). The atmosphere above brings its
+    // flames to a world alone; without this a brazier by itself stands cold,
+    // and so did its picture in the Catalogue.
+    if !app
+        .world()
+        .contains_resource::<crate::world_builder::particles::fire::FireBooks>()
+    {
+        crate::world_builder::particles::fire::register(&mut app);
+    }
     app.insert_resource(ClearColor(Color::srgb_u8(br, bg, bb)))
         .insert_resource(RenderJob {
             subject,

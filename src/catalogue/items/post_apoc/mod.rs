@@ -26,6 +26,7 @@
 //! dust haze lives in [`crate::seeded_defaults::room::accent`].
 
 pub mod beached_hulk;
+pub mod burning_wreck;
 pub mod fortified_ruin;
 pub mod fuel_barrels;
 pub mod fuel_depot;
