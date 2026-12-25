@@ -127,8 +127,10 @@ fn sizing_app() -> App {
                 .join(","),
                 ..default()
             })
-            .disable::<bevy::winit::WinitPlugin>(),
-    );
+            .disable::<bevy::winit::WinitPlugin>()
+            .disable::<bevy::audio::AudioPlugin>(),
+    )
+    .init_asset::<bevy::audio::AudioSource>();
     crate::world_builder::register_headless_spawn(&mut app);
     // Measured at the authored pose (#1604): a box is read once it holds
     // still, which a turning part never would - and a windmill's size is

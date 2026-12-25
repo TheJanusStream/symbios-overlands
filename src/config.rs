@@ -41,6 +41,10 @@ pub(crate) mod lighting {
     /// camera at rest. Zoomed out it reaches as far past the player as it
     /// does here, up to the room's fog (#1475).
     pub const CASCADE_MAX_DIST: f32 = 200.0;
+    /// Where the shadows end past the player when they are set to Near, or the
+    /// frames are slow (#2073): 80 m from the camera at the rest zoom. A house
+    /// across the street keeps its shadow, the next street's lose theirs.
+    pub const NEAR_SHADOWS_PAST_FOCUS: f32 = 68.0;
     /// Cascade shadow: the largest share of the shadow reach the first
     /// cascade may take once the zoom has pushed it out (#1475). Past half,
     /// the other three cascades are squeezed into a sliver at the far end;
@@ -1100,6 +1104,30 @@ pub(crate) mod draw_distance {
     // (`draw_distance::tests::ranges_stay_webgl2_safe`).
     const _: () =
         assert!((MAX_M * (MEDIUM_MAX_M / SMALL_MAX_M) / STEP_M) as usize <= WEBGL2_RANGE_SLOTS / 2);
+}
+
+// ---------------------------------------------------------------------------
+// Drawing less by itself (detail.rs, #2073)
+// ---------------------------------------------------------------------------
+pub(crate) mod detail {
+    use std::time::Duration;
+
+    /// A frame longer than this is a slow one: under 25 a second. A screen or
+    /// a battery saver that holds the game to 30 is not slow.
+    pub const SLOW: Duration = Duration::from_millis(40);
+    /// Longer than this is no frame but a pause.
+    pub const PAUSE: Duration = Duration::from_secs(1);
+    /// How long the frames are watched before they are judged.
+    pub const WINDOW: Duration = Duration::from_secs(5);
+    /// How long nothing is judged after an arrival, and after a step down:
+    /// textures still arrive, the grass is still laid, shaders are built.
+    pub const SETTLE: Duration = Duration::from_secs(6);
+    /// Ground cover (m) at the first step down, and at the second.
+    pub const LIGHT_COVER_M: f32 = 75.0;
+    pub const LEAN_COVER_M: f32 = 50.0;
+
+    const _: () = assert!(LEAN_COVER_M >= super::draw_distance::MIN_M);
+    const _: () = assert!(LIGHT_COVER_M % super::draw_distance::STEP_M == 0.0);
 }
 
 // ---------------------------------------------------------------------------

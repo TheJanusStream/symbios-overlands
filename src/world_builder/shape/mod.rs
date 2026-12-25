@@ -1784,6 +1784,7 @@ mod failure_memo_tests {
             geo_source: None,
             identity: None,
             opaque_refs: Default::default(),
+            saved: Default::default(),
         };
         let failing = shape("Lot --> NIL");
         let edited = shape("Lot --> NIL\n// edited");

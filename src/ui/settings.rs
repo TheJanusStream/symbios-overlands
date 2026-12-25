@@ -22,6 +22,7 @@ use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 
 use crate::camera::CameraGroundAvoidance;
+use crate::detail::SunShadows;
 use crate::state::{LocalSettings, LoginScreenSettings};
 use crate::ui::theme::UserTheme;
 use crate::ui::toolbar::UiPanels;
@@ -293,6 +294,34 @@ pub fn settings_ui(
                         }
                     }
                 });
+                // #2073: the third thing a slow machine can be spared, and
+                // the one that costs a built world most.
+                ui.horizontal(|ui| {
+                    ui.label("Sun shadows:");
+                    for reach in SunShadows::ALL {
+                        dirty |= ui
+                            .selectable_value(&mut s.sun_shadows, reach, reach.label())
+                            .on_hover_text(match reach {
+                                SunShadows::Off => {
+                                    "Nothing throws a shadow in the sun: the most a slow \
+                                 machine can be spared."
+                                }
+                                SunShadows::Near => "Shadows around you, ending about 70 m away.",
+                                SunShadows::Far => "Shadows as far as you can see them.",
+                            })
+                            .changed();
+                    }
+                });
+                dirty |= ui
+                    .checkbox(&mut s.ease_off, "Draw less when it gets slow")
+                    .on_hover_text(if s.ease_off {
+                        "On: when the picture stays slow for some seconds, shadows, grass \
+                     and small plants are cut back by themselves. What you set above \
+                     stays set, and the next world starts with more again."
+                    } else {
+                        "Off: everything is drawn as set above, however slow it gets."
+                    })
+                    .changed();
 
                 ui.add_space(8.0);
                 ui.separator();

@@ -1791,6 +1791,7 @@ mod tests {
                 body: Default::default(),
                 locomotion: walker(),
                 gait: None,
+                saved: Default::default(),
             }))
             .add_systems(
                 PostUpdate,

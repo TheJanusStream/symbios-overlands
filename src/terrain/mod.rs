@@ -63,7 +63,7 @@ pub(crate) use paths::ways as path_ways;
 pub mod referenced;
 mod roads;
 mod splat;
-mod tangents;
+pub(crate) mod tangents;
 pub use splat::{GroundGrass, GroundGrassSet, GroundWeather, GroundWeatherNow};
 // The render tool's terrain report reads the ground's weights with it (#1461);
 // the web build has no render tool.

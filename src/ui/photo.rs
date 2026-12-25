@@ -192,6 +192,9 @@ pub(crate) struct DialogFacts {
     pub session_expired: bool,
     /// The other session changed the world (`OtherSessionRoom`).
     pub other_session_room: bool,
+    /// A save held back over another session's copy (`SaveQuestions`,
+    /// unless `OffersAnsweredElsewhere`: the agent's is asked in words).
+    pub save_question: bool,
     /// A gift offer the person answers (`IncomingOfferDialog`, unless
     /// `OffersAnsweredElsewhere`).
     pub incoming_offer: bool,
@@ -219,6 +222,7 @@ pub(crate) fn dialog_waiting(facts: DialogFacts) -> Option<&'static str> {
     if facts.unsaved_guard
         || facts.session_expired
         || facts.other_session_room
+        || facts.save_question
         || facts.incoming_offer
         || facts.egui_modal
     {
@@ -233,6 +237,7 @@ pub(crate) fn dialog_waiting(facts: DialogFacts) -> Option<&'static str> {
 #[derive(SystemParam)]
 pub struct OtherDialogs<'w> {
     other_session_room: Option<Res<'w, crate::state::OtherSessionRoom>>,
+    save_questions: Option<Res<'w, crate::state::SaveQuestions>>,
     incoming_offer: Option<Res<'w, crate::state::IncomingOfferDialog>>,
     offers_elsewhere: Option<Res<'w, crate::ui::people::OffersAnsweredElsewhere>>,
     gateway_picker: Option<Res<'w, crate::ui::gateway::GatewayPicker>>,
@@ -252,6 +257,7 @@ impl OtherDialogs<'_> {
             unsaved_guard,
             session_expired: session_expired.is_some_and(|expired| !expired.dismissed),
             other_session_room: self.other_session_room.is_some(),
+            save_question: self.save_questions.is_some() && self.offers_elsewhere.is_none(),
             incoming_offer: self.incoming_offer.is_some() && self.offers_elsewhere.is_none(),
             gateway_picker: self.gateway_picker.is_some(),
             egui_modal,
@@ -1975,6 +1981,7 @@ mod tests {
     /// framing - and counted by the egui stamp, so it stands for none.
     const MODALS: &[(&str, usize, Option<&str>)] = &[
         ("src/ui/other_session.rs", 1, Some("OtherSessionRoom")),
+        ("src/ui/save_question.rs", 1, Some("SaveQuestions")),
         ("src/ui/reauth.rs", 1, Some("SessionExpired")),
         ("src/ui/unsaved_guard.rs", 1, Some("UnsavedGuard")),
         ("src/ui/people.rs", 1, Some("IncomingOfferDialog")),

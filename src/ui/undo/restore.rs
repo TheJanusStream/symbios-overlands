@@ -156,6 +156,7 @@ mod tests {
             geo_source: None,
             identity: None,
             opaque_refs: Default::default(),
+            saved: Default::default(),
         }
     }
 

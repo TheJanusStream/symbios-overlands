@@ -118,6 +118,7 @@ pub mod photo;
 pub mod play_panel;
 pub mod reauth;
 pub mod room;
+pub mod save_question;
 pub mod settings;
 pub mod shortcuts;
 pub mod theme;

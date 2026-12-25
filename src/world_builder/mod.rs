@@ -121,6 +121,7 @@ mod sign;
 pub mod spatial_audio;
 pub(crate) mod spin;
 mod surface_bake;
+mod tangents;
 pub mod voice_budget;
 
 use crate::pds::{Placement, PropMeshType, RoomRecord, ScatterBounds};
@@ -730,7 +731,7 @@ fn create_foliage_card(width: f32, height: f32) -> Mesh {
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
     mesh.insert_indices(indices);
-    let _ = mesh.generate_tangents();
+    tangents::generate(&mut mesh);
     mesh
 }
 

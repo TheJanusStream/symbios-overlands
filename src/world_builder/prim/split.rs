@@ -163,12 +163,12 @@ pub struct GroupMesh {
 /// which is exactly the "the override waits until the face comes back"
 /// behaviour the record model promises.
 pub fn build_primitive_groups(kind: &GeneratorKind, plan: &FacePlan) -> Vec<GroupMesh> {
-    let (mut built, tortured) = super::build_primitive_raw(kind);
+    let mut built = super::build_primitive_raw(kind);
 
     // Whole-prim fast path: finish in place, no copy and no surgery.
     if plan.is_whole() {
         let projection = super::projection_for(kind, plan.groups[0].mapping);
-        super::finish_uvs(&mut built.mesh, projection, tortured);
+        super::finish_uvs(&mut built.mesh, projection);
         return vec![GroupMesh {
             mesh: built.mesh,
             faces: built.faces,
@@ -187,7 +187,7 @@ pub fn build_primitive_groups(kind: &GeneratorKind, plan: &FacePlan) -> Vec<Grou
             continue;
         }
         let mut mesh = built.mesh.clone();
-        super::finish_uvs(&mut mesh, super::projection_for(kind, g.mapping), tortured);
+        super::finish_uvs(&mut mesh, super::projection_for(kind, g.mapping));
         finished.push((g.mapping, mesh));
     }
 

@@ -109,7 +109,7 @@ pub use icon::{draw_avatar_icon, icon_initial};
 /// `RecordWrite*` session event (with the write's duration) when it resolves.
 #[derive(Component)]
 pub struct PublishAvatarTask {
-    pub task: bevy::tasks::Task<Result<(), String>>,
+    pub task: bevy::tasks::Task<Result<pds::SaveOutcome<AvatarRecord>, String>>,
     pub did: String,
     pub spawned_at: f64,
     /// Serialized size of the record being written, measured at dispatch so
@@ -130,6 +130,9 @@ pub struct PublishAvatarTask {
     /// editor's wardrobe listing records on success (#1845). `None` for a
     /// generator body, which writes none.
     pub written_body: Option<(String, pds::avatar::EngineAvatarRecord)>,
+    /// The fingerprints of what this save writes, kept for when its answer
+    /// never comes (#2068, [`pds::SavedMark::note_attempt`]).
+    pub attempt: Vec<u64>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -1546,9 +1549,7 @@ pub fn avatar_ui(
                                 session,
                                 refresh,
                                 live_mut.0.clone(),
-                                stored.as_ref().map_or_else(Vec::new, |s| {
-                                    pds::avatar::wardrobe::attachment_rkeys(&s.0)
-                                }),
+                                stored.as_ref().map(|s| &s.0),
                                 time.elapsed_secs_f64(),
                             );
                         }
@@ -1848,18 +1849,17 @@ pub fn poll_wardrobe_list_tasks(
 /// single-record save it always was - [`pds::avatar::wardrobe::plan_avatar_publish`]
 /// decides which by looking at the body.
 ///
-/// `stored_attachments` is the attachment rkey list of the record the PDS
-/// currently holds - [`StoredAvatarRecord`], or empty when nothing has been
-/// fetched. The plan retires exactly what that set has and `record` no
-/// longer references (#1110), so every caller must pass it: handing over an
-/// empty list where a stored record exists silently orphans whatever this
-/// save takes off.
+/// `stored` is the record the PDS is known to hold - [`StoredAvatarRecord`],
+/// or `None` when nothing has been fetched. The plan retires exactly the
+/// props it wears and `record` no longer references (#1110), and its mark is
+/// what the save compares the account with before it writes (#2068), so every
+/// caller must pass it.
 pub(crate) fn spawn_publish_avatar_task(
     commands: &mut Commands,
     session: &AtprotoSession,
     refresh: &crate::oauth::OauthRefreshCtx,
     record: AvatarRecord,
-    stored_attachments: Vec<String>,
+    stored: Option<&AvatarRecord>,
     now: f64,
 ) {
     // The avatar record is always the local user's own, saved to their PDS, so
@@ -1875,7 +1875,12 @@ pub(crate) fn spawn_publish_avatar_task(
     let now_iso = chrono::Utc::now().to_rfc3339();
     // Laid out here rather than in the task, so the poll learns the body it
     // writes - fill-ins and all - from the plan itself (#1845).
+    let stored_attachments = stored
+        .map(pds::avatar::wardrobe::attachment_rkeys)
+        .unwrap_or_default();
+    let base = stored.map(|s| s.saved.clone()).unwrap_or_default();
     let plan = pds::avatar::wardrobe::plan_avatar_publish(&record, &stored_attachments, &now_iso);
+    let attempt = pds::avatar::wardrobe::attempt_prints(&plan);
     let written_body = plan.wardrobe.clone();
     let published = record;
     let pool = bevy::tasks::IoTaskPool::get();
@@ -1887,6 +1892,7 @@ pub(crate) fn spawn_publish_avatar_task(
                 &session_clone,
                 &refresh_clone,
                 &plan,
+                &base,
             )
             .await
         };
@@ -1903,6 +1909,7 @@ pub(crate) fn spawn_publish_avatar_task(
         record_bytes,
         published,
         written_body,
+        attempt,
     });
 }
 
@@ -1962,11 +1969,19 @@ pub fn poll_publish_avatar_tasks(
             RecordKind::Avatar,
             task.record_bytes,
         );
+        let result = result.map(|outcome| {
+            crate::ui::save_question::sort_out(outcome, |theirs| {
+                stored.as_deref().map_or_else(Vec::new, |stored| {
+                    crate::ui::save_question::lost_from_avatar(&stored.0, &task.published, theirs)
+                })
+            })
+        });
         match result {
-            Ok(()) => {
+            Ok(Ok((mark, _))) => {
                 info!("Avatar record saved to PDS");
                 if let Some(stored) = stored.as_mut() {
                     stored.0 = task.published.clone();
+                    stored.0.saved = mark;
                 }
                 if let Some((rkey, body)) = task.written_body.as_ref()
                     && let Some(editor) = editor.as_mut()
@@ -2011,19 +2026,39 @@ pub fn poll_publish_avatar_tasks(
                     },
                 );
             }
-            Err(e) => crate::ui::editable::report_publish_failure(
-                RecordKind::Avatar,
-                crate::ui::editable::WriteOp::Save,
-                did,
-                e,
-                now,
-                crate::ui::editable::FailureSinks {
+            Ok(Err(question)) => crate::ui::save_question::hold(
+                &mut commands,
+                question,
+                crate::ui::save_question::Held {
+                    kind: RecordKind::Avatar,
+                    did,
+                    now,
                     session_log: &mut session_log,
                     feedback: &mut feedback,
-                    toasts: &mut toasts,
-                    panels: &mut panels,
                 },
+                |questions, question| questions.avatar = Some(question),
             ),
+            Err(e) => {
+                // It may have landed all the same: the next save has to know
+                // its own copy from another session's (#2068).
+                if let Some(stored) = stored.as_mut() {
+                    let stored = stored.bypass_change_detection();
+                    stored.0.saved.note_attempt(task.attempt.iter().copied());
+                }
+                crate::ui::editable::report_publish_failure(
+                    RecordKind::Avatar,
+                    crate::ui::editable::WriteOp::Save,
+                    did,
+                    e,
+                    now,
+                    crate::ui::editable::FailureSinks {
+                        session_log: &mut session_log,
+                        feedback: &mut feedback,
+                        toasts: &mut toasts,
+                        panels: &mut panels,
+                    },
+                )
+            }
         }
     }
 }

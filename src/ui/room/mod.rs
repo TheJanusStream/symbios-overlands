@@ -1790,6 +1790,10 @@ pub fn room_admin_ui(
                                 &session,
                                 &refresh_ctx,
                                 record_mut.clone(),
+                                stored
+                                    .as_ref()
+                                    .map(|stored| stored.0.saved.clone())
+                                    .unwrap_or_default(),
                                 room_did.0.clone(),
                                 now,
                             );

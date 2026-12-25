@@ -733,6 +733,12 @@ pub struct RoomRecord {
     /// manifest's byte-canonicality depends on.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub opaque_refs: std::collections::BTreeMap<String, String>,
+    /// Which saved copy this record was read from (#2068): what a save
+    /// compares the account with before it writes. Of the STORED record it
+    /// says what the account holds; a live record's is only where its edits
+    /// started. Never on the wire.
+    #[serde(skip)]
+    pub saved: crate::pds::SavedMark,
 }
 
 impl RoomRecord {
@@ -1040,7 +1046,7 @@ mod wire;
 
 pub use parts::RoomCopiesRecord;
 pub use wire::{
-    RoomGeneratorRecord, child_rkey, delete_room_record, fetch_room_record,
+    RoomGeneratorRecord, attempt_prints, child_rkey, delete_room_record, fetch_room_record,
     max_publish_record_bytes, measure_publish, publish_room_record, reset_room_record,
 };
 pub(crate) use wire::{grant_covers, write_refused};

@@ -18,8 +18,7 @@ use super::super::material::{spawn_procedural_material, spawn_water_body, spawn_
 use super::super::particles::{snapshot_from_record, spawn_particle_emitter_entity};
 use super::super::portal::spawn_portal_entity;
 use super::super::prim::{
-    build_primitive_groups, build_primitive_mesh, collider_for_primitive, group_material,
-    plan_faces, prim_parts,
+    build_primitive_groups, collider_for_primitive, group_material, plan_faces, prim_parts,
 };
 use super::super::prim_cache::{CachedGroup, bound_capacity, get_and_touch, prim_mesh_key};
 use super::super::shape::spawn_shape_entity;
@@ -608,41 +607,27 @@ fn spawn_primitive_entity(
     // one material handle instead of allocating N of each.
     let mesh_key = prim_mesh_key(kind, &plan);
 
-    // The collider is derived from the mesh data, which a cache hit does not
-    // hand back - so build the meshes only when actually needed, and reuse
-    // them for both the handles and the collider on a miss.
+    // Avatar mode strips colliders unconditionally - the locomotion preset's
+    // chassis collider is the only physics body on the avatar, and per-prim
+    // colliders here would register as Static and conflict with the chassis's
+    // dynamic body. Nor on a part that turns, slides or swells, or hangs
+    // below one (#1604, #1935).
     //
+    // It is made from the recipe, not from the meshes: a cache hit does not
+    // hand those back, and a hull stands off the whole shape, not one group
+    // of its faces.
+    let needs_collider = solid && !ctx.avatar_mode && !ctx.spinning;
+    let collider = needs_collider
+        .then(|| collider_for_primitive(kind))
+        .flatten();
+
     // `get_and_touch` also marks the key reachable for this pass, on hit and
     // miss alike, which is what the end-of-job GC retains against (#919).
     let cached = get_and_touch(ctx.prim_mesh_cache, ctx.prim_mesh_touched, mesh_key);
-    // Nor on a part that turns, slides or swells, or hangs below one (#1604,
-    // #1935).
-    let needs_collider = solid && !ctx.avatar_mode && !ctx.spinning;
-    let (groups, collider) = match cached {
-        // Avatar mode strips colliders unconditionally - the locomotion
-        // preset's chassis collider is the only physics body on the avatar,
-        // and per-prim colliders here would register as Static and conflict
-        // with the chassis's dynamic body.
-        Some(groups) if !needs_collider => (groups, None),
-        Some(groups) => {
-            let whole = build_primitive_mesh(kind).mesh;
-            (groups, collider_for_primitive(kind, &whole))
-        }
+    let groups = match cached {
+        Some(groups) => groups,
         None => {
-            let built = build_primitive_groups(kind, &plan);
-            let collider = if needs_collider {
-                // A whole prim's only mesh *is* the whole prim, so its hull
-                // comes straight from it. A split one needs the unsplit
-                // geometry - the hull must stand off the shape, not one
-                // group of its faces.
-                match (plan.is_whole(), built.first()) {
-                    (true, Some(g)) => collider_for_primitive(kind, &g.mesh),
-                    _ => collider_for_primitive(kind, &build_primitive_mesh(kind).mesh),
-                }
-            } else {
-                None
-            };
-            let groups: Arc<[CachedGroup]> = built
+            let groups: Arc<[CachedGroup]> = build_primitive_groups(kind, &plan)
                 .into_iter()
                 .map(|g| CachedGroup {
                     mesh: ctx.meshes.add(g.mesh),
@@ -653,7 +638,7 @@ fn spawn_primitive_entity(
             bound_capacity(ctx.prim_mesh_cache);
             ctx.prim_mesh_cache
                 .insert(mesh_key, mesh_key, groups.clone());
-            (groups, collider)
+            groups
         }
     };
 

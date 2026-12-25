@@ -413,6 +413,7 @@ mod tests {
                 geo_source: None,
                 identity: None,
                 opaque_refs: Default::default(),
+                saved: Default::default(),
             };
             app.insert_resource(LiveRoomRecord(record))
                 .insert_resource(crate::drawn_environment::DrawnEnvironment {
@@ -452,6 +453,7 @@ mod tests {
                 geo_source: None,
                 identity: None,
                 opaque_refs: Default::default(),
+                saved: Default::default(),
             };
             let night = crate::pds::Environment {
                 sun_illuminance: crate::pds::Fp(10.0),

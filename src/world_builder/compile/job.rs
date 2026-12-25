@@ -5,7 +5,7 @@
 //! record change it *plans* (diff the per-placement fingerprints
 //! against [`CompiledWorld`], despawn the stale units, queue the
 //! changed indices) and then *executes* the queue a few milliseconds
-//! per frame ([`SLICE_BUDGET`]), resuming mid-scatter / mid-grid via
+//! per frame ([`slice_budget`]), resuming mid-scatter / mid-grid via
 //! [`UnitCursor`]. Two properties fall out of that split:
 //!
 //! - **Incrementality** - an edit that touches one generator rebuilds
@@ -27,14 +27,36 @@ use bevy::prelude::*;
 use rand_chacha::ChaCha8Rng;
 
 use crate::pds::{Placement, RoomRecord};
+use crate::state::{AppState, TravelPhase};
 
-/// Per-frame wall-clock budget for the executor. ~5 ms leaves room for
-/// the rest of the frame at 30 FPS even on the single-threaded wasm
-/// build, while a typical seeded room still compiles in a handful of
-/// frames. The budget bounds *slices*, not units: a single placement
-/// whose blueprint is one enormous derivation (first uncached L-system
-/// bake) remains atomic and can overshoot.
+/// Per-frame wall-clock budget for the executor while somebody plays. ~5 ms
+/// leaves room for the rest of the frame at 30 FPS even on the
+/// single-threaded wasm build, while a typical seeded room still compiles in
+/// a handful of frames. The budget bounds *slices*, not units: a single
+/// placement whose blueprint is one enormous derivation (first uncached
+/// L-system bake) remains atomic and can overshoot.
 pub(super) const SLICE_BUDGET: Duration = Duration::from_millis(5);
+
+/// [`SLICE_BUDGET`] while the player is held and only waits: behind the
+/// loading page, or behind a journey's veil (#2066). At 5 ms the page spent
+/// most of each frame on everything but the world: hypha's 3 s of building
+/// were spread over 180 frames. 50 ms still lets the page count its seconds
+/// and answer its button about twenty times a second.
+pub(super) const WAITING_SLICE_BUDGET: Duration = Duration::from_millis(50);
+
+/// The budget for a frame in `state`, with a journey in `phase` if any.
+///
+/// The login page keeps the short slice: there the world is a backdrop to a
+/// form somebody types into. So does a journey still fetching: the player
+/// looks at the world they are in, and nothing is being built.
+pub(super) fn slice_budget(state: Option<&AppState>, phase: Option<TravelPhase>) -> Duration {
+    let held = matches!(phase, Some(TravelPhase::Building | TravelPhase::Rebuilding));
+    if held || state == Some(&AppState::Loading) {
+        WAITING_SLICE_BUDGET
+    } else {
+        SLICE_BUDGET
+    }
+}
 
 /// What one placement compiled to, as far as the planner cares: the
 /// fingerprint it was built from and the anchor entity that roots its
@@ -606,9 +628,32 @@ mod tests {
     //! The fingerprint is the planner's entire decision input, so it
     //! carries the unit coverage; the executor's ECS flow is exercised
     //! by the existing integration suite plus manual smoke tests.
-    use super::{ActiveJob, CompileJob, FingerprintPass, QueuedUnit, unit_fingerprint};
+    use super::{
+        ActiveJob, CompileJob, FingerprintPass, QueuedUnit, SLICE_BUDGET, WAITING_SLICE_BUDGET,
+        slice_budget, unit_fingerprint,
+    };
     use crate::pds::{Fp, RoomRecord};
+    use crate::state::{AppState, TravelPhase};
     use std::collections::VecDeque;
+
+    /// #2066. A long slice only where nobody can act: behind the loading page
+    /// and behind a journey's veil. The login page's backdrop, a journey still
+    /// fetching, an edit in play and an embedder without states keep the short
+    /// one, which is what keeps typing and walking smooth.
+    #[test]
+    fn a_slice_is_long_only_while_the_player_waits() {
+        for state in [None, Some(AppState::Login), Some(AppState::InGame)] {
+            for phase in [None, Some(TravelPhase::Fetching)] {
+                assert_eq!(slice_budget(state.as_ref(), phase), SLICE_BUDGET);
+            }
+        }
+        let loading = slice_budget(Some(&AppState::Loading), None);
+        assert_eq!(loading, WAITING_SLICE_BUDGET);
+        for phase in [TravelPhase::Building, TravelPhase::Rebuilding] {
+            let held = slice_budget(Some(&AppState::InGame), Some(phase));
+            assert_eq!(held, WAITING_SLICE_BUDGET);
+        }
+    }
 
     /// #1230 f281. The loading screen's longest and least legible phase was
     /// a numberless spinner under a warning that it "may pause a few

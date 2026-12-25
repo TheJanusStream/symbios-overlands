@@ -548,6 +548,7 @@ pub(crate) fn setup_preview(
         .spawn((
             Camera3d::default(),
             crate::camera::TONEMAPPING,
+            crate::camera::direct_draws(),
             PreviewCamera,
             // Deliberately NO egui context. bevy_egui's automatic pick is
             // off (#1317, `crate::camera::egui_global_settings`), so a

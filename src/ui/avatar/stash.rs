@@ -523,7 +523,7 @@ mod tests {
                         &session,
                         &refresh,
                         record.clone(),
-                        Vec::new(),
+                        None,
                         0.0,
                     );
                 },
@@ -532,7 +532,7 @@ mod tests {
         let world = app.world_mut();
         let mut tasks = world.query::<&mut super::super::PublishAvatarTask>();
         for mut task in tasks.iter_mut(world) {
-            task.task = bevy::tasks::IoTaskPool::get().spawn(async { Ok(()) });
+            task.task = bevy::tasks::IoTaskPool::get().spawn(async { Ok(Default::default()) });
         }
         for _ in 0..2_000 {
             app.update();

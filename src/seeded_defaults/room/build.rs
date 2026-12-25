@@ -1339,6 +1339,7 @@ pub(crate) fn build_room_planned(
             }),
         )),
         opaque_refs: std::collections::BTreeMap::new(),
+        saved: Default::default(),
     };
     // The world as every peer reads it back once it is saved (#1704):
     // every float on the wire's 1/10 000 grid. Built off it, the seed's

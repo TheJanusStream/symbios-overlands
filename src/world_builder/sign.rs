@@ -118,7 +118,7 @@ fn build_sign_mesh(size: &Fp2) -> Mesh {
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
     mesh.insert_indices(indices);
-    let _ = mesh.generate_tangents();
+    super::tangents::generate(&mut mesh);
     mesh
 }
 

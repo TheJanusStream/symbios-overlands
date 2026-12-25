@@ -70,9 +70,14 @@ pub use world::{WorldHead, WorldItem, WorldSummary};
 
 use super::generator::Generator;
 use super::sanitize::sanitize_generator;
+use super::save_guard::{
+    ACCOUNT_BUSY, ChangedElsewhere, Committer, MAX_SWAP_ATTEMPTS, NewerCopy, SaveOutcome,
+    SavedMark, THIS_BUILD, WRITTEN_BY, lost_fields, may_hold_newer_fields, print_of, sign,
+};
 use super::types::TransformData;
 use super::xrpc::{
-    FetchError, RepoWrite, XrpcError, decode_record_json, resolve_pds, resolve_pds_outcome,
+    FetchError, RepoWrite, WriteRefusal, XrpcError, decode_record_json, resolve_pds,
+    resolve_pds_outcome,
 };
 use super::{INVENTORY_COLLECTION, INVENTORY_ITEM_COLLECTION};
 use bevy::prelude::*;
@@ -109,6 +114,12 @@ pub struct InventoryRecord {
     /// a world's contents.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub worlds: HashMap<String, WorldItem>,
+    /// What this session tried to write since the stash was last known to be
+    /// as `stored` says (#2068). Unlike a world's or an avatar's mark it
+    /// names no version: every item is a record of its own, and a save
+    /// compares each with the listing it plans from. Never on the wire.
+    #[serde(skip)]
+    pub saved: SavedMark,
 }
 
 /// How an inventory item is worn (#1096): the socket it lands on, the
@@ -181,6 +192,7 @@ impl Default for InventoryRecord {
             wear: HashMap::new(),
             avatars: HashMap::new(),
             worlds: HashMap::new(),
+            saved: SavedMark::default(),
         }
     }
 }
@@ -400,6 +412,33 @@ impl InventoryRecord {
         self.generators.remove(name).is_some()
             | self.avatars.remove(name).is_some()
             | self.worlds.remove(name).is_some()
+    }
+
+    /// Take `from`'s item `name` over whatever holds the name here, of any
+    /// kind; nothing when `from` has none.
+    pub fn adopt(&mut self, from: &Self, name: &str) {
+        if !from.has_name(name) {
+            return;
+        }
+        self.remove_item(name);
+        let name = name.to_owned();
+        if let Some(generator) = from.generators.get(&name) {
+            let wear = from.wear.get(&name).cloned();
+            self.put_item(name, generator.clone(), wear);
+        } else if let Some(avatar) = from.avatars.get(&name) {
+            self.put_avatar(name, avatar.clone());
+        } else if let Some(world) = from.worlds.get(&name) {
+            self.put_world(name, world.clone());
+        }
+    }
+
+    /// Whether `name`'s item is the same in both, or absent from both.
+    pub fn same_at(&self, other: &Self, name: &str) -> bool {
+        match (self.has_name(name), other.has_name(name)) {
+            (true, true) => same_item(self, name, other, name),
+            (false, false) => true,
+            _ => false,
+        }
     }
 
     /// Rename an item of any kind, carrying its wear metadata across. A
@@ -801,11 +840,67 @@ pub(crate) struct HeldItems {
     /// evidence that a record is ABSENT; past a truncated one the plan
     /// falls back to `stored` for the keys it did not see.
     complete: bool,
+    /// The fingerprint of every listed record, by rkey - only while a save
+    /// of this session's is unaccounted for ([`Watch::prints`]).
+    prints: HashMap<String, u64>,
+    /// What a newer build put into the items this save would write over.
+    newer: Option<NewerCopy>,
+}
+
+/// What a save's listing walk looks out for beside the items themselves
+/// (#2068). Both cost a pass over each record's JSON, which is let go with
+/// the page it came on, so both are asked for before the walk.
+#[derive(Default)]
+struct Watch {
+    /// Fingerprint every record: this session tried a save it has no answer
+    /// to, and has to know its own writes again.
+    prints: bool,
+    /// The keys this save may write over, whose fields a newer build added
+    /// are to be named.
+    written_over: HashSet<String>,
+}
+
+impl Watch {
+    fn of(live: &InventoryRecord, stored: &InventoryRecord) -> Self {
+        Self {
+            prints: stored.saved.has_tried(),
+            written_over: if stored.saved.accepts_loss() {
+                HashSet::new()
+            } else {
+                stored
+                    .names()
+                    .filter(|name| live.has_name(name) && !stored.same_at(live, name))
+                    .map(|name| item_rkey(name))
+                    .collect()
+            },
+        }
+    }
 }
 
 impl HeldItems {
-    /// Fold one listed record, at `rkey`, in.
-    fn fold(&mut self, rkey: &str, value: serde_json::Value) {
+    /// Fold one listed record, at `rkey`, in, looking out for what `watch`
+    /// asks.
+    fn fold(&mut self, rkey: &str, value: serde_json::Value, watch: &Watch) {
+        if watch.prints {
+            self.prints.insert(rkey.to_owned(), print_of(&value));
+        }
+        if watch.written_over.contains(rkey) {
+            let signed_by = value.get(WRITTEN_BY).and_then(serde_json::Value::as_str);
+            if may_hold_newer_fields(signed_by) {
+                let mut fields = Vec::new();
+                let name = value["name"].as_str().unwrap_or("an item");
+                lost_fields::<InventoryItemRecord>(&value, &format!("\"{name}\""), &mut fields);
+                if !fields.is_empty() {
+                    self.newer
+                        .get_or_insert_with(|| NewerCopy {
+                            version: signed_by.unwrap_or_default().to_owned(),
+                            fields: Vec::new(),
+                        })
+                        .fields
+                        .extend(fields);
+                }
+            }
+        }
         let name = fold_listed_item(value, &mut self.items).filter(|name| item_rkey(name) == rkey);
         self.at.insert(rkey.to_owned(), name);
     }
@@ -892,6 +987,75 @@ fn item_record(stash: &InventoryRecord, name: &str) -> Option<InventoryItemRecor
 /// dirty test, which the plan falls back on past a truncated listing.
 fn unchanged_from_stored(live: &InventoryRecord, stored: &InventoryRecord, name: &str) -> bool {
     stored.has_name(name) && same_item(live, name, stored, name)
+}
+
+/// Which items another session changed since this one loaded them (#2068),
+/// sorted by name.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct ChangedItems {
+    /// Changed there and untouched here: theirs stands, unasked - this
+    /// session has nothing of its own to say about them.
+    adopt: Vec<String>,
+    /// Changed there AND edited, added or deleted here: one of the two would
+    /// be lost, which is a person's to decide.
+    contested: Vec<String>,
+}
+
+/// Compare what the data server holds with `stored`, item by item. An item
+/// the stash loaded and nobody touched is as `stored` has it; one that holds
+/// what `live` does needs nothing; one this session tried to write is its
+/// own, landed under a lost answer (#1845). What is left, another session
+/// wrote. An item gone from the server is not counted: writing it again
+/// brings something back, which loses nobody's work.
+fn changed_items(
+    live: &InventoryRecord,
+    stored: &InventoryRecord,
+    held: &HeldItems,
+) -> ChangedItems {
+    let mut changed = ChangedItems::default();
+    let deleted = stored.names().filter(|name| !live.has_name(name));
+    for name in live.names().chain(deleted) {
+        let Some(Some(theirs)) = held.at_name(name) else {
+            continue;
+        };
+        let as_in = |stash: &InventoryRecord| {
+            stash.has_name(name)
+                && (same_item(stash, name, &held.items, theirs)
+                    || same_as_written(stash, name, &held.items, theirs))
+        };
+        let own_write = held
+            .prints
+            .get(&item_rkey(name))
+            .is_some_and(|print| stored.saved.tried(*print));
+        if own_write || as_in(stored) || as_in(live) {
+            continue;
+        }
+        if unchanged_from_stored(live, stored, name) {
+            changed.adopt.push(name.clone());
+        } else {
+            changed.contested.push(name.clone());
+        }
+    }
+    changed.adopt.sort();
+    changed.contested.sort();
+    changed
+}
+
+/// The fingerprints of what a save of `live` over `stored` may write, for
+/// one whose answer never came ([`SavedMark::note_attempt`]).
+pub fn attempt_prints(live: &InventoryRecord, stored: &InventoryRecord) -> Vec<u64> {
+    live.names()
+        .filter(|name| !unchanged_from_stored(live, stored, name))
+        .filter_map(|name| signed_item(&item_record(live, name)?).ok())
+        .map(|value| print_of(&value))
+        .collect()
+}
+
+/// `item` as a save writes it, signed with this build (#2068).
+fn signed_item(item: &InventoryItemRecord) -> Result<serde_json::Value, String> {
+    let mut value = serde_json::to_value(item).map_err(|e| format!("serialize: {e}"))?;
+    sign(&mut value);
+    Ok(value)
 }
 
 /// What a save does with one live item.
@@ -1014,7 +1178,7 @@ fn plan_item_writes(
             continue;
         };
         super::record_size::preflight(&item, &format!("inventory item \"{name}\""))?;
-        let value = serde_json::to_value(&item).map_err(|e| format!("serialize: {e}"))?;
+        let value = signed_item(&item)?;
         let write = if verb == ItemWrite::Update {
             RepoWrite::Update {
                 collection: INVENTORY_ITEM_COLLECTION.into(),
@@ -1081,11 +1245,25 @@ fn plan_item_writes(
         });
     }
 
-    writes.extend(world::plan_part_deletes(
-        &live.worlds,
-        &stored_worlds,
-        existing_parts,
-    ));
+    // A part is addressed by its content, so a world item another session
+    // saved - the same world renamed, or saved once more with a change - can
+    // name parts of the one deleted here (#2068). What any item left on the
+    // data server names stays; past a truncated listing nobody can say, and
+    // an orphan is the cheaper mistake.
+    let left_there: HashSet<&str> = held
+        .items
+        .worlds
+        .iter()
+        .filter(|(name, _)| !live.has_name(name) && !stored.has_name(name))
+        .flat_map(|(_, item)| item.head().parts.iter().map(String::as_str))
+        .collect();
+    if held.complete {
+        writes.extend(
+            world::plan_part_deletes(&live.worlds, &stored_worlds, existing_parts)
+                .into_iter()
+                .filter(|write| !left_there.contains(write.key().1)),
+        );
+    }
     Ok(writes)
 }
 
@@ -1118,6 +1296,7 @@ fn held_as_stored(stored: &InventoryRecord) -> HeldItems {
             .map(|name| (item_rkey(name), Some(name.clone())))
             .collect(),
         complete: true,
+        ..Default::default()
     }
 }
 
@@ -1177,6 +1356,7 @@ async fn list_held_items(
     client: &reqwest::Client,
     pds: &str,
     did: &str,
+    watch: &Watch,
 ) -> Result<HeldItems, String> {
     use crate::config::http::{run_or, timed_out};
     let mut held = HeldItems::default();
@@ -1197,7 +1377,7 @@ async fn list_held_items(
             // at://did/collection/rkey - the rkey is the last path segment.
             let rkey = listed.uri.rsplit('/').next().unwrap_or_default().to_owned();
             if !rkey.is_empty() {
-                held.fold(&rkey, listed.value);
+                held.fold(&rkey, listed.value, watch);
             }
         }
         cursor = page.cursor;
@@ -1213,8 +1393,24 @@ async fn list_held_items(
     Ok(held)
 }
 
+/// What one save has to do, or why it may not go yet ([`plan_save`]).
+#[derive(Debug)]
+enum SavePlan {
+    /// These writes; and the items another session changed that this one
+    /// left alone, to be taken up once they land.
+    Write {
+        writes: Vec<RepoWrite>,
+        adopted: Option<Box<InventoryRecord>>,
+    },
+    /// Items changed here and in another session: theirs.
+    Contested(Box<InventoryRecord>),
+    /// Items this save would write over hold a newer build's fields.
+    Newer(NewerCopy),
+}
+
 /// The writes a save of `live` over `stored` makes against `did`'s data
-/// server at `pds`: the item collection read ([`list_held_items`]), the
+/// server at `pds`: the item collection read ([`list_held_items`]) and
+/// compared with what this session loaded ([`changed_items`], #2068), the
 /// parts it may write or delete probed ([`world::probe_parts`]), then
 /// [`plan_item_writes`] from the answers.
 async fn plan_save(
@@ -1224,12 +1420,35 @@ async fn plan_save(
     live: &InventoryRecord,
     stored: &InventoryRecord,
     legacy_present: bool,
-) -> Result<Vec<RepoWrite>, String> {
-    let held = list_held_items(client, pds, did).await?;
-    let stored_worlds = worlds_as_planned(live, stored, &held);
+) -> Result<SavePlan, String> {
+    let held = list_held_items(client, pds, did, &Watch::of(live, stored)).await?;
+    let changed = changed_items(live, stored, &held);
+    let theirs = |names: &[String]| {
+        let mut theirs = InventoryRecord::default();
+        for name in names {
+            theirs.adopt(&held.items, name);
+        }
+        theirs
+    };
+    if !changed.contested.is_empty() {
+        return Ok(SavePlan::Contested(Box::new(theirs(&changed.contested))));
+    }
+    if let Some(newer) = held.newer {
+        return Ok(SavePlan::Newer(newer));
+    }
+    // An adopted item is as the server has it, so the plan leaves it alone.
+    let adopted = (!changed.adopt.is_empty()).then(|| Box::new(theirs(&changed.adopt)));
+    let mut live = std::borrow::Cow::Borrowed(live);
+    if let Some(adopted) = &adopted {
+        for name in &changed.adopt {
+            live.to_mut().adopt(adopted, name);
+        }
+    }
+    let stored_worlds = worlds_as_planned(&live, stored, &held);
     let parts = world::parts_to_probe(&live.worlds, &stored_worlds);
     let existing_parts = world::probe_parts(client, pds, did, &parts).await?;
-    plan_item_writes(live, stored, legacy_present, &existing_parts, &held)
+    let writes = plan_item_writes(&live, stored, legacy_present, &existing_parts, &held)?;
+    Ok(SavePlan::Write { writes, adopted })
 }
 
 /// Publish the live stash to the signed-in user's PDS as per-item records
@@ -1271,13 +1490,20 @@ async fn plan_save(
 /// ([`world::fetch_parts`]): one bound over the whole would fail a full
 /// stash's listing or a world of a few megabytes on a slow uplink every
 /// time. How long the caller waits for the whole is [`SaveBound`].
+///
+/// An item another session changed since this one loaded it is not written
+/// over (#2068): untouched here it is left as it is and handed back
+/// (`adopted`); changed here too, nothing is written and the outcome names
+/// those items ([`SaveOutcome::Changed`]). Every batch goes out on top of the
+/// commit the listing was read after, so a save landing in between makes the
+/// data server refuse it and this one read and plan again.
 pub async fn publish_inventory_record(
     client: &reqwest::Client,
     session: &AtprotoSession,
     refresh: &crate::oauth::OauthRefreshCtx,
     live: &InventoryRecord,
     stored: &InventoryRecord,
-) -> Result<(), String> {
+) -> Result<SaveOutcome<InventoryRecord>, String> {
     if let Some(reason) = world::world_grant_refusal(
         &live.worlds,
         &stored.worlds,
@@ -1290,40 +1516,70 @@ pub async fn publish_inventory_record(
         .await
         .ok_or_else(|| "Failed to resolve PDS".to_string())?;
 
-    // The monolith's presence is checked per save rather than tracked as
-    // session state: one public getRecord round-trip buys migration that
-    // cannot go stale (e.g. a second device already migrated).
-    let legacy_present = run_or(
-        fetch_legacy_inventory_record(client, &pds, &session.did),
-        Err(FetchError::Network(timed_out(
-            "Checking for your old inventory",
-        ))),
-    )
-    .await
-    // `Display`, whole: this is the owner's own record, and `Debug`
-    // leaves a decoder's message out (#1432).
-    .map_err(|e| format!("legacy inventory check failed: {e}"))?
-    .is_some();
-
-    let writes = plan_save(client, &pds, &session.did, live, stored, legacy_present).await?;
-    if writes.is_empty() {
-        return Ok(());
-    }
-    let batches = super::xrpc::chunk_writes(writes)?;
-    let count = batches.len();
-    for (index, batch) in batches.into_iter().enumerate() {
-        let what = if count == 1 {
-            String::from("Saving your inventory")
-        } else {
-            format!("Saving your inventory (request {} of {count})", index + 1)
-        };
-        run_or(
-            super::xrpc::apply_writes(&pds, session, refresh, batch),
-            Err(timed_out(&what)),
+    for _ in 0..MAX_SWAP_ATTEMPTS {
+        // Where the account stands, BEFORE anything the plan is made from.
+        let mut round = run_or(
+            Committer::begin(client, &pds, session, refresh),
+            Err(timed_out("Saving your inventory")),
         )
         .await?;
+        // The monolith's presence is checked per save rather than tracked as
+        // session state: one public getRecord round-trip buys migration that
+        // cannot go stale (e.g. a second device already migrated).
+        let legacy_present = run_or(
+            fetch_legacy_inventory_record(client, &pds, &session.did),
+            Err(FetchError::Network(timed_out(
+                "Checking for your old inventory",
+            ))),
+        )
+        .await
+        // `Display`, whole: this is the owner's own record, and `Debug`
+        // leaves a decoder's message out (#1432).
+        .map_err(|e| format!("legacy inventory check failed: {e}"))?
+        .is_some();
+
+        let plan = plan_save(client, &pds, &session.did, live, stored, legacy_present).await?;
+        let (writes, adopted) = match plan {
+            SavePlan::Write { writes, adopted } => (writes, adopted),
+            SavePlan::Contested(theirs) => {
+                return Ok(SaveOutcome::Changed(Box::new(ChangedElsewhere {
+                    mark: stored.saved.clone(),
+                    theirs: Ok(*theirs),
+                })));
+            }
+            SavePlan::Newer(newer) => return Ok(SaveOutcome::Newer(newer)),
+        };
+        let batches = super::xrpc::chunk_writes(writes)?;
+        let count = batches.len();
+        let mut swapped = false;
+        for (index, batch) in batches.into_iter().enumerate() {
+            let what = if count == 1 {
+                String::from("Saving your inventory")
+            } else {
+                format!("Saving your inventory (request {} of {count})", index + 1)
+            };
+            match run_or(
+                round.commit(batch),
+                Err(WriteRefusal::Failed(timed_out(&what))),
+            )
+            .await
+            {
+                Ok(()) => {}
+                Err(WriteRefusal::Swapped) => {
+                    swapped = true;
+                    break;
+                }
+                Err(WriteRefusal::Failed(reason)) => return Err(reason),
+            }
+        }
+        if !swapped {
+            return Ok(SaveOutcome::Landed {
+                mark: SavedMark::default(),
+                adopted,
+            });
+        }
     }
-    Ok(())
+    Err(ACCOUNT_BUSY.into())
 }
 
 /// How long a save of `live` over `stored` may take, as its task is
@@ -1363,7 +1619,8 @@ fn update_wrapper_bytes() -> usize {
     RepoWrite::Update {
         collection: INVENTORY_ITEM_COLLECTION.into(),
         rkey: "0".repeat(16),
-        value: serde_json::Value::Null,
+        // The signature a save adds to the measured record (#2068).
+        value: serde_json::json!({ WRITTEN_BY: THIS_BUILD }),
     }
     .wire_bytes()
 }
@@ -1371,8 +1628,8 @@ fn update_wrapper_bytes() -> usize {
 impl SaveBound {
     /// The bound a save of `live` over `stored` runs under, estimated
     /// before it is spawned - an upper bound on its calls whatever the data
-    /// server turns out to hold: the data server's resolution and the
-    /// legacy check, every page the listing may read, every probe window
+    /// server turns out to hold: the data server's resolution, the account's
+    /// latest commit (#2068) and the legacy check, every page the listing may read, every probe window
     /// for the parts it may need or delete, and every batch the plan can
     /// need with EVERY live item written (the listing may find any of them
     /// missing or different), every part a live head names that this
@@ -1420,7 +1677,7 @@ impl SaveBound {
         let cut = writes / super::xrpc::MAX_APPLY_WRITES
             + 2 * bytes.div_ceil(super::xrpc::MAX_APPLY_WRITES_BYTES)
             + 1;
-        Self(2 + pages + probes + part_creates + cut.min(writes))
+        Self(3 + pages + probes + part_creates + cut.min(writes))
     }
 
     /// How long the poll waits for the save before declaring it dead: the
@@ -1604,7 +1861,7 @@ mod tests {
                 RepoWrite::Update {
                     collection: INVENTORY_ITEM_COLLECTION.into(),
                     rkey: item_rkey("b_changed"),
-                    value: serde_json::to_value(InventoryItemRecord::new(
+                    value: signed_item(&InventoryItemRecord::new(
                         "b_changed",
                         &live.generators["b_changed"],
                         None
@@ -1614,7 +1871,7 @@ mod tests {
                 RepoWrite::Create {
                     collection: INVENTORY_ITEM_COLLECTION.into(),
                     rkey: item_rkey("c_new"),
-                    value: serde_json::to_value(InventoryItemRecord::new(
+                    value: signed_item(&InventoryItemRecord::new(
                         "c_new",
                         &live.generators["c_new"],
                         None
@@ -1974,6 +2231,11 @@ pub(crate) mod avatar_item_tests {
 
     fn value_of(record: &InventoryItemRecord) -> serde_json::Value {
         serde_json::to_value(record).expect("serializes")
+    }
+
+    /// `record` as a save writes it: signed (#2068).
+    fn written(record: &InventoryItemRecord) -> serde_json::Value {
+        signed_item(record).expect("serializes")
     }
 
     /// A generator item's wire bytes did not move when `generator` became
@@ -2491,7 +2753,7 @@ pub(crate) mod avatar_item_tests {
 
         let writes = plan_trusting_stored(&live, &stored, false, &HashSet::new()).expect("plans");
         let avatar_value =
-            |name: &str| value_of(&InventoryItemRecord::for_avatar(name, &live.avatars[name]));
+            |name: &str| written(&InventoryItemRecord::for_avatar(name, &live.avatars[name]));
         assert_eq!(
             writes,
             vec![
@@ -2557,6 +2819,11 @@ mod world_item_tests {
 
     fn value_of(record: &InventoryItemRecord) -> serde_json::Value {
         serde_json::to_value(record).expect("serializes")
+    }
+
+    /// `record` as a save writes it: signed (#2068).
+    fn written(record: &InventoryItemRecord) -> serde_json::Value {
+        signed_item(record).expect("serializes")
     }
 
     fn part_create(data: &str) -> RepoWrite {
@@ -2686,7 +2953,7 @@ mod world_item_tests {
                 RepoWrite::Create {
                     collection: INVENTORY_ITEM_COLLECTION.into(),
                     rkey: item_rkey("a_new"),
-                    value: value_of(&InventoryItemRecord::new(
+                    value: written(&InventoryItemRecord::new(
                         "a_new",
                         &Generator::default_cuboid(),
                         None
@@ -2695,7 +2962,7 @@ mod world_item_tests {
                 RepoWrite::Update {
                     collection: INVENTORY_ITEM_COLLECTION.into(),
                     rkey: item_rkey("b_world"),
-                    value: head_value("b_world", &new),
+                    value: written(&InventoryItemRecord::for_world("b_world", new.head())),
                 },
                 RepoWrite::Delete {
                     collection: INVENTORY_ITEM_COLLECTION.into(),
@@ -2772,7 +3039,10 @@ mod world_item_tests {
                     RepoWrite::Create {
                         collection: INVENTORY_ITEM_COLLECTION.into(),
                         rkey: item_rkey("cottage"),
-                        value: head_value("cottage", &live.worlds["cottage"]),
+                        value: written(&InventoryItemRecord::for_world(
+                            "cottage",
+                            live.worlds["cottage"].head()
+                        )),
                     },
                     RepoWrite::Delete {
                         collection: INVENTORY_ITEM_COLLECTION.into(),
@@ -2924,10 +3194,10 @@ mod world_item_tests {
         let client = reqwest::Client::new();
         let save = publish_inventory_record(&client, &session, &refresh, &live, &stored);
         let answer = futures_lite::future::block_on(save);
-        assert_eq!(answer, Err(String::from("Failed to resolve PDS")));
+        assert_eq!(answer.err().as_deref(), Some("Failed to resolve PDS"));
         let save = publish_inventory_record(&client, &session, &refresh, &live, &stored);
         let answer = crate::config::http::block_on(save);
-        assert_eq!(answer, Err(String::from("Failed to resolve PDS")));
+        assert_eq!(answer.err().as_deref(), Some("Failed to resolve PDS"));
     }
 
     /// Every save is bounded per request (#1845), its deadline grown by a
@@ -2943,11 +3213,11 @@ mod world_item_tests {
         stored.put_item(String::from("lamp"), Generator::default_cuboid(), None);
         let mut live = stored.clone();
         live.put_item(String::from("bench"), Generator::default_cuboid(), None);
-        // 2 + the listing's pages + no probes + (two small item writes and
+        // 3 + the listing's pages + no probes + (two small item writes and
         // the legacy delete: 0 full by count, 2 by bytes, + 1).
         assert_eq!(
             SaveBound::of(&live, &stored, measure_publish_and_total(&live).1),
-            SaveBound(2 + PAGES + 3)
+            SaveBound(3 + PAGES + 3)
         );
         assert_eq!(SaveBound(0).deadline(), PUBLISH_TASK_DEADLINE);
 
@@ -2956,17 +3226,17 @@ mod world_item_tests {
         live.put_world(String::from("home"), WorldItem::of_text(&text, BUDGET));
         assert_eq!(live.worlds["home"].head().parts.len(), 40);
         let bound = SaveBound::of(&live, &stored, measure_publish_and_total(&live).1);
-        assert_eq!(bound, SaveBound(2 + PAGES + 10 + 40 + 3));
+        assert_eq!(bound, SaveBound(3 + PAGES + 10 + 40 + 3));
         assert_eq!(
             bound.deadline(),
-            PUBLISH_TASK_DEADLINE + REQUEST_TIMEOUT * u32::try_from(2 + PAGES + 53).unwrap(),
+            PUBLISH_TASK_DEADLINE + REQUEST_TIMEOUT * u32::try_from(3 + PAGES + 53).unwrap(),
             "it grows with the requests"
         );
 
         // Deleting it probes its 40 parts and deletes them with the two
         // removed names' records: 43 small deletes and the lamp's write.
         let bound = SaveBound::of(&stored, &live, measure_publish_and_total(&stored).1);
-        assert_eq!(bound, SaveBound(2 + PAGES + 10 + 3));
+        assert_eq!(bound, SaveBound(3 + PAGES + 10 + 3));
     }
 
     /// A world whose contents this session no longer holds cannot have its
@@ -3043,7 +3313,7 @@ mod world_item_tests {
             &with_world,
             &empty,
         ));
-        assert_eq!(answer, Err(String::from(world::SIGN_IN_AGAIN)));
+        assert_eq!(answer.err().as_deref(), Some(world::SIGN_IN_AGAIN));
     }
 
     /// One namespace and one cap (#1839): a world's name is taken for every
@@ -3256,7 +3526,10 @@ mod retry_tests {
             .timeout(std::time::Duration::from_secs(10))
             .build()
             .expect("client");
-        crate::config::http::block_on(plan_save(&client, pds, DID, live, stored, false))
+        match crate::config::http::block_on(plan_save(&client, pds, DID, live, stored, false))? {
+            SavePlan::Write { writes, .. } => Ok(writes),
+            held_back => panic!("nothing else saved here: {held_back:?}"),
+        }
     }
 
     /// What a stash puts on the data server: every item's record, and every
@@ -3425,7 +3698,7 @@ mod retry_tests {
     /// write it, or the next login shows the change the owner reverted.
     #[test]
     fn a_revert_over_a_lost_edit_is_written() {
-        let stored = stash_of(&["x"]);
+        let mut stored = stash_of(&["x"]);
         let (held, _, pds) = stand_in(&stored);
         let mut edited = stored.clone();
         edited
@@ -3436,6 +3709,10 @@ mod retry_tests {
             .translation
             .0[1] = 3.0;
         commit_all(&held, plan(&pds, &edited, &stored).expect("plans")).expect("lands");
+        // What the caller notes when no answer comes (#2068), or the edit
+        // would read as another session's.
+        let tried = attempt_prints(&edited, &stored);
+        stored.saved.note_attempt(tried);
 
         let writes = plan(&pds, &stored, &stored).expect("plans");
         assert!(
@@ -3446,7 +3723,7 @@ mod retry_tests {
         assert_eq!(
             held.lock().expect("unpoisoned")
                 [&(INVENTORY_ITEM_COLLECTION.to_owned(), item_rkey("x"))],
-            records_of(&stored)[&(INVENTORY_ITEM_COLLECTION.to_owned(), item_rkey("x"))]
+            signed_item(&item_record(&stored, "x").expect("an item")).expect("serialises")
         );
     }
 
@@ -3575,8 +3852,8 @@ mod retry_tests {
             held.extend(orphan);
         }
         let mut listed = HeldItems::default();
-        listed.fold(&item_rkey("replaced"), newer.clone());
-        listed.fold(&item_rkey("both"), both.clone());
+        listed.fold(&item_rkey("replaced"), newer.clone(), &Watch::default());
+        listed.fold(&item_rkey("both"), both.clone(), &Watch::default());
         listed.settle();
         assert_eq!(listed.at_name("replaced"), Some(None), "never shown");
         assert_eq!(listed.at_name("both"), Some(None), "never shown");

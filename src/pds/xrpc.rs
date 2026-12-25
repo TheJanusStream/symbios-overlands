@@ -511,7 +511,7 @@ fn cached_pds(did: &str) -> Option<String> {
     PDS_CACHE.lock().ok()?.get(did)
 }
 
-fn remember_pds(did: &str, endpoint: &str) {
+pub(crate) fn remember_pds(did: &str, endpoint: &str) {
     // Same degrade-on-poison: a resolution we fail to remember costs one
     // repeated request, where a panic costs the session.
     if let Ok(mut cache) = PDS_CACHE.lock() {
@@ -940,27 +940,82 @@ pub(crate) async fn record_exists(
 /// lands or none do, so multi-record layouts (inventory items, later the
 /// room manifest + children of Stage 3) can never be observed torn by a
 /// crash or a mid-batch rejection.
+///
+/// Unguarded: only for a write that means to replace whatever is there, as
+/// the recovery banner's reset does. A save goes through
+/// [`super::save_guard::Committer`] (#2068).
 pub(crate) async fn apply_writes(
     pds: &str,
     session: &bevy_symbios_multiuser::auth::AtprotoSession,
     refresh: &crate::oauth::OauthRefreshCtx,
     writes: Vec<RepoWrite>,
 ) -> Result<(), String> {
+    apply_writes_on(pds, session, refresh, writes, None)
+        .await
+        .map(|_| ())
+        .map_err(|refused| match refused {
+            // Not asked for, so not answerable; said rather than assumed.
+            WriteRefusal::Swapped => String::from("applyWrites failed: the account moved on"),
+            WriteRefusal::Failed(reason) => reason,
+        })
+}
+
+/// Why a guarded batch did not land.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum WriteRefusal {
+    /// The account is no longer at the commit the batch was planned on
+    /// (#2068): something else wrote to it in between, and nothing of this
+    /// batch landed.
+    Swapped,
+    /// Anything else, in the words a failed save is reported in.
+    Failed(String),
+}
+
+impl From<String> for WriteRefusal {
+    fn from(reason: String) -> Self {
+        Self::Failed(reason)
+    }
+}
+
+/// What `applyWrites` answers a batch that landed: the commit it made. An
+/// optional field of the lexicon, and absent from a batch that changed
+/// nothing.
+#[derive(Deserialize)]
+struct ApplyWritesAnswer {
+    #[serde(default)]
+    commit: Option<MadeCommit>,
+}
+
+#[derive(Deserialize)]
+struct MadeCommit {
+    cid: String,
+}
+
+/// [`apply_writes`] on top of the commit `swap` (#2068): the data server
+/// refuses the batch whole when the account has moved on from it. Answers
+/// the commit the batch made, where the server names it.
+pub(crate) async fn apply_writes_on(
+    pds: &str,
+    session: &bevy_symbios_multiuser::auth::AtprotoSession,
+    refresh: &crate::oauth::OauthRefreshCtx,
+    writes: Vec<RepoWrite>,
+    swap: Option<&str>,
+) -> Result<Option<String>, WriteRefusal> {
     if writes.len() > MAX_APPLY_WRITES {
-        return Err(format!(
+        return Err(WriteRefusal::Failed(format!(
             "applyWrites batch of {} exceeds the {MAX_APPLY_WRITES}-write commit cap - split the batch",
             writes.len()
-        ));
+        )));
     }
     // The byte twin of the count cap (#1115). Refused here so the caller
     // hears which limit it hit, rather than a bare 413 from the PDS.
     let batch_bytes: usize = writes.iter().map(RepoWrite::wire_bytes).sum();
     if batch_bytes > MAX_APPLY_WRITES_BYTES {
-        return Err(format!(
+        return Err(WriteRefusal::Failed(format!(
             "applyWrites batch is {} - past the {} request-body budget; split the batch",
             crate::pds::record_size::human_bytes(batch_bytes),
             crate::pds::record_size::human_bytes(MAX_APPLY_WRITES_BYTES),
-        ));
+        )));
     }
     // Every publish path in the app funnels through here, so this is the one
     // place a contradictory batch can be caught before it becomes a 500 the
@@ -986,18 +1041,39 @@ pub(crate) async fn apply_writes(
     }
     let url = format!("{}/xrpc/com.atproto.repo.applyWrites", pds);
     let shape = describe_batch(&writes);
-    let body = serde_json::json!({ "repo": session.did, "writes": writes });
+    let mut body = serde_json::json!({ "repo": session.did, "writes": writes });
+    if let Some(swap) = swap {
+        body["swapCommit"] = swap.into();
+    }
     let (status, body) =
         crate::oauth::oauth_post_with_refresh(&session.session, refresh, &url, &body).await?;
     if status.is_success() {
-        Ok(())
+        // An answer this build cannot read still says the batch landed.
+        Ok(serde_json::from_str::<ApplyWritesAnswer>(&body)
+            .ok()
+            .and_then(|answer| answer.commit)
+            .map(|commit| commit.cid))
+    } else if swap.is_some() && is_invalid_swap(&body) {
+        Err(WriteRefusal::Swapped)
     } else {
         // The batch's shape rides the error. A 500 from the reference PDS
         // carries no indication of which write it choked on, so without this
         // the only evidence a bug report can offer is that a save failed.
         let failed = format!("applyWrites failed: {status} - {body} (batch: {shape})");
-        Err(format!("{failed}{}", scope_hint(status.as_u16(), &body)))
+        Err(WriteRefusal::Failed(format!(
+            "{failed}{}",
+            scope_hint(status.as_u16(), &body)
+        )))
     }
+}
+
+/// Whether an error body is the data server's `InvalidSwap`: the commit the
+/// write was planned on is no longer the account's latest.
+fn is_invalid_swap(body: &str) -> bool {
+    serde_json::from_str::<XrpcError>(body)
+        .ok()
+        .and_then(|answer| answer.error)
+        .is_some_and(|error| error == "InvalidSwap")
 }
 
 /// Appended to a write refused for want of a grant ([`scope_hint`]); the

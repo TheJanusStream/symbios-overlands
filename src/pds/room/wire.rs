@@ -39,12 +39,20 @@ use crate::pds::GeoSource;
 use crate::pds::contact_effects::ContactEffects;
 use crate::pds::generator::{Generator, Placement};
 use crate::pds::instances::InstanceCopy;
+use crate::pds::save_guard::{
+    ACCOUNT_BUSY, ChangedElsewhere, Committer, Found, MAX_SWAP_ATTEMPTS, NewerCopy, RecordMark,
+    SaveOutcome, SavedMark, lost_fields, may_hold_newer_fields, print_of, read_found, sign,
+};
 use crate::pds::xrpc::{
-    FetchError, RepoWrite, XrpcError, decode_record_json, resolve_pds, resolve_pds_outcome,
+    FetchError, RepoWrite, WriteRefusal, XrpcError, decode_record_json, resolve_pds,
+    resolve_pds_outcome,
 };
 
 #[derive(Deserialize)]
 struct GetRecordResponse {
+    /// Which version this is, for the save that may follow (#2068).
+    #[serde(default)]
+    cid: Option<String>,
     /// Captured raw so both `room/self` shapes - the legacy monolith and
     /// the #697 manifest - decode through [`RoomSelfWire`].
     value: serde_json::Value,
@@ -327,6 +335,7 @@ fn assemble_room(
         geo_source,
         identity,
         opaque_refs,
+        saved: SavedMark::default(),
     })
 }
 
@@ -355,7 +364,7 @@ struct ListedChild {
 /// #1175.
 ///
 /// The rkey is keyed from the listed `at://` URI, never from the value -
-/// that is the point. `list_attachment_rkeys` (avatar/wardrobe.rs) takes
+/// that is the point. `list_attachments` (avatar/wardrobe.rs) takes
 /// the same shape for the same reason: a record we cannot read still has
 /// to count as PRESENT, or the publish planner will try to create over it
 /// and the orphan sweep will delete it.
@@ -579,6 +588,8 @@ pub async fn fetch_room_record(
         return Err(FetchError::PdsError(status.as_u16()));
     }
     let wrapper: GetRecordResponse = decode_record_json(resp).await?;
+    let mut saved = SavedMark::default();
+    saved.note(room_key(), RecordMark::read(wrapper.cid, &wrapper.value));
     let wire: RoomSelfWire =
         serde_json::from_value(wrapper.value).map_err(|e| FetchError::Decode(e.to_string()))?;
     let children = if wire.generator_refs.is_empty() {
@@ -595,7 +606,15 @@ pub async fn fetch_room_record(
     let mut record = assemble_room(wire, &children, &copy_parts)
         .map_err(|e| FetchError::Decode(e.to_string()))?;
     record.sanitize();
+    record.saved = saved;
     Ok(Some(record))
+}
+
+/// The key a room's manifest is marked under ([`SavedMark`]). The manifest
+/// alone stands for the whole world: every child and copy part it names is
+/// addressed by its content, so none can change without it changing.
+fn room_key() -> String {
+    SavedMark::key(COLLECTION, "self")
 }
 
 // ---------------------------------------------------------------------------
@@ -612,7 +631,7 @@ pub fn max_publish_record_bytes(record: &RoomRecord) -> Option<usize> {
 
 /// Everything the size readout shows for a room (#1207): the largest of
 /// the manifest and the child generator records, named the way
-/// [`plan_room_writes`] names them when it refuses one, and the refusal
+/// [`plan_manifest_writes`] names them when it refuses one, and the refusal
 /// sentence if any of them cannot be serialized (a generator, placement or
 /// material from a newer build - `wire_ready` refuses the same save).
 pub fn measure_publish(record: &RoomRecord) -> crate::pds::record_size::SizeReadout {
@@ -646,6 +665,38 @@ fn part_label(index: usize) -> String {
     format!("copies of placement #{index}")
 }
 
+/// `manifest` as a save writes it, signed with this build (#2068).
+fn signed_manifest(manifest: &RoomManifestOut) -> Result<serde_json::Value, String> {
+    let mut value = serde_json::to_value(manifest).map_err(|e| format!("serialize: {e}"))?;
+    sign(&mut value);
+    Ok(value)
+}
+
+/// The fingerprint of what a save of `record` writes at `room/self`, for a
+/// save whose answer never came ([`SavedMark::note_attempt`]). Empty for a
+/// record this build cannot write, whose save wrote nothing.
+pub fn attempt_prints(record: &RoomRecord) -> Vec<u64> {
+    RoomManifestOut::from_record(record)
+        .and_then(|manifest| signed_manifest(&manifest))
+        .map(|value| vec![print_of(&value)])
+        .unwrap_or_default()
+}
+
+/// [`plan_manifest_writes`] of `record`'s own manifest.
+#[cfg(test)]
+fn plan_room_writes(
+    record: &RoomRecord,
+    existing: (
+        &std::collections::HashSet<String>,
+        &std::collections::HashSet<String>,
+    ),
+    manifest_exists: bool,
+) -> Result<Vec<Vec<RepoWrite>>, String> {
+    let manifest = RoomManifestOut::from_record(record)?;
+    let value = signed_manifest(&manifest)?;
+    plan_manifest_writes(record, (&manifest, value), existing, manifest_exists)
+}
+
 /// Build the ordered `applyWrites` batches that publish `record` as a
 /// manifest + content-addressed children (#697) and copy parts (#1645),
 /// given the child and part rkeys currently on the PDS and whether
@@ -659,16 +710,21 @@ fn part_label(index: usize) -> String {
 /// are only deleted after nothing references them). Unchanged generators
 /// cost nothing: same content → same rkey → already in `existing`.
 /// Every record written is size-checked against the hard ceiling first.
-fn plan_room_writes(
+///
+/// The sweep deletes what the manifest being written does not name, another
+/// session's new children among them - which is why nothing calls this
+/// before [`publish_room_record`] has seen that the saved manifest is the
+/// one this session read or wrote (#2068).
+fn plan_manifest_writes(
     record: &RoomRecord,
+    (manifest, manifest_value): (&RoomManifestOut, serde_json::Value),
     (existing_children, existing_parts): (
         &std::collections::HashSet<String>,
         &std::collections::HashSet<String>,
     ),
     manifest_exists: bool,
 ) -> Result<Vec<Vec<RepoWrite>>, String> {
-    let manifest = RoomManifestOut::from_record(record)?;
-    crate::pds::record_size::preflight(&manifest, "room manifest")?;
+    crate::pds::record_size::preflight(manifest, "room manifest")?;
 
     // Desired child set, deduped by rkey (identical content under two
     // names shares one record) and sorted for a deterministic plan.
@@ -754,7 +810,6 @@ fn plan_room_writes(
         }))
         .collect();
 
-    let manifest_value = serde_json::to_value(&manifest).map_err(|e| format!("serialize: {e}"))?;
     let manifest_write = if manifest_exists {
         RepoWrite::Update {
             collection: COLLECTION.into(),
@@ -813,7 +868,7 @@ async fn room_self_exists(client: &reqwest::Client, pds: &str, did: &str) -> Res
 ///
 /// The write plan diffs the desired child set against a `listRecords` walk
 /// of what is actually on the PDS (authoritative - orphans from older
-/// writes or other devices are GC'd in the same plan) and commits via
+/// writes are GC'd in the same plan) and commits via
 /// `com.atproto.repo.applyWrites` in read-safe order: children first, then
 /// the manifest, then orphan deletes. A plan that fits one batch (the
 /// overwhelmingly common case) is fully atomic; a chunked plan is safe at
@@ -823,12 +878,21 @@ async fn room_self_exists(client: &reqwest::Client, pds: &str, did: &str) -> Res
 /// This replaces the old `putRecord` + delete-then-put 5xx recovery: the
 /// manifest is small and schema-stable, and `applyWrites` sidesteps the
 /// stale-CID diffing that path worked around.
+///
+/// `base` is the STORED record's mark: what this session last knew the
+/// account to hold. The saved manifest is read before anything is written
+/// and compared with it (#2068, [`crate::pds::save_guard`]): another
+/// session's save since then ends in [`SaveOutcome::Changed`] with nothing
+/// written, and so does one that lands while this save is under way, up to
+/// the batch that carries the manifest. After that batch the world IS this
+/// session's, and a refused sweep only leaves orphans for a later save.
 pub async fn publish_room_record(
     client: &reqwest::Client,
     session: &AtprotoSession,
     refresh: &crate::oauth::OauthRefreshCtx,
     record: &RoomRecord,
-) -> Result<(), String> {
+    base: &SavedMark,
+) -> Result<SaveOutcome<RoomRecord>, String> {
     // Refused before any network I/O, and before `child_rkey` hashes a body
     // it could not write (#1111): a generator, placement or material this
     // build decoded as `Unknown` cannot be re-serialized, and saving anyway
@@ -841,42 +905,211 @@ pub async fn publish_room_record(
     let pds = resolve_pds(client, &session.did)
         .await
         .ok_or_else(|| "Failed to resolve PDS".to_string())?;
+    let manifest = RoomManifestOut::from_record(record)?;
+    let manifest_value = signed_manifest(&manifest)?;
+    let ours = print_of(&manifest_value);
 
-    let existing: std::collections::HashSet<String> =
-        list_room_children(client, &pds, &session.did)
-            .await
-            // `Display`, whole: the owner's own world, and `Debug` leaves a
-            // decoder's message out (#1432).
-            .map_err(|e| format!("child listing failed: {e}"))?
-            .into_keys()
-            .collect();
-    // Listed whether or not a set keeps its copies in parts now: a set that
-    // shrank or went leaves parts to sweep (#1645).
-    let existing_parts = list_room_part_keys(client, &pds, &session.did)
+    for _ in 0..MAX_SWAP_ATTEMPTS {
+        // Where the account stands, BEFORE what it holds is read: a save
+        // landing after this makes the write below be refused.
+        let mut round = Committer::begin(client, &pds, session, refresh).await?;
+        let found = read_found(client, (&pds, &session.did), COLLECTION, "self").await?;
+        if let Some(found) = &found
+            && print_of(&found.value) == ours
+        {
+            // Already there, word for word: an earlier save of this one
+            // whose answer was lost, or another session's of the same edits.
+            return Ok(SaveOutcome::landed(landed(found.mark.clone())));
+        }
+        if let Some(found) = &found
+            && !base.is_ours(&room_key(), &found.mark)
+        {
+            match changed_elsewhere(client, &session.did, found).await? {
+                Some(changed) => return Ok(SaveOutcome::Changed(Box::new(changed))),
+                // Gone again since: look afresh.
+                None => continue,
+            }
+        }
+
+        // What the saved copy holds that this build would drop is read off
+        // the same listing the plan needs, and only when it can matter.
+        let signed_by = found.as_ref().and_then(Found::written_by);
+        let look = may_hold_newer_fields(signed_by) && !base.accepts_loss();
+        let children = list_records(
+            client,
+            (&pds, &session.did),
+            crate::pds::ROOM_GENERATOR_COLLECTION,
+            crate::config::state::MAX_ROOM_GENERATOR_PAGES,
+            |records, out| {
+                fold_listed(records, out, |value| {
+                    let mut lost = Vec::new();
+                    if look {
+                        lost_in_child(&value, &mut lost);
+                    }
+                    Some(lost)
+                });
+            },
+        )
         .await
-        .map_err(|e| format!("copies listing failed: {e}"))?;
-    let manifest_exists = room_self_exists(client, &pds, &session.did).await?;
+        // `Display`, whole: the owner's own world, and `Debug` leaves a
+        // decoder's message out (#1432).
+        .map_err(|e| format!("child listing failed: {e}"))?;
+        if look
+            && let Some(found) = &found
+            && let fields = lost_in_room(&found.value, &children, record)
+            && !fields.is_empty()
+        {
+            return Ok(SaveOutcome::Newer(NewerCopy {
+                version: signed_by.unwrap_or_default().to_owned(),
+                fields,
+            }));
+        }
+        let existing: std::collections::HashSet<String> = children.into_keys().collect();
+        // Listed whether or not a set keeps its copies in parts now: a set that
+        // shrank or went leaves parts to sweep (#1645).
+        let existing_parts = list_room_part_keys(client, &pds, &session.did)
+            .await
+            .map_err(|e| format!("copies listing failed: {e}"))?;
 
-    // Plan construction runs every per-record size preflight BEFORE any
-    // write lands, so an oversized generator can never leave the room
-    // half-published.
-    let batches = plan_room_writes(record, (&existing, &existing_parts), manifest_exists)?;
-    // And a plan that writes copy parts a sign-in may not write is refused
-    // before its first batch, not halfway through.
-    let writes_parts = batches.iter().flatten().any(|write| {
-        matches!(write,
-            RepoWrite::Create { collection, .. }
-            | RepoWrite::Update { collection, .. }
-            | RepoWrite::Delete { collection, .. }
-                if collection == crate::pds::ROOM_COPIES_COLLECTION)
-    });
-    if writes_parts && !may_write_parts(session) {
-        return Err(SIGN_IN_AGAIN.into());
+        // Plan construction runs every per-record size preflight BEFORE any
+        // write lands, so an oversized generator can never leave the room
+        // half-published.
+        let batches = plan_manifest_writes(
+            record,
+            (&manifest, manifest_value.clone()),
+            (&existing, &existing_parts),
+            found.is_some(),
+        )?;
+        // And a plan that writes copy parts a sign-in may not write is refused
+        // before its first batch, not halfway through.
+        let writes_parts = batches
+            .iter()
+            .flatten()
+            .any(|write| write.key().0 == crate::pds::ROOM_COPIES_COLLECTION);
+        if writes_parts && !may_write_parts(session) {
+            return Err(SIGN_IN_AGAIN.into());
+        }
+
+        let mut ours_stands = false;
+        let mut swapped = false;
+        for batch in batches {
+            let writes_manifest = batch
+                .iter()
+                .any(|write| write.key() == (COLLECTION, "self"));
+            match round.commit(batch).await {
+                Ok(()) => ours_stands |= writes_manifest,
+                Err(WriteRefusal::Swapped) => {
+                    swapped = true;
+                    break;
+                }
+                Err(WriteRefusal::Failed(reason)) => return Err(reason),
+            }
+        }
+        if ours_stands || !swapped {
+            return Ok(SaveOutcome::landed(landed(RecordMark::wrote(
+                &manifest_value,
+            ))));
+        }
     }
-    for batch in batches {
-        crate::pds::xrpc::apply_writes(&pds, session, refresh, batch).await?;
+    Err(ACCOUNT_BUSY.into())
+}
+
+/// The mark of a world whose manifest is `mark`.
+fn landed(mark: RecordMark) -> SavedMark {
+    let mut saved = SavedMark::default();
+    saved.note(room_key(), mark);
+    saved
+}
+
+/// The world another session saved, for the person to choose about: read
+/// whole, as a visit reads it. `None` when it is gone by now. One this build
+/// cannot read is still one it must not write over unasked, so its reason
+/// goes along in its place; a failed connection is a failed save.
+async fn changed_elsewhere(
+    client: &reqwest::Client,
+    did: &str,
+    found: &Found,
+) -> Result<Option<ChangedElsewhere<RoomRecord>>, String> {
+    match fetch_room_record(client, did).await {
+        Ok(Some(theirs)) => Ok(Some(ChangedElsewhere {
+            mark: theirs.saved.clone(),
+            theirs: Ok(theirs),
+        })),
+        Ok(None) => Ok(None),
+        Err(e) if e.left_unanswered() => Err(format!(
+            "another session saved this world since you opened it, and reading that copy \
+             failed: {e}"
+        )),
+        Err(e) => Ok(Some(ChangedElsewhere {
+            mark: landed(found.mark.clone()),
+            theirs: Err(e.to_string()),
+        })),
     }
-    Ok(())
+}
+
+/// What this build drops of one listed child generator, named by the thing
+/// it belongs to.
+fn lost_in_child(value: &serde_json::Value, out: &mut Vec<String>) {
+    let name = value["name"].as_str().unwrap_or("a thing");
+    lost_fields::<RoomGeneratorRecord>(value, &format!("\"{name}\""), out);
+}
+
+/// Everything a save of `record` by this build would drop of the saved
+/// world `raw` that a newer build put there (finding 5 of the 2026-12-24
+/// safety review): fields of the manifest, of what it keeps inline, and of
+/// the children it names - a child this build reads short is written back
+/// short under a new key, and the whole one swept. A thing the owner has
+/// since deleted is not counted; it was going anyway.
+fn lost_in_room(
+    raw: &serde_json::Value,
+    children: &HashMap<String, Option<Vec<String>>>,
+    record: &RoomRecord,
+) -> Vec<String> {
+    /// What [`RoomSelfWire`] reads and [`RoomManifestOut`] writes.
+    const KNOWN: &[&str] = &[
+        "$type",
+        "environment",
+        "generators",
+        "generator_refs",
+        "placements",
+        "traits",
+        "contact_effects",
+        "default_landing",
+        "geo_source",
+        "identity",
+        crate::pds::save_guard::WRITTEN_BY,
+    ];
+    let mut out = Vec::new();
+    let Some(map) = raw.as_object() else {
+        return out;
+    };
+    for key in map.keys().filter(|key| !KNOWN.contains(&key.as_str())) {
+        out.push(format!("\"{key}\" of the world"));
+    }
+    let world = "the world's settings";
+    lost_fields::<Environment>(&raw["environment"], world, &mut out);
+    lost_fields::<ContactEffects>(&raw["contact_effects"], world, &mut out);
+    lost_fields::<Option<DefaultLanding>>(&raw["default_landing"], world, &mut out);
+    lost_fields::<Option<GeoSource>>(&raw["geo_source"], world, &mut out);
+    lost_fields::<Option<crate::pds::WorldIdentity>>(&raw["identity"], world, &mut out);
+    for (index, placement) in raw["placements"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
+        // A set kept in parts reads as `Unknown` here and is passed over:
+        // its copies are typed whole or not at all (`parts::join`).
+        lost_fields::<Placement>(placement, &format!("placement #{index}"), &mut out);
+    }
+    for (name, rkey) in raw["generator_refs"].as_object().into_iter().flatten() {
+        if record.generators.contains_key(name)
+            && let Some(Some(lost)) = rkey.as_str().and_then(|rkey| children.get(rkey))
+        {
+            out.extend(lost.iter().cloned());
+        }
+    }
+    out
 }
 
 /// What a save or a delete that must write copy parts (#1645) says to a
@@ -976,7 +1209,7 @@ pub async fn reset_room_record(
     session: &AtprotoSession,
     refresh: &crate::oauth::OauthRefreshCtx,
     record: &RoomRecord,
-) -> Result<(), String> {
+) -> Result<SaveOutcome<RoomRecord>, String> {
     // Size-guard BEFORE the delete: this path removes the stored record
     // first, so an oversized replacement refused only at publish time would
     // already have destroyed the owner's saved room. The publish below
@@ -984,7 +1217,7 @@ pub async fn reset_room_record(
     // on the worst case.
     crate::pds::record_size::preflight(&RoomManifestOut::from_record(record)?, "room manifest")?;
     delete_room_record(client, session, refresh).await?;
-    publish_room_record(client, session, refresh, record).await
+    publish_room_record(client, session, refresh, record, &SavedMark::default()).await
 }
 
 #[cfg(test)]

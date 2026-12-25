@@ -154,6 +154,8 @@ session_scoped_resources! {
     // A held same-owner room record awaiting the keep-or-take answer
     // (#1203) is a claim about this session's world.
     crate::state::OtherSessionRoom,
+    // As is a save held back until its question is answered (#2068).
+    crate::state::SaveQuestions,
     // A gift set aside to make room for (#1220 f288) belongs to the session
     // that received it: the sender is gone with the socket, and the next
     // login must not open holding a stranger's lantern.
@@ -1367,7 +1369,7 @@ mod tests {
         world.insert_resource(crate::ui::room::RoomEditorState::default());
         world.insert_resource(crate::ui::inventory::InventoryBrowser::default());
         let pool = bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default);
-        let pending = || pool.spawn(std::future::pending::<Result<(), String>>());
+        let pending = || pool.spawn(std::future::pending());
         world.spawn(crate::ui::room::PublishRoomTask {
             task: pending(),
             did: "did:plc:alice".into(),
@@ -1383,15 +1385,16 @@ mod tests {
             published: RoomRecord::default_for_did("did:plc:alice"),
         });
         world.spawn(crate::ui::avatar::PublishAvatarTask {
-            task: pending(),
+            task: pool.spawn(std::future::pending()),
             did: "did:plc:alice".into(),
             spawned_at: 0.0,
             record_bytes: None,
             published: AvatarRecord::default_for_did("did:plc:alice"),
             written_body: None,
+            attempt: Vec::new(),
         });
         world.spawn(crate::ui::inventory::PublishInventoryTask {
-            task: pending(),
+            task: pool.spawn(std::future::pending()),
             did: "did:plc:alice".into(),
             spawned_at: 0.0,
             record_bytes: None,

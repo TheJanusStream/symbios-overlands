@@ -13,6 +13,7 @@ use crate::diagnostics::anomaly::registry::InvariantRegistry;
 use crate::diagnostics::anomaly::rule::{DebouncePolicy, LiveCtx, Rule, RuleHeader, Verdict};
 use crate::diagnostics::event::{Severity, Subsystem};
 use crate::diagnostics::names;
+use crate::diagnostics::registry::RING_CAP;
 use crate::state::AppState;
 
 /// Register the D-3 ECS-state rules. Called from [`super::rules::register_builtins`].
@@ -170,9 +171,16 @@ impl Rule for NanInPhysics {
 }
 
 // --- AssetHandleSpike -------------------------------------------------------
-/// Mesh-handle growth over the ~2 min sparkline window that suggests a leak
-/// (well above what a normal room load or a few prop spawns add). Tunable.
+/// Mesh-handle growth over the ~2 min sparkline window that suggests a leak.
+/// Tunable.
 const MESH_GROWTH_LEAK: f64 = 5000.0;
+/// The equal parts of the window that must each have grown. A full world is
+/// more than [`MESH_GROWTH_LEAK`] handles by itself, so growth over the whole
+/// window said "leak" after every arrival in one (#2072). A world is built in
+/// one burst and then stands; a leak goes on.
+const MESH_GROWTH_PARTS: usize = 4;
+/// What each part must have added to count as growing.
+const MESH_GROWTH_PER_PART: f64 = MESH_GROWTH_LEAK / (MESH_GROWTH_PARTS as f64 * 2.0);
 
 struct AssetHandleSpike;
 const ASSET_HANDLE_SPIKE: RuleHeader = RuleHeader {
@@ -181,7 +189,7 @@ const ASSET_HANDLE_SPIKE: RuleHeader = RuleHeader {
     severity: Severity::Warn,
     debounce: DebouncePolicy::Interval(60.0),
     description: "this world keeps taking more memory the longer it stays open",
-    technical: Some("mesh-handle count grew steeply across the ~2 min window - a likely leak"),
+    technical: Some("mesh-handle count grew all through the ~2 min window - a likely leak"),
     when_state: None,
 };
 impl Rule for AssetHandleSpike {
@@ -192,8 +200,15 @@ impl Rule for AssetHandleSpike {
         true
     }
     fn eval(&self, cx: &LiveCtx) -> Option<Verdict> {
+        let gauge = cx.metrics.gauge(names::RUNTIME_MESH_HANDLE_COUNT)?;
         let growth = gauge_window_growth(cx, names::RUNTIME_MESH_HANDLE_COUNT)?;
-        Some(if growth > MESH_GROWTH_LEAK {
+        let counts: Vec<f64> = gauge.iter().collect();
+        let part = RING_CAP / MESH_GROWTH_PARTS;
+        let steady = counts.len() == RING_CAP
+            && counts
+                .chunks(part)
+                .all(|c| c[c.len() - 1] - c[0] > MESH_GROWTH_PER_PART);
+        Some(if steady && growth > MESH_GROWTH_LEAK {
             Verdict::violated(format!("mesh handles +{growth:.0} over the window"))
         } else {
             Verdict::Clear
@@ -816,6 +831,30 @@ mod tests {
         m.observe_gauge(names::RUNTIME_MEMORY_WASM_BYTES, 3.6e9);
         assert!(WasmMemoryHigh.eval(&ctx(&m)).unwrap().is_violated());
         assert!(WasmMemoryCritical.eval(&ctx(&m)).unwrap().is_violated());
+    }
+
+    /// A world arriving is one burst of meshes, however large, and stays
+    /// quiet for as long as the burst is in the window; a count that never
+    /// stops growing is not (#2072).
+    #[test]
+    fn a_world_arriving_is_no_leak_and_a_count_that_never_rests_is() {
+        let mut arriving = MetricsRegistry::default();
+        for second in 0..400 {
+            let built = f64::from((second - 100).clamp(0, 40)) * 300.0;
+            arriving.observe_gauge(names::RUNTIME_MESH_HANDLE_COUNT, 800.0 + built);
+            if second > 0 {
+                assert_eq!(
+                    AssetHandleSpike.eval(&ctx(&arriving)),
+                    Some(Verdict::Clear),
+                    "second {second}"
+                );
+            }
+        }
+        let mut leaking = MetricsRegistry::default();
+        for second in 0..RING_CAP {
+            leaking.observe_gauge(names::RUNTIME_MESH_HANDLE_COUNT, second as f64 * 60.0);
+        }
+        assert!(AssetHandleSpike.eval(&ctx(&leaking)).unwrap().is_violated());
     }
 
     /// Feed a mark gauge a series of per-rebuild snapshots.

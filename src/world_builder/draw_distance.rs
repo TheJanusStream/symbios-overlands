@@ -91,7 +91,7 @@ use bevy::prelude::*;
 
 use crate::config::draw_distance as cfg;
 use crate::drawn_environment::{DrawnEnvironment, HeldFog, fog_now};
-use crate::state::{LiveRoomRecord, LocalSettings};
+use crate::state::LiveRoomRecord;
 
 /// How big a scattered copy draws, as far as its cut is concerned (#1480).
 /// Carried by every drawn part of a small or medium copy; a bigger copy's
@@ -188,11 +188,10 @@ impl DrawDistanceCuts {
     /// The cuts the live settings and the fog ask for: the setting's
     /// default without settings, and none at all behind the login screen
     /// (`attract`; see the module doc).
-    fn wanted(settings: Option<&LocalSettings>, fog: f32, attract: bool) -> Self {
+    fn wanted(setting: f32, fog: f32, attract: bool) -> Self {
         if attract {
             return Self::default();
         }
-        let setting = settings.map_or(cfg::DEFAULT_M, |s| s.ground_cover_draw_distance_m);
         Self::resolve(setting, fog)
     }
 
@@ -385,7 +384,7 @@ impl CopyRecorder {
 /// on the frame it is set.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn follow_draw_distance(
-    settings: Option<Res<LocalSettings>>,
+    detail: crate::detail::Drawn,
     record: Option<Res<LiveRoomRecord>>,
     drawn: Option<Res<DrawnEnvironment>>,
     attract: Option<Res<crate::attract::AttractScene>>,
@@ -395,7 +394,7 @@ pub(crate) fn follow_draw_distance(
     mut commands: Commands,
 ) {
     let fog = held.follow(fog_now(record.as_deref(), drawn.as_deref()));
-    let wanted = DrawDistanceCuts::wanted(settings.as_deref(), fog, attract.is_some());
+    let wanted = DrawDistanceCuts::wanted(detail.ground_cover_m(), fog, attract.is_some());
     // Read through `Deref`, which stamps nothing.
     if *in_force == wanted {
         return;
@@ -439,6 +438,7 @@ mod tests {
 
     use super::*;
     use crate::config::camera::fog::VISIBILITY;
+    use crate::state::LocalSettings;
 
     /// Fogs across the sanitizer's whole range (10 m to 10 km), the seeded
     /// biomes' (180 to 600 m), the config default and the Understory's.
@@ -694,6 +694,7 @@ mod ecs_tests {
         BiomeFilter, Environment, Fp, Fp2, Fp3, Generator, GeneratorKind, Placement, RoomRecord,
         ScatterBounds, ScatterNaturalness, SovereignMaterialSettings, TransformData,
     };
+    use crate::state::LocalSettings;
     use crate::world_builder::PrimMarker;
     use crate::world_builder::compile::{CompileJob, CompiledWorld, compile_room_record};
 
@@ -834,6 +835,7 @@ mod ecs_tests {
             geo_source: None,
             identity: None,
             opaque_refs: Default::default(),
+            saved: Default::default(),
         }
     }
 

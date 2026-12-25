@@ -32,6 +32,7 @@ use bevy_panorbit_camera::PanOrbitCamera;
 
 use crate::camera::IsWorldCamera;
 use crate::config::{camera, lighting};
+use crate::detail::SunShadows;
 use crate::drawn_environment::{DrawnEnvironment, HeldFog, fog_now};
 use crate::state::LiveRoomRecord;
 
@@ -42,6 +43,21 @@ pub(crate) struct Reach {
     pub(crate) first_far: f32,
     /// Far bound of the last cascade: nothing further gets a shadow.
     pub(crate) max: f32,
+}
+
+impl Reach {
+    /// The shadows of a machine that has to spare them (#2073): cut as this
+    /// is, but ending [`lighting::NEAR_SHADOWS_PAST_FOCUS`] past a player
+    /// `view_dist` metres from the camera.
+    fn near(self, view_dist: f32) -> Self {
+        let max = self
+            .max
+            .min(view_dist.max(0.0) + lighting::NEAR_SHADOWS_PAST_FOCUS);
+        Self {
+            first_far: self.first_far.min(max * lighting::CASCADE_FIRST_SHARE_MAX),
+            max,
+        }
+    }
 }
 
 /// The chase camera at rest: the bounds the sun was always built with, and
@@ -155,13 +171,11 @@ fn moved(current: &CascadeShadowConfig, wanted: &CascadeShadowConfig) -> bool {
 pub(crate) type SunCascades<'w, 's> =
     Query<'w, 's, &'static mut CascadeShadowConfig, With<DirectionalLight>>;
 
-/// Cut the sun's cascades for a camera `view_dist` metres from its focus,
-/// under a fog leaving `fog` metres visible: the room's as it is drawn, a
-/// weather's in it, held against it ([`fog_for`], #1688). Writes only a
+/// Cut the sun's cascades to `reach`. Writes only a
 /// config that [`moved`]: reading through the `Mut` stamps nothing, and a
 /// write stamps whether or not the value changed.
-pub(crate) fn follow(view_dist: f32, fog: f32, suns: &mut SunCascades) {
-    let wanted = cascades(reach(view_dist, fog));
+pub(crate) fn follow(reach: Reach, suns: &mut SunCascades) {
+    let wanted = cascades(reach);
     for mut config in suns.iter_mut() {
         if moved(&config, &wanted) {
             *config = wanted.clone();
@@ -189,17 +203,23 @@ pub(crate) fn follow_orbit_zoom(
     cameras: Query<(&Transform, &PanOrbitCamera), IsWorldCamera>,
     record: Option<Res<LiveRoomRecord>>,
     drawn: Option<Res<DrawnEnvironment>>,
+    detail: crate::detail::Drawn,
     mut held: Local<HeldFog>,
     mut suns: SunCascades,
 ) {
     let Ok((transform, orbit)) = cameras.single() else {
         return;
     };
-    follow(
+    let reach = reach(
         transform.translation.distance(orbit.focus),
         fog_for(record.as_deref(), drawn.as_deref(), &mut held),
-        &mut suns,
     );
+    let reach = match detail.shadows() {
+        SunShadows::Near => reach.near(transform.translation.distance(orbit.focus)),
+        // Off, the sun draws none, however they are cut.
+        SunShadows::Off | SunShadows::Far => reach,
+    };
+    follow(reach, &mut suns);
 }
 
 /// Schedule a feeder of [`follow`] where it has to run: in `PostUpdate`,

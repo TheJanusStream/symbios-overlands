@@ -537,6 +537,15 @@ mod sweep {
             1,
         ),
         ("src/ui/unsaved_guard.rs", "spawn_room_publish_task(", 1),
+        // The answer to a held-back save (#2068): a dialog the daemon never
+        // draws. The agent's is `agent save --keep-mine` or `--take-theirs`.
+        ("src/ui/save_question.rs", "spawn_publish_avatar_task(", 1),
+        (
+            "src/ui/save_question.rs",
+            "spawn_publish_inventory_task(",
+            1,
+        ),
+        ("src/ui/save_question.rs", "spawn_room_publish_task(", 1),
         ("src/ui/travel.rs", "GuardedAction::PortalTravel", 1),
         // The photo card (#1973, #1974): photo mode starts only from the
         // toolbar's chip menus, which the agent never works, and its preview

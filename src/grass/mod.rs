@@ -95,7 +95,9 @@ use tiles::{Detail, TileKey};
 /// [`LocalSettings::grass_quality`], which holds one only once it is
 /// picked. Until then each build draws its own default, so a WebGPU
 /// session's prefs do not carry its Medium into a WebGL2 one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum GrassQuality {
     /// None.
     Off,
@@ -344,7 +346,7 @@ fn sync_grass_material(
     mut images: ResMut<Assets<Image>>,
     ground: Option<Res<GroundCover>>,
     record: Option<Res<LiveRoomRecord>>,
-    settings: Res<LocalSettings>,
+    detail: crate::detail::Drawn,
     wind: Res<VegetationWind>,
     weather: Option<Res<GroundWeatherNow>>,
     preview: Option<Res<crate::world_builder::compile::EnvironmentPreview>>,
@@ -372,7 +374,7 @@ fn sync_grass_material(
             field.profile = Some(profile);
         }
     }
-    let grown = GrassQuality::of(&settings).field();
+    let grown = detail.grass().field();
     let weights = ground
         .as_ref()
         .and_then(|g| g.weights.clone().filter(|_| g.revision > 0));
@@ -451,14 +453,14 @@ fn sync_grass_material(
 /// blades fade into ground that shows them. None while the grass is off.
 fn show_grass_on_the_ground(
     field: Res<GrassField>,
-    settings: Res<LocalSettings>,
+    detail: crate::detail::Drawn,
     wind: Res<VegetationWind>,
     ground: Option<ResMut<crate::terrain::GroundGrass>>,
 ) {
     let Some(mut ground) = ground else {
         return;
     };
-    let wanted = match (GrassQuality::of(&settings).field(), field.profile.as_ref()) {
+    let wanted = match (detail.grass().field(), field.profile.as_ref()) {
         (Some(_), Some(profile)) => ground_grass(profile, &wind),
         _ => crate::terrain::GroundGrass::default(),
     };
@@ -667,12 +669,12 @@ fn lay_grass_tiles(
     mut tiles: Query<(&mut GrassTile, &mut Mesh3d, &mut Visibility)>,
     heightmap: Option<Res<FinishedHeightMap>>,
     ground: Option<Res<GroundCover>>,
-    settings: Res<LocalSettings>,
+    detail: crate::detail::Drawn,
     camera: Query<(&GlobalTransform, Option<&Projection>), With<WorldCamera>>,
     viewers: Viewers,
 ) {
     let field = &mut *field;
-    let growing = GrassQuality::of(&settings).field();
+    let growing = detail.grass().field();
     let (Some(material), Some(grown), Some(heightmap), Some(ground), Ok(camera)) = (
         field.material.clone(),
         growing,

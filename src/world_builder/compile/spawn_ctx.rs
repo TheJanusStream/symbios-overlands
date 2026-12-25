@@ -62,9 +62,14 @@ pub struct GeneratorCaches<'w> {
     /// The in-flight sliced compile job, if any - see
     /// [`CompileJob`](super::job::CompileJob).
     pub(crate) job: ResMut<'w, super::job::CompileJob>,
-    /// Clock for the executor's per-slice frame budget and the
-    /// telemetry timestamp.
+    /// Clock for the executor's telemetry timestamp.
     pub(crate) time: Res<'w, Time>,
+    /// Whether anybody plays while the world is built, or waits for it: the
+    /// app's state and the journey under way decide how long a slice may be
+    /// ([`slice_budget`](super::job::slice_budget)). `Option`: headless
+    /// embedders have neither.
+    pub(crate) state: Option<Res<'w, State<crate::state::AppState>>>,
+    pub(crate) traveling: Option<Res<'w, crate::state::TravelingTo>>,
     /// Session log for the per-job compile telemetry event.
     pub(crate) session_log: ResMut<'w, crate::diagnostics::SessionLog>,
     /// Metrics registry, for the full-rebuild counter that anchors the

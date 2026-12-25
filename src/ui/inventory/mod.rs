@@ -230,7 +230,7 @@ pub struct InventoryEditorState {
 /// a typed `RecordWrite*` session event (with the write's duration) on resolve.
 #[derive(Component)]
 pub struct PublishInventoryTask {
-    pub task: bevy::tasks::Task<Result<(), String>>,
+    pub task: bevy::tasks::Task<Result<crate::pds::SaveOutcome<InventoryRecord>, String>>,
     pub did: String,
     pub spawned_at: f64,
     /// Serialized size of the record being written, measured at dispatch so
@@ -1596,8 +1596,14 @@ pub fn poll_publish_inventory_tasks(
             RecordKind::Inventory,
             task.record_bytes,
         );
+        let result = result.map(|outcome| {
+            crate::ui::save_question::sort_out(
+                outcome,
+                crate::ui::save_question::lost_from_inventory,
+            )
+        });
         match result {
-            Ok(()) => {
+            Ok(Ok((mark, adopted))) => {
                 info!("Inventory record saved to PDS");
                 // The published snapshot, not `live` (#1116) - see
                 // `PublishInventoryTask::published`.
@@ -1610,6 +1616,30 @@ pub fn poll_publish_inventory_tasks(
                     // `bypass_change_detection`, because nothing it compares
                     // or serialises moves.
                     stored.0.forget_saved_world_contents(&task.published);
+                    stored.0.saved = mark;
+                }
+                // Items another session changed and this one had left alone
+                // (#2068): theirs stands on the account, so it does here too
+                // - in `live` only where the item is still untouched.
+                if let Some(adopted) = adopted {
+                    let names: Vec<String> = adopted.names().cloned().collect();
+                    for name in &names {
+                        if let Some(live) = live.as_mut()
+                            && live.0.same_at(&task.published, name)
+                        {
+                            live.0.adopt(&adopted, name);
+                        }
+                        if let Some(stored) = stored.as_mut() {
+                            stored.0.adopt(&adopted, name);
+                        }
+                    }
+                    toasts.info(
+                        format!(
+                            "Your other session had changed {} - its copy is here now.",
+                            crate::pds::save_guard::name_some(&names, 4)
+                        ),
+                        now,
+                    );
                 }
                 if let Some(live) = live.as_mut()
                     && live.0.holds_world_contents()
@@ -1639,6 +1669,18 @@ pub fn poll_publish_inventory_tasks(
                     },
                 );
             }
+            Ok(Err(question)) => crate::ui::save_question::hold(
+                &mut commands,
+                question,
+                crate::ui::save_question::Held {
+                    kind: RecordKind::Inventory,
+                    did,
+                    now,
+                    session_log: &mut session_log,
+                    feedback: &mut feedback,
+                },
+                |questions, question| questions.inventory = Some(question),
+            ),
             // Surfaced OUTSIDE the Inventory window (#843): the
             // accept-a-gift flow publishes without the window open, so its
             // failure used to be invisible - the item looked saved and
@@ -1649,6 +1691,12 @@ pub fn poll_publish_inventory_tasks(
                 // whole - so `stored` may be behind the data server, and
                 // the stash stays saveable until a save lands (#1845).
                 commands.insert_resource(crate::state::InventorySaveUnsettled);
+                // And what may have landed is this session's own (#2068).
+                if let Some(stored) = stored.as_mut() {
+                    let tried = crate::pds::inventory::attempt_prints(&task.published, &stored.0);
+                    let stored = stored.bypass_change_detection();
+                    stored.0.saved.note_attempt(tried);
+                }
                 crate::ui::editable::report_publish_failure(
                     RecordKind::Inventory,
                     crate::ui::editable::WriteOp::Save,

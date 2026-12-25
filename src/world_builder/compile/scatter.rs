@@ -2609,6 +2609,7 @@ mod tests {
             geo_source: None,
             identity: None,
             opaque_refs: Default::default(),
+            saved: Default::default(),
         };
         assert!(tree_clearance(&record, "cover", Some(&berlin)).is_none());
         assert!(tree_clearance(&record, "tree_scatter_0", None).is_none());

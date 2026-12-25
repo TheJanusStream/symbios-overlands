@@ -745,6 +745,11 @@ pub fn unsaved_guard_ui(
                         session,
                         refresh_ctx,
                         live.0.clone(),
+                        records
+                            .stored_room
+                            .as_deref()
+                            .map(|stored| stored.0.saved.clone())
+                            .unwrap_or_default(),
                         room_did,
                         time.elapsed_secs_f64(),
                     );
@@ -759,17 +764,12 @@ pub fn unsaved_guard_ui(
                             session,
                             refresh_ctx,
                             live.0.clone(),
-                            // The stored record's references, so this save
+                            // The stored record and its references, so this save
                             // retires what it takes off exactly as the
                             // editor's own Publish does (#1110). Passing
                             // nothing here is what orphaned every prop
                             // removed before a "Publish & log out".
-                            records
-                                .stored_avatar
-                                .as_deref()
-                                .map_or_else(Vec::new, |stored| {
-                                    crate::pds::avatar::wardrobe::attachment_rkeys(&stored.0)
-                                }),
+                            records.stored_avatar.as_deref().map(|stored| &stored.0),
                             time.elapsed_secs_f64(),
                         );
                     }

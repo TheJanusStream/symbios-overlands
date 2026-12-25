@@ -26,6 +26,7 @@ use bevy_symbios_multiuser::auth::AtprotoSession;
 use serde_json::{Value, json};
 
 use crate::config::http::PUBLISH_TASK_DEADLINE;
+use crate::diagnostics::event::RecordKind;
 use crate::oauth::OauthRefreshCtx;
 use crate::pds::avatar::avatar_is_dirty;
 use crate::pds::record_size::{SizeClass, SizeReadout};
@@ -36,9 +37,10 @@ use crate::state::{
     StoredAvatarRecord, StoredInventoryRecord, StoredRoomRecord, records_differ,
 };
 use crate::ui::editable::save_refusal;
+use crate::ui::other_session::Choice;
 
 use super::super::super::control::events::EventKind;
-use super::super::super::control::protocol::EditRecord;
+use super::super::super::control::protocol::{EditRecord, SaveAnswer};
 use super::super::observe::EventSink;
 use super::EditProfile;
 
@@ -70,6 +72,38 @@ pub(in crate::agent::daemon) fn save(
     }))
 }
 
+/// Answer a save that was held back over another session's copy, or a newer
+/// version's (#2068): what the dialog's buttons do for a person. Keeping the
+/// agent's copy starts the save again, under every rule a save is under;
+/// taking the other one writes nothing to the account.
+pub(in crate::agent::daemon) fn answer_save(
+    world: &mut World,
+    record: EditRecord,
+    what: SaveAnswer,
+) -> Result<Value, String> {
+    let profile = world
+        .get_resource::<EditProfile>()
+        .copied()
+        .unwrap_or_default();
+    if let Some(why) = profile.save_refused() {
+        return Err(why.to_owned());
+    }
+    let kind = match record {
+        EditRecord::Room => RecordKind::Room,
+        EditRecord::Avatar => RecordKind::Avatar,
+        EditRecord::Inventory => RecordKind::Inventory,
+    };
+    let choice = match what {
+        SaveAnswer::KeepMine => Choice::KeepMine,
+        SaveAnswer::TakeTheirs => Choice::TakeTheirs,
+    };
+    crate::ui::save_question::answer(world, kind, choice)?;
+    match what {
+        SaveAnswer::KeepMine => save(world, record),
+        SaveAnswer::TakeTheirs => Ok(json!({ "taken": record.word() })),
+    }
+}
+
 fn save_room(world: &mut World) -> Result<SizeReadout, String> {
     super::own_room(world)?;
     if let Some(recovery) = world.get_resource::<RoomRecordRecovery>() {
@@ -88,14 +122,16 @@ fn save_room(world: &mut World) -> Result<SizeReadout, String> {
     if let Some(why) = save_refusal(dirty, true, &size, saving, status) {
         return Err(why);
     }
-    let record = live.0.clone();
+    let (record, base) = (live.0.clone(), stored.0.saved.clone());
     let room_did = world
         .get_resource::<CurrentRoomDid>()
         .map(|room| room.0.clone())
         .unwrap_or_default();
     let now = world.resource::<Time>().elapsed_secs_f64();
     with_session(world, |commands, session, refresh| {
-        crate::ui::room::spawn_room_publish_task(commands, session, refresh, record, room_did, now);
+        crate::ui::room::spawn_room_publish_task(
+            commands, session, refresh, record, base, room_did, now,
+        );
     })?;
     world.resource_mut::<PublishFeedback<RoomRecord>>().status =
         PublishStatus::Publishing { since_secs: now };
@@ -120,10 +156,9 @@ fn save_avatar(world: &mut World) -> Result<SizeReadout, String> {
     if let Some(why) = save_refusal(dirty, true, &size, saving, status) {
         return Err(why);
     }
-    let record = live.0.clone();
     // What the save takes off is what the saved avatar wears and this one
     // does not, as the editor's own Save derives it (#1110).
-    let stored_attachments = crate::pds::avatar::wardrobe::attachment_rkeys(&stored.0);
+    let (record, stored) = (live.0.clone(), stored.0.clone());
     let now = world.resource::<Time>().elapsed_secs_f64();
     with_session(world, |commands, session, refresh| {
         crate::ui::avatar::spawn_publish_avatar_task(
@@ -131,7 +166,7 @@ fn save_avatar(world: &mut World) -> Result<SizeReadout, String> {
             session,
             refresh,
             record,
-            stored_attachments,
+            Some(&stored),
             now,
         );
     })?;
@@ -269,7 +304,7 @@ pub(in crate::agent::daemon) fn record_saves(
                 message, terminal, ..
             } => sink.0.push(EventKind::SaveFailed {
                 record: record.word().to_owned(),
-                reason: message.clone(),
+                reason: crate::ui::save_question::agent_reason(record.word(), message),
                 terminal: *terminal,
             }),
             PublishStatus::Idle | PublishStatus::Publishing { .. } => {}
@@ -391,6 +426,40 @@ mod tests {
             "{why}"
         );
         assert!(published(&mut app).is_empty());
+    }
+
+    /// #2068: a save held back over another session's copy waits for one of
+    /// two answers. Without a question there is nothing to answer; taking
+    /// theirs writes nothing; keeping mine starts the save again.
+    #[test]
+    fn a_held_back_save_is_answered_in_words() {
+        use crate::state::{SaveQuestion, SaveQuestionCause, SaveQuestions};
+        bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default);
+        for (what, saves) in [(SaveAnswer::KeepMine, 1), (SaveAnswer::TakeTheirs, 0)] {
+            let (mut app, _) = app_as(UNRESOLVABLE, UNRESOLVABLE);
+            place(app.world_mut());
+            let none = answer_save(app.world_mut(), EditRecord::Room, what).expect_err("none");
+            assert!(none.contains("waiting for an answer"), "{none}");
+
+            let mut theirs = app.world().resource::<StoredRoomRecord>().0.clone();
+            theirs.traits.insert("Theirs".into(), vec!["sensor".into()]);
+            app.world_mut().insert_resource(SaveQuestions {
+                room: Some(SaveQuestion {
+                    cause: SaveQuestionCause::Changed(crate::pds::ChangedElsewhere {
+                        mark: Default::default(),
+                        theirs: Ok(theirs.clone()),
+                    }),
+                    lost: Vec::new(),
+                }),
+                ..Default::default()
+            });
+
+            answer_save(app.world_mut(), EditRecord::Room, what).expect("answered");
+
+            assert_eq!(published(&mut app).len(), saves, "{what:?}");
+            let live = &app.world().resource::<LiveRoomRecord>().0;
+            assert_eq!(!records_differ(live, &theirs), saves == 0, "{what:?}");
+        }
     }
 
     /// A save writes its saver's own account whatever world they stand in,

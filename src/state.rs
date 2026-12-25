@@ -612,6 +612,51 @@ pub struct OtherSessionRoom {
     pub record: RoomRecord,
 }
 
+/// Why a save of an `R` wrote nothing and asks instead (#2068).
+#[derive(Debug)]
+pub enum SaveQuestionCause<R> {
+    /// Another session saved since this one loaded.
+    Changed(crate::pds::ChangedElsewhere<R>),
+    /// The saved copy holds what this build would drop.
+    Newer(crate::pds::NewerCopy),
+}
+
+/// One held-back save, waiting for a person or the agent to answer.
+#[derive(Debug)]
+pub struct SaveQuestion<R> {
+    pub cause: SaveQuestionCause<R>,
+    /// What saving this session's copy would remove from the other one, in
+    /// words, as judged when the save was held back.
+    pub lost: Vec<String>,
+}
+
+/// The open questions of held-back saves, one per record (#2068). Present
+/// only while one is open; session-scoped (torn down at logout, dropped on
+/// portal travel). Its writers are the save polls, its dialog and its
+/// answers are `ui::save_question`'s.
+#[derive(Resource, Debug, Default)]
+pub struct SaveQuestions {
+    pub room: Option<SaveQuestion<RoomRecord>>,
+    pub avatar: Option<SaveQuestion<AvatarRecord>>,
+    pub inventory: Option<SaveQuestion<crate::pds::InventoryRecord>>,
+}
+
+impl SaveQuestions {
+    pub fn is_empty(&self) -> bool {
+        self.room.is_none() && self.avatar.is_none() && self.inventory.is_none()
+    }
+
+    /// Take the question about `kind` off the table, unanswered.
+    pub fn drop_one(&mut self, kind: crate::diagnostics::event::RecordKind) {
+        use crate::diagnostics::event::RecordKind;
+        match kind {
+            RecordKind::Room => self.room = None,
+            RecordKind::Avatar => self.avatar = None,
+            RecordKind::Inventory => self.inventory = None,
+        }
+    }
+}
+
 /// What the inbound arm does with a same-owner `RoomStateUpdate`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SameOwnerUpdate {
@@ -790,6 +835,14 @@ pub struct LocalSettings {
     /// default saved by one browser build is not another's; old prefs files
     /// take `None` through the struct-level `serde(default)`.
     pub grass_quality: Option<crate::grass::GrassQuality>,
+    /// Whether the sun throws shadows, and how far (#2073). Drawing the world
+    /// once more for them is about half of a planted world's frame in a
+    /// browser.
+    pub sun_shadows: crate::detail::SunShadows,
+    /// Draw less by itself while the frames stay slow (#2073): a cap on the
+    /// three settings above, never a change of them. Off holds them as they
+    /// are, whatever the frames do.
+    pub ease_off: bool,
 }
 
 /// How much of a room's authored contact effects a visitor accepts
@@ -886,6 +939,8 @@ impl Default for LocalSettings {
             load_external_assets: true,
             ground_cover_draw_distance_m: crate::config::draw_distance::DEFAULT_M,
             grass_quality: None,
+            sun_shadows: crate::detail::SunShadows::default(),
+            ease_off: true,
         }
     }
 }

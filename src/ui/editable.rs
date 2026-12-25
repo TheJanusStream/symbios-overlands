@@ -1509,12 +1509,12 @@ fn dice_seed(now_secs: f64, salt: u64) -> u64 {
 ///
 /// The task is dropped when this returns an expiry, which on wasm aborts
 /// the underlying fetch.
-pub fn poll_or_expire(
-    task: &mut bevy::tasks::Task<Result<(), String>>,
+pub fn poll_or_expire<T>(
+    task: &mut bevy::tasks::Task<Result<T, String>>,
     spawned_at: f64,
     now: f64,
     label: &str,
-) -> Option<Result<(), String>> {
+) -> Option<Result<T, String>> {
     poll_or_expire_within(
         task,
         spawned_at,
@@ -1527,13 +1527,13 @@ pub fn poll_or_expire(
 /// [`poll_or_expire`] against a deadline of the caller's own: a publish of
 /// many requests, each bounded inside it, is given longer than one
 /// (#1839, [`crate::pds::inventory::SaveBound`]).
-pub fn poll_or_expire_within(
-    task: &mut bevy::tasks::Task<Result<(), String>>,
+pub fn poll_or_expire_within<T>(
+    task: &mut bevy::tasks::Task<Result<T, String>>,
     spawned_at: f64,
     now: f64,
     label: &str,
     deadline: std::time::Duration,
-) -> Option<Result<(), String>> {
+) -> Option<Result<T, String>> {
     if let Some(result) = futures_lite::future::block_on(futures_lite::future::poll_once(task)) {
         return Some(result);
     }

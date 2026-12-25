@@ -30,6 +30,8 @@
 //! references them, and its delete phase is also the only sweep that ever
 //! retires an orphaned attachment.
 
+use std::collections::BTreeMap;
+
 use bevy::prelude::*;
 use bevy_symbios_multiuser::auth::AtprotoSession;
 use serde::de::DeserializeOwned;
@@ -43,10 +45,14 @@ pub use symbios_avatar::ProfileRecord as EngineProfileRecord;
 
 use super::super::generator::Generator;
 use super::super::sanitize::{Sanitize as _, sanitize_avatar_visuals};
+use super::super::save_guard::{
+    ACCOUNT_BUSY, ChangedElsewhere, Committer, Found, MAX_SWAP_ATTEMPTS, NewerCopy, RecordMark,
+    SaveOutcome, SavedMark, lost_fields, may_hold_newer_fields, read_found,
+};
 use super::super::types::TransformData;
 use super::super::xrpc::{
-    FetchError, RepoWrite, XrpcError, chunk_writes, decode_record_json, record_exists, resolve_pds,
-    resolve_pds_outcome,
+    FetchError, RepoWrite, WriteRefusal, XrpcError, chunk_writes, decode_record_json,
+    record_exists, resolve_pds, resolve_pds_outcome,
 };
 use super::super::{AVATAR_ATTACHMENT_COLLECTION, AVATAR_PROFILE_COLLECTION, WARDROBE_COLLECTION};
 use super::body::{ResolvedAttachment, ResolvedRig, RiggedBody};
@@ -384,18 +390,21 @@ impl AttachmentRecord {
 
 #[derive(Deserialize)]
 struct RecordEnvelope<T> {
+    #[serde(default)]
+    cid: Option<String>,
     value: T,
 }
 
 /// `com.atproto.repo.getRecord` against an already-resolved PDS. `Ok(None)`
-/// is the clean "no record" answer, matching every other fetch here.
+/// is the clean "no record" answer, matching every other fetch here. The
+/// record comes with the mark of its version (#2068).
 async fn get_record_value<T: DeserializeOwned>(
     client: &reqwest::Client,
     pds: &str,
     did: &str,
     collection: &str,
     rkey: &str,
-) -> Result<Option<T>, FetchError> {
+) -> Result<Option<(T, RecordMark)>, FetchError> {
     let url = format!("{pds}/xrpc/com.atproto.repo.getRecord");
     let resp = client
         .get(&url)
@@ -421,7 +430,7 @@ async fn get_record_value<T: DeserializeOwned>(
         return Err(FetchError::PdsError(status.as_u16()));
     }
     let wrapper: RecordEnvelope<T> = decode_record_json(resp).await?;
-    Ok(Some(wrapper.value))
+    Ok(Some((wrapper.value, RecordMark::of_cid(wrapper.cid))))
 }
 
 #[derive(Serialize)]
@@ -487,7 +496,8 @@ pub async fn fetch_wardrobe_record(
     rkey: &str,
 ) -> Result<Option<EngineAvatarRecord>, FetchError> {
     let pds = resolve_pds_outcome(client, did).await?;
-    fetch_wardrobe_record_at(client, &pds, did, rkey).await
+    let found = fetch_wardrobe_record_at(client, &pds, did, rkey).await?;
+    Ok(found.map(|(record, _)| record))
 }
 
 /// [`fetch_wardrobe_record`] against an already-resolved PDS - the resolution
@@ -497,12 +507,12 @@ pub(crate) async fn fetch_wardrobe_record_at(
     pds: &str,
     did: &str,
     rkey: &str,
-) -> Result<Option<EngineAvatarRecord>, FetchError> {
-    let record: Option<EngineAvatarRecord> =
+) -> Result<Option<(EngineAvatarRecord, RecordMark)>, FetchError> {
+    let record: Option<(EngineAvatarRecord, RecordMark)> =
         get_record_value(client, pds, did, WARDROBE_COLLECTION, rkey).await?;
-    Ok(record.map(|mut r| {
+    Ok(record.map(|(mut r, mark)| {
         r.sanitize();
-        r
+        (r, mark)
     }))
 }
 
@@ -607,9 +617,9 @@ pub(crate) async fn fetch_avatar_profile_at(
     pds: &str,
     did: &str,
 ) -> Result<Option<EngineProfileRecord>, FetchError> {
-    let wire: Option<WireProfile> =
+    let wire: Option<(WireProfile, RecordMark)> =
         get_record_value(client, pds, did, AVATAR_PROFILE_COLLECTION, "self").await?;
-    Ok(wire.map(|w| {
+    Ok(wire.map(|(w, _)| {
         let mut profile = w.profile;
         // The wire is another identity's PDS and nothing about the contents
         // can be assumed. `defaultAvatar` in particular is dereferenced into
@@ -642,7 +652,8 @@ pub async fn fetch_attachment_record(
     rkey: &str,
 ) -> Result<Option<AttachmentRecord>, FetchError> {
     let pds = resolve_pds_outcome(client, did).await?;
-    fetch_attachment_record_at(client, &pds, did, rkey).await
+    let found = fetch_attachment_record_at(client, &pds, did, rkey).await?;
+    Ok(found.map(|(record, _)| record))
 }
 
 /// [`fetch_attachment_record`] against an already-resolved PDS.
@@ -651,12 +662,12 @@ pub(crate) async fn fetch_attachment_record_at(
     pds: &str,
     did: &str,
     rkey: &str,
-) -> Result<Option<AttachmentRecord>, FetchError> {
-    let record: Option<AttachmentRecord> =
+) -> Result<Option<(AttachmentRecord, RecordMark)>, FetchError> {
+    let record: Option<(AttachmentRecord, RecordMark)> =
         get_record_value(client, pds, did, AVATAR_ATTACHMENT_COLLECTION, rkey).await?;
-    Ok(record.map(|mut r| {
+    Ok(record.map(|(mut r, mark)| {
         r.sanitize();
-        r
+        (r, mark)
     }))
 }
 
@@ -831,33 +842,94 @@ pub struct AvatarRepoState {
     pub attachments_complete: bool,
 }
 
-/// Read [`AvatarRepoState`] - three existence probes and one `listRecords`
-/// walk, all before any write.
-async fn read_avatar_repo_state(
+/// What the account holds of the records one avatar save touches, read
+/// before it writes (#2068): beside [`AvatarRepoState`], which version of
+/// each, and what a newer build put there that this one would drop.
+struct AvatarOnAccount {
+    repo: AvatarRepoState,
+    /// Every record read, by [`SavedMark::key`].
+    marks: BTreeMap<String, RecordMark>,
+    newer: Option<NewerCopy>,
+}
+
+/// Read [`AvatarOnAccount`] - the avatar record, the body and the profile
+/// this save writes, and one `listRecords` walk, all before any write.
+async fn read_avatar_on_account(
     client: &reqwest::Client,
     pds: &str,
     did: &str,
     plan: &AvatarPublishPlan,
-) -> Result<AvatarRepoState, String> {
-    let worn_body = match &plan.wardrobe {
-        Some((rkey, _)) => record_exists(client, pds, did, WARDROBE_COLLECTION, rkey).await?,
-        None => false,
-    };
-    let (attachments, attachments_complete) = list_attachment_rkeys(client, pds, did)
-        .await
-        .map_err(|e| format!("couldn't list your worn items: {e}"))?;
-    Ok(AvatarRepoState {
-        avatar_record: record_exists(client, pds, did, super::super::AVATAR_COLLECTION, "self")
-            .await?,
-        profile: record_exists(client, pds, did, AVATAR_PROFILE_COLLECTION, "self").await?,
-        worn_body,
-        attachments,
-        attachments_complete,
+    base: &SavedMark,
+) -> Result<AvatarOnAccount, String> {
+    let mut marks = BTreeMap::new();
+    let mut fields = Vec::new();
+
+    let own = read_found(client, (pds, did), super::super::AVATAR_COLLECTION, "self").await?;
+    // The avatar record's signature speaks for the bundle: a save writes the
+    // body and the props with it, and those have no place for one that a
+    // reader would leave out of the body it compares.
+    let signed_by = own.as_ref().and_then(Found::written_by).map(str::to_owned);
+    let look = may_hold_newer_fields(signed_by.as_deref()) && !base.accepts_loss();
+    if let Some(own) = &own {
+        if look {
+            lost_fields::<super::AvatarRecord>(&own.value, "your avatar", &mut fields);
+        }
+        marks.insert(own_key(), own.mark.clone());
+    }
+
+    let mut worn_body = false;
+    if let Some((rkey, _)) = &plan.wardrobe
+        && let Some(body) = read_found(client, (pds, did), WARDROBE_COLLECTION, rkey).await?
+    {
+        worn_body = true;
+        if look {
+            lost_fields::<EngineAvatarRecord>(&body.value, "your body", &mut fields);
+        }
+        marks.insert(SavedMark::key(WARDROBE_COLLECTION, rkey), body.mark);
+    }
+
+    let mut attachments = std::collections::HashSet::new();
+    let attachments_complete = list_attachments(client, pds, did, |rkey, cid, value| {
+        if look && plan.attachments.iter().any(|(worn, _)| *worn == rkey) {
+            let at = value["source"].as_str().map_or_else(
+                || String::from("a worn thing"),
+                |name| format!("\"{name}\""),
+            );
+            lost_fields::<AttachmentRecord>(&value, &at, &mut fields);
+        }
+        marks.insert(
+            SavedMark::key(AVATAR_ATTACHMENT_COLLECTION, &rkey),
+            RecordMark::read(cid, &value),
+        );
+        attachments.insert(rkey);
+    })
+    .await
+    .map_err(|e| format!("couldn't list your worn items: {e}"))?;
+
+    Ok(AvatarOnAccount {
+        repo: AvatarRepoState {
+            avatar_record: own.is_some(),
+            profile: record_exists(client, pds, did, AVATAR_PROFILE_COLLECTION, "self").await?,
+            worn_body,
+            attachments,
+            attachments_complete,
+        },
+        marks,
+        newer: (!fields.is_empty()).then(|| NewerCopy {
+            version: signed_by.unwrap_or_default(),
+            fields,
+        }),
     })
 }
 
-/// Every attachment rkey in the owner's attachment collection, and whether
-/// that is the WHOLE collection.
+/// The key the avatar record itself is marked under.
+fn own_key() -> String {
+    SavedMark::key(super::super::AVATAR_COLLECTION, "self")
+}
+
+/// Hand every record of the owner's attachment collection to `each` - its
+/// rkey, its CID where the server names one, and its value - and answer
+/// whether that was the WHOLE collection.
 ///
 /// Bounded by [`MAX_WARDROBE_LIST_PAGES`] pages of 100 for the same reason
 /// the wardrobe and room-child walks are: a hostile PDS handing out endless
@@ -870,11 +942,12 @@ async fn read_avatar_repo_state(
 /// pages, can say an rkey is not in the repo. Returned rather than inferred
 /// from the set's size, because "fewer than the cap" and "the walk finished"
 /// are different facts - a final page can be full.
-async fn list_attachment_rkeys(
+async fn list_attachments(
     client: &reqwest::Client,
     pds: &str,
     did: &str,
-) -> Result<(std::collections::HashSet<String>, bool), FetchError> {
+    mut each: impl FnMut(String, Option<String>, serde_json::Value),
+) -> Result<bool, FetchError> {
     #[derive(Deserialize)]
     struct Page {
         #[serde(default)]
@@ -884,9 +957,12 @@ async fn list_attachment_rkeys(
     #[derive(Deserialize)]
     struct Listed {
         uri: String,
+        #[serde(default)]
+        cid: Option<String>,
+        #[serde(default)]
+        value: serde_json::Value,
     }
 
-    let mut out = std::collections::HashSet::new();
     let mut cursor: Option<String> = None;
     let mut complete = false;
     for _ in 0..MAX_WARDROBE_LIST_PAGES {
@@ -914,18 +990,18 @@ async fn list_attachment_rkeys(
         for listed in page.records {
             // at://did/collection/rkey - the rkey is the last path segment.
             if let Some(rkey) = listed.uri.rsplit('/').next() {
-                out.insert(rkey.to_string());
+                each(rkey.to_string(), listed.cid, listed.value);
             }
         }
         cursor = page.cursor;
         if cursor.is_none() || empty_page {
-            // Ran out of records rather than out of pages: the set is the
+            // Ran out of records rather than out of pages: this was the
             // whole collection.
             complete = true;
             break;
         }
     }
-    Ok((out, complete))
+    Ok(complete)
 }
 
 /// Turn a plan plus what the repo holds into `applyWrites` batches (#1117).
@@ -995,8 +1071,11 @@ pub(crate) fn plan_avatar_writes(
             value,
         ));
     }
-    let record_value =
+    let mut record_value =
         serde_json::to_value(&plan.record).map_err(|e| format!("serialize avatar: {e}"))?;
+    // Which build wrote it, so an older one can say that it would drop what
+    // it does not know (#2068).
+    crate::pds::save_guard::sign(&mut record_value);
     crate::pds::record_size::preflight(&record_value, "avatar")?;
     ordered.push(upsert(
         repo.avatar_record,
@@ -1178,20 +1257,136 @@ fn attachment_retirements(plan: &AvatarPublishPlan, repo: &AvatarRepoState) -> V
 /// Atomicity comes free with it: a bundle that fits one batch commits whole
 /// or not at all, so a transient failure can no longer land the attachments
 /// and lose the record that references them.
+///
+/// `base` is the STORED avatar's mark. The body and the props are written at
+/// keys of their own that stay the same from save to save, so another
+/// session's sculpt changes them and not the record that names them: each
+/// record this save would write is compared with the version this session
+/// read or wrote (#2068, [`crate::pds::save_guard`]), and one that differs
+/// ends the save in [`SaveOutcome::Changed`] with nothing written. A body
+/// picked from the wardrobe list has no such version and is written as
+/// picked.
 pub async fn publish_avatar_bundle(
     client: &reqwest::Client,
     session: &AtprotoSession,
     refresh: &crate::oauth::OauthRefreshCtx,
     plan: &AvatarPublishPlan,
-) -> Result<(), String> {
+    base: &SavedMark,
+) -> Result<SaveOutcome<super::AvatarRecord>, String> {
     let pds = resolve_pds(client, &session.did)
         .await
         .ok_or_else(|| "couldn't reach your account's data server".to_string())?;
-    let repo = read_avatar_repo_state(client, &pds, &session.did, plan).await?;
-    for batch in plan_avatar_writes(plan, &repo)? {
-        crate::pds::xrpc::apply_writes(&pds, session, refresh, batch).await?;
+    for _ in 0..MAX_SWAP_ATTEMPTS {
+        let mut round = Committer::begin(client, &pds, session, refresh).await?;
+        let account = read_avatar_on_account(client, &pds, &session.did, plan, base).await?;
+        let batches = plan_avatar_writes(plan, &account.repo)?;
+        let written = marks_written(&batches);
+
+        let foreign = account.marks.iter().any(|(key, found)| {
+            // The avatar record is this save's whether or not it was ever
+            // read: one found where none was read is another session's.
+            let answerable = base.knows(key) || *key == own_key();
+            // Written already, word for word, by whoever: nothing to lose.
+            let Some(ours) = written.get(key) else {
+                return false;
+            };
+            answerable && !base.is_ours(key, found) && !found.same_content(ours)
+        });
+        if foreign {
+            match super::fetch_avatar_record(client, &session.did).await {
+                Ok(Some(theirs)) => {
+                    return Ok(SaveOutcome::Changed(Box::new(ChangedElsewhere {
+                        mark: theirs.saved.clone(),
+                        theirs: Ok(theirs),
+                    })));
+                }
+                Ok(None) => continue,
+                Err(e) if e.left_unanswered() => {
+                    return Err(format!(
+                        "another session saved your avatar since you opened it, and reading \
+                         that copy failed: {e}"
+                    ));
+                }
+                Err(e) => {
+                    let mut mark = SavedMark::default();
+                    for (key, found) in account.marks {
+                        mark.note(key, found);
+                    }
+                    return Ok(SaveOutcome::Changed(Box::new(ChangedElsewhere {
+                        mark,
+                        theirs: Err(e.to_string()),
+                    })));
+                }
+            }
+        }
+        if let Some(newer) = account.newer {
+            return Ok(SaveOutcome::Newer(newer));
+        }
+
+        // What the account holds once every batch is in.
+        let mut saved = SavedMark::default();
+        for (key, mark) in account.marks.into_iter().chain(written) {
+            saved.note(key, mark);
+        }
+        let mut ours_stands = false;
+        let mut swapped = false;
+        for batch in batches {
+            let writes_record = batch
+                .iter()
+                .any(|write| write.key() == (super::super::AVATAR_COLLECTION, "self"));
+            match round.commit(batch).await {
+                Ok(()) => ours_stands |= writes_record,
+                Err(WriteRefusal::Swapped) => {
+                    swapped = true;
+                    break;
+                }
+                Err(WriteRefusal::Failed(reason)) => return Err(reason),
+            }
+        }
+        // Past the record itself only retired props are left to delete, and
+        // a later save sweeps those.
+        if ours_stands || !swapped {
+            return Ok(SaveOutcome::landed(saved));
+        }
+        // A batch that did land is this session's own, and the next round
+        // finds it holding word for word what it writes.
     }
-    Ok(())
+    Err(ACCOUNT_BUSY.into())
+}
+
+/// The mark of every record `batches` writes, by [`SavedMark::key`].
+fn marks_written(batches: &[Vec<RepoWrite>]) -> BTreeMap<String, RecordMark> {
+    batches
+        .iter()
+        .flatten()
+        .filter_map(|write| match write {
+            RepoWrite::Create {
+                collection,
+                rkey,
+                value,
+            }
+            | RepoWrite::Update {
+                collection,
+                rkey,
+                value,
+            } => Some((SavedMark::key(collection, rkey), RecordMark::wrote(value))),
+            RepoWrite::Delete { .. } => None,
+        })
+        .collect()
+}
+
+/// The fingerprints of what a save of `plan` writes, for one whose answer
+/// never came ([`SavedMark::note_attempt`]). Empty for a plan this build
+/// cannot write, whose save wrote nothing.
+pub fn attempt_prints(plan: &AvatarPublishPlan) -> Vec<u64> {
+    plan_avatar_writes(plan, &AvatarRepoState::default())
+        .map(|batches| {
+            marks_written(&batches)
+                .values()
+                .filter_map(RecordMark::print)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The deterministic engine body for an identity: `fnv1a_64(did)` feeding
@@ -1408,6 +1603,9 @@ pub(crate) struct ResolveReport {
     pub body_fetch_error: Option<FetchError>,
     /// Attachment rkeys that were not installed, each with its reason.
     pub skipped: Vec<(String, String)>,
+    /// Which version of the body and of each prop was read (#2068): what the
+    /// owner's own save compares the account with. A peer's is not kept.
+    pub saved: SavedMark,
 }
 
 impl ResolveReport {
@@ -1419,6 +1617,7 @@ impl ResolveReport {
             body_error: Some(reason.to_owned()),
             body_fetch_error: None,
             skipped: Vec::new(),
+            saved: SavedMark::default(),
         }
     }
 }
@@ -1439,7 +1638,11 @@ pub(crate) async fn resolve_rigged_body(
 ) -> ResolveReport {
     let mut report = ResolveReport::default();
     let body = match fetch_wardrobe_record_at(client, pds, did, &rig.avatar).await {
-        Ok(Some(body)) => body,
+        Ok(Some((body, mark))) => {
+            let key = SavedMark::key(WARDROBE_COLLECTION, &rig.avatar);
+            report.saved.note(key, mark);
+            body
+        }
         Ok(None) => {
             warn!(
                 "wardrobe record {}/{} not found for {did} - spawning a bare chassis",
@@ -1463,10 +1666,14 @@ pub(crate) async fn resolve_rigged_body(
     let mut attachments = Vec::new();
     for rkey in &rig.attachments {
         match fetch_attachment_record_at(client, pds, did, rkey).await {
-            Ok(Some(record)) => attachments.push(ResolvedAttachment {
-                rkey: rkey.clone(),
-                record,
-            }),
+            Ok(Some((record, mark))) => {
+                let key = SavedMark::key(AVATAR_ATTACHMENT_COLLECTION, rkey);
+                report.saved.note(key, mark);
+                attachments.push(ResolvedAttachment {
+                    rkey: rkey.clone(),
+                    record,
+                });
+            }
             Ok(None) => {
                 warn!("attachment record {rkey} not found for {did} - prop skipped");
                 report

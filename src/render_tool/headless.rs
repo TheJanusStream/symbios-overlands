@@ -892,6 +892,7 @@ pub(super) fn setup(
         commands.spawn((
             Camera3d::default(),
             crate::camera::TONEMAPPING,
+            crate::camera::direct_draws(),
             RenderTarget::Image(target.into()),
             Msaa::Off,
             AmbientLight {
@@ -2165,11 +2166,11 @@ pub(super) fn follow_rig_zoom(
     let (Some(look), Ok(camera)) = (capture.look, cameras.single()) else {
         return;
     };
-    crate::shadow_reach::follow(
+    let reach = crate::shadow_reach::reach(
         camera.translation.distance(look),
         crate::shadow_reach::fog_for(record.as_deref(), drawn.as_deref(), &mut held),
-        &mut suns,
     );
+    crate::shadow_reach::follow(reach, &mut suns);
 }
 
 /// `--ortho` (#1603): the rig camera's orthographic lens framed as the

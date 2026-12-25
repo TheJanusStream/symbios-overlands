@@ -156,6 +156,16 @@ pub enum Request {
         #[serde(default)]
         record: EditRecord,
     },
+    /// Answer a save of `record` that was held back because another session
+    /// had saved it since, or a newer version of the game had (#2068). A
+    /// request of its own, not a field of [`Self::Save`]: a daemon from
+    /// before it refuses it, where an unknown field would have been passed
+    /// over and the save made.
+    AnswerSave {
+        #[serde(default)]
+        record: EditRecord,
+        answer: SaveAnswer,
+    },
     /// What the agent's inventory holds (#1423).
     Inventory,
     /// Put `what` into the inventory: a thing in the agent's own world, by
@@ -336,6 +346,16 @@ impl EditRecord {
     }
 }
 
+/// What to do about the copy a held-back save found on the account (#2068).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SaveAnswer {
+    /// Save the agent's copy over it.
+    KeepMine,
+    /// Drop the agent's unsaved edits and take it.
+    TakeTheirs,
+}
+
 /// What a trip does with unsaved edits to the agent's own world, which
 /// leaving it would lose (#1422).
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -485,6 +505,7 @@ pub enum EditRequest {
     Redo(EditRecord),
     Revert(EditRecord),
     Save(EditRecord),
+    AnswerSave(EditRecord, SaveAnswer),
     Inventory,
     Stash {
         what: String,
@@ -656,6 +677,7 @@ impl Request {
             Self::Redo { record } => edit(EditRequest::Redo(record)),
             Self::Revert { record } => edit(EditRequest::Revert(record)),
             Self::Save { record } => edit(EditRequest::Save(record)),
+            Self::AnswerSave { record, answer } => edit(EditRequest::AnswerSave(record, answer)),
             Self::Inventory => edit(EditRequest::Inventory),
             Self::Stash { what, from_avatar } => edit(EditRequest::Stash { what, from_avatar }),
             Self::Unstash { name } => edit(EditRequest::Unstash { name }),

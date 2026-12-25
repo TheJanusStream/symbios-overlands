@@ -219,6 +219,7 @@ pub mod room;
 pub mod ruin;
 pub mod rules;
 pub mod sanitize;
+pub mod save_guard;
 pub(crate) mod serde_util;
 pub mod slide;
 pub mod spin;
@@ -228,6 +229,13 @@ pub mod texture;
 pub mod tid;
 pub mod types;
 pub mod xrpc;
+
+/// A whole save, from the read to the last batch, against a data server on
+/// a local port (#2068). Native only: it needs a socket to listen on.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod save_guard_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+pub(crate) mod stand_in_server;
 
 // Public re-exports so existing call sites `use crate::pds::Foo;` keep working
 // without churn. Submodules remain addressable (e.g. `pds::limits` → now
@@ -276,6 +284,7 @@ pub use rules::{
     RuleSound, RuleTrigger, RulesParams, SoundParts, StartTimerParts, TimerParts,
 };
 pub use sanitize::{limits, sanitize_avatar_visuals, sanitize_generator};
+pub use save_guard::{ChangedElsewhere, NewerCopy, SaveOutcome, SavedMark};
 pub use slide::{Slide, SlideTerm};
 pub use spin::{Spin, SpinTerm};
 pub use swell::{Swell, SwellTerm};

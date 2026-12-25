@@ -59,6 +59,7 @@ pub use wardrobe::{
 };
 
 use super::AVATAR_COLLECTION;
+use super::save_guard::RecordMark;
 use super::xrpc::{FetchError, XrpcError, decode_record_json, resolve_pds_outcome};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -104,6 +105,12 @@ pub struct AvatarRecord {
     /// loudly instead of half-deserializing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gait: Option<GaitParams>,
+    /// Which saved copy this record was read from - the record itself, the
+    /// worn body and every worn prop (#2068): what a save compares the
+    /// account with before it writes, read off the STORED record. Never on
+    /// the wire, and no part of what makes two avatars equal.
+    #[serde(skip)]
+    pub saved: super::SavedMark,
 }
 
 impl AvatarRecord {
@@ -151,6 +158,7 @@ impl AvatarRecord {
             // stays the craft-blind fallback for a record with no gait
             // section at all. See `default_visuals::seeded_gait`.
             gait: Some(default_visuals::seeded_gait(seed)),
+            saved: Default::default(),
         }
     }
 
@@ -177,6 +185,7 @@ impl AvatarRecord {
             body: AvatarBody::rigged(wardrobe_rkey),
             locomotion: locomotion::HumanoidParams::default_config(),
             gait: None,
+            saved: Default::default(),
         }
     }
 }
@@ -252,6 +261,9 @@ pub fn avatar_dirty_against(
 
 #[derive(Deserialize)]
 struct GetAvatarResponse {
+    /// Which version this is, for the save that may follow (#2068).
+    #[serde(default)]
+    cid: Option<String>,
     value: AvatarRecord,
 }
 
@@ -309,8 +321,13 @@ pub async fn fetch_avatar_record(
         // The local user's own body: a partial resolve shows up in the editor,
         // so the report is not worth an event here. It is the PEER path that
         // needed one (#1144).
-        let _ = wardrobe::resolve_rigged_body(client, &pds, did, rig).await;
+        let report = wardrobe::resolve_rigged_body(client, &pds, did, rig).await;
+        record.saved = report.saved;
     }
+    record.saved.note(
+        super::SavedMark::key(AVATAR_COLLECTION, "self"),
+        RecordMark::of_cid(wrapper.cid),
+    );
     Ok(Some(record))
 }
 
@@ -346,6 +363,9 @@ async fn fallback_from_profile(
         if rig.resolved.is_none() {
             return Ok(None);
         }
+        // The body is marked, the overlands record is not: there is none,
+        // and a save that finds one asks (#2068).
+        record.saved = report.saved;
     }
     Ok(Some(record))
 }

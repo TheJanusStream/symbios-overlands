@@ -150,6 +150,7 @@ pub(super) fn answer(world: &mut World, request: EditRequest) -> Result<Value, S
         EditRequest::Redo(record) => step(world, record, StepKind::Redo),
         EditRequest::Revert(record) => revert(world, record),
         EditRequest::Save(record) => save(world, record),
+        EditRequest::AnswerSave(record, what) => save::answer_save(world, record, what),
         EditRequest::Inventory => inventory::list(world),
         EditRequest::Stash { what, from_avatar } => {
             inventory::stash(world, &what, from_avatar.as_deref())
@@ -697,7 +698,7 @@ pub(super) mod harness {
     }
 
     /// A task that never finishes: a save still under way.
-    pub fn never_lands() -> bevy::tasks::Task<Result<(), String>> {
+    pub fn never_lands<T: Send + 'static>() -> bevy::tasks::Task<Result<T, String>> {
         bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default)
             .spawn(std::future::pending())
     }

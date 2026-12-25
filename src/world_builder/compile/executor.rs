@@ -15,7 +15,7 @@
 //!    incremental: only the new tail builds, so dropping an item into a
 //!    room never blinks the rest of the room out.
 //! 2. **Execute** (every frame while a job is active): build queued
-//!    units inside a ~5 ms wall-clock slice ([`super::job::SLICE_BUDGET`]),
+//!    units inside one wall-clock slice ([`super::job::slice_budget`]),
 //!    resuming mid-grid / mid-scatter via [`super::job::UnitCursor`] (which
 //!    carries the RNG, so a sliced build is byte-identical to a
 //!    monolithic one). On completion: cache GC (full-coverage jobs
@@ -143,7 +143,11 @@ pub(crate) fn compile_room_record(
         return;
     };
     let slice_start = Instant::now();
-    let deadline = slice_start + job::SLICE_BUDGET;
+    let deadline = slice_start
+        + job::slice_budget(
+            generator_caches.state.as_deref().map(State::get),
+            generator_caches.traveling.as_deref().map(|t| t.phase),
+        );
     let mut finished = false;
     // Cached at plan time (#673) so the per-frame slices don't re-scan
     // every generator; a record change replans before it could go stale.
@@ -1215,6 +1219,7 @@ mod tests {
             geo_source: None,
             identity: None,
             opaque_refs: Default::default(),
+            saved: Default::default(),
         }
     }
 

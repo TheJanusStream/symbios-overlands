@@ -8,7 +8,7 @@
 //! than its extents, and a child three levels down inherits three
 //! transforms. This resolves that the only reliable way - by walking the
 //! tree, composing the transforms, and meshing each primitive through
-//! the real mesher (`world_builder::build_primitive_mesh`).
+//! the real mesher (`world_builder::primitive_points`).
 //!
 //! Consumers: [`super::gateway_fit`] measures a gateway's veil against
 //! its frame, and [`super::foundation`] measures how far an entry's
@@ -20,7 +20,7 @@
 use bevy::prelude::*;
 
 use crate::pds::{Generator, GeneratorKind, TransformData};
-use crate::world_builder::build_primitive_mesh;
+use crate::world_builder::primitive_points;
 
 /// An axis-aligned box in the prop's ground-relative frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -101,7 +101,7 @@ pub fn transform_of(t: &TransformData) -> Transform {
 
 /// The bounds of everything `root` draws, in the frame its root's own
 /// transform maps into, read off the mesher's own vertex positions
-/// ([`primitive_points`](crate::world_builder::primitive_points)) - or `None`
+/// ([`primitive_points`]) - or `None`
 /// for a tree that draws nothing.
 ///
 /// Each node's transform is composed as the spawn path composes it, as
@@ -274,15 +274,10 @@ pub fn mesh_bounds(kind: &GeneratorKind, world: &Transform) -> Option<Bounds> {
     if !is_primitive(kind) {
         return None;
     }
-    let built = build_primitive_mesh(kind);
-    let positions = built
-        .mesh
-        .attribute(Mesh::ATTRIBUTE_POSITION)?
-        .as_float3()?;
     let mut min = Vec3::splat(f32::INFINITY);
     let mut max = Vec3::splat(f32::NEG_INFINITY);
-    for p in positions {
-        let w = world.transform_point(Vec3::from_array(*p));
+    for p in primitive_points(kind) {
+        let w = world.transform_point(p);
         min = min.min(w);
         max = max.max(w);
     }

@@ -436,6 +436,7 @@ pub(super) fn spawn_world_camera(
     let mut camera = commands.spawn((
         Camera3d::default(),
         crate::camera::TONEMAPPING,
+        crate::camera::direct_draws(),
         WorldCamera,
         RenderTarget::Image(target.into()),
         edge_smoothing.components(),

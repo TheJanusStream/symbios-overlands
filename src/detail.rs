@@ -1,0 +1,390 @@
+//! How much of the world is drawn, and drawing less of it by itself on a
+//! machine that cannot keep up (#2073).
+//!
+//! The Settings window holds what the person asked for: how far the ground
+//! cover reaches, how much grass grows, whether the sun throws shadows. On a
+//! machine too slow for that the world stuttered for ever, and the way out was
+//! a slider most people never find. So the frames are watched, and where half
+//! of them stay slow the picture goes a [`Step`] down: a cap on those settings,
+//! never a change of them.
+//!
+//! Three rules keep it from being a nuisance:
+//!
+//! - **It only goes down.** Up again is a guess that the machine has become
+//!   faster, and a wrong one is a world that swells and shrinks for ever. A
+//!   journey to another world is the one time it is worth asking anew, because
+//!   that is another world to draw: it starts there one step up.
+//! - **It says so, once**, and where to turn it off.
+//! - **What is not the world's doing does not count** ([`Watch::see`]): a world
+//!   still being built, a window nobody looks at, one long pause.
+//!
+//! Everything that draws at a setting reads it through [`Drawn`]. The render
+//! tool and the agent client never watch their frames, so they draw what the
+//! settings say.
+
+use std::time::Duration;
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+
+use crate::config::detail as cfg;
+use crate::grass::GrassQuality;
+use crate::notify::{ToastKind, Toasts};
+use crate::state::{AppState, CurrentRoomDid, LocalSettings, TravelingTo};
+use crate::world_builder::WorldCompiled;
+
+/// Whether the sun throws shadows, and how far from the player.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+pub enum SunShadows {
+    Off,
+    /// To [`crate::config::lighting::NEAR_SHADOWS_PAST_FOCUS`] past the player.
+    Near,
+    /// As far as the fog lets anyone see them.
+    #[default]
+    Far,
+}
+
+impl SunShadows {
+    /// Every setting, in the settings window's order.
+    pub const ALL: [Self; 3] = [Self::Off, Self::Near, Self::Far];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Near => "Near",
+            Self::Far => "Far",
+        }
+    }
+}
+
+/// How far down the picture has gone, by itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Step {
+    /// What the settings say.
+    #[default]
+    Full,
+    Light,
+    Lean,
+}
+
+impl Step {
+    fn down(self) -> Self {
+        match self {
+            Self::Full => Self::Light,
+            Self::Light | Self::Lean => Self::Lean,
+        }
+    }
+
+    fn up(self) -> Self {
+        match self {
+            Self::Full | Self::Light => Self::Full,
+            Self::Lean => Self::Light,
+        }
+    }
+
+    /// The most this step draws: grass, metres of ground cover, shadows.
+    fn cap(self) -> Option<(GrassQuality, f32, SunShadows)> {
+        match self {
+            Self::Full => None,
+            Self::Light => Some((GrassQuality::Low, cfg::LIGHT_COVER_M, SunShadows::Near)),
+            Self::Lean => Some((GrassQuality::Off, cfg::LEAN_COVER_M, SunShadows::Off)),
+        }
+    }
+}
+
+/// How far the picture has gone down. Only the game has one.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Eased(pub Step);
+
+/// What is drawn: the person's settings under the cap of the present step.
+#[derive(SystemParam)]
+pub(crate) struct Drawn<'w> {
+    settings: Option<Res<'w, LocalSettings>>,
+    eased: Option<Res<'w, Eased>>,
+}
+
+impl Drawn<'_> {
+    fn cap(&self) -> Option<(GrassQuality, f32, SunShadows)> {
+        let eases = self.settings.as_ref().is_none_or(|s| s.ease_off);
+        self.eased.as_ref().filter(|_| eases)?.0.cap()
+    }
+
+    pub(crate) fn grass(&self) -> GrassQuality {
+        let asked = self
+            .settings
+            .as_ref()
+            .map_or_else(GrassQuality::default, |s| GrassQuality::of(s));
+        self.cap().map_or(asked, |(most, ..)| asked.min(most))
+    }
+
+    pub(crate) fn ground_cover_m(&self) -> f32 {
+        let asked = self
+            .settings
+            .as_ref()
+            .map_or(crate::config::draw_distance::DEFAULT_M, |s| {
+                s.ground_cover_draw_distance_m
+            });
+        self.cap().map_or(asked, |(_, most, _)| asked.min(most))
+    }
+
+    pub(crate) fn shadows(&self) -> SunShadows {
+        let asked = self
+            .settings
+            .as_ref()
+            .map_or_else(SunShadows::default, |s| s.sun_shadows);
+        self.cap().map_or(asked, |(.., most)| asked.min(most))
+    }
+}
+
+/// The frames since the last judgement.
+#[derive(Resource, Default, Debug)]
+struct Watch {
+    seen: Duration,
+    frames: u32,
+    slow: u32,
+    /// How much longer to look away: a world has just been arrived in, or the
+    /// picture has just gone a step down.
+    settling: Duration,
+}
+
+impl Watch {
+    fn settle(&mut self) {
+        *self = Self {
+            settling: cfg::SETTLE,
+            ..default()
+        };
+    }
+
+    /// One frame that took `took`. True when the frames of a whole
+    /// [`cfg::WINDOW`] are in and more than half of them were slow.
+    ///
+    /// Half, so that one stutter in a smooth stretch is no reason; and a frame
+    /// longer than [`cfg::PAUSE`] is not a slow frame at all but a window that
+    /// was covered, a laptop that slept, a page in the background.
+    fn see(&mut self, took: Duration) -> bool {
+        if took > cfg::PAUSE {
+            return false;
+        }
+        if self.settling > Duration::ZERO {
+            self.settling = self.settling.saturating_sub(took);
+            return false;
+        }
+        self.seen += took;
+        self.frames += 1;
+        self.slow += u32::from(took > cfg::SLOW);
+        if self.seen < cfg::WINDOW {
+            return false;
+        }
+        let slow = self.slow * 2 > self.frames;
+        *self = default();
+        slow
+    }
+}
+
+/// Watch the frames, and go a step down when they stay slow.
+fn ease_off(
+    time: Res<Time<Real>>,
+    settings: Res<LocalSettings>,
+    (built, traveling): (Option<Res<WorldCompiled>>, Option<Res<TravelingTo>>),
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut watch: ResMut<Watch>,
+    mut eased: ResMut<Eased>,
+    mut toasts: ResMut<Toasts>,
+) {
+    if !settings.ease_off || built.is_none() || traveling.is_some() {
+        watch.settle();
+        return;
+    }
+    // The desktop may hand a window behind others fewer frames.
+    if !windows.iter().any(|window| window.focused) {
+        return;
+    }
+    if !watch.see(time.delta()) || eased.0 == Step::Lean {
+        return;
+    }
+    if eased.0 == Step::Full {
+        toasts.push(
+            ToastKind::Info,
+            "This world is a lot to draw here, so shadows, grass and small plants end nearer now. \
+             Settings has the choice.",
+            time.elapsed_secs_f64(),
+        );
+    }
+    eased.0 = eased.0.down();
+    watch.settle();
+}
+
+/// Another world is another thing to draw: ask again, from one step up.
+fn arrive(
+    room: Option<Res<CurrentRoomDid>>,
+    mut last: Local<Option<String>>,
+    mut watch: ResMut<Watch>,
+    mut eased: ResMut<Eased>,
+) {
+    let Some(room) = room.filter(|room| room.is_changed()) else {
+        return;
+    };
+    if last.as_deref() == Some(room.0.as_str()) {
+        return;
+    }
+    if last.replace(room.0.clone()).is_some() {
+        let up = eased.0.up();
+        eased.set_if_neq(Eased(up));
+    }
+    watch.settle();
+}
+
+/// The sun throws shadows or does not. How far is
+/// [`crate::shadow_reach`]'s.
+fn switch_sun_shadows(drawn: Drawn, mut suns: Query<&mut DirectionalLight>) {
+    let wanted = drawn.shadows() != SunShadows::Off;
+    for mut sun in &mut suns {
+        if sun.shadow_maps_enabled != wanted {
+            sun.shadow_maps_enabled = wanted;
+        }
+    }
+}
+
+/// The game's own: the render tool and the agent draw what they are asked.
+pub struct DetailPlugin;
+
+impl Plugin for DetailPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Eased>()
+            .init_resource::<Watch>()
+            .add_systems(
+                Update,
+                (
+                    (arrive, ease_off)
+                        .chain()
+                        .run_if(in_state(AppState::InGame)),
+                    switch_sun_shadows,
+                )
+                    .chain(),
+            );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
+    use super::*;
+
+    fn frames(watch: &mut Watch, ms: u64, seconds: u64) -> usize {
+        (0..seconds * 1000 / ms)
+            .filter(|_| watch.see(Duration::from_millis(ms)))
+            .count()
+    }
+
+    #[test]
+    fn slow_frames_that_last_are_a_reason_and_nothing_else_is() {
+        // 60 a second, and 30: fast enough, for ever.
+        assert_eq!(frames(&mut Watch::default(), 16, 120), 0);
+        assert_eq!(frames(&mut Watch::default(), 33, 120), 0);
+        // 15 a second: once the window is full.
+        let mut watch = Watch::default();
+        assert_eq!(frames(&mut watch, 66, 4), 0, "not before five seconds");
+        assert_eq!(frames(&mut watch, 66, 2), 1);
+        // Smooth, with a stutter every second.
+        let mut watch = Watch::default();
+        for _ in 0..60 {
+            assert_eq!(frames(&mut watch, 16, 1), 0);
+            assert!(!watch.see(Duration::from_millis(400)));
+        }
+        // A page in the background is handed one frame a second.
+        let mut watch = Watch::default();
+        for _ in 0..100 {
+            assert!(!watch.see(Duration::from_millis(1001)));
+        }
+    }
+
+    #[test]
+    fn a_world_just_arrived_in_is_given_time() {
+        let mut watch = Watch::default();
+        watch.settle();
+        let settling = cfg::SETTLE.as_secs();
+        assert_eq!(frames(&mut watch, 66, settling), 0);
+        assert_eq!(frames(&mut watch, 66, 4), 0);
+        assert_eq!(frames(&mut watch, 66, 3), 1);
+    }
+
+    fn drawn(settings: LocalSettings, step: Option<Step>) -> (GrassQuality, f32, SunShadows) {
+        let mut world = World::new();
+        world.insert_resource(settings);
+        if let Some(step) = step {
+            world.insert_resource(Eased(step));
+        }
+        world
+            .run_system_once(|drawn: Drawn| {
+                (drawn.grass(), drawn.ground_cover_m(), drawn.shadows())
+            })
+            .expect("the settings are there")
+    }
+
+    /// A step caps the settings: it never draws more than the person asked
+    /// for, and never at all where they said no.
+    #[test]
+    fn a_step_is_a_cap_on_the_settings_and_can_be_refused() {
+        let rich = LocalSettings {
+            grass_quality: Some(GrassQuality::High),
+            ground_cover_draw_distance_m: 300.0,
+            ..default()
+        };
+        let full = (GrassQuality::High, 300.0, SunShadows::Far);
+        assert_eq!(drawn(rich.clone(), None), full);
+        assert_eq!(drawn(rich.clone(), Some(Step::Full)), full);
+        assert_eq!(
+            drawn(rich.clone(), Some(Step::Light)),
+            (GrassQuality::Low, cfg::LIGHT_COVER_M, SunShadows::Near)
+        );
+        assert_eq!(
+            drawn(rich.clone(), Some(Step::Lean)),
+            (GrassQuality::Off, cfg::LEAN_COVER_M, SunShadows::Off)
+        );
+        let refused = LocalSettings {
+            ease_off: false,
+            ..rich
+        };
+        assert_eq!(drawn(refused, Some(Step::Lean)), full);
+        let spare = LocalSettings {
+            grass_quality: Some(GrassQuality::Off),
+            ground_cover_draw_distance_m: 50.0,
+            sun_shadows: SunShadows::Off,
+            ..default()
+        };
+        assert_eq!(
+            drawn(spare, Some(Step::Light)),
+            (GrassQuality::Off, 50.0, SunShadows::Off)
+        );
+    }
+
+    /// Down in a slow world, one step up in the next, and no further.
+    #[test]
+    fn another_world_is_asked_about_anew() {
+        let mut app = App::new();
+        app.init_resource::<Watch>()
+            .insert_resource(Eased(Step::Lean))
+            .insert_resource(CurrentRoomDid("did:plc:one".into()))
+            .add_systems(Update, arrive);
+        app.update();
+        assert_eq!(app.world().resource::<Eased>().0, Step::Lean);
+        app.world_mut().resource_mut::<CurrentRoomDid>().0 = "did:plc:two".into();
+        app.update();
+        assert_eq!(app.world().resource::<Eased>().0, Step::Light);
+        app.update();
+        assert_eq!(app.world().resource::<Eased>().0, Step::Light);
+    }
+}

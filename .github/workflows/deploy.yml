@@ -257,6 +257,14 @@ jobs:
           find ./dist -type l -delete
           du -sh ./dist
 
+      # A program that runs its constructors on every call from JavaScript
+      # looks and answers like any other, at a fifth of the speed (#2064).
+      - name: Check that the constructors run once
+        run: >-
+          node scripts/wasm_exports.mjs
+          ./dist/symbios-overlands_bg.wasm
+          ./dist/symbios-overlands-webgpu_bg.wasm
+
       - name: Report wasm bundle sizes
         # Raw and compressed bytes per .wasm artifact (#1149). Raw is what
         # the browser holds and compiles; gzip approximates what it

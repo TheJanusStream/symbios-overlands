@@ -63,6 +63,7 @@
 use bevy::anti_alias::fxaa::Fxaa;
 use bevy::audio::SpatialListener;
 use bevy::camera::ScalingMode;
+use bevy::camera::visibility::RenderLayers;
 #[cfg(not(webgl2))]
 use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::pbr::{DistanceFog, FogFalloff};
@@ -106,6 +107,7 @@ impl Plugin for CameraPlugin {
             // plugin writes it, and registers it too.
             .add_message::<crate::player::FacingSet>()
             .add_systems(Startup, spawn_orbit_camera)
+            .add_systems(Update, rest_behind_loading_page)
             .add_systems(
                 Update,
                 follow_local_player.run_if(in_state(AppState::InGame)),
@@ -755,6 +757,32 @@ pub(crate) fn default_distance_fog() -> DistanceFog {
 /// does not.
 pub(crate) const TONEMAPPING: Tonemapping = Tonemapping::SomewhatBoringDisplayTransform;
 
+/// How the desktop's cameras hand their draws to the graphics card (#2065):
+/// one by one, not through Bevy's indirect mode.
+///
+/// On a card that can, Bevy moves the sorting and culling of draws onto the
+/// GPU. That pays where many meshes share few materials. A world here is the
+/// opposite - thousands of parts, nearly each with a material of its own - so
+/// nearly every bin holds one mesh, and the mode's bookkeeping per bin costs
+/// several times the drawing itself. Measured on 2026-12-24 in the render
+/// tool at 1080p (RTX 5080, runs taken in turns): reeve's street 28 to 32 ms
+/// a frame with it and 6 to 7 without, jink's 52 to 55 and 14, with the same
+/// picture. Bevy's own note on the component says it "generally reduces
+/// rendering performance"; measure again before believing either on a new
+/// Bevy.
+///
+/// Spawn a camera with it in the same bundle as its `Camera3d`: Bevy leaves
+/// adding it later undefined. The browser builds never run the indirect mode,
+/// so there it is nothing.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn direct_draws() -> bevy::render::view::NoIndirectDrawing {
+    bevy::render::view::NoIndirectDrawing
+}
+
+/// Nothing: no browser build draws indirectly. See the desktop's.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn direct_draws() {}
+
 /// How a world camera smooths its edges (#1669).
 ///
 /// Native and the WebGPU build (#1670) draw Bevy's 4x MSAA. The WebGL2
@@ -803,6 +831,7 @@ fn spawn_orbit_camera(mut commands: Commands) {
     commands.spawn((
         Camera3d::default(),
         TONEMAPPING,
+        direct_draws(),
         WorldCamera,
         // #1317: the primary egui context lives HERE, by name. See
         // `egui_global_settings` for why it must not be left to bevy_egui.
@@ -872,6 +901,47 @@ fn spawn_orbit_camera(mut commands: Commands) {
         // for non-spatial audio, so this is purely additive.
         camera_listener(),
     ));
+}
+
+/// The world camera draws nothing: the loading page covers its view.
+#[derive(Component)]
+struct Resting;
+
+/// Draw nothing behind the loading page while the world is being built
+/// (#2066).
+///
+/// The page is opaque, and the camera has to stay active because the page is
+/// drawn through it. So the half-built world was drawn in full under it, about
+/// 1,100 draws a frame in hypha's, and every one of them was time the
+/// building did not get. An empty set of layers keeps the camera and leaves
+/// it nothing to draw - no light meets it either, so no shadows.
+///
+/// Until the world is built, and no longer: once
+/// [`WorldCompiled`](crate::world_builder::WorldCompiled) stands the world is
+/// drawn behind the page again, at least for the frame in which the gate sees
+/// it, and that frame is where the browser compiles most of the graphics
+/// programs - behind the page, not in front of the visitor.
+fn rest_behind_loading_page(
+    mut commands: Commands,
+    state: Res<State<AppState>>,
+    compiled: Option<Res<crate::world_builder::WorldCompiled>>,
+    cameras: Query<(Entity, Has<Resting>), With<WorldCamera>>,
+) {
+    let covered = *state.get() == AppState::Loading && compiled.is_none();
+    for (camera, resting) in &cameras {
+        // The world camera carries no layers of its own to give back.
+        match (covered, resting) {
+            (true, false) => {
+                commands
+                    .entity(camera)
+                    .insert((Resting, RenderLayers::none()));
+            }
+            (false, true) => {
+                commands.entity(camera).remove::<(Resting, RenderLayers)>();
+            }
+            _ => {}
+        }
+    }
 }
 
 /// The camera's spatial listener: ears a head-width apart (Bevy's 4 m default
@@ -2823,6 +2893,42 @@ mod tests {
             !ctx.memory(|memory| memory.has_focus(chat)),
             "the text field gave the keyboard up"
         );
+    }
+
+    /// #2066. The world camera draws nothing while the loading page covers a
+    /// world still being built, draws it again as soon as it is built - so
+    /// that a frame of it is drawn before the page goes - and is left as it
+    /// was spawned everywhere else.
+    #[test]
+    fn the_camera_rests_behind_the_loading_page_until_the_world_is_built() {
+        use bevy::state::app::StatesPlugin;
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .init_state::<AppState>()
+            .add_systems(Update, rest_behind_loading_page);
+        let camera = app.world_mut().spawn(WorldCamera).id();
+        let layers = |app: &mut App| {
+            app.update();
+            app.update();
+            app.world().get::<RenderLayers>(camera).cloned()
+        };
+        let enter = |app: &mut App, state: AppState| {
+            app.world_mut()
+                .resource_mut::<NextState<AppState>>()
+                .set(state);
+        };
+        assert_eq!(layers(&mut app), None, "the login page's backdrop is drawn");
+        enter(&mut app, AppState::Loading);
+        assert_eq!(layers(&mut app), Some(RenderLayers::none()), "resting");
+        app.insert_resource(crate::world_builder::WorldCompiled);
+        assert_eq!(layers(&mut app), None, "built, and drawn behind the page");
+        enter(&mut app, AppState::InGame);
+        assert_eq!(layers(&mut app), None, "and drawn in play");
+        // An in-place rebuild takes the marker down in play: a veil, not a
+        // page, and the world shows through it.
+        app.world_mut()
+            .remove_resource::<crate::world_builder::WorldCompiled>();
+        assert_eq!(layers(&mut app), None, "a journey's veil hides nothing");
     }
 
     /// Which of the two `Startup` camera spawns applies first (#1317).

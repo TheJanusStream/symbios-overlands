@@ -93,19 +93,24 @@ fn vertex(vertex_in: Vertex) -> VertexOutput {
     return out;
 }
 
-// The 2x2 ordered-dither rank of a cell, each coordinate 0 or 1: 0 2 / 3 1.
-fn bayer2(c: vec2<u32>) -> u32 {
-    return ((c.x ^ c.y) << 1u) | c.y;
-}
-
-// The keep threshold, in (0, 1), of a whole-texel index: the 4x4 Bayer
-// matrix, repeating exactly every 4 texels. Each 2x2 block holds four
-// thresholds a quarter apart, so the shadow filter, about five texels wide,
-// averages any share kept into an even shade.
+// The keep threshold, in (0, 1), of a whole-texel index: nine steps in a 3x3
+// square, repeating exactly every 3 texels.
+//
+// Three, because of the filter that reads it. Bevy's 13-tap shadow filter
+// weighs the texels along each axis 1 3 4 3 1, and what a repeat of n texels
+// leaves of itself under those weights is their sum against a wave of n: for
+// 3 it is 4 - 3 - 1 = 0, whichever share is kept, so any share comes out an
+// even shade. For 4 it is 4 - 2 = 2 of 12: the 4x4 matrix that stood here
+// until #2070 kept a sixth of itself, a woven mesh on the ground under every
+// cloud, 66 cm to the check in the WebGL2 build. Another filter needs the sum
+// done again.
+//
+// The two digits run along different diagonals (x + y and x + 2y, modulo 3),
+// so each rank stands once and neighbouring shares stand apart.
 fn pattern(texel: vec2<f32>) -> f32 {
-    let c = vec2<u32>(texel - 4.0 * floor(texel / 4.0));
-    let rank = 4u * bayer2(c & vec2<u32>(1u)) + bayer2(c >> vec2<u32>(1u));
-    return (f32(rank) + 0.5) / 16.0;
+    let c = vec2<u32>(texel - 3.0 * floor(texel / 3.0));
+    let rank = 3u * ((c.x + c.y) % 3u) + (c.x + 2u * c.y) % 3u;
+    return (f32(rank) + 0.5) / 9.0;
 }
 
 // Whether this texel of the deck stands in the sun's way. Everything that

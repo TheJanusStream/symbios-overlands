@@ -180,7 +180,8 @@ pub(super) fn rescale_revolved_uvs(mesh: &mut Mesh, arc_len: f32, height: f32, c
 }
 
 /// Re-project a built mesh's UVs through [`project_uvs`], writing back the
-/// (possibly grown) position/normal/index buffers and regenerating tangents.
+/// (possibly grown) position/normal/index buffers. Tangents come after it, in
+/// `finish_uvs`.
 ///
 /// Bails without touching the mesh if it lacks the float buffers or the
 /// indices the projections need - a mesher that produced something exotic
@@ -208,7 +209,6 @@ pub(super) fn reproject_mesh(mesh: &mut Mesh, mapping: UvMapping) {
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, nor);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
     mesh.insert_indices(Indices::U32(idx));
-    let _ = mesh.generate_tangents();
 }
 
 /// Tight AABB of the vertex positions.

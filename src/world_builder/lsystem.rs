@@ -380,11 +380,10 @@ pub(crate) fn build_lsystem_geometry(
         }
     }
 
-    // Regenerate tangents now that props are folded in. Ignore failures the
-    // same way the turtle mesher does - a bucket missing UVs simply goes
-    // untangented rather than aborting the build.
+    // Regenerate tangents now that props are folded in. A bucket missing UVs
+    // simply goes untangented rather than aborting the build.
     for (_, mesh) in mesh_buckets.iter_mut() {
-        let _ = mesh.generate_tangents();
+        super::tangents::generate(mesh);
     }
 
     Ok(mesh_buckets)

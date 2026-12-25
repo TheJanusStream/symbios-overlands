@@ -26,13 +26,13 @@ pub(super) fn orient_to_normals(pos: &[[f32; 3]], nor: &[[f32; 3]], idx: &mut [u
 }
 
 /// Assemble a CPU mesh from raw attribute buffers, fixing winding against the
-/// normals and generating tangents - the shared tail of the hand-built tube /
-/// bevel builders.
+/// normals - the shared tail of the hand-built tube / bevel builders. It has no
+/// tangents yet: `finish_uvs` makes them, once, after torture and projection
+/// (#2067).
 ///
 /// `spans` is the face identity accumulated as the caller appended its
 /// triangle blocks (#958); winding reconciliation only swaps corners *within*
-/// a triangle and tangent generation only adds an attribute, so the spans
-/// still name the right triangles once this returns.
+/// a triangle, so the spans still name the right triangles once this returns.
 pub(super) fn mesh_from_parts(
     pos: Vec<[f32; 3]>,
     nor: Vec<[f32; 3]>,
@@ -50,7 +50,6 @@ pub(super) fn mesh_from_parts(
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, nor);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
     mesh.insert_indices(Indices::U32(idx));
-    let _ = mesh.generate_tangents();
     PrimMesh { mesh, faces }
 }
 

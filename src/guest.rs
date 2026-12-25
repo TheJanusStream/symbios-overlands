@@ -267,6 +267,7 @@ pub fn guest_avatar(did: &str) -> AvatarRecord {
         body,
         locomotion,
         gait: Some(GaitParams::for_seed(seed)),
+        saved: Default::default(),
     }
 }
 

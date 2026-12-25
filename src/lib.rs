@@ -78,6 +78,7 @@ pub mod camera;
 pub mod catalogue;
 pub mod clouds;
 pub mod config;
+pub mod detail;
 pub mod diagnostics;
 pub mod drawn_environment;
 pub mod editor_gizmo;
@@ -436,6 +437,7 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
         .add_plugins(terrain::TerrainPlugin)
         .add_plugins(ground_cover::GroundCoverPlugin)
         .add_plugins(grass::GrassPlugin)
+        .add_plugins(detail::DetailPlugin)
         .add_plugins(world_builder::WorldBuilderPlugin)
         // Fetches and keeps GDI Berlin's geodata for geodata regions (#1582).
         .add_plugins(geodata::GeodataPlugin)
@@ -942,6 +944,16 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 .in_set(ui::photo::InGameUi)
                 .run_if(resource_exists::<state::OtherSessionRoom>),
         )
+        // A save found a copy another session saved, or a newer build's
+        // (#2068): nothing was written, and this asks. The agent's daemon is
+        // asked in its `save_failed` event instead.
+        .add_systems(
+            EguiPrimaryContextPass,
+            ui::save_question::save_question_ui
+                .in_set(ui::photo::InGameUi)
+                .run_if(resource_exists::<state::SaveQuestions>)
+                .run_if(not(resource_exists::<ui::people::OffersAnsweredElsewhere>)),
+        )
         // Global keyboard shortcuts (#836): Esc back-out ladder,
         // Enter-to-chat, Ctrl+S publish, Ctrl+Z/Ctrl+Shift+Z undo (#864).
         // Update (not the egui pass) so the ladder's state checks land
@@ -1121,6 +1133,7 @@ fn setup_lighting(
     mut meshes: ResMut<Assets<Mesh>>,
     mut sky_materials: ResMut<Assets<sky::SkyMaterial>>,
     mut cloud_materials: ResMut<Assets<clouds::CloudMaterial>>,
+    #[cfg(webgl2)] render_device: Option<Res<bevy::render::renderer::RenderDevice>>,
 ) {
     let lp = config::lighting::LIGHT_POS;
     // Start with the config default; `world_builder::compile_room_record`
@@ -1149,6 +1162,20 @@ fn setup_lighting(
             config::camera::FIRST_PERSON_BODY_LAYER,
         ]),
     ));
+
+    // The WebGL2 build has one shadow map for the whole reach (200 m) where
+    // the others have four, so at Bevy's 2048 a texel is 16 cm on the ground:
+    // thin things cast nothing, and a shadow stands 30 cm off its object.
+    // Twice the size halves both, for 48 MB more (#2070). Held to what the
+    // card can do here: Bevy cuts the map to that and not the view drawn
+    // into it.
+    #[cfg(webgl2)]
+    if let Some(device) = render_device {
+        let largest = device.limits().max_texture_dimension_2d as usize;
+        commands.insert_resource(bevy::light::DirectionalLightShadowMap {
+            size: largest.min(4096),
+        });
+    }
 
     commands.insert_resource(GlobalAmbientLight {
         color: Color::WHITE,

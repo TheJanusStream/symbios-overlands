@@ -38,7 +38,7 @@ use bevy::prelude::*;
 use crate::pds::GeneratorKind;
 use crate::pds::generator::{FaceKey, UvMapping};
 
-use colliders::convex_hull_from_mesh;
+use colliders::convex_hull;
 pub use faces::{FaceTable, PrimMesh};
 pub(super) use shapes::prim_parts;
 pub use split::{FacePlan, build_primitive_groups, group_material, plan_faces};
@@ -51,10 +51,10 @@ use torture::{apply_vertex_torture, torture_of, torture_points};
 ///
 /// The positions [`build_primitive_mesh`] draws, to the bit - its UV
 /// projection can split a vertex but never moves one - at a fraction of its
-/// cost, since the projection and the tangents it derives are most of the
-/// work. What a reader that only needs where a shape reaches asks: an
-/// avatar sizing its collider to what it draws, measured every time its
-/// record is built.
+/// cost, since the projection and the tangents after it are most of the work.
+/// What a reader that only needs where a shape reaches asks: an avatar sizing
+/// its collider to what it draws, measured every time its record is built; a
+/// solid copy of a part whose mesh is cached; the catalogue's bounds.
 pub fn primitive_points(kind: &GeneratorKind) -> Vec<Vec3> {
     let base = match prim_parts(kind) {
         Some(parts) => parts.shape.base_mesh(),
@@ -85,11 +85,10 @@ pub fn primitive_points(kind: &GeneratorKind) -> Vec<Vec3> {
 /// mesher lays them (`sweeps::build_spine_mesh`, `sweeps::build_lathe_mesh`),
 /// through the same vertex torture; any other shape's [`primitive_points`].
 ///
-/// The same positions to the bit, and so the same extents: what a swept
-/// shape's mesh costs is its tangents, about 3 us a vertex - a fuselage's
-/// 2400 take 7 ms - and a reader of where a shape reaches needs none of
-/// them. What a craft that measures itself every time its record is built
-/// reads (the autogyro, #1624).
+/// The same positions to the bit, and so the same extents, without the
+/// normals, UVs and faces a swept shape's mesh carries: a reader of where a
+/// shape reaches needs none of them. What a craft that measures itself every
+/// time its record is built reads (the autogyro, #1624).
 pub fn primitive_outline(kind: &GeneratorKind) -> Vec<Vec3> {
     let mut out = match kind {
         GeneratorKind::Spine {
@@ -270,20 +269,19 @@ pub(crate) mod for_touch {
 /// mesher emitted still names the right triangles on return - see the
 /// [`faces`] module docs for why that holds pass by pass.
 pub fn build_primitive_mesh(kind: &GeneratorKind) -> PrimMesh {
-    let (mut built, tortured) = build_primitive_raw(kind);
+    let mut built = build_primitive_raw(kind);
     let projection = projection_for(kind, kind.uv_mapping().unwrap_or_default());
-    finish_uvs(&mut built.mesh, projection, tortured);
+    finish_uvs(&mut built.mesh, projection);
     built
 }
 
 /// Mesher output plus vertex torture - everything *before* the UV
-/// projection. Returns whether torture ran, because that pass regenerates
-/// tangents and [`finish_uvs`] must not redo the work.
+/// projection, and before the tangents [`finish_uvs`] ends with.
 ///
 /// Split out for the per-face group build (#959), which applies a
 /// *different* projection per group and so cannot start from a mesh that
 /// has already been projected once.
-fn build_primitive_raw(kind: &GeneratorKind) -> (PrimMesh, bool) {
+fn build_primitive_raw(kind: &GeneratorKind) -> PrimMesh {
     let mut built = match prim_parts(kind) {
         Some(parts) => parts.shape.base_mesh(),
         // Non-primitive kinds never reach here on the spawn path (the
@@ -296,29 +294,24 @@ fn build_primitive_raw(kind: &GeneratorKind) -> (PrimMesh, bool) {
         ),
     };
     let torture = torture_of(kind);
-    let tortured = !torture.is_identity();
-    if tortured {
+    if !torture.is_identity() {
         apply_vertex_torture(&mut built.mesh, torture);
     }
-    (built, tortured)
+    built
 }
 
-/// Apply a projection to a raw mesh, or just ensure it has tangents.
+/// Apply a projection to a raw mesh, if any, and give it its tangents: here and
+/// nowhere before, since every earlier pass would make them stale (#2067).
 ///
 /// Metre-scale UVs for the kinds whose stock parameterisation lays one tile
 /// across each face regardless of that face's size (#934). Runs *after*
-/// torture so the projection follows the deformed surface, and it
-/// re-generates tangents itself because a projection can split vertices -
-/// which would leave any earlier tangent buffer the wrong length.
-fn finish_uvs(mesh: &mut Mesh, projection: Option<UvMapping>, tortured: bool) {
+/// torture so the projection follows the deformed surface. A projection can
+/// split vertices, so the tangents come after it.
+fn finish_uvs(mesh: &mut Mesh, projection: Option<UvMapping>) {
     if let Some(mapping) = projection {
         uv::reproject_mesh(mesh, mapping);
-    } else if !tortured {
-        // Non-tortured, non-reprojected path still needs tangents for the
-        // PBR shader. The torture branch regenerated them itself after
-        // mutating positions.
-        let _ = mesh.generate_tangents();
     }
+    super::tangents::generate(mesh);
 }
 
 /// Which projection to bake over a primitive's mesh for a given mapping
@@ -368,7 +361,8 @@ fn projection_for(kind: &GeneratorKind, mapping: UvMapping) -> Option<UvMapping>
 /// zero-radius cone end drops its cap), and a second hand-written table
 /// would be free to drift from what the mesher actually emits.
 pub fn enumerate_faces(kind: &GeneratorKind) -> Vec<FaceKey> {
-    build_primitive_mesh(kind).faces.faces()
+    // Neither the UVs nor the tangents add a face or take one away.
+    build_primitive_raw(kind).faces.faces()
 }
 
 /// Build the Avian collider that matches a primitive's mesh - analytical
@@ -376,7 +370,11 @@ pub fn enumerate_faces(kind: &GeneratorKind) -> Vec<FaceKey> {
 /// hull of the mutated vertex cloud when torture is active (the analytical
 /// hull would diverge from the visible geometry). Returns `None` for shapes
 /// with no meaningful solid collider.
-pub(super) fn collider_for_primitive(kind: &GeneratorKind, mesh: &Mesh) -> Option<Collider> {
+///
+/// It takes no mesh: a hull needs the shape's points alone, and only a bent or
+/// cut shape needs a hull (#2067). Every solid copy of a part asks here, long
+/// after the part's mesh went to the graphics card.
+pub(super) fn collider_for_primitive(kind: &GeneratorKind) -> Option<Collider> {
     let torture = torture_of(kind);
     // A topology cut (path-cut / profile-cut / hollow) makes the analytical hull
     // diverge from the visible geometry just like a vertex deformation does, so
@@ -391,7 +389,7 @@ pub(super) fn collider_for_primitive(kind: &GeneratorKind, mesh: &Mesh) -> Optio
     if torture.is_identity() && !cuts_active {
         analytical()
     } else {
-        convex_hull_from_mesh(mesh).or_else(analytical)
+        convex_hull(&primitive_points(kind)).or_else(analytical)
     }
 }
 

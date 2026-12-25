@@ -394,6 +394,7 @@ fn start(world: &mut World, shot: Shot, spec: LookSpec, reply: mpsc::Sender<Resp
         // Overwritten by the world camera's lens below, which is the same
         // operator; named here for a picture taken with no world camera.
         crate::camera::TONEMAPPING,
+        crate::camera::direct_draws(),
         LookCamera,
         // The grass is laid for this camera too: as thick as it needs where
         // it stands, and never hidden behind a hill the camera sees over.

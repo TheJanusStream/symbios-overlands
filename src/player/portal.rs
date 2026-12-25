@@ -609,6 +609,9 @@ pub(super) fn poll_portal_travel_tasks(
         // A same-owner record held for the room being left (#1203) is a
         // question about a world this session is no longer in.
         commands.remove_resource::<crate::state::OtherSessionRoom>();
+        // And so is a save of it held back over another session's copy
+        // (#2068); an avatar's or an inventory's asks again at the next Save.
+        commands.remove_resource::<crate::state::SaveQuestions>();
         blob_image_cache.clear();
         if let Some(audio) = blob_audio_cache.as_mut() {
             audio.bypass_change_detection().forget_asked_external();

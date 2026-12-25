@@ -691,7 +691,8 @@ mod tests {
             let mut tasks = world.query::<&mut crate::ui::inventory::PublishInventoryTask>();
             for mut task in tasks.iter_mut(world) {
                 let result = result.clone();
-                task.task = bevy::tasks::IoTaskPool::get().spawn(async move { result });
+                task.task = bevy::tasks::IoTaskPool::get()
+                    .spawn(async move { result.map(|()| Default::default()) });
             }
             for _ in 0..2_000 {
                 world

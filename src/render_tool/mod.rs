@@ -1690,9 +1690,16 @@ pub fn run() {
                 synchronous_pipeline_compilation: true,
                 ..default()
             })
-            .disable::<bevy::winit::WinitPlugin>(),
+            .disable::<bevy::winit::WinitPlugin>()
+            // Nothing drawn here is heard, so no sound device is opened: one
+            // that went away mid-drawing wrote the same stream error until
+            // the log was half a gigabyte (#2072).
+            .disable::<bevy::audio::AudioPlugin>(),
     )
-    .add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO));
+    .add_plugins(ScheduleRunnerPlugin::run_loop(Duration::ZERO))
+    // The clips' store without the plugin that plays them: the compile bakes
+    // a construct's voice into it, as in the game.
+    .init_asset::<bevy::audio::AudioSource>();
     // Resources + texture/material plugins the real spawn path reads.
     crate::world_builder::register_headless_spawn(&mut app);
     // A sheet stands in no world, so in no world's wind: in a calm, every

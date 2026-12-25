@@ -20,6 +20,7 @@
 
 use bevy::prelude::*;
 use bevy_symbios_multiuser::prelude::{Broadcast, SendTo};
+use symbios_overlands::pds::SaveOutcome;
 use symbios_overlands::pds::{AvatarRecord, InventoryRecord, RoomRecord};
 use symbios_overlands::protocol::OverlandsMessage;
 use symbios_overlands::state::{
@@ -63,8 +64,8 @@ fn broadcasts(app: &mut App) -> Vec<OverlandsMessage> {
 
 /// A `Task` that is already finished, standing in for a completed round
 /// trip to the PDS.
-fn landed_ok() -> bevy::tasks::Task<Result<(), String>> {
-    bevy::tasks::IoTaskPool::get().spawn(async { Ok(()) })
+fn landed_ok<R: Send + 'static>() -> bevy::tasks::Task<Result<SaveOutcome<R>, String>> {
+    bevy::tasks::IoTaskPool::get().spawn(async { Ok(SaveOutcome::default()) })
 }
 
 /// Run the app until the poll system has consumed its task (the entity is
@@ -215,8 +216,7 @@ fn a_save_writing_a_world_outlives_the_fixed_deadline() {
         .resource_mut::<Time<Virtual>>()
         .set_max_delta(fixed * 2);
     for (did, bound) in [("did:plc:whole", SaveBound(0)), ("did:plc:world", world)] {
-        let pending: bevy::tasks::Task<Result<(), String>> =
-            bevy::tasks::IoTaskPool::get().spawn(std::future::pending());
+        let pending = bevy::tasks::IoTaskPool::get().spawn(std::future::pending());
         app.world_mut().spawn(PublishInventoryTask {
             task: pending,
             did: did.into(),
@@ -279,6 +279,7 @@ fn an_avatar_edit_made_during_a_save_stays_dirty() {
             record_bytes: Some(1),
             published: published.clone(),
             written_body: None,
+            attempt: Vec::new(),
         });
 
     run_until_landed(&mut app, |app| {
@@ -334,6 +335,7 @@ fn saving_a_rigged_body_tells_the_room_its_records_moved() {
             record_bytes: Some(1),
             published: published.clone(),
             written_body: None,
+            attempt: Vec::new(),
         });
 
     run_until_landed(&mut app, |app| {
@@ -395,7 +397,7 @@ fn the_reset_path_pins_the_same_way() {
 
 /// A `Task` that resolved to a failure: the PDS said no, or the deadline
 /// passed.
-fn landed_err() -> bevy::tasks::Task<Result<(), String>> {
+fn landed_err<R: Send + 'static>() -> bevy::tasks::Task<Result<SaveOutcome<R>, String>> {
     bevy::tasks::IoTaskPool::get().spawn(async { Err(String::from("502 Bad Gateway")) })
 }
 
@@ -506,6 +508,7 @@ fn a_recovery_marker_outlives_a_failed_write_and_retires_on_a_landed_one() {
                 record_bytes: Some(1),
                 published,
                 written_body: None,
+                attempt: Vec::new(),
             });
         run_until_landed(&mut app, |app| {
             app.world()
@@ -573,8 +576,7 @@ fn a_running_reset_counts_as_a_publish_in_flight() {
     let (travel, logout) = guard_probe(&app);
     assert!(!travel && !logout, "nothing spawned, nothing in flight");
 
-    let pending: bevy::tasks::Task<Result<(), String>> =
-        bevy::tasks::IoTaskPool::get().spawn(std::future::pending());
+    let pending = bevy::tasks::IoTaskPool::get().spawn(std::future::pending());
     app.world_mut()
         .spawn(symbios_overlands::ui::room::ResetRoomTask {
             task: pending,
@@ -603,8 +605,7 @@ fn a_running_reset_counts_as_a_publish_in_flight() {
 #[test]
 fn an_inventory_write_in_flight_does_not_hold_a_portal_travel() {
     let mut app = guard_probe_harness();
-    let pending: bevy::tasks::Task<Result<(), String>> =
-        bevy::tasks::IoTaskPool::get().spawn(std::future::pending());
+    let pending = bevy::tasks::IoTaskPool::get().spawn(std::future::pending());
     app.world_mut()
         .spawn(symbios_overlands::ui::inventory::PublishInventoryTask {
             task: pending,
@@ -707,5 +708,67 @@ fn a_save_that_lands_after_the_room_changed_does_not_pin_stored() {
             PublishStatus::Idle
         ),
         "a stale result must not paint this room's status line"
+    );
+}
+
+/// #2068. Sequence: a save is under way; the account turns out to hold a copy
+/// another session saved. Nothing was written, so nothing is pinned as
+/// saved, the edits stay unsaved, and the question is put with the reason on
+/// the status line. A toast would only repeat the dialog in front of them.
+#[test]
+fn a_save_held_back_over_another_sessions_copy_asks_and_pins_nothing() {
+    let mut app = harness();
+    app.add_systems(Update, symbios_overlands::ui::room::poll_publish_tasks);
+    app.init_resource::<PublishFeedback<RoomRecord>>();
+    let did = "did:plc:held-back";
+    let stored = RoomRecord::default_for_did(did);
+    let mut live = stored.clone();
+    live.generators.remove("base_terrain");
+    let mut theirs = stored.clone();
+    let any = stored.generators.values().next().expect("a generator");
+    theirs.generators.insert("Tower".into(), any.clone());
+    app.insert_resource(StoredRoomRecord(stored.clone()));
+    app.insert_resource(LiveRoomRecord(live.clone()));
+    let outcome = SaveOutcome::Changed(Box::new(symbios_overlands::pds::ChangedElsewhere {
+        mark: Default::default(),
+        theirs: Ok(theirs),
+    }));
+    let task = bevy::tasks::IoTaskPool::get().spawn(async move { Ok(outcome) });
+    app.world_mut()
+        .spawn(symbios_overlands::ui::room::PublishRoomTask {
+            task,
+            did: did.into(),
+            spawned_at: 0.0,
+            record_bytes: Some(1),
+            published: live.clone(),
+        });
+    run_until_landed(&mut app, |app| {
+        app.world()
+            .iter_entities()
+            .any(|e| e.contains::<symbios_overlands::ui::room::PublishRoomTask>())
+    });
+
+    assert!(!records_differ(
+        &app.world().resource::<StoredRoomRecord>().0,
+        &stored
+    ));
+    assert!(!records_differ(
+        &app.world().resource::<LiveRoomRecord>().0,
+        &live
+    ));
+    let questions = app
+        .world()
+        .resource::<symbios_overlands::state::SaveQuestions>();
+    let question = questions.room.as_ref().expect("the question is put");
+    assert_eq!(question.lost, ["\"Tower\""]);
+    let symbios_overlands::state::PublishStatus::Failed { message, .. } =
+        &app.world().resource::<PublishFeedback<RoomRecord>>().status
+    else {
+        panic!("the status line says nothing was saved");
+    };
+    assert!(message.contains("\"Tower\""), "{message}");
+    assert!(
+        broadcasts(&mut app).is_empty(),
+        "nobody is told of a save that did not happen"
     );
 }

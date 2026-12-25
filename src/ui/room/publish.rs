@@ -9,7 +9,7 @@ use bevy_symbios_multiuser::auth::AtprotoSession;
 
 use crate::diagnostics::event::{EventPayload, RecordKind};
 use crate::diagnostics::{MetricsRegistry, SessionLog};
-use crate::pds::{self, RoomRecord};
+use crate::pds::{self, RoomRecord, SaveOutcome, SavedMark};
 use crate::state::{PublishFeedback, PublishStatus, StoredRoomRecord};
 use crate::ui::editable::poll_or_expire;
 
@@ -18,7 +18,7 @@ use crate::ui::editable::poll_or_expire;
 /// `RecordWrite*` session event (with the write's duration) when it resolves.
 #[derive(Component)]
 pub struct PublishRoomTask {
-    pub task: bevy::tasks::Task<Result<(), String>>,
+    pub task: bevy::tasks::Task<Result<SaveOutcome<RoomRecord>, String>>,
     pub did: String,
     pub spawned_at: f64,
     /// Serialized size of the record being written, measured at dispatch so
@@ -41,7 +41,7 @@ pub struct PublishRoomTask {
 /// result type and poll system.
 #[derive(Component)]
 pub struct ResetRoomTask {
-    pub task: bevy::tasks::Task<Result<(), String>>,
+    pub task: bevy::tasks::Task<Result<SaveOutcome<RoomRecord>, String>>,
     pub did: String,
     pub spawned_at: f64,
     /// See [`PublishRoomTask::record_bytes`].
@@ -54,11 +54,15 @@ pub struct ResetRoomTask {
 /// unsaved-edits guard ([`crate::ui::unsaved_guard`]) drives the same
 /// pipeline for its "Publish & continue" path - the shared
 /// [`poll_publish_tasks`] system lands the result either way.
+///
+/// `base` is the STORED record's mark ([`RoomRecord::saved`]), never the live
+/// one's: what the account is expected to hold (#2068).
 pub(crate) fn spawn_room_publish_task(
     commands: &mut Commands,
     session: &AtprotoSession,
     refresh: &crate::oauth::OauthRefreshCtx,
     record: RoomRecord,
+    base: SavedMark,
     did: String,
     now: f64,
 ) {
@@ -73,7 +77,7 @@ pub(crate) fn spawn_room_publish_task(
     let task = pool.spawn(async move {
         let fut = async {
             let client = crate::config::http::default_client();
-            pds::publish_room_record(&client, &session_clone, &refresh_clone, &record).await
+            pds::publish_room_record(&client, &session_clone, &refresh_clone, &record, &base).await
         };
         crate::config::http::run_or(
             fut,
@@ -191,11 +195,19 @@ pub fn poll_publish_tasks(
             RecordKind::Room,
             task.record_bytes,
         );
+        let result = result.map(|outcome| {
+            crate::ui::save_question::sort_out(outcome, |theirs| {
+                stored.as_deref().map_or_else(Vec::new, |stored| {
+                    crate::ui::save_question::lost_from_world(&stored.0, &task.published, theirs)
+                })
+            })
+        });
         match result {
-            Ok(()) => {
+            Ok(Ok((mark, _))) => {
                 info!("Room record saved to PDS");
                 if let Some(stored) = stored.as_mut() {
                     stored.0 = task.published.clone();
+                    stored.0.saved = mark;
                 }
                 // The PDS now holds what `stored` says it holds, so the
                 // recovery marker - "the stored copy was never read" - is
@@ -218,19 +230,36 @@ pub fn poll_publish_tasks(
                     },
                 );
             }
-            Err(e) => crate::ui::editable::report_publish_failure(
-                RecordKind::Room,
-                crate::ui::editable::WriteOp::Save,
-                did,
-                e,
-                now,
-                crate::ui::editable::FailureSinks {
-                    session_log: &mut session_log,
-                    feedback: &mut publish_feedback,
-                    toasts: &mut toasts,
-                    panels: &mut panels,
-                },
-            ),
+            Ok(Err(question)) => {
+                crate::ui::save_question::hold(
+                    &mut commands,
+                    question,
+                    crate::ui::save_question::Held {
+                        kind: RecordKind::Room,
+                        did,
+                        now,
+                        session_log: &mut session_log,
+                        feedback: &mut publish_feedback,
+                    },
+                    |questions, question| questions.room = Some(question),
+                );
+            }
+            Err(e) => {
+                note_attempt(stored.as_mut(), &task.published);
+                crate::ui::editable::report_publish_failure(
+                    RecordKind::Room,
+                    crate::ui::editable::WriteOp::Save,
+                    did,
+                    e,
+                    now,
+                    crate::ui::editable::FailureSinks {
+                        session_log: &mut session_log,
+                        feedback: &mut publish_feedback,
+                        toasts: &mut toasts,
+                        panels: &mut panels,
+                    },
+                )
+            }
         }
     }
     for (entity, mut task) in reset_tasks.iter_mut() {
@@ -262,11 +291,19 @@ pub fn poll_publish_tasks(
             RecordKind::Room,
             task.record_bytes,
         );
+        let result = result.map(|outcome| {
+            crate::ui::save_question::sort_out(outcome, |theirs| {
+                stored.as_deref().map_or_else(Vec::new, |stored| {
+                    crate::ui::save_question::lost_from_world(&stored.0, &task.published, theirs)
+                })
+            })
+        });
         match result {
-            Ok(()) => {
+            Ok(Ok((mark, _))) => {
                 info!("Room record reset on PDS (delete + put)");
                 if let Some(stored) = stored.as_mut() {
                     stored.0 = task.published.clone();
+                    stored.0.saved = mark;
                 }
                 // See the publish arm: retired on the landed write, not on
                 // the click that asked for it (#1199). A failed reset keeps
@@ -289,20 +326,50 @@ pub fn poll_publish_tasks(
                     },
                 );
             }
-            Err(e) => crate::ui::editable::report_publish_failure(
-                RecordKind::Room,
-                crate::ui::editable::WriteOp::Reset,
-                did,
-                e,
-                now,
-                crate::ui::editable::FailureSinks {
-                    session_log: &mut session_log,
-                    feedback: &mut publish_feedback,
-                    toasts: &mut toasts,
-                    panels: &mut panels,
-                },
-            ),
+            Ok(Err(question)) => {
+                crate::ui::save_question::hold(
+                    &mut commands,
+                    question,
+                    crate::ui::save_question::Held {
+                        kind: RecordKind::Room,
+                        did,
+                        now,
+                        session_log: &mut session_log,
+                        feedback: &mut publish_feedback,
+                    },
+                    |questions, question| questions.room = Some(question),
+                );
+            }
+            Err(e) => {
+                note_attempt(stored.as_mut(), &task.published);
+                crate::ui::editable::report_publish_failure(
+                    RecordKind::Room,
+                    crate::ui::editable::WriteOp::Reset,
+                    did,
+                    e,
+                    now,
+                    crate::ui::editable::FailureSinks {
+                        session_log: &mut session_log,
+                        feedback: &mut publish_feedback,
+                        toasts: &mut toasts,
+                        panels: &mut panels,
+                    },
+                )
+            }
         }
+    }
+}
+
+/// A save whose answer never came may have landed: remember what it wrote,
+/// so the next save knows its own copy from another session's (#2068). Past
+/// change detection - nothing `stored` is compared by has moved.
+fn note_attempt(stored: Option<&mut ResMut<StoredRoomRecord>>, published: &RoomRecord) {
+    if let Some(stored) = stored {
+        stored
+            .bypass_change_detection()
+            .0
+            .saved
+            .note_attempt(pds::room::attempt_prints(published));
     }
 }
 
@@ -395,7 +462,7 @@ mod tests {
             .insert_resource(crate::state::LiveRoomRecord(record.clone()))
             .insert_resource(StoredRoomRecord(record.clone()));
         app.world_mut().spawn(PublishRoomTask {
-            task: bevy::tasks::IoTaskPool::get().spawn(async { Ok(()) }),
+            task: bevy::tasks::IoTaskPool::get().spawn(async { Ok(SaveOutcome::default()) }),
             did: String::from("did:plc:savedworld"),
             spawned_at: 0.0,
             record_bytes: Some(1),

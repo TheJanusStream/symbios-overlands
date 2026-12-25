@@ -1267,6 +1267,7 @@ pub(crate) mod tests {
             geo_source: Some(GeoSource::berlin(museum_square())),
             identity: None,
             opaque_refs: Default::default(),
+            saved: Default::default(),
         }
     }
 

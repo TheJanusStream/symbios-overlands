@@ -77,7 +77,7 @@ pub(super) fn of(mesh: &Mesh) -> Vec<[f32; 4]> {
 /// A face's tangent and bitangent as mikktspace first works them out (its
 /// eqs. 18 and 19), turned by the face's orientation in UV space - before
 /// they are normalised - and that orientation.
-fn face_frame(v: [[f32; 3]; 3], tx: [[f32; 2]; 3]) -> ([f32; 3], [f32; 3], bool) {
+pub(crate) fn face_frame(v: [[f32; 3]; 3], tx: [[f32; 2]; 3]) -> ([f32; 3], [f32; 3], bool) {
     // Spelled out rather than `map`ped: the hot loop is twice as fast with
     // nothing left behind a closure the optimiser declines to inline.
     let d_tx = [
@@ -93,7 +93,7 @@ fn face_frame(v: [[f32; 3]; 3], tx: [[f32; 2]; 3]) -> ([f32; 3], [f32; 3], bool)
 
 /// `a` normalised, then turned by `preserving` as mikktspace turns a face's
 /// frame (a multiplication by -1, for its NaNs' sake).
-fn signed(a: [f32; 3], preserving: bool) -> [f32; 3] {
+pub(crate) fn signed(a: [f32; 3], preserving: bool) -> [f32; 3] {
     scale(if preserving { 1.0 } else { -1.0 }, normalised(a))
 }
 
@@ -238,30 +238,30 @@ fn signed_raw(a: [f32; 3], preserving: bool) -> [f32; 3] {
 // mikktspace's own vector arithmetic, operand for operand: glam's might
 // differ in the last place, and the point is to give its answer exactly.
 
-fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+pub(crate) fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+pub(crate) fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
 }
 
-fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+pub(crate) fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
-fn scale(k: f32, a: [f32; 3]) -> [f32; 3] {
+pub(crate) fn scale(k: f32, a: [f32; 3]) -> [f32; 3] {
     [k * a[0], k * a[1], k * a[2]]
 }
 
 /// `a` less its part along the unit `n`.
-fn off_normal(a: [f32; 3], n: [f32; 3]) -> [f32; 3] {
+pub(crate) fn off_normal(a: [f32; 3], n: [f32; 3]) -> [f32; 3] {
     sub(a, scale(dot(n, a), n))
 }
 
 /// `a` at unit length, or as it is where every component is zero or
 /// subnormal.
-fn normalised(a: [f32; 3]) -> [f32; 3] {
+pub(crate) fn normalised(a: [f32; 3]) -> [f32; 3] {
     let not_zero = |c: f32| c.abs() > f32::MIN_POSITIVE;
     if not_zero(a[0]) || not_zero(a[1]) || not_zero(a[2]) {
         scale(dot(a, a).sqrt().recip(), a)

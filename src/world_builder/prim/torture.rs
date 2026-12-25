@@ -1,6 +1,6 @@
 //! CPU-side vertex torture: the resolved [`Torture`] parameter block, the
 //! per-vertex deformation kernel, and the whole-mesh post-pass that mutates
-//! positions and re-derives normals/tangents from the deformation Jacobian.
+//! positions and re-derives normals from the deformation Jacobian.
 
 use bevy::math::Mat3;
 use bevy::mesh::VertexAttributeValues;
@@ -177,8 +177,8 @@ fn y_span(points: &[Vec3]) -> (f32, f32) {
 }
 
 /// Where `torture` moves a shape's `points`: the positions
-/// [`apply_vertex_torture`] writes, without the normals it re-derives or
-/// the tangents it regenerates (#1612).
+/// [`apply_vertex_torture`] writes, without the normals it re-derives
+/// (#1612).
 pub(super) fn torture_points(points: &mut [Vec3], torture: Torture) {
     if points.is_empty() {
         return;
@@ -200,7 +200,8 @@ pub(super) fn torture_points(points: &mut [Vec3], torture: Torture) {
 /// stay per-face (sharp), a sphere's stay smooth, and both tilt correctly with
 /// the taper/twist/bend. The Jacobian is taken numerically (the map is smooth
 /// and cheap to sample), with a fallback to the untransformed normal where the
-/// local Jacobian is near-singular. Tangents are regenerated afterwards.
+/// local Jacobian is near-singular. The tangents come last, in
+/// [`finish_uvs`](super::finish_uvs), from what is written here.
 pub(super) fn apply_vertex_torture(mesh: &mut Mesh, torture: Torture) {
     let Some(VertexAttributeValues::Float32x3(positions)) =
         mesh.attribute(Mesh::ATTRIBUTE_POSITION)
@@ -249,8 +250,6 @@ pub(super) fn apply_vertex_torture(mesh: &mut Mesh, torture: Torture) {
             .collect();
         mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, new_norms);
     }
-
-    let _ = mesh.generate_tangents();
 }
 
 #[cfg(test)]

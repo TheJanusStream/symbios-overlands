@@ -614,6 +614,14 @@ pub struct SaveArgs {
     /// Wait for the save to land - saved or failed - and print how.
     #[arg(long)]
     pub wait: bool,
+    /// Save over the copy a held-back save found: another session's, or one
+    /// a newer version of the game wrote (#2068). What it holds and this
+    /// does not is lost; the `save_failed` event names it.
+    #[arg(long, conflicts_with = "take_theirs")]
+    pub keep_mine: bool,
+    /// Drop the unsaved edits and take the copy a held-back save found.
+    #[arg(long)]
+    pub take_theirs: bool,
 }
 
 #[derive(Args, Debug)]
@@ -1352,6 +1360,13 @@ mod tests {
         };
         assert_eq!(save.record.record, EditRecord::Avatar);
         assert!(save.wait);
+        // A held-back save's two answers (#2068), one at a time.
+        assert!(!save.keep_mine && !save.take_theirs);
+        let Command::Save(save) = parse(&["save", "--take-theirs"]).unwrap() else {
+            panic!("save");
+        };
+        assert!(save.take_theirs && save.record.record == EditRecord::Room);
+        assert!(parse(&["save", "--take-theirs", "--keep-mine"]).is_err());
         let Command::Revert(revert) = parse(&["revert", "inventory"]).unwrap() else {
             panic!("revert");
         };

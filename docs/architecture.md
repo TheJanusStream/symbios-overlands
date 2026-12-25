@@ -86,6 +86,25 @@ saved world from the owner's PDS, at most once every ten seconds
 the live updates go out: a signed-in visitor then holds the owner's live
 state, which can be newer than a save just landing.
 
+## Two sessions, one account
+
+A save never deletes what another session of the account saved (#2068,
+[`pds/save_guard.rs`](../src/pds/save_guard.rs)). Every record carries the mark
+(CID and a print of the content) of the copy it was read from, and a save reads
+the account again before it writes. For a world the manifest's mark stands for
+all of it. A copy with another mark, unless this session wrote it, stops the
+save: nothing is written and [`ui/save_question.rs`](../src/ui/save_question.rs)
+asks, naming what keeping this copy would remove. The write carries
+`swapCommit`, so a save landing between the read and the write is refused by the
+server and looked at again; a save of several batches follows its own commits.
+The inventory is compared item by item, and only an item changed on both sides
+is asked about.
+
+Each record is also signed with the version that wrote it (`written_by`). A
+build that finds a newer version's record, with fields it would drop, asks
+before it saves over them. Builds from before the signature cannot know, so this
+protects from the first release that has it.
+
 ## State machine and the loading gate
 
 A three-stage `AppState` (`Login` → `Loading` → `InGame`). The loading gate
@@ -561,9 +580,9 @@ record fetches (room / avatar / inventory, with
 capped retry; an avatar wearing a rigged body resolves its wardrobe and
 attachment records in the same pass) run alongside heightmap generation and the
 ambient bake → the world compiler (`src/world_builder/`) walks the record's
-`Generator` tree, spawning ECS entities per placement, time-sliced (~5 ms/frame)
-with cached geometry/materials so identical blueprints are baked once and
-instanced.
+`Generator` tree, spawning ECS entities per placement, time-sliced (~5 ms a
+frame, 50 ms while the player waits behind a page) with cached geometry/materials
+so identical blueprints are baked once and instanced.
 
 **Edit loop:** every widget in the owner-only World Editor mutates the live
 `RoomRecord` in place → Bevy change detection triggers an incremental

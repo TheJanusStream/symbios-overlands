@@ -22,9 +22,9 @@
 //! - `time_of_day_bias` drives a physically-grounded light chain: the
 //!   sun slides along a blackbody-like locus (near-white noon → amber
 //!   horizon), the sky dims and desaturates toward the horizon hours,
-//!   and fog is derived as a sky/sun mix instead of a free hue. A world
-//!   on its own terrain is derived at noon (the bias zeroed): its
-//!   signature hour lowers and reddens the sun itself (#1769,
+//!   and fog is the sky's and the sun's light mixed ([`haze`]) instead of
+//!   a free hue. A world on its own terrain is derived at noon (the bias
+//!   zeroed): its signature hour lowers and reddens the sun itself (#1769,
 //!   [`super::hour`]), which would otherwise redden it twice.
 //!
 //! Role still constrains *lightness* so the splat layers read in the
@@ -40,7 +40,10 @@
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
-use crate::seeded_defaults::oklch::{oklch_to_srgb, wrap_hue_deg};
+use crate::seeded_defaults::oklch::{
+    linear_srgb_to_oklab, oklab_to_linear_srgb, oklab_to_oklch, oklch_to_oklab, oklch_to_srgb,
+    wrap_hue_deg,
+};
 use crate::seeded_defaults::scene::{BiomeArchetype, SceneCharacter, range_f32, unit_f32};
 
 /// Sub-stream salt for the palette RNG, distinct from other derivers
@@ -345,8 +348,9 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 
 /// Move `from` toward `to` along the shortest arc of the hue circle by
 /// fraction `t` (`0` = unchanged, `1` = exactly `to`); result wrapped to
-/// `[0, 360)`. Used to mix the fog hue between the sky and sun hues, and
-/// to turn a seeded grass's dry blades toward straw (`super::grass`).
+/// `[0, 360)`. Turns a seeded grass's dry blades toward straw
+/// (`super::grass`). For two pigments of neighbouring hues, not for light: see
+/// [`haze`].
 pub(super) fn nudge_hue(from: f32, to: f32, t: f32) -> f32 {
     let from = wrap_hue_deg(from);
     let mut delta = wrap_hue_deg(to) - from;
@@ -356,6 +360,56 @@ pub(super) fn nudge_hue(from: f32, to: f32, t: f32) -> f32 {
         delta += 360.0;
     }
     wrap_hue_deg(from + delta * t.clamp(0.0, 1.0))
+}
+
+/// What the land breathes into its air, OkLCH, and the share of the haze it
+/// takes: dust where the ground is bare, the green of wet leaves under a
+/// jungle, next to nothing elsewhere. The middle of the biome's own band, so
+/// no draw is spent on it and every other colour stays where it was.
+fn land_breath(biome: BiomeArchetype, profile: &BiomePaletteProfile) -> ([f32; 3], f32) {
+    use BiomeArchetype::*;
+    let middle = |b: &ChannelBand| [b.l, b.chroma, b.hue].map(|(lo, hi)| (lo + hi) * 0.5);
+    match biome {
+        Arid | Badlands => (middle(&profile.dirt), 0.30),
+        Volcanic => (middle(&profile.dirt), 0.35),
+        Savanna => (middle(&profile.dirt), 0.22),
+        Jungle | Wetland => (middle(&profile.grass), 0.16),
+        Lush | Alpine | Coastal | Tundra | TemperateForest | Boreal | Meadow | Glacial => {
+            (middle(&profile.dirt), 0.06)
+        }
+    }
+}
+
+/// The colour of air at lightness `l`: `lights` (OkLCH, share), and what the
+/// `land` breathes into them, added up in linear light. Each comes in at unit
+/// luminance, so a share is a share of the light and not of a source's
+/// brightness - the sun would drown the sky otherwise.
+///
+/// Damped by a fifth: haze has scattered the light more than once, and is
+/// paler than what lit it.
+fn haze(l: f32, lights: &[([f32; 3], f32)], (land, breath): ([f32; 3], f32)) -> [f32; 3] {
+    const DAMPED: f32 = 0.8;
+    let mut air = [0.0f32; 3];
+    let mut add = |lch: [f32; 3], share: f32| {
+        let rgb = oklab_to_linear_srgb(oklch_to_oklab(lch)).map(|c| c.max(0.0));
+        let y = luminance(rgb).max(1e-4);
+        for (sum, c) in air.iter_mut().zip(rgb) {
+            *sum += c / y * share;
+        }
+    };
+    for &(lch, share) in lights {
+        add(lch, share * (1.0 - breath));
+    }
+    add(land, breath);
+    let [mixed_l, c, h] = oklab_to_oklch(linear_srgb_to_oklab(air));
+    // OkLab scales evenly: at another lightness the same light keeps its hue
+    // and its chroma in proportion.
+    [l, c * l / mixed_l.max(1e-4) * DAMPED, h]
+}
+
+/// Rec. 709 luminance of a linear colour.
+fn luminance([r, g, b]: [f32; 3]) -> f32 {
+    0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
 // ---------------------------------------------------------------------------
@@ -399,29 +453,44 @@ fn derive(scene: &SceneCharacter, rng: &mut ChaCha8Rng) -> RoomPalette {
     let sky_color = col(sky_l, sky_c, sky_h);
 
     // ---------------- FOG ----------------
-    // Fog is scattered light: its hue sits between the sky and the sun,
-    // pulled sunward as the sun drops (warm dawn/dusk haze), and its
-    // chroma is damped below either source.
+    // Haze is scattered light: the sky's and the sun's together, the sun's
+    // share growing as it drops (warm dawn/dusk haze), over a breath of what
+    // the land gives off. Mixed as light (#2071) - blue and yellow light make
+    // a pale grey; the hue circle's way from one to the other leads through
+    // cyan and green, and drew worlds that seemed to lie in a pond.
+    //
+    // A hazy horizon is the brightest part of a clear sky, so its lightness
+    // is taken from the sky's, a step above it.
     let fog_mix = (0.25 + 0.40 * tod + jitter(rng, 0.08)).clamp(0.10, 0.80);
-    let fog_h = nudge_hue(sky_h, sun_h, fog_mix);
-    let fog_c = (lerp(sky_c, sun_c, fog_mix) * 0.75).max(0.012);
-    let fog_l = (lerp(0.62, 0.52, tod) + jitter(rng, 0.05)).clamp(0.35, 0.75);
+    let fog_l = (sky_l + 0.05 + jitter(rng, 0.05)).clamp(0.35, 0.92);
+    let [_, fog_c, fog_h] = haze(
+        fog_l,
+        &[
+            ([sky_l, sky_c, sky_h], 1.0 - fog_mix),
+            ([sun_l, sun_c, sun_h], fog_mix),
+        ],
+        land_breath(scene.biome, &profile),
+    );
     let fog_rgb = col(fog_l, fog_c, fog_h);
     let fog_color = col4(fog_rgb, 1.0);
 
-    // Extinction (light *lost* to absorption): a step darker and
-    // slightly off-hue from the fog body.
+    // Extinction (light *lost* on the way): close to neutral, or distance
+    // would tint what it hides. A little darker than half, so the land keeps
+    // its own colours well into the middle distance.
     let fog_extinction = col(
-        (fog_l - 0.08 + jitter(rng, 0.03)).max(0.05),
-        (fog_c + jitter(rng, 0.008)).max(0.005),
+        0.55 + jitter(rng, 0.03),
+        (fog_c * 0.35 + jitter(rng, 0.008)).max(0.004),
         fog_h + jitter(rng, 12.0),
     );
-    // Inscattering (light *gained* from the sun direction): a step
-    // brighter, pulled further toward the sun's hue.
+    // Inscattering (light *gained* on the way): the haze's own colour comes
+    // in evenly, its blue a little sooner, as the air itself scatters it. A
+    // little: Bevy takes each channel to the power e, so a clear blue here
+    // brings in seven times as much blue as red, and blue over brown ground
+    // is violet. A third of the haze's chroma keeps it below twice.
     let fog_inscattering = col(
-        (fog_l + 0.20 + jitter(rng, 0.03)).min(0.95),
-        (fog_c * 0.6).max(0.015),
-        nudge_hue(fog_h, sun_h, 0.5),
+        (fog_l + jitter(rng, 0.03)).min(0.95),
+        (fog_c * 0.33).max(0.008),
+        fog_h,
     );
 
     // ---------------- CLOUDS ----------------
@@ -745,6 +814,42 @@ mod tests {
                 "seed {s}: sun blue-heavy {:?}",
                 p.sun_color
             );
+        }
+    }
+
+    /// Haze is light, and a blue sky with a yellow sun in it adds up to a pale
+    /// grey, bluish or warm: green only where wet leaves breathe into it
+    /// (#2071). It was mixed along the hue circle, whose way from blue to
+    /// yellow leads through green.
+    #[test]
+    fn haze_is_green_over_wet_leaves_alone() {
+        for biome in BiomeArchetype::ALL {
+            if matches!(biome, BiomeArchetype::Jungle | BiomeArchetype::Wetland) {
+                continue;
+            }
+            for s in 0u64..200 {
+                let p = RoomPalette::from_scene(&scene_for(biome, s), s);
+                let [r, g, b, _] = p.fog_color;
+                assert!(
+                    g <= r.max(b) + 0.02,
+                    "{biome:?} {s}: green haze {:?}",
+                    p.fog_color
+                );
+            }
+        }
+    }
+
+    /// The far land fades into the bottom of the sky, the brightest part of a
+    /// clear one: haze darker than the sky draws the horizon as a dirty band.
+    #[test]
+    fn haze_is_no_darker_than_the_sky() {
+        for biome in BiomeArchetype::ALL {
+            for s in 0u64..200 {
+                let p = RoomPalette::from_scene(&scene_for(biome, s), s);
+                let [r, g, b, _] = p.fog_color;
+                let [haze, sky] = [[r, g, b], p.sky_color].map(|c| srgb_to_oklch(c)[0]);
+                assert!(haze >= sky - 0.005, "{biome:?} {s}: haze {haze}, sky {sky}");
+            }
         }
     }
 

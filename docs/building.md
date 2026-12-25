@@ -1244,6 +1244,8 @@ $A avatar get /body/outfit           # the record, and a rigged body's sculpt
 $A undo                              # or `undo avatar`; `redo`, `revert` likewise
 $A start --allow-save                # only then may it save:
 $A save --wait                       # or `save avatar`
+$A save --take-theirs                # another session saved meanwhile: take its copy,
+$A save --keep-mine                  # or save over it (the failed save names what goes)
 $A travel home --discard-edits       # or --save-edits; without, refused
 # Its inventory and gifts (#1423):
 $A inventory                         # what it holds - things, avatars, worlds - and wears
@@ -1570,6 +1572,10 @@ not be read when the agent arrived. How a save ends arrives as a `saved` or
 (`gives_up_after_secs`: a minute, longer for an inventory save),
 and `save --wait` waits that long and a margin (#1845). Offline there is no
 account, and `save` says so.
+A save that finds a copy another session saved since the record was loaded
+writes nothing and ends as `save_failed`, its reason naming what that copy
+holds and this one does not; `save --take-theirs` and `save --keep-mine` are
+the dialog's two buttons (#2068).
 Leaving the agent's world would lose its unsaved edits, and nobody is there
 to answer the dialog the game raises, so `travel` is refused over them
 unless told `--discard-edits` or `--save-edits` (which leaves once the save

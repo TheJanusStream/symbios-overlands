@@ -248,6 +248,7 @@ impl AvatarItem {
             body,
             locomotion: self.locomotion.clone(),
             gait: self.gait.clone(),
+            saved: Default::default(),
         })
     }
 

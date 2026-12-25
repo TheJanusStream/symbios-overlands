@@ -38,6 +38,30 @@
   an answer, and nothing was written (`rec.py save` pulled and logged
   nothing); the same save run again at once passed. Run it once more before
   telling anyone a save failed.
+- **A save never goes over work another session saved** (#2068). Before it
+  writes, a save reads what the account holds. If somebody else saved since
+  this daemon loaded the record - the admin's browser tab, a second daemon -
+  nothing is written, and `save_failed` says so: its `reason` begins with
+  `Not saved: another session saved this world` and names what was added
+  there and would go. Two answers, each to exactly the copy that was named:
+  - `A save --take-theirs` (`save avatar --take-theirs`, `save inventory
+    --take-theirs`) takes the saved copy and **drops your unsaved edits** to
+    that record. It writes nothing to the account and answers `taken`. Your
+    own edits can be made again on top from your scripts, then saved.
+  - `A save --keep-mine --wait` saves yours over it: what the reason named is
+    gone. If yet another save landed meanwhile it asks again.
+
+  Ask the admin before either, with the names from the reason; the one case
+  that needs no asking is when the other session was your own and you know
+  what it saved. A plain `A save` again asks the same question again and
+  harms nothing. For the inventory only items changed in BOTH places are
+  asked about: items the other session added or changed alone are taken up
+  by themselves and appear in `A inventory`.
+- **`Not saved: this world was last saved by Overlands <version>`** means the
+  daemon is older than the game that saved the record, and would drop the
+  fields it names. Tell the owner the daemon needs the newer build; restart
+  on it and make the edit there. `--keep-mine` saves anyway and loses those
+  fields; there is nothing to `--take-theirs`.
 - When you report a build, say it is unsaved ("say 'save' to keep it") so
   the admin knows a choice is theirs.
 

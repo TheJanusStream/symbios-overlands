@@ -3,17 +3,11 @@
 //! colliders live on each [`super::shapes::PrimitiveShape`] impl.)
 
 use avian3d::prelude::*;
-use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 
-pub(super) fn convex_hull_from_mesh(mesh: &Mesh) -> Option<Collider> {
-    let positions = mesh.attribute(Mesh::ATTRIBUTE_POSITION)?;
-    let VertexAttributeValues::Float32x3(verts) = positions else {
-        return None;
-    };
-    if verts.len() < 4 {
-        return None;
-    }
-    let points: Vec<Vec3> = verts.iter().map(|p| Vec3::from_array(*p)).collect();
-    Collider::convex_hull(&points)
+/// The hull of a shape's `points`, or `None` where they span no solid.
+pub(super) fn convex_hull(points: &[Vec3]) -> Option<Collider> {
+    (points.len() >= 4)
+        .then(|| Collider::convex_hull(points))
+        .flatten()
 }

@@ -10,7 +10,9 @@ use super::cli::{
     JsonAction, LoadArgs, LookArgs, MoveArgs, PlaceArgs, PlacementsArgs, PlayAction, PlayArgs,
     RecordJsonArgs, RemoveArgs, SaveArgs, TravelArgs, UiAction, UiArgs, WalkToArgs,
 };
-use super::control::protocol::{DriveSegment, LookSpec, Request, Response, UnsavedEdits};
+use super::control::protocol::{
+    DriveSegment, LookSpec, Request, Response, SaveAnswer, UnsavedEdits,
+};
 use super::{config, control, find_session, print_json, resolve_name, session_file};
 
 pub(super) fn watch_events(args: EventsArgs) -> Result<ExitCode, String> {
@@ -510,8 +512,19 @@ pub(super) fn record_json(record: JsonRecord, args: RecordJsonArgs) -> Result<Ex
 pub(super) fn save(args: SaveArgs) -> Result<ExitCode, String> {
     let record = args.record.record;
     let socket = socket_for(args.record.account.name.as_deref())?;
-    let started = control::client::call(&socket, &Request::Save { record })?;
-    let Some(result) = started.result.as_ref().filter(|_| args.wait && started.ok) else {
+    let answer = match (args.keep_mine, args.take_theirs) {
+        (true, _) => Some(SaveAnswer::KeepMine),
+        (_, true) => Some(SaveAnswer::TakeTheirs),
+        _ => None,
+    };
+    let request = match answer {
+        Some(answer) => Request::AnswerSave { record, answer },
+        None => Request::Save { record },
+    };
+    let started = control::client::call(&socket, &request)?;
+    // Taking the other copy saves nothing, so there is nothing to wait for.
+    let waits = args.wait && started.ok && answer != Some(SaveAnswer::TakeTheirs);
+    let Some(result) = started.result.as_ref().filter(|_| waits) else {
         return print_response(&started);
     };
     let since = result["events_seq"]
