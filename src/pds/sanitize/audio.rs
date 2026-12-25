@@ -234,8 +234,64 @@ impl Sanitize for SovereignConnection {
     }
 }
 
-impl Sanitize for SovereignSequenceRecipe {
-    fn sanitize(&mut self) {
+/// The longest a baked sound may be, in seconds (#2069). The longest one in
+/// a saved world is a bed of two minutes; the seeded ones are 34 s.
+pub const MAX_SOUND_SECS: f32 = 300.0;
+
+/// The most samples a baked sound may hold: [`MAX_SOUND_SECS`] at 48 kHz, so
+/// 29 MB of WAV. A recipe at a higher rate gets less time for them.
+pub const MAX_SOUND_SAMPLES: f32 = MAX_SOUND_SECS * 48_000.0;
+
+/// The most work the notes of one recipe may ask of a worker: samples times
+/// the nodes that make each, at about 9 ns apiece on a desktop. Notes ring at
+/// once, so a sound of any length can ask for this much. The busiest saved
+/// world asks for a sixtieth of it, and a dense song of 68 s, 2,182 notes on
+/// instruments of a dozen nodes, for half.
+pub const MAX_SOUND_WORK: f64 = 2.0e9;
+
+impl SovereignSequenceRecipe {
+    /// Bring the finished sound under [`MAX_SOUND_SAMPLES`] and its notes
+    /// under [`MAX_SOUND_WORK`], every field already in its own range.
+    ///
+    /// The ranges alone let 100,000 beats at one a minute through: a single
+    /// note took 6 GB and half a minute, and in a browser, where such a
+    /// buffer cannot even be made, it ended the worker (#2069).
+    fn cap_length(&mut self) {
+        let beat_secs = 60.0 / self.bpm.0;
+        let most_secs = MAX_SOUND_SECS.min(MAX_SOUND_SAMPLES / self.sample_rate as f32);
+        let most_beats = most_secs / beat_secs;
+        self.duration_beats.0 = self.duration_beats.0.min(most_beats);
+        if let Some(loop_start) = &mut self.loop_start_beats {
+            loop_start.0 = loop_start.0.min(self.duration_beats.0);
+        }
+        self.loop_crossfade_beats.0 = self.loop_crossfade_beats.0.min(self.duration_beats.0);
+
+        let nodes: std::collections::HashMap<&str, usize> = self
+            .instruments
+            .iter()
+            .map(|instrument| (instrument.id.as_str(), instrument.patch.graph.nodes.len()))
+            .collect();
+        let mut work = 0.0f64;
+        for track in &mut self.tracks {
+            track.events.retain_mut(|event| {
+                event.gate_beats.0 = event.gate_beats.0.min(most_beats);
+                event.release_beats.0 = event.release_beats.0.min(most_beats);
+                let samples = f64::from(event.gate_beats.0 + event.release_beats.0)
+                    * f64::from(beat_secs)
+                    * f64::from(self.sample_rate);
+                let nodes = nodes
+                    .get(event.instrument_id.as_str())
+                    .copied()
+                    .unwrap_or(0);
+                work += samples * nodes as f64;
+                work <= MAX_SOUND_WORK
+            });
+        }
+    }
+
+    /// Each field to its own range: the same table `symbios-audio`'s
+    /// `Envelope` holds.
+    fn clamp_fields(&mut self) {
         self.bpm = Fp(clamp_finite(self.bpm.0, 1.0, 1_000.0, 120.0));
         // sample_rate is u32 so finiteness is guaranteed; clamp to a
         // reasonable audio range nonetheless.
@@ -263,6 +319,13 @@ impl Sanitize for SovereignSequenceRecipe {
         for track in &mut self.tracks {
             track.sanitize();
         }
+    }
+}
+
+impl Sanitize for SovereignSequenceRecipe {
+    fn sanitize(&mut self) {
+        self.clamp_fields();
+        self.cap_length();
     }
 }
 
@@ -472,7 +535,8 @@ mod tests {
             let native = hostile(&seed, fill);
 
             let mut mirrored = crate::pds::audio::SovereignSequenceRecipe::from_native(&native);
-            mirrored.sanitize();
+            // The ranges alone: the cap on the whole sound is this side's.
+            mirrored.clamp_fields();
 
             let mut clamped = native.clone();
             clamped.clamp_to_envelope(&Envelope::default());
@@ -521,6 +585,89 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A recipe of one note a beat, all of one instrument of `nodes` nodes.
+    fn notes(nodes: usize, notes: usize, beats_each: f32) -> SovereignSequenceRecipe {
+        use bevy_symbios_audio::{AudioPatch, Event, GraphNode, Instrument, NodeGraph, NodeId};
+        let native = bevy_symbios_audio::SequenceRecipe {
+            instruments: vec![Instrument {
+                id: "bell".into(),
+                patch: AudioPatch {
+                    seed: 1,
+                    graph: NodeGraph {
+                        nodes: (0..nodes as u32)
+                            .map(|id| GraphNode {
+                                id: NodeId(id),
+                                kind: bevy_symbios_audio::NodeKind::Silence,
+                                inputs: Default::default(),
+                            })
+                            .collect(),
+                        output: NodeId(0),
+                    },
+                },
+            }],
+            tracks: vec![bevy_symbios_audio::Track {
+                events: (0..notes)
+                    .map(|at| Event {
+                        time_beats: at as f32,
+                        instrument_id: "bell".into(),
+                        gate_beats: beats_each,
+                        ..Event::default()
+                    })
+                    .collect(),
+            }],
+            bpm: 60.0,
+            sample_rate: 22_050,
+            duration_beats: notes as f32,
+            ..Default::default()
+        };
+        SovereignSequenceRecipe::from_native(&native)
+    }
+
+    /// #2069: 100,000 beats at one a minute is within every field's range
+    /// and 69 days long. The finished sound is what is capped, whatever rate
+    /// and tempo it is written in, and capping it twice changes nothing.
+    #[test]
+    fn no_recipe_bakes_past_the_longest_sound() {
+        for (bpm, sample_rate) in [(1.0, 192_000), (1.0, 8_000), (1_000.0, 48_000)] {
+            let mut recipe = notes(1, 1, 100_000.0);
+            recipe.bpm = Fp(bpm);
+            recipe.sample_rate = sample_rate;
+            recipe.duration_beats = Fp(100_000.0);
+            recipe.loop_start_beats = Some(Fp(90_000.0));
+            recipe.loop_crossfade_beats = Fp(90_000.0);
+            recipe.sanitize();
+            let secs = |beats: Fp| beats.0 * 60.0 / recipe.bpm.0;
+            let longest = MAX_SOUND_SECS * 1.001;
+            assert!(secs(recipe.duration_beats) <= longest);
+            assert!(secs(recipe.duration_beats) * sample_rate as f32 <= MAX_SOUND_SAMPLES * 1.001);
+            assert!(secs(recipe.tracks[0].events[0].gate_beats) <= longest);
+            assert!(recipe.loop_start_beats.unwrap().0 <= recipe.duration_beats.0);
+            assert!(recipe.loop_crossfade_beats.0 <= recipe.duration_beats.0);
+            let once = serde_json::to_value(&recipe).expect("serialises");
+            let mut again: SovereignSequenceRecipe =
+                serde_json::from_value(once.clone()).expect("decodes");
+            again.sanitize();
+            assert_eq!(serde_json::to_value(&again).expect("serialises"), once);
+        }
+    }
+
+    /// The longest sound in use, a bed of two minutes with notes held for
+    /// all of it and more, is left as it is; a short one whose notes ask for
+    /// hours of a worker's time loses the last of them.
+    #[test]
+    fn a_real_bed_is_untouched_and_a_hostile_chord_is_thinned() {
+        let mut bed = notes(8, 16, 140.0);
+        bed.duration_beats = Fp(120.0);
+        let before = serde_json::to_value(&bed).expect("serialises");
+        bed.sanitize();
+        assert_eq!(serde_json::to_value(&bed).expect("serialises"), before);
+
+        let mut chord = notes(256, 4_096, 1.0);
+        chord.sanitize();
+        let left = chord.tracks[0].events.len();
+        assert!((150..700).contains(&left), "{left} notes left");
     }
 
     #[test]

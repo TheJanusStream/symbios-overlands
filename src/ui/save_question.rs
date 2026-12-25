@@ -866,6 +866,7 @@ mod tests {
             avoid_water_clearance: Default::default(),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         });
         let lost = lost_from_world(&stored, &live, &theirs);
         assert_eq!(

@@ -93,8 +93,10 @@
 //!   record cache the room and avatar editors share.
 
 pub mod affordances;
+pub mod arrival;
 pub mod avatar;
 pub mod catalogue;
+pub(crate) mod catalogue_grid;
 pub mod chat;
 pub mod confirm;
 pub mod crosshair;
@@ -115,11 +117,13 @@ pub mod other_session;
 pub mod people;
 pub mod perf;
 pub mod photo;
+pub mod places;
 pub mod play_panel;
 pub mod reauth;
 pub mod room;
 pub mod save_question;
 pub mod settings;
+pub mod shelf_pictures;
 pub mod shortcuts;
 pub mod theme;
 pub mod toast;

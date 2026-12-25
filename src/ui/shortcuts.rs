@@ -574,7 +574,7 @@ pub(crate) fn window_title(window: UiWindow) -> &'static str {
 /// Ctrl+S never parked a request, Ctrl+Z always reported "no editor open"
 /// and Esc never closed a window. A test pins the id against the layer
 /// egui actually registers.
-fn window_area_id(window: UiWindow) -> egui::Id {
+pub(crate) fn window_area_id(window: UiWindow) -> egui::Id {
     use egui::IntoAtoms as _;
     egui::Id::new(window_title(window).into_atoms().text())
 }
@@ -641,6 +641,11 @@ pub fn global_shortcuts(
     // Enter and Ctrl+S ask the panel policy, which refuses a guest their
     // panels (#1967, #1968).
     guest: Option<Res<crate::guest::GuestVisit>>,
+    // Whose world this is, for an undo with no editor open (#2080).
+    (session, room_did): (
+        Option<Res<bevy_symbios_multiuser::auth::AtprotoSession>>,
+        Option<Res<crate::state::CurrentRoomDid>>,
+    ),
 ) {
     // Guarded so the every-frame system doesn't flag the resource
     // changed while nothing is pending.
@@ -880,7 +885,14 @@ pub fn global_shortcuts(
         .filter(|(_, _, open)| *open)
         .map(|(w, kind, _)| (window_area_id(w), kind))
         .collect();
-        undo.request(topmost(ctx, &candidates), kind);
+        // With no editor open the owner may still have moved a thing by its
+        // handles or its bar (#2080): the chord is for the world they stand
+        // in. A visitor's is still the "no editor open" no-op.
+        let target = topmost(ctx, &candidates).or_else(|| {
+            crate::ui::toolbar::owns_current_room(session.as_deref(), room_did.as_deref())
+                .then_some(EditorKind::World)
+        });
+        undo.request(target, kind);
     }
 }
 

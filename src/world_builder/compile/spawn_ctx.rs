@@ -15,6 +15,8 @@ use crate::water::{WaterMaterial, WaterSurfaces};
 
 use super::super::audio_resolver::BlobAudioCache;
 use super::super::draw_distance::{CopyRecorder, DrawDistanceCuts};
+use super::super::grammar_budget::{Account, Reduced};
+use super::super::grammar_diag::GrammarStatus;
 use super::super::image_cache::BlobImageCache;
 use super::super::lsystem::{LSystemMaterialCache, LSystemMeshCache};
 use super::super::shape::{ShapeMaterialCache, ShapeMeshCache};
@@ -445,6 +447,31 @@ impl<'a> SpawnCtx<'a, '_, '_, '_, '_> {
         path: &[usize],
         error: Option<String>,
     ) {
+        self.file_grammar_status(generator_ref, path, GrammarStatus::of(error));
+    }
+
+    /// The grammar of `account` is drawn: as it is written, or `reduced` to
+    /// fit its budget (#2069), which its maker is told at the node and the
+    /// log once for the whole body or world.
+    pub(crate) fn record_grammar_drawn(
+        &mut self,
+        account: &Account<'_>,
+        generator_ref: &str,
+        path: &[usize],
+        reduced: Option<&Reduced>,
+    ) {
+        let Some(reduced) = reduced else {
+            self.file_grammar_status(generator_ref, path, GrammarStatus::Ok);
+            return;
+        };
+        let message = reduced.sentence(account.scope);
+        if self.shape_mesh_cache.grammars.tell(account) {
+            warn!("grammar `{generator_ref}`: {message}");
+        }
+        self.file_grammar_status(generator_ref, path, GrammarStatus::Reduced { message });
+    }
+
+    fn file_grammar_status(&mut self, generator_ref: &str, path: &[usize], status: GrammarStatus) {
         let key = if !self.avatar_mode {
             // Already path-qualified: `generator_ref` IS the synthetic
             // cache key the dispatch built for this node (#1250 f84).
@@ -462,7 +489,7 @@ impl<'a> SpawnCtx<'a, '_, '_, '_, '_> {
             if let Some(mut diag) =
                 world.get_resource_mut::<crate::world_builder::grammar_diag::GrammarDiagnostics>()
             {
-                diag.record(key, error);
+                diag.file(key, status);
             }
         });
     }

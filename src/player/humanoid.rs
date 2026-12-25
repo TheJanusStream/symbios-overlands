@@ -15,6 +15,7 @@ use crate::state::{LiveAvatarRecord, LocalPlayer, TravelingTo};
 use crate::water::WaterSurfaces;
 
 use super::HumanoidPreset;
+use super::footing::{Asked, Footing, Ground, Under, Walker, over_the_ground};
 
 /// The Froude number unshifted travel walks at (#1193, #1323).
 ///
@@ -712,6 +713,10 @@ pub fn run_key_is_dead(record_walk_speed: f32, derived_walk: f32) -> bool {
 /// D and S step it sideways and back instead of turning it round. A person
 /// is turned by its facing written; a beast lying along its capsule by its
 /// angular velocity ([`lying_turn`], #1802).
+///
+/// On land and wading, a slope up to about 40 degrees is walked and a step up
+/// to 0.4 m is stepped over (#2036, [`super::footing`]). Level ground with
+/// nothing in the way is walked exactly as it was before that.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn apply_humanoid_walk(
     live: Res<LiveAvatarRecord>,
@@ -733,16 +738,17 @@ pub(super) fn apply_humanoid_walk(
             // A winged body's flight (#1861): off its feet, the flight moves
             // it, and on them Space is its take-off rather than a jump.
             Option<&super::flight::Flight>,
+            // What it remembers of the ground (#2036). Without it a body is
+            // walked level into whatever stands there.
+            Option<&mut Footing>,
         ),
         (With<LocalPlayer>, With<HumanoidPreset>),
     >,
-    sensors: Query<Entity, With<Sensor>>,
-    spatial_query: SpatialQuery,
+    ground: Ground,
     traveling: Option<Res<TravelingTo>>,
     jump_queued: Res<JumpQueued>,
     hold: Res<super::RigHold>,
     bodies: Query<(&ChildOf, &bevy_symbios_avatar::AvatarBody), With<super::rigged::RiggedRoot>>,
-    gravity: Option<Res<Gravity>>,
     first_person: Option<Res<crate::camera::FirstPerson>>,
 ) {
     if traveling.is_some() {
@@ -751,11 +757,14 @@ pub(super) fn apply_humanoid_walk(
     let LocomotionConfig::Humanoid(p) = &live.0.locomotion else {
         return;
     };
-    let Ok((entity, mut lin_vel, mut chassis_tf, position, mut water, spin, flight)) =
+    let Ok((entity, mut lin_vel, mut chassis_tf, position, mut water, spin, flight, mut footing)) =
         query.single_mut()
     else {
         return;
     };
+    if let Some(footing) = footing.as_deref_mut() {
+        footing.walked();
+    }
     if flight.is_some_and(|flight| flight.mode().airborne()) {
         return;
     }
@@ -847,7 +856,30 @@ pub(super) fn apply_humanoid_walk(
                 desired -= h_right;
                 any_input = true;
             }
-            let desired = desired.normalize_or_zero() * walk_speed;
+            let mut desired = desired.normalize_or_zero() * walk_speed;
+
+            // Exclude self + every sensor so a gateway veil / portal never
+            // counts as ground, for the walk or for the jump check (#813) -
+            // see [`super::ground_ray_filter`].
+            let filter = super::ground_ray_filter(entity, ground.sensors.iter());
+            // What it stands on (#2036), and its pace there: exactly the
+            // flat's on level ground.
+            let walker = Walker {
+                entity,
+                params: p,
+                at: chassis_pos,
+                rotation: spin
+                    .as_ref()
+                    .map_or(chassis_tf.rotation, |(rotation, ..)| rotation.0),
+            };
+            let under = footing.as_deref_mut().map(|footing| {
+                let under = Under::read(&ground, &walker, &filter, footing, lin_vel.0);
+                let share = under.pace(&ground, &walker, &filter, footing, desired);
+                if share != 1.0 {
+                    desired *= share;
+                }
+                under
+            });
 
             let current_h = Vec3::new(lin_vel.0.x, 0.0, lin_vel.0.z);
             // The record's approach held to the ramp (#1323). Land and
@@ -861,6 +893,23 @@ pub(super) fn apply_humanoid_walk(
             );
             lin_vel.0.x = new_h.x;
             lin_vel.0.z = new_h.z;
+
+            // Up the slope or over the step it is at (#2036); on level ground
+            // the velocity stays the walk's own to the bit.
+            let mut graded = false;
+            if let (Some(footing), Some(under)) = (footing.as_deref_mut(), under.as_ref()) {
+                let asked = Asked {
+                    velocity: lin_vel.0,
+                    desired,
+                    dt,
+                };
+                if let Some(over) =
+                    over_the_ground(&ground, &walker, &filter, footing, under, asked)
+                {
+                    lin_vel.0 = over;
+                    graded = true;
+                }
+            }
 
             // In first person the body faces where the eyes look, moving or
             // not (#1746): A, D and S step it sideways and back - the rig
@@ -891,13 +940,21 @@ pub(super) fn apply_humanoid_walk(
             // A body that flies takes off on Space instead (#1861):
             // `flight::fly_on_foot`, earlier in the step.
             if jump_queued.0 && !p.flies() {
-                // Exclude self + every sensor so a gateway veil / portal never
-                // counts as ground for the jump check (#813) -
-                // see [`super::ground_ray_filter`].
-                let filter = super::ground_ray_filter(entity, sensors.iter());
-                if feet_on_the_ground(&spatial_query, chassis_pos, total_height, &filter) {
+                let on_its_feet = footing.as_deref().is_some_and(Footing::on_its_feet);
+                if on_its_feet
+                    || feet_on_the_ground(&ground.spatial, chassis_pos, total_height, &filter)
+                {
                     let delta_v = p.jump_impulse.0 / p.mass.0.max(1.0);
-                    lin_vel.0.y += delta_v;
+                    // As high from a slope or a step as from the flat: the
+                    // rise of the walk is not added to the jump's.
+                    if graded {
+                        lin_vel.0.y = delta_v;
+                    } else {
+                        lin_vel.0.y += delta_v;
+                    }
+                    if let Some(footing) = footing.as_deref_mut() {
+                        footing.jump();
+                    }
                 }
             }
         }
@@ -976,10 +1033,7 @@ pub(super) fn apply_humanoid_walk(
             let alpha = (p.acceleration.0 * dt).clamp(0.0, 1.0);
             lin_vel.0 = lin_vel.0.lerp(desired, alpha);
             if afloat {
-                let pull = gravity
-                    .as_deref()
-                    .map_or(Gravity::default().0, |gravity| gravity.0);
-                lin_vel.0 -= pull * dt;
+                lin_vel.0 -= ground.pull() * dt;
             }
 
             // Face the horizontal projection of swim direction so the
@@ -3882,11 +3936,9 @@ mod beast_on_foot {
     /// (#1802): W walks it ahead, letting go stops it, D turns it to face
     /// +X - its ends never sweeping faster than [`LONG_BODY_END_SPEED`] - and
     /// walks it up a 3 cm step; its collider's bottom stays on what it stands
-    /// on within 5 mm throughout. A step is mounted by the capsule's round
-    /// end, so what a body walks up goes with its radius, as a person's does
-    /// (`probe_steps_and_walls`): the default person walks up 5 cm and runs
-    /// up 8, the dog walks and runs up 5, the cat walks up 3 and runs up 5,
-    /// and the horse walks up 10 and runs up 15.
+    /// on within 5 mm throughout. A step this low is mounted by the capsule's
+    /// round end alone; the higher ones are [`super::super::footing`]'s
+    /// (#2036).
     #[test]
     fn a_beast_walks_stops_turns_and_steps_up_a_kerb() {
         const STEP: f32 = 0.03;

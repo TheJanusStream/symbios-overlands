@@ -29,6 +29,62 @@
             height: 100% !important;
         }
 
+        /* The canvas holds the keyboard from the start (#2077) and the app
+           draws its own ring round the chosen item inside it, so the
+           browser's ring round the whole page says nothing. It lies over
+           #about, which is in the page for a screen reader and a search
+           engine, and is read by everybody while the app downloads. */
+        canvas:focus {
+            outline: none;
+        }
+
+        #about {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: -1;
+            box-sizing: border-box;
+            max-width: 560px;
+            margin: 0 auto;
+            padding: 0 24px 28px;
+            color: #aaa;
+            font-family: system-ui, sans-serif;
+            font-size: 14px;
+            line-height: 1.5;
+            text-align: center;
+        }
+
+        #about h1 {
+            position: absolute;
+            clip-path: inset(50%);
+        }
+
+        #about a {
+            color: #48c7d0;
+        }
+
+        /* Its links are reached with Tab too. Then the line with the links
+           comes to the front, and only that line: it lies over the app. */
+        #about:focus-within {
+            z-index: 2;
+            background: #1b1b1b;
+            padding: 0 16px;
+            width: max-content;
+            max-width: 100%;
+        }
+
+        #about:focus-within .words {
+            display: none;
+        }
+
+        @media (max-height: 480px) {
+            #about {
+                font-size: 12px;
+                padding-bottom: 8px;
+            }
+        }
+
         #loading {
             color: white;
             font-family: monospace;
@@ -242,6 +298,17 @@
             <pre id="load-error-detail"></pre>
         </details>
     </div>
+    <!-- What this page is, in words (#2077): the app itself is one canvas,
+         in which a screen reader and a search engine find nothing. -->
+    <main id="about">
+        <h1>Symbios Overlands</h1>
+        <p class="words">Symbios Overlands is a free 3D world in your browser. Walk through worlds other people have made, without
+            an account. Sign in with a free Bluesky account and you have a land of your own: shape it, and send its
+            link to your friends.</p>
+        <p><a href="https://thejanusstream.github.io/">What it is, with pictures</a> &middot;
+            <a href="https://github.com/TheJanusStream/symbios-overlands">How it is made, and how to use it</a></p>
+        <noscript><p>It needs JavaScript, which is switched off in this browser.</p></noscript>
+    </main>
     <!-- A phone's way in (#1983): see phoneCardWanted below. -->
     <div id="phone-card" hidden>
         <div class="wordmark">SYMBIOS&nbsp;OVERLANDS</div>
@@ -540,6 +607,47 @@
             window.__overlandsShowError(null, null, (e && (e.stack || e.message)) || String(e));
         }
 
+        // Tab goes round the app's own buttons. The browser would take it as
+        // well and move on to the page's links, so the second press of Tab
+        // left the app. The app still gets the key: only the browser's own
+        // move is stopped. Nobody may be locked in, so Escape twice and then
+        // Tab goes out; Ctrl+Tab and the like are the browser's as always.
+        function keepTabInside(canvas) {
+            let escapes = 0;
+            canvas.addEventListener('keydown', (event) => {
+                if (event.key === 'Escape') {
+                    escapes += event.repeat ? 0 : 1;
+                    return;
+                }
+                if (event.key === 'Shift') return;
+                const leaving = escapes >= 2;
+                escapes = 0;
+                if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey) return;
+                if (!leaving) event.preventDefault();
+            });
+        }
+
+        // The app's canvas gets a name for a screen reader, and the keyboard
+        // (#2077): until somebody clicked it, Tab and Enter went to the page
+        // and nothing answered. winit adds the canvas a little after init()
+        // returns, so this waits for it, a few seconds at most. Whoever has
+        // already gone to one of the page's own links keeps their place.
+        function giveCanvasTheKeyboard(tries = 300) {
+            const canvas = document.querySelector('canvas');
+            if (!canvas) {
+                if (tries > 0) requestAnimationFrame(() => giveCanvasTheKeyboard(tries - 1));
+                return;
+            }
+            canvas.setAttribute('role', 'application');
+            canvas.setAttribute('aria-label', 'Symbios Overlands, a 3D world. Tab moves between its buttons, '
+                + 'Enter presses one. Escape twice, then Tab, leaves it for the links of this page, '
+                + 'which says in words what it is.');
+            keepTabInside(canvas);
+            if (document.activeElement === document.body || document.activeElement === null) {
+                canvas.focus({ preventScroll: true });
+            }
+        }
+
         async function run() {
             try {
                 const [renderer, why] = await pickRenderer();
@@ -561,6 +669,7 @@
                 }
                 disarmStallWatch();
                 document.getElementById('loading').style.display = 'none';
+                giveCanvasTheKeyboard();
             } catch (e) {
                 showError(e);
             }
@@ -650,6 +759,8 @@
             const share = document.getElementById('phone-card-share');
             const copied = document.getElementById('phone-card-copied');
             loading.style.display = 'none';
+            // The card says it in its own words.
+            document.getElementById('about').hidden = true;
             picture.addEventListener('error', () => picture.remove());
             picture.src = PHONE_CARD_PICTURE;
 

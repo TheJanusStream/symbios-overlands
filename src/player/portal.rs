@@ -820,7 +820,7 @@ pub(super) fn release_travel_on_arrival(
             // seeded viewpoint to its landmark (#1777).
             if let (Some(given), Some(mut rot)) = (room.0.default_landing, rot)
                 && let Some(landed) = crate::world_builder::compile::landing_on(&room.0, heightmap)
-                && landed.yaw_deg != given.yaw_deg
+                && (landed.yaw_deg, landed.pitch_deg) != (given.yaw_deg, given.pitch_deg)
             {
                 rot.0 = Quat::from_rotation_y(landed.yaw_deg.0.to_radians());
                 commands.write_message(super::FacingSet::at(rot.0, &landed));

@@ -2,8 +2,8 @@
 //!
 //! Extracted from [`super::image_cache`] (#262) so the Phase-4 audio
 //! cue cache ([`crate::interaction::audio`]) reuses the exact same
-//! battle-tested capped-streaming fetch instead of duplicating the
-//! wasm/native split and the OOM guard. The only per-caller knobs are
+//! battle-tested capped-streaming fetch instead of duplicating the OOM
+//! guard ([`read_body_within`]). The only per-caller knobs are
 //! the byte cap (`max_bytes`) and a short `ctx` label used in warn
 //! logs so a typo'd URL is debuggable without the asset silently going
 //! missing.
@@ -15,6 +15,7 @@
 use bevy::prelude::*;
 
 use super::asset_failure::AssetFetchError;
+use crate::pds::xrpc::{BodyError, read_body_within};
 
 /// What every fetch in this module answers with: the bytes, or the reason
 /// there are none.
@@ -71,60 +72,19 @@ pub(crate) async fn fetch_url_bytes_from(
         return Err(AssetFetchError::TooLarge { limit: max_bytes });
     }
     let final_url = resp.url().as_str().to_owned();
-    let body = read_capped_body(resp, url, max_bytes, ctx).await?;
-    Ok((body, final_url))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-async fn read_capped_body(
-    mut resp: reqwest::Response,
-    url: &str,
-    max_bytes: usize,
-    ctx: &str,
-) -> FetchedBytes {
-    let mut buf: Vec<u8> = Vec::new();
-    loop {
-        match resp.chunk().await {
-            Ok(Some(chunk)) => {
-                if buf.len().saturating_add(chunk.len()) > max_bytes {
-                    warn!("{ctx} body exceeded cap of {max_bytes} bytes mid-stream for {url}");
-                    return Err(AssetFetchError::TooLarge { limit: max_bytes });
-                }
-                buf.extend_from_slice(&chunk);
+    let body = read_body_within(resp, max_bytes)
+        .await
+        .map_err(|error| match error {
+            BodyError::TooLarge => {
+                warn!("{ctx} body exceeded cap of {max_bytes} bytes for {url}");
+                AssetFetchError::TooLarge { limit: max_bytes }
             }
-            Ok(None) => return Ok(buf),
-            Err(e) => {
+            BodyError::Broken(e) => {
                 warn!("{ctx} body read failed for {url}: {e}");
-                return Err(AssetFetchError::ReadFailed);
+                AssetFetchError::ReadFailed
             }
-        }
-    }
-}
-
-// On WASM the browser fetch API has already buffered the body by the
-// time reqwest hands back the `Response`; `chunk()` isn't exposed and
-// mid-stream cancellation isn't possible. The `Content-Length`
-// pre-check in `fetch_url_bytes` already rejects the obvious case;
-// this post-check catches servers that lie about / omit the header.
-#[cfg(target_arch = "wasm32")]
-async fn read_capped_body(
-    resp: reqwest::Response,
-    url: &str,
-    max_bytes: usize,
-    ctx: &str,
-) -> FetchedBytes {
-    let bytes = match resp.bytes().await {
-        Ok(b) => b,
-        Err(e) => {
-            warn!("{ctx} body read failed for {url}: {e}");
-            return Err(AssetFetchError::ReadFailed);
-        }
-    };
-    if bytes.len() > max_bytes {
-        warn!("{ctx} body exceeded cap of {max_bytes} bytes (post-fetch) for {url}");
-        return Err(AssetFetchError::TooLarge { limit: max_bytes });
-    }
-    Ok(bytes.to_vec())
+        })?;
+    Ok((body, final_url))
 }
 
 /// ATProto blob fetch via `com.atproto.sync.getBlob`. Resolves the

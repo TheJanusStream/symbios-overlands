@@ -147,13 +147,19 @@ too.
   doorway too: Reeve, coming at St Andrew's tower door 0.7 m off its axis,
   caught on its corner three times, and walked in from a stop on the axis
   1 m out (live session 35).
-- **A person does not step up 11 cm.** Strata's park pavilion, its deck 11
-  cm over the lawn, stopped the live capsule at its edge though the
-  builder's check allowed steps to 0.15 m; lowered to 3 cm over the lawn,
-  the walk arrived on it (Atrium, live session 26). Paving lips of 3 cm
-  pass. Keep any edge a visitor must step over at about 5 cm or less, or
-  ramp it - and a straight leg toward a column's base stops at its corner
-  (the grids of an enclosed level put one every 30 m).
+- **A body on foot walks up steps and slopes** (#2036, after 0.8.0; before,
+  11 cm stopped a person and about 25 degrees did). A step up to 0.4 m is
+  walked up without stopping, and down again without falling; a small body
+  takes 0.6 of its own height (a cat about 0.3 m). A flight of steps is
+  walked, up to about 50 degrees: a step 0.3 m high wants a tread 0.25 m
+  deep. A slope is walked up to 42 degrees, the steeper the slower: at 38
+  a person makes 1.0 m/s where the flat gives 1.4, and a run climbs no
+  faster than 1.5 m of height a second. Standing on a slope does not slide.
+  Steeper, or higher, is a wall, as it was. A step needs room over it for the
+  whole body, ground behind its edge (the top of a board or a fence is not a
+  step) and has to be fixed. So a straight leg over a kerb, a deck or a
+  doorstep goes through now - and one toward a column's base goes up onto the
+  base and stops at the column.
 - A restart puts the body back at the landing point: walk back before
   looking at what you built.
 

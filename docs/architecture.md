@@ -115,12 +115,39 @@ can't leave the world half-loaded or silent, and the browser build's long
 synchronous world build stays behind the loading screen instead of freezing the
 first visible frame. A guest's avatar and inventory are not fetched: they are
 installed on the gate's first frame ([below](#visits-without-an-account)).
+The sound is the one of the six the gate does not wait out: once it is the last
+thing missing it holds the door ten seconds more, and then starts late, in the
+world (#2069).
+
+## What a record may cost the people beside it
+
+A record says how a thing grows, not how big it gets, so the limits on its text
+do not bound its drawing. These do (#2069):
+
+- **Grammars are counted before they are meshed**
+  ([`world_builder/grammar_budget.rs`](../src/world_builder/grammar_budget.rs)):
+  the nodes of a body share one budget, each worn thing has a smaller one, and a
+  world's generators share one. A grammar over what is left loses sides first,
+  then steps of growth, and is drawn as a plain box at last. The record is not
+  changed; its maker reads it at the grammar in the editor, and the log says it
+  once. The budgets stand well above everything in the Catalogue, the seeded
+  bodies and worlds, which a test holds.
+- **A peer's body and what it wears are rebuilt at most once in 1.5 seconds**
+  ([`player/hotswap.rs`](../src/player/hotswap.rs)), and one that took long
+  rests ten times as long as it took. The newest record wins and the last one
+  sent is always drawn.
+- **A sound is at most five minutes long when it is baked**
+  ([`pds/sanitize/audio.rs`](../src/pds/sanitize/audio.rs)), and no recipe costs
+  more than a fixed amount of work.
+- **A job in a web worker has a time limit**
+  ([`offload/worker.rs`](../src/offload/worker.rs)): past it the worker is let go,
+  its place is freed, and whoever waits for the job goes on without it.
 
 `Login` is not idle, though. With the login-world backdrop enabled (the
 default) an `AttractScene` marker widens the terrain and world-builder system
 groups into it, so the login screen orbits a genuine seeded overland - a demo
 record from a random `did:attract:` DID, compiled by the very same path,
-re-rollable from a **New world** button and torn down on the way out. See
+re-rollable from a **Change the view** button and torn down on the way out. See
 [`attract.rs`](../src/attract.rs).
 
 ## Visits without an account
@@ -191,8 +218,8 @@ or `--relay` the card presses the door for the person at the shell. A link
 never presses anything (#1227); see [`boot_params.rs`](../src/boot_params.rs).
 
 **The door** ([`ui/login/guest.rs`](../src/ui/login/guest.rs), #1969). A link's
-card offers "Visit @alice's world"; the plain form offers "Visit without
-signing in". A press reads the Destination field through `door` - the sign-in
+card offers "Visit @alice's world"; the plain door offers its worlds, and
+"Visit without signing in" for any other under **More**. A press reads the Destination field through `door` - the sign-in
 form's own `validate_destination`, a DID only in resolvable syntax, a blank
 field refused with a reason - and spawns a `GuestBeginTask`: an `@handle` is
 resolved to its DID, the owner's opt-out is checked, and
@@ -202,18 +229,18 @@ tab's resume included; the preflight counts as login activity, so no backdrop
 is seeded behind it, and leaving `Login` drops it.
 
 **Worlds to visit** ([`ui/login/worlds.rs`](../src/ui/login/worlds.rs), #1984).
-Under the plain form's buttons and its error line, exactly where it offers
-"Visit without signing in" and greyed by that button's rule (`worlds_section`),
-the card lists a compiled-in roster: for now the regions of the owner's agents,
-each row the world's name, "by @handle" and one line, under a heading line
-saying AI agents built them. One press runs the door's own preflight for that
-world's DID with no pose. A link's card never shows it. The website's `worlds`
-array is the other copy of six of its entries. The list takes its share of the
-screen but never the room the card's foot needs (the Display row is the only
-way to high contrast before signing in), measured from where the card was
-placed, and scrolls; a screen too short for two rows leaves the section out,
-so the card never slides over the title (`WORLDS_FOOTER_RESERVE`,
-`WORLDS_OVERRUN`, `the_worlds_list_keeps_the_card_on_screen_and_off_the_title`).
+The door leads with them (#2077): a grid of tiles, each a picture, the world's
+name, "by @handle" and one line, and each one press from being inside; signing
+in, the destination and server fields under **More**, one line of news and the
+foot come below. The roster is compiled in: for now the regions of the owner's
+agents, under a line saying AI agents built them. A press runs the door's own
+preflight for that world's DID with no pose. A link's card never shows it. The
+website's `worlds` array is the other copy of six of its entries. The pictures
+([`ui/login/door.rs`](../src/ui/login/door.rs)) are JPGs of under 40 KB in
+`assets/door/`, asked for only while the tiles are on screen and let go with
+the door. Everything stands in one column that scrolls, so a small or narrow
+screen drops nothing and nothing lies on anything
+(`everything_is_on_every_screen_and_nothing_lies_on_anything`).
 On the web it is not drawn while a page load's own sign-in runs - a saved
 session's resume or the return from the authorization server - so a signed-in
 reload asks nothing.
@@ -280,7 +307,11 @@ world names, while the visit's switch is off (below). On top of that, a click
 into the scene reaches neither the world nor the guest's own body
 (`scene_reach`), Enter-to-chat and Ctrl+S stand down, and
 `toolbar::panel_refusal` keeps Chat, People, Avatar, Inventory and the World
-Editor closed with a reason; the Catalogue opens browse-only. A guest has no
+Editor closed with a reason; the Catalogue opens browse-only. A guest's bar
+(#2078) therefore has none of them: it is the world's name with the guest's
+menu, Places (the door's worlds, [`ui/places.rs`](../src/ui/places.rs)), the
+sound, Controls, Settings and "Get your own land", drawn from the same list as
+an account's bar (`toolbar::BAR`). A guest has no
 preferences slot: the visit starts from the login screen's set, and when it
 ends that set is installed again, so only what belongs to the login screen
 itself (its theme, interface size and backdrop) keeps a guest's change
@@ -315,7 +346,8 @@ the next time they are put on.
 **Signing in from a visit** (#1971). The guest chip's "Sign in to build, chat
 and be seen" inserts `GuestSignIn { room_did, pos, yaw_deg }` - the pose Copy
 Landmark Link writes, `boot_params::landmark_pose` - and leaves along Leave's
-path. It is not session-scoped, so it outlives the visit's teardown, and
+path. "Get your own land" does the same with `own_land` set, which leaves the
+destination blank: the sign-in then leads home and not back. It is not session-scoped, so it outlives the visit's teardown, and
 `ui::logout::tests::only_the_listed_sites_add_or_remove_a_guests_sign_in_spot`
 names every site that touches it: the guest chip adds it; `install_arrival`
 removes it, for either installer; the unsaved-edits guard removes it when the
@@ -718,7 +750,11 @@ generation cores shared with the wasm Web Worker.
   record sets or the clock (UTC) turns it to - the sun along its arc,
   dimmed and reddened by the air, the moon by night, the sky, the horizon
   and the ambient light with it; it also tells the sky whether the key
-  light is the sun or the moon.
+  light is the sun or the moon. [`visit.rs`](../src/time_of_day/visit.rs)
+  (#2075) is the one exception to the common hour: a guest who is alone in a
+  world whose day turns sees it from mid-morning on, and an owner's first
+  arrival in a land nobody saved starts with the sun up. The shift lasts only
+  while nobody else is there, and is never written to the record.
 - [`src/weather.rs`](../src/weather.rs) - a room's weather (#1678): overcast,
   rain, a storm, snow, fog or a dust storm (#1735) at an intensity, standing
   or coming and going with the clock (UTC) for about the share of the time it
@@ -769,7 +805,11 @@ generation cores shared with the wasm Web Worker.
   ladder and the procedural motion driver
   ([`rigged.rs`](../src/player/rigged.rs)), worn props parented per rig joint
   ([`attachments.rs`](../src/player/attachments.rs)) and the chat-keyword
-  gesture trigger ([`emote.rs`](../src/player/emote.rs)). Then avatar hot-swap
+  gesture trigger ([`emote.rs`](../src/player/emote.rs)). A body on foot walks
+  up steps of up to 0.4 m and slopes of up to 42 degrees and stands still on
+  them ([`footing.rs`](../src/player/footing.rs), #2036): it only turns the
+  walk's own velocity along the ground, so flat ground feels as it did, to the
+  last bit. Then avatar hot-swap
   on record edits, portal interaction - plus the shared ground-ray filter that
   hides every sensor volume, gateway veils and portal cubes alike, from the
   suspension and jump-grounding casts, so a walk-in zone never reads as ground
@@ -823,7 +863,13 @@ generation cores shared with the wasm Web Worker.
   unsaved until the World Editor's Save; an avatar row, and a world row once
   the Inventory is saved, drag onto a person in the People list to give a
   copy, #1844),
-  [catalogue](../src/ui/catalogue.rs) (items to place or copy, and since
+  [catalogue](../src/ui/catalogue.rs) (seven shelves of small pictures,
+  #2081: which thing stands where is
+  [`catalogue/shelves.rs`](../src/catalogue/shelves.rs), the pictures are
+  drawn ahead by the render tool, one file a shelf, fetched when it is opened
+  and unpacked a strip a frame,
+  [`shelf_pictures.rs`](../src/ui/shelf_pictures.rs); or the list by name;
+  items to place or copy, and since
   #1840 ready-made avatars of every kind: Wear puts one on through the
   Inventory's own wear path, Copy to inventory stashes it as an avatar item;
   since #1841 ready-made worlds - one procedural world per theme, one Berlin
@@ -853,6 +899,9 @@ generation cores shared with the wasm Web Worker.
   [font stack](../src/ui/fonts.rs) (bundled Noto, lazily-loaded CJK fallback),
   [toasts](../src/ui/toast.rs), [confirm / rename dialogs](../src/ui/confirm.rs),
   the [unsaved-edit guard](../src/ui/unsaved_guard.rs), the
+  [arrival's lines](../src/ui/arrival.rs) (#2075: one small line at a time at
+  the bottom of the screen, each gone once done and remembered on this device
+  as learnt), the
   [travel surfaces](../src/ui/travel.rs) (in-flight overlay and portal approach
   prompt), and the bounded [undo/redo ring](../src/ui/undo/) - 32 whole-record
   clones, labelled, shared by the world and avatar editors on Ctrl+Z /
@@ -956,7 +1005,17 @@ generation cores shared with the wasm Web Worker.
   drift test holds every entry to its name.
 - [`src/editor_gizmo/`](../src/editor_gizmo/) - bridge between the editor
   selection and the in-world 3D transform gizmo, plus the scene context menu.
-  Includes [`face_pick.rs`](../src/editor_gizmo/face_pick.rs) - the viewport
+  A click takes the whole placed thing first and its part second
+  ([`hold.rs`](../src/editor_gizmo/hold.rs), #2080), also with the World
+  Editor closed, and the bar beside it
+  ([`bar.rs`](../src/editor_gizmo/bar.rs)) says in words what can be done:
+  move, turn, smaller, bigger, copy, remove, edit parts - each one step of
+  the same undo list. What is dragged out of the Inventory or the Catalogue,
+  placed with a click, or lifted by the bar's Move is drawn under the pointer
+  until it is set down
+  ([`ui/inventory/carry.rs`](../src/ui/inventory/carry.rs), #2083): one
+  function finds the spot, on the ground or on a solid top, and the drop goes
+  where the thing was drawn. Includes [`face_pick.rs`](../src/editor_gizmo/face_pick.rs) - the viewport
   half of the Faces panel's "Pick from scene": a mesh raycast (the only query
   that reports a triangle index, which Avian's convex-hull rays cannot)
   resolves the clicked triangle to a face key and hands it to the override

@@ -502,6 +502,7 @@ pub(crate) fn structure_exclusions(
             snap_to_terrain,
             avoid_water,
             avoid_water_clearance,
+            size,
             ..
         } = placement
         else {
@@ -519,7 +520,7 @@ pub(crate) fn structure_exclusions(
         // A craft's place with its craft's room round it (#1798).
         let clearance = craft.map_or(avoid_water_clearance.0, |craft| {
             craft.clearance(avoid_water_clearance.0)
-        });
+        }) * size.0;
         let ground_radius = clearance * transform.scale.0[0].max(0.0);
         let radius = ground_radius + craft.map_or(0.0, |craft| craft.room);
         // A snapped one where the compile stands it; an unsnapped one where
@@ -532,7 +533,7 @@ pub(crate) fn structure_exclusions(
                 transform,
                 *snap_to_terrain,
                 *avoid_water,
-                avoid_water_clearance.0,
+                avoid_water_clearance.0 * size.0,
                 crate::pds::find_terrain_config(record).map_or(&[][..], |t| &t.paths.tracks),
             ) {
                 super::pad::PlaceStand::Not => continue,
@@ -543,7 +544,7 @@ pub(crate) fn structure_exclusions(
                         generator_ref,
                         transform,
                         *avoid_water,
-                        avoid_water_clearance.0,
+                        avoid_water_clearance.0 * size.0,
                     )
                 }
                 super::pad::PlaceStand::Other => {
@@ -1414,6 +1415,7 @@ mod tests {
             avoid_water_clearance: crate::pds::Fp(5.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         };
         let mut record = crate::pds::RoomRecord {
             placements: vec![placed(20.0, true), placed(-20.0, false)],
@@ -1465,6 +1467,7 @@ mod tests {
                     avoid_water_clearance: crate::pds::Fp(12.0),
                     seed: None,
                     params: Default::default(),
+                    size: Default::default(),
                 }],
                 default_landing: None,
                 ..Default::default()
@@ -1503,6 +1506,7 @@ mod tests {
                 avoid_water_clearance: crate::pds::Fp(clearance),
                 seed: None,
                 params: Default::default(),
+                size: Default::default(),
             };
         let mut record = crate::pds::RoomRecord {
             placements: vec![
@@ -1825,6 +1829,7 @@ mod tests {
             avoid_water_clearance: crate::pds::Fp(8.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         };
         let view_kept = |yaw: f32, avoid_water: bool| {
             let record = crate::pds::RoomRecord {
@@ -1866,6 +1871,7 @@ mod tests {
                     avoid_water_clearance: crate::pds::Fp(8.0),
                     seed: None,
                     params: Default::default(),
+                    size: Default::default(),
                 }],
                 default_landing: Some(crate::pds::room::DefaultLanding {
                     pos: crate::pds::Fp2([0.0, 60.0]),
@@ -2668,6 +2674,7 @@ mod tests {
             avoid_water_clearance: crate::pds::Fp(0.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         }
     }
 

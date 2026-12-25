@@ -335,6 +335,9 @@ pub(crate) fn landing_ashore(
 /// probe that sited both misses ground the compile walks them off - while it
 /// still [looks at](looks_at) the landmark: one its owner turned keeps the
 /// facing they gave it. Any other landing keeps its facing.
+///
+/// A viewpoint's camera is lifted over ground that rises behind it as well
+/// ([`pitch_over_ground`](crate::seeded_defaults::room::viewpoint::pitch_over_ground)).
 pub(crate) fn landing_on(
     record: &RoomRecord,
     heightmap: &crate::terrain::FinishedHeightMap,
@@ -358,13 +361,14 @@ pub(crate) fn landing_on(
                     snap_to_terrain: true,
                     avoid_water,
                     avoid_water_clearance,
+                    size,
                     ..
                 } if generator_ref == GATEWAY => Some(super::pad::snapped_absolute_anchor(
                     &ground,
                     generator_ref,
                     transform,
                     *avoid_water,
-                    avoid_water_clearance.0,
+                    avoid_water_clearance.0 * size.0,
                 )),
                 _ => None,
             }),
@@ -382,6 +386,25 @@ pub(crate) fn landing_on(
             // The spawn's convention: a pose facing `(dx, dz)` turns by
             // atan2(-dx, -dz).
             landing.yaw_deg.0 = libm::atan2f(-dx, -dz).to_degrees();
+        }
+    }
+    // The arrival camera over the ground as it is, for a seeded viewpoint
+    // that looks at its landmark (#2075): one its owner turned, or set
+    // themselves, looks the way they gave it.
+    if heightmap.ground().is_none()
+        && landing.avoid_water
+        && let Some(pitch) = landing.pitch_deg
+        && seeded_landmark(record, &ground).is_some_and(|(placed, _)| looks_at(&given, placed))
+    {
+        let asked = pitch.0.to_radians();
+        let lifted = crate::seeded_defaults::room::viewpoint::pitch_over_ground(
+            |x, z| heightmap.world_height_at(x, z),
+            landing.pos.0,
+            landing.yaw_deg.0,
+            asked,
+        );
+        if lifted != asked {
+            landing.pitch_deg = Some(crate::pds::Fp(lifted.to_degrees()));
         }
     }
     Some(landing)
@@ -405,6 +428,7 @@ pub(super) fn seeded_landmark(
                 snap_to_terrain: true,
                 avoid_water: true,
                 avoid_water_clearance,
+                size,
                 ..
             } if generator_ref == super::scatter::LANDMARK => Some((
                 [transform.translation.0[0], transform.translation.0[2]],
@@ -413,7 +437,7 @@ pub(super) fn seeded_landmark(
                     generator_ref,
                     transform,
                     true,
-                    avoid_water_clearance.0,
+                    avoid_water_clearance.0 * size.0,
                 ),
             )),
             _ => None,
@@ -617,6 +641,7 @@ mod water_avoidance_tests {
             avoid_water_clearance: crate::pds::Fp(3.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         });
         let walked = landing_on(&landed, &berlin).expect("a landing");
         let at = bevy::math::Vec3::new(walked.pos.0[0], 0.0, walked.pos.0[1]);

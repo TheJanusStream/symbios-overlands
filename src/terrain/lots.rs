@@ -784,6 +784,7 @@ fn inject_lots(
             avoid_water_clearance: Fp(entry.ground_radius().unwrap_or(fp.clearance) * drawn),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         });
         placed += 1;
     }
@@ -930,6 +931,7 @@ fn inject_street_furniture(
             avoid_water_clearance: Fp(entry.footprint().clearance),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         });
         placed += 1;
     }
@@ -1702,6 +1704,7 @@ mod tests {
                 avoid_water_clearance: Fp(0.0),
                 seed: None,
                 params: Default::default(),
+                size: Default::default(),
             });
         }
         let lots: Vec<BuildingLot> = (0..20)
@@ -2332,6 +2335,7 @@ mod tests {
             avoid_water_clearance: Fp(1.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         });
         let config = RoadConfig {
             seed: 4242,
@@ -2722,6 +2726,7 @@ mod tests {
             avoid_water_clearance: Fp(16.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         });
         let before = record.clone();
 
@@ -2884,6 +2889,7 @@ mod tests {
                 avoid_water_clearance: Fp(entry.ground_radius().unwrap_or(fp.clearance)),
                 seed: None,
                 params: Default::default(),
+                size: Default::default(),
             });
             placed += 1;
         }
@@ -3019,6 +3025,7 @@ mod tests {
                 avoid_water_clearance: Fp(16.0),
                 seed: None,
                 params: Default::default(),
+                size: Default::default(),
             });
         }
         record
@@ -3512,6 +3519,7 @@ mod tests {
                 avoid_water_clearance: Fp(0.0),
                 seed: None,
                 params: Default::default(),
+                size: Default::default(),
             });
         }
         let saved = grown_and_saved(room, did);

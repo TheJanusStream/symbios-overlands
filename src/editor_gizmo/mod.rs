@@ -73,6 +73,10 @@
 //! * [`highlight`] - selection wire boxes (#822 / W5): the selected
 //!   node's subtree bright, sibling scatter instances dim, so the
 //!   gizmo's blast radius is visible before a drag.
+//! * [`hold`] - whole thing or part (#2080): what a click takes, when it
+//!   may, and the item of its own a copy can be given.
+//! * [`bar`] - the small bar beside what is held (#2080): move, turn, size,
+//!   copy, remove, edit parts.
 //! * [`face_pick`] - click-to-pick face selection (#961): the same scene
 //!   click that selects a prim also names the face under the cursor for
 //!   the Faces panel, while the panel has picking armed.
@@ -83,6 +87,7 @@
 //!   volume, role and gate order, drawn from [`crate::play::outline`]'s
 //!   pure lines behind the same edit gate as the selection boxes.
 
+mod bar;
 mod blob;
 mod commit;
 mod context_menu;
@@ -90,6 +95,7 @@ pub(crate) mod copy;
 mod drag;
 mod face_pick;
 mod highlight;
+pub(crate) mod hold;
 /// The subtree-bounds walk behind the selection wire box, shared with the
 /// peer nametag surface (#1226) - see [`highlight::subtree_world_bounds`].
 pub(crate) use commit::append_sibling_at_path;
@@ -421,31 +427,61 @@ pub struct GizmoFocus {
     /// Half the largest bound axis - the stand-off distance the player is
     /// put down beyond.
     pub radius: f32,
+    /// Half the bounds, axis by axis (#2080): where the bar beside the
+    /// thing goes, and how far beside it a copy is set down.
+    pub half: Vec3,
 }
 
 /// Publish [`GizmoFocus`] from whatever currently carries a `GizmoTarget`.
 ///
 /// Guarded (#879): a per-frame `ResMut` write would mark the resource
 /// changed forever.
-pub fn publish_gizmo_focus(
-    targets: Query<Entity, With<GizmoTarget>>,
+pub(crate) fn publish_gizmo_focus(
+    targets: Query<(Entity, &GlobalTransform, Option<&copy::InstanceCopyProxy>), With<GizmoTarget>>,
     children: Query<&Children>,
     bounds: Query<(&bevy::camera::primitives::Aabb, &GlobalTransform)>,
+    builds: Option<Res<crate::world_builder::instances::InstanceBuilds>>,
+    record: Option<Res<crate::state::LiveRoomRecord>>,
     mut focus: ResMut<GizmoFocus>,
 ) {
-    let next = match targets.iter().next() {
-        Some(entity) => match subtree_world_bounds(entity, None, &children, &bounds) {
-            Some((min, max)) => GizmoFocus {
-                centre: Some((min + max) * 0.5),
-                radius: ((max - min) * 0.5).max_element().max(0.5),
-            },
-            None => GizmoFocus::default(),
-        },
-        None => GizmoFocus::default(),
-    };
+    let seen = targets.iter().next().and_then(|(entity, stands, proxy)| {
+        // A copy of a set is drawn merged with the others: its proxy has no
+        // mesh, and its box is its variant's (#1644).
+        if let Some(proxy) = proxy {
+            let Some(crate::pds::Placement::Instances { copies, .. }) =
+                record.as_ref()?.0.placements.get(proxy.placement)
+            else {
+                return None;
+            };
+            let variant = copies.get(proxy.copy)?.variant as usize;
+            let (lo, hi) = builds.as_ref()?.variant_bounds(proxy.placement, variant)?;
+            let at = corners(lo, hi).map(|corner| stands.transform_point(corner));
+            return Some((
+                at.into_iter().fold(at[0], Vec3::min),
+                at.into_iter().fold(at[0], Vec3::max),
+            ));
+        }
+        subtree_world_bounds(entity, None, &children, &bounds)
+    });
+    let next = seen.map_or_else(GizmoFocus::default, |(min, max)| {
+        let half = (max - min) * 0.5;
+        GizmoFocus {
+            centre: Some((min + max) * 0.5),
+            radius: half.max_element().max(0.5),
+            half,
+        }
+    });
     if *focus != next {
         *focus = next;
     }
+}
+
+/// The eight corners of the box from `lo` to `hi`.
+fn corners(lo: Vec3, hi: Vec3) -> [Vec3; 8] {
+    std::array::from_fn(|i| {
+        let far = BVec3::new(i & 1 != 0, i & 2 != 0, i & 4 != 0);
+        Vec3::select(far, hi, lo)
+    })
 }
 
 /// The editor's in-scene overlay lines: the selection wire boxes, the
@@ -503,6 +539,22 @@ impl Plugin for EditorGizmoPlugin {
             .init_resource::<blob::proxy::BlobEditAssets>()
             .init_resource::<face_pick::FacePick>()
             .init_resource::<GizmoFocus>()
+            .init_resource::<hold::Hold>()
+            .init_resource::<crate::ui::inventory::carry::Carried>()
+            // The carried thing (#2083): found and drawn before the drop
+            // that sets it down reads its spot.
+            .add_systems(
+                Update,
+                (
+                    hold::note_hands,
+                    crate::ui::inventory::carry::carry_thing
+                        .before(crate::ui::inventory::handle_generator_drop)
+                        .before(crate::ui::inventory::preview_generator_drop),
+                    crate::ui::inventory::carry::see_through::<StandardMaterial>,
+                    crate::ui::inventory::carry::see_through::<crate::weathered::WeatheredMaterial>,
+                )
+                    .run_if(in_state(AppState::InGame)),
+            )
             // The editor's own overlay lines draw IN FRONT of the scene
             // (#1243 f147). See `EditorOverlayGizmos`.
             .insert_gizmo_config(
@@ -588,6 +640,14 @@ impl Plugin for EditorGizmoPlugin {
                     .before(crate::ui::room::room_admin_ui)
                     .in_set(crate::ui::photo::InGameUi),
             )
+            // The bar beside what is held (#2080), before the editor's
+            // window as the menu is, so what it does shows there at once.
+            .add_systems(
+                EguiPrimaryContextPass,
+                bar::placed_bar_ui
+                    .before(crate::ui::room::room_admin_ui)
+                    .in_set(crate::ui::photo::InGameUi),
+            )
             .add_systems(
                 OnExit(AppState::InGame),
                 (
@@ -598,18 +658,25 @@ impl Plugin for EditorGizmoPlugin {
     }
 }
 
-/// Scene click-select (#702): while the World-editor window is open on the
-/// Region Assets or Placements tab (and the signed-in user owns the room),
-/// a left-click into the 3D viewport raycasts the scene's meshes and
-/// selects what it hits - the exact sub-part of an asset on Region Assets,
-/// the owning placement on Placements - exactly as if the matching GUI row
-/// had been clicked. With the Avatar window open, clicking the local
-/// avatar's own visual parts selects the matching visuals node in the
-/// Avatar editor the same way (#823); the avatar branch outranks the room
-/// one, matching the cross-editor mutex. Hitting nothing selectable (sky,
-/// terrain, water, remote peers) clears the selection, which makes the
-/// gizmo vanish via [`sync`]. On any other tab, or with the editors
-/// closed, a scene click just clears - the pre-#702 behaviour.
+/// Scene click-select (#702): in the signed-in user's own room, a left-click
+/// into the 3D viewport raycasts the scene's meshes and selects what it
+/// hits, as if the matching GUI row had been clicked.
+///
+/// **The whole thing first (#2080).** A click takes the placement under the
+/// pointer, whichever tab is up; a second one on the same spot goes to the
+/// exact sub-part, and while a part is selected - or the Faces panel is
+/// aiming - every click does, as all of them did from #824 on. What has no
+/// whole to take ([`hold::has_whole`]) is picked by its part at once. With
+/// the World Editor closed a click takes the whole thing too, or lets go of
+/// it, on the button's release and only where it came up where it went down;
+/// not under mouse look, beside an open Avatar editor, or in a run of a
+/// course: there a click is a player's.
+///
+/// With the Avatar window open, clicking the local avatar's own visual
+/// parts selects the matching visuals node in the Avatar editor (#823); the
+/// avatar branch outranks the room one, matching the cross-editor mutex.
+/// Hitting nothing selectable (sky, terrain, water, remote peers) clears the
+/// selection, which makes the gizmo vanish via [`sync`].
 ///
 /// Mesh raycast for everything selectable: most catalogue props carry no
 /// collider, so `SpatialQuery` would see through them, while `MeshRayCast`
@@ -643,9 +710,10 @@ fn pick_on_scene_click(
     mut contexts: EguiContexts,
     mouse: Res<ButtonInput<MouseButton>>,
     gizmo_targets: Query<&GizmoTarget>,
-    panels: Res<crate::ui::toolbar::UiPanels>,
+    mut panels: ResMut<crate::ui::toolbar::UiPanels>,
     session: Option<Res<bevy_symbios_multiuser::auth::AtprotoSession>>,
     room_did: Option<Res<crate::state::CurrentRoomDid>>,
+    mut hold: ResMut<hold::Hold>,
     mut pick: ScenePick,
     prim_markers: Query<&PrimMarker>,
     placement_markers: Query<&PlacementMarker>,
@@ -663,7 +731,7 @@ fn pick_on_scene_click(
         // for the parameter ceiling.
         Option<Res<crate::guest::GuestVisit>>,
     ),
-    (mut face_pick, face_groups, meshes, time, sets, copy_views, copy_tags): (
+    (mut face_pick, face_groups, meshes, time, sets, copy_views, copy_tags, record, play, carrying): (
         ResMut<face_pick::FacePick>,
         Query<(&PrimFaceGroup, &Mesh3d)>,
         Res<Assets<Mesh>>,
@@ -676,27 +744,69 @@ fn pick_on_scene_click(
             &ViewVisibility,
         )>,
         Query<&crate::world_builder::instances::InstanceCopyOf>,
+        // What the ground's item is, and whether a course is being run
+        // (#2080).
+        Option<Res<crate::state::LiveRoomRecord>>,
+        Option<Res<crate::play::PlayProgress>>,
+        Res<crate::ui::inventory::PendingGeneratorDrop>,
     ),
 ) {
+    // A click with a thing in hand sets it down (#2083).
+    if carrying.generator_name.is_some() {
+        return;
+    }
     // Left button only - the orbit/pan camera owns Right/Middle, so this
     // can never fight a camera gesture.
-    if !mouse.just_pressed(MouseButton::Left) {
+    let pressed = mouse.just_pressed(MouseButton::Left);
+    let released = mouse.just_released(MouseButton::Left) && hold.waits();
+    if !pressed && !released {
         return;
     }
     let Ok(ctx) = contexts.ctx_mut() else {
         return;
     };
+    let now = time.elapsed_secs_f64();
+    let pointer = pick.cursor_position();
+    // The first click's own handles stand under the second (#2080).
+    let second = pressed && hold.is_second(pointer, now);
     let on_gizmo = gizmo_targets
         .iter()
         .any(|t| t.is_focused() || t.is_active());
-    if !press_picks(
+    let picks = press_picks(
         pick.framing(),
         pick.mouse_look_waiting(),
         pick.pointer_captured(),
-        ctx.is_pointer_over_egui(),
-        on_gizmo,
-    ) {
-        return;
+        crate::editor_gizmo::hold::pointer_on_interface(ctx),
+        on_gizmo && !second,
+    );
+    // Who may pick on their own body, and who in the room, is the scene
+    // menu's own answer (`context_menu::scene_reach`): a guest picks neither
+    // (#1967), whatever the Avatar window's saved flag says.
+    let reach = context_menu::scene_reach(
+        session.as_deref().map(|s| s.did.as_str()),
+        room_did.as_deref().map(|r| r.0.as_str()),
+        guest.is_some(),
+    );
+    // Taking hold with the window closed (#2080).
+    let walking_about = !panels.world_editor
+        && !panels.avatar
+        && reach.room
+        && !pick.pointer_captured()
+        && play.is_none_or(|play| play.run.is_none());
+    if released {
+        if !hold.release(pointer) || !picks || !walking_about {
+            return;
+        }
+    } else {
+        hold.press(pointer.filter(|_| picks && walking_about && !second));
+        // The release decides, what is held now included.
+        if !picks || hold.waits() {
+            return;
+        }
+    }
+    let first = second.then(|| hold.take_first()).flatten();
+    if second {
+        hold.withhold();
     }
 
     // Cursor → world ray → nearest surface, cast ONCE and shared by the
@@ -744,7 +854,6 @@ fn pick_on_scene_click(
     } else {
         None
     };
-    let now = time.elapsed_secs_f64();
 
     // Blob element proxies take pick precedence (#705): while a BlobGroup
     // is under edit, clicking one of its red/green proxy meshes selects
@@ -780,15 +889,6 @@ fn pick_on_scene_click(
     //
     // "Open" includes collapsed, so each pick expands the window it lands in
     // (#1395): the editor drops a selection on a pass its body did not run.
-    //
-    // Who may pick here, and who may pick in the room below, is the scene
-    // menu's own answer (`context_menu::scene_reach`): a guest picks neither
-    // (#1967), whatever the Avatar window's saved flag says.
-    let reach = context_menu::scene_reach(
-        session.as_deref().map(|s| s.did.as_str()),
-        room_did.as_deref().map(|r| r.0.as_str()),
-        guest.is_some(),
-    );
     if panels.avatar && reach.avatar {
         let mut cursor_entity = hit_entity;
         // A part of a worn prop (#1098) is the deepest marker on the path;
@@ -845,13 +945,12 @@ fn pick_on_scene_click(
     // gizmo up); the face-pick exemption lives inside it.
     avatar_state.release_on_scene_miss(face_pick.is_armed());
 
-    // Picking needs the editor open in a room the user owns (the same
-    // gate the editor window itself renders under). In every other
-    // situation, keep the old clear-on-click behaviour. The active tab no
-    // longer gates the pick (#824): a hit from a non-pickable tab
-    // switches to the matching tab, exactly like the right-click menu's
-    // Select entries always did.
-    if !(panels.world_editor && reach.room) {
+    // Picking needs a room the user owns, and the editor open or the person
+    // walking about in it (#2080). In every other situation, keep the old
+    // clear-on-click behaviour. The active tab no longer gates the pick
+    // (#824): a hit from any tab switches to the matching one, exactly like
+    // the right-click menu's Select entries always did.
+    if !(reach.room && (panels.world_editor || walking_about)) {
         if room_state.has_selection() && !face_pick.is_armed() {
             room_state.clear_selection();
         }
@@ -925,17 +1024,46 @@ fn pick_on_scene_click(
             (merged, None) => merged,
         };
         if let Some(((placement, copy), _)) = copy {
-            room_state.pick_copy(placement, Some(copy));
-            expand_window(ctx, UiWindow::WorldEditor);
+            let item = record
+                .as_deref()
+                .and_then(|record| record.0.placements.get(placement)?.generator_ref());
+            if first == Some(placement)
+                && let Some(item) = item
+            {
+                room_state.enter_parts(item, hit.map_or(ray.origin, |hit| hit.point()));
+                panels.world_editor = true;
+                expand_window(ctx, UiWindow::WorldEditor);
+            } else {
+                room_state.pick_copy(placement, Some(copy));
+                hold.took(placement, pointer, now);
+            }
             return;
         }
     }
 
-    // A face is only ever picked on the prim the same click selects, so the
-    // record rides along with whichever branch below does the selecting.
-    let record_face = |marker: &PrimMarker, pick: &mut face_pick::FacePick| {
-        if let Some((face, outline)) = picked_face.clone() {
-            pick.record(
+    // The thing or its part (#2080).
+    let whole = picked_placement.filter(|&index| {
+        record
+            .as_deref()
+            .is_none_or(|record| hold::has_whole(&record.0, index))
+    });
+    let part = match picked_prim {
+        Some(_)
+            if whole.is_some()
+                && !(face_pick.is_armed()
+                    || room_state.among_parts()
+                    || (first.is_some() && first == whole)) =>
+        {
+            None
+        }
+        // A part with no whole, which only the window can show.
+        Some(_) if whole.is_none() && !panels.world_editor => None,
+        part => part,
+    };
+    if let Some((marker, marker_entity)) = part {
+        // A face is only ever picked on the prim the same click selects.
+        if let Some((face, outline)) = picked_face {
+            face_pick.record(
                 marker.generator_ref.clone(),
                 marker.path.clone(),
                 face,
@@ -943,72 +1071,27 @@ fn pick_on_scene_click(
                 now,
             );
         }
-    };
-
-    // Whether this click selected something - the same "open includes
-    // collapsed" rule as the avatar branch above (#1395).
-    let landed = match room_state.selected_tab {
-        EditorTab::Generators => {
-            if let Some((marker, marker_entity)) = picked_prim {
-                record_face(&marker, &mut face_pick);
-                select_prim_in_tree(&mut room_state, marker, marker_entity, &global_tfs);
-                true
-            } else {
-                if !face_pick.is_armed() {
-                    room_state.clear_selection();
-                }
-                false
-            }
+        room_state.selected_tab = EditorTab::Generators;
+        select_prim_in_tree(&mut room_state, marker, marker_entity, &global_tfs);
+        if !panels.world_editor {
+            panels.world_editor = true;
         }
-        EditorTab::Placements => {
-            if let Some(index) = picked_placement {
-                room_state.tree.selection.root = None;
-                room_state.tree.selection.path = None;
-                room_state.tree.view.set_selected(Vec::new());
-                room_state.selected_placement = Some(index);
-                true
-            } else {
-                if !face_pick.is_armed() {
-                    room_state.clear_selection();
-                }
-                false
-            }
-        }
-        // Environment / Effects / Raw JSON (#824): a hit switches to the
-        // tab that can show it - the exact sub-part on Region Assets when
-        // a prim was hit, the enclosing placement otherwise - mirroring
-        // the right-click menu's Select entries. Empty scenery clears.
-        _ => {
-            if let Some((marker, marker_entity)) = picked_prim {
-                room_state.selected_tab = EditorTab::Generators;
-                record_face(&marker, &mut face_pick);
-                select_prim_in_tree(&mut room_state, marker, marker_entity, &global_tfs);
-                true
-            } else if let Some(index) = picked_placement {
-                room_state.selected_tab = EditorTab::Placements;
-                room_state.tree.selection.root = None;
-                room_state.tree.selection.path = None;
-                room_state.tree.view.set_selected(Vec::new());
-                room_state.selected_placement = Some(index);
-                true
-            } else {
-                if !face_pick.is_armed() {
-                    room_state.clear_selection();
-                }
-                false
-            }
-        }
-    };
-    if landed {
+        // "Open" includes collapsed (#1395): the editor drops a part's
+        // selection on a pass its body did not run. A whole thing needs no
+        // body, and leaves a window put aside where it is (#2080).
         expand_window(ctx, UiWindow::WorldEditor);
+    } else if let Some(index) = whole.or(picked_placement.filter(|_| panels.world_editor)) {
+        room_state.take_whole(index);
+        hold.took(index, pointer, now);
+    } else if !face_pick.is_armed() && room_state.has_selection() {
+        room_state.clear_selection();
     }
 }
 
 /// Point the Region Assets tree at the sub-part a scene click landed on -
 /// selection, gizmo instance preference, ancestor reveal, row focus.
 ///
-/// Shared by the pick's Generators branch and its switch-tabs-and-select
-/// branch, which land on the same node by different routes.
+/// The caller brings the Items tab forward.
 fn select_prim_in_tree(
     room_state: &mut RoomEditorState,
     marker: PrimMarker,

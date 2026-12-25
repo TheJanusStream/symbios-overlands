@@ -188,17 +188,14 @@ impl FetchHandler for CappedFetcher {
     }
 }
 
-// On wasm the browser's fetch API has already buffered the body by the time
-// reqwest (or gloo) hands back a response: `chunk()` is not exposed and
-// mid-stream cancellation is not possible. So this arm wraps `WebFetcher`
-// and checks after the fact, which bounds what reaches OUR heap but cannot
-// stop the browser from allocating it first.
-//
-// The same limitation, for the same reason, as `pds::xrpc::read_capped_body`
-// - recorded here rather than left to be rediscovered. It is not nothing:
-// the wasm heap never shrinks, so refusing to copy an oversized body into a
-// long-lived `HttpResponse` is what keeps a single hostile reply from
-// raising the floor for the rest of the session.
+// On wasm this wraps proto-blue's own `WebFetcher`, which hands back a body it
+// has read whole, so the check comes after the fact: it bounds what stays on
+// OUR heap, not what the browser takes in first. `pds::xrpc::read_body_within`
+// stops a record or a picture while it arrives (#2087); the servers this one
+// talks to are those the person signs in at. It is not nothing: the wasm heap
+// never shrinks, so refusing to copy an oversized body into a long-lived
+// `HttpResponse` is what keeps a single hostile reply from raising the floor
+// for the rest of the session.
 #[cfg(target_arch = "wasm32")]
 #[async_trait(?Send)]
 impl FetchHandler for CappedFetcher {

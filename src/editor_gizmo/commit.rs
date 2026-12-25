@@ -521,11 +521,12 @@ pub(crate) fn append_sibling_at_path(
     Some(parent.children.len() - 1)
 }
 
-/// Copy the translation + rotation from `transform` into `placement`.
-/// Scale is intentionally ignored: placements don't scale (their
-/// generator's construct tree owns shape), and the placement gizmo
-/// modes don't expose a scale handle. Returns `false` for
-/// `Placement::Unknown` (no schema to write into).
+/// Copy the translation + rotation from `transform` into `placement`, and
+/// how much it grew since `drag_start` into an absolute one's own size
+/// (#2080): the anchor is drawn at scale 1 whatever the size, so the drag's
+/// scale is a factor on it. The other kinds have no size and their gizmo no
+/// scale handle. Returns `false` for `Placement::Unknown` (no schema to
+/// write into).
 ///
 /// `transform` is the anchor's WORLD pose, but a snapped placement's
 /// record Y lives in a terrain-relative frame - writing world Y verbatim
@@ -559,8 +560,13 @@ pub(crate) fn write_transform_into_placement(
         Placement::Absolute {
             transform: rec_tf,
             snap_to_terrain,
+            size,
             ..
         } => {
+            let grown = transform.scale.x / drag_start.scale.x;
+            if grown.is_finite() && grown > 0.0 {
+                *size = size.times(grown);
+            }
             let mut translation = transform.translation.to_array();
             if *snap_to_terrain && let Some(hm) = heightmap {
                 // The anchor sat at ground(start x/z) + offset when the
@@ -739,6 +745,7 @@ mod tests {
             avoid_water_clearance: Fp(8.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         };
         let footing = snap_footing(&landmark());
         // The anchor the compile spawns at (x, z): its own ground reading
@@ -816,6 +823,7 @@ mod rotation_commit_tests {
             avoid_water_clearance: crate::pds::Fp(0.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         };
         let Placement::Absolute { transform, .. } = &placement else {
             unreachable!("built as Absolute")

@@ -63,6 +63,7 @@
 //!   uprighting systems.
 //! * [`humanoid`] - Humanoid preset: walk controller (dry/wading/swim
 //!   modes) and the `humanoid_water_state` classifier.
+//! * [`footing`] - the ground under a body on foot: slopes and steps (#2036).
 //! * [`airplane`] - Airplane preset: the flight model and the landing gear.
 //! * [`helicopter`] - Helicopter preset: auto-stabilised hover + cyclic.
 //! * [`car`] - Car preset: suspension + bump stop, ground drive + steering +
@@ -84,6 +85,9 @@ mod beast_seat;
 mod car;
 pub(crate) mod emote;
 pub(crate) mod flight;
+pub(crate) mod footing;
+#[cfg(test)]
+mod footing_tests;
 pub(crate) mod gait;
 pub(crate) mod headgear;
 pub(crate) mod helicopter;
@@ -607,6 +611,10 @@ impl Plugin for PlayerPlugin {
                         .run_if(not(egui_wants_any_keyboard_input))
                         .run_if(not(avatar_visuals_row_selected))
                         .run_if(not(guard_attention_held)),
+                    // Ungated, for the steps the walk stood down on: a body
+                    // left on a steep slope while its owner types stays
+                    // there (#2036).
+                    footing::stand_on_slopes,
                     // Ungated + chained right after the walk system: a
                     // queued jump tap must die with the first fixed step
                     // that could have acted on it, even when the walk

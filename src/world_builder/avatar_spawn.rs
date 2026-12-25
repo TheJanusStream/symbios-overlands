@@ -195,6 +195,8 @@ pub(crate) fn spawn_detached_tree(
 
     let mut entities_spawned: u32 = 0;
     let mut budget_warned = false;
+    // Its grammars are counted anew, as every one of them is drawn anew.
+    caches.shape_mesh.grammars.restart(cache_key);
 
     let mut ctx = SpawnCtx {
         commands,

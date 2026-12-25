@@ -2,7 +2,7 @@
 //!
 //! Machine-local preferences that describe how THIS client presents the
 //! app - which panels are open ([`crate::ui::toolbar::UiPanels`],
-//! including the first-run Controls hint's dismissed state), where each
+//! the Controls sheet among them), where each
 //! window was left, the [`LocalSettings`] toggles, the gizmo frame, the
 //! master mute and the mute list. They are deliberately NOT PDS records:
 //! they say nothing about the world, so they live in local files (native)
@@ -91,6 +91,7 @@ use crate::audio_mute::AudioMuted;
 use crate::editor_gizmo::GizmoFramePref;
 use crate::play::best::BestTimes;
 use crate::state::{LocalSettings, LoginScreenSettings, MutedDids};
+use crate::ui::arrival::LearntHints;
 use crate::ui::layout::WindowLayout;
 use crate::ui::toolbar::UiPanels;
 use transform_gizmo_bevy::GizmoOrientation;
@@ -133,9 +134,8 @@ pub(crate) const LEGACY_KEY: &str = "symbios_overlands_prefs_v1";
 /// saved default value. A save always writes every field.
 #[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
 pub struct AccountPrefs {
-    /// Open/closed state of every toolbar-managed window, including the
-    /// Controls hint - persisting `controls: false` after the first
-    /// "Got it" is what makes the first-run hint first-run-only.
+    /// Open/closed state of every toolbar-managed window, the Controls
+    /// sheet among them.
     #[serde(default)]
     pub panels: Option<UiPanels>,
     /// Client-side presentation toggles, the account's theme and
@@ -207,13 +207,22 @@ pub struct MachinePrefs {
     /// takes it. See [`LegacyMutedDids`].
     #[serde(default)]
     pub unclaimed_mutes: Option<MutedDids>,
+    /// What whoever sits here has done before, and is not told again on
+    /// arrival (#2075, `ui::arrival`): the device's, so a guest's too.
+    #[serde(default)]
+    pub learnt: Option<LearntHints>,
 }
 
 impl MachinePrefs {
-    fn capture(login: &LoginScreenSettings, unclaimed: &LegacyMutedDids) -> Self {
+    fn capture(
+        login: &LoginScreenSettings,
+        unclaimed: &LegacyMutedDids,
+        learnt: &LearntHints,
+    ) -> Self {
         Self {
             login_screen: Some(login.clone()),
             unclaimed_mutes: unclaimed.0.clone(),
+            learnt: Some(*learnt),
         }
     }
 }
@@ -272,6 +281,7 @@ impl LegacyPrefs {
         MachinePrefs {
             login_screen: Some(login),
             unclaimed_mutes: self.muted_dids.clone().filter(|list| !list.0.is_empty()),
+            learnt: None,
         }
     }
 }
@@ -725,6 +735,7 @@ impl Plugin for PrefsPlugin {
             .init_resource::<GizmoFramePref>()
             .init_resource::<AudioMuted>()
             .init_resource::<BestTimes>()
+            .init_resource::<LearntHints>()
             // Restore at startup, then follow the session and persist
             // (debounced) whenever something changes. Every AppState: a
             // session appears in `Login`, leaves on the way out of `InGame`
@@ -764,6 +775,7 @@ pub fn load_prefs_at_startup(mut commands: Commands, store: Res<PrefsStore>) {
     commands.insert_resource(login_screen_local_settings(&login));
     commands.insert_resource(login);
     commands.insert_resource(LegacyMutedDids(machine.unclaimed_mutes));
+    commands.insert_resource(machine.learnt.unwrap_or_default());
 }
 
 /// Keep the live settings on the signed-in account's set (#1407).
@@ -806,6 +818,7 @@ pub fn follow_session_prefs(
     mut live: LivePrefs,
     mut visit_seen: Local<Option<String>>,
     carried: Option<Res<CarriedBests>>,
+    learnt: Res<LearntHints>,
     mut commands: Commands,
 ) {
     let visit = guest.as_deref().map(|visit| visit.did.as_str());
@@ -845,7 +858,10 @@ pub fn follow_session_prefs(
                 // now rather than a debounce later: a quit in between would
                 // hand the list to whoever signed in next.
                 save_account(&store, did, prefs.clone());
-                store.save(Slot::Machine, &MachinePrefs::capture(&login, &legacy_mutes));
+                store.save(
+                    Slot::Machine,
+                    &MachinePrefs::capture(&login, &legacy_mutes, &learnt),
+                );
             }
             // Written now as well: the spot that carried them is gone, so a
             // quit before the debounce would lose them for good. Only the
@@ -964,6 +980,7 @@ pub fn save_prefs_when_changed(
     best_times: Res<BestTimes>,
     login: Res<LoginScreenSettings>,
     legacy_mutes: Res<LegacyMutedDids>,
+    learnt: Res<LearntHints>,
     time: Res<Time>,
     mut debounce: Local<SaveDebounce>,
 ) {
@@ -975,7 +992,7 @@ pub fn save_prefs_when_changed(
             || gizmo.is_changed()
             || audio.is_changed()
             || best_times.is_changed());
-    let machine = login.is_changed() || legacy_mutes.is_changed();
+    let machine = login.is_changed() || legacy_mutes.is_changed() || learnt.is_changed();
     debounce.account |= account;
     debounce.machine |= machine;
     let (pending, fire) = debounce_step(
@@ -988,7 +1005,10 @@ pub fn save_prefs_when_changed(
         return;
     }
     if std::mem::take(&mut debounce.machine) {
-        store.save(Slot::Machine, &MachinePrefs::capture(&login, &legacy_mutes));
+        store.save(
+            Slot::Machine,
+            &MachinePrefs::capture(&login, &legacy_mutes, &learnt),
+        );
     }
     if std::mem::take(&mut debounce.account)
         && let Some(did) = owner.0.as_deref()
@@ -1431,7 +1451,7 @@ mod tests {
             sign_in(&mut app, did);
             let world = app.world();
             let panels = world.resource::<UiPanels>();
-            assert!(panels.chat && !panels.controls && panels.controls_seen);
+            assert!(panels.chat && !panels.controls);
             let settings = world.resource::<LocalSettings>();
             assert_eq!(settings.theme, UserTheme::Light);
             assert!(!settings.show_peer_nametags);
@@ -1683,7 +1703,7 @@ mod tests {
         let partial: AccountPrefs = serde_json::from_str(r#"{"panels": {"chat": true}}"#).unwrap();
         let panels = partial.panels.unwrap();
         assert!(panels.chat);
-        assert!(panels.controls, "missing fields take UiPanels defaults");
+        assert!(!panels.controls, "missing fields take UiPanels defaults");
         // The old file's settings still carry the backdrop field; the
         // account half reads straight past it.
         let legacy: LegacyPrefs = serde_json::from_str(
@@ -1816,6 +1836,10 @@ mod tests {
                 ..Default::default()
             }),
             unclaimed_mutes: None,
+            learnt: Some(LearntHints {
+                moved: true,
+                ..Default::default()
+            }),
         };
         store.save(Slot::Account(ALICE), &alice);
         store.save(Slot::Machine, &machine);
@@ -1959,8 +1983,7 @@ mod tests {
         }
         {
             let mut panels = app.world_mut().resource_mut::<UiPanels>();
-            panels.controls = false;
-            panels.controls_seen = true;
+            panels.controls = true;
             panels.catalogue = true;
         }
         settle(&mut app);
@@ -1988,7 +2011,7 @@ mod tests {
         assert_eq!(
             *app.world().resource::<UiPanels>(),
             login_panels,
-            "the second visit opens the Controls sheet like the first"
+            "the second visit starts with the panels the first did"
         );
         settle(&mut app);
         leave(&mut app);

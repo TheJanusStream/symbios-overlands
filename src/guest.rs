@@ -104,6 +104,11 @@ pub struct GuestSignIn {
     pub pos: Option<crate::boot_params::TargetPos>,
     /// Which way the guest faced, in degrees.
     pub yaw_deg: Option<f32>,
+    /// The guest pressed "Get your own land" (#2078): the sign-in brings them
+    /// to that and not back here. The world above is still remembered, as
+    /// where the visit was.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_land: bool,
     /// The best times the visit set (#1994), read off the visit at the
     /// chip's press: the signed-in arrival hands them to the prefs layer,
     /// which keeps each against the account's own at the faster of the two -
@@ -132,8 +137,16 @@ impl GuestSignIn {
                 z: p.z,
             }),
             yaw_deg: pose.map(|(_, yaw)| yaw),
+            own_land: false,
             best_times: crate::play::best::BestTimes::default(),
         }
+    }
+
+    /// Where the sign-in leads: the world the guest was in, or - blank, as
+    /// the sign-in's own field reads it - the land of their own they asked
+    /// for (#2078).
+    pub fn destination(&self) -> &str {
+        if self.own_land { "" } else { &self.room_did }
     }
 }
 
@@ -981,6 +994,7 @@ mod tests {
                 room_did: "did:plc:world".into(),
                 pos: None,
                 yaw_deg: None,
+                own_land: false,
                 best_times: crate::play::best::BestTimes::default(),
             }
         );
@@ -1700,6 +1714,7 @@ mod kept_sign_in_tests {
                 z: 3.25,
             }),
             yaw_deg: Some(270.0),
+            own_land: false,
             best_times: crate::play::best::BestTimes::default(),
         }
     }

@@ -673,13 +673,14 @@ fn start_unit(
             snap_to_terrain,
             avoid_water,
             avoid_water_clearance,
+            size,
             ..
         } => (
             transform_from_data(transform).with_scale(Vec3::ONE),
             *snap_to_terrain,
             super::pad::relocation_clearance(
                 *avoid_water,
-                avoid_water_clearance.0,
+                avoid_water_clearance.0 * size.0,
                 transform.scale.0[0],
             ),
         ),
@@ -732,6 +733,7 @@ fn start_unit(
         snap_to_terrain,
         avoid_water,
         avoid_water_clearance,
+        size,
         ..
     } = placement
         && let Some(hm_res) = ctx.heightmap
@@ -743,7 +745,7 @@ fn start_unit(
             transform,
             *snap_to_terrain,
             *avoid_water,
-            avoid_water_clearance.0,
+            avoid_water_clearance.0 * size.0,
             tracks,
         ) {
             super::pad::PlaceStand::Not => {
@@ -830,7 +832,11 @@ fn start_unit(
         .id();
 
     match placement {
-        Placement::Absolute { generator_ref, .. } => {
+        Placement::Absolute {
+            generator_ref,
+            size,
+            ..
+        } => {
             // The name a world's games show and hide it by (#2020): the
             // whole placed tree under this anchor.
             ctx.commands
@@ -841,7 +847,11 @@ fn start_unit(
             dispatch_top_level(
                 ctx,
                 generator_ref,
-                Transform::IDENTITY,
+                // The placement's own size goes in where a scattered copy's
+                // does, on the root and not on the anchor, so the anchor
+                // stays the plain pose the editor moves and the record
+                // writes (#2080).
+                Transform::from_scale(Vec3::splat(size.0)),
                 anchor,
                 &anchor_world_tf,
             );
@@ -1200,6 +1210,7 @@ mod tests {
             avoid_water_clearance: Fp(0.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         }
     }
 
@@ -1829,6 +1840,7 @@ mod tests {
                 avoid_water_clearance: Fp(0.0),
                 seed: None,
                 params: Default::default(),
+                size: Default::default(),
             }];
             let mut app = compile_app(record);
             let mut map = super::super::pad::wet_ramp();
@@ -1904,6 +1916,7 @@ mod tests {
                 avoid_water_clearance: Fp(0.0),
                 seed: None,
                 params: Default::default(),
+                size: Default::default(),
             }];
             let mut hm = bevy_symbios_ground::HeightMap::new(121, 121, 1.0);
             for cz in 0..121 {
@@ -2051,6 +2064,7 @@ mod tests {
                     avoid_water_clearance: Fp(0.0),
                     seed: None,
                     params: Default::default(),
+                    size: Default::default(),
                 })
                 .collect();
             let mut app = compile_app(record);
@@ -2217,6 +2231,7 @@ mod tests {
             avoid_water_clearance: Fp(0.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         }];
         let mut app = compile_app(record);
         settle(&mut app);
@@ -2249,6 +2264,7 @@ mod tests {
             avoid_water_clearance: Fp(3.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         };
         let mut record = test_record(0);
         // The seeded layout: the room's water is a child of its terrain,
@@ -2398,6 +2414,7 @@ mod tests {
             avoid_water_clearance: Fp(0.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         });
         let mut app = compile_app_with_physics(record);
         settle(&mut app);
@@ -2768,6 +2785,7 @@ mod tests {
             avoid_water_clearance: Fp(0.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         });
         // The middle of each 2 x 2 x 1 m terminal, from the node's frame
         // (wall at x 0..2, door at x 2..4, 0.5 m up the root) to the world.
@@ -2908,6 +2926,7 @@ mod tests {
             avoid_water_clearance: Fp(0.0),
             seed,
             params: Default::default(),
+            size: Default::default(),
         }
     }
 
@@ -4048,6 +4067,7 @@ mod tests {
                 avoid_water_clearance: Fp(0.0),
                 seed: None,
                 params: Default::default(),
+                size: Default::default(),
             },
             scatter,
         ];

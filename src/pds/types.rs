@@ -341,6 +341,58 @@ pub(crate) fn read_back<T: Serialize + serde::de::DeserializeOwned>(value: &T) -
     serde_json::from_slice(&serde_json::to_vec(value).ok()?).ok()
 }
 
+/// How big a placement draws its item, as a factor (#2080): 1 is the item's
+/// own size, which is what an absent key reads as and is not written. On the
+/// wire a fixed-point number like every other.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlacementSize(pub f32);
+
+impl PlacementSize {
+    /// The smallest and the largest a thing may be drawn. Wide enough for a
+    /// doll's house and a giant's chair; short of a size at which a thing
+    /// can no longer be found again, or swallows the world.
+    pub const RANGE: std::ops::RangeInclusive<f32> = 0.05..=20.0;
+
+    /// Whether this is written as 1 - the skip predicate, compared as the
+    /// wire holds it (#1565), so a size a hair off 1 out of a drag is left
+    /// out as 1 is.
+    pub fn is_one(&self) -> bool {
+        to_wire(self.0) == to_wire(1.0)
+    }
+
+    /// `factor` times this size, kept within [`Self::RANGE`].
+    pub fn times(self, factor: f32) -> Self {
+        Self(self.0 * factor).bounded()
+    }
+
+    /// Within [`Self::RANGE`]; a number that is none is the item's own size.
+    pub fn bounded(self) -> Self {
+        if self.0.is_finite() {
+            Self(self.0.clamp(*Self::RANGE.start(), *Self::RANGE.end()))
+        } else {
+            Self::default()
+        }
+    }
+}
+
+impl Default for PlacementSize {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
+impl Serialize for PlacementSize {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        Fp(self.0).serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for PlacementSize {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Ok(Self(Fp::deserialize(d)?.0))
+    }
+}
+
 /// Rigid-body transform encoded as fixed-point arrays on the wire.
 ///
 /// Default-eliding wire format (#695): identity components (zero

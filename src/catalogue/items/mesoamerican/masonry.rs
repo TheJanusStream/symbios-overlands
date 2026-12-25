@@ -125,10 +125,9 @@ pub(super) struct Stair {
 
 impl Stair {
     /// The steps, the cheeks, and the core under the steps. The steps are
-    /// solid, one by one: a person jumps up a flight at any pitch and stands
-    /// still on every tread, where on a ramp steeper than 40 degrees they
-    /// could do neither (#2036). The top step lies a finger under what it
-    /// leads to, so the two share no face.
+    /// solid, one by one: a person walks up a flight to about 50 degrees, where
+    /// a ramp steeper than 42 is a wall to them (#2036). The top step lies a
+    /// finger under what it leads to, so the two share no face.
     pub fn build(&self) -> Vec<Generator> {
         let [x, y, z] = self.foot;
         let tread = self.run / self.steps as f32;
@@ -148,11 +147,12 @@ impl Stair {
             })
             .collect();
         let middle = [x, y + self.rise / 2.0, z + self.run / 2.0];
-        parts.push(prim(
+        // Solid too, or one walks in under the steps from the side.
+        parts.push(firm(prim(
             wedge([self.width + 0.10, self.rise, self.run], Coat::Stone.into()),
             middle,
             quat_y(PI),
-        ));
+        )));
 
         const THICK: f32 = 0.75;
         let [wide, up] = self.cheek;

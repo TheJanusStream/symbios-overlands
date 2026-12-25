@@ -12,16 +12,14 @@
 
 use std::collections::HashMap;
 
-use avian3d::prelude::*;
 use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
 use bevy_egui::EguiContexts;
 use bevy_symbios_multiuser::auth::AtprotoSession;
 use bevy_symbios_multiuser::prelude::*;
 
 use crate::diagnostics::SessionLog;
 use crate::diagnostics::event::EventPayload;
-use crate::pds::{Fp3, Fp4, Generator, Placement, TransformData};
+use crate::pds::Generator;
 use crate::protocol::{GiftItem, GiftKind, OverlandsMessage};
 use crate::state::{
     CurrentRoomDid, LiveInventoryRecord, LiveRoomRecord, PendingOutgoingOffers,
@@ -71,10 +69,6 @@ pub(crate) fn handle_generator_drop(
     mut contexts: EguiContexts,
     mut pending: ResMut<PendingGeneratorDrop>,
     mouse: Res<ButtonInput<MouseButton>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&Camera, &GlobalTransform), crate::camera::IsWorldCamera>,
-    spatial: SpatialQuery,
-    terrain_q: Query<Entity, With<crate::terrain::TerrainMesh>>,
     session: Option<Res<AtprotoSession>>,
     room_did: Option<Res<CurrentRoomDid>>,
     inventory: Option<Res<LiveInventoryRecord>>,
@@ -91,19 +85,48 @@ pub(crate) fn handle_generator_drop(
         ResMut<crate::ui::undo::PendingUndoLabels>,
         Option<Res<StoredInventoryRecord>>,
     ),
+    // The spot the thing is drawn on (#2083), and the selection it is left
+    // in.
+    (carried, mut editor, mut pressed_in_world): (
+        Res<super::carry::Carried>,
+        ResMut<crate::ui::room::RoomEditorState>,
+        Local<bool>,
+    ),
 ) {
     let Some(name) = pending.generator_name.clone() else {
         return;
     };
     let source = pending.source;
     let kind = pending.kind;
-    let peer_target = pending.peer_target.clone();
+    let peer_target = pending.peer_target.clone().filter(|_| !pending.by_click);
+    let lifted = pending.lifted;
 
     // The drag only commits on the frame the button is released. Every other
     // frame the mouse is either still held (drag in progress - we want to
     // keep the pending slot armed) or already up without a just-released
     // edge (stale state - clear it so a future drag starts clean).
-    if mouse.just_released(MouseButton::Left) {
+    if pending.by_click {
+        // Carried with no button held (#2083): a click in the world sets it
+        // down - pressed there and let go there. A click on a window is the
+        // window's, and the thing stays in hand.
+        let over_window = contexts
+            .ctx_mut()
+            .is_ok_and(|ctx| crate::editor_gizmo::hold::pointer_on_interface(ctx));
+        if mouse.just_pressed(MouseButton::Left) {
+            *pressed_in_world = !over_window;
+        }
+        if !mouse.just_released(MouseButton::Left)
+            || !std::mem::take(&mut *pressed_in_world)
+            || over_window
+        {
+            return;
+        }
+        // Over the sky there is nowhere to put it; it stays in hand too.
+        if carried.landing.is_none() {
+            toasts.info("Nothing to stand on there", time.elapsed_secs_f64());
+            return;
+        }
+    } else if mouse.just_released(MouseButton::Left) {
         // Fall through to the placement path below; release clears `pending`.
     } else if !mouse.pressed(MouseButton::Left) {
         pending.generator_name = None;
@@ -206,7 +229,7 @@ pub(crate) fn handle_generator_drop(
     let Ok(ctx) = contexts.ctx_mut() else {
         return;
     };
-    if ctx.is_pointer_over_egui() {
+    if crate::editor_gizmo::hold::pointer_on_interface(ctx) {
         return;
     }
     // A whole avatar or world is given, never placed (#1844): the drag that
@@ -239,6 +262,8 @@ pub(crate) fn handle_generator_drop(
     // resource at all; catalogue drops resolve a slug against the
     // code-shipped registry and never look at the inventory.
     let inventory = match source {
+        // A thing that stands here already needs no Inventory (#2083).
+        _ if lifted.is_some() => None,
         DropSource::Inventory => {
             let Some(inv) = inventory else {
                 return;
@@ -248,27 +273,9 @@ pub(crate) fn handle_generator_drop(
         DropSource::Catalogue => None,
     };
 
-    let Ok(window) = windows.single() else {
-        return;
-    };
-    let Some(cursor) = window.cursor_position() else {
-        return;
-    };
-    let Ok((camera, cam_tf)) = cameras.single() else {
-        return;
-    };
-    let Ok(ray) = camera.viewport_to_world(cam_tf, cursor) else {
-        return;
-    };
-
-    // Only accept hits on the terrain. Other colliders (player chassis,
-    // remote peers, prop sensors) are closer than the terrain in many
-    // viewing angles and would otherwise "catch" the drop at waist height.
-    let filter = SpatialQueryFilter::default();
-    let hit = spatial.cast_ray_predicate(ray.origin, ray.direction, 4096.0, true, &filter, &|e| {
-        terrain_q.get(e).is_ok()
-    });
-    let Some(hit) = hit else {
+    // Where the thing was drawn is where it goes: `carry_thing` found the
+    // spot this frame.
+    let Some(landing) = carried.landing else {
         // Sky / out-of-world release: indistinguishable from a successful
         // off-screen placement without this (#831).
         toasts.info(
@@ -277,7 +284,6 @@ pub(crate) fn handle_generator_drop(
         );
         return;
     };
-    let hit_point = ray.origin + *ray.direction * hit.distance;
 
     let Some(record) = room.as_mut() else {
         return;
@@ -286,6 +292,25 @@ pub(crate) fn handle_generator_drop(
     // (the late borrow above is deliberate - see the gate-order comment);
     // unwrap to the inner record for the field writes below.
     let record = &mut record.0;
+
+    // A thing that stood there already (#2083): moved, not added.
+    if let Some(index) = lifted {
+        let still_it = record
+            .placements
+            .get_mut(index)
+            .filter(|placement| placement.generator_ref() == Some(name.as_str()));
+        if still_it.is_some_and(|placement| super::carry::write_landing(placement, &landing)) {
+            undo_labels.set_room(format!(
+                "move of {}",
+                crate::editor_gizmo::hold::item_name(&name)
+            ));
+            crate::ui::room::settle_edit(record);
+            editor.take_whole(index);
+        } else {
+            toasts.warn("That thing is no longer there.", time.elapsed_secs_f64());
+        }
+        return;
+    }
 
     // The caps, before any insert (#1210): a drop at the placement cap
     // used to land, get selected, and be truncated by the next flush; a
@@ -339,7 +364,7 @@ pub(crate) fn handle_generator_drop(
         }
     };
 
-    if !land_drop(record, &gen_key, hit_point) {
+    let Some(index) = land_drop(record, &gen_key, &landing) else {
         // A game works without being placed (#2021 critic L6): it joins the
         // world's items, and nothing stands where it was let go.
         undo_labels.set_room(format!("add of {gen_key}"));
@@ -349,11 +374,17 @@ pub(crate) fn handle_generator_drop(
         );
         info!("Added game '{name}' (as '{gen_key}') from {source:?}, placed nowhere");
         return;
-    }
-    undo_labels.set_room(format!("drop of {gen_key}"));
+    };
+    undo_labels.set_room(format!(
+        "placing of {}",
+        crate::editor_gizmo::hold::item_name(&gen_key)
+    ));
+    // Left in hand, its bar beside it (#2083): what somebody has just set
+    // down is what they turn or move next.
+    editor.take_whole(index);
     info!(
-        "Placed generator '{}' (as '{}') from {:?} at ({:.2}, {:.2}, {:.2})",
-        name, gen_key, source, hit_point.x, hit_point.y, hit_point.z
+        "Placed generator '{}' (as '{}') from {:?} at {}",
+        name, gen_key, source, landing.at
     );
     // No dirty flag to set - the World Editor derives "dirty" from
     // `records_differ(stored, live)`, and the push above mutated the
@@ -361,41 +392,22 @@ pub(crate) fn handle_generator_drop(
     // tick, driving the recompile + peer broadcast).
 }
 
-/// Where the dropped item `gen_key`, now in the record, lands: placed where
-/// the drop's ray hit the ground ([`place_drop`]), or nowhere for a game,
-/// which works without being placed (#2021 critic L6) - the room settled
-/// either way. Whether it was placed.
-fn land_drop(record: &mut crate::pds::RoomRecord, gen_key: &str, hit_point: Vec3) -> bool {
+/// Where the dropped item `gen_key`, now in the record, lands: at the spot
+/// it was drawn on, or nowhere for a game, which works without being placed
+/// (#2021 critic L6). The drop is the gesture's end, so the room is settled
+/// either way: the spot - and a fresh catalogue tree - land on the values
+/// every peer holds (#1707). Its placement's index, where it was placed.
+pub(crate) fn land_drop(
+    record: &mut crate::pds::RoomRecord,
+    gen_key: &str,
+    landing: &super::carry::Landing,
+) -> Option<usize> {
     let placed = record.generators.get(gen_key).is_none_or(|generator| {
         crate::ui::room::construct::wants_a_placement(generator.kind_tag())
     });
-    if placed {
-        place_drop(record, gen_key, hit_point);
-    } else {
-        crate::ui::room::settle_edit(record);
-    }
-    placed
-}
-
-/// Stand the generator `gen_key` where the drop's ray hit the ground, and
-/// settle the room: the drop is the gesture's end, so the raycast point -
-/// and a fresh catalogue tree - land on the values every peer holds
-/// (#1707).
-fn place_drop(record: &mut crate::pds::RoomRecord, gen_key: &str, hit_point: Vec3) {
-    record.placements.push(Placement::Absolute {
-        generator_ref: gen_key.to_string(),
-        transform: TransformData {
-            translation: Fp3([hit_point.x, hit_point.y, hit_point.z]),
-            rotation: Fp4([0.0, 0.0, 0.0, 1.0]),
-            scale: Fp3([1.0, 1.0, 1.0]),
-        },
-        avoid_water: false,
-        avoid_water_clearance: crate::pds::Fp(0.0),
-        snap_to_terrain: false,
-        seed: None,
-        params: Default::default(),
-    });
+    let index = placed.then(|| super::carry::set_down(record, gen_key, landing));
     crate::ui::room::settle_edit(record);
+    index
 }
 
 /// What a release over the world view says about a drag of `kind` (#1844):
@@ -578,25 +590,19 @@ pub(crate) fn choose_room_generator_key(
     key
 }
 
-/// Live ground preview for an armed drag (#831): a footprint ring + post
-/// at the exact spot a release would place the item, re-raycast every
-/// frame - before this the drop point was invisible until commit (the
-/// raycast ran only in the release path), so "released over sky", "landed
-/// behind that building" and "placed 40 m downhill" all looked identical
-/// mid-drag. Green = a release here places; red = the ground can't take
-/// it (visiting someone else's overland - gift on a People row instead).
-/// Over egui areas nothing draws: the follow-cursor tooltip is the
-/// feedback there, and a release there is the cancel gesture. Nor for a
-/// whole avatar or world (#1844), which no release places.
-#[allow(clippy::too_many_arguments)]
+/// The ring and the post at the exact spot a release would place the item
+/// (#831), under the thing itself (#2083) and before it is drawn. Green = a
+/// release here places; red = the ground can't take it (visiting someone
+/// else's overland - gift on a People row instead). Over egui areas nothing
+/// draws: the follow-cursor tooltip is the feedback there, and a release
+/// there is the cancel gesture. Nor for a whole avatar or world (#1844),
+/// which no release places. A thing carried by clicks has no button held to
+/// say what ends it, so a line at the pointer does.
 pub(crate) fn preview_generator_drop(
     mut contexts: EguiContexts,
     pending: Res<PendingGeneratorDrop>,
+    carried: Res<super::carry::Carried>,
     mut gizmos: Gizmos,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&Camera, &GlobalTransform), crate::camera::IsWorldCamera>,
-    spatial: SpatialQuery,
-    terrain_q: Query<Entity, With<crate::terrain::TerrainMesh>>,
     session: Option<Res<AtprotoSession>>,
     room_did: Option<Res<CurrentRoomDid>>,
 ) {
@@ -605,39 +611,17 @@ pub(crate) fn preview_generator_drop(
     let Some(name) = pending.generator_name.as_ref() else {
         return;
     };
-    // A whole avatar or world places nothing (#1844), so there is no spot
-    // to mark: the follow-cursor tooltip says where it goes instead.
     if pending.kind.is_whole() {
         return;
     }
-    let Ok(ctx) = contexts.ctx_mut() else {
-        return;
-    };
-    if ctx.is_pointer_over_egui() {
-        return;
+    if pending.by_click
+        && let Ok(ctx) = contexts.ctx_mut()
+    {
+        carrying_tooltip(ctx, &crate::editor_gizmo::hold::item_name(name));
     }
-    let Ok(window) = windows.single() else {
+    let Some(landing) = carried.landing else {
         return;
     };
-    let Some(cursor) = window.cursor_position() else {
-        return;
-    };
-    let Ok((camera, cam_tf)) = cameras.single() else {
-        return;
-    };
-    let Ok(ray) = camera.viewport_to_world(cam_tf, cursor) else {
-        return;
-    };
-    // Terrain-only, exactly like the release path - the preview must
-    // show where the commit raycast will actually land.
-    let filter = SpatialQueryFilter::default();
-    let hit = spatial.cast_ray_predicate(ray.origin, ray.direction, 4096.0, true, &filter, &|e| {
-        terrain_q.get(e).is_ok()
-    });
-    let Some(hit) = hit else {
-        return; // Sky under the cursor - nothing to mark.
-    };
-    let hit_point = ray.origin + *ray.direction * hit.distance;
 
     let owns_room = matches!(
         (session.as_deref(), room_did.as_deref()),
@@ -650,30 +634,48 @@ pub(crate) fn preview_generator_drop(
     };
     let color = Color::srgba(r, g, b, a);
 
-    // Footprint radius: catalogue entries carry a clearance; inventory
-    // blueprints (and degenerate zero clearances) fall back to a small
-    // visible ring.
-    let radius = match pending.source {
-        DropSource::Catalogue => crate::catalogue::by_slug(name)
-            .map(|entry| entry.footprint().clearance)
-            .filter(|c| *c > 0.0)
-            .unwrap_or(cfg::DEFAULT_RADIUS_M),
-        DropSource::Inventory => cfg::DEFAULT_RADIUS_M,
-    };
+    // As wide as the thing is drawn; before it is, a catalogue entry's
+    // clearance, or a small visible ring.
+    let radius = carried
+        .half
+        .or_else(|| {
+            (pending.source == DropSource::Catalogue)
+                .then(|| crate::catalogue::by_slug(name))
+                .flatten()
+                .map(|entry| entry.footprint().clearance)
+                .filter(|clearance| *clearance > 0.0)
+        })
+        .unwrap_or(cfg::DEFAULT_RADIUS_M);
 
     // Flat ring on the ground (the gizmo circle lies in its isometry's
     // XY plane; pitch it back to horizontal) plus a post so the spot
     // reads from a distance and against clutter.
-    let ring_pos = hit_point + Vec3::Y * 0.05;
     gizmos.circle(
         Isometry3d::new(
-            ring_pos,
+            landing.at + Vec3::Y * 0.05,
             Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2),
         ),
         radius,
         color,
     );
-    gizmos.line(hit_point, hit_point + Vec3::Y * cfg::POST_HEIGHT_M, color);
+    if carried.half.is_none() {
+        gizmos.line(landing.at, landing.at + Vec3::Y * cfg::POST_HEIGHT_M, color);
+    }
+}
+
+/// What ends carrying a thing, said at the pointer.
+fn carrying_tooltip(ctx: &bevy_egui::egui::Context, name: &str) {
+    use bevy_egui::egui;
+    egui::Tooltip::always_open(
+        ctx.clone(),
+        egui::LayerId::background(),
+        egui::Id::new("carried_thing"),
+        egui::PopupAnchor::Pointer,
+    )
+    .show(|ui| {
+        ui.label(format!("Click to set {name} down"));
+        ui.weak("The mouse wheel turns it. Esc puts it away.");
+    });
 }
 
 /// Book the aftermath of a gift send: what the sender is told, what the
@@ -861,7 +863,18 @@ mod gift_outcome_tests {
 
 #[cfg(test)]
 mod place_drop_tests {
+    use super::super::carry::Landing;
     use super::*;
+    use crate::pds::{Fp3, Placement};
+
+    /// A spot on the ground at `at`, the thing facing as it was made.
+    fn on_ground(at: Vec3) -> Landing {
+        Landing {
+            at,
+            on_ground: true,
+            rotation: Quat::IDENTITY,
+        }
+    }
 
     /// #1844. A whole avatar or world released over the world view places
     /// nothing - in the owner's own world too - and the one toast names the
@@ -913,7 +926,13 @@ mod place_drop_tests {
             Generator::from_kind(crate::ui::room::construct::make_default_for_kind("Cuboid")),
         );
         let hit = Vec3::new(12.345_67, 0.000_04, -3.000_06);
-        place_drop(&mut record, "crate", hit);
+        // Set down on a deck, whose height it keeps: on the ground the
+        // ground has it.
+        let landing = Landing {
+            on_ground: false,
+            ..on_ground(hit)
+        };
+        land_drop(&mut record, "crate", &landing);
 
         let Some(Placement::Absolute {
             generator_ref,
@@ -950,7 +969,7 @@ mod place_drop_tests {
             "the namesake differs, so the drop needs a key of its own"
         );
         record.generators.insert(key.clone(), dropped.clone());
-        place_drop(&mut record, &key, Vec3::ZERO);
+        land_drop(&mut record, &key, &on_ground(Vec3::ZERO));
 
         assert_eq!(
             record.generators.get(&name).map(|g| g.kind.clone()),
@@ -1134,13 +1153,14 @@ mod place_drop_tests {
             .generators
             .insert("crate".into(), Generator::from_kind(kind("Cuboid")));
         let before = record.placements.len();
-        assert!(!land_drop(&mut record, "Tower", Vec3::new(1.0, 0.0, 2.0)));
+        let spot = on_ground(Vec3::new(1.0, 0.0, 2.0));
+        assert_eq!(land_drop(&mut record, "Tower", &spot), None);
         assert_eq!(record.placements.len(), before, "no placement for a game");
         assert!(
             record.generators.contains_key("Tower"),
             "still in the world"
         );
-        assert!(land_drop(&mut record, "crate", Vec3::new(1.0, 0.0, 2.0)));
+        assert_eq!(land_drop(&mut record, "crate", &spot), Some(before));
         assert_eq!(record.placements.len(), before + 1);
         assert_eq!(
             record.placements[before].generator_ref(),

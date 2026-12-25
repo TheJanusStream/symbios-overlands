@@ -223,13 +223,14 @@ fn uses_of<'a>(
                 snap_to_terrain,
                 avoid_water,
                 avoid_water_clearance,
+                size,
                 ..
             } => {
                 let used = uses
                     .entry((generator_ref, drawn_seed(record, placement)))
                     .or_default();
-                // As the executor stands it: the placement's rotation and no
-                // scale, snapped at the anchor the terrain report prints, or
+                // As the executor stands it: the placement's rotation and its
+                // own size, snapped at the anchor the terrain report prints, or
                 // unsnapped where it says - where the real ground under it
                 // is just as real.
                 let at = if *snap_to_terrain {
@@ -238,13 +239,14 @@ fn uses_of<'a>(
                         generator_ref,
                         transform,
                         *avoid_water,
-                        avoid_water_clearance.0,
+                        avoid_water_clearance.0 * size.0,
                     )
                 } else {
                     Vec3::from_array(transform.translation.0)
                 };
                 let pose = Transform::from_translation(at)
-                    .with_rotation(Transform::from(transform).rotation);
+                    .with_rotation(Transform::from(transform).rotation)
+                    .with_scale(Vec3::splat(size.0));
                 used.stands.push((index, pose.compute_affine()));
                 used.snapped |= *snap_to_terrain;
             }

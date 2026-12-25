@@ -15,6 +15,7 @@ use crate::pds::{Fp, Fp3, GeneratorKind, PropMeshType};
 use super::RoomEntity;
 use super::compile::{SpawnCtx, budget_exceeded};
 use super::generator_cache::{GeneratorCache, GeometryHasher, part_material_fingerprint};
+use super::grammar_budget::{Account, Cost, Paid, Reduced, STAND_IN_UNITS, SYMBOLS_PER_UNIT};
 use super::material::spawn_procedural_material;
 use crate::weathered::{WeatheredMaterial, weathered};
 
@@ -37,6 +38,11 @@ pub type LSystemMaterialCache = GeneratorCache<(String, u16), Handle<WeatheredMa
 #[derive(Clone)]
 pub struct LSystemGeometry {
     pub mesh_buckets: Arc<[(u16, Handle<Mesh>)]>,
+    /// What it cost and how it was made to fit its budget (#2069).
+    pub(crate) paid: Arc<Paid>,
+    /// Why it draws nothing, where it does not: remembered like the meshes
+    /// are, or every copy of a scatter would derive it again to fail again.
+    pub(crate) failure: Option<Arc<str>>,
 }
 
 /// Persistent cross-compile cache for L-system mesh geometry.
@@ -158,6 +164,128 @@ pub(crate) fn expand_lsystem_skeleton(
     tropism: Option<Fp3>,
     generator_ref: &str,
 ) -> Result<Skeleton, String> {
+    let growth = grow(
+        source_code,
+        finalization_code,
+        iterations,
+        seed,
+        angle,
+        step,
+        width,
+        elasticity,
+        tropism,
+        generator_ref,
+        GrowthCap {
+            state: MAX_LSYSTEM_STATE_LEN,
+            written: u64::MAX,
+        },
+    );
+    match growth.end {
+        Grown::Whole(skeleton) => Ok(skeleton),
+        Grown::Broken(message) => Err(message),
+        Grown::TooLong { .. } => {
+            let msg = format!(
+                "state exceeded {MAX_LSYSTEM_STATE_LEN} symbols - aborting derivation (lower \
+                 the iterations)"
+            );
+            warn!("L-system `{}` {}", generator_ref, msg);
+            Err(msg)
+        }
+    }
+}
+
+/// The most symbols a derivation may hold, whatever its budget: 2^20 is well
+/// past the largest legitimate L-system our shipping presets produce, and
+/// without a cap a productive grammar (an axiom expanding more than tenfold a
+/// step) is a multi-gigabyte buffer that locks the main thread inside the
+/// turtle interpreter.
+const MAX_LSYSTEM_STATE_LEN: usize = 1 << 20;
+
+/// How a derivation ended.
+enum Grown {
+    Whole(Skeleton),
+    /// The next step would have passed the cap; so many steps stayed under
+    /// it.
+    TooLong {
+        steps: u32,
+    },
+    /// The grammar's own error.
+    Broken(String),
+}
+
+/// A derivation, and how many symbols it wrote to get there.
+struct Growth {
+    end: Grown,
+    symbols: u64,
+}
+
+/// How much a derivation may write before it is stopped.
+#[derive(Clone, Copy)]
+struct GrowthCap {
+    /// The most symbols of any one state.
+    state: usize,
+    /// The most symbols of all its states together: a grammar that stands
+    /// still at a million symbols writes them again at every step.
+    written: u64,
+}
+
+/// [`expand_lsystem_skeleton`] with no more written than `cap` allows.
+#[allow(clippy::too_many_arguments)]
+fn grow(
+    source_code: &str,
+    finalization_code: &str,
+    iterations: u32,
+    seed: u64,
+    angle: Fp,
+    step: Fp,
+    width: Fp,
+    elasticity: Fp,
+    tropism: Option<Fp3>,
+    generator_ref: &str,
+    cap: GrowthCap,
+) -> Growth {
+    let mut symbols = 0;
+    let end = grow_counting(
+        source_code,
+        finalization_code,
+        iterations,
+        seed,
+        angle,
+        step,
+        width,
+        elasticity,
+        tropism,
+        generator_ref,
+        cap,
+        &mut symbols,
+    )
+    .unwrap_or_else(Grown::Broken);
+    Growth { end, symbols }
+}
+
+/// Whether a derivation stopped because the next state would not fit.
+fn over_capacity(error: &symbios::system::SystemError) -> bool {
+    matches!(
+        error,
+        symbios::system::SystemError::State(symbios::core::SymbiosError::CapacityOverflow)
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn grow_counting(
+    source_code: &str,
+    finalization_code: &str,
+    iterations: u32,
+    seed: u64,
+    angle: Fp,
+    step: Fp,
+    width: Fp,
+    elasticity: Fp,
+    tropism: Option<Fp3>,
+    generator_ref: &str,
+    cap: GrowthCap,
+    symbols: &mut u64,
+) -> Result<Grown, String> {
     let mut sys = System::new();
     sys.set_seed(seed);
 
@@ -189,12 +317,6 @@ pub(crate) fn expand_lsystem_skeleton(
         }
     }
 
-    // Cap the derived state length so a malicious record can't weaponise a
-    // productive grammar (e.g. an axiom expanding >10× per step) into a
-    // multi-gigabyte symbol buffer that locks the main thread inside the
-    // turtle interpreter. 2^20 symbols is well past the largest legitimate
-    // L-system our shipping presets produce.
-    const MAX_LSYSTEM_STATE_LEN: usize = 1 << 20;
     // Force the hard cap into symbios's own back-buffer so the derivation
     // engine returns `CapacityOverflow` before the single-step expansion
     // can allocate past our budget. Without this, a rule like
@@ -202,9 +324,12 @@ pub(crate) fn expand_lsystem_skeleton(
     // allocate tens of billions of symbols inside a single `derive(1)`
     // call - the post-derive length check fires too late to prevent the
     // OOM that allocation triggers.
-    sys.max_capacity = MAX_LSYSTEM_STATE_LEN;
-    for _ in 0..iterations {
+    sys.max_capacity = cap.state;
+    for steps in 0..iterations {
         if let Err(e) = sys.derive(1) {
+            if over_capacity(&e) {
+                return Ok(Grown::TooLong { steps });
+            }
             let msg = format!("derivation error: {}", e);
             warn!("L-system `{}` {}", generator_ref, msg);
             return Err(msg);
@@ -223,13 +348,9 @@ pub(crate) fn expand_lsystem_skeleton(
             warn!("L-system `{}` {}", generator_ref, msg);
             return Err(msg);
         }
-        if sys.state.len() > MAX_LSYSTEM_STATE_LEN {
-            let msg = format!(
-                "state exceeded {} symbols - aborting derivation (lower the iterations)",
-                MAX_LSYSTEM_STATE_LEN
-            );
-            warn!("L-system `{}` {}", generator_ref, msg);
-            return Err(msg);
+        *symbols += sys.state.len() as u64;
+        if sys.state.len() > cap.state || *symbols > cap.written {
+            return Ok(Grown::TooLong { steps });
         }
     }
 
@@ -256,17 +377,20 @@ pub(crate) fn expand_lsystem_skeleton(
             }
         }
         if let Err(e) = sys.derive(1) {
+            if over_capacity(&e) {
+                return Ok(Grown::TooLong {
+                    steps: iterations.saturating_sub(1),
+                });
+            }
             let msg = format!("finalization derivation error: {}", e);
             warn!("L-system `{}` {}", generator_ref, msg);
             return Err(msg);
         }
-        if sys.state.len() > MAX_LSYSTEM_STATE_LEN {
-            let msg = format!(
-                "finalization exceeded {} symbols - aborting",
-                MAX_LSYSTEM_STATE_LEN
-            );
-            warn!("L-system `{}` {}", generator_ref, msg);
-            return Err(msg);
+        *symbols += sys.state.len() as u64;
+        if sys.state.len() > cap.state || *symbols > cap.written {
+            return Ok(Grown::TooLong {
+                steps: iterations.saturating_sub(1),
+            });
         }
     }
 
@@ -286,7 +410,7 @@ pub(crate) fn expand_lsystem_skeleton(
     };
     let mut interpreter = TurtleInterpreter::new(turtle_config);
     interpreter.populate_standard_symbols(&sys.interner);
-    Ok(interpreter.build_skeleton(&sys.state))
+    Ok(Grown::Whole(interpreter.build_skeleton(&sys.state)))
 }
 
 /// Parse, derive, interpret and mesh an L-system generator, baking every prop
@@ -305,7 +429,9 @@ pub(crate) fn expand_lsystem_skeleton(
 // `pub(crate)` (not `pub(super)`): the render tool's `--room-census` (#810)
 // expands seeded rooms' L-systems analytically to count the entities a
 // compile would spawn - this builder is pure (no ECS), so it doubles as that
-// counter's ground truth.
+// counter's ground truth. The world itself counts first (`fit_lsystem`), so
+// the render tool, which is not on the web, is what is left to call it.
+#[cfg(any(test, not(target_arch = "wasm32")))]
 pub(crate) fn build_lsystem_geometry(
     source_code: &str,
     finalization_code: &str,
@@ -333,11 +459,26 @@ pub(crate) fn build_lsystem_geometry(
         tropism,
         generator_ref,
     )?;
+    Ok(mesh_skeleton(
+        &skeleton,
+        mesh_resolution,
+        prop_mappings,
+        prop_scale,
+    ))
+}
 
+/// The meshes `skeleton` is drawn as: its strands as tubes of `resolution`
+/// sides, its props baked into the bucket of their material.
+fn mesh_skeleton(
+    skeleton: &Skeleton,
+    mesh_resolution: u32,
+    prop_mappings: &HashMap<u16, PropMeshType>,
+    prop_scale: Fp,
+) -> LSystemGeometryBuild {
     // Each material ID produces a separate mesh bucket.
     let mut mesh_buckets: Vec<(u16, Mesh)> = LSystemMeshBuilder::new()
         .with_resolution(mesh_resolution.max(3))
-        .build(&skeleton)
+        .build(skeleton)
         .into_iter()
         .collect();
 
@@ -386,7 +527,236 @@ pub(crate) fn build_lsystem_geometry(
         super::tangents::generate(mesh);
     }
 
-    Ok(mesh_buckets)
+    mesh_buckets
+}
+
+/// How many pieces of tube `skeleton` is drawn as: the steps of each strand
+/// that go anywhere, as the mesher takes them.
+fn tube_pieces(skeleton: &Skeleton) -> u64 {
+    skeleton
+        .strands
+        .iter()
+        .filter_map(|strand| strand.split_first())
+        .map(|(first, rest)| {
+            let mut last = first.position;
+            rest.iter()
+                .filter(|point| {
+                    let moved = last.distance_squared(point.position) > 0.000_001;
+                    if moved {
+                        last = point.position;
+                    }
+                    moved
+                })
+                .count() as u64
+        })
+        .sum()
+}
+
+/// How many triangles a prop of `kind` is ([`super::prop_mesh_geometry`]).
+fn prop_triangles(kind: PropMeshType) -> u64 {
+    match kind {
+        PropMeshType::Leaf | PropMeshType::Twig | PropMeshType::Unknown => 2,
+        PropMeshType::Sphere => 180,
+        PropMeshType::Cone => 14,
+        PropMeshType::Cylinder => 28,
+        PropMeshType::Cube => 12,
+    }
+}
+
+/// An L-system as its budget lets it be drawn.
+struct Fitted {
+    /// What to mesh, and with how many sides; `None` for the plain box.
+    skeleton: Option<(Skeleton, u32)>,
+    paid: Paid,
+}
+
+/// Derive an L-system and count what it would draw, and where that is more
+/// than `allowed` find the plainest change that fits: fewer sides, then fewer
+/// steps, then a box (see [`super::grammar_budget`]). `Err` is the grammar's
+/// own error, with what finding it cost.
+#[allow(clippy::too_many_arguments)]
+fn fit_lsystem(
+    source_code: &str,
+    finalization_code: &str,
+    iterations: u32,
+    seed: u64,
+    angle: Fp,
+    step: Fp,
+    width: Fp,
+    elasticity: Fp,
+    tropism: Option<Fp3>,
+    mesh_resolution: u32,
+    prop_mappings: &HashMap<u16, PropMeshType>,
+    prop_scale: Fp,
+    generator_ref: &str,
+    allowed: Cost,
+) -> Result<Fitted, (String, Cost)> {
+    // What was written on the way to a stand-in was not free, and is paid
+    // for: or a body of a thousand such nodes would derive every one of them.
+    let stand_in = |written: u64| Fitted {
+        skeleton: None,
+        paid: Paid {
+            cost: (written / SYMBOLS_PER_UNIT)
+                .max(STAND_IN_UNITS)
+                .min(allowed),
+            given: allowed,
+            reduced: Some(Reduced::StandIn),
+        },
+    };
+    // The mesher's own bounds.
+    let of_sides = mesh_resolution.clamp(3, 128);
+    let most_written = allowed.saturating_mul(SYMBOLS_PER_UNIT);
+    let cap = GrowthCap {
+        state: usize::try_from(most_written)
+            .unwrap_or(usize::MAX)
+            .min(MAX_LSYSTEM_STATE_LEN),
+        written: most_written,
+    };
+    if cap.state == 0 {
+        return Ok(stand_in(0));
+    }
+    let mut steps = iterations;
+    let mut written = 0;
+    loop {
+        let growth = grow(
+            source_code,
+            finalization_code,
+            steps,
+            seed,
+            angle,
+            step,
+            width,
+            elasticity,
+            tropism,
+            generator_ref,
+            cap,
+        );
+        written += growth.symbols;
+        let grown = (written / SYMBOLS_PER_UNIT).min(allowed);
+        let skeleton = match growth.end {
+            Grown::Broken(message) => return Err((message, grown)),
+            // Always fewer than were asked for, so this ends - and soon, for
+            // a grammar that shrinks too slowly to be worth trying on.
+            Grown::TooLong { steps: fit } if steps > 0 && written < 2 * most_written => {
+                steps = fit;
+                continue;
+            }
+            Grown::TooLong { .. } => return Ok(stand_in(written)),
+            Grown::Whole(skeleton) => skeleton,
+        };
+        let props: Cost = if prop_scale.0 > 0.0 {
+            skeleton
+                .props
+                .iter()
+                .map(|prop| {
+                    prop_triangles(
+                        prop_mappings
+                            .get(&prop.prop_id)
+                            .copied()
+                            .unwrap_or_default(),
+                    )
+                })
+                .sum()
+        } else {
+            0
+        };
+        let pieces = tube_pieces(&skeleton);
+        // Growing it was cheap beside drawing it, so it is not paid twice:
+        // whichever is dearer is what it cost.
+        let cost = |sides: u32| (pieces * 2 * u64::from(sides) + props).max(grown);
+        let sides = if cost(of_sides) <= allowed {
+            of_sides
+        } else if cost(3) <= allowed {
+            // The most sides that fit.
+            let room = allowed.saturating_sub(props) / (pieces * 2).max(1);
+            u32::try_from(room).unwrap_or(of_sides).clamp(3, of_sides)
+        } else if steps > 0 && written < 2 * most_written {
+            steps -= 1;
+            continue;
+        } else {
+            return Ok(stand_in(written));
+        };
+        let reduced = if steps < iterations {
+            Some(Reduced::Steps {
+                steps,
+                of: iterations,
+                sides,
+            })
+        } else {
+            (sides < of_sides).then_some(Reduced::Sides {
+                sides,
+                of: of_sides,
+            })
+        };
+        return Ok(Fitted {
+            paid: Paid {
+                cost: cost(sides),
+                given: allowed,
+                reduced,
+            },
+            skeleton: Some((skeleton, sides)),
+        });
+    }
+}
+
+/// What an L-system costs drawn as it is written; `None` where it draws
+/// nothing.
+#[cfg(test)]
+pub(super) fn whole_cost(kind: &GeneratorKind) -> Option<Cost> {
+    let GeneratorKind::LSystem {
+        source_code,
+        finalization_code,
+        iterations,
+        seed,
+        angle,
+        step,
+        width,
+        elasticity,
+        tropism,
+        prop_mappings,
+        prop_scale,
+        mesh_resolution,
+        ..
+    } = kind
+    else {
+        return None;
+    };
+    let fitted = fit_lsystem(
+        source_code,
+        finalization_code,
+        *iterations,
+        *seed,
+        *angle,
+        *step,
+        *width,
+        *elasticity,
+        *tropism,
+        *mesh_resolution,
+        prop_mappings,
+        *prop_scale,
+        "whole",
+        Cost::MAX,
+    )
+    .ok()?;
+    // Too long for any budget is no cost anyone can name.
+    fitted.skeleton.map(|_| fitted.paid.cost)
+}
+
+/// The plain box an L-system is drawn as when nothing of it fits: about as
+/// tall as a few of its steps, and in the material of its first slot.
+fn stand_in_box(step: Fp, width: Fp) -> LSystemGeometryBuild {
+    let height = (step.0.abs() * 4.0).clamp(0.2, 4.0);
+    let across = (width.0.abs() * 2.0).clamp(0.1, 1.0);
+    let mut bucket = super::empty_bucket_mesh();
+    let mut stand_in: Mesh = Cuboid::new(across, height, across).into();
+    let vertices = stand_in.count_vertices();
+    stand_in.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32; 4]; vertices]);
+    stand_in.transform_by(Transform::from_xyz(0.0, height / 2.0, 0.0));
+    if let Err(e) = bucket.merge(&stand_in) {
+        debug_assert!(false, "stand-in incompatible with the bucket mesh: {e:?}");
+    }
+    super::tangents::generate(&mut bucket);
+    vec![(0, bucket)]
 }
 
 /// Entity count one spawned instance of this L-system produces: `1` root +
@@ -488,20 +858,23 @@ pub(super) fn spawn_lsystem_entity(
         prop_mappings,
         *prop_scale,
     );
-    let geometry = ctx.lsystem_mesh_cache.get_if(generator_ref, geometry_hash);
+    // What it may cost, and what it did (#2069): one drawn before is drawn as
+    // it was, unless what is left for it has changed enough to draw another.
+    let account = Account::of(ctx, generator_ref, path.len(), 0);
+    let allowed = account.allowance(ctx);
+    let geometry = ctx
+        .lsystem_mesh_cache
+        .get_if(generator_ref, geometry_hash)
+        .filter(|drawn| drawn.failure.is_some() || drawn.paid.still_holds(allowed));
 
-    let LSystemGeometry {
-        mesh_buckets: mesh_bucket_handles,
-    } = match geometry {
-        // Cache hit = this exact grammar compiled cleanly earlier in the
-        // session - still record Ok so a fixed-then-unchanged grammar
-        // doesn't leave a stale error in the editor (#829).
-        Some(g) => {
-            ctx.record_grammar_status(generator_ref, path, None);
-            g
-        }
+    // A cached geometry is this exact grammar compiled earlier in the
+    // session: what it says of itself is still recorded, so that a
+    // fixed-then-unchanged grammar doesn't leave a stale error in the editor
+    // (#829).
+    let geometry = match geometry {
+        Some(drawn) => drawn,
         None => {
-            let mesh_buckets_raw = match build_lsystem_geometry(
+            let fitted = fit_lsystem(
                 source_code,
                 finalization_code,
                 *iterations,
@@ -515,20 +888,8 @@ pub(super) fn spawn_lsystem_entity(
                 prop_mappings,
                 *prop_scale,
                 generator_ref,
-            ) {
-                Ok(buckets) => buckets,
-                Err(message) => {
-                    // Grammar rejected or empty state - evict any stale
-                    // entry so a later edit that fixes the grammar
-                    // triggers a rebuild instead of reusing invalid
-                    // geometry, and surface the error in the editor's
-                    // grammar forge (#829).
-                    ctx.lsystem_mesh_cache.remove(generator_ref);
-                    ctx.record_grammar_status(generator_ref, path, Some(message));
-                    return None;
-                }
-            };
-            ctx.record_grammar_status(generator_ref, path, None);
+                allowed,
+            );
             // These buckets stay MAIN_WORLD, unlike the terrain mesh (#1134).
             //
             // Two facts decide it. First, the win would be small: this cache
@@ -545,17 +906,56 @@ pub(super) fn spawn_lsystem_entity(
             // spawning proxy colliders to restore the pick would cost more
             // memory per scatter instance than the shared vertex copies this
             // would have saved.
-            let built = LSystemGeometry {
-                mesh_buckets: mesh_buckets_raw
-                    .into_iter()
-                    .map(|(mat_id, mesh)| (mat_id, ctx.meshes.add(mesh)))
-                    .collect(),
+            let built = match fitted {
+                Ok(Fitted { skeleton, paid }) => {
+                    let meshes = match skeleton {
+                        Some((skeleton, sides)) => {
+                            mesh_skeleton(&skeleton, sides, prop_mappings, *prop_scale)
+                        }
+                        None => stand_in_box(*step, *width),
+                    };
+                    LSystemGeometry {
+                        mesh_buckets: meshes
+                            .into_iter()
+                            .map(|(mat_id, mesh)| (mat_id, ctx.meshes.add(mesh)))
+                            .collect(),
+                        paid: Arc::new(paid),
+                        failure: None,
+                    }
+                }
+                // Grammar rejected or empty state: remembered in place of
+                // what was drawn before, under the hash it failed at, so an
+                // edit that fixes it is derived afresh.
+                Err((message, cost)) => LSystemGeometry {
+                    mesh_buckets: Arc::new([]),
+                    paid: Arc::new(Paid {
+                        cost,
+                        given: allowed,
+                        reduced: None,
+                    }),
+                    failure: Some(message.into()),
+                },
             };
             ctx.lsystem_mesh_cache
                 .insert(generator_ref.to_string(), geometry_hash, built.clone());
             built
         }
     };
+    ctx.shape_mesh_cache
+        .grammars
+        .charge(&account, geometry.paid.cost);
+    if let Some(message) = geometry.failure {
+        // Surfaced in the editor's grammar forge (#829).
+        ctx.record_grammar_status(generator_ref, path, Some(message.to_string()));
+        return None;
+    }
+    ctx.record_grammar_drawn(
+        &account,
+        generator_ref,
+        path,
+        geometry.paid.reduced.as_ref(),
+    );
+    let mesh_bucket_handles = geometry.mesh_buckets;
 
     // Parent every mesh under a single transform so the placement's
     // rotation/position anchors the whole plant/shape as a unit. Avatar
@@ -930,5 +1330,202 @@ mod tests {
             lo <= hi,
             "reducing iterations must not increase the estimate (lo={lo}, hi={hi})"
         );
+    }
+
+    /// The grammar of the review (#2069): 285 bytes as a record, inside every
+    /// limit of the sanitiser, that draws millions of triangles.
+    const HOSTILE: &str = "omega: A\na1: A -> + F A A A";
+
+    #[allow(clippy::type_complexity)]
+    fn fitted(source: &str, iterations: u32, sides: u32, allowed: Cost) -> Fitted {
+        fit_lsystem(
+            source,
+            "",
+            iterations,
+            1,
+            Fp(20.0),
+            Fp(0.01),
+            Fp(0.01),
+            Fp(0.0),
+            None,
+            sides,
+            &HashMap::new(),
+            Fp(0.1),
+            "test",
+            allowed,
+        )
+        .expect("a sound grammar")
+    }
+
+    fn triangles(meshes: &[(u16, Mesh)]) -> u64 {
+        meshes
+            .iter()
+            .map(|(_, mesh)| mesh.indices().map_or(0, |i| i.len() as u64 / 3))
+            .sum()
+    }
+
+    /// What is counted before meshing is what the mesher makes: every
+    /// L-system of the Catalogue, props and all (#2069).
+    #[test]
+    fn what_is_counted_is_what_is_meshed() {
+        let (mut counted, mut exact) = (0, 0);
+        for entry in crate::catalogue::ENTRIES {
+            let kind = entry.build("did:test:count").kind;
+            let GeneratorKind::LSystem {
+                source_code,
+                finalization_code,
+                iterations,
+                seed,
+                angle,
+                step,
+                width,
+                elasticity,
+                tropism,
+                prop_mappings,
+                prop_scale,
+                mesh_resolution,
+                ..
+            } = &kind
+            else {
+                continue;
+            };
+            let built = build_lsystem_geometry(
+                source_code,
+                finalization_code,
+                *iterations,
+                *seed,
+                *angle,
+                *step,
+                *width,
+                *elasticity,
+                *tropism,
+                *mesh_resolution,
+                prop_mappings,
+                *prop_scale,
+                entry.slug(),
+            )
+            .expect("builds");
+            // A plant that is all branching and hardly any wood costs what
+            // growing it does, which is more than its triangles.
+            let cost = whole_cost(&kind).expect("builds");
+            let drawn = triangles(&built);
+            assert!(cost >= drawn, "{}: {cost} for {drawn}", entry.slug());
+            counted += 1;
+            exact += usize::from(cost == drawn);
+        }
+        assert!(counted >= 5, "the premise: L-systems in the Catalogue");
+        assert!(2 * exact > counted, "{exact} of {counted} to the triangle");
+    }
+
+    /// Fewer sides first, then fewer steps of growth, and last a plain box;
+    /// what comes out always fits (#2069).
+    #[test]
+    fn a_grammar_too_heavy_loses_sides_then_steps_and_is_a_box_at_last() {
+        // Seven steps, 32 sides: 1,093 pieces or so.
+        let whole = fitted(HOSTILE, 7, 32, Cost::MAX);
+        let cost = whole.paid.cost;
+        assert_eq!(whole.paid.reduced, None);
+
+        assert_eq!(fitted(HOSTILE, 7, 32, cost).paid.reduced, None, "it fits");
+
+        let sides = fitted(HOSTILE, 7, 32, cost / 2);
+        assert!(
+            matches!(
+                sides.paid.reduced,
+                Some(Reduced::Sides {
+                    sides: 15..=16,
+                    of: 32
+                })
+            ),
+            "{:?}",
+            sides.paid
+        );
+        let steps = fitted(HOSTILE, 7, 32, cost / 40);
+        assert!(
+            matches!(
+                steps.paid.reduced,
+                Some(Reduced::Steps {
+                    steps: 3..=6,
+                    of: 7,
+                    ..
+                })
+            ),
+            "{:?}",
+            steps.paid
+        );
+        // Never less than one long branch.
+        let long = format!("omega: {}", "F ".repeat(500));
+        let boxed = fitted(&long, 0, 32, 1000);
+        assert_eq!(boxed.paid.reduced, Some(Reduced::StandIn));
+        assert!(boxed.skeleton.is_none());
+        for made in [&sides, &steps, &boxed] {
+            assert!(made.paid.cost <= made.paid.given, "{:?}", made.paid);
+        }
+        let (skeleton, with) = steps.skeleton.as_ref().expect("a plant");
+        let drawn = mesh_skeleton(skeleton, *with, &HashMap::new(), Fp(0.1));
+        assert!(triangles(&drawn) <= cost / 40);
+        assert_eq!(triangles(&stand_in_box(Fp(0.01), Fp(0.01))), STAND_IN_UNITS);
+    }
+
+    /// The record that stopped a client for over a minute costs a body no
+    /// more than its budget, at any number of steps the sanitiser lets by -
+    /// and so does one that grows without drawing anything (#2069).
+    #[test]
+    fn no_grammar_costs_more_than_it_may() {
+        let budget = crate::world_builder::grammar_budget::BODY_BUDGET;
+        for source in [
+            HOSTILE,
+            "omega: A\na1: A -> A A A A A A A A",
+            "omega: F\na1: F -> F F F F F F F F F F F F F F F F",
+        ] {
+            for iterations in [9, 11, 12] {
+                let made = fitted(source, iterations, 32, budget);
+                assert!(made.paid.cost <= budget, "{source}: {:?}", made.paid);
+                assert!(made.paid.reduced.is_some(), "{source}: {:?}", made.paid);
+                if let Some((skeleton, sides)) = &made.skeleton {
+                    let drawn = tube_pieces(skeleton) * 2 * u64::from(*sides);
+                    assert!(drawn <= budget, "{source}: {drawn} triangles");
+                }
+            }
+        }
+    }
+
+    /// What a triangle and a symbol take, which the budgets are weighed by.
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    fn what_growing_and_meshing_take() {
+        let clock = std::time::Instant::now;
+        for (name, source, iterations) in [
+            ("branching", HOSTILE, 9),
+            ("grows only", "omega: A\na1: A -> A A A A", 9),
+        ] {
+            let start = clock();
+            let made = fitted(source, iterations, 32, Cost::MAX);
+            let grown = start.elapsed();
+            let Some((skeleton, sides)) = made.skeleton else {
+                panic!("whole");
+            };
+            let start = clock();
+            let drawn = triangles(&mesh_skeleton(&skeleton, sides, &HashMap::new(), Fp(0.1)));
+            println!(
+                "{name}: grown in {grown:?}, {drawn} triangles meshed in {:?}, {:?}",
+                start.elapsed(),
+                made.paid
+            );
+        }
+        for iterations in [11, 12] {
+            let budget = crate::world_builder::grammar_budget::BODY_BUDGET;
+            let start = clock();
+            let made = fitted(HOSTILE, iterations, 32, budget);
+            let fit = start.elapsed();
+            if let Some((skeleton, sides)) = &made.skeleton {
+                mesh_skeleton(skeleton, *sides, &HashMap::new(), Fp(0.1));
+            }
+            println!(
+                "{iterations} steps within {budget}: fitted in {fit:?}, all in {:?}, {:?}",
+                start.elapsed(),
+                made.paid
+            );
+        }
     }
 }

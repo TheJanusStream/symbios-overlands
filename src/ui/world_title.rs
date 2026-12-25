@@ -72,10 +72,20 @@ fn title_opacity(elapsed: f64) -> Option<f32> {
     Some(up.min(down) as f32)
 }
 
+/// The name the world of `did` goes by: the one its record carries, else the
+/// one the door lists it under, else none. Pure.
+pub fn given_name<'a>(carried: Option<&'a str>, did: &str) -> Option<&'a str> {
+    carried
+        .filter(|name| !name.is_empty())
+        .or_else(|| crate::ui::login::door_name(did))
+}
+
 /// The world's name and banner, over whose world it is, for a few seconds
-/// after the player arrives in a world that has a name: on entering it, and
-/// on every travel into another. Not during the travel's veil, and not over
-/// a world without a name.
+/// after the player arrives in a world: on entering it, and on every travel
+/// into another. A world that carries no name of its own stands under the
+/// name the door offered it by ([`given_name`]), or, with neither, under
+/// whose it is: the first thing a visitor reads is where they are (#2075).
+/// Not during the travel's veil.
 #[allow(clippy::too_many_arguments)]
 pub fn world_title_ui(
     mut contexts: EguiContexts,
@@ -110,13 +120,10 @@ pub fn world_title_ui(
     let Some(opacity) = title_opacity(now - at) else {
         return;
     };
-    let Some(identity) = record
+    let identity = record
         .as_deref()
-        .and_then(|record| record.0.identity.as_ref())
-        .filter(|identity| !identity.name.is_empty())
-    else {
-        return;
-    };
+        .and_then(|record| record.0.identity.as_ref());
+    let name = given_name(identity.map(|identity| identity.name.as_str()), &room.0);
     let Ok(ctx) = contexts.ctx_mut() else {
         return;
     };
@@ -137,11 +144,21 @@ pub fn world_title_ui(
             ui.set_opacity(opacity);
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    banner_picture(ui, Some(&identity.banner), TITLE_BANNER_W);
-                    ui.add_space(6.0);
+                    if let Some(identity) = identity {
+                        banner_picture(ui, Some(&identity.banner), TITLE_BANNER_W);
+                        ui.add_space(6.0);
+                    }
                     ui.vertical(|ui| {
-                        ui.label(egui::RichText::new(&identity.name).size(24.0).strong());
-                        ui.label(egui::RichText::new(whose).color(theme.text_weak));
+                        let big = |text: &str| egui::RichText::new(text).size(24.0).strong();
+                        match name {
+                            Some(name) => {
+                                ui.label(big(name));
+                                ui.label(egui::RichText::new(whose).color(theme.text_weak));
+                            }
+                            None => {
+                                ui.label(big(&whose));
+                            }
+                        }
                     });
                 });
             });
@@ -151,6 +168,17 @@ pub fn world_title_ui(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A visitor always reads where they are (#2075): the world's own name,
+    /// else the door's, and a world with neither says whose it is.
+    #[test]
+    fn a_world_goes_by_its_own_name_then_the_doors() {
+        let ashmere = "did:plc:dwhgmzz27dllc3k2nmlznv3n";
+        assert_eq!(given_name(Some("Mere"), ashmere), Some("Mere"));
+        assert_eq!(given_name(Some(""), ashmere), Some("Ashmere"));
+        assert_eq!(given_name(None, ashmere), Some("Ashmere"));
+        assert_eq!(given_name(None, "did:plc:nobody"), None);
+    }
 
     #[test]
     fn the_title_comes_up_holds_and_fades() {

@@ -68,16 +68,6 @@ impl<K: Eq + Hash, V: Clone> GeneratorCache<K, V> {
         self.entries.insert(key, CachedBuild { fingerprint, value });
     }
 
-    /// Evict `key` - used when a rebuild fails, so a later edit that fixes
-    /// the config triggers a fresh build instead of reusing stale output.
-    pub(super) fn remove<Q>(&mut self, key: &Q)
-    where
-        K: std::borrow::Borrow<Q>,
-        Q: Eq + Hash + ?Sized,
-    {
-        self.entries.remove(key);
-    }
-
     /// Drop every cached entry (and the handles it pins). Called on logout
     /// so one session's builds don't outlive it (#625).
     pub fn clear(&mut self) {

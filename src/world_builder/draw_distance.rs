@@ -816,6 +816,7 @@ mod ecs_tests {
                     avoid_water_clearance: Fp(0.0),
                     seed: None,
                     params: Default::default(),
+                    size: Default::default(),
                 },
                 Placement::Grid {
                     generator_ref: "tuft".to_string(),

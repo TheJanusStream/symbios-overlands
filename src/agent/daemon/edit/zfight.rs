@@ -2780,6 +2780,7 @@ mod tests {
             avoid_water_clearance: Fp(0.0),
             seed,
             params: Default::default(),
+            size: Default::default(),
         }
     }
 

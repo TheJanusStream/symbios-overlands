@@ -176,6 +176,8 @@ pub(super) fn register(
         .add_plugins(crate::editor_gizmo::EditorGizmoPlugin)
         // The Catalogue's picture of the selected entry.
         .add_plugins(crate::item_preview::ItemPreviewPlugin)
+        // And its small ones, a shelf at a time (#2081).
+        .add_plugins(ui::shelf_pictures::ShelfPicturesPlugin)
         // The collider tree a drop and the scene pick find the ground with.
         .add_plugins(crate::player::GamePhysics)
         .insert_resource(EditorHost)
@@ -197,8 +199,6 @@ pub(super) fn register(
             world_editor: !avatar_editor,
             avatar: avatar_editor,
             controls: false,
-            controls_seen: true,
-            owner_hint_seen: true,
             ..default()
         })
         // What the surfaces below read, as `lib.rs::run` registers it.

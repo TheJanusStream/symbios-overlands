@@ -41,6 +41,10 @@
 //! minute of its day ([`HOUR_STEP`]) - a quarter degree of the sun's arc,
 //! each drawing a rebuild of the sky light's maps.
 //!
+//! Somebody who meets nobody - a guest, or the first look at a land nobody
+//! has saved - starts in good light instead ([`visit`], #2075); whoever can
+//! meet others sees the common hour.
+//!
 //! [`EXTINCTION`]: crate::config::lighting::time_of_day::EXTINCTION
 //! [`HOUR_STEP`]: crate::config::lighting::time_of_day::HOUR_STEP
 //! [`MOON_SHARE`]: crate::config::lighting::time_of_day::MOON_SHARE
@@ -51,6 +55,8 @@ use bevy::prelude::*;
 
 use crate::config::lighting::time_of_day as cfg;
 use crate::pds::{Environment, Fp, Fp3, Fp4, TimeOfDay};
+
+pub mod visit;
 
 /// The hour (0 to 24) room time `time` stands at `unix_secs` seconds after
 /// 1970 began, UTC: its own hour if it stands still, and if its day turns,

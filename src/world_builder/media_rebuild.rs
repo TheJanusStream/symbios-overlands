@@ -1073,6 +1073,7 @@ mod tests {
             avoid_water_clearance: crate::pds::Fp(0.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         }
     }
 

@@ -143,7 +143,8 @@ impl Footing {
 ///
 /// A seeded structure is marked by `avoid_water` - the opt-in the
 /// settlement and lot derivers set - and carries its footprint in
-/// `avoid_water_clearance`, scaled by the placement's own scale so a 1.2×
+/// `avoid_water_clearance`, times the size it is drawn at (#2080) and
+/// scaled by the placement's own scale so a 1.2×
 /// landmark measures a 1.2× disc. Everything else (scatter bounds, grid
 /// anchors, hand-placed props) resolves at a point.
 pub fn snap_footing(placement: &crate::pds::Placement) -> Option<Footing> {
@@ -153,11 +154,12 @@ pub fn snap_footing(placement: &crate::pds::Placement) -> Option<Footing> {
             transform,
             avoid_water,
             avoid_water_clearance,
+            size,
             ..
         } => footing_of(
             generator_ref,
             *avoid_water,
-            avoid_water_clearance.0,
+            avoid_water_clearance.0 * size.0,
             transform.scale.0[0],
         ),
         _ => None,
@@ -923,6 +925,7 @@ mod tests {
             avoid_water_clearance: Fp(8.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         };
         assert_eq!(snap_footing(&seeded), Some(Footing::building(8.0)));
 
@@ -938,6 +941,7 @@ mod tests {
             avoid_water_clearance: Fp(8.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         };
         assert_eq!(snap_footing(&scaled), Some(Footing::building(12.0)));
 
@@ -950,6 +954,7 @@ mod tests {
             avoid_water_clearance: Fp(8.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         };
         assert_eq!(snap_footing(&hand), None);
     }

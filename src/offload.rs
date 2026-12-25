@@ -92,6 +92,22 @@ pub fn offload(job: GenJob) -> Task<GenResult> {
     })
 }
 
+/// How long a worker may take over `job` before it is given up (#2069).
+///
+/// Far past what any of them needs on a slow machine - a body is about a
+/// second, the heaviest texture and the longest sound a few - because the
+/// limit is for a worker that will never answer. The ground gets longest:
+/// without it there is no world. A native job has no limit: it cannot hang on
+/// a file that did not load, a thread cannot be stopped from outside, and
+/// what a record may ask of it is capped where the record is read.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub(crate) fn time_limit(job: &GenJob) -> std::time::Duration {
+    std::time::Duration::from_secs(match job {
+        GenJob::Heightmap(_) => 120,
+        GenJob::AudioBake(_) | GenJob::TextureBake { .. } | GenJob::AvatarBuild { .. } => 60,
+    })
+}
+
 #[cfg(target_arch = "wasm32")]
 mod worker;
 

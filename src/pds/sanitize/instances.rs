@@ -59,7 +59,10 @@ pub(crate) fn sanitize_placements(placements: &mut [Placement]) {
     let mut room_copies = 0usize;
     for placement in placements.iter_mut() {
         match placement {
-            Placement::Absolute { params, .. } => params.sanitize(),
+            Placement::Absolute { params, size, .. } => {
+                params.sanitize();
+                *size = size.bounded();
+            }
             Placement::Instances {
                 transform,
                 solid,

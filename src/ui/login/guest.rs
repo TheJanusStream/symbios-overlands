@@ -81,11 +81,11 @@ pub(crate) const SIGN_IN_UNDER_WAY: &str =
 /// means "your own world", and a visit without an account has no world of
 /// its own.
 pub(crate) const NO_DESTINATION: &str =
-    "Type whose world to visit in Destination above - an @handle like alice.bsky.social.";
+    "Under More, type whose world to go to - an @handle like alice.bsky.social.";
 
 /// Why a press of the door started nothing on a Destination it cannot read,
 /// or a DID that is not written as one.
-pub(crate) const NOT_A_DESTINATION: &str = "Destination above is not a world to visit - type an \
+pub(crate) const NOT_A_DESTINATION: &str = "What is typed under More is not a world to visit - type an \
      @handle like alice.bsky.social, or a did:… identifier.";
 
 /// The line the card shows while the preflight runs.
@@ -161,11 +161,15 @@ pub fn card_buttons(link_name: Option<&str>, link_signs_in: bool) -> [(CardActio
             (CardAction::SignIn, String::from(SIGN_IN_TO_ENTER)),
         ],
         None => [
-            (CardAction::SignIn, String::from("Enter the Overlands")),
+            (CardAction::SignIn, String::from(SIGN_IN_FOR_LAND)),
             (CardAction::Visit, String::from(VISIT_WITHOUT_SIGNING_IN)),
         ],
     }
 }
+
+/// The sign-in's button wherever no link is involved (#2077): what signing
+/// in brings, for somebody who does not know.
+pub(crate) const SIGN_IN_FOR_LAND: &str = "Sign in to have your own land";
 
 /// The plain form's door (#1969). The worlds to visit show exactly where it
 /// does ([`super::worlds::worlds_section`], #1984).
@@ -190,11 +194,12 @@ pub(crate) const SUSPENDED_LINE: &str = "The account that owns this world has be
 /// says it could not be checked. Written for a visitor who is not signed in
 /// (#1971, from A4's review): their own world is reached only by signing
 /// in, and the card may well lead with the visit, so it says both halves.
-pub(crate) const FRAME_NOTE: &str = "A link chose this destination. Change the field below to go somewhere else, or clear it and sign in to go to your own world.";
+pub(crate) const FRAME_NOTE: &str = "A link chose this destination. To go somewhere else, or to your own land, change it under More.";
 
 /// The frame's second line under a refusal (#1977): the destination is not
 /// one the card describes, so only the way elsewhere stays.
-pub(crate) const FRAME_NOTE_CLOSED: &str = "Clear the field below to go to your own world instead.";
+pub(crate) const FRAME_NOTE_CLOSED: &str =
+    "To go to your own land instead, clear the destination under More.";
 
 /// What a guest's sign-in card says while its field still names the world
 /// the guest signed in from (#1971), when the guest's spot is remembered.
@@ -207,6 +212,11 @@ pub(crate) const SIGN_IN_RETURN_SPOT: &str = "Signing in brings you back to wher
 pub(crate) const SIGN_IN_RETURN_WORLD: &str =
     "Signing in brings you back to the world you were visiting.";
 
+/// The same card's line after "Get your own land" (#2078), while its field is
+/// blank: what happens next, and that nothing was lost by leaving.
+pub(crate) const SIGN_IN_OWN_LAND: &str =
+    "Signing in takes you to a land of your own. You can come back to visit any time.";
+
 /// Whether "Continue as" on a guest's sign-in card lets the guest's spot go
 /// first (#1971): a guest's sign-in stands and the field no longer names its
 /// world, by the test the note and [`entry_pose`] go by. The restored session
@@ -217,12 +227,21 @@ pub(crate) const SIGN_IN_RETURN_WORLD: &str =
 /// session to offer), so the native build does not call it.
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub fn continue_drops_sign_in(sign_in: Option<&crate::guest::GuestSignIn>, field: &str) -> bool {
-    sign_in.is_some_and(|s| !same_destination(field, &s.room_did))
+    sign_in.is_some_and(|s| {
+        if s.own_land {
+            !field.trim().is_empty()
+        } else {
+            !same_destination(field, &s.room_did)
+        }
+    })
 }
 
 /// The guest's sign-in card's note (#1971), or `None` once the field names
 /// another world - by the same test [`entry_pose`] carries the spot by.
 pub fn sign_in_note(sign_in: &crate::guest::GuestSignIn, field: &str) -> Option<&'static str> {
+    if sign_in.own_land {
+        return field.trim().is_empty().then_some(SIGN_IN_OWN_LAND);
+    }
     if !same_destination(field, &sign_in.room_did) {
         return None;
     }
@@ -322,7 +341,7 @@ pub fn lead_text(lead: &CardLead, name: &str, resolving: bool) -> String {
     }
 }
 
-/// What Enter presses (#848, #1969): from an Advanced field - the account
+/// What Enter presses (#848, #1969): from a field under More - the account
 /// server or the relay, which only a sign-in reads - always the sign-in;
 /// from the Destination field, the card's primary, whichever it is.
 pub fn enter_presses(
@@ -515,6 +534,13 @@ pub fn poll_guest_begin_task(
             label.check = super::entry::OwnerCheck::Answered(said);
             if said.is_err() {
                 label.state = super::entry::LabelState::Unnamed;
+            } else if let Ok(admitted) = &result
+                && !key.starts_with("did:")
+            {
+                // A link that named a handle: from here on the world is known
+                // by its account, and keeps the name the card showed.
+                label.did = admitted.room_did.clone();
+                label.state = super::entry::LabelState::Named(key);
             }
         }
         match result {
@@ -618,7 +644,7 @@ mod tests {
         assert!(!card_idle(false, true, false));
     }
 
-    /// **Enter from an Advanced field always signs in** (#1969, L4): the
+    /// **Enter from a field under More always signs in** (#1969, L4): the
     /// account server and the relay are read only by a sign-in, so typing
     /// one and pressing Enter must not start a visit, even on a link's card
     /// where the visit leads. From the Destination field Enter presses the
@@ -756,7 +782,7 @@ mod tests {
         assert_eq!(
             card_buttons(None, false),
             [
-                (CardAction::SignIn, "Enter the Overlands".into()),
+                (CardAction::SignIn, SIGN_IN_FOR_LAND.into()),
                 (CardAction::Visit, "Visit without signing in".into()),
             ]
         );
@@ -826,7 +852,7 @@ mod tests {
             let (lead, _) = link_card(OwnerCheck::Answered(Err(refused)), name, false);
             assert_eq!(
                 frame_note(&lead),
-                "Clear the field below to go to your own world instead.",
+                "To go to your own land instead, clear the destination under More.",
                 "{refused:?}"
             );
         }
@@ -838,7 +864,7 @@ mod tests {
             let (lead, _) = link_card(open, name, false);
             assert_eq!(
                 frame_note(&lead),
-                "A link chose this destination. Change the field below to go somewhere else, or clear it and sign in to go to your own world.",
+                "A link chose this destination. To go somewhere else, or to your own land, change it under More.",
                 "{open:?}"
             );
         }
@@ -953,6 +979,7 @@ mod tests {
             room_did: "did:plc:host".into(),
             pos: Some(guest_pos),
             yaw_deg: Some(-30.0),
+            own_land: false,
             best_times: crate::play::best::BestTimes::default(),
         };
         let here = (Some(guest_pos), Some(-30.0));
@@ -1233,6 +1260,32 @@ mod tests {
             );
             assert_eq!(app.world().resource::<LoginError>().0, Some(sentence));
         }
+    }
+
+    /// A link that named a handle: its world keeps that name under the
+    /// account the handle led to, for the loading screen.
+    #[test]
+    fn a_handle_links_name_goes_with_the_visit() {
+        use super::super::entry::{DestinationLabel, LabelState, OwnerCheck};
+        let room = "did:plc:abcdefghijklmnopqrstuvwx";
+        let mut app = poll_app();
+        app.insert_resource(DestinationLabel {
+            did: "alice.bsky.social".into(),
+            state: LabelState::Unnamed,
+            check: OwnerCheck::Answered(Ok(())),
+        });
+        spawn_finished_with(
+            &mut app,
+            Ok(GuestAdmitted {
+                room_did: room.into(),
+                spawn_pos: None,
+                spawn_yaw_deg: None,
+            }),
+            Some(("alice.bsky.social".into(), Ok(()))),
+        );
+        app.update();
+        let label = app.world().resource::<DestinationLabel>();
+        assert_eq!(label.open_name(room).as_deref(), Some("@alice.bsky.social"));
     }
 
     /// A preflight still running when the sign-in screen goes is dropped,

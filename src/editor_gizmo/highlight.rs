@@ -51,6 +51,7 @@ pub(super) fn draw_selection_highlight(
     room_state: Res<RoomEditorState>,
     avatar_state: Res<AvatarEditorState>,
     blob_ctx: Res<BlobEditContext>,
+    hold: Res<super::hold::Hold>,
     prim_query: Query<(
         Entity,
         &PrimMarker,
@@ -116,7 +117,12 @@ pub(super) fn draw_selection_highlight(
     // Mirror the sync gate exactly, ownership included (#1237 f142): the
     // room gizmo - and therefore its highlight - exists only while the
     // World-editor window is open on a room the user owns.
-    if active == ActiveTarget::Room && !access.can_edit_room() {
+    // The exception is the gizmo's own: a whole thing held with the window
+    // closed (#2080).
+    if active == ActiveTarget::Room
+        && (hold.busy
+            || !super::hold::may_hold(access.can_edit_room(), access.owns_room(), &room_state))
+    {
         active = ActiveTarget::None;
     }
 

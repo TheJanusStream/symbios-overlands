@@ -74,6 +74,7 @@ pub fn settings_ui(
     // `ResMut` would mark UiPanels changed every frame, starving the
     // prefs save debounce - local copy in, write back only on close.
     let mut open = panels.settings;
+    let mut open_diagnostics = false;
     // Guarded-dirty (#879) for the wireframe toggle too (#1274 f177): a
     // `&mut` through the `ResMut` marks `WireframeConfig` changed on every
     // frame the window is open, and Bevy re-runs `wireframe_config_changed`
@@ -566,11 +567,27 @@ pub fn settings_ui(
                     );
                 }
 
+                // The way to Diagnostics for a guest, whose bar has no toggle
+                // for it (#2078), and one more for everybody.
+                ui.add_space(8.0);
+                ui.separator();
+                ui.strong("Something is not right?");
+                if ui
+                    .button("Open Diagnostics")
+                    .on_hover_text("How the app is doing here: numbers, and a log to send along")
+                    .clicked()
+                {
+                    open_diagnostics = true;
+                }
+
                 if dirty {
                     settings.set_changed();
                 }
             });
         });
+    if open_diagnostics && !panels.diagnostics {
+        panels.diagnostics = true;
+    }
     if let Some(response) = response.as_ref() {
         chrome.remember(
             crate::ui::layout::UiWindow::Settings,

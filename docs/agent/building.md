@@ -38,6 +38,11 @@ live ceiling, as a `room set` does; a tree that alone would be a record past
 what a save can write (900 KiB) is refused. Placed from the world while the
 inventory holds a different tree by that name, it adds `inventory_differs`.
 
+A placement can be bigger or smaller than its item: `A room set
+/placements/N/size 15000` draws that one at 1.5 times, colliders and all
+([region.md](region.md) has the details). `A placements` shows `size`
+where it is not 1.
+
 Many catalogue pieces at once are a script's job: `render --catalogue <slug>
 --dump` prints exactly the generator `A place` writes, so a script can set
 it in `/generators` once and write an absolute placement per piece (a yaw
@@ -857,7 +862,9 @@ composed into a copy of the record and seen from where visitors stand
 - **Building for a beast** (the Cat Cottage, session 1000): build to the
   body's measured limits, not to a person's. Catoid's cat (live, 2026-10-31)
   passed a 0.6 m gap, climbed 29 degrees and stopped at 37, and was stopped
-  by a 10 cm ledge (4 cm is about its limit); no body climbs a stair. So the
+  by a 10 cm ledge; since #2036 (after 0.8.0) it climbs 42 degrees and steps
+  up about 0.3 m, a person 0.4 m, and both walk a stair
+  ([moving.md](moving.md)). So the
   cottage's doors are 0.62 m or wider, its floors 0.88 m apart are joined by
   22 degree ramps, and nothing a cat walks over rises more than 2 cm: each
   ramp's top starts a centimetre under the floor it leaves and ends a

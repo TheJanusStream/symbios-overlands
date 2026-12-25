@@ -1,4 +1,4 @@
-//! In-game UI shell: the top toolbar and the first-run controls hint.
+//! In-game UI shell: the top toolbar and the Controls sheet.
 //!
 //! Before this existed every panel was a floating egui window that
 //! spawned collapsed somewhere over the viewport - discoverable only by
@@ -9,16 +9,16 @@
 //! its flag via `egui::Window::open`, which also gives every window a
 //! native close button that writes the flag back.
 //!
-//! The controls hint covers the other half of the discoverability gap:
-//! a first-time visitor landing from a shared link is never told the
-//! movement keys. It pops once per session on `InGame` entry and can be
-//! re-opened any time from the toolbar's "Controls" button.
+//! The Controls sheet lists every key. It opens when it is asked for - the
+//! bar's "Controls" button or `?` - and never by itself: until #2075 it
+//! stood over a visitor's first sight of a world. What a visitor needs in
+//! the first minute comes one small line at a time (`ui::arrival`).
 //!
-//! For a guest (#1968) the bar keeps its shape and says what a visit
-//! without an account can do: [`panel_refusal`] is the one policy every way
-//! a panel opens asks, so the account panels are disabled toggles carrying
-//! their reasons, and the guest chip stands where the account chip and the
-//! connection chip stand for an account.
+//! A guest (#1968) has a bar of their own (#2078), made from the same list
+//! ([`BAR`]): the world's name and whose it is, other places, the sound, the
+//! keys and the way to a land of one's own. The panels that take an account
+//! are not on it; [`panel_refusal`] is still the one policy every other way
+//! a panel opens asks.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -37,7 +37,7 @@ use crate::ui::unsaved_guard::{GuardedAction, UnsavedGuard};
 /// so the next session reopens the same panels. Serde: `#[serde(default)]`
 /// fills bools missing from an older prefs file with these defaults, so
 /// the struct can grow without breaking saved state.
-#[derive(Resource, Clone, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Resource, Clone, Default, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct UiPanels {
     pub chat: bool,
@@ -49,40 +49,12 @@ pub struct UiPanels {
     pub diagnostics: bool,
     /// The Settings window (#857): theme picker + client toggles.
     pub settings: bool,
-    /// The controls overlay. Defaults to open - this is the first-run
-    /// hint - and is re-openable from the toolbar.
+    /// The Controls sheet. Closed until it is asked for (#2075). Under a
+    /// name of its own in the saved prefs: until then the sheet opened
+    /// itself, so an older slot's `controls: true` is as likely the app's
+    /// doing as the person's, and would put it over their arrival again.
+    #[serde(rename = "controls_sheet")]
     pub controls: bool,
-    /// True once the Controls sheet has been dismissed at least once by
-    /// this account on this machine (#834, #1407). While false - a true
-    /// first run - the sheet is center-anchored so a brand-new visitor
-    /// cannot miss it; ever after it is a normal draggable window near the
-    /// right edge.
-    pub controls_seen: bool,
-    /// True once the owner-gestures callout has fired (#851): the first
-    /// `InGame` arrival in a world the player OWNS re-opens the Controls
-    /// sheet so its "You own this world" section (right-click menu,
-    /// Shift-copy, Esc) is actually seen. Persisted like the rest of the
-    /// struct so it happens once per account on a machine (#1407), not
-    /// once per session.
-    pub owner_hint_seen: bool,
-}
-
-impl Default for UiPanels {
-    fn default() -> Self {
-        Self {
-            chat: false,
-            people: false,
-            avatar: false,
-            world_editor: false,
-            inventory: false,
-            catalogue: false,
-            diagnostics: false,
-            settings: false,
-            controls: true,
-            controls_seen: false,
-            owner_hint_seen: false,
-        }
-    }
 }
 
 /// Why `panel` will not open, or `None` when it may (#1968): the one policy
@@ -196,8 +168,12 @@ impl RoomEditAccess<'_> {
     /// The exact gate the editor window itself renders under, and the one
     /// `pick_on_scene_click` uses to decide whether a click may select.
     pub fn can_edit_room(&self) -> bool {
-        self.panels.world_editor
-            && owns_current_room(self.session.as_deref(), self.current_room.as_deref())
+        self.panels.world_editor && self.owns_room()
+    }
+
+    /// This is the owner's own room, whatever window is open (#2080).
+    pub fn owns_room(&self) -> bool {
+        owns_current_room(self.session.as_deref(), self.current_room.as_deref())
     }
 }
 
@@ -247,36 +223,17 @@ fn toggle_with_badge(
     false
 }
 
-/// A panel toggle for a panel [`panel_refusal`] refuses (#1968): drawn,
-/// never selected, disabled, with the refusal as its reason - the way the
-/// World Editor has met a visitor since #851, so the toolbar keeps its shape
-/// and a guest hovering a closed door learns why it is closed. `min_width`
-/// keeps a badged toggle's reserved width.
-fn refused_toggle(
-    ui: &mut egui::Ui,
-    label: impl Into<egui::WidgetText>,
-    min_width: f32,
-    why: &str,
-) {
-    ui.add_enabled(
-        false,
-        egui::Button::selectable(false, label).min_size(egui::vec2(min_width, 0.0)),
-    )
-    .on_disabled_hover_text(why);
+/// A toggle that is drawn but closed, with `why` as its hover: the World
+/// Editor for somebody away from home (#851).
+fn refused_toggle(ui: &mut egui::Ui, label: impl Into<egui::WidgetText>, why: &str) {
+    ui.add_enabled(false, egui::Button::selectable(false, label))
+        .on_disabled_hover_text(why);
 }
 
 /// The People toggle's label: everyone in the world, self included -
-/// matching the People window's own "In room (N)" header.
-///
-/// A guest's reads plain "People" (#1968): a guest meets nobody, so has no
-/// way to know who else is here, and the disabled toggle's own reason says
-/// so - a count beside it would claim a headcount the guest cannot have.
-/// The guest's toggle still reserves [`PEOPLE_TOGGLE_WIDTH`], so the bar's
-/// measuring, which counts that width, stays true for a guest too.
-fn people_label(peers: usize, signed_in: bool, guest: bool) -> String {
-    if guest {
-        return String::from("People");
-    }
+/// matching the People window's own "In room (N)" header. A guest, who meets
+/// nobody, has no such toggle.
+fn people_label(peers: usize, signed_in: bool) -> String {
     format!("People ({})", badge_count(peers + usize::from(signed_in)))
 }
 
@@ -315,38 +272,42 @@ fn account_chip_label(handle: &str) -> String {
     format!("@{head}…")
 }
 
-/// The guest chip's label (#1968), in the account chip's place: the word
-/// "Guest" (owner decision 9), and once the world's owner is known, whose
-/// world the guest is standing in - an account's chip names who they are,
-/// and a guest's identity is the visit, so the visit's place is what the
-/// corner can usefully say.
-///
-/// `owner` is [`travel_label`](crate::network::presence::travel_label)'s
-/// answer: an `@handle` when verified, else an elided identifier, which the
-/// chip leaves to the menu's world line - a corner chip reading "Guest at
-/// did:plc:x7q…" says nothing a guest can use. Elided like the account
-/// chip, at the same bound, because [`trailing_needed`] measures this string
-/// and an unbounded handle would push Controls and Settings off the bar
-/// (#1261 f235).
-fn guest_chip_label(owner: Option<&str>) -> String {
-    const BARE: &str = "Guest";
-    const PREFIX: &str = "Guest at @";
-    let Some(handle) = owner
+/// Longest world's name the guest's bar prints before it elides.
+const PLACE_NAME_MAX_CHARS: usize = 24;
+
+/// What a guest's bar opens with (#2078): the world's name, and whose it is.
+/// `name` is [`given_name`](crate::ui::world_title::given_name)'s answer and
+/// `owner` is [`travel_label`](crate::network::presence::travel_label)'s: an
+/// `@handle` when verified, else an elided identifier, which the bar leaves
+/// to the menu's world line. A handle keeps the part that names a person, as
+/// the account chip keeps it. Both are cut to a length, because the bar is
+/// measured by them (#1261 f235).
+fn place_label(name: Option<&str>, owner: Option<&str>) -> (String, Option<String>) {
+    let person = owner
         .and_then(|owner| owner.strip_prefix('@'))
-        .filter(|handle| !handle.is_empty())
-    else {
-        return BARE.to_owned();
-    };
-    // What is left of the account chip's bound beside the prefix. Over it,
-    // the handle keeps its first label - the part that names a person, as
-    // `account_chip_label` keeps it - and says it was cut.
-    let room = HANDLE_CHIP_MAX_CHARS - PREFIX.len();
-    if handle.chars().count() <= room {
-        return format!("{PREFIX}{handle}");
+        .and_then(|handle| handle.split('.').next())
+        .filter(|head| !head.is_empty())
+        .map(|head| cut_to(head, HANDLE_CHIP_MAX_CHARS));
+    match (name, person) {
+        (Some(name), person) => (
+            cut_to(name, PLACE_NAME_MAX_CHARS),
+            person.map(|person| format!("by @{person}")),
+        ),
+        (None, Some(person)) => (format!("@{person}'s world"), None),
+        (None, None) => (NAMELESS_PLACE.to_owned(), None),
     }
-    let head = handle.split('.').next().unwrap_or(handle);
-    let head: String = head.chars().take(room - 1).collect();
-    format!("{PREFIX}{head}…")
+}
+
+/// A world with neither a name nor a verified owner, on a guest's bar.
+const NAMELESS_PLACE: &str = "This world";
+
+/// `text` at no more than `max` characters, the last one saying it was cut.
+fn cut_to(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let head: String = text.chars().take(max - 1).collect();
+    format!("{}…", head.trim_end())
 }
 
 /// Width a text button will occupy, MEASURED - the galley plus the
@@ -364,12 +325,134 @@ fn button_width(ui: &egui::Ui, text: &str) -> f32 {
     galley.size().x + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x
 }
 
-/// The four controls that fold into the `…` menu when the bar runs out
-/// of room, in the order they are drawn right-to-left. Named once so the
-/// measurement and the render cannot drift -
-/// `every_measured_label_is_a_label_this_file_draws` is what holds them
-/// together.
-const TRAILING_LABELS: [&str; 4] = ["🔊 Mute", "Diagnostics", "Settings", "Controls"];
+/// One thing on the bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BarItem {
+    Wordmark,
+    /// The world's name and whose it is, with the guest's menu.
+    Place,
+    Chat,
+    People,
+    Avatar,
+    Inventory,
+    Catalogue,
+    WorldEditor,
+    /// The worlds of the sign-in screen's list ([`crate::ui::places`]).
+    Places,
+    Sound,
+    Controls,
+    /// Settings by its name.
+    Settings,
+    /// Settings behind a small wheel: a visitor has other things to do.
+    SettingsWheel,
+    Diagnostics,
+    /// The dot that says a session has gone wrong.
+    Anomalies,
+    /// Shown while the world is drawn in wire.
+    Wireframe,
+    /// The way from a visit to a land of one's own.
+    OwnLand,
+    Account,
+    Link,
+}
+
+/// Where a thing on the bar stands: from the left edge, or from the right
+/// one, first item outermost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    Left,
+    Right,
+}
+
+/// Whose bar a thing is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum For {
+    Guest,
+    Account,
+}
+
+/// The bar (#2078): what is on it, for whom, and where - a guest's and an
+/// account's from one list, so that neither is a pile of exceptions to the
+/// other. A guest's used to be the account's with six of its toggles greyed;
+/// now it has the few things a visitor can use. A row that `folds` goes into
+/// the `…` menu when the bar has no room for it (#1261 f235).
+struct BarRow {
+    item: BarItem,
+    whose: For,
+    side: Side,
+    folds: bool,
+}
+
+const fn row(item: BarItem, whose: For, side: Side, folds: bool) -> BarRow {
+    BarRow {
+        item,
+        whose,
+        side,
+        folds,
+    }
+}
+
+const BAR: &[BarRow] = &[
+    row(BarItem::Place, For::Guest, Side::Left, false),
+    row(BarItem::Places, For::Guest, Side::Left, true),
+    row(BarItem::Sound, For::Guest, Side::Left, true),
+    row(BarItem::Controls, For::Guest, Side::Left, true),
+    row(BarItem::SettingsWheel, For::Guest, Side::Right, true),
+    row(BarItem::OwnLand, For::Guest, Side::Right, false),
+    row(BarItem::Wireframe, For::Guest, Side::Right, false),
+    row(BarItem::Wordmark, For::Account, Side::Left, false),
+    row(BarItem::Chat, For::Account, Side::Left, false),
+    row(BarItem::People, For::Account, Side::Left, false),
+    row(BarItem::Avatar, For::Account, Side::Left, false),
+    row(BarItem::Inventory, For::Account, Side::Left, false),
+    row(BarItem::Catalogue, For::Account, Side::Left, false),
+    row(BarItem::WorldEditor, For::Account, Side::Left, false),
+    // Whether the client is connected outranks who it is connected as.
+    row(BarItem::Link, For::Account, Side::Right, false),
+    row(BarItem::Account, For::Account, Side::Right, false),
+    row(BarItem::Sound, For::Account, Side::Right, true),
+    row(BarItem::Diagnostics, For::Account, Side::Right, true),
+    // Beside the Diagnostics toggle it belongs to; it never folds, because
+    // a session that has gone wrong must not be able to hide in a menu. The
+    // wireframe's way out is the same: a mode one cannot see the cause of.
+    row(BarItem::Anomalies, For::Account, Side::Right, false),
+    row(BarItem::Wireframe, For::Account, Side::Right, false),
+    row(BarItem::Settings, For::Account, Side::Right, true),
+    row(BarItem::Controls, For::Account, Side::Right, true),
+];
+
+/// The rows of a guest's bar or an account's, on one side, in order.
+fn bar_rows(guest: bool, side: Side) -> impl Iterator<Item = &'static BarRow> {
+    let whose = if guest { For::Guest } else { For::Account };
+    BAR.iter()
+        .filter(move |row| row.whose == whose && row.side == side)
+}
+
+/// What the Sound toggle says (#2078): the state, as one reads a switch.
+/// "Mute" stood on it in both states, and a visitor whose world starts silent
+/// (#378) had to work out whether the word was a fact or an offer.
+const SOUND_ON: &str = "Sound on";
+const SOUND_OFF: &str = "Sound off";
+
+/// The label of a foldable item, as [`toolbar_ui`] draws it: what the room is
+/// measured by. The wider of its two for one that has two.
+fn folding_label(item: BarItem) -> &'static str {
+    match item {
+        BarItem::Places => "Places",
+        BarItem::Sound => "🔇 Sound off",
+        BarItem::Controls => "Controls",
+        BarItem::Settings => "Settings",
+        BarItem::SettingsWheel => SETTINGS_WHEEL,
+        BarItem::Diagnostics => "Diagnostics",
+        _ => "",
+    }
+}
+
+/// The wheel Settings stands behind on a guest's bar.
+const SETTINGS_WHEEL: &str = "⚙";
+
+/// The button that leads from a visit to an account's own land (#2078).
+const GET_OWN_LAND: &str = "Get your own land";
 
 /// The left group's variable-width toggles. Measurement only: the render
 /// spells them out because each carries its own hover text and the World
@@ -378,21 +461,24 @@ const TRAILING_LABELS: [&str; 4] = ["🔊 Mute", "Diagnostics", "Settings", "Con
 #[cfg(test)]
 const LEADING_LABELS: [&str; 4] = ["Avatar", "Inventory", "Catalogue", "World Editor"];
 
-/// Width the trailing group needs to draw everything unfolded.
+/// Width of the things that fold, all drawn.
+fn folding_width(ui: &egui::Ui, guest: bool) -> f32 {
+    [Side::Left, Side::Right]
+        .into_iter()
+        .flat_map(|side| bar_rows(guest, side))
+        .filter(|row| row.folds)
+        .map(|row| button_width(ui, folding_label(row.item)))
+        .sum()
+}
+
+/// Width the trailing group of an account's bar needs to draw everything
+/// unfolded.
 ///
-/// The connection chip, the account chip and the anomaly slot are NOT in
-/// here: they never fold. A link state, who you are signed in as, and a
-/// session that has gone wrong are the three things a bar this size must
-/// keep saying. A guest has no connection to report (#1968): their bar
-/// draws no connection chip, and `link_chip` says whether to count one.
-fn trailing_needed(ui: &egui::Ui, account_chip: &str, link_chip: bool) -> f32 {
-    (if link_chip { LINK_CHIP_WIDTH } else { 0.0 })
-        + ANOMALY_DOT_WIDTH
-        + button_width(ui, account_chip)
-        + TRAILING_LABELS
-            .iter()
-            .map(|label| button_width(ui, label))
-            .sum::<f32>()
+/// The connection chip, the account chip and the anomaly slot never fold. A
+/// link state, who you are signed in as, and a session that has gone wrong
+/// are the three things a bar this size must keep saying.
+fn trailing_needed(ui: &egui::Ui, account_chip: &str) -> f32 {
+    LINK_CHIP_WIDTH + ANOMALY_DOT_WIDTH + button_width(ui, account_chip) + folding_width(ui, false)
 }
 
 /// How the reserved anomaly slot senses input (#1260 f248).
@@ -495,10 +581,11 @@ pub struct AccountChip<'w, 's> {
     photo: Option<Res<'w, crate::ui::photo::PhotoMode>>,
     dialogs: crate::ui::photo::OtherDialogs<'w>,
     /// #1994: the visit's best times, which a guest's sign-in carries into
-    /// the account. The struct's fifteenth field; Bevy's ceiling for one is
-    /// sixteen, past which a field goes into a nested bundle, as
-    /// [`BodyMoves`] did.
+    /// the account. Bevy's ceiling for one struct is sixteen fields, past
+    /// which a field goes into a nested bundle, as [`BodyMoves`] did.
     best_times: Option<Res<'w, crate::play::best::BestTimes>>,
+    /// #2078: the worlds a guest's Places lists. The sixteenth.
+    places: crate::ui::places::Places<'w>,
 }
 
 /// The moves either chip's menu makes of the visitor's body, bundled
@@ -651,11 +738,31 @@ impl AccountChip<'_, '_> {
     /// or `None` with no world yet.
     fn owner_label(&self) -> Option<String> {
         let room = self.current_room.as_deref()?;
+        // The names' answer is the bare handle; the bar and its menu write it
+        // as everything else in the app does.
+        let carried = self
+            .world_names
+            .get(&room.0)
+            .map(|handle| format!("@{handle}"));
         Some(crate::network::presence::travel_label(
             &self.profile_cache,
             &room.0,
-            self.world_names.get(&room.0),
+            carried.as_deref(),
         ))
+    }
+
+    /// The two halves of what a guest's bar opens with ([`place_label`]).
+    fn place_label(&self) -> (String, Option<String>) {
+        let carried = self
+            .record
+            .as_deref()
+            .and_then(|record| record.0.identity.as_ref())
+            .map(|identity| identity.name.as_str());
+        let name = self
+            .current_room
+            .as_deref()
+            .and_then(|room| crate::ui::world_title::given_name(carried, &room.0));
+        place_label(name, self.owner_label().as_deref())
     }
 
     /// "Take a photo" (#1972), under Copy Landmark Link in both chips' menus
@@ -966,14 +1073,40 @@ const CHIP_MENU_MAX_WIDTH: f32 = 260.0;
 const GUEST_SIGN_IN_NOTE: &str =
     "Opens the sign-in screen - signing in brings you back to this spot.";
 
-/// The guest chip (#1968), in the account chip's place: `guest_chip_label`
-/// on the bar, and a menu with the world line and its link, Take a photo
-/// (#1972), Return to spawn, Feedback, the way to sign in, and Leave. Both of
+/// The guest's menu (#1968), under the world's name at the bar's left end
+/// ([`place_label`], #2078): the world line and its link, Take a photo
+/// (#1972), Return to spawn, the Catalogue to look through, Feedback, the way
+/// to sign in and come back here, and Leave. Both of
 /// the last two end
 /// the visit through the unsaved-edits guard, as Log out does; a guest has
 /// nothing to save, so the guard passes straight through.
-fn guest_chip(ui: &mut egui::Ui, chip: &mut AccountChip, commands: &mut Commands) {
-    let label = guest_chip_label(chip.owner_label().as_deref());
+fn guest_chip(
+    ui: &mut egui::Ui,
+    chip: &mut AccountChip,
+    panels: &mut UiPanels,
+    panels_dirty: &mut bool,
+    commands: &mut Commands,
+) {
+    let (name, whose) = chip.place_label();
+    let mut label = egui::text::LayoutJob::default();
+    let style = ui.style().clone();
+    let weak = crate::ui::theme::current(ui.ctx()).text_weak;
+    egui::RichText::new(name).strong().append_to(
+        &mut label,
+        &style,
+        egui::TextStyle::Button.into(),
+        egui::Align::Center,
+    );
+    if let Some(whose) = whose {
+        egui::RichText::new(format!("  {whose}"))
+            .color(weak)
+            .append_to(
+                &mut label,
+                &style,
+                egui::TextStyle::Button.into(),
+                egui::Align::Center,
+            );
+    }
     ui.menu_button(label, |ui| {
         ui.set_max_width(CHIP_MENU_MAX_WIDTH);
         ui.label(egui::RichText::new("Visiting as a guest").strong());
@@ -989,6 +1122,12 @@ fn guest_chip(ui: &mut egui::Ui, chip: &mut AccountChip, commands: &mut Commands
             ui.close();
         }
         if chip.play_item(ui) {
+            ui.close();
+        }
+        // On an account's bar it is a toggle; a guest can look, not keep.
+        if ui.button("Look through the Catalogue").clicked() {
+            *panels_dirty |= !panels.catalogue;
+            panels.catalogue = true;
             ui.close();
         }
         ui.separator();
@@ -1012,11 +1151,7 @@ fn guest_chip(ui: &mut egui::Ui, chip: &mut AccountChip, commands: &mut Commands
             // carries it to the arrival. On the web the tab keeps it too, so
             // a Cancel on the consent page or a reload comes back to it
             // (#1979).
-            if let Some(sign_in) = chip.guest_sign_in() {
-                crate::guest::store_sign_in_spot(&sign_in);
-                commands.insert_resource::<crate::guest::GuestSignIn>(sign_in);
-            }
-            commands.insert_resource(UnsavedGuard::new(GuardedAction::Logout));
+            leave_to_sign_in(chip.guest_sign_in(), commands);
             ui.close();
         }
         menu_reason(ui, GUEST_SIGN_IN_NOTE);
@@ -1027,6 +1162,40 @@ fn guest_chip(ui: &mut egui::Ui, chip: &mut AccountChip, commands: &mut Commands
     })
     .response
     .on_hover_text(GUEST_CHIP_HOVER);
+}
+
+/// End the visit as Leave does and open the sign-in screen on `sign_in`: the
+/// spot to come back to, or the land of one's own to go to (#1971, #2078).
+fn leave_to_sign_in(sign_in: Option<crate::guest::GuestSignIn>, commands: &mut Commands) {
+    if let Some(sign_in) = sign_in {
+        crate::guest::store_sign_in_spot(&sign_in);
+        commands.insert_resource::<crate::guest::GuestSignIn>(sign_in);
+    }
+    commands.insert_resource(UnsavedGuard::new(GuardedAction::Logout));
+}
+
+/// The Sound toggle (#2078): a switch that says what is, on every bar.
+fn sound_toggle(ui: &mut egui::Ui, audio_muted: &mut ResMut<crate::audio_mute::AudioMuted>) {
+    // A word and not a bare emoji (#1260 f240): a tooltip opens for a pointer
+    // and never for keyboard focus.
+    //
+    // Guarded-dirty (#879): `&mut audio_muted.0` through the `ResMut` would
+    // mark the resource changed every frame.
+    let mut on = !audio_muted.0;
+    let label = if on {
+        format!("🔊 {SOUND_ON}")
+    } else {
+        format!("🔇 {SOUND_OFF}")
+    };
+    let toggle = ui.toggle_value(&mut on, label);
+    let hint = if on {
+        "You hear the world, other people and effects. Press to turn it off."
+    } else {
+        "It is silent. Press to hear the world."
+    };
+    if crate::ui::affordances::hint(toggle, hint).changed() {
+        audio_muted.0 = !on;
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1082,8 +1251,7 @@ pub fn toolbar_ui(
         "Chat".to_owned()
     };
     let guest = chip.guest.is_some();
-    let people = people_label(peers.iter().count(), chip.session.is_some(), guest);
-    use crate::ui::layout::UiWindow;
+    let people = people_label(peers.iter().count(), chip.session.is_some());
 
     // egui 0.35 shows panels into a `Ui`, not a `Context`: a top-level
     // panel draws into a screen-sized background layer (bevy_egui 0.41's
@@ -1098,431 +1266,445 @@ pub fn toolbar_ui(
     );
     egui::Panel::top("overlands-toolbar").show(&mut viewport_ui, |ui| {
         ui.horizontal(|ui| {
-            // Wordmark (#860): the product's name at the bar's left edge.
-            // Non-interactive, accent-coloured, fixed width - the brand
-            // anchor for every session, and the same product identity the
-            // wasm splash and OAuth return pages carry.
-            let accent = crate::ui::theme::current(ui.ctx()).accent;
-            ui.add_sized(
-                egui::vec2(WORDMARK_WIDTH, ui.spacing().interact_size.y),
-                egui::Label::new(
-                    egui::RichText::new("SYMBIOS OVERLANDS")
-                        .strong()
-                        .color(accent),
-                )
-                .selectable(false),
-            );
-            ui.separator();
-            // A panel `panel_refusal` refuses is drawn disabled with its
-            // reason (#1968), so a guest's bar keeps its shape and says why.
-            match panel_refusal(UiWindow::Chat, guest) {
-                Some(why) => refused_toggle(ui, "Chat", CHAT_TOGGLE_WIDTH, why),
-                None => {
-                    panels_dirty |= toggle_with_badge(
-                        ui,
-                        &mut p.chat,
-                        chat_label,
-                        CHAT_TOGGLE_WIDTH,
-                        "Chat - talk with everyone in this world (Enter)",
-                    );
-                }
-            }
-            match panel_refusal(UiWindow::People, guest) {
-                Some(why) => refused_toggle(ui, people, PEOPLE_TOGGLE_WIDTH, why),
-                None => {
-                    panels_dirty |= toggle_with_badge(
-                        ui,
-                        &mut p.people,
-                        people,
-                        PEOPLE_TOGGLE_WIDTH,
-                        "People - who's here; drag an item onto a row to gift it",
-                    );
-                }
-            }
-            match panel_refusal(UiWindow::Avatar, guest) {
-                Some(why) => refused_toggle(ui, "Avatar", 0.0, why),
-                None => {
-                    panels_dirty |= ui
-                        .toggle_value(&mut p.avatar, "Avatar")
-                        .on_hover_text("Avatar - edit your look and vehicle")
-                        .changed();
-                }
-            }
-            match panel_refusal(UiWindow::Inventory, guest) {
-                Some(why) => refused_toggle(ui, "Inventory", 0.0, why),
-                None => {
-                    panels_dirty |= ui
-                        .toggle_value(&mut p.inventory, "Inventory")
-                        .on_hover_text("Inventory - the items you own")
-                        .changed();
-                }
-            }
-            match panel_refusal(UiWindow::Catalogue, guest) {
-                Some(why) => refused_toggle(ui, "Catalogue", 0.0, why),
-                None => {
-                    panels_dirty |= ui
-                        .toggle_value(&mut p.catalogue, "Catalogue")
-                        .on_hover_text(if guest {
-                            "Catalogue - browse placeable items (a guest can look, not keep)"
-                        } else {
-                            "Catalogue - browse placeable items"
-                        })
-                        .changed();
-                }
-            }
-            if owns_room {
-                panels_dirty |= ui
-                    .toggle_value(&mut p.world_editor, "World Editor")
-                    .on_hover_text("World Editor - reshape this world (you own it)")
-                    .changed();
-            } else {
-                // Rendered disabled instead of hidden (#851): the silent
-                // pop-in taught nobody why the button exists - now a
-                // visitor hovering it learns the ownership rule, and a
-                // guest the guest's version of it (#1968).
-                refused_toggle(
-                    ui,
-                    "World Editor",
-                    0.0,
-                    panel_refusal(UiWindow::WorldEditor, guest).unwrap_or(
-                        "Only this world's owner can edit it. Your own world is \
-                         editable when you're home.",
-                    ),
-                );
-            }
-            // #1261 f235: the bar is one non-wrapping row with no overflow
-            // policy at all. At 1280x720 it fits; at a 1024-CSS-px browser
-            // window, at 125% OS scaling, or after two presses of the
-            // #1259 f239 zoom, the TAIL of the right-to-left group runs
-            // leftward past its own rect and overpaints the toggles there.
-            // The refuter corrected the direction the finding claimed: in
-            // `right_to_left` items are placed from the right edge in ADD
-            // order, so the account chip - added first - is the most
-            // protected item, and Controls and Settings, added last, are
-            // the first to collide.
+            // #1261 f235: the bar is one non-wrapping row. At 1280x720 it
+            // fits; at a 1024-CSS-px browser window, at 125% OS scaling, or
+            // after two presses of the #1259 f239 zoom, the tail of the
+            // right-to-left group ran leftward past its own rect and
+            // overpainted the toggles there. So what folds goes into a `…`
+            // menu when there is no room for it.
             //
-            // The room is MEASURED, not thresholded: `trailing_needed`
-            // lays out the real labels at the live font and zoom, so the
-            // policy fires when the bar actually runs out of room rather
-            // than at a pixel count somebody guessed once.
-            // A guest's chip (#1968) is measured in the account chip's
-            // place, and their bar has no connection chip to count.
-            let account_chip = if guest {
-                guest_chip_label(chip.owner_label().as_deref())
-            } else {
-                chip.session
-                    .as_deref()
-                    .map(|sess| account_chip_label(&sess.handle))
-                    .unwrap_or_default()
+            // The room is MEASURED, not thresholded: the real labels at the
+            // live font and zoom, so the bar folds when it actually runs out
+            // of room rather than at a pixel count somebody guessed once.
+            let own_land = |ui: &egui::Ui| button_width(ui, GET_OWN_LAND);
+            let room = ui.available_width();
+            let account_chip = chip
+                .session
+                .as_deref()
+                .map(|sess| account_chip_label(&sess.handle))
+                .unwrap_or_default();
+            let guest_folds = guest && {
+                let (name, whose) = chip.place_label();
+                let place = button_width(ui, &format!("{name}  {}", whose.unwrap_or_default()));
+                place + own_land(ui) + folding_width(ui, true) > room
             };
-            let trailing_overflows =
-                trailing_needed(ui, &account_chip, !guest) > ui.available_width();
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                // Connection chip (#1213). Drawn FIRST in the right-to-left
-                // layout so it owns the far-right corner, ahead of the
-                // account chip: whether the client is connected outranks
-                // who it is connected as. Dot AND word - the state has to
-                // survive a greyscale viewer - in a reserved-width slot so
-                // "Connecting…" cannot shove the row about.
-                //
-                // Not for a guest (#1968): a guest opens no connection by
-                // design, so the chip could only ever say a red "Offline"
-                // about a link nobody tried to make. The guest chip takes
-                // the corner instead.
-                if guest {
-                    guest_chip(ui, &mut chip, &mut commands);
-                } else {
-                    link_chip(ui, link.phase());
+            // One way to draw each thing, wherever it stands: on the bar or
+            // in the `…` menu, a guest's or an account's.
+            let mut draw = |ui: &mut egui::Ui, item: BarItem| match item {
+                BarItem::Wordmark => {
+                    // Wordmark (#860): the product's name at the bar's left edge.
+                    // Non-interactive, accent-coloured, fixed width - the brand
+                    // anchor for every session, and the same product identity the
+                    // wasm splash and OAuth return pages carry.
+                    let accent = crate::ui::theme::current(ui.ctx()).accent;
+                    ui.add_sized(
+                        egui::vec2(WORDMARK_WIDTH, ui.spacing().interact_size.y),
+                        egui::Label::new(
+                            egui::RichText::new("SYMBIOS OVERLANDS")
+                                .strong()
+                                .color(accent),
+                        )
+                        .selectable(false),
+                    );
+                    ui.separator();
                 }
-                // Account chip - next in the right-to-left layout. The only
-                // 2-click route to logout and location sharing (#835);
-                // Diagnostics keeps its duplicates.
-                // Owned copies of who is signed in: the menu below borrows the
-                // chip whole for its world block (#1968), so it cannot also
-                // hold a borrow of the session inside it.
-                if let Some((handle, did)) = chip
-                    .session
-                    .as_deref()
-                    .map(|sess| (sess.handle.clone(), sess.did.clone()))
-                {
-                    ui.menu_button(account_chip_label(&handle), |ui| {
-                        // Bounded like the guest chip's (#1968): a painted
-                        // reason must wrap, not latch the menu wide.
-                        ui.set_max_width(CHIP_MENU_MAX_WIDTH);
-                        ui.horizontal(|ui| {
-                            crate::ui::avatar::draw_avatar_icon(
-                                ui,
-                                Some(did.as_str()),
-                                Some(handle.as_str()),
-                                &chip.profile_cache,
-                                crate::ui::chat::AVATAR_ICON_PX,
-                            );
-                            ui.monospace(format!("@{handle}"));
-                        });
-                        ui.monospace(
-                            egui::RichText::new(&did)
-                                .small()
-                                .color(crate::ui::theme::current(ui.ctx()).text_weak),
-                        );
-                        if chip.world_block(ui, owns_room) {
-                            ui.close();
-                        }
-                        if chip.photo_item(ui, &mut commands) {
-                            ui.close();
-                        }
-                        ui.separator();
-                        if chip.unstuck_item(ui) {
-                            ui.close();
-                        }
-                        if chip.play_item(ui) {
-                            ui.close();
-                        }
-                        // The route home (#1232 f251). Until this existed
-                        // the only one was the gateway picker's home row,
-                        // inside a window that opens solely while standing
-                        // in the host's gate - and a landmark link can put
-                        // the arrival anywhere, with nothing pointing at
-                        // the gate. The remaining exit was Log out, which
-                        // is the action the app guards as destructive.
-                        //
-                        // Same guard flow, same `target_pos: None`, as the
-                        // gateway home row and the People *Visit* button.
-                        let home_blocked = crate::ui::travel::home_travel_blocked(
-                            owns_room,
-                            chip.traveling.as_deref().map(|t| t.phase),
-                            chip.guard.is_some(),
-                        );
-                        let go_home = ui
-                            .add_enabled(
-                                home_blocked.is_none(),
-                                egui::Button::new("Travel to my world"),
-                            )
-                            .on_hover_text("Go back to your own world");
-                        let go_home = match home_blocked {
-                            Some(reason) => go_home.on_disabled_hover_text(reason),
-                            None => go_home,
-                        };
-                        if go_home.clicked() {
+                BarItem::Place => {
+                    guest_chip(ui, &mut chip, p, &mut panels_dirty, &mut commands);
+                }
+                BarItem::Places => {
+                    let here = chip.current_room.as_deref().map(|room| room.0.clone());
+                    let greyed = crate::ui::travel::home_travel_blocked(
+                        false,
+                        chip.traveling.as_deref().map(|t| t.phase),
+                        chip.guard.is_some(),
+                    );
+                    ui.menu_button("Places", |ui| {
+                        if let Some((did, name)) = chip.places.menu(ui, here.as_deref(), greyed) {
                             commands.insert_resource(UnsavedGuard::new(
                                 GuardedAction::PortalTravel {
                                     via: crate::ui::unsaved_guard::TravelVia::Menu,
-                                    target_did: did.clone(),
-                                    target_label: Some(format!("@{handle}")),
+                                    target_did: did.to_owned(),
+                                    target_label: Some(name.to_owned()),
                                     target_pos: None,
                                 },
                             ));
                             ui.close();
                         }
-                        // Above Log out deliberately: with the session
-                        // expired, logging out is the door that discards
-                        // the work and this is the one that keeps it.
-                        if let Some(expired) = chip.expired.as_deref_mut()
-                            && ui
-                                .button("Sign in again")
-                                .on_hover_text(
-                                    "Your session has expired - sign in again to \
-                                     save. Your unsaved edits stay as they are.",
-                                )
-                                .clicked()
-                        {
-                            expired.dismissed = false;
-                            ui.close();
-                        }
-                        // Feedback (#1291), the owner's chosen in-game
-                        // home. The account menu is where the app's
-                        // user-level actions already live - it is two
-                        // clicks from anywhere, and the alternative
-                        // (Diagnostics' Session tab, beside "Copy session
-                        // details") is a panel most people never open.
-                        //
-                        // Separated from Log out below, and NOT beside it:
-                        // both leave what you are doing, and only one of
-                        // them is recoverable.
-                        ui.separator();
-                        if crate::ui::affordances::external_link_button(
-                            ui,
-                            "Feedback",
-                            crate::config::ui::FEEDBACK_URL,
-                            "Report a bug, ask for a feature, or vote on \
-                             what other people have asked for",
-                        )
-                        .clicked()
-                        {
-                            ui.close();
-                        }
-                        ui.separator();
-                        if ui.button("Log out").clicked() {
-                            // Route through the unsaved-edits guard instead
-                            // of flipping the state directly: it transitions
-                            // immediately when nothing is dirty, and offers
-                            // Publish / Discard / Cancel otherwise.
-                            commands.insert_resource(UnsavedGuard::new(GuardedAction::Logout));
-                            ui.close();
-                        }
                     })
                     .response
-                    .on_hover_text(format!(
-                        "@{} - identity, share your spot, take a photo, send feedback, log out",
-                        handle
-                    ));
+                    .on_hover_text("Places - other worlds to visit");
                 }
-                // The four collapsible controls, folded into a `…` menu
-                // when the bar cannot hold them (#1261 f235). Folded
-                // rather than clipped: Log out has exactly one route (the
-                // account chip's menu) and the theme picker a low-vision
-                // user needs has exactly one (Settings), so the failure
-                // mode this replaces was losing both with no error and no
-                // keyboard alternative.
-                //
-                // Drawn in a closure so the bar and the menu are the same
-                // code - a second copy is how the two would drift.
-                let mut trailing =
-                    |ui: &mut egui::Ui, p: &mut UiPanels, panels_dirty: &mut bool| {
-                        // Master mute, as a labelled toggle rather than a bare
-                        // emoji (#1260 f240). The action word used to live only
-                        // in the hover, which egui opens for a pointer and never
-                        // for keyboard focus - so tabbing onto it gave a
-                        // keyboard-only user a glyph and nothing else. A
-                        // `toggle_value` also matches the People roster's "Mute"
-                        // checkbox, so the same word means the same thing in
-                        // both places, and its checked state is a second cue.
-                        //
-                        // Guarded-dirty (#879): `&mut audio_muted.0` through the
-                        // `ResMut` would mark the resource changed every frame.
-                        let mut muted = audio_muted.0;
-                        let label = format!("{} Mute", if muted { "🔇" } else { "🔊" });
-                        let mute_resp = ui.toggle_value(&mut muted, label);
-                        if crate::ui::affordances::hint(
-                            mute_resp,
-                            if muted {
-                                "All audio is muted. Click to hear the world again."
-                            } else {
-                                "Silence all audio - the world, other people and effects."
-                            },
-                        )
-                        .changed()
-                        {
-                            audio_muted.0 = muted;
-                        }
-                        *panels_dirty |= ui
-                            .toggle_value(&mut p.diagnostics, "Diagnostics")
-                            .on_hover_text("Diagnostics - session health, metrics, and logs")
-                            .changed();
-                    };
-                if !trailing_overflows {
-                    trailing(ui, p, &mut panels_dirty);
-                }
-                // Worst-active anomaly dot (D-6): a severity-coloured ●
-                // beside the Diagnostics toggle whenever an invariant is
-                // violated, so a broken session is visible even with the
-                // panel closed. The slot is reserved even while healthy so
-                // the dot's appearance doesn't shift the Controls button;
-                // clicking it opens Diagnostics on the worst tab (#835).
-                //
-                // The slot senses a CLICK only while there is something to
-                // click (#1260 f248). It used to sense one unconditionally,
-                // and `Sense::click()` is `interactive()`, which is what
-                // makes a rect Tab-reachable - so on a healthy session,
-                // the common case, keyboard focus landed on a 14-point gap
-                // that painted nothing, said nothing and did nothing on
-                // Enter. `Sense::hover()` is not interactive, so the
-                // reservation stays and the tab stop goes.
-                // ALARM_FLOOR, not "anything active" (#1271 f184): the
-                // dot is the app's only always-visible health signal, and
-                // it used to fire for the two Info-severity rules too.
-                let worst = invariants.worst_active(crate::diagnostics::anomaly::ALARM_FLOOR);
-                let slot = egui::vec2(ANOMALY_DOT_WIDTH, ui.spacing().interact_size.y);
-                let (dot_rect, dot_resp) =
-                    ui.allocate_exact_size(slot, anomaly_slot_sense(worst.is_some()));
-                if let Some(worst) = worst {
-                    // Painted circle, not a "●" glyph - U+25CF is
-                    // tofu in the proportional family (#861).
-                    let colour = crate::ui::diagnostics::severity_color(ui, worst);
-                    let n =
-                        invariants.active_count_at_least(crate::diagnostics::anomaly::ALARM_FLOOR);
-                    ui.painter().circle_filled(
-                        dot_rect.left_center() + egui::vec2(6.0, 0.0),
-                        4.5,
-                        colour,
-                    );
-                    // The COUNT beside the dot, not only in the hover
-                    // (#1260 f240): a painted circle carries no text in
-                    // any input mode, and the tooltip that explained it
-                    // opens for a pointer and never for keyboard focus.
-                    // Drawn inside the reserved slot, so nothing shifts.
-                    ui.painter().text(
-                        dot_rect.left_center() + egui::vec2(14.0, 0.0),
-                        egui::Align2::LEFT_CENTER,
-                        badge_count(n),
-                        egui::TextStyle::Body.resolve(ui.style()),
-                        colour,
-                    );
-                    let dot_resp = crate::ui::affordances::hint(
-                        dot_resp.on_hover_cursor(egui::CursorIcon::PointingHand),
-                        &anomaly_dot_hover(
-                            invariants
-                                .worst_active_description(crate::diagnostics::anomaly::ALARM_FLOOR),
-                            n,
-                        ),
-                    );
-                    if dot_resp.clicked() {
-                        panels_dirty |= !p.diagnostics;
-                        p.diagnostics = true;
-                        *diag_tab = crate::ui::diagnostics::tab_for_subsystem(
-                            invariants
-                                .worst_active_subsystem(crate::diagnostics::anomaly::ALARM_FLOOR),
-                        );
-                    }
-                }
-                // Wireframe mode is a GLOBAL render mode entered from one
-                // row of one window - Settings since #1956, one tab of the
-                // Diagnostics panel before - and nothing outside that
-                // checkbox reflected it (#1274 f191): a user who ticked it
-                // to see what it did was left with a world drawn in wire
-                // and no way back except remembering where the checkbox
-                // was. Shown only while it is on, and
-                // never folded into the `…` menu, for the same reason the
-                // anomaly dot is not: a mode you cannot see the cause of
-                // must not be able to hide.
-                #[cfg(not(target_arch = "wasm32"))]
-                if wireframe.global {
+                BarItem::OwnLand => {
                     let th = crate::ui::theme::current(ui.ctx());
-                    let clear = crate::ui::affordances::hint(
-                        ui.button(egui::RichText::new("Wireframe").color(th.status.warn)),
-                        "Wireframe mode is on - every surface is drawn as wire. \
-                         Click to turn it off.",
+                    let get = ui.add(
+                        egui::Button::new(
+                            egui::RichText::new(GET_OWN_LAND)
+                                .strong()
+                                .color(th.accent_fill_text),
+                        )
+                        .fill(th.accent_fill),
                     );
-                    if clear.clicked() {
-                        wireframe.global = false;
+                    if crate::ui::affordances::hint(
+                        get,
+                        "Sign in with a free Bluesky account and build a land of your own. \
+                         You can come back here any time.",
+                    )
+                    .clicked()
+                    {
+                        let sign_in =
+                            chip.guest_sign_in()
+                                .map(|sign_in| crate::guest::GuestSignIn {
+                                    own_land: true,
+                                    ..sign_in
+                                });
+                        leave_to_sign_in(sign_in, &mut commands);
                     }
                 }
-                // Added AFTER the dot in this right-to-left layout so the
-                // dot stays glued to the Diagnostics toggle it belongs to
-                // (visual order: … Controls · Settings · ● · Diagnostics).
-                let tail = |ui: &mut egui::Ui, p: &mut UiPanels, panels_dirty: &mut bool| {
-                    *panels_dirty |= ui
+                BarItem::Chat => {
+                    panels_dirty |= toggle_with_badge(
+                        ui,
+                        &mut p.chat,
+                        chat_label.clone(),
+                        CHAT_TOGGLE_WIDTH,
+                        "Chat - talk with everyone in this world (Enter)",
+                    );
+                }
+                BarItem::People => {
+                    panels_dirty |= toggle_with_badge(
+                        ui,
+                        &mut p.people,
+                        people.clone(),
+                        PEOPLE_TOGGLE_WIDTH,
+                        "People - who's here; drag an item onto a row to gift it",
+                    );
+                }
+                BarItem::Avatar => {
+                    panels_dirty |= ui
+                        .toggle_value(&mut p.avatar, "Avatar")
+                        .on_hover_text("Avatar - edit your look and vehicle")
+                        .changed();
+                }
+                BarItem::Inventory => {
+                    panels_dirty |= ui
+                        .toggle_value(&mut p.inventory, "Inventory")
+                        .on_hover_text("Inventory - the items you own")
+                        .changed();
+                }
+                BarItem::Catalogue => {
+                    panels_dirty |= ui
+                        .toggle_value(&mut p.catalogue, "Catalogue")
+                        .on_hover_text("Catalogue - browse placeable items")
+                        .changed();
+                }
+                BarItem::WorldEditor if owns_room => {
+                    panels_dirty |= ui
+                        .toggle_value(&mut p.world_editor, "World Editor")
+                        .on_hover_text("World Editor - reshape this world (you own it)")
+                        .changed();
+                }
+                BarItem::WorldEditor => {
+                    // Rendered disabled instead of hidden (#851): the silent
+                    // pop-in taught nobody why the button exists - now
+                    // somebody away from home learns the ownership rule.
+                    refused_toggle(
+                        ui,
+                        "World Editor",
+                        "Only this world's owner can edit it. Your own world is \
+                         editable when you're home.",
+                    );
+                }
+                BarItem::Sound => sound_toggle(ui, &mut audio_muted),
+                BarItem::Controls => {
+                    panels_dirty |= ui
+                        .toggle_value(&mut p.controls, "Controls")
+                        .on_hover_text("Controls - every key, for walking and looking (?)")
+                        .changed();
+                }
+                BarItem::Settings => {
+                    panels_dirty |= ui
                         .toggle_value(&mut p.settings, "Settings")
                         .on_hover_text("Settings - theme & client preferences")
                         .changed();
-                    *panels_dirty |= ui
-                        .toggle_value(&mut p.controls, "Controls")
-                        .on_hover_text("Controls - movement & camera cheat-sheet")
+                }
+                BarItem::SettingsWheel => {
+                    let wheel = ui.toggle_value(&mut p.settings, SETTINGS_WHEEL);
+                    // The wheel is a picture: a screen reader is told its name.
+                    let (enabled, selected) = (ui.is_enabled(), p.settings);
+                    wheel.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::WidgetType::Button,
+                            enabled,
+                            selected,
+                            "Settings",
+                        )
+                    });
+                    panels_dirty |= crate::ui::affordances::hint(wheel, "Settings").changed();
+                }
+                BarItem::Diagnostics => {
+                    panels_dirty |= ui
+                        .toggle_value(&mut p.diagnostics, "Diagnostics")
+                        .on_hover_text("Diagnostics - session health, metrics, and logs")
                         .changed();
-                };
-                if trailing_overflows {
-                    // One `…` in place of the four, holding them in the
-                    // order they would have appeared left-to-right on a
-                    // bar with room. The anomaly dot above stays on the
-                    // bar whatever happens: a session that has gone wrong
-                    // must not be able to hide inside a menu.
+                }
+                BarItem::Anomalies => {
+                    // Worst-active anomaly dot (D-6): a severity-coloured ●
+                    // beside the Diagnostics toggle whenever an invariant is
+                    // violated, so a broken session is visible even with the
+                    // panel closed. The slot is reserved even while healthy so
+                    // the dot's appearance doesn't shift the Controls button;
+                    // clicking it opens Diagnostics on the worst tab (#835).
+                    //
+                    // The slot senses a CLICK only while there is something to
+                    // click (#1260 f248). It used to sense one unconditionally,
+                    // and `Sense::click()` is `interactive()`, which is what
+                    // makes a rect Tab-reachable - so on a healthy session,
+                    // the common case, keyboard focus landed on a 14-point gap
+                    // that painted nothing, said nothing and did nothing on
+                    // Enter. `Sense::hover()` is not interactive, so the
+                    // reservation stays and the tab stop goes.
+                    // ALARM_FLOOR, not "anything active" (#1271 f184): the
+                    // dot is the app's only always-visible health signal, and
+                    // it used to fire for the two Info-severity rules too.
+                    let worst = invariants.worst_active(crate::diagnostics::anomaly::ALARM_FLOOR);
+                    let slot = egui::vec2(ANOMALY_DOT_WIDTH, ui.spacing().interact_size.y);
+                    let (dot_rect, dot_resp) =
+                        ui.allocate_exact_size(slot, anomaly_slot_sense(worst.is_some()));
+                    if let Some(worst) = worst {
+                        // Painted circle, not a "●" glyph - U+25CF is
+                        // tofu in the proportional family (#861).
+                        let colour = crate::ui::diagnostics::severity_color(ui, worst);
+                        let n = invariants
+                            .active_count_at_least(crate::diagnostics::anomaly::ALARM_FLOOR);
+                        ui.painter().circle_filled(
+                            dot_rect.left_center() + egui::vec2(6.0, 0.0),
+                            4.5,
+                            colour,
+                        );
+                        // The COUNT beside the dot, not only in the hover
+                        // (#1260 f240): a painted circle carries no text in
+                        // any input mode, and the tooltip that explained it
+                        // opens for a pointer and never for keyboard focus.
+                        // Drawn inside the reserved slot, so nothing shifts.
+                        ui.painter().text(
+                            dot_rect.left_center() + egui::vec2(14.0, 0.0),
+                            egui::Align2::LEFT_CENTER,
+                            badge_count(n),
+                            egui::TextStyle::Body.resolve(ui.style()),
+                            colour,
+                        );
+                        let dot_resp = crate::ui::affordances::hint(
+                            dot_resp.on_hover_cursor(egui::CursorIcon::PointingHand),
+                            &anomaly_dot_hover(
+                                invariants.worst_active_description(
+                                    crate::diagnostics::anomaly::ALARM_FLOOR,
+                                ),
+                                n,
+                            ),
+                        );
+                        if dot_resp.clicked() {
+                            panels_dirty |= !p.diagnostics;
+                            p.diagnostics = true;
+                            *diag_tab = crate::ui::diagnostics::tab_for_subsystem(
+                                invariants.worst_active_subsystem(
+                                    crate::diagnostics::anomaly::ALARM_FLOOR,
+                                ),
+                            );
+                        }
+                    }
+                }
+                BarItem::Wireframe => {
+                    // Wireframe mode is a GLOBAL render mode entered from one
+                    // row of one window - Settings since #1956, one tab of the
+                    // Diagnostics panel before - and nothing outside that
+                    // checkbox reflected it (#1274 f191): a user who ticked it
+                    // to see what it did was left with a world drawn in wire
+                    // and no way back except remembering where the checkbox
+                    // was. Shown only while it is on, and
+                    // never folded into the `…` menu, for the same reason the
+                    // anomaly dot is not: a mode you cannot see the cause of
+                    // must not be able to hide.
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if wireframe.global {
+                        let th = crate::ui::theme::current(ui.ctx());
+                        let clear = crate::ui::affordances::hint(
+                            ui.button(egui::RichText::new("Wireframe").color(th.status.warn)),
+                            "Wireframe mode is on - every surface is drawn as wire. \
+                             Click to turn it off.",
+                        );
+                        if clear.clicked() {
+                            wireframe.global = false;
+                        }
+                    }
+                }
+                // The far-right corner: dot AND word - the state has to
+                // survive a greyscale viewer - in a reserved-width slot so
+                // "Connecting…" cannot shove the row about (#1213). Not on a
+                // guest's bar (#1968): a guest opens no connection by design.
+                BarItem::Link => link_chip(ui, link.phase()),
+                BarItem::Account => {
+                    // Account chip - next in the right-to-left layout. The only
+                    // 2-click route to logout and location sharing (#835);
+                    // Diagnostics keeps its duplicates.
+                    // Owned copies of who is signed in: the menu below borrows the
+                    // chip whole for its world block (#1968), so it cannot also
+                    // hold a borrow of the session inside it.
+                    if let Some((handle, did)) = chip
+                        .session
+                        .as_deref()
+                        .map(|sess| (sess.handle.clone(), sess.did.clone()))
+                    {
+                        ui.menu_button(account_chip_label(&handle), |ui| {
+                            // Bounded like the guest chip's (#1968): a painted
+                            // reason must wrap, not latch the menu wide.
+                            ui.set_max_width(CHIP_MENU_MAX_WIDTH);
+                            ui.horizontal(|ui| {
+                                crate::ui::avatar::draw_avatar_icon(
+                                    ui,
+                                    Some(did.as_str()),
+                                    Some(handle.as_str()),
+                                    &chip.profile_cache,
+                                    crate::ui::chat::AVATAR_ICON_PX,
+                                );
+                                ui.monospace(format!("@{handle}"));
+                            });
+                            ui.monospace(
+                                egui::RichText::new(&did)
+                                    .small()
+                                    .color(crate::ui::theme::current(ui.ctx()).text_weak),
+                            );
+                            if chip.world_block(ui, owns_room) {
+                                ui.close();
+                            }
+                            if chip.photo_item(ui, &mut commands) {
+                                ui.close();
+                            }
+                            ui.separator();
+                            if chip.unstuck_item(ui) {
+                                ui.close();
+                            }
+                            if chip.play_item(ui) {
+                                ui.close();
+                            }
+                            // The route home (#1232 f251). Until this existed
+                            // the only one was the gateway picker's home row,
+                            // inside a window that opens solely while standing
+                            // in the host's gate - and a landmark link can put
+                            // the arrival anywhere, with nothing pointing at
+                            // the gate. The remaining exit was Log out, which
+                            // is the action the app guards as destructive.
+                            //
+                            // Same guard flow, same `target_pos: None`, as the
+                            // gateway home row and the People *Visit* button.
+                            let home_blocked = crate::ui::travel::home_travel_blocked(
+                                owns_room,
+                                chip.traveling.as_deref().map(|t| t.phase),
+                                chip.guard.is_some(),
+                            );
+                            let go_home = ui
+                                .add_enabled(
+                                    home_blocked.is_none(),
+                                    egui::Button::new("Travel to my world"),
+                                )
+                                .on_hover_text("Go back to your own world");
+                            let go_home = match home_blocked {
+                                Some(reason) => go_home.on_disabled_hover_text(reason),
+                                None => go_home,
+                            };
+                            if go_home.clicked() {
+                                commands.insert_resource(UnsavedGuard::new(
+                                    GuardedAction::PortalTravel {
+                                        via: crate::ui::unsaved_guard::TravelVia::Menu,
+                                        target_did: did.clone(),
+                                        target_label: Some(format!("@{handle}")),
+                                        target_pos: None,
+                                    },
+                                ));
+                                ui.close();
+                            }
+                            // Above Log out deliberately: with the session
+                            // expired, logging out is the door that discards
+                            // the work and this is the one that keeps it.
+                            if let Some(expired) = chip.expired.as_deref_mut()
+                                && ui
+                                    .button("Sign in again")
+                                    .on_hover_text(
+                                        "Your session has expired - sign in again to \
+                                         save. Your unsaved edits stay as they are.",
+                                    )
+                                    .clicked()
+                            {
+                                expired.dismissed = false;
+                                ui.close();
+                            }
+                            // Feedback (#1291), the owner's chosen in-game
+                            // home. The account menu is where the app's
+                            // user-level actions already live - it is two
+                            // clicks from anywhere, and the alternative
+                            // (Diagnostics' Session tab, beside "Copy session
+                            // details") is a panel most people never open.
+                            //
+                            // Separated from Log out below, and NOT beside it:
+                            // both leave what you are doing, and only one of
+                            // them is recoverable.
+                            ui.separator();
+                            if crate::ui::affordances::external_link_button(
+                                ui,
+                                "Feedback",
+                                crate::config::ui::FEEDBACK_URL,
+                                "Report a bug, ask for a feature, or vote on \
+                                 what other people have asked for",
+                            )
+                            .clicked()
+                            {
+                                ui.close();
+                            }
+                            ui.separator();
+                            if ui.button("Log out").clicked() {
+                                // Route through the unsaved-edits guard instead
+                                // of flipping the state directly: it transitions
+                                // immediately when nothing is dirty, and offers
+                                // Publish / Discard / Cancel otherwise.
+                                commands.insert_resource(UnsavedGuard::new(GuardedAction::Logout));
+                                ui.close();
+                            }
+                        })
+                        .response
+                        .on_hover_text(format!(
+                            "@{} - identity, share your spot, take a photo, send feedback, log out",
+                            handle
+                        ));
+                    }
+                }
+            };
+            for row in bar_rows(guest, Side::Left).filter(|row| !(row.folds && guest_folds)) {
+                draw(ui, row.item);
+            }
+            let folds = guest_folds
+                || (!guest && trailing_needed(ui, &account_chip) > ui.available_width());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                for row in bar_rows(guest, Side::Right).filter(|row| !(row.folds && folds)) {
+                    draw(ui, row.item);
+                }
+                if folds {
+                    // Folded rather than clipped: the theme picker a
+                    // low-vision user needs has exactly one route (Settings),
+                    // so losing it off the edge would lose it for good.
                     ui.menu_button("…", |ui| {
-                        tail(ui, p, &mut panels_dirty);
-                        trailing(ui, p, &mut panels_dirty);
+                        let right: Vec<&BarRow> = bar_rows(guest, Side::Right).collect();
+                        // As they would have read on the bar, left to right.
+                        for row in bar_rows(guest, Side::Left).chain(right.into_iter().rev()) {
+                            // A list has room for the word.
+                            let item = match row.item {
+                                BarItem::SettingsWheel => BarItem::Settings,
+                                item => item,
+                            };
+                            if row.folds {
+                                draw(ui, item);
+                            }
+                        }
                     })
                     .response
-                    .on_hover_text("More - Controls, Settings, Diagnostics and Mute");
-                } else {
-                    tail(ui, p, &mut panels_dirty);
+                    .on_hover_text("More");
                 }
             });
         });
@@ -1880,6 +2062,11 @@ const GLOBAL_ROWS: &[ControlRow] = &[
         keys: "Enter",
         action: "open chat",
     },
+    // `ui::arrival::help_key` (#2075).
+    ControlRow {
+        keys: "?",
+        action: "open or close this sheet",
+    },
     ControlRow {
         keys: "Esc",
         action: "back out one step: drag · pointer · selection · pop-out · gateway · windows",
@@ -1914,8 +2101,8 @@ const GLOBAL_ROWS: &[ControlRow] = &[
 /// The key cell of the unstuck row: the chip an account opens its menu from.
 const ACCOUNT_MENU_KEYS: &str = "Your @name menu";
 
-/// The same cell for a guest (#1968), whose chip says "Guest".
-const GUEST_MENU_KEYS: &str = "The Guest menu";
+/// The same cell for a guest (#1968), whose menu is under the world's name.
+const GUEST_MENU_KEYS: &str = "The world's name, top left";
 
 /// The key cell the Controls sheet prints for `row` of [`GLOBAL_ROWS`]
 /// (#1968): a guest has no `@name` chip, so the unstuck row points at the
@@ -1994,22 +2181,6 @@ fn piloted_chassis(
     }
 }
 
-/// First `InGame` arrival in a world the player OWNS re-opens the
-/// Controls sheet so the owner-gestures section is actually seen once
-/// (#851). Latched via the persisted [`UiPanels::owner_hint_seen`], so
-/// it fires once per machine - visiting other worlds doesn't count, and
-/// re-logins don't re-flash it. Registered on `OnEnter(InGame)`.
-pub fn flash_owner_controls_once(
-    mut panels: ResMut<UiPanels>,
-    session: Option<Res<AtprotoSession>>,
-    current_room: Option<Res<CurrentRoomDid>>,
-) {
-    if owns_current_room(session.as_deref(), current_room.as_deref()) && !panels.owner_hint_seen {
-        panels.owner_hint_seen = true;
-        panels.controls = true;
-    }
-}
-
 /// Points of the panel-free rect the Controls sheet gives up to its own
 /// title bar, frame and margins before its body starts scrolling (#1235
 /// f245).
@@ -2019,8 +2190,8 @@ const SHEET_CHROME_SLACK: f32 = 64.0;
 /// still yields a scrollable body rather than a zero-height one.
 const SHEET_MIN_BODY_HEIGHT: f32 = 160.0;
 
-/// Movement / camera cheat-sheet. Open on first `InGame` entry (the
-/// [`UiPanels`] default) and from the toolbar afterwards. The movement rows are
+/// Movement / camera cheat-sheet, opened from the toolbar or with `?`
+/// (`ui::arrival::help_key`). The movement rows are
 /// context-sensitive to the chassis the player is currently piloting (#803);
 /// the camera rows and portal hint are shared, and the room's owner
 /// additionally gets the world-editing gesture rows (#851). A guest's sheet
@@ -2066,30 +2237,16 @@ pub fn controls_hint_ui(
     );
 
     let mut open = true;
-    let mut window = egui::Window::new("Controls")
+    // A normal draggable window near the right edge, never over the middle
+    // of the world (#2075), and held inside the viewport (#1235 f245).
+    let free = chrome.available_rect(ctx);
+    let (pos, _size) = chrome.place(crate::ui::layout::UiWindow::Controls, ctx);
+    let window = egui::Window::new("Controls")
         .open(&mut open)
         .collapsible(false)
-        .resizable(false);
-    // Center-anchored ONLY on a true first run, where missing it would
-    // strand a brand-new visitor (#834). `.anchor()` re-pins every
-    // frame - permanently immovable - so once the sheet has been seen
-    // it becomes a normal draggable window near the right edge, and can
-    // no longer superimpose with the (also centered) offer modal.
-    let free = chrome.available_rect(ctx);
-    if panels.controls_seen {
-        let (pos, _size) = chrome.place(crate::ui::layout::UiWindow::Controls, ctx);
-        window = window.default_pos(pos).constrain_to(free);
-    } else {
-        // Constrained on the first run TOO (#1235 f245). The anchored
-        // branch had no `constrain_to` at all, and the owner variant - the
-        // tallest, and the one `flash_owner_controls_once` opens by itself
-        // - runs to roughly 570pt against a 470pt laptop viewport, pushing
-        // "Got it" below the fold and the title-bar [x] above it on a
-        // window that is `.resizable(false)` and re-pinned every frame.
-        window = window
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .constrain_to(free);
-    }
+        .resizable(false)
+        .default_pos(pos)
+        .constrain_to(free);
     let response = window.show(ctx, |ui| {
         // …and the body scrolls, which is what actually bounds it:
         // `constrain_to` moves and caps the window, but a non-resizable
@@ -2214,11 +2371,7 @@ pub fn controls_hint_ui(
                 });
             });
     });
-    // Only track geometry once de-anchored - remembering the anchored
-    // rect would persist "screen center" as the window's home.
-    if panels.controls_seen
-        && let Some(response) = response.as_ref()
-    {
+    if let Some(response) = response.as_ref() {
         chrome.remember(
             crate::ui::layout::UiWindow::Controls,
             response.response.rect,
@@ -2227,35 +2380,6 @@ pub fn controls_hint_ui(
     if !open {
         panels.controls = false;
     }
-    // The latch that de-anchors the sheet lives in `latch_controls_seen`
-    // (#1235 f36), NOT here: it used to sit at the bottom of this
-    // function, behind the early return above, so only the two dismissals
-    // that close from inside - the title-bar [x] and "Got it" - ever
-    // reached it.
-}
-
-/// Latch the first-run treatment off on ANY dismissal of the Controls
-/// sheet (#1235 f36).
-///
-/// While `controls_seen` is false the sheet is built with
-/// `.anchor(CENTER_CENTER)`, which re-pins every frame and is therefore
-/// immovable, and no rect is remembered. The only write of the flag used
-/// to live at the BOTTOM of `controls_hint_ui`, behind its
-/// `if !panels.controls { return; }` - so a user who dismissed with Esc
-/// (the key the sheet itself advertises) or with the toolbar toggle set
-/// `panels.controls = false` from elsewhere, the next run early-returned,
-/// and every reopen thereafter came back centre-pinned and undraggable.
-/// The flag is persisted per machine (#820), so it survived restarts.
-///
-/// A falling edge rather than a render-path write, because the point is
-/// that dismissal happens in three places and only one of them is the
-/// renderer. Guarded (#879): the write only happens on the edge.
-pub fn latch_controls_seen(mut panels: ResMut<UiPanels>, mut was_open: Local<bool>) {
-    let open = panels.controls;
-    if *was_open && !open && !panels.controls_seen {
-        panels.controls_seen = true;
-    }
-    *was_open = open;
 }
 
 #[cfg(test)]
@@ -2733,41 +2857,23 @@ mod tests {
         );
     }
 
-    /// #1235 f36. Sequence: a brand-new user closes the auto-opened
-    /// Controls sheet with Esc - the key the sheet itself lists under
-    /// "back out" - and from then on every reopen lands dead centre and
-    /// cannot be dragged, forever, persisted per machine. The latch used
-    /// to live at the bottom of `controls_hint_ui`, behind its
-    /// `if !panels.controls { return; }`, so only the [x] and "Got it"
-    /// (which close from inside) reached it.
+    /// #2075. The first sight of a world is the world: no arrival opens the
+    /// Controls sheet, an older slot's open sheet - which was the app's doing
+    /// - does not come back, and one that a person opens is kept.
     #[test]
-    fn any_dismissal_ends_the_first_run_pinning() {
-        // `run_system_cached`, not `run_system_once`: the falling edge
-        // lives in a `Local`, and a fresh system every call would have no
-        // previous frame to fall from.
-        let mut world = bevy::prelude::World::new();
-        world.insert_resource(UiPanels::default());
-        assert!(
-            world.resource::<UiPanels>().controls,
-            "precondition: the sheet opens itself on a first run"
-        );
-
-        // Open, drawn, still first-run.
-        world
-            .run_system_cached(latch_controls_seen)
-            .expect("system runs");
-        assert!(!world.resource::<UiPanels>().controls_seen);
-
-        // Dismissed from OUTSIDE the renderer - the Esc ladder and the
-        // toolbar toggle both look exactly like this.
-        world.resource_mut::<UiPanels>().controls = false;
-        world
-            .run_system_cached(latch_controls_seen)
-            .expect("system runs");
-        assert!(
-            world.resource::<UiPanels>().controls_seen,
-            "Esc / the toolbar toggle must de-anchor the sheet too"
-        );
+    fn the_controls_sheet_never_opens_by_itself() {
+        assert!(!UiPanels::default().controls);
+        let old: UiPanels =
+            serde_json::from_str(r#"{"chat": true, "controls": true, "controls_seen": false}"#)
+                .expect("an older slot loads");
+        assert!(old.chat && !old.controls);
+        let opened = UiPanels {
+            controls: true,
+            ..Default::default()
+        };
+        let kept: UiPanels =
+            serde_json::from_str(&serde_json::to_string(&opened).unwrap()).unwrap();
+        assert!(kept.controls);
     }
 
     /// #1237 f142. Sequence: leave your own world through a gateway with
@@ -2976,29 +3082,34 @@ mod tests {
         assert!(head_only.starts_with('@') && head_only.ends_with('…'));
     }
 
-    /// The width measurement must name buttons this file actually draws.
-    ///
-    /// [`trailing_needed`] decides whether the bar folds, and it decides
-    /// it by laying out [`TRAILING_LABELS`]. If a label is renamed in the
-    /// render and not here, the bar keeps reserving room for a button
-    /// that no longer exists - or, worse, stops reserving room for one
-    /// that does, which is the #1280 shape again: an arithmetic
-    /// prediction about widgets, drifting away from the widgets.
+    /// The width measurement must name buttons this file actually draws: it
+    /// decides whether the bar folds by laying out [`folding_label`]'s words,
+    /// and a label renamed in the render and not there would reserve room for
+    /// a button that no longer exists - or none for one that does.
     #[test]
-    fn every_measured_label_is_a_label_this_file_draws() {
+    fn every_measured_label_is_a_label_the_bar_draws() {
+        for guest in [true, false] {
+            let mut bar = Bar::new(guest);
+            // The wider of the sound's two labels is the one measured.
+            bar.world
+                .insert_resource(crate::audio_mute::AudioMuted(true));
+            let _ = bar.frame(Vec::new());
+            let (_, painted) = bar.frame(Vec::new());
+            for row in [Side::Left, Side::Right]
+                .into_iter()
+                .flat_map(|side| bar_rows(guest, side))
+                .filter(|row| row.folds)
+            {
+                let label = folding_label(row.item);
+                assert!(
+                    painted.iter().any(|t| t == label),
+                    "guest {guest}: {label:?} is measured and not drawn: {painted:?}"
+                );
+            }
+        }
         let source = include_str!("toolbar.rs");
-        for label in TRAILING_LABELS.iter().chain(LEADING_LABELS.iter()) {
-            // The mute button builds its label from the live state glyph
-            // ("🔇 Mute" / "🔊 Mute"), so for a glyph-prefixed label match
-            // on the words after it. Everything else matches whole.
-            let needle = match label.strip_prefix(|c: char| !c.is_ascii()) {
-                Some(rest) => rest.trim_start(),
-                None => label,
-            };
-            assert!(
-                source.contains(&format!("\"{needle}\"")),
-                "the width measurement names {label:?}, which this file no longer draws"
-            );
+        for label in LEADING_LABELS {
+            assert!(source.contains(&format!("\"{label}\"")), "{label:?}");
         }
     }
 
@@ -3042,7 +3153,7 @@ mod tests {
                 // A handle already elided by `account_chip_label`, so this
                 // is the WIDEST the chip can be - not a pathological one.
                 let chip = account_chip_label(&"z".repeat(200));
-                measured = (leading, trailing_needed(ui, &chip, true));
+                measured = (leading, trailing_needed(ui, &chip));
             },
         );
         let (leading, trailing) = measured;
@@ -3353,44 +3464,44 @@ mod tests {
         );
     }
 
-    /// The guest chip's label (#1968): "Guest", and whose world once the
-    /// owner's handle is verified - held to the account chip's bound, cut at
-    /// the handle's first label as the account chip cuts it, and never
-    /// built from an elided identifier.
+    /// **A guest's bar opens with where they are** (#2078): the world's name
+    /// and who made it, each cut to a length the bar can hold, and never an
+    /// elided identifier.
     #[test]
-    fn the_guest_chip_says_guest_and_whose_world_within_the_chips_bound() {
-        for (owner, want) in [
-            (None, "Guest"),
-            (Some(""), "Guest"),
-            (Some("@"), "Guest"),
-            // An unverified owner: `travel_label`'s elided identifier.
-            (Some("did:plc:x7q3k…"), "Guest"),
-            (Some("@ann.dev"), "Guest at @ann.dev"),
-            (Some("@abcdefghijkl"), "Guest at @abcdefghijkl"),
-            (Some("@alice.bsky.social"), "Guest at @alice…"),
+    fn the_place_names_the_world_and_who_made_it() {
+        for (name, owner, want) in [
             (
-                Some("@someone.a-very-long-custom-domain.example"),
-                "Guest at @someone…",
+                Some("Ashmere"),
+                Some("@reeve-ai.bsky.social"),
+                ("Ashmere", Some("by @reeve-ai")),
             ),
-            (
-                Some("@zzzzzzzzzzzzzzzzzzzzzzzzzzzz"),
-                "Guest at @zzzzzzzzzzz…",
-            ),
+            (Some("Ashmere"), Some("did:plc:x7q3k…"), ("Ashmere", None)),
+            (Some("Ashmere"), None, ("Ashmere", None)),
+            (None, Some("@alice.bsky.social"), ("@alice's world", None)),
+            (None, Some("did:plc:x7q3k…"), (NAMELESS_PLACE, None)),
+            (None, Some("@"), (NAMELESS_PLACE, None)),
+            (None, None, (NAMELESS_PLACE, None)),
         ] {
-            let label = guest_chip_label(owner);
-            assert_eq!(label, want, "{owner:?}");
-            assert!(label.chars().count() <= HANDLE_CHIP_MAX_CHARS, "{label}");
-            assert!(label.starts_with("Guest"), "{label}");
+            let (place, whose) = place_label(name, owner);
+            assert_eq!(
+                (place.as_str(), whose.as_deref()),
+                want,
+                "{name:?} {owner:?}"
+            );
         }
+        let (place, whose) =
+            place_label(Some(&"n".repeat(90)), Some(&format!("@{}", "z".repeat(90))));
+        assert_eq!(place.chars().count(), PLACE_NAME_MAX_CHARS);
+        assert!(
+            place.ends_with('…') && whose.unwrap().chars().count() <= HANDLE_CHIP_MAX_CHARS + 4
+        );
     }
 
-    /// The People toggle's label (#1968): an account's counts everyone in
-    /// the world, self included, capped like every badge; a guest's reads
-    /// plain "People", whoever is here - a guest meets nobody and cannot
-    /// know the headcount. Both fit the width the bar reserves for the
-    /// toggle, so the bar's measuring holds for either.
+    /// The People toggle counts everyone in the world, self included, capped
+    /// like every badge, and the widest count fits the width the bar
+    /// reserves for it.
     #[test]
-    fn the_people_toggle_counts_for_an_account_and_reads_plain_for_a_guest() {
+    fn the_people_toggle_counts_everyone_here() {
         for (peers, signed_in, want) in [
             (0, false, "People (0)"),
             (0, true, "People (1)"),
@@ -3398,60 +3509,101 @@ mod tests {
             (3, false, "People (3)"),
             (200, true, "People (99+)"),
         ] {
-            assert_eq!(
-                people_label(peers, signed_in, false),
-                want,
-                "{peers} {signed_in}"
-            );
-        }
-        for peers in [0, 1, 3, 200] {
-            assert_eq!(people_label(peers, false, true), "People", "{peers}");
+            assert_eq!(people_label(peers, signed_in), want, "{peers} {signed_in}");
         }
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::ui::fonts::build_font_definitions(None));
-        let mut widths = Vec::new();
+        let mut width = 0.0;
         for _ in 0..2 {
             let _ = ctx.run_headless(egui::RawInput::default(), |ui| {
-                widths = [
-                    people_label(200, true, false),
-                    people_label(200, false, true),
-                ]
-                .iter()
                 // The button itself, without the gap after it.
-                .map(|label| {
-                    (
-                        label.clone(),
-                        button_width(ui, label) - ui.spacing().item_spacing.x,
-                    )
-                })
-                .collect();
+                width = button_width(ui, &people_label(200, true)) - ui.spacing().item_spacing.x;
             });
         }
-        for (label, width) in widths {
+        assert!(
+            width > 0.0 && width <= PEOPLE_TOGGLE_WIDTH,
+            "{width} wide against the reserved {PEOPLE_TOGGLE_WIDTH}"
+        );
+    }
+
+    /// **Both bars come from one list** (#2078): each thing stands on a bar
+    /// once, a guest's has the few a visitor can use, and an account's lost
+    /// none of its own.
+    #[test]
+    fn a_guests_bar_and_an_accounts_come_from_one_list() {
+        let items = |guest| -> Vec<BarItem> {
+            [Side::Left, Side::Right]
+                .into_iter()
+                .flat_map(|side| bar_rows(guest, side))
+                .map(|row| row.item)
+                .collect()
+        };
+        for guest in [true, false] {
+            let all = items(guest);
+            for (n, item) in all.iter().enumerate() {
+                assert!(!all[n + 1..].contains(item), "{item:?} stands twice");
+            }
+        }
+        for item in [
+            BarItem::Place,
+            BarItem::Places,
+            BarItem::Sound,
+            BarItem::Controls,
+            BarItem::OwnLand,
+        ] {
+            assert!(items(true).contains(&item), "{item:?}");
+        }
+        for item in [
+            BarItem::Chat,
+            BarItem::Diagnostics,
+            BarItem::Link,
+            BarItem::Account,
+        ] {
+            assert!(!items(true).contains(&item), "{item:?} on a guest's bar");
+            assert!(items(false).contains(&item), "{item:?}");
+        }
+        for row in BAR.iter().filter(|row| row.folds) {
             assert!(
-                width > 0.0 && width <= PEOPLE_TOGGLE_WIDTH,
-                "{label:?} is {width} wide against the reserved {PEOPLE_TOGGLE_WIDTH}"
+                !folding_label(row.item).is_empty(),
+                "{:?} is not measured",
+                row.item
             );
         }
     }
 
-    /// A guest's bar measures no connection chip (#1968), since it draws
-    /// none: the same labels measure exactly one chip's width less.
+    /// **A small screen folds a guest's bar and drops nothing** (#2078): on
+    /// a phone's width the world's name and the way to a land of one's own
+    /// still stand, inside the screen, and the rest is one press away.
     #[test]
-    fn a_guests_bar_does_not_reserve_the_connection_chip() {
-        let ctx = egui::Context::default();
-        let mut widths = (0.0_f32, 0.0_f32);
-        let _ = ctx.run_headless(egui::RawInput::default(), |ui| {
-            widths = (
-                trailing_needed(ui, "Guest", true),
-                trailing_needed(ui, "Guest", false),
-            );
-        });
-        assert!(widths.0 > 0.0, "nothing measured");
-        assert!(
-            (widths.0 - widths.1 - LINK_CHIP_WIDTH).abs() < 1e-3,
-            "{widths:?}"
-        );
+    fn a_guests_bar_folds_on_a_phone_and_drops_nothing() {
+        let mut bar = Bar::new(true);
+        bar.ctx
+            .set_fonts(crate::ui::fonts::build_font_definitions(None));
+        bar.width = 390.0;
+        let _ = bar.frame(Vec::new());
+        let (nodes, _) = bar.frame(Vec::new());
+        for label in [NAMELESS_PLACE, GET_OWN_LAND, "…"] {
+            let at = nodes
+                .iter()
+                .find(|(_, node)| is_named(node, label))
+                .and_then(|(_, node)| node.bounds())
+                .unwrap_or_else(|| panic!("no {label}"));
+            assert!(at.x0 >= 0.0 && at.x1 <= 390.0, "{label} at {at:?}");
+        }
+        let (more, _) = bar.find("…").expect("the fold");
+        let _ = bar.frame(vec![click(more)]);
+        for _ in 0..3 {
+            let _ = bar.frame(Vec::new());
+        }
+        let (nodes, _) = bar.frame(Vec::new());
+        for label in ["Places", "🔊 Sound on", "Controls", "Settings"] {
+            // A list inside the menu carries its arrow behind its name.
+            let there = nodes.iter().any(|(_, node)| {
+                node.role() != egui::accesskit::Role::TextRun
+                    && node.label().is_some_and(|name| name.starts_with(label))
+            });
+            assert!(there, "{label} is nowhere");
+        }
     }
 
     /// One frame of the REAL `toolbar_ui` and what it left: the AccessKit
@@ -3460,6 +3612,8 @@ mod tests {
         world: World,
         ctx: egui::Context,
         frame: u32,
+        /// The screen's width, in points.
+        width: f32,
     }
 
     impl Bar {
@@ -3508,6 +3662,7 @@ mod tests {
                 world,
                 ctx,
                 frame: 0,
+                width: 1600.0,
             }
         }
 
@@ -3535,7 +3690,7 @@ mod tests {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(1600.0, 600.0),
+                    egui::vec2(self.width, 600.0),
                 )),
                 time: Some(f64::from(self.frame) / 60.0),
                 events,
@@ -3585,16 +3740,6 @@ mod tests {
         node.label() == Some(label) && node.role() != egui::accesskit::Role::TextRun
     }
 
-    /// The width of the widget named `label` among `nodes`.
-    fn width_of(nodes: &[AkNode], label: &str) -> f64 {
-        nodes
-            .iter()
-            .find(|(_, node)| is_named(node, label))
-            .and_then(|(_, node)| node.bounds())
-            .map(|bounds| bounds.x1 - bounds.x0)
-            .unwrap_or_else(|| panic!("no {label}"))
-    }
-
     /// Whether the widget named `label` among `nodes` is enabled.
     fn enabled(nodes: &[AkNode], label: &str) -> bool {
         nodes
@@ -3613,78 +3758,73 @@ mod tests {
         })
     }
 
-    /// **What a guest's bar shows** (#1968), drawn by the real `toolbar_ui`
-    /// and read as a person reads it: the four account panels are disabled
-    /// toggles and a pointer resting on Chat is told why; the Catalogue is a
-    /// live toggle; the corner holds the guest chip and no red "Offline";
-    /// the chip's menu offers the world's link, Return to spawn, Feedback,
-    /// the way to sign in and Leave, painting what the sign-in item does
-    /// because a menu shows no hover (#1336); and Leave ends the visit
-    /// through the unsaved-edits guard. The account's bar is the control:
-    /// the same toggles live, and its connection chip says Offline.
+    /// **What a guest's bar shows** (#1968, #2078), drawn by the real
+    /// `toolbar_ui` and read as a person reads it: where they are, other
+    /// places, the sound's state, the keys, Settings behind its wheel and the
+    /// way to a land of their own - and none of the panels that take an
+    /// account, nor a red "Offline". The world's menu offers its link, Return
+    /// to spawn, the Catalogue, Feedback, the way to sign in and Leave,
+    /// painting what the sign-in item does because a menu shows no hover
+    /// (#1336); and Leave ends the visit through the unsaved-edits guard. The
+    /// account's bar is the control: its toggles live, and its connection
+    /// chip says Offline.
     #[test]
-    fn a_guests_bar_closes_the_account_panels_and_holds_the_guest_chip() {
+    fn a_guests_bar_has_what_a_visitor_can_use_and_nothing_else() {
         let mut account = Bar::new(false);
         let _ = account.frame(Vec::new());
         let (nodes, painted) = account.frame(Vec::new());
-        for label in ["Chat", "Avatar", "Inventory", "Catalogue"] {
+        for label in [
+            "Chat",
+            "People (1)",
+            "Avatar",
+            "Inventory",
+            "Catalogue",
+            "Diagnostics",
+            "Settings",
+            "Controls",
+            "🔊 Sound on",
+        ] {
             assert!(enabled(&nodes, label), "the account's {label} is live");
         }
         assert!(painted.iter().any(|t| t == "Offline"), "{painted:?}");
-        assert!(
-            !painted.iter().any(|t| t.starts_with("Guest")),
-            "{painted:?}"
-        );
-        let account_people = width_of(&nodes, "People (1)");
+        assert!(!painted.iter().any(|t| t == GET_OWN_LAND), "{painted:?}");
 
         let mut bar = Bar::new(true);
         let _ = bar.frame(Vec::new());
         let (nodes, painted) = bar.frame(Vec::new());
-        // A guest's People toggle claims no headcount (#1968), and keeps
-        // the width the bar reserves for it.
-        for label in ["Chat", "People", "Avatar", "Inventory", "World Editor"] {
-            assert!(!enabled(&nodes, label), "a guest's {label} is live");
+        for label in [
+            NAMELESS_PLACE,
+            "Places",
+            "🔊 Sound on",
+            "Controls",
+            "Settings",
+            GET_OWN_LAND,
+        ] {
+            assert!(enabled(&nodes, label), "a guest's {label}");
         }
-        assert!(
-            !painted.iter().any(|t| t.starts_with("People (")),
-            "a guest's People toggle counts: {painted:?}"
-        );
-        assert!(
-            (width_of(&nodes, "People") - account_people).abs() < 0.5,
-            "a guest's People toggle is not the reserved width"
-        );
-        assert!(
-            enabled(&nodes, "Catalogue"),
-            "a guest browses the Catalogue"
-        );
-        assert!(enabled(&nodes, "Guest"), "the guest chip is drawn");
-        assert!(!painted.iter().any(|t| t == "Offline"), "{painted:?}");
+        for gone in [
+            "Chat",
+            "People",
+            "Avatar",
+            "Inventory",
+            "World Editor",
+            "Diagnostics",
+            "Offline",
+        ] {
+            assert!(
+                !painted.iter().any(|t| t.starts_with(gone)),
+                "{gone} on a guest's bar: {painted:?}"
+            );
+        }
 
-        // A pointer resting on the disabled Chat toggle reads its reason.
-        let chat = nodes
-            .iter()
-            .find(|(_, node)| is_named(node, "Chat"))
-            .and_then(|(_, node)| node.bounds())
-            .expect("Chat has bounds");
-        let at = egui::pos2(
-            ((chat.x0 + chat.x1) / 2.0) as f32,
-            ((chat.y0 + chat.y1) / 2.0) as f32,
-        );
-        let why = panel_refusal(crate::ui::layout::UiWindow::Chat, true).unwrap();
-        let mut told = false;
-        for frame in 0..12 {
-            let events = if frame < 2 {
-                vec![egui::Event::PointerMoved(at)]
-            } else {
-                Vec::new()
-            };
-            let (_, painted) = bar.frame(events);
-            told |= painted.iter().any(|t| t == why);
-        }
-        assert!(told, "resting on Chat never said why it is closed");
+        // The sound says what is, and a press turns it.
+        let (sound, _) = bar.find("🔊 Sound on").expect("the sound");
+        let _ = bar.frame(vec![click(sound)]);
+        assert!(bar.world.resource::<crate::audio_mute::AudioMuted>().0);
+        assert!(bar.find("🔇 Sound off").is_some());
 
         // The chip's menu.
-        let (chip, _) = bar.find("Guest").expect("the guest chip");
+        let (chip, _) = bar.find(NAMELESS_PLACE).expect("the guest's menu");
         let _ = bar.frame(vec![click(chip)]);
         let mut painted = Vec::new();
         for _ in 0..3 {
@@ -3696,6 +3836,7 @@ mod tests {
             "Current world: did:plc:host",
             "Copy Landmark Link",
             "Return to spawn",
+            "Look through the Catalogue",
             "Sign in to build, chat and be seen",
             GUEST_SIGN_IN_NOTE,
             "Leave",
@@ -3764,7 +3905,7 @@ mod tests {
         );
         bar.world.insert_resource(bests.clone());
         let _ = bar.frame(Vec::new());
-        let (chip, _) = bar.find("Guest").expect("the guest chip");
+        let (chip, _) = bar.find(NAMELESS_PLACE).expect("the guest's menu");
         let _ = bar.frame(vec![click(chip)]);
         let mut painted = Vec::new();
         for _ in 0..3 {
@@ -3795,6 +3936,7 @@ mod tests {
                     z: pos.z,
                 }),
                 yaw_deg: Some(yaw),
+                own_land: false,
                 best_times: bests,
             }
         );
@@ -3808,6 +3950,27 @@ mod tests {
             "{:?}",
             guard.action
         );
+    }
+
+    /// **"Get your own land" goes there** (#2078): one press on the bar ends
+    /// the visit as Leave does, and the sign-in screen it opens leads to the
+    /// account's own land - its field blank - and not back to this spot.
+    #[test]
+    fn get_your_own_land_signs_in_to_ones_own() {
+        let mut bar = Bar::new(true);
+        let _ = bar.frame(Vec::new());
+        let (own, _) = bar.find(GET_OWN_LAND).expect("the way to one's own land");
+        let _ = bar.frame(vec![click(own)]);
+        let sign_in = bar
+            .world
+            .get_resource::<crate::guest::GuestSignIn>()
+            .expect("the sign-in is remembered");
+        assert!(sign_in.own_land);
+        assert_eq!(sign_in.destination(), "");
+        assert!(matches!(
+            bar.world.resource::<UnsavedGuard>().action,
+            GuardedAction::Logout
+        ));
     }
 
     /// **"Take a photo" is in both chips' menus, and says why it waits**
@@ -3837,7 +4000,7 @@ mod tests {
             phase,
         };
         for guest in [true, false] {
-            let chip_label = if guest { "Guest" } else { "@alice" };
+            let chip_label = if guest { NAMELESS_PLACE } else { "@alice" };
 
             // No body yet.
             let mut bar = Bar::new(guest);
@@ -4005,7 +4168,7 @@ mod tests {
         let seeds = "Start Seeds over";
         let gems = "Start Gems over";
         for guest in [true, false] {
-            let chip_label = if guest { "Guest" } else { "@alice" };
+            let chip_label = if guest { NAMELESS_PLACE } else { "@alice" };
 
             // A world with no course and no hunt: no submenu.
             let mut bar = Bar::new(guest);
@@ -4222,7 +4385,7 @@ mod tests {
         bar.world
             .spawn((Transform::from_xyz(1.0, 2.0, 3.0), LocalPlayer));
         let _ = bar.frame(Vec::new());
-        let (chip, _) = bar.find("Guest").expect("the guest chip");
+        let (chip, _) = bar.find(NAMELESS_PLACE).expect("the guest's menu");
         let _ = bar.frame(vec![click(chip)]);
         for _ in 0..3 {
             let _ = bar.frame(Vec::new());
@@ -4277,10 +4440,10 @@ mod tests {
             .get_mut()
             .clone();
         ctx.enable_accesskit();
-        // The login screen's panels, which is what a visit starts from:
-        // the sheet open, on its first run.
-        world.init_resource::<UiPanels>();
-        assert!(world.resource::<UiPanels>().controls, "the premise");
+        world.insert_resource(UiPanels {
+            controls: true,
+            ..Default::default()
+        });
         world.init_resource::<crate::ui::layout::WindowLayout>();
         world.init_resource::<crate::ui::layout::LiveWindowRects>();
         world.init_resource::<crate::ui::layout::PanelFreeRect>();
@@ -4450,7 +4613,7 @@ mod tests {
             bar.ctx
                 .set_fonts(crate::ui::fonts::build_font_definitions(None));
             let _ = bar.frame(Vec::new());
-            let chip_label = if guest { "Guest" } else { "@alice" };
+            let chip_label = if guest { NAMELESS_PLACE } else { "@alice" };
             let (chip, _) = bar.find(chip_label).expect("the chip");
             let _ = bar.frame(vec![click(chip)]);
             let mut painted = Vec::new();

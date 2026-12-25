@@ -110,6 +110,7 @@ impl RerollBench {
                 super::humanoid::apply_humanoid_walk
                     .run_if(not(avatar_visuals_row_selected))
                     .run_if(not(guard_attention_held)),
+                super::footing::stand_on_slopes,
                 super::humanoid::clear_jump_queue,
                 super::airplane::read_airplane_keys
                     .run_if(not(avatar_visuals_row_selected))

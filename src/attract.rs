@@ -33,7 +33,7 @@
 //!
 //! ## Re-rolling
 //!
-//! The login screen offers a "New world" button (#978) that discards the
+//! The login screen offers a "Change the view" button (#978) that discards the
 //! current demo overland and seeds another. It inserts [`AttractReroll`],
 //! which drives the same two-part teardown as the exit path
 //! ([`reroll_attract_scene`] plus `terrain::cleanup_terrain`, ordered
@@ -62,7 +62,7 @@ use crate::terrain::FinishedHeightMap;
 #[derive(Resource)]
 pub struct AttractScene;
 
-/// Request marker: the login screen's "New world" button wants a
+/// Request marker: the login screen's "Change the view" button wants a
 /// different demo overland (#978). Consumed on the next `Update` by
 /// [`reroll_attract_scene`], which [`crate::terrain`] orders its own
 /// `cleanup_terrain` ahead of so the heightmap, splat and road state are
@@ -245,7 +245,7 @@ pub fn drive_attract_camera(
 ///
 /// Deliberately leaves [`AttractScene`] alone: the exit path removes it,
 /// while a re-roll holds it across the swap so the pipeline gates - and
-/// the login screen's own "New world" button - never blink out for the
+/// the login screen's own "Change the view" button - never blink out for the
 /// frame between one demo world and the next.
 fn tear_down_demo_world(
     commands: &mut Commands,

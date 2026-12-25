@@ -72,6 +72,9 @@ use super::compile::{SpawnCtx, budget_exceeded};
 use super::generator_cache::{
     CachedBuild, GeneratorCache, GeometryHasher, part_material_fingerprint,
 };
+use super::grammar_budget::{
+    Account, Cost, GrammarLedger, Paid, Reduced, STAND_IN_UNITS, TERMINAL_UNITS,
+};
 use super::material::spawn_procedural_material;
 
 mod merge;
@@ -121,6 +124,8 @@ pub struct ShapeBuild {
     /// for them, where it did not (#1578): none merged then. Zero where
     /// they merged, or where none would.
     pub starved: usize,
+    /// What it cost and how it was made to fit its budget (#2069).
+    pub(crate) paid: Paid,
 }
 
 impl ShapeBuild {
@@ -209,6 +214,9 @@ pub struct ShapeMeshCache {
     /// is among them.
     room_drawn: HashMap<(String, u64), usize>,
     room_merged: usize,
+    /// What the grammars being drawn cost (#2069), L-systems too: here
+    /// because this cache is told when a world's compile starts over.
+    pub(crate) grammars: GrammarLedger,
     /// How many remembered failures the copies that draw have had in view
     /// as they wrote their nodes' statuses ([`Self::failing_variant`]): for
     /// a test to see that a node looks at its own and no other's.
@@ -297,6 +305,7 @@ impl ShapeMeshCache {
         self.root_seeds.clear();
         self.failing.clear();
         self.room_replanned();
+        self.grammars.clear();
     }
 
     /// Keep only the variants in `touched`: the end-of-job GC of a full
@@ -379,6 +388,7 @@ impl ShapeMeshCache {
     pub(crate) fn room_replanned(&mut self) {
         self.room_drawn.clear();
         self.room_merged = 0;
+        self.grammars.restart_room();
     }
 
     /// Whether the room's compile has drawn the variant `key` since its
@@ -720,6 +730,9 @@ pub(crate) struct Underived {
     /// derivation is logged; a grammar with no rules, or with rules that
     /// emit no terminal, is not, as it never was.
     logged: bool,
+    /// Whether it drew nothing because it was stopped: more pieces than a
+    /// derivation may hold, or than were asked for.
+    too_many: bool,
 }
 
 impl Underived {
@@ -727,6 +740,7 @@ impl Underived {
         Self {
             message,
             logged: true,
+            too_many: false,
         }
     }
 
@@ -734,6 +748,7 @@ impl Underived {
         Self {
             message: message.to_string(),
             logged: false,
+            too_many: false,
         }
     }
 
@@ -782,7 +797,14 @@ impl<'a> ShapeDef<'a> {
     /// `style` declaration, so a room's grammar can expose its own knobs and
     /// prosperity registers rather than hard-coding every dimension.
     pub(crate) fn derive(&self) -> Result<ShapeModel, Underived> {
+        self.derive_within(usize::MAX)
+    }
+
+    /// [`Self::derive`], stopped at more than `pieces` terminals, or at the
+    /// interpreter's own cap where that is lower.
+    fn derive_within(&self, pieces: usize) -> Result<ShapeModel, Underived> {
         let mut interpreter = Interpreter::new();
+        interpreter.max_terminals = interpreter.max_terminals.min(pieces);
         interpreter.seed = self.seed;
 
         let mut rule_count: u32 = 0;
@@ -833,7 +855,10 @@ impl<'a> ShapeDef<'a> {
 
         let model = interpreter
             .derive(root_scope, self.root_rule)
-            .map_err(|e| Underived::fault(format!("derivation error: {}", e)))?;
+            .map_err(|e| Underived {
+                too_many: matches!(e, symbios_shape::ShapeError::CapacityOverflow),
+                ..Underived::fault(format!("derivation error: {}", e))
+            })?;
 
         if model.terminals.is_empty() {
             return Err(Underived::quiet(
@@ -898,7 +923,15 @@ pub(crate) struct TerminalBake<'t> {
     round_segments: u32,
 }
 
-impl TerminalBake<'_> {
+impl<'t> TerminalBake<'t> {
+    /// This terminal with no more than `sides` sides where it is turned.
+    fn with_sides(&self, sides: u32) -> TerminalBake<'t> {
+        TerminalBake {
+            round_segments: self.round_segments.min(sides),
+            ..*self
+        }
+    }
+
     /// The key the spawner shares this terminal's mesh under: two terminals
     /// with the same key draw one mesh.
     pub(crate) fn cache_key(&self) -> MeshCacheKey {
@@ -910,6 +943,19 @@ impl TerminalBake<'_> {
             stretch_uvs: self.stretch_uvs,
             round_segments: self.round_segments,
         }
+    }
+
+    /// What drawing it is counted as (#2069): the triangles of its mesh, or
+    /// a box's where that is more.
+    fn units(&self) -> Cost {
+        let turned = match self.profile {
+            // A side is two triangles, and one in each cap.
+            FaceProfile::Rectangle | FaceProfile::Taper(_) => 4 * u64::from(self.round_segments),
+            // Both faces of a fan.
+            FaceProfile::Polygon(corners) => 2 * corners.len() as u64,
+            FaceProfile::Triangle { .. } | FaceProfile::Trapezoid { .. } => 0,
+        };
+        turned.max(TERMINAL_UNITS)
     }
 
     /// The terminal's unit mesh, as the spawner uploads it.
@@ -1008,7 +1054,8 @@ impl ShapeDef<'_> {
         let mut meshes = Assets::<Mesh>::default();
         let mut cache = UpstreamShapeMeshCache::default();
         // Each terminal is read, so none is merged.
-        let built = build_shape_geometry(self, "spawned", Some(0), &mut meshes, &mut cache)?;
+        let built =
+            build_shape_geometry(self, "spawned", Some(0), Cost::MAX, &mut meshes, &mut cache)?;
         Ok(built
             .instances
             .iter()
@@ -1147,20 +1194,62 @@ fn shape_geometry_fingerprint(def: &ShapeDef<'_>) -> u64 {
 /// derive failure or empty output so the caller can skip the spawn and
 /// surface the message in the editor (#829); a fault in the grammar's text
 /// or its derivation is also `warn!`-logged, naming the node as `label`
-/// does.
+/// does. A grammar that would cost more than `allowed` is drawn with fewer
+/// sides to its turned terminals, and one that still would as a plain box
+/// ([`super::grammar_budget`], #2069).
 fn build_shape_geometry(
     def: &ShapeDef<'_>,
     label: &str,
     room: Option<usize>,
+    allowed: Cost,
     meshes: &mut Assets<Mesh>,
     upstream_cache: &mut UpstreamShapeMeshCache,
 ) -> Result<ShapeBuild, String> {
-    let model = def.derive().map_err(|underived| {
-        if underived.logged {
-            warn!("Shape `{}` {}", label, underived.message);
+    let most_pieces = usize::try_from(allowed / TERMINAL_UNITS).unwrap_or(usize::MAX);
+    let model = match def.derive_within(most_pieces) {
+        Ok(model) => model,
+        // Deriving as far as it got was paid for with all there was.
+        Err(underived) if underived.too_many => {
+            return Ok(stand_in(def, allowed, allowed, meshes, upstream_cache));
         }
-        underived.message
-    })?;
+        Err(underived) => {
+            if underived.logged {
+                warn!("Shape `{}` {}", label, underived.message);
+            }
+            return Err(underived.message);
+        }
+    };
+    let bakes: Vec<TerminalBake<'_>> = model.terminals.iter().map(|t| def.bake(t)).collect();
+    let cost = |sides: u32| -> Cost {
+        bakes
+            .iter()
+            .map(|bake| bake.with_sides(sides).units())
+            .sum()
+    };
+    let of = bakes
+        .iter()
+        .map(|bake| bake.round_segments)
+        .max()
+        .unwrap_or(0);
+    // Halved until it fits, and never past the roundest that is a box.
+    let mut sides = of;
+    while sides > 4 && cost(sides) > allowed {
+        sides = (sides / 2).max(4);
+    }
+    let paid = Paid {
+        cost: cost(sides),
+        given: allowed,
+        reduced: (sides < of).then_some(Reduced::Sides { sides, of }),
+    };
+    if paid.cost > allowed {
+        return Ok(stand_in(
+            def,
+            paid.cost.min(allowed),
+            allowed,
+            meshes,
+            upstream_cache,
+        ));
+    }
 
     // Dedupe meshes through the upstream `ShapeMeshCache` resource so two
     // different generators that produce terminals with the same
@@ -1170,8 +1259,8 @@ fn build_shape_geometry(
     // instead of uploading a duplicate.
     let mut instances = Vec::with_capacity(model.terminals.len());
     let mut merging = Vec::with_capacity(model.terminals.len());
-    for terminal in &model.terminals {
-        let bake = def.bake(terminal);
+    for (terminal, bake) in model.terminals.iter().zip(&bakes) {
+        let bake = bake.with_sides(sides);
         let mesh = upstream_cache.get_or_insert_with(bake.cache_key(), || meshes.add(bake.mesh()));
         merging.push(merge::merging(
             bake.stretch_uvs,
@@ -1195,7 +1284,71 @@ fn build_shape_geometry(
         solid,
         merged,
         starved,
+        paid,
     })
+}
+
+/// What a Shape grammar costs drawn as it is written; `None` where it draws
+/// nothing.
+#[cfg(test)]
+pub(super) fn whole_cost(
+    kind: &GeneratorKind,
+    seed: Option<u64>,
+    params: Option<&crate::pds::GrammarParams>,
+) -> Option<Cost> {
+    let def = kind.shape_def()?.variant(seed, params);
+    let model = def.derive().ok()?;
+    Some(
+        model
+            .terminals
+            .iter()
+            .map(|terminal| def.bake(terminal).units())
+            .sum(),
+    )
+}
+
+/// The plain box a grammar is drawn as when nothing of it fits: its
+/// footprint, up to its shorter side where it is a flat plot. It is no wall,
+/// as nobody can tell what of it would have been.
+fn stand_in(
+    def: &ShapeDef<'_>,
+    cost: Cost,
+    given: Cost,
+    meshes: &mut Assets<Mesh>,
+    upstream_cache: &mut UpstreamShapeMeshCache,
+) -> ShapeBuild {
+    let [across, high, deep] = def.footprint.0;
+    let high = if high > 0.0 {
+        high
+    } else {
+        across.min(deep).min(MAX_SOLID_M)
+    };
+    let bake = TerminalBake {
+        profile: &FaceProfile::Rectangle,
+        transform: Transform {
+            translation: Vec3::new(across, high, deep) / 2.0,
+            rotation: Quat::IDENTITY,
+            scale: Vec3::new(across, high, deep),
+        },
+        size: Vec3::new(across, high, deep),
+        stretch_uvs: false,
+        round_segments: 0,
+    };
+    ShapeBuild {
+        instances: vec![ShapeInstance {
+            transform: bake.transform,
+            mesh: upstream_cache.get_or_insert_with(bake.cache_key(), || meshes.add(bake.mesh())),
+            material_id: None,
+            solid: false,
+            merged: false,
+        }],
+        paid: Paid {
+            cost: cost.max(STAND_IN_UNITS).min(given),
+            given,
+            reduced: Some(Reduced::StandIn),
+        },
+        ..ShapeBuild::default()
+    }
 }
 
 /// Resolve (and cache) a part's material handle for a given material
@@ -1282,11 +1435,17 @@ pub(super) fn spawn_shape_entity(
     let room_compile = !ctx.avatar_mode;
     let room = room_compile.then(|| ctx.shape_mesh_cache.merge_room(&key));
     let judged = !room_compile || ctx.shape_mesh_cache.room_drew(&key);
+    // And what it may cost (#2069), which a build is held to whoever draws it.
+    let account = Account::of(ctx, generator_ref, path.len(), key.1);
+    let allowed = account.allowance(ctx);
     let cached = ctx
         .shape_mesh_cache
         .drawn(&key, geometry_hash)
         .filter(|drawn| match drawn {
-            Ok(build) => judged || room.is_none_or(|room| build.merges_with(room)),
+            Ok(build) => {
+                build.paid.still_holds(allowed)
+                    && (judged || room.is_none_or(|room| build.merges_with(room)))
+            }
             // A grammar that draws nothing draws nothing with any room.
             Err(_) => true,
         });
@@ -1315,6 +1474,7 @@ pub(super) fn spawn_shape_entity(
                 &def,
                 &label,
                 room,
+                allowed,
                 ctx.meshes,
                 ctx.upstream_shape_mesh_cache,
             )
@@ -1331,6 +1491,10 @@ pub(super) fn spawn_shape_entity(
             (drawn, held)
         }
     };
+    let paid = drawn.as_ref().ok().map(|build| build.paid.clone());
+    ctx.shape_mesh_cache
+        .grammars
+        .charge(&account, paid.as_ref().map_or(0, |paid| paid.cost));
     if room_compile {
         let terminals = drawn.as_ref().map_or(0, |build| build.merged_terminals());
         ctx.shape_mesh_cache.note_room_drawn(&key, terminals);
@@ -1354,7 +1518,13 @@ pub(super) fn spawn_shape_entity(
         }),
         Ok(_) => failing_variant(ctx, generator_ref, own, (def.key(), geometry_hash)),
     };
-    ctx.record_grammar_status(generator_ref, path, error);
+    match error {
+        Some(error) => ctx.record_grammar_status(generator_ref, path, Some(error)),
+        None => {
+            let reduced = paid.as_ref().and_then(|paid| paid.reduced.as_ref());
+            ctx.record_grammar_drawn(&account, generator_ref, path, reduced);
+        }
+    }
     let build = drawn.ok()?;
 
     // Parent every terminal under a single transform so the placement's
@@ -1657,6 +1827,7 @@ mod grammar_error_tests {
             },
             "test_gen",
             Some(0),
+            Cost::MAX,
             &mut meshes,
             &mut cache,
         )
@@ -1676,6 +1847,7 @@ mod grammar_error_tests {
             },
             "test_gen",
             Some(0),
+            Cost::MAX,
             &mut meshes,
             &mut cache,
         )
@@ -1695,6 +1867,7 @@ mod grammar_error_tests {
             },
             "test_gen",
             Some(0),
+            Cost::MAX,
             &mut meshes,
             &mut cache,
         )
@@ -1772,6 +1945,7 @@ mod failure_memo_tests {
             avoid_water_clearance: crate::pds::Fp(0.0),
             seed: Some(5),
             params: Default::default(),
+            size: Default::default(),
         };
         let record = RoomRecord {
             lex_type: "network.symbios.room".to_owned(),
@@ -1879,6 +2053,7 @@ mod round_mesh_tests {
             },
             "test_gen",
             Some(0),
+            Cost::MAX,
             &mut meshes,
             &mut cache,
         )
@@ -1905,6 +2080,53 @@ mod round_mesh_tests {
             24,
             "an unlisted terminal must keep the cuboid"
         );
+    }
+
+    /// A grammar too heavy for what is left of its budget keeps its pieces
+    /// and loses sides, and is one plain box when even square ones are too
+    /// many (#2069). What it is counted as is no less than what it draws.
+    #[test]
+    fn a_grammar_too_heavy_loses_sides_and_is_a_box_at_last() {
+        let round = vec!["Column".to_string()];
+        let grammar = "Lot --> Repeat(X, 1) { Shaft }\nShaft --> Extrude(3) I(\"Column\")";
+        let def = ShapeDef {
+            grammar_source: grammar,
+            root_rule: "Lot",
+            footprint: Fp3([10.0, 0.0, 1.0]),
+            seed: 1,
+            params: None,
+            materials: &HashMap::new(),
+            round_meshes: &round,
+            solid_meshes: &[],
+        };
+        let mut meshes = Assets::<Mesh>::default();
+        let mut cache = UpstreamShapeMeshCache::default();
+        let mut built = |allowed: Cost| {
+            let build =
+                build_shape_geometry(&def, "heavy", Some(0), allowed, &mut meshes, &mut cache)
+                    .expect("derives");
+            let triangles: usize = build
+                .instances
+                .iter()
+                .filter_map(|instance| meshes.get(&instance.mesh)?.indices())
+                .map(|indices| indices.len() / 3)
+                .sum();
+            assert!(build.paid.cost >= triangles as Cost, "{:?}", build.paid);
+            assert!(build.paid.cost <= allowed, "{:?}", build.paid);
+            (build.instances.len(), build.paid)
+        };
+        let (pieces, whole) = built(Cost::MAX);
+        assert_eq!((pieces, &whole.reduced), (10, &None));
+        let (pieces, half) = built(whole.cost / 2);
+        assert_eq!(pieces, 10);
+        assert!(
+            matches!(half.reduced, Some(Reduced::Sides { sides, of }) if sides * 2 <= of),
+            "{half:?}"
+        );
+        for allowed in [9 * TERMINAL_UNITS, STAND_IN_UNITS] {
+            let (pieces, box_) = built(allowed);
+            assert_eq!((pieces, box_.reduced), (1, Some(Reduced::StandIn)));
+        }
     }
 
     /// Roundness is a geometry input: flipping the list must re-bake, or
@@ -2068,6 +2290,7 @@ mod card_uv_tests {
             },
             "test_gen",
             Some(0),
+            Cost::MAX,
             &mut meshes,
             &mut cache,
         )
@@ -2312,6 +2535,7 @@ mod merge_probe {
             &def,
             "probe",
             Some(MERGE_ROOM_MAX_TERMINALS),
+            Cost::MAX,
             &mut meshes,
             &mut cache,
         )
@@ -2445,6 +2669,7 @@ mod merge_probe {
                 &def,
                 "probe",
                 Some(MERGE_ROOM_MAX_TERMINALS),
+                Cost::MAX,
                 &mut meshes,
                 &mut cache,
             )
@@ -2543,6 +2768,7 @@ mod merge_probe {
                     &def,
                     "probe",
                     Some(MERGE_ROOM_MAX_TERMINALS),
+                    Cost::MAX,
                     &mut meshes,
                     &mut cache,
                 )

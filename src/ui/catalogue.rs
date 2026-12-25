@@ -1,10 +1,18 @@
 //! Catalogue browser window - the client-shipped sibling of the
 //! Inventory window. A master-detail browser over [`crate::catalogue::ENTRIES`]:
 //! a hierarchical / sortable tree on the left (search + view-mode selector
-//! above it) and a metadata detail panel on the right. Selecting an entry
-//! shows its description, themes, role, socio bands and footprint. The tree
-//! rows are themselves the drag source: drag one into the active room (or
-//! onto a peer in People to gift) to stamp a fresh copy on viewport release.
+//! above it) and a detail panel on the right. The detail puts first what a
+//! person came for (#2081): the picture, the name, **Place** - the thing
+//! follows the pointer until a click in the world sets it down - and the
+//! description; what the world generator knows of the entry (its bands, its
+//! clearance, its slug) stands behind "More". The tree rows are a drag source
+//! as well: drag one into the active room (or onto a peer in People to gift)
+//! to stamp a fresh copy on viewport release.
+//!
+//! What is typed into the search box is answered by the one search everybody
+//! has ([`crate::catalogue::search_all`], #2081), as one list, best first,
+//! whatever the view mode: a result folded away in a closed group is a result
+//! nobody sees.
 //!
 //! Since #1840 the browser also lists **avatars** - the recipes in
 //! [`crate::catalogue::avatars`], one per craft type plus a spread of
@@ -51,11 +59,15 @@ use bevy_egui::{EguiContexts, egui};
 use egui_ltreeview::{Action, TreeView};
 
 use crate::catalogue::avatars::{AVATARS, AvatarEntry, avatar_by_slug};
+use crate::catalogue::shelves::Shelf;
 use crate::catalogue::worlds::{WORLDS, WorldEntry, world_by_slug};
-use crate::catalogue::{CatalogueCategory, CatalogueEntry, ENTRIES, StructureRole, by_slug};
+use crate::catalogue::{
+    CatalogueCategory, CatalogueEntry, ENTRIES, StructureRole, Thing, by_slug, search_all,
+};
 use crate::pds::Generator;
 use crate::pds::inventory::is_drop_placeable;
 use crate::seeded_defaults::ThemeArchetype;
+use crate::ui::catalogue_grid::{Grid, GridAct, Showing};
 use crate::ui::inventory::{DropSource, PendingGeneratorDrop};
 
 /// How the browser groups / orders entries. The hierarchy is the default;
@@ -103,6 +115,13 @@ impl BrowseMode {
 pub struct CatalogueBrowser {
     search: String,
     mode: BrowseMode,
+    /// Shown as a list of names rather than as pictures (#2081).
+    list: bool,
+    /// The shelf the pictures show while nothing is typed.
+    shelf: Shelf,
+    /// Where the window has room for one thing at a time: the detail stands
+    /// in place of the shelf.
+    detail_open: bool,
     /// Slug of the entry shown in the detail panel.
     selected: Option<String>,
     /// When [`Self::selected`] was picked, in `Time::elapsed_secs_f64`
@@ -126,6 +145,13 @@ impl CatalogueBrowser {
     /// When the selection was made (#1301).
     pub fn picked_at(&self) -> f64 {
         self.picked_at
+    }
+
+    /// Pick `slug` to look at.
+    fn pick(&mut self, slug: &str, at: f64) {
+        self.selected = Some(slug.to_owned());
+        self.picked_at = at;
+        self.detail_open = true;
     }
 
     /// Set the selection without a draw, picked `at`, for
@@ -246,36 +272,6 @@ fn leaf_slug(id: &str) -> Option<&str> {
     id.rsplit_once('#').map(|(_, slug)| slug)
 }
 
-/// Whether `e` matches the (already lower-cased) search query. Empty query
-/// matches everything; otherwise a substring of the name, slug, any theme
-/// label, or the entry's own **category** and **role** labels.
-///
-/// The last two were added by #1275 f255. A user told by the Avatar editor
-/// to "copy a wearable from the Catalogue first" types the app's own word
-/// and used to get a blank pane, because the four wearables carry that word
-/// only on their category. The deliberate consequence is that a search for
-/// a taxonomy word now matches every entry filed under it - "plant" returns
-/// all the plants rather than only the ones with "plant" in the name - so
-/// the count above the tree is a count of the section, not of the name hits.
-/// That is what a search box over a sectioned list is expected to do; the
-/// alternative (name hits only) is what made the app's own instruction fail.
-///
-/// It does NOT make synonyms work: "hat" still matches nothing, because no
-/// field on `Gilded Circlet` contains the word. A synonym table would be a
-/// different feature and is not shipped here.
-fn matches(e: &dyn CatalogueEntry, q: &str) -> bool {
-    if q.is_empty() {
-        return true;
-    }
-    e.name().to_lowercase().contains(q)
-        || e.slug().contains(q)
-        || e.category().label().to_lowercase().contains(q)
-        || e.role().label().to_lowercase().contains(q)
-        || e.themes()
-            .iter()
-            .any(|t| t.label().to_lowercase().contains(q))
-}
-
 /// The sentence the tree column shows when nothing is listed (#1275 f255).
 ///
 /// Zero matches used to render the count label "0 entries" over an empty
@@ -283,9 +279,8 @@ fn matches(e: &dyn CatalogueEntry, q: &str) -> bool {
 /// item to see its details." - three widgets none of which said the search
 /// had come back empty, so a blank rectangle was the whole answer.
 ///
-/// Both arms name the RULE rather than the outcome, which is #1232 f24's
-/// shape: the reachable set here is a function of what `matches` looks at,
-/// and that is not a thing a user can infer from "No matches."
+/// Both arms say what to do next rather than the outcome alone (#1232 f24):
+/// the search wants every word found, so fewer of them find more.
 pub(crate) fn empty_state(query: &str) -> &'static str {
     if query.trim().is_empty() {
         // Unreachable with the shipped registry (hundreds of entries, and
@@ -295,10 +290,8 @@ pub(crate) fn empty_state(query: &str) -> &'static str {
         // of looking broken.
         "This build shipped no catalogue entries."
     } else {
-        "Nothing matches that search. The Catalogue looks at names, \
-         categories, roles, theme names, kinds of avatar, and a world's \
-         ground and borough - try \"wearables\", \"tools\", \"boat\", \
-         \"berlin\", or a theme like \"medieval\"."
+        "Nothing here is called that. Try one plain word - \"tree\", \"lamp\", \
+         \"boat\", \"house\" - or a style like \"medieval\"."
     }
 }
 
@@ -349,9 +342,17 @@ fn mk_dir(id: String, label: String, children: Vec<CatNode>) -> CatNode {
     }
 }
 
-/// Build the browse tree for `mode`, filtered by `query`: the items, then
-/// the avatars (#1840), then the worlds (#1841). Empty groups are dropped,
-/// so a search that matches nothing under a group hides it.
+/// Any thing's leaf, by its slug.
+fn thing_leaf(parent: &str, thing: Thing) -> CatNode {
+    CatNode::Leaf {
+        id: format!("{parent}#{}", thing.slug()),
+        name: thing.name(),
+    }
+}
+
+/// Build the browse tree for `mode`: the items, then the avatars (#1840),
+/// then the worlds (#1841). With something typed it is one flat list, best
+/// first, whatever the mode (#2081).
 ///
 /// The name mode lists every leaf in one alphabetical run, an avatar or a
 /// world among the items; every other mode ends with one Avatars group and
@@ -360,24 +361,23 @@ fn mk_dir(id: String, label: String, children: Vec<CatNode>) -> CatNode {
 /// and neither an avatar nor a world has a settlement role or a footprint
 /// to file it by.
 fn build_nodes(mode: BrowseMode, query: &str) -> Vec<CatNode> {
-    let q = query.trim().to_lowercase();
-    let avatars: Vec<&'static AvatarEntry> =
-        AVATARS.iter().filter(|entry| entry.matches(&q)).collect();
-    let worlds: Vec<&'static WorldEntry> =
-        WORLDS.iter().filter(|entry| entry.matches(&q)).collect();
-    if mode == BrowseMode::Name {
-        let mut leaves: Vec<(&'static str, CatNode)> = ENTRIES
-            .iter()
-            .copied()
-            .filter(|e| matches(*e, &q))
-            .map(|e| (e.name(), leaf("", e)))
-            .chain(avatars.iter().map(|e| (e.name, avatar_leaf("", e))))
-            .chain(worlds.iter().map(|e| (e.name, world_leaf("", e))))
+    if !query.trim().is_empty() {
+        return search_all(query)
+            .into_iter()
+            .map(|thing| thing_leaf("", thing))
             .collect();
-        leaves.sort_by_key(|(name, _)| *name);
-        return leaves.into_iter().map(|(_, node)| node).collect();
     }
-    let mut nodes = generator_nodes(mode, query);
+    if mode == BrowseMode::Name {
+        let mut things: Vec<Thing> = Thing::all().collect();
+        things.sort_by_key(|thing| thing.name());
+        return things
+            .into_iter()
+            .map(|thing| thing_leaf("", thing))
+            .collect();
+    }
+    let avatars: Vec<&'static AvatarEntry> = AVATARS.iter().collect();
+    let worlds: Vec<&'static WorldEntry> = WORLDS.iter().collect();
+    let mut nodes = generator_nodes(mode);
     nodes.extend(avatar_dir(mode, &avatars));
     nodes.extend(world_dir(mode, &worlds));
     nodes
@@ -460,13 +460,8 @@ fn avatar_dir(mode: BrowseMode, avatars: &[&'static AvatarEntry]) -> Option<CatN
 /// The items' half of [`build_nodes`]: the browse tree over
 /// [`ENTRIES`] alone - what the add-from-Catalogue menus list, since an
 /// avatar or a world is not an item to add.
-fn generator_nodes(mode: BrowseMode, query: &str) -> Vec<CatNode> {
-    let q = query.trim().to_lowercase();
-    let entries: Vec<&'static dyn CatalogueEntry> = ENTRIES
-        .iter()
-        .copied()
-        .filter(|e| matches(*e, &q))
-        .collect();
+fn generator_nodes(mode: BrowseMode) -> Vec<CatNode> {
+    let entries: Vec<&'static dyn CatalogueEntry> = ENTRIES.to_vec();
     match mode {
         BrowseMode::Hierarchy => hierarchy(&entries),
         BrowseMode::Theme => by_theme(&entries),
@@ -650,6 +645,87 @@ fn by_role(entries: &[&'static dyn CatalogueEntry]) -> Vec<CatNode> {
 /// the precomputed leaf `total` alongside (#639).
 type NodeCache = Option<(BrowseMode, String, Vec<CatNode>, usize)>;
 
+/// The narrowest window that shows a shelf and a thing's detail side by side,
+/// in points inside its frame. Below it - a phone, a window made small - one
+/// takes the other's place.
+const SIDE_BY_SIDE: f32 = 420.0;
+
+/// How wide the detail stands beside a shelf of pictures: its own picture and
+/// a little. The rest is the shelf's.
+const DETAIL_BESIDE_PICTURES: f32 = crate::ui::item_picture::CATALOGUE_SIDE + 28.0;
+
+/// The search box, the shelves, and the way to the list of names.
+fn top_bar(ui: &mut egui::Ui, browser: &mut CatalogueBrowser, narrow: bool) {
+    ui.horizontal(|ui| {
+        ui.label("Search:");
+        let typed = crate::ui::affordances::text_edit(
+            ui,
+            egui::TextEdit::singleline(&mut browser.search)
+                .hint_text(SEARCH_HINT)
+                .desired_width(150.0),
+        );
+        if typed.changed() {
+            browser.detail_open = false;
+        }
+        if !browser.search.is_empty() && ui.small_button(crate::ui::affordances::CROSS).clicked() {
+            browser.search.clear();
+        }
+        ui.separator();
+        ui.selectable_value(&mut browser.list, false, "Pictures");
+        ui.selectable_value(&mut browser.list, true, "List");
+        if browser.list && !narrow {
+            egui::ComboBox::from_id_salt("catalogue_mode")
+                .selected_text(browser.mode.label())
+                .show_ui(ui, |ui| {
+                    for m in BrowseMode::ALL {
+                        ui.selectable_value(&mut browser.mode, m, m.label());
+                    }
+                });
+        }
+    });
+    if browser.list {
+        return;
+    }
+    // While something is typed no shelf is open: a click on one ends the
+    // search, which is what it looks like it does.
+    let open = browser.search.trim().is_empty().then_some(browser.shelf);
+    let mut picked = None;
+    if narrow {
+        egui::ComboBox::from_id_salt("catalogue_shelf")
+            .selected_text(open.map_or("All shelves", Shelf::label))
+            .width(180.0)
+            .show_ui(ui, |ui| {
+                for shelf in Shelf::ALL {
+                    if ui
+                        .selectable_label(open == Some(shelf), shelf.label())
+                        .clicked()
+                    {
+                        picked = Some(shelf);
+                    }
+                }
+            });
+    } else {
+        ui.horizontal_wrapped(|ui| {
+            for shelf in Shelf::ALL {
+                if ui
+                    .selectable_label(open == Some(shelf), shelf.label())
+                    .clicked()
+                {
+                    picked = Some(shelf);
+                }
+            }
+        });
+    }
+    if let Some(shelf) = picked {
+        browser.shelf = shelf;
+        browser.search.clear();
+        browser.detail_open = false;
+    }
+}
+
+/// What stands in the empty search box.
+const SEARCH_HINT: &str = "tree, lamp, house...";
+
 /// What a world entry's Load into my world reaches besides the wear
 /// surface's undo labels and toasts (#1841): the live world and the World
 /// Editor's view of it, which the Inventory's landing replaces and
@@ -703,6 +779,9 @@ pub(crate) fn catalogue_ui(
     // A guest browses (#1968): nothing is dragged out, and Wear and Load
     // into my world refuse with a guest's reason.
     guest: Option<Res<crate::guest::GuestVisit>>,
+    // The small pictures of the shelves (#2081), and the grid they are laid
+    // out in, kept while the same shelf or search is shown.
+    (mut pictures, mut grid_cache): (crate::ui::shelf_pictures::Pictures, Local<Option<Grid>>),
 ) {
     let Ok(ctx) = contexts.ctx_mut() else {
         return;
@@ -721,6 +800,19 @@ pub(crate) fn catalogue_ui(
     // A world entry's Load click (#1841), carried out of the detail panel
     // to the confirmation drawn after it.
     let mut load_request: Option<&'static WorldEntry> = None;
+    // The slug whose Place button was clicked (#2081).
+    let mut place_request: Option<&'static str> = None;
+    // Why nothing can be placed here, for the button's hover and the line
+    // under it. A visitor's world is somebody else's to build in.
+    let place_blocked = if guest {
+        Some(GUEST_PLACE)
+    } else {
+        let own = matches!(
+            (session.as_deref(), room_did.as_deref()),
+            (Some(session), Some(room)) if room.0 == session.did
+        );
+        (!own).then_some(PLACE_ELSEWHERE)
+    };
     // Guarded-dirty (#879): `.open(&mut panels.catalogue)` through the
     // `ResMut` would mark UiPanels changed every frame, starving the
     // prefs save debounce - local copy in, write back only on close.
@@ -734,30 +826,15 @@ pub(crate) fn catalogue_ui(
         .resizable(true)
         .collapsible(true)
         .show(ctx, |ui| {
-            // ── Top bar: search + view-mode selector ──
-            ui.horizontal(|ui| {
-                ui.label("Search:");
-                crate::ui::affordances::text_edit(
-                    ui,
-                    egui::TextEdit::singleline(&mut browser.search)
-                        .hint_text("name / theme")
-                        .desired_width(150.0),
-                );
-                if !browser.search.is_empty()
-                    && ui.small_button(crate::ui::affordances::CROSS).clicked()
-                {
-                    browser.search.clear();
-                }
-                ui.separator();
-                egui::ComboBox::from_id_salt("catalogue_mode")
-                    .selected_text(browser.mode.label())
-                    .show_ui(ui, |ui| {
-                        for m in BrowseMode::ALL {
-                            ui.selectable_value(&mut browser.mode, m, m.label());
-                        }
-                    });
-            });
+            let narrow = ui.available_width() < SIDE_BY_SIDE;
+            top_bar(ui, browser, narrow);
             ui.separator();
+            // Beside each other where there is room for both, and else the one
+            // that was asked for last (#2081).
+            let detail_alone = narrow && browser.detail_open && browser.selected.is_some();
+            if detail_alone && ui.button("Back").clicked() {
+                browser.detail_open = false;
+            }
 
             if node_cache
                 .as_ref()
@@ -772,118 +849,173 @@ pub(crate) fn catalogue_ui(
             let total = *total;
 
             ui.horizontal_top(|ui| {
-                // ── Left: the tree ──
-                let left_w =
-                    (ui.available_width() * 0.46).clamp(crate::ui::layout::LIST_MIN_WIDTH, 300.0);
-                ui.allocate_ui_with_layout(
-                    egui::vec2(left_w, ui.available_height()),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        ui.label(
-                            egui::RichText::new(format!(
-                                "{total} {}",
-                                crate::text::plural(total, "entry", "entries")
-                            ))
-                            .small()
-                            .color(crate::ui::theme::current(ui.ctx()).text_weak),
-                        );
-                        if total == 0 {
-                            ui.add_space(4.0);
-                            ui.add(egui::Label::new(empty_state(&browser.search)).wrap());
-                            if !browser.search.is_empty() && ui.button("Clear search").clicked() {
-                                browser.search.clear();
+                // ── Left: the shelf, or the list of names ──
+                let left_w = match (narrow, browser.list) {
+                    (true, _) => ui.available_width(),
+                    (false, true) => (ui.available_width() * 0.46)
+                        .clamp(crate::ui::layout::LIST_MIN_WIDTH, 300.0),
+                    (false, false) => ui.available_width() - DETAIL_BESIDE_PICTURES - 12.0,
+                };
+                if !detail_alone && !browser.list {
+                    let showing = if browser.search.trim().is_empty() {
+                        Showing::Shelf(browser.shelf)
+                    } else {
+                        Showing::Search(browser.search.trim().to_owned())
+                    };
+                    if grid_cache
+                        .as_ref()
+                        .is_none_or(|grid| grid.showing != showing)
+                    {
+                        *grid_cache = Some(Grid::new(showing));
+                    }
+                    let grid = grid_cache.as_ref().expect("just laid out");
+                    pictures.begin_frame();
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(left_w, ui.available_height()),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            if grid.things.is_empty() {
+                                ui.add(egui::Label::new(empty_state(&browser.search)).wrap());
+                                if ui.button("Clear search").clicked() {
+                                    browser.search.clear();
+                                }
+                                return;
                             }
-                        }
-                        egui::ScrollArea::vertical()
-                            .id_salt("catalogue_tree_scroll")
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| {
-                                let (_resp, actions) =
-                                    TreeView::new(ui.make_persistent_id("catalogue_tree"))
-                                        // Enables dragging rows OUT of the
-                                        // tree (`Action::DragExternal`) so a
-                                        // leaf itself is a drag-to-place
-                                        // source (#832) - the natural gesture
-                                        // used to do nothing; the only handle
-                                        // was buried below the detail grid.
-                                        //
-                                        // Not for a guest (#1968): the
-                                        // Catalogue is browse-only for one,
-                                        // and a guest can neither place nor
-                                        // give.
-                                        .allow_drag_and_drop(drags_out(guest))
-                                        .show(ui, |builder| render_nodes(builder, nodes));
-                                for action in actions {
-                                    match action {
-                                        Action::SetSelected(ids) => {
-                                            if let Some(slug) =
-                                                ids.first().and_then(|id| leaf_slug(id))
-                                            {
-                                                browser.selected = Some(slug.to_string());
-                                                browser.picked_at = time.elapsed_secs_f64();
-                                            }
-                                        }
-                                        // Fires every frame a row is dragged
-                                        // outside the tree: arm the shared
-                                        // drop bus once (placeable leaves
-                                        // only) and select the row so the
-                                        // detail panel follows the drag.
-                                        Action::DragExternal(drag) | Action::MoveExternal(drag) => {
-                                            let Some(slug) =
-                                                drag.source.first().and_then(|id| leaf_slug(id))
-                                            else {
-                                                continue;
-                                            };
-                                            if pending_drop.generator_name.as_deref() == Some(slug)
-                                            {
-                                                continue;
-                                            }
-                                            if drag_arms(guest, slug) {
-                                                browser.selected = Some(slug.to_string());
-                                                browser.picked_at = time.elapsed_secs_f64();
-                                                pending_drop.generator_name =
-                                                    Some(slug.to_string());
-                                                pending_drop.source = DropSource::Catalogue;
-                                                // A thing (#1844): the
-                                                // Catalogue gives no whole
-                                                // avatar or world.
-                                                pending_drop.kind =
-                                                    crate::protocol::GiftKind::Generator;
-                                            }
-                                        }
-                                        _ => {}
-                                    }
+                            // A pull out of the window places a thing, as from
+                            // the list; under a finger it scrolls, and Place
+                            // is the way.
+                            let drags = drags_out(guest)
+                                && !narrow
+                                && !ui.input(|input| input.has_touch_screen());
+                            match crate::ui::catalogue_grid::draw(
+                                ui,
+                                grid,
+                                &mut pictures,
+                                browser.selected.as_deref(),
+                                drags,
+                            ) {
+                                Some(GridAct::Pick(slug)) => {
+                                    browser.pick(slug, time.elapsed_secs_f64());
                                 }
-                                // The sentence the Catalogue never had
-                                // (#1220 f132). `egui_ltreeview` paints the
-                                // dragged row at the cursor on its own
-                                // Tooltip-order layer, so the drag WAS
-                                // visibly live - what was missing is the
-                                // copy saying a drop on a peer gifts it, on
-                                // the surface where a new user meets the
-                                // gesture and which auto-opens the People
-                                // window mid-drag. Display name, never the
-                                // slug: `stone_cottage_a` is not a name.
-                                if pending_drop.source == DropSource::Catalogue
-                                    && let Some(slug) = pending_drop.generator_name.as_deref()
-                                    && let Some(entry) = by_slug(slug)
+                                Some(GridAct::Drag(slug)) if drag_arms(guest, slug) => {
+                                    browser.pick(slug, time.elapsed_secs_f64());
+                                    pending_drop.generator_name = Some(slug.to_owned());
+                                    pending_drop.source = DropSource::Catalogue;
+                                    pending_drop.kind = crate::protocol::GiftKind::Generator;
+                                }
+                                Some(GridAct::Drag(_)) | None => {}
+                            }
+                        },
+                    );
+                }
+                if !detail_alone && browser.list {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(left_w, ui.available_height()),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "{total} {}",
+                                    crate::text::plural(total, "entry", "entries")
+                                ))
+                                .small()
+                                .color(crate::ui::theme::current(ui.ctx()).text_weak),
+                            );
+                            if total == 0 {
+                                ui.add_space(4.0);
+                                ui.add(egui::Label::new(empty_state(&browser.search)).wrap());
+                                if !browser.search.is_empty() && ui.button("Clear search").clicked()
                                 {
-                                    let owns_room = match (session.as_deref(), room_did.as_deref())
-                                    {
-                                        (Some(sess), Some(room)) => room.0 == sess.did,
-                                        _ => false,
-                                    };
-                                    crate::ui::inventory::drag_tooltip(
-                                        ui,
-                                        "cat_drag_tip",
-                                        entry.name(),
-                                        owns_room,
-                                    );
+                                    browser.search.clear();
                                 }
-                            });
-                    },
-                );
-                ui.separator();
+                            }
+                            egui::ScrollArea::vertical()
+                                .id_salt("catalogue_tree_scroll")
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    super::inventory::carry::hide_dragged_row(ui);
+                                    let (_resp, actions) =
+                                        TreeView::new(ui.make_persistent_id("catalogue_tree"))
+                                            // Enables dragging rows OUT of the
+                                            // tree (`Action::DragExternal`) so a
+                                            // leaf itself is a drag-to-place
+                                            // source (#832) - the natural gesture
+                                            // used to do nothing; the only handle
+                                            // was buried below the detail grid.
+                                            //
+                                            // Not for a guest (#1968): the
+                                            // Catalogue is browse-only for one,
+                                            // and a guest can neither place nor
+                                            // give.
+                                            .allow_drag_and_drop(drags_out(guest))
+                                            .show(ui, |builder| render_nodes(builder, nodes));
+                                    for action in actions {
+                                        match action {
+                                            Action::SetSelected(ids) => {
+                                                if let Some(slug) =
+                                                    ids.first().and_then(|id| leaf_slug(id))
+                                                {
+                                                    browser.pick(slug, time.elapsed_secs_f64());
+                                                }
+                                            }
+                                            // Fires every frame a row is dragged
+                                            // outside the tree: arm the shared
+                                            // drop bus once (placeable leaves
+                                            // only) and select the row so the
+                                            // detail panel follows the drag.
+                                            Action::DragExternal(drag)
+                                            | Action::MoveExternal(drag) => {
+                                                let Some(slug) = drag
+                                                    .source
+                                                    .first()
+                                                    .and_then(|id| leaf_slug(id))
+                                                else {
+                                                    continue;
+                                                };
+                                                if pending_drop.generator_name.as_deref()
+                                                    == Some(slug)
+                                                {
+                                                    continue;
+                                                }
+                                                if drag_arms(guest, slug) {
+                                                    browser.pick(slug, time.elapsed_secs_f64());
+                                                    pending_drop.generator_name =
+                                                        Some(slug.to_string());
+                                                    pending_drop.source = DropSource::Catalogue;
+                                                    // A thing (#1844): the
+                                                    // Catalogue gives no whole
+                                                    // avatar or world.
+                                                    pending_drop.kind =
+                                                        crate::protocol::GiftKind::Generator;
+                                                }
+                                            }
+                                            _ => {}
+                                        }
+                                    }
+                                });
+                        },
+                    );
+                }
+                // The sentence at the pointer while a thing is pulled out of
+                // the shelf or the list.
+                if pending_drop.source == DropSource::Catalogue
+                    && !pending_drop.is_carried_by_click()
+                    && let Some(slug) = pending_drop.generator_name.as_deref()
+                    && let Some(entry) = by_slug(slug)
+                {
+                    crate::ui::inventory::drag_tooltip(
+                        ui,
+                        "cat_drag_tip",
+                        entry.name(),
+                        place_blocked.is_none(),
+                    );
+                }
+                if narrow && !detail_alone {
+                    return;
+                }
+                if !detail_alone {
+                    ui.separator();
+                }
                 // ── Right: the detail panel ──
                 // Both sides live inside the `horizontal_top` above, so give
                 // the detail its own top-down region (mirroring the tree's
@@ -902,8 +1034,9 @@ pub(crate) fn catalogue_ui(
                             .id_salt("catalogue_detail_scroll")
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
-                                load_request = detail_panel(
+                                let click = detail_panel(
                                     ui,
+                                    place_blocked,
                                     browser.selected.as_deref(),
                                     preview.as_deref(),
                                     live_inventory.as_mut(),
@@ -914,6 +1047,11 @@ pub(crate) fn catalogue_ui(
                                     room_did.as_deref().map(|room| room.0.as_str()),
                                     time.elapsed_secs_f64(),
                                 );
+                                match click {
+                                    Some(DetailClick::Load(entry)) => load_request = Some(entry),
+                                    Some(DetailClick::Place(slug)) => place_request = Some(slug),
+                                    None => {}
+                                }
                             });
                     },
                 );
@@ -959,6 +1097,18 @@ pub(crate) fn catalogue_ui(
                 }
             }
         });
+    if let Some(slug) = place_request {
+        pending_drop.begin_placing(slug);
+        // No handle of something else may lie under the click that sets the
+        // new thing down.
+        if let Some(editor) = worlds.room_editor.as_mut() {
+            editor.clear_selection();
+        }
+        // Where the window leaves no world to click on, it steps aside.
+        if ctx.content_rect().width() < PLACE_KEEPS_WINDOW {
+            open = false;
+        }
+    }
     if panels.catalogue && !open {
         panels.catalogue = false;
     }
@@ -988,7 +1138,7 @@ pub(crate) fn catalogue_menu(
     mut on_pick: impl FnMut(String, Generator),
 ) {
     // Items only (#1840): an avatar is not something to add to a tree.
-    let nodes = generator_nodes(BrowseMode::Hierarchy, "");
+    let nodes = generator_nodes(BrowseMode::Hierarchy);
     render_menu_nodes(ui, &nodes, did, &mut on_pick);
 }
 
@@ -1079,12 +1229,31 @@ fn drag_arms(guest: bool, slug: &str) -> bool {
     drags_out(guest) && drag_placeable(slug)
 }
 
+/// Why Place is off for a guest (#2081), who has no world to build in.
+const GUEST_PLACE: &str = "Sign in to have a world of your own to place things in.";
+
+/// Why Place is off in somebody else's world.
+const PLACE_ELSEWHERE: &str = "You can place things in your own world.";
+
+/// The screen width, in points, under which Place closes the window: below
+/// it the Catalogue covers the world the thing is to be set down in.
+const PLACE_KEEPS_WINDOW: f32 = 900.0;
+
+/// What a click in the detail asks the window to do.
+enum DetailClick {
+    /// Load this world into mine, after asking.
+    Load(&'static WorldEntry),
+    /// Take this item in hand, to be set down with a click in the world.
+    Place(&'static str),
+}
+
 /// The detail panel for the selection: an item's, an avatar's (#1840), a
-/// world's (#1841), or the prompt to pick one. Returns the world entry
-/// whose Load into my world was clicked, for the confirmation.
+/// world's (#1841), or the prompt to pick one. Returns what was clicked that
+/// the window has to do.
 #[allow(clippy::too_many_arguments)]
 fn detail_panel(
     ui: &mut egui::Ui,
+    place_blocked: Option<&str>,
     selected: Option<&str>,
     preview: Option<&crate::item_preview::ItemPreview>,
     live_inventory: Option<&mut ResMut<crate::state::LiveInventoryRecord>>,
@@ -1094,7 +1263,7 @@ fn detail_panel(
     guest: bool,
     room_did: Option<&str>,
     now: f64,
-) -> Option<&'static WorldEntry> {
+) -> Option<DetailClick> {
     if let Some(entry) = selected.and_then(world_by_slug) {
         return world_detail_panel(
             ui,
@@ -1106,12 +1275,14 @@ fn detail_panel(
             guest,
             room_did,
             now,
-        );
+        )
+        .map(DetailClick::Load);
     }
     if let Some(entry) = selected.and_then(by_slug) {
-        item_detail(
+        return item_detail(
             ui,
             entry,
+            place_blocked,
             preview,
             live_inventory,
             wear.live_avatar.as_mut(),
@@ -1119,8 +1290,10 @@ fn detail_panel(
             &mut wear.undo_labels,
             &mut wear.toasts,
             now,
-        );
-    } else if let Some(entry) = selected.and_then(avatar_by_slug) {
+        )
+        .then(|| DetailClick::Place(entry.slug()));
+    }
+    if let Some(entry) = selected.and_then(avatar_by_slug) {
         avatar_detail(
             ui,
             entry,
@@ -1134,7 +1307,7 @@ fn detail_panel(
     } else {
         ui.add_space(8.0);
         ui.label(
-            egui::RichText::new("Select an item to see its details.")
+            egui::RichText::new("Pick something to see it here.")
                 .italics()
                 .color(crate::ui::theme::current(ui.ctx()).text_weak),
         );
@@ -1142,11 +1315,14 @@ fn detail_panel(
     None
 }
 
-/// An item entry's detail: its picture, facts, and the inventory row.
+/// An item entry's detail (#2081): its picture and name, **Place** first of
+/// what can be done with it, then what it is, the inventory row, and behind
+/// "More" what the world generator knows of it. Whether Place was clicked.
 #[allow(clippy::too_many_arguments)]
 fn item_detail(
     ui: &mut egui::Ui,
     entry: &'static dyn CatalogueEntry,
+    place_blocked: Option<&str>,
     preview: Option<&crate::item_preview::ItemPreview>,
     live_inventory: Option<&mut ResMut<crate::state::LiveInventoryRecord>>,
     live_avatar: Option<&mut ResMut<crate::state::LiveAvatarRecord>>,
@@ -1154,20 +1330,83 @@ fn item_detail(
     undo_labels: &mut crate::ui::undo::PendingUndoLabels,
     toasts: &mut crate::notify::Toasts,
     now: f64,
-) {
-    let slug = entry.slug();
-
+) -> bool {
     crate::ui::item_picture::draw_preview(
         ui,
         preview,
-        crate::ui::item_picture::PictureOf::Catalogue(slug),
+        crate::ui::item_picture::PictureOf::Catalogue(entry.slug()),
         crate::ui::item_picture::CATALOGUE_SIDE,
     );
     ui.heading(entry.name());
-    ui.add(egui::Label::new(entry.description()).wrap());
+    let place = ui
+        .add_enabled(
+            place_blocked.is_none(),
+            egui::Button::new(egui::RichText::new("Place").strong())
+                .min_size(egui::vec2(96.0, 28.0)),
+        )
+        .on_hover_text(
+            "Take it to your world: it follows the pointer until you click where it should \
+             stand. Esc puts it away.",
+        )
+        .on_disabled_hover_text(place_blocked.unwrap_or_default())
+        .clicked();
+    // One string, two surfaces (#1289): the hover, and the line a reader
+    // sees.
+    if let Some(reason) = place_blocked {
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(reason)
+                    .small()
+                    .color(crate::ui::theme::current(ui.ctx()).text_weak),
+            )
+            .wrap(),
+        );
+    }
     ui.add_space(4.0);
-    ui.separator();
+    ui.add(egui::Label::new(entry.description()).wrap());
+    if let Some(line) = worn_line(entry) {
+        ui.add(egui::Label::new(line).wrap());
+    }
+    ui.add_space(6.0);
+    inventory_row(
+        ui,
+        entry,
+        live_inventory,
+        live_avatar,
+        session,
+        undo_labels,
+        toasts,
+        now,
+    );
+    ui.add_space(4.0);
+    egui::CollapsingHeader::new("More")
+        .id_salt("catalogue_more")
+        .show(ui, |ui| generator_facts(ui, entry));
+    place
+}
 
+/// Where a wearable is worn and whether it sizes itself (#1096), in one
+/// sentence: a thing to wear says so before anything is worn. `None` for what
+/// is not worn.
+fn worn_line(entry: &dyn CatalogueEntry) -> Option<String> {
+    let socket = entry.wear_socket()?;
+    let at = crate::pds::avatar::socket_label(socket.name()).to_lowercase();
+    Some(match entry.wear_fit() {
+        None => format!("Worn at the {at}."),
+        Some(crate::catalogue::WearFit::HeadBand { .. }) => {
+            format!("Worn at the {at}, and sizes itself to the wearer's head.")
+        }
+        Some(crate::catalogue::WearFit::Beast { .. }) => format!(
+            "Worn at the {at}. Cut for {}, and sizes itself to it.",
+            crate::pds::avatar::cut_wearers(socket)
+        ),
+    })
+}
+
+/// What the world generator reads off an entry when it draws a world of its
+/// own: no use to somebody choosing a bench, and all of it to somebody who
+/// wonders why their world got one.
+fn generator_facts(ui: &mut egui::Ui, entry: &dyn CatalogueEntry) {
     egui::Grid::new("catalogue_detail_grid")
         .num_columns(2)
         .spacing([10.0, 4.0])
@@ -1198,46 +1437,10 @@ fn item_detail(
             let fp = entry.footprint();
             row(ui, "Clearance", format!("{:.1} m", fp.clearance));
             row(ui, "Spawn dist", format!("{:.0} m", fp.min_spawn_dist));
-            // Wearability up front (#1096): the socket it lands on and, for
-            // a fitted item, that it sizes itself - the category's
-            // flagship property, visible before anything is worn.
-            if let Some(socket) = entry.wear_socket() {
-                row(
-                    ui,
-                    "Worn at",
-                    crate::pds::avatar::socket_label(socket.name()).to_string(),
-                );
-                if let Some(fit) = entry.wear_fit() {
-                    let text = match fit {
-                        crate::catalogue::WearFit::HeadBand { inner_diameter } => format!(
-                            "sizes itself to the wearer's head ({:.0} mm band authored)",
-                            inner_diameter * 1000.0
-                        ),
-                        crate::catalogue::WearFit::Beast { .. } => format!(
-                            "cut for {}, and sizes itself to it",
-                            crate::pds::avatar::cut_wearers(socket)
-                        ),
-                    };
-                    row(ui, "Fit", text);
-                }
-            }
             ui.label(egui::RichText::new("Slug").strong());
-            ui.label(egui::RichText::new(slug).monospace().small());
+            ui.label(egui::RichText::new(entry.slug()).monospace().small());
             ui.end_row();
         });
-
-    ui.add_space(6.0);
-    ui.separator();
-    inventory_row(
-        ui,
-        entry,
-        live_inventory,
-        live_avatar,
-        session,
-        undo_labels,
-        toasts,
-        now,
-    );
 }
 
 /// The inventory row (#1096): **Copy to inventory**, and for a wearable
@@ -2408,17 +2611,16 @@ mod tests {
         v
     }
 
+    /// The one search behind the box (#2081) reads case-blind over the name,
+    /// the theme and the sections a thing is filed under.
     #[test]
-    fn matches_is_case_insensitive_over_name_slug_theme_category_and_role() {
-        let castle = by_slug("medieval_castle").unwrap();
-        assert!(matches(castle, "castle"));
-        assert!(matches(castle, "medieval")); // theme label + slug + name
-        assert!(matches(castle, "")); // empty matches everything
-        assert!(!matches(castle, "spaceship"));
-        // The category and role labels are searchable (#1275 f255), so the
-        // castle answers to its section as well as to its name.
-        assert!(matches(castle, "buildings"));
-        assert!(matches(castle, "landmark"));
+    fn a_search_reads_names_themes_and_sections_whatever_the_case() {
+        let finds =
+            |query: &str, slug: &str| search_all(query).iter().any(|thing| thing.slug() == slug);
+        for query in ["castle", "Castle", "medieval", "buildings", "landmark", ""] {
+            assert!(finds(query, "medieval_castle"), "{query}");
+        }
+        assert!(!finds("spaceship", "medieval_castle"));
     }
 
     /// The app's own instruction - "copy a wearable from the Catalogue
@@ -2437,16 +2639,12 @@ mod tests {
             .map(|e| e.slug())
             .collect();
         assert!(!worn.is_empty(), "the registry ships wearables");
-        for slug in &worn {
-            let e = by_slug(slug).expect("slug from the registry");
-            assert!(
-                matches(e, "wearable"),
-                "{slug} is not found by \"wearable\""
-            );
-        }
-        // And the word does not drag in the other 388 entries.
         let nodes = build_nodes(BrowseMode::Name, "wearable");
         let hits = all_slugs(&nodes);
+        for slug in &worn {
+            assert!(hits.contains(slug), "{slug} is not found by \"wearable\"");
+        }
+        // And the word does not drag in the rest of the Catalogue.
         assert_eq!(
             hits.len(),
             worn.len(),
@@ -2454,14 +2652,17 @@ mod tests {
         );
     }
 
-    /// Zero matches says which fields were searched, and the no-query arm
-    /// says something different (#1275 f255).
+    /// Zero matches says what to type instead, in words that do find
+    /// something (#1275 f255), and the no-query arm says something different.
     #[test]
-    fn the_empty_state_names_the_rule() {
+    fn the_empty_state_names_words_that_find_something() {
         let searched = empty_state("zzzz");
-        for field in ["names", "categories", "roles", "theme"] {
-            assert!(searched.contains(field), "the sentence omits {field}");
+        let mut named = 0;
+        for word in searched.split('"').skip(1).step_by(2) {
+            named += 1;
+            assert!(!search_all(word).is_empty(), "\"{word}\" finds nothing");
         }
+        assert!(named >= 4, "{searched}");
         assert_ne!(searched, empty_state(""));
         assert_ne!(searched, empty_state("   "), "whitespace is not a query");
         // The control: the shipped registry never reaches the no-query arm.
@@ -2539,32 +2740,33 @@ mod tests {
         assert_eq!(count, 1, "cross-theme prop duplicated across theme dirs");
     }
 
+    /// What is typed is answered by one flat list in the search's own order,
+    /// in every mode (#2081): nothing found is folded away in a group.
     #[test]
-    fn filter_prunes_nonmatching_and_drops_empty_groups() {
-        let nodes = build_nodes(BrowseMode::Hierarchy, "medieval");
-        let slugs = all_slugs(&nodes);
-        assert!(!slugs.is_empty());
-        // Every surviving leaf matches the query - a world (#1841) by its
-        // theme.
-        for s in &slugs {
-            if let Some(world) = world_by_slug(s) {
-                assert!(world.matches("medieval"), "{s}");
-                continue;
-            }
-            let e = by_slug(s).unwrap();
+    fn a_search_is_one_flat_list_in_every_mode() {
+        let want: Vec<&str> = search_all("medieval")
+            .into_iter()
+            .map(|thing| thing.slug())
+            .collect();
+        assert!(want.len() > 20, "the premise");
+        for mode in BrowseMode::ALL {
+            let nodes = build_nodes(mode, "medieval");
             assert!(
-                matches(e, "medieval"),
-                "{s} survived the filter but doesn't match"
+                nodes.iter().all(|n| matches!(n, CatNode::Leaf { .. })),
+                "{}: a group",
+                mode.label()
             );
+            assert_eq!(all_slugs(&nodes), want, "{}", mode.label());
         }
-        // No empty directories survive.
-        fn no_empty_dirs(nodes: &[CatNode]) -> bool {
-            nodes.iter().all(|n| match n {
-                CatNode::Leaf { .. } => true,
-                CatNode::Dir { children, .. } => !children.is_empty() && no_empty_dirs(children),
-            })
+    }
+
+    /// Place is offered for every item (#2081), so every item can be placed:
+    /// a button that would do nothing is found here.
+    #[test]
+    fn every_item_can_be_placed() {
+        for entry in ENTRIES {
+            assert!(drag_placeable(entry.slug()), "{}", entry.slug());
         }
-        assert!(no_empty_dirs(&nodes));
     }
 
     #[test]
@@ -2643,7 +2845,7 @@ mod tests {
         assert_eq!(filed, all, "every avatar, once");
 
         // The menus add items, and an avatar is not one.
-        let menu = generator_nodes(BrowseMode::Hierarchy, "");
+        let menu = generator_nodes(BrowseMode::Hierarchy);
         assert!(
             all_slugs(&menu)
                 .iter()
@@ -2996,7 +3198,7 @@ mod tests {
             assert_eq!(all_slugs(children), all, "{}", mode.label());
         }
 
-        let menu = generator_nodes(BrowseMode::Hierarchy, "");
+        let menu = generator_nodes(BrowseMode::Hierarchy);
         assert!(
             all_slugs(&menu)
                 .iter()

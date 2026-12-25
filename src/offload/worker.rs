@@ -224,17 +224,65 @@ fn release(mut bridge: Bridge) {
     });
 }
 
-/// Run one job on a pooled gen-worker and await its result.
+/// Take a worker that fell silent out of the pool, and let the next waiter go
+/// on with a fresh one in its place.
+fn give_up(bridge: Bridge) {
+    // Its `Drop` asks the worker to end. One that never loaded, or whose
+    // module panicked, holds nothing; one still computing reads the message
+    // when it is done and ends then. `gloo-worker` keeps the native worker
+    // private, so it cannot be ended from here at once.
+    drop(bridge);
+    let waited_for = POOL.with(|pool| {
+        let mut pool = pool.borrow_mut();
+        let waiting = !(pool.urgent_waiters.is_empty() && pool.bulk_waiters.is_empty());
+        if !waiting {
+            pool.live -= 1;
+        }
+        waiting
+    });
+    if waited_for {
+        release(spawn_worker());
+    }
+}
+
+/// Run one job on a pooled gen-worker and await its result, for as long as a
+/// job of its kind is given ([`super::time_limit`]).
 ///
 /// A bridge is exclusively owned while its job runs - a concurrent job takes a
 /// different pooled bridge, spawns its own worker under the cap, or waits in
-/// its lane. If the run panics (worker error), the bridge is simply not
-/// released; the pool's live count stays consumed, which is moot because a
-/// worker-side panic aborts the wasm app anyway.
+/// its lane. The time starts with the bridge, not in the lane: a job is not
+/// held to account for the ones before it.
+///
+/// **A silent worker gives its place back** (#2069). A panic in a worker ends
+/// the worker and not the page, and a `gen-worker.js` that did not load never
+/// answers at all; either used to keep one of the [`MAX_WORKERS`] places for
+/// good, so four such jobs ended every texture, body and sound of the visit.
 pub async fn run_on_worker(job: GenJob) -> GenResult {
     let urgent = is_urgent(&job);
+    let limit = super::time_limit(&job);
+    let kind = super::census::label(&job);
     let mut bridge = acquire(urgent).await;
-    let result = bridge.run(job).await;
-    release(bridge);
-    result
+    let answer = futures_lite::future::or(async { Some(bridge.run(job).await) }, async {
+        // By the second, so that a machine that slept over a job does not
+        // wake to find its whole time gone.
+        for _ in 0..limit.as_secs() {
+            gloo_timers::future::TimeoutFuture::new(1_000).await;
+        }
+        None
+    })
+    .await;
+    match answer {
+        Some(result) => {
+            release(bridge);
+            result
+        }
+        None => {
+            bevy::log::error!(
+                "a {kind} job got no answer in {} s - its worker is given up",
+                limit.as_secs()
+            );
+            give_up(bridge);
+            GenResult::Unanswered
+        }
+    }
 }

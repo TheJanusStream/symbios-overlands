@@ -32,6 +32,7 @@ pub struct HoverBoatPreset;
 #[require(
     super::humanoid::HumanoidWater,
     super::humanoid::LyingTurn,
+    super::footing::Footing,
     super::flight::Flight,
     super::flight::FlightKeys
 )]
@@ -388,6 +389,17 @@ impl PresetComponents for CarParams {
             super::car::CarAirKeys::default(),
         ));
     }
+}
+
+/// The collider an on-foot body wearing `params` has, drawn in all round by
+/// `slimmer` (m): what the walk casts ahead of it for a step (#2036), a hair
+/// inside the body, so that what the body leans on is outside.
+pub(super) fn on_foot_collider(params: &HumanoidParams, slimmer: f32) -> Collider {
+    let mut shape = params.chassis().shape;
+    if let ChassisShape::Capsule { radius, .. } = &mut shape {
+        *radius = (*radius - slimmer).max(0.02);
+    }
+    shape.collider()
 }
 
 impl PresetComponents for HumanoidParams {
@@ -781,8 +793,13 @@ pub(super) fn strip_preset_components(commands: &mut Commands, entity: Entity) {
         CarPreset,
         super::car::CarContact,
         super::car::CarAirKeys,
-        // A winged body's flight (#1861), which its marker requires.
-        (super::flight::Flight, super::flight::FlightKeys),
+        // A winged body's flight (#1861), which its marker requires, and an
+        // on-foot body's footing (#2036).
+        (
+            super::flight::Flight,
+            super::flight::FlightKeys,
+            super::footing::Footing,
+        ),
         super::helicopter::RotorLift,
         super::airplane::Throttle,
         super::airplane::Stick,

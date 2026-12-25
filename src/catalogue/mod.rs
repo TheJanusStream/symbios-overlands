@@ -28,9 +28,13 @@
 //! three.
 
 pub mod avatars;
+pub mod finding;
 pub mod items;
+pub mod pictures;
+pub mod shelves;
 pub mod worlds;
 
+pub use finding::{Thing, search_all};
 pub use items::{ENTRIES, by_slug};
 
 use crate::pds::Generator;
@@ -350,26 +354,19 @@ pub fn entries_for_room(
     })
 }
 
-/// The entries a catalogue search finds, in registry order: each one whose
-/// slug, name, section and description between them hold every word of
-/// `words`, ignoring case. No words finds every entry.
+/// The items a catalogue search finds, best first: [`search_all`]'s without
+/// the avatars and the worlds. No words finds every entry, in registry order.
 ///
-/// The one matcher behind the agent client's `catalogue` listing and the
-/// render tool's `--catalogue-sizes` (#1466), so a search sizes exactly the
-/// entries it lists.
+/// Behind the agent client's `catalogue` listing and the render tool's
+/// `--catalogue-sizes` (#1466), so a search sizes exactly the entries it
+/// lists; the Catalogue window asks [`search_all`] itself (#2081).
 pub fn search(words: &str) -> impl Iterator<Item = &'static dyn CatalogueEntry> {
-    let words: Vec<String> = words.split_whitespace().map(str::to_lowercase).collect();
-    ENTRIES.iter().copied().filter(move |entry| {
-        let text = format!(
-            "{} {} {} {}",
-            entry.slug(),
-            entry.name(),
-            entry.category().label(),
-            entry.description()
-        )
-        .to_lowercase();
-        words.iter().all(|word| text.contains(word))
-    })
+    search_all(words)
+        .into_iter()
+        .filter_map(|thing| match thing {
+            Thing::Item(entry) => Some(entry),
+            Thing::Avatar(_) | Thing::World(_) => None,
+        })
 }
 
 /// One catalogue entry. Every implementor lives in its own file under

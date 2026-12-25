@@ -359,6 +359,7 @@ pub(crate) fn build_room_planned(
         avoid_water_clearance: Fp(0.0),
         seed: None,
         params: Default::default(),
+        size: Default::default(),
     }];
 
     // Seeded tree scatters: one named generator per scatter (so
@@ -677,6 +678,7 @@ pub(crate) fn build_room_planned(
         avoid_water_clearance: Fp(0.0),
         seed: None,
         params: Default::default(),
+        size: Default::default(),
     });
 
     // Seeded settlement, sited on the terrain (#905): the plan places
@@ -1024,6 +1026,7 @@ pub(crate) fn build_room_planned(
             avoid_water_clearance: Fp(gate_clearance),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         });
         // A viewpoint's landing carries the pitch its landmark fits the
         // first frame at, and walks off water and steep ground the probe
@@ -1074,6 +1077,7 @@ pub(crate) fn build_room_planned(
                 avoid_water_clearance: Fp(clearance),
                 seed: None,
                 params: Default::default(),
+                size: Default::default(),
             });
         }
         // The world's banner (#1783), flown from its standard: socio finish
@@ -1101,6 +1105,7 @@ pub(crate) fn build_room_planned(
                 avoid_water_clearance: Fp(clearance),
                 seed: None,
                 params: Default::default(),
+                size: Default::default(),
             });
         }
     }
@@ -1140,6 +1145,7 @@ pub(crate) fn build_room_planned(
             avoid_water_clearance: Fp(feature.radius),
             seed: grammar.then_some(feature.seed),
             params: Default::default(),
+            size: Default::default(),
         });
     }
 
@@ -1212,6 +1218,7 @@ pub(crate) fn build_room_planned(
             avoid_water_clearance: Fp(0.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         });
     }
 
@@ -1470,6 +1477,7 @@ fn member_placement(
         avoid_water_clearance: Fp(member.ground_radius()),
         seed: grammar.then_some(member.grammar_seed),
         params: Default::default(),
+        size: Default::default(),
     }
 }
 

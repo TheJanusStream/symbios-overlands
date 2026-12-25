@@ -449,6 +449,14 @@ generator JSON, records, save logs, edit files, renders.
 
 Newest first. "Live" is the owner's series across all accounts.
 
+**2026-12-25: live session 40, #2068, one save and out.** At the owner's
+yes, the first save of a real world with the careful saving (a save that
+never writes over what another session saved): the arrival direction turned
+by a ten-thousandth of a degree, since an unchanged world is not saved.
+It landed in 3 seconds, and read back equal after a fresh sign-in. Nothing
+else changed. `src/room.json` is that save; the one before it is kept as
+`src/room_2046_saved.json`.
+
 **2026-12-23: live session 39, #2046, the redraw.**
 
 - **Mode**: at the owner's word (the overhaul of all seven agents, #2044),

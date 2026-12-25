@@ -123,6 +123,7 @@ fn time_of_day(ui: &mut egui::Ui, time: &mut Option<crate::pds::TimeOfDay>, dirt
              moves on.",
         )
         .changed();
+    crate::ui::arrival::light_note(ui);
     // The shown hour moves with the clock: only a hand moves the record.
     if moved && (hour - shown).abs() > 1.0e-4 {
         time.hour = crate::time_of_day::anchored(hour, time.day_minutes, now);

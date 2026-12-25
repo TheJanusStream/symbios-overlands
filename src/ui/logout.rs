@@ -1053,7 +1053,7 @@ mod tests {
         const LISTED: &[(&str, &str, &str)] = &[
             (
                 "src/ui/toolbar.rs",
-                "fn guest_chip(",
+                "fn leave_to_sign_in(",
                 "commands.insert_resource::<crate::guest::GuestSignIn>(sign_in);",
             ),
             (
@@ -1079,7 +1079,7 @@ mod tests {
             // The tab's kept copy (#1979), beside each of the above.
             (
                 "src/ui/toolbar.rs",
-                "fn guest_chip(",
+                "fn leave_to_sign_in(",
                 "crate::guest::store_sign_in_spot(&sign_in);",
             ),
             (

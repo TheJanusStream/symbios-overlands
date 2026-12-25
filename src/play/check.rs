@@ -211,6 +211,7 @@ fn placed_pieces<'a>(
             generator_ref,
             transform,
             snap_to_terrain,
+            size,
             ..
         } = placement
         else {
@@ -244,7 +245,8 @@ fn placed_pieces<'a>(
             index,
             generator_ref,
             root,
-            anchor.compute_affine(),
+            // Its own size goes on the tree under the anchor (#2080).
+            anchor.with_scale(Vec3::splat(size.0)).compute_affine(),
             &mut path,
         );
     }

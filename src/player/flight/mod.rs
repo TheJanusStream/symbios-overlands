@@ -1104,7 +1104,9 @@ pub(super) fn fly_on_foot(
         position: at,
         velocity: moving,
         facing: heading_of(rotated),
-        on_ground,
+        // On a hill the ground is further under its middle than the probe
+        // reaches (#2036).
+        on_ground: on_ground || (flight.mode == FlightMode::Ground && touching),
         resting: touching || near_top,
         approach,
         in_water,

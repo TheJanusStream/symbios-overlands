@@ -118,6 +118,32 @@ fn loading_copy(guest: bool) -> LoadingCopy {
     }
 }
 
+/// Whose world is loading (#1267 f34, #2077): one's own; one of the door's
+/// worlds by the name on its picture; a link's by the handle its card showed
+/// (`carried`, [`DestinationLabel::open_name`](crate::ui::login::DestinationLabel::open_name):
+/// nobody who opted out is named, #1977); any other by `label`, the app's
+/// naming ladder.
+fn heading(
+    room: Option<&str>,
+    me: Option<(&str, &str)>,
+    carried: Option<&str>,
+    label: impl FnOnce(&str) -> String,
+) -> String {
+    let Some(room) = room else {
+        return String::from("Generating your world…");
+    };
+    if let Some((_, handle)) = me.filter(|(did, _)| *did == room) {
+        return format!("Loading your world - @{handle}");
+    }
+    if let Some(name) = crate::ui::login::door_name(room) {
+        return format!("Loading {name}");
+    }
+    match carried {
+        Some(name) => format!("Loading {name}'s world"),
+        None => format!("Loading {}'s world", label(room)),
+    }
+}
+
 /// Row-block width. Wide enough that a retrying row (spinner + label +
 /// countdown + "Retry now") stays on one line - the old 340 px wrapped
 /// it into a jumble (#849).
@@ -409,6 +435,8 @@ pub fn loading_ui(
     profiles: Option<Res<crate::avatar::BskyProfileCache>>,
     // A guest's rows and exit say a guest's words (#1968).
     guest: Option<Res<crate::guest::GuestVisit>>,
+    // The name the link's card showed.
+    card: Option<Res<crate::ui::login::DestinationLabel>>,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else {
         return;
@@ -534,24 +562,23 @@ pub fn loading_ui(
             // one line).
             ui.add_space(ui.available_height() * 0.35);
             // Destination identity: whose overland this loading screen
-            // ends in. A friend's world shows the DID - the handle isn't
-            // known until their profile loads in-game.
-            match (session.as_deref(), current_room.as_deref()) {
-                (Some(s), Some(room)) if room.0 == s.did => {
-                    ui.heading(format!("Loading your world - @{}", s.handle));
-                }
-                (_, Some(room)) => {
-                    let name = match profiles.as_deref() {
-                        Some(cache) => crate::network::presence::travel_label(cache, &room.0, None),
-                        None => crate::network::presence::PeerLabel::new(None, Some(&room.0))
-                            .addressed(),
-                    };
-                    ui.heading(format!("Loading {name}'s world"));
-                }
-                _ => {
-                    ui.heading("Generating your world…");
-                }
-            }
+            // ends in.
+            let room = current_room.as_deref().map(|room| room.0.as_str());
+            let carried = card
+                .as_deref()
+                .zip(room)
+                .and_then(|(c, did)| c.open_name(did));
+            ui.heading(heading(
+                room,
+                session
+                    .as_deref()
+                    .map(|s| (s.did.as_str(), s.handle.as_str())),
+                carried.as_deref(),
+                |did| match profiles.as_deref() {
+                    Some(cache) => crate::network::presence::travel_label(cache, did, None),
+                    None => crate::network::presence::PeerLabel::new(None, Some(did)).addressed(),
+                },
+            ));
             // Live elapsed line (C-5): amber past the warn point, red past
             // the D critical stall threshold.
             if let Some(entered) = loading_clock.entered_at() {
@@ -648,6 +675,39 @@ mod tests {
             ABORT_BUTTON_NOTE.to_lowercase().contains("sign in again"),
             "{ABORT_BUTTON_NOTE} does not state the cost"
         );
+    }
+
+    /// **The heading carries on what the last screen said**: the name on
+    /// the picture, the handle on the link's card, one's own - and the short
+    /// form of the account where no name may be told.
+    #[test]
+    fn the_heading_names_the_world_as_the_screen_before_did() {
+        const ASHMERE: &str = "did:plc:dwhgmzz27dllc3k2nmlznv3n";
+        const ALICE: &str = "did:plc:abcdefghijklmnopqrstuvwx";
+        let me = Some((ALICE, "alice.bsky.social"));
+        for (room, me, carried, want) in [
+            (Some(ASHMERE), None, None, "Loading Ashmere"),
+            (
+                Some(ALICE),
+                None,
+                Some("@alice.bsky.social"),
+                "Loading @alice.bsky.social's world",
+            ),
+            (Some(ALICE), None, None, "Loading did:plc:abcdefgh…'s world"),
+            (
+                Some(ALICE),
+                me,
+                None,
+                "Loading your world - @alice.bsky.social",
+            ),
+            (Some(ASHMERE), me, None, "Loading Ashmere"),
+            (None, None, None, "Generating your world…"),
+        ] {
+            let said = heading(room, me, carried, |did| {
+                crate::network::presence::PeerLabel::new(None, Some(did)).addressed()
+            });
+            assert_eq!(said, want);
+        }
     }
 
     /// The text one frame of the REAL `loading_ui` paints, for a guest's

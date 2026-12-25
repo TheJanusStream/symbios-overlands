@@ -226,6 +226,12 @@ pub(crate) fn clear_abort_flag(mut commands: Commands) {
     commands.remove_resource::<AbortLoading>();
 }
 
+/// How long a world's sound may hold the loading screen once everything else
+/// is there (s). A bed takes a second or two; one that takes longer - a worker
+/// that never answers, a sound file on a slow server - is not worth a closed
+/// door (#2069).
+pub(crate) const SOUND_WAIT_SECS: f64 = 10.0;
+
 /// Transition out of `Loading` only once *every* resource the first
 /// `InGame` frame relies on is present:
 ///
@@ -235,7 +241,9 @@ pub(crate) fn clear_abort_flag(mut commands: Commands) {
 /// - [`LiveAvatarRecord`] - live avatar driving `spawn_local_player`
 /// - [`StoredAvatarRecord`] - committed snapshot used by the Load-from-PDS button
 /// - [`LiveInventoryRecord`] / [`StoredInventoryRecord`] - owner's Generator stash
-/// - [`AmbientHandle`] - ambient audio either baked or explicitly absent
+/// - [`AmbientHandle`] - ambient audio either baked or explicitly absent, or
+///   [`SOUND_WAIT_SECS`] gone by with nothing else missing (#2069): the world
+///   opens silent, and the bed starts when its bake lands
 /// - [`WorldCompiled`](crate::world_builder::WorldCompiled) - the room
 ///   compile has produced the world's entities. The compile runs during
 ///   `Loading` (see the registration note in
@@ -257,18 +265,94 @@ pub(crate) fn check_loading_complete(
     stored_inventory: Option<Res<StoredInventoryRecord>>,
     ambient: Option<Res<AmbientHandle>>,
     world_compiled: Option<Res<crate::world_builder::WorldCompiled>>,
+    // The clock on the wall: the game's own counts a frame of a second, of
+    // which loading has many, as a quarter.
+    time: Res<Time<Real>>,
+    // Since when the sound alone has held the gate; `None` while something
+    // else does, which also starts each pass of `Loading` afresh.
+    mut sound_alone_since: Local<Option<f64>>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
-    if finished_hm.is_some()
+    let rest_is_ready = finished_hm.is_some()
         && room_record.is_some()
         && stored_room.is_some()
         && live_avatar.is_some()
         && stored_avatar.is_some()
         && live_inventory.is_some()
         && stored_inventory.is_some()
-        && ambient.is_some()
-        && world_compiled.is_some()
-    {
-        next_state.set(AppState::InGame);
+        && world_compiled.is_some();
+    if !rest_is_ready {
+        *sound_alone_since = None;
+        return;
+    }
+    if ambient.is_none() {
+        let now = time.elapsed_secs_f64();
+        if now - *sound_alone_since.get_or_insert(now) < SOUND_WAIT_SECS {
+            return;
+        }
+        warn!("the world's sound is not ready after {SOUND_WAIT_SECS} s - going in without it");
+    }
+    *sound_alone_since = None;
+    next_state.set(AppState::InGame);
+}
+
+#[cfg(test)]
+mod gate_tests {
+    use super::*;
+
+    /// A gate with everything there but the sound, and a clock moved by hand.
+    fn ready_but_silent() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_secs(1),
+            ))
+            .insert_state(AppState::Loading)
+            .add_systems(
+                Update,
+                check_loading_complete.run_if(in_state(AppState::Loading)),
+            );
+        let room = crate::pds::RoomRecord::default_for_did("did:plc:gate");
+        let avatar = crate::pds::AvatarRecord::default_for_did("did:plc:gate");
+        let inventory = crate::pds::InventoryRecord::default();
+        app.insert_resource(LiveRoomRecord(room.clone()))
+            .insert_resource(StoredRoomRecord(room))
+            .insert_resource(LiveAvatarRecord(avatar.clone()))
+            .insert_resource(StoredAvatarRecord(avatar))
+            .insert_resource(LiveInventoryRecord(inventory.clone()))
+            .insert_resource(StoredInventoryRecord(inventory))
+            .insert_resource(terrain::FinishedHeightMap(
+                bevy_symbios_ground::HeightMap::new(4, 4, 1.0),
+                None,
+            ));
+        app
+    }
+
+    fn waited(app: &mut App, updates: usize) -> bool {
+        for _ in 0..updates {
+            app.update();
+        }
+        *app.world().resource::<State<AppState>>().get() == AppState::InGame
+    }
+
+    /// #2069: a sound that never comes holds the door for ten seconds and no
+    /// longer, counted from when it is the last thing missing.
+    #[test]
+    fn a_sound_that_never_comes_does_not_keep_the_world_shut() {
+        let mut app = ready_but_silent();
+        // The world itself is still being built: no wait is long enough.
+        assert!(!waited(&mut app, 30));
+        app.insert_resource(crate::world_builder::WorldCompiled);
+        assert!(!waited(&mut app, 8), "the sound gets its ten seconds");
+        assert!(waited(&mut app, 6), "and not much more");
+    }
+
+    /// A sound that is there, or is not wanted, holds nothing up.
+    #[test]
+    fn a_ready_world_opens_at_once() {
+        let mut app = ready_but_silent();
+        app.insert_resource(crate::world_builder::WorldCompiled)
+            .insert_resource(AmbientHandle(None));
+        assert!(waited(&mut app, 2));
     }
 }

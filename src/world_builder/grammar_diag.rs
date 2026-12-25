@@ -29,10 +29,24 @@ use bevy::prelude::*;
 pub enum GrammarStatus {
     /// Parsed, derived and meshed without complaint.
     Ok,
+    /// Drawn, and plainer than it is written: more would have been too much
+    /// for its body or its world ([`super::grammar_budget`], #2069).
+    /// `message` says how, and what would bring the rest back.
+    Reduced { message: String },
     /// Rejected - `message` is the same text the `warn!` log carries
     /// (line-numbered where the parser knows one), minus the generator
     /// name the UI already shows.
     Error { message: String },
+}
+
+impl GrammarStatus {
+    /// `error`, or Ok where there is none.
+    pub(crate) fn of(error: Option<String>) -> Self {
+        match error {
+            None => GrammarStatus::Ok,
+            Some(message) => GrammarStatus::Error { message },
+        }
+    }
 }
 
 /// Latest grammar compile status per generator key. Written by the
@@ -56,10 +70,11 @@ impl GrammarDiagnostics {
     /// File `error` - or Ok, where there is none - as the status of the
     /// node keyed `key`, in place of any before it.
     pub(crate) fn record(&mut self, key: String, error: Option<String>) {
-        let status = match error {
-            None => GrammarStatus::Ok,
-            Some(message) => GrammarStatus::Error { message },
-        };
+        self.file(key, GrammarStatus::of(error));
+    }
+
+    /// File `status` as that of the node keyed `key`, in place of any before.
+    pub(crate) fn file(&mut self, key: String, status: GrammarStatus) {
         self.by_generator.insert(key, status);
     }
 

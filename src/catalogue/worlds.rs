@@ -195,39 +195,13 @@ impl WorldEntry {
         }
     }
 
-    /// Whether a search query (already lower-cased) finds this entry: its
-    /// name, its slug, its theme, its landform, its biome, its borough, its
-    /// group, or the word "world". A borough is found with or without its
-    /// umlaut - "neukolln" finds Neuk\u{f6}lln.
-    pub fn matches(&self, query: &str) -> bool {
-        if query.is_empty() {
-            return true;
-        }
-        let q = fold(query);
-        let has = |text: &str| fold(text).contains(&q);
-        has(self.name)
-            || self.slug.contains(query)
-            || has(self.theme.label())
-            || has(self.group())
-            || has(CATEGORY)
-            || match self.ground {
-                Ground::Procedural { landform, biome } => {
-                    has(landform.label()) || has(biome.label())
-                }
-                Ground::Berlin(borough) => has(borough.name()),
-            }
+    /// Whether a search query finds this entry ([`super::finding`]): by its
+    /// name, its theme, its landform, its biome, its borough, its group, or
+    /// the word "world". A borough is found with or without its umlaut -
+    /// "neukolln" finds Neuk\u{f6}lln.
+    pub fn matches(&'static self, query: &str) -> bool {
+        super::finding::finds(super::Thing::World(self), query)
     }
-}
-
-/// `text` lower-cased with the umlauts and the sharp s the borough names
-/// carry spelled as plain letters, so a search typed without them finds
-/// them.
-fn fold(text: &str) -> String {
-    text.to_lowercase()
-        .replace('\u{e4}', "a")
-        .replace('\u{f6}', "o")
-        .replace('\u{fc}', "u")
-        .replace('\u{df}', "ss")
 }
 
 // How many entry builds ran on this thread, for the work count in

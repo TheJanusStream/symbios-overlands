@@ -201,6 +201,17 @@ fn moved(from: &Transform, to: &Transform) -> bool {
         || !from.scale.abs_diff_eq(to.scale, 1e-5)
 }
 
+/// What a finished drag from `from` to `to` did to the thing, for the undo
+/// list (#2080): one gesture moves it, turns it or changes its size.
+fn verb_of(is_copy: bool, from: &Transform, to: Option<&Transform>) -> &'static str {
+    match to {
+        _ if is_copy => "copy",
+        Some(to) if !from.scale.abs_diff_eq(to.scale, 1e-5) => "resize",
+        Some(to) if !from.rotation.abs_diff_eq(to.rotation, 1e-5) => "turn",
+        _ => "move",
+    }
+}
+
 /// A gizmo that appears on the frame of a press cannot be grabbed by that
 /// press (#1396).
 ///
@@ -227,11 +238,21 @@ pub(super) fn withhold_the_selecting_press(
     new_gizmos: Query<(), Added<GizmoTarget>>,
     first_person: Option<Res<crate::camera::FirstPerson>>,
     drag_started: Option<ResMut<Messages<GizmoDragStarted>>>,
+    mut hold: ResMut<super::hold::Hold>,
+    mut windows: Query<&mut bevy_egui::EguiContext, With<bevy_egui::PrimaryEguiContext>>,
 ) {
+    // A press on the bar, on a dot of a line or on any window is that one's
+    // own (#2080), though a handle may lie right behind it.
+    let on_interface = windows
+        .single_mut()
+        .is_ok_and(|mut windows| super::hold::pointer_on_interface(windows.get_mut()));
+    // The second half of a double click goes to the part under the pointer
+    // (#2080), not to a handle the first half put there.
+    let second = hold.bypass_change_detection().take_withheld();
     let mouse_look =
         first_person.is_some_and(|fp| fp.mouse_look_captured() || fp.mouse_look_waiting());
     if mouse.just_pressed(MouseButton::Left)
-        && (mouse_look || !new_gizmos.is_empty())
+        && (mouse_look || second || on_interface || !new_gizmos.is_empty())
         && let Some(mut drag_started) = drag_started
     {
         drag_started.clear();
@@ -596,8 +617,9 @@ pub(super) fn manage_gizmo_drag(
             if let Ok(proxy) = copy_proxies.get(active_entity) {
                 let dragged = placement_query
                     .get(active_entity)
+                    .ok()
                     .map(|(_, transform, ..)| *transform);
-                let written = dragged.ok().and_then(|dragged| {
+                let written = dragged.and_then(|dragged| {
                     super::copy::commit_copy_drag(
                         &mut record.0,
                         (proxy.placement, proxy.copy),
@@ -609,10 +631,10 @@ pub(super) fn manage_gizmo_drag(
                 });
                 match written {
                     Some(copy) => {
-                        let verb = if is_copy { "duplicate" } else { "move" };
+                        let verb = verb_of(is_copy, &state.original_world_tf, dragged.as_ref());
                         undo_labels.set_room(format!(
-                            "{verb} of copy {} of placement {}",
-                            proxy.copy, proxy.placement
+                            "{verb} of {}",
+                            super::hold::name_of(&record.0, proxy.placement)
                         ));
                         // A duplicate is picked where it was dropped.
                         room_editor.pick_copy(proxy.placement, Some(copy));
@@ -638,14 +660,33 @@ pub(super) fn manage_gizmo_drag(
                 state.original_world_tf,
             ) {
                 info!("Gizmo drag committed (room). Rebuilding world.");
-                let verb = if is_copy { "duplicate" } else { "move" };
+                let dragged = tracked_pose(
+                    active_entity,
+                    &placement_query,
+                    &prim_query,
+                    &avatar_prim_query,
+                    &attachment_query,
+                    &part_query,
+                    &proxy_query,
+                )
+                .map(|(pose, _)| pose);
+                let verb = verb_of(is_copy, &state.original_world_tf, dragged.as_ref());
+                // A thing by its name, a part as a part of it: what the
+                // undo toast reads back (#2080).
                 let target = prim_query
                     .get(active_entity)
-                    .map(|(_, _, marker, _, _)| marker.generator_ref.clone())
+                    .map(|(_, _, marker, _, _)| {
+                        let name = super::hold::item_name(&marker.generator_ref);
+                        if marker.path.is_empty() {
+                            name
+                        } else {
+                            format!("a part of {name}")
+                        }
+                    })
                     .or_else(|_| {
                         placement_query
                             .get(active_entity)
-                            .map(|(_, _, marker, _)| format!("placement {}", marker.0))
+                            .map(|(_, _, marker, _)| super::hold::name_of(&record.0, marker.0))
                     })
                     .unwrap_or_else(|_| "selection".to_string());
                 undo_labels.set_room(format!("{verb} of {target}"));
@@ -780,6 +821,7 @@ mod tests {
             let mut app = App::new();
             app.add_message::<GizmoDragStarted>()
                 .init_resource::<ButtonInput<MouseButton>>()
+                .init_resource::<crate::editor_gizmo::hold::Hold>()
                 .insert_resource(first_person)
                 .add_systems(Update, withhold_the_selecting_press);
             app.world_mut().spawn(GizmoTarget::default());
@@ -818,6 +860,7 @@ mod tests {
             let mut app = App::new();
             app.add_message::<GizmoDragStarted>()
                 .init_resource::<ButtonInput<MouseButton>>()
+                .init_resource::<crate::editor_gizmo::hold::Hold>()
                 .add_systems(Update, withhold_the_selecting_press);
             if !gizmo_appears_with_the_press {
                 app.world_mut().spawn(GizmoTarget::default());

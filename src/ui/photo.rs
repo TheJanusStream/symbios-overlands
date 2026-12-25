@@ -2848,7 +2848,10 @@ mod tests {
                 .get_mut()
                 .clone();
             ctx.enable_accesskit();
-            world.init_resource::<crate::ui::toolbar::UiPanels>();
+            world.insert_resource(crate::ui::toolbar::UiPanels {
+                controls: true,
+                ..default()
+            });
             world.init_resource::<crate::ui::layout::WindowLayout>();
             world.init_resource::<crate::ui::layout::LiveWindowRects>();
             world.init_resource::<crate::ui::layout::PanelFreeRect>();

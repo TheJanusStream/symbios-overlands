@@ -332,7 +332,13 @@ fn queue_transform_gizmos(
     mut transparent_render_phases: ResMut<ViewSortedRenderPhases<Transparent3d>>,
 ) {
     let draw_function = draw_functions.read().get_id::<DrawGizmo>().unwrap();
-    for (view_entity, view, _render_layers) in &views {
+    for (view_entity, view, render_layers) in &views {
+        // Only what looks at the world itself: a camera kept to a layer of
+        // its own - a preview's little stage - shows no handles.
+        let world = RenderLayers::default();
+        if !render_layers.unwrap_or(&world).intersects(&world) {
+            continue;
+        }
         let Some(transparent_phase) = transparent_render_phases.get_mut(&view.retained_view_entity)
         else {
             continue;

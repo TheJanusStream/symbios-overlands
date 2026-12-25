@@ -501,6 +501,7 @@ mod tests {
             avoid_water_clearance: Fp(0.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         };
         RoomRecord {
             lex_type: "network.symbios.room".to_string(),
@@ -916,6 +917,7 @@ mod tests {
             avoid_water_clearance: Fp(0.0),
             seed,
             params: Default::default(),
+            size: Default::default(),
         };
         record.placements = vec![at(None), at(Some(two)), at(Some(two))];
         let copies = copies_to_grow(&record);

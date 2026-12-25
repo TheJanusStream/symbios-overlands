@@ -66,8 +66,7 @@ mod lsystem;
 mod material;
 mod paths;
 mod placements;
-/// For the agent's `place` (#1422) - Unix-only like the agent.
-#[cfg(unix)]
+/// For a thing set down by hand (#2083) and the agent's `place` (#1422).
 pub(crate) use placements::new_absolute_placement;
 mod publish;
 pub(crate) use publish::stale_result;
@@ -234,6 +233,11 @@ pub struct RoomEditorState {
     /// while that set is the selected placement ([`Self::picked_copy`]);
     /// the gizmo then moves the copy, not the set.
     picked_copy: Option<(usize, usize)>,
+    /// Whether the World Editor's body was drawn on the last pass that
+    /// could draw it: the pass it stops being drawn on drops the
+    /// selection, and a whole thing taken hold of after that (#2080)
+    /// stays held without the window.
+    body_was_drawn: bool,
     /// The Raw JSON tab's text, and what it was seeded from (#1212).
     raw: raw::RawJsonBuffer,
     /// Seconds remaining before a pending widget change is flushed into
@@ -416,6 +420,63 @@ impl RoomEditorState {
     /// collapse-deselect logic to decide whether the gizmo should detach.
     pub fn has_selection(&self) -> bool {
         self.selected_placement.is_some() || self.tree.selection.path.is_some()
+    }
+
+    /// Whether somebody is among the parts (#2080): a part, or an item's
+    /// root, is selected in the Items tree. While it is, a click goes to
+    /// the exact part under the pointer; otherwise it takes the whole thing.
+    pub(crate) fn among_parts(&self) -> bool {
+        self.selected_tab == EditorTab::Generators && self.tree.selection.path.is_some()
+    }
+
+    /// Whether a whole placed thing is held, and no part (#2080).
+    pub(crate) fn holds_whole(&self) -> bool {
+        self.selected_tab == EditorTab::Placements && self.selected_placement.is_some()
+    }
+
+    /// Take hold of the placement `index` whole (#2080).
+    pub(crate) fn take_whole(&mut self, index: usize) {
+        self.pick_copy(index, None);
+    }
+
+    /// Go in among the parts of the item `name` (#2080), at its root, on
+    /// the copy standing at `near`.
+    pub(crate) fn enter_parts(&mut self, name: &str, near: Vec3) {
+        self.clear_selection();
+        self.selected_tab = EditorTab::Generators;
+        self.tree.selection.root = Some(name.to_string());
+        self.tree.selection.path = Some(Vec::new());
+        self.tree
+            .view
+            .set_one_selected(GenNodeId::root(name.to_string()));
+        self.tree.pending_focus = true;
+        self.preferred_pick = Some(PreferredPick {
+            generator_ref: name.to_string(),
+            path: Vec::new(),
+            pos: near,
+        });
+    }
+
+    /// Stay at the part `path` as its item becomes `name` (#2080): the same
+    /// part of a thing given an item of its own.
+    pub(crate) fn move_among_parts_to(&mut self, name: &str, path: &[usize], near: Vec3) {
+        self.enter_parts(name, near);
+        self.tree.selection.path = Some(path.to_vec());
+        let node = GenNodeId::child(name.to_string(), path.to_vec());
+        self.tree.view.set_selected(vec![if path.is_empty() {
+            GenNodeId::root(name.to_string())
+        } else {
+            node
+        }]);
+        for depth in 0..path.len() {
+            self.tree.view.set_openness(
+                GenNodeId::child(name.to_string(), path[..depth].to_vec()),
+                true,
+            );
+        }
+        if let Some(pick) = &mut self.preferred_pick {
+            pick.path = path.to_vec();
+        }
     }
 
     /// The placement the editor is SHOWING selected: the anchor row, and
@@ -811,30 +872,33 @@ pub fn mirror_editor_open(
 /// `PreUpdate`, unconditionally, like the mirrors beside it; with no
 /// editor state and no gizmo (before login, the headless render tool)
 /// nothing is held.
-#[allow(clippy::type_complexity)]
 pub(crate) fn mirror_spin_hold(
     room: Option<Res<RoomEditorState>>,
     avatar: Option<Res<crate::ui::avatar::AvatarEditorState>>,
     access: Option<crate::ui::toolbar::RoomEditAccess>,
-    gizmoed: Query<
-        (),
-        Or<(
-            With<transform_gizmo_bevy::GizmoTarget>,
-            With<crate::editor_gizmo::GizmoDetachedPrim>,
-        )>,
-    >,
+    gizmoed: Query<(), With<transform_gizmo_bevy::GizmoTarget>>,
+    detached: Query<(), With<crate::editor_gizmo::GizmoDetachedPrim>>,
     mut hold: ResMut<crate::world_builder::spin::SpinHold>,
 ) {
-    let engaged = match (room.as_deref(), avatar.as_deref()) {
+    use crate::editor_gizmo::hold::{held_lightly, may_hold};
+    let (engaged, lightly) = match (room.as_deref(), avatar.as_deref()) {
         (Some(room), Some(avatar)) => {
-            let can_edit_room = access.as_ref().is_some_and(|a| a.can_edit_room());
-            crate::editor_gizmo::engaged_target(room, avatar, can_edit_room)
-                != crate::editor_gizmo::ActiveTarget::None
+            let (open, owns) = access
+                .as_ref()
+                .map_or((false, false), |a| (a.panels.world_editor, a.owns_room()));
+            let target =
+                crate::editor_gizmo::engaged_target(room, avatar, may_hold(open, owns, room));
+            (
+                target != crate::editor_gizmo::ActiveTarget::None,
+                // Held with the window closed, a mill keeps turning: its
+                // anchor is moved, and no part's pose is read (#2080).
+                target == crate::editor_gizmo::ActiveTarget::Room && held_lightly(open, room),
+            )
         }
-        _ => false,
+        _ => (false, false),
     };
     let next = crate::world_builder::spin::SpinHold {
-        editing: engaged || !gizmoed.is_empty(),
+        editing: !detached.is_empty() || !lightly && (engaged || !gizmoed.is_empty()),
     };
     // Guarded write (#879).
     if *hold != next {
@@ -1102,6 +1166,7 @@ pub fn room_admin_ui(
         size_readout_generation,
         live_sync_bytes,
         preferred_pick,
+        body_was_drawn,
         world_stash,
         ..
     } = &mut *editor;
@@ -2092,10 +2157,17 @@ pub fn room_admin_ui(
             .as_ref()
             .is_some_and(|r| r.inner.is_some());
         if !body_visible {
-            *selected_placement = None;
+            // A placement alone may be held without the window (#2080), but
+            // only one taken after it went: what was selected IN it goes
+            // with it.
+            if std::mem::take(body_was_drawn) || *selected_tab != EditorTab::Placements {
+                *selected_placement = None;
+            }
             tree.selection.root = None;
             tree.selection.path = None;
             tree.view.set_selected(Vec::new());
+        } else {
+            *body_was_drawn = true;
         }
     }
 

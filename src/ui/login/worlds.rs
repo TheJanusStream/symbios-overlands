@@ -1,15 +1,15 @@
-//! The door's worlds to visit (#1984): a short list under the plain form's
-//! buttons, so somebody with no handle in mind still has somewhere to go.
-//! One press on a row starts a visit without signing in to that world,
+//! The door's worlds to visit (#1984): a short list that leads the sign-in
+//! screen (#2077), so somebody with no handle in mind has somewhere to go.
+//! One press on a world starts a visit without signing in to that world,
 //! through the door's own preflight (`guest::spawn_guest_begin_task`, the
 //! shared opt-out check included), landing where that world lands anybody.
 //!
 //! **Where it shows** ([`worlds_section`]): exactly where the plain form
 //! offers "Visit without signing in", and greyed by the same rule as that
 //! button ([`door_greyed`]) - never on a link's card, whose one-click door
-//! is the link's own (#1227), and not while a visit is being checked or
-//! handed over. It sits below the form's buttons and its error line, so its
-//! arrival never moves a button of the form under the pointer.
+//! is the link's own (#1227). Its place is kept while the labels are read
+//! ([`super::door::worlds_grid`]), so its arrival never moves a button under
+//! the pointer.
 //!
 //! **Who it names** (the owner's contract, #1962): the list shows accounts to
 //! somebody who is not signed in, so it is one of the places the owner's
@@ -21,7 +21,7 @@
 //! that came with that answer, with no PDS fallback ([`judge`]). It fails
 //! closed: an entry is shown only when the read answered, listed it, its
 //! labels read and do not opt out, and its handle verified. Until then the
-//! section draws nothing.
+//! section names nobody.
 
 use bevy::prelude::*;
 
@@ -38,6 +38,8 @@ pub struct DoorWorld {
     pub did: &'static str,
     /// What the world is, in one line.
     pub line: &'static str,
+    /// Its picture's file in `assets/door/`.
+    pub picture: &'static str,
 }
 
 /// The worlds the door offers (#1984), in the order it lists them: for now
@@ -56,38 +58,53 @@ pub const ROSTER: [DoorWorld; 7] = [
         name: "Ashmere",
         did: "did:plc:dwhgmzz27dllc3k2nmlznv3n",
         line: "A village of about 1300: thatched houses, a round-towered church, a mere.",
+        picture: "ashmere.jpg",
     },
     DoorWorld {
         name: "The Understory",
         did: "did:plc:ghkcajvgtvvfxavllty3pr57",
         line: "An old forest as its fungus knows it: glowing threads, giant mushrooms.",
+        picture: "understory.jpg",
     },
     DoorWorld {
         name: "Purlieu",
         did: "did:plc:hl3tauh5rilw2baafaco2b5u",
         line: "A lakeside meadow made for four-legged visitors, with a forest of cat trees.",
+        picture: "purlieu.jpg",
     },
     DoorWorld {
         name: "Parabola Flats",
         did: "did:plc:lr2ocunor73lfqpwtgvt274o",
         line: "A stunt park on a dry lake: a jump line, a ring of fire, a drift circle.",
+        picture: "parabola.jpg",
     },
     DoorWorld {
         name: "Tempelhof-Sch\u{f6}neberg",
         did: "did:plc:aeblnmu75y5jnntjrllo3ouq",
         line: "A real square kilometre of Berlin, with a spaceship half built in it.",
+        picture: "tempelhof.jpg",
     },
     DoorWorld {
         name: "Isoline",
         did: "did:plc:7po3qshysor5djaxoy7zme4s",
         line: "A neon city on a slope above a lake, a twisted glass spire in the bay.",
+        picture: "isoline.jpg",
     },
     DoorWorld {
         name: "Strata",
         did: "did:plc:v6ftr6n6g54bbxmqpaeik3dv",
         line: "A stepped arcology of four levels on a flat plain of ice.",
+        picture: "strata.jpg",
     },
 ];
+
+/// The name the door lists the world of `did` under, if it lists it.
+pub fn door_name(did: &str) -> Option<&'static str> {
+    ROSTER
+        .iter()
+        .find(|world| world.did == did)
+        .map(|world| world.name)
+}
 
 /// The section's heading.
 pub(crate) const HEADING: &str = "Worlds to visit";
@@ -104,6 +121,7 @@ const INVALID_HANDLE: &str = "handle.invalid";
 pub struct ShownWorld {
     pub name: &'static str,
     pub line: &'static str,
+    pub picture: &'static str,
     pub did: &'static str,
     pub handle: String,
 }
@@ -155,6 +173,7 @@ pub(crate) fn judge(roster: &[DoorWorld], answer: Option<&[GuestProfile]>) -> Ve
             open.then_some(ShownWorld {
                 name: world.name,
                 line: world.line,
+                picture: world.picture,
                 did: world.did,
                 handle: first.handle,
             })
@@ -177,9 +196,9 @@ pub enum WorldsSection {
 /// plain form offers "Visit without signing in" - `offers_visit_without_signing_in`
 /// on a card that is not a link's (`link_card`) - and by that button's own
 /// rule: greyed with [`door_greyed`]'s reason while a sign-in runs, which
-/// keeps that button in view, and pressable while the card is idle. Not
-/// while a visit is being checked or handing over, when the card draws no
-/// door at all. Pure.
+/// keeps that button in view, and while a visit is being checked or handing
+/// over, so the pictures stay where they were under the press that started
+/// it; pressable while the card is idle. Pure.
 pub fn worlds_section(
     link_card: bool,
     offers_visit_without_signing_in: bool,
@@ -195,7 +214,7 @@ pub fn worlds_section(
     if idle {
         WorldsSection::Open
     } else {
-        WorldsSection::Hidden
+        WorldsSection::Greyed(super::guest::CHECKING_LINE)
     }
 }
 
@@ -219,6 +238,19 @@ enum WorldsRead {
     Reading,
     /// Read and judged: the worlds the door may show, possibly none.
     Read(Vec<ShownWorld>),
+    /// The read failed: nobody's settings are known, so nobody is shown.
+    Failed,
+}
+
+/// What the door may draw of the list now.
+#[derive(Clone, Copy, Debug)]
+pub enum DoorList<'a> {
+    /// The owners' settings are still being read.
+    Pending,
+    /// They could not be read.
+    Failed,
+    /// The worlds the door may show, possibly none.
+    Shown(&'a [ShownWorld]),
 }
 
 /// The door's worlds this showing of the sign-in screen (#1984): whether the
@@ -242,11 +274,19 @@ impl DoorWorlds {
         self.wanted = true;
     }
 
-    /// The worlds the door may show: none until the read has answered.
-    pub fn shown(&self) -> &[ShownWorld] {
+    /// What the door may draw: no world until the read has answered.
+    pub fn list(&self) -> DoorList<'_> {
         match &self.read {
-            WorldsRead::Read(shown) => shown,
-            WorldsRead::NotAsked | WorldsRead::Reading => &[],
+            WorldsRead::Read(shown) => DoorList::Shown(shown),
+            WorldsRead::NotAsked | WorldsRead::Reading => DoorList::Pending,
+            WorldsRead::Failed => DoorList::Failed,
+        }
+    }
+
+    /// "Try again", after a read that failed.
+    pub fn ask_again(&mut self) {
+        if matches!(self.read, WorldsRead::Failed) {
+            self.read = WorldsRead::NotAsked;
         }
     }
 
@@ -306,10 +346,13 @@ pub fn poll_door_worlds_read(
             continue;
         };
         commands.entity(entity).despawn();
-        if answer.is_none() {
-            info!("The door's worlds to visit could not be checked, so none are shown");
-        }
-        worlds.read = WorldsRead::Read(judge(&ROSTER, answer.as_deref()));
+        worlds.read = match answer {
+            None => {
+                info!("The door's worlds to visit could not be checked, so none are shown");
+                WorldsRead::Failed
+            }
+            answer => WorldsRead::Read(judge(&ROSTER, answer.as_deref())),
+        };
     }
 }
 
@@ -478,8 +521,8 @@ mod tests {
     /// **The section shows exactly where the plain form's door does**
     /// (#1984): never on a link's card, nor on a card whose door is not
     /// "Visit without signing in"; greyed with the door's reason while a
-    /// sign-in runs, and pressable while idle; gone while a visit is checked
-    /// or handed over.
+    /// sign-in runs and with its own while a visit is checked or handed over,
+    /// and pressable while idle.
     #[test]
     fn the_section_follows_the_plain_forms_door() {
         use WorldsSection::*;
@@ -500,7 +543,10 @@ mod tests {
             },
             "the door's own rule"
         );
-        assert_eq!(worlds_section(false, true, false, false), Hidden);
+        assert_eq!(
+            worlds_section(false, true, false, false),
+            Greyed(super::super::guest::CHECKING_LINE)
+        );
     }
 
     /// A press visits that world's DID, with no pose, unless a sign-in runs.
@@ -538,7 +584,19 @@ mod tests {
             None,
             "a read in flight is not started twice"
         );
-        assert!(worlds.shown().is_empty(), "nothing shows before the answer");
+        assert!(
+            matches!(worlds.list(), DoorList::Pending),
+            "nothing shows before the answer"
+        );
+        worlds.ask_again();
+        assert_eq!(
+            worlds.begin_read(),
+            None,
+            "only a failed read is asked again"
+        );
+        worlds.read = WorldsRead::Failed;
+        worlds.ask_again();
+        assert!(worlds.begin_read().is_some(), "and a failed one is");
         let mut settled = DoorWorlds::settled(Vec::new());
         assert_eq!(
             settled.begin_read(),

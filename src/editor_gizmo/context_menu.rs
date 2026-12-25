@@ -335,7 +335,7 @@ pub(super) fn detect_scene_right_click(
     let Ok(ctx) = contexts.ctx_mut() else {
         return;
     };
-    if ctx.is_pointer_over_egui() {
+    if crate::editor_gizmo::hold::pointer_on_interface(ctx) {
         return;
     }
     // Never open mid-gizmo-drag (parity with the left-click picker).
@@ -1142,6 +1142,7 @@ fn create_at_point(
         snap_to_terrain: false,
         seed: None,
         params: Default::default(),
+        size: Default::default(),
     });
     // The create is the gesture's end: land the ray hit (and the new tree)
     // on the values every peer holds (#1707).
@@ -1498,6 +1499,7 @@ mod tests {
             snap_to_terrain: false,
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         });
 
         assert!(
@@ -1556,6 +1558,7 @@ mod tests {
                 snap_to_terrain: false,
                 seed: None,
                 params: Default::default(),
+                size: Default::default(),
             });
         }
         let refused = create_at_point(

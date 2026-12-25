@@ -23,8 +23,8 @@ land, its houses and its beasts are all recipes.
   else's: its own landscape, weather, settlement and soundtrack, grown from
   your identity. Then you change it with ordinary tools: re-roll the land and
   padlock what you like, drag buildings and trees in from a catalogue of
-  hundreds, slide anything into place with a gizmo, undo what you regret, and
-  sculpt an avatar that is yours across apps. All of it lives in your own
+  hundreds, click a thing to move, turn, resize or copy it, undo what you
+  regret, and sculpt an avatar that is yours across apps. All of it lives in your own
   account, on whichever server hosts that account, not on a game server this
   project runs. It goes where your account goes.
 - **A doorway from your friends'.** Every world grows a gateway. Step into it
@@ -171,8 +171,11 @@ before you press **Save**, and nothing is a one-way door - Undo, or Ctrl+Z,
 walks back through a labelled history of the last thirty-two edits, in the
 avatar editor as well as the world. An item is a whole tree - a house, a
 forest, a market square - that you place once, scatter or lay out on a grid,
-slide into place with the in-world gizmo, drag in from the Catalogue, or stash
-in your inventory.
+drag in from the Catalogue's shelves of pictures, or stash in your inventory.
+What you carry is there under the pointer, the mouse wheel turns it, and it lands
+where you see it. Click it where it stands and you hold the whole thing, with a
+small bar of plain words beside it; click again and you are at the part under the
+pointer.
 
 **Avatars are recipes too.** Your body is one of two kinds, and either rides
 one of five physics presets - `HoverBoat`, `Humanoid`, `Airplane`, `Helicopter`

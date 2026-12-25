@@ -100,6 +100,11 @@ pub(crate) struct AmbientRebakeTask(
     Option<std::time::Duration>,
 );
 
+/// A bed on its way, whichever of the two started it: the loading gate's own
+/// bake can still be running in the world, when the gate opened without it
+/// (#2069).
+type AnyAmbientBake = Or<(With<AmbientRebakeTask>, With<AmbientBakeTask>)>;
+
 /// Which half of the ambient pipeline a task belongs to. Drives the small
 /// behavioral splits inside the shared dispatch/poll cores; everything else
 /// (pipeline routing, fallback warns, latency metrics, completion events)
@@ -446,7 +451,12 @@ pub(crate) fn reset_ambient_bake_state(
     mut live_cfg: ResMut<LiveAmbientConfig>,
     mut playing: ResMut<PlayingAmbient>,
     mut pending: ResMut<AmbientRebakePending>,
+    in_flight: Query<Entity, AnyAmbientBake>,
 ) {
+    // A bake of the world left behind would land as this one's bed.
+    for entity in &in_flight {
+        commands.entity(entity).despawn();
+    }
     commands.remove_resource::<AmbientHandle>();
     // The failure marker is scoped to the handle it explains (#1246 f341):
     // a stale one would tell the next room its soundtrack is broken.
@@ -660,7 +670,9 @@ pub(crate) fn rebake_ambient_on_record_change(
     mut pending: ResMut<AmbientRebakePending>,
     mut settle: ResMut<AmbientSettle>,
     mut audio_cache: ResMut<crate::world_builder::audio_resolver::BlobAudioCache>,
-    in_flight: Query<Entity, With<AmbientRebakeTask>>,
+    // The gate's own bake with them: it can still be running where the world
+    // opened without its sound (#2069).
+    in_flight: Query<Entity, AnyAmbientBake>,
     time: Res<Time>,
     mut session_log: ResMut<crate::diagnostics::SessionLog>,
 ) {

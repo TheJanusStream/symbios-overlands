@@ -44,8 +44,9 @@
 //! hit.
 
 use bevy::camera::RenderTarget;
+use bevy::ecs::message::Messages;
 use bevy::input::ButtonState;
-use bevy::input::mouse::MouseButtonInput;
+use bevy::input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
 use bevy::picking::pointer::{Location, PointerAction, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, WindowRef};
@@ -870,7 +871,7 @@ pub(crate) fn plays_this_frame(
 /// the warm-up for the setup steps, and once per captured frame after
 /// `start`. Runs in `First`, after the clock, so bevy_picking, the input
 /// systems and egui all read this frame's pointer.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(crate) fn run_script(
     clock: Res<Clock>,
     framed: Option<Res<super::super::headless::ClipTiming>>,
@@ -886,7 +887,8 @@ pub(crate) fn run_script(
     gizmo_options: Option<Res<GizmoOptions>>,
     heightmap: Option<Res<FinishedHeightMap>>,
     mut windows: Query<(Entity, &mut Window), With<PrimaryWindow>>,
-    (mut buttons, mut pointer_inputs, mut keys): (
+    (mut wheel, mut buttons, mut pointer_inputs, mut keys): (
+        Option<ResMut<Messages<MouseWheel>>>,
         MessageWriter<MouseButtonInput>,
         MessageWriter<PointerInput>,
         Option<ResMut<ButtonInput<KeyCode>>>,
@@ -1032,6 +1034,17 @@ pub(crate) fn run_script(
         egui_events.0.push(egui::Event::Text(text));
     }
     if let Some(by) = input.scrolled {
+        // The world's own wheel (#2083): a thing carried over the ground
+        // turns by it, whatever egui does with the event below.
+        if let Some(wheel) = wheel.as_deref_mut() {
+            wheel.write(MouseWheel {
+                unit: MouseScrollUnit::Pixel,
+                x: 0.0,
+                y: -by,
+                window: window_entity,
+                phase: bevy::input::touch::TouchPhase::Moved,
+            });
+        }
         // egui's delta is the CONTENT's movement, so scrolling a list down
         // moves its content up: the sign flips here rather than in the
         // script, where "scroll 200" should mean "200 points further down

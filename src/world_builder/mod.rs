@@ -103,6 +103,7 @@ pub(crate) mod compile;
 pub(crate) mod draw_distance;
 mod gateway;
 mod generator_cache;
+pub(crate) mod grammar_budget;
 pub mod grammar_diag;
 pub mod image_cache;
 pub(crate) mod instances;
@@ -863,6 +864,7 @@ fn draw_placement_visualizers(
             snap_to_terrain,
             avoid_water,
             avoid_water_clearance,
+            size,
             ..
         } => {
             let mut pos = Vec3::from_array(transform.translation.0);
@@ -896,7 +898,7 @@ fn draw_placement_visualizers(
                         transform,
                         *snap_to_terrain,
                         *avoid_water,
-                        avoid_water_clearance.0,
+                        avoid_water_clearance.0 * size.0,
                         tracks,
                     ) {
                         pos = at;
@@ -907,7 +909,7 @@ fn draw_placement_visualizers(
                         generator_ref,
                         transform,
                         *avoid_water,
-                        avoid_water_clearance.0,
+                        avoid_water_clearance.0 * size.0,
                     );
                 }
             }

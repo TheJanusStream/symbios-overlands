@@ -320,6 +320,7 @@ fn placed(generator: &str, at: [f32; 2], y: f32, yaw: f32, stands: Stands) -> Pl
         avoid_water_clearance: Fp(clearance),
         seed: None,
         params: Default::default(),
+        size: Default::default(),
     }
 }
 

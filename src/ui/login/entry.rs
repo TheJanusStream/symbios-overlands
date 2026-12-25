@@ -16,7 +16,7 @@
 //! used verbatim: the PDS becomes the authorization server the browser is
 //! navigated to, and the relay carries every chat line, transform, identity
 //! announce and gift envelope of the session. Those two fields were
-//! rendered inside a collapsed "Advanced" fold, so a link that repointed a
+//! rendered inside a collapsed "More" fold, so a link that repointed a
 //! stranger's infrastructure did it with no click and nothing on screen.
 //!
 //! What this module adds:
@@ -29,7 +29,7 @@
 //!   [`DestinationLabel::name`], which spells it through the app's one
 //!   naming ladder ([`PeerLabel`]) rather than inventing a sixth.
 //! * [`override_warning`] - the sentence shown above a force-opened
-//!   Advanced fold when the link brought infrastructure with it.
+//!   More fold when the link brought infrastructure with it.
 //! * [`OwnerCheck`] (#1977) - whether the link's owner is open to guests,
 //!   asked in the same task before any name is looked up, so the card of a
 //!   person who is not signed in never names an owner who asked apps not to
@@ -137,6 +137,16 @@ impl DestinationLabel {
         match self.check_for(did) {
             OwnerCheck::Answered(Ok(())) => self.name(did),
             _ => PeerLabel::new(None, Some(did)).addressed(),
+        }
+    }
+
+    /// `did`'s verified handle as `@handle`, where its owner is known to be
+    /// open to guests (#1977) and has one: what the card named, for the
+    /// loading screen after it. `None` for everybody else.
+    pub fn open_name(&self, did: &str) -> Option<String> {
+        match (self.check_for(did), &self.state) {
+            (OwnerCheck::Answered(Ok(())), LabelState::Named(_)) => Some(self.name(did)),
+            _ => None,
         }
     }
 }
@@ -303,6 +313,8 @@ pub fn resume_override(
     Option<f32>,
 ) {
     match (guest_sign_in, boot) {
+        // Blank is the account's own land, which no pose belongs to (#2078).
+        (Some(s), _) if s.own_land => (Some(String::new()), None, None),
         (Some(s), _) => (Some(s.room_did.clone()), s.pos, s.yaw_deg),
         (None, Some(b)) => (b.target_did.clone(), b.target_pos, b.target_yaw_deg),
         (None, None) => (None, None, None),
@@ -584,7 +596,7 @@ pub fn resolve_boot_destination(
     commands.spawn(ResolveDestinationTask { did, task });
 }
 
-/// The warning shown above a force-opened Advanced fold when the link
+/// The warning shown above a force-opened More fold when the link
 /// brought infrastructure with it (#1227 f294), or `None`.
 ///
 /// Pure, and it names the hosts rather than saying "some settings were
@@ -623,6 +635,33 @@ pub fn destination_line(name: &str, resolving: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **What the loading screen is told of the card's name** (#1977): the
+    /// handle of an owner known to be open to guests, and nobody else's.
+    #[test]
+    fn only_an_open_owners_name_goes_on_to_the_loading_screen() {
+        use crate::guest::GuestRefusal;
+        let did = "did:plc:abcdefghijklmnopqrstuvwx";
+        let named = || LabelState::Named("alice.bsky.social".into());
+        let open = OwnerCheck::Answered(Ok(()));
+        let shut = |why| OwnerCheck::Answered(Err(why));
+        for (asked, state, check, want) in [
+            (did, named(), open, Some("@alice.bsky.social")),
+            (did, LabelState::Unnamed, open, None),
+            (did, named(), shut(GuestRefusal::OptedOut), None),
+            (did, named(), shut(GuestRefusal::Unchecked), None),
+            (did, named(), OwnerCheck::NotAsked, None),
+            (did, named(), OwnerCheck::Checking, None),
+            ("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", named(), open, None),
+        ] {
+            let label = DestinationLabel {
+                did: did.into(),
+                state,
+                check,
+            };
+            assert_eq!(label.open_name(asked).as_deref(), want, "{asked} {check:?}");
+        }
+    }
     use crate::boot_params::{BootParams, BootSource, EntryPlan, entry_plan};
 
     fn link(did: Option<&str>) -> BootParams {
@@ -1113,6 +1152,7 @@ mod tests {
                 z: 3.0,
             }),
             yaw_deg: Some(45.0),
+            own_land: false,
             best_times: crate::play::best::BestTimes::default(),
         };
         let landmark = BootParams {

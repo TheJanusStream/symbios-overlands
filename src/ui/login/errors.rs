@@ -50,7 +50,7 @@ const STAGE_MAP: &[(&str, &str)] = &[
     (
         "discover_server:",
         "Couldn't start the login - the authorization server didn't answer \
-         correctly. Check the PDS address (under Advanced) and try again.",
+         correctly. Check the account server (under More) and try again.",
     ),
     (
         "authorize:",
@@ -81,7 +81,7 @@ const STAGE_MAP: &[(&str, &str)] = &[
     // Kept last among the prefixes - it's the least specific needle.
     (
         "fetch ",
-        "Couldn't reach the PDS. Check the address (under Advanced) and your \
+        "Couldn't reach your account's server. Check the address (under More) and your \
          internet connection.",
     ),
 ];
@@ -154,7 +154,7 @@ pub enum ErrorField {
 }
 
 impl ErrorField {
-    /// Whether the field lives inside the collapsed "Advanced" fold, which
+    /// Whether the field lives inside the collapsed "More" fold, which
     /// therefore has to open before a caret in it would mean anything.
     pub fn is_advanced(self) -> bool {
         matches!(self, Self::Pds | Self::Relay)
@@ -164,7 +164,7 @@ impl ErrorField {
 /// The field a login error points at.
 ///
 /// The rule is the copy's own: a message that tells the reader to look
-/// "under Advanced" opens Advanced. That keeps the two in step with no
+/// "under More" opens More. That keeps the two in step with no
 /// second table to maintain - a reworded sentence that drops the phrase
 /// stops forcing the fold, which is correct, and one that keeps it goes on
 /// working.
@@ -173,14 +173,14 @@ impl ErrorField {
 /// half - not the raw chain. Validation messages pass through that
 /// untouched, so for them the two are the same string; the pipeline stages
 /// are where the phrase is acquired (`discover_server:` becomes "Check the
-/// PDS address (under Advanced) and try again", and the raw chain names no
+/// account server (under More) and try again", and the raw chain names no
 /// field at all).
 ///
 /// Anything else that names the destination is the destination field; an
 /// error about neither leaves the caret where the user put it.
 pub fn error_field(shown: &str) -> ErrorField {
-    if shown.contains("under Advanced") {
-        return if shown.contains("Relay Host") {
+    if shown.contains("under More") {
+        return if shown.contains("Meeting server") {
             ErrorField::Relay
         } else {
             ErrorField::Pds
@@ -254,7 +254,10 @@ mod tests {
         let (msg, _) = friendly_login_error(
             "fetch https://x.example/.well-known/oauth-protected-resource: dns error",
         );
-        assert!(msg.contains("Couldn't reach the PDS"), "{msg}");
+        assert!(
+            msg.contains("Couldn't reach your account's server"),
+            "{msg}"
+        );
     }
 
     /// THE SEQUENCE (#1228 f6): an owner returns on wasm, the relay is down,
@@ -314,7 +317,7 @@ mod tests {
     /// THE SEQUENCE (#1234 f14): the user blanks the PDS while
     /// experimenting and presses Enter. Enter-to-submit fires on
     /// `lost_focus`, so the caret is already gone; the message says to look
-    /// "under Advanced" and the fold is shut. The screen has to act on its
+    /// "under More" and the fold is shut. The screen has to act on its
     /// own sentence.
     #[test]
     fn every_validation_message_points_at_the_field_it_is_about() {
@@ -345,7 +348,7 @@ mod tests {
     #[test]
     fn the_discovery_failure_opens_the_fold_it_tells_you_to_look_in() {
         let (friendly, _) = friendly_login_error("discover_server: expected value");
-        assert!(friendly.contains("under Advanced"), "{friendly}");
+        assert!(friendly.contains("under More"), "{friendly}");
         assert_eq!(error_field(&friendly), ErrorField::Pds);
     }
 

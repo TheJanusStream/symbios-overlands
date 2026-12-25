@@ -583,6 +583,10 @@ pub enum GenResult {
         body: Option<Box<symbios_avatar::Avatar>>,
         hat_line: Option<HatLine>,
     },
+    /// No answer came in the time a job is given (#2069). Never sent by a
+    /// worker: the page writes it itself for one that fell silent, so that
+    /// whoever waits is told, as of any job that failed.
+    Unanswered,
 }
 
 // Hydraulic-erosion tuning fixed by the app (mirror of

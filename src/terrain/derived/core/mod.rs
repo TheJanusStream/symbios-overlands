@@ -72,6 +72,7 @@ impl Kept {
                 snap_to_terrain,
                 avoid_water,
                 avoid_water_clearance,
+                size,
                 ..
             } = placement
             {
@@ -81,13 +82,13 @@ impl Kept {
                         generator_ref,
                         transform,
                         *avoid_water,
-                        avoid_water_clearance.0,
+                        avoid_water_clearance.0 * size.0,
                     )
                     .to_array(),
                     None => transform.translation.0,
                 };
-                let reach = if avoid_water_clearance.0 > 0.0 {
-                    avoid_water_clearance.0
+                let reach = if avoid_water_clearance.0 * size.0 > 0.0 {
+                    avoid_water_clearance.0 * size.0
                 } else {
                     PLACEMENT_REACH_M
                 };
@@ -174,6 +175,7 @@ mod tests {
                 avoid_water_clearance: Fp(0.0),
                 seed: None,
                 params: Default::default(),
+                size: Default::default(),
             },
             Placement::Absolute {
                 generator_ref: "villa".to_owned(),
@@ -186,6 +188,7 @@ mod tests {
                 avoid_water_clearance: Fp(15.0),
                 seed: None,
                 params: Default::default(),
+                size: Default::default(),
             },
         ];
         let kept = Kept::of(Some(&record), (50.0, 20.0), None);

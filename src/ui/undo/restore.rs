@@ -23,7 +23,7 @@
 
 use bevy::ecs::change_detection::DetectChangesMut;
 
-use crate::pds::Generator;
+use crate::pds::{Generator, Placement};
 use crate::state::{LiveAvatarRecord, LiveRoomRecord};
 
 use super::super::avatar::AvatarEditorState;
@@ -75,11 +75,68 @@ pub fn step_room(
     editor: &mut RoomEditorState,
 ) -> Option<String> {
     let (snapshot, selection, label) = take_step(kind, history)?;
+    // A whole thing in hand stays in hand while it is still there (#2080):
+    // "bigger, hm, undo, bigger once more" is one hold, whatever was held
+    // when the state being returned to was made.
+    let held = editor
+        .selected_placement
+        .filter(|_| editor.holds_whole() && editor.extra_placements.is_empty())
+        .map(|index| {
+            let copy = editor.picked_copy().map(|(_, copy)| copy);
+            let live = &record.bypass_change_detection().0;
+            (
+                still_at(&live.placements, &snapshot.placements, index),
+                copy,
+            )
+        });
     // The load-bearing write shape - see module docs.
     record.bypass_change_detection().0 = snapshot;
     record.set_changed();
-    editor.restore_from_undo(&record.bypass_change_detection().0, &selection);
+    let restored = &record.bypass_change_detection().0;
+    editor.restore_from_undo(restored, &selection);
+    if let Some((Some(index), copy)) = held {
+        editor.pick_copy(index, copy);
+        if editor.copy_pick_is_stale(restored) {
+            editor.forget_copy_pick();
+        }
+    }
     Some(label)
+}
+
+/// Where the placement `index` of `old` is in `new`, one step of the history
+/// away, or `None` where it is gone. A placement has no name of its own, so
+/// it is known by what stands before and after it: a step adds, removes or
+/// changes a run of them and leaves the rest as they were.
+fn still_at(old: &[Placement], new: &[Placement], index: usize) -> Option<usize> {
+    let written = |list: &[Placement]| -> Vec<String> {
+        list.iter()
+            .map(|placement| serde_json::to_string(placement).unwrap_or_default())
+            .collect()
+    };
+    let (old_text, new_text) = (written(old), written(new));
+    let shorter = old.len().min(new.len());
+    let front = (0..shorter)
+        .take_while(|&i| old_text[i] == new_text[i])
+        .count();
+    if index < front {
+        return Some(index);
+    }
+    let back = (1..=shorter - front)
+        .take_while(|&i| old_text[old.len() - i] == new_text[new.len() - i])
+        .count();
+    if index >= old.len() - back {
+        return Some(index + new.len() - old.len());
+    }
+    // In the run that changed: moved within it as it was, or changed where
+    // it is - as the only one that did, or still the same item's.
+    let run = front..new.len() - back;
+    run.clone()
+        .find(|&i| new_text[i] == old_text[index])
+        .or_else(|| {
+            (old.len() == new.len()
+                && (run.len() == 1 || old[index].generator_ref() == new[index].generator_ref()))
+            .then_some(index)
+        })
 }
 
 /// Avatar counterpart of [`step_room`]. Same contract; the avatar's
@@ -123,7 +180,7 @@ mod tests {
     use bevy::prelude::*;
 
     use super::*;
-    use crate::pds::{ContactEffects, Environment, Fp, Placement, RoomRecord, TransformData};
+    use crate::pds::{ContactEffects, Environment, Fp, RoomRecord, TransformData};
     use crate::ui::undo::{Observation, RoomSelection};
 
     /// Minimal hand-built room record: one generator `"tg"` with
@@ -148,6 +205,7 @@ mod tests {
                     avoid_water_clearance: Fp(0.0),
                     seed: None,
                     params: Default::default(),
+                    size: Default::default(),
                 })
                 .collect(),
             traits: HashMap::new(),
@@ -359,5 +417,46 @@ mod tests {
             assert_eq!(editor.selected_placement, None);
             assert!(editor.undo_selection().tree.is_empty());
         });
+    }
+
+    /// #2080: what is held stays held through an undo and a redo, though
+    /// nothing was held when the older state was made.
+    #[test]
+    fn a_held_thing_stays_held_through_undo_and_redo() {
+        let at = |x: f32, name: &str| {
+            crate::ui::room::new_absolute_placement(name.to_string(), [x, 0.0])
+        };
+        let mut base = tiny_record(1, 0);
+        base.placements = vec![at(1.0, "tg"), at(2.0, "tg"), at(3.0, "tg")];
+        let mut bigger = base.clone();
+        if let Placement::Absolute { size, .. } = &mut bigger.placements[1] {
+            size.0 = 1.5;
+        }
+        let mut app = app_with(bigger.clone());
+        let mut history = seeded_history(&base, &bigger, RoomSelection::default());
+        let world = app.world_mut();
+        world.resource_scope::<RoomEditorState, _>(|world, mut editor| {
+            let mut record = world.resource_mut::<LiveRoomRecord>();
+            editor.take_whole(1);
+            step_room(StepKind::Undo, &mut history, &mut record, &mut editor);
+            assert!(editor.holds_whole());
+            assert_eq!(editor.selected_placement, Some(1));
+            step_room(StepKind::Redo, &mut history, &mut record, &mut editor);
+            assert_eq!(editor.selected_placement, Some(1));
+        });
+
+        // One taken out in front of it moves it up, and back.
+        let whole = base.placements.clone();
+        let fewer = [whole[0].clone(), whole[2].clone()];
+        assert_eq!(still_at(&whole, &fewer, 2), Some(1));
+        assert_eq!(still_at(&fewer, &whole, 1), Some(2));
+        assert_eq!(still_at(&whole, &fewer, 1), None, "it is gone");
+        assert_eq!(still_at(&whole, &[], 0), None);
+        // Two that changed places keep who they are.
+        let swapped = [whole[1].clone(), whole[0].clone(), whole[2].clone()];
+        assert_eq!(still_at(&whole, &swapped, 0), Some(1));
+        // One given an item of its own is still the one it was.
+        let own = [whole[0].clone(), at(2.0, "own"), whole[2].clone()];
+        assert_eq!(still_at(&whole, &own, 1), Some(1));
     }
 }

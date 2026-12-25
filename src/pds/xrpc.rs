@@ -42,35 +42,49 @@ async fn fetch_capped_bytes(client: &reqwest::Client, url: &str, cap: usize) -> 
     read_capped_body(resp, cap).await
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) async fn read_capped_body(mut resp: reqwest::Response, cap: usize) -> Option<Vec<u8>> {
-    let mut buf: Vec<u8> = Vec::new();
+/// Why [`read_body_within`] did not read a body to its end.
+pub(crate) enum BodyError {
+    /// There is more of it than the cap allows.
+    TooLarge,
+    /// It broke off.
+    Broken(reqwest::Error),
+}
+
+/// Read a body, and stop the moment it passes `cap`: the response is let go
+/// there, which ends the download. A server may leave `Content-Length` out,
+/// or lie in it, so what counts is what arrives.
+///
+/// In the browser as well (#2087): its `fetch` answers with the headers, and
+/// the body is read off its stream. Until then the whole of it was taken in
+/// before it was measured, so an answer without an end filled the tab's
+/// memory.
+pub(crate) async fn read_body_within(
+    resp: reqwest::Response,
+    cap: usize,
+) -> Result<Vec<u8>, BodyError> {
+    #[cfg(target_arch = "wasm32")]
+    let mut chunks = resp.bytes_stream();
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut chunks = resp;
+    let mut body: Vec<u8> = Vec::new();
     loop {
-        match resp.chunk().await {
-            Ok(Some(chunk)) => {
-                if buf.len().saturating_add(chunk.len()) > cap {
-                    return None;
-                }
-                buf.extend_from_slice(&chunk);
-            }
-            Ok(None) => return Some(buf),
-            Err(_) => return None,
+        #[cfg(target_arch = "wasm32")]
+        let chunk = futures_lite::StreamExt::next(&mut chunks).await.transpose();
+        #[cfg(not(target_arch = "wasm32"))]
+        let chunk = chunks.chunk().await;
+        let Some(chunk) = chunk.map_err(BodyError::Broken)? else {
+            return Ok(body);
+        };
+        if body.len().saturating_add(chunk.len()) > cap {
+            return Err(BodyError::TooLarge);
         }
+        body.extend_from_slice(&chunk);
     }
 }
 
-// On WASM the browser fetch API has already buffered the body by the
-// time reqwest hands back the `Response`; `chunk()` isn't exposed and
-// mid-stream cancellation isn't possible. The `Content-Length`
-// pre-check in `fetch_capped_bytes` already rejects the obvious case;
-// this post-check catches servers that lie about / omit the header.
-#[cfg(target_arch = "wasm32")]
+/// [`read_body_within`], for callers that do not ask why there is no body.
 pub(crate) async fn read_capped_body(resp: reqwest::Response, cap: usize) -> Option<Vec<u8>> {
-    let bytes = resp.bytes().await.ok()?;
-    if bytes.len() > cap {
-        return None;
-    }
-    Some(bytes.to_vec())
+    read_body_within(resp, cap).await.ok()
 }
 
 /// Public size-bounded GET for binary blobs. Used by the avatar fetch
@@ -1095,6 +1109,38 @@ fn scope_hint(status: u16, body: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An answer without an end is stopped where it passes the cap, and its
+    /// server feels it: the connection is gone, not read on in the
+    /// background (#2087).
+    #[test]
+    fn a_body_without_an_end_is_stopped_at_its_cap() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let url = format!("http://{}/", listener.local_addr().expect("addr"));
+        let server = std::thread::spawn(move || {
+            let (mut sock, _) = listener.accept().expect("a visitor");
+            let _ = sock.read(&mut [0u8; 4096]);
+            sock.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+                .expect("the head");
+            let mut sent = 0usize;
+            while sent < 1 << 30 && sock.write_all(&[b'x'; 1 << 16]).is_ok() {
+                sent += 1 << 16;
+            }
+            sent
+        });
+        let read = crate::config::http::block_on(async {
+            let resp = crate::config::http::default_client()
+                .get(&url)
+                .send()
+                .await
+                .expect("the head arrives");
+            read_body_within(resp, 100_000).await
+        });
+        assert!(matches!(read, Err(BodyError::TooLarge)));
+        let sent = server.join().expect("the server ends");
+        assert!(sent < 1 << 30, "the whole of it was taken in");
+    }
 
     /// A write refused for a grant the sign-in lacks says what to do about
     /// it; any other refusal says nothing more.

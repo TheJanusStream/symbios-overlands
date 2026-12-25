@@ -415,6 +415,7 @@ impl FingerprintPass {
                     snap_to_terrain,
                     avoid_water,
                     avoid_water_clearance,
+                    size,
                     ..
                 } => {
                     // A craft's room round its place (#1798), however it was
@@ -433,7 +434,7 @@ impl FingerprintPass {
                             transform.translation.0[2],
                             craft.map_or(avoid_water_clearance.0, |craft| {
                                 craft.clearance(avoid_water_clearance.0)
-                            }),
+                            }) * size.0,
                             transform.scale.0[0],
                             f32::from(u8::from(generator_ref == super::scatter::LANDMARK)),
                             f32::from(u8::from(*avoid_water)),

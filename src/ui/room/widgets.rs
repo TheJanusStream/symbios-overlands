@@ -125,6 +125,20 @@ pub(super) fn draw_transform(ui: &mut egui::Ui, t: &mut TransformData, dirty: &m
 }
 
 pub(super) fn draw_transform_no_scale(ui: &mut egui::Ui, t: &mut TransformData, dirty: &mut bool) {
+    draw_place_and_turn(ui, t, dirty);
+    ui.label(
+        egui::RichText::new(format!(
+            "Scale: {:.2} x {:.2} x {:.2} (Configure scale in Item)",
+            t.scale.0[0], t.scale.0[1], t.scale.0[2]
+        ))
+        .small()
+        .color(crate::ui::theme::current(ui.ctx()).text_weak),
+    );
+}
+
+/// Where a placement stands and how it is turned, for one whose size is a
+/// field of its own (#2080): its recorded scale is drawn by nothing.
+pub(super) fn draw_place_and_turn(ui: &mut egui::Ui, t: &mut TransformData, dirty: &mut bool) {
     ui.label("Translation");
     let mut tr = t.translation.0;
     ui.horizontal(|ui| {
@@ -151,15 +165,6 @@ pub(super) fn draw_transform_no_scale(ui: &mut egui::Ui, t: &mut TransformData, 
 
     ui.label("Rotation (yaw / pitch / roll)");
     euler_rotation_row(ui, "", &mut t.rotation, dirty);
-
-    ui.label(
-        egui::RichText::new(format!(
-            "Scale: {:.2} x {:.2} x {:.2} (Configure scale in Item)",
-            t.scale.0[0], t.scale.0[1], t.scale.0[2]
-        ))
-        .small()
-        .color(crate::ui::theme::current(ui.ctx()).text_weak),
-    );
 }
 
 /// Compile-status line for a grammar forge (#829): the latest outcome of
@@ -178,6 +183,13 @@ pub(super) fn grammar_status_line(
             ui.colored_label(
                 crate::ui::theme::current(ui.ctx()).status.error,
                 egui::RichText::new(format!("{} {message}", crate::ui::affordances::CROSS)).small(),
+            );
+        }
+        Some(GrammarStatus::Reduced { message }) => {
+            ui.colored_label(
+                crate::ui::theme::current(ui.ctx()).status.warn,
+                egui::RichText::new(format!("{} {message}", crate::ui::affordances::WARNING))
+                    .small(),
             );
         }
         Some(GrammarStatus::Ok) => {

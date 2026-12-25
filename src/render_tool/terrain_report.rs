@@ -351,6 +351,7 @@ fn placements(
                 snap_to_terrain,
                 avoid_water,
                 avoid_water_clearance,
+                size,
                 ..
             } if !is_ground(generator_ref) => {
                 let [rx, ry, rz] = transform.translation.0;
@@ -360,7 +361,7 @@ fn placements(
                         generator_ref,
                         transform,
                         *avoid_water,
-                        avoid_water_clearance.0,
+                        avoid_water_clearance.0 * size.0,
                     )
                     .to_array()
                 } else {
@@ -860,6 +861,7 @@ mod plan {
                     snap_to_terrain,
                     avoid_water,
                     avoid_water_clearance,
+                    size,
                     ..
                 } => {
                     let Some(generator) = record.generators.get(generator_ref) else {
@@ -874,7 +876,7 @@ mod plan {
                             generator_ref,
                             transform,
                             *avoid_water,
-                            avoid_water_clearance.0,
+                            avoid_water_clearance.0 * size.0,
                         )
                     } else {
                         bevy::math::Vec3::from_array(transform.translation.0)
@@ -1084,6 +1086,7 @@ mod tests {
             transform,
             avoid_water,
             avoid_water_clearance,
+            size,
             ..
         } = &record.placements[gateway["index"].as_u64().expect("an index") as usize]
         else {
@@ -1097,7 +1100,7 @@ mod tests {
             generator_ref,
             transform,
             *avoid_water,
-            avoid_water_clearance.0,
+            avoid_water_clearance.0 * size.0,
         );
         assert_eq!(gateway["stands_y"], round2(stands.y));
         assert!(

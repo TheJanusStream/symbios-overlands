@@ -224,7 +224,8 @@ pub fn people_ui(
     // user had already moved away from. Only overwrite when a drag is
     // armed, so the resource is untouched outside a drag (and a later
     // non-drag interaction can't accidentally poke it).
-    let drag_active = pending_drop.generator_name.is_some();
+    // A thing carried to be set down in the world (#2083) is no gift.
+    let drag_active = pending_drop.generator_name.is_some() && !pending_drop.by_click;
     if drag_active {
         pending_drop.peer_target = None;
     }

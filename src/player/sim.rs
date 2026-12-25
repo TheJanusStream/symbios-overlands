@@ -200,6 +200,7 @@ impl FlightBench {
                 super::flight::fly_on_foot,
                 super::humanoid::end_lying_turns,
                 super::humanoid::apply_humanoid_walk,
+                super::footing::stand_on_slopes,
                 super::humanoid::clear_jump_queue,
             )
                 .chain(),
@@ -634,6 +635,7 @@ impl WalkBench {
                 super::preset::sync_chassis,
                 super::humanoid::end_lying_turns,
                 super::humanoid::apply_humanoid_walk,
+                super::footing::stand_on_slopes,
                 super::humanoid::clear_jump_queue,
             )
                 .chain(),
@@ -804,6 +806,7 @@ pub(crate) fn run_at_frame_rate(
             super::hover_boat::apply_hover_boat_uprighting,
             super::humanoid::end_lying_turns,
             super::humanoid::apply_humanoid_walk,
+            super::footing::stand_on_slopes,
             super::humanoid::clear_jump_queue,
             super::airplane::read_airplane_keys,
             super::airplane::fly_airplane,

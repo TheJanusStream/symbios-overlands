@@ -447,6 +447,7 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
         .add_plugins(network::NetworkPlugin)
         .add_plugins(avatar::AvatarPlugin)
         .add_plugins(item_preview::ItemPreviewPlugin)
+        .add_plugins(ui::shelf_pictures::ShelfPicturesPlugin)
         .add_plugins(social::SocialPlugin)
         .add_plugins(ui::logout::LogoutPlugin)
         .add_plugins(editor_gizmo::EditorGizmoPlugin)
@@ -612,9 +613,11 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 ui::login::start_door_worlds_read,
                 ui::login::poll_door_worlds_read,
             )
-                .run_if(in_state(AppState::Login)),
+                .run_if(ui::places::list_is_shown),
         )
         .add_systems(OnExit(AppState::Login), ui::login::forget_door_worlds)
+        // The same list under a guest's Places (#2078), read afresh there.
+        .add_systems(OnExit(AppState::InGame), ui::login::forget_door_worlds)
         .add_systems(
             EguiPrimaryContextPass,
             (
@@ -724,7 +727,6 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 loading::arm_ambient_settle,
                 loading::toast_fetch_fallbacks,
                 loading::toast_ambient_failure,
-                ui::toolbar::flash_owner_controls_once,
             ),
         )
         .add_systems(
@@ -790,6 +792,8 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
             (
                 loading::tick_ambient_settle,
                 loading::rebake_ambient_on_record_change,
+                // The gate's own bake, where the world opened without it (#2069).
+                loading::poll_ambient_task::<loading::AmbientBakeTask>,
                 loading::poll_ambient_task::<loading::AmbientRebakeTask>,
                 loading::swap_ambient_player_to_handle,
             )
@@ -844,6 +848,8 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 ui::travel::portal_prompt_ui,
                 // The world's name and banner as a visitor arrives (#1783).
                 ui::world_title::world_title_ui,
+                // The first minute's small lines, at the bottom (#2075).
+                ui::arrival::arrival_line_ui,
                 // The photo in hand (#1973), in its window, while previewing.
                 ui::photo::photo_preview_ui.run_if(ui::photo::photo_previewing),
                 // Mouse look's crosshair (#1754), on the Foreground order.
@@ -970,11 +976,17 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 .chain()
                 .run_if(in_state(AppState::InGame)),
         )
-        // Any dismissal of the Controls sheet ends its first-run pinning
-        // (#1235 f36) - including the two that never reach its renderer.
+        // The first minute (#2075): what the visitor has done, for the
+        // arrival's lines, and `?` for the Controls sheet.
+        .init_resource::<ui::arrival::ArrivalLines>()
         .add_systems(
             Update,
-            ui::toolbar::latch_controls_seen.run_if(in_state(AppState::InGame)),
+            (
+                ui::arrival::notice_what_is_done,
+                ui::arrival::help_key,
+                ui::arrival::mirror_visit_light,
+            )
+                .run_if(in_state(AppState::InGame)),
         )
         // A compile that hit the entity budget says so once (#1211).
         .add_systems(
@@ -1081,6 +1093,10 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
     // The room at its hour (#1677) and under its weather (#1678), which the
     // sky, the sun, the sky light and what falls all read.
     drawn_environment::register(app);
+    // A visit that meets nobody starts in good light (#2075).
+    time_of_day::visit::register(app);
+    // The small pictures on the sign-in screen (#2077).
+    ui::login::register_door_pictures(app);
     weather::precipitation::register(app);
     weather::lightning::register(app);
     // The weather's own sound, and the ambient bed under it (#1771).

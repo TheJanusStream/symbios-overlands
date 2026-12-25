@@ -322,6 +322,11 @@ const REFUSED: &[Refused] = &[
     },
     Refused {
         window: None,
+        label: "Get your own land",
+        refusal: ENDING_A_VISIT,
+    },
+    Refused {
+        window: None,
         label: "Leave",
         refusal: ENDING_A_VISIT,
     },
@@ -514,9 +519,10 @@ mod sweep {
         // drawn in the same file has none of them.) The guest chip (#1968)
         // adds its own Feedback and its two ways out, Sign in to build, chat
         // and be seen and Leave - drawn only for a guest, which the agent
-        // never is, and refused by label besides.
+        // never is, and refused by label besides. The second travel is a
+        // guest's Places (#2078), on the same bar.
         ("src/ui/toolbar.rs", "GuardedAction::Logout", 3),
-        ("src/ui/toolbar.rs", "GuardedAction::PortalTravel", 1),
+        ("src/ui/toolbar.rs", "GuardedAction::PortalTravel", 2),
         ("src/ui/toolbar.rs", "external_link_button(", 2),
         // Refused windows: Chat (its Mute menu), Diagnostics (its copies
         // and, on the web, its two report downloads), the gateway picker
@@ -560,6 +566,7 @@ mod sweep {
         ("src/ui/login/mod.rs", ".copy(", 1),
         ("src/ui/login/mod.rs", "external_link_button(", 1),
         ("src/ui/login/mod.rs", "open_url_in_browser(", 2),
+        ("src/ui/login/posts.rs", "open_url_in_browser(", 1),
     ];
 
     #[test]

@@ -37,7 +37,7 @@ fn timed_spawn_avatar_visuals(
     deps: &mut visuals::AvatarSpawnDeps,
     is_local: bool,
     owner: Option<&str>,
-) {
+) -> f64 {
     let start = bevy::platform::time::Instant::now();
     visuals::spawn_avatar_visuals(
         commands,
@@ -55,6 +55,7 @@ fn timed_spawn_avatar_visuals(
     if let Some(m) = deps.caches.metrics.as_deref_mut() {
         crate::diagnostics::samplers::avatar_rebuild_secs(m, elapsed);
     }
+    elapsed
 }
 
 /// Snapshot of the last `AvatarRecord` whose visuals have been painted onto
@@ -64,6 +65,33 @@ fn timed_spawn_avatar_visuals(
 /// re-enter the expensive visual rebuild path.
 #[derive(Component)]
 pub(crate) struct AppliedAvatar(pub(crate) AvatarRecord);
+
+/// The least time between two rebuilds of one peer's body (s). A body is
+/// rebuilt on the frame, in one go, and its owner may send a changed one as
+/// often as they like (#2069): someone dragging a slider needs no more than
+/// this to be watched, and someone who means harm gets no more.
+pub(crate) const PEER_REBUILD_SECS: f64 = 1.5;
+
+/// The longest a heavy body makes its next rebuild wait (s).
+const PEER_REST_MAX_SECS: f64 = 30.0;
+
+/// How long a peer's body, or their outfit, is left alone after a rebuild
+/// that took `took` seconds: [`PEER_REBUILD_SECS`], and for one that took
+/// long ten times as long as it did, so that however heavy a body is, and
+/// however slow this machine, its changes get a tenth of the time at most.
+pub(crate) fn peer_rest(took: f64) -> f64 {
+    (10.0 * took).clamp(PEER_REBUILD_SECS, PEER_REST_MAX_SECS)
+}
+
+/// From when a peer's body may be rebuilt again, on the session's clock.
+#[derive(Component)]
+pub(crate) struct RestsUntil(f64);
+
+/// A peer whose record changed again while [`RestsUntil`] holds. It holds
+/// nothing of the change: what is built when the time is up is the record the
+/// peer has then, so the newest wins and none before it is built for nothing.
+#[derive(Component)]
+pub(crate) struct RebuildOwed;
 
 /// The body the local chassis's visual children were last painted for,
 /// with nothing worn ([`crate::pds::AvatarBody::sans_attachments`]) -
@@ -343,15 +371,19 @@ pub(super) fn detect_remote_change(
             &RemotePeer,
             Option<&AppliedAvatar>,
             Option<&Children>,
+            Option<&RestsUntil>,
+            Has<RebuildOwed>,
         ),
-        Changed<RemotePeer>,
+        Or<(Changed<RemotePeer>, With<RebuildOwed>)>,
     >,
+    time: Res<Time>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut avatar_deps: visuals::AvatarSpawnDeps,
 ) {
-    for (entity, peer, applied, children) in peers.iter() {
+    let now = time.elapsed_secs_f64();
+    for (entity, peer, applied, children, rests, owed) in peers.iter() {
         // A muted peer's record does not get to spend this client's frame
         // time (#1219 f287) - the rebuild despawns and re-spawns a whole
         // visual tree, for a body that is hidden anyway. `Changed<RemotePeer>`
@@ -363,6 +395,17 @@ pub(super) fn detect_remote_change(
         let Some(record) = peer.avatar.as_ref() else {
             continue;
         };
+        // Before the records are compared: a peer waiting its turn is looked
+        // at every frame.
+        if rests.is_some_and(|until| now < until.0) {
+            if !owed {
+                commands.entity(entity).try_insert(RebuildOwed);
+            }
+            continue;
+        }
+        if owed {
+            commands.entity(entity).try_remove::<RebuildOwed>();
+        }
         if applied.is_some_and(|a| &a.0 == record) {
             continue;
         }
@@ -383,7 +426,7 @@ pub(super) fn detect_remote_change(
         let live_body = record.body.sans_attachments();
         let applied_body = applied.map(|a| a.0.body.sans_attachments());
         if needs_visual_respawn(applied_body.as_ref(), &live_body) {
-            timed_spawn_avatar_visuals(
+            let took = timed_spawn_avatar_visuals(
                 &mut commands,
                 entity,
                 &record.body,
@@ -395,6 +438,9 @@ pub(super) fn detect_remote_change(
                 false,
                 peer.did.as_deref(),
             );
+            commands
+                .entity(entity)
+                .try_insert(RestsUntil(now + peer_rest(took)));
         }
         // `try_`: a peer can be despawned by another system this frame (#1410).
         commands
@@ -576,6 +622,161 @@ mod tests {
             })
             .expect("a roadster seed");
         crate::pds::AvatarRecord::default_for_seed(seed)
+    }
+
+    /// **A peer's body is rebuilt no oftener than once in a while** (#2069),
+    /// however often they send a changed one: the newest wins, and the last
+    /// one sent is always drawn in the end.
+    #[test]
+    fn a_peer_who_changes_every_frame_is_rebuilt_now_and_then_and_the_last_look_wins() {
+        let looking = |n: i16| {
+            let mut record = a_lit_roadster();
+            let body = record.body.visuals_mut().expect("a vehicle");
+            body.transform.translation = crate::pds::Fp3([0.0, f32::from(n), 0.0]);
+            record
+        };
+        let mut app = crate::player::visuals::spawn_path_app();
+        app.init_resource::<crate::diagnostics::MetricsRegistry>();
+        let peer_id = serde_json::from_value(serde_json::Value::String(String::from(
+            "00000000-0000-0000-0000-000000000001",
+        )))
+        .expect("valid uuid");
+        let peer = app
+            .world_mut()
+            .spawn((
+                RemotePeer {
+                    peer_id,
+                    did: Some(String::from("did:plc:peer")),
+                    handle: None,
+                    muted: false,
+                    avatar: Some(looking(0)),
+                    build: None,
+                    connected_at: 0.0,
+                },
+                Transform::default(),
+            ))
+            .id();
+        // Registered, not run once: it is to see a change once, as it does in
+        // the schedule.
+        let paint = app.world_mut().register_system(detect_remote_change);
+        let frame = |app: &mut App| {
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_millis(100));
+            app.world_mut().run_system(paint).expect("paints");
+            // As on a machine where a rebuild takes no time: how long it took
+            // here would make the pause longer, and this test another one.
+            let now = app.world().resource::<Time>().elapsed_secs_f64();
+            if let Some(mut rests) = app.world_mut().get_mut::<RestsUntil>(peer) {
+                rests.0 = rests.0.min(now + PEER_REBUILD_SECS);
+            }
+            app.world()
+                .get::<AppliedAvatar>(peer)
+                .expect("painted")
+                .0
+                .clone()
+        };
+
+        let mut drawn = frame(&mut app);
+        assert!(drawn == looking(0), "the first look is drawn at once");
+        // Six seconds of a new look every frame.
+        let mut rebuilds = 0;
+        for n in 1..=60 {
+            app.world_mut()
+                .get_mut::<RemotePeer>(peer)
+                .expect("there")
+                .avatar = Some(looking(n));
+            let now = frame(&mut app);
+            if now != drawn {
+                assert!(now == looking(n), "what is built is the newest look");
+                rebuilds += 1;
+                drawn = now;
+            }
+        }
+        assert!((3..=4).contains(&rebuilds), "{rebuilds} rebuilds in 6 s");
+        // They stop: what they sent last is drawn, with nothing more sent.
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs_f64(PEER_REBUILD_SECS));
+        for _ in 0..2 {
+            drawn = frame(&mut app);
+        }
+        assert!(drawn == looking(60), "the last look was lost");
+        assert!(
+            app.world().get::<RebuildOwed>(peer).is_none(),
+            "nothing is owed when the newest is drawn"
+        );
+    }
+
+    /// **A body made to stop everybody is drawn, and drawn plainer** (#2069):
+    /// three parts of 285 bytes each that would draw millions of triangles
+    /// come, through the real spawn, to no more than one body's budget, and
+    /// their maker's editor says so.
+    #[test]
+    fn a_body_of_endless_plants_is_drawn_within_its_budget_and_its_maker_is_told() {
+        use crate::world_builder::grammar_diag::{GrammarDiagnostics, GrammarStatus};
+        use bevy::ecs::system::RunSystemOnce;
+        let mut record = a_lit_roadster();
+        let body = record.body.visuals_mut().expect("a vehicle");
+        body.children = (1..=3)
+            .map(|seed: u32| {
+                serde_json::from_value(serde_json::json!({
+                    "$type": "network.symbios.gen.lsystem",
+                    "source_code": "omega: A\na1: A -> + F A A A",
+                    "finalization_code": "", "iterations": 11, "angle": 200000,
+                    "step": 100, "width": 100, "elasticity": 0, "mesh_resolution": 32,
+                    "materials": {}, "prop_mappings": {}, "prop_scale": 1000,
+                    "seed": seed.to_string(),
+                }))
+                .expect("a plant")
+            })
+            .collect();
+        record.sanitize();
+
+        let mut app = crate::player::visuals::spawn_path_app();
+        app.init_resource::<crate::diagnostics::MetricsRegistry>();
+        app.init_resource::<GrammarDiagnostics>();
+        app.insert_resource(LiveAvatarRecord(record));
+        app.world_mut().spawn((LocalPlayer, Transform::default()));
+        app.world_mut()
+            .run_system_once(rebuild_local_visuals)
+            .expect("paints");
+
+        let world = app.world_mut();
+        let drawn: Vec<Handle<Mesh>> = world
+            .query::<&Mesh3d>()
+            .iter(world)
+            .map(|mesh| mesh.0.clone())
+            .collect();
+        let meshes = world.resource::<Assets<Mesh>>();
+        let triangles: usize = drawn
+            .iter()
+            .filter_map(|mesh| meshes.get(mesh)?.indices())
+            .map(|indices| indices.len() / 3)
+            .sum();
+        let budget = crate::world_builder::grammar_budget::BODY_BUDGET as usize;
+        // The craft's own hull is a few thousand beside them.
+        assert!(triangles <= budget + 20_000, "{triangles} triangles");
+        assert!(
+            triangles > budget / 2,
+            "{triangles}: hardly anything is drawn"
+        );
+        let diagnostics = world.resource::<GrammarDiagnostics>();
+        for part in 0..3 {
+            let status = diagnostics.get(&format!("visuals/{part}"));
+            assert!(
+                matches!(status, Some(GrammarStatus::Reduced { message }) if message.contains("one body")),
+                "part {part}: {status:?}"
+            );
+        }
+    }
+
+    /// A heavy body rests longer, and none so long that it seems stuck.
+    #[test]
+    fn a_heavy_body_rests_ten_times_what_it_took() {
+        assert_eq!(peer_rest(0.02), PEER_REBUILD_SECS);
+        assert_eq!(peer_rest(0.5), 5.0);
+        assert_eq!(peer_rest(60.0), PEER_REST_MAX_SECS);
     }
 
     /// Whose client draws a body, for [`seeds_drawn`].

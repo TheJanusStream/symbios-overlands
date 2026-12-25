@@ -107,8 +107,13 @@ pub(super) fn sync_gizmo_selection(
     gizmoed: Query<(), Or<(With<GizmoTarget>, With<GizmoDetachedPrim>)>>,
     // Live gizmo flags, for the mid-drag resolution freeze (#822).
     active_gizmos: Query<&GizmoTarget>,
-    // The live record, for variant-aware placement gizmo modes (#827).
-    room_record: Option<Res<crate::state::LiveRoomRecord>>,
+    // The live record, for variant-aware placement gizmo modes (#827), and
+    // which of the handles the bar beside the thing shows (#2080); one
+    // tuple, for the parameter ceiling.
+    (room_record, hold): (
+        Option<Res<crate::state::LiveRoomRecord>>,
+        Res<super::hold::Hold>,
+    ),
 ) {
     // No `is_changed()` guard. The earlier optimization missed the case
     // where a drag commit flips only the *record's* change tick (the
@@ -144,7 +149,13 @@ pub(super) fn sync_gizmo_selection(
     // carried through a gateway kept a live gizmo in a stranger's world
     // whose drag commits rewrote their record locally. `engaged_target`
     // holds that rule, shared with the spin hold below.
-    let active = super::engaged_target(&room_state, &avatar_state, access.can_edit_room());
+    // A whole placed thing may be held with the window closed too (#2080).
+    let window_open = access.can_edit_room();
+    let active = super::engaged_target(
+        &room_state,
+        &avatar_state,
+        !hold.busy && super::hold::may_hold(window_open, access.owns_room(), &room_state),
+    );
 
     // A part caught mid-turn must not be baked (#1604). The attach below
     // copies the target's `GlobalTransform` into its local pose, and the
@@ -156,7 +167,13 @@ pub(super) fn sync_gizmo_selection(
     // that freeze propagated. A gizmo already up is never held back: the
     // freeze is on for as long as anything is selected.
     let settling = spin_settled.as_deref().is_some_and(|settled| !settled.0);
-    if active != ActiveTarget::None && settling && gizmoed.is_empty() {
+    // A placement's anchor is never baked, so one held with the window
+    // closed neither freezes the spinners nor waits for them (#2080) - and
+    // its gizmo being up is no sign that they stand still, which is why the
+    // question is whether a part is out already.
+    let lightly =
+        active == ActiveTarget::Room && super::hold::held_lightly(window_open, &room_state);
+    if active != ActiveTarget::None && settling && !lightly && detached_query.is_empty() {
         return;
     }
 
@@ -359,9 +376,9 @@ pub(super) fn sync_gizmo_selection(
     let is_avatar_prim_selected = target_avatar_prim.is_some();
 
     // Restrict gizmo modes per the type of thing selected. Placements
-    // can't scale (their generator's construct tree owns shape) and get
-    // a variant-aware set - Scatter is translate-only (#827, see
-    // `placement_modes`). Prims can translate / rotate / scale except
+    // get a variant-aware set - Scatter is translate-only (#827), only an
+    // absolute one has a size of its own (#2080; see `placement_modes`) -
+    // less what the bar beside the thing put away. Prims can translate / rotate / scale except
     // for blueprint roots, which are locked to rotate + scale -
     // translating the root would just shift the whole subtree relative
     // to its own origin. Avatar visuals follow the same root rule; their
@@ -371,14 +388,14 @@ pub(super) fn sync_gizmo_selection(
     if let Some((_, shape)) = target_proxy {
         gizmo_options.gizmo_modes = element_modes(shape);
     } else if placement_selected && copy_picked {
-        gizmo_options.gizmo_modes = super::copy::copy_modes();
+        gizmo_options.gizmo_modes = chosen(super::copy::copy_modes(), hold.handles);
     } else if placement_selected {
         let placement = room_record.as_ref().and_then(|record| {
             room_state
                 .selected_placement
                 .and_then(|idx| record.0.placements.get(idx))
         });
-        gizmo_options.gizmo_modes = placement_modes(placement);
+        gizmo_options.gizmo_modes = chosen(placement_modes(placement), hold.handles);
     } else if is_room_prim_selected {
         let is_root = room_state
             .tree
@@ -546,15 +563,30 @@ fn placement_modes(placement: Option<&Placement>) -> EnumSet<GizmoMode> {
             modes.insert(GizmoMode::TranslateXZ);
         }
         Some(Placement::Unknown) => {}
-        Some(Placement::Absolute { .. })
-        | Some(Placement::Grid { .. })
-        | Some(Placement::Instances { .. })
-        | None => {
+        Some(Placement::Absolute { .. }) => {
+            modes.insert_all(GizmoMode::all_translate());
+            modes.insert_all(GizmoMode::all_rotate());
+            modes.insert(GizmoMode::ScaleUniform);
+        }
+        Some(Placement::Grid { .. }) | Some(Placement::Instances { .. }) | None => {
             modes.insert_all(GizmoMode::all_translate());
             modes.insert_all(GizmoMode::all_rotate());
         }
     }
     modes
+}
+
+/// `modes`, less the kinds the bar beside a held thing put away (#2080).
+/// A thing that has none of the kind asked for - a scatter does not turn -
+/// keeps what it has: a chosen "Turn" outlives the thing it was chosen on.
+fn chosen(modes: EnumSet<GizmoMode>, handles: super::hold::Handles) -> EnumSet<GizmoMode> {
+    let kept = match handles {
+        super::hold::Handles::All => return modes,
+        super::hold::Handles::Move => GizmoMode::all_translate(),
+        super::hold::Handles::Turn => GizmoMode::all_rotate(),
+    };
+    let left = modes.intersection(kept);
+    if left.is_empty() { modes } else { left }
 }
 
 /// Mode set for a prim selection - root prims (path == []) are locked to
@@ -796,7 +828,6 @@ mod repro_tests {
             avatar: true,
             world_editor: true,
             controls: false,
-            controls_seen: true,
             ..Default::default()
         }
     }
@@ -816,6 +847,7 @@ mod repro_tests {
             .init_asset::<StandardMaterial>()
             .init_asset::<crate::weathered::WeatheredMaterial>()
             .init_resource::<GizmoOptions>()
+            .init_resource::<super::super::hold::Hold>()
             .init_resource::<GizmoFramePref>()
             .init_resource::<RoomEditorState>()
             .init_resource::<BlobEditContext>()
@@ -954,6 +986,7 @@ mod repro_tests {
             .init_asset::<StandardMaterial>()
             .init_asset::<crate::weathered::WeatheredMaterial>()
             .init_resource::<GizmoOptions>()
+            .init_resource::<super::super::hold::Hold>()
             .init_resource::<GizmoFramePref>()
             .init_resource::<RoomEditorState>()
             .init_resource::<BlobEditContext>()
@@ -1038,6 +1071,7 @@ mod repro_tests {
             .init_asset::<StandardMaterial>()
             .init_asset::<crate::weathered::WeatheredMaterial>()
             .init_resource::<GizmoOptions>()
+            .init_resource::<super::super::hold::Hold>()
             .init_resource::<GizmoFramePref>()
             .init_resource::<RoomEditorState>()
             .init_resource::<BlobEditContext>()
@@ -1130,6 +1164,7 @@ mod mode_tests {
             avoid_water_clearance: Fp(0.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         }
     }
 
@@ -1195,6 +1230,9 @@ mod mode_tests {
         assert!(modes.contains(GizmoMode::TranslateZ));
     }
 
+    /// And one thing alone is sized by the gizmo (#2080), by one number: a
+    /// handle that stretched it along an axis would be a promise the size
+    /// cannot keep. A grid has none.
     #[test]
     fn absolute_and_grid_keep_translate_plus_rotate() {
         for placement in [absolute(), grid()] {
@@ -1205,8 +1243,10 @@ mod mode_tests {
             {
                 assert!(modes.contains(m), "{placement:?} missing {m:?}");
             }
+            let sized = matches!(placement, Placement::Absolute { .. });
             for m in GizmoMode::all_scale() {
-                assert!(!modes.contains(m));
+                let uniform = m == GizmoMode::ScaleUniform;
+                assert_eq!(modes.contains(m), sized && uniform, "{m:?}");
             }
         }
     }

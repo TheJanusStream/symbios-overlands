@@ -378,20 +378,10 @@ impl AvatarEntry {
         self.built.get().is_some()
     }
 
-    /// Whether a search query (already lower-cased) finds this entry: its
-    /// name, its slug, its family, its craft type, or the word "avatar".
-    pub fn matches(&self, query: &str) -> bool {
-        if query.is_empty() {
-            return true;
-        }
-        self.name.to_lowercase().contains(query)
-            || self.slug.contains(query)
-            || self.family_label().to_lowercase().contains(query)
-            || family_group(self.family()).to_lowercase().contains(query)
-            || self
-                .craft_type()
-                .is_some_and(|craft| craft.label().to_lowercase().contains(query))
-            || CATEGORY.to_lowercase().contains(query)
+    /// Whether a search query finds this entry ([`super::finding`]): by its
+    /// name, its family, its craft type, or the word "avatar".
+    pub fn matches(&'static self, query: &str) -> bool {
+        super::finding::finds(super::Thing::Avatar(self), query)
     }
 }
 

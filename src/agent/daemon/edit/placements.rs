@@ -110,9 +110,15 @@ fn row(
         Placement::Absolute {
             transform,
             snap_to_terrain,
+            size,
             ..
         } => {
             row["layout"] = json!("single");
+            // How big it is drawn, when that is not its item's own size
+            // (#2080): `/placements/N/size` of the record.
+            if !size.is_one() {
+                row["size"] = json!(hundredths(size.0));
+            }
             row["yaw_deg"] = json!(hundredths(yaw_of(quat(&transform.rotation))));
             row["on_ground"] = json!(snap_to_terrain);
             // Where the record puts it, when that is not where it is drawn:
@@ -188,54 +194,40 @@ fn drawn_anchors(world: &mut World) -> HashMap<usize, Transform> {
         .collect()
 }
 
-/// The catalogue's entries - each one whose slug, name, section and
-/// description between them hold every word of `search`, when given
-/// ([`crate::catalogue::search`], which the render tool's
-/// `--catalogue-sizes` sizes by too).
+/// What a search of the catalogue finds, best first
+/// ([`crate::catalogue::search_all`], which the Catalogue window lists by and
+/// the render tool's `--catalogue-sizes` sizes by too, #2081), or all of it.
+///
+/// The avatars and worlds (#1843) stand beside the things: they are worn or
+/// loaded, never placed or sized, so they list apart and `entries` stays the
+/// things `render --catalogue-sizes` sizes.
 pub(super) fn catalogue(search: Option<&str>) -> Value {
-    let words = search.unwrap_or_default();
-    let entries: Vec<Value> = crate::catalogue::search(words)
-        .map(|entry| {
-            json!({
+    use crate::catalogue::Thing;
+    let (mut entries, mut avatars, mut worlds) = (Vec::new(), Vec::new(), Vec::new());
+    for thing in crate::catalogue::search_all(search.unwrap_or_default()) {
+        match thing {
+            Thing::Item(entry) => entries.push(json!({
                 "slug": entry.slug(),
                 "name": entry.name(),
                 "section": entry.category().label(),
                 "description": entry.description(),
                 "wearable": entry.wear_socket().is_some(),
-            })
-        })
-        .collect();
-    // The Catalogue's avatars and worlds (#1843) beside its things, found by
-    // what its own search box finds them by - every word somewhere, as for
-    // a thing. They are worn or loaded, never placed or sized, so they list
-    // apart and `entries` stays the things `render --catalogue-sizes` sizes.
-    let words: Vec<String> = words.split_whitespace().map(str::to_lowercase).collect();
-    let found = |matches: &dyn Fn(&str) -> bool| words.iter().all(|word| matches(word));
-    let avatars: Vec<Value> = crate::catalogue::avatars::AVATARS
-        .iter()
-        .filter(|entry| found(&|word| entry.matches(word)))
-        .map(|entry| {
-            json!({
+            })),
+            Thing::Avatar(entry) => avatars.push(json!({
                 "slug": entry.slug,
                 "name": entry.name,
                 "description": entry.description,
                 "family": entry.family_label(),
-            })
-        })
-        .collect();
-    let worlds: Vec<Value> = crate::catalogue::worlds::WORLDS
-        .iter()
-        .filter(|entry| found(&|word| entry.matches(word)))
-        .map(|entry| {
-            json!({
+            })),
+            Thing::World(entry) => worlds.push(json!({
                 "slug": entry.slug,
                 "name": entry.name,
                 "description": entry.description,
                 "group": entry.group(),
                 "theme": entry.theme.label(),
-            })
-        })
-        .collect();
+            })),
+        }
+    }
     json!({
         "count": entries.len(),
         "entries": entries,
@@ -1220,6 +1212,7 @@ mod tests {
             avoid_water_clearance: Fp(0.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         }
     }
 

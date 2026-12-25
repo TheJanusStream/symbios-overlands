@@ -18,7 +18,9 @@ use crate::pds::{
 };
 
 use super::environment::PlayerPose;
-use super::widgets::{drag_u32, draw_transform_no_scale, fp_slider, generator_combo, u64_row};
+use super::widgets::{
+    drag_u32, draw_place_and_turn, draw_transform_no_scale, fp_slider, generator_combo, u64_row,
+};
 
 /// One-line list/heading label for a placement row.
 fn placement_label(index: usize, placement: &Placement) -> String {
@@ -235,6 +237,7 @@ pub(crate) fn new_absolute_placement(target: String, anchor: [f32; 2]) -> Placem
         avoid_water_clearance: Fp(0.0),
         seed: None,
         params: Default::default(),
+        size: Default::default(),
     }
 }
 
@@ -912,6 +915,7 @@ fn draw_placement_detail(
             avoid_water_clearance,
             seed,
             params,
+            size,
         } => {
             generator_combo(ui, "Item", generator_ref, all_names, dirty);
             draw_grammar_seed(ui, item, seed, own_seeds, dirty);
@@ -963,7 +967,7 @@ fn draw_placement_detail(
                         generator_ref,
                         transform,
                         *avoid_water,
-                        avoid_water_clearance.0,
+                        avoid_water_clearance.0 * size.0,
                     )
                     .to_array());
                 }
@@ -994,7 +998,24 @@ fn draw_placement_detail(
                     }
                 });
             }
-            draw_transform_no_scale(ui, transform, dirty);
+            ui.horizontal(|ui| {
+                ui.label("Size");
+                if ui
+                    .add(
+                        crate::ui::num::drag(&mut size.0)
+                            .speed(0.01)
+                            .range(crate::pds::PlacementSize::RANGE),
+                    )
+                    .on_hover_text(
+                        "How big this one is drawn: 1 is the item's own size, 2 twice as big. \
+                         The item's other placements keep theirs.",
+                    )
+                    .changed()
+                {
+                    *dirty = true;
+                }
+            });
+            draw_place_and_turn(ui, transform, dirty);
         }
         Placement::Scatter {
             generator_ref,
@@ -1592,6 +1613,7 @@ mod tests {
                 avoid_water_clearance: Fp(0.0),
                 seed: Some(3),
                 params: values,
+                size: Default::default(),
             },
         ];
         let before = serde_json::to_string(&placements).expect("serialises");
@@ -1825,6 +1847,7 @@ mod tests {
                 avoid_water_clearance: 0.0.into(),
                 seed: None,
                 params: Default::default(),
+                size: Default::default(),
             })
             .collect();
         let total = record.placements.len();
@@ -2071,6 +2094,7 @@ mod tests {
             avoid_water_clearance: Fp(3.0),
             seed: None,
             params: Default::default(),
+            size: Default::default(),
         };
         let snapped_off = |mut placement: Placement| {
             assert!(

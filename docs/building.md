@@ -1189,6 +1189,21 @@ cargo run --bin render -- --world <did> --world-record room.json --ambient-wav b
 cargo run --bin render -- --stitch /tmp/a-frames,/tmp/b-frames --out /tmp/ab.gif
 ```
 
+**The Catalogue's pictures** (#2081) are drawn ahead and shipped, a file a
+shelf in `assets/catalogue/`. At a release, or after a piece's look changes:
+
+```sh
+# Draws every entry in a process of its own, then packs the shelves.
+cargo run --profile test-release --bin render -- --catalogue-pictures assets/catalogue
+# Only what has no drawing yet: delete one from the drawings' folder
+# (--out, by default /tmp/avatar-render/catalogue-pictures) to redo it.
+cargo run --profile test-release --bin render -- --catalogue-pictures assets/catalogue --picture-missing
+```
+
+The twelve Berlin worlds stand on ground fetched from the city's servers, so
+they are drawn only with `--picture-berlin`; the Catalogue shows the name of
+an entry without a picture, so a new piece works before the command is run.
+
 `--outfit`, `--describe`, `--room-census`, `--foundation-audit`
 and `--gateway-fit` only roll records or build catalogue trees, so they return
 quickly, and `--terrain-report` builds one heightmap (about half a second;
@@ -1270,9 +1285,9 @@ $A ui open Avatar                    # as the toolbar button does; lists the win
 $A ui show "World Editor"            # each control by its path, as it is drawn
 $A ui click "Seed & re-roll"         # a folded section opens before what it holds shows
 $A ui click "Seed & re-roll > Re-roll"   # a button, a checkbox, a tab, a section, a row
-$A ui type "Catalogue > Search: > name / theme" lantern   # --enter presses Enter after
+$A ui type "Catalogue > Search: > tree, lamp, house..." lantern   # --enter presses Enter after
 $A ui set "Lighting & sky > Sun illuminance" 12000
-$A ui choose "Catalogue > Search: > combo box" "By name"
+$A ui click "Catalogue > List"        # the rows by name; "Pictures" goes back to the shelves
 $A ui scroll Catalogue 300           # to read below the fold (positive goes down)
 $A ui expand "World Editor > oak  (Cuboid)"   # a tree row's rows, by its closer; `collapse`
 $A ui show Avatar --picture          # and a PNG of the window, drawn only when asked
@@ -1621,8 +1636,9 @@ step of the world's undo history - `undo` takes it back - unsaved until
 `save`. Its answer says it started (`loading`, with `events_seq`); how it
 ended arrives as a `world_loaded` or `world_load_failed` event, which `load
 --wait` waits for. `catalogue <words>` lists the Catalogue's `avatars` and
-`worlds` beside its things (`entries`), every word of the search somewhere
-in each; `wear`, `load` and `stash` take their slugs (`avatar_...`,
+`worlds` beside its things (`entries`), best first, by the search the
+Catalogue window has (#2081, `src/catalogue/finding.rs`): every word found at
+the start of a word, names before descriptions; `wear`, `load` and `stash` take their slugs (`avatar_...`,
 `worlds_...`) as the Catalogue's Wear, Load into my world and Copy to
 inventory do - a catalogue world is built for the agent and loaded in the
 frame, the answer saying `loaded`. Neither is ever placed: `place` refuses

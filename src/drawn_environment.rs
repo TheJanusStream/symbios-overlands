@@ -89,6 +89,8 @@ pub(crate) fn register(app: &mut App) {
 fn draw_environment(
     record: Option<Res<LiveRoomRecord>>,
     preview: Option<Res<EnvironmentPreview>>,
+    // The hour a visit that meets nobody starts at (#2075).
+    visit: Option<Res<crate::time_of_day::visit::VisitLight>>,
     mut drawn: ResMut<DrawnEnvironment>,
 ) {
     let Some(record) = record else {
@@ -96,11 +98,10 @@ fn draw_environment(
     };
     let env = &record.0.environment;
     let now = (env.time_of_day.is_some() || env.weather.is_some()).then(unix_now);
-    let hour = env
-        .time_of_day
-        .as_ref()
-        .zip(now)
-        .map(|(time, now)| hour_at(time, now));
+    let hour = env.time_of_day.as_ref().zip(now).map(|(time, now)| {
+        let own = hour_at(time, now);
+        visit.as_deref().map_or(own, |visit| visit.hour(own, now))
+    });
     let weather = env
         .weather
         .as_ref()

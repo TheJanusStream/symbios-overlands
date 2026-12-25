@@ -185,6 +185,11 @@ pub(crate) fn dressed_by(record: &crate::pds::AvatarRecord) -> Option<&[Resolved
     }
 }
 
+/// From when a rigged body's outfit may change again, on the session's clock
+/// ([`super::hotswap::peer_rest`], #2069).
+#[derive(Component)]
+pub(crate) struct DressedUntil(f64);
+
 /// Dress every rigged body whose worn set differs from its record's.
 ///
 /// Runs after [`super::rigged::land_rigged_builds`] in the Build set, so a
@@ -232,6 +237,7 @@ pub(super) fn sync_rigged_attachments(
             Option<&CarriedHatLine>,
             &AvatarJoints,
             Option<&mut AttachmentsApplied>,
+            Option<&DressedUntil>,
         ),
         With<RiggedRoot>,
     >,
@@ -298,7 +304,8 @@ pub(super) fn sync_rigged_attachments(
             crate::diagnostics::samplers::attachment_orphan_swept(metrics);
         }
     }
-    for (root, child_of, body, carried, joints, mut applied) in &mut roots {
+    let now = deps.caches.time.elapsed_secs_f64();
+    for (root, child_of, body, carried, joints, mut applied, rests) in &mut roots {
         let chassis = child_of.parent();
         // Whose record dresses this body: the local player's live record, or
         // the peer's fetched one. A chassis that is neither (mid-despawn)
@@ -342,6 +349,15 @@ pub(super) fn sync_rigged_attachments(
             continue;
         };
 
+        // A peer's outfit is spawned on the frame, so it changes no oftener
+        // than their body does (#2069). Not latched as dressed: the next
+        // frame asks again, and dresses them in what their record says when
+        // the time is up.
+        let is_local = locals.contains(chassis);
+        if !is_local && rests.is_some_and(|until| now < until.0) {
+            continue;
+        }
+
         // Compared through a borrowed slice rather than a collected `Vec` of
         // references: this ran per body per frame and the allocation was pure
         // churn on a heap that, on wasm, never shrinks (#1135).
@@ -382,7 +398,7 @@ pub(super) fn sync_rigged_attachments(
             .cloned()
             .collect();
 
-        let is_local = locals.contains(chassis);
+        let start = bevy::platform::time::Instant::now();
         let mut spawned = kept;
         ensure_joint_visibility(&mut commands, joints);
         let carried = carried.map(|carried| carried.0);
@@ -440,9 +456,11 @@ pub(super) fn sync_rigged_attachments(
                 .position(|d| d == record)
                 .unwrap_or(usize::MAX)
         });
-        commands
-            .entity(root)
-            .try_insert(AttachmentsApplied { worn: spawned });
+        let rest = super::hotswap::peer_rest(start.elapsed().as_secs_f64());
+        commands.entity(root).try_insert((
+            AttachmentsApplied { worn: spawned },
+            DressedUntil(now + rest),
+        ));
     }
 }
 

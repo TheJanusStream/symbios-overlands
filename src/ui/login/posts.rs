@@ -1,4 +1,4 @@
-//! Bluesky post feed shown on the login screen.
+//! The line of news on the login screen, from a Bluesky post feed.
 //!
 //! Pulls up to [`POST_LIMIT`] most-recent posts from the configured handle
 //! that contain the configured hashtag (defaults: `codewright.bsky.social`,
@@ -29,10 +29,9 @@
 //!    despawns any stale [`LoginFeedFetchTask`], and spawns a fresh one.
 //! 3. [`poll_login_feed_fetch`] drains finished tasks each frame and
 //!    writes their result back into [`LoginPostFeed`].
-//! 4. [`render_login_feed_panel`] paints the feed body into its card
-//!    beside the login card (headed by [`feed_panel_title`] +
-//!    [`feed_panel_subtitle`]), returning a [`LoginFeedAction`] so the
-//!    parent UI system can act on Retry / Open clicks.
+//! 4. [`news_line`] draws one line of it at the foot of the door: the
+//!    newest post, as a link (#2077). It used to be a card of its own beside
+//!    the sign-in, and the largest thing a newcomer was shown.
 
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task};
@@ -70,19 +69,10 @@ fn feed_hashtag() -> &'static str {
     option_env!("OVERLANDS_LOGIN_FEED_HASHTAG").unwrap_or(DEFAULT_HASHTAG)
 }
 
-/// Heading for the feed card, e.g. `Dev updates · #Overlands`. Lives
-/// here (next to the env-driven handle / hashtag) so the heading and the
-/// body stay single-sourced; the login UI paints it inside the card now
-/// that the feed lost its `egui::Window` title bar (#896).
-pub fn feed_panel_title() -> String {
-    format!("Dev updates · {}", feed_hashtag())
-}
-
-/// Attribution line under the heading, e.g. `from @codewright.bsky.social` -
-/// stated once here instead of repeated on every card (#896), since
-/// `getAuthorFeed` only ever returns one author's posts.
-pub fn feed_panel_subtitle() -> String {
-    format!("from @{}", feed_handle())
+/// Where the news line leads without a post to name: the feed's author, on
+/// Bluesky.
+fn author_url() -> String {
+    format!("https://bsky.app/profile/{}", feed_handle())
 }
 
 /// One displayed post - strictly the fields the UI actually renders.
@@ -96,9 +86,8 @@ pub struct DisplayPost {
     /// for "is this fresh?" feedback on the login screen.
     pub indexed_at: String,
     pub post_url: String,
-    /// No longer rendered per-card (the panel subtitle carries the
-    /// attribution once, #896), but still scanned by the lazy-CJK font
-    /// loader (`ui::fonts`) alongside the post text.
+    /// Not drawn, but scanned by the lazy-CJK font loader (`ui::fonts`)
+    /// alongside the post text.
     pub author_handle: String,
 }
 
@@ -115,8 +104,8 @@ pub enum FetchStatus {
     Error(String),
 }
 
-/// Shared state behind the login screen's post panel. Updated by
-/// [`poll_login_feed_fetch`] and read by [`render_login_feed_panel`].
+/// Shared state behind the login screen's news line. Updated by
+/// [`poll_login_feed_fetch`] and read by [`news_line`].
 #[derive(Resource, Default)]
 pub struct LoginPostFeed {
     pub status: FetchStatus,
@@ -128,16 +117,6 @@ pub struct LoginPostFeed {
 /// from [`poll_login_feed_fetch`].
 #[derive(Component)]
 pub struct LoginFeedFetchTask(Task<Result<Vec<DisplayPost>, String>>);
-
-/// Action the panel render returned to the parent UI system.
-pub enum LoginFeedAction {
-    /// User did nothing meaningful this frame.
-    None,
-    /// User clicked the Retry button - re-dispatch the fetch.
-    Retry,
-    /// User clicked a post card - open the URL in a browser tab.
-    OpenUrl(String),
-}
 
 /// Spawn a feed fetch task. Run on `OnEnter(AppState::Login)` and on
 /// Retry clicks. Despawns any stale task entity from a prior fetch so a
@@ -290,47 +269,6 @@ async fn fetch_posts() -> Result<Vec<DisplayPost>, String> {
         .collect())
 }
 
-/// Plain language for a feed-fetch failure, with the raw chain kept for a
-/// "Details" fold (#1234 f16).
-///
-/// The panel used to interpolate the chain straight into red text, so
-/// being offline read as `Couldn't fetch posts: transport: error sending
-/// request for url (https://public.api.bsky.app/xrpc/…)` - an app error
-/// naming a host the reader has no relationship with, and the only red
-/// text on the first screen. The login card two inches to the left has
-/// split friendly copy from a Details disclosure since #848; this is the
-/// same split, and the same shape of return value, for the other card.
-///
-/// The four needles are the four `map_err` prefixes [`fetch_posts`]
-/// builds, plus the bound `run_or` reports.
-pub fn friendly_feed_error(raw: &str) -> (String, Option<String>) {
-    const FEED_STAGES: &[(&str, &str)] = &[
-        (
-            "transport:",
-            "Couldn't reach Bluesky - check your internet connection.",
-        ),
-        (
-            "timed out",
-            "Bluesky didn't answer in time - it may be busy.",
-        ),
-        (
-            "HTTP ",
-            "Bluesky answered with an error. This usually clears on its own.",
-        ),
-        ("decode:", "Bluesky sent a reply we couldn't read."),
-        ("url:", "Couldn't build the request for Bluesky."),
-    ];
-    for (needle, friendly) in FEED_STAGES {
-        if raw.contains(needle) {
-            return ((*friendly).to_string(), Some(raw.to_string()));
-        }
-    }
-    (
-        String::from("Couldn't load the dev updates."),
-        Some(raw.to_string()),
-    )
-}
-
 /// Extract the rkey (last path segment) from an `at://did/coll/rkey` URI.
 /// Returns `None` if the URI is empty or has no slashes.
 fn rkey_from_uri(uri: &str) -> Option<String> {
@@ -346,154 +284,79 @@ fn rkey_from_uri(uri: &str) -> Option<String> {
 // Render
 // ---------------------------------------------------------------------------
 
-/// Render the post-feed body into its card and report the user's chosen
-/// action back to the caller. Stateless; the parent UI system owns the
-/// [`LoginPostFeed`] resource and the [`Commands`] needed to act on the
-/// returned action. The card heading ([`feed_panel_title`] +
-/// [`feed_panel_subtitle`]) is painted by the caller, so this paints
-/// only the status/list body.
-pub fn render_login_feed_panel(ui: &mut egui::Ui, feed: &LoginPostFeed) -> LoginFeedAction {
-    let mut action = LoginFeedAction::None;
+/// How much of a post the news line shows (characters).
+const NEWS_CHARS: usize = 70;
 
-    match &feed.status {
-        FetchStatus::Idle | FetchStatus::Loading => {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label("Fetching posts…");
-            });
-        }
-        FetchStatus::Error(msg) => {
-            let (friendly, details) = friendly_feed_error(msg);
-            ui.colored_label(crate::ui::theme::current(ui.ctx()).status.error, friendly);
-            if let Some(raw) = details {
-                ui.collapsing("Details", |ui| {
-                    ui.small(raw);
-                });
-            }
-            if ui.button("Retry").clicked() {
-                action = LoginFeedAction::Retry;
-            }
-        }
-        FetchStatus::Loaded => {
-            if feed.posts.is_empty() {
-                ui.colored_label(
-                    crate::ui::theme::current(ui.ctx()).text_weak,
-                    format!("(no recent posts contain {})", feed_hashtag()),
-                );
-            } else {
-                for post in &feed.posts {
-                    let theme = crate::ui::theme::current(ui.ctx());
-                    // Soft inset card (`chart_fill` on the card's
-                    // `window_fill`) instead of the stock stroked
-                    // `ui.group` - quieter chrome, and the per-card
-                    // @handle is gone (the panel subtitle states it
-                    // once; `getAuthorFeed` is single-author, #896).
-                    egui::Frame::new()
-                        .fill(theme.chart_fill)
-                        .corner_radius(6.0)
-                        .inner_margin(8.0)
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.separator();
-                            ui.horizontal(|ui| {
-                                ui.monospace(
-                                    egui::RichText::new(&post.indexed_at)
-                                        .small()
-                                        .color(theme.text_weak),
-                                );
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if ui
-                                            .small_button(
-                                                egui::RichText::new(format!(
-                                                    "Open on Bluesky {}",
-                                                    crate::ui::affordances::EXTERNAL
-                                                ))
-                                                .color(theme.accent),
-                                            )
-                                            .clicked()
-                                        {
-                                            action =
-                                                LoginFeedAction::OpenUrl(post.post_url.clone());
-                                        }
-                                    },
-                                );
-                            });
-                            // Wrapping label so long posts don't blow out
-                            // the card's fixed width.
-                            ui.add(egui::Label::new(&post.text).wrap());
-                        });
-                    ui.add_space(6.0);
-                }
-            }
-        }
+/// The news line's words and where they lead: the newest post's first line,
+/// cut at a word to about [`NEWS_CHARS`], with its day. Without a post - the
+/// feed still on its way, failed or empty - the line stands all the same and
+/// leads to the feed's author, so nothing below it moves. Pure.
+fn news(feed: &LoginPostFeed) -> (String, String) {
+    let newest = feed.posts.first().and_then(|post| {
+        let line = post.text.lines().map(str::trim).find(|l| !l.is_empty())?;
+        Some((line, post))
+    });
+    let Some((line, post)) = newest else {
+        return ("what is new, on Bluesky".to_string(), author_url());
+    };
+    let mut said = line.to_string();
+    if line.chars().count() > NEWS_CHARS {
+        let cut: String = line.chars().take(NEWS_CHARS).collect();
+        let whole = cut
+            .rsplit_once(' ')
+            .map_or(cut.as_str(), |(whole, _)| whole);
+        said = format!("{}…", whole.trim_end_matches([',', '.', ':', ';']));
     }
-
-    action
+    (
+        format!("{said} ({})", post.indexed_at),
+        post.post_url.clone(),
+    )
 }
 
-/// Trigger a fresh fetch from inside the login UI system without taking
-/// the existing-task `Query` (which would push the system over Bevy's
-/// 16-arg `IntoSystem` limit). Stale tasks are left alone - their results
-/// land in [`LoginPostFeed`] before the new task's, and the new task's
-/// result wins via the natural `Vec<DisplayPost>` overwrite in the
-/// `Loaded` arm. Race-free because both paths produce equivalent output.
-pub fn retry_fetch(commands: &mut Commands, feed: &mut LoginPostFeed) {
-    feed.status = FetchStatus::Loading;
-    feed.posts.clear();
-    spawn_post_fetch_task(commands);
+/// One line of news at the foot of the door, as a link (#2077).
+pub fn news_line(ui: &mut egui::Ui, feed: &LoginPostFeed, theme: &crate::ui::theme::Theme) {
+    let (said, url) = news(feed);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(egui::RichText::new("News:").color(theme.text_weak));
+        if ui
+            .link(format!("{said} {}", crate::ui::affordances::EXTERNAL))
+            .clicked()
+        {
+            crate::ui::affordances::open_url_in_browser(&url);
+        }
+    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// THE SEQUENCE (#1234 f16): a new user opens the app offline. The
-    /// only red text on the first screen reads "Couldn't fetch posts:
-    /// transport: error sending request for url
-    /// (https://public.api.bsky.app/xrpc/…)" - which is an app error
-    /// naming a server they have never heard of, not "you are offline".
-    /// The login card beside it has split friendly copy from a Details
-    /// fold since #848.
+    /// The news is one line whatever the post is: its first line, cut at a
+    /// word, with its day and its own address; and without a post the line
+    /// still stands, never naming a failure to somebody who asked for none.
     #[test]
-    fn the_feed_says_you_are_offline_rather_than_naming_an_endpoint() {
-        let raw = "transport: error sending request for url \
-                   (https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed)";
-        let (friendly, details) = friendly_feed_error(raw);
-        assert!(friendly.contains("internet connection"), "{friendly}");
-        assert!(
-            !friendly.contains("https://"),
-            "no endpoint in the primary feedback: {friendly}"
+    fn the_news_is_one_short_line_with_a_link() {
+        let mut feed = LoginPostFeed::default();
+        assert_eq!(
+            news(&feed),
+            ("what is new, on Bluesky".to_string(), author_url())
         );
-        assert!(
-            details
-                .expect("the chain is kept")
-                .contains("public.api.bsky.app"),
-            "the raw chain still reaches the Details fold"
-        );
-    }
-
-    /// Every prefix `fetch_posts` can build, plus the bound `run_or`
-    /// reports, gets a sentence - and an unrecognised one still does,
-    /// because a raw chain must never be the primary feedback.
-    #[test]
-    fn every_feed_failure_shape_has_a_sentence() {
-        for raw in [
-            "HTTP 429 Too Many Requests",
-            "decode: expected value at line 1",
-            "url: relative URL without a base",
-            "posts fetch timed out after 30s",
-            "something nobody has seen before",
-        ] {
-            let (friendly, details) = friendly_feed_error(raw);
-            assert!(
-                friendly.ends_with('.') && friendly.starts_with(char::is_uppercase),
-                "not a sentence: {friendly}"
-            );
-            assert_ne!(friendly, raw, "the chain must not be the sentence");
-            assert_eq!(details.as_deref(), Some(raw), "and it is still available");
-        }
+        feed.status = FetchStatus::Error("transport: https://public.api.bsky.app".into());
+        assert!(!news(&feed).0.contains("api"));
+        feed.posts.push(DisplayPost {
+            text: "\nThe harbour has boats now, and the boats have sails, and the sails \
+                   catch whatever wind there is.\nMore below"
+                .into(),
+            indexed_at: "2026-12-20".into(),
+            post_url: "https://bsky.app/profile/a/post/b".into(),
+            author_handle: "a".into(),
+        });
+        let (said, url) = news(&feed);
+        assert!(said.starts_with("The harbour has boats now"), "{said}");
+        assert!(said.ends_with("… (2026-12-20)"), "{said}");
+        assert!(said.chars().count() < NEWS_CHARS + 16, "{said}");
+        assert!(!said.contains('\n'), "{said}");
+        assert_eq!(url, "https://bsky.app/profile/a/post/b");
     }
 
     #[test]

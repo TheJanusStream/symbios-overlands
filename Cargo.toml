@@ -279,6 +279,10 @@ wgpu-naga-bridge = "30"
 # nothing on wasm writes a GIF.
 gif = "0.14"
 color_quant = "1.1"
+# The Catalogue's pictures are packed by the render tool (#2081) as lossy WebP,
+# which `image` itself does not write; the crate it reads them with does, and is
+# in the graph already.
+image-webp = "0.2.5"
 tiny_http = "0.12"
 # The shared HTTP runtime in `config.rs` is multi-threaded (several
 # `IoTaskPool` workers block on it at once). Named here since 0.20's graph no
@@ -290,6 +294,9 @@ arboard = "3"
 clap = { version = "4", features = ["derive"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# `Response::bytes_stream`: a body is read piece by piece in the browser too,
+# so one that never ends is stopped at its cap (#2087).
+reqwest = { version = "0.12", default-features = false, features = ["stream"] }
 console_error_panic_hook = "0.1"
 getrandom = { version = "0.2", features = ["js"] }
 web-sys = { version = "0.3", features = [

@@ -43,6 +43,7 @@
 //! by one rule ([`accept_gift`]).
 
 pub(crate) mod browser;
+pub(crate) mod carry;
 mod drop;
 pub(crate) mod gift_world;
 pub(crate) mod world;
@@ -293,6 +294,46 @@ pub struct PendingGeneratorDrop {
     /// and a release over the world view never places.
     pub kind: crate::protocol::GiftKind,
     pub peer_target: Option<PeerDropTarget>,
+    /// Carried with no button held (#2083): it follows the pointer until a
+    /// click in the world sets it down. Set by [`Self::begin_placing`] and
+    /// [`Self::lift`]; [`carry::carry_thing`] takes it back once nothing is
+    /// armed, so a drag begun later is a drag.
+    pub(crate) by_click: bool,
+    /// The placement being moved, its item named by `generator_name`:
+    /// nothing new is set down, this one is.
+    pub(crate) lifted: Option<usize>,
+}
+
+impl PendingGeneratorDrop {
+    /// Take the Catalogue's `slug` in hand (#2083): it follows the pointer,
+    /// see-through, until a click in the world sets it down or Esc puts it
+    /// away. What the Catalogue's Place button calls. Only the world's owner
+    /// can set anything down, so only show the button to them.
+    pub fn begin_placing(&mut self, slug: &str) {
+        *self = Self {
+            generator_name: Some(slug.to_string()),
+            source: DropSource::Catalogue,
+            by_click: true,
+            ..Self::default()
+        };
+    }
+
+    /// Whether something follows the pointer with no button held, until a
+    /// click sets it down.
+    pub(crate) fn is_carried_by_click(&self) -> bool {
+        self.by_click && self.generator_name.is_some()
+    }
+
+    /// Pick up the placement `index` of the item `name` to set it down
+    /// somewhere else (#2083), as [`Self::begin_placing`] carries a new one.
+    pub(crate) fn lift(&mut self, index: usize, name: &str) {
+        *self = Self {
+            generator_name: Some(name.to_string()),
+            by_click: true,
+            lifted: Some(index),
+            ..Self::default()
+        };
+    }
 }
 
 /// The follow-the-cursor tooltip a live drag carries (#1220 f132).
@@ -319,6 +360,7 @@ pub fn drag_tooltip(ui: &egui::Ui, id_salt: &str, label: &str, owns_room: bool) 
             ui.label(format!(
                 "Place “{label}” - or drop on a peer in the People list to gift"
             ));
+            ui.weak("The mouse wheel turns it.");
         } else {
             // A visitor cannot place: ground placement is owner-only, so
             // gifting is the whole of what this drag can do for them.
@@ -382,7 +424,8 @@ pub fn open_people_for_gift_drag(
     mut was_armed: Local<bool>,
     guest: Option<Res<crate::guest::GuestVisit>>,
 ) {
-    let armed = pending.generator_name.is_some();
+    // A thing carried by clicks is being placed, not given (#2083).
+    let armed = pending.generator_name.is_some() && !pending.by_click;
     let rising = armed && !*was_armed;
     *was_armed = armed;
     if rising

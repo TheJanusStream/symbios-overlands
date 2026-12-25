@@ -1105,6 +1105,7 @@ pub(super) fn print_settlement_drop(seeds: u64) {
                 transform,
                 avoid_water,
                 avoid_water_clearance,
+                size,
                 snap_to_terrain,
                 ..
             } = p
@@ -1115,7 +1116,7 @@ pub(super) fn print_settlement_drop(seeds: u64) {
             if !*avoid_water || !*snap_to_terrain {
                 continue;
             }
-            let r = avoid_water_clearance.0 * transform.scale.0[0].max(0.0);
+            let r = avoid_water_clearance.0 * size.0 * transform.scale.0[0].max(0.0);
             if r <= 0.0 {
                 continue;
             }
@@ -1124,7 +1125,7 @@ pub(super) fn print_settlement_drop(seeds: u64) {
                 generator_ref,
                 transform,
                 true,
-                avoid_water_clearance.0,
+                avoid_water_clearance.0 * size.0,
             );
             let (x, z) = (stands.x, stands.z);
             let (rx, rz) = (transform.translation.0[0], transform.translation.0[2]);

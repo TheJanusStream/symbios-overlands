@@ -47,7 +47,7 @@ fn validate_pds(pds: &str) -> Result<String, String> {
     let pds = pds.trim().trim_end_matches('/');
     if pds.is_empty() {
         return Err(
-            "The PDS field (under Advanced) is empty - the default is https://bsky.social."
+            "The account server field (under More) is empty - the default is https://bsky.social."
                 .to_string(),
         );
     }
@@ -58,7 +58,7 @@ fn validate_pds(pds: &str) -> Result<String, String> {
     };
     if !with_scheme.starts_with("https://") && !with_scheme.starts_with("http://") {
         return Err(format!(
-            "The PDS (under Advanced) must be an http(s):// URL - got \"{pds}\"."
+            "The account server (under More) must be an http(s):// URL - got \"{pds}\"."
         ));
     }
     Ok(with_scheme)
@@ -74,7 +74,7 @@ fn validate_relay(relay: &str) -> Result<String, String> {
         .trim_end_matches('/');
     if relay.is_empty() {
         return Err(
-            "The Relay Host field (under Advanced) is empty - it names the server \
+            "The Meeting server field (under More) is empty - it names the server \
              that connects you to other players."
                 .to_string(),
         );

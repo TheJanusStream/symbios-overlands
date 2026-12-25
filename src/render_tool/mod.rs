@@ -144,6 +144,7 @@ mod first_view;
 mod generator_file;
 mod gif;
 mod headless;
+mod pictures;
 mod rig;
 pub(crate) mod rigged;
 pub(crate) mod sizes;
@@ -362,9 +363,9 @@ struct Args {
     #[arg(long)]
     catalogue: Option<String>,
     /// Size many catalogue entries in one run and exit, rendering nothing
-    /// (#1466): every entry whose slug, name, section and description
-    /// between them hold all of these words - what `agent catalogue` lists
-    /// for them - or the whole catalogue with no words. Prints one JSON
+    /// (#1466): every entry a search for these words finds - what `agent
+    /// catalogue` and the Catalogue's own search box list for them, best
+    /// first (#2081) - or the whole catalogue with no words. Prints one JSON
     /// object, `{"entries": [{"slug", "name", "size", "from", "to",
     /// "triangles"}], "unsized": [{"slug", "why"}]}`: each box and count is
     /// the one a `--catalogue` turntable prints as its `subject size` line,
@@ -444,6 +445,11 @@ struct Args {
     /// their own sky and ignore it.
     #[arg(long)]
     backdrop: Option<String>,
+    /// Turntables: stand the subject on a floor in the backdrop's own colour,
+    /// which hides what is below the ground - a building's footing, a lamp's
+    /// root - as the ground does in a world (#2081).
+    #[arg(long)]
+    floor: bool,
     /// Terrain subject (#994): a u64 seed or DID - builds the room's real
     /// heightmap and its four-layer splat, then shoots four grazing landscape
     /// views across `--view` metres of it.
@@ -1114,6 +1120,32 @@ struct ReportArgs {
     /// With `--album`: how many frames are drawn at once, 1 to 4.
     #[arg(long, default_value_t = 2, requires = "album")]
     album_jobs: usize,
+    /// Draw the Catalogue's small pictures and pack them into this folder, a
+    /// file a shelf (#2081): `--catalogue-pictures assets/catalogue`, the
+    /// release's one command for them. Every thing, avatar and world is drawn
+    /// by this binary in a process of its own; the drawings are kept at
+    /// `--out` (default `/tmp/avatar-render/catalogue-pictures`). See
+    /// `pictures.rs`.
+    #[arg(long, value_name = "DIR", conflicts_with = "world")]
+    catalogue_pictures: Option<String>,
+    /// With `--catalogue-pictures`: how many are drawn at once, 1 to 6.
+    #[arg(long, default_value_t = 3, requires = "catalogue_pictures")]
+    picture_jobs: usize,
+    /// With `--catalogue-pictures`: draw only what has no drawing kept from a
+    /// run before, then pack everything.
+    #[arg(long, requires = "catalogue_pictures")]
+    picture_missing: bool,
+    /// With `--catalogue-pictures`: draw the Berlin worlds too, whose ground
+    /// is fetched over the network.
+    #[arg(long, requires = "catalogue_pictures")]
+    picture_berlin: bool,
+    /// With `--catalogue-pictures`: a packed picture's side in pixels.
+    #[arg(long, default_value_t = 160, requires = "catalogue_pictures")]
+    picture_cell: u32,
+    /// With `--catalogue-pictures`: how well the pictures are packed, 0 to
+    /// 100. Whole worlds never get less than 85.
+    #[arg(long, default_value_t = 70, requires = "catalogue_pictures")]
+    picture_quality: u8,
     /// With `--world`: print the world's ground as numbers and exit, without
     /// rendering (#1449) - heights over the map, the water line and the share
     /// of the map it floods, the landing, where every placement stands, and
@@ -1417,6 +1449,25 @@ pub fn run() {
             ),
             jobs: args.report.album_jobs,
             pass: first_view::passthrough(std::env::args().skip(1)),
+        });
+        return;
+    }
+
+    // `--catalogue-pictures <dir>`: the Catalogue's pictures, a file a shelf,
+    // each drawn by this binary in a process of its own (#2081).
+    if let Some(dir) = &args.report.catalogue_pictures {
+        pictures::draw_and_pack(&pictures::PicturesRequest {
+            dir: dir.into(),
+            drawings: std::path::PathBuf::from(
+                args.out
+                    .clone()
+                    .unwrap_or_else(|| format!("{OUT_DIR}/catalogue-pictures")),
+            ),
+            jobs: args.report.picture_jobs,
+            cell: args.report.picture_cell.clamp(16, 256),
+            quality: args.report.picture_quality.min(100),
+            missing_only: args.report.picture_missing,
+            berlin: args.report.picture_berlin,
         });
         return;
     }
@@ -1895,6 +1946,7 @@ pub fn run() {
             out,
             tile,
             elev: args.camera.elev,
+            floor: args.floor,
             rig,
             frames,
             bench: args.look.bench.unwrap_or(0),

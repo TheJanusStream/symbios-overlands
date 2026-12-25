@@ -154,6 +154,22 @@ const PITCH_STEP: f32 = 0.01;
 /// degrees).
 const TOP_MARGIN: f32 = 0.035;
 
+/// How high over the ground behind the landing the arrival camera's eye must
+/// stand (m): the clearance the orbit camera keeps in play. A lower eye was
+/// let through once (#2075), and the camera then slid in along its line to
+/// find its metre and ended inside the visitor's own back.
+const EYE_CLEARANCE: f32 = crate::config::camera::TERRAIN_CLEARANCE;
+
+/// How much more than [`EYE_CLEARANCE`] the arrival camera is given over the
+/// world's own ground ([`pitch_over_ground`], m): a body standing after its
+/// fall stands a little lower than it was set down, and its camera with it.
+const EYE_SLACK: f32 = 0.3;
+
+/// The steepest an arrival camera is lifted to over rising ground
+/// ([`pitch_over_ground`], rad): about 50 degrees, over any slope a landing
+/// is left on, and still a look ahead rather than one from straight above.
+const MAX_LIFTED_PITCH: f32 = 0.9;
+
 /// How far up from the ground the body the camera looks at stands (m) -
 /// the spawn's own set-down ([`crate::config::rover::SPAWN_HEIGHT_OFFSET`]).
 const FOCUS_UP: f32 = crate::config::rover::SPAWN_HEIGHT_OFFSET;
@@ -242,7 +258,7 @@ impl Viewpoint {
                 }
                 let pitch = arrival_pitch(probe, landing, toward, landmark, base + top);
                 let eye = camera_eye(probe, landing, toward, pitch);
-                if probe.height_between([eye[0], eye[2]]) > eye[1] - 0.5 {
+                if probe.height_between([eye[0], eye[2]]) > eye[1] - EYE_CLEARANCE {
                     continue;
                 }
                 if !in_sight(probe, eye, landmark, base + top * 0.5, radius) {
@@ -362,6 +378,39 @@ pub fn arrival_pitch(
         pitch -= PITCH_STEP;
     }
     MIN_PITCH
+}
+
+/// The pitch an arrival at `landing` facing `yaw_deg` takes over `ground` -
+/// the world's own, height by centred world XZ - when it was given `pitch`
+/// (#2075): the same where the camera stands clear at its rest distance, else
+/// steeper by [`PITCH_STEP`]s until it does.
+///
+/// The probe that chose the landing reads the ground every ten metres or so,
+/// and a bank between two of its samples can stand where the camera wants to.
+/// The orbit camera then slid in along its line until the visitor's own back
+/// filled the screen, and stayed there until they walked. Looking down over
+/// the bank keeps the whole distance and the same way ahead.
+pub(crate) fn pitch_over_ground(
+    ground: impl Fn(f32, f32) -> f32,
+    landing: [f32; 2],
+    yaw_deg: f32,
+    pitch: f32,
+) -> f32 {
+    let radius = crate::config::camera::ORBIT_RADIUS;
+    // The way the body faces is -Z turned by its yaw; the camera is behind.
+    let yaw = yaw_deg.to_radians();
+    let behind = [libm::sinf(yaw), libm::cosf(yaw)];
+    let focus = ground(landing[0], landing[1]) + FOCUS_UP;
+    let clear = |pitch: f32| {
+        let back = radius * libm::cosf(pitch);
+        let under = ground(landing[0] + behind[0] * back, landing[1] + behind[1] * back);
+        focus + radius * libm::sinf(pitch) >= under + EYE_CLEARANCE + EYE_SLACK
+    };
+    let mut lifted = pitch;
+    while lifted < MAX_LIFTED_PITCH && !clear(lifted) {
+        lifted += PITCH_STEP;
+    }
+    lifted
 }
 
 /// Whether the probe's ground stays [`SIGHT_MARGIN`] under the line from
@@ -608,6 +657,112 @@ mod tests {
         assert_eq!(
             arrival_pitch(&probe, landing, toward, landmark, 400.0),
             MIN_PITCH
+        );
+    }
+
+    /// #2075: a bank behind the landing lifts the arrival camera over it, by
+    /// no more than it needs, whichever way the body faces; open ground
+    /// leaves the pitch as it was given, and one no pitch clears stops at
+    /// the steepest.
+    #[test]
+    fn a_bank_behind_the_landing_lifts_the_camera_over_it() {
+        for yaw_deg in [0.0_f32, 90.0, -135.0] {
+            let yaw = yaw_deg.to_radians();
+            let bank = |high: f32| {
+                move |x: f32, z: f32| {
+                    let behind = x * yaw.sin() + z * yaw.cos();
+                    if behind > 6.0 { 10.0 + high } else { 10.0 }
+                }
+            };
+            let over =
+                |high: f32, pitch: f32| pitch_over_ground(bank(high), [0.0, 0.0], yaw_deg, pitch);
+            assert_eq!(over(0.0, 0.1), 0.1, "open ground");
+            assert_eq!(over(-4.0, 0.1), 0.1, "a fall behind it");
+            assert_eq!(over(3.0, 0.4), 0.4, "already over it");
+            let lifted = over(3.0, 0.1);
+            let eye = FOCUS_UP + crate::config::camera::ORBIT_RADIUS * lifted.sin();
+            assert!(
+                eye >= 3.0 + EYE_CLEARANCE + EYE_SLACK,
+                "{lifted} at {eye} m"
+            );
+            let less = FOCUS_UP + crate::config::camera::ORBIT_RADIUS * (lifted - PITCH_STEP).sin();
+            assert!(
+                less < 3.0 + EYE_CLEARANCE + EYE_SLACK,
+                "{lifted} is more than it needs"
+            );
+            let wall = pitch_over_ground(
+                |x, z| if x.hypot(z) > 1.0 { 500.0 } else { 10.0 },
+                [0.0, 0.0],
+                yaw_deg,
+                0.1,
+            );
+            assert!(
+                (MAX_LIFTED_PITCH..MAX_LIFTED_PITCH + PITCH_STEP).contains(&wall),
+                "{wall}"
+            );
+        }
+    }
+
+    /// #2075 across seeded worlds, on the ground they are drawn with: the
+    /// arrival camera stands its whole rest distance behind the visitor, and
+    /// still does once the body has settled a little.
+    #[test]
+    fn every_arrival_keeps_its_camera_at_its_distance() {
+        use bevy::math::{Quat, Vec3};
+        const SEEDS: u64 = 48;
+        // Beside the numbered seeds, the newcomer it was seen on.
+        let seen = crate::seeded_defaults::fnv1a_64("did:plc:newcomer222222222222222a");
+        let next = std::sync::atomic::AtomicU64::new(0);
+        let views = std::sync::atomic::AtomicU64::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    loop {
+                        let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if n > SEEDS {
+                            break;
+                        }
+                        let seed = if n == SEEDS { seen } else { n };
+                        let record = crate::seeded_defaults::room::build::build_room_with_source(
+                            seed,
+                            "did:plc:arrival",
+                            None,
+                        );
+                        let terrain = crate::terrain::rebuild_terrain_for_record(&record);
+                        let landing = crate::world_builder::compile::landing_on(&record, &terrain)
+                            .expect("a seeded world has a landing");
+                        let Some(pitch) = landing.pitch_deg else {
+                            continue;
+                        };
+                        views.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let [x, z] = landing.pos.0;
+                        let facing = crate::player::spawn_facing(landing.yaw_deg.0);
+                        let yaw = crate::camera::yaw_behind(facing).expect("a level facing");
+                        let turn = Quat::from_rotation_y(yaw)
+                            * Quat::from_rotation_x(-pitch.0.to_radians());
+                        let rest = crate::config::camera::ORBIT_RADIUS;
+                        for up in [FOCUS_UP, FOCUS_UP - 0.2] {
+                            let focus = Vec3::new(x, terrain.world_height_at(x, z) + up, z);
+                            let at = crate::camera::clear_of_terrain(
+                                focus,
+                                focus + turn * Vec3::new(0.0, 0.0, rest),
+                                &crate::state::LocalSettings::default(),
+                                &terrain,
+                                None,
+                            );
+                            assert!(
+                                at.distance(focus) > rest - 0.01,
+                                "seed {seed}: the camera is held {} m off",
+                                at.distance(focus)
+                            );
+                        }
+                    }
+                });
+            }
+        });
+        assert!(
+            views.into_inner() > SEEDS / 2,
+            "few seeded worlds have a viewpoint"
         );
     }
 

@@ -22,8 +22,9 @@ use super::rules::RulesParams;
 use super::terrain::SovereignTerrainConfig;
 use super::texture::SovereignMaterialSettings;
 use super::types::{
-    BiomeFilter, Fp, Fp2, Fp3, Fp4, ScatterBounds, ScatterNaturalness, TransformData, default_true,
-    is_false, is_true, map_u16_as_string, option_u64_as_string, sorted_string_map, u64_as_string,
+    BiomeFilter, Fp, Fp2, Fp3, Fp4, PlacementSize, ScatterBounds, ScatterNaturalness,
+    TransformData, default_true, is_false, is_true, map_u16_as_string, option_u64_as_string,
+    sorted_string_map, u64_as_string,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -3166,6 +3167,23 @@ pub enum Placement {
         /// keeps its bytes.
         #[serde(default, skip_serializing_if = "GrammarParams::is_empty")]
         params: GrammarParams,
+        /// How big the placed thing is drawn, times the size its item has
+        /// (#2080): one factor, about the placement's own point, for this
+        /// copy alone. Everything of the tree follows it as everything of a
+        /// scattered copy follows that copy's size - its colliders, its
+        /// zones and gateways, how far its doors slide - and
+        /// `avoid_water_clearance` is read times it, so a bigger house
+        /// stands on more ground and keeps more of it clear.
+        ///
+        /// A key of its own, and not `transform.scale`: that one has been
+        /// written ever since there were placements and never drawn (a
+        /// seeded lot's holds the scale its generator was built at), so
+        /// drawing it would resize what saved worlds hold. Left out at 1,
+        /// so a record that never set it keeps its bytes; a client built
+        /// before it existed ignores the key and draws the thing at its
+        /// item's own size.
+        #[serde(default, skip_serializing_if = "PlacementSize::is_one")]
+        size: PlacementSize,
     },
 
     #[serde(rename = "network.symbios.place.scatter")]
@@ -3281,6 +3299,16 @@ impl Placement {
         match self {
             Placement::Absolute { params, .. } if !params.is_empty() => Some(params),
             _ => None,
+        }
+    }
+
+    /// How big this placement draws its item (#2080): an absolute
+    /// placement's own size, 1 for every other kind - whose copies are
+    /// sized by the set, the scatter or the item.
+    pub fn size(&self) -> f32 {
+        match self {
+            Placement::Absolute { size, .. } => size.0,
+            _ => 1.0,
         }
     }
 
@@ -3410,6 +3438,7 @@ mod placement_seed_wire_tests {
             avoid_water_clearance: Fp(0.0),
             seed,
             params: Default::default(),
+            size: Default::default(),
         }
     }
 
@@ -3424,6 +3453,7 @@ mod placement_seed_wire_tests {
             avoid_water_clearance,
             seed: _,
             params: _,
+            size: _,
         } = placement.clone()
         else {
             return None;
@@ -3529,6 +3559,34 @@ mod placement_seed_wire_tests {
         assert_eq!(transform.translation.0, [12.5, 0.0, -3.0]);
         let written = serde_json::to_value(&before).expect("serialises");
         assert!(written.get("seed").is_none(), "{written}");
+    }
+
+    /// A placement's own size (#2080): left out at 1 so no record's bytes
+    /// change, a fixed-point number otherwise, and nothing to a client built
+    /// before it, which draws the thing at its item's size.
+    #[test]
+    fn a_size_is_written_only_when_it_is_not_the_items_own() {
+        let sized = |to: f32| {
+            let mut placement = house(None);
+            if let Placement::Absolute { size, .. } = &mut placement {
+                *size = PlacementSize(to);
+            }
+            placement
+        };
+        let plain = serde_json::to_string(&house(None)).expect("serialises");
+        for one in [1.0, 1.000_01] {
+            assert_eq!(serde_json::to_string(&sized(one)).unwrap(), plain);
+        }
+        let wire = serde_json::to_value(sized(1.5)).expect("serialises");
+        assert_eq!(wire["size"], serde_json::json!(15_000));
+        let back: Placement = serde_json::from_value(wire.clone()).expect("reads back");
+        assert_eq!(back.size(), 1.5);
+        let before: before_1505::Placement =
+            serde_json::from_value(wire).expect("the placement type before reads it");
+        assert_eq!(serde_json::to_string(&before).unwrap(), plain);
+        for (hand_written, drawn) in [(0.0, 0.05), (1e9, 20.0), (f32::NAN, 1.0)] {
+            assert_eq!(PlacementSize(hand_written).bounded().0, drawn);
+        }
     }
 
     /// Scatter and grid placements carry no grammar seed.

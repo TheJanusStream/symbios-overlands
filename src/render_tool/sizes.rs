@@ -47,7 +47,7 @@ use super::triangles::{Tally, tally};
 const SETTLE: u32 = 3;
 
 /// The entries `words` finds - the ones `agent catalogue` lists for the same
-/// words, in the same order - or the whole catalogue with no words.
+/// words, best first (#2081) - or the whole catalogue with no words.
 pub(crate) fn select(words: &[String]) -> Vec<&'static dyn CatalogueEntry> {
     crate::catalogue::search(&words.join(" ")).collect()
 }

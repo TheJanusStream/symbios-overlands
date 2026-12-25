@@ -25,8 +25,9 @@
 //!   channel and triggers the code exchange.
 //! * `wasm_resume` (wasm only) - `?code=&state=` URL parser + persisted-
 //!   session resume task + its drainer.
-//! * [`posts`] - the login-screen Bluesky feed: recent `#Overlands` posts
-//!   fetched unauthenticated via `app.bsky.feed.getAuthorFeed`.
+//! * [`posts`] - the login screen's one line of news: the newest
+//!   `#Overlands` post, fetched unauthenticated via
+//!   `app.bsky.feed.getAuthorFeed`.
 //! * [`entry`] - the landmark-link entry surface (#1227): the verified
 //!   DID → handle lookup that names the destination, the infrastructure
 //!   override warning, and the copy for the confirmation card that
@@ -36,9 +37,11 @@
 //! * [`guest`] - the door (#1969): "Visit @alice's world" on a link's card,
 //!   "Visit without signing in" on the plain form, and the preflight task
 //!   that admits a visit without an account or says why not.
-//! * [`worlds`] - the door's worlds to visit (#1984): the agents' regions
-//!   under the plain form's buttons, each one press to a visit, shown only
-//!   when the owner's labels, read once per showing, say they may be.
+//! * [`worlds`] - the door's worlds to visit (#1984): the agents' regions,
+//!   each one press to a visit, shown only when the owner's labels, read once
+//!   per showing, say they may be.
+//! * [`door`] - how the door looks (#2077): the worlds as a grid of pictures
+//!   that leads the screen, and the ring round the keyboard's item.
 
 mod begin;
 mod boot_order;
@@ -46,12 +49,14 @@ mod boot_order;
 // session-scoped resource pair `logout::session_scoped_resources!`
 // declares, and the drift test guarding that pair runs it directly (#1140).
 pub(crate) mod complete;
+pub(crate) mod door;
 pub mod entry;
 mod errors;
 mod guest;
 // #1214: the expired-session sentence is needed in-game too - a publish
 // whose token refresh came back `invalid_grant` used to render the raw
 // Rust error chain as its primary feedback.
+pub use door::register as register_door_pictures;
 pub use errors::friendly_login_error;
 // #1228 f6: the retry gate and the "did this failure keep the saved
 // session" question. Re-exported (rather than left crate-private) because
@@ -66,7 +71,7 @@ mod posts;
 pub mod validation;
 #[cfg(target_arch = "wasm32")]
 mod wasm_resume;
-mod worlds;
+pub(crate) mod worlds;
 
 pub use begin::poll_begin_auth_task;
 pub use boot_order::{BootDecision, BootDecisionOrder};
@@ -80,7 +85,9 @@ pub use posts::{LoginPostFeed, poll_login_feed_fetch, start_login_feed_fetch};
 pub use wasm_resume::{
     ResumeAuthTask, ResumeLatch, check_wasm_callback, check_wasm_resume, poll_resume_task,
 };
-pub use worlds::{DoorWorlds, forget_door_worlds, poll_door_worlds_read, start_door_worlds_read};
+pub use worlds::{
+    DoorWorlds, door_name, forget_door_worlds, poll_door_worlds_read, start_door_worlds_read,
+};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -288,8 +295,7 @@ pub(crate) fn show_loading_refusal(
 /// marks the stretch between browser launch and callback, the server
 /// handle powers *Cancel*, and the retained URL powers *Copy login URL*.
 /// Bundled as a [`SystemParam`] struct to stay clear of Bevy's 16-param
-/// `IntoSystem` ceiling, which already bites `login_ui` (see
-/// [`posts::retry_fetch`]).
+/// `IntoSystem` ceiling, which already bites `login_ui`.
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(SystemParam)]
 pub struct NativeWaitState<'w> {
@@ -358,6 +364,8 @@ pub struct LoginCardDeps<'w, 's> {
     /// The door's worlds to visit (#1984): whether the card has wanted them
     /// this showing, and the ones the owner's labels let it show.
     worlds: ResMut<'w, worlds::DoorWorlds>,
+    /// Their pictures (#2077).
+    pictures: door::Pictures<'w>,
 }
 
 #[derive(Clone)]
@@ -396,7 +404,7 @@ pub fn login_ui(
     oauth_client: Res<OauthClientRes>,
     begin_tasks: Query<Entity, With<BeginAuthTask>>,
     complete_tasks: Query<Entity, With<CompleteAuthTask>>,
-    mut feed: ResMut<LoginPostFeed>,
+    feed: Res<LoginPostFeed>,
     theme: Res<crate::ui::theme::CurrentTheme>,
     attract: Option<Res<crate::attract::AttractScene>>,
     terrain_mesh: Query<(), With<crate::terrain::TerrainMesh>>,
@@ -435,7 +443,7 @@ pub fn login_ui(
         // ahead of the link the tab was opened on - that link has had its
         // turn, and this is where the guest chose to come back to.
         if let Some(sign_in) = card.guest_sign_in.as_deref() {
-            form.target_did = sign_in.room_did.clone();
+            form.target_did = sign_in.destination().to_owned();
         }
         latch.prefilled = true;
     }
@@ -443,7 +451,7 @@ pub fn login_ui(
     // every frame it is shown - a caret that keeps snapping back would be
     // worse than one that never moves. Read from the sentence the user is
     // SHOWN, which is where the pipeline stages acquire "(under
-    // Advanced)"; the raw chain names no field.
+    // More)"; the raw chain names no field.
     if login_error.is_changed() {
         latch.error_focus = login_error
             .0
@@ -470,1015 +478,975 @@ pub fn login_ui(
 
     let screen = ctx.content_rect();
 
-    // Hero wordmark + tagline, centred. Mirrors the HTML loading
-    // screen's teal wordmark so loading → login reads as
-    // one continuous brand surface instead of a visual-language reset.
+    let theme = theme.0.clone();
+    let redirecting = !begin_tasks.is_empty();
+    let completing = !complete_tasks.is_empty();
+    // Target-specific third busy state (#847): on native, the
+    // stretch between browser launch and loopback callback; on
+    // WASM, the silent persisted-session resume that used to
+    // hide behind a fully-clickable form.
+    #[cfg(not(target_arch = "wasm32"))]
+    let waiting = native.receiver.is_some();
+    #[cfg(target_arch = "wasm32")]
+    let waiting = !wasm.resume_tasks.is_empty();
+    // Any of the three is a sign-in that will install an account
+    // when it lands, so the door stays shut while one runs
+    // (#1969): landing during a visit, it would install that
+    // account over the visit.
+    let sign_in_in_flight = redirecting || completing || waiting;
+    // The fourth busy state: a visit without signing in is being
+    // checked (#1969).
+    let visiting = !card.guest_tasks.is_empty();
+    // The frame after an admitted preflight: the task is gone,
+    // but the visit is installed and the move to Loading is
+    // pending. Drawing the buttons then would let a press start
+    // a sign-in on top of the visit.
+    let handing_over = card.visit.is_some() || !matches!(*card.next_state, NextState::Unchanged);
+    let idle = guest::card_idle(sign_in_in_flight, visiting, handing_over);
+
+    // What, if anything, the boot params get to do (#1227
+    // f250/f294, #1230 f19). One pure decision, read here and
+    // acted on in three places: this card, the "More" fold
+    // below, and the submit at the bottom.
     //
-    // The hero carries its own contrast guarantee - a translucent panel
-    // of the theme's window fill - over BOTH backdrops (#1258 f237).
-    // It used to be chromeless over the flat gradient, on the reasoning
-    // that those were "colours the theme already vouches for"; the
-    // measurement said otherwise. In the light palette the 32 pt
-    // wordmark in `theme.accent` sat at 2.08:1 over its own sky and the
-    // 15 pt taglines at 3.12:1, both failing even the large-text
-    // threshold. Over the frame they are 4.6:1 and 5.7:1 - and this is
-    // the screen a user meets before they have a theme picker.
-    let hero_frame = egui::Frame::new()
-        .fill(theme.0.window_fill.gamma_multiply(HERO_FRAME_ALPHA))
-        .corner_radius(10.0)
-        .inner_margin(12.0);
-    let hero = egui::Area::new(egui::Id::new("login-hero"))
-        .anchor(
-            egui::Align2::CENTER_TOP,
-            [0.0, screen.height() * cfg::HERO_TOP_FRAC],
-        )
-        .show(&ctx, |ui| {
-            hero_frame.show(ui, |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.label(
-                        egui::RichText::new("SYMBIOS OVERLANDS")
-                            .size(cfg::WORDMARK_TEXT_SIZE)
-                            .strong()
-                            .color(theme.0.accent),
-                    );
-                    ui.add_space(6.0);
-                    // Two labels, not one wrapping label (#898): a wrap
-                    // just before the final word orphaned "friends." on
-                    // its own line, and each label centres itself.
-                    //
-                    // What the lines say (#1349): the promise, not the
-                    // mechanism. A newcomer does not know what "seeded"
-                    // or "ATProto" buys them; a world of their own and
-                    // their friends' worlds a doorway away, they do.
-                    ui.label(
-                        egui::RichText::new(HERO_LINE_1)
-                            .size(cfg::TAGLINE_TEXT_SIZE)
-                            .color(theme.0.text_weak),
-                    );
-                    ui.label(
-                        egui::RichText::new(HERO_LINE_2)
-                            .size(cfg::TAGLINE_TEXT_SIZE)
-                            .color(theme.0.text_weak),
-                    );
-                });
-            });
-        });
+    // On WASM a saved session is preferred over any of it:
+    // `check_wasm_resume` skips the OAuth redirect entirely and
+    // already applies the URL `did=` override, so doing anything
+    // here would spawn a second, competing auth task. An OFFER
+    // counts (#1408): it is not resuming by itself, but the
+    // Continue button above applies that same override, and
+    // auto-submitting a fresh login over a card that is asking
+    // which account to use would answer the question for the
+    // person.
+    #[cfg(target_arch = "wasm32")]
+    let has_persisted = *latch
+        .persisted
+        .get_or_insert_with(oauth::wasm::has_saved_session);
+    #[cfg(not(target_arch = "wasm32"))]
+    let has_persisted = false;
+    // A guest signing in from a visit makes the plan Idle (#1971):
+    // the sign-in leads, no link is named or checked, and
+    // nothing submits by itself.
+    let plan = entry::card_plan(
+        boot.as_deref(),
+        card.guest_sign_in.is_some(),
+        latch.autosubmitted,
+        has_persisted,
+    );
+    let boot_did = boot.as_deref().and_then(|b| b.target_did.as_deref());
+    // The link's destination, named - and named through the same
+    // ladder the roster row and the chat author tag use, so the
+    // stranger reads "@alice.bsky.social" here and recognises it
+    // everywhere afterwards. The verified handle only once the
+    // owner is known to be open to guests (#1977): until then,
+    // only what the link carries. Held under the form's own
+    // reading of the link, as the lookup holds it.
+    let link_key =
+        boot_did.map(|raw| entry::destination_key(raw).unwrap_or_else(|| raw.to_string()));
+    let destination_name = link_key.as_deref().map(|key| card.label.link_name(key));
+    let owner_check = link_key
+        .as_deref()
+        .map(|key| card.label.check_for(key))
+        .unwrap_or_default();
+    let overrides = boot
+        .as_deref()
+        .and_then(|b| entry::override_warning(b.pds.as_deref(), b.relay.as_deref()));
 
-    // Card-pair geometry, computed fresh from the live screen rect each
-    // frame: the pair centres as a group, cards shrink on cramped
-    // viewports, and the feed card drops underneath the login card when
-    // the two can't sit side by side.
-    let margin2 = 2.0 * cfg::CARD_INNER_MARGIN;
-    let max_card_w = (screen.width() - 2.0 * cfg::EDGE_PAD - margin2).max(120.0);
-    let login_w = cfg::CARD_WIDTH.min(max_card_w);
-    let feed_w = cfg::FEED_CARD_WIDTH.min(max_card_w);
-    let login_outer = login_w + margin2;
-    let feed_outer = feed_w + margin2;
-    let pair_w = login_outer + cfg::CARD_GUTTER + feed_outer;
-    let stacked = pair_w + 2.0 * cfg::EDGE_PAD > screen.width();
-    let cards_top =
-        (screen.height() * cfg::CARDS_TOP_FRAC).max(hero.response.rect.bottom() + cfg::CARD_GUTTER);
-    let login_x = if stacked {
-        screen.center().x - login_outer / 2.0
+    // A link's card: the frame below is drawn, and the door's
+    // worlds to visit never are (#1984).
+    let link_card = matches!(plan, crate::boot_params::EntryPlan::Confirm) && link_key.is_some();
+
+    // The door (#1969). While the field still names the world a
+    // link chose, the card leads with visiting it - one click,
+    // and the stranger the link was sent to is in (owner decision
+    // 3); signing in is the second button. Otherwise the sign-in
+    // leads, and "Visit without signing in" stands beside it,
+    // going wherever the field says. A link that names an
+    // account server or a relay leads with the sign-in, which
+    // is the only thing that reads them.
+    let link_name = matches!(plan, crate::boot_params::EntryPlan::Confirm)
+        .then_some(boot_did)
+        .flatten()
+        .filter(|did| guest::same_destination(&form.target_did, did))
+        .and(destination_name.as_deref());
+    let link_signs_in = boot
+        .as_deref()
+        .is_some_and(|b| b.pds.is_some() || b.relay.is_some());
+    let (_, buttons) = guest::link_card(owner_check, link_name, link_signs_in);
+    // Who is looking (#2077): somebody who may walk into a world leads with
+    // the worlds, and signing in stands small beneath them. A link's card
+    // leads with the link, and a guest who asked to sign in with that.
+    let worlds_lead = !link_card && card.guest_sign_in.is_none();
+    // The door's worlds to visit (#1984): where the plain form offers
+    // "Visit without signing in", greyed by that button's rule. The card
+    // asks for the read here; `worlds::start_door_worlds_read` makes it,
+    // once per showing.
+    let offers_plain_door = buttons.iter().any(|(action, label)| {
+        *action == guest::CardAction::Visit && label == guest::VISIT_WITHOUT_SIGNING_IN
+    });
+    // Not while a page load's own sign-in runs on the web - the silent resume
+    // of a saved session (`waiting`) or the return from the authorization
+    // server (`completing`): nobody chose the door there, and the list would
+    // flash in greyed under "Resuming as…" and ask the AppView on every
+    // signed-in reload. A sign-in this card started keeps it greyed, as it
+    // keeps the door.
+    let page_load_sign_in = cfg!(target_arch = "wasm32") && (waiting || completing);
+    let section = if page_load_sign_in {
+        worlds::WorldsSection::Hidden
     } else {
-        screen.center().x - pair_w / 2.0
+        worlds::worlds_section(link_card, offers_plain_door, idle, sign_in_in_flight)
     };
+    let shows_worlds = section != worlds::WorldsSection::Hidden;
+    if shows_worlds && !card.worlds.wanted() {
+        card.worlds.want();
+    }
 
-    let login_resp = egui::Area::new(egui::Id::new("login-card"))
-        .fixed_pos(egui::pos2(login_x, cards_top))
-        .show(&ctx, |ui| {
-            // How far egui slid the card up this frame, as it does when the
-            // card was taller than the room below `cards_top`. The worlds
-            // list measures its room from where the card was placed, not
-            // from where it slid to, so a slide cannot feed a taller list
-            // (#1984).
-            let slide = (cards_top - ui.max_rect().top()).max(0.0);
-            card_frame(&theme.0).show(ui, |ui| {
-                ui.set_width(login_w);
-                let redirecting = !begin_tasks.is_empty();
-                let completing = !complete_tasks.is_empty();
-                // Target-specific third busy state (#847): on native, the
-                // stretch between browser launch and loopback callback; on
-                // WASM, the silent persisted-session resume that used to
-                // hide behind a fully-clickable form.
-                #[cfg(not(target_arch = "wasm32"))]
-                let waiting = native.receiver.is_some();
-                #[cfg(target_arch = "wasm32")]
-                let waiting = !wasm.resume_tasks.is_empty();
-                // Any of the three is a sign-in that will install an account
-                // when it lands, so the door stays shut while one runs
-                // (#1969): landing during a visit, it would install that
-                // account over the visit.
-                let sign_in_in_flight = redirecting || completing || waiting;
-                // The fourth busy state: a visit without signing in is being
-                // checked (#1969).
-                let visiting = !card.guest_tasks.is_empty();
-                // The frame after an admitted preflight: the task is gone,
-                // but the visit is installed and the move to Loading is
-                // pending. Drawing the buttons then would let a press start
-                // a sign-in on top of the visit.
-                let handing_over = card.visit.is_some()
-                    || !matches!(*card.next_state, NextState::Unchanged);
-                let idle = guest::card_idle(sign_in_in_flight, visiting, handing_over);
-
-                // This browser has a saved session and this tab has signed
-                // in as nobody (#1408): OFFER it, above the form, rather
-                // than resuming it behind the person's back. Taking the
-                // offer claims that account for this tab and re-arms
-                // `check_wasm_resume`, which then restores it exactly as a
-                // reload would; ignoring it and signing in below is what
-                // makes a second tab a second account.
-                #[cfg(target_arch = "wasm32")]
-                if idle
-                    && let Some(offer) = wasm.offer.as_deref().cloned()
-                {
-                    // Full width so it is unmissable, but not the accent
-                    // fill the Enter button carries: on this screen the
-                    // primary action is still "go", and two identical
-                    // primaries would make the person choose between
-                    // buttons instead of between accounts.
-                    let take = ui.add_sized(
-                        [ui.available_width(), cfg::ENTER_BUTTON_HEIGHT],
-                        egui::Button::new(
-                            egui::RichText::new(entry::continue_label(&offer.handle)).strong(),
-                        ),
-                    );
-                    if take.clicked() {
-                        oauth::wasm::claim_session(&offer.did);
-                        commands.remove_resource::<entry::OfferedSession>();
-                        // The guest's spot rides "Continue as" only while the
-                        // field still names the guest's world (#1971), as it
-                        // rides a fresh sign-in.
-                        if guest::continue_drops_sign_in(
-                            card.guest_sign_in.as_deref(),
-                            &form.target_did,
-                        ) {
-                            // The visit's bests still go to the account
-                            // (#1994), wherever it arrives.
-                            let to = offer.did.clone();
-                            commands.queue(move |world: &mut World| {
-                                crate::prefs::carry_guest_bests(world, &to);
-                            });
-                            commands.remove_resource::<crate::guest::GuestSignIn>();
-                            crate::guest::forget_sign_in_spot();
-                        }
-                        wasm.latch.rearm();
-                    }
-                    if ui
-                        .button(entry::forget_label(&offer.handle))
-                        .on_hover_text(
-                            "Removes this browser's saved sign-in for that account. \
-                             Anything open in another tab keeps running.",
-                        )
-                        .clicked()
-                    {
-                        oauth::wasm::forget_offered_session(&offer.did);
-                        commands.remove_resource::<entry::OfferedSession>();
-                        latch.persisted = Some(false);
-                    }
-                    ui.add_space(10.0);
-                    ui.separator();
-                    ui.add_space(6.0);
+    let widest = (screen.width() - 2.0 * (cfg::EDGE_PAD + cfg::CARD_INNER_MARGIN)).max(120.0);
+    let card_w = if shows_worlds {
+        cfg::DOOR_WIDTH
+    } else {
+        cfg::CARD_WIDTH
+    }
+    .min(widest);
+    door_column(&ctx, screen, card_w, &theme, |ui| {
+        // This browser has a saved session and this tab has signed
+        // in as nobody (#1408): OFFER it, above the form, rather
+        // than resuming it behind the person's back. Taking the
+        // offer claims that account for this tab and re-arms
+        // `check_wasm_resume`, which then restores it exactly as a
+        // reload would; ignoring it and signing in below is what
+        // makes a second tab a second account.
+        #[cfg(target_arch = "wasm32")]
+        if idle && let Some(offer) = wasm.offer.as_deref().cloned() {
+            // Full width so it is unmissable, but not the accent
+            // fill the Enter button carries: on this screen the
+            // primary action is still "go", and two identical
+            // primaries would make the person choose between
+            // buttons instead of between accounts.
+            let take = ui.add_sized(
+                [ui.available_width(), cfg::ENTER_BUTTON_HEIGHT],
+                egui::Button::new(
+                    egui::RichText::new(entry::continue_label(&offer.handle)).strong(),
+                ),
+            );
+            if take.clicked() {
+                oauth::wasm::claim_session(&offer.did);
+                commands.remove_resource::<entry::OfferedSession>();
+                // The guest's spot rides "Continue as" only while the
+                // field still names the guest's world (#1971), as it
+                // rides a fresh sign-in.
+                if guest::continue_drops_sign_in(card.guest_sign_in.as_deref(), &form.target_did) {
+                    // The visit's bests still go to the account
+                    // (#1994), wherever it arrives.
+                    let to = offer.did.clone();
+                    commands.queue(move |world: &mut World| {
+                        crate::prefs::carry_guest_bests(world, &to);
+                    });
+                    commands.remove_resource::<crate::guest::GuestSignIn>();
+                    crate::guest::forget_sign_in_spot();
                 }
-
-                // The account server is a login INPUT, not decoration
-                // (#1229 f1): `begin_authorization` discovers the
-                // authorization server from the typed PDS rather than from
-                // the user's identity, so an account that does not live on
-                // bsky.social is sent to bsky.social's login page, which
-                // cannot sign it in. The only visible copy said "Bluesky",
-                // and the one field that fixes it sat inside a collapsed
-                // fold labelled with protocol jargon. Both halves are named
-                // here, and a `discover_server:` failure now opens that fold
-                // itself (#1234 f14).
+                wasm.latch.rearm();
+            }
+            if ui
+                .button(entry::forget_label(&offer.handle))
+                .on_hover_text(
+                    "Removes this browser's saved sign-in for that account. \
+                     Anything open in another tab keeps running.",
+                )
+                .clicked()
+            {
+                oauth::wasm::forget_offered_session(&offer.did);
+                commands.remove_resource::<entry::OfferedSession>();
+                latch.persisted = Some(false);
+            }
+            ui.add_space(10.0);
+            ui.separator();
+            ui.add_space(6.0);
+        }
+        let mut world_press = door::GridPress::None;
+        let greyed = match section {
+            worlds::WorldsSection::Greyed(reason) => Some(reason),
+            worlds::WorldsSection::Open | worlds::WorldsSection::Hidden => None,
+        };
+        if shows_worlds && worlds_lead {
+            world_press =
+                door::worlds_grid(ui, card.worlds.list(), &mut card.pictures, greyed, &theme);
+            ui.add_space(10.0);
+        }
+        // The confirmation card that replaced the first-frame
+        // auto-submit (#1227 f250). A landmark link's recipient is by
+        // definition somebody who has never seen this app; they were
+        // being sent to an OAuth consent screen before being told
+        // whose world the link points at or what the app is.
+        //
+        // An owner who is not open to guests is not named at all
+        // (#1977): the lead says so instead (`guest::link_card`).
+        if matches!(plan, crate::boot_params::EntryPlan::Confirm)
+            && let (Some(key), Some(name)) = (link_key.as_deref(), destination_name.as_deref())
+        {
+            let (lead, _) = guest::link_card(owner_check, None, false);
+            let text = guest::lead_text(&lead, name, card.label.is_resolving(key));
+            link_frame(ui, &text, guest::frame_note(&lead), &theme);
+            ui.add_space(8.0);
+        }
+        // A guest signing in from a visit is told where the sign-in
+        // brings them (#1971) - while the field still names that
+        // world, which is exactly while `guest::entry_pose` carries
+        // the spot.
+        if let Some(note) = card
+            .guest_sign_in
+            .as_deref()
+            .and_then(|sign_in| guest::sign_in_note(sign_in, &form.target_did))
+        {
+            return_note(ui, note, &theme);
+            ui.add_space(8.0);
+        }
+        // The security half (#1227 f294). `pds=` and `relay=` arrive
+        // in the same query string as the destination and are used
+        // verbatim - the first becomes the authorization server the
+        // browser is navigated to, the second carries every chat
+        // line, transform and gift envelope of the session - and
+        // both were rendered inside a fold that is collapsed by
+        // default. Named, in warn amber, above a fold that opens
+        // itself.
+        if let Some(warning) = &overrides {
+            ui.colored_label(theme.status.warn, warning);
+            ui.add_space(8.0);
+        }
+        let mut begin_now = false;
+        let mut visit_now = false;
+        if idle && worlds_lead {
+            // Signing in, small, under the worlds: what it brings,
+            // and what it needs (#848: account creation lives with
+            // Bluesky, not us). "Any ATProto account" is said at the
+            // account server under More, where it can be acted on.
+            ui.horizontal_wrapped(|ui| {
+                begin_now |= ui
+                    .button(egui::RichText::new(guest::SIGN_IN_FOR_LAND).strong())
+                    .clicked();
+                ui.label(egui::RichText::new("with your Bluesky account.").color(theme.text_weak));
+                if ui.link("No account yet? Get one free").clicked() {
+                    crate::ui::affordances::open_url_in_browser(crate::config::login::SIGNUP_URL);
+                }
+            });
+        } else if idle {
+            // The primary call to action - full card width, oversized,
+            // and filled with the identity accent (#855) so it reads
+            // as *the* thing to do on a link's card - and the second
+            // choice under it. Somebody who came for a land of their own
+            // (#2078) has no second one: the field that the visit reads is
+            // blank, and the worlds stand below.
+            let for_own_land = card.guest_sign_in.as_deref().is_some_and(|sign_in| {
+                sign_in.own_land && guest::sign_in_note(sign_in, &form.target_did).is_some()
+            });
+            let mut offered = buttons.clone();
+            offered.retain(|(action, _)| !for_own_land || *action == guest::CardAction::SignIn);
+            let (sign_in, visit) = card_buttons_ui(ui, &offered, !latch.focused, &theme);
+            latch.focused = true;
+            begin_now |= sign_in;
+            visit_now |= visit;
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
                 ui.label(
-                    egui::RichText::new(
-                        "Sign in with your Bluesky account, or any ATProto account.",
-                    )
-                    .color(theme.0.text_weak),
+                    egui::RichText::new("Signing in takes a Bluesky account.")
+                        .color(theme.text_weak),
                 );
+                if ui.link("Get one free").clicked() {
+                    crate::ui::affordances::open_url_in_browser(crate::config::login::SIGNUP_URL);
+                }
+            });
+        }
+        // Auto-submit, only where a human at this machine typed the
+        // destination themselves and has not already spent it
+        // (`entry_plan`): `--did` signs in, `--did --guest` visits. A
+        // link never gets here. Latched on `latch.autosubmitted` so
+        // it never double-fires if the form re-renders before the
+        // task spawns.
+        if idle {
+            match plan {
+                crate::boot_params::EntryPlan::Auto => {
+                    begin_now = true;
+                    latch.autosubmitted = true;
+                }
+                crate::boot_params::EntryPlan::AutoGuest => {
+                    visit_now = true;
+                    latch.autosubmitted = true;
+                }
+                crate::boot_params::EntryPlan::Idle | crate::boot_params::EntryPlan::Confirm => {}
+            }
+        } else if visiting || handing_over {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(guest::CHECKING_LINE);
+            });
+            // No Cancel once the visit is handing over: it has
+            // started, and the screen is going.
+            if visiting && ui.button("Cancel").clicked() {
+                // Dropping the task stops it on native; on the web
+                // the requests behind it run to their end anyway.
+                // Discarding is still safe: the answer has nowhere
+                // to land, because only the poll of a live task
+                // starts a visit, and this one is despawned.
+                for e in card.guest_tasks.iter() {
+                    commands.entity(e).despawn();
+                }
+                commands.insert_resource(LoginError(None));
+            }
+        } else if completing {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Completing authentication…");
+            });
+            // Escape hatch for a hung exchange (#848). The
+            // authorization code is single-use, so a cancelled
+            // exchange can't be resumed - the user just starts a
+            // fresh login, which is exactly what the form offers.
+            if ui.button("Cancel").clicked() {
+                for e in complete_tasks.iter() {
+                    commands.entity(e).despawn();
+                }
+                // Ended on purpose: nothing for a later load to
+                // explain (#1719).
+                crate::oauth::end_sign_in_exchange();
+                commands.insert_resource(LoginError(None));
+            }
+        } else if redirecting {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Contacting your data server…");
+            });
+            if ui.button("Cancel").clicked() {
+                // Dropping the task aborts the discovery round-trip.
+                for e in begin_tasks.iter() {
+                    commands.entity(e).despawn();
+                }
+                commands.insert_resource(LoginError(None));
+            }
+        } else {
+            // `waiting` - the target-specific stretch.
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Complete the login in your browser…");
+                });
+                // The other half of #1234 f7. Cancel-then-Enter
+                // leaves an older consent tab open, and approving
+                // it is refused - correctly - by a listener bound
+                // to a newer `state`. The browser now says so; this
+                // is the same fact on the surface that is still
+                // spinning, so the two agree.
                 ui.label(
-                    egui::RichText::new(
-                        "Not on bsky.social? Set your account server under Advanced.",
-                    )
-                    .small()
-                    .color(theme.0.text_weak),
+                    egui::RichText::new("More than one login tab open? Finish in the newest one.")
+                        .small()
+                        .color(theme.text_weak),
                 );
-                ui.add_space(10.0);
-
-                // What, if anything, the boot params get to do (#1227
-                // f250/f294, #1230 f19). One pure decision, read here and
-                // acted on in three places: this card, the Advanced fold
-                // below, and the submit at the bottom.
-                //
-                // On WASM a saved session is preferred over any of it:
-                // `check_wasm_resume` skips the OAuth redirect entirely and
-                // already applies the URL `did=` override, so doing anything
-                // here would spawn a second, competing auth task. An OFFER
-                // counts (#1408): it is not resuming by itself, but the
-                // Continue button above applies that same override, and
-                // auto-submitting a fresh login over a card that is asking
-                // which account to use would answer the question for the
-                // person.
-                #[cfg(target_arch = "wasm32")]
-                let has_persisted = *latch
-                    .persisted
-                    .get_or_insert_with(oauth::wasm::has_saved_session);
-                #[cfg(not(target_arch = "wasm32"))]
-                let has_persisted = false;
-                // A guest signing in from a visit makes the plan Idle (#1971):
-                // the sign-in leads, no link is named or checked, and
-                // nothing submits by itself.
-                let plan = entry::card_plan(
-                    boot.as_deref(),
-                    card.guest_sign_in.is_some(),
-                    latch.autosubmitted,
-                    has_persisted,
-                );
-                let boot_did = boot.as_deref().and_then(|b| b.target_did.as_deref());
-                // The link's destination, named - and named through the same
-                // ladder the roster row and the chat author tag use, so the
-                // stranger reads "@alice.bsky.social" here and recognises it
-                // everywhere afterwards. The verified handle only once the
-                // owner is known to be open to guests (#1977): until then,
-                // only what the link carries. Held under the form's own
-                // reading of the link, as the lookup holds it.
-                let link_key = boot_did
-                    .map(|raw| entry::destination_key(raw).unwrap_or_else(|| raw.to_string()));
-                let destination_name = link_key.as_deref().map(|key| card.label.link_name(key));
-                let owner_check = link_key
-                    .as_deref()
-                    .map(|key| card.label.check_for(key))
-                    .unwrap_or_default();
-                let overrides = boot
-                    .as_deref()
-                    .and_then(|b| entry::override_warning(b.pds.as_deref(), b.relay.as_deref()));
-
-                // A link's card: the frame below is drawn, and the door's
-                // worlds to visit never are (#1984).
-                let link_card = matches!(plan, crate::boot_params::EntryPlan::Confirm)
-                    && link_key.is_some();
-                // The confirmation card that replaced the first-frame
-                // auto-submit (#1227 f250). A landmark link's recipient is by
-                // definition somebody who has never seen this app; they were
-                // being sent to an OAuth consent screen before being told
-                // whose world the link points at or what the app is.
-                //
-                // An owner who is not open to guests is not named at all
-                // (#1977): the lead says so instead (`guest::link_card`).
-                if matches!(plan, crate::boot_params::EntryPlan::Confirm)
-                    && let (Some(key), Some(name)) = (link_key.as_deref(), destination_name.as_deref())
-                {
-                    let (lead, _) = guest::link_card(owner_check, None, false);
-                    let text = guest::lead_text(&lead, name, card.label.is_resolving(key));
-                    link_frame(ui, &text, guest::frame_note(&lead), &theme.0);
-                    ui.add_space(8.0);
-                }
-                // A guest signing in from a visit is told where the sign-in
-                // brings them (#1971) - while the field still names that
-                // world, which is exactly while `guest::entry_pose` carries
-                // the spot.
-                if let Some(note) = card
-                    .guest_sign_in
-                    .as_deref()
-                    .and_then(|sign_in| guest::sign_in_note(sign_in, &form.target_did))
-                {
-                    return_note(ui, note, &theme.0);
-                    ui.add_space(8.0);
-                }
-                // The security half (#1227 f294). `pds=` and `relay=` arrive
-                // in the same query string as the destination and are used
-                // verbatim - the first becomes the authorization server the
-                // browser is navigated to, the second carries every chat
-                // line, transform and gift envelope of the session - and
-                // both were rendered inside a fold that is collapsed by
-                // default. Named, in warn amber, above a fold that opens
-                // itself.
-                if let Some(warning) = &overrides {
-                    ui.colored_label(theme.0.status.warn, warning);
-                    ui.add_space(8.0);
-                }
-
-                // Enter-to-submit (#848): a field that just lost focus to the
-                // Enter key reads as "I'm done typing - go". Which field
-                // decides what it presses (#1969): see `guest::enter_presses`.
-                let enter_on = |resp: &egui::Response| {
-                    resp.lost_focus() && resp.ctx.input(|i| i.key_pressed(egui::Key::Enter))
-                };
-                let mut enter_in_destination = false;
-                let mut enter_in_advanced = false;
-
-                ui.label(egui::RichText::new("Destination").strong());
-                // A stable id (#1971): the field's auto id counts the widgets
-                // drawn above it, and the guest's return note above comes
-                // and goes with the field's own text - so the first edit that
-                // hid it moved the field to a new id, and egui dropped its
-                // focus mid-word. Nothing above the Advanced fields changes
-                // while one of them has focus, so they keep their auto ids.
-                let dest_resp = crate::ui::affordances::text_edit(
-                    ui,
-                    egui::TextEdit::singleline(&mut form.target_did)
-                        .id_salt("login-destination")
-                        .hint_text("@friend.bsky.social - blank for your own world")
-                        .desired_width(f32::INFINITY),
-                );
-                enter_in_destination |= enter_on(&dest_resp);
-                if !latch.focused {
-                    dest_resp.request_focus();
-                    latch.focused = true;
-                }
-                if latch.error_focus == Some(ErrorField::Destination) {
-                    dest_resp.request_focus();
-                    latch.error_focus = None;
-                }
-
-                // The PDS / relay endpoints are operator plumbing nobody
-                // should touch on a first login - folded away so the first
-                // screen doesn't lead with a bare IP that reads as sketchy.
-                // Opened by default when the boot params brought an
-                // override with them (#1227 f294) - `default_open`, not
-                // `open`, so the user can still fold it away once they have
-                // read it. Nothing about a plain login changes.
-                //
-                // Forced open for the one frame after an error about a
-                // field inside it (#1234 f14): `.open(Some(true))` only
-                // while `error_focus` names one, so egui's remembered state
-                // takes over from the next frame and the fold stays
-                // collapsible.
-                let force_advanced = latch.error_focus.is_some_and(ErrorField::is_advanced);
-                egui::CollapsingHeader::new("Advanced")
-                    .default_open(overrides.is_some())
-                    .open(force_advanced.then_some(true))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            // "Account server", not "ATProto PDS" (#1229
-                            // f1): the label is the only thing telling a
-                            // non-Bluesky user that this row is what their
-                            // sign-in depends on, and a protocol acronym
-                            // told them nothing.
-                            ui.label("Account server:");
-                            let pds = ui.text_edit_singleline(&mut form.pds).on_hover_text(
-                                "Where your ATProto account lives - bsky.social for a Bluesky account, or your own host.",
-                            );
-                            if latch.error_focus == Some(ErrorField::Pds) {
-                                pds.request_focus();
-                                latch.error_focus = None;
-                            }
-                            enter_in_advanced |= enter_on(&pds);
-                        });
-                        ui.horizontal(|ui| {
-                            ui.label("P2P Relay Host:");
-                            let relay = ui.text_edit_singleline(&mut form.relay_host);
-                            if latch.error_focus == Some(ErrorField::Relay) {
-                                relay.request_focus();
-                                latch.error_focus = None;
-                            }
-                            enter_in_advanced |= enter_on(&relay);
-                        });
-                    });
-
-                ui.add_space(8.0);
-
-                // The door (#1969). While the field still names the world a
-                // link chose, the card leads with visiting it - one click,
-                // and the stranger the link was sent to is in (owner decision
-                // 3); signing in is the second button. Otherwise the sign-in
-                // leads, and "Visit without signing in" stands beside it,
-                // going wherever the field says. A link that names an
-                // account server or a relay leads with the sign-in, which
-                // is the only thing that reads them.
-                let link_name = matches!(plan, crate::boot_params::EntryPlan::Confirm)
-                    .then_some(boot_did)
-                    .flatten()
-                    .filter(|did| guest::same_destination(&form.target_did, did))
-                    .and(destination_name.as_deref());
-                let link_signs_in = boot
-                    .as_deref()
-                    .is_some_and(|b| b.pds.is_some() || b.relay.is_some());
-                let (_, buttons) = guest::link_card(owner_check, link_name, link_signs_in);
-                let door = guest::door(&form.target_did, sign_in_in_flight);
-                let enter = guest::enter_presses(
-                    buttons[0].0,
-                    enter_in_destination,
-                    enter_in_advanced,
-                );
-
-                let mut begin_now = false;
-                let mut visit_now = false;
-                if idle {
-                    // The primary call to action - full card width, oversized,
-                    // and filled with the identity accent (#855, teal - was a
-                    // one-off green) so it reads as *the* thing to do on the
-                    // login screen rather than a peer of the text fields - and
-                    // the second choice under it. Enter-to-submit (#848)
-                    // presses the primary from Destination, and the sign-in
-                    // from an Advanced field (`guest::enter_presses`).
-                    let (sign_in, visit) = card_buttons_ui(ui, &buttons, enter, &theme.0);
-                    begin_now |= sign_in;
-                    visit_now |= visit;
-                    // Auto-submit, now only where a human at this machine
-                    // typed the destination themselves and has not already
-                    // spent it (`entry_plan`): `--did` signs in, `--did
-                    // --guest` visits. A link never gets here. Still latched
-                    // on `latch.autosubmitted` so we never double-fire if the
-                    // form re-renders before the task spawns.
-                    match plan {
-                        crate::boot_params::EntryPlan::Auto => {
-                            begin_now = true;
-                            latch.autosubmitted = true;
-                        }
-                        crate::boot_params::EntryPlan::AutoGuest => {
-                            visit_now = true;
-                            latch.autosubmitted = true;
-                        }
-                        crate::boot_params::EntryPlan::Idle
-                        | crate::boot_params::EntryPlan::Confirm => {}
-                    }
-                } else if visiting || handing_over {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(guest::CHECKING_LINE);
-                    });
-                    // No Cancel once the visit is handing over: it has
-                    // started, and the screen is going.
-                    if visiting && ui.button("Cancel").clicked() {
-                        // Dropping the task stops it on native; on the web
-                        // the requests behind it run to their end anyway.
-                        // Discarding is still safe: the answer has nowhere
-                        // to land, because only the poll of a live task
-                        // starts a visit, and this one is despawned.
-                        for e in card.guest_tasks.iter() {
-                            commands.entity(e).despawn();
-                        }
-                        commands.insert_resource(LoginError(None));
-                    }
-                } else if completing {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label("Completing authentication…");
-                    });
-                    // Escape hatch for a hung exchange (#848). The
-                    // authorization code is single-use, so a cancelled
-                    // exchange can't be resumed - the user just starts a
-                    // fresh login, which is exactly what the form offers.
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() {
-                        for e in complete_tasks.iter() {
-                            commands.entity(e).despawn();
-                        }
-                        // Ended on purpose: nothing for a later load to
-                        // explain (#1719).
-                        crate::oauth::end_sign_in_exchange();
-                        commands.insert_resource(LoginError(None));
-                    }
-                } else if redirecting {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label("Contacting your data server…");
-                    });
-                    if ui.button("Cancel").clicked() {
-                        // Dropping the task aborts the discovery round-trip.
-                        for e in begin_tasks.iter() {
-                            commands.entity(e).despawn();
-                        }
-                        commands.insert_resource(LoginError(None));
-                    }
-                } else {
-                    // `waiting` - the target-specific stretch.
-                    #[cfg(not(target_arch = "wasm32"))]
-                    {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label("Complete the login in your browser…");
-                        });
-                        // The other half of #1234 f7. Cancel-then-Enter
-                        // leaves an older consent tab open, and approving
-                        // it is refused - correctly - by a listener bound
-                        // to a newer `state`. The browser now says so; this
-                        // is the same fact on the surface that is still
-                        // spinning, so the two agree.
-                        ui.label(
-                            egui::RichText::new(
-                                "More than one login tab open? Finish in the newest one.",
-                            )
-                            .small()
-                            .color(theme.0.text_weak),
-                        );
-                        ui.add_space(4.0);
-                        ui.horizontal(|ui| {
-                            if ui.button("Cancel").clicked() {
-                                // Shut the loopback listener down promptly
-                                // (frees the port for the next attempt) and
-                                // drop the rest of the attempt's resources.
-                                if let Some(server) = native.server.as_mut()
-                                    && let Some(mut handle) = server.0.take()
-                                {
-                                    handle.shutdown();
-                                }
-                                commands.remove_resource::<oauth::NativeCallbackReceiver>();
-                                commands.remove_resource::<oauth::NativeCallbackServerRes>();
-                                commands.remove_resource::<oauth::NativePendingAuthRes>();
-                                commands.remove_resource::<oauth::NativeAuthUrl>();
-                                commands.insert_resource(LoginError(None));
-                            }
-                            if let Some(url) = native.auth_url.as_deref()
-                                && ui
-                                    .button("Copy login URL")
-                                    .on_hover_text(
-                                        "Paste into any browser on this machine \
-                                     to finish signing in",
-                                    )
-                                    .clicked()
-                            {
-                                // Through the queue, not `ctx.copy_text`
-                                // (#1234 f8). This button is the documented
-                                // fallback for "Couldn't open your browser
-                                // automatically" - the one moment on this
-                                // screen where the user is already in a
-                                // failure path - and it reported nothing at
-                                // all, success or failure. `ClipboardQueue`
-                                // owns both outcomes; `drain_clipboard_outcomes`
-                                // and `toast_ui` now run in the Login chain
-                                // too, so the answer is on screen.
-                                card.clipboard
-                                    .copy(&url.0, "Login URL copied - paste it into a browser");
-                            }
-                        });
-                    }
-                    #[cfg(target_arch = "wasm32")]
-                    {
-                        // Say who, and where (#1229 f10). The blob's handle
-                        // was in hand - this very path logs it - while the
-                        // card asked an identity question without the
-                        // identity, which on a shared laptop is answerable
-                        // only from inside somebody else's world.
-                        let handle = wasm
-                            .identity
-                            .as_deref()
-                            .map(|i| i.handle.clone())
-                            .unwrap_or_default();
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label(entry::resuming_line(&handle));
-                        });
-                        if let Some(target) = wasm
-                            .identity
-                            .as_deref()
-                            .and_then(|i| entry::resume_destination(&i.did, &i.target_did))
+                        // Shut the loopback listener down promptly
+                        // (frees the port for the next attempt) and
+                        // drop the rest of the attempt's resources.
+                        if let Some(server) = native.server.as_mut()
+                            && let Some(mut handle) = server.0.take()
                         {
-                            ui.label(
-                                egui::RichText::new(entry::destination_line(
-                                    &card.label.name(&target),
-                                    card.label.is_resolving(&target),
-                                ))
-                                .small()
-                                .color(theme.0.text_weak),
-                            );
+                            handle.shutdown();
                         }
-                        ui.add_space(4.0);
-                        if ui.button(entry::not_you_label(&handle)).clicked() {
-                            // Cancel the in-flight resume (dropping the task
-                            // aborts it), forget the persisted session, and
-                            // fall back to the idle form. Latch autosubmit
-                            // off so a boot `did=` link doesn't immediately
-                            // re-fire a login the user just backed out of.
-                            oauth::wasm::clear_persisted();
-                            for e in wasm.resume_tasks.iter() {
-                                commands.entity(e).despawn();
-                            }
-                            latch.autosubmitted = true;
-                            latch.persisted = Some(false);
-                            // The saved session is gone, so its destination
-                            // must stop out-ranking the boot params in
-                            // `resolve_boot_destination` (#1229 f10).
-                            commands.remove_resource::<entry::ResumeIdentity>();
-                            commands.insert_resource(LoginError(None));
-                        }
+                        commands.remove_resource::<oauth::NativeCallbackReceiver>();
+                        commands.remove_resource::<oauth::NativeCallbackServerRes>();
+                        commands.remove_resource::<oauth::NativePendingAuthRes>();
+                        commands.remove_resource::<oauth::NativeAuthUrl>();
+                        commands.insert_resource(LoginError(None));
                     }
-                }
-                // The door stays in view while a sign-in runs, shut, saying
-                // why (#1969): a web resume landing during a visit would
-                // install its account over the visit, and so would any other
-                // sign-in.
-                if sign_in_in_flight
-                    && let Some((_, label)) = buttons
-                        .iter()
-                        .find(|(action, _)| *action == guest::CardAction::Visit)
-                {
-                    ui.add_space(4.0);
-                    door_button(
-                        ui,
-                        label,
-                        false,
-                        guest::door_greyed(sign_in_in_flight),
-                        &theme.0,
-                    );
-                }
-                // A visit without signing in (#1969): the door's own answer
-                // decides, and a press it refused - a click, Enter, or the
-                // shell's `--guest` - puts the reason on the card's error
-                // line. No relay host is set: a guest has none.
-                if visit_now {
-                    match door.clone() {
-                        Err(reason) => {
-                            commands.insert_resource(LoginError(Some(reason.to_string())));
-                        }
-                        Ok(destination) => {
-                            commands.insert_resource(LoginError(None));
-                            // From a guest's sign-in card, a visit to the
-                            // same world goes back to the same spot (#1971).
-                            let (pos, yaw) = guest::entry_pose(
-                                boot.as_deref(),
-                                card.guest_sign_in.as_deref(),
-                                &form.target_did,
-                            );
-                            info!("Guest visit: checking destination={destination:?}");
-                            guest::spawn_guest_begin_task(&mut commands, destination, pos, yaw);
-                        }
-                    }
-                }
-                // Validate at the form (#848) so a blank relay or typo'd
-                // destination fails right here with a readable message,
-                // instead of minutes later deep in the pipeline.
-                if begin_now {
-                    match validation::validate_form(&form.pds, &form.relay_host, &form.target_did) {
-                        Err(msg) => {
-                            commands.insert_resource(LoginError(Some(msg)));
-                        }
-                        Ok(validated) => {
-                            commands.insert_resource(LoginError(None));
-                            // Reflect the normalisation (scheme prepended,
-                            // stray scheme stripped) back into the form so
-                            // what runs is what the user sees.
-                            form.pds = validated.pds_url.clone();
-                            form.relay_host = validated.relay_host.clone();
-                            // The spot a guest signs in from, or the
-                            // link's - each while the field still names its
-                            // world (#1971).
-                            let (entry_pos, entry_yaw) = guest::entry_pose(
-                                boot.as_deref(),
-                                card.guest_sign_in.as_deref(),
-                                &form.target_did,
-                            );
-                            info!(
-                                "OAuth begin: pds={} relay={} destination={:?}",
-                                validated.pds_url, validated.relay_host, validated.destination
-                            );
-                            commands.insert_resource(RelayHost(validated.relay_host.clone()));
-
-                            let client = oauth_client.0.clone();
-                            let pool = bevy::tasks::IoTaskPool::get();
-                            let task = pool.spawn(async move {
-                                let validation::ValidatedForm {
-                                    pds_url,
-                                    relay_host,
-                                    destination,
-                                } = validated;
-                                let fut = async move {
-                                    let target_did = match destination {
-                                        validation::Destination::Home => String::new(),
-                                        validation::Destination::Did(did) => did,
-                                        // An @handle destination resolves to a
-                                        // DID up front - a typo fails in one
-                                        // round-trip with a spelling hint,
-                                        // instead of burning the post-login
-                                        // record-fetch retry budget.
-                                        validation::Destination::Handle(handle) => {
-                                            let http = crate::config::http::default_client();
-                                            crate::pds::resolve_handle(&http, &handle).await?
-                                        }
-                                    };
-                                    let (auth_url, mut pending) = oauth::begin_authorization(
-                                        &client,
-                                        &pds_url,
-                                        &relay_host,
-                                        &target_did,
-                                    )
-                                    .await?;
-                                    // Carry the spawn pose across the OAuth
-                                    // redirect - the AS strips our query params, so
-                                    // this is the only path that survives.
-                                    pending.target_pos = entry_pos;
-                                    pending.target_yaw_deg = entry_yaw;
-                                    Ok::<_, String>((auth_url, pending))
-                                };
-                                crate::config::http::run_or(
-                                    fut,
-                                    Err(crate::config::http::timed_out("authorization request")),
-                                )
-                                .await
-                            });
-                            commands.spawn(BeginAuthTask(task));
-                        }
-                    }
-                }
-
-                if let Some(err) = &login_error.0 {
-                    let (friendly, details) = errors::friendly_login_error(err);
-                    ui.colored_label(crate::ui::theme::current(ui.ctx()).status.error, friendly);
-                    if let Some(raw) = details {
-                        ui.collapsing("Details", |ui| {
-                            // Body, not `.small()` (#1259 f243): this is
-                            // the raw error chain, opened by somebody who
-                            // is already stuck and about to paste it
-                            // somewhere. It was the smallest type on the
-                            // screen.
-                            ui.label(raw);
-                        });
-                    }
-                    // The cheap retry the copy has always promised (#1228
-                    // f6). A relay outage is the likeliest transient failure
-                    // on this screen, and until now "try again" meant the
-                    // whole OAuth dance - consent page, wasm bundle reload -
-                    // to reach the same call. With the saved session still in
-                    // hand, re-arming the one-shot re-runs just the resume.
-                    // Only while idle (#1969): a Retry during a preflight
-                    // would start a resume that lands over the visit.
-                    #[cfg(target_arch = "wasm32")]
-                    if idle && errors::resume_retry_offered(err, has_persisted) {
-                        ui.add_space(4.0);
-                        if ui
-                            .button("Retry")
+                    if let Some(url) = native.auth_url.as_deref()
+                        && ui
+                            .button("Copy login URL")
                             .on_hover_text(
-                                "Try your saved session again - no need to sign in from scratch",
+                                "Paste into any browser on this machine \
+                             to finish signing in",
                             )
                             .clicked()
-                        {
-                            wasm.latch.rearm();
-                            commands.insert_resource(LoginError(None));
-                        }
-                    }
-                }
-
-                // The door's worlds to visit (#1984): where the plain form
-                // offers "Visit without signing in", greyed by that button's
-                // rule. Below the buttons and the error line, so its arrival -
-                // the frame the labels' read answers - moves none of the
-                // form's buttons under the pointer. The card asks for the
-                // read here; `worlds::start_door_worlds_read` makes it, once
-                // per showing, and nothing is drawn until it has answered.
-                let offers_plain_door = buttons.iter().any(|(action, label)| {
-                    *action == guest::CardAction::Visit && label == guest::VISIT_WITHOUT_SIGNING_IN
-                });
-                // Not while a page load's own sign-in runs on the web - the
-                // silent resume of a saved session (`waiting`) or the return
-                // from the authorization server (`completing`): nobody chose
-                // the door there, and the list would flash in greyed under
-                // "Resuming as…" and ask the AppView on every signed-in
-                // reload. A sign-in this card started keeps it greyed, as it
-                // keeps the door.
-                let page_load_sign_in = cfg!(target_arch = "wasm32") && (waiting || completing);
-                let section = if page_load_sign_in {
-                    worlds::WorldsSection::Hidden
-                } else {
-                    worlds::worlds_section(link_card, offers_plain_door, idle, sign_in_in_flight)
-                };
-                if section != worlds::WorldsSection::Hidden {
-                    if !card.worlds.wanted() {
-                        card.worlds.want();
-                    }
-                    let greyed = match section {
-                        worlds::WorldsSection::Greyed(reason) => Some(reason),
-                        worlds::WorldsSection::Open | worlds::WorldsSection::Hidden => None,
-                    };
-                    // Its share of the screen, and never past the room the
-                    // card's foot needs above the screen's bottom edge.
-                    let cap = screen.height() * cfg::WORLDS_MAX_HEIGHT_FRAC;
-                    let lowest =
-                        screen.bottom() - cfg::EDGE_PAD - cfg::WORLDS_FOOTER_RESERVE - slide;
-                    if let Some(did) =
-                        worlds_ui(ui, card.worlds.shown(), greyed, cap, lowest, &theme.0)
                     {
-                        match worlds::world_press(did, sign_in_in_flight) {
-                            Err(reason) => {
-                                commands.insert_resource(LoginError(Some(reason.to_string())));
-                            }
-                            Ok(destination) => {
-                                commands.insert_resource(LoginError(None));
-                                info!("Guest visit from the door's worlds: checking {did}");
-                                // The world's own arrival: no pose.
-                                guest::spawn_guest_begin_task(
-                                    &mut commands,
-                                    destination,
-                                    None,
-                                    None,
-                                );
-                            }
-                        }
-                    }
-                }
-
-                // A visitor without an ATProto account needs a path (#848);
-                // account creation lives with Bluesky, not us.
-                ui.add_space(8.0);
-                ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    ui.label("New here?");
-                    if ui.link("Create a free Bluesky account").clicked() {
-                        crate::ui::affordances::open_url_in_browser(crate::config::login::SIGNUP_URL);
+                        // Through the queue, not `ctx.copy_text`
+                        // (#1234 f8). This button is the documented
+                        // fallback for "Couldn't open your browser
+                        // automatically" - the one moment on this
+                        // screen where the user is already in a
+                        // failure path - and it reported nothing at
+                        // all, success or failure. `ClipboardQueue`
+                        // owns both outcomes; `drain_clipboard_outcomes`
+                        // and `toast_ui` now run in the Login chain
+                        // too, so the answer is on screen.
+                        card.clipboard
+                            .copy(&url.0, "Login URL copied - paste it into a browser");
                     }
                 });
-
-                // The theme picker, on the one screen that had none (#1276
-                // f39). High contrast exists "for low-vision use and harsh
-                // ambient light" and lived only inside a window gated on
-                // `AppState::InGame` - so the single journey a low-vision
-                // user has to complete before anything else was the one
-                // journey where it could not be turned on.
-                //
-                // Three labels here rather than registering the whole
-                // Settings window for `AppState::Login`, which was the
-                // finding's first suggestion. Settings is nine sections and
-                // most of them are wrong before sign-in: `muted_people_section`
-                // reads `MutedDids`, and `prefs::follow_session_prefs`
-                // installs that at the moment a session appears - so a
-                // pre-login list is nobody's, and an edit to it would land
-                // under whichever account signed in next. That is #1223
-                // f292's defect, reintroduced by a registration line.
-                // Settings is also a `WindowChrome`-placed window, and the
-                // login screen deliberately draws no toolbar and no windows
-                // at all: it is two frameless `Area`s centred as a pair.
-                //
-                // Interface SIZE needs nothing here - `theme::sync_ui_scale`
-                // runs unconditionally in `Update`, so Ctrl+plus and
-                // Ctrl+minus already work on this screen and are already
-                // persisted.
-                //
-                // Both are the LOGIN SCREEN's pair since #1407, not any
-                // account's: nobody is signed in here, so the pick lands in
-                // the live `LocalSettings`, and
-                // `prefs::mirror_login_screen_settings` carries it into the
-                // machine's `LoginScreenSettings`. An account's own pair
-                // replaces it at sign-in (a new account starts from it), and
-                // it comes back at logout.
-                //
-                // At the foot of the card and not in a corner of the screen
-                // on purpose: the card carries its own contrast guarantee
-                // over both backdrops (#1258 f237, #1283, #1284), the pair's
-                // geometry is computed from the live screen rect every frame,
-                // and a floating control would have to re-earn all of that
-                // over a live world backdrop.
-                ui.add_space(8.0);
-                ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(egui::RichText::new("Display:").color(theme.0.text_weak));
-                    // Guarded-dirty (#879): the widget gets the local.
-                    let mut pick = card.settings.theme;
-                    let mut picked = false;
-                    for pref in [
-                        crate::ui::theme::UserTheme::Dark,
-                        crate::ui::theme::UserTheme::Light,
-                        crate::ui::theme::UserTheme::HighContrast,
-                    ] {
-                        picked |= ui
-                            .selectable_value(&mut pick, pref, pref.label())
-                            .changed();
-                    }
-                    if picked {
-                        card.settings.theme = pick;
-                    }
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                // Say who, and where (#1229 f10). The blob's handle
+                // was in hand - this very path logs it - while the
+                // card asked an identity question without the
+                // identity, which on a shared laptop is answerable
+                // only from inside somebody else's world.
+                let handle = wasm
+                    .identity
+                    .as_deref()
+                    .map(|i| i.handle.clone())
+                    .unwrap_or_default();
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(entry::resuming_line(&handle));
                 });
-                ui.label(
-                    egui::RichText::new(
-                        "Applies immediately and is remembered on this device. \
-                         Once you are signed in, each account keeps its own \
-                         under Settings.",
-                    )
-                    .small()
-                    .color(theme.0.text_weak),
-                );
-            });
-        });
-
-    // Latest #Overlands posts from the configured Bluesky handle, in its
-    // own card beside the login card (underneath it when a narrow
-    // viewport stacks the pair). The render helper is action-driven so
-    // this system owns the side-effects (browser open, fetch retry).
-    let feed_pos = if stacked {
-        egui::pos2(
-            screen.center().x - feed_outer / 2.0,
-            login_resp.response.rect.bottom() + cfg::CARD_GUTTER,
-        )
-    } else {
-        egui::pos2(login_x + login_outer + cfg::CARD_GUTTER, cards_top)
-    };
-    egui::Area::new(egui::Id::new("login-feed-card"))
-        .fixed_pos(feed_pos)
-        .show(&ctx, |ui| {
-            card_frame(&theme.0).show(ui, |ui| {
-                ui.set_width(feed_w);
-                ui.label(
-                    egui::RichText::new(posts::feed_panel_title())
-                        .size(cfg::FEED_HEADING_TEXT_SIZE)
-                        .strong(),
-                );
-                ui.label(
-                    egui::RichText::new(posts::feed_panel_subtitle())
+                if let Some(target) = wasm
+                    .identity
+                    .as_deref()
+                    .and_then(|i| entry::resume_destination(&i.did, &i.target_did))
+                {
+                    ui.label(
+                        egui::RichText::new(entry::destination_line(
+                            &card.label.name(&target),
+                            card.label.is_resolving(&target),
+                        ))
                         .small()
-                        .color(theme.0.text_weak),
-                );
-                ui.add_space(6.0);
-                // Balanced-pair cap: never taller than the height
-                // budget, never past the bottom of a short viewport.
-                let avail_h =
-                    (screen.bottom() - cfg::EDGE_PAD - ui.next_widget_position().y).max(120.0);
-                let max_h = (screen.height() * cfg::FEED_MAX_HEIGHT_FRAC).min(avail_h);
-                egui::ScrollArea::vertical()
-                    .max_height(max_h)
-                    // Load-bearing inside an auto-sized `Area` (#898): the
-                    // area ui reports only a placeholder available height
-                    // (~64 px), and the scroll viewport is `min(available,
-                    // max_height)` floored by `min_scrolled_height` - so
-                    // without raising that floor to the real budget, the
-                    // feed collapses to a 64 px slit. Content shorter than
-                    // the budget still auto-shrinks.
-                    .min_scrolled_height(max_h)
-                    .show(ui, |ui| match posts::render_login_feed_panel(ui, &feed) {
-                        posts::LoginFeedAction::None => {}
-                        posts::LoginFeedAction::Retry => {
-                            posts::retry_fetch(&mut commands, &mut feed);
-                        }
-                        posts::LoginFeedAction::OpenUrl(url) => {
-                            crate::ui::affordances::open_url_in_browser(&url);
-                        }
+                        .color(theme.text_weak),
+                    );
+                }
+                ui.add_space(4.0);
+                if ui.button(entry::not_you_label(&handle)).clicked() {
+                    // Cancel the in-flight resume (dropping the task
+                    // aborts it), forget the persisted session, and
+                    // fall back to the idle form. Latch autosubmit
+                    // off so a boot `did=` link doesn't immediately
+                    // re-fire a login the user just backed out of.
+                    oauth::wasm::clear_persisted();
+                    for e in wasm.resume_tasks.iter() {
+                        commands.entity(e).despawn();
+                    }
+                    latch.autosubmitted = true;
+                    latch.persisted = Some(false);
+                    // The saved session is gone, so its destination
+                    // must stop out-ranking the boot params in
+                    // `resolve_boot_destination` (#1229 f10).
+                    commands.remove_resource::<entry::ResumeIdentity>();
+                    commands.insert_resource(LoginError(None));
+                }
+            }
+        }
+        // The door stays in view while a sign-in runs, shut, saying
+        // why (#1969): a web resume landing during a visit would
+        // install its account over the visit, and so would any other
+        // sign-in.
+        if sign_in_in_flight
+            && !worlds_lead
+            && let Some((_, label)) = buttons
+                .iter()
+                .find(|(action, _)| *action == guest::CardAction::Visit)
+        {
+            ui.add_space(4.0);
+            door_button(
+                ui,
+                label,
+                false,
+                guest::door_greyed(sign_in_in_flight),
+                &theme,
+            );
+        }
+        if let Some(err) = &login_error.0 {
+            let (friendly, details) = errors::friendly_login_error(err);
+            ui.colored_label(crate::ui::theme::current(ui.ctx()).status.error, friendly);
+            if let Some(raw) = details {
+                ui.collapsing("Details", |ui| {
+                    // Body, not `.small()` (#1259 f243): this is
+                    // the raw error chain, opened by somebody who
+                    // is already stuck and about to paste it
+                    // somewhere. It was the smallest type on the
+                    // screen.
+                    ui.label(raw);
+                });
+            }
+            // The cheap retry the copy has always promised (#1228
+            // f6). A relay outage is the likeliest transient failure
+            // on this screen, and until now "try again" meant the
+            // whole OAuth dance - consent page, wasm bundle reload -
+            // to reach the same call. With the saved session still in
+            // hand, re-arming the one-shot re-runs just the resume.
+            // Only while idle (#1969): a Retry during a preflight
+            // would start a resume that lands over the visit.
+            #[cfg(target_arch = "wasm32")]
+            if idle && errors::resume_retry_offered(err, has_persisted) {
+                ui.add_space(4.0);
+                if ui
+                    .button("Retry")
+                    .on_hover_text("Try your saved session again - no need to sign in from scratch")
+                    .clicked()
+                {
+                    wasm.latch.rearm();
+                    commands.insert_resource(LoginError(None));
+                }
+            }
+        }
+
+        let pressed = more_ui(
+            ui,
+            &mut form,
+            &mut latch,
+            worlds_lead,
+            idle,
+            overrides.is_some(),
+            &theme,
+        );
+        let primary = if worlds_lead && !form.target_did.trim().is_empty() {
+            // Beside the worlds the field's own button is the visit.
+            guest::CardAction::Visit
+        } else if worlds_lead {
+            guest::CardAction::SignIn
+        } else {
+            buttons[0].0
+        };
+        let enter = guest::enter_presses(
+            primary,
+            pressed.enter_in_destination,
+            pressed.enter_in_servers,
+        );
+        if idle {
+            begin_now |= pressed.sign_in || enter == Some(guest::CardAction::SignIn);
+            visit_now |= pressed.visit || enter == Some(guest::CardAction::Visit);
+        }
+        // A visit without signing in (#1969): the door's own answer
+        // decides, and a press it refused - a click, Enter, or the
+        // shell's `--guest` - puts the reason on the card's error
+        // line. No relay host is set: a guest has none.
+        if visit_now {
+            match guest::door(&form.target_did, sign_in_in_flight) {
+                Err(reason) => {
+                    commands.insert_resource(LoginError(Some(reason.to_string())));
+                }
+                Ok(destination) => {
+                    commands.insert_resource(LoginError(None));
+                    // From a guest's sign-in card, a visit to the
+                    // same world goes back to the same spot (#1971).
+                    let (pos, yaw) = guest::entry_pose(
+                        boot.as_deref(),
+                        card.guest_sign_in.as_deref(),
+                        &form.target_did,
+                    );
+                    info!("Guest visit: checking destination={destination:?}");
+                    guest::spawn_guest_begin_task(&mut commands, destination, pos, yaw);
+                }
+            }
+        }
+        // Validate at the form (#848) so a blank relay or typo'd
+        // destination fails right here with a readable message,
+        // instead of minutes later deep in the pipeline.
+        if begin_now {
+            match validation::validate_form(&form.pds, &form.relay_host, &form.target_did) {
+                Err(msg) => {
+                    commands.insert_resource(LoginError(Some(msg)));
+                }
+                Ok(validated) => {
+                    commands.insert_resource(LoginError(None));
+                    // Reflect the normalisation (scheme prepended,
+                    // stray scheme stripped) back into the form so
+                    // what runs is what the user sees.
+                    form.pds = validated.pds_url.clone();
+                    form.relay_host = validated.relay_host.clone();
+                    // The spot a guest signs in from, or the
+                    // link's - each while the field still names its
+                    // world (#1971).
+                    let (entry_pos, entry_yaw) = guest::entry_pose(
+                        boot.as_deref(),
+                        card.guest_sign_in.as_deref(),
+                        &form.target_did,
+                    );
+                    info!(
+                        "OAuth begin: pds={} relay={} destination={:?}",
+                        validated.pds_url, validated.relay_host, validated.destination
+                    );
+                    commands.insert_resource(RelayHost(validated.relay_host.clone()));
+
+                    let client = oauth_client.0.clone();
+                    let pool = bevy::tasks::IoTaskPool::get();
+                    let task = pool.spawn(async move {
+                        let validation::ValidatedForm {
+                            pds_url,
+                            relay_host,
+                            destination,
+                        } = validated;
+                        let fut = async move {
+                            let target_did = match destination {
+                                validation::Destination::Home => String::new(),
+                                validation::Destination::Did(did) => did,
+                                // An @handle destination resolves to a
+                                // DID up front - a typo fails in one
+                                // round-trip with a spelling hint,
+                                // instead of burning the post-login
+                                // record-fetch retry budget.
+                                validation::Destination::Handle(handle) => {
+                                    let http = crate::config::http::default_client();
+                                    crate::pds::resolve_handle(&http, &handle).await?
+                                }
+                            };
+                            let (auth_url, mut pending) = oauth::begin_authorization(
+                                &client,
+                                &pds_url,
+                                &relay_host,
+                                &target_did,
+                            )
+                            .await?;
+                            // Carry the spawn pose across the OAuth
+                            // redirect - the AS strips our query params, so
+                            // this is the only path that survives.
+                            pending.target_pos = entry_pos;
+                            pending.target_yaw_deg = entry_yaw;
+                            Ok::<_, String>((auth_url, pending))
+                        };
+                        crate::config::http::run_or(
+                            fut,
+                            Err(crate::config::http::timed_out("authorization request")),
+                        )
+                        .await
                     });
+                    commands.spawn(BeginAuthTask(task));
+                }
+            }
+        }
+        if shows_worlds && !worlds_lead {
+            ui.add_space(8.0);
+            ui.separator();
+            world_press =
+                door::worlds_grid(ui, card.worlds.list(), &mut card.pictures, greyed, &theme);
+        }
+        match world_press {
+            door::GridPress::None => {}
+            door::GridPress::Again => card.worlds.ask_again(),
+            door::GridPress::World(did) => match worlds::world_press(did, sign_in_in_flight) {
+                Err(reason) => {
+                    commands.insert_resource(LoginError(Some(reason.to_string())));
+                }
+                Ok(destination) => {
+                    commands.insert_resource(LoginError(None));
+                    info!("Guest visit from the door's worlds: checking {did}");
+                    // The world's own arrival: no pose.
+                    guest::spawn_guest_begin_task(&mut commands, destination, None, None);
+                }
+            },
+        }
+
+        ui.add_space(4.0);
+        ui.separator();
+        posts::news_line(ui, &feed, &theme);
+        // The foot: how it looks, a word to us, another view behind.
+        ui.horizontal_wrapped(|ui| {
+            // The theme picker, on the one screen that had none (#1276
+            // f39). High contrast exists "for low-vision use and harsh
+            // ambient light" and lived only inside a window gated on
+            // `AppState::InGame` - so the single journey a low-vision
+            // user has to complete before anything else was the one
+            // journey where it could not be turned on.
+            //
+            // Three labels here rather than registering the whole
+            // Settings window for `AppState::Login`, which was the
+            // finding's first suggestion. Settings is nine sections and
+            // most of them are wrong before sign-in: `muted_people_section`
+            // reads `MutedDids`, and `prefs::follow_session_prefs`
+            // installs that at the moment a session appears - so a
+            // pre-login list is nobody's, and an edit to it would land
+            // under whichever account signed in next. That is #1223
+            // f292's defect, reintroduced by a registration line.
+            // Settings is also a `WindowChrome`-placed window, and the
+            // login screen deliberately draws no toolbar and no windows
+            // at all: it is two frameless `Area`s centred as a pair.
+            //
+            // Interface SIZE needs nothing here - `theme::sync_ui_scale`
+            // runs unconditionally in `Update`, so Ctrl+plus and
+            // Ctrl+minus already work on this screen and are already
+            // persisted.
+            //
+            // Both are the LOGIN SCREEN's pair since #1407, not any
+            // account's: nobody is signed in here, so the pick lands in
+            // the live `LocalSettings`, and
+            // `prefs::mirror_login_screen_settings` carries it into the
+            // machine's `LoginScreenSettings`. An account's own pair
+            // replaces it at sign-in (a new account starts from it), and
+            // it comes back at logout.
+            //
+            // At the foot of the card and not in a corner of the screen
+            // on purpose: the card carries its own contrast guarantee
+            // over both backdrops (#1258 f237, #1283, #1284), the pair's
+            // geometry is computed from the live screen rect every frame,
+            // and a floating control would have to re-earn all of that
+            ui.label(egui::RichText::new("Display:").color(theme.text_weak))
+                .on_hover_text(
+                    "Applies immediately and is remembered on this device. \
+                     Once you are signed in, each account keeps its own \
+                     under Settings.",
+                );
+            // Guarded-dirty (#879): the widget gets the local.
+            let mut pick = card.settings.theme;
+            let mut picked = false;
+            for pref in [
+                crate::ui::theme::UserTheme::Dark,
+                crate::ui::theme::UserTheme::Light,
+                crate::ui::theme::UserTheme::HighContrast,
+            ] {
+                picked |= ui.selectable_value(&mut pick, pref, pref.label()).changed();
+            }
+            if picked {
+                card.settings.theme = pick;
+            }
+            // Feedback (#1291). The board is itself an ATProto app, so
+            // the account a visitor may sign in with is the one that
+            // can post there - which is why this is worth offering
+            // BEFORE they get in, and not only from the account menu.
+            crate::ui::affordances::external_link_button(
+                ui,
+                "Feedback",
+                crate::config::ui::FEEDBACK_URL,
+                "Report a bug, ask for a feature, or vote on \
+                 what other people have asked for",
+            );
+            // Backdrop control (#978): the land behind the card is a
+            // fresh random seed every visit; let a visitor roll again
+            // instead of reloading the page. Shown whenever a demo
+            // world is armed and disabled until it is on screen, which
+            // doubles as the progress cue the flat gradient does not
+            // give. `Extend`, never wrap (#1290).
+            if attract.is_some() {
+                let reroll = ui.add_enabled(
+                    world_backdrop_visible,
+                    egui::Button::new("Change the view").wrap_mode(egui::TextWrapMode::Extend),
+                );
+                let reroll = if world_backdrop_visible {
+                    reroll.on_hover_text("Grows another land behind this page")
+                } else {
+                    reroll.on_disabled_hover_text("Growing the land behind this page…")
+                };
+                if reroll.clicked() {
+                    commands.insert_resource(crate::attract::AttractReroll);
+                }
+            }
+        });
+    });
+}
+
+/// The sign-in screen's one column (#2077), the screen's height, that scrolls
+/// when it does not fit: the title at the top, `card` in its frame, `card_w`
+/// wide, at the foot, and between them whatever room there is, so the world
+/// behind is what a visitor sees first. The room is measured from the last
+/// frame's heights. It used to be four boxes, each placed by its own rule,
+/// and on a small window they lay on each other or were left out.
+fn door_column(
+    ctx: &egui::Context,
+    screen: egui::Rect,
+    card_w: f32,
+    theme: &crate::ui::theme::Theme,
+    card: impl FnOnce(&mut egui::Ui),
+) {
+    use crate::config::ui::login as cfg;
+    let kept = egui::Id::new("login-door-height");
+    let used: f32 = ctx.data(|d| d.get_temp(kept)).unwrap_or(screen.height());
+    let column = |ui: &mut egui::Ui| {
+        let spacing = ui.spacing().item_spacing;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.add_space(cfg::EDGE_PAD);
+        let hero = hero_ui(ui, theme);
+        ui.add_space((screen.height() - used).max(0.0) + cfg::CARD_GUTTER);
+        let panel = card_frame(theme).show(ui, |ui| {
+            ui.set_width(card_w);
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.spacing_mut().item_spacing = spacing;
+                card(ui);
             });
         });
+        ui.add_space(cfg::EDGE_PAD);
+        // Every height here but the room that is left over.
+        let now =
+            2.0 * cfg::EDGE_PAD + cfg::CARD_GUTTER + hero.height() + panel.response.rect.height();
+        if (now - used).abs() > 0.5 {
+            ctx.data_mut(|d| d.insert_temp(kept, now));
+            ctx.request_repaint();
+        }
+    };
+    egui::Area::new(egui::Id::new("login-door"))
+        .fixed_pos(screen.min)
+        .constrain(false)
+        .show(ctx, |ui| {
+            // A bar that stands there, not one that comes under the pointer:
+            // on a low window it is what says that there is more below.
+            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+            // The area itself is as wide as whatever it held last.
+            ui.set_width(screen.width());
+            egui::ScrollArea::vertical()
+                .id_salt("login-door-scroll")
+                .max_height(screen.height())
+                // Load-bearing inside an auto-sized `Area` (#898): the area
+                // reports only a placeholder height, and the scroll viewport
+                // would collapse to it without this floor.
+                .min_scrolled_height(screen.height())
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    // What the bar leaves, not the screen: wider content
+                    // would push the bar off the screen's edge.
+                    ui.set_width(ui.available_width());
+                    ui.vertical_centered(column);
+                    door::focus_ring(ui, theme);
+                });
+        });
+}
 
-    // The bottom-right stack: the backdrop control (#978) and the
-    // Feedback link (#1291), anchored away from the card pair because
-    // neither acts on the login.
-    //
-    // ONE area holding both, and the whole stack is unconditional. The
-    // re-roll chip used to own this corner and the area was gated on
-    // `attract.is_some()` - so hanging Feedback inside it would have made
-    // a permanent affordance disappear for anyone who turned "Live world
-    // backdrop" off in Settings. The backdrop control is what is
-    // conditional; the corner is not.
-    //
-    // Backdrop control: the demo world behind the login screen is a fresh
-    // random seed every visit, and it is the first thing the app ever
-    // shows of what it makes - so let a visitor roll again on demand
-    // instead of reloading the page to see a second one. Shown whenever a
-    // demo world is armed and disabled until it is actually on screen.
-    // `reroll_attract_scene` holds `AttractScene` across the swap so the
-    // chip itself never blinks out; the disabled stretch is the rebuild,
-    // and it doubles as the progress cue that the flat gradient alone
-    // doesn't give.
-    {
-        egui::Area::new(egui::Id::new("login-backdrop-reroll"))
-            .anchor(egui::Align2::RIGHT_BOTTOM, [-cfg::EDGE_PAD, -cfg::EDGE_PAD])
-            .show(&ctx, |ui| {
-                card_frame(&theme.0)
-                    .inner_margin(cfg::REROLL_INNER_MARGIN)
-                    .show(ui, |ui| {
-                        // Natural widths, NOT justified to the column
-                        // (#1290): "available width" inside an auto-sized
-                        // area is last pass's own measurement, so anything
-                        // that fills it is feeding a ratchet its own
-                        // output. Every button here is `Extend`, and the
-                        // area settles at the widest label's width.
-                        if attract.is_some() {
-                            // `Extend`, never wrap (#1290). An anchored,
-                            // auto-sized `Area` offers its content exactly
-                            // the width it measured last pass, so a
-                            // wrappable two-word chip sits on a knife edge:
-                            // the pass that switches palette offers a point
-                            // less than high contrast's wider control
-                            // stroke needs, the label wraps to "New / worl
-                            // / d", the area measures the wrapped width,
-                            // and it never recovers. A chip this short has
-                            // no business wrapping in either case.
-                            let reroll = ui.add_enabled(
-                                world_backdrop_visible,
-                                egui::Button::new("New world")
-                                    .wrap_mode(egui::TextWrapMode::Extend),
-                            );
-                            let reroll = if world_backdrop_visible {
-                                reroll
-                                    .on_hover_text("Seed a different world behind the login screen")
-                            } else {
-                                reroll.on_disabled_hover_text("Building the backdrop world…")
-                            };
-                            if reroll.clicked() {
-                                commands.insert_resource(crate::attract::AttractReroll);
-                            }
-                        }
-                        // Feedback (#1291), below the backdrop control by
-                        // the owner's call. The board is itself an ATProto
-                        // app, so the account a visitor is about to sign in
-                        // with is the one that can post there - which is
-                        // why this is worth offering BEFORE they get in,
-                        // and not only from the account menu.
-                        crate::ui::affordances::external_link_button(
-                            ui,
-                            "Feedback",
-                            crate::config::ui::FEEDBACK_URL,
-                            "Report a bug, ask for a feature, or vote on \
-                             what other people have asked for",
-                        );
-                    });
+/// The wordmark and the tagline on their own translucent frame: the frame's
+/// rect.
+///
+/// Mirrors the HTML loading screen's teal wordmark so loading → login reads
+/// as one continuous brand surface instead of a visual-language reset.
+///
+/// The hero carries its own contrast guarantee - a translucent panel of the
+/// theme's window fill - over BOTH backdrops (#1258 f237). It used to be
+/// chromeless over the flat gradient, on the reasoning that those were
+/// "colours the theme already vouches for"; the measurement said otherwise.
+/// In the light palette the wordmark in `theme.accent` sat at 2.08:1 over its
+/// own sky and the taglines at 3.12:1, both failing even the large-text
+/// threshold. Over the frame they are 4.6:1 and 5.7:1 - and this is the
+/// screen a user meets before they have a theme picker.
+fn hero_ui(ui: &mut egui::Ui, theme: &crate::ui::theme::Theme) -> egui::Rect {
+    use crate::config::ui::login as cfg;
+    egui::Frame::new()
+        .fill(theme.window_fill.gamma_multiply(HERO_FRAME_ALPHA))
+        .corner_radius(10.0)
+        .inner_margin(12.0)
+        .show(ui, |ui| {
+            // As wide as its words, not as the screen; the column's
+            // layout centres them.
+            ui.set_width(cfg::HERO_WIDTH.min(ui.available_width() - 2.0 * cfg::EDGE_PAD));
+            ui.label(
+                egui::RichText::new("SYMBIOS OVERLANDS")
+                    .size(cfg::WORDMARK_TEXT_SIZE.min(ui.available_width() / 11.0))
+                    .strong()
+                    .color(theme.accent),
+            );
+            // Two labels, not one wrapping label (#898): a wrap just
+            // before the final word orphaned "friends." on its own line,
+            // and each label centres itself. What they say (#1349): the
+            // promise, not the mechanism.
+            for line in [HERO_LINE_1, HERO_LINE_2] {
+                ui.label(
+                    // The strongest colour and not the weak one: a bright
+                    // land shows through this card.
+                    egui::RichText::new(line)
+                        .size(cfg::TAGLINE_TEXT_SIZE)
+                        .color(theme.text_strong),
+                );
+            }
+        })
+        .response
+        .rect
+}
+
+/// What was pressed in the "More" fold.
+#[derive(Default)]
+struct MorePress {
+    sign_in: bool,
+    visit: bool,
+    enter_in_destination: bool,
+    enter_in_servers: bool,
+}
+
+/// The "More" fold (#2077): a place to type whose world to go to, and the
+/// two servers a sign-in uses. All of it worked on the first screen's most
+/// prominent spot, and none of it means anything to somebody who has just
+/// arrived.
+///
+/// Opened by default when the boot params brought a server with them (#1227
+/// f294) - `default_open`, not `open`, so it can still be folded away once
+/// read - and forced open for the one frame after an error about a field in
+/// it (#1234 f14), so egui's remembered state takes over from the next frame.
+///
+/// `alone` draws the field's own two buttons: beside the worlds nothing else
+/// on the card reads the field, while a link's card has them already.
+fn more_ui(
+    ui: &mut egui::Ui,
+    form: &mut LoginFormState,
+    latch: &mut LoginUiLatch,
+    alone: bool,
+    idle: bool,
+    open: bool,
+    theme: &crate::ui::theme::Theme,
+) -> MorePress {
+    // Enter-to-submit (#848): a field that just lost focus to the Enter key
+    // reads as "I'm done typing - go". Which field decides what it presses
+    // (#1969): see `guest::enter_presses`.
+    let enter_on = |resp: &egui::Response| {
+        resp.lost_focus() && resp.ctx.input(|i| i.key_pressed(egui::Key::Enter))
+    };
+    let mut pressed = MorePress::default();
+    let force = latch.error_focus.is_some();
+    egui::CollapsingHeader::new("More")
+        .id_salt("login-more")
+        .default_open(open)
+        .open(force.then_some(true))
+        .show(ui, |ui| {
+            ui.set_max_width(crate::config::ui::login::CARD_WIDTH);
+            ui.label("Go to somebody's world:");
+            // A stable id (#1971): what stands above the field comes and goes
+            // with its own text, and an auto id would move with it and drop
+            // the focus mid-word.
+            let field = crate::ui::affordances::text_edit(
+                ui,
+                egui::TextEdit::singleline(&mut form.target_did)
+                    .id_salt("login-destination")
+                    .hint_text("@friend.bsky.social - blank for your own land")
+                    .desired_width(f32::INFINITY),
+            );
+            pressed.enter_in_destination = enter_on(&field);
+            if latch.error_focus == Some(ErrorField::Destination) {
+                field.request_focus();
+                latch.error_focus = None;
+            }
+            if alone && idle {
+                ui.horizontal_wrapped(|ui| {
+                    pressed.visit = ui.button(guest::VISIT_WITHOUT_SIGNING_IN).clicked();
+                    pressed.sign_in = ui.button("Sign in and go there").clicked();
+                });
+            }
+            ui.add_space(6.0);
+            // The account server is a login INPUT, not decoration (#1229
+            // f1): `begin_authorization` discovers the authorization server
+            // from the typed address rather than from the user's identity, so
+            // an account that does not live on bsky.social needs this field.
+            ui.label(
+                egui::RichText::new(
+                    "Any ATProto account can sign in. Not on bsky.social? \
+                     Put your account's server here.",
+                )
+                .small()
+                .color(theme.text_weak),
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Account server:");
+                let pds = ui.text_edit_singleline(&mut form.pds).on_hover_text(
+                    "Where your ATProto account lives - bsky.social for a Bluesky account, or your own host.",
+                );
+                if latch.error_focus == Some(ErrorField::Pds) {
+                    pds.request_focus();
+                    latch.error_focus = None;
+                }
+                pressed.enter_in_servers |= enter_on(&pds);
             });
-    }
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Meeting server:").on_hover_text(
+                    "The relay: it brings people in the same world together. \
+                     Only change it if somebody gave you another one.",
+                );
+                let relay = ui.text_edit_singleline(&mut form.relay_host);
+                if latch.error_focus == Some(ErrorField::Relay) {
+                    relay.request_focus();
+                    latch.error_focus = None;
+                }
+                pressed.enter_in_servers |= enter_on(&relay);
+            });
+        });
+    pressed
 }
 
 /// Opacity of the hero's frame over whichever backdrop is showing. Not
@@ -1548,12 +1516,12 @@ fn return_note(ui: &mut egui::Ui, note: &str, theme: &crate::ui::theme::Theme) {
 }
 
 /// The idle card's buttons, primary first (#1969, #1977), and which was
-/// pressed: a click, or Enter where [`guest::enter_presses`] sends it.
-/// `(sign in, visit)`.
+/// pressed: `(sign in, visit)`. With `focus` the primary takes the keyboard,
+/// so Enter presses it without a mouse (#848).
 fn card_buttons_ui(
     ui: &mut egui::Ui,
     buttons: &[(guest::CardAction, String)],
-    enter: Option<guest::CardAction>,
+    focus: bool,
     theme: &crate::ui::theme::Theme,
 ) -> (bool, bool) {
     let (mut sign_in, mut visit) = (false, false);
@@ -1565,13 +1533,16 @@ fn card_buttons_ui(
         // Each button under its action's own id (#1977): when a link card's
         // answer swaps "Visit ..." for "Sign in to enter" in the same slot, a
         // press begun on one cannot complete on the other.
-        let clicked = ui
+        let button = ui
             .push_id(action, |ui| match action {
-                guest::CardAction::SignIn => card_button(ui, label, primary, theme).clicked(),
-                guest::CardAction::Visit => door_button(ui, label, primary, None, theme).clicked(),
+                guest::CardAction::SignIn => card_button(ui, label, primary, theme),
+                guest::CardAction::Visit => door_button(ui, label, primary, None, theme),
             })
             .inner;
-        let pressed = clicked || enter == Some(*action);
+        if primary && focus {
+            button.request_focus();
+        }
+        let pressed = button.clicked();
         match action {
             guest::CardAction::SignIn => sign_in |= pressed,
             guest::CardAction::Visit => visit |= pressed,
@@ -1580,112 +1551,9 @@ fn card_buttons_ui(
     (sign_in, visit)
 }
 
-/// The door's worlds to visit (#1984), when any may be shown: the heading,
-/// the line saying who built them, and one full-width row per world - its
-/// name, "by @handle", and its line - in a scroll area held to `max_h`, so
-/// the card never runs off a short screen. Every row greyed, with `greyed`
-/// on its hover, while that is `Some`. The DID of the row pressed.
-fn worlds_ui(
-    ui: &mut egui::Ui,
-    shown: &[worlds::ShownWorld],
-    greyed: Option<&'static str>,
-    cap: f32,
-    lowest: f32,
-    theme: &crate::ui::theme::Theme,
-) -> Option<&'static str> {
-    use crate::config::ui::login as cfg;
-    if shown.is_empty() {
-        return None;
-    }
-    // Too little room for two rows, even with the card sliding into the gap
-    // under the title, and the section is not drawn at all: a short screen
-    // keeps the form, its foot and the title clear, as before the list.
-    let rows_room = lowest - ui.next_widget_position().y - cfg::WORLDS_HEAD_HEIGHT;
-    if rows_room < cfg::WORLDS_MIN_HEIGHT - cfg::WORLDS_OVERRUN {
-        return None;
-    }
-    let mut pressed = None;
-    ui.add_space(8.0);
-    ui.separator();
-    ui.label(egui::RichText::new(worlds::HEADING).strong());
-    ui.label(
-        egui::RichText::new(worlds::AGENT_LINE)
-            .small()
-            .color(theme.text_weak),
-    );
-    ui.add_space(4.0);
-    // At most `cap`, and ending no lower than `lowest`, measured where the
-    // list starts: below that the card's foot - the Display row above all -
-    // needs the room (#1984). Never fewer than two rows (the check above).
-    let max_h = cap
-        .min(lowest - ui.next_widget_position().y)
-        .max(cfg::WORLDS_MIN_HEIGHT);
-    egui::ScrollArea::vertical()
-        .id_salt("door-worlds")
-        .max_height(max_h)
-        // As the feed card's (#898): inside an auto-sized `Area` the offered
-        // height is a placeholder, so the floor is the real budget; a list
-        // shorter than it still shrinks to fit.
-        .min_scrolled_height(max_h)
-        .show(ui, |ui| {
-            // Justified and left-aligned: each row is the card's width, its
-            // text starting at the left edge.
-            ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
-                for world in shown {
-                    let mut job = egui::text::LayoutJob::default();
-                    let style = ui.style().clone();
-                    for (text, append) in [
-                        (
-                            egui::RichText::new(world.name)
-                                .strong()
-                                .color(theme.text_strong),
-                            "  ",
-                        ),
-                        (
-                            egui::RichText::new(world.by_line())
-                                .small()
-                                .color(theme.text_weak),
-                            "\n",
-                        ),
-                        (egui::RichText::new(world.line).small(), ""),
-                    ] {
-                        text.append_to(
-                            &mut job,
-                            &style,
-                            egui::FontSelection::Default,
-                            egui::Align::Min,
-                        );
-                        if !append.is_empty() {
-                            egui::RichText::new(append).small().append_to(
-                                &mut job,
-                                &style,
-                                egui::FontSelection::Default,
-                                egui::Align::Min,
-                            );
-                        }
-                    }
-                    let clicked = ui
-                        .push_id(("door-world", world.did), |ui| {
-                            ui.add_enabled_ui(greyed.is_none(), |ui| {
-                                ui.add(egui::Button::new(job).wrap())
-                            })
-                            .inner
-                            .on_disabled_hover_text(greyed.unwrap_or_default())
-                            .clicked()
-                        })
-                        .inner;
-                    if clicked {
-                        pressed = Some(world.did);
-                    }
-                    ui.add_space(2.0);
-                }
-            });
-        });
-    pressed
-}
-
 /// One of the card's two buttons (#1969): the primary oversized, full width
-/// and filled with the identity accent, the second plain and full width.
+/// and filled with the identity accent, the second plain and full width - the
+/// width of a link's card, also where the worlds make the card wider.
 fn card_button(
     ui: &mut egui::Ui,
     label: &str,
@@ -1693,9 +1561,10 @@ fn card_button(
     theme: &crate::ui::theme::Theme,
 ) -> egui::Response {
     use crate::config::ui::login as cfg;
+    let width = ui.available_width().min(cfg::CARD_WIDTH);
     if primary {
         ui.add_sized(
-            [ui.available_width(), cfg::ENTER_BUTTON_HEIGHT],
+            [width, cfg::ENTER_BUTTON_HEIGHT],
             egui::Button::new(
                 egui::RichText::new(label)
                     .size(cfg::ENTER_BUTTON_TEXT_SIZE)
@@ -1706,7 +1575,7 @@ fn card_button(
         )
     } else {
         ui.add_sized(
-            [ui.available_width(), cfg::SECONDARY_BUTTON_HEIGHT],
+            [width, cfg::SECONDARY_BUTTON_HEIGHT],
             egui::Button::new(label),
         )
     }
@@ -1891,8 +1760,8 @@ mod wasm_path_guards {
             .split_once("let link_key")
             .expect("login_ui keys the link's destination")
             .1
-            .split_once("guest::enter_presses(")
-            .expect("and then decides what Enter presses")
+            .split_once("let mut begin_now")
+            .expect("and then draws the card's buttons")
             .0;
         assert!(confirm.contains("card.label.link_name("), "{confirm}");
         assert!(!confirm.contains("card.label.name("), "{confirm}");
@@ -2043,7 +1912,7 @@ mod wasm_path_guards {
             .split_once("if take.clicked() {")
             .expect("the Continue button is wired in the card")
             .1
-            .split_once("\n                    }")
+            .split_once("\n            }\n")
             .expect("a brace-balanced arm")
             .0;
         assert!(
@@ -2100,7 +1969,7 @@ mod link_card_paint_tests {
         };
         let output = ctx.run_headless(input, |ui| {
             link_frame(ui, &lead, note, &theme);
-            card_buttons_ui(ui, &buttons, None, &theme);
+            card_buttons_ui(ui, &buttons, false, &theme);
         });
         fn texts_of(shape: &egui::Shape, out: &mut Vec<String>) {
             match shape {
@@ -2968,6 +2837,58 @@ mod guest_sign_in_card_tests {
             last
         }
 
+        /// Open "More" with the caret in the field, by the way an error
+        /// about the destination does it.
+        fn open_the_field(&mut self) {
+            let _ = self.settle();
+            self.world.resource_mut::<super::LoginUiLatch>().error_focus =
+                Some(super::ErrorField::Destination);
+            // The fold takes some frames to open.
+            for _ in 0..12 {
+                let _ = self.frame(Vec::new());
+            }
+        }
+
+        /// The buttons' labels and rectangles, in the order they stand.
+        fn button_rects(&mut self) -> Vec<(String, egui::Rect)> {
+            let _ = self.settle();
+            self.world.run_system(self.lookup).expect("the lookup runs");
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.screen)),
+                time: Some(f64::from(self.frame) / 60.0),
+                ..Default::default()
+            };
+            self.frame += 1;
+            let (world, card) = (&mut self.world, self.card);
+            let output = self.ctx.run_headless(input, |_| {
+                world.run_system(card).expect("the card draws");
+            });
+            let update = output
+                .platform_output
+                .accesskit_update
+                .expect("AccessKit is on");
+            update
+                .nodes
+                .iter()
+                .filter(|(_, node)| {
+                    // A link whose words can be marked is told to AccessKit
+                    // as a label that has a name; words alone have a value.
+                    matches!(
+                        node.role(),
+                        egui::accesskit::Role::Button | egui::accesskit::Role::Link
+                    ) || node.label().is_some_and(|label| !label.is_empty())
+                })
+                .filter_map(|(_, node)| {
+                    let b = node.bounds()?;
+                    let rect = egui::Rect::from_min_max(
+                        egui::pos2(b.x0 as f32, b.y0 as f32),
+                        egui::pos2(b.x1 as f32, b.y1 as f32),
+                    );
+                    Some((node.label().unwrap_or_default().to_string(), rect))
+                })
+                .collect()
+        }
+
         /// Whether anything was started: a sign-in, a visit's preflight.
         fn started(&mut self) -> bool {
             let mut begin = self
@@ -2994,6 +2915,7 @@ mod guest_sign_in_card_tests {
                 z: 3.0,
             }),
             yaw_deg: Some(45.0),
+            own_land: false,
             best_times: crate::play::best::BestTimes::default(),
         }
     }
@@ -3021,6 +2943,7 @@ mod guest_sign_in_card_tests {
     #[test]
     fn a_guests_sign_in_card_leads_with_the_sign_in_and_says_it_comes_back() {
         let mut card = Card::new(link_boot(), Some(here()));
+        card.open_the_field();
         let (painted, buttons) = card.settle();
         assert!(
             painted.iter().any(|t| t == HOST),
@@ -3042,9 +2965,9 @@ mod guest_sign_in_card_tests {
         assert_eq!(
             buttons
                 .iter()
-                .filter(|b| *b == "Enter the Overlands" || *b == "Visit without signing in")
+                .filter(|b| *b == guest::SIGN_IN_FOR_LAND || *b == guest::VISIT_WITHOUT_SIGNING_IN)
                 .collect::<Vec<_>>(),
-            ["Enter the Overlands", "Visit without signing in"]
+            [guest::SIGN_IN_FOR_LAND, guest::VISIT_WITHOUT_SIGNING_IN]
         );
         assert_ne!(card.looked_up(), LINK, "the link was looked up");
         assert_eq!(
@@ -3123,7 +3046,7 @@ mod guest_sign_in_card_tests {
     #[test]
     fn the_field_keeps_its_focus_while_the_note_comes_and_goes() {
         let mut card = Card::new(link_boot(), Some(here()));
-        let _ = card.settle();
+        card.open_the_field();
         let typed = |card: &mut Card, events: Vec<egui::Event>, want: &str, note: bool| {
             let _ = card.frame(events);
             let (painted, _) = card.frame(Vec::new());
@@ -3199,6 +3122,7 @@ mod guest_sign_in_card_tests {
         super::worlds::ShownWorld {
             name: "Test Meadow",
             line: "A meadow that exists only in this test.",
+            picture: "meadow.jpg",
             did: "did:attract:meadow",
             handle: "meadow-ai.bsky.social".into(),
         }
@@ -3236,97 +3160,71 @@ mod guest_sign_in_card_tests {
             .map(|world| super::worlds::ShownWorld {
                 name: world.name,
                 line: world.line,
+                picture: world.picture,
                 did: world.did,
                 handle: "someone-ai.bsky.social".into(),
             })
             .collect()
     }
 
-    /// **The worlds list keeps the card on the screen and off the title**
-    /// (#1984): with the whole roster listed, the list takes the room left
-    /// above the card's foot - which holds the Display row, the only way to
-    /// high contrast before signing in (#1276 f39) - and scrolls; it keeps
-    /// two rows on a laptop's short browser window, all seven on a tall
-    /// screen, and on a shorter screen still it is left out. Never does the
-    /// card run past the screen's edge or slide up over the title.
+    /// **Nothing is left out and nothing lies on anything, whatever the
+    /// screen** (#2077): the whole roster, the sign-in, "More", the news, the
+    /// Display row - the only way to high contrast before signing in (#1276
+    /// f39) - and Feedback are all there on a laptop's short window, a small
+    /// one and a phone held either way; every one lies inside the screen's
+    /// width, and no two lie on each other. What does not fit in the height
+    /// is scrolled to.
     #[test]
-    fn the_worlds_list_keeps_the_card_on_screen_and_off_the_title() {
-        for (w, h, least_rows) in [
-            (1366.0, 650.0, 2),
-            (1440.0, 760.0, 3),
-            (1600.0, 1000.0, 7),
-            (1280.0, 600.0, 0),
+    fn everything_is_on_every_screen_and_nothing_lies_on_anything() {
+        for (w, h) in [
+            (1600.0, 1000.0),
+            (1366.0, 650.0),
+            (1024.0, 640.0),
+            (844.0, 390.0),
+            (390.0, 844.0),
         ] {
             let mut card = Card::new(BootParams::default(), None);
             card.screen = egui::vec2(w, h);
             card.world
                 .insert_resource(super::worlds::DoorWorlds::settled(roster_worlds()));
-            let _ = card.settle();
-            let (painted, _) = card.frame(Vec::new());
-            let (_, buttons) = card.frame_with_nodes(Vec::new());
-            let rect = |id: &str| {
-                card.ctx
-                    .memory(|m| m.area_rect(egui::Id::new(id)))
-                    .expect("laid out")
-            };
-            let (login, hero) = (rect("login-card"), rect("login-hero"));
-            assert!(
-                login.bottom() <= h,
-                "{w}x{h}: the card ends at {:.0}",
-                login.bottom()
-            );
-            assert!(
-                login.top() >= hero.bottom(),
-                "{w}x{h}: the card ({:.0}) covers the title (to {:.0})",
-                login.top(),
-                hero.bottom()
-            );
-            assert!(
-                buttons
-                    .iter()
-                    .any(|(label, at, _)| label == "High contrast" && at.y < h),
-                "{w}x{h}: no Display row on the screen"
-            );
-            let display = buttons
-                .iter()
-                .find(|(label, _, _)| label == "High contrast")
-                .map(|(_, at, _)| at.y)
-                .expect("the Display row");
-            // A row is in view when its centre sits above the list's foot,
-            // which lies about 70 px above the Display row's centre: the
-            // separator and the "New here?" row come between.
-            let rows = buttons
-                .iter()
-                .filter(|(label, _, _)| label.contains(" by @"))
-                .collect::<Vec<_>>();
-            let in_view = rows
-                .iter()
-                .filter(|(_, at, _)| at.y < display - 68.0)
-                .count();
-            if least_rows == 0 {
-                assert!(rows.is_empty(), "{w}x{h}: {} rows drawn", rows.len());
+            let items = card.button_rects();
+            let has = |what: &str| items.iter().any(|(label, _)| label.contains(what));
+            for world in super::worlds::ROSTER {
+                assert!(has(world.name), "{w}x{h}: no {}", world.name);
+            }
+            for what in [
+                guest::SIGN_IN_FOR_LAND,
+                "More",
+                "on Bluesky",
+                "High contrast",
+                "Feedback",
+            ] {
+                assert!(has(what), "{w}x{h}: no {what:?} in {items:?}");
+            }
+            for (n, (label, rect)) in items.iter().enumerate() {
                 assert!(
-                    !painted.iter().any(|t| t == super::worlds::HEADING),
-                    "{w}x{h}: the heading drawn without its rows"
+                    rect.left() >= 0.0 && rect.right() <= w,
+                    "{w}x{h}: {label:?} runs off the side at {rect:?}"
                 );
-            } else {
-                assert!(
-                    in_view >= least_rows,
-                    "{w}x{h}: {in_view} rows in view, wanted {least_rows}"
-                );
+                for (other, its) in &items[n + 1..] {
+                    assert!(
+                        !rect.shrink(1.0).intersects(its.shrink(1.0)),
+                        "{w}x{h}: {label:?} at {rect:?} lies on {other:?} at {its:?}"
+                    );
+                }
             }
         }
     }
 
-    /// **The plain form lists the worlds to visit, below its buttons**
-    /// (#1984): the heading, the line saying who built them, and a row
-    /// naming the world, its owner's verified handle as "by @handle" and its
-    /// line - drawn under "Visit without signing in", so it moves neither
-    /// button. The card asks for the read the first frame it would show it.
+    /// **The door leads with the worlds** (#1984, #2077): the heading, the
+    /// line saying who built them, and a tile naming the world, its owner's
+    /// verified handle as "by @handle" and its line - above the sign-in.
+    /// The card asks for the read the first frame it would show it, and
+    /// names no world before the answer.
     #[test]
-    fn the_plain_form_lists_the_worlds_to_visit_below_its_buttons() {
+    fn the_door_leads_with_the_worlds_to_visit() {
         let mut unasked = Card::new(BootParams::default(), None);
-        let (painted, _) = unasked.settle();
+        let (painted, buttons) = unasked.settle();
         assert!(
             unasked
                 .world
@@ -3334,10 +3232,16 @@ mod guest_sign_in_card_tests {
                 .wanted(),
             "the plain form did not ask for the read"
         );
-        assert!(
-            !painted.iter().any(|t| t == super::worlds::HEADING),
-            "nothing is drawn before the read answers: {painted:?}"
-        );
+        for world in super::worlds::ROSTER {
+            assert!(
+                !painted
+                    .iter()
+                    .chain(&buttons)
+                    .any(|t| t.contains(world.name)),
+                "{} is named before the read answers: {painted:?}",
+                world.name
+            );
+        }
 
         let mut card = card_with_worlds(BootParams::default());
         let (painted, buttons) = card.settle();
@@ -3347,19 +3251,19 @@ mod guest_sign_in_card_tests {
         let row = buttons
             .iter()
             .position(|b| b.contains("Test Meadow"))
-            .unwrap_or_else(|| panic!("no row: {buttons:?}"));
+            .unwrap_or_else(|| panic!("no tile: {buttons:?}"));
         assert!(
             buttons[row].contains("by @meadow-ai.bsky.social"),
             "{buttons:?}"
         );
         assert!(buttons[row].contains("A meadow that exists only in this test."));
-        let door = buttons
+        let sign_in = buttons
             .iter()
-            .position(|b| b == "Visit without signing in")
-            .expect("the plain door");
-        assert!(door < row, "the list is not below the buttons: {buttons:?}");
+            .position(|b| b == guest::SIGN_IN_FOR_LAND)
+            .expect("the sign-in");
+        assert!(row < sign_in, "the worlds do not lead: {buttons:?}");
         assert!(
-            !world_row(&mut card).expect("the row").2,
+            !world_row(&mut card).expect("the tile").2,
             "greyed while idle"
         );
     }

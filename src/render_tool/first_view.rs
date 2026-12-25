@@ -368,6 +368,7 @@ pub(super) fn first_view(
             snap_to_terrain: true,
             avoid_water: true,
             avoid_water_clearance,
+            size,
             ..
         } = placement
         else {
@@ -378,7 +379,7 @@ pub(super) fn first_view(
             generator_ref,
             transform,
             true,
-            avoid_water_clearance.0,
+            avoid_water_clearance.0 * size.0,
         );
         if generator_ref == "landmark" {
             let top = record
@@ -390,7 +391,7 @@ pub(super) fn first_view(
                 })
                 .and_then(|g| drawn_top(&g))
                 .unwrap_or(0.0);
-            landmark = Some((stands, top, avoid_water_clearance.0));
+            landmark = Some((stands, top, avoid_water_clearance.0 * size.0));
         } else {
             structures.push(stands);
             // A building of the settlement's: a secondary, a hamlet's house,
@@ -864,17 +865,29 @@ const ASSET_FAILURES: [&str; 4] = [
 /// whose log says a shader or an asset failed to load is refused: the tool
 /// still writes a plausible picture without them (#1320).
 fn draw_frame(exe: &Path, seed: u64, out: &Path, pass: &[String]) -> Result<(), String> {
+    let mut args = [
+        "--world",
+        &seed.to_string(),
+        "--focus",
+        "arrival",
+        "--width",
+        &FRAME.0.to_string(),
+        "--height",
+        &FRAME.1.to_string(),
+        "--out",
+        &out.to_string_lossy(),
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    args.extend_from_slice(pass);
+    draw_by_self(exe, &args).map(|_| ())
+}
+
+/// One picture, drawn by this binary run with `args`: what it printed, or why
+/// there is no picture to trust.
+pub(super) fn draw_by_self(exe: &Path, args: &[String]) -> Result<String, String> {
     let output = std::process::Command::new(exe)
-        .args(["--world", &seed.to_string(), "--focus", "arrival"])
-        .args([
-            "--width",
-            &FRAME.0.to_string(),
-            "--height",
-            &FRAME.1.to_string(),
-        ])
-        .arg("--out")
-        .arg(out)
-        .args(pass)
+        .args(args)
         .output()
         .map_err(|e| format!("cannot run {}: {e}", exe.display()))?;
     let log = String::from_utf8_lossy(&output.stderr);
@@ -891,7 +904,7 @@ fn draw_frame(exe: &Path, seed: u64, out: &Path, pass: &[String]) -> Result<(), 
             log.lines().last().unwrap_or("")
         ));
     }
-    Ok(())
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 #[cfg(test)]

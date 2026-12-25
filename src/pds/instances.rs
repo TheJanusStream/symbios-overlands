@@ -572,6 +572,7 @@ pub fn detach_copy(
         avoid_water_clearance: Fp(footing.map_or(0.0, |footing| footing.radius())),
         seed: variant.seed,
         params: variant.params,
+        size: Default::default(),
     });
     Ok(record.placements.len() - 1)
 }
@@ -1169,6 +1170,7 @@ mod tests {
             avoid_water_clearance: Fp(0.0),
             seed: Some(9),
             params,
+            size: Default::default(),
         };
         assert_eq!(
             serde_json::to_string(&placed(GrammarParams::default())).unwrap(),

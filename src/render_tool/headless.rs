@@ -406,6 +406,8 @@ pub(super) struct RenderJob {
     /// subject centre. `None` keeps the default low orbit (see
     /// [`cam_offset`]).
     pub(super) elev: Option<f32>,
+    /// `--floor`: hide what is below the ground (#2081).
+    pub(super) floor: bool,
     /// The single-camera rig - every `--world` shot and every clip.
     pub(super) rig: CameraRig,
     /// Frames in the clip; 1 is a still.
@@ -913,6 +915,9 @@ pub(super) fn setup(
     if job.play.is_some() {
         spawn_ground(&mut commands, &mut meshes, &mut materials, PLAY_FLOOR);
     }
+    if job.floor {
+        spawn_blank_floor(&mut commands, &mut meshes, &mut materials);
+    }
     match &job.subject {
         Subject::Single(generator) => {
             spawn_sun(&mut commands, job.play.is_some());
@@ -1118,12 +1123,15 @@ fn spawn_room(
             Placement::Absolute {
                 generator_ref,
                 transform,
+                size,
                 ..
             } => {
                 let Some(generator) = record.generators.get(generator_ref) else {
                     continue;
                 };
-                let chassis = commands.spawn(to_transform(transform)).id();
+                let mut placed = to_transform(transform);
+                placed.scale *= size.0;
+                let chassis = commands.spawn(placed).id();
                 spawn_visual_tree(
                     commands,
                     chassis,
@@ -1255,6 +1263,29 @@ fn spawn_ground(
             // The real ground's sheen (#1467), so parts on this stand-in
             // compare with it as they do with a world's ground (#1732).
             reflectance: crate::config::terrain::splat::MATERIAL_REFLECTANCE,
+            ..default()
+        })),
+        Transform::default(),
+        GroundPlane,
+    ));
+}
+
+/// What `--floor`'s ground is lit to: the colour the studio's backdrop leaves
+/// the tone mapping with, so the floor cannot be told from the sky behind it.
+/// Measured, not derived: the backdrop is cleared to and never tone mapped.
+const BLANK_FLOOR: Color = Color::srgb(0.56, 0.62, 0.79);
+
+/// `--floor`: a ground nobody sees, in front of what is under it.
+fn spawn_blank_floor(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) {
+    commands.spawn((
+        Mesh3d(meshes.add(Plane3d::new(Vec3::Y, Vec2::splat(PLAY_FLOOR * 4.0)))),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: BLANK_FLOOR,
+            unlit: true,
             ..default()
         })),
         Transform::default(),
@@ -2825,6 +2856,7 @@ mod tests {
             out: String::new(),
             tile: (256, 256),
             elev: None,
+            floor: false,
             rig: CameraRig {
                 focus: Focus::Subject,
                 lift: 0.0,

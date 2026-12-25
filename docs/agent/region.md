@@ -1581,9 +1581,17 @@ Still worth knowing:
   fairy ring as two tuft generators and 11 placements - each placement snaps
   to its own ground, so the ring sits on a slope without burying its
   downhill side.
-- An absolute placement's `transform.scale` does NOTHING (#1454): put a
-  scale in the generator's own `transform` (its children inherit it), or in
-  a node inside it.
+- An absolute placement's `transform.scale` does NOTHING (#1454). Its size
+  is `size` (#2080), beside `transform`: one factor for the whole thing,
+  10000 as it was made and left out then, 500 to 200000 (0.05 to 20). `room
+  set /placements/N/size 15000` makes that ONE placement half as big again:
+  what it collides with, how far its doors swing and the ground it keeps
+  clear of water and scatters grow with it, and the item's other
+  placements stay as they are. To resize every placement of an item, or to
+  stretch one unevenly, put a scale in the generator's own `transform` (its
+  children inherit it), or in a node inside it. A lamp's reach, a
+  particle's size and a sound's reach stay in metres. A build older than
+  the field draws the thing as big as it was made.
 - **A generator nothing places still weighs**: a save keeps every
   generator, placed or not. Strike them out with ONE `room set /generators
   FILE`, FILE the pulled record's whole `generators` map without them (grep
