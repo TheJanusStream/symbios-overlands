@@ -170,67 +170,32 @@ impl MonumentSpot {
     }
 }
 
-/// How far ahead of a viewpoint's landing its monument stands (m, #1777):
-/// nearer than the gate, so the two step back from the view in turn.
-const MONUMENT_AHEAD: f32 = 3.0;
-
 impl MonumentSpot {
-    /// The monument at a seeded world's viewpoint (#1777): beside the view
-    /// on the side its gate is not ([`GatewaySpot::at_viewpoint`] with
-    /// `!gate_side`), a little ahead of the landing and nearer it than the
-    /// gate, outside the view's corridor, turned to face the landing.
-    pub fn at_viewpoint(
-        viewpoint: &super::Viewpoint,
-        monument_clearance: f32,
-        gate_side: bool,
-    ) -> Self {
-        let [tx, tz] = viewpoint.toward;
-        let right = if gate_side { [tz, -tx] } else { [-tz, tx] };
-        let aside = super::viewpoint::CORRIDOR_HALF + monument_clearance;
-        let [lx, lz] = viewpoint.landing;
-        let offset = [
-            lx + tx * MONUMENT_AHEAD + right[0] * aside,
-            lz + tz * MONUMENT_AHEAD + right[1] * aside,
-        ];
-        let yaw_rad = libm::atan2f(offset[0] - lx, offset[1] - lz);
-        Self { offset, yaw_rad }
+    /// The monument at a seeded world's viewpoint (#1777): where its layout
+    /// stands it (#2092, [`super::layout`]), turned to face the landing.
+    pub fn at_viewpoint(viewpoint: &super::Viewpoint) -> Self {
+        Self::facing_landing(viewpoint, viewpoint.stands.monument.0)
     }
 
-    /// The world's banner at a seeded world's viewpoint (#1783): on its
-    /// monument's side of the view, across it from the gate, [`BANNER_AHEAD`]
-    /// along it - past the monument, so the two read as a pair from the
-    /// landing - its footprint just outside the view's corridor, turned to
-    /// face the landing.
-    pub fn banner_at_viewpoint(
-        viewpoint: &super::Viewpoint,
-        banner_clearance: f32,
-        gate_side: bool,
-    ) -> Self {
-        let [tx, tz] = viewpoint.toward;
-        let right = if gate_side { [tz, -tx] } else { [-tz, tx] };
-        let aside = super::viewpoint::CORRIDOR_HALF + banner_clearance + BANNER_MARGIN;
+    /// The world's banner at a seeded world's viewpoint (#1783), likewise.
+    pub fn banner_at_viewpoint(viewpoint: &super::Viewpoint) -> Self {
+        Self::facing_landing(viewpoint, viewpoint.stands.banner.0)
+    }
+
+    fn facing_landing(viewpoint: &super::Viewpoint, offset: [f32; 2]) -> Self {
         let [lx, lz] = viewpoint.landing;
-        let offset = [
-            lx + tx * BANNER_AHEAD + right[0] * aside,
-            lz + tz * BANNER_AHEAD + right[1] * aside,
-        ];
         let yaw_rad = libm::atan2f(offset[0] - lx, offset[1] - lz);
         Self { offset, yaw_rad }
     }
 }
 
-/// How far ahead of a viewpoint's landing the world's banner stands (m,
-/// #1783): past the monument ([`MONUMENT_AHEAD`]).
-const BANNER_AHEAD: f32 = 10.0;
-
-/// The gap between the banner's footprint and the view's corridor (m).
-const BANNER_MARGIN: f32 = 0.5;
-
-/// Which side of a viewpoint's view its gate stands on (#1777): the
-/// monument's side bit ([`MonumentSpot::beside_gate`]) turned over, so a
-/// world whose monument stood on the left now has it there still.
-pub fn gate_side(did: &str) -> bool {
-    !side_bit(did)
+/// Which side of the way to the landmark the world of `room_seed` stands its
+/// gate on, where either will do (#1777, #2092): the right, seen from the
+/// landing, where `true`. The monument's side bit
+/// ([`MonumentSpot::beside_gate`]) turned over, read off the seed, which is
+/// that very hash of an owner's DID.
+pub fn gate_side(room_seed: u64) -> bool {
+    !bit(room_seed)
 }
 
 /// One stable bit from the DID - which side of the approach the monument
@@ -243,7 +208,11 @@ pub fn gate_side(did: &str) -> bool {
 ///
 /// [`fnv1a_64`]: crate::seeded_defaults::hash::fnv1a_64
 fn side_bit(did: &str) -> bool {
-    (crate::seeded_defaults::hash::fnv1a_64(did) >> 33) & 1 == 1
+    bit(crate::seeded_defaults::hash::fnv1a_64(did))
+}
+
+fn bit(seed: u64) -> bool {
+    (seed >> 33) & 1 == 1
 }
 
 #[cfg(test)]

@@ -386,6 +386,7 @@ pub(super) fn draw_environment_tab(
     ground: BuiltGround<'_>,
     player_pose: Option<PlayerPose>,
     dirty: &mut bool,
+    new_sound: &mut bool,
     audio_editor: &mut super::audio::AudioEditorState,
     assets: &mut super::assets::AssetPanel<'_>,
 ) {
@@ -617,6 +618,24 @@ pub(super) fn draw_environment_tab(
             );
         });
 
+    egui::CollapsingHeader::new("Beyond the edge")
+        .default_open(false)
+        .show(ui, |ui| {
+            let mut goes_on = !env.open_edge;
+            if ui
+                .checkbox(&mut goes_on, "Land or sea goes on behind the edge")
+                .on_hover_text(
+                    "Hills, dunes, a range or open water to look at, made to go with \
+                     your ground. Nobody can walk there. Without it your world ends \
+                     at its edge and hangs in the sky.",
+                )
+                .changed()
+            {
+                env.open_edge = !goes_on;
+                *dirty = true;
+            }
+        });
+
     egui::CollapsingHeader::new("Water (room-wide)")
         .default_open(false)
         .show(ui, |ui| {
@@ -691,6 +710,17 @@ pub(super) fn draw_environment_tab(
                 audio_editor,
                 assets,
             );
+            ui.add_space(6.0);
+            *new_sound = ui
+                .button("New sound for this world")
+                .on_hover_text(
+                    "Gives your world a new air, new birds, water and wind \
+                     around its arrival, and new work and music at its \
+                     buildings. What you made sound yourself stays as it is. \
+                     Press it again for others, or undo to have the old ones \
+                     back.",
+                )
+                .clicked();
         });
 }
 

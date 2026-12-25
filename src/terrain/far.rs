@@ -16,8 +16,9 @@
 //! shape, its ground layers and its water say what it is, and no field was
 //! added for it, so everybody in a world sees the same and every world
 //! saved before has one. A world of low relief - the hand-made ones are -
-//! gets low hills. A square of Berlin gets none: it ends at its edge by the
-//! owner's decision (#1636).
+//! gets low hills. A square of Berlin lies in what lies round the city, a
+//! plain of fields and woods. An owner who wants the edge and the empty sky
+//! has them by `Environment::open_edge` (#2106).
 //!
 //! **The seam.** The mesh starts on the real land's edge, at its heights
 //! and normals, and follows the edge outward, ever more blurred, before its
@@ -81,6 +82,8 @@ pub(crate) enum FarKind {
     Cones,
     /// Open sea with islands in it.
     Islands,
+    /// Fields and woods, nearly flat: round a square of Berlin.
+    Plain,
 }
 
 /// What the far land of a world is made from, all of it read from the
@@ -103,11 +106,11 @@ pub(crate) struct FarPlan {
 }
 
 impl FarPlan {
-    /// The far land of `record`; none round a square of Berlin.
+    /// The far land of `record`; none round a world that hangs in nothing.
     pub(crate) fn of(record: &RoomRecord) -> Option<Self> {
         use FarKind::*;
         use SovereignTextureConfig as T;
-        if record.geo_source.is_some() {
+        if record.environment.open_edge {
             return None;
         }
         let terrain = crate::pds::find_terrain_config(record)
@@ -123,7 +126,10 @@ impl FarPlan {
         let flooded = sea.map_or(0.0, |sea| sea / height);
         let mesa = terrain.generator_kind == SovereignGeneratorKind::VoronoiTerracing
             && terrain.voronoi_num_terraces >= 3;
+        // Berlin's heights are its own, whatever the terrain's fields say.
+        let square = record.geo_source.as_ref();
         let kind = match &terrain.material.layers[0] {
+            _ if square.is_some() => Plain,
             T::Ice(_) => Ice,
             T::Lava(_) => Cones,
             _ if flooded >= cfg::ISLANDS_FROM => Islands,
@@ -145,6 +151,7 @@ impl FarPlan {
             Ice => (2.4, 90.0, 140.0),
             Cones => (7.0, 280.0, 440.0),
             Islands => (4.4, 100.0, 270.0),
+            Plain => (0.0, cfg::PLAIN_RISE, cfg::PLAIN_RISE),
         };
         let rise = (height * per_metre).clamp(least, most);
         let top = height
@@ -162,9 +169,16 @@ impl FarPlan {
             T::Ground(_) => 0.4,
             _ => 0.0,
         };
+        let woods = match kind {
+            Plain if woods > 0.0 => cfg::PLAIN_WOODS,
+            _ => woods,
+        };
+        let place = square.map_or(0, |square| {
+            (square.min_e as u32).wrapping_mul(0x9E37_79B1) ^ square.min_n as u32
+        });
         Some(Self {
             kind,
-            seed: (terrain.seed ^ (terrain.seed >> 32)) as u32 ^ 0x5EA5_1DE5,
+            seed: (terrain.seed ^ (terrain.seed >> 32)) as u32 ^ 0x5EA5_1DE5 ^ place,
             rise,
             sea,
             top,
@@ -396,6 +410,14 @@ fn relief(plan: &FarPlan, i: usize, p: Vec2, dir: Vec2, out: f32, half: f32) -> 
             rise * (crest * crest * (3.0 - 2.0 * crest) * along * 0.85
                 + 0.2 * ridged(p / 520.0, s ^ 9))
                 * mix(0.5, 1.0, open)
+        }
+        FarKind::Plain => {
+            // Level fields, and far off a few wooded heights by themselves.
+            let swell = smoothstep(200.0, 1500.0, out) * fbm(p / 1100.0, s ^ 5) * 0.2;
+            let heights = smoothstep(1300.0, 2700.0, out)
+                * smoothstep(0.46, 0.74, fbm(p / 1300.0, s ^ 6))
+                * mix(0.35, 1.0, open);
+            swell.max(heights)
         }
         FarKind::Range => {
             let rise =
@@ -648,8 +670,15 @@ fn stitch(a: (usize, usize), b: (usize, usize), positions: &[Vec3], indices: &mu
 /// twice as high as the world's would be bare earth or snow all over. And
 /// its slopes are read steeper the further off they are: this mesh rounds a
 /// crag to a ramp, which would carry a lawn.
+///
+/// Berlin's ground goes by what stands on it and not by those rules; so the
+/// plain round it has its green, and bare fields in it.
 fn weights_at(plan: &FarPlan, edge: &Edge, mapper: &SplatMapper, p: Vec3, n: Vec3) -> [f32; 4] {
     let out = p.x.abs().max(p.z.abs()) - edge.half;
+    if plan.kind == FarKind::Plain {
+        let field = 0.85 * smoothstep(0.54, 0.60, noise(p.xz() / 520.0, plan.seed ^ 0x51));
+        return [1.0 - field, field, 0.0, 0.0];
+    }
     let own = smoothstep(150.0, 900.0, out);
     let low = plan.sea.unwrap_or(0.0).max(0.0);
     let share = ((p.y - low) / (plan.rise * 0.95)).clamp(0.0, 1.0);
@@ -808,10 +837,11 @@ fn lay_far_sea(
     materials: Option<ResMut<Assets<WaterMaterial>>>,
     mut laid: Local<Option<SeaKey>>,
 ) {
+    // Berlin's waters are its own bodies, and end with it.
     let sea = record
         .zip(heightmap)
         .zip(surfaces)
-        .filter(|((record, _), _)| record.0.geo_source.is_none())
+        .filter(|((record, _), _)| record.0.geo_source.is_none() && !record.0.environment.open_edge)
         .and_then(|((_, heightmap), surfaces)| {
             let half = heightmap.walkable_half_extent();
             waters.iter().find_map(|(index, material)| {
@@ -904,8 +934,7 @@ fn haze_the_far_land(
     let sky = crate::sky::drawn_sky(&drawn.env);
     let far_sky = sky.zenith.truncate().extend(sky.look.x);
     let plan = FarPlan::of(&record.0);
-    // Round a square of Berlin nothing lies, and its ground keeps the
-    // room's own fog throughout.
+    // A world that hangs in nothing keeps the room's own fog throughout.
     let begins = if plan.is_some() { cfg::AIR_FROM } else { 0.0 };
     let far_air = Vec4::new(sky.look.w, begins, cfg::GONE_FROM, cfg::GONE_BY);
     let far_look = Vec4::new(cfg::SEAM_M, plan.map_or(0.0, |plan| plan.woods), 0.0, 0.0);
@@ -951,8 +980,9 @@ mod tests {
 
     /// What lies round a world comes from its record: the same from the
     /// record read back from the wire, one of its own for every seed, every
-    /// kind of it somewhere, low hills round a world nobody shaped, and
-    /// none round a square of Berlin (#1636).
+    /// kind of it somewhere, low hills round a world nobody shaped, a plain
+    /// of its own round every square of Berlin, and none where the owner
+    /// wants none (#2106).
     #[test]
     fn a_world_s_far_land_is_its_records() {
         let mut kinds = std::collections::HashSet::new();
@@ -972,6 +1002,26 @@ mod tests {
         assert_eq!(plans.len(), all, "two worlds under one skyline");
         let plain = FarPlan::of(&RoomRecord::default()).expect("a plain world has one");
         assert!(plain.rise <= 220.0, "{plain:?}");
+
+        let square = |min_e: i32| RoomRecord {
+            geo_source: Some(crate::pds::GeoSource::berlin(geodata::GeoSquare {
+                min_e,
+                min_n: 5_820_000,
+                size_m: 1000,
+            })),
+            ..RoomRecord::default()
+        };
+        let one = FarPlan::of(&square(390_000)).expect("a square has one");
+        assert_eq!(one.kind, FarKind::Plain);
+        assert_ne!(Some(one), FarPlan::of(&square(391_000)));
+
+        for mut record in [RoomRecord::default(), square(390_000)] {
+            record.environment.open_edge = true;
+            let read: RoomRecord =
+                serde_json::from_str(&serde_json::to_string(&record).unwrap()).unwrap();
+            assert!(read.environment.open_edge);
+            assert_eq!(FarPlan::of(&read), None);
+        }
     }
 
     /// The mesh round every kind of world: it starts on the real land's
@@ -987,7 +1037,9 @@ mod tests {
         let record = RoomRecord::default();
         let mapper = super::super::splat::record_splat_mapper(Some(&record));
         let plain = FarPlan::of(&record).unwrap();
-        for kind in [Hills, Ridges, Range, Tables, Dunes, Ice, Cones, Islands] {
+        for kind in [
+            Hills, Ridges, Range, Tables, Dunes, Ice, Cones, Islands, Plain,
+        ] {
             for sea in [None, Some(18.0)] {
                 let plan = FarPlan {
                     kind,

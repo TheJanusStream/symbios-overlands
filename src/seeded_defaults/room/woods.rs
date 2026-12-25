@@ -54,6 +54,8 @@ pub const ICE: &str = "ice_block";
 pub enum Crop {
     /// The trees of the world's stand of this index.
     Stand(usize),
+    /// One tree of that stand on a spot of its own (#2092).
+    Tree(usize),
     /// The world's boulders.
     Boulders,
     /// Blocks of ice.
@@ -135,6 +137,9 @@ fn share(biome: BiomeArchetype) -> Share {
 const NEAREST: f32 = 34.0;
 const FARTHEST: f32 = 300.0;
 
+/// How far ahead of an arrival by the water no wood hides it (m, #2092).
+const OVER_WATER: f32 = 75.0;
+
 /// How far apart two woods stand at the least, middle to middle (m).
 const APART: f32 = 95.0;
 
@@ -196,6 +201,35 @@ fn is_canopy(species: TreeSpecies) -> bool {
     !matches!(species, TreeSpecies::Bush | TreeSpecies::Fern)
 }
 
+/// Whether a species makes a wood to stand in (#2092): a crown over a
+/// visitor's head, unlike a cactus or a dead shrub.
+fn shades(species: TreeSpecies) -> bool {
+    is_canopy(species) && !matches!(species, TreeSpecies::Cactus | TreeSpecies::DeadShrub)
+}
+
+/// The highest ground the trees of the world of `scene` and `room_seed` grow
+/// on (world Y), as [`Land::treeline`] has it; `None` for a world without a
+/// tree to stand under (#2092).
+pub fn grove_line(scene: &crate::seeded_defaults::SceneCharacter, room_seed: u64) -> Option<f32> {
+    let shape = crate::seeded_defaults::TerrainShape::from_scene(scene, room_seed);
+    let grows = super::scatters::TreeScatters::from_scene(scene, room_seed)
+        .scatters
+        .iter()
+        .any(|stand| shades(stand.species));
+    (grows && share(scene.biome).woods > 0).then(|| {
+        treeline(
+            shape.height_scale,
+            shape.water_level_fraction * shape.height_scale,
+        )
+    })
+}
+
+/// The highest a tree grows (world Y) in a world whose land stands `height`
+/// tall round water at `water`.
+pub fn treeline(height: f32, water: f32) -> f32 {
+    water + 0.65 * (height - water).max(1.0)
+}
+
 /// Whether a species likes its feet by the water.
 fn likes_water(species: TreeSpecies) -> bool {
     matches!(
@@ -217,17 +251,27 @@ pub struct Land<'a> {
 }
 
 impl Land<'_> {
-    /// How far `at` lies ahead of the landing, and how far aside.
+    /// How far `at` lies ahead of the landing, and how far aside of the way
+    /// to the landmark.
     fn ahead(&self, at: [f32; 2]) -> (f32, f32) {
-        let [tx, tz] = self.view.toward;
+        let [tx, tz] = self.view.way;
         let (dx, dz) = (at[0] - self.view.landing[0], at[1] - self.view.landing[1]);
         (dx * tx + dz * tz, dx * -tz + dz * tx)
     }
 
     /// Whether a disc of `radius` at `at` leaves the arrival and the view to
     /// the landmark open: outside a wedge that widens with the way, up to
-    /// just past the landmark.
+    /// just past the landmark - and off the water a shore's arrival looks
+    /// over (#2092), out to [`OVER_WATER`].
     fn leaves_the_view(&self, at: [f32; 2], radius: f32) -> bool {
+        if self.view.layout == super::layout::Layout::Shore {
+            let [tx, tz] = self.view.toward;
+            let (dx, dz) = (at[0] - self.view.landing[0], at[1] - self.view.landing[1]);
+            let (on, off) = (dx * tx + dz * tz, dx * -tz + dz * tx);
+            if on > -radius && on < OVER_WATER && off.abs() < 8.0 + 0.45 * on.max(0.0) + radius {
+                return false;
+            }
+        }
         let (ahead, aside) = self.ahead(at);
         let (mark, _) = self.ahead(self.landmark.0);
         let wedge = 9.0 + 0.16 * ahead.max(0.0);
@@ -417,8 +461,32 @@ pub fn choose(
 
         // A tree beside the first view, past the gate and the monument: a near
         // edge to it, its crown reaching into the frame and no further.
-        if share.frame {
-            let [tx, tz] = land.view.toward;
+        let grove = land.view.trees();
+        if !grove.is_empty() {
+            // The wood the visitor stands in (#2092): each tree on its own
+            // spot, as the arrival chose them, clear of all but the ground
+            // the settlement keeps for that arrival.
+            let main = canopy
+                .iter()
+                .copied()
+                .find(|&i| shades(stands[i]))
+                .unwrap_or(canopy[0]);
+            let kept = Kept(
+                land.kept
+                    .0
+                    .iter()
+                    .copied()
+                    .filter(|ground| ground.a != land.view.landing || ground.b != ground.a)
+                    .collect(),
+            );
+            for at in grove {
+                if land.is_ground(at, land.treeline) && kept.clear(&Ground::disc(at, 1.0), 0.5) {
+                    plant(Crop::Tree(main), at, 1.0, 1.0);
+                }
+            }
+        } else if share.frame && land.view.layout != super::layout::Layout::Shore {
+            // Not by the water, whose view it would stand across (#2092).
+            let [tx, tz] = land.view.way;
             let landing = land.view.landing;
             let spot = [28.0, 33.0, 38.0, 24.0]
                 .into_iter()
@@ -505,7 +573,7 @@ pub fn wire(
 ) {
     let cost = |grove: &Grove| {
         let each = match grove.crop {
-            Crop::Stand(i) => stands.get(i).map_or(1, |(_, each)| *each),
+            Crop::Stand(i) | Crop::Tree(i) => stands.get(i).map_or(1, |(_, each)| *each),
             Crop::Boulders | Crop::Ice => 1,
         };
         each * u64::from(grove.count)
@@ -526,6 +594,19 @@ pub fn wire(
                 n.clumping = Fp(0.15);
                 n.edge_falloff = Fp(0.5);
                 (format!("tree_scatter_{i}"), n, vec![0, 1])
+            }
+            // Where its arrival read the ground: on snow and in a marsh as well,
+            // where no wood of the stand's own grows.
+            Crop::Tree(i) => {
+                let Some((species, _)) = stands.get(i) else {
+                    continue;
+                };
+                let mut n = super::scatters::stand_naturalness(*species, height, water);
+                n.clumping = Fp(0.0);
+                n.edge_falloff = Fp(0.0);
+                n.altitude_band = None;
+                n.above_water_band = None;
+                (format!("tree_scatter_{i}"), n, vec![0, 1, 2, 3])
             }
             Crop::Boulders | Crop::Ice => {
                 let mut n = super::rocks::field_naturalness();
@@ -589,12 +670,7 @@ mod tests {
         )
     }
 
-    const VIEW: Viewpoint = Viewpoint {
-        landing: [0.0, 60.0],
-        toward: [0.0, -1.0],
-        pitch: 0.0,
-        score: 0.0,
-    };
+    const VIEW: Viewpoint = Viewpoint::looking([0.0, 60.0], [0.0, -1.0], 0.0);
 
     /// Woods stand clear of the arrival, of the view to the landmark and of
     /// what was built, and the same seed chooses the same ones.

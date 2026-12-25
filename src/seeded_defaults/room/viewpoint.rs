@@ -25,6 +25,11 @@
 //!   under it, on level ground, on seeing its top as well as its middle, and
 //!   on water off the axis of the view, a second thing to look at.
 //!
+//! **Which way they arrive** (#2092): the above is a forecourt, one of the
+//! five [`Layout`]s a world can open with. Each has distances, ground and a
+//! score of its own ([`Viewpoint::choose`]), the seed's [`Taste`] raises
+//! each, and the best of all is the world's.
+//!
 //! A world's candidate settlements are compared by their viewpoints
 //! ([`Viewpoint::score`]) and by what their first frames show
 //! ([`Viewpoint::frames`], #1778).
@@ -49,6 +54,7 @@
 //! viewpoint - but for a landmark whose measured height falls within a hair
 //! of a rounding step.
 
+use super::layout::{Court, Layout, Stands, Taste};
 use super::siting::{RIM, TerrainProbe};
 
 /// The nearest distance from its landmark's middle a viewpoint asks for
@@ -81,7 +87,7 @@ const DISTANCE_STEPS: [f32; 5] = [1.0, 0.85, 1.2, 0.7, 1.4];
 pub const FORECOURT: f32 = 14.0;
 
 /// The radius of the spot the visitor is set down on (m).
-const LANDING_SPOT: f32 = 4.0;
+pub(super) const LANDING_SPOT: f32 = 4.0;
 
 /// How level the ground must be, tier by tier, on the probe. The gentler
 /// tier is tried only where nothing passes the level one: a landmark on a
@@ -91,11 +97,13 @@ const TIERS: [Tier; 2] = [
         landing_relief: 0.8,
         landing_slope: 0.15,
         forecourt_relief: 4.0,
+        stand_relief: 1.8,
     },
     Tier {
         landing_relief: 1.5,
         landing_slope: 0.25,
         forecourt_relief: 6.0,
+        stand_relief: 2.8,
     },
 ];
 
@@ -110,6 +118,20 @@ struct Tier {
     /// its monument stand on plinths that take up a fall of their own
     /// (#1009).
     forecourt_relief: f32,
+    /// The most relief the ground under a gate, a monument or a banner may
+    /// have where its own ground is read, and how far over or under the
+    /// landing its middle may lie, half as much again (m).
+    stand_relief: f32,
+}
+
+impl Tier {
+    /// The steepest the ground under a gate, a monument or a banner may be
+    /// (rise/run): half as steep again as the landing's own. The compile
+    /// walks a thing off ground steeper than it stands on, and a gate went
+    /// tens of metres from the visitor it was set beside.
+    fn stand_slope(&self) -> f32 {
+        self.landing_slope * 1.5
+    }
 }
 
 /// How far the probe's ground stays under a line of sight (m): the full
@@ -125,6 +147,45 @@ const SIGHT_RAMP: f32 = 15.0;
 /// What a site on the gentler of the [`TIERS`] scores under one on the
 /// level tier, per tier ([`Viewpoint::score`]).
 const TIER_COST: f32 = 1.0;
+
+/// The radius of the ground read round a landing whose gate and monument are
+/// read on ground of their own (m): room to stand and turn about in.
+const NEAR_GROUND: f32 = 7.0;
+
+/// How far short of the landmark's clearance an arrival at its foot stands
+/// (m), the nearest first.
+const FOOT_STEPS: [f32; 5] = [10.0, 11.5, 13.0, 15.0, 17.5];
+
+/// The most of the distance its landmark asks for that still counts as its
+/// foot: past it the landmark looks as it does from a forecourt.
+const FOOT_SHARE: f32 = 0.8;
+
+/// The least a landmark is tall that is looked up at from its foot (m): a
+/// hovel or a wreck fills no more of the frame from there than from afar.
+const FOOT_TALL: f32 = 6.0;
+
+/// How far over the landmark's ground a height stands at the least, and how
+/// far the ground ahead of it falls within [`BROW`] (m).
+const RISE_UP: f32 = 8.0;
+const RISE_FALL: f32 = 4.0;
+const BROW: f32 = 28.0;
+
+/// The nearest a height, a shore and a grove look at a landmark from (m):
+/// there is a hillside, a shore or a wood to see on the way.
+const OPEN_VIEW: f32 = 45.0;
+
+/// How far from the landmark a shore is looked for, and how near the water
+/// its landing stands (m).
+const FARTHEST_SHORE: f32 = 170.0;
+const NEAR_WATER: f32 = 35.0;
+
+/// The least of the ground in the first frame that is water at a shore.
+const WET_SHARE: f32 = 0.06;
+
+/// The fewest trees a grove stands with, and the steepest ground one stands
+/// on (rise/run) - what the woods themselves grow on.
+const GROVE_LEAST: usize = 7;
+const TREE_SLOPE: f32 = 0.4;
 
 /// How far off the view's heading a building may stand and still show in
 /// the first frame ([`Viewpoint::frames`], rad): 30 degrees, inside the
@@ -180,110 +241,332 @@ pub struct Viewpoint {
     /// Where the visitor lands, centred world XZ.
     pub landing: [f32; 2],
     /// The way the landing looks, a unit vector on the ground: at the
-    /// landmark.
+    /// landmark, or a little past it (#2092, [`Layout`]).
     pub toward: [f32; 2],
+    /// The way to the landmark, a unit vector on the ground.
+    pub way: [f32; 2],
     /// The arrival camera's pitch, radians below level ([`arrival_pitch`]).
     pub pitch: f32,
     /// How the site scored against the others round its landmark (see the
     /// module docs), [`TIER_COST`] off for each tier gentler than the level
     /// one: what a settlement's layouts compare their arrivals by (#1778).
+    /// The world's taste for its layout is in it (#2092).
     pub score: f32,
+    /// Which way it arrives (#2092), and where its gate, its monument and
+    /// its banner stand.
+    pub layout: Layout,
+    pub stands: Stands,
+}
+
+/// The landmark a viewpoint is sought for.
+#[derive(Clone, Copy, Debug)]
+pub struct Subject {
+    /// Where it stands, and the radius of its ground.
+    pub at: [f32; 2],
+    pub radius: f32,
+    /// How tall it stands over that ground (m).
+    pub top: f32,
+    /// How far round it is kept clear (m).
+    pub clear: f32,
+}
+
+/// What a world wants of its arrival.
+#[derive(Clone, Copy, Debug)]
+pub struct Wish {
+    pub taste: Taste,
+    /// What stands there.
+    pub court: Court,
+    /// The highest ground a tree of the world's grows on (world Y); `None`
+    /// for a world without the trees a grove is made of.
+    pub trees: Option<f32>,
+    /// Which side of the way its gate stands on, where either will do: the
+    /// right, seen from the landing, where `true`.
+    pub gate_right: bool,
+}
+
+/// One site as a layout tries it.
+struct Site {
+    landing: [f32; 2],
+    /// The bearing of [`RIM`] it stands on from the landmark.
+    out: usize,
+    way: [f32; 2],
+    distance: f32,
+    /// The distance the layout would have it at.
+    want: f32,
 }
 
 impl Viewpoint {
-    /// The viewpoint over the landmark standing at `landmark` on ground of
-    /// `radius`, its top `top` metres over that ground, and keeping `clear`
-    /// metres clear round it: the best-scored site of the
-    /// [`DISTANCE_STEPS`] round each of the 24 bearings that fits (see the
-    /// module docs), its forecourt outside that clearance - the first of
-    /// equals, on the first of the [`TIERS`] any site passes, `None` where
-    /// none fits.
-    pub fn choose(
-        probe: &TerrainProbe,
-        landmark: [f32; 2],
-        radius: f32,
-        top: f32,
-        clear: f32,
-    ) -> Option<Self> {
-        TIERS.iter().enumerate().find_map(|(gentler, tier)| {
-            Self::choose_on(probe, landmark, radius, top, clear, tier).map(|found| Self {
-                score: found.score - TIER_COST * gentler as f32,
-                ..found
-            })
-        })
+    /// The arrival of a world that wants `wish`, over the landmark `subject`:
+    /// of the [`Layout`]s its ground bears, the one whose best site scores
+    /// most with the world's taste for it - the first of equals, `None`
+    /// where none fits (#2092).
+    ///
+    /// Each layout looks round 24 bearings at five distances (see the module
+    /// docs), on the first of the [`TIERS`] any of its sites passes.
+    pub fn choose(probe: &TerrainProbe, subject: &Subject, wish: &Wish) -> Option<Self> {
+        let mut best: Option<Self> = None;
+        for layout in Layout::ALL {
+            let Some(taste) = wish.taste.wants(layout) else {
+                continue;
+            };
+            let found = TIERS.iter().enumerate().find_map(|(gentler, tier)| {
+                Self::choose_on(probe, subject, wish, layout, tier).map(|found| Self {
+                    score: found.score - TIER_COST * gentler as f32 + taste,
+                    ..found
+                })
+            });
+            if let Some(found) = found
+                && best.is_none_or(|kept| found.score > kept.score)
+            {
+                best = Some(found);
+            }
+        }
+        best
     }
 
-    /// [`Self::choose`] on the ground `tier` allows.
+    /// The best site of `layout` on the ground `tier` allows, the first of
+    /// equals, its score without the world's taste.
     fn choose_on(
         probe: &TerrainProbe,
-        landmark: [f32; 2],
-        radius: f32,
-        top: f32,
-        clear: f32,
+        subject: &Subject,
+        wish: &Wish,
+        layout: Layout,
         tier: &Tier,
     ) -> Option<Self> {
-        let want = (top * VIEW_PER_HEIGHT)
-            .max(radius * VIEW_PER_RADIUS)
+        if layout == Layout::Grove && wish.trees.is_none() {
+            return None;
+        }
+        if layout == Layout::Foot && subject.top < FOOT_TALL {
+            return None;
+        }
+        let asked = (subject.top * VIEW_PER_HEIGHT)
+            .max(subject.radius * VIEW_PER_RADIUS)
             .clamp(MIN_VIEW, MAX_VIEW);
-        let base = probe.height_between(landmark);
+        let (want, distances) = match layout {
+            Layout::Forecourt => (asked, DISTANCE_STEPS.map(|share| asked * share)),
+            Layout::Foot => (
+                subject.clear + FOOT_STEPS[0],
+                FOOT_STEPS.map(|short| subject.clear + short),
+            ),
+            Layout::Rise | Layout::Shore | Layout::Grove => {
+                let want = asked.max(OPEN_VIEW);
+                (want, DISTANCE_STEPS.map(|share| want * share))
+            }
+        };
+        let least = match layout {
+            Layout::Foot => 0.0,
+            // Past the last of its trees, or of the row down its side.
+            Layout::Shore | Layout::Grove => subject.clear + 2.0 * FORECOURT,
+            _ => subject.clear + FORECOURT,
+        };
+        let most = match layout {
+            Layout::Foot => asked * FOOT_SHARE,
+            _ => f32::INFINITY,
+        };
         let edge = probe.half_extent() - FORECOURT - probe.cell_size();
+        if layout == Layout::Shore {
+            // By the water rather than round the landmark: few of the
+            // bearings meet a bank.
+            let mut best: Option<Viewpoint> = None;
+            for landing in probe.banks(subject.at, FARTHEST_SHORE, NEAR_WATER) {
+                let to = [subject.at[0] - landing[0], subject.at[1] - landing[1]];
+                let distance = (to[0] * to[0] + to[1] * to[1]).sqrt();
+                if !(least..=FARTHEST_SHORE).contains(&distance)
+                    || landing[0].abs() > edge
+                    || landing[1].abs() > edge
+                {
+                    continue;
+                }
+                let site = Site {
+                    landing,
+                    out: 0,
+                    way: [to[0] / distance, to[1] / distance],
+                    distance,
+                    want,
+                };
+                let found = Self::at_site(probe, subject, wish, layout, tier, &site);
+                if let Some(found) = found
+                    && best.is_none_or(|kept: Viewpoint| found.score > kept.score)
+                {
+                    best = Some(found);
+                }
+            }
+            return best;
+        }
         let mut best: Option<Viewpoint> = None;
-        for share in DISTANCE_STEPS {
-            let distance = want * share;
-            if distance < clear + FORECOURT {
+        for distance in distances {
+            if distance < least || distance > most {
                 continue;
             }
             for (k, &out) in RIM.iter().enumerate() {
                 let landing = [
-                    landmark[0] + out[0] * distance,
-                    landmark[1] + out[1] * distance,
+                    subject.at[0] + out[0] * distance,
+                    subject.at[1] + out[1] * distance,
                 ];
                 if landing[0].abs() > edge || landing[1].abs() > edge {
                     continue;
                 }
-                let spot = probe.footprint(landing, LANDING_SPOT);
-                if spot.relief > tier.landing_relief
-                    || spot.steepest > tier.landing_slope
-                    || !spot.is_dry()
+                let site = Site {
+                    landing,
+                    out: k,
+                    way: [-out[0], -out[1]],
+                    distance,
+                    want,
+                };
+                let found = Self::at_site(probe, subject, wish, layout, tier, &site);
+                if let Some(found) = found
+                    && best.is_none_or(|kept: Viewpoint| found.score > kept.score)
                 {
-                    continue;
-                }
-                let ground = probe.footprint(landing, FORECOURT);
-                if ground.relief > tier.forecourt_relief || !ground.is_dry() {
-                    continue;
-                }
-                let toward = [-out[0], -out[1]];
-                if !dry_way(probe, landing, landmark) {
-                    continue;
-                }
-                let pitch = arrival_pitch(probe, landing, toward, landmark, base + top);
-                let eye = camera_eye(probe, landing, toward, pitch);
-                if probe.height_between([eye[0], eye[2]]) > eye[1] - EYE_CLEARANCE {
-                    continue;
-                }
-                if !in_sight(probe, eye, landmark, base + top * 0.5, radius) {
-                    continue;
-                }
-                let mut score = -((distance - want).abs() / want) * 2.0;
-                score += (probe.height_between(landing) - base).clamp(-10.0, 15.0) * 0.1;
-                score -= ground.relief * 0.25 + spot.relief;
-                if in_sight(probe, eye, landmark, base + top, radius) {
-                    score += 0.5;
-                }
-                if water_aside(probe, landing, k) {
-                    score += 1.0;
-                }
-                if best.is_none_or(|kept: Viewpoint| score > kept.score) {
-                    best = Some(Viewpoint {
-                        landing,
-                        toward,
-                        pitch,
-                        score,
-                    });
+                    best = Some(found);
                 }
             }
         }
         best
+    }
+
+    /// `layout` at `site`, where `tier`'s ground bears it: scored, without
+    /// the world's taste.
+    fn at_site(
+        probe: &TerrainProbe,
+        subject: &Subject,
+        wish: &Wish,
+        layout: Layout,
+        tier: &Tier,
+        site: &Site,
+    ) -> Option<Self> {
+        let &Site { landing, way, .. } = site;
+        let spot = probe.footprint(landing, LANDING_SPOT);
+        if spot.relief > tier.landing_relief || spot.steepest > tier.landing_slope || !spot.is_dry()
+        {
+            return None;
+        }
+        let base = probe.height_between(subject.at);
+        let up = probe.height_between(landing) - base;
+        if layout == Layout::Rise {
+            let brow = [landing[0] + way[0] * BROW, landing[1] + way[1] * BROW];
+            if up < RISE_UP || base + up - probe.height_between(brow) < RISE_FALL {
+                return None;
+            }
+        }
+        // A forecourt is read as one piece of ground; the others' things
+        // stand further apart, and each is read where it stands.
+        let ground = match layout {
+            Layout::Forecourt => probe.footprint(landing, FORECOURT),
+            _ => probe.footprint(landing, NEAR_GROUND),
+        };
+        if ground.relief > tier.forecourt_relief || !ground.is_dry() {
+            return None;
+        }
+        if !dry_way(probe, landing, subject.at) {
+            return None;
+        }
+        // On the side the world's own things stand on, else on the other. By
+        // the water the side is the land's.
+        let mut best: Option<Viewpoint> = None;
+        for right in [wish.gate_right, !wish.gate_right] {
+            let stands = layout.stands(landing, way, right, &wish.court);
+            if !bears(probe, tier, layout, landing, &stands, subject) {
+                continue;
+            }
+            let toward = layout.look(way, right);
+            let top_y = base + subject.top;
+            let pitch = arrival_pitch(
+                probe,
+                landing,
+                toward,
+                subject.at,
+                top_y,
+                layout.most_pitch(),
+            );
+            let eye = camera_eye(probe, landing, toward, pitch);
+            if probe.height_between([eye[0], eye[2]]) > eye[1] - EYE_CLEARANCE
+                || !in_sight(
+                    probe,
+                    eye,
+                    subject.at,
+                    base + subject.top * 0.5,
+                    subject.radius,
+                )
+            {
+                continue;
+            }
+            let mut score = -((site.distance - site.want).abs() / site.want) * 2.0;
+            score -= ground.relief * 0.25 + spot.relief;
+            if in_sight(probe, eye, subject.at, top_y, subject.radius) {
+                score += 0.5;
+            }
+            score += match layout {
+                Layout::Forecourt => {
+                    let water = water_aside(probe, landing, site.out);
+                    up.clamp(-10.0, 15.0) * 0.1 + if water { 1.0 } else { 0.0 }
+                }
+                Layout::Foot => up.clamp(-10.0, 0.0) * 0.1 + 0.5,
+                Layout::Rise => (up * 0.1).min(1.5),
+                Layout::Shore => {
+                    let share = wet_share(probe, eye, toward);
+                    if share < WET_SHARE {
+                        continue;
+                    }
+                    (share * 4.0).min(1.5)
+                }
+                Layout::Grove => {
+                    let trees = layout.trees(landing, way, &stands);
+                    let highest = wish.trees.unwrap_or(f32::NEG_INFINITY);
+                    let grown = trees
+                        .iter()
+                        .filter(|at| {
+                            probe.footprint(**at, 1.0).is_dry()
+                                && probe.slope_at(**at) < TREE_SLOPE
+                                && probe.height_between(**at) < highest
+                        })
+                        .count();
+                    if grown < GROVE_LEAST {
+                        continue;
+                    }
+                    up.clamp(-10.0, 5.0) * 0.1 + 0.1 * grown as f32
+                }
+            };
+            if best.is_none_or(|kept| score > kept.score) {
+                best = Some(Viewpoint {
+                    landing,
+                    toward,
+                    way,
+                    pitch,
+                    score,
+                    layout,
+                    stands,
+                });
+            }
+            if layout != Layout::Shore {
+                break;
+            }
+        }
+        best
+    }
+
+    /// Where the trees stand that this arrival is under (#2092): a grove's
+    /// alone. The woods plant them ([`super::woods`]).
+    pub fn trees(&self) -> Vec<[f32; 2]> {
+        self.layout.trees(self.landing, self.way, &self.stands)
+    }
+
+    /// A forecourt at `landing` looking `toward` its landmark, its things
+    /// standing nowhere in particular: for tests of what is sited round one.
+    #[cfg(test)]
+    pub(super) const fn looking(landing: [f32; 2], toward: [f32; 2], pitch: f32) -> Self {
+        Self {
+            landing,
+            toward,
+            way: toward,
+            pitch,
+            score: 0.0,
+            layout: Layout::Forecourt,
+            stands: Stands {
+                gate: (landing, 0.0),
+                monument: (landing, 0.0),
+                banner: (landing, 0.0),
+            },
+        }
     }
 
     /// The landing's facing in the spawn's degrees: a pose facing
@@ -315,11 +598,12 @@ impl Viewpoint {
     }
 
     /// What the settlement keeps clear for it, as `(position, radius)`: the
-    /// forecourt's ground, and the view down to the landmark standing at
-    /// `landmark` on ground of `radius` - discs [`CORRIDOR_HALF`] round,
+    /// forecourt's ground, what stands there, and the way down to the
+    /// landmark standing at `landmark` on ground of `radius` - discs [`CORRIDOR_HALF`] round,
     /// overlapping, from the forecourt's edge to the landmark's.
     pub fn keep_outs(&self, landmark: [f32; 2], radius: f32) -> Vec<([f32; 2], f32)> {
         let mut keep = vec![(self.landing, FORECOURT)];
+        keep.extend(self.stands.all());
         let (dx, dz) = (landmark[0] - self.landing[0], landmark[1] - self.landing[1]);
         let length = (dx * dx + dz * dz).sqrt();
         let run = length - radius - FORECOURT;
@@ -329,8 +613,8 @@ impl Viewpoint {
                 let along = FORECOURT + run * step as f32 / steps as f32;
                 keep.push((
                     [
-                        self.landing[0] + self.toward[0] * along,
-                        self.landing[1] + self.toward[1] * along,
+                        self.landing[0] + self.way[0] * along,
+                        self.landing[1] + self.way[1] * along,
                     ],
                     CORRIDOR_HALF,
                 ));
@@ -355,8 +639,9 @@ fn camera_eye(probe: &TerrainProbe, landing: [f32; 2], toward: [f32; 2], pitch: 
 
 /// The pitch the arrival camera looks down at from `landing`, looking
 /// `toward` the landmark at `landmark` whose top stands at `top_y` (#1777):
-/// the orbit's rest pitch where the top shows there [`TOP_MARGIN`] under
-/// the frame's top edge, else a step lower until it does, else
+/// `most` ([`Layout::most_pitch`], #2092: under the orbit's rest pitch, which
+/// shows no sky) where the top shows there [`TOP_MARGIN`] under the frame's
+/// top edge, else a step lower until it does, else
 /// [`MIN_PITCH`] - a landmark that tall shows cut. The frame's top edge is
 /// half the lens's height above the camera's line of sight.
 pub fn arrival_pitch(
@@ -365,9 +650,10 @@ pub fn arrival_pitch(
     toward: [f32; 2],
     landmark: [f32; 2],
     top_y: f32,
+    most: f32,
 ) -> f32 {
     let half_lens = crate::camera::perspective_lens().fov * 0.5;
-    let mut pitch = crate::config::camera::ORBIT_PITCH;
+    let mut pitch = most;
     while pitch > MIN_PITCH {
         let eye = camera_eye(probe, landing, toward, pitch);
         let (dx, dz) = (landmark[0] - eye[0], landmark[1] - eye[2]);
@@ -447,6 +733,61 @@ fn dry_way(probe: &TerrainProbe, landing: [f32; 2], landmark: [f32; 2]) -> bool 
     })
 }
 
+/// Whether the ground bears each of `stands` where it is to stand (#2092):
+/// dry and gentle enough that the compile leaves it there, and - but in a
+/// forecourt, whose ground is read as one - level enough for its plinth on
+/// `tier`, about as high as the landing, so a gate is seen and walked to, and
+/// clear of the landmark.
+fn bears(
+    probe: &TerrainProbe,
+    tier: &Tier,
+    layout: Layout,
+    landing: [f32; 2],
+    stands: &Stands,
+    subject: &Subject,
+) -> bool {
+    let level = probe.height_between(landing);
+    stands.all().iter().all(|&(at, clear)| {
+        let (dx, dz) = (at[0] - subject.at[0], at[1] - subject.at[1]);
+        let ground = probe.footprint(at, clear);
+        ground.is_dry()
+            && ground.steepest <= tier.stand_slope()
+            && (layout == Layout::Forecourt
+                || ground.relief <= tier.stand_relief
+                    && (probe.height_between(at) - level).abs() <= tier.stand_relief * 1.5
+                    && dx * dx + dz * dz >= (clear + subject.clear) * (clear + subject.clear))
+    })
+}
+
+/// The share of the ground in the first frame that is water, looked at from
+/// `eye` along `toward` (#2092): read along nine bearings across the frame
+/// and on seven rows down it, the rows as far apart in the picture as each
+/// other, water behind a rise not counted.
+fn wet_share(probe: &TerrainProbe, eye: [f32; 3], toward: [f32; 2]) -> f32 {
+    const ROWS: [f32; 7] = [9.0, 12.0, 16.0, 22.0, 32.0, 50.0, 90.0];
+    let mut wet = 0usize;
+    for ray in -4i32..=4 {
+        let turn = (ray as f32 * 7.5).to_radians();
+        let (sin, cos) = (libm::sinf(turn), libm::cosf(turn));
+        let way = [
+            toward[0] * cos - toward[1] * sin,
+            toward[1] * cos + toward[0] * sin,
+        ];
+        // The steepest line to the ground so far: what lies under it is
+        // hidden.
+        let mut skyline = f32::NEG_INFINITY;
+        for far in ROWS {
+            let y = probe.height_between([eye[0] + way[0] * far, eye[2] + way[1] * far]);
+            let slope = (y.max(probe.water_y()) - eye[1]) / far;
+            if y <= probe.water_y() && slope >= skyline {
+                wet += 1;
+            }
+            skyline = skyline.max(slope);
+        }
+    }
+    wet as f32 / (9 * ROWS.len()) as f32
+}
+
 /// Whether water lies off the axis of the view from `landing`, which looks
 /// back along bearing `out` of [`RIM`] (#1777): along the bearings 15 and 30
 /// degrees either side of the view, every 15 m from 30 m to 400 m out, as a
@@ -492,6 +833,38 @@ mod tests {
         (a[0] - b[0]).hypot(a[1] - b[1])
     }
 
+    /// A world that wants `layout` and no other, its trees growing anywhere.
+    fn wish(layout: Layout) -> Wish {
+        Wish {
+            taste: Taste::only(layout),
+            court: Court {
+                gate: 4.0,
+                monument: 2.5,
+                banner: 1.0,
+            },
+            trees: Some(f32::INFINITY),
+            gate_right: true,
+        }
+    }
+
+    /// The forecourt over a landmark at `at` on ground of `radius`, `top`
+    /// metres tall and `clear` metres clear round.
+    fn forecourt(
+        probe: &TerrainProbe,
+        at: [f32; 2],
+        radius: f32,
+        top: f32,
+        clear: f32,
+    ) -> Option<Viewpoint> {
+        let subject = Subject {
+            at,
+            radius,
+            top,
+            clear,
+        };
+        Viewpoint::choose(probe, &subject, &wish(Layout::Forecourt))
+    }
+
     /// On level, dry ground the viewpoint stands at the distance its
     /// landmark asks for - [`VIEW_PER_HEIGHT`] times its height here -
     /// looking at it, and its yaw turns the spawn's body that way.
@@ -499,7 +872,7 @@ mod tests {
     fn on_level_ground_it_stands_at_the_distance_asked_looking_at_the_landmark() {
         let probe = probe(|_, _| 10.0);
         let landmark = [30.0, -20.0];
-        let view = Viewpoint::choose(&probe, landmark, 8.0, 20.0, 10.0).expect("level ground fits");
+        let view = forecourt(&probe, landmark, 8.0, 20.0, 10.0).expect("level ground fits");
         let far = distance(view.landing, landmark);
         assert!((far - 20.0 * VIEW_PER_HEIGHT).abs() < 1e-3, "{far} m");
         let to = [
@@ -510,7 +883,7 @@ mod tests {
         let facing = crate::player::spawn_facing(view.yaw_deg()) * bevy::math::Vec3::NEG_Z;
         assert!(distance([facing.x, facing.z], to) < 1e-4, "{facing}");
         // A landmark the minimum asks more of stands no nearer.
-        let small = Viewpoint::choose(&probe, landmark, 2.0, 3.0, 4.0).expect("level ground fits");
+        let small = forecourt(&probe, landmark, 2.0, 3.0, 4.0).expect("level ground fits");
         assert!((distance(small.landing, landmark) - MIN_VIEW).abs() < 1e-3);
     }
 
@@ -518,8 +891,8 @@ mod tests {
     /// points +Z) turns the viewpoint to one it does not stand behind.
     #[test]
     fn a_ridge_in_the_way_turns_it_to_a_clear_bearing() {
-        let open = Viewpoint::choose(&probe(|_, _| 10.0), [0.0, 0.0], 8.0, 20.0, 10.0)
-            .expect("level ground fits");
+        let open =
+            forecourt(&probe(|_, _| 10.0), [0.0, 0.0], 8.0, 20.0, 10.0).expect("level ground fits");
         assert!(open.landing[1] > 50.0, "{:?}", open.landing);
         let ridged = probe(|_, z| {
             if (30.0..=50.0).contains(&z) {
@@ -528,8 +901,7 @@ mod tests {
                 10.0
             }
         });
-        let view =
-            Viewpoint::choose(&ridged, [0.0, 0.0], 8.0, 20.0, 10.0).expect("open ground fits");
+        let view = forecourt(&ridged, [0.0, 0.0], 8.0, 20.0, 10.0).expect("open ground fits");
         assert!(
             view.landing[1] < 30.0,
             "{:?} looks across the ridge",
@@ -547,7 +919,7 @@ mod tests {
                 10.0
             }
         });
-        let view = Viewpoint::choose(&river, [0.0, 0.0], 8.0, 20.0, 10.0).expect("dry ground fits");
+        let view = forecourt(&river, [0.0, 0.0], 8.0, 20.0, 10.0).expect("dry ground fits");
         assert!(
             view.landing[1] < 20.0,
             "{:?} looks across the river",
@@ -562,7 +934,7 @@ mod tests {
                 10.0
             }
         });
-        assert_eq!(Viewpoint::choose(&moat, [0.0, 0.0], 8.0, 20.0, 10.0), None);
+        assert_eq!(forecourt(&moat, [0.0, 0.0], 8.0, 20.0, 10.0), None);
     }
 
     /// The gentler tier is the viewpoint only where the level one finds no
@@ -572,12 +944,22 @@ mod tests {
     #[test]
     fn the_gentler_tier_is_taken_only_where_no_level_ground_is() {
         let slope = probe(|x, _| 100.0 + 0.18 * x);
-        let ask = |tier: &Tier| Viewpoint::choose_on(&slope, [0.0, 0.0], 8.0, 20.0, 10.0, tier);
+        let subject = Subject {
+            at: [0.0, 0.0],
+            radius: 8.0,
+            top: 20.0,
+            clear: 10.0,
+        };
+        let on = |probe: &TerrainProbe, tier: &Tier| {
+            let layout = Layout::Forecourt;
+            Viewpoint::choose_on(probe, &subject, &wish(layout), layout, tier)
+        };
+        let ask = |tier: &Tier| on(&slope, tier);
         assert_eq!(ask(&TIERS[0]), None);
         let gentle = ask(&TIERS[1]).expect("the gentler tier fits the slope");
         // Scored a point under a level site (#1778).
         assert_eq!(
-            Viewpoint::choose(&slope, [0.0, 0.0], 8.0, 20.0, 10.0),
+            forecourt(&slope, [0.0, 0.0], 8.0, 20.0, 10.0),
             Some(Viewpoint {
                 score: gentle.score - TIER_COST,
                 ..gentle
@@ -585,8 +967,8 @@ mod tests {
         );
         let level = probe(|_, _| 10.0);
         assert_eq!(
-            Viewpoint::choose(&level, [0.0, 0.0], 8.0, 20.0, 10.0),
-            Viewpoint::choose_on(&level, [0.0, 0.0], 8.0, 20.0, 10.0, &TIERS[0])
+            forecourt(&level, [0.0, 0.0], 8.0, 20.0, 10.0),
+            on(&level, &TIERS[0])
         );
     }
 
@@ -595,12 +977,7 @@ mod tests {
     /// forecourt.
     #[test]
     fn its_keep_outs_hold_the_forecourt_and_the_view() {
-        let view = Viewpoint {
-            landing: [0.0, 80.0],
-            toward: [0.0, -1.0],
-            pitch: 0.3,
-            score: 0.0,
-        };
+        let view = Viewpoint::looking([0.0, 80.0], [0.0, -1.0], 0.3);
         let keep = view.keep_outs([0.0, 0.0], 12.0);
         let kept = |at: [f32; 2]| keep.iter().any(|&(c, r)| distance(at, c) <= r);
         for [dx, dz] in RIM {
@@ -637,7 +1014,7 @@ mod tests {
         let rest = crate::config::camera::ORBIT_PITCH;
         let mut last = rest;
         for top in [0.5, 5.0, 12.0, 20.0, 60.0] {
-            let pitch = arrival_pitch(&probe, landing, toward, landmark, 10.0 + top);
+            let pitch = arrival_pitch(&probe, landing, toward, landmark, 10.0 + top, rest);
             assert!(pitch <= last, "{top} m: {pitch} over {last}");
             if pitch > MIN_PITCH {
                 assert!(
@@ -653,9 +1030,12 @@ mod tests {
             }
             last = pitch;
         }
-        assert_eq!(arrival_pitch(&probe, landing, toward, landmark, 10.5), rest);
         assert_eq!(
-            arrival_pitch(&probe, landing, toward, landmark, 400.0),
+            arrival_pitch(&probe, landing, toward, landmark, 10.5, rest),
+            rest
+        );
+        assert_eq!(
+            arrival_pitch(&probe, landing, toward, landmark, 400.0, rest),
             MIN_PITCH
         );
     }
@@ -786,12 +1166,7 @@ mod tests {
     #[test]
     fn a_building_ahead_and_in_sight_shows_in_the_first_frame() {
         let level = probe(|_, _| 10.0);
-        let view = Viewpoint {
-            landing: [0.0, 80.0],
-            toward: [0.0, -1.0],
-            pitch: 0.3,
-            score: 0.0,
-        };
+        let view = Viewpoint::looking([0.0, 80.0], [0.0, -1.0], 0.3);
         assert!(view.frames(&level, [10.0, 20.0], 5.0), "ahead");
         assert!(!view.frames(&level, [0.0, 120.0], 5.0), "behind");
         assert!(!view.frames(&level, [80.0, 60.0], 5.0), "off to the side");
@@ -806,103 +1181,307 @@ mod tests {
         assert!(!view.frames(&ridged, [0.0, 0.0], 5.0), "behind a ridge");
     }
 
-    /// The forecourt (#1777), for every gate and monument of every theme's
-    /// pools (#1783): the two stand either side of the view, their
-    /// footprints outside its corridor, inside the forecourt and clear of
-    /// each other, each turned to face the landing, and the landing looks
-    /// along the view; the world's banner stands on the monument's side,
-    /// outside the corridor, inside the forecourt, clear of both and facing
-    /// the landing too.
+    /// For every layout and every gate and monument of every theme's pools
+    /// (#1777, #1783, #2092): each thing stands outside the view down to the
+    /// landmark and clear of the others and of the visitor, turned to face
+    /// them; the look is at the landmark or the seeder's turn past it; and
+    /// the gate is in the first frame, whole to its middle, or a few steps
+    /// behind the visitor.
     #[test]
-    fn every_themes_gate_and_monument_flank_the_view() {
+    fn every_layout_leaves_the_view_open_and_shows_its_gate() {
+        use super::super::layout::{GATE_BEHIND, LOOK_ASIDE_DEG};
         use super::super::{GatewaySpot, MonumentSpot, gateway, monument};
-        let banner_clear = crate::catalogue::by_slug("world_banner")
+        let banner = crate::catalogue::by_slug("world_banner")
             .expect("the world's banner")
             .footprint()
             .clearance;
+        let level = probe(|_, _| 10.0);
+        // The frame's half width: the game is judged on 16:9.
+        let half = ((crate::camera::perspective_lens().fov * 0.5).tan() * 16.0 / 9.0).atan();
         for theme in crate::seeded_defaults::ThemeArchetype::ALL {
             for gate in gateway::gateway_pool(theme) {
                 for stone in monument::monument_pool(theme) {
-                    flank_the_view(theme, gate, stone, banner_clear);
+                    let court = Court {
+                        gate: gate.footprint().clearance,
+                        monument: stone.footprint().clearance,
+                        banner,
+                    };
+                    for layout in Layout::ALL {
+                        for (k, right) in [(0, true), (5, false), (13, true), (22, false)] {
+                            let tag = format!("{theme:?} {layout:?} bearing {k} right {right}");
+                            let way = [-RIM[k][0], -RIM[k][1]];
+                            let landing = [40.0 - way[0] * 70.0, -10.0 - way[1] * 70.0];
+                            let toward = layout.look(way, right);
+                            let view = Viewpoint {
+                                toward,
+                                way,
+                                layout,
+                                stands: layout.stands(landing, way, right, &court),
+                                pitch: layout.most_pitch(),
+                                ..Viewpoint::looking(landing, toward, 0.0)
+                            };
+                            check(&level, &view, half, &tag);
+                        }
+                    }
                 }
             }
         }
 
-        fn flank_the_view(
-            theme: crate::seeded_defaults::ThemeArchetype,
-            gate: &'static dyn crate::catalogue::CatalogueEntry,
-            stone: &'static dyn crate::catalogue::CatalogueEntry,
-            banner_clear: f32,
-        ) {
-            let (gate_clear, stone_clear) =
-                (gate.footprint().clearance, stone.footprint().clearance);
-            for k in [0, 5, 13, 22] {
-                let [ox, oz] = RIM[k];
-                let view = Viewpoint {
-                    landing: [40.0 + ox * 70.0, -10.0 + oz * 70.0],
-                    toward: [-ox, -oz],
-                    pitch: 0.3,
-                    score: 0.0,
-                };
-                for side in [false, true] {
-                    let gate = GatewaySpot::at_viewpoint(&view, gate_clear, side);
-                    let stone = MonumentSpot::at_viewpoint(&view, stone_clear, side);
-                    let banner = MonumentSpot::banner_at_viewpoint(&view, banner_clear, side);
-                    assert_eq!(gate.landing, view.landing);
-                    assert_eq!(gate.landing_yaw_deg, view.yaw_deg());
-                    let aside = |at: [f32; 2]| {
-                        let (dx, dz) = (at[0] - view.landing[0], at[1] - view.landing[1]);
-                        dx * view.toward[1] - dz * view.toward[0]
-                    };
-                    let (g, s, b) = (
-                        aside(gate.offset),
-                        aside(stone.offset),
-                        aside(banner.offset),
-                    );
-                    let tag = format!("{theme:?} bearing {k} side {side}");
-                    assert!(
-                        g.abs() >= CORRIDOR_HALF + gate_clear - 1e-3,
-                        "{tag}: gate {g}"
-                    );
-                    assert!(
-                        s.abs() >= CORRIDOR_HALF + stone_clear - 1e-3,
-                        "{tag}: monument {s}"
-                    );
-                    assert!(
-                        b.abs() >= CORRIDOR_HALF + banner_clear - 1e-3,
-                        "{tag}: banner {b}"
-                    );
-                    assert!(g * s < 0.0, "{tag}: both on one side");
-                    assert!(s * b > 0.0, "{tag}: the banner on the monument's side");
-                    for (a, a_clear, b, b_clear) in [
-                        (gate.offset, gate_clear, stone.offset, stone_clear),
-                        (gate.offset, gate_clear, banner.offset, banner_clear),
-                        (stone.offset, stone_clear, banner.offset, banner_clear),
-                    ] {
-                        assert!(distance(a, b) > a_clear + b_clear, "{tag}");
-                    }
-                    for (at, clear, yaw) in [
-                        (gate.offset, gate_clear, gate.yaw_rad),
-                        (stone.offset, stone_clear, stone.yaw_rad),
-                        (banner.offset, banner_clear, banner.yaw_rad),
-                    ] {
-                        let off = distance(at, view.landing);
-                        assert!(
-                            off + clear <= FORECOURT,
-                            "{tag}: {off} m out, {clear} m round"
-                        );
-                        let forward = [-yaw.sin(), -yaw.cos()];
-                        let to = [
-                            (view.landing[0] - at[0]) / off,
-                            (view.landing[1] - at[1]) / off,
-                        ];
-                        assert!(
-                            forward[0] * to[0] + forward[1] * to[1] > 0.999,
-                            "{tag}: turned away"
-                        );
-                    }
+        fn check(probe: &TerrainProbe, view: &Viewpoint, half: f32, tag: &str) {
+            let across = |a: [f32; 2], b: [f32; 2]| a[0] * b[1] - a[1] * b[0];
+            let turned = across(view.way, view.toward).asin().to_degrees().abs();
+            assert!(
+                turned < 1e-2 || (turned - LOOK_ASIDE_DEG).abs() < 1e-2,
+                "{tag}: turned {turned}"
+            );
+            for (at, clear) in view.stands.all() {
+                let off = across([at[0] - view.landing[0], at[1] - view.landing[1]], view.way);
+                assert!(off.abs() >= CORRIDOR_HALF + clear - 1e-3, "{tag}: {off}");
+            }
+            let [a, b, c] = view.stands.all();
+            for (one, other) in [(a, b), (a, c), (b, c)] {
+                assert!(distance(one.0, other.0) > one.1 + other.1, "{tag}");
+            }
+            for tree in view.trees() {
+                assert!(distance(tree, view.landing) > 6.0, "{tag}: a tree on them");
+                for (at, clear) in view.stands.all() {
+                    assert!(distance(tree, at) > clear + 1.0, "{tag}: a tree in it");
                 }
             }
+            assert_eq!(
+                view.trees().is_empty(),
+                view.layout != Layout::Grove,
+                "{tag}"
+            );
+            let gate = GatewaySpot::at_viewpoint(view);
+            assert_eq!(gate.landing, view.landing);
+            assert_eq!(gate.landing_yaw_deg, view.yaw_deg());
+            let stone = MonumentSpot::at_viewpoint(view);
+            let banner = MonumentSpot::banner_at_viewpoint(view);
+            for (at, yaw) in [
+                (gate.offset, gate.yaw_rad),
+                (stone.offset, stone.yaw_rad),
+                (banner.offset, banner.yaw_rad),
+            ] {
+                let far = distance(at, view.landing);
+                let to = [
+                    (view.landing[0] - at[0]) / far,
+                    (view.landing[1] - at[1]) / far,
+                ];
+                assert!(
+                    -yaw.sin() * to[0] - yaw.cos() * to[1] > 0.999,
+                    "{tag}: turned away"
+                );
+            }
+            // The gate: how far its middle stands off the middle of the frame.
+            let eye = camera_eye(probe, view.landing, view.toward, view.pitch);
+            let to = [gate.offset[0] - eye[0], gate.offset[1] - eye[2]];
+            let on = to[0] * view.toward[0] + to[1] * view.toward[1];
+            let off = across(to, view.toward).abs().atan2(on);
+            assert!(
+                off < half || distance(gate.offset, view.landing) <= GATE_BEHIND,
+                "{tag}: the gate is {} degrees off and {} m away",
+                off.to_degrees(),
+                distance(gate.offset, view.landing)
+            );
+        }
+    }
+
+    /// Each layout is offered where the ground bears it, and only there
+    /// (#2092): level land has no height and no shore, a hill over a plain a
+    /// height, a coast a shore, and a world without trees no grove.
+    #[test]
+    fn a_layout_is_offered_only_where_the_ground_bears_it() {
+        let subject = Subject {
+            at: [0.0, 0.0],
+            radius: 8.0,
+            top: 14.0,
+            clear: 9.0,
+        };
+        let on = |probe: &TerrainProbe, layout| Viewpoint::choose(probe, &subject, &wish(layout));
+        let level = probe(|_, _| 10.0);
+        for (layout, offered) in [
+            (Layout::Forecourt, true),
+            (Layout::Foot, true),
+            (Layout::Rise, false),
+            (Layout::Shore, false),
+            (Layout::Grove, true),
+        ] {
+            let found = on(&level, layout);
+            assert_eq!(found.is_some(), offered, "{layout:?} on level land");
+            assert!(found.is_none_or(|view| view.layout == layout));
+        }
+        let bare = Wish {
+            trees: None,
+            ..wish(Layout::Grove)
+        };
+        assert_eq!(Viewpoint::choose(&level, &subject, &bare), None);
+
+        // A hillside over the landmark's plain, three metres up in twenty.
+        let hill = probe(|_, z| 10.0 + 0.15 * z.max(0.0));
+        let height = on(&hill, Layout::Rise).expect("a height over the plain");
+        assert!(hill.height_between(height.landing) >= 10.0 + RISE_UP);
+
+        // The sea east of x = 30, its bank low enough to see it over: the water is on the side it looks to.
+        let coast = probe(|x, _| if x > 30.0 { -4.0 } else { 2.5 });
+        let shore = on(&coast, Layout::Shore).expect("a shore by the sea");
+        let over = shore.toward[0] - shore.way[0];
+        assert!(over > 0.0, "{shore:?} looks inland");
+        assert!(shore.stands.all().iter().all(|(at, _)| at[0] < 30.0));
+
+        // The foot stands far nearer than the forecourt.
+        let far = |layout| {
+            let view = on(&level, layout).expect("level ground fits");
+            distance(view.landing, subject.at)
+        };
+        assert!(far(Layout::Foot) < 0.6 * far(Layout::Forecourt));
+    }
+
+    /// #2092 over the seeded worlds 0 to 299: every world that has a
+    /// viewpoint arrives by a way it always arrives by; each way comes up in
+    /// 8 to 40 worlds of 100; the visitor stands on dry and gentle ground,
+    /// inside no building, tree or rock; and the gate is in the first frame
+    /// or a few steps behind.
+    #[test]
+    fn every_seeded_arrival_is_clear_and_shows_its_gate() {
+        use super::super::layout::GATE_BEHIND;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        const SEEDS: u64 = 300;
+        let next = AtomicU64::new(0);
+        let counts = std::sync::Mutex::new([0usize; Layout::ALL.len()]);
+        let all_wrong = std::sync::Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    loop {
+                        let seed = next.fetch_add(1, Ordering::Relaxed);
+                        if seed >= SEEDS {
+                            break;
+                        }
+                        let mut wrong = Vec::new();
+                        let layout = arrives(seed, &mut wrong);
+                        all_wrong.lock().expect("one list at a time").extend(wrong);
+                        if let Some(layout) = layout {
+                            counts.lock().expect("one count at a time")[layout as usize] += 1;
+                        }
+                    }
+                });
+            }
+        });
+        let wrong = all_wrong.into_inner().expect("listed");
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        let counts = counts.into_inner().expect("counted");
+        let all: usize = counts.iter().sum();
+        assert!(all > 270, "only {all} of {SEEDS} arrive at a viewpoint");
+        for (layout, count) in Layout::ALL.into_iter().zip(counts) {
+            let share = 100.0 * count as f32 / all as f32;
+            assert!(
+                (8.0..=40.0).contains(&share),
+                "{layout:?}: {share} worlds of 100, {counts:?}"
+            );
+        }
+
+        /// How the world of `seed` arrives, what is wrong there added to
+        /// `wrong`; `None` for one with no viewpoint.
+        fn arrives(seed: u64, wrong: &mut Vec<String>) -> Option<Layout> {
+            use crate::seeded_defaults::room::build::build_room_planned;
+            let (record, plan) = build_room_planned(seed, "did:plc:arrival", None);
+            let view = plan.viewpoint?;
+            let mut must = |holds: bool, what: String| {
+                if !holds {
+                    wrong.push(format!("seed {seed}, {}: {what}", view.layout.label()));
+                }
+            };
+            if seed.is_multiple_of(25) {
+                let (_, again) = build_room_planned(seed, "did:plc:other", None);
+                must(again.viewpoint == Some(view), "another arrival".into());
+            }
+            let terrain = crate::terrain::rebuild_terrain_for_record(&record);
+            let landing = crate::world_builder::compile::landing_on(&record, &terrain)
+                .expect("a seeded world has a landing");
+            let at = landing.pos.0;
+            let slope = terrain.normal_at(at[0], at[1]).y.acos().to_degrees();
+            must(slope < 25.0, format!("set down on {slope} degrees"));
+            for cluster in &plan.clusters {
+                let members = cluster.landmark.iter().chain(&cluster.secondaries);
+                for member in members.chain(&cluster.props) {
+                    let off = distance(member.offset, view.landing) - member.ground_radius();
+                    must(off > 2.0, format!("{} {off} m from them", member.slug));
+                }
+            }
+            for (stand, clear) in view.stands.all() {
+                let off = distance(stand, view.landing) - clear;
+                must(off > 1.5, format!("a gate or a stone {off} m from them"));
+            }
+            let grown = crate::world_builder::compile::scatter_points(&record, &terrain);
+            let grown: Vec<(f32, f32)> = grown.into_iter().flatten().flatten().collect();
+            let nearest = |to: [f32; 2]| {
+                let far = grown.iter().map(|&(x, z)| distance([x, z], to));
+                far.fold(f32::INFINITY, f32::min)
+            };
+            must(nearest(at) >= 3.0, "a tree or a rock on the landing".into());
+            // A grove's own trees grow, whatever its ground is covered with,
+            // but for those on the settlement's own ground.
+            let trees = view.trees();
+            let stand = trees.iter().filter(|tree| nearest(**tree) < 1.5).count();
+            must(
+                trees.is_empty() || stand >= 4,
+                format!("{stand} trees of {}", trees.len()),
+            );
+            // Where the compile stands the gate, which it walks off steep and
+            // wet ground the probe did not show.
+            let gate = gate_stands(&record, &terrain);
+            let far = distance(gate, at);
+            must(
+                off_the_frame(&view, gate) < 0.0 || far <= GATE_BEHIND + 6.0,
+                format!("the gate out of the frame, {far} m away"),
+            );
+            Some(view.layout)
+        }
+
+        /// Where the compile stands `record`'s gate over `terrain`.
+        fn gate_stands(
+            record: &crate::pds::RoomRecord,
+            terrain: &crate::terrain::FinishedHeightMap,
+        ) -> [f32; 2] {
+            use crate::world_builder::{
+                AnchorGround, compile::drawn_water, snapped_absolute_anchor,
+            };
+            let water = drawn_water(record, Some(terrain));
+            let ground = AnchorGround::new(terrain, &water);
+            record
+                .placements
+                .iter()
+                .find_map(|placement| match placement {
+                    crate::pds::Placement::Absolute {
+                        generator_ref,
+                        transform,
+                        avoid_water_clearance,
+                        size,
+                        ..
+                    } if generator_ref == "social_gateway" => {
+                        let clear = avoid_water_clearance.0 * size.0;
+                        let at =
+                            snapped_absolute_anchor(&ground, generator_ref, transform, true, clear);
+                        Some([at.x, at.z])
+                    }
+                    _ => None,
+                })
+                .expect("a seeded world has a gate")
+        }
+
+        /// How far outside the first frame's edge `at` stands (rad), under
+        /// nought inside it.
+        fn off_the_frame(view: &Viewpoint, at: [f32; 2]) -> f32 {
+            let back = crate::config::camera::ORBIT_RADIUS * view.pitch.cos();
+            let to = [
+                at[0] - view.landing[0] + view.toward[0] * back,
+                at[1] - view.landing[1] + view.toward[1] * back,
+            ];
+            let on = to[0] * view.toward[0] + to[1] * view.toward[1];
+            let off = (to[0] * view.toward[1] - to[1] * view.toward[0]).abs();
+            let half = ((crate::camera::perspective_lens().fov * 0.5).tan() * 16.0 / 9.0).atan();
+            off.atan2(on) - half
         }
     }
 }

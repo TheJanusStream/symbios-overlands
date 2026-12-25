@@ -2052,6 +2052,8 @@ pub fn room_admin_ui(
                                                 geodata::berlin::Coverage::berlin().borough_at(e, n)
                                             }),
                                     };
+                                    let seed = suggestions.seed;
+                                    let mut new_sound = false;
                                     environment::draw_environment_tab(
                                         ui,
                                         &mut record_mut.environment,
@@ -2068,9 +2070,24 @@ pub fn room_admin_ui(
                                         },
                                         player_pose,
                                         &mut widget_change,
+                                        &mut new_sound,
                                         audio_editor,
                                         &mut asset_panel,
                                     );
+                                    // It reaches past the environment, so
+                                    // it is done with the whole record in
+                                    // hand.
+                                    if new_sound {
+                                        crate::seeded_defaults::room::heard::renew(
+                                            record_mut,
+                                            seed,
+                                            &room_did.0,
+                                        );
+                                        widget_change = true;
+                                        undo_labels
+                                            .slot(crate::ui::shortcuts::EditorKind::World)
+                                            .set("new sound for this world");
+                                    }
                                     // Real Berlin unchecked: what its square
                                     // seeded goes with it, in the same edit
                                     // (#1647), rather than stand on the

@@ -229,6 +229,25 @@ impl Pcm16 {
         self.data.len() / 2 / usize::from(self.channels)
     }
 
+    /// Its samples, its channels brought to one, in -1 to 1: for the tools
+    /// that listen to a bake. `bytes` is the file this was read from.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn mono(&self, bytes: &[u8]) -> Vec<f32> {
+        let channels = usize::from(self.channels);
+        bytes[self.data.clone()]
+            .chunks_exact(channels * 2)
+            .map(|frame| {
+                let sum: f32 = frame
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|sample| f32::from(i16::from_le_bytes(*sample)))
+                    .sum();
+                sum / (channels as f32 * 32_768.0)
+            })
+            .collect()
+    }
+
     /// How long it lasts, in seconds: the same number on every machine, as
     /// both players' clocks count passes since 1970 in it.
     pub(crate) fn secs(&self) -> f64 {

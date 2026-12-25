@@ -496,12 +496,7 @@ mod tests {
     }
 
     fn view() -> Viewpoint {
-        Viewpoint {
-            landing: [0.0, 0.0],
-            toward: [0.0, -1.0],
-            pitch: 0.2,
-            score: 0.0,
-        }
+        Viewpoint::looking([0.0, 0.0], [0.0, -1.0], 0.2)
     }
 
     fn siting<'a>(probe: &'a TerrainProbe, view: &'a Viewpoint) -> Siting<'a> {

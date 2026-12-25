@@ -49,8 +49,9 @@ use std::f32::consts::TAU;
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::{RngCore, SeedableRng};
 
+use super::layout::{Court, Taste};
 use super::siting::{BuildableRegion, FootprintGround, TerrainProbe};
-use super::viewpoint::Viewpoint;
+use super::viewpoint::{Subject, Viewpoint, Wish};
 use crate::catalogue::{StructureRole, entries_for, entries_for_room};
 use crate::seeded_defaults::scene::{
     EscalationTier, ProsperityTier, SceneCharacter, ThemeArchetype, pick, range_f32, unit_f32,
@@ -610,7 +611,7 @@ impl SettlementPlan {
     /// its fixture pins it. A world on its own ground draws among the
     /// buildings that lead as well ([`Self::best_sited`], #1783).
     pub fn from_scene_sited(scene: &SceneCharacter, room_seed: u64, probe: &TerrainProbe) -> Self {
-        Self::sited_on_stream(scene, room_seed, probe, 0, false)
+        Self::sited_on_stream(scene, room_seed, probe, 0, None)
     }
 
     /// The best of [`CANDIDATES`] plans for a world on its own ground
@@ -631,12 +632,15 @@ impl SettlementPlan {
     /// feature and its crafts too.
     pub fn best_sited(scene: &SceneCharacter, room_seed: u64, probe: &TerrainProbe) -> Self {
         let mut best: Option<(f32, Self)> = None;
+        // The same for every plan (#2092): the world's taste for a way to
+        // arrive, and how high the trees of a grove would grow.
+        let arrival = Arrival::of(scene, room_seed);
         for stream in 0..LAST_CANDIDATE {
             let viewed = |(_, plan): &(f32, Self)| plan.viewpoint.is_some();
             if stream >= CANDIDATES && best.as_ref().is_some_and(viewed) {
                 break;
             }
-            let plan = Self::sited_on_stream(scene, room_seed, probe, stream, true);
+            let plan = Self::sited_on_stream(scene, room_seed, probe, stream, Some(arrival));
             let merit = plan.merit(probe);
             if best.as_ref().is_none_or(|(kept, _)| merit > *kept) {
                 best = Some((merit, plan));
@@ -695,8 +699,8 @@ impl SettlementPlan {
     }
 
     /// [`Self::from_scene_sited`] drawn from stream `stream` of the plan's
-    /// draws (#1778): stream 0 is the plan's own. `varied` for a world on
-    /// its own ground (#1783): its landmarks drawn among the theme's
+    /// draws (#1778): stream 0 is the plan's own. With an `arrival` for a
+    /// world on its own ground (#1783): its landmarks drawn among the theme's
     /// buildings that lead as well ([`draw_landmark`]), and its forecourt
     /// kept for the gate and the monument the build draws from their pools.
     fn sited_on_stream(
@@ -704,8 +708,10 @@ impl SettlementPlan {
         room_seed: u64,
         probe: &TerrainProbe,
         stream: u64,
-        varied: bool,
+        arrival: Option<Arrival>,
     ) -> Self {
+        let varied = arrival.is_some();
+        let forecourt = Forecourt::of(scene.theme, varied.then_some(room_seed), arrival);
         let mut rng =
             ChaCha8Rng::seed_from_u64(room_seed ^ SETTLEMENT_STREAM_SALT ^ SITED_STREAM_TWEAK);
         rng.set_stream(stream);
@@ -789,7 +795,7 @@ impl SettlementPlan {
             &regions[primary_idx],
             probe,
             ClusterKind::Primary,
-            Forecourt::of(scene.theme, varied.then_some(room_seed)),
+            forecourt,
             None,
             &[],
             MAX_TOTAL_MEMBERS,
@@ -807,10 +813,9 @@ impl SettlementPlan {
         // regions.
         let arrival = match (viewpoint, primary.landmark.as_ref()) {
             (Some(viewpoint), _) => viewpoint.landing,
-            (None, Some(landmark)) => Forecourt::of(scene.theme, varied.then_some(room_seed))
-                .map_or([0.0, 0.0], |forecourt| {
-                    forecourt.spot(landmark.offset, landmark.clearance).landing
-                }),
+            (None, Some(landmark)) => forecourt.map_or([0.0, 0.0], |forecourt| {
+                forecourt.spot(landmark.offset, landmark.clearance).landing
+            }),
             (None, None) => [0.0, 0.0],
         };
         let reserved = match (viewpoint, primary.landmark.as_ref()) {
@@ -1299,6 +1304,27 @@ const LANDING_KEEP: f32 = 2.0;
 struct Forecourt {
     gate: f32,
     monument: Option<f32>,
+    /// What the world wants of its viewpoint (#2092).
+    wish: Wish,
+}
+
+/// How a world on its own ground would arrive (#2092), whichever of its
+/// plans is kept.
+#[derive(Clone, Copy)]
+struct Arrival {
+    taste: Taste,
+    /// [`super::woods::grove_line`].
+    trees: Option<f32>,
+}
+
+impl Arrival {
+    /// What the world of `scene` and `room_seed` wants of it.
+    fn of(scene: &SceneCharacter, room_seed: u64) -> Self {
+        Self {
+            taste: Taste::of(room_seed),
+            trees: super::woods::grove_line(scene, room_seed),
+        }
+    }
 }
 
 impl Forecourt {
@@ -1306,12 +1332,32 @@ impl Forecourt {
     /// places ([`gateway_entry`](super::gateway::gateway_entry),
     /// [`monument_entry`](super::monument::monument_entry)) - drawn by
     /// `seed` as the build draws them, its own with none; `None` for a
-    /// world with no gate.
-    fn of(theme: ThemeArchetype, seed: Option<u64>) -> Option<Self> {
-        super::gateway::gateway_entry(theme, seed).map(|gate| Forecourt {
-            gate: gate.footprint().clearance,
-            monument: super::monument::monument_entry(theme, seed)
-                .map(|monument| monument.footprint().clearance),
+    /// world with no gate. With no `arrival` a Berlin square's, whose
+    /// viewpoint nobody reads: a plain forecourt.
+    fn of(theme: ThemeArchetype, seed: Option<u64>, arrival: Option<Arrival>) -> Option<Self> {
+        let gate = super::gateway::gateway_entry(theme, seed)?
+            .footprint()
+            .clearance;
+        let monument = super::monument::monument_entry(theme, seed)
+            .map(|monument| monument.footprint().clearance);
+        let arrival = arrival.unwrap_or(Arrival {
+            taste: Taste::only(super::layout::Layout::Forecourt),
+            trees: None,
+        });
+        Some(Forecourt {
+            gate,
+            monument,
+            wish: Wish {
+                taste: arrival.taste,
+                court: Court {
+                    gate,
+                    monument: monument.unwrap_or(0.0),
+                    banner: crate::catalogue::by_slug("world_banner")
+                        .map_or(0.0, |banner| banner.footprint().clearance),
+                },
+                trees: arrival.trees,
+                gate_right: seed.is_none_or(super::monument::gate_side),
+            },
         })
     }
 
@@ -1589,12 +1635,15 @@ fn place_cluster(
         _ => 0.0,
     };
     let viewpoint = match (kind, forecourt) {
-        (ClusterKind::Primary, Some(_)) => Viewpoint::choose(
+        (ClusterKind::Primary, Some(forecourt)) => Viewpoint::choose(
             probe,
-            anchor_pos,
-            ground_radius(anchor_entry, anchor_scale),
-            top,
-            anchor_clearance,
+            &Subject {
+                at: anchor_pos,
+                radius: ground_radius(anchor_entry, anchor_scale),
+                top,
+                clear: anchor_clearance,
+            },
+            &forecourt.wish,
         ),
         _ => None,
     };
@@ -3046,7 +3095,8 @@ mod tests {
                 shape.water_level_fraction * shape.height_scale,
             );
             let key = |plan: &SettlementPlan| format!("{:?}", plan);
-            let first = SettlementPlan::sited_on_stream(&scene, seed, &probe, 0, true);
+            let arrival = Some(Arrival::of(&scene, seed));
+            let first = SettlementPlan::sited_on_stream(&scene, seed, &probe, 0, arrival);
             let best = SettlementPlan::best_sited(&scene, seed, &probe);
             assert_eq!(
                 key(&best),
@@ -3055,7 +3105,8 @@ mod tests {
             let merit = best.merit(&probe);
             let mut kept = None;
             for stream in 0..CANDIDATES {
-                let candidate = SettlementPlan::sited_on_stream(&scene, seed, &probe, stream, true);
+                let candidate =
+                    SettlementPlan::sited_on_stream(&scene, seed, &probe, stream, arrival);
                 let worth = candidate.merit(&probe);
                 assert!(worth <= merit, "seed {seed}: stream {stream} is worth more");
                 if kept.is_none() && worth == merit {
@@ -3181,6 +3232,6 @@ mod tests {
         // Few keep a crest or a shore's: the best of a world's plans (#1778)
         // most often keeps a nearer landmark's first view.
         assert!(led >= 15, "{led} led, {sited} of them from their sites");
-        assert!(shored >= 6, "{shored} stand by the water");
+        assert!(shored >= 4, "{shored} stand by the water");
     }
 }

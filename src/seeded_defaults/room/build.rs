@@ -93,7 +93,7 @@ const ICE_CRACKS: f64 = 8.0;
 
 /// The generator a seeded world's gulls are placed by (#1782), and their
 /// stream's salt.
-const GULLS: &str = "life_gulls";
+pub(super) const GULLS: &str = "life_gulls";
 const GULL_STREAM_SALT: u64 = 0x1782_6011_1782_6011;
 
 /// How much of its dirt a seeded path shows at its middle (#1779), by the
@@ -736,7 +736,6 @@ pub(crate) fn build_room_planned(
     // Where the social gateway and the owner monument stand (both wired
     // below), worked out before the settlement is: its paths keep off both.
     let viewpoint = settlement_plan.viewpoint.filter(|_| berlin.is_none());
-    let gate_side = crate::seeded_defaults::room::monument::gate_side(did);
     // Drawn from the world's seed among its theme's own and its kindred
     // themes' (#1783); a Berlin square's its own, as its fixture pins it.
     let pool_seed = berlin.is_none().then_some(did_seed);
@@ -746,11 +745,7 @@ pub(crate) fn build_room_planned(
             let primary_landmark = settlement_plan.primary_landmark();
             let spot = match berlin {
                 None => match &viewpoint {
-                    Some(viewpoint) => crate::seeded_defaults::GatewaySpot::at_viewpoint(
-                        viewpoint,
-                        gate_clearance,
-                        gate_side,
-                    ),
+                    Some(viewpoint) => crate::seeded_defaults::GatewaySpot::at_viewpoint(viewpoint),
                     None => crate::seeded_defaults::GatewaySpot::for_landmark(
                         primary_landmark.offset,
                         primary_landmark.clearance,
@@ -779,9 +774,7 @@ pub(crate) fn build_room_planned(
         let entry = crate::seeded_defaults::room::monument::monument_entry(scene.theme, pool_seed)?;
         let clearance = entry.footprint().clearance;
         let mspot = match &viewpoint {
-            Some(viewpoint) => {
-                crate::seeded_defaults::MonumentSpot::at_viewpoint(viewpoint, clearance, gate_side)
-            }
+            Some(viewpoint) => crate::seeded_defaults::MonumentSpot::at_viewpoint(viewpoint),
             None => crate::seeded_defaults::MonumentSpot::beside_gate(
                 spot,
                 gate_entry.footprint().clearance,
@@ -792,16 +785,11 @@ pub(crate) fn build_room_planned(
         Some((entry, mspot))
     });
 
-    // The world's banner on its standard (#1783), at a viewpoint only: across
-    // the view from the gate, past the monument. A Berlin square has none -
+    // The world's banner on its standard (#1783), at a viewpoint only. A Berlin square has none -
     // its placements are pinned - though it has a banner to fly.
     let banner = match (&viewpoint, &gateway) {
         (Some(viewpoint), Some(_)) => crate::catalogue::by_slug("world_banner").map(|entry| {
-            let spot = crate::seeded_defaults::MonumentSpot::banner_at_viewpoint(
-                viewpoint,
-                entry.footprint().clearance,
-                gate_side,
-            );
+            let spot = crate::seeded_defaults::MonumentSpot::banner_at_viewpoint(viewpoint);
             (entry, spot)
         }),
         _ => None,
@@ -830,6 +818,12 @@ pub(crate) fn build_room_planned(
                     &forecourt,
                 );
                 forecourt.push(gate);
+                // And off the visitor (#2092): the way to a gate a few steps off
+                // had its first bench at their elbow.
+                forecourt.push((
+                    viewpoint.landing,
+                    crate::seeded_defaults::room::viewpoint::LANDING_SPOT,
+                ));
                 crate::seeded_defaults::room::lining::line_paths(
                     &terrain_probe,
                     &mut settlement_plan,
@@ -948,8 +942,10 @@ pub(crate) fn build_room_planned(
                                 view: viewpoint,
                                 landmark: (landmark.offset, landmark.ground_radius()),
                                 kept: &kept,
-                                treeline: seeded_water_y
-                                    + 0.65 * (shape.height_scale - seeded_water_y).max(1.0),
+                                treeline: crate::seeded_defaults::room::woods::treeline(
+                                    shape.height_scale,
+                                    seeded_water_y,
+                                ),
                             },
                             scene.biome,
                             &species,
@@ -1055,7 +1051,8 @@ pub(crate) fn build_room_planned(
     // the `civic_gateway` cross-theme fallback below is only reached if
     // a future theme ships without a gate. A world on its own ground
     // arrives at its viewpoint (#1777): out at the settlement's edge,
-    // looking at the landmark, the gate and the monument beside the view.
+    // looking at the landmark, the gate and the monument where the world's
+    // layout of the arrival stands them (#2092).
     // Where the plan found none, the gate is a gatehouse on the
     // origin->landmark approach and the landing sits just in front of it
     // facing the settlement, as it always was. (Caveat: the gate is
@@ -1399,8 +1396,8 @@ pub(crate) fn build_room_planned(
     // native `bevy_symbios_audio::SequenceRecipe`; we mirror it
     // into the DAG-CBOR-safe SovereignSequenceRecipe (structured
     // Fp-wrapped form, per #311). Conversion is infallible - the
-    // structural walk just wraps each float in `Fp`. A world standing at a
-    // dark hour hears its night's voices (#1771).
+    // structural walk just wraps each float in `Fp`. It is only the air;
+    // what one could name sounds from where it is (`heard`, below).
     let ambient = crate::seeded_defaults::AmbientRecipe::from_scene_in(
         &scene,
         did_seed,
@@ -1417,7 +1414,7 @@ pub(crate) fn build_room_planned(
         landing.yaw_deg.0 = landing.yaw_deg.0.rem_euclid(360.0);
     }
 
-    let record = RoomRecord {
+    let mut record = RoomRecord {
         lex_type: COLLECTION.into(),
         environment,
         generators,
@@ -1438,6 +1435,19 @@ pub(crate) fn build_room_planned(
         opaque_refs: std::collections::BTreeMap::new(),
         saved: Default::default(),
     };
+    // What sounds round the landing, each where it belongs, now that all
+    // that stands is placed. A Berlin square's placements are its own.
+    if let Some(hour) = hour {
+        crate::seeded_defaults::room::heard::all_sounds(
+            &mut record,
+            &terrain_probe,
+            &settlement_plan,
+            None,
+            &scene,
+            did_seed,
+            hour.mood,
+        );
+    }
     // The world as every peer reads it back once it is saved (#1704):
     // every float on the wire's 1/10 000 grid. Built off it, the seed's
     // last places were a different shoreline once erosion had run, and
@@ -2091,8 +2101,9 @@ mod tests {
                 (end[0] - landmark[0]).hypot(end[1] - landmark[1]),
                 (landing[0] - landmark[0]).hypot(landing[1] - landmark[1]),
             );
+            // At the landmark's foot (#2092) the way is a few steps in all.
             assert!(
-                near < far * 0.5,
+                near < (far * 0.5).max(far - 6.0),
                 "{n}: the first path ends {near} m from the landmark"
             );
             own += 1;

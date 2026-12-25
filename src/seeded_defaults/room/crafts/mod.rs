@@ -379,12 +379,7 @@ mod tests {
 
     /// An arrival 120 m in from the coast, looking inland.
     fn view() -> Viewpoint {
-        Viewpoint {
-            landing: [120.0, 0.0],
-            toward: [1.0, 0.0],
-            pitch: 0.2,
-            score: 0.0,
-        }
+        Viewpoint::looking([120.0, 0.0], [1.0, 0.0], 0.2)
     }
 
     fn siting<'a>(probe: &'a TerrainProbe, view: &'a Viewpoint) -> Siting<'a> {

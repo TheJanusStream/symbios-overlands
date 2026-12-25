@@ -112,7 +112,9 @@
 //! and names every part that floats.
 //! `--world ... --ambient-wav PATH` (see `ambient_wav.rs`, #1519) needs none
 //! either: it bakes the world's ambient bed into a WAV file as the game bakes
-//! it, and says where the loop the game plays starts.
+//! it, and says where the loop the game plays starts. `--world ...
+//! --heard-wav PATH` (see `heard_wav.rs`) mixes that bed with every placed
+//! thing that sounds, as a visitor hears them at the landing.
 
 use std::time::Duration;
 
@@ -134,6 +136,7 @@ mod driver;
 mod editor;
 mod figure;
 mod floating;
+mod heard_wav;
 // The floating report's class a for one generator, lent to the catalogue's
 // overhaul guard and census (#1575) and to the street buildings' check
 // (#1598).
@@ -1198,6 +1201,46 @@ struct ReportArgs {
         conflicts_with_all = ["terrain_report", "triangle_report", "floating_report"]
     )]
     ambient_wav: Option<String>,
+    /// With `--world`: write what a visitor hears where they land to this
+    /// stereo WAV file and exit without rendering: the ambient bed and every
+    /// placed thing that sounds, each at its place, its distance and its
+    /// moment on the game's own clock. One JSON line lists the sounds: how
+    /// far off each is, how much of it arrives, how loud and long it is and
+    /// what its bake took. Reads `--world-record` when given, as a render
+    /// does. See `heard_wav.rs`, which also says what it leaves out.
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "world",
+        conflicts_with_all = ["terrain_report", "triangle_report", "floating_report", "ambient_wav"]
+    )]
+    heard_wav: Option<String>,
+    /// With `--heard-wav`: how long the file is, in seconds.
+    #[arg(
+        long,
+        value_name = "SECS",
+        requires = "heard_wav",
+        default_value_t = 90.0
+    )]
+    heard_secs: f32,
+    /// With `--heard-wav`: the moment it begins, in seconds since 1970 began.
+    /// What is heard follows from it, so the same moment gives the same file.
+    #[arg(
+        long,
+        value_name = "UNIX_SECS",
+        requires = "heard_wav",
+        default_value_t = 1.75e9
+    )]
+    heard_from: f64,
+    /// With `--heard-wav`: stand this many metres on from the landing, the
+    /// way it looks.
+    #[arg(
+        long,
+        value_name = "METRES",
+        requires = "heard_wav",
+        default_value_t = 0.0
+    )]
+    heard_ahead: f32,
     /// With `--terrain-report`: a point to read, `X,Z` in world metres;
     /// repeat for more. A negative X needs the `=`: `--at=-18.6,22`.
     #[arg(long, value_name = "X,Z", requires = "terrain_report")]
@@ -1419,6 +1462,19 @@ pub fn run() {
     // never renders (#1519).
     if let Some(path) = &args.report.ambient_wav {
         ambient_wav::print_ambient_wav(&report_record(&args), path);
+        return;
+    }
+
+    // `--heard-wav`: mix what a visitor hears at the landing and exit.
+    if let Some(path) = &args.report.heard_wav {
+        let report = &args.report;
+        heard_wav::print_heard_wav(
+            &report_record(&args),
+            path,
+            report.heard_secs,
+            report.heard_from,
+            report.heard_ahead,
+        );
         return;
     }
 

@@ -33,27 +33,33 @@ blue hour or a night - coming and going in spells of the world's own length,
 there a sixth to a third of the time; its cloud cover is thinned to the fair
 sky between spells. Remove either key to draw the world as its fields set it.
 A Berlin square carries neither. A world seeded at a dark hour (the blue hour
-or night) also has insects in its ambient sound where a green biome's birds
-would sing (#1771) - baked into its `/environment/ambient_audio` like the
-rest, so a new hour set by hand keeps the birds or the insects it had. Its
+or night) also hears its night: crickets, an owl, frogs, where a day would
+have its birds (#1771) - each a `sound_...` item of the world, so a new hour
+set by hand keeps the voices it had. Its
 houses' lit rooms, unlike the sound, keep whatever hour is drawn (#1782):
 dark by day, coming on through the dusk and lit all night - a Berlin
 square's too.
 
-Such a world's visitors arrive at a viewpoint (#1777): out at the
-settlement's edge, farther from its landmark the taller it is - 30 m or so
-for a hovel, 150 for a tower, a median 43 - on level, dry ground, looking at
-it across a view the probe found clear, nothing of the settlement nor any
-tree standing in it. The gate and the owner's monument stand either side of
-the view a few metres ahead, facing the landing, and the world's banner
-past the monument. `/default_landing` there
+Such a world's visitors arrive at a viewpoint (#1777): on level, dry ground,
+looking at its landmark across a view the probe found clear, nothing of the
+settlement standing in it. Its seed picks one of five ways to arrive (#2092),
+of those its ground bears: a forecourt at the settlement's edge - farther
+from the landmark the taller it is, the gate on one side of the view, the
+owner's monument and the world's banner on the other; the landmark's foot,
+out of the gate and close under it; a height, open country below and the
+banner alone on the brow; a shore, water on one side of the frame and the
+gate, the banner and the monument in a row down the other; or a grove, whose
+trunks frame the landmark. The gate is in the first frame, or - at a
+landmark's foot and on a height - a few steps behind the visitor, with a path
+to it. `/default_landing` there
 carries `pitch_deg`, how far below level the arrival camera looks (its rest
 is about 23; a tall landmark asks for less, so its top stands in the first
 frame), and `avoid_water: true`: where the finished ground puts the landing
 in water or on a cliff the game walks it off, and where it walks the landing
 or the landmark it turns the landing to face the landmark where it stands.
 Turn such a landing yourself and it keeps your facing: it turns, and keeps
-its view clear of trees, only while it looks at its landmark. The settlement
+its view clear of trees, only while it looks at its landmark, or exactly 11
+degrees past it as a foot's and a shore's do. The settlement
 is drawn four ways and the best kept (#1778): the one whose viewpoint scores
 best, whose landmark fills more of the first frame, and whose first frame
 shows more of its other buildings, on ground that fits them best.
@@ -769,8 +775,7 @@ human tongue for an alien world (Xyrrath) - and a banner of one light
 colour and one dark, its mark most often its land's: waves by the sea,
 peaks in the mountains, a tree in a forest, a sun in the desert. Where it
 arrives at a viewpoint - nearly every such world - the banner flies on a
-standard there (`world_banner`): across the view from the gate, past the
-monument. A Berlin square is named for its borough and has
+standard there (`world_banner`). A Berlin square is named for its borough and has
 a banner but no standard. A re-roll draws a new name and banner with the
 rest of the world (undo brings the old one back).
 
@@ -1518,8 +1523,38 @@ field that does not read ends `... at /environment/ambient_audio/...`, and a
 node `kind` this build does not know - which reads in as `Unknown` and cannot
 be written back - is named by the value you set.
 
-- **A seeded world's sound may not suit the place.** Reeve's came with a
-  fiddle theme, a bass line and a humming "siren" drone; a manor of 1300 kept
+- **A seeded world's track is only its air**: four bands of wind that come and
+  go over about a minute, quiet, nothing in it one could name. All else sounds
+  from where it is: four to eight items named `sound_<what>` - a tree of the
+  world's own stands with a thrush in it, a stone by the shore with the
+  lapping of the water - and the gulls' cries on `life_gulls`. Each is an
+  ordinary generator with an `audio` and a `sound` (below): move it, retune
+  it, give it a longer `rest`, or delete it with its placement. To hear a
+  world without a client, `render --world <did> --heard-wav out.wav` mixes
+  what a visitor hears where they land and lists every source with its
+  distance, its reach and how loud it is.
+- **What people do and play sounds from the settlement.** Up to two sounds of
+  work are the buildings' own (`audio` and `sound` on a part of `landmark` or
+  a `settlement_secondary_<n>`, its instruments' ids beginning with
+  `seeded `). A Nordic, Mesoamerican, Cyberpunk, Wild West, Medieval, Pirate,
+  Feudal Japan or Coastal Resort world also has a player: a bench by the
+  front of a house, an item such as `sound_fiddler` or `sound_saloon_piano`,
+  with a tune of about half a minute written from the seed and two to four
+  minutes of rest after it. Delete the item and the music is gone; a world
+  at war has neither, and one that would come within 100 KiB of the 900 KiB
+  its visitors can be sent has no player (within 50 KiB, no other sound but
+  the air either). A tune weighs 13 to 67 KB of the
+  100 KB a record should keep to, so leave it on an item of its own.
+- **A world saved before 2026-12 keeps its older single track**, wind and
+  music together, until its owner asks for the new sounds: "New sound for
+  this world" on the Environment tab, under Ambient audio, one undo step
+  (`A undo`). It replaces the track, every `sound_...` item, the gulls'
+  cries and the seeded sounds of the buildings, and touches nothing else -
+  no sound you made, nothing that is not a sound. Each press draws the
+  next set. A `sound_...` item you have moved or retuned is replaced as well:
+  rename it first to keep it.
+- **A seeded world's sound may not suit the place.** Reeve's, of the older
+  kind, came with a fiddle theme, a bass line and a humming "siren" drone; a manor of 1300 kept
   the wind bed and gusts and got a church bell and rooks instead. A bell is
   its strike partials as `Sine` nodes (hum 0.5, prime 1, tierce 1.19, quint
   1.5, nominal 2 times the note, falling amplitudes) summed into one `Gain`

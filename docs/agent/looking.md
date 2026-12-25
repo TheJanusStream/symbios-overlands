@@ -100,8 +100,9 @@ experiments:
   dark, stays the real thing at every distance.
 - Behind the edge of a world lie land or sea to look at (#2091): hills,
   ridges, tables, dunes, an ice front or islands, made from the terrain's own
-  record. Nothing can stand there and nothing asks it for a height. A square
-  of Berlin ends at its edge.
+  record; round a square of Berlin fields and woods. Nothing can stand there
+  and nothing asks it for a height. `/environment/open_edge` `true` takes it
+  away: the world ends at its edge and hangs in the sky (#2106).
 - A world whose day turns is drawn at the hour it is now, and a weather
   that comes and goes as it is now, so two renders minutes apart differ in
   light. Hold both for a before and after: `--hour H` (12 is the world as

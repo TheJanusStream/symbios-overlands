@@ -1286,6 +1286,10 @@ pub(crate) mod terrain {
         /// How much steeper the splat rules read a far slope than the mesh
         /// draws it.
         pub const STEEPER: f32 = 2.2;
+        /// How high the woods round a square of Berlin rise over the fields,
+        /// and how much of its green they are.
+        pub const PLAIN_RISE: f32 = 62.0;
+        pub const PLAIN_WOODS: f32 = 0.8;
         /// Over how far the edge's own weights fade into the far land's.
         pub const SEAM_M: f32 = 45.0;
         /// From how far off (m from the eye) the ground and the sea lie in

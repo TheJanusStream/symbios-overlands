@@ -52,6 +52,12 @@ pub struct Environment {
     pub fog_sun_color: Fp4,
     pub fog_sun_exponent: Fp,
 
+    /// Whether the world ends at its edge with the sky behind it, hanging in
+    /// nothing (#2106). `false`, the default and every world made before the
+    /// key, has land or sea run on there (see `crate::terrain::far`). Older
+    /// clients ignore the key.
+    pub open_edge: bool,
+
     /// Tiling frequency for the close-distance scrolling detail normal map
     /// (world-unit reciprocal - higher = tighter tiling). Pairs with
     /// [`Self::water_normal_scale_far`] to kill the repeating-grid look on
@@ -356,6 +362,7 @@ crate::pds::serde_util::impl_default_eliding_serialize!(Environment {
     fog_inscattering,
     fog_sun_color,
     fog_sun_exponent,
+    open_edge,
     water_normal_scale_near,
     water_normal_scale_far,
     water_sun_glitter,
@@ -397,6 +404,7 @@ impl Default for Environment {
             fog_inscattering: Fp3(f::INSCATTERING_COLOR),
             fog_sun_color: Fp4(f::DIRECTIONAL_LIGHT_COLOR),
             fog_sun_exponent: Fp(f::DIRECTIONAL_LIGHT_EXPONENT),
+            open_edge: false,
 
             water_normal_scale_near: Fp(w::DEFAULT_NORMAL_SCALE_NEAR),
             water_normal_scale_far: Fp(w::DEFAULT_NORMAL_SCALE_FAR),

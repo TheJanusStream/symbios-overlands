@@ -176,7 +176,9 @@ fn bough() -> Vec<Generator> {
     {
         let out = face(high(at), turn(at) + 0.08, 0.30);
         let coat = [Coat::Blossom, Coat::Leaf][i % 2];
-        parts.push(tuft(out, half, 12, i + 1, coat));
+        // Six lumps, not seven: with a world's weather on its 240 parts the
+        // tower stood at the brim of what one record may hold.
+        parts.push(tuft(out, half, 6, i + 1, coat));
         if i % 2 == 0 {
             parts.push(wisteria(plus(out, [0.0, -half[1] * 0.5, 0.0]), 0.95, 0.15));
         }
@@ -278,7 +280,7 @@ fn balcony() -> Vec<Generator> {
         parts.push(tuft(
             at,
             [0.42, 0.20, 0.36],
-            10,
+            6,
             i + 31,
             [Coat::Leaf, Coat::Blossom][i % 2],
         ));

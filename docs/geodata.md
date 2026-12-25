@@ -274,9 +274,10 @@ heightmap job.
   `--world N --geo-square E,N,SIZE` to render a region from real Berlin.
   Its `--terrain-report` read the Teufelsberg square's highest ground as
   119.0 m (the summit is about 120 m).
-- **The world's edge.** Nothing is drawn or walked past the square, as
-  nothing is past a procedural world's ground: the fog is the region's
-  own, and the recovery's "left the world" rule reads the ground's edge.
+- **The world's edge.** Nothing of Berlin is drawn past the square and
+  nobody walks there: the recovery's "left the world" rule reads the
+  ground's edge. What one sees behind it is made up, a plain of fields and
+  woods (`FarKind::Plain` in `src/terrain/far.rs`, #2106).
 
 The ground and the water (P1.4, #1586) come from the land-use render,
 decoded on the core's own grid (`src/terrain/geo/ground.rs`). They ride in

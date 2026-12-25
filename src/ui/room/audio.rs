@@ -1862,7 +1862,7 @@ mod tests {
     }
 
     /// The seeded ambient bed of a calm room: the size the Sequence arm
-    /// has to fit (five instruments on five lanes, 34 beats; #1327).
+    /// has to fit (four instruments on four lanes, about 70 beats; #1327).
     fn seeded_recipe() -> bevy_symbios_audio::SequenceRecipe {
         let mut scene = crate::seeded_defaults::scene::SceneCharacter::for_seed(3);
         scene.escalation = 0.0;
@@ -1870,7 +1870,7 @@ mod tests {
             crate::seeded_defaults::room::audio::AmbientRecipe::from_scene(&scene, 3).recipe;
         assert_eq!(
             (recipe.instruments.len(), recipe.tracks.len()),
-            (5, 5),
+            (4, 4),
             "the seeded size this test is about"
         );
         recipe
@@ -2768,9 +2768,10 @@ mod tests {
         let recipe = seeded_recipe();
         let sequence = SovereignSequenceRecipe::from_native(&recipe);
         let notes: usize = recipe.tracks.iter().map(|t| t.events.len()).sum();
+        let beats = recipe.duration_beats.round();
         assert_eq!(
             sequence_summary(&sequence),
-            format!("5 instruments \u{00B7} {notes} notes \u{00B7} 34 beats at 60 BPM")
+            format!("4 instruments \u{00B7} {notes} notes \u{00B7} {beats} beats at 60 BPM")
         );
         // A sine into a lowpass, heard from the lowpass.
         let mut lowpass_inputs = std::collections::BTreeMap::new();

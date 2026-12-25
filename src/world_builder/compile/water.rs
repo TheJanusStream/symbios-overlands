@@ -333,8 +333,10 @@ pub(crate) fn landing_ashore(
 /// the two apart: a Berlin square's landing its gate, where the landing was
 /// walked; a seeded viewpoint's its landmark (#1777), where either was - the
 /// probe that sited both misses ground the compile walks them off - while it
-/// still [looks at](looks_at) the landmark: one its owner turned keeps the
-/// facing they gave it. Any other landing keeps its facing.
+/// still [looks at](looks_aside) the landmark: one its owner turned keeps the
+/// facing they gave it. One that looks a seeder's turn past its landmark
+/// (#2092) goes on looking as far past it. Any other landing keeps its
+/// facing.
 ///
 /// A viewpoint's camera is lifted over ground that rises behind it as well
 /// ([`pitch_over_ground`](crate::seeded_defaults::room::viewpoint::pitch_over_ground)).
@@ -350,6 +352,8 @@ pub(crate) fn landing_on(
     let walked = (x, z) != (recorded[0], recorded[1]);
     let water = drawn_water(record, Some(heightmap));
     let ground = super::pad::AnchorGround::new(heightmap, &water);
+    // How far past what it faces it looks: a seeded viewpoint's own turn.
+    let mut past = 0.0;
     let stands = match heightmap.ground() {
         Some(_) if walked => record
             .placements
@@ -374,8 +378,10 @@ pub(crate) fn landing_on(
             }),
         None if landing.avoid_water => seeded_landmark(record, &ground)
             .filter(|&(placed, stands)| {
+                let aside = looks_aside(&given, placed);
+                past = aside.unwrap_or(0.0);
                 // The walks move a spot or leave it bit for bit.
-                looks_at(&given, placed) && (walked || [stands.x, stands.z] != placed)
+                aside.is_some() && (walked || [stands.x, stands.z] != placed)
             })
             .map(|(_, stands)| stands),
         _ => None,
@@ -385,7 +391,7 @@ pub(crate) fn landing_on(
         if dx * dx + dz * dz > 1.0 {
             // The spawn's convention: a pose facing `(dx, dz)` turns by
             // atan2(-dx, -dz).
-            landing.yaw_deg.0 = libm::atan2f(-dx, -dz).to_degrees();
+            landing.yaw_deg.0 = libm::atan2f(-dx, -dz).to_degrees() + past;
         }
     }
     // The arrival camera over the ground as it is, for a seeded viewpoint
@@ -394,7 +400,8 @@ pub(crate) fn landing_on(
     if heightmap.ground().is_none()
         && landing.avoid_water
         && let Some(pitch) = landing.pitch_deg
-        && seeded_landmark(record, &ground).is_some_and(|(placed, _)| looks_at(&given, placed))
+        && seeded_landmark(record, &ground)
+            .is_some_and(|(placed, _)| looks_aside(&given, placed).is_some())
     {
         let asked = pitch.0.to_radians();
         let lifted = crate::seeded_defaults::room::viewpoint::pitch_over_ground(
@@ -449,18 +456,33 @@ pub(super) fn seeded_landmark(
 /// narrow of any turn an owner gives it.
 const LOOKS_AT_DEG: f32 = 1.0;
 
-/// Whether `landing` looks at the point `at` (#1777): its facing within
-/// [`LOOKS_AT_DEG`] of the bearing to it. A seeded viewpoint's landing looks
-/// at its landmark; one its owner turned does not, and keeps its own facing
-/// and its trees.
-pub(super) fn looks_at(landing: &crate::pds::DefaultLanding, at: [f32; 2]) -> bool {
+/// How near [`LOOK_ASIDE_DEG`](crate::seeded_defaults::room::layout::LOOK_ASIDE_DEG)
+/// off the bearing to its landmark a landing's facing is for the turn to be
+/// the seeder's own (degrees, #2092): wide of the record's rounding, and so
+/// narrow that an owner who turned theirs by hand does not come to it.
+const SEEDERS_TURN_DEG: f32 = 0.02;
+
+/// How far past the point `at` `landing` looks, in degrees to add to the
+/// bearing's yaw, where it looks at it: 0 within [`LOOKS_AT_DEG`] of the
+/// bearing (#1777), or the turn a seeded arrival takes to one side or the
+/// other (#2092). `None` for one its owner turned, which keeps its own
+/// facing and its trees.
+pub(super) fn looks_aside(landing: &crate::pds::DefaultLanding, at: [f32; 2]) -> Option<f32> {
     let [x, z] = landing.pos.0;
     let (dx, dz) = (at[0] - x, at[1] - z);
     if dx * dx + dz * dz < 1.0 {
-        return false;
+        return None;
     }
     let off = (landing.yaw_deg.0 - libm::atan2f(-dx, -dz).to_degrees()).rem_euclid(360.0);
-    off.min(360.0 - off) <= LOOKS_AT_DEG
+    let off = if off > 180.0 { off - 360.0 } else { off };
+    let turn = crate::seeded_defaults::room::layout::LOOK_ASIDE_DEG;
+    if off.abs() <= LOOKS_AT_DEG {
+        Some(0.0)
+    } else if (off.abs() - turn).abs() <= SEEDERS_TURN_DEG {
+        Some(turn.copysign(off))
+    } else {
+        None
+    }
 }
 
 /// The generator the seeded room's gate is placed by.
@@ -766,6 +788,21 @@ mod water_avoidance_tests {
         let turned = landing_on(&seeded, &pond).expect("a landing");
         assert_eq!(turned.pos.0, landing);
         assert!(faces(turned, [stands.x, stands.z]), "{turned:?}");
+
+        // #2092: a seeded arrival that looks past its landmark, to either
+        // side, goes on looking as far past it wherever the two stand.
+        let turn = crate::seeded_defaults::room::layout::LOOK_ASIDE_DEG;
+        for turn in [turn, -turn] {
+            let mut aside = seeded.clone();
+            if let Some(l) = aside.default_landing.as_mut() {
+                l.yaw_deg = crate::pds::Fp((given + turn).rem_euclid(360.0));
+            }
+            let landed = landing_on(&aside, &pond).expect("a landing");
+            let past = looks_aside(&landed, [stands.x, stands.z]);
+            assert_eq!(past, Some(turn), "{landed:?}");
+            let kept = landing_on(&aside, &ground(&[])).expect("a landing");
+            assert_eq!(Some(kept.yaw_deg), aside.default_landing.map(|l| l.yaw_deg));
+        }
 
         // Turned by its owner off the landmark: their facing, walked or not.
         let mut own = seeded.clone();

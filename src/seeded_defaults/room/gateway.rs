@@ -127,9 +127,6 @@ pub(super) fn draw_from_pool(
     .map(|i| pool[i])
 }
 
-/// How far ahead of a viewpoint's landing its gate stands (m, #1777).
-const GATE_AHEAD: f32 = 6.0;
-
 /// Derived gateway placement for one room.
 #[derive(Clone, Copy, Debug)]
 pub struct GatewaySpot {
@@ -184,23 +181,13 @@ impl GatewaySpot {
         Self::finish(offset, landing, bearing)
     }
 
-    /// The gate at a seeded world's viewpoint (#1777): a few metres ahead of
-    /// the landing and beside the view, on `side` of it - the right seen
-    /// from the landing when `true` - its footprint outside the view's
-    /// corridor ([`super::viewpoint::CORRIDOR_HALF`]), turned to face the
-    /// landing, so it frames the landmark beyond rather than standing on
-    /// the line to it. The landing looks along the viewpoint's own facing,
-    /// at the landmark.
-    pub fn at_viewpoint(viewpoint: &super::Viewpoint, gate_clearance: f32, side: bool) -> Self {
-        let [tx, tz] = viewpoint.toward;
-        // Right of a body looking (tx, tz), seen from above with -Z ahead.
-        let right = if side { [-tz, tx] } else { [tz, -tx] };
-        let aside = super::viewpoint::CORRIDOR_HALF + gate_clearance;
+    /// The gate at a seeded world's viewpoint (#1777): where its layout
+    /// stands it (#2092, [`super::layout`]), outside the view down to the
+    /// landmark, turned to face the landing. The landing looks along the
+    /// viewpoint's own facing.
+    pub fn at_viewpoint(viewpoint: &super::Viewpoint) -> Self {
         let [lx, lz] = viewpoint.landing;
-        let offset = [
-            lx + tx * GATE_AHEAD + right[0] * aside,
-            lz + tz * GATE_AHEAD + right[1] * aside,
-        ];
+        let (offset, _) = viewpoint.stands.gate;
         // Facing the landing: to face direction `d`, yaw = atan2(-d.x, -d.z).
         let yaw_rad = libm::atan2f(offset[0] - lx, offset[1] - lz);
         Self {

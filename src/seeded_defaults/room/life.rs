@@ -179,12 +179,7 @@ mod tests {
     /// it; a world with no water near has none.
     #[test]
     fn gulls_wheel_over_the_water_nearest_the_arrival() {
-        let view = Viewpoint {
-            landing: [120.0, 0.0],
-            toward: [1.0, 0.0],
-            pitch: 0.2,
-            score: 0.0,
-        };
+        let view = Viewpoint::looking([120.0, 0.0], [1.0, 0.0], 0.2);
         let coast = probe(|x| {
             if x < 0.0 {
                 x * 0.08

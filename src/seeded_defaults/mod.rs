@@ -32,7 +32,7 @@
 //!         · room::gateway    (the room's one social gateway spot and its
 //!                             forecourt landing pose)
 //!         · room::monument   (the owner-identity monument beside it)
-//!         · room::audio      (biome-matched ambient bed)
+//!         · room::audio      (its air, and what its nature says)
 //!         · avatar::character (anchor: chassis + style + ornateness/wear)
 //!         · avatar::palette  (skin/hair + style/temperature/wear accents)
 //!         · avatar::materials (MaterialKit: per-surface style/wear finish)

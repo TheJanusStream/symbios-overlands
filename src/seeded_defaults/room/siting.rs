@@ -524,6 +524,24 @@ impl TerrainProbe {
         self.shore[z * self.grid + x]
     }
 
+    /// The middles of the cells within `reach` of `at` - by either axis - that
+    /// lie within `shore` metres of the water and not in it, cell by cell in
+    /// the grid's order (#2092): where a visitor could arrive beside it.
+    pub fn banks(&self, at: [f32; 2], reach: f32, shore: f32) -> Vec<[f32; 2]> {
+        let (cx, cz) = self.cell_index(at);
+        let span = (reach / self.cell).ceil() as usize;
+        let mut banks = Vec::new();
+        for z in cz.saturating_sub(span)..=(cz + span).min(self.grid - 1) {
+            for x in cx.saturating_sub(span)..=(cx + span).min(self.grid - 1) {
+                let c = z * self.grid + x;
+                if self.heights[c] > self.water_y && self.shore[c] <= shore {
+                    banks.push(self.cell_world(c as u32));
+                }
+            }
+        }
+        banks
+    }
+
     /// Which way the nearest water lies from `at`, `within` metres at the
     /// most: a unit vector to the middle of the nearest cell at or under the
     /// water line, the first of equals by cell - `None` where none lies that

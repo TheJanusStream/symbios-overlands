@@ -1088,8 +1088,9 @@ cargo run --bin render -- --describe 0..32
 cargo run --bin render -- --describe 11
 # What a visitor first sees arriving in each seeded world (#1768): the hour and
 # the key light against the landing's view, the weather, the landing's slope,
-# how much of the landmark the arrival camera sees and what stands in the first
-# 40 m - a row a seed that builds its own terrain, then a summary:
+# how much of the landmark the arrival camera sees, what stands in the first
+# 40 m, where the gate is and which way the seed arrives (#2092) - a row a seed
+# that builds its own terrain, then a summary with each way's share:
 cargo run --bin render -- --first-view 0..300
 # ...and their arrival frames as one contact sheet, each `--world N --focus
 # arrival` (the game's own camera); --hour, --weather, --effects and --grass
@@ -1187,6 +1188,7 @@ cargo run --profile test-release --bin render -- --world 16 --weather storm --fl
 # the end, so a visitor hears the file from loop_start_s on, repeated. A bed
 # that is silent or a referenced clip writes nothing and exits 2:
 cargo run --bin render -- --world <did> --world-record room.json --ambient-wav bed.wav
+cargo run --bin render -- --world <did> --heard-wav heard.wav --heard-secs 90   # the bed and all that sounds round the landing
 # PNG frame directories (as --keep-frames writes them) → one GIF at --fps:
 cargo run --bin render -- --stitch /tmp/a-frames,/tmp/b-frames --out /tmp/ab.gif
 ```

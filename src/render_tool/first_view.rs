@@ -45,6 +45,15 @@
 //!   besides the landmark (not its props, gate or monument) stand in the
 //!   frame within [`TOWN_REACH_M`] of the body, in sight [`TOWN_UP_M`] over
 //!   their ground.
+//! - `gate`: how far the gate stands from the landing in metres, `*` behind
+//!   it where the first frame shows it [`GATE_UP_M`] over its ground.
+//! - `sky`: the share of the frame over the horizon.
+//! - `layout`: which of the arrival's layouts the seed took (#2092,
+//!   [`crate::seeded_defaults::room::layout::Layout`]), counted in the
+//!   summary; `-` for a world with no viewpoint.
+//!
+//! The summary ends with what a world cost to make: the time its record took
+//! to build, on this machine and beside whatever else ran on it.
 //!
 //! **`--album a..b`** draws each procedural seed's arrival frame through this
 //! binary's own `--world N --focus arrival`, `--album-jobs` at a time, and
@@ -79,6 +88,9 @@ pub(super) const TOWN_REACH_M: f32 = 200.0;
 /// How high over its ground a building is looked for (`town`), metres: its
 /// first storey.
 const TOWN_UP_M: f32 = 3.0;
+
+/// How high over its ground the gate is looked for (`gate`), metres.
+const GATE_UP_M: f32 = 2.0;
 
 /// The frame's width over its height: the game is judged on 16:9.
 const ASPECT: f32 = 16.0 / 9.0;
@@ -333,6 +345,11 @@ pub(super) struct FirstView {
     pub(super) built: usize,
     pub(super) in_way: usize,
     pub(super) town: usize,
+    /// How far the gate stands from the landing, and whether the frame shows
+    /// it; `None` for a world with no gate.
+    pub(super) gate: Option<(f32, bool)>,
+    /// The share of the frame over the horizon.
+    pub(super) sky: f32,
 }
 
 /// `record`'s first view over `terrain`, with its day read at `unix_secs`.
@@ -367,6 +384,7 @@ pub(super) fn first_view(
 
     // Where each seeded structure stands, as the compile walks it.
     let mut landmark = None;
+    let mut gate = None;
     let mut structures = Vec::new();
     let mut town = Vec::new();
     for placement in &record.placements {
@@ -401,6 +419,10 @@ pub(super) fn first_view(
                 .unwrap_or(0.0);
             landmark = Some((stands, top, avoid_water_clearance.0 * size.0));
         } else {
+            if generator_ref == "social_gateway" {
+                let far = Vec2::new(stands.x - view.focus.x, stands.z - view.focus.z).length();
+                gate = Some((far, view.frames(stands + Vec3::Y * GATE_UP_M)));
+            }
             structures.push(stands);
             // A building of the settlement's: a secondary, a hamlet's house,
             // another cluster's landmark.
@@ -502,7 +524,18 @@ pub(super) fn first_view(
         built,
         in_way: in_the_way,
         town,
+        gate,
+        sky: sky_share(&view),
     })
+}
+
+/// The share of `view`'s frame over the horizon: how far down the frame a
+/// level line far ahead of the camera falls.
+fn sky_share(view: &ArrivalView) -> f32 {
+    let forward = (view.focus - view.eye).normalize_or_zero();
+    let half = (crate::camera::perspective_lens().fov * 0.5).tan();
+    let down = (-forward.y).asin().tan();
+    ((1.0 - down / half) * 0.5).clamp(0.0, 1.0)
 }
 
 /// The seeds `--first-view` and `--album` read: `a..b`, or one seed.
@@ -536,22 +569,40 @@ fn procedural(
     RoomRecord,
     crate::seeded_defaults::scene::SceneCharacter,
     FinishedHeightMap,
+    Made,
 )> {
-    let record = RoomRecord::default_for_seed(seed, &format!("did:render:{seed}"));
-    if record
-        .geo_source
-        .as_ref()
-        .and_then(crate::pds::GeoSource::berlin_square)
+    if crate::seeded_defaults::RegionSource::for_seed(seed)
+        .berlin_square()
         .is_some()
     {
         return None;
     }
+    let started = std::time::Instant::now();
+    let (record, plan) = crate::seeded_defaults::room::build::build_room_planned(
+        seed,
+        &format!("did:render:{seed}"),
+        None,
+    );
+    let made = Made {
+        layout: plan.viewpoint.map(|view| view.layout.label()),
+        ms: started.elapsed().as_secs_f32() * 1000.0,
+    };
     let terrain = FinishedHeightMap(crate::terrain::rebuild_heightmap_for_record(&record), None);
     Some((
         record,
         crate::seeded_defaults::scene::SceneCharacter::for_seed(seed),
         terrain,
+        made,
     ))
+}
+
+/// What the record of a seeded world does not say of its making.
+#[derive(Clone, Copy, Debug)]
+struct Made {
+    /// The arrival's layout (#2092); `None` for a world with no viewpoint.
+    layout: Option<&'static str>,
+    /// How long its record took to build, milliseconds.
+    ms: f32,
 }
 
 fn now_unix_secs() -> f64 {
@@ -565,7 +616,7 @@ pub(super) fn print_first_view(what: &str) {
     let seeds = seeds(what).unwrap_or_else(|e| panic!("--first-view {e}"));
     let now = now_unix_secs();
     println!(
-        "{:>5}  {:<14} {:<10} {:>5} {:>5} {:>4} {:<4} {:<22} {:>5} {:>5} {:>5} {:>6} {:>5} {:>5} {:>5} {:>5} {:>6} {:>4}",
+        "{:>5}  {:<14} {:<10} {:>5} {:>5} {:>4} {:<4} {:<22} {:>5} {:>5} {:>5} {:>6} {:>5} {:>5} {:>5} {:>5} {:>6} {:>4} {:>5} {:>4} layout",
         "seed",
         "theme",
         "biome",
@@ -583,12 +634,15 @@ pub(super) fn print_first_view(what: &str) {
         "rocks",
         "built",
         "in_way",
-        "town"
+        "town",
+        "gate",
+        "sky"
     );
     let mut rows = Vec::new();
+    let mut all_made = Vec::new();
     let mut berlin = 0usize;
     for seed in seeds {
-        let Some((record, scene, terrain)) = procedural(seed) else {
+        let Some((record, scene, terrain, made)) = procedural(seed) else {
             berlin += 1;
             continue;
         };
@@ -606,7 +660,7 @@ pub(super) fn print_first_view(what: &str) {
             |(d, off, seen)| (format!("{d:.0}"), format!("{off:.0}"), format!("{seen:.2}")),
         );
         println!(
-            "{:>5}  {:<14} {:<10} {:>5} {:>5.1} {:>4.0} {:<4} {:<22} {:>5.1} {:>5} {:>5} {:>6} {:>5} {:>5} {:>5} {:>5} {:>6} {:>4}",
+            "{:>5}  {:<14} {:<10} {:>5} {:>5.1} {:>4.0} {:<4} {:<22} {:>5.1} {:>5} {:>5} {:>6} {:>5} {:>5} {:>5} {:>5} {:>6} {:>4} {:>5} {:>4.2} {}",
             seed,
             truncate(row.theme, 14),
             truncate(row.biome, 10),
@@ -625,11 +679,19 @@ pub(super) fn print_first_view(what: &str) {
             row.rocks,
             row.built,
             row.in_way,
-            row.town
+            row.town,
+            row.gate.map_or_else(
+                || "-".to_string(),
+                |(far, framed)| format!("{far:.0}{}", if framed { "*" } else { "" })
+            ),
+            row.sky,
+            made.layout.unwrap_or("-")
         );
         rows.push(row);
+        all_made.push(made);
     }
     print_summary(&rows, berlin);
+    print_layouts(&rows, &all_made);
 }
 
 fn truncate(s: &str, n: usize) -> String {
@@ -726,6 +788,59 @@ fn print_summary(rows: &[FirstView], berlin: usize) {
         town as f32 / n as f32,
         count(&|r| r.town == 0),
         count(&|r| r.town >= 3),
+    );
+}
+
+/// How often each layout of the arrival comes up (#2092), with what its
+/// frames hold on average; how far the gate stands; and what a world cost to
+/// make.
+fn print_layouts(rows: &[FirstView], made: &[Made]) {
+    let n = rows.len();
+    if n == 0 {
+        return;
+    }
+    let mut names: Vec<&str> = made.iter().map(|m| m.layout.unwrap_or("-")).collect();
+    names.sort_unstable();
+    names.dedup();
+    for name in names {
+        let of: Vec<&FirstView> = rows
+            .iter()
+            .zip(made)
+            .filter(|(_, m)| m.layout.unwrap_or("-") == name)
+            .map(|(row, _)| row)
+            .collect();
+        let mean = |f: &dyn Fn(&FirstView) -> f32| {
+            of.iter().map(|row| f(row)).sum::<f32>() / of.len() as f32
+        };
+        println!(
+            "  layout    {name:<10} {:>4} ({:>4.1} of 100); landmark at {:.0} m, seen {:.2}; sky {:.2}; gate in the frame {:.0} of 100; trees {:.1}, buildings {:.1}",
+            of.len(),
+            100.0 * of.len() as f32 / n as f32,
+            mean(&|r| r.landmark.map_or(0.0, |l| l.0)),
+            mean(&|r| r.landmark.map_or(0.0, |l| l.2)),
+            mean(&|r| r.sky),
+            100.0 * mean(&|r| f32::from(u8::from(r.gate.is_some_and(|g| g.1)))),
+            mean(&|r| r.trees as f32),
+            mean(&|r| r.town as f32),
+        );
+    }
+    let mut out: Vec<f32> = rows
+        .iter()
+        .filter_map(|r| r.gate.filter(|gate| !gate.1).map(|gate| gate.0))
+        .collect();
+    println!(
+        "  gate      out of the first frame {}, there at most {:.0} m from the landing (median {:.0})",
+        out.len(),
+        percentile(&mut out, 1.0),
+        percentile(&mut out, 0.5),
+    );
+    let mut ms: Vec<f32> = made.iter().map(|m| m.ms).collect();
+    let all: f32 = ms.iter().sum();
+    println!(
+        "  making    a world's record {:.0} ms on average, median {:.0}, p90 {:.0}",
+        all / n as f32,
+        percentile(&mut ms, 0.5),
+        percentile(&mut ms, 0.9),
     );
 }
 

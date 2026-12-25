@@ -1130,13 +1130,12 @@ mod tests {
             bytes[8..16] == *b"WAVEfmt ",
             "bytes must carry WAVEfmt subchunk"
         );
-        // Sanity-check size - WARMUP_BEATS + LOOP_BEATS = 34 beats at 60 BPM =
-        // 34 seconds, plus crossfade tail, at 22.05 kHz mono 16-bit PCM ≈ 34 s ×
-        // 22_050 × 2 bytes ≈ 1.5 MiB. WAV header (~44 bytes) is dwarfed by the
-        // data chunk.
+        // Sanity-check size: about a minute at 22.05 kHz mono 16-bit PCM is
+        // 60 s x 22_050 x 2 bytes = 2.6 MB, its run-up not counted. The WAV
+        // header (~44 bytes) is dwarfed by the data chunk.
         assert!(
-            bytes.len() > 1_000_000,
-            "wav bytes should be at least 1 MB for the seeded loop at 60 BPM, got {}",
+            bytes.len() > 2_500_000,
+            "wav bytes should be at least 2.5 MB for the seeded loop at 60 BPM, got {}",
             bytes.len()
         );
     }
@@ -1148,7 +1147,7 @@ mod tests {
     }
 
     /// #1341: the seeded bed's player starts every pass at its loop start -
-    /// beat 2 at 60 BPM, two seconds in - and a bed with no loop point loops
+    /// past its run-up, at 60 BPM - and a bed with no loop point loops
     /// from its first sample. The control, run at HEAD before the fix:
     /// `ambient_playback_settings(false).start_position` was `None`.
     #[test]
@@ -1157,8 +1156,10 @@ mod tests {
         let bed = SovereignAudioConfig::from_sequence(&seeded_recipe());
         assert_eq!(
             ambient_playback_settings(false, baked_loop_start(&bed)).start_position,
-            Some(Duration::from_secs(2)),
-            "the seeded bed loops from beat 2 at 60 BPM"
+            seeded_recipe()
+                .loop_start_beats
+                .map(Duration::from_secs_f32),
+            "the seeded bed loops from the end of its run-up"
         );
         let unlooped = SovereignAudioConfig::from_sequence(&bevy_symbios_audio::SequenceRecipe {
             loop_start_beats: None,

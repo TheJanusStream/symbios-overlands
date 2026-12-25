@@ -6,7 +6,7 @@
 //! a world on its own terrain stands in ([`hour`], [`climate`]), tree / rock
 //! / ground-cover / particle scatters, the spawn-side settlement with its
 //! social gateway and owner monument at the viewpoint a visitor arrives at
-//! ([`viewpoint`]), and the ambient-audio bed. They share the
+//! ([`viewpoint`], in one of the [`layout`]s), and the ambient-audio bed. They share the
 //! [`super::SceneCharacter`] anchor so the derived values stay
 //! internally coherent - see the module-level docstring on
 //! [`super`] for the full data flow.
@@ -29,9 +29,11 @@ pub mod gateway;
 pub mod grass;
 pub mod groundcover;
 pub mod hamlet;
+pub mod heard;
 pub mod hour;
 pub mod identity;
 pub mod lake;
+pub mod layout;
 pub mod life;
 pub mod lining;
 pub mod monument;

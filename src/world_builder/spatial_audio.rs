@@ -263,7 +263,11 @@ impl Emitter {
 
     /// The clock its clip of `secs` plays by, looping from `loop_start` or,
     /// if it rests, whole.
-    fn clock(&self, loop_start: Option<std::time::Duration>, secs: f64) -> Option<SoundClock> {
+    pub(crate) fn clock(
+        &self,
+        loop_start: Option<std::time::Duration>,
+        secs: f64,
+    ) -> Option<SoundClock> {
         match self.rest {
             Some(rest) => SoundClock::resting(self.seed, secs, rest),
             None => {
@@ -1072,9 +1076,9 @@ mod tests {
     }
 
     /// #1341: a construct's looping player of a baked sequence starts every
-    /// pass at the loop start its bake has - the seeded bed's beat 2, two
-    /// seconds in - and everything with no loop point loops from its first
-    /// sample. The control, run at HEAD before the fix:
+    /// pass at the loop start its bake has, the end of the seeded bed's run-up,
+    /// and everything with no loop point loops from its first sample. The
+    /// control, run at HEAD before the fix:
     /// `looping_construct_playback().start_position` was `None` for all of
     /// them.
     #[test]
@@ -1082,8 +1086,10 @@ mod tests {
         let bed = SovereignAudioConfig::from_sequence(&seeded_recipe());
         assert_eq!(
             looping_construct_playback(baked_loop_start(&bed)).start_position,
-            Some(std::time::Duration::from_secs(2)),
-            "the seeded bed loops from beat 2 at 60 BPM"
+            seeded_recipe()
+                .loop_start_beats
+                .map(std::time::Duration::from_secs_f32),
+            "the seeded bed loops from the end of its run-up"
         );
         let unlooped = SovereignAudioConfig::from_sequence(&bevy_symbios_audio::SequenceRecipe {
             loop_start_beats: None,
