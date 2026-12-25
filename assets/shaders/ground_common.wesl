@@ -149,6 +149,26 @@ fn puddle_at(xz: vec2<f32>, up: f32, wet: f32) -> f32 {
         * smoothstep(PUDDLE_FLAT.x, PUDDLE_FLAT.y, up) * step(0.001, wet);
 }
 
+// Loose stone on a slope (#2091): where ground starts to be steep it does not
+// turn from turf to rock along a clean line, stones lie in it in patches,
+// more of them the steeper it is. The ground's shader paints them in its
+// rock; the grass leaves them bare. Shares of the ground's upward normal.
+const SCREE_FROM: f32 = 0.93;
+const SCREE_FULL: f32 = 0.74;
+
+// How much of the ground at world `xz` is loose stone, its upward normal
+// `up`: 0 on all but steep ground.
+fn scree_at(xz: vec2<f32>, up: f32) -> f32 {
+    if up >= SCREE_FROM {
+        return 0.0;
+    }
+    let n = value_noise(xz / 7.3 + vec2<f32>(2.3, -5.1)) * 0.5
+        + value_noise(xz / 2.1 + vec2<f32>(-8.7, 4.9)) * 0.3
+        + value_noise(xz / 0.7 + vec2<f32>(6.1, 1.3)) * 0.2;
+    let steep = 1.0 - smoothstep(SCREE_FULL, SCREE_FROM, up);
+    return smoothstep(0.62, 0.74, n + 0.34 * steep) * smoothstep(0.0, 0.25, steep);
+}
+
 // The grass on the ground (#1695): what the ground shows of the grass growing
 // on it, so grassland reads as grass out to the fog, past the last blade, and
 // the far blades fade into ground that shows them. The ground's shader lays it
@@ -204,14 +224,36 @@ const FLOWER_SHOWS: f32 = 1.8;
 // it (`config::grass::CLUMP_PEAK` and `CLUMP_SHARE`, which the grass's tiles
 // bound what grows by: a test pins these literals to them).
 fn grass_density(ground_density: f32, xz: vec2<f32>, clumpiness: f32) -> f32 {
-    let clump = 2.2 * smoothstep(0.25, 0.75, value_noise(xz * 0.6 + vec2<f32>(3.0, 29.0)));
-    return clumped(ground_density, clump, clumpiness);
+    return clumped(ground_density, 2.2 * clump_shape(xz), clumpiness);
+}
+
+// The clumps' shape at world `xz` (#2091): 1 in a tuft, 0 on the bare ground
+// between. Tufts about half a metre across, gathered in stands of a metre
+// or two, with an edge a hand wide - a softer one leaves a stalk here and
+// one there over the whole ground, which reads as a dotted pattern. Even
+// about one half, so half the peak stays its mean (`CLUMP_MEAN`).
+fn clump_shape(xz: vec2<f32>) -> f32 {
+    let n = value_noise(xz * 0.6 + vec2<f32>(3.0, 29.0)) * 0.6
+        + value_noise(xz * 1.9 + vec2<f32>(-7.0, 13.0)) * 0.4;
+    return smoothstep(0.40, 0.60, n);
 }
 
 // Grass `ground_density` thick in a clump `clump` times as thick, in a world
 // `clumpiness` clumpy.
 fn clumped(ground_density: f32, clump: f32, clumpiness: f32) -> f32 {
     return ground_density * mix(1.0, clump, min(0.85 * clumpiness, 1.0) * (1.0 - ground_density));
+}
+
+// How far the blades of a tussock stand gathered toward its middle on ground
+// growing grass `ground_density` thick, in a world `clumpiness` clumpy: a
+// share of their way to it (#2091). Thin grass stands in tufts with bare
+// ground between; spread as evenly as thick grass is, it reads as a pattern
+// of dots. None on ground more than half covered. `tiles::BladeBounds` holds
+// how far it moves a blade, at most `GATHER_MOST` of a tussock.
+const GATHER: f32 = 0.42;
+const GATHER_MOST: f32 = 0.66;
+fn tufted(ground_density: f32, clumpiness: f32) -> f32 {
+    return min(GATHER * clumpiness, GATHER_MOST) * (1.0 - smoothstep(0.15, 0.7, ground_density));
 }
 
 // The clumps' mean: half their peak, as the noise is even about 0.5 and the
@@ -235,9 +277,11 @@ fn grass_density_seen(
     let fine = fineness(CLUMP_M, distance, facing);
     var clump = CLUMP_MEAN;
     if fine < 1.0 {
-        clump = mix(2.2 * smoothstep(0.25, 0.75, value_noise(xz * 0.6 + vec2<f32>(3.0, 29.0))), CLUMP_MEAN, fine);
+        clump = mix(2.2 * clump_shape(xz), CLUMP_MEAN, fine);
     }
-    return clumped(ground_density, clump, clumpiness);
+    // Close by, the ground between the tufts shows as the bare ground it is.
+    let bare = tufted(ground_density, clumpiness) * (1.0 - smoothstep(12.0, 45.0, distance));
+    return clumped(ground_density, clump, clumpiness) * (1.0 - bare);
 }
 
 // How much of the ground grass `density` thick (0 to 1) hides from a view

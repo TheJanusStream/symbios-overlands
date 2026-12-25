@@ -57,7 +57,7 @@ import bevy_pbr::render::{
     mesh_view_bindings::{globals, view},
     view_transformations::position_world_to_clip,
 };
-import super::ground_common::{hash21, ground_drift, ground_mottle, ground_vary, snow_settled, puddle_at, grass_density, grass_density_seen, carpet_cover, carpet_colour, carpet_normal, carpet_shade, gust_fineness, grass_gust, grass_lean, BLADE_SKYWARD, SNOW_ALBEDO, WET_DARKEN};
+import super::ground_common::{hash21, ground_drift, ground_mottle, ground_vary, snow_settled, puddle_at, scree_at, tufted, grass_density, grass_density_seen, carpet_cover, carpet_colour, carpet_normal, carpet_shade, gust_fineness, grass_gust, grass_lean, BLADE_SKYWARD, SNOW_ALBEDO, WET_DARKEN};
 import super::storm_common::storm_gust;
 
 struct GrassUniforms {
@@ -160,6 +160,10 @@ const FOLD_SPLAY: f32 = 0.5;
 // a pixel and a half on a 1080-pixel-tall screen at Bevy's default 45
 // degree field of view. A blade narrower than a pixel shimmers as it sways.
 const MIN_WIDTH_PER_M: f32 = 0.0012;
+// A blade shorter than this share of the world's height draws narrower, down
+// to this share of its width as it vanishes (#2091).
+const SHORT_UNDER: f32 = 0.8;
+const SHORT_WIDTH: f32 = 0.25;
 
 struct Vertex {
     @builtin(instance_index) instance_index: u32,
@@ -410,7 +414,7 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     let corner = world_from_local[3].xz
         + vec2<f32>(f32(in_tile % CELLS_A_ROW), f32(in_tile / CELLS_A_ROW)) * TILE_M;
     let which = u32(hash21(floor(corner / TILE_M + 0.5) + 0.37) * 8.0) & 7u;
-    let at = corner + tile_layout(vertex.position.xz, which);
+    var at = corner + tile_layout(vertex.position.xz, which);
     let up = vertex.position.y;
     let side = vertex.blade.x;
     let rank = vertex.blade.y;
@@ -423,10 +427,10 @@ fn vertex(vertex: Vertex) -> VertexOutput {
         return nothing(vertex.instance_index, world_from_local, vec3<f32>(at.x, eye.y, at.y));
     }
 
-    let drawn = ground_point(at);
-    let ground = drawn.x;
-    let ground_normal = drawn.yzw;
-    let root = vec3<f32>(at.x, ground, at.y);
+    var drawn = ground_point(at);
+    var ground = drawn.x;
+    var ground_normal = drawn.yzw;
+    var root = vec3<f32>(at.x, ground, at.y);
     let distance = length(eye - root);
 
     // How thickly the ground here grows grass: the layers' densities by
@@ -438,7 +442,9 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     let open = 1.0 - textureSampleLevel(weight_map, weight_sampler, uv, 1, 0.0).r;
     let cover = textureSampleLevel(cover_map, cover_sampler, uv, 0.0).r;
     let weight_sum = max(dot(weights, vec4<f32>(1.0)), 1.0e-3);
-    let ground_density = dot(weights, grass.layer_density) / weight_sum * cover * inside;
+    let ground_density = dot(weights, grass.layer_density) / weight_sum * cover * inside
+        // None among the loose stone of a slope, which the ground paints there.
+        * (1.0 - scree_at(at, ground_normal.y));
     // Thin ground grows its grass in clumps (`ground_common::grass_density`).
     let density = grass_density(ground_density, at, grass.shape.x);
 
@@ -456,6 +462,22 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     // together.
     if grow <= 0.0 || fade <= 0.0 {
         return nothing(vertex.instance_index, world_from_local, root);
+    }
+
+    // Its tussock (#1696), and on thin ground its place in it: the root moves
+    // toward the middle, onto the ground there, and does not grow where that
+    // is a road or a floor.
+    let tussock = grass_tussock(at, distance);
+    var stands = 1.0;
+    let gather = tufted(ground_density, tussock.shows);
+    if gather > 0.0 {
+        at = at - tussock.outward * (tussock.rim * TUSSOCK_M * gather);
+        drawn = ground_point(at);
+        ground = drawn.x;
+        ground_normal = drawn.yzw;
+        root = vec3<f32>(at.x, ground, at.y);
+        let there = (at + vec2<f32>(grass.frame.x)) / (2.0 * grass.frame.x);
+        stands = min(textureSampleLevel(cover_map, cover_sampler, there, 0.0).r / max(cover, 1.0e-3), 1.0);
     }
 
     let ground_colour = (grass.ground[0].rgb * weights.x + grass.ground[1].rgb * weights.y
@@ -503,15 +525,14 @@ fn vertex(vertex: Vertex) -> VertexOutput {
         puddle = puddle_at(at, ground_normal.y, wet);
     }
 
-    // Its tussock (#1696): a little taller or shorter than the next, its
-    // blades shorter toward its rim.
-    let tussock = grass_tussock(at, distance);
+    // Its tussock: a little taller or shorter than the next, its blades
+    // shorter toward its rim.
     let tussock_height = 1.0 + tussock.shows
         * ((1.0 + TUSSOCK_HEIGHT * (2.0 * tussock.own.x - 1.0))
             * (1.0 + TUSSOCK_RIM * (TUSSOCK_RIM_MEAN - tussock.rim)) - 1.0);
     // How tall it grows before the field thins it or the weather buries it.
     let natural = (0.55 + 0.9 * r1) * mix(0.7, 1.25, stand) * mix(0.55, 1.0, density) * tussock_height;
-    var height = grass.base.w * natural * grow * fade * (1.0 - BURIED * settled) * (1.0 - puddle);
+    var height = grass.base.w * natural * grow * fade * stands * (1.0 - BURIED * settled) * (1.0 - puddle);
     if flower {
         height = height * 1.15;
     }
@@ -519,6 +540,9 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     // cover; and never under about a pixel and a half, or a blade
     // shimmers.
     var width = grass.tip.w * (0.7 + 0.6 * r2) * inverseSqrt(max(thinning(distance), 1.0e-3));
+    // A blade cut short - thinned out, buried, at the rim of its tuft - is a
+    // thin one too (#2091): as wide as a grown one, it is a green thorn.
+    width = width * mix(SHORT_WIDTH, 1.0, saturate(height / (SHORT_UNDER * grass.base.w)));
     width = max(width, distance * MIN_WIDTH_PER_M) * select(0.0, 1.0, height > 1.0e-3);
 
     // Which way the blade faces: its own way close by, turned toward the

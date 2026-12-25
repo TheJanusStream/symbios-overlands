@@ -38,6 +38,8 @@
 //!   record's `RoadNetwork` config changes, as a terrain child.
 //! * [`lots`] - populates themed catalogue buildings onto the road
 //!   network's enclosed lots at load time.
+//! * [`far`] - the land and the sea behind the world's edge, drawn only
+//!   (#2091).
 //! * [`lifecycle`] - logout cleanup and the in-place regenerate trigger
 //!   that watches the live record's terrain config fingerprint.
 //! * [`tangents`] - the ground mesh's tangents, mikktspace's bit for bit,
@@ -48,6 +50,7 @@
 //! every sub-module touches some subset of them.
 
 pub(crate) mod derived;
+mod far;
 pub(crate) mod geo;
 mod heightmap;
 #[cfg(test)]
@@ -550,6 +553,7 @@ pub(crate) fn register_headless_terrain(app: &mut App) {
     {
         app.add_plugins(crate::geodata::GeodataPlugin);
     }
+    far::register(app);
     app.add_plugins(MaterialPlugin::<SplatTerrainMaterial>::default())
         .init_resource::<TerrainSplatState>()
         .init_resource::<referenced::ReferencedLayerStatus>()
@@ -668,6 +672,7 @@ fn mark_splat_applied(mut commands: Commands, state: Res<TerrainSplatState>) {
 
 impl Plugin for TerrainPlugin {
     fn build(&self, app: &mut App) {
+        far::register(app);
         app.add_plugins(SymbiosTexturePlugin::default())
             .add_plugins(MaterialPlugin::<SplatTerrainMaterial>::default())
             .init_resource::<TerrainSplatState>()
@@ -815,7 +820,11 @@ impl Plugin for TerrainPlugin {
             // the #849 abort path.
             .add_systems(
                 OnExit(AppState::Login),
-                lifecycle::cleanup_terrain.run_if(resource_exists::<crate::attract::AttractScene>),
+                lifecycle::cleanup_terrain.run_if(
+                    resource_exists::<crate::attract::AttractScene>
+                        // The land of a visit that was built ahead stays.
+                        .and_then(not(crate::attract::ahead::keeps_the_world)),
+                ),
             )
             // The loading screen's "Back to login" abort (#849) never
             // passes through `InGame`, so the OnExit teardown above

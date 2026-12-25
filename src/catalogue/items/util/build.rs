@@ -32,6 +32,7 @@ pub(in crate::catalogue::items) fn prim(
         slide: None,
         swell: None,
         light: None,
+        sound: None,
     }
 }
 
@@ -60,6 +61,7 @@ pub(in crate::catalogue::items) fn prim_scaled(
         slide: None,
         swell: None,
         light: None,
+        sound: None,
     }
 }
 

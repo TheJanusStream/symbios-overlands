@@ -224,6 +224,7 @@ pub mod save_guard;
 pub(crate) mod serde_util;
 pub mod sign_words;
 pub mod slide;
+pub mod sound;
 pub mod spin;
 pub mod swell;
 pub mod terrain;
@@ -288,6 +289,7 @@ pub use rules::{
 pub use sanitize::{limits, sanitize_avatar_visuals, sanitize_generator};
 pub use save_guard::{ChangedElsewhere, NewerCopy, SaveOutcome, SavedMark};
 pub use slide::{Slide, SlideTerm};
+pub use sound::{SoundCarry, SoundRest};
 pub use spin::{Spin, SpinTerm};
 pub use swell::{Swell, SwellTerm};
 pub use terrain::{

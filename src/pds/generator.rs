@@ -2999,6 +2999,12 @@ pub struct Generator {
         skip_serializing_if = "super::audio::SovereignAudioConfig::is_none"
     )]
     pub audio: super::audio::SovereignAudioConfig,
+    /// How far that sound is heard at full strength, and how long it rests
+    /// between two passes - see [`super::sound`]. `None` (the common case,
+    /// left off the wire) plays it over and over at the default reach; an
+    /// older client ignores the key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<super::sound::SoundCarry>,
     /// How each client turns this node and everything below it (#1604) -
     /// animation only, never the `transform` on record. `None` (the common
     /// case, left off the wire) keeps the node at its authored pose; an
@@ -3034,6 +3040,7 @@ impl Generator {
             transform: TransformData::default(),
             children: Vec::new(),
             audio: super::audio::SovereignAudioConfig::None,
+            sound: None,
             spin: None,
             slide: None,
             swell: None,

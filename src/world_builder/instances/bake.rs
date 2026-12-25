@@ -26,6 +26,7 @@ use bevy::prelude::*;
 
 use crate::weathered::WeatheredMaterial;
 use crate::wind::{VegetationWindMaterial, WindSway};
+use crate::world_builder::far_tree::{Look, Painted};
 
 /// The edge of a far form's voxel (m): a storey's height is three.
 pub(crate) const FAR_VOXEL_M: f32 = 1.0;
@@ -57,6 +58,7 @@ pub(crate) type PartQuery<'w, 's> = Query<
         Option<&'static MeshMaterial3d<WeatheredMaterial>>,
         Option<&'static MeshMaterial3d<VegetationWindMaterial>>,
         Option<&'static WindSway>,
+        Option<&'static Painted>,
         Option<&'static Children>,
     ),
 >;
@@ -75,6 +77,9 @@ pub(crate) struct Baked {
     /// The far form: one vertex-coloured mesh; `None` where no part has
     /// the positions and normals one needs.
     pub far: Option<Mesh>,
+    /// How it looks from far off, where all of it is grown (#2090): a
+    /// tree's picture, where a building has its shell alone.
+    pub look: Option<Look>,
     /// The box the template's parts fill, in its frame: a tree's height
     /// scales its copies to theirs, and a prop's size picks its draw
     /// distance and its collider. `None` where nothing was drawn.
@@ -113,12 +118,14 @@ pub(crate) fn merge_template(
     wind_materials: Option<&Assets<VegetationWindMaterial>>,
 ) -> Option<Baked> {
     let mut placed_parts: Vec<Placed> = Vec::new();
+    // What each material is painted with; `None` once a part is not grown.
+    let mut paints: Option<Vec<Painted>> = Some(Vec::new());
     let (.., children) = parts.get(template).ok()?;
     let mut stack: Vec<(Entity, Affine3A)> = children
         .map(|c| c.iter().map(|e| (e, Affine3A::IDENTITY)).collect())
         .unwrap_or_default();
     while let Some((entity, above)) = stack.pop() {
-        let (transform, visibility, mesh, material, wind, sway, children) =
+        let (transform, visibility, mesh, material, wind, sway, painted, children) =
             parts.get(entity).ok()?;
         if visibility == Some(&Visibility::Hidden) {
             continue;
@@ -131,14 +138,30 @@ pub(crate) fn merge_template(
                 Some(wind.extension.source.clone())
             });
             placed_parts.push((part, material, sway.copied()));
+            match (&mut paints, painted) {
+                (Some(paints), Some(painted)) => paints.push(painted.clone()),
+                _ => paints = None,
+            }
         }
         if let Some(children) = children {
             stack.extend(children.iter().map(|child| (child, affine)));
         }
     }
     let bounds = bounds(&placed_parts);
+    let near = near_form(&placed_parts);
+    let look = near.as_ref().zip(paints).and_then(|(near, paints)| {
+        let painted: Option<Vec<_>> = near
+            .iter()
+            .map(|(mesh, material, _)| {
+                let painted = paints.iter().find(|p| p.material == *material)?;
+                Some((Some(mesh), painted))
+            })
+            .collect();
+        Some(Look::of(painted?.into_iter(), materials))
+    });
     Some(Baked {
-        near: near_form(&placed_parts),
+        near,
+        look,
         far: far_form(&placed_parts, materials),
         base: bounds.and_then(|(lo, _)| base(&placed_parts, lo.y + BASE_M)),
         bounds,

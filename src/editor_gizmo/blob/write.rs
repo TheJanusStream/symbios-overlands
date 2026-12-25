@@ -247,6 +247,7 @@ mod tests {
             slide: None,
             swell: None,
             light: None,
+            sound: None,
         };
         if let GeneratorKind::BlobGroup { elements: e, .. } = &mut node.kind {
             *e = elements;

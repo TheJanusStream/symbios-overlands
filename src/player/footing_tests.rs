@@ -496,6 +496,111 @@ fn a_wall_at_a_slant_is_no_step() {
     }
 }
 
+/// A wall 80 m long and 3 m high whose face is 0.8 m from the body, turned from
+/// square to its way by `deg`.
+fn wall(bench: &mut WalkBench, deg: f32) {
+    let turned = Quat::from_rotation_y(deg.to_radians());
+    bench.block(
+        Transform::from_translation(turned * Vec3::new(0.0, 1.5, -0.9)).with_rotation(turned),
+        Vec3::new(40.0, 1.5, 0.1),
+    );
+    bench.step();
+}
+
+/// How fast a body goes that holds `keys` for five seconds, over the last of
+/// them (level, m/s). By then the slowest here has reached a wall it all but
+/// walks beside.
+fn pace_after(bench: &mut WalkBench, keys: &[KeyCode]) -> f32 {
+    Trace::take(bench, keys, 4.0);
+    let last = Trace::take(bench, keys, 1.0);
+    let way = last.at[last.at.len() - 1] - last.at[0];
+    way.with_y(0.0).length() * BENCH_HZ as f32 / (last.at.len() - 1) as f32
+}
+
+/// Whoever walks into a wall at a slant goes along it, nearly as fast as their
+/// way has it (#2098): friction held a person to it at 0.02 m/s. What the
+/// ground's own friction takes off a walk, a slow one feels more.
+#[test]
+fn a_wall_at_a_slant_is_walked_along() {
+    let mut slow = Vec::new();
+    for (name, record) in [("person", person()), ("dog", beast_record(Family::Dog))] {
+        for (keys, pace) in [(WALK, "walking"), (RUN, "running")] {
+            let open = pace_after(&mut WalkBench::standing(&record, 0.0, 0.0), keys);
+            for deg in [20.0f32, 30.0, 45.0, 60.0, 75.0] {
+                let mut bench = WalkBench::standing(&record, 0.0, 0.0);
+                wall(&mut bench, deg);
+                let along = pace_after(&mut bench, keys);
+                let wanted = open * deg.to_radians().sin();
+                println!("{name} {pace} at {deg} deg: {along:.2} m/s of {wanted:.2}");
+                let least = if deg < 45.0 { 0.4 } else { 0.8 };
+                if along < least * wanted || along > 1.05 * wanted {
+                    slow.push(format!(
+                        "{name} {pace} at {deg} deg: {along:.2} m/s, not {wanted:.2}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(slow.is_empty(), "held by the wall:\n{}", slow.join("\n"));
+}
+
+/// Square into a wall, and into a corner, a body comes to rest.
+#[test]
+fn a_wall_ahead_and_a_corner_are_where_the_way_ends() {
+    for walls in [&[0.0f32][..], &[45.0, -45.0]] {
+        let mut bench = WalkBench::standing(&person(), 0.0, 0.0);
+        for deg in walls {
+            wall(&mut bench, *deg);
+        }
+        let creeps = pace_after(&mut bench, WALK);
+        assert!(creeps < 0.02, "walls at {walls:?}: still going at {creeps}");
+    }
+}
+
+/// A person who jumps against a wall comes down as soon as beside it.
+#[test]
+fn a_jump_against_a_wall_does_not_hang_there() {
+    let airborne = |walled: bool| {
+        let mut bench = WalkBench::standing(&person(), 0.0, 0.0);
+        if walled {
+            wall(&mut bench, 0.0);
+        }
+        Trace::take(&mut bench, WALK, 3.0);
+        let stood = bench.position().y;
+        bench
+            .world_mut()
+            .resource_mut::<super::humanoid::JumpQueued>()
+            .0 = true;
+        let jump = Trace::take(&mut bench, WALK, 3.0);
+        jump.at.iter().filter(|at| at.y > stood + 0.05).count()
+    };
+    let (open, against) = (airborne(false), airborne(true));
+    assert!(open > 20, "no jump: {open} steps");
+    assert!(
+        against.abs_diff(open) <= 3,
+        "{against} steps in the air against a wall, {open} in the open"
+    );
+}
+
+/// What stands loose is still pushed along.
+#[test]
+fn a_loose_box_is_pushed() {
+    use avian3d::prelude::*;
+    let mut bench = WalkBench::standing(&person(), 0.0, 0.0);
+    let loose = bench
+        .world_mut()
+        .spawn((
+            RigidBody::Dynamic,
+            Collider::cuboid(1.0, 1.0, 1.0),
+            Mass(5.0),
+            Transform::from_xyz(0.0, 0.501, -1.5),
+        ))
+        .id();
+    Trace::take(&mut bench, WALK, 4.0);
+    let at = bench.world_mut().get::<Position>(loose).expect("the box").0;
+    assert!(at.z < -2.5, "the box stands at {at}");
+}
+
 /// Off a drop deeper than a step a body falls, as it did.
 #[test]
 fn a_drop_is_still_a_fall() {

@@ -79,10 +79,10 @@ pub const ROSTER: [DoorWorld; 7] = [
         picture: "parabola.jpg",
     },
     DoorWorld {
-        name: "Tempelhof-Sch\u{f6}neberg",
+        name: "Crow Harbour",
         did: "did:plc:aeblnmu75y5jnntjrllo3ouq",
-        line: "A real square kilometre of Berlin, with a spaceship half built in it.",
-        picture: "tempelhof.jpg",
+        line: "A vast glass-roofed hall: a spaceship half built, a dock for each neighbour.",
+        picture: "crow_harbour.jpg",
     },
     DoorWorld {
         name: "Isoline",
@@ -98,12 +98,14 @@ pub const ROSTER: [DoorWorld; 7] = [
     },
 ];
 
+/// The world of `did` as the door lists it, if it does.
+pub(crate) fn door_world(did: &str) -> Option<&'static DoorWorld> {
+    ROSTER.iter().find(|world| world.did == did)
+}
+
 /// The name the door lists the world of `did` under, if it lists it.
 pub fn door_name(did: &str) -> Option<&'static str> {
-    ROSTER
-        .iter()
-        .find(|world| world.did == did)
-        .map(|world| world.name)
+    door_world(did).map(|world| world.name)
 }
 
 /// The section's heading.
@@ -412,7 +414,7 @@ mod tests {
                 "The Understory",
                 "Purlieu",
                 "Parabola Flats",
-                "Tempelhof-Sch\u{f6}neberg",
+                "Crow Harbour",
                 "Isoline",
                 "Strata",
             ]

@@ -28,7 +28,8 @@
 //!   `MEDIUM_MAX_M / SMALL_MAX_M`, where the class's largest copy is as big
 //!   on screen as the largest ground cover at its own cut.
 //! * **Anything bigger** - trees, boulders, buildings - is never cut, and
-//!   carries nothing: it is drawn exactly as before.
+//!   carries nothing. A grown thing among it changes to a picture of itself
+//!   at a distance of its own ([`super::far_tree`], #2090).
 //! * **No cut lies past the fog.** A cut is capped at the fog's
 //!   visibility, where the fog has already taken 95% of the contrast: the
 //!   room's fog as it is drawn, a weather's in it, held so a weather that
@@ -80,7 +81,9 @@
 //! uniform on WebGL2 ([`cfg::WEBGL2_RANGE_SLOTS`]); the setting is snapped
 //! to [`cfg::STEP_M`] and so is the fog cap, so every cut is a multiple of
 //! 25 m between 25 and 800 - at most 32 distinct ranges, however the slider
-//! and the fog are dragged. `ranges_stay_webgl2_safe` is the guard.
+//! and the fog are dragged. `ranges_stay_webgl2_safe` is the guard. The far
+//! trees ([`super::far_tree`]) take fourteen more slots at the most, two for
+//! each distance one of them may change at.
 
 use std::collections::HashMap;
 
@@ -239,6 +242,10 @@ pub(crate) struct CopyRecorder {
     bounds: Option<(Vec3, Vec3)>,
     /// The copy's drawn parts so far.
     parts: Vec<Entity>,
+    /// What each plant's material is painted with, for its picture seen
+    /// from far off (#2090, [`super::far_tree`]): kept for the job, so that
+    /// a scatter's copies share one.
+    paints: HashMap<AssetId<crate::weathered::WeatheredMaterial>, super::far_tree::Painted>,
 }
 
 impl CopyRecorder {
@@ -260,6 +267,21 @@ impl CopyRecorder {
             self.frame = cell_tf.compute_affine().inverse();
             self.bounds = None;
         }
+    }
+
+    /// What `material` is painted with, as `texture` first said this job.
+    pub(crate) fn painted(
+        &mut self,
+        material: &Handle<crate::weathered::WeatheredMaterial>,
+        texture: impl FnOnce() -> Option<bevy_symbios_texture::TextureConfig>,
+    ) -> super::far_tree::Painted {
+        self.paints
+            .entry(material.id())
+            .or_insert_with(|| super::far_tree::Painted {
+                material: material.clone(),
+                texture: texture().map(std::sync::Arc::new),
+            })
+            .clone()
     }
 
     /// Descend into a node spawned at `transform` under the current one.
@@ -388,13 +410,19 @@ pub(crate) fn follow_draw_distance(
     record: Option<Res<LiveRoomRecord>>,
     drawn: Option<Res<DrawnEnvironment>>,
     attract: Option<Res<crate::attract::AttractScene>>,
+    // Behind the card stands the visit's own view, cut as in the game.
+    ahead: Option<Res<crate::attract::ahead::BuiltAhead>>,
     mut held: Local<HeldFog>,
     mut in_force: ResMut<DrawDistanceCuts>,
     mut parts: Query<(Entity, &SizeClass, Option<&mut VisibilityRange>)>,
     mut commands: Commands,
 ) {
     let fog = held.follow(fog_now(record.as_deref(), drawn.as_deref()));
-    let wanted = DrawDistanceCuts::wanted(detail.ground_cover_m(), fog, attract.is_some());
+    let wanted = DrawDistanceCuts::wanted(
+        detail.ground_cover_m(),
+        fog,
+        attract.is_some() && ahead.is_none(),
+    );
     // Read through `Deref`, which stamps nothing.
     if *in_force == wanted {
         return;

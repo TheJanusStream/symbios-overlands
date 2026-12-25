@@ -22,9 +22,14 @@
 //! be escaped by killing the app.
 //!
 //! A guest (#1968) loads the same gate under a guest's words
-//! ([`loading_copy`]): the first row reads "This world's recipe", the body
-//! row "Your visitor", there is no inventory row, and the escape hatch goes
-//! back to the sign-in screen.
+//! ([`loading_copy`]): the body row reads "Your visitor", there is no
+//! inventory row, and the escape hatch goes back to the sign-in screen.
+//!
+//! The page says which world is coming, by the name and the line the door
+//! has for it and with its picture behind the words. A world that was built
+//! behind the sign-in card (#2076) is on show already, and no page is drawn
+//! over it: where it is not quite finished, a small line at the foot of the
+//! screen says so ([`ahead_line`]).
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -68,9 +73,6 @@ const GUEST_ABORT_BUTTON_LABEL: &str = "Back to the sign-in screen";
 /// the account's copy are tested side by side.
 #[derive(Debug, PartialEq, Eq)]
 struct LoadingCopy {
-    /// The world record's row: an account's, as it has always read, or "This
-    /// world's" for a guest, who has no world of their own to call theirs.
-    room_row: &'static str,
     /// The avatar row: an account's own avatar, or the body a guest's visit
     /// is given.
     avatar_row: &'static str,
@@ -89,7 +91,6 @@ struct LoadingCopy {
 fn loading_copy(guest: bool) -> LoadingCopy {
     if guest {
         LoadingCopy {
-            room_row: "This world's recipe",
             avatar_row: "Your visitor",
             inventory_row: None,
             abort_label: GUEST_ABORT_BUTTON_LABEL,
@@ -104,19 +105,33 @@ fn loading_copy(guest: bool) -> LoadingCopy {
         }
     } else {
         LoadingCopy {
-            room_row: "Your world's recipe",
             avatar_row: "Your avatar",
             inventory_row: Some("Your inventory"),
             abort_label: ABORT_BUTTON_LABEL,
             abort_note: Some(ABORT_BUTTON_NOTE),
             retry_note: String::from(
-                "A record server is unreachable - if it stays down, loading \
-                 continues with a default in a few minutes. \"Back to login\" \
-                 leaves now.",
+                "A server is not answering. If it stays down, loading \
+                 continues with a default in a few minutes. \"Cancel and log \
+                 out\" leaves now.",
             ),
         }
     }
 }
+
+/// The steps, by what each of them does to the world that is coming.
+const ROOM_ROW: &str = "Fetching the world";
+const LAND_ROW: &str = "Shaping the land";
+const SOUND_ROW: &str = "Getting its sounds ready";
+const BUILD_ROW: &str = "Putting everything in its place";
+/// While it is under way: it can hold the whole app for a moment.
+const BUILDING_ROW: &str = "Putting everything in its place - may pause for a few seconds";
+/// What a step waits for that has not begun.
+const FOR_THE_WORLD: &str = "the world";
+const FOR_THE_LAND: &str = "the land";
+
+/// How long a world built ahead may take to finish before anything is said
+/// about it (s): shorter, and the line would only flash.
+const SAY_NOTHING_SECS: f64 = 0.4;
 
 /// Whose world is loading (#1267 f34, #2077): one's own; one of the door's
 /// worlds by the name on its picture; a link's by the handle its card showed
@@ -144,9 +159,9 @@ fn heading(
     }
 }
 
-/// Row-block width. Wide enough that a retrying row (spinner + label +
-/// countdown + "Retry now") stays on one line - the old 340 px wrapped
-/// it into a jumble (#849).
+/// Row-block width, in a window that has it. Wide enough that a retrying row
+/// (spinner + label + countdown + "Retry now") stays on one line - the old
+/// 340 px wrapped it into a jumble (#849).
 const ROWS_WIDTH: f32 = 470.0;
 
 /// Colour + suffix for the live elapsed line by how long the gate has been
@@ -268,7 +283,7 @@ fn draw_row(ui: &mut egui::Ui, label: &str, status: RowStatus) -> RowAction {
     // A retrying row's failure reason renders on its own indented line
     // below the row proper - set inside the closure, drawn after it.
     let mut retry_reason: Option<String> = None;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         match status {
             RowStatus::Done => {
                 ui.colored_label(
@@ -320,7 +335,7 @@ fn draw_row(ui: &mut egui::Ui, label: &str, status: RowStatus) -> RowAction {
             RowStatus::Blocked(on) => {
                 ui.label("…");
                 ui.label(label);
-                ui.weak(format!("- waiting on {on}"));
+                ui.weak(format!("- waits for {on}"));
             }
             RowStatus::Retrying {
                 attempt,
@@ -437,12 +452,43 @@ pub fn loading_ui(
     guest: Option<Res<crate::guest::GuestVisit>>,
     // The name the link's card showed.
     card: Option<Res<crate::ui::login::DestinationLabel>>,
+    // The world that was built behind the card.
+    ahead: Option<Res<crate::attract::ahead::BuiltAhead>>,
+    mut pictures: crate::ui::login::door::Pictures,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else {
         return;
     };
     let now = time.elapsed_secs_f64();
     let copy = loading_copy(guest.is_some());
+    // Destination identity: whose overland this loading screen ends in.
+    let room = current_room.as_deref().map(|room| room.0.as_str());
+    let carried = card
+        .as_deref()
+        .zip(room)
+        .and_then(|(c, did)| c.open_name(did));
+    let title = heading(
+        room,
+        session
+            .as_deref()
+            .map(|s| (s.did.as_str(), s.handle.as_str())),
+        carried.as_deref(),
+        |did| match profiles.as_deref() {
+            Some(cache) => crate::network::presence::travel_label(cache, did, None),
+            None => crate::network::presence::PeerLabel::new(None, Some(did)).addressed(),
+        },
+    );
+    let elapsed = loading_clock
+        .entered_at()
+        .map(|entered| (now - entered).max(0.0));
+    if ahead.is_some_and(|world| world.is_in_view()) {
+        if elapsed.is_some_and(|waited| waited > SAY_NOTHING_SECS)
+            && ahead_line(ctx, &title, copy.abort_label)
+        {
+            commands.insert_resource(crate::loading::AbortLoading);
+        }
+        return;
+    }
 
     let room_status = record_row::<RoomRecord>(
         gate.live_room.is_some(),
@@ -467,7 +513,7 @@ pub fn loading_ui(
     );
     let room_landed = gate.live_room.is_some();
     // Terrain generation, the ambient bake and the world compile all
-    // dispatch off the room record ("world recipe"), so until it lands
+    // dispatch off the room record, so until it lands
     // they are honestly *waiting*, not working (#849).
     let terrain_status = if gate.heightmap.is_some() {
         match gate.geo_fallback.as_deref() {
@@ -484,7 +530,7 @@ pub fn loading_ui(
         // whole session.
         RowStatus::Failed(failed.reason.clone())
     } else if !room_landed {
-        RowStatus::Blocked("the world recipe")
+        RowStatus::Blocked(FOR_THE_WORLD)
     } else if let (
         Some(crate::terrain::geo::GeoTerrainJob::Fetching { requests, .. }),
         Some(fetcher),
@@ -510,16 +556,16 @@ pub fn loading_ui(
     } else if gate.ambient.is_some() {
         RowStatus::Done
     } else if !room_landed {
-        RowStatus::Blocked("the world recipe")
+        RowStatus::Blocked(FOR_THE_WORLD)
     } else {
         RowStatus::Active(None)
     };
     let world_status = if gate.world_compiled.is_some() {
         RowStatus::Done
     } else if !room_landed {
-        RowStatus::Blocked("the world recipe")
+        RowStatus::Blocked(FOR_THE_WORLD)
     } else if gate.heightmap.is_none() {
-        RowStatus::Blocked("the terrain heightmap")
+        RowStatus::Blocked(FOR_THE_LAND)
     } else {
         // The job counts its own units (#1230 f281); show them. Before the
         // first slice has planned a queue there is nothing to count, and a
@@ -546,46 +592,28 @@ pub fn loading_ui(
         .iter()
         .any(|s| matches!(s, RowStatus::Retrying { .. }));
 
-    // egui 0.35 panels show into a `Ui`; a full-screen central panel draws
-    // into a screen-sized background layer (bevy_egui 0.41's pattern).
-    let mut viewport_ui = egui::Ui::new(
-        ctx.clone(),
-        "loading-viewport".into(),
-        egui::UiBuilder::new()
-            .layer_id(egui::LayerId::background())
-            .max_rect(ctx.viewport_rect()),
-    );
-    egui::CentralPanel::default().show(&mut viewport_ui, |ui| {
+    let theme = crate::ui::theme::current(ctx);
+    let world = room.and_then(crate::ui::login::worlds::door_world);
+    crate::ui::login::paint_backdrop(ctx, &theme);
+    if let Some(picture) = world.and_then(|world| pictures.get(ctx, world.picture)) {
+        paint_picture(ctx, picture);
+    }
+    page_card(ctx, &theme, |ui| {
         ui.vertical_centered(|ui| {
-            // Push the block toward the vertical centre without
-            // `centered_and_justified` (which would stack the rows on
-            // one line).
-            ui.add_space(ui.available_height() * 0.35);
-            // Destination identity: whose overland this loading screen
-            // ends in.
-            let room = current_room.as_deref().map(|room| room.0.as_str());
-            let carried = card
-                .as_deref()
-                .zip(room)
-                .and_then(|(c, did)| c.open_name(did));
-            ui.heading(heading(
-                room,
-                session
-                    .as_deref()
-                    .map(|s| (s.did.as_str(), s.handle.as_str())),
-                carried.as_deref(),
-                |did| match profiles.as_deref() {
-                    Some(cache) => crate::network::presence::travel_label(cache, did, None),
-                    None => crate::network::presence::PeerLabel::new(None, Some(did)).addressed(),
-                },
-            ));
+            ui.heading(egui::RichText::new(title).color(theme.text_strong));
+            if let Some(world) = world {
+                ui.label(world.line);
+            }
             // Live elapsed line (C-5): amber past the warn point, red past
             // the D critical stall threshold.
-            if let Some(entered) = loading_clock.entered_at() {
-                let elapsed = (now - entered).max(0.0);
-                let (color, note) =
-                    gate_elapsed_style(elapsed, &crate::ui::theme::current(ui.ctx()));
-                ui.colored_label(color, format!("Elapsed: {elapsed:.0}s{note}"));
+            if let Some(elapsed) = elapsed {
+                let (color, note) = gate_elapsed_style(elapsed, &theme);
+                let unit = if elapsed.round() == 1.0 {
+                    "second"
+                } else {
+                    "seconds"
+                };
+                ui.colored_label(color, format!("{elapsed:.0} {unit}{note}"));
             }
             if any_retrying {
                 // State the eventual outcome so a long retry crawl isn't
@@ -593,45 +621,36 @@ pub fn loading_ui(
                 // is a playable default (#849).
                 ui.weak(copy.retry_note.as_str());
             }
-            ui.add_space(12.0);
-            // Fixed-width child so the rows left-align with each other
-            // while the block as a whole stays centred. Dependency order:
-            // everything below the recipe row waits on it.
-            ui.allocate_ui(egui::vec2(ROWS_WIDTH, 0.0), |ui| {
-                ui.vertical(|ui| {
-                    if draw_row(ui, copy.room_row, room_status) == RowAction::RetryNow {
-                        retry_now::<RoomRecord>(&mut commands, &rows.room_retries, now);
-                    }
-                    if draw_row(ui, "Shaping the landscape", terrain_status)
-                        == RowAction::RestartFailed
-                    {
-                        // Dropping the marker is the whole restart: the
-                        // start condition it blocks re-fires next frame.
-                        commands.remove_resource::<crate::terrain::TerrainGenFailed>();
-                    }
-                    if draw_row(ui, copy.avatar_row, avatar_status) == RowAction::RetryNow {
-                        retry_now::<AvatarRecord>(&mut commands, &rows.avatar_retries, now);
-                    }
-                    if let Some(label) = copy.inventory_row
-                        && draw_row(ui, label, inventory_status) == RowAction::RetryNow
-                    {
-                        retry_now::<InventoryRecord>(&mut commands, &rows.inventory_retries, now);
-                    }
-                    draw_row(ui, "Composing the soundtrack", ambient_status);
-                    draw_row(
-                        ui,
-                        if world_building {
-                            // Honest warning: the compile can pause the app
-                            // for a few seconds (single-threaded on wasm).
-                            "Building the world - may pause a few seconds"
-                        } else {
-                            "Building the world"
-                        },
-                        world_status,
-                    );
-                });
-            });
-            ui.add_space(16.0);
+        });
+        ui.add_space(12.0);
+        // Dependency order: everything below the first row waits on it.
+        if draw_row(ui, ROOM_ROW, room_status) == RowAction::RetryNow {
+            retry_now::<RoomRecord>(&mut commands, &rows.room_retries, now);
+        }
+        if draw_row(ui, LAND_ROW, terrain_status) == RowAction::RestartFailed {
+            // Dropping the marker is the whole restart: the start condition
+            // it blocks re-fires next frame.
+            commands.remove_resource::<crate::terrain::TerrainGenFailed>();
+        }
+        if draw_row(ui, copy.avatar_row, avatar_status) == RowAction::RetryNow {
+            retry_now::<AvatarRecord>(&mut commands, &rows.avatar_retries, now);
+        }
+        if let Some(label) = copy.inventory_row
+            && draw_row(ui, label, inventory_status) == RowAction::RetryNow
+        {
+            retry_now::<InventoryRecord>(&mut commands, &rows.inventory_retries, now);
+        }
+        draw_row(ui, SOUND_ROW, ambient_status);
+        // Honest warning: the compile can pause the app for a few seconds
+        // (single-threaded on wasm).
+        let build_row = if world_building {
+            BUILDING_ROW
+        } else {
+            BUILD_ROW
+        };
+        draw_row(ui, build_row, world_status);
+        ui.add_space(12.0);
+        ui.vertical_centered(|ui| {
             // Escape hatch (#849): abort the pass and return to the login
             // form. One click - a dead PDS must not require killing the app.
             //
@@ -648,8 +667,71 @@ pub fn loading_ui(
             if let Some(note) = copy.abort_note {
                 ui.weak(egui::RichText::new(note).small());
             }
+            // The scroll area cuts at its content's edge, and the button's
+            // outline lies on it.
+            ui.add_space(2.0);
         });
     });
+}
+
+/// The page's words on a panel in the middle of the window, as wide as they
+/// need and the window allows.
+fn page_card(
+    ctx: &egui::Context,
+    theme: &crate::ui::theme::Theme,
+    words: impl FnOnce(&mut egui::Ui),
+) {
+    use crate::config::ui::login as cfg;
+    let edges = 2.0 * (cfg::EDGE_PAD + cfg::CARD_INNER_MARGIN);
+    let screen = ctx.content_rect();
+    egui::Area::new(egui::Id::new("loading-page"))
+        .order(egui::Order::Middle)
+        .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+        .show(ctx, |ui| {
+            crate::ui::login::card_frame(theme).show(ui, |ui| {
+                ui.set_width(ROWS_WIDTH.min(screen.width() - edges));
+                egui::ScrollArea::vertical()
+                    .max_height((screen.height() - edges).max(80.0))
+                    .show(ui, words);
+            });
+        });
+}
+
+/// `picture` over the whole window, as much of its middle as fills the
+/// window's shape unsqueezed.
+fn paint_picture(ctx: &egui::Context, picture: egui::TextureId) {
+    let rect = ctx.content_rect();
+    let shape = rect.width() / rect.height().max(1.0);
+    let of_picture = shape / crate::config::ui::login::TILE_PICTURE_ASPECT;
+    let part = egui::vec2(of_picture.min(1.0), (1.0 / of_picture).min(1.0));
+    let uv = egui::Rect::from_center_size(egui::pos2(0.5, 0.5), part);
+    ctx.layer_painter(egui::LayerId::background())
+        .image(picture, rect, uv, egui::Color32::WHITE);
+}
+
+/// The one line over a world that is on show and not quite finished: whose it
+/// is, and the way back. Whether the way back was pressed.
+fn ahead_line(ctx: &egui::Context, title: &str, back: &str) -> bool {
+    let theme = crate::ui::theme::current(ctx);
+    egui::Area::new(egui::Id::new("loading-ahead"))
+        .order(egui::Order::Middle)
+        .anchor(
+            egui::Align2::CENTER_BOTTOM,
+            egui::vec2(0.0, -crate::config::ui::login::EDGE_PAD),
+        )
+        .show(ctx, |ui| {
+            crate::ui::login::card_frame(&theme)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(title);
+                        ui.button(back).clicked()
+                    })
+                    .inner
+                })
+                .inner
+        })
+        .inner
 }
 
 #[cfg(test)]
@@ -711,8 +793,12 @@ mod tests {
     }
 
     /// The text one frame of the REAL `loading_ui` paints, for a guest's
-    /// visit or an account's, both loading `did:plc:host`'s world.
-    fn painted_loading_screen(guest: bool) -> Vec<String> {
+    /// visit or an account's, both loading `did:plc:host`'s world - built
+    /// ahead, where `ahead` is, and so many seconds into the loading.
+    fn painted_loading_screen(
+        guest: bool,
+        ahead: Option<(crate::attract::ahead::BuiltAhead, f64)>,
+    ) -> Vec<String> {
         use crate::ui::headless::Headless as _;
         use bevy::ecs::system::RunSystemOnce;
         fn texts(shape: &egui::Shape, out: &mut Vec<String>) {
@@ -738,6 +824,13 @@ mod tests {
         world.init_resource::<RecordFetchOutcomes>();
         world.init_resource::<Time>();
         world.init_resource::<LoadingClock>();
+        if let Some((ahead, waited)) = ahead {
+            world.insert_resource(ahead);
+            world.insert_resource(LoadingClock::entered(0.0));
+            world
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_secs_f64(waited));
+        }
         world.insert_resource(CurrentRoomDid(String::from("did:plc:host")));
         if guest {
             world.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(4)));
@@ -770,30 +863,45 @@ mod tests {
         painted
     }
 
-    /// **The world row names whose world it is** (#1968): drawn by the real
-    /// `loading_ui`, a guest's first row reads "This world's recipe" - a
-    /// guest has no world of their own - and an account's still reads
-    /// "Your world's recipe", as it always has.
+    /// **The steps are said in plain words**, to a guest and an account
+    /// alike, and call nobody's world theirs (#1968): drawn by the real
+    /// `loading_ui`.
     #[test]
-    fn a_guests_world_row_names_this_world_and_an_accounts_is_unchanged() {
-        let account = painted_loading_screen(false);
-        assert!(
-            account.iter().any(|t| t == "Your world's recipe"),
-            "{account:?}"
-        );
-        assert!(!account.iter().any(|t| t == "This world's recipe"));
+    fn the_steps_are_plain_words_and_call_no_world_yours() {
+        for guest in [false, true] {
+            let painted = painted_loading_screen(guest, None);
+            for row in [ROOM_ROW, LAND_ROW, SOUND_ROW, BUILD_ROW] {
+                assert!(painted.iter().any(|t| t == row), "{row}: {painted:?}");
+            }
+            for word in ["recipe", "heightmap", "record", "Your world", "Elapsed"] {
+                assert!(
+                    !painted.iter().any(|t| t.contains(word)),
+                    "{word}: {painted:?}"
+                );
+            }
+        }
+    }
 
-        let guest = painted_loading_screen(true);
-        assert!(
-            guest.iter().any(|t| t == "This world's recipe"),
-            "{guest:?}"
+    /// **No page is drawn over a world that is on show** (#2076): nothing at
+    /// first, then the one line with the way back. A world whose land is not
+    /// there yet has the page.
+    #[test]
+    fn a_world_built_ahead_keeps_the_screen() {
+        use crate::attract::ahead::BuiltAhead;
+        let ahead = |in_view| BuiltAhead::with_land("did:plc:host", in_view);
+        assert_eq!(
+            painted_loading_screen(true, Some((ahead(true), 0.1))),
+            Vec::<String>::new()
         );
+        let line = painted_loading_screen(true, Some((ahead(true), 2.0)));
         assert!(
-            !guest.iter().any(|t| t.contains("Your world")),
-            "a guest is told the world is theirs: {guest:?}"
+            line.iter().any(|t| t == GUEST_ABORT_BUTTON_LABEL),
+            "{line:?}"
         );
-        assert_eq!(loading_copy(false).room_row, "Your world's recipe");
-        assert_eq!(loading_copy(true).room_row, "This world's recipe");
+        assert!(line.iter().any(|t| t.starts_with("Loading ")), "{line:?}");
+        assert!(!line.iter().any(|t| t == LAND_ROW), "{line:?}");
+        let page = painted_loading_screen(true, Some((ahead(false), 2.0)));
+        assert!(page.iter().any(|t| t == LAND_ROW), "{page:?}");
     }
 
     /// **A guest's loading screen says a guest's words** (#1968), beside an

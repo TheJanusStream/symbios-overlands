@@ -47,6 +47,11 @@
 //! The browser decodes each clip itself (`decodeAudioData`), off the main
 //! thread and into its own memory, the first time a voice plays it, and keeps
 //! it until its asset changes or goes; the voice waits the frames that takes.
+//! A clip baked here at 22.05 kHz is decoded and kept at that rate, where the
+//! context's own would take twice the memory for nothing the clip holds; the
+//! browser brings it to the device's rate as it plays, as rodio does on the
+//! desktop.
+//!
 //! Its decoders are built for bytes from anywhere, which a clip a peer or a
 //! room fetched is. rodio, which decodes for bevy_audio, takes a WAV header's
 //! word for its length: a whole decode would allocate all that a hostile
@@ -57,6 +62,14 @@
 //! back to bevy_audio, which plays it on the frame thread as before: every
 //! clip here came from Overlands' own encoder or passed
 //! `world_builder::audio_probe::playable_clip`, so bevy_audio can play it.
+//!
+//! # When a sound is
+//!
+//! A sound with a [`SoundClock`] starts where the wall clock has it, read when
+//! its source starts and not before: it waits until the page's first click
+//! lets the context run. A sound that rests plays each pass from a source of
+//! its own, armed on the context's clock as soon as the pass before has
+//! ended, so a pass starts to the sample and a long frame delays nothing.
 //!
 //! # Where a sound is
 //!
@@ -96,6 +109,8 @@ use bevy::audio::{
 };
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
+
+use crate::sound_clock::SoundClock;
 
 #[cfg(test)]
 mod tests;
@@ -137,6 +152,9 @@ pub(crate) struct VoiceStart {
     pub(crate) length: Option<f64>,
     /// Placed in 3D: the voice has a [`SpatialAudioSink`].
     pub(crate) spatial: bool,
+    /// Where on the wall clock a sound of our own making stands: it begins
+    /// there rather than at `offset`, and may rest between its passes.
+    pub(crate) clock: Option<SoundClock>,
 }
 
 /// What a voice's sink says now, in the browser's terms.
@@ -180,6 +198,9 @@ pub(crate) trait Backend: 'static {
     ) -> Start;
     /// Bring a playing voice from what it was last given to `new`.
     fn update(&mut self, voice: VoiceKey, old: &VoiceParams, new: &VoiceParams);
+    /// Asked every frame of a voice that rests between its passes: arm the
+    /// next pass once one has played to its end.
+    fn keep_time(&mut self, voice: VoiceKey);
     /// Whether a voice has played to its end. A loop never does; a voice the
     /// backend does not know has.
     fn ended(&self, voice: VoiceKey) -> bool;
@@ -369,7 +390,7 @@ fn listener_of(listeners: &Query<(&GlobalTransform, &SpatialListener)>) -> Liste
 }
 
 /// How a voice starts, from its settings.
-fn start_of(settings: &PlaybackSettings, spatial: bool) -> VoiceStart {
+fn start_of(settings: &PlaybackSettings, spatial: bool, clock: Option<&SoundClock>) -> VoiceStart {
     VoiceStart {
         looping: matches!(settings.mode, PlaybackMode::Loop),
         offset: settings
@@ -377,6 +398,7 @@ fn start_of(settings: &PlaybackSettings, spatial: bool) -> VoiceStart {
             .map_or(0.0, |start| start.as_secs_f64()),
         length: settings.duration.map(|length| length.as_secs_f64()),
         spatial,
+        clock: clock.copied(),
     }
 }
 
@@ -458,12 +480,16 @@ fn read(
 
 /// Pass on what each playing voice's sink says, stop a voice whose player or
 /// sink went, and end a one-shot the backend has played to its end.
+#[allow(clippy::type_complexity)]
 fn follow_voices<B: Backend>(
     mut voices: NonSendMut<Voices<B>>,
     mut commands: Commands,
     default_scale: Option<Res<DefaultSpatialScale>>,
     listeners: Query<(&GlobalTransform, &SpatialListener)>,
-    followed: Query<(Followed, Has<WebPending>), With<AudioPlayer<AudioSource>>>,
+    followed: Query<
+        (Followed, Has<WebPending>, Option<&SoundClock>),
+        With<AudioPlayer<AudioSource>>,
+    >,
 ) {
     let default = default_scale.map_or(SpatialScale::default(), |scale| scale.0);
     let listener = listener_of(&listeners);
@@ -471,7 +497,7 @@ fn follow_voices<B: Backend>(
     playing.retain(|&entity, (key, last)| {
         // A player claimed again has lost the sink this voice followed, and
         // a bevy_audio sound goes with its sink: its new voice starts afresh.
-        let Ok((voice, false)) = followed.get(entity) else {
+        let Ok((voice, false, clock)) = followed.get(entity) else {
             backend.stop(*key);
             return false;
         };
@@ -489,6 +515,9 @@ fn follow_voices<B: Backend>(
             backend.update(*key, last, &params);
             *last = params;
         }
+        if clock.is_some_and(SoundClock::rests) {
+            backend.keep_time(*key);
+        }
         true
     });
 }
@@ -496,18 +525,27 @@ fn follow_voices<B: Backend>(
 /// Start the voice of every claimed player whose clip is ready. One whose
 /// clip the backend refuses goes back to bevy_audio: it loses the sink the
 /// claim gave it, and the claim passes its clip by from then on.
+#[allow(clippy::type_complexity)]
 fn start_pending_voices<B: Backend>(
     mut voices: NonSendMut<Voices<B>>,
     mut commands: Commands,
     clips: Res<Assets<AudioSource>>,
     default_scale: Option<Res<DefaultSpatialScale>>,
     listeners: Query<(&GlobalTransform, &SpatialListener)>,
-    pending: Query<(Entity, &AudioPlayer<AudioSource>, Followed), With<WebPending>>,
+    pending: Query<
+        (
+            Entity,
+            &AudioPlayer<AudioSource>,
+            Followed,
+            Option<&SoundClock>,
+        ),
+        With<WebPending>,
+    >,
 ) {
     let default = default_scale.map_or(SpatialScale::default(), |scale| scale.0);
     let listener = listener_of(&listeners);
     let Voices { backend, playing } = &mut *voices;
-    for (entity, player, voice) in &pending {
+    for (entity, player, voice, clock) in &pending {
         let Some(clip) = clips.get(&player.0) else {
             continue;
         };
@@ -515,7 +553,8 @@ fn start_pending_voices<B: Backend>(
         let Some((params, spatial)) = read(voice, &listener, default) else {
             continue;
         };
-        match backend.start(player.0.id(), clip, &start_of(settings, spatial), &params) {
+        let start = start_of(settings, spatial, clock);
+        match backend.start(player.0.id(), clip, &start, &params) {
             Start::Waiting => {}
             Start::Playing(key) => {
                 commands.entity(entity).try_remove::<WebPending>();

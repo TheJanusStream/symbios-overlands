@@ -297,6 +297,8 @@ pub(super) struct WorldReadiness<'w, 's> {
     /// The record's instance sets (#1643), drawn over the frames after the
     /// compile until every copy is.
     instances: Option<Res<'w, crate::world_builder::instances::InstanceBuilds>>,
+    /// The far trees (#2090), whose pictures are drawn after the compile.
+    far_trees: Option<Res<'w, crate::world_builder::far_tree::FarTrees>>,
     /// The ground's cover (#1674), drawn once the rest has held still.
     ground: Option<Res<'w, crate::ground_cover::GroundCover>>,
     cover: Option<Res<'w, crate::ground_cover::CoverDirty>>,
@@ -320,6 +322,7 @@ impl WorldReadiness<'_, '_> {
                 .instances
                 .as_ref()
                 .is_none_or(|instances| instances.is_idle())
+            && self.far_trees.as_ref().is_none_or(|trees| trees.is_idle())
             && self.cover_drawn()
             && self.bakes.count() == 0
     }

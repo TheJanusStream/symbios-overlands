@@ -505,13 +505,32 @@ fn spawn_node(
         // bake fires. Either path lands on the same
         // `poll_spatial_audio_tasks` /
         // `audio_resolver::poll_blob_audio_tasks` attach point.
-        super::super::spatial_audio::dispatch_construct_audio(
-            ctx.commands,
-            ctx.blob_audio_cache,
-            ctx.baked_audio_cache,
-            e,
-            &generator.audio,
-        );
+        if !generator.audio.is_none() {
+            // Its place on the wall clock is set apart as a light's flicker
+            // is: by the node, the copy it is in and whose body it is on.
+            let seed = if ctx.avatar_mode {
+                crate::world_builder::light::avatar_light_seed(ctx.light_owner, path)
+            } else {
+                crate::world_builder::light::light_seed(
+                    base_ref,
+                    path,
+                    ctx.spin_epoch,
+                    ctx.grid_layer,
+                )
+            };
+            super::super::spatial_audio::dispatch_construct_audio(
+                ctx.commands,
+                ctx.blob_audio_cache,
+                ctx.baked_audio_cache,
+                e,
+                &generator.audio,
+                super::super::spatial_audio::Emitter::of(
+                    generator.sound.as_ref(),
+                    seed,
+                    ctx.avatar_mode,
+                ),
+            );
+        }
     }
 
     entity

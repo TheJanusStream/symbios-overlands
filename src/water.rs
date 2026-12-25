@@ -40,14 +40,17 @@ pub const WAKE_SAMPLES_MAX: usize = 32;
 ///
 /// `scatter_color` is stored as a `Vec4` rather than `Vec3` to avoid the
 /// 12-vs-16-byte alignment pitfall that otherwise requires explicit padding
-/// members; the alpha channel is unused by the shader.
+/// members; its alpha channel carries the far air (#2091).
 #[derive(Debug, Clone, Default, ShaderType)]
 pub struct WaterUniforms {
     /// Per-volume: sRGBA tint at head-on view (low alpha = transparent).
     pub shallow_color: Vec4,
     /// Per-volume: sRGBA tint at grazing view (high alpha = opaque).
     pub deep_color: Vec4,
-    /// Global: subsurface-scatter tint added to wave crests. (rgb used, a=0)
+    /// Global: subsurface-scatter tint added to wave crests (rgb). In `w`
+    /// from where on, in metres from the eye, the far air lies on this water
+    /// (#2091, `terrain::far`): 0, nowhere, but on a sea that runs on past
+    /// the world's edge.
     pub scatter_color: Vec4,
     /// Global: unit vector *toward* the sun (xyz used, w=0), for the
     /// specular sun-glitter lobe. Initialised from the room's

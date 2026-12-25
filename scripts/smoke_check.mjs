@@ -24,7 +24,7 @@
 //     (#1955; the CJK face keeps its bare name by decision).
 //
 // The backdrop is judged by pixels, because the log line the app prints when
-// it starts seeding ("Attract backdrop: seeding demo world from ...") also
+// it starts seeding ("Attract backdrop: seeding ...") also
 // appeared when #1958 left the world undrawn. After that line, screenshots
 // are decoded (node:zlib), shrunk by averaging BLOCK x BLOCK pixel blocks, and
 // their colours counted, quantised to QUANT_BITS a channel, in the parts of the
@@ -135,7 +135,7 @@ import { crc32, deflateSync, inflateSync } from 'node:zlib';
 
 const LIVE_URL = 'https://thejanusstream.github.io/symbios-overlands/';
 const CJK_FACE = 'fonts/NotoSansCJKsc-Regular.otf';
-const SEEDING_LINE = 'Attract backdrop: seeding demo world from';
+const SEEDING_LINE = 'Attract backdrop: seeding';
 const WIDTH = 1280;
 const HEIGHT = 800;
 // Screenshots are averaged in blocks of this many pixels each way first.

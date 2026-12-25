@@ -4,8 +4,8 @@
 //
 // A shadow map holds one depth per texel, never a fraction of the light, so
 // a cloud that takes `s` of the sun is drawn into `s` of the texels and left
-// out of the rest, in a 4x4 ordered pattern the shadow filter averages back
-// into an even shade. The pattern is fixed to the light's own texel grid,
+// out of the rest, in an ordered pattern the shadow filter averages back
+// into an even shade (`keeps`). The pattern is fixed to the light's own texel grid,
 // which Bevy snaps to whole texels as the camera moves, so it never crawls
 // across the ground.
 //
@@ -34,6 +34,7 @@ import bevy_pbr::{
 import bevy_pbr::prepass::io::FragmentOutput;
 import bevy_render::globals::Globals;
 import super::cloud_common::{CloudUniforms, cloud_mass};
+import super::ground_common::value_noise;
 
 @group(0) @binding(1) var<uniform> globals: Globals;
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> cloud: CloudUniforms;
@@ -93,24 +94,58 @@ fn vertex(vertex_in: Vertex) -> VertexOutput {
     return out;
 }
 
-// The keep threshold, in (0, 1), of a whole-texel index: nine steps in a 3x3
-// square, repeating exactly every 3 texels.
+// A shade is one of eighteen steps from none to whole, and each step is a
+// pattern of texels the shadow filter averages back into an even one.
 //
-// Three, because of the filter that reads it. Bevy's 13-tap shadow filter
-// weighs the texels along each axis 1 3 4 3 1, and what a repeat of n texels
-// leaves of itself under those weights is their sum against a wave of n: for
-// 3 it is 4 - 3 - 1 = 0, whichever share is kept, so any share comes out an
-// even shade. For 4 it is 4 - 2 = 2 of 12: the 4x4 matrix that stood here
-// until #2070 kept a sixth of itself, a woven mesh on the ground under every
-// cloud, 66 cm to the check in the WebGL2 build. Another filter needs the sum
-// done again.
+// What it averages away is decided by its weights: Bevy's 13-tap filter weighs
+// the texels along each axis 1 3 4 3 1, and what a repeat of n texels leaves
+// of itself is their sum against a wave of n - for 3 it is 4 - 3 - 1 = 0, for
+// 2 it is 4 - 6 + 2 = 0, for 4 it is 4 - 2 = 2 of 12 (the 4x4 matrix that stood
+// here until #2070: a woven mesh on the ground under every cloud). So a row
+// may keep every third texel, every other one, two in three, or all, and
+// three rows take turns: any such set comes out exactly even. Another filter
+// needs the sum done again.
 //
-// The two digits run along different diagonals (x + y and x + 2y, modulo 3),
-// so each rank stands once and neighbouring shares stand apart.
-fn pattern(texel: vec2<f32>) -> f32 {
-    let c = vec2<u32>(texel - 3.0 * floor(texel / 3.0));
-    let rank = 3u * ((c.x + c.y) % 3u) + (c.x + 2u * c.y) % 3u;
-    return (f32(rank) + 0.5) / 9.0;
+// `STEPS` holds, for a shade of `i` eighteenths, how many sixths each of the
+// three rows keeps. One eighteenth no such set makes, nor seventeen: so the
+// thickest cloud leaves the ground sixteen's two of its sun, for in deep
+// shade the last step to none would show more than all the others.
+const STEPS: array<vec3<u32>, 17> = array<vec3<u32>, 17>(
+    vec3<u32>(0u, 0u, 0u), vec3<u32>(0u, 0u, 0u), vec3<u32>(2u, 0u, 0u),
+    vec3<u32>(3u, 0u, 0u), vec3<u32>(2u, 2u, 0u), vec3<u32>(3u, 2u, 0u),
+    vec3<u32>(2u, 2u, 2u), vec3<u32>(3u, 2u, 2u), vec3<u32>(3u, 3u, 2u),
+    vec3<u32>(3u, 3u, 3u), vec3<u32>(4u, 3u, 3u), vec3<u32>(4u, 4u, 3u),
+    vec3<u32>(4u, 4u, 4u), vec3<u32>(6u, 4u, 3u), vec3<u32>(6u, 4u, 4u),
+    vec3<u32>(6u, 6u, 3u), vec3<u32>(6u, 6u, 4u),
+);
+// Steps this few still draw a cloud's soft edge as rings on the ground, like
+// the lines of a map (#2091: there were nine). So where one step turns to the
+// next wanders, in patches this wide (m): the edge breaks up as light under a
+// ragged cloud does. Not under a low sun (the sine of its elevation): there
+// the ground lies nearly along the light, a patch is drawn out to a streak,
+// and the soft edge is so long that its steps do not show.
+const PATCH_M: f32 = 2.6;
+const RAGGED_FROM: f32 = 0.3;
+const RAGGED_TO: f32 = 0.6;
+
+// Whether a shade of `share` keeps the texel of whole index `texel`, `at`
+// its place in the light's plane (m), the sun `sun_y` high.
+fn keeps(share: f32, texel: vec2<f32>, at: vec2<f32>, sun_y: f32) -> bool {
+    let patches = 0.65 * value_noise(at / PATCH_M) + 0.35 * value_noise(at / (0.37 * PATCH_M));
+    let ragged = mix(0.5, patches, smoothstep(RAGGED_FROM, RAGGED_TO, sun_y));
+    let step = u32(clamp(floor(share * 18.0 + ragged), 0.0, 16.0));
+    var steps = STEPS;
+    let row = u32(texel.y - 3.0 * floor(texel.y / 3.0));
+    let kept = steps[step][row];
+    let third = u32(texel.x + texel.y - 3.0 * floor((texel.x + texel.y) / 3.0));
+    let other = u32(texel.x + texel.y - 2.0 * floor((texel.x + texel.y) / 2.0));
+    switch kept {
+        case 0u: { return false; }
+        case 2u: { return third == 0u; }
+        case 3u: { return other == 0u; }
+        case 4u: { return third != 0u; }
+        default: { return true; }
+    }
 }
 
 // Whether this texel of the deck stands in the sun's way. Everything that
@@ -141,14 +176,13 @@ fn casts(in: VertexOutput) -> bool {
     // box `2 / clip_from_view[0][0]` metres across, `viewport.z` texels.
     let texel = 2.0 / (view.clip_from_view[0][0] * view.viewport.z);
     let index = floor(vec2<f32>(dot(p, light_x), dot(p, light_y)) / texel);
-    let threshold = pattern(index);
-    // Not even the thickest cloud would keep this texel.
+    // Not even the thickest cloud would shade it by a step.
     let most = strength * near * high;
-    if most <= threshold {
+    if most <= 1.0 / 18.0 {
         return false;
     }
     let mass = cloud_mass(p.xz, cloud, globals.time, WARP_OCTAVES, OCTAVES);
-    return smoothstep(SHADE_EDGE_FROM, SHADE_EDGE_TO, mass) * most > threshold;
+    return keeps(smoothstep(SHADE_EDGE_FROM, SHADE_EDGE_TO, mass) * most, index, index * texel, to_sun.y);
 }
 
 @if(PREPASS_FRAGMENT)

@@ -657,6 +657,7 @@ fn generator_node_transform_rejects_non_finite_fields() {
         slide: None,
         swell: None,
         light: None,
+        sound: None,
     };
     // Must not panic.
     sanitize_generator(&mut generator);

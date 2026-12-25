@@ -77,12 +77,12 @@ pub(super) fn spawn_local_player(
 /// landing - which the camera stands behind (#1785). A scatter, with
 /// neither, faces no way anyone chose.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct SpawnPose {
-    pub(super) transform: Transform,
-    pub(super) facing_chosen: bool,
+pub(crate) struct SpawnPose {
+    pub(crate) transform: Transform,
+    pub(crate) facing_chosen: bool,
     /// The pitch the camera looks down at on arrival, radians, where the
     /// landing set one (#1777).
-    pub(super) pitch: Option<f32>,
+    pub(crate) pitch: Option<f32>,
 }
 
 /// The spawn's pose on `hm_res`, the body's origin `set_down` metres over the
@@ -93,7 +93,7 @@ pub(super) struct SpawnPose {
 /// Berlin's ground (#1589); otherwise the legacy random scatter. The landing
 /// converts to the same `TargetPos` shape the placement path uses (optional
 /// y = drop-pin, height from the heightmap) so the two sources can't drift.
-pub(super) fn spawn_pose(
+pub(crate) fn spawn_pose(
     placement: Option<&PendingSpawnPlacement>,
     room: Option<&crate::pds::RoomRecord>,
     hm_res: &crate::terrain::FinishedHeightMap,

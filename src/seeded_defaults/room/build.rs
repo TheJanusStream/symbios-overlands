@@ -78,6 +78,19 @@ pub(crate) const ROOM_VEGETATION_ENTITY_BUDGET: u64 = 120_000;
 /// How wide a seeded settlement's paths are (m, #1779): a footway.
 const PATH_WIDTH: f32 = 2.5;
 
+/// The cells of a seeded world's broken ground, as many to a repeat of the
+/// ground's texture as keep one no larger than a step (#2091). The
+/// generators' own defaults are about half that and read as paving for giants.
+/// Baked mud's plates.
+const CRACKED_PLATES: f64 = 14.0;
+/// A scree's stones.
+const SCREE_STONES: f64 = 34.0;
+/// Cooled basalt's plates: the most the generator takes.
+const BASALT_PLATES: f64 = 12.0;
+/// Glacier ice's slabs, and how closely it is cracked.
+const ICE_SCALE: f64 = 6.0;
+const ICE_CRACKS: f64 = 8.0;
+
 /// The generator a seeded world's gulls are placed by (#1782), and their
 /// stream's salt.
 const GULLS: &str = "life_gulls";
@@ -340,6 +353,7 @@ pub(crate) fn build_room_planned(
         slide: None,
         swell: None,
         light: None,
+        sound: None,
     });
 
     // Seeded rooms grow no road network: the RoadNetwork generator (and
@@ -467,7 +481,15 @@ pub(crate) fn build_room_planned(
         .map(|(s, _, per_instance)| u64::from(s.count) * per_instance)
         .sum();
     let projected = tree_projected.saturating_add(cover_projected);
-    let budget = ROOM_VEGETATION_ENTITY_BUDGET.saturating_sub(orchard_reserve);
+    // The woods (#2090) are planted from the same trees: their part is kept
+    // back as the orchard's is. A Berlin square has none.
+    let woods_reserve = match berlin {
+        Some(_) => 0,
+        None => crate::seeded_defaults::room::woods::MOST_ENTITIES,
+    };
+    let budget = ROOM_VEGETATION_ENTITY_BUDGET
+        .saturating_sub(orchard_reserve)
+        .saturating_sub(woods_reserve);
     let scale = if projected > budget {
         budget as f64 / projected as f64
     } else {
@@ -481,9 +503,19 @@ pub(crate) fn build_room_planned(
             crate::seeded_defaults::room::feature::stands_as_giant(scatter.species.slug())
         })
         .map(|idx| format!("tree_scatter_{idx}"));
+    // What the woods are planted with (#2090), once their ground is chosen.
+    let stands: Vec<(crate::seeded_defaults::TreeSpecies, u64)> = pending_tree_scatters
+        .iter()
+        .map(|(scatter, _, per_tree)| (scatter.species, *per_tree))
+        .collect();
+    let strewn = crate::seeded_defaults::room::woods::strewn(scene.biome);
+    // Each stand's count with nothing taken from it for the woods.
+    let mut whole_stands = std::collections::BTreeMap::new();
     for (idx, (scatter, tree_gen, _)) in pending_tree_scatters.into_iter().enumerate() {
-        let count = ((f64::from(scatter.count) * scale) as u32).max(1);
+        let whole = ((f64::from(scatter.count) * scale) as u32).max(1);
+        let count = ((f64::from(scatter.count) * scale * strewn) as u32).max(1);
         let scatter_gen_name = format!("tree_scatter_{idx}");
+        whole_stands.insert(scatter_gen_name.clone(), whole);
         generators.insert(scatter_gen_name.clone(), tree_gen);
         placements.push(Placement::Scatter {
             generator_ref: scatter_gen_name,
@@ -837,7 +869,7 @@ pub(crate) fn build_room_planned(
                 // all of that and of the feature, a farm's fields and its
                 // orchard (#1791), and a hamlet along a path or a lane of its
                 // own (#1797), each clear of those before it: wired below.
-                let (crafts, farm, hamlet) =
+                let (crafts, farm, hamlet, woods) =
                     {
                         use crate::seeded_defaults::room::crafts::{Ground, Kept, Siting, site};
                         let mut kept: Vec<Ground> = keep_off
@@ -899,7 +931,31 @@ pub(crate) fn build_room_planned(
                             &scene,
                             did_seed,
                         );
-                        (crafts, farm, hamlet)
+                        // The woods last (#2090), on what ground is left.
+                        let mut kept = siting.kept;
+                        kept.0
+                            .extend(hamlet.as_ref().and_then(|hamlet| hamlet.lane).map(
+                                |[a, b]| Ground {
+                                    a,
+                                    b,
+                                    r: PATH_WIDTH * 0.5,
+                                },
+                            ));
+                        let species: Vec<_> = stands.iter().map(|(species, _)| *species).collect();
+                        let woods = crate::seeded_defaults::room::woods::choose(
+                            &crate::seeded_defaults::room::woods::Land {
+                                probe: &terrain_probe,
+                                view: viewpoint,
+                                landmark: (landmark.offset, landmark.ground_radius()),
+                                kept: &kept,
+                                treeline: seeded_water_y
+                                    + 0.65 * (shape.height_scale - seeded_water_y).max(1.0),
+                            },
+                            scene.biome,
+                            &species,
+                            did_seed,
+                        );
+                        (crafts, farm, hamlet, woods)
                     };
                 // Its lane is one more path.
                 lines.extend(
@@ -908,15 +964,22 @@ pub(crate) fn build_room_planned(
                         .and_then(|hamlet| hamlet.lane)
                         .map(Vec::from),
                 );
-                Some((lines, feature, crafts, farm, hamlet))
+                Some((lines, feature, crafts, farm, hamlet, woods))
             }
             _ => None,
         };
-    let (paths, feature, crafts, farm, hamlet) = match paths {
-        Some((lines, feature, crafts, farm, hamlet)) => {
-            (Some(lines), feature, crafts, farm, hamlet)
+    let (paths, feature, crafts, farm, hamlet, woods) = match paths {
+        Some((lines, feature, crafts, farm, hamlet, woods)) => {
+            (Some(lines), feature, crafts, farm, hamlet, woods)
         }
-        None => (None, None, Default::default(), Default::default(), None),
+        None => (
+            None,
+            None,
+            Default::default(),
+            Default::default(),
+            None,
+            Vec::new(),
+        ),
     };
 
     // A Berlin square is its own settlement (see the docs above): only its
@@ -1173,6 +1236,7 @@ pub(crate) fn build_room_planned(
             slide: None,
             swell: None,
             light: None,
+            sound: None,
         });
     }
 
@@ -1193,6 +1257,32 @@ pub(crate) fn build_room_planned(
         );
         placements.push(orchard.placement());
     }
+
+    // Where no grove was sited - on a Berlin square, or on land that has no
+    // room for one - the trees meant for it stay strewn: nothing took them.
+    if woods.is_empty() {
+        for placement in &mut placements {
+            if let Placement::Scatter {
+                generator_ref,
+                count,
+                ..
+            } = placement
+                && let Some(whole) = whole_stands.get(generator_ref.as_str())
+            {
+                *count = *whole;
+            }
+        }
+    }
+
+    // The woods (#2090), sited after all of that: more of the stands' trees
+    // in groves, and drifts of rock and ice where nothing grows.
+    crate::seeded_defaults::room::woods::wire(
+        &woods,
+        &stands,
+        (shape.height_scale, seeded_water_y),
+        &mut generators,
+        &mut placements,
+    );
 
     // Gulls wheeling over the water nearest the arrival (#1782).
     if let Some(viewpoint) = &viewpoint
@@ -1696,6 +1786,7 @@ fn apply_biome_signature_surface(
     // the damper silt that has not baked out yet.
     let cracked_earth = |seed| {
         T::CrackedEarth(SovereignCrackedEarthConfig {
+            scale: Fp64(CRACKED_PLATES),
             seed,
             color_plate: Fp3(palette.dirt_dry),
             color_crack: Fp3(palette.dirt_moist),
@@ -1705,6 +1796,7 @@ fn apply_biome_signature_surface(
     // Scree is the room's own rock broken up, with its dust between.
     let gravel = |seed| {
         T::Gravel(SovereignGravelConfig {
+            scale: Fp64(SCREE_STONES),
             seed,
             color_stone: Fp3(palette.rock_stone),
             color_dark: Fp3(palette.rock_gap),
@@ -1736,6 +1828,7 @@ fn apply_biome_signature_surface(
         }
         BiomeArchetype::Volcanic => {
             material.layers[0] = T::Lava(SovereignLavaConfig {
+                plate_scale: Fp64(BASALT_PLATES),
                 seed: sig,
                 // Cooled basalt is the room's own rock, seen in its darkest
                 // tone. The glow is deliberately left at the generator
@@ -1765,6 +1858,8 @@ fn apply_biome_signature_surface(
             // Glacier ice reads as frozen water, so it takes the room's own
             // water colours rather than a fixed blue.
             material.layers[0] = T::Ice(SovereignIceConfig {
+                scale: Fp64(ICE_SCALE),
+                crack_density: Fp64(ICE_CRACKS),
                 seed: sig,
                 color_ice: Fp3([
                     palette.water_shallow[0],

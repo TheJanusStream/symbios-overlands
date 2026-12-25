@@ -23,6 +23,7 @@ use crate::weathered::WeatheredMaterial;
 use crate::world_builder::avatar_spawn::{detached_record, spawn_detached_tree};
 use crate::world_builder::compile::pad::{Footing, copy_footing};
 use crate::world_builder::draw_distance::{DrawDistanceCuts, SizeClass};
+use crate::world_builder::far_tree::Grown;
 
 use super::bake::PartQuery;
 use super::forms::{Form, Forms, form_key};
@@ -802,6 +803,7 @@ impl Build {
                         stamp(&mut part, cut.clone());
                         entities.push(part.id());
                     }
+                    grown(commands, &form, &entities);
                     parts.len() as u32
                 }
                 // Drawn whole, where a part is drawn with a material the
@@ -863,6 +865,7 @@ impl Build {
                     ))
                     .id(),
             );
+            grown(commands, &form, &entities);
             self.far_spent += 1;
             Cost::Far
         } else {
@@ -1150,6 +1153,17 @@ fn collider(solid: &InstanceSolid, form: &Form, pose: Transform) -> Option<(Coll
     }
 }
 
+/// Have a tree's copy drawn as its picture from far off (#2090): `parts`
+/// draw it near, and the first of them carries the far form.
+fn grown(commands: &mut Commands, form: &Form, parts: &[Entity]) {
+    if let (Some(look), Some(first)) = (&form.look, parts.first()) {
+        commands.entity(*first).insert(Grown {
+            look: Some(look.clone()),
+            parts: parts.to_vec(),
+        });
+    }
+}
+
 /// Stamp a part with the draw distance it is cut at, where it is.
 fn stamp(part: &mut EntityCommands, cut: Option<(SizeClass, Option<VisibilityRange>)>) {
     if let Some((class, range)) = cut {
@@ -1386,6 +1400,7 @@ mod tests {
         Form {
             near: None,
             far: None,
+            look: None,
             bounds: Some(bounds),
             base,
             shell: None,

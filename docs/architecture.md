@@ -170,6 +170,13 @@ record from a random `did:attract:` DID, compiled by the very same path,
 re-rollable from a **Change the view** button and torn down on the way out. See
 [`attract.rs`](../src/attract.rs).
 
+Where the card leads to a world - a link's, or the first of the door's list -
+that world stands behind it instead, as soon as its owner is known to be open to
+guests, seen from where the visitor will arrive. A visit to it keeps it:
+`Loading` finds the record, the ground and the compile already there and lasts a
+frame or two. Whoever signs in, or visits another world, leaves it behind like a
+demo world. See [`attract/ahead.rs`](../src/attract/ahead.rs).
+
 ## Visits without an account
 
 **The word.** Here and in the UI a **guest** is somebody in a world without
@@ -803,7 +810,11 @@ generation cores shared with the wasm Web Worker.
   ([`src/water/bodies.rs`](../src/water/bodies.rs), #1594: its sea, and
   bodies - lakes round a terrain water layer's point, Berlin's own - each a
   level over its own cells, with the one lookup every reader asks, the level
-  at a point), the lit cloud deck and the shade it casts, the
+  at a point), the land and the sea behind a world's edge
+  ([`src/terrain/far.rs`](../src/terrain/far.rs), #2091: drawn only, from the
+  record alone, with the ground's and the sea's own materials; past
+  `config::terrain::far::AIR_FROM` both lie in `sky_common.wesl`'s `far_air`
+  in place of the fog), the lit cloud deck and the shade it casts, the
   vegetation wind-sway material extension (leaf buckets and ground-cover
   cards only, attached a frame after spawn so it inherits the
   asynchronously-baked procedural textures, and batched per source material
@@ -853,7 +864,9 @@ generation cores shared with the wasm Web Worker.
   procedural-audio subsystem: DAG-CBOR-safe `Sovereign*` mirrors of
   `bevy_symbios_audio` patches / sequences, material-keyed impact-SFX patches,
   the construct- and ambient-emitter spatial spawners, the URL/blob audio
-  reference resolver, the app-wide master mute, and the seeded layered ambient
+  reference resolver, the clock every loop and every pause is read off, so that
+  all visitors hear one moment ([`src/sound_clock.rs`](../src/sound_clock.rs),
+  #2097), the app-wide master mute, and the seeded layered ambient
   soundtrack (baked in [`src/loading/`](../src/loading/) as one of the gate's
   six tasks).
 - [`src/network/`](../src/network/), [`src/protocol.rs`](../src/protocol.rs) -

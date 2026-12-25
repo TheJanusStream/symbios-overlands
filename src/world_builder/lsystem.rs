@@ -10,7 +10,7 @@ use bevy_symbios::LSystemMeshBuilder;
 use symbios::System;
 use symbios_turtle_3d::{Skeleton, TurtleConfig, TurtleInterpreter};
 
-use crate::pds::{Fp, Fp3, GeneratorKind, PropMeshType};
+use crate::pds::{Fp, Fp3, GeneratorKind, PropMeshType, SovereignTextureConfig};
 
 use super::RoomEntity;
 use super::compile::{SpawnCtx, budget_exceeded};
@@ -1074,6 +1074,12 @@ pub(super) fn spawn_lsystem_entity(
     // the term that used to explode (one entity per leaf) is gone, and with
     // it the per-frame `BinnedRenderPhase` churn (#811). The budget guard
     // stays as belt-and-braces against a pathological material count.
+    //
+    // A room's plants are pictured for the distance (#2090): what each part
+    // is painted with goes on it, and the parts on their parent. Not an
+    // avatar's, which is never far enough to matter.
+    let pictured = !ctx.avatar_mode || ctx.weathers;
+    let mut parts = Vec::new();
     for (material_id, mesh_handle) in mesh_bucket_handles.iter() {
         if budget_exceeded(*ctx.entities_spawned, ctx.budget_warned) {
             break;
@@ -1089,6 +1095,19 @@ pub(super) fn spawn_lsystem_entity(
         // causes the logout / room-rebuild cleanup queries to yield both
         // parent and child, and whichever lands first cascades the
         // despawn, leaving the other as an "entity despawned" warning.
+        let painted = pictured.then(|| {
+            ctx.copy
+                .painted(&material, || match lsys_materials.get(material_id) {
+                    // A palette's slot and a picture from the web have no
+                    // recipe to draw from.
+                    Some(_) if ctx.palette.is_some() => None,
+                    Some(settings) => match &settings.texture {
+                        SovereignTextureConfig::Referenced { .. } => None,
+                        texture => Some(texture.to_texture_config()),
+                    },
+                    None => Some(bevy_symbios_texture::TextureConfig::None),
+                })
+        });
         let mut child_cmd = ctx.commands.spawn((
             Mesh3d(mesh_handle.clone()),
             MeshMaterial3d(material),
@@ -1107,11 +1126,21 @@ pub(super) fn spawn_lsystem_entity(
         if swaying_slots.contains(material_id) {
             child_cmd.insert(crate::wind::WindSway::Branch);
         }
+        if let Some(painted) = painted {
+            child_cmd.insert(painted);
+        }
         let child = child_cmd.id();
+        parts.push(child);
         ctx.commands.entity(parent).add_child(child);
         // A scattered plant's bucket takes its copy's draw distance (#1480).
         ctx.note_part(child, mesh_handle, &Transform::IDENTITY);
         *ctx.entities_spawned = ctx.entities_spawned.saturating_add(1);
+    }
+
+    if pictured && !parts.is_empty() {
+        ctx.commands
+            .entity(parent)
+            .insert(super::far_tree::Grown { look: None, parts });
     }
 
     // Trait application is now owned by `dispatch_top_level` in compile.rs

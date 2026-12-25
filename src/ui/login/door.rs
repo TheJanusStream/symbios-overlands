@@ -82,7 +82,8 @@ enum Picture {
 
 /// The pictures this showing of the door has asked for, by file name. Asked
 /// for when their world is first drawn, so somebody who never sees the list
-/// downloads none; dropped with the sign-in screen ([`forget_pictures`]).
+/// downloads none; dropped once the visit's world is loaded, whose loading
+/// page shows its own ([`forget_pictures`]).
 #[derive(Resource, Default)]
 pub struct DoorPictures(HashMap<&'static str, Picture>);
 
@@ -98,7 +99,11 @@ pub struct Pictures<'w> {
 impl Pictures<'_> {
     /// The picture in `file`, asked for on the first call; `None` until it is
     /// here.
-    fn get(&mut self, ctx: &egui::Context, file: &'static str) -> Option<egui::TextureId> {
+    pub(crate) fn get(
+        &mut self,
+        ctx: &egui::Context,
+        file: &'static str,
+    ) -> Option<egui::TextureId> {
         let kept = self.kept.as_deref_mut()?;
         let picture = match kept.0.entry(file) {
             bevy::platform::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
@@ -121,7 +126,8 @@ impl Pictures<'_> {
     }
 }
 
-/// `OnExit(Login)`: the pictures go with the screen that showed them.
+/// `OnExit(Loading)` and `OnExit(InGame)`: the pictures go with the last
+/// screen that shows them.
 pub fn forget_pictures(mut pictures: ResMut<DoorPictures>) {
     pictures.0.clear();
 }
@@ -131,7 +137,7 @@ pub fn register(app: &mut App) {
     app.init_asset::<DoorPicture>()
         .init_asset_loader::<DoorPictureLoader>()
         .init_resource::<DoorPictures>()
-        .add_systems(OnExit(crate::state::AppState::Login), forget_pictures)
+        .add_systems(OnExit(crate::state::AppState::Loading), forget_pictures)
         .add_systems(OnExit(crate::state::AppState::InGame), forget_pictures);
 }
 

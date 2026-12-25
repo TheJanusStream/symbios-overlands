@@ -275,14 +275,16 @@ pub(super) fn poll_splat_layer_fetches(
     time: Res<Time>,
     mut report: AssetReport,
     // The external-media policy, as the dispatch reads it (#1967).
-    (settings, guest): (
+    (settings, guest, ahead): (
         Res<crate::state::LocalSettings>,
         Option<Res<crate::guest::GuestVisit>>,
+        Option<Res<crate::attract::ahead::BuiltAhead>>,
     ),
 ) {
     let now = time.elapsed_secs_f64();
     let mut reporter = report.at(now);
-    let allow_external = crate::guest::effective_external(&settings, guest.as_deref());
+    let guest = guest.as_deref().or(ahead.as_deref().map(|it| &it.visit));
+    let allow_external = crate::guest::effective_external(&settings, guest);
     for (entity, mut pending) in tasks.iter_mut() {
         let Some(result) =
             futures_lite::future::block_on(futures_lite::future::poll_once(&mut pending.task))

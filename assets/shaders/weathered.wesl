@@ -33,6 +33,10 @@
 //
 // An unlit surface - a neon edge line, a sign's glow - takes no weather.
 //
+// Beside the weather it lays slow stains (#2095): patches of metres and runs
+// of rain that no texture's tile could hold, read from where a point is in
+// the world - in a part that moves, from where it is in the part.
+//
 // A material whose glow shows from dusk to dawn (#1782, `DUSK_TO_DAWN`, a
 // lit room behind a window) takes its glow by how dark the drawn world is,
 // the block's `lights`: none by day, all of it at night.
@@ -43,6 +47,7 @@ import bevy_pbr::{
         pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
         pbr_fragment::pbr_input_from_standard_material,
         forward_io::{VertexOutput, FragmentOutput},
+        mesh_functions::{get_tag, get_world_from_local},
     },
     decal::clustered::apply_decals,
 };
@@ -112,6 +117,91 @@ fn open_sky(p: vec3<f32>, up: f32) -> f32 {
     return select(1.0, 0.0, top - p.y > allowed);
 }
 
+// Slow stains (#2095): what a texture's tile cannot hold, since it would
+// come round with it. A wall of one brick tile reads as wallpaper, and a
+// part of one plain colour as plastic; a surface that is a little darker
+// here and warmer there, in patches of metres no tile knows of, reads as
+// built and lived in. The ground has the same (`ground_drift`).
+//
+// David Hoskins' sine-free hash, two numbers for a point in space.
+@if(WEATHERED)
+fn hash23(p: vec3<f32>) -> vec2<f32> {
+    var q = fract(p * vec3<f32>(0.1031, 0.1030, 0.0973));
+    q = q + dot(q, q.yzx + 33.33);
+    return fract((q.xx + q.yz) * q.zy);
+}
+
+// Two smooth value noises in [0, 1] at once, one feature a unit across.
+@if(WEATHERED)
+fn noise23(p: vec3<f32>) -> vec2<f32> {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let e = vec2<f32>(0.0, 1.0);
+    let low = mix(
+        mix(hash23(i), hash23(i + e.yxx), u.x),
+        mix(hash23(i + e.xyx), hash23(i + e.yyx), u.x),
+        u.y,
+    );
+    let high = mix(
+        mix(hash23(i + e.xxy), hash23(i + e.yxy), u.x),
+        mix(hash23(i + e.xyy), hash23(i + e.yyy), u.x),
+        u.y,
+    );
+    return mix(low, high, u.z);
+}
+
+// How much the stains move a colour, from the lightest patch to the darkest,
+// and how much a run of rain darkens a wall at its heart.
+@if(WEATHERED)
+const STAIN_PATCH: f32 = 0.34;
+@if(WEATHERED)
+const STAIN_RUN: f32 = 0.30;
+// `crate::weathered::MOVES`, which a test pins.
+@if(WEATHERED)
+const MOVES: u32 = 1u;
+
+// The stain at `p` (m) on a surface that is a wall by `wall`, 0 to 1, where a
+// pixel covers `pixel` metres: how far to move the brightness, about 0 in the
+// mean, below it where rain has run down.
+@if(WEATHERED)
+fn stain(p: vec3<f32>, wall: f32, pixel: f32) -> f32 {
+    let wide = noise23(p / vec3<f32>(3.7, 5.1, 3.7) + 3.1);
+    var tone = (wide.x - 0.5) * 0.66;
+    // What a pixel cannot hold is not worked out: it would only shimmer.
+    let near = 1.0 - smoothstep(0.15, 0.45, pixel);
+    if near > 0.0 {
+        tone += (noise23(p / vec3<f32>(0.9, 1.7, 0.9) + 17.7).x - 0.5) * 0.34 * near;
+    }
+    var moved = STAIN_PATCH * clamp(tone * 2.2, -0.6, 0.6);
+    let thin = wall * (1.0 - smoothstep(0.06, 0.2, pixel));
+    if thin > 0.0 {
+        // Long and narrow, and only where the wide noise lets them.
+        let run = noise23(p / vec3<f32>(0.31, 4.3, 0.31) + 41.3).x;
+        moved -= STAIN_RUN * thin * smoothstep(0.45, 0.95, run) * smoothstep(0.42, 0.75, wide.y);
+    }
+    return moved;
+}
+
+// Where the stain is read for the point `p` (m) of the part drawn as
+// `instance`: the point itself, so that a stain runs on from one part of a
+// wall to the next, but in a part that moves of itself (its `MeshTag`,
+// `crate::weathered::MOVES`) the point in the part's own frame, in metres, or
+// a windmill's sails would turn through a stain standing in the air.
+@if(WEATHERED)
+fn stain_place(p: vec3<f32>, instance: u32) -> vec3<f32> {
+    if (get_tag(instance) & MOVES) == 0u {
+        return p;
+    }
+    let frame = get_world_from_local(instance);
+    let off = p - frame[3].xyz;
+    let size = max(
+        vec3<f32>(length(frame[0].xyz), length(frame[1].xyz), length(frame[2].xyz)),
+        vec3<f32>(1e-6),
+    );
+    return vec3<f32>(dot(off, frame[0].xyz), dot(off, frame[1].xyz), dot(off, frame[2].xyz)) / size;
+}
+
 @fragment
 fn fragment(
     vertex_output: VertexOutput,
@@ -129,6 +219,26 @@ fn fragment(
         pbr_input.material.base_color
     );
     apply_decals(&pbr_input);
+
+    // Its own derivative, taken before any branch, as derivatives must be.
+    @if(WEATHERED)
+    let pixel = length(fwidth(in.world_position.xyz));
+    @if(WEATHERED)
+    {
+        let material = pbr_input.material;
+        if (material.flags & pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
+            // What is polished or metal is wiped clean, or rusts in its own
+            // way: enamel, glass and hulls keep most of their even colour.
+            let keep = (1.0 - 0.75 * material.metallic)
+                * mix(0.25, 1.0, smoothstep(0.2, 0.65, material.perceptual_roughness));
+            let up = pbr_input.world_normal.y;
+            let wall = 1.0 - smoothstep(0.35, 0.75, abs(up));
+            let moved = keep * stain(stain_place(in.world_position.xyz, in.instance_index), wall, pixel);
+            // Darker is a little cooler, lighter a little warmer.
+            let tint = 1.0 + moved * vec3<f32>(1.10, 1.0, 0.88);
+            pbr_input.material.base_color = vec4<f32>(material.base_color.rgb * tint, material.base_color.a);
+        }
+    }
 
     @if(WEATHERED) {
         // A glow that shows from dusk to dawn: out by day, coming on as the

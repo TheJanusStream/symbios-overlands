@@ -125,8 +125,7 @@ pub use portal::PortalCooldown;
 pub use portal::PortalTravelTask;
 pub(crate) use portal::begin_portal_travel;
 pub(crate) use portal::end_journey_unarrived;
-// For the agent's `play start` (#2013), which is built on unix only.
-#[cfg(unix)]
+// For the agent's `play start` (#2013) and the view behind the sign-in card (#2076).
 pub(crate) use preset::set_down_height;
 pub use preset::{
     AirplanePreset, CarPreset, HelicopterPreset, HoverBoatPreset, HumanoidPreset, VehicleChassis,
@@ -147,7 +146,7 @@ pub(crate) use rigged::heading_of;
 pub(crate) use rigged::{RestsOn, Underfoot};
 // On every target: the seeder turns a world's signature hour to its
 // landing's facing (#1769), and seeds derive in the browser too.
-pub(crate) use spawn::spawn_facing;
+pub(crate) use spawn::{spawn_facing, spawn_pose};
 
 use avian3d::prelude::*;
 use bevy::prelude::*;

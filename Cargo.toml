@@ -337,6 +337,7 @@ web-sys = { version = "0.3", features = [
     "AudioBuffer",
     "AudioBufferSourceNode",
     "AudioContext",
+    "AudioContextState",
     "AudioDestinationNode",
     "AudioListener",
     "AudioNode",
@@ -347,6 +348,7 @@ web-sys = { version = "0.3", features = [
     "ChannelSplitterNode",
     "DistanceModelType",
     "GainNode",
+    "OfflineAudioContext",
     "PannerNode",
     "PanningModelType",
 ] }

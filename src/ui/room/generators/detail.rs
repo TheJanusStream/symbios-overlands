@@ -410,6 +410,7 @@ pub(super) fn draw_detail_panel(
                     audio_editor,
                     assets,
                 );
+                super::sound::draw_carry_rows(ui, &mut node.sound, &node.audio, &salt, dirty);
 
                 // How every client turns this node (#1604).
                 ui.add_space(6.0);

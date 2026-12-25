@@ -52,11 +52,22 @@
 //! Its `dusk_to_dawn` key, its settings' own
 //! ([`SovereignMaterialSettings::dusk_to_dawn`](crate::pds::SovereignMaterialSettings::dusk_to_dawn)),
 //! compiles the glow's darkness in, and only beside the weather.
+//!
+//! # Slow stains
+//!
+//! The same shader lays slow stains on every lit part that weathers (#2095):
+//! patches of a few metres a little darker or warmer, and runs of rain down
+//! the walls, which no texture's tile could hold without repeating them. They
+//! are read from where a point is in the world, so that they run on over
+//! every joint of a house, and two houses of one kind differ. Enamel, glass
+//! and metal keep most of their even colour. A part that moves of itself
+//! ([`Spinner`]) carries its stains along: [`mark_moving_parts`] gives it the
+//! [`MOVES`] tag, by which the shader reads them in the part's own frame.
 
 use bevy::asset::AssetId;
 use bevy::ecs::system::SystemParamItem;
 use bevy::ecs::system::lifetimeless::SRes;
-use bevy::mesh::MeshVertexBufferLayoutRef;
+use bevy::mesh::{MeshTag, MeshVertexBufferLayoutRef};
 use bevy::pbr::{
     ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
 };
@@ -74,7 +85,13 @@ use bevy::render::texture::{FallbackImage, GpuImage};
 use bevy::render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
 use bevy::shader::ShaderRef;
 
+use crate::world_builder::spin::Spinner;
+
 const SHADER_PATH: &str = "shaders/weathered.wesl";
+
+/// The bit of a part's [`MeshTag`] that says it moves of itself, or hangs on
+/// something that does: `weathered.wesl` reads its stains in its own frame.
+pub const MOVES: u32 = 1;
 
 /// The material every part the world builder spawns is drawn with.
 pub type WeatheredMaterial = ExtendedMaterial<StandardMaterial, WeatherExtension>;
@@ -269,6 +286,25 @@ pub fn follow_world_weather(
     }
 }
 
+/// Give each new part that moves of itself, or hangs on one that does, the
+/// [`MOVES`] tag: once, as it is spawned, for a part is never made to turn
+/// later without being spawned anew.
+pub fn mark_moving_parts(
+    mut commands: Commands,
+    new: Query<Entity, (Added<MeshMaterial3d<WeatheredMaterial>>, Without<MeshTag>)>,
+    parents: Query<&ChildOf>,
+    spinners: Query<(), With<Spinner>>,
+) {
+    if spinners.is_empty() {
+        return;
+    }
+    for part in &new {
+        if spinners.contains(part) || parents.iter_ancestors(part).any(|e| spinners.contains(e)) {
+            commands.entity(part).insert(MeshTag::new(MOVES));
+        }
+    }
+}
+
 /// What the world's parts draw under `ground`'s weather and `cover`'s
 /// shelter, their lights from dusk to dawn on by `lights`.
 fn wanted_weather(
@@ -343,7 +379,10 @@ impl Plugin for WeatheredMaterialPlugin {
             .init_resource::<WorldWeather>()
             .add_systems(
                 Update,
-                bevy_symbios_texture::patch_material_textures::<WeatheredMaterial>,
+                (
+                    bevy_symbios_texture::patch_material_textures::<WeatheredMaterial>,
+                    mark_moving_parts,
+                ),
             )
             // Before the frame's asset events go out, so a rebuild it asks
             // for reaches the render world with the shelter it is for.
@@ -415,6 +454,40 @@ mod tests {
         assert_eq!(wgsl_fields(SHADER, "WorldWeather"), expected);
         // A whole number of 16 bytes, as WebGL2's std140 block is.
         assert_eq!(WorldWeatherUniforms::min_size().get(), 48);
+    }
+
+    /// The shader reads the bit [`mark_moving_parts`] writes.
+    #[test]
+    fn the_shader_reads_the_tag_of_a_moving_part() {
+        assert!(SHADER.contains(&format!("const MOVES: u32 = {MOVES}u;")));
+    }
+
+    /// What turns is marked with all that hangs on it, what stands is not:
+    /// a mill's sail is, its tower is not.
+    #[test]
+    fn only_what_moves_is_marked() {
+        use crate::pds::{Generator, Spin, SpinTerm};
+        let mut app = App::new();
+        app.add_systems(Update, mark_moving_parts);
+        let part = || MeshMaterial3d::<WeatheredMaterial>(Handle::default());
+        let mut hub = Generator::default_cuboid();
+        hub.spin = Some(Spin::about(
+            [0.0, 0.0, 1.0],
+            SpinTerm::Constant {
+                rate: crate::pds::Fp(40.0),
+            },
+        ));
+        let turning = Spinner::of_node(&hub, Transform::IDENTITY, 0.0).expect("it turns");
+        let world = app.world_mut();
+        let tower = world.spawn(part()).id();
+        let hub = world.spawn((part(), turning, ChildOf(tower))).id();
+        let arm = world.spawn(ChildOf(hub)).id();
+        let sail = world.spawn((part(), ChildOf(arm))).id();
+        app.update();
+        let marked = |e| app.world().get::<MeshTag>(e).map(|tag| tag.value);
+        assert_eq!(marked(hub), Some(MOVES));
+        assert_eq!(marked(sail), Some(MOVES));
+        assert_eq!(marked(tower), None);
     }
 
     /// The parts stand dry as far under a shelter as the ground does.

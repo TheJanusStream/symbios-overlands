@@ -50,12 +50,14 @@ import bevy_pbr::render::{
         calculate_tbn_mikktspace,
         apply_normal_mapping,
     },
-    pbr_types::STANDARD_MATERIAL_FLAGS_FLIP_NORMAL_MAP_Y,
+    pbr_types::{STANDARD_MATERIAL_FLAGS_FLIP_NORMAL_MAP_Y, STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT},
     mesh_view_bindings::view,
 };
 
-import super::ground_common::{ground_drift, ground_mottle, ground_vary, snow_settled, puddle_at, grass_density_seen, carpet_cover, carpet_colour, carpet_normal, carpet_shade, gust_fineness, grass_gust, SNOW_ALBEDO, WET_DARKEN, WET_ROUGHNESS, PUDDLE_DARKEN, PUDDLE_ROUGHNESS, SNOW_ROUGHNESS, WATER_REFLECTANCE, WET_REFLECTANCE_SHARE};
+import super::ground_common::{ground_drift, ground_mottle, ground_vary, snow_settled, puddle_at, scree_at, fineness, value_noise, grass_density_seen, carpet_cover, carpet_colour, carpet_normal, carpet_shade, gust_fineness, grass_gust, SNOW_ALBEDO, WET_DARKEN, WET_ROUGHNESS, PUDDLE_DARKEN, PUDDLE_ROUGHNESS, SNOW_ROUGHNESS, WATER_REFLECTANCE, WET_REFLECTANCE_SHARE};
 import super::storm_common::storm_gust;
+@if(!PREPASS_PIPELINE)
+import super::sky_common::far_air;
 
 @if(PREPASS_PIPELINE)
 import bevy_pbr::{
@@ -159,6 +161,16 @@ struct SplatUniforms {
     field_frame: array<vec4<f32>, 4>,
     field_size: array<vec4<f32>, 4>,
     field_crops: array<vec4<f32>, 16>,
+    /// The far air (#2091): the sky it goes into (its colour overhead in xyz,
+    /// the haze's depth straight up in w); the horizon's distance (x, m), from
+    /// where on the ground lies in it (y, m from the eye, 0 nowhere) and the
+    /// metres from the eye at which the ground begins to go into the sky for
+    /// good and has gone (zw); then over how far past the world's edge the
+    /// weight map's last weights fade into the far land's own (x, m) and how
+    /// much of its green is woods (y).
+    far_sky: vec4<f32>,
+    far_air: vec4<f32>,
+    far_look: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(106) var<uniform> splat_uniforms: SplatUniforms;
@@ -298,6 +310,38 @@ fn triplanar_normal_world(
 /// render byte-identical, one flat colour.
 const LAYER_MEAN_LOD: f32 = 16.0;
 
+// The beds of a rock face (#2091): how thick (m), how much darker and lighter
+// than the rock itself, how far their ledges tilt the light, and from which
+// slope (`1 - normal.y`) they show.
+const BED_M: f32 = 2.6;
+const BED_DARK: f32 = 0.72;
+const BED_LIGHT: f32 = 1.16;
+const BED_RELIEF: f32 = 2.0;
+const BEDS_FROM: f32 = 0.16;
+const BEDS_FULL: f32 = 0.32;
+
+// The bed at height `y`: 0 in a dark one, 1 in a light one.
+fn rock_bed(y: f32) -> f32 {
+    let n = value_noise(vec2<f32>(y / BED_M, 3.5)) * 0.62 + value_noise(vec2<f32>(y / (0.31 * BED_M), 17.5)) * 0.38;
+    return smoothstep(0.3, 0.7, n);
+}
+
+// The far land (#2091): the mesh round the world's edge is drawn with this
+// very material, and its vertex colours tell it from the ground's own mesh.
+// They are its layer weights - the weight map ends at the edge.
+
+// Its woods: stands this far apart (m), and how dark they are against the
+// green they stand in.
+const WOODS_M: f32 = 210.0;
+const WOODS_SHADE: vec3<f32> = vec3<f32>(0.30, 0.36, 0.34);
+
+// How far past the world's edge the mesh UV `uv` lies (m), the world a
+// square: 0 on the ground's own.
+fn past_the_edge(uv: vec2<f32>) -> f32 {
+    let over = max(abs(uv - 0.5) - 0.5, vec2<f32>(0.0));
+    return max(over.x, over.y) * splat_uniforms.tile_scale / max(splat_uniforms.triplanar_scale, 1.0e-6);
+}
+
 // ---------------------------------------------------------------------------
 // Fragment entry point
 // ---------------------------------------------------------------------------
@@ -311,6 +355,9 @@ fn fragment(
     // the StandardMaterial uniform; no textures are set on the base so N is
     // the interpolated vertex normal and base_color is the uniform value).
     var pbr_input = pbr_input_from_standard_material(in, is_front);
+    // The far land's vertex colours are its layers' shares, no tint.
+    @if(VERTEX_COLORS)
+    pbr_input.material.base_color = vec4<f32>(vec3<f32>(0.35), 1.0);
 
     // The weather here (#1683): how much of a puddle stands and how much
     // snow has settled, which the grass on the ground gives way to (the
@@ -320,7 +367,15 @@ fn fragment(
     // when its damp-ground margin is on (#913).
     // Ground under a roof stays dry and bare (#1685): what falls reaches
     // only the open share of it, from the weight map's second layer.
-    let open = 1.0 - textureSample(splat_weight_map, splat_weight_sampler, in.uv, 1).r;
+    var open = 1.0 - textureSample(splat_weight_map, splat_weight_sampler, in.uv, 1).r;
+    // The far land takes what the edge's last texels say for its first
+    // metres only: they would streak outward for kilometres.
+    @if(VERTEX_COLORS)
+    let past = past_the_edge(in.uv);
+    @if(VERTEX_COLORS)
+    let seam = 1.0 - smoothstep(0.0, max(splat_uniforms.far_look.x, 1.0), past);
+    @if(VERTEX_COLORS)
+    open = mix(1.0, open, seam);
     // A lake stands at its own level (#1727), which the ground round it reads
     // from the same layer: in its green how far the level stands over the
     // vertex, about the middle, in its blue how far a lake's shore takes the
@@ -336,6 +391,8 @@ fn fragment(
         let at_vertex = (in.uv * (texels - 1.0) + 0.5) / texels;
         let lake = textureSample(splat_weight_map, splat_weight_sampler, at_vertex, 1);
         lake_shore = lake.b;
+        @if(VERTEX_COLORS)
+        lake_shore = lake_shore * seam;
         lake_y = in.world_position.y + (lake.g - 0.5) * splat_uniforms.lakes.y;
     }
     let wetness = splat_uniforms.wetness * open;
@@ -370,7 +427,9 @@ fn fragment(
 
     if splat_uniforms.enabled != 0u {
         // Sample splat weights from the terrain-space UV ([0, 1] → full mesh).
-        let raw_weights = textureSample(splat_weight_map, splat_weight_sampler, in.uv, 0);
+        var raw_weights = textureSample(splat_weight_map, splat_weight_sampler, in.uv, 0);
+        @if(VERTEX_COLORS)
+        raw_weights = mix(in.color, raw_weights, seam);
 
         // Normalise weights so they always sum to exactly 1.  SplatMapper rules
         // can overlap or leave gaps, causing the raw sum to differ from 1.  A
@@ -387,7 +446,13 @@ fn fragment(
         let raw_sum = raw_weights.r + raw_weights.g + raw_weights.b + raw_weights.a;
         let no_coverage = raw_sum < 0.0001;
         let safe_sum = select(raw_sum, 1.0, no_coverage);
-        let weights = select(raw_weights / safe_sum, vec4<f32>(0.0, 0.0, 1.0, 0.0), no_coverage);
+        let covered = select(raw_weights / safe_sum, vec4<f32>(0.0, 0.0, 1.0, 0.0), no_coverage);
+        // Loose stone on steep ground (#2091), in the rock's own look.
+        let weights = mix(
+            covered,
+            vec4<f32>(0.0, 0.0, 1.0, 0.0),
+            scree_at(in.world_position.xz, ground_up) * (1.0 - settled),
+        );
 
         // Tiled UV - sampler Repeat mode handles wrapping, preserving GPU derivatives.
         let tiled_uv = in.uv * splat_uniforms.tile_scale;
@@ -498,6 +563,26 @@ fn fragment(
             }
         }
 
+        // --- Beds in the rock (#2091) ---------------------------------------
+        // A steep face shows the beds it is made of: lighter and darker
+        // bands lying nearly level through the whole land, each a ledge that
+        // catches the light on its top. Without them a cliff is a pillow.
+        // Gone where they would be finer than a few pixels.
+        let bedded = weights.b * (1.0 - settled) * smoothstep(BEDS_FROM, BEDS_FULL, 1.0 - ground_up)
+            * (1.0 - fineness(BED_M, distance(view.world_position, world_pos), 0.7))
+            // Some stretches bare, some worn smooth.
+            * mix(0.35, 1.0, smoothstep(0.25, 0.6, value_noise(world_pos.xz / 34.0 + vec2<f32>(9.1, -3.3))));
+        var ledge = 0.0;
+        if bedded > 0.0 {
+            let y = world_pos.y + 5.0 * value_noise(world_pos.xz / 60.0) + 0.9 * value_noise(world_pos.xz / 6.0);
+            let bed = rock_bed(y);
+            ledge = (rock_bed(y + 0.12) - bed) * bedded;
+            pbr_input.material.base_color = vec4<f32>(
+                pbr_input.material.base_color.rgb * mix(1.0, mix(BED_DARK, BED_LIGHT, bed), bedded),
+                pbr_input.material.base_color.a,
+            );
+        }
+
         // --- Large-scale variation (#1676) ----------------------------------
         // After the far fade, so the far ground's flat layer means vary too:
         // there, sameness is all the fade leaves. 1 on average, so a room's
@@ -541,6 +626,7 @@ fn fragment(
 
             pbr_input.N = normalize(
                 wn0 * weights.r + wn1 * weights.g + wn2 * weights.b + wn3 * weights.a
+                    - vec3<f32>(0.0, BED_RELIEF * ledge, 0.0)
             );
         }
 
@@ -624,11 +710,36 @@ fn fragment(
         }
     }
 
+    // --- Woods on the far land (#2091) -----------------------------------
+    // Nothing is planted out there, and a hill bare of trees reads as a lawn
+    // however far it is: where the world's own ground is a wood's or a
+    // meadow's, the far green stands in patches of darker, rougher green.
+    @if(VERTEX_COLORS)
+    {
+        let green = clamp(in.color.r + 0.6 * in.color.g, 0.0, 1.0);
+        let at = in.world_position.xz / WOODS_M;
+        let stand = value_noise(at + vec2<f32>(4.1, 9.7)) * 0.62
+            + value_noise(at * 2.7) * 0.26 + value_noise(at * 9.0) * 0.12;
+        let woods = splat_uniforms.far_look.y;
+        let cover = smoothstep(0.62 - 0.3 * woods, 0.70 - 0.3 * woods, stand)
+            * green * step(0.001, woods) * smoothstep(60.0, 420.0, past);
+        pbr_input.material.base_color = vec4<f32>(
+            mix(
+                pbr_input.material.base_color.rgb,
+                pbr_input.material.base_color.rgb * WOODS_SHADE,
+                cover,
+            ),
+            1.0,
+        );
+    }
+
     // --- Avatar-interaction stains overlay (#245) ----------------------
     // Toroidal world→uv (matches the CPU stamper's wrapped texel math);
     // Repeat sampler handles the seam. When `enabled == 0` the binding
     // is the default 1×1 image and this whole block is skipped, so the
-    // terrain renders exactly as before (backward-compat).
+    // terrain renders exactly as before (backward-compat). The far land takes
+    // none: nobody walks there, and the texture repeats.
+    @if(!VERTEX_COLORS)
     if stains_uniforms.enabled != 0u {
         let stains_uv = fract(in.world_position.xz / stains_uniforms.world_period);
         let st = textureSample(stains_tex, stains_sampler, stains_uv);
@@ -732,6 +843,23 @@ fn fragment(
     var out: FragmentOutput;
     @if(!PREPASS_PIPELINE)
     out.color = apply_pbr_lighting(pbr_input);
+    // Past a few hundred metres the ground, the far land's and the world's
+    // own alike, lies in the far air (#2091) in place of the room's fog.
+    @if(!PREPASS_PIPELINE) {
+        let away = in.world_position.xyz - view.world_position;
+        if splat_uniforms.far_air.y > 0.0 && length(away) > splat_uniforms.far_air.y {
+            let aired = far_air(
+                out.color.rgb,
+                away,
+                splat_uniforms.far_air.y,
+                splat_uniforms.far_air.zw,
+                splat_uniforms.far_sky.rgb,
+                vec4<f32>(splat_uniforms.far_sky.w, 0.0, 0.0, splat_uniforms.far_air.x),
+            );
+            out.color = vec4<f32>(aired.rgb, out.color.a);
+            pbr_input.material.flags = pbr_input.material.flags & ~STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT;
+        }
+    }
     @if(!PREPASS_PIPELINE)
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
 

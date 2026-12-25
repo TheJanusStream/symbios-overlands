@@ -21,6 +21,7 @@ use bevy::prelude::*;
 
 use super::bake::{Baked, NearPart};
 use crate::pds::InstanceVariant;
+use crate::world_builder::far_tree::Look;
 
 /// The most forms held at once: well past a Kiez's hundred or so variants.
 const MAX_FORMS: usize = 512;
@@ -33,6 +34,8 @@ pub(super) struct Form {
     /// Its voxel shell; `None` where no part has the positions and normals
     /// one needs.
     pub far: Option<Handle<Mesh>>,
+    /// How it looks from far off, where it is a tree (#2090).
+    pub look: Option<Arc<Look>>,
     /// The box its parts fill, in its frame.
     pub bounds: Option<(Vec3, Vec3)>,
     /// Half the width of its base ([`Baked::base`]).
@@ -53,6 +56,7 @@ impl Form {
             return Form {
                 near: None,
                 far: None,
+                look: None,
                 bounds: None,
                 base: None,
                 shell: None,
@@ -71,6 +75,7 @@ impl Form {
                     .collect()
             }),
             far: baked.far.map(&mut add),
+            look: baked.look.map(Arc::new),
             bounds: baked.bounds,
             base: baked.base,
             shell,

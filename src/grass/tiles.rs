@@ -467,9 +467,11 @@ pub struct BladeBounds {
     /// never under [`MIN_WIDTH_PER_M`] a metre out. A flower's head is
     /// drawn 1.3 times it across ([`Self::lean`] holds it).
     pub widest: f32,
-    /// How far across (m) a blade can reach from its root: its tip leans
-    /// at most nine tenths of its height, and beside it lies at most a
-    /// flower's head, 0.65 of the widest blade.
+    /// How far across (m) a blade can reach from where its mesh roots it: on
+    /// thin ground its root moves in toward its tussock's middle
+    /// ([`gathered`], #2091), its tip leans at most nine tenths of its
+    /// height, and beside it lies at most a flower's head, 0.65 of the
+    /// widest blade.
     pub lean: f32,
 }
 
@@ -483,7 +485,7 @@ impl BladeBounds {
         Self {
             tallest,
             widest,
-            lean: 0.9 * tallest + 0.65 * widest,
+            lean: 0.9 * tallest + 0.65 * widest + gathered(grass.clumpiness),
         }
     }
 }
@@ -499,6 +501,16 @@ pub fn tussock_tallest(clumpiness: f32) -> f32 {
 /// `grass.wesl`'s `(1 + TUSSOCK_HEIGHT) (1 + TUSSOCK_RIM TUSSOCK_RIM_MEAN)`
 /// at its middle, rounded up - a test reads the shader's constants.
 pub const TUSSOCK_TALLEST: f32 = 1.28;
+
+/// The furthest (m) a blade's root moves toward its tussock's middle on thin
+/// ground, in grass `clumpiness` clumpy (#2091): `ground_common.wesl`'s
+/// `tufted` of the way, and no blade stands further from its tussock's
+/// middle than across one cell of the grid the tussocks are jittered on.
+pub fn gathered(clumpiness: f32) -> f32 {
+    (cfg::GATHER * clumpiness.max(0.0)).min(cfg::GATHER_MOST)
+        * cfg::TUSSOCK_M
+        * std::f32::consts::SQRT_2
+}
 
 /// The least width (m) of a blade a metre away (`grass.wesl`'s
 /// `MIN_WIDTH_PER_M`, a pixel and a half): a far blade is never drawn
@@ -873,6 +885,17 @@ mod tests {
                 "{clumpiness}: {tallest}"
             );
         }
+        // On thin ground a root moves in toward its tussock's middle (#2091).
+        assert_eq!(constant("TUSSOCK_M"), cfg::TUSSOCK_M);
+        let common = include_str!("../../assets/shaders/ground_common.wesl");
+        for line in [
+            format!("const GATHER: f32 = {:?};", cfg::GATHER),
+            format!("const GATHER_MOST: f32 = {:?};", cfg::GATHER_MOST),
+            "return min(GATHER * clumpiness, GATHER_MOST) *".to_string(),
+        ] {
+            assert!(common.contains(&line), "ground_common.wesl moved: {line}");
+        }
+        assert!(wgsl.contains("at = at - tussock.outward * (tussock.rim * TUSSOCK_M * gather);"));
         assert!(constant("FOLD_ARM") <= 1.0);
         for line in [
             "* ((1.0 + TUSSOCK_HEIGHT * (2.0 * tussock.own.x - 1.0))",
@@ -953,15 +976,16 @@ mod tests {
     fn the_most_density_bounds_the_shaders() {
         let wgsl = include_str!("../../assets/shaders/ground_common.wesl");
         assert!(wgsl.contains(&format!(
-            "let clump = {} * smoothstep(0.25, 0.75,",
+            "clumped(ground_density, {} * clump_shape(xz), clumpiness)",
             cfg::CLUMP_PEAK
         )));
         assert!(wgsl.contains(&format!(
             "mix(1.0, clump, min({} * clumpiness, 1.0) * (1.0 - ground_density))",
             cfg::CLUMP_SHARE
         )));
-        // The clumps' mean, which the ground's grass reads far off: half
-        // the peak, the noise even about 0.5 and the smoothstep odd there.
+        // Their mean, which the ground's grass reads far off: half the peak,
+        // the noise even about 0.5 and the smoothstep odd there.
+        assert!(wgsl.contains("return smoothstep(0.40, 0.60, n);"));
         assert!(wgsl.contains(&format!(
             "const CLUMP_MEAN: f32 = {:?};",
             cfg::CLUMP_PEAK * 0.5

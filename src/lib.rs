@@ -105,6 +105,7 @@ pub mod shadow_reach;
 pub mod sky;
 pub mod sky_light;
 pub mod social;
+pub mod sound_clock;
 pub mod splat;
 pub mod state;
 pub mod terrain;
@@ -418,6 +419,11 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
     // same in both builds.
     #[cfg(target_arch = "wasm32")]
     app.add_plugins(web_audio::WebAudioPlugin);
+    // The desktop's counterpart: a loop bevy_audio plays can only begin where
+    // it repeats from, so a sound with a place on the wall clock is given a
+    // source of its own first.
+    #[cfg(not(target_arch = "wasm32"))]
+    app.add_plugins(sound_clock::SoundClockPlugin);
     app.add_plugins(player::GamePhysics)
         // BootParams must be resident before DiagnosticsPlugin::build reads it
         // for the boot StartupSnapshot, so insert it here and add the plugin
@@ -656,6 +662,7 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 ui::room::mirror_editor_open,
                 ui::room::mirror_spin_hold,
                 ui::login::mirror_login_activity,
+                ui::login::mirror_backdrop_wish,
                 ui::confirm::mirror_attention_held,
                 ui::catalogue::mirror_preview_request,
                 // The camera's hold at the orbit while the Avatar editor is
@@ -717,7 +724,9 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
             OnEnter(AppState::Loading),
             (
                 diagnostics::plugin::record_session_snapshot,
-                loading::reset_ambient_bake_state,
+                // A world built ahead of its visit has its bed under way.
+                loading::reset_ambient_bake_state
+                    .run_if(not(resource_exists::<attract::ahead::BuiltAhead>)),
                 loading::start_room_record_fetch,
                 // The outcome reset, then the local player's avatar and
                 // stash: fetched for an account, installed for a guest.
@@ -757,6 +766,21 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
             )
                 .chain()
                 .run_if(in_state(AppState::Loading)),
+        )
+        // The world behind the sign-in card (#2076): its sounds are made
+        // ready once it stands, so that a visit finds nothing left to do.
+        .add_systems(
+            Update,
+            (
+                loading::start_ambient_bake,
+                loading::poll_ambient_task::<loading::AmbientBakeTask>,
+            )
+                .chain()
+                .run_if(
+                    in_state(AppState::Login)
+                        .and_then(resource_exists::<attract::ahead::BuiltAhead>)
+                        .and_then(resource_exists::<world_builder::WorldCompiled>),
+                ),
         )
         // A guest's world that could not be opened turns the load back
         // (#1967): the refusal the poll above raises becomes the abort flag

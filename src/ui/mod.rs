@@ -279,6 +279,7 @@ mod tests {
             "ui::room::mirror_editor_open",
             "ui::room::mirror_spin_hold",
             "ui::login::mirror_login_activity",
+            "ui::login::mirror_backdrop_wish",
             "ui::confirm::mirror_attention_held",
             "ui::catalogue::mirror_preview_request",
             "ui::toolbar::mirror_orbit_hold",

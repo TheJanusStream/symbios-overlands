@@ -21,6 +21,7 @@ use bevy::ecs::system::ScheduleSystem;
 use bevy::prelude::*;
 use bevy::tasks::Task;
 
+use crate::attract::ahead::BuiltAhead;
 use crate::diagnostics::event::RecordKind;
 use crate::pds::{self, AvatarRecord, FetchError, InventoryRecord, RoomRecord};
 use crate::state::{
@@ -195,16 +196,45 @@ impl LoadedRecord for InventoryRecord {
 /// is visiting. Runs exactly once on entry to `AppState::Loading`; the
 /// result is picked up by `poll_record_task::<RoomRecord>` on subsequent
 /// frames.
+///
+/// Not where the world was built ahead of the visit (#2076), and its record
+/// with it: [`adopt_world_built_ahead`] accounts for that one.
 pub(crate) fn start_room_record_fetch(
     mut commands: Commands,
     room_did: Res<CurrentRoomDid>,
+    ahead: Option<Res<BuiltAhead>>,
     time: Res<Time>,
 ) {
+    if ahead.is_some() {
+        return;
+    }
     spawn_record_fetch::<RoomRecord>(
         &mut commands,
         room_did.0.clone(),
         0,
         time.elapsed_secs_f64(),
+    );
+}
+
+/// The world was built behind the sign-in card, and its record is in: say so
+/// as the fetch's own poll would have (#2076).
+pub(crate) fn adopt_world_built_ahead(
+    mut commands: Commands,
+    ahead: Res<BuiltAhead>,
+    mut outcomes: ResMut<super::fetch::RecordFetchOutcomes>,
+    mut session_log: ResMut<crate::diagnostics::SessionLog>,
+    time: Res<Time>,
+) {
+    outcomes.set(RecordKind::Room, ahead.status);
+    RoomRecord::clear_recovery(&mut commands);
+    session_log.info(
+        time.elapsed_secs_f64(),
+        crate::diagnostics::event::EventPayload::RecordFetchCompleted {
+            record: RecordKind::Room,
+            did: ahead.did().to_owned(),
+            status: ahead.status,
+            duration_secs: 0.0,
+        },
     );
 }
 
@@ -214,9 +244,11 @@ pub(crate) fn start_room_record_fetch(
 ///
 /// - for an account, the avatar and inventory fetches from its PDS;
 /// - for a guest ([`crate::guest::is_guest`]), [`install_guest_records`]
-///   instead - a guest has no repo to fetch from (#1966).
+///   instead - a guest has no repo to fetch from (#1966);
 ///
-/// Both run after [`super::reset_fetch_outcomes`], with its insert applied:
+/// and account for a world that was built ahead ([`adopt_world_built_ahead`]).
+///
+/// All run after [`super::reset_fetch_outcomes`], with its insert applied:
 /// the guest's outcomes are written on the entry frame itself, and the reset
 /// landing after them would wipe them.
 pub(crate) fn local_record_starts() -> ScheduleConfigs<ScheduleSystem> {
@@ -226,6 +258,7 @@ pub(crate) fn local_record_starts() -> ScheduleConfigs<ScheduleSystem> {
             install_guest_records.run_if(crate::guest::is_guest),
             (start_avatar_record_fetch, start_inventory_record_fetch)
                 .run_if(not(crate::guest::is_guest)),
+            adopt_world_built_ahead.run_if(resource_exists::<BuiltAhead>),
         ),
     )
         .chain()

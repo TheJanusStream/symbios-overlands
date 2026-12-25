@@ -93,6 +93,15 @@ experiments:
   `--grass low` draws it as a WebGL2 browser visitor sees it by default
   (48 m, thinner), `--grass medium` as a WebGPU one does (80 m),
   `--grass off` not at all, the ground then showing none.
+- A grown tree, bush or cactus past 50 to 400 m, by its size, is a picture
+  of itself on a few upright cards (#2090), its crown as full as from near.
+  Judge a new plant from near and from far: they are two drawings of it. A
+  plant whose skin is a picture from the web, and one that glows only after
+  dark, stays the real thing at every distance.
+- Behind the edge of a world lie land or sea to look at (#2091): hills,
+  ridges, tables, dunes, an ice front or islands, made from the terrain's own
+  record. Nothing can stand there and nothing asks it for a height. A square
+  of Berlin ends at its edge.
 - A world whose day turns is drawn at the hour it is now, and a weather
   that comes and goes as it is now, so two renders minutes apart differ in
   light. Hold both for a before and after: `--hour H` (12 is the world as

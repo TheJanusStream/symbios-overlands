@@ -787,6 +787,7 @@ fn scatter_rubble(node: &mut Generator, rng: &mut ChaCha8Rng) {
             slide: None,
             swell: None,
             light: None,
+            sound: None,
         });
     }
 }
@@ -853,6 +854,7 @@ mod tests {
             slide: None,
             swell: None,
             light: None,
+            sound: None,
         };
         let mut root = part(0.5);
         root.children = vec![part(1.5), part(2.5), part(3.5)];
@@ -1087,6 +1089,7 @@ mod tests {
                 slide: None,
                 swell: None,
                 light: None,
+                sound: None,
             }
         }
         fn neon_strengths(n: &Generator, out: &mut Vec<f32>) {
@@ -1243,6 +1246,7 @@ mod tests {
             slide: None,
             swell: None,
             light: None,
+            sound: None,
         }
     }
 
@@ -1269,6 +1273,7 @@ mod tests {
             slide: None,
             swell: None,
             light: None,
+            sound: None,
         }
     }
 

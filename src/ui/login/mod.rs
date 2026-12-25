@@ -43,6 +43,7 @@
 //! * [`door`] - how the door looks (#2077): the worlds as a grid of pictures
 //!   that leads the screen, and the ring round the keyboard's item.
 
+mod backdrop;
 mod begin;
 mod boot_order;
 // `pub(crate)`: `install_completed_session` is the login half of the
@@ -73,6 +74,7 @@ pub mod validation;
 mod wasm_resume;
 pub(crate) mod worlds;
 
+pub use backdrop::mirror_backdrop_wish;
 pub use begin::poll_begin_auth_task;
 pub use boot_order::{BootDecision, BootDecisionOrder};
 pub use complete::poll_complete_auth_task;
@@ -366,6 +368,8 @@ pub struct LoginCardDeps<'w, 's> {
     worlds: ResMut<'w, worlds::DoorWorlds>,
     /// Their pictures (#2077).
     pictures: door::Pictures<'w>,
+    /// The world that stands behind the card (#2076).
+    built_ahead: Option<Res<'w, crate::attract::ahead::BuiltAhead>>,
 }
 
 #[derive(Clone)]
@@ -687,6 +691,13 @@ pub fn login_ui(
             let (lead, _) = guest::link_card(owner_check, None, false);
             let text = guest::lead_text(&lead, name, card.label.is_resolving(key));
             link_frame(ui, &text, guest::frame_note(&lead), &theme);
+            if card
+                .built_ahead
+                .as_deref()
+                .is_some_and(|world| world.is_unsaved())
+            {
+                ui.label(egui::RichText::new(guest::NOTHING_BUILT_YET).color(theme.text_weak));
+            }
             ui.add_space(8.0);
         }
         // A guest signing in from a visit is told where the sign-in
@@ -1461,7 +1472,7 @@ const HERO_FRAME_ALPHA: f32 = 0.85;
 /// semantic theme ([`crate::ui::theme::Theme::backdrop_top`] /
 /// [`crate::ui::theme::Theme::backdrop_bottom`]) so all three palettes
 /// keep their contrast guarantees.
-fn paint_backdrop(ctx: &egui::Context, theme: &crate::ui::theme::Theme) {
+pub(crate) fn paint_backdrop(ctx: &egui::Context, theme: &crate::ui::theme::Theme) {
     let rect = ctx.content_rect();
     let mut mesh = egui::Mesh::default();
     mesh.colored_vertex(rect.left_top(), theme.backdrop_top);
@@ -1477,7 +1488,7 @@ fn paint_backdrop(ctx: &egui::Context, theme: &crate::ui::theme::Theme) {
 /// Shared chrome for the login-screen cards: a rounded, bordered,
 /// softly drop-shadowed panel - deliberately *not* an [`egui::Window`],
 /// so nothing on the pre-world screen looks draggable or closable.
-fn card_frame(theme: &crate::ui::theme::Theme) -> egui::Frame {
+pub(crate) fn card_frame(theme: &crate::ui::theme::Theme) -> egui::Frame {
     egui::Frame::new()
         .fill(theme.window_fill)
         .stroke(egui::Stroke::new(theme.border_stroke_width, theme.border))
@@ -1951,6 +1962,7 @@ mod link_card_paint_tests {
             did: LINK_DID.into(),
             state: super::entry::LabelState::Named("alice.bsky.social".into()),
             check,
+            owner: None,
         };
         let name = label.link_name(LINK_DID);
         let (lead, _) = guest::link_card(check, None, false);
@@ -2432,6 +2444,7 @@ mod entry_latch_tests {
                 did: "did:plc:owner".into(),
                 state: entry::LabelState::Unnamed,
                 check: held,
+                owner: None,
             });
             world
                 .run_system_cached(reset_login_ui_latch)

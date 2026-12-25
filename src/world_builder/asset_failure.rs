@@ -441,15 +441,18 @@ impl AssetRetryRequests {
 /// a change to the setting or to a guest's visit lands on the next one.
 ///
 /// The value is [`crate::guest::effective_external`]: a guest's visit decides
-/// for a guest (#1967), whatever the saved setting says.
+/// for a guest (#1967), whatever the saved setting says - and for the world
+/// behind the sign-in card, which is built as its guest will see it (#2076).
 pub fn stamp_asset_policy(
     settings: bevy::prelude::Res<crate::state::LocalSettings>,
     guest: Option<bevy::prelude::Res<crate::guest::GuestVisit>>,
+    ahead: Option<bevy::prelude::Res<crate::attract::ahead::BuiltAhead>>,
     mut images: bevy::prelude::ResMut<super::image_cache::BlobImageCache>,
     mut audio: bevy::prelude::ResMut<super::audio_resolver::BlobAudioCache>,
 ) {
     use bevy::ecs::change_detection::DetectChangesMut;
-    let allow = crate::guest::effective_external(&settings, guest.as_deref());
+    let guest = guest.as_deref().or(ahead.as_deref().map(|it| &it.visit));
+    let allow = crate::guest::effective_external(&settings, guest);
     images.bypass_change_detection().stamp_external(allow);
     audio.bypass_change_detection().stamp_external(allow);
     // And whose eyes a profile picture is for (#1970).

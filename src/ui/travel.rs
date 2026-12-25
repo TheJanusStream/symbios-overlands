@@ -473,9 +473,10 @@ fn ask(commands: &mut Commands, names: &mut WorldNames, did: String, check_guest
 
 /// The DID of the nearest inter-room portal inside the prompt radius.
 ///
-/// Shared by the prompt and the name lookup so the two can never disagree
-/// about which portal is being approached.
-fn nearest_portal_did(
+/// Shared by the prompt, the name lookup and the arrival's line, which makes
+/// room for the prompt (`ui::arrival`), so that they can never disagree about
+/// which portal is being approached.
+pub(crate) fn nearest_portal_did(
     portals: &Query<(&PortalMarker, &GlobalTransform)>,
     current_room: Option<&CurrentRoomDid>,
     player_pos: Vec3,

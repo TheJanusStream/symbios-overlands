@@ -78,6 +78,7 @@ pub(super) fn sprinkler_mist(pos: [f32; 3], seed: u64) -> Generator {
         slide: None,
         swell: None,
         light: None,
+        sound: None,
     }
 }
 

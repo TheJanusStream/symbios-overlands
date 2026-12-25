@@ -34,7 +34,8 @@ use crate::player::{AirplanePreset, CarPreset, HelicopterPreset, HoverBoatPreset
 use crate::state::{CurrentRoomDid, LiveRoomRecord, LocalPlayer, TravelingTo};
 use crate::ui::gateway::{GatewayDismissed, GatewayPicker};
 use crate::ui::toolbar::UiPanels;
-use crate::world_builder::GatewayMarker;
+use crate::ui::travel::nearest_portal_did;
+use crate::world_builder::{GatewayMarker, PortalMarker};
 
 /// How long a world stands with its name alone before the first line (s):
 /// the arrival title's time (`ui::world_title`) and a breath.
@@ -304,12 +305,15 @@ pub fn notice_what_is_done(
     }
 }
 
-/// What keeps the arrival's line away while it is there: a journey, and a
-/// gateway's list, open or just put away.
-type Busy<'w> = (
+/// What keeps the arrival's line away while it is there: a journey, a
+/// gateway's list, open or just put away, and a portal so near that the
+/// screen says where it leads (`ui::travel::portal_prompt_ui`), in the same
+/// place at the bottom.
+type Busy<'w, 's> = (
     Option<Res<'w, TravelingTo>>,
     Option<Res<'w, GatewayPicker>>,
     Option<Res<'w, GatewayDismissed>>,
+    Query<'w, 's, (&'static PortalMarker, &'static GlobalTransform)>,
 );
 
 /// The window's width under which the gateway's line is two lines, and every
@@ -340,11 +344,15 @@ pub fn arrival_line_ui(
     };
     // A finger on the screen: no keys and no right button to speak of.
     *touched |= touches.is_some_and(|touches| touches.iter().next().is_some());
-    let covered = busy.0.is_some() || busy.1.is_some() || busy.2.is_some() || panels.controls;
+    let from = body.translation();
+    let covered = busy.0.is_some()
+        || busy.1.is_some()
+        || busy.2.is_some()
+        || panels.controls
+        || nearest_portal_did(&busy.3, Some(&*room), from).is_some();
     if covered {
         return;
     }
-    let from = body.translation();
     let gateway = gateways
         .iter()
         .map(GlobalTransform::translation)

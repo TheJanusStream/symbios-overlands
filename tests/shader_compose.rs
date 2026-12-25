@@ -530,6 +530,13 @@ const TANGENT: Mesh = Mesh {
     tangents: true,
     ..PLAIN
 };
+/// The far land's (`src/terrain/far.rs`): the ground's, with its layer
+/// weights as vertex colours.
+const FAR_LAND: Mesh = Mesh {
+    tangents: true,
+    colors: true,
+    ..PLAIN
+};
 const COLOURED: Mesh = Mesh {
     colors: true,
     ..PLAIN
@@ -742,6 +749,9 @@ fn uses() -> Vec<Use> {
                 pipeline("forward-no-tangents", Forward(GAME_CAMERA), PLAIN, Opaque),
                 pipeline("forward-bare", Forward(BARE_CAMERA), TANGENT, Opaque),
                 pipeline("deferred", Pre(Deferred), TANGENT, Opaque).on(NOT_WEBGL2),
+                pipeline("far-land", Forward(GAME_CAMERA), FAR_LAND, Opaque),
+                pipeline("far-land-bare", Forward(BARE_CAMERA), FAR_LAND, Opaque),
+                pipeline("far-land-deferred", Pre(Deferred), FAR_LAND, Opaque).on(NOT_WEBGL2),
             ],
         },
         // src/weathered.rs: Bevy's PBR fragment, weathered where the
@@ -789,6 +799,22 @@ fn uses() -> Vec<Use> {
                     .visibility_range()
                     .on(NOT_WEBGL2),
                 pipeline("deferred", Pre(Deferred), FULL, Opaque).on(NOT_WEBGL2),
+            ],
+        },
+        // src/world_builder/far_tree/material.rs: a far tree's cards, in the
+        // main pass, the camera's depth prepass and every shadow map.
+        Use {
+            shader: "far_tree",
+            stages: FRAGMENT,
+            pipelines: vec![
+                pipeline("forward", Forward(GAME_CAMERA), TANGENT, Mask)
+                    .material(&["STANDARD_MATERIAL_NORMAL_MAP"]),
+                pipeline("forward-bare", Forward(BARE_CAMERA), TANGENT, Mask)
+                    .material(&["STANDARD_MATERIAL_NORMAL_MAP"]),
+                pipeline("depth-prepass", Pre(Depth), TANGENT, Mask).on(NOT_WEBGL2),
+                pipeline("shadow-directional", Pre(clipped), TANGENT, Mask),
+                pipeline("shadow-directional-emulated", Pre(emulated), TANGENT, Mask),
+                pipeline("shadow-point", Pre(PointShadow), TANGENT, Mask),
             ],
         },
         // src/grass/material.rs: the blades' vertex, main pass only.
@@ -1461,7 +1487,7 @@ fn every_shader_composes_and_validates_under_every_def_set() {
         .collect();
     assert_eq!(
         prepass,
-        BTreeSet::from(["cloud_shadow", "splat", "wind"]),
+        BTreeSet::from(["cloud_shadow", "far_tree", "splat", "wind"]),
         "the shaders a prepass or shadow pass draws with"
     );
 }
@@ -1494,7 +1520,7 @@ fn every_shader_the_game_loads_has_a_row_in_the_matrix() {
         &mut loaded,
     );
     let rows: BTreeSet<String> = uses().iter().map(|u| u.shader.to_owned()).collect();
-    assert_eq!(rows.len(), 9, "the nine entry shaders: {rows:?}");
+    assert_eq!(rows.len(), 10, "the ten entry shaders: {rows:?}");
     assert_eq!(
         loaded, rows,
         "the shaders src/ loads, and the matrix's rows"

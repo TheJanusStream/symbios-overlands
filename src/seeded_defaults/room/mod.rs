@@ -46,6 +46,7 @@ pub mod source;
 pub mod terrain;
 pub mod textures;
 pub mod viewpoint;
+pub mod woods;
 
 pub use accent::{ThemeAccent, ThemeGrade, theme_grading, theme_luminosity};
 pub use atmosphere::{Atmosphere, WaterDynamics};

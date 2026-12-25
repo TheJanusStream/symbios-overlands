@@ -146,7 +146,12 @@ impl Plugin for CameraPlugin {
                     clamp_camera_to_terrain
                         .after(PanOrbitCameraSystemSet)
                         .before(bevy::transform::TransformSystems::Propagate)
-                        .run_if(in_state(AppState::InGame)),
+                        // And over the arrival's view behind the sign-in
+                        // card, which is the same view.
+                        .run_if(
+                            in_state(AppState::InGame)
+                                .or_else(resource_exists::<crate::attract::ahead::BuiltAhead>),
+                        ),
                     // Last on the camera: the eyes replace the orbit's pose,
                     // its terrain clamp and its orthographic stand-off with
                     // it, before propagation and the frustum read it (#1745).
@@ -921,13 +926,17 @@ struct Resting;
 /// drawn behind the page again, at least for the frame in which the gate sees
 /// it, and that frame is where the browser compiles most of the graphics
 /// programs - behind the page, not in front of the visitor.
+///
+/// A world built ahead of its visit is on show already, with no page over it.
 fn rest_behind_loading_page(
     mut commands: Commands,
     state: Res<State<AppState>>,
     compiled: Option<Res<crate::world_builder::WorldCompiled>>,
+    ahead: Option<Res<crate::attract::ahead::BuiltAhead>>,
     cameras: Query<(Entity, Has<Resting>), With<WorldCamera>>,
 ) {
-    let covered = *state.get() == AppState::Loading && compiled.is_none();
+    let on_show = ahead.is_some_and(|ahead| ahead.is_in_view());
+    let covered = *state.get() == AppState::Loading && compiled.is_none() && !on_show;
     for (camera, resting) in &cameras {
         // The world camera carries no layers of its own to give back.
         match (covered, resting) {

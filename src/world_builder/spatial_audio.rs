@@ -45,6 +45,9 @@ use bevy::prelude::*;
 use bevy::tasks::Task;
 
 use crate::pds::SovereignAudioConfig;
+use crate::pds::sanitize::limits;
+use crate::pds::sound::DEFAULT_REACH_M;
+use crate::sound_clock::{Pcm16, SoundClock, soften_ends};
 
 /// Spatial-scale applied to looping construct + avatar-voice emitters. Bevy's
 /// default spatial scale is `1.0` (one world-unit = one audio-unit), under
@@ -59,7 +62,10 @@ use crate::pds::SovereignAudioConfig;
 /// The voice budget's audible radius is worked out from it
 /// ([`super::voice_budget::VOICE_AUDIBLE_RADIUS_M`], #1557), so a new scale
 /// moves where these voices stop being mixed too.
-pub(crate) const CONSTRUCT_SPATIAL_SCALE: f32 = 0.25;
+///
+/// This is the scale of a node that does not say how far it is heard
+/// ([`DEFAULT_REACH_M`]); one that does has its own ([`Emitter::playback`]).
+pub(crate) const CONSTRUCT_SPATIAL_SCALE: f32 = 1.0 / DEFAULT_REACH_M;
 
 /// The sample rate a construct's `Patch` audio is baked at - a worn part's
 /// too, since it is spawned as a construct. 22.05 kHz halves the baked and
@@ -212,6 +218,62 @@ pub(crate) fn looping_construct_playback(
     }
 }
 
+/// How one node's sound carries, as the player needs it
+/// ([`crate::pds::SoundCarry`], read by [`Emitter::of`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Emitter {
+    /// Heard at full strength out to here (m).
+    pub(crate) reach: f32,
+    /// The least and the most silence between two passes, in seconds.
+    pub(crate) rest: Option<(f64, f64)>,
+    /// What sets its place on the wall clock apart from another's of the same
+    /// length ([`crate::sound_clock::SoundClock`]): read from the record, so
+    /// every visitor has the same one.
+    pub(crate) seed: u64,
+}
+
+impl Emitter {
+    /// The emitter `carry` describes. One `worn` on a body reaches no further
+    /// than [`MAX_WORN_SOUND_REACH_M`](limits::MAX_WORN_SOUND_REACH_M).
+    pub(crate) fn of(carry: Option<&crate::pds::SoundCarry>, seed: u64, worn: bool) -> Self {
+        let reach = carry.map_or(DEFAULT_REACH_M, |carry| carry.reach.0);
+        let most = if worn {
+            limits::MAX_WORN_SOUND_REACH_M
+        } else {
+            limits::MAX_SOUND_REACH_M
+        };
+        Self {
+            reach: reach.clamp(limits::MIN_SOUND_REACH_M, most),
+            rest: carry
+                .and_then(|carry| carry.rest)
+                .map(|rest| (f64::from(rest.least.0), f64::from(rest.most.0))),
+            seed,
+        }
+    }
+
+    /// The playback of its loop: [`looping_construct_playback`] with its own
+    /// reach. Distance takes nothing inside one scaled unit, so the scale is
+    /// one over the reach.
+    fn playback(&self, loop_start: Option<std::time::Duration>) -> PlaybackSettings {
+        PlaybackSettings {
+            spatial_scale: Some(SpatialScale::new(1.0 / self.reach)),
+            ..looping_construct_playback(loop_start)
+        }
+    }
+
+    /// The clock its clip of `secs` plays by, looping from `loop_start` or,
+    /// if it rests, whole.
+    fn clock(&self, loop_start: Option<std::time::Duration>, secs: f64) -> Option<SoundClock> {
+        match self.rest {
+            Some(rest) => SoundClock::resting(self.seed, secs, rest),
+            None => {
+                let from = loop_start.map_or(0.0, |start| start.as_secs_f64());
+                SoundClock::looping(self.seed, from, secs)
+            }
+        }
+    }
+}
+
 /// Where the buffer `audio` bakes to loops from, as a looping player's
 /// `start_position`, or `None` when it loops from its first sample (#1341).
 ///
@@ -247,6 +309,8 @@ pub enum BakeAttachmentMode {
     /// entity and this mode: the config is in hand where the mode is made.
     LoopingConstruct {
         loop_start: Option<std::time::Duration>,
+        /// How far it is heard, how it rests, and its place on the clock.
+        emitter: Emitter,
     },
     /// One-shot impact / footstep - `PlaybackMode::Despawn` so the
     /// carrier entity GCs itself when the sound ends. `volume` is the
@@ -296,9 +360,19 @@ const MAX_BAKED_AUDIO_ENTRIES: usize = 64;
 /// it lands) or the finished shared buffer.
 enum BakedAudioEntry {
     Pending(Vec<(Entity, BakeAttachmentMode)>),
-    /// The shared buffer, and its RMS ([`super::voice_budget::wav_rms`]),
-    /// which the voice budget ranks a looping voice by (#1562).
-    Ready(Handle<AudioSource>, Option<f32>),
+    Ready(BakedClip),
+}
+
+/// A finished bake, as every entity that plays it needs it.
+#[derive(Clone, Default)]
+struct BakedClip {
+    /// The shared buffer.
+    handle: Handle<AudioSource>,
+    /// Its RMS ([`super::voice_budget::wav_rms`]), which the voice budget
+    /// ranks a looping voice by (#1562).
+    level: Option<f32>,
+    /// How long it is, in seconds, which its clock counts passes in.
+    secs: Option<f64>,
 }
 
 /// Content-keyed cache of baked procedural audio buffers.
@@ -335,9 +409,9 @@ impl BakedAudioCache {
         let mut count = 0;
         let mut bytes = 0;
         for entry in self.entries.values() {
-            if let BakedAudioEntry::Ready(handle, _) = entry {
+            if let BakedAudioEntry::Ready(clip) = entry {
                 count += 1;
-                if let Some(source) = sources.get(handle) {
+                if let Some(source) = sources.get(&clip.handle) {
                     bytes += source.bytes.len();
                 }
             }
@@ -379,16 +453,20 @@ fn attach_baked_audio(
     commands: &mut Commands,
     target: Entity,
     mode: BakeAttachmentMode,
-    (handle, level): (Handle<AudioSource>, Option<f32>),
+    clip: BakedClip,
 ) {
     match mode {
-        BakeAttachmentMode::LoopingConstruct { loop_start } => {
+        BakeAttachmentMode::LoopingConstruct {
+            loop_start,
+            emitter,
+        } => {
             super::voice_budget::attach_looping_voice(
                 commands,
                 target,
-                handle,
-                looping_construct_playback(loop_start),
-                level,
+                clip.handle,
+                emitter.playback(loop_start),
+                clip.level,
+                clip.secs.and_then(|secs| emitter.clock(loop_start, secs)),
             );
         }
         BakeAttachmentMode::OneShot { volume } => {
@@ -400,10 +478,14 @@ fn attach_baked_audio(
             };
             commands
                 .entity(target)
-                .try_insert((AudioPlayer::new(handle), settings));
+                .try_insert((AudioPlayer::new(clip.handle), settings));
         }
     }
 }
+
+/// What the cache key of a sound baked to rest ends in, after its config: no
+/// JSON ends so.
+const RESTING_KEY: &str = " rests";
 
 /// Resolve `audio` through the bake cache: attach immediately on a
 /// `Ready` hit, join the waiter list of an in-flight bake, or register
@@ -416,7 +498,11 @@ fn request_baked_audio(
     target: Entity,
     mode: BakeAttachmentMode,
 ) {
+    // A sound that rests is baked to ring out and to begin and end in
+    // silence, so it is another clip than the same sound looped.
+    let rests = matches!(mode, BakeAttachmentMode::LoopingConstruct { emitter, .. } if emitter.rest.is_some());
     let key = match serde_json::to_string(audio) {
+        Ok(key) if rests => format!("{key}{RESTING_KEY}"),
         Ok(key) => key,
         Err(e) => {
             // Plain-data types - this is unreachable in practice, and a
@@ -427,8 +513,8 @@ fn request_baked_audio(
     };
 
     match bake_cache.entries.get_mut(&key) {
-        Some(BakedAudioEntry::Ready(handle, level)) => {
-            let baked = (handle.clone(), *level);
+        Some(BakedAudioEntry::Ready(clip)) => {
+            let baked = clip.clone();
             attach_baked_audio(commands, target, mode, baked);
         }
         Some(BakedAudioEntry::Pending(waiters)) => {
@@ -438,7 +524,7 @@ fn request_baked_audio(
             // Build the offloadable job first; a malformed procedural config
             // yields no job - the construct simply doesn't hum, and we leave no
             // cache entry so a corrected config can re-bake later.
-            let Some(job) = construct_bake_job(audio) else {
+            let Some(job) = construct_bake_job(audio, rests) else {
                 return;
             };
             bake_cache
@@ -475,6 +561,7 @@ pub fn dispatch_construct_audio(
     bake_cache: &mut BakedAudioCache,
     target: Entity,
     audio: &SovereignAudioConfig,
+    emitter: Emitter,
 ) {
     match audio {
         // Silent / forward-compat - nothing to dispatch.
@@ -492,8 +579,10 @@ pub fn dispatch_construct_audio(
                 super::audio_resolver::AudioReferenceTarget::AttachToEntity {
                     entity: target,
                     // A fetched clip is no bake of ours: nothing says where a
-                    // loop in it starts, so it loops whole.
-                    settings: looping_construct_playback(None),
+                    // loop in it starts, so it loops whole - and nothing says
+                    // how long it is before it is decoded, so it has no place
+                    // on the clock and does not rest.
+                    settings: emitter.playback(None),
                 },
             );
         }
@@ -511,6 +600,7 @@ pub fn dispatch_construct_audio(
                 target,
                 BakeAttachmentMode::LoopingConstruct {
                     loop_start: baked_loop_start(audio),
+                    emitter,
                 },
             );
         }
@@ -628,7 +718,7 @@ pub fn poll_spatial_audio_tasks(
             None => Vec::new(),
         };
 
-        let crate::offload::GenResult::Audio(bytes) = result else {
+        let crate::offload::GenResult::Audio(mut bytes) = result else {
             // Unreachable: an AudioBake job yields Audio. Stay graceful - drop
             // the entry so a corrected config can re-bake.
             session_log.warn(
@@ -654,18 +744,25 @@ pub fn poll_spatial_audio_tasks(
         if let Some(metrics) = metrics.as_deref_mut() {
             crate::diagnostics::samplers::audio_voice_baked(metrics, now - started_at, bytes.len());
         }
-        // Measured once, here, for the voice budget's ranking (#1562).
-        let level = super::voice_budget::wav_rms(&bytes);
-        let handle = audio_sources.add(AudioSource {
-            bytes: bytes.into(),
-        });
-        bake_cache.entries.insert(
-            bake.key.clone(),
-            BakedAudioEntry::Ready(handle.clone(), level),
-        );
+        // A few hundred samples, so it is no work for the frame.
+        if bake.key.ends_with(RESTING_KEY) {
+            soften_ends(&mut bytes);
+        }
+        // Measured once, here, for the voice budget's ranking (#1562) and for
+        // the clock.
+        let clip = BakedClip {
+            level: super::voice_budget::wav_rms(&bytes),
+            secs: Pcm16::of(&bytes).map(|wav| wav.secs()),
+            handle: audio_sources.add(AudioSource {
+                bytes: bytes.into(),
+            }),
+        };
+        bake_cache
+            .entries
+            .insert(bake.key.clone(), BakedAudioEntry::Ready(clip.clone()));
 
         for (target, mode) in waiters {
-            attach_baked_audio(&mut commands, target, mode, (handle.clone(), level));
+            attach_baked_audio(&mut commands, target, mode, clip.clone());
         }
     }
 }
@@ -677,8 +774,12 @@ pub fn poll_spatial_audio_tasks(
 /// the loop closed first ([`close_the_loop`]), baked after a
 /// [`CONSTRUCT_PATCH_WARMUP_SECS`] warm-up and seamed with a
 /// [`CONSTRUCT_PATCH_LOOP_FADE_SECS`] fade. The heavy synth runs
-/// off-thread via [`crate::offload`].
-pub(crate) fn construct_bake_job(audio: &SovereignAudioConfig) -> Option<gen_jobs::AudioBakeJob> {
+/// off-thread via [`crate::offload`]. A sequence that `rests` between its
+/// passes is baked to ring out ([`rung_out`]).
+pub(crate) fn construct_bake_job(
+    audio: &SovereignAudioConfig,
+    rests: bool,
+) -> Option<gen_jobs::AudioBakeJob> {
     match audio {
         SovereignAudioConfig::None
         | SovereignAudioConfig::Unknown
@@ -695,16 +796,37 @@ pub(crate) fn construct_bake_job(audio: &SovereignAudioConfig) -> Option<gen_job
             loop_fade_secs: CONSTRUCT_PATCH_LOOP_FADE_SECS,
         }),
         SovereignAudioConfig::Sequence { .. } => Some(gen_jobs::AudioBakeJob::Sequence {
-            recipe: audio.parse_sequence()?,
+            recipe: match audio.parse_sequence()? {
+                recipe if rests => rung_out(recipe),
+                recipe => recipe,
+            },
         }),
     }
+}
+
+/// `recipe` as a sound that rests plays it: once, from its first beat, until
+/// the last note has died away. A loop's own length cuts its tails, because
+/// the loop's start carries them on; before a silence they would be cut dead.
+fn rung_out(mut recipe: bevy_symbios_audio::SequenceRecipe) -> bevy_symbios_audio::SequenceRecipe {
+    let end = recipe
+        .tracks
+        .iter()
+        .flat_map(|track| &track.events)
+        .map(|note| note.time_beats + note.gate_beats + note.release_beats)
+        .fold(recipe.duration_beats, f32::max);
+    if end.is_finite() {
+        recipe.duration_beats = end;
+    }
+    recipe.loop_start_beats = None;
+    recipe.loop_crossfade_beats = 0.0;
+    recipe
 }
 
 /// Test helper: run the construct bake path synchronously, returning
 /// `(wav_bytes, sample_rate)` to match the prior contract.
 #[cfg(test)]
 pub(crate) fn bake_construct_wav_bytes(audio: &SovereignAudioConfig) -> Option<(Vec<u8>, u32)> {
-    let job = construct_bake_job(audio)?;
+    let job = construct_bake_job(audio, false)?;
     let sample_rate = match &job {
         gen_jobs::AudioBakeJob::Patch { sample_rate, .. } => *sample_rate,
         gen_jobs::AudioBakeJob::Sequence { recipe } => recipe.sample_rate,
@@ -787,7 +909,7 @@ mod tests {
     use crate::pds::SovereignAssetReference;
 
     fn ready_entry() -> BakedAudioEntry {
-        BakedAudioEntry::Ready(Handle::default(), None)
+        BakedAudioEntry::Ready(BakedClip::default())
     }
 
     /// The offload-diagnostics job name (#671) must be deterministic for a
@@ -830,7 +952,10 @@ mod tests {
             "pending-0".into(),
             BakedAudioEntry::Pending(vec![(
                 Entity::PLACEHOLDER,
-                BakeAttachmentMode::LoopingConstruct { loop_start: None },
+                BakeAttachmentMode::LoopingConstruct {
+                    loop_start: None,
+                    emitter: Emitter::of(None, 0, false),
+                },
             )]),
         );
         cache.order.push_back("pending-0".into());
@@ -856,14 +981,21 @@ mod tests {
         });
 
         let mut cache = BakedAudioCache::default();
-        cache
-            .entries
-            .insert("ready".into(), BakedAudioEntry::Ready(handle, None));
+        cache.entries.insert(
+            "ready".into(),
+            BakedAudioEntry::Ready(BakedClip {
+                handle,
+                ..BakedClip::default()
+            }),
+        );
         cache.entries.insert(
             "pending".into(),
             BakedAudioEntry::Pending(vec![(
                 Entity::PLACEHOLDER,
-                BakeAttachmentMode::LoopingConstruct { loop_start: None },
+                BakeAttachmentMode::LoopingConstruct {
+                    loop_start: None,
+                    emitter: Emitter::of(None, 0, false),
+                },
             )]),
         );
 
@@ -1009,14 +1141,24 @@ mod tests {
         attach_baked_audio(
             &mut world.commands(),
             baked,
-            BakeAttachmentMode::LoopingConstruct { loop_start },
-            (baked_clip.clone(), Some(0.25)),
+            BakeAttachmentMode::LoopingConstruct {
+                loop_start,
+                emitter: Emitter::of(None, 0, false),
+            },
+            BakedClip {
+                handle: baked_clip.clone(),
+                level: Some(0.25),
+                secs: Some(5.0),
+            },
         );
         attach_baked_audio(
             &mut world.commands(),
             cue,
             BakeAttachmentMode::OneShot { volume: 0.5 },
-            (cue_clip, None),
+            BakedClip {
+                handle: cue_clip,
+                ..BakedClip::default()
+            },
         );
         // A fetched clip the resolver already holds attaches on request.
         let reference = SovereignAssetReference::Url {

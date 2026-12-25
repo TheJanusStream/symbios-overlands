@@ -44,6 +44,7 @@ mod rules;
 mod sign;
 pub(crate) use sign::{is_fetchable_endpoint, is_fetchable_reference, refusal_reason};
 mod slide;
+mod sound;
 mod spin;
 mod swell;
 mod terrain;
@@ -102,6 +103,9 @@ fn sanitize_generator_node(
     // sequence JSON length and any Referenced URL/DID/CID strings on
     // the node's spatial-audio source.
     node.audio.sanitize();
+    if let Some(sound) = node.sound.as_mut() {
+        sound.sanitize();
+    }
 
     if !is_root && matches!(&node.kind, GeneratorKind::Terrain(_)) {
         // Terrain at non-root: not a valid position. Overwrite rather than

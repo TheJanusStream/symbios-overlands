@@ -402,6 +402,10 @@ fn derive(scene: &SceneCharacter, rng: &mut ChaCha8Rng, room_seed: u64) -> TreeS
     let n = sample_inclusive(rng, lo, hi);
 
     let pool = species_pool(scene.biome);
+    // A world that rolls no stand still grows a few of what its biome has
+    // (#2090) - deadwood on the lava, a cactus on the dunes: its groves are
+    // planted from it.
+    let n = n.max(1).min(hi);
     let mut scatters = Vec::with_capacity(n as usize);
     for i in 0..n {
         let pick = pool[((unit_f32(rng) * pool.len() as f32) as usize).min(pool.len() - 1)];

@@ -89,6 +89,9 @@ pub struct DestinationLabel {
     pub state: LabelState,
     /// The owner's opt-out, for a link's card (#1977).
     pub check: OwnerCheck,
+    /// The account the opt-out was asked of, where the destination is a
+    /// handle and the owner is open to guests (#2076).
+    pub owner: Option<String>,
 }
 
 impl DestinationLabel {
@@ -122,6 +125,16 @@ impl DestinationLabel {
             self.check
         } else {
             OwnerCheck::NotAsked
+        }
+    }
+
+    /// The account behind the destination `did`, where its owner is known to
+    /// be open to guests (#2076). `None` for everybody else.
+    pub fn open_owner<'a>(&'a self, did: &'a str) -> Option<&'a str> {
+        match self.check_for(did) {
+            OwnerCheck::Answered(Ok(())) if did.starts_with("did:") => Some(did),
+            OwnerCheck::Answered(Ok(())) => self.owner.as_deref(),
+            _ => None,
         }
     }
 
@@ -375,6 +388,8 @@ pub(crate) struct DestinationAnswer {
     /// (a handle, an unresolvable DID), or was not made because the owner
     /// is not open to guests.
     pub(crate) name: Option<String>,
+    /// The account that was asked and is open to guests.
+    pub(crate) owner: Option<String>,
 }
 
 /// One destination lookup (#1977), over injected steps so the order is
@@ -402,6 +417,7 @@ where
     RF: std::future::Future<Output = Option<String>>,
 {
     let is_did = destination.starts_with("did:");
+    let mut open = None;
     let check_answer = if check_owner {
         let owner = if is_did {
             Ok(destination.clone())
@@ -409,13 +425,17 @@ where
             to_did(destination.clone()).await
         };
         let answer = match owner {
-            Ok(did) => check(did).await,
+            Ok(did) => {
+                open = Some(did.clone());
+                check(did).await
+            }
             Err(_) => Err(crate::guest::GuestRefusal::Unchecked),
         };
         if let Err(refusal) = answer {
             return DestinationAnswer {
                 check: Some(Err(refusal)),
                 name: None,
+                owner: None,
             };
         }
         Some(Ok(()))
@@ -430,6 +450,7 @@ where
     DestinationAnswer {
         check: check_answer,
         name,
+        owner: open,
     }
 }
 
@@ -489,6 +510,7 @@ pub fn resolve_boot_destination(
             Some(handle) => LabelState::Named(handle),
             None => LabelState::Unnamed,
         };
+        label.owner = result.owner;
     }
 
     // The card's own decision first (`login_ui`), from the same latch. On
@@ -567,6 +589,7 @@ pub fn resolve_boot_destination(
         }
     }
     label.did = did.clone();
+    label.owner = None;
     label.state = LabelState::Resolving;
     label.check = if check_owner {
         OwnerCheck::Checking
@@ -658,6 +681,7 @@ mod tests {
                 did: did.into(),
                 state,
                 check,
+                owner: None,
             };
             assert_eq!(label.open_name(asked).as_deref(), want, "{asked} {check:?}");
         }
@@ -922,7 +946,8 @@ mod tests {
             answer,
             DestinationAnswer {
                 check: Some(Ok(())),
-                name: Some("alice.bsky.social".into())
+                name: Some("alice.bsky.social".into()),
+                owner: Some(did.into()),
             }
         );
         assert_eq!(ran, vec![format!("check {did}"), format!("resolve {did}")]);
@@ -938,7 +963,8 @@ mod tests {
                 answer,
                 DestinationAnswer {
                     check: Some(Err(refusal)),
-                    name: None
+                    name: None,
+                    owner: None,
                 },
                 "{refusal:?}"
             );
@@ -993,6 +1019,7 @@ mod tests {
             did: did.into(),
             state: LabelState::Named("alice.bsky.social".into()),
             check: OwnerCheck::Checking,
+            owner: None,
         };
         assert_eq!(label.link_name(did), "did:plc:z72i7hdy…");
         assert!(label.is_resolving(did), "a check in flight is pending");
@@ -1252,6 +1279,7 @@ mod tests {
                 did: key.clone(),
                 state: LabelState::Unnamed,
                 check,
+                owner: None,
             };
             assert_eq!(label.link_name(&key), "@alice.bsky.social", "{check:?}");
             assert_eq!(label.link_name(long), format!("@{long}"), "clipped");

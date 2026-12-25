@@ -18,10 +18,12 @@
 //!
 //! # The rule
 //!
-//! A pass weighs every [`LoopingVoice`] within [`VOICE_AUDIBLE_RADIUS_M`] of
-//! the first [`SpatialListener`], the one bevy_audio hears through, by how
-//! loud it reaches the listener - its own level over its distance squared,
-//! the law rodio attenuates by - and gives a player to at most
+//! A pass weighs every [`LoopingVoice`] the first [`SpatialListener`], the one
+//! bevy_audio hears through, can hear - within ten times its own reach
+//! ([`crate::pds::SoundCarry`]), [`VOICE_AUDIBLE_RADIUS_M`] for a voice that
+//! names none - by how loud it reaches the listener - its own level over the
+//! square of its distance past that reach, the law rodio attenuates by - and
+//! gives a player to at most
 //! [`VOICE_BUDGET`] of them, loudest first (#1562: by distance alone, a quiet
 //! hum a metre nearer took the slot of an engine four times as loud). A
 //! voice's level is measured once, when its bake lands
@@ -34,7 +36,9 @@
 //! no longer holds its slot, and competes as held back. Equal weights go
 //! to the lower entity index, so the outcome never depends on the order a
 //! query yields. A voice the master mute or a peer mute silences is not
-//! weighed at all (see Mute). Passes run [`VOICE_BUDGET_PERIOD_SECS`] apart,
+//! weighed at all (see Mute), nor is one that rests for a while yet between
+//! two of its passes ([`REST_HELD_BACK_SECS`]): it is back before it sounds.
+//! Passes run [`VOICE_BUDGET_PERIOD_SECS`] apart,
 //! and at once on the frame a voice is attached, so a new voice never waits
 //! for the clock. With no listener there is nobody to rank for, and nothing
 //! changes.
@@ -45,7 +49,7 @@
 //! of a slot by a louder one, inside the release radius - fades out over
 //! [`VOICE_FADE_SECS`] and only then loses its player: stopped dead, a hum
 //! cut off with a click. A voice brought back starts silent and fades in, so
-//! the loop it starts afresh (see below) swells in rather than cuts in; one
+//! the loop, begun somewhere in its middle (see below), swells in; one
 //! that regains its slot while still fading out simply turns and fades back
 //! up, its loop never interrupted. A voice leaving the release radius, 43 dB
 //! down, or silenced by a mute, is inaudible already and goes at once, and so
@@ -81,8 +85,9 @@
 //! the entity first, because inserting an `AudioPlayer` over a playing one
 //! replaces the component and leaves the old sink playing the old sound.
 //! Nothing is seeked - a loop sink cannot seek, and `try_seek` spins forever
-//! in the browser - so a voice that comes back starts its loop afresh, from
-//! its loop start (#1341), fading in.
+//! in the browser - but a voice that comes back has its [`SoundClock`] with
+//! it, and starts, fading in, where its loop stands by then: a fiddler one
+//! walks back to has played on. A fetched clip has no clock and starts afresh.
 //!
 //! # Mute
 //!
@@ -131,6 +136,7 @@ use bevy::prelude::*;
 
 use super::spatial_audio::CONSTRUCT_SPATIAL_SCALE;
 use crate::audio_mute::{AudioMuted, SilencedByMute};
+use crate::sound_clock::SoundClock;
 
 /// How many looping voices may play at once (#1557).
 ///
@@ -145,18 +151,28 @@ use crate::audio_mute::{AudioMuted, SilencedByMute};
 /// path that bypasses the budget.
 pub const VOICE_BUDGET: usize = 24;
 
-/// How far from the listener a held-back voice may start, in metres (#1557).
+/// How far from the listener a held-back voice may start, in shares of how
+/// far it is heard at full strength (#1557): there it is 40 dB down.
+const VOICE_AUDIBLE_REACHES: f32 = 10.0;
+
+/// How long a rest a sound is held back for, in seconds. A sound that rests
+/// says when it will sound again, so it needs no player - and takes no slot -
+/// until shortly before. Longer than a pass, a clip's decoding and a fade in
+/// together take, so it is back in time for its first note.
+const REST_HELD_BACK_SECS: f64 = 4.0;
+
+/// The same in metres, for a voice that does not say how far it is heard.
 ///
 /// rodio's spatial gain falls as `1 / d²` of the distance, taking nothing
 /// inside one unit, and bevy scales the emitter and the ears by the voice's
-/// spatial scale - [`CONSTRUCT_SPATIAL_SCALE`] for every voice here - before
+/// spatial scale - [`CONSTRUCT_SPATIAL_SCALE`] for such a voice - before
 /// rodio sees them. So distance takes nothing from a voice out to 4 m and
 /// 12 dB with each doubling after that: at 40 m its louder channel is 40 dB
 /// down, an amplitude of 1/100, under the room's ambient bed and every
 /// nearer hum (straight ahead, rodio's pan law takes 2.5 dB more). Written as
 /// the scaled distance where `1 / d²` reaches 1/100, over the scale, so a new
 /// scale moves the radius with it.
-pub const VOICE_AUDIBLE_RADIUS_M: f32 = 10.0 / CONSTRUCT_SPATIAL_SCALE;
+pub const VOICE_AUDIBLE_RADIUS_M: f32 = VOICE_AUDIBLE_REACHES / CONSTRUCT_SPATIAL_SCALE;
 
 /// How much nearer than it is a playing voice is weighed, as a ratio of
 /// distances (#1557).
@@ -225,6 +241,22 @@ pub struct LoopingVoice {
     /// voice of the scene, the median of the measured ones, neither louder
     /// nor quieter than the voices around it.
     pub(crate) level: Option<f32>,
+    /// Where it stands on the wall clock, so that a voice brought back goes
+    /// on where everybody else hears it. `None` for a fetched clip, which
+    /// starts afresh.
+    pub(crate) clock: Option<SoundClock>,
+}
+
+impl LoopingVoice {
+    /// How far it is heard at full strength (m): one over its spatial scale,
+    /// inside which rodio takes nothing from it.
+    fn reach(&self) -> f32 {
+        let scale = self
+            .settings
+            .spatial_scale
+            .map_or(CONSTRUCT_SPATIAL_SCALE, |scale| scale.0.x);
+        1.0 / scale
+    }
 }
 
 /// A looping voice on its way up to its own volume or down to silence
@@ -248,7 +280,7 @@ pub struct HeldBackVoice;
 /// Give `entity` a looping voice that plays `clip` with `settings`, held
 /// back until the budget's next pass, which runs this frame. `level` is the
 /// clip's RMS ([`wav_rms`]), `None` for one never measured (#1562, see
-/// [`LoopingVoice::level`]).
+/// [`LoopingVoice::level`]), and `clock` its place on the wall clock.
 ///
 /// The one door into the budget, for the baked and the fetched construct
 /// voice alike. A voice arrives held back rather than playing so that one
@@ -263,26 +295,43 @@ pub fn attach_looping_voice(
     clip: Handle<AudioSource>,
     settings: PlaybackSettings,
     level: Option<f32>,
+    clock: Option<SoundClock>,
 ) {
     let level = level.filter(|level| level.is_finite());
-    commands
-        .entity(entity)
-        .try_remove::<(
-            AudioPlayer,
-            PlaybackSettings,
-            AudioSink,
-            SpatialAudioSink,
-            VoiceFade,
-        )>()
-        .try_insert((
-            LoopingVoice {
-                clip,
-                settings,
-                level,
-            },
-            HeldBackVoice,
-        ));
+    commands.entity(entity).try_remove::<Playing>().try_insert((
+        LoopingVoice {
+            clip,
+            settings,
+            level,
+            clock,
+        },
+        HeldBackVoice,
+    ));
 }
+
+/// All a voice has on its entity while it plays, and loses when it is held
+/// back.
+#[cfg(target_arch = "wasm32")]
+type Playing = (
+    AudioPlayer,
+    PlaybackSettings,
+    AudioSink,
+    SpatialAudioSink,
+    SoundClock,
+    VoiceFade,
+);
+
+/// The desktop's: its clocked voices play a clip of their own kind.
+#[cfg(not(target_arch = "wasm32"))]
+type Playing = (
+    AudioPlayer,
+    AudioPlayer<crate::sound_clock::ClockedClip>,
+    PlaybackSettings,
+    AudioSink,
+    SpatialAudioSink,
+    SoundClock,
+    VoiceFade,
+);
 
 /// The RMS of a WAV file's samples, across its channels, as a linear share
 /// of full scale; `None` for bytes that are not a WAV this can read, or hold
@@ -324,7 +373,8 @@ pub(crate) fn register(app: &mut App) {
 #[derive(Clone, Copy, Debug)]
 struct Candidate {
     entity: Entity,
-    /// From the listener, in metres.
+    /// From the listener, in shares of how far the voice is heard at full
+    /// strength ([`LoopingVoice::reach`]): the distance rodio sees.
     distance: f32,
     /// How loud it plays at a metre, as a linear amplitude: its buffer's RMS
     /// times the volume it plays at.
@@ -349,12 +399,14 @@ fn typical_level(measured: &mut [f32]) -> f32 {
 }
 
 /// The voices of `candidates` that play, loudest at the listener first: at
-/// most `budget` of them, each within [`VOICE_AUDIBLE_RADIUS_M`] once a
+/// most `budget` of them, each within [`VOICE_AUDIBLE_REACHES`] once a
 /// playing voice is weighed [`VOICE_HOLD_RATIO`] nearer. Loudness is ranked as
 /// a distance, the distance at which a full-scale voice would be as loud -
 /// the voice's own over the square root of its level, since rodio's gain
 /// falls as the distance squared (#1562) - so voices of one level rank
-/// exactly by distance. Equal weights go to the lower entity index - two live
+/// exactly by distance, once past their reach. Inside it none is louder for
+/// being nearer: the sea, heard from the beach well inside its reach, takes
+/// no slot from a hum as loud. Equal weights go to the lower entity index - two live
 /// entities never share one - and only then to `Entity`'s own order, which in
 /// Bevy 0.19 runs by generation and then by DESCENDING index (the index is
 /// stored complemented). A distance that is not a number weighs past every
@@ -364,8 +416,8 @@ fn voices_that_play(candidates: &[Candidate], budget: usize) -> Vec<Entity> {
         .iter()
         .filter_map(|voice| {
             let hold = if voice.playing { VOICE_HOLD_RATIO } else { 1.0 };
-            let in_range = voice.distance / hold <= VOICE_AUDIBLE_RADIUS_M;
-            let loudness = voice.distance / (voice.level.sqrt() * hold);
+            let in_range = voice.distance / hold <= VOICE_AUDIBLE_REACHES;
+            let loudness = voice.distance.max(1.0) / (voice.level.sqrt() * hold);
             (in_range && voice.level > 0.0).then_some((loudness, voice.entity))
         })
         .collect();
@@ -457,10 +509,18 @@ fn budget_looping_voices(
 
     // A silenced voice is not weighed, so it never plays here and one that
     // does is held back below (see the module doc's Mute).
+    // Nor is one that rests for a good while yet: it is silent of itself.
+    let unix = crate::drawn_environment::unix_now();
+    let silent = |entity: Entity, voice: &LoopingVoice| {
+        silence.covers(entity)
+            || voice
+                .clock
+                .is_some_and(|clock| clock.silent_for(unix) > REST_HELD_BACK_SECS)
+    };
     let heard = || {
         voices
             .iter()
-            .filter(|(entity, ..)| !silence.covers(*entity))
+            .filter(|(entity, voice, ..)| !silent(*entity, voice))
     };
     let mut measured: Vec<f32> = heard().filter_map(|(_, voice, ..)| voice.level).collect();
     let typical = typical_level(&mut measured);
@@ -468,7 +528,7 @@ fn budget_looping_voices(
     let candidates: Vec<Candidate> = heard()
         .map(|(entity, voice, at, held_back, fade)| Candidate {
             entity,
-            distance: at.translation().distance(ear),
+            distance: at.translation().distance(ear) / voice.reach(),
             level: voice.level.unwrap_or(typical) * voice.settings.volume.to_linear(),
             playing: !held_back && !fading_out(fade),
         })
@@ -495,9 +555,9 @@ fn budget_looping_voices(
                 }
             }
             (false, false) => {
-                let distance = at.translation().distance(ear);
-                let audible = distance <= VOICE_AUDIBLE_RADIUS_M * VOICE_HOLD_RATIO
-                    && !silence.covers(entity);
+                let distance = at.translation().distance(ear) / voice.reach();
+                let audible =
+                    distance <= VOICE_AUDIBLE_REACHES * VOICE_HOLD_RATIO && !silent(entity, voice);
                 if !audible {
                     // Out of earshot, or silent already: nothing to fade.
                     hold_back(&mut commands, entity);
@@ -505,7 +565,7 @@ fn budget_looping_voices(
                     still_fading += 1;
                 } else {
                     let level = voice.level.unwrap_or(typical) * voice.settings.volume.to_linear();
-                    let loudness = distance / level.max(f32::MIN_POSITIVE).sqrt();
+                    let loudness = distance.max(1.0) / level.max(f32::MIN_POSITIVE).sqrt();
                     pushed_out.push((loudness, entity, fade.copied()));
                 }
             }
@@ -572,24 +632,21 @@ pub(crate) fn fade_looping_voices(
 fn hold_back(commands: &mut Commands, entity: Entity) {
     commands
         .entity(entity)
-        .try_remove::<(
-            AudioPlayer,
-            PlaybackSettings,
-            AudioSink,
-            SpatialAudioSink,
-            VoiceFade,
-        )>()
+        .try_remove::<Playing>()
         .try_insert(HeldBackVoice);
 }
 
 /// Put `entity`'s voice back in the mix as it was attached, but silent, to
-/// fade in from there (#1562): the loop starts afresh from its loop start, so
-/// it swells in rather than cuts in. A sink left on the entity is removed
+/// fade in from there (#1562): the loop starts somewhere in its middle, where
+/// the wall clock has it, so it swells in rather than cuts in. A sink left on the entity is removed
 /// first: bevy_audio builds a sink only for a player that has none. Never a
 /// silenced voice: the pass does not weigh one.
 fn bring_back(commands: &mut Commands, entity: Entity, voice: &LoopingVoice) {
-    commands
-        .entity(entity)
+    let mut entity = commands.entity(entity);
+    if let Some(clock) = voice.clock {
+        entity.try_insert(clock);
+    }
+    entity
         .try_remove::<(HeldBackVoice, AudioSink, SpatialAudioSink)>()
         .try_insert((
             AudioPlayer::new(voice.clip.clone()),
@@ -618,7 +675,7 @@ mod tests {
     fn held(entity: Entity, distance: f32) -> Candidate {
         Candidate {
             entity,
-            distance,
+            distance: distance * CONSTRUCT_SPATIAL_SCALE,
             level: 1.0,
             playing: false,
         }
@@ -627,7 +684,7 @@ mod tests {
     fn playing(entity: Entity, distance: f32) -> Candidate {
         Candidate {
             entity,
-            distance,
+            distance: distance * CONSTRUCT_SPATIAL_SCALE,
             level: 1.0,
             playing: true,
         }
@@ -700,7 +757,7 @@ mod tests {
                 let now = voices_that_play(
                     &[Candidate {
                         entity: es[0],
-                        distance: *d,
+                        distance: *d * CONSTRUCT_SPATIAL_SCALE,
                         level: 1.0,
                         playing: on,
                     }],
@@ -738,13 +795,13 @@ mod tests {
             let voices = [
                 Candidate {
                     entity: holder,
-                    distance: 10.0,
+                    distance: 10.0 * CONSTRUCT_SPATIAL_SCALE,
                     level: 1.0,
                     playing: holding == holder,
                 },
                 Candidate {
                     entity: rival,
-                    distance: rival_at,
+                    distance: rival_at * CONSTRUCT_SPATIAL_SCALE,
                     level: 1.0,
                     playing: holding == rival,
                 },
@@ -852,7 +909,7 @@ mod tests {
     ) -> Entity {
         let world = app.world_mut();
         let entity = world.spawn(GlobalTransform::from_translation(at)).id();
-        attach_looping_voice(&mut world.commands(), entity, clip, settings, None);
+        attach_looping_voice(&mut world.commands(), entity, clip, settings, None, None);
         world.flush();
         entity
     }
@@ -1251,7 +1308,7 @@ mod tests {
         let es = entities(3);
         let at = |entity, distance, level| Candidate {
             entity,
-            distance,
+            distance: distance * CONSTRUCT_SPATIAL_SCALE,
             level,
             playing: false,
         };
@@ -1476,6 +1533,7 @@ mod tests {
                 ..looping_construct_playback(None)
             },
             level: None,
+            clock: None,
         };
         let entity = app
             .world_mut()
@@ -1523,6 +1581,7 @@ mod tests {
             clip,
             looping_construct_playback(None),
             Some(level),
+            None,
         );
         world.flush();
         entity
@@ -1691,6 +1750,7 @@ mod tests {
                     clip: Handle::default(),
                     settings: looping_construct_playback(None),
                     level: None,
+                    clock: None,
                 },
                 VoiceFade {
                     gain: 1.0,
@@ -1707,5 +1767,81 @@ mod tests {
             (fade.gain - (1.0 - VOICE_FADE_MAX_STEP)).abs() < 1e-6,
             "{fade:?}"
         );
+    }
+    /// A bell is heard across the village and a cricket at one's feet: each
+    /// voice plays within ten times its own reach.
+    #[test]
+    fn each_voice_is_heard_as_far_as_its_own_reach_carries() {
+        let (mut app, listener) = app();
+        let reaching = |reach: f32| PlaybackSettings {
+            spatial_scale: Some(bevy::audio::SpatialScale::new(1.0 / reach)),
+            ..looping_construct_playback(None)
+        };
+        let bell = voice(&mut app, Vec3::X * 250.0, one_clip(), reaching(30.0));
+        let cricket = voice(&mut app, Vec3::X * 25.0, one_clip(), reaching(2.0));
+        app.update();
+        assert!(plays(&app, bell) && !plays(&app, cricket));
+        move_to(&mut app, listener, Vec3::X * 10.0);
+        next_pass(&mut app);
+        assert!(plays(&app, bell) && plays(&app, cricket));
+        move_to(&mut app, listener, Vec3::X * -200.0);
+        next_pass(&mut app);
+        assert!(!plays(&app, bell) && !plays(&app, cricket));
+    }
+
+    /// Inside its reach a voice is no louder for being nearer, so the sea one
+    /// stands beside weighs what any voice as loud weighs.
+    #[test]
+    fn a_far_reach_does_not_outweigh_a_louder_voice() {
+        let es = entities(2);
+        let weighed = |distance: f32, reach: f32, level: f32, entity| Candidate {
+            entity,
+            distance: distance / reach,
+            level,
+            playing: false,
+        };
+        let sea = weighed(3.0, 60.0, 0.2, es[0]);
+        let hum = weighed(4.0, 4.0, 0.3, es[1]);
+        assert_eq!(voices_that_play(&[sea, hum], 1), vec![es[1]]);
+    }
+
+    /// A sound with minutes to go before it plays again holds no player and
+    /// takes no slot, and one that sounds or is about to does.
+    #[test]
+    fn a_sound_that_rests_holds_no_player_until_shortly_before_it_plays() {
+        let now = crate::drawn_environment::unix_now();
+        // Seeds whose hour-long rest or pass lies half an hour round now, so
+        // that no wait on a busy machine moves the test across an edge.
+        let (mut resting, mut sounding) = (None, None);
+        for seed in 0..1_000 {
+            let clock = SoundClock::resting(seed, 7_200.0, (7_200.0, 7_200.0)).expect("a clock");
+            let left = clock.silent_for(now);
+            if (1_800.0..5_400.0).contains(&left) {
+                resting = Some(clock);
+            } else if left == 0.0 && clock.silent_for(now + 1_800.0) == 0.0 {
+                sounding = Some(clock);
+            }
+        }
+        let (mut app, _) = app();
+        let world = app.world_mut();
+        let mut attach = |clock: Option<SoundClock>| {
+            let entity = world.spawn(GlobalTransform::from_xyz(2.0, 0.0, 0.0)).id();
+            let settings = looping_construct_playback(None);
+            assert!(clock.is_some());
+            attach_looping_voice(
+                &mut world.commands(),
+                entity,
+                Handle::default(),
+                settings,
+                None,
+                clock,
+            );
+            world.flush();
+            entity
+        };
+        let (rests, sounds) = (attach(resting), attach(sounding));
+        app.update();
+        assert!(!plays(&app, rests) && plays(&app, sounds));
+        assert!(app.world().get::<SoundClock>(sounds).is_some());
     }
 }

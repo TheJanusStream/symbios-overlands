@@ -567,6 +567,17 @@ paths are kept as they were routed: a building moved keeps its old path,
 and paths of your own are `lines` you write. The props that line them are
 placements like any other, which a path edit leaves where they stand.
 
+## Woods
+
+A seeded world's trees stand in two to four groves with an edge (#2090), sited
+last, on ground that is left: behind the landmark, at the foot of a slope or
+by the water, with bushes for a hem, and single trees strewn thinly between.
+Each grove is a few overlapping scatters of 20 to 35 m of the world's own
+`tree_scatter_N` generators, about a tree to 100 m2 and `clumping` 0.15. To
+plant one yourself, do the same: small discs that overlap where the ground is
+best, never one wide disc. Where nothing grows lie drifts of the world's
+`boulder`, or blocks of ice.
+
 ## Signature feature
 
 A world seeded on its own ground has one memorable thing of its land beside
@@ -1539,6 +1550,22 @@ be written back - is named by the value you set.
   `blacksmith`'s glowing forge part carries a fire's crackle over a low roar
   (`render --dump --catalogue blacksmith`, the node with an `audio` key), and
   copied onto a smithy's coals it needs no authoring.
+- **Say how far it carries and how often it speaks** with the node's `sound`
+  key, beside its `audio`: `{"reach": 300000, "rest": {"least": 1200000,
+  "most": 2400000}}` is a church bell, heard at full strength up to 30 m and
+  silent for two to four minutes between strokes (numbers times 10,000, like
+  the rest of the record). `reach` is 0.5 to 100 m, 4 m when left out; past
+  it a sound is four times fainter with every doubling, so it is gone at ten
+  times as far: a cricket 5, a piano behind a door 11, a bell 30, the sea 60.
+  Without `rest` the sound plays over and over; with it, a pass is played
+  once through and followed by a silence of that length, up to an hour. The
+  length is drawn anew each time from the shared clock and the node's place
+  in the record, so two visitors who stand together hear the bell at the same
+  moment, and several bells of one generator do not strike as one. Prefer a
+  long rest: a sound that comes back every half minute is what tires an ear.
+  A thing worn on a body reaches 10 m at most. A program from before the key
+  plays the sound over and over at 4 m, and drops the key if it saves the
+  node.
 
 ## The record's budget
 

@@ -2317,7 +2317,7 @@ mod tests {
             (
                 AudioSlotKind::Construct,
                 patch_numbers(crate::world_builder::spatial_audio::construct_bake_job(
-                    &slot,
+                    &slot, false,
                 )),
             ),
         ];
@@ -2382,7 +2382,7 @@ mod tests {
             bake, patch_loop_bake_secs, samples_to_wav_bytes_pcm16, settle_patch_loop,
         };
         let slot = SovereignAudioConfig::from_patch(&seeded_recipe().instruments[3].patch);
-        let job = crate::world_builder::spatial_audio::construct_bake_job(&slot)
+        let job = crate::world_builder::spatial_audio::construct_bake_job(&slot, false)
             .expect("a construct's Patch bakes a job");
         let gen_jobs::AudioBakeJob::Patch {
             patch,

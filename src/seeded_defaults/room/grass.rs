@@ -6,12 +6,10 @@
 //!   seeded sample of the biome's grass band as it drew it
 //!   ([`RoomPalette::grass_dry_lch`]): its hue, leaning warm or cool with
 //!   the world - an arid world's straw, a jungle's green - its lightness,
-//!   the root as light as the ground under it and the tip about twice as
-//!   light, and its chroma, the tips a fifth more vivid than the ground
-//!   ([`VIVID`]). Read as drawn, not back from the layer's sRGB colour:
+//!   the root as light as the ground under it and the tip a step lighter
+//!   ([`TIP_LIGHTER`]), and its chroma, a little under the ground's
+//!   ([`VIVID`]), so blade and soil are close in tone. Read as drawn, not back from the layer's sRGB colour:
 //!   the band's dark greens leave the gamut and come back clipped greyer.
-//!   Measured against the catalogue's green grass tuft, whose colours every
-//!   green world's grass took before: a Lush world's blades land on them.
 //! * **Its make** comes from a table of the biome's ranges ([`BiomeGrass`]),
 //!   sampled per seed: how much of it is dry, how tall, how wide, how
 //!   clumpy, how thick and how far it sways, and its flowers - a share of
@@ -47,12 +45,29 @@ use crate::seeded_defaults::scene::{BiomeArchetype, SceneCharacter, range_f32, u
 /// deriver's.
 const GRASS_STREAM_SALT: u64 = 0x6A55_6A55_6A55_6A55;
 
-/// How much more vivid a blade's tip is than the ground of its grass
-/// layer, in OkLCH chroma: a ground's colour is its soil's as much as its
-/// blades'. A Lush band's chroma averages 0.093, so its tips average the
-/// catalogue's green tuft's 0.11; a jungle's run greener, a glacier's
-/// greyer, as their bands do.
-const VIVID: f32 = 1.2;
+/// How vivid a blade's tip is against the ground of its grass layer, in
+/// OkLCH chroma. A little under it: blade and soil are one lawn, and in the
+/// light a blade shows its colour stronger than the ground does. Until
+/// #2091 the tips were a fifth more vivid than the ground and a quarter
+/// lighter, and a green world's lawn read as neon.
+const VIVID: f32 = 0.9;
+
+/// The most vivid any seed's tip gets, before its own small variation: the
+/// strongest green bands stop here.
+const VIVID_MOST: f32 = 0.095;
+
+/// The root's share of the tip's chroma.
+const ROOT_VIVID: f32 = 0.7;
+
+/// How much lighter than the ground a tip is, in OkLCH lightness.
+const TIP_LIGHTER: f32 = 0.17;
+
+/// How much lighter than the ground a dry blade is: under the green tips,
+/// so that straw does not glare out of a green field.
+const STRAW_LIGHTER: f32 = 0.15;
+
+/// A dry blade's chroma before the ground's own share.
+const STRAW_VIVID: f32 = 0.05;
 
 /// The flowers' colours, linear RGB as the grass and the texture configs
 /// hold them.
@@ -269,8 +284,8 @@ impl SeededGrass {
         let in_range = |rng: &mut ChaCha8Rng, (lo, hi): (f32, f32)| range_f32(rng, lo, hi);
 
         // The blades from the grass layer under them, as the palette drew
-        // it in OkLCH: the tip lighter and more vivid, the root as light
-        // and under half as vivid, the dry blades straw.
+        // it in OkLCH: the tip a step lighter, the root as light, the
+        // dry blades a pale straw.
         let [l, c, h] = palette.grass_dry_lch;
         let colour = |l: f32, c: f32, h: f32| {
             Fp3(oklch_to_srgb([
@@ -279,16 +294,16 @@ impl SeededGrass {
                 wrap_hue_deg(h),
             ]))
         };
-        let vivid = c * VIVID;
+        let vivid = (c * VIVID).min(VIVID_MOST);
         let tip = colour(
-            l + 0.26 + jitter(&mut rng, 0.03),
+            l + TIP_LIGHTER + jitter(&mut rng, 0.03),
             vivid + jitter(&mut rng, 0.01),
             h - 4.0 + jitter(&mut rng, 4.0),
         );
-        let base = colour(l, vivid * 0.45, h + 4.0);
+        let base = colour(l, vivid * ROOT_VIVID, h + 4.0);
         let dry = colour(
-            l + 0.24 + jitter(&mut rng, 0.02),
-            0.07 + vivid * 0.15,
+            l + STRAW_LIGHTER + jitter(&mut rng, 0.02),
+            STRAW_VIVID + vivid * 0.15,
             nudge_hue(h, 92.0, 0.85),
         );
 
@@ -490,59 +505,39 @@ mod tests {
         assert_ne!(tip(7), tip(8));
     }
 
-    /// The colours land where the grass's were before (the catalogue's
-    /// green tuft's) for a Lush world, measured in the palette's OkLCH:
-    /// root, tip and dry within a few hundredths of lightness and of
-    /// chroma, as vivid as the tuft - and a world's blades follow its own
-    /// grass layer's hue, an Arid world's tips straw, a Jungle's green.
+    /// A blade and the ground it stands on are one lawn, measured in the
+    /// palette's OkLCH over every biome: the root as light as the ground,
+    /// the tip and the straw no more than a step lighter, none of them past
+    /// the most vivid a seed may have, and the straw never the brightest
+    /// thing in a green field (#2091: neon blades and glaring straw). The
+    /// hue stays the grass layer's own, an Arid world's tips straw, a
+    /// Jungle's green.
     #[test]
     fn the_blades_follow_the_grass_layer_under_them() {
-        let tuft = SovereignGrassTuftConfig::default();
-        let lush: Vec<_> = (0..40u64)
-            .map(|seed| {
+        use BiomeArchetype::*;
+        for biome in [Lush, Meadow, Jungle, Wetland, Alpine, Savanna, Arid, Tundra] {
+            for seed in 0..40u64 {
                 let mut scene = SceneCharacter::for_seed(seed);
-                scene.biome = BiomeArchetype::Lush;
+                scene.biome = biome;
                 scene.temperature = 0.0;
                 let palette = RoomPalette::from_scene(&scene, seed);
-                SeededGrass::from_scene(&scene, &palette, seed).config
-            })
-            .collect();
-        let mean = |colours: Vec<Fp3>| {
-            let lch: Vec<[f32; 3]> = colours.iter().map(|c| srgb_to_oklch(c.0)).collect();
-            let n = lch.len() as f32;
-            (
-                lch.iter().map(|c| c[0]).sum::<f32>() / n,
-                lch.iter().map(|c| c[1]).sum::<f32>() / n,
-            )
-        };
-        for (name, was, now) in [
-            (
-                "root",
-                tuft.color_base,
-                mean(lush.iter().filter_map(|g| g.color_base).collect()),
-            ),
-            (
-                "tip",
-                tuft.color_tip,
-                mean(lush.iter().filter_map(|g| g.color_tip).collect()),
-            ),
-            (
-                "dry",
-                tuft.color_dry,
-                mean(lush.iter().filter_map(|g| g.color_dry).collect()),
-            ),
-        ] {
-            let [l, c, _] = srgb_to_oklch(was.0);
-            assert!(
-                (now.0 - l).abs() < 0.06,
-                "{name}: lightness {} against the tuft's {l}",
-                now.0
-            );
-            assert!(
-                (now.1 - c).abs() < 0.02,
-                "{name}: chroma {} against the tuft's {c}",
-                now.1
-            );
+                let [ground, chroma, _] = palette.grass_dry_lch;
+                let grass = SeededGrass::from_scene(&scene, &palette, seed).config;
+                let read = |c: Option<Fp3>| srgb_to_oklch(c.unwrap().0);
+                let (root, tip, dry) = (
+                    read(grass.color_base),
+                    read(grass.color_tip),
+                    read(grass.color_dry),
+                );
+                let who = format!("{biome:?} seed {seed}: {root:?} {tip:?} {dry:?} on {ground}");
+                // The gamut's own edge moves a dark green a few hundredths.
+                assert!((root[0] - ground).abs() < 0.04, "{who}");
+                assert!((0.10..0.24).contains(&(tip[0] - ground)), "{who}");
+                assert!((0.10..0.21).contains(&(dry[0] - ground)), "{who}");
+                let most = (chroma * VIVID).min(VIVID_MOST) + 0.02;
+                assert!(root[1] < most && tip[1] < most, "{who}: past {most}");
+                assert!(dry[1] < 0.075, "{who}");
+            }
         }
         let hue_of = |biome: BiomeArchetype| {
             let mut scene = SceneCharacter::for_seed(3);
@@ -560,8 +555,11 @@ mod tests {
             "{}",
             hue_of(BiomeArchetype::Arid)
         );
+        // The hue it is given, a few degrees under the band's lowest at most:
+        // until #2091 the tips were past what sRGB holds, and the clipping
+        // read them up to two degrees greener than they were asked for.
         assert!(
-            hue_of(BiomeArchetype::Jungle) > 125.0,
+            hue_of(BiomeArchetype::Jungle) > 120.0,
             "{}",
             hue_of(BiomeArchetype::Jungle)
         );

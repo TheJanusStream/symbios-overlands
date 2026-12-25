@@ -54,6 +54,7 @@ mod primitive;
 mod reparent;
 mod sign;
 mod slide;
+mod sound;
 mod spin;
 mod swell;
 mod tree;

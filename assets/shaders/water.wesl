@@ -42,6 +42,7 @@
 import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing, calculate_F0},
+    pbr_types::STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT,
     pbr_ambient::ambient_light,
     mesh_view_bindings::{globals, view, lights},
     forward_io::{VertexOutput, FragmentOutput},
@@ -53,7 +54,7 @@ import bevy_pbr::render::{
 // so every call is guarded by that flag.
 @if(DEPTH_PREPASS)
 import bevy_pbr::prepass::utils as prepass_utils;
-import super::sky_common::sky_toward;
+import super::sky_common::{sky_toward, far_air};
 
 // The key light at which the glitter and the foam, drawn over the lit
 // colour, are at their full strength: the luminance of a white light of
@@ -66,6 +67,12 @@ const DAYLIGHT_KEY: f32 = 4.0;
 // The least of that share: a white crest is never wholly black.
 const NIGHT_KEY_SHARE: f32 = 0.06;
 
+// Metres from the eye at which the sea begins to go into the sky for good,
+// and has gone (`config::terrain::far::GONE_FROM`, `GONE_BY`: a test holds
+// the two together).
+const FAR_GONE_FROM: f32 = 2600.0;
+const FAR_GONE_BY: f32 = 5400.0;
+
 // Must match `WAKE_SAMPLES_MAX` in `src/water.rs` exactly. The shader
 // reads `wake_active_count` for the live extent; capacity is fixed at
 // 32 so the WGSL array length is a constant the std140 layout needs.
@@ -74,7 +81,7 @@ const WAKE_SAMPLES_MAX: u32 = 32u;
 struct WaterUniforms {
     shallow_color: vec4<f32>,
     deep_color: vec4<f32>,
-    scatter_color: vec4<f32>,  // rgb used, a unused
+    scatter_color: vec4<f32>,  // rgb; a: from where on the far air lies on it (m), 0 nowhere
     sun_dir: vec4<f32>,        // unit toward-sun, CPU-patched; xyz used
     // The sky the water reflects (#1672), as the sky shader is given it:
     // the colour overhead (linear rgb) and its `look` (x the haze's depth
@@ -961,6 +968,20 @@ fn fragment(
     let foam_color = vec3<f32>(0.94, 0.97, 1.0) * key_share;
     out.color = vec4<f32>(mix(out.color.rgb, foam_color, foam), out.color.a);
 
+    // A sea that runs on past the world's edge (#2091) lies in the far air as
+    // the far land does, and goes into the sky before it ends.
+    if water_uniforms.scatter_color.w > 0.0 && dist > water_uniforms.scatter_color.w {
+        let aired = far_air(
+            out.color.rgb,
+            in.world_position.xyz - view.world_position,
+            water_uniforms.scatter_color.w,
+            vec2<f32>(FAR_GONE_FROM, FAR_GONE_BY),
+            water_uniforms.sky_zenith.rgb,
+            water_uniforms.sky_look,
+        );
+        out.color = vec4<f32>(aired.rgb, mix(out.color.a, 1.0, aired.w));
+        pbr_input.material.flags = pbr_input.material.flags & ~STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT;
+    }
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
     return out;
 }

@@ -606,6 +606,20 @@ pub const LIGHT_FLASH_DEPTH: f32 = 0.1;
 /// parts are never both at three a second.
 pub const MAX_LIGHT_FLASHES_HZ: f32 = 3.0;
 
+// --- How a node's sound carries ---------------------------------------------
+/// Shortest way a sound may be heard at full strength (m): a watch's tick.
+pub const MIN_SOUND_REACH_M: f32 = 0.5;
+/// Longest way a sound may be heard at full strength (m). It is gone at ten
+/// times that, a kilometre: a howl across a valley, a foghorn. The voice
+/// budget still plays only the loudest few where the listener stands.
+pub const MAX_SOUND_REACH_M: f32 = 100.0;
+/// The same for a sound on a body or a worn part (m), held where it is
+/// spawned rather than in the record: an engine or a hum is for the people
+/// round its wearer, and nobody may fill a whole world with one.
+pub const MAX_WORN_SOUND_REACH_M: f32 = 10.0;
+/// Longest silence between two passes of a sound, in seconds: an hour.
+pub const MAX_SOUND_REST_SECS: f32 = 3_600.0;
+
 /// The play kit (#1987). A course or a hunt name, in characters: the same
 /// short place-name cap a world's name has ([`MAX_WORLD_NAME_CHARS`]), as a
 /// HUD shows it beside the clock. Trimmed and cleaned of invisible

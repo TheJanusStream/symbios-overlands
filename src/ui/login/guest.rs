@@ -281,6 +281,12 @@ pub fn frame_note(lead: &CardLead) -> &'static str {
     }
 }
 
+/// Said on a link's card where the world behind it is one nobody has saved:
+/// the land an account's name grows, which a visitor could take for
+/// somebody's work (#1232 f28).
+pub const NOTHING_BUILT_YET: &str =
+    "Nothing has been built here yet: this is the land it starts as.";
+
 /// What a link's confirmation card shows, by the owner's opt-out check
 /// (#1977, owner decision of 2026-12-02): how it leads, and its buttons,
 /// primary first. Pure, so each answer's card is testable on its own.
@@ -1245,6 +1251,7 @@ mod tests {
                 did: did.into(),
                 state: LabelState::Unnamed,
                 check: OwnerCheck::Answered(Err(GuestRefusal::Unchecked)),
+                owner: None,
             });
             let sentence = GuestRefusal::OptedOut.sentence().to_string();
             spawn_finished_with(
@@ -1273,6 +1280,7 @@ mod tests {
             did: "alice.bsky.social".into(),
             state: LabelState::Unnamed,
             check: OwnerCheck::Answered(Ok(())),
+            owner: None,
         });
         spawn_finished_with(
             &mut app,

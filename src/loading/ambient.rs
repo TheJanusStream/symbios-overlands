@@ -739,7 +739,9 @@ pub(crate) fn rebake_ambient_on_record_change(
 ///
 /// **Loop start.** The new player starts every pass at the
 /// [`AmbientLoopStart`] that came in with its handle, or at the first sample
-/// when none names it (#1341).
+/// when none names it (#1341). One baked with a loop start begins where the
+/// wall clock has it ([`crate::sound_clock`]), so visitors hear one gust.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn swap_ambient_player_to_handle(
     mut commands: Commands,
     ambient: Option<Res<AmbientHandle>>,
@@ -748,6 +750,7 @@ pub(crate) fn swap_ambient_player_to_handle(
     players: Query<Entity, With<AmbientPlayer>>,
     audio_muted: Res<crate::audio_mute::AudioMuted>,
     settle: Res<AmbientSettle>,
+    clips: Option<Res<Assets<bevy::audio::AudioSource>>>,
 ) {
     let Some(ambient) = ambient else {
         return;
@@ -767,11 +770,19 @@ pub(crate) fn swap_ambient_player_to_handle(
     match ambient.0.clone() {
         Some(handle) => {
             let loop_start = loop_start.and_then(|at| at.of(&handle));
-            commands.spawn((
+            let mut player = commands.spawn((
                 bevy::audio::AudioPlayer::new(handle.clone()),
                 ambient_playback_settings(audio_muted.0, loop_start),
                 AmbientPlayer,
             ));
+            // One bed a world, so nothing sets it apart from another.
+            const SEED: u64 = 0;
+            if let Some(clock) = clips.and_then(|clips| {
+                let wav = crate::sound_clock::Pcm16::of(&clips.get(&handle)?.bytes)?;
+                crate::sound_clock::SoundClock::looping(SEED, loop_start?.as_secs_f64(), wav.secs())
+            }) {
+                player.insert(clock);
+            }
             playing.0 = Some(handle);
             info!("Ambient track re-baked - loop swapped");
         }

@@ -353,9 +353,15 @@ fn scrape_bevy_diagnostics(
 /// entry count + byte footprint. `Option` params keep this inert on any app
 /// configured without the audio assets / bake cache (e.g. a minimal test app)
 /// rather than panicking on a missing resource.
+#[allow(clippy::type_complexity)]
 fn scrape_audio_diagnostics(
-    // What plays: a held-back voice has no `AudioPlayer`, so it is not here.
-    voices: Query<&PlaybackSettings, With<AudioPlayer>>,
+    // What plays: a held-back voice has no player, so it is not here. One
+    // with a clock loops by itself, whatever its settings say on the desktop
+    // (`sound_clock::claim_clocked_players`).
+    voices: Query<
+        (&PlaybackSettings, Has<crate::sound_clock::SoundClock>),
+        Or<(With<AudioPlayer>, With<crate::sound_clock::SoundClock>)>,
+    >,
     held_back: Query<(), With<crate::world_builder::voice_budget::HeldBackVoice>>,
     // The one-shot half (#1252 f316). `ContactAudioVoice` exists precisely
     // for counting - `play_contact_audio` counts it every frame against
@@ -367,7 +373,7 @@ fn scrape_audio_diagnostics(
 ) {
     let looping = voices
         .iter()
-        .filter(|s| matches!(s.mode, PlaybackMode::Loop))
+        .filter(|(s, clocked)| *clocked || matches!(s.mode, PlaybackMode::Loop))
         .count();
     reg.observe_gauge(names::AUDIO_SPATIAL_ACTIVE_SINKS, looping as f64);
     reg.observe_gauge(

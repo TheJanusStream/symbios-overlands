@@ -101,6 +101,7 @@ pub mod avatar_spawn;
 pub(crate) mod blob_fetch;
 pub(crate) mod compile;
 pub(crate) mod draw_distance;
+pub(crate) mod far_tree;
 pub mod gateway;
 mod generator_cache;
 pub(crate) mod grammar_budget;
@@ -278,6 +279,8 @@ pub(crate) fn register_headless_compile(app: &mut App) {
     // A `--world` render culls ground cover as a default-settings visitor's
     // game does (#1480): the tool's `LocalSettings` are the defaults.
     draw_distance::register(app);
+    // Far trees (#2090), drawn as the game draws them.
+    far_tree::register(app);
     // Instance sets (#1643), drawn as the game draws them.
     instances::register(app);
 }
@@ -702,6 +705,8 @@ impl Plugin for WorldBuilderPlugin {
         // The player's ground-cover draw distance (#1480), kept on every
         // scattered small copy the compile stamps.
         draw_distance::register(app);
+        // Grown things seen from far off, drawn as pictures (#2090).
+        far_tree::register(app);
         // Instance sets' copies, drawn merged after the compile (#1643).
         instances::register(app);
         // The looping-voice budget (#1557): every construct voice the pollers

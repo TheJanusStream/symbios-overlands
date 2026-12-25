@@ -398,6 +398,11 @@ pub(super) fn spawn_terrain_mesh(
                 field_frame: Default::default(),
                 field_size: Default::default(),
                 field_crops: Default::default(),
+                // The air of the land behind the edge (#2091), which
+                // `far::haze_the_far_land` keeps as it is drawn.
+                far_sky: Vec4::ZERO,
+                far_air: Vec4::ZERO,
+                far_look: Vec4::ZERO,
             },
             ..default()
         },

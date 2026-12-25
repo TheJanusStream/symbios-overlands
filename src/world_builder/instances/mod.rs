@@ -308,6 +308,7 @@ pub(crate) fn ray_box_distance(
 /// the set not at all.
 pub(crate) fn strip_for_distance(tree: &mut Generator) {
     tree.audio = SovereignAudioConfig::None;
+    tree.sound = None;
     tree.spin = None;
     tree.slide = None;
     tree.swell = None;

@@ -91,3 +91,36 @@ fn sky_toward(dir: vec3<f32>, body: vec3<f32>, look: vec4<f32>) -> vec3<f32> {
     let haze = select(1.0 - exp(-look.x * air_mass), 1.0, up <= 0.0);
     return mix(body + glow, horizon, haze);
 }
+
+// How soon the far air takes what lies in it, against how soon the room's fog
+// adds its own light: under one, for the fog's light alone whitens a hill
+// long before it hides it.
+const FAR_HAZE: f32 = 0.28;
+
+// The air over what lies far off (#2091): the colour of lit ground or water
+// `lit` that lies `away` from the eye, more than `begins` metres, and in w how
+// far the sky has taken it. The room's fog lies on the ground: past `begins` it
+// adds no more of its own, and what is behind goes on into the sky instead -
+// the very sky drawn in that direction, by its `body` and `look`
+// (`sky_toward`) - a little paler with every hundred metres, so a hill
+// stands before the next one and all of them softer than the land; by how
+// thick the fog is, so in a thick one nothing is seen; and altogether between
+// the two distances of `gone`, before the far land and the far sea end.
+fn far_air(
+    lit: vec3<f32>,
+    away: vec3<f32>,
+    begins: f32,
+    gone: vec2<f32>,
+    body: vec3<f32>,
+    look: vec4<f32>,
+) -> vec4<f32> {
+    let distance = length(away);
+    let dir = away / max(distance, 1.0e-3);
+    let near = fogged(lit, min(distance, begins), sun_scattering(dir));
+    var taken = smoothstep(gone.x, gone.y, distance);
+    @if(DISTANCE_FOG) {
+        let thick = (fog.bi.x + fog.bi.y + fog.bi.z) / 3.0;
+        taken = max(taken, 1.0 - exp(-FAR_HAZE * thick * max(distance - begins, 0.0)));
+    }
+    return vec4<f32>(mix(near, sky_toward(dir, body, look), taken), taken);
+}

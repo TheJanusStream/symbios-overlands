@@ -910,6 +910,8 @@ pub(super) fn apply_humanoid_walk(
                 let asked = Asked {
                     velocity: lin_vel.0,
                     desired,
+                    current: current_h,
+                    rates: (p.acceleration.0, p.stop_damping.0),
                     dt,
                 };
                 if let Some(over) =
@@ -937,8 +939,19 @@ pub(super) fn apply_humanoid_walk(
             // travel as it slows, as it always has.
             if looking && h_forward != Vec3::ZERO {
                 facing_target = Some(h_forward);
-            } else if new_h.length_squared() > 0.01 && (any_input || !p.is_lying()) {
-                facing_target = Some(new_h.normalize());
+            } else {
+                // The way it goes, which beside a wall is along it (#2098). A
+                // beast that lies along its way holds its nose there.
+                let goes = lin_vel.0.with_y(0.0);
+                let along = footing
+                    .as_deref()
+                    .filter(|_| p.is_lying())
+                    .and_then(|footing| footing.nose_along(desired));
+                if along.is_some() {
+                    facing_target = along;
+                } else if goes.length_squared() > 0.01 && (any_input || !p.is_lying()) {
+                    facing_target = Some(goes.normalize());
+                }
             }
 
             // The Update-side latch, not `just_pressed` (#852): the edge

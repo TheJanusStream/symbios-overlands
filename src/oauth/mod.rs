@@ -357,8 +357,9 @@ mod tests {
                 if path.extension().is_none_or(|e| e != "rs") {
                     continue;
                 }
-                // This file quotes both needles to look for them.
-                if path.ends_with("oauth/mod.rs") {
+                // This file quotes both needles to look for them, and the
+                // world behind the sign-in card moves nobody (#2076).
+                if path.ends_with("oauth/mod.rs") || path.ends_with("attract/ahead.rs") {
                     continue;
                 }
                 let source = std::fs::read_to_string(&path).expect("a readable file");

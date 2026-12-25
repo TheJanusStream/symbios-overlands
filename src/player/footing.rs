@@ -21,6 +21,9 @@
 //! * **Off a step** as low as that, and over the brow of a hill, the body is let
 //!   down at no more than [`SINK_M_S`], which the drawn body walks through; a
 //!   drop deeper than a step is a fall, as before.
+//! * **Beside a wall** the part of the velocity that points into it is left out
+//!   ([`beside_the_walls`], #2098), so a body that walks into one at a slant
+//!   goes along it.
 //!
 //! What the body stands on is read off the physics' own contacts. Only a body
 //! whose contacts say nothing, one with something close ahead, and one that
@@ -143,24 +146,57 @@ pub struct Footing {
     /// The way the keys ask for (level, a unit) while it does not get on that
     /// way, and for how long that has been so (s).
     pushes: Option<(Vec3, f32)>,
+    /// A wall it walked into turned it aside this step.
+    aside: bool,
+    /// The wall that last turned its way (its normal: level, a unit), and how
+    /// long ago (s).
+    beside: Option<(Vec3, f32)>,
 }
 
 /// Slower than this along the way it is asked to go, a body does not get on
 /// (m/s).
 const GETS_ON_M_S: f32 = 0.3;
 
+/// How squarely a body has to walk into a wall it goes along to count as
+/// pushing at it all the same: the cosine of 60 degrees.
+const PUSHES_AT: f32 = 0.5;
+
 /// For how long it has to push before that counts (s): longer than a body takes
 /// to set off from standing.
 const PUSHES_S: f32 = 0.3;
+
+/// For how long a lying body keeps its nose along a wall it no longer touches
+/// (s): several times as long as it takes to come back to it.
+const BESIDE_S: f32 = 0.25;
 
 impl Footing {
     /// What the keys ask for this step, and how fast the body really went
     /// after the last one.
     pub(super) fn asked(&mut self, desired: Vec3, went: Vec3, dt: f32) {
+        let aside = std::mem::take(&mut self.aside);
         self.pushes = desired
             .try_normalize()
-            .filter(|way| went.dot(*way) < GETS_ON_M_S)
+            .filter(|way| aside || went.dot(*way) < GETS_ON_M_S)
             .map(|way| (way, self.pushes.map_or(0.0, |(_, long)| long) + dt));
+        self.beside = self
+            .beside
+            .map(|(wall, ago)| (wall, ago + dt))
+            .filter(|(_, ago)| *ago <= BESIDE_S);
+    }
+
+    /// Where a lying body that is asked to go `desired` keeps its nose while it
+    /// goes along a wall (level, a unit), and for a moment after it came off it
+    /// (#2098). `None` with no wall in that way, or one it meets squarely.
+    ///
+    /// Turned by every step's own velocity, a dog bounced along: its nose
+    /// touched, the wall turned it off, the next steps turned it back in, and
+    /// nine times a second the wall took the half of its pace. A person's round
+    /// body leans on the wall and stays there.
+    pub(super) fn nose_along(&self, desired: Vec3) -> Option<Vec3> {
+        let (wall, _) = self.beside?;
+        let into = desired.dot(wall);
+        let along = desired - wall * into;
+        (into < 0.0 && along.length() > 0.1 * desired.length()).then(|| along.normalize())
     }
 
     /// The way a body pushes that has something in front of it (level, a
@@ -229,22 +265,28 @@ impl Ground<'_, '_> {
     /// The normals, pointing up out of it, of all the walkable ground `body`
     /// rests on by the last step's contacts.
     fn walkable_contacts(&self, body: Entity) -> Vec<Vec3> {
-        self.touched(body, |normal| normal.y >= WALKABLE_Y)
+        self.touched(body, |normal, _| normal.y >= WALKABLE_Y)
     }
 
     /// The normals, pointing out of it, of every wall `body` leans on: level,
     /// units.
     fn walls(&self, body: Entity) -> Vec<Vec3> {
-        let mut walls = self.touched(body, |normal| normal.y.abs() < 0.3);
-        for wall in &mut walls {
-            *wall = wall.with_y(0.0).normalize();
-        }
-        walls
+        let walls = self.touched(body, |normal, _| is_wall(normal));
+        walls.into_iter().map(level_unit).collect()
+    }
+
+    /// Those of them that stay where they are: what a body can push aside is
+    /// pushed, and what moves by itself pushes it.
+    fn fixed_walls(&self, body: Entity) -> Vec<Vec3> {
+        let walls = self.touched(body, |normal, other| {
+            is_wall(normal) && self.is_fixed(other)
+        });
+        walls.into_iter().map(level_unit).collect()
     }
 
     /// The normals, pointing out of what is touched, of `body`'s contacts of
-    /// the last step that are `wanted`.
-    fn touched(&self, body: Entity, wanted: impl Fn(Vec3) -> bool) -> Vec<Vec3> {
+    /// the last step that are `wanted`, by the normal and what is touched.
+    fn touched(&self, body: Entity, wanted: impl Fn(Vec3, Entity) -> bool) -> Vec<Vec3> {
         let mut found = Vec::new();
         let Some(contacts) = self.contacts.as_deref() else {
             return found;
@@ -265,7 +307,7 @@ impl Ground<'_, '_> {
             }
             for manifold in &pair.manifolds {
                 let normal = manifold.normal * out;
-                if wanted(normal)
+                if wanted(normal, other)
                     && manifold
                         .points
                         .iter()
@@ -277,6 +319,35 @@ impl Ground<'_, '_> {
         }
         found
     }
+}
+
+/// Whether what has this `normal` is a wall to lean on.
+fn is_wall(normal: Vec3) -> bool {
+    normal.y.abs() < 0.3
+}
+
+/// A wall's normal, level and a unit.
+fn level_unit(normal: Vec3) -> Vec3 {
+    normal.with_y(0.0).normalize()
+}
+
+/// The level velocity nearest to `level` that runs into none of `walls` (level
+/// units, pointing out of them): itself with none in the way, along the one
+/// that leaves it the most, and nothing at all in a corner.
+fn along_the_walls(level: Vec3, walls: &[Vec3]) -> Vec3 {
+    // Two contacts with one flat wall differ in their last digits.
+    let least = -0.01 * level.length();
+    let is_free = |v: Vec3| walls.iter().all(|wall| wall.dot(v) >= least);
+    if walls.iter().all(|wall| wall.dot(level) >= 0.0) {
+        return level;
+    }
+    walls
+        .iter()
+        .filter(|wall| wall.dot(level) < 0.0)
+        .map(|wall| level - *wall * wall.dot(level))
+        .filter(|along| is_free(*along))
+        .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+        .unwrap_or(Vec3::ZERO)
 }
 
 /// One body on foot, as the physics has it at the start of a fixed step.
@@ -572,6 +643,10 @@ pub(super) struct Asked {
     pub(super) velocity: Vec3,
     /// Where the keys point (level, m/s), or nothing with no key held.
     pub(super) desired: Vec3,
+    /// How fast the body went (level, m/s) before the walk had this step, and
+    /// the record's rates it was changed at.
+    pub(super) current: Vec3,
+    pub(super) rates: (f32, f32),
     pub(super) dt: f32,
 }
 
@@ -586,43 +661,97 @@ pub(super) fn over_the_ground(
     under: &Under,
     asked: Asked,
 ) -> Option<Vec3> {
+    if let Some(over) = over_a_step(ground, walker, filter, footing, under, asked) {
+        return Some(over);
+    }
+    let velocity = beside_the_walls(ground, walker, footing, asked);
+    on_the_ground(ground, walker, footing, under, Asked { velocity, ..asked })
+        .or_else(|| (velocity != asked.velocity).then_some(velocity))
+}
+
+/// What the walk asked, turned along the wall the body walks into (#2098).
+/// Asked for anew each step, the part of it that points into the wall was
+/// stopped by the wall each step, and the friction of so hard a push held the
+/// body to it: at 45 degrees a person went along a wall at 0.02 m/s, and one
+/// who jumped against it hung there half their weight.
+///
+/// The way is turned and the walk's step taken again, in place of cutting the
+/// part out of what the step left: from standing, that is too little to
+/// overcome the ground's own friction where the way meets the wall squarely.
+fn beside_the_walls(ground: &Ground, walker: &Walker, footing: &mut Footing, asked: Asked) -> Vec3 {
+    let Some(way) = asked.desired.try_normalize() else {
+        return asked.velocity;
+    };
+    let walls = ground.fixed_walls(walker.entity);
+    let along = along_the_walls(asked.desired, &walls);
+    if along == asked.desired {
+        return asked.velocity;
+    }
+    footing.aside = walls.iter().any(|wall| wall.dot(way) < -PUSHES_AT);
+    footing.beside = walls
+        .iter()
+        .min_by(|a, b| a.dot(way).total_cmp(&b.dot(way)))
+        .map(|wall| (*wall, 0.0));
+    let level =
+        super::humanoid::land_velocity_step(asked.current, along, true, asked.rates, asked.dt);
+    along_the_walls(level, &walls).with_y(asked.velocity.y)
+}
+
+/// The velocity of a body at a step, or on its way over one.
+fn over_a_step(
+    ground: &Ground,
+    walker: &Walker,
+    filter: &SpatialQueryFilter,
+    footing: &mut Footing,
+    under: &Under,
+    asked: Asked,
+) -> Option<Vec3> {
+    if !under.on || asked.desired.length_squared() == 0.0 {
+        footing.step = None;
+        return None;
+    }
+    let level = asked.velocity.with_y(0.0);
+    let speed = level.length();
+    let step = Stepping {
+        ground,
+        walker,
+        filter,
+        way: asked.desired.normalize(),
+        speed,
+    };
+    let over = step.over(footing, asked.dt)?;
+    footing.stands = None;
+    let slower = over
+        .level_most
+        .filter(|most| speed > *most)
+        .map_or(1.0, |most| most / speed);
+    // The step's own gravity comes on top: given back, so the rise is the one
+    // asked for.
+    Some((level * slower).with_y(over.rise - ground.pull().y * asked.dt))
+}
+
+/// The velocity that keeps a body on the slope it is on, or lets it down onto
+/// the ground a little way under it.
+fn on_the_ground(
+    ground: &Ground,
+    walker: &Walker,
+    footing: &mut Footing,
+    under: &Under,
+    asked: Asked,
+) -> Option<Vec3> {
+    if !under.on {
+        return None;
+    }
     let Asked {
         velocity,
         desired,
         dt,
+        ..
     } = asked;
-    if !under.on {
-        footing.step = None;
-        return None;
-    }
     let stood = footing.stands.take();
     let pull = ground.pull();
-    let level = Vec3::new(velocity.x, 0.0, velocity.z);
+    let level = velocity.with_y(0.0);
     let speed = level.length();
-
-    if desired.length_squared() > 0.0 {
-        let step = Stepping {
-            ground,
-            walker,
-            filter,
-            way: desired.normalize(),
-            speed,
-        };
-        if let Some(over) = step.over(footing, dt) {
-            let mut v = level;
-            if let Some(most) = over.level_most
-                && speed > most
-            {
-                v *= most / speed;
-            }
-            // The step's own gravity comes on top: given back, so the rise is
-            // the one asked for.
-            v.y = over.rise - pull.y * dt;
-            return Some(v);
-        }
-    } else {
-        footing.step = None;
-    }
 
     if under.contacts.is_empty() {
         let (gap, normal) = under.below?;
@@ -1010,16 +1139,14 @@ pub(super) fn stand_on_slopes(
         return;
     }
     let dt = time.delta_secs().max(1e-4);
-    let stopping = super::humanoid::land_velocity_step(
-        Vec3::new(velocity.x, 0.0, velocity.z),
-        Vec3::ZERO,
-        false,
-        (p.acceleration.0, p.stop_damping.0),
-        dt,
-    );
+    let current = Vec3::new(velocity.x, 0.0, velocity.z);
+    let rates = (p.acceleration.0, p.stop_damping.0);
+    let stopping = super::humanoid::land_velocity_step(current, Vec3::ZERO, false, rates, dt);
     let asked = Asked {
         velocity: stopping.with_y(velocity.y),
         desired: Vec3::ZERO,
+        current,
+        rates,
         dt,
     };
     if let Some(stands) = over_the_ground(&ground, &walker, &filter, &mut footing, &under, asked) {

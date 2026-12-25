@@ -110,6 +110,19 @@ pub struct SplatUniforms {
     /// Each field's crops in turn, linear RGB: field `i`'s `j`th at
     /// `4 i + j`.
     pub field_crops: [Vec4; MAX_FIELDS * MAX_FIELD_CROPS],
+    /// The sky the far land fades into (#2091, `terrain::far`): its colour
+    /// overhead (linear RGB) in `xyz` and the haze's depth straight up in
+    /// `w`, as the sky's shader is given them.
+    pub far_sky: Vec4,
+    /// The far air: the horizon's distance (m) in `x`, from how far off the
+    /// eye the ground lies in it in `y` (0: never, the room's own fog
+    /// throughout), and the metres at which the ground begins to go into
+    /// the sky for good and has gone in `zw`.
+    pub far_air: Vec4,
+    /// Over how far past the edge (m) the weight map's last weights fade
+    /// into the far land's own in `x`; how much of its green is woods in
+    /// `y`.
+    pub far_look: Vec4,
 }
 
 /// GPU uniform block for the avatar-interaction stains overlay
@@ -324,6 +337,9 @@ mod uniform_layout_tests {
             field("field_frame", "array<vec4<f32>, 4>"),
             field("field_size", "array<vec4<f32>, 4>"),
             field("field_crops", "array<vec4<f32>, 16>"),
+            field("far_sky", "vec4<f32>"),
+            field("far_air", "vec4<f32>"),
+            field("far_look", "vec4<f32>"),
         ];
         let stains = [
             field("world_period", "f32"),
@@ -405,6 +421,9 @@ mod uniform_layout_tests {
             field_frame: std::array::from_fn(|k| v(53.0 + 4.0 * k as f32)),
             field_size: std::array::from_fn(|k| v(69.0 + 4.0 * k as f32)),
             field_crops: std::array::from_fn(|k| v(85.0 + 4.0 * k as f32)),
+            far_sky: v(149.0),
+            far_air: v(153.0),
+            far_look: v(157.0),
         };
         let mut buffer = UniformBuffer::new(Vec::<u8>::new());
         buffer.write(&block).expect("the block writes");

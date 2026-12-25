@@ -1989,7 +1989,7 @@ mod audio_tests {
             duration_secs,
             warmup_secs,
             ..
-        }) = crate::world_builder::spatial_audio::construct_bake_job(config)
+        }) = crate::world_builder::spatial_audio::construct_bake_job(config, false)
         else {
             panic!("a patch config bakes a Patch job");
         };

@@ -9,6 +9,10 @@
 //! lands (and forever, when the [`LoginScreenSettings::world_backdrop`]
 //! toggle is off).
 //!
+//! Where the card leads to a world - a link's, or the first of the door's
+//! list - that world stands behind it instead of a demo one, and a visit to
+//! it keeps it ([`ahead`], #2076).
+//!
 //! ## How it plugs into the pipeline
 //!
 //! The terrain and world-builder system groups are gated on
@@ -18,7 +22,8 @@
 //! loading screen to protect in `Login`, so `WorldCompileArmed`'s
 //! one-frame delay is irrelevant here). Everything else (avatar spawn,
 //! ambient audio bake, networking, editor) stays gated on its own
-//! session resources and states and never runs for the demo world.
+//! session resources and states and never runs for the demo world. Only a
+//! world built ahead of a visit has its ambient bed baked here.
 //!
 //! ## Teardown
 //!
@@ -49,14 +54,19 @@
 //! deflects the orbit for a moment - pitch and radius spring back and
 //! the yaw keeps drifting.
 
+pub mod ahead;
+
 use bevy::prelude::*;
 use bevy_panorbit_camera::{PanOrbitCamera, PanOrbitCameraSystemSet};
 
+use ahead::{AheadLoad, BackdropWish, BuiltAhead, Next};
+
+use crate::loading::fetch::LoadedRecord;
 use crate::state::{AppState, LiveRoomRecord, LoginScreenSettings};
 use crate::terrain::FinishedHeightMap;
 
 /// Marker resource: the world currently compiled from [`LiveRoomRecord`]
-/// is the login screen's demo world, not a session's room. Its presence
+/// is the login screen's backdrop, not a session's room. Its presence
 /// widens the world pipeline gates into `Login` (see
 /// [`world_pipeline_active`]) and arms the `OnExit(Login)` teardown.
 #[derive(Resource)]
@@ -110,7 +120,8 @@ pub fn world_pipeline_active(
     *state.get() != AppState::Login || attract.is_some()
 }
 
-/// Seed the demo world once the idle login screen settles. Runs every
+/// Seed the backdrop once the idle login screen settles: the world the card
+/// leads to ([`ahead`]), or the demo world. Runs every
 /// `Update` frame in `Login` so it also catches the states the
 /// `OnEnter` moment can't: a logout landing here after teardown, or a
 /// cancelled wasm session-resume freeing the screen up.
@@ -118,6 +129,7 @@ pub fn world_pipeline_active(
 /// The guards all mean "this Login state is (or may be) transient":
 /// burning a multi-second world build behind a screen that is about to
 /// redirect would slow the *real* login down for nothing.
+#[allow(clippy::too_many_arguments)]
 pub fn start_attract_scene(
     mut commands: Commands,
     login_screen: Res<LoginScreenSettings>,
@@ -125,6 +137,10 @@ pub fn start_attract_scene(
     record: Option<Res<LiveRoomRecord>>,
     activity: Res<LoginActivity>,
     boot: Option<Res<crate::boot_params::BootParams>>,
+    // What the card wants behind it; none is a harness without the card.
+    wish: Option<Res<BackdropWish>>,
+    mut load: ResMut<AheadLoad>,
+    time: Res<Time>,
     #[cfg(not(target_arch = "wasm32"))] native_wait: Option<
         Res<crate::oauth::NativeCallbackReceiver>,
     >,
@@ -175,7 +191,12 @@ pub fn start_attract_scene(
         return;
     }
 
-    seed_demo_world(&mut commands);
+    let fetch = |did| <crate::pds::RoomRecord as LoadedRecord>::dispatch_fetch(did);
+    match load.next(wish.as_deref(), time.elapsed_secs_f64(), fetch) {
+        Next::Wait => {}
+        Next::Demo => seed_demo_world(&mut commands),
+        Next::World(of, record) => ahead::install(&mut commands, of, record),
+    }
 }
 
 /// Mint a demo [`LiveRoomRecord`] and arm the pipeline gates for it.
@@ -219,12 +240,22 @@ fn demo_world_after(ms: i64) -> (String, u64) {
 /// `PanOrbitCamera` `target_*` fields - the crate's smoothing turns the
 /// per-frame nudges into an even glide, and any user input deflection
 /// eases back on its own.
+///
+/// Over the world the card leads to it does not go round: it stands where the
+/// visitor will ([`ahead::hold_arrival_view`]).
 pub fn drive_attract_camera(
     time: Res<Time>,
     heightmap: Option<Res<FinishedHeightMap>>,
+    record: Option<Res<LiveRoomRecord>>,
+    built_ahead: Option<ResMut<BuiltAhead>>,
     mut cams: Query<&mut PanOrbitCamera>,
 ) {
     use crate::config::attract as cfg;
+    if let Some(mut world) = built_ahead
+        && ahead::hold_arrival_view(&mut world, record.as_ref(), heightmap.as_ref(), &mut cams)
+    {
+        return;
+    }
     let focus_h = heightmap
         .as_ref()
         .map(|h| h.world_height_at(0.0, 0.0))
@@ -284,17 +315,35 @@ fn tear_down_demo_world(
 /// Tear the demo world down when `Login` is left. See the module docs
 /// for the split of responsibilities with `terrain::cleanup_terrain`
 /// (registered on the same transition by [`crate::terrain`]).
+///
+/// A visit to the world built ahead of it keeps it as it stands
+/// ([`BuiltAhead::is_kept_by`]), and the camera with it.
 pub fn end_attract_scene(
     mut commands: Commands,
     attract: Option<Res<AttractScene>>,
+    built_ahead: Option<Res<BuiltAhead>>,
+    guest: Option<Res<crate::guest::GuestVisit>>,
+    room: Option<Res<crate::state::CurrentRoomDid>>,
     room_entities: Query<Entity, With<crate::world_builder::RoomEntity>>,
     mut cams: Query<&mut PanOrbitCamera>,
 ) {
+    // Whatever was still on its way is another showing's to ask for.
+    commands.insert_resource(AheadLoad::default());
     if attract.is_none() {
         return;
     }
-    tear_down_demo_world(&mut commands, &room_entities);
     commands.remove_resource::<AttractScene>();
+    let kept = built_ahead
+        .as_ref()
+        .is_some_and(|ahead| ahead.is_kept_by(guest.as_deref(), room.as_deref()));
+    if kept {
+        commands.remove_resource::<AttractReroll>();
+        return;
+    }
+    tear_down_demo_world(&mut commands, &room_entities);
+    if built_ahead.is_some() {
+        ahead::discard(&mut commands);
+    }
     // A re-roll queued in the same frame as a successful login would
     // otherwise outlive the login screen and re-seed a demo world behind
     // `Loading`.
@@ -319,9 +368,13 @@ pub fn end_attract_scene(
 /// on the same [`AttractReroll`] condition, which both fixes the order
 /// of the two teardown halves and puts an `ApplyDeferred` between them,
 /// so the terrain reset has landed before the replacement record does.
+///
+/// The world the card leads to goes the same way: "Change the view" shows
+/// another land, and a visit loads that world as any other.
 pub fn reroll_attract_scene(
     mut commands: Commands,
     attract: Option<Res<AttractScene>>,
+    built_ahead: Option<Res<BuiltAhead>>,
     room_entities: Query<Entity, With<crate::world_builder::RoomEntity>>,
 ) {
     // The flag comes off unconditionally: a request that arrives with no
@@ -332,6 +385,11 @@ pub fn reroll_attract_scene(
         return;
     }
     tear_down_demo_world(&mut commands, &room_entities);
+    commands.insert_resource(AheadLoad::for_the_demo_only());
+    if built_ahead.is_some() {
+        ahead::discard(&mut commands);
+        commands.remove_resource::<crate::state::CurrentRoomDid>();
+    }
     seed_demo_world(&mut commands);
 }
 
@@ -340,6 +398,8 @@ pub struct AttractPlugin;
 impl Plugin for AttractPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<LoginActivity>()
+            .init_resource::<BackdropWish>()
+            .init_resource::<AheadLoad>()
             .add_systems(
                 Update,
                 start_attract_scene.run_if(in_state(AppState::Login)),
@@ -355,7 +415,8 @@ impl Plugin for AttractPlugin {
                     .before(PanOrbitCameraSystemSet)
                     .run_if(in_state(AppState::Login).and_then(resource_exists::<AttractScene>)),
             )
-            .add_systems(OnExit(AppState::Login), end_attract_scene);
+            .add_systems(OnExit(AppState::Login), end_attract_scene)
+            .add_systems(OnExit(AppState::Loading), ahead::forget_built_ahead);
     }
 }
 
@@ -401,6 +462,8 @@ mod tests {
         for guest in [false, true] {
             let mut app = App::new();
             app.init_resource::<LoginActivity>();
+            app.init_resource::<AheadLoad>();
+            app.init_resource::<Time>();
             app.insert_resource(LoginScreenSettings {
                 world_backdrop: true,
                 ..LoginScreenSettings::default()
@@ -442,9 +505,15 @@ mod tests {
             .and_then(|(_, rest)| rest.split_once('\''))
             .expect("scripts/smoke_check.mjs has no SEEDING_LINE")
             .0;
-        assert!(
-            include_str!("attract.rs").contains(&format!("info!(\"{wanted} {{demo_did}}\")")),
-            "attract.rs no longer logs `{wanted} ...`, which scripts/smoke_check.mjs waits for"
-        );
+        for (file, source) in [
+            ("attract.rs", include_str!("attract.rs")),
+            ("ahead.rs", include_str!("attract/ahead.rs")),
+        ] {
+            assert!(
+                source.contains(&format!("info!(\"{wanted} the "))
+                    || source.contains(&format!("info!(\"{wanted} demo ")),
+                "{file} no longer logs `{wanted} ...`, which scripts/smoke_check.mjs waits for"
+            );
+        }
     }
 }

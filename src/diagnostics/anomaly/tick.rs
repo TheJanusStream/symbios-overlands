@@ -53,6 +53,15 @@ impl LoadingClock {
     pub fn ingame_entered_at(&self) -> Option<f64> {
         self.ingame_entered_at
     }
+
+    /// The gate entered at `at`, for a test of the loading screen.
+    #[cfg(test)]
+    pub(crate) fn entered(at: f64) -> Self {
+        Self {
+            entered_at: Some(at),
+            ..Self::default()
+        }
+    }
 }
 
 /// Window over which [`RecentRespawns`] counts fall-respawns for the

@@ -15,6 +15,7 @@ struct Fake {
     started: Vec<Started>,
     updates: Vec<(VoiceKey, VoiceParams)>,
     stopped: Vec<VoiceKey>,
+    kept_time: Vec<VoiceKey>,
     ended: HashSet<VoiceKey>,
     decoding: HashSet<AssetId<AudioSource>>,
     empty: HashSet<AssetId<AudioSource>>,
@@ -63,6 +64,10 @@ impl Backend for Fake {
 
     fn update(&mut self, voice: VoiceKey, _old: &VoiceParams, new: &VoiceParams) {
         self.updates.push((voice, *new));
+    }
+
+    fn keep_time(&mut self, voice: VoiceKey) {
+        self.kept_time.push(voice);
     }
 
     fn ended(&self, voice: VoiceKey) -> bool {
@@ -149,6 +154,7 @@ fn a_new_player_gets_a_sink_and_its_voice_starts_in_the_same_frame() {
             offset: 0.0,
             length: None,
             spatial: false,
+            clock: None,
         }
     );
     assert_eq!(
@@ -731,6 +737,7 @@ fn a_voice_plays_its_window_of_the_clip() {
         offset,
         length,
         spatial: false,
+        clock: None,
     };
     assert_eq!(window(&start(0.0, None), 2.0), (0.0, 2.0), "the whole clip");
     assert_eq!(
@@ -754,6 +761,37 @@ fn a_voice_plays_its_window_of_the_clip() {
             .with_start_position(Duration::from_millis(250))
             .with_duration(Duration::from_secs(1)),
         false,
+        None,
     );
     assert_eq!(from_settings, start(0.25, Some(1.0)));
+}
+
+/// A sound with a place on the wall clock tells the browser so, and one that
+/// rests is asked after in every frame it plays, to arm its next pass.
+#[test]
+fn a_clocked_voice_starts_by_its_clock_and_a_resting_one_is_kept_in_time() {
+    let mut app = app();
+    let clip = clip(&mut app);
+    let loops = SoundClock::looping(1, 0.0, 9.0).expect("a loop");
+    let rests = SoundClock::resting(1, 9.0, (60.0, 90.0)).expect("a clock");
+    for clock in [loops, rests] {
+        spawn(
+            &mut app,
+            (
+                AudioPlayer::new(clip.clone()),
+                PlaybackSettings::LOOP,
+                clock,
+            ),
+        );
+    }
+    app.update();
+    app.update();
+    app.update();
+    let fake = fake(&app);
+    let key = |clock| {
+        let started = fake.started.iter().find(|s| s.start.clock == Some(clock));
+        started.expect("started by its clock").key
+    };
+    assert_ne!(key(loops), key(rests));
+    assert_eq!(fake.kept_time, vec![key(rests); 2]);
 }

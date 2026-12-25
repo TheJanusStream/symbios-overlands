@@ -11,11 +11,13 @@
 
 use bevy::prelude::*;
 
+use symbios_overlands::attract::ahead::BuiltAhead;
 use symbios_overlands::attract::{
     AttractReroll, AttractScene, end_attract_scene, reroll_attract_scene,
 };
+use symbios_overlands::guest::{GuestVisit, guest_did};
 use symbios_overlands::pds::RoomRecord;
-use symbios_overlands::state::LiveRoomRecord;
+use symbios_overlands::state::{CurrentRoomDid, LiveRoomRecord, StoredRoomRecord};
 use symbios_overlands::world_builder::RoomEntity;
 
 /// A bare app holding a compiled demo world: the marker, a record, and a
@@ -133,4 +135,49 @@ fn exit_is_inert_without_the_marker() {
 
     assert_eq!(room_entity_count(&mut app), 1);
     assert!(app.world().get_resource::<LiveRoomRecord>().is_some());
+}
+
+/// A world built ahead of a visit to `did:plc:host` (#2076), with the
+/// sign-in screen going over to `room`, as a guest or signed in.
+fn app_leaving_a_world_built_ahead(guest: bool, room: &str) -> App {
+    let mut app = app_with_demo_world("did:plc:host");
+    let record = app.world().resource::<LiveRoomRecord>().0.clone();
+    app.insert_resource(StoredRoomRecord(record));
+    app.insert_resource(BuiltAhead::saved("did:plc:host"));
+    app.insert_resource(CurrentRoomDid(room.to_owned()));
+    if guest {
+        app.insert_resource(GuestVisit::new(guest_did(1)));
+    }
+    app.add_systems(Update, end_attract_scene);
+    app.update();
+    app
+}
+
+#[test]
+fn a_visit_keeps_the_world_that_was_built_ahead_of_it() {
+    let mut app = app_leaving_a_world_built_ahead(true, "did:plc:host");
+    assert_eq!(room_entity_count(&mut app), 3, "the visit builds it again");
+    assert!(app.world().get_resource::<LiveRoomRecord>().is_some());
+    assert!(app.world().get_resource::<StoredRoomRecord>().is_some());
+    assert!(app.world().get_resource::<BuiltAhead>().is_some());
+    assert!(
+        app.world().get_resource::<AttractScene>().is_none(),
+        "it is no backdrop any more"
+    );
+}
+
+#[test]
+fn everybody_else_leaves_the_world_built_ahead_behind() {
+    for (guest, room) in [(true, "did:plc:other"), (false, "did:plc:host")] {
+        let mut app = app_leaving_a_world_built_ahead(guest, room);
+        assert_eq!(room_entity_count(&mut app), 0, "guest {guest}, {room}");
+        assert!(app.world().get_resource::<LiveRoomRecord>().is_none());
+        assert!(app.world().get_resource::<StoredRoomRecord>().is_none());
+        assert!(app.world().get_resource::<BuiltAhead>().is_none());
+        assert_eq!(
+            app.world().resource::<CurrentRoomDid>().0,
+            room,
+            "where the arrival goes is the arrival's own"
+        );
+    }
 }

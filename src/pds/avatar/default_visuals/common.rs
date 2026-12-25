@@ -85,6 +85,7 @@ pub(crate) fn prim(kind: GeneratorKind, translation: [f32; 3], rotation: Fp4) ->
         slide: None,
         swell: None,
         light: None,
+        sound: None,
     }
 }
 

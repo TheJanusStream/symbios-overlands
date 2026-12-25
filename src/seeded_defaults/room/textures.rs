@@ -255,7 +255,7 @@ fn derive_rock(scene: &SceneCharacter, seed: u64) -> RockTextureParams {
     let mut rng = ChaCha8Rng::seed_from_u64(seed);
     let mut p = RockTextureParams {
         seed: rng_u32(&mut rng),
-        scale: sample_f64(&mut rng, (2.0, 4.5)),
+        scale: sample_f64(&mut rng, (4.0, 9.0)),
         octaves: sample_u32(&mut rng, (6, 10)),
         attenuation: sample_f64(&mut rng, (1.5, 2.8)),
         normal_strength: range_f32(&mut rng, 3.0, 5.0),

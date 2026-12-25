@@ -52,12 +52,14 @@ pub(super) fn start_texture_tasks(
     // The external-media policy: the saved setting, or a guest's visit,
     // which decides for a guest (#1967). Paired to stay inside clippy's
     // argument bound.
-    (settings, guest): (
+    (settings, guest, ahead): (
         Res<crate::state::LocalSettings>,
         Option<Res<crate::guest::GuestVisit>>,
+        Option<Res<crate::attract::ahead::BuiltAhead>>,
     ),
 ) {
-    let allow_external = crate::guest::effective_external(&settings, guest.as_deref());
+    let guest = guest.as_deref().or(ahead.as_deref().map(|it| &it.visit));
+    let allow_external = crate::guest::effective_external(&settings, guest);
     let mat = crate::pds::find_terrain_config(&record.0)
         .map(|c| c.material.clone())
         .unwrap_or_default();

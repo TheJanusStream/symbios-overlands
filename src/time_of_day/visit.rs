@@ -23,10 +23,15 @@
 //! Nothing here is written to a record. [`VisitLight`] lies between the
 //! room's hour and the drawing of it (`crate::drawn_environment`), and ends
 //! when the owner sets the hour in the World Editor.
+//!
+//! The world behind the sign-in card is lit as a guest's visit to it (#2076),
+//! and its morning waits there for the visitor: the visit takes the light over
+//! as it is, and only then does the day run on.
 
 use bevy::prelude::*;
 use bevy_symbios_multiuser::auth::AtprotoSession;
 
+use crate::attract::ahead::BuiltAhead;
 use crate::diagnostics::event::FetchStatus;
 use crate::drawn_environment::{DrawEnvironmentSet, unix_now};
 use crate::guest::GuestVisit;
@@ -48,6 +53,10 @@ const GOOD_SUN_DEG: f32 = 4.0;
 /// land's own hour (real minutes): dusk comes after about twenty of them,
 /// inside a first session and after everything has been seen by day.
 const RUN_ON_DAY_MINUTES: f64 = 60.0;
+
+/// How far the light behind the sign-in card may run on from [`GOOD_HOUR`]
+/// before it is set back (hours): too little to be seen.
+const CARD_DRIFT: f32 = 0.05;
 
 /// How long the light takes to go over to the common hour when somebody
 /// else comes in (s).
@@ -132,11 +141,15 @@ fn follow_the_visit(
     // The first world of a session is the one the loading page fetched: what
     // the fetch found is known for that one alone.
     traveled: Option<Res<crate::state::TravelingTo>>,
+    ahead: Option<Res<BuiltAhead>>,
     peers: Query<(), With<RemotePeer>>,
     mut light: ResMut<VisitLight>,
 ) {
+    // The world the sign-in card leads to is lit as its visitor will see it.
+    let ahead = ahead.filter(|_| session.is_none());
+    let at_the_card = ahead.is_some() && guest.is_none();
     // Nobody is in a world: the backdrop behind the front door is none.
-    if guest.is_none() && session.is_none() {
+    if guest.is_none() && session.is_none() && ahead.is_none() {
         if light.chosen.is_some() {
             *light = VisitLight::default();
         }
@@ -154,16 +167,19 @@ fn follow_the_visit(
         if !record.is_changed() {
             return;
         }
+        let found = match &ahead {
+            Some(ahead) => Some(ahead.status),
+            None => outcomes.and_then(|outcomes| outcomes.room),
+        };
         let unsaved = traveled.is_none()
-            && outcomes.is_some_and(|outcomes| {
-                matches!(
-                    outcomes.room,
-                    Some(FetchStatus::NotFound | FetchStatus::NotBuiltYet)
-                )
-            });
+            && matches!(
+                found,
+                Some(FetchStatus::NotFound | FetchStatus::NotBuiltYet)
+            );
+        let guest = guest.is_some() || ahead.is_some();
         *light = VisitLight {
             chosen: Some((room.0.clone(), env.time_of_day)),
-            course: course_for(env, guest.is_some(), unsaved, now),
+            course: course_for(env, guest, unsaved, now),
         };
         return;
     }
@@ -179,6 +195,14 @@ fn follow_the_visit(
         return;
     };
     let own = super::hour_at(&time, now);
+    if at_the_card && super::hours_apart(light.hour(own, now), GOOD_HOUR) > CARD_DRIFT {
+        light.course = match course {
+            Course::Ahead(_) => Some(Course::Ahead((GOOD_HOUR - own).rem_euclid(24.0))),
+            Course::RunOn(_) => Some(Course::RunOn(now)),
+            Course::Rejoin(..) => light.course,
+        };
+        return;
+    }
     match course {
         Course::Rejoin(_, since) if now - since >= REJOIN_SECS => light.course = None,
         Course::RunOn(_) if super::hours_apart(light.hour(own, now), own) < 1.0e-3 => {
@@ -330,6 +354,38 @@ mod tests {
             .resource::<crate::drawn_environment::DrawnEnvironment>()
             .hour
             .expect("a room with a time of day")
+    }
+
+    /// The world behind the sign-in card is in a guest's light before there
+    /// is a guest (#2076), and the visit takes that light over; with neither
+    /// it is the common hour again.
+    #[test]
+    fn the_light_behind_the_card_is_the_visits() {
+        const DARK: Option<f32> = Some(23.0);
+        for (hour, day_minutes) in [(23.0, 0.0), (3.0, 120.0)] {
+            let mut app = App::new();
+            app.insert_resource(CurrentRoomDid("did:plc:host".into()))
+                .insert_resource(LiveRoomRecord(RoomRecord {
+                    environment: env(hour, day_minutes),
+                    ..default()
+                }))
+                .insert_resource(BuiltAhead::unsaved("did:plc:host"));
+            register(&mut app);
+            crate::drawn_environment::register(&mut app);
+            app.update();
+            assert!((drawn_hour(&app) - GOOD_HOUR).abs() < 0.06, "at the card");
+            app.insert_resource(GuestVisit::new(crate::guest::guest_did(7)));
+            app.update();
+            app.world_mut().remove_resource::<BuiltAhead>();
+            app.update();
+            assert!((drawn_hour(&app) - GOOD_HOUR).abs() < 0.06, "in the visit");
+            app.world_mut().remove_resource::<GuestVisit>();
+            app.update();
+            app.update();
+            if day_minutes == 0.0 {
+                assert_eq!(Some(drawn_hour(&app)), DARK);
+            }
+        }
     }
 
     /// Through the real systems: the room is drawn at mid-morning on its

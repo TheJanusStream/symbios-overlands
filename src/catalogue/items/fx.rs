@@ -128,6 +128,7 @@ impl Emitter {
             slide: None,
             swell: None,
             light: None,
+            sound: None,
         }
     }
 }
