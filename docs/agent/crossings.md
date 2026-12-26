@@ -28,10 +28,16 @@ you are in.
 - It goes to a place some 3 m before the opening, square to it, and straight in
   through its middle. **It finds no way round furniture**: walk to where
   nothing stands between you and that place first (`walk-to X Z --low` for who
-  flies). In Crow Harbour (26, 52) does for the crane, (5, 103.25) for the
-  parcel, and the barn is free along z -9.5 from x 120 on.
+  flies).
+- In Crow Harbour these legs were free on 2026-12-26, for Kairos's 3.4 m, from
+  the arrival at (70, 52): to the barn (70, 40), (70, -9.5), (120, -9.5); to
+  the airlock on from there to (132, 21.25); to the ring (70, 40), (70, 90); to
+  the parcel on from there (70, 103.25), (5, 103.25); to the crane (50, 46),
+  (26, 52). For the sky lane the way there does not matter: one rises first,
+  where one is.
 - It ends once you stand clear of the far opening, in this world or another:
-  `went_through`, with your new `position`.
+  `went_through`, with your new `position`. Where the doors of a cabin stay
+  shut behind the ride it waits for them, up to 30 s, and then says so in `why`.
 - **The airlock and the crane** (`through airlock`, `through crane`): it goes to
   the middle of the floor and waits there, up to 30 s, for the ride to begin.
   For the crane name `crane`, not `crane_dock`: it lets itself be lifted and
@@ -117,7 +123,8 @@ compass direction one goes in by. `A openings` gives the same, live.
 
 ## What nobody has tried live yet
 
-The sky lane flown; the airlock and the crane both ways by a person; two people
-in one ride; a car driven from one world into the other; a phone; the sounds by
-ear; an agent through any of them with `through`. Reeve walked through the barn
-both ways on 2026-12-26.
+The airlock and the crane both ways by a person; two people in one ride; a car
+driven from one world into the other; a phone; the sounds by ear; `through` on
+foot. On 2026-12-26 Reeve walked through the barn both ways, and Kairos went
+through all six of the hall's crossings and back with `through`, in 8 to 24
+seconds each, the sky lane in up to 52.

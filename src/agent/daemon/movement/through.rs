@@ -28,9 +28,9 @@ use crate::config::agent::{
     OPENING_LEVEL_M, OPENING_OUT_M, RIDE_BEGINS_SECS,
 };
 use crate::crossing::door::{Gate, Verdict, reach};
-use crate::crossing::frame::Reach;
+use crate::crossing::frame::{Frame, Reach};
 use crate::crossing::journey::Passage;
-use crate::crossing::{CrossedOver, Key, Opening};
+use crate::crossing::{CameOut, CrossedOver, Key, Opening};
 use crate::state::{CurrentRoomDid, LiveAvatarRecord, LocalPlayer, TravelPhase, TravelingTo};
 
 use super::super::super::control::events::MoveOutcome;
@@ -48,8 +48,8 @@ enum Leg {
     In,
     /// In the middle of a space since a time, for its ride to begin.
     Waiting { since: f64 },
-    /// In the other place, on its way clear of the opening there.
-    Out,
+    /// In the other place since a time, on its way clear of the opening there.
+    Out { since: f64 },
 }
 
 /// A way through an opening, under way.
@@ -78,7 +78,18 @@ pub(super) struct Through {
 #[derive(SystemParam)]
 pub(in super::super) struct Crossings<'w, 's> {
     crossed: Option<MessageReader<'w, 's, CrossedOver>>,
-    openings: Query<'w, 's, (&'static Opening, &'static Gate, Has<ColliderDisabled>)>,
+    #[allow(clippy::type_complexity)]
+    openings: Query<
+        'w,
+        's,
+        (
+            &'static Opening,
+            &'static Gate,
+            &'static GlobalTransform,
+            Has<ColliderDisabled>,
+        ),
+    >,
+    came_out: Option<Res<'w, CameOut>>,
     passage: Option<Res<'w, Passage>>,
     room: Option<Res<'w, CurrentRoomDid>>,
 }
@@ -89,6 +100,16 @@ impl Crossings<'_, '_> {
         self.crossed
             .as_mut()
             .map_or_else(Vec::new, |crossed| crossed.read().copied().collect())
+    }
+
+    /// The opening the body came out of last.
+    fn came_out_of(&self) -> Option<Frame> {
+        let key = self.came_out.as_ref()?.0.as_ref()?;
+        let (opening, _, at, _) = self
+            .openings
+            .iter()
+            .find(|(opening, ..)| opening.key == *key)?;
+        Frame::of(at, opening.size)
     }
 }
 
@@ -205,7 +226,7 @@ impl Through {
                 Leg::Before => "before_it",
                 Leg::In => "going_in",
                 Leg::Waiting { .. } => "waiting_for_the_ride",
-                Leg::Out => "coming_out",
+                Leg::Out { .. } => "coming_out",
             },
         })
     }
@@ -240,9 +261,21 @@ impl Through {
         self.depth * 0.5 + self.body.ahead + room
     }
 
-    /// Whether the agent, on its line, has come as far as the place before it.
-    fn is_before_it(&self, drive: Drive, position: Vec3) -> bool {
-        (self.middle.xz() - position.xz()).dot(self.into) <= self.off(drive)
+    /// Whether the agent, on its line, has come as far as the place before it,
+    /// and up to the height of one in the air.
+    fn is_before_it(&self, goal: &Goal, position: Vec3) -> bool {
+        let feet = position.y - self.body.feet;
+        let level = goal
+            .low
+            .and_then(|low| low.hold)
+            .is_none_or(|hold| feet >= hold - OPENING_LEVEL_M);
+        level && (self.middle.xz() - position.xz()).dot(self.into) <= self.off(goal.drive)
+    }
+
+    /// Whether the agent, on its way out, still has some of its body in it.
+    fn is_in_its_space(&self, position: Vec3) -> bool {
+        let gone = (position.xz() - self.middle.xz()).dot(self.into);
+        self.depth > 0.0 && gone < self.depth * 0.5 + self.body.ahead
     }
 
     /// Where the leg ends, for a body that arrives as `drive` does.
@@ -255,7 +288,9 @@ impl Through {
             // Past the line by more than it may stop short: it is crossed on
             // the way there.
             Leg::In | Leg::Waiting { .. } => middle + self.into * (within + OPENING_BEYOND_M),
-            Leg::Out => middle + self.into * (self.depth * 0.5 + self.body.ahead + OPENING_OUT_M),
+            Leg::Out { .. } => {
+                middle + self.into * (self.depth * 0.5 + self.body.ahead + OPENING_OUT_M)
+            }
         }
     }
 
@@ -274,9 +309,10 @@ impl Through {
         }
     }
 
-    /// The body came out of an opening: what it was making for lies as far
-    /// from it and on the same side as before.
-    fn carried(&mut self, goal: &mut Goal, over: &CrossedOver, now: f64) {
+    /// The body came out of an opening - in another world, of the one that
+    /// stands as `far` there. Within one world what it was making for lies as
+    /// far from it and on the same side as before.
+    fn carried(&mut self, goal: &mut Goal, over: &CrossedOver, far: Option<Frame>, now: f64) {
         let into = Quat::from_rotation_y(over.yaw) * Vec3::new(self.into.x, 0.0, self.into.y);
         self.into = into.xz();
         self.middle = over.carry(self.middle);
@@ -287,10 +323,18 @@ impl Through {
         // the ride's own.
         if self.away.is_none() || over.landed {
             self.journey = false;
-            self.leg = Leg::Out;
-            // Out of a line it is in it; in a space it keeps its place.
-            if self.depth == 0.0 {
+            self.leg = Leg::Out { since: now };
+            // Where a journey set out from is no place in this world
+            // (`CrossedOver::landed`), so nothing is carried from there: the
+            // agent took a point 49 m off for the middle of the crane's
+            // container, and flew into its side (2026-12-26).
+            if let Some(far) = far.filter(|_| over.landed) {
+                self.middle = far.floor;
+                self.depth = if far.is_space() { far.size.z } else { 0.0 };
+            } else if over.landed || self.depth == 0.0 {
+                // Out of a line it is in it.
                 self.middle = over.to;
+                self.depth = 0.0;
             }
         }
         if let Leg::Waiting { since } = &mut self.leg {
@@ -309,9 +353,10 @@ impl Through {
         now: f64,
     ) -> Option<Step> {
         for over in overs {
-            self.carried(goal, over, now);
+            self.carried(goal, over, crossings.came_out_of(), now);
         }
-        if let Some(did) = self.away.as_deref().filter(|_| self.leg != Leg::Out) {
+        let is_out = matches!(self.leg, Leg::Out { .. });
+        if let Some(did) = self.away.as_deref().filter(|_| !is_out) {
             if crossings.passage.is_some()
                 || traveling.is_some_and(|trip| {
                     trip.target_did == did && trip.phase != TravelPhase::Rebuilding
@@ -346,7 +391,7 @@ impl Through {
         let verdict = match gate {
             None => return Some(turned_away(goal, "the opening is gone")),
             Some((.., true)) => Verdict::Hidden,
-            Some((_, gate, _)) => gate.verdict,
+            Some((_, gate, ..)) => gate.verdict,
         };
         match verdict {
             Verdict::Hidden if self.depth == 0.0 => {
@@ -356,8 +401,8 @@ impl Through {
                 return Some(turned_away(goal, why.words()));
             }
             // The game asks the other side only for who is a few steps from the
-            // door (`next_region`): from further off the agent goes on.
-            Verdict::Asking if !self.is_before_it(goal.drive, position) => {
+            // door (`next_region`): from further off, or below, the agent goes on.
+            Verdict::Asking if !self.is_before_it(goal, position) => {
                 self.asked = None;
                 return None;
             }
@@ -423,8 +468,19 @@ impl Through {
                     up,
                 ))
             }
+            // The doors of a cabin open once its ride is over: it goes on till
+            // they have.
+            (Leg::Out { since }, MoveOutcome::Stuck) if self.is_in_its_space(position) => {
+                if now - since > RIDE_BEGINS_SECS {
+                    goal.why =
+                        Some("it came out, and something keeps it in the opening there".into());
+                    return Some(Step::EndOnceDown(MoveOutcome::WentThrough));
+                }
+                self.aim(goal, position, now);
+                Some(Step::Stand)
+            }
             // Clear of it, or as clear as what stands there lets it be.
-            (Leg::Out, MoveOutcome::Arrived | MoveOutcome::Stuck) => {
+            (Leg::Out { .. }, MoveOutcome::Arrived | MoveOutcome::Stuck) => {
                 Some(Step::EndOnceDown(MoveOutcome::WentThrough))
             }
             (Leg::Before, MoveOutcome::Stuck) => {
@@ -515,6 +571,24 @@ mod tests {
     const LINE: Vec3 = Vec3::new(4.8, 6.3, 0.0);
     const CABIN: Vec3 = Vec3::new(5.6, 5.0, 10.4);
 
+    /// Bob's world, which has said that its `back` is of `size` and leads to
+    /// `barn` here.
+    fn bob_has(size: Vec3) -> OverThere {
+        let back = PlacedHalf {
+            half: Half {
+                name: "back".into(),
+                to: "barn".into(),
+                ..default()
+            },
+            target_did: HERE.into(),
+            placement: 0,
+            path: Vec::new(),
+            at: [0.0; 3],
+            size: size.to_array(),
+        };
+        OverThere::told(BOB, Ok(vec![back]))
+    }
+
     impl<B: Bench> Hall<B> {
         fn new(bench: B) -> Self {
             let mut daemon = Daemon::over(bench);
@@ -523,19 +597,7 @@ mod tests {
             let mut room = crate::seeded_defaults::build_room_for_did(HERE);
             room.placements.clear();
             world.insert_resource(LiveRoomRecord(room));
-            let back = PlacedHalf {
-                half: Half {
-                    name: "back".into(),
-                    to: "barn".into(),
-                    ..default()
-                },
-                target_did: HERE.into(),
-                placement: 0,
-                path: Vec::new(),
-                at: [0.0; 3],
-                size: [3.0, 3.0, 0.0],
-            };
-            world.insert_resource(OverThere::told(BOB, Ok(vec![back])));
+            world.insert_resource(bob_has(Vec3::new(3.0, 3.0, 0.0)));
             world.init_resource::<CameOut>();
             world.init_resource::<pass::Passing>();
             world.init_resource::<Messages<CrossedOver>>();
@@ -733,39 +795,101 @@ mod tests {
         }
     }
 
-    /// From far along its line it goes on up to an opening nobody has asked
-    /// about yet, as the game asks only for who is near: live at the barn, from
-    /// 45 m off, it stood where it was and waited for an answer that nobody had
-    /// asked for (2026-12-26).
+    /// Out of a cabin in another world, whose doors open some seconds later: it
+    /// goes out along the middle of that one, and waits for them. The journey's
+    /// own `from` is no place in either world, and it took the middle from
+    /// there: live, it hung on the side of the crane's container (2026-12-26).
     #[test]
-    fn it_comes_near_before_it_waits_for_an_answer() {
-        const ASKED_FROM_M: f32 = 12.0;
-        let z = -40.0;
-        let (mut hall, near) = flying(&workshop(), |_| {}).paired(LINE);
+    fn out_of_a_ride_into_another_world_it_goes_by_the_opening_there() {
+        let mut hall = flying(&workshop(), |_| {});
         let world = hall.daemon.world();
-        world.entity_mut(near).insert(GlobalTransform::from(
-            Transform::from_xyz(0.0, 0.0, z)
-                .with_rotation(Quat::from_rotation_y(std::f32::consts::PI)),
-        ));
-        world.get_mut::<Gate>(near).expect("a gate").verdict = Verdict::Asking;
+        world.insert_resource(bob_has(CABIN));
+        let near = world
+            .spawn(opening("barn", BOB, "back", [0.0, -14.0], 180.0, CABIN))
+            .id();
         hall.go("barn").expect("it goes");
-        let mut near_for = 0.0;
-        while near_for < 3.0 {
+        while !hall.daemon.world().contains_resource::<Passage>() {
             assert!(
                 hall.daemon.now < 40.0,
                 "at {}",
                 hall.daemon.bench.position()
             );
             hall.frame();
-            if hall.daemon.bench.position().z - z <= ASKED_FROM_M {
-                near_for += 1.0 / 30.0;
-            }
         }
-        let left = hall.daemon.bench.position().z - z;
-        assert!(left > 2.0, "it stands before it, {left} m off");
+        for _ in 0..30 {
+            hall.frame();
+        }
+        let at = hall.daemon.bench.position();
+        // It stands 0.4 m beside the middle of the one there.
+        let middle = Vec2::new(at.x + 0.4, at.z - 0.5);
+        let door = Vec3::new(middle.x, 2.0, middle.y - CABIN.z * 0.5 - 0.2);
+        hall.daemon
+            .bench
+            .block(Transform::from_translation(door), Vec3::new(3.0, 2.0, 0.1));
         let world = hall.daemon.world();
-        world.get_mut::<Gate>(near).expect("a gate").verdict = Verdict::Open;
-        stands_out_there(hall.ends(20.0), "asked when near", 2.5..=5.0);
+        let door = world
+            .query::<(Entity, &Transform)>()
+            .iter(world)
+            .find(|(_, at)| at.translation == door)
+            .expect("a door")
+            .0;
+        world.despawn(near);
+        let mut there = world.spawn(opening("back", BOB, "", middle.to_array(), 0.0, CABIN));
+        let key = (7, Vec::new());
+        there.get_mut::<Opening>().expect("an opening").key = key.clone();
+        world.insert_resource(CameOut(Some(key)));
+        world.remove_resource::<Passage>();
+        world.insert_resource(CurrentRoomDid(BOB.into()));
+        world.write_message(CrossedOver {
+            from: at + Vec3::new(30.0, 0.0, 40.0),
+            to: at,
+            yaw: 0.0,
+            landed: true,
+        });
+        for _ in 0..300 {
+            hall.frame();
+        }
+        assert!(hall.daemon.endings().is_empty(), "it waits for the door");
+        hall.daemon.world().despawn(door);
+        let (outcome, why, stands) = hall.ends(30.0);
+        assert_eq!(outcome, MoveOutcome::WentThrough, "{why:?}");
+        assert!(why.is_none());
+        let (aside, gone) = ((stands.x - middle.x).abs(), middle.y - stands.z);
+        assert!(aside < 0.3, "{aside} m beside its middle");
+        assert!((8.0..=10.0).contains(&gone), "clear of it: {gone} m");
+    }
+
+    /// From far along its line, or from under it, it goes on up to an opening
+    /// nobody has asked about yet, as the game asks only for who is near: live,
+    /// 45 m before the barn and 26 m under the sky lane, it stood where it was
+    /// and waited for an answer that nobody had asked for (2026-12-26).
+    #[test]
+    fn it_comes_near_before_it_waits_for_an_answer() {
+        const ASKED_FROM_M: f32 = 12.0;
+        for stands in [Vec3::new(0.0, 0.0, -40.0), Vec3::new(0.0, 26.0, -5.0)] {
+            let (mut hall, near) = flying(&workshop(), |_| {}).paired(LINE);
+            let world = hall.daemon.world();
+            world.entity_mut(near).insert(GlobalTransform::from(
+                Transform::from_translation(stands)
+                    .with_rotation(Quat::from_rotation_y(std::f32::consts::PI)),
+            ));
+            world.get_mut::<Gate>(near).expect("a gate").verdict = Verdict::Asking;
+            hall.go("barn").expect("it goes");
+            let mut near_for = 0.0;
+            while near_for < 3.0 {
+                let at = hall.daemon.bench.position();
+                assert!(hall.daemon.now < 40.0, "at {at}");
+                hall.frame();
+                if at.distance(stands) <= ASKED_FROM_M {
+                    near_for += 1.0 / 30.0;
+                }
+            }
+            let left = hall.daemon.bench.position().z - stands.z;
+            assert!(left > 2.0, "it stands before it, {left} m off");
+            let world = hall.daemon.world();
+            world.get_mut::<Gate>(near).expect("a gate").verdict = Verdict::Open;
+            stands_out_there(hall.ends(30.0), "asked when near", 2.5..=5.0);
+        }
     }
 
     /// The other side does not answer, somebody shuts it, a crate stands
