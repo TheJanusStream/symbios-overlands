@@ -777,6 +777,13 @@ main eave cut) is quicker and better by hand.
   everyone. Keep a building's core until everything that saves the world
   runs #1506; the old way is a primitive core with the grammar's skins 1 cm
   proud of it (a walk into a cot stopped 0.28 m from its wall).
+- **An inside is an inside only where it is solid.** The player's camera comes
+  in under a roof (#2109) when something solid is overhead within 30 m and
+  stands in at least 7 of 8 ways round, felt from the body's middle at 25
+  degrees up. So make the roof and the walls solid, and no rule has to hide a
+  roof for whoever is under it. A wall nobody sees stands where the drawn one
+  does, slanting where that slants: the lens keeps off what is solid, and an
+  upright slab behind a round lining lets it slip out through the lining.
 - **Two passes over one face.** `Comp(Faces)` hands each face out once; for a
   second pass (a step under each door, the skins under the frame), split a
   zero-height row off a band (`Split(Y) { ~1: Plinth | 0.001: StepRow }`),

@@ -208,6 +208,12 @@ impl Walker {
         self.dir
     }
 
+    /// The body's root with its [`Drive`], its pace, and the clock's second it
+    /// sets off at, for `--walk-path` (`super::game_camera`).
+    pub(super) fn errand(&self) -> (Entity, f32, f32) {
+        (self.root, self.pace, self.start)
+    }
+
     /// Whether this is the body `--focus walker` follows.
     pub(super) fn is_lead(&self) -> bool {
         self.lead

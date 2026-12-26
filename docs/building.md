@@ -718,7 +718,14 @@ back, so three seeds read as friends walking together (#1352).
 line (#1746) - 90 strafes it to its right, `--walker-face=-90` to its left,
 180 backs it up - as a player in first person is turned by where they look
 while A, D or S carries them; the rig reads the travel against the facing
-as the game does. They are
+as the game does. `--walk-path "x,z x,z @2 !x,z"` (#2109) leads the first
+walker along points instead, on whatever is solid under it: `@2` stands for two
+seconds, `!x,z` sets it down there, and a way that begins with a minus sign
+needs `--walk-path="..."`. With it `--game-camera inside` films the walk
+through the game's own camera behind the walker, coming in under a roof, and
+`outside` with that switched off; `--game-camera-turns` is how many seconds the
+camera takes to turn after the walk (0 never turns it), and `--game-camera-log
+FILE` writes a line of numbers a step. The walkers are
 driven by the same `Drive` / `AvatarDriver` pair the game hangs a local
 player on, on the real heightmap, and they start walking `--walker-lead`
 seconds (default 1.5) before the first captured frame so a clip opens

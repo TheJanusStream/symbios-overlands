@@ -22,6 +22,10 @@
 //! much as a bat or a glider lying as a beast does. A person's orbit is the
 //! chassis origin at the rest radius, as it always was.
 //!
+//! Under a roof the camera comes inside with the body (`under_a_roof`, #2109):
+//! near enough that nothing solid stands between them, and back to the
+//! player's own distance outside. Under the open sky only the ground moves it.
+//!
 //! A body in flight (#1861) is followed as a vehicle is - the orbit turns with
 //! its heading, a chase framing - and its focus height is damped, so a
 //! wingbeat's bob is not the camera's; down again from a landing, the focus
@@ -81,12 +85,17 @@ use crate::state::{AppState, LocalPlayer};
 use crate::terrain::FinishedHeightMap;
 
 mod first_person;
+mod under_a_roof;
 
 pub(crate) use first_person::register_render_layer_propagation;
 pub use first_person::{CameraView, FirstPerson, OrbitHold};
 // The render tool's `--first-person` (#1745), which is native only.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use first_person::{EyeMount, rest_eye_line};
+// What a roof does with the camera (#2109), for the agent's picture and the
+// render tool, both native only.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use under_a_roof::{Sight, Solids, UnderARoof, head_and_rise};
 
 pub struct CameraPlugin;
 
@@ -103,6 +112,7 @@ impl Plugin for CameraPlugin {
             .init_resource::<FirstPerson>()
             .init_resource::<OrbitHold>()
             .init_resource::<BeastFraming>()
+            .init_resource::<under_a_roof::UnderARoof>()
             // What turns a first-person view to a landing (#1750); the player
             // plugin writes it, and registers it too.
             .add_message::<crate::player::FacingSet>()
@@ -152,6 +162,16 @@ impl Plugin for CameraPlugin {
                             in_state(AppState::InGame)
                                 .or_else(resource_exists::<crate::attract::ahead::BuiltAhead>),
                         ),
+                    // Under a roof the camera stands inside (#2109): instead
+                    // of where the orbit and the ground have it, and before
+                    // the eyes, whose way in and out starts from there.
+                    under_a_roof::come_in_under_a_roof
+                        .after(clamp_camera_to_terrain)
+                        .after(stand_orthographic_camera)
+                        .before(first_person::place_first_person_camera)
+                        .before(bevy::transform::TransformSystems::Propagate)
+                        .before(bevy::camera::CameraUpdateSystems)
+                        .run_if(in_state(AppState::InGame)),
                     // Last on the camera: the eyes replace the orbit's pose,
                     // its terrain clamp and its orthographic stand-off with
                     // it, before propagation and the frustum read it (#1745).
@@ -485,7 +505,8 @@ fn clamp_camera_to_terrain(
 /// the ground-avoidance the player chose: slid in along its focus ray until
 /// it clears the terrain, or left where it is. The one rule for the player's
 /// camera and for any view that has to stand where the player's would - the
-/// agent's third-person snapshot (#1420).
+/// agent's third-person snapshot (#1420). Under the open sky, that is: indoors
+/// a roof decides instead (`under_a_roof`, #2109), and the snapshot asks it too.
 ///
 /// `beast_eyes` is how high over its feet a four-legged beast's or a winged
 /// body's eyes stand, and None for every other body ([`BeastFraming::eyes_of`]).

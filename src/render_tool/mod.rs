@@ -136,6 +136,7 @@ mod driver;
 mod editor;
 mod figure;
 mod floating;
+mod game_camera;
 mod heard_wav;
 // The floating report's class a for one generator, lent to the catalogue's
 // overhaul guard and census (#1575) and to the street buildings' check
@@ -833,6 +834,27 @@ struct WalkerArgs {
     /// origin). The body keeps walking along the line through both points.
     #[arg(long)]
     walk_to: Option<String>,
+    /// With `--walker`: the lead walks this way instead of a line: points
+    /// `x,z` one after the other, `@2` to stand for two seconds, `!x,z` to be
+    /// set down somewhere else, separated by spaces. It stands on whatever is
+    /// solid under it, floors and steps too.
+    #[arg(long, value_name = "WAY", requires = "world")]
+    walk_path: Option<String>,
+    /// With `--walk-path`: film it through the game's own camera, behind the
+    /// lead at the orbit's rest: `inside`, as the game has it, coming in under
+    /// a roof (#2109), or `outside`, with that switched off.
+    #[arg(long, value_name = "inside|outside", requires = "walk_path")]
+    game_camera: Option<String>,
+    /// With `--game-camera`: how long (s) the camera takes to turn after the
+    /// walk, as a player turns it with the mouse; 0 never turns it, as a
+    /// player who does not.
+    #[arg(long, default_value_t = 0.6)]
+    game_camera_turns: f32,
+    /// With `--game-camera`: write every step to this file as CSV - where the
+    /// body and the camera are, whether it is inside, how many of the eight
+    /// ways round it are shut, and how far off the camera stands.
+    #[arg(long, value_name = "FILE")]
+    game_camera_log: Option<std::path::PathBuf>,
     /// With `--walker`: catalogue wearables to dress the seeded bodies in, a
     /// comma-separated list of slugs (each must have a `wear_socket`).
     #[arg(long)]
@@ -1974,6 +1996,17 @@ pub fn run() {
         if walks && !app.is_plugin_added::<avian3d::prelude::PhysicsSchedulePlugin>() {
             app.add_plugins(crate::player::GamePhysics);
         }
+        if let Some(way) = args.walk.walk_path.as_deref() {
+            app.insert_resource(
+                game_camera::GameCamera::new(
+                    way,
+                    args.walk.game_camera.as_deref(),
+                    args.walk.game_camera_turns,
+                    args.walk.game_camera_log.as_deref(),
+                )
+                .unwrap_or_else(|e| panic!("{e}")),
+            );
+        }
     }
     // Rigged bodies for `--wear` (#1088), `--walker` and `--rigged` (#1482): the engine's
     // spawn/pose/drive plugin (stateless, no game dependencies) and the
@@ -2056,7 +2089,12 @@ pub fn run() {
         // the avatar plugin poses the body for this frame.
         .add_systems(
             Update,
-            (world::step_walkers, drive)
+            (
+                world::step_walkers,
+                game_camera::walk.run_if(resource_exists::<game_camera::GameCamera>),
+                drive,
+                game_camera::look.run_if(resource_exists::<game_camera::GameCamera>),
+            )
                 .chain()
                 .before(AvatarSystems::Animate),
         )

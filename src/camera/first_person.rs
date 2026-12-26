@@ -92,6 +92,7 @@ use bevy_panorbit_camera::PanOrbitCamera;
 use bevy_symbios_avatar::{AvatarBody, AvatarPose};
 use symbios_avatar::rig::Landmark;
 
+use super::under_a_roof::UnderARoof;
 use super::{BeastFraming, IsWorldCamera, WorldCamera, clear_of_terrain};
 use crate::config::camera as cfg;
 use crate::interaction::locomotion::{locomotion_reach, locomotion_total_height};
@@ -728,7 +729,7 @@ fn ease_drift(eased: Option<Vec3>, drift: Vec3, dt: f32) -> Vec3 {
 
 /// The orbit camera's own pose at `yaw`, `pitch` and `radius` round `focus`:
 /// `bevy_panorbit_camera`'s `update_orbit_transform`, perspective.
-fn orbit_pose(yaw: f32, pitch: f32, radius: f32, focus: Vec3) -> Transform {
+pub(super) fn orbit_pose(yaw: f32, pitch: f32, radius: f32, focus: Vec3) -> Transform {
     let rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(-pitch);
     Transform {
         translation: focus + rotation * Vec3::new(0.0, 0.0, radius),
@@ -1023,6 +1024,7 @@ pub(super) fn place_first_person_camera(
     heightmap: Option<Res<FinishedHeightMap>>,
     record: Option<Res<LiveAvatarRecord>>,
     beast: Option<Res<BeastFraming>>,
+    roof: Option<Res<UnderARoof>>,
     mut first_person: ResMut<FirstPerson>,
     players: Query<
         (Entity, &Transform, Has<VehicleChassis>),
@@ -1060,7 +1062,12 @@ pub(super) fn place_first_person_camera(
     let player = players.single().ok();
     let eased = blend * blend * (3.0 - 2.0 * blend);
     let hide_on = player
-        .filter(|_| eased >= cfg::FIRST_PERSON_HIDE_AT)
+        .filter(|_| {
+            // Or a room so narrow that the orbit's camera is in the head
+            // (#2109).
+            eased >= cfg::FIRST_PERSON_HIDE_AT
+                || roof.as_deref().is_some_and(UnderARoof::hides_body)
+        })
         .map(|(chassis, ..)| chassis);
     if first_person.hidden != hide_on {
         if let Some(shown) = first_person.hidden {
@@ -1176,6 +1183,9 @@ pub(super) fn place_first_person_camera(
                 hm,
                 BeastFraming::eyes_of(beast.as_deref()),
             );
+        }
+        if let Some(at) = roof.as_deref().and_then(UnderARoof::stands) {
+            around.translation = at;
         }
         if eased <= 0.0 {
             around

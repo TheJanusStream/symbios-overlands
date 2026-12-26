@@ -751,6 +751,10 @@ pub struct LocalSettings {
     /// Headroom the ground avoidance keeps between the camera and the
     /// terrain surface, in metres (#872).
     pub camera_ground_clearance_m: f32,
+    /// Under a roof the orbit camera stands inside with the body (#2109). On
+    /// by default - old prefs files get it through the struct-level
+    /// `serde(default)`. Read by `camera::under_a_roof`.
+    pub camera_comes_inside: bool,
     /// Draw the world through an orthographic camera instead of a
     /// perspective one (#1603): nothing shrinks with distance, as in a map
     /// or an isometric game. Off by default; old prefs files default off
@@ -934,6 +938,7 @@ impl Default for LocalSettings {
             theme: crate::ui::theme::UserTheme::Dark,
             camera_ground_avoidance: crate::camera::CameraGroundAvoidance::default(),
             camera_ground_clearance_m: crate::config::camera::TERRAIN_CLEARANCE,
+            camera_comes_inside: true,
             orthographic_camera: false,
             zoom_into_first_person: true,
             first_person_mouse_look: false,

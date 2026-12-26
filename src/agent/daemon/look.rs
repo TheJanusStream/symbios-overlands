@@ -38,6 +38,7 @@ use std::time::Instant;
 use bevy::anti_alias::fxaa::Fxaa;
 use bevy::camera::RenderTarget;
 use bevy::core_pipeline::prepass::DepthPrepass;
+use bevy::ecs::system::SystemState;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
@@ -46,7 +47,10 @@ use bevy_panorbit_camera::PanOrbitCamera;
 use bevy_symbios_multiuser::auth::AtprotoSession;
 use serde_json::{Value, json};
 
-use crate::camera::{BeastFraming, EyeMount, IsWorldCamera, clear_of_terrain};
+use crate::camera::{
+    BeastFraming, EyeMount, IsWorldCamera, Sight, Solids, UnderARoof, clear_of_terrain,
+    head_and_rise,
+};
 use crate::config::agent::{
     HOME_DIR, LOOK_ANSWER_TIMEOUT, LOOK_SIZE, LOOK_WARMUP_FRAMES, LOOKS_DIR, LOOKS_KEPT,
 };
@@ -231,7 +235,35 @@ fn play_view(world: &mut World, dir: Vec2) -> Result<Transform, String> {
             BeastFraming::eyes_of(world.get_resource::<BeastFraming>()),
         );
     }
+    if let Some(inside) = under_a_roof(world, focus, radius, &pose) {
+        pose.translation = inside;
+    }
     Ok(pose)
+}
+
+/// Where the player's camera would stand in the room the agent is in, looking
+/// as `pose` does (#2109); `None` where no roof is over it.
+fn under_a_roof(world: &mut World, focus: Vec3, radius: f32, pose: &Transform) -> Option<Vec3> {
+    let roof = world
+        .get_resource::<UnderARoof>()
+        .filter(|roof| roof.inside())?
+        .clone();
+    let (head, rise) = head_and_rise(
+        world
+            .get_resource::<LiveAvatarRecord>()
+            .map(|record| &record.0.locomotion),
+        BeastFraming::eyes_of(world.get_resource::<BeastFraming>()).is_some(),
+    );
+    let sight = Sight {
+        focus,
+        back: pose.back(),
+        chosen: radius,
+        open_air: radius,
+        head,
+        rise,
+    };
+    let mut state = SystemState::<Solids>::new(world);
+    roof.for_a_picture(&sight, &state.get(world).ok()?)
 }
 
 /// The orbit camera's pose - `bevy_panorbit_camera`'s own construction: yaw

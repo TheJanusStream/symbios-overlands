@@ -921,7 +921,9 @@ generation cores shared with the wasm Web Worker.
 - [`src/camera.rs`](../src/camera.rs), [`src/avatar.rs`](../src/avatar.rs),
   [`src/social.rs`](../src/social.rs) - the third-person orbit camera + distance
   fog (and, in [`src/camera/first_person.rs`](../src/camera/first_person.rs),
-  the first-person view the same camera zooms or V-switches into, #1745),
+  the first-person view the same camera zooms or V-switches into, #1745, and,
+  in [`src/camera/under_a_roof.rs`](../src/camera/under_a_roof.rs), the rule
+  by which it comes inside with a body under a roof, #2109),
   the peer profile-picture cache that backs the chat / People panel icons,
   and the ATProto social graph: the mutual-follow resonance tagger for peers in
   the room, plus the TTL-cached mutuals enumeration service (paginated

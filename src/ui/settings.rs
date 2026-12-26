@@ -236,6 +236,16 @@ pub fn settings_ui(
                             .changed();
                     });
                 }
+                // #2109: beside the ground's own rule, and apart from it.
+                dirty |= ui
+                    .checkbox(&mut s.camera_comes_inside, "Come inside with me")
+                    .on_hover_text(
+                        "In a house or a cave the camera comes in with you, so you \
+                         see where you are. Outside it goes back to the distance \
+                         you had. Switched off, it stays outside and looks at the \
+                         roof.",
+                    )
+                    .changed();
 
                 ui.add_space(8.0);
                 ui.separator();

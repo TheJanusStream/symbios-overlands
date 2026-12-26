@@ -1023,6 +1023,85 @@ pub(crate) mod camera {
     pub const TERRAIN_CLAMP_SAMPLES: u32 = 16;
     /// Shortest focus→camera distance the terrain clamp may shrink to (m).
     pub const TERRAIN_CLAMP_MIN_DIST: f32 = 1.0;
+
+    /// How far over a body something solid is a roof (#2109, m). In a hall
+    /// higher than this the camera has room as under the open sky.
+    pub const ROOF_OVER_M: f32 = 30.0;
+    /// How steeply up the ways round a body are felt from its middle (rad, 25
+    /// degrees): about as steeply as the orbit looks down on it at rest
+    /// ([`ORBIT_PITCH`]), so a way that is shut is one no camera sees it from.
+    /// From its middle and not its head: under a canopy on posts, a bus stop or
+    /// a market hall, a camera outside loses the head and still sees the rest.
+    pub const ROOF_LOOK_UP: f32 = 0.436;
+    /// How far along them (m): twice the orbit's rest. In Kairos's hall of
+    /// 180 m a wall shuts a way for whoever stands beside it, and not from the
+    /// other side of the hall.
+    pub const ROOF_LOOK_M: f32 = 25.0;
+    /// Of the eight ways, how many are shut for a body to be inside ...
+    pub const ROOF_WAYS_IN: usize = 7;
+    /// ... and how few, with the roof still over it, before it is out again.
+    /// Between the two it stays what it was: the way out through the panes of a
+    /// church or the mouth of a barn is open from the middle of the room.
+    pub const ROOF_WAYS_OUT: usize = 2;
+    /// How long (s) it must have been inside for the camera to come in: at a
+    /// walk about a step under the roof.
+    pub const ROOF_IN_AFTER_S: f32 = 0.25;
+    /// How long (s) it must have been out for the camera to follow ...
+    pub const ROOF_OUT_AFTER_S: f32 = 0.25;
+    /// ... and how long where only the roof is missing and at least so many
+    /// ways are still shut: a skylight, or the gap between two halves of a
+    /// roof, is walked past in less, and a walled yard is not.
+    pub const ROOF_HOLE_AFTER_S: f32 = 1.0;
+    pub const ROOF_HOLE_WAYS: usize = 5;
+    /// How many of the nine rays are cast in a second: one a frame at 60.
+    pub const ROOF_FEELS_HZ: f32 = 60.0;
+    /// The ball swept from the body toward the camera (m). The near plane's
+    /// corners lie 0.13 m from the lens, and 0.17 on a very wide screen; and
+    /// a person is 0.3 m from their middle to the wall they lean on.
+    pub const ROOF_LENS_BALL_M: f32 = 0.25;
+    /// Of what room there is behind it past this (m) ...
+    pub const ROOF_SPARES_FROM_M: f32 = 1.0;
+    /// ... the camera leaves this share free: what is drawn on a wall, the
+    /// round lining of a burrow or the beams of a house, often stands further
+    /// into the room than what is solid of it.
+    pub const ROOF_SPARES: f32 = 0.25;
+    /// How fast the camera comes in past a limit that leaps (1/s): nine
+    /// tenths of the way in about 0.2 s.
+    pub const ROOF_IN_RATE: f32 = 18.0;
+    /// How fast it goes out again (1/s): nine tenths of the way in about
+    /// 1.5 s.
+    pub const ROOF_OUT_RATE: f32 = 2.5;
+    /// How long (s) nothing must have held the camera before it goes out
+    /// while still inside: a window or the gap between two posts is past by
+    /// then.
+    pub const ROOF_HOLD_S: f32 = 0.6;
+    /// A limit nearing no faster than this (m/s) slides, and the camera goes
+    /// with it; a faster one has leapt, and is eased toward.
+    pub const ROOF_SLIDES_M_S: f32 = 15.0;
+    /// The nearest the camera comes to the eyes (m).
+    pub const ROOF_NEAREST_M: f32 = 0.05;
+    /// Two distances this near are one (m).
+    pub const ROOF_THERE_M: f32 = 0.02;
+    /// From this near (m) the view begins to rise from a person's middle to
+    /// their eyes ...
+    pub const ROOF_RISES_FROM_M: f32 = 4.0;
+    /// ... and is there at this.
+    pub const ROOF_RISEN_AT_M: f32 = 1.6;
+    /// How far off a person's outline the camera still sees nothing but the
+    /// back of their head (m), and leaves them out of the picture.
+    pub const ROOF_HEAD_M: f32 = 0.4;
+    /// How much further out it has to be before it shows them again (m).
+    pub const ROOF_SHOWS_M: f32 = 0.25;
+    /// How far from the door a body that came out has left the house behind
+    /// (m): the orbit's rest.
+    pub const ROOF_LEFT_BEHIND_M: f32 = ORBIT_RADIUS;
+    /// A focus that moves further than this in one frame (m), and faster than
+    /// anything flies (m/s), was set down somewhere else.
+    pub const ROOF_JUMP_M: f32 = 3.0;
+    pub const ROOF_JUMP_M_S: f32 = 100.0;
+    /// How long (s) after that the camera is simply where it belongs, with
+    /// nothing to ease from.
+    pub const ROOF_ARRIVES_S: f32 = 0.5;
     /// Freeze vehicle-yaw inheritance while `|forward.y|` exceeds this
     /// (#853): heading is undefined near-vertical, and Euler extraction
     /// there whipped the camera π mid-loop.
