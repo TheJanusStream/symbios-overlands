@@ -107,7 +107,8 @@ pub fn tick_particles(
     {
         particle.age += dt;
         if particle.age >= particle.lifetime {
-            commands.entity(entity).despawn();
+            // A world being left is swept in the same frame, its sparks with it.
+            commands.entity(entity).try_despawn();
             if let Ok(mut state) = emitters.get_mut(particle.emitter) {
                 state.alive_count = state.alive_count.saturating_sub(1);
             }

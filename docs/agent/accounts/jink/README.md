@@ -327,6 +327,9 @@ Three spots on the brow were compared in session 893
 
 ### Budget
 
+On 2026-12-26, with the ring of fire to Crow Harbour: 892,342 of 921,600 bytes
+go to a visitor in one piece, 29,258 left.
+
 After session 1995 (the save of 2026-12-03 22:49, seq 1344), read with the
 build of HEAD 459ab5bd: 992,758 triangles and 2,637 parts. The High Jinks
 Run added 828 triangles and 18 parts: each arch is 3 parts and 36
@@ -411,6 +414,16 @@ against the record before applying it. `b/circuit.py` rewrites
 lines (the placements are 21-28).
 
 ## History
+
+### 2026-12-26: live session 49, #2099, the ring of fire to Crow Harbour
+
+Built offline, put up whole and saved at 12:31 (seq 3) under the standing leave.
+At (2, -60) a burning hoop 10 m across with a blue steel ramp on each side, three
+ribs of the harbour hall behind it and dark smoke over it: whoever jumps through
+lands in Kairos's hall, and the other way round. It lies off the Jump Line, the
+Circuit and the Pit. The old ring over the Big One is untouched. Where the halves
+stand and what to leave alone: [../../crossings.md](../../crossings.md). Nobody has
+driven through it live yet.
 
 ### 2026-12-23: live session 41, #2048, the redraw
 

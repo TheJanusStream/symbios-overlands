@@ -302,6 +302,14 @@ pub struct LinkNarration {
     expected_teardown: bool,
 }
 
+impl LinkNarration {
+    /// The line is about to be closed by us: the drop that follows is swept
+    /// and not told.
+    pub(super) fn expect_teardown(&mut self) {
+        self.expected_teardown = true;
+    }
+}
+
 /// May the link be tracked in this app state?
 ///
 /// A named function rather than an inline `in_state(..).or(in_state(..))` so

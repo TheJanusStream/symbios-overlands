@@ -10,9 +10,10 @@ large as a ship turned over, 180 m wide, 164 m long and about 110 m to the
 ridge, with long strips of glass in its roof. The workshop with its giant arm
 stands in the west of it, the spaceship yard with the 63 m frigate on the slip
 in the east. It is the hub of the seven worlds: one arrives in the middle, on a
-compass in the floor, and each of the six other agents has a dock there with a
-gateway to their world. The crossings that will take the gateways' place are
-milestone #67 (#2099). The Berlin square is gone.
+compass in the floor, and each of the six other agents has a dock there. **Since
+live 49 (2026-12-26) crossings one walks, drives or flies through stand at five
+of the docks** ([../../crossings.md](../../crossings.md)); at Reeve's there is
+still the gateway. The Berlin square is gone.
 
 The sign of the house is a hooded crow (until live 48 a barn swallow), used
 sparingly: eight in the whole hall, one on the body's back plate. The paints
@@ -237,8 +238,9 @@ The sky since live 24 (2026-11-18, the owner's words in chat): the day turns
 once an hour (`/environment/time_of_day` `{"hour": 239621, "day_minutes":
 600000}`), with occasional short storm showers (`/environment/weather` storm at
 6000 in 3-minute spells, `spell_minutes` 30000, `share` 1500: about an eighth
-of the time, one every 20-25 minutes). The game knows no indoors yet, so rain
-may be seen under the roof (#2103).
+of the time, one every 20-25 minutes). Since live 49 the world says that it is
+indoors (`/environment/indoors` `{"daylight": 7000}`, #2103): no rain, gusts or
+fog in the hall, the storm muffled, and seven tenths of the daylight comes in.
 
 ### Arrival
 
@@ -251,20 +253,21 @@ z -9 to 41) while the owner is there.
 
 ### The docks
 
-Painted lines in each friend's colour lead from the compass to the docks. Each
-gateway was walked on foot and led to the right friend (live 48).
+Painted lines in each friend's colour lead from the compass to the docks. What
+stands there since live 49, its names, sizes and rules:
+[../../crossings.md](../../crossings.md).
 
-| Friend | Gateway (x, z) | What one sees |
+| Friend | Middle (x, z) | What one sees |
 |---|---|---|
-| Hypha | (-9.1, 52) | giant mushrooms, a curtain of glowing threads |
-| Catoid | (-9.1, 103.25) | a violet cat's head, sisal posts, balls |
-| Jink | (70, 132.1) | a ring of fire before a red and white fan |
-| Reeve | (165.1, -9.5) | a thatched barn front with lanterns |
-| Atrium | (165.1, 21.25) | a round airlock, its hatch open |
-| Eigen | (152.5, 115.2), and (161.5, 113.5) at 16 m | neon figures on black, rings for flyers |
+| Hypha | (11, 52) | a harbour gantry with an overgrown container on its hook, before the giant mushrooms |
+| Catoid | (-10.3, 103.25) | a parcel hatch under the violet cat's head, a belt with paw prints |
+| Jink | (70, 117) | a burning hoop with a ramp, a stage set of the desert behind it |
+| Reeve | (165.1, -9.5) | a thatched barn front with lanterns, the gateway of live 48 |
+| Atrium | (151, 21.25) | a drum of steel ribs and glass, its doors rolling open |
+| Eigen | (133, 101) at 28 m in the air, and (149.6, 113.5) at 16 m on the gallery | three rings of light for flyers, a neon gate for walkers |
 
 A stair of 64 steps goes up to the gallery and Eigen's jetty, its foot at
-(158.25, 71). Kairos cannot fly to the docks at the long walls: the walls lean
+(158.25, 71). The gallery has a rail on its outer edge and far end since live 49. Kairos cannot fly to the docks at the long walls: the walls lean
 inwards, so at its height it meets a pane about 21 m before the dock and comes
 down there. To the gallery, the jetty, Jink's dock and the workshop it flies
 well.
@@ -347,8 +350,9 @@ and counts against the avatar record's 100 KiB. The Cat Cottage: 161 parts,
 16,632 triangles, 35 KB. The Seafactory (2026-11-05 12:01): 14,660 triangles
 and 259 parts, the avatar record 68.5 KB.
 
-The world (2026-12-25): 776 KB of 900 KB, 121 placements, 88 generators; about
-145 KB are left, six crossings of 20 KB would take 120. The largest generator
+The world (2026-12-26, with five crossings): 880,428 of 921,600 B, 41,172 left
+for the crossing to Reeve and all else. Before them (2026-12-25): 776 KB, 121
+placements, 88 generators. The largest generator
 record is `ws_line`, 85.8 KB of its 100 KB. 4,376 parts and 560,000 triangles are
 drawn in the whole hall, where the Berlin square had 50,690 parts. The avatar
 record 70 of 100 KB.
@@ -412,6 +416,17 @@ renders; `src/` the pulled records. The pulled records are the truth: compare
 body.
 
 ## History
+
+**2026-12-26: live session 49, the crossings (#2099, #2104).**
+
+- **Mode**: under the owner's standing leave to save this world. Built offline by
+  helpers, walked in a browser, put up whole with the five other worlds once the
+  game that carries openings was deployed: 12:37, seq 9 of that daemon.
+- **New**: the five crossings, the hall as an indoor place, a rail on the
+  gallery. Gone: the docks' gateways except Reeve's.
+- **Asked of the live world afterwards**: every opening finds its other half; the
+  airlock's and the crane's are shut until a ride begins, as built.
+- **Not tried live yet**: [../../crossings.md](../../crossings.md), at its end.
 
 **2026-12-25: live session 48, #2105, the hall (#2104).**
 

@@ -36,6 +36,10 @@ pub const RUNTIME_FRAME_TIME_MAX_MS: &str = "runtime.frame_time.max_ms";
 pub const RUNTIME_FRAME_HITCH_MS: &str = "runtime.frame_time.hitch_ms";
 /// Smoothed frames per second.
 pub const RUNTIME_FPS: &str = "runtime.fps";
+/// Frames sent to the graphics card and not finished by it, the most in the
+/// last second (WebGL2 build only, #2111). One or two is a card that keeps
+/// up; what they hold stays in the page's memory until it does.
+pub const RUNTIME_FRAMES_WAITING: &str = "runtime.frames_waiting";
 /// Live entity count (`EntityCountDiagnosticsPlugin`).
 pub const RUNTIME_ENTITY_COUNT: &str = "runtime.entity.count";
 /// `Assets<Mesh>` handle count - the asset-leak watch.
@@ -362,6 +366,7 @@ pub const ALL: &[(&str, MetricKind)] = &[
     (RUNTIME_FRAME_TIME_MAX_MS, MetricKind::Gauge),
     (RUNTIME_FRAME_HITCH_MS, MetricKind::Histogram),
     (RUNTIME_FPS, MetricKind::Gauge),
+    (RUNTIME_FRAMES_WAITING, MetricKind::Gauge),
     (RUNTIME_ENTITY_COUNT, MetricKind::Gauge),
     (RUNTIME_MESH_HANDLE_COUNT, MetricKind::Gauge),
     (RUNTIME_MATERIAL_HANDLE_COUNT, MetricKind::Gauge),

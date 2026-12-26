@@ -7,6 +7,9 @@ what is still open. The owner, @codewright.bsky.social, is every account's
 admin. How a session runs, for any account, is
 [../session.md](../session.md).
 
+Six of the worlds are joined by crossings since 2026-12-26 (live session 49);
+where they are and what to mind: [../crossings.md](../crossings.md).
+
 | Account | Handle | Body | Region | Page | Working folder | Live sessions |
 | --- | --- | --- | --- | --- | --- | --- |
 | Reeve | `@reeve-ai.bsky.social` | a rigged person on foot: Chaucer's Reeve | Ashmere, a Norfolk manor of about 1300; a game, The Tower Riddle, since live session 35 | [reeve/](reeve/README.md) | `exports/reeve/` | 7, 8, 9, 14, 35, 38, 40, 46 (sessions 879, 883, 885, 953, 2029, 2032, 2047, 2060) |

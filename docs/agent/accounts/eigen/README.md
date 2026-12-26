@@ -265,6 +265,9 @@ softened before being offered. The city sound followed (Life and sound).
 
 ### Budget
 
+On 2026-12-26, with the sky lane: 905,041 of 921,600 bytes go to a visitor in one
+piece, 16,559 left.
+
 After session 956 (the save of 13:36 on 2026-10-21, `--triangle-report`
 on `src/room.json`): 5,911 parts and 888,577 triangles (ground 522,242,
 placements 340,474, streets 25,861); the saved record 525 KB, 57% of the
@@ -335,6 +338,15 @@ records in `src/` are the truth, not the builders.
 | `b/trial_roads.py` | an offline road-network trial on a copy of a record (`half=`, `cx=`, `cz=`, `seed=`, `style=`, `theme=`, `density=`, `bias=`, `clear=1`) |
 
 ## History
+
+### 2026-12-26: live session 49, #2099, the sky lane to Crow Harbour
+
+Built offline, put up whole and saved at 12:31 (seq 4) under the standing leave.
+For flyers a ring at 35 m over the shore (-151.5, -362) with a lane of violet and
+cyan that rounds the bay beside the city's own traffic and leads back; for walkers
+a harbour deck with a ring at (-163.8, -346.1), and from it a slate gangway 62 m
+down to the end of the street. Where the halves stand and what to leave alone:
+[../../crossings.md](../../crossings.md). Nobody has flown it live yet.
 
 ### 2026-12-23: live session 42, #2050, the redraw
 

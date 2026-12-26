@@ -28,7 +28,10 @@ direct WebRTC mesh.
   set by `build.rs`) does without MSAA (FXAA smooths its edges instead),
   more than one shadow cascade and the depth prepass. Every visual effect
   draws on both, so every peer sees the same world: WebGPU raises quality,
-  not the look ([building.md](building.md), "WebAssembly").
+  not the look ([building.md](building.md), "WebAssembly"). Under WebGL2 what
+  a frame sends stays in the page's memory until the card is through with it,
+  so while more than four frames wait the next one begins later
+  ([`frames_waiting.rs`](../src/frames_waiting.rs), #2111).
 - **Procedural ecosystem:** the sovereign `symbios` family -
   [`symbios-ground`](https://github.com/TheJanusStream/symbios-ground) (Voronoi
   terracing + hydraulic and thermal erosion),
@@ -672,7 +675,10 @@ identity is verified against the relay-signed session map; avatar records are
 fetched from each peer's own PDS and expanded by exactly the path the local
 avatar takes - the world-builder for a generator body, an offloaded engine
 build for a rigged one - so a peer is never rendered from a copy somebody
-broadcast.
+broadcast. Where the relay names somebody and nobody connects within seven seconds, the
+client opens a new line by itself, three times at most
+([`network/nobody_answers.rs`](../src/network/nobody_answers.rs), #2112): a
+browser now and then never answers an offer, and neither side tries again.
 
 ## Project layout
 

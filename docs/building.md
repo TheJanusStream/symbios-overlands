@@ -240,7 +240,8 @@ which runs `cargo metadata --locked` itself and fails without them; until #2003 
 resolved the lockfile afresh and wrote the registry crates back mid-run. Tests run by hand
 with a `--config` patch need the same values in `GATE_CARGO_CONFIG`. `--worker` also
 builds the worker and checks it against its budget in `deploy.yml`; `--force` runs
-everything. After a bump to crates that have just been published, `--published` compares
+everything; `--isolated` runs the library's tests under nextest as well. After a bump
+to crates that have just been published, `--published` compares
 their packages with the siblings file for file and, where a `--patched` run passed on that
 very source and this tree, runs the checks but not the tests or the doc gate again;
 anywhere else it runs the lot.
@@ -254,8 +255,8 @@ themselves:
 ```bash
 cargo fmt --all -- --check                             # formatting (CI blocks on it)
 cargo clippy --all-targets -- -D warnings              # lint, exactly as CI runs it
-cargo test --lib                                       # unit tests (fast path)
-cargo nextest run --cargo-profile test-release         # the full suite (see below)
+cargo test --profile test-release --lib                # the library's tests, once (see below)
+cargo nextest run --cargo-profile test-release -E 'not kind(lib)'  # all the others
 cargo test --profile test-release --doc                # doctests: nextest cannot run them
 cargo clean --doc && cargo doc --no-deps --document-private-items  # docs (kept warning-free; see below)
 # app + worker still build for web. CI's toolchain action exports this
@@ -268,7 +269,7 @@ RUSTFLAGS='-D warnings' cargo check -p symbios-overlands --target wasm32-unknown
 cargo deny check                                       # advisories and licences
 ```
 
-**`cargo test --lib` is a separate gate, not a subset of the nextest run.**
+**The library's tests run with `cargo test --lib`, not with nextest.**
 nextest forks a process per test, so every process-global - the panic shadow,
 the allocation counters, the offload census, Bevy's task pools - gets a fresh
 copy, and a test that depends on one passes there unconditionally. CI runs
@@ -276,7 +277,10 @@ copy, and a test that depends on one passes there unconditionally. CI runs
 that is the only runner able to see a test reading state another test wrote.
 It is also the quick one where tests share what is costly: a fleet of seeded
 craft is built once for all of its guards there, and once a guard under nextest.
-After touching anything process-global, run it more than once.
+After touching anything process-global, run it more than once. The gate ran the
+library under both until December 2026 (#2110). What only nextest sees is a test
+that passes because another ran before it, and running one test alone, as one does
+while working, shows that too; `scripts/gate.sh --isolated` runs all of them so.
 
 Every one of those bare invocations covers `crates/gen-jobs` as well as the
 app, because `[workspace] default-members` names both. Without it a

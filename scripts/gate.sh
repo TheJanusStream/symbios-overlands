@@ -10,6 +10,8 @@
 #                                  lockfile back on the registry
 #   scripts/gate.sh --worker       also build the worker and check its deploy budget
 #   scripts/gate.sh --force        run every step, passed or not
+#   scripts/gate.sh --isolated     run the library's tests under nextest too, each in its
+#                                  own process: after work on state that tests share
 #   scripts/gate.sh --published    after a bump to crates that have just been published:
 #                                  if they hold, file for file, what --patched passed on
 #                                  with this tree, the checks without the tests and the
@@ -40,11 +42,12 @@ root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
 jobs=${GATE_JOBS:-24}
 floor=${GATE_MEM_FLOOR:-8}
-patched=0 force=0 worker=0 published=0
+patched=0 force=0 worker=0 published=0 isolated=0
 for arg in "$@"; do
     case $arg in
         --patched) patched=1 ;;
         --force) force=1 ;;
+        --isolated) isolated=1 ;;
         --worker) worker=1 ;;
         --published) published=1 ;;
         *) sed -n '2,/^[^#]/p' "$0" | sed '$d'; exit 2 ;;
@@ -321,13 +324,16 @@ if [ -f scripts/gate_test.sh ]; then
         STEP_PRINT=$(cat scripts/* | sha256sum | cut -c1-32) step selftest bash scripts/gate_test.sh
     ) &
 fi
-(   # Tests: one build, then the two runners side by side. nextest and `cargo test
-    # --lib` are different gates (CLAUDE.md, rule 2) and share the build.
+(   # Tests: one build, then the two runners side by side. The library's tests run once,
+    # in one process as on CI (CLAUDE.md, rule 2), and nextest takes the others; under
+    # --isolated it takes the library's as well.
     if [ "$only_checks" = 1 ]; then
         exit 0
     fi
     if step build cargo nextest run --no-run --cargo-profile test-release "${config[@]}"; then
-        step nextest cargo nextest run --cargo-profile test-release --no-fail-fast "${config[@]}" &
+        others=(-E 'not kind(lib)')
+        [ "$isolated" = 1 ] && others=()
+        step nextest cargo nextest run --cargo-profile test-release --no-fail-fast "${others[@]}" "${config[@]}" &
         step lib cargo test --profile test-release --lib "${config[@]}" &
         wait
         step doctest cargo test --profile test-release --doc "${config[@]}"

@@ -236,7 +236,8 @@ measured on the saved record): 1,734,746 triangles and 6,602 parts, the ten seed
 Catnip Garden (measured on the 16:26 save, `2028/tri-saved.txt`; the 16:32 save
 added two areas, which draw nothing): 1,736,134 triangles and 6,861 parts, the
 garden 1,388 and 259; the live payload 498,350 bytes of 921,600 and the room
-manifest 73,865 bytes of 102,400.
+manifest 73,865 bytes of 102,400. 2026-12-26, with the burrow and the parcel: the
+live payload 797,885 bytes of 921,600, 123,715 left.
 
 ## Standing decisions
 
@@ -275,6 +276,15 @@ which a solid's footprint leaves bald grass on its uphill side. The pulled recor
 are the truth, not the builders.
 
 ## History
+
+**2026-12-26: live session 49, two crossings (#2099).** Built offline, put up
+whole and saved at 12:27 (seq 7) under the standing leave. **The burrow** to the
+Understory: east of the landing, at the end of a trodden path, a grassy hill with
+two stone ears. **The parcel** to Crow Harbour: a cardboard box as large as a
+house at (336, -50.5), its mouth the way in, a brown tabby in a small box beside
+it. Where they stand, who fits and what to leave alone:
+[../../crossings.md](../../crossings.md). The hunts and the ten catnip seeds are
+untouched.
 
 **2026-12-24: live session 45, #2054, the redraw.**
 

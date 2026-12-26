@@ -127,6 +127,13 @@ case_runs_every_step() {
         called "$line"
     done
 }
+case_the_library_runs_once_unless_asked() {
+    gate
+    code_is 0; called '^nextest run .*-E not kind(lib)'
+    gate --isolated
+    code_is 0; called '^nextest run --cargo-profile test-release --no-fail-fast$'
+    [ "$(count '^test --profile test-release --lib$')" = 1 ] || wrong "the library ran again in one process"
+}
 case_a_repeat_runs_nothing_but_deny() {
     gate; code_is 0
     gate; code_is 0; said 'nextest: passed already'
@@ -203,7 +210,7 @@ case_patched_keeps_deny_out_and_puts_the_lock_back() {
     gate --patched
     code_is 0; said 'deny: not under --patched'
     not_called '^deny'
-    called '^nextest run --cargo-profile test-release --no-fail-fast --config'
+    called '^nextest run --cargo-profile test-release --no-fail-fast -E not kind(lib) --config'
     called '^clean --doc --config'
     cmp -s "$w/lock" "$w/repo/Cargo.lock" || wrong "the lock was not put back"
     [ "$w/repo/Cargo.lock" -nt "$w/lock" ] && wrong "the lock has a new time"

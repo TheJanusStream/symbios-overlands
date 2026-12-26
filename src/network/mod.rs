@@ -52,6 +52,8 @@
 //! * [`link`] - [`link::LinkState`], the one place the client knows whether
 //!   it is connected, and the ghost-peer sweep + narration on its edges
 //!   (#1213).
+//! * [`nobody_answers`] - a new line where somebody is here and nobody
+//!   connects (#2112).
 //! * [`presence`] - how far a peer has resolved: the one naming ladder
 //!   ([`presence::PeerLabel`]), the one status chip
 //!   ([`presence::peer_status`]), the shared retry backoff, and the
@@ -74,6 +76,7 @@ pub mod chunk;
 mod inbound;
 mod lifecycle;
 pub mod link;
+mod nobody_answers;
 mod peer_cache;
 pub mod presence;
 pub(crate) mod room_refresh;
@@ -175,6 +178,7 @@ impl Plugin for NetworkPlugin {
             .init_resource::<lifecycle::SweptPeers>()
             .init_resource::<link::LinkState>()
             .init_resource::<link::LinkNarration>()
+            .init_resource::<nobody_answers::NobodyAnswers>()
             // #1423: how each gift this client offered ended, for whoever
             // wants it beside the toasts - the agent client.
             .add_message::<crate::state::OfferAnswered>()
@@ -260,6 +264,14 @@ impl Plugin for NetworkPlugin {
                 )
                     .chain()
                     .after(inbound::handle_incoming_messages)
+                    .run_if(in_state(AppState::InGame)),
+            )
+            // After the peers are known, so that one who connected this very
+            // frame counts (#2112).
+            .add_systems(
+                Update,
+                nobody_answers::open_the_line_again
+                    .after(lifecycle::handle_peer_connections)
                     .run_if(in_state(AppState::InGame)),
             )
             // A session that ends must not carry its link state - or the

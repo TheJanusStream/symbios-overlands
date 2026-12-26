@@ -83,6 +83,8 @@ pub mod detail;
 pub mod diagnostics;
 pub mod drawn_environment;
 pub mod editor_gizmo;
+#[cfg_attr(not(all(target_arch = "wasm32", webgl2)), allow(dead_code))]
+mod frames_waiting;
 pub mod geodata;
 pub mod grass;
 pub mod ground_cover;
@@ -423,6 +425,10 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
     // same in both builds.
     #[cfg(target_arch = "wasm32")]
     app.add_plugins(web_audio::WebAudioPlugin);
+    // WebGL2 (#2111): frames the graphics card has not got to stay in the
+    // page's memory, so they may not get far ahead of it.
+    #[cfg(all(target_arch = "wasm32", webgl2))]
+    app.add_plugins(frames_waiting::FramesWaitingPlugin);
     // The desktop's counterpart: a loop bevy_audio plays can only begin where
     // it repeats from, so a sound with a place on the wall clock is given a
     // source of its own first.

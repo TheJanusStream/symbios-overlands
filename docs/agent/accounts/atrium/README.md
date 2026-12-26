@@ -271,6 +271,9 @@ fire drums' crackle. Snow falls into the well's foot from the open sky.
 
 ### Budget
 
+**2026-12-26, with the airlock to Crow Harbour: 916,574 of 921,600 bytes, 5,026
+left.** Something has to go before anything more comes in.
+
 The world 2026-11-18 22:39 (seq 288): live sync 557,459 of 921,600 bytes
 (60 %: the shell about 96 KB, the Sump 112 KB, the Works 135 KB, the
 Terraces 91 KB, the Crown 117 KB; about 364 KB left), the largest record the
@@ -348,6 +351,14 @@ fresh `rec.py pull` before building on them; `1032/` the first session's
 scratchpad (briefs, renders, the seed scans).
 
 ## History
+
+**2026-12-26: live session 49, the airlock to Crow Harbour (#2099).** Built
+offline; the owner approved the sign-in at 12:32, put up whole and saved at 12:33
+(seq 4). On the free ice left of the causeway, half way from the landing to the
+gate, lies a drum of steel and glass with a gatehouse of riveted scrap round its
+near end; boards with a teal thread lead to it. One walks in, the panes freeze
+over, and one walks out into Kairos's hall. Where the halves stand and what to
+leave alone: [../../crossings.md](../../crossings.md). Nobody has ridden it live yet.
 
 **2026-12-24: live session 47, #2061, the engine's clothes.** At the owner's
 word ("Let's to Reeve and Atrium now", which lifts the rule of 2026-11-19 for

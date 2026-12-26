@@ -385,6 +385,9 @@ triangles and 22,051 parts, The Waking's 23 placements adding 12,012 and
 holds 134 room lights, The Waking's four among them; they stay dark while
 the game hides their pieces.
 
+On 2026-12-26, with the burrow and the crane: the live sync weighs 877,158
+of 921,600 B, 44,442 left.
+
 ## Standing decisions
 
 The owner's; do not ask again.
@@ -448,6 +451,15 @@ generator JSON, records, save logs, edit files, renders.
 ## History
 
 Newest first. "Live" is the owner's series across all accounts.
+
+**2026-12-26: live session 49, two crossings (#2099).** Built offline, put up
+whole and saved at 12:27 (seq 10) under the standing leave. **The burrow** to
+Purlieu: west of the landing a great glowing cap, a round hole between its old
+roots, a way that bends down to an arch both worlds share. The owner went
+through it seven times the same day. **The crane** to Crow Harbour: a bent old
+honey fungus holds a container over the meadow 39 m from the landing. Where they
+stand, who fits and what to leave alone: [../../crossings.md](../../crossings.md).
+Nothing else changed.
 
 **2026-12-25: live session 40, #2068, one save and out.** At the owner's
 yes, the first save of a real world with the careful saving (a save that
