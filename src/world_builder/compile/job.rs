@@ -53,6 +53,11 @@ pub(super) const WAITING_SLICE_BUDGET: Duration = Duration::from_millis(50);
 /// 0.40 s, against 2.0 s and 0.54 s with slices of 300 ms.
 pub(super) const JOURNEY_SLICE_BUDGET: Duration = Duration::from_millis(200);
 
+/// The budget of a world that is built beside the one somebody is in: the
+/// region seen through an opening (#2102). [`slice_budget`] says it otherwise.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct BuildSlice(pub Duration);
+
 /// The budget for a frame in `state`, with a journey in `phase` if any.
 ///
 /// The login page keeps the short slice: there the world is a backdrop to a

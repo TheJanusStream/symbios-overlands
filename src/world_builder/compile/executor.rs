@@ -151,10 +151,15 @@ pub(crate) fn compile_room_record(
     };
     let slice_start = Instant::now();
     let deadline = slice_start
-        + job::slice_budget(
-            generator_caches.state.as_deref().map(State::get),
-            generator_caches.traveling.as_deref().map(|t| t.phase),
-            job.frames,
+        + generator_caches.slice.as_deref().map_or_else(
+            || {
+                job::slice_budget(
+                    generator_caches.state.as_deref().map(State::get),
+                    generator_caches.traveling.as_deref().map(|t| t.phase),
+                    job.frames,
+                )
+            },
+            |slice| slice.0,
         );
     let mut finished = false;
     // Cached at plan time (#673) so the per-frame slices don't re-scan

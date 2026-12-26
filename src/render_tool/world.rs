@@ -56,6 +56,29 @@ use crate::player::visuals::rigged_root_transform;
 pub(super) struct WorldSpec {
     pub(super) record: RoomRecord,
     pub(super) did: String,
+    /// `--beyond` (#2102): the world behind one of its openings.
+    pub(super) beyond: Option<RoomRecord>,
+}
+
+impl WorldSpec {
+    /// Whose world `--beyond` is: the one an opening here leads to whose far
+    /// half stands in it.
+    fn next(&self) -> Option<crate::next_region::NextRegion> {
+        let beyond = self.beyond.clone()?;
+        let there = crate::pds::halves_of(&beyond);
+        let way = crate::pds::halves_of(&self.record)
+            .into_iter()
+            .find(|placed| {
+                !placed.target_did.is_empty()
+                    && placed.target_did != self.did
+                    && crate::pds::half::half_named(&there, &placed.half.to).is_some()
+            })
+            .expect("--beyond: no opening of this world leads to one of that");
+        Some(crate::next_region::NextRegion::beyond(
+            &way.target_did,
+            beyond,
+        ))
+    }
 }
 
 /// `--walker`: rigged bodies crossing the world together.
@@ -259,6 +282,8 @@ impl BakesInFlight<'_, '_> {
 pub(super) struct ShutterGate<'w, 's> {
     bakes: BakesInFlight<'w, 's>,
     job: Option<Res<'w, CompileJob>>,
+    /// What is seen through an opening (#2102) comes up over some frames.
+    seeing: Option<Res<'w, crate::crossing::see_through::SeeThrough>>,
     script: Option<Res<'w, super::editor::script::ScriptProgress>>,
 }
 
@@ -275,7 +300,9 @@ impl ShutterGate<'_, '_> {
 
     /// Whether the scene is still catching up.
     pub(super) fn busy(&self) -> bool {
-        self.compiling() || self.bakes() > 0
+        self.compiling()
+            || self.bakes() > 0
+            || self.seeing.as_ref().is_some_and(|seen| !seen.is_settled())
     }
 
     /// Whether a script still has setup steps to play before the first
@@ -310,6 +337,8 @@ pub(super) struct WorldReadiness<'w, 's> {
     /// The ground's cover (#1674), drawn once the rest has held still.
     ground: Option<Res<'w, crate::ground_cover::GroundCover>>,
     cover: Option<Res<'w, crate::ground_cover::CoverDirty>>,
+    /// What is seen through an opening (#2102).
+    seeing: Option<Res<'w, crate::crossing::see_through::SeeThrough>>,
     bakes: BakesInFlight<'w, 's>,
 }
 
@@ -332,6 +361,7 @@ impl WorldReadiness<'_, '_> {
                 .is_none_or(|instances| instances.is_idle())
             && self.far_trees.as_ref().is_none_or(|trees| trees.is_idle())
             && self.cover_drawn()
+            && self.seeing.as_ref().is_none_or(|seen| seen.is_settled())
             && self.bakes.count() == 0
     }
 
@@ -406,6 +436,9 @@ pub(super) fn register(app: &mut App, spec: &WorldSpec, walker: Option<WalkerSpe
         .init_resource::<crate::diagnostics::MetricsRegistry>()
         .insert_resource(LiveRoomRecord(spec.record.clone()))
         .insert_resource(CurrentRoomDid(spec.did.clone()));
+    if let Some(next) = spec.next() {
+        app.insert_resource(next);
+    }
     if let Some(walker) = walker {
         app.insert_resource(walker);
     }

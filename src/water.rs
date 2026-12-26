@@ -151,6 +151,9 @@ pub struct WaterUniforms {
 pub struct WaterExtension {
     #[uniform(100)]
     pub uniforms: WaterUniforms,
+    /// Water of the region seen through an opening (#2102): this world's sun
+    /// and sky are not laid on it. No binding.
+    pub elsewhere: bool,
 }
 
 impl MaterialExtension for WaterExtension {

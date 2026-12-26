@@ -44,6 +44,11 @@ pub struct PendingSurfaceBakes {
 }
 
 impl PendingSurfaceBakes {
+    /// Whether nothing is being baked.
+    pub(crate) fn is_idle(&self) -> bool {
+        self.jobs.is_empty()
+    }
+
     /// How many bakes nobody waits for are under way (#2100).
     pub(crate) fn unasked(&self) -> usize {
         self.jobs.values().filter(|b| b.targets.is_empty()).count()

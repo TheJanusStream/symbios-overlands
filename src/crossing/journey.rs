@@ -65,6 +65,8 @@ pub struct Passage {
     pub(crate) name: String,
     pub(crate) to: String,
     pub(crate) from: Frame,
+    /// The colour its opening gives the curtain, if it gives one (#2102).
+    pub(crate) curtain: Option<[f32; 3]>,
     pub(crate) going: Going,
     /// It turned open round a body that stood in it.
     pub(crate) stood: bool,
@@ -87,6 +89,7 @@ impl Passage {
                 turn: Quat::from_rotation_y(std::f32::consts::PI),
                 size: Vec3::new(3.0, 3.0, 0.0),
             },
+            curtain: None,
             going: Going {
                 point: Vec3::new(0.0, 0.9, 0.0),
                 rotation: Quat::IDENTITY,
@@ -117,6 +120,11 @@ impl Passage {
     /// Whether it has to have the far owner's yes, and for the region `did`.
     pub(crate) fn needs_a_yes(&self, did: &str) -> bool {
         self.target_did == did && !self.to.is_empty()
+    }
+
+    /// Whether somebody is on their way to the half `to` of the region `did`.
+    pub(crate) fn goes_to(&self, did: &str, to: &str) -> bool {
+        self.stage != Stage::TurnedBack && self.target_did == did && self.to == to
     }
 
     /// Whether it is going to come out of the opening `half` names.

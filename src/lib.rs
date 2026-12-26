@@ -1184,15 +1184,13 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
 /// then re-tints all of it from the record exactly as it does in-game.
 /// **Keep this in step with the plugin list in [`build_client_app`]** - the same
 /// keep-in-sync contract `world_builder::register_headless_spawn` and
-/// `terrain::register_headless_terrain` carry. Native-only under the render
-/// tool's own cfg (#1321): the wasm build never has a caller for it, and CI's
-/// wasm check denies warnings.
+/// `terrain::register_headless_terrain` carry. The region seen through an
+/// opening is drawn by it as well (#2102).
 ///
 /// The one piece it leaves to its caller is the game's zoom-following shadow
 /// reach (#1475): [`shadow_reach::follow_orbit_zoom`] measures an orbit
 /// camera, and the render tool's rig camera has none, so `--world` registers
 /// its own feeder of the same rule.
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn register_headless_atmosphere(app: &mut App) {
     app.add_plugins(MaterialPlugin::<clouds::CloudMaterial>::default())
         .add_plugins(MaterialPlugin::<sky::SkyMaterial>::default())
@@ -1215,7 +1213,7 @@ pub(crate) fn register_headless_atmosphere(app: &mut App) {
 /// (#1677) and under its weather (#1678), which the sky, the sun, the sky
 /// light and what falls all read; what a region that is indoors leaves out of
 /// the picture (#2103); what falls, the fires and the lightning; the openings
-/// that are shut (#2101).
+/// that are shut (#2101), and the region behind one that is not (#2102).
 ///
 /// One list for both. As two, a system the tool alone had showed right in
 /// every picture and was missing in the game (#2103).
@@ -1226,6 +1224,7 @@ fn register_drawn_world(app: &mut App) {
     world_builder::particles::fire::register(app);
     weather::lightning::register(app);
     crossing::door::register(app);
+    crossing::see_through::register(app);
 }
 
 fn setup_lighting(

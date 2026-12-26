@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use bevy::render::view::ColorGrading;
 
 use crate::clouds::{CloudLayer, CloudMaterial};
+use crate::crossing::see_through::Elsewhere;
 use crate::pds::{Fp3, Fp4};
 use crate::state::LiveRoomRecord;
 
@@ -35,6 +36,8 @@ use crate::state::LiveRoomRecord;
 /// "cheap consumers only".
 #[derive(Resource, Default)]
 pub struct EnvironmentPreview;
+
+type Outside = (Without<CloudLayer>, Without<Elsewhere>);
 
 /// Apply the room's drawn `Environment` to every atmospheric resource in
 /// the scene - the sun, the ambient light, the colour grade, the clear
@@ -61,14 +64,16 @@ pub(crate) fn apply_environment_state(
     // touch `Transform` could match the same entity unless we tell it
     // otherwise - and a directional light entity never carries the
     // `CloudLayer` marker, so the filter has no runtime cost.
-    mut lights: Query<(&mut DirectionalLight, &mut Transform), Without<CloudLayer>>,
+    // Nor is it the sun of the region seen through an opening (#2102), whose
+    // fog and grade are its own too.
+    mut lights: Query<(&mut DirectionalLight, &mut Transform), Outside>,
     mut clear_color: ResMut<ClearColor>,
     mut ambient_light: ResMut<GlobalAmbientLight>,
-    mut fog: Query<&mut DistanceFog>,
+    mut fog: Query<&mut DistanceFog, Without<Elsewhere>>,
     // Every camera that carries the room's fog carries its grade too
     // (#1669): the game's, the render tool's world camera and the agent's
     // look camera - not an item preview's, which has no fog.
-    mut grading: Query<&mut ColorGrading, With<DistanceFog>>,
+    mut grading: Query<&mut ColorGrading, (With<DistanceFog>, Without<Elsewhere>)>,
     skybox: Query<&MeshMaterial3d<crate::sky::SkyMaterial>, With<crate::SkyBox>>,
     mut sky_materials: ResMut<Assets<crate::sky::SkyMaterial>>,
     mut cloud_layer: Query<(&MeshMaterial3d<CloudMaterial>, &mut Transform), With<CloudLayer>>,
@@ -221,6 +226,9 @@ pub(crate) fn apply_environment_state(
     // every live water material shares the one global sun and sky.
     let mirrored = drawn.mirrored_sky(sky);
     for (_, mat) in water_materials.iter_mut() {
+        if mat.extension.elsewhere {
+            continue;
+        }
         mat.extension.uniforms.sun_dir = Vec4::new(sun_dir.x, sun_dir.y, sun_dir.z, 0.0);
         mat.extension.uniforms.sky_zenith = mirrored.zenith;
         mat.extension.uniforms.sky_look = mirrored.look;

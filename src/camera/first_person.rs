@@ -163,6 +163,12 @@ impl FirstPerson {
         self.view == CameraView::Eyes || self.blend > 0.0
     }
 
+    /// Whether the body is out of its own camera's view, which is then its
+    /// eyes, or in its head (#2109): such an eye goes where the body goes.
+    pub(crate) fn is_out_of_view(&self) -> bool {
+        self.hidden.is_some()
+    }
+
     /// Ask for the other view (V): applied on the next frame's switch.
     pub fn request_toggle(&mut self) {
         self.toggle = true;
@@ -218,6 +224,15 @@ impl FirstPerson {
             view: CameraView::Eyes,
             blend: 1.0,
             ..Self::default()
+        }
+    }
+
+    /// The same, with the body `chassis` out of their view.
+    #[cfg(test)]
+    pub(crate) fn looking_out_of(chassis: Entity) -> Self {
+        Self {
+            hidden: Some(chassis),
+            ..Self::looking()
         }
     }
 

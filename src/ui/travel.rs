@@ -42,6 +42,82 @@ pub(crate) const PORTAL_PROMPT_RADIUS_M: f32 = 7.0;
 /// underneath is the progress cue the compile itself cannot give.
 const ARRIVAL_VEIL_ALPHA: f32 = 0.88;
 
+/// How long nothing is said of a journey whose end is seen already (s).
+const QUIET_SECS: f64 = 4.0;
+
+/// How long it takes to lift once the world stands (s).
+const VEIL_LIFTS_SECS: f32 = 0.35;
+
+/// The veil over a world that is still being built.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Veil {
+    /// The colour the opening one went through gives it, if it gives one
+    /// (#2102).
+    colour: Option<[f32; 3]>,
+    /// How much of it is left, 1 while the world is built.
+    left: f32,
+}
+
+impl Veil {
+    /// The veil after `passed` seconds more of a journey in `phase`.
+    fn after(
+        was: Option<Self>,
+        phase: Option<TravelPhase>,
+        colour: Option<[f32; 3]>,
+        passed: f32,
+    ) -> Option<Self> {
+        match phase {
+            Some(TravelPhase::Building | TravelPhase::Rebuilding) => Some(Self {
+                // The passage may be over before the building is.
+                colour: colour.or(was.filter(|was| was.left >= 1.0).and_then(|was| was.colour)),
+                left: 1.0,
+            }),
+            _ => was
+                .map(|was| Self {
+                    left: was.left - passed / VEIL_LIFTS_SECS,
+                    ..was
+                })
+                .filter(|veil| veil.left > 0.0),
+        }
+    }
+}
+
+/// The veil (#1231 f20). Until the arrival gate existed the player was
+/// released at the landing pose the frame the RECORD landed - `y = 0`
+/// for a gateway hop, frequently below the terrain still standing where
+/// they left - and the destination materialised around them over
+/// several seconds. Freezing them there without a veil would only trade
+/// a moving underground camera for a still one.
+///
+/// It comes at once, with the world it hides, and lifts softly.
+fn hang_veil(
+    contexts: &mut EguiContexts,
+    veil: &mut Option<Veil>,
+    phase: Option<TravelPhase>,
+    colour: Option<[f32; 3]>,
+    passed: f32,
+) {
+    *veil = Veil::after(*veil, phase, colour, passed);
+    let Some(veil) = *veil else {
+        return;
+    };
+    let Ok(ctx) = contexts.ctx_mut() else {
+        return;
+    };
+    let colour = veil.colour.map_or_else(
+        || crate::ui::theme::current(ctx).backdrop_bottom,
+        |colour| {
+            let [r, g, b] = colour.map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8);
+            egui::Color32::from_rgb(r, g, b)
+        },
+    );
+    ctx.layer_painter(egui::LayerId::background()).rect_filled(
+        ctx.viewport_rect(),
+        0.0,
+        colour.gamma_multiply(ARRIVAL_VEIL_ALPHA * veil.left),
+    );
+}
+
 /// What the overlay says for a travel in `phase` heading to `name`.
 ///
 /// Pure so the two halves' wording is testable, and separate sentences
@@ -91,9 +167,26 @@ pub fn travel_overlay_ui(
         Option<Res<crate::state::CurrentRoomDid>>,
         Option<Res<GuestVisit>>,
     ),
+    (passage, seeing): (
+        Option<Res<crate::crossing::journey::Passage>>,
+        Option<Res<crate::crossing::see_through::SeeThrough>>,
+    ),
     time: Res<Time>,
-    mut started_at: Local<Option<f64>>,
+    (mut started_at, mut veil): (Local<Option<f64>>, Local<Option<Veil>>),
 ) {
+    let covered = seeing.is_some_and(|seeing| seeing.covers());
+    hang_veil(
+        &mut contexts,
+        &mut veil,
+        // Where what is to come stands before one's eyes there is nothing to
+        // veil (#2102).
+        traveling
+            .as_deref()
+            .filter(|_| !covered)
+            .map(|travel| travel.phase),
+        passage.and_then(|passage| passage.curtain),
+        time.delta_secs(),
+    );
     let Some(traveling) = traveling.as_deref() else {
         *started_at = None;
         return;
@@ -104,22 +197,10 @@ pub fn travel_overlay_ui(
     let now = time.elapsed_secs_f64();
     let started = *started_at.get_or_insert(now);
 
-    // The veil (#1231 f20). Until the arrival gate existed the player was
-    // released at the landing pose the frame the RECORD landed - `y = 0`
-    // for a gateway hop, frequently below the terrain still standing where
-    // they left - and the destination materialised around them over
-    // several seconds. Freezing them there without a veil would only trade
-    // a moving underground camera for a still one.
-    if matches!(
-        traveling.phase,
-        TravelPhase::Building | TravelPhase::Rebuilding
-    ) {
-        let theme = crate::ui::theme::current(ctx);
-        ctx.layer_painter(egui::LayerId::background()).rect_filled(
-            ctx.viewport_rect(),
-            0.0,
-            theme.backdrop_bottom.gamma_multiply(ARRIVAL_VEIL_ALPHA),
-        );
+    // A second or two on the way through an opening, with the place before
+    // one's eyes, needs no word about it.
+    if covered && now - started < QUIET_SECS {
+        return;
     }
 
     let headline = if guest.is_some() && world_names.hidden_for_guest(&traveling.target_did) {

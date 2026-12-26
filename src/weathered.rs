@@ -115,19 +115,32 @@ pub fn weathered_glow(
         extension: WeatherExtension {
             weathers,
             dusk_to_dawn: weathers && dusk_to_dawn,
+            elsewhere: false,
         },
     }
 }
 
 /// The weather's half of a [`WeatheredMaterial`]: whether it weathers, and
-/// whether its glow shows from dusk to dawn only. It is the material's
-/// pipeline key whole; all else it binds is shared (see the module docs).
+/// whether its glow shows from dusk to dawn only: those two are the material's
+/// pipeline key ([`WeatherKey`]); all else it binds is shared (see the module
+/// docs).
 #[derive(Asset, TypePath, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct WeatherExtension {
     pub weathers: bool,
     /// Never without `weathers` ([`weathered_glow`]): the shader reads how
     /// dark the world is from the weather's block.
     pub dusk_to_dawn: bool,
+    /// It stands in the region seen through an opening (#2102) and takes the
+    /// weather there ([`ElsewhereWeather`]). No part of the pipeline key: the
+    /// shader is the same, so what is made for the view is there for the visit.
+    pub elsewhere: bool,
+}
+
+/// What of a [`WeatherExtension`] its shader is compiled by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WeatherKey {
+    weathers: bool,
+    dusk_to_dawn: bool,
 }
 
 /// The block `weathered.wesl` reads as `WorldWeather`, one for the world.
@@ -166,10 +179,23 @@ pub struct WorldWeather {
     pub shelter: Option<AssetId<Image>>,
 }
 
-/// The render world's half: the one buffer every weathered material binds,
-/// and the shelter texture it binds beside it.
+/// The weather of the region seen through an opening (#2102), as its own
+/// world keeps it; `None` while none is seen.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct ElsewhereWeather(pub Option<WorldWeather>);
+
+/// The render world's half: what every weathered material of this world binds,
+/// and of the one seen through an opening.
 #[derive(Resource, Default)]
 pub struct WorldWeatherGpu {
+    here: WeatherGpu,
+    elsewhere: WeatherGpu,
+}
+
+/// One world's: the buffer its weathered materials bind, and the shelter
+/// texture they bind beside it.
+#[derive(Default)]
+struct WeatherGpu {
     uniform: UniformBuffer<WorldWeatherUniforms>,
     shelter: Option<AssetId<Image>>,
     /// The shelter's view this frame, its image prepared: `None` before the
@@ -177,16 +203,36 @@ pub struct WorldWeatherGpu {
     shelter_view: Option<TextureView>,
 }
 
+impl WeatherGpu {
+    fn take_in(&mut self, world: &WorldWeather, device: &RenderDevice, queue: &RenderQueue) {
+        if self.uniform.buffer().is_none() || *self.uniform.get() != world.uniforms {
+            self.uniform.set(world.uniforms);
+            self.uniform.write_buffer(device, queue);
+        }
+        self.shelter = world.shelter;
+    }
+
+    fn resolve(&mut self, images: &RenderAssets<GpuImage>) {
+        self.shelter_view = self
+            .shelter
+            .and_then(|id| images.get(id))
+            .map(|image| image.texture_view.clone());
+    }
+}
+
 impl AsBindGroup for WeatherExtension {
-    type Data = WeatherExtension;
+    type Data = WeatherKey;
     type Param = (SRes<WorldWeatherGpu>, SRes<FallbackImage>);
 
     fn label() -> &'static str {
         "weathered_material"
     }
 
-    fn bind_group_data(&self) -> WeatherExtension {
-        *self
+    fn bind_group_data(&self) -> WeatherKey {
+        WeatherKey {
+            weathers: self.weathers,
+            dusk_to_dawn: self.dusk_to_dawn,
+        }
     }
 
     /// Writes the extension's two bindings after the base material's: the
@@ -199,6 +245,11 @@ impl AsBindGroup for WeatherExtension {
         _force_no_bindless: bool,
         output: &mut BindGroupBuilder,
     ) -> Result<(), AsBindGroupError> {
+        let gpu = if self.elsewhere {
+            &gpu.elsewhere
+        } else {
+            &gpu.here
+        };
         let Some(buffer) = gpu.uniform.buffer() else {
             return Err(AsBindGroupError::RetryNextUpdate);
         };
@@ -342,15 +393,15 @@ fn wanted_weather(
 /// the bind groups made after.
 fn extract_world_weather(
     world: Extract<Res<WorldWeather>>,
+    elsewhere: Extract<Option<Res<ElsewhereWeather>>>,
     mut gpu: ResMut<WorldWeatherGpu>,
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
 ) {
-    if gpu.uniform.buffer().is_none() || *gpu.uniform.get() != world.uniforms {
-        gpu.uniform.set(world.uniforms);
-        gpu.uniform.write_buffer(&device, &queue);
+    gpu.here.take_in(&world, &device, &queue);
+    if let Some(there) = elsewhere.as_ref().and_then(|there| there.0) {
+        gpu.elsewhere.take_in(&there, &device, &queue);
     }
-    gpu.shelter = world.shelter;
 }
 
 /// Take the shelter's texture view from this frame's prepared images:
@@ -358,11 +409,8 @@ fn extract_world_weather(
 /// materials are, so a material rebuilt for a resized shelter binds its new
 /// texture and never the one it replaced (see the module docs).
 fn resolve_shelter_view(mut gpu: ResMut<WorldWeatherGpu>, images: Res<RenderAssets<GpuImage>>) {
-    let view = gpu
-        .shelter
-        .and_then(|id| images.get(id))
-        .map(|image| image.texture_view.clone());
-    gpu.shelter_view = view;
+    gpu.here.resolve(&images);
+    gpu.elsewhere.resolve(&images);
 }
 
 /// The weathered material, its texture patch (the texture crate's, for this
@@ -377,6 +425,7 @@ impl Plugin for WeatheredMaterialPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(MaterialPlugin::<WeatheredMaterial>::default())
             .init_resource::<WorldWeather>()
+            .init_resource::<ElsewhereWeather>()
             .add_systems(
                 Update,
                 (

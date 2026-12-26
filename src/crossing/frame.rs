@@ -170,7 +170,7 @@ impl Frame {
 
     /// A space, turned in quarters so that the side `point` is at is its
     /// front: whoever stepped in there came in from the front.
-    fn faced(self, point: Vec3) -> Self {
+    pub(super) fn faced(self, point: Vec3) -> Self {
         let local = self.to_local(point) / self.half(0.0).max(Vec3::splat(0.01));
         let (quarters, across) = if local.x.abs() > local.z.abs() {
             (if local.x > 0.0 { -0.5 } else { 0.5 }, true)

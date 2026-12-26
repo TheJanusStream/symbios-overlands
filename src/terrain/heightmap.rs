@@ -33,8 +33,65 @@ pub(super) struct BuiltGround {
     width: u32,
     height: u32,
     digest: u64,
-    mesh: Mesh,
+    mesh: GroundMesh,
     collider: Collider,
+}
+
+/// The ground's mesh: in hand, or among the app's own already, where the
+/// ground was seen through an opening before anybody went through it (#2102).
+/// Then it is on the graphics card, and its twelve megabytes do not go there
+/// twice.
+pub(super) enum GroundMesh {
+    Loose(Box<Mesh>),
+    Kept(Handle<Mesh>),
+}
+
+impl GroundMesh {
+    pub(super) fn into_handle(self, meshes: &mut Assets<Mesh>) -> Handle<Mesh> {
+        match self {
+            Self::Loose(mesh) => meshes.add(*mesh),
+            Self::Kept(mesh) => mesh,
+        }
+    }
+}
+
+impl BuiltGround {
+    /// The same ground once more, for a world that only shows it (#2102). The
+    /// two share the mesh and the collider's shape; the heights are a copy.
+    pub(super) fn shared(&mut self, meshes: &mut Assets<Mesh>) -> Self {
+        let mesh = match std::mem::replace(&mut self.mesh, GroundMesh::Kept(Handle::default())) {
+            GroundMesh::Loose(mesh) => meshes.add(*mesh),
+            GroundMesh::Kept(mesh) => mesh,
+        };
+        self.mesh = GroundMesh::Kept(mesh.clone());
+        let copy =
+            |ground: &FinishedHeightMap| FinishedHeightMap(ground.0.clone(), ground.1.clone());
+        Self {
+            heights: copy(&self.heights),
+            generated: self
+                .generated
+                .as_ref()
+                .map(|land| super::reshape::GeneratedLand(copy(&land.0))),
+            in_place: false,
+            width: self.width,
+            height: self.height,
+            digest: self.digest,
+            mesh: GroundMesh::Kept(mesh),
+            collider: self.collider.clone(),
+        }
+    }
+
+    /// Land it in a `world` where none stands, as [`poll_terrain_task`] does
+    /// for a task's.
+    pub(super) fn lay(self, source: Option<String>, world: &mut World) {
+        world.insert_resource(self.heights);
+        world.insert_resource(super::GroundMoved::Everywhere);
+        if let Some(generated) = self.generated {
+            world.insert_resource(generated);
+        }
+        world.insert_resource(super::HeightMapSource(source));
+        world.insert_resource(PrebuiltGround(Some((self.mesh, self.collider))));
+    }
 }
 
 /// Build the ground `result` describes: the task half of the terrain's
@@ -114,7 +171,7 @@ async fn finish_ground(
         width,
         height,
         digest,
-        mesh,
+        mesh: GroundMesh::Loose(Box::new(mesh)),
         collider,
     }
 }
@@ -125,7 +182,7 @@ pub(super) fn ground_parts(
     commands: &mut Commands,
     prebuilt: &mut Option<ResMut<PrebuiltGround>>,
     hm: &HeightMap,
-) -> (Mesh, Collider) {
+) -> (GroundMesh, Collider) {
     let parts = prebuilt.as_mut().and_then(|prebuilt| prebuilt.0.take());
     if prebuilt.is_some() {
         commands.remove_resource::<PrebuiltGround>();
@@ -133,7 +190,7 @@ pub(super) fn ground_parts(
     parts.unwrap_or_else(|| {
         let world_extent = (hm.width() - 1) as f32 * hm.scale();
         (
-            build_terrain_mesh(hm, world_extent),
+            GroundMesh::Loose(Box::new(build_terrain_mesh(hm, world_extent))),
             build_heightfield_collider(hm),
         )
     })
@@ -146,7 +203,7 @@ pub(super) fn ground_parts(
 /// it lands in; a heightmap inserted without one - by a test or a tool -
 /// is built inline.
 #[derive(Resource)]
-pub(super) struct PrebuiltGround(Option<(Mesh, Collider)>);
+pub(super) struct PrebuiltGround(Option<(GroundMesh, Collider)>);
 
 impl PrebuiltGround {
     /// Whether the task's mesh and collider are still here for the spawn to
@@ -404,6 +461,7 @@ pub(super) fn spawn_terrain_mesh(
     // The ground the terrain task built off the main thread (#1904); one
     // inserted directly, by a test or a tool, is built here.
     let (mesh, collider) = ground_parts(&mut commands, &mut prebuilt, hm);
+    let mesh = mesh.into_handle(&mut meshes);
 
     // Generate D2Array placeholders to satisfy WGPU validation until the real arrays load
     let albedo_placeholder = images.add(Image::new(
@@ -533,7 +591,7 @@ pub(super) fn spawn_terrain_mesh(
         ))
         .with_children(|parent| {
             parent.spawn((
-                Mesh3d(meshes.add(mesh)),
+                Mesh3d(mesh),
                 MeshMaterial3d(mat_handle),
                 Transform::from_xyz(-half, 0.0, -half),
             ));
@@ -941,7 +999,7 @@ mod tests {
         world.init_resource::<Assets<SplatTerrainMaterial>>();
         world.insert_resource(FinishedHeightMap(HeightMap::new(65, 65, 2.0), None));
         world.insert_resource(PrebuiltGround(Some((
-            build_terrain_mesh(&cell, 128.0),
+            GroundMesh::Loose(Box::new(build_terrain_mesh(&cell, 128.0))),
             build_heightfield_collider(&cell),
         ))));
         world

@@ -41,6 +41,8 @@ pub struct SessionLog {
     /// Events appended to the sink since the last [`flush`](SessionLog::flush) -
     /// lets the flush scheduler (A-5) flush every N events.
     since_flush: usize,
+    /// It is no session's ([`SessionLog::apart`]).
+    apart: bool,
 }
 
 impl Default for SessionLog {
@@ -60,6 +62,17 @@ impl SessionLog {
             ring_cap: ring_cap.max(1),
             sink: Sink::disabled(),
             since_flush: 0,
+            apart: false,
+        }
+    }
+
+    /// The log of a world beside the game's (#2102: a region seen through an
+    /// opening), whose events are no part of the session: they stay out of the
+    /// tail a crash leaves behind.
+    pub(crate) fn apart() -> Self {
+        Self {
+            apart: true,
+            ..Self::with_capacity(64)
         }
     }
 
@@ -113,6 +126,7 @@ impl SessionLog {
         // from the whole ring on a 5 s timer instead.
         let has_sink = !matches!(self.sink, Sink::Disabled);
         if (has_sink || cfg!(target_arch = "wasm32"))
+            && !self.apart
             && let Ok(line) = serde_json::to_string(&ev)
         {
             if has_sink {

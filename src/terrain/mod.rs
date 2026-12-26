@@ -52,7 +52,8 @@
 //! every sub-module touches some subset of them.
 
 mod ahead;
-pub(crate) use ahead::{GroundAhead, LayersAhead};
+pub(crate) use ahead::{GroundAhead, GroundToShow, LayersAhead};
+pub(crate) use splat::WornLayers;
 pub(crate) mod derived;
 pub(crate) mod far;
 pub(crate) mod geo;
@@ -450,6 +451,12 @@ impl TerrainTask {
         Self(task, started, source)
     }
 
+    /// The task of a ground that is built already.
+    fn built(ground: Option<heightmap::BuiltGround>, source: Option<String>) -> Self {
+        let task = bevy::tasks::AsyncComputeTaskPool::get().spawn(async move { ground });
+        Self(task, 0.0, source)
+    }
+
     /// Whether its ground is built and only waits to be landed.
     fn is_finished(&self) -> bool {
         self.0.is_finished()
@@ -494,6 +501,8 @@ struct TerrainSplatState {
     /// The heights moved under layers already laid: only the weights are
     /// owed, and the arrays the ground wears stay as they are.
     weights_owed: bool,
+    /// The two arrays another world of this app laid already (#2102).
+    given: Option<(Handle<Image>, Handle<Image>)>,
 }
 
 impl TerrainSplatState {
@@ -635,10 +644,8 @@ pub(crate) struct TerrainTeardown;
 /// the render tool quietly disagree with the game, and the tool is the
 /// instrument every terrain judgement is made with.
 ///
-/// Native-only, under the same cfg as [`crate::render_tool`] (#1321): the
-/// web deploy never builds the tool, so on wasm32 these three items have no
-/// caller, and CI's wasm check compiles with warnings denied.
-#[cfg(not(target_arch = "wasm32"))]
+/// In the browser too since #2102: the region seen through an opening is
+/// built by the same list.
 pub(crate) fn register_headless_terrain(app: &mut App) {
     // A geodata region's terrain is fetched (#1584): the tool sees real
     // Berlin through the game's own fetcher and cache.
@@ -742,8 +749,7 @@ pub(crate) fn register_headless_edits(app: &mut App) {
 /// can be scheduled at all.
 ///
 /// **Keep in step with [`TerrainPlugin`]** - the same contract as
-/// [`register_headless_terrain`]. Native-only (#1321).
-#[cfg(not(target_arch = "wasm32"))]
+/// [`register_headless_terrain`].
 pub(crate) fn register_headless_roads(app: &mut App) {
     app.init_resource::<roads::RoadRebuild>()
         .init_resource::<RoadPanelStats>()
@@ -780,12 +786,10 @@ pub(crate) fn register_headless_roads(app: &mut App) {
 /// stays private - an embedder needs the *fact*, not the four handles behind
 /// it. Inserted only by [`register_headless_terrain`]; the game has no use
 /// for it, because in game the ground appearing is the signal.
-#[cfg(not(target_arch = "wasm32"))]
 #[derive(Resource)]
 pub(crate) struct SplatApplied;
 
 /// Publish [`SplatApplied`] on the first frame the splat pass reports done.
-#[cfg(not(target_arch = "wasm32"))]
 fn mark_splat_applied(mut commands: Commands, state: Res<TerrainSplatState>) {
     if state.applied {
         commands.insert_resource(SplatApplied);

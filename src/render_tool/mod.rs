@@ -686,6 +686,12 @@ struct WorldLook {
     /// it.
     #[arg(long, requires = "world", value_name = "PATH")]
     world_record: Option<String>,
+    /// With `--world`: the record of the world behind one of its openings
+    /// (#2102), a JSON file as `--world-record` takes: it is seen in the
+    /// opening as somebody sees it who stands where the camera does. The
+    /// opening has to lead there and that world's back, as in the game.
+    #[arg(long, requires = "world", value_name = "PATH")]
+    beyond: Option<String>,
     /// With `--world`: also write the ground as whatever grows on it reads
     /// it (#1674) - a PNG from above, one pixel a cover texel, north up:
     /// the ground hill-shaded and tinted by its splat layers, blue where
@@ -1920,10 +1926,7 @@ pub fn run() {
                 .resource_mut::<crate::state::LiveRoomRecord>()
                 .0
                 .environment
-                .time_of_day = Some(crate::pds::TimeOfDay {
-                hour: crate::pds::TimeOfDay::clock_hour(hour),
-                day_minutes: crate::pds::Fp(0.0),
-            });
+                .time_of_day = Some(held_at(hour));
         }
         if let Some(asked) = args.look.weather {
             let mut live = app
@@ -2603,6 +2606,14 @@ fn world_did(world: &str) -> String {
     }
 }
 
+/// `--hour`: a day that stands still at `hour`.
+fn held_at(hour: f32) -> crate::pds::TimeOfDay {
+    crate::pds::TimeOfDay {
+        hour: crate::pds::TimeOfDay::clock_hour(hour),
+        day_minutes: crate::pds::Fp(0.0),
+    }
+}
+
 /// `--world-record`: a room record read from its wire-form JSON, sanitised
 /// as the game sanitises a record it fetches.
 fn read_room_record(path: &str) -> RoomRecord {
@@ -2689,7 +2700,24 @@ fn resolve_subject(args: &Args) -> Resolved {
         };
         let record = with_geo_square(record, args.look.geo_square.as_deref());
         let label = format!("world-{}", world.replace([':', '/'], "_"));
-        return Resolved::plain(Subject::World(Box::new(WorldSpec { record, did })), label);
+        return Resolved::plain(
+            Subject::World(Box::new(WorldSpec {
+                record,
+                did,
+                beyond: args.look.beyond.as_deref().map(|path| {
+                    let mut beyond = read_room_record(path);
+                    let env = &mut beyond.environment;
+                    if let Some(hour) = args.look.hour {
+                        env.time_of_day = Some(held_at(hour));
+                    }
+                    if let Some(asked) = args.look.weather {
+                        env.weather = asked.for_world(env.weather);
+                    }
+                    beyond
+                }),
+            })),
+            label,
+        );
     }
     if let Some(terrain) = &args.terrain {
         let record = match terrain.parse::<u64>() {

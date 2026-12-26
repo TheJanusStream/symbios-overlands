@@ -274,12 +274,40 @@ pub(crate) struct UnderARoof {
     left: Option<(f32, f32)>,
     /// The player's distance outside, while they have another one in here.
     outside: Option<f32>,
+    /// The body is on its way through an opening into another region, and how
+    /// far off a roof had the camera as it set out.
+    away: bool,
+    set_out: Option<f32>,
+    /// The body has just come out of an opening: how far off the camera was
+    /// before the one it went into.
+    comes_with: Option<f32>,
 }
 
 impl UnderARoof {
     /// Where the camera stands this frame, while a roof decides it.
     pub(crate) fn stands(&self) -> Option<Vec3> {
         self.stands
+    }
+
+    /// Through an opening (#2101) the camera goes with the body, as far off as
+    /// it was: what was held before the eye on the way (#2102) was seen from
+    /// there. All that was felt belongs to the other side, however near that
+    /// is - to where a body waited while the next region was built, above all.
+    /// So from a room into the open it goes back out as from a door, and into a
+    /// room it stands inside at once.
+    fn go_through(&mut self, crossed: bool, away: bool) {
+        if crossed {
+            self.comes_with = if self.away {
+                self.set_out
+            } else {
+                self.distance
+            };
+            self.focus = None;
+        }
+        if away && !self.away {
+            self.set_out = self.distance;
+        }
+        self.away = away;
     }
 
     /// Whether the camera has come so near that the body is out of its view.
@@ -334,6 +362,10 @@ impl UnderARoof {
             *self = Self {
                 left: self.left,
                 outside: self.outside,
+                away: self.away,
+                set_out: self.set_out,
+                distance: self.comes_with,
+                goal: self.comes_with.unwrap_or_default(),
                 ..Self::default()
             };
         }
@@ -616,6 +648,10 @@ pub(super) fn come_in_under_a_roof(
     beast: Option<Res<BeastFraming>>,
     record: Option<Res<LiveAvatarRecord>>,
     solids: Option<Solids>,
+    through: (
+        Option<MessageReader<crate::crossing::CrossedOver>>,
+        Option<Res<crate::crossing::journey::Passage>>,
+    ),
     mut roof: ResMut<UnderARoof>,
     players: Query<&Transform, (With<LocalPlayer>, Without<WorldCamera>)>,
     mut cameras: Query<(&mut PanOrbitCamera, &mut Transform, &mut Projection), IsWorldCamera>,
@@ -626,6 +662,9 @@ pub(super) fn come_in_under_a_roof(
         return;
     };
     let roof = roof.bypass_change_detection();
+    let (crossed, passage) = through;
+    let crossed = crossed.is_some_and(|mut crossed| crossed.read().count() > 0);
+    roof.go_through(crossed, passage.is_some());
     let placed = roof.stands.is_some();
     // Looked at without marking the orbit changed: it is read every frame and
     // written on few.
@@ -738,6 +777,7 @@ mod tests {
             .init_asset::<Mesh>()
             .add_message::<MouseWheel>()
             .add_message::<MouseMotion>()
+            .add_message::<crate::crossing::CrossedOver>()
             .add_message::<bevy::input::gestures::PinchGesture>()
             .init_resource::<ButtonInput<MouseButton>>()
             .init_resource::<ButtonInput<KeyCode>>()
@@ -984,6 +1024,66 @@ mod tests {
         for pair in walk.seen.windows(2) {
             let moved = pair[0].camera.distance(pair[1].camera);
             assert!(moved < 1.3, "jumped {moved} m at {:?}", pair[1]);
+        }
+    }
+
+    /// **Out of an opening into a room** (#2101, #2102): the camera stands in
+    /// it on the first frame; out of one into the open it is as far off as it
+    /// was and goes back out from there. Also where the body waited, while the
+    /// region was built, no farther off than it could have walked.
+    #[test]
+    fn a_landing_begins_where_it_is_however_near_one_waited() {
+        let door = Vec3::new(0.0, 0.0, 4.2);
+        let room = Vec3::new(0.0, 0.0, 1.5);
+        assert!(door.distance(room) < cfg::ROOF_JUMP_M);
+        // Where it sets out, where it waits, and where it comes out.
+        for (from, waits, to) in [
+            (door, door, room),
+            (room, door, door),
+            (room, room, door),
+            (FAR, room, door),
+            (room, FAR, room),
+        ] {
+            let mut walk = Walk::among(&house(), from, 60.0);
+            walk.stand(3.0);
+            let set_out = walk.last();
+            let passage = crate::crossing::journey::Passage::under_way("a", "b", "c", "d");
+            walk.app.insert_resource(passage);
+            walk.frame(from);
+            for _ in 0..90 {
+                walk.frame(waits);
+            }
+            let over = crate::crossing::CrossedOver {
+                from: waits + Vec3::Y * MIDDLE,
+                to: to + Vec3::Y * MIDDLE,
+                yaw: 0.0,
+                landed: true,
+            };
+            let world = walk.app.world_mut();
+            world.remove_resource::<crate::crossing::journey::Passage>();
+            world.write_message(over);
+            // As the orbit follows a landing (`follow_local_player`).
+            let mut orbit = world.get_mut::<PanOrbitCamera>(walk.camera).unwrap();
+            orbit.focus = over.to;
+            orbit.target_focus = over.to;
+            walk.frame(to);
+            let first = walk.last();
+            assert_eq!(first.inside, to == room, "{from} {waits} {first:?}");
+            let last = walk.seen.len() - 1;
+            walk.stand(5.0);
+            let settled = walk.last();
+            let begins = if to == room { settled } else { set_out };
+            assert!(
+                (first.distance - begins.distance).abs() < 0.1,
+                "{from} {waits}: {first:?} {begins:?}"
+            );
+            for pair in walk.seen[last..].windows(2) {
+                let moved = pair[0].camera.distance(pair[1].camera);
+                assert!(moved < 0.5, "jumped {moved} m at {:?}", pair[1]);
+            }
+            if to == door {
+                assert!((settled.distance - cfg::ORBIT_RADIUS).abs() < 1e-2);
+            }
         }
     }
 

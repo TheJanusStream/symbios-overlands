@@ -59,7 +59,7 @@ use crate::pds::{PlacedHalf, RoomRecord, SovereignTextureConfig, halves_of};
 use crate::player::TravelOutcome;
 use crate::seeded_defaults::room::build::build_room_for_did_in_steps;
 use crate::state::{AppState, CurrentRoomDid, LocalPlayer, StoredRoomRecord, TravelingTo};
-use crate::terrain::{GroundAhead, HeightMapSource, LayersAhead};
+use crate::terrain::{GroundAhead, GroundToShow, HeightMapSource, LayersAhead, WornLayers};
 use crate::world_builder::{PendingSurfaceBakes, PortalMarker, TexturesAhead};
 
 /// How near a door has to be on foot (m): about seven seconds of walking.
@@ -78,6 +78,8 @@ const SOON_GAP_SECS: f64 = 1.0;
 /// Within this a person standing still counts too: they are reading the sign,
 /// which has asked for the owner's name already.
 const AT_THE_DOOR_M: f32 = 7.0;
+/// An opening is looked into (#2102) from as far as it is walked up to.
+const BEFORE_AN_OPENING_M: f32 = REACH_M;
 /// Slower than this is standing (m/s).
 const STANDING_MPS: f32 = 0.3;
 /// The least share of one's speed that has to go towards the door: within
@@ -163,6 +165,19 @@ struct Held {
     /// before is done.
     layers: Option<LayersAhead>,
     textures: Option<TexturesAhead>,
+    /// What its ground wears, from the world it is seen in through its
+    /// opening (#2102).
+    worn: Option<WornLayers>,
+    /// It is being built to be seen (#2102), and bakes what it wears itself.
+    shown: bool,
+}
+
+/// What a region is shown with, before anybody goes there (#2102).
+pub(crate) struct ToShow {
+    pub(crate) record: RoomRecord,
+    /// `None` where it stands on the very ground of the region one is in.
+    pub(crate) ground: Option<GroundToShow>,
+    pub(crate) layers: Option<LayersAhead>,
 }
 
 /// What the region's owner has.
@@ -265,6 +280,8 @@ impl NextRegion {
                 ground_begun: false,
                 layers: None,
                 textures: None,
+                worn: None,
+                shown: false,
             }),
             ..Self::default()
         }
@@ -330,6 +347,8 @@ impl NextRegion {
                     ground_begun: false,
                     layers: None,
                     textures: None,
+                    worn: None,
+                    shown: false,
                 });
             }
         }
@@ -343,6 +362,66 @@ impl NextRegion {
         size: u32,
     ) -> Option<Task<crate::offload::GenResult>> {
         self.held.as_mut()?.layers.as_mut()?.take(at, layer, size)
+    }
+
+    /// What `did` is shown with through an opening that leads there (#2102),
+    /// once it is known and its ground is built. What is to be used again on
+    /// the way in stays here.
+    pub(crate) fn show(&mut self, did: &str, meshes: &mut Assets<Mesh>) -> Option<ToShow> {
+        let held = self.held.as_mut().filter(|held| held.did == did)?;
+        let record = held.answer.as_ref()?.record()?;
+        // A piece of real Berlin is a town of its own weight: not shown.
+        if !held.ground_begun || record.geo_source.is_some() {
+            return None;
+        }
+        let ground = match held.ground.as_mut() {
+            Some(ground) => Some(ground.show(meshes)?),
+            None => None,
+        };
+        held.shown = true;
+        Some(ToShow {
+            record: record.clone(),
+            ground,
+            layers: Some(
+                held.layers
+                    .take()
+                    .unwrap_or_else(|| LayersAhead::of(record)),
+            ),
+        })
+    }
+
+    /// The region is seen, or nobody is going to see it after all (`worn` is
+    /// `None`): what its ground wears is there for the way in, and what the view
+    /// left out may be baked.
+    pub(crate) fn is_shown(&mut self, did: &str, worn: Option<WornLayers>) {
+        if let Some(held) = self.held.as_mut().filter(|held| held.did == did) {
+            // What was left out of the view is not what the ground wears.
+            let material = held.answer.as_ref().and_then(Answer::record).map(|record| {
+                crate::pds::find_terrain_config(record)
+                    .map(|terrain| terrain.material.clone())
+                    .unwrap_or_default()
+            });
+            held.worn =
+                worn.filter(|worn| material.is_some_and(|material| worn.are_for(&material)));
+            held.shown = false;
+        }
+    }
+
+    /// Whether `did` is still the region held.
+    pub(crate) fn holds(&self, did: &str) -> bool {
+        self.held.as_ref().is_some_and(|held| held.did == did)
+    }
+
+    /// What a ground of `material` wears, if it has been laid already.
+    pub(crate) fn take_worn(
+        &mut self,
+        material: &crate::pds::SovereignMaterialConfig,
+    ) -> Option<WornLayers> {
+        let worn = &mut self.held.as_mut()?.worn;
+        if !worn.as_ref()?.are_for(material) {
+            return None;
+        }
+        worn.take()
     }
 }
 
@@ -411,12 +490,14 @@ impl Held {
             return;
         };
         let built = self.ground.as_ref().is_none_or(GroundAhead::is_ready);
-        if !self.ground_begun || !built {
+        if !self.ground_begun || !built || self.shown {
             return;
         }
-        let layers = self.layers.get_or_insert_with(|| LayersAhead::of(record));
-        if !layers.go_on(busy) {
-            return;
+        if self.worn.is_none() {
+            let layers = self.layers.get_or_insert_with(|| LayersAhead::of(record));
+            if !layers.go_on(busy) {
+                return;
+            }
         }
         self.textures
             .get_or_insert_with(|| TexturesAhead::of(record))
@@ -552,11 +633,16 @@ impl Walker {
     }
 
     /// Whether they go towards `door`, or stand before it.
-    fn means(self, door: Vec3) -> bool {
-        let way = (door - self.at) * Vec3::new(1.0, 0.0, 1.0);
+    fn means(self, door: Door) -> bool {
+        let way = (door.at - self.at) * Vec3::new(1.0, 0.0, 1.0);
         let going = self.velocity * Vec3::new(1.0, 0.0, 1.0);
         if going.length() < STANDING_MPS {
-            return door.distance(self.at) <= AT_THE_DOOR_M;
+            let near = if door.opening {
+                BEFORE_AN_OPENING_M
+            } else {
+                AT_THE_DOOR_M
+            };
+            return door.at.distance(self.at) <= near;
         }
         going.dot(way) >= HEADING_COS * going.length() * way.length()
     }
@@ -567,7 +653,7 @@ impl Walker {
 fn wanted_door<'a>(walker: Walker, doors: impl Iterator<Item = Door<'a>>) -> Option<Wanted<'a>> {
     doors
         .map(|door| (door, door.at.distance(walker.at)))
-        .filter(|&(door, distance)| distance <= walker.reach(door.opening) && walker.means(door.at))
+        .filter(|&(door, distance)| distance <= walker.reach(door.opening) && walker.means(door))
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(door, distance)| Wanted {
             did: door.did,
@@ -642,7 +728,7 @@ fn has_room(metrics: Option<&MetricsRegistry>) -> bool {
 /// Whether what is ready is to be let go again. A slow second is no reason:
 /// what stands ready costs no time, and making it anew behind the curtain
 /// does.
-fn short_of_memory(metrics: Option<&MetricsRegistry>) -> bool {
+pub(crate) fn short_of_memory(metrics: Option<&MetricsRegistry>) -> bool {
     last(metrics, names::RUNTIME_MEMORY_WASM_BYTES).is_some_and(|b| b > SHORT_OF_MEMORY_BYTES)
 }
 
@@ -879,8 +965,19 @@ impl Plugin for NextRegionPlugin {
     }
 }
 
-#[cfg(test)]
+/// Not in a browser's build, where nobody is told of a region but by its owner.
+#[cfg(not(target_arch = "wasm32"))]
 impl NextRegion {
+    /// The region `did` with `record` for its owner's answer, and no ground
+    /// built: what the drawing tool sees through an opening (#2102).
+    pub(crate) fn beyond(did: &str, record: RoomRecord) -> Self {
+        let mut next = Self::holding(did, record, 0.0);
+        if let Some(held) = next.held.as_mut() {
+            held.ground_begun = true;
+        }
+        next
+    }
+
     /// `did` asked for at `asked_at`, with `record` its owner's answer.
     pub(crate) fn holding(did: &str, record: RoomRecord, asked_at: f64) -> Self {
         Self {
@@ -894,11 +991,16 @@ impl NextRegion {
                 ground_begun: false,
                 layers: None,
                 textures: None,
+                worn: None,
+                shown: false,
             }),
             ..Self::default()
         }
     }
+}
 
+#[cfg(test)]
+impl NextRegion {
     pub(crate) fn with_this_ground(record: RoomRecord, ground: GroundAhead) -> Self {
         let mut next = Self::holding("did:plc:bob", record, 0.0);
         if let Some(held) = next.held.as_mut() {
@@ -974,6 +1076,17 @@ mod tests {
         let walks = walking([0.0, 0.0], [0.0, -1.6]);
         let near = wanted_door(walks, [ahead_door("arch", [0.0, -9.0], true)].into_iter());
         assert_eq!(near.map(|wanted| wanted.soon), Some(false));
+
+        // Whoever stands before one looks into it (#2102); a portal they read.
+        let stands = walking([0.0, 0.0], [0.0, 0.0]);
+        let before = |opening| {
+            wanted_door(
+                stands,
+                [ahead_door("arch", [0.0, -9.0], opening)].into_iter(),
+            )
+        };
+        assert!(before(true).is_some());
+        assert_eq!(before(false), None);
 
         let soon = Some(Wanted {
             did: "ring",
@@ -1294,6 +1407,8 @@ mod tests {
             ground_begun: false,
             layers: None,
             textures: None,
+            worn: None,
+            shown: false,
         };
         // One that was only out of reach is asked again sooner (#2101): an
         // opening that leads there is shut till it answers.

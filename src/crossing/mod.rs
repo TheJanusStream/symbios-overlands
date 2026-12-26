@@ -29,6 +29,7 @@ pub mod frame;
 pub(crate) mod journey;
 pub(crate) mod over_there;
 pub(crate) mod pass;
+pub(crate) mod see_through;
 #[cfg(test)]
 mod tests;
 

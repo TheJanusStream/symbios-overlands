@@ -847,6 +847,9 @@ pub struct LocalSettings {
     /// three settings above, never a change of them. Off holds them as they
     /// are, whatever the frames do.
     pub ease_off: bool,
+    /// The world behind an opening is seen in it before one goes through
+    /// (#2102), as far as this machine keeps up.
+    pub see_through: bool,
     /// The card in this account's first own land (#2079, `ui::own_land`):
     /// whether it is still to come, stands, or was put away for good, and
     /// what is ticked off on it.
@@ -950,6 +953,7 @@ impl Default for LocalSettings {
             grass_quality: None,
             sun_shadows: crate::detail::SunShadows::default(),
             ease_off: true,
+            see_through: true,
             own_land_card: crate::ui::own_land::OwnLandCard::default(),
         }
     }

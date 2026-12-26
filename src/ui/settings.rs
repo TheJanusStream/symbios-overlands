@@ -324,6 +324,17 @@ pub fn settings_ui(
                     }
                 });
                 dirty |= ui
+                    .checkbox(&mut s.see_through, "See through openings")
+                    .on_hover_text(if s.see_through {
+                        "On: you see the world behind an opening before you go through it. \
+                     Where this machine gets slow it is a still picture, and where it \
+                     gets too slow there is none."
+                    } else {
+                        "Off: an opening shows nothing of the world behind it, which spares \
+                     a slow machine some work."
+                    })
+                    .changed();
+                dirty |= ui
                     .checkbox(&mut s.ease_off, "Draw less when it gets slow")
                     .on_hover_text(if s.ease_off {
                         "On: when the picture stays slow for some seconds, shadows, grass \

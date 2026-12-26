@@ -37,7 +37,7 @@ pub(super) fn play_name(raw: &mut String) {
 
 /// One half of a crossing (#2101): its two names cleaned and cut as every
 /// name a visitor reads is, its opening within a zone's bounds - and as deep
-/// as nought.
+/// as nought. The colour of its curtain is one (#2102).
 impl Sanitize for crate::pds::Half {
     fn sanitize(&mut self) {
         play_name(&mut self.name);
@@ -59,6 +59,9 @@ impl Sanitize for crate::pds::Half {
                 clamp_finite(depth, 0.0, limits::MAX_SEAM_DEPTH_M, 0.0),
             ])
             .on_wire();
+        }
+        if let Some(curtain) = &mut self.curtain {
+            *curtain = Fp3(curtain.0.map(|part| clamp_finite(part, 0.0, 1.0, 0.0))).on_wire();
         }
     }
 }

@@ -1084,7 +1084,11 @@ round it.
   size). Its origin is the **middle of its floor**. Depth 0 is a line one
   crosses, more is a space one steps into from any side.
 - `shut: true` is your latch: nobody goes in, nobody comes out.
-- Any one of the four makes the portal an opening. With none of them it is
+- `curtain` is the colour the picture turns while the other world is made
+  ready for whoever goes in: `[10000, 4000, 0]` for a ring of fire, white for
+  frost, black for a tunnel (red, green, blue, 0 to 10000 each). Leave it out
+  for the usual one. On a portal that is no opening it does nothing.
+- Any one of these but `curtain` makes the portal an opening. With none of them it is
   the portal there always was.
 
 **Its front is -Z**, as a catalogue thing's is. One goes in from the front

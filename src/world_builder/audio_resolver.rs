@@ -146,6 +146,8 @@ pub struct BlobAudioCache {
     /// last [`Self::clear`] or [`Self::forget_asked_external`], allowed or
     /// refused (#1976) - the image cache's twin.
     asked_external: bool,
+    /// Nothing is fetched at all ([`Self::ask_nobody`]).
+    quiet: bool,
 }
 
 /// Manual for the same reason as [`super::image_cache::BlobImageCache`]'s:
@@ -158,11 +160,17 @@ impl Default for BlobAudioCache {
             now: 0.0,
             allow_external: true,
             asked_external: false,
+            quiet: false,
         }
     }
 }
 
 impl BlobAudioCache {
+    /// Fetch no sound, from anywhere: the image cache's twin (#2102).
+    pub(crate) fn ask_nobody(&mut self) {
+        self.quiet = true;
+    }
+
     pub fn clear(&mut self) {
         self.by_source.clear();
         self.insert_order.clear();
@@ -277,6 +285,9 @@ pub fn request_blob_audio(
     let Some(key) = AudioReferenceKey::from_reference(reference) else {
         return;
     };
+    if cache.quiet {
+        return;
+    }
     if key.is_external() {
         // Whether the policy could change what this world plays (#1976).
         cache.asked_external = true;

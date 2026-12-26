@@ -72,6 +72,9 @@ pub struct GeneratorCaches<'w> {
     /// embedders have neither.
     pub(crate) state: Option<Res<'w, State<crate::state::AppState>>>,
     pub(crate) traveling: Option<Res<'w, crate::state::TravelingTo>>,
+    /// How long a slice may be where neither says it: the region seen through
+    /// an opening is built in what time the game grants it (#2102).
+    pub(crate) slice: Option<Res<'w, super::job::BuildSlice>>,
     /// Session log for the per-job compile telemetry event.
     pub(crate) session_log: ResMut<'w, crate::diagnostics::SessionLog>,
     /// Metrics registry, for the full-rebuild counter that anchors the

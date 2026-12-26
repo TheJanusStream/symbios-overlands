@@ -407,6 +407,8 @@ pub struct BlobImageCache {
     /// refused (#1976): what tells a switch of outside media whether the
     /// world on screen has anything the switch could change.
     asked_external: bool,
+    /// Nothing is fetched at all ([`Self::ask_nobody`]).
+    quiet: bool,
 }
 
 /// Manual, because `allow_external` must default to TRUE (#1248 f298).
@@ -428,11 +430,18 @@ impl Default for BlobImageCache {
             banner_waiting: Vec::new(),
             words: WordsArt::default(),
             asked_external: false,
+            quiet: false,
         }
     }
 }
 
 impl BlobImageCache {
+    /// Fetch no picture, from anywhere: for a region that is only seen through
+    /// an opening (#2102), whose pictures are the visit's to load.
+    pub(crate) fn ask_nobody(&mut self) {
+        self.quiet = true;
+    }
+
     pub fn clear(&mut self) {
         self.by_source.clear();
         self.insert_order.clear();
@@ -676,6 +685,9 @@ pub fn request_blob_image_filtered(
     // size (`super::sign`); anything else that shows some gets a white sheet.
     if let SignSource::Text(words) = source {
         request_words(cache, into, words, Board::Painted([255; 3]), [1.0, 1.0]);
+        return;
+    }
+    if cache.quiet {
         return;
     }
     let Some(source_key) = SignSourceKey::from_source(source) else {

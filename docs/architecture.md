@@ -896,6 +896,26 @@ generation cores shared with the wasm Web Worker.
   swapped. Unsaved work is asked about on the sign in front of it
   ([`ui::openings`](../src/ui/openings.rs)), never in it. A peer that crosses is
   cut, not slid ([`smoother`](../src/network/smoother.rs)).
+  The region behind the nearest open one is seen in it
+  ([`see_through`](../src/crossing/see_through/mod.rs), #2102): it gets a small
+  Bevy world of its own inside the game, assembled from the render tool's
+  `register_headless_*` lists, ticked by the game a few milliseconds a frame
+  and lent the game's meshes, pictures and texture store for the length of a
+  tick ([`far_world`](../src/crossing/see_through/far_world.rs)). What is drawn
+  of it stands in the game on a layer of its own, marked `Elsewhere`
+  ([`mirror`](../src/crossing/see_through/mirror.rs)); a second camera looks at
+  it through a lens cut to the opening
+  ([`window`](../src/crossing/see_through/window.rs)), without a tone curve, and its
+  picture lies on a pane in the opening. In a browser its sun throws no shadows
+  and is dimmed by as much as a roof there keeps off the place one looks into
+  ([`sunlight`](../src/crossing/see_through/sunlight.rs)). Who goes through has it before their eyes, in place of the curtain,
+  while the region is built for them; an eye that is through the pane before its
+  body's middle is, in first person, takes the pane with it. Where the frames
+  get slow, or the graphics card stays behind (`runtime.frames_waiting`), it is
+  drawn once and kept as a still. Any new material
+  kind that a region is drawn with has to be named in `Mirror::new`, and any
+  system that lays this region's light, wind or weather on everything has to
+  leave `Elsewhere` out.
 - [`src/interaction/`](../src/interaction/) - the contact-effects framework: one
   per-frame classifier feeds independent water-wake / particle-burst /
   splat-stain / decal / audio channels, plus the always-on material-keyed

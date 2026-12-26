@@ -87,7 +87,8 @@ use crate::terrain::FinishedHeightMap;
 use crate::terrain::{GroundWeather, GroundWeatherNow};
 use crate::wind::VegetationWind;
 
-use material::{GrassExtension, GrassMaterial, GrassUniforms};
+pub(crate) use material::GrassMaterial;
+use material::{GrassExtension, GrassUniforms};
 use profile::{GrassProfile, grass_profile};
 use tiles::{Detail, TileKey};
 

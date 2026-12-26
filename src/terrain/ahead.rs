@@ -25,6 +25,7 @@ use super::reshape::Shaping;
 /// asks for, which takes them where they are the region's own. A layer that
 /// shows a picture from the web is baked as what stands in for it, as there;
 /// the picture is not asked for.
+#[derive(Resource)]
 pub(crate) struct LayersAhead {
     size: u32,
     layers: Vec<(SovereignTextureConfig, Option<Task<GenResult>>)>,
@@ -86,6 +87,21 @@ enum Stage {
     /// The heights are being made, or the mesh and the collider from them,
     /// or all of it is done.
     Building(TerrainTask, Option<GeoTerrainFallback>),
+    /// Done and looked at (#2102): the region is seen through its opening, and
+    /// this is still the ground the journey takes.
+    Built(Box<super::heightmap::BuiltGround>),
+}
+
+/// A finished ground for a world that only shows it (#2102).
+pub(crate) struct GroundToShow {
+    ground: super::heightmap::BuiltGround,
+    source: Option<String>,
+}
+
+impl GroundToShow {
+    pub(crate) fn lay(self, world: &mut World) {
+        self.ground.lay(self.source, world);
+    }
 }
 
 impl GroundAhead {
@@ -132,7 +148,36 @@ impl GroundAhead {
 
     /// Whether nothing is left to build.
     pub(crate) fn is_ready(&self) -> bool {
-        matches!(&self.stage, Stage::Building(task, _) if task.is_finished())
+        match &self.stage {
+            Stage::Geo(_) => false,
+            Stage::Building(task, _) => task.is_finished(),
+            Stage::Built(_) => true,
+        }
+    }
+
+    /// The same ground once more, for the region to be seen by through its
+    /// opening (#2102); `None` till it is finished. What the journey takes is
+    /// still here, and is no longer to be sent to the graphics card.
+    pub(crate) fn show(&mut self, meshes: &mut Assets<Mesh>) -> Option<GroundToShow> {
+        if let Stage::Building(task, None) = &mut self.stage
+            && task.is_finished()
+        {
+            let built = bevy::tasks::futures_lite::future::block_on(
+                bevy::tasks::futures_lite::future::poll_once(&mut task.0),
+            )?;
+            self.stage = match built {
+                Some(built) => Stage::Built(Box::new(built)),
+                // Nothing came of it: the journey hears so from its task.
+                None => Stage::Building(TerrainTask::built(None, self.source.clone()), None),
+            };
+        }
+        let Stage::Built(ground) = &mut self.stage else {
+            return None;
+        };
+        Some(GroundToShow {
+            ground: ground.shared(meshes),
+            source: self.source.clone(),
+        })
     }
 
     /// Go on with it: a Berlin square's answers to their decode, and its
@@ -196,6 +241,17 @@ impl GroundAhead {
                 if let Some(said) = said {
                     commands.insert_resource(said);
                 }
+                task.1 = now;
+                commands.insert_resource(task);
+            }
+            Stage::Built(ground) => {
+                session_log.info(
+                    now,
+                    crate::diagnostics::event::EventPayload::OffloadJobStarted {
+                        job: "heightmap".into(),
+                    },
+                );
+                let mut task = TerrainTask::built(Some(*ground), self.source);
                 task.1 = now;
                 commands.insert_resource(task);
             }

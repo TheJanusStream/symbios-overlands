@@ -18,7 +18,7 @@
 //!
 //! # On the wire
 //!
-//! Four optional fields on the portal's own object, never a new `$type`: a
+//! Five optional fields on the portal's own object, never a new `$type`: a
 //! program that does not know one could not save the world at all (#1111).
 //! Each is left out while it says nothing, so a portal without them keeps its
 //! bytes and its behaviour. `target_pos` goes on holding the far half's last
@@ -60,13 +60,22 @@ pub struct Half {
     /// The owner's own latch: nobody goes in here, and nobody comes out.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shut: bool,
+    /// The colour of the curtain that hangs before whoever goes in here while
+    /// the other region is built (#2102): white frost, fire, the dark of a
+    /// tunnel. Unset, the game's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curtain: Option<Fp3>,
 }
 
 impl Half {
     /// The opening (m), or `None` for the portal there always was, which is
-    /// touched rather than walked through.
+    /// touched rather than walked through. A colour alone makes none.
     pub fn opening(&self) -> Option<[f32; 3]> {
-        (*self != Self::default()).then(|| self.seam.map_or(DEFAULT_SEAM, |seam| seam.0))
+        let uncoloured = Self {
+            curtain: None,
+            ..self.clone()
+        };
+        (uncoloured != Self::default()).then(|| self.seam.map_or(DEFAULT_SEAM, |seam| seam.0))
     }
 }
 
@@ -289,6 +298,7 @@ mod tests {
                 to: "den".into(),
                 seam: Some(Fp3([2.9, 2.9, 0.0])),
                 shut: true,
+                curtain: Some(Fp3([1.0, 0.4, 0.0])),
             },
         );
         let json = serde_json::to_string(&whole).expect("writes");
@@ -296,8 +306,19 @@ mod tests {
             assert!(json.contains(field), "{json}");
         }
         assert!(json.contains("\"seam\":[29000,29000,0]"), "{json}");
+        assert!(json.contains("\"curtain\":[10000,4000,0]"), "{json}");
         let back: Generator = serde_json::from_str(&json).expect("reads");
         assert_eq!(back, whole);
+    }
+
+    /// A colour says how the curtain looks, not that there is an opening.
+    #[test]
+    fn a_colour_alone_makes_no_opening() {
+        let coloured = Half {
+            curtain: Some(Fp3([1.0; 3])),
+            ..Half::default()
+        };
+        assert_eq!(coloured.opening(), None);
     }
 
     /// What a program from before the fields makes of a half: the portal it

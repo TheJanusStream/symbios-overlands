@@ -258,8 +258,8 @@ pub fn register_headless_spawn(app: &mut App) {
 /// `terrain::register_headless_terrain` (the heightmap the compile waits
 /// on). **Keep in step with [`WorldBuilderPlugin::build`]**: a compile
 /// system added there and not here makes a world sheet quietly disagree
-/// with the game. Native-only under the render tool's cfg (#1321).
-#[cfg(not(target_arch = "wasm32"))]
+/// with the game. The region seen through an opening is built by it as well
+/// (#2102).
 pub(crate) fn register_headless_compile(app: &mut App) {
     app.init_resource::<surface_bake::PendingSurfaceBakes>()
         .init_resource::<asset_failure::AssetRetryRequests>()

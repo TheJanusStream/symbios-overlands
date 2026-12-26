@@ -13,7 +13,7 @@ use crate::crossing::over_there::{OverThere, Said};
 use crate::pds::half::DEFAULT_SEAM;
 use crate::pds::limits::{MAX_SEAM_DEPTH_M, MAX_ZONE_SIDE_M, MIN_ZONE_SIDE_M};
 use crate::pds::{Fp3, Half, PlacedHalf};
-use crate::ui::room::widgets::text_draft_row;
+use crate::ui::room::widgets::{color_picker, text_draft_row};
 
 /// What the world says about the opening whose panel is drawn, looked up
 /// before the node is borrowed.
@@ -155,6 +155,7 @@ pub(super) fn draw_portal_editor(
         "Without depth it is a line one crosses, from its front. With depth it is a space \
          one steps into, from any side.",
     );
+    curtain_row(ui, half, dirty, undo_label);
     let mut shut = half.shut;
     if ui
         .checkbox(&mut shut, "Shut")
@@ -320,6 +321,41 @@ fn size_row(
             {
                 half.seam = Some(Fp3(size));
                 undo_label.set("opening size".to_string());
+                *dirty = true;
+            }
+        }
+    });
+}
+
+/// The colour of what hangs before one's eyes while the world behind it is
+/// built (#2102): the game's own, or one that goes with the door.
+fn curtain_row(
+    ui: &mut egui::Ui,
+    half: &mut Half,
+    dirty: &mut bool,
+    undo_label: &mut crate::ui::undo::LabelSlot,
+) {
+    /// Frost, until another is chosen.
+    const FIRST: [f32; 3] = [0.92, 0.95, 1.0];
+    ui.horizontal(|ui| {
+        let mut own = half.curtain.is_some();
+        if ui
+            .checkbox(&mut own, "A colour for the way through")
+            .on_hover_text(
+                "The picture turns this colour while the other world is made ready: white like \
+                 frost, dark like a tunnel, or like fire. Without it, it is the usual one.",
+            )
+            .changed()
+        {
+            half.curtain = own.then_some(Fp3(FIRST));
+            undo_label.set("colour of the way through".to_string());
+            *dirty = true;
+        }
+        if let Some(colour) = &mut half.curtain {
+            let mut changed = false;
+            color_picker(ui, "", colour, &mut changed);
+            if changed {
+                undo_label.set("colour of the way through".to_string());
                 *dirty = true;
             }
         }

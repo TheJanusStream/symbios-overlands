@@ -82,6 +82,10 @@ experiments:
   `room get` to edit a world you have published). It is compiled as the
   game compiles it: terrain, textures, scatters, grass, water, sky, clouds
   and fog.
+- **The world behind an opening** (#2102): add `--beyond there.json`, the
+  other world's record, and stand the camera before your opening. It is seen
+  in it as a visitor sees it, if your opening leads there and its own leads
+  back.
 - Always pass `BEVY_ASSET_ROOT=<repo>`, as for the agent: without it a
   world shot is all sky, the ground and every part undrawn.
 - It draws what a visitor with default settings sees, and that includes

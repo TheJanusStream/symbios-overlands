@@ -85,6 +85,16 @@ pub struct VisitLight {
 }
 
 impl VisitLight {
+    /// The light a visit to another region, with the air `env`, would start in
+    /// now: that region is seen through an opening (#2102) as whoever goes
+    /// through finds it.
+    pub(crate) fn on_arrival(env: &Environment, guest: bool) -> Self {
+        Self {
+            chosen: None,
+            course: course_for(env, guest, false, unix_now()),
+        }
+    }
+
     /// The hour the room is drawn at, whose own hour is `own` at `now`
     /// (seconds since 1970).
     pub fn hour(&self, own: f32, now: f64) -> f32 {
@@ -229,6 +239,20 @@ mod tests {
     use crate::pds::{Fp, RoomRecord};
 
     const NOW: f64 = 1_797_000_123.0;
+
+    /// What is seen through an opening (#2102) is lit as whoever goes through
+    /// finds it: by day for a guest where the day turns, else at its own hour.
+    #[test]
+    fn a_region_ahead_is_lit_as_on_arrival() {
+        let hour =
+            |env: &Environment, guest| VisitLight::on_arrival(env, guest).hour(23.0, unix_now());
+        let turning = VisitLight::on_arrival(&env(23.0, 60.0), true);
+        let Some(Course::Ahead(_)) = turning.course else {
+            panic!("a guest arrives by day");
+        };
+        assert_eq!(hour(&env(23.0, 60.0), false), 23.0);
+        assert_eq!(hour(&env(23.0, 0.0), true), 23.0, "somebody set it");
+    }
 
     fn env(hour: f32, day_minutes: f32) -> Environment {
         let mut env = RoomRecord::default().environment;

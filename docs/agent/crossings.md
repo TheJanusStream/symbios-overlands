@@ -70,6 +70,12 @@ compass direction one goes in by. `A openings` gives the same, live.
   (`golive.sh WORLD out_camera [dry]`).
 - They need the game of 2026-12-26 (bd890b19) or later: the burrow relies on
   the camera that comes in under a roof.
+- **One sees through them** (#2102, in the version after 204e6822): from about
+  12 m before an open opening the other world is seen in it, alive, from the
+  same place and angle. So what stands behind your half is no longer hidden,
+  the ground on both sides wants one height, and the first thing behind it is
+  the first thing a visitor sees of your world. An opening that a rule hides
+  (the airlock, the crane) shows nothing until it is there.
 
 ## What nobody has tried live yet
 

@@ -195,6 +195,9 @@ pub struct WindExtension {
     /// the compile caches released it, and the pending texture bake would
     /// then patch an asset nobody holds.
     pub source: Handle<WeatheredMaterial>,
+    /// It sways in the region seen through an opening (#2102), in the wind
+    /// there and not in this world's. No binding.
+    pub elsewhere: bool,
 }
 
 impl MaterialExtension for WindExtension {
@@ -329,6 +332,7 @@ pub fn attach_wind_materials(
                     extension: WindExtension {
                         uniforms,
                         source: source.0.clone(),
+                        elsewhere: false,
                     },
                 });
                 links.links.insert(key, handle.id());
@@ -417,6 +421,9 @@ pub fn apply_wind_state(
         return;
     }
     for (_, mat) in wind_materials.iter_mut() {
+        if mat.extension.elsewhere {
+            continue;
+        }
         mat.extension.uniforms.wind_dir = wind.dir;
         mat.extension.uniforms.speed = wind.speed;
         mat.extension.uniforms.storm = wind.storm;

@@ -253,7 +253,10 @@ pub(crate) fn register(app: &mut App) {
 /// comes later than its record; writes only a change.
 fn shut_the_outside_out(
     drawn: Res<DrawnEnvironment>,
-    mut outside: Query<&mut Visibility, Outside>,
+    mut outside: Query<
+        &mut Visibility,
+        (Outside, Without<crate::crossing::see_through::Elsewhere>),
+    >,
 ) {
     let wanted = if drawn.outside_shows() {
         Visibility::Inherited

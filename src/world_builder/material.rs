@@ -232,6 +232,7 @@ fn spawn_water_surface(
         },
         extension: WaterExtension {
             uniforms: build_water_uniforms(surface, env),
+            elsewhere: false,
         },
     });
 

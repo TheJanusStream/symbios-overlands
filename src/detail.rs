@@ -29,6 +29,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::config::detail as cfg;
+use crate::diagnostics::{MetricsRegistry, names};
 use crate::grass::GrassQuality;
 use crate::notify::{ToastKind, Toasts};
 use crate::state::{AppState, CurrentRoomDid, LocalSettings, TravelingTo};
@@ -193,11 +194,38 @@ impl Watch {
     }
 }
 
+/// The region seen through an opening, the one it is seen from, and what the
+/// graphics card has to say to it.
+type Seeing<'w> = (
+    Option<ResMut<'w, crate::crossing::see_through::SeeThrough>>,
+    Option<Res<'w, CurrentRoomDid>>,
+    Option<Res<'w, MetricsRegistry>>,
+);
+
+/// Whether the graphics card has been behind for some seconds on end: every one
+/// of the last readings, one a second, says so. Only the WebGL2 build takes
+/// any (`crate::frames_waiting`).
+fn card_is_behind(metrics: &MetricsRegistry) -> bool {
+    metrics
+        .gauge(names::RUNTIME_FRAMES_WAITING)
+        .filter(|waiting| waiting.len() >= cfg::BEHIND_SECS)
+        .is_some_and(|waiting| {
+            waiting
+                .iter()
+                .skip(waiting.len() - cfg::BEHIND_SECS)
+                .all(|frames| frames >= cfg::FRAMES_BEHIND)
+        })
+}
+
 /// Watch the frames, and go a step down when they stay slow.
 fn ease_off(
     time: Res<Time<Real>>,
     settings: Res<LocalSettings>,
-    (built, traveling): (Option<Res<WorldCompiled>>, Option<Res<TravelingTo>>),
+    (built, traveling, (mut seeing, here, metrics)): (
+        Option<Res<WorldCompiled>>,
+        Option<Res<TravelingTo>>,
+        Seeing,
+    ),
     windows: Query<&Window, With<PrimaryWindow>>,
     mut watch: ResMut<Watch>,
     mut eased: ResMut<Eased>,
@@ -207,11 +235,34 @@ fn ease_off(
         watch.settle();
         return;
     }
+    // The region behind an opening is being built (#2102): that passes.
+    if seeing.as_ref().is_some_and(|seeing| seeing.is_building()) {
+        watch.settle();
+        return;
+    }
+    // What waits for the card stays in the page's memory (#2111), whether the
+    // frames are slow for it or not, and whoever keeps the card busy.
+    if metrics.is_some_and(|metrics| card_is_behind(&metrics))
+        && let Some((seeing, here)) = seeing.as_mut().zip(here.as_ref())
+        && seeing.draw_less(&here.0)
+    {
+        info!("The graphics card is behind: what is seen through an opening is a picture now");
+        watch.settle();
+        return;
+    }
     // The desktop may hand a window behind others fewer frames.
     if !windows.iter().any(|window| window.focused) {
         return;
     }
     if !watch.see(time.delta()) || eased.0 == Step::Lean {
+        return;
+    }
+    // The region seen through an opening goes first (#2102): it is drawn on
+    // top of everything else.
+    if let Some((mut seeing, here)) = seeing.zip(here)
+        && seeing.draw_less(&here.0)
+    {
+        watch.settle();
         return;
     }
     if eased.0 == Step::Full {
@@ -223,6 +274,10 @@ fn ease_off(
         );
     }
     eased.0 = eased.0.down();
+    info!(
+        "The frames are slow: the picture goes down to {:?}",
+        eased.0
+    );
     watch.settle();
 }
 
@@ -248,7 +303,10 @@ fn arrive(
 
 /// The sun throws shadows or does not. How far is
 /// [`crate::shadow_reach`]'s.
-fn switch_sun_shadows(drawn: Drawn, mut suns: Query<&mut DirectionalLight>) {
+fn switch_sun_shadows(
+    drawn: Drawn,
+    mut suns: Query<&mut DirectionalLight, Without<crate::crossing::see_through::Elsewhere>>,
+) {
     let wanted = drawn.shadows() != SunShadows::Off;
     for mut sun in &mut suns {
         if sun.shadow_maps_enabled != wanted {
@@ -319,6 +377,24 @@ mod tests {
         assert_eq!(frames(&mut watch, 66, settling), 0);
         assert_eq!(frames(&mut watch, 66, 4), 0);
         assert_eq!(frames(&mut watch, 66, 3), 1);
+    }
+
+    /// One heavy second is no reason, and a card that never says anything is
+    /// none.
+    #[test]
+    fn a_card_that_stays_behind_is_told_from_one_that_was() {
+        let behind = |readings: &[f64]| {
+            let mut metrics = MetricsRegistry::default();
+            for &waiting in readings {
+                metrics.observe_gauge(names::RUNTIME_FRAMES_WAITING, waiting);
+            }
+            card_is_behind(&metrics)
+        };
+        assert!(!behind(&[]));
+        assert!(!behind(&[9.0, 9.0]), "not yet");
+        assert!(!behind(&[9.0, 9.0, 9.0, 2.0]), "over again");
+        assert!(!behind(&[9.0, 4.0, 9.0]));
+        assert!(behind(&[1.0, 5.0, 6.0, 5.0]));
     }
 
     fn drawn(settings: LocalSettings, step: Option<Step>) -> (GrassQuality, f32, SunShadows) {

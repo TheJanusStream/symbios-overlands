@@ -432,6 +432,7 @@ pub(crate) fn look_for_crossing(
             name: opening.half.name.clone(),
             to: opening.half.to.clone(),
             from,
+            curtain: opening.half.curtain.map(|colour| colour.0),
             going,
             stood,
             stage: Stage::AtTheLine,

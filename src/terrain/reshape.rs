@@ -308,7 +308,14 @@ pub(super) fn swap_reshaped_ground(
     mut prebuilt: Option<ResMut<super::heightmap::PrebuiltGround>>,
     terrain: Query<(Entity, &Children), (With<TerrainMesh>, Without<OutgoingTerrain>)>,
     // The land behind the edge wears the same material (#2108).
-    ground: Query<(), (With<MeshMaterial3d<SplatTerrainMaterial>>, Without<FarLand>)>,
+    ground: Query<
+        (),
+        (
+            With<MeshMaterial3d<SplatTerrainMaterial>>,
+            Without<FarLand>,
+            Without<crate::crossing::see_through::Elsewhere>,
+        ),
+    >,
     mut splat: ResMut<super::TerrainSplatState>,
 ) {
     commands.remove_resource::<ReshapedGround>();
@@ -316,7 +323,7 @@ pub(super) fn swap_reshaped_ground(
     let Ok((root, children)) = terrain.single() else {
         return;
     };
-    let mesh = meshes.add(mesh);
+    let mesh = mesh.into_handle(&mut meshes);
     commands.entity(root).insert(collider);
     for child in children.iter().filter(|child| ground.contains(*child)) {
         // Its bounds are the old hill's: worked out anew without them.

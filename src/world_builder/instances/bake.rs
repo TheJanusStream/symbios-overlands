@@ -852,6 +852,7 @@ mod tests {
                     extension: crate::wind::WindExtension {
                         uniforms: Default::default(),
                         source: leaf.clone(),
+                        elsewhere: false,
                     },
                 });
         world

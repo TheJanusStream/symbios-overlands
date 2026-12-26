@@ -51,7 +51,8 @@ use crate::weathered::WeatheredMaterial;
 mod material;
 mod picture;
 
-use material::{FarTreeExtension, FarTreeMaterial, FarTreeUniforms};
+pub(crate) use material::FarTreeMaterial;
+use material::{FarTreeExtension, FarTreeUniforms};
 use picture::{Drawing, LEVELS, Paint, Picture, SHEET, Shape, Skin, Step};
 
 /// The side a leaf's or a bark's texture is made at for the picture

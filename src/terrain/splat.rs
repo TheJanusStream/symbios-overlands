@@ -60,6 +60,9 @@ pub(super) fn start_texture_tasks(
     ),
     // The region behind a door, made ready while one walked up to it (#2100).
     mut next: Option<ResMut<crate::next_region::NextRegion>>,
+    // The same of the region seen through an opening, which has them of its
+    // own (#2102).
+    mut layers: Option<ResMut<super::LayersAhead>>,
 ) {
     let guest = guest.as_deref().or(ahead.as_deref().map(|it| &it.visit));
     let allow_external = crate::guest::effective_external(&settings, guest);
@@ -70,10 +73,18 @@ pub(super) fn start_texture_tasks(
     let texture_size = layer_size(&mat);
     let spawned_at = time.elapsed_secs_f64();
 
+    // Seen through its opening, the region has worn them already (#2102).
+    if let Some(worn) = next.as_deref_mut().and_then(|next| next.take_worn(&mat)) {
+        splat_state.given = Some((worn.albedo, worn.normal));
+        commands.insert_resource(TextureTasksStarted);
+        return;
+    }
+
     for (i, layer) in mat.layers.iter().enumerate() {
         let task = next
             .as_deref_mut()
             .and_then(|next| next.take_layer(i, layer, texture_size))
+            .or_else(|| layers.as_deref_mut()?.take(i, layer, texture_size))
             .unwrap_or_else(|| offload_layer(layer, texture_size));
         // Offload-lifecycle mark (#631). Each of the four concurrent bakes gets
         // a DISTINCT job name - a shared name would let a fast layer's
@@ -362,7 +373,8 @@ pub(super) fn apply_splat_textures(
         .map(|mat| {
             let worn = &mat.extension;
             (worn.albedo_array.clone(), worn.normal_array.clone())
-        });
+        })
+        .or_else(|| state.given.clone().filter(|_| !state.applied));
     if worn.is_none() && (state.applied || !state.all_ready()) {
         return;
     }
@@ -552,8 +564,54 @@ pub(super) fn apply_splat_textures(
         state.layer_normal = Default::default();
     }
 
+    state.given = None;
     state.applied = true;
     state.weights_owed = false;
+}
+
+/// The two arrays a ground wears, and what they were baked from: handed from
+/// the world that showed the region through its opening to the one it is
+/// entered in (#2102).
+pub(crate) struct WornLayers {
+    material: crate::pds::SovereignMaterialConfig,
+    albedo: Handle<Image>,
+    normal: Handle<Image>,
+}
+
+impl WornLayers {
+    /// What the ground of `world` wears, once it wears it. A layer that shows
+    /// a fetched picture is the visit's to fetch, so there is nothing to hand
+    /// on then.
+    pub(crate) fn of(world: &World) -> Option<Self> {
+        if !world.get_resource::<TerrainSplatState>()?.applied {
+            return None;
+        }
+        let record = world.get_resource::<LiveRoomRecord>()?;
+        let material = crate::pds::find_terrain_config(&record.0)
+            .map(|c| c.material.clone())
+            .unwrap_or_default();
+        if material
+            .layers
+            .iter()
+            .any(SovereignTextureConfig::is_fetched)
+        {
+            return None;
+        }
+        let worn = world
+            .get_resource::<Assets<SplatTerrainMaterial>>()?
+            .get(&world.get_resource::<SplatMaterialHandle>()?.0)?;
+        Some(Self {
+            material,
+            albedo: worn.extension.albedo_array.clone(),
+            normal: worn.extension.normal_array.clone(),
+        })
+    }
+
+    /// Whether they are what a ground of `material` wears.
+    pub(crate) fn are_for(&self, material: &crate::pds::SovereignMaterialConfig) -> bool {
+        self.material.layers == material.layers
+            && layer_size(&self.material) == layer_size(material)
+    }
 }
 
 /// Flip a ground material from its placeholder to splat blending: its
