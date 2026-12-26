@@ -3643,10 +3643,11 @@ mod tests {
         const WRAPPER: usize = 160;
         let mut worst = (0, "");
         for entry in crate::catalogue::items::ENTRIES {
+            let new = entry.build("did:plc:budget");
             for prosperity in [0.0, 1.0] {
                 for escalation in [0.0, 0.4, 0.7, 1.0] {
                     for seed in [7u64, 4242] {
-                        let mut built = entry.build("did:plc:budget");
+                        let mut built = new.clone();
                         crate::pds::material_finish::apply_socio_finish(
                             &mut built, prosperity, escalation,
                         );

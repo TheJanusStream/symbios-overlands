@@ -93,17 +93,26 @@ impl Tracery {
     /// stands on it as a second and a third.
     pub fn at_turned(self, at: [f32; 3], turn: Fp4) -> Generator {
         let mut parts = self.sheets().into_iter();
-        let mut node = parts.next().expect("one sheet at least").node(at, turn);
+        let (first, text) = parts.next().expect("one sheet at least");
+        let mut node = first.node(text, at, turn);
         node.children
-            .extend(parts.map(|part| part.node([0.0; 3], id_quat())));
+            .extend(parts.map(|(part, text)| part.node(text, [0.0; 3], id_quat())));
         node
     }
 
     /// The part in as many pieces as a grammar's length asks for. All that
     /// sets one motif stays in one piece, so that the motif is written once.
-    fn sheets(mut self) -> Vec<Tracery> {
-        if self.length() <= SOURCE {
-            return vec![self];
+    /// Each comes with its grammar, which weighing it has written already.
+    fn sheets(mut self) -> Vec<(Tracery, String)> {
+        let whole = self.clone().with_its_own_motifs();
+        let (length, text) = whole.written();
+        if length <= SOURCE {
+            // The whole part keeps the motifs nothing of it sets.
+            let text = match whole.motifs.len() == self.motifs.len() {
+                true => text,
+                false => self.rules(&self.coats()),
+            };
+            return vec![(self, text)];
         }
         let mut left: Vec<Vec<Bit>> = Vec::new();
         for bit in std::mem::take(&mut self.bits).into_iter().rev() {
@@ -124,45 +133,48 @@ impl Tracery {
             let nth = of.iter().map(|c| coats.iter().position(|o| o == c));
             nth.flatten().fold(0_u32, |key, nth| key | 1 << nth)
         });
-        let mut sheets: Vec<(Tracery, usize)> = Vec::new();
+        let mut sheets: Vec<(Tracery, usize, String)> = Vec::new();
         while let Some(unit) = left.pop() {
-            if self.sheet(unit.clone()).length() > SOURCE {
+            let (long, text) = self.sheet(unit.clone()).with_its_own_motifs().written();
+            if long > SOURCE {
                 left.extend(self.halved(unit));
                 continue;
             }
             // Into the first piece with room for it: the two have at most
             // the shared rules in common.
-            let long = self.sheet(unit.clone()).length();
-            let room = sheets.iter_mut().find_map(|(sheet, so_far)| {
+            let room = sheets.iter_mut().find_map(|(sheet, so_far, so_written)| {
                 if *so_far + long > SOURCE + SHARED {
                     return None;
                 }
                 let mut bits = sheet.bits.clone();
                 bits.extend(unit.iter().cloned());
                 let more = self.sheet(bits);
-                let both = more.length();
+                let (both, text) = more.clone().with_its_own_motifs().written();
                 (both <= SOURCE).then(|| {
                     *sheet = more;
                     *so_far = both;
+                    *so_written = text;
                 })
             });
             if room.is_none() {
-                sheets.push((self.sheet(unit), long));
+                sheets.push((self.sheet(unit), long, text));
             }
         }
         sheets
             .into_iter()
-            .map(|(sheet, _)| sheet.with_its_own_motifs())
+            .map(|(sheet, _, text)| (sheet.with_its_own_motifs(), text))
             .collect()
     }
 
-    fn length(&self) -> usize {
-        let own = self.clone().with_its_own_motifs();
-        let text = own.rules(&own.coats());
-        match text.matches("when(").count() > SECTIONS {
+    /// Its grammar and how long that is: past every bound where it knows
+    /// more sections than a rule takes.
+    fn written(&self) -> (usize, String) {
+        let text = self.rules(&self.coats());
+        let length = match text.matches("when(").count() > SECTIONS {
             true => usize::MAX,
             false => text.len(),
-        }
+        };
+        (length, text)
     }
 
     fn sheet(&self, bits: Vec<Bit>) -> Tracery {
@@ -240,7 +252,8 @@ impl Tracery {
         coats
     }
 
-    fn node(self, at: [f32; 3], turn: Fp4) -> Generator {
+    /// Its node, `text` being its grammar.
+    fn node(self, text: String, at: [f32; 3], turn: Fp4) -> Generator {
         let coats = self.coats();
         let materials: HashMap<_, _> = coats
             .iter()
@@ -256,7 +269,7 @@ impl Tracery {
             }
         };
         let kind = GeneratorKind::Shape {
-            grammar_source: self.rules(&coats),
+            grammar_source: text,
             root_rule: "Lot".to_string(),
             footprint: Fp3([1.0, 0.0, 1.0]),
             seed: 1,

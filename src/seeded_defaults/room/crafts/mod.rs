@@ -96,6 +96,22 @@ impl Ground {
     pub fn apart(&self, other: &Ground) -> f32 {
         segments_apart([self.a, self.b], [other.a, other.b]) - self.r - other.r
     }
+
+    /// Whether this and `other` stand more than `margin` apart for certain,
+    /// by their bounds alone: along one axis the gap between them is that
+    /// much and a metre over, which no rounding makes up. Said only where
+    /// one of the two is a disc; two strips are left to [`Self::apart`],
+    /// whose crossing test is its own.
+    fn far_from(&self, other: &Ground, margin: f32) -> bool {
+        let needed = self.r + other.r + margin + 1.0;
+        (self.a == self.b || other.a == other.b)
+            && (0..2).any(|axis| {
+                let (from, to) = (self.a[axis], self.b[axis]);
+                let (other_from, other_to) = (other.a[axis], other.b[axis]);
+                from.min(to) - other_from.max(other_to) > needed
+                    || other_from.min(other_to) - from.max(to) > needed
+            })
+    }
 }
 
 /// What a world's places keep clear of, growing as each is sited.
@@ -104,7 +120,9 @@ pub struct Kept(pub Vec<Ground>);
 impl Kept {
     /// Whether `ground` keeps `margin` off all that is kept.
     pub fn clear(&self, ground: &Ground, margin: f32) -> bool {
-        self.0.iter().all(|kept| kept.apart(ground) >= margin)
+        self.0
+            .iter()
+            .all(|kept| kept.far_from(ground, margin) || kept.apart(ground) >= margin)
     }
 }
 

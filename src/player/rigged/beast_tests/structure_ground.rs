@@ -38,6 +38,7 @@ fn bench(ground: &dyn Fn(f32, f32) -> f32, solids: &[Solid], trimeshes: &[Collid
     app.insert_resource(ground);
     app.finish();
     app.cleanup();
+    crate::player::sim::on_one_thread(&mut app);
     app.update();
     app.update();
     app

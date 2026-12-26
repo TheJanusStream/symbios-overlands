@@ -330,14 +330,18 @@ pub(super) fn segments_apart(a: [[f32; 2]; 2], b: [[f32; 2]; 2]) -> f32 {
     {
         return 0.0;
     }
+    // The least of the four squared, so that one root is taken and not four.
     [
-        off_segment(a[0], b[0], b[1]),
-        off_segment(a[1], b[0], b[1]),
-        off_segment(b[0], a[0], a[1]),
-        off_segment(b[1], a[0], a[1]),
+        (a[0], b[0], b[1]),
+        (a[1], b[0], b[1]),
+        (b[0], a[0], a[1]),
+        (b[1], a[0], a[1]),
     ]
     .into_iter()
-    .fold(f32::MAX, f32::min)
+    .map(|(p, from, to)| distance2(p, closest_on(p, from, to)))
+    .fold(f32::INFINITY, f32::min)
+    .sqrt()
+    .min(f32::MAX)
 }
 
 /// One round of Chaikin's corner cutting, the ends kept.

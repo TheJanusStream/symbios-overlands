@@ -930,11 +930,11 @@ fn every_lit_lamp_glows_as_a_seeded_world_places_it() {
         let entry = entry_of(slug);
         let mut gate = built(entry);
         apply_socio_finish(&mut gate, 0.0, 1.0);
+        let poorest = gate.clone();
         let tag = format!("{slug} in the poorest world");
         faults.extend(lamp_faults(&tag, &on_the_wire(gate), MIN_GLOW));
         for seed in 0..RUIN_SEEDS {
-            let mut member = built(entry);
-            apply_socio_finish(&mut member, 0.0, 1.0);
+            let mut member = poorest.clone();
             crate::pds::ruin::apply_ruin_level(&mut member, 1.0, seed, entry.ruin_max_lean());
             for (path, least) in lamp_glows(&on_the_wire(member)) {
                 if least <= 0.0 {

@@ -334,6 +334,8 @@ pub(super) fn height_on(at: Vec2, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
 mod tests {
     use super::*;
     use crate::pds::avatar::EngineAvatarRecord;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
     use symbios_avatar::plan::{Family, QuadrupedParams};
     use symbios_avatar::{Archetype, AvatarConfig};
 
@@ -345,12 +347,64 @@ mod tests {
 
     /// `ROLLS` of the engine's own rolled bodies per family, crosses among
     /// them: a re-roll draws its own family, so they are sorted as they fall.
-    fn rolled() -> Vec<(Family, Avatar)> {
-        rolled_up_to(ROLLS)
+    ///
+    /// The tests that only look at them share them: whichever run at once
+    /// build the bodies between them, each taking the next that nobody has
+    /// begun, and they go when the last test is done with them.
+    fn rolled() -> Arc<Rolled> {
+        static SHARED: Mutex<Weak<Rolled>> = Mutex::new(Weak::new());
+        let rolled = {
+            let mut shared = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+            shared.upgrade().unwrap_or_else(|| {
+                let records = records_up_to(ROLLS);
+                let rolled = Arc::new(Rolled {
+                    built: records.iter().map(|_| OnceLock::new()).collect(),
+                    records,
+                    next: AtomicUsize::new(0),
+                });
+                *shared = Arc::downgrade(&rolled);
+                rolled
+            })
+        };
+        loop {
+            let at = rolled.next.fetch_add(1, Ordering::Relaxed);
+            if at >= rolled.records.len() {
+                break rolled;
+            }
+            rolled.body(at);
+        }
     }
 
-    /// `rolls` of them per family.
-    fn rolled_up_to(rolls: usize) -> Vec<(Family, Avatar)> {
+    /// The rolls the tests share, each built once.
+    struct Rolled {
+        records: Vec<(Family, EngineAvatarRecord)>,
+        built: Vec<OnceLock<Avatar>>,
+        /// The next that nobody has begun to build.
+        next: AtomicUsize,
+    }
+
+    impl Rolled {
+        /// The body `at`: built here, or waited for where another test is at
+        /// it.
+        fn body(&self, at: usize) -> &Avatar {
+            self.built[at].get_or_init(|| build(&self.records[at].1))
+        }
+
+        fn iter(&self) -> impl Iterator<Item = (Family, &Avatar)> {
+            (0..self.records.len()).map(|at| (self.records[at].0, self.body(at)))
+        }
+    }
+
+    fn build(record: &EngineAvatarRecord) -> Avatar {
+        let config = AvatarConfig {
+            atlas: 16,
+            ..Default::default()
+        };
+        Avatar::build_with(record, &config).expect("a rolled beast builds")
+    }
+
+    /// The records of `rolls` rolled bodies per family.
+    fn records_up_to(rolls: usize) -> Vec<(Family, EngineAvatarRecord)> {
         let mut out = Vec::new();
         let mut counts = [0usize; 3];
         let families = [Family::Dog, Family::Cat, Family::Horse];
@@ -373,14 +427,8 @@ mod tests {
             if counts[slot] >= rolls {
                 continue;
             }
-            let config = AvatarConfig {
-                atlas: 16,
-                ..Default::default()
-            };
-            if let Some(avatar) = Avatar::build_with(&record, &config) {
-                counts[slot] += 1;
-                out.push((family, avatar));
-            }
+            counts[slot] += 1;
+            out.push((family, record));
         }
         assert_eq!(counts, [rolls; 3], "too few rolls came out of each family");
         out
@@ -397,11 +445,11 @@ mod tests {
     /// not cut for a beast, keeps its authored size.
     #[test]
     fn a_crown_seat_stands_on_the_skull_between_the_ears() {
-        for (family, avatar) in rolled() {
+        for (family, avatar) in rolled().iter() {
             let rig = &avatar.rig;
-            let joint = carrier(&avatar, Socket::Crown).expect("ears");
-            let seated = seat(&avatar, Socket::Crown, joint, EAR_SPAN_MM).expect("a seat");
-            let at = world_of(&avatar, joint, &seated);
+            let joint = carrier(avatar, Socket::Crown).expect("ears");
+            let seated = seat(avatar, Socket::Crown, joint, EAR_SPAN_MM).expect("a seat");
+            let at = world_of(avatar, joint, &seated);
             let ears = &avatar.parts.beast.as_ref().expect("a beast's head").ears;
             let head = rig.joints[ears.head].position;
             let middle = head + (ears.left.base + ears.right.base) * 0.5;
@@ -442,7 +490,7 @@ mod tests {
                 "{family:?}: a bow's scale {} on a {span:.3} m span",
                 seated.scale
             );
-            let circlet = seat(&avatar, Socket::Crown, joint, 0).expect("a seat");
+            let circlet = seat(avatar, Socket::Crown, joint, 0).expect("a seat");
             assert_eq!(circlet.scale, Vec3::ONE, "{family:?}: the circlet resized");
         }
     }
@@ -454,12 +502,12 @@ mod tests {
     #[test]
     fn a_collar_rings_the_neck_and_holds_its_skin() {
         let bore = BORE_MM as f32 / 2000.0;
-        for (family, avatar) in rolled() {
+        for (family, avatar) in rolled().iter() {
             let rig = &avatar.rig;
-            let neck = carrier(&avatar, Socket::Neck).expect("a neck");
+            let neck = carrier(avatar, Socket::Neck).expect("a neck");
             assert_eq!(rig.joints[neck].zone, Zone::Neck);
-            let seated = seat(&avatar, Socket::Neck, neck, BORE_MM).expect("a seat");
-            let at = world_of(&avatar, neck, &seated);
+            let seated = seat(avatar, Socket::Neck, neck, BORE_MM).expect("a seat");
+            let at = world_of(avatar, neck, &seated);
             let (start, end) = rig.bone(neck);
             let axis = (end - start).normalize();
             let ring_axis = seated.rotation * Vec3::Y;
@@ -468,7 +516,7 @@ mod tests {
                 "{family:?}: the ring lies at {ring_axis} on a bone along {axis}"
             );
             let reach = avatar.parts.surface.radius(neck, 1.0) * CUT_REACH;
-            let section = Section::cut(&avatar, end, axis, reach).expect("a neck's skin");
+            let section = Section::cut(avatar, end, axis, reach).expect("a neck's skin");
             let throat = seated.rotation * Vec3::Z;
             assert!(
                 throat.dot(section.deep) < -0.99,
@@ -515,11 +563,11 @@ mod tests {
     #[test]
     fn a_saddle_pad_lies_on_the_back_facing_up() {
         let radius = WIDTH_MM as f32 / 2000.0;
-        for (family, avatar) in rolled() {
+        for (family, avatar) in rolled().iter() {
             let rig = &avatar.rig;
-            let chest = carrier(&avatar, Socket::Back).expect("a chest");
-            let seated = seat(&avatar, Socket::Back, chest, WIDTH_MM).expect("a seat");
-            let at = world_of(&avatar, chest, &seated);
+            let chest = carrier(avatar, Socket::Back).expect("a chest");
+            let seated = seat(avatar, Socket::Back, chest, WIDTH_MM).expect("a seat");
+            let at = world_of(avatar, chest, &seated);
             let up = seated.rotation * Vec3::Y;
             let along = seated.rotation * Vec3::Z;
             assert!(up.y > 0.95, "{family:?}: the pad faces {up}");
@@ -538,7 +586,7 @@ mod tests {
             assert_eq!(rig.joints[chest].zone, Zone::Chest);
             let middle = (start + end) * 0.5;
             let spine = middle + along * (at - middle).dot(along);
-            let section = Section::cut(&avatar, spine, along, reach)
+            let section = Section::cut(avatar, spine, along, reach)
                 .expect("a trunk's skin")
                 .over_the_spine();
             let top = section.points.iter().fold(0.0f32, |top, p| top.max(p.y));
@@ -567,7 +615,8 @@ mod tests {
             (Socket::Neck, BORE_MM),
             (Socket::Back, WIDTH_MM),
         ];
-        for (family, mut avatar) in rolled_up_to(20) {
+        for (family, record) in records_up_to(20) {
+            let mut avatar = build(&record);
             let seated = |avatar: &Avatar, socket: Socket, mm: u32| {
                 let joint = carrier(avatar, socket).expect("a joint");
                 seat(avatar, socket, joint, mm).expect("a seat")

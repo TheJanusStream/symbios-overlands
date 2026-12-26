@@ -412,7 +412,9 @@ impl TerrainProbe {
         let last = (self.grid - 1) as f32;
         let gx = ((world[0] + self.half) / self.cell).clamp(0.0, last);
         let gz = ((world[1] + self.half) / self.cell).clamp(0.0, last);
-        let (x0, z0) = (gx.floor() as usize, gz.floor() as usize);
+        // Neither is under nought, so the cast is the floor - without asking
+        // the maths library for it, which a siting does millions of times.
+        let (x0, z0) = (gx as usize, gz as usize);
         let (x1, z1) = ((x0 + 1).min(self.grid - 1), (z0 + 1).min(self.grid - 1));
         let (tx, tz) = (gx - x0 as f32, gz - z0 as f32);
         let at = |x: usize, z: usize| self.heights[z * self.grid + x];

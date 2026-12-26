@@ -59,6 +59,12 @@ fn vertex(in: Vertex) -> Out {
     var out: Out;
     out.world = (get_world_from_local(in.instance) * vec4<f32>(in.position, 1.0)).xyz;
     out.clip = position_world_to_clip(out.world);
+    // Nothing gets before a picture that is all there is to see, however near
+    // it stands: the ground one is about to land on is there some frames before
+    // the body is, and may go right past the eye that still waits elsewhere.
+    if pane.picture.w > 100.0 {
+        out.clip.z = out.clip.w * 0.9999;
+    }
     return out;
 }
 

@@ -21,6 +21,11 @@ const SOFT: f32 = 0.6;
 /// for no less than half of it).
 const EVENLY: f32 = 200.0;
 
+/// So much nearer than it is does such a picture count when what one sees
+/// through is put in order (m): it is drawn last. See
+/// [`PaneMaterial::depth_bias`].
+const LAST_OF_ALL: f32 = 1.0e6;
+
 /// An eye nearer to the pane than this (m) has it painted behind the pane.
 const CLOSE_M: f32 = 0.35;
 /// How far behind (m).
@@ -59,6 +64,20 @@ impl Material for PaneMaterial {
         AlphaMode::Blend
     }
 
+    /// A picture that is all there is to see is drawn last, over the clouds
+    /// too. They stand over the eye and count as nearer than anything one looks
+    /// at, so they came after it and were kept out by its depth: while it
+    /// gave way at the landing the sky lost them, and had them back at once
+    /// when it was gone. In an opening it stays in its place, or it would be
+    /// painted over what burns or blows before it.
+    fn depth_bias(&self) -> f32 {
+        if self.uniforms.is_over_all() {
+            LAST_OF_ALL
+        } else {
+            0.0
+        }
+    }
+
     fn enable_prepass() -> bool {
         false
     }
@@ -77,7 +96,7 @@ impl Material for PaneMaterial {
     ) -> Result<(), SpecializedMeshPipelineError> {
         descriptor.primitive.cull_mode = None;
         // What shows is where the pane is, as with a wall: the clouds of this
-        // region are drawn after it, wherever they stand.
+        // region are drawn after a pane in an opening, wherever they stand.
         if let Some(depth) = descriptor.depth_stencil.as_mut() {
             depth.depth_write_enabled = Some(true);
         }
@@ -114,6 +133,11 @@ impl PaneUniforms {
     pub fn over_all(mut self) -> Self {
         self.picture.w = EVENLY;
         self
+    }
+
+    /// Whether it is ([`Self::over_all`]).
+    fn is_over_all(&self) -> bool {
+        self.picture.w >= EVENLY
     }
 
     /// The picture was drawn once, for an eye at `from` in the pane's own
@@ -158,6 +182,24 @@ pub fn painted_at(window: &Window, eye: Vec3) -> Transform {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_picture_that_is_all_there_is_is_drawn_last() {
+        let bias = |uniforms| {
+            PaneMaterial {
+                uniforms,
+                picture: Handle::default(),
+            }
+            .depth_bias()
+        };
+        let in_an_opening = PaneUniforms {
+            picture: Vec4::new(1.0, 1.0, 1.0, SOFT),
+            ..default()
+        };
+        assert_eq!(bias(in_an_opening), 0.0);
+        // More than the gizmos' and the clouds' together, whichever way one looks.
+        assert!(bias(in_an_opening.over_all()) > 1.0e5);
+    }
 
     /// The block is written twice, in Rust and in WGSL, and nothing compiles
     /// the shader before a GPU loads it.

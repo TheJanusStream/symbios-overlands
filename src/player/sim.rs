@@ -81,7 +81,21 @@ fn bench_app<M>(
     // the schedules by hand, and some of avian's resources land in them.
     app.finish();
     app.cleanup();
+    on_one_thread(&mut app);
     (app, body)
+}
+
+/// Has every schedule `app` holds by now run its systems on the thread that
+/// steps it, one after another. For a test's app of one body: its systems
+/// take microseconds each, and Bevy's own way, each handed to whichever
+/// thread is free, spent seven tenths of a bench's time waiting for one. Both
+/// keep the order the schedule asks for; where it asks for none, this one
+/// always takes the same.
+pub(crate) fn on_one_thread(app: &mut App) {
+    use bevy::ecs::schedule::{Schedules, SingleThreadedExecutor};
+    for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
+        schedule.set_executor(SingleThreadedExecutor::new());
+    }
 }
 
 /// The floor, and one body wearing `record` posed at `at`, built through
@@ -846,6 +860,7 @@ pub(crate) fn frame_rate_app(
     let body = furnish(&mut app, record, at);
     app.finish();
     app.cleanup();
+    on_one_thread(&mut app);
     {
         let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
         for key in keys {

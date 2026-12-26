@@ -18,10 +18,12 @@ use bevy::mesh::skinning::SkinnedMeshInverseBindposes;
 use bevy::time::TimeUpdateStrategy;
 use bevy_symbios_avatar::{AvatarBody, AvatarDriver, AvatarJoints, Drive};
 use bevy_symbios_multiuser::prelude::*;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 use symbios_avatar::anim::emote;
 use symbios_avatar::plan::Family;
 use symbios_avatar::{Avatar, AvatarConfig, Rig, Zone};
+use symbios_texture::TextureMap;
 
 const FRAME: f32 = 1.0 / 60.0;
 const FAMILIES: [Family; 3] = [Family::Dog, Family::Cat, Family::Horse];
@@ -62,6 +64,7 @@ fn app() -> App {
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
         FRAME,
     )));
+    crate::player::sim::on_one_thread(&mut app);
     app
 }
 
@@ -100,15 +103,66 @@ fn chassis(app: &mut App, under: Under, record: AvatarRecord, at: Vec3) -> Entit
     }
 }
 
+/// `body` built with an atlas of `atlas`: a copy of the one built when these
+/// tests first asked for it. They land the same few bodies hundreds of times,
+/// and a build is a tenth of a second.
 fn built(body: &EngineAvatarRecord, atlas: u32) -> Avatar {
-    Avatar::build_with(
-        body,
-        &AvatarConfig {
-            atlas,
-            ..Default::default()
-        },
-    )
-    .expect("the body builds")
+    /// One body and its place for the build, filled by the first to ask; a
+    /// test that asks meanwhile waits for it.
+    type Kept = (EngineAvatarRecord, u32, Arc<OnceLock<Avatar>>);
+    /// The bodies kept, the last asked for at the end.
+    static BUILT: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
+    /// How many are kept.
+    const KEPT: usize = 32;
+
+    let place = {
+        let mut kept = BUILT.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = kept.iter().position(|(b, a, _)| *a == atlas && b == body);
+        let entry = match known {
+            Some(at) => kept.remove(at),
+            None => (body.clone(), atlas, Arc::default()),
+        };
+        let place = entry.2.clone();
+        kept.push(entry);
+        if kept.len() > KEPT {
+            kept.remove(0);
+        }
+        place
+    };
+    copy_of(place.get_or_init(|| {
+        Avatar::build_with(
+            body,
+            &AvatarConfig {
+                atlas,
+                ..Default::default()
+            },
+        )
+        .expect("the body builds")
+    }))
+}
+
+/// A second body like `avatar`, field by field: the engine keeps `Avatar` from
+/// being cloned by accident, and a field it adds is a build error here.
+fn copy_of(avatar: &Avatar) -> Avatar {
+    let texture = |map: &TextureMap| TextureMap {
+        albedo: map.albedo.clone(),
+        normal: map.normal.clone(),
+        roughness: map.roughness.clone(),
+        emissive: map.emissive.clone(),
+        width: map.width,
+        height: map.height,
+        mip_level_count: map.mip_level_count,
+    };
+    Avatar {
+        rig: avatar.rig.clone(),
+        meshes: avatar.meshes.clone(),
+        skin: texture(&avatar.skin),
+        cloth: avatar.cloth.as_ref().map(texture),
+        finish: avatar.finish.as_ref().map(texture),
+        budget: avatar.budget,
+        far_hair: avatar.far_hair.clone(),
+        parts: avatar.parts.clone(),
+    }
 }
 
 /// Hands `chassis` a finished build of `body`, hung `offset` under it, and
@@ -1508,6 +1562,7 @@ fn dressing_app() -> App {
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
         FRAME,
     )));
+    crate::player::sim::on_one_thread(&mut app);
     app
 }
 
@@ -1875,6 +1930,7 @@ fn filled_drawn(
     }
     app.finish();
     app.cleanup();
+    crate::player::sim::on_one_thread(&mut app);
     for _ in 0..3 {
         app.update();
     }
@@ -2083,6 +2139,7 @@ fn grounded(ground: &dyn Fn(f32, f32) -> f32, solids: &[(Vec3, Transform)]) -> A
     app.insert_resource(ground);
     app.finish();
     app.cleanup();
+    crate::player::sim::on_one_thread(&mut app);
     app.update();
     app
 }

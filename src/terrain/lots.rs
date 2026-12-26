@@ -2947,6 +2947,7 @@ mod tests {
         }
         let mut compared = 0;
         for did in [calm, fought] {
+            let seeded = RoomRecord::default_for_did(&did);
             for &(theme, bias, (lo, hi)) in &cases {
                 let settings = LotSettings {
                     theme_override: theme.label().to_string(),
@@ -2955,10 +2956,7 @@ mod tests {
                     scale_max: Fp(hi),
                     ..LotSettings::default()
                 };
-                let (mut new, mut old) = (
-                    RoomRecord::default_for_did(&did),
-                    RoomRecord::default_for_did(&did),
-                );
+                let (mut new, mut old) = (seeded.clone(), seeded.clone());
                 let prefix = seed_prefix(31);
                 let a = inject_lot_buildings(&mut new, &lots, &did, 31, &prefix, &settings);
                 let b = pre_fit_inject_lot_buildings(&mut old, &lots, &did, 31, &prefix, &settings);
