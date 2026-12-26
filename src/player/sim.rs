@@ -670,6 +670,13 @@ impl WalkBench {
         hold_keys(&mut self.app, keys, &Self::KEYS);
     }
 
+    /// Jump on the next step, as a tap of Space the game latched.
+    pub(crate) fn jump(&mut self) {
+        self.world_mut()
+            .resource_mut::<super::humanoid::JumpQueued>()
+            .0 = true;
+    }
+
     /// One fixed step: the walk's systems, then avian's step.
     pub(crate) fn step(&mut self) {
         fixed_step(&mut self.app);
@@ -761,6 +768,24 @@ pub(crate) fn run_at_frame_rate(
     fps: f64,
     steps: usize,
 ) -> Vec<(Vec3, Quat)> {
+    let (mut app, _) = frame_rate_app(record, at, water, keys, fps);
+    while app.world().resource::<StepPoses>().0.len() < steps {
+        app.update();
+    }
+    let mut poses = std::mem::take(&mut app.world_mut().resource_mut::<StepPoses>().0);
+    poses.truncate(steps);
+    poses
+}
+
+/// The app [`run_at_frame_rate`] runs, and its body: whole frames, the body
+/// drawn between its steps.
+pub(crate) fn frame_rate_app(
+    record: &AvatarRecord,
+    at: Transform,
+    water: Option<f32>,
+    keys: &[KeyCode],
+    fps: f64,
+) -> (App, Entity) {
     let mut app = App::new();
     // Whole frames run avian's housekeeping too, which reads mesh events.
     app.add_plugins((
@@ -818,7 +843,7 @@ pub(crate) fn run_at_frame_rate(
             .chain(),
     )
     .add_systems(FixedLast, record_step_pose);
-    furnish(&mut app, record, at);
+    let body = furnish(&mut app, record, at);
     app.finish();
     app.cleanup();
     {
@@ -827,12 +852,7 @@ pub(crate) fn run_at_frame_rate(
             input.press(*key);
         }
     }
-    while app.world().resource::<StepPoses>().0.len() < steps {
-        app.update();
-    }
-    let mut poses = std::mem::take(&mut app.world_mut().resource_mut::<StepPoses>().0);
-    poses.truncate(steps);
-    poses
+    (app, body)
 }
 
 #[cfg(test)]

@@ -167,6 +167,8 @@ session_scoped_resources! {
     // gateway zone must not leave the picker (or its dismissal latch)
     // armed for the next session.
     crate::ui::gateway::GatewayPicker,
+    // On the way through an opening (#2101): the next session is not.
+    crate::crossing::journey::Passage,
     crate::ui::gateway::GatewayDismissed,
     // Who the browser's saved session belonged to (#1229 f10). Inserted by
     // `check_wasm_resume`, not by `install_completed_session`, so the drift

@@ -48,6 +48,7 @@
 mod detail;
 mod game;
 mod light;
+mod opening;
 mod particles;
 pub(crate) mod play;
 mod primitive;
@@ -311,6 +312,12 @@ pub(crate) trait GeneratorTreeSource {
     fn play_facts(&self, _id: &GenNodeId) -> Option<play::PlayFacts> {
         None
     }
+    /// What the world says about the opening `id` (#2101): its name among the
+    /// others there, and the openings of other worlds. `None` for any other
+    /// node, and for a source with no world.
+    fn opening_facts(&self, _id: &GenNodeId) -> Option<opening::OpeningFacts> {
+        None
+    }
     /// Renumber the gates of `course` across the source's whole world
     /// ([`crate::play::check::renumber_gates`]), for the zone panel's
     /// helper. Whether anything changed; a source with no world has no
@@ -501,6 +508,8 @@ pub(crate) struct RoomTreeSource<'a> {
     /// The pieces the world's games hide now (#2021), which the item list
     /// marks.
     hidden: Option<&'a crate::play::rules::HiddenPieces>,
+    /// Which world it is, and the openings of the others (#2101).
+    openings: Option<(&'a str, &'a crate::crossing::over_there::OverThere)>,
 }
 
 impl<'a> RoomTreeSource<'a> {
@@ -510,7 +519,18 @@ impl<'a> RoomTreeSource<'a> {
             ground: None,
             lakes: None,
             hidden: None,
+            openings: None,
         }
+    }
+
+    /// The source knowing which world it is and what openings others have.
+    pub(crate) fn with_openings(
+        mut self,
+        here: &'a str,
+        there: &'a crate::crossing::over_there::OverThere,
+    ) -> Self {
+        self.openings = Some((here, there));
+        self
     }
 
     /// The source knowing which pieces the world's games hide now (#2021).
@@ -708,6 +728,35 @@ impl GeneratorTreeSource for RoomTreeSource<'_> {
             }),
             _ => None,
         }
+    }
+    fn opening_facts(&self, id: &GenNodeId) -> Option<opening::OpeningFacts> {
+        let (here, there) = self.openings?;
+        let mut node = self.record.generators.get(&id.root)?;
+        for &i in &id.path {
+            node = node.children.get(i)?;
+        }
+        if !matches!(node.kind, crate::pds::GeneratorKind::Portal { .. }) {
+            return None;
+        }
+        let halves: Vec<(crate::pds::PlacedHalf, String)> = crate::pds::halves_of(self.record)
+            .into_iter()
+            .map(|placed| {
+                let root = self.record.placements[placed.placement]
+                    .generator_ref()
+                    .unwrap_or_default()
+                    .to_owned();
+                (placed, root)
+            })
+            .collect();
+        let mine = (0..halves.len())
+            .filter(|&at| halves[at].1 == id.root && halves[at].0.path == id.path)
+            .collect();
+        Some(opening::OpeningFacts {
+            here: here.to_owned(),
+            halves,
+            mine,
+            there: there.clone(),
+        })
     }
     fn renumber_gates(&mut self, course: &str) -> bool {
         crate::play::check::renumber_gates(self.record, course)

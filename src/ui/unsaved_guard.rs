@@ -375,6 +375,74 @@ impl GuardRecords<'_> {
 }
 
 impl GuardRecords<'_> {
+    /// Whether the owner's world has unsaved work in it.
+    pub(crate) fn unsaved_room(&self) -> bool {
+        self.compute(true).room
+    }
+
+    /// Whether the world was edited since the system that asks last ran.
+    pub(crate) fn room_edited(&self) -> bool {
+        self.live_room
+            .as_ref()
+            .is_some_and(|live| live.is_changed())
+    }
+
+    /// Whether a sound is staged that has not reached the world's record.
+    pub(crate) fn sound_staged(&self) -> bool {
+        !self.room_editor.audio_editor.pending_is_empty()
+    }
+
+    /// Whether anything [`Self::unsaved_room`] reads was written since the
+    /// system that asks last ran.
+    pub(crate) fn room_touched(&self) -> bool {
+        self.room_edited()
+            || self
+                .stored_room
+                .as_ref()
+                .is_some_and(|stored| stored.is_changed())
+            || self.sound_staged()
+    }
+
+    /// Why the world cannot be saved as it stands, if it cannot
+    /// ([`DirtyRecords::recovery_blocked`]).
+    pub(crate) fn save_blocked(&self, recoveries: &RecoveryMarkers) -> Option<String> {
+        let reason = recoveries.reason(RecordKind::Room)?;
+        Some(crate::ui::editable::publish_blocked_hover(&[(
+            RecordKind::Room,
+            reason,
+        )]))
+    }
+
+    /// Save the world as it stands: the staged sounds into it first, then the
+    /// one write the World Editor's own Save makes.
+    pub(crate) fn save_room(
+        &mut self,
+        commands: &mut Commands,
+        feedbacks: &mut GuardFeedbacks,
+        session: &AtprotoSession,
+        refresh: &OauthRefreshCtx,
+        room_did: String,
+        now: f64,
+    ) {
+        self.land_staged_audio();
+        let Some(live) = self.live_room.as_deref() else {
+            return;
+        };
+        feedbacks.room.status = PublishStatus::Publishing { since_secs: now };
+        crate::ui::room::spawn_room_publish_task(
+            commands,
+            session,
+            refresh,
+            live.0.clone(),
+            self.stored_room
+                .as_deref()
+                .map(|stored| stored.0.saved.clone())
+                .unwrap_or_default(),
+            room_did,
+            now,
+        );
+    }
+
     /// Put every staged audio commit into the record it belongs to, and
     /// report how many moved a value.
     ///
@@ -429,6 +497,11 @@ pub struct GuardFeedbacks<'w> {
 }
 
 impl GuardFeedbacks<'_> {
+    /// Why the last save of the world failed, if it did.
+    pub(crate) fn room_failure(&self) -> Option<String> {
+        recent_failure(&[("World", &self.room.status)], 0.0)
+    }
+
     /// First failure among the record types the action cares about that
     /// postdates `since`, for the dialog's notice line.
     fn failure_message(&self, action: &GuardedAction, since: f64) -> Option<String> {
@@ -505,6 +578,11 @@ impl GuardPublishTasks<'_, '_> {
             avatar: !self.avatar.is_empty(),
             inventory: !self.inventory.is_empty(),
         }
+    }
+
+    /// Whether the world is being saved or reset.
+    pub(crate) fn saving_room(&self) -> bool {
+        self.in_flight().room
     }
 
     /// Whether a PDS write `action` has to wait for is still running.
@@ -736,26 +814,18 @@ pub fn unsaved_guard_ui(
                 // save, and every record below is about to be cloned as
                 // it stands (#1337 A5).
                 records.land_staged_audio();
-                if dirty.room
-                    && let Some(live) = records.live_room.as_deref()
-                {
-                    feedbacks.room.status = PublishStatus::Publishing { since_secs: now };
+                if dirty.room {
                     let room_did = current_room
                         .as_deref()
                         .map(|d| d.0.clone())
                         .unwrap_or_default();
-                    crate::ui::room::spawn_room_publish_task(
+                    records.save_room(
                         &mut commands,
+                        &mut feedbacks,
                         session,
                         refresh_ctx,
-                        live.0.clone(),
-                        records
-                            .stored_room
-                            .as_deref()
-                            .map(|stored| stored.0.saved.clone())
-                            .unwrap_or_default(),
                         room_did,
-                        time.elapsed_secs_f64(),
+                        now,
                     );
                 }
                 if matches!(guard.action, GuardedAction::Logout | GuardedAction::Quit) {

@@ -865,7 +865,12 @@ pub(super) fn steer(
     velocity: Query<&avian3d::prelude::LinearVelocity, With<LocalPlayer>>,
     // How the body moves now: a wear changes it under a movement (#1851).
     live: Option<Res<LiveAvatarRecord>>,
+    // The body went through an opening and came out elsewhere (#2101).
+    crossed: Option<MessageReader<crate::crossing::CrossedOver>>,
 ) {
+    // Read whether or not anything is under way: one from before a movement
+    // began is not its own.
+    let crossed = crossed.is_some_and(|mut crossed| crossed.read().count() > 0);
     let Some(goal) = movement.goal.as_mut() else {
         return;
     };
@@ -882,6 +887,11 @@ pub(super) fn steer(
         Step::End(MoveOutcome::Interrupted)
     } else if let Some(outcome) = changed {
         Step::End(outcome)
+    } else if crossed && matches!(goal.aim, Aim::Point(_) | Aim::Heading { .. }) {
+        // Walked on, it would turn round and go back in: the point was one
+        // past the opening it went into. A follow goes on after its player.
+        // One in the air comes down where it came out.
+        Step::EndOnceDown(MoveOutcome::WentThrough)
     } else if let Aim::Keys(run) = &mut goal.aim {
         // A drive holds what it was told whatever the body is doing, and
         // notes each frame what that was (#1527).
@@ -1570,6 +1580,47 @@ mod tests {
         app.world()
             .resource::<ButtonInput<KeyCode>>()
             .pressed(KeyCode::KeyW)
+    }
+
+    /// Through an opening and out elsewhere, a walk to a point is over: the
+    /// point was one past the opening. A follow goes on.
+    #[test]
+    fn a_walk_ends_as_it_goes_through_an_opening_and_a_follow_goes_on() {
+        for (aim, ends) in [
+            (Some(Aim::Point(Vec2::new(0.0, -9.0))), true),
+            (None, false),
+        ] {
+            let (mut app, log, friend) = follow_app();
+            app.init_resource::<Messages<crate::crossing::CrossedOver>>();
+            app.world_mut().entity_mut(friend).insert((
+                placed(true),
+                GlobalTransform::from(Transform::from_xyz(0.0, 0.0, 10.0)),
+            ));
+            if let Some(aim) = aim {
+                let mut movement = app.world_mut().resource_mut::<Movement>();
+                movement.goal.as_mut().expect("under way").aim = aim;
+            }
+            app.update();
+            assert!(app.world().resource::<Movement>().goal.is_some());
+            app.world_mut().write_message(crate::crossing::CrossedOver {
+                from: Vec3::ZERO,
+                to: Vec3::new(60.0, 0.0, 0.0),
+                yaw: 0.0,
+                landed: false,
+            });
+            app.update();
+            let ended = log.after(0, Duration::ZERO).events.into_iter().any(|e| {
+                matches!(
+                    e.what,
+                    EventKind::MovementEnded {
+                        outcome: MoveOutcome::WentThrough,
+                        ..
+                    }
+                )
+            });
+            assert_eq!(ended, ends);
+            assert_eq!(app.world().resource::<Movement>().goal.is_none(), ends);
+        }
     }
 
     /// THE SEQUENCE: the player is still at their spawn stand-in, then is

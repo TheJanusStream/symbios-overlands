@@ -15,6 +15,7 @@
 //! and leaf-only** (it needs an ancestor's transform to anchor its volume,
 //! and its own `children` list is cleared at sanitisation time).
 
+use super::half::Half;
 use super::instances::{GrammarParams, InstanceCopy, InstanceSolid, InstanceVariant};
 use super::play::{CollectibleParams, ZoneParams};
 use super::prim::PropMeshType;
@@ -1822,7 +1823,15 @@ pub enum GeneratorKind {
     RoadNetwork(RoadConfig),
 
     #[serde(rename = "network.symbios.gen.portal")]
-    Portal { target_did: String, target_pos: Fp3 },
+    Portal {
+        target_did: String,
+        target_pos: Fp3,
+        /// What it says of itself as one half of a crossing (#2101): its
+        /// name, the far half's, its opening and its latch, all left out of
+        /// the bytes of a portal that has none.
+        #[serde(flatten)]
+        half: Half,
+    },
 
     /// Social gateway (#747): a walk-in zone that opens the destination
     /// picker listing the room owner's mutual follows. Unlike

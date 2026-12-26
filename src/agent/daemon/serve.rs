@@ -8,7 +8,7 @@ use bevy::prelude::*;
 
 use super::super::control::protocol::{Response, WorldRequest};
 use super::super::control::server::Envelope;
-use super::{edit, gifts, look, movement, play, speech, status, travel, ui};
+use super::{edit, gifts, look, movement, openings, play, speech, status, travel, ui};
 
 /// Requests waiting for the world, handed over by the control socket.
 #[derive(Resource)]
@@ -144,6 +144,9 @@ fn answer(world: &mut World, request: WorldRequest, reply: mpsc::Sender<Response
         }
         WorldRequest::Play(request) => {
             play::answer(world, request).map_or_else(Response::failure, Response::success)
+        }
+        WorldRequest::Openings { of } => {
+            openings::answer(world, of).map_or_else(Response::failure, Response::success)
         }
     };
     // INTENTIONAL: the client may have stopped waiting; there is nobody left

@@ -38,7 +38,7 @@
 //! An answer is good for [`ANSWER_KEEPS_SECS`], and the owner's server is
 //! asked once more right after the arrival: where the owner has saved since,
 //! the newer copy takes its place ([`crate::network::room_refresh`]). A guest
-//! goes in on an owner's yes of [`GUESTS_YES_KEEPS_SECS`] at the most. All of
+//! goes in on an owner's yes of [`YES_KEEPS_SECS`] at the most. All of
 //! it goes by the clock on the wall, which runs on in a tab nobody looks at.
 
 use avian3d::prelude::LinearVelocity;
@@ -46,15 +46,19 @@ use bevy::prelude::*;
 use bevy::tasks::Task;
 use bevy_symbios_texture::TextureCache;
 
+use crate::crossing::Opening;
+use crate::crossing::door::Why;
+use crate::crossing::frame::Frame;
+use crate::crossing::over_there::unread;
 use crate::diagnostics::{MetricsRegistry, SessionLog, names};
 use crate::geodata::GeoFetcher;
 use crate::guest::GuestVisit;
 use crate::network::room_refresh::RoomRefresh;
 use crate::pace::{Hurry, Pace};
-use crate::pds::{RoomRecord, SovereignTextureConfig};
+use crate::pds::{PlacedHalf, RoomRecord, SovereignTextureConfig, halves_of};
 use crate::player::TravelOutcome;
 use crate::seeded_defaults::room::build::build_room_for_did_in_steps;
-use crate::state::{AppState, CurrentRoomDid, LocalPlayer, TravelingTo};
+use crate::state::{AppState, CurrentRoomDid, LocalPlayer, StoredRoomRecord, TravelingTo};
 use crate::terrain::{GroundAhead, HeightMapSource, LayersAhead};
 use crate::world_builder::{PendingSurfaceBakes, PortalMarker, TexturesAhead};
 
@@ -64,6 +68,13 @@ const REACH_M: f32 = 12.0;
 /// that somebody flying over a town does not ask for what they fly over.
 const REACH_SECS: f32 = 5.0;
 const MAX_REACH_M: f32 = 40.0;
+/// Further for an opening (#2101): whoever flies at one runs into it while it
+/// has not been asked about.
+const MAX_REACH_OF_AN_OPENING_M: f32 = 120.0;
+/// Somebody who is through an opening in fewer seconds than this gets it asked
+/// about at once, and again after no more than [`SOON_GAP_SECS`].
+const SOON_SECS: f32 = 4.0;
+const SOON_GAP_SECS: f64 = 1.0;
 /// Within this a person standing still counts too: they are reading the sign,
 /// which has asked for the owner's name already.
 const AT_THE_DOOR_M: f32 = 7.0;
@@ -84,10 +95,13 @@ const ASK_GAP_SECS: f64 = 5.0;
 
 /// How long an answer that was asked for ahead may still be entered on.
 const ANSWER_KEEPS_SECS: f64 = 120.0;
-/// How long an owner's yes to guests may stand. After that a guest's step
-/// through the door asks both again, and only the ground that was built - and
+/// How long a region that could not be reached is let be, where somebody waits
+/// before its opening.
+const OUT_OF_REACH_KEEPS_SECS: f64 = 10.0;
+/// How long an owner's yes may stand, to guests or to a way through an opening
+/// of theirs (#2101). After that the step through the door asks again, and only the ground that was built - and
 /// a generated world that was made - is kept.
-const GUESTS_YES_KEEPS_SECS: f64 = 15.0;
+const YES_KEEPS_SECS: f64 = 15.0;
 /// An answer younger than this needs no second look after the arrival.
 const JUST_ASKED_SECS: f64 = 3.0;
 
@@ -110,6 +124,11 @@ pub struct NextRegion {
     /// once more after this many frames - the swap has to be over, since it
     /// drops every request made before it.
     look_again: Option<(String, u8)>,
+    /// The region one came from and the halves that stand there, off its record
+    /// as saved: whoever turns round finds the way back open, and nobody comes
+    /// out into a pane that waits for an answer one has had. Until that region
+    /// has been asked again.
+    left: Option<(String, Result<Vec<PlacedHalf>, Why>)>,
 }
 
 impl Default for NextRegion {
@@ -120,6 +139,7 @@ impl Default for NextRegion {
             held: None,
             journey: None,
             look_again: None,
+            left: None,
         }
     }
 }
@@ -131,6 +151,10 @@ struct Held {
     /// The question under way, exactly as a journey asks it.
     ask: Option<Task<TravelOutcome>>,
     answer: Option<Answer>,
+    /// The halves of crossings that stand there (#2101), or why nobody knows:
+    /// what an opening that leads there is shut or open by. Kept while the
+    /// region is asked once more, and through a journey.
+    halves: Option<Result<Vec<PlacedHalf>, Why>>,
     ground: Option<GroundAhead>,
     /// Its ground has been begun, or needs none: begun once and no more,
     /// whether it came to anything, was taken, or was let go for memory.
@@ -188,12 +212,12 @@ impl NextRegion {
     ///
     /// The ground stays here until the terrain asks for it
     /// ([`take_ground`](Self::take_ground)).
-    pub(crate) fn enter(&mut self, did: &str, guest: bool, now: f64) -> Option<Entry> {
+    pub(crate) fn enter(&mut self, did: &str, on_a_yes: bool, now: f64) -> Option<Entry> {
         let entry = self
             .held
             .as_mut()
             .filter(|held| held.did == did)
-            .and_then(|held| held.enter(guest, now));
+            .and_then(|held| held.enter(on_a_yes, now));
         self.look_again = match (&entry, &self.held) {
             (
                 Some(Entry {
@@ -222,6 +246,48 @@ impl NextRegion {
             },
         });
         entry
+    }
+
+    /// One that has asked `did` and was told `halves`.
+    #[cfg(test)]
+    pub(crate) fn told(did: &str, halves: Result<Vec<PlacedHalf>, Why>) -> Self {
+        // A journey goes on from this question, and asks no server.
+        let never = bevy::tasks::IoTaskPool::get_or_init(Default::default)
+            .spawn(std::future::pending::<TravelOutcome>());
+        Self {
+            held: Some(Held {
+                did: did.to_owned(),
+                asked_at: 0.0,
+                ask: Some(never),
+                answer: None,
+                halves: Some(halves),
+                ground: None,
+                ground_begun: false,
+                layers: None,
+                textures: None,
+            }),
+            ..Self::default()
+        }
+    }
+
+    /// What is known of the halves that stand in the region `did`: `None` while
+    /// nobody has asked or answered.
+    pub(crate) fn over_there(&self, did: &str) -> Option<&Result<Vec<PlacedHalf>, Why>> {
+        self.held
+            .as_ref()
+            .filter(|held| held.did == did)
+            .and_then(|held| held.halves.as_ref())
+            .or_else(|| {
+                let (left, halves) = self.left.as_ref()?;
+                (left == did).then_some(halves)
+            })
+    }
+
+    /// Setting out from `room`, whose saved record is `stored`.
+    fn leave(&mut self, room: &str, stored: Option<&RoomRecord>) {
+        if self.left.as_ref().is_none_or(|(left, _)| left != room) {
+            self.left = stored.map(|stored| (room.to_owned(), Ok(halves_of(stored))));
+        }
     }
 
     /// The ground of the terrain `source` names, if it is this region's.
@@ -259,6 +325,7 @@ impl NextRegion {
                     asked_at: now,
                     ask,
                     answer: None,
+                    halves: None,
                     ground: None,
                     ground_begun: false,
                     layers: None,
@@ -280,7 +347,9 @@ impl NextRegion {
 }
 
 impl Held {
-    fn enter(&mut self, guest: bool, now: f64) -> Option<Entry> {
+    /// `on_a_yes`: only on the owner's yes, to a guest or to a way through an
+    /// opening of theirs (#2101).
+    fn enter(&mut self, on_a_yes: bool, now: f64) -> Option<Entry> {
         if let Some(ask) = self.ask.take() {
             return Some(Entry {
                 outcome: EntryOutcome::OnItsWay(ask),
@@ -290,7 +359,7 @@ impl Held {
         if self.is_old(now) {
             return None;
         }
-        let old_yes = guest && now - self.asked_at > GUESTS_YES_KEEPS_SECS;
+        let old_yes = on_a_yes && now - self.asked_at > YES_KEEPS_SECS;
         let (record, made) = match self.answer.take()? {
             Answer::Saved(_) if old_yes => {
                 return Some(Entry {
@@ -316,7 +385,11 @@ impl Held {
     /// Whether the region is to be asked for anew - one that refused as
     /// well, so that somebody who stands at its door asks no oftener.
     fn is_old(&self, now: f64) -> bool {
-        now - self.asked_at > ANSWER_KEEPS_SECS
+        let keeps = match self.halves {
+            Some(Err(Why::OutOfReach)) => OUT_OF_REACH_KEEPS_SECS,
+            _ => ANSWER_KEEPS_SECS,
+        };
+        now - self.asked_at > keeps
     }
 
     fn record(&self) -> Option<&RoomRecord> {
@@ -372,9 +445,16 @@ impl Held {
     fn take_in(&mut self) {
         if let Some(outcome) = self.ask.as_mut().and_then(finished) {
             self.ask = None;
+            self.halves = Some(match &outcome {
+                // Below, once the record is cleaned.
+                Ok(Ok(_)) => Ok(Vec::new()),
+                Ok(Err(failure)) => Err(unread(failure)),
+                Err(refusal) => Err(Why::Guests(*refusal)),
+            });
             self.answer = match outcome {
                 Ok(Ok(Some(mut record))) => {
                     record.sanitize();
+                    self.halves = Some(Ok(halves_of(&record)));
                     Some(Answer::Saved(Box::new(record)))
                 }
                 Ok(Ok(None)) => {
@@ -443,6 +523,17 @@ fn finished<T>(task: &mut Task<T>) -> Option<T> {
     futures_lite::future::block_on(futures_lite::future::poll_once(task))
 }
 
+/// The doors, and which of them are openings.
+type Portals<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static PortalMarker,
+        &'static GlobalTransform,
+        Option<&'static Opening>,
+    ),
+>;
+
 /// Where the body is and where it is going.
 #[derive(Clone, Copy, Debug)]
 struct Walker {
@@ -451,8 +542,13 @@ struct Walker {
 }
 
 impl Walker {
-    fn reach(self) -> f32 {
-        (self.velocity.length() * REACH_SECS).clamp(REACH_M, MAX_REACH_M)
+    fn reach(self, opening: bool) -> f32 {
+        let most = if opening {
+            MAX_REACH_OF_AN_OPENING_M
+        } else {
+            MAX_REACH_M
+        };
+        (self.velocity.length() * REACH_SECS).clamp(REACH_M, most)
     }
 
     /// Whether they go towards `door`, or stand before it.
@@ -468,16 +564,33 @@ impl Walker {
 
 /// The region of the nearest door in reach that `walker` means to go
 /// through. `doors` are those that lead somewhere else.
-fn wanted_door<'a>(
-    walker: Walker,
-    doors: impl Iterator<Item = (&'a str, Vec3)>,
-) -> Option<&'a str> {
-    let reach = walker.reach();
+fn wanted_door<'a>(walker: Walker, doors: impl Iterator<Item = Door<'a>>) -> Option<Wanted<'a>> {
     doors
-        .map(|(did, at)| (did, at, at.distance(walker.at)))
-        .filter(|&(_, at, distance)| distance <= reach && walker.means(at))
-        .min_by(|a, b| a.2.total_cmp(&b.2))
-        .map(|(did, ..)| did)
+        .map(|door| (door, door.at.distance(walker.at)))
+        .filter(|&(door, distance)| distance <= walker.reach(door.opening) && walker.means(door.at))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(door, distance)| Wanted {
+            did: door.did,
+            soon: door.opening && distance < SOON_SECS * walker.velocity.length(),
+        })
+}
+
+/// A door that leads somewhere else, at its point nearest to the walker.
+#[derive(Clone, Copy, Debug)]
+struct Door<'a> {
+    did: &'a str,
+    at: Vec3,
+    /// One goes through it without stopping (#2101), so it is shut to who
+    /// comes before the answer does.
+    opening: bool,
+}
+
+/// The region behind the door one means to go through, and whether one is
+/// there too soon to make up one's mind about it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Wanted<'a> {
+    did: &'a str,
+    soon: bool,
 }
 
 /// Which door is being made up one's mind about.
@@ -491,8 +604,9 @@ struct Choice {
 impl Choice {
     /// What the frame at `now` makes of it, with `held` the region held:
     /// whether to ask for `wanted` now.
-    fn settle(&mut self, now: f64, wanted: Option<&str>, held: Option<&str>) -> bool {
-        let Some(wanted) = wanted.filter(|wanted| Some(*wanted) != held) else {
+    fn settle(&mut self, now: f64, wanted: Option<Wanted>, held: Option<&str>) -> bool {
+        let Some(Wanted { did: wanted, soon }) = wanted.filter(|wanted| Some(wanted.did) != held)
+        else {
             self.wanted = None;
             return false;
         };
@@ -503,12 +617,12 @@ impl Choice {
                 now
             }
         };
-        let dwell = if held.is_some() {
-            SWITCH_SECS
-        } else {
-            DWELL_SECS
+        let (dwell, gap) = match (soon, held) {
+            (true, _) => (0.0, SOON_GAP_SECS),
+            (false, Some(_)) => (SWITCH_SECS, ASK_GAP_SECS),
+            (false, None) => (DWELL_SECS, ASK_GAP_SECS),
         };
-        let gap_over = self.asked_at.is_none_or(|at| now - at >= ASK_GAP_SECS);
+        let gap_over = self.asked_at.is_none_or(|at| now - at >= gap);
         if now - since < dwell || !gap_over {
             return false;
         }
@@ -542,13 +656,13 @@ fn last(metrics: Option<&MetricsRegistry>, name: &str) -> Option<f64> {
 fn make_the_next_region_ready(
     mut next: ResMut<NextRegion>,
     players: Query<(&GlobalTransform, Option<&LinearVelocity>), With<LocalPlayer>>,
-    portals: Query<(&PortalMarker, &GlobalTransform)>,
+    portals: Portals,
     (room, traveling, guest): (
         Option<Res<CurrentRoomDid>>,
         Option<Res<TravelingTo>>,
         Option<Res<GuestVisit>>,
     ),
-    standing: Option<Res<HeightMapSource>>,
+    (standing, stored): (Option<Res<HeightMapSource>>, Option<Res<StoredRoomRecord>>),
     metrics: Option<Res<MetricsRegistry>>,
     mut fetcher: Option<ResMut<GeoFetcher>>,
     mut refresh: Option<ResMut<RoomRefresh>>,
@@ -570,6 +684,9 @@ fn make_the_next_region_ready(
     );
 
     if let Some(traveling) = traveling.as_deref() {
+        if traveling.target_did != room.0 {
+            next.leave(&room.0, stored.as_deref().map(|stored| &stored.0));
+        }
         // Only the region one is on the way to is of use now.
         if next
             .held
@@ -605,6 +722,15 @@ fn make_the_next_region_ready(
         return;
     };
     held.hear(fetcher.as_deref_mut());
+    // Asked again, what it answers now is what counts.
+    if held.halves.is_some()
+        && next
+            .left
+            .as_ref()
+            .is_some_and(|(left, _)| *left == held.did)
+    {
+        next.left = None;
+    }
     // On the way the region builds what it lacks itself.
     if traveling.is_none() {
         if has_room(metrics.as_deref()) {
@@ -682,7 +808,7 @@ impl NextRegion {
     fn choose(
         &mut self,
         player: Option<(&GlobalTransform, Option<&LinearVelocity>)>,
-        portals: &Query<(&PortalMarker, &GlobalTransform)>,
+        portals: &Portals,
         room: &str,
         guest: bool,
         now: f64,
@@ -698,13 +824,19 @@ impl NextRegion {
         let doors = || {
             portals
                 .iter()
-                .filter(|(door, _)| door.target_did != room && !door.target_did.is_empty())
-                .map(|(door, at)| (door.target_did.as_str(), at.translation()))
+                .filter(|(door, ..)| door.target_did != room && !door.target_did.is_empty())
+                .map(|(door, at, opening)| Door {
+                    did: door.target_did.as_str(),
+                    at: opening
+                        .and_then(|opening| Frame::of(at, opening.size))
+                        .map_or(at.translation(), |frame| frame.nearest(walker.at)),
+                    opening: opening.is_some(),
+                })
         };
         if let Some(held) = &self.held {
-            let in_reach = doors()
-                .filter(|(did, _)| *did == held.did)
-                .any(|(_, door)| door.distance(walker.at) <= LET_GO_FACTOR * walker.reach());
+            let in_reach = doors().filter(|door| door.did == held.did).any(|door| {
+                door.at.distance(walker.at) <= LET_GO_FACTOR * walker.reach(door.opening)
+            });
             if !in_reach {
                 self.let_go(fetcher.as_deref_mut());
             }
@@ -717,9 +849,9 @@ impl NextRegion {
             .filter(|held| held.ask.is_some() || !held.is_old(now))
             .map(|held| held.did.clone());
         if self.choice.settle(now, wanted, held.as_deref())
-            && let Some(did) = wanted
+            && let Some(wanted) = wanted
         {
-            self.ask(did.to_owned(), guest, now, fetcher);
+            self.ask(wanted.did.to_owned(), guest, now, fetcher);
         }
     }
 }
@@ -756,6 +888,7 @@ impl NextRegion {
                 did: did.to_owned(),
                 asked_at,
                 ask: None,
+                halves: Some(Ok(halves_of(&record))),
                 answer: Some(Answer::Saved(Box::new(record))),
                 ground: None,
                 ground_begun: false,
@@ -808,10 +941,48 @@ mod tests {
     fn wanted(walker: Walker, doors: &[(&'static str, [f32; 2])]) -> Option<&'static str> {
         wanted_door(
             walker,
-            doors
-                .iter()
-                .map(|&(did, at)| (did, Vec3::new(at[0], 1.5, at[1]))),
+            doors.iter().map(|&(did, at)| ahead_door(did, at, false)),
         )
+        .map(|wanted| wanted.did)
+    }
+
+    fn ahead_door(did: &str, at: [f32; 2], opening: bool) -> Door<'_> {
+        Door {
+            did,
+            at: Vec3::new(at[0], 1.5, at[1]),
+            opening,
+        }
+    }
+
+    /// Whoever comes at an opening too fast to make up one's mind about them
+    /// is asked about from farther off and at once: it is shut to them till
+    /// the answer is there.
+    #[test]
+    fn an_opening_is_asked_about_in_time_for_who_flies_at_it() {
+        let flying = walking([0.0, 0.0], [0.0, -30.0]);
+        let ahead = |distance: f32, opening: bool| {
+            wanted_door(
+                flying,
+                [ahead_door("ring", [0.0, -distance], opening)].into_iter(),
+            )
+            .map(|wanted| wanted.soon)
+        };
+        assert_eq!(ahead(90.0, false), None);
+        assert_eq!(ahead(119.0, true), Some(true));
+        assert_eq!(ahead(125.0, true), None);
+        assert_eq!(ahead(39.0, false), Some(false), "a portal can wait");
+        let walks = walking([0.0, 0.0], [0.0, -1.6]);
+        let near = wanted_door(walks, [ahead_door("arch", [0.0, -9.0], true)].into_iter());
+        assert_eq!(near.map(|wanted| wanted.soon), Some(false));
+
+        let soon = Some(Wanted {
+            did: "ring",
+            soon: true,
+        });
+        let mut choice = Choice::default();
+        assert!(choice.settle(0.0, soon, Some("held")), "at once");
+        assert!(!choice.settle(0.5, soon, None), "but not every frame");
+        assert!(choice.settle(1.1, soon, None));
     }
 
     /// The door is the nearest one walked towards, within reach; one passed
@@ -861,19 +1032,20 @@ mod tests {
     /// longer, and two questions are never close together.
     #[test]
     fn nobody_is_asked_about_at_a_glance() {
+        let door = |did| Some(Wanted { did, soon: false });
         let mut choice = Choice::default();
-        assert!(!choice.settle(0.0, Some("a"), None));
-        assert!(!choice.settle(0.5, Some("a"), None));
+        assert!(!choice.settle(0.0, door("a"), None));
+        assert!(!choice.settle(0.5, door("a"), None));
         assert!(!choice.settle(0.55, None, None), "looked away");
-        assert!(!choice.settle(0.7, Some("a"), None), "begins anew");
-        assert!(choice.settle(1.4, Some("a"), None));
-        assert!(!choice.settle(1.5, Some("a"), Some("a")), "held already");
-        assert!(!choice.settle(1.6, Some("b"), Some("a")));
+        assert!(!choice.settle(0.7, door("a"), None), "begins anew");
+        assert!(choice.settle(1.4, door("a"), None));
+        assert!(!choice.settle(1.5, door("a"), Some("a")), "held already");
+        assert!(!choice.settle(1.6, door("b"), Some("a")));
         assert!(
-            !choice.settle(4.0, Some("b"), Some("a")),
+            !choice.settle(4.0, door("b"), Some("a")),
             "too soon after a"
         );
-        assert!(choice.settle(6.5, Some("b"), Some("a")));
+        assert!(choice.settle(6.5, door("b"), Some("a")));
     }
 
     fn answered(outcome: TravelOutcome) -> Task<TravelOutcome> {
@@ -960,6 +1132,45 @@ mod tests {
         assert!(app.world().resource::<NextRegion>().held.is_none());
     }
 
+    /// A game may hide the way through until its doors are shut (#2101): the
+    /// region behind it is asked for all the same, while one waits in it.
+    #[test]
+    fn a_hidden_opening_is_still_a_door_one_waits_at() {
+        for walks in [0.0, -1.5] {
+            let mut app = app();
+            app.insert_resource(NextRegion {
+                ask_with: |did, _| answered(Ok(Ok(Some(RoomRecord::default_for_did(&did))))),
+                ..NextRegion::default()
+            });
+            app.world_mut().spawn((
+                PortalMarker {
+                    target_did: BOB.into(),
+                    target_pos: Vec3::ZERO,
+                },
+                Opening {
+                    half: crate::pds::Half::default(),
+                    target_did: BOB.into(),
+                    target_pos: Vec3::ZERO,
+                    size: Vec3::new(5.6, 5.0, 10.4),
+                    key: (0, Vec::new()),
+                    arrives: true,
+                },
+                avian3d::prelude::ColliderDisabled,
+                GlobalTransform::IDENTITY,
+            ));
+            app.world_mut().spawn((
+                LocalPlayer,
+                GlobalTransform::from_xyz(1.0, 0.9, 2.0),
+                LinearVelocity(Vec3::new(0.0, 0.0, walks)),
+            ));
+            for _ in 0..12 {
+                step(&mut app, 0.1);
+            }
+            let next = app.world().resource::<NextRegion>();
+            assert!(next.over_there(BOB).is_some(), "at {walks} m/s");
+        }
+    }
+
     /// What came is handed to the journey that goes there, and only while it
     /// is fresh; the arrival then looks at the record once more.
     #[test]
@@ -1032,6 +1243,40 @@ mod tests {
         assert!(!app.world().resource::<RoomRefresh>().waiting());
     }
 
+    /// Whoever turns round behind an opening finds it open: what stands in the
+    /// region they left is known from having been there, until that region is
+    /// asked again.
+    #[test]
+    fn the_region_one_came_from_is_known() {
+        const HOME: &str = "did:plc:home";
+        let mut app = app();
+        app.insert_resource(NextRegion::holding(
+            BOB,
+            RoomRecord::default_for_did(BOB),
+            0.0,
+        ))
+        .insert_resource(StoredRoomRecord(RoomRecord::default_for_did(HOME)))
+        .insert_resource(TravelingTo {
+            target_did: BOB.into(),
+            target_pos: None,
+            target_label: None,
+            phase: crate::state::TravelPhase::Fetching,
+        });
+        step(&mut app, 0.1);
+        app.insert_resource(CurrentRoomDid(BOB.into()));
+        app.world_mut().remove_resource::<TravelingTo>();
+        step(&mut app, 0.1);
+        let mut next = app.world_mut().resource_mut::<NextRegion>();
+        assert_eq!(next.over_there(HOME), Some(&Ok(Vec::new())));
+        let mut again = NextRegion::holding(HOME, RoomRecord::default_for_did(HOME), 0.0);
+        again.left = next.left.take();
+        again.held.as_mut().expect("held").halves = Some(Err(Why::OutOfReach));
+        *next = again;
+        step(&mut app, 0.1);
+        let next = app.world().resource::<NextRegion>();
+        assert!(next.left.is_none(), "what it answers now counts");
+    }
+
     /// Nothing of a region that refuses is kept, and it is not asked again
     /// while one stands there; the step through the door asks for itself and
     /// says why. A region without a saved world is made ready as the
@@ -1044,22 +1289,25 @@ mod tests {
             asked_at: 0.0,
             ask: Some(answered(outcome)),
             answer: None,
+            halves: None,
             ground: None,
             ground_begun: false,
             layers: None,
             textures: None,
         };
-        for refused in [
-            Err(GuestRefusal::OptedOut),
-            Ok(Err(FetchError::Decode("no".into()))),
-            Ok(Err(FetchError::Network("no".into()))),
+        // One that was only out of reach is asked again sooner (#2101): an
+        // opening that leads there is shut till it answers.
+        for (refused, keeps) in [
+            (Err(GuestRefusal::OptedOut), 30.0),
+            (Ok(Err(FetchError::Decode("no".into()))), 30.0),
+            (Ok(Err(FetchError::Network("no".into()))), 5.0),
         ] {
             let mut held = asked(refused);
             held.hear(None);
             assert!(held.answer.is_none() && held.ask.is_none());
-            assert!(!held.is_old(30.0), "asked again at once");
+            assert!(!held.is_old(keeps), "asked again at once");
             assert!(
-                held.enter(false, 30.0).is_none(),
+                held.enter(false, keeps).is_none(),
                 "the journey asks for itself"
             );
         }

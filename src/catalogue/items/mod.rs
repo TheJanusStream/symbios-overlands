@@ -12,6 +12,7 @@
 
 use super::CatalogueEntry;
 
+pub mod airlock_cabin;
 pub mod alien_monolithic;
 pub mod alien_organic;
 pub mod ancient;
@@ -627,6 +628,8 @@ pub const ENTRIES: &[&dyn CatalogueEntry] = &[
     &plants::groundcover::LichenPatch,
     // A burrow to walk into (#2103): of no theme, so no seeded world draws it.
     &burrow::Burrow,
+    // A cabin to walk through (#2099), of no theme either.
+    &airlock_cabin::AirlockCabin,
     // Patterns - abstract L-system / ABOP demos.
     &patterns::lsys_branching::BranchingPattern,
     &patterns::lsys_koch_island::QuadraticKochIsland,

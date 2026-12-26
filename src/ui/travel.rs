@@ -35,7 +35,7 @@ use crate::world_builder::PortalMarker;
 /// How close (m) the player must be to a portal for the approach prompt.
 /// Comfortably outside the portal colliders the themes build (~1-2 m
 /// half-extents), so the prompt appears before contact commits.
-const PORTAL_PROMPT_RADIUS_M: f32 = 7.0;
+pub(crate) const PORTAL_PROMPT_RADIUS_M: f32 = 7.0;
 
 /// Opacity of the veil painted over the scene while the destination is
 /// still being built. Not fully opaque on purpose - the world coming up
@@ -403,7 +403,7 @@ impl ResolvePortalNameTask {
 pub fn resolve_world_names(
     mut commands: Commands,
     players: Query<&GlobalTransform, With<LocalPlayer>>,
-    portals: Query<(&PortalMarker, &GlobalTransform)>,
+    portals: Query<(&PortalMarker, &GlobalTransform), Without<avian3d::prelude::ColliderDisabled>>,
     current_room: Option<Res<CurrentRoomDid>>,
     mut names: ResMut<WorldNames>,
     mut tasks: Query<(Entity, &mut ResolvePortalNameTask)>,
@@ -476,8 +476,8 @@ fn ask(commands: &mut Commands, names: &mut WorldNames, did: String, check_guest
 /// Shared by the prompt, the name lookup and the arrival's line, which makes
 /// room for the prompt (`ui::arrival`), so that they can never disagree about
 /// which portal is being approached.
-pub(crate) fn nearest_portal_did(
-    portals: &Query<(&PortalMarker, &GlobalTransform)>,
+pub(crate) fn nearest_portal_did<F: bevy::ecs::query::QueryFilter>(
+    portals: &Query<(&PortalMarker, &GlobalTransform), F>,
     current_room: Option<&CurrentRoomDid>,
     player_pos: Vec3,
 ) -> Option<String> {
@@ -543,7 +543,16 @@ pub fn raise_guard_for_portal_contact(
 pub fn portal_prompt_ui(
     mut contexts: EguiContexts,
     players: Query<&GlobalTransform, With<LocalPlayer>>,
-    portals: Query<(&PortalMarker, &GlobalTransform)>,
+    // An opening has a sign of its own (`ui::openings`), and one that a game's
+    // rule hides leads nowhere for as long as it does.
+    portals: Query<
+        (&PortalMarker, &GlobalTransform),
+        (
+            Without<crate::crossing::Opening>,
+            Without<avian3d::prelude::ColliderDisabled>,
+        ),
+    >,
+    openings: crate::ui::openings::Openings,
     current_room: Option<Res<CurrentRoomDid>>,
     traveling: Option<Res<TravelingTo>>,
     guard: Option<Res<UnsavedGuard>>,
@@ -575,6 +584,9 @@ pub fn portal_prompt_ui(
     let Ok(player_tf) = players.single() else {
         return;
     };
+    if crate::ui::openings::opening_near(&openings, player_tf.translation()).is_some() {
+        return;
+    }
     let Some(target_did) =
         nearest_portal_did(&portals, current_room.as_deref(), player_tf.translation())
     else {
@@ -749,6 +761,38 @@ mod tests {
             lookups_wanted(None, Some("did:plc:bob"), true),
             vec![("did:plc:bob".to_string(), true)]
         );
+    }
+
+    /// A portal that a game's rule hides is not announced (#2101), and does not
+    /// stand before one that shows.
+    #[test]
+    fn a_hidden_portal_is_not_announced() {
+        use avian3d::prelude::ColliderDisabled;
+        use bevy::ecs::system::RunSystemOnce as _;
+        let mut world = World::new();
+        let portal = |did: &str, x: f32| {
+            (
+                PortalMarker {
+                    target_did: did.into(),
+                    target_pos: Vec3::ZERO,
+                },
+                GlobalTransform::from_xyz(x, 0.0, 0.0),
+            )
+        };
+        world.spawn((portal("did:plc:near", 1.0), ColliderDisabled));
+        let near = |world: &mut World| {
+            world
+                .run_system_once(
+                    |portals: Query<
+                        (&PortalMarker, &GlobalTransform),
+                        Without<ColliderDisabled>,
+                    >| nearest_portal_did(&portals, None, Vec3::ZERO),
+                )
+                .expect("it runs")
+        };
+        assert_eq!(near(&mut world), None);
+        world.spawn(portal("did:plc:far", 3.0));
+        assert_eq!(near(&mut world).as_deref(), Some("did:plc:far"));
     }
 
     /// Settle one finished lookup through the real system, with no room

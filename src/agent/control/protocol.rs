@@ -282,6 +282,9 @@ pub enum Request {
     /// visitor's finds in it forgotten - the game of that name, or both
     /// when both use it.
     PlayReset { name: String },
+    /// The openings of the world the agent is in, or of the world `of`: where
+    /// each leads and whether the other side answers (#2101).
+    Openings { of: Option<String> },
 }
 
 /// A play command (#2012, #2013), as the world answers it.
@@ -477,6 +480,10 @@ pub enum WorldRequest {
     Ui(UiRequest),
     /// A play command (#2012, #2013).
     Play(PlayRequest),
+    /// The openings of a world (#2101).
+    Openings {
+        of: Option<String>,
+    },
 }
 
 /// What `shape` does to the ground.
@@ -810,6 +817,7 @@ impl Request {
             Self::PlayReset { name } => {
                 Route::World(WorldRequest::Play(PlayRequest::Reset { name }))
             }
+            Self::Openings { of } => Route::World(WorldRequest::Openings { of }),
         }
     }
 }

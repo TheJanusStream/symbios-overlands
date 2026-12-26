@@ -222,6 +222,20 @@ pub enum Command {
     /// events (`run_started`, `gate_passed`, `run_finished`, `piece_found`,
     /// `hunt_completed` and the rest).
     Play(PlayArgs),
+    /// The openings of the world one walks through into another place: each
+    /// one's name, where it leads, whether the other side answers, and where
+    /// it stands. With a world, the openings that one has to lead to.
+    /// `asking` true: the other side has not answered yet, ask again.
+    Openings(OpeningsArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct OpeningsArgs {
+    #[command(flatten)]
+    pub account: AccountArg,
+    /// Another player's world, by their DID or handle. The world the agent is
+    /// in when left out.
+    pub world: Option<String>,
 }
 
 #[derive(Args, Debug)]

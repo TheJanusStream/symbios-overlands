@@ -313,7 +313,12 @@ type Busy<'w, 's> = (
     Option<Res<'w, TravelingTo>>,
     Option<Res<'w, GatewayPicker>>,
     Option<Res<'w, GatewayDismissed>>,
-    Query<'w, 's, (&'static PortalMarker, &'static GlobalTransform)>,
+    Query<
+        'w,
+        's,
+        (&'static PortalMarker, &'static GlobalTransform),
+        Without<avian3d::prelude::ColliderDisabled>,
+    >,
 );
 
 /// The window's width under which the gateway's line is two lines, and every

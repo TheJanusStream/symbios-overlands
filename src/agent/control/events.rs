@@ -248,6 +248,9 @@ pub enum MoveOutcome {
     PeerLeft,
     /// Travel, or leaving the world, cut it short.
     Interrupted,
+    /// The body went through an opening (#2101) and came out elsewhere in this
+    /// same world: its point, or the way it was turning to, lies behind it.
+    WentThrough,
     /// Every segment of a `drive` was held for its time (#1527).
     Driven,
     /// The agent's body changed under it (#1851) - a `wear`, a locomotion

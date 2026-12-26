@@ -119,6 +119,7 @@ pub mod logout;
 pub mod modes;
 pub mod nametag;
 pub mod num;
+pub mod openings;
 pub mod other_session;
 pub mod own_land;
 pub mod people;

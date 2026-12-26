@@ -712,6 +712,8 @@ pub struct RoomEditorExtras<'w, 's> {
     /// The pieces the world's games hide now, and by which game (#2021):
     /// the Generators tab's item list marks each.
     hidden_pieces: Option<Res<'w, crate::play::rules::HiddenPieces>>,
+    /// The openings of other worlds, for the far side of one (#2101).
+    over_there: Option<Res<'w, crate::crossing::over_there::OverThere>>,
 }
 
 /// The footer line while a terrain rebuild is in flight (#1249 f63).
@@ -1110,6 +1112,7 @@ pub fn room_admin_ui(
         mut face_pick,
         mut drawn_lakes,
         hidden_pieces,
+        over_there,
     } = extras;
     let (Some(session), Some(refresh_ctx), Some(room_did), Some(record)) =
         (session, refresh_ctx, room_did, room_record.as_mut())
@@ -1978,6 +1981,9 @@ pub fn room_admin_ui(
                                 .with_ground(heightmap.as_deref())
                                 .with_lakes(&drawn_lakes)
                                 .with_hidden(hidden_pieces.as_deref());
+                            if let Some(over_there) = over_there.as_deref() {
+                                tree_source = tree_source.with_openings(&room_did.0, over_there);
+                            }
                             generators::draw_generators_tab(
                                 ui,
                                 &mut tree_source,

@@ -16,7 +16,7 @@ use super::super::generator_cache::part_material_fingerprint;
 use super::super::lsystem::spawn_lsystem_entity;
 use super::super::material::{spawn_procedural_material, spawn_water_body, spawn_water_volume};
 use super::super::particles::{snapshot_from_record, spawn_particle_emitter_entity};
-use super::super::portal::spawn_portal_entity;
+use super::super::portal::{portal_opening, spawn_portal_entity};
 use super::super::prim::{
     build_primitive_groups, collider_for_primitive, group_material, plan_faces, prim_parts,
 };
@@ -348,7 +348,12 @@ fn spawn_node(
         GeneratorKind::Portal {
             target_did,
             target_pos,
-        } => Some(spawn_portal_entity(ctx, target_did, target_pos, transform)),
+            half,
+        } => Some(match half.opening() {
+            None => spawn_portal_entity(ctx, target_did, target_pos, transform),
+            // One half of a crossing (#2101): walked through, not touched.
+            Some(size) => portal_opening(ctx, generator, size, path, transform),
+        }),
         GeneratorKind::Gateway { size } => Some(
             crate::world_builder::gateway::spawn_gateway_entity(ctx, size, transform),
         ),

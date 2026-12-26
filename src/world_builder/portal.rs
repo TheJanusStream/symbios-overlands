@@ -7,7 +7,7 @@
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-use crate::pds::{Fp3, SignSource};
+use crate::pds::{Fp3, Generator, GeneratorKind, Placement, SignSource};
 
 use super::compile::SpawnCtx;
 use super::image_cache::request_blob_image;
@@ -83,3 +83,65 @@ pub(super) fn spawn_portal_entity(
 
     parent
 }
+
+/// One half of a crossing (#2101): a node on the middle of its floor with no
+/// look of its own, for its owner builds the door round it. What is seen in it
+/// while it is shut is hung there by [`crate::crossing`].
+///
+/// Its box is a [`Sensor`]: nothing bumps into it, a game that hides the piece
+/// switches it off with the rest, and an agent standing in it is told so.
+pub(super) fn portal_opening(
+    ctx: &mut SpawnCtx<'_, '_, '_, '_, '_>,
+    generator: &Generator,
+    size: [f32; 3],
+    path: &[usize],
+    transform: Transform,
+) -> Entity {
+    let [width, height, depth] = size;
+    let mut node = ctx.commands.spawn((
+        transform,
+        Visibility::default(),
+        Collider::compound(vec![(
+            Vec3::Y * height * 0.5,
+            Quat::IDENTITY,
+            Collider::cuboid(width, height, depth.max(SENSED_M)),
+        )]),
+        Sensor,
+        RoomEntity,
+        super::PlacementUnit(ctx.placement_index),
+    ));
+    let GeneratorKind::Portal {
+        target_did,
+        target_pos,
+        half,
+    } = &generator.kind
+    else {
+        return node.id();
+    };
+    let target_pos = Vec3::from_array(target_pos.0);
+    node.insert((
+        crate::crossing::Opening {
+            half: half.clone(),
+            target_did: target_did.clone(),
+            target_pos,
+            size: Vec3::from_array(size),
+            key: (ctx.placement_index, path.to_vec()),
+            arrives: matches!(
+                ctx.record.placements.get(ctx.placement_index),
+                Some(Placement::Absolute { .. })
+            ),
+        },
+        crate::crossing::door::Gate::default(),
+    ));
+    if !target_did.is_empty() {
+        node.insert(PortalMarker {
+            target_did: target_did.clone(),
+            target_pos,
+        });
+    }
+    node.id()
+}
+
+/// How deep the box of an opening is that is a line to cross (m), for what
+/// asks whether a body stands in it.
+const SENSED_M: f32 = 0.5;

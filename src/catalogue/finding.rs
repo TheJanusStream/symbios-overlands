@@ -595,6 +595,10 @@ const EVERYDAY: &[(&str, &[&str])] = &[
     ("airship balloon", &["mooring_mast", "airship_dock"]),
     ("airplane runway airport", &["windsock"]),
     ("portal door travel", &["my_teleporter"]),
+    (
+        "lift elevator station cabin capsule spaceship",
+        &["airlock_cabin"],
+    ),
     ("tunnel cave hole den hill mound", &["burrow"]),
     // --- To wear ---
     ("hat crown", &["circlet", "headlamp_helmet"]),
@@ -778,6 +782,7 @@ mod tests {
             ("boat", "dinghy"),
             ("portal", "my_teleporter"),
             ("tunnel", "burrow"),
+            ("lift", "airlock_cabin"),
             ("hat", "circlet"),
         ] {
             let found = slugs(query);

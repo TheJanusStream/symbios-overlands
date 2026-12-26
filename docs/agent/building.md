@@ -720,7 +720,9 @@ main eave cut) is quicker and better by hand.
   that tile their material are merged into one mesh for each material, and
   their textures run on across the pieces' edges - a coursed wall built of
   bays and storeys reads as one wall. A window card, a turned shaft and a
-  material only one terminal wears are still a part each. Before #1578 every
+  material only one terminal wears are still a part each, and so is every
+  part in a see-through coat: the airlock's needles of ice came to 956 parts
+  in one, to 157 in a plain coat (#2099). Before #1578 every
   terminal was a part, drawn every frame: a framed house came to 58-69 parts,
   a mud cot 26-41, where the hand-built cottage was 14; the castle of that day
   went from 4,137 to 110 (today's draws more, as every turned tower part is a
@@ -1051,6 +1053,86 @@ Isoline had two fixed in its own copies (session 956): `fortified_ruin`'s
 side walls moved 2 cm in from the back wall's ends, and `neon_kiosk`'s
 awning strip and screen frame
 (`exports/eigen/edits_catfix956.txt` and `edits_catfix956b.txt`).
+
+## Openings: joining two places
+
+A portal can be an opening instead (#2101): one walks, runs, drives or flies
+through it without stopping and comes out of another opening, in the same
+world or in somebody else's, as fast and in the same place across it as one
+went in. It has no look of its own. Build the door, the gate or the tunnel
+round it.
+
+```json
+{"$type": "network.symbios.gen.portal",
+ "target_did": "did:plc:...", "target_pos": [0, 0, 0],
+ "name": "cellar", "to": "back_door", "seam": [30000, 25000, 0],
+ "transform": {"translation": [0, 0, 20000]}}
+```
+
+- `name` is what this opening is called in its world, at most 32 characters.
+  **It is public**, as everything in a world is.
+- `to` is the name of the opening it leads to in the world `target_did`. For
+  one in the same world, `target_did` is that world's own DID.
+- `seam` is the opening's width, height and depth (in 1/10000 m, as every
+  size). Its origin is the **middle of its floor**. Depth 0 is a line one
+  crosses, more is a space one steps into from any side.
+- `shut: true` is your latch: nobody goes in, nobody comes out.
+- Any one of the four makes the portal an opening. With none of them it is
+  the portal there always was.
+
+**Its front is -Z**, as a catalogue thing's is. One goes in from the front
+and comes out to the front. So put it with -Z towards the open air before it,
+and keep 3 m clear there: whoever arrives beside a wall is moved out along
+the front, at most 3 m.
+
+**The other owner has to say yes, and does it by leading back.** An opening
+is open while the far one exists, names this world and this opening's `name`
+(or leads nowhere, a place to arrive at only) and is not shut. Until then a
+dull pane stands in it and a sign says why. You never write into their
+world: ask their owner in the chat. An opening without `to` needs nobody's
+yes: it is one way, and sets people down at `target_pos`.
+
+Give each opening a name of its own. Of two with one name the first placed
+counts. Copies strewn by a scatter or a grid can be gone into and are never
+arrived at. Of unlike openings the smaller counts: a body goes
+through only if it fits both. What counts is the body that bumps into walls:
+0.6 m wide and 1.8 m high for a person, 1.6 m wide for a car, more for a
+large avatar. Look at the size of those you expect.
+
+- `A openings` lists the openings of the world you are in: `name`, `item`,
+  `position`, `front`, `size`, `leads_to`, whether people arrive there by its
+  name (`counts`), and `open` with the reason (`why`) when it is not.
+  `asking: true` means the other world has not answered yet: ask again.
+- `A openings <did or handle>` lists what another world has to lead to, off
+  its saved record.
+- `status.nearby[]` has kind `opening` for it, and `status.zone` says so
+  while you stand in one, with `opening` (its name) and `open`.
+- Go through as anybody does: `walk-to` a point past it. In another world
+  than your own you may have no point past it to name: walk to one 0.5 m
+  behind its middle, against `front`. Out of the other one in this same world
+  the walk ends `went_through`, with where you are now; into another world it
+  ends `interrupted`, as with any travel. A follow goes on after its player.
+- A game may hide an opening (`hide`, `show` in its rules): hidden it is
+  nothing at all, no pane, no sign, and nobody goes in, yet the far world is
+  made ready while one waits, and people arrive in it all the same. **A space
+  that a rule shows round somebody takes them along then**, with their place in
+  it and their speed: a cabin, a lift, an airlock. Not whoever came out of it
+  or was set down in it, until they have left it. `openings` says `hidden`.
+- With unsaved changes to your world an opening that leads out of it stays
+  shut (`why` says so): `A save` first.
+- **Whoever arrives inside an area has not `entered` it**, so no rule sees
+  them come. An unseen area that slides through the place does: one that
+  passes over a body counts as entered. The airlock between Kairos's hall
+  and Strata (#2099) has two, one through the cabin and one through the world
+  round it, and hides both after their first word: so it knows who came
+  through it from who landed elsewhere.
+- **A door that a rule opens is looks only.** A rule hides and shows, it
+  does not start a motion; and it runs for each visitor alone, so another
+  person is seen walking through a door that is shut to your eyes. Make it of
+  rings or leaves without colliders, each hidden while one stands in an area
+  of its own, and nobody is ever locked in.
+- What it answers is the **saved** record. Join two worlds like this: build
+  and save yours, let the other owner choose it, then run `A openings`.
 
 ## Courses and hunts
 

@@ -105,8 +105,8 @@ too.
   `stuck` against a fence twice; one leg per bend of the street, waypoints on
   its centre line, went through in seven `arrived`. Keep a list of a world's
   lanes as waypoints (the builder scripts have them) and walk them.
-- **Keep clear of portals and gateways** (`status.nearby[]` with kind
-  `portal` or `gateway`): they lead to other worlds. The landing point sits
+- **Keep clear of portals, openings and gateways** (`status.nearby[]` with
+  kind `portal`, `opening` or `gateway`): they lead to other worlds. The landing point sits
   4.5 m in front of the world's social gateway, and walking at a gateway's
   front opens its list from 2.5 m out (#2074); while that is open the walk
   stops at the pane, and a `walk-to` through it ends `stuck`. Walk round, or

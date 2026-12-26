@@ -222,6 +222,8 @@ pub(super) fn draw_detail_panel(
     // or a collectible (#1990): the names its kind carries there, and the
     // check of its course or hunt.
     let play_facts = source.play_facts(&id);
+    // And what the world says about an opening's name and its far side.
+    let opening_facts = source.opening_facts(&id);
     // What its panel asks of the tree once the node is let go.
     let mut play_request = None;
     // And why a light on this node draws nowhere, if it does not (#1922):
@@ -374,6 +376,7 @@ pub(super) fn draw_detail_panel(
                             seed_note: seed_note.as_deref(),
                             berlin_ground,
                             play: play_facts.as_ref(),
+                            opening: opening_facts.as_ref(),
                         },
                         &mut play_request,
                     );
@@ -1795,88 +1798,6 @@ fn draw_road_editor(
         });
 }
 
-/// Inline editor for a [`GeneratorKind::Portal`]: the destination room's
-/// identifier plus the world-space exit position in that room.
-///
-/// The identifier field is a deferred-commit row validated against the same
-/// shape check the login form uses (#1251 f92), so a typo is refused where it
-/// is typed instead of at walk-in. The exit-position drags carry the ranges
-/// the sanitiser clamps them to - they were unbounded in the UI and clamped
-/// on the wire, which is the worst of both.
-fn draw_portal_editor(
-    ui: &mut egui::Ui,
-    target_did: &mut String,
-    target_pos: &mut crate::pds::Fp3,
-    dirty: &mut bool,
-    undo_label: &mut crate::ui::undo::LabelSlot,
-) {
-    ui.label("Where it leads");
-    let out = super::super::widgets::text_draft_row(
-        ui,
-        "portal_target_did",
-        target_did,
-        260.0,
-        "The identifier of the person whose world this portal opens into. \
-         Press Enter, or click away, to apply it.",
-        |draft| match crate::ui::login::validation::validate_destination(draft) {
-            // Home is what a blank field means on the login form; here it
-            // would be a portal that leads nowhere.
-            Ok(crate::ui::login::validation::Destination::Home) => None,
-            Ok(crate::ui::login::validation::Destination::Did(_)) => None,
-            // A handle is a reasonable thing to type and the field cannot
-            // take one yet, so say which of the two this is rather than
-            // calling it malformed.
-            Ok(crate::ui::login::validation::Destination::Handle(_)) => Some(
-                "This field needs the did:… identifier, not an @handle. You can \
-                 find it on the person's profile."
-                    .to_string(),
-            ),
-            Err(reason) => Some(reason),
-        },
-    );
-    if let Some(committed) = out.committed {
-        *target_did = committed;
-        undo_label.set("portal destination".to_string());
-        *dirty = true;
-    }
-    ui.label(
-        egui::RichText::new(
-            "Leave it blank for a portal that goes nowhere yet - walking into \
-             one always shows the destination's name first.",
-        )
-        .small()
-        .color(crate::ui::theme::current(ui.ctx()).text_weak),
-    );
-
-    ui.add_space(4.0);
-    ui.label("Exit position (world space in the destination)");
-    ui.horizontal(|ui| {
-        // The ranges the sanitiser already enforces (`pds::sanitize`'s
-        // Portal arm): ±10 km horizontally, −1 km to 10 km vertically. The
-        // drags were unbounded, so a number typed past them was silently
-        // rewritten on the next flush.
-        let ranges = [
-            -10_000.0..=10_000.0,
-            -1_000.0..=10_000.0,
-            -10_000.0..=10_000.0,
-        ];
-        for ((label, axis), range) in ["X", "Y", "Z"]
-            .iter()
-            .zip(target_pos.0.iter_mut())
-            .zip(ranges)
-        {
-            ui.label(*label);
-            if ui
-                .add(crate::ui::num::drag(axis).speed(0.1).range(range))
-                .changed()
-            {
-                undo_label.set("portal exit position".to_string());
-                *dirty = true;
-            }
-        }
-    });
-}
-
 /// Inline editor for a [`GeneratorKind::Gateway`]: only the interaction
 /// zone's extents - the destination list is social-graph data resolved at
 /// interaction time, so there is nothing else to author.
@@ -1918,12 +1839,14 @@ fn kind_section(
 
 /// What the tree's source says about the node being drawn, resolved before
 /// the node is borrowed: why a grammar's seed draws nothing in this tree
-/// (#1573), whether its terrain shapes Berlin's ground (#1642), and what
-/// the play kit knows of a course zone's or a collectible's world (#1990).
+/// (#1573), whether its terrain shapes Berlin's ground (#1642), what
+/// the play kit knows of a course zone's or a collectible's world (#1990), and
+/// what the world says about an opening (#2101).
 struct SourceFacts<'a> {
     seed_note: Option<&'a str>,
     berlin_ground: bool,
     play: Option<&'a super::play::PlayFacts>,
+    opening: Option<&'a super::opening::OpeningFacts>,
 }
 
 /// Per-kind variant detail editor - a thin dispatch: every arm is a
@@ -2084,8 +2007,18 @@ fn draw_generator_detail(
         GeneratorKind::Portal {
             target_did,
             target_pos,
+            half,
         } => kind_section(ui, salt, title, false, |ui| {
-            draw_portal_editor(ui, target_did, target_pos, dirty, undo_label)
+            super::opening::draw_portal_editor(
+                ui,
+                salt,
+                target_did,
+                target_pos,
+                half,
+                facts.opening,
+                dirty,
+                undo_label,
+            )
         }),
         GeneratorKind::Gateway { size } => kind_section(ui, salt, title, false, |ui| {
             draw_gateway_editor(ui, size, dirty)

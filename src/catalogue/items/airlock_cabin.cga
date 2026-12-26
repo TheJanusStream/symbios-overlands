@@ -1,0 +1,103 @@
+// Airlock cabin: its grammar (see airlock_cabin.rs), one statement a line; an
+// indented line goes on with the one above it. A `//` line and a blank one
+// are dropped when the item is built.
+//
+// The cabin lies along Z round an axis `Axis` over the ground, and is the
+// same from both ends: `Half` draws one end and one side, and `Other` is it
+// turned about the upright.
+//
+// `Size(1, 1, Thin) Split(Z)` puts several things in one place: the parts
+// of a scope a tenth of a millimetre deep all stand at its corner.
+//
+// Inner: from the axis to the panes. End: how far from the middle the ends
+// stand. Leaf: the radius of a door. Aside: how far it has rolled. The lamps
+// are parts of their own in airlock_cabin.rs, which measures by the same numbers.
+
+const Thin = 0.0001
+const Axis = 1.85
+const Inner = 2.6
+const End = 3.75
+const Leaf = 2.2
+const Aside = 4.75
+
+Lot --> Size(1, 1, Thin) Split(Z) { ~1: Shell | ~1: Ground | ~1: Half | ~1: Other }
+Other --> Rotate(0, 0, 1, 0) Half
+Half --> Size(1, 1, Thin) Split(Z) { ~1: Mouth | ~1: Door | ~1: Side }
+
+// ---- What is round: a ring of sixteen flats, doubled four times over.
+// `z` where it stands on the axis, `r` its middle radius, `a` its length
+// along the axis, `t` its thickness; `k` what it is: 0 drawn only, 1 a wall,
+// 2 a pane. Every other flat is a centimetre shorter at both ends: they
+// overlap at the corners, and two ends in one plane would flicker.
+Ring(z, r, a, t, k) --> Translate(0, Axis, z) Turn(r, a, t, k)
+Turn(r, a, t, k) --> Size(1, 1, Thin) Split(Z) { ~1: Turn2(r, a, t, k) | ~1: Next2(r, a, t, k) }
+Next2(r, a, t, k) --> Rotate(0, 0, 0, 1) Turn2(r, a, t, k)
+Turn2(r, a, t, k) --> Size(1, 1, Thin) Split(Z) { ~1: Turn4(r, a, t, k) | ~1: Next4(r, a, t, k) }
+Next4(r, a, t, k) --> Rotate(0.7071, 0, 0, 0.7071) Turn4(r, a, t, k)
+Turn4(r, a, t, k) --> Size(1, 1, Thin) Split(Z) { ~1: Turn8(r, a, t, k) | ~1: Next8(r, a, t, k) }
+Next8(r, a, t, k) --> Rotate(0.9239, 0, 0, 0.3827) Turn8(r, a, t, k)
+Turn8(r, a, t, k) --> Size(1, 1, Thin) Split(Z) { ~1: Flat(r, a, t, k) | ~1: Next16(r, a, t, k) }
+Next16(r, a, t, k) --> Rotate(0.9808, 0, 0, 0.1951) Flat(r, a - 0.02, t, k)
+Flat(r, a, t, k) --> Translate(r - t / 2, 0 - (r + t / 2) * 0.1989, 0 - a / 2)
+  Size(t, (r + t / 2) * 0.3978, a) Kind(k)
+Kind(k) --> when(k == 1): I("Wall") | when(k == 2): I("Pane") | else: I("Trim")
+
+// A box: the middle of its foot, then its sides; `Firm` bears a visitor.
+// `Disc` faces along the axis.
+Box(x, y, z, a, b, c) --> Translate(x - a / 2, y, z - c / 2) Size(a, b, c) I("Trim")
+Firm(x, y, z, a, b, c) --> Translate(x - a / 2, y, z - c / 2) Size(a, b, c) I("Wall")
+Disc(r, t) --> Rotate(0.7071, 0.7071, 0, 0) Translate(0 - r, 0 - t / 2, 0 - r) Size(2 * r, t, 2 * r) I("Round")
+
+// ---- The shell: four ribs with a coloured edge, and panes the whole
+// length behind them.
+Shell --> Size(1, 1, Thin) Split(Z) { ~1: Ribs | ~1: Edges | ~1: Panes }
+Ribs --> Mat("Frame") Size(1, 1, Thin) Split(Z) { ~1: Rib(-3) | ~1: Rib(-1) | ~1: Rib(1) | ~1: Rib(3) }
+Rib(z) --> Ring(z, Inner + 0.12, 0.26, 0.26, 0)
+Edges --> Mat("Accent") Size(1, 1, Thin) Split(Z) { ~1: Edge(-3) | ~1: Edge(-1) | ~1: Edge(1) | ~1: Edge(3) }
+Edge(z) --> Ring(z, Inner - 0.03, 0.1, 0.05, 0)
+Panes --> Mat("Glass") Ring(0, Inner + 0.1, 2 * End - 0.8, 0.04, 2)
+
+// ---- What it stands on, and the plate one walks on.
+Ground --> Size(1, 1, Thin) Split(Z) { ~1: Slab | ~1: Plate | ~1: Foot }
+Slab --> Mat("Dark") Firm(0, -0.4, 0, 3.7, 0.42, 2 * End + 1)
+Plate --> Mat("Plate") Box(0, 0, 0, 2.5, 0.04, 2 * End + 0.6)
+Foot --> Mat("Frame") Box(0, -0.7, 0, 4.4, 0.5, 5)
+
+// ---- One end: a deep collar with its edge, a dark seal, clamps round it,
+// and over the mouth the housing of a lamp.
+Mouth --> Size(1, 1, Thin) Split(Z) { ~1: Collar | ~1: Lip | ~1: Seal | ~1: Clamps | ~1: Hood | ~1: Come }
+Collar --> Mat("Panel") Ring(End, Inner + 0.3, 0.9, 0.72, 1)
+Lip --> Mat("Accent") Ring(End + 0.5, Inner + 0.42, 0.1, 0.14, 0)
+Seal --> Mat("Dark") Ring(End + 0.25, Inner - 0.1, 0.3, 0.16, 0)
+Clamps --> Mat("Dark") Translate(0, Axis, End) Rotate(0.9808, 0, 0, 0.1951) Clamp8
+Clamp8 --> Size(1, 1, Thin) Split(Z) { ~1: Clamp4 | ~1: Across }
+Across --> Rotate(0, 0, 0, 1) Clamp4
+Clamp4 --> Size(1, 1, Thin) Split(Z) { ~1: Clamp2 | ~1: Over }
+Over --> Rotate(0.7071, 0, 0, 0.7071) Clamp2
+Clamp2 --> Size(1, 1, Thin) Split(Z) { ~1: Clamp | ~1: Beside }
+Beside --> Rotate(0.9239, 0, 0, 0.3827) Clamp
+Clamp --> Translate(Inner + 0.46, -0.32, -0.38) Size(0.36, 0.64, 0.76) I("Trim")
+Hood --> Mat("Dark") Box(0, Axis + Inner + 0.5, End + 0.3, 1.3, 0.3, 0.9)
+Come --> Mat("Go") Box(1.35, Axis + 1.95, End + 0.42, 0.22, 0.22, 0.1)
+
+// ---- Its door: a round leaf that has rolled aside along a rail.
+Door --> Size(1, 1, Thin) Split(Z) { ~1: Rail | ~1: Stop | ~1: Rolled }
+Rail --> Mat("Frame") Box(2.4, -0.4, End + 0.8, 9.6, 0.46, 0.34)
+Stop --> Mat("Dark") Box(Aside + Leaf + 0.1, 0.06, End + 0.8, 0.24, 0.5, 0.3)
+Rolled --> Translate(Aside, 0.06 + Leaf, End + 0.8)
+  Size(1, 1, Thin) Split(Z) { ~1: Panel | ~1: Tyre | ~1: Hoop | ~1: Bars | ~1: Hub }
+Panel --> Mat("Panel") Disc(Leaf - 0.06, 0.16)
+Tyre --> Mat("Dark") Turn(Leaf - 0.12, 0.26, 0.24, 0)
+Hoop --> Mat("Frame") Turn(1.25, 0.24, 0.12, 0)
+Bars --> Mat("Accent") Size(1, 1, Thin) Split(Z) { ~1: Bar | ~1: Bar2 | ~1: Bar3 }
+Bar2 --> Rotate(0.5, 0, 0, 0.866) Bar
+Bar3 --> Rotate(0.866, 0, 0, 0.5) Bar
+Bar --> Translate(-1.95, -0.09, -0.15) Size(3.9, 0.18, 0.3) I("Trim")
+Hub --> Mat("Dark") Disc(0.42, 0.36)
+
+// ---- One side: a bench, a rail to hold, a line of light along the floor.
+Side --> Size(1, 1, Thin) Split(Z) { ~1: Bench | ~1: Seat | ~1: Hold | ~1: Line }
+Bench --> Mat("Dark") Firm(2.1, -0.1, 0, 0.72, 0.62, 6.2)
+Seat --> Mat("Panel") Box(2.08, 0.52, 0, 0.8, 0.07, 6.2)
+Hold --> Mat("Accent") Box(2.5, 1.45, 0, 0.07, 0.07, 6.2)
+Line --> Mat("Lit") Box(1.72, 0.42, 0, 0.05, 0.05, 6.2)

@@ -78,6 +78,7 @@ pub mod camera;
 pub mod catalogue;
 pub mod clouds;
 pub mod config;
+pub mod crossing;
 pub mod detail;
 pub mod diagnostics;
 pub mod drawn_environment;
@@ -474,6 +475,8 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
         // Courses and hunts for the local visitor (#1988): here, where the
         // local player runs - the game and the agent daemon alike.
         .add_plugins(play::PlayPlugin)
+        // Openings one walks through (#2101).
+        .add_plugins(crossing::CrossingPlugin)
         .init_resource::<ChatHistory>()
         .init_resource::<LocalSettings>()
         // One publish-status resource per editable record - never
@@ -880,7 +883,7 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
                 // position in the window chain doesn't matter beyond
                 // running after the toolbar carves the top strip.
                 ui::travel::travel_overlay_ui,
-                ui::travel::portal_prompt_ui,
+                (ui::travel::portal_prompt_ui, ui::openings::opening_sign_ui),
                 (
                     // The world's name and banner as a visitor arrives
                     // (#1783).
@@ -1065,6 +1068,9 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
             Update,
             (
                 ui::travel::raise_guard_for_portal_contact,
+                // Unsaved work in front of an opening, and the step through
+                // it (#2101).
+                (ui::openings::mind_unsaved_work, ui::openings::set_out).chain(),
                 ui::room::clear_selection_on_room_change,
             )
                 .run_if(in_state(AppState::InGame)),
@@ -1202,7 +1208,8 @@ pub(crate) fn register_headless_atmosphere(app: &mut App) {
 /// What the game and the render tool's world draw alike: the room at its hour
 /// (#1677) and under its weather (#1678), which the sky, the sun, the sky
 /// light and what falls all read; what a region that is indoors leaves out of
-/// the picture (#2103); what falls, the fires and the lightning.
+/// the picture (#2103); what falls, the fires and the lightning; the openings
+/// that are shut (#2101).
 ///
 /// One list for both. As two, a system the tool alone had showed right in
 /// every picture and was missing in the game (#2103).
@@ -1212,6 +1219,7 @@ fn register_drawn_world(app: &mut App) {
     weather::precipitation::register(app);
     world_builder::particles::fire::register(app);
     weather::lightning::register(app);
+    crossing::door::register(app);
 }
 
 fn setup_lighting(

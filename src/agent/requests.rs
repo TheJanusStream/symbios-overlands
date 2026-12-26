@@ -7,9 +7,9 @@ use std::process::ExitCode;
 
 use super::cli::{
     CatalogueArgs, DetachArgs, DriveArgs, EventsArgs, FaceArgs, FollowArgs, GiftAction, GiftArgs,
-    JsonAction, LayArgs, LoadArgs, LookArgs, MoveArgs, PlaceArgs, PlacementsArgs, PlayAction,
-    PlayArgs, RecordJsonArgs, RemoveArgs, RenewFireArgs, SaveArgs, ShapeAction, ShapeArgs,
-    ShapeNumberArgs, TravelArgs, UiAction, UiArgs, WalkToArgs,
+    JsonAction, LayArgs, LoadArgs, LookArgs, MoveArgs, OpeningsArgs, PlaceArgs, PlacementsArgs,
+    PlayAction, PlayArgs, RecordJsonArgs, RemoveArgs, RenewFireArgs, SaveArgs, ShapeAction,
+    ShapeArgs, ShapeNumberArgs, TravelArgs, UiAction, UiArgs, WalkToArgs,
 };
 use super::control::protocol::{
     DriveSegment, LookSpec, Request, Response, SaveAnswer, ShapeNumbers, ShapeRequest, UnsavedEdits,
@@ -819,6 +819,17 @@ pub(super) fn ui(args: UiArgs) -> Result<ExitCode, String> {
         Some(UiAction::Collapse { path }) => Request::UiCollapse { path },
     };
     ask(args.account.as_deref(), request)
+}
+
+/// `openings [world]` (#2101): of the world the agent is in, or of somebody
+/// else's.
+pub(super) fn openings(args: OpeningsArgs) -> Result<ExitCode, String> {
+    let of = args
+        .world
+        .as_deref()
+        .map(|name| super::resolve_name(name).map(|(did, _)| did))
+        .transpose()?;
+    ask(args.account.name.as_deref(), Request::Openings { of })
 }
 
 /// `play check|start|reset` (#2012, #2013): each one request. What a run

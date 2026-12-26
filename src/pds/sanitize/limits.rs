@@ -664,6 +664,9 @@ pub const MAX_GATE_ORDER: u32 = 32;
 /// still grow or shrink it, as it can a gateway's.
 pub const MIN_ZONE_SIDE_M: f32 = 0.25;
 pub const MAX_ZONE_SIDE_M: f32 = 50.0;
+/// The deepest an opening may be (m, #2101): a cabin, a ring or a cloud one is
+/// in, as large as a zone. Nought is a line to cross.
+pub const MAX_SEAM_DEPTH_M: f32 = MAX_ZONE_SIDE_M;
 /// The most courses a world runs. **Not enforced by the sanitiser**, which
 /// keeps every zone: a zone's weight depends on how it is placed, and the
 /// sanitiser does not count placements. Slice B (#1988) enforces it at

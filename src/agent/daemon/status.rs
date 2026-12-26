@@ -273,7 +273,7 @@ fn nearby(world: &mut World, pose: Option<&Pose>) -> Vec<Value> {
 }
 
 /// The way out the agent's body stands in, if it stands in one (#1452): a
-/// gateway's walk-in zone or a portal's, found among what the body touches -
+/// gateway's walk-in zone, a portal's or an opening's (#2101), found among what the body touches -
 /// the contacts the game's own zone watchers read - or a gateway it stands in
 /// front of, where walking on opens it (#2074), and named by the placement it
 /// belongs to. For a gateway, `picker` says what the game made
@@ -304,18 +304,32 @@ fn zone(world: &mut World) -> Value {
     let mut zones = world.query::<(
         Has<GatewayMarker>,
         Has<PortalMarker>,
+        Option<(&crate::crossing::Opening, &crate::crossing::door::Gate)>,
         Option<&PlacementUnit>,
     )>();
     let found = touching.iter().find_map(|&entity| {
-        let (gateway, portal, unit) = zones.get(world, entity).ok()?;
-        let kind = match (gateway, portal) {
-            (true, _) => "gateway",
-            (false, true) => "portal",
-            (false, false) => return None,
+        let (gateway, portal, opening, unit) = zones.get(world, entity).ok()?;
+        let kind = match (gateway, opening.is_some(), portal) {
+            (true, ..) => "gateway",
+            (false, true, _) => "opening",
+            (false, false, true) => "portal",
+            _ => return None,
         };
-        Some((kind, unit.map(|unit| unit.0)))
+        let opening = opening.map(|(opening, gate)| {
+            use crate::crossing::door::{Verdict, Why};
+            let why = match gate.verdict {
+                Verdict::Shut(why) => Some(Why::words(why)),
+                _ => None,
+            };
+            (
+                opening.half.name.clone(),
+                gate.verdict == Verdict::Open,
+                why,
+            )
+        });
+        Some((kind, opening, unit.map(|unit| unit.0)))
     });
-    let Some((kind, index)) = found else {
+    let Some((kind, opening, index)) = found else {
         return Value::Null;
     };
     let name = index.and_then(|index| {
@@ -327,6 +341,13 @@ fn zone(world: &mut World) -> Value {
             .map(str::to_owned)
     });
     let mut zone = json!({ "kind": kind, "name": name });
+    if let Some((called, open, why)) = opening {
+        zone["opening"] = json!(called);
+        zone["open"] = json!(open);
+        if let Some(why) = why {
+            zone["why"] = json!(why);
+        }
+    }
     if kind == "gateway" {
         zone["picker"] = json!(if world.contains_resource::<GatewayPicker>() {
             "open"
@@ -365,10 +386,17 @@ pub(super) fn thing_kind(generator: &Generator) -> Option<&'static str> {
     }) {
         return Some("gateway");
     }
+    if holds(
+        generator,
+        &|kind| matches!(kind, GeneratorKind::Portal { half, .. } if half.opening().is_none()),
+    ) {
+        return Some("portal");
+    }
+    // One walks through it rather than touching it (#2101).
     if holds(generator, &|kind| {
         matches!(kind, GeneratorKind::Portal { .. })
     }) {
-        return Some("portal");
+        return Some("opening");
     }
     if holds(
         generator,

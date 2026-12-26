@@ -208,6 +208,7 @@ pub mod fire;
 pub mod generator;
 pub mod geo_source;
 pub mod grass;
+pub mod half;
 pub mod identity;
 pub mod instances;
 pub mod inventory;
@@ -268,6 +269,7 @@ pub use generator::{
 };
 pub use geo_source::GeoSource;
 pub use grass::SovereignGrassConfig;
+pub use half::{FarAnswer, Half, PlacedHalf, half_named, halves_of};
 pub use identity::{BannerDivision, BannerMark, WorldBanner, WorldIdentity};
 pub use instances::{GrammarParams, InstanceCopy, InstanceSolid, InstanceVariant};
 pub use inventory::{

@@ -37,6 +37,7 @@ impl CatalogueEntry for MyTeleporter {
         let mut g = Generator::from_kind(GeneratorKind::Portal {
             target_did: local_did.to_string(),
             target_pos: Fp3([0.0, 0.0, 0.0]),
+            half: Default::default(),
         });
         // Concrete proof-of-concept for #301's per-construct audio
         // pipeline: a gentle low-frequency hum baked from a sine +
@@ -61,6 +62,7 @@ mod tests {
             GeneratorKind::Portal {
                 target_did,
                 target_pos,
+                ..
             } => {
                 assert_eq!(target_did, "did:example:alice");
                 assert_eq!(*target_pos, Fp3([0.0, 0.0, 0.0]));

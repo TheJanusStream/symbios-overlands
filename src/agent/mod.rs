@@ -48,8 +48,8 @@ use control::protocol::Request;
 use lifecycle::{list_accounts, run_daemon, run_login, start_daemon};
 use requests::{
     JsonRecord, ask, catalogue, detach, drive, face, follow, gift, lay, load, look, move_placement,
-    place, placements, play, record_json, remove, renew_fire, save, shape, travel, ui, walk_to,
-    watch_events,
+    openings, place, placements, play, record_json, remove, renew_fire, save, shape, travel, ui,
+    walk_to, watch_events,
 };
 
 use crate::config;
@@ -145,6 +145,7 @@ fn execute(command: Command) -> Result<ExitCode, String> {
         Command::Gift(args) => gift(args),
         Command::Ui(args) => ui(args),
         Command::Play(args) => play(args),
+        Command::Openings(args) => openings(args),
     }
 }
 

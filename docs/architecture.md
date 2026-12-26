@@ -294,7 +294,8 @@ the answer they already fetch, through `hidden_from_guests` (`admission`'s
 rule, and labels that do not read count as opted out, with no PDS fallback):
 
 - the door's preflight;
-- portal travel, and the look ahead at a door one walks towards: for a guest
+- portal travel, the look ahead at a door one walks towards, and the World
+  Editor's list of another world's openings (`crossing::over_there`): for a guest
   only, `travel_outcome` checks before fetching,
   and `guest_stop` ends a refused journey with a toast and the guest's world
   untouched - as it does a world a guest cannot open (unreadable, or no such
@@ -872,6 +873,23 @@ generation cores shared with the wasm Web Worker.
   hides every sensor volume, gateway veils and portal cubes alike, from the
   suspension and jump-grounding casts, so a walk-in zone never reads as ground
   - and fall-through respawn.
+- [`src/crossing/`](../src/crossing/) - openings one walks, drives or flies
+  through (#2101). A portal's record may say it is one half of a crossing
+  ([`pds::half`](../src/pds/half.rs)): a name, the half it leads to in another
+  region or the same, its size, a latch. After avian's step
+  [`pass`](../src/crossing/pass.rs) looks whether the local body's middle went
+  through an open one and, in one region, sets it into the far one in the same
+  step with its speed, heading and place ([`frame`](../src/crossing/frame.rs));
+  the drawn body, the camera and a flight's heading turn with it
+  (`CrossedOver`). Into another region [`journey`](../src/crossing/journey.rs)
+  makes the one journey every portal makes and lands the body in the far half.
+  [`door`](../src/crossing/door.rs) says whether it is open: the far half has
+  to lead back, which is its owner's yes and is read off the record
+  `next_region` asked for, a quarter of a minute old at the most as one goes in,
+  and the record the journey brings has the last word before anything is
+  swapped. Unsaved work is asked about on the sign in front of it
+  ([`ui::openings`](../src/ui/openings.rs)), never in it. A peer that crosses is
+  cut, not slid ([`smoother`](../src/network/smoother.rs)).
 - [`src/interaction/`](../src/interaction/) - the contact-effects framework: one
   per-frame classifier feeds independent water-wake / particle-burst /
   splat-stain / decal / audio channels, plus the always-on material-keyed

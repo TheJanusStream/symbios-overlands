@@ -35,6 +35,34 @@ pub(super) fn play_name(raw: &mut String) {
     *raw = names::clean_name(raw, limits::MAX_PLAY_NAME_CHARS).unwrap_or_default();
 }
 
+/// One half of a crossing (#2101): its two names cleaned and cut as every
+/// name a visitor reads is, its opening within a zone's bounds - and as deep
+/// as nought.
+impl Sanitize for crate::pds::Half {
+    fn sanitize(&mut self) {
+        play_name(&mut self.name);
+        play_name(&mut self.to);
+        if let Some(seam) = &mut self.seam {
+            let [width, height, depth] = seam.0;
+            let [usual_width, usual_height, _] = crate::pds::half::DEFAULT_SEAM;
+            let side = |given: f32, usual: f32| {
+                clamp_finite(
+                    given,
+                    limits::MIN_ZONE_SIDE_M,
+                    limits::MAX_ZONE_SIDE_M,
+                    usual,
+                )
+            };
+            *seam = Fp3([
+                side(width, usual_width),
+                side(height, usual_height),
+                clamp_finite(depth, 0.0, limits::MAX_SEAM_DEPTH_M, 0.0),
+            ])
+            .on_wire();
+        }
+    }
+}
+
 impl Sanitize for ZoneParams {
     fn sanitize(&mut self) {
         let mut size = self.size.0;

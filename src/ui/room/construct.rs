@@ -246,6 +246,7 @@ pub(crate) fn make_default_for_kind(kind: &str) -> GeneratorKind {
         "Portal" => GeneratorKind::Portal {
             target_did: String::new(),
             target_pos: Fp3([0.0, 0.0, 0.0]),
+            half: Default::default(),
         },
         "Gateway" => GeneratorKind::Gateway {
             size: Fp3([2.5, 3.0, 2.5]),

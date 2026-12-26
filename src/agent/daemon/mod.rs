@@ -26,6 +26,7 @@ mod gifts;
 mod look;
 mod movement;
 mod observe;
+mod openings;
 mod play;
 mod resume;
 mod serve;

@@ -264,7 +264,9 @@ pub fn sanitize_kind_with(kind: &mut GeneratorKind, max_dim: f32) {
         GeneratorKind::Portal {
             target_did,
             target_pos,
+            half,
         } => {
+            half.sanitize();
             truncate_on_char_boundary(target_did, 256);
             target_pos.0[0] = target_pos.0[0].clamp(-10_000.0, 10_000.0);
             target_pos.0[1] = target_pos.0[1].clamp(-1_000.0, 10_000.0);

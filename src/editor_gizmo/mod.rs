@@ -86,6 +86,8 @@
 //! * [`copy`] - one copy of an instance set (#1644): picked by its collider
 //!   or baked box, moved through a proxy that carries its set's marker,
 //!   its drag written into the copy.
+//! * [`openings`] - the openings one walks through (#2101): each one's
+//!   size, its front and its name.
 //! * [`zones`] - the play kit's zone volumes (#1990): each zone node's
 //!   volume, role and gate order, drawn from [`crate::play::outline`]'s
 //!   pure lines behind the same edit gate as the selection boxes.
@@ -111,6 +113,7 @@ pub(crate) use commit::append_sibling_at_path;
 #[cfg(unix)]
 pub(crate) use commit::write_transform_into_placement;
 pub(crate) use highlight::subtree_world_bounds;
+mod openings;
 mod sync;
 mod zones;
 
@@ -626,10 +629,15 @@ impl Plugin for EditorGizmoPlugin {
             // The play kit's zones as volumes with their order (#1990), and
             // the pieces a game hides boxed with its name (#2021), while the
             // World Editor is open on the owner's world: after the
-            // propagation, as the selection boxes.
+            // propagation, as the selection boxes. The openings (#2101) with
+            // them, which have no look of their own at all.
             .add_systems(
                 PostUpdate,
-                (zones::draw_zone_volumes, zones::draw_hidden_pieces)
+                (
+                    zones::draw_zone_volumes,
+                    zones::draw_hidden_pieces,
+                    openings::draw_openings,
+                )
                     .after(TransformSystems::Propagate)
                     .run_if(in_state(AppState::InGame)),
             )

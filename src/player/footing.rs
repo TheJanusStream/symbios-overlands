@@ -220,6 +220,18 @@ impl Footing {
         self.on || self.step.is_some()
     }
 
+    /// The body went through an opening (#2101): it is as much on its feet as
+    /// it was, and every step, slope and wall it knew of lies behind it.
+    pub(crate) fn carried_over(&mut self) {
+        *self = Self {
+            on: self.on,
+            jumped: self.jumped,
+            walked: self.walked,
+            flight: self.flight,
+            ..Self::default()
+        };
+    }
+
     /// The body leaves the ground by its own jump.
     pub(super) fn jump(&mut self) {
         *self = Self {

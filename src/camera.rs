@@ -1034,6 +1034,7 @@ fn follow_local_player(
     rigs: Query<(&ChildOf, &bevy_symbios_avatar::AvatarBody), With<crate::player::RiggedRoot>>,
     framing: Option<ResMut<BeastFraming>>,
     mut facings: MessageReader<crate::player::FacingSet>,
+    crossed: Option<MessageReader<crate::crossing::CrossedOver>>,
     time: Res<Time>,
     fixed: Res<Time<Fixed>>,
     mut followed: Local<Followed>,
@@ -1048,6 +1049,28 @@ fn follow_local_player(
     let Ok(mut cam) = camera_query.single_mut() else {
         return;
     };
+    let riding = first_person
+        .as_deref()
+        .is_some_and(FirstPerson::rides_vehicle);
+    // Through an opening (#2101) the camera goes with the body: as far off, on
+    // the same side, with whatever it still had to ease. Eyes that ride a
+    // vehicle have turned with it already.
+    // Out of a journey the body was parked meanwhile, and the focus on its way
+    // there: it stands on the body at once.
+    let mut landed = false;
+    if let Some(mut crossed) = crossed {
+        for over in crossed.read() {
+            landed |= over.landed;
+            if !riding {
+                cam.target_yaw += over.yaw;
+                cam.yaw = cam.yaw.map(|yaw| yaw + over.yaw);
+            }
+            cam.focus = over.carry(cam.focus);
+            cam.force_update = true;
+            followed.prev_yaw = followed.prev_yaw.map(|yaw| yaw + over.yaw);
+            followed.air.raised(over.to.y - over.from.y);
+        }
+    }
     let beast = record
         .as_deref()
         .and_then(|record| framed_by_size(&record.0))
@@ -1078,12 +1101,15 @@ fn follow_local_player(
     // A body set down somewhere new is framed where it arrives, whatever
     // height its flight's focus stood at (#1880).
     let set_down = facings.read().last().copied();
-    if set_down.is_some() {
+    if set_down.is_some() || landed {
         followed.air.arrived();
     }
     let mode = flight.map_or(crate::player::FlightMode::Ground, |flight| flight.mode());
     focus.y = followed.air.focus_y(mode, focus.y, time.delta_secs());
     cam.target_focus = focus;
+    if landed {
+        cam.focus = focus;
+    }
 
     if let Some((yaw, pitch)) = set_down.and_then(|set| yaw_behind(set.0).map(|yaw| (yaw, set.1))) {
         // The eyes turn themselves (#1750) - while they look; on the way
@@ -1121,9 +1147,6 @@ fn follow_local_player(
     // (keep `prev_yaw`) and resume accumulating once the nose comes back
     // down; a full loop then contributes its true net yaw instead of a
     // flip.
-    let riding = first_person
-        .as_deref()
-        .is_some_and(FirstPerson::rides_vehicle);
     if (vehicle.is_some() || flying) && !riding {
         let fwd = player_tf.rotation * Vec3::NEG_Z;
         if fwd.y.abs() <= cfg::YAW_FREEZE_FORWARD_Y {
@@ -1365,6 +1388,12 @@ impl AirFocus {
             self.landed_offset = Some(offset);
             now + offset
         }
+    }
+
+    /// The body goes on `by` metres higher than it was, through an opening
+    /// (#2101): what its focus lags, it goes on lagging.
+    fn raised(&mut self, by: f32) {
+        self.damped = self.damped.map(|height| height + by);
     }
 
     /// The body was set down somewhere new (`player::FacingSet`): nothing of
@@ -1980,6 +2009,57 @@ mod tests {
             radius: Some(40.0),
             target_radius: 40.0,
             ..default()
+        }
+    }
+
+    /// #2101: through an opening the camera goes with the body, turned as it
+    /// is, and with all of what it still had to ease - for a car as for a
+    /// person, whose turn it does not follow.
+    #[test]
+    fn through_an_opening_the_camera_goes_with_the_body() {
+        for car in [false, true] {
+            let mut app = follow_app();
+            app.add_message::<crate::crossing::CrossedOver>();
+            let from =
+                Transform::from_xyz(3.0, 1.0, -4.0).with_rotation(Quat::from_rotation_y(0.4));
+            let player = app.world_mut().spawn((from, LocalPlayer)).id();
+            if car {
+                app.world_mut().entity_mut(player).insert(VehicleChassis);
+            }
+            app.world_mut().spawn(astray());
+            app.update();
+            app.update();
+            let was = orbit(&mut app);
+            let over = crate::crossing::CrossedOver {
+                from: from.translation,
+                to: Vec3::new(200.0, 30.0, 8.0),
+                yaw: 1.3,
+                landed: false,
+            };
+            *app.world_mut().get_mut::<Transform>(player).unwrap() =
+                Transform::from_translation(over.to)
+                    .with_rotation(Quat::from_rotation_y(0.4 + 1.3));
+            app.world_mut().write_message(over);
+            app.update();
+            let is = orbit(&mut app);
+            assert!(
+                (is.target_yaw - was.target_yaw - 1.3).abs() < 1e-4,
+                "car {car}"
+            );
+            assert!((is.yaw.unwrap() - was.yaw.unwrap() - 1.3).abs() < 1e-4);
+            assert!(is.focus.distance(over.carry(was.focus)) < 1e-3);
+            assert_eq!(is.target_focus, over.to);
+            // Out of a journey it stands on the body at once.
+            app.world_mut().write_message(crate::crossing::CrossedOver {
+                yaw: 0.0,
+                landed: true,
+                ..over
+            });
+            app.update();
+            assert_eq!(orbit(&mut app).focus, over.to);
+            // And that was all of it.
+            app.update();
+            assert!((orbit(&mut app).target_yaw - is.target_yaw).abs() < 1e-5);
         }
     }
 

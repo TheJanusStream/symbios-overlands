@@ -268,7 +268,11 @@ const LISTED: &[(Shelf, &str, &[&str])] = &[
             "longship",
         ],
     ),
-    (Shelf::Vehicles, "To travel", &["my_teleporter"]),
+    (
+        Shelf::Vehicles,
+        "To travel",
+        &["my_teleporter", "airlock_cabin"],
+    ),
 ];
 
 /// Every heading a rule gives rather than a list, after [`LISTED`]'s in the

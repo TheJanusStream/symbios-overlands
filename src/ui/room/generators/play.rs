@@ -595,7 +595,7 @@ pub(super) fn draw_play_report(ui: &mut egui::Ui, heading: &str, ready: &str, re
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::detail::draw_detail_panel;
     use super::super::{GenNodeId, GeneratorTreeSource, RoomTreeSource, TreeSelection};
     use super::*;
@@ -605,15 +605,15 @@ mod tests {
     use egui::accesskit::{Action, ActionData, ActionRequest, NodeId, Role, TreeId};
 
     /// What one pass of the node panel drew and did.
-    struct Pass {
+    pub(in crate::ui::room::generators) struct Pass {
         /// Every control and text, `(id, role, label or value)`.
-        nodes: Vec<(NodeId, Role, String)>,
-        dirty: bool,
-        label: Option<String>,
+        pub(in crate::ui::room::generators) nodes: Vec<(NodeId, Role, String)>,
+        pub(in crate::ui::room::generators) dirty: bool,
+        pub(in crate::ui::room::generators) label: Option<String>,
     }
 
     impl Pass {
-        fn find(&self, role: Role, label: &str) -> NodeId {
+        pub(in crate::ui::room::generators) fn find(&self, role: Role, label: &str) -> NodeId {
             self.nodes
                 .iter()
                 .find(|(_, r, l)| *r == role && l == label)
@@ -621,7 +621,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("no {role:?} {label:?} in {:#?}", self.nodes))
         }
 
-        fn has_text(&self, text: &str) -> bool {
+        pub(in crate::ui::room::generators) fn has_text(&self, text: &str) -> bool {
             self.nodes.iter().any(|(_, _, l)| l.contains(text))
         }
 
@@ -647,7 +647,7 @@ mod tests {
         }
     }
 
-    fn context() -> egui::Context {
+    pub(in crate::ui::room::generators) fn context() -> egui::Context {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         ctx
@@ -655,7 +655,7 @@ mod tests {
 
     /// Two passes, the second opening the section `title` (collapsed until
     /// opened, #1632), and a third drawing it open.
-    fn opened(
+    pub(in crate::ui::room::generators) fn opened(
         ctx: &egui::Context,
         source: &mut dyn GeneratorTreeSource,
         selection: &mut TreeSelection,
@@ -668,7 +668,7 @@ mod tests {
         pass(ctx, source, selection, Vec::new())
     }
 
-    fn pass(
+    pub(in crate::ui::room::generators) fn pass(
         ctx: &egui::Context,
         source: &mut dyn GeneratorTreeSource,
         selection: &mut TreeSelection,
@@ -741,7 +741,7 @@ mod tests {
         }
     }
 
-    fn click(id: NodeId) -> Vec<egui::Event> {
+    pub(in crate::ui::room::generators) fn click(id: NodeId) -> Vec<egui::Event> {
         vec![egui::Event::AccessKitActionRequest(ActionRequest {
             action: Action::Click,
             target_tree: TreeId::ROOT,
@@ -762,7 +762,7 @@ mod tests {
     /// The zone's section, as the kind picker names the kind (#1267).
     const ZONE_SETTINGS: &str = "Course zone settings";
 
-    fn select(root: &str) -> TreeSelection {
+    pub(in crate::ui::room::generators) fn select(root: &str) -> TreeSelection {
         TreeSelection {
             root: Some(root.to_owned()),
             path: Some(Vec::new()),

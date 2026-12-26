@@ -2454,6 +2454,141 @@ mod tests {
         }
     }
 
+    /// A half (#2101) stands where the world draws its node: in a house
+    /// placed twice, the second one turned, scaled and tilted. The first
+    /// placed counts for whoever comes; the second leads out all the same; a
+    /// copy strewn by a grid leads out and is never arrived at. What shuts an
+    /// opening is a wall where the opening is drawn.
+    #[test]
+    fn halves_stand_where_the_world_draws_them() {
+        use crate::crossing::Opening;
+        use crate::crossing::door::{self, Gate, Pane, Verdict, Why};
+        const HERE: &str = "did:plc:here";
+        let half = |name: &str, to: &str| {
+            serde_json::json!({
+                "$type": "network.symbios.gen.portal", "target_did": HERE,
+                "target_pos": [0, 0, 0], "name": name, "to": to,
+                "transform": {"translation": [0, 10000, 30000]}
+            })
+        };
+        let tree = |json| serde_json::from_value::<Generator>(json).expect("wire JSON");
+        let mut record = test_record(0);
+        record.generators.insert(
+            "house".into(),
+            tree(serde_json::json!({
+                "$type": "network.symbios.gen.cuboid", "size": [1000, 1000, 1000],
+                "solid": false, "children": [half("burrow", "door")]
+            })),
+        );
+        for (name, to) in [("door", "burrow"), ("lone", "nobody"), ("strewn", "door")] {
+            record.generators.insert(name.into(), tree(half(name, to)));
+        }
+        let lean = Quat::from_rotation_y(0.5 * std::f32::consts::PI) * Quat::from_rotation_x(0.2);
+        let place = |name: &str, at: [f32; 3], turn: Quat, size: f32| Placement::Absolute {
+            generator_ref: name.into(),
+            transform: TransformData {
+                translation: Fp3(at),
+                rotation: Fp4(turn.to_array()),
+                ..Default::default()
+            },
+            snap_to_terrain: false,
+            avoid_water: false,
+            avoid_water_clearance: Fp(0.0),
+            seed: None,
+            params: Default::default(),
+            size: crate::pds::PlacementSize(size),
+        };
+        record.placements = vec![
+            place("house", [0.0; 3], Quat::IDENTITY, 1.0),
+            place("house", [40.0, 0.0, 0.0], lean, 2.0),
+            place("door", [80.0, 0.0, 0.0], Quat::IDENTITY, 1.0),
+            place("lone", [120.0, 0.0, 0.0], lean, 1.0),
+            Placement::Grid {
+                generator_ref: "strewn".into(),
+                transform: TransformData {
+                    translation: Fp3([160.0, 0.0, 0.0]),
+                    ..Default::default()
+                },
+                counts: [2, 1, 1],
+                gaps: Fp3([6.0, 6.0, 6.0]),
+                snap_to_terrain: false,
+                random_yaw: false,
+            },
+        ];
+        let mut app = compile_app_with_physics(record);
+        app.insert_resource(CurrentRoomDid(HERE.into()));
+        door::register(&mut app);
+        settle(&mut app);
+        for _ in 0..6 {
+            app.update();
+        }
+
+        let stands: Vec<(Entity, Opening, Gate, GlobalTransform)> = app
+            .world_mut()
+            .query::<(Entity, &Opening, &Gate, &GlobalTransform)>()
+            .iter(app.world())
+            .map(|(entity, opening, gate, at)| (entity, opening.clone(), *gate, *at))
+            .collect();
+        assert_eq!(stands.len(), 6, "{stands:?}");
+        let of = |placement: usize| {
+            stands
+                .iter()
+                .find(|(_, opening, ..)| opening.key.0 == placement)
+                .expect("it stands")
+        };
+        let (first, second, door) = (of(0), of(1), of(2));
+        assert_eq!(first.1.key.1, vec![0], "the way down its tree");
+        assert_eq!(door.2.verdict, Verdict::Open);
+        assert_eq!(door.2.far, Some(first.0), "the first placed counts");
+        assert_eq!((first.2.far, second.2.far), (Some(door.0), Some(door.0)));
+        let drawn = Vec3::new(40.0, 0.0, 0.0) + lean * (Vec3::new(0.0, 1.0, 3.0) * 2.0);
+        let frame = crate::crossing::frame::Frame::of(&second.3, second.1.size).expect("a frame");
+        assert!(frame.floor.distance(drawn) < 1e-3, "{frame:?} {drawn}");
+        assert!(
+            (frame.size.x - 6.0).abs() < 1e-3,
+            "twice as wide: {frame:?}"
+        );
+        for (_, opening, gate, _) in &stands {
+            if opening.key.0 == 4 {
+                assert!(!opening.arrives, "a strewn copy is not arrived at");
+                assert_eq!(gate.verdict, Verdict::Shut(Why::LeadsElsewhere));
+            }
+        }
+
+        // The record alone says the same of where they stand, for whoever asks
+        // from another region.
+        for placed in crate::pds::halves_of(&app.world().resource::<LiveRoomRecord>().0) {
+            let drawn = of(placed.placement).3.translation();
+            assert!(
+                drawn.distance(Vec3::from(placed.at)) < 1e-3,
+                "{placed:?} {drawn}"
+            );
+        }
+
+        let lone = of(3);
+        assert_eq!(lone.2.verdict, Verdict::Shut(Why::NobodyThere));
+        let wall: Vec<(Vec3, Vec3)> = app
+            .world_mut()
+            .query_filtered::<(
+                &Position,
+                &GlobalTransform,
+                &ChildOf,
+                &avian3d::prelude::ColliderOf,
+            ), (With<Pane>, Without<avian3d::prelude::Sensor>)>()
+            .iter(app.world())
+            .filter(|(_, _, parent, _)| parent.parent() == lone.0)
+            .map(|(at, drawn, ..)| (at.0, drawn.translation()))
+            .collect();
+        let middle = lone.3.transform_point(Vec3::Y * 1.5);
+        assert_eq!(
+            wall.len(),
+            1,
+            "one pane, solid, of a body that stands still"
+        );
+        assert!(wall[0].0.distance(middle) < 1e-3, "{wall:?} {middle}");
+        assert!(wall[0].1.distance(middle) < 1e-3, "{wall:?} {middle}");
+    }
+
     /// #1604: a part that turns carries its spinner, and neither it nor
     /// anything below it is solid - a primitive or a grammar's walls - while
     /// the root that does not turn keeps its collider. Every spinner of one

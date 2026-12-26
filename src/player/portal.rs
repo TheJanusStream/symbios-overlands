@@ -179,7 +179,8 @@ pub(super) fn handle_portal_interaction(
         ),
         With<LocalPlayer>,
     >,
-    portals: Query<&PortalMarker>,
+    // Not an opening's (#2101): that is walked through, not touched.
+    portals: Query<&PortalMarker, Without<crate::crossing::Opening>>,
     current_room: Option<Res<CurrentRoomDid>>,
     traveling: Option<Res<TravelingTo>>,
     held: Res<super::AttentionHeld>,
@@ -325,9 +326,15 @@ pub(crate) fn begin_portal_travel(
         let now = world
             .get_resource::<Time<Real>>()
             .map_or(now, |clock| clock.elapsed_secs_f64());
+        // Through an opening one goes on its far owner's yes (#2101), which
+        // keeps no longer than their yes to guests.
+        let on_a_yes = guest
+            || world
+                .get_resource::<crate::crossing::journey::Passage>()
+                .is_some_and(|passage| passage.needs_a_yes(&target_did));
         let entry = world
             .get_resource_mut::<NextRegion>()
-            .and_then(|mut next| next.enter(&target_did, guest, now));
+            .and_then(|mut next| next.enter(&target_did, on_a_yes, now));
         let (task, made) = match entry {
             Some(Entry { outcome, made }) => (
                 match outcome {
@@ -418,10 +425,12 @@ pub(super) fn poll_portal_travel_tasks(
     // (#1967), who reconnects to nothing.
     // And whether a rebuild of the world being left is under way (#1976),
     // which a journey ending where it began must go on holding for.
-    (relay_host, guest, compiled): (
+    // And what went in at an opening (#2101), which the far half may refuse.
+    (relay_host, guest, compiled, passage): (
         Option<Res<crate::state::RelayHost>>,
         Option<Res<crate::guest::GuestVisit>>,
         Option<Res<crate::world_builder::WorldCompiled>>,
+        Option<Res<crate::crossing::journey::Passage>>,
     ),
     peers: Query<Entity, With<RemotePeer>>,
     mut players: Query<
@@ -511,6 +520,34 @@ pub(super) fn poll_portal_travel_tasks(
                 continue;
             }
         };
+        // Through an opening the far half has the last word, in the record this
+        // journey brings (#2101): it may have been shut, renamed or taken away
+        // since it was asked. Nothing is swapped then.
+        let far_word = passage
+            .as_deref()
+            .filter(|passage| passage.target_did == travel_data.target_did)
+            .and_then(|passage| match &result {
+                Ok(record) => passage.refused(record.as_ref()),
+                Err(FetchError::Decode(_)) => passage.refused(None),
+                // Out of reach: said below, as for any door.
+                Err(_) => None,
+            });
+        if let Some(why) = far_word {
+            session_log.warn(
+                elapsed,
+                EventPayload::PortalTravelFailed {
+                    target_did: travel_data.target_did.clone(),
+                    reason: format!("the far opening: {why:?}"),
+                },
+            );
+            toasts.info(why.words(), elapsed);
+            end_journey_unarrived(
+                &mut commands,
+                compiled.is_some(),
+                current_did.as_deref().map(|room| room.0.as_str()),
+            );
+            continue;
+        }
         // A guest's travel got this far only past the opt-out check, which
         // read the owner's labels and found them open: a photo there asks no
         // second time (#1973).
@@ -597,12 +634,17 @@ pub(super) fn poll_portal_travel_tasks(
                 // this - "the portal did nothing" (#842).
                 toasts.error(
                     format!(
-                        "Couldn't reach {}'s world - walk into the portal again to retry.",
+                        "Couldn't reach {}'s world - walk {} again to retry.",
                         crate::network::presence::travel_label(
                             &profile_cache,
                             &travel_data.target_did,
                             travel_data.target_label.as_deref(),
-                        )
+                        ),
+                        if passage.is_some() {
+                            "through the opening"
+                        } else {
+                            "into the portal"
+                        }
                     ),
                     elapsed,
                 );
@@ -861,6 +903,8 @@ pub(super) fn release_travel_on_arrival(
     >,
     // A world built again where the player stands (#1976).
     mut rebuild: crate::world_builder::media_rebuild::RebuildGate,
+    // What went in at an opening (#2101) comes out of one.
+    passage: Option<ResMut<crate::crossing::journey::Passage>>,
     under_way: UnderWay,
     mut idle_since: Local<Option<f64>>,
 ) {
@@ -897,6 +941,9 @@ pub(super) fn release_travel_on_arrival(
         return;
     };
     *idle_since = None;
+    if passage.is_some_and(|mut passage| passage.lands(&traveling.target_did)) {
+        return;
+    }
     if let Ok((mut pos, mut lin, mut ang, lift, (throttle, flight), rot)) = players.single_mut() {
         // An arrival at the destination's landing - no baked target - comes
         // ashore on Berlin's ground, as a spawn there does (#1589): the
@@ -1465,6 +1512,59 @@ mod tests {
             made: None,
         });
         world
+    }
+
+    /// **Nobody comes in at a half whose owner has not said yes** (#2101), asked
+    /// of the very record the journey brings: a far half that leads elsewhere,
+    /// is shut or is gone ends the journey with nothing swapped; one that leads
+    /// back swaps the worlds as every journey does.
+    #[test]
+    fn the_far_half_has_the_last_word_before_anything_is_swapped() {
+        use crate::pds::{Generator, GeneratorKind, Half};
+        let theirs = |half: Option<Half>| {
+            let mut record = RoomRecord::default_for_did("did:plc:bob");
+            if let Some(half) = half {
+                record.generators.insert(
+                    "arch".into(),
+                    Generator::from_kind(GeneratorKind::Portal {
+                        target_did: "did:plc:alice".into(),
+                        target_pos: crate::pds::Fp3([0.0; 3]),
+                        half,
+                    }),
+                );
+                record
+                    .placements
+                    .push(crate::play::roster::tests::absolute("arch"));
+            }
+            record
+        };
+        let half = |to: &str, shut: bool| Half {
+            name: "cellar".into(),
+            to: to.into(),
+            shut,
+            ..Default::default()
+        };
+        for (what, far, comes_in) in [
+            ("leads back", Some(half("door", false)), true),
+            ("leads elsewhere", Some(half("roof", false)), false),
+            ("shut", Some(half("door", true)), false),
+            ("gone", None, false),
+        ] {
+            let mut world = travel_world(Ok(Ok(Some(theirs(far)))), false);
+            world.insert_resource(crate::crossing::journey::Passage::under_way(
+                "did:plc:alice",
+                "door",
+                "did:plc:bob",
+                "cellar",
+            ));
+            world
+                .run_system_cached(poll_portal_travel_tasks)
+                .expect("the poll runs");
+            let now_in = &world.resource::<CurrentRoomDid>().0;
+            assert_eq!(now_in == "did:plc:bob", comes_in, "{what}");
+            assert_eq!(world.contains_resource::<TravelingTo>(), comes_in, "{what}");
+            assert_eq!(toasts_of(&world).len(), usize::from(!comes_in), "{what}");
+        }
     }
 
     /// **A guest's refused travel changes nothing but ends the travel**

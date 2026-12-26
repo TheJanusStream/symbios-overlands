@@ -558,6 +558,13 @@ mod sweep {
         ),
         ("src/ui/save_question.rs", "spawn_room_publish_task(", 1),
         ("src/ui/travel.rs", "GuardedAction::PortalTravel", 1),
+        // Through an opening (#2101): the journey of whoever walked into one,
+        // which no control starts, as a portal's; and the way out it names for
+        // the kept draft. The card in front of it - Save, and Go without
+        // saving - is no window the agent reads or works: its own way is
+        // `agent save` or `agent travel --discard`.
+        ("src/ui/openings.rs", "GuardedAction::PortalTravel", 1),
+        ("src/ui/openings.rs", "begin_portal_travel(", 1),
         // The photo card (#1973, #1974): photo mode starts only from the
         // toolbar's chip menus, which the agent never works, and its preview
         // window ("Photo") is off the readable list, so neither is read or

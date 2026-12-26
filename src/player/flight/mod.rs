@@ -523,6 +523,12 @@ pub(crate) fn heading_of(rotation: Quat) -> f32 {
 }
 
 impl Flight {
+    /// The body was turned by `yaw` without flying the turn (#2101): it goes on
+    /// the way it now faces.
+    pub(crate) fn turn_by(&mut self, yaw: f32) {
+        self.heading += yaw;
+    }
+
     /// What it is doing.
     pub fn mode(&self) -> FlightMode {
         self.mode

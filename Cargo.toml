@@ -176,6 +176,10 @@ avian3d = { version = "0.8", default-features = false, features = [
     "parallel",
     "collider-from-mesh",
 ] }
+# Avian's own drawing of a body between two steps, named here for the start it
+# eases from: a body that goes through an opening takes it along (#2101). The
+# crate avian brings, so nothing more is built.
+bevy_transform_interpolation = "0.6"
 fast-surface-nets = "0.2"
 ndshape = "0.3"
 serde = { version = "1.0", features = ["derive"] }
