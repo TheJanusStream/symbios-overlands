@@ -71,6 +71,9 @@ pub enum EventKind {
         /// and how it landed, how far the body tipped.
         #[serde(skip_serializing_if = "Option::is_none")]
         report: Option<DriveReport>,
+        /// Through an opening only (#2113): why the agent did not get there.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
     },
     /// A follow has closed no distance on its player for a while: something
     /// is in the way. It keeps trying until it is halted; this is said once
@@ -249,8 +252,12 @@ pub enum MoveOutcome {
     /// Travel, or leaving the world, cut it short.
     Interrupted,
     /// The body went through an opening (#2101) and came out elsewhere in this
-    /// same world: its point, or the way it was turning to, lies behind it.
+    /// same world: its point, or the way it was turning to, lies behind it. A
+    /// `through` ends so in another world as well (#2113).
     WentThrough,
+    /// A `through` that found the opening takes nobody in (#2113): `why` says
+    /// what it was.
+    TurnedAway,
     /// Every segment of a `drive` was held for its time (#1527).
     Driven,
     /// The agent's body changed under it (#1851) - a `wear`, a locomotion

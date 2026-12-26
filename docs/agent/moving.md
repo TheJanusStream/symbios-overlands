@@ -105,6 +105,9 @@ too.
   `stuck` against a fence twice; one leg per bend of the street, waypoints on
   its centre line, went through in seven `arrived`. Keep a list of a world's
   lanes as waypoints (the builder scripts have them) and walk them.
+- **Through an opening is `through NAME --wait`** (#2113), for every body but
+  an airplane: how it goes and how it ends,
+  [crossings.md](crossings.md#how-an-agent-goes-through).
 - **Keep clear of portals, openings and gateways** (`status.nearby[]` with
   kind `portal`, `opening` or `gateway`): they lead to other worlds. The landing point sits
   4.5 m in front of the world's social gateway, and walking at a gateway's
@@ -122,6 +125,16 @@ too.
   it, tilted steeply, and `arrived` said nothing of it (live session 24).
   Read `near.py` at the point first and keep a body's width clear of
   walls and fences.
+- **`walk-to X Z --low` keeps a flying body on the floor** (#2113), for
+  indoors: without it a flight climbs 20 m and over what is in its way, and
+  under a slanting roof or a wall that leans in it ends `stuck` up there. Low
+  it goes 0.3 m over the floor at up to 3 m/s, up and down ramps and over
+  what a person walks up (0.45 m), under a lintel, and lands within half a
+  metre of its point. A wall, a crate or a gate narrower than its box stops
+  it: `stuck`, down on the floor before it. Straight lines, so it wants the
+  waypoints a walker wants, clear by its whole width - and by its corners
+  where it sets off, as it swings round on the spot first. An airplane
+  cannot; for everybody else the flag changes nothing.
 - **A flying walk-to over water stops on the water**, and where the bottom,
   a shore or a ledge is close under it, about half a metre clear of that
   (#2026; before, it dropped onto the shallow bottom and climbed off again

@@ -57,9 +57,9 @@ use super::{TurnPhase, heading_off};
 pub(super) struct Rotor {
     /// What W or S does to its speed along the nose (m/s^2): the cyclic
     /// force over the mass.
-    cyclic_accel: f32,
+    pub(super) cyclic_accel: f32,
     /// The climb and the descent Space and Shift ask for (m/s).
-    vertical_speed: f32,
+    pub(super) vertical_speed: f32,
     /// How fast its speed dies with no key held (1/s): let go, it coasts
     /// speed / damping further.
     linear_damping: f32,
@@ -218,6 +218,11 @@ impl Stillness {
         }
     }
 
+    /// It stands still for a reason: count from now.
+    pub(super) fn wait(&mut self, now: f64) {
+        self.since = now;
+    }
+
     /// Note where the body is now: whether it has got nowhere for as long
     /// as a walk may.
     pub(super) fn nowhere_for_too_long(&mut self, craft: &Craft, now: f64) -> bool {
@@ -246,7 +251,7 @@ pub(super) struct Over {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Flight {
     pub(super) phase: Phase,
-    still: Stillness,
+    pub(super) still: Stillness,
     /// Following: where the player has stood since when.
     player_still: Option<(Vec2, f64)>,
     /// Climbing, or gone up, over something in the way.
@@ -698,9 +703,14 @@ fn approach_speed(distance: f32, rotor: &Rotor) -> f32 {
 /// Space to climb faster, Shift to come down faster, or neither, for a
 /// body going up at `vy` that wants to go up at `want`.
 fn climb_key(vy: f32, want: f32) -> Option<KeyCode> {
-    if vy < want - CLIMB_BAND {
+    climb_key_within(vy, want, CLIMB_BAND)
+}
+
+/// [`climb_key`], the speed let stray by `band`.
+pub(super) fn climb_key_within(vy: f32, want: f32, band: f32) -> Option<KeyCode> {
+    if vy < want - band {
         Some(KeyCode::Space)
-    } else if vy > want + CLIMB_BAND {
+    } else if vy > want + band {
         Some(KeyCode::ShiftLeft)
     } else {
         None
@@ -710,7 +720,7 @@ fn climb_key(vy: f32, want: f32) -> Option<KeyCode> {
 /// The key that turns the nose `off` degrees clockwise and stops it there:
 /// let go early by the turn its spin still has in it, and turned back
 /// against a spin that would carry it past.
-fn yaw_key(off: f32, yaw_rate: f32, rotor: &Rotor) -> Option<KeyCode> {
+pub(super) fn yaw_key(off: f32, yaw_rate: f32, rotor: &Rotor) -> Option<KeyCode> {
     // Clockwise is a turn about -Y, and a spin coasts rate / damping.
     let coasting = (-yaw_rate / rotor.angular_damping.max(0.1)).to_degrees();
     let rest = off - coasting;
@@ -726,20 +736,32 @@ fn yaw_key(off: f32, yaw_rate: f32, rotor: &Rotor) -> Option<KeyCode> {
 /// The keys that bring the body's velocity over the ground to `want`: W or
 /// S for what is short along the nose, E or Q for what is short beside it.
 fn thrust_keys(forward: Vec3, velocity: Vec2, want: Vec2, keys: &mut Vec<KeyCode>) {
+    thrust_keys_within(forward, velocity, want, THRUST_BAND, keys);
+}
+
+/// [`thrust_keys`], the velocity let stray by `band` along the nose and
+/// beside it.
+pub(super) fn thrust_keys_within(
+    forward: Vec3,
+    velocity: Vec2,
+    want: Vec2,
+    band: f32,
+    keys: &mut Vec<KeyCode>,
+) {
     let ahead = flat(forward);
     // The body's right, as `Transform::right` has it: forward x up.
     let right = Vec2::new(-ahead.y, ahead.x);
     let short = want - velocity;
     let along = short.dot(ahead);
     let beside = short.dot(right);
-    if along > THRUST_BAND {
+    if along > band {
         keys.push(KeyCode::KeyW);
-    } else if along < -THRUST_BAND {
+    } else if along < -band {
         keys.push(KeyCode::KeyS);
     }
-    if beside > THRUST_BAND {
+    if beside > band {
         keys.push(KeyCode::KeyE);
-    } else if beside < -THRUST_BAND {
+    } else if beside < -band {
         keys.push(KeyCode::KeyQ);
     }
 }

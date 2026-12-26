@@ -1118,11 +1118,11 @@ large avatar. Look at the size of those you expect.
   its saved record.
 - `status.nearby[]` has kind `opening` for it, and `status.zone` says so
   while you stand in one, with `opening` (its name) and `open`.
-- Go through as anybody does: `walk-to` a point past it. In another world
-  than your own you may have no point past it to name: walk to one 0.5 m
-  behind its middle, against `front`. Out of the other one in this same world
-  the walk ends `went_through`, with where you are now; into another world it
-  ends `interrupted`, as with any travel. A follow goes on after its player.
+- Go through with `A through NAME --wait`
+  ([crossings.md](crossings.md#how-an-agent-goes-through)). A `walk-to` that
+  happens to go through one ends `went_through` in this same world, with where
+  you are now; into another world it ends `interrupted`, as with any travel. A
+  follow goes on after its player.
 - A game may hide an opening (`hide`, `show` in its rules): hidden it is
   nothing at all, no pane, no sign, and nobody goes in, yet the far world is
   made ready while one waits, and people arrive in it all the same. **A space

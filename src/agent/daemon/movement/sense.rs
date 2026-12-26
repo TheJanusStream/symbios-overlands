@@ -17,11 +17,13 @@ use avian3d::prelude::*;
 use bevy::ecs::system::{SystemParam, SystemState};
 use bevy::prelude::*;
 
+use crate::config::agent::LOW_SWEEP_SHARE;
 use crate::state::LocalPlayer;
 use crate::terrain::FinishedHeightMap;
 use crate::water::WaterSurfaces;
 
 use super::flight::{Craft, Terrain};
+use super::low::Rooms;
 
 /// How far down the body looks for what is below it (m): further than any
 /// world's ground falls.
@@ -31,6 +33,22 @@ const LOOK_DOWN_M: f32 = 4000.0;
 /// swept down (0-1): a wall it leans on touches its side, and a footprint
 /// that still touched the wall would find it "under" the body at once.
 pub(super) const FOOTPRINT_SHARE: f32 = 0.9;
+
+/// `collider`, its width and length cut to `share`.
+fn narrowed(collider: &Collider, share: f32) -> Collider {
+    let mut narrow = collider.clone();
+    narrow.set_scale(collider.scale() * Vec3::new(share, 1.0, share), 8);
+    narrow
+}
+
+/// A sweep down: a roof the body is pressed up against is left behind by it,
+/// and is not what is under it.
+fn leaving_what_it_touches() -> ShapeCastConfig {
+    ShapeCastConfig {
+        ignore_origin_penetration: true,
+        ..ShapeCastConfig::from_max_distance(LOOK_DOWN_M)
+    }
+}
 
 /// The agent's body, and the world around it, as the movement reads them.
 /// Its `below` is where the body's underside would be once it came down
@@ -72,23 +90,13 @@ impl Sensing<'_, '_> {
         let ground = if self.resting_on_something(entity) {
             underside
         } else {
-            let mut footprint = collider.clone();
-            footprint.set_scale(
-                collider.scale() * Vec3::new(FOOTPRINT_SHARE, 1.0, FOOTPRINT_SHARE),
-                8,
-            );
-            // A roof it is pressed up against is left behind by a sweep
-            // down, and is not what is under it.
-            let leaving_what_it_touches = ShapeCastConfig {
-                ignore_origin_penetration: true,
-                ..ShapeCastConfig::from_max_distance(LOOK_DOWN_M)
-            };
+            let footprint = narrowed(collider, FOOTPRINT_SHARE);
             match self.spatial.cast_shape(
                 &footprint,
                 position.0,
                 rotation.0,
                 Dir3::NEG_Y,
-                &leaving_what_it_touches,
+                &leaving_what_it_touches(),
                 &self.filter(entity),
             ) {
                 Some(hit) => underside - hit.distance,
@@ -171,6 +179,51 @@ impl Terrain for Sensing<'_, '_> {
             .cast_shape(
                 collider,
                 position.0 + Vec3::Y * lift,
+                rotation.0,
+                direction,
+                &ShapeCastConfig::from_max_distance(reach),
+                &self.filter(entity),
+            )
+            .map_or(reach, |hit| hit.distance)
+    }
+}
+
+impl Rooms for Sensing<'_, '_> {
+    fn floor_at(&self, off: Vec2, from: f32) -> f32 {
+        let Ok((entity, position, rotation, .., collider)) = self.body.single() else {
+            return f32::NEG_INFINITY;
+        };
+        let underside = collider.aabb(position.0, *rotation, 0.0).min.y;
+        let at = position.0 + Vec3::new(off.x, from - underside, off.y);
+        let solid = self
+            .spatial
+            .cast_shape(
+                &narrowed(collider, FOOTPRINT_SHARE),
+                at,
+                rotation.0,
+                Dir3::NEG_Y,
+                &leaving_what_it_touches(),
+                &self.filter(entity),
+            )
+            .map(|hit| from - hit.distance)
+            .or_else(|| self.ground_at(at.xz()))
+            .unwrap_or(f32::NEG_INFINITY);
+        self.water_at(at.with_y(from))
+            .map_or(solid, |water| water.max(solid))
+    }
+
+    fn clear_from(&self, off: Vec2, underside: f32, toward: Vec2, reach: f32) -> f32 {
+        let Ok((entity, position, rotation, .., collider)) = self.body.single() else {
+            return reach;
+        };
+        let Ok(direction) = Dir3::new(Vec3::new(toward.x, 0.0, toward.y)) else {
+            return reach;
+        };
+        let lift = underside - collider.aabb(position.0, *rotation, 0.0).min.y;
+        self.spatial
+            .cast_shape(
+                &narrowed(collider, LOW_SWEEP_SHARE),
+                position.0 + Vec3::new(off.x, lift, off.y),
                 rotation.0,
                 direction,
                 &ShapeCastConfig::from_max_distance(reach),

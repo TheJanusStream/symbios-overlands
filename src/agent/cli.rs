@@ -110,8 +110,14 @@ pub enum Command {
     /// Say something in the room the agent is in.
     Say(SayArgs),
     /// Walk - or drive - in a straight line to a point on the ground; a body
-    /// that flies flies there and lands on it.
+    /// that flies flies there and lands on it, `--low` over the floor and in
+    /// at a gate rather than over what is in its way.
     WalkTo(WalkToArgs),
+    /// Go through an opening of this world, by the name `openings` gives it,
+    /// and stand in the other place: to a place before it, square to it, and
+    /// straight in. A body that flies goes low; a ride (an airlock, a crane) is
+    /// waited for inside.
+    Through(ThroughArgs),
     /// Stop moving. A body that flies comes straight down first, and the
     /// movement ends once it is down.
     Halt(AccountArg),
@@ -913,8 +919,28 @@ pub struct WalkToArgs {
     /// Run rather than walk (hold Shift).
     #[arg(long)]
     pub run: bool,
+    /// A body that flies goes there low (#2113): a hand over the floor, up and
+    /// down ramps and steps, under a lintel, and `stuck` at a wall as a walker
+    /// is. Nothing changes for a body on foot or on wheels.
+    #[arg(long)]
+    pub low: bool,
     /// Wait for the walk to end - arrived, stuck, halted or cut short - and
     /// print how, instead of returning as soon as it starts.
+    #[arg(long)]
+    pub wait: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct ThroughArgs {
+    #[command(flatten)]
+    pub account: AccountArg,
+    /// The opening's name, as `openings` lists it.
+    pub name: String,
+    /// Run rather than walk (hold Shift).
+    #[arg(long)]
+    pub run: bool,
+    /// Wait until the agent stands in the other place - or has not got there,
+    /// with `why` - and print that, instead of returning as soon as it starts.
     #[arg(long)]
     pub wait: bool,
 }

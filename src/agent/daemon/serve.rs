@@ -105,8 +105,13 @@ fn answer(world: &mut World, request: WorldRequest, reply: mpsc::Sender<Response
         WorldRequest::Say(text) => {
             speech::say(world, &text).map_or_else(Response::failure, Response::success)
         }
-        WorldRequest::WalkTo { x, z, run } => movement::walk_to(world, Vec2::new(x, z), run)
-            .map_or_else(Response::failure, Response::success),
+        WorldRequest::WalkTo { x, z, run, low } => {
+            movement::walk_to(world, Vec2::new(x, z), run, low)
+                .map_or_else(Response::failure, Response::success)
+        }
+        WorldRequest::Through { name, run } => {
+            movement::through(world, &name, run).map_or_else(Response::failure, Response::success)
+        }
         WorldRequest::Halt => {
             movement::halt(world).map_or_else(Response::failure, Response::success)
         }

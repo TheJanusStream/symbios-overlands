@@ -16,10 +16,20 @@ pub enum Request {
     Stop,
     /// Say `text` in the room, as the chat window would.
     Say { text: String },
-    /// Walk (or drive) to the point `x`, `z` on the ground, running if `run`.
+    /// Walk (or drive) to the point `x`, `z` on the ground, running if `run`;
+    /// a body that flies goes over the floor there if `low` (#2113).
     WalkTo {
         x: f32,
         z: f32,
+        #[serde(default)]
+        run: bool,
+        #[serde(default)]
+        low: bool,
+    },
+    /// Go through the opening called `name` of the world the agent is in, on
+    /// foot, on wheels or flying low, running if `run` (#2113).
+    Through {
+        name: String,
         #[serde(default)]
         run: bool,
     },
@@ -453,6 +463,11 @@ pub enum WorldRequest {
         x: f32,
         z: f32,
         run: bool,
+        low: bool,
+    },
+    Through {
+        name: String,
+        run: bool,
     },
     Halt,
     Drive(Vec<DriveSegment>),
@@ -677,7 +692,10 @@ impl Request {
             Self::Status => Route::World(WorldRequest::Status),
             Self::Stop => Route::World(WorldRequest::Stop),
             Self::Say { text } => Route::World(WorldRequest::Say(text)),
-            Self::WalkTo { x, z, run } => Route::World(WorldRequest::WalkTo { x, z, run }),
+            Self::WalkTo { x, z, run, low } => {
+                Route::World(WorldRequest::WalkTo { x, z, run, low })
+            }
+            Self::Through { name, run } => Route::World(WorldRequest::Through { name, run }),
             Self::Halt => Route::World(WorldRequest::Halt),
             Self::Drive { segments } => Route::World(WorldRequest::Drive(segments)),
             Self::Travel {

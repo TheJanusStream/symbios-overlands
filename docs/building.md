@@ -1258,7 +1258,9 @@ $A status                            # who, where, with whom (JSON)
 $A events --since 0 --wait 30        # admin chat, arrivals, departures, walks ending
 $A say "hello"
 $A walk-to -104.9 125.7 --wait       # straight line; ends arrived/stuck/halted
+$A walk-to 169 -9.5 --low            # a body that flies: over the floor and in at a gate, not over the wall
 $A walk-to @friend.example.com       # "come here": 3 m short of them (--distance), then face them
+$A through barn --wait               # through an opening by its name (`openings` lists them), whatever body
 $A follow @friend.example.com        # stay about 3 m behind them (--distance, --run, --standing)
 $A face @friend.example.com          # turn to face them - or a point: face X Z
 $A drive W@4 W+D@0.6 W@3 none@2 --wait   # a body on wheels, by the keys; ends with the run's report
@@ -1401,7 +1403,9 @@ ground on the next 45 m of its course, and at least 5 m over whatever stands
 under it; stops short of anything standing in its way at its height - a
 landmark, a tower, a cliff - and climbs over it; stops over the point, and
 comes down on whatever is there: the ground, a roof, or water, which it
-stops on rather than sinks into. It `follow`s by escorting the player 8 m
+stops on rather than sinks into. `walk-to --low` (#2113) goes over the floor
+instead, its underside 0.3 m up and at most 3 m/s, up and down ramps and
+steps up to 0.45 m, and is `stuck` at a wall as a walker is. It `follow`s by escorting the player 8 m
 up, keeping its distance, lands beside them once they have stood still for
 five seconds, and takes off again when they move away; it `face`s by
 turning on the spot at whatever height it is. It never ends a movement in

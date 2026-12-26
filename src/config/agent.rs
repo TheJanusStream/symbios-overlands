@@ -272,6 +272,84 @@ pub const OBSTACLE_SWEEP_M: f32 = 20.0;
 /// the body stops and climbs over it (m).
 pub const OBSTACLE_MARGIN_M: f32 = 4.0;
 
+// --- Flying low (#2113) ---
+//
+// `walk-to --low`: a rotorcraft goes over the floor as a walker does, under
+// a lintel and in at a gate - see `agent::daemon::movement::low`.
+
+/// How far over the floor it holds its underside (m): a hand. A frame's key
+/// moves the height it comes to rest at by up to a metre, so it wavers a few
+/// centimetres either side.
+pub const LOW_HOVER_M: f32 = 0.3;
+/// How fast it goes at most (m/s): twice a person's walk, and it stops
+/// within some two metres.
+pub const LOW_SPEED_M_S: f32 = 3.0;
+/// What it rises over in one go (m): what a person walks up without
+/// stopping. Anything higher is a wall to it.
+pub const LOW_STEP_M: f32 = 0.45;
+/// How far along its way it looks at the floor and for what stands on it
+/// (m), and how far apart.
+pub const LOW_LOOK_M: f32 = 5.0;
+pub const LOW_SAMPLE_M: f32 = 0.5;
+/// How many seconds of its way ahead it is up for already: what a rise of
+/// [`LOW_STEP_M`] takes the slowest climber of the fleet, and a little.
+pub const LOW_AHEAD_SECS: f32 = 0.5;
+/// How near it comes to what it cannot pass (m): as good as touching.
+pub const LOW_GAP_M: f32 = 0.1;
+/// How much narrower than itself it is swept along its way (a share):
+/// brushing a wall beside it is not running into one.
+pub const LOW_SWEEP_SHARE: f32 = 0.96;
+/// Arrived this near its point (m), and this slow (m/s).
+pub const LOW_ARRIVE_M: f32 = 0.5;
+pub const LOW_STOPPED_M_S: f32 = 0.5;
+/// It goes nose first: further off its way than this it swings round on the
+/// spot (degrees), or the corner of a wide body would catch in a gate it
+/// fits. Within [`LOW_NOSE_HOLD_M`] of its point it stops turning.
+pub const LOW_SWING_DEG: f32 = 8.0;
+pub const LOW_NOSE_HOLD_M: f32 = 1.5;
+/// Further under its height than the first of these it waits to be up, or it
+/// would run into the step it rises for; further over it than the second it
+/// waits to be down (m).
+pub const LOW_UNDER_M: f32 = 0.25;
+pub const LOW_OVER_M: f32 = 1.0;
+/// The vertical speed it asks for per metre it is off its height, and the
+/// speed back onto its line per metre it is beside it (1/s); the most of
+/// the latter (m/s).
+pub const LOW_HEIGHT_GAIN: f32 = 2.0;
+pub const LOW_ASIDE_GAIN: f32 = 1.5;
+pub const LOW_ASIDE_M_S: f32 = 1.0;
+/// How far its speed may be off the one it asks for before it presses a
+/// key, up and down and over the ground (m/s): half of what a frame's key
+/// changes, tighter than up in the air, where nothing is near.
+pub const LOW_CLIMB_BAND: f32 = 0.4;
+pub const LOW_THRUST_BAND: f32 = 0.15;
+
+// --- Going through an opening (#2113) ---
+
+/// How far before an opening the agent first goes, from its body's front to
+/// the opening (m): there it is square to it. A body on wheels, which stops
+/// up to [`ARRIVE_WHEELED_M`] off its point, goes that much further off.
+pub const OPENING_BEFORE_M: f32 = 3.0;
+/// How far past the line of an opening it makes for, beside how short of a
+/// point its body may stop (m).
+pub const OPENING_BEYOND_M: f32 = 1.0;
+/// How far out of the far one it goes on (m): nobody comes out into it.
+pub const OPENING_OUT_M: f32 = 2.0;
+/// How far ahead on the line through its middle a walker or a car aims (m).
+pub const LINE_AHEAD_M: f32 = 4.0;
+/// An opening whose floor is further than this over the agent's (m) is up in
+/// the air or on another floor, not up a ramp.
+pub const OPENING_LEVEL_M: f32 = 2.0;
+/// How long the agent stands before one while the other side is asked (s).
+pub const OPENING_ANSWERS_SECS: f64 = 20.0;
+/// How long it stands in one for a ride to begin (s): the airlock's takes
+/// three seconds and lets one out after nine, the crane's waits six at the
+/// top.
+pub const RIDE_BEGINS_SECS: f64 = 30.0;
+/// How long the command asks for the other side's answer before it sends the
+/// agent off without (s).
+pub const OPENING_ASK_WAIT: Duration = Duration::from_secs(10);
+
 // --- Following in a body that flies (#1430, owner 2026-09-24) ---
 
 /// How high a flying body escorts a player it follows: its underside

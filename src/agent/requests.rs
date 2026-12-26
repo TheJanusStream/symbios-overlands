@@ -11,7 +11,7 @@ use super::cli::{
     CatalogueArgs, DetachArgs, DriveArgs, EventsArgs, FaceArgs, FollowArgs, GiftAction, GiftArgs,
     JsonAction, LayArgs, LoadArgs, LookArgs, MoveArgs, OpeningsArgs, PlaceArgs, PlacementsArgs,
     PlayAction, PlayArgs, RecordJsonArgs, RemoveArgs, RenewFireArgs, SaveArgs, ShapeAction,
-    ShapeArgs, ShapeNumberArgs, TravelArgs, UiAction, UiArgs, WalkToArgs,
+    ShapeArgs, ShapeNumberArgs, ThroughArgs, TravelArgs, UiAction, UiArgs, WalkToArgs,
 };
 use super::control::protocol::{
     DriveSegment, LookSpec, Request, Response, SaveAnswer, ShapeNumbers, ShapeRequest, UnsavedEdits,
@@ -85,12 +85,41 @@ pub(super) fn walk_to(args: WalkToArgs) -> Result<ExitCode, String> {
                 x: metres(x)?,
                 z: metres(z)?,
                 run: args.run,
+                low: args.low,
             };
             move_and_wait(account, &request, args.wait)
         }
-        [player] => walk_to_player(account, player, args.distance, args.run),
+        [player] => walk_to_player(account, player, &args),
         _ => Err("walk-to takes a point's x and z, or a player".to_owned()),
     }
+}
+
+/// Go through an opening (#2113). The other side is asked first: a world that
+/// lets nobody in, or an opening there that is too small, is then said before
+/// the agent has taken a step.
+pub(super) fn through(args: ThroughArgs) -> Result<ExitCode, String> {
+    let account = args.account.name.as_deref();
+    let socket = socket_for(account)?;
+    let until = std::time::Instant::now() + config::agent::OPENING_ASK_WAIT;
+    while std::time::Instant::now() < until {
+        let told = control::client::call(&socket, &Request::Openings { of: None })?;
+        let asking = told.result.as_ref().is_some_and(|told| {
+            told["openings"].as_array().is_some_and(|openings| {
+                openings.iter().any(|opening| {
+                    opening["name"] == args.name.as_str() && opening["open"].is_null()
+                })
+            })
+        });
+        if !asking {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    let request = Request::Through {
+        name: args.name,
+        run: args.run,
+    };
+    move_and_wait(account, &request, args.wait)
 }
 
 /// Start a drive (#1527): each `KEYS@SECONDS` segment held in turn; with
@@ -141,9 +170,11 @@ fn metres(raw: &str) -> Result<f32, String> {
 fn walk_to_player(
     account: Option<&str>,
     player: &str,
-    distance: f32,
-    run: bool,
+    args: &WalkToArgs,
 ) -> Result<ExitCode, String> {
+    let WalkToArgs {
+        distance, run, low, ..
+    } = *args;
     let (did, _) = resolve_name(player)?;
     let socket = socket_for(account)?;
     let answered = control::client::call(&socket, &Request::Status)?;
@@ -166,7 +197,7 @@ fn walk_to_player(
     })?;
     let mut answer = serde_json::json!({ "to": { "did": did, "handle": peer["handle"] } });
     if let Some([x, z]) = stand_off(me, them, distance) {
-        let walked = match run_movement(&socket, &Request::WalkTo { x, z, run })? {
+        let walked = match run_movement(&socket, &Request::WalkTo { x, z, run, low })? {
             Ok(walked) => walked,
             Err(refused) => return print_response(&refused),
         };

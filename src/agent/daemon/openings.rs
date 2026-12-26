@@ -2,18 +2,18 @@
 //! leads, whether the other side answers, and where it stands - and what
 //! openings another world has, for joining one to them.
 //!
-//! An agent goes through an opening on foot as anybody does: `walk-to` a
-//! point past it. This command only reads.
+//! The command only reads. `through` (#2113) goes through one of them, and
+//! asks here first whether that can come to anything ([`to_go_through`]).
 
 use bevy::prelude::*;
 use serde_json::{Value, json};
 
 use super::{hundredths, hundredths3};
 use crate::crossing::Opening;
-use crate::crossing::door::{Gate, Verdict, Why, why_not};
-use crate::crossing::frame::Frame;
+use crate::crossing::door::{Gate, Verdict, Why, fits, why_not};
+use crate::crossing::frame::{Frame, Reach};
 use crate::crossing::over_there::OverThere;
-use crate::pds::{PlacedHalf, halves_of};
+use crate::pds::{PlacedHalf, half_named, halves_of};
 use crate::state::{CurrentRoomDid, LiveRoomRecord};
 use avian3d::prelude::ColliderDisabled;
 
@@ -130,6 +130,107 @@ fn here_and_now(world: &mut World, here: &str, there: &OverThere) -> Result<Valu
         })
         .collect();
     Ok(json!({ "world": here, "asking": asking, "openings": openings }))
+}
+
+/// An opening the agent is to go through.
+pub(super) struct ToGoThrough {
+    pub(super) opening: Opening,
+    pub(super) frame: Frame,
+    /// A rule hides it until its ride has begun.
+    pub(super) hidden: bool,
+    pub(super) leads_to: Value,
+}
+
+/// The opening called `name` of the world the agent is in, for `body` to go
+/// through - or why that would come to nothing, as far as is known by now: the
+/// other side may not have answered yet.
+pub(super) fn to_go_through(
+    world: &mut World,
+    name: &str,
+    body: Reach,
+) -> Result<ToGoThrough, String> {
+    const NO_WORLD: &str = "the agent is in no world yet";
+    let here = world
+        .get_resource::<CurrentRoomDid>()
+        .ok_or(NO_WORLD)?
+        .0
+        .clone();
+    let there = world.get_resource::<OverThere>().cloned().ok_or(NO_WORLD)?;
+    let halves = halves_of(&world.get_resource::<LiveRoomRecord>().ok_or(NO_WORLD)?.0);
+    let mut query = world.query::<(&Opening, &Gate, &GlobalTransform, Has<ColliderDisabled>)>();
+    let mut standing: Vec<_> = query.iter(world).collect();
+    standing.sort_by(|(a, ..), (b, ..)| a.key.cmp(&b.key));
+    let Some((opening, gate, at, hidden)) = standing
+        .iter()
+        .find(|(opening, ..)| opening.half.name == name)
+    else {
+        let names: Vec<&str> = standing
+            .iter()
+            .map(|(opening, ..)| opening.half.name.as_str())
+            .filter(|name| !name.is_empty())
+            .collect();
+        return Err(if names.is_empty() {
+            "this world has no openings".to_owned()
+        } else {
+            format!(
+                "no opening here is called {name:?}; there are {}",
+                names.join(", ")
+            )
+        });
+    };
+    let refuse = |why: &str| Err(format!("{name}: {why}"));
+    let half = &opening.half;
+    let Some(frame) = Frame::of(at, opening.size) else {
+        return refuse("it is drawn flat, with no room to go in");
+    };
+    if opening.target_did.is_empty() && half.to.is_empty() {
+        return refuse("it leads nowhere: one only arrives there");
+    }
+    let said = far_word(opening, &here, &halves, &there).flatten();
+    if let Some(why) = said {
+        return refuse(why.words());
+    }
+    if *hidden && !frame.is_space() {
+        return refuse("a rule of this world hides it now, so it leads nowhere");
+    }
+    if !frame.stands() {
+        return refuse("it lies in the ground: walk-to its middle, and fall in");
+    }
+    let far = if opening.target_did == here {
+        half_named(&halves, &half.to).cloned()
+    } else {
+        let known = there.known(&opening.target_did).and_then(Result::ok);
+        known.and_then(|known| half_named(&known, &half.to).cloned())
+    };
+    let sizes: Vec<Vec3> = std::iter::once(frame.size)
+        .chain(far.map(|far| Vec3::from_array(far.size)))
+        .collect();
+    if let Err(why) = fits(body, &sizes) {
+        return refuse(&too_large(why, body, &sizes));
+    }
+    // What only the body before it is told: unsaved work.
+    if let Verdict::Shut(why) = gate.verdict {
+        return refuse(why.words());
+    }
+    Ok(ToGoThrough {
+        opening: (*opening).clone(),
+        frame,
+        hidden: *hidden,
+        leads_to: leads_to(&opening.target_did, &half.to),
+    })
+}
+
+/// By how much a body does not fit through openings of these sizes.
+fn too_large(why: Why, body: Reach, sizes: &[Vec3]) -> String {
+    let least = sizes.iter().copied().fold(Vec3::INFINITY, Vec3::min);
+    let (what, is, room) = match why {
+        Why::TooWide => ("wide", body.side * 2.0, least.x),
+        _ => ("high", body.feet + body.top, least.y),
+    };
+    format!(
+        "the agent's body is {is:.2} m {what} and the way through {room:.2} m: {:.2} m too {what}",
+        is - room
+    )
 }
 
 /// What the two sides say of an opening, whoever stands before it: `None`

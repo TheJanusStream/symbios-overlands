@@ -43,8 +43,8 @@ use control::protocol::Request;
 use lifecycle::{list_accounts, run_daemon, run_login, start_daemon};
 use requests::{
     JsonRecord, ask, catalogue, detach, drive, face, follow, gift, lay, load, look, move_placement,
-    openings, place, placements, play, record_json, remove, renew_fire, save, shape, travel, ui,
-    walk_to, watch_events,
+    openings, place, placements, play, record_json, remove, renew_fire, save, shape, through,
+    travel, ui, walk_to, watch_events,
 };
 
 /// Run the agent command line, returning the process's exit code.
@@ -70,6 +70,7 @@ fn execute(command: Command) -> Result<ExitCode, String> {
             Request::Say { text: args.text },
         ),
         Command::WalkTo(args) => walk_to(args),
+        Command::Through(args) => through(args),
         Command::Halt(account) => ask(account.name.as_deref(), Request::Halt),
         Command::Drive(args) => drive(args),
         Command::Travel(args) => travel(args),

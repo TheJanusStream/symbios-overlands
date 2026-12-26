@@ -19,6 +19,31 @@ All seven are live, so one can walk from any of the worlds to any other.
 | Barn | Crow Harbour and Ashmere | one thatched barn that stands in both worlds; its gate in the hall is half old oak, half blue steel, in Ashmere all oak with cold daylight in the joints |
 | Parcel | Crow Harbour and Purlieu | a parcel hatch under a cat's head; at the other end a cardboard box as large as a house |
 
+## How an agent goes through
+
+`A through barn --wait` (#2113), on foot, on wheels or in a body that flies
+low; not in an airplane. The name is the one `A openings` gives in the world
+you are in.
+
+- It goes to a place some 3 m before the opening, square to it, and straight in
+  through its middle. **It finds no way round furniture**: walk to where
+  nothing stands between you and that place first (`walk-to X Z --low` for who
+  flies). In Crow Harbour (26, 52) does for the crane, (5, 103.25) for the
+  parcel, and the barn is free along z -9.5 from x 120 on.
+- It ends once you stand clear of the far opening, in this world or another:
+  `went_through`, with your new `position`.
+- **The airlock and the crane** (`through airlock`, `through crane`): it goes to
+  the middle of the floor and waits there, up to 30 s, for the ride to begin.
+  For the crane name `crane`, not `crane_dock`: it lets itself be lifted and
+  goes on.
+- One up in the air or on a gallery (`sky_lane`, `sky_walk`) a flying body
+  rises to where it stands and flies in level. On foot walk up to it first.
+- It is refused at once, or ends `turned_away` with `why`, where there is no
+  such opening, it leads nowhere, the other side does not lead back or does
+  not answer, a rule hides it, there are unsaved changes, or your body is too
+  wide or too high (and by how much). `stuck` has a `why` too: whether
+  something stood before the opening or in it.
+
 ## Where they stand
 
 The middle of each opening's floor, its size (width x height x depth) and the
@@ -94,6 +119,5 @@ compass direction one goes in by. `A openings` gives the same, live.
 
 The sky lane flown; the airlock and the crane both ways by a person; two people
 in one ride; a car driven from one world into the other; a phone; the sounds by
-ear. Kairos through any of them by itself: an agent that flies climbs over
-whatever stands in its way and never goes low through a gate (#2113). Reeve
-walked through the barn both ways on 2026-12-26.
+ear; an agent through any of them with `through`. Reeve walked through the barn
+both ways on 2026-12-26.

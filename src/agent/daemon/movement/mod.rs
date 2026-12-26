@@ -18,7 +18,9 @@
 //! the agent's to choose. A body that flies - a rotorcraft, which is what an
 //! airship is - climbs over what is in the way instead, and lands on its
 //! point ([`flight`]); an airplane comes down a straight final onto it
-//! ([`wing`]).
+//! ([`wing`]). Asked to, a rotorcraft goes there low instead, over the floor as
+//! a walker does ([`low`], #2113). Whatever its body, the agent goes through an
+//! opening by its name ([`mod@through`]).
 //!
 //! A follow is a walk whose point moves: every frame it aims at where the
 //! player it follows is drawn, stands once it is within its distance, and
@@ -52,7 +54,9 @@
 mod flight;
 mod ground;
 mod keys;
+mod low;
 mod sense;
+mod through;
 mod wing;
 
 use bevy::prelude::*;
@@ -63,7 +67,7 @@ use serde_json::{Value, json};
 use crate::camera::WorldCamera;
 use crate::config::agent::{
     CAMERA_CAUGHT_UP_DEG, FACE_SETTLE_SECS, FACE_TOLERANCE_DEG, FOLLOW_RUN_BEYOND_M,
-    PROGRESS_STEP_M, PROGRESS_TURN_DEG, STUCK_AFTER_SECS, WHEELED_STOPPED_MS,
+    PROGRESS_STEP_M, PROGRESS_TURN_DEG, STUCK_AFTER_SECS, SURFACE_M, WHEELED_STOPPED_MS,
 };
 use crate::network::PeerResolve;
 use crate::pds::LocomotionConfig;
@@ -78,6 +82,7 @@ use super::{hundredths, hundredths3};
 
 pub(super) use ground::camera_yaw_facing;
 pub(super) use sense::height;
+pub(super) use through::through;
 
 use flight::{Craft, Flight, Flown, Rotor, Turned};
 use ground::{Ground, Stopping, brake, follow_blocked, follow_moves, nearest_turn};
@@ -193,6 +198,12 @@ struct Goal {
     flight: Option<Flight>,
     /// An airplane's, from the frame it first flies.
     sortie: Option<Sortie>,
+    /// A rotorcraft goes low (#2113). Every other body goes as it does.
+    low: Option<low::Low>,
+    /// It goes through an opening, by one point after another (#2113).
+    through: Option<Box<through::Through>>,
+    /// Why it ended as it did, where its outcome does not say.
+    why: Option<String>,
     /// The fastest a beast lying along its capsule turns (rad/s, #1820),
     /// from its record: it is turned by the physics, its ends no faster
     /// than the walk lets them sweep, so a turn takes it the time the angle
@@ -252,12 +263,25 @@ fn heading_off(forward: Vec3, toward: Vec2) -> f32 {
     toward.dot(right).atan2(toward.dot(ahead)).to_degrees()
 }
 
-/// Start walking to `target` (x, z), replacing any movement under way.
-pub(super) fn walk_to(world: &mut World, target: Vec2, run: bool) -> Result<Value, String> {
+/// Start walking to `target` (x, z), replacing any movement under way. A
+/// rotorcraft flies there, over what is in its way - or, `low`, goes over the
+/// floor as a walker does (#2113).
+pub(super) fn walk_to(
+    world: &mut World,
+    target: Vec2,
+    run: bool,
+    low: bool,
+) -> Result<Value, String> {
     if !target.is_finite() {
         return Err("the point must be two finite numbers".to_owned());
     }
+    if low {
+        refuse_low_wings(world)?;
+    }
     let (started, position) = begin(world, Aim::Point(target), run)?;
+    if low && let Some(goal) = world.resource_mut::<Movement>().goal.as_mut() {
+        goal.low = Some(low::Low::to_land());
+    }
     let distance = position.xz().distance(target);
     Ok(json!({
         "goal_id": started.id,
@@ -265,6 +289,18 @@ pub(super) fn walk_to(world: &mut World, target: Vec2, run: bool) -> Result<Valu
         "distance_m": hundredths(distance),
         "events_seq": started.events_seq,
     }))
+}
+
+/// An airplane cannot go low: it does not hover, and flies no slower than a
+/// car on a road.
+fn refuse_low_wings(world: &World) -> Result<(), String> {
+    match world.get_resource::<LiveAvatarRecord>() {
+        Some(live) if matches!(live.0.locomotion, LocomotionConfig::Airplane(_)) => Err(
+            "an airplane cannot go low, over the floor and in at a gate: it cannot hover (#2113)"
+                .to_owned(),
+        ),
+        _ => Ok(()),
+    }
 }
 
 /// Start following the player `did`, `keep` metres behind, replacing any
@@ -523,6 +559,9 @@ fn begin(world: &mut World, aim: Aim, run: bool) -> Result<(Started, Vec3), Stri
         stopping,
         flight: None,
         sortie: None,
+        low: None,
+        through: None,
+        why: None,
         sweep,
     });
     if let Some(old) = replaced {
@@ -554,7 +593,7 @@ fn halt_goal(world: &mut World) -> Result<Value, String> {
         let now = world.resource::<Time<Real>>().elapsed_secs_f64();
         let craft = sense::craft(world);
         let coming_down = matches!(goal.aim, Aim::Down { .. });
-        if coming_down || craft.is_some_and(|craft| !grounded(goal.drive, &craft)) {
+        if coming_down || craft.is_some_and(|craft| !is_down(&goal, &craft)) {
             if let (Some(craft), false) = (craft, coming_down) {
                 come_down_then(&mut goal, MoveOutcome::Halted, &craft, now);
             }
@@ -573,6 +612,7 @@ fn halt_goal(world: &mut World) -> Result<Value, String> {
 /// where it is, an airplane where it can.
 fn come_down_then(goal: &mut Goal, outcome: MoveOutcome, craft: &Craft, now: f64) {
     let left = distance_left(goal, craft.position);
+    goal.through = None;
     goal.aim = Aim::Down {
         then: outcome,
         left,
@@ -591,6 +631,13 @@ fn grounded(drive: Drive, craft: &Craft) -> bool {
         Drive::Wing(wing) => !wing::airborne(&wing, craft),
         Drive::Rotor(_) | Drive::Ground(_) => craft.down(),
     }
+}
+
+/// Whether the body of `goal` is down, to end where it is. One that goes low
+/// hovers as near the floor as a landing ends, so it is down once it touches.
+fn is_down(goal: &Goal, craft: &Craft) -> bool {
+    let hovers_low = goal.low.is_some() && matches!(goal.drive, Drive::Rotor(_));
+    grounded(goal.drive, craft) && (!hovers_low || craft.height() <= SURFACE_M)
 }
 
 /// What the agent is doing on its feet (or wheels, or rotors), for
@@ -679,6 +726,12 @@ pub(super) fn describe(world: &mut World) -> Value {
     };
     if flying && matches!(goal.aim, Aim::Point(_) | Aim::Peer { .. }) {
         described["phase"] = json!(phase);
+        if goal.low.is_some() {
+            described["low"] = json!(true);
+        }
+    }
+    if let Some(through) = &goal.through {
+        described["through"] = through.describe();
     }
     if let Some(standing) = standing {
         described["standing"] = standing;
@@ -802,6 +855,7 @@ fn ended(
             Aim::Keys(run) => Some(run.report(now)),
             _ => None,
         },
+        why: goal.why.clone(),
     }
 }
 
@@ -865,12 +919,13 @@ pub(super) fn steer(
     velocity: Query<&avian3d::prelude::LinearVelocity, With<LocalPlayer>>,
     // How the body moves now: a wear changes it under a movement (#1851).
     live: Option<Res<LiveAvatarRecord>>,
-    // The body went through an opening and came out elsewhere (#2101).
-    crossed: Option<MessageReader<crate::crossing::CrossedOver>>,
+    // The body went through an opening and came out elsewhere (#2101), and what
+    // a movement through one goes by (#2113).
+    mut crossings: through::Crossings,
 ) {
     // Read whether or not anything is under way: one from before a movement
     // began is not its own.
-    let crossed = crossed.is_some_and(|mut crossed| crossed.read().count() > 0);
+    let crossed = crossings.crossed();
     let Some(goal) = movement.goal.as_mut() else {
         return;
     };
@@ -883,11 +938,20 @@ pub(super) fn steer(
     let changed = live
         .as_deref()
         .and_then(|live| take_up_body(goal, &live.0.locomotion, position, craft.as_ref(), now));
-    let step = if *state.get() != AppState::InGame || traveling.is_some() || body.is_none() {
+    let leaves = traveling.is_some() && goal.through.is_none();
+    let step = if *state.get() != AppState::InGame || leaves || body.is_none() {
         Step::End(MoveOutcome::Interrupted)
     } else if let Some(outcome) = changed {
         Step::End(outcome)
-    } else if crossed && matches!(goal.aim, Aim::Point(_) | Aim::Heading { .. }) {
+    } else if let Some(step) = through::watch(goal, &crossed, &crossings, traveling.as_deref(), now)
+    {
+        step
+    } else if traveling.is_some() {
+        Step::End(MoveOutcome::Interrupted)
+    } else if !crossed.is_empty()
+        && goal.through.is_none()
+        && matches!(goal.aim, Aim::Point(_) | Aim::Heading { .. })
+    {
         // Walked on, it would turn round and go back in: the point was one
         // past the opening it went into. A follow goes on after its player.
         // One in the air comes down where it came out.
@@ -925,8 +989,9 @@ pub(super) fn steer(
             (Drive::Rotor(_) | Drive::Wing(_), ..) => Step::Stand,
         }
     };
+    let step = through::next(goal, step, position, now);
     let controls = match step {
-        Step::EndOnceDown(outcome) if craft.is_some_and(|craft| !grounded(goal.drive, &craft)) => {
+        Step::EndOnceDown(outcome) if craft.is_some_and(|craft| !is_down(goal, &craft)) => {
             if let Some(craft) = craft {
                 come_down_then(goal, outcome, &craft, now);
             }
@@ -1031,6 +1096,10 @@ fn take_up_body(
         (Aim::Keys(_), _) | (Aim::Peer { .. }, Drive::Wing(_)) => {
             return Some(MoveOutcome::BodyChanged);
         }
+        // Nor can one go low.
+        (Aim::Point(_), Drive::Wing(_)) if goal.low.is_some() => {
+            return Some(MoveOutcome::BodyChanged);
+        }
         (Aim::Point(target), _) => {
             goal.best_distance = position.xz().distance(*target);
             goal.set_out = goal.best_distance;
@@ -1107,6 +1176,7 @@ fn steer_ground(
         best_off,
         stopping,
         sweep,
+        through,
         ..
     } = goal;
     // A driven body that lets go rolls on (#1536): a walk-to used to say it
@@ -1137,7 +1207,10 @@ fn steer_ground(
             } else if wheeled && rolling > stopping.approach_speed(distance - arrive_within * 0.5) {
                 Step::Drive(brake(forward, velocity))
             } else {
-                Step::Drive(ground.toward(position, forward, *target, *run && !swims))
+                let to = through
+                    .as_ref()
+                    .map_or(*target, |way| way.carrot(position, *target));
+                Step::Drive(ground.toward(position, forward, to, *run && !swims))
             }
         }
         Aim::Peer {
@@ -1252,11 +1325,18 @@ fn steer_flight(
     sink: &EventSink,
 ) -> Step {
     let Goal {
-        id, aim, flight, ..
+        id,
+        aim,
+        flight,
+        low,
+        ..
     } = goal;
     let flight = flight.get_or_insert_with(|| Flight::new(craft, now));
     match aim {
-        Aim::Point(target) => match flight::fly_to(rotor, flight, craft, sensing, *target, now) {
+        Aim::Point(target) => match match low {
+            Some(low) => low::fly_low(rotor, flight, craft, sensing, low, *target, now),
+            None => flight::fly_to(rotor, flight, craft, sensing, *target, now),
+        } {
             Flown::Hold(keys) => Step::Drive(Controls::keys(keys)),
             Flown::Landed => Step::End(MoveOutcome::Arrived),
             Flown::Stuck => Step::EndOnceDown(MoveOutcome::Stuck),
@@ -1478,6 +1558,9 @@ mod tests {
                 flight: None,
                 sortie: None,
                 sweep: None,
+                low: None,
+                through: None,
+                why: None,
             }),
             last_id: 4,
             standing: None,
@@ -1555,6 +1638,9 @@ mod tests {
                     stopping: Stopping::default(),
                     flight: None,
                     sortie: None,
+                    low: None,
+                    through: None,
+                    why: None,
                     sweep: None,
                 }),
                 last_id: 7,
@@ -1667,7 +1753,7 @@ mod tests {
     }
 
     /// A person on foot.
-    fn person() -> crate::pds::avatar::AvatarRecord {
+    pub(super) fn person() -> crate::pds::avatar::AvatarRecord {
         let mut person = crate::vehicles::avatar_for_did("did:plc:agentperson");
         person.locomotion = LocomotionConfig::Humanoid(Box::default());
         person
@@ -1786,7 +1872,7 @@ mod tests {
             .expect("a standing follow");
         app.update();
 
-        walk_to(app.world_mut(), Vec2::new(5.0, 0.0), false).expect("an errand");
+        walk_to(app.world_mut(), Vec2::new(5.0, 0.0), false, false).expect("an errand");
         app.update();
         assert!(!following(&app) && walking(&app), "on the errand");
         assert_eq!(
@@ -1957,6 +2043,9 @@ mod tests {
             stopping: Stopping::of(locomotion),
             flight: None,
             sortie: None,
+            low: None,
+            through: None,
+            why: None,
             sweep: ground::lying_sweep(locomotion),
         }
     }
@@ -2110,18 +2199,18 @@ mod tests {
     /// bench - or driving a car on the drive bench (#1531): the `steer`
     /// system, the event log it writes to, and the clock it reads, turned on
     /// a frame at a time with the physics caught up between.
-    struct Daemon<B = FlightBench> {
-        bench: B,
+    pub(super) struct Daemon<B = FlightBench> {
+        pub(super) bench: B,
         steer: bevy::ecs::system::SystemId,
         park: bevy::ecs::system::SystemId,
-        log: Arc<EventLog>,
+        pub(super) log: Arc<EventLog>,
         start: f64,
-        now: f64,
+        pub(super) now: f64,
     }
 
     /// What the daemon needs of a bench: its world, its clock, and one fixed
     /// step of its physics.
-    trait Bench {
+    pub(super) trait Bench {
         fn world_of(&mut self) -> &mut World;
         fn seconds(&self) -> f64;
         fn step_physics(&mut self);
@@ -2187,7 +2276,7 @@ mod tests {
 
     /// The airship stand-in's record - wearing the default airplane
     /// instead, when `airplane`.
-    fn stand_in(airplane: bool) -> crate::pds::avatar::AvatarRecord {
+    pub(super) fn stand_in(airplane: bool) -> crate::pds::avatar::AvatarRecord {
         let mut record = crate::vehicles::avatar_for_did("did:plc:agentofflineair222222222");
         if airplane {
             record.locomotion = LocomotionConfig::Airplane(Box::default());
@@ -2201,7 +2290,7 @@ mod tests {
             Self::over(FlightBench::set_down(&stand_in(false), 0.0, 0.0))
         }
 
-        fn wearing(record: &crate::pds::avatar::AvatarRecord, at: Vec3) -> Self {
+        pub(super) fn wearing(record: &crate::pds::avatar::AvatarRecord, at: Vec3) -> Self {
             Self::over(FlightBench::new(record, at))
         }
     }
@@ -2209,7 +2298,7 @@ mod tests {
     impl Daemon<crate::player::sim::WalkBench> {
         /// A body on foot wearing `record`, standing on the floor at the
         /// origin facing -Z, with the orbit camera a walker is steered by.
-        fn on_foot(record: &crate::pds::avatar::AvatarRecord) -> Self {
+        pub(super) fn on_foot(record: &crate::pds::avatar::AvatarRecord) -> Self {
             let mut bench = crate::player::sim::WalkBench::standing(record, 0.0, 0.0);
             bench.world_mut().spawn((
                 Camera3d::default(),
@@ -2314,7 +2403,7 @@ mod tests {
     }
 
     impl<B: Bench> Daemon<B> {
-        fn over(mut bench: B) -> Self {
+        pub(super) fn over(mut bench: B) -> Self {
             let log = Arc::new(EventLog::new(64, "test".into()));
             let world = bench.world_of();
             world.insert_resource(EventSink(Arc::clone(&log)));
@@ -2333,12 +2422,12 @@ mod tests {
             }
         }
 
-        fn world(&mut self) -> &mut World {
+        pub(super) fn world(&mut self) -> &mut World {
             self.bench.world_of()
         }
 
         /// One frame: the clock on, the steering, the physics caught up.
-        fn frame(&mut self) {
+        pub(super) fn frame(&mut self) {
             self.now += FRAME;
             let world = self.bench.world_of();
             world
@@ -2353,7 +2442,7 @@ mod tests {
         }
 
         /// The body's height above what is below it.
-        fn height(&mut self) -> f32 {
+        pub(super) fn height(&mut self) -> f32 {
             sense::height(self.world()).expect("a body over the floor")
         }
 
@@ -2368,7 +2457,7 @@ mod tests {
 
         /// Every movement that has ended: its outcome and the height it
         /// ended at.
-        fn endings(&self) -> Vec<(MoveOutcome, Option<f64>)> {
+        pub(super) fn endings(&self) -> Vec<(MoveOutcome, Option<f64>)> {
             self.log
                 .after(0, Duration::ZERO)
                 .events
@@ -2403,7 +2492,7 @@ mod tests {
     #[test]
     fn a_halt_in_the_air_comes_down_before_it_ends() {
         let mut daemon = Daemon::set_down();
-        walk_to(daemon.world(), Vec2::new(0.0, -80.0), false).expect("a walk-to");
+        walk_to(daemon.world(), Vec2::new(0.0, -80.0), false, false).expect("a walk-to");
         daemon.until(20.0, |daemon| daemon.height() > 10.0);
 
         let halted = halt(daemon.world()).expect("a halt");
@@ -2420,7 +2509,7 @@ mod tests {
             "ended {height:?} m up"
         );
 
-        walk_to(daemon.world(), Vec2::new(0.0, -80.0), false).expect("another");
+        walk_to(daemon.world(), Vec2::new(0.0, -80.0), false, false).expect("another");
         let halted = halt(daemon.world()).expect("a halt on the ground");
         assert!(halted["landing"].is_null(), "down already: {halted}");
         assert_eq!(daemon.endings().len(), 2, "ended at once");
@@ -2435,7 +2524,7 @@ mod tests {
             Transform::from_xyz(0.0, 12.0, 0.0),
             Vec3::new(60.0, 0.5, 60.0),
         );
-        walk_to(daemon.world(), Vec2::new(0.0, -80.0), false).expect("a walk-to");
+        walk_to(daemon.world(), Vec2::new(0.0, -80.0), false, false).expect("a walk-to");
 
         daemon.until(60.0, |daemon| !daemon.endings().is_empty());
 
@@ -2513,7 +2602,7 @@ mod tests {
         let followed = follow(daemon.world(), "did:plc:friend".into(), 3.0, false, false);
         assert!(followed.is_err_and(|e| e.contains("cannot follow")));
 
-        walk_to(daemon.world(), Vec2::new(0.0, -300.0), false).expect("a walk-to");
+        walk_to(daemon.world(), Vec2::new(0.0, -300.0), false, false).expect("a walk-to");
         daemon.until(20.0, |daemon| daemon.height() > 5.0);
         let faced = face(daemon.world(), FaceTarget::Point(Vec2::new(100.0, 0.0)));
         assert!(
@@ -2527,7 +2616,7 @@ mod tests {
     #[test]
     fn a_halt_in_an_airplane_lands_ahead_before_it_ends() {
         let mut daemon = Daemon::wearing(&stand_in(true), Vec3::new(0.0, 0.35, 0.0));
-        walk_to(daemon.world(), Vec2::new(0.0, -300.0), false).expect("a walk-to");
+        walk_to(daemon.world(), Vec2::new(0.0, -300.0), false, false).expect("a walk-to");
         daemon.until(20.0, |daemon| daemon.height() > 10.0);
 
         let halted = halt(daemon.world()).expect("a halt");
@@ -2587,7 +2676,7 @@ mod tests {
         for (name, record) in swinging_cars() {
             let mut daemon = Daemon::over(DriveBench::parked(&record, 0.0, 0.0));
             let target = Vec2::new(0.0, -40.0);
-            walk_to(daemon.world(), target, false).expect("a walk-to");
+            walk_to(daemon.world(), target, false, false).expect("a walk-to");
 
             daemon.until(40.0, |daemon| !daemon.endings().is_empty());
             assert_eq!(daemon.endings()[0].0, MoveOutcome::Arrived, "{name}");
@@ -2702,7 +2791,7 @@ mod tests {
                 let mut daemon = Daemon::over(DriveBench::parked(&record, 0.0, 0.0));
                 let start = daemon.bench.position().xz();
                 let target = start + target;
-                walk_to(daemon.world(), target, false).expect("a walk-to");
+                walk_to(daemon.world(), target, false, false).expect("a walk-to");
 
                 daemon.until(30.0, |daemon| !daemon.endings().is_empty());
                 let off = daemon.bench.position().xz().distance(target);
@@ -2749,7 +2838,7 @@ mod tests {
             );
             let mut daemon = Daemon::over(bench);
             let target = start + Vec2::new(0.0, -from);
-            walk_to(daemon.world(), target, false).expect("a walk-to");
+            walk_to(daemon.world(), target, false, false).expect("a walk-to");
 
             daemon.until(30.0, |daemon| !daemon.endings().is_empty());
             assert_eq!(daemon.endings()[0].0, MoveOutcome::Stuck, "{name}");
@@ -2777,7 +2866,7 @@ mod tests {
             let mut daemon = Daemon::over(DriveBench::parked(&record, 0.0, 0.0));
             let target = Vec2::new(0.0, 40.0);
             let from = daemon.bench.position().xz().distance(target);
-            walk_to(daemon.world(), target, false).expect("a walk-to");
+            walk_to(daemon.world(), target, false, false).expect("a walk-to");
             let mut closer_at = None;
             daemon.until(60.0, |daemon| {
                 let distance = daemon.bench.position().xz().distance(target);
