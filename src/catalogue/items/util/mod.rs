@@ -18,7 +18,7 @@ mod tight;
 #[cfg(test)]
 pub(super) use book::BOUND_WALLS;
 pub(crate) use book::bind_tight;
-pub(super) use book::{bind, bind_walls, number, numbers};
+pub(super) use book::{bind, bind_walls, decimals, number, numbers};
 #[cfg(test)]
 pub(super) use build::blob_cell_size;
 pub(super) use build::{

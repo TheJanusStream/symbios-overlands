@@ -363,6 +363,30 @@ fi
 ) &
 wait
 
+# What later builds have left behind goes. cargo starts a new incremental folder, and new results, of a crate
+# whenever a dependency or a flag of it changes, and never removes the old ones: they came to 190 GB in six days
+# of December 2026. Old is what was last written a day or more before the newest of its name beside it, so a week
+# without a build costs nothing. Of the results only those go that every edit builds anew: another crate's older
+# one may be a second variant that is still in use, and nothing says when it was last read.
+anew='symbios_overlands integration render agent drag_smoke'
+sweep() {
+    local old=$results/old
+    find target/*/incremental target/*/*/incremental target/*/deps target/*/*/deps \
+        -mindepth 1 -maxdepth 1 -printf '%T@ %h %f\n' 2>/dev/null | sort -rn | awk -v anew="$anew" '
+        BEGIN { split(anew, names, " "); for (i in names) known[names[i]] = 1 }
+        {
+            name = $3
+            if (!sub(/-[0-9a-z]+(\..*)?$/, "", name)) next
+            if ($2 ~ /\/deps$/) { sub(/^lib/, "", name); if (!(name in known)) next }
+            if (!(($2, name) in newest)) newest[$2, name] = $1
+            else if (newest[$2, name] - $1 >= 86400) print $2 "/" $3
+        }' > "$old"
+    [ -s "$old" ] || return 0
+    echo "sweep: $(wc -l < "$old") old build results, $(tr '\n' '\0' < "$old" | du -cm --files0-from=- 2>/dev/null \
+        | tail -n 1 | cut -f 1) MB"
+    tr '\n' '\0' < "$old" | xargs -0 -r rm -rf --
+}
+
 # Only what still describes what was read counts.
 bad=0
 if [ "$(print_of)" != "$fingerprint" ]; then
@@ -387,4 +411,5 @@ fi
 if [ "$patched" = 1 ]; then
     touch "$passed/published-$tested"
 fi
+sweep
 echo "gate: passed"

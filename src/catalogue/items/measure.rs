@@ -149,7 +149,14 @@ const ONE_CHIMNEY: f32 = 1.2;
 pub fn chimney_tops(root: &Generator, seed: u64) -> Vec<Vec3> {
     fn visit(node: &Generator, parent: bevy::math::Affine3A, tops: &mut Vec<Vec3>) {
         let world = parent * transform_of(&node.transform).compute_affine();
-        if let Some(def) = node.kind.shape_def()
+        // A grammar that never names either mesh draws neither, and most name
+        // none: they are not read through, which is the slow part.
+        let names_one = matches!(&node.kind, GeneratorKind::Shape { grammar_source, root_rule, .. }
+            if CHIMNEY_MESHES
+                .iter()
+                .any(|mesh| grammar_source.contains(mesh) || root_rule.contains(mesh)));
+        if names_one
+            && let Some(def) = node.kind.shape_def()
             && let Ok(model) = def.derive()
         {
             for terminal in &model.terminals {

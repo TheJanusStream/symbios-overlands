@@ -14,7 +14,7 @@ use crate::seeded_defaults::{OrnatenessTier, WearTier};
 
 use super::super::super::common::quat_x;
 use super::super::super::craftwork::machine_loads::{
-    STRAP, band, cushion, dial, fishing_rod, glazed, skinned, wire,
+    STRAP, Skin, band, cushion, dial, fishing_rod, glazed, skinned, wire,
 };
 use super::super::super::craftwork::{UPRIGHT as LEVEL, Work, fp4, ropework, stock};
 use super::super::RunaboutColours;
@@ -422,7 +422,7 @@ fn deck_trim(w: &mut Work, f: &Fit) {
             glazed(w, accent, &stripe, [1, 4], 0.003 * k);
             // Pegged to the deck, which is drawn flatter than it is told.
             for v in [0.25f32, 0.75] {
-                let (at, out) = stripe(0.5, v);
+                let (at, out) = stripe.at(0.5, v);
                 let [head, foot] = [0.003, -0.030].map(|by| (at + out * by * k).to_array());
                 w.bar(accent, head, foot, 0.010 * k);
             }

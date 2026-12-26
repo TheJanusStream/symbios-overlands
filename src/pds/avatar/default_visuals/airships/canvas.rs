@@ -417,17 +417,18 @@ impl Canvas {
     /// The turn of the section at `run` that looks the way `way`.
     pub(super) fn facing(&self, run: f32, way: Vec3) -> f32 {
         const PARTS: u32 = 16;
+        let (_, _, [_, n, b]) = self.ring(run);
         let ahead = |i: u32| {
             let turn = i as f32 / PARTS as f32;
-            let (_, _, [_, n, b]) = self.ring(run);
             let a = turn * std::f32::consts::TAU / self.facets();
             ((n * a.cos() + b * a.sin()) / self.squash)
                 .normalize_or_zero()
                 .dot(way)
         };
         let best = (0..self.facets * PARTS)
-            .max_by(|a, b| ahead(*a).total_cmp(&ahead(*b)))
-            .unwrap_or(0);
+            .map(|i| (i, ahead(i)))
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or(0, |best| best.0);
         best as f32 / PARTS as f32
     }
 

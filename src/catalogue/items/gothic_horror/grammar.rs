@@ -15,7 +15,7 @@
 
 use std::collections::HashMap;
 
-use crate::catalogue::items::util::{id_quat, plus, prim, turned};
+use crate::catalogue::items::util::{decimals, id_quat, plus, prim, turned};
 use crate::pds::{Fp3, Fp4, Generator, GeneratorKind};
 
 use super::coats::Coat;
@@ -39,19 +39,7 @@ const SLOTS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 /// `v` in as few letters as keep it to `places`.
 fn short(v: f32, places: usize) -> String {
-    let text = format!("{v:.places$}");
-    let text = if places > 0 {
-        text.trim_end_matches('0').trim_end_matches('.')
-    } else {
-        &text
-    };
-    match text {
-        "" | "-0" | "-" | "0" => "0".to_string(),
-        text => match text.strip_prefix('-') {
-            Some(less) => format!("-{}", less.strip_prefix('0').unwrap_or(less)),
-            None => text.strip_prefix('0').unwrap_or(text).to_string(),
-        },
-    }
+    decimals(&[v], places, true)
 }
 
 /// A turn, its largest part 1: the grammar brings it back to size.

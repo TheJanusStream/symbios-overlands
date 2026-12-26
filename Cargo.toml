@@ -158,7 +158,7 @@ transform-gizmo-bevy = { path = "crates/transform-gizmo-bevy" }
 symbios-avatar = "0.27"
 symbios = "1.5"
 symbios-turtle-3d = "0.7"
-symbios-shape = "0.5"
+symbios-shape = "0.5.1"
 bevy_symbios_shape = "0.11.1"
 symbios-tensor = "0.7"
 bevy_symbios_avatar = "0.30"
@@ -441,7 +441,16 @@ lto = "thin"
 [profile.test-release]
 inherits = "release"
 lto = false        # the ~25 minutes: 24 whole-program Bevy links
-codegen-units = 16 # was 1 - single-threaded optimization per binary
+# How hard it is optimised, by where the time goes (#2110, 2026-12-26). This crate is what is edited, and is
+# built lightly, in many small units, so that an edit builds few of them anew. What it leans on is built once
+# and does the heavy work, and is optimised in full. A one-line edit in the library's tests, 12 CPUs:
+#
+#                                        build again       largest process   all its tests, CPU
+#   "s" in 16 units, not incremental     377 s             12.5 GB
+#   "s" in 16 units, incremental         149 to 195 s      9 to 12 GB        4149 s
+#   as below                             90 to 112 s       8 GB              3255 s
+opt-level = 1
+codegen-units = 256
 strip = false      # a failing gate should still print a legible backtrace
 # A test must be able to unwind, so cargo builds every test - and all it depends
 # on - with `panic = "unwind"` whatever a profile says, and heeds `abort` for the
@@ -456,9 +465,11 @@ panic = "unwind"
 # one weak gate: the local one is the one that gets run, and the CI one is
 # the one that gets doubted when they differ.
 #
-# Cheap at this opt-level, and the wasm deploy profile is untouched.
+# Cheap, and the wasm deploy profile is untouched.
 debug-assertions = true
 overflow-checks = true
-# A one-line edit recompiled in 89 s against 193, measured on this crate, and the
-# suite ran no slower for it (68 s against 71). 7.2 GB of target/.
+# Never switch it off in a wrapper script: that alone cost a factor of two here for a week.
 incremental = true
+
+[profile.test-release.package."*"]
+opt-level = 2

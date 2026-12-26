@@ -12,7 +12,9 @@
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 
-use crate::catalogue::items::util::{aim_y, id_quat, plus, prim, quat_mul, quat_y, quat_z, turned};
+use crate::catalogue::items::util::{
+    aim_y, decimals, id_quat, plus, prim, quat_mul, quat_y, quat_z, turned,
+};
 use crate::pds::{Fp3, Fp4, Generator, GeneratorKind, SovereignMaterialSettings};
 
 use super::coats::Coat;
@@ -399,19 +401,7 @@ fn fine(turn: Fp4) -> String {
 /// `all` to so many `places`, without the noughts a reader can do without: a
 /// piece has thousands of them.
 fn short(all: &[f32], places: usize) -> String {
-    let all: Vec<String> = all
-        .iter()
-        .map(|v| {
-            let text = format!("{v:.places$}");
-            let text = text.trim_end_matches('0').trim_end_matches('.');
-            match text.split_once("0.") {
-                Some((sign @ ("" | "-"), rest)) => format!("{sign}.{rest}"),
-                _ if text == "-0" => "0".to_string(),
-                _ => text.to_string(),
-            }
-        })
-        .collect();
-    all.join(",")
+    decimals(all, places, true)
 }
 
 /// The rules of one grammar, each kept once.
@@ -487,7 +477,11 @@ impl<C: Finish> Book<C> {
     fn call(&mut self, bit: &Bit<C>) -> String {
         let call = self.written(bit);
         // One number that is none costs a grammar all it draws.
-        assert!(!call.contains("NaN") && !call.contains("inf"), "{call}");
+        let odd = call.contains(['a', 'f']);
+        assert!(
+            !odd || !call.contains("NaN") && !call.contains("inf"),
+            "{call}"
+        );
         call
     }
 

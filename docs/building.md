@@ -20,9 +20,11 @@ here is tuned for exactly one artifact - the wasm bundle `wasm-bindgen` ships -
 and carries `lto = "fat"` with `codegen-units = 1`. Measured on this codebase
 that is **644 s and 7.97 GB peak RSS** for a link, against **4.75 s and
 1.67 GB** for `test-release` ([the table below](#tests-and-quality-gates)).
-`test-release` keeps release codegen - the terrain and avatar builds are
-genuinely unbearable in debug - and drops only the whole-program link, so it
-runs at full speed and relinks in seconds. Reach for `--release` when you want
+`test-release` optimises - the terrain and avatar builds are genuinely
+unbearable in debug - and drops the whole-program link, so it relinks in
+seconds. Everything this crate leans on is optimised in full, the crate itself
+lightly and in many small units, so that an edit builds little anew (#2110).
+Reach for `--release` when you want
 the artifact, not while you are iterating.
 
 (No `--bin` needed - `default-run` names the app. The crate ships a second
@@ -249,8 +251,12 @@ anywhere else it runs the lot.
 It says `gate: passed` only when every step it owes has reported a pass and nothing it
 read has changed under it, so a lane that dies or an edit during a run reads as a
 failure. [`scripts/gate_test.sh`](../scripts/gate_test.sh) holds it to all of that on a
-stub toolchain, and runs as a step of the gate whenever a script has changed. The lines
-themselves:
+stub toolchain, and runs as a step of the gate whenever a script has changed.
+
+After a pass it sweeps `target/`: incremental folders, and this crate's own results, that
+were last written a day or more before the newest of their name beside them. cargo starts
+a new one whenever a dependency or a flag changes and never removes the old one; without
+the sweep they came to 190 GB in six days. The lines themselves:
 
 ```bash
 cargo fmt --all -- --check                             # formatting (CI blocks on it)
@@ -326,9 +332,12 @@ Measured on one binary, same machine, same relink:
 | `test-release` | 4.75 s | 1.67 GB |
 
 At `build.jobs = 6` that is six concurrent 8 GB links - which is what the jobs
-pin below is really protecting against. `[profile.test-release]` keeps release
-codegen (the avatar and terrain builds in the suite are unbearable in debug) and
-drops only the whole-program link. Note that `[profile.bench]` does **not** work
+pin below is really protecting against. `[profile.test-release]` drops the
+whole-program link and optimises by where the time goes: what the crate leans on
+in full, the crate itself lightly, in 256 units and incrementally. After a
+one-line edit the library's tests build in 90 to 112 s and 8 GB, where `"s"` in
+16 units took 149 to 195 s and up to 12 GB, and all of them run in 3,255 CPU
+seconds against 4,149 (#2110, 2026-12-26). Note that `[profile.bench]` does **not** work
 as an override here: despite the folklore, cargo builds `--release` test targets
 with `profile.release`.
 

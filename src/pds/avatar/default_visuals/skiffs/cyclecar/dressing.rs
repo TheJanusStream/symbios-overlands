@@ -21,7 +21,7 @@ use crate::pds::types::Fp3;
 use crate::seeded_defaults::{OrnatenessTier, WearTier};
 
 use super::super::super::common::{prim, sweep, with_cut};
-use super::super::super::craftwork::machine_loads::{LEAF, ball, band, glazed, skinned};
+use super::super::super::craftwork::machine_loads::{LEAF, Skin, ball, band, glazed, skinned};
 use super::super::super::craftwork::{Coat, UPRIGHT, Work, along, faced, stock};
 use super::pod::stud;
 use super::{Dress, Fit, dim};
@@ -199,7 +199,7 @@ fn patch(w: &mut Work, f: &Fit) {
         (0.5, 0.94),
         (0.94, 0.92),
     ] {
-        let (at, out) = on(u, v);
+        let (at, out) = on.at(u, v);
         stud(
             w,
             stock::IRON,
@@ -353,7 +353,7 @@ fn leaf(w: &mut Work, f: &Fit) {
             (0..=3)
                 .map(|i| {
                     let t = i as f32 / 3.0;
-                    let (at, out) = on(u0 + (u1 - u0) * t, v0 + (v1 - v0) * t);
+                    let (at, out) = on.at(u0 + (u1 - u0) * t, v0 + (v1 - v0) * t);
                     (at + out * 0.008 * k, out)
                 })
                 .collect()

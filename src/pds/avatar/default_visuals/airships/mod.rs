@@ -54,6 +54,8 @@ mod zeppelin;
 pub(crate) use kit::SkyKit;
 pub(crate) use plan::{HullPlan, HullProfile, flank_bands, gores, strip_res};
 
+use std::cell::Cell;
+
 use bevy::math::{Affine3A, Quat, Vec3};
 
 use crate::catalogue::items::measure::Bounds;
@@ -498,12 +500,37 @@ fn chassis_box(root: &Generator) -> ([f32; 3], Vec3) {
     (half.to_array(), (b.max + b.min) * 0.5)
 }
 
+/// A seed, and the hull, the half-extents and the middle of its ship.
+type Measured = (u64, HullPlan, [f32; 3], Vec3);
+
+thread_local! {
+    /// The ship that was measured last. Her record asks for her box three
+    /// times over - as she is built, as she flies and where her aura is
+    /// hung - and only a whole ship drawn anew could tell.
+    static MEASURED: Cell<Option<Measured>> = const { Cell::new(None) };
+}
+
+/// What the seeded ship for `seed` is drawn by, and her [`chassis_box`]:
+/// `None` for a seed that is not an airship.
+fn measured(seed: u64) -> Option<(&'static dyn AirshipCraft, HullPlan, [f32; 3], Vec3)> {
+    if let Some((_, plan, half, mid)) = MEASURED.get().filter(|last| last.0 == seed) {
+        return Some((craft_for(seed), plan, half, mid));
+    }
+    let (craft, plan, root) = drawn_for(seed, None)?;
+    let (half, mid) = chassis_box(&root);
+    MEASURED.set(Some((seed, plan, half, mid)));
+    Some((craft, plan, half, mid))
+}
+
 /// Assemble the seeded airship for `seed`, posed for travel: centred fore
 /// and aft in her box, and dropped by its middle.
 pub(super) fn build(seed: u64, livery: Option<usize>) -> Generator {
-    let (_, _, mut root) =
+    let (_, plan, mut root) =
         drawn_for(seed, livery).expect("an airship seed carries an airship blueprint");
-    let (_, mid) = chassis_box(&root);
+    let (half, mid) = chassis_box(&root);
+    if livery.is_none() {
+        MEASURED.set(Some((seed, plan, half, mid)));
+    }
     for kid in &mut root.children {
         kid.transform.translation.0[2] -= mid.z;
     }
@@ -518,13 +545,13 @@ pub(super) fn feel_and_box(seed: u64) -> (AirshipFeel, [f32; 3], (f32, f32)) {
     // Defensive: an airship seed always has a blueprint. Falling back to the
     // nominal ship's own numbers keeps a locomotion query total, as the
     // helicopters' does.
-    let (craft, plan, root) = drawn_for(seed, None).unwrap_or_else(|| {
+    let (craft, plan, half, _) = measured(seed).unwrap_or_else(|| {
         let craft = craft(AirshipType::UNIVERSAL);
         let plan = craft.plan(&AirshipBlueprint::NOMINAL);
         let root = craft.build(&PartCtx::for_seed(seed), &SkyKit::for_seed(seed), &plan);
-        (craft, plan, root)
+        let (half, mid) = chassis_box(&root);
+        (craft, plan, half, mid)
     });
-    let (half, _) = chassis_box(&root);
     (craft.feel(), half, (plan.length(), plan.girth()))
 }
 
@@ -538,8 +565,7 @@ pub(super) fn propulsion(seed: u64) -> Propulsion {
 /// the travel pose's yaw and drop) - read off her own hull by the type that
 /// drew her, and moved as [`build`] centres her fore and aft.
 pub(super) fn fx_mount(seed: u64, aura: ParticleAura) -> Option<[f32; 3]> {
-    let (craft, plan, root) = drawn_for(seed, None)?;
-    let (_, mid) = chassis_box(&root);
+    let (craft, plan, _, mid) = measured(seed)?;
     let [x, y, z] = craft.fx_mount(aura, &plan);
     Some([x, y, z - mid.z])
 }

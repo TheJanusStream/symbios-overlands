@@ -40,6 +40,8 @@
 //! cabin is inside that box everywhere, so there the guard can over-count
 //! contact but never under-count it.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 
 use bevy::math::Vec3;
@@ -47,7 +49,9 @@ use bevy::math::Vec3;
 use crate::pds::generator::Generator;
 
 use super::super::super::common::{prim, quat_x, quat_xyzw, superellipsoid, with_shape};
-use super::super::super::craftwork::machine_loads::{band, dimmed, glazed, rim_of, skinned};
+use super::super::super::craftwork::machine_loads::{
+    Piece, Skin, band, dimmed, glazed, rim_of, skinned,
+};
 use super::super::super::craftwork::{Work, stock};
 use super::super::SkiffColours;
 use super::cockpit::GLINT;
@@ -101,9 +105,58 @@ struct Cabin {
     floor: f32,
 }
 
-/// One pane as the skin it lies on: the spot at two shares, and the way the
-/// skin looks there.
-type Glazing<'a> = Box<dyn Fn(f32, f32) -> (Vec3, Vec3) + 'a>;
+/// One pane as the skin it lies on.
+type Glazing<'a> = Box<dyn Skin + 'a>;
+
+/// What of [`Cabin::holds`] a point's height and station say: how much of
+/// its own width the cabin keeps there, and the two terms that are not `x`'s.
+struct Slice {
+    keeps: f32,
+    up: f32,
+    along: f32,
+}
+
+/// One flank of the cabin ([`Cabin::flank`]), and where it goes over into
+/// the roof at each share along it that was asked for: finding that is most
+/// of the work, and a pane asks for many heights over one spot.
+struct Flank<'a> {
+    cabin: &'a Cabin,
+    plan: &'a RoadsterPlan,
+    side: f32,
+    shoulders: RefCell<HashMap<u32, f32>>,
+}
+
+impl Flank<'_> {
+    /// The point `u` of the way aft from the nose: at `v = 0` it is at the
+    /// foot of the glass, and at `v = 1` where the side begins to go over
+    /// into the roof, so that glass laid between the two follows the fall of
+    /// the roof.
+    fn spot(&self, u: f32, v: f32) -> Vec3 {
+        let (cabin, plan) = (self.cabin, self.plan);
+        let z = cabin.z + cabin.half[1] * (1.0 - 2.0 * u);
+        let foot = cabin.up(plan, GLASS_FOOT);
+        let out = |y: f32| cabin.exit(Vec3::new(0.0, y, z), Vec3::X * self.side);
+        let known = self.shoulders.borrow().get(&u.to_bits()).copied();
+        let shoulder = known.unwrap_or_else(|| {
+            let beam = out(foot).x.abs();
+            let (mut lo, mut hi) = (foot, plan.screen_top());
+            for _ in 0..24 {
+                let mid = (lo + hi) * 0.5;
+                if mid <= lo || mid >= hi {
+                    break;
+                }
+                if cabin.holds(Vec3::new(beam * SHOULDER, mid, z)) {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            self.shoulders.borrow_mut().insert(u.to_bits(), lo);
+            lo
+        });
+        out(foot + (shoulder - foot) * v)
+    }
+}
 
 impl Cabin {
     /// The cabin over this plan's cockpit.
@@ -203,15 +256,28 @@ impl Cabin {
     /// Whether the drawn cabin holds `p` (the plan's frame): the torture
     /// undone at the point's own station, then Barr's inside-outside test.
     fn holds(&self, p: Vec3) -> bool {
-        let [ax, ay, az] = self.half;
+        self.holds_in(&self.slice(p), p.x)
+    }
+
+    fn slice(&self, p: Vec3) -> Slice {
+        let [_, ay, az] = self.half;
         let (sa, ca) = tilt();
         let (dy, dz) = (p.y - self.y, p.z - self.z);
         let (y, up) = (-sa * dy - ca * dz, ca * dy - sa * dz);
         let t = ((y + ay) / (2.0 * ay)).clamp(0.0, 1.0);
-        let x = p.x / (1.0 - self.taper[0] * t).max(1e-6);
         let z = (up - self.shear * t) / (1.0 - self.taper[1] * t).max(1e-6);
-        let section = (x / ax).abs().powf(2.0 / CABIN_EW) + (z / az).abs().powf(2.0 / CABIN_EW);
-        section.powf(CABIN_EW / CABIN_NS) + (y / ay).abs().powf(2.0 / CABIN_NS) <= 1.0
+        Slice {
+            keeps: (1.0 - self.taper[0] * t).max(1e-6),
+            up: (z / az).abs().powf(2.0 / CABIN_EW),
+            along: (y / ay).abs().powf(2.0 / CABIN_NS),
+        }
+    }
+
+    /// Whether it holds the point `x` out in `slice`.
+    fn holds_in(&self, slice: &Slice, x: f32) -> bool {
+        let x = x / slice.keeps;
+        let section = (x / self.half[0]).abs().powf(2.0 / CABIN_EW) + slice.up;
+        section.powf(CABIN_EW / CABIN_NS) + slice.along <= 1.0
     }
 
     /// The point where a ray from `from` along `dir` leaves the cabin - by
@@ -219,13 +285,20 @@ impl Cabin {
     /// millimetre. `from` must be inside.
     fn exit(&self, from: Vec3, dir: Vec3) -> Vec3 {
         let (mut lo, mut hi) = (0.0f32, 2.0 * (self.half[0] + self.half[1]));
+        // Straight out to the side it stays in one slice.
+        let slice = (dir.y == 0.0 && dir.z == 0.0).then(|| self.slice(from));
         for _ in 0..40 {
             let mid = (lo + hi) * 0.5;
             // As near as the two can come.
             if mid <= lo || mid >= hi {
                 break;
             }
-            if self.holds(from + dir * mid) {
+            let p = from + dir * mid;
+            let held = match &slice {
+                Some(slice) => self.holds_in(slice, p.x),
+                None => self.holds(p),
+            };
+            if held {
                 lo = mid;
             } else {
                 hi = mid;
@@ -250,28 +323,14 @@ impl Cabin {
         )
     }
 
-    /// The point of the flank on `side`, `u` of the way aft from the nose:
-    /// at `v = 0` it is at the foot of the glass, and at `v = 1` where the
-    /// side begins to go over into the roof, so that glass laid between the
-    /// two follows the fall of the roof.
-    fn flank(&self, plan: &RoadsterPlan, side: f32, u: f32, v: f32) -> Vec3 {
-        let z = self.z + self.half[1] * (1.0 - 2.0 * u);
-        let foot = self.up(plan, GLASS_FOOT);
-        let out = |y: f32| self.exit(Vec3::new(0.0, y, z), Vec3::X * side);
-        let beam = out(foot).x.abs();
-        let (mut lo, mut hi) = (foot, plan.screen_top());
-        for _ in 0..24 {
-            let mid = (lo + hi) * 0.5;
-            if mid <= lo || mid >= hi {
-                break;
-            }
-            if self.holds(Vec3::new(beam * SHOULDER, mid, z)) {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
+    /// The flank on `side`.
+    fn flank<'a>(&'a self, plan: &'a RoadsterPlan, side: f32) -> Flank<'a> {
+        Flank {
+            cabin: self,
+            plan,
+            side,
+            shoulders: RefCell::default(),
         }
-        out(foot + (lo - foot) * v)
     }
 
     /// Her panes on one side, half of the screen and of the rear light among
@@ -285,10 +344,8 @@ impl Cabin {
             ))
         };
         let along = move |[a, b]: [f32; 2]| -> Glazing<'a> {
-            Box::new(skinned(
-                move |u, v| self.flank(plan, side, a + (b - a) * u, v),
-                inside,
-            ))
+            let flank = self.flank(plan, side);
+            Box::new(skinned(move |u, v| flank.spot(a + (b - a) * u, v), inside))
         };
         [
             (polar([1.5, 33.0], [GLASS_FOOT, 0.80]), [4, 1]),
@@ -347,22 +404,26 @@ pub(super) fn build(kids: &mut Vec<Generator>, w: &mut Work, f: &Fit) {
     let glass = dimmed(p.glass, PANE_GLOW);
     for side in [-1.0f32, 1.0] {
         for (i, (at, cells)) in cabin.panes(plan, side).into_iter().enumerate() {
-            glazed(w, glass, &at, cells, 0.003 * k);
-            let rim = rim_of(&at, [3, 2], 0.006 * k);
+            glazed(w, glass, &*at, cells, 0.003 * k);
+            let rim = rim_of(&*at, [3, 2], 0.006 * k);
             band(w, p.bright, &rim, [0.013 * k, 0.018 * k]);
             // A streak of sky on the door's window and on the screen.
             if i < 2 {
-                let streak = |u: f32, v: f32| at(0.18 + 0.12 * u + 0.22 * v, 0.10 + 0.80 * v);
+                let streak = Piece {
+                    of: &*at,
+                    to: |u: f32, v: f32| [0.18 + 0.12 * u + 0.22 * v, 0.10 + 0.80 * v],
+                };
                 glazed(w, GLINT, &streak, [1, 2], 0.009 * k);
             }
         }
+        let flank = cabin.flank(plan, side);
         let flank = skinned(
-            |u, v| cabin.flank(plan, side, u, v),
+            |u, v| flank.spot(u, v),
             Vec3::new(0.0, cabin.up(plan, GLASS_FOOT), cabin.z),
         );
         // The gutter over the door, and the door's own shut line and handle.
         let laid = |u: f32, v: f32, off: f32| {
-            let (p, out) = flank(u, v);
+            let (p, out) = flank.at(u, v);
             (p + out * off, out)
         };
         let gutter: Vec<(Vec3, Vec3)> = (0..=6)
@@ -502,7 +563,7 @@ mod tests {
             let cabin = Cabin::of(&plan);
             let k = plan.length / super::super::DRAWN_AT;
             for (n, (at, cells)) in cabin.panes(&plan, 1.0).into_iter().enumerate() {
-                for ([a, b, c, d], out, bulge) in flats(&at, cells) {
+                for ([a, b, c, d], out, bulge) in flats(&*at, cells) {
                     assert!(
                         bulge < 0.016 * k,
                         "{what}: a flat of pane {n} stands {bulge} m off its corners"

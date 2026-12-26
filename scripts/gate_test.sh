@@ -140,6 +140,42 @@ case_a_repeat_runs_nothing_but_deny() {
     [ "$(count "$suite")" = 1 ] || wrong "the suite ran again"
     [ "$(count '^deny check$')" = 2 ] || wrong "deny was taken from its record"
 }
+# left HOURS PATH...: a build result under target/ that was last written HOURS ago; a name that ends in / is a folder.
+left() {
+    local hours=$1 path; shift
+    for path in "$@"; do
+        path=$w/repo/target/$path
+        case $path in
+            */) mkdir -p "$path"; echo old > "$path/part" ;;
+            *) mkdir -p "$(dirname "$path")"; echo old > "$path" ;;
+        esac
+        touch -d "$hours hours ago" "$path"
+    done
+}
+case_a_pass_sweeps_what_later_builds_left_behind() {
+    local t=$w/repo/target path
+    left 200 debug/incremental/app-1aa/ debug/deps/libsymbios_overlands-1aa.rlib debug/deps/render-1aa debug/deps/libserde-1aa.rlib \
+        wasm32/debug/incremental/app-1aa/ test/incremental/app-1aa/
+    left 180 test/incremental/app-2bb/ debug/incremental/app_two-1aa/
+    left 168 debug/incremental/app-2bb/ debug/deps/libsymbios_overlands-2bb.rlib debug/deps/render-2bb.d debug/deps/libserde-2bb.rlib \
+        wasm32/debug/incremental/app-2bb/ test/incremental/app-3cc/
+    STUB_RULE='case "$args" in *webgpu*) exit 1 ;; esac' gate
+    code_is 1; not_said '^sweep'
+    [ -d "$t/debug/incremental/app-1aa" ] || wrong "a failed run swept"
+    gate
+    code_is 0; said '^sweep: 5 old build results'
+    for path in debug/incremental/app-1aa debug/deps/libsymbios_overlands-1aa.rlib debug/deps/render-1aa \
+        wasm32/debug/incremental/app-1aa test/incremental/app-1aa; do
+        [ -e "$t/$path" ] && wrong "$path stayed"
+    done
+    for path in debug/incremental/app-2bb debug/incremental/app_two-1aa debug/deps/libsymbios_overlands-2bb.rlib \
+        debug/deps/render-2bb.d debug/deps/libserde-1aa.rlib debug/deps/libserde-2bb.rlib \
+        wasm32/debug/incremental/app-2bb test/incremental/app-2bb test/incremental/app-3cc; do
+        [ -e "$t/$path" ] || wrong "$path went"
+    done
+    gate
+    code_is 0; not_said '^sweep'
+}
 case_a_failed_step_fails() {
     STUB_RULE='case "$args" in *webgpu*) exit 1 ;; esac' gate
     code_is 1; said '^gate: FAILED'; not_said '^gate: passed'

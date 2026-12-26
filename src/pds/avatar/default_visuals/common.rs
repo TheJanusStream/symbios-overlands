@@ -488,6 +488,7 @@ pub(crate) fn first_difference(a: &Generator, b: &Generator, path: &str) -> Opti
 /// spawner places.
 #[cfg(test)]
 pub(crate) mod touch {
+    use std::cell::OnceCell;
     use std::collections::HashMap;
     use std::f32::consts::{FRAC_PI_2, PI, TAU};
     use std::fmt::Write;
@@ -625,6 +626,8 @@ pub(crate) mod touch {
         /// empty for any other node, and for a round one under a deform or a
         /// non-uniform scale, whose sections are not the polygons drawn.
         axes: Vec<Axis>,
+        /// [`edges_of`] it, once they are asked for.
+        edges: OnceCell<Vec<[Vec3; 2]>>,
         /// The bounds of every vertex the node is drawn through - its extents.
         lo: Vec3,
         hi: Vec3,
@@ -1809,6 +1812,7 @@ pub(crate) mod touch {
             deform,
             samples,
             axes,
+            edges: OnceCell::new(),
             lo,
             hi,
             reach,
@@ -1994,9 +1998,16 @@ pub(crate) mod touch {
     /// axis, and meet by their samples alone. And two flat things that cross
     /// are asked by their edges: [`an_edge_runs_through`].
     fn meet(a: &Part, b: &Part) -> bool {
-        if a.samples.iter().any(|&p| holds(b, p)) || b.samples.iter().any(|&p| holds(a, p)) {
-            return true;
-        }
+        meet_at_samples(a, b) || meet_between_samples(a, b)
+    }
+
+    /// The first half of [`meet`]: a sample of either inside the other.
+    fn meet_at_samples(a: &Part, b: &Part) -> bool {
+        a.samples.iter().any(|&p| holds(b, p)) || b.samples.iter().any(|&p| holds(a, p))
+    }
+
+    /// The other half: a witness where they face or cross each other.
+    fn meet_between_samples(a: &Part, b: &Part) -> bool {
         // Only a window inside the box the two parts share can face the other.
         let (o_lo, o_hi) = (a.reach.0.max(b.reach.0), a.reach.1.min(b.reach.1));
         let near = |axes: &'_ [Axis]| -> Vec<usize> {
@@ -2048,9 +2059,14 @@ pub(crate) mod touch {
             _ if !b.axes.is_empty() => Vec3::splat(f32::MAX),
             _ => return false,
         };
-        edges_of(a).into_iter().any(|[p, q]| {
+        a.edges.get_or_init(|| edges_of(a)).iter().any(|&[p, q]| {
             let (lo, hi) = (p.min(q), p.max(q));
             if apart(lo, hi, b.reach.0, b.reach.1) {
+                return false;
+            }
+            // Nor does a tube hold any of it that is clear of its windows.
+            let clear = |chunk: &(Vec3, Vec3)| apart(lo, hi, chunk.0, chunk.1);
+            if !b.chunk_reach.is_empty() && b.chunk_reach.iter().all(clear) {
                 return false;
             }
             match &b.shape {
@@ -2070,9 +2086,12 @@ pub(crate) mod touch {
                 // all along the edge too: a wagon's tilt is a bored pipe, and
                 // what is sewn on it or nailed through it meets its wall.
                 _ => {
+                    // Past most windows it is one and the same end of the
+                    // edge that comes nearest: that is asked once.
+                    let mut last = f32::NAN;
                     b.axes.iter().any(|w| {
                         let (_, t) = closest_params(w.ends, [p, q]);
-                        holds(b, p.lerp(q, t))
+                        t != std::mem::replace(&mut last, t) && holds(b, p.lerp(q, t))
                     }) || (1..8).any(|k| holds(b, p.lerp(q, k as f32 / 8.0)))
                 }
             }
@@ -2307,35 +2326,39 @@ pub(crate) mod touch {
             a
         }
         let mut met = vec![false; n];
-        for i in 0..n {
-            for j in (i + 1)..n {
-                // A pair that can change neither answer is not tested (#1393):
-                // both of its parts already meet something, and they are
-                // already one piece, so their touching would join nothing and
-                // mark nothing. The test it skips is the costly one - every
-                // sample of one part against the other's solid, which was
-                // nearly all of the boats' one-machine sweep (profiled at
-                // #1393: the tube containment loop, not this pairwise scan,
-                // so a spatial index over the boxes would have bought little)
-                // - and the answer is the same: a pair already in one set
-                // unions nothing, and a part is never skipped before it meets
-                // something.
-                if met[i] && met[j] && find(&mut parent, i) == find(&mut parent, j) {
+        // Every pair whose boxes meet - grown, as [`holds`]' are, past the
+        // contains test's own tolerance. A fitting set exactly on a deck
+        // plank, its floor the plank's top, has a box apart from the plank's
+        // by a rounding (#1577), and was never asked.
+        let mut near: Vec<(f32, usize, usize)> = Vec::new();
+        for (i, a) in parts.iter().enumerate() {
+            for (j, b) in parts.iter().enumerate().skip(i + 1) {
+                if !apart(a.reach.0, a.reach.1, b.reach.0, b.reach.1) {
+                    let size = |lo: Vec3, hi: Vec3| (hi - lo).element_product();
+                    let shared = size(a.reach.0.max(b.reach.0), a.reach.1.min(b.reach.1));
+                    let less = size(a.reach.0, a.reach.1).min(size(b.reach.0, b.reach.1));
+                    near.push((shared / less, i, j));
+                }
+            }
+        }
+        // A pair that can change neither answer is not tested (#1393): both
+        // of its parts already meet something, and they are already one piece,
+        // so their touching would join nothing and mark nothing - and a part
+        // is never skipped before it meets something. The answer is the same
+        // in whatever order the pairs are asked, so those come first that
+        // most likely meet, the smaller deepest in the box of the larger, and
+        // of each what its samples say: by the time the costly witnesses are
+        // asked she is nearly one piece, and few pairs are left to ask.
+        near.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+        for asked in [meet_at_samples, meet_between_samples] {
+            for &(_, i, j) in &near {
+                let (ri, rj) = (find(&mut parent, i), find(&mut parent, j));
+                if met[i] && met[j] && ri == rj {
                     continue;
                 }
-                // Cheap reject first: nothing can touch across disjoint boxes
-                // - grown, as [`holds`]' are, past the contains test's own
-                // tolerance. A fitting set exactly on a deck plank, its floor
-                // the plank's top, has a box apart from the plank's by a
-                // rounding (#1577), and was never asked.
-                let (a, b) = (&parts[i], &parts[j]);
-                if apart(a.reach.0, a.reach.1, b.reach.0, b.reach.1) {
-                    continue;
-                }
-                if meet(a, b) {
+                if asked(&parts[i], &parts[j]) {
                     met[i] = true;
                     met[j] = true;
-                    let (ri, rj) = (find(&mut parent, i), find(&mut parent, j));
                     parent[ri] = rj;
                 }
             }

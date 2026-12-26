@@ -85,17 +85,36 @@ pub(crate) fn pane(w: &mut Work, coat: Coat, corners: &[Vec3], out: Vec3, off: f
     );
 }
 
-/// A round skin asked for by two shares, `at(u, v)`, about a point `inside`
-/// it: the spot itself and the way the skin looks there.
-pub(crate) fn skinned(
-    at: impl Fn(f32, f32) -> Vec3,
+/// A round skin asked for by two shares.
+pub(crate) trait Skin {
+    /// The spot at the shares `u` and `v`.
+    fn spot(&self, u: f32, v: f32) -> Vec3;
+
+    /// The spot, and the way the skin looks there: five spots' work.
+    fn at(&self, u: f32, v: f32) -> (Vec3, Vec3);
+}
+
+/// The skin whose spots `at(u, v)` tells, about a point `inside` it.
+pub(crate) fn skinned<F: Fn(f32, f32) -> Vec3>(at: F, inside: Vec3) -> Skinned<F> {
+    Skinned { at, inside }
+}
+
+pub(crate) struct Skinned<F> {
+    at: F,
     inside: Vec3,
-) -> impl Fn(f32, f32) -> (Vec3, Vec3) {
-    move |u, v| {
+}
+
+impl<F: Fn(f32, f32) -> Vec3> Skin for Skinned<F> {
+    fn spot(&self, u: f32, v: f32) -> Vec3 {
+        (self.at)(u, v)
+    }
+
+    fn at(&self, u: f32, v: f32) -> (Vec3, Vec3) {
+        let Self { at, inside } = self;
         let here = at(u, v);
         let e = 0.02;
         let out = (at(u + e, v) - at(u - e, v)).cross(at(u, v + e) - at(u, v - e));
-        let out = if out.dot(here - inside) < 0.0 {
+        let out = if out.dot(here - *inside) < 0.0 {
             -out
         } else {
             out
@@ -104,22 +123,37 @@ pub(crate) fn skinned(
     }
 }
 
+/// A piece of a skin: the shares of it that `to` makes of its own.
+pub(crate) struct Piece<'a, F> {
+    pub(crate) of: &'a dyn Skin,
+    pub(crate) to: F,
+}
+
+impl<F: Fn(f32, f32) -> [f32; 2]> Skin for Piece<'_, F> {
+    fn spot(&self, u: f32, v: f32) -> Vec3 {
+        let [u, v] = (self.to)(u, v);
+        self.of.spot(u, v)
+    }
+
+    fn at(&self, u: f32, v: f32) -> (Vec3, Vec3) {
+        let [u, v] = (self.to)(u, v);
+        self.of.at(u, v)
+    }
+}
+
 /// The flats that cover the whole of a round skin's `at(0..1, 0..1)` in
 /// `cells`, each with its corners, the way it looks, and how far it has to
 /// stand out so that the skin nowhere bulges through it.
-pub(crate) fn flats(
-    at: &dyn Fn(f32, f32) -> (Vec3, Vec3),
-    [n, m]: [usize; 2],
-) -> Vec<([Vec3; 4], Vec3, f32)> {
+pub(crate) fn flats(skin: &dyn Skin, [n, m]: [usize; 2]) -> Vec<([Vec3; 4], Vec3, f32)> {
     let mut out = Vec::new();
     for i in 0..n * m {
         let (u, v) = ((i % n) as f32, (i / n) as f32);
-        let on = |du: f32, dv: f32| at((u + du) / n as f32, (v + dv) / m as f32).0;
+        let on = |du: f32, dv: f32| skin.spot((u + du) / n as f32, (v + dv) / m as f32);
         let corners = [on(0.0, 0.0), on(1.0, 0.0), on(1.0, 1.0), on(0.0, 1.0)];
         let looks = (corners[2] - corners[0])
             .cross(corners[3] - corners[1])
             .normalize_or(Vec3::Y);
-        let seen = at((u + 0.5) / n as f32, (v + 0.5) / m as f32).1;
+        let seen = skin.at((u + 0.5) / n as f32, (v + 0.5) / m as f32).1;
         let looks = if looks.dot(seen) < 0.0 { -looks } else { looks };
         let middle = corners.iter().sum::<Vec3>() / 4.0;
         let bulge = (0..25)
@@ -132,16 +166,10 @@ pub(crate) fn flats(
 }
 
 /// Glass over a round skin, in flats, `off` clear of it at its highest.
-pub(crate) fn glazed(
-    w: &mut Work,
-    coat: Coat,
-    at: &dyn Fn(f32, f32) -> (Vec3, Vec3),
-    cells: [usize; 2],
-    off: f32,
-) {
+pub(crate) fn glazed(w: &mut Work, coat: Coat, skin: &dyn Skin, cells: [usize; 2], off: f32) {
     // One height for all of a pane, or its flats would step at every joint -
     // and each a little large, or the skin would show between them.
-    let laid = flats(at, cells);
+    let laid = flats(skin, cells);
     let bulge = laid.iter().map(|f| f.2).fold(0.0f32, f32::max);
     for (corners, looks, _) in laid {
         let middle = corners.iter().sum::<Vec3>() / 4.0;
@@ -152,11 +180,7 @@ pub(crate) fn glazed(
 
 /// The way round the edge of a round skin's `at(0..1, 0..1)`, `[n, m]`
 /// stretches a side, `off` proud of it: what a frame is laid along.
-pub(crate) fn rim_of(
-    at: &dyn Fn(f32, f32) -> (Vec3, Vec3),
-    [n, m]: [usize; 2],
-    off: f32,
-) -> Vec<(Vec3, Vec3)> {
+pub(crate) fn rim_of(skin: &dyn Skin, [n, m]: [usize; 2], off: f32) -> Vec<(Vec3, Vec3)> {
     let share = |i: usize, n: usize| i as f32 / n as f32;
     let mut way: Vec<[f32; 2]> = (0..n).map(|i| [share(i, n), 0.0]).collect();
     way.extend((0..m).map(|i| [1.0, share(i, m)]));
@@ -164,7 +188,7 @@ pub(crate) fn rim_of(
     way.extend((0..=m).map(|i| [0.0, 1.0 - share(i, m)]));
     way.into_iter()
         .map(|[u, v]| {
-            let (p, out) = at(u, v);
+            let (p, out) = skin.at(u, v);
             (p + out * off, out)
         })
         .collect()
