@@ -43,6 +43,68 @@ pub struct PendingSurfaceBakes {
     jobs: HashMap<TextureCacheKey, PendingBake>,
 }
 
+impl PendingSurfaceBakes {
+    /// How many bakes nobody waits for are under way (#2100).
+    pub(crate) fn unasked(&self) -> usize {
+        self.jobs.values().filter(|b| b.targets.is_empty()).count()
+    }
+
+    /// Begin `bake` for a region nobody is in yet: it goes into the
+    /// [`TextureCache`] like any other, and a material that asks for it while
+    /// it runs joins it like any other. `false` where it runs already.
+    pub(super) fn begin_unasked(
+        &mut self,
+        bake: super::material::SurfaceBake,
+        now: f64,
+        log: Option<&mut crate::diagnostics::SessionLog>,
+    ) -> bool {
+        if self.jobs.contains_key(&bake.key) {
+            return false;
+        }
+        let size = bake.key.width;
+        self.begin(bake.key, bake.job, size, Vec::new(), bake.is_card, now, log);
+        true
+    }
+
+    #[allow(clippy::too_many_arguments)] // Each is a part of the job or its log line.
+    fn begin(
+        &mut self,
+        key: TextureCacheKey,
+        job: gen_jobs::TextureBakeJob,
+        size: u32,
+        targets: Vec<Handle<WeatheredMaterial>>,
+        is_card: bool,
+        now: f64,
+        log: Option<&mut crate::diagnostics::SessionLog>,
+    ) {
+        // Low fingerprint bits are plenty to pair Started/Completed in the log.
+        let job_name = format!("surface_tex_{}_{:08x}", key.kind, key.fingerprint as u32);
+        let task = crate::offload::offload(GenJob::TextureBake {
+            job: Box::new(job),
+            width: size,
+            height: size,
+        });
+        if let Some(log) = log {
+            log.info(
+                now,
+                crate::diagnostics::event::EventPayload::OffloadJobStarted {
+                    job: job_name.clone(),
+                },
+            );
+        }
+        self.jobs.insert(
+            key,
+            PendingBake {
+                task,
+                is_card,
+                targets,
+                spawned_at: now,
+                job_name,
+            },
+        );
+    }
+}
+
 /// One airborne bake and every material waiting on it.
 struct PendingBake {
     task: Task<GenResult>,
@@ -69,9 +131,6 @@ macro_rules! define_surface_bake_job {
     ($(($variant:ident, $module:ident, $config_ty:ty, $generator_ty:ty, $kind:ident)),* $(,)?) => {
         /// Map a material's texture config to its offloadable bake job.
         /// `None` for [`TextureConfig::None`] - nothing to bake.
-        // Only the wasm dispatch fork calls this at runtime; native builds
-        // exercise it from unit tests alone.
-        #[cfg_attr(all(not(target_arch = "wasm32"), not(test)), allow(dead_code))]
         pub(super) fn surface_bake_job(cfg: &TextureConfig) -> Option<gen_jobs::TextureBakeJob> {
             match cfg {
                 TextureConfig::None => None,
@@ -110,34 +169,18 @@ pub(super) fn dispatch_surface_bake(
     let now = world
         .get_resource::<Time>()
         .map_or(0.0, |t| t.elapsed_secs_f64());
-    // Low fingerprint bits are plenty to pair Started/Completed in the log.
-    let job_name = format!("surface_tex_{}_{:08x}", key.kind, key.fingerprint as u32);
-
-    let task = crate::offload::offload(GenJob::TextureBake {
-        job: Box::new(job),
-        width: size,
-        height: size,
-    });
-
-    if let Some(mut log) = world.get_resource_mut::<crate::diagnostics::SessionLog>() {
-        log.info(
-            now,
-            crate::diagnostics::event::EventPayload::OffloadJobStarted {
-                job: job_name.clone(),
-            },
-        );
-    }
-
-    world.resource_mut::<PendingSurfaceBakes>().jobs.insert(
-        key,
-        PendingBake {
-            task,
+    world.resource_scope(|world, mut pending: Mut<PendingSurfaceBakes>| {
+        let mut log = world.get_resource_mut::<crate::diagnostics::SessionLog>();
+        pending.begin(
+            key,
+            job,
+            size,
+            vec![target],
             is_card,
-            targets: vec![target],
-            spawned_at: now,
-            job_name,
-        },
-    );
+            now,
+            log.as_deref_mut(),
+        );
+    });
 }
 
 /// Drain finished offloaded surface bakes: hand the worker's pixels to

@@ -222,8 +222,10 @@ const TARGET_SIZE: u32 = 256;
 const BACKDROP: Color = Color::srgb(0.14, 0.15, 0.19);
 
 /// Yaw of the fixed three-quarter view, matching the angle the headless
-/// `render` tool frames a single subject from.
-const VIEW_YAW: f32 = std::f32::consts::FRAC_PI_4;
+/// `render` tool frames a single subject from, and so the shelf's own
+/// picture of it. A thing's front is its -Z: a view from the +Z side shows
+/// every one of them from behind.
+const VIEW_YAW: f32 = 3.0 * std::f32::consts::FRAC_PI_4;
 /// Elevation of that view, in degrees above the subject's centre.
 const VIEW_ELEVATION_DEG: f32 = 18.0;
 /// Vertical half-angle of the preview camera, and the margin the framing
@@ -243,6 +245,19 @@ const BEAST_VIEW_DEG: f32 = 60.0;
 /// a safety margin, it is a rule that renders every small item small, and
 /// the catalogue's smallest entries are centimetres across.
 const MIN_VIEW_DISTANCE: f32 = 0.05;
+/// How far the camera sees, in metres: past the Catalogue's largest thing, a
+/// tower of 171 m, which it stands 284 m from.
+const VIEW_FAR: f32 = 500.0;
+/// Where the lamp hangs from the middle of a small thing, in metres: over
+/// the camera's shoulder, a little to its left.
+const LAMP_FROM: Vec3 = Vec3::new(4.0, 4.0, -3.0);
+/// How strong it is there, and how far it reaches.
+const LAMP_LUMENS: f32 = 4_000_000.0;
+const LAMP_RANGE: f32 = 40.0;
+/// How many of a thing's own radii the lamp keeps from its middle. A lamp at
+/// one distance from everything stands inside a large thing, or burns a white
+/// spot on its near side and leaves the rest dark.
+const LAMP_RADII: f32 = 3.0;
 
 /// What the UI is asking the preview to show (#1297, #1301).
 ///
@@ -483,6 +498,14 @@ struct StandingBody {
 #[derive(Component)]
 pub struct PreviewCamera;
 
+/// The stage's one lamp, moved and strengthened to fit what it lights
+/// ([`lamp_placement`]).
+#[derive(Component)]
+struct PreviewLamp;
+
+/// What is moved and what is strengthened of it.
+type LampParts = (&'static mut Transform, &'static mut PointLight);
+
 pub struct ItemPreviewPlugin;
 
 impl Plugin for ItemPreviewPlugin {
@@ -578,7 +601,7 @@ pub(crate) fn setup_preview(
                 // The stage holds one item and nothing else, so the depth
                 // range only has to cover it.
                 near: 0.01,
-                far: 200.0,
+                far: VIEW_FAR,
                 ..default()
             }),
             // `GlobalAmbientLight` is a resource in this Bevy and would
@@ -600,15 +623,17 @@ pub(crate) fn setup_preview(
     // position-independent, so even confined to this layer it would want
     // shadow cascades sized for a world. Shadows are off outright - a
     // 256 px thumbnail cannot show them and they would double the pass.
+    let (stand, intensity, range) = lamp_placement(STAGE_ORIGIN, 0.0);
     commands.spawn((
+        PreviewLamp,
         PointLight {
-            intensity: 4_000_000.0,
-            range: 40.0,
+            intensity,
+            range,
             shadow_maps_enabled: false,
             ..default()
         },
         layers,
-        Transform::from_translation(STAGE_ORIGIN + Vec3::new(3.0, 4.0, 4.0)),
+        Transform::from_translation(stand),
     ));
 
     // The `Image` handle itself is deliberately NOT kept here: egui holds
@@ -1278,6 +1303,7 @@ pub(crate) fn preview_for_test(camera: Entity) -> ItemPreview {
 fn frame_preview(
     mut preview: ResMut<ItemPreview>,
     mut cameras: Query<&mut Transform, With<PreviewCamera>>,
+    mut lamps: Query<LampParts, (With<PreviewLamp>, Without<PreviewCamera>)>,
     bounds: Query<(&GlobalTransform, &Aabb, &RenderLayers), Without<SkinnedMesh>>,
     globals: Query<&GlobalTransform>,
 ) {
@@ -1286,11 +1312,11 @@ fn frame_preview(
         return;
     }
     let layers = RenderLayers::layer(PREVIEW_LAYER);
-    let placement = if preview.stage.is_some() {
+    let (placement, centre, radius) = if preview.stage.is_some() {
         let Some((centre, radius)) = stage_bounds(&bounds, &layers) else {
             return;
         };
-        camera_placement(centre, radius)
+        (camera_placement(centre, radius), centre, radius)
     } else {
         let Some(body) = preview.shown_body_mut() else {
             return;
@@ -1315,12 +1341,20 @@ fn frame_preview(
         if let Some((props_min, props_max)) = stage_box(&bounds, &layers) {
             points.extend(box_corners(props_min, props_max));
         }
-        body_placement(&points)
+        let (min, max) = box_of(&points);
+        let (centre, radius) = ((min + max) * 0.5, ((max - min) * 0.5).length());
+        (body_placement(&points), centre, radius)
     };
     let Ok(mut transform) = cameras.get_mut(preview.camera) else {
         return;
     };
     *transform = placement;
+    let (stand, intensity, range) = lamp_placement(centre, radius);
+    for (mut transform, mut lamp) in &mut lamps {
+        transform.translation = stand;
+        lamp.intensity = intensity;
+        lamp.range = range;
+    }
     preview.framed = true;
 }
 
@@ -1335,6 +1369,21 @@ fn frame_preview(
 fn camera_placement(centre: Vec3, radius: f32) -> Transform {
     let distance = (radius / (VIEW_FOV * 0.5).sin() * FRAMING_MARGIN).max(MIN_VIEW_DISTANCE);
     Transform::from_translation(centre + view_direction() * distance).looking_at(centre, Vec3::Y)
+}
+
+/// Where the lamp stands to light a bounding sphere of `radius` at `centre`,
+/// its strength and its reach.
+///
+/// It backs off with the thing's size and grows with the square of its
+/// distance, so the middle of a cathedral gets the light the middle of a
+/// chair does. A thing small enough for [`LAMP_FROM`] is lit from there.
+fn lamp_placement(centre: Vec3, radius: f32) -> (Vec3, f32, f32) {
+    let away = (radius * LAMP_RADII / LAMP_FROM.length()).max(1.0);
+    (
+        centre + LAMP_FROM * away,
+        LAMP_LUMENS * away * away,
+        LAMP_RANGE * away,
+    )
 }
 
 /// The unit vector from a subject's centre to the camera: the fixed
@@ -1358,10 +1407,7 @@ fn view_direction() -> Vec3 {
 /// air. A point nearer the camera than the middle needs more room, which is
 /// the `offset.dot(back)` term.
 fn body_placement(points: &[Vec3]) -> Transform {
-    let (min, max) = points.iter().fold(
-        (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
-        |(min, max), &p| (min.min(p), max.max(p)),
-    );
+    let (min, max) = box_of(points);
     let centre = (min + max) * 0.5;
     let back = view_direction();
     let right = Vec3::Y.cross(back).normalize();
@@ -1376,6 +1422,14 @@ fn body_placement(points: &[Vec3]) -> Transform {
         })
         .fold(MIN_VIEW_DISTANCE, f32::max);
     Transform::from_translation(centre + back * distance).looking_at(centre, Vec3::Y)
+}
+
+/// The box round `points`, `(min, max)`.
+fn box_of(points: &[Vec3]) -> (Vec3, Vec3) {
+    points.iter().fold(
+        (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
+        |(min, max), &p| (min.min(p), max.max(p)),
+    )
 }
 
 /// The eight corners of the box `(min, max)`.
@@ -2373,6 +2427,39 @@ mod body_tests {
             assert!(
                 (seen - degrees).abs() < 0.01,
                 "beast {beast}: the camera stands {seen} degrees off the face, not {degrees}"
+            );
+        }
+    }
+
+    /// A thing is shown from the side its front is on, and lit from the side
+    /// it is shown from, at every size: the lamp stays outside it, and its
+    /// middle gets the same light.
+    #[test]
+    fn a_thing_of_any_size_shows_its_front_in_the_same_light() {
+        let view = view_direction();
+        assert!(view.z < -0.5, "the camera looks at a thing's back: {view}");
+        let light_on = |radius: f32| {
+            let centre = STAGE_ORIGIN + Vec3::Y * radius;
+            let (stand, intensity, range) = lamp_placement(centre, radius);
+            let away = stand - centre;
+            assert!(
+                away.length() >= 2.9 * radius,
+                "radius {radius}: the lamp stands {} from its middle",
+                away.length()
+            );
+            assert!(away.normalize().dot(view) > 0.7, "it lights the far side");
+            let faded = 1.0 - (away.length() / range).powi(4);
+            intensity * faded * faded / away.length_squared()
+        };
+        // The Catalogue's largest thing has a radius of 87 m.
+        let far_side = camera_placement(Vec3::ZERO, 90.0).translation.length() + 90.0;
+        assert!(far_side < VIEW_FAR, "it ends {far_side} m away, unseen");
+        let small = light_on(0.2);
+        for radius in [1.0, 2.0, 6.0, 25.0, 80.0] {
+            let here = light_on(radius);
+            assert!(
+                (here / small - 1.0).abs() < 0.02,
+                "radius {radius}: {here} against {small}"
             );
         }
     }

@@ -354,9 +354,11 @@ pub(crate) fn casts_shadow(u: &CloudUniforms) -> bool {
 /// view is a box reaching back behind the camera, tall enough at a wide zoom
 /// to hold the deck between the camera and the ground - a sheet of cloud
 /// over the frame. A hidden deck casts no shadow either, so the clouds'
-/// shade leaves the ground with it. Writes only a change.
+/// shade leaves the ground with it. Hidden too in a region that no daylight
+/// comes into (#2103). Writes only a change.
 pub fn hide_cloud_deck(
     camera: Query<&Projection, crate::camera::IsWorldCamera>,
+    drawn: Option<Res<crate::drawn_environment::DrawnEnvironment>>,
     mut decks: Query<&mut Visibility, With<CloudLayer>>,
 ) {
     let Ok(projection) = camera.single() else {
@@ -364,6 +366,7 @@ pub fn hide_cloud_deck(
     };
     let wanted = match projection {
         Projection::Orthographic(_) => Visibility::Hidden,
+        _ if drawn.is_some_and(|drawn| !drawn.outside_shows()) => Visibility::Hidden,
         _ => Visibility::Inherited,
     };
     for mut visibility in decks.iter_mut() {

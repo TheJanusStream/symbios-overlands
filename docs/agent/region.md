@@ -919,6 +919,22 @@ Cross-theme, Monument). In the World Editor: Environment, Name and banner.
   whatever the time. Render an hour with `render --world <did> --hour 18`
   (without `--hour`, a turning day renders at the hour it is now); noon's
   fields stay the lever for every hour, so judge a colour change at 12.
+- **Indoors** (#2103): `/environment/indoors` `{"daylight": 4000}` says the
+  region is indoors, whatever it is built from, and how much daylight comes in
+  (0 to 1, scaled: 0 a cellar, a cave or a mall without a window, about 4000 a
+  room with windows, 10000 a hall of glass). Rain, snow, gusts and a weather's
+  fog stay outside, plants and flags stand in a draught, clouds throw no shade
+  on the floor, the air is clearer, and the shade is the room's own light in
+  place of the sky's. The sky, the sun's beam and the far land are whole
+  through an opening from about 3500 on and dimmer under it. At 0 none of them
+  is drawn, a gap in the wall shows the dark, and the hour and the weather
+  count for nothing. The other fields keep their values and mean the light
+  outside, so set them for the view through the windows and `daylight` for the
+  room. The wind a seed gave the world is muffled with the weather's sound; a
+  track you made yourself plays as it is, and so do the seed's birds and
+  crickets, which are `sound_...` items: take them out of a mall. It builds
+  nothing: without a roof the sun still falls in. Remove the key to be under
+  the open sky again.
 - **An approved mood as one hour of a turning day**: the day sets a quarter
   turn round from noon's bearing, so put noon's sun a quarter turn back from
   where the mood's sun stands - Isoline's dusk sun at bearing 300 across the
@@ -1355,7 +1371,8 @@ A forest is a few generators and a scatter placement each:
   cone 45 to 80, reach 5 m, brightness 6) lights the chamber, and at night
   nothing outside but the floor seen through the door (live session 35). By
   day the sky lights a closed room as it does the open, so an indoor lamp
-  shows at night. A light on an
+  shows at night - or at any hour in a region that is indoors with little
+  daylight. A light on an
   instance set's copy is not drawn (place a lit piece as a placement of
   its own; the World Editor says so on an item placed only as a set), nor
   one in an item's picture. A light on an avatar's body or what it wears

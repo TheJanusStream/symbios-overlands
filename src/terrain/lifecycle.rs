@@ -164,7 +164,10 @@ pub(super) fn maybe_regenerate_terrain(
     geo_job: Option<Res<super::geo::GeoTerrainJob>>,
     mut fetcher: Option<ResMut<crate::geodata::GeoFetcher>>,
     heightmap: Option<Res<FinishedHeightMap>>,
-    generated: Option<Res<super::GeneratedLand>>,
+    (generated, source): (
+        Option<Res<super::GeneratedLand>>,
+        Option<Res<super::HeightMapSource>>,
+    ),
     time: Res<Time>,
 ) {
     // Capture the terrain *target* of any observed change *before* we
@@ -179,15 +182,17 @@ pub(super) fn maybe_regenerate_terrain(
     // A missing terrain generator (`find_terrain_config` → `None`) is a
     // real, distinct target - the owner deleted the terrain - and queues
     // `Some(None)` so the heightfield is torn down rather than left as an
-    // orphaned phantom mesh. We only skip updating the target on a
-    // serialisation failure, which preserves the old "leave it alone"
-    // behaviour for that (vanishingly rare) case.
+    // orphaned phantom mesh.
     let berlin = record
         .0
         .geo_source
         .as_ref()
         .and_then(crate::pds::GeoSource::berlin_square)
         .is_some();
+    // Whether the ground standing is another terrain's than `record`'s.
+    let stands_for_another = |record: &crate::pds::RoomRecord| {
+        heightmap.is_some() && !super::heightmap_is_current(record, source.as_deref())
+    };
     if record.is_changed() {
         // Only the terrain config gates a heightmap regen. A road-config edit
         // does *not* regenerate terrain - `roads::maybe_rebuild_roads` re-meshes
@@ -256,7 +261,10 @@ pub(super) fn maybe_regenerate_terrain(
         }
         (Some(_), Some(_)) => Apply::Regenerate,
         (Some(_), None) => Apply::Teardown, // terrain generator deleted
-        (None, _) => Apply::Nothing,        // first observation / nothing built
+        // Left a region without a terrain, which stands on the default one:
+        // that is no ground of the next region's (#2100).
+        (None, _) if stands_for_another(&record.0) => Apply::Regenerate,
+        (None, _) => Apply::Nothing, // first observation / nothing built
     };
     last_cfg.0 = target;
 
@@ -990,6 +998,55 @@ mod tests {
             bits(&super::super::rebuild_generated_land_for_record(&record).0)
         );
         assert_eq!(terrain(&mut record).shapes.len(), 1, "they stay");
+    }
+
+    /// #2100: a region without a terrain stands on the default one, which no
+    /// key was ever held for. The region a door leads to from there gets its
+    /// own ground: the journey waits for it, and nothing else would build it.
+    #[test]
+    fn a_region_reached_from_one_without_a_terrain_gets_its_own_ground() {
+        let mut bare = world();
+        bare.generators
+            .retain(|_, generator| !matches!(generator.kind, GeneratorKind::Terrain(_)));
+        assert!(crate::pds::find_terrain_config(&bare).is_none());
+        let mut app = ground_app(bare);
+        let (mut landed, mut frame) = (false, 0);
+        settle(&mut app, &mut landed, &mut frame);
+        app.world_mut().resource_mut::<LiveRoomRecord>().0 = world();
+        settle(&mut app, &mut landed, &mut frame);
+        assert_eq!(
+            bits(&app.world().resource::<FinishedHeightMap>().0),
+            bits(&super::super::rebuild_heightmap_for_record(&world())),
+            "it stands on the ground of the region left"
+        );
+    }
+
+    /// #2100: a terrain that holds something of a newer version cannot be
+    /// written, which is how terrains are compared. Its ground is built all
+    /// the same, once.
+    #[test]
+    fn a_terrain_nobody_can_write_gets_its_own_ground_too() {
+        let mut newer = world();
+        terrain(&mut newer).seed ^= 1;
+        terrain(&mut newer).material.layers[0] = SovereignTextureConfig::Unknown;
+        assert!(serde_json::to_string(terrain(&mut newer)).is_err());
+        let mut app = ground_app(world());
+        let (mut landed, mut frame) = (false, 0);
+        settle(&mut app, &mut landed, &mut frame);
+        app.world_mut().resource_mut::<LiveRoomRecord>().0 = newer.clone();
+        settle(&mut app, &mut landed, &mut frame);
+        assert_eq!(
+            bits(&app.world().resource::<FinishedHeightMap>().0),
+            bits(&super::super::rebuild_heightmap_for_record(&newer)),
+            "it stands on the ground of the region left"
+        );
+        // An edit of anything else leaves the ground alone.
+        app.world_mut()
+            .resource_mut::<LiveRoomRecord>()
+            .set_changed();
+        app.update();
+        assert!(!app.world().contains_resource::<TerrainTask>());
+        assert!(app.world().contains_resource::<FinishedHeightMap>());
     }
 
     /// Heights that moved under laid textures are given their weights again

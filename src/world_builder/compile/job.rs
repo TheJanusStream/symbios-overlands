@@ -37,21 +37,44 @@ use crate::state::{AppState, TravelPhase};
 /// L-system bake) remains atomic and can overshoot.
 pub(super) const SLICE_BUDGET: Duration = Duration::from_millis(5);
 
-/// [`SLICE_BUDGET`] while the player is held and only waits: behind the
-/// loading page, or behind a journey's veil (#2066). At 5 ms the page spent
+/// [`SLICE_BUDGET`] while the player is held and only waits behind the
+/// loading page (#2066). At 5 ms the page spent
 /// most of each frame on everything but the world: hypha's 3 s of building
 /// were spread over 180 frames. 50 ms still lets the page count its seconds
 /// and answer its button about twenty times a second.
 pub(super) const WAITING_SLICE_BUDGET: Duration = Duration::from_millis(50);
+
+/// The same behind a journey's veil (#2100), which has nothing to press and
+/// says that it can pause. Every frame there costs a browser more than a
+/// tenth of a second besides what is built in it, so a few long slices are
+/// over sooner than many short ones; but a picture that stands still for
+/// longer than half a second looks like one that has died. Measured from the
+/// door to the first step, and the longest standstill: hypha's 2.0 s and
+/// 0.40 s, against 2.0 s and 0.54 s with slices of 300 ms.
+pub(super) const JOURNEY_SLICE_BUDGET: Duration = Duration::from_millis(200);
 
 /// The budget for a frame in `state`, with a journey in `phase` if any.
 ///
 /// The login page keeps the short slice: there the world is a backdrop to a
 /// form somebody types into. So does a journey still fetching: the player
 /// looks at the world they are in, and nothing is being built.
-pub(super) fn slice_budget(state: Option<&AppState>, phase: Option<TravelPhase>) -> Duration {
-    let held = matches!(phase, Some(TravelPhase::Building | TravelPhase::Rebuilding));
-    if held || state == Some(&AppState::Loading) {
+///
+/// `slices` is how many the job has had.
+pub(super) fn slice_budget(
+    state: Option<&AppState>,
+    phase: Option<TravelPhase>,
+    slices: u32,
+) -> Duration {
+    if matches!(phase, Some(TravelPhase::Building | TravelPhase::Rebuilding)) {
+        // In the frame after the first slice the browser makes the shaders of
+        // all it brought - for hypha's a quarter of a second - so nothing is
+        // built in that one.
+        if slices == 1 {
+            Duration::ZERO
+        } else {
+            JOURNEY_SLICE_BUDGET
+        }
+    } else if state == Some(&AppState::Loading) {
         WAITING_SLICE_BUDGET
     } else {
         SLICE_BUDGET
@@ -637,8 +660,8 @@ mod tests {
     //! carries the unit coverage; the executor's ECS flow is exercised
     //! by the existing integration suite plus manual smoke tests.
     use super::{
-        ActiveJob, CompileJob, FingerprintPass, QueuedUnit, SLICE_BUDGET, WAITING_SLICE_BUDGET,
-        slice_budget, unit_fingerprint,
+        ActiveJob, CompileJob, FingerprintPass, JOURNEY_SLICE_BUDGET, QueuedUnit, SLICE_BUDGET,
+        WAITING_SLICE_BUDGET, slice_budget, unit_fingerprint,
     };
     use crate::pds::{Fp, RoomRecord};
     use crate::state::{AppState, TravelPhase};
@@ -652,14 +675,17 @@ mod tests {
     fn a_slice_is_long_only_while_the_player_waits() {
         for state in [None, Some(AppState::Login), Some(AppState::InGame)] {
             for phase in [None, Some(TravelPhase::Fetching)] {
-                assert_eq!(slice_budget(state.as_ref(), phase), SLICE_BUDGET);
+                for slices in [0, 1, 9] {
+                    assert_eq!(slice_budget(state.as_ref(), phase, slices), SLICE_BUDGET);
+                }
             }
         }
-        let loading = slice_budget(Some(&AppState::Loading), None);
+        let loading = slice_budget(Some(&AppState::Loading), None, 0);
         assert_eq!(loading, WAITING_SLICE_BUDGET);
         for phase in [TravelPhase::Building, TravelPhase::Rebuilding] {
-            let held = slice_budget(Some(&AppState::InGame), Some(phase));
-            assert_eq!(held, WAITING_SLICE_BUDGET);
+            let held = |slices| slice_budget(Some(&AppState::InGame), Some(phase), slices);
+            assert_eq!([held(0), held(2), held(9)], [JOURNEY_SLICE_BUDGET; 3]);
+            assert_eq!(held(1), std::time::Duration::ZERO, "the shaders' frame");
         }
     }
 

@@ -656,7 +656,7 @@ mod tests {
             env: midnight.env,
             hour: Some(0.0),
             moon: Some(midnight.moon),
-            weather: Default::default(),
+            ..Default::default()
         });
         assert_eq!(settle(&mut app), 0, "night falls and nothing is rebuilt");
         assert_eq!(lights(&app), 1.0);

@@ -84,7 +84,7 @@ fn bands_of(biome: BiomeArchetype) -> Bands {
 }
 
 /// The names the four bands go by in the editor's timeline.
-const BAND_NAMES: [&str; 4] = ["low", "middle", "high", "leaves"];
+pub(crate) const BAND_NAMES: [&str; 4] = ["low", "middle", "high", "leaves"];
 
 /// How many decibels over its instruments' own level the air is written: a
 /// little under the loudest of what one hears in it.

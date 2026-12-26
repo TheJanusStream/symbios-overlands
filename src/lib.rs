@@ -86,13 +86,16 @@ pub mod geodata;
 pub mod grass;
 pub mod ground_cover;
 pub mod guest;
+pub mod indoors;
 pub mod interaction;
 pub mod item_preview;
 pub mod loading;
 pub mod network;
+pub mod next_region;
 pub mod notify;
 pub mod oauth;
 pub mod offload;
+mod pace;
 pub mod pds;
 pub mod photo;
 pub mod play;
@@ -449,6 +452,8 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
         // Fetches and keeps GDI Berlin's geodata for geodata regions (#1582).
         .add_plugins(geodata::GeodataPlugin)
         .add_plugins(player::PlayerPlugin)
+        // What is behind the door one walks up to, made ready (#2100).
+        .add_plugins(next_region::NextRegionPlugin)
         .add_plugins(camera::CameraPlugin)
         .add_plugins(attract::AttractPlugin)
         .add_plugins(network::NetworkPlugin)
@@ -1146,16 +1151,11 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
         Update,
         ui::photo::poll_photo_saves.run_if(in_state(AppState::InGame)),
     );
-    // The room at its hour (#1677) and under its weather (#1678), which the
-    // sky, the sun, the sky light and what falls all read.
-    drawn_environment::register(app);
+    register_drawn_world(app);
     // A visit that meets nobody starts in good light (#2075).
     time_of_day::visit::register(app);
     // The small pictures on the sign-in screen (#2077).
     ui::login::register_door_pictures(app);
-    weather::precipitation::register(app);
-    world_builder::particles::fire::register(app);
-    weather::lightning::register(app);
     // The weather's own sound, and the ambient bed under it (#1771).
     weather::sound::register(app);
     // The sun's shadow cascades follow the orbit zoom (#1475).
@@ -1196,7 +1196,19 @@ pub(crate) fn register_headless_atmosphere(app: &mut App) {
                 sky_light::update_sky_light.after(drawn_environment::DrawEnvironmentSet),
             ),
         );
+    register_drawn_world(app);
+}
+
+/// What the game and the render tool's world draw alike: the room at its hour
+/// (#1677) and under its weather (#1678), which the sky, the sun, the sky
+/// light and what falls all read; what a region that is indoors leaves out of
+/// the picture (#2103); what falls, the fires and the lightning.
+///
+/// One list for both. As two, a system the tool alone had showed right in
+/// every picture and was missing in the game (#2103).
+fn register_drawn_world(app: &mut App) {
     drawn_environment::register(app);
+    indoors::register(app);
     weather::precipitation::register(app);
     world_builder::particles::fire::register(app);
     weather::lightning::register(app);

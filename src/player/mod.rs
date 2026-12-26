@@ -125,6 +125,7 @@ pub use portal::PortalCooldown;
 pub use portal::PortalTravelTask;
 pub(crate) use portal::begin_portal_travel;
 pub(crate) use portal::end_journey_unarrived;
+pub(crate) use portal::{TravelOutcome, ask_for_region};
 // For the agent's `play start` (#2013) and the view behind the sign-in card (#2076).
 pub(crate) use preset::set_down_height;
 pub use preset::{

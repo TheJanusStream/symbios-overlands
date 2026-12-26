@@ -319,7 +319,11 @@ fn flash_lightning(
 ) {
     // No room, no storm: a weather left in the drawn environment after a
     // logout does not strike on the login screen.
-    let weather = record.as_ref().and_then(|r| r.0.environment.weather);
+    // Nor does one that no daylight comes in from (#2103).
+    let weather = record
+        .as_ref()
+        .and_then(|r| r.0.environment.weather)
+        .filter(|_| drawn.outside_shows());
     let held = held.map(|h| h.0);
     let now = unix_now();
     let stormy = weather.is_some_and(|w| storm_at(&w, now) > 0.0);
@@ -359,7 +363,9 @@ fn flash_lightning(
     // thunder, fall all the same.
     let share = settings
         .as_ref()
-        .map_or(1.0, |s| s.effects_intensity.flash_scale());
+        .map_or(1.0, |s| s.effects_intensity.flash_scale())
+        // And of that, what gets in through a roof.
+        * drawn.flash_share();
     let whole = flash;
     flash *= share;
     if !stormy && held.is_none() && !lightning.coming.is_empty() {
@@ -372,6 +378,7 @@ fn flash_lightning(
         && lightning.coming.iter().any(|&(due, ..)| due <= now)
     {
         let silent = muted.is_some_and(|m| m.0);
+        let muffled = drawn.inside.map_or(1.0, |inside| inside.heard());
         let room = MAX_THUNDER.saturating_sub(voices.iter().count());
         let mut arrived = Vec::new();
         lightning.coming.retain(|&(due, volume, near)| {
@@ -397,7 +404,7 @@ fn flash_lightning(
                 AudioPlayer::new(clip),
                 PlaybackSettings {
                     mode: PlaybackMode::Despawn,
-                    volume: Volume::Linear(volume),
+                    volume: Volume::Linear(volume * muffled),
                     muted: silent,
                     ..PlaybackSettings::ONCE
                 },
@@ -421,8 +428,8 @@ fn flash_lightning(
         lightning.flash = flash;
     }
     let added = Vec3::from_array(cfg::FLASH_SKY) * flash;
-    let base = crate::sky::drawn_sky(&drawn.env).zenith;
-    let zenith = (base.truncate() + added).extend(flash);
+    let base = drawn.sky();
+    let zenith = (base.zenith.truncate() + added).extend(flash);
     for handle in &sky_box {
         if skies
             .get(&handle.0)
@@ -442,6 +449,8 @@ fn flash_lightning(
         }
     }
     if let Some(mut waters) = waters {
+        let mirrored = drawn.mirrored_sky(base).zenith;
+        let zenith = (mirrored.truncate() + added).extend(flash);
         let unlit: Vec<_> = waters
             .iter()
             .filter(|(_, water)| water.extension.uniforms.sky_zenith != zenith)

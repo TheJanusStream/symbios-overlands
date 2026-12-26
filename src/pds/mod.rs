@@ -282,8 +282,8 @@ pub use play::{
 };
 pub use prim::PropMeshType;
 pub use room::{
-    DefaultLanding, Environment, MAX_ROAD_NETWORKS, RoomRecord, TimeOfDay, Weather, WeatherKind,
-    delete_room_record, fetch_room_record, find_road_config, find_road_configs,
+    DefaultLanding, Environment, Indoors, MAX_ROAD_NETWORKS, RoomRecord, TimeOfDay, Weather,
+    WeatherKind, delete_room_record, fetch_room_record, find_road_config, find_road_configs,
     find_terrain_config, publish_room_record, reset_room_record,
 };
 pub use rules::{

@@ -50,12 +50,15 @@
 //! crosses the ceiling while a save is in flight can still put a guest back
 //! to that save: the edits it took live before the crossing were newer.
 
+use bevy::ecs::change_detection::Tick;
 use bevy::prelude::*;
 use bevy::tasks::Task;
+use bevy_symbios_multiuser::auth::AtprotoSession;
 
 use crate::config;
 use crate::diagnostics::SessionLog;
 use crate::diagnostics::event::EventPayload;
+use crate::pds::save_guard::RecordMark;
 use crate::pds::{FetchError, RoomRecord};
 use crate::state::{CurrentRoomDid, LiveRoomRecord, StoredRoomRecord};
 
@@ -70,6 +73,9 @@ struct PendingRefresh {
     not_before: f64,
     /// The failed fetches behind it, for the doubling wait.
     backoff: Option<RetryBackoff>,
+    /// Nobody said anything: the visitor came in with a copy asked for a
+    /// while before the door, and looks whether it still holds (#2100).
+    look: bool,
 }
 
 /// One guest's state for the room it stands in (#1499). Reset with the
@@ -89,12 +95,24 @@ impl RoomRefresh {
     /// The room's owner says this guest's copy is behind the saved one. A
     /// notice already waiting stands for both; one waiting out a failed
     /// fetch's wait is asked afresh.
-    pub(super) fn note_save(&mut self, room_did: &str, now: f64) {
+    pub(crate) fn note_save(&mut self, room_did: &str, now: f64) {
         self.pending = Some(PendingRefresh {
             room_did: room_did.to_owned(),
             not_before: now,
             backoff: None,
+            look: false,
         });
+    }
+
+    /// Look whether the copy somebody just came in with is still the saved
+    /// one. A notice waiting already asks the same and more.
+    pub(crate) fn look_again(&mut self, room_did: &str, now: f64) {
+        if self.pending.is_none() {
+            self.note_save(room_did, now);
+            if let Some(pending) = &mut self.pending {
+                pending.look = true;
+            }
+        }
     }
 
     /// A newer copy than any saved one arrived - the owner's live update, or
@@ -162,6 +180,9 @@ pub(super) struct RoomRefreshTask {
     notice: PendingRefresh,
     /// [`RoomRefresh::generation`] when it started.
     generation: u64,
+    /// When the stored copy was last written, as the fetch started: written
+    /// since - by a save of one's own that landed - it is the newer (#2100).
+    stored: Option<Tick>,
 }
 
 /// A room swap - a portal hop, to another room or back to this one, or the
@@ -181,6 +202,7 @@ pub(super) fn start_room_refreshes(
     mut refresh: ResMut<RoomRefresh>,
     room_did: Option<Res<CurrentRoomDid>>,
     running: Query<(), With<RoomRefreshTask>>,
+    stored: Option<Res<StoredRoomRecord>>,
     time: Res<Time>,
 ) {
     let now = time.elapsed_secs_f64();
@@ -212,6 +234,7 @@ pub(super) fn start_room_refreshes(
         task,
         notice,
         generation: refresh.generation,
+        stored: stored.map(|stored| stored.last_changed()),
     });
 }
 
@@ -227,6 +250,7 @@ pub(super) fn poll_room_refreshes(
     room_did: Option<Res<CurrentRoomDid>>,
     mut undo_signals: ResMut<crate::state::RoomWriteSignals>,
     mut session_log: ResMut<SessionLog>,
+    session: Option<Res<AtprotoSession>>,
     time: Res<Time>,
 ) {
     let now = time.elapsed_secs_f64();
@@ -245,13 +269,40 @@ pub(super) fn poll_room_refreshes(
         {
             continue;
         }
+        // Saved here since the fetch began, or a session of the same owner's
+        // elsewhere brought its copy: the answer may have been read before
+        // that. With nothing unsaved it would pass for the newer and take the
+        // save's place on the screen, and in the next save.
+        if stored.as_ref().map(|stored| stored.last_changed()) != task.stored {
+            continue;
+        }
+        // Somebody just home, whose record was asked for before the door
+        // (#2100), and already building: their edit stands, and a save that
+        // meets a newer copy asks (#2068).
+        if session
+            .as_deref()
+            .is_some_and(|s| s.did == task.notice.room_did)
+            && let (Some(live), Some(stored)) = (live.as_deref(), stored.as_deref())
+            && crate::state::records_differ(&live.0, &stored.0)
+        {
+            continue;
+        }
         let notice = task.notice.clone();
         match result {
             Ok(Some(mut record)) => {
                 record.sanitize();
-                let changed = live
-                    .as_deref()
-                    .is_some_and(|live| crate::state::records_differ(&live.0, &record));
+                // A look asks whether the copy brought in is still the saved
+                // one, by the marks both carry - not by what the client has
+                // grown on it since: a Berlin square's city and a district's
+                // houses stand in the live record and in no saved one.
+                let still_the_same = notice.look
+                    && stored.as_deref().is_some_and(|stored| {
+                        RecordMark::same_copies(stored.0.saved.held(), record.saved.held())
+                    });
+                let changed = !still_the_same
+                    && live
+                        .as_deref()
+                        .is_some_and(|live| crate::state::records_differ(&live.0, &record));
                 if changed && let Some(live) = live.as_mut() {
                     if let Some(stored) = stored.as_mut() {
                         stored.0 = record.clone();
@@ -267,6 +318,8 @@ pub(super) fn poll_room_refreshes(
                 }
                 session_log.info(now, EventPayload::RoomRefreshedAfterSave { changed });
             }
+            // Nobody had saved this world, and nobody has since.
+            Ok(None) if notice.look => {}
             Ok(None) => {
                 // No room record at all: the owner deleted it. The world
                 // standing stays, and this notice asks no more.
@@ -380,6 +433,7 @@ mod tests {
             room_did: String::from(ROOM),
             not_before: 0.0,
             backoff: None,
+            look: false,
         }
     }
 
@@ -398,10 +452,15 @@ mod tests {
         // Arriving is a swap of its own: the fetch starts after it.
         app.update();
         let generation = app.world().resource::<RoomRefresh>().generation;
+        let stored = app
+            .world()
+            .get_resource_ref::<StoredRoomRecord>()
+            .map(|stored| stored.last_changed());
         app.world_mut().spawn(RoomRefreshTask {
             task: finished(answer),
             notice: notice(),
             generation,
+            stored,
         });
         app
     }
@@ -433,6 +492,70 @@ mod tests {
                 .resource::<crate::state::RoomWriteSignals>()
                 .foreign
         );
+    }
+
+    /// #2100: somebody comes home by a door with the copy asked for before it,
+    /// and while the look at the saved one is under way they build and save.
+    /// Live and stored are equal again by then, and the older answer must not
+    /// take their place - it would be on the screen and in the next save.
+    #[test]
+    fn a_save_since_the_look_began_is_not_replaced_by_it() {
+        let mut app = landing(record(), Ok(Some(record())));
+        app.world_mut().resource_mut::<LiveRoomRecord>().0 = saved();
+        app.world_mut().resource_mut::<StoredRoomRecord>().0 = saved();
+        app.update();
+
+        assert!(!differs(live_of(&app), &saved()), "the save vanished");
+        assert!(!differs(
+            &app.world().resource::<StoredRoomRecord>().0,
+            &saved()
+        ));
+        let mut tasks = app.world_mut().query::<&RoomRefreshTask>();
+        assert_eq!(tasks.iter(app.world()).count(), 0, "and the look is over");
+    }
+
+    /// What is built and not saved yet stands as well, at home.
+    #[test]
+    fn unsaved_building_at_home_is_not_replaced() {
+        let mut app = landing(record(), Ok(Some(record())));
+        app.insert_resource(crate::player::visuals::signed_in(ROOM));
+        app.world_mut().resource_mut::<LiveRoomRecord>().0 = saved();
+        app.update();
+
+        assert!(!differs(live_of(&app), &saved()));
+    }
+
+    /// A look finds the copy brought in still the saved one: what the client
+    /// has grown on it since - a Berlin square's city - stays, and nothing is
+    /// built again. A newer save replaces it, and a world nobody saved is no
+    /// failure.
+    #[test]
+    fn a_look_replaces_only_an_older_copy() {
+        let marked = |mut record: RoomRecord, cid: &str| {
+            record
+                .saved
+                .note("room/self".into(), RecordMark::of_cid(Some(cid.to_owned())));
+            record
+        };
+        let look = |answer| {
+            let mut app = landing(marked(record(), "a"), answer);
+            let mut tasks = app.world_mut().query::<&mut RoomRefreshTask>();
+            for mut task in tasks.iter_mut(app.world_mut()) {
+                task.notice.look = true;
+            }
+            // Grown on the live copy alone, as for a visitor.
+            app.world_mut()
+                .resource_mut::<LiveRoomRecord>()
+                .0
+                .environment
+                .fog_visibility
+                .0 = 777.0;
+            app.update();
+            live_of(&app).environment.fog_visibility.0
+        };
+        assert_eq!(look(Ok(Some(marked(record(), "a")))), 777.0);
+        assert_eq!(look(Ok(None)), 777.0);
+        assert_eq!(look(Ok(Some(marked(saved(), "b")))), 1234.5);
     }
 
     /// A guest that holds the saved copy already - one that arrived after the

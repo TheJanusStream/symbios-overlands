@@ -414,7 +414,10 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     let corner = world_from_local[3].xz
         + vec2<f32>(f32(in_tile % CELLS_A_ROW), f32(in_tile / CELLS_A_ROW)) * TILE_M;
     let which = u32(hash21(floor(corner / TILE_M + 0.5) + 0.37) * 8.0) & 7u;
-    var at = corner + tile_layout(vertex.position.xz, which);
+    // Where the blade was sown, which nothing moves, and where it stands: thin
+    // grass is drawn to its tussock's middle (below).
+    let sown = corner + tile_layout(vertex.position.xz, which);
+    var at = sown;
     let up = vertex.position.y;
     let side = vertex.blade.x;
     let rank = vertex.blade.y;
@@ -483,12 +486,14 @@ fn vertex(vertex: Vertex) -> VertexOutput {
     let ground_colour = (grass.ground[0].rgb * weights.x + grass.ground[1].rgb * weights.y
         + grass.ground[2].rgb * weights.z + grass.ground[3].rgb * weights.w) / weight_sum;
 
-    // The blade's own numbers: from where it stands, so the repeats of a
-    // tile differ, and its seed, so two blades of a tile differ.
-    let r1 = hash21(at * 1.37 + vec2<f32>(seed * 17.0, 0.0));
-    let r2 = hash21(at.yx * 2.11 + vec2<f32>(0.0, seed * 31.0));
-    let r3 = hash21(at * 0.73 + vec2<f32>(seed * 53.0, 7.0));
-    let r4 = hash21(at.yx * 3.17 + vec2<f32>(5.0, seed * 71.0));
+    // The blade's own numbers: from where it was sown, so the repeats of a
+    // tile differ, and its seed, so two blades of a tile differ. Never from
+    // where its tussock drew it: that place moves with the eye's distance, and
+    // a hash of a moving place is another blade every frame (#2108).
+    let r1 = hash21(sown * 1.37 + vec2<f32>(seed * 17.0, 0.0));
+    let r2 = hash21(sown.yx * 2.11 + vec2<f32>(0.0, seed * 31.0));
+    let r3 = hash21(sown * 0.73 + vec2<f32>(seed * 53.0, 7.0));
+    let r4 = hash21(sown.yx * 3.17 + vec2<f32>(5.0, seed * 71.0));
 
     let flower_count = dot(vec4<f32>(
         grass.flowers[0].w, grass.flowers[1].w, grass.flowers[2].w, grass.flowers[3].w

@@ -123,6 +123,9 @@ mod sign;
 pub mod spatial_audio;
 pub(crate) mod spin;
 mod surface_bake;
+mod textures_ahead;
+pub(crate) use surface_bake::PendingSurfaceBakes;
+pub(crate) use textures_ahead::TexturesAhead;
 mod tangents;
 pub mod voice_budget;
 pub(crate) mod words;
@@ -496,6 +499,53 @@ fn arm_world_compile(
     }
 }
 
+/// Whether a journey's region may be built: its own ground is here (#2100).
+///
+/// The record changes hands before the ground does. A compile begun in
+/// between built the new region on nothing - a second and more of it in a
+/// browser, behind the curtain - and was thrown away whole the moment the
+/// ground landed, since every height is read from it. True for everything
+/// that is not a journey: an edit's compile waits for no terrain, as ever.
+///
+/// Where no ground has come and none is being built for
+/// [`GROUND_NEVER_CAME_SECS`], the region is built on what there is: a
+/// journey has an end whatever went wrong on the way.
+#[allow(clippy::too_many_arguments)] // Bevy condition: each arg is a distinct resource.
+fn the_ground_has_come(
+    traveling: Option<Res<crate::state::TravelingTo>>,
+    record: Option<Res<crate::state::LiveRoomRecord>>,
+    ground: Option<Res<crate::terrain::FinishedHeightMap>>,
+    source: Option<Res<crate::terrain::HeightMapSource>>,
+    task: Option<Res<crate::terrain::TerrainTask>>,
+    fetched: Option<Res<crate::terrain::geo::GeoTerrainJob>>,
+    clock: Option<Res<Time<Real>>>,
+    mut idle_since: Local<Option<f64>>,
+) -> bool {
+    if !traveling.is_some_and(|t| t.phase == crate::state::TravelPhase::Building) {
+        return true;
+    }
+    let Some(record) = record else {
+        return true;
+    };
+    let come =
+        ground.is_some() && crate::terrain::heightmap_is_current(&record.0, source.as_deref());
+    if come || task.is_some() || fetched.is_some() {
+        *idle_since = None;
+        return come;
+    }
+    let now = clock.map_or(0.0, |clock| clock.elapsed_secs_f64());
+    let waited = now - *idle_since.get_or_insert(now);
+    if waited < GROUND_NEVER_CAME_SECS {
+        return false;
+    }
+    warn_once!("no ground came for this world - building it on the one that stands");
+    true
+}
+
+/// How long nobody may be building the ground a journey waits for. A healthy
+/// one is begun the frame after the swap.
+const GROUND_NEVER_CAME_SECS: f64 = 10.0;
+
 /// Tags the root entity of a `Placement::Absolute` with its index into the
 /// live `RoomRecord::placements` vec. `editor_gizmo` reads this to map a
 /// selected-in-UI placement to its 3D entity and to commit the gizmo's
@@ -631,15 +681,17 @@ impl Plugin for WorldBuilderPlugin {
                     // compile one rendered frame behind its dependencies
                     // (#849) without gating in-game rebuilds.
                     compile::compile_room_record.run_if(
-                        any_with_component::<crate::terrain::TerrainMesh>.and_then(
-                            in_state(AppState::InGame)
-                                .or_else(resource_exists::<WorldCompileArmed>)
-                                // The attract demo world (#897) compiles
-                                // directly: there is no loading screen in
-                                // `Login` for the one-frame arm delay to
-                                // protect.
-                                .or_else(resource_exists::<crate::attract::AttractScene>),
-                        ),
+                        any_with_component::<crate::terrain::TerrainMesh>
+                            .and_then(
+                                in_state(AppState::InGame)
+                                    .or_else(resource_exists::<WorldCompileArmed>)
+                                    // The attract demo world (#897) compiles
+                                    // directly: there is no loading screen in
+                                    // `Login` for the one-frame arm delay to
+                                    // protect.
+                                    .or_else(resource_exists::<crate::attract::AttractScene>),
+                            )
+                            .and_then(the_ground_has_come),
                     ),
                     compile::apply_environment_state
                         .after(crate::drawn_environment::DrawEnvironmentSet)
@@ -1041,6 +1093,76 @@ fn draw_placement_visualizers(
 /// The most copies of an instance set the editor marks: past it the ring
 /// per copy costs more than it tells.
 const MAX_COPIES_MARKED: usize = 4_096;
+
+#[cfg(test)]
+mod journey_ground_tests {
+    use super::*;
+    use crate::state::{LiveRoomRecord, TravelPhase, TravelingTo};
+    use crate::terrain::{FinishedHeightMap, HeightMapSource};
+
+    /// #2100: on a journey the region is built once its own ground is here,
+    /// not on the ground left behind nor on none; anything that is no journey
+    /// waits for no ground.
+    #[test]
+    fn a_journeys_region_waits_for_its_own_ground() {
+        let mut world = World::new();
+        let may = |world: &mut World| {
+            world
+                .run_system_cached(the_ground_has_come)
+                .expect("the condition runs")
+        };
+        let record = crate::pds::RoomRecord::default_for_did("did:plc:bob");
+        let own = crate::terrain::terrain_source_key(&record);
+        world.insert_resource(LiveRoomRecord(record));
+        assert!(may(&mut world), "an edit waits for nothing");
+        world.insert_resource(TravelingTo {
+            target_did: "did:plc:bob".into(),
+            target_pos: None,
+            target_label: None,
+            phase: TravelPhase::Building,
+        });
+        assert!(!may(&mut world), "built on no ground");
+        let flat = bevy_symbios_ground::HeightMap::new(3, 3, 2.0);
+        world.insert_resource(FinishedHeightMap(flat, None));
+        world.insert_resource(HeightMapSource(Some("the one left".into())));
+        assert!(!may(&mut world), "built on the ground left behind");
+        world.insert_resource(HeightMapSource(own));
+        assert!(may(&mut world));
+        world.resource_mut::<TravelingTo>().phase = TravelPhase::Fetching;
+        world.insert_resource(HeightMapSource(None));
+        assert!(may(&mut world), "still in the region one leaves");
+    }
+
+    /// A journey has an end whatever happens (#2100): where nobody builds
+    /// the ground it waits for, the world is built on the one that stands.
+    #[test]
+    fn a_ground_nobody_builds_is_not_waited_for_for_ever() {
+        let mut world = World::new();
+        let mut clock = Time::<Real>::default();
+        clock.advance_by(std::time::Duration::from_secs(1));
+        world.insert_resource(clock);
+        world.insert_resource(LiveRoomRecord(crate::pds::RoomRecord::default_for_did(
+            "did:plc:bob",
+        )));
+        world.insert_resource(TravelingTo {
+            target_did: "did:plc:bob".into(),
+            target_pos: None,
+            target_label: None,
+            phase: TravelPhase::Building,
+        });
+        let mut after = |secs: f32| {
+            world
+                .resource_mut::<Time<Real>>()
+                .advance_by(std::time::Duration::from_secs_f32(secs));
+            world
+                .run_system_cached(the_ground_has_come)
+                .expect("the condition runs")
+        };
+        assert!(!after(0.0));
+        assert!(!after(GROUND_NEVER_CAME_SECS as f32 - 1.0));
+        assert!(after(2.0));
+    }
+}
 
 #[cfg(test)]
 mod rect_outline_tests {

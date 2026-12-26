@@ -239,6 +239,51 @@ pub(crate) mod lighting {
         pub const HOUR_STEP: f32 = 1.0 / 60.0;
     }
 
+    /// A region that is indoors (#2103): what is left of the light outside
+    /// behind its roof, by how much daylight its record lets in
+    /// (`crate::indoors`, whose header says why each is as it is).
+    pub mod indoors {
+        /// What one sees through an opening - the sky, the horizon, the sun
+        /// itself and its beam - is all there from this much daylight on, and
+        /// goes out under it: a window shows a whole sky however little of it
+        /// the room gets.
+        pub const SEEN_FROM: f32 = 0.35;
+        /// The room's own light with no daylight at all, as an
+        /// `ambient_brightness`: enough to tell a wall from a door by, little
+        /// enough that a lamp is what one sees by.
+        pub const DARK: f32 = 180.0;
+        /// The share of the sky's light on open ground, and of the sun's,
+        /// that fills a hall of glass; less daylight, less of both.
+        pub const SKY_IN: f32 = 0.5;
+        pub const SUN_IN: f32 = 0.06;
+        /// How a room's light falls with no window to say otherwise: a wall
+        /// takes this much less of it than the floor, the ceiling twice
+        /// that, and two walls that meet differ by twice the second, so
+        /// that a corner is seen.
+        pub const DOWNWARD: f32 = 0.32;
+        pub const CORNER: f32 = 0.16;
+        /// How far that turns to the sky's own way of falling, and how much
+        /// of the sky a gloss mirrors, at a whole daylight.
+        pub const SKY_SHAPE: f32 = 0.5;
+        /// What a gloss mirrors of the room, as a share of the light in it:
+        /// the walls are not white.
+        pub const MIRRORED: f32 = 0.6;
+        /// The air of a room is clearer than the land's: seen this many
+        /// times as far, though no further than the second (m), or no haze
+        /// would be left over the land outside.
+        pub const CLEARER: f32 = 6.0;
+        pub const CLEAREST_M: f32 = 2_500.0;
+        /// The wind (m/s) that is left: a draught, no more than what blows
+        /// outside.
+        pub const DRAUGHT: f32 = 0.25;
+        /// How loud the weather and the seeded wind are through a roof of
+        /// glass; less daylight, quieter.
+        pub const HEARD: f32 = 0.5;
+        /// The lights that show from dusk to dawn are all on under the first
+        /// daylight and left to the hour from the second.
+        pub const LIGHTS: (f32, f32) = (0.15, 0.6);
+    }
+
     /// Weather (#1678): what each kind of weather brings at its intensity
     /// and how it lays over a room's light (`crate::weather`).
     pub mod weather {

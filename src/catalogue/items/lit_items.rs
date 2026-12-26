@@ -263,6 +263,7 @@ const LIT: &[(&str, &str)] = &[
     ("headlamp_helmet", "1S"),
     ("play_flame", "1F"),
     ("play_beacon", "1P"),
+    ("burrow", "1B"),
 ];
 
 /// The items whose every light is a flame's or a fire's, and so flickers.

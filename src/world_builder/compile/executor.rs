@@ -154,6 +154,7 @@ pub(crate) fn compile_room_record(
         + job::slice_budget(
             generator_caches.state.as_deref().map(State::get),
             generator_caches.traveling.as_deref().map(|t| t.phase),
+            job.frames,
         );
     let mut finished = false;
     // Cached at plan time (#673) so the per-frame slices don't re-scan

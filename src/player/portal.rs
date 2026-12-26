@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use crate::diagnostics::SessionLog;
 use crate::diagnostics::event::EventPayload;
 use crate::guest::GuestRefusal;
+use crate::next_region::{Entry, EntryOutcome, NextRegion};
 use crate::pds::{FetchError, RoomRecord, fetch_room_record};
 use crate::state::{
     CurrentRoomDid, LiveRoomRecord, LocalPlayer, RemotePeer, RoomRecordRecovery, TravelPhase,
@@ -31,11 +32,14 @@ pub struct PortalTravelTask {
     /// actually pending, so a task outliving its own `TravelingTo` can
     /// never install a room nobody asked for.
     target_did: String,
+    /// The generated world of an owner without a saved one, where it was
+    /// made while the traveller still walked up to the door (#2100).
+    made: Option<Box<RoomRecord>>,
 }
 
 /// What a travel task brings back (#1969): the destination's record fetch,
 /// or - for a guest only - the owner's refusal, learnt before any fetch.
-pub(super) type TravelOutcome = Result<Result<Option<RoomRecord>, FetchError>, GuestRefusal>;
+pub(crate) type TravelOutcome = Result<Result<Option<RoomRecord>, FetchError>, GuestRefusal>;
 
 /// The travel's async work (#1969): for a guest, the shared opt-out check
 /// first ([`crate::guest::open_to_guests`] in production), and only if the
@@ -312,7 +316,43 @@ pub(crate) fn begin_portal_travel(
     // it may be taking over is not handed back (#1976).
     commands.queue(super::drop_held_momentum);
 
-    let pool = bevy::tasks::IoTaskPool::get();
+    // Asked for already, while the traveller walked up to the door (#2100)?
+    // Then the journey goes on from there; else it asks now. Queued, because
+    // what is ready lies in the world and this has only its commands.
+    commands.queue(move |world: &mut World| {
+        // The clock on the wall: what is ready ages in a tab nobody looks
+        // at too, where the game's own stands still.
+        let now = world
+            .get_resource::<Time<Real>>()
+            .map_or(now, |clock| clock.elapsed_secs_f64());
+        let entry = world
+            .get_resource_mut::<NextRegion>()
+            .and_then(|mut next| next.enter(&target_did, guest, now));
+        let (task, made) = match entry {
+            Some(Entry { outcome, made }) => (
+                match outcome {
+                    EntryOutcome::OnItsWay(task) => task,
+                    EntryOutcome::AskAgain => ask_for_region(target_did.clone(), guest),
+                    EntryOutcome::Here(outcome) => {
+                        bevy::tasks::IoTaskPool::get().spawn(async move { *outcome })
+                    }
+                },
+                made,
+            ),
+            None => (ask_for_region(target_did.clone(), guest), None),
+        };
+        world.spawn(PortalTravelTask {
+            task,
+            target_did,
+            made,
+        });
+    });
+}
+
+/// Ask for `did`'s region as a journey does (#1969): for a guest the owner's
+/// opt-out first, then its record. Shared by the journey itself and by
+/// [`crate::next_region`], which asks a few steps before the door.
+pub(crate) fn ask_for_region(did: String, guest: bool) -> bevy::tasks::Task<TravelOutcome> {
     // `reqwest` spawns internal timer/IO futures the moment it issues
     // a request, which panics with "there is no reactor running"
     // unless the future is driven inside a tokio runtime. The
@@ -322,9 +362,8 @@ pub(crate) fn begin_portal_travel(
     // `network::spawn_peer_avatar_fetch` /
     // `lib::spawn_avatar_record_fetch`). wasm32 has no tokio; the
     // browser's JS runtime backs `fetch`, so the bare future works.
-    let fetch_did = target_did.clone();
-    let task = pool.spawn(travel_outcome(
-        fetch_did,
+    bevy::tasks::IoTaskPool::get().spawn(travel_outcome(
+        did,
         guest,
         crate::guest::open_to_guests,
         |fetch_did| async move {
@@ -340,8 +379,7 @@ pub(crate) fn begin_portal_travel(
             )
             .await
         },
-    ));
-    commands.spawn(PortalTravelTask { task, target_did });
+    ))
 }
 
 /// End a journey that never arrived - refused, failed or cancelled - with
@@ -431,6 +469,11 @@ pub(super) fn poll_portal_travel_tasks(
         if task.target_did != travel_data.target_did {
             continue;
         }
+        // And only the first answer is the arrival: a second one for the same
+        // journey would swap the region once more and begin its building anew.
+        if travel_data.phase != TravelPhase::Fetching {
+            continue;
+        }
 
         // 1. Resolve the new record. The four arms preserve the original
         // owner's PDS contents - substituting the default on a transient
@@ -505,7 +548,10 @@ pub(super) fn poll_portal_travel_tasks(
                     ),
                     elapsed,
                 );
-                RoomRecord::default_for_did(&travel_data.target_did)
+                match task.made.take() {
+                    Some(made) => *made,
+                    None => RoomRecord::default_for_did(&travel_data.target_did),
+                }
             }
             // Schema-incompatible record on the PDS: not transient, so
             // retrying won't help. Fall through to the default and raise
@@ -742,6 +788,39 @@ pub(super) fn poll_portal_travel_tasks(
     }
 }
 
+/// How long nothing at all may be under way for a journey that still waits.
+/// Longer than the wait for a ground that never comes
+/// (`world_builder::the_ground_has_come`), after which the region is built
+/// on what stands.
+const NEVER_BUILT_SECS: f64 = 30.0;
+
+/// What a journey behind its curtain can be waiting for.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct UnderWay<'w> {
+    ground: Option<Res<'w, crate::terrain::TerrainTask>>,
+    fetched: Option<Res<'w, crate::terrain::geo::GeoTerrainJob>>,
+    compile: Option<Res<'w, crate::world_builder::compile::CompileJob>>,
+    clock: Option<Res<'w, Time<Real>>>,
+}
+
+impl UnderWay<'_> {
+    fn any(&self) -> bool {
+        let compiling = |job: &Res<_>| {
+            let job: &crate::world_builder::compile::CompileJob = job;
+            job.progress().is_some()
+        };
+        self.ground.is_some()
+            || self.fetched.is_some()
+            || self.compile.as_ref().is_some_and(compiling)
+    }
+
+    fn now(&self) -> f64 {
+        self.clock
+            .as_ref()
+            .map_or(0.0, |clock| clock.elapsed_secs_f64())
+    }
+}
+
 /// Release the arrival gate once the destination actually exists (#1231
 /// f20).
 ///
@@ -782,12 +861,17 @@ pub(super) fn release_travel_on_arrival(
     >,
     // A world built again where the player stands (#1976).
     mut rebuild: crate::world_builder::media_rebuild::RebuildGate,
+    under_way: UnderWay,
+    mut idle_since: Local<Option<f64>>,
 ) {
     let Some(traveling) = traveling.as_deref() else {
         return;
     };
     match traveling.phase {
-        TravelPhase::Fetching => return,
+        TravelPhase::Fetching => {
+            *idle_since = None;
+            return;
+        }
         TravelPhase::Building => {}
         // Nothing moved the player, so nothing lands them: no heightmap is
         // waited for - the rebuild regenerates no ground - and no snap or
@@ -800,8 +884,19 @@ pub(super) fn release_travel_on_arrival(
         }
     }
     let (Some(heightmap), Some(_)) = (heightmap.as_deref(), compiled.as_deref()) else {
+        // Something is still to come - or nothing ever will, the ground
+        // having failed. Then the player is let go all the same: held behind
+        // the curtain they could not even travel home (#2100).
+        if under_way.any() {
+            *idle_since = None;
+        } else if under_way.now() - *idle_since.get_or_insert(under_way.now()) > NEVER_BUILT_SECS {
+            warn!("nothing is building this world any more - letting the player go");
+            *idle_since = None;
+            commands.remove_resource::<TravelingTo>();
+        }
         return;
     };
+    *idle_since = None;
     if let Ok((mut pos, mut lin, mut ang, lift, (throttle, flight), rot)) = players.single_mut() {
         // An arrival at the destination's landing - no baked target - comes
         // ashore on Berlin's ground, as a spawn there does (#1589): the
@@ -920,6 +1015,42 @@ mod tests {
             !world.contains_resource::<TravelingTo>(),
             "both conditions met - the freeze has to release"
         );
+    }
+
+    /// A journey has an end whatever happens (#2100): with nothing standing
+    /// and nothing under way, the player is let go rather than held behind
+    /// the curtain for good. While something is being built they are held for
+    /// as long as it takes.
+    #[test]
+    fn a_world_nobody_builds_lets_the_player_go() {
+        let later = |world: &mut World, secs: f32| {
+            world
+                .resource_mut::<Time<Real>>()
+                .advance_by(std::time::Duration::from_secs_f32(secs));
+            run_gate(world);
+        };
+        let long = NEVER_BUILT_SECS as f32 + 1.0;
+
+        let mut world = arriving(0.0, true, false);
+        world.init_resource::<Time<Real>>();
+        later(&mut world, 1.0);
+        later(&mut world, NEVER_BUILT_SECS as f32 - 1.0);
+        assert!(world.contains_resource::<TravelingTo>(), "let go early");
+        later(&mut world, 2.0);
+        assert!(!world.contains_resource::<TravelingTo>(), "held for good");
+
+        bevy::tasks::AsyncComputeTaskPool::get_or_init(bevy::tasks::TaskPool::default);
+        let mut world = arriving(0.0, false, false);
+        world.init_resource::<Time<Real>>();
+        world.insert_resource(crate::terrain::TerrainTask::reshape(
+            HeightMap::new(3, 3, 2.0),
+            None,
+            0.0,
+            None,
+        ));
+        later(&mut world, long);
+        later(&mut world, long);
+        assert!(world.contains_resource::<TravelingTo>(), "a slow ground");
     }
 
     /// And releasing puts the player on the ground rather than inside it.
@@ -1245,6 +1376,7 @@ mod tests {
         world.spawn(PortalTravelTask {
             task,
             target_did: "did:plc:alice".into(),
+            made: None,
         });
         world
             .run_system_cached(poll_portal_travel_tasks)
@@ -1330,6 +1462,7 @@ mod tests {
         world.spawn(PortalTravelTask {
             task,
             target_did: "did:plc:bob".into(),
+            made: None,
         });
         world
     }
@@ -1611,5 +1744,64 @@ mod tests {
             remembered.borrow_mut().push(did.to_string())
         });
         assert_eq!(remembered.into_inner(), vec!["did:plc:accountwent"]);
+    }
+
+    /// #2100: what was asked for on the way to the door is what the journey
+    /// goes on with - nobody is asked a second time - and a second answer to
+    /// a journey that has arrived swaps nothing.
+    #[test]
+    fn a_journey_goes_on_from_what_was_ready_and_lands_once() {
+        let mut world = travel_world(Ok(Ok(None)), false);
+        let answer = world
+            .query_filtered::<Entity, With<PortalTravelTask>>()
+            .single(&world)
+            .expect("the test's own answer");
+        world.despawn(answer);
+        let mut ready = RoomRecord::default_for_did("did:plc:bob");
+        ready.default_landing = None;
+        world.insert_resource(NextRegion::holding("did:plc:bob", ready.clone(), 0.0));
+        let mut log = SessionLog::default();
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        let mut commands = Commands::new(&mut queue, &world);
+        begin_portal_travel(
+            &mut commands,
+            &mut log,
+            1.0,
+            "did:plc:bob".into(),
+            None,
+            None,
+            false,
+        );
+        queue.apply(&mut world);
+        let landed = |world: &mut World| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            while world.query::<&PortalTravelTask>().iter(world).count() > 0 {
+                assert!(std::time::Instant::now() < deadline, "never landed");
+                world
+                    .run_system_cached(poll_portal_travel_tasks)
+                    .expect("the poll runs");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        landed(&mut world);
+        assert_eq!(world.resource::<CurrentRoomDid>().0, "did:plc:bob");
+        ready.sanitize();
+        assert!(!crate::state::records_differ(
+            &world.resource::<LiveRoomRecord>().0,
+            &ready
+        ));
+
+        // The second answer, to a journey that is building by now.
+        let late = RoomRecord::default_for_did("did:plc:late");
+        world.spawn(PortalTravelTask {
+            task: bevy::tasks::IoTaskPool::get().spawn(async move { Ok(Ok(Some(late))) }),
+            target_did: "did:plc:bob".into(),
+            made: None,
+        });
+        landed(&mut world);
+        assert!(
+            !crate::state::records_differ(&world.resource::<LiveRoomRecord>().0, &ready),
+            "the second answer was installed"
+        );
     }
 }

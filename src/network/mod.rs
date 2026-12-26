@@ -76,7 +76,7 @@ mod lifecycle;
 pub mod link;
 mod peer_cache;
 pub mod presence;
-mod room_refresh;
+pub(crate) mod room_refresh;
 mod smoother;
 
 pub use link::{ChatDelivery, LinkPhase, LinkState};

@@ -42,6 +42,8 @@
 //!   (#2091).
 //! * [`lifecycle`] - logout cleanup and the in-place regenerate trigger
 //!   that watches the live record's terrain config fingerprint.
+//! * [`ahead`] - the ground of the region behind a door, built before one
+//!   goes through it (#2100).
 //! * [`tangents`] - the ground mesh's tangents, mikktspace's bit for bit,
 //!   read off the grid (#1904).
 //!
@@ -49,8 +51,10 @@
 //! the terrain tree; child modules reach them via `super::`) because
 //! every sub-module touches some subset of them.
 
+mod ahead;
+pub(crate) use ahead::{GroundAhead, LayersAhead};
 pub(crate) mod derived;
-mod far;
+pub(crate) mod far;
 pub(crate) mod geo;
 mod heightmap;
 #[cfg(test)]
@@ -83,6 +87,7 @@ use bevy::prelude::*;
 use bevy_symbios_ground::HeightMap;
 use bevy_symbios_texture::SymbiosTexturePlugin;
 
+use crate::pace::Pace;
 use crate::splat::SplatTerrainMaterial;
 use crate::state::{AppState, LiveRoomRecord};
 
@@ -180,6 +185,10 @@ pub(crate) fn terrain_source_key(record: &crate::pds::RoomRecord) -> Option<Stri
 /// record (#1647), which moves no ground: a seeding must not rebuild the
 /// city under it. Read of the ground alone ([`terrain_source_key`]) it is
 /// the heightmap's key.
+///
+/// A terrain that holds something of a newer version cannot be written as
+/// JSON; it is told apart by its `Debug` form (#2100), as the compile tells
+/// such a unit. Without a key it stood on whatever ground was there.
 pub(crate) fn terrain_fingerprint(
     cfg: &crate::pds::SovereignTerrainConfig,
     record: &crate::pds::RoomRecord,
@@ -188,7 +197,8 @@ pub(crate) fn terrain_fingerprint(
         .geo_source
         .as_ref()
         .map(|source| (source.dataset.as_str(), source.square()));
-    let mut key = serde_json::to_string(&(cfg.land(), square)).ok()?;
+    let land = (cfg.land(), square);
+    let mut key = serde_json::to_string(&land).unwrap_or_else(|_| format!("{land:?}"));
     key.extend(reshape::key_of_sea(cfg, record));
     Some(key)
 }
@@ -417,9 +427,32 @@ impl TerrainTask {
         ground: Option<geo::GeoGround>,
         shaping: Option<reshape::Shaping>,
     ) -> Self {
-        let task = bevy::tasks::AsyncComputeTaskPool::get()
-            .spawn(async move { heightmap::build_ground(job.await, ground, shaping).await });
+        let task = bevy::tasks::AsyncComputeTaskPool::get().spawn(async move {
+            heightmap::build_ground(job.await, ground, shaping, Pace::at_once()).await
+        });
         Self(task, started, source)
+    }
+
+    /// The same for a ground nobody waits for yet ([`ahead`]): on the web,
+    /// where the build shares the thread the frames are drawn on, it rests
+    /// between its steps so a frame goes by.
+    fn ahead(
+        job: bevy::tasks::Task<crate::offload::GenResult>,
+        started: f64,
+        source: Option<String>,
+        ground: Option<geo::GeoGround>,
+        shaping: Option<reshape::Shaping>,
+        hurry: &crate::pace::Hurry,
+    ) -> Self {
+        let pace = Pace::gently(hurry);
+        let task = bevy::tasks::AsyncComputeTaskPool::get()
+            .spawn(async move { heightmap::build_ground(job.await, ground, shaping, pace).await });
+        Self(task, started, source)
+    }
+
+    /// Whether its ground is built and only waits to be landed.
+    fn is_finished(&self) -> bool {
+        self.0.is_finished()
     }
 
     /// The task for the standing ground with other shapes on `land`, the

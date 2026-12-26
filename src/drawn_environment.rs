@@ -1,7 +1,8 @@
 //! The room's environment as it is drawn now (#1677, #1678): its record's,
 //! at the hour of its time of day (`crate::time_of_day`) and under its
 //! weather (`crate::weather`), in that order - a rainy night is a night that
-//! rains. What the sun, the sky, the fog, the clouds, the water, the sky
+//! rains; and for a region that is indoors, as much of that as comes through
+//! its roof (#2103, `crate::indoors`). What the sun, the sky, the fog, the clouds, the water, the sky
 //! light, the ground's weather (`terrain::splat::weather_the_ground`), what
 //! falls and the lightning read in place of the record's own. The sun's
 //! shadow reach and the ground cover's draw distance read its fog too
@@ -21,7 +22,8 @@
 use bevy::prelude::*;
 
 use crate::config::lighting::{time_of_day as day_cfg, weather as weather_cfg};
-use crate::pds::Environment;
+use crate::indoors::Inside;
+use crate::pds::{Environment, Indoors};
 use crate::state::LiveRoomRecord;
 use crate::time_of_day::{environment_at, hour_at, hours_apart};
 use crate::weather::{WeatherNow, environment_in, weather_now};
@@ -41,11 +43,32 @@ pub struct DrawnEnvironment {
     /// `None` for a room with neither, whose sky reads it off the light and
     /// the sky as drawn (`crate::sky`).
     pub moon: Option<f32>,
-    /// The weather it was drawn under; clear for a room with none.
+    /// The weather it was drawn under; clear for a room with none, and
+    /// behind a roof, which it does not come through.
     pub weather: WeatherNow,
+    /// The weather over it: [`Self::weather`], but for a roof between.
+    pub outside: WeatherNow,
+    /// How it is inside, for a region that is indoors (#2103).
+    pub inside: Option<Inside>,
 }
 
 impl DrawnEnvironment {
+    /// The sky as it is drawn: its colours at the light of the hour (#2089),
+    /// the moon and the stars as they stand.
+    pub(crate) fn sky(&self) -> crate::sky::SkyUniforms {
+        let mut sky = crate::sky::drawn_sky(&self.env);
+        // A time of day knows which light is the key (#1677): a low sun is a
+        // dim light under a darkening sky, which the sky alone reads as the
+        // moon.
+        if let Some(moon) = self.moon {
+            sky.look.y = moon;
+        }
+        // A dust storm hides the stars as it thickens (#1735): it has no
+        // cloud of its own to dim them, the dust being the sky.
+        sky.look.z = self.stars(sky.look.z) * (1.0 - self.weather.dust);
+        sky
+    }
+
     /// Whether the key light is the moon (1) or the sun (0): as told
     /// ([`Self::moon`]), or as the sky reads it off the light.
     pub(crate) fn moonlit(&self) -> f32 {
@@ -81,7 +104,7 @@ impl DrawnEnvironment {
         } else {
             1.0 - t * t * (3.0 - 2.0 * t)
         };
-        moon.max(dusk).clamp(0.0, 1.0)
+        moon.max(dusk).max(self.lights_indoors()).clamp(0.0, 1.0)
     }
 }
 
@@ -108,7 +131,13 @@ fn draw_environment(
         return;
     };
     let env = &record.0.environment;
-    let now = (env.time_of_day.is_some() || env.weather.is_some()).then(unix_now);
+    // Where no daylight comes in, neither the hour nor the weather is known,
+    // and nothing is drawn anew for them.
+    let daylight = env
+        .indoors
+        .map(|indoors| Indoors::daylight_of(indoors.daylight).0);
+    let now = (daylight != Some(0.0) && (env.time_of_day.is_some() || env.weather.is_some()))
+        .then(unix_now);
     let hour = env.time_of_day.as_ref().zip(now).map(|(time, now)| {
         let own = hour_at(time, now);
         visit.as_deref().map_or(own, |visit| visit.hour(own, now))
@@ -125,7 +154,7 @@ fn draw_environment(
         (Some(now), Some(then)) => hours_apart(now, then) >= day_cfg::HOUR_STEP,
         (now, then) => now.is_some() != then.is_some(),
     };
-    if !edited && !turned && !weather_moved(&weather, &drawn.weather) {
+    if !edited && !turned && !weather_moved(&weather, &drawn.outside) {
         return;
     }
     let (at_hour, moon) = match hour {
@@ -141,10 +170,18 @@ fn draw_environment(
     // told what it reads off the room before its weather.
     let moon =
         moon.or_else(|| (!weather.is_clear()).then(|| crate::sky::sky_uniforms(&at_hour).look.y));
-    drawn.env = environment_in(&at_hour, &weather);
-    drawn.moon = moon;
-    drawn.hour = hour;
-    drawn.weather = weather;
+    let open = DrawnEnvironment {
+        env: environment_in(&at_hour, &weather),
+        hour,
+        moon,
+        weather,
+        outside: weather,
+        inside: None,
+    };
+    *drawn = match daylight {
+        Some(daylight) => crate::indoors::come_in(open, at_hour.fog_visibility, daylight),
+        None => open,
+    };
 }
 
 /// Whether the weather `now` has moved from the one drawn, `then`, enough
@@ -430,7 +467,7 @@ mod tests {
                 env: at.env,
                 hour: Some(hour),
                 moon: Some(at.moon),
-                weather: WeatherNow::default(),
+                ..Default::default()
             }
         };
         assert_eq!(drawn_at(12.0).lights(), 0.0, "noon");

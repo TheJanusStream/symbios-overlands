@@ -424,6 +424,34 @@ pub fn build_procedural_material(
     handle
 }
 
+/// One surface to bake: the job, and the key a part that wears it will look
+/// for it under.
+pub(super) struct SurfaceBake {
+    pub(super) key: TextureCacheKey,
+    pub(super) job: gen_jobs::TextureBakeJob,
+    pub(super) is_card: bool,
+}
+
+/// The bake [`build_procedural_material`] asks for `settings`, without a
+/// material to put it on (#2100). `None` for a plain colour, and for a
+/// picture somebody else's server keeps.
+pub(super) fn surface_bake_of(settings: &SovereignMaterialSettings) -> Option<SurfaceBake> {
+    let size = crate::config::textures::SURFACE;
+    if let Some(kind) = settings.texture.as_drawn() {
+        return Some(SurfaceBake {
+            key: TextureCacheKey::unlisted(&kind, size, size),
+            is_card: kind.is_card(),
+            job: gen_jobs::TextureBakeJob::Unlisted(kind),
+        });
+    }
+    let native = settings.to_native();
+    Some(SurfaceBake {
+        key: native.cache_key(size, size)?,
+        is_card: native.texture.render_properties().is_card,
+        job: super::surface_bake::surface_bake_job(&native.texture)?,
+    })
+}
+
 /// Record a texture-cache hit or miss (#811 fingerprint/eviction health -
 /// see `names::RUNTIME_TEXTURE_CACHE_HIT_COUNT`) via a queued command, so
 /// [`build_procedural_material`]'s signature doesn't grow a registry

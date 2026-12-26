@@ -209,6 +209,7 @@ const LISTED: &[(Shelf, &str, &[&str])] = &[
             "spawning_pools",
         ],
     ),
+    (Shelf::Nature, "Hills and burrows", &["burrow"]),
     (
         Shelf::Nature,
         "Dead wood and bones",

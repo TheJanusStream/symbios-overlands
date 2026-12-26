@@ -58,6 +58,7 @@ use bevy::{
 
 use crate::config::lighting::{level, sky_light as cfg};
 use crate::drawn_environment::DrawnEnvironment;
+use crate::indoors::Inside;
 use crate::pds::Environment;
 
 /// Marker for a camera the sky lights. [`update_sky_light`] gives every one
@@ -321,9 +322,47 @@ fn sun_on_ground(drawn: &DrawnEnvironment) -> Vec3 {
 
 /// The light level ground takes from the sky at an ambient level, in the
 /// diffuse map's units.
-fn sky_on_ground(ambient_brightness: f32) -> f32 {
+pub(crate) fn sky_on_ground(ambient_brightness: f32) -> f32 {
     ambient_brightness.max(0.0) * Exposure::default().exposure() * cfg::BEVY_AMBIENT_DIFFUSE
         / cfg::ENV_MAP_DIFFUSE
+}
+
+/// The light on level ground under the open sky as `drawn`, the sky's and the
+/// sun's, linear RGB whose luminance is a level as `ambient_brightness`
+/// counts it: what a region that is indoors gets a share of
+/// (`crate::indoors`).
+pub(crate) fn light_outside(drawn: &DrawnEnvironment) -> (Vec3, Vec3) {
+    let up = diffuse_from_sh(&sky_sh(&SkyModel::from_environment(&drawn.env)), Vec3::Y);
+    let grey = Vec3::splat(luminance(up));
+    let hue = if grey.x < cfg::MIN_UP_LUMINANCE {
+        Vec3::ONE
+    } else {
+        grey.lerp(up, cfg::DIFFUSE_SATURATION) / grey.x
+    };
+    let sky = hue * (drawn.env.ambient_brightness.0.max(0.0) * shade_fill(drawn));
+    (sky, sun_on_ground(drawn) / sky_on_ground(1.0))
+}
+
+/// The diffuse map of a region that is indoors (#2103).
+fn inside_texels(model: &SkyModel, inside: &Inside) -> Vec<Vec3> {
+    let coeffs = sky_sh(model);
+    let up = luminance(diffuse_from_sh(&coeffs, Vec3::Y));
+    let size = cfg::DIFFUSE_SIZE;
+    let mut texels = Vec::with_capacity((6 * size * size) as usize);
+    for face in 0..6 {
+        for j in 0..size {
+            for i in 0..size {
+                let normal = world_dir(cube_dir(face, i, j, size));
+                let sky = if up < cfg::MIN_UP_LUMINANCE {
+                    1.0
+                } else {
+                    luminance(diffuse_from_sh(&coeffs, normal)) / up
+                };
+                texels.push(inside.on_a_face(normal, sky));
+            }
+        }
+    }
+    texels
 }
 
 /// How far the sky's light on the land is lifted over the room's own level
@@ -366,17 +405,17 @@ fn lift(texels: &mut [Vec3], drawn: &DrawnEnvironment) {
     }
 }
 
-/// The specular map's levels, finest first: the sky at
+/// The specular map's levels, finest first: `radiance`, the sky's, at
 /// [`cfg::SPECULAR_SIZE`] texels a face, and each level after the one before
 /// it averaged 2 x 2, down to one texel. Indexed `[mip][face][texel]`.
-pub(crate) fn specular_levels(model: &SkyModel) -> Vec<Vec<Vec<Vec3>>> {
+pub(crate) fn specular_levels(radiance: impl Fn(Vec3) -> Vec3) -> Vec<Vec<Vec<Vec3>>> {
     let size = cfg::SPECULAR_SIZE;
     let base: Vec<Vec<Vec3>> = (0..6)
         .map(|face| {
             let mut texels = Vec::with_capacity((size * size) as usize);
             for j in 0..size {
                 for i in 0..size {
-                    texels.push(model.radiance(world_dir(cube_dir(face, i, j, size))));
+                    texels.push(radiance(world_dir(cube_dir(face, i, j, size))));
                 }
             }
             texels
@@ -416,13 +455,24 @@ pub(crate) fn specular_levels(model: &SkyModel) -> Vec<Vec<Vec<Vec3>>> {
 /// The two cube images for a room's environment as it is drawn.
 fn sky_images(drawn: &DrawnEnvironment) -> (Image, Image) {
     let model = SkyModel::from_environment(&drawn.env);
-    let mut lit = diffuse_texels(&model, drawn.env.ambient_brightness.0);
-    lift(&mut lit, drawn);
+    let lit = match &drawn.inside {
+        Some(inside) => inside_texels(&model, inside),
+        None => {
+            let mut lit = diffuse_texels(&model, drawn.env.ambient_brightness.0);
+            lift(&mut lit, drawn);
+            lit
+        }
+    };
     let mut diffuse = Vec::new();
     for c in lit {
         push_texel(&mut diffuse, c);
     }
-    let levels = specular_levels(&model);
+    let levels = specular_levels(|toward| {
+        let sky = model.radiance(toward);
+        drawn
+            .inside
+            .map_or(sky, |inside| inside.mirrored(toward, sky))
+    });
     let mut specular = Vec::new();
     for face in 0..6 {
         for level in &levels {
@@ -446,6 +496,11 @@ pub(crate) fn setup_sky_light(mut commands: Commands, mut images: ResMut<Assets<
     });
 }
 
+/// What the maps were last made for: the sky, its ambient level with the
+/// lift of its shade and the key light's altitude, the sun's light on the
+/// ground, and the inside of a region that is indoors.
+type BuiltFor = (SkyModel, [f32; 3], Vec3, Option<Inside>);
+
 /// Rewrite the maps when the room's drawn sky, its ambient level or the lift
 /// of its shade changes -
 /// the drawn environment (`crate::drawn_environment`) follows the record,
@@ -462,7 +517,7 @@ pub(crate) fn update_sky_light(
     mut images: ResMut<Assets<Image>>,
     cameras: Query<Entity, (With<SkyLit>, Without<EnvironmentMapLight>)>,
     mut commands: Commands,
-    mut built: Local<Option<(SkyModel, [f32; 3], Vec3)>>,
+    mut built: Local<Option<BuiltFor>>,
 ) {
     let Some(sky_light) = sky_light else {
         return;
@@ -476,6 +531,7 @@ pub(crate) fn update_sky_light(
             SkyModel::from_environment(&drawn.env),
             [ambient, shade_fill(&drawn), drawn.key_altitude()],
             sun_on_ground(&drawn),
+            drawn.inside,
         );
         if built.as_ref() == Some(&wanted) {
             return;
@@ -725,7 +781,10 @@ mod tests {
     fn each_face_starts_where_layer_major_puts_it() {
         let drawn = DrawnEnvironment::default();
         let (_, specular) = sky_images(&drawn);
-        let levels = specular_levels(&SkyModel::from_environment(&drawn.env));
+        let levels = {
+            let model = SkyModel::from_environment(&drawn.env);
+            specular_levels(|toward| model.radiance(toward))
+        };
         let s = cfg::SPECULAR_SIZE;
         let per_face: usize = (0..levels.len() as u32)
             .map(|m| ((s >> m) * (s >> m)) as usize)

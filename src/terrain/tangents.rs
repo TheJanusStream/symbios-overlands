@@ -47,6 +47,11 @@
 use bevy::mesh::{Indices, VertexAttributeValues};
 use bevy::prelude::*;
 
+use crate::pace::Pace;
+
+/// How many faces are worked through between two rests: about 4 ms on the web.
+const RUN: usize = 1 << 15;
+
 /// The tangents mikktspace gives `mesh`, a heightmap mesh as
 /// `bevy_symbios_ground`'s `HeightMapMeshBuilder` builds one, with the
 /// handedness Bevy's `Mesh::generate_tangents` writes.
@@ -55,7 +60,7 @@ use bevy::prelude::*;
 ///
 /// When `mesh` lacks its positions, normals, UVs or `u32` indices - the
 /// mesher always writes all four.
-pub(super) fn of(mesh: &Mesh) -> Vec<[f32; 4]> {
+pub(super) async fn of(mesh: &Mesh, pace: &mut Pace) -> Vec<[f32; 4]> {
     let Some(VertexAttributeValues::Float32x3(positions)) =
         mesh.attribute(Mesh::ATTRIBUTE_POSITION)
     else {
@@ -71,7 +76,7 @@ pub(super) fn of(mesh: &Mesh) -> Vec<[f32; 4]> {
     let Some(Indices::U32(indices)) = mesh.indices() else {
         panic!("the ground mesh has u32 indices");
     };
-    grid(positions, normals, uvs, indices)
+    grid(positions, normals, uvs, indices, pace).await
 }
 
 /// A face's tangent and bitangent as mikktspace first works them out (its
@@ -105,83 +110,34 @@ pub(crate) fn signed(a: [f32; 3], preserving: bool) -> [f32; 3] {
 /// face has the same orientation in UV space; and the faces around a vertex
 /// join it edge to edge. All four hold for any heightmap mesh of 2 x 2
 /// samples or more.
-fn grid(
+async fn grid(
     positions: &[[f32; 3]],
     normals: &[[f32; 3]],
     uvs: &[[f32; 2]],
     indices: &[u32],
+    pace: &mut Pace,
 ) -> Vec<[f32; 4]> {
-    let faces = indices.as_chunks::<3>().0;
-    let corners = |face: &[u32; 3]| {
-        let [a, b, c] = *face;
-        let v = [
-            positions[a as usize],
-            positions[b as usize],
-            positions[c as usize],
-        ];
-        let tx = [uvs[a as usize], uvs[b as usize], uvs[c as usize]];
-        (v, tx)
+    let grid = Grid {
+        positions,
+        normals,
+        uvs,
+        faces: indices.as_chunks::<3>().0,
     };
-    let frame = |face: &[u32; 3]| {
-        let (v, tx) = corners(face);
-        face_frame(v, tx)
-    };
+    let runs = grid.faces.len().div_ceil(RUN);
+    let run = |n: usize| n * RUN..((n + 1) * RUN).min(grid.faces.len());
     // Each vertex's last face - the corner Bevy writes last, so the one
     // whose tangent and handedness the vertex keeps - and that face's frame
     // projected off the vertex's normal: unnormalised, which is enough to
     // tell the frames that cannot be against it from the few that might.
     let mut last = vec![Last::NONE; positions.len()];
-    for (f, face) in faces.iter().enumerate().rev() {
-        if face.iter().all(|&at| last[at as usize].face != u32::MAX) {
-            continue;
-        }
-        let (s, t, preserving) = frame(face);
-        let (s, t) = (signed_raw(s, preserving), signed_raw(t, preserving));
-        for &at in face {
-            let at = at as usize;
-            if last[at].face == u32::MAX {
-                let n = normals[at];
-                last[at] = Last {
-                    face: f as u32,
-                    s: off_normal(s, n),
-                    t: off_normal(t, n),
-                    preserving,
-                };
-            }
-        }
+    for n in (0..runs).rev() {
+        grid.find_last(run(n), &mut last);
+        pace.rest().await;
     }
     let mut sums = vec![[0.0f32; 3]; positions.len()];
-    for face in faces {
-        let (v, tx) = corners(face);
-        let (s_raw, t_raw, preserving) = face_frame(v, tx);
-        let s = signed(s_raw, preserving);
-        let t = signed_raw(t_raw, preserving);
-        for corner in 0..3 {
-            let at = face[corner] as usize;
-            let n = normals[at];
-            let s_off = off_normal(s, n);
-            // `generate_tangents` sets mikktspace's grouping threshold at
-            // -1: only a frame exactly against the last face's stays out
-            // (and, as there, one whose cosine is not a number). Frames
-            // with no negative cosine to it cannot be; the rest are
-            // decided as mikktspace decides them.
-            let last = &last[at];
-            let clearly = dot(last.s, s_off) >= 0.0 && dot(last.t, off_normal(t, n)) >= 0.0;
-            if !clearly
-                && !agrees_exactly(
-                    n,
-                    frame(&faces[last.face as usize]),
-                    (s_raw, t_raw, preserving),
-                )
-            {
-                continue;
-            }
-            let edge = |to: usize| normalised(off_normal(sub(v[to], v[corner]), n));
-            let (next, prev) = (edge((corner + 1) % 3), edge((corner + 2) % 3));
-            // In f64, as Bevy's mikktspace takes the arc cosine.
-            let angle = f64::from(dot(next, prev).clamp(-1.0, 1.0)).acos() as f32;
-            sums[at] = add(sums[at], scale(angle, normalised(s_off)));
-        }
+    for n in 0..runs {
+        grid.add_up(run(n), &last, &mut sums);
+        pace.rest().await;
     }
     sums.into_iter()
         .zip(last)
@@ -191,6 +147,96 @@ fn grid(
             [x, y, z, if last.preserving { -1.0 } else { 1.0 }]
         })
         .collect()
+}
+
+/// The mesh's buffers, as [`grid`] reads them.
+struct Grid<'a> {
+    positions: &'a [[f32; 3]],
+    normals: &'a [[f32; 3]],
+    uvs: &'a [[f32; 2]],
+    faces: &'a [[u32; 3]],
+}
+
+impl Grid<'_> {
+    fn corners(&self, face: &[u32; 3]) -> ([[f32; 3]; 3], [[f32; 2]; 3]) {
+        let [a, b, c] = *face;
+        let v = [
+            self.positions[a as usize],
+            self.positions[b as usize],
+            self.positions[c as usize],
+        ];
+        let tx = [
+            self.uvs[a as usize],
+            self.uvs[b as usize],
+            self.uvs[c as usize],
+        ];
+        (v, tx)
+    }
+
+    fn frame(&self, face: &[u32; 3]) -> ([f32; 3], [f32; 3], bool) {
+        let (v, tx) = self.corners(face);
+        face_frame(v, tx)
+    }
+
+    /// The pass from the back, over the faces of `run`.
+    fn find_last(&self, run: std::ops::Range<usize>, last: &mut [Last]) {
+        for f in run.rev() {
+            let face = &self.faces[f];
+            if face.iter().all(|&at| last[at as usize].face != u32::MAX) {
+                continue;
+            }
+            let (s, t, preserving) = self.frame(face);
+            let (s, t) = (signed_raw(s, preserving), signed_raw(t, preserving));
+            for &at in face {
+                let at = at as usize;
+                if last[at].face == u32::MAX {
+                    let n = self.normals[at];
+                    last[at] = Last {
+                        face: f as u32,
+                        s: off_normal(s, n),
+                        t: off_normal(t, n),
+                        preserving,
+                    };
+                }
+            }
+        }
+    }
+
+    /// Add the corners of the faces of `run` to their vertices' sums.
+    fn add_up(&self, run: std::ops::Range<usize>, last: &[Last], sums: &mut [[f32; 3]]) {
+        for face in &self.faces[run] {
+            let (v, tx) = self.corners(face);
+            let (s_raw, t_raw, preserving) = face_frame(v, tx);
+            let s = signed(s_raw, preserving);
+            let t = signed_raw(t_raw, preserving);
+            for corner in 0..3 {
+                let at = face[corner] as usize;
+                let n = self.normals[at];
+                let s_off = off_normal(s, n);
+                // `generate_tangents` sets mikktspace's grouping threshold at
+                // -1: only a frame exactly against the last face's stays out
+                // (and, as there, one whose cosine is not a number). Frames
+                // with no negative cosine to it cannot be; the rest are
+                // decided as mikktspace decides them.
+                let last = &last[at];
+                let clearly = dot(last.s, s_off) >= 0.0 && dot(last.t, off_normal(t, n)) >= 0.0;
+                if !clearly
+                    && !agrees_exactly(
+                        n,
+                        self.frame(&self.faces[last.face as usize]),
+                        (s_raw, t_raw, preserving),
+                    )
+                {
+                    continue;
+                }
+                let edge = |to: usize| normalised(off_normal(sub(v[to], v[corner]), n));
+                let (next, prev) = (edge((corner + 1) % 3), edge((corner + 2) % 3));
+                // In f64, as Bevy's mikktspace takes the arc cosine.
+                let angle = f64::from(dot(next, prev).clamp(-1.0, 1.0)).acos() as f32;
+                sums[at] = add(sums[at], scale(angle, normalised(s_off)));
+            }
+        }
+    }
 }
 
 /// A vertex's last face, and its frame off the vertex's normal.
@@ -334,7 +380,7 @@ mod tests {
         ];
         for (name, hm) in grounds {
             let mut mesh = meshed(&hm);
-            let ours = of(&mesh);
+            let ours = futures_lite::future::block_on(of(&mesh, &mut Pace::at_once()));
             mesh.generate_tangents().expect("mikktspace runs");
             let Some(VertexAttributeValues::Float32x4(theirs)) =
                 mesh.attribute(Mesh::ATTRIBUTE_TANGENT)

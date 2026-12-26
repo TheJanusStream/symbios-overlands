@@ -145,19 +145,11 @@ pub(crate) fn apply_environment_state(
     clear_color.0 = Color::srgb(sky_c[0], sky_c[1], sky_c[2]);
     // The sky (#1671): its colour overhead, the haze's depth and whether
     // the night shows its moon and stars, all from this environment - and
-    // the clouds and the water take the same. A time of day knows which
-    // light is the key (#1677): a low sun is a dim light under a darkening
-    // sky, which the sky alone reads as the moon.
-    // Both at the light of the hour (#2089), which every shader that takes
-    // them - Bevy's own fog on the land among them - follows.
-    let mut sky = crate::sky::drawn_sky(env);
+    // the clouds and the water take the same - at the light of the hour
+    // (#2089), which every shader that takes them, Bevy's own fog on the
+    // land among them, follows.
+    let sky = drawn.sky();
     let fog_now = crate::sky::drawn_fog(env);
-    if let Some(moon) = drawn.moon {
-        sky.look.y = moon;
-    }
-    // A dust storm hides the stars as it thickens (#1735): it has no cloud
-    // of its own to dim them, the dust being the sky.
-    sky.look.z *= 1.0 - drawn.weather.dust;
     for material_handle in skybox.iter() {
         if let Some(mut mat) = sky_materials.get_mut(&material_handle.0) {
             mat.uniforms = sky;
@@ -173,7 +165,7 @@ pub(crate) fn apply_environment_state(
             Color::srgba(fog_sun_c[0], fog_sun_c[1], fog_sun_c[2], fog_sun_c[3]);
         dfog.directional_light_exponent = env.fog_sun_exponent.0;
         dfog.falloff = FogFalloff::from_visibility_colors(
-            env.fog_visibility.0,
+            drawn.air_visibility(),
             Color::srgb(ext_c[0], ext_c[1], ext_c[2]),
             Color::srgb(in_c[0], in_c[1], in_c[2]),
         );
@@ -186,7 +178,7 @@ pub(crate) fn apply_environment_state(
     // (`clouds::follow_shadow_reach` keeps it), so it is carried over.
     let Fp3(cloud_c) = env.cloud_color;
     let crate::pds::Fp2(wind) = env.cloud_wind_dir;
-    let clouds = crate::clouds::cloud_uniforms(env, &sky);
+    let clouds = drawn.clouds(&sky);
     for (material_handle, mut transform) in cloud_layer.iter_mut() {
         transform.translation.y = env.cloud_height.0;
         if let Some(mut mat) = cloud_materials.get_mut(&material_handle.0) {
@@ -227,10 +219,11 @@ pub(crate) fn apply_environment_state(
     // than at water spawn only, because a sun-position slider drag or a sky
     // colour pick retints the world without recompiling the water volumes -
     // every live water material shares the one global sun and sky.
+    let mirrored = drawn.mirrored_sky(sky);
     for (_, mat) in water_materials.iter_mut() {
         mat.extension.uniforms.sun_dir = Vec4::new(sun_dir.x, sun_dir.y, sun_dir.z, 0.0);
-        mat.extension.uniforms.sky_zenith = sky.zenith;
-        mat.extension.uniforms.sky_look = sky.look;
+        mat.extension.uniforms.sky_zenith = mirrored.zenith;
+        mat.extension.uniforms.sky_look = mirrored.look;
         // The glitter goes behind a weather's cloud (#1678), and its rain
         // rings the water (#1683).
         mat.extension.uniforms.sun_glitter = env.water_sun_glitter.0;

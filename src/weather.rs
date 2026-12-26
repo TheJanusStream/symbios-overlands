@@ -314,7 +314,7 @@ pub(crate) fn splitmix64(x: u64) -> u64 {
     z ^ (z >> 31)
 }
 
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+pub(crate) fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -363,7 +363,7 @@ fn dusted(c: [f32; 3], share: f32) -> [f32; 3] {
 }
 
 /// `c` (sRGB) through the dust's filter `filter` (linear, per channel).
-fn filtered(c: [f32; 3], filter: Vec3) -> [f32; 3] {
+pub(crate) fn filtered(c: [f32; 3], filter: Vec3) -> [f32; 3] {
     srgb(linear(c) * filter)
 }
 

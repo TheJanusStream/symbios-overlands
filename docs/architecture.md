@@ -294,7 +294,8 @@ the answer they already fetch, through `hidden_from_guests` (`admission`'s
 rule, and labels that do not read count as opted out, with no PDS fallback):
 
 - the door's preflight;
-- portal travel: for a guest only, `travel_outcome` checks before fetching,
+- portal travel, and the look ahead at a door one walks towards: for a guest
+  only, `travel_outcome` checks before fetching,
   and `guest_stop` ends a refused journey with a toast and the guest's world
   untouched - as it does a world a guest cannot open (unreadable, or no such
   account); a guest's hop that lands is not remembered for a reload
@@ -641,8 +642,23 @@ capped retry; an avatar wearing a rigged body resolves its wardrobe and
 attachment records in the same pass) run alongside heightmap generation and the
 ambient bake → the world compiler (`src/world_builder/`) walks the record's
 `Generator` tree, spawning ECS entities per placement, time-sliced (~5 ms a
-frame, 50 ms while the player waits behind a page) with cached geometry/materials
-so identical blueprints are baked once and instanced.
+frame, 50 ms while the player waits behind the loading page, 200 ms behind a
+journey's veil) with cached geometry/materials so identical blueprints are
+baked once and instanced.
+
+**Through a door:** the region behind the nearest door one walks towards is made
+ready while one still walks ([`next_region.rs`](../src/next_region.rs), #2100):
+its record, by the same question a journey asks (a guest's opt-out check
+included), then its heights, ground mesh and collider
+([`terrain/ahead.rs`](../src/terrain/ahead.rs)), and last, in what time the
+workers have over, the textures its ground and its pieces wear
+([`textures_ahead.rs`](../src/world_builder/textures_ahead.rs)). One region at
+most, within 12 m on foot, let go when its door is out of reach; nothing of it
+is in the world before the journey takes it, and a journey finds what is ready
+or asks as it always did. A record asked for a while before the arrival is
+looked at once more after it. A machine short of memory or under twelve frames a
+second asks for the record alone. In the browser the work that runs on the
+frame's own thread pauses between its steps ([`pace.rs`](../src/pace.rs)).
 
 **Edit loop:** every widget in the owner-only World Editor mutates the live
 `RoomRecord` in place → Bevy change detection triggers an incremental

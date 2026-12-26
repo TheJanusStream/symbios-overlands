@@ -921,6 +921,21 @@ composed into a copy of the record and seen from where visitors stand
   up, 0.7 m across (its jump is 75 N s on 13.3 kg, about 5.6 m/s, a 1.6 m
   peak).
 
+## A room that is a whole region
+
+- A hall, a mall or a cave that fills its region: set `/environment/indoors`
+  first (see region.md) and judge every colour under it. A house in a
+  landscape does not want it: it is one light for the whole region.
+- **Without daylight the lamps are the light.** Ten of the Catalogue's lanterns
+  carry a mall of 48 by 16 m; with none the shops, the benches and the door
+  can just be told. A lamp
+  lights 20 m at most and throws no shadow, so it shines through a wall: keep
+  it nearer to its own room's floor than to the next room's. Close the walls
+  and the roof all the same, for whoever walks along them.
+- **With daylight the roof makes the picture.** The sun is shadowed by what
+  stands in its way, so strips of glass (or gaps) lay their pattern on the
+  floor; a roof with none leaves the shade alone.
+
 ## Z-fighting: two faces in one place
 
 Two faces in one plane, facing one way, flicker as anyone moves. A still

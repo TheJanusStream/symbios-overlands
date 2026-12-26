@@ -54,6 +54,7 @@ use geodata::GeoSquare;
 use geodata::request::Bbox;
 
 use crate::geodata::{GeoFetchError, GeoFetcher, GeoRequest, GeoRequestId};
+use crate::pace::Pace;
 use crate::pds::SovereignTerrainConfig;
 
 use super::TerrainTask;
@@ -306,12 +307,151 @@ pub(crate) enum GeoTerrainJob {
 }
 
 impl GeoTerrainJob {
+    /// Whether there is nothing to do yet: answers or the decode are still on
+    /// their way. Reads only, so a waiting frame stamps neither resource.
+    pub(super) fn waits(&self, fetcher: Option<&GeoFetcher>) -> bool {
+        match self {
+            GeoTerrainJob::Fetching { requests, .. } => fetcher.is_some_and(|fetcher| {
+                !requests.core_ids().iter().all(|&id| fetcher.is_settled(id))
+            }),
+            GeoTerrainJob::Decoding { task, .. } => !task.is_finished(),
+        }
+    }
+
+    /// Go one step on, once [`waits`](Self::waits) says there is one to go:
+    /// from the answers to their decode (`None`), or from the decode to what
+    /// it found. An error is the terrain's own: the ground cannot be
+    /// Berlin's. Shared by the ground of the region one is in and the one
+    /// made ready behind a door ([`super::ahead`]), which is decoded at a
+    /// gentle `pace`.
+    pub(super) fn step(
+        &mut self,
+        fetcher: Option<&mut GeoFetcher>,
+        mut pace: Pace,
+    ) -> Option<Result<GeoLanding, String>> {
+        match self {
+            GeoTerrainJob::Fetching {
+                requests,
+                grid,
+                cell,
+                started,
+                source,
+                fallback,
+            } => {
+                let Some(fetcher) = fetcher else {
+                    return Some(Err("This build cannot fetch Berlin's terrain.".to_owned()));
+                };
+                let (grid, cell) = (*grid, *cell);
+                let walkable = take_walkable(fetcher, requests);
+                // Whatever failed, nothing of the job stays behind.
+                for id in requests.ids() {
+                    fetcher.forget(id);
+                }
+                let bodies = match walkable {
+                    Ok(bodies) => bodies,
+                    Err(reason) => return Some(Err(reason)),
+                };
+                *self = GeoTerrainJob::Decoding {
+                    task: AsyncComputeTaskPool::get()
+                        .spawn(async move { decode_core_at(&bodies, grid, cell, &mut pace).await }),
+                    started: *started,
+                    source: source.take(),
+                    fallback: fallback.clone(),
+                };
+                None
+            }
+            GeoTerrainJob::Decoding { task, .. } => {
+                let core = futures_lite::future::block_on(futures_lite::future::poll_once(task))?;
+                Some(core.map(GeoLanding::of))
+            }
+        }
+    }
+
+    /// When it started, the terrain it is for, and the ground to fall back to.
+    fn begun_with(&self) -> (f64, &Option<String>, &gen_jobs::HeightmapParams) {
+        match self {
+            GeoTerrainJob::Fetching {
+                started,
+                source,
+                fallback,
+                ..
+            }
+            | GeoTerrainJob::Decoding {
+                started,
+                source,
+                fallback,
+                ..
+            } => (*started, source, fallback),
+        }
+    }
+
+    /// The job with its clock started at `now`: one begun ahead of a journey
+    /// is waited for from the moment somebody waits.
+    pub(super) fn clocked_from(mut self, now: f64) -> Self {
+        match &mut self {
+            GeoTerrainJob::Fetching { started, .. } | GeoTerrainJob::Decoding { started, .. } => {
+                *started = now;
+            }
+        }
+        self
+    }
+
     /// Give up on the job: its fetches are forgotten (a running decode is
     /// dropped with the resource).
     pub(crate) fn abandon(&self, fetcher: Option<&mut GeoFetcher>) {
         if let (GeoTerrainJob::Fetching { requests, .. }, Some(fetcher)) = (self, fetcher) {
             for id in requests.ids() {
                 fetcher.forget(id);
+            }
+        }
+    }
+}
+
+/// A core as it lands: its heights, what covers them, and the loss to say.
+pub(super) struct GeoLanding {
+    pub(super) heights: gen_jobs::HeightmapData,
+    pub(super) ground: Option<GeoGround>,
+    pub(super) said: Option<GeoTerrainFallback>,
+}
+
+impl GeoLanding {
+    fn of(core: GeoCore) -> Self {
+        let GeoCore {
+            heights,
+            ground,
+            streets,
+            street_level,
+        } = core;
+        match ground {
+            Ok(ground) => {
+                // Every loss is logged; the one said is the nearest the
+                // player: the streets they walk, then what stands along them.
+                let mut said = None;
+                for (reason, lost, instead) in [
+                    (streets, GeoLoss::Streets, "painting the streets only"),
+                    (street_level, GeoLoss::StreetLevel, "leaving that out"),
+                ] {
+                    if let Some(reason) = reason {
+                        warn!("geodata: {reason} - {instead}");
+                        said.get_or_insert(GeoTerrainFallback { reason, lost });
+                    }
+                }
+                Self {
+                    heights,
+                    ground: Some(ground),
+                    said,
+                }
+            }
+            Err(reason) => {
+                warn!("geodata ground: {reason} - colouring Berlin by height");
+                Self {
+                    heights,
+                    ground: None,
+                    said: Some(GeoTerrainFallback {
+                        reason,
+                        lost: GeoLoss::LandUse,
+                    }),
+                }
             }
         }
     }
@@ -470,8 +610,22 @@ pub(crate) fn start(
 /// them, with the core's water settled on the heights, its streets and its
 /// street level. An error is the terrain's: it is what the core cannot be
 /// built without.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn decode_core(bodies: &CoreBodies, grid: u32, cell: f32) -> Result<GeoCore, String> {
+    // Nothing to wait for, so it is done at the first asking.
+    futures_lite::future::block_on(decode_core_at(bodies, grid, cell, &mut Pace::at_once()))
+}
+
+/// [`decode_core`] at a `pace`: on the web the whole of it is a tenth of a
+/// second on the thread that draws the frames (#2100).
+async fn decode_core_at(
+    bodies: &CoreBodies,
+    grid: u32,
+    cell: f32,
+    pace: &mut Pace,
+) -> Result<GeoCore, String> {
     let mut heights = decode_heights(&bodies.terrain_legend, &bodies.terrain, grid, cell)?;
+    pace.rest().await;
     // The streets are read first: the water runs on under the bridges they
     // cross, which the settle must know (#1595).
     let frame = streets::CoreFrame {
@@ -490,6 +644,7 @@ pub(crate) fn decode_core(bodies: &CoreBodies, grid: u32, cell: f32) -> Result<G
         _ => None,
     };
     let raw = bridges.as_ref().map(|_| heights.data.clone());
+    pace.rest().await;
     let mut ground = match &bodies.land_use {
         Ok((legend, render)) => ground::decode_ground(
             legend,
@@ -501,6 +656,7 @@ pub(crate) fn decode_core(bodies: &CoreBodies, grid: u32, cell: f32) -> Result<G
         ),
         Err(reason) => Err(reason.clone()),
     };
+    pace.rest().await;
     let (mut streets, mut street_level) = (None, None);
     if let (Ok(ground), Some(bodies)) = (ground.as_mut(), &bodies.street_level) {
         // Each layer is read on its own, and one that could not be had
@@ -518,6 +674,7 @@ pub(crate) fn decode_core(bodies: &CoreBodies, grid: u32, cell: f32) -> Result<G
             ground.set_street_level(level);
         }
         street_level = street_level_loss(&lost);
+        pace.rest().await;
     }
     if let Ok(ground) = ground.as_mut() {
         match (read, raw) {
@@ -530,6 +687,7 @@ pub(crate) fn decode_core(bodies: &CoreBodies, grid: u32, cell: f32) -> Result<G
                     &ground.wet(bridges.as_deref()),
                     |i| ground.level_over(((i as u32) % grid, (i as u32) / grid)),
                 );
+                pace.rest().await;
                 if let Some(parts) = streets::mesh_streets(&read, frame, &road_ground) {
                     ground.set_streets(parts);
                 }
@@ -735,157 +893,51 @@ pub(super) fn poll_geo_terrain(
     mut session_log: ResMut<crate::diagnostics::SessionLog>,
     record: Option<Res<crate::state::LiveRoomRecord>>,
 ) {
+    if job.waits(fetcher.as_deref()) {
+        return;
+    }
+    let Some(landing) = job.step(fetcher.as_deref_mut(), Pace::at_once()) else {
+        return;
+    };
     let now = time.elapsed_secs_f64();
     let log = &mut *session_log;
     // What was shaped into the region by hand lies over Berlin's ground too.
-    let shaping = || {
-        record
-            .as_deref()
-            .and_then(|r| super::reshape::Shaping::of(&r.0))
-    };
-    match &*job {
-        GeoTerrainJob::Fetching {
-            requests,
-            grid,
-            cell,
-            started,
-            source,
-            fallback,
-        } => {
-            let (grid, cell, started) = (*grid, *cell, *started);
-            let Some(fetcher) = fetcher.as_mut() else {
-                let reason = "This build cannot fetch Berlin's terrain.".to_owned();
-                fall_back(
-                    &mut commands,
-                    log,
-                    now,
-                    fallback,
-                    started,
-                    source.clone(),
-                    reason,
-                    shaping(),
-                );
-                return;
-            };
-            // `is_settled` reads through `Deref`: no change tick until the
-            // answers are here and are taken, bar the one stamp below.
-            if !requests.core_ids().iter().all(|&id| fetcher.is_settled(id)) {
-                return;
+    let shaping = record
+        .as_deref()
+        .and_then(|r| super::reshape::Shaping::of(&r.0));
+    let (started, source, fallback) = job.begun_with();
+    match landing {
+        Ok(GeoLanding {
+            heights,
+            ground,
+            said,
+        }) => {
+            if let Some(said) = said {
+                commands.insert_resource(said);
             }
-            // Owned only once every answer is in, not on every frame of the
-            // wait: a 2 km square's tiles make it a few vectors.
-            let requests = (**requests).clone();
-            let walkable = take_walkable(fetcher, &requests);
-            // Whatever failed, nothing of the job stays behind.
-            for id in requests.ids() {
-                fetcher.forget(id);
-            }
-            match walkable {
-                Ok(bodies) => {
-                    let (source, fallback) = (source.clone(), fallback.clone());
-                    let task = AsyncComputeTaskPool::get()
-                        .spawn(async move { decode_core(&bodies, grid, cell) });
-                    *job = GeoTerrainJob::Decoding {
-                        task,
-                        started,
-                        source,
-                        fallback,
-                    };
-                }
-                Err(reason) => fall_back(
-                    &mut commands,
-                    log,
-                    now,
-                    fallback,
-                    started,
-                    source.clone(),
-                    reason,
-                    shaping(),
-                ),
-            }
-        }
-        GeoTerrainJob::Decoding { task, .. } => {
-            if !task.is_finished() {
-                return;
-            }
-            let GeoTerrainJob::Decoding {
-                task,
+            let landed = AsyncComputeTaskPool::get()
+                .spawn(async move { crate::offload::GenResult::Heightmap(heights) });
+            land(
+                &mut commands,
+                log,
+                now,
+                landed,
                 started,
-                source,
-                fallback,
-            } = &mut *job
-            else {
-                return;
-            };
-            let Some(result) =
-                futures_lite::future::block_on(futures_lite::future::poll_once(task))
-            else {
-                return;
-            };
-            match result {
-                Ok(GeoCore {
-                    heights,
-                    ground,
-                    streets,
-                    street_level,
-                }) => {
-                    let ground = match ground {
-                        Ok(ground) => {
-                            // Every loss is logged; the one said is the
-                            // nearest the player: the streets they walk,
-                            // then what stands along them.
-                            let mut said = None;
-                            for (reason, lost, instead) in [
-                                (streets, GeoLoss::Streets, "painting the streets only"),
-                                (street_level, GeoLoss::StreetLevel, "leaving that out"),
-                            ] {
-                                if let Some(reason) = reason {
-                                    warn!("geodata: {reason} - {instead}");
-                                    said.get_or_insert(GeoTerrainFallback { reason, lost });
-                                }
-                            }
-                            if let Some(fallback) = said {
-                                commands.insert_resource(fallback);
-                            }
-                            Some(ground)
-                        }
-                        Err(reason) => {
-                            warn!("geodata ground: {reason} - colouring Berlin by height");
-                            commands.insert_resource(GeoTerrainFallback {
-                                reason,
-                                lost: GeoLoss::LandUse,
-                            });
-                            None
-                        }
-                    };
-                    let landed = AsyncComputeTaskPool::get()
-                        .spawn(async move { crate::offload::GenResult::Heightmap(heights) });
-                    land(
-                        &mut commands,
-                        log,
-                        now,
-                        landed,
-                        *started,
-                        source.clone(),
-                        ground,
-                        shaping(),
-                    );
-                }
-                Err(reason) => {
-                    let fallback = fallback.clone();
-                    fall_back(
-                        &mut commands,
-                        log,
-                        now,
-                        &fallback,
-                        *started,
-                        source.clone(),
-                        reason,
-                        shaping(),
-                    );
-                }
-            }
+                source.clone(),
+                ground,
+                shaping,
+            );
         }
+        Err(reason) => fall_back(
+            &mut commands,
+            log,
+            now,
+            fallback,
+            started,
+            source.clone(),
+            reason,
+            shaping,
+        ),
     }
 }
 
@@ -1422,6 +1474,79 @@ pub(crate) mod tests {
             level.trees.len(),
             level.furniture.len()
         );
+    }
+
+    /// #2100: a square fetched on the way to its door is the ground the
+    /// journey lands on - streets, houses and all - and Berlin is asked for
+    /// nothing after the arrival. Taken half-way it goes on from there.
+    #[test]
+    fn a_square_fetched_ahead_lands_as_the_regions_own() {
+        for ready in [true, false] {
+            let mut app = berlin_app(Recorded::answering());
+            let record = museum_record();
+            app.world_mut().remove_resource::<LiveRoomRecord>();
+            let mut ahead = {
+                let mut fetcher = app.world_mut().resource_mut::<GeoFetcher>();
+                super::super::GroundAhead::begin(&record, Some(&mut fetcher), 0.0)
+                    .expect("Berlin is fetched")
+            };
+            if ready {
+                let start = std::time::Instant::now();
+                while !ahead.is_ready() {
+                    assert!(start.elapsed().as_secs() < 30, "never ready");
+                    app.update();
+                    let mut fetcher = app.world_mut().resource_mut::<GeoFetcher>();
+                    assert!(ahead.advance(Some(&mut fetcher)), "Berlin was lost");
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                assert!(app.world().resource::<GeoFetcher>().is_idle());
+            }
+            app.insert_resource(crate::next_region::NextRegion::with_this_ground(
+                record.clone(),
+                ahead,
+            ));
+            app.insert_resource(LiveRoomRecord(record));
+            run_until(&mut app, |w| {
+                w.contains_resource::<super::super::FinishedHeightMap>()
+            });
+            let world = app.world();
+            assert!(!world.contains_resource::<GeoTerrainFallback>());
+            assert!(world.resource::<GeoFetcher>().is_idle());
+            let finished = world.resource::<super::super::FinishedHeightMap>();
+            let expected = decode_core(&museum_bodies(), 300, 2.0).unwrap();
+            assert_eq!(finished.0.data(), &expected.heights.data[..]);
+            assert_eq!(finished.ground(), expected.ground.as_ref().ok());
+        }
+    }
+
+    /// #2100: a square that cannot be had on the way there is let go, with
+    /// nothing of it left in the fetcher, and says nothing: nobody is there
+    /// yet to be told.
+    #[test]
+    fn a_square_that_fails_ahead_leaves_nothing_behind() {
+        let mut app = berlin_app(Recorded {
+            terrain_status: Some(404),
+            ..Recorded::answering()
+        });
+        let record = museum_record();
+        app.world_mut().remove_resource::<LiveRoomRecord>();
+        let mut ahead = {
+            let mut fetcher = app.world_mut().resource_mut::<GeoFetcher>();
+            super::super::GroundAhead::begin(&record, Some(&mut fetcher), 0.0).expect("begun")
+        };
+        let start = std::time::Instant::now();
+        loop {
+            assert!(start.elapsed().as_secs() < 30, "never settled");
+            app.update();
+            let mut fetcher = app.world_mut().resource_mut::<GeoFetcher>();
+            if !ahead.advance(Some(&mut fetcher)) {
+                break;
+            }
+            assert!(!ahead.is_ready(), "a ground was made of nothing");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(app.world().resource::<GeoFetcher>().is_idle());
+        assert!(!app.world().contains_resource::<GeoTerrainFallback>());
     }
 
     /// #1588: without its street level a region keeps Berlin's ground and

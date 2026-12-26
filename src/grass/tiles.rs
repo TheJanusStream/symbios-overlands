@@ -966,6 +966,23 @@ mod tests {
         assert!(morph_from * cfg::FAR_AT >= cfg::MID_AT, "{morph_from}");
     }
 
+    /// A blade's own numbers are hashed from where it was sown. Where it
+    /// stands moves with the eye's distance (its tussock draws it in, less
+    /// and less further off), and a hash of a moving place is another blade
+    /// every frame: far grass flickered as one walked (#2108).
+    #[test]
+    fn a_blade_stays_itself_as_the_eye_moves() {
+        let wgsl = include_str!("../../assets/shaders/grass.wesl");
+        let moves = "at = at - tussock.outward";
+        let after = &wgsl[wgsl.find(moves).expect("grass.wesl gathers its tufts")..];
+        assert!(wgsl.contains("let sown = corner + tile_layout("));
+        let hashes: Vec<&str> = after.lines().filter(|l| l.contains("= hash2")).collect();
+        assert_eq!(hashes.len(), 4, "{hashes:?}");
+        for line in hashes {
+            assert!(line.contains("(sown"), "hashed from a moving place: {line}");
+        }
+    }
+
     /// The most a tile's ground can grow is never under what the shader
     /// grows there, clumps included: over every ground density up to the
     /// most and every clump the noise can make, the shader's density

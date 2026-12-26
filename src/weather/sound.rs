@@ -13,6 +13,9 @@
 //! storm's gusts ([`WeatherNow::gusts`]). The bed sinks under the rain,
 //! which masks it, and under the snow, which muffles it ([`bed_share`]).
 //!
+//! Behind the roof of a region that is indoors (#2103) both loops are
+//! muffled, and with them the bed, where it is the wind a seed gave the world.
+//!
 //! Volumes go on the sinks as the voice budget's do, times the global
 //! volume; a loop is spawned at its own, which bevy multiplies by the global
 //! volume as it builds the sink. The master mute (`crate::audio_mute`) owns
@@ -34,6 +37,7 @@ use super::WeatherNow;
 use crate::config::lighting::weather::sound as cfg;
 use crate::drawn_environment::{DrawEnvironmentSet, DrawnEnvironment};
 use crate::loading::AmbientPlayer;
+use crate::pds::SovereignAudioConfig;
 use crate::state::LiveRoomRecord;
 
 /// One of the weather's loops.
@@ -90,6 +94,20 @@ pub fn bed_share(weather: &WeatherNow) -> f32 {
     .clamp(0.0, 1.0)
 }
 
+/// Whether a world's ambient track is the wind its seed gave it, today's
+/// four bands or the noise and the gusts of an older one, and not a sound its
+/// owner chose: a mall's music is the mall's.
+fn is_the_seeds_wind(track: &SovereignAudioConfig) -> bool {
+    let SovereignAudioConfig::Sequence { recipe } = track else {
+        return false;
+    };
+    let has = |id: &str| recipe.instruments.iter().any(|i| i.id == id);
+    crate::seeded_defaults::room::audio::BAND_NAMES
+        .into_iter()
+        .all(has)
+        || (has("ambient_bed") && has("gust_swell"))
+}
+
 /// The weather's sound as it plays: each loop's level now, eased toward its
 /// weather's ([`cfg::FADE_SECS`]), each loop's clip once synthesised, and the
 /// bed's share now.
@@ -138,14 +156,25 @@ fn sound_the_weather(
     mut audio: Option<ResMut<Assets<AudioSource>>>,
     mut loops: Query<(Entity, &WeatherLoop, Option<&mut AudioSink>)>,
     mut beds: Beds,
+    mut wind: Local<bool>,
     mut commands: Commands,
 ) {
     let global = global.map_or(Volume::Linear(1.0), |global| global.volume);
     // No room, no weather: a weather left drawn after a logout falls silent.
     // Nor any under a silent global volume (the agent's daemon), where a
     // player would cost the mixer for nothing.
+    // The wind a seed gave the world blows outside, so it is heard in a
+    // region that is indoors as its weather is (#2103).
+    if let Some(record) = record.as_ref().filter(|record| record.is_changed()) {
+        *wind = is_the_seeds_wind(&record.0.environment.ambient_audio);
+    }
+    let through = drawn
+        .as_ref()
+        .and_then(|drawn| drawn.inside)
+        .filter(|_| *wind)
+        .map_or(1.0, |inside| inside.heard());
     let weather = match (record, drawn) {
-        (Some(_), Some(drawn)) if global.to_linear() > 0.0 => drawn.weather,
+        (Some(_), Some(drawn)) if global.to_linear() > 0.0 => drawn.heard_weather(),
         _ => WeatherNow::default(),
     };
     let step = time.delta_secs() / cfg::FADE_SECS;
@@ -196,7 +225,7 @@ fn sound_the_weather(
         ));
     }
 
-    sound.bed += (bed_share(&weather) - sound.bed).clamp(-step, step);
+    sound.bed += (bed_share(&weather) * through - sound.bed).clamp(-step, step);
     for (settings, mut sink) in &mut beds {
         let volume = settings.volume * global * Volume::Linear(sound.bed);
         if sink.volume() != volume {
@@ -301,6 +330,25 @@ fn wind_samples() -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The wind a seed gave a world is told from what its owner chose, so
+    /// that it alone is left outside a region that is indoors (#2103).
+    #[test]
+    fn a_seeds_wind_is_told_from_an_owners_sound() {
+        for seed in [3, 8, 777] {
+            let did = format!("did:seed:{seed}");
+            let mut record =
+                crate::seeded_defaults::room::build::build_room_with_source(seed, &did, None);
+            let track = &mut record.environment.ambient_audio;
+            assert!(is_the_seeds_wind(track), "seed {seed}");
+            let SovereignAudioConfig::Sequence { recipe } = track else {
+                unreachable!()
+            };
+            recipe.instruments.truncate(1);
+            assert!(!is_the_seeds_wind(track));
+        }
+        assert!(!is_the_seeds_wind(&SovereignAudioConfig::None));
+    }
 
     fn rms(samples: &[f32]) -> f32 {
         (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt()

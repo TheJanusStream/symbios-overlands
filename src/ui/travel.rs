@@ -513,10 +513,19 @@ pub(crate) fn nearest_portal_did(
 pub fn raise_guard_for_portal_contact(
     mut commands: Commands,
     contact: Option<Res<crate::player::PortalContact>>,
+    (guard, traveling): (Option<Res<UnsavedGuard>>, Option<Res<TravelingTo>>),
 ) {
     let Some(contact) = contact.as_deref() else {
         return;
     };
+    // The body still overlaps the door the frame after it was answered, and
+    // where this runs before the portal reads its contacts that made a second
+    // request: the journey was begun twice, everything asked for twice, and
+    // the second answer began the building anew (#2100).
+    if guard.is_some() || traveling.is_some() {
+        commands.remove_resource::<crate::player::PortalContact>();
+        return;
+    }
     commands.insert_resource(UnsavedGuard::new(GuardedAction::PortalTravel {
         via: TravelVia::Portal,
         target_did: contact.target_did.clone(),
@@ -782,6 +791,35 @@ mod tests {
         hidden.clear();
         assert!(!hidden.hidden_for_guest("did:plc:bob"));
         assert!(!hidden.asked("did:plc:bob"));
+    }
+
+    /// #2100: a door touched once is one journey. The body overlaps the door
+    /// for some frames, and a contact read again after the first was answered
+    /// began the journey a second time - every request made twice, and the
+    /// new region's building begun anew when the second answer came.
+    #[test]
+    fn a_contact_while_already_on_the_way_asks_for_nothing() {
+        let contact = || crate::player::PortalContact {
+            target_did: "did:plc:bob".into(),
+            target_pos: Vec3::ZERO,
+        };
+        let raised = |world: &mut World| {
+            world.insert_resource(contact());
+            world
+                .run_system_cached(raise_guard_for_portal_contact)
+                .expect("the system runs");
+            assert!(!world.contains_resource::<crate::player::PortalContact>());
+            world.remove_resource::<UnsavedGuard>().is_some()
+        };
+        let mut world = World::new();
+        assert!(raised(&mut world), "the first contact asks");
+        world.insert_resource(TravelingTo {
+            target_did: "did:plc:bob".into(),
+            target_pos: None,
+            target_label: None,
+            phase: TravelPhase::Fetching,
+        });
+        assert!(!raised(&mut world), "a journey was begun twice");
     }
 
     /// #1231 f20. The two halves of a journey are two different waits and

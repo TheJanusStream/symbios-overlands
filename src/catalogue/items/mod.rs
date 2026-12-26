@@ -16,6 +16,7 @@ pub mod alien_monolithic;
 pub mod alien_organic;
 pub mod ancient;
 pub mod attachments;
+pub mod burrow;
 pub mod civic;
 pub mod civic_campus;
 pub mod coastal_resort;
@@ -624,6 +625,8 @@ pub const ENTRIES: &[&dyn CatalogueEntry] = &[
     &plants::groundcover::DwarfShrub,
     &plants::groundcover::MossPatch,
     &plants::groundcover::LichenPatch,
+    // A burrow to walk into (#2103): of no theme, so no seeded world draws it.
+    &burrow::Burrow,
     // Patterns - abstract L-system / ABOP demos.
     &patterns::lsys_branching::BranchingPattern,
     &patterns::lsys_koch_island::QuadraticKochIsland,

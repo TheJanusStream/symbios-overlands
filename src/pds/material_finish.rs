@@ -132,6 +132,18 @@ pub(crate) fn node_materials_mut(kind: &mut GeneratorKind) -> Vec<&mut Sovereign
     }
 }
 
+/// The same materials to read only, in no order that means anything.
+pub(crate) fn node_materials(kind: &GeneratorKind) -> Vec<&SovereignMaterialSettings> {
+    match kind {
+        crate::for_each_primitive!(pattern { common }) => std::iter::once(&common.material)
+            .chain(common.faces.iter().map(|f| &f.material))
+            .collect(),
+        GeneratorKind::Shape { materials, .. } => materials.values().collect(),
+        GeneratorKind::LSystem { materials, .. } => materials.values().collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// `lamp`: the material is a lit lamp's (its node carries a light), whose
 /// glow a poor world does not dim - only a rich one raises it.
 fn finish_material(mat: &mut SovereignMaterialSettings, wealth: f32, scorch: f32, lamp: bool) {

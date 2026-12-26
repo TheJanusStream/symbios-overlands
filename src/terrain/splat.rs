@@ -42,6 +42,7 @@ use super::{
 /// the player isn't staring at flat ground while the fetch is in
 /// flight); when the fetch lands [`super::referenced::poll_splat_layer_fetches`]
 /// overrides the layer's albedo handle and triggers an atlas rebuild.
+#[allow(clippy::too_many_arguments)] // Bevy system: each arg is a distinct resource/query.
 pub(super) fn start_texture_tasks(
     mut commands: Commands,
     record: Res<LiveRoomRecord>,
@@ -57,6 +58,8 @@ pub(super) fn start_texture_tasks(
         Option<Res<crate::guest::GuestVisit>>,
         Option<Res<crate::attract::ahead::BuiltAhead>>,
     ),
+    // The region behind a door, made ready while one walked up to it (#2100).
+    mut next: Option<ResMut<crate::next_region::NextRegion>>,
 ) {
     let guest = guest.as_deref().or(ahead.as_deref().map(|it| &it.visit));
     let allow_external = crate::guest::effective_external(&settings, guest);
@@ -64,15 +67,14 @@ pub(super) fn start_texture_tasks(
         .map(|c| c.material.clone())
         .unwrap_or_default();
 
-    let texture_size = mat.texture_size.max(16);
+    let texture_size = layer_size(&mat);
     let spawned_at = time.elapsed_secs_f64();
 
     for (i, layer) in mat.layers.iter().enumerate() {
-        let task = crate::offload::offload(GenJob::TextureBake {
-            job: Box::new(texture_bake_job(layer)),
-            width: texture_size,
-            height: texture_size,
-        });
+        let task = next
+            .as_deref_mut()
+            .and_then(|next| next.take_layer(i, layer, texture_size))
+            .unwrap_or_else(|| offload_layer(layer, texture_size));
         // Offload-lifecycle mark (#631). Each of the four concurrent bakes gets
         // a DISTINCT job name - a shared name would let a fast layer's
         // completion satisfy a stalled sibling's `OffloadJobStarted` and mask a
@@ -117,6 +119,23 @@ pub(super) fn start_texture_tasks(
     }
 
     commands.insert_resource(TextureTasksStarted);
+}
+
+/// The side of a layer's texture.
+pub(super) fn layer_size(material: &crate::pds::SovereignMaterialConfig) -> u32 {
+    material.texture_size.max(16)
+}
+
+/// Bake one layer's texture off the schedule.
+pub(super) fn offload_layer(
+    layer: &SovereignTextureConfig,
+    size: u32,
+) -> bevy::tasks::Task<GenResult> {
+    crate::offload::offload(GenJob::TextureBake {
+        job: Box::new(texture_bake_job(layer)),
+        width: size,
+        height: size,
+    })
 }
 
 /// In-flight procedural bake of one splat layer's texture, dispatched through

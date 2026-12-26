@@ -10,6 +10,7 @@ use bevy_symbios_ground::{
 
 use crate::config::terrain as tcfg;
 use crate::offload::{GenJob, GenResult};
+use crate::pace::Pace;
 use crate::pds::{Fp, SovereignTerrainConfig};
 use crate::splat::{SplatExtension, SplatTerrainMaterial, SplatUniforms};
 use crate::state::LiveRoomRecord;
@@ -48,17 +49,21 @@ pub(super) struct BuiltGround {
 /// web the task pool is the main thread, so there it is the same work at
 /// another moment; what took it from a second to a few tens of milliseconds
 /// on both is [`super::tangents`].
+///
+/// A ground built ahead of a journey is built gently: somebody is walking
+/// meanwhile (#2100).
 pub(super) async fn build_ground(
     result: GenResult,
     mut ground: Option<super::geo::GeoGround>,
     shaping: Option<super::reshape::Shaping>,
+    mut pace: Pace,
 ) -> Option<BuiltGround> {
     let GenResult::Heightmap(data) = result else {
         return None;
     };
     let land = heightmap_from_data(data);
     let Some(shaping) = shaping else {
-        return Some(finish_ground(land, ground.take(), None, false));
+        return Some(finish_ground(land, ground.take(), None, false, &mut pace).await);
     };
     let shaped = shaping.laid_on(&land).await;
     // Berlin's streets come meshed on Berlin's ground: they are lifted with
@@ -67,7 +72,7 @@ pub(super) async fn build_ground(
         streets.lift(|x, z| shaped.get_height_at(x, z) - land.get_height_at(x, z));
     }
     let under = super::reshape::GeneratedLand(FinishedHeightMap(land, ground.clone()));
-    Some(finish_ground(shaped, ground, Some(under), false))
+    Some(finish_ground(shaped, ground, Some(under), false, &mut pace).await)
 }
 
 /// Build the ground that takes the standing one's place when only its shapes
@@ -77,23 +82,26 @@ pub(super) async fn build_reshaped(
     shaping: Option<super::reshape::Shaping>,
 ) -> Option<BuiltGround> {
     let Some(shaping) = shaping else {
-        return Some(finish_ground(land, None, None, true));
+        return Some(finish_ground(land, None, None, true, &mut Pace::at_once()).await);
     };
     let shaped = shaping.laid_on(&land).await;
     let under = super::reshape::GeneratedLand(FinishedHeightMap(land, None));
-    Some(finish_ground(shaped, None, Some(under), true))
+    Some(finish_ground(shaped, None, Some(under), true, &mut Pace::at_once()).await)
 }
 
 /// The mesh and the collider of `hm`, and what lands with them.
-fn finish_ground(
+async fn finish_ground(
     hm: HeightMap,
     ground: Option<super::geo::GeoGround>,
     generated: Option<super::reshape::GeneratedLand>,
     in_place: bool,
+    pace: &mut Pace,
 ) -> BuiltGround {
     let (width, height) = (hm.width() as u32, hm.height() as u32);
     let digest = crate::world_digest::heightmap_digest(width, height, hm.data());
-    let mesh = build_terrain_mesh(&hm, (hm.width() - 1) as f32 * hm.scale());
+    pace.rest().await;
+    let mesh = terrain_mesh_at(&hm, (hm.width() - 1) as f32 * hm.scale(), pace).await;
+    pace.rest().await;
     // Built with parry's internal-edge fix since bevy_symbios_ground 0.6: on
     // the plain heightfield a box meeting the ground at speed took the edge
     // between two cells for a wall and lost most of its speed in one step
@@ -155,6 +163,8 @@ pub(super) fn start_terrain_generation(
     time: Res<Time>,
     mut session_log: ResMut<crate::diagnostics::SessionLog>,
     mut fetcher: Option<ResMut<crate::geodata::GeoFetcher>>,
+    // The region behind a door, made ready while one walked up to it (#2100).
+    mut next: Option<ResMut<crate::next_region::NextRegion>>,
 ) {
     // `find_terrain_config` walks the generator map in sorted-key order so
     // every peer compiling this record picks the same entry - `HashMap`
@@ -173,6 +183,15 @@ pub(super) fn start_terrain_generation(
     let source = super::terrain_source_key(&record.0);
     // A new terrain: any earlier fallback's reason no longer applies.
     commands.remove_resource::<super::geo::GeoTerrainFallback>();
+
+    // This very ground may be here already, or on its way (#2100).
+    if let Some(ground) = next
+        .as_deref_mut()
+        .and_then(|next| next.take_ground(source.as_ref()))
+    {
+        ground.hand_over(&mut commands, &mut session_log, now);
+        return;
+    }
 
     // A region built from real Berlin fetches its ground instead (#1584).
     if let Some(square) = record
@@ -337,17 +356,22 @@ pub(super) fn poll_terrain_task(
 /// rather than as triangles, and it costs nothing extra because the collider
 /// has to exist regardless: the player stands on it.
 fn build_terrain_mesh(hm: &HeightMap, world_extent: f32) -> Mesh {
+    futures_lite::future::block_on(terrain_mesh_at(hm, world_extent, &mut Pace::at_once()))
+}
+
+/// [`build_terrain_mesh`] at a `pace`.
+async fn terrain_mesh_at(hm: &HeightMap, world_extent: f32, pace: &mut Pace) -> Mesh {
     let mut mesh = HeightMapMeshBuilder::new()
         .with_normal_method(NormalMethod::AreaWeighted)
         .with_uv_tile_size(world_extent)
         .build(hm);
+    mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
+    pace.rest().await;
 
     // mikktspace's tangents, read off the grid in a few tens of milliseconds
     // rather than the 0.93 s `Mesh::generate_tangents` took (#1904).
-    let tangents = super::tangents::of(&mesh);
+    let tangents = super::tangents::of(&mesh, pace).await;
     mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, tangents);
-
-    mesh.asset_usage = RenderAssetUsages::RENDER_WORLD;
     mesh
 }
 

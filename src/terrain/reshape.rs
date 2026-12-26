@@ -22,6 +22,7 @@ use bevy::camera::primitives::Aabb;
 use bevy::prelude::*;
 use bevy_symbios_ground::HeightMap;
 
+use super::far::FarLand;
 use super::{FinishedHeightMap, OutgoingTerrain, TerrainMesh};
 use crate::offload::{GenJob, GenResult};
 use crate::pds::{LandShapeKind, RoomRecord, find_terrain_config};
@@ -306,7 +307,8 @@ pub(super) fn swap_reshaped_ground(
     heights: Res<FinishedHeightMap>,
     mut prebuilt: Option<ResMut<super::heightmap::PrebuiltGround>>,
     terrain: Query<(Entity, &Children), (With<TerrainMesh>, Without<OutgoingTerrain>)>,
-    drawn: Query<(), With<MeshMaterial3d<SplatTerrainMaterial>>>,
+    // The land behind the edge wears the same material (#2108).
+    ground: Query<(), (With<MeshMaterial3d<SplatTerrainMaterial>>, Without<FarLand>)>,
     mut splat: ResMut<super::TerrainSplatState>,
 ) {
     commands.remove_resource::<ReshapedGround>();
@@ -316,7 +318,7 @@ pub(super) fn swap_reshaped_ground(
     };
     let mesh = meshes.add(mesh);
     commands.entity(root).insert(collider);
-    for child in children.iter().filter(|child| drawn.contains(*child)) {
+    for child in children.iter().filter(|child| ground.contains(*child)) {
         // Its bounds are the old hill's: worked out anew without them.
         commands
             .entity(child)
@@ -403,6 +405,50 @@ mod tests {
         assert!(area.touches(Vec2::ZERO, 0.0));
         assert!(!area.touches(Vec2::new(9.0, 0.0), 2.0));
         assert!(area.touches(Vec2::new(9.0, 0.0), 3.5));
+    }
+
+    /// The land behind the world's edge wears the ground's own material and
+    /// hangs under the same terrain, its corner in another place: given the
+    /// ground's new mesh it is a second ground, half a world aside (#2108).
+    #[test]
+    fn a_shaped_ground_leaves_the_land_behind_the_edge_alone() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<Image>>();
+        world.init_resource::<Assets<SplatTerrainMaterial>>();
+        world.init_resource::<Assets<crate::weathered::WeatheredMaterial>>();
+        world.init_resource::<super::super::TerrainSplatState>();
+        world.insert_resource(FinishedHeightMap(flat(17), None));
+        world
+            .run_system_once(super::super::heightmap::spawn_terrain_mesh)
+            .expect("the spawn runs");
+        let root = world
+            .query_filtered::<Entity, With<TerrainMesh>>()
+            .single(&world)
+            .expect("one terrain");
+        let ground = world.get::<Children>(root).expect("its mesh")[0];
+        let material = world
+            .get::<MeshMaterial3d<SplatTerrainMaterial>>(ground)
+            .expect("the ground's material")
+            .clone();
+        let behind = Mesh3d(world.resource::<Assets<Mesh>>().reserve_handle());
+        let far = world
+            .spawn((FarLand, behind.clone(), material, ChildOf(root)))
+            .id();
+        let before = world.get::<Mesh3d>(ground).expect("drawn").clone();
+
+        world.insert_resource(ReshapedGround);
+        world
+            .run_system_once(swap_reshaped_ground)
+            .expect("the swap runs");
+        assert_ne!(
+            world.get::<Mesh3d>(ground),
+            Some(&before),
+            "the ground takes its new shape"
+        );
+        assert_eq!(world.get::<Mesh3d>(far), Some(&behind));
     }
 
     /// Two pieces moved before the world is built again are both built; a

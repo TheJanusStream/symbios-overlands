@@ -133,6 +133,14 @@ pub struct Environment {
     /// key and draw the room at its noon.
     pub time_of_day: Option<TimeOfDay>,
 
+    /// Whether the region is indoors, and how much daylight comes in
+    /// (#2103). `None`, the default and every room made before the key, lies
+    /// under the open sky. `Some` draws and sounds the fields above and
+    /// below as they are behind a roof - a cellar, a mall, a hall of glass
+    /// (see `crate::indoors`) - and leaves every one of them as it is for
+    /// the day the key goes. Older clients ignore the key.
+    pub indoors: Option<Indoors>,
+
     /// The room's weather (#1678). `None`, the default and every room made
     /// before it, keeps the sky, the light and the air as the fields above
     /// and the time of day set them. `Some` lays a weather over them - a
@@ -200,6 +208,30 @@ impl TimeOfDay {
                 .clamp(limits::MIN_DAY_MINUTES, limits::MAX_DAY_MINUTES))
             .on_wire()
         }
+    }
+}
+
+/// A region that is indoors (#2103).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(default)]
+pub struct Indoors {
+    /// How much daylight comes in, 0 to 1: none in a cellar, a cave or a
+    /// mall without a window, plenty in a hall of glass.
+    pub daylight: Fp,
+}
+
+impl Default for Indoors {
+    /// A room with a few windows: what the World Editor's switch starts at.
+    fn default() -> Self {
+        Self { daylight: Fp(0.4) }
+    }
+}
+
+impl Indoors {
+    /// `daylight` as the record holds it: within `0..=1` on the wire's grid,
+    /// and one that is not a number none at all.
+    pub fn daylight_of(daylight: Fp) -> Fp {
+        daylight.clamped(0.0, 1.0).on_wire()
     }
 }
 
@@ -382,6 +414,7 @@ crate::pds::serde_util::impl_default_eliding_serialize!(Environment {
     grade_saturation,
     ambient_audio,
     time_of_day,
+    indoors,
     weather,
 });
 
@@ -429,6 +462,7 @@ impl Default for Environment {
             ambient_audio: crate::pds::audio::SovereignAudioConfig::None,
 
             time_of_day: None,
+            indoors: None,
             weather: None,
         }
     }
@@ -522,6 +556,9 @@ impl Environment {
         if let Some(time) = self.time_of_day.as_mut() {
             time.hour = TimeOfDay::clock_hour(time.hour.0);
             time.day_minutes = TimeOfDay::day_length(time.day_minutes);
+        }
+        if let Some(indoors) = self.indoors.as_mut() {
+            indoors.daylight = Indoors::daylight_of(indoors.daylight);
         }
         // Weather (#1678): an intensity of 0 to 1, a spell of two minutes
         // to a week or none, and a share of the time of 0 to 1 (#1735), as
@@ -1062,6 +1099,34 @@ pub(crate) use wire::{grant_covers, write_refused};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whether a region is indoors is one key (#2103): not there for one
+    /// that is not, read back as it was written for one that is, and held to
+    /// what a slider can say.
+    #[test]
+    fn indoors_is_a_key_only_of_a_region_that_is() {
+        let mut env = Environment::default();
+        let open = serde_json::to_string(&env).unwrap();
+        assert!(!open.contains("indoors"), "{open}");
+        for (set, held) in [
+            (0.0, 0.0),
+            (0.7, 0.7),
+            (9.0, 1.0),
+            (-1.0, 0.0),
+            (f32::NAN, 0.0),
+        ] {
+            env.indoors = Some(Indoors { daylight: Fp(set) });
+            env.sanitize();
+            let wire = serde_json::to_value(&env).unwrap();
+            let daylight = (held * 10_000.0_f32).round() as i64;
+            assert_eq!(wire["indoors"], serde_json::json!({ "daylight": daylight }));
+            let read: Environment = serde_json::from_value(wire).unwrap();
+            assert_eq!(read.indoors, Some(Indoors { daylight: Fp(held) }));
+        }
+        // The switch alone, as a hand may write it.
+        let bare: Environment = serde_json::from_str(r#"{"indoors": {}}"#).unwrap();
+        assert_eq!(bare.indoors, Some(Indoors::default()));
+    }
 
     /// The sun's position and its angles are each other's inverse (#1669):
     /// the Environment panel reads a seeded room's sun and writes back the

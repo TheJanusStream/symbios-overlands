@@ -415,6 +415,14 @@ fn run(app: &mut App, until: impl Fn(&Drafts) -> bool) {
     );
 }
 
+/// Let the game's clock stand while a background task is waited for, or let
+/// it run on. What lies between two of its moments then does not hang on how
+/// busy the machine is.
+fn clock(app: &mut App, runs: bool) {
+    let step = Duration::from_millis(if runs { 100 } else { 0 });
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(step));
+}
+
 fn ours(drafts: &Drafts) -> bool {
     matches!(drafts.room.stage, Stage::Ours)
 }
@@ -631,11 +639,17 @@ fn leaving_keeps_the_newest_work() {
     let mut app = session(&folder, ALICE, &saved);
     run(&mut app, ours);
     edit(&mut app, |room| place(room, "my bench", 1.0));
+    run(&mut app, |drafts| drafts.room.cutting.is_some());
+    clock(&mut app, false);
     run(&mut app, |drafts| drafts.room.on_disk);
     edit(&mut app, |room| place(room, "my lamp", 2.0));
+    clock(&mut app, true);
+    run(&mut app, |drafts| drafts.room.cutting.is_some());
+    clock(&mut app, false);
     run(&mut app, |drafts| drafts.room.unwritten.is_some());
+    clock(&mut app, true);
     app.world_mut().resource_mut::<CurrentRoomDid>().0 = "did:plc:drafts-bob".into();
-    for _ in 0..200 {
+    for _ in 0..2_000 {
         app.update();
         if kept_text(&folder).is_some_and(|text| text.contains("my lamp")) {
             return;
@@ -675,11 +689,10 @@ fn a_save_during_the_count_is_counted_from() {
     run(&mut app, |drafts| drafts.room.cutting.is_some());
     let now = app.world().resource::<LiveRoomRecord>().0.clone();
     app.world_mut().resource_mut::<StoredRoomRecord>().0 = marked(now, "second");
-    for _ in 0..100 {
-        app.update();
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    assert_eq!(app.world().resource::<Drafts>().room.changes, 0);
+    // Until nothing is counted, written or taken back any more.
+    run(&mut app, |drafts| {
+        drafts.room.kept() && drafts.room.changes == 0
+    });
     assert_eq!(kept_text(&folder), None);
 }
 

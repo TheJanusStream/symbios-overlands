@@ -24,6 +24,7 @@ use std::collections::HashMap;
 
 use geodata::GeoSquare;
 
+use crate::pace::Pace;
 use crate::pds::COLLECTION;
 use crate::pds::PrimCommon;
 use crate::pds::contact_effects::ContactEffects;
@@ -221,6 +222,26 @@ pub(crate) fn build_room_planned(
     did: &str,
     berlin: Option<GeoSquare>,
 ) -> (RoomRecord, crate::seeded_defaults::SettlementPlan) {
+    // Nothing to wait for, so it is done at the first asking.
+    futures_lite::future::block_on(build_room_in_steps(seed, did, berlin, &mut Pace::at_once()))
+}
+
+/// [`build_room_for_did`] at a `pace` ([`build_room_in_steps`]).
+pub(crate) async fn build_room_for_did_in_steps(did: &str, pace: &mut Pace) -> RoomRecord {
+    let seed = crate::seeded_defaults::fnv1a_64(did);
+    let berlin = crate::seeded_defaults::RegionSource::for_seed(seed).berlin_square();
+    build_room_in_steps(seed, did, berlin, pace).await.0
+}
+
+/// [`build_room_planned`] at a `pace`: a world made ahead of a journey is
+/// made beside somebody walking, and on the web the whole of it at once was a
+/// fifth of a second standing still (#2100).
+async fn build_room_in_steps(
+    seed: u64,
+    did: &str,
+    berlin: Option<GeoSquare>,
+    pace: &mut Pace,
+) -> (RoomRecord, crate::seeded_defaults::SettlementPlan) {
     use crate::pds::generator::{
         AnimationFrameMode, EmitterShape, ParticleBlendMode, SimulationSpace, TextureFilter,
     };
@@ -307,7 +328,9 @@ pub(crate) fn build_room_planned(
     // fraction × height-scale product the Water child below places its
     // surface at.
     let seeded_water_y = shape.water_level_fraction * shape.height_scale;
+    pace.rest().await;
     let terrain_probe = settlement_probe(&terrain_cfg, seeded_water_y);
+    pace.rest().await;
 
     let mut water_surface = WaterSurface {
         shallow_color: Fp4(palette.water_shallow),
@@ -431,6 +454,7 @@ pub(crate) fn build_room_planned(
         }
         let per_tree_entities = fit_tree_budget(&mut tree_gen, scatter.species.slug());
         pending_tree_scatters.push((scatter, tree_gen, per_tree_entities));
+        pace.rest().await;
     }
 
     // A farm's orchard (#1791): its theme's fruit tree, measured as a
@@ -729,10 +753,12 @@ pub(crate) fn build_room_planned(
     // anchors the gate to the primary landmark.
     // A world on its own ground keeps the best of a few plans (#1778); a
     // Berlin square reads only its first plan's landmark bearing.
+    pace.rest().await;
     let mut settlement_plan = match berlin {
-        None => SettlementPlan::best_sited(&scene, did_seed, &terrain_probe),
+        None => SettlementPlan::best_sited_in_steps(&scene, did_seed, &terrain_probe, pace).await,
         Some(_) => SettlementPlan::from_scene_sited(&scene, did_seed, &terrain_probe),
     };
+    pace.rest().await;
 
     // Where the social gateway and the owner monument stand (both wired
     // below), worked out before the settlement is: its paths keep off both.
@@ -818,6 +844,7 @@ pub(crate) fn build_room_planned(
                     gate,
                     &forecourt,
                 );
+                pace.rest().await;
                 forecourt.push(gate);
                 // And off the visitor (#2092): the way to a gate a few steps off
                 // had its first bench at their elbow.
@@ -834,6 +861,7 @@ pub(crate) fn build_room_planned(
                     PATH_WIDTH,
                     &forecourt,
                 );
+                pace.rest().await;
                 // The world's signature feature (#1781), clear of all that now
                 // stands and of the view down to the landmark: placed after the
                 // gate and the monument, below.
@@ -860,6 +888,7 @@ pub(crate) fn build_room_planned(
                         width: PATH_WIDTH,
                     },
                 );
+                pace.rest().await;
                 // A place for every craft (#1782), near the arrival and clear of
                 // all of that and of the feature, a farm's fields and its
                 // orchard (#1791), and a hamlet along a path or a lane of its
@@ -903,6 +932,7 @@ pub(crate) fn build_room_planned(
                             theme: scene.theme,
                         };
                         let crafts = site(&mut siting, &served);
+                        pace.rest().await;
                         // Under the snow line the ground's bands draw.
                         let snow_y = shape.splat_rules[3].height_min * shape.height_scale;
                         let farm = farm
@@ -915,6 +945,7 @@ pub(crate) fn build_room_planned(
                                 )
                             })
                             .unwrap_or_default();
+                        pace.rest().await;
                         let landmark = settlement_plan.primary_landmark();
                         let hamlet = crate::seeded_defaults::room::hamlet::site(
                             &terrain_probe,
@@ -926,6 +957,7 @@ pub(crate) fn build_room_planned(
                             &scene,
                             did_seed,
                         );
+                        pace.rest().await;
                         // The woods last (#2090), on what ground is left.
                         let mut kept = siting.kept;
                         kept.0
@@ -978,6 +1010,7 @@ pub(crate) fn build_room_planned(
             Vec::new(),
         ),
     };
+    pace.rest().await;
 
     // A Berlin square is its own settlement (see the docs above): only its
     // landmark's bearing is kept, for the gate's.
@@ -1001,6 +1034,7 @@ pub(crate) fn build_room_planned(
                 );
             }
             for (i, member) in cluster.secondaries.iter().enumerate() {
+                pace.rest().await;
                 let name = if ci == 0 {
                     format!("settlement_secondary_{i}")
                 } else {
@@ -1023,6 +1057,7 @@ pub(crate) fn build_room_planned(
             // and instances it, instead of carrying a near-duplicate
             // Region Asset per copy (mirrors the lot-building layer).
             for member in &cluster.props {
+                pace.rest().await;
                 let name = format!("{SETTLEMENT_PROP}{}", member.slug);
                 if !generators.contains_key(&name) {
                     let Some(prop_gen) =
@@ -1062,6 +1097,7 @@ pub(crate) fn build_room_planned(
     // landmark where either was walked - `compile::landing_on`.) Where both
     // stand was worked out above, for the paths.
     let mut default_landing = None;
+    pace.rest().await;
     if let Some((entry, spot)) = gateway {
         let gate_clearance = entry.footprint().clearance;
         let mut gate = entry.build(did);
@@ -1240,6 +1276,7 @@ pub(crate) fn build_room_planned(
 
     // The places for every craft (#1782), sited with the paths above: their
     // generators and placements here, their tracks painted with the paths.
+    pace.rest().await;
     let craft_wiring = crafts.wire(did, terrain_probe.water_y(), did_seed);
     for (name, generator) in craft_wiring.generators {
         generators.insert(name, generator);
@@ -1335,6 +1372,7 @@ pub(crate) fn build_room_planned(
         terrain.paths.sanitize_within(reach);
     }
 
+    pace.rest().await;
     let mut traits = HashMap::new();
     traits.insert(
         "base_terrain".to_string(),
@@ -1449,6 +1487,7 @@ pub(crate) fn build_room_planned(
             hour.mood,
         );
     }
+    pace.rest().await;
     // The world as every peer reads it back once it is saved (#1704):
     // every float on the wire's 1/10 000 grid. Built off it, the seed's
     // last places were a different shoreline once erosion had run, and

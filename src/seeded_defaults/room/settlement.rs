@@ -579,7 +579,7 @@ pub struct SettlementPlan {
     pub viewpoint: Option<Viewpoint>,
     /// How tall the primary landmark stands as the build draws it, metres
     /// over its ground ([`landmark_top`]) - where its viewpoint was sought,
-    /// else 0 - which the plan's merit reads ([`Self::best_sited`], #1778).
+    /// else 0 - which the plan's merit reads (`best_sited_in_steps`, #1778).
     landmark_top: f32,
 }
 
@@ -609,7 +609,7 @@ impl SettlementPlan {
     /// Its landmark is the theme's own, of its tier, as it always was: a
     /// Berlin square reads its bearing ([`Self::unfitted_landmark`]), and
     /// its fixture pins it. A world on its own ground draws among the
-    /// buildings that lead as well ([`Self::best_sited`], #1783).
+    /// buildings that lead as well (`best_sited_in_steps`, #1783).
     pub fn from_scene_sited(scene: &SceneCharacter, room_seed: u64, probe: &TerrainProbe) -> Self {
         Self::sited_on_stream(scene, room_seed, probe, 0, None)
     }
@@ -630,7 +630,15 @@ impl SettlementPlan {
     /// more are drawn, one at a time, until one has or [`LAST_CANDIDATE`] is
     /// reached: a world without a viewpoint goes without its paths, its
     /// feature and its crafts too.
-    pub fn best_sited(scene: &SceneCharacter, room_seed: u64, probe: &TerrainProbe) -> Self {
+    ///
+    /// Between two plans it rests (#2100): in a browser all of them together
+    /// are a twentieth of a second on the thread that draws the frames.
+    pub(crate) async fn best_sited_in_steps(
+        scene: &SceneCharacter,
+        room_seed: u64,
+        probe: &TerrainProbe,
+        pace: &mut crate::pace::Pace,
+    ) -> Self {
         let mut best: Option<(f32, Self)> = None;
         // The same for every plan (#2092): the world's taste for a way to
         // arrive, and how high the trees of a grove would grow.
@@ -645,9 +653,19 @@ impl SettlementPlan {
             if best.as_ref().is_none_or(|(kept, _)| merit > *kept) {
                 best = Some((merit, plan));
             }
+            pace.rest().await;
         }
         best.map(|(_, plan)| plan)
             .expect("one plan is drawn at least")
+    }
+
+    /// [`Self::best_sited_in_steps`] in one go.
+    #[cfg(test)]
+    fn best_sited(scene: &SceneCharacter, room_seed: u64, probe: &TerrainProbe) -> Self {
+        let mut pace = crate::pace::Pace::at_once();
+        futures_lite::future::block_on(Self::best_sited_in_steps(
+            scene, room_seed, probe, &mut pace,
+        ))
     }
 
     /// What a plan is worth to its world's first view and to its ground
@@ -997,11 +1015,11 @@ const LANDMARK_FREEBOARD: f32 = 4.0;
 const SPAWN_SQUARE_KEEP: f32 = 10.0;
 
 /// How many plans a world on its own ground is drawn as before the best is
-/// kept ([`SettlementPlan::best_sited`], #1778).
+/// kept ([`SettlementPlan::best_sited_in_steps`], #1778).
 const CANDIDATES: u64 = 4;
 
 /// How many plans are drawn at the most for a world none of whose first
-/// [`CANDIDATES`] has a viewpoint ([`SettlementPlan::best_sited`]).
+/// [`CANDIDATES`] has a viewpoint ([`SettlementPlan::best_sited_in_steps`]).
 const LAST_CANDIDATE: u64 = 24;
 
 /// What each building the first frame shows besides the landmark adds to a

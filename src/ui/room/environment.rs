@@ -21,7 +21,7 @@ use geodata::berlin::Coverage;
 use geodata::square::{SIZE_MAX_M, SIZE_MIN_M, SIZE_STEP_M};
 
 use crate::pds::geo_source::BERLIN;
-use crate::pds::{DefaultLanding, Environment, Fp, Fp2, GeoSource};
+use crate::pds::{DefaultLanding, Environment, Fp, Fp2, GeoSource, Indoors};
 use crate::ui::own_land::{NAME_PART, opened_by_the_card};
 
 use super::widgets::{color_picker, color_picker_rgba, fp_slider};
@@ -157,6 +157,85 @@ fn time_of_day(ui: &mut egui::Ui, time: &mut Option<crate::pds::TimeOfDay>, dirt
          minutes, from 1 - 1440 is a real day - and the hour turns with the \
          clock, the same for everyone in the world without anything sent \
          between them.",
+    );
+}
+
+/// Whether the region is indoors, and how much daylight comes in (#2103).
+fn indoors(ui: &mut egui::Ui, indoors: &mut Option<Indoors>, dirty: &mut bool) {
+    let mut on = indoors.is_some();
+    if ui
+        .checkbox(&mut on, "This region is indoors")
+        .on_hover_text(
+            "For a hall, a mall, a cellar or a cave, whatever you built it from. \
+             On: only as much of the sky, the sun and the weather gets in as you \
+             say below, and your lamps count. You still build the walls and the \
+             roof yourself. Off: everything outside is as it was.",
+        )
+        .changed()
+    {
+        *indoors = on.then(Indoors::default);
+        *dirty = true;
+    }
+    let Some(indoors) = indoors.as_mut() else {
+        return;
+    };
+    ui.horizontal(|ui| {
+        ui.label("Daylight that comes in");
+        let mut daylight = indoors.daylight.0;
+        let response = ui.add(
+            crate::ui::num::slider(&mut daylight, 0.0..=1.0)
+                .custom_formatter(|v, _| format!("{:.0} %", v * 100.0))
+                .custom_parser(|text| {
+                    crate::ui::num::locale_number(text.trim().trim_end_matches('%').trim_end())
+                        .map(|percent| percent / 100.0)
+                }),
+        );
+        let held = Indoors::daylight_of(Fp(daylight));
+        if response.changed() && held != indoors.daylight {
+            indoors.daylight = held;
+            *dirty = true;
+        }
+        response
+    })
+    .inner
+    .on_hover_text(
+        "0 is a cellar, a cave or a mall without a window; about 40 a house \
+         with windows; 100 a hall of glass.",
+    );
+    small_note(ui, daylight_text(indoors.daylight.0));
+}
+
+/// What a region with this much daylight is like, under its slider.
+fn daylight_text(daylight: f32) -> &'static str {
+    if daylight <= 0.0 {
+        "No daylight. Your lamps light it, day and night alike; without one it is \
+         just light enough to find the door."
+    } else if daylight < 0.3 {
+        "A little daylight: dim at noon. Put up some lamps."
+    } else if daylight < 0.7 {
+        "A house with windows: bright by day where the sun falls in, dark at night."
+    } else {
+        "Plenty of daylight, as under a glass roof. At night it needs lamps."
+    }
+}
+
+/// Says, in a section whose settings a roof puts out of work, what is left of
+/// them (#2103): `some` where daylight comes in, `none` where it does not.
+/// Nothing in a region under the open sky.
+fn behind_a_roof(ui: &mut egui::Ui, indoors: Option<Indoors>, some: &str, none: &str) {
+    match indoors {
+        Some(indoors) if indoors.daylight.0 > 0.0 => small_note(ui, some),
+        Some(_) => small_note(ui, none),
+        None => {}
+    }
+}
+
+/// A line in small, weak letters.
+fn small_note(ui: &mut egui::Ui, text: &str) {
+    ui.label(
+        egui::RichText::new(text)
+            .small()
+            .color(crate::ui::theme::current(ui.ctx()).text_weak),
     );
 }
 
@@ -417,9 +496,22 @@ pub(super) fn draw_environment_tab(
             draw_arrival_point(ui, landing, player_pose, berlin, dirty)
         });
 
+    egui::CollapsingHeader::new("Indoors or outdoors")
+        .default_open(env.indoors.is_some())
+        .show(ui, |ui| indoors(ui, &mut env.indoors, dirty));
+    let roof = env.indoors;
+
     egui::CollapsingHeader::new("Lighting & sky")
         .default_open(true)
         .show(ui, |ui| {
+            behind_a_roof(
+                ui,
+                roof,
+                "This region is indoors: the light here is the light outside, and \
+                 as much of it comes in as you set above.",
+                "This region is indoors and no daylight comes in, so nothing here \
+                 shows. It is kept for the day you let some in.",
+            );
             color_picker(ui, "Sun colour", &mut env.sun_color, dirty);
             sun_direction(ui, &mut env.sun_position, dirty);
             if env.time_of_day.is_some() {
@@ -463,11 +555,30 @@ pub(super) fn draw_environment_tab(
 
     egui::CollapsingHeader::new("Time of day")
         .default_open(false)
-        .show(ui, |ui| time_of_day(ui, &mut env.time_of_day, dirty));
+        .show(ui, |ui| {
+            behind_a_roof(
+                ui,
+                roof,
+                "This region is indoors: the hour shows by the daylight that comes in.",
+                "This region is indoors and no daylight comes in: every hour looks \
+                 the same. What you set here is kept.",
+            );
+            time_of_day(ui, &mut env.time_of_day, dirty)
+        });
 
     egui::CollapsingHeader::new("Weather")
         .default_open(false)
-        .show(ui, |ui| weather(ui, &mut env.weather, dirty));
+        .show(ui, |ui| {
+            behind_a_roof(
+                ui,
+                roof,
+                "This region is indoors, so the weather stays outside: no rain, no \
+                 snow, no wind. Its clouds dim the daylight, and one hears it a little.",
+                "This region is indoors and no daylight comes in, so nobody notices \
+                 the weather. What you set here is kept.",
+            );
+            weather(ui, &mut env.weather, dirty)
+        });
 
     egui::CollapsingHeader::new("Colour grading")
         .default_open(false)
@@ -476,6 +587,14 @@ pub(super) fn draw_environment_tab(
     egui::CollapsingHeader::new("Clouds")
         .default_open(false)
         .show(ui, |ui| {
+            behind_a_roof(
+                ui,
+                roof,
+                "This region is indoors: the clouds are seen through its windows and \
+                 throw no shade on the floor. Their wind stays outside too.",
+                "This region is indoors and no daylight comes in, so there are no \
+                 clouds and no wind. What you set here is kept.",
+            );
             fp_slider(ui, "Cover", &mut env.cloud_cover, 0.0, 1.0, dirty).on_hover_text(
                 "The share of the sky the clouds cover: 0.3 is scattered cloud, 0.75 \
                  broken cloud with sunny gaps, 1 a whole overcast. The heavier the \
@@ -568,6 +687,14 @@ pub(super) fn draw_environment_tab(
     egui::CollapsingHeader::new("Distance fog")
         .default_open(false)
         .show(ui, |ui| {
+            behind_a_roof(
+                ui,
+                roof,
+                "This region is indoors, where the air is clearer: one sees several \
+                 times as far as it says here.",
+                "This region is indoors, where the air is clearer: one sees several \
+                 times as far as it says here. Without daylight the fog is dark.",
+            );
             // #1268 f66. These six were the app's most jargon-dense
             // labels and the only surface an owner has for learning what
             // they control - and until `color_picker` returned a
@@ -621,6 +748,13 @@ pub(super) fn draw_environment_tab(
     egui::CollapsingHeader::new("Beyond the edge")
         .default_open(false)
         .show(ui, |ui| {
+            behind_a_roof(
+                ui,
+                roof,
+                "This region is indoors: this is what one sees through its windows.",
+                "This region is indoors and no daylight comes in: outside is only \
+                 the dark. What you set here is kept.",
+            );
             let mut goes_on = !env.open_edge;
             if ui
                 .checkbox(&mut goes_on, "Land or sea goes on behind the edge")
@@ -700,6 +834,9 @@ pub(super) fn draw_environment_tab(
     egui::CollapsingHeader::new("Ambient audio")
         .default_open(false)
         .show(ui, |ui| {
+            const WIND: &str = "This region is indoors: the wind your world was born \
+                with stays outside. A sound you made or chose yourself plays as it is.";
+            behind_a_roof(ui, roof, WIND, WIND);
             super::audio::draw_audio_bridge(
                 ui,
                 &mut env.ambient_audio,
