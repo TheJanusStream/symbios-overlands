@@ -71,7 +71,7 @@ pub(crate) fn save_world_blocked_reason(
         return Some(String::from("Your inventory has not loaded yet."));
     };
     if inventory.is_full() {
-        let cap = crate::config::state::MAX_INVENTORY_ITEMS;
+        let cap = crate::basis::bounds::MAX_INVENTORY_ITEMS;
         return Some(format!(
             "Inventory full ({cap}/{cap}) - remove an item first."
         ));
@@ -214,7 +214,7 @@ mod tests {
         );
         assert_eq!(save_world_blocked_reason(Some(&empty), true, None), None);
         let mut full = InventoryRecord::default();
-        for i in 0..crate::config::state::MAX_INVENTORY_ITEMS {
+        for i in 0..crate::basis::bounds::MAX_INVENTORY_ITEMS {
             full.put_item(
                 format!("g{i}"),
                 crate::pds::Generator::default_cuboid(),

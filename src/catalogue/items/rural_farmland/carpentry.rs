@@ -8,11 +8,11 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     bind, bind_walls, boss, carried, cuboid_tapered, cuboid_tapered_xz, drum, firm, id_quat, limb,
     nest, plus, prim, quarter_turn, quat_x, quat_y, quat_z, slab, tipped,
 };
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Generator, SovereignMaterialSettings};
 
 use super::coats::Coat;

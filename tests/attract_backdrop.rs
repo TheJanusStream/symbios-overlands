@@ -26,7 +26,9 @@ use symbios_overlands::world_builder::RoomEntity;
 fn app_with_demo_world(demo_did: &str) -> App {
     let mut app = App::new();
     app.insert_resource(AttractScene);
-    app.insert_resource(LiveRoomRecord(RoomRecord::default_for_did(demo_did)));
+    app.insert_resource(LiveRoomRecord(
+        symbios_overlands::seeded_defaults::build_room_for_did(demo_did),
+    ));
     for _ in 0..3 {
         app.world_mut().spawn(RoomEntity);
     }
@@ -67,7 +69,9 @@ fn reroll_swaps_the_world_but_holds_the_marker() {
         .expect("re-roll must seed a replacement record");
     assert_ne!(
         json(&record.0),
-        json(&RoomRecord::default_for_did("did:test:old")),
+        json(&symbios_overlands::seeded_defaults::build_room_for_did(
+            "did:test:old"
+        )),
         "the replacement must be a different seed, not the same world rebuilt"
     );
     // Load-bearing: `world_pipeline_active` and the login screen's
@@ -128,7 +132,9 @@ fn exit_is_inert_without_the_marker() {
     // (the toggle off, a wasm session resume). The sweep must not touch
     // a world it does not own.
     let mut app = App::new();
-    app.insert_resource(LiveRoomRecord(RoomRecord::default_for_did("did:test:real")));
+    app.insert_resource(LiveRoomRecord(
+        symbios_overlands::seeded_defaults::build_room_for_did("did:test:real"),
+    ));
     app.world_mut().spawn(RoomEntity);
     app.add_systems(Update, end_attract_scene);
     app.update();

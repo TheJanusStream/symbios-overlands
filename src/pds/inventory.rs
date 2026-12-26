@@ -63,6 +63,7 @@
 pub mod avatar;
 pub mod world;
 
+use crate::pds::signed_post::SignedPost;
 use std::collections::{HashMap, HashSet};
 
 pub use avatar::{AvatarItem, AvatarItemBody, AvatarKind, RiggedItem, Wearable};
@@ -157,7 +158,7 @@ impl WearMeta {
     /// socket, its fit declaration, and the engine-seat sentinel offset.
     pub fn for_entry(
         socket: symbios_avatar::Socket,
-        fit: Option<crate::catalogue::WearFit>,
+        fit: Option<crate::pds::avatar::WearFit>,
     ) -> Self {
         Self {
             socket: socket.name().into(),
@@ -212,7 +213,7 @@ impl InventoryRecord {
     /// login of something the owner had watched save.
     ///
     /// [`names::sanitize_keys`]: crate::pds::sanitize::names::sanitize_keys
-    /// [`MAX_INVENTORY_NAME_CHARS`]: crate::config::state::MAX_INVENTORY_NAME_CHARS
+    /// [`MAX_INVENTORY_NAME_CHARS`]: crate::basis::bounds::MAX_INVENTORY_NAME_CHARS
     ///
     /// The count bound is [`MAX_INVENTORY_SANITIZE_ITEMS`] - the DoS
     /// backstop - NOT the 50-item gameplay cap (#841): sanitize used to
@@ -221,7 +222,7 @@ impl InventoryRecord {
     /// now survive the load; the Inventory window surfaces them red and
     /// blocks publishing until the user prunes.
     ///
-    /// [`MAX_INVENTORY_SANITIZE_ITEMS`]: crate::config::state::MAX_INVENTORY_SANITIZE_ITEMS
+    /// [`MAX_INVENTORY_SANITIZE_ITEMS`]: crate::basis::bounds::MAX_INVENTORY_SANITIZE_ITEMS
     ///
     /// **One namespace** (#1838): the name passes share one claimed set, so
     /// a name cleaned in one map never lands on a name another map holds
@@ -233,7 +234,7 @@ impl InventoryRecord {
     /// avatar. The count bound counts every kind, survivors in name order.
     pub fn sanitize(&mut self) {
         use crate::pds::sanitize::names::{clean_keys, sanitize_keys_sharing};
-        let cap = crate::config::state::MAX_INVENTORY_NAME_CHARS;
+        let cap = crate::basis::bounds::MAX_INVENTORY_NAME_CHARS;
         let mut claimed = clean_keys(&self.generators, cap);
         claimed.extend(clean_keys(&self.avatars, cap));
         claimed.extend(clean_keys(&self.worlds, cap));
@@ -251,7 +252,7 @@ impl InventoryRecord {
         let avatars = &self.avatars;
         self.worlds
             .retain(|name, _| !generators.contains_key(name) && !avatars.contains_key(name));
-        let bound = crate::config::state::MAX_INVENTORY_SANITIZE_ITEMS;
+        let bound = crate::basis::bounds::MAX_INVENTORY_SANITIZE_ITEMS;
         if self.item_count() > bound {
             let mut keys: Vec<String> = self.names().cloned().collect();
             keys.sort();
@@ -287,7 +288,7 @@ impl InventoryRecord {
 
     /// Whether no more items fit under the gameplay cap.
     pub fn is_full(&self) -> bool {
-        self.item_count() >= crate::config::state::MAX_INVENTORY_ITEMS
+        self.item_count() >= crate::basis::bounds::MAX_INVENTORY_ITEMS
     }
 
     /// Whether any item, of any kind, holds `name` (#1838, #1839).
@@ -351,7 +352,7 @@ impl InventoryRecord {
     /// it, or the first free `prefix_N` (see
     /// [`crate::pds::sanitize::names::unique_name`]).
     pub fn free_name(&self, prefix: &str) -> String {
-        let max = crate::config::state::MAX_INVENTORY_NAME_CHARS;
+        let max = crate::basis::bounds::MAX_INVENTORY_NAME_CHARS;
         // A prefix that cleans to nothing (blank, invisible) would give a name
         // the sanitiser drops at the next load (critic of #1843): such a
         // prefix names the item plainly instead.
@@ -527,7 +528,7 @@ enum ItemPayload {
 }
 
 impl InventoryItemRecord {
-    fn new(name: &str, generator: &Generator, wear: Option<&WearMeta>) -> Self {
+    pub(crate) fn new(name: &str, generator: &Generator, wear: Option<&WearMeta>) -> Self {
         Self {
             lex_type: INVENTORY_ITEM_COLLECTION.into(),
             name: name.into(),
@@ -582,7 +583,7 @@ impl InventoryItemRecord {
 /// stored snapshot alone so no name→rkey state has to be persisted. A
 /// rename naturally becomes create-new + delete-old.
 pub fn item_rkey(name: &str) -> String {
-    format!("{:016x}", crate::seeded_defaults::fnv1a_64(name))
+    format!("{:016x}", crate::seeded::fnv1a_64(name))
 }
 
 /// Serialized size of the largest single item record the live stash would
@@ -689,13 +690,13 @@ fn fold_listed_item(value: serde_json::Value, into: &mut InventoryRecord) -> Opt
 }
 
 /// Fetch the inventory for `did`. Walks the item collection first (up to
-/// [`crate::config::state::MAX_INVENTORY_LIST_PAGES`] pages of 100); when
+/// [`crate::basis::bounds::MAX_INVENTORY_LIST_PAGES`] pages of 100); when
 /// that yields nothing, falls back to the pre-#696 monolith record.
 /// `Ok(None)` signals "no stash at all", which the caller must treat as a
 /// clean empty stash - the same convention as [`super::fetch_room_record`].
 ///
 /// The walk is bounded twice (#1292): by the page count, and by ONE
-/// [`crate::config::state::MAX_INVENTORY_FETCH_BYTES`] budget spent across
+/// [`crate::basis::bounds::MAX_INVENTORY_FETCH_BYTES`] budget spent across
 /// every page. The second bound is what lets the first one grow with the
 /// item cap - per-page caps multiply, and on wasm a login-time spike is
 /// resident for the session.
@@ -707,8 +708,8 @@ pub async fn fetch_inventory_record(
 
     let mut record = InventoryRecord::default();
     let mut cursor: Option<String> = None;
-    let mut budget = crate::config::state::MAX_INVENTORY_FETCH_BYTES;
-    for _ in 0..crate::config::state::MAX_INVENTORY_LIST_PAGES {
+    let mut budget = crate::basis::bounds::MAX_INVENTORY_FETCH_BYTES;
+    for _ in 0..crate::basis::bounds::MAX_INVENTORY_LIST_PAGES {
         let url = format!("{}/xrpc/com.atproto.repo.listRecords", pds);
         let mut query: Vec<(&str, String)> = vec![
             ("repo", did.to_string()),
@@ -1347,8 +1348,8 @@ async fn list_item_page(
 /// Read [`HeldItems`] from `did`'s data server at `pds`: one `listRecords`
 /// walk of the item collection, paged and budgeted exactly as the stash
 /// fetch is ([`fetch_inventory_record`]: at most
-/// [`crate::config::state::MAX_INVENTORY_LIST_PAGES`] pages of 100 within
-/// [`crate::config::state::MAX_INVENTORY_FETCH_BYTES`]), each page bounded
+/// [`crate::basis::bounds::MAX_INVENTORY_LIST_PAGES`] pages of 100 within
+/// [`crate::basis::bounds::MAX_INVENTORY_FETCH_BYTES`]), each page bounded
 /// on its own (`run_or`). Running out of pages or of the budget leaves the
 /// listing incomplete, never fails the save. Each page is folded in as it
 /// arrives and its JSON let go; the whole is sanitised once at the end.
@@ -1358,11 +1359,11 @@ async fn list_held_items(
     did: &str,
     watch: &Watch,
 ) -> Result<HeldItems, String> {
-    use crate::config::http::{run_or, timed_out};
+    use crate::basis::http::{run_or, timed_out};
     let mut held = HeldItems::default();
     let mut cursor: Option<String> = None;
-    let mut budget = crate::config::state::MAX_INVENTORY_FETCH_BYTES;
-    for _ in 0..crate::config::state::MAX_INVENTORY_LIST_PAGES {
+    let mut budget = crate::basis::bounds::MAX_INVENTORY_FETCH_BYTES;
+    for _ in 0..crate::basis::bounds::MAX_INVENTORY_LIST_PAGES {
         let Some((page, read)) = run_or(
             list_item_page(client, pds, did, cursor.take(), budget),
             Err(timed_out("Reading your saved inventory")),
@@ -1500,7 +1501,7 @@ async fn plan_save(
 pub async fn publish_inventory_record(
     client: &reqwest::Client,
     session: &AtprotoSession,
-    refresh: &crate::oauth::OauthRefreshCtx,
+    refresh: &impl SignedPost,
     live: &InventoryRecord,
     stored: &InventoryRecord,
 ) -> Result<SaveOutcome<InventoryRecord>, String> {
@@ -1511,7 +1512,7 @@ pub async fn publish_inventory_record(
     ) {
         return Err(reason.into());
     }
-    use crate::config::http::{run_or, timed_out};
+    use crate::basis::http::{run_or, timed_out};
     let pds = run_or(resolve_pds(client, &session.did), None)
         .await
         .ok_or_else(|| "Failed to resolve PDS".to_string())?;
@@ -1589,8 +1590,8 @@ pub async fn publish_inventory_record(
 ///
 /// Before #1845 a save that left every world alone ran under ONE bound over
 /// the whole and the fixed deadline. A save now reads the item collection
-/// first, up to [`crate::config::state::MAX_INVENTORY_LIST_PAGES`] pages
-/// and [`crate::config::state::MAX_INVENTORY_FETCH_BYTES`] for a full stash,
+/// first, up to [`crate::basis::bounds::MAX_INVENTORY_LIST_PAGES`] pages
+/// and [`crate::basis::bounds::MAX_INVENTORY_FETCH_BYTES`] for a full stash,
 /// and one bound over that and the batches would fail a full stash's save
 /// on a slow uplink every time, so every save is bounded per request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1651,7 +1652,7 @@ impl SaveBound {
     /// clicked in, and serialising a stash of 500 large items item by item
     /// a second time took 52 ms.
     ///
-    /// Each call is one request's bound ([`crate::config::http::run_or`])
+    /// Each call is one request's bound ([`crate::basis::http::run_or`])
     /// in the browser, where `run_or` races the whole call against its
     /// timer, so there the count is a true upper bound. Natively the client
     /// bounds each HTTP request instead, and a call can make more than one:
@@ -1664,7 +1665,7 @@ impl SaveBound {
     /// ([`HeldItems`]). A probe window's requests run together on both
     /// targets (`world::join_window`).
     pub fn of(live: &InventoryRecord, stored: &InventoryRecord, item_bytes: usize) -> Self {
-        let pages = crate::config::state::MAX_INVENTORY_LIST_PAGES;
+        let pages = crate::basis::bounds::MAX_INVENTORY_LIST_PAGES;
         let none = HashMap::new();
         let probes = world::probe_windows(world::most_parts_to_probe(&live.worlds, &stored.worlds));
         let part_creates = world::most_part_creates(&live.worlds, &none);
@@ -1684,118 +1685,9 @@ impl SaveBound {
     /// fixed deadline, and beyond it a request's bound per request - as a
     /// world load's grows with its windows of parts.
     pub fn deadline(self) -> std::time::Duration {
-        use crate::config::http::{PUBLISH_TASK_DEADLINE, REQUEST_TIMEOUT};
+        use crate::basis::http::{PUBLISH_TASK_DEADLINE, REQUEST_TIMEOUT};
         PUBLISH_TASK_DEADLINE
             + REQUEST_TIMEOUT.saturating_mul(u32::try_from(self.0).unwrap_or(u32::MAX))
-    }
-}
-
-#[cfg(test)]
-mod cap_tests {
-    use super::*;
-    use crate::config::state::{MAX_INVENTORY_FETCH_BYTES, MAX_INVENTORY_ITEMS};
-
-    /// A full stash fits the budget the fetch walk is allowed to spend
-    /// (#1292).
-    ///
-    /// The canary behind the raise from 50 to 500. `MAX_INVENTORY_ITEMS`
-    /// stopped being a wire limit when #696 made the stash one record per
-    /// item, but two things still scale with it, and this pins the one that
-    /// can silently lose data: a stash the walk cannot afford to read is a
-    /// stash that comes back SHORT at the next login, with the missing
-    /// items looking to the owner exactly like items they never saved.
-    ///
-    /// Sized from the shipped catalogue rather than a guess - every entry
-    /// built and measured, so a future entry heavy enough to move the
-    /// distribution fails here instead of in somebody's stash.
-    #[test]
-    fn a_full_stash_fits_the_fetch_budget() {
-        let mut sizes: Vec<usize> = crate::catalogue::ENTRIES
-            .iter()
-            .map(|e| {
-                let g = e.build("did:plc:canary");
-                serde_json::to_vec(&InventoryItemRecord::new(e.name(), &g, None))
-                    .map(|v| v.len())
-                    .unwrap_or(0)
-            })
-            .collect();
-        sizes.sort_unstable();
-        let median = sizes[sizes.len() / 2];
-        let p90 = sizes[sizes.len() * 9 / 10];
-
-        // The walk can carry a full cap of p90-heavy items. Not the MAX
-        // item: the heaviest entry is several times the p90 and a stash of
-        // 500 of those is not a case the budget is meant to serve - the
-        // per-item record budget is what speaks to that, and
-        // `every_catalogue_entry_fits_one_apply_writes_batch` is what keeps
-        // the heaviest one savable at all.
-        let heavy = MAX_INVENTORY_ITEMS * p90;
-        assert!(
-            heavy <= MAX_INVENTORY_FETCH_BYTES,
-            "a full stash of p90 items is {heavy} B, past the {MAX_INVENTORY_FETCH_BYTES} B \
-             the fetch walk may spend - it would load truncated"
-        );
-        // And the ordinary case has room to spare.
-        assert!(MAX_INVENTORY_ITEMS * median * 4 <= MAX_INVENTORY_FETCH_BYTES);
-    }
-
-    /// Every catalogue entry, copied into a stash, still saves (#1293).
-    ///
-    /// The canary behind the Vertical Farm fix. One entry serialized to
-    /// 130,207 B as an `InventoryItemRecord` - 7,327 B past the
-    /// `MAX_APPLY_WRITES_BYTES` a record may occupy in one `applyWrites`
-    /// request - and because a record cannot be split across requests and
-    /// `publish_inventory_record` hands the whole diff to `chunk_writes` in
-    /// one go, copying that one item out of the Catalogue stopped the owner's
-    /// **entire inventory** from saving: every later rename, delete and
-    /// accepted gift failed too.
-    ///
-    /// So this is not a budget on the catalogue, it is a wire limit on a
-    /// record, and a second entry must not be able to do it again. The
-    /// per-record `preflight` cannot stand in for it: that ceiling is 900 KiB
-    /// and this limit is 120 KiB, which is exactly the "measured per record vs
-    /// per request" split #1115 recorded.
-    ///
-    /// The failure names the slug and the size, because the refusal that
-    /// shipped named a size and not an item, and that is the whole reason
-    /// nobody could act on it.
-    #[test]
-    fn every_catalogue_entry_fits_one_apply_writes_batch() {
-        let cap = crate::pds::xrpc::MAX_APPLY_WRITES_BYTES;
-        let mut over: Vec<(&str, usize)> = Vec::new();
-        let mut largest = ("", 0usize);
-        for entry in crate::catalogue::ENTRIES {
-            let g = entry.build("did:plc:canary");
-            let item = InventoryItemRecord::new(entry.name(), &g, None);
-            // The write, not the record: what the limit measures is the
-            // record's bytes plus the `$type`/`collection`/`rkey` the write
-            // wraps it in, which is what `chunk_writes` weighs.
-            let write = RepoWrite::Create {
-                collection: INVENTORY_ITEM_COLLECTION.into(),
-                rkey: item_rkey(entry.name()),
-                value: serde_json::to_value(&item).expect("catalogue entries serialize"),
-            };
-            let bytes = write.wire_bytes();
-            if bytes > cap {
-                over.push((entry.slug(), bytes));
-            }
-            if bytes > largest.1 {
-                largest = (entry.slug(), bytes);
-            }
-        }
-        assert!(
-            over.is_empty(),
-            "these catalogue entries cannot be saved to a stash at all - each is one \
-             `applyWrites` write larger than the {cap} B the PDS accepts in one request, \
-             so copying one out of the Catalogue breaks EVERY later inventory save: {over:?}"
-        );
-        // The catalogue is walked, not merely iterated over an empty list: a
-        // guard that measures nothing passes forever (#1293).
-        assert!(
-            largest.1 > cap / 4,
-            "the heaviest entry measured is {largest:?} - suspect the walk before believing \
-             the catalogue got light"
-        );
     }
 }
 
@@ -1924,7 +1816,7 @@ mod tests {
     fn a_full_churn_chunks_into_batches_the_pds_accepts() {
         // Worst case: a full stash entirely replaced by a different full
         // stash, plus the legacy delete.
-        let cap = crate::config::state::MAX_INVENTORY_ITEMS;
+        let cap = crate::basis::bounds::MAX_INVENTORY_ITEMS;
         let old_names: Vec<String> = (0..cap).map(|i| format!("old_{i}")).collect();
         let new_names: Vec<String> = (0..cap).map(|i| format!("new_{i}")).collect();
         let stored = stash(&old_names.iter().map(String::as_str).collect::<Vec<_>>());
@@ -2066,7 +1958,7 @@ mod tests {
     /// the cut name, and its wear entry must follow it.
     #[test]
     fn sanitize_cuts_oversized_names_instead_of_dropping_the_item() {
-        let cap = crate::config::state::MAX_INVENTORY_NAME_CHARS;
+        let cap = crate::basis::bounds::MAX_INVENTORY_NAME_CHARS;
         let long = "x".repeat(cap + 1);
         let mut record = stash(&["ok", &long]);
         record.wear.insert(
@@ -2108,8 +2000,8 @@ mod tests {
         // #841: an over-cap legacy stash must SURVIVE the load (the UI
         // surfaces it and blocks publish) - sanitize only truncates at
         // the hostile-PDS DoS bound, deterministically past it.
-        let cap = crate::config::state::MAX_INVENTORY_ITEMS;
-        let bound = crate::config::state::MAX_INVENTORY_SANITIZE_ITEMS;
+        let cap = crate::basis::bounds::MAX_INVENTORY_ITEMS;
+        let bound = crate::basis::bounds::MAX_INVENTORY_SANITIZE_ITEMS;
         let names: Vec<String> = (0..bound + 10).map(|i| format!("item_{i:04}")).collect();
         let mut record = stash(&names.iter().map(String::as_str).collect::<Vec<_>>());
         record.sanitize();
@@ -2214,11 +2106,9 @@ pub(crate) mod avatar_item_tests {
         record
     }
 
-    /// A seeded vehicle - a generator body.
+    /// A vehicle - a generator body.
     pub(crate) fn generator_record() -> AvatarRecord {
-        let record = AvatarRecord::default_for_seed(42);
-        assert!(record.body.visuals().is_some(), "seed 42 rolls a vehicle");
-        record
+        crate::pds::avatar::small_vehicle::small_vehicle()
     }
 
     fn rigged_item() -> AvatarItem {
@@ -2626,7 +2516,7 @@ pub(crate) mod avatar_item_tests {
     /// The cap counts every kind (#1838), and so does the DoS backstop.
     #[test]
     fn the_cap_and_the_backstop_count_every_kind() {
-        let cap = crate::config::state::MAX_INVENTORY_ITEMS;
+        let cap = crate::basis::bounds::MAX_INVENTORY_ITEMS;
         let mut stash = InventoryRecord::default();
         for i in 0..cap {
             if i % 2 == 0 {
@@ -2640,7 +2530,7 @@ pub(crate) mod avatar_item_tests {
         stash.remove_item("a0001");
         assert!(!stash.is_full(), "an avatar's slot frees a slot");
 
-        let bound = crate::config::state::MAX_INVENTORY_SANITIZE_ITEMS;
+        let bound = crate::basis::bounds::MAX_INVENTORY_SANITIZE_ITEMS;
         let mut huge = InventoryRecord::default();
         let item = generator_item();
         for i in 0..bound {
@@ -3166,40 +3056,6 @@ mod world_item_tests {
         );
     }
 
-    /// #1853: the save bounds each of its requests (`run_or`), and once ran
-    /// under one more bound over the whole as well. On native both were
-    /// `block_on` on the shared runtime: the inner one panicked ("Cannot
-    /// start a runtime from within a runtime") and the panic took the client
-    /// down with its task - Kairos's first save of a thing, live. Since
-    /// #1845 there is no outer bound, but a save still runs its bounded
-    /// requests from a pool thread with no runtime AND from inside the
-    /// shared one without panicking. Here the save gets as far as its first
-    /// request, resolving the data server of a `did:key`, which answers at
-    /// once with no network.
-    #[test]
-    fn a_save_runs_its_bounded_requests_with_or_without_a_runtime() {
-        let mut live = InventoryRecord::default();
-        assert!(live.put_item(
-            String::from("Cat Cottage"),
-            Generator::default_cuboid(),
-            None
-        ));
-        let stored = InventoryRecord::default();
-        let session = crate::oauth::stand_in::stand_in_session(
-            "did:key:zkairoswhosesavegoesnowhere",
-            "kairos.example",
-        )
-        .expect("builds");
-        let refresh = crate::oauth::stand_in::stand_in_refresh_ctx().expect("builds");
-        let client = reqwest::Client::new();
-        let save = publish_inventory_record(&client, &session, &refresh, &live, &stored);
-        let answer = futures_lite::future::block_on(save);
-        assert_eq!(answer.err().as_deref(), Some("Failed to resolve PDS"));
-        let save = publish_inventory_record(&client, &session, &refresh, &live, &stored);
-        let answer = crate::config::http::block_on(save);
-        assert_eq!(answer.err().as_deref(), Some("Failed to resolve PDS"));
-    }
-
     /// Every save is bounded per request (#1845), its deadline grown by a
     /// request's bound for every request it can make whatever the data
     /// server holds: the resolution, the legacy check, every page the item
@@ -3207,8 +3063,8 @@ mod world_item_tests {
     /// and the item writes and deletes as `chunk_writes` can cut them.
     #[test]
     fn a_save_is_bounded_per_request() {
-        use crate::config::http::{PUBLISH_TASK_DEADLINE, REQUEST_TIMEOUT};
-        use crate::config::state::MAX_INVENTORY_LIST_PAGES as PAGES;
+        use crate::basis::bounds::MAX_INVENTORY_LIST_PAGES as PAGES;
+        use crate::basis::http::{PUBLISH_TASK_DEADLINE, REQUEST_TIMEOUT};
         let mut stored = InventoryRecord::default();
         stored.put_item(String::from("lamp"), Generator::default_cuboid(), None);
         let mut live = stored.clone();
@@ -3526,7 +3382,7 @@ mod retry_tests {
             .timeout(std::time::Duration::from_secs(10))
             .build()
             .expect("client");
-        match crate::config::http::block_on(plan_save(&client, pds, DID, live, stored, false))? {
+        match crate::basis::http::block_on(plan_save(&client, pds, DID, live, stored, false))? {
             SavePlan::Write { writes, .. } => Ok(writes),
             held_back => panic!("nothing else saved here: {held_back:?}"),
         }
@@ -3805,10 +3661,10 @@ mod retry_tests {
             .timeout(std::time::Duration::from_secs(10))
             .build()
             .expect("client");
-        let page = crate::config::http::block_on(list_item_page(&client, &pds, DID, None, 16))
+        let page = crate::basis::http::block_on(list_item_page(&client, &pds, DID, None, 16))
             .expect("not an error");
         assert!(page.is_none(), "over the budget: the walk stops there");
-        let page = crate::config::http::block_on(list_item_page(&client, &pds, DID, None, 1 << 20))
+        let page = crate::basis::http::block_on(list_item_page(&client, &pds, DID, None, 1 << 20))
             .expect("reads")
             .expect("within the budget");
         assert_eq!(page.0.records.len(), 2);
@@ -3906,7 +3762,7 @@ mod retry_tests {
     /// still delete the item the stash showed them.
     #[test]
     fn an_avatar_this_build_cannot_write_writes_nothing_and_can_be_deleted() {
-        let vehicle = AvatarItem::from_record(&crate::pds::AvatarRecord::default_for_seed(42))
+        let vehicle = AvatarItem::from_record(&super::avatar_item_tests::generator_record())
             .expect("a vehicle copies");
         let mut future = serde_json::to_value(InventoryItemRecord::for_avatar("future", &vehicle))
             .expect("encodes");
@@ -3942,7 +3798,7 @@ mod retry_tests {
     /// bound counts the pages, and the deletes go in a few batches.
     #[test]
     fn a_reset_of_a_full_stash_reads_pages_not_items() {
-        use crate::config::state::{MAX_INVENTORY_ITEMS, MAX_INVENTORY_LIST_PAGES};
+        use crate::basis::bounds::{MAX_INVENTORY_ITEMS, MAX_INVENTORY_LIST_PAGES};
         let names: Vec<String> = (0..MAX_INVENTORY_ITEMS)
             .map(|i| format!("item {i}"))
             .collect();

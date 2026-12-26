@@ -7,13 +7,13 @@
 //! the piers: walking into it opens the destination picker. Its edges are
 //! bedded in the piers, the threshold and the beam.
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, firm, footing, id_quat, nest, prim, quat_y, slab, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::{Fp3, Generator, GeneratorKind};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::figures::{Goddess, Holds};

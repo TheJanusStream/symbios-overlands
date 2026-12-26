@@ -3,7 +3,7 @@
 //! After a catalogue entry is built into a concrete generator tree,
 //! [`apply_socio_finish`] walks every material in that tree and nudges its
 //! PBR finish by the room's two continuous socio-political dials (see
-//! [`SceneCharacter`](crate::seeded_defaults::SceneCharacter)):
+//! [`SceneCharacter`](crate::seeded::SceneCharacter)):
 //!
 //! - **prosperity** (poor → rich): rich surfaces lose roughness, gain
 //!   metallic and emissive punch, and brighten; poor surfaces gain
@@ -58,7 +58,7 @@ const SOOT_RGB: [f32; 3] = [0.06, 0.055, 0.05];
 
 /// Apply the prosperity/escalation finish to every material in `gen` and
 /// all its descendants, in place. `prosperity` and `escalation` are the
-/// raw `[0, 1]` [`SceneCharacter`](crate::seeded_defaults::SceneCharacter)
+/// raw `[0, 1]` [`SceneCharacter`](crate::seeded::SceneCharacter)
 /// dials; both are clamped defensively.
 pub fn apply_socio_finish(node: &mut Generator, prosperity: f32, escalation: f32) {
     // Wealth is centred: 0.5 prosperity → 0 (neutral), 0 → -1 (destitute),

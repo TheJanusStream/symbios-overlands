@@ -274,7 +274,8 @@ mod unsaved_edit_tests {
     use super::*;
     use crate::agent::control::events::EventLog;
     use crate::agent::control::protocol::EditRequest;
-    use crate::state::{LiveRoomRecord, StoredRoomRecord, records_differ};
+    use crate::pds::records_differ;
+    use crate::state::{LiveRoomRecord, StoredRoomRecord};
 
     fn edited(agent: &str) -> App {
         let (mut app, _) = app_as(agent, agent);

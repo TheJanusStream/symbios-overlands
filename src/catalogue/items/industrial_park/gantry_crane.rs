@@ -45,14 +45,14 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     assemble, bind, boss, cuboid_tapered, cushion, cut_round, firm, footing, id_quat, nest, plus,
     prim, quat_x, quat_y, quat_z, slab, sphere, thrown,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp, Fp3, Generator, Slide, SlideTerm, Spin, SpinTerm, Swell, SwellTerm};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{BLUE, Coat, RED};
 use super::fittings::{Picture, bars, collar, hazard, ladder, plate, rail, rod};
@@ -122,7 +122,7 @@ impl CatalogueEntry for GantryCrane {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::IndustrialPark]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::INDUSTRIAL_BAND
     }
     /// Placed from the Catalogue alone (#1940): a showpiece of motion, it
@@ -618,8 +618,8 @@ fn build_tree() -> Generator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::measure::Bounds;
     use crate::catalogue::items::util::{Placed, motion_reach, placed, placed_at};
+    use crate::measure::Bounds;
     use crate::pds::sanitize_generator;
     use crate::world_builder::spin::REDUCED_MOTION_SHARE;
 

@@ -104,7 +104,7 @@ pub(super) fn form_key(tree_json: &str, variant: &InstanceVariant) -> u64 {
         text.push('=');
         text.push_str(&value.to_string());
     }
-    crate::seeded_defaults::fnv1a_64(&text)
+    crate::seeded::fnv1a_64(&text)
 }
 
 /// The forms held, each with when it was last asked for.

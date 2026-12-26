@@ -12,14 +12,15 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp, Generator, Spin, SpinTerm};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fittings::{dial, handwheel};
 use super::flora::{curl, lily};
 use super::fx;
 use super::gears::{Run, Wheel};
-use super::wrought::{P, Wrought, arc};
+use crate::catalogue::items::steampunk::coats::Wrought;
+use crate::making::wrought::{P, arc};
 
 pub struct TinkerersShack;
 
@@ -39,7 +40,7 @@ impl CatalogueEntry for TinkerersShack {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Steampunk]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::STEAM_POOR
     }
     fn footprint(&self) -> Footprint {

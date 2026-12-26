@@ -11,7 +11,7 @@
 //!
 //! Fitting that box by hand across 24 bespoke frames means re-deriving
 //! nested transforms, tapers and rotations per file. This module works
-//! from the built tree instead, measured by [`super::measure`], and
+//! from the built tree instead, measured by [`crate::measure`], and
 //! reports the veil box against the solid geometry around it.
 //!
 //! Two consumers:
@@ -25,7 +25,7 @@
 
 use bevy::prelude::*;
 
-use super::measure::{self, Bounds, SolidPiece};
+use crate::measure::{self, Bounds, SolidPiece};
 use crate::pds::Generator;
 
 /// The veil plus every solid piece of one gateway, all resolved into the

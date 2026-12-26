@@ -15,7 +15,7 @@
 //! # The rules
 //!
 //! Each placed generator's primitives are meshed by the real mesher in the
-//! generator's own frame ([`body`]), and so is each terminal its shape
+//! generator's own frame ([`crate::faults::body`]), and so is each terminal its shape
 //! grammars derive, by the spawner's own code (#1508): a terminal is a part
 //! named by its Shape node's pointer and, beside it, `terminal` - its
 //! `index` in derivation order, its `mesh` id and `material` slot, as
@@ -24,7 +24,7 @@
 //! so the generator is meshed again as that seed draws it, and that
 //! placement - its rows carry the `seed` - is checked against that body.
 //! Two parts touch when their surfaces
-//! come within [`body::CONTACT_M`] of each other or one lies wholly inside
+//! come within [`CONTACT_M`] of each other or one lies wholly inside
 //! the other's closed solid. The ground touches a part too: a part reaching
 //! down to the generator's ground plane (its y = 0, where a snapped
 //! placement stands it on the terrain), or down to the real ground where the
@@ -54,9 +54,6 @@
 //! generator's centre times the slope, and each scattered generator's reach
 //! is listed so a wide one shows.
 
-mod body;
-mod geometry;
-
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -65,8 +62,9 @@ use bevy::math::Affine3A;
 use bevy::prelude::*;
 use serde_json::{Value, json};
 
-use self::body::{Body, CONTACT_M, Part, distance};
 use super::terrain_report::Ground;
+use crate::faults::body::{Body, CONTACT_M, Part, distance};
+use crate::faults::loose::{Anchoring, anchoring};
 use crate::pds::{GeneratorKind, Placement, RoomRecord};
 use crate::world_builder::compile::pad;
 
@@ -376,90 +374,6 @@ fn ground_reach(body: &Body) -> f32 {
 /// A floating part's row, and what the rows sort by: its generator, its
 /// class, and its gap (the largest first).
 type Row = (String, &'static str, f32, Value);
-
-/// Which of a body's parts it stands by, and so which are free of it.
-struct Anchoring {
-    /// Each part's group of touching parts ([`Body::components`]).
-    component: Vec<usize>,
-    /// Whether each part is in a group the generator stands by.
-    anchored: Vec<bool>,
-    /// Whether it was the ground that held them, rather than the first
-    /// part's group where no part reaches the ground.
-    by_ground: bool,
-}
-
-/// What the body stands by: every group of touching parts that reaches the
-/// ground (`grounded`, one flag a part), or, where no part does, the first
-/// part's group. Class a is every part outside them - in the world report
-/// and in the catalogue's per-item check alike (the test-only `free_parts`).
-fn anchoring(body: &Body, grounded: &[bool]) -> Anchoring {
-    let component = body.components();
-    let by_ground = grounded.iter().any(|g| *g);
-    let mut held = vec![false; grounded.len()];
-    for (i, &c) in component.iter().enumerate() {
-        if (by_ground && grounded[i]) || (!by_ground && i == 0) {
-            held[c] = true;
-        }
-    }
-    let anchored = component.iter().map(|&c| held[c]).collect();
-    Anchoring {
-        component,
-        anchored,
-        by_ground,
-    }
-}
-
-/// How far a lone generator reaches along the ground from its own origin,
-/// in x or in z, with what it draws higher than `over` (m): the terminals of
-/// its shape grammars with its primitives, which is all that
-/// `catalogue::items::measure` sees. For a guard on the lot a building fits.
-#[cfg(test)]
-pub(crate) fn plan_reach(root: &crate::pds::Generator, over: f32) -> f32 {
-    Body::of(root)
-        .parts
-        .iter()
-        .filter(|part| part.max.y > over)
-        .map(|part| {
-            let far = part.min.abs().max(part.max.abs());
-            far.x.max(far.z)
-        })
-        .fold(0.0, f32::max)
-}
-
-/// The parts of a lone generator that float free of it, each by its node's
-/// path and as one line naming it: class a as the report reads a snapped
-/// placement, the ground the generator's own plane, y = 0. For the
-/// catalogue's overhaul guard and census (#1575,
-/// `catalogue::items::overhaul`): a catalogue item is checked as it is
-/// built, with no world under it, so class b - over falling ground - is not
-/// asked, and what the report cannot see it cannot judge here either
-/// ([`NOT_CHECKED`]): a part resting on an L-system or a sign reads as free.
-/// A street building's check asks it too (#1598).
-pub(crate) fn free_parts(root: &crate::pds::Generator) -> Vec<(Vec<usize>, String)> {
-    let body = Body::of(root);
-    let grounded: Vec<bool> = body
-        .parts
-        .iter()
-        .map(|part| part.min.y <= CONTACT_M)
-        .collect();
-    let Anchoring { anchored, .. } = anchoring(&body, &grounded);
-    body.parts
-        .iter()
-        .zip(&anchored)
-        .filter(|(_, held)| !**held)
-        .map(|(part, _)| {
-            let centre = (part.min + part.max) * 0.5;
-            let mut line = format!(
-                "{} at children{:?}, centred [{:.2}, {:.2}, {:.2}]",
-                part.kind, part.path, centre.x, centre.y, centre.z
-            );
-            if let Some(terminal) = &part.terminal {
-                line.push_str(&format!(" terminal {}", terminal.json()));
-            }
-            (part.path.clone(), line)
-        })
-        .collect()
-}
 
 /// One generator, checked where it is placed.
 struct Check<'a, G: Fn(f32, f32) -> f32> {

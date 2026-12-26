@@ -52,7 +52,7 @@ pub(super) mod stonework;
 mod tests;
 pub(super) mod tracery;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the consecrated kit - a cathedral and its
 /// necropolis read as a Modest-to-Rich holy seat. The poor end of the theme is

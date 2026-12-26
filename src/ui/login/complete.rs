@@ -347,7 +347,7 @@ pub(super) fn spawn_complete_task(
                 spawn_yaw_deg: pending.target_yaw_deg,
             })
         };
-        crate::config::http::run_or(fut, Err(crate::config::http::timed_out("login completion")))
+        crate::basis::http::run_or(fut, Err(crate::basis::http::timed_out("login completion")))
             .await
     });
     commands.spawn(CompleteAuthTask(task));

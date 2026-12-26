@@ -275,7 +275,7 @@ mod tests {
     /// with a generator body - found by DID, as the seeds fall.
     fn seeded(rigged: bool) -> AvatarRecord {
         (0..200)
-            .map(|n| AvatarRecord::default_for_did(&format!("did:plc:avatarkind{n}")))
+            .map(|n| crate::vehicles::avatar_for_did(&format!("did:plc:avatarkind{n}")))
             .find(|avatar| {
                 let resolved = avatar
                     .body

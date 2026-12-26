@@ -19,7 +19,8 @@ use bevy_symbios_audio::{
     BiquadBandpass, BiquadLowpass, BrownNoise, Gain, Lfo, LfoShape, NodeId, NodeKind, WhiteNoise,
 };
 
-use crate::catalogue::items::fx::{Emitter, FireCrackle, node, patch, wired};
+use crate::catalogue::items::fx::{FireCrackle, node, patch, wired};
+use crate::making::Emitter;
 use crate::pds::{
     EmitterShape, Fp, Fp3, Fp64, Generator, ParticleBlendMode, SovereignAudioConfig,
     SovereignSoftDiscConfig, SovereignTextureConfig,

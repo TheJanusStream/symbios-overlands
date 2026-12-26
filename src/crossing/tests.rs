@@ -23,7 +23,7 @@ use symbios_avatar::plan::Family;
 const HERE: &str = "did:plc:here";
 
 fn wearing(locomotion: LocomotionConfig) -> AvatarRecord {
-    let mut record = AvatarRecord::default_for_did("did:plc:crossing-bench");
+    let mut record = crate::vehicles::avatar_for_did("did:plc:crossing-bench");
     record.locomotion = locomotion;
     record
 }

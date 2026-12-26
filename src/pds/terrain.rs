@@ -333,7 +333,7 @@ crate::pds::serde_util::impl_default_eliding_serialize!(SovereignMaterialConfig 
 impl Default for SovereignMaterialConfig {
     fn default() -> Self {
         Self {
-            texture_size: crate::config::textures::SPLAT,
+            texture_size: crate::basis::ground::SPLAT,
             tile_scale: Fp(90.0),
             // Retuned for symbios-ground 0.4's plateau semantics (#1168). A
             // range now carries full weight across itself, endpoints included,
@@ -438,6 +438,67 @@ impl Default for SovereignMaterialConfig {
                 }),
             ],
         }
+    }
+}
+
+/// Distil the app's terrain config into the platform-agnostic
+/// [`gen_jobs::HeightmapParams`] the offload layer runs. The generation itself
+/// lives in the Bevy-free [`gen_jobs`] crate so native and the wasm Web Worker
+/// share one (deterministic) implementation.
+///
+/// Every float as the wire holds it (#1704). Erosion carries a difference in
+/// the last place of one out to the shoreline, so the ground is built from
+/// what every peer reads back of the record, whoever wrote the value - an
+/// owner's slider stopped between two steps of the 1/10 000 grid draws the
+/// ground its peers draw - and is the ground its key, the land's JSON
+/// (`terrain::terrain_fingerprint`), names. A value read from a record
+/// passes through unchanged, at any size (#1705).
+pub(crate) fn heightmap_params(cfg: &SovereignTerrainConfig) -> gen_jobs::HeightmapParams {
+    params_reading(cfg, |value| value.on_wire().0)
+}
+
+/// [`heightmap_params`] from the floats as `cfg` holds them, off the wire's
+/// grid where a deriver left them: for the seeder's terrain probe alone
+/// (#1704) - where its settlement is sited, and which of its scatters' bands
+/// are kept. Every seeded layout - where a settlement stands and on what
+/// plinths, where a Berlin square's gate and landing are - was cut against
+/// this ground, and moving one moves that unsaved world on every peer, a
+/// migration by the seeded fixtures' rule. What the probe decides is kept
+/// in the record, so every peer draws it alike all the same.
+pub(crate) fn heightmap_params_as_derived(
+    cfg: &SovereignTerrainConfig,
+) -> gen_jobs::HeightmapParams {
+    params_reading(cfg, |value| value.0)
+}
+
+/// The heightmap job for `cfg`, each of its floats read through `read`.
+fn params_reading(
+    cfg: &SovereignTerrainConfig,
+    read: impl Fn(Fp) -> f32,
+) -> gen_jobs::HeightmapParams {
+    gen_jobs::HeightmapParams {
+        grid_size: cfg.grid_size,
+        cell_scale: read(cfg.cell_scale),
+        height_scale: read(cfg.height_scale),
+        generator_kind: cfg.generator_kind.to_gen_job(),
+        seed: cfg.seed,
+        octaves: cfg.octaves,
+        persistence: read(cfg.persistence),
+        lacunarity: read(cfg.lacunarity),
+        base_frequency: read(cfg.base_frequency),
+        ds_roughness: read(cfg.ds_roughness),
+        voronoi_num_seeds: cfg.voronoi_num_seeds,
+        voronoi_num_terraces: cfg.voronoi_num_terraces,
+        erosion_enabled: cfg.erosion_enabled,
+        erosion_drops: cfg.erosion_drops,
+        inertia: read(cfg.inertia),
+        erosion_rate: read(cfg.erosion_rate),
+        deposition_rate: read(cfg.deposition_rate),
+        evaporation_rate: read(cfg.evaporation_rate),
+        capacity_factor: read(cfg.capacity_factor),
+        thermal_enabled: cfg.thermal_enabled,
+        thermal_iterations: cfg.thermal_iterations,
+        thermal_talus_angle: read(cfg.thermal_talus_angle),
     }
 }
 

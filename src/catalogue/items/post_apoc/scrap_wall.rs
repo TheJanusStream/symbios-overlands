@@ -11,7 +11,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{BONE, CORAL, Coat, DENIM, Hue, RUST, SUN, TURQUOISE};
 use super::garden::{bush, flowers, grass, sunflower};
@@ -36,7 +36,7 @@ impl CatalogueEntry for ScrapWall {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::PostApoc]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::POSTAPOC_BAND
     }
     fn footprint(&self) -> Footprint {

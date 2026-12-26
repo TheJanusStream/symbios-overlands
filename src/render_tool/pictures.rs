@@ -35,10 +35,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use image::{Rgb, RgbImage, imageops};
 
 use super::first_view::draw_by_self;
-use crate::catalogue::pictures::{ACROSS, ShelfFile};
-use crate::catalogue::shelves::Shelf;
-use crate::catalogue::worlds::Ground;
-use crate::catalogue::{StructureRole, Thing};
+use crate::catalogue::StructureRole;
+use crate::listing::Thing;
+use crate::listing::pictures::{ACROSS, ShelfFile};
+use crate::listing::shelves::Shelf;
+use crate::listing::worlds::Ground;
 
 /// The side a drawing is kept at.
 const KEPT: u32 = 256;

@@ -20,8 +20,8 @@ use rand_chacha::ChaCha8Rng;
 
 use super::kit::{Air, FAR, NEAR, Score, WOOD, When, between, pick, stream, whole};
 use super::nature::*;
+use crate::seeded::scene::{BiomeArchetype, EscalationTier, SceneCharacter};
 use crate::seeded_defaults::room::hour::Mood;
-use crate::seeded_defaults::scene::{BiomeArchetype, EscalationTier, SceneCharacter};
 
 /// What a sound belongs on: what carries it in the world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

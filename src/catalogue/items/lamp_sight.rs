@@ -22,7 +22,7 @@
 use bevy::math::{Affine3A, Vec3};
 use bevy::mesh::{Indices, Mesh};
 
-use super::measure::{is_primitive, transform_of};
+use crate::measure::{is_primitive, transform_of};
 use crate::pds::{Generator, SovereignMaterialSettings};
 
 /// The least a lamp's glow may be, on every face it draws, for it to read as
@@ -88,7 +88,7 @@ fn drawn(tree: &Generator, wanted: fn(&Generator) -> bool) -> Vec<Drawn> {
     ) {
         let frame = parent * transform_of(&node.transform).compute_affine();
         if wanted(node) && is_primitive(&node.kind) {
-            let built = crate::world_builder::build_primitive_mesh(&node.kind);
+            let built = crate::mesher::build_primitive_mesh(&node.kind);
             let positions = built
                 .mesh
                 .attribute(Mesh::ATTRIBUTE_POSITION)

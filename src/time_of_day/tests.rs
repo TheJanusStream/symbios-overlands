@@ -171,7 +171,7 @@ fn the_low_sun_is_dim_red_and_warms_the_horizon() {
 /// wall at three in the afternoon drew at about 40 and a night's at 15.
 #[test]
 fn no_hour_leaves_the_shade_black() {
-    use crate::config::lighting::sky_light::BEVY_AMBIENT_DIFFUSE;
+    use crate::basis::light::BEVY_AMBIENT_DIFFUSE;
     let env = room(55.0);
     for quarter in 0..96 {
         let hour = quarter as f32 / 4.0;

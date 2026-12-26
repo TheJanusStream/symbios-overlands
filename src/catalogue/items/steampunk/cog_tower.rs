@@ -11,14 +11,14 @@
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     bind_walls, block, cushion, drum, firm, footing, hoop, id_quat, limb, nest, plus, quat_mul,
     quat_x, quat_y, quat_z, round, slab, thrown, turned, vane,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::{Generator, Spin, SpinTerm};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fittings::{dial, dome, window};
@@ -26,7 +26,8 @@ use super::flora::{bud, crest, curl, fan, leaves, lily};
 use super::fx;
 use super::gears::{Run, Wheel, on_shaft, shaft};
 use super::masonry::{door, marquise, moulding, quoins, steps};
-use super::wrought::{Wrought, whip};
+use crate::catalogue::items::steampunk::coats::Wrought;
+use crate::making::wrought::whip;
 
 pub struct CogTower;
 
@@ -46,7 +47,7 @@ impl CatalogueEntry for CogTower {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Steampunk]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::STEAM_BAND
     }
     fn footprint(&self) -> Footprint {
@@ -429,7 +430,8 @@ fn head() -> Vec<Generator> {
         Coat::Brass,
         &[[2.42, 10.76, 0.22], [2.63, 11.02, 0.20], [2.88, 11.16, 0.0]],
     );
-    let eyebrow: Vec<[f32; 2]> = super::wrought::arc([0.0, 0.0], 1.86, [-0.12, PI + 0.12], 13);
+    let eyebrow: Vec<[f32; 2]> =
+        crate::making::wrought::arc([0.0, 0.0], 1.86, [-0.12, PI + 0.12], 13);
     let mut brow = Wrought::new();
     brow.strap(Coat::Ivory, &eyebrow, [0.24; 2], 0.62, 0.10);
     brow.strap(Coat::Iron, &eyebrow, [0.10; 2], 0.76, 0.10);

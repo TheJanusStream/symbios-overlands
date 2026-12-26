@@ -28,7 +28,8 @@ pub(crate) mod streets;
 use bevy::prelude::*;
 
 use crate::pds::RoomRecord;
-use crate::state::{CurrentRoomDid, LiveRoomRecord, StoredRoomRecord, records_differ};
+use crate::pds::records_differ;
+use crate::state::{CurrentRoomDid, LiveRoomRecord, StoredRoomRecord};
 
 use super::{FinishedHeightMap, HeightMapSource, heightmap_is_current};
 
@@ -103,7 +104,7 @@ pub(crate) fn seed_berlin(
         Some(default) if default.did == did => {
             wants(&default.record).then(|| default.record.clone())
         }
-        _ => Some(RoomRecord::default_for_did(did)),
+        _ => Some(crate::seeded_defaults::build_room_for_did(did)),
     };
     if !(live_wants || stored_wants || default_record.is_some()) {
         return;
@@ -176,11 +177,9 @@ mod tests {
         (0..10_000)
             .map(|i| format!("did:plc:kiez{i}"))
             .find(|did| {
-                crate::seeded_defaults::RegionSource::for_seed(crate::seeded_defaults::fnv1a_64(
-                    did,
-                ))
-                .berlin_square()
-                .is_some()
+                crate::seeded::RegionSource::for_seed(crate::seeded::fnv1a_64(did))
+                    .berlin_square()
+                    .is_some()
             })
             .expect("a DID whose room is Berlin's")
     }
@@ -229,7 +228,7 @@ mod tests {
     #[test]
     fn an_untouched_kiez_is_seeded_alike_in_live_stored_and_default() {
         let did = berlin_did();
-        let default = RoomRecord::default_for_did(&did);
+        let default = crate::seeded_defaults::build_room_for_did(&did);
         let mut app = app(
             &did,
             default.clone(),
@@ -349,7 +348,7 @@ mod tests {
     #[test]
     fn a_visitor_seeds_the_live_record_alone() {
         let did = berlin_did();
-        let default = RoomRecord::default_for_did(&did);
+        let default = crate::seeded_defaults::build_room_for_did(&did);
         let mut app = app(
             &did,
             default.clone(),
@@ -373,7 +372,7 @@ mod tests {
     #[test]
     fn a_frame_with_nothing_to_seed_stamps_no_change() {
         let did = berlin_did();
-        let default = RoomRecord::default_for_did(&did);
+        let default = crate::seeded_defaults::build_room_for_did(&did);
         let mut app = app(
             &did,
             default.clone(),
@@ -410,7 +409,7 @@ mod tests {
     #[test]
     fn a_default_on_another_terrain_waits_for_its_own_heightmap() {
         let did = berlin_did();
-        let default = RoomRecord::default_for_did(&did);
+        let default = crate::seeded_defaults::build_room_for_did(&did);
         let live = moved(default.clone());
         let key = crate::terrain::terrain_source_key(&live);
         let mut app = app(&did, live.clone(), live, heightmap_with(street_level()));

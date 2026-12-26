@@ -20,7 +20,7 @@ const TEST_DID: &str = "did:plc:sanitise";
 
 #[test]
 fn terrain_grid_size_clamped_to_max() {
-    let mut r = RoomRecord::default_for_did(TEST_DID);
+    let mut r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     if let Some(g) = r.generators.get_mut("base_terrain")
         && let GeneratorKind::Terrain(cfg) = &mut g.kind
     {
@@ -57,7 +57,7 @@ fn terrain_coefficients_clamped_to_finite() {
     // the record. `f32::clamp` alone would not catch it (`NaN.clamp(..)` is
     // NaN), so sanitise routes each field through `clamp_finite`. Assert every
     // one is finite and inside its documented range afterwards.
-    let mut r = RoomRecord::default_for_did(TEST_DID);
+    let mut r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     if let Some(g) = r.generators.get_mut("base_terrain")
         && let GeneratorKind::Terrain(cfg) = &mut g.kind
     {
@@ -130,7 +130,7 @@ fn terrain_coefficients_clamped_to_finite() {
 #[test]
 fn scatter_count_clamped_to_max() {
     use symbios_overlands::pds::{BiomeFilter, Fp2, Placement, ScatterBounds};
-    let mut r = RoomRecord::default_for_did(TEST_DID);
+    let mut r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     // Scatter at a Terrain root is dropped by sanitise (see
     // `scatter_pointing_at_terrain_root_is_dropped`), so target a
     // non-Terrain/non-Water generator to exercise the count clamp.
@@ -173,7 +173,7 @@ fn scatter_count_clamped_to_max() {
 #[test]
 fn placements_over_cap_are_trimmed() {
     use symbios_overlands::pds::{Placement, TransformData};
-    let mut r = RoomRecord::default_for_did(TEST_DID);
+    let mut r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     for _ in 0..(limits::MAX_PLACEMENTS * 2) {
         r.placements.push(Placement::Absolute {
             generator_ref: "base_terrain".into(),
@@ -193,7 +193,7 @@ fn placements_over_cap_are_trimmed() {
 #[test]
 fn scatter_pointing_at_terrain_root_is_dropped() {
     use symbios_overlands::pds::{BiomeFilter, Fp2, Placement, ScatterBounds};
-    let mut r = RoomRecord::default_for_did(TEST_DID);
+    let mut r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     // base_terrain is a Terrain root in the default record. Scattering
     // it would request duplicate heightfield colliders, which Avian
     // rejects - drop the placement instead of letting it through.
@@ -229,7 +229,7 @@ fn scatter_pointing_at_terrain_root_is_dropped() {
 #[test]
 fn grid_pointing_at_terrain_root_is_dropped() {
     use symbios_overlands::pds::{Placement, TransformData};
-    let mut r = RoomRecord::default_for_did(TEST_DID);
+    let mut r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     r.placements.push(Placement::Grid {
         generator_ref: "base_terrain".into(),
         transform: TransformData::default(),
@@ -255,7 +255,7 @@ fn grid_pointing_at_terrain_root_is_dropped() {
 #[test]
 fn scatter_pointing_at_water_root_is_dropped() {
     use symbios_overlands::pds::{BiomeFilter, Fp2, Placement, ScatterBounds, WaterSurface};
-    let mut r = RoomRecord::default_for_did(TEST_DID);
+    let mut r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     // Inject a Water-rooted generator (the strict positional rules
     // forbid this, but a hostile peer record could carry one). The
     // generator pass will overwrite it to a cuboid; the placement
@@ -295,7 +295,7 @@ fn scatter_pointing_at_water_root_is_dropped() {
 #[test]
 fn absolute_pointing_at_terrain_root_is_preserved() {
     use symbios_overlands::pds::Placement;
-    let mut r = RoomRecord::default_for_did(TEST_DID);
+    let mut r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     let before = r.placements.len();
     r.sanitize();
     // The default home-world record has exactly one Absolute pointing
@@ -860,7 +860,7 @@ fn primitive_torture_clamped() {
 
 #[test]
 fn generator_map_over_cap_is_trimmed() {
-    let mut r = RoomRecord::default_for_did(TEST_DID);
+    let mut r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     let template = r.generators.get("base_terrain").cloned().unwrap();
     for i in 0..(limits::MAX_GENERATORS * 2) {
         r.generators.insert(format!("extra_{i}"), template.clone());
@@ -875,7 +875,7 @@ fn generator_map_over_cap_is_trimmed() {
 
 #[test]
 fn default_landing_clamped_and_definanned() {
-    let mut r = RoomRecord::default_for_did(TEST_DID);
+    let mut r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     r.default_landing = Some(DefaultLanding {
         pos: Fp2([f32::NAN, 1.0e9]),
         y: Some(Fp(f32::NEG_INFINITY)),
@@ -939,9 +939,9 @@ fn inventory_stash_over_bound_is_trimmed_deterministically() {
     // hostile-PDS DoS backstop - over-cap stashes survive the load and
     // the Inventory UI owns the cap. The trim itself must stay
     // deterministic and lexicographic past the backstop.
-    let bound = symbios_overlands::config::state::MAX_INVENTORY_SANITIZE_ITEMS;
+    let bound = symbios_overlands::basis::bounds::MAX_INVENTORY_SANITIZE_ITEMS;
     let mut inv = InventoryRecord::default();
-    let template = match RoomRecord::default_for_did(TEST_DID)
+    let template = match symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID)
         .generators
         .get("base_terrain")
         .cloned()
@@ -975,7 +975,7 @@ fn inventory_stash_over_bound_is_trimmed_deterministically() {
 #[test]
 fn sanitize_is_idempotent_on_a_pathological_record() {
     use symbios_overlands::pds::{BiomeFilter, Fp2, Placement, ScatterBounds};
-    let mut r = RoomRecord::default_for_did(TEST_DID);
+    let mut r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     // Same rationale as `scatter_count_clamped_to_max`: target a
     // non-Terrain root so the Scatter survives the eligibility filter
     // and the pathological numeric fields actually get clamped.
@@ -1230,7 +1230,7 @@ fn room_generator_keys_are_cut_and_placements_follow() {
     let cap = limits::MAX_GENERATOR_NAME_CHARS;
     let long = "あ".repeat(cap + 5);
     let cut = "あ".repeat(cap);
-    let mut r = RoomRecord::default_for_did(TEST_DID);
+    let mut r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     r.generators.insert(long.clone(), Generator::default());
     r.placements.push(Placement::Absolute {
         generator_ref: long.clone(),
@@ -1266,7 +1266,7 @@ fn room_generator_keys_are_cut_and_placements_follow() {
 /// survives on every peer.
 #[test]
 fn room_generator_keys_lose_invisible_characters_deterministically() {
-    let mut r = RoomRecord::default_for_did(TEST_DID);
+    let mut r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     r.generators.insert("Tree".to_owned(), Generator::default());
     r.generators
         .insert("Tree\u{200B}".to_owned(), Generator::default());
@@ -1317,7 +1317,7 @@ fn turning() -> Option<symbios_overlands::pds::Spin> {
 /// other kind keeps its own, clamped.
 #[test]
 fn spin_comes_off_the_kinds_that_anchor_a_world_and_stays_on_the_rest() {
-    let mut r = RoomRecord::default_for_did(TEST_DID);
+    let mut r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     let root = r
         .generators
         .get_mut("base_terrain")
@@ -1380,7 +1380,7 @@ fn swelling() -> Option<symbios_overlands::pds::Swell> {
 /// and stay on every other.
 #[test]
 fn slide_and_swell_come_off_the_kinds_that_anchor_a_world_and_stay_on_the_rest() {
-    let mut r = RoomRecord::default_for_did(TEST_DID);
+    let mut r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     let root = r
         .generators
         .get_mut("base_terrain")
@@ -1460,7 +1460,7 @@ fn play_pieces_are_clamped_and_settle() {
         CollectibleParams, CollectibleToken, ZoneLook, ZoneParams, ZoneRole, ZoneShape,
         ZoneVehicles,
     };
-    let mut r = RoomRecord::default_for_did(TEST_DID);
+    let mut r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     r.generators.insert(
         "gate".into(),
         Generator::from_kind(GeneratorKind::Zone(ZoneParams {
@@ -1632,7 +1632,7 @@ fn a_game_is_held_to_its_bounds_and_settles() {
     while rules.len() < limits::MAX_RULES_PER_GAME + 5 {
         rules.push(rules[2].clone());
     }
-    let mut r = RoomRecord::default_for_did(TEST_DID);
+    let mut r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     r.generators.insert(
         "Tower".into(),
         Generator::from_kind(GeneratorKind::Rules(RulesParams {
@@ -1756,7 +1756,7 @@ fn a_sanitiser_rename_is_carried_into_rule_references() {
         ..Default::default()
     };
     let dirty = ("lamp\u{200B}", "plate\u{202E}", " door", "Tower\u{2066}");
-    let mut r = RoomRecord::default_for_did(TEST_DID);
+    let mut r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     for key in [dirty.0, dirty.1, dirty.2] {
         r.generators.insert(
             key.into(),

@@ -16,7 +16,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ProsperityTier, ThemeArchetype};
 
 use super::coats::Coat;
 use super::fx;

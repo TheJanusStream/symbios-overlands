@@ -27,7 +27,7 @@ use bevy::prelude::*;
 use geodata::berlin::FurnitureKind;
 
 use crate::catalogue::{CatalogueEntry, StructureRole};
-use crate::seeded_defaults::fnv1a_64;
+use crate::seeded::fnv1a_64;
 use crate::terrain::geo::street_level::CoreFurniture;
 use crate::terrain::lots::scale_e4;
 
@@ -186,7 +186,7 @@ pub(crate) fn plan(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::seeded_defaults::ThemeArchetype;
+    use crate::seeded::ThemeArchetype;
 
     #[test]
     fn a_prop_matches_a_kind_by_the_words_of_its_slug() {

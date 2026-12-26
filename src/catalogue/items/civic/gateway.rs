@@ -14,13 +14,13 @@
 
 use std::f32::consts::PI;
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::solarpunk::plants::{Garden, Plant};
 use crate::catalogue::items::util::{
     assemble, battered, boss, firm, footing, hoop, id_quat, limb, prim, quat_z, round_x, slab,
     thrown, tipped, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp3, Generator, GeneratorKind};
 
 use super::coats::Coat;

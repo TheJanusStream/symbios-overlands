@@ -39,7 +39,7 @@ pub mod wild;
 
 use bevy_symbios_audio::SequenceRecipe;
 
-use crate::seeded_defaults::scene::{BiomeArchetype, SceneCharacter};
+use crate::seeded::scene::{BiomeArchetype, SceneCharacter};
 use kit::{Score, When, between, pick, stream, whole};
 
 /// How long the air's loop may be (s): primes, so that it meets the other

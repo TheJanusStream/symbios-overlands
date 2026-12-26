@@ -15,7 +15,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, SitePreference, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{BUTTER, Coat};
 use super::garden::{ball, starburst, stood, tub};
@@ -68,7 +68,7 @@ impl CatalogueEntry for SuburbanWaterTower {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Suburban]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::SUB_BAND
     }
     fn footprint(&self) -> Footprint {

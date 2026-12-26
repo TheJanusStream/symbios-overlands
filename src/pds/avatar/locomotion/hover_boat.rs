@@ -31,24 +31,27 @@ pub struct HoverBoatParams {
 
 impl Default for HoverBoatParams {
     fn default() -> Self {
-        use crate::config::rover as cfg;
         Self {
-            chassis_half_extents: Fp3([cfg::CHASSIS_X, cfg::CHASSIS_Y, cfg::CHASSIS_Z]),
-            mass: Fp(cfg::MASS),
-            linear_damping: Fp(cfg::LINEAR_DAMPING),
-            angular_damping: Fp(cfg::ANGULAR_DAMPING),
-            suspension_rest_length: Fp(cfg::SUSPENSION_REST_LENGTH),
-            suspension_stiffness: Fp(cfg::SUSPENSION_STIFFNESS),
-            suspension_damping: Fp(cfg::SUSPENSION_DAMPING),
-            drive_force: Fp(cfg::DRIVE_FORCE),
-            turn_torque: Fp(cfg::TURN_TORQUE),
-            lateral_grip: Fp(cfg::LATERAL_GRIP),
-            jump_force: Fp(cfg::JUMP_FORCE),
-            uprighting_torque: Fp(cfg::UPRIGHTING_TORQUE),
-            water_rest_length: Fp(cfg::WATER_REST_LENGTH),
-            buoyancy_strength: Fp(cfg::BUOYANCY_STRENGTH),
-            buoyancy_damping: Fp(cfg::BUOYANCY_DAMPING),
-            buoyancy_max_depth: Fp(cfg::BUOYANCY_MAX_DEPTH),
+            chassis_half_extents: Fp3([
+                crate::basis::bodies::CHASSIS_X,
+                crate::basis::bodies::CHASSIS_Y,
+                crate::basis::bodies::CHASSIS_Z,
+            ]),
+            mass: Fp(crate::basis::bodies::MASS),
+            linear_damping: Fp(crate::basis::bodies::LINEAR_DAMPING),
+            angular_damping: Fp(crate::basis::bodies::ANGULAR_DAMPING),
+            suspension_rest_length: Fp(crate::basis::bodies::SUSPENSION_REST_LENGTH),
+            suspension_stiffness: Fp(crate::basis::bodies::SUSPENSION_STIFFNESS),
+            suspension_damping: Fp(crate::basis::bodies::SUSPENSION_DAMPING),
+            drive_force: Fp(crate::basis::bodies::DRIVE_FORCE),
+            turn_torque: Fp(crate::basis::bodies::TURN_TORQUE),
+            lateral_grip: Fp(crate::basis::bodies::LATERAL_GRIP),
+            jump_force: Fp(crate::basis::bodies::JUMP_FORCE),
+            uprighting_torque: Fp(crate::basis::bodies::UPRIGHTING_TORQUE),
+            water_rest_length: Fp(crate::basis::bodies::WATER_REST_LENGTH),
+            buoyancy_strength: Fp(crate::basis::bodies::BUOYANCY_STRENGTH),
+            buoyancy_damping: Fp(crate::basis::bodies::BUOYANCY_DAMPING),
+            buoyancy_max_depth: Fp(crate::basis::bodies::BUOYANCY_MAX_DEPTH),
         }
     }
 }

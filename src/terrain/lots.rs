@@ -63,13 +63,13 @@ use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::{RngCore, SeedableRng};
 
 use crate::catalogue::{CatalogueEntry, StructureRole, entries_for, entries_for_room};
-use crate::pds::generator::{Generator, LotSettings, Placement, RoadConfig};
+use crate::pds::RoomRecord;
+use crate::pds::generator::{LotSettings, Placement, RoadConfig};
 use crate::pds::sanitize::limits;
 use crate::pds::types::{FP_SCALE, Fp, Fp3, Fp4, TransformData};
-use crate::pds::{RoomRecord, material_finish, ruin};
-use crate::seeded_defaults::{
-    EscalationTier, ProsperityTier, SceneCharacter, ThemeArchetype, fnv1a_64,
-};
+use crate::seeded::sink::FOUNDATION_SINK_M;
+use crate::seeded::{EscalationTier, ProsperityTier, SceneCharacter, ThemeArchetype, fnv1a_64};
+use crate::seeded_defaults::room::grown::grow_generator;
 use crate::state::{CurrentRoomDid, LiveRoomRecord};
 use crate::water::bodies::RoomWater;
 
@@ -100,9 +100,6 @@ pub(crate) const FALLBACK_THEME: ThemeArchetype = ThemeArchetype::AncientClassic
 pub(crate) const MAX_LOT_BUILDINGS: usize = 256;
 /// Distinct sub-stream salt for the building-pick RNG.
 const LOT_STREAM_SALT: u64 = 0x10C5_B011_D196_5EED;
-/// Sink (m) below the terrain snap so foundations bite into slopes rather than
-/// leaving daylight under the downhill edge (matches the settlement deriver).
-pub(crate) const FOUNDATION_SINK_M: f32 = 0.35;
 /// The quarter-octave mantissas 2^(j/4), j = 0..3: every fit bucket is one
 /// of these times a power of two (#1553). A table rather than `exp2`, because
 /// the bucket is written INTO the record - the generator root's scale, the
@@ -485,70 +482,6 @@ pub(crate) fn pool_for(
         EscalationTier::from_unit(escalation),
     )
     .collect()
-}
-
-/// One shared road-layer generator: the catalogue entry built, its grammars
-/// reseeded, finished and ruined by the layer's prosperity and escalation -
-/// one derivation per entry, shared by all its instances - and drawn at
-/// `scale` by its root (#1553), about the ground point its placement stands
-/// it on, as the seeded settlements' members are. Every Shape node takes the
-/// entry's seed (#1514): it was stamped on the root only, and every grammar
-/// entry roots on a footing box, so the seed reached none of them.
-///
-/// A geodata region's street level grows its buildings with it too
-/// (#1588), so they are the lots' own.
-pub(crate) fn grow_generator(
-    entry: &dyn CatalogueEntry,
-    did: &str,
-    entry_seed: u64,
-    character: (f32, f32),
-    scale: f32,
-) -> Generator {
-    grow_built(entry, entry.build(did), entry_seed, character, scale)
-}
-
-/// [`grow_built`] for a building that stands flush in a row: a street
-/// building on a Berlin footprint (#1598). Its ruin sinks and weathers it
-/// as any other's, but leaves its size and its stance alone - a shrunken
-/// copy opens a gap at both its party walls, and its entry bounds its lean
-/// to nothing ([`CatalogueEntry::ruin_max_lean`]).
-pub(crate) fn grow_flush(
-    entry: &dyn CatalogueEntry,
-    built: Generator,
-    entry_seed: u64,
-    (prosperity, escalation): (f32, f32),
-    scale: f32,
-) -> Generator {
-    let mut tree = built.with_shape_seed(entry_seed);
-    material_finish::apply_socio_finish(&mut tree, prosperity, escalation);
-    let size = tree.transform.scale;
-    let parts = tree.children.len();
-    ruin::apply_ruin_bounded(&mut tree, escalation, entry_seed, entry.ruin_max_lean());
-    tree.transform.scale = size;
-    // Nor rubble, which a fought-over room scatters at the root: a street
-    // building's root is its footing's grammar at the ground (#1646), no
-    // longer a buried block that hid it, and the rubble would stand inside
-    // its ground storey. Its one part, its body, is never collapsed, so the
-    // rubble is what lies past it.
-    tree.children.truncate(parts);
-    crate::seeded_defaults::room::build::scale_about_ground(&mut tree, scale);
-    tree
-}
-
-/// [`grow_generator`] for `entry` as `built` rather than as it builds
-/// itself, reseeded, finished, ruined and scaled as every other.
-pub(crate) fn grow_built(
-    entry: &dyn CatalogueEntry,
-    built: Generator,
-    entry_seed: u64,
-    (prosperity, escalation): (f32, f32),
-    scale: f32,
-) -> Generator {
-    let mut tree = built.with_shape_seed(entry_seed);
-    material_finish::apply_socio_finish(&mut tree, prosperity, escalation);
-    ruin::apply_ruin_bounded(&mut tree, escalation, entry_seed, entry.ruin_max_lean());
-    crate::seeded_defaults::room::build::scale_about_ground(&mut tree, scale);
-    tree
 }
 
 /// The scene a network's district grows from (#1772): at layout revision 3
@@ -1455,6 +1388,7 @@ pub(super) fn maybe_populate_lots(
 mod tests {
     use super::*;
     use crate::pds::generator::GeneratorKind;
+    use crate::pds::{Generator, material_finish, ruin};
     use crate::urban::BuildingLot;
 
     fn lot(x: f32, z: f32, w: f32, d: f32) -> BuildingLot {
@@ -1671,7 +1605,7 @@ mod tests {
         // And it agrees with the strip, which is the thing it is
         // protecting: anything the predicate calls derived is exactly what
         // `strip_lot_buildings` removes.
-        let mut record = RoomRecord::default_for_did(&urban_did());
+        let mut record = crate::seeded_defaults::build_room_for_did(&urban_did());
         record.generators.clear();
         record.placements.clear();
         record.generators.insert(
@@ -1697,7 +1631,7 @@ mod tests {
     #[test]
     fn the_inject_report_names_the_cap_that_emptied_the_lots() {
         let did = urban_did();
-        let mut record = RoomRecord::default_for_did(&did);
+        let mut record = crate::seeded_defaults::build_room_for_did(&did);
         let free = 3;
         while record.placements.len() < limits::MAX_PLACEMENTS - free {
             record.placements.push(Placement::Absolute {
@@ -1740,7 +1674,7 @@ mod tests {
     #[test]
     fn inject_places_buildings_and_strip_removes_them() {
         let did = urban_did();
-        let mut record = RoomRecord::default_for_did(&did);
+        let mut record = crate::seeded_defaults::build_room_for_did(&did);
         let before_gens = record.generators.len();
         let lots: Vec<BuildingLot> = (0..20)
             .map(|i| lot(i as f32 * 8.0, 0.0, 12.0, 14.0))
@@ -1813,8 +1747,8 @@ mod tests {
         let did = urban_did();
         let lots: Vec<BuildingLot> = (0..400).map(|i| lot(i as f32, 0.0, 10.0, 10.0)).collect();
 
-        let mut a = RoomRecord::default_for_did(&did);
-        let mut b = RoomRecord::default_for_did(&did);
+        let mut a = crate::seeded_defaults::build_room_for_did(&did);
+        let mut b = crate::seeded_defaults::build_room_for_did(&did);
         let before = a.generators.len();
         let na = inject_lot_buildings(&mut a, &lots, &did, 7, &seed_prefix(7), &Default::default())
             .placed;
@@ -1831,7 +1765,7 @@ mod tests {
         );
         // Same DID + seed + lots ⇒ identical injected generators & placements.
         assert!(
-            !crate::state::records_differ(&a, &b),
+            !crate::pds::records_differ(&a, &b),
             "lot injection is non-deterministic"
         );
     }
@@ -2007,7 +1941,7 @@ mod tests {
         let lots: Vec<BuildingLot> = (0..60)
             .map(|i| lot(i as f32 * 100.0, 0.0, 0.6 + i as f32, 70.0))
             .collect();
-        let mut record = RoomRecord::default_for_did(&did);
+        let mut record = crate::seeded_defaults::build_room_for_did(&did);
         let prefix = seed_prefix(4242);
         let placed = inject_lot_buildings(&mut record, &lots, &did, 4242, &prefix, &settings);
         assert_eq!(placed.placed, lots.len());
@@ -2099,7 +2033,7 @@ mod tests {
                     .count()
             };
             let scene = SceneCharacter::even_for_did(&did);
-            let mut before = RoomRecord::default_for_did(&did);
+            let mut before = crate::seeded_defaults::build_room_for_did(&did);
             inject_lots(
                 &mut before,
                 &lots,
@@ -2114,7 +2048,7 @@ mod tests {
                 overflow(&before) > 0,
                 "the control (fit {fit}): revision 0 outgrows a small lot"
             );
-            let mut after = RoomRecord::default_for_did(&did);
+            let mut after = crate::seeded_defaults::build_room_for_did(&did);
             let report = inject_lots(
                 &mut after, &lots, &did, 4242, &prefix, &settings, true, &scene,
             );
@@ -2156,7 +2090,7 @@ mod tests {
         // A lot just wider than the entry's widest part above the ground,
         // measured from its geometry rather than from what it declares.
         let lot_for = |entry: &dyn CatalogueEntry| {
-            let widest = crate::render_tool::plan_reach(&entry.build(""), 0.05);
+            let widest = crate::faults::loose::plan_reach(&entry.build(""), 0.05);
             lot(0.0, 0.0, 2.0 * widest + 0.3, 70.0)
         };
         for slug in [
@@ -2178,7 +2112,7 @@ mod tests {
         let megatower = crate::catalogue::by_slug("neon_megatower").expect("the megatower");
         let lots = vec![lot_for(megatower)];
         let prefix = seed_prefix(4242);
-        let mut record = RoomRecord::default_for_did(&did);
+        let mut record = crate::seeded_defaults::build_room_for_did(&did);
         let scene = SceneCharacter::even_for_did(&did);
         let report = inject_lots(
             &mut record,
@@ -2268,7 +2202,7 @@ mod tests {
         let lots: Vec<BuildingLot> = (0..30)
             .map(|i| lot(i as f32 * 50.0, 0.0, 40.0, 40.0))
             .collect();
-        let mut record = RoomRecord::default_for_did(&did);
+        let mut record = crate::seeded_defaults::build_room_for_did(&did);
         let prefix = seed_prefix(7);
         let report = inject_lot_buildings(&mut record, &lots, &did, 7, &prefix, &settings);
         assert_eq!(report.placed, lots.len());
@@ -2324,7 +2258,7 @@ mod tests {
             .collect();
         assert_eq!(names.len(), 9, "one name per bucket: {names:?}");
 
-        let mut record = RoomRecord::default_for_did(&urban_did());
+        let mut record = crate::seeded_defaults::build_room_for_did(&urban_did());
         record.generators.clear();
         record.placements.clear();
         let fitted = lot_generator_name(&prefix, "hall", 7_071);
@@ -2412,7 +2346,7 @@ mod tests {
             };
             let (prosperity, escalation) = lot_character(&scene, &settings);
             let offers = |role| !pool_for(grows, role, prosperity, escalation).is_empty();
-            let mut record = RoomRecord::default_for_did(&did);
+            let mut record = crate::seeded_defaults::build_room_for_did(&did);
             let prefix = seed_prefix(99);
             inject_lot_buildings(&mut record, &lots, &did, 99, &prefix, &settings);
             let roles: Vec<StructureRole> = grown(&record, &lots, &prefix)
@@ -2463,7 +2397,7 @@ mod tests {
             .map(|i| lot(i as f32 * 60.0, 0.0, 12.0 + i as f32, 30.0))
             .collect();
         let grow = |tier_bias| {
-            let mut record = RoomRecord::default_for_did(&did);
+            let mut record = crate::seeded_defaults::build_room_for_did(&did);
             let settings = LotSettings {
                 tier_bias,
                 ..LotSettings::default()
@@ -2473,11 +2407,11 @@ mod tests {
         };
         let balanced = grow(LotTierBias::Balanced);
         assert!(
-            !crate::state::records_differ(&balanced, &grow(LotTierBias::Unknown)),
+            !crate::pds::records_differ(&balanced, &grow(LotTierBias::Unknown)),
             "an unknown mix must grow exactly the Balanced district"
         );
         assert!(
-            crate::state::records_differ(&balanced, &grow(LotTierBias::Downtown)),
+            crate::pds::records_differ(&balanced, &grow(LotTierBias::Downtown)),
             "control: Downtown is not Balanced"
         );
         let newer: LotSettings = serde_json::from_value(serde_json::json!({
@@ -2499,7 +2433,7 @@ mod tests {
     /// the critic of #1553).
     #[test]
     fn the_lot_overrides_replace_the_scene_in_the_pools_the_finish_and_the_ruin() {
-        use crate::seeded_defaults::{EscalationBand, ProsperityBand};
+        use crate::seeded::{EscalationBand, ProsperityBand};
         let did = did_where(|s| {
             s.escalation_tier() == EscalationTier::Conflict
                 && s.prosperity_tier() == ProsperityTier::Rich
@@ -2509,7 +2443,7 @@ mod tests {
             .map(|i| lot(i as f32 * 60.0, 0.0, 10.0 + i as f32 * 0.5, 30.0))
             .collect();
         let prefix = seed_prefix(11);
-        let room = RoomRecord::default_for_did(&did);
+        let room = crate::seeded_defaults::build_room_for_did(&did);
         let grow = |settings: &LotSettings| {
             let mut record = room.clone();
             inject_lot_buildings(&mut record, &lots, &did, 11, &prefix, settings);
@@ -2580,7 +2514,7 @@ mod tests {
         let lots: Vec<BuildingLot> = (0..40)
             .map(|i| lot(i as f32 * 60.0, 0.0, 10.0 + i as f32, 30.0))
             .collect();
-        let room = RoomRecord::default_for_did(&did);
+        let room = crate::seeded_defaults::build_room_for_did(&did);
         let grow = |settings: &LotSettings| {
             let mut record = room.clone();
             inject_lot_buildings(&mut record, &lots, &did, 13, &seed_prefix(13), settings);
@@ -2592,13 +2526,13 @@ mod tests {
             escalation: Some(Fp(scene.escalation)),
             ..LotSettings::default()
         });
-        assert!(!crate::state::records_differ(&own, &same));
+        assert!(!crate::pds::records_differ(&own, &same));
         let peaceful = grow(&LotSettings {
             escalation: Some(Fp(0.0)),
             ..LotSettings::default()
         });
         assert!(
-            crate::state::records_differ(&own, &peaceful),
+            crate::pds::records_differ(&own, &peaceful),
             "control: peace on a Tense room lifts its wear"
         );
     }
@@ -2608,7 +2542,7 @@ mod tests {
     /// barricades, nor wear them down.
     #[test]
     fn the_street_props_take_the_lot_overrides() {
-        use crate::seeded_defaults::EscalationBand;
+        use crate::seeded::EscalationBand;
         let did = did_where(|s| s.escalation_tier() == EscalationTier::Conflict);
         let scene = SceneCharacter::even_for_did(&did);
         let spots: Vec<crate::urban::FurnitureSpot> = (0..120)
@@ -2618,7 +2552,7 @@ mod tests {
             })
             .collect();
         let prefix = net_prefix(FURNITURE_PREFIX, 0, 3);
-        let room = RoomRecord::default_for_did(&did);
+        let room = crate::seeded_defaults::build_room_for_did(&did);
         let grow = |settings: &LotSettings| {
             let mut record = room.clone();
             inject_street_furniture(
@@ -2701,7 +2635,7 @@ mod tests {
     #[test]
     fn a_loaded_record_carrying_its_buildings_is_adopted_untouched() {
         let did = urban_did();
-        let mut record = RoomRecord::default_for_did(&did);
+        let mut record = crate::seeded_defaults::build_room_for_did(&did);
         let config = RoadConfig {
             seed: 77,
             ..RoadConfig::default()
@@ -2753,7 +2687,7 @@ mod tests {
                 .advance_by(std::time::Duration::from_secs(1));
         }
         assert!(
-            !crate::state::records_differ(&before, &app.world().resource::<LiveRoomRecord>().0),
+            !crate::pds::records_differ(&before, &app.world().resource::<LiveRoomRecord>().0),
             "a loaded record's saved buildings were replaced"
         );
         assert_eq!(
@@ -2947,7 +2881,7 @@ mod tests {
         }
         let mut compared = 0;
         for did in [calm, fought] {
-            let seeded = RoomRecord::default_for_did(&did);
+            let seeded = crate::seeded_defaults::build_room_for_did(&did);
             for &(theme, bias, (lo, hi)) in &cases {
                 let settings = LotSettings {
                     theme_override: theme.label().to_string(),
@@ -2978,7 +2912,7 @@ mod tests {
                     "{theme:?} {bias:?} {lo}-{hi}: the report moved"
                 );
                 assert!(
-                    !crate::state::records_differ(&new, &old),
+                    !crate::pds::records_differ(&new, &old),
                     "{theme:?} {bias:?} {lo}-{hi} in {did}: the default injection \
                      is not the one before the fit"
                 );
@@ -2995,7 +2929,7 @@ mod tests {
     /// each carrying one saved building of its own, its heightmap and that
     /// heightmap's source.
     fn saved_road_room(did: &str, terrain_seed: Option<u64>, configs: &[RoadConfig]) -> RoomRecord {
-        let mut record = RoomRecord::default_for_did(did);
+        let mut record = crate::seeded_defaults::build_room_for_did(did);
         let terrain = record
             .generators
             .values_mut()
@@ -3098,7 +3032,7 @@ mod tests {
         app.world_mut().resource_mut::<CurrentRoomDid>().0 = b.to_string();
         run_frames(&mut app, 4);
         assert!(
-            !crate::state::records_differ(&room_b, &app.world().resource::<LiveRoomRecord>().0),
+            !crate::pds::records_differ(&room_b, &app.world().resource::<LiveRoomRecord>().0),
             "the new room's saved district was regrown on the old room's ground"
         );
 
@@ -3111,7 +3045,7 @@ mod tests {
         app.world_mut().insert_resource(HeightMapSource(source));
         run_frames(&mut app, 4);
         assert!(
-            !crate::state::records_differ(&room_b, &app.world().resource::<LiveRoomRecord>().0),
+            !crate::pds::records_differ(&room_b, &app.world().resource::<LiveRoomRecord>().0),
             "the new room's saved district was regrown when its own ground arrived"
         );
         assert_eq!(
@@ -3151,7 +3085,7 @@ mod tests {
         let mut app = lot_app(room.clone(), did);
         run_frames(&mut app, 6);
         assert!(
-            !crate::state::records_differ(&room, &app.world().resource::<LiveRoomRecord>().0),
+            !crate::pds::records_differ(&room, &app.world().resource::<LiveRoomRecord>().0),
             "a sibling that grows nothing made the load regrow the saved district"
         );
         assert_eq!(
@@ -3189,7 +3123,7 @@ mod tests {
                 theme_override: theme.label().to_string(),
                 ..LotSettings::default()
             };
-            let mut record = RoomRecord::default_for_did(&did);
+            let mut record = crate::seeded_defaults::build_room_for_did(&did);
             let prefix = seed_prefix(77);
             inject_lot_buildings(&mut record, &lots, &did, 77, &prefix, &settings);
             for (key, generator) in &record.generators {
@@ -3229,7 +3163,7 @@ mod tests {
             prosperity: Some(Fp(0.05)),
             ..LotSettings::default()
         };
-        let mut record = RoomRecord::default_for_did(&did);
+        let mut record = crate::seeded_defaults::build_room_for_did(&did);
         let prefix = seed_prefix(19);
         let report = inject_lot_buildings(&mut record, &lots, &did, 19, &prefix, &poor);
         assert!(report.placed > 0);
@@ -3277,7 +3211,7 @@ mod tests {
         let lots: Vec<BuildingLot> = (0..68)
             .map(|i| lot(i as f32 * 50.0, 0.0, 10.0 + i as f32 * 0.5, 30.0))
             .collect();
-        let mut record = RoomRecord::default_for_did(&did);
+        let mut record = crate::seeded_defaults::build_room_for_did(&did);
         let prefix = seed_prefix(3);
         inject_lot_buildings(&mut record, &lots, &did, 3, &prefix, &settings);
         let landmarks = grown(&record, &lots, &prefix)
@@ -3306,7 +3240,7 @@ mod tests {
             seed: crate::urban::test_support::PILOT_ROAD_SEED,
             ..RoadConfig::default()
         };
-        let mut record = RoomRecord::default_for_did(did);
+        let mut record = crate::seeded_defaults::build_room_for_did(did);
         let terrain = record
             .generators
             .values_mut()
@@ -3324,7 +3258,7 @@ mod tests {
             0,
             "a carried one is not"
         );
-        assert!(!crate::state::records_differ(&grown, &record));
+        assert!(!crate::pds::records_differ(&grown, &record));
     }
 
     /// #1555: a district with a core ranks its lots nearest-first, so the
@@ -3352,7 +3286,7 @@ mod tests {
                 focus,
                 ..LotSettings::default()
             };
-            let mut record = RoomRecord::default_for_did(&did);
+            let mut record = crate::seeded_defaults::build_room_for_did(&did);
             let prefix = seed_prefix(5);
             inject_lot_buildings(&mut record, &lots, &did, 5, &prefix, &settings);
             let mut by_x: Vec<(f32, StructureRole)> = grown(&record, &lots, &prefix)
@@ -3400,7 +3334,7 @@ mod tests {
     /// A seeded room with the given networks under its terrain and nothing
     /// grown yet.
     fn road_room(did: &str, configs: &[RoadConfig]) -> RoomRecord {
-        let mut record = RoomRecord::default_for_did(did);
+        let mut record = crate::seeded_defaults::build_room_for_did(did);
         let terrain = record
             .generators
             .values_mut()
@@ -3434,7 +3368,7 @@ mod tests {
         );
         run_frames(&mut app, 6);
         let after = &app.world().resource::<LiveRoomRecord>().0;
-        !crate::state::records_differ(saved, after)
+        !crate::pds::records_differ(saved, after)
             && app
                 .world()
                 .resource::<super::super::RoadPanelStats>()
@@ -3571,7 +3505,7 @@ mod tests {
         app.world_mut().insert_resource(HeightMapSource(source));
         run_frames(&mut app, 4);
         assert!(
-            !crate::state::records_differ(&saved, &app.world().resource::<LiveRoomRecord>().0),
+            !crate::pds::records_differ(&saved, &app.world().resource::<LiveRoomRecord>().0),
             "the same room's own ground, brought back, regrew its district"
         );
         // A regrow of a deterministic district puts back the same bytes, so
@@ -3686,7 +3620,7 @@ mod tests {
             "a recolour stripped the saved district and grew it again"
         );
         assert!(
-            !crate::state::records_differ(&edited, &app.world().resource::<LiveRoomRecord>().0),
+            !crate::pds::records_differ(&edited, &app.world().resource::<LiveRoomRecord>().0),
             "the recoloured record's buildings were replaced"
         );
     }
@@ -3729,7 +3663,7 @@ mod tests {
             "a hill tore the saved district down"
         );
         assert!(
-            !crate::state::records_differ(&edited, &app.world().resource::<LiveRoomRecord>().0),
+            !crate::pds::records_differ(&edited, &app.world().resource::<LiveRoomRecord>().0),
             "the buildings are the saved ones"
         );
     }
@@ -3782,10 +3716,7 @@ mod tests {
             lose(&mut app, lost);
             run_frames(&mut app, 6);
             assert!(
-                !crate::state::records_differ(
-                    &unsaved,
-                    &app.world().resource::<LiveRoomRecord>().0
-                ),
+                !crate::pds::records_differ(&unsaved, &app.world().resource::<LiveRoomRecord>().0),
                 "{lost:?}: a district was grown on the stand-in ground"
             );
             berlin_lands(&mut app);
@@ -3838,14 +3769,14 @@ mod tests {
             lose(&mut app, lost);
             run_frames(&mut app, 6);
             assert!(
-                !crate::state::records_differ(&saved, live(&app)) && !stats(&app).waiting,
+                !crate::pds::records_differ(&saved, live(&app)) && !stats(&app).waiting,
                 "{lost:?}: the saved district was not adopted on the stand-in ground"
             );
             widen_the_streets(&mut app);
             let edited = live(&app).clone();
             run_frames(&mut app, 6);
             assert!(
-                !crate::state::records_differ(&edited, live(&app)) && stats(&app).waiting,
+                !crate::pds::records_differ(&edited, live(&app)) && stats(&app).waiting,
                 "{lost:?}: the edited district did not wait for Berlin's ground"
             );
             berlin_lands(&mut app);
@@ -3907,7 +3838,7 @@ mod tests {
         app.world_mut().insert_resource(HeightMapSource(source));
         run_frames(&mut app, 4);
         assert!(
-            !crate::state::records_differ(&edited, live(&app)) && stats(&app).waiting,
+            !crate::pds::records_differ(&edited, live(&app)) && stats(&app).waiting,
             "the district was touched on the stand-in"
         );
         berlin_lands(&mut app);
@@ -3948,7 +3879,7 @@ mod tests {
         berlin_lands(&mut app);
         run_frames(&mut app, 6);
         assert!(
-            !crate::state::records_differ(&saved, live(&app)) && stats(&app).last_replaced == 0,
+            !crate::pds::records_differ(&saved, live(&app)) && stats(&app).last_replaced == 0,
             "the saved district did not come through an edit undone on the stand-in"
         );
     }

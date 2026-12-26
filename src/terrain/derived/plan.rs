@@ -21,7 +21,7 @@ pub(crate) enum Grow {
     /// its `variant`th seed
     /// ([`super::streets::variant_seed`]); then as [`Self::Built`], but
     /// ruined in place: it stands flush in a row
-    /// ([`crate::terrain::lots::grow_flush`]).
+    /// ([`crate::seeded_defaults::room::grown::grow_flush`]).
     Street {
         fit: crate::catalogue::items::street::StreetFit,
         variant: u8,
@@ -145,7 +145,7 @@ pub(crate) fn grow_plant(
         }
         let budget = crate::seeded_defaults::room::build::TREE_ENTITY_BUDGET;
         while *iterations > 2
-            && crate::world_builder::lsystem::lsystem_entity_estimate(
+            && crate::growing::lsystem_entity_estimate(
                 source_code,
                 finalization_code,
                 *iterations,
@@ -179,8 +179,13 @@ mod tests {
         let spec = entry.street().expect("a street building");
         let built = spec.generator();
         for seed in 0..8u64 {
-            let tree =
-                crate::terrain::lots::grow_flush(entry, built.clone(), seed, (0.5, 0.95), 1.0);
+            let tree = crate::seeded_defaults::room::grown::grow_flush(
+                entry,
+                built.clone(),
+                seed,
+                (0.5, 0.95),
+                1.0,
+            );
             assert_eq!(tree.transform.scale, built.transform.scale, "seed {seed}");
             assert_eq!(
                 tree.transform.rotation, built.transform.rotation,
@@ -228,7 +233,7 @@ mod tests {
             panic!("an L-system");
         };
         assert_ne!(plain_materials, materials, "the pine re-skins it");
-        let entities = crate::world_builder::lsystem::lsystem_entity_estimate(
+        let entities = crate::growing::lsystem_entity_estimate(
             source_code,
             finalization_code,
             *iterations,

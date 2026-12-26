@@ -10,7 +10,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{BLUE, CREAM, Coat, Hue, RED, YELLOW};
 use super::figures::{AT_REST, Mark, RAISED, mermaid, parrot, scroll};

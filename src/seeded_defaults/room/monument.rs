@@ -37,7 +37,7 @@ const MIN_LATERAL: f32 = 5.0;
 /// ([`gateway_entry`](super::gateway::gateway_entry)), from a stream of
 /// its own.
 pub fn monument_entry(
-    theme: crate::seeded_defaults::ThemeArchetype,
+    theme: crate::seeded::ThemeArchetype,
     seed: Option<u64>,
 ) -> Option<&'static dyn crate::catalogue::CatalogueEntry> {
     super::gateway::draw_from_pool(&monument_pool(theme), seed, MONUMENT_POOL_SALT)
@@ -49,7 +49,7 @@ const MONUMENT_POOL_SALT: u64 = 0x1783_3070_1783_3070;
 /// first, else the cross-theme `civic_monument`, then those of kindred
 /// themes that read right in it ([`kindred_monuments`]).
 pub fn monument_pool(
-    theme: crate::seeded_defaults::ThemeArchetype,
+    theme: crate::seeded::ThemeArchetype,
 ) -> Vec<&'static dyn crate::catalogue::CatalogueEntry> {
     let own = crate::catalogue::entries_for(theme, crate::catalogue::StructureRole::Monument)
         .next()
@@ -80,10 +80,8 @@ pub fn monument_pool(
 /// industrial park and the steampunk works, the trophy at the sports
 /// ground, and the living frame where things grow (Solarpunk, Alien
 /// Organic).
-pub(super) fn kindred_monuments(
-    theme: crate::seeded_defaults::ThemeArchetype,
-) -> &'static [&'static str] {
-    use crate::seeded_defaults::ThemeArchetype::*;
+pub(super) fn kindred_monuments(theme: crate::seeded::ThemeArchetype) -> &'static [&'static str] {
+    use crate::seeded::ThemeArchetype::*;
     match theme {
         AncientClassical | ModernCity => &["civic_monument"],
         CivicCampus => &["civic_monument", "modern_city_monument"],
@@ -206,9 +204,9 @@ pub fn gate_side(room_seed: u64) -> bool {
 /// with no authority to ask. A bit from the high half, because the low bits of
 /// FNV-1a barely move between DIDs sharing a `did:plc:` prefix.
 ///
-/// [`fnv1a_64`]: crate::seeded_defaults::hash::fnv1a_64
+/// [`fnv1a_64`]: crate::seeded::hash::fnv1a_64
 fn side_bit(did: &str) -> bool {
-    bit(crate::seeded_defaults::hash::fnv1a_64(did))
+    bit(crate::seeded::hash::fnv1a_64(did))
 }
 
 fn bit(seed: u64) -> bool {

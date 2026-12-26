@@ -23,7 +23,7 @@
 use crate::catalogue::{CatalogueEntry, StructureRole};
 use crate::pds::Generator;
 
-use super::measure;
+use crate::measure;
 
 /// Drop a plinth is sized to cover, as a fraction of the footprint
 /// radius. **Measured, not assumed**: `render --settlement-drop 12`

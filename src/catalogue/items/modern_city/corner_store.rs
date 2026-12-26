@@ -19,7 +19,7 @@ use crate::catalogue::items::util::{
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::generator::FaceKey;
 use crate::pds::{Generator, SovereignMaterialSettings};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::{BRICK_RED, LAMP_WARM, brick, concrete, enamel, steel};
 
@@ -151,7 +151,7 @@ impl CatalogueEntry for CornerStore {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::ModernCity]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::CITY_POOR
     }
     fn footprint(&self) -> Footprint {

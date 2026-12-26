@@ -44,23 +44,21 @@
 //! each drawing a rebuild of the sky light's maps.
 //!
 //! Somebody who meets nobody - a guest, or the first look at a land nobody
-//! has saved - starts in good light instead ([`visit`], #2075); whoever can
+//! has saved - starts in good light instead (`visit_light`, #2075); whoever can
 //! meet others sees the common hour.
 //!
-//! [`EXTINCTION`]: crate::config::lighting::time_of_day::EXTINCTION
-//! [`DIMMING`]: crate::config::lighting::time_of_day::DIMMING
-//! [`TWILIGHT`]: crate::config::lighting::time_of_day::TWILIGHT
-//! [`HOUR_STEP`]: crate::config::lighting::time_of_day::HOUR_STEP
-//! [`MOON_SHARE`]: crate::config::lighting::time_of_day::MOON_SHARE
+//! [`EXTINCTION`]: crate::basis::hours::EXTINCTION
+//! [`DIMMING`]: crate::basis::hours::DIMMING
+//! [`TWILIGHT`]: crate::basis::hours::TWILIGHT
+//! [`HOUR_STEP`]: crate::basis::hours::HOUR_STEP
+//! [`MOON_SHARE`]: crate::basis::hours::MOON_SHARE
 
 use std::f32::consts::TAU;
 
 use bevy::prelude::*;
 
-use crate::config::lighting::time_of_day as cfg;
+use crate::basis::hours as cfg;
 use crate::pds::{Environment, Fp, Fp3, Fp4, TimeOfDay};
-
-pub mod visit;
 
 /// The hour (0 to 24) room time `time` stands at `unix_secs` seconds after
 /// 1970 began, UTC: its own hour if it stands still, and if its day turns,
@@ -105,7 +103,7 @@ const NOON_ALTITUDE_DEG: (f32, f32) = (1.0, 89.9);
 /// The direction toward the room's noon sun: its `sun_position`, raised or
 /// lowered into [`NOON_ALTITUDE_DEG`]. A sun straight overhead has no
 /// bearing of its own and is taken to stand in the south.
-fn noon_toward(env: &Environment) -> Vec3 {
+pub(crate) fn noon_toward(env: &Environment) -> Vec3 {
     let toward = Vec3::from_array(env.sun_position.0).normalize_or(Vec3::Y);
     let across = Vec3::new(toward.x, 0.0, toward.z).normalize_or(Vec3::Z);
     let altitude = toward.y.clamp(-1.0, 1.0).asin().clamp(

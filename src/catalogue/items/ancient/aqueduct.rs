@@ -23,7 +23,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::figures::{Goddess, Holds};
@@ -71,7 +71,7 @@ impl CatalogueEntry for Aqueduct {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AncientClassical]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::ANCIENT_BAND
     }
     fn site(&self) -> crate::catalogue::SitePreference {
@@ -748,7 +748,7 @@ mod tests {
     /// The run is 36 to 44 m long and 12 to 16 m tall, along X.
     #[test]
     fn it_spans_a_valley() {
-        let solids = crate::catalogue::items::measure::solids(&Aqueduct.build(""));
+        let solids = crate::measure::solids(&Aqueduct.build(""));
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
         for s in &solids {
             for i in 0..3 {

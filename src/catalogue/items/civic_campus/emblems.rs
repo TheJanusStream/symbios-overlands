@@ -8,11 +8,11 @@
 
 use std::f32::consts::PI;
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     blade, boss, cone, cushion, cut_round, disc, id_quat, jitter, limb, planted, plus, prim,
     quat_mul, quat_x, quat_z, slab, thrown, tipped, turns,
 };
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
 
 use super::coats::Coat;

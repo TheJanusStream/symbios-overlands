@@ -213,7 +213,7 @@ pub(super) fn draw_uv_transform_rows(
 /// peer reads it back ([`crate::pds::read_back`]), on the wire's 1/10 000
 /// grid, which is all a save, a peer or the undo ring ever sees of it.
 ///
-/// Not [`crate::state::records_differ`], which compares the written bytes:
+/// Not [`crate::pds::records_differ`], which compares the written bytes:
 /// a texture mirror leaves a field out while it equals its default in
 /// memory, so a colour a float's last bits off its default is written out
 /// in full - as the default's own integers, which read back as the default.

@@ -16,7 +16,7 @@
 //! [`street_town`](super::street_town).
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_town::{materials, town_rules};
 

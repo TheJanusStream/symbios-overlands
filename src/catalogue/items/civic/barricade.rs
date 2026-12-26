@@ -13,7 +13,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::{EscalationBand, EscalationTier, ThemeArchetype};
+use crate::seeded::{EscalationBand, EscalationTier, ThemeArchetype};
 
 use super::coats::{Coat, Wood};
 use super::craft::{held, lashing, tin, tin_earth};

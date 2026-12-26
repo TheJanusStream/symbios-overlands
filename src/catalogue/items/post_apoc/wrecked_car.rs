@@ -12,7 +12,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::bodies::{BODY, Bonnet, CABIN, Saloon, TYRE, WHEEL};
 use super::coats::{BONE, CORAL, Coat, Hue, SUN};
@@ -39,7 +39,7 @@ impl CatalogueEntry for WreckedCar {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::PostApoc]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::POSTAPOC_BAND
     }
     fn footprint(&self) -> Footprint {

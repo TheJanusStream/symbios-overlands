@@ -10,16 +10,16 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     assemble, bind, boss, carried, cut_round, drum, firm, footing, glow, hoop, id_quat, lathe,
     limb, plus, prim_scaled, quat_mul, quat_x, quat_y, quat_z, round, slab, steady, strut, thrown,
     tipped, turning, turns, upright, with_cut, with_face, wobbling, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
 use crate::pds::generator::FaceKey;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{CORAL, CREAM, Coat, Glass, LAMPLIGHT, TURQUOISE};
 use super::fx;
@@ -63,7 +63,7 @@ impl CatalogueEntry for TidalStation {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Solarpunk]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::SOLAR_BAND
     }
     /// It works the tide, so it stands where the land meets the water.
@@ -931,7 +931,7 @@ mod tests {
     #[test]
     fn the_stalk_stands_tall_over_the_water() {
         let built = TidalStation.build("");
-        let top = crate::catalogue::items::measure::solids(&built)
+        let top = crate::measure::solids(&built)
             .iter()
             .map(|s| s.bounds.max.y)
             .fold(0.0_f32, f32::max);

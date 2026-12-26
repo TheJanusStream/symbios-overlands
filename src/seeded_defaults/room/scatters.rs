@@ -8,7 +8,7 @@
 //! lush valleys), with its iteration count optionally bumped by ±1 so
 //! two scatters of the same species read as different ages.
 //!
-//! The wiring layer ([`RoomRecord::default_for_did`](crate::pds::RoomRecord::default_for_did)) reads
+//! The wiring layer ([`crate::seeded_defaults::build_room_for_did`]) reads
 //! these specs to build one named generator per scatter (so the
 //! species and `iterations_delta` actually affect what gets compiled)
 //! and emits a matching `Placement::Scatter` referencing each
@@ -18,7 +18,7 @@ use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
 use crate::pds::{Fp, Fp2, ScatterNaturalness};
-use crate::seeded_defaults::scene::{BiomeArchetype, SceneCharacter, range_f32, unit_f32};
+use crate::seeded::scene::{BiomeArchetype, SceneCharacter, range_f32, unit_f32};
 
 /// Sub-stream salt for the scatter deriver, distinct from palette /
 /// terrain / textures / atmosphere so a future scatter-knob change
@@ -577,14 +577,14 @@ mod tests {
     }
 
     /// Diagnostic-only: enumerate candidate DIDs the local user might be
-    /// authenticated as and dump the biome + scatter count `default_for_did`
+    /// authenticated as and dump the biome + scatter count `build_room_for_did`
     /// would produce for each. Run with
     /// `cargo test --lib seeded_defaults::room::scatters::tests::dump_local_did_scatters -- --nocapture`.
     /// Not an assertion test - exists so we can verify wiring deterministically
     /// when a freshly-seeded room "appears" empty of trees.
     #[test]
     fn dump_local_did_scatters() {
-        use crate::seeded_defaults::hash::fnv1a_64;
+        use crate::seeded::hash::fnv1a_64;
         let candidates = [
             "",
             "did:plc:thejanusstream",

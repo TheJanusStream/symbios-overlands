@@ -283,7 +283,6 @@ fn met(mesh: &Mesh, at: &Affine3A, ray: Ray3d) -> Option<Vec3> {
 mod tests {
     use super::super::far_world::tests::{built, game};
     use super::*;
-    use crate::pds::RoomRecord;
     use std::time::Duration;
 
     const ROOF: Vec3 = Vec3::new(9.0, 0.3, 14.0);
@@ -396,7 +395,7 @@ mod tests {
     #[test]
     fn the_sun_of_the_view_is_dimmed() {
         let mut game = game();
-        let record = RoomRecord::default_for_did("did:plc:seenthroughaaaaaaaaaaaaa");
+        let record = crate::seeded_defaults::build_room_for_did("did:plc:seenthroughaaaaaaaaaaaaa");
         let (mut far, mut mirror) = built(&mut game, record);
         let lux = |world: &mut World| {
             let mut suns = world.query_filtered::<&DirectionalLight, With<Elsewhere>>();

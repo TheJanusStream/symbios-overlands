@@ -113,11 +113,11 @@ pub(super) enum Subject {
         seeds: Vec<u64>,
         item: Box<Generator>,
         socket: symbios_avatar::Socket,
-        /// The entry's [`WearFit`](crate::catalogue::WearFit) declaration
+        /// The entry's [`WearFit`](crate::pds::avatar::WearFit) declaration
         /// (#1089), stamped onto the built record exactly as the in-game
         /// Wear button stamps it - so the sheet shows the fitted sizes the
         /// game would.
-        fit: Option<crate::catalogue::WearFit>,
+        fit: Option<crate::pds::avatar::WearFit>,
     },
     /// `--rigged` (#1482): a rigged body read from a file, built and dressed
     /// as the game builds and dresses it, and stood in the studio. Four
@@ -3037,7 +3037,7 @@ mod tests {
             .expect("the feeder runs headless");
 
         let got = world.get::<bevy::light::CascadeShadowConfig>(sun).unwrap();
-        let want = cascades(reach(190.0, crate::config::camera::fog::VISIBILITY));
+        let want = cascades(reach(190.0, crate::basis::fog::VISIBILITY));
         assert_eq!(got.bounds.len(), want.bounds.len());
         for (g, w) in got.bounds.iter().zip(&want.bounds) {
             assert!(

@@ -21,11 +21,12 @@
 use bevy::prelude::*;
 use bevy_symbios_multiuser::prelude::{Broadcast, SendTo};
 use symbios_overlands::pds::SaveOutcome;
+use symbios_overlands::pds::records_differ;
 use symbios_overlands::pds::{AvatarRecord, InventoryRecord, RoomRecord};
 use symbios_overlands::protocol::OverlandsMessage;
 use symbios_overlands::state::{
     LiveAvatarRecord, LiveInventoryRecord, LiveRoomRecord, PublishFeedback, StoredAvatarRecord,
-    StoredInventoryRecord, StoredRoomRecord, records_differ,
+    StoredInventoryRecord, StoredRoomRecord,
 };
 
 /// A minimal app with the schedulers, task pools and clock the poll systems
@@ -87,7 +88,7 @@ fn a_room_edit_made_during_a_save_stays_dirty() {
     app.add_systems(Update, symbios_overlands::ui::room::poll_publish_tasks);
     app.init_resource::<PublishFeedback<RoomRecord>>();
 
-    let published = RoomRecord::default_for_did("did:plc:snapshot-room");
+    let published = symbios_overlands::seeded_defaults::build_room_for_did("did:plc:snapshot-room");
     // The edit the owner makes while the save is in flight: a new trait
     // entry, which `records_differ` sees through the serde model.
     let mut edited = published.clone();
@@ -97,9 +98,9 @@ fn a_room_edit_made_during_a_save_stays_dirty() {
     assert!(records_differ(&edited, &published), "the edit is real");
 
     app.insert_resource(LiveRoomRecord(edited.clone()));
-    app.insert_resource(StoredRoomRecord(RoomRecord::default_for_did(
-        "did:plc:stale",
-    )));
+    app.insert_resource(StoredRoomRecord(
+        symbios_overlands::seeded_defaults::build_room_for_did("did:plc:stale"),
+    ));
 
     app.world_mut()
         .spawn(symbios_overlands::ui::room::PublishRoomTask {
@@ -259,7 +260,7 @@ fn an_avatar_edit_made_during_a_save_stays_dirty() {
     );
     app.init_resource::<PublishFeedback<AvatarRecord>>();
 
-    let published = AvatarRecord::default_for_did("did:plc:snapshot-avatar");
+    let published = symbios_overlands::vehicles::avatar_for_did("did:plc:snapshot-avatar");
     // The edit made mid-flight: a different seeded gait, which the derived
     // dirty check sees through the serde model like any other change.
     let mut edited = published.clone();
@@ -267,9 +268,9 @@ fn an_avatar_edit_made_during_a_save_stays_dirty() {
     assert!(records_differ(&edited, &published), "the edit is real");
 
     app.insert_resource(LiveAvatarRecord(edited.clone()));
-    app.insert_resource(StoredAvatarRecord(AvatarRecord::default_for_did(
-        "did:plc:stale",
-    )));
+    app.insert_resource(StoredAvatarRecord(
+        symbios_overlands::vehicles::avatar_for_did("did:plc:stale"),
+    ));
 
     app.world_mut()
         .spawn(symbios_overlands::ui::avatar::PublishAvatarTask {
@@ -323,9 +324,9 @@ fn saving_a_rigged_body_tells_the_room_its_records_moved() {
 
     let published = AvatarRecord::wearing("3jzfcijpj2z2a");
     app.insert_resource(LiveAvatarRecord(published.clone()));
-    app.insert_resource(StoredAvatarRecord(AvatarRecord::default_for_did(
-        "did:plc:stale",
-    )));
+    app.insert_resource(StoredAvatarRecord(
+        symbios_overlands::vehicles::avatar_for_did("did:plc:stale"),
+    ));
 
     app.world_mut()
         .spawn(symbios_overlands::ui::avatar::PublishAvatarTask {
@@ -362,14 +363,15 @@ fn the_reset_path_pins_the_same_way() {
     app.add_systems(Update, symbios_overlands::ui::room::poll_publish_tasks);
     app.init_resource::<PublishFeedback<RoomRecord>>();
 
-    let published = RoomRecord::default_for_did("did:plc:snapshot-reset");
+    let published =
+        symbios_overlands::seeded_defaults::build_room_for_did("did:plc:snapshot-reset");
     let mut edited = published.clone();
     edited.traits.insert("mid-flight".into(), vec!["x".into()]);
 
     app.insert_resource(LiveRoomRecord(edited.clone()));
-    app.insert_resource(StoredRoomRecord(RoomRecord::default_for_did(
-        "did:plc:stale",
-    )));
+    app.insert_resource(StoredRoomRecord(
+        symbios_overlands::seeded_defaults::build_room_for_did("did:plc:stale"),
+    ));
 
     app.world_mut()
         .spawn(symbios_overlands::ui::room::ResetRoomTask {
@@ -427,7 +429,8 @@ fn a_recovery_marker_outlives_a_failed_write_and_retires_on_a_landed_one() {
             cause: symbios_overlands::state::RecoveryCause::Decode,
             reason: "decode error".into(),
         });
-        let published = RoomRecord::default_for_did("did:plc:recovery-room");
+        let published =
+            symbios_overlands::seeded_defaults::build_room_for_did("did:plc:recovery-room");
         app.insert_resource(LiveRoomRecord(published.clone()));
         app.insert_resource(StoredRoomRecord(published.clone()));
         app.world_mut()
@@ -462,7 +465,8 @@ fn a_recovery_marker_outlives_a_failed_write_and_retires_on_a_landed_one() {
             cause: symbios_overlands::state::RecoveryCause::Decode,
             reason: "decode error".into(),
         });
-        let published = RoomRecord::default_for_did("did:plc:recovery-room");
+        let published =
+            symbios_overlands::seeded_defaults::build_room_for_did("did:plc:recovery-room");
         app.insert_resource(StoredRoomRecord(published.clone()));
         app.world_mut()
             .spawn(symbios_overlands::ui::room::PublishRoomTask {
@@ -498,7 +502,7 @@ fn a_recovery_marker_outlives_a_failed_write_and_retires_on_a_landed_one() {
         app.insert_resource(AvatarRecordRecovery {
             reason: "timed out".into(),
         });
-        let published = AvatarRecord::default_for_did("did:plc:recovery-avatar");
+        let published = symbios_overlands::vehicles::avatar_for_did("did:plc:recovery-avatar");
         app.insert_resource(StoredAvatarRecord(published.clone()));
         app.world_mut()
             .spawn(symbios_overlands::ui::avatar::PublishAvatarTask {
@@ -583,7 +587,9 @@ fn a_running_reset_counts_as_a_publish_in_flight() {
             did: "did:plc:reset-in-flight".into(),
             spawned_at: 0.0,
             record_bytes: Some(1),
-            published: RoomRecord::default_for_did("did:plc:reset-in-flight"),
+            published: symbios_overlands::seeded_defaults::build_room_for_did(
+                "did:plc:reset-in-flight",
+            ),
         });
     app.update();
     let (travel, logout) = guard_probe(&app);
@@ -677,8 +683,9 @@ fn a_save_that_lands_after_the_room_changed_does_not_pin_stored() {
     app.add_systems(Update, symbios_overlands::ui::room::poll_publish_tasks);
     app.init_resource::<PublishFeedback<RoomRecord>>();
 
-    let previous_room = RoomRecord::default_for_did("did:plc:previous-room");
-    let destination = RoomRecord::default_for_did("did:plc:destination");
+    let previous_room =
+        symbios_overlands::seeded_defaults::build_room_for_did("did:plc:previous-room");
+    let destination = symbios_overlands::seeded_defaults::build_room_for_did("did:plc:destination");
     app.insert_resource(CurrentRoomDid("did:plc:destination".into()));
     app.insert_resource(StoredRoomRecord(destination.clone()));
 
@@ -721,7 +728,7 @@ fn a_save_held_back_over_another_sessions_copy_asks_and_pins_nothing() {
     app.add_systems(Update, symbios_overlands::ui::room::poll_publish_tasks);
     app.init_resource::<PublishFeedback<RoomRecord>>();
     let did = "did:plc:held-back";
-    let stored = RoomRecord::default_for_did(did);
+    let stored = symbios_overlands::seeded_defaults::build_room_for_did(did);
     let mut live = stored.clone();
     live.generators.remove("base_terrain");
     let mut theirs = stored.clone();

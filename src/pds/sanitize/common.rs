@@ -96,7 +96,7 @@ pub(crate) fn sanitize_unit_quat(q: [f32; 4]) -> [f32; 4] {
 
 /// Clamp the [`TortureParams`] attached to every primitive. Values drive the
 /// CPU-side vertex mutation pass in
-/// `world_builder::prim::apply_vertex_torture`; out-of-range inputs produce
+/// `mesher::apply_vertex_torture`; out-of-range inputs produce
 /// degenerate meshes (NaN vertex positions, zero-volume colliders) so we
 /// clamp them on ingest rather than in the spawn loop. Per-axis taper and the
 /// S-bend reuse the scalar taper / bend magnitude bounds.

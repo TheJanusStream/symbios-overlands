@@ -700,7 +700,7 @@ mod tests {
 
     /// The default airplane, worn by the airship stand-in.
     fn airplane() -> (AvatarRecord, Wing) {
-        let mut record = AvatarRecord::default_for_did("did:plc:agentofflineair222222222");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:agentofflineair222222222");
         let params = AirplaneParams::default();
         let wing = Wing::of(&params);
         record.locomotion = LocomotionConfig::Airplane(Box::new(params));
@@ -814,7 +814,7 @@ mod tests {
     /// her pilot's speeds read off her stall.
     #[test]
     fn a_seeded_airplane_takes_off_and_lands_on_her_point() {
-        use crate::seeded_defaults::{AirplaneType, ChassisFamily};
+        use crate::seeded::{AirplaneType, ChassisFamily};
         for t in AirplaneType::ALL {
             let seed = (0u64..2000)
                 .find(|&s| {
@@ -822,7 +822,7 @@ mod tests {
                         && AirplaneType::for_seed(s) == t
                 })
                 .expect("some seed is each airplane type");
-            let record = AvatarRecord::default_for_seed(seed);
+            let record = crate::vehicles::avatar_for_seed(seed);
             let LocomotionConfig::Airplane(params) = &record.locomotion else {
                 panic!("seed {seed}: an airplane flies the Airplane preset");
             };

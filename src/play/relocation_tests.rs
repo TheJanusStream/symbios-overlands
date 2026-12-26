@@ -21,7 +21,7 @@ const DT: f32 = (1.0 / BENCH_HZ) as f32;
 const MARGIN_M: f32 = RELOCATION_RESIDUAL_M / 3.0;
 
 fn wearing(locomotion: LocomotionConfig) -> AvatarRecord {
-    let mut record = AvatarRecord::default_for_did("did:plc:relocation-bench");
+    let mut record = crate::vehicles::avatar_for_did("did:plc:relocation-bench");
     record.locomotion = locomotion;
     record
 }

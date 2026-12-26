@@ -53,7 +53,7 @@
 
 use bevy::math::Vec3;
 
-use super::scatter::SETTLEMENT_PROP;
+use crate::seeded::names::SETTLEMENT_PROP;
 use crate::seeded_defaults::room::settlement::MEMBER_SINK;
 
 /// The ground a snapped anchor's walks read: the heights, the room's water,
@@ -171,7 +171,7 @@ pub fn snap_footing(placement: &crate::pds::Placement) -> Option<Footing> {
 /// a seeded hamlet's house of `variant` stands on the highest ground within
 /// its reach, its lot and the steps before it, as a settlement's member
 /// stands on its own (#1797) - the ground the scatters keep off round it
-/// ([`super::scatter::house_reach`] of its [`super::scatter::hamlet_lot`]),
+/// ([`crate::seeded_defaults::room::hamlet::house_reach`] of its [`crate::seeded_defaults::room::hamlet::hamlet_lot`]),
 /// at its copy's size. None for every other set's copy, which stands on the
 /// ground under its middle.
 pub(crate) fn copy_footing(
@@ -179,10 +179,23 @@ pub(crate) fn copy_footing(
     variant: Option<&crate::pds::InstanceVariant>,
     copy: &crate::pds::InstanceCopy,
 ) -> Option<Footing> {
-    (generator_ref == super::scatter::HAMLET).then(|| {
-        let (frontage, depth) = super::scatter::hamlet_lot(variant);
-        Footing::building(super::scatter::house_reach(frontage, depth) * copy.scale())
+    (generator_ref == crate::seeded::names::HAMLET).then(|| {
+        let (frontage, depth) = crate::seeded_defaults::room::hamlet::hamlet_lot(variant);
+        Footing::building(
+            crate::seeded_defaults::room::hamlet::house_reach(frontage, depth) * copy.scale(),
+        )
     })
+}
+
+/// The reach of [`copy_footing`]'s ground (m), as a copy taken out of its set
+/// is told it ([`crate::pds::instances::detach_copy`]): a seeded hamlet's
+/// house, detached, is a member.
+pub(crate) fn detached_reach(
+    generator_ref: &str,
+    variant: &crate::pds::InstanceVariant,
+    copy: &crate::pds::InstanceCopy,
+) -> Option<f32> {
+    copy_footing(generator_ref, Some(variant), copy).map(Footing::radius)
 }
 
 /// [`snap_footing`] from the loose fields, for callers that hold a
@@ -388,8 +401,8 @@ pub(crate) fn place_stands(
     clearance: f32,
     tracks: &[crate::pds::SovereignTrack],
 ) -> PlaceStand {
-    use super::scatter::{JETTY, MAST, PAD, TYRES, WINDSOCK};
     use crate::catalogue::items::crafts::jetty::{HEAD, SEEDED_LENGTH};
+    use crate::seeded::names::{JETTY, MAST, PAD, TYRES, WINDSOCK};
     let record = Vec3::from_array(transform.translation.0);
     match generator_ref {
         JETTY if !snap => {
@@ -647,6 +660,55 @@ pub(crate) fn wet_ramp() -> crate::terrain::FinishedHeightMap {
 mod tests {
     use super::*;
 
+    /// #1797: a seeded hamlet's house detaches as a member stands - kept
+    /// off the water, on the highest ground within its reach - as its copy
+    /// stood; any other set's copy avoids nothing.
+    #[test]
+    fn a_hamlets_detached_house_stands_as_a_member() {
+        use crate::pds::Placement;
+        use crate::pds::instances::detach_copy;
+        use crate::pds::{Fp, GrammarParams, InstanceCopy, InstanceSolid, InstanceVariant};
+        let hamlet = crate::seeded::names::HAMLET;
+        let lot = InstanceVariant {
+            seed: Some(9),
+            params: GrammarParams(std::collections::BTreeMap::from([
+                ("Depth".to_string(), Fp(6.0)),
+                ("Frontage".to_string(), Fp(8.0)),
+            ])),
+        };
+        let stands = |generator_ref: &str| {
+            let mut record = crate::seeded_defaults::build_room_for_did("");
+            record.generators.clear();
+            record.placements.clear();
+            record.traits.clear();
+            record.generators.insert(
+                generator_ref.into(),
+                crate::pds::Generator::default_cuboid(),
+            );
+            record.placements.push(Placement::Instances {
+                generator_ref: generator_ref.into(),
+                transform: Default::default(),
+                snap_to_terrain: true,
+                solid: InstanceSolid::Shell,
+                variants: vec![lot.clone()],
+                copies: vec![InstanceCopy::at(4.0, 1.0, 90.0)],
+                line: None,
+            });
+            detach_copy(&mut record, 0, 0, detached_reach).expect("detached");
+            match &record.placements[1] {
+                Placement::Absolute {
+                    avoid_water,
+                    avoid_water_clearance,
+                    ..
+                } => (*avoid_water, avoid_water_clearance.0),
+                _ => panic!("an absolute placement"),
+            }
+        };
+        let reach = crate::seeded_defaults::room::hamlet::house_reach(8.0, 6.0);
+        assert_eq!(stands(hamlet), (true, reach));
+        assert_eq!(stands("post"), (false, 0.0));
+    }
+
     /// #1782: a seeded jetty meets the shore the ground draws along its own
     /// axis - from inland out to it, or back from the water to it - its
     /// anchor SHORE_SET_BACK inland of the water's edge; and stays where it
@@ -699,8 +761,8 @@ mod tests {
     /// that is painted - and any other placement stands as it always did.
     #[test]
     fn a_place_for_a_craft_stands_where_the_ground_takes_it() {
-        use super::super::scatter::{JETTY, PAD, WINDSOCK};
         use crate::pds::{Fp3, Fp4, TransformData};
+        use crate::seeded::names::{JETTY, PAD, WINDSOCK};
         let placed = |x: f32, z: f32, yaw: f32| TransformData {
             translation: Fp3([x, 0.6, z]),
             rotation: Fp4([0.0, (yaw * 0.5).sin(), 0.0, (yaw * 0.5).cos()]),

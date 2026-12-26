@@ -5,7 +5,7 @@
 use crate::catalogue::items::util::{bind, drum, firm, id_quat, nest, planted, quat_x, slab, worn};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::coats::Coat;
 use super::signs::Pen;

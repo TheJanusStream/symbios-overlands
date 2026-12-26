@@ -4,9 +4,9 @@
 use super::*;
 use crate::catalogue::CatalogueEntry;
 use crate::catalogue::items::family_monuments::trophy::TrophyMonument;
-use crate::catalogue::items::measure;
 use crate::catalogue::items::overhaul::{RedrawnSet, redrawn_set_tests};
 use crate::catalogue::items::util::has_emissive;
+use crate::measure;
 use crate::pds::GeneratorKind;
 
 const SET: RedrawnSet = RedrawnSet {

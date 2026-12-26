@@ -469,7 +469,7 @@ fn start(world: &mut World, course: &str) -> Result<Value, String> {
     }
     let clearance = world
         .get_resource::<crate::state::LiveAvatarRecord>()
-        .map_or(crate::config::rover::SPAWN_HEIGHT_OFFSET, |live| {
+        .map_or(crate::basis::bodies::SPAWN_HEIGHT_OFFSET, |live| {
             crate::player::set_down_height(&live.0.locomotion)
         });
     let deck = deck_at(world, spot.at);

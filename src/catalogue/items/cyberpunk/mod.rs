@@ -64,7 +64,7 @@ mod tests;
 mod towers;
 mod tubes;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Who the market's neon pieces are for: a settlement that is at least modest.
 pub(super) const CYBER_BAND: ProsperityBand =

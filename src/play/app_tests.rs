@@ -226,7 +226,7 @@ fn a_car_at_a_foot_start_is_refused() {
 #[test]
 fn a_winged_body_runs_air_courses_not_foot_ones() {
     let winged = || {
-        let mut record = crate::pds::AvatarRecord::default_for_seed(1);
+        let mut record = crate::vehicles::avatar_for_seed(1);
         let on_foot = crate::pds::HumanoidParams {
             flight: Some(crate::pds::FlightParams::default()),
             ..Default::default()

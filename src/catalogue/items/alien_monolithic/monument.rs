@@ -10,14 +10,14 @@
 //! See [`civic::monument`](crate::catalogue::items::civic::monument) for the
 //! rules this family shares.
 
-use crate::catalogue::items::fx::light::{Lamp, lit_at};
 use crate::catalogue::items::util::{
     attach, bind, cuboid_tapered, footing, glow, id_quat, limb, nest, pfp_panel, prim, quat_mul,
     quat_y, quat_z, solid, wedge,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit_at};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::GLYPH_CYAN;
 use super::cuts::{Ink, cut_block, inks, mirror, plate, satin, seam, star};

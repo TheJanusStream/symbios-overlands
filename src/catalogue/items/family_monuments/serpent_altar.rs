@@ -10,7 +10,6 @@
 
 use std::f32::consts::TAU;
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::mesoamerican::coats::{Coat, maize};
 use crate::catalogue::items::mesoamerican::figures::{Crest, JAR, Jar, cob};
 use crate::catalogue::items::mesoamerican::masonry::{blaze, brazier};
@@ -20,8 +19,9 @@ use crate::catalogue::items::util::{
     worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 /// The likeness: its side, and its middle.
 const PANEL: f32 = 1.6;

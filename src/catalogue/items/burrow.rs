@@ -23,13 +23,13 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use bevy::math::{Vec2, Vec3};
 
-use super::fx::light::{Lamp, lit_at};
 use super::util::{
     assemble, blob_capsule, blob_ellipsoid, blob_group, boss, carved, cuboid_tapered, cushion,
     cut_round, finish, firm, glow, id_quat, jitter, limb, prim, quat_mul, quat_x, quat_y, quat_z,
     textured, tipped, turns, up_along, with_cut,
 };
 use crate::catalogue::{CatalogueEntry, Footprint};
+use crate::making::light::{Lamp, lit_at};
 use crate::pds::generator::BlobElement;
 use crate::pds::{
     Fp, Fp3, Fp64, Generator, GeneratorKind, PropMeshType, SovereignBarkConfig,
@@ -853,7 +853,7 @@ mod tests {
                 continue;
             }
             solids += 1;
-            let points = crate::world_builder::primitive_points(&part.node.kind);
+            let points = crate::mesher::primitive_points(&part.node.kind);
             let corners: Vec<Vec3> = points
                 .iter()
                 .map(|&p| part.world.transform_point(p))

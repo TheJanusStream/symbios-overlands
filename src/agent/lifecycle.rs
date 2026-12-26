@@ -3,9 +3,11 @@
 
 use std::process::ExitCode;
 
+use crate::config;
+
 use super::admin::Admin;
 use super::cli::{DaemonArgs, LoginArgs, RunArgs};
-use super::{config, daemon, find_session, launch, login, print_json, session_file};
+use super::{daemon, find_session, launch, login, print_json, session_file};
 
 pub(super) fn run_login(args: LoginArgs) -> Result<(), String> {
     let store = session_file::SessionStore::platform().map_err(|e| e.to_string())?;

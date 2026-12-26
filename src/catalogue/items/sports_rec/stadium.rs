@@ -13,14 +13,14 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, bind, bind_walls, cylinder_tapered, drum, firm, footing, footing_disc, id_quat, limb,
     nest, prim, quat_mul, quat_x, quat_y, slab, strut, torus, with_cut, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::{Fp, Generator, GeneratorKind, SovereignMaterialSettings, SovereignTextureConfig};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::bands::{Wave, cords, swell};
 use super::cloth::{Canopy, Tent, cable, cusp, hung, mast};
@@ -47,7 +47,7 @@ impl CatalogueEntry for Stadium {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::SportsRec]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::SPORTS_BAND
     }
     fn footprint(&self) -> Footprint {

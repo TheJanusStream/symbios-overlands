@@ -11,7 +11,6 @@
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-use crate::config::rover as cfg;
 use crate::pds::{
     AirplaneParams, CarParams, HelicopterParams, HoverBoatParams, HumanoidParams, LocomotionConfig,
 };
@@ -192,7 +191,7 @@ const SET_DOWN_CLEARANCE_M: f32 = 0.1;
 /// where a spawn, a recovery, a requested move or an arrival puts its
 /// origin.
 ///
-/// The spawn's metre ([`cfg::SPAWN_HEIGHT_OFFSET`]) - unless the body is
+/// The spawn's metre ([`crate::basis::bodies::SPAWN_HEIGHT_OFFSET`]) - unless the body is
 /// taller than that, when it is its own half-height and a hand's breadth:
 /// an airship published between #1612 and #1657 has a box reaching its
 /// slung gondola, up to 1.34 m below its origin, and set down a metre up its
@@ -209,7 +208,7 @@ pub(crate) fn set_down_height(locomotion: &LocomotionConfig) -> f32 {
         LocomotionConfig::Airplane(p) => p.gear_height.0,
         _ => 0.0,
     };
-    cfg::SPAWN_HEIGHT_OFFSET.max(reach + gear + SET_DOWN_CLEARANCE_M)
+    crate::basis::bodies::SPAWN_HEIGHT_OFFSET.max(reach + gear + SET_DOWN_CLEARANCE_M)
 }
 
 /// Whether `locomotion`'s body lies along its capsule - a beast on foot
@@ -428,7 +427,7 @@ impl PresetComponents for HumanoidParams {
             },
             mass: self.mass.0,
             linear_damping: self.linear_damping.0,
-            angular_damping: cfg::ANGULAR_DAMPING,
+            angular_damping: crate::basis::bodies::ANGULAR_DAMPING,
             center_of_mass: None,
             steps_own_damping: false,
             locks: Some(locks),
@@ -814,13 +813,13 @@ mod tests {
     use crate::pds::Fp;
     use crate::pds::avatar::AvatarRecord;
     use crate::player::sim::{DriveBench, FlightBench};
-    use crate::seeded_defaults::{ChassisFamily, SkiffType};
+    use crate::seeded::{ChassisFamily, SkiffType};
     use crate::state::{LiveAvatarRecord, LocalPlayer};
     use bevy::ecs::system::RunSystemOnce;
 
     /// A record wearing `locomotion`.
     fn wearing(locomotion: LocomotionConfig) -> AvatarRecord {
-        let mut record = AvatarRecord::default_for_did("did:plc:chassis-sync");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:chassis-sync");
         record.locomotion = locomotion;
         record
     }
@@ -1078,7 +1077,7 @@ mod tests {
             assert_eq!(shape.half_height(), p.capsule_radius.0);
             assert_eq!(
                 set_down_height(&record.locomotion),
-                cfg::SPAWN_HEIGHT_OFFSET
+                crate::basis::bodies::SPAWN_HEIGHT_OFFSET
             );
         }
     }
@@ -1109,7 +1108,7 @@ mod tests {
         assert_eq!(set_down_rotation(&beast.locomotion, level_turn), level_turn);
         for other in [
             LocomotionConfig::Humanoid(Box::default()),
-            AvatarRecord::default_for_seed(0).locomotion,
+            crate::vehicles::avatar_for_seed(0).locomotion,
         ] {
             assert_eq!(set_down_rotation(&other, picked), picked, "{other:?}");
         }
@@ -1140,7 +1139,7 @@ mod tests {
             };
             let radius = (engine.height * 0.11).clamp(0.18, 0.34);
             let length = (engine.height - 2.0 * radius).max(0.4);
-            let record = AvatarRecord::default_for_seed(seed);
+            let record = crate::vehicles::avatar_for_seed(seed);
             let LocomotionConfig::Humanoid(p) = &record.locomotion else {
                 panic!("seed {seed}: a person on foot");
             };
@@ -1154,7 +1153,7 @@ mod tests {
                     },
                     mass: 80.0,
                     linear_damping: 0.3,
-                    angular_damping: cfg::ANGULAR_DAMPING,
+                    angular_damping: crate::basis::bodies::ANGULAR_DAMPING,
                     center_of_mass: None,
                     steps_own_damping: false,
                     locks: Some(Locks::Upright),
@@ -1171,7 +1170,10 @@ mod tests {
     fn an_airplane_is_set_down_on_her_gear() {
         let mut p = AirplaneParams::default();
         let fresh = LocomotionConfig::Airplane(Box::new(p.clone()));
-        assert_eq!(set_down_height(&fresh), cfg::SPAWN_HEIGHT_OFFSET);
+        assert_eq!(
+            set_down_height(&fresh),
+            crate::basis::bodies::SPAWN_HEIGHT_OFFSET
+        );
         p.gear_height = Fp(2.0);
         let tall = LocomotionConfig::Airplane(Box::new(p.clone()));
         let wheels = set_down_height(&tall) - p.chassis_half_extents.0[1] - 2.0;
@@ -1195,14 +1197,15 @@ mod tests {
     fn every_seeded_body_is_set_down_clear_of_the_ground() {
         let mut raised = 0;
         for seed in 0u64..400 {
-            let record = AvatarRecord::default_for_seed(seed);
+            let record = crate::vehicles::avatar_for_seed(seed);
             let height = set_down_height(&record.locomotion);
             let reach = chassis_spec(&record.locomotion)
                 .expect("a seeded body has a chassis")
                 .shape
                 .half_height();
             assert!(
-                height >= reach + SET_DOWN_CLEARANCE_M - 1e-6 && height >= cfg::SPAWN_HEIGHT_OFFSET,
+                height >= reach + SET_DOWN_CLEARANCE_M - 1e-6
+                    && height >= crate::basis::bodies::SPAWN_HEIGHT_OFFSET,
                 "seed {seed}: set down {height} m up, reaching {reach} m below its origin"
             );
             match ChassisFamily::for_seed(seed) {
@@ -1211,7 +1214,11 @@ mod tests {
                 // clearance is under the stock metre, so she sets down from
                 // the stock height too.
                 ChassisFamily::Boat | ChassisFamily::Skiff | ChassisFamily::Helicopter => {
-                    assert_eq!(height, cfg::SPAWN_HEIGHT_OFFSET, "seed {seed}");
+                    assert_eq!(
+                        height,
+                        crate::basis::bodies::SPAWN_HEIGHT_OFFSET,
+                        "seed {seed}"
+                    );
                 }
                 // The Zeppelin, the blimp, the sky galleon and the hybrid
                 // reach less than the metre leaves and set down from it. A
@@ -1221,14 +1228,19 @@ mod tests {
                 // down 1.24 to 1.38 m, 1.15 to 1.21 (the floater's box holds
                 // her pulse's sink, #1944) and up to 1.08 under 400.
                 ChassisFamily::Airship => {
-                    let t = crate::seeded_defaults::AirshipType::for_seed(seed);
-                    use crate::seeded_defaults::AirshipType::*;
+                    let t = crate::seeded::AirshipType::for_seed(seed);
+                    use crate::seeded::AirshipType::*;
                     match t {
                         HotAirBalloon | Floater | SteamDirigible => {
-                            raised += usize::from(height > cfg::SPAWN_HEIGHT_OFFSET);
+                            raised +=
+                                usize::from(height > crate::basis::bodies::SPAWN_HEIGHT_OFFSET);
                         }
                         Zeppelin | Blimp | SkyGalleon | Hybrid => {
-                            assert_eq!(height, cfg::SPAWN_HEIGHT_OFFSET, "seed {seed}: a {t:?}");
+                            assert_eq!(
+                                height,
+                                crate::basis::bodies::SPAWN_HEIGHT_OFFSET,
+                                "seed {seed}: a {t:?}"
+                            );
                         }
                     }
                 }
@@ -1238,7 +1250,7 @@ mod tests {
                 | ChassisFamily::Beast
                 | ChassisFamily::Winged
                 | ChassisFamily::Airplane => {
-                    raised += usize::from(height > cfg::SPAWN_HEIGHT_OFFSET);
+                    raised += usize::from(height > crate::basis::bodies::SPAWN_HEIGHT_OFFSET);
                 }
             }
         }
@@ -1299,7 +1311,7 @@ mod tests {
                 ChassisFamily::for_seed(s) == ChassisFamily::Skiff && SkiffType::for_seed(s) == t
             })
             .expect("every type is reachable under 600");
-        AvatarRecord::default_for_seed(seed)
+        crate::vehicles::avatar_for_seed(seed)
     }
 
     /// The bug #1610 was filed for: a skiff re-rolled into another in place
@@ -1327,7 +1339,7 @@ mod tests {
                 .world_mut()
                 .insert_resource(LiveAvatarRecord(now.clone()));
             bench.run(4.0);
-            let want = crate::pds::avatar::default_visuals::ground_ride_height(&now.locomotion)
+            let want = crate::vehicles::ground_ride_height(&now.locomotion)
                 .expect("a skiff settles on a suspension");
             let off = bench.position().y - want;
             assert!(
@@ -1360,7 +1372,7 @@ mod tests {
     fn an_airship_re_rolled_in_place_holds_its_height() {
         let mut ships: Vec<(f32, AvatarRecord)> = (0u64..600)
             .filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Airship)
-            .map(AvatarRecord::default_for_seed)
+            .map(crate::vehicles::avatar_for_seed)
             .filter_map(|r| match &r.locomotion {
                 LocomotionConfig::Helicopter(p) => Some((p.mass.0, r.clone())),
                 _ => None,
@@ -1420,7 +1432,7 @@ mod tests {
     fn a_re_rolled_chassis_holds_the_mass_avian_gives_it() {
         let mut ships: Vec<(f32, AvatarRecord)> = (0u64..600)
             .filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Airship)
-            .map(AvatarRecord::default_for_seed)
+            .map(crate::vehicles::avatar_for_seed)
             .filter_map(|r| match &r.locomotion {
                 LocomotionConfig::Helicopter(p) => Some((p.mass.0, r.clone())),
                 _ => None,
@@ -1467,7 +1479,7 @@ mod tests {
     fn a_person_re_rolled_in_place_stands_where_a_rebuilt_one_does() {
         let mut people: Vec<(f32, AvatarRecord)> = (0u64..600)
             .filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Humanoid)
-            .map(AvatarRecord::default_for_seed)
+            .map(crate::vehicles::avatar_for_seed)
             .filter_map(|r| match &r.locomotion {
                 LocomotionConfig::Humanoid(p) => Some((p.total_height(), r.clone())),
                 _ => None,

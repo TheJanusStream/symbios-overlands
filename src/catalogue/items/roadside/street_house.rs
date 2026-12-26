@@ -12,7 +12,7 @@
 //! - **The back** wears another of the three sorts, over the stripes.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_strip::{ROUND, SOLID, materials, strip_rules};
 

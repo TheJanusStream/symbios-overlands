@@ -183,7 +183,7 @@ fn walk<'a>(
     under: Affine3A,
     out: &mut Vec<Within<'a>>,
 ) {
-    if out.len() == MOST_HALVES || !crate::play::roster::spawns(&node.kind, path.is_empty()) {
+    if out.len() == MOST_HALVES || !crate::pds::generator::spawns(&node.kind, path.is_empty()) {
         return;
     }
     let here = under * bevy::prelude::Transform::from(&node.transform).compute_affine();
@@ -384,7 +384,7 @@ mod tests {
         let mut inside = portal("", half("cellar", ""));
         inside.transform.translation = Fp3([0.0, 0.0, -2.0]);
         house.children.push(inside);
-        let mut record = RoomRecord::default();
+        let mut record = crate::pds::room::small_room::small_room();
         record.generators.insert("house".into(), house);
         let quarter = std::f32::consts::FRAC_1_SQRT_2;
         record.placements = vec![
@@ -405,7 +405,7 @@ mod tests {
     /// stays small enough to look through.
     #[test]
     fn no_more_halves_count_than_one_can_look_through() {
-        let mut record = RoomRecord::default();
+        let mut record = crate::pds::room::small_room::small_room();
         record
             .generators
             .insert("door".into(), portal("", half("cellar", "")));

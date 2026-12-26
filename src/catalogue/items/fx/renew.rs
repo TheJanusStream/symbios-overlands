@@ -20,15 +20,16 @@
 //! smoke that stood in them: today's brings its own. The light and the voice
 //! they carried stay, as their owner set them, but for a wood fire's light,
 //! which was the deep red of its coals and becomes firelight
-//! ([`super::light::firelight`]).
+//! ([`crate::making::light::firelight`]).
 
 use std::sync::LazyLock;
 
 use bevy::math::Vec3;
 
 use super::fire::{Blaze, Fire};
-use super::light::{FIRELIGHT, FLAMELIGHT, firelight};
-use crate::catalogue::items::{measure, play};
+use crate::catalogue::items::play;
+use crate::making::light::{FIRELIGHT, FLAMELIGHT, firelight};
+use crate::measure;
 use crate::pds::{
     Fp3, Generator, GeneratorKind, LightFlicker, LightSource, ParticleBlendMode, ParticleParams,
     RoomRecord, SovereignAudioConfig, SovereignTextureConfig,
@@ -342,11 +343,11 @@ fn relight_coals(children: &mut [Generator], fire: &Generator) {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Emitter;
     use super::*;
     use crate::catalogue::ENTRIES;
-    use crate::catalogue::items::fx::light::{Lamp, lit};
     use crate::catalogue::items::util::{assemble, boss, glow, limb};
+    use crate::making::Emitter;
+    use crate::making::light::{Lamp, lit};
     use crate::pds::{
         EmitterShape, Fp, Fp4, SovereignFlameConfig, SovereignPuffConfig, SovereignSparkConfig,
     };

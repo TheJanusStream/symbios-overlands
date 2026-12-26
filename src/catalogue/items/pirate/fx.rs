@@ -20,7 +20,8 @@ use bevy_symbios_audio::{
 };
 
 use crate::catalogue::items::fx::fire::as_smoke;
-use crate::catalogue::items::fx::{Emitter, node, patch};
+use crate::catalogue::items::fx::{node, patch};
+use crate::making::Emitter;
 use crate::pds::{
     EmitterShape, Fp, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig, SovereignPuffConfig,
     SovereignTextureConfig,

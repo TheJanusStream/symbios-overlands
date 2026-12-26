@@ -67,7 +67,7 @@ pub enum AssetFetchError {
     /// An image whose declared frame is past the decode caps - refused
     /// before the full-frame allocation, so the numbers are the header's.
     ImageTooBig { width: u32, height: u32 },
-    /// The per-request bound in [`config::http::run_or`] elapsed first.
+    /// The per-request bound in [`crate::basis::http::run_or`] elapsed first.
     /// Web only: on native the client's own builder timeout produces a
     /// transport error instead.
     TimedOut,
@@ -123,7 +123,7 @@ impl AssetFetchError {
                 super::blob_fetch::MAX_IMAGE_AXIS,
                 super::blob_fetch::MAX_IMAGE_AXIS
             ),
-            Self::TimedOut => config::http::timed_out("the fetch") + ".",
+            Self::TimedOut => crate::basis::http::timed_out("the fetch") + ".",
         }
     }
 

@@ -11,7 +11,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{BONE, CORAL, Coat, Hue, SUN, TURQUOISE};
 use super::garden::{flowers, grass};
@@ -35,7 +35,7 @@ impl CatalogueEntry for AshPit {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::PostApoc]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::POSTAPOC_POOR
     }
     fn footprint(&self) -> Footprint {

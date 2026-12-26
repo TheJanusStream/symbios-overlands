@@ -10,7 +10,7 @@
 //! - **The slabs run through**: the back is the same row from behind.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_blackglass::{blackglass_rules, materials};
 

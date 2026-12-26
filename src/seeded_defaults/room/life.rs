@@ -4,7 +4,7 @@
 //! Most catalogue buildings with a hearth carry its smoke already; a grammar
 //! house draws its chimney from its rules, so where it stands is only known
 //! once they are drawn. [`light_the_hearths`] draws them as the house's
-//! placement will (`catalogue::items::measure::chimney_tops`) and lights
+//! placement will (`measure::chimney_tops`) and lights
 //! smoke over most of its chimneys and stacks - in a calm world only, whose
 //! buildings stand whole (a ruin's chimney is fallen, or cold).
 //!
@@ -44,11 +44,11 @@ pub const GULL_HEIGHT: f32 = 16.0;
 /// drawn from the seed. Each smoke is a child of the member's root, in its
 /// frame.
 pub fn light_the_hearths(member: &mut Generator, grammar_seed: u64) {
-    let tops = crate::catalogue::items::measure::chimney_tops(member, grammar_seed);
+    let tops = crate::measure::chimney_tops(member, grammar_seed);
     if tops.is_empty() {
         return;
     }
-    let to_local = crate::catalogue::items::measure::transform_of(&member.transform)
+    let to_local = crate::measure::transform_of(&member.transform)
         .compute_affine()
         .inverse();
     let mut rng = ChaCha8Rng::seed_from_u64(grammar_seed ^ HEARTH_STREAM_SALT);
@@ -123,7 +123,7 @@ fn open_water(probe: &TerrainProbe, hub: [f32; 2]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::measure::{chimney_tops, transform_of};
+    use crate::measure::{chimney_tops, transform_of};
     use crate::pds::GeneratorKind;
 
     /// A grammar house smokes from over its chimney's top, the smoke a child

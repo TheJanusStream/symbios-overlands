@@ -8,7 +8,8 @@
 use crate::catalogue::items::util::{
     cuboid_tapered, id_quat, nest, prim, prim_scaled, quat_z, solid, sphere,
 };
-use crate::catalogue::{CatalogueEntry, Footprint, StructureRole, WearFit};
+use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::pds::avatar::WearFit;
 use crate::pds::{Fp, Fp3, Generator, SovereignMaterialSettings};
 
 /// The authored span between the ears, in worn metres - the declared measure,

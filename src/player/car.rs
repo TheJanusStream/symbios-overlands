@@ -1108,7 +1108,7 @@ mod air_model {
 
     /// A record wearing the default car.
     fn default_car() -> AvatarRecord {
-        let mut record = AvatarRecord::default_for_did("did:plc:air-model-bench");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:air-model-bench");
         record.locomotion = LocomotionConfig::Car(Box::default());
         record
     }
@@ -1116,7 +1116,7 @@ mod air_model {
     /// The seeded Cyclecar of did:plc:lr2ocunor73lfqpwtgvt274o, through the
     /// game's own seeding - the skiff the brief of #1524 was written against.
     fn seeded_cyclecar() -> AvatarRecord {
-        AvatarRecord::default_for_did("did:plc:lr2ocunor73lfqpwtgvt274o")
+        crate::vehicles::avatar_for_did("did:plc:lr2ocunor73lfqpwtgvt274o")
     }
 
     fn car_params(record: &AvatarRecord) -> &CarParams {
@@ -1616,11 +1616,11 @@ mod air_model {
     /// it in under a second whatever the record said.
     #[test]
     fn a_car_lying_on_the_ground_is_left_to_the_uprighting_assist() {
-        use crate::seeded_defaults::{AvatarPins, CraftType, SkiffType};
+        use crate::seeded::{AvatarPins, CraftType, SkiffType};
         let mut pins = AvatarPins::default();
         pins.lock_craft(Some(CraftType::Skiff(SkiffType::Rover)));
         let rover =
-            AvatarRecord::default_for_seed(pins.find_seed(0).expect("a rover is reachable"));
+            crate::vehicles::avatar_for_seed(pins.find_seed(0).expect("a rover is reachable"));
         for (name, record) in [("the default car", default_car()), ("the rover", rover)] {
             let no_assist = tuned(&record, |p| {
                 p.upright_assist_accel = Fp(0.0);
@@ -2111,11 +2111,11 @@ mod air_model {
     /// near the ground, which is what the uprighting reads.
     #[test]
     fn a_car_on_its_roof_or_side_has_no_wheels_down_but_is_near_the_ground() {
-        use crate::seeded_defaults::{AvatarPins, CraftType, SkiffType};
+        use crate::seeded::{AvatarPins, CraftType, SkiffType};
         let mut pins = AvatarPins::default();
         pins.lock_craft(Some(CraftType::Skiff(SkiffType::Rover)));
         let rover =
-            AvatarRecord::default_for_seed(pins.find_seed(0).expect("a rover is reachable"));
+            crate::vehicles::avatar_for_seed(pins.find_seed(0).expect("a rover is reachable"));
         let half = Vec3::from_array(car_params(&rover).chassis_half_extents.0);
         for (pose, turned, rests_at) in [
             ("roof", Quat::from_rotation_z(std::f32::consts::PI), half.y),
@@ -2258,7 +2258,7 @@ mod air_model {
     /// The fleet the uprighting is held to: the default car, Jink's
     /// Cyclecar and one of each seeded skiff type.
     fn uprighting_fleet() -> Vec<(String, AvatarRecord)> {
-        use crate::seeded_defaults::{AvatarPins, CraftType};
+        use crate::seeded::{AvatarPins, CraftType};
         let mut fleet = vec![
             ("the default car".to_string(), default_car()),
             ("Jink's Cyclecar".to_string(), seeded_cyclecar()),
@@ -2269,7 +2269,7 @@ mod air_model {
             let seed = pins.find_seed(0).expect("every skiff type is reachable");
             fleet.push((
                 craft.label().to_string(),
-                AvatarRecord::default_for_seed(seed),
+                crate::vehicles::avatar_for_seed(seed),
             ));
         }
         fleet
@@ -2398,7 +2398,7 @@ mod air_model {
     /// default car and the fleet's Cyclecar rolled from their left side onto it.
     #[test]
     fn every_seeded_skiff_rights_itself_from_its_roof_and_its_side() {
-        use crate::seeded_defaults::{AvatarPins, CraftType};
+        use crate::seeded::{AvatarPins, CraftType};
         let mut fleet = vec![("the default car".to_string(), default_car())];
         for craft in CraftType::SKIFFS {
             let mut pins = AvatarPins::default();
@@ -2406,7 +2406,7 @@ mod air_model {
             let seed = pins.find_seed(0).expect("every skiff type is reachable");
             fleet.push((
                 craft.label().to_string(),
-                AvatarRecord::default_for_seed(seed),
+                crate::vehicles::avatar_for_seed(seed),
             ));
         }
         for (name, record) in &fleet {
@@ -2442,7 +2442,7 @@ mod air_model {
             waiting.sanitize();
             assert_eq!(
                 car_params(&waiting).upright_engage_tilt_degrees.0,
-                cfg::CAR_UPRIGHT_ENGAGE_TILT_MAX_DEGREES,
+                crate::basis::bodies::CAR_UPRIGHT_ENGAGE_TILT_MAX_DEGREES,
                 "{name}: the record carries the highest tilt it may"
             );
             for (side, turned) in [
@@ -2466,7 +2466,7 @@ mod air_model {
     /// W kept a Cyclecar on its nose (session 893's end review of #1524).
     #[test]
     fn a_key_held_while_lying_does_not_keep_the_car_down() {
-        use crate::seeded_defaults::{AvatarPins, CraftType};
+        use crate::seeded::{AvatarPins, CraftType};
         use std::f32::consts::{FRAC_PI_2, PI};
         let mut fleet = vec![
             ("the default car".to_string(), default_car()),
@@ -2478,7 +2478,7 @@ mod air_model {
             let seed = pins.find_seed(0).expect("every skiff type is reachable");
             fleet.push((
                 craft.label().to_string(),
-                AvatarRecord::default_for_seed(seed),
+                crate::vehicles::avatar_for_seed(seed),
             ));
         }
         let roof = Quat::from_rotation_z(PI);

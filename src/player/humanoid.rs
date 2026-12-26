@@ -4199,7 +4199,7 @@ mod beast_on_foot {
         }
         // A person set down flush on the slope, become a beast where it
         // stands.
-        let mut person = AvatarRecord::default_for_did("did:plc:beast-bench");
+        let mut person = crate::vehicles::avatar_for_did("did:plc:beast-bench");
         person.locomotion = LocomotionConfig::Humanoid(Box::default());
         let mut bench = WalkBench::standing(&person, 0.0, 0.0);
         let body = bench.body();
@@ -4289,7 +4289,7 @@ mod beast_on_foot {
     /// - its capsule's axes are all locked - and its facing written.
     #[test]
     fn a_person_turns_as_before() {
-        let mut record = AvatarRecord::default_for_did("did:plc:beast-bench");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:beast-bench");
         record.locomotion = LocomotionConfig::Humanoid(Box::default());
         let mut bench = WalkBench::standing(&record, 0.0, 0.0);
         bench.hold(&[KeyCode::KeyD]);
@@ -4304,7 +4304,7 @@ mod beast_on_foot {
     #[test]
     #[ignore = "a probe: prints the steps each body walks up"]
     fn probe_steps_and_walls() {
-        let mut person = AvatarRecord::default_for_did("did:plc:beast-bench");
+        let mut person = crate::vehicles::avatar_for_did("did:plc:beast-bench");
         person.locomotion = LocomotionConfig::Humanoid(Box::default());
         let mut bodies = vec![("person".to_owned(), person)];
         bodies.extend(FAMILIES.map(|family| (format!("{family:?}"), beast_record(family))));

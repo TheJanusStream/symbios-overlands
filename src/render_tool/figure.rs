@@ -16,12 +16,10 @@
 //! far above/below the hips"; the play view stands the figure by resting its
 //! bounds on the ground, which is exactly right for a thing that has feet.
 
-use crate::pds::avatar::default_visuals::common::{
-    cuboid, cylinder, id_quat, prim, quat_xyzw, quat_z, sphere,
-};
 use crate::pds::generator::Generator;
 use crate::pds::texture::SovereignMaterialSettings;
 use crate::pds::types::{Fp, Fp3};
+use crate::vehicles::common::{cuboid, cylinder, id_quat, prim, quat_xyzw, quat_z, sphere};
 
 /// How tall the figure stands, crown to sole (m). The number the shot is
 /// read against: a 2.8 m sloop is meant to be about one and a half of these.

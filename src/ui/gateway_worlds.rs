@@ -162,7 +162,7 @@ pub struct HasWorldTask {
 /// collections its repository names; `None` when it could not be asked. A
 /// visit to an account without one finds the world its name grows.
 async fn keeps_a_world(did: &str) -> Option<bool> {
-    let client = crate::config::http::default_client();
+    let client = crate::basis::http::default_client();
     let pds = crate::pds::resolve_pds(&client, did).await?;
     let resp = client
         .get(format!("{pds}/xrpc/com.atproto.repo.describeRepo"))
@@ -203,7 +203,7 @@ pub fn ask_who_has_a_world(
         for did in known.begin(asking.iter().count(), time.elapsed_secs_f64()) {
             let of = did.clone();
             let task = IoTaskPool::get()
-                .spawn(async move { crate::config::http::run_or(keeps_a_world(&of), None).await });
+                .spawn(async move { crate::basis::http::run_or(keeps_a_world(&of), None).await });
             commands.spawn(HasWorldTask { did, task });
         }
     }

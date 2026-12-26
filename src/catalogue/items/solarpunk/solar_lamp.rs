@@ -5,13 +5,13 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     assemble, blade, carried, cut_round, firm, glow, hoop, id_quat, limb, thrown,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, Lining, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{Coat, Glass, TURQUOISE};
 use super::joinery::whorl;
@@ -40,7 +40,7 @@ impl CatalogueEntry for SolarLamp {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Solarpunk]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::SOLAR_BAND
     }
     fn footprint(&self) -> Footprint {

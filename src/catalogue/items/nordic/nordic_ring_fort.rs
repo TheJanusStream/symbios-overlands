@@ -13,15 +13,15 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::catalogue::items::fx::fire::{Blaze, Fire};
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, battered, boss, carried, cylinder_tapered, drum, firm, footing_disc, id_quat, jitter,
     nest, prim, prim_scaled, quat_y, round, slab, thrown, tube, turning, turns, windblown,
     with_cut,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::{Fp, Generator, GeneratorKind, PrimCommon};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::arms::{shields, torch};
 use super::beasts::{HONEYED, goat};
@@ -81,7 +81,7 @@ impl CatalogueEntry for RingFort {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Nordic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::NORDIC_BAND
     }
     fn footprint(&self) -> Footprint {

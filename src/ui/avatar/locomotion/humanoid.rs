@@ -85,11 +85,23 @@ impl OnFootBody {
     }
 }
 
-impl HumanoidParams {
-    /// The On foot panel for `body`: a person's capsule sliders, or the
-    /// "Body collider" readout of a body that sizes its own, and a winged
-    /// body's flight.
-    pub(super) fn draw_on_foot(
+/// The On foot panel, as [`super::LocomotionPanel`] is every other preset's:
+/// this one is told whose body it is as well.
+pub(super) trait OnFootPanel {
+    /// The panel for `body`: a person's capsule sliders, or the "Body
+    /// collider" readout of a body that sizes its own, and a winged body's
+    /// flight.
+    fn draw_on_foot(
+        &mut self,
+        ui: &mut egui::Ui,
+        dirty: &mut bool,
+        facts: &LocalMovement,
+        body: OnFootBody,
+    );
+}
+
+impl OnFootPanel for HumanoidParams {
+    fn draw_on_foot(
         &mut self,
         ui: &mut egui::Ui,
         dirty: &mut bool,

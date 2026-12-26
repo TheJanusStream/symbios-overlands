@@ -34,11 +34,6 @@ mod private_fs;
 mod requests;
 mod session_file;
 
-// The z-fighting check `room set` answers with (#1436), lent to the
-// catalogue's overhaul guard and census (#1575) and to the street
-// buildings' check (#1598).
-pub(crate) use daemon::coplanar_overlap_lines;
-
 use std::process::ExitCode;
 
 use clap::Parser as _;
@@ -51,8 +46,6 @@ use requests::{
     openings, place, placements, play, record_json, remove, renew_fire, save, shape, travel, ui,
     walk_to, watch_events,
 };
-
-use crate::config;
 
 /// Run the agent command line, returning the process's exit code.
 pub fn run() -> ExitCode {
@@ -166,8 +159,8 @@ pub(super) fn resolve_name(name: &str) -> Result<(String, Option<String>), Strin
         return Ok((name.to_owned(), None));
     }
     let handle = name.trim_start_matches('@').to_ascii_lowercase();
-    let did = config::http::block_on(crate::pds::xrpc::resolve_handle(
-        &config::http::default_client(),
+    let did = crate::basis::http::block_on(crate::pds::xrpc::resolve_handle(
+        &crate::basis::http::default_client(),
         &handle,
     ))?;
     Ok((did, Some(handle)))

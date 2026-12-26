@@ -1852,8 +1852,8 @@ mod tests {
                     button_pan: MouseButton::Middle,
                     zoom_lower_limit: floor,
                     zoom_upper_limit: Some(cfg::ZOOM_UPPER_LIMIT),
-                    pitch_lower_limit: Some(cfg::PITCH_LOWER_LIMIT),
-                    pitch_upper_limit: Some(cfg::PITCH_UPPER_LIMIT),
+                    pitch_lower_limit: Some(crate::basis::view::PITCH_LOWER_LIMIT),
+                    pitch_upper_limit: Some(crate::basis::view::PITCH_UPPER_LIMIT),
                     ..default()
                 },
                 Transform::default(),

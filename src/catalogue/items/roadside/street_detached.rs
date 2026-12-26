@@ -8,7 +8,7 @@
 //! - **The back**: a terrace with a pool or loungers.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_strip::{ROUND, SOLID_HEARTH, materials, strip_rules};
 

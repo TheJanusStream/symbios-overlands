@@ -155,7 +155,7 @@ impl Looking {
             ))
             .id();
         let show = crate::next_region::ToShow {
-            record: crate::pds::RoomRecord::default_for_did(THERE),
+            record: crate::seeded_defaults::build_room_for_did(THERE),
             ground: None,
             layers: None,
         };

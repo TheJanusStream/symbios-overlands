@@ -7,14 +7,14 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::catalogue::items::fx::fire::{Blaze, Fire};
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, boss, carried, cushion, cut_round, drum, firm, footing, hoop, limb, nest, quat_mul,
     quat_x, quat_y, quat_z, slab, tipped, turns, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, SitePreference, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::cargo::{cask, crate_box, palm};
 use super::coats::{BLUE, CREAM, Coat, Hue, OAK, RED, YELLOW};

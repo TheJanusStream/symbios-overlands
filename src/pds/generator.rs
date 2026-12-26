@@ -941,7 +941,7 @@ impl Default for RoadConfig {
 /// into one struct (rather than three flat fields on all eight variants) so a
 /// new torture knob is a single field add - `#[serde(default)]` fills it on
 /// records that predate it - instead of an edit to every variant and every
-/// construction site. Applied CPU-side in `world_builder::prim`.
+/// construction site. Applied CPU-side in `mesher`.
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(default)]
 pub struct TortureParams {
@@ -1725,7 +1725,7 @@ fn unit_uv_repeat() -> Fp2 {
 ///
 /// 1. Add the variant to `GeneratorKind` and to the roster below.
 /// 2. Add its mesher: one `PrimitiveShape` impl and one `prim_parts` arm
-///    in `world_builder::prim::shapes` (#644).
+///    in `mesher::shapes` (#644).
 /// 3. Add its `kind_tag` and `default_primitive_for_tag` arms.
 /// 4. Add its **clamp arm** to `pds::sanitize::primitive`.
 /// 5. Add its `pds::ruin::kind_bounds` arm and its editor panel arm in
@@ -1735,7 +1735,7 @@ fn unit_uv_repeat() -> Fp2 {
 /// ladder there ends in a catch-all - that is what made a missed one
 /// silent - so each has an enumerating test that walks this roster and
 /// fails naming the variant: `every_primitive_reaches_a_mesher_arm`
-/// (`world_builder::prim`), `every_primitive_has_a_default_and_a_matching_tag`,
+/// (`mesher`), `every_primitive_has_a_default_and_a_matching_tag`,
 /// `every_primitive_clamps_hostile_wire_values` and
 /// `every_primitive_delegates_the_shared_blocks` (`pds::sanitize::primitive`),
 /// and `every_primitive_has_bounds` (`pds::ruin`). No macro can write a
@@ -1805,8 +1805,8 @@ pub enum GeneratorKind {
 
     /// Water volume. Vertical position comes from the placement
     /// transform's translation.y - no separate level_offset field
-    /// (removed as redundant; see [`crate::pds::room`]'s
-    /// `default_for_did` for how the canonical homeworld places its
+    /// (removed as redundant; see
+    /// `crate::seeded_defaults` for how the canonical homeworld places its
     /// water at the historical altitude via the placement transform).
     #[serde(rename = "network.symbios.gen.water")]
     Water {
@@ -3389,6 +3389,27 @@ impl Generator {
     }
 }
 
+/// Number of nodes in `generator`'s tree, root included - what
+/// `Cap::NodesPerGenerator` counts.
+pub(crate) fn node_count(generator: &Generator) -> usize {
+    1 + generator.children.iter().map(node_count).sum::<usize>()
+}
+
+/// Whether the dispatch spawns an entity for a node of `kind` (`root`: at
+/// its placed tree's root), and so walks its children. The structural
+/// refusals of `world_builder::compile::spawn_generator`'s
+/// dispatch, mirrored: a terrain anywhere but at a root, water at a root,
+/// a road network, a game's rules (#2019), and a kind this build does not
+/// know.
+pub(crate) fn spawns(kind: &GeneratorKind, root: bool) -> bool {
+    match kind {
+        GeneratorKind::Terrain(_) => root,
+        GeneratorKind::Water { .. } => !root,
+        GeneratorKind::RoadNetwork(_) | GeneratorKind::Rules(_) | GeneratorKind::Unknown => false,
+        _ => true,
+    }
+}
+
 #[cfg(test)]
 mod placement_seed_wire_tests {
     //! Wire-format guards for an absolute placement's grammar seed (#1505).
@@ -3514,7 +3535,7 @@ mod placement_seed_wire_tests {
         );
         let (mut unseeded, mut seeded) = (0, 0);
         for seed in 1..=12u64 {
-            let room = crate::pds::RoomRecord::default_for_seed(seed, "did:plc:corpus");
+            let room = crate::seeded_defaults::build_room(seed, "did:plc:corpus");
             for placement in &room.placements {
                 let Some(before) = as_before(placement) else {
                     continue;

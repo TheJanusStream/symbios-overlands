@@ -8,13 +8,13 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, battered, firm, footing, id_quat, nest, pfp_panel, quat_y, quat_z, slab, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::haunts::{candle, feathered_wing, hourglass, ivy, raven, rose};

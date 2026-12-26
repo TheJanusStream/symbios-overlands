@@ -469,7 +469,7 @@ pub struct PublishFeedback<R: Send + Sync + 'static> {
     /// When `live_size` was last refreshed (`Time::elapsed_secs_f64`).
     pub live_bytes_at: Option<f64>,
     /// How long the save in flight may run before it is given up, when that
-    /// is not the fixed [`crate::config::http::PUBLISH_TASK_DEADLINE`]: an
+    /// is not the fixed [`crate::basis::http::PUBLISH_TASK_DEADLINE`]: an
     /// Inventory save is many requests - the listing of the saved stash,
     /// the probes, the batches - each bounded on its own, and its deadline
     /// grows with them (#1839, #1845) - so the status line names THAT
@@ -940,7 +940,7 @@ impl Default for LocalSettings {
             smooth_kinematics: true,
             theme: crate::ui::theme::UserTheme::Dark,
             camera_ground_avoidance: crate::camera::CameraGroundAvoidance::default(),
-            camera_ground_clearance_m: crate::config::camera::TERRAIN_CLEARANCE,
+            camera_ground_clearance_m: crate::basis::view::TERRAIN_CLEARANCE,
             camera_comes_inside: true,
             orthographic_camera: false,
             zoom_into_first_person: true,
@@ -1028,14 +1028,14 @@ pub trait EditableRecord: Clone + serde::Serialize + Send + Sync + 'static {
 
 impl EditableRecord for RoomRecord {
     fn default_for_did(did: &str) -> Self {
-        RoomRecord::default_for_did(did)
+        crate::seeded_defaults::build_room_for_did(did)
     }
     const NOUN: &'static str = "room";
 }
 
 impl EditableRecord for AvatarRecord {
     fn default_for_did(did: &str) -> Self {
-        AvatarRecord::default_for_did(did)
+        crate::vehicles::avatar_for_did(did)
     }
     const NOUN: &'static str = "avatar";
 }
@@ -1045,19 +1045,6 @@ impl EditableRecord for InventoryRecord {
         InventoryRecord::default()
     }
     const NOUN: &'static str = "inventory";
-}
-
-/// Canonical equality for the dirty check. `RoomRecord` and
-/// `InventoryRecord` deliberately don't derive `PartialEq` (the
-/// `Generator` tree carries data the editor never compares
-/// structurally), so all three editors diff through the same serde
-/// model that is already DAG-CBOR / round-trip tested: "dirty" means
-/// "would serialise differently to the stored record" - exactly what a
-/// Publish would change. Used uniformly so Avatar no longer behaves
-/// differently from Room/Inventory just because it happens to derive
-/// `PartialEq`.
-pub fn records_differ<R: serde::Serialize>(a: &R, b: &R) -> bool {
-    serde_json::to_value(a).ok() != serde_json::to_value(b).ok()
 }
 
 /// A currently-displayed incoming item-offer modal. Exactly one can be

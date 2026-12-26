@@ -22,7 +22,7 @@ use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
 use crate::pds::{BannerDivision, BannerMark, Fp3, WorldBanner, WorldIdentity};
-use crate::seeded_defaults::scene::{
+use crate::seeded::scene::{
     BiomeArchetype, LandformArchetype, SceneCharacter, ThemeArchetype, pick, pick_weighted,
     unit_f32,
 };

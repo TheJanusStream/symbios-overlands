@@ -62,9 +62,10 @@ use rand_chacha::rand_core::{RngCore, SeedableRng};
 
 use crate::catalogue::items::street::{StreetFit, StreetKind};
 use crate::catalogue::{CatalogueEntry, StructureRole};
-use crate::seeded_defaults::fnv1a_64;
+use crate::seeded::fnv1a_64;
+use crate::seeded::sink::FOUNDATION_SINK_M;
 use crate::terrain::geo::street_level::{CoreBuilding, centroid, contains, yaw_towards};
-use crate::terrain::lots::{FOUNDATION_SINK_M, fitted_scale, scale_e4};
+use crate::terrain::lots::{fitted_scale, scale_e4};
 
 use super::super::fit::{
     RoomScene, SCALE_MIN, footing, pick_landmark, pick_ranked, radius, sized_pool,
@@ -927,7 +928,7 @@ fn landmark_slot(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::seeded_defaults::ThemeArchetype;
+    use crate::seeded::ThemeArchetype;
 
     use super::super::super::fit::did_of;
 

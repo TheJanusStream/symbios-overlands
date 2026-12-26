@@ -12,7 +12,7 @@
 //! count comes from a named density band so WS7 can retune the whole tier from
 //! one place (see [`DENSITY_SPARSE`] and friends).
 //!
-//! The wiring layer ([`RoomRecord::default_for_did`](crate::pds::RoomRecord::default_for_did))
+//! The wiring layer ([`crate::seeded_defaults::build_room_for_did`])
 //! turns each spec into one catalogue-built generator plus a matching
 //! `Placement::Scatter`, and fits both vegetation tiers into the shared
 //! room-wide entity budget.
@@ -30,7 +30,7 @@ use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
 use crate::pds::{Fp, Fp2, ScatterNaturalness, WaterRelation};
-use crate::seeded_defaults::scene::{BiomeArchetype, SceneCharacter, range_f32, unit_f32};
+use crate::seeded::scene::{BiomeArchetype, SceneCharacter, range_f32, unit_f32};
 
 /// Sub-stream salt distinct from every sibling room deriver - sharing one
 /// would correlate the ground-cover layout with the tree or boulder layout.

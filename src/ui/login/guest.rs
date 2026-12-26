@@ -439,10 +439,10 @@ async fn resolve_destination_handle(handle: String) -> Result<String, String> {
     let too_slow =
         format!("Looking up @{handle} took too long - check your connection and try again.");
     let lookup = async move {
-        let http = crate::config::http::default_client();
+        let http = crate::basis::http::default_client();
         crate::pds::resolve_handle(&http, &handle).await
     };
-    crate::config::http::run_or(lookup, Err(too_slow)).await
+    crate::basis::http::run_or(lookup, Err(too_slow)).await
 }
 
 /// The preflight's chain (#1969) over injected steps, so its order is

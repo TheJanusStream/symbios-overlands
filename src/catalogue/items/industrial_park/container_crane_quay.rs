@@ -12,15 +12,15 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use crate::catalogue::items::fx::light::{Lamp, lit_at};
 use crate::catalogue::items::street::StreetFit;
 use crate::catalogue::items::util::{
     attach, bind, boss, cushion, cut_round, firm, footing, hoop, limb, nest, plus, quat_y, slab,
     tipped, upright,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, SitePreference, StructureRole};
+use crate::making::light::{Lamp, lit_at};
 use crate::pds::{Fp3, Generator};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{BLUE, Coat, GREEN, RED, YELLOW};
 use super::fittings::{Picture, bracket, collar, hazard, ladder, plate, rail, rod};
@@ -77,7 +77,7 @@ impl CatalogueEntry for ContainerCraneQuay {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::IndustrialPark]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::INDUSTRIAL_BAND
     }
     fn footprint(&self) -> Footprint {

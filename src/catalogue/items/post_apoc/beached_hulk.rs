@@ -15,15 +15,15 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::catalogue::items::fx::fire::{Blaze, Fire};
-use crate::catalogue::items::fx::light::{Lamp, lit_at};
 use crate::catalogue::items::util::{
     attach, boss, cuboid_tapered_xz, cushion, cylinder_tapered, drum, firm, footing, hoop, id_quat,
     jitter, limb, nest, plus, prim, prim_scaled, quat_mul, quat_x, quat_y, quat_z, slab, tipped,
     turned, turns, with_cut,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit_at};
 use crate::pds::{Fp2, Fp4, Generator};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{BONE, CORAL, Coat, DENIM, Hue, RUST, SUN, TURQUOISE};
 use super::fx;
@@ -89,7 +89,7 @@ impl CatalogueEntry for BeachedHulk {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::PostApoc]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::POSTAPOC_BAND
     }
     fn footprint(&self) -> Footprint {

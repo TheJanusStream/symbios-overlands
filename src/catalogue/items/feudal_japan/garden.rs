@@ -4,12 +4,12 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     bind, blade, blob_ellipsoid, blob_group, boss, carried, cushion, cut_round, drum, firm,
     id_quat, jitter, limb, plus, prim, quat_mul, quat_x, quat_y, quat_z, round, slab, thrown,
     tipped, turned, turns,
 };
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp3, Generator};
 
 use super::coats::Coat;

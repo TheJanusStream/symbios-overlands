@@ -16,7 +16,7 @@ use std::f32::consts::PI;
 use crate::catalogue::items::util::{carried, id_quat, quat_y};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::emblems::{fallen, owl};
@@ -42,7 +42,7 @@ impl CatalogueEntry for TownHall {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::CivicCampus]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::CAMPUS_BAND
     }
     fn footprint(&self) -> Footprint {

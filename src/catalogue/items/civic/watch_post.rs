@@ -12,14 +12,14 @@
 
 use std::f32::consts::FRAC_PI_4;
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     bind, bind_walls, carried, cone, cushion, cut_round, disc, drum, firm, hoop, id_quat, limb,
     prim, quat_mul, quat_x, quat_y, quat_z, slab, strut, thrown, tipped, upright,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::{EscalationBand, EscalationTier, ThemeArchetype};
+use crate::seeded::{EscalationBand, EscalationTier, ThemeArchetype};
 
 use super::coats::{Coat, Dye, Wood};
 use super::craft::{bud, held, hung, lashing};

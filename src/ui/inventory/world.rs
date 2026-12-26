@@ -102,11 +102,11 @@ pub(crate) fn spawn_world_load_task(
         .len()
         .div_ceil(crate::pds::inventory::world::PART_FETCH_CONCURRENCY)
         .max(1);
-    let deadline_secs = crate::config::http::PUBLISH_TASK_DEADLINE.as_secs_f64()
-        + crate::config::http::REQUEST_TIMEOUT.as_secs_f64() * windows as f64;
+    let deadline_secs = crate::basis::http::PUBLISH_TASK_DEADLINE.as_secs_f64()
+        + crate::basis::http::REQUEST_TIMEOUT.as_secs_f64() * windows as f64;
     let owner = did.to_owned();
     let task = bevy::tasks::IoTaskPool::get().spawn(async move {
-        let client = crate::config::http::default_client();
+        let client = crate::basis::http::default_client();
         let mut world = crate::pds::inventory::world::load_world(&client, &owner, &item).await?;
         // Held as every peer holds it, as an editor gesture leaves the
         // world (#1707) - in the task, off the frame.
@@ -182,7 +182,7 @@ pub fn poll_world_load_tasks(
             match futures_lite::future::block_on(futures_lite::future::poll_once(&mut task.task)) {
                 Some(result) => result,
                 None if now - task.spawned_at > task.deadline_secs => {
-                    Err(crate::config::http::timed_out_after(
+                    Err(crate::basis::http::timed_out_after(
                         "Loading the world",
                         std::time::Duration::from_secs_f64(task.deadline_secs),
                     ))

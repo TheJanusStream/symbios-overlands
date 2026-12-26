@@ -13,7 +13,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Generator, SovereignMaterialSettings};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::relic::{bevelled, dead_glass, drawn_in, plain, sign, turned};
 
@@ -35,7 +35,7 @@ impl CatalogueEntry for GlyphRubble {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AlienMonolithic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::MONOLITH_POOR
     }
     fn footprint(&self) -> Footprint {

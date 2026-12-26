@@ -5,14 +5,14 @@
 
 use std::f32::consts::TAU;
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, battered, carried, cushion, cut_round, finish, firm, footing_disc, jitter, limb, nest,
     plus, quat_mul, quat_x, quat_y, round, tipped,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Generator, SovereignMaterialSettings};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fx;
@@ -37,7 +37,7 @@ impl CatalogueEntry for FaeRing {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Fantasy]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::FANTASY_BAND
     }
     fn footprint(&self) -> Footprint {

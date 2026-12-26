@@ -332,7 +332,7 @@ mod tests {
 
     /// The grass the default world grows on Auto.
     fn derived() -> GrassProfile {
-        crate::grass::profile::derived_profile(&crate::pds::RoomRecord::default())
+        crate::grass::profile::derived_profile(&crate::seeded_defaults::build_room_for_did(""))
     }
 
     /// [`click_nth`] the topmost.

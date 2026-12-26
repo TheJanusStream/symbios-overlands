@@ -12,18 +12,18 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::steampunk::coats::Coat;
 use crate::catalogue::items::steampunk::fittings::handwheel;
 use crate::catalogue::items::steampunk::flora::{curl, leaves, lily};
 use crate::catalogue::items::steampunk::gears::{Run, Wheel};
-use crate::catalogue::items::steampunk::wrought::{P, Wrought, arc};
 use crate::catalogue::items::util::{
     bind, block, firm, footing, id_quat, limb, nest, pfp_panel, quat_x, quat_y, slab,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
+use crate::making::wrought::{P, Wrought, arc};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 const PANEL: f32 = 1.5;
 const PANEL_Y: f32 = 2.8;

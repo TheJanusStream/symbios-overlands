@@ -7,26 +7,20 @@
 //! hand, and these helpers keep that assembly at the "place a tapered
 //! cylinder here" altitude instead of struct-literal plumbing.
 
-mod book;
 mod build;
 #[cfg(test)]
 mod checks;
 mod material;
 mod shapes;
-mod tight;
 
-#[cfg(test)]
-pub(super) use book::BOUND_WALLS;
-pub(crate) use book::bind_tight;
-pub(super) use book::{bind, bind_walls, decimals, number, numbers};
 #[cfg(test)]
 pub(super) use build::blob_cell_size;
 pub(super) use build::{
-    aim_y, assemble, attach, blob_box, blob_capsule, blob_cone, blob_ellipsoid, blob_group, carved,
-    cone, cuboid_tapered, cuboid_tapered_xz, cylinder_tapered, footing, footing_disc, footing_rule,
-    foundation_block, helix, id_quat, lathe, nest, pfp_panel, plane, prim, prim_scaled, quat_mul,
-    quat_x, quat_y, quat_z, railing, solid, sphere, spine, steady, strut, superellipsoid, torus,
-    tube, turning, vane, wedge, windblown, with_cut, with_face, wobbling,
+    assemble, attach, blob_box, blob_capsule, blob_cone, blob_ellipsoid, blob_group, carved, cone,
+    cuboid_tapered, cuboid_tapered_xz, cylinder_tapered, footing, footing_disc, footing_rule,
+    foundation_block, helix, lathe, nest, pfp_panel, plane, prim_scaled, quat_x, railing, solid,
+    sphere, spine, steady, strut, superellipsoid, torus, tube, turning, vane, wedge, windblown,
+    with_cut, with_face, wobbling,
 };
 #[cfg(test)]
 pub(super) use checks::{
@@ -41,10 +35,15 @@ pub(super) use material::{
 };
 pub(super) use shapes::{
     battered, blade, block, boss, carried, cushion, cut_round, disc, drum, finish, firm, hoop,
-    jitter, limb, lump, pad, planted, plus, round, round_x, slab, textured, thrown, tipped, tooth,
-    turned, turns, up_along, upright, vine, worn,
+    jitter, limb, lump, pad, planted, round, round_x, slab, textured, thrown, tipped, tooth, turns,
+    up_along, upright, vine, worn,
 };
-pub(super) use tight::tight;
+// The bench the vehicles are built on too: an item says all of it with one
+// `use super::util::{..}`, wherever a tool of it lives.
+#[cfg(test)]
+pub(super) use crate::making::book::BOUND_WALLS;
+pub(super) use crate::making::book::{bind, bind_walls, decimals, number, numbers};
+pub(super) use crate::making::{aim_y, id_quat, plus, prim, quat_mul, quat_y, quat_z, turned};
 
 #[cfg(test)]
 mod tests {
@@ -318,10 +317,10 @@ mod tests {
         let (dx, dy) = (-0.79_f32, 0.61_f32);
         let len = (dx * dx + dy * dy).sqrt();
         let d = [dx / len, dy / len, 0.0];
-        let n = rotate_by(build::aim_y(d).0, [0.0, 1.0, 0.0]);
+        let n = rotate_by(aim_y(d).0, [0.0, 1.0, 0.0]);
         for i in 0..3 {
             assert!((n[i] - d[i]).abs() < 1e-4, "{n:?} vs {d:?}");
         }
-        assert_eq!(build::aim_y([0.0, 1.0, 0.0]), id_quat());
+        assert_eq!(aim_y([0.0, 1.0, 0.0]), id_quat());
     }
 }

@@ -9,7 +9,7 @@
 //!   deck. **An upper storey**, where it has one, is a ribbon of offices.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_strip::{ROUND, SOLID, materials, strip_rules};
 

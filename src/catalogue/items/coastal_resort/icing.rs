@@ -10,10 +10,11 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 use bevy::math::{Mat3, Quat, Vec3};
 
-use crate::catalogue::items::steampunk::wrought::{P, Wrought, arc};
 use crate::catalogue::items::util::{
-    bind_tight, bind_walls, firm, id_quat, plus, quat_mul, quat_x, quat_y, quat_z, slab, turned,
+    bind_walls, firm, id_quat, plus, quat_mul, quat_x, quat_y, quat_z, slab, turned,
 };
+use crate::making::bind_tight;
+use crate::making::wrought::{P, Wrought, arc};
 use crate::pds::{Fp4, Generator, GeneratorKind, SovereignMaterialSettings};
 
 use super::coats::{Coat, Hue, WHITE};

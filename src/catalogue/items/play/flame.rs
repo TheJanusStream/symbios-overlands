@@ -3,9 +3,9 @@
 //! Part of the play kit's ready pieces (see the folder's module docs).
 
 use crate::catalogue::items::fx::fire::{Blaze, Fire};
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{assemble, cone, cylinder_tapered, glow, id_quat, prim, solid};
 use crate::catalogue::{CatalogueEntry, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
 
 pub struct Flame;

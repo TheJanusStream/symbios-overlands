@@ -1847,7 +1847,7 @@ fn kick_starts_one_build_and_tears_down_when_the_body_stops_being_rigged() {
 
     // Switching the record back to a generator body drops the build and
     // every rigged residue. (The dropped task cancels with it.)
-    app.insert_resource(LiveAvatarRecord(AvatarRecord::default_for_seed(7)));
+    app.insert_resource(LiveAvatarRecord(crate::vehicles::avatar_for_seed(7)));
     app.world_mut()
         .run_system_once(kick_rigged_builds)
         .expect("runs");
@@ -3221,7 +3221,7 @@ fn a_body_that_is_not_standing_yet_wears_a_stand_in() {
     // A generator body dresses itself synchronously, and a record naming no
     // body at all is a bare chassis by contract (#1217). Neither is an
     // absence to paper over.
-    app.insert_resource(LiveAvatarRecord(AvatarRecord::default_for_seed(7)));
+    app.insert_resource(LiveAvatarRecord(crate::vehicles::avatar_for_seed(7)));
     sync(&mut app);
     assert!(
         app.world().get::<Mesh3d>(chassis).is_none(),
@@ -3628,9 +3628,9 @@ mod hair_tiers {
             // The camera's own envelope, `cfg::camera::ZOOM_LOWER_LIMIT` to
             // `ZOOM_UPPER_LIMIT`, plus the rest pose and the fog wall.
             crate::config::camera::ZOOM_LOWER_LIMIT,
-            crate::config::camera::ORBIT_RADIUS,
+            crate::basis::view::ORBIT_RADIUS,
             crate::config::camera::ZOOM_UPPER_LIMIT,
-            crate::config::camera::fog::VISIBILITY,
+            crate::basis::fog::VISIBILITY,
             switch,
             // Past anything this world holds - the sky cuboid is at 2 km and
             // the camera's far plane at 12 km - but NOT `f32::MAX` itself:

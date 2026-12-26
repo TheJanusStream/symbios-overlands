@@ -6,7 +6,7 @@
 //! render app per entry - a GPU, four tiles and a warm-up to learn three
 //! numbers - so sizing a search of twenty hits took twenty runs. Here the
 //! entries a search finds, by the matcher `agent catalogue` lists with
-//! ([`crate::catalogue::search`]), are grown together through the real spawn
+//! ([`crate::listing::search`]), are grown together through the real spawn
 //! path, each under its own root at the origin, and each root's box is
 //! folded the turntable's way ([`union_box`]): the bounds of every mesh under
 //! it, stretched to its particle emitters' anchors.
@@ -49,7 +49,7 @@ const SETTLE: u32 = 3;
 /// The entries `words` finds - the ones `agent catalogue` lists for the same
 /// words, best first (#2081) - or the whole catalogue with no words.
 pub(crate) fn select(words: &[String]) -> Vec<&'static dyn CatalogueEntry> {
-    crate::catalogue::search(&words.join(" ")).collect()
+    crate::listing::search(&words.join(" ")).collect()
 }
 
 /// `--catalogue-sizes`: size every entry `words` finds and print the report.

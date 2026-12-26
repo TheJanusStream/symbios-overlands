@@ -7,7 +7,7 @@
 //! its roofs copper gone pale; and every wheel turns another, in true mesh.
 //!
 //! - [`coats`]: the palette, one finish to a name.
-//! - [`wrought`]: a drawing in bars, rods and sheets that becomes one part.
+//! - [`wrought`](crate::making::wrought): a drawing in bars, rods and sheets that becomes one part.
 //! - [`gears`]: wheels in mesh, and the rates that keep them there.
 //! - [`flora`]: stems, lilies, curls, fans, railings.
 //! - [`fittings`]: clocks, gauges, pipes, windows, domes.
@@ -42,7 +42,6 @@ mod street_fair;
 pub mod street_hall;
 pub mod street_house;
 pub mod street_low;
-pub(crate) mod wrought;
 // Poor (tinkerer's yard) variants - the prosperity-Poor end of the theme.
 pub mod cog_scrap;
 pub mod scrap_boiler;
@@ -51,7 +50,7 @@ pub mod tinkerers_shack;
 #[cfg(test)]
 mod tests;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// The established works: a running fair is a Modest-to-Rich concern. The
 /// poor end of the theme is the separate yard, tagged `Poor`.

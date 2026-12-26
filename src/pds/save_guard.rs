@@ -31,6 +31,7 @@
 //! ([`WRITTEN_BY`]), and [`lost_fields`] names what this build's own reader
 //! and writer lose of a record signed by the same or a newer one.
 
+use crate::pds::signed_post::SignedPost;
 use std::collections::BTreeMap;
 
 use bevy_symbios_multiuser::auth::AtprotoSession;
@@ -270,7 +271,7 @@ pub(crate) fn print_of(value: &Value) -> u64 {
     }
     let mut canonical = String::new();
     write(value, &mut canonical);
-    crate::seeded_defaults::fnv1a_64(&canonical)
+    crate::seeded::fnv1a_64(&canonical)
 }
 
 // ---------------------------------------------------------------------------
@@ -464,22 +465,22 @@ async fn latest_commit(
 
 /// One round of a save: the commit it was planned at, followed through its
 /// own batches.
-pub(crate) struct Committer<'a> {
+pub(crate) struct Committer<'a, P> {
     client: &'a reqwest::Client,
     pds: &'a str,
     session: &'a AtprotoSession,
-    refresh: &'a crate::oauth::OauthRefreshCtx,
+    refresh: &'a P,
     at: Option<String>,
 }
 
-impl<'a> Committer<'a> {
+impl<'a, P: SignedPost> Committer<'a, P> {
     /// Ask where the account stands. Everything the round is planned from is
     /// read after this.
     pub(crate) async fn begin(
         client: &'a reqwest::Client,
         pds: &'a str,
         session: &'a AtprotoSession,
-        refresh: &'a crate::oauth::OauthRefreshCtx,
+        refresh: &'a P,
     ) -> Result<Self, String> {
         let at = latest_commit(client, (pds, &session.did)).await?;
         Ok(Self {

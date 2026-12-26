@@ -7,7 +7,7 @@ use std::f32::consts::FRAC_PI_2;
 use crate::catalogue::items::util::{bind, boss, hoop, limb, nest, quat_z, tipped};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::cars::{Kept, luggage, wagon};
 use super::coats::Coat;
@@ -30,7 +30,7 @@ impl CatalogueEntry for Minivan {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Suburban]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::SUB_BAND
     }
     fn footprint(&self) -> Footprint {

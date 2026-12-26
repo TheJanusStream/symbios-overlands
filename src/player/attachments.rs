@@ -731,7 +731,7 @@ pub(super) mod tests {
             "resolved and wearing nothing is a real, empty answer"
         );
 
-        let generator = crate::pds::AvatarRecord::default_for_seed(7);
+        let generator = crate::vehicles::avatar_for_seed(7);
         assert_eq!(
             dressed_by(&generator).map(<[_]>::len),
             Some(0),

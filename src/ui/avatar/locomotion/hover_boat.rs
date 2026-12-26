@@ -5,7 +5,7 @@
 //! Until #1390 the sliders here rewrote a seeded boat on sight, and the
 //! ranges hid behind that: a value the track could not reach was quietly
 //! pulled to the bound, so nobody saw that six of them could not hold
-//! what `default_visuals::boat_locomotion` derives. Now that a drawn
+//! what `vehicles::boat_locomotion` derives. Now that a drawn
 //! panel leaves the record alone (`ui::num::slider`), an out-of-range
 //! value survives being looked at - but the owner still cannot DRAG it,
 //! because the track only spans the range. So the ranges have to reach.

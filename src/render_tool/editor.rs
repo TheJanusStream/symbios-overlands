@@ -465,7 +465,7 @@ mod tests {
 
     #[test]
     fn a_selected_item_opens_on_its_first_absolute_placement() {
-        let record = RoomRecord::default_for_seed(253, "did:render:253");
+        let record = crate::seeded_defaults::build_room(253, "did:render:253");
         let at = absolute_placement_of(&record, "landmark").expect("seed 253 places a landmark");
         assert!(matches!(
             &record.placements[at],

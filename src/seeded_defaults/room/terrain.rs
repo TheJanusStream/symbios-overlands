@@ -22,9 +22,7 @@ use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
 use crate::pds::SovereignGeneratorKind;
-use crate::seeded_defaults::scene::{
-    BiomeArchetype, LandformArchetype, SceneCharacter, pick, range_f32,
-};
+use crate::seeded::scene::{BiomeArchetype, LandformArchetype, SceneCharacter, pick, range_f32};
 
 /// Sub-stream salt for terrain-shape sampling. Distinct from
 /// [`super::palette`]'s salt so the palette deriver and the shape

@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use bevy::prelude::*;
 
 use crate::pds::avatar::AvatarRecord;
-use crate::seeded_defaults::{AvatarPins, CraftType};
+use crate::seeded::{AvatarPins, CraftType};
 
 use super::sim::{BENCH_HZ, FlightBench};
 
@@ -238,7 +238,7 @@ fn air_fleet_cards() -> (
 ) {
     let (mut rotors, mut wings) = (BTreeMap::new(), BTreeMap::new());
     for (craft, seed) in seed_per_aircraft() {
-        let record = AvatarRecord::default_for_seed(seed);
+        let record = crate::vehicles::avatar_for_seed(seed);
         match craft {
             CraftType::Helicopter(_) => {
                 rotors.insert(craft.label(), rotor_card(&record));
@@ -260,7 +260,7 @@ fn airship_cards() -> BTreeMap<&'static str, RotorCard> {
         .map(|(craft, seed)| {
             (
                 craft.label(),
-                rotor_card(&AvatarRecord::default_for_seed(seed)),
+                rotor_card(&crate::vehicles::avatar_for_seed(seed)),
             )
         })
         .collect()
@@ -646,7 +646,7 @@ fn an_airplane_tipped_over_on_the_ground_comes_back_onto_her_wheels() {
         )
     };
     for (craft, seed) in seed_per(CraftType::AIRPLANES) {
-        let record = AvatarRecord::default_for_seed(seed);
+        let record = crate::vehicles::avatar_for_seed(seed);
         let (parked_tilt, _, parked_clear) = rest(&record, 0.0);
         for tipped in [60.0_f32, 90.0, 135.0, 150.0, 180.0] {
             let (tilt, bank, clear) = rest(&record, tipped);

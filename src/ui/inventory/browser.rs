@@ -298,7 +298,7 @@ pub(crate) fn avatar_pane_facts(item: &AvatarItem) -> Vec<String> {
             });
         }
         AvatarItemBody::Generator(body) => {
-            let parts = crate::ui::room::caps::node_count(&body.visuals);
+            let parts = crate::pds::generator::node_count(&body.visuals);
             facts.push(format!(
                 "{parts} {}",
                 crate::text::plural(parts, "part", "parts")
@@ -492,7 +492,7 @@ pub(crate) fn pane_facts(
             ));
         }
     }
-    let parts = crate::ui::room::caps::node_count(generator);
+    let parts = crate::pds::generator::node_count(generator);
     facts.push(format!(
         "{parts} {}",
         crate::text::plural(parts, "part", "parts")

@@ -209,7 +209,7 @@ mod tests {
     fn standing(there: OverThere) -> World {
         let mut world = World::new();
         world.insert_resource(CurrentRoomDid(HERE.into()));
-        world.insert_resource(LiveRoomRecord(crate::pds::RoomRecord::default_for_did(
+        world.insert_resource(LiveRoomRecord(crate::seeded_defaults::build_room_for_did(
             HERE,
         )));
         world.insert_resource(there);

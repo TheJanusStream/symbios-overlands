@@ -13,7 +13,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, Lining, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::emblems::{fallen, lantern};
@@ -42,7 +42,7 @@ impl CatalogueEntry for CampusLamp {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::CivicCampus]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::CAMPUS_BAND
     }
     fn footprint(&self) -> Footprint {

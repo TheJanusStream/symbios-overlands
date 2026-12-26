@@ -74,6 +74,8 @@ pub mod start;
 #[cfg(test)]
 mod app_tests;
 #[cfg(test)]
+mod ready_pieces_tests;
+#[cfg(test)]
 mod relocation_tests;
 
 use bevy::prelude::*;

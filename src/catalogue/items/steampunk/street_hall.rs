@@ -3,7 +3,7 @@
 //! wide as the vault, between two towers with domes.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_fair::{fair_rules, materials};
 

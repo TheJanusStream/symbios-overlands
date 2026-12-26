@@ -10,14 +10,14 @@
 
 use std::f32::consts::FRAC_PI_4;
 
-use crate::catalogue::items::fx::light::{Lamp, lit_at};
 use crate::catalogue::items::util::{
     cuboid_tapered, cylinder_tapered, glow, id_quat, nest, prim, quat_mul, quat_x, quat_y, quat_z,
     solid, sphere, steady, torus, turning,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit_at};
 use crate::pds::{Fp, Generator, GeneratorKind, Slide, SlideTerm};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::relic::{WHOLE, bevelled, claw, drawn_in, honed, polished, pool, ring, sign, turned};
 use super::{ENERGY_BLUE, GLYPH_CYAN, GLYPH_VIOLET, fx};
@@ -40,7 +40,7 @@ impl CatalogueEntry for FloatingCube {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AlienMonolithic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::MONOLITH_BAND
     }
     fn footprint(&self) -> Footprint {

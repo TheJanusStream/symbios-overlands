@@ -9,14 +9,14 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, boss, cut_round, firm, footing, id_quat, limb, nest, plus, quat_mul, quat_x, quat_y,
     slab, tipped, turned,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, SitePreference, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp3, Generator};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::beach::{bench, bulb, flag, lamp_post, pennants, strung, tub};
 use super::coats::{CORAL, Coat, Hue, LEMON, TURQUOISE, WHITE};

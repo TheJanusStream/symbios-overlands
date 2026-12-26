@@ -15,7 +15,8 @@ use bevy_symbios_audio::{
     WhiteNoise,
 };
 
-use crate::catalogue::items::fx::{Emitter, node, patch, wired};
+use crate::catalogue::items::fx::{node, patch, wired};
+use crate::making::Emitter;
 use crate::pds::{
     EmitterShape, Fp, Fp3, Fp64, Generator, ParticleBlendMode, SovereignAudioConfig,
     SovereignPuffConfig, SovereignRingConfig, SovereignShardConfig, SovereignSoftDiscConfig,

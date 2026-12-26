@@ -83,6 +83,8 @@ mod airplane;
 pub(crate) mod attachments;
 mod beast_seat;
 mod car;
+#[cfg(test)]
+mod craft_probes;
 pub(crate) mod emote;
 pub(crate) mod flight;
 pub(crate) mod footing;
@@ -108,8 +110,6 @@ mod spawn;
 pub mod visuals;
 mod winged_seat;
 
-// The seeded airplane family sizes her gear by it (#1617).
-pub(crate) use airplane::reach_for_stance as airplane_reach_for_stance;
 // Read only by the agent's `drive` (#1527) and its airplane pilot (#1615),
 // which are Unix-only like the rest of the agent: ungated, these are unused
 // imports on wasm32.
@@ -147,7 +147,7 @@ pub(crate) use rigged::heading_of;
 pub(crate) use rigged::{RestsOn, Underfoot};
 // On every target: the seeder turns a world's signature hour to its
 // landing's facing (#1769), and seeds derive in the browser too.
-pub(crate) use spawn::{spawn_facing, spawn_pose};
+pub(crate) use spawn::spawn_pose;
 
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -1251,7 +1251,7 @@ mod freeze_tests {
 
     /// A person on foot, the preset's defaults.
     fn person() -> AvatarRecord {
-        let mut record = AvatarRecord::default_for_did("did:plc:visuals-edit-freeze");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:visuals-edit-freeze");
         record.locomotion = LocomotionConfig::Humanoid(Box::default());
         record
     }
@@ -1420,7 +1420,7 @@ mod freeze_tests {
     /// to the airplane it was kept for.
     #[test]
     fn photo_mode_holds_an_airplane_in_flight_and_gives_its_momentum_back() {
-        let mut record = crate::pds::avatar::AvatarRecord::default_for_did("did:plc:pilot");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:pilot");
         record.locomotion = crate::pds::avatar::LocomotionConfig::Airplane(Box::default());
         let airplane = record.locomotion.kind_tag();
         let mut world = World::new();
@@ -1568,7 +1568,7 @@ mod freeze_tests {
         );
 
         // The vehicle changed in place while held.
-        let record = crate::pds::avatar::AvatarRecord::default_for_did("did:plc:momentum");
+        let record = crate::vehicles::avatar_for_did("did:plc:momentum");
         let now = record.locomotion.kind_tag();
         let (mut world, body) =
             rebuild_held(HeldMomentum::new(LINEAR, ANGULAR, Some("another vehicle")));

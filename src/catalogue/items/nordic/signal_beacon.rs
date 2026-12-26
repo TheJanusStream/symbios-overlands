@@ -6,14 +6,14 @@
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 use crate::catalogue::items::fx::fire::{Blaze, Fire};
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, boss, cut_round, drum, firm, footing_disc, hoop, id_quat, jitter, limb, nest, quat_y,
     round, slab, thrown, tipped, turning, turns, windblown, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::arms::shields;
 use super::beasts::{HONEYED, dragon};
@@ -41,7 +41,7 @@ impl CatalogueEntry for SignalBeacon {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Nordic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::NORDIC_BAND
     }
     fn site(&self) -> crate::catalogue::SitePreference {

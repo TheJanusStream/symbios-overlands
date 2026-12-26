@@ -11,7 +11,7 @@
 //! inside the particle sanitiser budget (`MAX_PARTICLES = 512`) so
 //! the layer reads as atmosphere, not weather-system spectacle.
 //!
-//! The wiring layer ([`RoomRecord::default_for_did`](crate::pds::RoomRecord::default_for_did))
+//! The wiring layer ([`crate::seeded_defaults::build_room_for_did`])
 //! maps the spec 1:1 onto a `GeneratorKind::ParticleSystem` generator
 //! with a terrain-snapped Absolute placement at the spawn origin.
 
@@ -24,7 +24,7 @@ use crate::pds::{
     SovereignPuffConfig, SovereignSnowflakeConfig, SovereignSoftDiscConfig, SovereignSparkConfig,
     SovereignTextureConfig,
 };
-use crate::seeded_defaults::scene::{BiomeArchetype, EscalationTier, SceneCharacter, range_f32};
+use crate::seeded::scene::{BiomeArchetype, EscalationTier, SceneCharacter, range_f32};
 
 /// Sub-stream salt distinct from every sibling room deriver.
 const PARTICLE_STREAM_SALT: u64 = 0xFA17_1C1E_5EED_0001;
@@ -536,7 +536,7 @@ fn spec_for_mood(mood: ParticleMood, rng: &mut ChaCha8Rng, seed: u64) -> Ambient
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::seeded_defaults::scene::ThemeArchetype;
+    use crate::seeded::scene::ThemeArchetype;
 
     #[test]
     fn theme_accent_overrides_biome_mood() {

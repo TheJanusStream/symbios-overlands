@@ -3,6 +3,7 @@
 //! through - [`RepoWrite`], [`record_exists`] (the create-vs-update probe),
 //! [`chunk_writes`] and [`apply_writes`].
 
+use crate::pds::signed_post::SignedPost;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
@@ -961,7 +962,7 @@ pub(crate) async fn record_exists(
 pub(crate) async fn apply_writes(
     pds: &str,
     session: &bevy_symbios_multiuser::auth::AtprotoSession,
-    refresh: &crate::oauth::OauthRefreshCtx,
+    refresh: &impl SignedPost,
     writes: Vec<RepoWrite>,
 ) -> Result<(), String> {
     apply_writes_on(pds, session, refresh, writes, None)
@@ -1011,7 +1012,7 @@ struct MadeCommit {
 pub(crate) async fn apply_writes_on(
     pds: &str,
     session: &bevy_symbios_multiuser::auth::AtprotoSession,
-    refresh: &crate::oauth::OauthRefreshCtx,
+    refresh: &impl SignedPost,
     writes: Vec<RepoWrite>,
     swap: Option<&str>,
 ) -> Result<Option<String>, WriteRefusal> {
@@ -1059,8 +1060,7 @@ pub(crate) async fn apply_writes_on(
     if let Some(swap) = swap {
         body["swapCommit"] = swap.into();
     }
-    let (status, body) =
-        crate::oauth::oauth_post_with_refresh(&session.session, refresh, &url, &body).await?;
+    let (status, body) = refresh.post_signed(&session.session, &url, &body).await?;
     if status.is_success() {
         // An answer this build cannot read still says the batch landed.
         Ok(serde_json::from_str::<ApplyWritesAnswer>(&body)
@@ -1129,8 +1129,8 @@ mod tests {
             }
             sent
         });
-        let read = crate::config::http::block_on(async {
-            let resp = crate::config::http::default_client()
+        let read = crate::basis::http::block_on(async {
+            let resp = crate::basis::http::default_client()
                 .get(&url)
                 .send()
                 .await
@@ -1568,7 +1568,7 @@ mod error_body_cap_tests {
     }
 
     fn read_error_body(url: &str) -> String {
-        crate::config::http::block_on(async {
+        crate::basis::http::block_on(async {
             let client = reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(10))
                 .build()

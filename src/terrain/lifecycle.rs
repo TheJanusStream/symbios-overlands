@@ -407,7 +407,7 @@ mod tests {
     /// A seeded world whose first layer is plain green ground, small enough
     /// to build fast: what a recolour is made on.
     fn world() -> RoomRecord {
-        let mut record = RoomRecord::default_for_did("did:plc:recolour");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:recolour");
         let cfg = terrain(&mut record);
         cfg.grid_size = 33;
         cfg.erosion_drops = 100;

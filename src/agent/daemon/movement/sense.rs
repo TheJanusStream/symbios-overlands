@@ -197,13 +197,12 @@ pub(super) fn craft(world: &mut World) -> Option<Craft> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pds::avatar::AvatarRecord;
     use crate::player::sim::FlightBench;
 
     /// The airship stand-in in the air at `at`, holding itself up there.
     fn airship_at(at: Vec3) -> FlightBench {
         FlightBench::new(
-            &AvatarRecord::default_for_did("did:plc:agentofflineair222222222"),
+            &crate::vehicles::avatar_for_did("did:plc:agentofflineair222222222"),
             at,
         )
         .aloft()

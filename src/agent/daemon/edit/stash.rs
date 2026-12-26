@@ -36,8 +36,8 @@ use bevy::prelude::*;
 use bevy_symbios_multiuser::auth::AtprotoSession;
 use serde_json::{Value, json};
 
-use crate::catalogue::avatars::AvatarEntry;
-use crate::catalogue::worlds::WorldEntry;
+use crate::listing::avatars::AvatarEntry;
+use crate::listing::worlds::WorldEntry;
 use crate::notify::Toasts;
 use crate::pds::InventoryRecord;
 use crate::pds::inventory::{AvatarItem, WorldItem};
@@ -141,7 +141,7 @@ fn typed_name(name: Option<&str>) -> Result<Option<&str>, String> {
         Some(typed)
             if crate::pds::sanitize::names::clean_name(
                 typed,
-                crate::config::state::MAX_INVENTORY_NAME_CHARS,
+                crate::basis::bounds::MAX_INVENTORY_NAME_CHARS,
             )
             .is_none() =>
         {
@@ -321,7 +321,7 @@ pub(super) fn load(world: &mut World, name: &str) -> Result<Value, String> {
             "{name:?} is not a world, so it cannot be loaded; `agent inventory` says what it is"
         ));
     }
-    match crate::catalogue::worlds::world_by_slug(name) {
+    match crate::listing::worlds::world_by_slug(name) {
         Some(entry) => load_entry(world, entry),
         None => Err(format!(
             "neither the inventory nor the catalogue has a world called {name:?}; `agent \
@@ -441,7 +441,7 @@ mod tests {
     /// A seeded avatar with a rigged body in hand.
     fn rigged() -> AvatarRecord {
         (0..200)
-            .map(|n| AvatarRecord::default_for_did(&format!("did:plc:stashbody{n}")))
+            .map(|n| crate::vehicles::avatar_for_did(&format!("did:plc:stashbody{n}")))
             .find(|avatar| {
                 avatar
                     .body
@@ -465,7 +465,7 @@ mod tests {
 
     /// A procedural catalogue world, by its entry.
     fn a_world_entry() -> &'static WorldEntry {
-        crate::catalogue::worlds::WORLDS
+        crate::listing::worlds::WORLDS
             .iter()
             .find(|entry| entry.borough().is_none())
             .expect("a procedural world entry")
@@ -473,7 +473,7 @@ mod tests {
 
     /// A vehicle catalogue avatar, by its entry.
     fn a_vehicle_entry() -> &'static AvatarEntry {
-        crate::catalogue::avatars::AVATARS
+        crate::listing::avatars::AVATARS
             .iter()
             .find(|entry| !entry.is_rigged())
             .expect("a vehicle entry")
@@ -524,7 +524,7 @@ mod tests {
 
         // Something else on, then the item back.
         let vehicle = (0..200)
-            .map(|n| AvatarRecord::default_for_did(&format!("did:plc:stashcraft{n}")))
+            .map(|n| crate::vehicles::avatar_for_did(&format!("did:plc:stashcraft{n}")))
             .find(|avatar| avatar.body.visuals().is_some())
             .expect("a seeded vehicle");
         app.world_mut()
@@ -647,7 +647,7 @@ mod tests {
         let (mut app, _) = app_in(AGENT);
         {
             let mut live = app.world_mut().resource_mut::<LiveInventoryRecord>();
-            for n in 0..crate::config::state::MAX_INVENTORY_ITEMS {
+            for n in 0..crate::basis::bounds::MAX_INVENTORY_ITEMS {
                 live.0.put_item(
                     format!("g{n}"),
                     crate::pds::Generator::default_cuboid(),
@@ -676,7 +676,7 @@ mod tests {
     /// 90 s.
     #[test]
     fn a_world_saves_answer_names_its_own_longer_deadline() {
-        use crate::config::http::PUBLISH_TASK_DEADLINE;
+        use crate::basis::http::PUBLISH_TASK_DEADLINE;
         use crate::state::{LiveInventoryRecord, StoredInventoryRecord};
         bevy::tasks::IoTaskPool::get_or_init(bevy::tasks::TaskPool::default);
         let unresolvable = super::super::harness::UNRESOLVABLE;
@@ -828,7 +828,8 @@ mod tests {
             .0
             .put_world(
                 "Harbour".into(),
-                WorldItem::snapshot(&RoomRecord::default_for_did(AGENT)).expect("copies"),
+                WorldItem::snapshot(&crate::seeded_defaults::build_room_for_did(AGENT))
+                    .expect("copies"),
             );
         let before = room(&app);
 
@@ -965,12 +966,12 @@ mod tests {
     /// An inventory item and a Catalogue entry answer alike.
     #[test]
     fn a_worn_avatar_says_how_it_moves() {
-        use crate::seeded_defaults::{AvatarPins, CraftType, SkiffType};
+        use crate::seeded::{AvatarPins, CraftType, SkiffType};
         let (mut app, _) = app_in(AGENT);
         app.world_mut().insert_resource(LiveAvatarRecord(rigged()));
         let mut pins = AvatarPins::default();
         pins.lock_craft(Some(CraftType::Skiff(SkiffType::Wagon)));
-        let car = AvatarRecord::default_for_seed(pins.find_seed(0).expect("a skiff seed"));
+        let car = crate::vehicles::avatar_for_seed(pins.find_seed(0).expect("a skiff seed"));
         assert!(matches!(
             car.locomotion,
             crate::pds::LocomotionConfig::Car(_)
@@ -994,7 +995,7 @@ mod tests {
             "{worn}"
         );
 
-        let entry = crate::catalogue::avatars::avatar_by_slug("avatar_skiff_rover")
+        let entry = crate::listing::avatars::avatar_by_slug("avatar_skiff_rover")
             .expect("the rover Kairos's cars were built from");
         let worn = ask(
             &mut app,
@@ -1052,7 +1053,8 @@ mod tests {
             .0
             .put_world(
                 "Harbour".into(),
-                WorldItem::snapshot(&RoomRecord::default_for_did(AGENT)).expect("copies"),
+                WorldItem::snapshot(&crate::seeded_defaults::build_room_for_did(AGENT))
+                    .expect("copies"),
             );
         let save = ask(&mut app, EditRequest::Save(EditRecord::Inventory)).expect_err("refused");
         assert_eq!(save, SIGN_IN_AGAIN);
@@ -1088,7 +1090,8 @@ mod tests {
             let mut live = app.world_mut().resource_mut::<LiveInventoryRecord>();
             live.0.put_world(
                 "Harbour".into(),
-                WorldItem::snapshot(&RoomRecord::default_for_did(AGENT)).expect("copies"),
+                WorldItem::snapshot(&crate::seeded_defaults::build_room_for_did(AGENT))
+                    .expect("copies"),
             );
             live.0.put_item(
                 "Crate".into(),

@@ -39,7 +39,7 @@ pub enum Layout {
 /// looks (degrees): the landmark stands at a third of the frame rather than
 /// in the middle. The record does not say which layout a world has, and the
 /// compile knows this exact angle for the seeder's own turn, as against one
-/// an owner gave (`world_builder::compile::water::looks_aside`): a saved
+/// an owner gave (`seeded_defaults::room::keep_off::looks_aside`): a saved
 /// world depends on it, so it does not change.
 pub const LOOK_ASIDE_DEG: f32 = 11.0;
 

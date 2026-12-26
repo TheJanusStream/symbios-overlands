@@ -5,14 +5,14 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     assemble, bind, blade, carried, drum, firm, footing, glow, limb, pfp_panel, quat_x, quat_z,
     slab, strut, thrown, tipped, turns, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{CORAL, Coat, Glass, LAMPLIGHT, TURQUOISE};
 use super::joinery::tub;

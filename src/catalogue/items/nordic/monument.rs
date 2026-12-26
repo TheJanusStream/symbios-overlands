@@ -4,14 +4,14 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, battered, carried, cushion, firm, footing, id_quat, jitter, nest, pfp_panel, quat_y,
     slab, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::arms::fire_bowl;
 use super::beasts::{HONEYED, bird};

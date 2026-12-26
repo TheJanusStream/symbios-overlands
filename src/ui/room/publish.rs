@@ -76,14 +76,11 @@ pub(crate) fn spawn_room_publish_task(
     let pool = bevy::tasks::IoTaskPool::get();
     let task = pool.spawn(async move {
         let fut = async {
-            let client = crate::config::http::default_client();
+            let client = crate::basis::http::default_client();
             pds::publish_room_record(&client, &session_clone, &refresh_clone, &record, &base).await
         };
-        crate::config::http::run_or(
-            fut,
-            Err(crate::config::http::timed_out("Saving your world")),
-        )
-        .await
+        crate::basis::http::run_or(fut, Err(crate::basis::http::timed_out("Saving your world")))
+            .await
     });
     commands.spawn(PublishRoomTask {
         task,
@@ -116,12 +113,12 @@ pub(super) fn spawn_reset_task(
     let pool = bevy::tasks::IoTaskPool::get();
     let task = pool.spawn(async move {
         let fut = async {
-            let client = crate::config::http::default_client();
+            let client = crate::basis::http::default_client();
             pds::reset_room_record(&client, &session_clone, &refresh_clone, &record).await
         };
-        crate::config::http::run_or(
+        crate::basis::http::run_or(
             fut,
-            Err(crate::config::http::timed_out("Resetting your world")),
+            Err(crate::basis::http::timed_out("Resetting your world")),
         )
         .await
     });
@@ -457,7 +454,7 @@ mod tests {
                 0.0,
             );
         }
-        let record = RoomRecord::default_for_did("did:plc:savedworld");
+        let record = crate::seeded_defaults::build_room_for_did("did:plc:savedworld");
         app.insert_resource(live_sync)
             .insert_resource(crate::state::LiveRoomRecord(record.clone()))
             .insert_resource(StoredRoomRecord(record.clone()));

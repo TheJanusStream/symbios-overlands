@@ -567,7 +567,7 @@ pub(crate) mod tests {
             }
         }
         for seed in 0..200 {
-            let record = crate::pds::AvatarRecord::default_for_seed(seed);
+            let record = crate::vehicles::avatar_for_seed(seed);
             let Some(body) = record.body.visuals() else {
                 continue;
             };
@@ -577,7 +577,7 @@ pub(crate) mod tests {
                 "the body of seed {seed} costs {sum}"
             );
         }
-        for entry in &crate::catalogue::worlds::WORLDS {
+        for entry in &crate::listing::worlds::WORLDS {
             let (_, record) = entry.build("did:plc:budget").expect("builds");
             let (sum, one, template) = world_costs(&record);
             let slug = entry.slug;
@@ -619,7 +619,7 @@ pub(crate) mod tests {
             "seeded bodies",
             (0..3000u64)
                 .filter_map(|seed| {
-                    let record = crate::pds::AvatarRecord::default_for_seed(seed);
+                    let record = crate::vehicles::avatar_for_seed(seed);
                     let (sum, one) = tree_costs(record.body.visuals()?);
                     Some((format!("seed {seed}"), sum, one))
                 })
@@ -633,10 +633,10 @@ pub(crate) mod tests {
         };
         let mut seeded = Vec::new();
         for seed in 0..200u64 {
-            let record = RoomRecord::default_for_seed(seed, "did:plc:measure");
+            let record = crate::seeded_defaults::build_room(seed, "did:plc:measure");
             seeded.push(world(format!("seed {seed}"), &record));
         }
-        for entry in &crate::catalogue::worlds::WORLDS {
+        for entry in &crate::listing::worlds::WORLDS {
             let (_, record) = entry.build("did:plc:measure").expect("builds");
             seeded.push(world(entry.slug.to_owned(), &record));
         }

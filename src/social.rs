@@ -123,7 +123,7 @@ fn dispatch_resonance_queries(
             let fut = query_resonance(local_did, remote);
             // A timeout is a failure to ASK, not an answer (#1218 f297) -
             // `Unknown` rendered identically to a genuine non-mutual.
-            crate::config::http::run_or(fut, SocialResonance::Failed).await
+            crate::basis::http::run_or(fut, SocialResonance::Failed).await
         });
         commands.entity(entity).try_insert(ResonanceFetchTask(task));
     }
@@ -194,7 +194,7 @@ struct RelationshipEntry {
 }
 
 async fn query_resonance(local_did: String, remote_did: String) -> SocialResonance {
-    let client = crate::config::http::default_client();
+    let client = crate::basis::http::default_client();
 
     let url = format!(
         "https://public.api.bsky.app/xrpc/app.bsky.graph.getRelationships?actor={}&others={}",
@@ -369,7 +369,7 @@ pub fn request_mutuals(
     let pool = IoTaskPool::get();
     let task = pool.spawn(async move {
         let fut = fetch_mutuals(did);
-        crate::config::http::run_or(fut, Err(crate::config::http::timed_out("mutuals fetch"))).await
+        crate::basis::http::run_or(fut, Err(crate::basis::http::timed_out("mutuals fetch"))).await
     });
     commands.spawn(MutualsFetchTask {
         owner_did: owner_did.to_string(),
@@ -560,7 +560,7 @@ fn intersect_mutuals(follows: Vec<ProfileView>, followers: &[ProfileView]) -> Ve
 /// Enumerate `owner_did`'s mutual follows from the public AppView -
 /// unauthenticated, so it works for any owner, not just the local user.
 async fn fetch_mutuals(owner_did: String) -> Result<MutualsList, String> {
-    let client = crate::config::http::default_client();
+    let client = crate::basis::http::default_client();
     let deadline = crate::state::now_epoch_secs() + MUTUALS_WALK_BUDGET_SECS;
     let (follows, follows_truncated) =
         walk_graph(&client, "app.bsky.graph.getFollows", &owner_did, deadline).await?;
@@ -574,7 +574,7 @@ async fn fetch_mutuals(owner_did: String) -> Result<MutualsList, String> {
 
 /// Wall-clock budget for both graph walks together (#1232 f284).
 ///
-/// Comfortably inside [`crate::config::http::REQUEST_TIMEOUT`], which is
+/// Comfortably inside [`crate::basis::http::REQUEST_TIMEOUT`], which is
 /// what `run_or` races the whole operation against on wasm - so the walk
 /// gives up first and its partial intersection escapes, instead of the
 /// future being dropped with everything in it. On native `run_or` is a
@@ -927,7 +927,7 @@ mod resonance_tests {
     #[test]
     fn the_walk_budget_leaves_room_for_its_partial_result_to_escape() {
         assert!(
-            MUTUALS_WALK_BUDGET_SECS < crate::config::http::REQUEST_TIMEOUT.as_secs() as i64,
+            MUTUALS_WALK_BUDGET_SECS < crate::basis::http::REQUEST_TIMEOUT.as_secs() as i64,
             "a budget at or past the whole-operation bound returns nothing"
         );
     }

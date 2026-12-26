@@ -11,7 +11,7 @@
 //! - **The roof** is `Pick`ed once - split scales or turf.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_wharf::{SOLID, materials, wharf_rules};
 

@@ -41,14 +41,14 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     assemble, bind, cuboid_tapered, cut_round, cylinder_tapered, firm, hoop, id_quat, nest, plus,
     prim, quat_x, quat_y, slab, solid, steady,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp, Generator, Slide, SlideTerm, Spin};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fittings::{Picture, collar, hazard, pipe, plate, rod};
@@ -127,7 +127,7 @@ impl CatalogueEntry for CrateConveyor {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::IndustrialPark]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::INDUSTRIAL_BAND
     }
     /// Placed from the Catalogue alone (#1940): a showpiece of motion, it
@@ -578,8 +578,8 @@ fn build_tree() -> Generator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::measure::Bounds;
     use crate::catalogue::items::util::{motion_reach, placed, placed_at};
+    use crate::measure::Bounds;
     use crate::pds::{SpinTerm, sanitize_generator};
 
     fn built() -> Generator {

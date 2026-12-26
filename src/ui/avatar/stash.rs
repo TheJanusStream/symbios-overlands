@@ -25,7 +25,7 @@ pub(crate) fn save_to_inventory_blocked_reason(
         return Some(String::from("Your inventory has not loaded yet."));
     };
     if inventory.is_full() {
-        let cap = crate::config::state::MAX_INVENTORY_ITEMS;
+        let cap = crate::basis::bounds::MAX_INVENTORY_ITEMS;
         return Some(format!(
             "Inventory full ({cap}/{cap}) - remove an item first."
         ));
@@ -100,7 +100,7 @@ pub(crate) fn wardrobe_rkey_for(
     {
         return rkey.clone();
     }
-    crate::pds::tid::tid_now(crate::seeded_defaults::fnv1a_64(did))
+    crate::pds::tid::tid_now(crate::seeded::fnv1a_64(did))
 }
 
 /// The live avatar record that wears `item` (#1838), or `None` for an item
@@ -114,7 +114,7 @@ pub(crate) fn wear_avatar_item(
     listing: Option<&[(String, EngineAvatarRecord)]>,
     did: &str,
 ) -> Option<AvatarRecord> {
-    let entropy = crate::seeded_defaults::fnv1a_64(did);
+    let entropy = crate::seeded::fnv1a_64(did);
     item.wear(
         |body| wardrobe_rkey_for(body, stored, listing, did),
         || crate::pds::tid::tid_now(entropy),
@@ -281,7 +281,7 @@ mod tests {
     /// slot freed - of either kind - lets either in.
     #[test]
     fn a_full_stash_refuses_an_avatar_and_a_generator_alike() {
-        let cap = crate::config::state::MAX_INVENTORY_ITEMS;
+        let cap = crate::basis::bounds::MAX_INVENTORY_ITEMS;
         let vehicle = AvatarItem::from_record(&generator_record()).expect("copies");
         let mut inventory = InventoryRecord::default();
         for i in 0..cap {

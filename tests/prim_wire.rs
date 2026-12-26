@@ -170,7 +170,7 @@ fn primitive_wire_fixture_is_a_fixed_point() {
 /// order and its bytes are not stable across processes.
 #[test]
 fn seeded_room_bytes_are_pinned() {
-    use symbios_overlands::seeded_defaults::fnv1a_64;
+    use symbios_overlands::seeded::fnv1a_64;
     use symbios_overlands::seeded_defaults::room::build::build_room_with_source;
 
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/seeded_rooms.txt");
@@ -233,8 +233,7 @@ fn seeded_room_bytes_are_pinned() {
 /// the look, 2026-12-24), and only the generator hashes moved.
 #[test]
 fn seeded_berlin_room_bytes_are_pinned() {
-    use symbios_overlands::pds::RoomRecord;
-    use symbios_overlands::seeded_defaults::{RegionSource, SourceKind, fnv1a_64};
+    use symbios_overlands::seeded::{RegionSource, SourceKind, fnv1a_64};
 
     let path =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/seeded_berlin_rooms.txt");
@@ -242,7 +241,7 @@ fn seeded_berlin_room_bytes_are_pinned() {
         .filter(|&seed| RegionSource::for_seed(seed).kind == SourceKind::Berlin)
         .take(3)
         .map(|seed| {
-            let room = RoomRecord::default_for_seed(seed, "did:plc:corpus");
+            let room = symbios_overlands::seeded_defaults::build_room(seed, "did:plc:corpus");
             let source = room.geo_source.as_ref().expect("a Berlin draw");
             let mut names: Vec<&String> = room.generators.keys().collect();
             names.sort();

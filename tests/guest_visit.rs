@@ -11,7 +11,7 @@ use symbios_overlands::guest::{
 };
 use symbios_overlands::pds::avatar::LocomotionConfig;
 use symbios_overlands::pds::xrpc::{is_did_syntax, is_resolvable_did};
-use symbios_overlands::seeded_defaults::{ChassisFamily, fnv1a_64};
+use symbios_overlands::seeded::{ChassisFamily, fnv1a_64};
 
 /// A guest identifier names no account: no lookup is made for it, it fails
 /// the syntax check a peer-supplied DID must pass, and it is written as

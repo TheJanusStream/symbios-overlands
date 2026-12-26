@@ -123,12 +123,6 @@ pub(crate) const SPINE_MIN_REASON: &str = "A spine needs at least 2 points";
 pub(crate) const LATHE_MIN_REASON: &str = "A lathe needs at least 2 stations";
 pub(crate) const BLOB_MIN_REASON: &str = "A blob group needs at least one element";
 
-/// Number of nodes in `generator`'s tree, root included - what
-/// [`Cap::NodesPerGenerator`] counts.
-pub(crate) fn node_count(generator: &crate::pds::Generator) -> usize {
-    1 + generator.children.iter().map(node_count).sum::<usize>()
-}
-
 /// Depth of the deepest node in `generator`'s tree relative to the
 /// generator itself (a leaf is 0). A subtree landing at depth `d` puts its
 /// deepest node at `d + subtree_depth`, which [`Cap::Depth`] bounds.
@@ -161,6 +155,7 @@ pub(crate) fn tone_color(ui: &egui::Ui, tone: CapTone) -> egui::Color32 {
 mod tests {
     use super::*;
     use crate::pds::Generator;
+    use crate::pds::generator::node_count;
 
     /// #1210, finding 410 / 412 / 307. Every cap answers "is one more
     /// allowed?" from the sanitiser's own number, so a control disabled

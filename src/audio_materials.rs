@@ -589,7 +589,7 @@ mod tests {
     fn the_teleporter_hum_is_not_touched_by_the_bake_envelope() {
         use bevy_symbios_audio::{ClampToEnvelope, Envelope};
 
-        let patch = crate::world_builder::spatial_audio::teleporter_hum_patch();
+        let patch = crate::catalogue::items::tools::my_teleporter::teleporter_hum_patch();
         let mut clamped = patch.clone();
         clamped.clamp_to_envelope(&Envelope::default());
         assert_eq!(clamped, patch);

@@ -264,7 +264,7 @@ pub(super) fn draw_tree_panel(
                                     allow_rename,
                                     &pending,
                                     inv_for_build,
-                                    crate::ui::room::caps::node_count(node),
+                                    crate::pds::generator::node_count(node),
                                     owner_did,
                                     has_clipboard,
                                     source_ref.hidden_by(name),
@@ -625,7 +625,7 @@ fn build_tree_node(
         // unconditionally, blowing past the 50-item cap the gift-accept
         // path enforces - sanitize then silently deleted the overflow on
         // the next login. Disabled (with the reason) instead of hidden.
-        let cap = crate::config::state::MAX_INVENTORY_ITEMS;
+        let cap = crate::basis::bounds::MAX_INVENTORY_ITEMS;
         // Every kind of item counts (#1838).
         let stash_full = menu_inventory.is_some_and(|inv| inv.0.item_count() >= cap);
         if ui
@@ -809,7 +809,7 @@ mod tests {
                             true,
                             &pending,
                             None,
-                            crate::ui::room::caps::node_count(root),
+                            crate::pds::generator::node_count(root),
                             "did:plc:counter",
                             false,
                             None,
@@ -843,7 +843,7 @@ mod tests {
         let root = nested(8, 4);
         let total = 1 + 8 + 8 * 4;
         assert_eq!(
-            crate::ui::room::caps::node_count(&root),
+            crate::pds::generator::node_count(&root),
             total,
             "the fixture is the size the counts below assume"
         );

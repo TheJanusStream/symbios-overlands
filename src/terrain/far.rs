@@ -122,7 +122,7 @@ impl FarPlan {
         let talus = terrain.thermal_talus_angle.on_wire().0;
         let grass_top = terrain.material.rules[0].height_max.on_wire().0;
         let snow_from = terrain.material.rules[3].height_min.on_wire().0;
-        let sea = crate::world_builder::compile::room_water_level(record);
+        let sea = crate::pds::room::water::room_water_level(record);
         let flooded = sea.map_or(0.0, |sea| sea / height);
         let mesa = terrain.generator_kind == SovereignGeneratorKind::VoronoiTerracing
             && terrain.voronoi_num_terraces >= 3;
@@ -1008,7 +1008,8 @@ mod tests {
         plans.sort();
         plans.dedup();
         assert_eq!(plans.len(), all, "two worlds under one skyline");
-        let plain = FarPlan::of(&RoomRecord::default()).expect("a plain world has one");
+        let plain = FarPlan::of(&crate::seeded_defaults::build_room_for_did(""))
+            .expect("a plain world has one");
         assert!(plain.rise <= 220.0, "{plain:?}");
 
         let square = |min_e: i32| RoomRecord {
@@ -1017,13 +1018,16 @@ mod tests {
                 min_n: 5_820_000,
                 size_m: 1000,
             })),
-            ..RoomRecord::default()
+            ..crate::seeded_defaults::build_room_for_did("")
         };
         let one = FarPlan::of(&square(390_000)).expect("a square has one");
         assert_eq!(one.kind, FarKind::Plain);
         assert_ne!(Some(one), FarPlan::of(&square(391_000)));
 
-        for mut record in [RoomRecord::default(), square(390_000)] {
+        for mut record in [
+            crate::seeded_defaults::build_room_for_did(""),
+            square(390_000),
+        ] {
             record.environment.open_edge = true;
             let read: RoomRecord =
                 serde_json::from_str(&serde_json::to_string(&record).unwrap()).unwrap();
@@ -1042,7 +1046,7 @@ mod tests {
         use FarKind::*;
         let hm = land();
         let half = 511.0;
-        let record = RoomRecord::default();
+        let record = crate::seeded_defaults::build_room_for_did("");
         let mapper = super::super::splat::record_splat_mapper(Some(&record));
         let plain = FarPlan::of(&record).unwrap();
         for kind in [
@@ -1090,7 +1094,7 @@ mod tests {
     #[test]
     fn the_land_runs_on_before_it_rises() {
         let hm = land();
-        let record = RoomRecord::default();
+        let record = crate::seeded_defaults::build_room_for_did("");
         let mapper = super::super::splat::record_splat_mapper(Some(&record));
         let plain = FarPlan::of(&record).unwrap();
         for (kind, rise) in [(FarKind::Range, 340.0), (FarKind::Ice, 100.0)] {

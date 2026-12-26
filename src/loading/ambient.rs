@@ -912,7 +912,7 @@ mod tests {
                 .disable::<bevy::time::TimePlugin>(),
         );
         app.init_resource::<Time>();
-        let mut record = crate::pds::room::RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.environment.ambient_audio = audio;
         app.insert_resource(LiveRoomRecord(record));
         app.init_resource::<AmbientSettle>();
@@ -1116,7 +1116,7 @@ mod tests {
     fn sequence_variant_produces_wav_bytes() {
         // Use the seeded deriver so the recipe is realistic - same
         // wiring the default homeworld produces at runtime.
-        let scene = crate::seeded_defaults::SceneCharacter::for_did("did:plc:bake_test");
+        let scene = crate::seeded::SceneCharacter::for_did("did:plc:bake_test");
         let recipe = crate::seeded_defaults::AmbientRecipe::from_scene(&scene, 42).recipe;
         let stash = SovereignAudioConfig::from_sequence(&recipe);
         let bytes = bake_ambient_wav_bytes(&stash).expect("bake produces bytes");
@@ -1142,7 +1142,7 @@ mod tests {
 
     /// Seed 3's ambient recipe, as the world derives it.
     fn seeded_recipe() -> bevy_symbios_audio::SequenceRecipe {
-        let scene = crate::seeded_defaults::SceneCharacter::for_did("did:plc:loop_start");
+        let scene = crate::seeded::SceneCharacter::for_did("did:plc:loop_start");
         crate::seeded_defaults::AmbientRecipe::from_scene(&scene, 3).recipe
     }
 

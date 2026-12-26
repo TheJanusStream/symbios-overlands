@@ -11,10 +11,10 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::catalogue::items::steampunk::wrought::{P, Wrought};
 use crate::catalogue::items::util::{
     aim_y, firm, id_quat, plus, quat_mul, quat_x, quat_y, slab, tipped, turned,
 };
+use crate::making::wrought::{P, Wrought};
 use crate::pds::{Fp, Fp3, Fp4, Generator, Slide, SlideTerm};
 
 use super::coats::Coat;

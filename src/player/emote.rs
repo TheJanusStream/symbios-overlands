@@ -666,7 +666,7 @@ mod tests {
             assert_eq!(BeastEmote::from_text(word), Some(emote), "{word:?}");
         }
         assert_eq!(hint_for(Some(&beast_record(Family::Dog))), beast);
-        let person = crate::pds::AvatarRecord::default_for_did("did:plc:hint-test");
+        let person = crate::vehicles::avatar_for_did("did:plc:hint-test");
         assert_eq!(hint_for(Some(&person)), Emote::hint_line());
         assert_eq!(hint_for(None), Emote::hint_line());
     }

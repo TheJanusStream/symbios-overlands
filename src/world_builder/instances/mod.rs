@@ -588,13 +588,13 @@ pub(crate) fn far_material() -> StandardMaterial {
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;
-    use crate::pds::{InstanceCopy, InstanceSolid, RoomRecord, TransformData};
+    use crate::pds::{InstanceCopy, InstanceSolid, TransformData};
     use crate::water::{WaterMaterial, WaterSurfaces};
 
     /// The resources the spawner reaches, as the compile's own test app has
     /// them, with no renderer; the record holding `sets` of a cuboid.
     pub(crate) fn instances_app(sets: Vec<Vec<InstanceCopy>>) -> App {
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.generators.clear();
         record.placements.clear();
         record.traits.clear();

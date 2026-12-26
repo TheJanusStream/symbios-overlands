@@ -25,15 +25,16 @@
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
-use crate::catalogue::items::steampunk::wrought::arc;
 use crate::catalogue::items::util::{
     boss, cut_round, firm, footing_disc, id_quat, limb, nest, plus, quat_mul, quat_x, quat_y,
-    quat_z, steady, tight, turning,
+    quat_z, steady, turning,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
+use crate::making::tight::tight;
+use crate::making::wrought::arc;
 use crate::pds::{Fp, Fp3, Generator, SlideTerm};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::RESORT_BAND;
 use super::beach::pennant;
@@ -931,8 +932,8 @@ fn build_tree() -> Generator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::measure::Bounds;
     use crate::catalogue::items::util::{motion_reach, placed, placed_at};
+    use crate::measure::Bounds;
     use crate::pds::{SpinTerm, sanitize_generator};
 
     fn built() -> Generator {

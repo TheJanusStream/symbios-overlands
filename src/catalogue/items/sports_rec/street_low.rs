@@ -12,7 +12,7 @@
 //! [`street_games`](super::street_games).
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_games::{games_rules, materials};
 

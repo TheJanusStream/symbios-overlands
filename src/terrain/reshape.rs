@@ -106,7 +106,7 @@ fn in_corner_frame(
 
 /// The height of the sea in `record`'s world, where it has water.
 pub(crate) fn sea(record: &RoomRecord) -> Option<f32> {
-    use crate::water::bodies::{sea_level, terrain_layers};
+    use crate::pds::room::water::{sea_level, terrain_layers};
     sea_level(&terrain_layers(record))
 }
 

@@ -9,13 +9,13 @@
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, footing, id_quat, nest, pfp_panel, prim, quat_x, solid,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::growth::{
     bead, blade, breathing, creep, egg, either_shell, faint_lamp, firm, flesh, lamp, mound, pad,

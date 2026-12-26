@@ -186,7 +186,7 @@ demo world. See [`attract/ahead.rs`](../src/attract/ahead.rs).
 an account (#1962): nothing they build or change is saved, and they meet
 nobody. Where this document means a signed-in person in someone else's
 world, it says "signed-in visitor". Older comments across the crate still
-call that person a guest - in `protocol.rs`, `config.rs`, `src/network/` and
+call that person a guest - in `protocol.rs`, `src/config/`, `src/network/` and
 `ui/room/publish.rs`, for example, and `diagnostics/event.rs` uses both
 meanings. The UI uses "guest" in the new meaning only, but only one half of
 that is scanned:
@@ -634,7 +634,8 @@ its solver could not reach, and orphaned worn props swept. See
 
 **Cold start (a fresh account):** DID → `fnv1a_64(did)` seeds a
 `SceneCharacter` (landform × biome × theme + prosperity/escalation axes) →
-per-domain derivers in `src/seeded_defaults/` fill in terrain and its grass,
+per-domain derivers in `src/seeded_defaults/`, choosing with the words and dice of
+`src/seeded/`, fill in terrain and its grass,
 palette, textures, atmosphere, scatters, a themed mini-settlement drawn from the
 catalogue, and a layered ambient soundtrack → the result *is* a `RoomRecord`,
 identical on every peer that derives it. Authored values always win; the
@@ -687,6 +688,21 @@ The app is a library crate with a thin `main.rs` shim so integration tests in
 Cargo workspace - the [`crates/`](../crates/) members are the Bevy-free
 generation cores shared with the wasm Web Worker.
 
+The modules stand in layers, and a layer reads only what lies below it:
+
+| Layer | Modules | May read |
+| --- | --- | --- |
+| records | `pds`, `basis`, `seeded`, `text`, `mesher`, `measure`, `making`, `growing`, `deriving`, `faults`, `sound_bake`, `pace`, `time_of_day` | itself |
+| vehicles | `vehicles` | records |
+| catalogue | `catalogue` | records |
+| worlds | `seeded_defaults` | records, catalogue |
+| game | every other module | all of them |
+
+What two layers both need goes to the lower one, or to the records when neither
+may read the other. [`tests/layers.rs`](../tests/layers.rs) reads the source and
+holds this; it also counts the tests that still reach up, and that number only
+goes down.
+
 - [`src/pds/`](../src/pds/) - the record schemas and their PDS mapping:
   `RoomRecord` publishes as a slim manifest plus one content-addressed child
   record per generator and a long instance set's copies in content-addressed
@@ -709,13 +725,34 @@ generation cores shared with the wasm Web Worker.
   cross-app `network.symbios.avatar.*` lexicons); plus the `Generator` /
   `Placement` / `LocomotionConfig` / `AvatarBody` open unions, fixed-point
   wrappers, per-variant sanitisers, the publish-time record-size measurement
-  and its budget, the tagged avatar part-composition catalogue
-  ([`avatar/parts/`](../src/pds/avatar/parts/)) that the seeded outfit deriver
-  fills its slots from, the socio-political passes that age a built catalogue
+  and its budget, the socio-political passes that age a built catalogue
   tree (a material finish driven by the room's prosperity/escalation dials, and
   the escalation-driven ruin modifier that leans, settles and partly collapses
   a fought-over structure), the DAG-CBOR-safe audio/texture/contact-effect
-  mirrors, and the shared XRPC plumbing.
+  mirrors, and the shared XRPC plumbing. A record is signed and sent through
+  [`SignedPost`](../src/pds/signed_post.rs), which the sign-in's session
+  implements, so the schemas do not know the sign-in.
+- [`src/seeded/`](../src/seeded/) - the words and dice every seeded thing is
+  chosen with: the hash and its stream of numbers, a world's character (landform,
+  biome, theme and the two dials), an avatar's, the colour arithmetic, the names
+  of the pieces a seeded world is known by, and which part of the record a world
+  was built from.
+- [`src/mesher/`](../src/mesher/) - the shapes of the primitives as meshes, with
+  their tangents and contact shells. [`src/measure.rs`](../src/measure.rs) says
+  how large a built tree is, [`src/growing.rs`](../src/growing.rs) runs a plant's
+  rules, [`src/deriving.rs`](../src/deriving.rs) reads a shape grammar to the
+  pieces the world draws, and [`src/faults/`](../src/faults/) finds two faces in one plane and
+  parts that touch nothing. [`src/sound_bake.rs`](../src/sound_bake.rs) closes the
+  loop of a record's sound and says what is baked of it.
+- [`src/making/`](../src/making/) - the workbench of whoever builds a thing out of
+  primitives: the book and tight-face helpers, wrought pieces, placing, emitters
+  and lights. The catalogue and the vehicles both build with it.
+- [`src/vehicles/`](../src/vehicles/) - the seeded bodies: one builder per craft
+  type, their liveries and colours, and `avatar_for_did` / `avatar_for_seed`, the
+  avatar somebody has before they save one.
+- [`src/listing/`](../src/listing/) - what the Catalogue window shows, which is
+  the catalogue's entries, ready avatars and ready worlds side by side, with the
+  search over all three.
 - [`src/world_builder/`](../src/world_builder/) - the recipe → ECS compiler.
   The incremental, time-sliced executor ([`compile/`](../src/world_builder/compile/)),
   per-generator spawn arms (terrain, water, portal,
@@ -806,7 +843,7 @@ generation cores shared with the wasm Web Worker.
   dimmed and reddened by the air, the moon by night, the sky, the horizon
   and the ambient light with it, and a blue hour of its own round sunset
   (#2089); it also tells the sky whether the key
-  light is the sun or the moon. [`visit.rs`](../src/time_of_day/visit.rs)
+  light is the sun or the moon. [`visit_light.rs`](../src/visit_light.rs)
   (#2075) is the one exception to the common hour: a guest who is alone in a
   world whose day turns sees it from mid-morning on, and an owner's first
   arrival in a land nobody saved starts with the sun up. The shift lasts only
@@ -971,7 +1008,7 @@ generation cores shared with the wasm Web Worker.
   copy, #1844),
   [catalogue](../src/ui/catalogue.rs) (seven shelves of small pictures,
   #2081: which thing stands where is
-  [`catalogue/shelves.rs`](../src/catalogue/shelves.rs), the pictures are
+  [`listing/shelves.rs`](../src/listing/shelves.rs), the pictures are
   drawn ahead by the render tool, one file a shelf, fetched when it is opened
   and unpacked a strip a frame,
   [`shelf_pictures.rs`](../src/ui/shelf_pictures.rs); or the list by name;
@@ -1097,17 +1134,17 @@ generation cores shared with the wasm Web Worker.
   owner monument), functionally analogous to a user inventory but always
   present; the same entries the seeded settlement deriver draws from, but for
   the few listed in the Catalogue alone (`CatalogueEntry::seeds_worlds`, #1940). Beside them,
-  [`avatars.rs`](../src/catalogue/avatars.rs) lists the Catalogue's avatars
+  [`avatars.rs`](../src/listing/avatars.rs) lists the Catalogue's avatars
   (#1840): recipes, not stored records - each a slug, a name, its
   `AvatarPins` and a start seed, built on demand by the pinned re-roll's hunt
-  and `AvatarRecord::default_for_seed` and cached for the process. One entry
+  and `vehicles::avatar_for_seed` and cached for the process. One entry
   per craft type, plus six people, six beasts and five winged bodies (an owl,
   a fruit bat, a sugar glider and two crosses, #1882) chosen by what the
   engine's own roll varies; a drift test holds every entry to its name. The
   Attachments category holds the wearables, a person's and
   an animal's: the collar and the ear bow for a beast or a winged body, the
   saddle pad for a beast, and the leg band (#1879) for a winged body.
-  [`worlds.rs`](../src/catalogue/worlds.rs) lists its worlds (#1841) the
+  [`worlds.rs`](../src/listing/worlds.rs) lists its worlds (#1841) the
   same way: each a slug, a name, its `ScenePins` and a start seed, built by
   the World Editor re-roll's hunt and `build_room_with_source` for the
   signed-in owner - never cached, and never built to be looked at. One
@@ -1194,10 +1231,14 @@ generation cores shared with the wasm Web Worker.
   asks apps not to show them to logged-out users) and the save: a file
   written on the IO pool on the desktop, `download_bytes` on the web.
   Integration tests in [`tests/photo_card.rs`](../tests/photo_card.rs).
-- [`src/config.rs`](../src/config.rs) - centralised tuneable constants
-  (lighting, fog, locomotion physics, terrain, splat layers, textures,
-  vegetation wind, contact-effect pools, networking, HTTP timeouts, UI
-  windows).
+- [`src/config/`](../src/config/) - the game's own tuneable constants, a file
+  a subject (shadows, terrain and its far land, splat layers, textures,
+  vegetation wind, contact-effect pools, networking, the agent, UI windows).
+- [`src/basis/`](../src/basis/) - the numbers the layers under the game read:
+  what a record falls back to where it leaves something open (light, fog,
+  water, what a body moves with), the bounds on what is fetched, and the HTTP
+  client with its timeouts. A constant only the game reads belongs in
+  `config`, so that changing it does not build the records again.
 - [`src/prefs.rs`](../src/prefs.rs) - the machine-local counterpart: which
   panels are open, the per-window rects, the gizmo frame, the master mute, the
   muted DIDs and the `LocalSettings` toggles, persisted to files (native) /

@@ -7,16 +7,9 @@
 use bevy::prelude::*;
 
 use crate::pds::{RoomRecord, WaterSurface};
+use crate::seeded::names::GATEWAY;
+use crate::seeded_defaults::room::keep_off::looks_aside;
 use crate::water::bodies::RoomWater;
-
-/// The room's sea level: the lowest Water child under any Terrain-rooted
-/// generator (the canonical homeworld layout puts the room's water plane
-/// there, and a higher one is a lake, #1760), or `None` for dry rooms.
-/// Water world Y is the child's translation because the terrain anchor
-/// sits at the origin unsnapped.
-pub(crate) fn room_water_level(record: &RoomRecord) -> Option<f32> {
-    crate::water::bodies::sea_level(&crate::water::bodies::terrain_layers(record))
-}
 
 /// The room's water as drawn on `heightmap` (#1594): its sea and its lakes
 /// (#1760), each reader asking the level at its own point
@@ -419,7 +412,7 @@ pub(crate) fn landing_on(
 
 /// Where `record`'s seeded landmark stands as the compile stands it on
 /// `ground`, beside where its record placed it, both world XZ (#1777): its
-/// [`LANDMARK`](super::scatter::LANDMARK) placement among the seeded
+/// [`LANDMARK`](crate::seeded::names::LANDMARK) placement among the seeded
 /// structures - snapped, avoiding water - as the scatters keep off it.
 pub(super) fn seeded_landmark(
     record: &RoomRecord,
@@ -437,7 +430,7 @@ pub(super) fn seeded_landmark(
                 avoid_water_clearance,
                 size,
                 ..
-            } if generator_ref == super::scatter::LANDMARK => Some((
+            } if generator_ref == crate::seeded::names::LANDMARK => Some((
                 [transform.translation.0[0], transform.translation.0[2]],
                 super::pad::snapped_absolute_anchor(
                     ground,
@@ -451,46 +444,10 @@ pub(super) fn seeded_landmark(
         })
 }
 
-/// How far a landing's facing may stand off the bearing to its landmark and
-/// still look at it (degrees, #1777): wide of the record's own rounding,
-/// narrow of any turn an owner gives it.
-const LOOKS_AT_DEG: f32 = 1.0;
-
-/// How near [`LOOK_ASIDE_DEG`](crate::seeded_defaults::room::layout::LOOK_ASIDE_DEG)
-/// off the bearing to its landmark a landing's facing is for the turn to be
-/// the seeder's own (degrees, #2092): wide of the record's rounding, and so
-/// narrow that an owner who turned theirs by hand does not come to it.
-const SEEDERS_TURN_DEG: f32 = 0.02;
-
-/// How far past the point `at` `landing` looks, in degrees to add to the
-/// bearing's yaw, where it looks at it: 0 within [`LOOKS_AT_DEG`] of the
-/// bearing (#1777), or the turn a seeded arrival takes to one side or the
-/// other (#2092). `None` for one its owner turned, which keeps its own
-/// facing and its trees.
-pub(super) fn looks_aside(landing: &crate::pds::DefaultLanding, at: [f32; 2]) -> Option<f32> {
-    let [x, z] = landing.pos.0;
-    let (dx, dz) = (at[0] - x, at[1] - z);
-    if dx * dx + dz * dz < 1.0 {
-        return None;
-    }
-    let off = (landing.yaw_deg.0 - libm::atan2f(-dx, -dz).to_degrees()).rem_euclid(360.0);
-    let off = if off > 180.0 { off - 360.0 } else { off };
-    let turn = crate::seeded_defaults::room::layout::LOOK_ASIDE_DEG;
-    if off.abs() <= LOOKS_AT_DEG {
-        Some(0.0)
-    } else if (off.abs() - turn).abs() <= SEEDERS_TURN_DEG {
-        Some(turn.copysign(off))
-    } else {
-        None
-    }
-}
-
-/// The generator the seeded room's gate is placed by.
-pub(super) const GATEWAY: &str = "social_gateway";
-
 #[cfg(test)]
 mod water_avoidance_tests {
     use super::*;
+    use crate::pds::room::water::room_water_level;
     use crate::pds::{GeneratorKind, Placement};
 
     /// #1586, #1724: the record says whether there is water, Berlin where
@@ -500,7 +457,7 @@ mod water_avoidance_tests {
     fn berlins_water_is_its_own_bodies_where_the_region_has_any() {
         use crate::terrain::FinishedHeightMap;
         use crate::terrain::geo::GeoGround;
-        let record = RoomRecord::default_for_did("did:test:water");
+        let record = crate::seeded_defaults::build_room_for_did("did:test:water");
         let own = RoomWater::sea_alone(Some(
             room_water_level(&record).expect("seeded rooms carry water"),
         ));
@@ -544,7 +501,7 @@ mod water_avoidance_tests {
 
     #[test]
     fn room_water_level_reads_seeded_record() {
-        let record = RoomRecord::default_for_did("did:test:water");
+        let record = crate::seeded_defaults::build_room_for_did("did:test:water");
         let level = room_water_level(&record).expect("seeded rooms always carry water");
         assert!(
             level >= 0.0,
@@ -554,7 +511,7 @@ mod water_avoidance_tests {
 
     #[test]
     fn landmark_placement_opts_into_water_avoidance() {
-        let record = RoomRecord::default_for_did("did:test:water");
+        let record = crate::seeded_defaults::build_room_for_did("did:test:water");
         let landmark_avoids = record.placements.iter().any(|p| {
             matches!(
                 p,
@@ -610,7 +567,7 @@ mod water_avoidance_tests {
     #[test]
     fn a_landing_on_berlins_water_comes_ashore() {
         let (berlin, hm) = lake_and_street();
-        let record = RoomRecord::default_for_did("did:test:ashore");
+        let record = crate::seeded_defaults::build_room_for_did("did:test:ashore");
         // On the jetty's bearing: walked out along it, onto the jetty.
         let (x, z) = landing_ashore(&record, &berlin, (0.0, -10.0));
         assert!(x == 0.0 && z <= -30.0 && z > -40.0, "({x}, {z})");
@@ -723,7 +680,7 @@ mod water_avoidance_tests {
                 avoid_water_clearance,
                 ..
             } = placement
-                && generator_ref == super::super::scatter::LANDMARK
+                && generator_ref == crate::seeded::names::LANDMARK
             {
                 transform.translation.0 = [landmark[0], 0.0, landmark[1]];
                 transform.scale.0 = [1.0; 3];
@@ -772,7 +729,7 @@ mod water_avoidance_tests {
                     generator_ref,
                     transform,
                     ..
-                } if generator_ref == super::super::scatter::LANDMARK => {
+                } if generator_ref == crate::seeded::names::LANDMARK => {
                     Some(super::super::pad::snapped_absolute_anchor(
                         &super::super::pad::AnchorGround::new(&pond, &water),
                         generator_ref,

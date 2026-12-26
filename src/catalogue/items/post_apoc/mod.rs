@@ -57,7 +57,7 @@ mod salvage;
 mod stencils;
 mod yard;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// The settled camp: a place with a mast, a depot and lights along the eaves
 /// is Modest to Rich. The poor end of the theme is tagged [`POSTAPOC_POOR`].

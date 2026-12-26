@@ -55,7 +55,7 @@ impl Sanitize for SovereignGrassConfig {
                 v,
                 limits::MIN_GRASS_HEIGHT,
                 limits::MAX_GRASS_HEIGHT,
-                crate::config::grass::BLADE_HEIGHT,
+                crate::basis::ground::BLADE_HEIGHT,
             )
         });
         self.width = self.width.map(|v| {
@@ -63,7 +63,7 @@ impl Sanitize for SovereignGrassConfig {
                 v,
                 limits::MIN_GRASS_WIDTH,
                 limits::MAX_GRASS_WIDTH,
-                crate::config::grass::BLADE_WIDTH,
+                crate::basis::ground::BLADE_WIDTH,
             )
         });
         self.clumpiness = self

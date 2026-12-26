@@ -9,14 +9,14 @@
 //! See [`civic::monument`](crate::catalogue::items::civic::monument) for the
 //! rules this family shares.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::space_outpost::eclipse::{corona, gold, light, star_map, stone};
 use crate::catalogue::items::util::{
     battered, bind, boss, drum, finish, firm, footing_disc, nest, pfp_panel, quat_x, slab, tipped,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 /// The portrait's side, the disc's middle and the radius of its blocks.
 const PANEL: f32 = 1.5;

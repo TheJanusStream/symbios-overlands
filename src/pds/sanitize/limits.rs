@@ -104,9 +104,9 @@ pub const MAX_SCATTER_COUNT: u32 = 100_000;
 /// into the room carries its name across (#1205). Over-long keys are
 /// cut on load ([`super::names::sanitize_keys`]), never dropped, and the
 /// rename dialog refuses them at the point of typing. Aliases
-/// [`crate::config::state::MAX_INVENTORY_NAME_CHARS`] so the two cannot
+/// [`crate::basis::bounds::MAX_INVENTORY_NAME_CHARS`] so the two cannot
 /// drift.
-pub const MAX_GENERATOR_NAME_CHARS: usize = crate::config::state::MAX_INVENTORY_NAME_CHARS;
+pub const MAX_GENERATOR_NAME_CHARS: usize = crate::basis::bounds::MAX_INVENTORY_NAME_CHARS;
 /// A world's name, in characters (#1783): a place name, which a banner or
 /// the account chip shows beside its owner's handle.
 pub const MAX_WORLD_NAME_CHARS: usize = 32;

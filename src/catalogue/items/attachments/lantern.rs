@@ -16,13 +16,14 @@
 //! child, and the emitter and the audio live beside the draft in the
 //! root's true-scale frame.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
-use crate::catalogue::items::fx::{Emitter, node, patch};
+use crate::catalogue::items::fx::{node, patch};
 use crate::catalogue::items::util::{
     cuboid_tapered, cylinder_tapered, id_quat, nest, prim, prim_scaled, quat_x, solid, sphere,
     torus, uv_for_scale,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole, ThemeArchetype};
+use crate::making::Emitter;
+use crate::making::light::{Lamp, lit};
 use crate::pds::{
     EmitterShape, Fp, Fp3, Generator, ParticleBlendMode, SovereignMaterialSettings,
     SovereignSparkConfig, SovereignTextureConfig,

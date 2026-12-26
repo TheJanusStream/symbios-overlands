@@ -920,7 +920,7 @@ mod place_drop_tests {
     /// point is off the wire's grid, and the placement stands on the grid.
     #[test]
     fn a_drop_lands_on_the_values_its_peers_hold() {
-        let mut record = crate::pds::RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.generators.insert(
             "crate".to_string(),
             Generator::from_kind(crate::ui::room::construct::make_default_for_kind("Cuboid")),
@@ -955,7 +955,7 @@ mod place_drop_tests {
     #[test]
     fn a_drop_named_at_the_cap_lands_beside_its_namesake() {
         let name = "w".repeat(crate::pds::limits::MAX_GENERATOR_NAME_CHARS);
-        let mut record = crate::pds::RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.generators.clear();
         record.placements.clear();
         let kind = crate::ui::room::construct::make_default_for_kind;
@@ -1144,7 +1144,7 @@ mod place_drop_tests {
     #[test]
     fn a_game_dropped_is_added_and_placed_nowhere() {
         let kind = crate::ui::room::construct::make_default_for_kind;
-        let mut record = crate::pds::RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.placements.clear();
         record
             .generators

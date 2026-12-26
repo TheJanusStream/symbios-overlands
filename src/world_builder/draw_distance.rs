@@ -465,7 +465,7 @@ mod tests {
     use std::collections::HashSet;
 
     use super::*;
-    use crate::config::camera::fog::VISIBILITY;
+    use crate::basis::fog::VISIBILITY;
     use crate::state::LocalSettings;
 
     /// Fogs across the sanitizer's whole range (10 m to 10 km), the seeded
@@ -974,7 +974,7 @@ mod ecs_tests {
         settle(&mut app);
         let parts = parts(&mut app);
         // The config fog (350 m) is past both cuts.
-        let fog = crate::config::camera::fog::VISIBILITY;
+        let fog = crate::basis::fog::VISIBILITY;
         assert!(fog >= 2.0 * cfg::DEFAULT_M);
 
         let tuft = of(&parts, "tuft");

@@ -113,7 +113,7 @@ pub(super) fn spawn_water_volume(
     // implicit `base_wl` baseline (LEVEL_FACTOR * HEIGHT_SCALE) is
     // gone too. The default homeworld preserves its historical
     // waterline by setting that altitude on the Water generator's
-    // placement transform inside `RoomRecord::default_for_did`.
+    // placement transform inside `crate::seeded_defaults::build_room_for_did`.
 
     // Flat `Plane3d` at the placement transform's altitude. The
     // previous iteration spawned a 1×1×1 `Cuboid` scaled to

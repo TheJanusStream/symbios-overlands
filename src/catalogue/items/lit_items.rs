@@ -4,7 +4,7 @@
 //! (`world_builder::light`).
 //!
 //! Which glowing parts are lamps is decided where each item is built (see
-//! [`super::fx::light`]); this pins the outcome, item by item, in [`LIT`],
+//! [`crate::making::light`]); this pins the outcome, item by item, in [`LIT`],
 //! so a lamp that loses its light or a glow that gains one shows up here.
 //!
 //! A lamp with a light also glows where it is seen (#1927, the owner's rule
@@ -15,8 +15,8 @@
 use bevy::math::{Affine3A, UVec2, Vec3};
 
 use super::ENTRIES;
-use super::fx::light::ITEM_CLUSTER_COST;
 use crate::catalogue::CatalogueEntry;
+use crate::making::light::ITEM_CLUSTER_COST;
 use crate::pds::{FireLook, Fp3, Generator, GeneratorKind, LightFlicker, LightShape, LightSource};
 use crate::world_builder::light::{ClusterView, Cone};
 
@@ -400,7 +400,7 @@ fn framed(tree: &Generator) -> Vec<(&Generator, &LightSource, Affine3A)> {
         parent: Affine3A,
         out: &mut Vec<(&'a Generator, &'a LightSource, Affine3A)>,
     ) {
-        let world = parent * super::measure::transform_of(&node.transform).compute_affine();
+        let world = parent * crate::measure::transform_of(&node.transform).compute_affine();
         if let Some(light) = &node.light {
             out.push((node, light, world));
         }
@@ -504,7 +504,7 @@ fn cluster_cost(tree: &Generator) -> u32 {
             )
         })
         .collect();
-    let bounds = super::measure::tree_bounds(tree).expect("a lit item draws");
+    let bounds = crate::measure::tree_bounds(tree).expect("a lit item draws");
     let middle = bounds.center();
     let half = bounds.size() * 0.5;
     let away = half.x.max(half.z) + STANDOFF_M;
@@ -559,7 +559,7 @@ fn glow_of(node: &Generator) -> Option<[f32; 3]> {
     node.kind
         .material()
         .filter(|m| m.emission_strength.0 > 0.0)
-        .map(super::fx::light::glow_color)
+        .map(crate::making::light::glow_color)
 }
 
 /// The standing flames `node` draws, if it is a fire's.
@@ -640,7 +640,7 @@ fn every_lamp_in_the_catalogue_carries_its_lights() {
 /// is lit by day.
 #[test]
 fn every_light_shines_its_own_glow_and_only_by_night() {
-    use super::fx::light::{FIRELIGHT, FLAMELIGHT, firelight};
+    use crate::making::light::{FIRELIGHT, FLAMELIGHT, firelight};
     let mut seen = 0;
     for entry in ENTRIES {
         let tree = built(*entry);
@@ -767,7 +767,7 @@ fn every_spot_meets_what_it_lights_inside_its_reach() {
 /// lights it would graze it and light nothing.
 #[test]
 fn ground_markers_stand_their_lights_over_their_lamps() {
-    use super::fx::light::{MARKER_LIFT_M, MARKER_REACH_M};
+    use crate::making::light::{MARKER_LIFT_M, MARKER_REACH_M};
     for slug in ["helipad", "landing_pad"] {
         let entry = ENTRIES.iter().find(|e| e.slug() == slug).expect("an item");
         let tree = built(*entry);
@@ -794,10 +794,10 @@ fn ground_markers_stand_their_lights_over_their_lamps() {
 /// in for it.
 #[test]
 fn a_lamp_turned_and_stretched_in_an_item_shines_where_the_item_means() {
-    use super::fx::light::{Lamp, MARKER_LIFT_M, lit, lit_at};
     use super::util::{
         assemble, cuboid_tapered, glow, id_quat, prim, quat_mul, quat_x, quat_y, solid,
     };
+    use crate::making::light::{Lamp, MARKER_LIFT_M, lit, lit_at};
     let aim = Vec3::new(0.2, -1.0, -0.6);
     let at = Vec3::new(0.1, 4.2, -0.5);
     let mut head = prim(

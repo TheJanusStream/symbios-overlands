@@ -14,7 +14,7 @@ use super::settlement::{
 };
 use super::siting::{FootprintGround, TerrainProbe};
 use crate::catalogue::{CatalogueEntry, Lining, StructureRole, entries_for_room};
-use crate::seeded_defaults::scene::{SceneCharacter, pick};
+use crate::seeded::scene::{SceneCharacter, pick};
 
 /// Sub-stream salt distinct from every sibling room deriver.
 const LINING_STREAM_SALT: u64 = 0x1780_11E5_1780_11E5;

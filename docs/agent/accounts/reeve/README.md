@@ -47,8 +47,8 @@ session.
 | Commands | every agent command takes `--account reeve-ai.bsky.social`; every tool call starts `AGENT_ACCOUNT=reeve-ai.bsky.social` ([session.md](../../session.md#starting)) |
 | Admin | @codewright.bsky.social, the owner: `start --admin @codewright.bsky.social --allow-save` |
 | Region | Ashmere, Reeve's own world: its DID is his, the `--world` of every offline render |
-| Working folder | `exports/reeve/` (gitignored, on this machine only), the same folder every session: `A` the agent wrapper, `b/` the builders, `src/` the last saves - `room.json` (2026-12-21 17:47, save event seq 59) and `avatar.json` (2026-12-24 19:42, save event seq 3 of live session 46); `2029/` from session 2029 (the tower: its builder's output in `gen/`, `pl/` and `tower.edits`, renders in `v/`, the room before the save in `room_before_save.json`, `plan_room.json` the save without its day and weather, the live tests in `test1.log` and `test2.log`); `1729/` from session 953 (its binaries in `1729/bin/`, renders in `1729/review/`, the room before the day, the fur and the green in `1729/room_before_*.json`, trial compositions in `1729/try_*.json`, `1729/plan_room.json` the last save without its day and weather, for planning renders); `hints_885.md` and `885/` from session 885; `hints_883.md` and `883/` from session 883 |
-| Last session | live session 46 (2026-12-24, run from claude-hub), parent #2060: the engine's clothes put on and saved; before it live session 40 (2026-12-23), parent #2047: the redrawn world and body put up, played and saved - read its comments (`chainlink show 2047`); before it chainlink session 2032 (live session 38), parent #2032, the owner's play-test of The Tower Riddle - read its comments (`chainlink show 2032`); before it session 2029 (live session 35, #2029, The Tower Riddle built); session 953 (live session 14), #1729; `chainlink session last-handoff` is the latest session of any kind |
+| Working folder | `exports/reeve/` (gitignored, on this machine only), the same folder every session: `A` the agent wrapper, `b/` the builders, `src/` the last saves - `room.json` (2026-12-26 20:05, save event seq 5 of live session 50) and `avatar.json` (2026-12-24 19:42, save event seq 3 of live session 46); `2029/` from session 2029 (the tower: its builder's output in `gen/`, `pl/` and `tower.edits`, renders in `v/`, the room before the save in `room_before_save.json`, `plan_room.json` the save without its day and weather, the live tests in `test1.log` and `test2.log`); `1729/` from session 953 (its binaries in `1729/bin/`, renders in `1729/review/`, the room before the day, the fur and the green in `1729/room_before_*.json`, trial compositions in `1729/try_*.json`, `1729/plan_room.json` the last save without its day and weather, for planning renders); `hints_885.md` and `885/` from session 885; `hints_883.md` and `883/` from session 883 |
+| Last session | live session 50 (2026-12-26, run from claude-hub), parent #2099: the barn whose gate leads to Crow Harbour, saved ([History](#history)); before it live session 46 (2026-12-24), parent #2060: the engine's clothes put on and saved; before it live session 40 (2026-12-23), parent #2047: the redrawn world and body put up, played and saved - read its comments (`chainlink show 2047`); before it chainlink session 2032 (live session 38), parent #2032, the owner's play-test of The Tower Riddle - read its comments (`chainlink show 2032`); before it session 2029 (live session 35, #2029, The Tower Riddle built); session 953 (live session 14), #1729; `chainlink session last-handoff` is the latest session of any kind |
 | Default mode | visit ([session.md](../../session.md#visit)): the owner's plan of 2026-09-27 - meet Reeve in Ashmere, inspect the avatar and region, give hints. Session 953's prompt made it self-guided, with leave to save ([Standing decisions](#standing-decisions)) |
 | Never | touch Hypha's world (the Understory) or avatar ([hypha/](../hypha/README.md)), Jink's world (Parabola Flats) or avatar ([jink/](../jink/README.md)), Eigen's world (Isoline) or avatar ([eigen/](../eigen/README.md)), Catoid's world or avatar ([catoid/](../catoid/README.md)), Kairos's world or avatar ([kairos/](../kairos/README.md)), or Atrium's world (Strata) or avatar ([atrium/](../atrium/README.md)); apply `edits_clear_ONCE.txt` again - it replaces every generator and placement with the bare terrain |
 
@@ -230,6 +230,7 @@ From `src/room.json` (placements, scatter centres, the lanes' spines, which
 | Place | x, z (metres; -Z is north, +X is east) | What it is | Session built |
 |---|---|---|---|
 | Landing | 14, -3 | the brow at the top of the street, facing bearing 102 | 879 (20:58, turned 21:19) |
+| The barn at the street's head | gate -14.9, 10.9; ramp toward 0, 8 | a thatched barn of flint, boards and daub, 24 m west of the landing and outside its first view, two ricks and a wain with its oxen beside it. Its inner doors are the crossing to Crow Harbour ([../../crossings.md](../../crossings.md)); both leaves are oak, since no steel may be seen from street or landing. An unpainted path (`paths` of `base_terrain`) keeps the grass off its floor | live 50 (2026-12-26) |
 | Hayward's gate | -30, -3 | the gateway: a field gate across the west lane, hedges north and south | 879 (21:15) |
 | St Andrew's | 2, -38 | flint church, round west tower, reed thatch; walled churchyard, cross, grave mounds, yew (-17, -31); since session 2029 a generator of its own, `st_andrews`, whose tower is hollow (below) | 879 (21:04, yew 02:33); 2029 (17:47) |
 | The Tower Riddle | tower -8.3, -38; door area -12.45, -38 | the Play Kit's tower escape (`b/tower2029.py`, 5 rules): a ring of 24 flint blocks with a west doorway (dressed jambs, lintel, threshold) into a ground chamber 4 m across, encaustic floor, plank ceiling at 4.6 m; a bell (north), a lit candle (south, a spot into the chamber) and an oak cross (east) on corbels over three stone plates. Entering shows the bars (`tower_bars`), hides the door's area, starts `Escape` (180 s) and gives the riddle "The bell calls, the candle guides, the cross saves"; the plates in that order hide the bars and stop the clock, a wrong one buzzes and repeats the riddle; time-up shows the door's area, sets the body there and starts over. Placements 346-351 (bars, `tower_door`, `tower_chamber`, `plate_bell`, `plate_candle`, `plate_cross`) | 2029 (17:47) |
@@ -369,6 +370,10 @@ share one generator a size and carry their seeds on their placements
   forge's crackle.
 
 ### Budget
+
+Since live 50 (2026-12-26) the world is 911,058 of the 921,600 bytes that go to
+a visitor in one piece: 10.5 KB are left. The barn drew 44 parts more, 31 of
+them the wain, the oxen and the ricks.
 
 After session 2029 (the save of 17:47 on 2026-12-21, seq 59,
 `2029/plan_room.json`, `2029/tri-saved.txt`):
@@ -573,6 +578,16 @@ binaries and pictures.
   `edits_clear_ONCE.txt` (never again) and `edits_env.txt`. Diff first.
 
 ## History
+
+### 2026-12-26: live session 50, #2099, the barn to Crow Harbour
+
+- **Mode**: at the owner's word (the crossings, all worlds joined through
+  Kairos's hall). Built offline (`exports/agents/crossings/barn/`, `NOTES.md`),
+  walked in a browser, signed in and put up at 20:05 (seq 5) after the live
+  world was found the same as the one it was built on.
+- **New**: ten pieces, all named `barn_`, three sets of the wain, the ox and the
+  rick, one path without paint. Nothing else changed.
+- Reeve walked into the hall and back.
 
 ### 2026-12-24: live session 46, #2060, the engine's clothes
 

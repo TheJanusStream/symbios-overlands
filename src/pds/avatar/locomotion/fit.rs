@@ -107,7 +107,7 @@ pub fn fit_on_foot(body: &EngineAvatarRecord, base: &HumanoidParams) -> Humanoid
     }
 }
 
-/// The stature rule (#1060), as `default_visuals::humanoid_locomotion` wrote
+/// The stature rule (#1060), as `vehicles::humanoid_locomotion` wrote
 /// it: a person is roughly a tenth of their height across the shoulders, and
 /// the clamp keeps a rolled extreme inside collider sanity.
 fn person(stature: f32, base: &HumanoidParams) -> HumanoidParams {
@@ -702,7 +702,7 @@ pub(crate) fn default_beast(family: symbios_avatar::plan::Family) -> EngineAvata
 /// to it - what the editor's refit will leave (#1802).
 #[cfg(test)]
 pub(crate) fn beast_record(family: symbios_avatar::plan::Family) -> crate::pds::AvatarRecord {
-    let mut record = crate::pds::AvatarRecord::default_for_did("did:plc:beast-bench");
+    let mut record = crate::vehicles::avatar_for_did("did:plc:beast-bench");
     record.locomotion =
         fit_on_foot(&default_beast(family), &HumanoidParams::default()).into_config();
     record

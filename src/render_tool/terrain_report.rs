@@ -927,7 +927,7 @@ mod plan {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world_builder::compile::water::room_water_level;
+    use crate::pds::room::water::room_water_level;
 
     /// #1724: water with no sea - Berlin's own bodies - is reported, each
     /// body by its level and cells, with the share of the map under them.

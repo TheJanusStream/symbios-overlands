@@ -12,7 +12,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::black_monolith::{BALL, CLAW, CUT, DEEP, HALF, JOINT, STAND, STONES, TOP, rim_stone};
 use super::cuts::{cut_block, dull, faded, half_ball, hollow, hollow_ends, leaves, shaft, stand};
@@ -36,7 +36,7 @@ impl CatalogueEntry for BrokenMonolith {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AlienMonolithic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::MONOLITH_POOR
     }
     fn footprint(&self) -> Footprint {

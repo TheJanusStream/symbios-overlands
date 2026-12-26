@@ -3,7 +3,7 @@
 //! before its veranda, and bougainvillea up its garden side.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_season::{ROUND, SOLID, materials, season_rules};
 

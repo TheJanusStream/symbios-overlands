@@ -9,14 +9,14 @@
 
 use std::f32::consts::PI;
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, cushion, drum, firm, footing, footing_disc, hoop, id_quat, nest, plus, quat_mul,
     quat_x, quat_y, slab, tipped, turned, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fx;
@@ -47,7 +47,7 @@ impl CatalogueEntry for Amphitheatre {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AncientClassical]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::ANCIENT_BAND
     }
     fn footprint(&self) -> Footprint {

@@ -7,21 +7,22 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     bind, bind_walls, block, boss, cut_round, disc, firm, footing, hoop, id_quat, nest, plus,
     quat_x, quat_y, quat_z, round_x, slab, thrown, turned, turning,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp, Generator, Spin, SpinTerm};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fittings::{gauge, handwheel, pipe};
 use super::flora::{bracket, bud, crest, fan, lily};
 use super::fx;
 use super::gears::{Run, Wheel, shaft, sideways};
-use super::wrought::{P, Wrought, arc};
+use crate::catalogue::items::steampunk::coats::Wrought;
+use crate::making::wrought::{P, arc};
 
 pub struct Foundry;
 
@@ -45,7 +46,7 @@ impl CatalogueEntry for Foundry {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Steampunk]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::STEAM_BAND
     }
     fn footprint(&self) -> Footprint {

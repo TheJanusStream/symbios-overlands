@@ -13,9 +13,9 @@ use bevy::mesh::{Indices, Mesh, VertexAttributeValues};
 use bevy::prelude::Transform;
 use symbios_avatar::{Hat, Socket};
 
+use crate::mesher::build_primitive_mesh;
 use crate::pds::avatar::{EngineAvatarRecord, ResolvedAttachment, RiggedKind, dresses};
 use crate::pds::{AttachmentRecord, Generator};
-use crate::world_builder::build_primitive_mesh;
 
 /// Half the breadth a prop that declares no fit has to have, both ways, to be
 /// a hat and not a flower or a feather, metres.

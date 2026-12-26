@@ -24,8 +24,8 @@ use bevy::mesh::{Mesh, VertexAttributeValues};
 use bevy::prelude::*;
 
 use crate::config::ui::face_pick as cfg;
+use crate::mesher::FaceTable;
 use crate::pds::generator::FaceKey;
-use crate::world_builder::FaceTable;
 
 /// Shared state between the Faces panel (egui) and the scene click handler
 /// (`super::pick_on_scene_click`).
@@ -275,8 +275,8 @@ pub(super) fn draw_face_pick_highlight(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mesher::build_primitive_mesh;
     use crate::pds::GeneratorKind;
-    use crate::world_builder::build_primitive_mesh;
 
     /// The resolution the whole feature rests on: a hit triangle index,
     /// looked up in the hit entity's own group table, names a face.

@@ -279,7 +279,7 @@ fn refusal(world: &World, kind: RecordKind) -> Option<String> {
                 return unread(&recovery.reason);
             }
             let live = world.get_resource::<LiveInventoryRecord>()?;
-            let most = crate::config::state::MAX_INVENTORY_ITEMS;
+            let most = crate::basis::bounds::MAX_INVENTORY_ITEMS;
             let count = live.0.item_count();
             if count > most {
                 return Some(format!(

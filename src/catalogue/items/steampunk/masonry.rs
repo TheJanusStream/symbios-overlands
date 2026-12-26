@@ -8,7 +8,8 @@ use crate::pds::{Fp4, Generator};
 
 use super::coats::Coat;
 use super::flora::{bracket, fan};
-use super::wrought::{P, Wrought, arc};
+use crate::catalogue::items::steampunk::coats::Wrought;
+use crate::making::wrought::{P, arc};
 
 /// Courses of a moulding round a block of `plan` about `middle`, from `y` up:
 /// how high each is, how far it stands out, and its coat.

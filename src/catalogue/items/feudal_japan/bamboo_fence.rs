@@ -5,7 +5,7 @@
 use crate::catalogue::items::util::{bind, firm, id_quat, jitter, nest, quat_y, slab, tipped};
 use crate::catalogue::{CatalogueEntry, Footprint, Lining, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::garden::{iris, rock};
@@ -34,7 +34,7 @@ impl CatalogueEntry for BambooFence {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::FeudalJapan]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::FEUDAL_BAND
     }
     fn footprint(&self) -> Footprint {

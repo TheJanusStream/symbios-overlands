@@ -246,8 +246,8 @@ pub struct VegetationWind {
 impl Default for VegetationWind {
     fn default() -> Self {
         Self {
-            dir: Vec2::from_array(crate::config::lighting::clouds::WIND_DIR),
-            speed: crate::config::lighting::clouds::SPEED,
+            dir: Vec2::from_array(crate::basis::clouds::WIND_DIR),
+            speed: crate::basis::clouds::SPEED,
             storm: 0.0,
         }
     }

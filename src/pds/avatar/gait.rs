@@ -10,18 +10,18 @@
 
 use super::locomotion::clamp_pos;
 use crate::pds::types::Fp;
-use crate::seeded_defaults::AvatarGait;
+use crate::seeded::AvatarGait;
 use serde::{Deserialize, Serialize};
 
 /// What a boat's list is, per metre of `idle_sway_amplitude`, in radians
 /// - the list a SLOOP has, which every other hull's is a multiple of.
 ///
-/// # Why these four numbers live beside the record and not beside the
+/// # Why these numbers and laws live beside the record and not beside the
 /// profile that animates with them
 ///
 /// They are the translation between a record FIELD and a motion, so both
 /// ends need them: `player::gait` reads a record and animates, and
-/// `default_visuals::seeded_gait` decides what a seeded craft's record
+/// `vehicles::seeded_gait` decides what a seeded craft's record
 /// should say in order to move a given way. `player` already depends on
 /// `pds` everywhere, and nothing under `pds` reaches the other way, so the
 /// definitions sit here and `player::gait::veh` names them. Moving them the
@@ -55,9 +55,88 @@ pub(crate) const SKIFF_SHIVER_HZ: f32 = 9.0;
 /// own - engine buzz, lazy drift - far from the human sway band, so they
 /// consume the authored frequency as a RATIO against this nominal (#878).
 /// It is also how a per-type engine pace is written into a record with no
-/// new field: `default_visuals::seeded_gait` picks the frequency that lands
+/// new field: `vehicles::seeded_gait` picks the frequency that lands
 /// the buzz on the engine's own hertz.
 pub(crate) const NOMINAL_SWAY_HZ: f32 = 0.8;
+
+/// Below this mass (kg) a skiff leans INTO her corner, and above
+/// [`BANK_ROLLS_OUT_ABOVE_KG`] she rolls OUT of it, blending smoothly
+/// between (#1381). See [`skiff_bank_sign`].
+///
+/// # Where the two numbers come from
+///
+/// The measured GAP between the roadster's mass band and the wagon's,
+/// over seeds 0..4000 at the ported feels
+/// (`vehicles::tests::audit_the_skiff_mass_bands`):
+///
+/// ```text
+/// Cyclecar      480.0 -  622.1      Roadster    779.0 - 1042.1
+/// Rover         480.0 -  599.4    < the gap: 82.5 kg >
+/// Dune buggy    489.2 -  627.3      Wagon      1124.6 - 1500.0
+///                                   Armoured   1205.9 - 1500.0
+/// ```
+///
+/// Centred in that gap with about 18 kg of margin at each end, so no
+/// seeded craft of any type falls INSIDE the blend - a craft in the
+/// middle would have her lean partly cancelled -  and so a later change
+/// to a band has room before it flips a whole type.
+/// `no_seeded_skiff_sits_inside_the_bank_blend` is the guard, and the
+/// audit above is what to re-run after any `mass_factor` moves.
+pub(crate) const BANK_LEANS_IN_BELOW_KG: f32 = 1_060.0;
+/// The other end of that blend.
+pub(crate) const BANK_ROLLS_OUT_ABOVE_KG: f32 = 1_105.0;
+
+/// The boat profile's list amplitude in radians, read off the record's
+/// angular field (#1381).
+///
+/// The one place that field's boat meaning is stated, so the seeded
+/// derivation and the profile cannot drift: `vehicles::seeded_gait`
+/// writes through exactly this.
+pub(crate) fn boat_list(angular_degrees: f32) -> f32 {
+    (angular_degrees * BOAT_LIST_FRACTION).to_radians()
+}
+
+/// The skiff profile's bank clamp in radians, read off the record's angular
+/// field (#1381) - the twin of [`boat_list`].
+///
+/// A record whose angular field is 0 would pin the craft flat, which is a
+/// legal authored answer ("do not lean") and is left alone.
+pub(crate) fn skiff_bank_clamp(angular_degrees: f32) -> f32 {
+    angular_degrees.to_radians()
+}
+
+/// Which way a skiff leans, from the one thing about her a peer receives:
+/// her mass (#1381). `+1` leans INTO the corner, `-1` rolls OUT of it, and
+/// the blend between is smooth so nothing snaps at a boundary.
+///
+/// # Why mass, of all things
+///
+/// A low sports car leaning into a bend is right and a tall armoured box
+/// doing it is not, so the direction has to be per type - but a vehicle's
+/// published record is a generator tree, a locomotion config and a gait
+/// section, with no craft type, no propulsion and no seed in it. The
+/// collider box cannot carry it either: measured, the armoured car's box is
+/// SHALLOWER than the roadster's (it is the bodywork the builder draws), so
+/// a roll law reading the box would lean the tall one hardest. Mass is what
+/// is left, and it happens to separate the fleet cleanly - the two craft
+/// that should roll out are the two heaviest.
+///
+/// The ends of the blend sit in the measured GAP between the roadster's mass
+/// band and the wagon's, over seeds 0..4000 at the ported feels. Its price,
+/// and it is a real one: an owner who drags a skiff's mass across the blend
+/// in the Locomotion tab flips her lean, and a heavy skiff published before
+/// #1381 flips on sight. The alternative was a signed bank field in
+/// `GaitParams`, which is a lexicon change, a scaled int, a sanitiser range,
+/// a three-direction wire test and an editor slice.
+pub(crate) fn skiff_bank_sign(mass: f32) -> f32 {
+    let lo = BANK_LEANS_IN_BELOW_KG;
+    let hi = BANK_ROLLS_OUT_ABOVE_KG;
+    let t = ((mass - lo) / (hi - lo)).clamp(0.0, 1.0);
+    // Smoothstep, so the derivative is zero at both ends: a mass dragged
+    // through the band crosses without a visible kink at either edge.
+    let s = t * t * (3.0 - 2.0 * t);
+    1.0 - 2.0 * s
+}
 
 /// Authorable idle-motion tuning, mirroring the five seeded
 /// [`AvatarGait`] fields plus an overall intensity multiplier that lets
@@ -96,7 +175,7 @@ pub struct GaitParams {
 impl GaitParams {
     /// The gait a record without an explicit `gait` section exhibits -
     /// the DID/seed derivation shared with
-    /// [`AvatarGait::for_seed`](crate::seeded_defaults::AvatarGait::for_seed).
+    /// [`AvatarGait::for_seed`](crate::seeded::AvatarGait::for_seed).
     /// Also the re-roll path: same seed, same gait on every peer.
     pub fn for_seed(seed: u64) -> Self {
         let g = AvatarGait::for_seed(seed);
@@ -153,7 +232,7 @@ mod tests {
 
     #[test]
     fn seeded_params_match_the_avatar_gait_derivation() {
-        let seed = crate::seeded_defaults::fnv1a_64("did:plc:gait-record-test");
+        let seed = crate::seeded::fnv1a_64("did:plc:gait-record-test");
         let p = GaitParams::for_seed(seed);
         let g = AvatarGait::for_seed(seed);
         assert_eq!(p.step_cadence.0, g.step_cadence);

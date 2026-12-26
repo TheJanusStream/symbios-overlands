@@ -232,7 +232,7 @@ mod tests {
     /// A world with one of each `slugs` put down in it, and where the first
     /// of them is.
     fn with(slugs: &[&str]) -> (RoomRecord, usize) {
-        let mut record = RoomRecord::default_for_did("did:plc:words");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:words");
         let first = record.placements.len();
         for slug in slugs {
             let item = crate::catalogue::by_slug(slug).expect(slug).build("");

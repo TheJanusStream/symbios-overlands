@@ -15,7 +15,7 @@ use rand_chacha::rand_core::RngCore;
 
 use crate::catalogue::{CatalogueEntry, StructureRole, entries_for};
 use crate::pds::RoomRecord;
-use crate::seeded_defaults::{SceneCharacter, ThemeArchetype, fnv1a_64};
+use crate::seeded::{SceneCharacter, ThemeArchetype, fnv1a_64};
 use crate::terrain::lots::{FALLBACK_THEME, fitted_scale, pool_for};
 
 /// The smallest a planned building is drawn, as a share of its catalogue

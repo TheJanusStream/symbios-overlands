@@ -396,7 +396,7 @@ const MAX_SUN_ELEVATION: f32 = 89.9;
 /// The camera's colour grade (#1669): three sliders over the record's
 /// `grade_*` fields, whose ranges are the sanitiser's.
 fn draw_grading(ui: &mut egui::Ui, env: &mut Environment, dirty: &mut bool) {
-    use crate::config::lighting::grading as g;
+    use crate::basis::grading as g;
     fp_slider(
         ui,
         "Warmth",
@@ -982,7 +982,7 @@ fn draw_arrival_point(
         )
         .changed()
     {
-        l.pitch_deg = tilt.then(|| Fp(crate::config::camera::ORBIT_PITCH.to_degrees().round()));
+        l.pitch_deg = tilt.then(|| Fp(crate::basis::view::ORBIT_PITCH.to_degrees().round()));
         *dirty = true;
     }
     if let Some(pitch) = l.pitch_deg.as_mut() {
@@ -1333,7 +1333,7 @@ fn side_text(size_m: u32) -> String {
 
 /// A square drawn as a seeded region draws one, from `seed` (#1589).
 fn drawn_square(seed: u64) -> GeoSquare {
-    crate::seeded_defaults::RegionSource::for_seed(seed).square()
+    crate::seeded::RegionSource::for_seed(seed).square()
 }
 
 /// A square of side `side` (m) anywhere inside Berlin, where `draw` puts it,

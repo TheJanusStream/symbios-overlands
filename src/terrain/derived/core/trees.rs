@@ -18,7 +18,7 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 
-use crate::seeded_defaults::fnv1a_64;
+use crate::seeded::fnv1a_64;
 use crate::terrain::geo::street_level::CoreTree;
 
 use super::super::fit::RoomScene;

@@ -14,7 +14,7 @@ use crate::catalogue::items::util::{
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
 use crate::pds::generator::UvMapping;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::growth::{
     bead, creep, faint_lamp, firm, flesh, ivory, lamp, lump, pad, petal, sail, vine,
@@ -59,7 +59,7 @@ impl CatalogueEntry for MembraneWall {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AlienOrganic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::ORGANIC_BAND
     }
     fn footprint(&self) -> Footprint {

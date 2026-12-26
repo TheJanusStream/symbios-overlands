@@ -4,9 +4,9 @@ use super::*;
 use crate::catalogue::CatalogueEntry;
 use crate::catalogue::items::family_gates::light_ring::LightRingGateway;
 use crate::catalogue::items::family_monuments::holo_pillar::HoloPillarMonument;
-use crate::catalogue::items::measure;
 use crate::catalogue::items::overhaul::{RedrawnSet, redrawn_set_tests};
 use crate::catalogue::items::util::{assert_owner_panel, glows};
+use crate::measure;
 use crate::pds::GeneratorKind;
 
 const SET: RedrawnSet = RedrawnSet {

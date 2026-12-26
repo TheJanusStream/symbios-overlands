@@ -17,8 +17,7 @@
 //!   sibling spawner module), [`GeneratorCaches`] system param,
 //!   [`MAX_ROOM_ENTITIES`] cap +
 //!   [`budget_exceeded`] gate, and [`spawn_ctx::transform_from_data`].
-//! * [`water`] - [`water::room_water_level`] sea-level lookup, the water
-//!   as drawn ([`water::drawn_water`]: its sea and its lakes, #1760, or
+//! * [`water`] - the water as drawn ([`water::drawn_water`]: its sea and its lakes, #1760, or
 //!   Berlin's own bodies in a geodata region whose core has water, #1724)
 //!   and the dry-land relocation walk for water-avoiding placements.
 //! * [`environment`] - [`apply_environment_state`] (its own system).
@@ -43,6 +42,8 @@ pub(super) mod job;
 mod moved;
 pub(crate) mod pad;
 pub(crate) mod scatter;
+#[cfg(test)]
+mod seeded_worlds_tests;
 mod slope;
 mod spawn_ctx;
 pub(crate) mod water;
@@ -76,4 +77,4 @@ pub use spawn_ctx::{GeneratorCaches, SpawnCtx, budget_exceeded};
 /// placed in would sit at different heights (#913). Every reader with a
 /// heightmap asks [`drawn_water`], so in a geodata region they all read
 /// Berlin's own bodies (#1724), and round a lake its own level (#1760).
-pub(crate) use water::{drawn_water, landing_ashore, landing_on, room_water_level};
+pub(crate) use water::{drawn_water, landing_ashore, landing_on};

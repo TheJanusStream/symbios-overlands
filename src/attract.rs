@@ -225,11 +225,11 @@ fn seed_demo_world(commands: &mut Commands) {
 /// The demo world's DID and seed for the first millisecond from `ms` whose
 /// seed draws its own terrain ([`seed_demo_world`]).
 fn demo_world_after(ms: i64) -> (String, u64) {
-    use crate::seeded_defaults::{RegionSource, SourceKind};
+    use crate::seeded::{RegionSource, SourceKind};
     (ms..)
         .map(|ms| {
             let did = format!("did:attract:{ms:x}");
-            let seed = crate::seeded_defaults::fnv1a_64(&did);
+            let seed = crate::seeded::fnv1a_64(&did);
             (did, seed)
         })
         .find(|(_, seed)| RegionSource::for_seed(*seed).kind == SourceKind::Procedural)
@@ -353,8 +353,8 @@ pub fn end_attract_scene(
     // takes the focus over from there.
     for mut cam in cams.iter_mut() {
         cam.target_focus = Vec3::ZERO;
-        cam.target_radius = crate::config::camera::ORBIT_RADIUS;
-        cam.target_pitch = crate::config::camera::ORBIT_PITCH;
+        cam.target_radius = crate::basis::view::ORBIT_RADIUS;
+        cam.target_pitch = crate::basis::view::ORBIT_PITCH;
     }
 }
 
@@ -423,11 +423,11 @@ impl Plugin for AttractPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::seeded_defaults::{RegionSource, SourceKind};
+    use crate::seeded::{RegionSource, SourceKind};
 
     fn draws(ms: i64) -> SourceKind {
         let did = format!("did:attract:{ms:x}");
-        RegionSource::for_seed(crate::seeded_defaults::fnv1a_64(&did)).kind
+        RegionSource::for_seed(crate::seeded::fnv1a_64(&did)).kind
     }
 
     /// #1772: the backdrop's world is one whose seed draws its own terrain,
@@ -440,7 +440,7 @@ mod tests {
             .expect("one seed in four draws Berlin");
         let (did, seed) = demo_world_after(berlin);
         assert_eq!(RegionSource::for_seed(seed).kind, SourceKind::Procedural);
-        assert_eq!(seed, crate::seeded_defaults::fnv1a_64(&did));
+        assert_eq!(seed, crate::seeded::fnv1a_64(&did));
         let stepped = i64::from_str_radix(did.trim_start_matches("did:attract:"), 16).unwrap();
         assert!(stepped > berlin);
         assert!((berlin..stepped).all(|ms| draws(ms) == SourceKind::Berlin));

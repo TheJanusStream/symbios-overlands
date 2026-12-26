@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn the_record_keeps_its_landing_and_its_own_places() {
-        let mut record = crate::pds::RoomRecord::default_for_did("did:plc:kept");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:kept");
         record.default_landing = Some(DefaultLanding {
             pos: Fp2([50.0, 20.0]),
             ..Default::default()

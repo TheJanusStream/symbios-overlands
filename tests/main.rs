@@ -53,6 +53,7 @@ mod freeze_rigid_body;
 mod geo_source_wire;
 mod guest_visit;
 mod inventory_record;
+mod layers;
 mod misc;
 mod oauth_flow;
 mod open_union_unknown;

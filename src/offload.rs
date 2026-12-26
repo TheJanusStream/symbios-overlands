@@ -390,7 +390,7 @@ mod determinism_goldens {
     }
 
     fn bake(cfg: &SovereignTerrainConfig) -> Vec<f32> {
-        match GenJob::Heightmap(crate::terrain::heightmap_params(cfg)).run() {
+        match GenJob::Heightmap(crate::pds::terrain::heightmap_params(cfg)).run() {
             GenResult::Heightmap(d) => d.data,
             _ => panic!("a heightmap job yielded something that is not a heightmap"),
         }
@@ -538,7 +538,7 @@ mod determinism_goldens {
             ..SovereignTerrainConfig::default()
         };
         let GenResult::Heightmap(other) =
-            GenJob::Heightmap(crate::terrain::heightmap_params(&cfg)).run()
+            GenJob::Heightmap(crate::pds::terrain::heightmap_params(&cfg)).run()
         else {
             panic!("a heightmap job yielded something that is not a heightmap");
         };

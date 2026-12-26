@@ -312,8 +312,8 @@ mod gate_tests {
                 Update,
                 check_loading_complete.run_if(in_state(AppState::Loading)),
             );
-        let room = crate::pds::RoomRecord::default_for_did("did:plc:gate");
-        let avatar = crate::pds::AvatarRecord::default_for_did("did:plc:gate");
+        let room = crate::seeded_defaults::build_room_for_did("did:plc:gate");
+        let avatar = crate::vehicles::avatar_for_did("did:plc:gate");
         let inventory = crate::pds::InventoryRecord::default();
         app.insert_resource(LiveRoomRecord(room.clone()))
             .insert_resource(StoredRoomRecord(room))

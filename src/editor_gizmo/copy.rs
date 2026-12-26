@@ -361,7 +361,7 @@ mod tests {
                 }],
                 line: None,
             }],
-            ..RoomRecord::default()
+            ..crate::seeded_defaults::build_room_for_did("")
         }
     }
 

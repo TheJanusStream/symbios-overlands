@@ -221,7 +221,7 @@ fn spawn_fetch(commands: &mut Commands, key: AudioClipKey, previous: Option<Asse
     let pool = IoTaskPool::get();
     let key_for_task = key.clone();
     let task = pool.spawn(async move {
-        let client = crate::config::http::default_client();
+        let client = crate::basis::http::default_client();
         let fut = async {
             match &key_for_task {
                 AudioClipKey::Url(url) => {
@@ -240,7 +240,7 @@ fn spawn_fetch(commands: &mut Commands, key: AudioClipKey, previous: Option<Asse
                 }
             }
         };
-        crate::config::http::run_or(fut, Err(AssetFetchError::TimedOut)).await
+        crate::basis::http::run_or(fut, Err(AssetFetchError::TimedOut)).await
     });
     commands.spawn(AudioClipTask {
         key,

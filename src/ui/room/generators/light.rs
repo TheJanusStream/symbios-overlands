@@ -1163,7 +1163,7 @@ mod tests {
     /// it), bit for bit, and drawing it again writes nothing.
     #[test]
     fn a_live_edit_round_trip_does_not_drift() {
-        let mut record = crate::pds::RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         let mut lamp = crate::pds::Generator::default_cuboid();
         lamp.light = Some(LightSource::spot());
         record.generators.insert("lamp".into(), lamp);
@@ -1213,7 +1213,7 @@ mod tests {
     #[test]
     fn undo_restores_the_previous_light() {
         use crate::ui::undo::{Observation, UndoHistory};
-        let mut record = crate::pds::RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record
             .generators
             .insert("lamp".into(), crate::pds::Generator::default_cuboid());

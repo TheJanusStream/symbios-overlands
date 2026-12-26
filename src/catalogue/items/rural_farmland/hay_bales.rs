@@ -7,7 +7,7 @@ use crate::catalogue::items::solarpunk::plants::{Garden, Plant};
 use crate::catalogue::items::util::{bind, carried, id_quat, nest, plus, quat_y, slab, tipped};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::beasts::cat;
 use super::coats::Coat;
@@ -32,7 +32,7 @@ impl CatalogueEntry for HayBales {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::RuralFarmland]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::FARM_BAND
     }
     fn footprint(&self) -> Footprint {

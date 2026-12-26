@@ -50,7 +50,7 @@ pub mod scrap_heap;
 
 pub mod fx;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// The band of the working kit; the poor end is the closed works
 /// ([`derelict_shed`] and its like), tagged `Poor`.

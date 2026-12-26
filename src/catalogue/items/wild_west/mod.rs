@@ -60,7 +60,7 @@ pub mod fx;
 #[cfg(test)]
 mod tests;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the boomtown - a thriving frontier strip reads
 /// as a Modest-to-Rich town. The poor end of the theme is the separate bust

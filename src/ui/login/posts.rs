@@ -145,7 +145,7 @@ fn spawn_post_fetch_task(commands: &mut Commands) {
         // `IoTaskPool` worker thread runs synchronously, so on native we
         // need a tokio runtime to host reqwest's async machinery; on
         // WASM the future runs directly through the browser's event loop.
-        crate::config::http::run_or(fut, Err(crate::config::http::timed_out("posts fetch"))).await
+        crate::basis::http::run_or(fut, Err(crate::basis::http::timed_out("posts fetch"))).await
     });
     commands.spawn(LoginFeedFetchTask(task));
 }
@@ -216,7 +216,7 @@ struct PostRecord {
 }
 
 async fn fetch_posts() -> Result<Vec<DisplayPost>, String> {
-    let client = crate::config::http::default_client();
+    let client = crate::basis::http::default_client();
 
     // `getAuthorFeed` is the unauthenticated counterpart to `searchPosts`
     // (which 403s on the public AppView). We pull a wide window of recent

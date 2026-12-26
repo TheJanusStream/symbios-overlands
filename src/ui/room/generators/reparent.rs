@@ -120,7 +120,7 @@ pub(super) fn apply_pending(
                 &*source,
                 &parent,
                 super::super::caps::subtree_depth(&generator),
-                super::super::caps::node_count(&generator),
+                crate::pds::generator::node_count(&generator),
             ) {
                 toasts.warn(reason, now);
                 return;
@@ -185,7 +185,7 @@ pub(super) fn apply_pending(
                 &*source,
                 &parent,
                 super::super::caps::subtree_depth(&node),
-                super::super::caps::node_count(&node),
+                crate::pds::generator::node_count(&node),
             ) {
                 toasts.warn(reason, now);
                 return;
@@ -227,7 +227,7 @@ pub(super) fn apply_pending(
                 &*source,
                 &parent,
                 super::super::caps::subtree_depth(&node),
-                super::super::caps::node_count(&node),
+                crate::pds::generator::node_count(&node),
             ) {
                 toasts.warn(reason, now);
                 return;
@@ -264,7 +264,7 @@ pub(super) fn apply_pending(
                 // Cap enforcement (#841): the context-menu item is
                 // disabled when full, but the buffered action could race
                 // a same-frame insert - never exceed the cap here either.
-                let cap = crate::config::state::MAX_INVENTORY_ITEMS;
+                let cap = crate::basis::bounds::MAX_INVENTORY_ITEMS;
                 if inv.0.item_count() >= cap {
                     toasts.warn(
                         format!("Inventory full ({cap}/{cap}) - item not saved."),
@@ -391,7 +391,8 @@ fn reparent_refusal(
     drag_source: &GenNodeId,
     target: &GenNodeId,
 ) -> Option<String> {
-    use super::super::caps::{Cap, node_count, subtree_depth};
+    use super::super::caps::{Cap, subtree_depth};
+    use crate::pds::generator::node_count;
     let moved = find_node(source, drag_source)?;
     if target.is_virtual_root() {
         return (source.allow_multiple_roots() && source.root_capacity_remaining() == 0)
@@ -1751,7 +1752,7 @@ mod tests {
     /// of 50 slots and round-tripping through another window.
     #[test]
     fn copy_and_paste_move_a_subtree_between_roots_without_touching_the_source() {
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.generators.clear();
         record.placements.clear();
         record.generators.insert(
@@ -1823,8 +1824,8 @@ mod tests {
     /// duplicates as a new root under a fresh unique name.
     #[test]
     fn duplicate_adds_a_sibling_for_an_inner_node_and_a_root_for_a_root() {
-        let mut record = RoomRecord::default();
-        // `RoomRecord::default()` is a seeded world, not an empty one.
+        let mut record = crate::seeded_defaults::build_room_for_did("");
+        // `crate::seeded_defaults::build_room_for_did("")` is a seeded world, not an empty one.
         record.generators.clear();
         record.placements.clear();
         record.generators.insert(

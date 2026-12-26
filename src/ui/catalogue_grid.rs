@@ -9,8 +9,8 @@ use std::ops::Range;
 
 use bevy_egui::egui;
 
-use crate::catalogue::shelves::Shelf;
-use crate::catalogue::{Thing, search_all};
+use crate::listing::shelves::Shelf;
+use crate::listing::{Thing, search_all};
 use crate::ui::shelf_pictures::{Pictures, Tile, size_words};
 
 /// The narrowest a tile is drawn, in points; tiles share what is left over.

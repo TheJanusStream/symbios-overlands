@@ -626,6 +626,7 @@ pub fn egui_global_settings() -> EguiGlobalSettings {
 /// plane past anything a world draws ([`cfg::FAR_PLANE_M`]).
 pub(crate) fn perspective_lens() -> PerspectiveProjection {
     PerspectiveProjection {
+        fov: crate::basis::view::LENS_FOV,
         far: cfg::FAR_PLANE_M,
         ..default()
     }
@@ -682,7 +683,7 @@ fn follow_projection_setting(
     } else if orthographic {
         cfg::ORTHO_PITCH_LOWER_LIMIT
     } else {
-        cfg::PITCH_LOWER_LIMIT
+        crate::basis::view::PITCH_LOWER_LIMIT
     };
     for (mut projection, mut orbit) in cameras.iter_mut() {
         if orbit.pitch_lower_limit != Some(pitch_floor) {
@@ -692,7 +693,7 @@ fn follow_projection_setting(
         if matches!(*projection, Projection::Orthographic(_)) == orthographic {
             continue;
         }
-        let radius = orbit.radius.unwrap_or(cfg::ORBIT_RADIUS);
+        let radius = orbit.radius.unwrap_or(crate::basis::view::ORBIT_RADIUS);
         *projection = if orthographic {
             Projection::Orthographic(orthographic_lens(radius))
         } else {
@@ -740,27 +741,27 @@ fn stand_orthographic_camera(
 /// `DistanceFog` it finds). Shared with the headless render tool's `--world`
 /// camera, so a world sheet starts from the same air the game does.
 pub(crate) fn default_distance_fog() -> DistanceFog {
-    let fc = cfg::fog::COLOR;
+    let fc = crate::basis::fog::COLOR;
     DistanceFog {
         color: Color::srgba(fc[0], fc[1], fc[2], fc[3]),
         directional_light_color: Color::srgba(
-            cfg::fog::DIRECTIONAL_LIGHT_COLOR[0],
-            cfg::fog::DIRECTIONAL_LIGHT_COLOR[1],
-            cfg::fog::DIRECTIONAL_LIGHT_COLOR[2],
-            cfg::fog::DIRECTIONAL_LIGHT_COLOR[3],
+            crate::basis::fog::DIRECTIONAL_LIGHT_COLOR[0],
+            crate::basis::fog::DIRECTIONAL_LIGHT_COLOR[1],
+            crate::basis::fog::DIRECTIONAL_LIGHT_COLOR[2],
+            crate::basis::fog::DIRECTIONAL_LIGHT_COLOR[3],
         ),
-        directional_light_exponent: cfg::fog::DIRECTIONAL_LIGHT_EXPONENT,
+        directional_light_exponent: crate::basis::fog::DIRECTIONAL_LIGHT_EXPONENT,
         falloff: FogFalloff::from_visibility_colors(
-            cfg::fog::VISIBILITY,
+            crate::basis::fog::VISIBILITY,
             Color::srgb(
-                cfg::fog::EXTINCTION_COLOR[0],
-                cfg::fog::EXTINCTION_COLOR[1],
-                cfg::fog::EXTINCTION_COLOR[2],
+                crate::basis::fog::EXTINCTION_COLOR[0],
+                crate::basis::fog::EXTINCTION_COLOR[1],
+                crate::basis::fog::EXTINCTION_COLOR[2],
             ),
             Color::srgb(
-                cfg::fog::INSCATTERING_COLOR[0],
-                cfg::fog::INSCATTERING_COLOR[1],
-                cfg::fog::INSCATTERING_COLOR[2],
+                crate::basis::fog::INSCATTERING_COLOR[0],
+                crate::basis::fog::INSCATTERING_COLOR[1],
+                crate::basis::fog::INSCATTERING_COLOR[2],
             ),
         ),
     }
@@ -897,8 +898,8 @@ fn spawn_orbit_camera(mut commands: Commands) {
         DepthPrepass,
         GizmoCamera,
         PanOrbitCamera {
-            radius: Some(cfg::ORBIT_RADIUS),
-            pitch: Some(cfg::ORBIT_PITCH),
+            radius: Some(crate::basis::view::ORBIT_RADIUS),
+            pitch: Some(crate::basis::view::ORBIT_PITCH),
             button_orbit: MouseButton::Right,
             // Re-bound per frame by `gate_camera_on_gui` so Alt+right-drag
             // pans too (#1242 f166) - this is the no-modifier resting
@@ -914,8 +915,8 @@ fn spawn_orbit_camera(mut commands: Commands) {
             // terrain clamp handles the slope-dependent remainder).
             zoom_lower_limit: cfg::ZOOM_LOWER_LIMIT,
             zoom_upper_limit: Some(cfg::ZOOM_UPPER_LIMIT),
-            pitch_lower_limit: Some(cfg::PITCH_LOWER_LIMIT),
-            pitch_upper_limit: Some(cfg::PITCH_UPPER_LIMIT),
+            pitch_lower_limit: Some(crate::basis::view::PITCH_LOWER_LIMIT),
+            pitch_upper_limit: Some(crate::basis::view::PITCH_UPPER_LIMIT),
             ..default()
         },
         Transform::from_xyz(pos[0], pos[1], pos[2]).looking_at(Vec3::ZERO, Vec3::Y),
@@ -1031,7 +1032,7 @@ pub(crate) fn camera_listener() -> SpatialListener {
 /// **A four-legged beast and a winged body are framed by their own size**
 /// (#1804, #1880): the focus at its eye height and a landing's radius its own
 /// ([`BeastOrbit`], [`framed_by_size`]). Everyone else's focus is the chassis
-/// origin itself and their radius [`cfg::ORBIT_RADIUS`], through no arithmetic
+/// origin itself and their radius [`crate::basis::view::ORBIT_RADIUS`], through no arithmetic
 /// at all.
 ///
 /// **A body in flight** (#1861) is followed as a vehicle is, its focus height
@@ -1141,12 +1142,12 @@ fn follow_local_player(
         if !eyes {
             let yaw = first_person::near_turn(yaw, cam.target_yaw);
             // At the landing's own pitch where it sets one (#1777).
-            let pitch = pitch.unwrap_or(cfg::ORBIT_PITCH);
+            let pitch = pitch.unwrap_or(crate::basis::view::ORBIT_PITCH);
             cam.yaw = Some(yaw);
             cam.target_yaw = yaw;
             cam.pitch = Some(pitch);
             cam.target_pitch = pitch;
-            let radius = beast.map_or(cfg::ORBIT_RADIUS, |beast| beast.radius);
+            let radius = beast.map_or(crate::basis::view::ORBIT_RADIUS, |beast| beast.radius);
             cam.radius = Some(radius);
             cam.target_radius = radius;
             cam.focus = focus;
@@ -1296,12 +1297,14 @@ impl BeastOrbit {
 
 /// Where the orbit rests round a beast standing `height` tall (m): the 12 m a
 /// person of [`cfg::ORBIT_RADIUS_STATURE`] rests at, in proportion, from
-/// [`cfg::BEAST_ORBIT_RADIUS_MIN`] to [`cfg::ORBIT_RADIUS`]. The height is the
+/// [`cfg::BEAST_ORBIT_RADIUS_MIN`] to [`crate::basis::view::ORBIT_RADIUS`]. The height is the
 /// body's own ([`crate::pds::HumanoidParams::stand_height`]), never its lying
 /// capsule's, which is only its trunk's depth.
 fn beast_rest_radius(height: f32) -> f32 {
-    (cfg::ORBIT_RADIUS * height / cfg::ORBIT_RADIUS_STATURE)
-        .clamp(cfg::BEAST_ORBIT_RADIUS_MIN, cfg::ORBIT_RADIUS)
+    (crate::basis::view::ORBIT_RADIUS * height / cfg::ORBIT_RADIUS_STATURE).clamp(
+        cfg::BEAST_ORBIT_RADIUS_MIN,
+        crate::basis::view::ORBIT_RADIUS,
+    )
 }
 
 /// The local body's framing while it is a four-legged beast or a winged body,
@@ -1468,7 +1471,7 @@ mod tests {
         use bevy::camera::CameraProjection;
         for distance in [
             cfg::ZOOM_LOWER_LIMIT,
-            cfg::ORBIT_RADIUS,
+            crate::basis::view::ORBIT_RADIUS,
             cfg::ZOOM_UPPER_LIMIT,
         ] {
             let mut orthographic = orthographic_lens(distance);
@@ -1498,7 +1501,7 @@ mod tests {
         let pitch = cfg::ORTHO_PITCH_LOWER_LIMIT;
         for distance in [
             cfg::ZOOM_LOWER_LIMIT,
-            cfg::ORBIT_RADIUS,
+            crate::basis::view::ORBIT_RADIUS,
             cfg::ZOOM_UPPER_LIMIT,
         ] {
             let mut lens = orthographic_lens(distance);
@@ -1532,7 +1535,7 @@ mod tests {
                 Projection::Perspective(perspective_lens()),
                 PanOrbitCamera {
                     radius: Some(30.0),
-                    pitch_lower_limit: Some(cfg::PITCH_LOWER_LIMIT),
+                    pitch_lower_limit: Some(crate::basis::view::PITCH_LOWER_LIMIT),
                     ..default()
                 },
             ))
@@ -1574,7 +1577,10 @@ mod tests {
             Some(Projection::Perspective(_))
         ));
         let orbit = app.world().get::<PanOrbitCamera>(camera).expect("an orbit");
-        assert_eq!(orbit.pitch_lower_limit, Some(cfg::PITCH_LOWER_LIMIT));
+        assert_eq!(
+            orbit.pitch_lower_limit,
+            Some(crate::basis::view::PITCH_LOWER_LIMIT)
+        );
         assert!(orbit.force_update);
     }
 
@@ -2107,11 +2113,17 @@ mod tests {
         assert_eq!(cam.yaw, Some(cam.target_yaw));
         assert_eq!(
             (cam.pitch, cam.target_pitch),
-            (Some(cfg::ORBIT_PITCH), cfg::ORBIT_PITCH)
+            (
+                Some(crate::basis::view::ORBIT_PITCH),
+                crate::basis::view::ORBIT_PITCH
+            )
         );
         assert_eq!(
             (cam.radius, cam.target_radius),
-            (Some(cfg::ORBIT_RADIUS), cfg::ORBIT_RADIUS)
+            (
+                Some(crate::basis::view::ORBIT_RADIUS),
+                crate::basis::view::ORBIT_RADIUS
+            )
         );
         // The orbit looks along the facing: its camera stands at +Z turned
         // by its yaw, looking back down -Z turned by it.
@@ -2136,7 +2148,10 @@ mod tests {
         assert_eq!((cam.pitch, cam.target_pitch), (Some(0.12), 0.12));
         assert_eq!(
             (cam.radius, cam.target_radius),
-            (Some(cfg::ORBIT_RADIUS), cfg::ORBIT_RADIUS)
+            (
+                Some(crate::basis::view::ORBIT_RADIUS),
+                crate::basis::view::ORBIT_RADIUS
+            )
         );
         app.world_mut()
             .write_message(crate::player::FacingSet(facing, None));
@@ -2144,7 +2159,10 @@ mod tests {
         let cam = orbit(&mut app);
         assert_eq!(
             (cam.pitch, cam.target_pitch),
-            (Some(cfg::ORBIT_PITCH), cfg::ORBIT_PITCH)
+            (
+                Some(crate::basis::view::ORBIT_PITCH),
+                crate::basis::view::ORBIT_PITCH
+            )
         );
     }
 
@@ -2289,7 +2307,7 @@ mod tests {
         app.update();
         let cam = orbit(&mut app);
         assert!((cam.target_yaw - 0.9).abs() < 1e-5, "{}", cam.target_yaw);
-        assert_eq!(cam.target_radius, cfg::ORBIT_RADIUS);
+        assert_eq!(cam.target_radius, crate::basis::view::ORBIT_RADIUS);
     }
 
     /// A record wearing `family`'s default body, resolved, on the preset the
@@ -2428,9 +2446,12 @@ mod tests {
                 .abs()
                 < 1e-5
         );
-        assert!((beast_rest_radius(cfg::ORBIT_RADIUS_STATURE) - cfg::ORBIT_RADIUS).abs() < 1e-5);
+        assert!(
+            (beast_rest_radius(cfg::ORBIT_RADIUS_STATURE) - crate::basis::view::ORBIT_RADIUS).abs()
+                < 1e-5
+        );
         assert_eq!(beast_rest_radius(0.1), cfg::BEAST_ORBIT_RADIUS_MIN);
-        assert_eq!(beast_rest_radius(5.0), cfg::ORBIT_RADIUS);
+        assert_eq!(beast_rest_radius(5.0), crate::basis::view::ORBIT_RADIUS);
         assert!((beast_rest_radius(0.9) - 6.0).abs() < 1e-5);
         assert!((beast_rest_radius(1.2) - 8.0).abs() < 1e-5);
     }
@@ -2511,9 +2532,12 @@ mod tests {
             }
             assert_eq!(
                 cam.radius.map(f32::to_bits),
-                Some(cfg::ORBIT_RADIUS.to_bits())
+                Some(crate::basis::view::ORBIT_RADIUS.to_bits())
             );
-            assert_eq!(cam.target_radius.to_bits(), cfg::ORBIT_RADIUS.to_bits());
+            assert_eq!(
+                cam.target_radius.to_bits(),
+                crate::basis::view::ORBIT_RADIUS.to_bits()
+            );
             assert_eq!(*app.world().resource::<BeastFraming>(), BeastFraming(None));
         }
     }
@@ -2539,7 +2563,7 @@ mod tests {
                 camera_ground_avoidance: mode,
                 ..default()
             };
-            for pitch in [0.02, 0.05, cfg::ORBIT_PITCH] {
+            for pitch in [0.02, 0.05, crate::basis::view::ORBIT_PITCH] {
                 let at = camera_at(pitch);
                 assert_eq!(
                     clear_of_terrain(focus, at, &settings, &hm, Some(eyes)),
@@ -2549,7 +2573,7 @@ mod tests {
             }
             // The fault it is here for.
             let pitch = if mode == CameraGroundAvoidance::FullRay {
-                cfg::ORBIT_PITCH
+                crate::basis::view::ORBIT_PITCH
             } else {
                 0.05
             };
@@ -2609,8 +2633,8 @@ mod tests {
     /// coarser solid), `cfg::HAIR_SWITCH` turns a mane as it turns a person's
     /// hair, so the owner's own beast has to rest nearer than the switch. The
     /// switch measures from the body's root, under its feet; the orbit rests
-    /// at most `cfg::ORBIT_RADIUS` from its focus at the eyes, straight above
-    /// the root, pitched `cfg::ORBIT_PITCH` up. The tallest beast a record may
+    /// at most `crate::basis::view::ORBIT_RADIUS` from its focus at the eyes, straight above
+    /// the root, pitched `crate::basis::view::ORBIT_PITCH` up. The tallest beast a record may
     /// ask for, a maned horse at the top of its height, is the farthest of them
     /// (a default beast grows no fur, so the test gives it its mane).
     #[test]
@@ -2636,7 +2660,10 @@ mod tests {
             "a maned beast has a far tier to switch"
         );
         let eyes = rest_eye_line(&horse).expect("a beast's eyes").y;
-        let (radius, pitch) = (cfg::ORBIT_RADIUS, cfg::ORBIT_PITCH);
+        let (radius, pitch) = (
+            crate::basis::view::ORBIT_RADIUS,
+            crate::basis::view::ORBIT_PITCH,
+        );
         let rest = (radius * radius + eyes * eyes + 2.0 * radius * eyes * pitch.sin()).sqrt();
         assert!(
             rest < cfg::HAIR_SWITCH,
@@ -2770,8 +2797,13 @@ mod tests {
         let dist = 16.0;
         let flat_ground = |_x: f32, _z: f32| 5.0;
 
-        let clamped =
-            clamp_distance_along_ray(focus, dir, dist, cfg::TERRAIN_CLEARANCE, flat_ground);
+        let clamped = clamp_distance_along_ray(
+            focus,
+            dir,
+            dist,
+            crate::basis::view::TERRAIN_CLEARANCE,
+            flat_ground,
+        );
         assert!(
             clamped < dist,
             "a ray dipping under ground must be shortened"
@@ -2780,14 +2812,20 @@ mod tests {
         // clearance (the guarantee the renderer relies on).
         let p = focus + dir * clamped;
         assert!(
-            p.y >= 5.0 + cfg::TERRAIN_CLEARANCE - 1e-4,
+            p.y >= 5.0 + crate::basis::view::TERRAIN_CLEARANCE - 1e-4,
             "clamped point {p:?} is below the clearance line"
         );
 
         // A ray that never dips below ground is untouched.
         let up_dir = Vec3::new(0.0, 1.0, 0.0);
         assert_eq!(
-            clamp_distance_along_ray(focus, up_dir, dist, cfg::TERRAIN_CLEARANCE, flat_ground),
+            clamp_distance_along_ray(
+                focus,
+                up_dir,
+                dist,
+                crate::basis::view::TERRAIN_CLEARANCE,
+                flat_ground
+            ),
             dist
         );
     }
@@ -2806,14 +2844,29 @@ mod tests {
         // Ridge at x ∈ [4, 8] towering to y = 14; flat y = 5 elsewhere.
         let ridged = |x: f32, _z: f32| if (4.0..=8.0).contains(&x) { 14.0 } else { 5.0 };
         let camera = focus + dir * dist;
-        assert!(camera.y > 14.0 + cfg::TERRAIN_CLEARANCE, "camera is clear");
+        assert!(
+            camera.y > 14.0 + crate::basis::view::TERRAIN_CLEARANCE,
+            "camera is clear"
+        );
         assert_eq!(
-            clamp_distance_camera_only(focus, dir, dist, cfg::TERRAIN_CLEARANCE, ridged),
+            clamp_distance_camera_only(
+                focus,
+                dir,
+                dist,
+                crate::basis::view::TERRAIN_CLEARANCE,
+                ridged
+            ),
             dist,
             "a clear camera must not be pulled in by ray-intermediate terrain"
         );
         assert!(
-            clamp_distance_along_ray(focus, dir, dist, cfg::TERRAIN_CLEARANCE, ridged) < dist,
+            clamp_distance_along_ray(
+                focus,
+                dir,
+                dist,
+                crate::basis::view::TERRAIN_CLEARANCE,
+                ridged
+            ) < dist,
             "sanity: the whole-ray check DOES clamp on the same scene"
         );
     }
@@ -2830,12 +2883,17 @@ mod tests {
         );
         let dist = 24.0;
         let flat_ground = |_x: f32, _z: f32| 5.0;
-        let clamped =
-            clamp_distance_camera_only(focus, dir, dist, cfg::TERRAIN_CLEARANCE, flat_ground);
+        let clamped = clamp_distance_camera_only(
+            focus,
+            dir,
+            dist,
+            crate::basis::view::TERRAIN_CLEARANCE,
+            flat_ground,
+        );
         assert!(clamped < dist, "a buried camera must be pulled in");
         let p = focus + dir * clamped;
         assert!(
-            p.y >= 5.0 + cfg::TERRAIN_CLEARANCE - 1e-4,
+            p.y >= 5.0 + crate::basis::view::TERRAIN_CLEARANCE - 1e-4,
             "clamped camera {p:?} is below the clearance line"
         );
 
@@ -2845,7 +2903,7 @@ mod tests {
             Vec3::new(0.0, 4.0, 0.0),
             Vec3::NEG_Y,
             dist,
-            cfg::TERRAIN_CLEARANCE,
+            crate::basis::view::TERRAIN_CLEARANCE,
             flat_ground,
         );
         assert_eq!(sunk, cfg::TERRAIN_CLAMP_MIN_DIST);

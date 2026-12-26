@@ -7,13 +7,13 @@
 //! the lamp there, clear of the post: that hook is what tells this lamp from
 //! any theme's own at fifteen metres. A moth sits on the glass.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     assemble, boss, cut_round, firm, hoop, limb, thrown, tipped, turns, upright,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, Lining, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::{EscalationBand, EscalationTier, ThemeArchetype};
+use crate::seeded::{EscalationBand, EscalationTier, ThemeArchetype};
 
 use super::coats::Coat;
 use super::craft::{bud, curl};

@@ -124,8 +124,8 @@ fn sanitize_copies(copies: &mut Vec<InstanceCopy>, variants: usize, kept: usize)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pds::TransformData;
     use crate::pds::instances::COPY_SCALE_ONE;
-    use crate::pds::{RoomRecord, TransformData};
     use std::collections::BTreeMap;
 
     fn set(variants: Vec<InstanceVariant>, copies: Vec<InstanceCopy>) -> Placement {
@@ -286,7 +286,7 @@ mod tests {
     /// a scatter of one is, and a set's copies are bounded.
     #[test]
     fn the_record_sanitises_its_sets() {
-        let mut record = RoomRecord::default_for_seed(7, "did:plc:instances");
+        let mut record = crate::seeded_defaults::build_room(7, "did:plc:instances");
         let terrain = crate::pds::find_terrain_config(&record).map(|_| {
             let mut names: Vec<&String> = record.generators.keys().collect();
             names.sort();

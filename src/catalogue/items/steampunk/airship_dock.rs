@@ -7,19 +7,20 @@
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     bind, bind_walls, block, boss, cuboid_tapered, drum, firm, footing, hoop, id_quat, limb, nest,
     plus, prim, prim_scaled, quat_mul, quat_x, quat_y, quat_z, slab, solid, steady, thrown, turned,
     vane, with_cut,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::{Generator, Spin};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::flora::{bracket, curl, fan, leaves, lily, railing};
-use super::wrought::{P, Wrought, arc, whip};
+use crate::catalogue::items::steampunk::coats::Wrought;
+use crate::making::wrought::{P, arc, whip};
 
 pub struct AirshipDock;
 
@@ -46,7 +47,7 @@ impl CatalogueEntry for AirshipDock {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Steampunk]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::STEAM_BAND
     }
     fn footprint(&self) -> Footprint {

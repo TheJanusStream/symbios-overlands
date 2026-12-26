@@ -15,7 +15,7 @@ use bevy::math::{Mat3, Quat, Vec3};
 use crate::catalogue::items::util::{battered, firm, limb, plus, quat_x, slab, spine};
 use crate::pds::{Fp3, Fp4, Generator};
 
-use crate::catalogue::items::steampunk::wrought::Finish;
+use crate::making::wrought::Finish;
 
 /// A hull's lines.
 #[derive(Clone, Copy)]

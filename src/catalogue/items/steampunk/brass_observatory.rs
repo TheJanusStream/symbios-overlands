@@ -7,15 +7,15 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     bind, boss, cut_round, disc, drum, firm, footing_disc, hoop, id_quat, limb, nest, plus,
     quat_mul, quat_x, quat_y, quat_z, steady, thrown, turned, turning, up_along, upright, with_cut,
     wobbling,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fittings::{DOME, window};
@@ -23,7 +23,7 @@ use super::flora::{bud, leaves, lily, railing};
 use super::fx;
 use super::gears::{Run, Wheel};
 use super::masonry::{door, marquise, steps};
-use super::wrought::Wrought;
+use crate::catalogue::items::steampunk::coats::Wrought;
 
 pub struct BrassObservatory;
 
@@ -50,7 +50,7 @@ impl CatalogueEntry for BrassObservatory {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Steampunk]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::STEAM_BAND
     }
     /// Built high, under the open sky, as its kind is.

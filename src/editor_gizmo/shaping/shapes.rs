@@ -174,7 +174,7 @@ mod tests {
     use crate::pds::Fp;
 
     fn world() -> RoomRecord {
-        RoomRecord::default_for_did("did:plc:shaper")
+        crate::seeded_defaults::build_room_for_did("did:plc:shaper")
     }
 
     fn written(record: &RoomRecord) -> serde_json::Value {

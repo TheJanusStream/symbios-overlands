@@ -37,8 +37,8 @@ use bevy_symbios_multiuser::auth::AtprotoSession;
 use bevy_symbios_multiuser::prelude::*;
 use serde_json::{Value, json};
 
+use crate::basis::bounds::MAX_INVENTORY_ITEMS;
 use crate::config::network::OFFER_DIALOG_TIMEOUT_SECS;
-use crate::config::state::MAX_INVENTORY_ITEMS;
 use crate::diagnostics::SessionLog;
 use crate::network::LinkState;
 use crate::network::chunk::ChunkSend;
@@ -392,14 +392,14 @@ fn give(world: &mut World, to_did: &str, item: &str) -> Result<Value, String> {
     // The Catalogue's avatars and worlds start no drag (#1844): the
     // recipient has the same Catalogue.
     if !held {
-        if crate::catalogue::avatars::avatar_by_slug(item).is_some() {
+        if crate::listing::avatars::avatar_by_slug(item).is_some() {
             return Err(format!(
                 "{item:?} is a Catalogue avatar, and the Catalogue's avatars and worlds are not \
                  given - they have the same Catalogue: tell them its name, or `agent stash \
                  {item}` and give the item"
             ));
         }
-        if crate::catalogue::worlds::world_by_slug(item).is_some() {
+        if crate::listing::worlds::world_by_slug(item).is_some() {
             return Err(format!(
                 "{item:?} is a Catalogue world, and the Catalogue's avatars and worlds are not \
                  given - they have the same Catalogue: tell them its name, or `agent stash \
@@ -1076,11 +1076,11 @@ mod tests {
         let why = give_to(&mut app, unknown, "Ride").expect_err("not known yet");
         assert!(why.contains("try again in a moment"), "{why}");
 
-        let vehicle = crate::catalogue::avatars::AVATARS
+        let vehicle = crate::listing::avatars::AVATARS
             .iter()
             .find(|entry| !entry.is_rigged())
             .expect("a vehicle entry");
-        let catalogue_world = &crate::catalogue::worlds::WORLDS[0];
+        let catalogue_world = &crate::listing::worlds::WORLDS[0];
         for (slug, what) in [
             (vehicle.slug, "Catalogue avatar"),
             (catalogue_world.slug, "Catalogue world"),

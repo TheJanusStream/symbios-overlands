@@ -10,15 +10,15 @@
 //! embers and two of smoke. Only the coals, which do lie still, are drawn.
 
 use crate::catalogue::items::fx::fire::{Blaze, Fire};
-use crate::catalogue::items::fx::light::{Lamp, lit_at};
 use crate::catalogue::items::util::{
     assemble, blob_ellipsoid, blob_group, carried, cushion, cut_round, cylinder_tapered, drum,
     firm, hoop, id_quat, limb, prim, quat_mul, quat_x, quat_y, quat_z, round, thrown, tipped,
     turns, upright, with_cut,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit_at};
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ProsperityTier, ThemeArchetype};
 
 use super::coats::{Coat, Dye, Wood};
 use super::fx;

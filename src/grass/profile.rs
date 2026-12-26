@@ -24,7 +24,7 @@
 //!   takes the full thickness, the others half, so a dirt band under the
 //!   same tufts still reads as worn ground.
 //! * **It sways** as far as the wind leans any grass ([`cfg::WIND_LEAN`]),
-//!   is [`cfg::BLADE_WIDTH`] wide at the root and clumps as grass does
+//!   is [`crate::basis::ground::BLADE_WIDTH`] wide at the root and clumps as grass does
 //!   unset (#1702), and the ground under it hides
 //!   [`cfg::CARPET_DEPTH`].
 //!
@@ -36,6 +36,7 @@
 //! to sRGB when it bakes), which is what the grass's vertex colours are.
 
 use crate::config::grass as cfg;
+use crate::pds::grass::TuftMatch;
 use crate::pds::{
     Fp64, Generator, Placement, RoomRecord, SovereignFlowerConfig, SovereignGrassConfig,
     SovereignGrassTuftConfig, SovereignTextureConfig,
@@ -73,7 +74,7 @@ pub struct GrassProfile {
     /// How much of the ground it hides seen 45 degrees from straight above,
     /// as `1 - exp(-carpet_depth)` (`ground_common.wesl`'s `carpet_cover`):
     /// [`cfg::CARPET_DEPTH`] for grass of the height its dry share makes it
-    /// and [`cfg::BLADE_WIDTH`] wide - every world's grass on Auto - and as
+    /// and [`crate::basis::ground::BLADE_WIDTH`] wide - every world's grass on Auto - and as
     /// much more as its blades are taller or wider than that. Dry grass
     /// stands taller but hides no more for it: its blades are as much
     /// thinner, so a drier field of one height hides less of the ground.
@@ -145,7 +146,7 @@ impl GrassProfile {
         // wider than the grass would grow unset - none at all on Auto.
         self.carpet_depth = cfg::CARPET_DEPTH
             * (self.height / height_for(self.dry_share))
-            * (self.width / cfg::BLADE_WIDTH);
+            * (self.width / crate::basis::ground::BLADE_WIDTH);
         self
     }
 }
@@ -285,7 +286,7 @@ pub fn derived_profile(record: &RoomRecord) -> GrassProfile {
         ground,
         height: height_for(dry_share.clamp(0.0, 1.0)),
         sway: 1.0,
-        width: cfg::BLADE_WIDTH,
+        width: crate::basis::ground::BLADE_WIDTH,
         clumpiness: 1.0,
         carpet_depth: cfg::CARPET_DEPTH,
     }
@@ -294,7 +295,7 @@ pub fn derived_profile(record: &RoomRecord) -> GrassProfile {
 /// A blade's height (m) in grass `dry_share` of whose blades are dry: dry
 /// grass stands taller.
 fn height_for(dry_share: f32) -> f32 {
-    cfg::BLADE_HEIGHT * (1.0 + 0.4 * dry_share)
+    crate::basis::ground::BLADE_HEIGHT * (1.0 + 0.4 * dry_share)
 }
 
 /// The height (m) a world's blades stand at with its Height on Auto
@@ -310,68 +311,14 @@ pub fn unset_height(derived: &GrassProfile, own: &SovereignGrassConfig) -> f32 {
     )
 }
 
-/// What a grass tuft holds once it is matched to grass `grass` (#1700): its
-/// root, tip and dry colours, and its dry share as the record holds a
-/// tuft's - on the wire's grid, so a tuft matched before a save is still
-/// matched after it.
-struct TuftMatch {
-    base: [f32; 3],
-    tip: [f32; 3],
-    dry: [f32; 3],
-    dry_fraction: Fp64,
-}
-
-impl TuftMatch {
-    fn of(grass: &GrassProfile) -> Self {
-        Self {
-            base: grass.base,
-            tip: grass.tip,
-            dry: grass.dry,
-            dry_fraction: Fp64(f64::from(grass.dry_share)).on_wire(),
-        }
+/// What a tuft holds once it is matched to the drawn `grass`.
+fn tuft_match(grass: &GrassProfile) -> TuftMatch {
+    TuftMatch {
+        base: grass.base,
+        tip: grass.tip,
+        dry: grass.dry,
+        dry_fraction: Fp64(f64::from(grass.dry_share)).on_wire(),
     }
-
-    fn holds(&self, tuft: &SovereignGrassTuftConfig) -> bool {
-        tuft.color_base.0 == self.base
-            && tuft.color_tip.0 == self.tip
-            && tuft.color_dry.0 == self.dry
-            && tuft.dry_fraction == self.dry_fraction
-    }
-
-    /// Give tuft `tuft` this match; whether it changed.
-    fn apply(&self, tuft: &mut SovereignGrassTuftConfig) -> bool {
-        if self.holds(tuft) {
-            return false;
-        }
-        tuft.color_base.0 = self.base;
-        tuft.color_tip.0 = self.tip;
-        tuft.color_dry.0 = self.dry;
-        tuft.dry_fraction = self.dry_fraction;
-        true
-    }
-}
-
-/// Match grass tuft `tuft` to grass settings `own` as [`match_tufts`]
-/// matches a world's tufts to its grass, where `own` sets all a match
-/// holds - the root, tip and dry colours and the dry share - so [`tufts`]
-/// counts it matched: a seeded world's tint (#1703). Left as it is where
-/// `own` leaves any of them Auto.
-pub fn match_tuft_to(tuft: &mut SovereignGrassTuftConfig, own: &SovereignGrassConfig) {
-    let (Some(base), Some(tip), Some(dry), Some(share)) =
-        (own.color_base, own.color_tip, own.color_dry, own.dry_share)
-    else {
-        return;
-    };
-    // As `GrassProfile::with_settings` takes them - the share as the wire
-    // holds it (#1704) - so the match is the one `TuftMatch::of` makes of
-    // the world's grass.
-    let grass = TuftMatch {
-        base: base.0,
-        tip: tip.0,
-        dry: dry.0,
-        dry_fraction: Fp64(f64::from(share.on_wire().0.clamp(0.0, 1.0))).on_wire(),
-    };
-    grass.apply(tuft);
 }
 
 /// The scatter generators of world `record`: what its tufts are found in.
@@ -392,7 +339,7 @@ fn scattered(record: &RoomRecord) -> Vec<String> {
 /// the tufts stand among the blades as part of the field. How many tuft
 /// textures changed (see [`Tufts`]); a second match changes none.
 pub fn match_tufts(record: &mut RoomRecord) -> usize {
-    let target = TuftMatch::of(&grass_profile(record));
+    let target = tuft_match(&grass_profile(record));
     let mut changed = 0;
     for name in scattered(record) {
         let Some(generator) = record.generators.get_mut(&name) else {
@@ -423,7 +370,7 @@ pub struct Tufts {
 
 /// The grass tufts world `record`'s scatters place (see [`Tufts`]).
 pub fn tufts(record: &RoomRecord) -> Tufts {
-    let target = TuftMatch::of(&grass_profile(record));
+    let target = tuft_match(&grass_profile(record));
     let mut tufts = Tufts::default();
     for name in scattered(record) {
         if let Some(generator) = record.generators.get(&name) {
@@ -529,7 +476,7 @@ fn soil_density(dry: [f32; 3], moist: [f32; 3]) -> f32 {
 /// what its ground cover gives - the seeded worlds set theirs (#1703).
 #[cfg(test)]
 pub(crate) fn auto_world() -> RoomRecord {
-    let mut record = RoomRecord::default();
+    let mut record = crate::seeded_defaults::build_room_for_did("");
     for generator in record.generators.values_mut() {
         if let crate::pds::GeneratorKind::Terrain(terrain) = &mut generator.kind {
             terrain.grass = SovereignGrassConfig::default();
@@ -701,7 +648,7 @@ mod tests {
         let mut record = auto_world();
         let derived = derived_profile(&record);
         assert_eq!(grass_profile(&record).carpet_depth, cfg::CARPET_DEPTH);
-        assert_eq!(derived.width, cfg::BLADE_WIDTH);
+        assert_eq!(derived.width, crate::basis::ground::BLADE_WIDTH);
         assert_eq!(derived.clumpiness, 1.0);
         *settings(&mut record) = SovereignGrassConfig {
             height: Some(Fp(0.8)),
@@ -713,7 +660,8 @@ mod tests {
         assert_eq!(grass.height, 0.8);
         assert_eq!(grass.width, 0.07);
         assert_eq!(grass.clumpiness, 1.5);
-        let deeper = (0.8 / height_for(derived.dry_share)) * (0.07 / cfg::BLADE_WIDTH);
+        let deeper =
+            (0.8 / height_for(derived.dry_share)) * (0.07 / crate::basis::ground::BLADE_WIDTH);
         assert!((grass.carpet_depth - cfg::CARPET_DEPTH * deeper).abs() < 1e-5);
     }
 

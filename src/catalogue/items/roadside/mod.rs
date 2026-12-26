@@ -50,7 +50,7 @@ mod tests;
 
 pub mod fx;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the established strip - a working stop reads as
 /// Modest to Rich. The poor end of the theme is the separate kit of

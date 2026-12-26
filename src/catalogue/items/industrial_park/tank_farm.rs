@@ -12,7 +12,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fittings::{Picture, bracket, collar, hazard, ladder, pipe, plate, rail, rod, valve};
@@ -36,7 +36,7 @@ impl CatalogueEntry for TankFarm {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::IndustrialPark]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::INDUSTRIAL_BAND
     }
     fn footprint(&self) -> Footprint {

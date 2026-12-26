@@ -46,7 +46,7 @@ pub mod fx;
 mod halls;
 pub(super) mod street_college;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the established campus - its halls
 /// read as a Modest-to-Rich institution. The poor end of the

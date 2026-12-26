@@ -72,7 +72,7 @@ pub mod garden_bed;
 pub mod lantern;
 pub mod market_stall;
 
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 pub(super) use shared::marble;
 use shared::{LANTERN_WARM, WATER_BLUE, cloth};

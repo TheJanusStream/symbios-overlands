@@ -1129,10 +1129,10 @@ pub(crate) mod glyph_coverage_tests {
         "src/catalogue/mod.rs",
         // #1840: an avatar entry's name, description and family labels are
         // the Catalogue's Avatars rows and its detail panel.
-        "src/catalogue/avatars.rs",
+        "src/listing/avatars.rs",
         // #1841: a world entry's name, description and kind label are the
         // Catalogue's Worlds rows and its detail card.
-        "src/catalogue/worlds.rs",
+        "src/listing/worlds.rs",
         // #1583: `Borough::name` labels a geodata region's square in the
         // World Editor - "Tempelhof-Sch\u{f6}neberg", "Neuk\u{f6}lln".
         "crates/geodata/src/berlin/mod.rs",

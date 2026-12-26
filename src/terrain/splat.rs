@@ -520,7 +520,9 @@ pub(super) fn apply_splat_textures(
     let tile_scale = record
         .as_ref()
         .and_then(|r| crate::pds::find_terrain_config(&r.0))
-        .map_or(tcfg::TILE_SCALE, |c| c.material.tile_scale.0);
+        .map_or(crate::basis::ground::TILE_SCALE, |c| {
+            c.material.tile_scale.0
+        });
     let triplanar_scale = tile_scale / world_extent.max(1.0);
 
     if let Some(mut mat) = materials.get_mut(&splat_mat.0) {

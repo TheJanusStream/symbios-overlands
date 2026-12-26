@@ -8,14 +8,14 @@
 
 use std::f32::consts::{FRAC_PI_8, PI, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     boss, cut_round, firm, footing_disc, id_quat, limb, nest, plus, quat_mul, quat_x, quat_y,
     quat_z, slab, thrown, tipped, turned,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, SitePreference, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::RESORT_BAND;
 use super::beach::{bulb, canopy, flag, heap, pennants, strung};

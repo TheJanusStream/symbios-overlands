@@ -7,11 +7,11 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     battered, boss, carried, cone, cushion, cut_round, disc, hoop, id_quat, limb, plus, prim,
     prim_scaled, quat_z, slab, thrown, tipped, turning, upright, worn,
 };
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp, Fp4, Generator, Slide, SlideTerm, SovereignMaterialSettings, SpinTerm};
 
 use super::coats::Coat;

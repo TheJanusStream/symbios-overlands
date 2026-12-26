@@ -9,13 +9,13 @@
 use std::f32::consts::TAU;
 
 use crate::catalogue::items::fx::fire::{Blaze, Fire};
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, cut_round, firm, hoop, id_quat, limb, nest, quat_x, quat_y, round, thrown,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::{Fp3, Generator};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{Coat, TEAL};
 use super::fx;
@@ -43,7 +43,7 @@ impl CatalogueEntry for MagicFlame {
     fn seeds_worlds(&self) -> bool {
         false
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::FANTASY_BAND
     }
     fn footprint(&self) -> Footprint {

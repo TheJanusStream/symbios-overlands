@@ -13,7 +13,7 @@ use symbios_avatar::WingedFamily;
 use symbios_avatar::plan::Family;
 
 pub(super) fn person() -> AvatarRecord {
-    let mut record = AvatarRecord::default_for_did("did:plc:footing-bench");
+    let mut record = crate::vehicles::avatar_for_did("did:plc:footing-bench");
     record.locomotion = LocomotionConfig::Humanoid(Box::default());
     record
 }

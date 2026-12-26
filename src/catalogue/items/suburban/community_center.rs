@@ -9,14 +9,14 @@
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, bind, bind_walls, boss, drum, firm, footing, hoop, id_quat, limb, nest, plus, quat_mul,
     quat_x, quat_y, quat_z, slab, tipped, turning, windblown, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{Coat, WHITE, card};
 use super::fx;
@@ -42,7 +42,7 @@ impl CatalogueEntry for CommunityCenter {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Suburban]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::SUB_BAND
     }
     fn footprint(&self) -> Footprint {

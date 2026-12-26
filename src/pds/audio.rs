@@ -761,7 +761,7 @@ impl Default for SovereignSequenceRecipe {
     /// the guard says so: what a NEW slot starts at is the *editor's*
     /// question, answered by `ui::room::audio::new_sequence_recipe` - the
     /// Sequence preset the variant picker makes a slot from - and by
-    /// [`WORLD_BED_SAMPLE_RATE`](crate::config::interaction::audio::WORLD_BED_SAMPLE_RATE).
+    /// [`WORLD_BED_SAMPLE_RATE`](crate::basis::sound::WORLD_BED_SAMPLE_RATE).
     fn default() -> Self {
         Self {
             bpm: Fp(120.0),

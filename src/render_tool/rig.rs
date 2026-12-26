@@ -261,12 +261,12 @@ pub(super) fn ease_follow(
 /// Metres the play view stands the camera from its subject - the game's own
 /// chase-camera orbit radius, read from [`crate::config::camera`] so the
 /// preset cannot drift from the thing it is imitating.
-pub(super) const PLAY_DIST: f32 = crate::config::camera::ORBIT_RADIUS;
+pub(super) const PLAY_DIST: f32 = crate::basis::view::ORBIT_RADIUS;
 
 /// The play view's elevation above the subject, in the degrees the rig
 /// speaks - the game's own orbit pitch, which is stored in radians.
 pub(super) fn play_elev_deg() -> f32 {
-    crate::config::camera::ORBIT_PITCH.to_degrees()
+    crate::basis::view::ORBIT_PITCH.to_degrees()
 }
 
 /// How many pixels a metre resolves to at `dist`, in a frame `lines` tall on
@@ -488,9 +488,12 @@ mod tests {
     /// game leaves alone and this fails by name.
     #[test]
     fn the_play_view_is_the_games_own_camera() {
-        use crate::config::camera;
-        assert_eq!(PLAY_DIST, camera::ORBIT_RADIUS, "distance");
-        assert_eq!(play_elev_deg(), camera::ORBIT_PITCH.to_degrees(), "pitch");
+        assert_eq!(PLAY_DIST, crate::basis::view::ORBIT_RADIUS, "distance");
+        assert_eq!(
+            play_elev_deg(),
+            crate::basis::view::ORBIT_PITCH.to_degrees(),
+            "pitch"
+        );
         assert!(
             (play_elev_deg() - 22.918).abs() < 1e-2,
             "0.4 rad is about 22.9 degrees, got {}",

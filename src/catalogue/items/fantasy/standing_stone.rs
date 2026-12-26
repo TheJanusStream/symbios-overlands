@@ -9,7 +9,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{Coat, TEAL};
 use super::growth::{RED, Toadstool, tuft};
@@ -33,7 +33,7 @@ impl CatalogueEntry for StandingStone {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Fantasy]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::FANTASY_POOR
     }
     fn footprint(&self) -> Footprint {

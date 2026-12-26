@@ -159,7 +159,7 @@ pub(crate) mod disk {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-    use crate::seeded_defaults::hash::fnv1a_64;
+    use crate::seeded::hash::fnv1a_64;
 
     use super::{CACHE_EPOCH, fresh};
 

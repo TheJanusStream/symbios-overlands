@@ -5,21 +5,22 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, block, boss, cut_round, disc, firm, footing_disc, hoop, id_quat, limb, plus, quat_mul,
     quat_x, quat_y, quat_z, thrown, turned, windblown,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Generator, Spin};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::cog_scrap::sparrow;
 use super::fittings::{gauge, handwheel};
 use super::flora::stand;
 use super::fx;
-use super::wrought::{P, Wrought, arc, whip};
+use crate::catalogue::items::steampunk::coats::Wrought;
+use crate::making::wrought::{P, arc, whip};
 
 pub struct ScrapBoiler;
 
@@ -39,7 +40,7 @@ impl CatalogueEntry for ScrapBoiler {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Steampunk]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::STEAM_POOR
     }
     fn footprint(&self) -> Footprint {

@@ -18,6 +18,7 @@ pub mod airplane;
 pub mod car;
 mod fit;
 pub mod flight;
+pub(crate) mod gear;
 pub mod helicopter;
 pub mod hover_boat;
 pub mod humanoid;

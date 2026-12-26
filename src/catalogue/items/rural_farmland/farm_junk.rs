@@ -10,7 +10,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::beasts::hen;
 use super::carpentry::{rod, rods};
@@ -35,7 +35,7 @@ impl CatalogueEntry for FarmJunk {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::RuralFarmland]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::FARM_POOR
     }
     fn footprint(&self) -> Footprint {

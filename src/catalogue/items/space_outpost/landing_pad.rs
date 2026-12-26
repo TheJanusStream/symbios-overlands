@@ -7,15 +7,15 @@
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_8, PI, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     bind, boss, cut_round, cylinder_tapered, drum, firm, footing, footing_disc, hoop, id_quat,
     limb, nest, plus, prim, quat_mul, quat_x, quat_y, round, round_x, slab, thrown, tipped, turned,
     turning, turns, vane, wedge, with_cut, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp3, Generator};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::pictures::{Picture, Sheet, arc, oval, painted};
@@ -57,7 +57,7 @@ impl CatalogueEntry for LandingPad {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::SpaceOutpost]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::OUTPOST_BAND
     }
     fn footprint(&self) -> Footprint {

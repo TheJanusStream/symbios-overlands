@@ -9,13 +9,13 @@
 //! The lens and its steps stay still, so they are solid: a visitor can climb
 //! as far as the steps go.
 
-use crate::catalogue::items::fx::light::{Lamp, lit_at};
 use crate::catalogue::items::util::{
     attach, footing_disc, glow, id_quat, lathe, nest, prim, solid,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit_at};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::cuts::{Ink, inks, mirror, satin, seam, shaft, thread, written_pool};
 use super::relic::{WHOLE, claw, polished, ring};
@@ -43,7 +43,7 @@ impl CatalogueEntry for LevitatingPlatform {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AlienMonolithic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::MONOLITH_BAND
     }
     fn footprint(&self) -> Footprint {

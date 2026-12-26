@@ -215,6 +215,18 @@ pub async fn oauth_post_with_refresh(
     }
 }
 
+/// What every publish posts through: [`oauth_post_with_refresh`].
+impl crate::pds::signed_post::SignedPost for OauthRefreshCtx {
+    async fn post_signed(
+        &self,
+        session: &OAuthSession,
+        url: &str,
+        body_json: &serde_json::Value,
+    ) -> Result<(reqwest::StatusCode, String), String> {
+        oauth_post_with_refresh(session, self, url, body_json).await
+    }
+}
+
 /// Response shape from `com.atproto.server.getSession` - used after the
 /// OAuth exchange to look up the handle that matches the DID in the token.
 #[derive(Deserialize)]

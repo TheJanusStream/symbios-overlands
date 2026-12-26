@@ -601,7 +601,7 @@ pub(crate) fn start(
         cell,
         started: now,
         source,
-        fallback: super::heightmap::heightmap_params(cfg),
+        fallback: crate::pds::terrain::heightmap_params(cfg),
     }
 }
 
@@ -1727,7 +1727,7 @@ pub(crate) mod tests {
         // The ground is the record's own procedural terrain, bit for bit,
         // with none of Berlin's ground.
         let record = &world.resource::<LiveRoomRecord>().0;
-        let procedural = super::super::heightmap::heightmap_params(&museum_config());
+        let procedural = crate::pds::terrain::heightmap_params(&museum_config());
         let crate::offload::GenResult::Heightmap(expected) =
             crate::offload::GenJob::Heightmap(procedural).run()
         else {
@@ -1906,7 +1906,7 @@ pub(crate) mod tests {
                 task,
                 started: 0.0,
                 source: super::super::terrain_source_key(&record),
-                fallback: super::super::heightmap::heightmap_params(&museum_config()),
+                fallback: crate::pds::terrain::heightmap_params(&museum_config()),
             })
             .add_systems(
                 Update,

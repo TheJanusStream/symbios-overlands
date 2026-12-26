@@ -7,7 +7,7 @@ use super::{
     BESIDE_THE_VIEW, Ground, MARGIN, Place, Siting, Stands, Wiring, facing, placed, turned,
 };
 use crate::pds::{Fp, Fp2, SovereignTrack};
-use crate::world_builder::compile::scatter::TYRES;
+use crate::seeded::names::TYRES;
 
 /// How wide the track is painted, how long each straight and how far round
 /// each bend from its middle to the track's (m).

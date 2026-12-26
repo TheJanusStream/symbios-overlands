@@ -204,16 +204,16 @@ fn drawn_anchors(world: &mut World) -> HashMap<usize, Transform> {
 }
 
 /// What a search of the catalogue finds, best first
-/// ([`crate::catalogue::search_all`], which the Catalogue window lists by and
+/// ([`crate::listing::search_all`], which the Catalogue window lists by and
 /// the render tool's `--catalogue-sizes` sizes by too, #2081), or all of it.
 ///
 /// The avatars and worlds (#1843) stand beside the things: they are worn or
 /// loaded, never placed or sized, so they list apart and `entries` stays the
 /// things `render --catalogue-sizes` sizes.
 pub(super) fn catalogue(search: Option<&str>) -> Value {
-    use crate::catalogue::Thing;
+    use crate::listing::Thing;
     let (mut entries, mut avatars, mut worlds) = (Vec::new(), Vec::new(), Vec::new());
-    for thing in crate::catalogue::search_all(search.unwrap_or_default()) {
+    for thing in crate::listing::search_all(search.unwrap_or_default()) {
         match thing {
             Thing::Item(entry) => entries.push(json!({
                 "slug": entry.slug(),
@@ -248,14 +248,14 @@ pub(super) fn catalogue(search: Option<&str>) -> Value {
 /// Why a catalogue avatar or world named by its slug is not placed, if it
 /// is one (#1843): it is worn, or loaded, instead.
 fn not_placed(slug: &str) -> Option<String> {
-    if let Some(entry) = crate::catalogue::avatars::avatar_by_slug(slug) {
+    if let Some(entry) = crate::listing::avatars::avatar_by_slug(slug) {
         return Some(format!(
             "the catalogue's {slug} is an avatar ({}), which is worn, not placed: `agent wear \
              {slug}`, or `agent stash {slug}` to keep a copy",
             entry.name
         ));
     }
-    crate::catalogue::worlds::world_by_slug(slug).map(|entry| {
+    crate::listing::worlds::world_by_slug(slug).map(|entry| {
         format!(
             "the catalogue's {slug} is a world ({}), which is loaded over the agent's own, not \
              placed: `agent load {slug}`, or `agent stash {slug}` to keep a copy",
@@ -297,7 +297,7 @@ pub(super) fn place(
             if !is_drop_placeable(&generator) {
                 return Err(format!("{what} is not something that can stand in a world"));
             }
-            let gate = if crate::play::check::holds_a_course_gate(&generator) {
+            let gate = if crate::pds::play::holds_a_course_gate(&generator) {
                 Own::Gate
             } else if crate::catalogue::items::play::keeps_its_own_item(&generator) {
                 Own::Named
@@ -617,7 +617,7 @@ fn nothing_called(what: &str, record: &RoomRecord, inventory: Option<&InventoryR
 /// stashed live and not yet saved can sit off the wire's grid, and its
 /// second placement would otherwise be keyed apart from its first.
 fn settled(name: &str, generator: Generator) -> Generator {
-    let mut alone = RoomRecord::default();
+    let mut alone = crate::seeded_defaults::build_room_for_did("");
     alone.generators.clear();
     alone.placements.clear();
     alone.generators.insert(name.to_owned(), generator.clone());
@@ -635,7 +635,7 @@ fn settled(name: &str, generator: Generator) -> Generator {
 /// answer's `record_size` says so, as a `room set` does.
 fn past_the_ceiling(what: &str, key: &str, generator: &Generator) -> Option<String> {
     use crate::pds::record_size::{HARD_RECORD_CEILING_BYTES, human_bytes};
-    let mut alone = RoomRecord::default();
+    let mut alone = crate::seeded_defaults::build_room_for_did("");
     alone.generators.clear();
     alone.placements.clear();
     alone.generators.insert(key.to_owned(), generator.clone());
@@ -901,7 +901,12 @@ pub(super) fn remove_copy(
 pub(super) fn detach(world: &mut World, (index, copy): (usize, usize)) -> Result<Value, String> {
     let mut record = super::room_for_edit(world)?;
     let (name, _) = copy_of(&mut record, index, copy)?;
-    let placed = crate::pds::instances::detach_copy(&mut record, index, copy)?;
+    let placed = crate::pds::instances::detach_copy(
+        &mut record,
+        index,
+        copy,
+        crate::world_builder::detached_reach,
+    )?;
     let item = record.placements[placed]
         .generator_ref()
         .unwrap_or_default()
@@ -1643,8 +1648,8 @@ mod tests {
     /// search box finds them - and never among the things.
     #[test]
     fn a_catalogue_search_lists_its_avatars_and_worlds_apart() {
-        use crate::catalogue::avatars::AVATARS;
-        use crate::catalogue::worlds::WORLDS;
+        use crate::listing::avatars::AVATARS;
+        use crate::listing::worlds::WORLDS;
         let everything = catalogue(None);
         assert_eq!(
             everything["avatars"].as_array().unwrap().len(),
@@ -1909,15 +1914,15 @@ mod tests {
     /// that cannot stand in a world, and anyone else's world.
     #[test]
     fn placing_from_the_inventory_refuses_what_a_drop_would_not_place() {
-        use crate::pds::AvatarRecord;
         use crate::pds::inventory::{AvatarItem, WorldItem};
         let mut app = given_a_cottage(AGENT);
         {
             let mut live = app.world_mut().resource_mut::<LiveInventoryRecord>();
             let body =
-                AvatarItem::from_record(&AvatarRecord::default_for_did(AGENT)).expect("copies");
+                AvatarItem::from_record(&crate::vehicles::avatar_for_did(AGENT)).expect("copies");
             assert!(live.0.put_avatar("Spare Body".into(), body));
-            let harbour = WorldItem::snapshot(&RoomRecord::default_for_did(AGENT)).expect("copies");
+            let harbour = WorldItem::snapshot(&crate::seeded_defaults::build_room_for_did(AGENT))
+                .expect("copies");
             assert!(live.0.put_world("Harbour".into(), harbour));
             let ground =
                 Generator::from_kind(crate::ui::room::construct::make_default_for_kind("Terrain"));
@@ -1986,7 +1991,7 @@ mod tests {
         }
         let mut heavy = Generator::default_cuboid();
         heavy.children = vec![grammar; 70];
-        let mut alone = RoomRecord::default();
+        let mut alone = crate::seeded_defaults::build_room_for_did("");
         alone.generators.clear();
         alone
             .generators

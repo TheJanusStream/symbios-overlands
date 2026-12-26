@@ -28,7 +28,6 @@
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     aim_y, blob_capsule, blob_ellipsoid, blob_group, cone, cuboid_tapered, cylinder_tapered, glow,
     id_quat, lathe, nest, prim, prim_scaled, quarter_turn, quat_mul, quat_x, quat_y, quat_z, solid,
@@ -36,13 +35,14 @@ use crate::catalogue::items::util::{
     with_cut,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::generator::{BlobElement, UvMapping};
 use crate::pds::{
     Fp, Fp3, Fp64, Generator, GeneratorKind, PropMeshType, SovereignCactusSkinConfig,
     SovereignFlowerConfig, SovereignLeafConfig, SovereignMaterialSettings, SovereignPetalConfig,
     SovereignPlankConfig, SovereignTextureConfig,
 };
-use crate::seeded_defaults::{EscalationBand, EscalationTier, ThemeArchetype};
+use crate::seeded::{EscalationBand, EscalationTier, ThemeArchetype};
 
 use super::{LANTERN_WARM, cloth};
 

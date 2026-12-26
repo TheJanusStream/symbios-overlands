@@ -7,11 +7,11 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     bind, blade, carried, cut_round, drum, id_quat, limb, planted, plus, quat_x, quat_y, quat_z,
     slab, tipped, turned, turning, up_along, vane, windblown,
 };
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp4, Generator, GeneratorKind, SovereignMaterialSettings};
 
 use super::coats::{BLUE, CREAM, Coat, Hue, OAK, RED, YELLOW};

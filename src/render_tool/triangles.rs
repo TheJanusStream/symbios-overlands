@@ -959,7 +959,7 @@ mod tests {
     /// summed into the world's totals beside the ground and the placements.
     #[test]
     fn a_road_network_is_counted_as_a_client_draws_it() {
-        let mut record = RoomRecord::default_for_seed(3, "did:test:streets");
+        let mut record = crate::seeded_defaults::build_room(3, "did:test:streets");
         let terrain = record
             .generators
             .values_mut()

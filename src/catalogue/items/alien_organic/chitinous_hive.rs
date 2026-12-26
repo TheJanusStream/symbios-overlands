@@ -10,13 +10,13 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, cone, footing_disc, id_quat, lathe, nest, prim, prim_scaled, quat_x, solid, torus,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::{Generator, GeneratorKind, SovereignMaterialSettings};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::fx;
 use super::growth::{
@@ -104,7 +104,7 @@ impl CatalogueEntry for ChitinousHive {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AlienOrganic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::ORGANIC_BAND
     }
     fn footprint(&self) -> Footprint {

@@ -66,7 +66,7 @@
 //!   * **Revert to saved** drops all in-flight edits by copying
 //!     [`StoredAvatarRecord`] back into `LiveAvatarRecord`.
 //!   * **Reset to default** replaces `LiveAvatarRecord` with the canonical
-//!     [`AvatarRecord::default_for_did`] seed.
+//!     [`crate::vehicles::avatar_for_did`] seed.
 
 mod attachments;
 mod icon;
@@ -195,14 +195,14 @@ pub struct AvatarEditorState {
     /// axes and the memoized hunt over the two - the room editor's
     /// identical trio, which is why it is one generic type. See
     /// [`crate::ui::editable::ReRollState`].
-    reroll: crate::ui::editable::ReRollState<crate::seeded_defaults::AvatarPins>,
+    reroll: crate::ui::editable::ReRollState<crate::seeded::AvatarPins>,
     /// Pending publish-after-unrecoverable-fetch confirmation (#840):
     /// while [`crate::state::AvatarRecordRecovery`] is present the
     /// editor holds the default, and saving would overwrite the real
     /// stored record - the first publish asks first.
     publish_guard: crate::ui::confirm::ConfirmState<()>,
     /// Cached seeded-default record, keyed by the DID it was built for (#637).
-    /// `AvatarRecord::default_for_did` runs the full part-composition pipeline,
+    /// `crate::vehicles::avatar_for_did` runs the full part-composition pipeline,
     /// so build it once per session rather than every frame the editor is open;
     /// invalidated when the session DID changes.
     /// The third element is the record's serialized form, pre-baked for
@@ -1089,7 +1089,7 @@ pub fn avatar_ui(
                 // with its serialized form riding along.
                 match session.as_ref() {
                     Some(s) if default_cache.as_ref().is_none_or(|(d, _, _)| d != &s.did) => {
-                        let record = AvatarRecord::default_for_did(&s.did);
+                        let record = crate::vehicles::avatar_for_did(&s.did);
                         let value = serde_json::to_value(&record).ok();
                         *default_cache = Some((s.did.clone(), record, value));
                     }
@@ -1186,7 +1186,7 @@ pub fn avatar_ui(
                 // AFTER this block is laid out, so the body absorbs the change
                 // in the same frame and the window height never moves.
                 if let Some(s) = session.as_ref() {
-                    let did_seed = crate::seeded_defaults::fnv1a_64(&s.did);
+                    let did_seed = crate::seeded::fnv1a_64(&s.did);
                     // Collapsible (#1047): the seed field plus four pin rows
                     // is the tallest fixed furniture in this window, and an
                     // owner who has settled on an avatar rarely re-rolls it
@@ -1214,7 +1214,7 @@ pub fn avatar_ui(
                             // reruns when the seed text or the pins change.
                             let start = reroll.start_seed(did_seed);
                             let effective = reroll.effective_seed(start);
-                            use crate::seeded_defaults::{
+                            use crate::seeded::{
                                 AvatarCharacter, ChassisFamily, CraftType, OrnatenessTier,
                                 ThemeArchetype, WearTier, craft_axis,
                             };
@@ -1317,7 +1317,7 @@ pub fn avatar_ui(
                         // previewed - never the raw typed one.
                         if let Some(seed) = effective {
                             reroll.seed_row.set_seed(seed);
-                            live_mut.0 = AvatarRecord::default_for_seed(seed);
+                            live_mut.0 = crate::vehicles::avatar_for_seed(seed);
                             widget_changed = true;
                             undo_labels.set_avatar(format!("seed re-roll ({seed})"));
                             session_log.info(
@@ -1793,13 +1793,13 @@ fn spawn_wardrobe_list_task(commands: &mut Commands, did: &str) {
     let pool = bevy::tasks::IoTaskPool::get();
     let task = pool.spawn(async move {
         let fut = async {
-            let client = crate::config::http::default_client();
+            let client = crate::basis::http::default_client();
             pds::avatar::wardrobe::list_wardrobe(&client, &did).await
         };
-        crate::config::http::run_or(
+        crate::basis::http::run_or(
             fut,
             Err(crate::pds::FetchError::Network(
-                crate::config::http::timed_out("wardrobe listing"),
+                crate::basis::http::timed_out("wardrobe listing"),
             )),
         )
         .await
@@ -1887,7 +1887,7 @@ pub(crate) fn spawn_publish_avatar_task(
     let pool = bevy::tasks::IoTaskPool::get();
     let task = pool.spawn(async move {
         let fut = async {
-            let client = crate::config::http::default_client();
+            let client = crate::basis::http::default_client();
             pds::avatar::wardrobe::publish_avatar_bundle(
                 &client,
                 &session_clone,
@@ -1897,9 +1897,9 @@ pub(crate) fn spawn_publish_avatar_task(
             )
             .await
         };
-        crate::config::http::run_or(
+        crate::basis::http::run_or(
             fut,
-            Err(crate::config::http::timed_out("Saving your avatar")),
+            Err(crate::basis::http::timed_out("Saving your avatar")),
         )
         .await
     });

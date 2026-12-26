@@ -21,7 +21,7 @@
 //! round a sea stack. A giant tree and a sea stack avoid no water, so the
 //! compile neither walks them nor stands them on the highest ground round
 //! them - a trunk has no plinth - and the scatters keep off them all the
-//! same (`world_builder::compile::scatter::FEATURE`). Where the compile
+//! same (`seeded::names::FEATURE`). Where the compile
 //! walks a settlement member off ground it misread, the member can still
 //! come to stand by the feature: the walk is the compile's own.
 
@@ -36,9 +36,7 @@ use crate::pds::{
     Fp, Fp2, Fp3, Fp4, Generator, GeneratorKind, PrimCommon, SovereignMaterialSettings,
     SovereignRockConfig, SovereignTextureConfig, TortureParams,
 };
-use crate::seeded_defaults::scene::{
-    BiomeArchetype, LandformArchetype, SceneCharacter, pick, unit_f32,
-};
+use crate::seeded::scene::{BiomeArchetype, LandformArchetype, SceneCharacter, pick, unit_f32};
 
 /// Sub-stream salt distinct from every sibling room deriver.
 const FEATURE_STREAM_SALT: u64 = 0x1781_5163_1781_5163;

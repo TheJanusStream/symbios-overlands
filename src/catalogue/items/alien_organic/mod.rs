@@ -39,7 +39,7 @@ pub mod fx;
 mod growth;
 mod street_grown;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the thriving hive - a living biolit colony reads
 /// as a Modest-to-Rich organism. The poor end of the theme is the separate

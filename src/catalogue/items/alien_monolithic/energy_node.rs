@@ -5,14 +5,14 @@
 //! by night it lights the ground round the foot. Lit trim the ruin pass can
 //! darken.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     cylinder_tapered, glow, id_quat, lathe, nest, prim, quat_x, quat_z, solid, sphere, steady,
     turning,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Generator, Spin};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::relic::{STAR, WHOLE, claw, drawn_in, honed, polished, ring, round, turned};
 use super::{ENERGY_BLUE, GLYPH_CYAN, GLYPH_VIOLET, fx};
@@ -35,7 +35,7 @@ impl CatalogueEntry for EnergyNode {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AlienMonolithic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::MONOLITH_BAND
     }
     fn footprint(&self) -> Footprint {

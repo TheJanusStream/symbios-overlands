@@ -12,7 +12,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::relic::{bevelled, drawn_in, honed, polished, pool, sign, turned};
 use super::{GLYPH_CYAN, GLYPH_VIOLET};
@@ -35,7 +35,7 @@ impl CatalogueEntry for GlyphStone {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AlienMonolithic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::MONOLITH_BAND
     }
     fn footprint(&self) -> Footprint {

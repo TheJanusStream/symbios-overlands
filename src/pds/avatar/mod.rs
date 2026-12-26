@@ -30,19 +30,18 @@
 //! pre-#1056 record (whose looks lived in a `visuals` field) decodes with
 //! [`AvatarBody::Absent`] and the fetch path treats it as "no record",
 //! falling through to the cross-app profile and then to
-//! [`AvatarRecord::default_for_did`]. Older still - the legacy
+//! [`crate::vehicles::avatar_for_did`]. Older still - the legacy
 //! `network.symbios.avatar.hover_rover` / `…humanoid` era - lands the same
 //! place. Old records require a manual republish.
 
 pub mod body;
-pub(crate) mod colour;
-pub mod default_visuals;
 pub mod gait;
 pub mod kind;
-pub mod livery;
 pub mod locomotion;
-pub mod parts;
+#[cfg(test)]
+pub(crate) mod small_vehicle;
 pub mod wardrobe;
+mod wear_fit;
 
 pub use body::{
     AvatarBody, GeneratorBody, MAX_AVATAR_ATTACHMENTS, ResolvedAttachment, ResolvedRig, RiggedBody,
@@ -57,6 +56,7 @@ pub use wardrobe::{
     AttachmentRecord, BEAST_SOCKETS, EngineAvatarRecord, EngineProfileRecord, WINGED_SOCKETS,
     cut_wearers, dresses, offers_socket, socket_label,
 };
+pub use wear_fit::WearFit;
 
 use super::AVATAR_COLLECTION;
 use super::save_guard::RecordMark;
@@ -114,54 +114,6 @@ pub struct AvatarRecord {
 }
 
 impl AvatarRecord {
-    /// Synthesise a starting avatar derived entirely from the owner's
-    /// DID - every fresh player gets a unique chassis without ever
-    /// touching the editor.
-    ///
-    /// The DID first resolves to the [`crate::seeded_defaults::AvatarCharacter`]
-    /// anchor - one of eight visual families
-    /// ([`crate::seeded_defaults::ChassisFamily`]: hover-boat, airship,
-    /// humanoid figure, four-legged beast, winged body, land-skiff,
-    /// helicopter, airplane) plus a style + ornateness / wear.
-    /// [`default_visuals`] then draws that family: a vehicle from its own
-    /// seeded craft type's builder over one profile (#1363, #1364, #1614,
-    /// #1617, #1657), a humanoid, a beast or a winged body as a rigged
-    /// `symbios-avatar` record. Colours come from
-    /// [`crate::seeded_defaults::AvatarPalette`] and finishes from
-    /// [`crate::seeded_defaults::MaterialKit`]. Locomotion follows the family
-    /// (boat → HoverBoat, airship and helicopter → Helicopter, humanoid,
-    /// beast and winged → Humanoid, skiff → Car, airplane → Airplane) so the
-    /// chassis drives like it looks.
-    pub fn default_for_did(did: &str) -> Self {
-        Self::default_for_seed(crate::seeded_defaults::fnv1a_64(did))
-    }
-
-    /// Build the seeded default avatar from a pre-computed seed - the
-    /// manual re-roll path. `seed` chooses the chassis family and drives
-    /// every derived value (avatars carry no identity sign since #733).
-    /// `default_for_did` is exactly `default_for_seed(fnv1a_64(did))`.
-    pub fn default_for_seed(seed: u64) -> Self {
-        let (body, locomotion) = default_visuals::build_for_seed(seed);
-        Self {
-            lex_type: AVATAR_COLLECTION.into(),
-            body,
-            locomotion,
-            // Explicit rather than None so a re-roll re-rolls the idle
-            // motion with the same seed as the visuals - peers rendering
-            // the published record see the identical gait.
-            //
-            // Craft-aware since #1381: a seeded boat or skiff has her
-            // type's heave, list, shiver and bank folded in here, because
-            // the record is the ONLY thing a peer receives - it carries no
-            // craft type, no propulsion and no seed - so this is the one
-            // place a per-type idle can be said. `GaitParams::for_seed`
-            // stays the craft-blind fallback for a record with no gait
-            // section at all. See `default_visuals::seeded_gait`.
-            gait: Some(default_visuals::seeded_gait(seed)),
-            saved: Default::default(),
-        }
-    }
-
     /// Clamp every numeric field so a malicious PDS (or a forward-compat
     /// client shipping a record we cannot fully model) cannot weaponise the
     /// record to panic Bevy primitive constructors.
@@ -192,7 +144,7 @@ impl AvatarRecord {
 
 /// **The** answer to "does this avatar record hold unsaved work?" (#1138).
 ///
-/// [`crate::state::records_differ`] compares serialised forms, which is right
+/// [`crate::pds::records_differ`] compares serialised forms, which is right
 /// for every other record - but a rigged body's payload lives on
 /// `RiggedBody::resolved`, which is deliberately `serde(skip)` (#1059).
 /// Sculpting a body or nudging a worn prop's offset is therefore invisible to
@@ -229,7 +181,7 @@ pub fn avatar_is_dirty(live: &AvatarRecord, stored: &AvatarRecord) -> bool {
 /// the two baselines on theirs, and this is the shape that lets it.
 ///
 /// The values must be `serde_json::to_value(record).ok()` of the records
-/// beside them, which is what `crate::state::records_differ` compares -
+/// beside them, which is what `crate::pds::records_differ` compares -
 /// `the_cached_and_uncached_dirty_checks_agree` pins that the two entry
 /// points answer identically.
 ///
@@ -375,33 +327,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_seeded_default_wears_a_generator_body_and_round_trips() {
-        let rolled = AvatarRecord::default_for_seed(42);
-        assert!(
-            rolled.body.visuals().is_some(),
-            "seeded defaults stay Generator until #1060"
-        );
-        assert!(rolled.body.wire_ready().is_ok());
-        // Quantisation happens IN serde (scaled-int wire types), so a fresh
-        // roll only lands on the wire grid after one pass; the stability
-        // claim is grid → grid.
-        let json = serde_json::to_string(&rolled).expect("serializes");
-        let mut once: AvatarRecord = serde_json::from_str(&json).expect("decodes");
-        once.sanitize();
-        let again = serde_json::to_string(&once).expect("re-serializes");
-        let mut twice: AvatarRecord = serde_json::from_str(&again).expect("re-decodes");
-        twice.sanitize();
-        assert_eq!(once, twice, "the record did not survive its own JSON");
-    }
-
-    #[test]
     fn a_pre_1056_record_decodes_with_an_absent_body() {
         // The old schema had `visuals` where `body` now stands. The field is
         // simply unknown to the current shape, so the record decodes - with
         // an Absent body the fetch path converts to "no record". This is the
         // no-automatic-migration rule made testable.
-        let mut value =
-            serde_json::to_value(AvatarRecord::default_for_seed(7)).expect("serializes");
+        let mut value = serde_json::to_value(small_vehicle::small_vehicle()).expect("serializes");
         let object = value.as_object_mut().expect("an object");
         let body = object.remove("body").expect("current shape has a body");
         object.insert(
@@ -438,7 +369,7 @@ mod tests {
         }
 
         assert!(
-            !crate::state::records_differ(&saved, &edited),
+            !crate::pds::records_differ(&saved, &edited),
             "the wire form is identical - which is exactly why the plain check is not enough"
         );
         assert!(
@@ -579,7 +510,7 @@ mod profile_fallback_tests {
     }
 
     fn fall_back(pds: &str) -> Result<Option<AvatarRecord>, FetchError> {
-        crate::config::http::block_on(async {
+        crate::basis::http::block_on(async {
             let client = reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(10))
                 .build()

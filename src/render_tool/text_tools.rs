@@ -3,15 +3,15 @@
 //! road-graph diagnostics, the seeded-room entity census, and the
 //! session-log analyzers.
 
-use crate::pds::avatar::livery;
 use crate::pds::{Generator, GeneratorKind, Placement, RoomRecord};
-use crate::seeded_defaults::hash::fnv1a_64;
-use crate::seeded_defaults::{
+use crate::seeded::hash::fnv1a_64;
+use crate::seeded::{
     AirplaneType, AirshipType, ArmouredVariant, AvatarPalette, BoatType, BuggyVariant,
     ChassisFamily, CraftType, HelicopterType, LongshipVariant, RoadsterBody, RoadsterTop,
     RoadsterWheels, RoverVariant, RunaboutVariant, ScowLoad, SkiffType, SloopHull, SloopRig,
     TugVariant, WagonBody,
 };
+use crate::vehicles::livery;
 
 use super::Args;
 
@@ -24,7 +24,7 @@ use super::Args;
 /// share (#1808) and a winged body an eighth of the persons left (#1882), so
 /// scanning a few thousand always finds enough.
 pub(super) fn print_family_seeds(fam: &str, count: usize, craft: Option<&str>) {
-    use crate::seeded_defaults::ChassisFamily;
+    use crate::seeded::ChassisFamily;
     let want = match fam.to_lowercase().as_str() {
         "humanoid" => ChassisFamily::Humanoid,
         "beast" => ChassisFamily::Beast,
@@ -44,9 +44,7 @@ pub(super) fn print_family_seeds(fam: &str, count: usize, craft: Option<&str>) {
     let craft = craft.map(|c| resolve_craft(c, want));
     let seeds: Vec<u64> = (0u64..1_000_000)
         .filter(|&s| ChassisFamily::for_seed(s) == want)
-        .filter(|&s| {
-            craft.is_none_or(|c| crate::seeded_defaults::CraftType::for_seed(s) == Some(c))
-        })
+        .filter(|&s| craft.is_none_or(|c| crate::seeded::CraftType::for_seed(s) == Some(c)))
         .take(count)
         .collect();
     match craft {
@@ -77,10 +75,10 @@ pub(super) fn print_family_seeds(fam: &str, count: usize, craft: Option<&str>) {
 /// first `count` of every theme for `all` (#1669). A theme is named by its
 /// label with case, spaces and punctuation ignored, so `gothic_horror` and
 /// `"Gothic Horror"` are the same theme. `--world <seed>` builds the room
-/// from [`SceneCharacter::for_seed`](crate::seeded_defaults::SceneCharacter::for_seed),
+/// from [`SceneCharacter::for_seed`](crate::seeded::SceneCharacter::for_seed),
 /// the same derivation this filters on.
 pub(super) fn print_theme_seeds(theme: &str, count: usize) {
-    use crate::seeded_defaults::SceneCharacter;
+    use crate::seeded::SceneCharacter;
     let themes = themes_named(theme).unwrap_or_else(|e| panic!("{e}"));
     for t in themes {
         let seeds: Vec<u64> = (0u64..1_000_000)
@@ -93,8 +91,8 @@ pub(super) fn print_theme_seeds(theme: &str, count: usize) {
 
 /// The themes `--theme-seeds` names: one theme by its label, case, spaces
 /// and punctuation aside, or every theme for `all`.
-fn themes_named(name: &str) -> Result<Vec<crate::seeded_defaults::ThemeArchetype>, String> {
-    use crate::seeded_defaults::ThemeArchetype;
+fn themes_named(name: &str) -> Result<Vec<crate::seeded::ThemeArchetype>, String> {
+    use crate::seeded::ThemeArchetype;
     let key = |s: &str| -> String {
         s.chars()
             .filter(char::is_ascii_alphanumeric)
@@ -145,8 +143,8 @@ fn resolve_craft(name: &str, fam: ChassisFamily) -> CraftType {
 
 /// Resolve an avatar `subject` (a `u64` seed or a DID string) to its
 /// character anchor, matching the derivation the built avatar uses.
-fn character_for(subject: &str) -> crate::seeded_defaults::AvatarCharacter {
-    use crate::seeded_defaults::AvatarCharacter;
+fn character_for(subject: &str) -> crate::seeded::AvatarCharacter {
+    use crate::seeded::AvatarCharacter;
     match subject.parse::<u64>() {
         Ok(seed) => AvatarCharacter::for_seed(seed),
         Err(_) => AvatarCharacter::for_did(subject),
@@ -371,7 +369,7 @@ pub(super) fn print_outfit(subject: &str) {
         // And a helicopter's three seeded proportions (#1614), which her
         // body knobs and her stance move.
         if let CraftType::Helicopter(_) = craft
-            && let Some(h) = crate::seeded_defaults::VehicleBlueprint::from_seed(seed)
+            && let Some(h) = crate::seeded::VehicleBlueprint::from_seed(seed)
                 .and_then(|b| b.helicopter().copied())
         {
             println!(
@@ -401,10 +399,7 @@ pub(super) fn print_outfit(subject: &str) {
     // And its voice (#1383), for every family: which drive a boat speaks
     // with is the DRAWN craft's, and the detune bucket says whether two
     // craft idle at one pitch.
-    println!(
-        "  voice: {}",
-        crate::pds::avatar::default_visuals::voice_label(seed)
-    );
+    println!("  voice: {}", crate::vehicles::voice_label(seed));
 }
 
 /// Reproduce a room's heightmap + road configs and print each network's
@@ -415,8 +410,8 @@ pub(super) fn print_outfit(subject: &str) {
 /// renders for that room.
 pub(super) fn dump_road_graph(room: &str, record: Option<RoomRecord>) {
     let record = record.unwrap_or_else(|| match room.parse::<u64>() {
-        Ok(seed) => RoomRecord::default_for_seed(seed, &format!("did:render:{seed}")),
-        Err(_) => RoomRecord::default_for_did(room),
+        Ok(seed) => crate::seeded_defaults::build_room(seed, &format!("did:render:{seed}")),
+        Err(_) => crate::seeded_defaults::build_room_for_did(room),
     });
     let configs = crate::pds::find_road_configs(&record);
     if configs.is_empty() {
@@ -571,7 +566,7 @@ fn tree_has_shape(g: &Generator) -> bool {
 pub(super) fn room_census(seeds: u64) {
     let mut totals: Vec<(u64, u64)> = Vec::new();
     for seed in 0..seeds {
-        let record = RoomRecord::default_for_seed(seed, "did:plc:census");
+        let record = crate::seeded_defaults::build_room(seed, "did:plc:census");
         // (estimate, description) per placement, for the per-seed top list.
         let mut rows: Vec<(u64, String)> = Vec::new();
         for p in &record.placements {
@@ -666,12 +661,12 @@ pub(super) fn scatter_census(seeds: u64) {
     let mut cutoff_breaches = 0u64;
 
     for seed in 0..seeds {
-        let record = RoomRecord::default_for_seed(seed, "did:plc:census");
+        let record = crate::seeded_defaults::build_room(seed, "did:plc:census");
         let census = crate::world_builder::compile::scatter_census(&record);
         // Name the biome: which rows to expect (aquatic species only roll in
         // Wetland/Coastal pools, lifelessness is Glacial-only, …) is
         // unreadable from a bare seed number.
-        let scene = crate::seeded_defaults::SceneCharacter::for_seed(seed);
+        let scene = crate::seeded::SceneCharacter::for_seed(seed);
         println!("\nseed {seed} ({:?}):", scene.biome);
         if census.rows.is_empty() {
             println!("  (no scatters - a lifeless room)");
@@ -812,8 +807,8 @@ pub(super) fn scatter_plot(room: &str, out: &std::path::Path) {
     const PAD: u32 = 8;
 
     let record = match room.parse::<u64>() {
-        Ok(seed) => RoomRecord::default_for_seed(seed, &format!("did:render:{seed}")),
-        Err(_) => RoomRecord::default_for_did(room),
+        Ok(seed) => crate::seeded_defaults::build_room(seed, &format!("did:render:{seed}")),
+        Err(_) => crate::seeded_defaults::build_room_for_did(room),
     };
     let census = crate::world_builder::compile::scatter_census(&record);
     if census.rows.is_empty() {
@@ -1146,8 +1141,7 @@ pub(super) fn print_settlement_drop(seeds: u64) {
             // daylight shows exactly when the plinth stops above the lowest
             // ground under the footprint. A prop's foot is its origin.
             let scale = transform.scale.0[0].max(1e-3);
-            let prop =
-                generator_ref.starts_with(crate::world_builder::compile::scatter::SETTLEMENT_PROP);
+            let prop = generator_ref.starts_with(crate::seeded::names::SETTLEMENT_PROP);
             let depth_world = if prop {
                 0.0
             } else {
@@ -1447,19 +1441,19 @@ impl RoomDescription {
     fn for_seed(seed: u64) -> Self {
         let did = format!("did:render:{seed}");
         Self::new(
-            crate::seeded_defaults::scene::SceneCharacter::for_seed(seed),
-            &RoomRecord::default_for_seed(seed, &did),
+            crate::seeded::scene::SceneCharacter::for_seed(seed),
+            &crate::seeded_defaults::build_room(seed, &did),
         )
     }
 
     fn for_did(did: &str) -> Self {
         Self::new(
-            crate::seeded_defaults::scene::SceneCharacter::for_did(did),
-            &RoomRecord::default_for_did(did),
+            crate::seeded::scene::SceneCharacter::for_did(did),
+            &crate::seeded_defaults::build_room_for_did(did),
         )
     }
 
-    fn new(scene: crate::seeded_defaults::scene::SceneCharacter, record: &RoomRecord) -> Self {
+    fn new(scene: crate::seeded::scene::SceneCharacter, record: &RoomRecord) -> Self {
         // The light as it is drawn: a world with a time of day stands at its
         // hour, its fields its noon (#1677) - read at this machine's clock
         // for a day that turns.
@@ -1513,7 +1507,7 @@ impl RoomDescription {
                     )
                 },
             );
-        let water = crate::world_builder::compile::room_water_level(record)
+        let water = crate::pds::room::water::room_water_level(record)
             .map_or_else(|| "none".to_string(), |y| format!("{y:.1} m"));
         let tracks = crate::pds::find_terrain_config(record)
             .map(|terrain| {
@@ -1599,7 +1593,7 @@ mod tests {
     /// and refuses a theme that does not exist (#1669).
     #[test]
     fn a_theme_is_named_however_it_is_written() {
-        use crate::seeded_defaults::ThemeArchetype;
+        use crate::seeded::ThemeArchetype;
         for name in [
             "gothic_horror",
             "GothicHorror",

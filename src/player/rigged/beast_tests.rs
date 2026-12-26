@@ -71,7 +71,7 @@ fn app() -> App {
 /// A record on foot in a person's upright capsule. A seeded record is on foot
 /// only one time in six.
 fn person_record(did: &str) -> AvatarRecord {
-    let mut record = AvatarRecord::default_for_did(did);
+    let mut record = crate::vehicles::avatar_for_did(did);
     record.locomotion = crate::pds::HumanoidParams::default().into_config();
     record
 }
@@ -1036,7 +1036,7 @@ fn a_beast_surfaces_with_its_head_out() {
     for (name, body) in &bodies {
         for pace in [0.0, 1.0] {
             for share in [0.8, 1.0] {
-                let mut record = AvatarRecord::default_for_did("did:plc:surface-test");
+                let mut record = crate::vehicles::avatar_for_did("did:plc:surface-test");
                 record.locomotion =
                     crate::pds::avatar::locomotion::fit_on_foot(body, &Default::default())
                         .into_config();

@@ -3,11 +3,11 @@
 //! two smaller ones grown on its flank. The light in the throat breathes
 //! with the spores it lets out.
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{attach, id_quat, lathe, nest, prim};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use std::f32::consts::PI;
 
@@ -38,7 +38,7 @@ impl CatalogueEntry for SporeVent {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AlienOrganic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::ORGANIC_BAND
     }
     fn footprint(&self) -> Footprint {

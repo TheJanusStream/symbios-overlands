@@ -11,7 +11,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Generator};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::beasts::bird;
 use super::carving::{Carving, curl, ribbon, ring};
@@ -36,7 +36,7 @@ impl CatalogueEntry for RuneStones {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Nordic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::NORDIC_BAND
     }
     fn footprint(&self) -> Footprint {

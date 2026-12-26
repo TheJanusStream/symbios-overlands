@@ -86,7 +86,7 @@ impl Sanitize for SovereignTerrainConfig {
             self.material.tile_scale.0,
             limits::MIN_TILE_SCALE,
             limits::MAX_TILE_SCALE,
-            crate::config::terrain::TILE_SCALE,
+            crate::basis::ground::TILE_SCALE,
         ));
         // Cap per-variant octave-like fields so a forward-compat peer cannot
         // weaponise texture-size × octave blowups.
@@ -117,10 +117,7 @@ mod tests {
         assert_eq!(cfg.material.tile_scale.0, default);
         cfg.material.tile_scale = Fp(f32::NAN);
         cfg.sanitize();
-        assert_eq!(
-            cfg.material.tile_scale.0,
-            crate::config::terrain::TILE_SCALE
-        );
+        assert_eq!(cfg.material.tile_scale.0, crate::basis::ground::TILE_SCALE);
         cfg.material.tile_scale = Fp(0.0);
         cfg.sanitize();
         assert_eq!(cfg.material.tile_scale.0, limits::MIN_TILE_SCALE);

@@ -11,13 +11,13 @@
 //! Its edges are buried in jambs, step and image (#1006). Every light on the
 //! gate is trim escalation's ruin pass can snuff.
 
-use crate::catalogue::items::fx::light::{Lamp, lit_at};
 use crate::catalogue::items::util::{
     attach, bind, cuboid_tapered, footing, glow, id_quat, limb, nest, prim,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit_at};
 use crate::pds::{Fp3, Generator, GeneratorKind};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::cuts::{Ink, cut_block, inks, mirror, satin, seam, star};
 use super::relic::polished;

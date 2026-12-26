@@ -422,7 +422,7 @@ mod tests {
                 "{tag}'s default spells out a projection the wire would elide"
             );
             assert!(
-                crate::catalogue::items::measure::is_primitive(&kind),
+                crate::measure::is_primitive(&kind),
                 "{tag} is not a primitive to the mesher-side is_primitive"
             );
         }

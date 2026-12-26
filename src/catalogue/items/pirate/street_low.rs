@@ -7,7 +7,7 @@
 //!   with a door under a fan and a scrolled gable.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_port::{ROUND, SOLID, materials, port_rules};
 

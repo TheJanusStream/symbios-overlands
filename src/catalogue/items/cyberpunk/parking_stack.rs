@@ -10,7 +10,7 @@
 
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::pack::packed;
@@ -36,7 +36,7 @@ impl CatalogueEntry for ParkingStack {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Cyberpunk]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::CYBER_BAND
     }
     fn footprint(&self) -> Footprint {

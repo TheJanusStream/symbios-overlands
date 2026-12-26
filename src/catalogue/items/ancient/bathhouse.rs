@@ -6,14 +6,14 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::catalogue::items::fx::WaterDrip;
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, boss, carried, drum, firm, footing, hoop, id_quat, limb, nest, plus, quat_mul, quat_x,
     quat_y, quat_z, slab, thrown, turned, turns, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::figures::{Goddess, Holds};
@@ -42,7 +42,7 @@ impl CatalogueEntry for Bathhouse {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AncientClassical]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::ANCIENT_BAND
     }
     fn footprint(&self) -> Footprint {

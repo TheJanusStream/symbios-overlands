@@ -1601,7 +1601,7 @@ fn draw_road_editor(
                             undo_label.set("lot theme override cleared".to_string());
                             *dirty = true;
                         }
-                        for t in crate::seeded_defaults::ThemeArchetype::ALL {
+                        for t in crate::seeded::ThemeArchetype::ALL {
                             let label = t.label();
                             if ui
                                 .selectable_label(
@@ -3412,7 +3412,7 @@ mod source_facts_tests {
     #[test]
     fn a_shape_drawn_only_with_placement_seeds_says_so_under_its_seed() {
         const SEED: u64 = 4_242_424_242;
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.generators.insert(
             "house".into(),
             Generator::from_kind(GeneratorKind::Shape {
@@ -3457,7 +3457,7 @@ mod source_facts_tests {
     /// its own terrain says what it always said and none of that.
     #[test]
     fn a_berlin_worlds_terrain_says_what_berlins_ground_reads() {
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.generators.insert(
             "terrain".into(),
             Generator::from_kind(GeneratorKind::Terrain(Default::default())),
@@ -3526,7 +3526,7 @@ mod light_section_tests {
 
     use super::lots_section_tests::click;
     use super::{GenNodeId, draw_detail_panel};
-    use crate::pds::{Generator, LightSource, RoomRecord};
+    use crate::pds::{Generator, LightSource};
     use crate::ui::room::generators::{
         AttachmentTreeSource, AvatarVisualsTreeSource, GeneratorTreeSource, RoomTreeSource,
         TreeSelection,
@@ -3646,7 +3646,7 @@ mod light_section_tests {
     /// it.
     #[test]
     fn the_light_section_serves_a_world_item_a_body_and_a_worn_prop() {
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.generators.insert("lamp".into(), tree());
         light_one(
             &mut RoomTreeSource::new(&mut record),
@@ -3681,7 +3681,7 @@ mod light_section_tests {
     fn the_light_section_says_where_a_light_draws_nowhere() {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.generators.insert("lamp".into(), tree());
         record.placements.push(
             serde_json::from_str(

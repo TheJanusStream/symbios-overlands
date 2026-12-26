@@ -11,14 +11,14 @@
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, firm, footing, id_quat, nest, plus, quat_mul, quat_x, quat_y, slab, tipped, turned,
     worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::{Fp3, Generator, GeneratorKind};
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ProsperityTier, ThemeArchetype};
 
 use super::coats::Coat;
 use super::figures::bronze_god;

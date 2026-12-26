@@ -38,7 +38,7 @@ use super::material_finish::node_materials_mut;
 use super::texture::{SovereignConcreteConfig, SovereignMaterialSettings, SovereignTextureConfig};
 use super::types::{Fp, Fp2, Fp3, Fp4, Fp64, TransformData};
 use crate::pds::PrimCommon;
-use crate::seeded_defaults::{EscalationTier, range_f32, signed_unit_f32, unit_f32};
+use crate::seeded::{EscalationTier, range_f32, signed_unit_f32, unit_f32};
 
 /// Sub-stream salt so the ruin RNG is decorrelated from the member's
 /// Shape-grammar seed (which reuses `grammar_seed` directly).
@@ -333,7 +333,7 @@ impl Bounds {
 /// [`kind_bounds`] for the crate (#1777): a kind's coarse local box,
 /// `(min, max)`, read off its parameters without meshing it - conservative,
 /// as the support test wants it. A seeded settlement reads its landmark's
-/// height from these (`catalogue::items::measure::coarse_top`).
+/// height from these (`measure::coarse_top`).
 pub(crate) fn kind_box(kind: &GeneratorKind) -> Option<([f32; 3], [f32; 3])> {
     kind_bounds(kind).map(|b| (b.min, b.max))
 }

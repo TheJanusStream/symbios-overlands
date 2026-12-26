@@ -49,7 +49,7 @@ pub(super) mod coats;
 pub(super) mod joinery;
 pub(super) mod plants;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the established eco-quarter - glass domes and
 /// clean energy read as a Modest-to-Rich community. The poor end of the theme

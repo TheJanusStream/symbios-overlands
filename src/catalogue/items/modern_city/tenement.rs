@@ -12,14 +12,14 @@
 
 use std::f32::consts::PI;
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, blade, boss, carried, cut_round, drum, firm, footing, jitter, limb, plus, quat_x,
     quat_y, quat_z, round, slab, steady, strut, tipped, turning, turns, windblown,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::coats::Coat;
 use super::masonry::raised;

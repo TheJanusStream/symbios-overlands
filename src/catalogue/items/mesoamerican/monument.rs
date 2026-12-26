@@ -3,14 +3,14 @@
 //! serpents climbing its sides and bowing their heads to whoever comes, a
 //! brazier before each, and a fan of quetzal feathers over it all.
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, battered, boss, cushion, firm, footing, hoop, id_quat, limb, nest, pfp_panel, slab,
     worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::figures::{Crest, SERPENT};

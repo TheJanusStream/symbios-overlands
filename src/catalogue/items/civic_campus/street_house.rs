@@ -20,7 +20,7 @@
 //! [`street_college`](super::street_college).
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_college::{college_rules, materials};
 

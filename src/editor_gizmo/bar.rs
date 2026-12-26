@@ -802,7 +802,7 @@ mod tests {
     use crate::pds::{Fp, Fp3, Generator, PlacementSize, TransformData};
 
     fn bench(at: [f32; 3]) -> RoomRecord {
-        let mut record = RoomRecord::default_for_did("did:plc:bar");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:bar");
         record.generators.clear();
         record
             .generators

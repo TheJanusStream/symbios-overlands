@@ -13,7 +13,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::cargo::{cask, strongbox};
 use super::coats::{BLUE, CREAM, Coat, Hue, OAK, RED};
@@ -255,7 +255,7 @@ fn build_tree() -> Generator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::measure;
+    use crate::measure;
 
     /// A boat moored at a jetty lies with her keel on the origin.
     #[test]

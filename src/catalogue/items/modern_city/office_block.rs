@@ -9,11 +9,11 @@
 //! building is one grammar (`office_block.cga`) over the street's shared
 //! rules; the globes at its door and the flag are parts of their own.
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{attach, footing};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::masonry::raised;
 use super::ornament::{flag, wall_globe};

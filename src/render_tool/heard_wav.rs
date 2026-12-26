@@ -23,8 +23,9 @@ use bevy::prelude::{GlobalTransform, Transform};
 use serde_json::json;
 
 use crate::pds::{Generator, Placement, RoomRecord, SovereignAudioConfig};
+use crate::sound_bake::construct_bake_job;
 use crate::sound_clock::{Pcm16, Place, SoundClock, soften_ends};
-use crate::world_builder::spatial_audio::{Emitter, construct_bake_job};
+use crate::world_builder::spatial_audio::Emitter;
 
 /// The mix's own rate.
 const RATE: u32 = 44_100;

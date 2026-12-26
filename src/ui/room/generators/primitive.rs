@@ -1158,7 +1158,7 @@ fn draw_face_overrides(
 /// "this face is mine now". Copying the base rather than defaulting is what
 /// makes that true: the override plans into the base material's group
 /// (`a_no_op_override_does_not_split` in
-/// [`world_builder::prim`](crate::world_builder)), so the prim keeps its
+/// [`mesher`](crate::world_builder)), so the prim keeps its
 /// single mesh and single draw call until an edit actually diverges.
 fn new_face_override(face: FaceKey, base: &SovereignMaterialSettings) -> FaceOverride {
     FaceOverride {
@@ -1223,7 +1223,7 @@ fn draw_face_uv_mapping(
 /// The faces a primitive currently emits, memoized per node in egui's
 /// frame memory.
 ///
-/// [`enumerate_faces`](crate::world_builder::enumerate_faces) answers by
+/// [`enumerate_faces`](crate::mesher::enumerate_faces) answers by
 /// *building the mesh* - the only honest answer, since the census depends on
 /// the whole torture block - so calling it every frame would re-mesh a
 /// 128-segment helix at frame rate while the panel is merely open. The
@@ -1243,7 +1243,7 @@ pub(super) fn face_census(ui: &egui::Ui, salt: &str, kind: &GeneratorKind) -> Ve
     {
         return faces;
     }
-    let faces = crate::world_builder::enumerate_faces(kind);
+    let faces = crate::mesher::enumerate_faces(kind);
     ui.data_mut(|d| d.insert_temp(id, (fingerprint, faces.clone())));
     faces
 }
@@ -1314,7 +1314,7 @@ mod tests {
     fn every_listed_face_has_a_label() {
         for tag in ["Cuboid", "Sphere", "Cylinder", "Wedge", "Tetrahedron"] {
             let kind = GeneratorKind::default_primitive_for_tag(tag).unwrap();
-            for face in crate::world_builder::enumerate_faces(&kind) {
+            for face in crate::mesher::enumerate_faces(&kind) {
                 assert!(!face.label().is_empty(), "{tag} emits an unnamed face");
             }
         }

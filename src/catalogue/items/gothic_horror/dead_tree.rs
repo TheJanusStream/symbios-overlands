@@ -24,7 +24,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Generator, SovereignMaterialSettings};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::haunts::{ivy, owl, raven};
@@ -47,7 +47,7 @@ impl CatalogueEntry for DeadTree {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::GothicHorror]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::GOTHIC_BAND
     }
     fn footprint(&self) -> Footprint {

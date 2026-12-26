@@ -26,6 +26,7 @@
 //! the manifest writes as a placement type of its own ([`super::parts`]).
 //! The read side joins them back too.
 
+use crate::pds::signed_post::SignedPost;
 use std::collections::HashMap;
 
 use bevy::prelude::*;
@@ -129,10 +130,7 @@ pub fn child_rkey(name: &str, generator: &Generator) -> Result<String, String> {
                 &e.to_string(),
             )
         })?;
-    Ok(format!(
-        "{:016x}",
-        crate::seeded_defaults::fnv1a_64(&canonical)
-    ))
+    Ok(format!("{:016x}", crate::seeded::fnv1a_64(&canonical)))
 }
 
 /// Both shapes `room/self` takes on the wire (#697 version-by-shape): the
@@ -418,7 +416,7 @@ fn fold_listed<T>(
 /// Walk the child-generator collection for `did`, returning rkey →
 /// `Some(generator)` for every child this build decoded and `None` for
 /// every child that is there but opaque to us (#1175). Bounded by
-/// [`crate::config::state::MAX_ROOM_GENERATOR_PAGES`] pages of 100 so a
+/// [`crate::basis::bounds::MAX_ROOM_GENERATOR_PAGES`] pages of 100 so a
 /// hostile PDS handing out endless cursors cannot keep the client paging.
 ///
 /// The walk is not reported as complete-or-truncated the way the
@@ -441,7 +439,7 @@ async fn list_room_children(
         client,
         (pds, did),
         crate::pds::ROOM_GENERATOR_COLLECTION,
-        crate::config::state::MAX_ROOM_GENERATOR_PAGES,
+        crate::basis::bounds::MAX_ROOM_GENERATOR_PAGES,
         fold_listed_children,
     )
     .await
@@ -449,7 +447,7 @@ async fn list_room_children(
 
 /// Walk the copy-part collection for `did` (#1645) as the children are
 /// walked, reading the parts in `named` alone ([`fold_listed_parts`]).
-/// Bounded by [`crate::config::state::MAX_ROOM_COPY_PAGES`], which covers
+/// Bounded by [`crate::basis::bounds::MAX_ROOM_COPY_PAGES`], which covers
 /// the parts of a room at its copy cap twice over: once for its own and
 /// once for a torn publish's orphans.
 ///
@@ -468,7 +466,7 @@ async fn list_room_parts(
         client,
         (pds, did),
         crate::pds::ROOM_COPIES_COLLECTION,
-        crate::config::state::MAX_ROOM_COPY_PAGES,
+        crate::basis::bounds::MAX_ROOM_COPY_PAGES,
         |records, out| fold_listed_parts(records, out, named),
     )
     .await
@@ -485,7 +483,7 @@ async fn list_room_part_keys(
         client,
         (pds, did),
         crate::pds::ROOM_COPIES_COLLECTION,
-        crate::config::state::MAX_ROOM_COPY_PAGES,
+        crate::basis::bounds::MAX_ROOM_COPY_PAGES,
         |records, out| fold_listed(records, out, |_| Some(())),
     )
     .await?;
@@ -889,7 +887,7 @@ async fn room_self_exists(client: &reqwest::Client, pds: &str, did: &str) -> Res
 pub async fn publish_room_record(
     client: &reqwest::Client,
     session: &AtprotoSession,
-    refresh: &crate::oauth::OauthRefreshCtx,
+    refresh: &impl SignedPost,
     record: &RoomRecord,
     base: &SavedMark,
 ) -> Result<SaveOutcome<RoomRecord>, String> {
@@ -939,7 +937,7 @@ pub async fn publish_room_record(
             client,
             (&pds, &session.did),
             crate::pds::ROOM_GENERATOR_COLLECTION,
-            crate::config::state::MAX_ROOM_GENERATOR_PAGES,
+            crate::basis::bounds::MAX_ROOM_GENERATOR_PAGES,
             |records, out| {
                 fold_listed(records, out, |value| {
                     let mut lost = Vec::new();
@@ -1157,7 +1155,7 @@ pub(crate) fn grant_covers(scope: &str, collection: &str) -> bool {
 pub async fn delete_room_record(
     client: &reqwest::Client,
     session: &AtprotoSession,
-    refresh: &crate::oauth::OauthRefreshCtx,
+    refresh: &impl SignedPost,
 ) -> Result<(), String> {
     let pds = resolve_pds(client, &session.did)
         .await
@@ -1207,7 +1205,7 @@ pub async fn delete_room_record(
 pub async fn reset_room_record(
     client: &reqwest::Client,
     session: &AtprotoSession,
-    refresh: &crate::oauth::OauthRefreshCtx,
+    refresh: &impl SignedPost,
     record: &RoomRecord,
 ) -> Result<SaveOutcome<RoomRecord>, String> {
     // Size-guard BEFORE the delete: this path removes the stored record
@@ -1244,7 +1242,7 @@ mod split_wire_tests {
     /// disables. The measurement names the winner in preflight's words.
     #[test]
     fn measure_publish_names_the_record_that_holds_the_budget() {
-        let mut record = RoomRecord::default_for_did("did:plc:measure-test");
+        let mut record = crate::pds::room::small_room::small_room();
         let mut grove = cuboid_at(0.0);
         grove.children = vec![cuboid_at(1.0); 1_500];
         record.generators.insert(String::from("oak_grove"), grove);
@@ -1300,7 +1298,7 @@ mod split_wire_tests {
             g
         }
 
-        let mut record = RoomRecord::default_for_did("did:plc:unmirrored-node");
+        let mut record = crate::pds::room::small_room::small_room();
         record
             .generators
             .insert(String::from("hum"), from_a_newer_build(0.0));
@@ -1520,7 +1518,7 @@ mod split_wire_tests {
     /// re-broadcast room compares bytes, so `traits` must not shuffle either.
     #[test]
     fn manifest_traits_serialize_sorted() {
-        let mut record = RoomRecord::default_for_did("did:plc:traits");
+        let mut record = crate::pds::room::small_room::small_room();
         for name in ["zeta", "alpha", "mid", "beta", "omega"] {
             record
                 .traits
@@ -1546,7 +1544,7 @@ mod split_wire_tests {
 
     #[test]
     fn plan_creates_new_skips_existing_and_deletes_orphans() {
-        let record = RoomRecord::default_for_did("did:plc:plan");
+        let record = crate::pds::room::small_room::small_room();
         // Make one generator "already published": seed the existing set
         // with its content-addressed rkey.
         let (unchanged_name, unchanged_gen) = record
@@ -1618,7 +1616,7 @@ mod split_wire_tests {
 
     #[test]
     fn plan_dedups_identical_content_under_two_names() {
-        let mut record = RoomRecord::default_for_did("did:plc:dedup");
+        let mut record = crate::pds::room::small_room::small_room();
         record.generators.clear();
         // The child body embeds the name, so true dedup needs identical
         // (name, content) - which two map keys can't produce. What CAN
@@ -1639,7 +1637,7 @@ mod split_wire_tests {
 
     #[test]
     fn plan_chunks_past_the_commit_cap_in_read_safe_order() {
-        let mut record = RoomRecord::default_for_did("did:plc:chunk");
+        let mut record = crate::pds::room::small_room::small_room();
         record.generators.clear();
         for i in 0..limits::MAX_GENERATORS {
             record
@@ -1681,7 +1679,7 @@ mod split_wire_tests {
     #[test]
     fn split_publish_reassembles_to_the_same_record() {
         for seed in [0u64, 1, 42, 0xDEAD_BEEF] {
-            let record = RoomRecord::default_for_seed(seed, "did:plc:split");
+            let record = crate::seeded_defaults::build_room(seed, "did:plc:split");
             // Write side.
             let manifest =
                 RoomManifestOut::from_record(&record).expect("test fixtures are addressable");
@@ -1713,7 +1711,7 @@ mod split_wire_tests {
     /// manifest a split publish writes, and the monolith.
     #[test]
     fn a_geo_source_survives_both_wire_shapes() {
-        let mut record = RoomRecord::default_for_did("did:plc:geo");
+        let mut record = crate::pds::room::small_room::small_room();
         record.geo_source = Some(crate::pds::GeoSource::berlin(geodata::GeoSquare {
             min_e: 391_000,
             min_n: 5_819_500,
@@ -1746,7 +1744,7 @@ mod split_wire_tests {
 
     #[test]
     fn legacy_monolith_decodes_through_the_wire_shape() {
-        let record = RoomRecord::default_for_did("did:plc:legacy");
+        let record = crate::pds::room::small_room::small_room();
         // `RoomRecord::serialize` still emits the legacy inline shape - the
         // in-memory model IS the old wire format.
         let wire: RoomSelfWire =
@@ -1761,7 +1759,7 @@ mod split_wire_tests {
 
     #[test]
     fn missing_child_skips_that_generator_only() {
-        let mut record = RoomRecord::default_for_did("did:plc:missing");
+        let mut record = crate::pds::room::small_room::small_room();
         record.generators.clear();
         record.generators.insert("kept".into(), cuboid_at(1.0));
         record.generators.insert("lost".into(), cuboid_at(2.0));
@@ -1792,7 +1790,7 @@ mod split_wire_tests {
     /// - invisible to the very orphan sweep that would have tidied them.
     #[test]
     fn an_undecodable_child_is_preserved_across_a_publish() {
-        let mut record = RoomRecord::default_for_did("did:plc:opaque");
+        let mut record = crate::pds::room::small_room::small_room();
         record.generators.clear();
         record.generators.insert("mine".into(), cuboid_at(1.0));
 
@@ -1887,7 +1885,7 @@ mod split_wire_tests {
     /// something else at that name, and a manifest cannot point two ways.
     #[test]
     fn a_reused_name_overrides_its_opaque_ref() {
-        let mut record = RoomRecord::default_for_did("did:plc:reuse");
+        let mut record = crate::pds::room::small_room::small_room();
         record.generators.clear();
         record.generators.insert("shared".into(), cuboid_at(3.0));
         record
@@ -1915,7 +1913,7 @@ mod split_wire_tests {
 
     #[test]
     fn max_publish_record_bytes_covers_manifest_and_children() {
-        let record = RoomRecord::default_for_did("did:plc:bytes");
+        let record = crate::pds::room::small_room::small_room();
         let max = max_publish_record_bytes(&record).unwrap();
         let manifest_bytes = crate::pds::record_size::serialized_record_bytes(
             &RoomManifestOut::from_record(&record).expect("test fixtures are addressable"),
@@ -1934,7 +1932,7 @@ mod split_wire_tests {
     /// A room of nothing but a set of `n` copies of `post`, each its own
     /// (#1645).
     fn room_with_set(n: usize) -> RoomRecord {
-        let mut record = RoomRecord::default_for_did("did:plc:parts");
+        let mut record = crate::pds::room::small_room::small_room();
         record.generators.clear();
         record.placements.clear();
         record.generators.insert("post".into(), cuboid_at(0.0));
@@ -2019,7 +2017,7 @@ mod split_wire_tests {
     /// record; a room with no long set writes its placements as it did.
     #[test]
     fn a_long_set_publishes_in_parts_and_reads_back_whole() {
-        let plain = RoomRecord::default_for_did("did:plc:parts");
+        let plain = crate::pds::room::small_room::small_room();
         let manifest = RoomManifestOut::from_record(&plain).expect("addressable");
         assert!(manifest.parts.is_empty());
         assert_eq!(

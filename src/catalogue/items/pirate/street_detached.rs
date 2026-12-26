@@ -8,7 +8,7 @@
 //! - **Windows in every face**, a band of gilt scrolls round every storey.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_port::{ROUND, SOLID, materials, port_rules};
 

@@ -3,13 +3,13 @@
 //! of iron under a bundle of cables that sag each in its own way. Lanterns
 //! hang among them, a neon fan, a caged lamp; two crows own the place.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     boss, carried, drum, firm, footing, limb, nest, quat_y, slab, turns,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fx;
@@ -35,7 +35,7 @@ impl CatalogueEntry for CableArch {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Cyberpunk]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::CYBER_BAND
     }
     fn footprint(&self) -> Footprint {

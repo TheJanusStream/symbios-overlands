@@ -30,8 +30,8 @@
 use rand_chacha::ChaCha8Rng;
 
 use super::palette::RoomPalette;
-use crate::seeded_defaults::oklch::{oklch_to_srgb, srgb_to_oklch, wrap_hue_deg};
-use crate::seeded_defaults::scene::{ThemeArchetype, range_f32};
+use crate::seeded::oklch::{oklch_to_srgb, srgb_to_oklch, wrap_hue_deg};
+use crate::seeded::scene::{ThemeArchetype, range_f32};
 
 /// Per-theme exotic lean targets. `sky_*` also drives fog and the cloud
 /// underside; `water_*` drives all three water channels.
@@ -175,7 +175,7 @@ pub(super) fn apply_exotic_theme(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::seeded_defaults::scene::{BiomeArchetype, SceneCharacter};
+    use crate::seeded::scene::{BiomeArchetype, SceneCharacter};
 
     /// Scene with pinned biome + theme so each axis is isolated.
     fn scene_for(theme: ThemeArchetype, s: u64) -> SceneCharacter {

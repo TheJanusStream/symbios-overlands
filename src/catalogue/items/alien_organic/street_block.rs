@@ -16,7 +16,7 @@ use std::collections::HashMap;
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
 use crate::pds::SovereignMaterialSettings;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_grown::{self, ROUND, SOLID, hive_rules, pod_rim};
 

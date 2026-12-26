@@ -5,14 +5,14 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, battered, drum, firm, footing, id_quat, nest, quat_mul, quat_x, quat_y, quat_z, slab,
     thrown, turned, turning, windblown, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fx;
@@ -56,7 +56,7 @@ impl CatalogueEntry for BellTower {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::GothicHorror]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::GOTHIC_BAND
     }
     fn footprint(&self) -> Footprint {

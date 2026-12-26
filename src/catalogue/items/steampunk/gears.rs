@@ -14,7 +14,8 @@ use crate::catalogue::items::util::{aim_y, quat_mul, quat_y, quat_z};
 use crate::pds::{Fp4, Generator, Spin};
 
 use super::coats::Coat;
-use super::wrought::{P, Wrought};
+use crate::catalogue::items::steampunk::coats::Wrought;
+use crate::making::wrought::P;
 
 /// What a wheel is made of and like.
 #[derive(Clone, Copy)]

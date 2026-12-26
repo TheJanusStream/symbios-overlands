@@ -285,7 +285,7 @@ pub enum PreviewSubject {
     /// A catalogue entry, by [`crate::catalogue::CatalogueEntry::slug`].
     Catalogue(String),
     /// An avatar in the Catalogue (#1840), by
-    /// [`crate::catalogue::avatars::AvatarEntry::slug`]: a vehicle pictured
+    /// [`crate::listing::avatars::AvatarEntry::slug`]: a vehicle pictured
     /// from the visuals tree the entry builds, as a vehicle avatar item is,
     /// and a person, a beast or a winged body as its built body (#1842). Like a catalogue
     /// entry it is a recipe, so its picture never goes stale and it carries
@@ -739,7 +739,7 @@ fn catalogue_subject(pick: Pick<'_>) -> Option<PreviewSubject> {
     // winged body has a body to build (#1842). The restage builds the entry, once.
     // A world entry (#1841) is never asked for: it is a text card, and a
     // world is never built to be looked at.
-    crate::catalogue::avatars::avatar_by_slug(slug)
+    crate::listing::avatars::avatar_by_slug(slug)
         .map(|entry| PreviewSubject::CatalogueAvatar(entry.slug.to_string()))
 }
 
@@ -945,7 +945,7 @@ fn staging_for<'a>(
             crate::catalogue::by_slug(slug).map(|entry| Staging::Tree(Cow::Owned(entry.build(did))))
         }
         PreviewSubject::CatalogueAvatar(slug) => {
-            let entry = crate::catalogue::avatars::avatar_by_slug(slug)?;
+            let entry = crate::listing::avatars::avatar_by_slug(slug)?;
             if entry.is_rigged() {
                 // Built on the restage - the entry's own cache keeps it.
                 return entry
@@ -1797,7 +1797,7 @@ mod body_tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
 
-    use crate::catalogue::avatars::{avatar_by_slug, engine_body};
+    use crate::listing::avatars::{avatar_by_slug, engine_body};
     use crate::offload::GenJob;
     use crate::pds::inventory::avatar_item_tests::{generator_record, rigged_record};
     use crate::pds::inventory::{AvatarItem, AvatarItemBody};
@@ -1996,7 +1996,7 @@ mod body_tests {
     #[test]
     fn the_stage_lights_nothing_from_a_lit_item_or_a_lit_vehicle() {
         let lamp = crate::catalogue::by_slug("street_lamp").expect("an entry");
-        let vehicle = crate::catalogue::avatars::avatar_by_slug(VEHICLE)
+        let vehicle = crate::listing::avatars::avatar_by_slug(VEHICLE)
             .and_then(|entry| entry.visuals())
             .expect("a vehicle's tree");
         fn carries_a_light(g: &Generator) -> bool {

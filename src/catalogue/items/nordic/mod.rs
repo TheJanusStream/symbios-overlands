@@ -54,7 +54,7 @@ pub(in crate::catalogue::items) mod hall;
 pub(in crate::catalogue::items) mod hull;
 pub(in crate::catalogue::items) mod roofs;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the established kit - carved halls
 /// and longships read as a Modest-to-Rich steading. The poor end of the

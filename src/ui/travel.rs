@@ -543,10 +543,10 @@ fn ask(commands: &mut Commands, names: &mut WorldNames, did: String, check_guest
         crate::guest::open_to_guests,
         |lookup_did| async move {
             let fut = async {
-                let client = crate::config::http::default_client();
+                let client = crate::basis::http::default_client();
                 crate::pds::resolve_did_handle(&client, &lookup_did).await
             };
-            crate::config::http::run_or(fut, None).await
+            crate::basis::http::run_or(fut, None).await
         },
     ));
     commands.spawn(ResolvePortalNameTask { did, task });

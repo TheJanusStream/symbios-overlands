@@ -8,13 +8,13 @@
 
 use std::f32::consts::TAU;
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, footing_disc, id_quat, lathe, nest, prim, quat_mul, quat_y, quat_z,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::fx;
 use super::growth::{
@@ -59,7 +59,7 @@ impl CatalogueEntry for FleshySpire {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AlienOrganic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::ORGANIC_BAND
     }
     fn footprint(&self) -> Footprint {

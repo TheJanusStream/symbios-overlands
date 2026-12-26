@@ -12,13 +12,13 @@
 
 use std::f32::consts::TAU;
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, battered, boss, cushion, disc, drum, firm, hoop, id_quat, limb, slab, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::MESO_BAND;
 use super::coats::Coat;
@@ -73,7 +73,7 @@ impl CatalogueEntry for CausewayTemple {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Mesoamerican]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         MESO_BAND
     }
     fn footprint(&self) -> Footprint {

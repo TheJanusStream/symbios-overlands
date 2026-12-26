@@ -22,7 +22,6 @@ use std::marker::PhantomData;
 use bevy::prelude::*;
 use bevy::tasks::Task;
 
-use crate::config;
 use crate::diagnostics::SessionLog;
 use crate::diagnostics::event::{EventPayload, FetchStatus, RecordKind, Severity};
 use crate::pds::FetchError;
@@ -239,7 +238,7 @@ pub(crate) fn terminal_fallback_status(max_attempts: u32) -> FetchStatus {
 /// request, which panics with "there is no reactor running" unless the
 /// future is driven inside a tokio runtime. The `IoTaskPool` is a plain
 /// async-executor, so on native the future is driven by the
-/// process-shared runtime via `config::http::block_on` (same pattern as
+/// process-shared runtime via `crate::basis::http::block_on` (same pattern as
 /// every other HTTP-spawning site in the crate). wasm32 has no tokio;
 /// the browser's JS runtime backs `fetch`, so the bare future works -
 /// and reqwest's wasm futures are `!Send`, which is why the two variants
@@ -254,10 +253,10 @@ where
     let pool = bevy::tasks::IoTaskPool::get();
     pool.spawn(async move {
         let fut = async move {
-            let client = config::http::default_client();
+            let client = crate::basis::http::default_client();
             make(client).await
         };
-        crate::config::http::block_on(fut)
+        crate::basis::http::block_on(fut)
     })
 }
 
@@ -270,8 +269,8 @@ where
 {
     let pool = bevy::tasks::IoTaskPool::get();
     pool.spawn(async move {
-        let client = config::http::default_client();
-        // Browser reqwest exposes no builder timeouts (`config::http`
+        let client = crate::basis::http::default_client();
+        // Browser reqwest exposes no builder timeouts (`crate::basis::http`
         // explicitly assigns enforcement to callers), so a hung PDS
         // would freeze the whole retry state machine forever - retries
         // only advance when a task *resolves* (#849). Race the fetch
@@ -281,12 +280,12 @@ where
         let fetch = async move { make(client).await };
         let timeout = async {
             gloo_timers::future::TimeoutFuture::new(
-                config::http::REQUEST_TIMEOUT.as_millis() as u32
+                crate::basis::http::REQUEST_TIMEOUT.as_millis() as u32,
             )
             .await;
             Err(FetchError::Network(format!(
                 "timed out after {}s",
-                config::http::REQUEST_TIMEOUT.as_secs()
+                crate::basis::http::REQUEST_TIMEOUT.as_secs()
             )))
         };
         futures_lite::future::or(fetch, timeout).await

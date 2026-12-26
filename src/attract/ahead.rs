@@ -184,7 +184,7 @@ fn arrival_view(
             .facing_chosen
             .then(|| crate::camera::yaw_behind(pose.transform.rotation))
             .flatten(),
-        pitch: pose.pitch.unwrap_or(crate::config::camera::ORBIT_PITCH),
+        pitch: pose.pitch.unwrap_or(crate::basis::view::ORBIT_PITCH),
     })
 }
 
@@ -197,7 +197,6 @@ pub(super) fn hold_arrival_view(
     ground: Option<&Res<FinishedHeightMap>>,
     cams: &mut Query<&mut PanOrbitCamera>,
 ) -> bool {
-    use crate::config::camera as cfg;
     let mut cut = false;
     if let (Some(record), Some(ground)) = (record, ground)
         && (!ahead.in_view || record.is_changed() || ground.is_changed())
@@ -214,14 +213,14 @@ pub(super) fn hold_arrival_view(
     };
     for mut cam in cams.iter_mut() {
         cam.target_focus = view.focus;
-        cam.target_radius = cfg::ORBIT_RADIUS;
+        cam.target_radius = crate::basis::view::ORBIT_RADIUS;
         cam.target_pitch = view.pitch;
         if let Some(yaw) = view.yaw {
             cam.target_yaw = yaw;
         }
         if cut {
             cam.focus = view.focus;
-            cam.radius = Some(cfg::ORBIT_RADIUS);
+            cam.radius = Some(crate::basis::view::ORBIT_RADIUS);
             cam.pitch = Some(view.pitch);
             if let Some(yaw) = view.yaw {
                 cam.yaw = Some(yaw);
@@ -340,7 +339,7 @@ pub fn keeps_the_world(
 pub(super) fn discard(commands: &mut Commands) {
     commands.remove_resource::<BuiltAhead>();
     commands.remove_resource::<StoredRoomRecord>();
-    commands.insert_resource(crate::time_of_day::visit::VisitLight::default());
+    commands.insert_resource(crate::visit_light::VisitLight::default());
     commands.insert_resource(crate::world_builder::audio_resolver::BlobAudioCache::default());
     commands.queue(|world: &mut World| {
         if let Some(mut images) =
@@ -444,7 +443,7 @@ mod tests {
     #[test]
     fn a_saved_world_and_an_unsaved_one_both_come() {
         let alice = BackdropWish::World(of(ALICE));
-        let saved = || answered(Ok(Some(RoomRecord::default())));
+        let saved = || answered(Ok(Some(crate::seeded_defaults::build_room_for_did(""))));
         let (next, _) = settle(&mut AheadLoad::default(), &alice, saved);
         assert!(matches!(next, Next::World(world, Some(_)) if world.did == ALICE));
         let (next, _) = settle(&mut AheadLoad::default(), &alice, || answered(Ok(None)));
@@ -504,7 +503,7 @@ mod tests {
         let mut map = bevy_symbios_ground::HeightMap::new(33, 33, 2.0);
         map.data_mut().fill(4.0);
         let ground = FinishedHeightMap(map, None);
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record
             .generators
             .retain(|_, g| !matches!(g.kind, GeneratorKind::Water { .. }));

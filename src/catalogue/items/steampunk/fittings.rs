@@ -4,16 +4,17 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     disc, id_quat, limb, planted, plus, quat_mul, quat_x, quat_z, steady, thrown, turned, wobbling,
 };
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp4, Generator, Spin};
 
 use super::coats::Coat;
 use super::flora::fan;
 use super::gears::{Run, Wheel};
-use super::wrought::{P, Wrought, arc};
+use crate::catalogue::items::steampunk::coats::Wrought;
+use crate::making::wrought::{P, arc};
 
 /// The front of a flat drawing: toward -Z.
 const AHEAD: [f32; 3] = [0.0, 0.0, 1.0];

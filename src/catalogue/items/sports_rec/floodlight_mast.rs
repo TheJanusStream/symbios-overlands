@@ -5,11 +5,11 @@
 
 use std::f32::consts::TAU;
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{bind, boss, cut_round, drum, firm, limb, nest, quat_x};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::cloth::mast;
 use super::coats::{BANDS, Coat};
@@ -34,7 +34,7 @@ impl CatalogueEntry for FloodlightMast {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::SportsRec]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::SPORTS_BAND
     }
     fn footprint(&self) -> Footprint {

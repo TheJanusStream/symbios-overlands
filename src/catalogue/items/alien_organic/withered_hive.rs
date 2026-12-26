@@ -17,7 +17,7 @@ use crate::pds::{
     Fp3, Generator, GeneratorKind, SovereignCrackedEarthConfig, SovereignMaterialSettings,
     SovereignTextureConfig,
 };
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::growth::{
     blade, bone, finish, firm, gristle, husk, lump, mound, planted, plus, root, round, textured,
@@ -105,7 +105,7 @@ impl CatalogueEntry for WitheredHive {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AlienOrganic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::ORGANIC_POOR
     }
     fn footprint(&self) -> Footprint {

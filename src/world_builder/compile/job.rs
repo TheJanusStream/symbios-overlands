@@ -432,7 +432,7 @@ impl FingerprintPass {
         // places (#1782), water-avoiding or not, snapped or not - not its
         // generator, seed or params, whose edits leave every scatter as it
         // was, but for which craft's place the generator is (#1905).
-        let mut rooms = super::scatter::CraftRooms::new(record);
+        let mut rooms = crate::seeded_defaults::room::craft_room::CraftRooms::new(record);
         let structures: Vec<[f32; 8]> = record
             .placements
             .iter()
@@ -453,8 +453,8 @@ impl FingerprintPass {
                     // part of the key.
                     let craft = rooms.of(generator_ref);
                     let kept = *snap_to_terrain
-                        && (*avoid_water || generator_ref == super::water::GATEWAY)
-                        || super::scatter::KEPT_BY_NAME.contains(&generator_ref.as_str())
+                        && (*avoid_water || generator_ref == crate::seeded::names::GATEWAY)
+                        || crate::seeded::names::KEPT_BY_NAME.contains(&generator_ref.as_str())
                         || craft.is_some();
                     kept.then(|| {
                         [
@@ -464,7 +464,7 @@ impl FingerprintPass {
                                 craft.clearance(avoid_water_clearance.0)
                             }) * size.0,
                             transform.scale.0[0],
-                            f32::from(u8::from(generator_ref == super::scatter::LANDMARK)),
+                            f32::from(u8::from(generator_ref == crate::seeded::names::LANDMARK)),
                             f32::from(u8::from(*avoid_water)),
                             f32::from(u8::from(*snap_to_terrain)),
                             craft.map_or(0.0, |craft| craft.room),
@@ -485,13 +485,14 @@ impl FingerprintPass {
             .filter(|paths| !paths.is_empty())
             .map(|paths| (&paths.lines, paths.width, &paths.tracks, &paths.fields));
         // The ground a seeded orchard's trees stand on (#1791).
-        let orchards: Vec<[f32; 6]> = super::scatter::orchard_grounds(record)
-            .into_iter()
-            .map(|(middle, along, [hl, hd])| [middle.x, middle.y, along.x, along.y, hl, hd])
-            .collect();
+        let orchards: Vec<[f32; 6]> =
+            crate::seeded_defaults::room::keep_off::orchard_grounds(record)
+                .into_iter()
+                .map(|(middle, along, [hl, hd])| [middle.x, middle.y, along.x, along.y, hl, hd])
+                .collect();
         // The ground a seeded hamlet's houses stand on (#1797): its copies
         // are no part of its set's unit, so the scatters' must carry them.
-        let houses: Vec<[f32; 3]> = super::scatter::hamlet_grounds(record)
+        let houses: Vec<[f32; 3]> = crate::seeded_defaults::room::hamlet::hamlet_grounds(record)
             .into_iter()
             .map(|(x, z, reach)| [x, z, reach])
             .collect();
@@ -745,7 +746,7 @@ mod tests {
         // Same once-per-pass construction the planner uses.
         let pass = FingerprintPass::new(
             record,
-            &crate::water::bodies::RoomWater::sea_alone(super::super::water::room_water_level(
+            &crate::water::bodies::RoomWater::sea_alone(crate::pds::room::water::room_water_level(
                 record,
             )),
             &std::sync::Arc::new(crate::play::PlayRoster::of(record)),
@@ -760,7 +761,7 @@ mod tests {
 
     #[test]
     fn fingerprints_are_stable_across_serialisations() {
-        let record = RoomRecord::default_for_did("did:plc:fp_test");
+        let record = crate::seeded_defaults::build_room_for_did("did:plc:fp_test");
         assert!(!record.placements.is_empty());
         let a = fingerprints(&record);
         let b = fingerprints(&record);
@@ -775,7 +776,7 @@ mod tests {
     #[test]
     fn grass_edits_change_no_unit() {
         use crate::pds::{Fp3, GeneratorKind, SovereignGrassConfig};
-        let mut record = RoomRecord::default_for_did("did:plc:fp_test");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:fp_test");
         let before = fingerprints(&record);
         let terrain = record
             .generators
@@ -816,7 +817,7 @@ mod tests {
         let gate = record
             .placements
             .iter()
-            .position(named(super::super::water::GATEWAY))
+            .position(named(crate::seeded::names::GATEWAY))
             .expect("a seeded gate");
         let before = fingerprints(&record)[scatter].clone();
         // Made the owner's own - walked off nothing - the gate still counts.
@@ -833,7 +834,7 @@ mod tests {
         if let Some(Placement::Absolute { generator_ref, .. }) = record
             .placements
             .iter_mut()
-            .find(|p| named(super::super::scatter::LANDMARK)(p))
+            .find(|p| named(crate::seeded::names::LANDMARK)(p))
         {
             *generator_ref = "landmark_copy".into();
         }
@@ -884,7 +885,7 @@ mod tests {
         let hamlet = record
             .placements
             .iter()
-            .position(|p| p.generator_ref() == Some(super::super::scatter::HAMLET))
+            .position(|p| p.generator_ref() == Some(crate::seeded::names::HAMLET))
             .expect("a seeded hamlet");
         let before = fingerprints(&record);
         if let Placement::Instances { copies, .. } = &mut record.placements[hamlet] {
@@ -944,7 +945,7 @@ mod tests {
         let moved = fingerprints(&record)[scatter].clone();
         let Some(Placement::Grid { counts, .. }) = record.placements.iter_mut().find(|p| {
             matches!(p, Placement::Grid { generator_ref, .. }
-                if generator_ref == super::super::scatter::ORCHARD)
+                if generator_ref == crate::seeded::names::ORCHARD)
         }) else {
             panic!("a seeded orchard");
         };
@@ -954,7 +955,7 @@ mod tests {
 
     #[test]
     fn environment_edits_change_no_unit() {
-        let mut record = RoomRecord::default_for_did("did:plc:fp_test");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:fp_test");
         let before = fingerprints(&record);
         // The most-dragged editor sliders: sky and fog. Neither feeds
         // any placement's compiled output.
@@ -965,7 +966,7 @@ mod tests {
 
     #[test]
     fn generator_edit_changes_only_referencing_units() {
-        let mut record = RoomRecord::default_for_did("did:plc:fp_test");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:fp_test");
         let before = fingerprints(&record);
 
         // Pick the generator referenced by the first placement and
@@ -993,7 +994,7 @@ mod tests {
 
     #[test]
     fn traits_edit_changes_only_the_keyed_units() {
-        let mut record = RoomRecord::default_for_did("did:plc:fp_test");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:fp_test");
         let target_ref = super::placement_generator_ref(&record.placements[0])
             .unwrap()
             .to_string();

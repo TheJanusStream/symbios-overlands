@@ -137,7 +137,7 @@ fn own_height<'a>(
         item.kind,
         GeneratorKind::Terrain(_) | GeneratorKind::Water { .. } | GeneratorKind::RoadNetwork(_)
     );
-    let jetty = generator_ref == crate::world_builder::compile::scatter::JETTY;
+    let jetty = generator_ref == crate::seeded::names::JETTY;
     (!ground && !jetty).then_some((transform, item, size))
 }
 
@@ -145,10 +145,9 @@ fn own_height<'a>(
 /// measured - a grown tree - is taken to stand on its own origin.
 fn stands(item: &Generator, transform: &TransformData, size: f32, over: f32) -> bool {
     let tall = size * transform.scale.0[1].abs().max(0.01);
-    let (foot, head) = crate::catalogue::items::measure::tree_bounds(item)
-        .map_or((0.0, 0.0), |bounds| {
-            (bounds.min.y * tall, bounds.max.y * tall)
-        });
+    let (foot, head) = crate::measure::tree_bounds(item).map_or((0.0, 0.0), |bounds| {
+        (bounds.min.y * tall, bounds.max.y * tall)
+    });
     over + foot <= STANDS && over + head >= -STANDS
 }
 
@@ -196,7 +195,7 @@ mod tests {
 
     #[test]
     fn what_stands_there_at_its_own_height_rides_and_nothing_else_does() {
-        let mut record = RoomRecord::default_for_did("did:plc:along");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:along");
         record.placements.clear();
         record
             .generators
@@ -219,7 +218,7 @@ mod tests {
     #[test]
     fn the_ride_waits_for_its_ground_and_is_part_of_the_edit() {
         use crate::pds::{LandShapeKind, ShapedPiece};
-        let mut plain = RoomRecord::default_for_did("did:plc:along");
+        let mut plain = crate::seeded_defaults::build_room_for_did("did:plc:along");
         plain
             .generators
             .insert("block".into(), Generator::default_cuboid());

@@ -427,7 +427,9 @@ mod tests {
                 std::time::Duration::from_secs_f32(0.1),
             ))
             .insert_resource(crate::audio_mute::AudioMuted(muted))
-            .insert_resource(LiveRoomRecord(crate::pds::RoomRecord::default()))
+            .insert_resource(LiveRoomRecord(crate::seeded_defaults::build_room_for_did(
+                "",
+            )))
             .init_resource::<DrawnEnvironment>()
             .init_resource::<WeatherSound>()
             .add_systems(Update, sound_the_weather);

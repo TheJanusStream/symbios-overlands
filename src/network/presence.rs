@@ -1379,10 +1379,7 @@ mod tests {
     fn seed_cache(app: &mut App, did: &str) {
         app.world_mut()
             .resource_mut::<super::super::peer_cache::PeerAvatarCache>()
-            .insert(
-                did.to_owned(),
-                crate::pds::AvatarRecord::default_for_did(did),
-            );
+            .insert(did.to_owned(), crate::vehicles::avatar_for_did(did));
     }
 
     /// #1218 f290. The sequence: a peer connects and never broadcasts an
@@ -2092,7 +2089,7 @@ mod tests {
 
     /// #1217 f323. The sequence: a peer's PDS is briefly unreachable at the
     /// moment they join. `poll_peer_avatar_fetches` synthesises
-    /// `default_for_did` for BOTH the 404 and the error, and after that
+    /// `avatar_for_did` for BOTH the 404 and the error, and after that
     /// `peer.avatar.is_none()` is false forever - so the fetch was never
     /// tried again and a procedurally generated stranger stood in for
     /// someone's authored body, for the whole room, for the whole session.

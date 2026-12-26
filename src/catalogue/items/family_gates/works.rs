@@ -6,15 +6,15 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::steampunk::coats::Coat;
 use crate::catalogue::items::steampunk::flora::{bracket, curl, lily};
 use crate::catalogue::items::steampunk::gears::{Run, Wheel};
-use crate::catalogue::items::steampunk::wrought::{Wrought, arc};
 use crate::catalogue::items::util::{
     bind, block, firm, footing, id_quat, limb, nest, plus, prim, quat_x, quat_y, slab, turned,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
+use crate::making::wrought::{Wrought, arc};
 use crate::pds::{Fp3, Generator, GeneratorKind};
 
 pub struct WorksGateway;

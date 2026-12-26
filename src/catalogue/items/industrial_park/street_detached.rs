@@ -7,7 +7,7 @@
 //!   panes, a round stair, and a deck on the roof with a painted rail.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_works::{materials, works_rules};
 

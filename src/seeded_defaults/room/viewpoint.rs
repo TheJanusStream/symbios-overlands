@@ -219,7 +219,7 @@ const TOP_MARGIN: f32 = 0.035;
 /// stand (m): the clearance the orbit camera keeps in play. A lower eye was
 /// let through once (#2075), and the camera then slid in along its line to
 /// find its metre and ended inside the visitor's own back.
-const EYE_CLEARANCE: f32 = crate::config::camera::TERRAIN_CLEARANCE;
+const EYE_CLEARANCE: f32 = crate::basis::view::TERRAIN_CLEARANCE;
 
 /// How much more than [`EYE_CLEARANCE`] the arrival camera is given over the
 /// world's own ground ([`pitch_over_ground`], m): a body standing after its
@@ -232,8 +232,8 @@ const EYE_SLACK: f32 = 0.3;
 const MAX_LIFTED_PITCH: f32 = 0.9;
 
 /// How far up from the ground the body the camera looks at stands (m) -
-/// the spawn's own set-down ([`crate::config::rover::SPAWN_HEIGHT_OFFSET`]).
-const FOCUS_UP: f32 = crate::config::rover::SPAWN_HEIGHT_OFFSET;
+/// the spawn's own set-down ([`crate::basis::bodies::SPAWN_HEIGHT_OFFSET`]).
+const FOCUS_UP: f32 = crate::basis::bodies::SPAWN_HEIGHT_OFFSET;
 
 /// A seeded world's arrival (#1777).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -570,7 +570,7 @@ impl Viewpoint {
     }
 
     /// The landing's facing in the spawn's degrees: a pose facing
-    /// `(dx, dz)` turns by `atan2(-dx, -dz)` (`player::spawn_facing`).
+    /// `(dx, dz)` turns by `atan2(-dx, -dz)` (`pds::room::spawn_facing`).
     pub fn yaw_deg(&self) -> f32 {
         libm::atan2f(-self.toward[0], -self.toward[1]).to_degrees()
     }
@@ -628,7 +628,7 @@ impl Viewpoint {
 /// at `pitch`, `[x, y, z]`: the orbit's rest radius behind the body and up
 /// by the pitch, the body [`FOCUS_UP`] over the probe's ground.
 fn camera_eye(probe: &TerrainProbe, landing: [f32; 2], toward: [f32; 2], pitch: f32) -> [f32; 3] {
-    let radius = crate::config::camera::ORBIT_RADIUS;
+    let radius = crate::basis::view::ORBIT_RADIUS;
     let back = radius * libm::cosf(pitch);
     [
         landing[0] - toward[0] * back,
@@ -652,7 +652,7 @@ pub fn arrival_pitch(
     top_y: f32,
     most: f32,
 ) -> f32 {
-    let half_lens = crate::camera::perspective_lens().fov * 0.5;
+    let half_lens = crate::basis::view::LENS_FOV * 0.5;
     let mut pitch = most;
     while pitch > MIN_PITCH {
         let eye = camera_eye(probe, landing, toward, pitch);
@@ -682,7 +682,7 @@ pub(crate) fn pitch_over_ground(
     yaw_deg: f32,
     pitch: f32,
 ) -> f32 {
-    let radius = crate::config::camera::ORBIT_RADIUS;
+    let radius = crate::basis::view::ORBIT_RADIUS;
     // The way the body faces is -Z turned by its yaw; the camera is behind.
     let yaw = yaw_deg.to_radians();
     let behind = [libm::sinf(yaw), libm::cosf(yaw)];
@@ -880,7 +880,7 @@ mod tests {
             (landmark[1] - view.landing[1]) / far,
         ];
         assert!(distance(view.toward, to) < 1e-5, "{:?}", view.toward);
-        let facing = crate::player::spawn_facing(view.yaw_deg()) * bevy::math::Vec3::NEG_Z;
+        let facing = crate::pds::room::spawn_facing(view.yaw_deg()) * bevy::math::Vec3::NEG_Z;
         assert!(distance([facing.x, facing.z], to) < 1e-4, "{facing}");
         // A landmark the minimum asks more of stands no nearer.
         let small = forecourt(&probe, landmark, 2.0, 3.0, 4.0).expect("level ground fits");
@@ -1006,12 +1006,12 @@ mod tests {
     fn the_arrival_pitch_shows_the_top_under_the_frame() {
         let probe = probe(|_, _| 10.0);
         let (landing, toward, landmark) = ([0.0, 70.0], [0.0, -1.0], [0.0, 0.0]);
-        let half_lens = crate::camera::perspective_lens().fov * 0.5;
+        let half_lens = crate::basis::view::LENS_FOV * 0.5;
         let shows = |pitch: f32, top_y: f32| {
             let eye = camera_eye(&probe, landing, toward, pitch);
             libm::atan2f(top_y - eye[1], eye[2] - landmark[1]) <= half_lens - pitch - TOP_MARGIN
         };
-        let rest = crate::config::camera::ORBIT_PITCH;
+        let rest = crate::basis::view::ORBIT_PITCH;
         let mut last = rest;
         for top in [0.5, 5.0, 12.0, 20.0, 60.0] {
             let pitch = arrival_pitch(&probe, landing, toward, landmark, 10.0 + top, rest);
@@ -1060,12 +1060,12 @@ mod tests {
             assert_eq!(over(-4.0, 0.1), 0.1, "a fall behind it");
             assert_eq!(over(3.0, 0.4), 0.4, "already over it");
             let lifted = over(3.0, 0.1);
-            let eye = FOCUS_UP + crate::config::camera::ORBIT_RADIUS * lifted.sin();
+            let eye = FOCUS_UP + crate::basis::view::ORBIT_RADIUS * lifted.sin();
             assert!(
                 eye >= 3.0 + EYE_CLEARANCE + EYE_SLACK,
                 "{lifted} at {eye} m"
             );
-            let less = FOCUS_UP + crate::config::camera::ORBIT_RADIUS * (lifted - PITCH_STEP).sin();
+            let less = FOCUS_UP + crate::basis::view::ORBIT_RADIUS * (lifted - PITCH_STEP).sin();
             assert!(
                 less < 3.0 + EYE_CLEARANCE + EYE_SLACK,
                 "{lifted} is more than it needs"
@@ -1081,69 +1081,6 @@ mod tests {
                 "{wall}"
             );
         }
-    }
-
-    /// #2075 across seeded worlds, on the ground they are drawn with: the
-    /// arrival camera stands its whole rest distance behind the visitor, and
-    /// still does once the body has settled a little.
-    #[test]
-    fn every_arrival_keeps_its_camera_at_its_distance() {
-        use bevy::math::{Quat, Vec3};
-        const SEEDS: u64 = 48;
-        // Beside the numbered seeds, the newcomer it was seen on.
-        let seen = crate::seeded_defaults::fnv1a_64("did:plc:newcomer222222222222222a");
-        let next = std::sync::atomic::AtomicU64::new(0);
-        let views = std::sync::atomic::AtomicU64::new(0);
-        std::thread::scope(|scope| {
-            for _ in 0..4 {
-                scope.spawn(|| {
-                    loop {
-                        let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        if n > SEEDS {
-                            break;
-                        }
-                        let seed = if n == SEEDS { seen } else { n };
-                        let record = crate::seeded_defaults::room::build::build_room_with_source(
-                            seed,
-                            "did:plc:arrival",
-                            None,
-                        );
-                        let terrain = crate::terrain::rebuild_terrain_for_record(&record);
-                        let landing = crate::world_builder::compile::landing_on(&record, &terrain)
-                            .expect("a seeded world has a landing");
-                        let Some(pitch) = landing.pitch_deg else {
-                            continue;
-                        };
-                        views.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        let [x, z] = landing.pos.0;
-                        let facing = crate::player::spawn_facing(landing.yaw_deg.0);
-                        let yaw = crate::camera::yaw_behind(facing).expect("a level facing");
-                        let turn = Quat::from_rotation_y(yaw)
-                            * Quat::from_rotation_x(-pitch.0.to_radians());
-                        let rest = crate::config::camera::ORBIT_RADIUS;
-                        for up in [FOCUS_UP, FOCUS_UP - 0.2] {
-                            let focus = Vec3::new(x, terrain.world_height_at(x, z) + up, z);
-                            let at = crate::camera::clear_of_terrain(
-                                focus,
-                                focus + turn * Vec3::new(0.0, 0.0, rest),
-                                &crate::state::LocalSettings::default(),
-                                &terrain,
-                                None,
-                            );
-                            assert!(
-                                at.distance(focus) > rest - 0.01,
-                                "seed {seed}: the camera is held {} m off",
-                                at.distance(focus)
-                            );
-                        }
-                    }
-                });
-            }
-        });
-        assert!(
-            views.into_inner() > SEEDS / 2,
-            "few seeded worlds have a viewpoint"
-        );
     }
 
     /// The line of sight clears the probe's ground by [`SIGHT_MARGIN`] along
@@ -1197,8 +1134,8 @@ mod tests {
             .clearance;
         let level = probe(|_, _| 10.0);
         // The frame's half width: the game is judged on 16:9.
-        let half = ((crate::camera::perspective_lens().fov * 0.5).tan() * 16.0 / 9.0).atan();
-        for theme in crate::seeded_defaults::ThemeArchetype::ALL {
+        let half = ((crate::basis::view::LENS_FOV * 0.5).tan() * 16.0 / 9.0).atan();
+        for theme in crate::seeded::ThemeArchetype::ALL {
             for gate in gateway::gateway_pool(theme) {
                 for stone in monument::monument_pool(theme) {
                     let court = Court {
@@ -1335,153 +1272,5 @@ mod tests {
             distance(view.landing, subject.at)
         };
         assert!(far(Layout::Foot) < 0.6 * far(Layout::Forecourt));
-    }
-
-    /// #2092 over the seeded worlds 0 to 299: every world that has a
-    /// viewpoint arrives by a way it always arrives by; each way comes up in
-    /// 8 to 40 worlds of 100; the visitor stands on dry and gentle ground,
-    /// inside no building, tree or rock; and the gate is in the first frame
-    /// or a few steps behind.
-    #[test]
-    fn every_seeded_arrival_is_clear_and_shows_its_gate() {
-        use super::super::layout::GATE_BEHIND;
-        use std::sync::atomic::{AtomicU64, Ordering};
-        const SEEDS: u64 = 300;
-        let next = AtomicU64::new(0);
-        let counts = std::sync::Mutex::new([0usize; Layout::ALL.len()]);
-        let all_wrong = std::sync::Mutex::new(Vec::new());
-        std::thread::scope(|scope| {
-            for _ in 0..4 {
-                scope.spawn(|| {
-                    loop {
-                        let seed = next.fetch_add(1, Ordering::Relaxed);
-                        if seed >= SEEDS {
-                            break;
-                        }
-                        let mut wrong = Vec::new();
-                        let layout = arrives(seed, &mut wrong);
-                        all_wrong.lock().expect("one list at a time").extend(wrong);
-                        if let Some(layout) = layout {
-                            counts.lock().expect("one count at a time")[layout as usize] += 1;
-                        }
-                    }
-                });
-            }
-        });
-        let wrong = all_wrong.into_inner().expect("listed");
-        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-        let counts = counts.into_inner().expect("counted");
-        let all: usize = counts.iter().sum();
-        assert!(all > 270, "only {all} of {SEEDS} arrive at a viewpoint");
-        for (layout, count) in Layout::ALL.into_iter().zip(counts) {
-            let share = 100.0 * count as f32 / all as f32;
-            assert!(
-                (8.0..=40.0).contains(&share),
-                "{layout:?}: {share} worlds of 100, {counts:?}"
-            );
-        }
-
-        /// How the world of `seed` arrives, what is wrong there added to
-        /// `wrong`; `None` for one with no viewpoint.
-        fn arrives(seed: u64, wrong: &mut Vec<String>) -> Option<Layout> {
-            use crate::seeded_defaults::room::build::build_room_planned;
-            let (record, plan) = build_room_planned(seed, "did:plc:arrival", None);
-            let view = plan.viewpoint?;
-            let mut must = |holds: bool, what: String| {
-                if !holds {
-                    wrong.push(format!("seed {seed}, {}: {what}", view.layout.label()));
-                }
-            };
-            if seed.is_multiple_of(25) {
-                let (_, again) = build_room_planned(seed, "did:plc:other", None);
-                must(again.viewpoint == Some(view), "another arrival".into());
-            }
-            let terrain = crate::terrain::rebuild_terrain_for_record(&record);
-            let landing = crate::world_builder::compile::landing_on(&record, &terrain)
-                .expect("a seeded world has a landing");
-            let at = landing.pos.0;
-            let slope = terrain.normal_at(at[0], at[1]).y.acos().to_degrees();
-            must(slope < 25.0, format!("set down on {slope} degrees"));
-            for cluster in &plan.clusters {
-                let members = cluster.landmark.iter().chain(&cluster.secondaries);
-                for member in members.chain(&cluster.props) {
-                    let off = distance(member.offset, view.landing) - member.ground_radius();
-                    must(off > 2.0, format!("{} {off} m from them", member.slug));
-                }
-            }
-            for (stand, clear) in view.stands.all() {
-                let off = distance(stand, view.landing) - clear;
-                must(off > 1.5, format!("a gate or a stone {off} m from them"));
-            }
-            let grown = crate::world_builder::compile::scatter_points(&record, &terrain);
-            let grown: Vec<(f32, f32)> = grown.into_iter().flatten().flatten().collect();
-            let nearest = |to: [f32; 2]| {
-                let far = grown.iter().map(|&(x, z)| distance([x, z], to));
-                far.fold(f32::INFINITY, f32::min)
-            };
-            must(nearest(at) >= 3.0, "a tree or a rock on the landing".into());
-            // A grove's own trees grow, whatever its ground is covered with,
-            // but for those on the settlement's own ground.
-            let trees = view.trees();
-            let stand = trees.iter().filter(|tree| nearest(**tree) < 1.5).count();
-            must(
-                trees.is_empty() || stand >= 4,
-                format!("{stand} trees of {}", trees.len()),
-            );
-            // Where the compile stands the gate, which it walks off steep and
-            // wet ground the probe did not show.
-            let gate = gate_stands(&record, &terrain);
-            let far = distance(gate, at);
-            must(
-                off_the_frame(&view, gate) < 0.0 || far <= GATE_BEHIND + 6.0,
-                format!("the gate out of the frame, {far} m away"),
-            );
-            Some(view.layout)
-        }
-
-        /// Where the compile stands `record`'s gate over `terrain`.
-        fn gate_stands(
-            record: &crate::pds::RoomRecord,
-            terrain: &crate::terrain::FinishedHeightMap,
-        ) -> [f32; 2] {
-            use crate::world_builder::{
-                AnchorGround, compile::drawn_water, snapped_absolute_anchor,
-            };
-            let water = drawn_water(record, Some(terrain));
-            let ground = AnchorGround::new(terrain, &water);
-            record
-                .placements
-                .iter()
-                .find_map(|placement| match placement {
-                    crate::pds::Placement::Absolute {
-                        generator_ref,
-                        transform,
-                        avoid_water_clearance,
-                        size,
-                        ..
-                    } if generator_ref == "social_gateway" => {
-                        let clear = avoid_water_clearance.0 * size.0;
-                        let at =
-                            snapped_absolute_anchor(&ground, generator_ref, transform, true, clear);
-                        Some([at.x, at.z])
-                    }
-                    _ => None,
-                })
-                .expect("a seeded world has a gate")
-        }
-
-        /// How far outside the first frame's edge `at` stands (rad), under
-        /// nought inside it.
-        fn off_the_frame(view: &Viewpoint, at: [f32; 2]) -> f32 {
-            let back = crate::config::camera::ORBIT_RADIUS * view.pitch.cos();
-            let to = [
-                at[0] - view.landing[0] + view.toward[0] * back,
-                at[1] - view.landing[1] + view.toward[1] * back,
-            ];
-            let on = to[0] * view.toward[0] + to[1] * view.toward[1];
-            let off = (to[0] * view.toward[1] - to[1] * view.toward[0]).abs();
-            let half = ((crate::camera::perspective_lens().fov * 0.5).tan() * 16.0 / 9.0).atan();
-            off.atan2(on) - half
-        }
     }
 }

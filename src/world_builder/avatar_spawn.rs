@@ -50,7 +50,7 @@ use crate::weathered::WeatheredMaterial;
 /// Mutable references mirror the room compiler's
 /// [`super::compile::SpawnCtx`]; most are unused for avatars (water,
 /// portal, terrain, room-record) but the borrow shapes must match the
-/// existing struct. Pass an `&RoomRecord::default()` for `record` and
+/// existing struct. Pass an `&crate::seeded_defaults::build_room_for_did("")` for `record` and
 /// any matching `Query` for `terrain_meshes`. The caches **must** be
 /// the same persistent-resource handles the room compiler reads from -
 /// sharing keeps a humanoid avatar with an LSystem cape from
@@ -277,7 +277,7 @@ pub(crate) fn spawn_detached_tree(
 /// built ONCE and the same instance lent to every spawn (#638).
 pub(crate) fn detached_record() -> &'static RoomRecord {
     static SENTINEL: std::sync::OnceLock<RoomRecord> = std::sync::OnceLock::new();
-    SENTINEL.get_or_init(RoomRecord::default)
+    SENTINEL.get_or_init(|| crate::seeded_defaults::build_room_for_did(""))
 }
 
 /// PDS `TransformData` → Bevy `Transform`, its rotation normalised (#1565).

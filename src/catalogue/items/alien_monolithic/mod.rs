@@ -45,7 +45,7 @@ mod cuts;
 pub mod fx;
 mod relic;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the active site - humming, glyph-lit monoliths
 /// read as a Modest-to-Rich working array. The poor end of the theme is the

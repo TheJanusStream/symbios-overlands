@@ -43,7 +43,7 @@ pub mod fx;
 pub(super) mod masonry;
 mod street_painted;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the established monumental kit - painted
 /// pyramids and stone gardens read as a Modest-to-Rich city. The poor end

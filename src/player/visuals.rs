@@ -981,7 +981,7 @@ mod grammar_tests {
         boom.children.push(bound);
         let mut hull = Generator::default_cuboid();
         hull.children.push(boom);
-        let mut record = AvatarRecord::default_for_seed(19);
+        let mut record = crate::vehicles::avatar_for_seed(19);
         record.body = AvatarBody::generator(hull);
         record
     }

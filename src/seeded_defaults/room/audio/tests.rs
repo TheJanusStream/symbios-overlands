@@ -11,7 +11,7 @@ pub(super) fn wire(recipe: &SequenceRecipe) -> String {
 }
 
 fn hash(recipe: &SequenceRecipe) -> u64 {
-    crate::seeded_defaults::fnv1a_64(&wire(recipe))
+    crate::seeded::fnv1a_64(&wire(recipe))
 }
 
 /// Every biome at noon and by night, with a shore and gulls at hand and
@@ -53,11 +53,8 @@ fn each_voice() -> Vec<Wild> {
 /// A recipe as the game bakes it: its samples, and where its loop starts.
 pub(super) fn baked(recipe: &SequenceRecipe) -> (Vec<f32>, usize) {
     let audio = SovereignAudioConfig::from_sequence(recipe);
-    let job = crate::world_builder::spatial_audio::construct_bake_job(
-        &audio,
-        recipe.loop_start_beats.is_none(),
-    )
-    .expect("a sequence bakes");
+    let job = crate::sound_bake::construct_bake_job(&audio, recipe.loop_start_beats.is_none())
+        .expect("a sequence bakes");
     let gen_jobs::GenResult::Audio(wav) = gen_jobs::GenJob::AudioBake(job).run() else {
         panic!("a bake returned no audio");
     };
@@ -119,7 +116,7 @@ fn nature_is_the_same_on_every_platform() {
             all += &wire(&wild.recipe);
         }
     }
-    let got = crate::seeded_defaults::fnv1a_64(&all);
+    let got = crate::seeded::fnv1a_64(&all);
     assert_eq!(got, PINNED, "nature moved: {got:#018x}");
 }
 

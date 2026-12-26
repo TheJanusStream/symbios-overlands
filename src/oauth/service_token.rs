@@ -175,9 +175,9 @@ pub fn schedule_service_token_refresh(
             }
             get_relay_service_auth(&session, &relay_host).await
         };
-        crate::config::http::run_or(
+        crate::basis::http::run_or(
             fut,
-            Err(crate::config::http::timed_out("relay service-auth token")),
+            Err(crate::basis::http::timed_out("relay service-auth token")),
         )
         .await
     });

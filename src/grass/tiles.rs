@@ -829,10 +829,11 @@ mod tests {
         ] {
             assert!(wgsl.contains(&line), "grass.wesl's width moved: {line}");
         }
-        let mut grass = super::super::profile::derived_profile(&crate::pds::RoomRecord::default());
+        let mut grass =
+            super::super::profile::derived_profile(&crate::seeded_defaults::build_room_for_did(""));
         for width in [
             limits::MIN_GRASS_WIDTH,
-            cfg::BLADE_WIDTH,
+            crate::basis::ground::BLADE_WIDTH,
             limits::MAX_GRASS_WIDTH,
         ] {
             grass.width = width;
@@ -914,7 +915,8 @@ mod tests {
         // The tallest a world may set: its blades' height times the shader's
         // most - variation 1.45, a tall patch 1.25, a tussock's lift and a
         // flower's 1.15 - under the bounds.
-        let mut grass = super::super::profile::derived_profile(&crate::pds::RoomRecord::default());
+        let mut grass =
+            super::super::profile::derived_profile(&crate::seeded_defaults::build_room_for_did(""));
         grass.height = limits::MAX_GRASS_HEIGHT;
         grass.clumpiness = limits::MAX_GRASS_CLUMPINESS;
         let bounds = BladeBounds::of(&grass, &cfg::HIGH);

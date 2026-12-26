@@ -5,11 +5,11 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use bevy::math::Quat;
 
-use crate::catalogue::items::fx::light::{Lamp, lit_at};
 use crate::catalogue::items::util::{
     bind, boss, carried, cuboid_tapered, disc, drum, hoop, id_quat, jitter, limb, number, numbers,
     plus, prim, quat_y, sphere, tipped, turned, turning, upright, vane, with_cut,
 };
+use crate::making::light::{Lamp, lit_at};
 use crate::pds::{Fp2, Fp3, Fp4, Generator, GeneratorKind};
 
 use super::bands::sheet;

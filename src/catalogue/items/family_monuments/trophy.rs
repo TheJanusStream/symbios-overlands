@@ -13,7 +13,6 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::catalogue::items::civic::marble;
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::sports_rec::coats::{BANDS, Coat};
 use crate::catalogue::items::sports_rec::figures::Figure;
 use crate::catalogue::items::util::{
@@ -21,8 +20,9 @@ use crate::catalogue::items::util::{
     nest, pfp_panel, planted, quat_y, quat_z, slab, thrown, tipped, upright,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 const PANEL: f32 = 1.36;
 /// The medal's middle, the column's radius and its top.

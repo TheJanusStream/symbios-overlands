@@ -311,8 +311,7 @@ fn spawn_resume_task(
         // The timeout arm KEEPS the persisted blob: nothing was proven
         // wrong with the saved session, only with the network, so the
         // Retry button below can re-run exactly this task.
-        crate::config::http::run_or(fut, Err(crate::config::http::timed_out("session resume")))
-            .await
+        crate::basis::http::run_or(fut, Err(crate::basis::http::timed_out("session resume"))).await
     });
     commands.spawn(ResumeAuthTask(task));
 }

@@ -6,12 +6,13 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use bevy::math::{Quat, Vec3};
+use bevy::math::Vec3;
 
 use super::build::{
-    aim_y, cone, cuboid_tapered, cylinder_tapered, id_quat, lathe, prim, prim_scaled, quat_mul,
-    quat_x, quat_y, spine, superellipsoid, torus,
+    cone, cuboid_tapered, cylinder_tapered, lathe, prim_scaled, quat_x, spine, superellipsoid,
+    torus,
 };
+use crate::making::{aim_y, id_quat, plus, prim, quat_mul, quat_y, turned};
 use crate::pds::generator::UvMapping;
 use crate::pds::{
     Fp, Fp2, Fp3, Fp4, Generator, GeneratorKind, PrimCommon, SovereignMaterialSettings,
@@ -64,16 +65,6 @@ pub(in crate::catalogue::items) fn jitter(i: usize, salt: usize) -> f32 {
 /// The point `out` from the Y axis along `turn`, at height `y`.
 pub(in crate::catalogue::items) fn round(turn: f32, out: f32, y: f32) -> [f32; 3] {
     [out * turn.cos(), y, out * turn.sin()]
-}
-
-/// `point` moved by `by`.
-pub(in crate::catalogue::items) fn plus(point: [f32; 3], by: [f32; 3]) -> [f32; 3] {
-    [0, 1, 2].map(|i| point[i] + by[i])
-}
-
-/// `v` turned by `turn`.
-pub(in crate::catalogue::items) fn turned(turn: Fp4, v: [f32; 3]) -> [f32; 3] {
-    (Quat::from_array(turn.0) * Vec3::from(v)).to_array()
 }
 
 /// The turn that stands a part up along `toward`, of any length.

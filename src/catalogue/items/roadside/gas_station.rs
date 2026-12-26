@@ -10,14 +10,14 @@
 
 use std::f32::consts::{PI, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, bind_walls, boss, carried, cut_round, drum, firm, footing, id_quat, limb, nest,
     planted, quat_y, slab, steady, turning, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::coats::{self, Coat};
 use super::signs::{self, Pen, back, front};

@@ -8,13 +8,13 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     bind, cuboid_tapered_xz, cut_round, firm, footing, id_quat, nest, plus, prim, quat_y, slab,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fittings::{Picture, barrel, case, hazard, pipe, plate, rod, shade, stencil, valve};
@@ -38,7 +38,7 @@ impl CatalogueEntry for LoadingDock {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::IndustrialPark]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::INDUSTRIAL_BAND
     }
     fn footprint(&self) -> Footprint {

@@ -12,7 +12,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, SitePreference, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::cargo::{cask, crate_box};
 use super::coats::{BLUE, CREAM, Coat, Hue, OAK, RED, TEAL};
@@ -48,7 +48,7 @@ impl CatalogueEntry for HeadlandRedoubt {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Pirate]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         PORT_BAND
     }
     fn site(&self) -> SitePreference {

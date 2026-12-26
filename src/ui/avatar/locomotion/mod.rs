@@ -69,7 +69,7 @@ pub(super) fn draw_tab(
             // gait section.
             let fallback_seed = seed_row
                 .current_seed()
-                .or_else(|| ctx.did.map(crate::seeded_defaults::fnv1a_64))
+                .or_else(|| ctx.did.map(crate::seeded::fnv1a_64))
                 .unwrap_or_default();
             // The body the preset carries, for the one preset sized by it
             // (#1803): disjoint from the two fields the panel edits.
@@ -212,7 +212,7 @@ pub fn draw_locomotion_tab(
         LocomotionConfig::HoverBoat(p) => p.draw(ui, dirty, facts),
         LocomotionConfig::Humanoid(p) => {
             let kind = humanoid::OnFootBody::of(body, p);
-            p.draw_on_foot(ui, dirty, facts, kind);
+            humanoid::OnFootPanel::draw_on_foot(p.as_mut(), ui, dirty, facts, kind);
         }
         LocomotionConfig::Airplane(p) => p.draw(ui, dirty, facts),
         LocomotionConfig::Helicopter(p) => p.draw(ui, dirty, facts),
@@ -367,7 +367,7 @@ mod tests {
 mod inert_panel_tests {
     use super::*;
     use crate::pds::AvatarRecord;
-    use crate::seeded_defaults::{AvatarPins, ChassisFamily, CraftType};
+    use crate::seeded::{AvatarPins, ChassisFamily, CraftType};
     use crate::ui::headless::Headless as _;
     use bevy_egui::egui;
 
@@ -397,7 +397,7 @@ mod inert_panel_tests {
             out.push((
                 craft.label().to_string(),
                 seed,
-                AvatarRecord::default_for_seed(seed),
+                crate::vehicles::avatar_for_seed(seed),
             ));
         }
         for family in [
@@ -411,7 +411,7 @@ mod inert_panel_tests {
             out.push((
                 family.label().to_string(),
                 seed,
-                AvatarRecord::default_for_seed(seed),
+                crate::vehicles::avatar_for_seed(seed),
             ));
         }
         out
@@ -726,7 +726,7 @@ mod inert_panel_tests {
         type Band = (f64, f64, f64, f64, u64);
         let mut bands: BTreeMap<String, BTreeMap<String, Band>> = BTreeMap::new();
         for seed in 0u64..4000 {
-            let mut record = AvatarRecord::default_for_seed(seed);
+            let mut record = crate::vehicles::avatar_for_seed(seed);
             let preset = record.locomotion.kind_tag().to_string();
             for c in controls_for(&mut record, seed) {
                 let e = bands
@@ -787,7 +787,7 @@ mod inert_panel_tests {
             // Past the sliders' ranges, inside the sanitiser's.
             (5.5, 15.5, 33.3, 44.4),
         ] {
-            let mut record = AvatarRecord::default_for_did("did:plc:in-the-air-panel");
+            let mut record = crate::vehicles::avatar_for_did("did:plc:in-the-air-panel");
             let car = crate::pds::CarParams {
                 air_linear_damping: Fp(linear),
                 air_angular_damping: Fp(angular),

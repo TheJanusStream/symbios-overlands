@@ -4,7 +4,7 @@
 //! The owner's report: "when re-rolling avatars, sometimes when rolling a
 //! humanoid, it ends up too low, underground, when the previous avatar was
 //! standing on the ground". The editor's re-roll writes
-//! `AvatarRecord::default_for_seed` into [`LiveAvatarRecord`]
+//! `crate::vehicles::avatar_for_seed` into [`LiveAvatarRecord`]
 //! (`ui::avatar`), and the body follows the record one of two ways: a
 //! change of locomotion kind is a rebuild
 //! (`hotswap::detect_local_locomotion_change` flags it,
@@ -24,7 +24,7 @@ use bevy::prelude::*;
 
 use crate::pds::LocomotionConfig;
 use crate::pds::avatar::AvatarRecord;
-use crate::seeded_defaults::{AvatarCharacter, ChassisFamily};
+use crate::seeded::{AvatarCharacter, ChassisFamily};
 use crate::state::LiveAvatarRecord;
 
 /// The game's fixed step.
@@ -254,7 +254,7 @@ fn stature(record: &AvatarRecord) -> f32 {
 /// The shortest and the tallest of the first seeded people.
 fn people() -> (AvatarRecord, AvatarRecord) {
     let mut all: Vec<AvatarRecord> = (0..24)
-        .map(|n| AvatarRecord::default_for_seed(seed_of(ChassisFamily::Humanoid, n)))
+        .map(|n| crate::vehicles::avatar_for_seed(seed_of(ChassisFamily::Humanoid, n)))
         .collect();
     all.sort_by(|a, b| stature(a).total_cmp(&stature(b)));
     let (short, tall) = (all[0].clone(), all[all.len() - 1].clone());
@@ -345,7 +345,7 @@ fn rows() -> Vec<Row> {
     .map(|(name, family)| {
         (
             name.to_string(),
-            AvatarRecord::default_for_seed(seed_of(family, 0)),
+            crate::vehicles::avatar_for_seed(seed_of(family, 0)),
             both.clone(),
         )
     })

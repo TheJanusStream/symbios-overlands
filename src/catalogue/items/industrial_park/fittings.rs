@@ -13,10 +13,10 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use bevy::math::Vec3;
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     aim_y, boss, cut_round, hoop, limb, plus, prim, quat_y, slab, thrown, tipped, turned,
 };
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp3, Fp4, Generator, GeneratorKind};
 
 use super::coats::Coat;

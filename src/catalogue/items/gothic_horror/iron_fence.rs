@@ -6,7 +6,7 @@
 use crate::catalogue::items::util::{firm, id_quat, nest, quat_y, worn};
 use crate::catalogue::{CatalogueEntry, Footprint, Lining, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::haunts::ivy;
@@ -35,7 +35,7 @@ impl CatalogueEntry for IronFence {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::GothicHorror]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::GOTHIC_BAND
     }
     fn footprint(&self) -> Footprint {

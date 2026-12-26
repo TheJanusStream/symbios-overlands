@@ -55,7 +55,7 @@ pub(super) fn stands_on(area: &GroundArea, record: &RoomRecord, placement: &Plac
             let grown = size.0.max(1.0) * transform.scale.0[0].abs().max(1.0);
             let clear = avoid_water_clearance.0.max(0.0) * grown;
             // A craft's place meets the shore without snapping (#1782).
-            let place = super::scatter::KEPT_BY_NAME.contains(&generator_ref.as_str());
+            let place = crate::seeded::names::KEPT_BY_NAME.contains(&generator_ref.as_str());
             if *avoid_water || place {
                 let along = at.normalize_or(Vec2::X) * WALKED_STEP;
                 let steps = (WALKED / WALKED_STEP) as i32;
@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn only_what_the_moved_ground_reaches_is_built_again() {
-        let record = RoomRecord::default_for_did("did:plc:moved");
+        let record = crate::seeded_defaults::build_room_for_did("did:plc:moved");
         let on = |area: &GroundArea, placement: &Placement| stands_on(area, &record, placement);
         assert!(on(&area(-5.0), &thing(true, false)), "it stands on it");
         assert!(

@@ -87,7 +87,7 @@ pub(crate) trait Sanitize {
 /// * **Water is child-only.** Every Water volume must inherit a parent
 ///   (typically a Terrain ancestor) so its world-space surface is
 ///   well-defined. A root Water is overwritten with a default cuboid -
-///   `RoomRecord::default_for_did` puts water inside the terrain root, and
+///   `crate::seeded_defaults::build_room_for_did` puts water inside the terrain root, and
 ///   inventory-saved water should always be a child of the region it
 ///   belongs to. Water itself is a leaf (its `children` list is cleared).
 fn sanitize_generator_node(
@@ -874,7 +874,7 @@ mod avatar_extent_tests {
     fn shipped_avatar_trees() -> Vec<Generator> {
         let mut out = Vec::new();
         for seed in 0..400u64 {
-            let (body, _) = crate::pds::avatar::default_visuals::build_for_seed(seed);
+            let (body, _) = crate::vehicles::build_for_seed(seed);
             if let Some(visuals) = body.visuals() {
                 out.push(visuals.clone());
             }

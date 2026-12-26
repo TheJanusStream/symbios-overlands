@@ -6,14 +6,14 @@
 
 use std::f32::consts::{FRAC_PI_4, PI};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, boss, drum, firm, footing_disc, hoop, id_quat, jitter, limb, nest, plus, quat_mul,
     quat_x, quat_y, quat_z, slab, steady, strut, tipped, turning, turns, upright,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ProsperityTier, ThemeArchetype};
 
 use super::coats::Coat;
 use super::garden::{cypress, dove, poppies};

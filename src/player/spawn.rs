@@ -6,6 +6,7 @@ use avian3d::prelude::*;
 use bevy::prelude::*;
 
 use crate::boot_params::TargetPos;
+use crate::pds::room::spawn_facing;
 use crate::state::{LiveAvatarRecord, LiveRoomRecord, LocalPlayer, PendingSpawnPlacement};
 
 use super::preset::build_preset_components;
@@ -151,17 +152,6 @@ pub(crate) fn spawn_pose(
     }
 }
 
-/// The turn a spawn facing of `yaw_deg` gives the chassis: a turn about
-/// `+Y`, so the angle runs counter-clockwise seen from above - 0 faces -Z,
-/// 90 faces -X, 180 faces +Z (#1547). A compass bearing, which runs
-/// clockwise from north (-Z), is the facing negated. One convention for a
-/// room's landing (`DefaultLanding::yaw_deg`), a landmark link's `rot=` -
-/// written from the chassis's own yaw, so a link lands facing the way its
-/// maker faced - and the native client's `--rot`.
-pub(crate) fn spawn_facing(yaw_deg: f32) -> Quat {
-    Quat::from_rotation_y(yaw_deg.to_radians())
-}
-
 /// Preset-independent components of the local chassis root, shared by the
 /// live spawn path, the #670 regression test and the test-only flight
 /// bench (`player::sim`) so the three can't drift.
@@ -212,7 +202,7 @@ mod tests {
 
     /// A room with no water and a landing at `(5, -3)` facing `yaw_deg`.
     fn landing_room(yaw_deg: f32) -> crate::pds::RoomRecord {
-        let mut record = crate::pds::RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record
             .generators
             .retain(|_, g| !matches!(g.kind, crate::pds::GeneratorKind::Water { .. }));
@@ -341,7 +331,7 @@ mod tests {
             "a beast is spawned at {beast:?}: leaning {:.2} deg",
             (beast * Vec3::Y).angle_between(Vec3::Y).to_degrees()
         );
-        let mut person = crate::pds::AvatarRecord::default_for_did("did:plc:slope-spawn");
+        let mut person = crate::vehicles::avatar_for_did("did:plc:slope-spawn");
         person.locomotion = crate::pds::LocomotionConfig::Humanoid(Box::default());
         let person = spawned(person);
         let lean = (person * Vec3::Y).angle_between(Vec3::Y).to_degrees();
@@ -651,7 +641,8 @@ mod tests {
         // The idle profile's bank, from the two numbers it reads - both
         // measured here rather than guessed (src/player/gait.rs `advance_skiff`).
         let bank_degrees = matches!(record.locomotion, LocomotionConfig::Car(_)).then(|| {
-            use crate::player::gait::{skiff_bank, skiff_bank_clamp, skiff_bank_sign};
+            use crate::pds::avatar::gait::{skiff_bank_clamp, skiff_bank_sign};
+            use crate::player::gait::skiff_bank;
             let (clamp, sign) = match &record.locomotion {
                 LocomotionConfig::Car(p) => (
                     skiff_bank_clamp(
@@ -704,8 +695,8 @@ mod tests {
     /// One seed per craft type, found by the craft pin's own hunt - the tool
     /// #1380 built, so a number on the card is a number the owner can reach
     /// with one lock and one re-roll.
-    fn seed_per_craft() -> Vec<(crate::seeded_defaults::CraftType, u64)> {
-        use crate::seeded_defaults::{AvatarPins, CraftType};
+    fn seed_per_craft() -> Vec<(crate::seeded::CraftType, u64)> {
+        use crate::seeded::{AvatarPins, CraftType};
         let mut out = Vec::new();
         for craft in CraftType::BOATS.into_iter().chain(CraftType::SKIFFS) {
             let mut pins = AvatarPins::default();
@@ -721,7 +712,7 @@ mod tests {
     /// A candidate feel, as the two locomotion builders express one:
     /// accelerations, not forces, since `drive_force = mass x drive_accel`
     /// and `turn_torque = mass x turn_accel` hold by construction
-    /// (default_visuals/mod.rs `boat_locomotion` / `skiff_locomotion`).
+    /// (vehicles/mod.rs `boat_locomotion` / `skiff_locomotion`).
     struct Candidate {
         mass_factor_scale: f32,
         drive_accel: f32,
@@ -937,7 +928,7 @@ mod tests {
             "bank"
         );
         for (name, seed, candidate, why) in candidates {
-            let record = AvatarRecord::default_for_seed(seed);
+            let record = crate::vehicles::avatar_for_seed(seed);
             let mut after = record.clone();
             after.locomotion = under_candidate(&record.locomotion, &candidate);
             let line = |tag: &str, c: &DriveCard| {
@@ -997,7 +988,7 @@ mod tests {
             "bank"
         );
         for (craft, seed) in seed_per_craft() {
-            let record = AvatarRecord::default_for_seed(seed);
+            let record = crate::vehicles::avatar_for_seed(seed);
             let c = drive_card(&record, Window::FULL);
             println!(
                 "{:<14} {:>5.2} {:>6.0} {:>6.2} {:>6.1} {:>6.2} {:>6.2} {:>6.2} {:>7.1} {:>6.1} {:>6.1} {:>6.2} {:>6}  seed {seed}",
@@ -1034,9 +1025,9 @@ mod tests {
     /// four wheels down, the card would describe a car nobody drives.
     #[test]
     fn the_planar_probe_drives_as_a_car_on_the_ground_does() {
-        let mut car = AvatarRecord::default_for_did("did:plc:planar-probe-premise");
+        let mut car = crate::vehicles::avatar_for_did("did:plc:planar-probe-premise");
         car.locomotion = LocomotionConfig::Car(Box::default());
-        let cyclecar = AvatarRecord::default_for_did("did:plc:lr2ocunor73lfqpwtgvt274o");
+        let cyclecar = crate::vehicles::avatar_for_did("did:plc:lr2ocunor73lfqpwtgvt274o");
         let secs = Window::GUARD.straight_secs;
         for (name, record) in [("the default car", car), ("the seeded Cyclecar", cyclecar)] {
             let (mut app, entity) = drive_app(&record);
@@ -1073,7 +1064,7 @@ mod tests {
         use crate::pds::CarParams;
         use crate::pds::types::Fp;
         use crate::player::car::CarContact;
-        let mut record = AvatarRecord::default_for_did("did:plc:half-traction");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:half-traction");
         record.locomotion = LocomotionConfig::Car(Box::new(CarParams {
             linear_damping: Fp(0.0),
             angular_damping: Fp(0.0),
@@ -1151,7 +1142,7 @@ mod tests {
         seed_per_craft()
             .into_iter()
             .map(|(craft, seed)| {
-                let record = AvatarRecord::default_for_seed(seed);
+                let record = crate::vehicles::avatar_for_seed(seed);
                 (craft.label(), drive_card(&record, Window::GUARD))
             })
             .collect()
@@ -1163,7 +1154,7 @@ mod tests {
     /// of the feel table.
     ///
     /// Its table half is
-    /// `pds::avatar::default_visuals::tests::no_two_craft_types_in_a_family_
+    /// `vehicles::tests::no_two_craft_types_in_a_family_
     /// share_a_feel`, and this is the half that matters: two types can carry
     /// different tuples and still drive alike, and two types carrying the
     /// SAME tuple drive differently anyway, because the body answers a

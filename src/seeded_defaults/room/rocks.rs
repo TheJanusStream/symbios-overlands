@@ -8,7 +8,7 @@
 //! low-resolution icosphere with seeded taper/twist irregularity so
 //! it reads as a hewn rock rather than a geodesic ball.
 //!
-//! The wiring layer ([`RoomRecord::default_for_did`](crate::pds::RoomRecord::default_for_did))
+//! The wiring layer ([`crate::seeded_defaults::build_room_for_did`])
 //! builds the boulder generator (colouring it from the room palette's
 //! rock channels) and emits one `Placement::Scatter` per spec,
 //! filtered to dirt-and-rock ground above water.
@@ -17,7 +17,7 @@ use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
 use crate::pds::{Fp, ScatterNaturalness};
-use crate::seeded_defaults::scene::{
+use crate::seeded::scene::{
     BiomeArchetype, LandformArchetype, SceneCharacter, range_f32, unit_f32,
 };
 

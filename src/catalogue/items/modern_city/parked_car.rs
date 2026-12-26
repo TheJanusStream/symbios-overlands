@@ -23,7 +23,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp, Fp3, Generator, GeneratorKind, SovereignMaterialSettings};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::TIRE_BLACK;
 
@@ -45,7 +45,7 @@ impl CatalogueEntry for ParkedCar {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::ModernCity]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::CITY_BAND
     }
     fn footprint(&self) -> Footprint {

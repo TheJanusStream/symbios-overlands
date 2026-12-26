@@ -40,7 +40,7 @@
 //! # What else changed by having our own transport
 //!
 //! proto-blue's default is a bare `reqwest::Client::new()`. Routing through
-//! [`crate::config::http::default_client`] instead means the OAuth path
+//! [`crate::basis::http::default_client`] instead means the OAuth path
 //! picks up what every other outbound request here already had and it did
 //! not: a request and connect timeout, the redirect policy that keeps a
 //! server from steering us onto a private host, the pinned user agent, and
@@ -94,7 +94,7 @@ impl CappedFetcher {
         Self {
             cap,
             #[cfg(not(target_arch = "wasm32"))]
-            client: crate::config::http::default_client(),
+            client: crate::basis::http::default_client(),
             #[cfg(target_arch = "wasm32")]
             inner: proto_blue_common::fetch::WebFetcher::new(),
         }
@@ -278,7 +278,7 @@ mod tests {
     }
 
     fn fetch(url: &str) -> Result<HttpResponse, FetchError> {
-        crate::config::http::block_on(async {
+        crate::basis::http::block_on(async {
             CappedFetcher::with_cap(CAP)
                 .fetch(HttpRequest::get(url))
                 .await

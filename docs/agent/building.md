@@ -94,7 +94,7 @@ The record's wire form, as the World Editor's Raw JSON tab shows it:
   everything is drawn either way.
 - **A solid lathe's collider is a hull**: the convex hull of its profile
   turned to 8 angles (`lathe_hull_points` in
-  `src/world_builder/prim/sweeps.rs`), so a waist fills in. A convex lathe
+  `src/mesher/sweeps.rs`), so a waist fills in. A convex lathe
   drawn at `resolution` 8 with `smooth` false has its mesh's vertices at
   those same angles, so it is exactly its own collider. That is how Jink's
   Mound (an octagonal frustum of earth) gives a car what it shows; a

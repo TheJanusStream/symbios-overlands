@@ -5,14 +5,14 @@
 
 use std::f32::consts::TAU;
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, boss, cut_round, firm, footing_disc, hoop, limb, nest, quat_mul, quat_y, quat_z, round,
     thrown,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::building::Hat;
 use super::coats::Coat;
@@ -42,7 +42,7 @@ impl CatalogueEntry for CrystalShrine {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Fantasy]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::FANTASY_BAND
     }
     fn footprint(&self) -> Footprint {

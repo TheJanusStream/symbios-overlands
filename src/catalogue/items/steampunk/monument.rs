@@ -9,19 +9,20 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     bind, block, firm, footing, id_quat, limb, nest, pfp_panel, plus, quat_mul, quat_y, slab,
     turned,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fittings::movement;
 use super::flora::{bud, curl, fan, leaves, lily};
-use super::wrought::{P, Wrought, arc};
+use crate::catalogue::items::steampunk::coats::Wrought;
+use crate::making::wrought::{P, arc};
 
 /// The portrait's side and the height of its middle.
 const PANEL: f32 = 1.7;

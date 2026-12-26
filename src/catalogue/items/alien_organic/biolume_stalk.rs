@@ -6,11 +6,11 @@
 //! The largest bell but one lights the ground at night: one lamp stands for
 //! all five.
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::nest;
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::fx;
 use super::growth::{
@@ -54,7 +54,7 @@ impl CatalogueEntry for BiolumeStalk {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AlienOrganic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::ORGANIC_BAND
     }
     fn footprint(&self) -> Footprint {

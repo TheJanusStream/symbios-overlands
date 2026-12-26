@@ -40,11 +40,11 @@
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
-use crate::seeded_defaults::oklch::{
+use crate::seeded::oklch::{
     linear_srgb_to_oklab, oklab_to_linear_srgb, oklab_to_oklch, oklch_to_oklab, oklch_to_srgb,
     wrap_hue_deg,
 };
-use crate::seeded_defaults::scene::{BiomeArchetype, SceneCharacter, range_f32, unit_f32};
+use crate::seeded::scene::{BiomeArchetype, SceneCharacter, range_f32, unit_f32};
 
 /// Sub-stream salt for the palette RNG, distinct from other derivers
 /// so each (terrain shape, atmosphere, textures) advances its own RNG
@@ -614,9 +614,9 @@ fn derive(scene: &SceneCharacter, rng: &mut ChaCha8Rng) -> RoomPalette {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::seeded_defaults::hash::fnv1a_64;
-    use crate::seeded_defaults::oklch::srgb_to_oklch;
-    use crate::seeded_defaults::scene::BiomeArchetype;
+    use crate::seeded::hash::fnv1a_64;
+    use crate::seeded::oklch::srgb_to_oklch;
+    use crate::seeded::scene::BiomeArchetype;
 
     fn finite_rgb(c: [f32; 3]) -> bool {
         c.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v))
@@ -634,7 +634,7 @@ mod tests {
     fn scene_for(biome: BiomeArchetype, s: u64) -> SceneCharacter {
         let mut scene = SceneCharacter::for_seed(s);
         scene.biome = biome;
-        scene.theme = crate::seeded_defaults::scene::ThemeArchetype::Medieval;
+        scene.theme = crate::seeded::scene::ThemeArchetype::Medieval;
         scene
     }
 
@@ -694,7 +694,7 @@ mod tests {
     /// with the vegetation's chroma lift taken too.
     #[test]
     fn grass_dry_lch_is_grass_dry_as_drawn() {
-        use crate::seeded_defaults::scene::ThemeArchetype;
+        use crate::seeded::scene::ThemeArchetype;
         for seed in 0..64u64 {
             let mut scene = SceneCharacter::for_seed(seed);
             scene.theme = ThemeArchetype::Medieval;

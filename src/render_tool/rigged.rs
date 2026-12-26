@@ -1507,7 +1507,7 @@ pub(crate) mod tests {
             (
                 "a generator body",
                 edited(&|v| {
-                    v["record"] = serde_json::to_value(AvatarRecord::default_for_seed(40))
+                    v["record"] = serde_json::to_value(crate::vehicles::avatar_for_seed(40))
                         .expect("serialises");
                 }),
                 "/record/body: a generator body",

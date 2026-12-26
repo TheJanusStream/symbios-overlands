@@ -11,14 +11,14 @@
 
 use std::f32::consts::{PI, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, bind, bind_walls, boss, cushion, drum, firm, footing, id_quat, limb, nest, prim,
     quat_y, railing, slab, solid, strut, wedge,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, SitePreference, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::bands::Wave;
 use super::cloth::{billow, cable, mast};
@@ -72,7 +72,7 @@ impl CatalogueEntry for RowingBoathouse {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::SportsRec]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::SPORTS_BAND
     }
     fn footprint(&self) -> Footprint {

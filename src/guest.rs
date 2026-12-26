@@ -269,12 +269,12 @@ pub fn guest_did(ms: i64) -> String {
 /// humanoid only). Deterministic - the same identifier is the same person.
 ///
 /// The gait is the seed's own [`GaitParams::for_seed`], which is what
-/// `default_visuals::seeded_gait` gives every seed whose family is the
+/// `vehicles::seeded_gait` gives every seed whose family is the
 /// person; the craft idles it folds in for a boat or a skiff seed would set a
 /// person heaving like a hull.
 pub fn guest_avatar(did: &str) -> AvatarRecord {
-    let seed = crate::seeded_defaults::fnv1a_64(did);
-    let (body, locomotion) = crate::pds::avatar::default_visuals::build_humanoid_for_seed(seed);
+    let seed = crate::seeded::fnv1a_64(did);
+    let (body, locomotion) = crate::vehicles::build_humanoid_for_seed(seed);
     AvatarRecord {
         lex_type: crate::pds::AVATAR_COLLECTION.into(),
         body,
@@ -671,11 +671,11 @@ pub async fn fetch_profile_labels(did: String) -> Result<AppViewProfile, GuestRe
     let read = async move {
         let url = url::Url::parse_with_params(PROFILE_URL, [("actor", did.as_str())])
             .map_err(|_| GuestRefusal::Unchecked)?;
-        let client = crate::config::http::default_client();
+        let client = crate::basis::http::default_client();
         let (status, body) = get_capped(&client, url).await;
         classify_profile_answer(status, body.as_deref())
     };
-    crate::config::http::run_or(read, Err(GuestRefusal::Unchecked)).await
+    crate::basis::http::run_or(read, Err(GuestRefusal::Unchecked)).await
 }
 
 /// The labels `did`'s own profile record carries on itself (#1969), read
@@ -691,7 +691,7 @@ pub async fn fetch_profile_labels(did: String) -> Result<AppViewProfile, GuestRe
 pub async fn fetch_pds_profile_labels(did: String) -> Result<Vec<ProfileLabel>, GuestRefusal> {
     use crate::pds::xrpc::{FetchError, resolve_pds_outcome};
     let read = async move {
-        let client = crate::config::http::default_client();
+        let client = crate::basis::http::default_client();
         let pds = match resolve_pds_outcome(&client, &did).await {
             Ok(pds) => pds,
             Err(FetchError::NoSuchIdentity) => return Ok(Vec::new()),
@@ -709,7 +709,7 @@ pub async fn fetch_pds_profile_labels(did: String) -> Result<Vec<ProfileLabel>, 
         let (status, body) = get_capped(&client, url).await;
         classify_pds_profile_answer(status, body.as_deref())
     };
-    crate::config::http::run_or(read, Err(GuestRefusal::Unchecked)).await
+    crate::basis::http::run_or(read, Err(GuestRefusal::Unchecked)).await
 }
 
 /// **The label chain** (#1969), the one way a profile's labels are read
@@ -849,11 +849,11 @@ pub(crate) async fn fetch_guest_profiles(dids: Vec<String>) -> Option<Vec<GuestP
                 .map(|did| ("actors", did.as_str())),
         )
         .ok()?;
-        let client = crate::config::http::default_client();
+        let client = crate::basis::http::default_client();
         let (status, body) = get_capped_under(&client, url, MAX_PROFILES_BODY_BYTES).await;
         classify_profiles_answer(status, body.as_deref())
     };
-    crate::config::http::run_or(read, None).await
+    crate::basis::http::run_or(read, None).await
 }
 
 /// How many worlds' owners one session keeps the labels of, bounded like

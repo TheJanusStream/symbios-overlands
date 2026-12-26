@@ -8,7 +8,6 @@
 //! `themes()` stays empty, as `civic_gateway`'s does: the gate reaches the
 //! Mesoamerican pool through `kindred_gates`.
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::mesoamerican::coats::{Coat, straw};
 use crate::catalogue::items::mesoamerican::figures::{Crest, rain_god};
 use crate::catalogue::items::mesoamerican::masonry::brazier;
@@ -16,6 +15,7 @@ use crate::catalogue::items::util::{
     attach, boss, cuboid_tapered_xz, cushion, firm, footing, id_quat, nest, prim, slab, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::{Fp3, Generator, GeneratorKind};
 
 pub struct CorbelArchGateway;

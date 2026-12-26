@@ -60,7 +60,7 @@ pub(super) mod house;
 pub(super) mod order;
 pub(super) mod relief;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the established town kit - colonnades,
 /// baths and statuary read as a Modest-to-Rich classical settlement. The

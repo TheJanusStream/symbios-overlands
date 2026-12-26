@@ -52,7 +52,7 @@ use crate::pds::sanitize::limits;
 use crate::pds::{
     Generator, InstanceCopy, InstanceSolid, InstanceVariant, Placement, RoomRecord, TransformData,
 };
-use crate::seeded_defaults::fnv1a_64;
+use crate::seeded::fnv1a_64;
 use crate::terrain::FinishedHeightMap;
 use crate::terrain::geo::street_level::StreetLevel;
 
@@ -201,14 +201,14 @@ pub(crate) fn kiez_of(plans: &[Plan], ground: &dyn Fn(f32, f32) -> f32) -> Kiez 
 fn grown(plan: &Plan, building: &PlannedBuilding) -> Generator {
     let entry_seed = plan.seed ^ fnv1a_64(building.entry.slug());
     match building.grow {
-        Grow::Built => crate::terrain::lots::grow_generator(
+        Grow::Built => crate::seeded_defaults::room::grown::grow_generator(
             building.entry,
             &plan.did,
             entry_seed,
             plan.character,
             1.0,
         ),
-        Grow::Street { .. } => crate::terrain::lots::grow_flush(
+        Grow::Street { .. } => crate::seeded_defaults::room::grown::grow_flush(
             building.entry,
             building
                 .entry
@@ -372,7 +372,7 @@ pub(crate) fn kiez_for(
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::seeded_defaults::ThemeArchetype;
+    use crate::seeded::ThemeArchetype;
     use crate::terrain::geo::GeoGround;
     use crate::terrain::geo::street_level::{CoreBuilding, CoreFurniture, CoreTree};
     use geodata::berlin::{BuildingUse, FurnitureKind};
@@ -445,7 +445,7 @@ pub(super) mod tests {
 
     /// A Berlin room with no terrain of its own, so its scene is its DID's.
     pub(crate) fn berlin_room() -> RoomRecord {
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.generators.clear();
         record.placements.clear();
         record.traits.clear();

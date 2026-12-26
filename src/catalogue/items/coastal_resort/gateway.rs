@@ -6,13 +6,13 @@
 
 use std::f32::consts::PI;
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, boss, cut_round, firm, footing, id_quat, nest, plus, prim, quat_y, slab,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp3, Generator, GeneratorKind};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::beach::{bulb, strung, tub};
 use super::coats::{Coat, Hue, TURQUOISE, WHITE};

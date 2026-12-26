@@ -11,7 +11,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::cargo::{bale, cask, chest, crate_box, palm, sack};
 use super::coats::{BLUE, CREAM, Coat, Hue, OAK, RED, TEAL};

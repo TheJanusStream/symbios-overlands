@@ -166,9 +166,9 @@ pub fn spawn_begin_auth_task(
                 oauth::begin_authorization(&client, &pds_url, &relay_host, &target_did).await?;
             Ok::<_, String>((auth_url, pending))
         };
-        crate::config::http::run_or(
+        crate::basis::http::run_or(
             fut,
-            Err(crate::config::http::timed_out("authorization request")),
+            Err(crate::basis::http::timed_out("authorization request")),
         )
         .await
     });
@@ -1094,7 +1094,7 @@ pub fn login_ui(
                                 // instead of burning the post-login
                                 // record-fetch retry budget.
                                 validation::Destination::Handle(handle) => {
-                                    let http = crate::config::http::default_client();
+                                    let http = crate::basis::http::default_client();
                                     crate::pds::resolve_handle(&http, &handle).await?
                                 }
                             };
@@ -1112,9 +1112,9 @@ pub fn login_ui(
                             pending.target_yaw_deg = entry_yaw;
                             Ok::<_, String>((auth_url, pending))
                         };
-                        crate::config::http::run_or(
+                        crate::basis::http::run_or(
                             fut,
-                            Err(crate::config::http::timed_out("authorization request")),
+                            Err(crate::basis::http::timed_out("authorization request")),
                         )
                         .await
                     });

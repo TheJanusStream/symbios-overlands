@@ -207,7 +207,7 @@ mod tests {
     use super::*;
 
     fn record() -> RoomRecord {
-        RoomRecord::default_for_did("did:plc:raw-json-test")
+        crate::seeded_defaults::build_room_for_did("did:plc:raw-json-test")
     }
 
     /// #1212, finding 56. Sequence: hand-edit a generator in Raw JSON,

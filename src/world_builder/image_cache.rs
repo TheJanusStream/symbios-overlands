@@ -750,7 +750,7 @@ fn spawn_image_fetch(
     let source_for_task = key.source.clone();
     let task = pool.spawn(async move {
         let fut = fetch_bytes_for(source_for_task, for_guest);
-        crate::config::http::run_or(fut, Err(AssetFetchError::TimedOut)).await
+        crate::basis::http::run_or(fut, Err(AssetFetchError::TimedOut)).await
     });
     commands.spawn(BlobImageTask {
         key,
@@ -956,7 +956,7 @@ fn record_image_failure(
 /// the picture of an account that asked not to be shown to people who are
 /// not signed in (#1970).
 async fn fetch_bytes_for(key: SignSourceKey, for_guest: bool) -> super::blob_fetch::FetchedBytes {
-    let client = crate::config::http::default_client();
+    let client = crate::basis::http::default_client();
     match key {
         SignSourceKey::Url(url) => {
             super::blob_fetch::fetch_url_bytes(&client, &url, MAX_IMAGE_BYTES, "Sign").await

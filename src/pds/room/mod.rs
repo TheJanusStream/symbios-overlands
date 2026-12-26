@@ -9,7 +9,7 @@
 //!   #697 split-wire plan that decides what a publish writes. Re-exported
 //!   here, so every existing `pds::room::…` path is unchanged.
 //! * [`crate::seeded_defaults::room::build`] - the DID-seeded assembler
-//!   behind [`RoomRecord::default_for_seed`], which is a determinism
+//!   behind [`crate::seeded_defaults::build_room`], which is a determinism
 //!   contract between peers rather than part of this record's shape.
 
 use super::contact_effects::ContactEffects;
@@ -102,7 +102,7 @@ pub struct Environment {
     /// sun (#1673).
     pub cloud_shadow_color: Fp3,
 
-    // ---- Colour grading (#1669; see `crate::config::lighting::grading`) ----
+    // ---- Colour grading (#1669; see `crate::basis::grading`) ----
     /// White balance, warmer (`+`) or cooler (`-`): an offset to the CIE
     /// 1931 *x* of the white point, Bevy's `ColorGradingGlobal::temperature`.
     /// `0` is neutral and `0.03` already a clear shift.
@@ -420,30 +420,27 @@ crate::pds::serde_util::impl_default_eliding_serialize!(Environment {
 
 impl Default for Environment {
     fn default() -> Self {
-        use crate::config::{
-            camera::fog as f, lighting as l, lighting::clouds as c, lighting::grading as g,
-            terrain::water as w,
-        };
+        use crate::basis::{clouds as c, grading as g};
         Self {
-            sun_color: Fp3(l::SUN_COLOR),
-            sun_illuminance: Fp(l::ILLUMINANCE),
-            ambient_brightness: Fp(l::AMBIENT_BRIGHTNESS),
-            sky_color: Fp3(l::SKY_COLOR),
-            sun_position: Fp3(l::LIGHT_POS),
+            sun_color: Fp3(crate::basis::light::SUN_COLOR),
+            sun_illuminance: Fp(crate::basis::light::ILLUMINANCE),
+            ambient_brightness: Fp(crate::basis::light::AMBIENT_BRIGHTNESS),
+            sky_color: Fp3(crate::basis::light::SKY_COLOR),
+            sun_position: Fp3(crate::basis::light::LIGHT_POS),
 
-            fog_color: Fp4(f::COLOR),
-            fog_visibility: Fp(f::VISIBILITY),
-            fog_extinction: Fp3(f::EXTINCTION_COLOR),
-            fog_inscattering: Fp3(f::INSCATTERING_COLOR),
-            fog_sun_color: Fp4(f::DIRECTIONAL_LIGHT_COLOR),
-            fog_sun_exponent: Fp(f::DIRECTIONAL_LIGHT_EXPONENT),
+            fog_color: Fp4(crate::basis::fog::COLOR),
+            fog_visibility: Fp(crate::basis::fog::VISIBILITY),
+            fog_extinction: Fp3(crate::basis::fog::EXTINCTION_COLOR),
+            fog_inscattering: Fp3(crate::basis::fog::INSCATTERING_COLOR),
+            fog_sun_color: Fp4(crate::basis::fog::DIRECTIONAL_LIGHT_COLOR),
+            fog_sun_exponent: Fp(crate::basis::fog::DIRECTIONAL_LIGHT_EXPONENT),
             open_edge: false,
 
-            water_normal_scale_near: Fp(w::DEFAULT_NORMAL_SCALE_NEAR),
-            water_normal_scale_far: Fp(w::DEFAULT_NORMAL_SCALE_FAR),
-            water_sun_glitter: Fp(w::DEFAULT_SUN_GLITTER),
-            water_scatter_color: Fp3(w::DEFAULT_SCATTER_COLOR),
-            water_shore_foam_width: Fp(w::DEFAULT_SHORE_FOAM_WIDTH),
+            water_normal_scale_near: Fp(crate::basis::water::DEFAULT_NORMAL_SCALE_NEAR),
+            water_normal_scale_far: Fp(crate::basis::water::DEFAULT_NORMAL_SCALE_FAR),
+            water_sun_glitter: Fp(crate::basis::water::DEFAULT_SUN_GLITTER),
+            water_scatter_color: Fp3(crate::basis::water::DEFAULT_SCATTER_COLOR),
+            water_shore_foam_width: Fp(crate::basis::water::DEFAULT_SHORE_FOAM_WIDTH),
 
             cloud_cover: Fp(c::COVER),
             cloud_density: Fp(c::DENSITY),
@@ -535,7 +532,7 @@ impl Environment {
             || !sp[2].is_finite()
             || (sp[0] * sp[0] + sp[1] * sp[1] + sp[2] * sp[2]) < 1.0e-6;
         if bad {
-            self.sun_position = Fp3(crate::config::lighting::LIGHT_POS);
+            self.sun_position = Fp3(crate::basis::light::LIGHT_POS);
         } else {
             self.sun_position = Fp3([
                 sp[0].clamp(-10_000.0, 10_000.0),
@@ -636,7 +633,7 @@ impl Environment {
 
         // Colour grading: a NaN would poison every pixel the camera draws.
         {
-            use crate::config::lighting::grading as g;
+            use crate::basis::grading as g;
             self.grade_temperature = Fp(clamp_finite_pos(
                 self.grade_temperature.0,
                 -g::TEMPERATURE_LIMIT,
@@ -684,7 +681,7 @@ pub struct DefaultLanding {
     pub y: Option<Fp>,
     /// Facing, in degrees, counter-clockwise seen from above: 0 faces −Z,
     /// 90 faces −X - a compass bearing negated, and the landmark link's
-    /// `rot=` (`player::spawn_facing`, #1547). Seeded rooms aim this at the
+    /// `rot=` (`pds::room::spawn_facing`, #1547). Seeded rooms aim this at the
     /// gateway landmark.
     #[serde(default)]
     pub yaw_deg: Fp,
@@ -711,10 +708,8 @@ impl DefaultLanding {
     /// inside it, so that its bounds lie on the wire's grid - what the
     /// sanitiser clamps to and the World Editor offers.
     pub fn pitch_range_deg() -> std::ops::RangeInclusive<f32> {
-        crate::config::camera::PITCH_LOWER_LIMIT.to_degrees().ceil()
-            ..=crate::config::camera::PITCH_UPPER_LIMIT
-                .to_degrees()
-                .floor()
+        crate::basis::view::PITCH_LOWER_LIMIT.to_degrees().ceil()
+            ..=crate::basis::view::PITCH_UPPER_LIMIT.to_degrees().floor()
     }
 }
 
@@ -787,27 +782,6 @@ pub struct RoomRecord {
 }
 
 impl RoomRecord {
-    /// Zero-configuration homeworld. When a client visits a DID whose owner
-    /// has never saved a custom record, this builds the canonical default
-    /// recipe on the fly - a base terrain plus a base water plane - so the
-    /// world builder always has something valid to compile.
-    ///
-    /// The recipe itself lives with the other DID-seeded derivers, in
-    /// [`crate::seeded_defaults::room::build`]: it is the determinism
-    /// contract between peers, not part of this record's wire shape
-    /// (#1159).
-    pub fn default_for_did(did: &str) -> Self {
-        crate::seeded_defaults::room::build::build_room_for_did(did)
-    }
-
-    /// Build the seeded default room from a pre-computed seed - the
-    /// manual re-roll path. `default_for_did` is exactly
-    /// `default_for_seed(fnv1a_64(did), did)`. See
-    /// [`crate::seeded_defaults::room::build::build_room`].
-    pub fn default_for_seed(seed: u64, did: &str) -> Self {
-        crate::seeded_defaults::room::build::build_room(seed, did)
-    }
-
     /// `self` as every peer holds it (#1707): written, read back and
     /// sanitised, as `network::inbound` takes in an owner's broadcast and a
     /// fetch takes in a save. Twice: a value the sanitiser clamps to a
@@ -1003,12 +977,6 @@ impl RoomRecord {
     }
 }
 
-impl Default for RoomRecord {
-    fn default() -> Self {
-        Self::default_for_did("")
-    }
-}
-
 /// Return the terrain generator with the lexicographically smallest key.
 ///
 /// `HashMap::values()` iteration order is randomised per execution (SipHash),
@@ -1086,7 +1054,21 @@ pub fn find_road_configs(record: &RoomRecord) -> Vec<&RoadConfig> {
     Vec::new()
 }
 
+/// The turn a spawn facing of `yaw_deg` gives the chassis: a turn about
+/// `+Y`, so the angle runs counter-clockwise seen from above - 0 faces -Z,
+/// 90 faces -X, 180 faces +Z (#1547). A compass bearing, which runs
+/// clockwise from north (-Z), is the facing negated. One convention for a
+/// room's landing (`DefaultLanding::yaw_deg`), a landmark link's `rot=` -
+/// written from the chassis's own yaw, so a link lands facing the way its
+/// maker faced - and the native client's `--rot`.
+pub(crate) fn spawn_facing(yaw_deg: f32) -> Quat {
+    Quat::from_rotation_y(yaw_deg.to_radians())
+}
+
 pub(crate) mod parts;
+#[cfg(test)]
+pub(crate) mod small_room;
+pub mod water;
 mod wire;
 
 pub use parts::RoomCopiesRecord;
@@ -1201,7 +1183,7 @@ mod tests {
     /// a NaN back to neutral (#1669).
     #[test]
     fn the_sanitiser_holds_the_grade_in_range() {
-        use crate::config::lighting::grading as g;
+        use crate::basis::grading as g;
         let mut env = Environment {
             grade_temperature: Fp(9.0),
             grade_tint: Fp(-9.0),

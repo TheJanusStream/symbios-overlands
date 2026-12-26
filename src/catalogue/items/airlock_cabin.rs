@@ -21,10 +21,10 @@ use std::collections::HashMap;
 
 use bevy_symbios_texture::metal::MetalStyle;
 
-use super::fx::light::{Lamp, lit};
 use super::street::statements;
 use super::util::{assemble, finish, glow, slab, textured, window_card};
 use crate::catalogue::{CatalogueEntry, Footprint};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{
     Fp, Fp3, Generator, GeneratorKind, SovereignMaterialSettings, SovereignMetalConfig,
     SovereignTextureConfig,

@@ -40,12 +40,12 @@ use bevy_symbios_multiuser::auth::AtprotoSession;
 use crate::diagnostics::event::RecordKind;
 use crate::oauth::OauthRefreshCtx;
 use crate::pds::avatar::avatar_is_dirty;
+use crate::pds::records_differ;
 use crate::pds::{AvatarRecord, InventoryRecord, RoomRecord};
 use crate::player::{PortalCooldown, begin_portal_travel};
 use crate::state::{
     AppState, CurrentRoomDid, LiveAvatarRecord, LiveInventoryRecord, LiveRoomRecord,
     PublishFeedback, PublishStatus, StoredAvatarRecord, StoredInventoryRecord, StoredRoomRecord,
-    records_differ,
 };
 use crate::ui::avatar::PublishAvatarTask;
 use crate::ui::editable::RecoveryMarkers;
@@ -1381,7 +1381,6 @@ mod tests {
     use crate::pds::SovereignAudioConfig;
     use crate::pds::audio::SovereignAudioPatch;
     use crate::pds::generator::Generator;
-    use crate::pds::room::RoomRecord;
     use crate::ui::avatar::AvatarEditorState;
     use crate::ui::room::RoomEditorState;
 
@@ -1399,7 +1398,7 @@ mod tests {
     /// work and not from the fixture.
     fn world_with_a_saved_room() -> App {
         let mut app = App::new();
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.generators.insert(
             "oak".to_string(),
             Generator {

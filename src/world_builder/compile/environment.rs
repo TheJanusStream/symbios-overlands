@@ -300,7 +300,7 @@ fn lean_toward(hue: [f32; 3], lean: f32, (lo, hi): (f32, f32)) -> [f32; 3] {
 
 /// The world camera's grade from the record's three `grade_*` fields
 /// (#1669); everything else on the camera's grade is left as Bevy's
-/// neutral (see `config::lighting::grading` for why there is no contrast).
+/// neutral (see `basis::grading` for why there is no contrast).
 pub(crate) fn apply_grade(env: &crate::pds::Environment, grade: &mut ColorGrading) {
     grade.global.temperature = env.grade_temperature.0;
     grade.global.tint = env.grade_tint.0;

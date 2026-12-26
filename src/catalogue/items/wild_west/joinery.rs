@@ -10,11 +10,11 @@
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     bind, boss, cuboid_tapered_xz, cushion, drum, firm, hoop, id_quat, limb, nest, plus, prim,
     quarter_turn, quat_mul, quat_x, quat_z, slab, tipped, tube, turns,
 };
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
 
 use super::coats::Coat;

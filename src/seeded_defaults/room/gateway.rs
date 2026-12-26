@@ -40,7 +40,7 @@ const MIN_LANDING_DIST: f32 = 6.0;
 /// square's, whose placements are pinned. The one the build places, and
 /// the one the settlement keeps its forecourt clear for (#1774).
 pub fn gateway_entry(
-    theme: crate::seeded_defaults::ThemeArchetype,
+    theme: crate::seeded::ThemeArchetype,
     seed: Option<u64>,
 ) -> Option<&'static dyn crate::catalogue::CatalogueEntry> {
     draw_from_pool(&gateway_pool(theme), seed, GATE_POOL_SALT)
@@ -52,7 +52,7 @@ const GATE_POOL_SALT: u64 = 0x1783_6A7E_1783_6A7E;
 /// else the cross-theme `civic_gateway`, then those of kindred themes that
 /// read right in it ([`kindred_gates`]).
 pub fn gateway_pool(
-    theme: crate::seeded_defaults::ThemeArchetype,
+    theme: crate::seeded::ThemeArchetype,
 ) -> Vec<&'static dyn crate::catalogue::CatalogueEntry> {
     let own = crate::catalogue::entries_for(theme, crate::catalogue::StructureRole::Gateway)
         .next()
@@ -80,8 +80,8 @@ pub fn gateway_pool(
 /// monolith field or a neon city, a rose-dressed garden arch in a suburb or
 /// a solarpunk town, an arch of bones in an alien hive or a gothic one, and
 /// a works yard's gate in an industrial or a steam-age one.
-fn kindred_gates(theme: crate::seeded_defaults::ThemeArchetype) -> &'static [&'static str] {
-    use crate::seeded_defaults::ThemeArchetype::*;
+fn kindred_gates(theme: crate::seeded::ThemeArchetype) -> &'static [&'static str] {
+    use crate::seeded::ThemeArchetype::*;
     match theme {
         Medieval => &["gothic_horror_gateway", "palisade_gateway"],
         GothicHorror => &["medieval_gateway", "bone_arch_gateway"],
@@ -119,7 +119,7 @@ pub(super) fn draw_from_pool(
     let mut rng = rand_chacha::ChaCha8Rng::seed_from_u64(seed ^ salt);
     let kin = (pool.len() - 1) as u32;
     let indices: Vec<usize> = (0..pool.len()).collect();
-    crate::seeded_defaults::scene::pick_weighted(
+    crate::seeded::scene::pick_weighted(
         &indices,
         |i| if i == 0 { 2 * kin.max(1) } else { 1 },
         &mut rng,
@@ -289,7 +289,7 @@ mod tests {
     #[test]
     fn every_pool_holds_entries_of_its_kind() {
         use crate::catalogue::StructureRole;
-        use crate::seeded_defaults::ThemeArchetype;
+        use crate::seeded::ThemeArchetype;
         for theme in ThemeArchetype::ALL {
             for (pool, role, named) in [
                 (
@@ -323,7 +323,7 @@ mod tests {
     /// rest, from its seed; with none - a Berlin square - its own.
     #[test]
     fn a_pool_draws_its_own_most_often() {
-        use crate::seeded_defaults::ThemeArchetype;
+        use crate::seeded::ThemeArchetype;
         let pool = gateway_pool(ThemeArchetype::Medieval);
         assert_eq!(pool.len(), 3);
         let own = pool[0].slug();
@@ -358,7 +358,7 @@ mod tests {
     /// was made for.
     #[test]
     fn every_theme_has_a_kindred_gate() {
-        use crate::seeded_defaults::ThemeArchetype::{self, *};
+        use crate::seeded::ThemeArchetype::{self, *};
         for theme in ThemeArchetype::ALL {
             assert!(gateway_pool(theme).len() >= 2, "{theme:?} has no kin");
         }

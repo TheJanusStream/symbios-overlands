@@ -55,7 +55,7 @@ mod street_boards;
 mod tests;
 mod yard;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the farm that does well: a painted barn and
 /// tidy fields read as a Modest-to-Rich farm. The poor end is the separate

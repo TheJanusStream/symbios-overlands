@@ -13,9 +13,9 @@
 //! catalogue's own is [`ENTRY_LENGTH`] long, with no boat.
 
 use super::{PAINT_WHITE, STEEL, TIMBER, TIMBER_DARK, lamp, paint, steel, timber, timber_plain};
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{cuboid_tapered, cylinder_tapered, id_quat, nest, prim, solid};
 use crate::catalogue::{CatalogueEntry, Craft, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
 
 /// The deck's width (m).
@@ -276,7 +276,7 @@ pub fn moored(length: f32, berths: &[(f32, bool)]) -> Generator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::measure;
+    use crate::measure;
 
     /// Its deck stands at its origin's height, its piles reach PILE_DEPTH
     /// under it, and it runs out its length along its front: a seeded

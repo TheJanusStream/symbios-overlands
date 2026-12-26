@@ -268,7 +268,7 @@ fn unit_key(record: &RoomRecord, placement: &Placement) -> u64 {
         }),
         _ => serde_json::Value::Null,
     };
-    crate::seeded_defaults::fnv1a_64(&unit.to_string())
+    crate::seeded::fnv1a_64(&unit.to_string())
 }
 
 /// What one copy of a set asks of the room's budgets (#1648).
@@ -1181,7 +1181,7 @@ mod tests {
 
     /// A room holding the set `copies` of a cuboid, and nothing else.
     fn room_of(copies: Vec<InstanceCopy>, variants: Vec<InstanceVariant>) -> RoomRecord {
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.generators.clear();
         record.placements.clear();
         record.traits.clear();
@@ -1275,7 +1275,7 @@ mod tests {
         let plain = built(&record, Transform::IDENTITY, Some(&ground));
         assert!((plain.copies[0].pose.translation.y - (middle - 0.35)).abs() < 1e-4);
         // Its reach at one and a half times, up the slope.
-        let hamlet = crate::world_builder::compile::scatter::HAMLET;
+        let hamlet = crate::seeded::names::HAMLET;
         record
             .generators
             .insert(hamlet.into(), Generator::default_cuboid());
@@ -1283,7 +1283,7 @@ mod tests {
             *generator_ref = hamlet.into();
         }
         let build = built(&record, Transform::IDENTITY, Some(&ground));
-        let reach = crate::world_builder::compile::scatter::house_reach(8.0, 6.0) * 1.5;
+        let reach = crate::seeded_defaults::room::hamlet::house_reach(8.0, 6.0) * 1.5;
         let stood = build.copies[0].pose.translation.y;
         assert!(
             (stood - (middle + 0.2 * reach - 0.35)).abs() < 1e-3,

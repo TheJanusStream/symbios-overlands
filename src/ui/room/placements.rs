@@ -686,7 +686,7 @@ pub(super) fn draw_placements_tab(
                 // Read before the placement is borrowed out of the record:
                 // un-snapping walks a seeded anchor against it (#1399), and
                 // the Grammar seed control shows the item's own (#1505).
-                let water_layers = crate::water::bodies::terrain_layers(record);
+                let water_layers = crate::pds::room::water::terrain_layers(record);
                 let own_seeds = record
                     .placements
                     .get(idx)
@@ -762,7 +762,12 @@ fn apply_copy_action(
             }
         }
         CopyAction::Detach(copy) => {
-            if let Ok(detached) = crate::pds::instances::detach_copy(record, item, copy) {
+            if let Ok(detached) = crate::pds::instances::detach_copy(
+                record,
+                item,
+                copy,
+                crate::world_builder::detached_reach,
+            ) {
                 *selected = Some(detached);
                 *picked = None;
                 label.set(format!("detach of copy {copy} of placement {item}"));
@@ -899,7 +904,7 @@ fn draw_placement_detail(
     all_names: &[String],
     eligible_names: &[String],
     heightmap: Option<&crate::terrain::FinishedHeightMap>,
-    // The room's terrain water layers (`water::bodies::terrain_layers`),
+    // The room's terrain water layers (`pds::room::water::terrain_layers`),
     // whose water the compile walks a seeded anchor against: its sea and its
     // lakes, or in a geodata region Berlin's own bodies, found from them only
     // when a toggle needs them (#1727), a lake being a flood of the ground.
@@ -1689,7 +1694,7 @@ mod tests {
                     .collect(),
                 line: None,
             }],
-            ..RoomRecord::default()
+            ..crate::seeded_defaults::build_room_for_did("")
         };
         let mut selected = Some(0);
         let mut picked = Some((0, 2));
@@ -1838,7 +1843,7 @@ mod tests {
     /// 1024" forever.
     #[test]
     fn a_long_placement_list_draws_only_what_fits() {
-        let mut record = RoomRecord::default_for_did("did:plc:rows");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:rows");
         record.generators.clear();
         record
             .generators
@@ -2399,7 +2404,7 @@ mod tests {
         house.children = vec![shape(9), wing, shape(9)];
         let mut tower = shape(5);
         tower.children = vec![shape(6)];
-        let mut record = RoomRecord::default_for_did("did:plc:seeds");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:seeds");
         record.generators.insert("house".into(), house);
         record.generators.insert("tower".into(), tower);
         record

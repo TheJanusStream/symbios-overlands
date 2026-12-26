@@ -5,6 +5,8 @@
 
 use std::process::ExitCode;
 
+use crate::config;
+
 use super::cli::{
     CatalogueArgs, DetachArgs, DriveArgs, EventsArgs, FaceArgs, FollowArgs, GiftAction, GiftArgs,
     JsonAction, LayArgs, LoadArgs, LookArgs, MoveArgs, OpeningsArgs, PlaceArgs, PlacementsArgs,
@@ -14,7 +16,7 @@ use super::cli::{
 use super::control::protocol::{
     DriveSegment, LookSpec, Request, Response, SaveAnswer, ShapeNumbers, ShapeRequest, UnsavedEdits,
 };
-use super::{config, control, find_session, print_json, resolve_name, session_file};
+use super::{control, find_session, print_json, resolve_name, session_file};
 
 pub(super) fn watch_events(args: EventsArgs) -> Result<ExitCode, String> {
     ask(

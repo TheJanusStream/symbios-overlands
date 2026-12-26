@@ -5,16 +5,17 @@
 //! The stem's plane is turned out of both axes, so that it is seen to bow
 //! from the path's length and from across it.
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{carried, drum, firm, id_quat, plus, quat_y, quat_z, thrown};
 use crate::catalogue::{CatalogueEntry, Footprint, Lining, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::flora::{curl, leaves, lily, stand, stem};
 use super::fx;
-use super::wrought::{Wrought, leaf, moved, whip};
+use crate::catalogue::items::steampunk::coats::Wrought;
+use crate::making::wrought::{leaf, moved, whip};
 
 /// Where the lily hangs from, in the stem's own plane.
 const NECK: [f32; 3] = [0.56, 3.46, 0.0];
@@ -45,7 +46,7 @@ impl CatalogueEntry for GasLamp {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Steampunk]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::STEAM_BAND
     }
     fn footprint(&self) -> Footprint {

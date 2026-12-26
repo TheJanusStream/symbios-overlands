@@ -2,7 +2,7 @@
 //! time, unpacked a strip at a time.
 //!
 //! **Nothing is fetched before a shelf is opened.** A shelf's file is an asset
-//! like any other ([`crate::catalogue::pictures`]), asked for the first time
+//! like any other ([`crate::listing::pictures`]), asked for the first time
 //! one of its things is about to be drawn, and kept from then on: packed, a
 //! few hundred kilobytes each.
 //!
@@ -20,8 +20,8 @@ use bevy::asset::{AssetLoader, LoadContext};
 use bevy::prelude::*;
 use bevy_egui::egui;
 
-use crate::catalogue::pictures::{ACROSS, ShelfFile};
-use crate::catalogue::shelves::Shelf;
+use crate::listing::pictures::{ACROSS, ShelfFile};
+use crate::listing::shelves::Shelf;
 
 /// Unpacked strips kept at once: what a large window shows, twice over.
 const KEEP: usize = 24;

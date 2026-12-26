@@ -10,12 +10,12 @@
 //! to stamp a fresh copy on viewport release.
 //!
 //! What is typed into the search box is answered by the one search everybody
-//! has ([`crate::catalogue::search_all`], #2081), as one list, best first,
+//! has ([`crate::listing::search_all`], #2081), as one list, best first,
 //! whatever the view mode: a result folded away in a closed group is a result
 //! nobody sees.
 //!
 //! Since #1840 the browser also lists **avatars** - the recipes in
-//! [`crate::catalogue::avatars`], one per craft type plus a spread of
+//! [`crate::listing::avatars`], one per craft type plus a spread of
 //! people and beasts. They are not items: an avatar entry places nothing,
 //! so its row never arms the drop bus, and the menus that add an item from
 //! the Catalogue ([`catalogue_menu`]) never list one. Its detail offers
@@ -29,7 +29,7 @@
 //! which have nothing to sort an avatar by, end with one Avatars group.
 //!
 //! Since #1841 it lists **worlds** too - the recipes in
-//! [`crate::catalogue::worlds`], one procedural world per theme and one
+//! [`crate::listing::worlds`], one procedural world per theme and one
 //! square of real Berlin per borough. A world places nothing either, and is
 //! never built to be looked at: its detail is a text card read off the
 //! entry's pins, and the world is built - the whole procedural pipeline,
@@ -58,15 +58,14 @@ use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use egui_ltreeview::{Action, TreeView};
 
-use crate::catalogue::avatars::{AVATARS, AvatarEntry, avatar_by_slug};
-use crate::catalogue::shelves::Shelf;
-use crate::catalogue::worlds::{WORLDS, WorldEntry, world_by_slug};
-use crate::catalogue::{
-    CatalogueCategory, CatalogueEntry, ENTRIES, StructureRole, Thing, by_slug, search_all,
-};
+use crate::catalogue::{CatalogueCategory, CatalogueEntry, ENTRIES, StructureRole, by_slug};
+use crate::listing::avatars::{AVATARS, AvatarEntry, avatar_by_slug};
+use crate::listing::shelves::Shelf;
+use crate::listing::worlds::{WORLDS, WorldEntry, world_by_slug};
+use crate::listing::{Thing, search_all};
 use crate::pds::Generator;
 use crate::pds::inventory::is_drop_placeable;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 use crate::ui::catalogue_grid::{Grid, GridAct, Showing};
 use crate::ui::inventory::{DropSource, PendingGeneratorDrop};
 
@@ -397,7 +396,7 @@ fn mode_dir_id(mode: BrowseMode, label: &str) -> String {
 /// The Worlds group for `mode` (#1841), or `None` when no world is listed:
 /// in the Hierarchy split into Procedural and Berlin, elsewhere flat.
 fn world_dir(mode: BrowseMode, worlds: &[&'static WorldEntry]) -> Option<CatNode> {
-    use crate::catalogue::worlds::{CATEGORY, GROUP_ORDER};
+    use crate::listing::worlds::{CATEGORY, GROUP_ORDER};
     if worlds.is_empty() {
         return None;
     }
@@ -428,10 +427,10 @@ fn avatar_dir(mode: BrowseMode, avatars: &[&'static AvatarEntry]) -> Option<CatN
     if avatars.is_empty() {
         return None;
     }
-    let label = crate::catalogue::avatars::CATEGORY;
+    let label = crate::listing::avatars::CATEGORY;
     let id = mode_dir_id(mode, label);
     let children = if mode == BrowseMode::Hierarchy {
-        crate::catalogue::avatars::FAMILY_ORDER
+        crate::listing::avatars::FAMILY_ORDER
             .iter()
             .filter_map(|&family| {
                 let leaves: Vec<CatNode> = avatars
@@ -439,7 +438,7 @@ fn avatar_dir(mode: BrowseMode, avatars: &[&'static AvatarEntry]) -> Option<CatN
                     .filter(|e| e.family() == family)
                     .map(|e| {
                         avatar_leaf(
-                            &format!("{id}/{}", crate::catalogue::avatars::family_group(family)),
+                            &format!("{id}/{}", crate::listing::avatars::family_group(family)),
                             e,
                         )
                     })
@@ -447,7 +446,7 @@ fn avatar_dir(mode: BrowseMode, avatars: &[&'static AvatarEntry]) -> Option<CatN
                 if leaves.is_empty() {
                     return None;
                 }
-                let group = crate::catalogue::avatars::family_group(family);
+                let group = crate::listing::avatars::family_group(family);
                 Some(mk_dir(format!("{id}/{group}"), group.to_string(), leaves))
             })
             .collect()
@@ -1393,10 +1392,10 @@ fn worn_line(entry: &dyn CatalogueEntry) -> Option<String> {
     let at = crate::pds::avatar::socket_label(socket.name()).to_lowercase();
     Some(match entry.wear_fit() {
         None => format!("Worn at the {at}."),
-        Some(crate::catalogue::WearFit::HeadBand { .. }) => {
+        Some(crate::pds::avatar::WearFit::HeadBand { .. }) => {
             format!("Worn at the {at}, and sizes itself to the wearer's head.")
         }
-        Some(crate::catalogue::WearFit::Beast { .. }) => format!(
+        Some(crate::pds::avatar::WearFit::Beast { .. }) => format!(
             "Worn at the {at}. Cut for {}, and sizes itself to it.",
             crate::pds::avatar::cut_wearers(socket)
         ),
@@ -1490,7 +1489,7 @@ fn inventory_row(
     };
     // Reads through `as_ref` - deref_mut would count as an edit every
     // frame the panel is open (the guarded-dirty rule).
-    let cap = crate::config::state::MAX_INVENTORY_ITEMS;
+    let cap = crate::basis::bounds::MAX_INVENTORY_ITEMS;
     let count = inventory.as_ref().0.item_count();
     if count >= cap {
         let reason = format!("Inventory full ({cap}/{cap}) - remove something first.");
@@ -1596,7 +1595,7 @@ fn inventory_row(
 }
 
 /// Why an avatar entry could not be built: its hunt found no seed, which
-/// `catalogue::avatars`' drift test forbids - so a person reads this only
+/// `listing::avatars`' drift test forbids - so a person reads this only
 /// on a build that shipped with that test failing.
 const UNBUILT_AVATAR: &str = "This avatar could not be made in this version of Overlands.";
 
@@ -1687,7 +1686,7 @@ fn avatar_detail(
             row(
                 ui,
                 "Category",
-                crate::catalogue::avatars::CATEGORY.to_string(),
+                crate::listing::avatars::CATEGORY.to_string(),
             );
             row(ui, "Family", entry.family_label().to_string());
             if let Some(craft) = entry.craft_type() {
@@ -1851,7 +1850,7 @@ pub(crate) fn copy_avatar_entry(
 }
 
 /// Why a world entry could not be built: its hunt found no seed, which
-/// `catalogue::worlds`' drift test forbids - so a person reads this only on
+/// `listing::worlds`' drift test forbids - so a person reads this only on
 /// a build that shipped with that test failing.
 const UNBUILT_WORLD: &str = "This world could not be made in this version of Overlands.";
 
@@ -2024,7 +2023,7 @@ pub(crate) fn world_detail(
     copy_blocked: Option<&str>,
     copy_name: &str,
 ) -> Option<WorldClick> {
-    use crate::catalogue::worlds::Ground;
+    use crate::listing::worlds::Ground;
     let weak = crate::ui::theme::current(ui.ctx()).text_weak;
     ui.add(
         egui::Label::new(
@@ -2049,7 +2048,7 @@ pub(crate) fn world_detail(
                 ui.add(egui::Label::new(v).wrap());
                 ui.end_row();
             };
-            row(ui, "Category", crate::catalogue::worlds::CATEGORY);
+            row(ui, "Category", crate::listing::worlds::CATEGORY);
             row(ui, "Kind", entry.kind_label());
             row(ui, "Theme", entry.theme.label());
             match entry.ground {
@@ -2821,7 +2820,7 @@ mod tests {
         else {
             panic!("the Avatars group comes before the Worlds group");
         };
-        assert_eq!(label, crate::catalogue::avatars::CATEGORY);
+        assert_eq!(label, crate::listing::avatars::CATEGORY);
         for family_dir in children {
             let CatNode::Dir {
                 label, children, ..
@@ -2834,10 +2833,7 @@ mod tests {
                     panic!("a family lists its entries");
                 };
                 let entry = avatar(leaf_slug(id).unwrap());
-                assert_eq!(
-                    crate::catalogue::avatars::family_group(entry.family()),
-                    label
-                );
+                assert_eq!(crate::listing::avatars::family_group(entry.family()), label);
             }
         }
         let filed: HashSet<&str> = all_slugs(children).into_iter().collect();
@@ -2864,10 +2860,10 @@ mod tests {
         assert!(hits("sloop").contains("avatar_boat_sloop"));
         assert!(hits("Tandem").contains("avatar_helicopter_tandem"));
         for (query, family) in [
-            ("beast", crate::seeded_defaults::ChassisFamily::Beast),
-            ("winged", crate::seeded_defaults::ChassisFamily::Winged),
-            ("airship", crate::seeded_defaults::ChassisFamily::Airship),
-            ("people", crate::seeded_defaults::ChassisFamily::Humanoid),
+            ("beast", crate::seeded::ChassisFamily::Beast),
+            ("winged", crate::seeded::ChassisFamily::Winged),
+            ("airship", crate::seeded::ChassisFamily::Airship),
+            ("people", crate::seeded::ChassisFamily::Humanoid),
         ] {
             let found = hits(query);
             for entry in AVATARS.iter().filter(|e| e.family() == family) {
@@ -2945,7 +2941,7 @@ mod tests {
             None
         );
         let mut full = InventoryRecord::default();
-        for i in 0..crate::config::state::MAX_INVENTORY_ITEMS {
+        for i in 0..crate::basis::bounds::MAX_INVENTORY_ITEMS {
             full.put_item(format!("g{i}"), Generator::default_cuboid(), None);
         }
         assert!(
@@ -2977,7 +2973,7 @@ mod tests {
             AvatarItem::from_record(person.record().unwrap()).unwrap()
         );
 
-        let cap = crate::config::state::MAX_INVENTORY_ITEMS;
+        let cap = crate::basis::bounds::MAX_INVENTORY_ITEMS;
         let mut i = 0;
         while inventory.item_count() < cap {
             inventory.put_item(format!("g{i}"), Generator::default_cuboid(), None);
@@ -3051,10 +3047,10 @@ mod tests {
         assert!(wear_entry(&mut app, "avatar_person_young_woman"));
         let person = avatar("avatar_person_young_woman");
         let live = &app.world().resource::<LiveAvatarRecord>().0;
-        let worn = crate::catalogue::avatars::engine_body(live).expect("resolved");
+        let worn = crate::listing::avatars::engine_body(live).expect("resolved");
         assert_eq!(
             Some(worn),
-            crate::catalogue::avatars::engine_body(person.record().unwrap())
+            crate::listing::avatars::engine_body(person.record().unwrap())
         );
     }
 
@@ -3095,7 +3091,7 @@ mod tests {
         };
 
         take_restage_count();
-        crate::catalogue::avatars::take_build_count();
+        crate::listing::avatars::take_build_count();
         frame(world);
         assert_eq!(
             world.resource::<PreviewRequest>().0,
@@ -3105,7 +3101,7 @@ mod tests {
         assert_eq!(take_restage_count(), 1, "and staged");
         assert!(avatar("avatar_skiff_rover").is_built());
         assert!(
-            crate::catalogue::avatars::take_build_count() <= 1,
+            crate::listing::avatars::take_build_count() <= 1,
             "selecting builds the entry at most once"
         );
         for _ in 0..30 {
@@ -3117,7 +3113,7 @@ mod tests {
             "thirty idle frames restage nothing"
         );
         assert_eq!(
-            crate::catalogue::avatars::take_build_count(),
+            crate::listing::avatars::take_build_count(),
             0,
             "and build nothing"
         );
@@ -3150,7 +3146,7 @@ mod tests {
     /// search finds them by name, theme, landform, biome and borough.
     #[test]
     fn the_browse_tree_and_search_list_the_worlds() {
-        use crate::catalogue::worlds::{BERLIN_GROUP, CATEGORY, PROCEDURAL_GROUP};
+        use crate::listing::worlds::{BERLIN_GROUP, CATEGORY, PROCEDURAL_GROUP};
         let nodes = build_nodes(BrowseMode::Hierarchy, "");
         let Some(CatNode::Dir {
             label, children, ..
@@ -3312,7 +3308,7 @@ mod tests {
         );
         assert_eq!(world_copy_blocked(true, Some(&empty), true), None);
         let mut full = InventoryRecord::default();
-        for i in 0..crate::config::state::MAX_INVENTORY_ITEMS {
+        for i in 0..crate::basis::bounds::MAX_INVENTORY_ITEMS {
             full.put_item(format!("g{i}"), Generator::default_cuboid(), None);
         }
         assert!(world_copy_blocked(true, Some(&full), true).is_some_and(|w| w.contains("full")));
@@ -3487,7 +3483,7 @@ mod tests {
         // selection: Load is armed, and both resources it may write exist.
         world_app.insert_resource(crate::ui::room::placement_focus_tests::session(OWNER));
         world_app.insert_resource(CurrentRoomDid(String::from(OWNER)));
-        world_app.insert_resource(LiveRoomRecord(crate::pds::RoomRecord::default_for_did(
+        world_app.insert_resource(LiveRoomRecord(crate::seeded_defaults::build_room_for_did(
             OWNER,
         )));
         let mut editor = RoomEditorState::default();
@@ -3519,7 +3515,7 @@ mod tests {
             }
         }
         let mut painted = Vec::new();
-        crate::catalogue::worlds::take_build_count();
+        crate::listing::worlds::take_build_count();
         for frame in 0..30 {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -3558,7 +3554,7 @@ mod tests {
         );
         assert_eq!(world_app.resource::<PreviewRequest>().0, None);
         assert_eq!(
-            crate::catalogue::worlds::take_build_count(),
+            crate::listing::worlds::take_build_count(),
             0,
             "a world is built only on a click"
         );
@@ -3611,7 +3607,7 @@ mod tests {
         let did = crate::guest::guest_did(21);
         world_app.insert_resource(LiveAvatarRecord(crate::guest::guest_avatar(&did)));
         world_app.insert_resource(CurrentRoomDid(String::from(OWNER)));
-        world_app.insert_resource(LiveRoomRecord(crate::pds::RoomRecord::default_for_did(
+        world_app.insert_resource(LiveRoomRecord(crate::seeded_defaults::build_room_for_did(
             OWNER,
         )));
         if guest {
@@ -3772,9 +3768,9 @@ mod tests {
         let entry = world("worlds_steampunk");
         let want = built_world(entry, OWNER).expect("builds");
 
-        crate::catalogue::worlds::take_build_count();
+        crate::listing::worlds::take_build_count();
         assert_eq!(load_entry(&mut app, entry.slug, OWNER, false), Ok(()));
-        assert_eq!(crate::catalogue::worlds::take_build_count(), 1, "one build");
+        assert_eq!(crate::listing::worlds::take_build_count(), 1, "one build");
         app.update();
         app.update();
 
@@ -3801,7 +3797,7 @@ mod tests {
         let old = crate::pds::inventory::world::tests::seeded_world(42);
         let mut app = world_app(&old);
         let before = app.world().resource::<RoomUndoHistory>().len();
-        crate::catalogue::worlds::take_build_count();
+        crate::listing::worlds::take_build_count();
 
         let elsewhere = load_entry(&mut app, "worlds_pirate", "did:plc:someone-else", false);
         assert!(elsewhere.is_err_and(|why| why.contains("own world")));
@@ -3819,7 +3815,7 @@ mod tests {
         let unloaded = load_entry(&mut app, "worlds_pirate", OWNER, false);
         assert_eq!(unloaded, Err(WORLD_NOT_LOADED.to_owned()));
         assert_eq!(
-            crate::catalogue::worlds::take_build_count(),
+            crate::listing::worlds::take_build_count(),
             0,
             "a refusal builds nothing"
         );
@@ -3839,10 +3835,10 @@ mod tests {
         inventory.put_item(entry.name.into(), Generator::default_cuboid(), None);
         let mut toasts = crate::notify::Toasts::default();
 
-        crate::catalogue::worlds::take_build_count();
+        crate::listing::worlds::take_build_count();
         let name =
             copy_world_entry(entry, OWNER, &mut inventory, true, &mut toasts, 0.0).expect("copies");
-        assert_eq!(crate::catalogue::worlds::take_build_count(), 1, "one build");
+        assert_eq!(crate::listing::worlds::take_build_count(), 1, "one build");
         assert_eq!(name, format!("{}_1", entry.name), "free across every kind");
         let item = &inventory.worlds[&name];
         assert_eq!(item, &want, "S2's snapshot of the built world");
@@ -3865,7 +3861,7 @@ mod tests {
             refused,
             Err(crate::pds::inventory::world::SIGN_IN_AGAIN.to_owned())
         );
-        let cap = crate::config::state::MAX_INVENTORY_ITEMS;
+        let cap = crate::basis::bounds::MAX_INVENTORY_ITEMS;
         let mut i = 0;
         while inventory.item_count() < cap {
             inventory.put_item(format!("g{i}"), Generator::default_cuboid(), None);
@@ -3875,7 +3871,7 @@ mod tests {
         assert!(full.is_err_and(|why| why.contains("full")));
         assert_eq!(inventory.item_count(), cap);
         assert_eq!(
-            crate::catalogue::worlds::take_build_count(),
+            crate::listing::worlds::take_build_count(),
             0,
             "a refusal builds nothing"
         );

@@ -11,7 +11,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp, Fp3, Generator, SovereignMaterialSettings};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{Coat, render};
 use super::figures::{Crest, flare};
@@ -38,7 +38,7 @@ impl CatalogueEntry for Idol {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Mesoamerican]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::MESO_BAND
     }
     fn footprint(&self) -> Footprint {

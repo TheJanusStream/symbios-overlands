@@ -22,12 +22,12 @@
 //!   `outward_yaw`). Children inherit the root transform - assemble
 //!   around the origin, never around a world-space stand.
 //! * **A fitted band circles the origin** (#1089). An entry declaring
-//!   [`WearFit::HeadBand`](crate::catalogue::WearFit) authors its ring in
+//!   [`WearFit::HeadBand`](crate::pds::avatar::WearFit) authors its ring in
 //!   the X–Z plane at `y = 0`: the fitted seat puts the origin on the
 //!   head's axis at the measured hat line and scales the subtree to the
 //!   wearer, so the authored geometry needs no per-body drop guessing.
 //! * **A beast's cut declares what it scales** (#1807). An entry declaring
-//!   [`WearFit::Beast`](crate::catalogue::WearFit) is worn by four-legged
+//!   [`WearFit::Beast`](crate::pds::avatar::WearFit) is worn by four-legged
 //!   and winged bodies only (#1879), and its authoring convention is that
 //!   variant's docs.
 //! * **Small budgets.** These ride inside the avatar record's byte budget
@@ -142,7 +142,7 @@ mod budget_tests {
     use crate::pds::{Generator, GeneratorKind};
 
     /// Triangles the built tree costs a renderer, counted from the REAL
-    /// meshers ([`crate::world_builder::build_primitive_mesh`]) rather
+    /// meshers ([`crate::mesher::build_primitive_mesh`]) rather
     /// than estimated - the resolution knobs the meshers read are exactly
     /// what an author tunes. A particle system is billboard quads at its
     /// worst-case alive count. Any other kind is a hard failure on
@@ -151,13 +151,11 @@ mod budget_tests {
     fn triangles(node: &Generator) -> u32 {
         let own = match &node.kind {
             GeneratorKind::ParticleSystem(params) => params.max_particles * 2,
-            kind if crate::catalogue::items::measure::is_primitive(kind) => {
-                crate::world_builder::build_primitive_mesh(kind)
-                    .mesh
-                    .indices()
-                    .map(|i| (i.len() / 3) as u32)
-                    .unwrap_or(0)
-            }
+            kind if crate::measure::is_primitive(kind) => crate::mesher::build_primitive_mesh(kind)
+                .mesh
+                .indices()
+                .map(|i| (i.len() / 3) as u32)
+                .unwrap_or(0),
             other => panic!(
                 "wearable carries a kind this budget cannot count: {other:?} - \
                  teach `triangles` its cost before shipping it"

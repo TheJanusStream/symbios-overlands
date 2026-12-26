@@ -7,20 +7,21 @@
 //! / ground-cover / particle scatters, the spawn-side settlement with its
 //! social gateway and owner monument at the viewpoint a visitor arrives at
 //! ([`viewpoint`], in one of the [`layout`]s), and the ambient-audio bed. They share the
-//! [`super::SceneCharacter`] anchor so the derived values stay
+//! [`crate::seeded::SceneCharacter`] anchor so the derived values stay
 //! internally coherent - see the module-level docstring on
 //! [`super`] for the full data flow.
 //!
 //! [`build`] is the odd one out: it derives nothing itself, it *assembles* -
 //! it is where every other submodule's derived shape is wired into a
 //! `RoomRecord`, and it is the entry point (`build_room`) that
-//! `RoomRecord::default_for_seed` forwards to.
+//! `crate::seeded_defaults::build_room` forwards to.
 
 pub mod accent;
 pub mod atmosphere;
 pub mod audio;
 pub mod build;
 pub mod climate;
+pub(crate) mod craft_room;
 pub mod crafts;
 mod exotic;
 pub mod feature;
@@ -28,10 +29,12 @@ pub mod fields;
 pub mod gateway;
 pub mod grass;
 pub mod groundcover;
+pub(crate) mod grown;
 pub mod hamlet;
 pub mod heard;
 pub mod hour;
 pub mod identity;
+pub(crate) mod keep_off;
 pub mod lake;
 pub mod layout;
 pub mod life;
@@ -44,7 +47,6 @@ pub mod rocks;
 pub mod scatters;
 pub mod settlement;
 pub mod siting;
-pub mod source;
 pub mod terrain;
 pub mod textures;
 pub mod viewpoint;
@@ -66,7 +68,6 @@ pub use settlement::{
     BUILD_SLOPE_LIMIT, Settlement, SettlementCluster, SettlementMember, SettlementPlan,
 };
 pub use siting::{BuildableRegion, TerrainProbe};
-pub use source::{BERLIN_SHARE, RegionSource, SourceKind};
 pub use terrain::{SplatRule, TerrainShape};
 pub use textures::{BiomeTextures, GroundTextureParams, RockTextureParams};
 pub use viewpoint::Viewpoint;

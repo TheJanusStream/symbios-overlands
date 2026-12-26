@@ -21,8 +21,9 @@
 use crate::catalogue::items::util::{
     cuboid_tapered, id_quat, nest, prim, prim_scaled, solid, sphere, torus, uv_for_scale,
 };
-use crate::catalogue::{CatalogueEntry, Footprint, StructureRole, ThemeArchetype, WearFit};
+use crate::catalogue::{CatalogueEntry, Footprint, StructureRole, ThemeArchetype};
 use crate::pds::Generator;
+use crate::pds::avatar::WearFit;
 
 use super::{gemstone, gold};
 

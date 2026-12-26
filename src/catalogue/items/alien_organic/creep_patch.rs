@@ -3,11 +3,11 @@
 //! open on its back between scattered beads, and three young coils unroll at
 //! its edge.
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{id_quat, lathe, nest, prim};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::{Generator, SovereignMaterialSettings};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::growth::{
     Coil, bead, brood, creep, faint_lamp, flesh, lamp, lump, mound, petal, root, round, shining,
@@ -63,7 +63,7 @@ impl CatalogueEntry for CreepPatch {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AlienOrganic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::ORGANIC_BAND
     }
     fn footprint(&self) -> Footprint {

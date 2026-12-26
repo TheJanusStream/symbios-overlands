@@ -32,8 +32,8 @@ use bevy::prelude::*;
 use bevy_symbios_multiuser::auth::AtprotoSession;
 use serde_json::{Value, json};
 
+use crate::basis::bounds::MAX_INVENTORY_ITEMS;
 use crate::catalogue::by_slug;
-use crate::config::state::MAX_INVENTORY_ITEMS;
 use crate::pds::InventoryRecord;
 use crate::pds::avatar::socket_label;
 use crate::pds::inventory::{AvatarItem, WearMeta, is_drop_placeable};
@@ -127,10 +127,10 @@ pub(super) fn stash(
     // rest, in its own words. A thing of the agent's own world by that
     // name comes first, as below.
     if from_avatar.is_none() && !in_own_world(what) {
-        if let Some(entry) = crate::catalogue::avatars::avatar_by_slug(what) {
+        if let Some(entry) = crate::listing::avatars::avatar_by_slug(what) {
             return super::stash::copy_avatar(world, entry);
         }
-        if let Some(entry) = crate::catalogue::worlds::world_by_slug(what) {
+        if let Some(entry) = crate::listing::worlds::world_by_slug(what) {
             return super::stash::copy_world(world, entry);
         }
     }
@@ -371,7 +371,7 @@ pub(super) fn wear(world: &mut World, name: &str) -> Result<Value, String> {
         ));
     }
     if !inventory.generators.contains_key(name) {
-        if let Some(entry) = crate::catalogue::avatars::avatar_by_slug(name) {
+        if let Some(entry) = crate::listing::avatars::avatar_by_slug(name) {
             return super::stash::wear_entry(world, entry);
         }
         return Err(no_such(inventory, name));
@@ -442,11 +442,11 @@ mod tests {
     /// what is cut for a person: since #1882 a seeded rigged body may be
     /// winged, and a winged body is refused a prop on its back.
     fn rigged() -> AvatarRecord {
-        use crate::seeded_defaults::ChassisFamily;
+        use crate::seeded::ChassisFamily;
         (0..200)
             .map(|n| format!("did:plc:inventorybody{n}"))
             .filter(|did| ChassisFamily::for_did(did) == ChassisFamily::Humanoid)
-            .map(|did| AvatarRecord::default_for_did(&did))
+            .map(|did| crate::vehicles::avatar_for_did(&did))
             .find(|avatar| {
                 avatar
                     .body
@@ -615,7 +615,7 @@ mod tests {
     fn a_vehicle_wears_nothing() {
         let (mut app, _) = app_in(AGENT);
         let vehicle = (0..200)
-            .map(|n| AvatarRecord::default_for_did(&format!("did:plc:inventoryboat{n}")))
+            .map(|n| crate::vehicles::avatar_for_did(&format!("did:plc:inventoryboat{n}")))
             .find(|avatar| avatar.body.visuals().is_some())
             .expect("a seeded vehicle");
         app.world_mut().insert_resource(LiveAvatarRecord(vehicle));
@@ -786,7 +786,7 @@ mod tests {
             live.0.put_world(
                 "c harbour".into(),
                 crate::pds::inventory::WorldItem::snapshot(
-                    &crate::pds::RoomRecord::default_for_did(AGENT),
+                    &crate::seeded_defaults::build_room_for_did(AGENT),
                 )
                 .expect("copies"),
             );
@@ -829,7 +829,7 @@ mod tests {
     /// are nodes of its own tree.
     fn vehicle() -> AvatarRecord {
         (0..200)
-            .map(|n| AvatarRecord::default_for_did(&format!("did:plc:inventorycraft{n}")))
+            .map(|n| crate::vehicles::avatar_for_did(&format!("did:plc:inventorycraft{n}")))
             .find(|avatar| avatar.body.visuals().is_some())
             .expect("a seeded vehicle")
     }

@@ -231,7 +231,7 @@ mod tests {
         use crate::pds::generator::{Generator, GeneratorKind};
         use crate::pds::room::RoomRecord;
 
-        let mut room = RoomRecord::default_for_did("did:plc:play-kit");
+        let mut room = crate::pds::room::small_room::small_room();
         let mut start = Generator::from_kind(GeneratorKind::Zone(ZoneParams {
             shape: ZoneShape::Cylinder,
             size: Fp3([12.345_67, 70.0, -3.0]),

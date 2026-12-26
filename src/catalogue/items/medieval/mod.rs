@@ -54,7 +54,7 @@ pub(in crate::catalogue::items) mod stonework;
 pub(super) mod stores;
 mod street_town;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the established town kit - white walls, a
 /// smith and a market read as a Modest-to-Rich burgh. The poor end of the

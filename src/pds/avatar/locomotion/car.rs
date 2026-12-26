@@ -134,7 +134,6 @@ fn default_air_level_accel() -> Fp {
 
 impl Default for CarParams {
     fn default() -> Self {
-        use crate::config::rover as cfg;
         Self {
             chassis_half_extents: Fp3([0.8, 0.4, 1.6]),
             mass: Fp(900.0),
@@ -142,8 +141,8 @@ impl Default for CarParams {
             angular_damping: Fp(4.0),
             suspension_rest_length: Fp(0.6),
             // Stiffer than hover-boat: cars need quick response on terrain.
-            suspension_stiffness: Fp(cfg::SUSPENSION_STIFFNESS * 4.0),
-            suspension_damping: Fp(cfg::CAR_SUSPENSION_DAMPING),
+            suspension_stiffness: Fp(crate::basis::bodies::SUSPENSION_STIFFNESS * 4.0),
+            suspension_damping: Fp(crate::basis::bodies::CAR_SUSPENSION_DAMPING),
             drive_force: Fp(8_000.0),
             turn_torque: Fp(1_800.0),
             lateral_grip: Fp(20_000.0),
@@ -165,7 +164,6 @@ impl LocomotionPreset for CarParams {
     const DISPLAY_LABEL: &'static str = "Car";
 
     fn sanitize(&mut self) {
-        use crate::config::rover as cfg;
         clamp_half_extents(&mut self.chassis_half_extents);
         self.mass = clamp_pos(self.mass, 0.1, 50_000.0);
         self.linear_damping = clamp_pos(self.linear_damping, 0.0, 100.0);
@@ -182,8 +180,8 @@ impl LocomotionPreset for CarParams {
         // the 90 degrees a car lies at on its side never righted it (#1532).
         self.upright_engage_tilt_degrees = clamp_pos(
             self.upright_engage_tilt_degrees,
-            cfg::CAR_UPRIGHT_ENGAGE_TILT_MIN_DEGREES,
-            cfg::CAR_UPRIGHT_ENGAGE_TILT_MAX_DEGREES,
+            crate::basis::bodies::CAR_UPRIGHT_ENGAGE_TILT_MIN_DEGREES,
+            crate::basis::bodies::CAR_UPRIGHT_ENGAGE_TILT_MAX_DEGREES,
         );
         self.upright_assist_accel = clamp_pos(self.upright_assist_accel, 0.0, 50.0);
         self.upright_assist_damping = clamp_pos(self.upright_assist_damping, 0.0, 20.0);

@@ -2,8 +2,8 @@
 //! hall's eaves and on a rack, and the torches beside every door.
 
 use crate::catalogue::items::fx::fire::{Blaze, Fire};
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{boss, firm, hoop, limb, plus, thrown, turned};
+use crate::making::light::Lamp;
 use crate::pds::{Fp4, Generator};
 
 use super::carving::Carving;

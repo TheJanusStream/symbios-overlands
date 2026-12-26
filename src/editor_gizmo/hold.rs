@@ -375,7 +375,7 @@ mod tests {
     }
 
     fn room(items: &[&str], placed: &[&str]) -> RoomRecord {
-        let mut record = RoomRecord::default_for_did("did:plc:hold");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:hold");
         record.generators.clear();
         record.traits.clear();
         record.placements = placed.iter().map(|name| absolute(name)).collect();

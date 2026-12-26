@@ -812,14 +812,14 @@ mod tests {
                     WorldCamera,
                     PanOrbitCamera {
                         yaw: Some(0.0),
-                        pitch: Some(cfg::ORBIT_PITCH),
-                        radius: Some(cfg::ORBIT_RADIUS),
+                        pitch: Some(crate::basis::view::ORBIT_PITCH),
+                        radius: Some(crate::basis::view::ORBIT_RADIUS),
                         focus,
                         target_focus: focus,
                         zoom_lower_limit: cfg::ZOOM_LOWER_LIMIT,
                         zoom_upper_limit: Some(cfg::ZOOM_UPPER_LIMIT),
-                        pitch_lower_limit: Some(cfg::PITCH_LOWER_LIMIT),
-                        pitch_upper_limit: Some(cfg::PITCH_UPPER_LIMIT),
+                        pitch_lower_limit: Some(crate::basis::view::PITCH_LOWER_LIMIT),
+                        pitch_upper_limit: Some(crate::basis::view::PITCH_UPPER_LIMIT),
                         ..default()
                     },
                     Transform::default(),
@@ -997,7 +997,7 @@ mod tests {
     fn the_camera_comes_into_a_house_and_goes_out_again() {
         let mut walk = Walk::among(&house(), FAR, 60.0);
         walk.stand(1.0);
-        assert!((walk.last().distance - cfg::ORBIT_RADIUS).abs() < 1e-3);
+        assert!((walk.last().distance - crate::basis::view::ORBIT_RADIUS).abs() < 1e-3);
         walk.to(Vec3::ZERO, WALK).stand(2.0);
         let within = walk.last();
         assert!(within.inside && within.distance < 5.0, "{within:?}");
@@ -1018,7 +1018,10 @@ mod tests {
         walk.to(FAR, WALK).stand(3.0);
         let out = walk.last();
         assert!(!out.inside, "{out:?}");
-        assert!((out.distance - cfg::ORBIT_RADIUS).abs() < 1e-3, "{out:?}");
+        assert!(
+            (out.distance - crate::basis::view::ORBIT_RADIUS).abs() < 1e-3,
+            "{out:?}"
+        );
         assert_eq!(walk.times_in(), 1);
         assert_eq!(walk.turns(0.3), 1, "in once and out once");
         for pair in walk.seen.windows(2) {
@@ -1082,7 +1085,7 @@ mod tests {
                 assert!(moved < 0.5, "jumped {moved} m at {:?}", pair[1]);
             }
             if to == door {
-                assert!((settled.distance - cfg::ORBIT_RADIUS).abs() < 1e-2);
+                assert!((settled.distance - crate::basis::view::ORBIT_RADIUS).abs() < 1e-2);
             }
         }
     }
@@ -1175,7 +1178,8 @@ mod tests {
                 .to(FAR, 4.0);
             for frame in &walk.seen {
                 assert!(
-                    !frame.inside && (frame.distance - cfg::ORBIT_RADIUS).abs() < 1e-3,
+                    !frame.inside
+                        && (frame.distance - crate::basis::view::ORBIT_RADIUS).abs() < 1e-3,
                     "{name}: {frame:?}"
                 );
             }
@@ -1197,7 +1201,7 @@ mod tests {
         let mut walk = Walk::among(&hall, FAR, 60.0);
         walk.to(Vec3::new(0.0, 0.0, -20.0), 6.0).stand(1.0);
         assert_eq!(walk.times_in(), 0);
-        assert!((walk.last().distance - cfg::ORBIT_RADIUS).abs() < 1e-3);
+        assert!((walk.last().distance - crate::basis::view::ORBIT_RADIUS).abs() < 1e-3);
     }
 
     /// **Along a wall with openings the camera keeps still** (#2109): a
@@ -1307,7 +1311,7 @@ mod tests {
         assert!(!drive.view_is_barred(within));
         drive.to(FAR, 4.0).stand(3.0);
         assert_eq!(drive.times_in(), 1);
-        assert!((drive.last().distance - cfg::ORBIT_RADIUS).abs() < 0.01);
+        assert!((drive.last().distance - crate::basis::view::ORBIT_RADIUS).abs() < 0.01);
     }
 
     /// **The player's zoom is theirs** (#2109): in a room a notch in begins
@@ -1320,7 +1324,7 @@ mod tests {
         let held = walk.last().distance;
         walk.scroll(-1.0);
         assert!((walk.last().distance - held).abs() < 0.05, "no room behind");
-        assert_eq!(walk.orbit().target_radius, cfg::ORBIT_RADIUS);
+        assert_eq!(walk.orbit().target_radius, crate::basis::view::ORBIT_RADIUS);
         walk.scroll(1.0);
         let nearer = walk.last().distance;
         assert!(
@@ -1328,8 +1332,8 @@ mod tests {
             "one notch in from {held} is {nearer}"
         );
         walk.to(FAR, WALK).stand(4.0);
-        assert!((walk.last().distance - cfg::ORBIT_RADIUS).abs() < 0.01);
-        assert_eq!(walk.orbit().target_radius, cfg::ORBIT_RADIUS);
+        assert!((walk.last().distance - crate::basis::view::ORBIT_RADIUS).abs() < 0.01);
+        assert_eq!(walk.orbit().target_radius, crate::basis::view::ORBIT_RADIUS);
     }
 
     /// **At the door a notch out lets go** (#2109): who has come out and wants
@@ -1398,7 +1402,7 @@ mod tests {
             .camera_comes_inside = false;
         walk.to(Vec3::ZERO, WALK).stand(1.0);
         assert_eq!(walk.times_in(), 0);
-        assert!((walk.last().distance - cfg::ORBIT_RADIUS).abs() < 1e-3);
+        assert!((walk.last().distance - crate::basis::view::ORBIT_RADIUS).abs() < 1e-3);
     }
 
     /// **Only what stands fast is in the way** (#2109): somebody else's body

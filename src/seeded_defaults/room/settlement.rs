@@ -16,7 +16,7 @@
 //! landmark (so they never crowd the spawn square), their fronts turned
 //! away from it; props scatter across the settlement's far hemisphere. The
 //! wiring layer
-//! ([`RoomRecord::default_for_did`](crate::pds::RoomRecord::default_for_did))
+//! ([`crate::seeded_defaults::build_room_for_did`])
 //! turns each member into a named generator plus a terrain-snapped
 //! `Placement::Absolute` carrying the member's water clearance and, for a
 //! Shape-grammar building, its grammar seed.
@@ -53,7 +53,7 @@ use super::layout::{Court, Taste};
 use super::siting::{BuildableRegion, FootprintGround, TerrainProbe};
 use super::viewpoint::{Subject, Viewpoint, Wish};
 use crate::catalogue::{StructureRole, entries_for, entries_for_room};
-use crate::seeded_defaults::scene::{
+use crate::seeded::scene::{
     EscalationTier, ProsperityTier, SceneCharacter, ThemeArchetype, pick, range_f32, unit_f32,
 };
 
@@ -314,8 +314,7 @@ fn draw_landmark(
         .collect();
     pool.extend(leaders);
     let indices: Vec<usize> = (0..pool.len()).collect();
-    crate::seeded_defaults::scene::pick_weighted(&indices, |i| pool[i].1, rng)
-        .map_or(own[0], |i| pool[i].0)
+    crate::seeded::scene::pick_weighted(&indices, |i| pool[i].1, rng).map_or(own[0], |i| pool[i].0)
 }
 
 /// Inclusive `(min, max)` secondary-building count by prosperity: richer
@@ -849,8 +848,8 @@ impl SettlementPlan {
         // is already sorted largest-first).
         let allow_second_landmark = matches!(
             scene.landform,
-            crate::seeded_defaults::scene::LandformArchetype::Archipelago
-                | crate::seeded_defaults::scene::LandformArchetype::Valleys
+            crate::seeded::scene::LandformArchetype::Archipelago
+                | crate::seeded::scene::LandformArchetype::Valleys
         );
         let mut second_landmark_placed = false;
         let mut hamlets = 0usize;
@@ -1056,7 +1055,7 @@ pub(super) fn ground_radius(entry: &dyn crate::catalogue::CatalogueEntry, scale:
 
 /// How tall `entry` stands drawn at `scale` with `grammar_seed` in a world
 /// at `escalation`, metres over the ground its placement stands it on
-/// (#1777): its coarse top ([`crate::catalogue::items::measure::coarse_top`]),
+/// (#1777): its coarse top ([`crate::measure::coarse_top`]),
 /// built for no one in particular - an entry's height is not its owner's -
 /// and ruined as the build ruins it (`room::build`), since a fought-over
 /// world can bring a stone circle down from 4.7 m to 0.6 m, a stadium from
@@ -1077,7 +1076,7 @@ fn landmark_top(
         grammar_seed,
         entry.ruin_max_lean(),
     );
-    let top = crate::catalogue::items::measure::coarse_top(&built.with_shape_seed(grammar_seed))
+    let top = crate::measure::coarse_top(&built.with_shape_seed(grammar_seed))
         .unwrap_or(0.0)
         .max(0.0)
         * scale;
@@ -2553,7 +2552,7 @@ mod tests {
         TerrainProbe::new(&map, water_y, BUILD_SLOPE_LIMIT)
     }
 
-    fn sited_scene(s: u64, landform: crate::seeded_defaults::LandformArchetype) -> SceneCharacter {
+    fn sited_scene(s: u64, landform: crate::seeded::LandformArchetype) -> SceneCharacter {
         let mut scene = SceneCharacter::for_seed(s);
         scene.theme = ThemeArchetype::AncientClassical;
         scene.landform = landform;
@@ -2581,7 +2580,7 @@ mod tests {
     /// Rich rooms are forced here so landmarks roll 1.05-1.45.
     #[test]
     fn members_keep_clear_at_the_size_they_are_drawn() {
-        use crate::seeded_defaults::LandformArchetype::Archipelago;
+        use crate::seeded::LandformArchetype::Archipelago;
         let probe = two_plateau_probe();
         let footprint = |slug: &str| {
             crate::catalogue::by_slug(slug)
@@ -2743,7 +2742,7 @@ mod tests {
     /// for it at any size, gives way to a hovel standing on the island.
     #[test]
     fn a_landmark_too_big_for_its_region_gives_way() {
-        use crate::seeded_defaults::LandformArchetype::Rolling;
+        use crate::seeded::LandformArchetype::Rolling;
         let scene_for = |s: u64| {
             let mut scene = sited_scene(s, Rolling);
             scene.theme = ThemeArchetype::Medieval;
@@ -2984,7 +2983,7 @@ mod tests {
 
     #[test]
     fn sited_flat_room_grows_a_full_primary_cluster() {
-        use crate::seeded_defaults::LandformArchetype::Rolling;
+        use crate::seeded::LandformArchetype::Rolling;
         let probe = probe_from(64, 12.0, -5.0, |_, _| 10.0);
         for s in 0u64..8 {
             let plan = SettlementPlan::from_scene_sited(&sited_scene(s, Rolling), s, &probe);
@@ -2998,7 +2997,7 @@ mod tests {
 
     #[test]
     fn sited_members_sit_on_buildable_ground() {
-        use crate::seeded_defaults::LandformArchetype::Archipelago;
+        use crate::seeded::LandformArchetype::Archipelago;
         let probe = two_plateau_probe();
         for s in 0u64..12 {
             let plan = SettlementPlan::from_scene_sited(&sited_scene(s, Archipelago), s, &probe);
@@ -3031,7 +3030,7 @@ mod tests {
     /// hamlets there.
     #[test]
     fn second_landmark_is_landform_gated() {
-        use crate::seeded_defaults::LandformArchetype::{Archipelago, Rolling};
+        use crate::seeded::LandformArchetype::{Archipelago, Rolling};
         let probe = two_plateau_probe();
 
         let mut arch_second_landmark = false;
@@ -3055,7 +3054,7 @@ mod tests {
     /// gets its landmark - alone, on the least-bad site.
     #[test]
     fn sited_hostile_room_gets_a_lone_landmark() {
-        use crate::seeded_defaults::LandformArchetype::Craggy;
+        use crate::seeded::LandformArchetype::Craggy;
         // Uniform over-steep ramp: no region anywhere.
         let probe = probe_from(24, 6.0, -100.0, |x, _| x as f32 * 6.0);
         for s in 0u64..8 {
@@ -3072,7 +3071,7 @@ mod tests {
 
     #[test]
     fn sited_plan_is_deterministic_and_bounded() {
-        use crate::seeded_defaults::LandformArchetype::Archipelago;
+        use crate::seeded::LandformArchetype::Archipelago;
         let probe = two_plateau_probe();
         for s in 0u64..12 {
             let scene = sited_scene(s, Archipelago);
@@ -3184,8 +3183,7 @@ mod tests {
         let mut sited = 0;
         let mut shored = 0;
         for seed in 0u64..150 {
-            if crate::seeded_defaults::RegionSource::for_seed(seed).kind
-                == crate::seeded_defaults::SourceKind::Berlin
+            if crate::seeded::RegionSource::for_seed(seed).kind == crate::seeded::SourceKind::Berlin
             {
                 continue;
             }

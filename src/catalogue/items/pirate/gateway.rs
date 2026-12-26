@@ -10,7 +10,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Generator, GeneratorKind};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::cargo::bottle;
 use super::coats::{BLUE, CREAM, Coat, Hue, OAK, RED, TEAL};

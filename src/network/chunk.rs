@@ -110,7 +110,7 @@ impl ChunkReassembly {
         // Reject nonsense before allocating a buffer: a `total` larger than a
         // ceiling-sized message could ever produce, an out-of-range `seq`, or
         // an oversized single fragment are all corrupt or hostile.
-        let max_total = config::network::MAX_RELIABLE_PAYLOAD_BYTES
+        let max_total = crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES
             .div_ceil(config::network::RELIABLE_CHUNK_DATA_BYTES) as u16;
         if total == 0
             || seq >= total
@@ -307,7 +307,7 @@ impl ChunkSend<'_> {
 pub(crate) enum SendOutcome {
     /// Handed to the transport, whole or as fragments.
     Sent,
-    /// Past [`config::network::MAX_RELIABLE_PAYLOAD_BYTES`], so nothing was
+    /// Past [`crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES`], so nothing was
     /// handed to the transport at all. Carries the measured size because
     /// "too big" is not actionable and "1.1 MiB against a 900 KiB limit" is.
     Refused { bytes: usize },
@@ -367,7 +367,7 @@ pub(crate) fn warn_once_on_refusal(
                         "Live sync paused - your {subject} is {}, over the {} peer-sync \
                          limit. Everyone else sees your last saved version until you trim it.",
                         human_bytes(bytes),
-                        human_bytes(config::network::MAX_RELIABLE_PAYLOAD_BYTES),
+                        human_bytes(crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES),
                     ),
                     now,
                 );
@@ -383,7 +383,7 @@ pub(crate) fn warn_once_on_refusal(
 
 /// How many bytes `msg` would put on the wire - the exact quantity
 /// [`send_chunked`] measures against
-/// [`config::network::MAX_RELIABLE_PAYLOAD_BYTES`].
+/// [`crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES`].
 ///
 /// Exposed so a readout can show the owner the number the refusal is
 /// actually decided on (#1123). The World Editor's existing gauge measures
@@ -420,7 +420,7 @@ fn emit_reliable(
 ///
 /// * Under [`config::network::RELIABLE_CHUNK_DATA_BYTES`] → sent whole (no
 ///   fragmentation overhead for the common case).
-/// * Over [`config::network::MAX_RELIABLE_PAYLOAD_BYTES`] → refused, counted
+/// * Over [`crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES`] → refused, counted
 ///   ([`samplers::broadcast_oversize_dropped`]) and logged as an
 ///   [`EventPayload::OutboundMessageOversize`] error rather than handed to a
 ///   send that would silently fail. The recipient does not receive it - and
@@ -456,14 +456,14 @@ pub(crate) fn send_chunked(
     let len = bytes.len();
     samplers::broadcast_payload_bytes(metrics, len);
 
-    if len > config::network::MAX_RELIABLE_PAYLOAD_BYTES {
+    if len > crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES {
         samplers::broadcast_oversize_dropped(metrics);
         session_log.error(
             now,
             EventPayload::OutboundMessageOversize {
                 message_kind: variant_label(&msg).to_string(),
                 bytes: len as u64,
-                ceiling_bytes: config::network::MAX_RELIABLE_PAYLOAD_BYTES as u64,
+                ceiling_bytes: crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES as u64,
             },
         );
         error!(
@@ -471,7 +471,7 @@ pub(crate) fn send_chunked(
              the recipient will not receive it. Reduce the amount of authored content.",
             variant_label(&msg),
             human_bytes(len),
-            human_bytes(config::network::MAX_RELIABLE_PAYLOAD_BYTES),
+            human_bytes(crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES),
         );
         return SendOutcome::Refused { bytes: len };
     }
@@ -608,12 +608,12 @@ mod tests {
     #[test]
     fn an_oversize_payload_is_refused_with_its_size_and_nothing_is_sent() {
         let over = OverlandsMessage::RoomStateUpdate {
-            record_json: vec![7u8; config::network::MAX_RELIABLE_PAYLOAD_BYTES + 1],
+            record_json: vec![7u8; crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES + 1],
         };
         let (outcome, emitted) = drive_send(over);
         match outcome {
             SendOutcome::Refused { bytes } => assert!(
-                bytes > config::network::MAX_RELIABLE_PAYLOAD_BYTES,
+                bytes > crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES,
                 "the refusal carries the measured size, not just a flag"
             ),
             other => panic!("expected Refused, got {other:?}"),

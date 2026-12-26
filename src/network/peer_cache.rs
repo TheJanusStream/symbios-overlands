@@ -304,14 +304,14 @@ pub(super) fn spawn_peer_avatar_fetch(
     let did_for_fetch = did.clone();
     let task = pool.spawn(async move {
         let fut = async {
-            let client = config::http::default_client();
+            let client = crate::basis::http::default_client();
             pds::fetch_avatar_record(&client, &did_for_fetch).await
         };
-        crate::config::http::run_or(
+        crate::basis::http::run_or(
             fut,
-            Err(pds::xrpc::FetchError::Network(config::http::timed_out(
-                "peer avatar record fetch",
-            ))),
+            Err(pds::xrpc::FetchError::Network(
+                crate::basis::http::timed_out("peer avatar record fetch"),
+            )),
         )
         .await
     });
@@ -516,7 +516,7 @@ pub(super) fn spawn_peer_rig_resolutions(
         let did_for_event = did.clone();
         let task = pool.spawn(async move {
             let fut = async {
-                let client = config::http::default_client();
+                let client = crate::basis::http::default_client();
                 let Some(pds) = pds::xrpc::resolve_pds(&client, &did).await else {
                     return (
                         None,
@@ -535,7 +535,7 @@ pub(super) fn spawn_peer_rig_resolutions(
             // The report travels with the resolution so the landing site can
             // say what was skipped and why (#1144) - a `None` alone cannot
             // distinguish a deleted wardrobe record from a timeout.
-            crate::config::http::run_or(
+            crate::basis::http::run_or(
                 fut,
                 (
                     None,
@@ -804,7 +804,7 @@ pub(super) fn poll_peer_avatar_fetches(
                     );
                 }
                 (
-                    AvatarRecord::default_for_did(&did),
+                    crate::vehicles::avatar_for_did(&did),
                     false,
                     FetchState::Landed,
                 )
@@ -833,7 +833,7 @@ pub(super) fn poll_peer_avatar_fetches(
                     .find(|(_, p, _, _, _)| p.peer_id == peer_id)
                     .and_then(|(_, _, resolve, _, _)| resolve.avatar.backoff().copied());
                 (
-                    AvatarRecord::default_for_did(&did),
+                    crate::vehicles::avatar_for_did(&did),
                     false,
                     FetchState::Failed(RetryBackoff::after_failure(previous.as_ref(), elapsed)),
                 )
@@ -1139,7 +1139,7 @@ mod tests {
         app.init_resource::<PeerAvatarCache>();
         app.add_systems(Update, spawn_peer_rig_resolutions);
 
-        let mut record = AvatarRecord::default_for_did("did:plc:hostile");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:hostile");
         record.body = crate::pds::AvatarBody::rigged("3jzfcijpj2z2a");
         app.world_mut().spawn(RemotePeer {
             peer_id: serde_json::from_str("\"00000000-0000-0000-0000-000000000001\"")

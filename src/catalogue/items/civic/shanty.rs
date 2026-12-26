@@ -19,7 +19,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp, Fp3, Generator, SovereignMaterialSettings};
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ProsperityTier, ThemeArchetype};
 
 use super::coats::{Coat, Dye, Wood};
 use super::craft::{hung, tin, tin_earth};

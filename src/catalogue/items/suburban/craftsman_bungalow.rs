@@ -11,7 +11,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::SUB_BAND;
 use super::coats::Coat;
@@ -515,7 +515,7 @@ fn yard() -> Vec<Generator> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::measure::chimney_tops;
+    use crate::measure::chimney_tops;
 
     /// The chimney tops every ridge of the house, or its smoke would run
     /// down a slope: the main roof's, and the dormer's under it.

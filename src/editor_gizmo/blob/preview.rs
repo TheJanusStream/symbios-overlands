@@ -22,8 +22,8 @@ use futures_lite::future;
 use transform_gizmo_bevy::GizmoTarget;
 
 use crate::config::ui::blob_edit as cfg;
+use crate::mesher::build_primitive_mesh;
 use crate::pds::generator::GeneratorKind;
-use crate::world_builder::build_primitive_mesh;
 
 use super::proxy::BlobElementProxy;
 use super::wireframe::{BlobWireframeSwap, edge_line_mesh};

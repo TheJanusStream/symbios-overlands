@@ -20,7 +20,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 /// The owner's picture, and the shrine's face behind it.
 const PANEL: f32 = 1.40;

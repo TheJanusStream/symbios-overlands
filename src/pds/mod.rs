@@ -227,6 +227,7 @@ pub mod sanitize;
 pub mod save_guard;
 pub(crate) mod serde_util;
 pub mod sign_words;
+pub mod signed_post;
 pub mod slide;
 pub mod sound;
 pub mod spin;
@@ -236,13 +237,6 @@ pub mod texture;
 pub mod tid;
 pub mod types;
 pub mod xrpc;
-
-/// A whole save, from the read to the last batch, against a data server on
-/// a local port (#2068). Native only: it needs a socket to listen on.
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod save_guard_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
-pub(crate) mod stand_in_server;
 
 // Public re-exports so existing call sites `use crate::pds::Foo;` keep working
 // without churn. Submodules remain addressable (e.g. `pds::limits` → now
@@ -331,6 +325,19 @@ pub use types::{
 pub use xrpc::{
     DidDocument, DidService, FetchError, resolve_did_handle, resolve_handle, resolve_pds,
 };
+
+/// Canonical equality for the dirty check. `RoomRecord` and
+/// `InventoryRecord` deliberately don't derive `PartialEq` (the
+/// `Generator` tree carries data the editor never compares
+/// structurally), so all three editors diff through the same serde
+/// model that is already DAG-CBOR / round-trip tested: "dirty" means
+/// "would serialise differently to the stored record" - exactly what a
+/// Publish would change. Used uniformly so Avatar no longer behaves
+/// differently from Room/Inventory just because it happens to derive
+/// `PartialEq`.
+pub fn records_differ<R: serde::Serialize>(a: &R, b: &R) -> bool {
+    serde_json::to_value(a).ok() != serde_json::to_value(b).ok()
+}
 
 #[cfg(test)]
 mod tests {

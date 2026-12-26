@@ -2,8 +2,8 @@
 
 use serde_json::{Value, json};
 
-use super::body::tests::{cuboid, fp, generator, prim, sphere};
 use super::*;
+use crate::faults::body::tests::{cuboid, fp, generator, prim, sphere};
 use bevy_symbios_ground::HeightMap;
 
 /// A 33 x 33 map, 2 m a cell, its centre at the world's origin, whose
@@ -64,7 +64,7 @@ fn scatter(name: &str) -> Value {
 /// The report's fields for `record` over `map`, by name.
 fn fields(record: &RoomRecord, map: &HeightMap) -> HashMap<&'static str, Value> {
     let water = crate::water::bodies::RoomWater::sea_alone(
-        crate::world_builder::compile::room_water_level(record),
+        crate::pds::room::water::room_water_level(record),
     );
     let terrain = crate::terrain::FinishedHeightMap(map.clone(), None);
     report("did:test", record, &terrain, &water, &bodies_of(record))
@@ -488,7 +488,7 @@ fn the_report_prints_a_row_a_line() {
     );
     let record = record(vec![("a/b~c", tree)], vec![absolute("a/b~c", 0.0, 0.0)]);
     let water = crate::water::bodies::RoomWater::sea_alone(
-        crate::world_builder::compile::room_water_level(&record),
+        crate::pds::room::water::room_water_level(&record),
     );
     let terrain = crate::terrain::FinishedHeightMap(flat(), None);
     let printed = one_row_a_line(&report(

@@ -415,7 +415,7 @@ about 85% of a sunlit patch's brightness was specular sheen in the sun's
 own colour, so five litter colours up to 45% darker measured the same
 (sunlit (122, 101, 70) each; (102, 84, 58) after the ripple fix below) and
 the hills stayed tan. Since 2026-09-27 the terrain's reflectance is 0.25 in
-every world (the owner's choice, `MATERIAL_REFLECTANCE` in `src/config.rs`):
+every world (the owner's choice, `MATERIAL_REFLECTANCE` in `src/config/`):
 that sunlit patch reads (74, 59, 38), browner, and shade darkens too, from
 (30, 28, 24) to (18, 16, 10), because the environment's specular goes with
 the reflectance - shade readings from before that date do not compare. A low

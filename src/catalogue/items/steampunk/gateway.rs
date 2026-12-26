@@ -10,19 +10,19 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     bind, block, firm, footing, id_quat, limb, nest, plus, prim, quat_y, slab, thrown, turned,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::{Fp3, Generator, GeneratorKind};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fittings::movement;
 use super::flora::{curl, fan, leaves, lily};
 use super::fx;
-use super::wrought::Wrought;
+use crate::catalogue::items::steampunk::coats::Wrought;
 
 pub struct SteampunkGateway;
 

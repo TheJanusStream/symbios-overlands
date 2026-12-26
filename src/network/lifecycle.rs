@@ -613,7 +613,7 @@ pub(super) fn resolve_held_offer(
             >= config::network::OFFER_DIALOG_TIMEOUT_SECS,
         live_inventory
             .as_deref()
-            .is_some_and(|live| live.0.item_count() < crate::config::state::MAX_INVENTORY_ITEMS),
+            .is_some_and(|live| live.0.item_count() < crate::basis::bounds::MAX_INVENTORY_ITEMS),
     );
     if outcome == HeldOfferOutcome::Expire {
         sender.to(

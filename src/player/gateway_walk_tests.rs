@@ -9,9 +9,10 @@ use super::footing::Footing;
 use super::footing_tests::person;
 use super::sim::{BENCH_HZ, WalkBench};
 use crate::catalogue::{ENTRIES, StructureRole};
+use crate::mesher::solid_parts;
 use crate::pds::{Generator, GeneratorKind};
+use crate::world_builder::GatewayMarker;
 use crate::world_builder::gateway::{AtGateway, HeldAt, HeldAtGateway};
-use crate::world_builder::{GatewayMarker, solid_parts};
 
 /// How far a seeded world sinks its gate into the ground (m,
 /// `seeded_defaults::room::build`).

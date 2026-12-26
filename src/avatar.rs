@@ -148,7 +148,7 @@ pub struct AvatarFetchResult {
 
 impl AvatarFetchResult {
     /// The result every failure path returns, including the timeout
-    /// fallback handed to [`crate::config::http::run_or`].
+    /// fallback handed to [`crate::basis::http::run_or`].
     pub fn failed() -> Self {
         Self {
             failed: true,
@@ -323,7 +323,7 @@ fn spawn_avatar_task(commands: &mut Commands, entity: Entity, did: String) {
         // (#1967), and its own profile is not fetched, so nothing is hidden.
         let fut = fetch_avatar_bytes(did_for_fetch, false);
         // A timeout is a failure, not an empty profile (#1217 f326).
-        crate::config::http::run_or(fut, AvatarFetchResult::failed()).await
+        crate::basis::http::run_or(fut, AvatarFetchResult::failed()).await
     });
     commands
         .entity(entity)
@@ -514,7 +514,7 @@ pub(crate) async fn fetch_avatar_bytes(did: String, for_guest: bool) -> AvatarFe
     if !crate::pds::xrpc::is_resolvable_did(&did) {
         return out;
     }
-    let client = crate::config::http::default_client();
+    let client = crate::basis::http::default_client();
 
     let url = format!(
         "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor={}",

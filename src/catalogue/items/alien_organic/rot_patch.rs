@@ -5,7 +5,7 @@
 use crate::catalogue::items::util::{lathe, nest, prim, quat_mul, quat_x, quat_z};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::growth::{bone, finish, gristle, husk, lump, mound, root, turns, vine};
 
@@ -47,7 +47,7 @@ impl CatalogueEntry for RotPatch {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AlienOrganic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::ORGANIC_POOR
     }
     fn footprint(&self) -> Footprint {

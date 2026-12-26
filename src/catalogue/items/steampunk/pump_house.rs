@@ -11,21 +11,23 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::catalogue::items::fx::{light::Lamp, water_trickle};
+use crate::catalogue::items::fx::water_trickle;
 use crate::catalogue::items::util::{
     bind, bind_walls, block, cut_round, drum, firm, footing, hoop, id_quat, limb, nest, plus, prim,
     quat_x, quat_y, quat_z, slab, steady, thrown, turning, with_cut,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::{Fp, Generator, Spin, SpinTerm};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fittings::{dome, gauge, window};
 use super::flora::{bud, crest, curl, fan, leaves, lily, railing};
 use super::fx;
 use super::masonry::{Arcade, door, moulding, quoins, steps};
-use super::wrought::{Wrought, arc};
+use crate::catalogue::items::steampunk::coats::Wrought;
+use crate::making::wrought::arc;
 
 pub struct PumpHouse;
 
@@ -45,7 +47,7 @@ impl CatalogueEntry for PumpHouse {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Steampunk]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::STEAM_BAND
     }
     fn footprint(&self) -> Footprint {

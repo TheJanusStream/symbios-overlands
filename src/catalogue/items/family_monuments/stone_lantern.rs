@@ -13,7 +13,7 @@ use crate::catalogue::items::feudal_japan::roofs::{Crest, Ends, Roof, Skin};
 use crate::catalogue::items::util::{bind, drum, firm, footing, nest, pfp_panel, slab};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 const PANEL: f32 = 1.5;
 const PANEL_Y: f32 = 2.35;

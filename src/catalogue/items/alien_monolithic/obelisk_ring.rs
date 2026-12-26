@@ -12,14 +12,14 @@
 
 use std::f32::consts::{PI, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit_at};
 use crate::catalogue::items::util::{
     attach, cylinder_tapered, footing_disc, glow, id_quat, limb, nest, prim, quat_mul, quat_x,
     quat_y, quat_z, solid, steady, turning,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit_at};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::cuts::{Ink, inks, mirror, satin, seam, shaft, stand, star, thread, written_pool};
 use super::relic::{WHOLE, polished, ring, round, turned};
@@ -71,7 +71,7 @@ impl CatalogueEntry for ObeliskRing {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AlienMonolithic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::MONOLITH_BAND
     }
     fn footprint(&self) -> Footprint {

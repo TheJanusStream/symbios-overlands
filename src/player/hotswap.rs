@@ -6,7 +6,6 @@
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-use crate::config::rover as cfg;
 use crate::pds::AvatarRecord;
 use crate::state::{LiveAvatarRecord, LocalPlayer, RemotePeer};
 use crate::world_builder::AvatarVisualPrim;
@@ -490,9 +489,11 @@ pub(super) fn lift_player_above_new_ground(
     {
         return;
     }
-    let clearance = live.as_deref().map_or(cfg::SPAWN_HEIGHT_OFFSET, |live| {
-        super::preset::set_down_height(&live.0.locomotion)
-    });
+    let clearance = live
+        .as_deref()
+        .map_or(crate::basis::bodies::SPAWN_HEIGHT_OFFSET, |live| {
+            super::preset::set_down_height(&live.0.locomotion)
+        });
     // Raised out of ground that rose under it, it is set down (#1612),
     // an airplane's throttle closed with it (#1615).
     if snap_above_ground(&hm_res, clearance, &mut pos, &mut lin_vel, &mut ang_vel) {
@@ -607,13 +608,13 @@ mod tests {
         use bevy::ecs::system::RunSystemOnce;
         let seed = (0u64..400)
             .find(|&s| {
-                crate::seeded_defaults::CraftType::for_seed(s)
-                    == Some(crate::seeded_defaults::CraftType::Skiff(
-                        crate::seeded_defaults::SkiffType::Roadster,
+                crate::seeded::CraftType::for_seed(s)
+                    == Some(crate::seeded::CraftType::Skiff(
+                        crate::seeded::SkiffType::Roadster,
                     ))
             })
             .expect("a roadster seed");
-        let record = crate::pds::AvatarRecord::default_for_seed(seed);
+        let record = crate::vehicles::avatar_for_seed(seed);
         fn lights(g: &crate::pds::Generator) -> usize {
             usize::from(g.light.is_some()) + g.children.iter().map(lights).sum::<usize>()
         }
@@ -670,13 +671,13 @@ mod tests {
     fn a_lit_roadster() -> crate::pds::AvatarRecord {
         let seed = (0u64..400)
             .find(|&s| {
-                crate::seeded_defaults::CraftType::for_seed(s)
-                    == Some(crate::seeded_defaults::CraftType::Skiff(
-                        crate::seeded_defaults::SkiffType::Roadster,
+                crate::seeded::CraftType::for_seed(s)
+                    == Some(crate::seeded::CraftType::Skiff(
+                        crate::seeded::SkiffType::Roadster,
                     ))
             })
             .expect("a roadster seed");
-        crate::pds::AvatarRecord::default_for_seed(seed)
+        crate::vehicles::avatar_for_seed(seed)
     }
 
     /// **A peer's body is rebuilt no oftener than once in a while** (#2069),
@@ -1001,7 +1002,7 @@ mod tests {
 
         let mut app = super::super::visuals::spawn_path_app();
         app.init_resource::<crate::diagnostics::MetricsRegistry>();
-        let mut person = AvatarRecord::default_for_did("did:plc:hotswap-freeze");
+        let mut person = crate::vehicles::avatar_for_did("did:plc:hotswap-freeze");
         person.body = rigged("did:plc:hotswap-freeze");
         person.locomotion = LocomotionConfig::Humanoid(Box::default());
         app.insert_resource(LiveAvatarRecord(person.clone()));

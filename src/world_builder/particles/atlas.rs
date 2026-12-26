@@ -93,7 +93,7 @@ fn atlas_frame_mesh(rows: u32, cols: u32, frame_idx: u32) -> Mesh {
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
     mesh.insert_indices(indices);
-    super::super::tangents::generate(&mut mesh);
+    crate::mesher::tangents::generate(&mut mesh);
     mesh
 }
 

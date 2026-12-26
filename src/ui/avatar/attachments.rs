@@ -972,7 +972,7 @@ pub(crate) fn attach_record(
         return None;
     }
     record.sanitize();
-    let rkey = crate::pds::tid::tid_now(crate::seeded_defaults::fnv1a_64(did));
+    let rkey = crate::pds::tid::tid_now(crate::seeded::fnv1a_64(did));
     resolved.attachments.push(ResolvedAttachment {
         rkey: rkey.clone(),
         record,
@@ -1095,7 +1095,7 @@ pub(crate) fn save_worn_to_inventory(
         Some(source) if !inventory.avatars.contains_key(source) => source.to_string(),
         _ => inventory.free_name(record.source.as_deref().unwrap_or(&record.socket)),
     };
-    let cap = crate::config::state::MAX_INVENTORY_ITEMS;
+    let cap = crate::basis::bounds::MAX_INVENTORY_ITEMS;
     if !inventory.generators.contains_key(&name) && inventory.item_count() >= cap {
         return Err(format!("Inventory full ({cap}/{cap}) - item not saved."));
     }
@@ -1255,7 +1255,7 @@ mod tests {
     /// Body tab has always described this state and offered a way out;
     /// the wear surfaces did not.
     fn unresolved() -> crate::pds::AvatarRecord {
-        let mut record = crate::pds::AvatarRecord::default_for_did("did:plc:tester");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:tester");
         record.body = crate::pds::avatar::AvatarBody::Rigged(Box::new(RiggedBody {
             avatar: String::from("3jzfcijpj2z2a"),
             attachments: Vec::new(),
@@ -1267,13 +1267,13 @@ mod tests {
     /// A generator chassis - a vehicle. Carries no sockets, so it can
     /// never take an attachment.
     fn vehicle() -> crate::pds::AvatarRecord {
-        let mut record = crate::pds::AvatarRecord::default_for_did("did:plc:tester");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:tester");
         record.body = crate::pds::avatar::AvatarBody::generator(Generator::default());
         record
     }
 
     fn wearing(count: usize) -> crate::pds::AvatarRecord {
-        let mut record = crate::pds::AvatarRecord::default_for_did("did:plc:tester");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:tester");
         record.body = crate::pds::avatar::AvatarBody::Rigged(Box::new(dressed(count)));
         record
     }
@@ -1426,7 +1426,7 @@ mod tests {
             Generator::default(),
             Some(WearMeta::for_entry(
                 symbios_avatar::Socket::Crown,
-                Some(crate::catalogue::WearFit::HeadBand {
+                Some(crate::pds::avatar::WearFit::HeadBand {
                     inner_diameter: 0.178,
                 }),
             )),
@@ -1819,7 +1819,7 @@ mod beast_socket_tests {
             record: AttachmentRecord::new(Generator::default(), socket),
         })
         .collect();
-        let mut record = crate::pds::AvatarRecord::default_for_did("did:plc:tester");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:tester");
         record.body = crate::pds::avatar::AvatarBody::Rigged(Box::new(RiggedBody {
             avatar: String::from("3jzfcijpj2z2a"),
             attachments: worn.iter().map(|w| w.rkey.clone()).collect(),

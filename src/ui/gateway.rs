@@ -551,12 +551,12 @@ pub fn gateway_picker_ui(
                 let lookup = handle.clone();
                 let task = bevy::tasks::IoTaskPool::get().spawn(async move {
                     let fut = async {
-                        let http = crate::config::http::default_client();
+                        let http = crate::basis::http::default_client();
                         crate::pds::resolve_handle(&http, &lookup).await
                     };
-                    crate::config::http::run_or(
+                    crate::basis::http::run_or(
                         fut,
-                        Err(crate::config::http::timed_out("handle lookup")),
+                        Err(crate::basis::http::timed_out("handle lookup")),
                     )
                     .await
                 });

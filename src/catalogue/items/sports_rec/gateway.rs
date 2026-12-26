@@ -6,14 +6,14 @@
 
 use std::f32::consts::PI;
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, bind, boss, carried, drum, firm, footing, id_quat, limb, nest, prim, quat_x, slab,
     strut, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::{Fp3, Generator, GeneratorKind};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::cloth::{cable, mast};
 use super::coats::{BANDS, Coat};

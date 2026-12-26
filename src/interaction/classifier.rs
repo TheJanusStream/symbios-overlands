@@ -724,12 +724,11 @@ mod tests {
     /// locomotion reports, over open water.
     #[test]
     fn every_seeded_boat_floating_at_rest_is_in_the_water() {
-        use crate::pds::avatar::AvatarRecord;
-        use crate::seeded_defaults::ChassisFamily;
+        use crate::seeded::ChassisFamily;
         let water = flat_water();
         let mut checked = 0;
         for s in (0u64..400).filter(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Boat) {
-            let loco = AvatarRecord::default_for_seed(s).locomotion;
+            let loco = crate::vehicles::avatar_for_seed(s).locomotion;
             let LocomotionConfig::HoverBoat(p) = &loco else {
                 panic!("seed {s}: a boat floats on a hover-boat preset");
             };
@@ -827,8 +826,7 @@ mod tests {
     #[test]
     fn a_car_on_its_wheels_is_on_the_ground() {
         let cfg = LocomotionConfig::Car(Box::default());
-        let ride = crate::pds::avatar::default_visuals::ground_ride_height(&cfg)
-            .expect("a car has a ride height");
+        let ride = crate::vehicles::ground_ride_height(&cfg).expect("a car has a ride height");
         let total = locomotion_total_height(&cfg);
         let reach = locomotion_ground_reach(&cfg);
         let terrain = TerrainSurfaceQuery::new(

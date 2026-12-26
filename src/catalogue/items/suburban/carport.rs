@@ -4,14 +4,14 @@
 //!
 //! The front is at `-Z`, where the wagon's nose looks out.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, bind, boss, drum, firm, footing, jitter, limb, nest, quat_mul, quat_x, quat_z, slab,
     tipped, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::cars::{Kept, wagon};
 use super::coats::Coat;
@@ -36,7 +36,7 @@ impl CatalogueEntry for Carport {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Suburban]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::SUB_POOR
     }
     fn footprint(&self) -> Footprint {

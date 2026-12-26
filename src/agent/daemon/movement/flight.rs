@@ -770,7 +770,7 @@ mod tests {
     const FRAME: f64 = 1.0 / 30.0;
 
     fn airship() -> (AvatarRecord, Rotor) {
-        let record = AvatarRecord::default_for_did(AIRSHIP);
+        let record = crate::vehicles::avatar_for_did(AIRSHIP);
         let LocomotionConfig::Helicopter(params) = &record.locomotion else {
             panic!("{AIRSHIP} is an airship");
         };

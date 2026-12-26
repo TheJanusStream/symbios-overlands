@@ -9,14 +9,14 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     assemble, cut_round, drum, firm, footing, hoop, limb, plane, prim, quat_mul, quat_x, quat_y,
     slab, tipped, upright, window_card,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{BRONZE_GREEN, Coat};
 use super::ornament::{globe, pigeon, roundel, sunburst};
@@ -50,7 +50,7 @@ impl CatalogueEntry for TransitStop {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::ModernCity]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::CITY_BAND
     }
     fn footprint(&self) -> Footprint {

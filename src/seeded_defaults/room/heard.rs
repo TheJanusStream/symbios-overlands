@@ -54,7 +54,7 @@ use super::build::GULLS;
 use super::hour::{Mood, SignatureHour};
 use super::settlement::{SettlementMember, SettlementPlan};
 use super::siting::TerrainProbe;
-use crate::config::network::MAX_RELIABLE_PAYLOAD_BYTES;
+use crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES;
 use crate::pds::generator::GeneratorKind;
 use crate::pds::generator::PrimCommon;
 use crate::pds::record_size::{SOFT_RECORD_BUDGET_BYTES, serialized_record_bytes};
@@ -63,7 +63,7 @@ use crate::pds::{
     Fp, Fp3, Generator, Placement, RoomRecord, SoundCarry, SovereignAudioConfig,
     SovereignMaterialSettings, TransformData,
 };
-use crate::seeded_defaults::scene::{SceneCharacter, ThemeArchetype, range_f32, unit_f32};
+use crate::seeded::scene::{SceneCharacter, ThemeArchetype, range_f32, unit_f32};
 
 /// What the name of every item that is there for its sound begins with.
 pub const PREFIX: &str = "sound_";
@@ -131,14 +131,12 @@ impl<'a> Site<'a> {
             .map_or([0.0; 2], |landing| landing.pos.0);
         // The record's own places, before the full map has walked any: what
         // the seed can know, and every peer alike.
-        let water = crate::water::bodies::RoomWater::default();
-        let mut kept: Vec<_> =
-            crate::world_builder::compile::scatter::structure_exclusions(record, None, &water)
-                .into_iter()
-                .map(|(x, z, square)| ([x, z], square.sqrt()))
-                .collect();
+        let mut kept: Vec<_> = super::keep_off::kept_ground(record, &super::keep_off::AsWritten)
+            .into_iter()
+            .map(|(x, z, square)| ([x, z], square.sqrt()))
+            .collect();
         // A lake's own rectangle: the probe reads its floor as dry land.
-        let layers = crate::water::bodies::terrain_layers(record);
+        let layers = crate::pds::room::water::terrain_layers(record);
         let half = probe.half_extent();
         kept.extend(
             layers
@@ -650,7 +648,7 @@ pub fn renew(record: &mut RoomRecord, seed: u64, did: &str) {
     {
         return;
     }
-    let water = crate::world_builder::compile::room_water_level(record).unwrap_or(f32::MIN);
+    let water = crate::pds::room::water::room_water_level(record).unwrap_or(f32::MIN);
     let probe = super::build::settlement_probe(terrain, water);
     let sound_seed = sound_seed(seed, turn);
     // Which entry each building was built from the record does not say, and
@@ -798,7 +796,7 @@ fn standing(name: &str, spot: &Spot, sunk: f32) -> Placement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::seeded_defaults::RegionSource;
+    use crate::seeded::RegionSource;
 
     /// Seeds nobody picked that stand on their own ground.
     fn seeds() -> impl Iterator<Item = u64> {
@@ -834,7 +832,7 @@ mod tests {
     fn a_seeded_world_sounds_all_round() {
         let mut all = Vec::new();
         for seed in seeds().take(24) {
-            let record = RoomRecord::default_for_seed(seed, "did:plc:heard");
+            let record = crate::seeded_defaults::build_room(seed, "did:plc:heard");
             let [x, z] = landing_of(&record);
             let carriers = carriers(&record);
             println!(
@@ -876,7 +874,7 @@ mod tests {
     #[test]
     fn every_carrier_is_a_tree_a_stone_or_a_bench() {
         for seed in seeds().take(8) {
-            let record = RoomRecord::default_for_seed(seed, "did:plc:heard");
+            let record = crate::seeded_defaults::build_room(seed, "did:plc:heard");
             let mut bench = a_bench(SceneCharacter::for_seed(seed).theme);
             bench.transform = TransformData::default();
             // As the record has been: on the wire's grid.
@@ -916,7 +914,7 @@ mod tests {
     #[test]
     fn a_heavy_world_is_not_pushed_over_by_its_sounds() {
         for seed in [3172, 3187, 3212, 4152].into_iter().chain(seeds().take(4)) {
-            let record = RoomRecord::default_for_seed(seed, "did:plc:heard");
+            let record = crate::seeded_defaults::build_room(seed, "did:plc:heard");
             let bytes = serialized_record_bytes(&record).expect("it can be saved");
             let sounds = record
                 .generators
@@ -939,7 +937,7 @@ mod tests {
         let of = |seed| people::of(&SceneCharacter::for_seed(seed), seed, Mood::Day);
         let peopled = seeds().filter(|&seed| of(seed).iter().any(|played| played.music));
         for seed in peopled.take(16) {
-            let record = RoomRecord::default_for_seed(seed, "did:plc:heard");
+            let record = crate::seeded_defaults::build_room(seed, "did:plc:heard");
             let mut names: Vec<&String> = record
                 .generators
                 .iter()
@@ -994,7 +992,7 @@ mod tests {
         let did = "did:plc:heard";
         let mut heard = [0, 0];
         for seed in seeds().take(10) {
-            let first = RoomRecord::default_for_seed(seed, did);
+            let first = crate::seeded_defaults::build_room(seed, did);
             let mut own = first.clone();
             let bell = SovereignAudioConfig::Patch {
                 patch: Default::default(),

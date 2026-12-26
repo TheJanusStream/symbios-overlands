@@ -8,7 +8,7 @@
 //! - **The yard side** has the hulls' transoms and washing on lines.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_port::{ROUND, SOLID_AND_GALLERY, materials, port_rules};
 

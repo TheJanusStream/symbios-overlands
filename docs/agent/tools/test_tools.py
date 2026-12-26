@@ -4,7 +4,7 @@
     python3 -m unittest discover -s docs/agent/tools -p 'test_*.py'
 
 thread.py's ground is stubbed with a plane, and what it writes is meshed as the engine meshes a spine
-(a port of src/world_builder/prim/sweeps.rs and bevy_math's Catmull-Rom), so a thread riding a lane is
+(a port of src/mesher/sweeps.rs and bevy_math's Catmull-Rom), so a thread riding a lane is
 judged against the lane's drawn top, not against the formula that laid it. rec.py talks to a stubbed
 agent.
 """

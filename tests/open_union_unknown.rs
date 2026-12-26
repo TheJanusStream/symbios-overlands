@@ -207,7 +207,7 @@ fn an_unknown_room_is_not_broadcast_to_peers() {
 fn a_room_this_build_fully_understands_still_publishes_and_broadcasts() {
     // The control: the refusal must be about Unknown arms, not about rooms.
     use symbios_overlands::protocol::OverlandsMessage;
-    let room = RoomRecord::default_for_did("did:plc:wire-ready-control");
+    let room = symbios_overlands::seeded_defaults::build_room_for_did("did:plc:wire-ready-control");
     assert!(symbios_overlands::pds::record_size::wire_ready(&room, "world").is_ok());
     assert!(OverlandsMessage::room_state_update(&room).is_some());
 }
@@ -503,7 +503,7 @@ fn an_unknown_field_on_a_play_piece_refuses_the_write_back() {
     assert_eq!(params.unknown.names(), ["glint"]);
     assert!(params.is_inert());
 
-    let mut room = RoomRecord::default_for_did("did:plc:unknown-field");
+    let mut room = symbios_overlands::seeded_defaults::build_room_for_did("did:plc:unknown-field");
     room.generators.insert("start".into(), newer);
     room.generators.insert("coin".into(), piece);
     let refusal = wire_ready(&room, "room").expect_err("the room refuses to save");
@@ -646,7 +646,8 @@ fn each_unknown_in_a_game_makes_it_inert_and_refuses_the_write_back() {
         assert!(error.contains("cannot be serialized"), "{named}: {error}");
         assert!(error.contains(said), "{named}: {error}");
 
-        let mut room = RoomRecord::default_for_did("did:plc:unknown-rule");
+        let mut room =
+            symbios_overlands::seeded_defaults::build_room_for_did("did:plc:unknown-rule");
         room.generators.insert("Tower".into(), game);
         let refusal = wire_ready(&room, "room").expect_err("the room refuses to save");
         assert!(refusal.contains("newer version"), "{named}: {refusal}");

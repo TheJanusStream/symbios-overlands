@@ -5,7 +5,7 @@
 //!
 //! A room's live edits reach its guests as
 //! [`crate::protocol::OverlandsMessage::RoomStateUpdate`], the whole record in
-//! one message, and past [`config::network::MAX_RELIABLE_PAYLOAD_BYTES`] the
+//! one message, and past [`crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES`] the
 //! owner's client refuses to send it (#1123). Nothing else ever told a guest
 //! the world had moved: a guest saw a save only after leaving and coming
 //! back. Ashmere, an agent's manor at 1.3 MiB, had every live edit refused
@@ -219,12 +219,12 @@ pub(super) fn start_room_refreshes(
     let did = notice.room_did.clone();
     let task = bevy::tasks::IoTaskPool::get().spawn(async move {
         let fut = async {
-            let client = config::http::default_client();
+            let client = crate::basis::http::default_client();
             crate::pds::fetch_room_record(&client, &did).await
         };
-        config::http::run_or(
+        crate::basis::http::run_or(
             fut,
-            Err(FetchError::Network(config::http::timed_out(
+            Err(FetchError::Network(crate::basis::http::timed_out(
                 "saved room fetch",
             ))),
         )
@@ -283,7 +283,7 @@ pub(super) fn poll_room_refreshes(
             .as_deref()
             .is_some_and(|s| s.did == task.notice.room_did)
             && let (Some(live), Some(stored)) = (live.as_deref(), stored.as_deref())
-            && crate::state::records_differ(&live.0, &stored.0)
+            && crate::pds::records_differ(&live.0, &stored.0)
         {
             continue;
         }
@@ -302,7 +302,7 @@ pub(super) fn poll_room_refreshes(
                 let changed = !still_the_same
                     && live
                         .as_deref()
-                        .is_some_and(|live| crate::state::records_differ(&live.0, &record));
+                        .is_some_and(|live| crate::pds::records_differ(&live.0, &record));
                 if changed && let Some(live) = live.as_mut() {
                     if let Some(stored) = stored.as_mut() {
                         stored.0 = record.clone();
@@ -391,7 +391,7 @@ mod tests {
     /// The world as a guest holds it: sanitised, as every copy it installs
     /// is - the poller sanitises what it fetches before comparing.
     fn record() -> RoomRecord {
-        let mut record = RoomRecord::default_for_did(ROOM);
+        let mut record = crate::seeded_defaults::build_room_for_did(ROOM);
         record.sanitize();
         record
     }
@@ -470,7 +470,7 @@ mod tests {
     }
 
     fn differs(a: &RoomRecord, b: &RoomRecord) -> bool {
-        crate::state::records_differ(a, b)
+        crate::pds::records_differ(a, b)
     }
 
     /// The case that asked for this (#1499): a world past the ceiling sends

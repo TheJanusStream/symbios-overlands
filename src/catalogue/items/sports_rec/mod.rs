@@ -61,7 +61,7 @@ use crate::pds::{
     Fp, Fp3, Fp64, SovereignEnamelConfig, SovereignMaterialSettings, SovereignMetalConfig,
     SovereignTextureConfig, SovereignWindowConfig,
 };
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the established stadium - a working ground
 /// reads as a Modest-to-Rich complex. The poor end of the theme is the

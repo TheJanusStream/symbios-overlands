@@ -53,7 +53,6 @@ pub mod foundation;
 pub(crate) mod fx;
 pub mod gateway_fit;
 pub(crate) mod life;
-pub mod measure;
 pub(crate) mod util;
 
 #[cfg(test)]

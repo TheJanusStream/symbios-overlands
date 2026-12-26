@@ -228,7 +228,7 @@ pub(crate) trait GeneratorTreeSource {
     /// [`Cap::NodesPerGenerator`]: crate::ui::room::caps::Cap::NodesPerGenerator
     fn node_count(&self, root: &str) -> usize {
         self.get_root(root)
-            .map_or(0, crate::ui::room::caps::node_count)
+            .map_or(0, crate::pds::generator::node_count)
     }
     /// Does this source's record instance its roots through PLACEMENTS
     /// (#1239 f81)?
@@ -381,14 +381,14 @@ impl DrawnLakes {
         ground: Option<&crate::terrain::FinishedHeightMap>,
         changed: Option<bevy::ecs::change_detection::Tick>,
     ) {
-        let layers = crate::water::bodies::terrain_layers(record);
+        let layers = crate::pds::room::water::terrain_layers(record);
         let key = changed.map(|changed| (layers, changed));
         if key == self.key {
             return;
         }
         self.levels = match (&key, ground) {
             (Some((layers, _)), Some(ground)) => {
-                let sea = crate::water::bodies::sea_level(layers);
+                let sea = crate::pds::room::water::sea_level(layers);
                 layers
                     .iter()
                     .filter(|layer| sea.is_some_and(|sea| layer.translation.y > sea))
@@ -777,8 +777,9 @@ impl GeneratorTreeSource for RoomTreeSource<'_> {
             return None;
         }
         // As the world compiler tells them apart (`compile::dispatch`).
-        let lowest =
-            crate::water::bodies::sea_level(&crate::water::bodies::terrain_layers(self.record))?;
+        let lowest = crate::pds::room::water::sea_level(&crate::pds::room::water::terrain_layers(
+            self.record,
+        ))?;
         let layer = bevy::prelude::Transform::from(&node.transform);
         if layer.translation.y <= lowest {
             let berlin = crate::world_builder::compile::water::geo_water(self.ground).is_some();
@@ -1253,7 +1254,7 @@ mod source_facts_tests {
         let note = |placements: Vec<Placement>| {
             let mut record = RoomRecord {
                 placements,
-                ..Default::default()
+                ..crate::seeded_defaults::build_room_for_did("")
             };
             RoomTreeSource::new(&mut record).grammar_seed_note("house")
         };
@@ -1301,7 +1302,7 @@ mod source_facts_tests {
         let berlin = |geo_source| {
             let mut record = RoomRecord {
                 geo_source,
-                ..Default::default()
+                ..crate::seeded_defaults::build_room_for_did("")
             };
             RoomTreeSource::new(&mut record).ground_is_berlin()
         };
@@ -1351,7 +1352,7 @@ mod source_facts_tests {
                 ..Default::default()
             })
         };
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         for key in ["lamp", "plate", "other"] {
             record
                 .generators
@@ -1446,7 +1447,7 @@ mod water_layer_tests {
             ..Default::default()
         };
         terrain.children.push(brimmed);
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.generators.clear();
         record.generators.insert("land".into(), terrain);
         let child = |i: usize| GenNodeId {
@@ -1541,7 +1542,7 @@ mod attachment_source_tests {
     /// click-to-deselect everywhere else in the app.
     #[test]
     fn only_trees_a_scene_click_can_address_offer_the_face_picker() {
-        let mut record = crate::pds::RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         assert!(RoomTreeSource::new(&mut record).resolves_face_picks());
 
         let mut visuals = Generator::default();
@@ -1611,7 +1612,7 @@ mod attachment_source_tests {
     /// the tree, the detail panel or the empty state mentioned it.
     #[test]
     fn a_room_root_with_no_placement_is_known_to_be_unplaced() {
-        let mut record = crate::pds::RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.placements.clear();
         record.generators.clear();
         {

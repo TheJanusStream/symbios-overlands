@@ -908,7 +908,9 @@ pub(crate) fn picture_looks(
     ) {
         // A node the world never spawns draws nothing, nor anything under
         // it (the roster's own rule: a road network, an unknown kind, ...).
-        if !super::roster::spawns(&generator.kind, path.is_empty()) || !holds_piece(generator) {
+        if !crate::pds::generator::spawns(&generator.kind, path.is_empty())
+            || !holds_piece(generator)
+        {
             return;
         }
         let holder = at

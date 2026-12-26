@@ -991,7 +991,7 @@ pub fn status_line_text(
 /// [`status_line_text`] for a save given up at its OWN deadline
 /// (`gives_up_after_secs`, e.g. an Inventory save that writes a world,
 /// #1839) rather than the fixed
-/// [`crate::config::http::PUBLISH_TASK_DEADLINE`]; `None` is the fixed one.
+/// [`crate::basis::http::PUBLISH_TASK_DEADLINE`]; `None` is the fixed one.
 /// Without it a world save the poll was still rightly waiting for said it
 /// gave up at 60 s, and then "(75s) - still trying; gives up at 60s".
 pub fn status_line_text_within(
@@ -1007,7 +1007,7 @@ pub fn status_line_text_within(
             let elapsed = ago(*since_secs);
             if elapsed >= SAVE_SLOW_SECS {
                 let deadline = gives_up_after_secs
-                    .unwrap_or_else(|| crate::config::http::PUBLISH_TASK_DEADLINE.as_secs_f64());
+                    .unwrap_or_else(|| crate::basis::http::PUBLISH_TASK_DEADLINE.as_secs_f64());
                 Some((
                     StatusTone::Error,
                     format!("⟳ Saving… ({elapsed:.0}s) - still trying; gives up at {deadline:.0}s"),
@@ -1190,7 +1190,7 @@ pub struct ReRollState<P> {
     hunt: PinHuntCache<P>,
 }
 
-impl<P: crate::seeded_defaults::SeedPins> ReRollState<P> {
+impl<P: crate::seeded::SeedPins> ReRollState<P> {
     /// The seed the row currently shows, falling back to the owner's
     /// DID-derived one before the first edit.
     pub fn start_seed(&self, did_seed: u64) -> u64 {
@@ -1503,7 +1503,7 @@ fn dice_seed(now_secs: f64, salt: u64) -> u64 {
 }
 
 /// Poll a publish task, or declare it dead if it has outlived
-/// [`crate::config::http::PUBLISH_TASK_DEADLINE`] (#1129).
+/// [`crate::basis::http::PUBLISH_TASK_DEADLINE`] (#1129).
 ///
 /// `Some(Ok(_))`/`Some(Err(_))` is the task's own result; `Some(Err(_))`
 /// from an expiry is synthesised here. `None` means keep waiting.
@@ -1530,7 +1530,7 @@ pub fn poll_or_expire<T>(
         spawned_at,
         now,
         label,
-        crate::config::http::PUBLISH_TASK_DEADLINE,
+        crate::basis::http::PUBLISH_TASK_DEADLINE,
     )
 }
 
@@ -1550,7 +1550,7 @@ pub fn poll_or_expire_within<T>(
     if now - spawned_at > deadline.as_secs_f64() {
         // Its OWN bound (#1206): borrowing `timed_out` reported the inner
         // 30 s a full minute after the click.
-        return Some(Err(crate::config::http::timed_out_after(label, deadline)));
+        return Some(Err(crate::basis::http::timed_out_after(label, deadline)));
     }
     None
 }
@@ -1630,7 +1630,7 @@ mod publish_deadline_tests {
     #[test]
     fn a_task_past_the_deadline_is_declared_failed() {
         let mut task = never_lands();
-        let deadline = crate::config::http::PUBLISH_TASK_DEADLINE.as_secs_f64();
+        let deadline = crate::basis::http::PUBLISH_TASK_DEADLINE.as_secs_f64();
 
         assert!(
             poll_or_expire(&mut task, 0.0, deadline, "test").is_none(),
@@ -1648,7 +1648,7 @@ mod publish_deadline_tests {
         assert!(
             message.contains(&format!(
                 "after {}s",
-                crate::config::http::PUBLISH_TASK_DEADLINE.as_secs()
+                crate::basis::http::PUBLISH_TASK_DEADLINE.as_secs()
             )),
             "{message}"
         );
@@ -1678,7 +1678,7 @@ mod publish_deadline_tests {
         // A save that SUCCEEDED must not be rewritten into a failure just
         // because the clock ran on: the deadline frees a stuck editor, it
         // does not overrule a result that exists.
-        let far_future = crate::config::http::PUBLISH_TASK_DEADLINE.as_secs_f64() * 10.0;
+        let far_future = crate::basis::http::PUBLISH_TASK_DEADLINE.as_secs_f64() * 10.0;
         let result = poll_or_expire(&mut task, 0.0, far_future, "test")
             .expect("a finished task always yields its result");
         assert!(result.is_ok(), "the task's own Ok must survive");
@@ -1837,7 +1837,7 @@ mod tests {
         assert!(
             text.contains(&format!(
                 "gives up at {}s",
-                crate::config::http::PUBLISH_TASK_DEADLINE.as_secs()
+                crate::basis::http::PUBLISH_TASK_DEADLINE.as_secs()
             )),
             "{text}"
         );

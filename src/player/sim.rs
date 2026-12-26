@@ -880,7 +880,7 @@ mod frame_rate_tests {
 
     /// A record wearing `locomotion`'s preset at its defaults.
     fn wearing(locomotion: LocomotionConfig) -> AvatarRecord {
-        let mut record = AvatarRecord::default_for_did("did:plc:frame-rate-bench");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:frame-rate-bench");
         record.locomotion = locomotion;
         record
     }

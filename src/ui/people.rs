@@ -894,7 +894,7 @@ pub fn incoming_offer_ui(
         // Lifted out of the `if let Some(live)` (#1220 f302): a missing
         // record must produce visible text too, not a silent grey Accept -
         // which `answer_row` paints below, beside the button it disables.
-        let cap = crate::config::state::MAX_INVENTORY_ITEMS;
+        let cap = crate::basis::bounds::MAX_INVENTORY_ITEMS;
         if let Some(live) = answering.live_inventory.as_deref() {
             let len = live.0.item_count();
             ui.label(format!("Your inventory: {len}/{cap}"));

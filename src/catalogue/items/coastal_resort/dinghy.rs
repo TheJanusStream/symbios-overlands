@@ -13,7 +13,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::RESORT_BAND;
 use super::beach::{heap, pennant};
@@ -231,7 +231,7 @@ fn build_tree() -> Generator {
             [x, 0.212, 0.0],
         );
     }
-    let hoop = crate::catalogue::items::steampunk::wrought::arc([0.0, 0.19], 0.145, [0.0, PI], 9);
+    let hoop = crate::making::wrought::arc([0.0, 0.19], 0.145, [0.0, PI], 9);
     basket.strap(straw, &hoop, [0.022; 2], 0.030, 0.0);
     parts.push(basket.part([bx, by, 0.02], quat_y(0.4)));
     parts.push(thrown(

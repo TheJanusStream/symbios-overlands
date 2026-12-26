@@ -6,11 +6,11 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::math::Vec3;
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     boss, cushion, cut_round, firm, id_quat, jitter, limb, plus, quat_mul, quat_x, quat_y, quat_z,
     round, thrown,
 };
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
 
 use super::coats::{Coat, Hue, TURQUOISE, WHITE};
@@ -511,7 +511,7 @@ pub(in crate::catalogue::items) fn ball(r: f32) -> Icing {
 pub(in crate::catalogue::items) fn pail(foot: [f32; 3], r: f32, coat: Coat) -> Vec<Generator> {
     let h = 1.9 * r;
     let mut w = Icing::new();
-    let line = crate::catalogue::items::steampunk::wrought::arc([0.0; 2], r, [0.0, PI], 9);
+    let line = crate::making::wrought::arc([0.0; 2], r, [0.0, PI], 9);
     w.strap(Coat::Iron, &line, [0.012; 2], 0.012, 0.0);
     vec![
         cut_round(

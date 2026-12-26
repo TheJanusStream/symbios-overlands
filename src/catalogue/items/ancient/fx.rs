@@ -5,8 +5,9 @@
 //! straight among the piece's parts. A sound goes on the node it comes from;
 //! the world plays it there.
 
+use crate::catalogue::items::fx::FireCrackle;
 use crate::catalogue::items::fx::fire::{Blaze, Fire, as_smoke};
-use crate::catalogue::items::fx::{Emitter, FireCrackle};
+use crate::making::Emitter;
 use crate::pds::{
     EmitterShape, Fp, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig, SovereignPuffConfig,
     SovereignTextureConfig,

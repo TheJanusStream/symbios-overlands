@@ -17,10 +17,10 @@
 
 use std::f32::consts::{PI, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit_at};
 use crate::catalogue::items::util::{
     blob_ellipsoid, blob_group, id_quat, lathe, nest, prim, sphere, tile, tiles_per_metre,
 };
+use crate::making::light::{Lamp, lit_at};
 use crate::pds::{
     Fp, Fp3, Fp4, Fp64, Generator, SovereignBarkConfig, SovereignCactusSkinConfig,
     SovereignChitinConfig, SovereignLavaConfig, SovereignMaterialSettings, SovereignTextureConfig,

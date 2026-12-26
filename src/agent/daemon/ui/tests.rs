@@ -1069,12 +1069,13 @@ fn the_desktop_is_never_handed_a_copy_or_a_link() {
 fn records_say_what_changed_and_what_was_only_written() {
     use bevy::prelude::DetectChangesMut as _;
 
-    use crate::pds::{AvatarRecord, RoomRecord};
     use crate::state::{LiveAvatarRecord, LiveRoomRecord};
     let did = "did:plc:recordsforthechecks22222";
     let mut world = bevy::prelude::World::new();
-    world.insert_resource(LiveRoomRecord(RoomRecord::default_for_did(did)));
-    world.insert_resource(LiveAvatarRecord(AvatarRecord::default_for_did(did)));
+    world.insert_resource(LiveRoomRecord(crate::seeded_defaults::build_room_for_did(
+        did,
+    )));
+    world.insert_resource(LiveAvatarRecord(crate::vehicles::avatar_for_did(did)));
     let before = super::Records::read(&world);
 
     world.increment_change_tick();

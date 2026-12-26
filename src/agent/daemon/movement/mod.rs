@@ -1668,7 +1668,7 @@ mod tests {
 
     /// A person on foot.
     fn person() -> crate::pds::avatar::AvatarRecord {
-        let mut person = crate::pds::avatar::AvatarRecord::default_for_did("did:plc:agentperson");
+        let mut person = crate::vehicles::avatar_for_did("did:plc:agentperson");
         person.locomotion = LocomotionConfig::Humanoid(Box::default());
         person
     }
@@ -2188,8 +2188,7 @@ mod tests {
     /// The airship stand-in's record - wearing the default airplane
     /// instead, when `airplane`.
     fn stand_in(airplane: bool) -> crate::pds::avatar::AvatarRecord {
-        let mut record =
-            crate::pds::avatar::AvatarRecord::default_for_did("did:plc:agentofflineair222222222");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:agentofflineair222222222");
         if airplane {
             record.locomotion = LocomotionConfig::Airplane(Box::default());
         }
@@ -2232,7 +2231,7 @@ mod tests {
     fn on_foot_bodies() -> Vec<(&'static str, crate::pds::avatar::AvatarRecord, f32)> {
         use crate::pds::avatar::locomotion::beast_record;
         use symbios_avatar::plan::Family;
-        let mut person = crate::pds::avatar::AvatarRecord::default_for_did("did:plc:agentface");
+        let mut person = crate::vehicles::avatar_for_did("did:plc:agentface");
         person.locomotion = LocomotionConfig::Humanoid(Box::default());
         let mut tabby = beast_record(Family::Cat);
         let mut locomotion: LocomotionConfig = serde_json::from_value(serde_json::json!({
@@ -2607,15 +2606,13 @@ mod tests {
     /// The cars #1541 was found on: the default car, and the seeded wagon
     /// and armoured car, which swing round at about its pace.
     fn swinging_cars() -> Vec<(&'static str, crate::pds::avatar::AvatarRecord)> {
-        use crate::seeded_defaults::{AvatarPins, CraftType, SkiffType};
-        let mut default = crate::pds::avatar::AvatarRecord::default_for_did("did:plc:agentwalkcar");
+        use crate::seeded::{AvatarPins, CraftType, SkiffType};
+        let mut default = crate::vehicles::avatar_for_did("did:plc:agentwalkcar");
         default.locomotion = LocomotionConfig::Car(Box::default());
         let seeded = |skiff| {
             let mut pins = AvatarPins::default();
             pins.lock_craft(Some(CraftType::Skiff(skiff)));
-            crate::pds::avatar::AvatarRecord::default_for_seed(
-                pins.find_seed(0).expect("the skiff is reachable"),
-            )
+            crate::vehicles::avatar_for_seed(pins.find_seed(0).expect("the skiff is reachable"))
         };
         vec![
             ("the default car", default),
@@ -2661,8 +2658,7 @@ mod tests {
                 matches!(locomotion, LocomotionConfig::Car(_)),
                 "a car after the sanitiser, as when it was built"
             );
-            let mut record =
-                crate::pds::avatar::AvatarRecord::default_for_did("did:plc:agentkairoscar");
+            let mut record = crate::vehicles::avatar_for_did("did:plc:agentkairoscar");
             record.locomotion = locomotion;
             record
         };
@@ -2930,7 +2926,7 @@ mod tests {
     #[test]
     fn a_drive_reads_a_cars_jump_by_its_wheels() {
         const LIP_Z: f32 = -30.0;
-        let mut record = crate::pds::avatar::AvatarRecord::default_for_did("did:plc:agentdrive");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:agentdrive");
         record.locomotion = LocomotionConfig::Car(Box::default());
         let half_width = match &record.locomotion {
             LocomotionConfig::Car(p) => p.chassis_half_extents.0[0],

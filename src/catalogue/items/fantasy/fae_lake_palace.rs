@@ -11,14 +11,14 @@
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, boss, cushion, cut_round, drum, firm, footing, hoop, limb, nest, plus, quat_mul,
     quat_x, quat_y, round, slab, tipped, upright, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp4, Generator};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::building::Hat;
 use super::coats::{Coat, glass};
@@ -51,7 +51,7 @@ impl CatalogueEntry for FaeLakePalace {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Fantasy]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::FANTASY_BAND
     }
     fn site(&self) -> crate::catalogue::SitePreference {

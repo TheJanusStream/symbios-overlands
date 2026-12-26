@@ -11,7 +11,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Generator, SovereignMaterialSettings};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{Coat, Glass, LAMPLIGHT, dusk};
 use super::joinery::cutout;
@@ -37,7 +37,7 @@ impl CatalogueEntry for PolyTunnel {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Solarpunk]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::SOLAR_POOR
     }
     fn footprint(&self) -> Footprint {

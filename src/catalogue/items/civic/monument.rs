@@ -28,14 +28,14 @@
 //!    what the portrait reads as being fixed *to*.
 
 use crate::catalogue::items::fx::fire::{Blaze, Fire};
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     assemble, boss, carried, cushion, cut_round, disc, firm, footing, id_quat, limb, pfp_panel,
     quat_y, quat_z, slab, thrown, tipped, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{Coat, Dye};
 use super::craft::bud;

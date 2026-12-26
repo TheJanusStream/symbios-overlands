@@ -17,14 +17,14 @@ use super::super::lsystem::spawn_lsystem_entity;
 use super::super::material::{spawn_procedural_material, spawn_water_body, spawn_water_volume};
 use super::super::particles::{snapshot_from_record, spawn_particle_emitter_entity};
 use super::super::portal::{portal_opening, spawn_portal_entity};
-use super::super::prim::{
-    build_primitive_groups, collider_for_primitive, group_material, plan_faces, prim_parts,
-};
 use super::super::prim_cache::{CachedGroup, bound_capacity, get_and_touch, prim_mesh_key};
 use super::super::shape::spawn_shape_entity;
 use super::super::sign::spawn_sign_entity;
 use super::super::{
     PlacementUnit, PrimFaceGroup, PrimMarker, RoomEntity, apply_traits, reset_traits,
+};
+use crate::mesher::{
+    build_primitive_groups, collider_for_primitive, group_material, plan_faces, prim_parts,
 };
 
 use super::spawn_ctx::{SpawnCtx, budget_exceeded, transform_from_data};
@@ -242,8 +242,8 @@ fn spawn_node(
             // (`water::bodies::RoomWater`).
             let bodies = terrain_water.then(|| {
                 let layer = Transform::from(&generator.transform);
-                let lowest = crate::water::bodies::sea_level(
-                    &crate::water::bodies::terrain_layers(ctx.record),
+                let lowest = crate::pds::room::water::sea_level(
+                    &crate::pds::room::water::terrain_layers(ctx.record),
                 );
                 if let Some(lowest) = lowest.filter(|&lowest| layer.translation.y > lowest) {
                     Some(

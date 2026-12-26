@@ -58,7 +58,7 @@ pub(in crate::catalogue::items) mod figures;
 pub(in crate::catalogue::items) mod icing;
 
 use crate::pds::{Fp, Fp3, SovereignMaterialSettings, SovereignTextureConfig};
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the season's own pieces: palaces and painted
 /// piers read as Modest to Rich. The poor end is the fishing hamlet

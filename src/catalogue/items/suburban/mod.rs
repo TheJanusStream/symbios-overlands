@@ -49,7 +49,7 @@ use crate::pds::{
     Fp, Fp3, Fp64, SovereignBrickConfig, SovereignMaterialSettings, SovereignPlankConfig,
     SovereignTextureConfig,
 };
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the established neighbourhood kit - tidy
 /// houses and lawns read as a Modest-to-Rich suburb. The poor end is the

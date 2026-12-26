@@ -13,7 +13,7 @@
 use crate::catalogue::items::util::{carried, firm, id_quat, pfp_panel, quat_x, quat_y, slab};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::emblems::{fallen, oil_lamp, open_book, owl};

@@ -10,11 +10,11 @@
 use std::collections::HashMap;
 use std::f32::consts::FRAC_PI_2;
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     boss, drum, firm, id_quat, limb, numbers, plus, prim, quat_mul, quat_y, quat_z, slab, tipped,
     tooth, worn,
 };
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp3, Generator, GeneratorKind};
 
 use super::coats::Coat;

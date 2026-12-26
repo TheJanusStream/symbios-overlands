@@ -9,14 +9,14 @@
 //! [`head`] is shared with the poor landmark, which is this slab after its
 //! fall. Every light on it is trim the ruin pass can darken.
 
-use crate::catalogue::items::fx::light::{Lamp, lit_at};
 use crate::catalogue::items::util::{
     attach, bind, footing_disc, glow, id_quat, nest, prim, prim_scaled, quat_mul, quat_x, quat_z,
     sphere, steady, torus, turning, with_cut,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit_at};
 use crate::pds::{Generator, GeneratorKind, SovereignMaterialSettings};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::cuts::{
     Ink, ball, hollow, hollow_ends, inks, leaves, mirror, plate, satin, seam, stand, thread,
@@ -43,7 +43,7 @@ impl CatalogueEntry for BlackMonolith {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AlienMonolithic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::MONOLITH_BAND
     }
     fn footprint(&self) -> Footprint {

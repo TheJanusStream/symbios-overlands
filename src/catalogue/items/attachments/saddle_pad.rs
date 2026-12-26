@@ -9,7 +9,8 @@ use std::f32::consts::FRAC_PI_2;
 use crate::catalogue::items::util::{
     id_quat, nest, prim, quat_x, solid, superellipsoid, tube, with_cut,
 };
-use crate::catalogue::{CatalogueEntry, Footprint, StructureRole, WearFit};
+use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::pds::avatar::WearFit;
 use crate::pds::{Fp, Fp3, Generator, GeneratorKind, SovereignMaterialSettings};
 
 use super::leather;
@@ -193,7 +194,7 @@ mod tests {
     fn the_cloth_lies_over_the_origin_and_not_under_it() {
         let tree = SaddlePad.build("");
         let cloth = &tree.children[0];
-        let mesh = crate::world_builder::build_primitive_mesh(&cloth.kind).mesh;
+        let mesh = crate::mesher::build_primitive_mesh(&cloth.kind).mesh;
         let positions = mesh
             .attribute(bevy::mesh::Mesh::ATTRIBUTE_POSITION)
             .and_then(|p| p.as_float3())

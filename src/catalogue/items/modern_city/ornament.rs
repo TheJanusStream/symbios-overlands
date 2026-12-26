@@ -4,11 +4,11 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     boss, carried, cone, cuboid_tapered, cylinder_tapered, disc, drum, limb, prim, quat_x, quat_y,
     quat_z, slab, thrown, turning, vane, with_cut,
 };
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
 
 use super::coats::Coat;

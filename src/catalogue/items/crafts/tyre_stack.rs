@@ -78,7 +78,7 @@ pub fn tyre_stack() -> Generator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::measure;
+    use crate::measure;
 
     /// The stacks stand on the ground, HIGH tyres tall.
     #[test]

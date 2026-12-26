@@ -36,8 +36,9 @@
 use avian3d::prelude::{AngularVelocity, LinearVelocity};
 use bevy::prelude::*;
 
+use crate::pds::avatar::gait::{boat_list, skiff_bank_clamp, skiff_bank_sign};
 use crate::pds::{AvatarRecord, LocomotionConfig};
-use crate::seeded_defaults::AvatarGait;
+use crate::seeded::AvatarGait;
 use crate::state::{LiveAvatarRecord, LocalPlayer, RemotePeer};
 use crate::world_builder::AvatarVisualRoot;
 
@@ -67,26 +68,6 @@ mod veh {
     /// Boat swell frequency floor (Hz) so a low-`idle_sway_frequency` seed
     /// still visibly rocks.
     pub const BOAT_SWELL_HZ: f32 = 0.35;
-    /// Boat list as a fraction of `head_turn_variance_degrees` - the
-    /// boat profile's reading of the record's angular field (#1381).
-    ///
-    /// # Why 0.24, and why this field at all
-    ///
-    /// `advance_boat` took heave AND list from the one
-    /// `idle_sway_amplitude`, so a scow that follows the surface (heave
-    /// x1.1) while barely listing (x0.4) could not be written through the
-    /// record as the profile read it. The angular field was already
-    /// overloaded - the humanoid's head turn AND the airship's nose wander
-    /// (x`AIRSHIP_YAW`) - and the Idle-motion section's own comment already
-    /// claimed the vehicles reused it as their list, which was false. Since
-    /// #1381 it is true: the field is each profile's angular RANGE, which
-    /// costs no lexicon change and reaches every peer.
-    ///
-    /// The fraction is what keeps an OLD record looking like itself. A boat
-    /// published before the port carries 5-20 degrees there, from the
-    /// craft-blind seeded derivation, and 0.24 of that is 1.2-4.8 degrees
-    /// of list against the 1.0-5.0 she has today.
-    pub(crate) use crate::pds::avatar::gait::BOAT_LIST_FRACTION;
     /// Airship nose-wander yaw as a fraction of `head_turn_variance_degrees`.
     pub const AIRSHIP_YAW: f32 = 0.4;
     /// Airship drift frequency (Hz) at the seeded-nominal sway frequency -
@@ -110,91 +91,6 @@ mod veh {
     /// UNCHANGED by #1381, deliberately: below her clamp the validated
     /// roadster's lean is hers to the bit.
     pub const SKIFF_BANK_GAIN: f32 = 0.06;
-    /// Below this mass (kg) a skiff leans INTO her corner, and above
-    /// [`BANK_ROLLS_OUT_ABOVE_KG`] she rolls OUT of it, blending smoothly
-    /// between (#1381). See [`super::skiff_bank_sign`].
-    ///
-    /// # Where the two numbers come from
-    ///
-    /// The measured GAP between the roadster's mass band and the wagon's,
-    /// over seeds 0..4000 at the ported feels
-    /// (`default_visuals::tests::audit_the_skiff_mass_bands`):
-    ///
-    /// ```text
-    /// Cyclecar      480.0 -  622.1      Roadster    779.0 - 1042.1
-    /// Rover         480.0 -  599.4    < the gap: 82.5 kg >
-    /// Dune buggy    489.2 -  627.3      Wagon      1124.6 - 1500.0
-    ///                                   Armoured   1205.9 - 1500.0
-    /// ```
-    ///
-    /// Centred in that gap with about 18 kg of margin at each end, so no
-    /// seeded craft of any type falls INSIDE the blend - a craft in the
-    /// middle would have her lean partly cancelled -  and so a later change
-    /// to a band has room before it flips a whole type.
-    /// `no_seeded_skiff_sits_inside_the_bank_blend` is the guard, and the
-    /// audit above is what to re-run after any `mass_factor` moves.
-    pub const BANK_LEANS_IN_BELOW_KG: f32 = 1_060.0;
-    /// The other end of that blend.
-    pub const BANK_ROLLS_OUT_ABOVE_KG: f32 = 1_105.0;
-}
-
-/// The two ends of [`skiff_bank_sign`]'s blend, in kg - reachable from the
-/// seeded derivation's own guards, which is where the claim that no craft
-/// sits inside the blend lives (`default_visuals::tests`). The law itself
-/// only ever reads them through [`skiff_bank_sign`].
-#[cfg(test)]
-pub(crate) use veh::{BANK_LEANS_IN_BELOW_KG, BANK_ROLLS_OUT_ABOVE_KG};
-
-/// The boat profile's list amplitude in radians, read off the record's
-/// angular field (#1381).
-///
-/// The one place that field's boat meaning is stated, so the seeded
-/// derivation and the profile cannot drift: `default_visuals::seeded_gait`
-/// writes through exactly this.
-pub(crate) fn boat_list(angular_degrees: f32) -> f32 {
-    (angular_degrees * veh::BOAT_LIST_FRACTION).to_radians()
-}
-
-/// The skiff profile's bank clamp in radians, read off the record's angular
-/// field (#1381) - the twin of [`boat_list`].
-///
-/// A record whose angular field is 0 would pin the craft flat, which is a
-/// legal authored answer ("do not lean") and is left alone.
-pub(crate) fn skiff_bank_clamp(angular_degrees: f32) -> f32 {
-    angular_degrees.to_radians()
-}
-
-/// Which way a skiff leans, from the one thing about her a peer receives:
-/// her mass (#1381). `+1` leans INTO the corner, `-1` rolls OUT of it, and
-/// the blend between is smooth so nothing snaps at a boundary.
-///
-/// # Why mass, of all things
-///
-/// A low sports car leaning into a bend is right and a tall armoured box
-/// doing it is not, so the direction has to be per type - but a vehicle's
-/// published record is a generator tree, a locomotion config and a gait
-/// section, with no craft type, no propulsion and no seed in it. The
-/// collider box cannot carry it either: measured, the armoured car's box is
-/// SHALLOWER than the roadster's (it is the bodywork the builder draws), so
-/// a roll law reading the box would lean the tall one hardest. Mass is what
-/// is left, and it happens to separate the fleet cleanly - the two craft
-/// that should roll out are the two heaviest.
-///
-/// The ends of the blend sit in the measured GAP between the roadster's mass
-/// band and the wagon's, over seeds 0..4000 at the ported feels. Its price,
-/// and it is a real one: an owner who drags a skiff's mass across the blend
-/// in the Locomotion tab flips her lean, and a heavy skiff published before
-/// #1381 flips on sight. The alternative was a signed bank field in
-/// `GaitParams`, which is a lexicon change, a scaled int, a sanitiser range,
-/// a three-direction wire test and an editor slice.
-pub(crate) fn skiff_bank_sign(mass: f32) -> f32 {
-    let lo = veh::BANK_LEANS_IN_BELOW_KG;
-    let hi = veh::BANK_ROLLS_OUT_ABOVE_KG;
-    let t = ((mass - lo) / (hi - lo)).clamp(0.0, 1.0);
-    // Smoothstep, so the derivative is zero at both ends: a mass dragged
-    // through the band crosses without a visible kink at either edge.
-    let s = t * t * (3.0 - 2.0 * t);
-    1.0 - 2.0 * s
 }
 
 /// The skiff profile's banking lean in radians, for a yaw rate (rad/s,
@@ -259,7 +155,7 @@ pub struct GaitAnimation {
     /// cadence reaches the seeded/authored `step_cadence` at exactly this
     /// speed (#877); `None` (vehicle presets, missing record) falls back
     /// to the seeded cadence mapping,
-    /// [`crate::pds::avatar::default_visuals::seeded_travel_speed`].
+    /// [`crate::vehicles::seeded_travel_speed`].
     walk_speed_hint: Option<f32>,
     /// Which per-family profile [`Self::advance`] drives.
     mode: GaitMode,
@@ -336,7 +232,7 @@ impl GaitAnimation {
     pub(super) fn for_did(did: &str, mode: GaitMode) -> Self {
         let gait = AvatarGait::for_did(did);
         // Cheap stable per-DID phase offset in [0, τ).
-        let hash = crate::seeded_defaults::hash::fnv1a_64(did);
+        let hash = crate::seeded::hash::fnv1a_64(did);
         let salt = (hash >> 32) as f32 / u32::MAX as f32 * std::f32::consts::TAU;
         Self {
             gait,
@@ -725,9 +621,7 @@ impl GaitAnimation {
         // the pre-#877 behavior.
         let nominal_speed = self
             .walk_speed_hint
-            .unwrap_or_else(|| {
-                crate::pds::avatar::default_visuals::seeded_travel_speed(g.step_cadence)
-            })
+            .unwrap_or_else(|| crate::vehicles::seeded_travel_speed(g.step_cadence))
             .max(0.1);
         let step_rate = g.step_cadence * (speed / nominal_speed).clamp(0.0, 1.6);
         self.phase = (self.phase + step_rate * dt).fract();
@@ -820,6 +714,7 @@ impl GaitAnimation {
 mod tests {
     use super::*;
     use crate::pds::avatar::LocomotionPreset as _;
+    use crate::pds::avatar::gait::{BANK_LEANS_IN_BELOW_KG, BANK_ROLLS_OUT_ABOVE_KG};
 
     fn anim() -> GaitAnimation {
         GaitAnimation::for_did("did:plc:gait-test", GaitMode::Humanoid)
@@ -944,7 +839,7 @@ mod tests {
     /// record that says nothing leans nothing.
     #[test]
     fn the_lean_is_read_off_the_record() {
-        let mut record = crate::pds::avatar::AvatarRecord::default_for_did("did:plc:gait-test");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:gait-test");
         let heli = crate::pds::HelicopterParams::default();
         let top = heli.cyclic_force.0 / (heli.mass.0 * heli.linear_damping.0);
         record.locomotion = LocomotionConfig::Helicopter(Box::new(heli));
@@ -993,7 +888,7 @@ mod tests {
         let mut max_bounce: f32 = 0.0;
         let mut last = (Vec3::ZERO, 0.0, 0.0);
         // Walk at the nominal speed for a while; sample the peak bounce.
-        let speed = crate::pds::avatar::default_visuals::seeded_travel_speed(a.gait.step_cadence);
+        let speed = crate::vehicles::seeded_travel_speed(a.gait.step_cadence);
         for i in 0..600 {
             last = a.advance(1.0 / 60.0, i as f32 / 60.0, speed, 0.0);
             max_bounce = max_bounce.max(last.0.y);
@@ -1110,7 +1005,7 @@ mod tests {
     /// idle time with the record's sway frequency pinned to `freq` -
     /// skiff/boat read the vertical offset, airship its wander yaw.
     fn idle_sign_changes(mode: GaitMode, freq: f32) -> usize {
-        let mut record = AvatarRecord::default_for_did("did:plc:freq-test");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:freq-test");
         let gait = record.gait.as_mut().expect("seeded default carries gait");
         gait.idle_sway_frequency = crate::pds::Fp(freq);
         // The amplitude is pinned so this counts what it says it counts.
@@ -1202,8 +1097,8 @@ mod tests {
     /// between the two is smooth, monotone and saturated at both ends.
     #[test]
     fn a_light_skiff_leans_in_a_heavy_one_rolls_out_and_the_change_is_smooth() {
-        let lo = veh::BANK_LEANS_IN_BELOW_KG;
-        let hi = veh::BANK_ROLLS_OUT_ABOVE_KG;
+        let lo = BANK_LEANS_IN_BELOW_KG;
+        let hi = BANK_ROLLS_OUT_ABOVE_KG;
         // Saturated outside, and exactly +-1 so a craft clear of the blend
         // gets her whole lean rather than a fraction of it.
         assert_eq!(skiff_bank_sign(0.0), 1.0);
@@ -1246,23 +1141,23 @@ mod tests {
             "a skiff leans in until a record says otherwise"
         );
 
-        let mut record = AvatarRecord::default_for_did("did:plc:bank-sign");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:bank-sign");
         let at = |kg: f32| crate::pds::CarParams {
             mass: crate::pds::Fp(kg),
             ..Default::default()
         };
-        record.locomotion = at(veh::BANK_ROLLS_OUT_ABOVE_KG + 100.0).into_config();
+        record.locomotion = at(BANK_ROLLS_OUT_ABOVE_KG + 100.0).into_config();
         a.refresh_from_record(&record);
         assert_eq!(a.bank_sign, -1.0, "a heavy skiff rolls out");
 
-        record.locomotion = at(veh::BANK_LEANS_IN_BELOW_KG - 100.0).into_config();
+        record.locomotion = at(BANK_LEANS_IN_BELOW_KG - 100.0).into_config();
         a.refresh_from_record(&record);
         assert_eq!(a.bank_sign, 1.0, "...and a light one leans back in");
     }
 
     #[test]
     fn record_gait_overrides_seeded_amplitudes() {
-        let mut record = AvatarRecord::default_for_did("did:plc:someone-else");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:someone-else");
         // The seeded chassis family (and thus locomotion) varies with the
         // DID - pin the humanoid preset so the cadence-hint assertion
         // doesn't depend on the dice.
@@ -1281,7 +1176,7 @@ mod tests {
 
     #[test]
     fn recordless_refresh_keeps_seeded_amplitudes() {
-        let mut record = AvatarRecord::default_for_did("did:plc:someone-else");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:someone-else");
         record.gait = None;
         let mut a = anim();
         let seeded = a.gait;
@@ -1292,7 +1187,7 @@ mod tests {
 
     #[test]
     fn zero_intensity_stills_the_avatar_completely() {
-        let mut record = AvatarRecord::default_for_did("did:plc:still");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:still");
         record.gait.as_mut().unwrap().idle_intensity = crate::pds::Fp(0.0);
         let mut a = anim();
         a.refresh_from_record(&record);
@@ -1310,7 +1205,7 @@ mod tests {
         // old formula capped footfalls at 1.6× cadence while the avatar
         // covered 2.5× the ground - reading as a slide. The hint re-bases
         // the ratio on the tuned speed, so full speed = authored cadence.
-        let mut record = AvatarRecord::default_for_did("did:plc:sprinter");
+        let mut record = crate::vehicles::avatar_for_did("did:plc:sprinter");
         let p = crate::pds::HumanoidParams {
             walk_speed: crate::pds::Fp(10.0),
             ..Default::default()

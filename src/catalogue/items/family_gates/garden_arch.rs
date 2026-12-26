@@ -10,7 +10,6 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::solarpunk::coats::Coat;
 use crate::catalogue::items::solarpunk::plants::{Garden, Plant, outward};
 use crate::catalogue::items::suburban::{BRICK_TAN, PORCH_WARM, WOOD_WHITE, brick, wood};
@@ -19,6 +18,7 @@ use crate::catalogue::items::util::{
     quat_y, quat_z, slab, strut, thrown, tipped, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp3, Generator, GeneratorKind, SovereignMaterialSettings};
 
 pub struct GardenArchGateway;

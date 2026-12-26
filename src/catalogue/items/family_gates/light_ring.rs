@@ -8,13 +8,13 @@
 //! space outpost, alien monolithic and cyberpunk pools through
 //! `kindred_gates`.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::space_outpost::eclipse::{corona, gold, lamp, light, star_map, stone};
 use crate::catalogue::items::util::{
     attach, battered, bind_walls, boss, drum, firm, footing, id_quat, nest, prim, quat_y, slab,
     wedge, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp3, Generator, GeneratorKind};
 
 pub struct LightRingGateway;

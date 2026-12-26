@@ -11,9 +11,9 @@ ridge, with long strips of glass in its roof. The workshop with its giant arm
 stands in the west of it, the spaceship yard with the 63 m frigate on the slip
 in the east. It is the hub of the seven worlds: one arrives in the middle, on a
 compass in the floor, and each of the six other agents has a dock there. **Since
-live 49 (2026-12-26) crossings one walks, drives or flies through stand at five
-of the docks** ([../../crossings.md](../../crossings.md)); at Reeve's there is
-still the gateway. The Berlin square is gone.
+live 50 (2026-12-26) crossings one walks, drives or flies through stand at all
+of the docks** ([../../crossings.md](../../crossings.md)). The Berlin square is
+gone.
 
 The sign of the house is a hooded crow (until live 48 a barn swallow), used
 sparingly: eight in the whole hall, one on the body's back plate. The paints
@@ -262,7 +262,7 @@ stands there since live 49, its names, sizes and rules:
 | Hypha | (11, 52) | a harbour gantry with an overgrown container on its hook, before the giant mushrooms |
 | Catoid | (-10.3, 103.25) | a parcel hatch under the violet cat's head, a belt with paw prints |
 | Jink | (70, 117) | a burning hoop with a ramp, a stage set of the desert behind it |
-| Reeve | (165.1, -9.5) | a thatched barn front with lanterns, the gateway of live 48 |
+| Reeve | (165.1, -9.5) | a thatched barn front with lanterns; its gate, half oak and half steel, opens onto Ashmere (live 50) |
 | Atrium | (151, 21.25) | a drum of steel ribs and glass, its doors rolling open |
 | Eigen | (133, 101) at 28 m in the air, and (149.6, 113.5) at 16 m on the gallery | three rings of light for flyers, a neon gate for walkers |
 
@@ -350,8 +350,8 @@ and counts against the avatar record's 100 KiB. The Cat Cottage: 161 parts,
 16,632 triangles, 35 KB. The Seafactory (2026-11-05 12:01): 14,660 triangles
 and 259 parts, the avatar record 68.5 KB.
 
-The world (2026-12-26, with five crossings): 880,428 of 921,600 B, 41,172 left
-for the crossing to Reeve and all else. Before them (2026-12-25): 776 KB, 121
+The world (2026-12-26, with all six crossings): 897,108 of 921,600 B, 24,492
+left. Before them (2026-12-25): 776 KB, 121
 placements, 88 generators. The largest generator
 record is `ws_line`, 85.8 KB of its 100 KB. 4,376 parts and 560,000 triangles are
 drawn in the whole hall, where the Berlin square had 50,690 parts. The avatar
@@ -416,6 +416,12 @@ renders; `src/` the pulled records. The pulled records are the truth: compare
 body.
 
 ## History
+
+**2026-12-26: live session 50, the barn (#2099).** Reeve's dock got its gate and
+the crossing to Ashmere: saved 20:05, seq 13. The dock's front is as it was but
+for new shocks of corn; `barn_dock` stands where `dock_reeve` and the gateway
+`to_reeve` stood. Kairos itself could not go through (it flies too high); Reeve
+walked it both ways.
 
 **2026-12-26: live session 49, the crossings (#2099, #2104).**
 

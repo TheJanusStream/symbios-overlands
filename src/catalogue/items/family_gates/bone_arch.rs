@@ -10,7 +10,6 @@
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::gothic_horror::coats::Coat;
 use crate::catalogue::items::gothic_horror::tracery::Tracery;
 use crate::catalogue::items::util::{
@@ -19,6 +18,7 @@ use crate::catalogue::items::util::{
     textured, thrown, tipped, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{
     Fp, Fp3, Fp64, Generator, GeneratorKind, SovereignCobblestoneConfig, SovereignMaterialSettings,
     SovereignStuccoConfig, SovereignTextureConfig,

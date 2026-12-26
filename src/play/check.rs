@@ -50,6 +50,7 @@ use bevy::math::{Affine3A, Vec3};
 use bevy::prelude::Transform;
 
 use crate::pds::limits::{MAX_COLLECTIBLES_PER_WORLD, MAX_COURSES_PER_WORLD, MAX_GATE_ORDER};
+use crate::pds::play::holds_area;
 use crate::pds::{
     CollectibleParams, CollectibleToken, Generator, GeneratorKind, Placement, RoomRecord, Rule,
     RuleAction, RuleTrigger, RulesParams, ZoneLook, ZoneParams, ZoneRole, ZoneShape, ZoneVehicles,
@@ -262,7 +263,7 @@ fn walk_placed<'a>(
     parent: Affine3A,
     path: &mut Vec<usize>,
 ) {
-    if !super::roster::spawns(&node.kind, path.is_empty()) {
+    if !crate::pds::generator::spawns(&node.kind, path.is_empty()) {
         return;
     }
     let world = parent * Transform::from(&node.transform).compute_affine();
@@ -1079,16 +1080,6 @@ fn area_ignores(zones: &[&ZoneParams]) -> Option<String> {
     (!set.is_empty()).then(|| named_list(&set))
 }
 
-/// Whether `node`'s tree holds a zone of the role Area (#2019): what a
-/// rule's area name must name. Such a tree is keyed an item of its own by
-/// each drop and `place` (#2021,
-/// `crate::catalogue::items::play::keeps_its_own_item`), so a rule names
-/// each plate apart.
-pub fn holds_area(node: &Generator) -> bool {
-    matches!(&node.kind, GeneratorKind::Zone(zone) if zone.is_area())
-        || node.children.iter().any(holds_area)
-}
-
 /// The area zones of `node`'s tree.
 fn area_zones(node: &Generator) -> Vec<&ZoneParams> {
     fn walk<'a>(node: &'a Generator, out: &mut Vec<&'a ZoneParams>) {
@@ -1868,15 +1859,6 @@ pub fn unfindable_tokens(
     never
 }
 
-/// Whether `generator`'s tree holds a course gate: a zone of the role Gate
-/// at its root or anywhere under it (#1991). Such a tree is never shared
-/// between placements by a drop or by the agent's `place`, because a gate's
-/// order is its generator's (see [`renumber_gates`]).
-pub fn holds_a_course_gate(generator: &Generator) -> bool {
-    matches!(&generator.kind, GeneratorKind::Zone(zone) if zone.role == ZoneRole::Gate)
-        || generator.children.iter().any(holds_a_course_gate)
-}
-
 /// Number the gates of `course` 1, 2, 3 and on in their current order,
 /// closing the gaps and giving each repeat a place of its own: the zone
 /// panel's renumber helper. Whether anything changed.
@@ -1892,7 +1874,7 @@ pub fn holds_a_course_gate(generator: &Generator) -> bool {
 /// Two placements of ONE gate generator are one gate at one order, so this
 /// cannot set them apart: that is why a drop of a gate piece and the
 /// agent's `place` of one each copy in a generator of its own
-/// ([`holds_a_course_gate`], #1991).
+/// ([`holds_a_course_gate`](crate::pds::play::holds_a_course_gate), #1991).
 pub fn renumber_gates(record: &mut RoomRecord, course: &str) -> bool {
     if course.is_empty() {
         return false;

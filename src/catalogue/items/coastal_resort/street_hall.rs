@@ -4,7 +4,7 @@
 //! under small domes.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_season::{ROUND, SOLID_BUT_ROOFS, materials, season_rules};
 

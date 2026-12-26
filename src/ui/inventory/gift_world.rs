@@ -57,7 +57,7 @@ impl Default for GiftWorldFetch {
     fn default() -> Self {
         Self(Arc::new(|did, head| {
             Box::pin(async move {
-                let client = crate::config::http::default_client();
+                let client = crate::basis::http::default_client();
                 crate::pds::inventory::world::fetch_parts(&client, &did, &head).await
             })
         }))
@@ -213,8 +213,8 @@ pub(crate) fn spawn_gift_world_task(
         .len()
         .div_ceil(crate::pds::inventory::world::PART_FETCH_CONCURRENCY)
         .max(1);
-    let deadline_secs = crate::config::http::PUBLISH_TASK_DEADLINE.as_secs_f64()
-        + crate::config::http::REQUEST_TIMEOUT.as_secs_f64() * windows as f64;
+    let deadline_secs = crate::basis::http::PUBLISH_TASK_DEADLINE.as_secs_f64()
+        + crate::basis::http::REQUEST_TIMEOUT.as_secs_f64() * windows as f64;
     let head = offer.head.clone();
     let parts = (fetch.0)(offer.giver_did.to_owned(), head.clone());
     let task = bevy::tasks::IoTaskPool::get().spawn(async move {
@@ -268,7 +268,7 @@ pub fn poll_gift_world_tasks(
                     || answer_due(task.offer_arrived_epoch) =>
                 {
                     Err(GiftWorldFailure::NotFetched(
-                        crate::config::http::timed_out_after(
+                        crate::basis::http::timed_out_after(
                             "Fetching the world",
                             std::time::Duration::from_secs_f64((now - task.spawned_at).max(0.0)),
                         ),
@@ -892,7 +892,7 @@ pub(crate) mod tests {
     fn a_full_stash_at_landing_answers_unavailable() {
         let (item, parts) = given_world(53);
         let mut full = InventoryRecord::default();
-        for n in 0..crate::config::state::MAX_INVENTORY_ITEMS {
+        for n in 0..crate::basis::bounds::MAX_INVENTORY_ITEMS {
             full.put_item(
                 format!("item {n}"),
                 crate::pds::Generator::default_cuboid(),

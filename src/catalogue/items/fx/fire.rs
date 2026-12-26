@@ -32,8 +32,8 @@
 //! everything else follows. It stands with its foot in the fuel: give it the
 //! top of the coals, and the flames begin a little under it.
 
-use super::Emitter;
-use super::light::Lamp;
+use crate::making::Emitter;
+use crate::making::light::Lamp;
 use crate::pds::{
     AnimationFrameMode, EmitterShape, FireBookName, FireLook, Fp, Fp2, Fp3, Generator,
     GeneratorKind, LightSource, ParticleBlendMode, SovereignAudioConfig, SovereignFlameConfig,

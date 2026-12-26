@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use super::{MAX_REACH_M, StreetFit, StreetKind, StreetSpec};
 use crate::pds::GeneratorKind;
 use crate::pds::sanitize::limits::MAX_SHAPE_SOURCE_BYTES;
-use crate::terrain::FOUNDATION_SINK_M;
+use crate::seeded::sink::FOUNDATION_SINK_M;
 
 /// How far above its walls a street building's crown may stand (m): a
 /// cornice, a parapet, a roof, a rooftop's plant.
@@ -381,14 +381,13 @@ pub(crate) fn whole(
         None => built,
     };
     let mut problems = Vec::new();
-    #[cfg(unix)]
     problems.extend(
-        crate::agent::coplanar_overlap_lines(&built)
+        crate::faults::overlap::coplanar_overlap_lines(&built)
             .into_iter()
             .map(|pair| format!("faces drawn in one place: {pair}")),
     );
     problems.extend(
-        crate::render_tool::free_parts(&built)
+        crate::faults::loose::free_parts(&built)
             .into_iter()
             .map(|(_, part)| format!("floats free: {part}")),
     );

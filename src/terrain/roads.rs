@@ -18,7 +18,7 @@ use bevy::prelude::*;
 use bevy::tasks::Task;
 use bevy_symbios_ground::HeightMap;
 
-use crate::seeded_defaults::{SceneCharacter, ThemeArchetype};
+use crate::seeded::{SceneCharacter, ThemeArchetype};
 use crate::state::{CurrentRoomDid, LiveRoomRecord};
 use crate::weathered::{WeatheredMaterial, weathered};
 
@@ -651,7 +651,7 @@ mod tests {
 
     /// [`record_with_network`] with `road` as the network.
     fn record_with_road(road: RoadConfig, water_y: f32) -> RoomRecord {
-        let mut record = RoomRecord::default_for_seed(0, "did:test:1552");
+        let mut record = crate::seeded_defaults::build_room(0, "did:test:1552");
         let terrain = record
             .generators
             .values_mut()
@@ -852,7 +852,7 @@ mod tests {
     fn a_roughened_deck_wears_the_grounds_reflectance() {
         use crate::pds::generator::RoadAppearance;
         use crate::pds::types::Fp;
-        use crate::seeded_defaults::ThemeArchetype;
+        use crate::seeded::ThemeArchetype;
 
         let deck = |appearance: &RoadAppearance| {
             let [deck, _, _] =

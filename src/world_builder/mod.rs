@@ -29,9 +29,9 @@
 //! * [`lsystem`] - L-system geometry + material caches and the spawn path.
 //! * [`shape`] - CGA shape-grammar geometry + material caches and the
 //!   per-terminal spawn path; the architectural sibling of [`lsystem`].
-//! * [`prim`] - Primitive-generator spawners (the sixteen parametric kinds,
+//! * [`crate::mesher`] - Primitive-generator meshes (the sixteen parametric kinds,
 //!   Cuboid through Superellipsoid / Spine / Lathe / BlobGroup - see
-//!   [`prim`]'s own module docs) and the parametric mesh/collider builders
+//!   its own module docs) and the parametric mesh/collider builders
 //!   shared by their spawn arm.
 //! * [`portal`] - portal cube spawning. The top-face profile picture is
 //!   delegated to [`image_cache::BlobImageCache`] via a `SignSource::DidPfp`
@@ -116,7 +116,6 @@ mod material;
 pub(crate) mod media_rebuild;
 pub mod particles;
 pub mod portal;
-mod prim;
 pub mod prim_cache;
 mod shape;
 mod sign;
@@ -126,7 +125,6 @@ mod surface_bake;
 mod textures_ahead;
 pub(crate) use surface_bake::PendingSurfaceBakes;
 pub(crate) use textures_ahead::TexturesAhead;
-mod tangents;
 pub mod voice_budget;
 pub(crate) mod words;
 
@@ -140,20 +138,12 @@ use bevy::math::Isometry3d;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
-pub(crate) use compile::pad::{AnchorGround, snapped_absolute_anchor};
+pub(crate) use compile::pad::{AnchorGround, detached_reach, snapped_absolute_anchor};
 pub use compile::pad::{snap_footing, snapped_ground_y};
 pub use lsystem::{LSystemMaterialCache, LSystemMeshCache};
 pub(crate) use material::rough_reflectance;
-#[cfg(test)]
-pub(crate) use prim::for_touch;
-#[cfg(test)]
-pub(crate) use prim::solid_parts;
-pub use prim::{
-    FaceTable, PrimMesh, build_primitive_mesh, enumerate_faces, primitive_outline, primitive_points,
-};
-pub(crate) use prim::{SpineStation, spine_stations};
-#[cfg(test)]
-pub(crate) use shape::TerminalSolid;
+#[cfg(all(test, unix))]
+pub(crate) use shape::spawned;
 pub use shape::{ShapeMaterialCache, ShapeMeshCache};
 
 /// Capacity (entries) of the shared procedural-[`TextureCache`].
@@ -405,7 +395,7 @@ pub struct PlacementFocus {
 /// A world rebuild the owner asked for and is waiting on (#1249 f270).
 ///
 /// Re-roll is the headline creative gesture of a seeded world and it was the
-/// app's worst feedback desert: `default_for_seed` runs the whole nine-deriver
+/// app's worst feedback desert: `build_room` runs the whole nine-deriver
 /// procedural pipeline synchronously inside the egui frame - a hard
 /// main-thread stall, worse on wasm, which is single-threaded - and the record
 /// swap then triggers a flat despawn and a sliced respawn of the entire room.
@@ -564,7 +554,7 @@ pub struct PlacementMarker(pub usize);
 /// at one allocation.
 #[derive(Component, Clone)]
 pub struct PrimFaceGroup {
-    pub faces: std::sync::Arc<FaceTable>,
+    pub faces: std::sync::Arc<crate::mesher::FaceTable>,
 }
 
 /// Tags every entity spawned from a node inside a named [`crate::pds::Generator`]
@@ -799,7 +789,7 @@ fn create_foliage_card(width: f32, height: f32) -> Mesh {
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
     mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
     mesh.insert_indices(indices);
-    tangents::generate(&mut mesh);
+    crate::mesher::tangents::generate(&mut mesh);
     mesh
 }
 
@@ -936,7 +926,7 @@ fn draw_placement_visualizers(
         } => {
             let mut pos = Vec3::from_array(transform.translation.0);
             // A seeded jetty, unsnapped, meets the shore (#1782).
-            let jetty = !*snap_to_terrain && generator_ref == compile::scatter::JETTY;
+            let jetty = !*snap_to_terrain && generator_ref == crate::seeded::names::JETTY;
             if (*snap_to_terrain || jetty)
                 && let Some(hm) = heightmap.as_deref()
             {
@@ -947,7 +937,7 @@ fn draw_placement_visualizers(
                 // placement is first walked off water and steep ground,
                 // so the sphere marks the building, not the spot its
                 // record names (#1399).
-                let layers = crate::water::bodies::terrain_layers(record);
+                let layers = crate::pds::room::water::terrain_layers(record);
                 let ground = heightmap.as_ref().map(|h| h.last_changed());
                 if water.0 != ground || water.1 != layers {
                     water.2 = crate::water::bodies::RoomWater::from_layers(&layers, Some(hm));
@@ -1111,7 +1101,7 @@ mod journey_ground_tests {
                 .run_system_cached(the_ground_has_come)
                 .expect("the condition runs")
         };
-        let record = crate::pds::RoomRecord::default_for_did("did:plc:bob");
+        let record = crate::seeded_defaults::build_room_for_did("did:plc:bob");
         let own = crate::terrain::terrain_source_key(&record);
         world.insert_resource(LiveRoomRecord(record));
         assert!(may(&mut world), "an edit waits for nothing");
@@ -1141,7 +1131,7 @@ mod journey_ground_tests {
         let mut clock = Time::<Real>::default();
         clock.advance_by(std::time::Duration::from_secs(1));
         world.insert_resource(clock);
-        world.insert_resource(LiveRoomRecord(crate::pds::RoomRecord::default_for_did(
+        world.insert_resource(LiveRoomRecord(crate::seeded_defaults::build_room_for_did(
             "did:plc:bob",
         )));
         world.insert_resource(TravelingTo {

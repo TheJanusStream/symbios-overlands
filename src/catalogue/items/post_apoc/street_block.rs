@@ -11,7 +11,7 @@
 //!   section; **the yard side** has stairs, washing and more of the quilt.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_patched::{ROUND, SOLID, materials, patched_rules};
 

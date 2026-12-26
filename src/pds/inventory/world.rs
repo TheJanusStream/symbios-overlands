@@ -470,9 +470,8 @@ pub fn slice_text(text: &str, budget: usize) -> Vec<String> {
 /// Two 64-bit FNV-1a passes over `text`, the second salted, as 32
 /// lowercase hex characters.
 fn content_key(text: &str) -> String {
-    let first = crate::seeded_defaults::fnv1a_64(text);
-    let second =
-        crate::seeded_defaults::fnv1a_64_continue(crate::seeded_defaults::fnv1a_64(KEY_SALT), text);
+    let first = crate::seeded::fnv1a_64(text);
+    let second = crate::seeded::fnv1a_64_continue(crate::seeded::fnv1a_64(KEY_SALT), text);
     format!("{first:016x}{second:016x}")
 }
 
@@ -891,7 +890,7 @@ async fn join_all<F: std::future::Future>(futures: Vec<F>) -> Vec<F::Output> {
 async fn join_window<F: std::future::Future>(futures: Vec<F>) -> Vec<F::Output> {
     #[cfg(not(target_arch = "wasm32"))]
     if tokio::runtime::Handle::try_current().is_err() {
-        return crate::config::http::block_on(join_all(futures));
+        return crate::basis::http::block_on(join_all(futures));
     }
     join_all(futures).await
 }
@@ -921,7 +920,7 @@ pub async fn probe_parts(
             window
                 .iter()
                 .map(|key| {
-                    crate::config::http::run_or(
+                    crate::basis::http::run_or(
                         crate::pds::xrpc::record_exists(
                             client,
                             pds,
@@ -929,7 +928,7 @@ pub async fn probe_parts(
                             INVENTORY_PART_COLLECTION,
                             key,
                         ),
-                        Err(crate::config::http::timed_out(
+                        Err(crate::basis::http::timed_out(
                             "Checking a part of a world in your inventory",
                         )),
                     )
@@ -1006,7 +1005,7 @@ pub async fn fetch_parts(
     // Whose data server: the owner's own for a load (#1839), the giver's
     // for a world given to this client (#1844) - `did` is the
     // relay-authenticated giver there, never a DID the offer names.
-    let pds = crate::config::http::run_or(crate::pds::xrpc::resolve_pds(client, did), None)
+    let pds = crate::basis::http::run_or(crate::pds::xrpc::resolve_pds(client, did), None)
         .await
         .ok_or_else(|| String::from("the data server holding it could not be found"))?;
     let budget = bytes
@@ -1032,9 +1031,9 @@ pub async fn fetch_parts(
                 .enumerate()
                 .map(|(i, key)| {
                     let index = first + i + 1;
-                    crate::config::http::run_or(
+                    crate::basis::http::run_or(
                         fetch_part(client, &pds, did, key, index),
-                        Err(crate::config::http::timed_out(&format!(
+                        Err(crate::basis::http::timed_out(&format!(
                             "Fetching part {index} of the world"
                         ))),
                     )
@@ -1081,7 +1080,7 @@ pub(crate) mod tests {
 
     /// A seeded world, as an owner's fresh one is.
     pub(crate) fn seeded_world(seed: u64) -> RoomRecord {
-        let mut world = RoomRecord::default_for_seed(seed, "did:plc:worlds");
+        let mut world = crate::seeded_defaults::build_room(seed, "did:plc:worlds");
         world.sanitize();
         world
     }

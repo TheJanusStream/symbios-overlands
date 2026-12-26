@@ -283,17 +283,19 @@ pub(super) fn look(
         None => behind,
     };
     camera.yaw = Some(yaw);
-    let rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(-cfg::ORBIT_PITCH);
+    let rotation =
+        Quat::from_rotation_y(yaw) * Quat::from_rotation_x(-crate::basis::view::ORBIT_PITCH);
     let focus = feet + Vec3::Y * half;
-    let whole = Transform::from_translation(focus + rotation * Vec3::Z * cfg::ORBIT_RADIUS)
-        .with_rotation(rotation);
+    let whole =
+        Transform::from_translation(focus + rotation * Vec3::Z * crate::basis::view::ORBIT_RADIUS)
+            .with_rotation(rotation);
     let open =
         crate::camera::clear_of_terrain(focus, whole.translation, &settings, &heightmap, None);
     let (head, rise) = head_and_rise(Some(&person), false);
     let sight = Sight {
         focus,
         back: whole.back(),
-        chosen: cfg::ORBIT_RADIUS,
+        chosen: crate::basis::view::ORBIT_RADIUS,
         open_air: open.distance(focus),
         head,
         rise,

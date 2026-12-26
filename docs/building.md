@@ -1018,7 +1018,7 @@ for i in $(seq 0 6); do
 done
 ```
 
-The index is into that family's own table in `src/pds/avatar/livery.rs` and
+The index is into that family's own table in `src/vehicles/livery.rs` and
 wraps, so a loop that runs past the end draws each scheme once rather than the
 last one twice. (A helicopter's list and an airplane's are the ones weighted
 by theme, #1614 and #1617 - each type its own, the trainer's since #1621, the
@@ -1662,7 +1662,7 @@ step of the world's undo history - `undo` takes it back - unsaved until
 ended arrives as a `world_loaded` or `world_load_failed` event, which `load
 --wait` waits for. `catalogue <words>` lists the Catalogue's `avatars` and
 `worlds` beside its things (`entries`), best first, by the search the
-Catalogue window has (#2081, `src/catalogue/finding.rs`): every word found at
+Catalogue window has (#2081, `src/listing/finding.rs`): every word found at
 the start of a word, names before descriptions; `wear`, `load` and `stash` take their slugs (`avatar_...`,
 `worlds_...`) as the Catalogue's Wear, Load into my world and Copy to
 inventory do - a catalogue world is built for the agent and loaded in the

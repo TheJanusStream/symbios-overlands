@@ -8,11 +8,11 @@
 //! highest ground under its base.
 
 use super::{CONCRETE, PAINT_WHITE, SIGNAL_RED, STEEL, concrete, lamp, paint, steel};
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     cone, cuboid_tapered, cylinder_tapered, id_quat, nest, prim, quat_x, solid, strut,
 };
 use crate::catalogue::{CatalogueEntry, Craft, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
 
 /// How tall the mast stands over its origin, its light's top (m).
@@ -192,7 +192,7 @@ pub fn mooring_mast() -> Generator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::measure;
+    use crate::measure;
 
     /// It stands HEIGHT tall on its base, its lattice inside its base's
     /// square, and its light glows only from dusk to dawn.

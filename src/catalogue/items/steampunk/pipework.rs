@@ -6,14 +6,14 @@
 use crate::catalogue::items::util::{block, firm, id_quat, quat_x, quat_y, round_x, slab, steady};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Generator, Spin};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fittings::{gauge, handwheel, pipe};
 use super::flora::{bracket, stand};
 use super::fx;
 use super::gears::{Run, Wheel, sideways};
-use super::wrought::Wrought;
+use crate::catalogue::items::steampunk::coats::Wrought;
 
 pub struct Pipework;
 
@@ -33,7 +33,7 @@ impl CatalogueEntry for Pipework {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Steampunk]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::STEAM_BAND
     }
     fn footprint(&self) -> Footprint {

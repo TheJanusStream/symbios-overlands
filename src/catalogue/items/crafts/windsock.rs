@@ -119,7 +119,7 @@ pub fn windsock() -> Generator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::measure;
+    use crate::measure;
 
     /// The sock reaches out its length from the pole's head, turned by the
     /// wind about the pole, and the pole stands its height.

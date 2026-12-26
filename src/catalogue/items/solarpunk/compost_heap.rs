@@ -12,7 +12,7 @@ use crate::pds::{
     Fp, Fp3, Fp64, Generator, SovereignForestFloorConfig, SovereignMaterialSettings,
     SovereignTextureConfig,
 };
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::plants::{Garden, Plant, outward};
@@ -35,7 +35,7 @@ impl CatalogueEntry for CompostHeap {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Solarpunk]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::SOLAR_POOR
     }
     fn footprint(&self) -> Footprint {

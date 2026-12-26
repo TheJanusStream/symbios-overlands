@@ -50,6 +50,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::pds::generator::spawns;
 use crate::pds::limits::{MAX_AREAS_PER_WORLD, MAX_COLLECTIBLES_PER_WORLD, MAX_COURSES_PER_WORLD};
 use crate::pds::{Generator, GeneratorKind, Placement, RoomRecord};
 
@@ -153,21 +154,6 @@ impl PlayRoster {
     /// How many areas run (#2020).
     pub fn area_count(&self) -> usize {
         self.areas
-    }
-}
-
-/// Whether the dispatch spawns an entity for a node of `kind` (`root`: at
-/// its placed tree's root), and so walks its children. The structural
-/// refusals of [`spawn_generator`](crate::world_builder::compile::spawn_generator)'s
-/// dispatch, mirrored: a terrain anywhere but at a root, water at a root,
-/// a road network, a game's rules (#2019), and a kind this build does not
-/// know.
-pub(crate) fn spawns(kind: &GeneratorKind, root: bool) -> bool {
-    match kind {
-        GeneratorKind::Terrain(_) => root,
-        GeneratorKind::Water { .. } => !root,
-        GeneratorKind::RoadNetwork(_) | GeneratorKind::Rules(_) | GeneratorKind::Unknown => false,
-        _ => true,
     }
 }
 

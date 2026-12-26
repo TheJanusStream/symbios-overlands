@@ -29,8 +29,8 @@ use rand_chacha::rand_core::{RngCore, SeedableRng};
 
 use super::crafts::{Ground, MARGIN, Siting};
 use crate::pds::{Fp, Fp2, Fp3, Fp4, Placement, SovereignField, TransformData};
-use crate::seeded_defaults::{BiomeArchetype, LandformArchetype, ThemeArchetype, range_f32};
-pub(crate) use crate::world_builder::compile::scatter::{ORCHARD, ORCHARD_CROWN as CROWN};
+use crate::seeded::names::{ORCHARD, ORCHARD_CROWN as CROWN};
+use crate::seeded::{BiomeArchetype, LandformArchetype, ThemeArchetype, range_f32};
 
 /// Sub-stream salt distinct from every sibling room deriver.
 const FIELDS_STREAM_SALT: u64 = 0x1791_F1E1_D5A1_7791;

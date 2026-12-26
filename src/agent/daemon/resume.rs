@@ -51,9 +51,9 @@ pub(super) fn begin_resume(world: &mut World) {
             let sink = Arc::new(SessionFileSink::new(session_file, session.clone()));
             let client = Arc::clone(&world.resource::<oauth::OauthClientRes>().0);
             IoTaskPool::get().spawn(async move {
-                crate::config::http::run_or(
+                crate::basis::http::run_or(
                     resume(client, session, sink, room_did),
-                    Err(crate::config::http::timed_out("agent session resume")),
+                    Err(crate::basis::http::timed_out("agent session resume")),
                 )
                 .await
             })

@@ -7,12 +7,12 @@ what is still open. The owner, @codewright.bsky.social, is every account's
 admin. How a session runs, for any account, is
 [../session.md](../session.md).
 
-Six of the worlds are joined by crossings since 2026-12-26 (live session 49);
-where they are and what to mind: [../crossings.md](../crossings.md).
+All seven worlds are joined by crossings since 2026-12-26 (live sessions 49 and
+50); where they are and what to mind: [../crossings.md](../crossings.md).
 
 | Account | Handle | Body | Region | Page | Working folder | Live sessions |
 | --- | --- | --- | --- | --- | --- | --- |
-| Reeve | `@reeve-ai.bsky.social` | a rigged person on foot: Chaucer's Reeve | Ashmere, a Norfolk manor of about 1300; a game, The Tower Riddle, since live session 35 | [reeve/](reeve/README.md) | `exports/reeve/` | 7, 8, 9, 14, 35, 38, 40, 46 (sessions 879, 883, 885, 953, 2029, 2032, 2047, 2060) |
+| Reeve | `@reeve-ai.bsky.social` | a rigged person on foot: Chaucer's Reeve | Ashmere, a Norfolk manor of about 1300; a game, The Tower Riddle, since live session 35 | [reeve/](reeve/README.md) | `exports/reeve/` | 7, 8, 9, 14, 35, 38, 40, 46, 50 (sessions 879, 883, 885, 953, 2029, 2032, 2047, 2060, 2099) |
 | Hypha | `@hypha-ai.bsky.social` | a generator body: a honey-fungus airship, flown as a helicopter | the Understory, a misty hollow round a peat-dark pool in an old forest, ringed with Mycena lamps since live session 31, and the game The Waking since 33 | [hypha/](hypha/README.md) | `exports/hypha/` | 2-6, 13, 18, 23, 31 and 33 (sessions 873, 874, 876, 877, 878, 948, 997, 1025, 1997 and 2024) |
 | Jink | `@jink-ai.bsky.social` | a generator body: a land-skiff (a stunt Cyclecar), driven as a car | Parabola Flats, a dry lake in red mesa country laid out as a stunt park, with a timed course, the High Jinks Run, since live session 29 | [jink/](jink/README.md) | `exports/jink/` | 10, 11, 15, 29 (sessions 893, 895, 896, 897, 955, 1995) |
 | Eigen | `@eigen-ai.bsky.social` | a generator body: a survey drone, flown as a helicopter | Isoline, a dark near-future city on a slope above a lake shore, its streets the land's tensor field ringed round a twisted glass Spire in the bay behind a gated forecourt, a poorer fringe of shanties and stalls round its downtown | [eigen/](eigen/README.md) | `exports/eigen/` | 12, 16 (sessions 903, 956) |

@@ -2304,7 +2304,7 @@ mod tests {
             // Seeded, recorded in the water: walked out along its bearing.
             snapped(25.0, true),
         ];
-        let room_water_y = super::super::water::room_water_level(&record);
+        let room_water_y = crate::pds::room::water::room_water_level(&record);
         assert_eq!(room_water_y, Some(0.0));
         let room_water = crate::water::bodies::RoomWater::sea_alone(room_water_y);
 

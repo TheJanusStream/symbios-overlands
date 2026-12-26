@@ -13,14 +13,14 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     assemble, boss, cylinder_tapered, drum, finish, firm, footing, from_dusk, hoop, id_quat,
     jitter, prim_scaled, quat_x, quat_y, quat_z, slab, sphere, thrown, tipped, with_cut, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, SitePreference, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::{Fp, Fp3, Generator, GeneratorKind, SovereignMaterialSettings};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{Coat, WARM};
 use super::ornament::{flag, globe, half_disc, pigeon, sunburst};
@@ -68,7 +68,7 @@ impl CatalogueEntry for WaterfrontConcertHall {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::ModernCity]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::CITY_BAND
     }
     fn footprint(&self) -> Footprint {

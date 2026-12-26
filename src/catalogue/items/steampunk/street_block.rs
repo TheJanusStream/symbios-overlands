@@ -3,7 +3,7 @@
 //! copper domes over them, and shops or homes along its foot.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_fair::{fair_rules, materials};
 

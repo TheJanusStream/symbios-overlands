@@ -6,13 +6,13 @@
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::catalogue::items::pirate::rig::coil;
-use crate::catalogue::items::steampunk::wrought::arc;
 use crate::catalogue::items::util::{
     boss, firm, id_quat, nest, quat_mul, quat_x, quat_y, quat_z, slab,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::wrought::arc;
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::RESORT_POOR;
 use super::coats::{Coat, Hue};

@@ -98,9 +98,10 @@ use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use transform_gizmo_bevy::GizmoTarget;
 
+use crate::pds::records_differ;
 use crate::state::{
     LiveAvatarRecord, LiveInventoryRecord, LiveRoomRecord, StoredAvatarRecord,
-    StoredInventoryRecord, StoredRoomRecord, records_differ,
+    StoredInventoryRecord, StoredRoomRecord,
 };
 use crate::ui::layout::UiWindow;
 use crate::ui::toolbar::UiPanels;

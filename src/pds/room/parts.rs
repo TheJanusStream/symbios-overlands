@@ -102,10 +102,7 @@ impl RoomCopiesRecord {
 /// a child generator's ([`super::child_rkey`]).
 pub(crate) fn part_rkey(part: &RoomCopiesRecord) -> Result<String, String> {
     let canonical = serde_json::to_string(part).map_err(|e| format!("serialize: {e}"))?;
-    Ok(format!(
-        "{:016x}",
-        crate::seeded_defaults::fnv1a_64(&canonical)
-    ))
+    Ok(format!("{:016x}", crate::seeded::fnv1a_64(&canonical)))
 }
 
 /// Whether a part ends after `copy` (see the module docs): its numbers,

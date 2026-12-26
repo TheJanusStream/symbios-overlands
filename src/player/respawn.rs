@@ -513,9 +513,11 @@ pub(super) fn apply_player_move(
         return;
     };
     let from_y = pos.y;
-    let clearance = live.as_deref().map_or(cfg::SPAWN_HEIGHT_OFFSET, |live| {
-        super::preset::set_down_height(&live.0.locomotion)
-    });
+    let clearance = live
+        .as_deref()
+        .map_or(crate::basis::bodies::SPAWN_HEIGHT_OFFSET, |live| {
+            super::preset::set_down_height(&live.0.locomotion)
+        });
     let (destination, told) = match what {
         PlayerMove::ReturnToSpawn => {
             // Walked ashore on Berlin's ground, as the spawn is (#1589).
@@ -675,9 +677,11 @@ pub(crate) fn apply_rule_move(
     else {
         return;
     };
-    let clearance = live.as_deref().map_or(cfg::SPAWN_HEIGHT_OFFSET, |live| {
-        super::preset::set_down_height(&live.0.locomotion)
-    });
+    let clearance = live
+        .as_deref()
+        .map_or(crate::basis::bodies::SPAWN_HEIGHT_OFFSET, |live| {
+            super::preset::set_down_height(&live.0.locomotion)
+        });
     let pose = set_down(
         go_to_facing_pose(&hm_res, to.at, to.facing, clearance, to.deck),
         live.as_deref(),
@@ -754,9 +758,11 @@ pub(super) fn respawn_if_fallen(
     let landing = room
         .as_deref()
         .and_then(|r| crate::world_builder::compile::landing_on(&r.0, &hm_res));
-    let clearance = live.as_deref().map_or(cfg::SPAWN_HEIGHT_OFFSET, |live| {
-        super::preset::set_down_height(&live.0.locomotion)
-    });
+    let clearance = live
+        .as_deref()
+        .map_or(crate::basis::bodies::SPAWN_HEIGHT_OFFSET, |live| {
+            super::preset::set_down_height(&live.0.locomotion)
+        });
     let pose = set_down(recovery_pose(&hm_res, landing, clearance), live.as_deref());
     pos.0 = pose.pos;
     note_relocation(relocations);
@@ -849,7 +855,7 @@ mod tests {
         ) -> (Quat, Vec<FacingSet>) {
             let record = crate::pds::RoomRecord {
                 default_landing: landing,
-                ..Default::default()
+                ..crate::seeded_defaults::build_room_for_did("")
             };
             let mut app = App::new();
             app.add_plugins(MinimalPlugins)
@@ -938,7 +944,9 @@ mod tests {
                 .init_resource::<crate::diagnostics::anomaly::RecentRespawns>()
                 .init_resource::<crate::notify::Toasts>()
                 .init_resource::<BodyRelocations>()
-                .insert_resource(LiveRoomRecord(crate::pds::RoomRecord::default()))
+                .insert_resource(LiveRoomRecord(crate::seeded_defaults::build_room_for_did(
+                    "",
+                )))
                 .insert_resource(crate::terrain::FinishedHeightMap(
                     bevy_symbios_ground::HeightMap::new(33, 33, 2.0),
                     None,
@@ -1024,7 +1032,7 @@ mod tests {
         );
         let flat = ground.world_height_at(4.0, 6.0);
         let (pos, rot, velocity, said, moved) = go(Vec3::new(4.0, flat - 3.0, 6.0));
-        let clearance = cfg::SPAWN_HEIGHT_OFFSET;
+        let clearance = crate::basis::bodies::SPAWN_HEIGHT_OFFSET;
         assert!(
             pos.abs_diff_eq(Vec3::new(4.0, flat + clearance, 6.0), 1e-4),
             "{pos}"
@@ -1088,7 +1096,7 @@ mod tests {
                     yaw_deg: crate::pds::Fp(90.0),
                     ..Default::default()
                 }),
-                ..Default::default()
+                ..crate::seeded_defaults::build_room_for_did("")
             };
             let mut app = App::new();
             app.add_plugins(MinimalPlugins)
@@ -1123,7 +1131,7 @@ mod tests {
             app.world().get::<Rotation>(body).expect("a body").0
         };
         let beast = crate::pds::avatar::locomotion::beast_record(symbios_avatar::plan::Family::Dog);
-        let mut person = crate::pds::AvatarRecord::default_for_did("did:plc:slope-recovery");
+        let mut person = crate::vehicles::avatar_for_did("did:plc:slope-recovery");
         person.locomotion = crate::pds::LocomotionConfig::Humanoid(Box::default());
         for fall in [false, true] {
             let set_down = recover(fall, beast.clone());

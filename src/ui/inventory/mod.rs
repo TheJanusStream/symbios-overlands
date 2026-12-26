@@ -783,7 +783,7 @@ pub fn inventory_ui(
                         if crate::ui::editable::recovery_reload_button(
                             ui,
                             RecordKind::Inventory,
-                            crate::state::records_differ(&live.0, &stored.0),
+                            crate::pds::records_differ(&live.0, &stored.0),
                         )
                         .clicked()
                         {
@@ -796,7 +796,7 @@ pub fn inventory_ui(
             // to be silently truncated by sanitize on the next login -
             // now it loads intact, reads red here, and blocks publishing
             // until the user decides what to prune.
-            let cap = crate::config::state::MAX_INVENTORY_ITEMS;
+            let cap = crate::basis::bounds::MAX_INVENTORY_ITEMS;
             // Every kind of item counts against the cap (#1838).
             let count = live.0.item_count();
             let over_cap = count > cap;
@@ -912,7 +912,7 @@ pub fn inventory_ui(
                     .is_none_or(|baseline| *baseline != live_value);
                 // Publishing is blocked while over the cap (#841) - the red
                 // header line explains; mirrors the hard-ceiling size block.
-                let within_cap = live.0.item_count() <= crate::config::state::MAX_INVENTORY_ITEMS;
+                let within_cap = live.0.item_count() <= crate::basis::bounds::MAX_INVENTORY_ITEMS;
                 // `session` + `refresh_ctx` are guaranteed present (the early
                 // return above bails otherwise), so a publish is always
                 // attemptable while dirty.
@@ -1557,7 +1557,7 @@ pub(crate) fn spawn_publish_inventory_task(
     let pool = bevy::tasks::IoTaskPool::get();
     let task = pool.spawn(async move {
         let fut = async {
-            let client = crate::config::http::default_client();
+            let client = crate::basis::http::default_client();
             crate::pds::publish_inventory_record(
                 &client,
                 &session_clone,
@@ -1817,7 +1817,7 @@ pub fn choose_inventory_gift_key(existing: &InventoryRecord, incoming_name: &str
 /// from `stored`, overwrite the stored item with the gift.
 fn choose_gift_key(is_taken: impl Fn(&str) -> bool, incoming_name: &str) -> String {
     use crate::pds::sanitize::names::with_suffix;
-    let cap = crate::config::state::MAX_INVENTORY_NAME_CHARS;
+    let cap = crate::basis::bounds::MAX_INVENTORY_NAME_CHARS;
     // The name as the inventory's sanitiser keeps it (#1717): an offer's
     // name is cut at 64 characters, which can leave a trailing space, and
     // a raw name free here can be cleaned onto a taken one after this
@@ -2054,7 +2054,7 @@ mod gift_tests {
         // And the owner's escape hatch survives: live still differs from
         // what will be pinned as stored, so Revert to saved has something
         // to revert to.
-        assert!(crate::state::records_differ(&live, &payload));
+        assert!(crate::pds::records_differ(&live, &payload));
     }
 
     /// #1108: before this, a gift went straight into `generators` and the
@@ -2183,7 +2183,7 @@ mod gift_arrival_tests {
     /// ending in a space, which the sanitiser trims onto the item it met.
     #[test]
     fn a_colliding_gift_named_at_the_cap_survives_the_sanitiser() {
-        let at_cap = "g".repeat(crate::config::state::MAX_INVENTORY_NAME_CHARS);
+        let at_cap = "g".repeat(crate::basis::bounds::MAX_INVENTORY_NAME_CHARS);
         for (held, offered) in [
             (at_cap.clone(), at_cap.clone()),
             ("lamp".to_owned(), "lamp ".to_owned()),

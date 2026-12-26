@@ -224,7 +224,7 @@ pub(super) fn spawn_splat_layer_fetch(
 
     let pool = bevy::tasks::IoTaskPool::get();
     let task = pool.spawn(async move {
-        let client = crate::config::http::default_client();
+        let client = crate::basis::http::default_client();
         let fut = async {
             match request {
                 SplatFetchRequest::Url(u) => {
@@ -236,7 +236,7 @@ pub(super) fn spawn_splat_layer_fetch(
                 }
             }
         };
-        crate::config::http::run_or(fut, Err(AssetFetchError::TimedOut)).await
+        crate::basis::http::run_or(fut, Err(AssetFetchError::TimedOut)).await
     });
     status.layers[layer_idx] = Some(LayerFetch::Pending {
         source: source.clone(),
@@ -583,7 +583,7 @@ mod tests {
         let source = SovereignAssetReference::Url {
             url: "https://elsewhere.test/ground.png".into(),
         };
-        let mut record = crate::pds::RoomRecord::default_for_did("did:plc:bob");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:bob");
         let terrain = record
             .generators
             .values_mut()

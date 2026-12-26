@@ -38,8 +38,6 @@
 //! single bake. On the wasm build the bake pool *is* the main thread,
 //! so every cache hit is a frame stall avoided.
 
-use std::collections::BTreeMap;
-
 use bevy::audio::{AudioPlayer, AudioSource, PlaybackMode, PlaybackSettings, SpatialScale, Volume};
 use bevy::prelude::*;
 use bevy::tasks::Task;
@@ -47,6 +45,7 @@ use bevy::tasks::Task;
 use crate::pds::SovereignAudioConfig;
 use crate::pds::sanitize::limits;
 use crate::pds::sound::DEFAULT_REACH_M;
+use crate::sound_bake::construct_bake_job;
 use crate::sound_clock::{Pcm16, SoundClock, soften_ends};
 
 /// Spatial-scale applied to looping construct + avatar-voice emitters. Bevy's
@@ -66,141 +65,6 @@ use crate::sound_clock::{Pcm16, SoundClock, soften_ends};
 /// This is the scale of a node that does not say how far it is heard
 /// ([`DEFAULT_REACH_M`]); one that does has its own ([`Emitter::playback`]).
 pub(crate) const CONSTRUCT_SPATIAL_SCALE: f32 = 1.0 / DEFAULT_REACH_M;
-
-/// The sample rate a construct's `Patch` audio is baked at - a worn part's
-/// too, since it is spawned as a construct. 22.05 kHz halves the baked and
-/// cached buffers, and per-construct hums sit under its 11 kHz Nyquist (#568,
-/// the ambient rate too). The audio pop-out auditions a construct's patch at
-/// this rate and [`CONSTRUCT_PATCH_SECS`] (#1330), so what the owner hears
-/// while editing is what the world will play.
-pub(crate) const CONSTRUCT_PATCH_SAMPLE_RATE: u32 = 22_050;
-
-/// The length of a construct's baked `Patch` loop, in seconds: long enough
-/// for transients to read, short enough that the loop seam is imperceptible.
-/// The pop-out auditions at this length too (#1330): a 0.4 Hz sweep swells
-/// over a four-second audition and stutters in this one-second loop.
-pub(crate) const CONSTRUCT_PATCH_SECS: f32 = 1.0;
-
-/// How long a construct's `Patch` is baked for and thrown away before its
-/// loop is kept, in seconds (#1385).
-///
-/// Every filter in a bake starts from rest and the loop is played whole, so
-/// without it the loop's first sample is a cold filter's and its last a
-/// settled one's: with every rate closed ([`close_the_loop`]) a tonal voice
-/// still stepped 2.4-12 times the largest step inside its loop, once a second.
-/// A quarter second settles every filter the seeded voices use and brought
-/// each of them to or under that largest step, for a quarter more synthesis.
-///
-/// The pop-out auditions a construct patch the same way, with this warm-up
-/// and the seam fade ([`CONSTRUCT_PATCH_LOOP_FADE_SECS`]): since
-/// bevy_symbios_audio 0.6 its monitor takes both, and settles the loop with
-/// the arithmetic [`gen_jobs::AudioBakeJob::Patch`] uses (#1386).
-pub(crate) const CONSTRUCT_PATCH_WARMUP_SECS: f32 = 0.25;
-
-/// How much of a construct's `Patch` past the end of its loop is baked and
-/// faded back into the loop's head, in seconds (#1387).
-///
-/// A closed rate and a warm filter settle everything PERIODIC in a patch, but
-/// a noise source is not periodic: the seam joins two unrelated noise samples,
-/// and under a heavy low-pass the in-loop steps are tiny while the seam's is
-/// not, so it reads as a soft tick once a second. Measured over all 266
-/// distinct avatar voice patches, 19 of them - in 7 of 38 voices, every one
-/// carrying a noise layer - stepped past the largest step inside their own
-/// loop, the wagon's roll worst at 6.3 times it. Which detune buckets fail is
-/// the dice: the bucket seeds the noise.
-///
-/// 10 ms is 220 samples at [`CONSTRUCT_PATCH_SAMPLE_RATE`]. The length is not
-/// load-bearing: every fade from 5 ms to 50 ms closed every seam in the
-/// census, so this is the shortest that is comfortably past the click and
-/// still far under the 1 s loop. What matters is the LAW, and the law lives
-/// with the indexing in [`gen_jobs::AudioBakeJob::Patch`]: it sums to one,
-/// because the tail and the head are correlated and an equal-power pair would
-/// leave the faded window 2 dB hot on every one of the 266.
-pub(crate) const CONSTRUCT_PATCH_LOOP_FADE_SECS: f32 = 0.01;
-
-/// The rate, in hertz, of a node that repeats on its own clock: an
-/// oscillator's pitch, an LFO's rate, a chorus's internal sweep. `None` for
-/// every node that does not (noise, filters, gains, envelopes).
-fn loop_rate(kind: &bevy_symbios_audio::NodeKind) -> Option<f32> {
-    use bevy_symbios_audio::NodeKind;
-    match kind {
-        NodeKind::Sine(o) => Some(o.freq_hz),
-        NodeKind::Square(o) => Some(o.freq_hz),
-        NodeKind::Sawtooth(o) => Some(o.freq_hz),
-        NodeKind::Triangle(o) => Some(o.freq_hz),
-        NodeKind::Lfo(l) => Some(l.rate_hz),
-        NodeKind::Chorus(c) => Some(c.rate_hz),
-        _ => None,
-    }
-}
-
-/// Set the rate [`loop_rate`] reads; a no-op on a node without one.
-fn set_loop_rate(kind: &mut bevy_symbios_audio::NodeKind, hz: f32) {
-    use bevy_symbios_audio::NodeKind;
-    match kind {
-        NodeKind::Sine(o) => o.freq_hz = hz,
-        NodeKind::Square(o) => o.freq_hz = hz,
-        NodeKind::Sawtooth(o) => o.freq_hz = hz,
-        NodeKind::Triangle(o) => o.freq_hz = hz,
-        NodeKind::Lfo(l) => l.rate_hz = hz,
-        NodeKind::Chorus(c) => c.rate_hz = hz,
-        _ => {}
-    }
-}
-
-/// The nearest rate to `hz` that runs a whole number of cycles in a loop of
-/// `secs`. Plain rounding, so a swell slower than half a cycle a loop stops:
-/// it holds the value it starts on (an LFO's `offset`, for a sine), which is
-/// what the owner chose over quickening every slow swell to one cycle a loop.
-fn closed_rate(hz: f32, secs: f32) -> f32 {
-    (hz * secs).round() / secs
-}
-
-/// Close a `Patch`'s loop (#1385): move every rate in it to a whole number of
-/// cycles in `secs`, and return what moved, as `(node, from, to)`.
-///
-/// A `Patch` is baked to one buffer and looped WHOLE, with no crossfade, so a
-/// sine at 38.8 Hz ends its one-second loop part-way through a cycle and the
-/// seam is a step: measured at 51-86 times the largest step inside the loop, a
-/// thump once a second. A slow swell snaps back the same way. Rounding at bake
-/// time closes every loop a record can hold - the seeded voices, the catalogue
-/// and whatever an owner authored - at the price of moving an authored pitch
-/// by up to half a cycle a loop (half a hertz here), which nobody hears, and
-/// of stilling a swell slower than half a cycle a loop, which played only the
-/// first sliver of itself before snapping back anyway: of the catalogue's 123
-/// construct patches, 62 carried such a rate, nearly all a 0.13-0.45 Hz swell. The audio pop-out auditions a construct's patch
-/// through this too, so the editor plays the rates the world does. A closed
-/// rate is half of a closed loop; the other half is
-/// [`CONSTRUCT_PATCH_WARMUP_SECS`].
-///
-/// A rate within the wire's own quantum (1e-4) of a closed one is set exactly
-/// but not reported.
-pub(crate) fn close_the_loop(
-    patch: &mut bevy_symbios_audio::AudioPatch,
-    secs: f32,
-) -> Vec<(bevy_symbios_audio::NodeId, f32, f32)> {
-    let mut moved = Vec::new();
-    for node in &mut patch.graph.nodes {
-        let Some(hz) = loop_rate(&node.kind) else {
-            continue;
-        };
-        let closed = closed_rate(hz, secs);
-        if (closed - hz).abs() > 1e-4 {
-            moved.push((node.id, hz, closed));
-        }
-        set_loop_rate(&mut node.kind, closed);
-    }
-    moved
-}
-
-/// Whether every rate in `patch` already closes a loop of `secs`, so
-/// [`close_the_loop`] would move nothing - asked before cloning a patch to
-/// close it.
-pub(crate) fn loop_is_closed(patch: &bevy_symbios_audio::AudioPatch, secs: f32) -> bool {
-    patch.graph.nodes.iter().all(|node| {
-        loop_rate(&node.kind).is_none_or(|hz| (closed_rate(hz, secs) - hz).abs() <= 1e-4)
-    })
-}
 
 /// Playback settings for a looping, spatial construct / avatar-voice emitter:
 /// Bevy's `LOOP` shape, spatialised, with the gentler [`CONSTRUCT_SPATIAL_SCALE`]
@@ -771,146 +635,12 @@ pub fn poll_spatial_audio_tasks(
     }
 }
 
-/// Build the offloadable bake job for a construct's *procedural* audio config.
-/// `None` for non-procedural variants or malformed JSON (the construct then
-/// simply doesn't hum). Construct patches loop on a
-/// [`CONSTRUCT_PATCH_SECS`] window at [`CONSTRUCT_PATCH_SAMPLE_RATE`], with
-/// the loop closed first ([`close_the_loop`]), baked after a
-/// [`CONSTRUCT_PATCH_WARMUP_SECS`] warm-up and seamed with a
-/// [`CONSTRUCT_PATCH_LOOP_FADE_SECS`] fade. The heavy synth runs
-/// off-thread via [`crate::offload`]. A sequence that `rests` between its
-/// passes is baked to ring out ([`rung_out`]).
-pub(crate) fn construct_bake_job(
-    audio: &SovereignAudioConfig,
-    rests: bool,
-) -> Option<gen_jobs::AudioBakeJob> {
-    match audio {
-        SovereignAudioConfig::None
-        | SovereignAudioConfig::Unknown
-        | SovereignAudioConfig::Referenced { .. } => None,
-        SovereignAudioConfig::Patch { .. } => Some(gen_jobs::AudioBakeJob::Patch {
-            patch: {
-                let mut patch = audio.parse_patch()?;
-                close_the_loop(&mut patch, CONSTRUCT_PATCH_SECS);
-                patch
-            },
-            sample_rate: CONSTRUCT_PATCH_SAMPLE_RATE,
-            duration_secs: CONSTRUCT_PATCH_SECS,
-            warmup_secs: CONSTRUCT_PATCH_WARMUP_SECS,
-            loop_fade_secs: CONSTRUCT_PATCH_LOOP_FADE_SECS,
-        }),
-        SovereignAudioConfig::Sequence { .. } => Some(gen_jobs::AudioBakeJob::Sequence {
-            recipe: match audio.parse_sequence()? {
-                recipe if rests => rung_out(recipe),
-                recipe => recipe,
-            },
-        }),
-    }
-}
-
-/// `recipe` as a sound that rests plays it: once, from its first beat, until
-/// the last note has died away. A loop's own length cuts its tails, because
-/// the loop's start carries them on; before a silence they would be cut dead.
-fn rung_out(mut recipe: bevy_symbios_audio::SequenceRecipe) -> bevy_symbios_audio::SequenceRecipe {
-    let end = recipe
-        .tracks
-        .iter()
-        .flat_map(|track| &track.events)
-        .map(|note| note.time_beats + note.gate_beats + note.release_beats)
-        .fold(recipe.duration_beats, f32::max);
-    if end.is_finite() {
-        recipe.duration_beats = end;
-    }
-    recipe.loop_start_beats = None;
-    recipe.loop_crossfade_beats = 0.0;
-    recipe
-}
-
-/// Test helper: run the construct bake path synchronously, returning
-/// `(wav_bytes, sample_rate)` to match the prior contract.
-#[cfg(test)]
-pub(crate) fn bake_construct_wav_bytes(audio: &SovereignAudioConfig) -> Option<(Vec<u8>, u32)> {
-    let job = construct_bake_job(audio, false)?;
-    let sample_rate = match &job {
-        gen_jobs::AudioBakeJob::Patch { sample_rate, .. } => *sample_rate,
-        gen_jobs::AudioBakeJob::Sequence { recipe } => recipe.sample_rate,
-    };
-    match gen_jobs::GenJob::AudioBake(job).run() {
-        gen_jobs::GenResult::Audio(bytes) => Some((bytes, sample_rate)),
-        _ => None,
-    }
-}
-
-/// Build a gentle teleporter hum - a quiet sine drone around 110 Hz
-/// (low A) with a slow LFO modulating amplitude via a filter sweep.
-/// Used by the [`crate::catalogue::items::tools::my_teleporter`] entry as the
-/// concrete proof-of-concept for #301's per-construct audio pipeline.
-///
-/// Reuses the impact patch's filter-as-amplitude-shaper trick (see
-/// [`crate::audio_materials`] module docstring) because the audio
-/// crate has no direct amplitude-multiplier node.
-pub fn teleporter_hum_patch() -> bevy_symbios_audio::AudioPatch {
-    use bevy_symbios_audio::{
-        AudioPatch, BiquadLowpass, Connection, GraphNode, Lfo, LfoShape, NodeGraph, NodeId,
-        NodeKind, SineOsc,
-    };
-    let sine_id = NodeId(0);
-    let lfo_id = NodeId(1);
-    let filter_id = NodeId(2);
-
-    let sine = GraphNode {
-        id: sine_id,
-        kind: NodeKind::Sine(SineOsc {
-            freq_hz: 110.0,
-            phase_offset: 0.0,
-            // Slightly below unity so the filter sweep adding LFO
-            // modulation doesn't push the output past 1.0 and into
-            // clipping territory.
-            amplitude: 0.6,
-        }),
-        inputs: BTreeMap::new(),
-    };
-    let lfo = GraphNode {
-        id: lfo_id,
-        kind: NodeKind::Lfo(Lfo {
-            rate_hz: 0.4,
-            shape: LfoShape::Sine,
-            // Output sweep [0, 1] for the filter modulation.
-            depth: 0.5,
-            offset: 0.5,
-        }),
-        inputs: BTreeMap::new(),
-    };
-    let mut filter_inputs = BTreeMap::new();
-    filter_inputs.insert("in".to_string(), vec![Connection::from_node(sine_id)]);
-    // LFO sweeps the filter cutoff between ~150 Hz and ~650 Hz, so the
-    // 110 Hz sine fundamental plus its harmonics breathe in and out.
-    filter_inputs.insert(
-        "cutoff_hz".to_string(),
-        vec![Connection::modulation(lfo_id, 500.0)],
-    );
-    let filter = GraphNode {
-        id: filter_id,
-        kind: NodeKind::BiquadLowpass(BiquadLowpass {
-            cutoff_hz: 150.0,
-            q: 1.5,
-        }),
-        inputs: filter_inputs,
-    };
-
-    AudioPatch {
-        seed: 0,
-        graph: NodeGraph {
-            nodes: vec![sine, lfo, filter],
-            output: filter_id,
-        },
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalogue::items::tools::my_teleporter::teleporter_hum_patch;
     use crate::pds::SovereignAssetReference;
+    use crate::sound_bake::bake_construct_wav_bytes;
 
     fn ready_entry() -> BakedAudioEntry {
         BakedAudioEntry::Ready(BakedClip::default())
@@ -1071,7 +801,7 @@ mod tests {
 
     /// Seed 3's ambient recipe, as a construct can carry it.
     fn seeded_recipe() -> bevy_symbios_audio::SequenceRecipe {
-        let scene = crate::seeded_defaults::SceneCharacter::for_did("did:plc:loop_start");
+        let scene = crate::seeded::SceneCharacter::for_did("did:plc:loop_start");
         crate::seeded_defaults::AmbientRecipe::from_scene(&scene, 3).recipe
     }
 

@@ -23,7 +23,7 @@ const TEST_DID: &str = "did:plc:z5yhcebtrvzblrojezn6pjgi";
 /// is FNV-1a 64-bit, which routinely lands well above the safe range.
 #[test]
 fn u64_seeds_serialize_as_strings() {
-    let r = RoomRecord::default_for_did(TEST_DID);
+    let r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     let json = serde_json::to_string(&r).expect("serialise");
     assert!(
         json.contains("\"seed\":\""),
@@ -49,7 +49,7 @@ fn u64_seeds_serialize_as_strings() {
 /// false-positive on the `$type` string sigil.
 #[test]
 fn default_record_serialises_without_floats() {
-    let mut record = RoomRecord::default_for_did("did:plc:test");
+    let mut record = symbios_overlands::seeded_defaults::build_room_for_did("did:plc:test");
     record.environment.sun_color = Fp3([0.98, 0.95, 0.82]);
     if let Some(g) = record.generators.get_mut("base_water")
         && let GeneratorKind::Water { surface } = &mut g.kind
@@ -94,7 +94,7 @@ fn default_record_serialises_without_floats() {
 /// randomised per map.
 #[test]
 fn default_record_round_trips_through_json() {
-    let original = RoomRecord::default_for_did(TEST_DID);
+    let original = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     let json = serde_json::to_string(&original).expect("serialise");
     let back: RoomRecord = serde_json::from_str(&json).expect("deserialise");
     let original_v: serde_json::Value = serde_json::to_value(&original).unwrap();
@@ -113,7 +113,7 @@ fn default_record_round_trips_through_json() {
 /// introduce a JSON float.
 #[test]
 fn default_landing_elides_none_and_round_trips() {
-    let mut record = RoomRecord::default_for_did(TEST_DID);
+    let mut record = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     // Owners can clear the pose; a cleared pose must vanish from the wire
     // so pre-#745 readers see a byte-identical record.
     record.default_landing = None;
@@ -171,7 +171,7 @@ fn default_landing_elides_none_and_round_trips() {
 /// on the same bearing.
 #[test]
 fn default_record_carries_social_gateway_and_landing() {
-    let r = RoomRecord::default_for_did(TEST_DID);
+    let r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     let gate = r
         .generators
         .get("social_gateway")
@@ -258,8 +258,8 @@ fn default_record_carries_social_gateway_and_landing() {
 /// fresh homeworld is recognisably their own.
 #[test]
 fn default_records_diverge_across_dids() {
-    let a = RoomRecord::default_for_did("did:plc:alice");
-    let b = RoomRecord::default_for_did("did:plc:bob");
+    let a = symbios_overlands::seeded_defaults::build_room_for_did("did:plc:alice");
+    let b = symbios_overlands::seeded_defaults::build_room_for_did("did:plc:bob");
     let seed_of = |r: &RoomRecord| match r.generators.get("base_terrain").map(|g| &g.kind) {
         Some(GeneratorKind::Terrain(cfg)) => cfg.seed,
         _ => panic!("expected base_terrain"),
@@ -273,8 +273,8 @@ fn default_records_diverge_across_dids() {
 /// `Value` because HashMap iteration order is per-map randomised.
 #[test]
 fn default_record_is_deterministic() {
-    let a = RoomRecord::default_for_did(TEST_DID);
-    let b = RoomRecord::default_for_did(TEST_DID);
+    let a = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
+    let b = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     let a_v: serde_json::Value = serde_json::to_value(&a).unwrap();
     let b_v: serde_json::Value = serde_json::to_value(&b).unwrap();
     assert_eq!(a_v, b_v);
@@ -288,7 +288,7 @@ fn default_record_is_deterministic() {
 fn every_placement_variant_round_trips() {
     use symbios_overlands::pds::TransformData;
 
-    let mut record = RoomRecord::default_for_did(TEST_DID);
+    let mut record = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     record.placements.push(Placement::Absolute {
         generator_ref: "base_terrain".into(),
         transform: TransformData::default(),
@@ -377,7 +377,7 @@ fn shape_generator_round_trips() {
     use std::collections::HashMap;
     use symbios_overlands::pds::{Generator, SovereignMaterialSettings};
 
-    let mut record = RoomRecord::default_for_did(TEST_DID);
+    let mut record = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     let mut materials: HashMap<String, SovereignMaterialSettings> = HashMap::new();
     materials.insert(
         "Brick".to_string(),
@@ -465,7 +465,7 @@ fn shape_generator_round_trips() {
 /// because no heightmap task would ever be spawned.
 #[test]
 fn default_record_carries_terrain_generator() {
-    let r = RoomRecord::default_for_did(TEST_DID);
+    let r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     assert!(matches!(
         r.generators.get("base_terrain").map(|g| &g.kind),
         Some(GeneratorKind::Terrain(_))
@@ -477,7 +477,7 @@ fn default_record_carries_terrain_generator() {
 /// zero-config player could never even publish their first homeworld.
 #[test]
 fn default_record_stays_well_under_pds_body_cap() {
-    let r = RoomRecord::default_for_did(TEST_DID);
+    let r = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     let json = serde_json::to_string(&r).expect("serialise");
     const ONE_MIB: usize = 1024 * 1024;
     assert!(
@@ -492,7 +492,7 @@ fn default_record_stays_well_under_pds_body_cap() {
 /// on the recovery banner.
 #[test]
 fn legacy_environment_with_only_sun_color_decodes() {
-    let mut record = RoomRecord::default_for_did(TEST_DID);
+    let mut record = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     record.environment.sun_color = Fp3([1.0, 0.5, 0.1]);
 
     let mut value: serde_json::Value = serde_json::to_value(&record).expect("serialise to value");
@@ -519,7 +519,7 @@ fn legacy_environment_with_only_sun_color_decodes() {
 /// this, the upgrade would brick every existing room with a Water generator.
 #[test]
 fn legacy_water_record_without_flow_fields_decodes() {
-    let record = RoomRecord::default_for_did(TEST_DID);
+    let record = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     let mut value: serde_json::Value = serde_json::to_value(&record).expect("serialise");
     let mut found_water = false;
     if let Some(generators) = value
@@ -696,7 +696,7 @@ fn play_pieces_with_every_field_set_round_trip() {
     );
 
     // As a node with decoration, inside a whole room, with no float.
-    let mut record = RoomRecord::default_for_did(TEST_DID);
+    let mut record = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     let mut gate = Generator::from_kind(zone);
     gate.children
         .push(Generator::from_kind(GeneratorKind::default_cuboid()));
@@ -1005,7 +1005,7 @@ fn a_game_holding_every_trigger_and_action_round_trips() {
         game
     );
 
-    let mut record = RoomRecord::default_for_did(TEST_DID);
+    let mut record = symbios_overlands::seeded_defaults::build_room_for_did(TEST_DID);
     record
         .generators
         .insert("Tower".into(), Generator::from_kind(game.clone()));

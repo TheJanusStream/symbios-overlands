@@ -6,14 +6,14 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, bind, blob_ellipsoid, blob_group, boss, carried, drum, firm, footing, id_quat, jitter,
     nest, prim, quat_mul, quat_x, quat_y, quat_z, slab, tipped, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::coats::{self, Coat};
 use super::signs::{self, Pen, front};

@@ -24,11 +24,12 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     cuboid_tapered, cylinder_tapered, id_quat, lathe, nest, prim, prim_scaled, quat_x, solid, tube,
 };
-use crate::catalogue::{CatalogueEntry, Footprint, StructureRole, ThemeArchetype, WearFit};
+use crate::catalogue::{CatalogueEntry, Footprint, StructureRole, ThemeArchetype};
+use crate::making::light::{Lamp, lit};
+use crate::pds::avatar::WearFit;
 use crate::pds::{Fp, Fp3, Generator, SovereignMaterialSettings};
 
 use super::{aged_iron, brass};

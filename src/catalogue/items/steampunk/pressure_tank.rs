@@ -7,13 +7,13 @@ use std::f32::consts::TAU;
 use crate::catalogue::items::util::{cut_round, firm, hoop, id_quat, thrown};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fittings::{gauge, handwheel, pipe};
 use super::flora::stand;
 use super::fx;
-use super::wrought::Wrought;
+use crate::catalogue::items::steampunk::coats::Wrought;
 
 pub struct PressureTank;
 
@@ -33,7 +33,7 @@ impl CatalogueEntry for PressureTank {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Steampunk]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::STEAM_BAND
     }
     fn footprint(&self) -> Footprint {

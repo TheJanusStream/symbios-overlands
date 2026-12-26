@@ -144,7 +144,7 @@ mod tests {
     /// other session's history.
     #[test]
     fn keep_mine_leaves_live_alone_and_take_theirs_is_a_foreign_write() {
-        let mine = RoomRecord::default_for_did("did:plc:mine");
+        let mine = crate::seeded_defaults::build_room_for_did("did:plc:mine");
         let mut theirs = mine.clone();
         theirs
             .traits
@@ -160,7 +160,7 @@ mod tests {
             &mut live,
             &mut signals,
         );
-        assert!(!crate::state::records_differ(&live, &mine));
+        assert!(!crate::pds::records_differ(&live, &mine));
         assert!(!signals.foreign, "nothing was written, so no reset");
 
         resolve(
@@ -171,7 +171,7 @@ mod tests {
             &mut live,
             &mut signals,
         );
-        assert!(!crate::state::records_differ(&live, &theirs));
+        assert!(!crate::pds::records_differ(&live, &theirs));
         assert!(signals.foreign, "a wholesale foreign write resets the ring");
     }
 }

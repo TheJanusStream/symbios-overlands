@@ -34,8 +34,8 @@ use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
 use crate::pds::{Environment, Fp, Fp3, TimeOfDay};
-use crate::seeded_defaults::ThemeArchetype;
-use crate::seeded_defaults::scene::{SceneCharacter, range_f32, unit_f32};
+use crate::seeded::ThemeArchetype;
+use crate::seeded::scene::{SceneCharacter, range_f32, unit_f32};
 
 /// Sub-stream salt distinct from every other deriver's.
 const HOUR_STREAM_SALT: u64 = 0x4F55_5253_4947_4E31;
@@ -77,7 +77,7 @@ impl Mood {
     /// sits where the engine's fades put the look: the golden hour inside
     /// the horizon's glow over a sun still lit, the blue hour where the sun
     /// has faded and the moon not yet risen, night past the moon's fade
-    /// (`config::lighting::time_of_day`). Under seven degrees a hill or a
+    /// (`basis::hours`). Under seven degrees a hill or a
     /// tree puts the whole of the first view in its shade (#2089).
     pub fn sun_altitude_deg(self) -> (f32, f32) {
         match self {

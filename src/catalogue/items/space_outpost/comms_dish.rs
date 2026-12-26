@@ -6,14 +6,14 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     battered, bind, boss, carried, cut_round, drum, firm, footing_disc, hoop, id_quat, nest,
     quat_x, quat_z, round, slab, thrown, tipped, turning, turns, wobbling, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fx;
@@ -57,7 +57,7 @@ impl CatalogueEntry for CommsDish {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::SpaceOutpost]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::OUTPOST_BAND
     }
     fn footprint(&self) -> Footprint {

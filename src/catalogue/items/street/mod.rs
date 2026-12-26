@@ -100,7 +100,7 @@ use std::collections::HashMap;
 use crate::catalogue::items::util::{attach, footing, footing_rule, foundation_mat};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp, Fp3, Generator, GeneratorKind, GrammarParams, SovereignMaterialSettings};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod check;

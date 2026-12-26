@@ -568,7 +568,7 @@ mod tests {
     /// height.
     #[test]
     fn it_follows_the_ground_and_keeps_a_tables_height() {
-        let mut record = RoomRecord::default_for_did("did:plc:carry");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:carry");
         let on_ground = set_down(&mut record, "cup", &landing(true));
         let on_table = set_down(&mut record, "cup", &landing(false));
         assert_eq!(
@@ -585,7 +585,7 @@ mod tests {
     /// it stands on each.
     #[test]
     fn a_moved_thing_keeps_its_lift_on_the_ground() {
-        let mut record = RoomRecord::default_for_did("did:plc:carry");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:carry");
         let index = set_down(&mut record, "house", &landing(true));
         let house = &mut record.placements[index];
         if let Placement::Absolute { transform, .. } = house {

@@ -10,18 +10,18 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::solarpunk::plants::{Garden, Plant};
 use crate::catalogue::items::util::{
     bind, bind_walls, boss, cut_round, drum, firm, footing, glow, id_quat, nest, plane, prim,
     quat_mul, quat_x, quat_y, quat_z, slab, textured,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
 use crate::pds::{
     Fp, Fp3, Fp4, Fp64, SovereignMaterialSettings, SovereignTextureConfig, SovereignWindowConfig,
 };
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::beasts::cat;
 use super::carpentry::{Bracing, Roof, brackets, hood, lantern, leaf, rod, stood};
@@ -47,7 +47,7 @@ impl CatalogueEntry for Greenhouse {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::RuralFarmland]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::FARM_BAND
     }
     fn site(&self) -> crate::catalogue::SitePreference {

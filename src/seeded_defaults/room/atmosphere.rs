@@ -18,7 +18,7 @@
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
-use crate::seeded_defaults::scene::{BiomeArchetype, LandformArchetype, SceneCharacter, range_f32};
+use crate::seeded::scene::{BiomeArchetype, LandformArchetype, SceneCharacter, range_f32};
 
 /// Sub-stream salt distinct from palette / terrain / textures.
 const ATMOSPHERE_STREAM_SALT: u64 = 0xA1A2_A3A4_A5A6_A7A8;

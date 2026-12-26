@@ -147,8 +147,8 @@ fn area(shape: ZoneShape, size: [f32; 3]) -> GeneratorKind {
 ///   flames of one item would come and go together. A copy edited since
 ///   is a piece like any other, and shares.
 pub fn keeps_its_own_item(generator: &Generator) -> bool {
-    crate::play::check::holds_a_course_gate(generator)
-        || crate::play::check::holds_area(generator)
+    crate::pds::play::holds_a_course_gate(generator)
+        || crate::pds::play::holds_area(generator)
         || !crate::pds::sign_words::words_of(generator).is_empty()
         || *generator == flame::tree()
         || *generator == flame::solid_tree()
@@ -250,7 +250,7 @@ pub(super) mod tests {
             let entry = crate::catalogue::by_slug(slug).unwrap_or_else(|| panic!("{slug}"));
             assert_eq!(entry.role(), StructureRole::Tool, "{slug}");
             assert!(entry.themes().is_empty(), "{slug}");
-            for theme in crate::seeded_defaults::ThemeArchetype::ALL {
+            for theme in crate::seeded::ThemeArchetype::ALL {
                 for role in [
                     StructureRole::Landmark,
                     StructureRole::Secondary,
@@ -292,83 +292,5 @@ pub(super) mod tests {
             .map(|e| e.slug())
             .collect();
         assert_eq!(tail, SLUGS);
-    }
-
-    /// The course check reads the ready pieces as a course: a start arch,
-    /// a gate and a finish arch placed apart are ready to run with nothing
-    /// to warn about, and so is the course with the gate ring for its gate.
-    /// Both gates at once come at one order: a fork, which only warns.
-    #[test]
-    fn the_ready_pieces_make_a_course_ready_to_run() {
-        use crate::play::check::{PieceAt, Severity, check_zone};
-        for gate in ["play_gate_arch", "play_gate_ring"] {
-            let course = placed(&[
-                ("play_start_arch", 0.0),
-                (gate, 20.0),
-                ("play_finish_arch", 40.0),
-            ]);
-            let report = check_zone(&course, &PieceAt::new(gate, vec![]), None);
-            assert!(report.is_clear(), "{gate}: {report:#?}");
-            assert_eq!(report.summary.as_deref(), Some("1 start, 1 gate, 1 finish"));
-        }
-        let fork = placed(&[
-            ("play_start_arch", 0.0),
-            ("play_gate_arch", 20.0),
-            ("play_gate_ring", 40.0),
-            ("play_finish_arch", 60.0),
-        ]);
-        let report = check_zone(&fork, &PieceAt::new("play_gate_arch", vec![]), None);
-        assert!(report.is_ready(), "{report:#?}");
-        assert!(
-            report
-                .findings
-                .iter()
-                .all(|f| f.severity == Severity::Warning),
-            "{report:#?}"
-        );
-    }
-
-    /// The Lap arch is a start and a finish in one volume: with a gate out
-    /// along the way it is ready to run, with nothing to warn about; alone
-    /// it is warned of, since with no gate a step out and back in would
-    /// count as a lap of about a second.
-    #[test]
-    fn the_lap_arch_reads_as_a_circuit_with_a_gate_and_is_warned_of_alone() {
-        use crate::play::check::{PieceAt, Severity, check_zone};
-        let at = PieceAt::new("play_lap_arch", vec![]);
-        let circuit = placed(&[("play_lap_arch", 0.0), ("play_gate_ring", 30.0)]);
-        let report = check_zone(&circuit, &at, None);
-        assert!(report.is_clear(), "{report:#?}");
-        assert_eq!(report.summary.as_deref(), Some("1 start, 1 gate, 1 finish"));
-
-        let alone = placed(&[("play_lap_arch", 0.0)]);
-        let report = check_zone(&alone, &at, None);
-        assert!(report.is_ready(), "it runs: {report:#?}");
-        assert!(
-            report
-                .findings
-                .iter()
-                .any(|f| f.severity == Severity::Warning
-                    && f.text.starts_with("The start and the finish overlap")),
-            "{report:#?}"
-        );
-    }
-
-    /// A record holding each of `pieces` under its slug, placed on its own
-    /// at `z` along a line.
-    fn placed(pieces: &[(&str, f32)]) -> crate::pds::RoomRecord {
-        use crate::play::roster::tests::{absolute, record};
-        let mut placements = Vec::new();
-        let mut generators = Vec::new();
-        for (slug, z) in pieces {
-            let entry = crate::catalogue::by_slug(slug).unwrap_or_else(|| panic!("{slug}"));
-            generators.push((*slug, entry.build("")));
-            let mut placement = absolute(slug);
-            if let crate::pds::Placement::Absolute { transform, .. } = &mut placement {
-                transform.translation = Fp3([0.0, 0.0, *z]);
-            }
-            placements.push(placement);
-        }
-        record(generators, placements)
     }
 }

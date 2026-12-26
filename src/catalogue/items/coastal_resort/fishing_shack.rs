@@ -9,15 +9,15 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::pirate::hull::Hull;
 use crate::catalogue::items::util::{
     boss, carried, cut_round, firm, footing, hoop, id_quat, limb, nest, plus, quat_mul, quat_x,
     quat_y, quat_z, slab,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, SitePreference, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp3, Generator};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::RESORT_POOR;
 use super::beach::{heap, oleander, palm, strung};

@@ -335,7 +335,7 @@ pub fn request_blob_audio(
     let source_for_task = key.clone();
     let task = pool.spawn(async move {
         let fut = fetch_bytes_for(source_for_task);
-        crate::config::http::run_or(fut, Err(AssetFetchError::TimedOut)).await
+        crate::basis::http::run_or(fut, Err(AssetFetchError::TimedOut)).await
     });
     commands.spawn(BlobAudioTask {
         key,
@@ -477,7 +477,7 @@ fn apply_target(
 /// `blob_fetch` module so the OOM-guard and wasm/native split match
 /// the image cache exactly.
 async fn fetch_bytes_for(key: AudioReferenceKey) -> blob_fetch::FetchedBytes {
-    let client = config::http::default_client();
+    let client = crate::basis::http::default_client();
     let max = config::interaction::audio::MAX_CLIP_BYTES;
     match key {
         AudioReferenceKey::Url(url) => {

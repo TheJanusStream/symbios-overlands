@@ -15,7 +15,7 @@ use bevy_egui::egui;
 use super::widgets::{color_picker, text_draft_row};
 use crate::pds::identity::{clean_world_name, world_name_refusal};
 use crate::pds::{BannerDivision, BannerMark, WorldIdentity};
-use crate::seeded_defaults::SceneCharacter;
+use crate::seeded::SceneCharacter;
 
 /// What a suggestion is drawn from: the world's seed - its land - and the
 /// borough a Berlin square lies in.

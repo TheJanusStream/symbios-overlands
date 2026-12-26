@@ -60,7 +60,7 @@ pub(in crate::catalogue::items) mod stern;
 
 pub(in crate::catalogue::items) use lent::*;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the working port: a garrison, a bonded
 /// warehouse and prizes to careen read as Modest to Rich.

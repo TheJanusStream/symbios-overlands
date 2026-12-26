@@ -11,14 +11,14 @@
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     battered, boss, cut_round, firm, footing, id_quat, limb, nest, plus, quat_x, quat_y, slab,
     turned,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, SitePreference, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::RESORT_BAND;
 use super::beach::{canopy, flag, lamp_post, lemonade, palm, tub};
@@ -650,11 +650,11 @@ fn crown() -> Vec<Generator> {
         CREAM,
     )));
     let mut eye = Icing::new();
-    let circle = crate::catalogue::items::steampunk::wrought::arc([0.0; 2], 0.34, [0.0, TAU], 13);
+    let circle = crate::making::wrought::arc([0.0; 2], 0.34, [0.0, TAU], 13);
     eye.sheet(Coat::Room, &circle[..12], -0.02);
     eye.strap(
         WHITE,
-        &crate::catalogue::items::steampunk::wrought::arc([0.0; 2], 0.38, [0.0, TAU], 13),
+        &crate::making::wrought::arc([0.0; 2], 0.38, [0.0, TAU], 13),
         [0.11; 2],
         0.14,
         0.0,

@@ -4,11 +4,11 @@
 //!
 //! **The arrival camera** is the game's own on arrival (#1785): behind the
 //! body set down at the landing, facing the way the landing faces, at the
-//! rest radius ([`ORBIT_RADIUS`](crate::config::camera::ORBIT_RADIUS)) and at
+//! rest radius ([`ORBIT_RADIUS`](crate::basis::view::ORBIT_RADIUS)) and at
 //! the landing's own pitch where it sets one (#1777), else the rest pitch
-//! ([`ORBIT_PITCH`](crate::config::camera::ORBIT_PITCH)), looking at the
+//! ([`ORBIT_PITCH`](crate::basis::view::ORBIT_PITCH)), looking at the
 //! body's origin a metre over the ground
-//! ([`SPAWN_HEIGHT_OFFSET`](crate::config::rover::SPAWN_HEIGHT_OFFSET)), and
+//! ([`SPAWN_HEIGHT_OFFSET`](crate::basis::bodies::SPAWN_HEIGHT_OFFSET)), and
 //! slid in along its ray where rising ground behind the body would hide it,
 //! as the player's camera is ([`crate::camera::clear_of_terrain`]). Its lens
 //! is the game's ([`crate::camera::perspective_lens`]) on a 16:9 frame. At the
@@ -69,7 +69,7 @@ use bevy::math::Affine3A;
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 
-use crate::catalogue::items::measure::{is_primitive, transform_of};
+use crate::measure::{is_primitive, transform_of};
 use crate::pds::{Environment, Generator, Placement, RoomRecord, TimeOfDay};
 use crate::terrain::FinishedHeightMap;
 
@@ -128,7 +128,7 @@ pub(super) struct ArrivalView {
 pub(super) fn arrival_pitch(landing: &crate::pds::DefaultLanding) -> f32 {
     landing
         .pitch_deg
-        .map_or(crate::config::camera::ORBIT_PITCH, |pitch| {
+        .map_or(crate::basis::view::ORBIT_PITCH, |pitch| {
             pitch.0.to_radians()
         })
 }
@@ -141,7 +141,7 @@ impl ArrivalView {
         let landing =
             crate::world_builder::compile::landing_on(record, terrain).or(record.default_landing)?;
         let [x, z] = landing.pos.0;
-        let floor = terrain.world_height_at(x, z) + crate::config::rover::SPAWN_HEIGHT_OFFSET;
+        let floor = terrain.world_height_at(x, z) + crate::basis::bodies::SPAWN_HEIGHT_OFFSET;
         let focus = Vec3::new(x, landing.y.map_or(floor, |y| y.0.max(floor)), z);
         Some(Self::around(
             focus,
@@ -175,7 +175,7 @@ impl ArrivalView {
 
     /// The way the body faces, horizontal and unit: -Z turned by the yaw.
     pub(super) fn facing(&self) -> Vec3 {
-        crate::player::spawn_facing(self.yaw_deg) * Vec3::NEG_Z
+        crate::pds::room::spawn_facing(self.yaw_deg) * Vec3::NEG_Z
     }
 
     /// Whether `point` is in the frame.
@@ -198,9 +198,9 @@ impl ArrivalView {
 /// any terrain pulls it in.
 pub(super) fn rest_eye(focus: Vec3, yaw_deg: f32, pitch: f32) -> Vec3 {
     // A turn about the vertical always has a heading.
-    let yaw = crate::camera::yaw_behind(crate::player::spawn_facing(yaw_deg)).unwrap_or(0.0);
+    let yaw = crate::camera::yaw_behind(crate::pds::room::spawn_facing(yaw_deg)).unwrap_or(0.0);
     let rotation = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(-pitch);
-    focus + rotation * Vec3::new(0.0, 0.0, crate::config::camera::ORBIT_RADIUS)
+    focus + rotation * Vec3::new(0.0, 0.0, crate::basis::view::ORBIT_RADIUS)
 }
 
 /// Whether the straight line from `from` to `to` keeps over the ground: no
@@ -244,7 +244,7 @@ pub(super) fn drawn_top(root: &Generator) -> Option<f32> {
     fn visit(node: &Generator, world: Affine3A, top: &mut Option<f32>) {
         let mut raise = |y: f32| *top = Some(top.map_or(y, |t: f32| t.max(y)));
         if is_primitive(&node.kind) {
-            for p in crate::world_builder::primitive_points(&node.kind) {
+            for p in crate::mesher::primitive_points(&node.kind) {
                 raise(world.transform_point3(p).y);
             }
         } else if let Some(def) = node.kind.shape_def()
@@ -356,7 +356,7 @@ pub(super) struct FirstView {
 /// `None` for a record with no landing.
 pub(super) fn first_view(
     record: &RoomRecord,
-    scene: &crate::seeded_defaults::scene::SceneCharacter,
+    scene: &crate::seeded::scene::SceneCharacter,
     terrain: &FinishedHeightMap,
     unix_secs: f64,
 ) -> Option<FirstView> {
@@ -567,11 +567,11 @@ fn procedural(
     seed: u64,
 ) -> Option<(
     RoomRecord,
-    crate::seeded_defaults::scene::SceneCharacter,
+    crate::seeded::scene::SceneCharacter,
     FinishedHeightMap,
     Made,
 )> {
-    if crate::seeded_defaults::RegionSource::for_seed(seed)
+    if crate::seeded::RegionSource::for_seed(seed)
         .berlin_square()
         .is_some()
     {
@@ -590,7 +590,7 @@ fn procedural(
     let terrain = FinishedHeightMap(crate::terrain::rebuild_heightmap_for_record(&record), None);
     Some((
         record,
-        crate::seeded_defaults::scene::SceneCharacter::for_seed(seed),
+        crate::seeded::scene::SceneCharacter::for_seed(seed),
         terrain,
         made,
     ))
@@ -1107,10 +1107,10 @@ mod tests {
         let flat = terrain(65, 2.0, |_, _| 0.0);
         let focus = Vec3::new(0.0, 1.0, 0.0);
         for yaw in [0.0f32, 90.0, 180.0, 233.0] {
-            let view = ArrivalView::around(focus, yaw, crate::config::camera::ORBIT_PITCH, &flat);
+            let view = ArrivalView::around(focus, yaw, crate::basis::view::ORBIT_PITCH, &flat);
             let back = view.eye - view.focus;
-            let pitch = crate::config::camera::ORBIT_PITCH;
-            let radius = crate::config::camera::ORBIT_RADIUS;
+            let pitch = crate::basis::view::ORBIT_PITCH;
+            let radius = crate::basis::view::ORBIT_RADIUS;
             assert!((back.length() - radius).abs() < 1e-3, "yaw {yaw}: {back}");
             assert!(
                 (back.y - radius * pitch.sin()).abs() < 1e-3,
@@ -1123,7 +1123,7 @@ mod tests {
                 "yaw {yaw}: looks {looks}, faces {facing}"
             );
         }
-        let east = ArrivalView::around(focus, 90.0, crate::config::camera::ORBIT_PITCH, &flat);
+        let east = ArrivalView::around(focus, 90.0, crate::basis::view::ORBIT_PITCH, &flat);
         assert!(east.eye.x > 11.0 && east.eye.z.abs() < 1e-3, "{}", east.eye);
     }
 
@@ -1134,10 +1134,10 @@ mod tests {
     fn rising_ground_behind_the_body_pulls_the_camera_in() {
         let ramp = terrain(65, 2.0, |_, z| (z * 0.8).max(0.0));
         let focus = Vec3::new(0.0, 1.0, 0.0);
-        let view = ArrivalView::around(focus, 0.0, crate::config::camera::ORBIT_PITCH, &ramp);
+        let view = ArrivalView::around(focus, 0.0, crate::basis::view::ORBIT_PITCH, &ramp);
         let reach = view.eye.distance(view.focus);
         assert!(
-            reach < crate::config::camera::ORBIT_RADIUS - 1.0,
+            reach < crate::basis::view::ORBIT_RADIUS - 1.0,
             "the camera stayed {reach} m out, in the hill"
         );
         assert!(view.eye.y >= ramp.world_height_at(view.eye.x, view.eye.z));
@@ -1155,7 +1155,7 @@ mod tests {
         let view = ArrivalView::around(
             Vec3::new(0.0, 1.0, 0.0),
             0.0,
-            crate::config::camera::ORBIT_PITCH,
+            crate::basis::view::ORBIT_PITCH,
             &flat,
         );
         assert!(view.frames(Vec3::new(0.0, 0.0, -10.0)), "the ground ahead");

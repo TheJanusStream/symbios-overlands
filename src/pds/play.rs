@@ -1,6 +1,6 @@
 //! The play kit's record pieces (#1987, Group 30): the bodies of
-//! [`GeneratorKind::Zone`](super::generator::GeneratorKind::Zone) and
-//! [`GeneratorKind::Collectible`](super::generator::GeneratorKind::Collectible).
+//! [`GeneratorKind::Zone`] and
+//! [`GeneratorKind::Collectible`].
 //!
 //! A **zone** is a volume with a role in a course: its start, one of its
 //! gates (in order), or its finish - or an **area** (#2019), which belongs
@@ -53,6 +53,7 @@
 
 use std::fmt;
 
+use super::generator::{Generator, GeneratorKind};
 use super::types::Fp3;
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde::ser::SerializeMap;
@@ -82,7 +83,7 @@ impl FieldsOf for PlayPiece {
 ///
 /// Flattened into [`ZoneParams`] and [`CollectibleParams`], it reads every
 /// member of the piece's object that neither the piece nor its
-/// [`Generator`](super::generator::Generator) knows. Empty, it writes
+/// [`Generator`] knows. Empty, it writes
 /// nothing; otherwise serialising fails with a sentence that names the
 /// fields and says "cannot be serialized", which the save path
 /// ([`unserializable_reason`](super::record_size::unserializable_reason))
@@ -374,7 +375,7 @@ fn is_default_tint(tint: &Fp3) -> bool {
     tint.wire() == default_collectible_tint().wire()
 }
 
-/// The body of a [`GeneratorKind::Zone`](super::generator::GeneratorKind::Zone):
+/// The body of a [`GeneratorKind::Zone`]:
 /// a volume with a role in one course. Every member reads leniently (a
 /// missing one takes its default), so hand-written JSON never fails the
 /// whole record for a field left out; a member this build does not know is
@@ -469,7 +470,7 @@ impl ZoneParams {
 }
 
 /// The body of a
-/// [`GeneratorKind::Collectible`](super::generator::GeneratorKind::Collectible):
+/// [`GeneratorKind::Collectible`]:
 /// a token that belongs to one hunt, floating a metre above the node's
 /// origin (so a piece placed on the ground floats at a walker's chest).
 /// Every member reads leniently, as a zone's do.
@@ -518,4 +519,23 @@ impl CollectibleParams {
     pub fn is_inert(&self) -> bool {
         self.hunt.is_empty() || self.token == CollectibleToken::Unknown || !self.unknown.is_empty()
     }
+}
+
+/// Whether `node`'s tree holds a zone of the role Area (#2019): what a
+/// rule's area name must name. Such a tree is keyed an item of its own by
+/// each drop and `place` (#2021,
+/// `crate::catalogue::items::play::keeps_its_own_item`), so a rule names
+/// each plate apart.
+pub fn holds_area(node: &Generator) -> bool {
+    matches!(&node.kind, GeneratorKind::Zone(zone) if zone.is_area())
+        || node.children.iter().any(holds_area)
+}
+
+/// Whether `generator`'s tree holds a course gate: a zone of the role Gate
+/// at its root or anywhere under it (#1991). Such a tree is never shared
+/// between placements by a drop or by the agent's `place`, because a gate's
+/// order is its generator's (see `play::check::renumber_gates`).
+pub fn holds_a_course_gate(generator: &Generator) -> bool {
+    matches!(&generator.kind, GeneratorKind::Zone(zone) if zone.role == ZoneRole::Gate)
+        || generator.children.iter().any(holds_a_course_gate)
 }

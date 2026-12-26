@@ -12,14 +12,14 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy::math::Vec3;
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     boss, cut_round, firm, footing, id_quat, limb, nest, plus, quat_x, quat_y, slab, steady,
     turned, turning,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, SitePreference, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::RESORT_BAND;
 use super::beach::{bench, canopy, flag, lemonade, oleander, palm, pennants, strung, tub};
@@ -342,11 +342,11 @@ fn lantern() -> Vec<Generator> {
             quat_x([0.5, 0.3, -0.3, -0.5][i]),
         );
     }
-    let eye = crate::catalogue::items::steampunk::wrought::arc([0.0; 2], 0.20, [0.0, TAU], 11);
+    let eye = crate::making::wrought::arc([0.0; 2], 0.20, [0.0, TAU], 11);
     panel.sheet(Coat::Beam, &eye[..10], -0.60);
     panel.strap(
         Coat::Mirror,
-        &crate::catalogue::items::steampunk::wrought::arc([0.0; 2], 0.25, [0.0, TAU], 11),
+        &crate::making::wrought::arc([0.0; 2], 0.25, [0.0, TAU], 11),
         [0.07; 2],
         0.07,
         -0.57,

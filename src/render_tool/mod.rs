@@ -76,7 +76,7 @@
 //! written at 640x360.
 //!
 //! `--play-view` (#1360) is the play-distance instrument: one 1920x1080 frame
-//! from [`crate::config::camera::ORBIT_RADIUS`] metres at that module's
+//! from [`crate::basis::view::ORBIT_RADIUS`] metres at that module's
 //! `ORBIT_PITCH`, on the lens the game leaves at Bevy's default, over a lit
 //! ground plane, with every subject stood where the game stands it. The frame
 //! a vehicle design is accepted on - detail that reads on a zoomed sheet is
@@ -126,28 +126,22 @@ use bevy_symbios_avatar::AvatarSystems;
 use clap::Parser;
 
 use crate::pds::AvatarBody;
-use crate::pds::avatar::default_visuals::{build_for_did_in_livery, build_in_livery};
 use crate::pds::types::{Fp, Fp2};
 use crate::pds::{Generator, GeneratorKind, RoomRecord};
+use crate::vehicles::{build_for_did_in_livery, build_in_livery};
 
 mod ambient_wav;
 mod cover;
 mod driver;
 mod editor;
 mod figure;
+mod first_view;
 mod floating;
 mod game_camera;
-mod heard_wav;
-// The floating report's class a for one generator, lent to the catalogue's
-// overhaul guard and census (#1575) and to the street buildings' check
-// (#1598).
-pub(crate) use floating::free_parts;
-#[cfg(test)]
-pub(crate) use floating::plan_reach;
-mod first_view;
 mod generator_file;
 mod gif;
 mod headless;
+mod heard_wav;
 mod pictures;
 mod rig;
 pub(crate) mod rigged;
@@ -210,8 +204,8 @@ struct Args {
     #[arg(long)]
     avatar: Option<String>,
     /// Judge a subject at the distance the game shows it (#1360): one
-    /// 1920x1080 frame from [`crate::config::camera::ORBIT_RADIUS`] metres
-    /// at [`ORBIT_PITCH`](crate::config::camera::ORBIT_PITCH), on the lens
+    /// 1920x1080 frame from [`crate::basis::view::ORBIT_RADIUS`] metres
+    /// at [`ORBIT_PITCH`](crate::basis::view::ORBIT_PITCH), on the lens
     /// the game leaves at Bevy's default, over a ground plane.
     ///
     /// Every earlier pass at the vehicles was judged on zoomed contact
@@ -222,7 +216,7 @@ struct Args {
     /// The ground plane is what makes hover and wheels legible, so the
     /// subject is stood where the game stands it: a craft that settles on a
     /// suspension goes at its derived ride height
-    /// ([`ground_ride_height`](crate::pds::avatar::default_visuals::ground_ride_height)),
+    /// ([`ground_ride_height`](crate::vehicles::ground_ride_height)),
     /// and anything with no such record - an airship, a `--generator` file,
     /// the reference figure - rests on its own drawn bounds unless
     /// `--ride-height` says otherwise.
@@ -247,33 +241,33 @@ struct Args {
     /// colour. This holds everything else still and changes only the scheme.
     /// The index is into the table the subject's craft type paints from: its
     /// family's heritage list
-    /// ([`livery::BOAT_LIVERIES`](crate::pds::avatar::livery::BOAT_LIVERIES),
-    /// [`livery::SKIFF_LIVERIES`](crate::pds::avatar::livery::SKIFF_LIVERIES)),
+    /// ([`livery::BOAT_LIVERIES`](crate::vehicles::livery::BOAT_LIVERIES),
+    /// [`livery::SKIFF_LIVERIES`](crate::vehicles::livery::SKIFF_LIVERIES)),
     /// or a type's own
-    /// ([`livery::WAGON_LIVERIES`](crate::pds::avatar::livery::WAGON_LIVERIES),
-    /// [`livery::BUGGY_LIVERIES`](crate::pds::avatar::livery::BUGGY_LIVERIES)
+    /// ([`livery::WAGON_LIVERIES`](crate::vehicles::livery::WAGON_LIVERIES),
+    /// [`livery::BUGGY_LIVERIES`](crate::vehicles::livery::BUGGY_LIVERIES)
     /// and a raider's
-    /// [`livery::RAIDER_LIVERIES`](crate::pds::avatar::livery::RAIDER_LIVERIES),
-    /// [`livery::CYCLECAR_LIVERIES`](crate::pds::avatar::livery::CYCLECAR_LIVERIES),
-    /// [`livery::JUNK_LIVERIES`](crate::pds::avatar::livery::JUNK_LIVERIES)),
+    /// [`livery::RAIDER_LIVERIES`](crate::vehicles::livery::RAIDER_LIVERIES),
+    /// [`livery::CYCLECAR_LIVERIES`](crate::vehicles::livery::CYCLECAR_LIVERIES),
+    /// [`livery::JUNK_LIVERIES`](crate::vehicles::livery::JUNK_LIVERIES)),
     /// or an aircraft or airship type's theme-weighted list
-    /// ([`livery::HELICOPTER_LIVERIES`](crate::pds::avatar::livery::HELICOPTER_LIVERIES),
-    /// [`livery::TRAINER_LIVERIES`](crate::pds::avatar::livery::TRAINER_LIVERIES),
-    /// [`livery::COAXIAL_LIVERIES`](crate::pds::avatar::livery::COAXIAL_LIVERIES),
-    /// [`livery::TANDEM_LIVERIES`](crate::pds::avatar::livery::TANDEM_LIVERIES),
-    /// [`livery::AIRPLANE_LIVERIES`](crate::pds::avatar::livery::AIRPLANE_LIVERIES),
-    /// [`livery::BIPLANE_LIVERIES`](crate::pds::avatar::livery::BIPLANE_LIVERIES),
+    /// ([`livery::HELICOPTER_LIVERIES`](crate::vehicles::livery::HELICOPTER_LIVERIES),
+    /// [`livery::TRAINER_LIVERIES`](crate::vehicles::livery::TRAINER_LIVERIES),
+    /// [`livery::COAXIAL_LIVERIES`](crate::vehicles::livery::COAXIAL_LIVERIES),
+    /// [`livery::TANDEM_LIVERIES`](crate::vehicles::livery::TANDEM_LIVERIES),
+    /// [`livery::AIRPLANE_LIVERIES`](crate::vehicles::livery::AIRPLANE_LIVERIES),
+    /// [`livery::BIPLANE_LIVERIES`](crate::vehicles::livery::BIPLANE_LIVERIES),
     /// which the autogyro wears too,
-    /// [`livery::TWIN_LIVERIES`](crate::pds::avatar::livery::TWIN_LIVERIES),
-    /// [`livery::RACER_LIVERIES`](crate::pds::avatar::livery::RACER_LIVERIES),
-    /// [`livery::ZEPPELIN_LIVERIES`](crate::pds::avatar::livery::ZEPPELIN_LIVERIES)
+    /// [`livery::TWIN_LIVERIES`](crate::vehicles::livery::TWIN_LIVERIES),
+    /// [`livery::RACER_LIVERIES`](crate::vehicles::livery::RACER_LIVERIES),
+    /// [`livery::ZEPPELIN_LIVERIES`](crate::vehicles::livery::ZEPPELIN_LIVERIES)
     /// and the airship fan-out's
-    /// [`livery::BLIMP_LIVERIES`](crate::pds::avatar::livery::BLIMP_LIVERIES),
-    /// [`livery::STEAM_LIVERIES`](crate::pds::avatar::livery::STEAM_LIVERIES),
-    /// [`livery::GALLEON_LIVERIES`](crate::pds::avatar::livery::GALLEON_LIVERIES),
-    /// [`livery::BALLOON_LIVERIES`](crate::pds::avatar::livery::BALLOON_LIVERIES),
-    /// [`livery::HYBRID_LIVERIES`](crate::pds::avatar::livery::HYBRID_LIVERIES) and
-    /// [`livery::FLOATER_LIVERIES`](crate::pds::avatar::livery::FLOATER_LIVERIES),
+    /// [`livery::BLIMP_LIVERIES`](crate::vehicles::livery::BLIMP_LIVERIES),
+    /// [`livery::STEAM_LIVERIES`](crate::vehicles::livery::STEAM_LIVERIES),
+    /// [`livery::GALLEON_LIVERIES`](crate::vehicles::livery::GALLEON_LIVERIES),
+    /// [`livery::BALLOON_LIVERIES`](crate::vehicles::livery::BALLOON_LIVERIES),
+    /// [`livery::HYBRID_LIVERIES`](crate::vehicles::livery::HYBRID_LIVERIES) and
+    /// [`livery::FLOATER_LIVERIES`](crate::vehicles::livery::FLOATER_LIVERIES),
     /// whose index names a scheme outright, whatever the subject's theme).
     /// It WRAPS, so a survey loop that runs past the end draws each scheme
     /// once rather than the last one twice. `--outfit` prints the name a seed
@@ -556,7 +550,7 @@ struct Args {
 #[derive(clap::Args)]
 struct SeedListArgs {
     /// List the first `--family-count` seeds whose
-    /// [`ChassisFamily`](crate::seeded_defaults::ChassisFamily) matches
+    /// [`ChassisFamily`](crate::seeded::ChassisFamily) matches
     /// (`humanoid` | `beast` | `winged` | `boat` | `airship` | `skiff` |
     /// `helicopter` | `airplane`) and exit - a survey aid for
     /// the avatar overhaul: pick seeds from the printed list, then render each
@@ -2174,7 +2168,7 @@ fn build_rig(args: &Args, is_world: bool) -> CameraRig {
         yaw: args.camera.yaw.unwrap_or(0.0).to_radians(),
         pitch: args.camera.elev.unwrap_or(0.0).to_radians().clamp(
             crate::config::camera::FIRST_PERSON_PITCH_LOWER_LIMIT,
-            crate::config::camera::PITCH_UPPER_LIMIT,
+            crate::basis::view::PITCH_UPPER_LIMIT,
         ),
     });
     // `--play-view` leaves distance and elevation unset so the framing can
@@ -2518,7 +2512,7 @@ fn seeded_slot(spec: &str, livery: Option<usize>) -> Slot {
     };
     Slot {
         generator: generator_body(body, spec),
-        ride: crate::pds::avatar::default_visuals::ground_ride_height(&loco),
+        ride: crate::vehicles::ground_ride_height(&loco),
         label,
     }
 }
@@ -2588,8 +2582,8 @@ fn report_record(args: &Args) -> RoomRecord {
     let record = match &args.look.world_record {
         Some(path) => read_room_record(path),
         None => match world.parse::<u64>() {
-            Ok(seed) => RoomRecord::default_for_seed(seed, &world_did(world)),
-            Err(_) => RoomRecord::default_for_did(world),
+            Ok(seed) => crate::seeded_defaults::build_room(seed, &world_did(world)),
+            Err(_) => crate::seeded_defaults::build_room_for_did(world),
         },
     };
     with_geo_square(record, args.look.geo_square.as_deref())
@@ -2690,9 +2684,12 @@ fn resolve_subject(args: &Args) -> Resolved {
         let (seeded, did) = match world.parse::<u64>() {
             Ok(seed) => {
                 let did = format!("did:render:{seed}");
-                (RoomRecord::default_for_seed(seed, &did), did)
+                (crate::seeded_defaults::build_room(seed, &did), did)
             }
-            Err(_) => (RoomRecord::default_for_did(world), world.clone()),
+            Err(_) => (
+                crate::seeded_defaults::build_room_for_did(world),
+                world.clone(),
+            ),
         };
         let record = match &args.look.world_record {
             Some(path) => read_room_record(path),
@@ -2721,8 +2718,8 @@ fn resolve_subject(args: &Args) -> Resolved {
     }
     if let Some(terrain) = &args.terrain {
         let record = match terrain.parse::<u64>() {
-            Ok(seed) => RoomRecord::default_for_seed(seed, &format!("did:render:{seed}")),
-            Err(_) => RoomRecord::default_for_did(terrain),
+            Ok(seed) => crate::seeded_defaults::build_room(seed, &format!("did:render:{seed}")),
+            Err(_) => crate::seeded_defaults::build_room_for_did(terrain),
         };
         let label = format!(
             "terrain-{}-{:.0}m",
@@ -2739,8 +2736,8 @@ fn resolve_subject(args: &Args) -> Resolved {
     }
     if let Some(room) = &args.room {
         let record = match room.parse::<u64>() {
-            Ok(seed) => RoomRecord::default_for_seed(seed, &format!("did:render:{seed}")),
-            Err(_) => RoomRecord::default_for_did(room),
+            Ok(seed) => crate::seeded_defaults::build_room(seed, &format!("did:render:{seed}")),
+            Err(_) => crate::seeded_defaults::build_room_for_did(room),
         };
         let label = format!("room-{}", room.replace([':', '/'], "_"));
         return Resolved::plain(Subject::Room(Box::new(record)), label);
@@ -3246,7 +3243,7 @@ mod tests {
     #[test]
     fn a_world_record_file_is_compiled_in_place_of_the_seeded_one() {
         use crate::pds::types::Fp;
-        let mut edited = RoomRecord::default_for_seed(3, "did:render:3");
+        let mut edited = crate::seeded_defaults::build_room(3, "did:render:3");
         edited
             .generators
             .retain(|name, _| name.as_str() == "base_terrain");
@@ -3356,7 +3353,7 @@ mod tests {
         // rigged humanoid is refused by name.
         let vehicle = (0..64)
             .map(|i| format!("{did}-{i}"))
-            .find(|d| !crate::seeded_defaults::ChassisFamily::for_did(d).is_rigged())
+            .find(|d| !crate::seeded::ChassisFamily::for_did(d).is_rigged())
             .expect("one of 64 DIDs rolls a vehicle");
         assert_eq!(
             lineup_slot(&vehicle, None).label,

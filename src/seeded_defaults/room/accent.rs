@@ -11,7 +11,7 @@
 //! standing in via the AncientClassical fallback.
 
 use super::particles::ParticleMood;
-use crate::seeded_defaults::scene::{SceneCharacter, ThemeArchetype};
+use crate::seeded::scene::{SceneCharacter, ThemeArchetype};
 
 /// Smoky dark-red the fog/sky drift toward as a room's escalation rises -
 /// the haze of a fought-over settlement.
@@ -497,7 +497,7 @@ mod tests {
         for seed in [2u64, 24, 17] {
             let theme = SceneCharacter::for_seed(seed).theme;
             let g = theme_grading(theme);
-            let env = crate::pds::RoomRecord::default_for_seed(seed, "did:test:grade").environment;
+            let env = crate::seeded_defaults::build_room(seed, "did:test:grade").environment;
             assert_eq!(env.grade_temperature.0, g.temperature, "{theme:?}");
             assert_eq!(env.grade_tint.0, g.tint, "{theme:?}");
             assert_eq!(env.grade_saturation.0, g.saturation, "{theme:?}");

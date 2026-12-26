@@ -13,7 +13,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, SitePreference, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::cargo::{bottle, cask, keg, palm};
 use super::coats::{BLUE, CREAM, Coat, Hue, OAK, RED, TEAL, YELLOW};

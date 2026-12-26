@@ -14,7 +14,7 @@
 //! [`street_parish`](super::street_parish).
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_parish::{ROUND, SOLID_ROUND, materials, parish_rules};
 

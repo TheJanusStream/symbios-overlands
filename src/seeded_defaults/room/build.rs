@@ -1,7 +1,7 @@
 //! The DID-seeded room assembler: how a blank record becomes an inhabited
 //! world.
 //!
-//! `RoomRecord::default_for_seed` used to live in `pds/room.rs` beside the
+//! [`build_room`] used to live in `pds/room.rs` beside the
 //! wire lexicon and the publish planner, which put a third of the terrain,
 //! palette, scatter and settlement rules inside the file that defines the
 //! record's serialised shape. They are different jobs with different
@@ -10,9 +10,8 @@
 //! client re-derives the same seeded room from the same DID, so a change
 //! here changes what other people see standing in the same world (#1159).
 //!
-//! `RoomRecord::default_for_seed` and `default_for_did` remain, as one-line
-//! forwarders into [`build_room`] and [`build_room_for_did`], so the sixty
-//! or so call sites and every test keep the name they already use.
+//! The record type has no builder of its own: it would have to ask this module,
+//! which stands above it. Whoever wants a seeded world asks here.
 //!
 //! Nothing here decides its own values: each rule is derived by a sibling
 //! module of [`crate::seeded_defaults`] (palette, terrain, atmosphere,
@@ -32,8 +31,8 @@ use crate::pds::generator::{Generator, GeneratorKind, ParticleParams, Placement,
 use crate::pds::room::{DefaultLanding, Environment, RoomRecord, generator_entity_count};
 use crate::pds::terrain::SovereignTerrainConfig;
 use crate::pds::types::{Fp, Fp2, Fp3, Fp4, Fp64, TransformData};
+use crate::seeded::names::SETTLEMENT_PROP;
 use crate::seeded_defaults::room::settlement::MEMBER_SINK;
-use crate::world_builder::compile::scatter::SETTLEMENT_PROP;
 
 /// Zero-configuration homeworld. When a client visits a DID whose owner
 /// has never saved a custom record, this builds the canonical default
@@ -47,7 +46,7 @@ use crate::world_builder::compile::scatter::SETTLEMENT_PROP;
 /// been published to a PDS keep their stored values verbatim - the
 /// seed pipeline only fills in the blank-record case here.
 pub fn build_room_for_did(did: &str) -> RoomRecord {
-    build_room(crate::seeded_defaults::fnv1a_64(did), did)
+    build_room(crate::seeded::fnv1a_64(did), did)
 }
 
 /// Per-instance entity ceiling for one seeded tree (#810). L-system
@@ -100,8 +99,8 @@ const GULL_STREAM_SALT: u64 = 0x1782_6011_1782_6011;
 /// How much of its dirt a seeded path shows at its middle (#1779), by the
 /// biome the world grows: trampled snow shows its earth less than a meadow
 /// path, which a dirt layer at full share would paint as a dark smear.
-fn path_share(biome: crate::seeded_defaults::scene::BiomeArchetype) -> f32 {
-    use crate::seeded_defaults::scene::BiomeArchetype::*;
+fn path_share(biome: crate::seeded::scene::BiomeArchetype) -> f32 {
+    use crate::seeded::scene::BiomeArchetype::*;
     match biome {
         Glacial | Tundra | Alpine => 0.45,
         Arid | Badlands | Volcanic => 0.7,
@@ -132,7 +131,7 @@ fn fit_tree_budget(tree: &mut Generator, slug: &str) -> u64 {
     } = &mut tree.kind
     {
         loop {
-            match crate::world_builder::lsystem::lsystem_entity_estimate(
+            match crate::growing::lsystem_entity_estimate(
                 source_code,
                 finalization_code,
                 *iterations,
@@ -162,7 +161,7 @@ fn fit_tree_budget(tree: &mut Generator, slug: &str) -> u64 {
 /// siting (#905). At the default 512-cell / ~2 m terrain this is a
 /// ~10 m proxy cell - building-footprint scale, coarse enough that
 /// the synchronous generation stays a low-single-digit-millisecond
-/// cost inside `default_for_seed`.
+/// cost inside [`build_room`].
 const SETTLEMENT_PROXY_GRID: u32 = 96;
 
 /// The terrain probe a seeded world's settlement is sited on (#905): the
@@ -174,7 +173,7 @@ pub(super) fn settlement_probe(
 ) -> crate::seeded_defaults::TerrainProbe {
     crate::seeded_defaults::TerrainProbe::new(
         &gen_jobs::run_heightmap_proxy(
-            &crate::terrain::heightmap_params_as_derived(terrain_cfg),
+            &crate::pds::terrain::heightmap_params_as_derived(terrain_cfg),
             SETTLEMENT_PROXY_GRID,
         ),
         water_y,
@@ -186,11 +185,11 @@ pub(super) fn settlement_probe(
 /// manual re-roll path. `seed` drives every derived value (terrain
 /// shape, palette, atmosphere, scatters, landmark, audio, …), its source
 /// among them (#1589): a quarter of seeds draw a square of real Berlin
-/// ([`crate::seeded_defaults::RegionSource`]). `did` is kept only for the
+/// ([`crate::seeded::RegionSource`]). `did` is kept only for the
 /// per-species generator builders that take the local DID.
-/// `default_for_did` is exactly `default_for_seed(fnv1a_64(did), did)`.
+/// [`build_room_for_did`] is exactly `build_room(fnv1a_64(did), did)`.
 pub fn build_room(seed: u64, did: &str) -> RoomRecord {
-    let berlin = crate::seeded_defaults::RegionSource::for_seed(seed).berlin_square();
+    let berlin = crate::seeded::RegionSource::for_seed(seed).berlin_square();
     build_room_with_source(seed, did, berlin)
 }
 
@@ -228,8 +227,8 @@ pub(crate) fn build_room_planned(
 
 /// [`build_room_for_did`] at a `pace` ([`build_room_in_steps`]).
 pub(crate) async fn build_room_for_did_in_steps(did: &str, pace: &mut Pace) -> RoomRecord {
-    let seed = crate::seeded_defaults::fnv1a_64(did);
-    let berlin = crate::seeded_defaults::RegionSource::for_seed(seed).berlin_square();
+    let seed = crate::seeded::fnv1a_64(did);
+    let berlin = crate::seeded::RegionSource::for_seed(seed).berlin_square();
     build_room_in_steps(seed, did, berlin, pace).await.0
 }
 
@@ -250,9 +249,10 @@ async fn build_room_in_steps(
     };
     use crate::pds::types::{BiomeFilter, ScatterBounds, WaterRelation};
     use crate::pds::{Fp2, TortureParams};
+    use crate::seeded::SceneCharacter;
     use crate::seeded_defaults::{
-        AmbientParticles, Atmosphere, BiomeTextures, RockScatters, RoomPalette, SceneCharacter,
-        SettlementPlan, TerrainShape, TreeScatters, WaterDynamics,
+        AmbientParticles, Atmosphere, BiomeTextures, RockScatters, RoomPalette, SettlementPlan,
+        TerrainShape, TreeScatters, WaterDynamics,
     };
 
     let did_seed = seed;
@@ -1074,7 +1074,7 @@ async fn build_room_in_steps(
         // The hamlet's houses (#1797): one set of its theme's detached house.
         if let Some(hamlet) = &hamlet {
             generators.insert(
-                crate::seeded_defaults::room::hamlet::HAMLET.to_string(),
+                crate::seeded::names::HAMLET.to_string(),
                 hamlet.generator(prosperity, escalation),
             );
             placements.push(hamlet.placement());
@@ -1286,10 +1286,7 @@ async fn build_room_in_steps(
     // A farm's orchard (#1791), sited with the paths above: its tree, fitted
     // to the budget with the stands, and its grid.
     if let (Some(orchard), Some((tree, _))) = (&farm.orchard, orchard_tree) {
-        generators.insert(
-            crate::seeded_defaults::room::fields::ORCHARD.to_string(),
-            tree,
-        );
+        generators.insert(crate::seeded::names::ORCHARD.to_string(), tree);
         placements.push(orchard.placement());
     }
 
@@ -1405,7 +1402,8 @@ async fn build_room_in_steps(
         // theme's dark is its hour's - the moon, a night sky - rather than
         // a dimmed noon the hour would dim again.
         (Some(hour), Some(landing)) => {
-            let facing = crate::player::spawn_facing(landing.yaw_deg.0) * bevy::math::Vec3::NEG_Z;
+            let facing =
+                crate::pds::room::spawn_facing(landing.yaw_deg.0) * bevy::math::Vec3::NEG_Z;
             hour.compose(bevy::math::Vec2::new(facing.x, facing.z), &mut environment);
         }
         // Theme nightfall: a nocturnal theme (cyberpunk neon) drops the sun
@@ -1557,9 +1555,7 @@ pub(crate) fn build_member_generator(
     );
     // A calm world's grammar houses smoke from their chimneys (#1782): its
     // buildings stand whole, a ruin's hearth is cold.
-    if crate::seeded_defaults::EscalationTier::from_unit(escalation)
-        == crate::seeded_defaults::EscalationTier::Calm
-    {
+    if crate::seeded::EscalationTier::from_unit(escalation) == crate::seeded::EscalationTier::Calm {
         crate::seeded_defaults::room::life::light_the_hearths(&mut member_gen, member.grammar_seed);
     }
     scale_about_ground(&mut member_gen, member.scale);
@@ -1800,7 +1796,7 @@ fn apply_textures_to_material(
 /// signature surface is therefore built *with* the room's own colours,
 /// mapped onto whichever of its fields carries the same meaning.
 fn apply_biome_signature_surface(
-    biome: crate::seeded_defaults::BiomeArchetype,
+    biome: crate::seeded::BiomeArchetype,
     seed: u64,
     palette: &crate::seeded_defaults::RoomPalette,
     material: &mut crate::pds::terrain::SovereignMaterialConfig,
@@ -1810,7 +1806,7 @@ fn apply_biome_signature_surface(
         SovereignIceConfig, SovereignLavaConfig, SovereignLichenConfig, SovereignMossConfig,
         SovereignSandConfig, SovereignSnowConfig, SovereignTextureConfig as T,
     };
-    use crate::seeded_defaults::BiomeArchetype;
+    use crate::seeded::BiomeArchetype;
 
     let sig = (seed ^ 0x5163_0001) as u32;
 
@@ -2066,7 +2062,7 @@ mod tests {
         let (mut lit, mut pads, mut posts, mut dark, mut total) = (0, 0, 0, 0, 0);
         let worlds = 40;
         for n in 0..worlds {
-            let record = RoomRecord::default_for_did(&format!("did:plc:lamps{n}"));
+            let record = crate::seeded_defaults::build_room_for_did(&format!("did:plc:lamps{n}"));
             let mut in_world = 0;
             for (name, generator) in &record.generators {
                 let count = lights(generator);
@@ -2106,7 +2102,7 @@ mod tests {
     fn a_seeded_world_carries_its_paths_and_berlin_none() {
         let (mut own, mut berlin) = (0, 0);
         for n in 0..40 {
-            let record = RoomRecord::default_for_did(&format!("did:plc:paths{n}"));
+            let record = crate::seeded_defaults::build_room_for_did(&format!("did:plc:paths{n}"));
             let terrain = crate::pds::find_terrain_config(&record).expect("a terrain");
             if record.geo_source.is_some() {
                 assert!(terrain.paths.is_empty(), "a Berlin square carries paths");
@@ -2167,7 +2163,8 @@ mod tests {
         };
         let mut checked = 0;
         for n in 0..200 {
-            let record = RoomRecord::default_for_did(&format!("did:plc:pathfleet{n}"));
+            let record =
+                crate::seeded_defaults::build_room_for_did(&format!("did:plc:pathfleet{n}"));
             let terrain = crate::pds::find_terrain_config(&record).expect("a terrain");
             for placement in &record.placements {
                 let Placement::Absolute {
@@ -2212,7 +2209,7 @@ mod tests {
             let Some(landing) = record.default_landing.as_ref().map(|l| l.pos.on_wire().0) else {
                 continue;
             };
-            let scene = crate::seeded_defaults::SceneCharacter::for_seed(seed);
+            let scene = crate::seeded::SceneCharacter::for_seed(seed);
             let shape = crate::seeded_defaults::TerrainShape::from_scene(&scene, seed);
             let probe = settlement_probe(terrain, shape.water_level_fraction * shape.height_scale);
             // Where each building stands, the way its front faces and the
@@ -2248,7 +2245,7 @@ mod tests {
             let hamlet = record
                 .placements
                 .iter()
-                .any(|p| p.generator_ref() == Some(super::super::hamlet::HAMLET));
+                .any(|p| p.generator_ref() == Some(crate::seeded::names::HAMLET));
             let leaves_a_path = |line: &Vec<Fp2>| {
                 lines[..lines.len() - 1].iter().any(|other| {
                     other.windows(2).any(|pair| {
@@ -2312,7 +2309,8 @@ mod tests {
         let mut kinds = std::collections::BTreeMap::<String, usize>::new();
         let (mut own, mut berlin) = (0, 0);
         for n in 0..60 {
-            let record = RoomRecord::default_for_did(&format!("did:plc:craftfleet{n}"));
+            let record =
+                crate::seeded_defaults::build_room_for_did(&format!("did:plc:craftfleet{n}"));
             let mut built = Vec::new();
             let mut crafts = Vec::new();
             for placement in &record.placements {
@@ -2422,7 +2420,8 @@ mod tests {
         let (mut own, mut featured, mut berlin) = (0, 0, 0);
         let mut kinds = std::collections::BTreeSet::new();
         for n in 0..60 {
-            let record = RoomRecord::default_for_did(&format!("did:plc:featurefleet{n}"));
+            let record =
+                crate::seeded_defaults::build_room_for_did(&format!("did:plc:featurefleet{n}"));
             // Every seeded structure, `(spot, radius)`, the feature apart.
             let mut feature = None;
             let mut structures = Vec::new();
@@ -2514,179 +2513,6 @@ mod tests {
         }
     }
 
-    /// #1793: a mesa world whose land holds a dip has a lake - its terrain's
-    /// second water layer, calmer than its sea - and the full map draws it,
-    /// at its level or at its brim, its water and its bank reaching no
-    /// seeded building, gate, monument, path or the landing.
-    #[test]
-    fn a_mesa_world_holds_its_lake_clear_of_its_settlement() {
-        // A savanna mesa's, from the census of seeds 0..300.
-        let record = build_room_with_source(85, "did:plc:lake", None);
-        let layers = crate::water::bodies::terrain_layers(&record);
-        assert_eq!(layers.len(), 2, "a sea and a lake");
-        let base = &record.generators["base_terrain"];
-        let surfaces: Vec<&WaterSurface> = base
-            .children
-            .iter()
-            .filter_map(|child| match &child.kind {
-                GeneratorKind::Water { surface } => Some(surface),
-                _ => None,
-            })
-            .collect();
-        assert!(
-            surfaces[1].wave_scale.0 < surfaces[0].wave_scale.0,
-            "calmer"
-        );
-        assert!(
-            !record.generators.contains_key("signature_feature"),
-            "the lake is its feature"
-        );
-        let hm = crate::terrain::rebuild_terrain_for_record(&record);
-        let lake = crate::water::bodies::lake(&hm.0, &layers[1]).expect("the full map holds it");
-        assert!(lake.level <= layers[1].translation.y);
-        for placement in &record.placements {
-            if let Placement::Absolute {
-                generator_ref,
-                transform,
-                avoid_water: true,
-                ..
-            } = placement
-            {
-                let [x, _, z] = transform.translation.0;
-                assert!(!lake.cells.reaches(x, z), "{generator_ref} at ({x}, {z})");
-            }
-        }
-        let landing = record.default_landing.as_ref().expect("a landing").pos.0;
-        assert!(!lake.cells.reaches(landing[0], landing[1]), "the landing");
-        let paths = &crate::pds::find_terrain_config(&record)
-            .expect("a terrain")
-            .paths;
-        for point in paths.lines.iter().flatten() {
-            assert!(
-                !lake.cells.reaches(point.0[0], point.0[1]),
-                "a path at {point:?}"
-            );
-        }
-    }
-
-    /// #1797: a world on its own ground whose theme stands a hamlet, on
-    /// land not craggy, has one in most worlds - one set of its theme's
-    /// detached house - and on the full map every house of the first ten
-    /// such worlds stands as a member does: over the sea and out of a lake,
-    /// buried no deeper than a member's sink, and clear of every building
-    /// where the compile walks it; its footing reaches the ground under its
-    /// lot at all but one in fifty. Seeds 0..300 stood 36 hamlets of 57
-    /// worlds, 182 houses, none over daylight.
-    #[test]
-    fn a_seeded_hamlet_stands_dry_and_whole_on_the_full_map() {
-        use crate::seeded_defaults::room::hamlet::{HAMLET, most_houses};
-        let (mut worlds, mut hamlets, mut houses, mut daylight) = (0, 0, 0, 0);
-        for seed in 0u64..120 {
-            let scene = crate::seeded_defaults::SceneCharacter::for_seed(seed);
-            if most_houses(scene.theme).is_none()
-                || scene.landform == crate::seeded_defaults::LandformArchetype::Craggy
-            {
-                continue;
-            }
-            worlds += 1;
-            let record = build_room_with_source(seed, "did:plc:hamlet", None);
-            let Some((variants, copies)) = record.placements.iter().find_map(|p| match p {
-                Placement::Instances {
-                    generator_ref,
-                    variants,
-                    copies,
-                    ..
-                } if generator_ref == HAMLET => Some((variants, copies)),
-                _ => None,
-            }) else {
-                continue;
-            };
-            hamlets += 1;
-            if hamlets > 10 {
-                continue;
-            }
-            let hm = crate::terrain::rebuild_terrain_for_record(&record);
-            let layers = crate::water::bodies::terrain_layers(&record);
-            let sea = layers[0].translation.y;
-            let lake = layers
-                .get(1)
-                .and_then(|layer| crate::water::bodies::lake(&hm.0, layer));
-            let water = crate::world_builder::compile::water::drawn_water(&record, Some(&hm));
-            let ground = crate::world_builder::compile::pad::AnchorGround::new(&hm, &water);
-            let walked: Vec<([f32; 2], f32)> = record
-                .placements
-                .iter()
-                .filter_map(|p| match p {
-                    Placement::Absolute {
-                        generator_ref,
-                        transform,
-                        snap_to_terrain: true,
-                        avoid_water: true,
-                        avoid_water_clearance,
-                        ..
-                    } => {
-                        let at = crate::world_builder::compile::pad::snapped_absolute_anchor(
-                            &ground,
-                            generator_ref,
-                            transform,
-                            true,
-                            avoid_water_clearance.0,
-                        );
-                        Some(([at.x, at.z], avoid_water_clearance.0))
-                    }
-                    _ => None,
-                })
-                .collect();
-            for copy in copies {
-                houses += 1;
-                let variant = &variants[copy.variant as usize];
-                let (frontage, depth) =
-                    (variant.params.0["Frontage"].0, variant.params.0["Depth"].0);
-                let [x, y, z] = copy.position();
-                let footing =
-                    crate::world_builder::compile::pad::copy_footing(HAMLET, Some(variant), copy);
-                let floor = crate::world_builder::snapped_ground_y(&hm.0, x, z, footing) + y;
-                // The lot under it, turned as it is.
-                let turn = -(copy.yaw_ddeg as f32 / 10.0).to_radians();
-                let (sin, cos) = (turn.sin(), turn.cos());
-                let (mut low, mut high) = (f32::MAX, f32::MIN);
-                for i in 0..=8 {
-                    for j in 0..=8 {
-                        let (lx, lz) = (
-                            (i as f32 / 8.0 - 0.5) * frontage,
-                            (j as f32 / 8.0 - 0.5) * depth,
-                        );
-                        let (wx, wz) = (x + lx * cos + lz * sin, z - lx * sin + lz * cos);
-                        let h = crate::world_builder::snapped_ground_y(&hm.0, wx, wz, None);
-                        low = low.min(h);
-                        high = high.max(h);
-                    }
-                }
-                assert!(low > sea, "{seed}: a house at ({x}, {z}) in the sea");
-                assert!(
-                    !lake.as_ref().is_some_and(|lake| lake.cells.reaches(x, z)),
-                    "{seed}: a house at ({x}, {z}) in its lake"
-                );
-                assert!(high - floor <= 0.4, "{seed}: a house at ({x}, {z}) buried");
-                let reach = crate::world_builder::compile::scatter::house_reach(frontage, depth);
-                let covers = crate::catalogue::items::foundation::required_depth(reach);
-                daylight += usize::from(floor - covers > low);
-                for &(at, r) in &walked {
-                    let apart = (at[0] - x).hypot(at[1] - z) - r - reach;
-                    assert!(
-                        apart >= 0.0,
-                        "{seed}: a building walked onto a house at ({x}, {z})"
-                    );
-                }
-            }
-        }
-        assert!(hamlets * 2 > worlds, "{hamlets} hamlets in {worlds} worlds");
-        assert!(
-            daylight * 50 <= houses,
-            "{daylight} of {houses} over daylight"
-        );
-    }
-
     /// #1789: a seeded world - on its own ground or on a square of Berlin -
     /// is derived in the sanitiser's canonical form: saved and read back, as
     /// every peer and the agent's `write_room` hold it, it is the same world
@@ -2696,7 +2522,7 @@ mod tests {
         let (mut berlin, mut own) = (0, 0);
         for n in 0..200 {
             let did = format!("did:plc:settlefleet{n}");
-            let record = RoomRecord::default_for_did(&did);
+            let record = crate::seeded_defaults::build_room_for_did(&did);
             let wire = serde_json::to_value(&record).expect("serialises");
             let mut settled: RoomRecord = serde_json::from_value(wire.clone()).expect("reads back");
             settled.sanitize();
@@ -2755,7 +2581,8 @@ mod tests {
     #[test]
     fn a_scaled_member_is_drawn_by_its_generator_and_placed_at_unit_scale() {
         use crate::catalogue::StructureRole;
-        use crate::seeded_defaults::{SettlementMember, ThemeArchetype};
+        use crate::seeded::ThemeArchetype;
+        use crate::seeded_defaults::SettlementMember;
         let entry = crate::catalogue::entries_for(
             ThemeArchetype::AncientClassical,
             StructureRole::Landmark,
@@ -2824,7 +2651,8 @@ mod tests {
     /// takes the retuned ones.
     #[test]
     fn a_berlin_square_keeps_its_bands() {
-        use crate::seeded_defaults::{RegionSource, SceneCharacter, SourceKind, TerrainShape};
+        use crate::seeded::{RegionSource, SceneCharacter, SourceKind};
+        use crate::seeded_defaults::TerrainShape;
         let rules_of = |record: &RoomRecord| {
             crate::pds::find_terrain_config(record)
                 .expect("a seeded terrain")
@@ -2933,7 +2761,8 @@ mod tests {
     #[test]
     fn signature_surfaces_take_the_room_palette() {
         use crate::pds::texture::SovereignTextureConfig as T;
-        use crate::seeded_defaults::{BiomeArchetype, RoomPalette, SceneCharacter};
+        use crate::seeded::{BiomeArchetype, SceneCharacter};
+        use crate::seeded_defaults::RoomPalette;
 
         let fresh = crate::pds::terrain::SovereignMaterialConfig::default;
         let palette_for =
@@ -2998,7 +2827,8 @@ mod tests {
     /// Layers are R=low/flat, G=dirt band, B=rock, A=high.
     #[test]
     fn biome_signature_surface_swaps_expected_layer() {
-        use crate::seeded_defaults::{BiomeArchetype as B, RoomPalette, SceneCharacter};
+        use crate::seeded::{BiomeArchetype as B, SceneCharacter};
+        use crate::seeded_defaults::RoomPalette;
 
         let palette = RoomPalette::from_scene(&SceneCharacter::for_seed(9), 9);
 
@@ -3046,7 +2876,8 @@ mod tests {
     /// on the splat stack - the gap this map exists to close.
     #[test]
     fn only_grassland_biomes_keep_the_plain_ground_stack() {
-        use crate::seeded_defaults::{BiomeArchetype as B, RoomPalette, SceneCharacter};
+        use crate::seeded::{BiomeArchetype as B, SceneCharacter};
+        use crate::seeded_defaults::RoomPalette;
 
         let palette = RoomPalette::from_scene(&SceneCharacter::for_seed(9), 9);
         let plain = crate::pds::terrain::SovereignMaterialConfig::default();
@@ -3090,7 +2921,7 @@ mod tests {
         let mut procedural = 0;
         for s in 0u64..16 {
             let did = format!("did:test:{s}");
-            let record = RoomRecord::default_for_did(&did);
+            let record = crate::seeded_defaults::build_room_for_did(&did);
             // A Berlin square is its own settlement (#1589): see
             // `a_berlin_room_is_its_own_settlement`.
             if record.geo_source.is_some() {
@@ -3179,16 +3010,16 @@ mod tests {
     /// rocks and ground cover to keep to Berlin's parks and woods.
     #[test]
     fn a_berlin_room_is_its_own_settlement() {
-        use crate::seeded_defaults::RegionSource;
+        use crate::seeded::RegionSource;
         let did = (0u64..64)
             .map(|s| format!("did:test:{s}"))
             .find(|did| {
-                RegionSource::for_seed(crate::seeded_defaults::fnv1a_64(did)).kind
-                    == crate::seeded_defaults::SourceKind::Berlin
+                RegionSource::for_seed(crate::seeded::fnv1a_64(did)).kind
+                    == crate::seeded::SourceKind::Berlin
             })
             .expect("a quarter of DIDs draw Berlin");
-        let seed = crate::seeded_defaults::fnv1a_64(&did);
-        let record = RoomRecord::default_for_did(&did);
+        let seed = crate::seeded::fnv1a_64(&did);
+        let record = crate::seeded_defaults::build_room_for_did(&did);
         let square = RegionSource::for_seed(seed).square();
         assert_eq!(
             record.geo_source,
@@ -3283,7 +3114,7 @@ mod tests {
         // building stands only where its ground fits it, so the big
         // secondaries most grammars build are rarer than 64 rooms hold.
         for s in 0u64..192 {
-            let record = RoomRecord::default_for_did(&format!("did:test:{s}"));
+            let record = crate::seeded_defaults::build_room_for_did(&format!("did:test:{s}"));
             for placement in &record.placements {
                 let Placement::Absolute { generator_ref, .. } = placement else {
                     continue;
@@ -3360,7 +3191,7 @@ mod tests {
         let mut collapsed = None;
         for s in 0u64..64 {
             let did = format!("did:test:{s}");
-            let record = RoomRecord::default_for_did(&did);
+            let record = crate::seeded_defaults::build_room_for_did(&did);
             let prop_placements = record
                 .placements
                 .iter()
@@ -3408,7 +3239,7 @@ mod tests {
         // every natural scatter opts into avoid_urban so wild scatter stays out
         // of the built-up road district (a no-op in rooms without roads).
         let record = (0u64..64)
-            .map(|s| RoomRecord::default_for_did(&format!("did:test:{s}")))
+            .map(|s| crate::seeded_defaults::build_room_for_did(&format!("did:test:{s}")))
             .find(|r| {
                 r.placements.iter().any(|p| {
                     matches!(p, Placement::Scatter { generator_ref, .. }
@@ -3440,34 +3271,33 @@ mod tests {
         let json = serde_json::to_string(&record).expect("serialize");
         let back: RoomRecord = serde_json::from_str(&json).expect("deserialize");
         assert!(
-            !crate::state::records_differ(&record, &back),
+            !crate::pds::records_differ(&record, &back),
             "avoid_urban must round-trip"
         );
     }
 
     /// The DID path must equal the seed path fed the hashed DID - the
-    /// contract that keeps `default_for_did` untouched while the manual
-    /// re-roll uses `default_for_seed`. Compared through the same serde
+    /// contract that keeps `build_room_for_did` untouched while the manual
+    /// re-roll uses `build_room`. Compared through the same serde
     /// equality the editor's dirty check uses.
     #[test]
-    fn default_for_did_equals_default_for_seed_of_hashed_did() {
+    fn a_did_builds_the_world_of_its_hash() {
         for s in 0u64..16 {
             let did = format!("did:test:{s}");
-            let from_did = RoomRecord::default_for_did(&did);
-            let from_seed =
-                RoomRecord::default_for_seed(crate::seeded_defaults::fnv1a_64(&did), &did);
+            let from_did = crate::seeded_defaults::build_room_for_did(&did);
+            let from_seed = crate::seeded_defaults::build_room(crate::seeded::fnv1a_64(&did), &did);
             assert!(
-                !crate::state::records_differ(&from_did, &from_seed),
-                "default_for_did diverged from default_for_seed(fnv1a_64(did)) for {did}"
+                !crate::pds::records_differ(&from_did, &from_seed),
+                "build_room_for_did diverged from build_room(fnv1a_64(did)) for {did}"
             );
         }
     }
 
     #[test]
-    fn default_for_seed_is_deterministic() {
-        let a = RoomRecord::default_for_seed(0xABCD_1234, "did:test:reroll");
-        let b = RoomRecord::default_for_seed(0xABCD_1234, "did:test:reroll");
-        assert!(!crate::state::records_differ(&a, &b));
+    fn a_seeded_world_is_deterministic() {
+        let a = crate::seeded_defaults::build_room(0xABCD_1234, "did:test:reroll");
+        let b = crate::seeded_defaults::build_room(0xABCD_1234, "did:test:reroll");
+        assert!(!crate::pds::records_differ(&a, &b));
     }
 
     /// #1704: a seeded world is the record every peer reads back once it is
@@ -3504,7 +3334,7 @@ mod tests {
         };
         let mut berlin = 0;
         for seed in 1..=40u64 {
-            let record = RoomRecord::default_for_seed(seed, "did:test:wire");
+            let record = crate::seeded_defaults::build_room(seed, "did:test:wire");
             berlin += usize::from(record.geo_source.is_some());
             let saved: RoomRecord = serde_json::from_str(
                 &serde_json::to_string(&record).expect("a seeded world writes"),
@@ -3542,7 +3372,7 @@ mod tests {
         use crate::pds::generator::Placement;
         // Seed 34 a farm's, with an orchard (#1791).
         for room_seed in [4u64, 11, 46, 34] {
-            let record = RoomRecord::default_for_seed(room_seed, "did:test:budget");
+            let record = crate::seeded_defaults::build_room(room_seed, "did:test:budget");
             let mut projected = 0u64;
             for placement in &record.placements {
                 // A seeded orchard's trees are charged as a stand's (#1791):
@@ -3557,7 +3387,7 @@ mod tests {
                         generator_ref,
                         counts,
                         ..
-                    } if generator_ref == crate::seeded_defaults::room::fields::ORCHARD => {
+                    } if generator_ref == crate::seeded::names::ORCHARD => {
                         (generator_ref, counts.iter().product())
                     }
                     _ => continue,
@@ -3574,7 +3404,7 @@ mod tests {
                     continue;
                 }
                 if !generator_ref.starts_with("tree_scatter_")
-                    && generator_ref != crate::seeded_defaults::room::fields::ORCHARD
+                    && generator_ref != crate::seeded::names::ORCHARD
                 {
                     continue;
                 }
@@ -3601,7 +3431,7 @@ mod tests {
                     projected += generator_entity_count(generator) * u64::from(count);
                     continue;
                 };
-                let per_tree = crate::world_builder::lsystem::lsystem_entity_estimate(
+                let per_tree = crate::growing::lsystem_entity_estimate(
                     source_code,
                     finalization_code,
                     *iterations,
@@ -3637,7 +3467,7 @@ mod tests {
     #[test]
     fn every_entry_a_world_places_publishes_within_the_budget() {
         use crate::pds::record_size::{SOFT_RECORD_BUDGET_BYTES, serialized_record_bytes};
-        use crate::seeded_defaults::EscalationTier;
+        use crate::seeded::EscalationTier;
         // The generator record's `$type`, its `name` - a settlement member's
         // longest is `settlement_c3_secondary_0` - and their punctuation.
         const WRAPPER: usize = 160;
@@ -3687,7 +3517,7 @@ mod tests {
     fn seeded_ground_cover_is_emitted_and_grows_inside_settlements() {
         use crate::pds::generator::Placement;
         let record = (0u64..64)
-            .map(|s| RoomRecord::default_for_did(&format!("did:test:gc{s}")))
+            .map(|s| crate::seeded_defaults::build_room_for_did(&format!("did:test:gc{s}")))
             .find(|r| {
                 r.placements.iter().any(|p| {
                     matches!(p, Placement::Scatter { generator_ref, .. }
@@ -3725,13 +3555,13 @@ mod tests {
     #[test]
     fn glacial_rooms_grow_no_ground_cover() {
         use crate::pds::generator::Placement;
-        use crate::seeded_defaults::scene::{BiomeArchetype, SceneCharacter};
+        use crate::seeded::scene::{BiomeArchetype, SceneCharacter};
         let Some(seed) =
             (0u64..4096).find(|s| SceneCharacter::for_seed(*s).biome == BiomeArchetype::Glacial)
         else {
             panic!("no glacial seed found in the search range");
         };
-        let record = RoomRecord::default_for_seed(seed, "did:test:glacial");
+        let record = crate::seeded_defaults::build_room(seed, "did:test:glacial");
         assert!(
             !record.placements.iter().any(|p| matches!(
                 p,
@@ -3745,10 +3575,10 @@ mod tests {
     #[test]
     fn distinct_seeds_yield_distinct_rooms() {
         // A re-roll must actually change the room (same DID, new seed).
-        let a = RoomRecord::default_for_seed(1, "did:test:reroll");
-        let b = RoomRecord::default_for_seed(2, "did:test:reroll");
+        let a = crate::seeded_defaults::build_room(1, "did:test:reroll");
+        let b = crate::seeded_defaults::build_room(2, "did:test:reroll");
         assert!(
-            crate::state::records_differ(&a, &b),
+            crate::pds::records_differ(&a, &b),
             "re-roll produced an identical room for two seeds"
         );
     }
@@ -3756,7 +3586,7 @@ mod tests {
     #[test]
     fn default_room_carries_micro_detail_layers() {
         for s in 0u64..4 {
-            let record = RoomRecord::default_for_did(&format!("did:test:{s}"));
+            let record = crate::seeded_defaults::build_room_for_did(&format!("did:test:{s}"));
             assert!(
                 record.generators.contains_key("boulder"),
                 "seeded room lost its boulder generator"
@@ -3785,7 +3615,7 @@ mod tests {
         // default-room experience on wasm, so the RoadNetwork generator is
         // editor-opt-in only - no seeded room may carry one.
         for s in 0u64..64 {
-            let record = RoomRecord::default_for_did(&format!("did:test:{s}"));
+            let record = crate::seeded_defaults::build_room_for_did(&format!("did:test:{s}"));
             assert!(
                 crate::pds::room::find_road_config(&record).is_none(),
                 "seeded room did:test:{s} must not carry a road network"
@@ -3827,7 +3657,7 @@ mod tests {
     #[test]
     fn default_room_survives_sanitize() {
         for s in 0u64..4 {
-            let mut record = RoomRecord::default_for_did(&format!("did:test:{s}"));
+            let mut record = crate::seeded_defaults::build_room_for_did(&format!("did:test:{s}"));
             let generators_before = record.generators.len();
             let placements_before = record.placements.len();
             record.sanitize();
@@ -3857,7 +3687,7 @@ mod tests {
             }
         }
         for seed in 1..=64u64 {
-            let room = RoomRecord::default_for_seed(seed, "did:plc:corpus");
+            let room = crate::seeded_defaults::build_room(seed, "did:plc:corpus");
             for (name, generator) in &room.generators {
                 walk(seed, name, generator);
             }

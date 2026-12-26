@@ -6,14 +6,14 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     assemble, bind, blade, carried, drum, firm, footing, footing_disc, glow, id_quat, jitter, limb,
     plus, quat_mul, quat_y, quat_z, strut, thrown, turned,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp3, Fp4, Generator};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{CORAL, Coat, Glass, LAMPLIGHT, TURQUOISE};
 use super::fx;
@@ -44,7 +44,7 @@ impl CatalogueEntry for GreenPavilion {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Solarpunk]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::SOLAR_BAND
     }
     fn footprint(&self) -> Footprint {

@@ -6,7 +6,7 @@
 use crate::catalogue::items::util::{bind, boss, cut_round, drum, firm, id_quat, nest};
 use crate::catalogue::{CatalogueEntry, Footprint, Lining, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::coats::Coat;
 use super::desert;

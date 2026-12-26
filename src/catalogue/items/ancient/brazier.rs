@@ -3,14 +3,14 @@
 //! bronze bowl gone green, three griffins' heads looking out over its rim,
 //! and the fire.
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, boss, carried, drum, firm, hoop, id_quat, limb, nest, quat_y, tipped, tooth, turns,
     upright,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fx;
@@ -36,7 +36,7 @@ impl CatalogueEntry for Brazier {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AncientClassical]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::ANCIENT_BAND
     }
     fn footprint(&self) -> Footprint {

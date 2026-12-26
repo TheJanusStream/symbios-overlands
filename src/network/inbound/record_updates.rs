@@ -66,7 +66,7 @@ pub(super) fn handle_avatar_state(
     // Symmetric with `from_chunk_bytes`, which refuses to
     // reassemble past this ceiling: a payload that could never
     // have been legitimately broadcast is not worth decoding.
-    if record_json.len() > crate::config::network::MAX_RELIABLE_PAYLOAD_BYTES {
+    if record_json.len() > crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES {
         warn!(
             "Dropping AvatarStateUpdate from {:?}: {} bytes exceeds the wire ceiling",
             from,
@@ -363,11 +363,11 @@ pub(super) fn handle_room_state(
     if let Some(record) = room_record.as_mut() {
         if same_owner {
             use crate::state::{OtherSessionRoom, SameOwnerUpdate, classify_same_owner_update};
-            let equals = !crate::state::records_differ(&record.0, &new_record);
+            let equals = !crate::pds::records_differ(&record.0, &new_record);
             let dirty = bufs
                 .stored_room
                 .as_deref()
-                .is_some_and(|stored| crate::state::records_differ(&record.0, &stored.0));
+                .is_some_and(|stored| crate::pds::records_differ(&record.0, &stored.0));
             match classify_same_owner_update(dirty, equals) {
                 // The echo of our own broadcast (both sessions
                 // rebroadcast on `is_changed`): applying it

@@ -596,7 +596,7 @@ fn draw_body_sections(
                         )
                         .clicked()
                     {
-                        let fresh = crate::pds::tid::tid_now(crate::seeded_defaults::fnv1a_64(did));
+                        let fresh = crate::pds::tid::tid_now(crate::seeded::fnv1a_64(did));
                         rig.avatar = fresh;
                         // A copy gets its own name and says so (#1201): the
                         // only visible result used to be the worn row's

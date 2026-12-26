@@ -54,7 +54,7 @@ impl LoadedRecord for RoomRecord {
         // Zero-configuration homeworld: the owner has not customised
         // their overland yet (or it can't be read), so synthesise the
         // canonical default recipe keyed to their DID.
-        RoomRecord::default_for_did(did)
+        crate::seeded_defaults::build_room_for_did(did)
     }
 
     fn install(mut self, commands: &mut Commands) {
@@ -112,7 +112,7 @@ impl LoadedRecord for AvatarRecord {
     }
 
     fn default_for(did: &str) -> Self {
-        AvatarRecord::default_for_did(did)
+        crate::vehicles::avatar_for_did(did)
     }
 
     /// The owner's own record, arrived with its body resolved, stood on the
@@ -380,7 +380,7 @@ mod tests {
             Update,
             super::super::check_loading_complete.run_if(in_state(crate::state::AppState::Loading)),
         );
-        let room = RoomRecord::default_for_did("did:plc:bob");
+        let room = crate::seeded_defaults::build_room_for_did("did:plc:bob");
         app.insert_resource(crate::terrain::FinishedHeightMap(
             bevy_symbios_ground::HeightMap::new(8, 8, 1.0),
             None,
@@ -581,7 +581,7 @@ mod tests {
         ));
         app.insert_resource(super::super::AmbientHandle(None));
         app.insert_resource(crate::world_builder::WorldCompiled);
-        let avatar = AvatarRecord::default_for_did("did:plc:visitor");
+        let avatar = crate::vehicles::avatar_for_did("did:plc:visitor");
         app.insert_resource(LiveAvatarRecord(avatar.clone()));
         app.insert_resource(StoredAvatarRecord(avatar));
         app.insert_resource(LiveInventoryRecord(InventoryRecord::default()));
@@ -741,7 +741,7 @@ mod tests {
         let (ended, _) = answer_the_room(&mut app, 0, Ok(None));
         let world = app.world();
         assert_eq!(ended, crate::state::AppState::InGame);
-        let mut want = RoomRecord::default_for_did("did:plc:bob");
+        let mut want = crate::seeded_defaults::build_room_for_did("did:plc:bob");
         want.sanitize();
         assert_eq!(
             serde_json::to_value(&world.resource::<LiveRoomRecord>().0).expect("writes"),
@@ -767,7 +767,7 @@ mod tests {
             let (ended, _) = answer_the_room(&mut app, attempt, Err(error));
             let world = app.world();
             assert_eq!(ended, crate::state::AppState::InGame, "{status:?}");
-            let mut want = RoomRecord::default_for_did("did:plc:bob");
+            let mut want = crate::seeded_defaults::build_room_for_did("did:plc:bob");
             want.sanitize();
             assert_eq!(
                 serde_json::to_value(&world.resource::<LiveRoomRecord>().0).expect("writes"),

@@ -10,7 +10,7 @@
 //! - **Shops or homes on the street**, as the lot trades.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_wharf::{SOLID, materials, wharf_rules};
 

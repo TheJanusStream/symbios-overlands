@@ -14,8 +14,8 @@
 
 use super::{FARTHEST, Ground, MARGIN, Place, Siting, Stands, Wiring, facing, placed, unit};
 use crate::catalogue::items::crafts::jetty as kit;
+use crate::seeded::names::JETTY;
 use crate::seeded_defaults::room::siting::TerrainProbe;
-use crate::world_builder::compile::scatter::JETTY;
 
 /// How long a seeded jetty is (m): the kit's, which the compile reads its
 /// head's depth at.

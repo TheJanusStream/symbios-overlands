@@ -18,7 +18,8 @@
 
 use serde::Deserialize;
 
-use super::types::{Fp, Fp3};
+use super::SovereignGrassTuftConfig;
+use super::types::{Fp, Fp3, Fp64};
 
 /// The grass a world's terrain grows (#1700): each setting `None` - Auto -
 /// follows the world's ground cover and ground layers.
@@ -81,6 +82,61 @@ impl SovereignGrassConfig {
     pub fn is_auto(&self) -> bool {
         *self == Self::default()
     }
+}
+
+/// What a grass tuft holds once it is matched to grass `grass` (#1700): its
+/// root, tip and dry colours, and its dry share as the record holds a
+/// tuft's - on the wire's grid, so a tuft matched before a save is still
+/// matched after it.
+pub(crate) struct TuftMatch {
+    pub(crate) base: [f32; 3],
+    pub(crate) tip: [f32; 3],
+    pub(crate) dry: [f32; 3],
+    pub(crate) dry_fraction: Fp64,
+}
+
+impl TuftMatch {
+    pub(crate) fn holds(&self, tuft: &SovereignGrassTuftConfig) -> bool {
+        tuft.color_base.0 == self.base
+            && tuft.color_tip.0 == self.tip
+            && tuft.color_dry.0 == self.dry
+            && tuft.dry_fraction == self.dry_fraction
+    }
+
+    /// Give tuft `tuft` this match; whether it changed.
+    pub(crate) fn apply(&self, tuft: &mut SovereignGrassTuftConfig) -> bool {
+        if self.holds(tuft) {
+            return false;
+        }
+        tuft.color_base.0 = self.base;
+        tuft.color_tip.0 = self.tip;
+        tuft.color_dry.0 = self.dry;
+        tuft.dry_fraction = self.dry_fraction;
+        true
+    }
+}
+
+/// Match grass tuft `tuft` to grass settings `own` as `grass::profile::match_tufts`
+/// matches a world's tufts to its grass, where `own` sets all a match
+/// holds - the root, tip and dry colours and the dry share - so its `tufts`
+/// counts it matched: a seeded world's tint (#1703). Left as it is where
+/// `own` leaves any of them Auto.
+pub fn match_tuft_to(tuft: &mut SovereignGrassTuftConfig, own: &SovereignGrassConfig) {
+    let (Some(base), Some(tip), Some(dry), Some(share)) =
+        (own.color_base, own.color_tip, own.color_dry, own.dry_share)
+    else {
+        return;
+    };
+    // As `GrassProfile::with_settings` takes them - the share as the wire
+    // holds it (#1704) - so the match is the one `grass::profile` makes of
+    // the world's grass.
+    let grass = TuftMatch {
+        base: base.0,
+        tip: tip.0,
+        dry: dry.0,
+        dry_fraction: Fp64(f64::from(share.on_wire().0.clamp(0.0, 1.0))).on_wire(),
+    };
+    grass.apply(tuft);
 }
 
 #[cfg(test)]

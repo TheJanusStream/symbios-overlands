@@ -70,7 +70,7 @@ write disarms persistence for the rest of the session.
 | `SYMBIOS_DIAG_DIR=<path>` | Write the log to `<path>` instead of `diagnostics/` (e.g. a durable location outside the repo). |
 | `SYMBIOS_DIAG=0` | Disable native file persistence entirely (tests / CI). The in-memory ring + GUI still work. |
 
-Constants: [`src/config.rs` → `config::diagnostics`](../src/config.rs).
+Constants: [`src/config/diagnostics.rs`](../src/config/diagnostics.rs).
 
 ## JSONL schema
 

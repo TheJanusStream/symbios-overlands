@@ -10,7 +10,7 @@
 
 use serde_json::{Value, json};
 
-use crate::config::network::MAX_RELIABLE_PAYLOAD_BYTES;
+use crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES;
 use crate::pds::record_size::{HARD_RECORD_CEILING_BYTES, SOFT_RECORD_BUDGET_BYTES, SizeReadout};
 use crate::pds::{AvatarRecord, InventoryRecord, RoomRecord};
 use crate::protocol::OverlandsMessage;
@@ -101,7 +101,7 @@ mod tests {
     /// was a third of that. The answer names the largest record and its size.
     #[test]
     fn a_world_is_weighed_by_its_largest_record_not_its_whole() {
-        let mut record = RoomRecord::default_for_did("did:plc:sizes");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:sizes");
         let boxed = |size: i32, x: i32, solid: bool| -> Generator {
             serde_json::from_value(serde_json::json!({
                 "$type": "network.symbios.gen.cuboid", "size": [size, size, size], "solid": solid,
@@ -167,7 +167,7 @@ mod tests {
     /// is named. One under it is given its weight and nothing more.
     #[test]
     fn a_world_past_the_live_ceiling_is_said_to_reach_nobody_live() {
-        let light = live_sync(&RoomRecord::default_for_did("did:plc:sizes"));
+        let light = live_sync(&crate::seeded_defaults::build_room_for_did("did:plc:sizes"));
         assert!(light.get("refused").is_none(), "{light}");
         assert!(
             light["bytes"]

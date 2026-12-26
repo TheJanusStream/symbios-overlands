@@ -402,7 +402,7 @@ mod tests {
     /// fetch found `found`.
     fn app(found: FetchStatus) -> App {
         let mut app = App::new();
-        let record = RoomRecord::default_for_did(ME);
+        let record = crate::seeded_defaults::build_room_for_did(ME);
         app.insert_resource(crate::ui::room::placement_focus_tests::session(ME))
             .insert_resource(CurrentRoomDid(ME.to_owned()))
             .insert_resource(RecordFetchOutcomes {

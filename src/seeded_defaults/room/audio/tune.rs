@@ -576,7 +576,7 @@ mod tests {
                 all += &format!("{:?}", compose(style, seed));
             }
         }
-        let got = crate::seeded_defaults::fnv1a_64(&all);
+        let got = crate::seeded::fnv1a_64(&all);
         assert_eq!(got, PINNED, "the tunes moved: {got:#018x}");
     }
 

@@ -4,13 +4,13 @@
 
 use std::f32::consts::TAU;
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, boss, cut_round, firm, hoop, limb, nest, quat_y, round, thrown,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp3, Generator};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fx;
@@ -35,7 +35,7 @@ impl CatalogueEntry for ManaFont {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Fantasy]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::FANTASY_BAND
     }
     fn footprint(&self) -> Footprint {

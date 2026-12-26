@@ -91,7 +91,7 @@ const SPACING: f32 = 1.75;
 /// farthest corner of any solid that comes down to its plinth's foot -
 /// the footing, the plinth and anything set into them.
 fn ground_reach(entry: &dyn CatalogueEntry) -> f32 {
-    crate::catalogue::items::measure::solids(&entry.build(""))
+    crate::measure::solids(&entry.build(""))
         .iter()
         .filter(|s| s.bounds.min.y <= 0.05)
         .flat_map(|s| {
@@ -144,10 +144,10 @@ fn downtown_of(
 /// built as the game builds a seeded room on its own terrain: a seed
 /// drawing Berlin has no settlement to measure (#1589).
 fn cyberpunk_rooms(
-    tier: crate::seeded_defaults::EscalationTier,
+    tier: crate::seeded::EscalationTier,
     n: usize,
 ) -> Vec<(u64, crate::pds::RoomRecord)> {
-    use crate::seeded_defaults::{EscalationTier, SceneCharacter, ThemeArchetype};
+    use crate::seeded::{EscalationTier, SceneCharacter, ThemeArchetype};
     (0..4000_u64)
         .filter(|&seed| {
             let scene = SceneCharacter::for_seed(seed);
@@ -242,7 +242,7 @@ fn a_lot_fits_each_downtown_building_by_its_own_half_side() {
 #[test]
 fn no_prop_stands_in_a_downtown_building() {
     use crate::pds::Placement;
-    use crate::seeded_defaults::{SceneCharacter, ThemeArchetype};
+    use crate::seeded::{SceneCharacter, ThemeArchetype};
     use bevy::math::Vec2;
     // A solid in plan, turned with its placement: centre, half
     // extents, yaw, and the heights it spans.
@@ -282,7 +282,7 @@ fn no_prop_stands_in_a_downtown_building() {
         let yaw = 2.0 * q[1].atan2(q[3]);
         let at = Vec2::new(t.translation.0[0], t.translation.0[2]);
         let [ax, az] = axes(yaw);
-        crate::catalogue::items::measure::solids(g)
+        crate::measure::solids(g)
             .into_iter()
             .map(|s| {
                 let c = s.bounds.center();
@@ -369,7 +369,7 @@ fn no_prop_stands_in_a_downtown_building() {
 /// whole lean and the trunk's own knock together.
 #[test]
 fn each_downtown_ruin_sways_its_top_a_metre_at_most() {
-    use crate::catalogue::items::measure::transform_of;
+    use crate::measure::transform_of;
     use bevy::math::Vec3;
     /// Where the building's top is, by the grammar the footing carries.
     fn top(root: &Generator, tip: f32) -> Option<Vec3> {
@@ -412,7 +412,7 @@ fn each_downtown_ruin_sways_its_top_a_metre_at_most() {
 fn a_fought_over_room_leans_each_downtown_building_a_metre_at_most() {
     let measures = downtown_measures();
     let mut leaned = 0;
-    let rooms = cyberpunk_rooms(crate::seeded_defaults::EscalationTier::Conflict, 12);
+    let rooms = cyberpunk_rooms(crate::seeded::EscalationTier::Conflict, 12);
     for (seed, record) in &rooms {
         for (name, g) in &record.generators {
             let Some((slug, _, top)) = downtown_of(&measures, g) else {
@@ -449,7 +449,7 @@ fn a_seeded_room_floors_each_downtown_building_on_the_ground_under_it() {
     use crate::pds::Placement;
     let measures = downtown_measures();
     let mut floored = 0;
-    let rooms = cyberpunk_rooms(crate::seeded_defaults::EscalationTier::Calm, 8);
+    let rooms = cyberpunk_rooms(crate::seeded::EscalationTier::Calm, 8);
     for (seed, record) in &rooms {
         for placement in &record.placements {
             let Placement::Absolute {

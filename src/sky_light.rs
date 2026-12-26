@@ -323,7 +323,9 @@ fn sun_on_ground(drawn: &DrawnEnvironment) -> Vec3 {
 /// The light level ground takes from the sky at an ambient level, in the
 /// diffuse map's units.
 pub(crate) fn sky_on_ground(ambient_brightness: f32) -> f32 {
-    ambient_brightness.max(0.0) * Exposure::default().exposure() * cfg::BEVY_AMBIENT_DIFFUSE
+    ambient_brightness.max(0.0)
+        * Exposure::default().exposure()
+        * crate::basis::light::BEVY_AMBIENT_DIFFUSE
         / cfg::ENV_MAP_DIFFUSE
 }
 
@@ -616,8 +618,9 @@ mod tests {
         let size = cfg::DIFFUSE_SIZE as usize;
         let up_face = &texels[2 * size * size..3 * size * size];
         let centre = up_face[(size / 2) * size + size / 2];
-        let want = 400.0 * Exposure::default().exposure() * cfg::BEVY_AMBIENT_DIFFUSE
-            / cfg::ENV_MAP_DIFFUSE;
+        let want =
+            400.0 * Exposure::default().exposure() * crate::basis::light::BEVY_AMBIENT_DIFFUSE
+                / cfg::ENV_MAP_DIFFUSE;
         assert!(
             (luminance(centre) - want).abs() < want * 0.02,
             "{} vs {want}",

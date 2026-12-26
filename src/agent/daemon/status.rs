@@ -694,7 +694,7 @@ mod tests {
     fn a_winged_body_reports_its_flight() {
         use bevy::prelude::*;
         let mut world = World::new();
-        let person = crate::pds::AvatarRecord::default_for_did("did:plc:status-test");
+        let person = crate::vehicles::avatar_for_did("did:plc:status-test");
         world.insert_resource(crate::state::LiveAvatarRecord(person));
         assert_eq!(super::flight(&mut world), serde_json::Value::Null);
         let bird = crate::player::flight::tests::bird();
@@ -718,7 +718,7 @@ mod tests {
         for family in [Family::Dog, Family::Cat, Family::Horse] {
             assert_eq!(super::locomotion_word(&beast_record(family)), "four_legged");
         }
-        let mut person = crate::pds::AvatarRecord::default_for_did("did:plc:status-test");
+        let mut person = crate::vehicles::avatar_for_did("did:plc:status-test");
         person.locomotion = crate::pds::HumanoidParams::default().into_config();
         assert_eq!(super::locomotion_word(&person), "humanoid");
         person.locomotion = crate::pds::LocomotionConfig::Unknown;
@@ -970,7 +970,7 @@ mod tests {
     /// where they are drawn, nearest first, and leaves the ground out.
     #[test]
     fn nearby_names_what_is_in_the_way_and_leaves_the_ground_out() {
-        let record = crate::pds::RoomRecord::default_for_did("did:plc:nearby");
+        let record = crate::seeded_defaults::build_room_for_did("did:plc:nearby");
         let index_of = |name: &str| {
             record
                 .placements
@@ -1186,7 +1186,7 @@ mod tests {
     /// A world with the seeded social gateway at `gateway`'s index, and the
     /// agent's body touching `touching`.
     fn standing_in(touching: impl FnOnce(&mut World, usize) -> Vec<Entity>) -> World {
-        let record = crate::pds::RoomRecord::default_for_did("did:plc:zones");
+        let record = crate::seeded_defaults::build_room_for_did("did:plc:zones");
         let gateway = record
             .placements
             .iter()

@@ -42,6 +42,9 @@ pub(super) const BRASS: [f32; 3] = [0.93, 0.58, 0.17];
 pub(super) const COPPER: [f32; 3] = [0.82, 0.31, 0.13];
 const WALNUT: [f32; 3] = [0.215, 0.085, 0.034];
 
+/// A drawing in this palette, which is what everything of the fair draws.
+pub(in crate::catalogue::items) type Wrought = crate::making::wrought::Wrought<Coat>;
+
 /// What a part is finished in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Coat {

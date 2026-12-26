@@ -7,7 +7,7 @@
 use super::*;
 use crate::catalogue::items::overhaul::{RedrawnSet, redrawn_set_tests};
 use crate::catalogue::{CatalogueEntry, ENTRIES, StructureRole, entries_for_room};
-use crate::seeded_defaults::{EscalationBand, EscalationTier, ProsperityBand, ProsperityTier};
+use crate::seeded::{EscalationBand, EscalationTier, ProsperityBand, ProsperityTier};
 
 const SET: RedrawnSet = RedrawnSet {
     pieces: &[

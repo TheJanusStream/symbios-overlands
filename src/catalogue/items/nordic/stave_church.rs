@@ -15,7 +15,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::arms::torch;
 use super::beasts::{DARK, HONEYED, dragon};
@@ -45,7 +45,7 @@ impl CatalogueEntry for StaveChurch {
     }
     /// The settlement's church - the established carved-timber register.
     /// The destitute end of the theme is the separate [`super::turf_house`].
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::NORDIC_BAND
     }
 

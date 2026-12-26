@@ -26,7 +26,7 @@
 //! - **Revert to saved** drops all in-flight edits by copying
 //!   [`StoredRoomRecord`] back into the live `RoomRecord`.
 //! - **Reset to default** replaces `RoomRecord` with the canonical
-//!   `RoomRecord::default_for_did` seed - useful after a botched edit or
+//!   `crate::seeded_defaults::build_room_for_did` seed - useful after a botched edit or
 //!   when starting from scratch.
 //!
 //! The editor is intentionally forgiving: any field it doesn't yet expose
@@ -257,7 +257,7 @@ pub struct RoomEditorState {
     /// The manual re-roll block (#1005): the seed row's buffer, the pinned
     /// axes and the memoized hunt over the two. See
     /// [`crate::ui::editable::ReRollState`].
-    reroll: crate::ui::editable::ReRollState<crate::seeded_defaults::ScenePins>,
+    reroll: crate::ui::editable::ReRollState<crate::seeded::ScenePins>,
     /// The seed row's source rows and square lock (#1589). See
     /// [`seed_source::SourceRow`].
     seed_source: seed_source::SourceRow,
@@ -277,7 +277,7 @@ pub struct RoomEditorState {
     publish_guard: crate::ui::confirm::ConfirmState<()>,
     /// Cached seeded-default record, keyed by the DID it was built for (#637)
     /// and, where a Berlin square seeded it (#1647), the tick its seeding
-    /// landed at. `RoomRecord::default_for_did` runs the whole procedural
+    /// landed at. `crate::seeded_defaults::build_room_for_did` runs the whole procedural
     /// pipeline (9 derivers, catalogue builds, a mini-settlement, an
     /// ambient-audio recipe), so build it once per room instead of every
     /// frame the editor is open; invalidated when the keyed DID changes
@@ -984,7 +984,7 @@ pub fn announce_compile_truncation(
 /// cost every owner for a case that costs a few of them. It warns from 75%
 /// and names the consequence at the ceiling.
 fn live_sync_gauge(ui: &mut egui::Ui, bytes: Option<usize>) {
-    use crate::config::network::MAX_RELIABLE_PAYLOAD_BYTES as CEILING;
+    use crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES as CEILING;
     let Some(bytes) = bytes else {
         return;
     };
@@ -1330,7 +1330,7 @@ pub fn room_admin_ui(
                             .is_some()
                         {
                             let default_record = seeded_default.map_or_else(
-                                || pds::RoomRecord::default_for_did(&room_did.0),
+                                || crate::seeded_defaults::build_room_for_did(&room_did.0),
                                 |default| default.record.clone(),
                             );
                             *record_mut = default_record.clone();
@@ -1473,7 +1473,7 @@ pub fn room_admin_ui(
                 // the tab body measures what is left AFTER this block is
                 // laid out, so the body absorbs the change in the same
                 // frame and the window height never moves.
-                let did_seed = crate::seeded_defaults::fnv1a_64(&room_did.0);
+                let did_seed = crate::seeded::fnv1a_64(&room_did.0);
                 // Collapsible (#1047): the seed field plus five pin rows is
                 // the tallest fixed furniture in this window, and an owner
                 // who has settled on a world rarely re-rolls it again.
@@ -1501,7 +1501,7 @@ pub fn room_admin_ui(
                         // seed text or the pins change.
                         let start = reroll.start_seed(did_seed);
                         let effective = reroll.effective_seed(start);
-                        use crate::seeded_defaults::{
+                        use crate::seeded::{
                             BiomeArchetype, EscalationTier, LandformArchetype, ProsperityTier,
                             SceneCharacter, ThemeArchetype,
                         };
@@ -1571,7 +1571,7 @@ pub fn room_admin_ui(
                     // - never the raw typed one.
                     if let Some(seed) = effective {
                         // Said BEFORE the build, because the build is the
-                        // stall (#1249 f270): `default_for_seed` runs the
+                        // stall (#1249 f270): `build_room` runs the
                         // whole procedural pipeline inside this frame, and
                         // a toast queued after it would appear on the far
                         // side of the freeze it was meant to explain.
@@ -1668,7 +1668,7 @@ pub fn room_admin_ui(
                         let key = (did.clone(), seeded_default.map(|_| default_tick));
                         if default_cache.as_ref().is_none_or(|(k, _, _)| *k != key) {
                             let default_record = seeded_default.map_or_else(
-                                || pds::RoomRecord::default_for_did(did),
+                                || crate::seeded_defaults::build_room_for_did(did),
                                 |default| default.record.clone(),
                             );
                             let default_value = serde_json::to_value(&default_record).ok();
@@ -2032,7 +2032,7 @@ pub fn room_admin_ui(
                                     // Whether the world has water for
                                     // Berlin's own to be drawn in (#1724).
                                     let has_water =
-                                        crate::world_builder::compile::room_water_level(record_mut)
+                                        crate::pds::room::water::room_water_level(record_mut)
                                             .is_some();
                                     // Whether its square is seeded into it
                                     // (#1647).
@@ -2050,9 +2050,8 @@ pub fn room_admin_ui(
                                     // the row last rolled it, a Berlin
                                     // square's borough.
                                     let suggestions = identity::Suggestions {
-                                        seed: reroll.start_seed(crate::seeded_defaults::fnv1a_64(
-                                            &room_did.0,
-                                        )),
+                                        seed: reroll
+                                            .start_seed(crate::seeded::fnv1a_64(&room_did.0)),
                                         berlin: record_mut
                                             .geo_source
                                             .as_ref()
@@ -2317,7 +2316,7 @@ mod settle_edit_tests {
             bare.generators.clear();
             (format!("{bare:?}"), room.generators.clone())
         };
-        let mut room = RoomRecord::default_for_seed(7, "did:plc:settle");
+        let mut room = crate::seeded_defaults::build_room(7, "did:plc:settle");
         room.environment.fog_visibility = Fp(123.456_78);
         room.environment.sun_illuminance = Fp(81_234.57);
         if let Some(Placement::Absolute { transform, .. }) = room

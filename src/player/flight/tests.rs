@@ -94,7 +94,7 @@ fn the_stand_in_bird_stands_on_its_capsule() {
     let LocomotionConfig::Humanoid(p) = &record.locomotion else {
         panic!("the bird walks on foot");
     };
-    let bounds = crate::catalogue::items::measure::tree_bounds(visuals).expect("it draws");
+    let bounds = crate::measure::tree_bounds(visuals).expect("it draws");
     let feet = -p.total_height() * 0.5;
     assert!(
         (bounds.min.y - feet).abs() < 0.01,

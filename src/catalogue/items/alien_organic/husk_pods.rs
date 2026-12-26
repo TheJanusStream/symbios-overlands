@@ -7,7 +7,7 @@ use std::f32::consts::TAU;
 use crate::catalogue::items::util::{attach, footing, id_quat, nest, quat_mul, quat_y, quat_z};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp4, Generator};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::growth::{
     blade, bone, firm, gristle, husk, lump, mound, planted, plus, root, round, turned, turns, vine,
@@ -73,7 +73,7 @@ impl CatalogueEntry for HuskPods {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AlienOrganic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::ORGANIC_POOR
     }
     fn footprint(&self) -> Footprint {

@@ -21,15 +21,18 @@
 //!   fixed-point wire types the DAG-CBOR float ban forces, and the sanitiser
 //!   every inbound record passes through. A world *is* these records;
 //!   everything below derives from them.
-//! * [`seeded_defaults`] - the DID-seeded deriver pipeline, so a player who has
-//!   published nothing still lands in a complete, deterministic overland.
+//! * [`seeded`] - the words a seed speaks: themes, bands, craft types, palettes.
+//! * [`seeded_defaults`] and [`vehicles`] - the DID-seeded worlds and avatars, so
+//!   a player who has published nothing still lands in a complete, deterministic
+//!   overland, in something of their own.
 //! * [`terrain`] and [`world_builder`] - heightmap + splat generation, and the
 //!   incremental, time-sliced compiler that turns a `RoomRecord` recipe into
 //!   ECS entities.
 //! * [`player`] and [`network`] - the local avatar's locomotion presets, and
 //!   the peer-to-peer transform / chat / gift plumbing over WebRTC.
 //! * [`catalogue`] - the client-shipped blueprint library that the settlement
-//!   deriver and the drag-to-place UI both draw from.
+//!   deriver and the drag-to-place UI both draw from; [`listing`] is what the
+//!   Catalogue window shows of it, the ready-made avatars and worlds among it.
 //! * [`ui`] - every egui surface, including the owner-only room and avatar
 //!   editors that mutate the live records in place.
 //! * [`offload`] - the platform-routed CPU-generation backend (native task
@@ -72,6 +75,7 @@ pub mod audio_materials;
 pub mod audio_mute;
 pub mod avatar;
 pub mod banner;
+pub mod basis;
 pub mod boot_params;
 pub mod build_info;
 pub mod camera;
@@ -79,20 +83,29 @@ pub mod catalogue;
 pub mod clouds;
 pub mod config;
 pub mod crossing;
+pub(crate) mod deriving;
 pub mod detail;
 pub mod diagnostics;
 pub mod drawn_environment;
 pub mod editor_gizmo;
+// What is built is checked at a desk: by tests and by the drawing tool.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod faults;
 #[cfg_attr(not(all(target_arch = "wasm32", webgl2)), allow(dead_code))]
 mod frames_waiting;
 pub mod geodata;
 pub mod grass;
 pub mod ground_cover;
+pub mod growing;
 pub mod guest;
 pub mod indoors;
 pub mod interaction;
 pub mod item_preview;
+pub mod listing;
 pub mod loading;
+pub mod making;
+pub mod measure;
+pub mod mesher;
 pub mod network;
 pub mod next_region;
 pub mod notify;
@@ -106,11 +119,19 @@ pub mod player;
 pub mod prefs;
 pub mod protocol;
 pub(crate) mod record_cut;
+/// A whole save, from the read to the last batch, against a data server on
+/// a local port (#2068). Native only: it needs a socket to listen on.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod saving_tests;
+pub mod seeded;
 pub mod seeded_defaults;
 pub mod shadow_reach;
+#[cfg(test)]
+mod shipped_records_tests;
 pub mod sky;
 pub mod sky_light;
 pub mod social;
+pub(crate) mod sound_bake;
 pub mod sound_clock;
 pub mod splat;
 pub mod state;
@@ -119,6 +140,8 @@ pub mod text;
 pub mod time_of_day;
 pub mod ui;
 pub mod urban;
+pub mod vehicles;
+pub mod visit_light;
 pub mod water;
 pub mod weather;
 pub mod weathered;
@@ -300,7 +323,7 @@ fn client_default_plugins(shell: &ClientShell) -> bevy::app::PluginGroupBuilder 
 /// keep in step, the way the render tool's `register_headless_*` registrars
 /// must be kept in step with the plugins they mirror.
 pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, shell: ClientShell) {
-    let fc = config::camera::fog::COLOR;
+    let fc = basis::fog::COLOR;
     // A command error must not end somebody's session (#1412).
     //
     // Bevy 0.19 routes an error nothing else handled - a command whose
@@ -1165,7 +1188,7 @@ pub(crate) fn build_client_app(app: &mut App, boot: boot_params::BootParams, she
     );
     register_drawn_world(app);
     // A visit that meets nobody starts in good light (#2075).
-    time_of_day::visit::register(app);
+    visit_light::register(app);
     // The small pictures on the sign-in screen (#2077).
     ui::login::register_door_pictures(app);
     // The weather's own sound, and the ambient bed under it (#1771).
@@ -1234,11 +1257,11 @@ fn setup_lighting(
     mut cloud_materials: ResMut<Assets<clouds::CloudMaterial>>,
     #[cfg(webgl2)] render_device: Option<Res<bevy::render::renderer::RenderDevice>>,
 ) {
-    let lp = config::lighting::LIGHT_POS;
+    let lp = basis::light::LIGHT_POS;
     // Start with the config default; `world_builder::compile_room_record`
     // patches the light with the `environment.sun_color` from the active
     // `RoomRecord` as soon as the recipe is compiled on InGame entry.
-    let sc = config::lighting::SUN_COLOR;
+    let sc = basis::light::SUN_COLOR;
 
     // The chase camera's rest zoom; `shadow_reach::follow_orbit_zoom`
     // re-cuts the cascades as the camera zooms (#1475).
@@ -1248,7 +1271,7 @@ fn setup_lighting(
         DirectionalLight {
             color: Color::srgb(sc[0], sc[1], sc[2]),
             shadow_maps_enabled: true,
-            illuminance: config::lighting::ILLUMINANCE,
+            illuminance: basis::light::ILLUMINANCE,
             ..default()
         },
         Transform::from_xyz(lp[0], lp[1], lp[2]).looking_at(Vec3::ZERO, Vec3::Y),
@@ -1278,7 +1301,7 @@ fn setup_lighting(
 
     commands.insert_resource(GlobalAmbientLight {
         color: Color::WHITE,
-        brightness: config::lighting::AMBIENT_BRIGHTNESS,
+        brightness: basis::light::AMBIENT_BRIGHTNESS,
         ..default()
     });
 
@@ -1323,7 +1346,7 @@ fn setup_lighting(
             uniforms: clouds::cloud_uniforms(&env, &sky::sky_uniforms(&env)),
         },
     });
-    let half = config::lighting::clouds::PLANE_HALF_EXTENT;
+    let half = basis::clouds::PLANE_HALF_EXTENT;
     commands.spawn((
         Mesh3d(meshes.add(Plane3d::default().mesh().size(half * 2.0, half * 2.0))),
         MeshMaterial3d(cloud_mat),

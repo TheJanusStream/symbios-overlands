@@ -7,15 +7,15 @@
 
 use std::f32::consts::PI;
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, bind, boss, carried, cut_round, drum, firm, footing, hoop, id_quat, nest, plus, prim,
     quat_mul, quat_y, round, slab, steady, thrown, tipped, turned, turning, turns, up_along, wedge,
     worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp3, Generator, GeneratorKind};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::garden::Garden;

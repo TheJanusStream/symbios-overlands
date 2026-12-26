@@ -6,11 +6,12 @@
 
 use super::*;
 use crate::pds::avatar::AvatarRecord;
+use crate::pds::avatar::locomotion::gear::reach_for_stance;
 use crate::player::sim::FlightBench;
 
 /// A record wearing the default airplane.
 fn airplane() -> AvatarRecord {
-    let mut record = AvatarRecord::default_for_did("did:plc:airplane-bench");
+    let mut record = crate::vehicles::avatar_for_did("did:plc:airplane-bench");
     record.locomotion = LocomotionConfig::Airplane(Box::default());
     record
 }
@@ -308,13 +309,13 @@ fn holding_her_roll_leaves_her_weight_where_it_was() {
 /// rest, its take-off.
 #[test]
 fn no_seeded_airplanes_roll_is_held() {
-    use crate::seeded_defaults::ChassisFamily;
+    use crate::seeded::ChassisFamily;
     let mut seen = 0;
     for seed in 0u64..3_000 {
         if ChassisFamily::for_seed(seed) != ChassisFamily::Airplane {
             continue;
         }
-        let record = AvatarRecord::default_for_seed(seed);
+        let record = crate::vehicles::avatar_for_seed(seed);
         let LocomotionConfig::Airplane(p) = &record.locomotion else {
             continue;
         };

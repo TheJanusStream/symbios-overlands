@@ -59,7 +59,7 @@ pieces from 280-283 to 279-282).
 `python3 -m unittest discover -s docs/agent/tools -p 'test_*.py'`. No gate
 runs it: run it after changing a tool. Its `thread.py` tests mesh what the
 tool writes as the engine sweeps a spine (a port of
-`src/world_builder/prim/sweeps.rs`), so a change there needs the port
+`src/mesher/sweeps.rs`), so a change there needs the port
 changed too (session 883).
 
 ## The loop they make

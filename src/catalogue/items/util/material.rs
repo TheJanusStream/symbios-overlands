@@ -199,7 +199,7 @@ pub(in crate::catalogue::items) fn tiles_per_metre(tile_m: f32) -> Fp {
 /// * **`BlobGroup` fidelity is scale-invariant.** Surface nets samples
 ///   `resolution` cells across the prim's *local* extent and the scale is
 ///   applied to the finished mesh (see the frame note in
-///   `world_builder::prim::uv`), so relative detail - and the
+///   `mesher::uv`), so relative detail - and the
 ///   two-cells-minimum rule that `blob_cell_size` exists for - is identical at
 ///   every instanced size. Solve it once at the canonical size.
 /// * **The sanitiser's floors are local too** (blob radii ≥ 0.01, torus minor

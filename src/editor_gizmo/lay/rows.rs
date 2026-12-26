@@ -306,7 +306,7 @@ impl Row {
 
 /// How long `item` is from its left to its right (m).
 pub(crate) fn long(item: &Generator) -> Option<f32> {
-    crate::catalogue::items::measure::tree_bounds(item)
+    crate::measure::tree_bounds(item)
         .map(|bounds| bounds.size().x)
         .filter(|long| *long > 0.05)
 }
@@ -315,7 +315,7 @@ pub(crate) fn long(item: &Generator) -> Option<f32> {
 /// one of itself - a course's gate, a thing to find - cannot, nor can what
 /// is no thing at all.
 fn lays(item: &Generator) -> Result<(), String> {
-    if crate::play::check::holds_a_course_gate(item)
+    if crate::pds::play::holds_a_course_gate(item)
         || crate::catalogue::items::play::keeps_its_own_item(item)
     {
         return Err("Play pieces are set out one at a time.".into());
@@ -641,7 +641,7 @@ mod tests {
     use super::*;
 
     fn room() -> RoomRecord {
-        RoomRecord::default_for_did("did:plc:rows")
+        crate::seeded_defaults::build_room_for_did("did:plc:rows")
     }
 
     fn xz(points: &[[f32; 2]]) -> Vec<Vec2> {
@@ -678,7 +678,7 @@ mod tests {
                 serde_json::to_string(&Generator::default_cuboid()).ok(),
                 "it reads"
             );
-            let bounds = crate::catalogue::items::measure::tree_bounds(&made).expect("drawn");
+            let bounds = crate::measure::tree_bounds(&made).expect("drawn");
             let long = bounds.size().x;
             assert!(
                 (every - 0.05..every + 0.8).contains(&long),

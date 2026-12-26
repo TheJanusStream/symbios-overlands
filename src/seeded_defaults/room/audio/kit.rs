@@ -16,12 +16,12 @@ use bevy_symbios_audio::{
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::{RngCore, SeedableRng};
 
-use crate::seeded_defaults::scene::range_f32;
+use crate::seeded::scene::range_f32;
 
 /// A stream of its own for the sound called `name` in the world of `seed`,
 /// so that adding a sound moves no other.
 pub(super) fn stream(seed: u64, name: &str) -> ChaCha8Rng {
-    ChaCha8Rng::seed_from_u64(seed ^ crate::seeded_defaults::fnv1a_64(name))
+    ChaCha8Rng::seed_from_u64(seed ^ crate::seeded::fnv1a_64(name))
 }
 
 /// Uniform in `[lo, hi)`.
@@ -440,7 +440,7 @@ impl Score {
             .collect();
         SequenceRecipe {
             bpm: self.bpm,
-            sample_rate: crate::config::interaction::audio::WORLD_BED_SAMPLE_RATE,
+            sample_rate: crate::basis::sound::WORLD_BED_SAMPLE_RATE,
             duration_beats: beats,
             loop_start_beats,
             loop_crossfade_beats: 0.0,

@@ -9,12 +9,12 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     carried, cuboid_tapered, cuboid_tapered_xz, cut_round, drum, firm, glow, hoop, id_quat, limb,
     plane, plus, prim, quarter_turn, quat_mul, quat_x, quat_y, quat_z, slab, tipped, tooth, tube,
     turned, up_along, with_cut, worn,
 };
+use crate::making::light::{Lamp, lit};
 use crate::pds::generator::PrimCommon;
 use crate::pds::{Fp, Fp2, Fp3, Generator, GeneratorKind, SovereignMaterialSettings};
 

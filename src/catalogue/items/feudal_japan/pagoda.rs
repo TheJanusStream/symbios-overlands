@@ -5,13 +5,13 @@
 
 use std::f32::consts::TAU;
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, bind, blade, boss, cut_round, drum, firm, footing, hoop, nest, plus, slab, thrown,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp3, Generator};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fx;
@@ -37,7 +37,7 @@ impl CatalogueEntry for Pagoda {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::FeudalJapan]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::FEUDAL_BAND
     }
     fn site(&self) -> crate::catalogue::SitePreference {

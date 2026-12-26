@@ -41,7 +41,7 @@ use crate::pds::{Generator, GeneratorKind};
 pub(in crate::catalogue::items) fn assert_no_z_fighting(generator: &Generator, slug: &str) {
     #[cfg(unix)]
     {
-        let pairs = crate::agent::coplanar_overlap_lines(generator);
+        let pairs = crate::faults::overlap::coplanar_overlap_lines(generator);
         assert!(
             pairs.is_empty(),
             "{slug}: {} pair(s) of pieces draw faces in one place where they can be seen \
@@ -76,7 +76,7 @@ pub(in crate::catalogue::items) fn assert_nothing_floats_but(
     slug: &str,
     meant: &[&[usize]],
 ) {
-    let free = crate::render_tool::free_parts(generator);
+    let free = crate::faults::loose::free_parts(generator);
     let unmeant: Vec<&str> = free
         .iter()
         .filter(|(path, _)| !meant.iter().any(|m| path.starts_with(m)))
@@ -539,12 +539,12 @@ fn catalogue_census() {
     let (mut fighting, mut floating, mut owing) = (0, 0, 0);
     for entry in ENTRIES {
         let built = entry.build("did:test:overhaul");
-        let pairs = crate::agent::coplanar_overlap_lines(&built);
+        let pairs = crate::faults::overlap::coplanar_overlap_lines(&built);
         let area: f32 = pairs
             .iter()
             .filter_map(|line| line.split(' ').next()?.parse::<f32>().ok())
             .sum();
-        let free = crate::render_tool::free_parts(&built).len();
+        let free = crate::faults::loose::free_parts(&built).len();
         let owes = shapes_without_solids(&built) > 0;
         let mut textures = std::collections::BTreeSet::new();
         let mut tree = built.clone();
@@ -577,10 +577,10 @@ fn catalogue_census() {
         };
         let built = entry.build("did:test:overhaul");
         println!("\n## {}", entry.slug());
-        for line in crate::agent::coplanar_overlap_lines(&built) {
+        for line in crate::faults::overlap::coplanar_overlap_lines(&built) {
             println!("z-fighting: {line}");
         }
-        for (_, line) in crate::render_tool::free_parts(&built) {
+        for (_, line) in crate::faults::loose::free_parts(&built) {
             println!("free: {line}");
         }
     }

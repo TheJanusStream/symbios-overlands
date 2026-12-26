@@ -19,7 +19,7 @@
 //! street buildings keep in [`crate::catalogue::items::street`].
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_market::{ROUND, SOLID, market_rules, materials};
 

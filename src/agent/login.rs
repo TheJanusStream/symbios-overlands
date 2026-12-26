@@ -14,8 +14,8 @@ use std::sync::mpsc::RecvTimeoutError;
 
 use bevy_symbios_multiuser::auth::AtprotoSession;
 
+use crate::basis::http::block_on;
 use crate::config::agent::LOGIN_WAIT;
-use crate::config::http::block_on;
 use crate::oauth::{self, CompletedAuth, NativeCallbackOutcome, PendingAuth};
 
 use super::session_file::{AgentSession, SessionStore, names_account};

@@ -499,7 +499,7 @@ pub fn help_key(
 /// ([`light_note`]).
 pub fn mirror_visit_light(
     mut contexts: EguiContexts,
-    light: Option<Res<crate::time_of_day::visit::VisitLight>>,
+    light: Option<Res<crate::visit_light::VisitLight>>,
 ) {
     if let Ok(ctx) = contexts.ctx_mut() {
         let own = light.is_some_and(|light| light.is_its_own());
@@ -508,7 +508,7 @@ pub fn mirror_visit_light(
 }
 
 /// Beside the hour in the World Editor: why the light on screen is another
-/// (`time_of_day::visit`). Nothing where it is not.
+/// (`visit_light`). Nothing where it is not.
 pub fn light_note(ui: &mut egui::Ui) {
     let own = ui.data(|data| data.get_temp::<bool>(egui::Id::new("visit-light")));
     if own == Some(true) {

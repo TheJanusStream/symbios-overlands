@@ -270,9 +270,9 @@ fn start_pose(spec: &DriverSpec, room: &RoomRecord, heightmap: &FinishedHeightMa
         .unwrap_or(0.0);
     let tilt = Quat::from_rotation_arc(Vec3::Y, heightmap.normal_at(x, z));
     let y = pinned.unwrap_or_else(|| {
-        heightmap.world_height_at(x, z) + crate::config::rover::SPAWN_HEIGHT_OFFSET
+        heightmap.world_height_at(x, z) + crate::basis::bodies::SPAWN_HEIGHT_OFFSET
     });
-    Transform::from_xyz(x, y, z).with_rotation(tilt * crate::player::spawn_facing(yaw_deg))
+    Transform::from_xyz(x, y, z).with_rotation(tilt * crate::pds::room::spawn_facing(yaw_deg))
 }
 
 /// Set the car down once the world has settled (the clip timing is the
@@ -469,7 +469,7 @@ mod tests {
     /// The first seeded avatar that is a car.
     fn a_car() -> AvatarRecord {
         (0..512)
-            .map(AvatarRecord::default_for_seed)
+            .map(crate::vehicles::avatar_for_seed)
             .find(|r| matches!(r.locomotion, LocomotionConfig::Car(_)))
             .expect("the seeded fleet has a car in its first 512 seeds")
     }

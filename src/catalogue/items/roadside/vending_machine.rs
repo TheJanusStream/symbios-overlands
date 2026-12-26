@@ -5,14 +5,14 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::steampunk::wrought::arc;
 use crate::catalogue::items::util::{
     bind, boss, cut_round, drum, firm, id_quat, nest, prim, quat_x, slab, tipped, tube, with_cut,
     worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::wrought::arc;
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::coats::Coat;
 use super::signs::{self, Pen, front};

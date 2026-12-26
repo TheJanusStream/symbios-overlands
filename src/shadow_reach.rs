@@ -31,7 +31,7 @@ use bevy::transform::TransformSystems;
 use bevy_panorbit_camera::PanOrbitCamera;
 
 use crate::camera::IsWorldCamera;
-use crate::config::{camera, lighting};
+use crate::config::lighting;
 use crate::detail::SunShadows;
 use crate::drawn_environment::{DrawnEnvironment, HeldFog, fog_now};
 use crate::state::LiveRoomRecord;
@@ -71,10 +71,10 @@ pub(crate) const REST: Reach = Reach {
 /// 15 / 12 = 1.25 the rest zoom has, so the first cascade ends a quarter of
 /// the distance past the player - until
 /// [`lighting::CASCADE_FIRST_SHARE_MAX`] caps it.
-const FIRST_PER_METRE: f32 = lighting::CASCADE_FIRST_FAR / camera::ORBIT_RADIUS;
+const FIRST_PER_METRE: f32 = lighting::CASCADE_FIRST_FAR / crate::basis::view::ORBIT_RADIUS;
 
 /// How far past the focus the shadows reach at rest: 200 - 12 = 188 m.
-const REACH_PAST_FOCUS: f32 = lighting::CASCADE_MAX_DIST - camera::ORBIT_RADIUS;
+const REACH_PAST_FOCUS: f32 = lighting::CASCADE_MAX_DIST - crate::basis::view::ORBIT_RADIUS;
 
 /// A bound that moved by less than this share of itself is not a change.
 ///
@@ -89,7 +89,7 @@ const RETUNE_SHARE: f32 = 1.0e-3;
 /// The cascade cuts for a camera `view_dist` metres from its focus, under fog
 /// that leaves `fog_visibility` metres visible.
 ///
-/// - **At or inside the rest zoom** ([`camera::ORBIT_RADIUS`], 12 m) it is
+/// - **At or inside the rest zoom** ([`crate::basis::view::ORBIT_RADIUS`], 12 m) it is
 ///   [`REST`], 15 m and 200 m, whatever the fog: what the player sees at the
 ///   zoom the game opens on does not change.
 /// - **The first cascade ends a quarter of the distance past the focus**, as
@@ -239,9 +239,10 @@ pub(crate) fn register<M>(app: &mut App, feeder: impl IntoScheduleConfigs<Schedu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::basis::fog::VISIBILITY;
     use crate::camera::WorldCamera;
-    use crate::config::camera::fog::VISIBILITY;
-    use crate::pds::{Fp, RoomRecord};
+    use crate::config::camera;
+    use crate::pds::Fp;
 
     /// Fogs from the sanitizer's floor to its ceiling, through the seeded
     /// biomes' range (180 to 600 m) and the config default.
@@ -263,7 +264,12 @@ mod tests {
     #[test]
     fn the_rest_zoom_and_closer_keep_the_cuts_the_game_always_had() {
         for fog in FOGS {
-            for d in [0.0, camera::ZOOM_LOWER_LIMIT, 8.0, camera::ORBIT_RADIUS] {
+            for d in [
+                0.0,
+                camera::ZOOM_LOWER_LIMIT,
+                8.0,
+                crate::basis::view::ORBIT_RADIUS,
+            ] {
                 assert_eq!(reach(d, fog), REST, "{d} m under {fog} m fog");
             }
         }
@@ -302,7 +308,7 @@ mod tests {
     #[test]
     fn full_zoom_out_ends_the_first_cascade_on_the_ground_not_in_the_air() {
         let d = camera::ZOOM_UPPER_LIMIT;
-        let nearest = nearest_ground_depth(d, camera::ORBIT_PITCH);
+        let nearest = nearest_ground_depth(d, crate::basis::view::ORBIT_PITCH);
         assert!((nearest / d - 0.505).abs() < 1e-3, "{nearest}");
         for fog in [VISIBILITY, 600.0, 10_000.0] {
             let r = reach(d, fog);
@@ -444,7 +450,11 @@ mod tests {
 
     /// The game's direction from the focus to the camera at rest.
     fn away() -> Vec3 {
-        Vec3::new(0.0, camera::ORBIT_PITCH.sin(), camera::ORBIT_PITCH.cos())
+        Vec3::new(
+            0.0,
+            crate::basis::view::ORBIT_PITCH.sin(),
+            crate::basis::view::ORBIT_PITCH.cos(),
+        )
     }
 
     struct Scene {
@@ -469,10 +479,10 @@ mod tests {
                 WorldCamera,
                 PanOrbitCamera {
                     focus: FOCUS,
-                    radius: Some(camera::ORBIT_RADIUS),
+                    radius: Some(crate::basis::view::ORBIT_RADIUS),
                     ..default()
                 },
-                Transform::from_translation(FOCUS + away() * camera::ORBIT_RADIUS),
+                Transform::from_translation(FOCUS + away() * crate::basis::view::ORBIT_RADIUS),
             ))
             .id();
         Scene { app, camera, sun }
@@ -538,7 +548,7 @@ mod tests {
         }
         assert_eq!(s.tick(), zoomed, "an unchanged radius stamps no change");
 
-        s.zoom(camera::ORBIT_RADIUS);
+        s.zoom(crate::basis::view::ORBIT_RADIUS);
         s.app.update();
         assert!(same(&s.config().bounds, &cascades(REST).bounds), "and back");
     }
@@ -566,7 +576,7 @@ mod tests {
     #[test]
     fn a_weathers_fog_pulls_the_reach_in() {
         let mut s = scene();
-        let record = RoomRecord::default();
+        let record = crate::seeded_defaults::build_room_for_did("");
         let mut env = record.environment.clone();
         env.fog_visibility = Fp(60.0);
         s.app.insert_resource(LiveRoomRecord(record));
@@ -634,7 +644,7 @@ mod tests {
     #[test]
     fn the_room_s_fog_caps_the_reach() {
         let mut s = scene();
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.environment.fog_visibility = Fp(260.0);
         s.app.insert_resource(LiveRoomRecord(record));
         s.zoom(camera::ZOOM_UPPER_LIMIT);

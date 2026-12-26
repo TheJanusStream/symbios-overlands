@@ -12,7 +12,7 @@
 
 use super::{BESIDE_THE_VIEW, Ground, MARGIN, Place, Siting, Stands, Wiring, placed, turned, unit};
 use crate::pds::{Fp, Fp2, SovereignTrack};
-use crate::world_builder::compile::scatter::WINDSOCK;
+use crate::seeded::names::WINDSOCK;
 
 /// How long the strip is, and how wide (m).
 pub const LENGTH: f32 = 80.0;

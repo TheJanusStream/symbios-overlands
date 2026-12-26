@@ -2,14 +2,14 @@
 //! and has not fallen: its pieces hang one over another on a thread of
 //! amethyst light, gold in their edges and the runes on them awake.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, battered, boss, carried, cushion, firm, limb, nest, quat_mul, quat_x, quat_y, quat_z,
     round, tipped,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{Fp, Fp4, Generator, Slide, SlideTerm};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::fx;
@@ -34,7 +34,7 @@ impl CatalogueEntry for Runestone {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Fantasy]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::FANTASY_BAND
     }
     fn footprint(&self) -> Footprint {

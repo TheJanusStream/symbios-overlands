@@ -12,7 +12,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::bands::{ropes, sheet, swell};
 use super::cloth::{Tent, mast};
@@ -38,7 +38,7 @@ impl CatalogueEntry for TicketBooth {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::SportsRec]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::SPORTS_BAND
     }
     fn footprint(&self) -> Footprint {

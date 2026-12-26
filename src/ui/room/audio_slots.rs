@@ -306,7 +306,7 @@ mod tests {
     }
 
     fn room_with(roots: &[(&str, Generator)]) -> RoomRecord {
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         for (name, generator) in roots {
             record
                 .generators
@@ -318,7 +318,7 @@ mod tests {
     /// The world-ambient bed: the one slot that is not a node.
     #[test]
     fn a_commit_for_the_environment_lands_on_the_environment() {
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         let mut editor = AudioEditorState::default();
         editor.stage_for_test(ENVIRONMENT_SALT, patch(1));
 

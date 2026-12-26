@@ -12,7 +12,7 @@
 //!   one behind the other.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_sunday::{ROUND, SOLID, materials, sunday_rules};
 

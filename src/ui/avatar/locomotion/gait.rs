@@ -162,10 +162,8 @@ pub(super) fn draw_gait_section(
                 // re-roll of this seed writes. `GaitParams::for_seed` is
                 // craft-blind and would hand a wagon a buzz she does not
                 // have, making the hover text above false - see
-                // `default_visuals::seeded_gait`.
-                *gait = Some(crate::pds::avatar::default_visuals::seeded_gait(
-                    fallback_seed,
-                ));
+                // `vehicles::seeded_gait`.
+                *gait = Some(crate::vehicles::seeded_gait(fallback_seed));
                 undo_label.set("idle-motion reseed".to_string());
                 *dirty = true;
             }

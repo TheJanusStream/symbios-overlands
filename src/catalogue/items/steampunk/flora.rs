@@ -4,14 +4,15 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     id_quat, limb, nest, plus, quat_mul, quat_x, quat_y, quat_z, thrown,
 };
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
 
 use super::coats::Coat;
-use super::wrought::{P, Wrought, leaf, moved, whip};
+use crate::catalogue::items::steampunk::coats::Wrought;
+use crate::making::wrought::{P, leaf, moved, whip};
 
 const IRON: Coat = Coat::Iron;
 

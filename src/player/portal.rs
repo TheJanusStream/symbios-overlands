@@ -375,13 +375,13 @@ pub(crate) fn ask_for_region(did: String, guest: bool) -> bevy::tasks::Task<Trav
         crate::guest::open_to_guests,
         |fetch_did| async move {
             let fut = async {
-                let client = crate::config::http::default_client();
+                let client = crate::basis::http::default_client();
                 fetch_room_record(&client, &fetch_did).await
             };
-            crate::config::http::run_or(
+            crate::basis::http::run_or(
                 fut,
                 Err(crate::pds::FetchError::Network(
-                    crate::config::http::timed_out("portal room fetch"),
+                    crate::basis::http::timed_out("portal room fetch"),
                 )),
             )
             .await
@@ -587,7 +587,7 @@ pub(super) fn poll_portal_travel_tasks(
                 );
                 match task.made.take() {
                     Some(made) => *made,
-                    None => RoomRecord::default_for_did(&travel_data.target_did),
+                    None => crate::seeded_defaults::build_room_for_did(&travel_data.target_did),
                 }
             }
             // Schema-incompatible record on the PDS: not transient, so
@@ -615,7 +615,7 @@ pub(super) fn poll_portal_travel_tasks(
                     cause: crate::state::RecoveryCause::Decode,
                     reason: msg.clone(),
                 });
-                RoomRecord::default_for_did(&travel_data.target_did)
+                crate::seeded_defaults::build_room_for_did(&travel_data.target_did)
             }
             // Transient failure (DNS, timeout, 5xx, DID resolution
             // hiccup): abort the travel and keep the player in the
@@ -970,7 +970,7 @@ pub(super) fn release_travel_on_arrival(
         }
         let clearance = live
             .as_deref()
-            .map_or(crate::config::rover::SPAWN_HEIGHT_OFFSET, |live| {
+            .map_or(crate::basis::bodies::SPAWN_HEIGHT_OFFSET, |live| {
                 super::preset::set_down_height(&live.0.locomotion)
             });
         super::hotswap::snap_above_ground(heightmap, clearance, &mut pos, &mut lin, &mut ang);
@@ -1132,8 +1132,7 @@ mod tests {
     #[test]
     fn a_rebuild_releases_the_player_where_they_were_held() {
         use crate::world_builder::media_rebuild::{MediaRebuildState, REBUILD_HOLD_DEADLINE_SECS};
-        let record =
-            crate::pds::avatar::AvatarRecord::default_for_did("did:plc:agentofflineair222222222");
+        let record = crate::vehicles::avatar_for_did("did:plc:agentofflineair222222222");
         // No heightmap at all.
         let mut world = arriving(60.0, false, false);
         world.resource_mut::<TravelingTo>().phase = TravelPhase::Rebuilding;
@@ -1251,8 +1250,7 @@ mod tests {
     /// slung gondola.
     #[test]
     fn a_rotorcraft_arrives_set_down_at_its_own_height() {
-        let record =
-            crate::pds::avatar::AvatarRecord::default_for_did("did:plc:agentofflineair222222222");
+        let record = crate::vehicles::avatar_for_did("did:plc:agentofflineair222222222");
         let clearance = super::super::preset::set_down_height(&record.locomotion);
         let mut world = arriving(0.0, true, true);
         world.insert_resource(crate::state::LiveAvatarRecord(record));
@@ -1293,9 +1291,9 @@ mod tests {
                     None,
                 )
             })
-            .find(|record| crate::world_builder::compile::room_water_level(record).is_some())
+            .find(|record| crate::pds::room::water::room_water_level(record).is_some())
             .expect("a seeded world with water");
-        let sea = crate::world_builder::compile::room_water_level(&record).expect("its sea");
+        let sea = crate::pds::room::water::room_water_level(&record).expect("its sea");
         let landmark = [40.0, 0.0];
         for placement in &mut record.placements {
             if let Placement::Absolute {
@@ -1407,7 +1405,7 @@ mod tests {
         world.init_resource::<crate::avatar::BskyProfileCache>();
         world.init_resource::<crate::state::RoomWriteSignals>();
         world.init_resource::<crate::world_builder::image_cache::BlobImageCache>();
-        let record = RoomRecord::default_for_did("did:plc:alice");
+        let record = crate::seeded_defaults::build_room_for_did("did:plc:alice");
         let task = bevy::tasks::IoTaskPool::get().spawn(async move { Ok(Ok(Some(record))) });
         // `IoTaskPool::spawn` hands the answer to a real executor, so a poll
         // could race it: wait for the answer itself, by the clock rather than
@@ -1484,7 +1482,7 @@ mod tests {
         if guest {
             world.insert_resource(crate::guest::GuestVisit::new(crate::guest::guest_did(7)));
         }
-        let home = RoomRecord::default_for_did("did:plc:alice");
+        let home = crate::seeded_defaults::build_room_for_did("did:plc:alice");
         world.insert_resource(LiveRoomRecord(home.clone()));
         world.insert_resource(crate::state::StoredRoomRecord(home));
         world.insert_resource(CurrentRoomDid("did:plc:alice".into()));
@@ -1522,7 +1520,7 @@ mod tests {
     fn the_far_half_has_the_last_word_before_anything_is_swapped() {
         use crate::pds::{Generator, GeneratorKind, Half};
         let theirs = |half: Option<Half>| {
-            let mut record = RoomRecord::default_for_did("did:plc:bob");
+            let mut record = crate::seeded_defaults::build_room_for_did("did:plc:bob");
             if let Some(half) = half {
                 record.generators.insert(
                     "arch".into(),
@@ -1706,7 +1704,7 @@ mod tests {
             .run_system_cached(poll_portal_travel_tasks)
             .expect("the poll runs");
         assert_eq!(world.resource::<CurrentRoomDid>().0, "did:plc:bob");
-        let mut default = RoomRecord::default_for_did("did:plc:bob");
+        let mut default = crate::seeded_defaults::build_room_for_did("did:plc:bob");
         default.sanitize();
         assert_eq!(
             serde_json::to_value(&world.resource::<LiveRoomRecord>().0).expect("json"),
@@ -1775,7 +1773,9 @@ mod tests {
             "no saved world opens the default"
         );
         assert!(!stops(
-            Ok(Ok(Some(RoomRecord::default_for_did("did:plc:bob")))),
+            Ok(Ok(Some(crate::seeded_defaults::build_room_for_did(
+                "did:plc:bob"
+            )))),
             true
         ));
         assert!(!stops(Ok(Err(FetchError::Decode("x".into()))), false));
@@ -1786,7 +1786,7 @@ mod tests {
     /// travel does change the room DID, so the refusal is what kept it.
     #[test]
     fn a_guests_admitted_travel_lands() {
-        let record = RoomRecord::default_for_did("did:plc:bob");
+        let record = crate::seeded_defaults::build_room_for_did("did:plc:bob");
         let mut world = guest_travel_world(Ok(Ok(Some(record))));
         world
             .run_system_cached(poll_portal_travel_tasks)
@@ -1857,7 +1857,7 @@ mod tests {
             .single(&world)
             .expect("the test's own answer");
         world.despawn(answer);
-        let mut ready = RoomRecord::default_for_did("did:plc:bob");
+        let mut ready = crate::seeded_defaults::build_room_for_did("did:plc:bob");
         ready.default_landing = None;
         world.insert_resource(NextRegion::holding("did:plc:bob", ready.clone(), 0.0));
         let mut log = SessionLog::default();
@@ -1886,13 +1886,13 @@ mod tests {
         landed(&mut world);
         assert_eq!(world.resource::<CurrentRoomDid>().0, "did:plc:bob");
         ready.sanitize();
-        assert!(!crate::state::records_differ(
+        assert!(!crate::pds::records_differ(
             &world.resource::<LiveRoomRecord>().0,
             &ready
         ));
 
         // The second answer, to a journey that is building by now.
-        let late = RoomRecord::default_for_did("did:plc:late");
+        let late = crate::seeded_defaults::build_room_for_did("did:plc:late");
         world.spawn(PortalTravelTask {
             task: bevy::tasks::IoTaskPool::get().spawn(async move { Ok(Ok(Some(late))) }),
             target_did: "did:plc:bob".into(),
@@ -1900,7 +1900,7 @@ mod tests {
         });
         landed(&mut world);
         assert!(
-            !crate::state::records_differ(&world.resource::<LiveRoomRecord>().0, &ready),
+            !crate::pds::records_differ(&world.resource::<LiveRoomRecord>().0, &ready),
             "the second answer was installed"
         );
     }

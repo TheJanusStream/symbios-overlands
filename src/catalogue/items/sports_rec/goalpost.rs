@@ -8,7 +8,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::{BANDS, Coat};
 use super::kit::{ball, net, set};
@@ -31,7 +31,7 @@ impl CatalogueEntry for Goalpost {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::SportsRec]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::SPORTS_BAND
     }
     fn footprint(&self) -> Footprint {

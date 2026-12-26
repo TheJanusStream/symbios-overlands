@@ -297,7 +297,7 @@ pub(in crate::catalogue::items) struct Placed<'a> {
     pub path: Vec<usize>,
     pub node: &'a Generator,
     pub world: bevy::prelude::Transform,
-    pub drawn: Option<crate::catalogue::items::measure::Bounds>,
+    pub drawn: Option<crate::measure::Bounds>,
 }
 
 impl Placed<'_> {
@@ -315,7 +315,7 @@ impl Placed<'_> {
 
 /// Every node of a built item, [`Placed`], the root first.
 pub(in crate::catalogue::items) fn placed(root: &Generator) -> Vec<Placed<'_>> {
-    use crate::catalogue::items::measure::{mesh_bounds, transform_of};
+    use crate::measure::{mesh_bounds, transform_of};
     use bevy::prelude::Transform;
     fn walk<'a>(
         node: &'a Generator,
@@ -353,7 +353,7 @@ pub(in crate::catalogue::items) fn placed_at(
     now: f64,
     calm: f32,
 ) -> Vec<Placed<'_>> {
-    use crate::catalogue::items::measure::{mesh_bounds, transform_of};
+    use crate::measure::{mesh_bounds, transform_of};
     use crate::world_builder::spin::Spinner;
     use bevy::prelude::Transform;
     fn walk<'a>(
@@ -396,13 +396,13 @@ pub(in crate::catalogue::items) fn placed_at(
 /// moving item's footprint must cover: the bounds of a turned part would
 /// overstate a round one's reach by its diagonal.
 pub(in crate::catalogue::items) fn motion_reach(root: &Generator, times: &[f64]) -> f32 {
-    use crate::catalogue::items::measure::is_primitive;
+    use crate::measure::is_primitive;
     let mut reach = 0.0_f32;
     let points: Vec<Vec<bevy::prelude::Vec3>> = placed(root)
         .iter()
         .map(|p| {
             if is_primitive(&p.node.kind) {
-                crate::world_builder::primitive_points(&p.node.kind)
+                crate::mesher::primitive_points(&p.node.kind)
             } else {
                 Vec::new()
             }
@@ -569,7 +569,7 @@ pub(in crate::catalogue::items) fn blob_components(kind: &GeneratorKind) -> usiz
         }
         a
     }
-    let mesh = crate::world_builder::build_primitive_mesh(kind).mesh;
+    let mesh = crate::mesher::build_primitive_mesh(kind).mesh;
     let pos = match mesh.attribute(bevy::prelude::Mesh::ATTRIBUTE_POSITION) {
         Some(VertexAttributeValues::Float32x3(p)) => p.clone(),
         _ => return 0,
@@ -875,7 +875,7 @@ impl PlantGeometry {
 /// a turn - but the plant node's own rotation and uniform scale are applied
 /// in full, since a container legitimately turns a plant to aim it.
 ///
-/// [`expand_lsystem_skeleton`]: crate::world_builder::lsystem::expand_lsystem_skeleton
+/// [`expand_lsystem_skeleton`]: crate::growing::expand_lsystem_skeleton
 /// [`build_lsystem_geometry`]: crate::world_builder::lsystem::build_lsystem_geometry
 pub(in crate::catalogue::items) fn nested_plants(root: &Generator) -> Vec<PlantGeometry> {
     fn walk(g: &Generator, at: [f32; 3], out: &mut Vec<PlantGeometry>) {
@@ -913,7 +913,7 @@ fn derive_plant(g: &Generator, crown: [f32; 3]) -> Option<PlantGeometry> {
     else {
         return None;
     };
-    let skeleton = crate::world_builder::lsystem::expand_lsystem_skeleton(
+    let skeleton = crate::growing::expand_lsystem_skeleton(
         source_code,
         finalization_code,
         *iterations,
@@ -990,7 +990,7 @@ pub(in crate::catalogue::items) fn triangle_count(root: &Generator) -> usize {
     fn own(g: &Generator) -> usize {
         match &g.kind {
             GeneratorKind::LSystem { .. } => derive_plant(g, [0.0; 3]).map_or(0, |p| p.triangles),
-            k if k.is_primitive() => crate::world_builder::build_primitive_mesh(k)
+            k if k.is_primitive() => crate::mesher::build_primitive_mesh(k)
                 .mesh
                 .indices()
                 .map_or(0, |i| i.len() / 3),

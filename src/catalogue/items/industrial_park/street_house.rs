@@ -17,7 +17,7 @@
 //! too: a white tank with its ventilators, or teeth of green glass.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_works::{materials, works_rules};
 

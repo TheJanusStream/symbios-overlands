@@ -92,7 +92,7 @@ pub fn shape_variant_key(seed: u64, params: &GrammarParams) -> u64 {
         text.push('=');
         text.push_str(&value.to_string());
     }
-    crate::seeded_defaults::fnv1a_64(&text)
+    crate::seeded::fnv1a_64(&text)
 }
 
 /// What a copy's grammars draw with (#1643): a seed in place of every Shape
@@ -515,10 +515,16 @@ fn detachable(
 /// seeded set, whatever its size, its name without the seeding's prefix,
 /// so it is the owner's own and a new seeding leaves it (#1647). The new
 /// placement's index, or why it could not be made ([`detach_refusal`]).
+///
+/// `reach_of` says how far round its middle the ground reaches that a copy of
+/// a set, by its generator's name, its variant and its numbers, stands on (m),
+/// or `None` where it stands on the ground under its middle: who draws the
+/// world knows (`world_builder::detached_reach`).
 pub fn detach_copy(
     record: &mut RoomRecord,
     placement: usize,
     copy: usize,
+    reach_of: impl Fn(&str, &InstanceVariant, &InstanceCopy) -> Option<f32>,
 ) -> Result<usize, &'static str> {
     let Detached {
         numbers,
@@ -546,10 +552,7 @@ pub fn detach_copy(
     }
     let rotation = anchor.rotation * numbers.rotation();
     let snap = *snap_to_terrain;
-    // A seeded hamlet's house stands on the highest ground within its
-    // reach, as a member does (#1797): detached, it is one.
-    let footing =
-        crate::world_builder::compile::pad::copy_footing(generator_ref, Some(&variant), &numbers);
+    let reach = reach_of(generator_ref, &variant, &numbers);
     let base = generator_ref.clone();
     copies.remove(copy);
     if let Some(sized) = make {
@@ -568,8 +571,8 @@ pub fn detach_copy(
             scale: Fp3([1.0; 3]),
         },
         snap_to_terrain: snap,
-        avoid_water: footing.is_some(),
-        avoid_water_clearance: Fp(footing.map_or(0.0, |footing| footing.radius())),
+        avoid_water: reach.is_some(),
+        avoid_water_clearance: Fp(reach.unwrap_or(0.0)),
         seed: variant.seed,
         params: variant.params,
         size: Default::default(),
@@ -630,10 +633,16 @@ mod tests {
     use crate::pds::{TransformData, sanitize::limits};
     use bevy::prelude::{Quat, Transform, Vec3};
 
+    /// Every copy stands on the ground under its middle, as all but a seeded
+    /// hamlet's do.
+    fn on_its_middle(_: &str, _: &InstanceVariant, _: &InstanceCopy) -> Option<f32> {
+        None
+    }
+
     /// A room of one set of `post`, anchored at `anchor`, its copies
     /// `copies`, with a variant giving a seed and a value.
     fn room_with_set(snap: bool, anchor: TransformData, copies: Vec<InstanceCopy>) -> RoomRecord {
-        let mut record = RoomRecord::default();
+        let mut record = crate::pds::room::small_room::small_room();
         record.generators.clear();
         record.placements.clear();
         record.traits.clear();
@@ -683,7 +692,7 @@ mod tests {
                 turned.clone(),
                 vec![copy, InstanceCopy::at(0.0, 0.0, 0.0)],
             );
-            let detached = detach_copy(&mut record, 0, 0).expect("detached");
+            let detached = detach_copy(&mut record, 0, 0, on_its_middle).expect("detached");
             assert_eq!(detached, 1);
             let Placement::Instances { copies, .. } = &record.placements[0] else {
                 panic!("a set");
@@ -719,51 +728,6 @@ mod tests {
         }
     }
 
-    /// #1797: a seeded hamlet's house detaches as a member stands - kept
-    /// off the water, on the highest ground within its reach - as its copy
-    /// stood; any other set's copy avoids nothing.
-    #[test]
-    fn a_hamlets_detached_house_stands_as_a_member() {
-        let hamlet = crate::world_builder::compile::scatter::HAMLET;
-        let lot = InstanceVariant {
-            seed: Some(9),
-            params: GrammarParams(std::collections::BTreeMap::from([
-                ("Depth".to_string(), Fp(6.0)),
-                ("Frontage".to_string(), Fp(8.0)),
-            ])),
-        };
-        let stands = |generator_ref: &str| {
-            let mut record = room_with_set(
-                true,
-                TransformData::default(),
-                vec![InstanceCopy::at(4.0, 1.0, 90.0)],
-            );
-            let post = record.generators["post"].clone();
-            record.generators.insert(generator_ref.into(), post);
-            if let Placement::Instances {
-                generator_ref: name,
-                variants,
-                ..
-            } = &mut record.placements[0]
-            {
-                *name = generator_ref.into();
-                *variants = vec![lot.clone()];
-            }
-            detach_copy(&mut record, 0, 0).expect("detached");
-            match &record.placements[1] {
-                Placement::Absolute {
-                    avoid_water,
-                    avoid_water_clearance,
-                    ..
-                } => (*avoid_water, avoid_water_clearance.0),
-                _ => panic!("an absolute placement"),
-            }
-        };
-        let reach = crate::world_builder::compile::scatter::house_reach(8.0, 6.0);
-        assert_eq!(stands(hamlet), (true, reach));
-        assert_eq!(stands("post"), (false, 0.0));
-    }
-
     /// A copy of another size is given an item of its own at that size -
     /// its whole frame scaled, its traits with it - shared by every copy
     /// detached at that size; with the world's items full, it is refused.
@@ -774,8 +738,8 @@ mod tests {
             ..InstanceCopy::at(1.0, 1.0, 0.0)
         };
         let mut record = room_with_set(true, TransformData::default(), vec![big, big]);
-        detach_copy(&mut record, 0, 0).expect("detached");
-        detach_copy(&mut record, 0, 0).expect("detached");
+        detach_copy(&mut record, 0, 0, on_its_middle).expect("detached");
+        detach_copy(&mut record, 0, 0, on_its_middle).expect("detached");
         let sized = record
             .generators
             .get("post_x2000")
@@ -796,7 +760,7 @@ mod tests {
             );
         }
         assert_eq!(detach_refusal(&full, 0, 0), Some(ITEMS_FULL));
-        assert!(detach_copy(&mut full, 0, 0).is_err());
+        assert!(detach_copy(&mut full, 0, 0, on_its_middle).is_err());
         let Placement::Instances { copies, .. } = &full.placements[0] else {
             panic!("a set");
         };
@@ -819,7 +783,7 @@ mod tests {
         if let Placement::Instances { generator_ref, .. } = &mut record.placements[0] {
             *generator_ref = "kiez_post".into();
         }
-        let detached = detach_copy(&mut record, 0, 0).expect("detached");
+        let detached = detach_copy(&mut record, 0, 0, on_its_middle).expect("detached");
         let name = record.placements[detached]
             .generator_ref()
             .expect("an item");
@@ -839,13 +803,13 @@ mod tests {
             ..InstanceCopy::at(1.0, 1.0, 0.0)
         };
         let mut record = room_with_set(true, TransformData::default(), vec![big; 4]);
-        detach_copy(&mut record, 0, 0).expect("detached");
+        detach_copy(&mut record, 0, 0, on_its_middle).expect("detached");
         // The set's item edited: the sized item made before no longer is
         // the copies' item at that size.
         if let Some(post) = record.generators.get_mut("post") {
             post.transform.translation = Fp3([0.0, 2.0, 0.0]);
         }
-        let second = detach_copy(&mut record, 0, 0).expect("detached");
+        let second = detach_copy(&mut record, 0, 0, on_its_middle).expect("detached");
         assert_eq!(
             record.placements[second].generator_ref(),
             Some("post_x1500_2")
@@ -859,7 +823,7 @@ mod tests {
             record.generators["post_x1500_2"].transform.translation.0,
             [0.0, 3.0, 0.0]
         );
-        let third = detach_copy(&mut record, 0, 0).expect("detached");
+        let third = detach_copy(&mut record, 0, 0, on_its_middle).expect("detached");
         assert_eq!(
             record.placements[third].generator_ref(),
             Some("post_x1500_2"),
@@ -872,7 +836,7 @@ mod tests {
             );
         }
         assert_eq!(detach_refusal(&record, 0, 0), None, "its item is held");
-        detach_copy(&mut record, 0, 0).expect("detached into the held item");
+        detach_copy(&mut record, 0, 0, on_its_middle).expect("detached into the held item");
     }
 
     /// No copy is added past a set's cap, nor past the room's across all

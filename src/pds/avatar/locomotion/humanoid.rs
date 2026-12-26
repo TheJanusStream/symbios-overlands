@@ -243,7 +243,6 @@ impl LocomotionPreset for HumanoidParams {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pds::AvatarRecord;
     use serde_json::json;
 
     /// The default on-foot preset, as every release since #876 wrote it.
@@ -256,12 +255,13 @@ mod tests {
     /// (#1882).
     #[test]
     fn an_upright_body_writes_no_shape() {
-        use crate::seeded_defaults::ChassisFamily;
+        use crate::seeded::ChassisFamily;
         let wire = serde_json::to_string(&HumanoidParams::default()).expect("writes");
         assert_eq!(wire, DEFAULT_WIRE);
         let (mut people, mut beasts, mut winged) = (0, 0, 0);
         for seed in 0u64..600 {
-            if let LocomotionConfig::Humanoid(p) = AvatarRecord::default_for_seed(seed).locomotion {
+            if let LocomotionConfig::Humanoid(p) = crate::vehicles::avatar_for_seed(seed).locomotion
+            {
                 let wire = serde_json::to_string(&p).expect("writes");
                 let lies = match ChassisFamily::for_seed(seed) {
                     ChassisFamily::Beast => {

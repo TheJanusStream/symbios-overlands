@@ -12,7 +12,7 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::beasts::{Goose, cat, goose};
 use super::carpentry::{
@@ -45,7 +45,7 @@ impl CatalogueEntry for Farmhouse {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::RuralFarmland]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::FARM_BAND
     }
     fn site(&self) -> crate::catalogue::SitePreference {

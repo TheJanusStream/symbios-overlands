@@ -35,8 +35,6 @@ mod status;
 mod travel;
 mod ui;
 
-pub(crate) use edit::coplanar_overlap_lines;
-
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, mpsc};

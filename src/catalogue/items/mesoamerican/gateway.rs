@@ -6,13 +6,13 @@
 //! open the destination picker; everything else is set-dressing.
 
 use crate::catalogue::items::fx::fire::{Blaze, Fire};
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, boss, firm, footing, hoop, id_quat, limb, nest, plus, prim, slab, strut, thrown, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::{Fp3, Generator, GeneratorKind};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::figures::{Crest, SERPENT, sun};

@@ -873,14 +873,14 @@ mod tests {
         // first `did:plc:eyes-{n}` but a beast or a winged one - since #1882
         // a seeded person may grow wings, and a winged body looks out of its
         // own eyes as a beast does - until twelve persons have been held.
-        use crate::seeded_defaults::ChassisFamily;
+        use crate::seeded::ChassisFamily;
         let mut persons = 0;
         for did in (0..400).map(|n| format!("did:plc:eyes-{n}")) {
             let family = ChassisFamily::for_did(&did);
             if matches!(family, ChassisFamily::Beast | ChassisFamily::Winged) {
                 continue;
             }
-            let body = crate::pds::AvatarRecord::default_for_did(&did).locomotion;
+            let body = crate::vehicles::avatar_for_did(&did).locomotion;
             let tall = locomotion_total_height(&body);
             assert_eq!(
                 eye_over_centre(&body, None).to_bits(),

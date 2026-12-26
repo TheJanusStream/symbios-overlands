@@ -536,7 +536,7 @@ furniture, each Berlin's own place and the region's own catalogue item.
   the survey placed it, even where a drawn carriageway, wider than the real
   one, reaches over the pavement.
 
-The source draw (P3.1, #1589; `src/seeded_defaults/room/source.rs`) is how
+The source draw (P3.1, #1589; `src/seeded/source.rs`) is how
 a seeded room comes to be a Berlin region, and how an owner keeps one.
 
 - **The draw.** A stream of its own, salted apart from every other, so

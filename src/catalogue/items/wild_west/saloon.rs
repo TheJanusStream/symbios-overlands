@@ -14,14 +14,14 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, bind, boss, carried, cushion, drum, firm, footing, id_quat, plus, quat_mul, quat_x,
     quat_y, quat_z, slab, tipped, turning, turns, windblown, wobbling,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::desert::{prickly_pear, tuft};
@@ -71,7 +71,7 @@ impl CatalogueEntry for Saloon {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::WildWest]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::FRONTIER_BAND
     }
     fn footprint(&self) -> Footprint {

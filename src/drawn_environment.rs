@@ -16,12 +16,13 @@
 //! moved a minute ([`HOUR_STEP`]), and when a weather that comes and goes
 //! has moved ([`WEATHER_STEP`]).
 //!
-//! [`HOUR_STEP`]: crate::config::lighting::time_of_day::HOUR_STEP
+//! [`HOUR_STEP`]: crate::basis::hours::HOUR_STEP
 //! [`WEATHER_STEP`]: crate::config::lighting::weather::WEATHER_STEP
 
 use bevy::prelude::*;
 
-use crate::config::lighting::{time_of_day as day_cfg, weather as weather_cfg};
+use crate::basis::hours as day_cfg;
+use crate::config::lighting::weather as weather_cfg;
 use crate::indoors::Inside;
 use crate::pds::{Environment, Indoors};
 use crate::state::LiveRoomRecord;
@@ -91,7 +92,7 @@ impl DrawnEnvironment {
     /// day to 1 in the dark: all on while the key light is the moon - what
     /// the hour says, or what the sky reads off the room (`crate::sky`) -
     /// and coming on through the dusk as the sun sinks
-    /// ([`LIGHTS_DEG`](crate::config::lighting::time_of_day::LIGHTS_DEG)).
+    /// ([`LIGHTS_DEG`](crate::basis::hours::LIGHTS_DEG)).
     /// A key light with no direction stands overhead.
     pub fn lights(&self) -> f32 {
         let moon = self.moonlit();
@@ -124,7 +125,7 @@ fn draw_environment(
     record: Option<Res<LiveRoomRecord>>,
     preview: Option<Res<EnvironmentPreview>>,
     // The hour a visit that meets nobody starts at (#2075).
-    visit: Option<Res<crate::time_of_day::visit::VisitLight>>,
+    visit: Option<Res<crate::visit_light::VisitLight>>,
     mut drawn: ResMut<DrawnEnvironment>,
 ) {
     let Some(record) = record else {
@@ -205,7 +206,7 @@ pub(crate) fn unix_now() -> f64 {
 /// the environment, and the config's while no room is in.
 pub(crate) fn fog_now(record: Option<&LiveRoomRecord>, drawn: Option<&DrawnEnvironment>) -> f32 {
     match (record, drawn) {
-        (None, _) => crate::config::camera::fog::VISIBILITY,
+        (None, _) => crate::basis::fog::VISIBILITY,
         (Some(_), Some(drawn)) => drawn.env.fog_visibility.0,
         (Some(record), None) => record.0.environment.fog_visibility.0,
     }
@@ -245,7 +246,7 @@ impl HeldFog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pds::{Fp, Fp3, RoomRecord, TimeOfDay, Weather, WeatherKind};
+    use crate::pds::{Fp, Fp3, TimeOfDay, Weather, WeatherKind};
 
     /// The drawn environment is the record's for a room with neither a time
     /// of day nor a weather, the sky left to read the moon for itself; its
@@ -254,7 +255,7 @@ mod tests {
     #[test]
     fn the_drawn_environment_follows_the_record() {
         let mut app = App::new();
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.environment.time_of_day = None;
         record.environment.weather = None;
         app.insert_resource(LiveRoomRecord(record.clone()));
@@ -303,7 +304,7 @@ mod tests {
     #[test]
     fn a_weather_keeps_the_key_light_what_it_was() {
         let mut app = App::new();
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.environment.time_of_day = None;
         record.environment.weather = Some(Weather {
             kind: WeatherKind::Storm,
@@ -338,7 +339,7 @@ mod tests {
     #[test]
     fn a_room_whose_light_stands_still_is_drawn_once() {
         let standing = {
-            let mut record = RoomRecord::default();
+            let mut record = crate::seeded_defaults::build_room_for_did("");
             record.environment.time_of_day = Some(TimeOfDay {
                 hour: Fp(18.0),
                 day_minutes: Fp(0.0),
@@ -351,7 +352,7 @@ mod tests {
             });
             record
         };
-        let mut calm = RoomRecord::default();
+        let mut calm = crate::seeded_defaults::build_room_for_did("");
         calm.environment.time_of_day = None;
         calm.environment.weather = None;
         let tick = |app: &App| {
@@ -440,17 +441,14 @@ mod tests {
     /// the config's with no room in.
     #[test]
     fn the_fog_now_is_the_drawn_one() {
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.environment.fog_visibility = Fp(350.0);
         let record = LiveRoomRecord(record);
         let mut drawn = DrawnEnvironment::default();
         drawn.env.fog_visibility = Fp(60.0);
         assert_eq!(fog_now(Some(&record), Some(&drawn)), 60.0);
         assert_eq!(fog_now(Some(&record), None), 350.0);
-        assert_eq!(
-            fog_now(None, Some(&drawn)),
-            crate::config::camera::fog::VISIBILITY
-        );
+        assert_eq!(fog_now(None, Some(&drawn)), crate::basis::fog::VISIBILITY);
     }
 
     /// A world through its day (#1782): the lights that show from dusk to
@@ -458,7 +456,7 @@ mod tests {
     /// through the dusk rather than at once - and are all on under the moon.
     #[test]
     fn the_lights_come_on_as_the_sun_sinks() {
-        let mut env = RoomRecord::default().environment;
+        let mut env = crate::seeded_defaults::build_room_for_did("").environment;
         env.time_of_day = None;
         env.weather = None;
         let drawn_at = |hour: f32| {
@@ -492,7 +490,7 @@ mod tests {
     #[test]
     fn a_world_with_no_hour_lights_up_as_its_sky_reads_the_moon() {
         let room = |sky: [f32; 3], lux: f32| {
-            let mut env = RoomRecord::default().environment;
+            let mut env = crate::seeded_defaults::build_room_for_did("").environment;
             env.sky_color = Fp3(sky);
             env.sun_illuminance = Fp(lux);
             DrawnEnvironment {

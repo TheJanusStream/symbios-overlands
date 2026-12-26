@@ -433,10 +433,10 @@ pub(crate) fn cleanup_on_logout(
                 // wait would leave this detached task alive for the rest
                 // of the page's life.
                 let fut = revoke_oauth_tokens(&session, &client, &metadata);
-                if let Err(e) = crate::config::http::run_or(
+                if let Err(e) = crate::basis::http::run_or(
                     fut,
                     Err(bevy_symbios_multiuser::error::SymbiosError::AuthFailed(
-                        crate::config::http::timed_out("token revocation"),
+                        crate::basis::http::timed_out("token revocation"),
                     )),
                 )
                 .await
@@ -1379,21 +1379,21 @@ mod tests {
             did: "did:plc:alice".into(),
             spawned_at: 0.0,
             record_bytes: None,
-            published: RoomRecord::default_for_did("did:plc:alice"),
+            published: crate::seeded_defaults::build_room_for_did("did:plc:alice"),
         });
         world.spawn(crate::ui::room::ResetRoomTask {
             task: pending(),
             did: "did:plc:alice".into(),
             spawned_at: 0.0,
             record_bytes: None,
-            published: RoomRecord::default_for_did("did:plc:alice"),
+            published: crate::seeded_defaults::build_room_for_did("did:plc:alice"),
         });
         world.spawn(crate::ui::avatar::PublishAvatarTask {
             task: pool.spawn(std::future::pending()),
             did: "did:plc:alice".into(),
             spawned_at: 0.0,
             record_bytes: None,
-            published: AvatarRecord::default_for_did("did:plc:alice"),
+            published: crate::vehicles::avatar_for_did("did:plc:alice"),
             written_body: None,
             attempt: Vec::new(),
         });

@@ -104,8 +104,8 @@ impl AudioSlotKind {
                 crate::loading::AMBIENT_PATCH_SECS,
             ),
             Self::Construct => (
-                crate::world_builder::spatial_audio::CONSTRUCT_PATCH_SAMPLE_RATE,
-                crate::world_builder::spatial_audio::CONSTRUCT_PATCH_SECS,
+                crate::sound_bake::CONSTRUCT_PATCH_SAMPLE_RATE,
+                crate::sound_bake::CONSTRUCT_PATCH_SECS,
             ),
         }
     }
@@ -118,8 +118,8 @@ impl AudioSlotKind {
         match self {
             Self::WorldAmbient => (0.0, 0.0),
             Self::Construct => (
-                crate::world_builder::spatial_audio::CONSTRUCT_PATCH_WARMUP_SECS,
-                crate::world_builder::spatial_audio::CONSTRUCT_PATCH_LOOP_FADE_SECS,
+                crate::sound_bake::CONSTRUCT_PATCH_WARMUP_SECS,
+                crate::sound_bake::CONSTRUCT_PATCH_LOOP_FADE_SECS,
             ),
         }
     }
@@ -146,7 +146,7 @@ impl AudioSlotKind {
         self,
         patch: &bevy_symbios_audio::AudioPatch,
     ) -> std::borrow::Cow<'_, bevy_symbios_audio::AudioPatch> {
-        use crate::world_builder::spatial_audio::{close_the_loop, loop_is_closed};
+        use crate::sound_bake::{close_the_loop, loop_is_closed};
         let (_, secs) = self.patch_bake();
         match self {
             Self::Construct if !loop_is_closed(patch, secs) => {
@@ -207,10 +207,7 @@ impl AudioEditorIo<'_> {
 /// and the choice is the owner's to make with the cost written next to it.
 /// A recipe already at a rate that is not here still shows it and is never
 /// rewritten - see `SequenceEditorState::offered_sample_rates`.
-const HOST_SAMPLE_RATES: &[u32] = &[
-    crate::config::interaction::audio::WORLD_BED_SAMPLE_RATE,
-    44_100,
-];
+const HOST_SAMPLE_RATES: &[u32] = &[crate::basis::sound::WORLD_BED_SAMPLE_RATE, 44_100];
 
 /// The recipe a NEW Sequence slot starts as: the schema's default at this
 /// world's bed rate (#1337 C7).
@@ -226,10 +223,10 @@ const HOST_SAMPLE_RATES: &[u32] = &[
 /// content nowhere near the higher Nyquist. Which rate a slot is *born*
 /// at is the editor's question, so it is answered here.
 ///
-/// [`WORLD_BED_SAMPLE_RATE`]: crate::config::interaction::audio::WORLD_BED_SAMPLE_RATE
+/// [`WORLD_BED_SAMPLE_RATE`]: crate::basis::sound::WORLD_BED_SAMPLE_RATE
 fn new_sequence_recipe() -> SovereignSequenceRecipe {
     SovereignSequenceRecipe {
-        sample_rate: crate::config::interaction::audio::WORLD_BED_SAMPLE_RATE,
+        sample_rate: crate::basis::sound::WORLD_BED_SAMPLE_RATE,
         ..Default::default()
     }
 }
@@ -1864,7 +1861,7 @@ mod tests {
     /// The seeded ambient bed of a calm room: the size the Sequence arm
     /// has to fit (four instruments on four lanes, about 70 beats; #1327).
     fn seeded_recipe() -> bevy_symbios_audio::SequenceRecipe {
-        let mut scene = crate::seeded_defaults::scene::SceneCharacter::for_seed(3);
+        let mut scene = crate::seeded::scene::SceneCharacter::for_seed(3);
         scene.escalation = 0.0;
         let recipe =
             crate::seeded_defaults::room::audio::AmbientRecipe::from_scene(&scene, 3).recipe;
@@ -2316,9 +2313,7 @@ mod tests {
             ),
             (
                 AudioSlotKind::Construct,
-                patch_numbers(crate::world_builder::spatial_audio::construct_bake_job(
-                    &slot, false,
-                )),
+                patch_numbers(crate::sound_bake::construct_bake_job(&slot, false)),
             ),
         ];
         assert_ne!(
@@ -2382,7 +2377,7 @@ mod tests {
             bake, patch_loop_bake_secs, samples_to_wav_bytes_pcm16, settle_patch_loop,
         };
         let slot = SovereignAudioConfig::from_patch(&seeded_recipe().instruments[3].patch);
-        let job = crate::world_builder::spatial_audio::construct_bake_job(&slot, false)
+        let job = crate::sound_bake::construct_bake_job(&slot, false)
             .expect("a construct's Patch bakes a job");
         let gen_jobs::AudioBakeJob::Patch {
             patch,
@@ -2945,7 +2940,7 @@ mod tests {
         };
         editor.stage_for_test("ambient", sine_slot(441.234_56));
         let landed = editor.land("ambient").expect("the commit lands");
-        let mut room = crate::pds::RoomRecord::default_for_seed(3, "did:plc:settle");
+        let mut room = crate::seeded_defaults::build_room(3, "did:plc:settle");
         room.environment.ambient_audio = landed;
         crate::ui::room::settle_edit(&mut room);
         assert_eq!(
@@ -3116,7 +3111,7 @@ mod tests {
         );
         assert_eq!(
             recipe.sample_rate,
-            crate::config::interaction::audio::WORLD_BED_SAMPLE_RATE,
+            crate::basis::sound::WORLD_BED_SAMPLE_RATE,
             "a hand-authored slot and the seeded bed disagree about the rate \
              this world plays beds at"
         );

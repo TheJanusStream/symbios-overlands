@@ -699,7 +699,7 @@ mod tests {
         let lights = |app: &App| app.world().resource::<WorldWeather>().uniforms.lights;
         assert_eq!(lights(&app), 0.0, "no world drawn");
 
-        let env = crate::pds::RoomRecord::default().environment;
+        let env = crate::seeded_defaults::build_room_for_did("").environment;
         let midnight = crate::time_of_day::environment_at(&env, 0.0);
         app.insert_resource(crate::drawn_environment::DrawnEnvironment {
             env: midnight.env,

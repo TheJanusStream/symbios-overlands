@@ -2,8 +2,8 @@
 
 use super::tests::{baked, loudest_db, wire};
 use super::*;
+use crate::seeded::scene::ThemeArchetype;
 use crate::seeded_defaults::room::hour::Mood;
-use crate::seeded_defaults::scene::ThemeArchetype;
 use people::{MUSIC_REST, Played};
 
 /// All that the settlements of `theme` do and play, over a few seeds: every
@@ -40,7 +40,7 @@ fn everything() -> impl Iterator<Item = (ThemeArchetype, Played)> {
 fn people_are_the_same_on_every_platform() {
     const PINNED: u64 = 0x9bae_84b4_1f56_3c69;
     let all: String = everything().map(|(_, p)| wire(&p.recipe)).collect();
-    let got = crate::seeded_defaults::fnv1a_64(&all);
+    let got = crate::seeded::fnv1a_64(&all);
     assert_eq!(got, PINNED, "people moved: {got:#018x}");
 }
 

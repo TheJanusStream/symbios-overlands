@@ -37,9 +37,9 @@ use rand_chacha::rand_core::SeedableRng;
 use super::GroundCoverSpecies;
 use super::palette::nudge_hue;
 use crate::pds::{Fp, Fp3, Generator, SovereignGrassConfig, SovereignTextureConfig};
-use crate::seeded_defaults::oklch::{oklch_to_srgb, wrap_hue_deg};
+use crate::seeded::oklch::{oklch_to_srgb, wrap_hue_deg};
+use crate::seeded::scene::{BiomeArchetype, SceneCharacter, range_f32, unit_f32};
 use crate::seeded_defaults::room::RoomPalette;
-use crate::seeded_defaults::scene::{BiomeArchetype, SceneCharacter, range_f32, unit_f32};
 
 /// Sub-stream salt for the seeded grass, distinct from every sibling
 /// deriver's.
@@ -362,7 +362,7 @@ impl Tint<'_> {
     /// * a grass tuft's cards, green or dry, and a wildflower's take the
     ///   grass's root, tip and dry colours and its dry share, as the World
     ///   Editor's Match the tufts sets them
-    ///   ([`crate::grass::profile::match_tuft_to`]), so a seeded world
+    ///   ([`crate::pds::grass::match_tuft_to`]), so a seeded world
     ///   leaves it nothing of theirs to match;
     /// * a wildflower's blossom takes one of the grass's flower colours -
     ///   both of its crossed cards, as they are one blossom - and each
@@ -380,7 +380,7 @@ impl Tint<'_> {
             .then(|| flowers[self.blossoms % flowers.len()]);
         tint_tree(generator, &mut |texture| match texture {
             SovereignTextureConfig::GrassTuft(tuft) => {
-                crate::grass::profile::match_tuft_to(tuft, grass);
+                crate::pds::grass::match_tuft_to(tuft, grass);
             }
             SovereignTextureConfig::Flower(flower) => {
                 if let Some(colour) = blossom {
@@ -417,7 +417,7 @@ mod tests {
     use super::*;
     use crate::pds::sanitize::Sanitize;
     use crate::pds::{Fp64, SovereignGrassTuftConfig};
-    use crate::seeded_defaults::oklch::srgb_to_oklch;
+    use crate::seeded::oklch::srgb_to_oklch;
 
     /// Every texture `generator` and its children draw with.
     fn textures(generator: &Generator) -> Vec<&SovereignTextureConfig> {

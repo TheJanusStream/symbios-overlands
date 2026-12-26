@@ -12,8 +12,9 @@
 //! [`SovereignAudioConfig`] to assign to a node's `audio` field; the world
 //! compiler plays it spatially at that node's position.
 
+use crate::catalogue::items::fx::FireCrackle;
 use crate::catalogue::items::fx::fire::{Blaze, Fire, as_embers, as_smoke};
-use crate::catalogue::items::fx::{Emitter, FireCrackle};
+use crate::making::Emitter;
 use crate::pds::{
     EmitterShape, Fp, Fp3, Generator, ParticleBlendMode, SovereignAudioConfig, SovereignPuffConfig,
     SovereignSparkConfig, SovereignTextureConfig,

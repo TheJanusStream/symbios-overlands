@@ -10,7 +10,7 @@
 use crate::catalogue::items::util::{carried, firm, id_quat, limb, prim, quat_y, slab};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Generator, GeneratorKind};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::emblems::{fallen, lantern, owl};

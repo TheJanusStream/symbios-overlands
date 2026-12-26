@@ -5,7 +5,7 @@
 use crate::catalogue::items::util::{cut_round, firm, nest};
 use crate::catalogue::{CatalogueEntry, Footprint, Lining, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::garden::{rock, stone_lantern};
@@ -34,7 +34,7 @@ impl CatalogueEntry for StoneLantern {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::FeudalJapan]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::FEUDAL_BAND
     }
     fn footprint(&self) -> Footprint {

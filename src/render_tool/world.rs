@@ -468,7 +468,7 @@ pub(super) fn spawn_world_camera(
     // the frustum.
     let projection = if ortho {
         Projection::Orthographic(crate::camera::orthographic_lens(
-            crate::config::camera::ORBIT_RADIUS,
+            crate::basis::view::ORBIT_RADIUS,
         ))
     } else {
         let lens = crate::camera::perspective_lens();
@@ -1096,7 +1096,7 @@ mod tests {
     /// same way (#1352). A fourth and fifth would take a second rank.
     #[test]
     fn companions_flank_the_lead_on_alternate_sides_and_hang_back() {
-        let record = RoomRecord::default_for_seed(3, "did:render:3");
+        let record = crate::seeded_defaults::build_room(3, "did:render:3");
         let mut s = spec();
         s.seeds = vec![3, 7, 12];
         s.from = Some([0.0, 0.0]);
@@ -1123,7 +1123,7 @@ mod tests {
     /// seeds for its `--walker-outfit`; without seeds it walks alone.
     #[test]
     fn the_file_body_leads_the_walkers() {
-        let record = RoomRecord::default_for_seed(3, "did:render:3");
+        let record = crate::seeded_defaults::build_room(3, "did:render:3");
         let mut s = spec();
         s.seeds = vec![3, 7];
         s.avatar = Some("avatar.json".to_owned());
@@ -1230,7 +1230,7 @@ mod tests {
 
     #[test]
     fn a_seeded_room_walk_runs_from_the_landing_toward_the_origin() {
-        let record = RoomRecord::default_for_seed(3, "did:render:3");
+        let record = crate::seeded_defaults::build_room(3, "did:render:3");
         let landing = record
             .default_landing
             .as_ref()
@@ -1245,7 +1245,7 @@ mod tests {
 
     #[test]
     fn explicit_endpoints_win_and_a_zero_length_path_still_has_a_heading() {
-        let record = RoomRecord::default_for_seed(3, "did:render:3");
+        let record = crate::seeded_defaults::build_room(3, "did:render:3");
         let mut s = spec();
         s.from = Some([10.0, 10.0]);
         s.to = Some([10.0, 0.0]);
@@ -1259,7 +1259,7 @@ mod tests {
 
     #[test]
     fn the_settlement_focus_is_the_mean_of_the_absolute_placements() {
-        let record = RoomRecord::default_for_seed(3, "did:render:3");
+        let record = crate::seeded_defaults::build_room(3, "did:render:3");
         let c = settlement_centre(&record).expect("a seeded room places structures");
         let at = resolve_focus(Focus::Settlement, Some(&record), None, None, None);
         assert_eq!((at.x, at.z), (c.x, c.y));
@@ -1270,7 +1270,7 @@ mod tests {
 
     #[test]
     fn focus_keywords_resolve_against_the_record_and_fall_back_to_the_origin() {
-        let record = RoomRecord::default_for_seed(3, "did:render:3");
+        let record = crate::seeded_defaults::build_room(3, "did:render:3");
         let landing = record.default_landing.as_ref().unwrap();
         let at = resolve_focus(Focus::Landing, Some(&record), None, None, None);
         assert_eq!((at.x, at.z), (landing.pos.0[0], landing.pos.0[1]));

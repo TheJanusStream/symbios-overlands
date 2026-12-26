@@ -56,7 +56,7 @@ mod street_edo;
 #[cfg(test)]
 mod tests;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the established kit - lacquered halls, shops
 /// and stone gardens read as a Modest-to-Rich settlement. The poor end is

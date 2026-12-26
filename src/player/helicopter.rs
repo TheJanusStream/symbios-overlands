@@ -503,7 +503,7 @@ mod tests {
     /// The agent's airship stand-in: a twin envelope, the heaviest of the
     /// old airships, until #1657, and a Zeppelin since.
     fn airship() -> AvatarRecord {
-        AvatarRecord::default_for_did("did:plc:agentofflineair222222222")
+        crate::vehicles::avatar_for_did("did:plc:agentofflineair222222222")
     }
 
     fn run(bench: &mut FlightBench, keys: &[KeyCode], secs: f32) {
@@ -611,10 +611,10 @@ mod tests {
     /// below and above its origin.
     #[test]
     fn a_tall_airship_is_set_down_clear_and_comes_down() {
-        use crate::seeded_defaults::ChassisFamily;
+        use crate::seeded::ChassisFamily;
         let mut record = (0u64..400)
             .find(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Airship)
-            .map(AvatarRecord::default_for_seed)
+            .map(crate::vehicles::avatar_for_seed)
             .expect("an airship seed under 400");
         let LocomotionConfig::Helicopter(p) = &mut record.locomotion else {
             panic!("an airship flies the helicopter preset");
@@ -622,7 +622,7 @@ mod tests {
         p.chassis_half_extents.0[1] = 1.2;
         let half = p.chassis_half_extents.0[1];
         assert!(
-            half > crate::config::rover::SPAWN_HEIGHT_OFFSET,
+            half > crate::basis::bodies::SPAWN_HEIGHT_OFFSET,
             "the ship is no taller than the spawn's metre: {half}"
         );
         let up = super::super::preset::set_down_height(&record.locomotion);
@@ -648,10 +648,10 @@ mod tests {
     /// airship's 10.6 tops among the airship types since #1658-#1663).
     #[test]
     fn a_seeded_helicopter_rests_on_her_skids_lifts_off_and_outflies_the_airship() {
-        use crate::seeded_defaults::ChassisFamily;
+        use crate::seeded::ChassisFamily;
         let record = (0u64..600)
             .find(|&s| ChassisFamily::for_seed(s) == ChassisFamily::Helicopter)
-            .map(AvatarRecord::default_for_seed)
+            .map(crate::vehicles::avatar_for_seed)
             .expect("a helicopter seed under 600");
         let up = super::super::preset::set_down_height(&record.locomotion);
         let mut bench = FlightBench::new(&record, Vec3::new(0.0, up, 0.0));

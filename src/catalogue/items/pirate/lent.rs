@@ -4,8 +4,8 @@
 
 use bevy_symbios_texture::metal::MetalStyle;
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{tile, tiles_per_metre};
+use crate::making::light::{Lamp, lit};
 use crate::pds::{
     Fp, Fp3, Fp64, Generator, SovereignMaterialSettings, SovereignMetalConfig,
     SovereignTextureConfig,

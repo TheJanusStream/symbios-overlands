@@ -11,7 +11,7 @@
 //!   to the slices' heads: seen along the street they are the building.
 
 use crate::catalogue::items::street::{StreetKind, StreetSpec};
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::street_blackglass::{blackglass_rules, materials};
 

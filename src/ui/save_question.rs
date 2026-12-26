@@ -27,6 +27,7 @@ use serde::Serialize;
 use crate::diagnostics::SessionLog;
 use crate::diagnostics::event::{EventPayload, RecordKind};
 use crate::oauth::OauthRefreshCtx;
+use crate::pds::records_differ;
 use crate::pds::save_guard::{THIS_BUILD, name_some};
 use crate::pds::{
     AvatarRecord, ChangedElsewhere, InventoryRecord, NewerCopy, RoomRecord, SaveOutcome, SavedMark,
@@ -34,7 +35,7 @@ use crate::pds::{
 use crate::state::{
     LiveAvatarRecord, LiveInventoryRecord, LiveRoomRecord, PublishFeedback, PublishStatus,
     RoomWriteSignals, SaveQuestion, SaveQuestionCause, SaveQuestions, StoredAvatarRecord,
-    StoredInventoryRecord, StoredRoomRecord, records_differ,
+    StoredInventoryRecord, StoredRoomRecord,
 };
 use crate::ui::other_session::Choice;
 
@@ -799,7 +800,7 @@ mod tests {
     use crate::pds::{Generator, GeneratorKind, Placement};
 
     fn world_of(names: &[&str]) -> RoomRecord {
-        let mut record = RoomRecord::default_for_did("did:plc:savequestion");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:savequestion");
         for name in names {
             record.generators.insert(
                 (*name).to_owned(),

@@ -288,7 +288,7 @@ pub const NET_RELAY_TOKEN_REFRESH_FAILURES: &str = "net.relay.token_refresh_fail
 /// 64 KiB WebRTC message ceiling / the 900 KiB refuse-to-send ceiling (#716).
 pub const NET_BROADCAST_PAYLOAD_BYTES: &str = "net.broadcast.payload_bytes";
 /// Reliable broadcasts refused because their serialized size exceeded
-/// [`crate::config::network::MAX_RELIABLE_PAYLOAD_BYTES`]. A non-zero value
+/// [`crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES`]. A non-zero value
 /// means a live edit was dropped before send (the guest never saw it) - the
 /// visible signal for what used to be an invisible fire-and-forget SCTP error.
 pub const NET_BROADCAST_OVERSIZE_DROPPED_COUNT: &str = "net.broadcast.oversize_dropped_count";

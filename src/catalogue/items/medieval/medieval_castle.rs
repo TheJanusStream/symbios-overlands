@@ -18,7 +18,7 @@ use crate::catalogue::items::street::statements;
 use crate::catalogue::items::util::{attach, carried, footing, id_quat, plus};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::{Fp3, Generator, GeneratorKind, SovereignMaterialSettings};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::carpentry::{bracket, lantern};
 use super::coats::{self, Coat};
@@ -49,7 +49,7 @@ impl CatalogueEntry for MedievalCastle {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Medieval]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::MEDIEVAL_BAND
     }
     fn footprint(&self) -> Footprint {

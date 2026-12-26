@@ -10,11 +10,11 @@
 //! (`world_builder::compile::pad::place_stands`).
 
 use super::{CONCRETE, PAINT_WHITE, PAINT_YELLOW, STEEL, concrete, lamp, paint, steel};
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     cuboid_tapered, cylinder_tapered, id_quat, nest, prim, solid, tube,
 };
 use crate::catalogue::{CatalogueEntry, Craft, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
 
 /// The pad's radius (m).
@@ -132,7 +132,7 @@ pub fn helipad() -> Generator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::items::measure;
+    use crate::measure;
 
     /// Its top stands at TOP and its skirt reaches SKIRT under its origin;
     /// its paint stands proud of the concrete, and its lights glow only from

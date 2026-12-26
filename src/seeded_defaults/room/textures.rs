@@ -15,7 +15,7 @@
 use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
-use crate::seeded_defaults::scene::{BiomeArchetype, SceneCharacter, range_f32};
+use crate::seeded::scene::{BiomeArchetype, SceneCharacter, range_f32};
 
 /// Sub-stream salt for the texture deriver. Distinct from
 /// [`super::palette`] and [`super::terrain`] so each parameter group
@@ -303,7 +303,7 @@ fn sample_u32(rng: &mut ChaCha8Rng, (lo, hi): (u32, u32)) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::seeded_defaults::hash::fnv1a_64;
+    use crate::seeded::hash::fnv1a_64;
 
     fn finite_ground(p: &GroundTextureParams) -> bool {
         p.macro_scale.is_finite()

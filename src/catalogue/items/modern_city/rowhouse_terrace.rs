@@ -13,11 +13,11 @@
 //! shared rules; the globes, which light the pavement, and the cat are parts
 //! of their own.
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{attach, footing};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::CITY_BAND;
 use super::coats::Coat;

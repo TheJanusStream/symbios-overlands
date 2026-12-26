@@ -26,7 +26,7 @@ use crate::pds::{
     BiomeFilter, Fp, Fp2, Fp3, Generator, GeneratorKind, Placement, PrimCommon, ScatterBounds,
     SovereignMaterialSettings, WaterRelation,
 };
-use crate::seeded_defaults::scene::BiomeArchetype;
+use crate::seeded::scene::BiomeArchetype;
 
 /// Sub-stream salt distinct from every sibling room deriver.
 const WOODS_STREAM_SALT: u64 = 0x2090_0D50_2090_0D50;
@@ -210,7 +210,7 @@ fn shades(species: TreeSpecies) -> bool {
 /// The highest ground the trees of the world of `scene` and `room_seed` grow
 /// on (world Y), as [`Land::treeline`] has it; `None` for a world without a
 /// tree to stand under (#2092).
-pub fn grove_line(scene: &crate::seeded_defaults::SceneCharacter, room_seed: u64) -> Option<f32> {
+pub fn grove_line(scene: &crate::seeded::SceneCharacter, room_seed: u64) -> Option<f32> {
     let shape = crate::seeded_defaults::TerrainShape::from_scene(scene, room_seed);
     let grows = super::scatters::TreeScatters::from_scene(scene, room_seed)
         .scatters
@@ -643,7 +643,6 @@ pub fn wire(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pds::RoomRecord;
     use gen_jobs::HeightmapData;
 
     /// A land of 512 m that rises to the north, a lake in its south-east.
@@ -741,7 +740,7 @@ mod tests {
     #[test]
     fn every_grove_is_planted_from_a_generator_of_its_world() {
         for seed in 0..60u64 {
-            let record = RoomRecord::default_for_seed(seed, "did:test:woods");
+            let record = crate::seeded_defaults::build_room(seed, "did:test:woods");
             for placement in &record.placements {
                 if let Placement::Scatter { generator_ref, .. } = placement {
                     assert!(

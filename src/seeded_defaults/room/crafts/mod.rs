@@ -48,7 +48,7 @@ use super::siting::TerrainProbe;
 use super::viewpoint::Viewpoint;
 use crate::catalogue::{CatalogueEntry, Craft};
 use crate::pds::{Fp, Fp3, Fp4, Generator, Placement, SovereignTrack, TransformData};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 pub use jetty::Jetty;
 pub use pad::Standing;
@@ -491,9 +491,9 @@ mod tests {
             .map(|(name, _)| name.as_str())
             .collect();
         for name in [
-            crate::world_builder::compile::scatter::JETTY,
-            crate::world_builder::compile::scatter::WINDSOCK,
-            crate::world_builder::compile::scatter::TYRES,
+            crate::seeded::names::JETTY,
+            crate::seeded::names::WINDSOCK,
+            crate::seeded::names::TYRES,
             "craft_pad",
             "craft_mast",
         ] {

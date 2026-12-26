@@ -7,7 +7,6 @@ use bevy_symbios_ground::HeightMap;
 use super::profile::auto_world;
 use super::*;
 use crate::ground_cover::{CoverMask, GroundFrame};
-use crate::pds::RoomRecord;
 use avian3d::prelude::ColliderAabb;
 
 /// Ordered `(name, type)` pairs of a `struct <name> { .. }` block in WGSL
@@ -725,7 +724,7 @@ fn the_ground_shows_the_grass_as_its_blades_are() {
         .and_then(|v| v.trim_end_matches(';').parse().ok())
         .expect("ground_common.wesl's LEAN_MOST");
     assert!(
-        lean_most <= 0.9 * cfg::BLADE_HEIGHT / cfg::WIND_LEAN,
+        lean_most <= 0.9 * crate::basis::ground::BLADE_HEIGHT / cfg::WIND_LEAN,
         "{lean_most}"
     );
     // A steady wind at its strongest leans a swell no further.
@@ -946,7 +945,8 @@ fn a_clumpier_grass_reads_the_tiles_density_anew() {
 /// colour to flower in - the owner took every colour out - flowers neither.
 #[test]
 fn a_share_without_colours_flowers_nowhere() {
-    let mut profile = crate::grass::profile::derived_profile(&RoomRecord::default());
+    let mut profile =
+        crate::grass::profile::derived_profile(&crate::seeded_defaults::build_room_for_did(""));
     profile.flowers.clear();
     profile.flower_share = 0.5;
     let laid = ground_grass(&profile, &VegetationWind::default());

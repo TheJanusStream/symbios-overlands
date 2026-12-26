@@ -42,7 +42,7 @@ use bevy::{
     shader::ShaderRef,
 };
 
-use crate::config::lighting::clouds as cfg;
+use crate::basis::clouds as cfg;
 use crate::pds::Environment;
 use crate::sky::SkyUniforms;
 

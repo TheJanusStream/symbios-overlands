@@ -124,7 +124,7 @@ mod tests {
 
     /// A region with one block for each of `textures`, each placed twice.
     fn region(textures: &[SovereignTextureConfig]) -> RoomRecord {
-        let mut record = RoomRecord::default_for_seed(3, "did:plc:dressed");
+        let mut record = crate::seeded_defaults::build_room(3, "did:plc:dressed");
         record.generators.clear();
         record.placements.clear();
         for (n, texture) in textures.iter().enumerate() {

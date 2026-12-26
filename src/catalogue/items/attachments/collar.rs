@@ -12,8 +12,9 @@
 use crate::catalogue::items::util::{
     cuboid_tapered, id_quat, nest, prim, prim_scaled, quat_x, solid, torus, tube, uv_for_scale,
 };
-use crate::catalogue::{CatalogueEntry, Footprint, StructureRole, WearFit};
+use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
+use crate::pds::avatar::WearFit;
 
 use super::{brass, leather};
 

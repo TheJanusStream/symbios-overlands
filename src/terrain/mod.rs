@@ -58,9 +58,6 @@ pub(crate) mod derived;
 pub(crate) mod far;
 pub(crate) mod geo;
 mod heightmap;
-#[cfg(test)]
-pub(crate) use heightmap::heightmap_params;
-pub(crate) use heightmap::heightmap_params_as_derived;
 mod lifecycle;
 pub(crate) use lifecycle::RepaintGround;
 mod lots;
@@ -339,9 +336,7 @@ pub fn is_road_grown(placement: &crate::pds::Placement) -> bool {
 
 /// A street building's check holds every door and window above it (#1598).
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use lots::FOUNDATION_SINK_M;
 /// A seeded hamlet's houses grow as Berlin's street buildings do (#1797).
-pub(crate) use lots::grow_flush;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use lots::grow_missing_districts;
 pub(crate) use lots::{
@@ -610,7 +605,7 @@ pub(crate) fn rebuild_generated_land_for_record(
             geo::fetch_core_blocking(square, &cfg).unwrap_or_else(|reason| panic!("{reason}"));
         return FinishedHeightMap(heights, Some(ground));
     }
-    let params = heightmap::heightmap_params(&cfg);
+    let params = crate::pds::terrain::heightmap_params(&cfg);
     match crate::offload::GenJob::Heightmap(params).run() {
         crate::offload::GenResult::Heightmap(data) => {
             FinishedHeightMap(heightmap::heightmap_from_data(data), None)
@@ -1090,7 +1085,7 @@ mod terrain_failure_tests {
         }
 
         let mut world = World::new();
-        world.insert_resource(LiveRoomRecord(crate::pds::RoomRecord::default_for_did(
+        world.insert_resource(LiveRoomRecord(crate::seeded_defaults::build_room_for_did(
             "did:plc:test",
         )));
         assert!(
@@ -1147,7 +1142,7 @@ mod fingerprint_tests {
             min_n: 5_819_500,
             size_m: 1_000,
         };
-        let mut record = RoomRecord::default_for_did("did:plc:print");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:print");
         record.geo_source = Some(GeoSource::berlin(square));
         let key = super::terrain_source_key(&record);
         record.geo_source.as_mut().unwrap().seeded = Some(42);
@@ -1176,7 +1171,7 @@ mod fingerprint_tests {
     #[test]
     fn a_grass_edit_keeps_the_terrain() {
         use crate::pds::{Fp, Fp3, GeneratorKind};
-        let mut record = RoomRecord::default_for_did("did:plc:print");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:print");
         let key = super::terrain_source_key(&record);
         let terrain = record
             .generators
@@ -1218,7 +1213,7 @@ mod fingerprint_tests {
                 })
                 .expect("the seeded world has a terrain")
         }
-        let mut record = RoomRecord::default_for_did("did:plc:print");
+        let mut record = crate::seeded_defaults::build_room_for_did("did:plc:print");
         let source = super::HeightMapSource(super::terrain_source_key(&record));
         let drawn = super::TerrainKeys::of(&record).expect("keys");
         terrain(&mut record).material.layers.swap(0, 2);

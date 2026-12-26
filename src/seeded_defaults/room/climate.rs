@@ -29,7 +29,7 @@ use rand_chacha::ChaCha8Rng;
 use rand_chacha::rand_core::SeedableRng;
 
 use crate::pds::{Environment, Fp, Weather, WeatherKind};
-use crate::seeded_defaults::scene::{BiomeArchetype, SceneCharacter, range_f32, unit_f32};
+use crate::seeded::scene::{BiomeArchetype, SceneCharacter, range_f32, unit_f32};
 
 /// Sub-stream salt distinct from every other deriver's.
 const CLIMATE_STREAM_SALT: u64 = 0xC11A_7E5E_ED00_1770;

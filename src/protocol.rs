@@ -240,7 +240,7 @@ pub enum OverlandsMessage {
     /// have of the world is the copy saved on the owner's PDS: fetch it
     /// (#1499). The room counterpart of [`Self::AvatarRecordsPublished`], for
     /// the case [`Self::RoomStateUpdate`] cannot carry - a world past
-    /// [`crate::config::network::MAX_RELIABLE_PAYLOAD_BYTES`] is refused at
+    /// [`crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES`] is refused at
     /// the sender, so its live edits reach nobody, and until this notice a
     /// guest saw a save only after leaving the world and coming back.
     ///
@@ -802,13 +802,13 @@ impl OverlandsMessage {
 
     /// Decode a reassembled [`OverlandsMessage`] from concatenated
     /// [`Self::ChunkedPayload`] fragments. Bounded by
-    /// [`crate::config::network::MAX_RELIABLE_PAYLOAD_BYTES`] so a hostile peer
+    /// [`crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES`] so a hostile peer
     /// cannot craft a length prefix that provokes a huge allocation. `None` on
     /// malformed bytes - the caller logs and drops rather than crashing.
     pub fn from_chunk_bytes(bytes: &[u8]) -> Option<Self> {
         use bincode::Options;
         let opts = bincode::DefaultOptions::new()
-            .with_limit(crate::config::network::MAX_RELIABLE_PAYLOAD_BYTES as u64);
+            .with_limit(crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES as u64);
         match opts.deserialize(bytes) {
             Ok(m) => Some(m),
             Err(e) => {

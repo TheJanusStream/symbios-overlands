@@ -289,7 +289,7 @@ mod tests {
 
     /// A day under a clear sky at `hour`, and indoors with `daylight`.
     fn room(hour: f32, daylight: Option<f32>) -> RoomRecord {
-        let mut record = RoomRecord::default();
+        let mut record = crate::seeded_defaults::build_room_for_did("");
         record.environment.time_of_day = Some(TimeOfDay {
             hour: Fp(hour),
             day_minutes: Fp(0.0),

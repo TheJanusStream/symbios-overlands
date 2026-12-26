@@ -8,7 +8,7 @@ use symbios_overlands::pds::{
     AirplaneParams, AvatarRecord, CarParams, Fp, Fp3, HelicopterParams, HoverBoatParams,
     HumanoidParams, LocomotionConfig,
 };
-use symbios_overlands::seeded_defaults::ChassisFamily;
+use symbios_overlands::seeded::ChassisFamily;
 
 // ---------------------------------------------------------------------------
 // Defaults
@@ -20,14 +20,14 @@ fn default_avatar_locomotion_matches_seeded_chassis_family() {
     // locomotion preset that matches its visuals (boat → HoverBoat,
     // airship and helicopter → Helicopter, humanoid and beast → Humanoid,
     // skiff → Car, airplane → Airplane) - see
-    // `pds::avatar::default_visuals::build_for_did`.
+    // `vehicles::build_for_did`.
     for did in [
         "did:plc:alice",
         "did:plc:bob",
         "did:plc:carol",
         "did:plc:dave",
     ] {
-        let a = AvatarRecord::default_for_did(did);
+        let a = symbios_overlands::vehicles::avatar_for_did(did);
         let expected = match ChassisFamily::for_did(did) {
             ChassisFamily::Boat => "hover_boat",
             ChassisFamily::Airship | ChassisFamily::Helicopter => "helicopter",
@@ -47,8 +47,8 @@ fn default_avatar_locomotion_matches_seeded_chassis_family() {
 fn default_avatar_is_deterministic_across_dids() {
     // Remote peers rebuild avatars locally - if default_for_did drifted
     // we'd see different vessels across clients.
-    let a = AvatarRecord::default_for_did("did:plc:alice");
-    let b = AvatarRecord::default_for_did("did:plc:alice");
+    let a = symbios_overlands::vehicles::avatar_for_did("did:plc:alice");
+    let b = symbios_overlands::vehicles::avatar_for_did("did:plc:alice");
     let a_v: serde_json::Value = serde_json::to_value(&a).unwrap();
     let b_v: serde_json::Value = serde_json::to_value(&b).unwrap();
     assert_eq!(a_v, b_v);
@@ -58,8 +58,8 @@ fn default_avatar_is_deterministic_across_dids() {
 fn default_avatar_palette_differs_across_dids() {
     // Colour differentiation for free - part of the product; without it
     // every fresh player spawns in the same drab vessel.
-    let a = AvatarRecord::default_for_did("did:plc:alice");
-    let b = AvatarRecord::default_for_did("did:plc:bob");
+    let a = symbios_overlands::vehicles::avatar_for_did("did:plc:alice");
+    let b = symbios_overlands::vehicles::avatar_for_did("did:plc:bob");
     let a_v: serde_json::Value = serde_json::to_value(&a).unwrap();
     let b_v: serde_json::Value = serde_json::to_value(&b).unwrap();
     assert_ne!(a_v, b_v);
@@ -71,7 +71,7 @@ fn default_avatar_palette_differs_across_dids() {
 // ---------------------------------------------------------------------------
 
 fn record_with_locomotion(locomotion: LocomotionConfig) -> AvatarRecord {
-    let mut a = AvatarRecord::default_for_did("did:plc:alice");
+    let mut a = symbios_overlands::vehicles::avatar_for_did("did:plc:alice");
     a.locomotion = locomotion;
     a
 }
@@ -153,7 +153,7 @@ fn avatar_serialises_without_float_literals() {
         "the search itself: past a string, down to the number"
     );
     for did in ["alice", "bob", "carol", "dave", "erin", "frank"] {
-        let a = AvatarRecord::default_for_did(&format!("did:plc:{did}"));
+        let a = symbios_overlands::vehicles::avatar_for_did(&format!("did:plc:{did}"));
         let json = serde_json::to_value(&a).expect("serialise");
         assert_eq!(first_float(&json, ""), None, "{did}'s avatar holds a float");
     }
@@ -207,7 +207,7 @@ fn unknown_locomotion_decodes_to_unknown() {
     // variant we can't model. It must deserialise to `Unknown`, never
     // panic or fail the whole decode - otherwise an upgrade on one side
     // of the network bricks every other peer's view of that user.
-    let alice = AvatarRecord::default_for_did("did:plc:alice");
+    let alice = symbios_overlands::vehicles::avatar_for_did("did:plc:alice");
     let mut value: serde_json::Value = serde_json::to_value(&alice).unwrap();
     value["locomotion"] = serde_json::json!({
         "$type": "network.symbios.locomotion.submarine",
@@ -230,7 +230,7 @@ fn avatar_sanitize_clamps_non_finite_chassis_dimensions() {
     // non-finite or non-positive sides.
     // Pin the HoverBoat preset explicitly - the DID-seeded default may
     // land on any chassis family.
-    let mut avatar = AvatarRecord::default_for_did("did:plc:alice");
+    let mut avatar = symbios_overlands::vehicles::avatar_for_did("did:plc:alice");
     let mut params = Box::<HoverBoatParams>::default();
     params.chassis_half_extents = Fp3([f32::NAN, f32::INFINITY, -1.0]);
     params.mass = Fp(f32::NAN);
@@ -300,7 +300,7 @@ fn pre_gait_pre_feel_records_still_deserialize() {
         "center_of_mass_ahead",
     ];
     for preset in presets {
-        let mut avatar = AvatarRecord::default_for_did("did:plc:alice");
+        let mut avatar = symbios_overlands::vehicles::avatar_for_did("did:plc:alice");
         let tag = preset.kind_tag();
         avatar.locomotion = preset;
 
@@ -339,7 +339,7 @@ fn pre_gait_pre_feel_records_still_deserialize() {
 #[test]
 fn car_air_fields_sanitize_into_their_bounds() {
     let sanitized = |value: f32| {
-        let mut avatar = AvatarRecord::default_for_did("did:plc:alice");
+        let mut avatar = symbios_overlands::vehicles::avatar_for_did("did:plc:alice");
         let mut p = Box::<CarParams>::default();
         p.air_linear_damping = Fp(value);
         p.air_angular_damping = Fp(value);
@@ -375,7 +375,7 @@ fn car_air_fields_sanitize_into_their_bounds() {
 #[test]
 fn car_upright_engage_tilt_sanitizes_into_its_bounds() {
     let sanitized = |value: f32| {
-        let mut avatar = AvatarRecord::default_for_did("did:plc:alice");
+        let mut avatar = symbios_overlands::vehicles::avatar_for_did("did:plc:alice");
         let mut p = Box::<CarParams>::default();
         p.upright_engage_tilt_degrees = Fp(value);
         avatar.locomotion = LocomotionConfig::Car(p);
@@ -401,10 +401,10 @@ fn car_upright_engage_tilt_sanitizes_into_its_bounds() {
 /// re-deriving from the seed agree.
 #[test]
 fn reroll_gait_follows_the_seed() {
-    let a = AvatarRecord::default_for_seed(42);
-    let b = AvatarRecord::default_for_seed(42);
+    let a = symbios_overlands::vehicles::avatar_for_seed(42);
+    let b = symbios_overlands::vehicles::avatar_for_seed(42);
     assert_eq!(a.gait, b.gait);
     assert!(a.gait.is_some());
-    let c = AvatarRecord::default_for_seed(43);
+    let c = symbios_overlands::vehicles::avatar_for_seed(43);
     assert_ne!(a.gait, c.gait, "different seed, different idle motion");
 }

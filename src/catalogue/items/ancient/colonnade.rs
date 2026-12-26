@@ -8,7 +8,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use crate::catalogue::items::util::{attach, firm, footing, id_quat, nest, quat_y, slab, worn};
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::garden::{Amphora, dove, garland, laurel, pot, pot_top, wreath};
@@ -34,7 +34,7 @@ impl CatalogueEntry for Colonnade {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AncientClassical]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::ANCIENT_BAND
     }
     fn footprint(&self) -> Footprint {

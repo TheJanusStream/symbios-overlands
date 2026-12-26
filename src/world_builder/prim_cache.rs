@@ -55,7 +55,7 @@ use bevy::prelude::*;
 use crate::pds::GeneratorKind;
 
 use super::generator_cache::GeneratorCache;
-use super::prim::{FacePlan, FaceTable};
+use crate::mesher::{FacePlan, FaceTable};
 
 /// Entry ceiling per primitive cache. A room's distinct primitive geometries
 /// number in the low hundreds even for a dense settlement; this is headroom
@@ -95,7 +95,7 @@ pub type PrimMaterialCache = GeneratorCache<u64, Handle<crate::weathered::Weathe
 /// geometry fingerprint alone, so every entry cached before #959 - and every
 /// prim in every existing room - stays valid and shared. Only a genuinely
 /// split prim takes a distinct key, and because
-/// [`FacePlan::signature`](super::prim::FacePlan::signature) hashes the
+/// [`FacePlan::signature`](crate::mesher::FacePlan::signature) hashes the
 /// partition rather than the materials, recolouring one face reuses its
 /// meshes instead of re-cutting them.
 pub fn prim_mesh_key(kind: &GeneratorKind, plan: &FacePlan) -> u64 {
@@ -222,7 +222,7 @@ mod tests {
     #[test]
     fn an_unsplit_prim_keeps_the_plain_geometry_key() {
         let kind = plane([1.0, 2.0], [1.0, 1.0, 1.0]);
-        let plan = crate::world_builder::prim::plan_faces(&kind);
+        let plan = crate::mesher::plan_faces(&kind);
         assert!(plan.is_whole());
         assert_eq!(
             prim_mesh_key(&kind, &plan),
@@ -249,9 +249,7 @@ mod tests {
             }];
             kind
         };
-        let key_of = |kind: &GeneratorKind| {
-            prim_mesh_key(kind, &crate::world_builder::prim::plan_faces(kind))
-        };
+        let key_of = |kind: &GeneratorKind| prim_mesh_key(kind, &crate::mesher::plan_faces(kind));
 
         let red = painted([1.0, 0.0, 0.0]);
         let blue = painted([0.0, 0.0, 1.0]);

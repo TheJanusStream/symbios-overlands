@@ -58,7 +58,7 @@ impl GeoTransport for HttpTransport {
         // natively that future runs on the shared Tokio runtime, which
         // reqwest's connection pool needs.
         let fetch = async move {
-            let client = crate::config::http::default_client();
+            let client = crate::basis::http::default_client();
             crate::world_builder::blob_fetch::fetch_url_bytes_from(&client, &url, cap, "Geodata")
                 .await
         };
@@ -69,7 +69,7 @@ impl GeoTransport for HttpTransport {
         #[cfg(not(target_arch = "wasm32"))]
         {
             Box::pin(async move {
-                crate::config::http::spawn(fetch)
+                crate::basis::http::spawn(fetch)
                     .await
                     .unwrap_or(Err(AssetFetchError::Unreachable))
             })
@@ -77,7 +77,7 @@ impl GeoTransport for HttpTransport {
         // On the web, raced against the browser timer every fetch site uses.
         #[cfg(target_arch = "wasm32")]
         {
-            Box::pin(crate::config::http::run_or(
+            Box::pin(crate::basis::http::run_or(
                 fetch,
                 Err(AssetFetchError::TimedOut),
             ))

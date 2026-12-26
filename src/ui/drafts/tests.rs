@@ -1,13 +1,13 @@
 //! The drafts, from the cut to the answer.
 
 use super::*;
-use crate::pds::{AvatarRecord, Generator, InventoryRecord, Placement, RoomRecord, TransformData};
-use crate::state::records_differ;
+use crate::pds::records_differ;
+use crate::pds::{Generator, InventoryRecord, Placement, RoomRecord, TransformData};
 
 const ALICE: &str = "did:plc:drafts-alice";
 
 fn room() -> RoomRecord {
-    let mut room = RoomRecord::default_for_did(ALICE);
+    let mut room = crate::seeded_defaults::build_room_for_did(ALICE);
     room.sanitize();
     room
 }
@@ -47,7 +47,7 @@ fn mended(record: Record) -> Record {
 #[test]
 fn a_record_comes_back_from_its_draft_whole() {
     for did in [ALICE, "did:plc:drafts-bob", "did:web:carol.example"] {
-        let mut whole = RoomRecord::default_for_did(did);
+        let mut whole = crate::seeded_defaults::build_room_for_did(did);
         whole.sanitize();
         place(&mut whole, "a \"quoted\"\tname\nof two lines", 3.0);
         let Record::Room(back) = mended(boxed(&whole)) else {
@@ -57,7 +57,7 @@ fn a_record_comes_back_from_its_draft_whole() {
     }
     let mut rigged = 0;
     for seed in 0..12 {
-        let mut whole = AvatarRecord::default_for_seed(seed);
+        let mut whole = crate::vehicles::avatar_for_seed(seed);
         whole.sanitize();
         rigged += usize::from(whole.body.rigged_ref().is_some());
         let Record::Avatar(back) = mended(Record::Avatar(Box::new(whole.clone()))) else {

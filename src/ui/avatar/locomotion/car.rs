@@ -3,7 +3,6 @@
 use bevy_egui::egui;
 
 use super::{LocomotionPanel, fp_slider, fp3_extents};
-use crate::config::rover as cfg;
 use crate::pds::CarParams;
 use crate::player::LocalMovement;
 
@@ -80,8 +79,8 @@ impl LocomotionPanel for CarParams {
                 fp_slider(
                     ui,
                     &mut self.upright_engage_tilt_degrees,
-                    cfg::CAR_UPRIGHT_ENGAGE_TILT_MIN_DEGREES
-                        ..=cfg::CAR_UPRIGHT_ENGAGE_TILT_MAX_DEGREES,
+                    crate::basis::bodies::CAR_UPRIGHT_ENGAGE_TILT_MIN_DEGREES
+                        ..=crate::basis::bodies::CAR_UPRIGHT_ENGAGE_TILT_MAX_DEGREES,
                     1.0,
                     dirty,
                 );

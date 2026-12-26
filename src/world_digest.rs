@@ -379,8 +379,8 @@ mod tests {
     /// `HashMap` iteration order that differs run to run and peer to peer.
     #[test]
     fn a_record_fingerprint_survives_hash_iteration_order() {
-        let mut a = RoomRecord::default();
-        let mut b = RoomRecord::default();
+        let mut a = crate::seeded_defaults::build_room_for_did("");
+        let mut b = crate::seeded_defaults::build_room_for_did("");
         for name in ["oak", "pine", "rock", "hut", "well", "path", "reed", "sun"] {
             a.generators
                 .insert(name.to_string(), crate::pds::Generator::default());

@@ -58,7 +58,7 @@ use crate::pds::{
     Fp, Fp3, Fp64, SovereignBrickConfig, SovereignConcreteConfig, SovereignEnamelConfig,
     SovereignMaterialSettings, SovereignMetalConfig, SovereignTextureConfig,
 };
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the established downtown kit - glass towers
 /// and clean concrete read as a Modest-to-Rich district. The poor end is

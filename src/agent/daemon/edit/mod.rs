@@ -38,19 +38,16 @@ mod size;
 mod stash;
 mod zfight;
 
-// The z-fighting check, lent to the catalogue's overhaul guard (#1575) and
-// to the street buildings' check (#1598).
-pub(crate) use zfight::coplanar_overlap_lines;
-
 use bevy::prelude::*;
 use bevy_symbios_multiuser::auth::AtprotoSession;
 use serde_json::{Value, json};
 
 use crate::pds::avatar::avatar_is_dirty;
+use crate::pds::records_differ;
 use crate::pds::{AvatarRecord, RoomRecord};
 use crate::state::{
     AppState, CurrentRoomDid, LiveAvatarRecord, LiveInventoryRecord, LiveRoomRecord,
-    StoredAvatarRecord, StoredInventoryRecord, StoredRoomRecord, records_differ,
+    StoredAvatarRecord, StoredInventoryRecord, StoredRoomRecord,
 };
 use crate::ui::avatar::{AvatarEditorState, PublishAvatarTask};
 use crate::ui::inventory::PublishInventoryTask;
@@ -608,8 +605,8 @@ pub(super) mod harness {
     /// [`app_in`], playing as `agent`.
     pub fn app_as(agent: &str, room: &str) -> (App, Arc<EventLog>) {
         let log = Arc::new(EventLog::new(64, "test".into()));
-        let record = RoomRecord::default_for_did(room);
-        let avatar = AvatarRecord::default_for_did(agent);
+        let record = crate::seeded_defaults::build_room_for_did(room);
+        let avatar = crate::vehicles::avatar_for_did(agent);
         let mut app = App::new();
         app.insert_resource(State::new(AppState::InGame))
             .insert_resource(Time::<()>::default())
@@ -661,8 +658,8 @@ pub(super) mod harness {
     /// `MAX_RELIABLE_PAYLOAD_BYTES`. Measured, not assumed, so a test built
     /// on it cannot pass on a world that fits.
     pub fn past_the_live_ceiling(did: &str) -> RoomRecord {
-        use crate::config::network::MAX_RELIABLE_PAYLOAD_BYTES;
-        let mut record = RoomRecord::default_for_did(did);
+        use crate::basis::bounds::MAX_RELIABLE_PAYLOAD_BYTES;
+        let mut record = crate::seeded_defaults::build_room_for_did(did);
         let mut heavy = crate::pds::Generator::default_cuboid();
         heavy.children = vec![crate::pds::Generator::default_cuboid(); 1000];
         let weight = |record: &RoomRecord| {
@@ -694,7 +691,7 @@ pub(super) mod harness {
     pub fn placeable_slug() -> &'static str {
         static SLUG: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
         SLUG.get_or_init(|| {
-            let seeded = RoomRecord::default_for_did(AGENT);
+            let seeded = crate::seeded_defaults::build_room_for_did(AGENT);
             crate::catalogue::ENTRIES
                 .iter()
                 .find(|entry| {

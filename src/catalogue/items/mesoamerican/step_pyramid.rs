@@ -6,13 +6,13 @@
 
 use std::f32::consts::TAU;
 
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, battered, boss, cushion, firm, footing, limb, nest, slab, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::coats::Coat;
 use super::figures::{Crest, SERPENT, serpent, sun};
@@ -50,7 +50,7 @@ impl CatalogueEntry for StepPyramid {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Mesoamerican]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::MESO_BAND
     }
     fn site(&self) -> crate::catalogue::SitePreference {

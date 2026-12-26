@@ -292,7 +292,7 @@ color_quant = "1.1"
 # in the graph already.
 image-webp = "0.2.5"
 tiny_http = "0.12"
-# The shared HTTP runtime in `config.rs` is multi-threaded (several
+# The shared HTTP runtime in `src/basis/http.rs` is multi-threaded (several
 # `IoTaskPool` workers block on it at once). Named here since 0.20's graph no
 # longer brings the feature along; tokio's multi-threaded runtime does not
 # build for wasm32, hence a native-only line beside the shared one.

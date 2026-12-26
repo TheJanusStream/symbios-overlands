@@ -352,7 +352,7 @@ mod tests {
         const BOB: &str = "did:plc:bob";
         let mut app = App::new();
         let world = app.world_mut();
-        let saved = crate::pds::RoomRecord::default_for_did(HERE);
+        let saved = crate::seeded_defaults::build_room_for_did(HERE);
         let mut live = saved.clone();
         live.placements.pop();
         live.generators.clear();
@@ -420,7 +420,7 @@ mod tests {
             ("given up on", true, Some(BOB), true),
         ] {
             let mut world = World::new();
-            let saved = crate::pds::RoomRecord::default_for_did(HERE);
+            let saved = crate::seeded_defaults::build_room_for_did(HERE);
             let mut live = saved.clone();
             if edited {
                 live.placements.pop();

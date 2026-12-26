@@ -51,7 +51,7 @@ pub mod fx;
 mod growth;
 mod ornament;
 
-use crate::seeded_defaults::{ProsperityBand, ProsperityTier};
+use crate::seeded::{ProsperityBand, ProsperityTier};
 
 /// Shared prosperity band for the high-magic kit - wizard towers and crystal
 /// shrines read as a Modest-to-Rich arcane seat. The poor end of the theme is

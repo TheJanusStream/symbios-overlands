@@ -7,12 +7,12 @@ use crate::catalogue::items::util::{
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 use super::coats::Coat;
 use super::flora::{leaves, stand};
-use super::wrought::Wrought;
+use crate::catalogue::items::steampunk::coats::Wrought;
 
 pub struct CoalHopper;
 
@@ -32,7 +32,7 @@ impl CatalogueEntry for CoalHopper {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::Steampunk]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::STEAM_BAND
     }
     fn footprint(&self) -> Footprint {
@@ -198,7 +198,7 @@ fn build_tree() -> Generator {
     for i in 0..8 {
         wheel.set(&spoke, [0.0; 3], quat_z(i as f32 * FRAC_PI_4 + 0.2));
     }
-    let rim = super::wrought::arc([0.0, 0.0], 0.27, [0.0, 2.0 * PI * 15.0 / 16.0], 16);
+    let rim = crate::making::wrought::arc([0.0, 0.0], 0.27, [0.0, 2.0 * PI * 15.0 / 16.0], 16);
     wheel.ring(Coat::Iron, &rim, 0.045, 0.055, 0.0);
     wheel.coin(Coat::Brass, [0.055, 0.10], [0.0; 3]);
     for x in [-0.52, 0.52] {

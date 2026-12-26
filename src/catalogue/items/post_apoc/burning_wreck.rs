@@ -10,13 +10,13 @@
 use std::f32::consts::FRAC_PI_2;
 
 use crate::catalogue::items::fx::fire::{Blaze, Fire};
-use crate::catalogue::items::fx::light::Lamp;
 use crate::catalogue::items::util::{
     attach, cushion, drum, firm, id_quat, jitter, nest, plus, quat_mul, quat_x, quat_z,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::Lamp;
 use crate::pds::Generator;
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::bodies::{Bonnet, Saloon, TYRE, WHEEL};
 use super::coats::{Coat, Hue};
@@ -44,7 +44,7 @@ impl CatalogueEntry for BurningWreck {
     fn seeds_worlds(&self) -> bool {
         false
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::POSTAPOC_BAND
     }
     fn footprint(&self) -> Footprint {

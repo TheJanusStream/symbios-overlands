@@ -20,8 +20,8 @@ use super::instruments::*;
 use super::kit::{Air, NEAR, Score, When, between, hz, pick, semitones, stream, whole};
 use super::nature::{HOLLOW_WOOD, creak, struck};
 use super::tune::{CALL, CALYPSO, GARDEN, JIG, NIGHT, PAVANE, RAG, Tune, WALTZ, compose};
+use crate::seeded::scene::{EscalationTier, SceneCharacter, ThemeArchetype};
 use crate::seeded_defaults::room::hour::Mood;
-use crate::seeded_defaults::scene::{EscalationTier, SceneCharacter, ThemeArchetype};
 
 /// How long a player rests between two tunes, the least and the most (s).
 pub const MUSIC_REST: (f32, f32) = (120.0, 240.0);

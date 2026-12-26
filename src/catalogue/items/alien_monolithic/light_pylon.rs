@@ -7,13 +7,13 @@
 //!
 //! [`half()`] is shared with the [`dead_pylon`](super::dead_pylon).
 
-use crate::catalogue::items::fx::light::{Lamp, lit_at};
 use crate::catalogue::items::util::{
     attach, cylinder_tapered, footing_disc, glow, id_quat, limb, nest, prim, quat_x, solid, steady,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit_at};
 use crate::pds::{Generator, SovereignMaterialSettings, Spin};
-use crate::seeded_defaults::ThemeArchetype;
+use crate::seeded::ThemeArchetype;
 
 use super::cuts::{Ink, inks, mirror, satin, seam, shaft, star, thread};
 use super::relic::{WHOLE, claw, drawn_in, polished, ring};
@@ -37,7 +37,7 @@ impl CatalogueEntry for LightPylon {
     fn themes(&self) -> &'static [ThemeArchetype] {
         &[ThemeArchetype::AlienMonolithic]
     }
-    fn prosperity_band(&self) -> crate::seeded_defaults::ProsperityBand {
+    fn prosperity_band(&self) -> crate::seeded::ProsperityBand {
         super::MONOLITH_BAND
     }
     fn footprint(&self) -> Footprint {

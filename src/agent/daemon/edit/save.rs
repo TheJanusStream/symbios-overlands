@@ -25,16 +25,17 @@ use bevy::prelude::*;
 use bevy_symbios_multiuser::auth::AtprotoSession;
 use serde_json::{Value, json};
 
-use crate::config::http::PUBLISH_TASK_DEADLINE;
+use crate::basis::http::PUBLISH_TASK_DEADLINE;
 use crate::diagnostics::event::RecordKind;
 use crate::oauth::OauthRefreshCtx;
 use crate::pds::avatar::avatar_is_dirty;
 use crate::pds::record_size::{SizeClass, SizeReadout};
+use crate::pds::records_differ;
 use crate::pds::{AvatarRecord, InventoryRecord, RoomRecord};
 use crate::state::{
     AvatarRecordRecovery, CurrentRoomDid, InventoryRecordRecovery, LiveAvatarRecord,
     LiveInventoryRecord, LiveRoomRecord, PublishFeedback, PublishStatus, RoomRecordRecovery,
-    StoredAvatarRecord, StoredInventoryRecord, StoredRoomRecord, records_differ,
+    StoredAvatarRecord, StoredInventoryRecord, StoredRoomRecord,
 };
 use crate::ui::editable::save_refusal;
 use crate::ui::other_session::Choice;
@@ -192,7 +193,7 @@ fn save_inventory(world: &mut World) -> Result<(SizeReadout, Duration), String> 
         return Err("the agent's inventory has not loaded yet".to_owned());
     };
     // The Inventory window's Save stands down past the cap too (#841).
-    let cap = crate::config::state::MAX_INVENTORY_ITEMS;
+    let cap = crate::basis::bounds::MAX_INVENTORY_ITEMS;
     if live.0.item_count() > cap {
         return Err(format!(
             "the inventory holds {} items, past the {cap} it may save; `agent unstash` some",

@@ -6,13 +6,13 @@
 //!
 //! In towns it stands along the streets, so it is one flat frame on two legs.
 
-use crate::catalogue::items::fx::light::{Lamp, lit};
 use crate::catalogue::items::util::{
     attach, bind, boss, firm, footing, id_quat, limb, nest, planted, quat_x, quat_y, slab, worn,
 };
 use crate::catalogue::{CatalogueEntry, Footprint, StructureRole};
+use crate::making::light::{Lamp, lit};
 use crate::pds::Generator;
-use crate::seeded_defaults::{ProsperityBand, ThemeArchetype};
+use crate::seeded::{ProsperityBand, ThemeArchetype};
 
 use super::coats::{self, Coat};
 use super::desert;

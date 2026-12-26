@@ -30,6 +30,7 @@
 //! references them, and its delete phase is also the only sweep that ever
 //! retires an orphaned attachment.
 
+use crate::pds::signed_post::SignedPost;
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
@@ -213,7 +214,7 @@ pub struct AttachmentRecord {
     #[serde(default, skip_serializing_if = "TransformData::is_identity")]
     pub offset: TransformData,
     /// Measurement-fit declaration (#1089), copied from the catalogue
-    /// entry's [`WearFit`](crate::catalogue::WearFit) at Wear time: the
+    /// entry's [`WearFit`](crate::pds::avatar::WearFit) at Wear time: the
     /// item's **authored band inner diameter in whole millimetres**, which
     /// each client fits to the wearer's measured head at
     /// dress time (`src/player/attachments.rs`, `fit_scale`). Carried on
@@ -223,7 +224,7 @@ pub struct AttachmentRecord {
     #[serde(default, rename = "fitBandMm", skip_serializing_if = "fit_elides")]
     pub fit_band_mm: u32,
     /// A beast's cut (#1807), copied from the catalogue entry's
-    /// [`WearFit::Beast`](crate::catalogue::WearFit) at Wear time: the item's
+    /// [`WearFit::Beast`](crate::pds::avatar::WearFit) at Wear time: the item's
     /// authored measure in whole millimetres, which each client fits to the
     /// beast it dresses. Non-zero also says the prop is cut for a beast
     /// ([`dresses`]), so a person leaves it off. `0` (elided) is every prop
@@ -309,7 +310,7 @@ impl AttachmentRecord {
     pub fn with_fit(
         item: Generator,
         socket: symbios_avatar::Socket,
-        fit: Option<crate::catalogue::WearFit>,
+        fit: Option<crate::pds::avatar::WearFit>,
     ) -> Self {
         let mut record = Self::new(item, socket);
         record.fit_band_mm = fit.map_or(0, |fit| fit.band_mm());
@@ -374,11 +375,11 @@ impl AttachmentRecord {
             &mut self.offset,
         );
         if let Some(source) = self.source.as_mut()
-            && source.chars().count() > crate::config::state::MAX_INVENTORY_NAME_CHARS
+            && source.chars().count() > crate::basis::bounds::MAX_INVENTORY_NAME_CHARS
         {
             *source = source
                 .chars()
-                .take(crate::config::state::MAX_INVENTORY_NAME_CHARS)
+                .take(crate::basis::bounds::MAX_INVENTORY_NAME_CHARS)
                 .collect();
         }
     }
@@ -444,7 +445,7 @@ struct DeleteRequest<'a> {
 async fn delete_record(
     client: &reqwest::Client,
     session: &AtprotoSession,
-    refresh: &crate::oauth::OauthRefreshCtx,
+    refresh: &impl SignedPost,
     collection: &str,
     rkey: &str,
 ) -> Result<(), String> {
@@ -458,8 +459,9 @@ async fn delete_record(
         rkey,
     };
     let body_json = serde_json::to_value(&body).map_err(|e| e.to_string())?;
-    let (status, body) =
-        crate::oauth::oauth_post_with_refresh(&session.session, refresh, &url, &body_json).await?;
+    let (status, body) = refresh
+        .post_signed(&session.session, &url, &body_json)
+        .await?;
     if status.is_success() || status.as_u16() == 404 {
         Ok(())
     } else {
@@ -582,7 +584,7 @@ pub async fn list_wardrobe(
 pub async fn delete_wardrobe_record(
     client: &reqwest::Client,
     session: &AtprotoSession,
-    refresh: &crate::oauth::OauthRefreshCtx,
+    refresh: &impl SignedPost,
     rkey: &str,
 ) -> Result<(), String> {
     delete_record(client, session, refresh, WARDROBE_COLLECTION, rkey).await
@@ -1269,7 +1271,7 @@ fn attachment_retirements(plan: &AvatarPublishPlan, repo: &AvatarRepoState) -> V
 pub async fn publish_avatar_bundle(
     client: &reqwest::Client,
     session: &AtprotoSession,
-    refresh: &crate::oauth::OauthRefreshCtx,
+    refresh: &impl SignedPost,
     plan: &AvatarPublishPlan,
     base: &SavedMark,
 ) -> Result<SaveOutcome<super::AvatarRecord>, String> {
@@ -1393,14 +1395,14 @@ pub fn attempt_prints(plan: &AvatarPublishPlan) -> Vec<u64> {
 /// the engine's one-call record-from-seed roll (`AvatarRecord::rolled`,
 /// symbios-avatar #233). Every client derives the same person from the same
 /// DID, which is the whole contract - the rigged counterpart of
-/// [`super::AvatarRecord::default_for_did`], used when #1057 gives seeded
+/// [`crate::vehicles::avatar_for_did`], used when #1057 gives seeded
 /// defaults a rigged option. The archetype is the host's call and overlands
 /// says humanoid here, whichever family the DID's seed rolls - the seeded
 /// beast is [`engine_beast_for_seed`] and the seeded winged body
 /// [`engine_winged_for_seed`]; the name is a placeholder the identity's
 /// handle replaces in UI, not on the record.
 pub fn engine_default_for_did(did: &str) -> EngineAvatarRecord {
-    engine_default_for_seed(crate::seeded_defaults::fnv1a_64(did))
+    engine_default_for_seed(crate::seeded::fnv1a_64(did))
 }
 
 /// [`engine_default_for_did`] from a pre-computed seed - the re-roll path,
@@ -1518,7 +1520,7 @@ pub fn engine_winged_for_seed(seed: u64) -> EngineAvatarRecord {
 /// vehicle's among them, whose identity has no rigged body of its own to come
 /// back to.
 pub fn engine_body_for_seed(seed: u64) -> EngineAvatarRecord {
-    use crate::seeded_defaults::ChassisFamily;
+    use crate::seeded::ChassisFamily;
     match ChassisFamily::for_seed(seed) {
         ChassisFamily::Beast => engine_beast_for_seed(seed),
         ChassisFamily::Winged => engine_winged_for_seed(seed),
@@ -1545,7 +1547,7 @@ pub fn engine_body_for_seed(seed: u64) -> EngineAvatarRecord {
 /// Humanoid locomotion tuning survives the switch; any other preset is
 /// replaced by the humanoid default, because a rigged body walks.
 pub fn wear_new_engine_body(record: &mut super::AvatarRecord, did: &str) {
-    let rkey = crate::pds::tid::tid_now(crate::seeded_defaults::fnv1a_64(did));
+    let rkey = crate::pds::tid::tid_now(crate::seeded::fnv1a_64(did));
     let mut fresh = super::AvatarRecord::wearing(rkey);
     let outfit = record.body.rigged_ref().map(|rig| {
         (
@@ -1560,7 +1562,7 @@ pub fn wear_new_engine_body(record: &mut super::AvatarRecord, did: &str) {
         let (references, worn) = outfit.unwrap_or_default();
         rig.attachments = references;
         rig.resolved = Some(ResolvedRig {
-            body: engine_body_for_seed(crate::seeded_defaults::fnv1a_64(did)),
+            body: engine_body_for_seed(crate::seeded::fnv1a_64(did)),
             attachments: worn,
         });
     }
@@ -1851,7 +1853,7 @@ mod tests {
 
         // A body swapped for a generator one keeps the same rule.
         let plan = plan_avatar_publish(
-            &super::super::AvatarRecord::default_for_seed(7),
+            &crate::pds::avatar::small_vehicle::small_vehicle(),
             &stored,
             "2026-08-28T00:00:00Z",
         );
@@ -1898,7 +1900,7 @@ mod tests {
 
     #[test]
     fn a_generator_publish_plan_is_the_classic_single_record_save() {
-        let record = super::super::AvatarRecord::default_for_seed(7);
+        let record = crate::pds::avatar::small_vehicle::small_vehicle();
         let plan = plan_avatar_publish(&record, &[], "2026-08-14T00:00:00Z");
         assert!(plan.wardrobe.is_none());
         assert!(plan.attachments.is_empty());
@@ -1908,7 +1910,7 @@ mod tests {
 
     #[test]
     fn wearing_a_fresh_engine_body_resolves_locally_and_keeps_humanoid_tuning() {
-        let mut record = super::super::AvatarRecord::default_for_seed(7);
+        let mut record = crate::pds::avatar::small_vehicle::small_vehicle();
         let walked = matches!(
             record.locomotion,
             super::super::LocomotionConfig::Humanoid(_)
@@ -1936,10 +1938,9 @@ mod tests {
     #[test]
     fn a_fresh_body_is_the_one_the_identity_rolls() {
         const BEAST: &str = "did:plc:agentofflinebeast22222ia";
-        let seed = crate::seeded_defaults::fnv1a_64(BEAST);
+        let seed = crate::seeded::fnv1a_64(BEAST);
         // From a vehicle, whose preset a rigged body replaces.
-        let mut record =
-            super::super::AvatarRecord::default_for_did("did:plc:agentofflinecar22222222e");
+        let mut record = crate::pds::avatar::small_vehicle::small_vehicle();
         wear_new_engine_body(&mut record, BEAST);
         let body = record
             .body
@@ -1958,8 +1959,7 @@ mod tests {
         );
 
         const WINGED: &str = "did:plc:agentofflinewinged2222cu";
-        let mut record =
-            super::super::AvatarRecord::default_for_did("did:plc:agentofflinecar22222222e");
+        let mut record = crate::pds::avatar::small_vehicle::small_vehicle();
         wear_new_engine_body(&mut record, WINGED);
         let body = record
             .body
@@ -1968,7 +1968,7 @@ mod tests {
         let body = body.expect("a fresh body resolves").body;
         assert_eq!(
             body,
-            engine_winged_for_seed(crate::seeded_defaults::fnv1a_64(WINGED))
+            engine_winged_for_seed(crate::seeded::fnv1a_64(WINGED))
         );
         // An owl, as the agent client's docs call it: a bird with no cross
         // whose head the engine draws as an owl's.
@@ -1993,12 +1993,12 @@ mod tests {
 
         const PERSON: &str = "did:plc:agentofflinestandin22222";
         assert_eq!(
-            engine_body_for_seed(crate::seeded_defaults::fnv1a_64(PERSON)),
+            engine_body_for_seed(crate::seeded::fnv1a_64(PERSON)),
             engine_default_for_did(PERSON)
         );
         const VEHICLE: &str = "did:plc:agentofflineair222222222";
         assert_eq!(
-            engine_body_for_seed(crate::seeded_defaults::fnv1a_64(VEHICLE)),
+            engine_body_for_seed(crate::seeded::fnv1a_64(VEHICLE)),
             engine_default_for_did(VEHICLE)
         );
     }
@@ -2156,7 +2156,7 @@ mod tests {
         let mut record = AttachmentRecord::with_fit(
             Generator::default(),
             symbios_avatar::Socket::Crown,
-            Some(crate::catalogue::WearFit::HeadBand {
+            Some(crate::pds::avatar::WearFit::HeadBand {
                 inner_diameter: 0.178,
             }),
         );
@@ -2183,7 +2183,7 @@ mod tests {
         let mut record = AttachmentRecord::with_fit(
             Generator::default(),
             symbios_avatar::Socket::Neck,
-            Some(crate::catalogue::WearFit::Beast { across: 0.2 }),
+            Some(crate::pds::avatar::WearFit::Beast { across: 0.2 }),
         );
         record.sanitize();
         let json = serde_json::to_string(&record).expect("serializes");
@@ -2512,7 +2512,7 @@ mod tests {
     #[test]
     fn an_unwritable_body_is_refused_at_plan_time() {
         let plan = plan_avatar_publish(
-            &super::super::AvatarRecord::default_for_seed(3),
+            &crate::pds::avatar::small_vehicle::small_vehicle(),
             &[],
             "2026-08-28T00:00:00Z",
         );
