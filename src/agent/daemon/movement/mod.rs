@@ -943,8 +943,14 @@ pub(super) fn steer(
         Step::End(MoveOutcome::Interrupted)
     } else if let Some(outcome) = changed {
         Step::End(outcome)
-    } else if let Some(step) = through::watch(goal, &crossed, &crossings, traveling.as_deref(), now)
-    {
+    } else if let Some(step) = through::watch(
+        goal,
+        &crossed,
+        &crossings,
+        traveling.as_deref(),
+        position,
+        now,
+    ) {
         step
     } else if traveling.is_some() {
         Step::End(MoveOutcome::Interrupted)

@@ -166,10 +166,11 @@ pub(super) fn watch(
     overs: &[CrossedOver],
     crossings: &Crossings,
     traveling: Option<&TravelingTo>,
+    position: Vec3,
     now: f64,
 ) -> Option<Step> {
     let mut way = goal.through.take()?;
-    let step = way.watch(goal, overs, crossings, traveling, now);
+    let step = way.watch(goal, overs, crossings, traveling, position, now);
     goal.through = Some(way);
     step
 }
@@ -219,24 +220,37 @@ impl Through {
         target - self.into * (left - LINE_AHEAD_M).max(0.0)
     }
 
+    /// How far from its point a body that arrives as `drive` does may stop.
+    fn within(drive: Drive) -> f32 {
+        match drive {
+            Drive::Ground(ground) => ground.arrive_within(f32::INFINITY),
+            Drive::Rotor(_) | Drive::Wing(_) => LOW_ARRIVE_M,
+        }
+    }
+
+    /// How far before its middle the place before it is: as far off as it may
+    /// stop short or over, for a driven body.
+    fn off(&self, drive: Drive) -> f32 {
+        let room = OPENING_BEFORE_M
+            + if drive == Drive::Ground(Ground::Wheeled) {
+                Self::within(drive)
+            } else {
+                0.0
+            };
+        self.depth * 0.5 + self.body.ahead + room
+    }
+
+    /// Whether the agent, on its line, has come as far as the place before it.
+    fn is_before_it(&self, drive: Drive, position: Vec3) -> bool {
+        (self.middle.xz() - position.xz()).dot(self.into) <= self.off(drive)
+    }
+
     /// Where the leg ends, for a body that arrives as `drive` does.
     fn target(&self, drive: Drive) -> Vec2 {
         let middle = self.middle.xz();
-        let within = match drive {
-            Drive::Ground(ground) => ground.arrive_within(f32::INFINITY),
-            Drive::Rotor(_) | Drive::Wing(_) => LOW_ARRIVE_M,
-        };
+        let within = Self::within(drive);
         match self.leg {
-            // As far off as it may stop short or over, a driven body.
-            Leg::Before => {
-                let room = OPENING_BEFORE_M
-                    + if drive == Drive::Ground(Ground::Wheeled) {
-                        within
-                    } else {
-                        0.0
-                    };
-                middle - self.into * (self.depth * 0.5 + self.body.ahead + room)
-            }
+            Leg::Before => middle - self.into * self.off(drive),
             Leg::In | Leg::Waiting { .. } if self.depth > 0.0 => middle,
             // Past the line by more than it may stop short: it is crossed on
             // the way there.
@@ -291,6 +305,7 @@ impl Through {
         overs: &[CrossedOver],
         crossings: &Crossings,
         traveling: Option<&TravelingTo>,
+        position: Vec3,
         now: f64,
     ) -> Option<Step> {
         for over in overs {
@@ -339,6 +354,12 @@ impl Through {
             }
             Verdict::Shut(why) => {
                 return Some(turned_away(goal, why.words()));
+            }
+            // The game asks the other side only for who is a few steps from the
+            // door (`next_region`): from further off the agent goes on.
+            Verdict::Asking if !self.is_before_it(goal.drive, position) => {
+                self.asked = None;
+                return None;
             }
             // Held shut by a pane till the other side has answered: the agent
             // stands before it as long, and is not stuck at it.
@@ -710,6 +731,41 @@ mod tests {
                 assert!(why.is_some_and(|why| why.contains("came to nothing")));
             }
         }
+    }
+
+    /// From far along its line it goes on up to an opening nobody has asked
+    /// about yet, as the game asks only for who is near: live at the barn, from
+    /// 45 m off, it stood where it was and waited for an answer that nobody had
+    /// asked for (2026-12-26).
+    #[test]
+    fn it_comes_near_before_it_waits_for_an_answer() {
+        const ASKED_FROM_M: f32 = 12.0;
+        let z = -40.0;
+        let (mut hall, near) = flying(&workshop(), |_| {}).paired(LINE);
+        let world = hall.daemon.world();
+        world.entity_mut(near).insert(GlobalTransform::from(
+            Transform::from_xyz(0.0, 0.0, z)
+                .with_rotation(Quat::from_rotation_y(std::f32::consts::PI)),
+        ));
+        world.get_mut::<Gate>(near).expect("a gate").verdict = Verdict::Asking;
+        hall.go("barn").expect("it goes");
+        let mut near_for = 0.0;
+        while near_for < 3.0 {
+            assert!(
+                hall.daemon.now < 40.0,
+                "at {}",
+                hall.daemon.bench.position()
+            );
+            hall.frame();
+            if hall.daemon.bench.position().z - z <= ASKED_FROM_M {
+                near_for += 1.0 / 30.0;
+            }
+        }
+        let left = hall.daemon.bench.position().z - z;
+        assert!(left > 2.0, "it stands before it, {left} m off");
+        let world = hall.daemon.world();
+        world.get_mut::<Gate>(near).expect("a gate").verdict = Verdict::Open;
+        stands_out_there(hall.ends(20.0), "asked when near", 2.5..=5.0);
     }
 
     /// The other side does not answer, somebody shuts it, a crate stands
