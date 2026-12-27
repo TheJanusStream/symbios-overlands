@@ -52,7 +52,7 @@ pub struct TerrainProbe {
 impl TerrainProbe {
     /// The same ground with `shapes` laid on it, world XZ.
     pub fn shaped(&self, shapes: &[crate::pds::ShapedPiece]) -> Self {
-        let mut shapes: Vec<_> = shapes.iter().map(|shape| shape.engine()).collect();
+        let mut shapes: Vec<_> = shapes.iter().filter_map(|shape| shape.engine()).collect();
         for shape in &mut shapes {
             shape.move_by([self.half, self.half]);
         }

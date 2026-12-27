@@ -151,6 +151,7 @@ struct RoomSelfWire {
     default_landing: Option<DefaultLanding>,
     geo_source: Option<GeoSource>,
     identity: Option<crate::pds::WorldIdentity>,
+    grown: Option<crate::pds::GrownFrom>,
 }
 
 /// The manifest written to `room/self` since #697: the full record minus
@@ -174,6 +175,8 @@ struct RoomManifestOut {
     geo_source: Option<GeoSource>,
     #[serde(skip_serializing_if = "Option::is_none")]
     identity: Option<crate::pds::WorldIdentity>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    grown: Option<crate::pds::GrownFrom>,
     /// The parts a long set's copies are kept in (#1645), each with its
     /// set's index and its record key: written beside the manifest, never
     /// in it.
@@ -220,6 +223,7 @@ impl RoomManifestOut {
             default_landing: record.default_landing,
             geo_source: record.geo_source.clone(),
             identity: record.identity.clone(),
+            grown: record.grown.clone(),
             parts: kept_apart,
         })
     }
@@ -292,6 +296,7 @@ fn assemble_room(
         default_landing,
         geo_source,
         identity,
+        grown,
     } = wire;
     let mut opaque_refs = std::collections::BTreeMap::new();
     for (name, rkey) in generator_refs {
@@ -332,6 +337,7 @@ fn assemble_room(
         default_landing,
         geo_source,
         identity,
+        grown,
         opaque_refs,
         saved: SavedMark::default(),
     })
@@ -1075,6 +1081,7 @@ fn lost_in_room(
         "default_landing",
         "geo_source",
         "identity",
+        "grown",
         crate::pds::save_guard::WRITTEN_BY,
     ];
     let mut out = Vec::new();
@@ -1090,6 +1097,7 @@ fn lost_in_room(
     lost_fields::<Option<DefaultLanding>>(&raw["default_landing"], world, &mut out);
     lost_fields::<Option<GeoSource>>(&raw["geo_source"], world, &mut out);
     lost_fields::<Option<crate::pds::WorldIdentity>>(&raw["identity"], world, &mut out);
+    lost_fields::<Option<crate::pds::GrownFrom>>(&raw["grown"], world, &mut out);
     for (index, placement) in raw["placements"]
         .as_array()
         .into_iter()

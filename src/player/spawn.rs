@@ -126,8 +126,9 @@ pub(crate) fn spawn_pose(
         Some(TargetPos { x, z, .. }) => (x.clamp(-half, half), z.clamp(-half, half)),
         None => random_spawn_xz(),
     };
-    let ground_y = hm_res.world_height_at(rx, rz);
-    let tilt = Quat::from_rotation_arc(Vec3::Y, hm_res.normal_at(rx, rz));
+    let named = pose_pos.and_then(|p| p.y);
+    let (ground_y, normal) = hm_res.stands_at(rx, named, rz);
+    let tilt = Quat::from_rotation_arc(Vec3::Y, normal);
     // Apply yaw on top of the surface tilt so a landmark "facing N" lands the
     // chassis aimed at -Z while still resting flush on the slope.
     let yaw = pose_yaw_deg.map(spawn_facing).unwrap_or(Quat::IDENTITY);
@@ -139,7 +140,7 @@ pub(crate) fn spawn_pose(
     // down inside the ground. The floor is the one
     // `hotswap::snap_above_ground` already gives a portal arrival. The
     // drop-pin form (`pos=x,z`) takes the heightmap-resolved height.
-    let oy = match pose_pos.and_then(|p| p.y) {
+    let oy = match named {
         Some(y) => y.max(ground_y + set_down),
         // As high as the body needs: an airship published before #1657 has
         // a box reaching its slung gondola (#1612).

@@ -49,6 +49,7 @@ pub mod rocks;
 pub mod scatters;
 pub mod settlement;
 pub mod siting;
+pub mod strange;
 pub mod terrain;
 pub mod textures;
 pub mod town;

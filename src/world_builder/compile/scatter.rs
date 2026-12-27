@@ -605,6 +605,11 @@ pub(crate) fn try_sample(
         return unconstrained.then_some((world_x, 0.0, world_z));
     };
 
+    // Nothing grows where a tunnel opens the ground (#2122).
+    if hm_res.opens_at(Vec2::new(world_x, world_z)) {
+        return None;
+    }
+
     let y = hm_res.world_height_at(world_x, world_z);
 
     // Microbiome bands (#913). Checked before the slope work because they
@@ -1923,7 +1928,7 @@ mod tests {
             })
             .collect();
         let ground = crate::terrain::geo::GeoGround::from_cover(129, 1.0, cover, Vec::new());
-        let berlin = crate::terrain::FinishedHeightMap(hm, Some(ground));
+        let berlin = crate::terrain::FinishedHeightMap(hm, Some(ground.into()));
         let stand = crate::pds::BiomeFilter {
             biomes: vec![0, 1],
             water: crate::pds::WaterRelation::Above,
@@ -1991,7 +1996,7 @@ mod tests {
             Vec::new(),
         )
         .with_street_level(level);
-        let berlin = crate::terrain::FinishedHeightMap(hm, Some(ground));
+        let berlin = crate::terrain::FinishedHeightMap(hm, Some(ground.into()));
         let oak = crate::catalogue::by_slug("lsys_oak").expect("registered");
         let mut generators = std::collections::HashMap::new();
         generators.insert("tree_scatter_0".to_owned(), oak.build("did:plc:stand"));
@@ -2010,6 +2015,7 @@ mod tests {
             default_landing: None,
             geo_source: None,
             identity: None,
+            grown: None,
             opaque_refs: Default::default(),
             saved: Default::default(),
         };

@@ -49,6 +49,14 @@ pub const MAX_LAND_SHAPE_POINTS: usize = 64;
 pub const MAX_LAND_SHAPE_WIDTH: f32 = 1_000.0;
 pub const MAX_LAND_SHAPE_SIDES: f32 = 500.0;
 pub const MAX_LAND_SHAPE_HEIGHT: f32 = 500.0;
+/// The tunnels among them (#2122): how many, how wide and how high one is
+/// (m, least and most), how much further to each side a cave's chamber opens,
+/// and how long one runs, past which nothing of it is dug.
+pub const MAX_TUNNELS: usize = 32;
+pub const TUNNEL_WIDTH: (f32, f32) = (1.5, 30.0);
+pub const TUNNEL_HEADROOM: (f32, f32) = (2.0, 20.0);
+pub const MAX_TUNNEL_CHAMBER: f32 = 30.0;
+pub const MAX_TUNNEL_LENGTH: f32 = 1_000.0;
 /// A world's tracks (#1782): how many, how many points and metres in all,
 /// and how wide each - an airstrip's 12 m, a car's track's 6 m, a town's
 /// streets and the strips its squares are paved in (#2117).

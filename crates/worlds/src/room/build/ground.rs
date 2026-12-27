@@ -110,6 +110,12 @@ pub(super) fn terrain(
     (terrain_cfg, seeded_grass, paving)
 }
 
+/// How hard the wind blows over the grass and the water of a world as lively
+/// as `lively`, against its climate's own.
+pub(crate) fn wind(lively: f32) -> f32 {
+    0.6 + 0.8 * lively
+}
+
 impl World<'_> {
     /// The sea's surface: its palette's colours, its own dynamics.
     fn sea(&self) -> WaterSurface {
@@ -120,6 +126,7 @@ impl World<'_> {
             ..WaterSurface::default()
         };
         apply_water_dynamics(&water_dynamics, &mut water_surface);
+        water_surface.wave_scale = Fp(water_surface.wave_scale.0 * wind(self.lively));
         water_surface
     }
 

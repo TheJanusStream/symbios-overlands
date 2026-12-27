@@ -344,6 +344,18 @@ fn past_the_edge(uv: vec2<f32>) -> f32 {
     return max(over.x, over.y) * splat_uniforms.tile_scale / max(splat_uniforms.triplanar_scale, 1.0e-6);
 }
 
+// The inside of a tunnel (#2122): its own mesh hangs under the ground and is
+// drawn with this very material, and its second UV tells it from the ground's
+// mesh - how much of the day gets there (x) and how much of it is hewn rock
+// and not floor (y).
+
+// What is left of the sky's light where no day gets: enough to see that there
+// is a wall (`terrain::tunnels::INSIDE`).
+const INSIDE: f32 = 0.26;
+// From this far (m) the sun's shadow ends and would shine on walls deep in
+// the hill: there the dark is said by the day alone.
+const SUN_SHADOW_ENDS: vec2<f32> = vec2<f32>(90.0, 170.0);
+
 // ---------------------------------------------------------------------------
 // Fragment entry point
 // ---------------------------------------------------------------------------
@@ -378,6 +390,14 @@ fn fragment(
     let seam = 1.0 - smoothstep(0.0, max(splat_uniforms.far_look.x, 1.0), past);
     @if(VERTEX_COLORS)
     open = mix(1.0, open, seam);
+    // Nothing falls into a tunnel past its mouth: no rain, no snow, and no
+    // sea or lake wets the walls of one that runs under it.
+    @if(VERTEX_UVS_B)
+    let day = clamp(in.uv_b.x, 0.0, 1.0);
+    @if(VERTEX_UVS_B)
+    let outside = smoothstep(0.5, 1.0, day);
+    @if(VERTEX_UVS_B)
+    open = open * outside;
     // A lake stands at its own level (#1727), which the ground round it reads
     // from the same layer: in its green how far the level stands over the
     // vertex, about the middle, in its blue how far a lake's shore takes the
@@ -395,6 +415,8 @@ fn fragment(
         lake_shore = lake.b;
         @if(VERTEX_COLORS)
         lake_shore = lake_shore * seam;
+        @if(VERTEX_UVS_B)
+        lake_shore = lake_shore * outside;
         lake_y = in.world_position.y + (lake.g - 0.5) * splat_uniforms.lakes.y;
     }
     let wetness = splat_uniforms.wetness * open;
@@ -448,7 +470,13 @@ fn fragment(
         let raw_sum = raw_weights.r + raw_weights.g + raw_weights.b + raw_weights.a;
         let no_coverage = raw_sum < 0.0001;
         let safe_sum = select(raw_sum, 1.0, no_coverage);
-        let covered = select(raw_weights / safe_sum, vec4<f32>(0.0, 0.0, 1.0, 0.0), no_coverage);
+        var covered = select(raw_weights / safe_sum, vec4<f32>(0.0, 0.0, 1.0, 0.0), no_coverage);
+        // A tunnel's floor is the ground's, its paths running on into it; but
+        // no grass and no snow lies in the dark. Its walls are rock.
+        @if(VERTEX_UVS_B) {
+            let bare = vec4<f32>(0.0, covered.r + covered.g + covered.a, covered.b, 0.0);
+            covered = mix(mix(bare, covered, outside), vec4<f32>(0.0, 0.0, 1.0, 0.0), clamp(in.uv_b.y, 0.0, 1.0));
+        }
         // Loose stone on steep ground (#2091), in the rock's own look.
         let weights = mix(
             covered,
@@ -804,7 +832,9 @@ fn fragment(
             max(splat_uniforms.moisture_depth, 0.001),
             in.world_position.y - lake_y,
         ));
-        let damp = max(sea_damp, lake_damp);
+        var damp = max(sea_damp, lake_damp);
+        @if(VERTEX_UVS_B)
+        damp = damp * outside;
         let f = 1.0 - splat_uniforms.moisture_strength * damp;
         pbr_input.material.base_color = vec4<f32>(
             pbr_input.material.base_color.rgb * f,
@@ -841,12 +871,25 @@ fn fragment(
         pbr_input.material.perceptual_roughness = rough;
     }
 
+    // The sky lights a tunnel through its mouths alone. The sun is kept out by
+    // the hill's own shadow, and what somebody hangs there lights it.
+    @if(VERTEX_UVS_B) {
+        pbr_input.diffuse_occlusion = pbr_input.diffuse_occlusion * mix(INSIDE, 1.0, day);
+        pbr_input.specular_occlusion = pbr_input.specular_occlusion * mix(0.5 * INSIDE, 1.0, day * day);
+    }
+
     @if(PREPASS_PIPELINE)
     let out = deferred_output(in, pbr_input);
     @if(!PREPASS_PIPELINE)
     var out: FragmentOutput;
     @if(!PREPASS_PIPELINE)
     out.color = apply_pbr_lighting(pbr_input);
+    @if(VERTEX_UVS_B) {
+        @if(!PREPASS_PIPELINE) {
+            let far = smoothstep(SUN_SHADOW_ENDS.x, SUN_SHADOW_ENDS.y, distance(view.world_position, in.world_position.xyz));
+            out.color = vec4<f32>(out.color.rgb * mix(1.0, mix(INSIDE, 1.0, day), far), out.color.a);
+        }
+    }
     // Past a few hundred metres the ground, the far land's and the world's
     // own alike, lies in the far air (#2091) in place of the room's fog.
     @if(!PREPASS_PIPELINE) {

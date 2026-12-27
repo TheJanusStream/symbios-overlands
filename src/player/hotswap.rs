@@ -525,7 +525,9 @@ pub(super) fn snap_above_ground(
     lin_vel: &mut LinearVelocity,
     ang_vel: &mut AngularVelocity,
 ) -> bool {
-    let ground_y = heightmap.world_height_at(pos.x, pos.z);
+    // In a tunnel its own floor (#2122): the hill over it is no ground to
+    // stand on for whoever is inside.
+    let ground_y = heightmap.floor_at(pos.0);
     let min_y = ground_y + clearance;
     if pos.y < min_y {
         pos.y = min_y;

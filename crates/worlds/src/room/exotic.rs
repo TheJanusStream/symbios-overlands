@@ -107,7 +107,7 @@ fn exotic_profile(theme: ThemeArchetype) -> Option<ExoticProfile> {
 
 /// Move `from` toward `to` along the shortest arc of the hue circle by
 /// fraction `t`; result wrapped to `[0, 360)`.
-fn nudge_hue(from: f32, to: f32, t: f32) -> f32 {
+pub(super) fn nudge_hue(from: f32, to: f32, t: f32) -> f32 {
     let from = wrap_hue_deg(from);
     let mut delta = wrap_hue_deg(to) - from;
     if delta > 180.0 {

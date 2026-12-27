@@ -189,11 +189,14 @@ pub(super) fn walk(
     let dt = if clock.stepped { clock.step } else { 0.0 };
     let (root, pace, start) = walker.errand();
     let (at, toward, moving, set_down) = on_the_way(&camera.way, clock.elapsed - start, pace);
-    let ground = heightmap.world_height_at(at.x, at.y);
     let was = camera
         .feet
         .filter(|(_, was)| *was == set_down)
         .map(|(feet, _)| feet);
+    let ground = was.map_or_else(
+        || heightmap.world_height_at(at.x, at.y),
+        |feet| heightmap.floor_for(feet, at.x, at.y),
+    );
     let from = was.map_or(ground, |feet| feet.y);
     let here = Vec3::new(at.x, from, at.y);
     let floor = solids

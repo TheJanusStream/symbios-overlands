@@ -5,7 +5,9 @@
 use bevy::prelude::*;
 
 use crate::editor_gizmo::lay::rows::terrain_mut;
-use crate::pds::{LandShape, LandShapeKind, RoomRecord, ShapedPiece, find_terrain_config, limits};
+use crate::pds::{
+    LandShape, LandShapeKind, RoomRecord, ShapedPiece, TunnelEnd, find_terrain_config, limits,
+};
 
 const GONE: &str = "That shape is no longer there.";
 pub(super) const NO_WATER: &str = "A bay fills with water, and this world has none yet.";
@@ -39,6 +41,8 @@ pub fn name(piece: &ShapedPiece) -> &'static str {
         LandShapeKind::Ramp => "Ramp",
         LandShapeKind::Bay => "Bay",
         LandShapeKind::Crater => "Crater",
+        LandShapeKind::Tunnel if piece.end == TunnelEnd::Cave => "Cave",
+        LandShapeKind::Tunnel => "Tunnel",
     }
 }
 
@@ -53,6 +57,7 @@ pub(crate) fn how_high(piece: &ShapedPiece) -> String {
         LandShapeKind::Level if height > 0.0 => format!("{metres} higher"),
         LandShapeKind::Level => format!("{metres} lower"),
         LandShapeKind::Hill if height >= 0.0 => format!("{metres} high"),
+        LandShapeKind::Tunnel => format!("{metres} high"),
         _ => format!("{metres} deep"),
     }
 }
@@ -82,6 +87,9 @@ fn refusal(record: &RoomRecord, piece: &ShapedPiece) -> Option<String> {
             LandShapeKind::River => "A river needs two different points: where it comes from and \
                  where it goes."
                 .into(),
+            LandShapeKind::Tunnel => "A tunnel needs two different points: where it goes into the \
+                 hill, and where it comes out or ends."
+                .into(),
             _ => "A ramp needs two different points: its bottom and its top.".into(),
         });
     }
@@ -103,6 +111,15 @@ pub fn add(record: &mut RoomRecord, mut piece: ShapedPiece) -> Result<usize, Str
             "This world's ground holds {} shapes, and that is all it can.",
             limits::MAX_LAND_SHAPES
         ));
+    }
+    let tunnels = || terrain.shapes.iter().filter_map(LandShape::piece);
+    if piece.kind == LandShapeKind::Tunnel
+        && tunnels()
+            .filter(|other| other.kind == LandShapeKind::Tunnel)
+            .count()
+            >= limits::MAX_TUNNELS
+    {
+        return Err(crate::terrain::tunnels::Why::TooMany.words().into());
     }
     piece.seeded = false;
     if piece.seed == 0 {
@@ -173,7 +190,14 @@ pub(crate) fn at(record: &RoomRecord, at: Vec2) -> Option<usize> {
     shapes(record).iter().rposition(|shape| {
         shape.piece().is_some_and(|piece| {
             let points: Vec<[f32; 2]> = piece.points.iter().map(|p| p.0).collect();
-            off_line(&points, at) <= piece.width.0 * 0.5 + piece.sides.0 * 0.5
+            // On the hill over a tunnel one means the hill, but for right
+            // above it.
+            let slope = if piece.kind == LandShapeKind::Tunnel {
+                1.0
+            } else {
+                piece.sides.0 * 0.5
+            };
+            off_line(&points, at) <= piece.width.0 * 0.5 + slope
         })
     })
 }

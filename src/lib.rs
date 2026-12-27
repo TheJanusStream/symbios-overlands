@@ -1238,6 +1238,7 @@ fn register_drawn_world(app: &mut App) {
     weather::lightning::register(app);
     crossing::door::register(app);
     crossing::see_through::register(app);
+    terrain::tunnels::inside::register(app);
 }
 
 fn setup_lighting(

@@ -1492,9 +1492,7 @@ mod water_layer_tests {
         let bodies = crate::terrain::geo::GeoGround::water_of_cover(&ground.0, &water, 5.0);
         let berlin = crate::terrain::FinishedHeightMap(
             ground.0.clone(),
-            Some(crate::terrain::geo::GeoGround::from_cover(
-                41, 2.0, water, bodies,
-            )),
+            Some(crate::terrain::geo::GeoGround::from_cover(41, 2.0, water, bodies).into()),
         );
         let source = RoomTreeSource::new(&mut record).with_ground(Some(&berlin));
         assert_eq!(source.water_layer(&child(0)), Some(WaterLayer::Berlin));

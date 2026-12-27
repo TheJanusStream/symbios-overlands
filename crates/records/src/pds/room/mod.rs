@@ -753,6 +753,11 @@ pub struct RoomRecord {
     /// it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<crate::pds::WorldIdentity>,
+    /// What a roll made it from, and which of its things that roll set down
+    /// (#2118). `None` - elided on the wire - is a world of before, or one
+    /// nobody rolled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grown: Option<crate::pds::GrownFrom>,
     /// Manifest refs (name → child rkey) whose child record was **listed on
     /// the PDS but could not be decoded by this build** (#1175).
     ///
@@ -795,6 +800,13 @@ impl RoomRecord {
     /// offered to it later - a new air, new names - is of its own kind.
     pub fn scene_of(&self, seed: u64) -> crate::seeded::SceneCharacter {
         use crate::seeded::SceneCharacter;
+        let grown = self
+            .grown
+            .as_ref()
+            .and_then(crate::pds::GrownFrom::blueprint);
+        if let Some(blueprint) = grown {
+            return blueprint.scene();
+        }
         let berlin = self.geo_source.as_ref();
         if berlin
             .and_then(crate::pds::GeoSource::berlin_square)
@@ -878,6 +890,11 @@ impl RoomRecord {
         // colours in range.
         if let Some(identity) = &mut self.identity {
             identity.sanitize();
+        }
+        if let Some(grown) = &mut self.grown
+            && !grown.sanitize()
+        {
+            self.grown = None;
         }
         // Clean generator names before anything keyed by them is read:
         // cut to the shared length cap and stripped of invisible

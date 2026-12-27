@@ -167,6 +167,7 @@ impl World<'_> {
                 ) as u32;
             }
             let per_tree_entities = fit_tree_budget(&mut tree_gen, scatter.species.slug());
+            self.colour_leaves(&mut tree_gen);
             pending_tree_scatters.push((scatter, tree_gen, per_tree_entities));
             pace.rest().await;
         }
@@ -177,6 +178,7 @@ impl World<'_> {
         let orchard_tree = planted.orchard.and_then(|slug| {
             let mut tree = crate::catalogue::by_slug(slug)?.build(self.did);
             let per_tree = fit_tree_budget(&mut tree, slug);
+            self.colour_leaves(&mut tree);
             Some((tree, per_tree))
         });
         let orchard_reserve = orchard_tree.as_ref().map_or(0, |(_, per_tree)| {
@@ -196,7 +198,9 @@ impl World<'_> {
                 continue;
             };
             let mut built = entry.build(self.did);
-            tint.apply(scatter.species, &mut built);
+            if !tint.apply(scatter.species, &mut built) {
+                self.colour_leaves(&mut built);
+            }
             let per_instance = generator_entity_count(&built);
             pending_ground_cover.push((scatter, built, per_instance));
         }
@@ -416,6 +420,14 @@ impl World<'_> {
                 float_on_water: false,
                 naturalness: crate::room::rocks::field_naturalness(),
             });
+        }
+    }
+
+    /// Turns the leaves of `plant` as those of a strange world are
+    /// ([`crate::room::strange::Strangeness::leaf`]).
+    fn colour_leaves(&self, plant: &mut Generator) {
+        if let Some(strange) = &self.strange {
+            strange.colour_leaves(plant);
         }
     }
 

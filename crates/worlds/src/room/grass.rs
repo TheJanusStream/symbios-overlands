@@ -369,10 +369,12 @@ impl Tint<'_> {
     ///   wildflower scatter the next colour round;
     /// * every other card keeps its own colours: the shore's blue-green
     ///   marram grass, a lily's white blossom, the ferns, reeds and mosses.
-    pub fn apply(&mut self, species: GroundCoverSpecies, generator: &mut Generator) {
+    ///
+    /// Whether it is one of those it tints.
+    pub fn apply(&mut self, species: GroundCoverSpecies, generator: &mut Generator) -> bool {
         use GroundCoverSpecies as S;
         if !matches!(species, S::GrassTuft | S::DryGrassTuft | S::Wildflower) {
-            return;
+            return false;
         }
         let grass = self.grass;
         let flowers = grass.flower_colors.as_deref().unwrap_or_default();
@@ -393,6 +395,7 @@ impl Tint<'_> {
         if blossom.is_some() {
             self.blossoms += 1;
         }
+        true
     }
 }
 
@@ -680,11 +683,16 @@ mod tests {
             seen.extend(species.iter().filter(|s| kinds.contains(s)));
             let did = format!("did:seed:{seed}");
             let record = build_room_with_source(seed, &did, None);
-            let palette = RoomPalette::from_scene(&scene, seed);
+            let recipe = crate::seeded::Recipe::for_seed(seed);
+            let mut palette = RoomPalette::from_scene(&scene, seed);
+            let strange = crate::room::strange::Strangeness::of(&recipe);
+            strange.colour(&mut palette);
+            let mut grass = SeededGrass::from_scene(&scene, &palette, seed).config;
+            if let Some(sway) = &mut grass.sway {
+                sway.0 *= crate::room::build::wind(recipe.sliders.lively);
+            }
             // As the world is handed on, read back from the wire (#1704).
-            let grass =
-                crate::pds::read_back(&SeededGrass::from_scene(&scene, &palette, seed).config)
-                    .expect("a grass writes");
+            let grass = crate::pds::read_back(&grass).expect("a grass writes");
             let terrain = crate::pds::find_terrain_config(&record).expect("a terrain");
             assert_eq!(terrain.grass, grass, "seed {seed}: the terrain sets it");
             let flowers = grass.flower_colors.clone().unwrap_or_default();
@@ -708,9 +716,11 @@ mod tests {
                         }
                     }
                     other => {
-                        // Its own, as the wire holds it (#1704).
-                        let own =
-                            crate::pds::read_back(&catalogued(*other)).expect("a card writes");
+                        // Its own, as the wire holds it (#1704), but for
+                        // leaves of another colour (#2118).
+                        let mut own = catalogued(*other);
+                        strange.colour_leaves(&mut own);
+                        let own = crate::pds::read_back(&own).expect("a card writes");
                         assert_eq!(generator, &own, "seed {seed}: {other:?} keeps its own");
                         marram += textures(&own)
                             .iter()

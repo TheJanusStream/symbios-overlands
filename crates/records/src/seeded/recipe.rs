@@ -585,6 +585,16 @@ impl Recipe {
     /// The recipe as one line of text, which [`Self::read`] reads back the
     /// same: `151`, or `151:land=terraces,settled=0.8`.
     pub fn line(&self) -> String {
+        self.said(false)
+    }
+
+    /// [`Self::line`] with every line said, its seed's own as well: what a
+    /// record keeps, for a release whose seeds draw something else.
+    pub fn line_in_full(&self) -> String {
+        self.said(true)
+    }
+
+    fn said(&self, in_full: bool) -> String {
         use std::fmt::Write;
         let own = Self::for_seed(self.seed);
         let mut line = self.seed.to_string();
@@ -592,21 +602,21 @@ impl Recipe {
             let mark = if line.contains(':') { ',' } else { ':' };
             let _ = write!(line, "{mark}{name}={value}");
         };
-        if self.land != own.land {
+        if in_full || self.land != own.land {
             say("land", &word(self.land));
         }
-        if self.place != own.place {
+        if in_full || self.place != own.place {
             say("place", &word(self.place));
         }
-        if self.theme != own.theme {
+        if in_full || self.theme != own.theme {
             say("theme", &word(self.theme));
         }
-        if self.biome != own.biome {
+        if in_full || self.biome != own.biome {
             say("climate", &word(self.biome));
         }
         let dials = self.sliders.values().into_iter().zip(own.sliders.values());
         for (name, (mine, own)) in Sliders::NAMES.into_iter().zip(dials) {
-            if mine != own {
+            if in_full || mine != own {
                 say(name, &mine);
             }
         }

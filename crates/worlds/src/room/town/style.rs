@@ -10,6 +10,7 @@ use crate::catalogue::{
 use crate::room::land::Roll;
 use crate::room::layout::Court;
 use crate::room::settlement::{ground_radius, landmark_top};
+use crate::room::strange::Strangeness;
 use crate::seeded::{
     Aspect, EscalationTier, LandKind, PlaceKind, ProsperityTier, Recipe, Sliders, ThemeArchetype,
 };
@@ -788,6 +789,8 @@ pub struct Style {
     pub trodden: bool,
     /// The ground the gate, the monument and the banner of its arrival take.
     pub court: Court,
+    /// What is strange about it.
+    pub strange: Strangeness,
 }
 
 /// The band a landmark's size is drawn from.
@@ -805,7 +808,8 @@ impl Style {
         let theme = recipe.theme;
         let prosperity = recipe.scene().prosperity_tier();
         let mut roll = Roll::new(recipe.seed_of(Aspect::Place) ^ LANDMARK_SALT);
-        let mut landmark = Landmark::drawn(theme, prosperity, recipe, &mut roll);
+        let strange = Strangeness::of(recipe);
+        let mut landmark = Landmark::drawn(strange.leader(theme), prosperity, recipe, &mut roll);
         // A castle looks down on its town; what is built for a crest gets
         // one, and of the rest one in three.
         let raised = roll.unit();
@@ -830,13 +834,18 @@ impl Style {
             look: look(theme),
             trodden: recipe.place == PlaceKind::Camp,
             court: Court::of(recipe.theme, recipe.seed),
+            strange,
         }
     }
 
     /// The Catalogue's house of `kind` in this style.
     pub fn street(&self, kind: StreetKind) -> Option<&'static dyn CatalogueEntry> {
-        entries_for(self.theme, StructureRole::Secondary)
-            .find(|entry| entry.street().is_some_and(|street| street.kind() == kind))
+        street_of(self.theme, kind)
+    }
+
+    /// The house of `kind` its guests build.
+    pub fn guest_street(&self, kind: StreetKind) -> Option<&'static dyn CatalogueEntry> {
+        street_of(self.strange.guests?, kind)
     }
 
     /// A house for a row before `front`. Every house takes the same dice.
@@ -1029,6 +1038,11 @@ impl Style {
             .filter_map(|slug| crate::catalogue::by_slug(slug))
             .collect()
     }
+}
+
+fn street_of(theme: ThemeArchetype, kind: StreetKind) -> Option<&'static dyn CatalogueEntry> {
+    entries_for(theme, StructureRole::Secondary)
+        .find(|entry| entry.street().is_some_and(|street| street.kind() == kind))
 }
 
 /// Whether an entry can stand on `land` where the plan puts it: what is built

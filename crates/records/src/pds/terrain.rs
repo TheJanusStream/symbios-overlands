@@ -246,7 +246,17 @@ impl SovereignTerrainConfig {
         self.shapes
             .iter()
             .filter_map(crate::pds::LandShape::piece)
-            .map(crate::pds::ShapedPiece::engine)
+            .filter_map(crate::pds::ShapedPiece::engine)
+            .collect()
+    }
+
+    /// The tunnels through it, in the order they were dug (#2122).
+    pub fn tunnels(&self) -> Vec<crate::pds::ShapedPiece> {
+        self.shapes
+            .iter()
+            .filter_map(crate::pds::LandShape::piece)
+            .filter(|piece| piece.kind == crate::pds::LandShapeKind::Tunnel)
+            .cloned()
             .collect()
     }
 

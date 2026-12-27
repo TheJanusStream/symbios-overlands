@@ -198,8 +198,8 @@ fn a_settlements_own_crafts_place_is_told_however_its_world_finished_it() {
         let built = crate::room::build::build_member_generator(
             &member(slug, scale, seed),
             "did:plc:owner",
-            prosperity,
-            escalation,
+            (prosperity, escalation),
+            0.5,
         )
         .expect("the slug resolves");
         // On the wire's grid, as a seeded world hands it on (#1704).

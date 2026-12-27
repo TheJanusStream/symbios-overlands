@@ -1,5 +1,6 @@
 //! Shaping the ground by hand: a hill, a level place, a river, a ramp or a
-//! bay, laid over the land the world was generated with.
+//! bay, laid over the land the world was generated with, and a tunnel dug
+//! through it.
 //!
 //! [`LandTool`] is the tool's state, and it is part of the line tool's
 //! ([`super::lay::Laying`]): one of the two is up at a time, and whatever
@@ -19,10 +20,11 @@ use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 
 use crate::pds::{
-    Fp, LandShape, LandShapeKind, RoomRecord, ShapedPiece, SovereignTerrainConfig,
-    find_terrain_config, limits,
+    Fp, LandShape, LandShapeKind, RoomRecord, ShapedPiece, SovereignTerrainConfig, TunnelEnd,
+    TunnelMade, find_terrain_config, limits,
 };
 use crate::state::LiveRoomRecord;
+use crate::terrain::tunnels::{self, Sketched, Why};
 use crate::terrain::{GroundArea, Sketch};
 use crate::ui::room::RoomEditorState;
 
@@ -31,7 +33,7 @@ use super::on_ground::{self, Clicks, Dot, Grab, Pointer};
 
 /// The kinds with a button, in its order, and what each is for. A crater is
 /// a hollow nobody asks for by name; an agent can lay one.
-const KINDS: [(LandShapeKind, &str, &str); 5] = [
+const KINDS: [(LandShapeKind, &str, &str); 6] = [
     (
         LandShapeKind::Hill,
         "Hill",
@@ -57,6 +59,36 @@ const KINDS: [(LandShapeKind, &str, &str); 5] = [
         "Bay",
         "Lets the water in: the land sinks below it here.",
     ),
+    (
+        LandShapeKind::Tunnel,
+        "Tunnel",
+        "A way through a hill, or a cave inside it, to walk and drive in.",
+    ),
+];
+
+/// What a tunnel can be made of, and what each is called.
+const MADE: [(TunnelMade, &str, &str); 5] = [
+    (
+        TunnelMade::Rock,
+        "Rock",
+        "Hewn into the hill and left as it is",
+    ),
+    (
+        TunnelMade::Stone,
+        "Stone arch",
+        "A stone arch at every mouth",
+    ),
+    (
+        TunnelMade::Timber,
+        "Timber",
+        "Wooden props all the way, as in a mine",
+    ),
+    (
+        TunnelMade::Concrete,
+        "Concrete",
+        "Smooth concrete, as on a road",
+    ),
+    (TunnelMade::Metal, "Steel", "A steel pipe with ribs"),
 ];
 
 /// The longest the net waits for its ground (s): one that failed to come
@@ -86,6 +118,8 @@ struct Net {
     of: Option<(Option<usize>, ShapedPiece)>,
     sketch: Option<Sketch>,
     lines: Vec<Vec<(Vec3, Color)>>,
+    /// A tunnel's way through the hill, or why it has none.
+    tunnel: Option<Result<Sketched, Why>>,
 }
 
 /// The tool: see the [module docs](self).
@@ -277,10 +311,11 @@ pub(super) fn land_ui(
         Option<Res<bevy_symbios_multiuser::auth::AtprotoSession>>,
         Option<Res<crate::state::CurrentRoomDid>>,
     ),
-    (heightmap, generated, source): (
+    (heightmap, generated, source, water): (
         Option<Res<crate::terrain::FinishedHeightMap>>,
         Option<Res<crate::terrain::GeneratedLand>>,
         Option<Res<crate::terrain::HeightMapSource>>,
+        Option<Res<crate::water::WaterSurfaces>>,
     ),
     mut along: ResMut<crate::terrain::TakeAlong>,
     free: Res<crate::ui::layout::PanelFreeRect>,
@@ -379,19 +414,49 @@ pub(super) fn land_ui(
     }
     let Some(ask) = ask else {
         // What the net is of: the shape in the hand, over the land without
-        // it. One just let go of keeps the net it has.
-        match &tool.hand {
+        // it. One just let go of keeps the net it has. A tunnel held is in the
+        // hill, where nobody sees it: its net stays.
+        let held = tool
+            .held
+            .and_then(|index| shapes::piece(&record.0, index))
+            .filter(|piece| piece.kind == LandShapeKind::Tunnel);
+        match tool.hand.as_ref().or(held) {
             None => tool.net = Net::default(),
             Some(hand) => {
                 let drawn = tool.net.of.as_ref();
                 if drawn.is_none_or(|(of, piece)| *of != tool.held || piece != hand) {
                     let land = crate::terrain::generated_land(&ground, generated.as_deref());
-                    tool.net = net(&record.0, &land.0, tool.held, hand);
+                    tool.net = if hand.kind == LandShapeKind::Tunnel {
+                        let water = water.as_deref();
+                        let mut net = tunnel_net(&record.0, &ground.0, water, tool.held, hand);
+                        if let Some(why) = ground.tunnels().and_then(|all| all.left_out(hand)) {
+                            net.tunnel = Some(Err(why));
+                        }
+                        net
+                    } else {
+                        net(&record.0, &land.0, tool.held, hand)
+                    };
                 }
             }
         }
         return;
     };
+    // What cannot be dug is not written, and it is said why.
+    if let Ask::Change(piece, _) = &ask
+        && piece.kind == LandShapeKind::Tunnel
+        && let Err(why) = tunnels::sketch(
+            &ground.0,
+            piece,
+            crate::terrain::sea(&record.0),
+            water.as_deref(),
+        )
+    {
+        if tool.drawing.is_none() {
+            tool.hand = None;
+        }
+        toasts.warn(why.words(), now);
+        return;
+    }
     let before = (!tool.leave).then(|| record.0.clone());
     let written = &mut record.bypass_change_detection().0;
     let called = |piece: &ShapedPiece| {
@@ -483,10 +548,23 @@ fn draw(
             (LandShapeKind::Ramp, 0) => "Click where the ramp begins.",
             (LandShapeKind::River | LandShapeKind::Ramp, 1) => "Click where it goes next.",
             (LandShapeKind::River | LandShapeKind::Ramp, _) => "Go on clicking, or press Done.",
+            (LandShapeKind::Tunnel, 0) => "Click at the foot of a hill, where it goes in.",
+            (LandShapeKind::Tunnel, 1) => {
+                "Click where it comes out on the other side - or on the hill, for a cave."
+            }
+            (LandShapeKind::Tunnel, _) => "Press Done, or click on to lead it round a bend.",
             (_, 0) => "Click on the ground where you want it.",
             (LandShapeKind::Hill, 1) => "Press Done, or click on to make it a long ridge.",
             _ => "Press Done, or click on to make it longer.",
         });
+        if *kind == LandShapeKind::Tunnel
+            && let Some(tunnel) = &tool.net.tunnel
+        {
+            ui.weak(match tunnel {
+                Ok(way) => becomes(way),
+                Err(why) => why.words().to_owned(),
+            });
+        }
         cancel = clicks.buttons(ui, kind.least_points(), "The ground stays as it is.");
     });
     if cancel {
@@ -550,6 +628,12 @@ fn change(
     };
     let low = |at: Vec2| Vec3::new(at.x, height(at), at.y);
     let (middle, across) = handles_at(&shown, pointer.right());
+    let tunnel = piece.kind == LandShapeKind::Tunnel;
+    let way = tunnel
+        .then(|| tunnels::sketch(&ground.0, &shown, None, None).ok())
+        .flatten()
+        .map(|way| way.told);
+    let cave = way.as_ref().filter(|way| way.cave).map(|way| way.end.xz());
     let mut hand = None;
 
     // Its height, on a stalk over its middle.
@@ -600,6 +684,7 @@ fn change(
             dot.on_hover_text(match piece.kind {
                 LandShapeKind::Hill => "Pull it up, or down for a hollow",
                 LandShapeKind::Level => "Pull the whole place up or down",
+                LandShapeKind::Tunnel => "Pull it up for more room overhead",
                 _ => "Pull it down to make it deeper",
             });
         }
@@ -622,11 +707,21 @@ fn change(
             "land_sides",
             inner + shown.sides.0,
             "Slopes",
-            "Pull this to make its slopes long and gentle, or short and steep",
+            if tunnel {
+                "Pull this to make the cave at its end wider or narrower"
+            } else {
+                "Pull this to make its slopes long and gentle, or short and steep"
+            },
         ),
     ] {
         let held = tool.pull == Some(which);
-        let Some(at) = pointer.seen(ctx, low(middle + across * out)) else {
+        // A way through has no sides; a cave has them round its chamber.
+        let centre = match (which, cave) {
+            (Pull::Sides, None) if tunnel && !held => continue,
+            (Pull::Sides, Some(chamber)) => chamber,
+            _ => middle,
+        };
+        let Some(at) = pointer.seen(ctx, low(centre + across * out)) else {
             continue;
         };
         // A narrow middle seen from afar would hide the point under it.
@@ -649,15 +744,28 @@ fn change(
             && held
             && let Some(to) = pointer.ground()
         {
-            let far = shapes::off_line(&line, to);
+            let far = match which {
+                Pull::Sides if tunnel => to.distance(centre),
+                _ => shapes::off_line(&line, to),
+            };
             let mut next = piece.clone();
             match which {
                 Pull::Width => {
-                    next.width = Fp((far * 2.0).clamp(1.0, limits::MAX_LAND_SHAPE_WIDTH).round());
+                    let (least, most) = if tunnel {
+                        limits::TUNNEL_WIDTH
+                    } else {
+                        (1.0, limits::MAX_LAND_SHAPE_WIDTH)
+                    };
+                    next.width = Fp((far * 2.0).round().clamp(least, most));
                 }
                 _ => {
                     let sides = far - next.width.0 / 2.0;
-                    next.sides = Fp(sides.clamp(1.0, limits::MAX_LAND_SHAPE_SIDES).round());
+                    let most = if tunnel {
+                        limits::MAX_TUNNEL_CHAMBER
+                    } else {
+                        limits::MAX_LAND_SHAPE_SIDES
+                    };
+                    next.sides = Fp(sides.clamp(1.0, most).round());
                 }
             }
             hand = Some(next);
@@ -665,6 +773,8 @@ fn change(
         if dot.drag_stopped() && tool.pull.take() == Some(which) {
             let verb = if which == Pull::Width {
                 "width of"
+            } else if tunnel {
+                "size of"
             } else {
                 "slopes of"
             };
@@ -700,6 +810,18 @@ fn change(
 
     on_ground::panel_at_foot(ctx, screen, "land_panel", egui::vec2(420.0, 110.0), |ui| {
         ui.horizontal(|ui| {
+            if tunnel {
+                ui.strong(if cave.is_some() { "Cave" } else { "Tunnel" });
+                let high = shapes::how_high(&shown);
+                ui.label(match &way {
+                    Some(way) => format!(
+                        "{:.0} m long, {:.0} m wide, {high}",
+                        way.long, shown.width.0
+                    ),
+                    None => format!("{:.0} m wide, {high}", shown.width.0),
+                });
+                return;
+            }
             ui.strong(shapes::name(&shown));
             let across = shown.width.0 + 2.0 * shown.sides.0;
             let high = shapes::how_high(&shown);
@@ -710,11 +832,22 @@ fn change(
             "It is out of sight: turn or walk towards it."
         } else if piece.kind == LandShapeKind::Ramp {
             "Pull a dot: yellow moves it, blue widens it."
+        } else if tunnel {
+            "Pull a dot: yellow moves it, green gives it headroom, blue widens it."
         } else {
             "Pull a dot: yellow moves it, green lifts it, blue widens it."
         });
+        if tunnel {
+            if let Some(chosen) = tunnel_choices(ui, &shown, cave.is_some()) {
+                ask = Some(chosen);
+            }
+            if !matches!(shown.made, TunnelMade::Rock | TunnelMade::Timber) {
+                buttons(ui, tool.held, &mut ask);
+                return;
+            }
+        }
         ui.horizontal(|ui| {
-            ui.label("Weathered");
+            ui.label(if tunnel { "Rough" } else { "Weathered" });
             let mut worn = shown.weathered.0 * 100.0;
             let slider = ui
                 .add(
@@ -723,10 +856,12 @@ fn change(
                         .fixed_decimals(0)
                         .suffix(" %"),
                 )
-                .on_hover_text(
+                .on_hover_text(if tunnel {
+                    "How roughly the rock is hewn: smooth on the left, jagged on the right."
+                } else {
                     "How much wind and rain have had of it: smooth as you drew it on the left, \
-                     with gullies and crags on the right.",
-                );
+                     with gullies and crags on the right."
+                });
             let next = ShapedPiece {
                 weathered: Fp(worn / 100.0),
                 ..shown.clone()
@@ -740,6 +875,11 @@ fn change(
                 ask = tool.hand.take().map(|hand| Ask::Change(hand, "weather on"));
             }
         });
+        if tunnel {
+            // It moves no land, so nothing stands on another height.
+            buttons(ui, tool.held, &mut ask);
+            return;
+        }
         let mut take = !tool.leave;
         ui.checkbox(&mut take, "Take along what stands here")
             .on_hover_text(
@@ -747,24 +887,7 @@ fn change(
                  the height they have, and may end up in the hill or in the air.",
             );
         tool.leave = !take;
-        ui.horizontal(|ui| {
-            // Where the Done was that laid it: the second half of a double
-            // click there must not take it away again.
-            if ui
-                .button("Done")
-                .on_hover_text("Esc does the same. It can be changed again later.")
-                .clicked()
-            {
-                ask = Some(Ask::LetGo);
-            }
-            if ui
-                .button("Remove")
-                .on_hover_text("The land is as it was before. Ctrl+Z brings it back.")
-                .clicked()
-            {
-                ask = tool.held.map(Ask::Remove);
-            }
-        });
+        buttons(ui, tool.held, &mut ask);
     });
 
     // The height or the width in words, where the hand is.
@@ -772,6 +895,9 @@ fn change(
         && let Some(foot) = foot
         && let Some(words) = hand.as_ref().map(|hand| match tool.pull {
             Some(Pull::Width) => format!("{:.0} m wide", hand.width.0),
+            Some(Pull::Sides) if tunnel => {
+                format!("a cave {:.0} m wide", hand.width.0 + 2.0 * hand.sides.0)
+            }
             Some(Pull::Sides) => format!("slopes of {:.0} m", hand.sides.0),
             _ => shapes::how_high(hand),
         })
@@ -803,6 +929,142 @@ fn change(
     ask
 }
 
+/// The last line of a held shape's panel.
+fn buttons(ui: &mut egui::Ui, held: Option<usize>, ask: &mut Option<Ask>) {
+    ui.horizontal(|ui| {
+        // Where the Done was that laid it: the second half of a double
+        // click there must not take it away again.
+        if ui
+            .button("Done")
+            .on_hover_text("Esc does the same. It can be changed again later.")
+            .clicked()
+        {
+            *ask = Some(Ask::LetGo);
+        }
+        if ui
+            .button("Remove")
+            .on_hover_text("The land is as it was before. Ctrl+Z brings it back.")
+            .clicked()
+        {
+            *ask = held.map(Ask::Remove);
+        }
+    });
+}
+
+/// What a tunnel is made of, and whether it comes out: what was chosen.
+fn tunnel_choices(ui: &mut egui::Ui, piece: &ShapedPiece, cave: bool) -> Option<Ask> {
+    let mut ask = None;
+    ui.horizontal_wrapped(|ui| {
+        for (made, name, blurb) in MADE {
+            if ui
+                .selectable_label(piece.made == made, name)
+                .on_hover_text(blurb)
+                .clicked()
+                && piece.made != made
+            {
+                let next = ShapedPiece {
+                    made,
+                    ..piece.clone()
+                };
+                ask = Some(Ask::Change(next, "look of"));
+            }
+        }
+    });
+    ui.horizontal(|ui| {
+        for (end, name, blurb) in [
+            (
+                TunnelEnd::Through,
+                "Goes through",
+                "It comes out on the other side",
+            ),
+            (TunnelEnd::Cave, "Cave", "It ends in a hall inside the hill"),
+        ] {
+            if ui
+                .selectable_label(cave == (end == TunnelEnd::Cave), name)
+                .on_hover_text(blurb)
+                .clicked()
+                && piece.end != end
+            {
+                let next = ShapedPiece {
+                    end,
+                    ..piece.clone()
+                };
+                ask = Some(Ask::Change(next, "way of"));
+            }
+        }
+    });
+    ask
+}
+
+/// What a tunnel somebody draws will be.
+fn becomes(way: &Sketched) -> String {
+    let way = &way.told;
+    let long = way.long;
+    if way.cave {
+        format!("It will be a cave, {long:.0} m deep.")
+    } else if way.steep > 0.2 {
+        format!("It will go through, {long:.0} m long, and steep.")
+    } else {
+        format!("It will go through, {long:.0} m long.")
+    }
+}
+
+/// A tunnel seen through its hill: its rings and what runs along them, the
+/// colour of light where it comes out and of the deep where it does not.
+/// `ground` is the land as it stands, which is what it is dug through.
+fn tunnel_net(
+    record: &RoomRecord,
+    ground: &bevy_symbios_ground::HeightMap,
+    water: Option<&crate::water::WaterSurfaces>,
+    index: Option<usize>,
+    piece: &ShapedPiece,
+) -> Net {
+    let mut net = Net {
+        of: Some((index, piece.clone())),
+        ..default()
+    };
+    let sketched = tunnels::sketch(ground, piece, crate::terrain::sea(record), water);
+    let height = |at: Vec2| crate::terrain::ground_height(ground, at.x, at.y) + 0.15;
+    match &sketched {
+        Ok(way) => {
+            let colour = if way.told.cave {
+                Color::srgba(0.45, 0.78, 1.0, 0.9)
+            } else {
+                Color::srgba(1.0, 0.85, 0.3, 0.9)
+            };
+            let faint = colour.with_alpha(0.45);
+            let every = way.rings.len().div_ceil(60).max(1);
+            let last = way.rings.len().saturating_sub(1);
+            for (n, ring) in way.rings.iter().enumerate() {
+                if n % every == 0 || n == last {
+                    let colour = if n == 0 || n == last { colour } else { faint };
+                    let round = ring.iter().chain(ring.first());
+                    net.lines.push(round.map(|at| (*at, colour)).collect());
+                }
+            }
+            // Its two feet and its crown, all the way.
+            let places = way.rings.first().map_or(0, Vec::len);
+            for k in [0, places / 2, places.saturating_sub(1)] {
+                let along = way.rings.iter().filter_map(|ring| ring.get(k));
+                net.lines.push(along.map(|at| (*at, colour)).collect());
+            }
+        }
+        // None: only where it was drawn, on the land.
+        Err(_) => {
+            let red = Color::srgba(1.0, 0.45, 0.35, 0.9);
+            let line = piece.line();
+            let line = line.iter().map(|p| Vec2::from(*p));
+            net.lines.push(
+                line.map(|at| (Vec3::new(at.x, height(at), at.y), red))
+                    .collect(),
+            );
+        }
+    }
+    net.lines.retain(|line| line.len() > 1);
+    net.tunnel = Some(sketched);
+    net
+}
+
 const GREEN: egui::Color32 = egui::Color32::from_rgb(120, 225, 130);
 const BLUE: egui::Color32 = egui::Color32::from_rgb(110, 180, 255);
 
@@ -813,6 +1075,9 @@ fn lifted(kind: LandShapeKind, was: f32, by: f32) -> f32 {
     let to = match kind {
         LandShapeKind::River | LandShapeKind::Bay | LandShapeKind::Crater => {
             (was.abs() - by).clamp(0.5, most)
+        }
+        LandShapeKind::Tunnel => {
+            (was + by).clamp(limits::TUNNEL_HEADROOM.0, limits::TUNNEL_HEADROOM.1)
         }
         _ => (was + by).clamp(-most, most),
     };
@@ -845,7 +1110,7 @@ fn net(
         None => terrain.shapes.push(piece.clone().into()),
     }
     // The curve it runs along, no finer than a net shows.
-    let mut line = piece.engine().line();
+    let mut line = piece.line();
     let every = line.len().div_ceil(64).max(1);
     if every > 1 {
         let last = line.last().copied();
@@ -1086,5 +1351,40 @@ mod tests {
         let long = (0..64).map(|n| [n as f32 * 40.0 - 1_200.0, (n % 2) as f32 * 90.0]);
         let ridge = ShapedPiece::new(LandShapeKind::Hill, long);
         assert!(net(&record, &land, None, &ridge).lines.len() < 20_000);
+    }
+
+    /// A tunnel is seen through its hill, from the one mouth to the other;
+    /// where there is no hill it is a red line on the land, with the reason.
+    #[test]
+    fn the_net_of_a_tunnel_runs_from_mouth_to_mouth() {
+        let record = crate::worlds::build_room_for_did("did:plc:net");
+        let mut land = bevy_symbios_ground::HeightMap::new(129, 129, 2.0);
+        for z in 0..129 {
+            for x in 0..129 {
+                let across = (x as f32 * 2.0 - 128.0) / 24.0;
+                land.set(x, z, 200.0 + 30.0 * (-across * across).exp());
+            }
+        }
+        let way = ShapedPiece::new(LandShapeKind::Tunnel, [[-52.0, 0.0], [52.0, 0.0]]);
+        let drawn = tunnel_net(&record, &land, None, None, &way);
+        let told = &drawn
+            .tunnel
+            .as_ref()
+            .expect("a tunnel")
+            .as_ref()
+            .expect("dug")
+            .told;
+        assert_eq!(told.mouths.len(), 2);
+        let knots = || drawn.lines.iter().flatten().map(|(at, _)| *at);
+        for mouth in &told.mouths {
+            assert!(knots().any(|at| at.distance(*mouth) < 4.0), "{mouth}");
+        }
+        assert!(knots().all(|at| at.y < 212.0), "inside the hill, not on it");
+        assert!(drawn.lines.len() < 200, "{}", drawn.lines.len());
+
+        let flat = ShapedPiece::new(LandShapeKind::Tunnel, [[90.0, -50.0], [90.0, 50.0]]);
+        let drawn = tunnel_net(&record, &land, None, None, &flat);
+        assert!(matches!(drawn.tunnel, Some(Err(tunnels::Why::NoHill))));
+        assert_eq!(drawn.lines.len(), 1);
     }
 }

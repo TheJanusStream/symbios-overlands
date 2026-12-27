@@ -538,7 +538,7 @@ pub enum ShapeRequest {
     },
 }
 
-/// A shape's numbers, each as it is or left alone.
+/// A shape's numbers, and a tunnel's two words, each as it is or left alone.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ShapeNumbers {
@@ -548,6 +548,9 @@ pub struct ShapeNumbers {
     /// `0..1`.
     pub weathered: Option<f32>,
     pub seed: Option<u32>,
+    /// What a tunnel is made of (#2122), and whether it comes out: words.
+    pub made: Option<String>,
+    pub end: Option<String>,
 }
 
 /// A request that offers a gift, or answers one (#1423).

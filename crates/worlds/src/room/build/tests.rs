@@ -375,7 +375,8 @@ fn a_scaled_member_is_drawn_by_its_generator_and_placed_at_unit_scale() {
         clearance: clearance * scale,
     };
     let wire = |m: &SettlementMember| {
-        let tree = build_member_generator(m, "did:test:1454", 0.5, 0.0).expect("its generator");
+        let tree =
+            build_member_generator(m, "did:test:1454", (0.5, 0.0), 0.5).expect("its generator");
         let placement = place::member_placement("landmark".into(), m, tree.draws_a_grammar());
         (tree, placement)
     };
@@ -1243,7 +1244,7 @@ fn every_entry_a_world_places_publishes_within_the_budget() {
                         entry.ruin_max_lean(),
                     );
                     if EscalationTier::from_unit(escalation) == EscalationTier::Calm {
-                        crate::room::life::light_the_hearths(&mut built, seed);
+                        crate::room::life::light_the_hearths(&mut built, seed, 0.5);
                     }
                     let bytes =
                         serialized_record_bytes(&built).expect("an entry serialises") + WRAPPER;
@@ -1509,6 +1510,8 @@ fn any_recipe_makes_a_world() {
         recipe.sliders.settled = end(0);
         recipe.sliders.dramatic = end(1);
         recipe.sliders.ancient = end(2);
+        recipe.sliders.strange = end(3);
+        recipe.sliders.lively = end(4);
         recipe
     };
     let faults: Vec<String> = std::thread::scope(|scope| {
@@ -1543,4 +1546,126 @@ fn any_recipe_makes_a_world() {
         faults.len(),
         faults.join("\n")
     );
+}
+
+/// A world remembers what it was made from and knows none of its things for
+/// its owner's: as it is made, as peers hold it and with new sounds; and a
+/// thing set down since is.
+#[test]
+fn a_world_remembers_its_recipe() {
+    let did = "did:plc:rememberingworld22222222";
+    for seed in [3, 151, 164] {
+        let made_from = Blueprint::for_seed(seed);
+        let mut world = build_room(seed, did);
+        for step in ["made", "as peers hold it", "with new sounds"] {
+            let grown = world.grown.clone().expect("it is a rolled world");
+            assert_eq!(grown.blueprint(), Some(made_from), "seed {seed} {step}");
+            assert!(
+                grown.added(&world.placements).is_empty(),
+                "seed {seed} {step}"
+            );
+            assert!(grown.more_copies(&world.placements).is_empty());
+            match step {
+                "made" => world = world.as_peers_hold().expect("it writes"),
+                _ => crate::room::heard::renew(&mut world, seed, did),
+            }
+        }
+        let mut copy = world.placements[2].clone();
+        if let Placement::Absolute { transform, .. } | Placement::Instances { transform, .. } =
+            &mut copy
+        {
+            transform.translation.0[0] += 9.0;
+        }
+        world.placements.push(copy);
+        let grown = world.grown.as_ref().expect("still");
+        assert_eq!(grown.added(&world.placements).len(), 1, "seed {seed}");
+    }
+}
+
+/// A recipe the seed does not draw is what the world remembers.
+#[test]
+fn a_world_of_a_recipe_remembers_that_recipe() {
+    let recipe = Recipe::read("151:land=tables,place=camp,settled=0.25").expect("a recipe");
+    let world = build_room_of(recipe, "did:plc:rememberingworld22222222").0;
+    let grown = world.grown.expect("it is a rolled world");
+    assert_eq!(grown.blueprint(), Some(Blueprint::Own(recipe)));
+}
+
+/// A strange world (#2118) has what its slider promises: a quarter built by
+/// another people where its place has houses for one, one small thing as tall
+/// as a house, and all of it in a record that can still be saved.
+#[test]
+fn a_strange_world_is_strange() {
+    let (mut quarters, mut giants, mut worlds) = (0, 0, 0);
+    for seed in 0u64..48 {
+        let mut recipe = Recipe::for_seed(91_000 + seed);
+        recipe.sliders.strange = 1.0;
+        let strange = crate::room::strange::Strangeness::of(&recipe);
+        let (record, plan) = build_room_of(recipe, "did:plc:strange");
+        worlds += 1;
+        let named = |end: &str| record.generators.keys().any(|name| name.ends_with(end));
+        quarters += usize::from(named("_guests"));
+        let landmark = plan.primary_landmark().expect("a landmark");
+        let entry = crate::catalogue::by_slug(landmark.slug).expect("in the Catalogue");
+        assert!(strange.led_by_guests, "{recipe:?}");
+        let mut own = recipe;
+        own.sliders.strange = 0.0;
+        let at_home = crate::room::town::style::Style::drawn(&own);
+        assert!(
+            entry.slug() != at_home.landmark.entry.slug() || strange.guests.is_none(),
+            "{recipe:?} is led by its own {}",
+            entry.slug()
+        );
+        let times = record
+            .generators
+            .get("signature_feature")
+            .map_or(0.0, |it| it.transform.scale.0[1]);
+        giants += usize::from(times > 2.0);
+        let bytes = serde_json::to_vec(&record).expect("a record").len();
+        assert!(bytes < 900_000, "{recipe:?} weighs {bytes}");
+    }
+    println!("{worlds} worlds, {quarters} quarters, {giants} giants");
+    assert!(quarters * 2 > worlds, "{quarters} quarters of {worlds}");
+    assert!(giants * 10 > worlds * 7, "{giants} giants of {worlds}");
+}
+
+/// A lively world (#2118) has more standing about than the same one quiet, and
+/// more in it that sounds.
+#[test]
+fn a_lively_world_has_more_about_and_sounds_more() {
+    use crate::pds::SovereignAudioConfig;
+    let of = |seed: u64, lively: f32| {
+        let mut recipe = Recipe::for_seed(seed);
+        recipe.sliders.lively = lively;
+        let record = build_room_of(recipe, "did:plc:lively").0;
+        fn heard(tree: &crate::pds::Generator) -> usize {
+            let own = usize::from(!matches!(tree.audio, SovereignAudioConfig::None));
+            own + tree.children.iter().map(heard).sum::<usize>()
+        }
+        let sounds: usize = record.generators.values().map(heard).sum();
+        let copies: usize = record
+            .placements
+            .iter()
+            .filter(|placement| {
+                placement
+                    .generator_ref()
+                    .is_some_and(|name| name.starts_with("settlement_prop"))
+            })
+            .map(|placement| match placement {
+                Placement::Instances { copies, .. } => copies.len(),
+                _ => 1,
+            })
+            .sum();
+        (copies as i32, sounds as i32)
+    };
+    let mut more = [0; 2];
+    let worlds = 24;
+    for seed in 0..worlds {
+        let (quiet, lively) = (of(52_000 + seed, 0.0), of(52_000 + seed, 1.0));
+        more[0] += lively.0 - quiet.0;
+        more[1] += lively.1 - quiet.1;
+    }
+    println!("in {worlds} worlds: things, sounds {more:?}");
+    assert!(more[0] > 5 * worlds as i32, "{more:?}");
+    assert!(more[1] > 5, "{more:?}");
 }

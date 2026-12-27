@@ -141,10 +141,16 @@ impl Sensing<'_, '_> {
             .with_excluded_entities(std::iter::once(body).chain(self.sensors.iter()))
     }
 
+    /// The ground under a place as the body meets it: in a tunnel (#2122) its
+    /// floor, for a body that is in one, and the land for every other - a
+    /// flight at a tunnel's height has the hill before it.
     fn ground_at(&self, xz: Vec2) -> Option<f32> {
-        self.heightmap
-            .as_ref()
-            .map(|heightmap| heightmap.world_height_at(xz.x, xz.y))
+        let heightmap = self.heightmap.as_ref()?;
+        let body = self.body.single().ok().map(|(_, position, ..)| position.0);
+        Some(match body.filter(|&at| heightmap.in_tunnel(at).is_some()) {
+            Some(at) => heightmap.floor_for(at, xz.x, xz.y),
+            None => heightmap.world_height_at(xz.x, xz.y),
+        })
     }
 
     /// The level of the water at `at`, where it is in some: the sea's and a

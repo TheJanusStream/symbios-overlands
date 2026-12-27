@@ -220,6 +220,24 @@ pub struct RoadGeometry {
     indices: Vec<u32>,
 }
 
+impl RoadParts {
+    /// Leave out every piece of street with a corner or its middle where
+    /// `gone` says, in the plan its vertices are in.
+    pub(crate) fn leave_out(&mut self, gone: impl Fn(Vec2) -> bool) {
+        for geo in [&mut self.deck, &mut self.structure, &mut self.neon] {
+            let place = |n: u32| {
+                let [x, _, z] = geo.vertices[n as usize];
+                Vec2::new(x, z)
+            };
+            let left = geo.indices.as_chunks::<3>().0.iter().filter(|face| {
+                let [a, b, c] = face.map(place);
+                ![a, b, c, (a + b + c) / 3.0].into_iter().any(&gone)
+            });
+            geo.indices = left.flatten().copied().collect();
+        }
+    }
+}
+
 impl RoadGeometry {
     /// True when no faces were emitted - the caller skips spawning a mesh.
     /// Counted in triangles: a surface can hold vertices whose every
@@ -1007,6 +1025,26 @@ pub fn to_bevy_mesh(geo: &RoadGeometry) -> Mesh {
 mod tests {
     use super::*;
     use crate::urban::test_support::*;
+
+    /// Where a tunnel opens the ground no street hangs over it (#2122), and
+    /// the rest of the street stays.
+    #[test]
+    fn a_street_is_left_out_where_the_ground_is_open() {
+        let build = || {
+            build_road_geometry(&sloped_heightmap(), &cfg(7), &RoomWater::default())
+                .expect("a network")
+        };
+        let (whole, mut parts) = (build(), build());
+        parts.leave_out(|_| false);
+        assert_eq!(parts.deck.indices, whole.deck.indices);
+        let [x, _, z] = whole.deck.vertices[whole.deck.indices[0] as usize];
+        let hole = |at: Vec2| at.distance(Vec2::new(x, z)) < 4.0;
+        parts.leave_out(hole);
+        assert!(!parts.deck.is_empty() && parts.deck.indices.len() < whole.deck.indices.len());
+        let corners = parts.deck.indices.iter();
+        let mut corners = corners.map(|n| parts.deck.vertices[*n as usize]);
+        assert!(corners.all(|[x, _, z]| !hole(Vec2::new(x, z))));
+    }
 
     #[test]
     fn default_config_actually_produces_a_network() {

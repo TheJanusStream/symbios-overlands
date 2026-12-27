@@ -1333,6 +1333,7 @@ pub(crate) mod tests {
             default_landing: None,
             geo_source: Some(GeoSource::berlin(museum_square())),
             identity: None,
+            grown: None,
             opaque_refs: Default::default(),
             saved: Default::default(),
         }

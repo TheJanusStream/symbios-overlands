@@ -223,11 +223,12 @@ impl FarWorld {
         suns.iter(&self.world).next().map(|sun| *sun.back())
     }
 
-    /// Whether `point` is in the air there, and not in the ground.
+    /// Whether `point` is in the air there, and not in the ground: a tunnel's
+    /// inside is air too.
     pub(super) fn is_over_ground(&self, point: Vec3) -> bool {
         self.world
             .get_resource::<crate::terrain::FinishedHeightMap>()
-            .is_none_or(|ground| ground.world_height_at(point.x, point.z) < point.y)
+            .is_none_or(|ground| ground.floor_at(point) < point.y)
     }
 
     /// What of the air lies on the eye there.

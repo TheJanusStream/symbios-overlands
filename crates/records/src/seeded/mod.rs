@@ -16,6 +16,7 @@
 
 pub mod avatar;
 pub mod band;
+pub mod blueprint;
 pub mod hash;
 pub mod names;
 pub mod oklch;
@@ -78,6 +79,7 @@ pub use avatar::{
 // named set (`mood::NEON`), and the boat builders reach them from outside
 // this module.
 pub use avatar::mood;
+pub use blueprint::{Blueprint, Quarter};
 pub use hash::{fnv1a_64, fnv1a_64_continue};
 pub use recipe::{Aspect, LandKind, PlaceKind, Recipe, Sliders};
 pub use scene::{

@@ -15,6 +15,8 @@ pub struct Words {
     pub land: String,
     /// "Late in the day, with rain now and then".
     pub sky: String,
+    /// "With a pirate quarter and violet leaves", of a strange one.
+    pub strange: Option<String>,
 }
 
 /// `outline` in words.
@@ -24,11 +26,12 @@ pub fn words(outline: &Outline) -> Words {
         place: place(recipe.place, recipe.theme),
         land: format!("{}, {}", on(recipe.land), growing(recipe.biome)),
         sky: format!("{}, {}", at(outline.hour.mood), under(outline)),
+        strange: outline.style.strange.words(&outline.town),
     }
 }
 
 /// A theme as it stands before a noun, with its article: "a medieval".
-fn of(theme: ThemeArchetype) -> &'static str {
+pub(super) fn of(theme: ThemeArchetype) -> &'static str {
     use ThemeArchetype as T;
     match theme {
         T::ModernCity => "a modern",

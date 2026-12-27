@@ -58,6 +58,7 @@ pub fn record(generators: Vec<(&str, Generator)>, placements: Vec<Placement>) ->
         default_landing: None,
         geo_source: None,
         identity: None,
+        grown: None,
         opaque_refs: Default::default(),
         saved: Default::default(),
     }

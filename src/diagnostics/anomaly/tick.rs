@@ -187,7 +187,7 @@ fn diagnostic_tick(
     // Terrain height under the player, for the fell-through-terrain rule -
     // the same sample `respawn_if_fallen` reads (#672).
     let ground_y = match (player_pos, hm_res.as_ref()) {
-        (Some(p), Some(hm_res)) => Some(hm_res.world_height_at(p.x, p.z)),
+        (Some(p), Some(hm_res)) => Some(hm_res.floor_at(p)),
         _ => None,
     };
     // Bound cost: this is a 1 Hz scan of physics-body transforms only.

@@ -176,7 +176,7 @@ impl Solid<'_, '_> {
                 Some(stands) => height(at, stands),
                 // Nothing under it: over a drop, or under the ground.
                 None => self.ground.as_deref().map_or(at.y, |ground| {
-                    at.y.max(ground.world_height_at(at.x, at.z) + body.reach.feet)
+                    at.y.max(ground.floor_at(at) + body.reach.feet)
                 }),
             };
             let at = Vec3::new(at.x, y, at.z);

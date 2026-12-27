@@ -218,9 +218,19 @@ pub struct BodyCells {
     /// Where its level is the water's ([`RoomWater::level_at`]): its cells,
     /// and the bank reached from them standing under [`REACH_M`] over it.
     pub reach: CellMask,
+    /// The tunnels that run under it (#2122), which are dry: said by
+    /// [`keep_tunnels_dry`] once both are there.
+    pub(crate) tunnels: Option<Arc<crate::terrain::tunnels::Tunnels>>,
 }
 
 impl BodyCells {
+    /// Whether `p` is dry though the water lies over it: in a tunnel.
+    pub(crate) fn dry(&self, p: Vec3) -> bool {
+        self.tunnels
+            .as_ref()
+            .is_some_and(|tunnels| tunnels.holds(p))
+    }
+
     /// Whether world `(x, z)` lies in one of its cells.
     pub fn holds(&self, x: f32, z: f32) -> bool {
         self.grid
@@ -525,6 +535,30 @@ pub fn body_round_on(
         grid,
         mask: CellMask::of(water.iter().chain(&ring).map(cell)),
         reach: CellMask::of(water.iter().chain(&ring).chain(&bank).map(cell)),
+        tunnels: None,
+    }
+}
+
+/// Tell every lake what tunnels run under it (#2122), when the ground or the
+/// water has changed: nobody swims in a tunnel because a lake lies over it.
+pub(crate) fn keep_tunnels_dry(
+    ground: Res<crate::terrain::FinishedHeightMap>,
+    mut water: ResMut<super::WaterSurfaces>,
+) {
+    if !ground.is_changed() && !water.is_changed() {
+        return;
+    }
+    let tunnels = ground.tunnels_to_keep();
+    let told = |cells: &BodyCells| match (&cells.tunnels, &tunnels) {
+        (Some(has), Some(wants)) => Arc::ptr_eq(has, wants),
+        (has, wants) => has.is_none() && wants.is_none(),
+    };
+    let lakes = water.planes.iter().filter_map(|plane| plane.cells.as_ref());
+    if lakes.clone().all(|cells| told(cells)) {
+        return;
+    }
+    for cells in water.planes.iter_mut().filter_map(|p| p.cells.as_mut()) {
+        Arc::make_mut(cells).tunnels.clone_from(&tunnels);
     }
 }
 
@@ -815,6 +849,7 @@ mod tests {
             default_landing: None,
             geo_source: None,
             identity: None,
+            grown: None,
             opaque_refs: Default::default(),
             saved: Default::default(),
         }

@@ -178,8 +178,8 @@ pub fn recovery_pose(
             (x, z, None, None)
         }
     };
-    let ground_y = heightmap.world_height_at(ox, oz);
-    let tilt = Quat::from_rotation_arc(Vec3::Y, heightmap.normal_at(ox, oz));
+    let (ground_y, normal) = heightmap.stands_at(ox, explicit_y, oz);
+    let tilt = Quat::from_rotation_arc(Vec3::Y, normal);
     let yaw = yaw_deg
         .map(|deg| Quat::from_rotation_y(deg.to_radians()))
         .unwrap_or(Quat::IDENTITY);
@@ -422,7 +422,7 @@ pub fn deck_under(
 ) -> Option<f32> {
     let inside = heightmap.walkable_half_extent();
     let (x, z) = (at.x.clamp(-inside, inside), at.z.clamp(-inside, inside));
-    let ground = heightmap.world_height_at(x, z);
+    let ground = heightmap.floor_at(Vec3::new(x, at.y, z));
     // Not over the ground (or not a number): nothing to stand on but it.
     if at.y.partial_cmp(&ground) != Some(std::cmp::Ordering::Greater) {
         return None;
@@ -449,11 +449,15 @@ pub fn go_to_facing_pose(
 ) -> RecoveryPose {
     let inside = heightmap.walkable_half_extent();
     let (x, z) = (at.x.clamp(-inside, inside), at.z.clamp(-inside, inside));
-    let ground = heightmap.world_height_at(x, z);
+    let tunnel = heightmap.in_tunnel(Vec3::new(x, at.y, z));
+    let ground = tunnel.map_or_else(|| heightmap.world_height_at(x, z), |inside| inside.floor);
     let facing = Vec3::new(facing.x, 0.0, facing.z).normalize_or(Vec3::NEG_Z);
     let yaw = Transform::IDENTITY.looking_to(facing, Vec3::Y).rotation;
     let (floor, rot) = if let Some(deck) = deck.filter(|deck| *deck > ground) {
         (deck, yaw)
+    } else if tunnel.is_some() {
+        // The hill over a tunnel leans, its floor does not.
+        (ground, yaw)
     } else {
         let tilt = Quat::from_rotation_arc(Vec3::Y, heightmap.normal_at(x, z));
         (ground, tilt * yaw)
@@ -540,7 +544,7 @@ pub(super) fn apply_player_move(
             let inside = hm_res.walkable_half_extent();
             at.x = at.x.clamp(-inside, inside);
             at.z = at.z.clamp(-inside, inside);
-            at.y = hm_res.world_height_at(at.x, at.z) + clearance;
+            at.y = hm_res.floor_at(at) + clearance;
             (at, "Moved to your selection.")
         }
         PlayerMove::GoToFacing { at, facing, deck } => {
@@ -743,7 +747,9 @@ pub(super) fn respawn_if_fallen(
     // The walkable world's edge, and the ground under the body.
     let half = hm_res.walkable_half_extent();
     let local_ground = if finite {
-        hm_res.world_height_at(pos.x, pos.z)
+        // In a tunnel its floor (#2122): under the hill is not under the
+        // ground there.
+        hm_res.floor_at(pos.0)
     } else {
         // No meaningful sample under a non-finite body; log-only value.
         0.0

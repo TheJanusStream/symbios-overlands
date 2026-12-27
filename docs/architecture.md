@@ -742,9 +742,13 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
 - [`crates/records/src/seeded/`](../crates/records/src/seeded/) - the words and dice every seeded thing is
   chosen with: the hash and its stream of numbers, a world's
   [`Recipe`](../crates/records/src/seeded/recipe.rs) (its land, place, climate, theme and
-  sliders, any of which a re-roll can hold) and the character the derivers read
-  off it, an avatar's, the colour arithmetic, the names
-  of the pieces a seeded world is known by, and which part of the record a world
+  sliders, any of which a re-roll can hold), its
+  [`Blueprint`](../crates/records/src/seeded/blueprint.rs) (a recipe, or a square of real Berlin) and the
+  character the derivers read off it. A rolled world's record keeps the
+  blueprint and a mark of each thing the roll set down
+  ([`grown.rs`](../crates/records/src/pds/grown.rs)), so another roll can tell
+  what its owner added. Beside them stand an avatar's character, the colour
+  arithmetic, the names of the pieces a seeded world is known by, and which part of the record a world
   was built from.
 - [`crates/records/src/mesher/`](../crates/records/src/mesher/) - the shapes of the primitives as meshes, with
   their tangents and contact shells. [`crates/records/src/measure.rs`](../crates/records/src/measure.rs) says
@@ -1103,7 +1107,10 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   place ([`town/`](../crates/worlds/src/room/town/), a file a kind: streets, squares, lots
   and the arrival, which know no theme; `style.rs` answers with the theme's
   houses, landmark and paving, and `dress.rs` turns the plan into buildings and
-  instance sets of houses - #2117), a realistic-first palette (with a bounded exotic lean reserved for
+  instance sets of houses - #2117), what is strange about it
+  ([`strange.rs`](../crates/worlds/src/room/strange.rs), #2118: colours, then a small
+  thing grown tall, then a quarter another people built, then their landmark, each coming in
+  at a point of the slider the seed draws), a realistic-first palette (with a bounded exotic lean reserved for
   the fantastical themes), biome textures, the biome's grass (#1703, its
   ground-cover cards tinted to match), atmosphere, tree / rock /
   ground-cover / particle scatters, a signature feature, fields and woods on the
@@ -1183,7 +1190,7 @@ the game asks, stands behind that crate's feature `test-kit`, which only `[dev-d
   remembers its line ([`pds/line.rs`](../crates/records/src/pds/line.rs)), with dots to move
   its points by; the agent client's `lay` goes through the same functions.
   [`shaping/`](../src/editor_gizmo/shaping/) shapes the ground - a hill, a
-  level place, a river, a ramp, a bay - with the same clicks and dots
+  level place, a river, a ramp, a bay, a tunnel - with the same clicks and dots
   ([`on_ground.rs`](../src/editor_gizmo/on_ground.rs), a finger's too), shown
   as a net over the scene until the hand lets go; the agent client's `shape`
   goes through the same functions.

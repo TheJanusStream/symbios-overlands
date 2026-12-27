@@ -33,8 +33,106 @@ pub(super) struct BuiltGround {
     width: u32,
     height: u32,
     digest: u64,
-    mesh: GroundMesh,
-    collider: Collider,
+    parts: GroundParts,
+}
+
+/// What of a ground is spawned: its mesh and its collider, and those of the
+/// tunnels dug through it.
+pub(super) struct GroundParts {
+    pub mesh: GroundMesh,
+    pub collider: Collider,
+    pub tunnels: TunnelParts,
+}
+
+/// The insides of the tunnels (#2122): what is seen of them, and what bears.
+#[derive(Default)]
+pub(super) struct TunnelParts {
+    seen: Vec<(GroundMesh, super::tunnels::Look)>,
+    solid: Vec<(Collider, bool)>,
+}
+
+impl From<super::tunnels::Dug> for TunnelParts {
+    fn from(dug: super::tunnels::Dug) -> Self {
+        Self {
+            seen: dug
+                .parts
+                .into_iter()
+                .map(|part| (GroundMesh::Loose(Box::new(part.mesh)), part.look))
+                .collect(),
+            solid: dug.colliders,
+        }
+    }
+}
+
+/// On everything a tunnel is made of, a child of the ground it runs through:
+/// it goes when the ground is shaped anew, and the new ones come with that.
+#[derive(Component)]
+pub(crate) struct TunnelPart {
+    /// Whether it is the ground itself, and not something that stands on it:
+    /// what grows on the ground asks.
+    pub ground: bool,
+}
+
+/// What a tunnel's parts are dressed in.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct TunnelDress<'w> {
+    ground: Option<Res<'w, SplatMaterialHandle>>,
+    images: ResMut<'w, Assets<Image>>,
+    built: ResMut<'w, Assets<crate::weathered::WeatheredMaterial>>,
+}
+
+impl TunnelDress<'_> {
+    /// Hang the tunnels' parts under the ground `root`, whose material the
+    /// rock of them wears too.
+    pub(super) fn spawn(
+        &mut self,
+        commands: &mut Commands,
+        meshes: &mut Assets<Mesh>,
+        root: Entity,
+        parts: TunnelParts,
+    ) {
+        let Some(ground) = self.ground.as_ref().map(|ground| ground.0.clone()) else {
+            return;
+        };
+        self.spawn_in(commands, meshes, root, parts, ground);
+    }
+
+    fn spawn_in(
+        &mut self,
+        commands: &mut Commands,
+        meshes: &mut Assets<Mesh>,
+        root: Entity,
+        parts: TunnelParts,
+        ground: Handle<SplatTerrainMaterial>,
+    ) {
+        for (mesh, look) in parts.seen {
+            let mesh = Mesh3d(mesh.into_handle(meshes));
+            let mut part = commands.spawn((
+                mesh,
+                Transform::IDENTITY,
+                TunnelPart { ground: false },
+                ChildOf(root),
+            ));
+            match look {
+                super::tunnels::Look::Land => part.insert(MeshMaterial3d(ground.clone())),
+                super::tunnels::Look::Built(made) => {
+                    let gradient = self.images.add(super::tunnels::daylight_image());
+                    let surface = super::tunnels::surface(made, gradient);
+                    part.insert(MeshMaterial3d(
+                        self.built.add(crate::weathered::weathered(surface, false)),
+                    ))
+                }
+            };
+        }
+        for (collider, ground) in parts.solid {
+            commands.spawn((
+                collider,
+                Transform::IDENTITY,
+                TunnelPart { ground },
+                ChildOf(root),
+            ));
+        }
+    }
 }
 
 /// The ground's mesh: in hand, or among the app's own already, where the
@@ -59,11 +157,26 @@ impl BuiltGround {
     /// The same ground once more, for a world that only shows it (#2102). The
     /// two share the mesh and the collider's shape; the heights are a copy.
     pub(super) fn shared(&mut self, meshes: &mut Assets<Mesh>) -> Self {
-        let mesh = match std::mem::replace(&mut self.mesh, GroundMesh::Kept(Handle::default())) {
-            GroundMesh::Loose(mesh) => meshes.add(*mesh),
-            GroundMesh::Kept(mesh) => mesh,
+        let mut twice = |mesh: &mut GroundMesh| {
+            let kept = std::mem::replace(mesh, GroundMesh::Kept(Handle::default()));
+            let kept = kept.into_handle(meshes);
+            *mesh = GroundMesh::Kept(kept.clone());
+            GroundMesh::Kept(kept)
         };
-        self.mesh = GroundMesh::Kept(mesh.clone());
+        let parts = GroundParts {
+            mesh: twice(&mut self.parts.mesh),
+            collider: self.parts.collider.clone(),
+            tunnels: TunnelParts {
+                seen: self
+                    .parts
+                    .tunnels
+                    .seen
+                    .iter_mut()
+                    .map(|(mesh, look)| (twice(mesh), *look))
+                    .collect(),
+                solid: self.parts.tunnels.solid.clone(),
+            },
+        };
         let copy =
             |ground: &FinishedHeightMap| FinishedHeightMap(ground.0.clone(), ground.1.clone());
         Self {
@@ -76,8 +189,7 @@ impl BuiltGround {
             width: self.width,
             height: self.height,
             digest: self.digest,
-            mesh: GroundMesh::Kept(mesh),
-            collider: self.collider.clone(),
+            parts,
         }
     }
 
@@ -90,7 +202,7 @@ impl BuiltGround {
             world.insert_resource(generated);
         }
         world.insert_resource(super::HeightMapSource(source));
-        world.insert_resource(PrebuiltGround(Some((self.mesh, self.collider))));
+        world.insert_resource(PrebuiltGround(Some(self.parts)));
     }
 }
 
@@ -120,7 +232,7 @@ pub(super) async fn build_ground(
     };
     let land = heightmap_from_data(data);
     let Some(shaping) = shaping else {
-        return Some(finish_ground(land, ground.take(), None, false, &mut pace).await);
+        return Some(finish_ground(land, ground.take(), None, None, false, &mut pace).await);
     };
     let shaped = shaping.laid_on(&land).await;
     // Berlin's streets come meshed on Berlin's ground: they are lifted with
@@ -128,8 +240,10 @@ pub(super) async fn build_ground(
     if let Some(streets) = ground.as_ref().and_then(|ground| ground.streets()) {
         streets.lift(|x, z| shaped.get_height_at(x, z) - land.get_height_at(x, z));
     }
-    let under = super::reshape::GeneratedLand(FinishedHeightMap(land, ground.clone()));
-    Some(finish_ground(shaped, ground, Some(under), false, &mut pace).await)
+    let under = shaping.moves_the_land().then(|| {
+        super::reshape::GeneratedLand(FinishedHeightMap(land, ground.clone().map(Into::into)))
+    });
+    Some(finish_ground(shaped, ground, under, Some(&shaping), false, &mut pace).await)
 }
 
 /// Build the ground that takes the standing one's place when only its shapes
@@ -139,11 +253,14 @@ pub(super) async fn build_reshaped(
     shaping: Option<super::reshape::Shaping>,
 ) -> Option<BuiltGround> {
     let Some(shaping) = shaping else {
-        return Some(finish_ground(land, None, None, true, &mut Pace::at_once()).await);
+        return Some(finish_ground(land, None, None, None, true, &mut Pace::at_once()).await);
     };
     let shaped = shaping.laid_on(&land).await;
-    let under = super::reshape::GeneratedLand(FinishedHeightMap(land, None));
-    Some(finish_ground(shaped, None, Some(under), true, &mut Pace::at_once()).await)
+    let under = shaping
+        .moves_the_land()
+        .then(|| super::reshape::GeneratedLand(FinishedHeightMap(land, None)));
+    let pace = &mut Pace::at_once();
+    Some(finish_ground(shaped, None, under, Some(&shaping), true, pace).await)
 }
 
 /// The mesh and the collider of `hm`, and what lands with them.
@@ -151,28 +268,42 @@ async fn finish_ground(
     hm: HeightMap,
     ground: Option<super::geo::GeoGround>,
     generated: Option<super::reshape::GeneratedLand>,
+    shaping: Option<&super::reshape::Shaping>,
     in_place: bool,
     pace: &mut Pace,
 ) -> BuiltGround {
     let (width, height) = (hm.width() as u32, hm.height() as u32);
     let digest = crate::world_digest::heightmap_digest(width, height, hm.data());
     pace.rest().await;
-    let mesh = terrain_mesh_at(&hm, (hm.width() - 1) as f32 * hm.scale(), pace).await;
+    let mut mesh = terrain_mesh_at(&hm, (hm.width() - 1) as f32 * hm.scale(), pace).await;
     pace.rest().await;
     // Built with parry's internal-edge fix since bevy_symbios_ground 0.6: on
     // the plain heightfield a box meeting the ground at speed took the edge
     // between two cells for a wall and lost most of its speed in one step
     // (#1538).
-    let collider = build_heightfield_collider(&hm);
+    let mut collider = build_heightfield_collider(&hm);
+    // Somebody dug through it (#2122): the hole is cut out of both, and what
+    // is inside comes with them.
+    let mut plan = None;
+    let mut tunnels = TunnelParts::default();
+    if let Some(dug) = shaping.and_then(|shaping| shaping.dig(&hm)) {
+        dug.open_mesh(&mut mesh, &hm);
+        collider = dug.open_collider(&collider);
+        plan = Some(dug.plan.clone());
+        tunnels = dug.into();
+    }
     BuiltGround {
-        heights: FinishedHeightMap(hm, ground),
+        heights: FinishedHeightMap(hm, super::Beside::of(ground, plan)),
         generated,
         in_place,
         width,
         height,
         digest,
-        mesh: GroundMesh::Loose(Box::new(mesh)),
-        collider,
+        parts: GroundParts {
+            mesh: GroundMesh::Loose(Box::new(mesh)),
+            collider,
+            tunnels,
+        },
     }
 }
 
@@ -181,18 +312,28 @@ async fn finish_ground(
 pub(super) fn ground_parts(
     commands: &mut Commands,
     prebuilt: &mut Option<ResMut<PrebuiltGround>>,
-    hm: &HeightMap,
-) -> (GroundMesh, Collider) {
+    heights: &FinishedHeightMap,
+) -> GroundParts {
     let parts = prebuilt.as_mut().and_then(|prebuilt| prebuilt.0.take());
     if prebuilt.is_some() {
         commands.remove_resource::<PrebuiltGround>();
     }
     parts.unwrap_or_else(|| {
+        let hm = &heights.0;
         let world_extent = (hm.width() - 1) as f32 * hm.scale();
-        (
-            GroundMesh::Loose(Box::new(build_terrain_mesh(hm, world_extent))),
-            build_heightfield_collider(hm),
-        )
+        let mut mesh = build_terrain_mesh(hm, world_extent);
+        let mut collider = build_heightfield_collider(hm);
+        let mut tunnels = TunnelParts::default();
+        if let Some(dug) = heights.tunnels().and_then(|plan| plan.dig_again(hm)) {
+            dug.open_mesh(&mut mesh, hm);
+            collider = dug.open_collider(&collider);
+            tunnels = dug.into();
+        }
+        GroundParts {
+            mesh: GroundMesh::Loose(Box::new(mesh)),
+            collider,
+            tunnels,
+        }
     })
 }
 
@@ -203,7 +344,7 @@ pub(super) fn ground_parts(
 /// it lands in; a heightmap inserted without one - by a test or a tool -
 /// is built inline.
 #[derive(Resource)]
-pub(super) struct PrebuiltGround(Option<(GroundMesh, Collider)>);
+pub(super) struct PrebuiltGround(Option<GroundParts>);
 
 impl PrebuiltGround {
     /// Whether the task's mesh and collider are still here for the spawn to
@@ -351,7 +492,7 @@ pub(super) fn poll_terrain_task(
                     // Only its shapes changed: the ground stands, and what
                     // moved of it is said.
                     Some(standing) => {
-                        super::reshape::land_in_place(&mut commands, standing, built.heights.0)
+                        super::reshape::land_in_place(&mut commands, standing, built.heights)
                     }
                     None => {
                         commands.insert_resource(built.heights);
@@ -364,7 +505,7 @@ pub(super) fn poll_terrain_task(
                     None => commands.remove_resource::<super::GeneratedLand>(),
                 }
                 commands.insert_resource(super::HeightMapSource(task_res.2.clone()));
-                commands.insert_resource(PrebuiltGround(Some((built.mesh, built.collider))));
+                commands.insert_resource(PrebuiltGround(Some(built.parts)));
             }
             // A heightmap job only ever yields a heightmap, so no ground was
             // built; count the unexpected variant as an offload error (E-4)
@@ -416,6 +557,12 @@ fn build_terrain_mesh(hm: &HeightMap, world_extent: f32) -> Mesh {
     futures_lite::future::block_on(terrain_mesh_at(hm, world_extent, &mut Pace::at_once()))
 }
 
+/// The mesh of `hm` before anything is dug through it.
+#[cfg(test)]
+pub(super) fn mesh_of(hm: &HeightMap) -> Mesh {
+    build_terrain_mesh(hm, (hm.width() - 1) as f32 * hm.scale())
+}
+
 /// [`build_terrain_mesh`] at a `pace`.
 async fn terrain_mesh_at(hm: &HeightMap, world_extent: f32, pace: &mut Pace) -> Mesh {
     let mut mesh = HeightMapMeshBuilder::new()
@@ -436,9 +583,9 @@ async fn terrain_mesh_at(hm: &HeightMap, world_extent: f32, pace: &mut Pace) -> 
 pub(super) fn spawn_terrain_mesh(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<SplatTerrainMaterial>>,
-    mut road_materials: ResMut<Assets<crate::weathered::WeatheredMaterial>>,
+    // Its images and its built materials are the ground's own here too.
+    mut dress: TunnelDress,
     hm_res: Res<FinishedHeightMap>,
     mut prebuilt: Option<ResMut<PrebuiltGround>>,
     did: Option<Res<crate::state::CurrentRoomDid>>,
@@ -460,8 +607,13 @@ pub(super) fn spawn_terrain_mesh(
 
     // The ground the terrain task built off the main thread (#1904); one
     // inserted directly, by a test or a tool, is built here.
-    let (mesh, collider) = ground_parts(&mut commands, &mut prebuilt, hm);
+    let GroundParts {
+        mesh,
+        collider,
+        tunnels,
+    } = ground_parts(&mut commands, &mut prebuilt, &hm_res);
     let mesh = mesh.into_handle(&mut meshes);
+    let images = &mut dress.images;
 
     // Generate D2Array placeholders to satisfy WGPU validation until the real arrays load
     let albedo_placeholder = images.add(Image::new(
@@ -575,12 +727,13 @@ pub(super) fn spawn_terrain_mesh(
                 super::roads::road_theme(did.as_deref(), None),
                 &Default::default(),
                 &mut meshes,
-                &mut road_materials,
+                &mut dress.built,
             )
         });
     let road_offset = super::roads::road_offset(hm);
 
-    commands
+    let ground_material = mat_handle.clone();
+    let root = commands
         .spawn((
             Transform::IDENTITY,
             Visibility::default(),
@@ -610,7 +763,9 @@ pub(super) fn spawn_terrain_mesh(
                     street.insert(collider);
                 }
             }
-        });
+        })
+        .id();
+    dress.spawn_in(&mut commands, &mut meshes, root, tunnels, ground_material);
 
     // Roads are spawned separately by `roads::maybe_rebuild_roads` (it drapes
     // over this finished heightmap and reacts to road-config edits). Water is
@@ -763,7 +918,7 @@ mod tests {
         world.init_resource::<Assets<StandardMaterial>>();
         world.init_resource::<Assets<crate::weathered::WeatheredMaterial>>();
         world.init_resource::<Assets<SplatTerrainMaterial>>();
-        world.insert_resource(FinishedHeightMap(hm, Some(ground)));
+        world.insert_resource(FinishedHeightMap(hm, Some(ground.into())));
         world
             .run_system_once(spawn_terrain_mesh)
             .expect("the spawn runs");
@@ -939,10 +1094,11 @@ mod tests {
         world.init_resource::<Assets<crate::weathered::WeatheredMaterial>>();
         world.init_resource::<Assets<SplatTerrainMaterial>>();
         world.insert_resource(FinishedHeightMap(HeightMap::new(65, 65, 2.0), None));
-        world.insert_resource(PrebuiltGround(Some((
-            GroundMesh::Loose(Box::new(build_terrain_mesh(&cell, 128.0))),
-            build_heightfield_collider(&cell),
-        ))));
+        world.insert_resource(PrebuiltGround(Some(GroundParts {
+            mesh: GroundMesh::Loose(Box::new(build_terrain_mesh(&cell, 128.0))),
+            collider: build_heightfield_collider(&cell),
+            tunnels: TunnelParts::default(),
+        })));
         world
             .run_system_once(spawn_terrain_mesh)
             .expect("the spawn runs");

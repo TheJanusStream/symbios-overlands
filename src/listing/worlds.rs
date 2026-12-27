@@ -134,6 +134,11 @@ impl WorldEntry {
         let mut recipe = Recipe::for_seed(self.start);
         recipe.theme = self.theme;
         (recipe.land, recipe.place, recipe.biome) = (land, place, biome);
+        // A style is shown as itself, and as its description has it: no other
+        // people's quarter in it, and nobody indoors.
+        let sliders = &mut recipe.sliders;
+        sliders.strange = sliders.strange.min(0.5);
+        sliders.lively = sliders.lively.max(0.5);
         Some(recipe)
     }
 

@@ -208,6 +208,7 @@ pub mod fire;
 pub mod generator;
 pub mod geo_source;
 pub mod grass;
+pub mod grown;
 pub mod half;
 pub mod identity;
 pub mod instances;
@@ -263,13 +264,14 @@ pub use generator::{
 };
 pub use geo_source::GeoSource;
 pub use grass::SovereignGrassConfig;
+pub use grown::GrownFrom;
 pub use half::{FarAnswer, Half, PlacedHalf, half_named, halves_of};
 pub use identity::{BannerDivision, BannerMark, WorldBanner, WorldIdentity};
 pub use instances::{GrammarParams, InstanceCopy, InstanceSolid, InstanceVariant};
 pub use inventory::{
     InventoryItemRecord, InventoryRecord, fetch_inventory_record, publish_inventory_record,
 };
-pub use land_shapes::{LandShape, LandShapeKind, ShapedPiece};
+pub use land_shapes::{LandShape, LandShapeKind, ShapedPiece, TunnelEnd, TunnelMade};
 pub use light::{LightFlicker, LightShape, LightSource};
 pub use paths::{SovereignField, SovereignPathsConfig, SovereignTrack};
 pub use play::{

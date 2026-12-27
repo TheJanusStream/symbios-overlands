@@ -78,7 +78,7 @@ pub struct SkyLight {
 /// maps are in the sky shader's display units, and Bevy multiplies indirect
 /// light by the camera's exposure - Bevy's default, which no camera here
 /// overrides.
-fn intensity() -> f32 {
+pub(crate) fn intensity() -> f32 {
     1.0 / Exposure::default().exposure()
 }
 

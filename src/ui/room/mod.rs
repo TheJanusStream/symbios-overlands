@@ -1128,10 +1128,13 @@ pub fn room_admin_ui(
     // Snapshot the owner's current pose for the arrival-point "set to my
     // position" button (#773). Copy-typed, so it threads straight into the
     // egui closure without holding the query borrow.
-    let player_pose = players
-        .iter()
-        .next()
-        .map(environment::PlayerPose::from_transform);
+    let player_pose = players.iter().next().map(|stands| {
+        let ground = heightmap.as_deref();
+        environment::PlayerPose {
+            inside: ground.is_some_and(|ground| ground.in_tunnel(stands.translation).is_some()),
+            ..environment::PlayerPose::from_transform(stands)
+        }
+    });
 
     editor.raw.ensure_seeded(&record.0);
 

@@ -897,7 +897,8 @@ pub(super) fn step_walkers(
         let placed = |y: f32| {
             Transform::from_translation(Vec3::new(flat.x, y, flat.z)).looking_to(face, Vec3::Y)
         };
-        let ground = heightmap.world_height_at(flat.x, flat.z);
+        // In a tunnel the floor it walks on, not the hill over it (#2122).
+        let ground = heightmap.floor_for(transform.translation, flat.x, flat.z);
         let Ok((mut drive, hung, body)) = drives.get_mut(walker.root) else {
             *transform = placed(ground);
             continue;

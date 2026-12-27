@@ -1518,6 +1518,7 @@ mod tests {
         y: 8.0,
         z: -44.25,
         yaw_deg: 90.0,
+        inside: false,
     };
 
     #[test]

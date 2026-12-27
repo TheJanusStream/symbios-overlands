@@ -319,10 +319,17 @@ pub(super) fn maybe_rebuild_roads(
     } else {
         None
     };
-    if let Some(all_parts) = finished {
+    if let Some(mut all_parts) = finished {
         let (built, _) = state.building.take().expect("building checked above");
         for e in &existing {
             commands.entity(e).try_despawn();
+        }
+        // No street hangs across the mouth of a tunnel (#2122).
+        if let Some(tunnels) = heightmap.tunnels() {
+            let half = heightmap.0.width().saturating_sub(1) as f32 * heightmap.0.scale() * 0.5;
+            for parts in all_parts.iter_mut().flatten() {
+                parts.leave_out(|at| tunnels.opens_at(at - half));
+            }
         }
         // Per-network appearances re-read at swap time (#891/#895), each
         // in its district's theme (#1772).

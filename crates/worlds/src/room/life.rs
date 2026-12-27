@@ -40,10 +40,10 @@ const GULL_DEPTH: f32 = 0.5;
 pub const GULL_HEIGHT: f32 = 16.0;
 
 /// Light smoke over most of the chimneys and stacks `member`'s grammars
-/// draw with `grammar_seed` (see the module docs): one in three is cold,
-/// drawn from the seed. Each smoke is a child of the member's root, in its
-/// frame.
-pub fn light_the_hearths(member: &mut Generator, grammar_seed: u64) {
+/// draw with `grammar_seed` (see the module docs): in an everyday place one
+/// in three is cold, drawn from the seed, and in a `lively` one hardly any.
+/// Each smoke is a child of the member's root, in its frame.
+pub fn light_the_hearths(member: &mut Generator, grammar_seed: u64, lively: f32) {
     let tops = crate::measure::chimney_tops(member, grammar_seed);
     if tops.is_empty() {
         return;
@@ -51,10 +51,11 @@ pub fn light_the_hearths(member: &mut Generator, grammar_seed: u64) {
     let to_local = crate::measure::transform_of(&member.transform)
         .compute_affine()
         .inverse();
+    let lit = (100.0 * (0.36 + 0.62 * lively)) as u64;
     let mut rng = ChaCha8Rng::seed_from_u64(grammar_seed ^ HEARTH_STREAM_SALT);
     for top in tops {
         let draw = rng.next_u64();
-        if draw % 3 == 0 {
+        if draw % 100 >= lit {
             continue;
         }
         let at = to_local.transform_point3(top + Vec3::Y * SMOKE_UP);
@@ -133,7 +134,7 @@ mod tests {
         for seed in 0..24u64 {
             let mut house = entry.build("");
             let before = house.children.len();
-            light_the_hearths(&mut house, seed);
+            light_the_hearths(&mut house, seed, 0.5);
             let tops = chimney_tops(&entry.build(""), seed);
             assert!(!tops.is_empty(), "{seed}: a hall house draws a chimney");
             chimneys += tops.len();

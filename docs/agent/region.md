@@ -134,6 +134,19 @@ one set that holds still.
 and the piece's word: `quay`, its wall in lengths; piers, goods, a crane, a
 light and boats. Grass and stones keep off the quay's.
 
+**How strange, how lively** (#2118). In the stranger half of the worlds
+plants, sky and water have colours of their own; in the strangest a small
+thing of the place stands taller than its houses, another people built a
+quarter (its house sets end in `_guests`), and now and then the landmark is
+theirs too. A lively world has more stalls and carts out, more hearths lit
+and more wind than a quiet one, and people are heard in it more often.
+
+**Where it came from.** A seeded world's record says so in `grown`: `recipe`,
+one line with the seed and all that was chosen, and `things`, a mark of each
+thing the seed set down. The marks tell what you placed since, copies more in
+a set included, from what was there; a thing you moved, turned or painted
+still counts as the seed's. Neither draws anything: leave them as they are.
+
 **Streets and squares** are painted on the ground ("Paths" below), and the
 paving is the theme's: cobbles, logs, asphalt, tiles, raked gravel, packed
 earth. The ground's fourth layer holds it; where snow lies on the mountains
@@ -190,7 +203,7 @@ ones: one procedural world per theme, one square of real Berlin per borough
 ## The land is a recipe, not a sculpt
 
 First choose the land, then shape what you need of it: a hill, a level
-place, a river bed, a ramp ("Shaped by hand" below). The land itself has no
+place, a river bed, a ramp, a tunnel ("Shaped by hand" below). The land itself has no
 brush. It is generated from `base_terrain`'s fields:
 `generator_kind` (`FbmNoise` for soft hills, `DiamondSquare` for rough
 ridging, `VoronoiTerracing` for steps), `seed`, `height_scale` (metres),
@@ -216,6 +229,7 @@ under it is as it was.
 | `ramp` | two or more | the way, 5 | 10 | none: from ground to ground |
 | `bay` | one, or a line | 80 | 50 | 6 under the sea |
 | `crater` | one | the bowl, 50 | 35 | 12 deep |
+| `tunnel` | two or more | the way, 5 | a cave's chamber past it, 4 | headroom, 4 |
 
 All in metres; the numbers are what each starts with. `--weathered 0..1`
 says how much rain had of it: 1, the start, gullies its slopes and heaps
@@ -239,7 +253,9 @@ stays flat either way. `--seed` picks other crags.
 - **Streets and lots stay where they are.** They are traced on the land as
   it was generated and laid over the shaped one, so a hill beside a village
   moves no house of it - and a hill on it is climbed by its streets.
-- At most 200 shapes, 64 points each. They are the terrain's `shapes`; a
+- **A tunnel is dug, not lifted** ([below](#tunnels-and-caves)): it moves no
+  height, and nothing that stands on the hill.
+- At most 200 shapes, 64 points each, 32 of them tunnels. They are the terrain's `shapes`; a
   kind your build does not know is kept and not drawn.
 - **A seeded world has shapes of its own**, marked `seeded: true`: they are
   its land. A re-roll replaces them and keeps those without the mark - yours
@@ -248,6 +264,43 @@ stays flat either way. `--seed` picks other crags.
 - The answer comes before the ground does: it is rebuilt in the background,
   which takes a second or two. `look` until `world_building` is false
   before you read a height or judge a picture.
+
+#### Tunnels and caves
+
+`A shape add tunnel --points "-60,4 58,-9"` digs a way through the hill
+between two points (#2122): the first at its foot on this side, the last at
+its foot on the other. More points in between lead it round a bend. One
+walks and drives through it; the hill over it stays whole.
+
+- **Through or a cave.** The floor runs evenly from the ground at one end to
+  the ground at the other. Where that would be steeper than 1 in 3 - the
+  last point is up on the hill - it becomes a cave: a level way in from the
+  lower end, and a chamber round the other. `--end through` or `--end cave`
+  says it yourself.
+- `--made` is `rock` (the start: hewn into the land's own rock), `stone` (an
+  arch at each mouth), `timber` (props all the way), `concrete` or `metal`.
+  `--weathered` is how roughly rock and timber are hewn.
+- **The answer says what became of it**: `"tunnel": {"is": "through",
+  "long_m", "rises", "mouths", "ends"}`, each place an x, y and z of the
+  floor. `walk-to` a mouth's x and z, then the other's. A chamber's middle
+  is `ends`.
+- **It is refused with the reason** where there is not enough hill over it
+  (it needs its headroom and a hand's breadth of land over the whole width),
+  where a mouth would lie under the sea or in a lake, past the world's edge, or where it
+  bends more sharply than it is wide. It never goes deeper than its lower
+  mouth. A tunnel whose hill you take away later is not drawn until there is
+  a hill again; `shape list` says so.
+- **Light it.** Day comes in a few metres and no further. Put a lamp every
+  8 to 10 m, at the height of its floor: things that snap to the ground
+  stand on the hill over it, so place these with a `y` of their own and
+  without snapping. The floor at a place is between the `y` of its mouths, by
+  its share of the way.
+- Many wide tunnels piled in one place cost more than a visitor should wait
+  for: the later ones are left out, and `shape list` says so of each.
+- Two tunnels that cross at one height make a junction. Grass, scattered
+  plants and rain stay out of it, and a lake over it does not flood it.
+- An older client keeps the shape and does not draw it: there the hill is
+  whole.
 
 The water is **a sea, and lakes over it** (#1760). The terrain's lowest
 water child is the sea: its `transform.translation` y is its level, and

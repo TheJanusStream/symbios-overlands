@@ -636,6 +636,13 @@ pub struct ShapeNumberArgs {
     /// Another number, another set of crags.
     #[arg(long)]
     pub seed: Option<u32>,
+    /// What a tunnel is made of: rock, stone, timber, concrete or metal.
+    #[arg(long, value_name = "WHAT")]
+    pub made: Option<String>,
+    /// Whether a tunnel comes out: `through`, `cave`, or `ground` for as the
+    /// land has it, which is what it starts as.
+    #[arg(long, value_name = "HOW")]
+    pub end: Option<String>,
     /// Leave what stands there at a height of its own where it is. Without
     /// it, it goes up and down with the ground.
     #[arg(long)]

@@ -83,6 +83,8 @@ pub struct Houses {
     pub copies: Vec<(Plot, usize)>,
     /// Whether these are the walls that are left of such houses.
     pub broken: bool,
+    /// Whether another people built them ([`crate::room::strange`]).
+    pub guests: bool,
 }
 
 impl Houses {
@@ -95,8 +97,12 @@ impl Houses {
             StreetKind::Detached => "detached",
             StreetKind::Hall => "hall",
         };
-        let left = if self.broken { "_left" } else { "" };
-        format!("{HOUSES}{word}{left}")
+        let whose = match (self.broken, self.guests) {
+            (true, _) => "_left",
+            (_, true) => "_guests",
+            _ => "",
+        };
+        format!("{HOUSES}{word}{whose}")
     }
 
     pub fn generator(&self, prosperity: f32, wear: f32) -> Generator {
@@ -156,7 +162,7 @@ impl Houses {
 
 /// Whether `tree` is all there when it is drawn merged with its copies: it
 /// gives no light and no sound, nothing of it moves, burns or is written on.
-fn is_still(tree: &Generator) -> bool {
+pub(crate) fn is_still(tree: &Generator) -> bool {
     use crate::pds::{GeneratorKind, SovereignAudioConfig};
     let still = matches!(tree.audio, SovereignAudioConfig::None)
         && tree.sound.is_none()
@@ -269,6 +275,13 @@ pub fn dress(
     .map(weight)
     .sum();
     let mut spent = court_weight + weight(style.landmark.entry);
+    // A quarter another people built is one more kind of house.
+    let guests = style
+        .strange
+        .guests
+        .and_then(|_| crate::room::strange::quarter(town))
+        .and_then(|(kind, plots)| Some((style.guest_street(kind)?, plots)));
+    spent += guests.as_ref().map_or(0, |(entry, _)| weight(*entry));
     let mut room_left = MOST_WEIGHT.saturating_sub(spent);
     let landmark = SettlementMember {
         slug: style.landmark.entry.slug(),
@@ -354,7 +367,14 @@ pub fn dress(
             used: Use::Hut,
         })
         .collect();
+    // In a quiet place some of them are indoors, or sold their cart.
+    let mut quiet = Roll::new(recipe.seed_of(Aspect::Life) ^ DRESS_SALT);
+    let kept = (0.4 + 1.2 * recipe.sliders.lively).min(1.0);
     for thing in town.things.iter().chain(&huts) {
+        let people = matches!(thing.used, Use::Market | Use::Kerb | Use::Yard);
+        if !quiet.chance(if people { kept } else { 1.0 }) {
+            continue;
+        }
         let (key, most) = match thing.used {
             Use::Centre => (0, 1),
             Use::Market => (1, 2),
@@ -446,7 +466,7 @@ pub fn dress(
     Dressed {
         plan,
         viewpoint,
-        houses: houses(town, style, &mut roll),
+        houses: houses(town, style, guests, &mut roll),
     }
 }
 
@@ -531,16 +551,46 @@ fn member(
 
 /// The plots as sets: a kind's variants shared out among the fits it is
 /// built at, each fit's by how many stand.
-fn houses(town: &Town, style: &Style, roll: &mut Roll) -> Vec<Houses> {
-    let mut sets = sets(&town.plots, false, style, roll);
-    if !town.broken.is_empty() {
-        sets.extend(self::sets(&town.broken, true, style, roll));
-    }
+/// `guests` is what another people build, and on which plots.
+fn houses(
+    town: &Town,
+    style: &Style,
+    guests: Option<(&'static dyn CatalogueEntry, Vec<usize>)>,
+    roll: &mut Roll,
+) -> Vec<Houses> {
+    let of = |kind| style.street(kind);
+    let Some((entry, theirs)) = guests else {
+        let mut sets = sets(&town.plots, false, of, roll);
+        sets.extend(self::sets(&town.broken, true, of, roll));
+        return sets;
+    };
+    let whose = |theirs_too: bool| -> Vec<Plot> {
+        let plots = town.plots.iter().enumerate();
+        plots
+            .filter(|(i, _)| theirs.contains(i) == theirs_too)
+            .map(|(_, plot)| *plot)
+            .collect()
+    };
+    let mut sets = sets(&whose(false), false, of, roll);
+    sets.extend(self::sets(&town.broken, true, of, roll));
+    let built = self::sets(&whose(true), false, |_| Some(entry), roll);
+    sets.extend(built.into_iter().map(|set| Houses {
+        guests: true,
+        ..set
+    }));
     sets
 }
 
-fn sets(of: &[Plot], broken: bool, style: &Style, roll: &mut Roll) -> Vec<Houses> {
+fn sets(
+    of: &[Plot],
+    broken: bool,
+    street: impl Fn(StreetKind) -> Option<&'static dyn CatalogueEntry>,
+    roll: &mut Roll,
+) -> Vec<Houses> {
     let mut sets = Vec::new();
+    if of.is_empty() {
+        return sets;
+    }
     for kind in StreetKind::ALL {
         let plots: Vec<Plot> = of
             .iter()
@@ -548,7 +598,7 @@ fn sets(of: &[Plot], broken: bool, style: &Style, roll: &mut Roll) -> Vec<Houses
             .copied()
             .collect();
         let grown = roll.seed();
-        let Some(entry) = style.street(kind).filter(|_| !plots.is_empty()) else {
+        let Some(entry) = street(kind).filter(|_| !plots.is_empty()) else {
             continue;
         };
         // The fits most houses have, and every other house at the nearest of
@@ -599,6 +649,7 @@ fn sets(of: &[Plot], broken: bool, style: &Style, roll: &mut Roll) -> Vec<Houses
             variants,
             copies,
             broken,
+            guests: false,
         });
     }
     sets

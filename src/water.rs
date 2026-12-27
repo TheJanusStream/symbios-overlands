@@ -296,10 +296,12 @@ impl WaterPlane {
 
     /// Whether world point `p` is no lower than the plane's bottom (#1949):
     /// [`Self::depth`] under its surface straight over `p`
-    /// ([`Self::level_at`]). Always, for a plane with no depth.
+    /// ([`Self::level_at`]). Always, for a plane with no depth - but in a
+    /// tunnel that runs under a lake (#2122), which is dry.
     fn above_bottom(&self, p: Vec3) -> bool {
         self.depth
             .is_none_or(|depth| p.y >= self.level_at(p.x, p.z) - depth)
+            && self.cells.as_ref().is_none_or(|cells| !cells.dry(p))
     }
 }
 

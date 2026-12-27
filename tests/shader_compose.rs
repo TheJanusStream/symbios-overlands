@@ -537,6 +537,13 @@ const FAR_LAND: Mesh = Mesh {
     colors: true,
     ..PLAIN
 };
+/// A tunnel's (`src/terrain/tunnels`): the ground's, with how much daylight
+/// and how much rock each corner has as second UVs.
+const TUNNEL: Mesh = Mesh {
+    tangents: true,
+    uv1: true,
+    ..PLAIN
+};
 const COLOURED: Mesh = Mesh {
     colors: true,
     ..PLAIN
@@ -752,6 +759,9 @@ fn uses() -> Vec<Use> {
                 pipeline("far-land", Forward(GAME_CAMERA), FAR_LAND, Opaque),
                 pipeline("far-land-bare", Forward(BARE_CAMERA), FAR_LAND, Opaque),
                 pipeline("far-land-deferred", Pre(Deferred), FAR_LAND, Opaque).on(NOT_WEBGL2),
+                pipeline("tunnel", Forward(GAME_CAMERA), TUNNEL, Opaque),
+                pipeline("tunnel-bare", Forward(BARE_CAMERA), TUNNEL, Opaque),
+                pipeline("tunnel-deferred", Pre(Deferred), TUNNEL, Opaque).on(NOT_WEBGL2),
             ],
         },
         // src/weathered.rs: Bevy's PBR fragment, weathered where the

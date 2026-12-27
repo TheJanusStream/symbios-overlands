@@ -11,7 +11,9 @@
 //! so that no other deriver's draws move; a kind no ground takes gives way
 //! to the next, and the stone ring, which fits nearly any land, comes last.
 //! A lake comes first in one world of [`LAKES`] it suits: it is dug where it
-//! goes (#2116), so that most lands could have one.
+//! goes (#2116), so that most lands could have one. In a strange world it is
+//! one of the place's small things as tall as a house (#2118,
+//! [`super::strange`]).
 //!
 //! The siting reads the settlement's probe, ten metres a sample, which
 //! under-reads the full map's relief (#1773, #1788): a feature asks more
@@ -68,6 +70,14 @@ const LAKES: f32 = 5.0;
 
 /// How many times its size a giant tree is drawn.
 const GIANT: f32 = 2.5;
+
+/// How tall a small thing stands as a giant (m) - over the roofs - and how
+/// many times its size it is drawn at the most.
+const TALL: (f32, f32) = (17.0, 26.0);
+const MOST_TIMES: f32 = 24.0;
+
+/// How wide the ground of one may be at the most (m).
+const WIDEST: f32 = 15.0;
 
 /// How far round a giant tree its crown reaches (m): what it keeps clear
 /// of, the ground it is sited on, and the clearing the scatters leave it.
@@ -149,13 +159,15 @@ pub enum FeatureKind {
     /// Water standing in the land above the sea (#1793): dug there, and a
     /// second terrain water layer, not a placement ([`super::lake`]).
     Lake,
+    /// A small thing of the place as tall as a house (#2118).
+    GiantThing,
 }
 
 impl FeatureKind {
     /// Whether the feature is built - a ruin, a ring - and stands as a
     /// building does: snapped to the highest of its ground, walked dry.
     pub fn is_built(self) -> bool {
-        matches!(self, Self::HilltopRuin | Self::StoneRing)
+        matches!(self, Self::HilltopRuin | Self::StoneRing | Self::GiantThing)
     }
 
     /// Whether a lake suits a world of `scene` (#1793): any but a desert's,
@@ -226,8 +238,10 @@ pub struct SignatureFeature {
     /// compile stands a built one on the highest of and walks dry
     /// ([`FeatureKind::is_built`]).
     pub radius: f32,
-    /// The catalogue entry a built feature is drawn from, else `""`.
+    /// The catalogue entry a built feature is drawn from, else `""`, and how
+    /// many times its size.
     pub slug: &'static str,
+    pub scale: f32,
     /// The seed its draw takes: a ruin's grammar, a stack's chunks.
     pub seed: u64,
     /// The lake to be dug at `at` (#1793).
@@ -249,13 +263,15 @@ pub struct KeepClear<'a> {
 /// ([`FeatureKind::candidates`]; the world's `seed` drawing which of them
 /// before the stone ring comes first) that ground takes, at the best-scored
 /// site round the arrival of `viewpoint` ([`site`]), clear of what `clear`
-/// holds. `trees`: whether the world grows a tree that stands as a giant.
+/// holds. `trees`: whether the world grows a tree that stands as a giant;
+/// `thing`: the small thing that stands as one, which then comes before all.
 /// `None` where no kind finds a site.
 pub fn choose(
     probe: &TerrainProbe,
     scene: &SceneCharacter,
     seed: u64,
     trees: bool,
+    thing: Option<&'static str>,
     viewpoint: &Viewpoint,
     clear: &KeepClear,
 ) -> Option<SignatureFeature> {
@@ -269,6 +285,7 @@ pub fn choose(
     let draw = rng.next_u64();
     let lake = Lake::drawn(&mut rng);
     let watered = unit_f32(&mut rng) < 1.0 / LAKES;
+    let tall = TALL.0 + (TALL.1 - TALL.0) * unit_f32(&mut rng);
     // The stone ring stays last: it fits nearly any land, so a kind tried
     // after it would never stand.
     let before_the_ring = kinds.len() - 1;
@@ -278,15 +295,19 @@ pub fn choose(
     if watered && FeatureKind::lake_suits(scene) {
         kinds.insert(0, FeatureKind::Lake);
     }
+    if thing.is_some() {
+        kinds.insert(0, FeatureKind::GiantThing);
+    }
     kinds.into_iter().find_map(|kind| {
-        let slug = match kind {
-            FeatureKind::HilltopRuin => ruin,
-            FeatureKind::StoneRing => "stone_circle",
-            FeatureKind::GiantTree | FeatureKind::SeaStack | FeatureKind::Lake => "",
+        let (slug, scale) = match kind {
+            FeatureKind::HilltopRuin => (ruin, 1.0),
+            FeatureKind::StoneRing => ("stone_circle", 1.0),
+            FeatureKind::GiantThing => (thing?, times(thing?, tall)?),
+            FeatureKind::GiantTree | FeatureKind::SeaStack | FeatureKind::Lake => ("", 1.0),
         };
-        let (at, radius) = site(probe, (kind, slug, &lake), viewpoint, clear)?;
+        let (at, radius) = site(probe, (kind, slug, scale, &lake), viewpoint, clear)?;
         let yaw = match kind {
-            FeatureKind::HilltopRuin | FeatureKind::StoneRing => {
+            FeatureKind::HilltopRuin | FeatureKind::StoneRing | FeatureKind::GiantThing => {
                 facing([viewpoint.landing[0] - at[0], viewpoint.landing[1] - at[1]])
             }
             FeatureKind::GiantTree | FeatureKind::SeaStack | FeatureKind::Lake => turn,
@@ -297,14 +318,28 @@ pub fn choose(
             yaw,
             radius,
             slug,
+            scale,
             seed: draw,
             lake: (kind == FeatureKind::Lake).then_some(lake),
         })
     })
 }
 
-/// Where a feature of `kind` (drawn from `slug` where it is built, `lake`
-/// where it is one) stands best round the arrival of `viewpoint`, and its reach: of the points a
+/// How many times its size the small thing `slug` is drawn to stand `tall`
+/// metres: on no wider ground than [`WIDEST`].
+fn times(slug: &str, tall: f32) -> Option<f32> {
+    let entry = crate::catalogue::by_slug(slug)?;
+    let top = super::settlement::landmark_top(entry, 1.0, 0, crate::seeded::EscalationTier::Calm);
+    let wide = super::settlement::ground_radius(entry, 1.0);
+    Some(
+        (tall / top.max(0.5))
+            .min(WIDEST / wide.max(0.5))
+            .clamp(1.0, MOST_TIMES),
+    )
+}
+
+/// Where a feature of `kind` (drawn from `slug` at `scale` where it is built,
+/// `lake` where it is one) stands best round the arrival of `viewpoint`, and its reach: of the points a
 /// probe cell apart between [`NEAREST`] and [`FARTHEST`] of the landing and
 /// off the view's heading, those whose ground takes it - clear by
 /// [`MARGIN`] of what `clear` holds, the paths' edges - scored by whether
@@ -313,7 +348,7 @@ pub fn choose(
 /// crest it stands on. The first of equals.
 fn site(
     probe: &TerrainProbe,
-    (kind, slug, lake): (FeatureKind, &str, &Lake),
+    (kind, slug, scale, lake): (FeatureKind, &str, f32, &Lake),
     viewpoint: &Viewpoint,
     clear: &KeepClear,
 ) -> Option<([f32; 2], f32)> {
@@ -323,6 +358,7 @@ fn site(
         (FeatureKind::GiantTree, _) => CLEARING,
         (FeatureKind::SeaStack, _) => STACK_RADIUS,
         (FeatureKind::Lake, _) => lake.reach(),
+        (FeatureKind::GiantThing, Some(entry)) => super::settlement::ground_radius(entry, scale),
         (_, Some(entry)) => entry.footprint().clearance,
         (_, None) => return None,
     };
@@ -367,10 +403,13 @@ fn site(
                 (FeatureKind::SeaStack, _) => (stands_at_sea(probe, at), probe.water_y() + 6.0),
                 (FeatureKind::Lake, _) => (lake.fits(probe, at), height + 0.5),
                 (FeatureKind::HilltopRuin, Some(entry)) => (
-                    probe.prominence(at) >= CREST && built_fits(probe, at, entry, radius),
+                    probe.prominence(at) >= CREST && built_fits(probe, at, (entry, scale), radius),
                     height + 4.0,
                 ),
-                (_, Some(entry)) => (built_fits(probe, at, entry, radius), height + 2.0),
+                (FeatureKind::GiantThing, Some(entry)) => {
+                    (built_fits(probe, at, (entry, scale), radius), height + 12.0)
+                }
+                (_, Some(entry)) => (built_fits(probe, at, (entry, scale), radius), height + 2.0),
                 (_, None) => (false, height),
             };
             if !fits {
@@ -389,7 +428,9 @@ fn site(
             }
             score += match kind {
                 FeatureKind::HilltopRuin => (probe.prominence(at) * 0.1).min(1.5),
-                FeatureKind::StoneRing => (probe.prominence(at) * 0.05).clamp(0.0, 0.5),
+                FeatureKind::StoneRing | FeatureKind::GiantThing => {
+                    (probe.prominence(at) * 0.05).clamp(0.0, 0.5)
+                }
                 FeatureKind::GiantTree | FeatureKind::SeaStack | FeatureKind::Lake => 0.0,
             };
             if best.is_none_or(|(kept, _)| score > kept) {
@@ -400,17 +441,17 @@ fn site(
     best.map(|(_, at)| (at, radius))
 }
 
-/// Whether a built feature of `entry`, `radius` round, fits the ground at
-/// `at`: as a member does ([`member_fits`]), its ground rising and falling
+/// Whether a built feature of `entry` at its scale, `radius` round, fits the
+/// ground at `at`: as a member does ([`member_fits`]), its ground rising and falling
 /// [`FEATURE_RELIEF`] at the most, and gentle on a ring [`CLIFF_REACH`]
 /// times its reach out - no cliff falls away beside it.
 fn built_fits(
     probe: &TerrainProbe,
     at: [f32; 2],
-    entry: &dyn crate::catalogue::CatalogueEntry,
+    (entry, scale): (&dyn crate::catalogue::CatalogueEntry, f32),
     radius: f32,
 ) -> bool {
-    member_fits(probe, at, entry, 1.0, 0.0)
+    member_fits(probe, at, entry, scale, 0.0)
         && probe.footprint(at, radius).relief <= FEATURE_RELIEF
         && probe.footprint(at, radius * CLIFF_REACH).steepest <= SITE_SLOPE
 }
@@ -461,6 +502,11 @@ pub fn generator(
         FeatureKind::SeaStack => Some(sea_stack(stone, gap, feature.seed)),
         FeatureKind::HilltopRuin | FeatureKind::StoneRing => {
             crate::catalogue::by_slug(feature.slug).map(|entry| entry.build(did))
+        }
+        FeatureKind::GiantThing => {
+            let mut giant = crate::catalogue::by_slug(feature.slug)?.build(did);
+            crate::grown::scale_about_ground(&mut giant, feature.scale);
+            Some(giant)
         }
         // A terrain water layer, not a placement (`build`).
         FeatureKind::Lake => None,
@@ -663,6 +709,7 @@ mod tests {
             yaw: 0.0,
             radius: 10.0,
             slug,
+            scale: 1.0,
             seed: 7,
             lake: None,
         };

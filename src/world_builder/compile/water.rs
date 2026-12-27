@@ -479,12 +479,12 @@ mod water_avoidance_tests {
         let dry = GeoGround::from_cover(3, 1.0, vec![None; 9], Vec::new());
         assert_eq!(drawn_water(&record, None), own);
         assert_eq!(drawn_water(&record, Some(&map(None))), own);
-        let berlin = drawn_water(&record, Some(&map(Some(wet.clone()))));
+        let berlin = drawn_water(&record, Some(&map(Some(wet.clone().into()))));
         assert_eq!(berlin.sea, None, "no sea spans Berlin");
         assert_eq!(berlin.bodies.as_slice(), wet.water(), "Berlin's own bodies");
         assert_eq!(berlin.level_at(0.0, 0.0), Some(30.5));
         assert_eq!(
-            drawn_water(&record, Some(&map(Some(dry)))),
+            drawn_water(&record, Some(&map(Some(dry.into())))),
             own,
             "a dry core keeps the record's sea, under Berlin's ground"
         );
@@ -496,7 +496,7 @@ mod water_avoidance_tests {
                 .retain(|c| !matches!(c.kind, GeneratorKind::Water { .. }));
         }
         assert_eq!(
-            drawn_water(&without, Some(&map(Some(wet)))),
+            drawn_water(&without, Some(&map(Some(wet.into())))),
             RoomWater::default()
         );
     }
@@ -557,7 +557,7 @@ mod water_avoidance_tests {
         let water = GeoGround::water_of_cover(&hm, &cover, 30.0);
         let ground = GeoGround::from_cover(size as u32, 2.0, cover, water);
         (
-            crate::terrain::FinishedHeightMap(hm.clone(), Some(ground)),
+            crate::terrain::FinishedHeightMap(hm.clone(), Some(ground.into())),
             hm,
         )
     }
@@ -820,7 +820,7 @@ mod water_avoidance_tests {
             .collect();
         cover.truncate(401 * 401);
         let ground_high = crate::terrain::geo::GeoGround::from_cover(401, 2.0, cover, Vec::new());
-        high.1 = Some(ground_high);
+        high.1 = Some(ground_high.into());
         for row in 0..401 {
             for col in 0..401 {
                 high.0.set(col, row, 34.0);

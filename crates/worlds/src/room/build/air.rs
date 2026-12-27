@@ -17,6 +17,8 @@ impl World<'_> {
             self.seeds.sky,
             self.climate.map(|climate| climate.kind),
         );
+        // In a quiet world the air stands still.
+        let busy = 0.4 + 1.2 * self.lively;
         // Seeded ambient particles: one biome-mood emitter (fireflies /
         // snow / embers / dust / mist) centred on spawn. Spec numbers
         // are pre-clamped to the particle sanitiser budget.
@@ -26,7 +28,7 @@ impl World<'_> {
                 emitter_shape: EmitterShape::Box {
                     half_extents: Fp3(p.emitter_half_extents),
                 },
-                rate_per_second: Fp(p.rate_per_second),
+                rate_per_second: Fp(p.rate_per_second * busy),
                 burst_count: 0,
                 max_particles: p.max_particles,
                 looping: true,

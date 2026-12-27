@@ -87,6 +87,9 @@ pub struct TerrainSurfaceQuery {
     /// the world's paths are painted into them (#1779): the layers the GPU
     /// draws there too.
     painted: Option<std::sync::Arc<crate::ground_cover::WeightLayer>>,
+    /// The tunnels through it (#2122), whose floor is the ground of whoever
+    /// is inside.
+    tunnels: Option<std::sync::Arc<crate::terrain::tunnels::Tunnels>>,
 }
 
 impl TerrainSurfaceQuery {
@@ -96,7 +99,38 @@ impl TerrainSurfaceQuery {
             half_extent,
             ground: None,
             painted: None,
+            tunnels: None,
         }
+    }
+
+    /// Read whoever is in one of `tunnels` against its floor.
+    pub(crate) fn with_tunnels(
+        mut self,
+        tunnels: Option<std::sync::Arc<crate::terrain::tunnels::Tunnels>>,
+    ) -> Self {
+        self.tunnels = tunnels;
+        self
+    }
+
+    /// [`Self::sample`] for a body at `at`: in a tunnel its floor, which is
+    /// bare earth where no day gets.
+    fn sample_for(&self, at: Vec3) -> (f32, [f32; 4], Vec3) {
+        let (height, weights, normal) = self.sample(at.x, at.z);
+        let inside = self
+            .tunnels
+            .as_ref()
+            .and_then(|tunnels| tunnels.at(at, || height));
+        let Some(inside) = inside else {
+            return (height, weights, normal);
+        };
+        let [grass, dirt, rock, snow] = weights;
+        let day = ((inside.daylight - 0.5) * 2.0).clamp(0.0, 1.0);
+        let loose = (grass + snow) * (1.0 - day);
+        (
+            inside.floor,
+            [grass * day, dirt + loose, rock, snow * day],
+            Vec3::Y,
+        )
     }
 
     /// Read the splat weights from `painted` - the weight map the GPU draws,
@@ -313,7 +347,7 @@ pub(crate) fn probe_terrain(
     terrain: &TerrainSurfaceQuery,
 ) -> Option<SurfaceContact> {
     let body_bottom_y = world_pos.y - 0.5 * total_height - reach;
-    let (surface_y, weights, normal) = terrain.sample(world_pos.x, world_pos.z);
+    let (surface_y, weights, normal) = terrain.sample_for(world_pos);
     classify_terrain_contact(body_bottom_y, surface_y, was_in_contact, weights, normal)
 }
 
@@ -561,7 +595,7 @@ fn emit_for_avatar(
     // Water wins when both hit: an avatar wading in a shallow pond is
     // "in water", not "on ground". The ground under the avatar tells open
     // water from a shore for a body skimming over it.
-    let ground_y = terrain.map(|t| t.sample(world_pos.x, world_pos.z).0);
+    let ground_y = terrain.map(|t| t.sample_for(world_pos).0);
     let slack = locomotion_water_slack(locomotion);
     let curr =
         probe_water(world_pos, total_height, slack, was_water, water, ground_y).or_else(|| {

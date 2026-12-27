@@ -81,6 +81,9 @@ pub(crate) struct SeeThrough<M: Material>(Handle<M>);
 pub(crate) struct Surfaces<'w, 's> {
     spatial: SpatialQuery<'w, 's>,
     terrain: Query<'w, 's, (), With<crate::terrain::TerrainMesh>>,
+    /// The inside of a tunnel (#2122) holds things up as the ground does;
+    /// but what is put there keeps its height, for the ground's is the hill's.
+    tunnels: Query<'w, 's, (), With<crate::terrain::TunnelPart>>,
     placed: Query<'w, 's, &'static PlacementMarker>,
     copies: Query<'w, 's, (), With<InstanceCopyOf>>,
     sensors: Query<'w, 's, (), With<Sensor>>,
@@ -92,7 +95,7 @@ impl Surfaces<'_, '_> {
     /// solid part of a placed thing - not somebody's body, a doorway's
     /// trigger, or the thing being moved itself.
     fn holds(&self, entity: Entity, but: Option<usize>) -> bool {
-        if self.terrain.contains(entity) {
+        if self.terrain.contains(entity) || self.tunnels.contains(entity) {
             return true;
         }
         if self.sensors.contains(entity) {
@@ -116,7 +119,7 @@ impl Surfaces<'_, '_> {
             REACH_M,
             true,
             &SpatialQueryFilter::default(),
-            &|entity| self.terrain.contains(entity),
+            &|entity| self.terrain.contains(entity) || self.tunnels.contains(entity),
         )?;
         Some(ray.origin + *ray.direction * hit.distance)
     }

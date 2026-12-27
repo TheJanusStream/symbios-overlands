@@ -525,6 +525,7 @@ fn world_at_rest(
 /// Redraw the cover once the world has held still: water first, then every
 /// static collider's outline on the ground.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::type_complexity)]
 fn rebuild_cover(
     time: Res<Time>,
     mut dirty: ResMut<CoverDirty>,
@@ -540,6 +541,7 @@ fn rebuild_cover(
             &Collider,
             &GlobalTransform,
             Has<crate::world_builder::instances::VoxelShell>,
+            Option<&crate::terrain::TunnelPart>,
         ),
         Without<Sensor>,
     >,
@@ -589,11 +591,16 @@ fn rebuild_cover(
     let mut shelter = cover.frame.open_shelter();
     let mut sheltering = std::time::Duration::ZERO;
     dirty.statics.clear();
-    for (entity, collider, transform, shell) in &colliders {
+    for (entity, collider, transform, shell, tunnel) in &colliders {
         if !is_static(entity, &bodies, &parents) {
             continue;
         }
         dirty.statics.insert(entity);
+        // The ground put back round a tunnel's mouth stands on nothing: it is
+        // the ground (#2122).
+        if tunnel.is_some_and(|part| part.ground) {
+            continue;
+        }
         footprint::outlines(
             collider.shape(),
             transform.affine(),
@@ -611,6 +618,19 @@ fn rebuild_cover(
             &mut |outline, top| shelter.raise(outline, top, shell),
         );
         sheltering += began.elapsed();
+    }
+
+    // A tunnel's mouth is a hole in the ground, and what falls on the hill
+    // does not fall inside it (#2122).
+    if let Some(tunnels) = heightmap.tunnels() {
+        for mouth in tunnels.openings() {
+            mask.block_convex(mouth);
+        }
+        for (piece, vault) in tunnels.roofed() {
+            // Under the land, however it dips: the hill itself lies open.
+            let top = |at: Vec2| vault.min(ground(at) - 0.05);
+            shelter.raise(&piece, &top, false);
+        }
     }
 
     replace(&mut images, &cover.cover, cover_image(&mask));
@@ -1138,7 +1158,7 @@ mod tests {
         }
         let water = crate::terrain::geo::GeoGround::water_of_cover(&hm, &cover, 8.0);
         let berlin = crate::terrain::geo::GeoGround::from_cover(33, 2.0, cover, water);
-        let mut app = app(FinishedHeightMap(hm, Some(berlin)));
+        let mut app = app(FinishedHeightMap(hm, Some(berlin.into())));
         let mut record = dip_lake_record();
         record
             .generators

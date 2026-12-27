@@ -1247,6 +1247,7 @@ mod tests {
             default_landing: None,
             geo_source: None,
             identity: None,
+            grown: None,
             opaque_refs: Default::default(),
             saved: Default::default(),
         }
@@ -1862,7 +1863,7 @@ mod tests {
             }];
             let mut app = compile_app(record);
             let mut map = super::super::pad::wet_ramp();
-            map.1 = ground;
+            map.1 = ground.map(Into::into);
             app.insert_resource(map);
             settle(&mut app);
             let mut planes: Vec<(f32, bool)> = app

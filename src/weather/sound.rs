@@ -149,6 +149,7 @@ fn sound_the_weather(
     time: Res<Time>,
     global: Option<Res<GlobalVolume>>,
     muted: Option<Res<crate::audio_mute::AudioMuted>>,
+    day: Option<Res<crate::terrain::tunnels::inside::DayAtTheEye>>,
     mut sound: ResMut<WeatherSound>,
     mut audio: Option<ResMut<Assets<AudioSource>>>,
     mut loops: Query<(Entity, &WeatherLoop, Option<&mut AudioSink>)>,
@@ -174,11 +175,14 @@ fn sound_the_weather(
         (Some(_), Some(drawn)) if global.to_linear() > 0.0 => drawn.heard_weather(),
         _ => WeatherNow::default(),
     };
+    // From in a tunnel it is far away (#2122).
+    let afar = day.map_or(1.0, |day| day.heard());
+    let through = if *wind { through * afar } else { through };
     let step = time.delta_secs() / cfg::FADE_SECS;
     let sound = &mut *sound;
     for kind in WeatherLoop::ALL {
         let level = &mut sound.levels[kind.index()];
-        *level += (kind.level(&weather) - *level).clamp(-step, step);
+        *level += (kind.level(&weather) * afar - *level).clamp(-step, step);
     }
 
     let mut playing = [false; 2];

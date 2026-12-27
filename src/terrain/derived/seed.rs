@@ -436,7 +436,7 @@ pub(super) mod tests {
         }
         let ground =
             GeoGround::from_cover(8, 2.0, vec![None; 64], Vec::new()).with_street_level(level);
-        FinishedHeightMap(heights, Some(ground))
+        FinishedHeightMap(heights, Some(ground.into()))
     }
 
     /// A Berlin room with no terrain of its own, so its scene is its DID's.

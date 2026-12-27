@@ -43,20 +43,23 @@ use geodata::GeoSquare;
 
 pub(crate) use ground::settlement_probe;
 #[cfg(test)]
+pub(crate) use ground::wind;
+#[cfg(test)]
 pub(crate) use growth::ROOM_VEGETATION_ENTITY_BUDGET;
 pub(crate) use place::GULLS;
 #[cfg(test)]
 pub(crate) use place::build_member_generator;
 
 use crate::pace::Pace;
-use crate::pds::COLLECTION;
 use crate::pds::contact_effects::ContactEffects;
 use crate::pds::generator::{Generator, Placement};
 use crate::pds::room::{DefaultLanding, RoomRecord};
+use crate::pds::{COLLECTION, GrownFrom};
 use crate::room::climate::Climate;
 use crate::room::land::{self, Land};
+use crate::room::strange::Strangeness;
 use crate::room::town::{self, Town, style::Style};
-use crate::seeded::{Aspect, Recipe, SceneCharacter};
+use crate::seeded::{Aspect, Blueprint, Quarter, Recipe, SceneCharacter};
 use crate::{Atmosphere, RoomPalette, SettlementPlan, SignatureHour, TerrainProbe, TerrainShape};
 use growth::Planted;
 
@@ -174,6 +177,10 @@ struct World<'a> {
     seeds: Seeds,
     did: &'a str,
     scene: SceneCharacter,
+    /// What is strange about it: of a square of Berlin's, nothing.
+    strange: Option<Strangeness>,
+    /// Quiet to lively, `0..1`: how much moves and sounds in it.
+    lively: f32,
     palette: RoomPalette,
     shape: TerrainShape,
     atmosphere: Atmosphere,
@@ -339,7 +346,11 @@ impl<'a> World<'a> {
             },
             None => scene,
         };
-        let palette = RoomPalette::from_scene(&lit, seeds.climate);
+        let strange = composed.map(|composed| composed.style.strange);
+        let mut palette = RoomPalette::from_scene(&lit, seeds.climate);
+        if let Some(strange) = &strange {
+            strange.colour(&mut palette);
+        }
         let shape = match composed {
             Some(Composed { land, .. }) => {
                 TerrainShape::on_land(&scene, seeds.land, land.relief, land.quiet.sea)
@@ -349,7 +360,11 @@ impl<'a> World<'a> {
         let hour = composed.map(|_| SignatureHour::from_scene(&scene, seeds.sky));
         let climate = hour.map(|hour| Climate::from_scene(&scene, seeds.sky, hour.mood.is_dark()));
         let laid = composed.map(|composed| (&composed.style, &composed.land));
-        let (terrain, grass, paving) = ground::terrain(seeds, &scene, &palette, &shape, laid);
+        let (mut terrain, grass, paving) = ground::terrain(seeds, &scene, &palette, &shape, laid);
+        let lively = composed.map_or(0.5, |composed| composed.recipe.sliders.lively);
+        if let Some(sway) = &mut terrain.grass.sway {
+            sway.0 *= ground::wind(lively);
+        }
         let water_y = match composed {
             Some(Composed { land, .. }) => land.quiet.sea,
             None => shape.water_level_fraction * shape.height_scale,
@@ -361,6 +376,8 @@ impl<'a> World<'a> {
             seeds,
             did,
             scene,
+            strange,
+            lively,
             palette,
             shape,
             atmosphere: Atmosphere::from_scene(&lit, seeds.sky),
@@ -399,6 +416,8 @@ impl<'a> World<'a> {
             environment,
             generators: std::mem::take(&mut self.generators),
             placements: std::mem::take(&mut self.placements),
+            // Said last, of all that stands ([`as_read_back`]).
+            grown: None,
             traits: HashMap::from([(
                 "base_terrain".to_string(),
                 vec!["collider_heightfield".to_string(), "ground".to_string()],
@@ -421,7 +440,7 @@ impl<'a> World<'a> {
 /// land made for that (#2116), the place on it (#2117), and what stands
 /// round the place.
 async fn on_own_ground(recipe: Recipe, did: &str, pace: &mut Pace) -> (RoomRecord, SettlementPlan) {
-    let (seed, seeds) = (recipe.seed, Seeds::of(&recipe));
+    let seeds = Seeds::of(&recipe);
     let scene = recipe.scene();
     let composed = Composed::of(recipe);
     let (mut world, grass, paving) = World::begin(seeds, did, scene, Some(&composed), pace).await;
@@ -482,11 +501,11 @@ async fn on_own_ground(recipe: Recipe, did: &str, pace: &mut Pace) -> (RoomRecor
             &dressed.plan,
             &scene,
             seeds.life,
-            hour.mood,
+            (hour.mood, recipe.sliders.lively),
         );
     }
     pace.rest().await;
-    (as_read_back(record, seed), dressed.plan)
+    (as_read_back(record, Blueprint::Own(*recipe)), dressed.plan)
 }
 
 /// A square of real Berlin (owner, 2026-10-09): the city is the settlement.
@@ -515,16 +534,19 @@ async fn on_berlin(
     let landing = world.stand_arrival(arrival);
     pace.rest().await;
     let record = world.finish(landing, Some(square));
-    (as_read_back(record, seed), SettlementPlan::default())
+    let made_from = Blueprint::Berlin(Quarter { seed, square });
+    (as_read_back(record, made_from), SettlementPlan::default())
 }
 
 /// The world as every peer reads it back once it is saved (#1704): every
 /// float on the wire's 1/10 000 grid. Built off it, the seed's last places
 /// were a different shoreline once erosion had run, and other trees, flowers
 /// and tufts standing on it - so a world changed the moment its owner saved
-/// it.
-fn as_read_back(record: RoomRecord, seed: u64) -> RoomRecord {
+/// it. With what it was made from, and a mark for each thing in it (#2118).
+fn as_read_back(mut record: RoomRecord, made_from: Blueprint) -> RoomRecord {
+    record.grown = Some(GrownFrom::new(&made_from, &record.placements));
     crate::pds::read_back(&record).unwrap_or_else(|| {
+        let seed = made_from.seed();
         bevy::log::warn!("seed {seed}: the seeded world would not write; kept as derived");
         record
     })

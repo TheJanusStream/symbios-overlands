@@ -326,17 +326,18 @@ impl Weight {
 }
 
 /// Give the seeded world `record` all that is heard in it: its nature, and
-/// what the people of the place `plan` do and play.
+/// what the people of the place `plan` do and play. `how` it is: the mood it
+/// stands in, and how lively it is, `0..1`.
 pub(super) fn all_sounds(
     record: &mut RoomRecord,
     probe: &TerrainProbe,
     plan: &SettlementPlan,
     scene: &SceneCharacter,
     seed: u64,
-    mood: Mood,
+    how: (Mood, f32),
 ) {
     let houses = houses(record, plan);
-    sounds_of(record, probe, houses, scene, seed, mood);
+    sounds_of(record, probe, houses, scene, seed, how);
 }
 
 /// The sounds of nature, and those of the people of `houses`.
@@ -346,12 +347,39 @@ fn sounds_of(
     houses: Vec<House>,
     scene: &SceneCharacter,
     seed: u64,
-    mood: Mood,
+    (mood, lively): (Mood, f32),
 ) {
     let mut site = Site::of(record, probe);
+    // Without what it remembers of its making, which it has not yet when it
+    // is given its first sounds: the same ones fit in later.
+    let grown = record.grown.take();
     let mut weight = Weight::of(record);
+    record.grown = grown;
     wild_sounds(record, &mut site, &mut weight, scene, seed, mood);
-    people_sounds(record, &mut site, &mut weight, houses, scene, seed, mood);
+    let played = played_by(scene, seed, mood, lively);
+    people_sounds(
+        record,
+        &mut site,
+        &mut weight,
+        houses,
+        scene.theme,
+        played,
+        seed,
+    );
+}
+
+/// What the people of a place play and do: of a quiet one no music, and long
+/// rests between; of a lively one short ones.
+fn played_by(scene: &SceneCharacter, seed: u64, mood: Mood, lively: f32) -> Vec<Played> {
+    /// How lively a place is at the least that has a player.
+    const PLAYER: f32 = 0.2;
+    let rests = 1.7 - 1.4 * lively;
+    let mut played = people::of(scene, seed, mood);
+    played.retain(|played| !played.music || lively >= PLAYER);
+    for played in &mut played {
+        played.rest = (played.rest.0 * rests, played.rest.1 * rests);
+    }
+    played
 }
 
 /// One of the place's own buildings: the name of its generator, and what
@@ -394,11 +422,13 @@ fn houses(record: &RoomRecord, plan: &SettlementPlan) -> Vec<House> {
 /// it is built, among the entries of the Catalogue - those of `theme` first,
 /// and the others where the landmark is none of them. One nobody knows, a
 /// ruin say, still stands there, and can carry a sound that asks for no
-/// house in particular.
+/// house in particular. `guests` are another people who may have built the
+/// landmark ([`super::strange`]): the place is of its theme all the same.
 fn standing_houses(
     record: &RoomRecord,
     did: &str,
     theme: ThemeArchetype,
+    guests: Option<ThemeArchetype>,
 ) -> (ThemeArchetype, Vec<House>) {
     let mut found: Vec<(&String, &Generator, SettlementMember)> = record
         .placements
@@ -452,7 +482,11 @@ fn standing_houses(
     let others = ThemeArchetype::ALL.into_iter().filter(|&t| t != theme);
     let (theme, kit) = std::iter::once(theme)
         .chain(others)
-        .map(|theme| (theme, kit(theme)))
+        .map(|other| {
+            let mut kits = kit(other);
+            kits.extend(guests.filter(|_| other == theme).into_iter().flat_map(kit));
+            (other, kits)
+        })
         .find(|(_, kit)| landmark.is_none_or(|tree| known(kit, tree).is_some()))
         .unwrap_or_else(|| (theme, kit(theme)));
     let houses = found
@@ -502,7 +536,8 @@ fn homes(played: &Played, houses: &[House]) -> Vec<House> {
 /// tune carries some 200.
 const NEIGHBOURS: f32 = 190.0;
 
-/// Give the settlement, whose buildings are `free`, the sounds of `seed`.
+/// Give the settlement, whose buildings are `free`, `all` its people play
+/// and do, set down by `seed`.
 ///
 /// A sound of work is the building's own, and a building has one before any
 /// has two. A player has a bench by the front of theirs: a tune's notes are
@@ -513,9 +548,9 @@ fn people_sounds(
     site: &mut Site,
     weight: &mut Weight,
     mut free: Vec<House>,
-    scene: &SceneCharacter,
+    theme: ThemeArchetype,
+    all: Vec<Played>,
     seed: u64,
-    mood: Mood,
 ) {
     // Who lives past hearing is heard by nobody who arrives.
     free.retain(|(_, house)| {
@@ -523,7 +558,7 @@ fn people_sounds(
     });
     let mut taken: Vec<House> = Vec::new();
     let mut rng = ChaCha8Rng::seed_from_u64(seed ^ BENCH_STREAM_SALT);
-    for played in people::of(scene, seed, mood) {
+    for played in all {
         if played.music {
             // Before any other house rather than nowhere, or by a street.
             let spot = homes(&played, &free)
@@ -531,7 +566,7 @@ fn people_sounds(
                 .chain(&free)
                 .find_map(|(_, member)| site.by_the_front(member, &mut rng))
                 .or_else(|| site.by_a_street(record));
-            let mut bench = a_bench(scene.theme);
+            let mut bench = a_bench(theme);
             give(&mut bench, &played);
             if let Some(spot) = spot
                 && weight.takes(&bench, 1, WORLD_WITH_MUSIC)
@@ -765,9 +800,12 @@ pub fn renew(record: &mut RoomRecord, seed: u64, did: &str) {
     record.environment.ambient_audio = air(turn);
 
     record.placements.retain(|placement| {
-        placement
-            .generator_ref()
-            .is_none_or(|name| !name.starts_with(PREFIX))
+        let name = placement.generator_ref();
+        let stays = name.is_none_or(|name| !name.starts_with(PREFIX));
+        if !stays && let Some(grown) = &mut record.grown {
+            grown.unmark(placement);
+        }
+        stays
     });
     record
         .generators
@@ -797,9 +835,25 @@ pub fn renew(record: &mut RoomRecord, seed: u64, did: &str) {
     let water = crate::pds::room::water::room_water_level(record).unwrap_or(f32::MIN);
     let probe = super::build::settlement_probe(terrain, water);
     let sound_seed = sound_seed(seed, turn);
-    let (theme, houses) = standing_houses(record, did, scene.theme);
+    let recipe = match record
+        .grown
+        .as_ref()
+        .and_then(crate::pds::GrownFrom::blueprint)
+    {
+        Some(crate::seeded::Blueprint::Own(recipe)) => Some(recipe),
+        _ => None,
+    };
+    let guests = recipe.and_then(|recipe| super::strange::Strangeness::of(&recipe).guests);
+    let (theme, houses) = standing_houses(record, did, scene.theme, guests);
     let scene = SceneCharacter { theme, ..scene };
-    sounds_of(record, &probe, houses, &scene, sound_seed, mood);
+    let before = record.placements.len();
+    let lively = recipe.map_or(0.5, |recipe| recipe.sliders.lively);
+    sounds_of(record, &probe, houses, &scene, sound_seed, (mood, lively));
+    if let Some(grown) = &mut record.grown {
+        for sound in record.placements.iter().skip(before) {
+            grown.mark(sound);
+        }
+    }
 }
 
 /// The most carriers one world is given.
@@ -1124,6 +1178,8 @@ mod tests {
                 .retain(|p| p.generator_ref().is_none_or(|n| !n.starts_with(PREFIX)));
             record.generators.retain(|n, _| !n.starts_with(PREFIX));
             record.generators.values_mut().for_each(quiet);
+            // Its marks follow its sounds.
+            record.grown = None;
             serde_json::to_value(record).expect("it can be saved")
         }
         let did = "did:plc:heard";
@@ -1221,6 +1277,7 @@ mod tests {
             .expect("a seed that draws another climate today");
         let mut composed = crate::build_room(seed, did);
         let mut older = composed.clone();
+        older.grown = None;
         for tree in older.generators.values_mut() {
             if let GeneratorKind::Terrain(terrain) = &mut tree.kind {
                 terrain.shapes.clear();

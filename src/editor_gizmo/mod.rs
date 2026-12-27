@@ -1294,7 +1294,17 @@ pub(super) struct ScenePick<'w, 's> {
         Query<'w, 's, (&'static Camera, &'static GlobalTransform), crate::camera::IsWorldCamera>,
     raycast: MeshRayCast<'w, 's>,
     spatial: SpatialQuery<'w, 's>,
-    terrain: Query<'w, 's, Entity, With<crate::terrain::TerrainMesh>>,
+    /// The ground, and the inside of a tunnel through it (#2122).
+    #[allow(clippy::type_complexity)]
+    terrain: Query<
+        'w,
+        's,
+        Entity,
+        Or<(
+            With<crate::terrain::TerrainMesh>,
+            With<crate::terrain::TunnelPart>,
+        )>,
+    >,
     /// Instance sets' copies, for the colliders that name them (#1644).
     copies: Query<'w, 's, &'static crate::world_builder::instances::InstanceCopyOf>,
     /// Whether mouse look holds the pointer (#1754).

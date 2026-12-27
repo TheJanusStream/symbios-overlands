@@ -526,7 +526,9 @@ pub fn clear_of_terrain(
         return translation;
     }
     let dir = offset / dist;
-    let ground = |x: f32, z: f32| hm.world_height_at(x, z);
+    // Of somebody in a tunnel, its floor (#2122): the hill over them is not
+    // under their camera.
+    let ground = |x: f32, z: f32| hm.floor_for(focus, x, z);
     let clamped = match settings.camera_ground_avoidance {
         CameraGroundAvoidance::Off => dist,
         CameraGroundAvoidance::CameraOnly => {

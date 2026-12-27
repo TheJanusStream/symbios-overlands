@@ -15,7 +15,7 @@ fn srgb_to_linear(c: f32) -> f32 {
     if c <= 0.04045 {
         c / 12.92
     } else {
-        ((c + 0.055) / 1.055).powf(2.4)
+        libm::powf((c + 0.055) / 1.055, 2.4)
     }
 }
 
@@ -24,7 +24,7 @@ fn linear_to_srgb(c: f32) -> f32 {
     if c <= 0.0031308 {
         c * 12.92
     } else {
-        1.055 * c.powf(1.0 / 2.4) - 0.055
+        1.055 * libm::powf(c, 1.0 / 2.4) - 0.055
     }
 }
 
@@ -41,9 +41,9 @@ pub fn linear_srgb_to_oklab([r, g, b]: [f32; 3]) -> [f32; 3] {
     let l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b;
     let m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b;
     let s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b;
-    let l_ = l.cbrt();
-    let m_ = m.cbrt();
-    let s_ = s.cbrt();
+    let l_ = libm::cbrtf(l);
+    let m_ = libm::cbrtf(m);
+    let s_ = libm::cbrtf(s);
     [
         0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
         1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_,
@@ -76,7 +76,7 @@ pub fn oklab_to_linear_srgb([l, a, b]: [f32; 3]) -> [f32; 3] {
 /// OkLab → OkLCH (cylindrical form). `h` is in degrees `[0, 360)`.
 pub fn oklab_to_oklch([l, a, b]: [f32; 3]) -> [f32; 3] {
     let c = (a * a + b * b).sqrt();
-    let mut h = b.atan2(a).to_degrees();
+    let mut h = libm::atan2f(b, a).to_degrees();
     if h < 0.0 {
         h += 360.0;
     }
@@ -86,7 +86,7 @@ pub fn oklab_to_oklch([l, a, b]: [f32; 3]) -> [f32; 3] {
 /// OkLCH → OkLab.
 pub fn oklch_to_oklab([l, c, h_deg]: [f32; 3]) -> [f32; 3] {
     let h = h_deg.to_radians();
-    [l, c * h.cos(), c * h.sin()]
+    [l, c * libm::cosf(h), c * libm::sinf(h)]
 }
 
 /// OkLCH → sRGB (`[0, 1]` per channel), gamut-clamped after the inverse

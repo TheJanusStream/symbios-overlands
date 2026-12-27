@@ -37,6 +37,9 @@ pub(super) struct PlayerPose {
     /// Facing in the spawn convention (degrees, `Quat::from_rotation_y`),
     /// normalised into `[0, 360)`.
     pub yaw_deg: f32,
+    /// Whether they stand in a tunnel (#2122): an arrival there has to say
+    /// its height, or it is on the hill over it.
+    pub inside: bool,
 }
 
 impl PlayerPose {
@@ -53,6 +56,7 @@ impl PlayerPose {
             y: tf.translation.y,
             z: tf.translation.z,
             yaw_deg,
+            inside: false,
         }
     }
 }
@@ -886,7 +890,7 @@ fn draw_arrival_point(
         *landing = enabled.then(|| match player_pose {
             Some(p) => DefaultLanding {
                 pos: Fp2([p.x, p.z]),
-                y: None,
+                y: p.inside.then_some(Fp(p.y)),
                 yaw_deg: Fp(p.yaw_deg),
                 ..Default::default()
             },
@@ -909,7 +913,7 @@ fn draw_arrival_point(
         l.yaw_deg = Fp(p.yaw_deg);
         // Only overwrite the height when the owner is pinning one;
         // a drop-pin pose keeps following the terrain.
-        if l.y.is_some() {
+        if l.y.is_some() || p.inside {
             l.y = Some(Fp(p.y));
         }
         *dirty = true;
@@ -1769,6 +1773,7 @@ mod tests {
             y: 2.0,
             z: 3.0,
             yaw_deg: 45.0,
+            inside: false,
         };
         for (player_pose, berlin) in [(None, false), (Some(pose), false), (Some(pose), true)] {
             for start in starts {

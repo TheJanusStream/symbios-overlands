@@ -1,5 +1,5 @@
 //! What somebody shaped into the generated ground by hand: a hill, a level
-//! place, a river, a ramp, a bay, a crater.
+//! place, a river, a ramp, a bay, a crater - and a tunnel through it.
 //!
 //! The terrain's record keeps them as an ordered list
 //! ([`SovereignTerrainConfig::shapes`](crate::pds::SovereignTerrainConfig::shapes)),
@@ -8,6 +8,10 @@
 //! beneath, so a hill stays a hill when the land under it is made anew. No
 //! height of the finished ground is kept anywhere: every visitor works out
 //! the same one, to the last bit.
+//!
+//! A tunnel (#2122) is the one that moves no height: it is dug through the
+//! finished ground (`crate::terrain::tunnels`), so it is no shape of the
+//! engine's, and [`ShapedPiece::engine`] has none for it.
 //!
 //! **Kinds are read openly.** A shape this build cannot read - a kind of a
 //! newer client's, or one whose numbers are not numbers - is
@@ -39,17 +43,98 @@ pub enum LandShapeKind {
     Bay,
     /// A bowl with a rim.
     Crater,
+    /// A way through the inside of the land, from mouth to mouth, or a cave
+    /// with one mouth and a chamber at its end.
+    Tunnel,
+}
+
+/// What a tunnel's mouths and its inside are made of.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TunnelMade {
+    /// Hewn into the land's own rock, and left so.
+    #[default]
+    Rock,
+    /// An arch of cut stones at each mouth.
+    Stone,
+    /// Propped with beams, as a mine is.
+    Timber,
+    /// A smooth concrete lining.
+    Concrete,
+    /// A pipe of steel rings.
+    Metal,
+}
+
+impl TunnelMade {
+    /// All of them, in the order the tools show them.
+    pub const ALL: [Self; 5] = [
+        Self::Rock,
+        Self::Stone,
+        Self::Timber,
+        Self::Concrete,
+        Self::Metal,
+    ];
+
+    /// Its word in the record and in an agent's commands.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Rock => "rock",
+            Self::Stone => "stone",
+            Self::Timber => "timber",
+            Self::Concrete => "concrete",
+            Self::Metal => "metal",
+        }
+    }
+
+    /// The one `word` names.
+    pub fn of_word(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|made| made.word() == word)
+    }
+}
+
+/// Whether a tunnel comes out at its other end.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TunnelEnd {
+    /// As the land has it: out on the other side, or a cave where the other
+    /// side is too high up to walk to.
+    #[default]
+    Ground,
+    /// It comes out, however steep that makes it.
+    Through,
+    /// It ends in a chamber inside the hill.
+    Cave,
+}
+
+impl TunnelEnd {
+    /// All of them.
+    pub const ALL: [Self; 3] = [Self::Ground, Self::Through, Self::Cave];
+
+    /// Its word in the record and in an agent's commands.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Ground => "ground",
+            Self::Through => "through",
+            Self::Cave => "cave",
+        }
+    }
+
+    /// The one `word` names.
+    pub fn of_word(word: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|end| end.word() == word)
+    }
 }
 
 impl LandShapeKind {
     /// Every kind, in the order the tools show them.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Hill,
         Self::Level,
         Self::River,
         Self::Ramp,
         Self::Bay,
         Self::Crater,
+        Self::Tunnel,
     ];
 
     /// Its word in the record and in an agent's commands.
@@ -61,6 +146,7 @@ impl LandShapeKind {
             Self::Ramp => "ramp",
             Self::Bay => "bay",
             Self::Crater => "crater",
+            Self::Tunnel => "tunnel",
         }
     }
 
@@ -72,21 +158,23 @@ impl LandShapeKind {
     /// The fewest points that make one.
     pub fn least_points(self) -> usize {
         match self {
-            Self::River | Self::Ramp => 2,
+            Self::River | Self::Ramp | Self::Tunnel => 2,
             _ => 1,
         }
     }
 
-    fn engine(self) -> gen_jobs::ground::ShapeKind {
+    /// What the engine lays on the land for it: nothing for a tunnel.
+    fn engine(self) -> Option<gen_jobs::ground::ShapeKind> {
         use gen_jobs::ground::ShapeKind;
-        match self {
+        Some(match self {
             Self::Hill => ShapeKind::Hill,
             Self::Level => ShapeKind::Level,
             Self::River => ShapeKind::River,
             Self::Ramp => ShapeKind::Ramp,
             Self::Bay => ShapeKind::Bay,
             Self::Crater => ShapeKind::Crater,
-        }
+            Self::Tunnel => return None,
+        })
     }
 }
 
@@ -97,14 +185,17 @@ pub struct ShapedPiece {
     /// Where it stands, in the world's X and Z (m): one point, or the line
     /// it follows.
     pub points: Vec<Fp2>,
-    /// How wide its middle is (m).
+    /// How wide its middle is (m); a tunnel's, from wall to wall.
     pub width: Fp,
-    /// How far its sides run out past the middle (m).
+    /// How far its sides run out past the middle (m); for a cave, how much
+    /// further its chamber opens to each side.
     pub sides: Fp,
     /// How far it lifts or sinks the ground (m); below nothing a hill is a
-    /// hollow and a level place lies deeper. A ramp has none.
+    /// hollow and a level place lies deeper. A ramp has none, and a tunnel's
+    /// is its headroom.
     pub height: Fp,
     /// How much wind and rain had of it, `0..1`: smooth as drawn at nothing.
+    /// A tunnel's rock is hewn that roughly.
     pub weathered: Fp,
     /// Which one of all the weathered shapes of these numbers it is.
     pub seed: u32,
@@ -114,22 +205,34 @@ pub struct ShapedPiece {
     /// The seeded land's own, touched by no hand since: another roll of the
     /// world brings its own in its place, and keeps what a hand laid.
     pub seeded: bool,
+    /// A tunnel's alone: what it is made of, and whether it comes out.
+    pub made: TunnelMade,
+    pub end: TunnelEnd,
 }
 
 impl ShapedPiece {
     /// One of `kind` through `points` in the sizes it starts with.
     pub fn new(kind: LandShapeKind, points: impl IntoIterator<Item = [f32; 2]>) -> Self {
-        let start = gen_jobs::ground::Shape::new(kind.engine(), Vec::new());
+        let [width, sides, height, weathered] = match kind.engine() {
+            Some(engine) => {
+                let start = gen_jobs::ground::Shape::new(engine, Vec::new());
+                [start.width, start.sides, start.height, start.weathered]
+            }
+            // Wide enough for a car and high enough for a rider.
+            None => [5.0, 4.0, 4.0, 1.0],
+        };
         Self {
             kind,
             points: points.into_iter().map(Fp2).collect(),
-            width: Fp(start.width),
-            sides: Fp(start.sides),
-            height: Fp(start.height),
-            weathered: Fp(start.weathered),
+            width: Fp(width),
+            sides: Fp(sides),
+            height: Fp(height),
+            weathered: Fp(weathered),
             seed: 0,
             pin: None,
             seeded: false,
+            made: TunnelMade::default(),
+            end: TunnelEnd::default(),
         }
     }
 
@@ -197,20 +300,25 @@ impl ShapedPiece {
             .pin
             .filter(|p| p.0.iter().all(|v| v.is_finite()))
             .map(|p| Fp2(p.0.map(|v| v.clamp(-reach, reach))));
-        bound(
-            &mut self.width,
-            0.0,
-            limits::MAX_LAND_SHAPE_WIDTH,
-            start.width,
-        );
-        bound(
-            &mut self.sides,
-            0.0,
-            limits::MAX_LAND_SHAPE_SIDES,
-            start.sides,
-        );
         let most = limits::MAX_LAND_SHAPE_HEIGHT;
-        bound(&mut self.height, -most, most, start.height);
+        let (width, sides, height) = if self.kind == LandShapeKind::Tunnel {
+            (
+                limits::TUNNEL_WIDTH,
+                (0.0, limits::MAX_TUNNEL_CHAMBER),
+                limits::TUNNEL_HEADROOM,
+            )
+        } else {
+            self.made = TunnelMade::default();
+            self.end = TunnelEnd::default();
+            (
+                (0.0, limits::MAX_LAND_SHAPE_WIDTH),
+                (0.0, limits::MAX_LAND_SHAPE_SIDES),
+                (-most, most),
+            )
+        };
+        bound(&mut self.width, width.0, width.1, start.width);
+        bound(&mut self.sides, sides.0, sides.1, start.sides);
+        bound(&mut self.height, height.0, height.1, start.height);
         bound(&mut self.weathered, 0.0, 1.0, start.weathered);
         !self.points.is_empty()
     }
@@ -219,13 +327,23 @@ impl ShapedPiece {
     /// number as the wire holds it (#1704), so an owner's half-stopped slider
     /// builds the ground its visitors build. The ground it is laid on moves
     /// it to its own corner (`crate::terrain::reshape`): only that knows how
-    /// large it is, a Berlin square's being the square's.
-    pub fn engine(&self) -> gen_jobs::ground::Shape {
+    /// large it is, a Berlin square's being the square's. `None` for a
+    /// tunnel, which moves no height.
+    pub fn engine(&self) -> Option<gen_jobs::ground::Shape> {
+        Some(self.engine_as(self.kind.engine()?))
+    }
+
+    /// The smooth line it follows through its points, in the world's X and Z.
+    pub fn line(&self) -> Vec<[f32; 2]> {
+        // A tunnel bends as a ramp does.
+        let kind = self.kind.engine();
+        self.engine_as(kind.unwrap_or(gen_jobs::ground::ShapeKind::Ramp))
+            .line()
+    }
+
+    fn engine_as(&self, kind: gen_jobs::ground::ShapeKind) -> gen_jobs::ground::Shape {
         let place = |p: &Fp2| p.0.map(|v| Fp(v).on_wire().0);
-        let mut shape = gen_jobs::ground::Shape::new(
-            self.kind.engine(),
-            self.points.iter().map(place).collect(),
-        );
+        let mut shape = gen_jobs::ground::Shape::new(kind, self.points.iter().map(place).collect());
         shape.width = self.width.on_wire().0;
         shape.sides = self.sides.on_wire().0;
         shape.height = self.height.on_wire().0;
@@ -287,6 +405,14 @@ struct PieceOnWire {
     pin: Option<Fp2>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     seeded: bool,
+    #[serde(default, skip_serializing_if = "is_start")]
+    made: TunnelMade,
+    #[serde(default, skip_serializing_if = "is_start")]
+    end: TunnelEnd,
+}
+
+fn is_start<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 fn is_zero(seed: &u32) -> bool {
@@ -306,6 +432,8 @@ impl Serialize for LandShape {
                 seed: piece.seed,
                 pin: piece.pin,
                 seeded: piece.seeded,
+                made: piece.made,
+                end: piece.end,
             }
             .serialize(s),
             Self::Newer(value) => value.serialize(s),
@@ -330,6 +458,8 @@ impl<'de> Deserialize<'de> for LandShape {
             seed: read.seed,
             pin: read.pin,
             seeded: read.seeded,
+            made: read.made,
+            end: read.end,
         }))
     }
 }
@@ -361,6 +491,14 @@ pub(crate) fn sanitize(shapes: &mut Vec<LandShape>) {
                 && keeps(value, NEWER_DEPTH)
                 && serde_json::to_vec(value).is_ok_and(|bytes| bytes.len() <= NEWER_BYTES)
         }
+    });
+    let mut tunnels = 0;
+    shapes.retain(|shape| {
+        let tunnel = shape
+            .piece()
+            .is_some_and(|piece| piece.kind == LandShapeKind::Tunnel);
+        tunnels += usize::from(tunnel);
+        !tunnel || tunnels <= limits::MAX_TUNNELS
     });
     shapes.truncate(limits::MAX_LAND_SHAPES);
 }
@@ -400,6 +538,46 @@ mod tests {
         terrain.sanitize();
         let back = read(serde_json::to_value(&terrain).unwrap());
         assert_eq!(back.shapes, terrain.shapes);
+    }
+
+    /// A tunnel is kept with what it is made of and where it ends, says
+    /// neither where nobody chose, is bounded as a thing one walks through,
+    /// and lays nothing on the land.
+    #[test]
+    fn a_tunnel_is_kept_and_moves_no_height() {
+        let plain = ShapedPiece::new(LandShapeKind::Tunnel, [[0.0, 0.0], [60.0, 0.0]]);
+        let written = serde_json::to_value(LandShape::from(plain.clone())).unwrap();
+        assert!(written.get("made").is_none() && written.get("end").is_none());
+        let mut chosen = plain.clone();
+        chosen.made = TunnelMade::Timber;
+        chosen.end = TunnelEnd::Cave;
+        chosen.width = Fp(900.0);
+        chosen.height = Fp(-3.0);
+        let mut terrain = SovereignTerrainConfig {
+            shapes: vec![plain.into(); 40],
+            ..Default::default()
+        };
+        terrain.shapes.insert(0, chosen.into());
+        terrain.sanitize();
+        assert_eq!(terrain.shapes.len(), limits::MAX_TUNNELS);
+        assert!(terrain.engine_shapes().is_empty());
+        let back = read(serde_json::to_value(&terrain).unwrap());
+        assert_eq!(back.shapes, terrain.shapes);
+        let piece = back.shapes[0].piece().unwrap();
+        assert_eq!(
+            (piece.made, piece.end),
+            (TunnelMade::Timber, TunnelEnd::Cave)
+        );
+        assert_eq!(piece.width.0, limits::TUNNEL_WIDTH.1);
+        assert_eq!(piece.height.0, limits::TUNNEL_HEADROOM.0);
+        for made in TunnelMade::ALL {
+            assert_eq!(json!(made), json!(made.word()));
+            assert_eq!(TunnelMade::of_word(made.word()), Some(made));
+        }
+        for end in TunnelEnd::ALL {
+            assert_eq!(json!(end), json!(end.word()));
+            assert_eq!(TunnelEnd::of_word(end.word()), Some(end));
+        }
     }
 
     /// A kind of a newer client's, or numbers this build cannot read: kept,

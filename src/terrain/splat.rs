@@ -485,6 +485,7 @@ pub(super) fn apply_splat_textures(
     commands.insert_resource(
         TerrainSurfaceQuery::new(TerrainQuery::new(hm.clone(), mapper), world_extent * 0.5)
             .with_ground(hm_res.ground().cloned())
+            .with_tunnels(hm_res.tunnels_to_keep())
             .with_painted(painted.then(|| layer.clone())),
     );
     // The room's water as drawn - its sea and its lakes (#1760), or Berlin's

@@ -30,24 +30,41 @@ use crate::splat::SplatTerrainMaterial;
 
 /// What a record lays over its generated land: `None` where nobody shaped
 /// it, and nothing of the way the ground is built changes.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Shaping {
     shapes: Vec<gen_jobs::ground::Shape>,
+    /// What is dug through the land once the shapes lie on it (#2122).
+    tunnels: Vec<crate::pds::ShapedPiece>,
     /// The sea a bay is sunk under, in a world with one.
     sea: Option<f32>,
 }
 
 impl Shaping {
     pub(crate) fn of(record: &RoomRecord) -> Option<Self> {
-        let shapes = find_terrain_config(record)?.engine_shapes();
-        (!shapes.is_empty()).then(|| Self {
+        let terrain = find_terrain_config(record)?;
+        let (shapes, tunnels) = (terrain.engine_shapes(), terrain.tunnels());
+        (!shapes.is_empty() || !tunnels.is_empty()).then(|| Self {
             shapes,
+            tunnels,
             sea: sea(record),
         })
     }
 
+    /// Its tunnels through `land`, which has the shapes on it already.
+    pub(super) fn dig(&self, land: &HeightMap) -> Option<super::tunnels::Dug> {
+        super::tunnels::dig(land, &self.tunnels, self.sea)
+    }
+
+    /// Whether anything of it lifts the land: a tunnel alone moves no height.
+    pub(super) fn moves_the_land(&self) -> bool {
+        !self.shapes.is_empty()
+    }
+
     /// `land` with the shapes on it, worked out here and now.
     pub(crate) fn lay(&self, land: &HeightMap) -> HeightMap {
+        if !self.moves_the_land() {
+            return land.clone();
+        }
         match self.job(land).run() {
             GenResult::Heightmap(shaped) => super::heightmap::heightmap_from_data(shaped),
             _ => unreachable!("a shaping job yields a heightmap"),
@@ -72,6 +89,9 @@ impl Shaping {
     /// of its own instead of the ground: a world is never shown without the
     /// hill its other visitors stand on.
     pub(super) async fn laid_on(&self, land: &HeightMap) -> HeightMap {
+        if !self.moves_the_land() {
+            return land.clone();
+        }
         match crate::offload::offload(self.job(land)).await {
             GenResult::Heightmap(shaped) => super::heightmap::heightmap_from_data(shaped),
             _ => self.lay(land),
@@ -105,13 +125,14 @@ fn in_corner_frame(
 }
 
 /// The height of the sea in `record`'s world, where it has water.
-pub(crate) fn sea(record: &RoomRecord) -> Option<f32> {
+pub fn sea(record: &RoomRecord) -> Option<f32> {
     use crate::pds::room::water::{sea_level, terrain_layers};
     sea_level(&terrain_layers(record))
 }
 
 /// What of the record beside the terrain moves its shaped ground, for its
-/// key: the sea where a bay reaches for it, and nothing else.
+/// key: the sea where a bay reaches for it or a tunnel must stay out of it, and
+/// nothing else.
 pub(super) fn key_of_sea(
     cfg: &crate::pds::SovereignTerrainConfig,
     record: &RoomRecord,
@@ -119,7 +140,7 @@ pub(super) fn key_of_sea(
     cfg.shapes
         .iter()
         .filter_map(crate::pds::LandShape::piece)
-        .any(|piece| piece.kind == LandShapeKind::Bay)
+        .any(|piece| matches!(piece.kind, LandShapeKind::Bay | LandShapeKind::Tunnel))
         .then(|| format!("|sea={:?}", sea(record)))
 }
 
@@ -284,10 +305,25 @@ pub(super) struct ReshapedGround;
 pub(super) fn land_in_place(
     commands: &mut Commands,
     standing: &mut FinishedHeightMap,
-    heights: HeightMap,
+    ground: FinishedHeightMap,
 ) {
-    let area = GroundArea::between(&standing.0, &heights);
-    standing.0 = heights;
+    let mut area = GroundArea::between(&standing.0, &ground.0);
+    // Where a tunnel opens the land the ground is another one too, though no
+    // height moved: what grew there must go, and come back when it is filled.
+    let opened = |ground: &FinishedHeightMap| -> Vec<GroundArea> {
+        ground
+            .tunnels()
+            .map_or_else(Vec::new, |tunnels| tunnels.areas().collect())
+    };
+    let (before, after) = (opened(standing), opened(&ground));
+    if before != after {
+        for piece in before.into_iter().chain(after) {
+            area = Some(area.map_or(piece, |area| area.join(piece)));
+        }
+    }
+    let geo = standing.1.take().and_then(|beside| beside.geo);
+    let tunnels = ground.1.and_then(|beside| beside.tunnels);
+    *standing = FinishedHeightMap(ground.0, super::Beside::of(geo, tunnels));
     if let Some(area) = area {
         commands.insert_resource(LastReshaped(area));
         commands.queue(move |world: &mut World| {
@@ -300,12 +336,14 @@ pub(super) fn land_in_place(
 /// Give the standing ground the collider and the mesh of its new heights:
 /// the same body and the same material, in one frame, so nobody ever stands
 /// on nothing and nothing flashes. Its weights are owed after.
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub(super) fn swap_reshaped_ground(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     heights: Res<FinishedHeightMap>,
     mut prebuilt: Option<ResMut<super::heightmap::PrebuiltGround>>,
+    mut dress: super::heightmap::TunnelDress,
+    tunnels: Query<(), With<super::heightmap::TunnelPart>>,
     terrain: Query<(Entity, &Children), (With<TerrainMesh>, Without<OutgoingTerrain>)>,
     // The land behind the edge wears the same material (#2108).
     ground: Query<
@@ -314,17 +352,23 @@ pub(super) fn swap_reshaped_ground(
             With<MeshMaterial3d<SplatTerrainMaterial>>,
             Without<FarLand>,
             Without<crate::crossing::see_through::Elsewhere>,
+            // A tunnel's own rock is changed whole, below.
+            Without<super::heightmap::TunnelPart>,
         ),
     >,
     mut splat: ResMut<super::TerrainSplatState>,
 ) {
     commands.remove_resource::<ReshapedGround>();
-    let (mesh, collider) = super::heightmap::ground_parts(&mut commands, &mut prebuilt, &heights.0);
+    let parts = super::heightmap::ground_parts(&mut commands, &mut prebuilt, &heights);
     let Ok((root, children)) = terrain.single() else {
         return;
     };
-    let mesh = mesh.into_handle(&mut meshes);
-    commands.entity(root).insert(collider);
+    let mesh = parts.mesh.into_handle(&mut meshes);
+    commands.entity(root).insert(parts.collider);
+    for old in children.iter().filter(|child| tunnels.contains(*child)) {
+        commands.entity(old).despawn();
+    }
+    dress.spawn(&mut commands, &mut meshes, root, parts.tunnels);
     for child in children.iter().filter(|child| ground.contains(*child)) {
         // Its bounds are the old hill's: worked out anew without them.
         commands
@@ -352,13 +396,17 @@ mod tests {
         land.data_mut().fill(4.0);
         let mut hill = ShapedPiece::new(LandShapeKind::Hill, [[60.0, -80.0]]);
         hill.weathered = crate::pds::Fp(0.0);
-        let shapes = vec![hill.engine()];
+        let shapes = vec![hill.engine().expect("a hill moves the land")];
         let area = GroundArea {
             lo: Vec2::new(0.0, -140.0),
             hi: Vec2::new(400.0, -20.0),
         };
         let sketch = Sketch::of(&land, &shapes, None, area).expect("a piece of it");
-        let shaped = Shaping { shapes, sea: None }.lay(&land);
+        let shaped = Shaping {
+            shapes,
+            ..Default::default()
+        }
+        .lay(&land);
         for at in [
             Vec2::new(60.0, -80.0),
             Vec2::new(80.0, -90.0),
@@ -388,8 +436,8 @@ mod tests {
         use crate::pds::{LandShapeKind, ShapedPiece};
         let hill = ShapedPiece::new(LandShapeKind::Hill, [[60.0, -80.0]]);
         let shaping = Shaping {
-            shapes: vec![hill.engine()],
-            sea: None,
+            shapes: hill.engine().into_iter().collect(),
+            ..Default::default()
         };
         for (cells, scale) in [(257, 2.0), (301, 1.0), (129, 3.7)] {
             let shaped = shaping.lay(&HeightMap::new(cells, cells, scale));
@@ -456,6 +504,43 @@ mod tests {
             "the ground takes its new shape"
         );
         assert_eq!(world.get::<Mesh3d>(far), Some(&behind));
+    }
+
+    /// A tunnel dug into the ground that stands opens it in place, and its
+    /// insides go with it when it is filled in (#2122).
+    #[test]
+    fn a_tunnel_comes_and_goes_in_place() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<Image>>();
+        world.init_resource::<Assets<SplatTerrainMaterial>>();
+        world.init_resource::<Assets<crate::weathered::WeatheredMaterial>>();
+        world.init_resource::<super::super::TerrainSplatState>();
+        let hm = super::super::tunnels::tests::ridge();
+        world.insert_resource(FinishedHeightMap(hm.clone(), None));
+        world
+            .run_system_once(super::super::heightmap::spawn_terrain_mesh)
+            .expect("the spawn runs");
+        let parts = |world: &mut World| {
+            world
+                .query::<(&super::super::TunnelPart, &ChildOf)>()
+                .iter(world)
+                .count()
+        };
+        assert_eq!(parts(&mut world), 0, "no tunnel, nothing of one");
+        let piece = super::super::tunnels::tests::through();
+        let dug = super::super::tunnels::dig(&hm, &[piece], None).expect("a tunnel");
+        let beside = super::super::Beside::of(None, Some(dug.plan.clone()));
+        for (beside, some) in [(beside.clone(), true), (None, false), (beside, true)] {
+            world.insert_resource(FinishedHeightMap(hm.clone(), beside));
+            world.insert_resource(ReshapedGround);
+            world
+                .run_system_once(swap_reshaped_ground)
+                .expect("the swap runs");
+            assert_eq!(parts(&mut world) > 1, some);
+        }
     }
 
     /// Two pieces moved before the world is built again are both built; a

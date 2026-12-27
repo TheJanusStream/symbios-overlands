@@ -64,6 +64,7 @@ pub(crate) fn small_room() -> RoomRecord {
         default_landing: None,
         geo_source: None,
         identity: None,
+        grown: None,
         opaque_refs: Default::default(),
         saved: Default::default(),
     }

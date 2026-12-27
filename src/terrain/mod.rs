@@ -44,6 +44,9 @@
 //!   that watches the live record's terrain config fingerprint.
 //! * [`ahead`] - the ground of the region behind a door, built before one
 //!   goes through it (#2100).
+//! * [`tunnels`] - the ways through the inside of the land, and the one
+//!   question of whoever reads the ground's height: is this place inside one,
+//!   and where is its floor? (#2122)
 //! * [`tangents`] - the ground mesh's tangents, mikktspace's bit for bit,
 //!   read off the grid (#1904).
 //!
@@ -58,6 +61,7 @@ pub mod derived;
 pub(crate) mod far;
 pub mod geo;
 mod heightmap;
+pub(crate) use heightmap::TunnelPart;
 mod lifecycle;
 pub(crate) use lifecycle::RepaintGround;
 mod lots;
@@ -68,13 +72,15 @@ pub(crate) use paths::ways as path_ways;
 pub mod referenced;
 mod reshape;
 mod take_along;
+pub use reshape::sea;
 pub(crate) use reshape::{
-    GeneratedLand, GroundArea, GroundMoved, LastReshaped, Sketch, generated_land, sea,
+    GeneratedLand, GroundArea, GroundMoved, LastReshaped, Sketch, generated_land,
 };
 pub use take_along::TakeAlong;
 mod roads;
 mod splat;
 pub(crate) mod tangents;
+pub mod tunnels;
 pub use splat::{GroundGrass, GroundGrassSet, GroundWeather, GroundWeatherNow};
 // The render tool's terrain report reads the ground's weights with it (#1461);
 // the web build has no render tool.
@@ -130,9 +136,38 @@ pub struct WaterVolume;
 #[derive(Resource)]
 pub struct FinishedHeightMap(
     pub HeightMap,
-    /// Berlin's ground under these heights; `None` for procedural ground.
-    pub Option<geo::GeoGround>,
+    /// What the heights alone do not say; `None` for procedural ground with
+    /// no tunnel in it.
+    pub Option<Beside>,
 );
+
+/// What lands beside the heights of a ground, and goes with them.
+#[derive(Clone, Default)]
+pub struct Beside {
+    /// Berlin's ground under these heights.
+    pub geo: Option<geo::GeoGround>,
+    /// The tunnels dug through them (#2122).
+    pub tunnels: Option<std::sync::Arc<tunnels::Tunnels>>,
+}
+
+impl Beside {
+    /// The two, or `None` where there is neither.
+    fn of(
+        geo: Option<geo::GeoGround>,
+        tunnels: Option<std::sync::Arc<tunnels::Tunnels>>,
+    ) -> Option<Self> {
+        (geo.is_some() || tunnels.is_some()).then_some(Self { geo, tunnels })
+    }
+}
+
+impl From<geo::GeoGround> for Beside {
+    fn from(geo: geo::GeoGround) -> Self {
+        Self {
+            geo: Some(geo),
+            tunnels: None,
+        }
+    }
+}
 
 /// Which terrain the [`FinishedHeightMap`] was generated from: the
 /// [`terrain_source_key`] of the record the task started on, written with
@@ -348,7 +383,67 @@ impl FinishedHeightMap {
     /// land use and water level. `None` for procedural ground, and for a
     /// Berlin region whose land use could not be had.
     pub fn ground(&self) -> Option<&geo::GeoGround> {
-        self.1.as_ref()
+        self.1.as_ref()?.geo.as_ref()
+    }
+
+    /// The tunnels dug through it; `None` in a world without one.
+    pub fn tunnels(&self) -> Option<&tunnels::Tunnels> {
+        self.1.as_ref()?.tunnels.as_deref()
+    }
+
+    /// The same to keep, for whoever stands apart from the ground.
+    pub(crate) fn tunnels_to_keep(&self) -> Option<std::sync::Arc<tunnels::Tunnels>> {
+        self.1.as_ref()?.tunnels.clone()
+    }
+
+    /// The one question to ask before calling a place under the ground
+    /// "fallen through" (#2122): the inside of the tunnel at `p`, where there
+    /// is one.
+    pub fn in_tunnel(&self, p: Vec3) -> Option<tunnels::Within> {
+        self.tunnels()?.at(p, || self.world_height_at(p.x, p.z))
+    }
+
+    /// The ground under somebody at `p`: a tunnel's floor in a tunnel, and
+    /// the land everywhere else.
+    pub fn floor_at(&self, p: Vec3) -> f32 {
+        self.in_tunnel(p)
+            .map_or_else(|| self.world_height_at(p.x, p.z), |inside| inside.floor)
+    }
+
+    /// The ground somebody set down at `(x, z)` stands on, and its normal:
+    /// a tunnel's level floor where `y`, the height they were given, is in
+    /// one (#2122), and the land everywhere else.
+    pub fn stands_at(&self, x: f32, y: Option<f32>, z: f32) -> (f32, Vec3) {
+        y.and_then(|y| self.in_tunnel(Vec3::new(x, y, z)))
+            .map_or_else(
+                || (self.world_height_at(x, z), self.normal_at(x, z)),
+                |inside| (inside.floor, Vec3::Y),
+            )
+    }
+
+    /// The ground at `(x, z)` for a body at `body`, a step or an arm's length
+    /// from there: in a tunnel that is its floor, and where the place asked
+    /// for lies in the rock beside it, the floor the body itself is on. The
+    /// land over a tunnel is no ground of anybody inside.
+    pub fn floor_for(&self, body: Vec3, x: f32, z: f32) -> f32 {
+        let Some(inside) = self.in_tunnel(body) else {
+            return self.floor_at(Vec3::new(x, body.y, z));
+        };
+        if let Some(there) = self.in_tunnel(Vec3::new(x, body.y, z)) {
+            return there.floor;
+        }
+        let land = self.world_height_at(x, z);
+        if land > inside.ceiling.min(body.y + 1.0) {
+            inside.floor
+        } else {
+            land
+        }
+    }
+
+    /// Whether the land is open over a tunnel at `at`: nothing grows there
+    /// and nothing is set down.
+    pub fn opens_at(&self, at: Vec2) -> bool {
+        self.tunnels().is_some_and(|tunnels| tunnels.opens_at(at))
     }
 
     /// The ground's height at **world** coordinates ([`ground_height`]):
@@ -581,10 +676,15 @@ pub fn rebuild_heightmap_for_record(record: &crate::pds::RoomRecord) -> HeightMa
 #[cfg(not(target_arch = "wasm32"))]
 pub fn rebuild_terrain_for_record(record: &crate::pds::RoomRecord) -> FinishedHeightMap {
     let land = rebuild_generated_land_for_record(record);
-    match reshape::Shaping::of(record) {
-        Some(shaping) => FinishedHeightMap(shaping.lay(&land.0), land.1),
-        None => land,
-    }
+    let Some(shaping) = reshape::Shaping::of(record) else {
+        return land;
+    };
+    let shaped = shaping.lay(&land.0);
+    let dug = shaping.dig(&shaped).map(|dug| dug.plan);
+    FinishedHeightMap(
+        shaped,
+        Beside::of(land.1.and_then(|beside| beside.geo), dug),
+    )
 }
 
 /// [`rebuild_terrain_for_record`] before anybody shaped it: the land the
@@ -601,7 +701,7 @@ pub fn rebuild_generated_land_for_record(record: &crate::pds::RoomRecord) -> Fin
     {
         let (heights, ground) =
             geo::fetch_core_blocking(square, &cfg).unwrap_or_else(|reason| panic!("{reason}"));
-        return FinishedHeightMap(heights, Some(ground));
+        return FinishedHeightMap(heights, Some(ground.into()));
     }
     let params = crate::pds::terrain::heightmap_params(&cfg);
     match crate::offload::GenJob::Heightmap(params).run() {
@@ -679,6 +779,13 @@ pub fn register_headless_terrain(app: &mut App) {
                 mark_splat_applied,
             )
                 .chain(),
+        )
+        .add_systems(
+            Update,
+            crate::water::bodies::keep_tunnels_dry.run_if(
+                resource_exists::<FinishedHeightMap>
+                    .and_then(resource_exists::<crate::water::WaterSurfaces>),
+            ),
         )
         .init_resource::<splat::GroundWeatherNow>()
         .add_systems(
@@ -933,6 +1040,14 @@ impl Plugin for TerrainPlugin {
                     // Widened for the attract backdrop, like the group
                     // above (#897).
                     .run_if(crate::attract::world_pipeline_active),
+            )
+            // No lake over a tunnel is water to who walks in it (#2122).
+            .add_systems(
+                Update,
+                crate::water::bodies::keep_tunnels_dry.run_if(
+                    resource_exists::<FinishedHeightMap>
+                        .and_then(resource_exists::<crate::water::WaterSurfaces>),
+                ),
             )
             // The drawn weather on the ground (#1683).
             .init_resource::<splat::GroundWeatherNow>()
@@ -1242,7 +1357,7 @@ mod world_height_tests {
             }
         }
         let ground = geo::GeoGround::from_cover(21, 2.0, vec![None; 21 * 21], Vec::new());
-        let berlin = FinishedHeightMap(core, Some(ground));
+        let berlin = FinishedHeightMap(core, Some(ground.into()));
         assert_eq!(berlin.walkable_half_extent(), 20.0);
         // Past the edge, the edge's height and slope hold.
         assert_eq!(berlin.world_height_at(60.0, 0.0), 30.0);

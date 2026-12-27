@@ -109,6 +109,7 @@ impl World<'_> {
             &self.scene,
             self.seeds.land,
             growth.giant.is_some(),
+            self.strange.and_then(|strange| strange.giant),
             viewpoint,
             &crate::room::feature::KeepClear {
                 stands: &stands,
@@ -219,12 +220,16 @@ impl World<'_> {
         }
     }
 
+    fn built(&self, member: &SettlementMember, wear: f32) -> Option<Generator> {
+        let kept = (self.scene.prosperity, wear);
+        build_member_generator(member, self.did, kept, self.lively)
+    }
+
     /// `member` under `name`. A slug that no longer resolves is skipped: a
     /// removed catalogue entry must not strand the whole world on the
     /// recovery banner.
     fn stand_member(&mut self, member: &SettlementMember, name: &str, wear: f32) {
-        let Some(built) = build_member_generator(member, self.did, self.scene.prosperity, wear)
-        else {
+        let Some(built) = self.built(member, wear) else {
             return;
         };
         let grammar = built.draws_a_grammar();
@@ -242,8 +247,7 @@ impl World<'_> {
         landing: [f32; 2],
         wear: f32,
     ) {
-        let Some(tree) = build_member_generator(members[0], self.did, self.scene.prosperity, wear)
-        else {
+        let Some(tree) = self.built(members[0], wear) else {
             return;
         };
         let name = format!("{SETTLEMENT_PROP}{slug}");
@@ -385,6 +389,11 @@ impl World<'_> {
 
     /// Gulls wheeling over the water nearest the arrival (#1782).
     fn fly_gulls(&mut self, viewpoint: &Viewpoint) {
+        /// How lively a world is at the least that has gulls.
+        const GULLS_COME: f32 = 0.15;
+        if self.lively < GULLS_COME {
+            return;
+        }
         let Some(at) = crate::room::life::gulls(&self.probe, viewpoint) else {
             return;
         };
@@ -423,8 +432,8 @@ impl World<'_> {
 pub(crate) fn build_member_generator(
     member: &crate::SettlementMember,
     did: &str,
-    prosperity: f32,
-    escalation: f32,
+    (prosperity, escalation): (f32, f32),
+    lively: f32,
 ) -> Option<Generator> {
     let entry = crate::catalogue::by_slug(member.slug)?;
     let mut member_gen = entry.build(did);
@@ -450,7 +459,7 @@ pub(crate) fn build_member_generator(
     // A calm world's grammar houses smoke from their chimneys (#1782): its
     // buildings stand whole, a ruin's hearth is cold.
     if crate::seeded::EscalationTier::from_unit(escalation) == crate::seeded::EscalationTier::Calm {
-        crate::room::life::light_the_hearths(&mut member_gen, member.grammar_seed);
+        crate::room::life::light_the_hearths(&mut member_gen, member.grammar_seed, lively);
     }
     scale_about_ground(&mut member_gen, member.scale);
     Some(member_gen)

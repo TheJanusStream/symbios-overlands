@@ -280,6 +280,11 @@ pub(super) const TAKEOFF_SECS: f32 = 0.1;
 /// metre up is not.
 const STALE_WITHIN: f32 = 0.25;
 
+/// Over a body's root, where it is asked whether the body is in a tunnel
+/// (#2122): a root lies on the floor to a hair, and a floor's own height is
+/// neither in nor out.
+const KNEE: Vec3 = Vec3::new(0.0, 0.4, 0.0);
+
 /// How far apart along a body the terrain is read to say whether it is under
 /// the body, metres (#1835 end review, finding 1): a crest's kink between two
 /// samples is then at most 5 cm from one, a few millimetres of clearance on a
@@ -595,7 +600,7 @@ pub(crate) fn fill_terrain_ground(
     let step_up = FootingConfig::default().max_step_up + RAY_HEADROOM;
     let ground = |at: Vec2| {
         let world = start + across * at.x + along * at.y;
-        let terrain = heightmap.world_height_at(world.x, world.z);
+        let terrain = heightmap.floor_for(start + KNEE, world.x, world.z);
         let surface = if structures.is_empty() {
             terrain
         } else {
@@ -1045,7 +1050,7 @@ fn fill_structure_ground(
     let mut patch = drive.ground.take().unwrap_or_default();
     patch.resample(reach, GROUND_STEP, |at| {
         let world = start + across * at.x + along * at.y;
-        let terrain = heightmap.world_height_at(world.x, world.z);
+        let terrain = heightmap.floor_for(start + KNEE, world.x, world.z);
         let from = Vec3::new(world.x, terrain.max(start.y) + step_up, world.z);
         let (structure, terrain_ground) = if structures.is_empty() {
             (
@@ -1190,7 +1195,7 @@ fn terrain_under(
         let over = (0..=4u8)
             .map(|i| {
                 let at = start + along * (from + (to - from) * f32::from(i) / 4.0);
-                start.y - heightmap.world_height_at(at.x, at.z)
+                start.y - heightmap.floor_for(start + KNEE, at.x, at.z)
             })
             .fold(f32::INFINITY, f32::min);
         return over <= STALE_WITHIN;
@@ -1199,7 +1204,7 @@ fn terrain_under(
     // centimetres either way, and not the heightmap's normal, which is read
     // over a whole cell and rounds a crest off.
     let ground = |x: f32, z: f32| {
-        let height = |x: f32, z: f32| heightmap.world_height_at(x, z);
+        let height = |x: f32, z: f32| heightmap.floor_for(start + KNEE, x, z);
         let e = UNDER_STEP * 0.5;
         let slope = Vec2::new(
             (height(x + e, z) - height(x - e, z)) / (2.0 * e),
@@ -2241,7 +2246,7 @@ impl Underfoot<'_, '_> {
         for u in [0.0, 0.5, 1.0] {
             for v in [0.0, 0.5, 1.0] {
                 let at = point(reach.min + reach.size() * Vec2::new(u, v));
-                let terrain = heightmap.world_height_at(at.x, at.z);
+                let terrain = heightmap.floor_for(start + KNEE, at.x, at.z);
                 (low, high) = (low.min(terrain), high.max(terrain));
             }
         }

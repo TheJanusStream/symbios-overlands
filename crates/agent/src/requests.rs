@@ -474,6 +474,8 @@ pub(super) fn shape(args: ShapeArgs) -> Result<ExitCode, String> {
         height: numbers.height,
         weathered: numbers.weathered,
         seed: numbers.seed,
+        made: numbers.made.clone(),
+        end: numbers.end.clone(),
     };
     let (account, action) = match args.action {
         ShapeAction::List(account) => (account, ShapeRequest::List),
