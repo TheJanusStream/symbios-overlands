@@ -232,7 +232,7 @@ pub fn poll_world_load_tasks(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pds::inventory::world::tests::seeded_world;
+    use crate::shipped_records_tests::seeded_world;
     use crate::ui::room::placement_focus_tests::session;
     use crate::ui::undo::{PendingUndoLabels, RoomUndoHistory};
     use bevy::ecs::system::RunSystemOnce;

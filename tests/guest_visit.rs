@@ -44,6 +44,7 @@ fn a_guest_did_differs_per_millisecond() {
 /// aircraft for an account, which the premise checks are among them.
 #[test]
 fn the_guest_avatar_is_a_deterministic_humanoid() {
+    symbios_overlands::vehicles::install(&overlands_vehicles::BODIES);
     let base = 1_764_633_600_000;
     let mut other_families = 0;
     for ms in base..base + 64 {

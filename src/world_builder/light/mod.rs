@@ -13,7 +13,7 @@
 //! How strong ([`lumens`]): a light's `brightness` is a share of the
 //! reference lamp's, the investigation's prototype on the helipad (#1919),
 //! which reads at night as a lamp does: what stands at four fifths of the
-//! light's `range` is lit to [`FLOOR_LX`] at brightness 1 - so the power is
+//! light's `range` is lit to [`FLOOR_LX`](crate::basis::light::FLOOR_LX) at brightness 1 - so the power is
 //! `brightness x 4 pi x 40 lx x (0.8 range)^2` lumens, and a fresh light
 //! (5.6 m) is the prototype's lamp: 10,089 lm (its 10,179 at a 4.5 m
 //! reach, which the record's 5.6 m range puts at 4.48). Bevy's range is the
@@ -44,7 +44,7 @@
 //! [`follow_node_lights`] draws only the nearest lights to the world camera,
 //! the same number on every bundle - [`budget()`]: 64 at Effects Full, 32
 //! at Reduced, none at Off - and only as many of them as the list holds,
-//! counted as Bevy counts it ([`clusters`]): lights that reach far take
+//! counted as Bevy counts it ([`clusters`](crate::making::clusters)): lights that reach far take
 //! more of the list, so fewer are drawn while they are near. The lights of
 //! one body, or of one thing it wears, go together (#1925): a car near the
 //! end of the count shows both its headlights or neither, never one.
@@ -87,10 +87,10 @@
 //! fine shimmer and at most once a second; steady at Off.
 
 pub mod budget;
-pub mod clusters;
 
 use bevy::prelude::*;
 
+use crate::basis::light::lumens;
 use crate::camera::WorldCamera;
 use crate::pds::light::{
     FLICKER_FINE_RATE, FLICKER_FINE_SHARE, LightFlicker, LightShape, LightSource,
@@ -99,18 +99,8 @@ use crate::state::EffectsIntensity;
 use crate::weathered::WorldWeather;
 
 use super::spin::SpinClock;
+use crate::making::clusters::{ClusterView, Cone};
 pub use budget::{Planner, Slot, Verdict, plan};
-pub use clusters::{ClusterView, Cone};
-
-/// The illuminance (lx) a light of brightness 1 gives at four fifths of its
-/// range - a lamp's working light, the faintest still seen beside the
-/// darkest moon (#1919).
-pub(crate) const FLOOR_LX: f32 = 40.0;
-
-/// The share of its range a light gives [`FLOOR_LX`] at: Bevy's window
-/// takes a light to nothing AT its range, so its working reach stands a
-/// little inside.
-const REACH_SHARE: f32 = 0.8;
 
 /// The most lights drawn at once at Effects Full (the nearest), when the
 /// cluster index list holds them: 128 lamps round a player's eye overflowed
@@ -210,13 +200,6 @@ pub(crate) fn register(app: &mut App) {
             .after(bevy::camera::CameraUpdateSystems)
             .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
     );
-}
-
-/// The power (lm) of a light of `brightness` and `range` - see the module
-/// docs.
-pub fn lumens(brightness: f32, range: f32) -> f32 {
-    let reach = range * REACH_SHARE;
-    brightness * 4.0 * std::f32::consts::PI * FLOOR_LX * reach * reach
 }
 
 /// The seed of the light on the node at `path` of the generator `base_ref`,

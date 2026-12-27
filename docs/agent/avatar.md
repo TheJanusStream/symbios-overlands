@@ -374,7 +374,7 @@ wrong and the offsets need tuning".
   axis, so a second lathe for the lining z-fought as stripes in the
   coat's front opening.
 - **A body wears at most 16 items** (`MAX_AVATAR_ATTACHMENTS`,
-  `src/pds/avatar/body.rs`; slots past it are dropped): Atrium's kit and
+  `crates/records/src/pds/avatar/body.rs`; slots past it are dropped): Atrium's kit and
   coat take 14.
 - **A held thing faces its holder, and a thin part's trim sits centred.**
   Atrium's tablet, first stuck flat to the back of the hanging hand, then

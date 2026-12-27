@@ -339,6 +339,9 @@ pub mod census {
 }
 
 #[cfg(test)]
+mod drawn_kind_tests;
+
+#[cfg(test)]
 mod determinism_goldens {
     //! Goldens for the claim this module's docs make: every peer derives the
     //! same world from the same record, bit for bit, on any target (#1132).

@@ -415,7 +415,7 @@ pub fn poll_gift_world_tasks(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::pds::inventory::world::tests::seeded_world;
+    use crate::shipped_records_tests::seeded_world;
     use crate::ui::inventory::PublishInventoryTask;
     use bevy_symbios_multiuser::prelude::SendTo;
     use std::sync::Mutex;

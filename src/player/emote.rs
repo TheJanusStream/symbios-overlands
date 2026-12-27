@@ -657,7 +657,7 @@ mod tests {
 
     #[test]
     fn each_body_is_told_its_own_words() {
-        use crate::pds::avatar::locomotion::beast_record;
+        use crate::vehicles::beast_record;
         use symbios_avatar::plan::Family;
         let beast = BeastEmote::hint_line();
         for emote in BeastEmote::ALL {

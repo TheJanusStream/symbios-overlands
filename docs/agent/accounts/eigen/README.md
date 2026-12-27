@@ -430,7 +430,7 @@ down to the end of the street. Where the halves stand and what to leave alone:
   by listing the record's generators; restored at 12:19.
 - **Code** (working tree, for the owner): #1737 (`src/urban/levelling.rs`
   and its tests), #1738 (`src/ground_cover/mod.rs` and a test), #1741
-  (`src/terrain/lots.rs`, `src/terrain/mod.rs`, `src/pds/terrain.rs` and a
+  (`src/terrain/lots.rs`, `src/terrain/mod.rs`, `crates/records/src/pds/terrain.rs` and a
   test).
 
 ### 2026-10-03: session 903, live session 12, #1551, first session (self-guided)

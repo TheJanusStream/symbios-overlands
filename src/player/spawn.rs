@@ -323,7 +323,7 @@ mod tests {
             let mut chassis = world.query_filtered::<&Transform, With<LocalPlayer>>();
             chassis.single(world).expect("one chassis").rotation
         };
-        let beast = spawned(crate::pds::avatar::locomotion::beast_record(
+        let beast = spawned(crate::vehicles::beast_record(
             symbios_avatar::plan::Family::Horse,
         ));
         assert!(

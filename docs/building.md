@@ -103,7 +103,7 @@ cargo install wasm-bindgen-cli --version 0.2.128
 # the app under `deploy`'s thin LTO - its fat link needs 19.4 GB of RAM, more
 # than the 16 GB CI runner has (Cargo.toml's [profile.deploy] has the numbers).
 cargo build -p gen-worker --release --target wasm32-unknown-unknown
-cargo build -p symbios-overlands --bin symbios-overlands --profile deploy \
+cargo build -p overlands-programs --bin symbios-overlands --profile deploy \
     --target wasm32-unknown-unknown
 
 # Two wasm-bindgen passes: the app, then the worker the app spawns as
@@ -122,7 +122,7 @@ wasm-bindgen --out-dir ./dist --target web --no-typescript \
 # forgets it, and a WebGPU start that fails sends the next week's loads to
 # WebGL2. Build it second: it writes the same target/.../deploy path the
 # WebGL2 app did, so bind that one first.
-cargo build -p symbios-overlands --bin symbios-overlands --profile deploy \
+cargo build -p overlands-programs --bin symbios-overlands --profile deploy \
     --target wasm32-unknown-unknown --features webgpu
 wasm-bindgen --out-dir ./dist --target web --no-typescript \
     --out-name symbios-overlands-webgpu \
@@ -271,9 +271,26 @@ cargo clean --doc && cargo doc --no-deps --document-private-items  # docs (kept 
 RUSTFLAGS='-D warnings' cargo check --workspace --target wasm32-unknown-unknown
 # and the WebGPU bundle (#1670), whose `webgpu` feature moves code between the
 # arms of the `webgl2` cfg build.rs sets
-RUSTFLAGS='-D warnings' cargo check -p symbios-overlands --target wasm32-unknown-unknown --features webgpu
+RUSTFLAGS='-D warnings' cargo check -p overlands-programs --target wasm32-unknown-unknown --features webgpu
 cargo deny check                                       # advisories and licences
 ```
+
+While working, build and test the part that was edited ([Project layout](architecture.md#project-layout)
+says which is which); the gate runs everything before a commit:
+
+```bash
+# a vehicle (crates/vehicles): its own tests, then draw one
+cargo test --profile test-release --lib -p overlands-vehicles -p overlands-programs
+cargo run --profile test-release --bin render -- --avatar 13
+# a record, or what is worked out of one (crates/records): its own tests, then everybody's who reads it
+cargo test --profile test-release --lib -p overlands-records -p overlands-programs
+cargo test --profile test-release --lib
+# the game, the catalogue, the seeded worlds (src/): the game's tests, by name while it is one thing
+cargo test --profile test-release --lib -p symbios-overlands weather::
+```
+
+`overlands-programs` has no tests. It stands there because cargo turns on what the named packages ask of Bevy
+and no more: without it the first run builds a second Bevy.
 
 **The library's tests run with `cargo test --lib`, not with nextest.**
 nextest forks a process per test, so every process-global - the panic shadow,
@@ -288,13 +305,16 @@ library under both until December 2026 (#2110). What only nextest sees is a test
 that passes because another ran before it, and running one test alone, as one does
 while working, shows that too; `scripts/gate.sh --isolated` runs all of them so.
 
-Every one of those bare invocations covers `crates/gen-jobs` as well as the
-app, because `[workspace] default-members` names both. Without it a
-non-virtual workspace selects the root package alone, and gen-jobs' tests -
-the determinism and worker-wire round trips that are the *only* check of the
-native/wasm byte-identical claim in `src/offload.rs` - run in neither the
-local gate nor CI. If you add a crate under `crates/` and it has tests, add it
-to `default-members` or it is untested by default.
+Every one of those bare invocations covers the crates under `crates/` as well as
+the game, because `[workspace] default-members` names them. Without it a
+non-virtual workspace selects the root package alone, and the tests of the records,
+the vehicles and gen-jobs - the determinism and worker-wire round trips that are
+the *only* check of the native/wasm byte-identical claim in `src/offload.rs` - run
+in neither the local gate nor CI. If you add a crate under `crates/` and it has tests, add it
+to `default-members` or it is untested by default; `tests/layers.rs` says so for
+the crates the game was cut into, and that nothing but tests asks for `test-kit`,
+the feature behind which the records and the vehicles keep what tests above them
+need. So the tests and the programs are built from two sets of those crates.
 
 One check is not a cargo subcommand:
 
@@ -1018,7 +1038,7 @@ for i in $(seq 0 6); do
 done
 ```
 
-The index is into that family's own table in `src/vehicles/livery.rs` and
+The index is into that family's own table in `crates/vehicles/src/livery.rs` and
 wraps, so a loop that runs past the end draws each scheme once rather than the
 last one twice. (A helicopter's list and an airplane's are the ones weighted
 by theme, #1614 and #1617 - each type its own, the trainer's since #1621, the

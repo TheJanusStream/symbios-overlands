@@ -376,7 +376,7 @@ fn spawn_node(
         // this build does not know is. The check says what a placement of
         // one, or one nested in another piece, does: nothing.
         GeneratorKind::Rules(_) => None,
-        crate::for_each_primitive!(pattern {}) => {
+        overlands_records::for_each_primitive!(pattern {}) => {
             Some(spawn_primitive_entity(ctx, &generator.kind, transform))
         }
         // The legacy `uv_repeat` / `uv_offset` are not read here: the

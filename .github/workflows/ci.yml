@@ -124,7 +124,7 @@ jobs:
       # `build.rs` sets: check it too, or a break in that half would first
       # show as a failed deploy.
       - name: Check wasm32 (WebGPU)
-        run: cargo check -p symbios-overlands --target wasm32-unknown-unknown --features webgpu
+        run: cargo check -p overlands-programs --target wasm32-unknown-unknown --features webgpu
 
   # Advisories, licences, banned duplicates and source registries (#1152).
   #

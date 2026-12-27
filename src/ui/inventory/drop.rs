@@ -905,7 +905,7 @@ mod place_drop_tests {
             crate::pds::inventory::AvatarItem::from_record(&generator_record()).expect("copies");
         stash.put_avatar(String::from("ride"), avatar.clone());
         let world = crate::pds::inventory::WorldItem::snapshot(
-            &crate::pds::inventory::world::tests::seeded_world(81),
+            &crate::shipped_records_tests::seeded_world(81),
         )
         .expect("copies");
         stash.put_world(String::from("harbour"), world.clone());

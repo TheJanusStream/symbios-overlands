@@ -904,7 +904,7 @@ mod frame_rate_tests {
             LocomotionConfig::Car(p) => p.chassis_half_extents.0,
             _ => unreachable!("a car"),
         };
-        let beast = crate::pds::avatar::locomotion::beast_record(symbios_avatar::plan::Family::Dog);
+        let beast = crate::vehicles::beast_record(symbios_avatar::plan::Family::Dog);
         let (beast_r, beast_stands) = match &beast.locomotion {
             LocomotionConfig::Humanoid(p) => (p.capsule_radius.0, p.stand_height()),
             _ => unreachable!("a beast on foot"),
@@ -990,7 +990,7 @@ mod frame_rate_tests {
             ),
             (
                 "horse",
-                crate::pds::avatar::locomotion::beast_record(symbios_avatar::plan::Family::Horse),
+                crate::vehicles::beast_record(symbios_avatar::plan::Family::Horse),
                 Transform::from_xyz(0.0, 0.5, 0.0),
                 None,
                 vec![KeyCode::KeyS, KeyCode::KeyA],

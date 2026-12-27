@@ -7,8 +7,9 @@ use super::footing::{Footing, step_up};
 use super::sim::{BENCH_HZ, WalkBench};
 use crate::pds::LocomotionConfig;
 use crate::pds::avatar::AvatarRecord;
-use crate::pds::avatar::locomotion::{beast_record, default_winged, fitted_record};
+use crate::pds::avatar::locomotion::{default_winged, fitted_record};
 use crate::state::{TravelPhase, TravelingTo};
+use crate::vehicles::beast_record;
 use symbios_avatar::WingedFamily;
 use symbios_avatar::plan::Family;
 

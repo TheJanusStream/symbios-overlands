@@ -123,7 +123,7 @@ case_runs_every_step() {
         '^nextest run --no-run --cargo-profile test-release$' "$suite" \
         '^test --profile test-release --lib$' '^test --profile test-release --doc$' \
         '^doc --no-deps --document-private-items$' '^check --workspace --target wasm32-unknown-unknown$' \
-        '^check -p symbios-overlands --target wasm32-unknown-unknown --features webgpu$'; do
+        '^check -p overlands-programs --target wasm32-unknown-unknown --features webgpu$'; do
         called "$line"
     done
 }

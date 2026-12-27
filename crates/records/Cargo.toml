@@ -1,0 +1,47 @@
+[package]
+name = "overlands-records"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "The records of Symbios Overlands - what a world, an avatar and an inventory are, how they are read, held to their limits and written - and what is worked out of a record alone: its meshes, its size, its faults."
+
+[features]
+# What tests above ask of this crate beside its own: small records, a recorded world, the checks a voice or a lamp is
+# held to. On in tests only, through `[dev-dependencies]`.
+test-kit = []
+
+[dependencies]
+avian3d.workspace = true
+bevy.workspace = true
+bevy_symbios_audio.workspace = true
+bevy_symbios_multiuser.workspace = true
+bevy_symbios_shape.workspace = true
+bevy_symbios_texture.workspace = true
+chrono.workspace = true
+fast-surface-nets.workspace = true
+futures-lite.workspace = true
+gen-jobs.workspace = true
+geodata.workspace = true
+half.workspace = true
+libm.workspace = true
+ndshape.workspace = true
+proto-blue-oauth.workspace = true
+rand_chacha.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+symbios.workspace = true
+symbios-avatar.workspace = true
+symbios-shape.workspace = true
+symbios-tensor.workspace = true
+symbios-texture.workspace = true
+symbios-turtle-3d.workspace = true
+tokio.workspace = true
+url.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+gloo-timers = { version = "0.3", features = ["futures"] }
+reqwest = { workspace = true, features = ["stream"] }

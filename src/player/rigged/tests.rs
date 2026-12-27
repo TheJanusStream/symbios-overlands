@@ -3248,7 +3248,7 @@ fn a_beast_waits_under_a_stand_in_lying_along_its_collider() {
         record.locomotion = locomotion;
         LiveAvatarRecord(record)
     };
-    let beast = crate::pds::avatar::locomotion::beast_record(symbios_avatar::plan::Family::Dog);
+    let beast = crate::vehicles::beast_record(symbios_avatar::plan::Family::Dog);
     let LocomotionConfig::Humanoid(p) = beast.locomotion.clone() else {
         panic!("a beast on foot");
     };

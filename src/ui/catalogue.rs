@@ -3762,7 +3762,7 @@ mod tests {
         use crate::state::LiveRoomRecord;
         use crate::ui::room::RoomEditorState;
         use crate::ui::undo::RoomUndoHistory;
-        let old = crate::pds::inventory::world::tests::seeded_world(41);
+        let old = crate::shipped_records_tests::seeded_world(41);
         let mut app = world_app(&old);
         let before = app.world().resource::<RoomUndoHistory>().len();
         let entry = world("worlds_steampunk");
@@ -3794,7 +3794,7 @@ mod tests {
     fn loading_a_world_entry_is_refused_outside_your_world() {
         use crate::state::LiveRoomRecord;
         use crate::ui::undo::RoomUndoHistory;
-        let old = crate::pds::inventory::world::tests::seeded_world(42);
+        let old = crate::shipped_records_tests::seeded_world(42);
         let mut app = world_app(&old);
         let before = app.world().resource::<RoomUndoHistory>().len();
         crate::listing::worlds::take_build_count();
@@ -3853,7 +3853,7 @@ mod tests {
         .expect("loads");
         assert_eq!(
             value(&held),
-            value(&crate::pds::inventory::world::tests::as_loaded(&built))
+            value(&crate::pds::inventory::world::as_loaded(&built))
         );
 
         let refused = copy_world_entry(entry, OWNER, &mut inventory, false, &mut toasts, 0.0);

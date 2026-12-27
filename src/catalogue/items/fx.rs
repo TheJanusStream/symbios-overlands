@@ -343,70 +343,6 @@ pub(crate) fn ballast_buzz() -> SovereignAudioConfig {
     )
 }
 
-/// Every `Gain` whose `"gain"` input can pull its multiplier below zero,
-/// with the lowest value it reaches (#1348).
-///
-/// `Gain` multiplies by `gain + input("gain")` and has no floor, so a trough
-/// below zero flips the signal's phase instead of silencing it. The bound is
-/// exact for every shape an LFO can take, since each spans `[-1, 1]`, and is
-/// summed over the connections on the port. A port fed by anything but a
-/// constant or an LFO has no static bound and is not reported.
-#[cfg(test)]
-pub(crate) fn gain_troughs(patch: &AudioPatch) -> Vec<(NodeId, f32)> {
-    let kinds: std::collections::BTreeMap<NodeId, &NodeKind> = patch
-        .graph
-        .nodes
-        .iter()
-        .map(|node| (node.id, &node.kind))
-        .collect();
-    let mut troughs = Vec::new();
-    for node in &patch.graph.nodes {
-        let NodeKind::Gain(gain) = &node.kind else {
-            continue;
-        };
-        let Some(sources) = node.inputs.get("gain") else {
-            continue;
-        };
-        let mut low = gain.gain;
-        let mut bounded = true;
-        for source in sources {
-            match source {
-                Connection::Constant { value } => low += value,
-                Connection::Node { id, amount } => match kinds.get(id) {
-                    Some(NodeKind::Lfo(lfo)) => {
-                        low += amount * lfo.offset - (amount * lfo.depth).abs()
-                    }
-                    _ => bounded = false,
-                },
-            }
-        }
-        // Fixed-point quantisation on the wire is 1e-4; below that a trough
-        // that touches zero is a trough that touches zero.
-        if bounded && low < -1e-3 {
-            troughs.push((node.id, low));
-        }
-    }
-    troughs
-}
-
-/// Every node whose rate the construct bake would move to close its
-/// one-second loop, with the rate it was written at (#1385): an oscillator
-/// (`Sine`, `Square`, `Sawtooth`, `Triangle`) or a modulator (`Lfo`, and a
-/// `Chorus`'s internal sweep) that does not run a whole number of cycles in
-/// `CONSTRUCT_PATCH_SECS`.
-///
-/// The structural twin of [`gain_troughs`], and read off the bake's own
-/// rounding rather than restating it, so the guard and the fix cannot
-/// disagree about which rates close the loop.
-#[cfg(test)]
-pub(crate) fn off_loop_rates(patch: &AudioPatch) -> Vec<(NodeId, f32)> {
-    use crate::sound_bake::{CONSTRUCT_PATCH_SECS, close_the_loop};
-    close_the_loop(&mut patch.clone(), CONSTRUCT_PATCH_SECS)
-        .into_iter()
-        .map(|(node, from, _)| (node, from))
-        .collect()
-}
-
 /// A lazy grey column of hearth smoke from a chimney: the rural kit's, and
 /// a seeded world's over its calm grammar houses' chimneys and stacks
 /// (#1782).
@@ -441,6 +377,7 @@ pub(crate) fn chimney_smoke(pos: [f32; 3], seed: u64) -> Generator {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sound_bake::checks::{gain_troughs, off_loop_rates};
 
     /// The control for `off_loop_rates`: it names a detuned pitch, a
     /// sub-hertz swell and a fractional chug, and passes whole ones - a pitch,

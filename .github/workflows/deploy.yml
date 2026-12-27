@@ -141,7 +141,7 @@ jobs:
           if [ "${{ matrix.renderer }}" = webgl2 ]; then
             cargo build -p gen-worker --release --target wasm32-unknown-unknown
           fi
-          cargo build -p symbios-overlands --bin symbios-overlands --profile deploy \
+          cargo build -p overlands-programs --bin symbios-overlands --profile deploy \
             --target wasm32-unknown-unknown ${{ matrix.features }}
 
       - name: Generate JS Bindings

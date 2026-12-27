@@ -998,7 +998,7 @@ mod item_offer_tests {
     /// its size and digest - and none of its contents.
     #[test]
     fn a_whole_world_offer_carries_its_head_and_no_part_text() {
-        let world = crate::pds::inventory::world::tests::seeded_world(17);
+        let world = crate::shipped_records_tests::seeded_world(17);
         let item = crate::pds::inventory::WorldItem::snapshot(&world).expect("copies");
         let head = item.head().clone();
         let (landed, text) = over_the_wire(&GiftItem::World(head.clone()));
@@ -1025,7 +1025,7 @@ mod item_offer_tests {
     #[test]
     fn an_offer_of_both_an_avatar_and_a_world_is_refused() {
         use crate::pds::inventory::avatar_item_tests::generator_record;
-        let world = crate::pds::inventory::world::tests::seeded_world(19);
+        let world = crate::shipped_records_tests::seeded_world(19);
         let head = crate::pds::inventory::WorldItem::snapshot(&world)
             .expect("copies")
             .head()
@@ -1058,7 +1058,7 @@ mod item_offer_tests {
             #[serde(deserialize_with = "lenient_wear")]
             wear: Option<WearMeta>,
         }
-        let world = crate::pds::inventory::world::tests::seeded_world(23);
+        let world = crate::shipped_records_tests::seeded_world(23);
         let head = crate::pds::inventory::WorldItem::snapshot(&world)
             .expect("copies")
             .head()

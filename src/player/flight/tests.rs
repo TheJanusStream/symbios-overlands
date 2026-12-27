@@ -781,7 +781,8 @@ fn a_bat_takes_off_and_climbs() {
 /// wearing a flight section set the take-off's nose at once.
 #[test]
 fn every_other_body_sets_its_take_off_nose_at_once() {
-    use crate::pds::avatar::locomotion::{beast_record, default_winged, fitted_record};
+    use crate::pds::avatar::locomotion::{default_winged, fitted_record};
+    use crate::vehicles::beast_record;
     let mut beast = beast_record(symbios_avatar::plan::Family::Dog);
     if let LocomotionConfig::Humanoid(p) = &mut beast.locomotion {
         p.flight = Some(FlightParams::default());

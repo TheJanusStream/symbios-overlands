@@ -1532,7 +1532,7 @@ mod gate_tests {
     #[test]
     fn accept_of_a_world_is_disabled_and_says_why_on_a_grant_without_parts() {
         let head = crate::pds::inventory::WorldItem::snapshot(
-            &crate::pds::inventory::world::tests::seeded_world(61),
+            &crate::shipped_records_tests::seeded_world(61),
         )
         .expect("copies")
         .head()
@@ -1595,7 +1595,7 @@ mod gate_tests {
         assert!(offer_note(&item, &giver).is_some_and(|note| note.contains("stays on")));
 
         let head = crate::pds::inventory::WorldItem::snapshot(
-            &crate::pds::inventory::world::tests::seeded_world(62),
+            &crate::shipped_records_tests::seeded_world(62),
         )
         .expect("copies")
         .head()

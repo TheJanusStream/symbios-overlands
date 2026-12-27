@@ -14,10 +14,10 @@ use super::journey::{Passage, Stage};
 use super::{CameOut, CrossedOver, Opening, Unsaved, UnsavedWork, pass};
 use crate::next_region::NextRegion;
 use crate::pds::avatar::AvatarRecord;
-use crate::pds::avatar::locomotion::beast_record;
 use crate::pds::{Half, LocomotionConfig, PlacedHalf};
 use crate::player::sim::{BENCH_HZ, DriveBench, FlightBench, WalkBench, frame_rate_app};
 use crate::state::{CurrentRoomDid, TravelPhase, TravelingTo};
+use crate::vehicles::beast_record;
 use symbios_avatar::plan::Family;
 
 const HERE: &str = "did:plc:here";

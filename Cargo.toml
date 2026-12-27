@@ -1,7 +1,7 @@
 [package]
 name = "symbios-overlands"
-version = "0.8.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
 # Targets are declared, not discovered (#1179).
 #
 # Every integration-test file used to be its own `[[test]]` target, and each
@@ -10,22 +10,14 @@ edition = "2024"
 # session's waiting. They are now modules of one `integration` harness - see
 # `tests/main.rs` for what that changes about running them.
 #
-# The two binaries opt out of a TEST harness (not out of being built): neither
-# carries a `#[test]`, so `cargo test` was linking two more whole engines to
-# run nothing.
 autotests = false
-autobins = false
-# `cargo run` with no `--bin` is otherwise ambiguous - the crate ships the app
-# and the headless render tool - and the error it produced was the first thing
-# a newcomer hit (#1162).
-default-run = "symbios-overlands"
 
 # The app is the workspace root; `crates/*` hold the Bevy-free crates shared
 # with the wasm Web Worker: the compute-offload jobs (see crates/gen-jobs) and
 # the geodata decoders (crates/geodata, #1580). Keeping them in one workspace
 # gives a shared lockfile, target dir, and feature unification.
 [workspace]
-members = ["crates/gen-jobs", "crates/gen-worker", "crates/geodata", "crates/transform-gizmo-bevy"]
+members = ["crates/gen-jobs", "crates/gen-worker", "crates/geodata", "crates/programs", "crates/records", "crates/transform-gizmo-bevy", "crates/vehicles"]
 # Which packages a bare `cargo test` / `cargo clippy` / `cargo nextest run`
 # actually selects (#1147).
 #
@@ -42,7 +34,7 @@ members = ["crates/gen-jobs", "crates/gen-worker", "crates/geodata", "crates/tra
 # wasm-only binary with nothing to test on native, and the wasm check
 # already says `--workspace` explicitly to cover it. The gizmo copy is in so
 # fmt, clippy and the doc gate hold it to this repository's standard.
-default-members = [".", "crates/gen-jobs", "crates/geodata", "crates/transform-gizmo-bevy"]
+default-members = [".", "crates/gen-jobs", "crates/geodata", "crates/programs", "crates/records", "crates/transform-gizmo-bevy", "crates/vehicles"]
 
 [features]
 # Native allocation tracer (#811): wraps the global allocator and prints a
@@ -58,18 +50,9 @@ alloc-trace = []
 # sets (wasm32 without this feature). Native builds ignore it.
 webgpu = ["bevy/webgpu"]
 
-[dependencies]
-# Bevy without its default features (#1576): only what this crate and its
-# siblings' call sites reach. Features are additive across the graph, and no
-# sibling switches Bevy's defaults on, so this list is the union's floor -
-# anything Overlands touches must be named here, even where a sibling or a
-# Bevy crate happens to bring it along today. What goes with the defaults:
-# glTF and animation, morph targets, Bevy UI, text and its font, sprites,
-# gamepads (and with them libudev), Bevy's clipboard, custom cursor images,
-# FXAA/SMAA/TAA, HDR and PNG loading through the asset server, reflection
-# auto-registration - and the tonemapping LUTs: every camera here draws with
-# `camera::TONEMAPPING` (SomewhatBoringDisplayTransform), which needs none
-# (owner's decision on #1576, 2026-11-08: 918 KB raw / 627 KB gzip).
+[workspace.dependencies]
+# What more than one crate of the workspace asks for, once: the versions and, above all, the features. A crate that asked
+# Bevy for less would build a Bevy of its own when it is built alone.
 bevy = { version = "0.20.1", default-features = false, features = [
     # The app frame.
     "async_executor",
@@ -116,9 +99,67 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "vorbis",
     "wav",
 ] }
+half = "2"
+bevy_symbios_multiuser = "0.8"
+bevy_symbios_texture = { version = "0.14.1", features = ["egui"] }
+symbios-texture = "0.8.2"
+bevy_symbios_audio = { version = "0.7", features = ["egui"] }
+symbios-avatar = "0.27"
+symbios = "1.5"
+symbios-turtle-3d = "0.7"
+symbios-shape = "0.5.1"
+bevy_symbios_shape = "0.11.1"
+symbios-tensor = "0.7"
+avian3d = { version = "0.8", default-features = false, features = [
+    "3d",
+    "parry-f32",
+    "xpbd_joints",
+    "parallel",
+    "collider-from-mesh",
+] }
+serde = { version = "1.0", features = ["derive"] }
+reqwest = { version = "0.12", default-features = false, features = [
+    "json",
+    "rustls-tls",
+] }
+serde_json = "1"
+rand_chacha = "0.9"
+libm = "0.2"
+proto-blue-oauth = { version = "0.3", default-features = false }
+url = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "wasmbind"] }
+futures-lite = "2"
+fast-surface-nets = "0.2"
+ndshape = "0.3"
+bincode = "1.3"
+tokio = { version = "1", features = ["rt", "macros"] }
+gen-jobs = { path = "crates/gen-jobs" }
+geodata = { path = "crates/geodata" }
+overlands-records = { path = "crates/records" }
+overlands-vehicles = { path = "crates/vehicles" }
+symbios-overlands = { path = "." }
+
+[workspace.package]
+# One version for all: a record says which build wrote it (`pds::save_guard::THIS_BUILD`).
+version = "0.8.0"
+edition = "2024"
+
+[dependencies]
+# Bevy without its default features (#1576): only what this crate and its
+# siblings' call sites reach. Features are additive across the graph, and no
+# sibling switches Bevy's defaults on, so this list is the union's floor -
+# anything Overlands touches must be named here, even where a sibling or a
+# Bevy crate happens to bring it along today. What goes with the defaults:
+# glTF and animation, morph targets, Bevy UI, text and its font, sprites,
+# gamepads (and with them libudev), Bevy's clipboard, custom cursor images,
+# FXAA/SMAA/TAA, HDR and PNG loading through the asset server, reflection
+# auto-registration - and the tonemapping LUTs: every camera here draws with
+# `camera::TONEMAPPING` (SomewhatBoringDisplayTransform), which needs none
+# (owner's decision on #1576, 2026-11-08: 918 KB raw / 627 KB gzip).
+bevy.workspace = true
 # The sky light's environment maps are half floats (#1680); already in the
 # graph through bevy_image, so this adds no crate.
-half = "2"
+half.workspace = true
 # The letters of a sign's words (#2084), drawn with the typefaces egui brings.
 # Both are in the program through egui already, so they add nothing to it.
 ab_glyph = "0.2.33"
@@ -143,50 +184,44 @@ bevy_symbios_ground = { version = "0.8", features = ["physics"] }
 # line below cannot keep OpenSSL out of the graph (#1178). 0.8's public
 # `auth::AtprotoSession.session` is a proto-blue-oauth 0.3 session, so the two
 # proto-blue lines below move with it.
-bevy_symbios_multiuser = "0.8"
-bevy_symbios_texture = { version = "0.14.1", features = ["egui"] }
+bevy_symbios_multiuser.workspace = true
+bevy_symbios_texture.workspace = true
 # The Bevy-free core, for its per-field texture registry: the mirrors in
 # `pds::texture` are generated from it (#1304). `bevy_symbios_texture`
 # re-exports the types, but a `$crate` path inside an exported macro
 # resolves to the crate that declared it.
-symbios-texture = "0.8.2"
-bevy_symbios_audio = { version = "0.7", features = ["egui"] }
+symbios-texture.workspace = true
+bevy_symbios_audio.workspace = true
 # Our copy of upstream 0.11.0's Bevy integration, ported to Bevy 0.20
 # (crates/transform-gizmo-bevy, README there): upstream lags Bevy releases
 # by months, and the Bevy upgrade (#1634) should not wait on it.
 transform-gizmo-bevy = { path = "crates/transform-gizmo-bevy" }
-symbios-avatar = "0.27"
-symbios = "1.5"
-symbios-turtle-3d = "0.7"
-symbios-shape = "0.5.1"
-bevy_symbios_shape = "0.11.1"
-symbios-tensor = "0.7"
+symbios-avatar.workspace = true
+symbios.workspace = true
+symbios-turtle-3d.workspace = true
+symbios-shape.workspace = true
+bevy_symbios_shape.workspace = true
+symbios-tensor.workspace = true
 bevy_symbios_avatar = "0.30"
-gen-jobs = { path = "crates/gen-jobs" }
+gen-jobs.workspace = true
 # Geodata regions (#1580): where a region's square of Berlin lies, the
 # GDI Berlin request URLs, and the decoders for what they answer. The app
 # adds the fetching and the cache (`src/geodata`).
-geodata = { path = "crates/geodata" }
+geodata.workspace = true
 # No default features (#1576): no debug renderer, no scene hierarchy colliders,
 # no avian picking. 0.8 has no `f32` feature: `parry-f32` is the precision.
-avian3d = { version = "0.8", default-features = false, features = [
-    "3d",
-    "parry-f32",
-    "xpbd_joints",
-    "parallel",
-    "collider-from-mesh",
-] }
+avian3d.workspace = true
 # Avian's own drawing of a body between two steps, named here for the start it
 # eases from: a body that goes through an opening takes it along (#2101). The
 # crate avian brings, so nothing more is built.
 bevy_transform_interpolation = "0.6"
-fast-surface-nets = "0.2"
-ndshape = "0.3"
-serde = { version = "1.0", features = ["derive"] }
+fast-surface-nets.workspace = true
+ndshape.workspace = true
+serde.workspace = true
 # Wall-clock chat timestamps (#846). Already in the tree transitively;
 # `wasmbind` backs the clock + local timezone with JS Date on wasm32
 # (std::time panics there - known gotcha).
-chrono = { version = "0.4", default-features = false, features = ["clock", "std", "wasmbind"] }
+chrono.workspace = true
 # Only the decoders the app actually needs (#1153). Default features
 # compile all sixteen - including exr, tiff, gif and the rav1e AV1
 # encoder - and `decode_image_capped` sniffs format from magic bytes, so
@@ -200,25 +235,22 @@ image = { version = "0.25", default-features = false, features = [
     "jpeg",
     "webp",
 ] }
-futures-lite = "2"
-reqwest = { version = "0.12", default-features = false, features = [
-    "json",
-    "rustls-tls",
-] }
-tokio = { version = "1", features = ["rt", "macros"] }
-serde_json = "1"
+futures-lite.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+serde_json.workspace = true
 # Compact binary codec for the P2P reliable-message chunker (#716). Pinned to
 # 1.3 to match the encoding `bevy_symbios_multiuser` already uses on the wire,
 # so a chunked payload's measured size equals its true transmitted size.
-bincode = "1.3"
-rand_chacha = "0.9"
+bincode.workspace = true
+rand_chacha.workspace = true
 # Pure-Rust libm (#1132). The seeded derivation path must produce the same
 # bits on a native peer and a browser peer, and `f32::cos`/`sin`/`powf` link
 # whatever libm the target ships - glibc on x86-64, compiler-builtins on
 # wasm32 - with results Rust documents as platform-dependent. Already in the
 # lockfile transitively, so this is a direct edge on a crate we were shipping
 # either way.
-libm = "0.2"
+libm.workspace = true
 # Without its default features (#1178). The default, `fetch-reqwest`, turns on
 # reqwest's OWN defaults, and those carry `default-tls`: hyper-tls ->
 # native-tls -> OpenSSL, linked into the native binary and preferred by
@@ -227,7 +259,7 @@ libm = "0.2"
 # `oauth::capped_fetch::CappedFetcher` (#1176), never proto-blue's default
 # fetcher - and deny.toml now bans `openssl` outright, so an edge that turns
 # the defaults back on goes red rather than quietly linking it again.
-proto-blue-oauth = { version = "0.3", default-features = false }
+proto-blue-oauth.workspace = true
 # `FetchHandler` and its request/response types. Already in the graph under
 # proto-blue-oauth, so this is a direct edge on a crate we were shipping
 # either way. Direct rather than dev-only since #1176: the OAuth transport
@@ -239,7 +271,7 @@ proto-blue-common = "0.3"
 # `FetchHandler` is declared with `#[async_trait]`, so implementing it needs
 # the same macro.
 async-trait = "0.1"
-url = "2"
+url.workspace = true
 # The audio backend under Bevy's, and the WAV reader under it (both already in
 # the graph, at the minors bevy_audio 0.20 builds, on the web build too): a
 # fetched clip is built by the very decoder Bevy plays it with before any
@@ -254,8 +286,12 @@ hound = "3.5"
 # graph, native and web): a fetched clip's Vorbis headers are walked from the
 # very packets lewton will read, before lewton allocates from them (#1560).
 ogg = "0.8"
+overlands-records.workspace = true
 
 [dev-dependencies]
+# The game does not know its vehicles (`src/vehicles.rs`); its tests do, and stand people and craft up by them.
+overlands-records = { workspace = true, features = ["test-kit"] }
+overlands-vehicles = { workspace = true, features = ["test-kit"] }
 glam = "0.33"
 # Bevy's Vorbis decoder (already in the graph): the #1560 tests check that a
 # crafted stream's identification header is one lewton accepts, so the
@@ -365,25 +401,6 @@ futures-channel = "0.3"
 # the worker; the worker type + impl live in `gen-worker` (slim, no Bevy).
 gloo-worker = "0.6"
 gen-worker = { path = "crates/gen-worker" }
-
-[[bin]]
-name = "symbios-overlands"
-path = "src/main.rs"
-test = false
-
-# Headless contact-sheet renderer (`cargo run --bin render`).
-[[bin]]
-name = "render"
-path = "src/bin/render.rs"
-test = false
-
-# The agent client (#1413): a headless Overlands client an AI agent drives
-# from the command line, signed in as its own account
-# (`cargo run --profile test-release --bin agent -- --help`). Unix-only.
-[[bin]]
-name = "agent"
-path = "src/bin/agent.rs"
-test = false
 
 # The one integration-test target (#1179). Each `tests/*.rs` is a `mod` of
 # `tests/main.rs`; nextest still runs every test in its own process, so

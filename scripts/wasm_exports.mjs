@@ -10,7 +10,7 @@
 // their types with, is a page of constructors: from #1576, when Bevy's own call
 // went with a feature we did not use, until 2026-12-24 each frame, each event
 // and each closure ran all of them, and a frame of a planted world cost 90 ms
-// in the place of 20. `src/main.rs` calls them once now, which is also what
+// in the place of 20. `crates/programs/src/main.rs` calls them once now, which is also what
 // tells wasm-ld to leave the exports alone. Nothing shows when that stops
 // working, except time - so this reads the file: exports whose bodies all begin
 // with a call to the same function are wrapped.

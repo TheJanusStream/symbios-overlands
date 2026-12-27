@@ -685,5 +685,5 @@ Shipped #1442 and #1444-#1447; filed #1448 and #1449.
   and the Windthrow's were faint, the web's subtle beside its bright
   threads, and the Indigo Shallows' and the Spires' fan lights were never
   in a view that showed them. Walk each at world 22:00-04:00 (real time:
-  the two-hour day's `hour_at`, `src/time_of_day.rs`) and raise or move
+  the two-hour day's `hour_at`, `crates/records/src/time_of_day.rs`) and raise or move
   what reads too little; `1025/b/lights.py` holds every value.

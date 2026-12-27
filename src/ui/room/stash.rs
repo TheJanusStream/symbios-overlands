@@ -157,7 +157,7 @@ pub(crate) fn save_world_row(ui: &mut egui::Ui, blocked: Option<&str>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pds::inventory::world::tests::seeded_world;
+    use crate::shipped_records_tests::seeded_world;
     use crate::ui::headless::Headless as _;
 
     /// Save to Inventory copies the world the owner SEES - the live record

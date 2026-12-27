@@ -92,7 +92,7 @@ state, which can be newer than a save just landing.
 ## Two sessions, one account
 
 A save never deletes what another session of the account saved (#2068,
-[`pds/save_guard.rs`](../src/pds/save_guard.rs)). Every record carries the mark
+[`pds/save_guard.rs`](../crates/records/src/pds/save_guard.rs)). Every record carries the mark
 (CID and a print of the content) of the copy it was read from, and a save reads
 the account again before it writes. For a world the manifest's mark stands for
 all of it. A copy with another mark, unless this session wrote it, stops the
@@ -160,7 +160,7 @@ do not bound its drawing. These do (#2069):
   rests ten times as long as it took. The newest record wins and the last one
   sent is always drawn.
 - **A sound is at most five minutes long when it is baked**
-  ([`pds/sanitize/audio.rs`](../src/pds/sanitize/audio.rs)), and no recipe costs
+  ([`pds/sanitize/audio.rs`](../crates/records/src/pds/sanitize/audio.rs)), and no recipe costs
   more than a fixed amount of work.
 - **A job in a web worker has a time limit**
   ([`offload/worker.rs`](../src/offload/worker.rs)): past it the worker is let go,
@@ -521,7 +521,7 @@ almost everything downstream:
   Every seeded humanoid is one - there is no primitive-built humanoid - as is
   any body authored in the editor's Body tab. Its engine record is one of
   three body plans, and the game asks which through one kind
-  ([`RiggedKind`](../src/pds/avatar/kind.rs), #1875): a **person**, a
+  ([`RiggedKind`](../crates/records/src/pds/avatar/kind.rs), #1875): a **person**, a
   **four-legged beast** (dog, cat, horse or a cross, #1799) or a **winged
   body** (bird, bat, sugar glider or a cross, led by one family, #1859). It is
   read off the record where the record is what matters (the editor, the
@@ -599,7 +599,7 @@ spawns a real entity per rig joint, so a prop rides its joint through every
 motion for free - an identity offset lets the engine seat the prop just clear
 of the *measured* surface, an authored offset is taken verbatim. Which sockets
 a body is dressed at is its kind's
-([`wardrobe.rs`](../src/pds/avatar/wardrobe.rs)): a person at every one, a
+([`wardrobe.rs`](../crates/records/src/pds/avatar/wardrobe.rs)): a person at every one, a
 beast at its neck, back and crown (#1803), a winged body at its neck, crown
 and both legs - not its back, where the wings fold, nor its hands, a wing's
 wrists (#1879). A beast and a winged body wear only what is cut for an animal,
@@ -635,7 +635,7 @@ its solver could not reach, and orphaned worn props swept. See
 **Cold start (a fresh account):** DID → `fnv1a_64(did)` seeds a
 `SceneCharacter` (landform × biome × theme + prosperity/escalation axes) →
 per-domain derivers in `src/seeded_defaults/`, choosing with the words and dice of
-`src/seeded/`, fill in terrain and its grass,
+`crates/records/src/seeded/`, fill in terrain and its grass,
 palette, textures, atmosphere, scatters, a themed mini-settlement drawn from the
 catalogue, and a layered ambient soundtrack → the result *is* a `RoomRecord`,
 identical on every peer that derives it. Authored values always win; the
@@ -663,7 +663,7 @@ is in the world before the journey takes it, and a journey finds what is ready
 or asks as it always did. A record asked for a while before the arrival is
 looked at once more after it. A machine short of memory or under twelve frames a
 second asks for the record alone. In the browser the work that runs on the
-frame's own thread pauses between its steps ([`pace.rs`](../src/pace.rs)).
+frame's own thread pauses between its steps ([`pace.rs`](../crates/records/src/pace.rs)).
 
 **Edit loop:** every widget in the owner-only World Editor mutates the live
 `RoomRecord` in place → Bevy change detection triggers an incremental
@@ -688,22 +688,27 @@ The app is a library crate with a thin `main.rs` shim so integration tests in
 Cargo workspace - the [`crates/`](../crates/) members are the Bevy-free
 generation cores shared with the wasm Web Worker.
 
-The modules stand in layers, and a layer reads only what lies below it:
+The program is several crates, and inside the game its modules still stand in layers. A crate or a layer reads only
+what lies below it:
 
-| Layer | Modules | May read |
+| Part | Where | May read |
 | --- | --- | --- |
-| records | `pds`, `basis`, `seeded`, `text`, `mesher`, `measure`, `making`, `growing`, `deriving`, `faults`, `sound_bake`, `pace`, `time_of_day` | itself |
-| vehicles | `vehicles` | records |
-| catalogue | `catalogue` | records |
-| worlds | `seeded_defaults` | records, catalogue |
-| game | every other module | all of them |
+| records | the crate `overlands-records`, [`crates/records`](../crates/records/) | itself |
+| vehicles | the crate `overlands-vehicles`, [`crates/vehicles`](../crates/vehicles/) | records |
+| catalogue | the game's module `catalogue` | records |
+| worlds | the game's module `seeded_defaults` | records, catalogue |
+| game | the crate `symbios-overlands`, every other module of [`src/`](../src/) | records, catalogue, worlds |
+| programs | the crate `overlands-programs`, [`crates/programs`](../crates/programs/): the app, `render`, `agent` | all of them |
 
-What two layers both need goes to the lower one, or to the records when neither
-may read the other. [`tests/layers.rs`](../tests/layers.rs) reads the source and
-holds this; it also counts the tests that still reach up, and that number only
-goes down.
+The game does not know its vehicles: a program hands their table in when it starts
+([`src/vehicles.rs`](../src/vehicles.rs), [`bodies.rs`](../crates/records/src/bodies.rs)), so a new hull does not
+build the game again. The game re-exports the records' modules at its root, so `crate::pds` reads as it always did.
+What two parts both need goes to the lower one, or to the records when neither may read the other. The compiler holds
+the crates; [`tests/layers.rs`](../tests/layers.rs) reads the source and holds the layers inside the game, and counts
+the tests that still reach up, a number that only goes down. What a test above needs of a crate below, beyond what
+the game asks, stands behind that crate's feature `test-kit`, which only `[dev-dependencies]` switch on.
 
-- [`src/pds/`](../src/pds/) - the record schemas and their PDS mapping:
+- [`crates/records/src/pds/`](../crates/records/src/pds/) - the record schemas and their PDS mapping:
   `RoomRecord` publishes as a slim manifest plus one content-addressed child
   record per generator and a long instance set's copies in content-addressed
   parts (lexicons `network.symbios.overlands.room` / `room.generator` /
@@ -718,10 +723,10 @@ goes down.
   from the giver's repo, when a world given to someone is accepted (#1844) -
   and written parts first, heads, head deletes, part deletes) - one payload per
   record, item names unique across every kind; see
-  [`inventory.rs`](../src/pds/inventory.rs),
-  [`inventory/avatar.rs`](../src/pds/inventory/avatar.rs) and
-  [`inventory/world.rs`](../src/pds/inventory/world.rs)); the rigged body's own three collections
-  ([`avatar/wardrobe.rs`](../src/pds/avatar/wardrobe.rs), two of them under the
+  [`inventory.rs`](../crates/records/src/pds/inventory.rs),
+  [`inventory/avatar.rs`](../crates/records/src/pds/inventory/avatar.rs) and
+  [`inventory/world.rs`](../crates/records/src/pds/inventory/world.rs)); the rigged body's own three collections
+  ([`avatar/wardrobe.rs`](../crates/records/src/pds/avatar/wardrobe.rs), two of them under the
   cross-app `network.symbios.avatar.*` lexicons); plus the `Generator` /
   `Placement` / `LocomotionConfig` / `AvatarBody` open unions, fixed-point
   wrappers, per-variant sanitisers, the publish-time record-size measurement
@@ -730,24 +735,24 @@ goes down.
   the escalation-driven ruin modifier that leans, settles and partly collapses
   a fought-over structure), the DAG-CBOR-safe audio/texture/contact-effect
   mirrors, and the shared XRPC plumbing. A record is signed and sent through
-  [`SignedPost`](../src/pds/signed_post.rs), which the sign-in's session
+  [`SignedPost`](../crates/records/src/pds/signed_post.rs), which the sign-in's session
   implements, so the schemas do not know the sign-in.
-- [`src/seeded/`](../src/seeded/) - the words and dice every seeded thing is
+- [`crates/records/src/seeded/`](../crates/records/src/seeded/) - the words and dice every seeded thing is
   chosen with: the hash and its stream of numbers, a world's character (landform,
   biome, theme and the two dials), an avatar's, the colour arithmetic, the names
   of the pieces a seeded world is known by, and which part of the record a world
   was built from.
-- [`src/mesher/`](../src/mesher/) - the shapes of the primitives as meshes, with
-  their tangents and contact shells. [`src/measure.rs`](../src/measure.rs) says
-  how large a built tree is, [`src/growing.rs`](../src/growing.rs) runs a plant's
-  rules, [`src/deriving.rs`](../src/deriving.rs) reads a shape grammar to the
-  pieces the world draws, and [`src/faults/`](../src/faults/) finds two faces in one plane and
-  parts that touch nothing. [`src/sound_bake.rs`](../src/sound_bake.rs) closes the
+- [`crates/records/src/mesher/`](../crates/records/src/mesher/) - the shapes of the primitives as meshes, with
+  their tangents and contact shells. [`crates/records/src/measure.rs`](../crates/records/src/measure.rs) says
+  how large a built tree is, [`crates/records/src/growing.rs`](../crates/records/src/growing.rs) runs a plant's
+  rules, [`crates/records/src/deriving.rs`](../crates/records/src/deriving.rs) reads a shape grammar to the
+  pieces the world draws, and [`crates/records/src/faults/`](../crates/records/src/faults/) finds two faces in one plane and
+  parts that touch nothing. [`crates/records/src/sound_bake.rs`](../crates/records/src/sound_bake.rs) closes the
   loop of a record's sound and says what is baked of it.
-- [`src/making/`](../src/making/) - the workbench of whoever builds a thing out of
+- [`crates/records/src/making/`](../crates/records/src/making/) - the workbench of whoever builds a thing out of
   primitives: the book and tight-face helpers, wrought pieces, placing, emitters
   and lights. The catalogue and the vehicles both build with it.
-- [`src/vehicles/`](../src/vehicles/) - the seeded bodies: one builder per craft
+- [`crates/vehicles/src/`](../crates/vehicles/src/) - the seeded bodies: one builder per craft
   type, their liveries and colours, and `avatar_for_did` / `avatar_for_seed`, the
   avatar somebody has before they save one.
 - [`src/listing/`](../src/listing/) - what the Catalogue window shows, which is
@@ -774,7 +779,7 @@ goes down.
   breathes its size (a bobbing buoy, a conveyor's crates, a pulsing cap,
   #1935), all three written by one component off one clock and held at the
   authored pose while an editor has a selection.
-- [`src/play/`](../src/play/), [`src/pds/play.rs`](../src/pds/play.rs) - the
+- [`src/play/`](../src/play/), [`crates/records/src/pds/play.rs`](../crates/records/src/pds/play.rs) - the
   play kit (Group 30, #1986): courses and hunts. Two record kinds, a course
   zone (a start, a gate in order or a finish, with its course's name, the
   bodies it admits and its look) and a collectible (a token of a named
@@ -812,7 +817,7 @@ goes down.
   `terrain::GroundGrass`); each blade stood
   on the ground, grown and coloured by `assets/shaders/grass.wesl` from the
   ground cover's textures and a profile: the terrain's grass settings
-  (#1700, `src/pds/grass.rs`, the World Editor's Grass section), and for
+  (#1700, `crates/records/src/pds/grass.rs`, the World Editor's Grass section), and for
   each one left on Auto what the record's own ground layers, grass tufts
   and flowers give; a per-account quality setting. The ground
   and the grass share their large-scale variation, a tone drift over tens of
@@ -837,7 +842,7 @@ goes down.
   the sky, the sun, the fog, the clouds, the water, the sky light, the
   ground's weather, what falls and the lightning read in place of the
   record's own.
-- [`src/time_of_day.rs`](../src/time_of_day.rs) - a room's time of day
+- [`crates/records/src/time_of_day.rs`](../crates/records/src/time_of_day.rs) - a room's time of day
   (#1677): its `Environment` taken as its noon and drawn at the hour its
   record sets or the clock (UTC) turns it to - the sun along its arc,
   dimmed and reddened by the air, the moon by night, the sky, the horizon
@@ -918,7 +923,7 @@ goes down.
   - and fall-through respawn.
 - [`src/crossing/`](../src/crossing/) - openings one walks, drives or flies
   through (#2101). A portal's record may say it is one half of a crossing
-  ([`pds::half`](../src/pds/half.rs)): a name, the half it leads to in another
+  ([`pds::half`](../crates/records/src/pds/half.rs)): a name, the half it leads to in another
   region or the same, its size, a latch. After avian's step
   [`pass`](../src/crossing/pass.rs) looks whether the local body's middle went
   through an open one and, in one region, sets it into the far one in the same
@@ -957,7 +962,7 @@ goes down.
   per-frame classifier feeds independent water-wake / particle-burst /
   splat-stain / decal / audio channels, plus the always-on material-keyed
   impact audio.
-- [`src/pds/audio.rs`](../src/pds/audio.rs),
+- [`crates/records/src/pds/audio.rs`](../crates/records/src/pds/audio.rs),
   [`src/audio_materials.rs`](../src/audio_materials.rs),
   [`src/audio_mute.rs`](../src/audio_mute.rs),
   [`src/world_builder/spatial_audio.rs`](../src/world_builder/spatial_audio.rs) /
@@ -1123,7 +1128,7 @@ goes down.
   bird, a bat, a glider or a cross as the engine mixes them, its size clamped
   to the engine's range (#1882), fitted - as one made in the editor is - by its
   leading family's posture, with the flight section its body flies by
-  ([`fit.rs`](../src/pds/avatar/locomotion/fit.rs)).
+  ([`fit.rs`](../crates/records/src/pds/avatar/locomotion/fit.rs)).
 - [`src/catalogue/`](../src/catalogue/) - code-shipped read-only library of
   starter generator blueprints (576 entries by the count of 2026-11-18,
   `items::ENTRIES` the one to trust: themed buildings and props across the 24
@@ -1169,7 +1174,7 @@ goes down.
   where the thing was drawn. [`lay/`](../src/editor_gizmo/lay/) lays things
   along a line (#2084): clicks on the ground become a painted path, or a row
   of fence, hedge, trees, lamps or anything held - one instance set that
-  remembers its line ([`pds/line.rs`](../src/pds/line.rs)), with dots to move
+  remembers its line ([`pds/line.rs`](../crates/records/src/pds/line.rs)), with dots to move
   its points by; the agent client's `lay` goes through the same functions.
   [`shaping/`](../src/editor_gizmo/shaping/) shapes the ground - a hill, a
   level place, a river, a ramp, a bay - with the same clicks and dots
@@ -1234,7 +1239,7 @@ goes down.
 - [`src/config/`](../src/config/) - the game's own tuneable constants, a file
   a subject (shadows, terrain and its far land, splat layers, textures,
   vegetation wind, contact-effect pools, networking, the agent, UI windows).
-- [`src/basis/`](../src/basis/) - the numbers the layers under the game read:
+- [`crates/records/src/basis/`](../crates/records/src/basis/) - the numbers the layers under the game read:
   what a record falls back to where it leaves something open (light, fog,
   water, what a body moves with), the bounds on what is fetched, and the HTTP
   client with its timeouts. A constant only the game reads belongs in
@@ -1262,7 +1267,7 @@ goes down.
   with growing waits, when the server or the network fails rather than
   answers. Native builds read the folder from disk.
 - [`src/render_tool/`](../src/render_tool/) +
-  [`src/bin/render.rs`](../src/bin/render.rs) - a native-only headless tool:
+  [`crates/programs/src/bin/render.rs`](../crates/programs/src/bin/render.rs) - a native-only headless tool:
   contact-sheet renders through the real spawn path (`--avatar` - vehicle seeds
   only, since a rigged body has no tree to walk - `--catalogue` / `--prim` /
   `--room` / `--generator`, with `--ages` for a plant age-progression grid and

@@ -1,7 +1,9 @@
 //! The layers of `src/`, held: a module reads only what lies below it.
 //!
-//! The program is meant to become several crates, so that a change to one part
-//! no longer rebuilds and retests all of them. A crate cannot name one above
+//! The program is being cut into crates, so that a change to one part no longer
+//! rebuilds and retests all of them. The records and the vehicles are crates
+//! already (`crates/`), and the compiler holds them; the catalogue and the
+//! seeded worlds are still modules of the game. A crate cannot name one above
 //! it; a module can, and nobody notices. This reads the source and notices.
 //!
 //! [`LAYERS`] is the map. A module that is not on it belongs to the game, the
@@ -26,43 +28,19 @@ struct Layer {
     reads: &'static [&'static str],
 }
 
-/// From the bottom up. The layers on one line of a crate graph: vehicles,
-/// catalogue and worlds will be crates beside each other, so what two of them
-/// need lies in the records.
+/// From the bottom up, on top of the records, which every layer may read and
+/// which are a crate of their own. What two layers beside each other need lies
+/// there.
 const LAYERS: &[Layer] = &[
-    Layer {
-        name: "records",
-        modules: &[
-            "basis",
-            "deriving",
-            "faults",
-            "growing",
-            "making",
-            "measure",
-            "mesher",
-            "pace",
-            "pds",
-            "seeded",
-            "sound_bake",
-            "text",
-            "time_of_day",
-        ],
-        reads: &[],
-    },
-    Layer {
-        name: "vehicles",
-        modules: &["vehicles"],
-        reads: &["records"],
-    },
     Layer {
         name: "catalogue",
         modules: &["catalogue"],
-        reads: &["records"],
+        reads: &[],
     },
     Layer {
         name: "worlds",
         modules: &["seeded_defaults"],
-        reads: &["records", "catalogue"],
+        reads: &["catalogue"],
     },
 ];
 
@@ -77,31 +55,11 @@ const TESTS_THAT_REACH_UP: &[(&str, usize)] = &[
     ("catalogue/items/cyberpunk/tests.rs", 2),
     ("catalogue/items/industrial_park/crate_conveyor.rs", 1),
     ("catalogue/items/industrial_park/gantry_crane.rs", 1),
-    ("catalogue/items/lit_items.rs", 2),
     ("catalogue/items/plants/groundcover.rs", 2),
     ("catalogue/items/util/checks.rs", 2),
-    ("making/tight.rs", 1),
-    ("mesher/tangents.rs", 1),
-    ("pds/avatar/kind.rs", 4),
-    ("pds/avatar/locomotion/fit.rs", 1),
-    ("pds/avatar/locomotion/humanoid.rs", 1),
-    ("pds/generator.rs", 2),
-    ("pds/inventory.rs", 3),
-    ("pds/inventory/world.rs", 1),
-    ("pds/room/wire.rs", 1),
-    ("pds/sanitize/instances.rs", 1),
-    ("pds/sanitize/light.rs", 1),
-    ("pds/sanitize/mod.rs", 1),
     ("seeded_defaults/room/audio/tests.rs", 1),
     ("seeded_defaults/room/climate.rs", 1),
     ("seeded_defaults/room/grass.rs", 1),
-    ("time_of_day/tests.rs", 4),
-    ("vehicles/airplanes/tests.rs", 4),
-    ("vehicles/airships/floater/mod.rs", 7),
-    ("vehicles/common.rs", 1),
-    ("vehicles/fx.rs", 2),
-    ("vehicles/lights.rs", 7),
-    ("vehicles/mod.rs", 3),
 ];
 
 fn layer_of(module: &str) -> &'static str {
@@ -724,4 +682,68 @@ fn the_reader_finds_paths_and_leaves_words_alone() {
     assert_eq!(read.test_children, [["pds", "room", "elsewhere"]]);
     assert_eq!(read.named[0].line, 3);
     assert_eq!(read.own_methods, [("Grown".to_owned(), 11)]);
+}
+
+/// The crates the game was cut into are tested, linted and documented by the
+/// bare commands of the gate and of CI, which take `default-members`; and what
+/// they keep for tests above them (their feature `test-kit`) is asked for by
+/// `[dev-dependencies]` alone, so that no program is ever built with it.
+#[test]
+fn the_crates_are_tested_and_ship_nothing_made_for_tests() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let top = std::fs::read_to_string(root.join("Cargo.toml")).expect("the manifest reads");
+    let tested = top
+        .lines()
+        .find(|line| line.starts_with("default-members = "))
+        .expect("default-members, on one line");
+    let mut manifests = vec![(String::from("Cargo.toml"), top.clone())];
+    let mut ours = 0;
+    for entry in std::fs::read_dir(root.join("crates")).expect("crates/ is readable") {
+        let of = entry.expect("an entry reads").file_name();
+        let of = format!("crates/{}", of.to_string_lossy());
+        let manifest = std::fs::read_to_string(root.join(&of).join("Cargo.toml"))
+            .expect("every folder of crates/ is a crate");
+        if manifest.contains("\nname = \"overlands-") {
+            ours += 1;
+            assert!(
+                tested.contains(&format!("\"{of}\"")),
+                "{of} is not among the default-members of Cargo.toml: no gate would run its tests"
+            );
+        }
+        manifests.push((format!("{of}/Cargo.toml"), manifest));
+    }
+    assert!(ours >= 3, "only {ours} of our crates were found");
+
+    let mut asked_by_tests = 0;
+    for (file, manifest) in &manifests {
+        let mut section = "";
+        for line in manifest.lines().map(str::trim) {
+            if line.starts_with('[') {
+                section = line;
+            } else if line.contains("test-kit") && !line.starts_with('#') {
+                let for_tests = section.ends_with("dev-dependencies]");
+                asked_by_tests += usize::from(for_tests);
+                assert!(
+                    for_tests || (section == "[features]" && line.starts_with("test-kit = ")),
+                    "{file} switches `test-kit` on for more than tests, under {section}: {line}"
+                );
+            }
+        }
+    }
+    assert!(
+        asked_by_tests >= 3,
+        "only {asked_by_tests} uses of `test-kit` were seen"
+    );
+}
+
+/// Bevy looks for `assets/` in the folder of the package a program belongs to,
+/// and the programs belong to `crates/programs`, which has none: `cargo run`
+/// would draw without a shader or a picture. `.cargo/config.toml` names the right
+/// folder for everything cargo starts, this test among it.
+#[test]
+fn what_cargo_starts_finds_the_assets() {
+    let root = std::env::var_os("BEVY_ASSET_ROOT")
+        .expect("BEVY_ASSET_ROOT, from the [env] table of .cargo/config.toml");
+    let shaders = Path::new(&root).join("assets/shaders");
+    assert!(shaders.is_dir(), "no such folder: {}", shaders.display());
 }

@@ -1,8 +1,8 @@
 use bevy::math::Affine3A;
 
-use super::budget::{ADMIT_LIMIT, CUT_LIMIT, HOLD_SHARE};
-use super::clusters::INDEX_LIST_LEN;
+use super::budget::{CUT_LIMIT, HOLD_SHARE};
 use super::*;
+use crate::making::clusters::{ADMIT_LIMIT, INDEX_LIST_LEN};
 use crate::pds::sanitize::limits;
 use crate::pds::types::Fp;
 

@@ -1,0 +1,42 @@
+[package]
+name = "overlands-programs"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "The programs of Symbios Overlands: the app, the drawing tool and the agent client. The one place that knows the game and what it is handed."
+# Declared, not discovered (#1179). None has a test harness of its own: none carries a `#[test]`, and each harness would
+# link one more whole engine to run nothing.
+autobins = false
+# `cargo run` with no `--bin` is otherwise ambiguous - there are three - and the error it produced was the first thing
+# a newcomer hit (#1162).
+default-run = "symbios-overlands"
+
+[features]
+alloc-trace = ["symbios-overlands/alloc-trace"]
+# The WebGPU web build (#1670): the root manifest says what it is.
+webgpu = ["symbios-overlands/webgpu"]
+
+[dependencies]
+overlands-vehicles.workspace = true
+symbios-overlands.workspace = true
+
+[[bin]]
+name = "symbios-overlands"
+path = "src/main.rs"
+test = false
+# The library has the same name, and with it the same page.
+doc = false
+
+# Headless contact-sheet renderer (`cargo run --bin render`).
+[[bin]]
+name = "render"
+path = "src/bin/render.rs"
+test = false
+
+# The agent client (#1413): a headless Overlands client an AI agent drives
+# from the command line, signed in as its own account
+# (`cargo run --profile test-release --bin agent -- --help`). Unix-only.
+[[bin]]
+name = "agent"
+path = "src/bin/agent.rs"
+test = false

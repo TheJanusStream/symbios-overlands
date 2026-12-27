@@ -94,7 +94,7 @@ The record's wire form, as the World Editor's Raw JSON tab shows it:
   everything is drawn either way.
 - **A solid lathe's collider is a hull**: the convex hull of its profile
   turned to 8 angles (`lathe_hull_points` in
-  `src/mesher/sweeps.rs`), so a waist fills in. A convex lathe
+  `crates/records/src/mesher/sweeps.rs`), so a waist fills in. A convex lathe
   drawn at `resolution` 8 with `smooth` false has its mesh's vertices at
   those same angles, so it is exactly its own collider. That is how Jink's
   Mound (an octagonal frustum of earth) gives a car what it shows; a
@@ -125,7 +125,7 @@ The record's wire form, as the World Editor's Raw JSON tab shows it:
   radius: a sphere becomes a shell), `profile_cut` `[begin, end]` (a sphere's
   latitude band: `[5000, 10000]` a dome, `[7500, 10000]` a shallow cap - a
   dish), `path_cut`, `taper`, `bend`, `twist`. Read `TortureParams` in
-  `src/pds/generator.rs` for the rest. `shear` `[x, z]` slides the part's
+  `crates/records/src/pds/generator.rs` for the rest. `shear` `[x, z]` slides the part's
   top (its +Y face) along its own X and Z in metres, linearly with its own
   Y, at most 10 m: turned so its own Y runs along a ramp and its own Z
   points up, a cuboid sheared `[0, rise]` is a rail, a stringer or a ramp
@@ -393,7 +393,7 @@ The record's wire form, as the World Editor's Raw JSON tab shows it:
   to a line check, stopped the live walk (Strata's Works). Keep 2 m or more
   on any way people should use, and check walks as a corridor, not a line.
 - **A generator nests at most 16 levels** (`MAX_GENERATOR_DEPTH`,
-  src/pds/sanitize/limits.rs); the sanitiser drops what lies deeper and says
+  crates/records/src/pds/sanitize/limits.rs); the sanitiser drops what lies deeper and says
   so only as an `adjusted_at` ending in `/children`. A chain of animated
   joints runs out fast when each joint is a spin stub under a still stub
   for its rest turn: Kairos's giant arm (live 21) reached depth 18 at its

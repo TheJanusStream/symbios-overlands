@@ -2,7 +2,7 @@
 //! contents live on each player's own ATProto PDS.
 //!
 //! This is the home for every gameplay module. The companion binary in
-//! `src/main.rs` is a thin shim that just calls [`run`]; having a library
+//! `crates/programs/src/main.rs` is a thin shim that just calls [`run`]; having a library
 //! target lets integration tests in `tests/` import the public API directly.
 //!
 //! [`run`] wires every gameplay plugin, initialises the shared ECS resources,
@@ -75,7 +75,6 @@ pub mod audio_materials;
 pub mod audio_mute;
 pub mod avatar;
 pub mod banner;
-pub mod basis;
 pub mod boot_params;
 pub mod build_info;
 pub mod camera;
@@ -83,36 +82,31 @@ pub mod catalogue;
 pub mod clouds;
 pub mod config;
 pub mod crossing;
-pub(crate) mod deriving;
 pub mod detail;
 pub mod diagnostics;
 pub mod drawn_environment;
 pub mod editor_gizmo;
 // What is built is checked at a desk: by tests and by the drawing tool.
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) mod faults;
+#[cfg(test)]
+mod craft_tests;
 #[cfg_attr(not(all(target_arch = "wasm32", webgl2)), allow(dead_code))]
 mod frames_waiting;
 pub mod geodata;
 pub mod grass;
 pub mod ground_cover;
-pub mod growing;
 pub mod guest;
+#[cfg(test)]
+mod hours_drawn_tests;
 pub mod indoors;
 pub mod interaction;
 pub mod item_preview;
 pub mod listing;
 pub mod loading;
-pub mod making;
-pub mod measure;
-pub mod mesher;
 pub mod network;
 pub mod next_region;
 pub mod notify;
 pub mod oauth;
 pub mod offload;
-mod pace;
-pub mod pds;
 pub mod photo;
 pub mod play;
 pub mod player;
@@ -123,7 +117,6 @@ pub(crate) mod record_cut;
 /// a local port (#2068). Native only: it needs a socket to listen on.
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod saving_tests;
-pub mod seeded;
 pub mod seeded_defaults;
 pub mod shadow_reach;
 #[cfg(test)]
@@ -131,13 +124,10 @@ mod shipped_records_tests;
 pub mod sky;
 pub mod sky_light;
 pub mod social;
-pub(crate) mod sound_bake;
 pub mod sound_clock;
 pub mod splat;
 pub mod state;
 pub mod terrain;
-pub mod text;
-pub mod time_of_day;
 pub mod ui;
 pub mod urban;
 pub mod vehicles;
@@ -169,6 +159,12 @@ pub mod render_tool;
 pub mod agent;
 
 pub use clouds::CloudLayer;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use overlands_records::faults;
+pub use overlands_records::{
+    basis, bodies, deriving, growing, making, measure, mesher, pace, pds, seeded, sound_bake, text,
+    time_of_day,
+};
 pub use sky::SkyBox;
 
 /// Format session-elapsed seconds as `+MM:SS` (or `+H:MM:SS`).
@@ -1422,6 +1418,7 @@ mod gate_contract {
         let mut stack = vec![
             std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src")),
             std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/tests")),
+            std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/crates")),
         ];
         while let Some(dir) = stack.pop() {
             for entry in std::fs::read_dir(&dir).expect("a readable source tree") {

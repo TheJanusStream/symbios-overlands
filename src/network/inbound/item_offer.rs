@@ -516,7 +516,7 @@ mod tests {
     }
 
     fn head() -> WorldHead {
-        WorldItem::snapshot(&crate::pds::inventory::world::tests::seeded_world(71))
+        WorldItem::snapshot(&crate::shipped_records_tests::seeded_world(71))
             .expect("copies")
             .head()
             .clone()

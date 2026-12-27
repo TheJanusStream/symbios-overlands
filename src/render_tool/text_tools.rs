@@ -11,7 +11,6 @@ use crate::seeded::{
     RoadsterWheels, RoverVariant, RunaboutVariant, ScowLoad, SkiffType, SloopHull, SloopRig,
     TugVariant, WagonBody,
 };
-use crate::vehicles::livery;
 
 use super::Args;
 
@@ -236,81 +235,7 @@ pub(super) fn print_outfit(subject: &str) {
         };
         println!(
             "  livery: {}",
-            match craft {
-                // A junk wears a scheme of her own, hull and sails (#1371).
-                CraftType::Boat(BoatType::Junk) => livery::junk_livery(seed, None).name,
-                // And a longship, hull and sail (#1369). Hers has to come
-                // BEFORE the wildcard: forgetting it compiles and prints a
-                // heritage sloop scheme she never wears.
-                CraftType::Boat(BoatType::Longship) => livery::longship_livery(seed, None).name,
-                CraftType::Boat(_) => livery::boat_livery(seed, None).name,
-                // A wagon wears a scheme of its own (#1377), and the hearse
-                // and the ox-cart a forced one.
-                CraftType::Skiff(SkiffType::Wagon) => {
-                    livery::wagon_livery(seed, WagonBody::for_seed(seed), None).name
-                }
-                // So does a dune buggy (#1374), and a raider hers.
-                CraftType::Skiff(SkiffType::DuneBuggy) => {
-                    livery::buggy_livery(seed, BuggyVariant::for_seed(seed), None).name
-                }
-                // And a cyclecar (#1376).
-                CraftType::Skiff(SkiffType::Cyclecar) => livery::cyclecar_livery(seed, None).name,
-                // And an armoured car (#1375). Her arm has to come BEFORE the
-                // wildcard: forgetting it compiles and prints a heritage
-                // roadster scheme she never wears.
-                CraftType::Skiff(SkiffType::ArmouredCar) => {
-                    livery::armoured_livery(seed, None).name
-                }
-                // And a rover (#1378). Hers has to come BEFORE the wildcard
-                // for the same reason.
-                CraftType::Skiff(SkiffType::Rover) => livery::rover_livery(seed, None).name,
-                CraftType::Skiff(_) => livery::skiff_livery(seed, None).name,
-                // A helicopter's list is weighted by her THEME (#1614), each
-                // type's its own - the trainer's, the coaxial's and the
-                // tandem's arms before the wildcard, as the armoured car's is
-                // (#1621, #1628, #1630), and the autogyro's, who wears the
-                // biplane's list (#1624) - and so is an airplane's (#1617),
-                // the biplane's, the twin's and the racer's before the
-                // wildcard (#1623, #1625, #1629).
-                CraftType::Helicopter(HelicopterType::Trainer) => {
-                    livery::trainer_livery(seed, character.style, None).name
-                }
-                CraftType::Helicopter(HelicopterType::Autogyro) => {
-                    livery::biplane_livery(seed, character.style, None).name
-                }
-                CraftType::Helicopter(HelicopterType::Coaxial) => {
-                    livery::coaxial_livery(seed, character.style, None).name
-                }
-                CraftType::Helicopter(HelicopterType::Tandem) => {
-                    livery::tandem_livery(seed, character.style, None).name
-                }
-                CraftType::Helicopter(_) =>
-                    livery::helicopter_livery(seed, character.style, None).name,
-                CraftType::Airplane(AirplaneType::Biplane) => {
-                    livery::biplane_livery(seed, character.style, None).name
-                }
-                CraftType::Airplane(AirplaneType::Twin) => {
-                    livery::twin_livery(seed, character.style, None).name
-                }
-                CraftType::Airplane(AirplaneType::Racer) => {
-                    livery::racer_livery(seed, character.style, None).name
-                }
-                CraftType::Airplane(_) => livery::airplane_livery(seed, character.style, None).name,
-                // An airship's is weighted by her theme too (#1657), each
-                // type's its own (#1658-#1663).
-                CraftType::Airship(t) => {
-                    let pick = match t {
-                        AirshipType::Zeppelin => livery::zeppelin_livery,
-                        AirshipType::Blimp => livery::blimp_livery,
-                        AirshipType::SteamDirigible => livery::steam_livery,
-                        AirshipType::SkyGalleon => livery::galleon_livery,
-                        AirshipType::HotAirBalloon => livery::balloon_livery,
-                        AirshipType::Hybrid => livery::hybrid_livery,
-                        AirshipType::Floater => livery::floater_livery,
-                    };
-                    pick(seed, character.style, None).name
-                }
-            }
+            crate::vehicles::livery_name(seed).unwrap_or("none")
         );
         // And the sloop's own two picks (#1366), for every boat drawn as one
         // - which since #1369 is the sloop's own seeds and nothing else,

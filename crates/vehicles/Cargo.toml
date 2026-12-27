@@ -1,0 +1,23 @@
+[package]
+name = "overlands-vehicles"
+version.workspace = true
+edition.workspace = true
+publish = false
+description = "The seeded bodies of Symbios Overlands: one builder per craft type, their liveries, and the avatar somebody has before they save one."
+
+[features]
+# What the game's tests ask of the craft (`for_tests`). On in tests only, through `[dev-dependencies]`.
+test-kit = ["overlands-records/test-kit"]
+
+[dependencies]
+bevy.workspace = true
+bevy_symbios_audio.workspace = true
+gen-jobs.workspace = true
+overlands-records.workspace = true
+rand_chacha.workspace = true
+serde_json.workspace = true
+symbios-avatar.workspace = true
+
+[dev-dependencies]
+overlands-records = { workspace = true, features = ["test-kit"] }
+symbios-shape.workspace = true

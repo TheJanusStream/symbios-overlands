@@ -25,7 +25,7 @@ not repeat it, it says how to use it well.
 
 ## What it is
 
-`src/agent/` + `src/bin/agent.rs` (Unix only). A background daemon runs the
+`src/agent/` + `crates/programs/src/bin/agent.rs` (Unix only). A background daemon runs the
 game's own client headless - same plugins, same physics, same network - and
 a CLI talks to it over a Unix socket. To everyone in the world the agent is
 an ordinary player: no badge, no protocol difference. Every CLI command

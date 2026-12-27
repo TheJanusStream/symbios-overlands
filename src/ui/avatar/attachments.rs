@@ -1530,7 +1530,7 @@ mod tests {
     #[test]
     fn no_ui_surface_still_tells_anyone_to_open_their_inventory() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let mut stack = vec![root.join("src")];
+        let mut stack = vec![root.join("src"), root.join("crates")];
         while let Some(dir) = stack.pop() {
             for entry in std::fs::read_dir(&dir).expect("src is readable") {
                 let path = entry.expect("a readable entry").path();

@@ -25,6 +25,8 @@
 //! search and shelves in `listing`, above this module.
 
 pub mod items;
+#[cfg(test)]
+mod making_tests;
 
 pub use items::{ENTRIES, by_slug};
 
@@ -684,9 +686,9 @@ mod tests {
     /// pulse at twice its rate, never a gap, and nothing in a diff shows it.
     #[test]
     fn no_catalogue_sound_inverts_through_a_gain_trough() {
-        use crate::catalogue::items::fx::gain_troughs;
         use crate::pds::Generator;
         use crate::pds::audio::SovereignAudioConfig;
+        use crate::sound_bake::checks::gain_troughs;
 
         fn walk(generator: &Generator, slug: &str, checked: &mut usize, found: &mut Vec<String>) {
             let patches = match &generator.audio {

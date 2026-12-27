@@ -2177,7 +2177,7 @@ mod friendly_publish_error_tests {
     #[test]
     fn the_applywrites_needle_is_a_prefix_of_the_string_xrpc_builds() {
         let source = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/pds/xrpc.rs"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/records/src/pds/xrpc.rs"),
         )
         .expect("xrpc source is readable");
         assert!(

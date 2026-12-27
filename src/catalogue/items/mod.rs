@@ -56,8 +56,6 @@ pub(crate) mod life;
 pub(crate) mod util;
 
 #[cfg(test)]
-pub(crate) mod lamp_sight;
-#[cfg(test)]
 mod lit_items;
 #[cfg(test)]
 mod overhaul;

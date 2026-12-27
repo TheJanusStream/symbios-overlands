@@ -803,7 +803,7 @@ mod tests {
             });
         }
         let LocomotionConfig::Humanoid(fitted) =
-            crate::pds::avatar::locomotion::beast_record(Family::Horse).locomotion
+            crate::vehicles::beast_record(Family::Horse).locomotion
         else {
             unreachable!("a beast on foot");
         };
@@ -877,7 +877,7 @@ mod tests {
         use crate::pds::types::Fp;
         let body = crate::pds::avatar::wardrobe::engine_default_for_did("did:plc:install-person");
         let LocomotionConfig::Humanoid(horse) =
-            crate::pds::avatar::locomotion::beast_record(Family::Horse).locomotion
+            crate::vehicles::beast_record(Family::Horse).locomotion
         else {
             unreachable!("a beast on foot");
         };

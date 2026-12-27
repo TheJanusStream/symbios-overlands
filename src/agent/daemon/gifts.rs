@@ -932,7 +932,7 @@ mod tests {
         )
         .expect("copies");
         let world = crate::pds::inventory::WorldItem::snapshot(
-            &crate::pds::inventory::world::tests::seeded_world(71),
+            &crate::shipped_records_tests::seeded_world(71),
         )
         .expect("copies");
         (avatar, world)

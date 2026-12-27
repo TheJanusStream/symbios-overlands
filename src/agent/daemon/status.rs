@@ -713,7 +713,8 @@ mod tests {
     /// every family, and a vehicle whoever is in it.
     #[test]
     fn a_beast_is_named_for_its_legs() {
-        use crate::pds::avatar::locomotion::{LocomotionPreset as _, beast_record};
+        use crate::pds::avatar::locomotion::LocomotionPreset as _;
+        use crate::vehicles::beast_record;
         use symbios_avatar::plan::Family;
         for family in [Family::Dog, Family::Cat, Family::Horse] {
             assert_eq!(super::locomotion_word(&beast_record(family)), "four_legged");

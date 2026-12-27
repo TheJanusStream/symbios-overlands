@@ -72,8 +72,8 @@
 use bevy::math::Vec3;
 
 #[cfg(doc)]
-use super::clusters::INDEX_LIST_LEN;
-use super::clusters::{ClusterView, Cone, Slices};
+use crate::making::clusters::INDEX_LIST_LEN;
+use crate::making::clusters::{ADMIT_LIMIT, ClusterView, Cone, Slices};
 
 /// What is drawn - lights fading out too - must take no more of WebGL2's
 /// cluster index list than this ([`INDEX_LIST_LEN`] is 16,384): the rest is
@@ -85,10 +85,6 @@ pub const CUT_LIMIT: u32 = 15_200;
 /// A drawn light stays wanted while the nearer lights and it take no more
 /// than this.
 pub const KEEP_LIMIT: u32 = 12_800;
-
-/// A light not drawn yet is let in while what is drawn and it take no more
-/// than this.
-pub const ADMIT_LIMIT: u32 = 12_000;
 
 /// How long a light hurried out takes to fade (s), against a whole fade's
 /// 0.6 s: quick enough that lights turned into view find room before the

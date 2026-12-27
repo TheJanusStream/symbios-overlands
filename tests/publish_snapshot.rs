@@ -260,7 +260,7 @@ fn an_avatar_edit_made_during_a_save_stays_dirty() {
     );
     app.init_resource::<PublishFeedback<AvatarRecord>>();
 
-    let published = symbios_overlands::vehicles::avatar_for_did("did:plc:snapshot-avatar");
+    let published = overlands_vehicles::avatar_for_did("did:plc:snapshot-avatar");
     // The edit made mid-flight: a different seeded gait, which the derived
     // dirty check sees through the serde model like any other change.
     let mut edited = published.clone();
@@ -268,9 +268,9 @@ fn an_avatar_edit_made_during_a_save_stays_dirty() {
     assert!(records_differ(&edited, &published), "the edit is real");
 
     app.insert_resource(LiveAvatarRecord(edited.clone()));
-    app.insert_resource(StoredAvatarRecord(
-        symbios_overlands::vehicles::avatar_for_did("did:plc:stale"),
-    ));
+    app.insert_resource(StoredAvatarRecord(overlands_vehicles::avatar_for_did(
+        "did:plc:stale",
+    )));
 
     app.world_mut()
         .spawn(symbios_overlands::ui::avatar::PublishAvatarTask {
@@ -324,9 +324,9 @@ fn saving_a_rigged_body_tells_the_room_its_records_moved() {
 
     let published = AvatarRecord::wearing("3jzfcijpj2z2a");
     app.insert_resource(LiveAvatarRecord(published.clone()));
-    app.insert_resource(StoredAvatarRecord(
-        symbios_overlands::vehicles::avatar_for_did("did:plc:stale"),
-    ));
+    app.insert_resource(StoredAvatarRecord(overlands_vehicles::avatar_for_did(
+        "did:plc:stale",
+    )));
 
     app.world_mut()
         .spawn(symbios_overlands::ui::avatar::PublishAvatarTask {
@@ -502,7 +502,7 @@ fn a_recovery_marker_outlives_a_failed_write_and_retires_on_a_landed_one() {
         app.insert_resource(AvatarRecordRecovery {
             reason: "timed out".into(),
         });
-        let published = symbios_overlands::vehicles::avatar_for_did("did:plc:recovery-avatar");
+        let published = overlands_vehicles::avatar_for_did("did:plc:recovery-avatar");
         app.insert_resource(StoredAvatarRecord(published.clone()));
         app.world_mut()
             .spawn(symbios_overlands::ui::avatar::PublishAvatarTask {

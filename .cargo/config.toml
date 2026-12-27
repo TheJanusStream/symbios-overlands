@@ -19,6 +19,13 @@
 [build]
 jobs = 6
 
+# Where Bevy looks for `assets/` in whatever cargo starts. Without it that is
+# the folder of the package the program belongs to, and the programs are a
+# package of their own, `crates/programs` (#2110), with no assets in it. A
+# program started by its path does not read this file: see docs/agent/looking.md.
+[env]
+BEVY_ASSET_ROOT = { value = ".", relative = true }
+
 # symbios-avatar pulls getrandom 0.3 transitively (symbios-texture -> rand),
 # and 0.3 refuses to build for wasm32-unknown-unknown without a cfg naming
 # its backend. The sibling repo carries this flag in its own .cargo config,

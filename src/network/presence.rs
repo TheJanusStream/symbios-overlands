@@ -1650,8 +1650,8 @@ mod tests {
     /// off, and a peer whose record stands up again goes back to sharing.
     #[test]
     fn a_beast_peers_stand_in_lies_along_its_collider() {
-        use crate::pds::avatar::locomotion::beast_record;
         use crate::player::StandIn;
+        use crate::vehicles::beast_record;
         use bevy::camera::primitives::MeshAabb;
         use symbios_avatar::plan::Family;
         let lying_height = |app: &App, chassis: Entity| {

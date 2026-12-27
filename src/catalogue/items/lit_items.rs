@@ -8,7 +8,7 @@
 //! so a lamp that loses its light or a glow that gains one shows up here.
 //!
 //! A lamp with a light also glows where it is seen (#1927, the owner's rule
-//! of 2026-11-16): read as drawn ([`super::lamp_sight`]), in the form a
+//! of 2026-11-16): read as drawn ([`crate::faults::lamp_sight`]), in the form a
 //! placement carries - from the Catalogue, and as a seeded world finishes
 //! and ruins it - after the sanitiser and the wire.
 
@@ -16,9 +16,9 @@ use bevy::math::{Affine3A, UVec2, Vec3};
 
 use super::ENTRIES;
 use crate::catalogue::CatalogueEntry;
+use crate::making::clusters::{ClusterView, Cone};
 use crate::making::light::ITEM_CLUSTER_COST;
 use crate::pds::{FireLook, Fp3, Generator, GeneratorKind, LightFlicker, LightShape, LightSource};
-use crate::world_builder::light::{ClusterView, Cone};
 
 /// Every lit item and its lights, by kind: `B` a steady point light (a
 /// bulb, a lantern's lamp, a marker), `S` a spot (a street light, a
@@ -592,7 +592,7 @@ fn entry_of(slug: &str) -> &'static dyn CatalogueEntry {
 /// seen by eyes on the item's ground (its origin); and every light must hang
 /// on a part it draws, or it is not read at all.
 fn lamp_faults(tag: &str, tree: &Generator, min_glow: f32) -> Vec<String> {
-    use super::lamp_sight::{glow_faults, lamp_glows};
+    use crate::faults::lamp_sight::{glow_faults, lamp_glows};
     let mut faults: Vec<String> = glow_faults(tree, 0.0, min_glow)
         .into_iter()
         .map(|fault| format!("{tag}: {fault}"))
@@ -899,7 +899,7 @@ fn every_lit_item_sanitises_stably_and_fits_its_record() {
 /// beam, nor glowing at the dim amber of an unlit lantern's glass (#1927).
 #[test]
 fn every_lit_lamp_glows_where_it_is_seen() {
-    use super::lamp_sight::MIN_GLOW;
+    use crate::faults::lamp_sight::MIN_GLOW;
     let faults: Vec<String> = LIT
         .iter()
         .flat_map(|&(slug, _)| lamp_faults(slug, &on_the_wire(built(entry_of(slug))), MIN_GLOW))
@@ -923,7 +923,7 @@ fn every_lit_lamp_glows_where_it_is_seen() {
 /// them.
 #[test]
 fn every_lit_lamp_glows_as_a_seeded_world_places_it() {
-    use super::lamp_sight::{MIN_GLOW, lamp_glows};
+    use crate::faults::lamp_sight::{MIN_GLOW, lamp_glows};
     use crate::pds::material_finish::apply_socio_finish;
     let mut faults = Vec::new();
     for &(slug, _) in LIT {

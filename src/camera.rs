@@ -2320,7 +2320,7 @@ mod tests {
                 attachments: Vec::new(),
             });
         }
-        record.locomotion = crate::pds::avatar::locomotion::beast_record(family).locomotion;
+        record.locomotion = crate::vehicles::beast_record(family).locomotion;
         record
     }
 
@@ -2502,8 +2502,7 @@ mod tests {
         }
         upright.locomotion = crate::pds::LocomotionConfig::Humanoid(Box::default());
         let mut lying = upright.clone();
-        lying.locomotion =
-            crate::pds::avatar::locomotion::beast_record(symbios_avatar::Family::Horse).locomotion;
+        lying.locomotion = crate::vehicles::beast_record(symbios_avatar::Family::Horse).locomotion;
         for record in [upright, lying] {
             let mut app = follow_app();
             app.init_resource::<BeastFraming>();

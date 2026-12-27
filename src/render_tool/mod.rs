@@ -241,33 +241,33 @@ struct Args {
     /// colour. This holds everything else still and changes only the scheme.
     /// The index is into the table the subject's craft type paints from: its
     /// family's heritage list
-    /// ([`livery::BOAT_LIVERIES`](crate::vehicles::livery::BOAT_LIVERIES),
-    /// [`livery::SKIFF_LIVERIES`](crate::vehicles::livery::SKIFF_LIVERIES)),
+    /// (`livery::BOAT_LIVERIES`,
+    /// `livery::SKIFF_LIVERIES`),
     /// or a type's own
-    /// ([`livery::WAGON_LIVERIES`](crate::vehicles::livery::WAGON_LIVERIES),
-    /// [`livery::BUGGY_LIVERIES`](crate::vehicles::livery::BUGGY_LIVERIES)
+    /// (`livery::WAGON_LIVERIES`,
+    /// `livery::BUGGY_LIVERIES`
     /// and a raider's
-    /// [`livery::RAIDER_LIVERIES`](crate::vehicles::livery::RAIDER_LIVERIES),
-    /// [`livery::CYCLECAR_LIVERIES`](crate::vehicles::livery::CYCLECAR_LIVERIES),
-    /// [`livery::JUNK_LIVERIES`](crate::vehicles::livery::JUNK_LIVERIES)),
+    /// `livery::RAIDER_LIVERIES`,
+    /// `livery::CYCLECAR_LIVERIES`,
+    /// `livery::JUNK_LIVERIES`),
     /// or an aircraft or airship type's theme-weighted list
-    /// ([`livery::HELICOPTER_LIVERIES`](crate::vehicles::livery::HELICOPTER_LIVERIES),
-    /// [`livery::TRAINER_LIVERIES`](crate::vehicles::livery::TRAINER_LIVERIES),
-    /// [`livery::COAXIAL_LIVERIES`](crate::vehicles::livery::COAXIAL_LIVERIES),
-    /// [`livery::TANDEM_LIVERIES`](crate::vehicles::livery::TANDEM_LIVERIES),
-    /// [`livery::AIRPLANE_LIVERIES`](crate::vehicles::livery::AIRPLANE_LIVERIES),
-    /// [`livery::BIPLANE_LIVERIES`](crate::vehicles::livery::BIPLANE_LIVERIES),
+    /// (`livery::HELICOPTER_LIVERIES`,
+    /// `livery::TRAINER_LIVERIES`,
+    /// `livery::COAXIAL_LIVERIES`,
+    /// `livery::TANDEM_LIVERIES`,
+    /// `livery::AIRPLANE_LIVERIES`,
+    /// `livery::BIPLANE_LIVERIES`,
     /// which the autogyro wears too,
-    /// [`livery::TWIN_LIVERIES`](crate::vehicles::livery::TWIN_LIVERIES),
-    /// [`livery::RACER_LIVERIES`](crate::vehicles::livery::RACER_LIVERIES),
-    /// [`livery::ZEPPELIN_LIVERIES`](crate::vehicles::livery::ZEPPELIN_LIVERIES)
+    /// `livery::TWIN_LIVERIES`,
+    /// `livery::RACER_LIVERIES`,
+    /// `livery::ZEPPELIN_LIVERIES`
     /// and the airship fan-out's
-    /// [`livery::BLIMP_LIVERIES`](crate::vehicles::livery::BLIMP_LIVERIES),
-    /// [`livery::STEAM_LIVERIES`](crate::vehicles::livery::STEAM_LIVERIES),
-    /// [`livery::GALLEON_LIVERIES`](crate::vehicles::livery::GALLEON_LIVERIES),
-    /// [`livery::BALLOON_LIVERIES`](crate::vehicles::livery::BALLOON_LIVERIES),
-    /// [`livery::HYBRID_LIVERIES`](crate::vehicles::livery::HYBRID_LIVERIES) and
-    /// [`livery::FLOATER_LIVERIES`](crate::vehicles::livery::FLOATER_LIVERIES),
+    /// `livery::BLIMP_LIVERIES`,
+    /// `livery::STEAM_LIVERIES`,
+    /// `livery::GALLEON_LIVERIES`,
+    /// `livery::BALLOON_LIVERIES`,
+    /// `livery::HYBRID_LIVERIES` and
+    /// `livery::FLOATER_LIVERIES`,
     /// whose index names a scheme outright, whatever the subject's theme).
     /// It WRAPS, so a survey loop that runs past the end draws each scheme
     /// once rather than the last one twice. `--outfit` prints the name a seed

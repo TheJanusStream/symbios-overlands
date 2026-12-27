@@ -1117,10 +1117,10 @@ pub(crate) mod glyph_coverage_tests {
         // #1267: `GeneratorKind::display_name` / `blurb` are the creation
         // menus' entries and the gift modal's kind line - the labels the
         // CamelCase serde tags used to be.
-        "src/pds/generator.rs",
+        "crates/records/src/pds/generator.rs",
         // #1267: `socket_label` names every wear surface's socket, and
         // `attachment_label` names a prop in a preflight refusal.
-        "src/pds/avatar/wardrobe.rs",
+        "crates/records/src/pds/avatar/wardrobe.rs",
         // #1275 f255: `CatalogueCategory::label` and `StructureRole::label`
         // ARE the Catalogue's section headers and its detail-grid rows. The
         // category shipped as "Attachments" through the whole of t10 - the
@@ -1138,7 +1138,7 @@ pub(crate) mod glyph_coverage_tests {
         "crates/geodata/src/berlin/mod.rs",
         // #1839: a world item's refusals and its summary's kind label are
         // toasted and drawn verbatim by the Inventory and the World Editor.
-        "src/pds/inventory/world.rs",
+        "crates/records/src/pds/inventory/world.rs",
         // #1967: `guest::refused_world` is the sign-in card's sentence when
         // a guest's world could not be opened.
         "src/guest.rs",
@@ -1452,7 +1452,24 @@ pub(crate) mod glyph_coverage_tests {
     /// scans drift apart.
     pub(crate) fn rust_sources_under(rel: &str) -> Vec<std::path::PathBuf> {
         let mut out = Vec::new();
-        let mut stack = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)];
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut stack = vec![root.join(rel)];
+        // What was cut out of `src` into crates of its own is still asked with it.
+        if rel == "src" {
+            let cut_out = std::fs::read_dir(root.join("crates")).expect("crates/ is readable");
+            let cut_out = cut_out.map(|entry| entry.expect("dir entry").path());
+            let before = stack.len();
+            stack.extend(cut_out.filter_map(|of| {
+                let manifest = std::fs::read_to_string(of.join("Cargo.toml")).ok()?;
+                manifest
+                    .contains("\nname = \"overlands-")
+                    .then(|| of.join("src"))
+            }));
+            assert!(
+                stack.len() >= before + 3,
+                "the crates cut out of src were not found"
+            );
+        }
         while let Some(dir) = stack.pop() {
             for entry in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{rel} readable: {e}")) {
                 let path = entry.expect("dir entry").path();

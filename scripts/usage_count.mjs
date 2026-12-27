@@ -39,7 +39,7 @@ const DEFAULT_RELAY = 'https://relay1.us-east.bsky.network';
 const DEFAULT_OUT = `${REPO}exports/usage/counts.csv`;
 const DEFAULT_EXCLUDE = `${REPO}exports/usage/exclude.txt`;
 
-// Every collection the app writes: `WRITTEN_COLLECTIONS` in src/pds/mod.rs,
+// Every collection the app writes: `WRITTEN_COLLECTIONS` in crates/records/src/pds/mod.rs,
 // held in step by `pds::tests::the_usage_count_reads_every_written_collection`.
 // The CSV columns follow this order, so append new ones at the end.
 const COLLECTIONS = [

@@ -597,3 +597,40 @@ fn a_save_runs_its_bounded_requests_with_or_without_a_runtime() {
     let answer = crate::basis::http::block_on(save);
     assert_eq!(answer.err().as_deref(), Some("Failed to resolve PDS"));
 }
+
+/// A sign-in whose grant predates the parts collection is refused BEFORE any write - before anything is read, even -
+/// where a world item would be written. The rule itself is tested beside `world_grant_refusal`.
+#[test]
+fn a_save_without_the_parts_grant_reads_and_writes_nothing() {
+    use crate::pds::inventory::{InventoryRecord, WorldItem, publish_inventory_record, world};
+    let home = crate::shipped_records_tests::seeded_world(7);
+    let mut with_world = InventoryRecord::default();
+    with_world.put_world(
+        String::from("home"),
+        WorldItem::snapshot(&home).expect("copies"),
+    );
+    let empty = InventoryRecord::default();
+    let old_grant = format!("atproto repo:{INVENTORY_ITEM_COLLECTION}");
+    // Through the save itself: it answers before resolving the data
+    // server, so nothing is read and nothing is written.
+    let mut session = crate::oauth::stand_in::stand_in_session("did:plc:worlds", "worlds.example")
+        .expect("builds");
+    let mut tokens = session.session.token_set();
+    tokens.scope = old_grant.clone();
+    session.session =
+        std::sync::Arc::new(proto_blue_oauth::session::OAuthSession::with_fetch_handler(
+            tokens,
+            proto_blue_oauth::DpopKey::generate().expect("DPoP key"),
+            proto_blue_oauth::DpopNonceCache::new(),
+            std::sync::Arc::new(crate::oauth::capped_fetch::CappedFetcher::new()),
+        ));
+    let refresh = crate::oauth::stand_in::stand_in_refresh_ctx().expect("builds");
+    let answer = futures_lite::future::block_on(publish_inventory_record(
+        &reqwest::Client::new(),
+        &session,
+        &refresh,
+        &with_world,
+        &empty,
+    ));
+    assert_eq!(answer.err().as_deref(), Some(world::SIGN_IN_AGAIN));
+}

@@ -349,7 +349,7 @@ fi
 (   # The web's, which share theirs. The env replaces .cargo/config.toml's per-target
     # rustflags, exactly as it does on CI (#1321).
     RUSTFLAGS='-D warnings' step wasm cargo check --workspace --target wasm32-unknown-unknown "${config[@]}"
-    RUSTFLAGS='-D warnings' step webgpu cargo check -p symbios-overlands --target wasm32-unknown-unknown --features webgpu "${config[@]}"
+    RUSTFLAGS='-D warnings' step webgpu cargo check -p overlands-programs --target wasm32-unknown-unknown --features webgpu "${config[@]}"
     if [ "$worker" = 1 ]; then
         # Always: a build is what puts this tree's worker where the size is read.
         if STEP_ALWAYS=1 step worker cargo build -p gen-worker --release --target wasm32-unknown-unknown "${config[@]}"; then
@@ -368,7 +368,7 @@ wait
 # of December 2026. Old is what was last written a day or more before the newest of its name beside it, so a week
 # without a build costs nothing. Of the results only those go that every edit builds anew: another crate's older
 # one may be a second variant that is still in use, and nothing says when it was last read.
-anew='symbios_overlands integration render agent drag_smoke'
+anew='symbios_overlands overlands_records overlands_vehicles integration render agent drag_smoke'
 sweep() {
     local old=$results/old
     find target/*/incremental target/*/*/incremental target/*/deps target/*/*/deps \

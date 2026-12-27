@@ -1040,7 +1040,7 @@ mod tests {
     fn a_beasts_chassis_lies_along_it() {
         use symbios_avatar::plan::Family;
         for family in [Family::Dog, Family::Cat, Family::Horse] {
-            let record = crate::pds::avatar::locomotion::beast_record(family);
+            let record = crate::vehicles::beast_record(family);
             let LocomotionConfig::Humanoid(p) = &record.locomotion else {
                 panic!("a beast on foot");
             };
@@ -1092,7 +1092,7 @@ mod tests {
     fn only_a_lying_body_is_set_down_level() {
         let tilt = Quat::from_rotation_arc(Vec3::Y, Vec3::new(0.15, 1.0, 0.2).normalize());
         let picked = tilt * Quat::from_rotation_y(1.1);
-        let beast = crate::pds::avatar::locomotion::beast_record(symbios_avatar::plan::Family::Dog);
+        let beast = crate::vehicles::beast_record(symbios_avatar::plan::Family::Dog);
         let set = set_down_rotation(&beast.locomotion, picked);
         assert!(
             (set * Vec3::Y).abs_diff_eq(Vec3::Y, 1e-6),

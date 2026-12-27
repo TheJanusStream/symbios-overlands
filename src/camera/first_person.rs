@@ -1582,7 +1582,7 @@ mod tests {
     /// carries them round with it.
     #[test]
     fn a_beast_in_its_eyes_sees_from_them() {
-        let record = crate::pds::avatar::locomotion::beast_record(symbios_avatar::Family::Horse);
+        let record = crate::vehicles::beast_record(symbios_avatar::Family::Horse);
         let (mut app, camera, chassis, _) = eyes_app(false);
         app.insert_resource(FirstPerson::looking());
         app.insert_resource(LiveAvatarRecord(record.clone()));
@@ -1657,7 +1657,7 @@ mod tests {
     /// has `a_persons_eyes_are_at_their_eye_line`.
     #[test]
     fn a_lying_body_with_no_rig_looks_from_its_nose() {
-        use crate::pds::avatar::locomotion::beast_record;
+        use crate::vehicles::beast_record;
         use symbios_avatar::Family;
 
         for family in [Family::Dog, Family::Cat, Family::Horse] {

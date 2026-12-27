@@ -1524,7 +1524,7 @@ mod tests {
 
     #[test]
     fn a_beast_walks_on_foot() {
-        let beast = crate::pds::avatar::locomotion::beast_record(symbios_avatar::plan::Family::Dog);
+        let beast = crate::vehicles::beast_record(symbios_avatar::plan::Family::Dog);
         assert!(matches!(
             &beast.locomotion,
             LocomotionConfig::Humanoid(p) if p.is_lying()
@@ -2324,7 +2324,7 @@ mod tests {
     /// `face` may carry it from where it stood (m), a fifth to a third over
     /// the most measured.
     fn on_foot_bodies() -> Vec<(&'static str, crate::pds::avatar::AvatarRecord, f32)> {
-        use crate::pds::avatar::locomotion::beast_record;
+        use crate::vehicles::beast_record;
         use symbios_avatar::plan::Family;
         let mut person = crate::vehicles::avatar_for_did("did:plc:agentface");
         person.locomotion = LocomotionConfig::Humanoid(Box::default());

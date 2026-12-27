@@ -3745,9 +3745,10 @@ mod first_person_facing {
 #[cfg(test)]
 mod beast_on_foot {
     use super::*;
-    use crate::pds::avatar::locomotion::{beast_record, default_beast};
+    use crate::pds::avatar::locomotion::default_beast;
     use crate::pds::{AvatarRecord, HumanoidParams};
     use crate::player::sim::WalkBench;
+    use crate::vehicles::beast_record;
     use crate::water::WaterPlane;
     use symbios_avatar::plan::{Family, Zone};
 

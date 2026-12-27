@@ -397,3 +397,61 @@ fn every_catalogue_entry_fits_one_apply_writes_batch() {
          the catalogue got light"
     );
 }
+
+/// An absolute placement without a seed writes the bytes it wrote before the field existed (#1505), for every one of
+/// twelve seeded rooms, against what the placement type as it was before writes for the same values. A seeded
+/// settlement's grammar buildings carry their members' seeds (#1514): their bytes are the old ones with the key after
+/// them.
+#[test]
+fn a_seeded_rooms_placements_keep_the_bytes_they_had() {
+    let (mut unseeded, mut seeded) = (0, 0);
+    for seed in 1..=12u64 {
+        let room = crate::seeded_defaults::build_room(seed, "did:plc:corpus");
+        for placement in &room.placements {
+            let Some(before) = crate::pds::generator::before_1505::as_before(placement) else {
+                continue;
+            };
+            let old = serde_json::to_string(&before).expect("serialises");
+            let expected = match placement.shape_seed() {
+                None => {
+                    unseeded += 1;
+                    old
+                }
+                Some(own) => {
+                    seeded += 1;
+                    let fields = old.strip_suffix('}').expect("an object");
+                    format!(r#"{fields},"seed":"{own}"}}"#)
+                }
+            };
+            assert_eq!(
+                serde_json::to_string(placement).expect("serialises"),
+                expected,
+                "seed {seed}: a placement's bytes moved"
+            );
+        }
+    }
+    assert!(
+        unseeded > 12 && seeded > 0,
+        "the corpus holds absolute placements, seeded and not: {unseeded} and {seeded}"
+    );
+}
+
+/// A seeded room is saved as a manifest and its generators, and reads back as itself (#697).
+#[test]
+fn split_publish_reassembles_to_the_same_record() {
+    for seed in [0u64, 1, 42, 0xDEAD_BEEF] {
+        let record = crate::seeded_defaults::build_room(seed, "did:plc:split");
+        assert_eq!(
+            serde_json::to_value(crate::pds::room::read_back(&record)).unwrap(),
+            serde_json::to_value(&record).unwrap(),
+            "seed {seed}: split round-trip diverged"
+        );
+    }
+}
+
+/// A seeded world, as an owner's fresh one is.
+pub(crate) fn seeded_world(seed: u64) -> RoomRecord {
+    let mut world = crate::seeded_defaults::build_room(seed, "did:plc:worlds");
+    world.sanitize();
+    world
+}

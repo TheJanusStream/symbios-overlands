@@ -346,7 +346,7 @@ mod tests {
 
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut found: Vec<String> = Vec::new();
-        let mut stack = vec![root.join("src")];
+        let mut stack = vec![root.join("src"), root.join("crates/programs/src")];
         while let Some(dir) = stack.pop() {
             for entry in std::fs::read_dir(&dir).expect("src is readable") {
                 let path = entry.expect("a readable entry").path();

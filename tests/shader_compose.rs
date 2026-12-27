@@ -1535,10 +1535,12 @@ fn every_shader_the_game_loads_has_a_row_in_the_matrix() {
         }
     }
     let mut loaded = BTreeSet::new();
-    walk(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-        &mut loaded,
-    );
+    for sources in ["src", "crates"] {
+        walk(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join(sources),
+            &mut loaded,
+        );
+    }
     let rows: BTreeSet<String> = uses().iter().map(|u| u.shader.to_owned()).collect();
     assert_eq!(rows.len(), 12, "the twelve entry shaders: {rows:?}");
     assert_eq!(
